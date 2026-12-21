@@ -53,7 +53,7 @@ namespace PanelSync
 
 		std::atomic<std::int64_t> period{0}; // the clock's measured vsync period, ns
 		std::atomic<std::int64_t> mode{0}; // Android's refresh period, ns
-		std::atomic<std::int32_t> present_mode{-1}; // VkPresentModeKHR of the last swap chain, -1 before the first
+		std::atomic<std::int32_t> present_mode{-1}; // VkPresentModeKHR of the swap chain, -1 while there is none
 		std::atomic<std::uint32_t> images{0};
 
 		void Reset(std::int64_t now)

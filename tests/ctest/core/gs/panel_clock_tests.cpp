@@ -3,52 +3,25 @@
 
 #include "GS/PanelClock.h"
 #include "GS/PanelRecord.h"
-#include "GS/PanelRequest.h"
 #include "GS/PanelWorkClock.h"
 
 #include <gtest/gtest.h>
 
 using namespace PanelSync;
 
-TEST(PanelRequest, RejectsLateConfirmationsAndOldObservations)
-{
-	PanelRequest queue;
-	const auto original = queue.Read();
-	queue.Invalidate();
-	queue.Set(original, true);
-	EXPECT_FALSE(queue.Wanted(queue.Read()));
-	queue.Set(queue.Read(), true);
-	const auto pending = queue.Read();
-	EXPECT_TRUE(queue.Wanted(pending));
-	EXPECT_FALSE(queue.Ready(pending));
-	queue.Set(pending, false);
-	queue.Set(queue.Read(), true);
-	EXPECT_FALSE(queue.Confirm(pending));
-	ASSERT_TRUE(queue.Confirm(queue.Read()));
-	const auto ready = queue.Read();
-	queue.Set(ready, true);
-	EXPECT_EQ(queue.Read(), ready);
-	EXPECT_TRUE(queue.Ready(ready));
-	queue.Invalidate();
-	EXPECT_NE(queue.Read(), ready);
-	EXPECT_FALSE(queue.Confirm(ready));
-}
-
 namespace
 {
 	struct PanelTest : testing::Test
 	{
 		using Ns = PanelClock::Ns;
-		PanelRequest queue;
 		PanelClock clock;
 		static constexpr Ns field = 16683333;
 		Ns target = 1000000000;
 		Ns tick(Ns phase = -1000000, Ns mode = field, Ns duration = field)
 		{
 			target += duration;
-			const auto ticket = queue.Read();
-			const Ns adjustment = clock.step(queue, ticket, mode, target, target + phase, target, duration);
-			if (!clock.commit(queue, ticket, adjustment))
+			const Ns adjustment = clock.step(mode, target, target + phase, target, duration);
+			if (!clock.commit(adjustment))
 			{
 				EXPECT_EQ(adjustment, 0);
 			}
@@ -56,17 +29,9 @@ namespace
 			return adjustment;
 		}
 
+		// Five intervals train the clock; the sixth field moves.
 		void activate()
 		{
-			for (int i = 0; i < 5; ++i)
-			{
-				EXPECT_EQ(tick(), 0);
-				EXPECT_FALSE(queue.Wanted(queue.Read()));
-			}
-			EXPECT_EQ(tick(), 0);
-			ASSERT_TRUE(queue.Wanted(queue.Read()));
-			EXPECT_EQ(tick(), 0);
-			ASSERT_TRUE(queue.Confirm(queue.Read()));
 			for (int i = 0; i < 5; ++i)
 				EXPECT_EQ(tick(), 0);
 			EXPECT_EQ(tick(), -750000);
@@ -74,37 +39,14 @@ namespace
 	};
 }
 
-TEST_F(PanelTest, TrainsAgainAfterConfirmationAndInvalidation)
+TEST_F(PanelTest, TrainsAgainAfterADisplayModeChange)
 {
 	activate();
-	queue.Invalidate();
+	EXPECT_EQ(tick(-1000000, 11111111), 0);
 	activate();
 	target += 4000000;
 	EXPECT_EQ(tick(), 0);
-	EXPECT_TRUE(queue.Ready(queue.Read()));
-	EXPECT_EQ(tick(-1000000, 11111111), 0);
-	EXPECT_FALSE(queue.Wanted(queue.Read()));
-}
-
-TEST_F(PanelTest, CompatibleRetimeRechecksTheQueueWithoutWithdrawingIt)
-{
-	queue.Recheck();
-	EXPECT_FALSE(queue.Wanted(queue.Read()));
-	activate();
-	const auto before = queue.Read();
-	queue.Recheck();
-	const auto pending = queue.Read();
-	EXPECT_NE(before, pending);
-	EXPECT_TRUE(queue.Wanted(pending));
-	EXPECT_FALSE(queue.Ready(pending));
-	EXPECT_FALSE(queue.Confirm(before));
-	ASSERT_TRUE(queue.Confirm(pending));
-	for (int i = 0; i < 5; ++i)
-		EXPECT_EQ(tick(), 0);
-	EXPECT_EQ(tick(), -750000);
-	queue.Invalidate();
-	queue.Recheck();
-	EXPECT_FALSE(queue.Wanted(queue.Read()));
+	EXPECT_EQ(clock.restarted, Restart::Deadline);
 }
 
 TEST_F(PanelTest, RejectsIncompatibleGuestAndDisplayRates)
@@ -112,44 +54,29 @@ TEST_F(PanelTest, RejectsIncompatibleGuestAndDisplayRates)
 	for (const Ns mode : {0, 8333333, 11111111, 16900001})
 		for (int i = 0; i < 20; ++i)
 			EXPECT_EQ(tick(-1000000, mode), 0);
-	EXPECT_FALSE(queue.Wanted(queue.Read()));
 	activate();
 	EXPECT_EQ(tick(-1000000, field, 20000000), 0);
-	EXPECT_FALSE(queue.Wanted(queue.Read()));
 }
 
-TEST_F(PanelTest, CallbackLossRestartsCorrectionsOnTheSameQueue)
+TEST_F(PanelTest, CallbackLossRestartsCorrections)
 {
 	activate();
-	const auto ready = queue.Read();
 	for (int i = 0; i < 60; ++i)
-	{
 		EXPECT_EQ(tick(-100000000), 0);
-		ASSERT_EQ(queue.Read(), ready);
-	}
-	for (int i = 0; i < 5; ++i)
-		EXPECT_EQ(tick(), 0);
-	EXPECT_EQ(tick(), -750000);
-	EXPECT_EQ(queue.Read(), ready);
+	activate();
 }
 
-TEST_F(PanelTest, LateFieldsPreserveAnOutstandingRequest)
+TEST_F(PanelTest, LateFieldsRestartTheClock)
 {
-	for (int i = 0; i < 6; ++i)
-		EXPECT_EQ(tick(), 0);
-	const auto ticket = queue.Read();
-	ASSERT_TRUE(queue.Wanted(ticket));
+	activate();
 	for (int i = 0; i < 20; ++i)
 	{
 		target += field;
-		EXPECT_EQ(clock.step(queue, ticket, field, target + field, target, target, field), 0);
-		EXPECT_FALSE(clock.commit(queue, ticket, 0));
-		ASSERT_EQ(queue.Read(), ticket);
+		EXPECT_EQ(clock.step(field, target + field, target, target, field), 0);
+		EXPECT_FALSE(clock.commit(0));
+		EXPECT_EQ(clock.restarted, i ? Restart::None : Restart::Late);
 	}
-	ASSERT_TRUE(queue.Confirm(ticket));
-	for (int i = 0; i < 5; ++i)
-		EXPECT_EQ(tick(), 0);
-	EXPECT_EQ(tick(), -750000);
+	activate();
 }
 
 TEST(PanelRate, SustainedOverloadFallsBackUntilTheGuestCatchesUp)
@@ -184,19 +111,6 @@ TEST(PanelRate, SustainedOverloadFallsBackUntilTheGuestCatchesUp)
 	EXPECT_TRUE(advance(1));
 }
 
-TEST_F(PanelTest, RejectsLateSurfaceReplacementBetweenObservationAndCommit)
-{
-	activate();
-	const auto ticket = queue.Read();
-	target += field;
-	const auto adjustment = clock.step(queue, ticket, field, target, target - 250000, target, field);
-	ASSERT_NE(adjustment, 0);
-	queue.Invalidate();
-	EXPECT_FALSE(clock.commit(queue, ticket, adjustment));
-	EXPECT_EQ(clock.step(queue, ticket, field, target, target, target, field), 0);
-	activate();
-}
-
 TEST_F(PanelTest, MissingFutureOrOffRateCallbacksNeverTrain)
 {
 	for (int i = 0; i < 24; ++i)
@@ -206,7 +120,6 @@ TEST_F(PanelTest, MissingFutureOrOffRateCallbacksNeverTrain)
 	}
 	for (int i = 0; i < 24; ++i)
 		EXPECT_EQ(tick(i % 2 ? -5000000 : -1000000), 0);
-	EXPECT_FALSE(queue.Wanted(queue.Read()));
 }
 
 TEST(PanelClock, ChecksReportedDisplayAndGuestSeparately)
@@ -226,23 +139,17 @@ TEST(PanelClock, RepaysSlipsOverFourFieldsInBothDirections)
 	for (const Ns period : {16795500, 16432900})
 	{
 		PanelClock clock;
-		PanelRequest queue;
 		Ns target = 1000000000;
 		int burst = 0, slips = 0;
 		for (int i = 0; i < 1000; ++i)
 		{
-			const auto ticket = queue.Read();
 			const Ns stamp = target / period * period;
-			const Ns shift = clock.step(queue, ticket, period, target, stamp, target, field);
-			if (clock.commit(queue, ticket, shift))
+			const Ns shift = clock.step(period, target, stamp, target, field);
+			if (clock.commit(shift))
 				target += shift;
 			else
 				EXPECT_EQ(shift, 0);
 			target += field;
-			if (queue.Wanted(queue.Read()) && !queue.Ready(queue.Read()))
-			{
-				ASSERT_TRUE(queue.Confirm(queue.Read()));
-			}
 			if (std::abs(shift) > 750000)
 			{
 				EXPECT_EQ(shift < 0, period > field);
@@ -318,6 +225,19 @@ TEST(PanelReason, EveryReasonAndRestartHasAName)
 		EXPECT_STRNE(Name(static_cast<Restart>(i)), "unknown");
 }
 
+TEST(PanelReason, OnlyAMailboxChainOnTheWindowLetsTheLockRun)
+{
+	// VkPresentModeKHR: immediate 0, mailbox 1, FIFO 2 (frame generation's), FIFO relaxed 3; -1 is no chain.
+	EXPECT_EQ(Chain(-1, true), Reason::Renderer);
+	EXPECT_EQ(Chain(0, true), Reason::PresentMode);
+	EXPECT_EQ(Chain(2, true), Reason::PresentMode);
+	EXPECT_EQ(Chain(3, true), Reason::PresentMode);
+	EXPECT_EQ(Chain(1, true), Reason::None);
+	// The software renderer presents through the Vulkan device on Android; the lock is the hardware renderer's.
+	EXPECT_EQ(Chain(1, false), Reason::Renderer);
+	EXPECT_EQ(Record{}.present_mode.load(), -1);
+}
+
 TEST_F(PanelTest, NamesWhyTheClockLostItsTraining)
 {
 	// Waiting for the first callback loses nothing.
@@ -326,27 +246,27 @@ TEST_F(PanelTest, NamesWhyTheClockLostItsTraining)
 
 	activate();
 	target += field;
-	EXPECT_EQ(clock.step(queue, queue.Read(), field, target + field, target, target, field), 0);
+	EXPECT_EQ(clock.step(field, target + field, target, target, field), 0);
 	EXPECT_EQ(clock.restarted, Restart::Late);
 
-	queue.Invalidate();
+	clock = {};
 	activate();
 	EXPECT_EQ(tick(1), 0);
 	EXPECT_EQ(clock.restarted, Restart::Stamp);
 
-	queue.Invalidate();
+	clock = {};
 	activate();
 	target += 4000000;
 	EXPECT_EQ(tick(), 0);
 	EXPECT_EQ(clock.restarted, Restart::Deadline);
 
-	queue.Invalidate();
+	clock = {};
 	activate();
 	EXPECT_EQ(tick(-5000000), 0);
 	EXPECT_EQ(clock.restarted, Restart::Gap);
 
-	// Training from a fresh request restarts nothing.
-	queue.Invalidate();
+	// Training afresh restarts nothing.
+	clock = {};
 	for (int i = 0; i < 5; ++i)
 	{
 		EXPECT_EQ(tick(), 0);

@@ -34,7 +34,7 @@
 #include "GameDatabase.h"
 #include "GS/GSPerfMon.h"
 #include "GS/PanelRecord.h"
-#include "GS/PanelRequest.h"
+#include "GS/PanelSync.h"
 #include "GS/GSUtil.h" // GSUtil::AndroidAutoPrefersVulkan (Auto renderer steering)
 #include "GS/Renderers/Common/GSDevice.h" // GSDevice::SetShaderChainParams (shader chain params)
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
@@ -2168,8 +2168,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFpsCap(JNIEnv *env, jclass clazz,
             interval = static_cast<u64>(static_cast<double>(GetTickFrequency()) / static_cast<double>(fps));
         // else interval stays 0 → off (no effective cap)
     }
-    if (interval != GSGetMaxPresentInterval())
-        PanelSync::request.Invalidate();
     GSSetMaxPresentFps(fps, interval);
     Console.WriteLnFmt("@@ANDROID_FPSCAP@@ fps={} interval_ticks={}", fps, interval);
 }
@@ -2220,8 +2218,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFrameSkip(JNIEnv *env, jclass clazz,
     // Applied live on the GS thread via GSRenderer::VSync; emulation still runs
     // every frame (this is a present/GPU-side skip, not an emulation skip).
     const u32 skip = static_cast<u32>(std::clamp(static_cast<int>(p_skip), 0, 5));
-    if (skip != GSGetManualFrameSkip())
-        PanelSync::request.Invalidate();
     GSSetManualFrameSkip(skip);
     Console.WriteLnFmt("@@ANDROID_FRAMESKIP@@ frames={}", skip);
 }
@@ -3995,7 +3991,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setDisplayRefreshRate(JNIEnv *env, jclass c
     std::lock_guard<std::mutex> lock(s_window_mutex);
     const float rate = p_hz > 1.0f ? p_hz : 0.0f;
     if (s_window_refresh_rate != rate) {
-        PanelSync::request.Invalidate();
         s_window_refresh_rate = rate;
         PanelSync::display_rate.store(rate, std::memory_order_release);
         PanelSync::Record::Change change;
@@ -4020,7 +4015,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_onNativeSurfaceChanged(JNIEnv *env, jclass 
                                                             jobject p_surface, jint p_width, jint p_height) {
     {
         std::lock_guard<std::mutex> lock(s_window_mutex);
-        PanelSync::request.Invalidate();
         if(s_window) {
             ANativeWindow_release(s_window);
             s_window = nullptr;
@@ -4052,7 +4046,6 @@ JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_onNativeSurfaceDestroyed(JNIEnv *env, jclass clazz) {
     {
         std::lock_guard<std::mutex> lock(s_window_mutex);
-        PanelSync::request.Invalidate();
         s_window_refresh_rate = 0.0f;
         PanelSync::display_rate.store(0.0f, std::memory_order_release);
         if(s_window) {

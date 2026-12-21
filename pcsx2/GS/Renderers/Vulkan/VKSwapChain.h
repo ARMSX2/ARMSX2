@@ -113,15 +113,13 @@ public:
 	/// gave all it will, and rebuilding it again would not help.
 	__fi bool IsSizedForFrameGeneration() const { return m_sized_for_frame_generation; }
 
-	u32 GetMaxImageCount() const { return m_max_image_count; }
 	void MarkSurfaceLost() { m_image_acquire_result = VK_ERROR_SURFACE_LOST_KHR; }
-	VkResult GetPrefetchResult() const { return m_image_acquire_result.value_or(VK_SUCCESS); }
 	VkResult AcquireNextImage();
 	void ReleaseCurrentImage();
 	void ResetImageAcquireResult();
 
-	bool RecreateSurface(const WindowInfo& new_wi, GSVSyncMode* mode = nullptr);
-	bool ResizeSwapChain(u32 new_width = 0, u32 new_height = 0, float new_scale = 1.0f, GSVSyncMode* mode = nullptr);
+	bool RecreateSurface(const WindowInfo& new_wi);
+	bool ResizeSwapChain(u32 new_width = 0, u32 new_height = 0, float new_scale = 1.0f);
 
 	// Change vsync enabled state. This may fail as it causes a swapchain recreation.
 	bool SetPresentMode(VkPresentModeKHR present_mode);
@@ -130,7 +128,7 @@ public:
 	/// image count is chosen afresh). Same contract as ResizeSwapChain: no command buffer that is
 	/// recording or in flight may reference the swap chain, so wait for the GPU first and never
 	/// call this between acquiring an image and submitting the present.
-	bool RebuildSwapChain(VkPresentModeKHR present_mode, bool panel = false);
+	bool RebuildSwapChain(VkPresentModeKHR present_mode);
 
 private:
 	VKSwapChain(const WindowInfo& wi, VkSurfaceKHR surface, VkPresentModeKHR present_mode,
@@ -139,7 +137,7 @@ private:
 	static std::optional<VkSurfaceFormatKHR> SelectSurfaceFormat(VkSurfaceKHR surface);
 	static bool SurfaceListsNoFormats(VkSurfaceKHR surface);
 
-	bool CreateSwapChain(bool panel = false, GSVSyncMode* mode = nullptr);
+	bool CreateSwapChain();
 	void DestroySwapChain();
 	void DestroySwapChainImages();
 
@@ -151,7 +149,6 @@ private:
 	VkSwapchainKHR m_swap_chain = VK_NULL_HANDLE;
 
 	std::vector<std::unique_ptr<GSTextureVK>> m_images;
-	u32 m_max_image_count = 0;
 	u32 m_extra_acquirable_images = 0;
 	bool m_sized_for_frame_generation = false;
 	std::array<VkSemaphore, NUM_SEMAPHORES> m_available_semaphores = {};

@@ -3,11 +3,12 @@
 
 #pragma once
 
-#include "GS/PanelRequest.h"
+#include "GS/PanelSync.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 namespace PanelSync
 {
@@ -18,8 +19,8 @@ namespace PanelSync
 
 		void retrain()
 		{
-			// A state load replaces the workload. Keep the queue decision
-			// until we have measured the new one.
+			// A state load replaces the workload. Keep the verdict until we have
+			// measured the new one.
 			last = elapsed = 0;
 			fields = 0;
 		}
@@ -29,12 +30,12 @@ namespace PanelSync
 			constexpr int window = 30;
 			if (last)
 			{
-				// Bound the effect of a single stall or swapchain rebuild.
+				// Bound the effect of a single stall.
 				elapsed += std::clamp<Ticks>(now - last, 0, 3 * field);
 				if (++fields == window)
 				{
-					// FIFO can pin a slow guest to half refresh. Leave below
-					// two-thirds speed, retry within one field of full speed.
+					// Leave below two-thirds speed, retry within one field of
+					// full speed.
 					if (elapsed > field * window * 3 / 2)
 						tracking = false;
 					else if (elapsed <= field * (window + 1))
@@ -59,7 +60,6 @@ namespace PanelSync
 	struct PanelClock
 	{
 		using Ns = std::int64_t;
-		using Ticket = PanelRequest::Ticket;
 		static constexpr Ns low = 16300000, high = 16900000;
 
 		static bool Matches(float display_hz, float guest_hz)
@@ -78,27 +78,20 @@ namespace PanelSync
 		Restart restarted = Restart::None;
 		Ns measured = 0;
 
-		Ns step(PanelRequest& queue, Ticket ticket, Ns mode, Ns now, Ns stamp, Ns target, Ns field)
+		Ns step(Ns mode, Ns now, Ns stamp, Ns target, Ns field)
 		{
 			pending = false;
 			restarted = Restart::None;
-			if (queue.Read() != ticket)
-				return 0;
-			// A new surface, new policy or confirmation needs its own interval history.
-			if (ticket != revision)
+			// A new display mode needs its own interval history.
+			if (mode != known || !Compatible(mode, field))
 			{
 				*this = {};
-				revision = ticket;
-			}
-			if (!Compatible(mode, field))
-			{
-				queue.Set(ticket, false);
-				*this = {};
-				return 0;
+				known = mode;
+				if (!Compatible(mode, field))
+					return 0;
 			}
 
 			// Late fields and bad callbacks invalidate the phase estimate.
-			// Keep the compatible queue while we collect fresh intervals.
 			if (now - target >= field)
 				return restart(0, target, Restart::Late);
 			if (stamp <= 0 || stamp > now || now - stamp > 4 * high)
@@ -125,12 +118,6 @@ namespace PanelSync
 			if (samples < 5)
 				return 0;
 
-			if (!PanelRequest::Ready(ticket))
-			{
-				queue.Set(ticket, true);
-				return 0;
-			}
-
 			auto sorted = history;
 			std::sort(sorted.begin(), sorted.begin() + samples);
 			const Ns period = (sorted[samples / 2] + sorted[(samples - 1) / 2] + 1) / 2;
@@ -152,11 +139,11 @@ namespace PanelSync
 			return shift;
 		}
 
-		// Only advance the phase when the queue is still ready. Use the shift
-		// rounded to the limiter's tick precision, which is what it actually applies.
-		bool commit(const PanelRequest& queue, Ticket ticket, Ns shift)
+		// The shift as the limiter applied it, rounded to its tick precision; false when step()
+		// gave none.
+		bool commit(Ns shift)
 		{
-			if (!pending || revision != ticket || queue.Read() != ticket)
+			if (!pending)
 				return false;
 			pending = false;
 			remaining = next_remaining;
@@ -177,8 +164,7 @@ namespace PanelSync
 			return 0;
 		}
 
-		Ticket revision = 0;
-		Ns previous = 0, deadline = 0, balance = 0;
+		Ns known = 0, previous = 0, deadline = 0, balance = 0;
 		int remaining = 0, next_remaining = 0;
 		bool pending = false;
 		std::array<Ns, 17> history{};

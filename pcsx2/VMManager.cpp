@@ -453,7 +453,6 @@ namespace PanelSync
 	{
 		if (!Live(token) || beat.mode == mode)
 			return;
-		request.Invalidate();
 		beat.mode = mode;
 		record.mode.store(mode, std::memory_order_relaxed);
 		beat.stamp = 0;
@@ -461,7 +460,6 @@ namespace PanelSync
 
 	static void Suspend()
 	{
-		request.Invalidate();
 		if (beat.owner)
 		{
 			AChoreographer* owner = beat.owner;
@@ -499,8 +497,8 @@ namespace PanelSync
 			return Reason::FrameGeneration;
 		if (!(gs.VsyncQueueSize > 0))
 			return Reason::NoQueue;
-		if (gs.Renderer != GSRendererType::VK && gs.Renderer != GSRendererType::Auto)
-			return Reason::Renderer;
+		if (const Reason chain = Chain(record.present_mode.load(std::memory_order_relaxed), GSIsHardwareRenderer()); chain != Reason::None)
+			return chain;
 		if (GSGetManualFrameSkip())
 			return Reason::FrameSkip;
 		if (GSGetMaxPresentInterval())
@@ -550,7 +548,6 @@ namespace PanelSync
 
 	static void Retrain()
 	{
-		request.Recheck();
 		beat.rate.retrain();
 		beat.clock = {};
 		s_work_clock.reset();
@@ -576,7 +573,6 @@ namespace PanelSync
 			api.post(beat.owner, Tick, token);
 		}
 
-		const auto ticket = request.Read();
 		ALooper_pollOnce(0, nullptr, nullptr, nullptr);
 		const s64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(
 			std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -585,12 +581,12 @@ namespace PanelSync
 		const s64 deadline = static_cast<s64>(s_limiter_frame_start) + s_limiter_ticks_per_frame * 9 / 10;
 		const s64 target = now + std::llround((deadline - sample) * ns);
 		const s64 field = std::llround(s_limiter_ticks_per_frame * ns);
-		const s64 shift = beat.clock.step(request, ticket, beat.mode, now, beat.stamp, target, field);
+		const s64 shift = beat.clock.step(beat.mode, now, beat.stamp, target, field);
 		record.Restarted(beat.clock.restarted);
 		if (beat.clock.measured)
 			record.period.store(beat.clock.measured, std::memory_order_relaxed);
 		const s64 ticks = std::llround(shift / ns);
-		if (!beat.clock.commit(request, ticket, std::llround(ticks * ns)))
+		if (!beat.clock.commit(std::llround(ticks * ns)))
 		{
 			s_work_clock.reset();
 			return 0;
@@ -3751,10 +3747,6 @@ bool VMManager::IsUsingVSyncForTiming()
 
 void VMManager::SetPacedByFrontend(bool paced)
 {
-#ifdef __ANDROID__
-	if (paced != s_paced_by_frontend.load(std::memory_order_relaxed))
-		PanelSync::request.Invalidate();
-#endif
 	s_paced_by_frontend.store(paced, std::memory_order_relaxed);
 }
 

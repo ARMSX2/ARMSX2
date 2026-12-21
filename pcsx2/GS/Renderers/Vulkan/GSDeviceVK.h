@@ -21,7 +21,6 @@
 
 #ifdef __ANDROID__
 #include "GS/GSRemotePlay.h"
-#include "GS/Renderers/Vulkan/VKPanelPolicy.h"
 #endif
 
 #include <algorithm>
@@ -763,10 +762,6 @@ private:
 	// The vsync mode last asked for, before frame generation forces FIFO.
 	GSVSyncMode m_requested_vsync_mode = GSVSyncMode::Disabled;
 	bool m_resize_requested = false;
-#ifdef __ANDROID__
-	PanelSync::PanelQueue m_panel_queue;
-#endif
-	GSVSyncMode* ResetPanelPresentation(bool new_surface);
 	bool m_is_presenting = false;
 
 	VkDescriptorSetLayout m_utility_ds_layout = VK_NULL_HANDLE;
@@ -1032,7 +1027,7 @@ private:
 	/// it does not suit frame generation, or, with frame generation off, when it was built for it.
 	/// Called from DoBeginPresent before the acquire, and nowhere a recorded command buffer uses the
 	/// swap chain.
-	bool UpdatePresentation();
+	void UpdateFrameGeneration();
 	bool RebuildSwapChainForFrameGeneration(bool generate);
 
 	void DestroyResources();

@@ -1017,9 +1017,6 @@
     <ClInclude Include="GS\Renderers\Vulkan\VKSwapChain.h">
       <ExcludedFromBuild Condition="'$(Platform)'=='ARM64'">true</ExcludedFromBuild>
     </ClInclude>
-    <ClInclude Include="GS\Renderers\Vulkan\VKPanelPolicy.h">
-      <ExcludedFromBuild Condition="'$(Platform)'=='ARM64'">true</ExcludedFromBuild>
-    </ClInclude>
     <ClInclude Include="Host\AudioStream.h" />
     <ClInclude Include="Host\AudioStreamTypes.h" />
     <ClInclude Include="ImGui\FullscreenUI.h" />
@@ -1108,7 +1105,6 @@
     <ClInclude Include="GS\GSExtra.h" />
     <ClInclude Include="GS\GSFieldShow.h" />
     <ClInclude Include="GS\PanelClock.h" />
-    <ClInclude Include="GS\PanelRequest.h" />
     <ClInclude Include="GS\PanelSync.h" />
     <ClInclude Include="GS\PanelWorkClock.h" />
     <ClInclude Include="GS\GSGL.h" />
