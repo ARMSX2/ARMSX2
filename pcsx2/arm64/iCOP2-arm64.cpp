@@ -1018,10 +1018,9 @@ static void cop2EmitRangeExactCall(Cop2RangeOp op, const a64::VRegister& a, cons
 // The OP ops' rotated operands, into a pair of registers the caller names:
 //
 //     fsRot = (fs.y, fs.z, fs.x, fs.w)
-//     ftRot = (ft.z, ft.x, ft.y, +0.0)
+//     ftRot = (ft.z, ft.x, ft.y, I)
 //
-// Lane w's second multiplicand is a hard +0, not ft.w, so the product there is
-// a zero carrying fs.w's sign and nothing of ft.
+// Lane w's second multiplicand is the I register, not ft.w.
 static void cop2EmitOpRotate(const a64::VRegister& fs, const a64::VRegister& ft,
 	const a64::VRegister& fsRot, const a64::VRegister& ftRot)
 {
@@ -1032,7 +1031,10 @@ static void cop2EmitOpRotate(const a64::VRegister& fs, const a64::VRegister& ft,
 	armAsm->Ext(ftRot.V16B(), ft.V16B(), ft.V16B(), 8);  // [z,w,x,y]
 	armAsm->Ins(ftRot.V4S(), 1, ft.V4S(), 0);            // [z,x,x,y]
 	armAsm->Ins(ftRot.V4S(), 2, ft.V4S(), 1);            // [z,x,y,y]
-	armAsm->Ins(ftRot.V4S(), 3, a64::wzr);               // [z,x,y,0]
+	// LD1 (single lane) drops an immediate offset, as LD1R does.
+	armAsm->Add(RSCRATCHADDR, RVU0, static_cast<int64_t>(
+		reinterpret_cast<const u8*>(&VU0.VI[REG_I]) - reinterpret_cast<const u8*>(&VU0)));
+	armAsm->Ld1(ftRot.V4S(), 3, a64::MemOperand(RSCRATCHADDR)); // [z,x,y,I]
 }
 
 // The test's verdict, `ok` (all ones in a lane whose result is below FLT_MAX),
@@ -2911,7 +2913,7 @@ static void cop2RangeOpRotate(const a64::VRegister& fs, const a64::VRegister& ft
 	cop2EmitOpRotate(fs, ft, RQSCRATCH2, a64::VRegister(28, 128));
 }
 
-// OPMSUB: VF[fd].<dest> = ACC - fs.yzxw * ft.zxy0
+// OPMSUB: VF[fd].<dest> = ACC - fs.yzxw * ft.zxyI
 void recCOP2_VOPMSUB()
 {
 	if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return;
@@ -3217,7 +3219,7 @@ COP2_MADDA_Q(MSUBAq, cop2EmitSub, MSub)
 COP2_MADDA_I(MADDAi, cop2EmitAdd, MAdd)
 COP2_MADDA_I(MSUBAi, cop2EmitSub, MSub)
 
-// OPMULA: ACC.<dest> = fs.yzxw * ft.zxy0
+// OPMULA: ACC.<dest> = fs.yzxw * ft.zxyI
 void recCOP2_VOPMULA()
 {
 	setupMacroOp_arm64(0x110);

@@ -20,6 +20,8 @@
 
 #include <gtest/gtest.h>
 
+#include <random>
+
 namespace recompiler_tests {
 
 using namespace vu;
@@ -442,15 +444,16 @@ TEST(Vu1AluUpper, VaddwMaskZWritesOnlyZWithFtW)
 
 // -------- VOPMULA / VOPMSUB (cross-product FMACs) --------
 //
-// The OP ops rotate their operands -- fs.yzxw against ft.zxy0 -- and are
+// The OP ops rotate their operands -- fs.yzxw against {ft.zxy, I} -- and are
 // otherwise ordinary four-lane FMACs: the dest field picks the lanes written
-// and the MAC lanes cleared, and lane w multiplies fs.w by a hard +0, so its
-// product is a zero carrying fs.w's sign. EeVu0Cop2Macro.OpOpsAreFourLaneFmacs
-// carries the console rows for that and scores the interpreter against them;
-// what is left here is whether microVU agrees with the interpreter at every
-// dest field a microprogram can encode. Run()'s auto-diff compares ACC
-// bit-exactly, so it is also what watches the sign of OPMULA's zero -- reaching
-// ACC from a VF costs an add, which erases it.
+// and the MAC lanes cleared, and lane w multiplies fs.w by I. With I = 0 its
+// product is a zero carrying fs.w's sign. vu_op_wlane_console_tests.cpp scores
+// both engines against the console; what is left here is whether microVU
+// agrees with the interpreter at every dest field a microprogram can encode.
+// Run()'s auto-diff compares ACC bit-exactly, so it is also what watches the
+// sign of OPMULA's zero -- reaching ACC from a VF costs an add, which erases it.
+// I comes from the I-bit on the pair before the op; the op's own pair loads 0,
+// which it must not read.
 
 namespace {
 
@@ -461,9 +464,10 @@ constexpr u32 kOpMasks[] = {mask::xyzw, mask::xyz, mask::x | mask::y,
 
 TEST(Vu1AluUpper, OpmsubHonoursEveryDestField)
 {
+	for (u32 i : {0x00000000u, 0x40400000u}) // I = 0, 3
 	for (u32 m : kOpMasks)
 	{
-		SCOPED_TRACE(::testing::Message() << "dest field " << (m >> 21));
+		SCOPED_TRACE(::testing::Message() << "dest field " << (m >> 21) << " I " << std::hex << i);
 		VuTestHarness h(1);
 		// The zero product raises Z, and a standalone program of this length
 		// does not spill the flag pipeline (see the file header).
@@ -475,18 +479,18 @@ TEST(Vu1AluUpper, OpmsubHonoursEveryDestField)
 		h.SetVf(4, 1.0f, 1.0f, 1.0f, 1.0f);
 		h.SetVfBits(5, 0x11111111u, 0x22222222u, 0x33333333u, 0x44444444u);
 		h.LoadProgram({
-			UpperOnly(VMULA_U(mask::xyzw, vf::vf3, vf::vf4)), // ACC = 100,200,300,400
+			IBit(VuOp{i, VMULA_U(mask::xyzw, vf::vf3, vf::vf4)}), // ACC = 100,200,300,400; I = i
 			UpperOnly(VOPMSUB_U(m, vf::vf5, vf::vf1, vf::vf2)),
 			EBitNopPair(),
 		});
 		h.Run();
-		// fd = ACC - (fs.y*ft.z, fs.z*ft.x, fs.x*ft.y, fs.w*+0)
-		//    = 100-51, 200-55, 300-26, 400-(-0), in the lanes the field selects.
+		// fd = ACC - (fs.y*ft.z, fs.z*ft.x, fs.x*ft.y, fs.w*I)
+		//    = 100-51, 200-55, 300-26, 400-(-7*I), in the lanes the field selects.
 		const u32 want[4] = {
 			(m & mask::x) ? 0x42440000u : 0x11111111u, //  49
 			(m & mask::y) ? 0x43110000u : 0x22222222u, // 145
 			(m & mask::z) ? 0x43890000u : 0x33333333u, // 274
-			(m & mask::w) ? 0x43C80000u : 0x44444444u, // 400
+			(m & mask::w) ? (i ? 0x43D28000u : 0x43C80000u) : 0x44444444u, // 421, 400
 		};
 		static const char kLane[4] = {'x', 'y', 'z', 'w'};
 		for (int l = 0; l < 4; ++l)
@@ -496,9 +500,10 @@ TEST(Vu1AluUpper, OpmsubHonoursEveryDestField)
 
 TEST(Vu1AluUpper, OpmulaHonoursEveryDestField)
 {
+	for (u32 i : {0x00000000u, 0x40400000u}) // I = 0, 3
 	for (u32 m : kOpMasks)
 	{
-		SCOPED_TRACE(::testing::Message() << "dest field " << (m >> 21));
+		SCOPED_TRACE(::testing::Message() << "dest field " << (m >> 21) << " I " << std::hex << i);
 		VuTestHarness h(1);
 		h.IgnoreViInDiff(REG_STATUS_FLAG);
 		h.IgnoreViInDiff(REG_MAC_FLAG);
@@ -507,30 +512,30 @@ TEST(Vu1AluUpper, OpmulaHonoursEveryDestField)
 		h.SetVf(3, 100.0f, 200.0f, 300.0f, 400.0f);
 		h.SetVf(4, 1.0f, 1.0f, 1.0f, 1.0f);
 		h.LoadProgram({
-			UpperOnly(VMULA_U(mask::xyzw, vf::vf3, vf::vf4)), // ACC = 100,200,300,400
+			IBit(VuOp{i, VMULA_U(mask::xyzw, vf::vf3, vf::vf4)}), // ACC = 100,200,300,400; I = i
 			UpperOnly(VOPMULA_U(m, vf::vf1, vf::vf2)),
 			// VF0 is (0,0,0,1), so this reads ACC back one lane short of itself.
 			UpperOnly(VMSUB_U(mask::xyzw, vf::vf5, vf::vf0, vf::vf0)),
 			EBitNopPair(),
 		});
 		h.Run();
-		// ACC = (fs.y*ft.z, fs.z*ft.x, fs.x*ft.y, fs.w*+0) = 51, 55, 26, -0.
+		// ACC = (fs.y*ft.z, fs.z*ft.x, fs.x*ft.y, fs.w*I) = 51, 55, 26, -7*I.
 		EXPECT_FLOAT_EQ(h.GetVfJit(5, 'x'), (m & mask::x) ?  51.0f : 100.0f);
 		EXPECT_FLOAT_EQ(h.GetVfJit(5, 'y'), (m & mask::y) ?  55.0f : 200.0f);
 		EXPECT_FLOAT_EQ(h.GetVfJit(5, 'z'), (m & mask::z) ?  26.0f : 300.0f);
-		EXPECT_FLOAT_EQ(h.GetVfJit(5, 'w'), (m & mask::w) ?  -1.0f : 399.0f);
+		EXPECT_FLOAT_EQ(h.GetVfJit(5, 'w'), (m & mask::w) ? (i ? -22.0f : -1.0f) : 399.0f);
 	}
 }
 
-// Lanes outside the dest field must not reach the MAC or STATUS flags. The true
-// lane-w product is a -0 (MAC Z and S when w is in the field), while fs.x * ft.z
-// is far past the exponent range; the lane a w-less OP op is free to compute
-// anything in must not leak into the flags, at the default clamp mode or at
-// mode 4 (where O is modelled). FMAND and FSAND read the flags back after the
-// pipeline retires, and Run() diffs them against the interpreter. FSAND reads
-// only the non-sticky half: the interpreter takes OPMSUB's sticky S from the
-// multiply stage's -0, which neither emitter does, so the final STATUS is
-// excluded from the diff.
+// Lanes outside the dest field must not reach the MAC or STATUS flags. The
+// lane-w product is -7 * I (MAC Z and S when w is in the field and I = 0),
+// while fs.x * ft.z is far past the exponent range; the lane a w-less OP op is
+// free to compute anything in must not leak into the flags, at the default
+// clamp mode or at mode 4 (where O is modelled). FMAND and FSAND read the flags
+// back after the pipeline retires, and Run() diffs them against the
+// interpreter. FSAND reads only the non-sticky half: the interpreter takes
+// OPMSUB's sticky S from the multiply stage's sign, which neither emitter does,
+// so the final STATUS is excluded from the diff.
 TEST(Vu1AluUpper, OpOpsKeepUnwrittenLanesOutOfTheFlags)
 {
 	const u32 masks[] = {mask::xyzw, mask::xyz, mask::x | mask::y, mask::x, mask::y, mask::z, mask::w};
@@ -545,11 +550,12 @@ TEST(Vu1AluUpper, OpOpsKeepUnwrittenLanesOutOfTheFlags)
 		EmuConfig.Cpu.Recompiler.vu1SignOverflow = exact;
 		EmuConfig.Cpu.Recompiler.vu1ExactMode = exact;
 		for (bool opmula : {true, false})
+		for (u32 i : {0x00000000u, 0xC0400000u}) // I = 0, -3
 		{
 			for (u32 m : masks)
 			{
 				SCOPED_TRACE(::testing::Message() << (opmula ? "OPMULA" : "OPMSUB") << " dest field "
-				                                  << (m >> 21) << (exact ? " mode 4" : " mode 1"));
+				                                  << (m >> 21) << (exact ? " mode 4" : " mode 1") << " I " << std::hex << i);
 				VuTestHarness h(1);
 				h.SetVf(1, 1e30f, 1e-30f, 3.0f, -7.0f); // fs
 				h.SetVf(2, 5.0f, 1e-30f, 1e30f, 19.0f); // ft
@@ -558,7 +564,7 @@ TEST(Vu1AluUpper, OpOpsKeepUnwrittenLanesOutOfTheFlags)
 				h.SetVi(vi::vi3, 0xFFFF);
 				h.IgnoreViInDiff(REG_STATUS_FLAG);
 				h.LoadProgram({
-					UpperOnly(VMULA_U(mask::xyzw, vf::vf3, vf::vf4)),
+					IBit(VuOp{i, VMULA_U(mask::xyzw, vf::vf3, vf::vf4)}),
 					UpperOnly(opmula ? VOPMULA_U(m, vf::vf1, vf::vf2) : VOPMSUB_U(m, vf::vf5, vf::vf1, vf::vf2)),
 					NopPair(),
 					NopPair(),
@@ -575,6 +581,86 @@ TEST(Vu1AluUpper, OpOpsKeepUnwrittenLanesOutOfTheFlags)
 		EmuConfig.Cpu.Recompiler.vu1SignOverflow = prevS;
 		EmuConfig.Cpu.Recompiler.vu1ExactMode = prevX;
 	}
+}
+
+// Random programs of OP ops, with MULi and MULAi beside them as the I-reading
+// control, against the interpreter at every clamp mode: every dest field,
+// I live-in or loaded by I-bit pairs at any distance from an op (its own pair
+// included), and FMAND / FSAND readers between them below mode 4 (at 4 a
+// reader inside the flag pipeline disagrees with the interpreter with or
+// without the OP ops reading I). Mode 4 takes random operands and lets results
+// feed later ops; below it the multiplier deficit and the adder's guard bits
+// are not modelled, so operands and I carry four-bit mantissas and results go
+// to registers no op reads.
+TEST(Vu1AluUpper, OpOpsReadIWhereMuliDoes)
+{
+	static const u32 kIExact[] = {0x00000000u, 0x80000000u, 0x3F800000u, 0xC0000000u, 0x40400000u,
+		0x3F000000u, 0x42C80000u, 0x3EC00000u, 0xC0C00000u, 0x00000001u};
+	static const u32 kIAny[] = {0x00000000u, 0x80000000u, 0x3F800000u, 0xC0000000u, 0x40400000u,
+		0x3F000000u, 0x42C80000u, 0x358637BDu, 0xC9742400u, 0x00000001u};
+	constexpr u32 kLowerNop = 0x8000033Cu;
+	std::mt19937 rng(20261220);
+	const auto R = [&](u32 n) { return static_cast<u32>(rng() % n); };
+	int programs = 0;
+	for (int mode = 0; mode <= 4; ++mode)
+	{
+		const bool exact = mode == 4;
+		const u32* kI = exact ? kIAny : kIExact;
+		const u32 nI = std::size(kIAny);
+		const auto value = [&]() -> u32 {
+			if (R(8) == 0)
+				return R(2) << 31;
+			if (exact)
+				return (R(2) << 31) | ((107 + R(41)) << 23) | (rng() & 0x7FFFFFu);
+			return (R(2) << 31) | ((125 + R(5)) << 23) | (R(16) << 19);
+		};
+		for (int iter = 0; iter < 40; ++iter)
+		{
+			SCOPED_TRACE(::testing::Message() << "vuClampMode " << mode << " iter " << iter);
+			VuTestHarness h(1);
+			h.SetVuClampMode(mode);
+			h.IgnoreViInDiff(REG_STATUS_FLAG);
+			h.IgnoreViInDiff(REG_MAC_FLAG);
+			for (u32 r = 1; r <= 6; ++r)
+				h.SetVfBits(r, value(), value(), value(), value());
+			h.SetVi(REG_I, kI[R(nI)]);
+			h.SetVi(vi::vi3, 0xFFFF);
+			const auto vf = [&]() { return 1 + R(6); };
+			const auto fd = [&]() { return exact ? 1 + R(6) : 7 + R(3); };
+			std::vector<VuOp> p;
+			p.push_back(VuOp{kLowerNop, VMULA_U(mask::xyzw, vf(), vf())});
+			for (int k = 0; k < 12; ++k)
+			{
+				const u32 m = R(16) << 21;
+				VuOp op{kLowerNop, VNOP_U()};
+				switch (R(5))
+				{
+					case 0: op.upper = VOPMULA_U(m, vf(), vf()); break;
+					case 1: op.upper = VOPMSUB_U(m, fd(), vf(), vf()); break;
+					case 2: op.upper = VMULi_U(m, fd(), vf()); break;
+					case 3: op.upper = VMULAi_U(m, vf()); break;
+					default: break;
+				}
+				switch (R(6))
+				{
+					case 0:
+					case 1: op.lower = kI[R(nI)]; op.upper |= bits::I; break;
+					case 2: if (!exact) op.lower = VFMAND_L(vi::vi1, vi::vi3); break;
+					case 3: if (!exact) op.lower = VFSAND_L(vi::vi2, 0x03F); break;
+					default: break;
+				}
+				p.push_back(op);
+			}
+			p.insert(p.end(), 4, VuOp{kLowerNop, VNOP_U()});
+			p.push_back(VuOp{VFMAND_L(vi::vi4, vi::vi3), VNOP_U()});
+			p.push_back(VuOp{VFSAND_L(vi::vi5, 0x03F), VNOP_U()});
+			p.push_back(EBit(VuOp{kLowerNop, VNOP_U()}));
+			h.LoadProgram(p);
+			h.Run();
+			++programs;
+		}
+	}
+	EXPECT_EQ(programs, 200);
 }
 
 } // namespace recompiler_tests

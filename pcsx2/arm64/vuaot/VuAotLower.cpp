@@ -2507,7 +2507,7 @@ namespace vuaot
 
 		void Lowerer::Opmul(ValueId id)
 		{
-			// mVU_OPMULA / mVU_OPMSUB: {Fs.y, Fs.z, Fs.x, Fs.w} * {Ft.z, Ft.x, Ft.y, +0},
+			// mVU_OPMULA / mVU_OPMSUB: {Fs.y, Fs.z, Fs.x, Fs.w} * {Ft.z, Ft.x, Ft.y, I},
 			// through NEON_MULPS (and NEON_SUBPS): the clampE steps take the
 			// rotated multiplicands.
 			const Inst& in = I(id);
@@ -2538,7 +2538,9 @@ namespace vuaot
 				return t;
 			};
 			const int fs = VecOperand(in.args, 0);
-			const int ft = VecOperand(in.args, 4);
+			// args[7] is I, a general-register value: it goes into lane w below.
+			const ArgVec ftLanes{in.args[4], in.args[5], in.args[6], 0};
+			const int ft = VecOperand(ftLanes, 0);
 			int a = TempV(), b = TempV();
 			// The w lane of the product is only needed when the field writes it
 			// (its flags and its value are masked off otherwise).
@@ -2548,11 +2550,11 @@ namespace vuaot
 			armAsm->Ins(V(a).V4S(), 2, V(fs).V4S(), 0);                 // y z x x
 			if (wLive)
 				armAsm->Ins(V(a).V4S(), 3, V(fs).V4S(), 3);             // y z x w
-			// b = Ft.zxy0
+			// b = Ft.zxyI
 			armAsm->Ext(V(b).V16B(), V(ft).V16B(), V(ft).V16B(), 12);   // w x y z
 			armAsm->Ins(V(b).V4S(), 0, V(ft).V4S(), 2);                 // z x y z
 			if (wLive)
-				armAsm->Ins(V(b).V4S(), 3, a64::wzr);                   // z x y 0
+				armAsm->Ins(V(b).V4S(), 3, W(UseReg(in.args[7])));      // z x y I
 			if (E)
 			{
 				a = clampMul(a);

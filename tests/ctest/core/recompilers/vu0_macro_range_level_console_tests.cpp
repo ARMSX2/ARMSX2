@@ -641,7 +641,7 @@ void LaneOperands(const Op& op, const u32 (&fs)[4], const u32 (&ft)[4], u32 q, u
 	{
 		static constexpr int kRotFs[4] = {1, 2, 0, 3}, kRotFt[4] = {2, 0, 1, -1};
 		a = fs[kRotFs[l]];
-		b = kRotFt[l] < 0 ? 0u : ft[kRotFt[l]];
+		b = kRotFt[l] < 0 ? i : ft[kRotFt[l]];
 		return;
 	}
 	a = fs[l];

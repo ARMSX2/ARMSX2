@@ -260,6 +260,7 @@ add_pcsx2_test(recompiler_tests
 	vu_micro_fmac_uo_tests.cpp
 	vu_micro_guard_mask_console_tests.cpp
 	vu_micro_fmac_console_tests.cpp
+	vu_op_wlane_console_tests.cpp
 	vu_mul_deficit_tests.cpp
 	vm_reset_tests.cpp
 )

@@ -180,6 +180,9 @@ struct DigestSet
 	// 0 in a pin row = probe absent.
 	u64 vu1DefaultShapes;
 	u64 vu0LoadStore;
+	// The OP ops with w in the field, where lane w reads I. 0 in a pin row =
+	// probe absent.
+	u64 opWLane;
 };
 
 struct AbiPin
@@ -500,6 +503,9 @@ constexpr AbiPin kPins[] = {
 	{74, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x85ca05f33a95303a, 0x4fb1bf9c5361c248, 0xfcd572c1c3cd38fb, 0x48a8cdab505c6ae3, 0xaaacd5e3e5bbaad1, 0xf923f0ba34558e5d, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0}},
 	// abi 75: MAX/MINI signed comparison. The MAX probe uses VF0.
 	{75, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x85ca05f33a95303a, 0x4fb1bf9c5361c248, 0xfcd572c1c3cd38fb, 0x48a8cdab505c6ae3, 0xaaacd5e3e5bbaad1, 0xf923f0ba34558e5d, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0}},
+	// abi 76: lane w of OPMULA / OPMSUB multiplies by I, loaded into the rotated Ft. The other probes
+	// have no OP op writing w and keep abi 75's digests; opWLane is new.
+	{76, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x85ca05f33a95303a, 0x4fb1bf9c5361c248, 0xfcd572c1c3cd38fb, 0x48a8cdab505c6ae3, 0xaaacd5e3e5bbaad1, 0xf923f0ba34558e5d, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0, 0xb52cf4ff226f02e4}},
 };
 
 u64 CompileAndDigest(std::initializer_list<vu::VuOp> pairs,
@@ -801,6 +807,12 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		UpperOnly(bits::E | VADD_U(mask::xyzw, vf::vf6, vf::vf4, vf::vf1)),
 	});
 
+	actual.opWLane = CompileAndDigest({
+		IBit(VuOp{0x40400000u, VNOP_U()}),
+		VuOp{0x8000033Cu, VOPMULA_U(mask::xyzw, vf::vf1, vf::vf2)},
+		VuOp{0x8000033Cu, bits::E | VOPMSUB_U(mask::xyzw, vf::vf5, vf::vf2, vf::vf1)},
+	});
+
 	// The divUnit program under the same mode. Its three ops keep the host
 	// divide everywhere below it, so the arm that calls the model is emitted
 	// only here.
@@ -933,6 +945,7 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 	ASSERT_NE(actual.signClampPartialAcc, 0u);
 	ASSERT_NE(actual.vu1DefaultShapes, 0u);
 	ASSERT_NE(actual.vu0LoadStore, 0u);
+	ASSERT_NE(actual.opWLane, 0u);
 	// MTVU is the only thing between the two, and it has to reach the emitter:
 	// equal digests mean the same exit was emitted either way and the probe
 	// above pins nothing.
@@ -989,7 +1002,8 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		<< ", 0x" << actual.clampEPartialAcc
 		<< ", 0x" << actual.signClampPartialAcc
 		<< ", 0x" << actual.vu1DefaultShapes
-		<< ", 0x" << actual.vu0LoadStore << "}";
+		<< ", 0x" << actual.vu0LoadStore
+		<< ", 0x" << actual.opWLane << "}";
 
 	const auto explain = [&](const char* which, u64 got, u64 want) {
 		char buf[256];
@@ -1124,6 +1138,11 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		EXPECT_EQ(actual.vu1LoadStore, pin->digests.vu1LoadStore)
 			<< explain("vu1LoadStore", actual.vu1LoadStore, pin->digests.vu1LoadStore);
 	}
+	if (pin->digests.opWLane != 0) // probe added at abi 76; older rows unpinned
+	{
+		EXPECT_EQ(actual.opWLane, pin->digests.opWLane)
+			<< explain("opWLane", actual.opWLane, pin->digests.opWLane);
+	}
 	ASSERT_NE(actual.spinLoop, 0u);
 }
 
@@ -1229,9 +1248,9 @@ TEST(MvuAbiDigest, Vu0WindowHookOnlyWhileVuAotIsWanted)
 	const u32 abi = mVUProgCache::GetCompilerAbiVersion();
 	EXPECT_EQ(off, findPin(abi)) << std::hex << "setting off: 0x" << off << ", abi " << std::dec << abi << " pinned 0x" << std::hex << findPin(abi);
 	// Re-pin it with the table when an emitter change moves it.
-	constexpr u64 kHookOnDigestAbi75 = 0x76323634adf8810a;
-	EXPECT_EQ(abi, 75u) << "the hook-on pin is for abi 75: re-pin kHookOnDigestAbi75";
-	EXPECT_EQ(on, kHookOnDigestAbi75) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi75;
+	constexpr u64 kHookOnDigestAbi76 = 0x76323634adf8810a;
+	EXPECT_EQ(abi, 76u) << "the hook-on pin is for abi 76: re-pin kHookOnDigestAbi76";
+	EXPECT_EQ(on, kHookOnDigestAbi76) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi76;
 }
 
 } // namespace recompiler_tests

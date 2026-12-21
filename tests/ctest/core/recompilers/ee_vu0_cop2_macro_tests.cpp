@@ -909,13 +909,14 @@ TEST(EeVu0Cop2Macro, VsqiAcrossVu0Vu1AccessBoundaryStoresVu1Vf)
 //  COP2 macro-mode VOPMSUB / VOPMULA — outer-product cross math
 // =========================================================================
 //
-// PS2 OPMSUB:  VF[fd].<dest> = ACC - VF[fs].yzxw * VF[ft].zxy0
-// PS2 OPMULA:  ACC.<dest>    =       VF[fs].yzxw * VF[ft].zxy0
+// PS2 OPMSUB:  VF[fd].<dest> = ACC - VF[fs].yzxw * {VF[ft].zxy, I}
+// PS2 OPMULA:  ACC.<dest>    =       VF[fs].yzxw * {VF[ft].zxy, I}
 //
 // The two tests here are at the dest field VU assembly emits, xyz, where the W
 // lane of the destination is untouched because the field says so. What the
-// field does at every other setting, and what lane w's product is, are
-// OpOpsAreFourLaneFmacs and OpOpsClearTheMacLanesOutsideTheDestField below.
+// field does at every other setting is OpOpsAreFourLaneFmacs and
+// OpOpsClearTheMacLanesOutsideTheDestField below; lane w against I is
+// vu_op_wlane_console_tests.cpp.
 
 TEST(EeVu0Cop2Macro, VopmsubXyzCrossProductMatchesInterp)
 {
@@ -979,13 +980,12 @@ TEST(EeVu0Cop2Macro, VopmulaXyzWritesAccLeavesAccWUntouched)
 // like every other FMAC, and their fourth lane is real:
 //
 //     fsRot = (fs.y, fs.z, fs.x, fs.w)
-//     ftRot = (ft.z, ft.x, ft.y, +0.0)
+//     ftRot = (ft.z, ft.x, ft.y, I)
 //     VOPMULA:  ACC.<mask> = fsRot * ftRot
 //     VOPMSUB:  fd.<mask>  = ACC - fsRot * ftRot
 //
-// So lane w's product is fs.w * +0 -- a zero carrying fs.w's sign, and fs.w's
-// alone: moving ft.w's sign moves nothing, and both negative is still negative,
-// which is not an xor.
+// These rows were taken with I = 0, so lane w's product is fs.w * +0 -- a zero
+// carrying fs.w's sign, and fs.w's alone: moving ft.w's sign moves nothing.
 //
 // The rows below are the console's.
 TEST(EeVu0Cop2Macro, OpOpsAreFourLaneFmacs)
@@ -1032,6 +1032,7 @@ TEST(EeVu0Cop2Macro, OpOpsAreFourLaneFmacs)
 		h.SeedVu0VfBits(6, kFt[0], kFt[1], kFt[2], kFt[3]);
 		h.SeedVu0AccBits(kAcc[0], kAcc[1], kAcc[2], kAcc[3]);
 		h.SeedVu0VfBits(4, kFd[0], kFd[1], kFd[2], kFd[3]);
+		h.SeedVu0Vi(REG_I, 0);
 		h.LoadProgram({r.sub ? VOPMSUB_C2(r.mask, 4, 5, 6) : VOPMULA_C2(r.mask, 5, 6)});
 		h.Run();
 		for (int l = 0; l < 4; ++l)
@@ -1046,7 +1047,7 @@ TEST(EeVu0Cop2Macro, OpOpsAreFourLaneFmacs)
 
 // The half of the same measurement that is about the flag register: a masked OP
 // op clears the MAC lanes outside its field, exactly like any other FMAC. The
-// seed puts S in all four lanes so a cleared lane is visible.
+// seed puts S in all four lanes so a cleared lane is visible. I = 0.
 TEST(EeVu0Cop2Macro, OpOpsClearTheMacLanesOutsideTheDestField)
 {
 	constexpr u32 kOne = 0x3F800000u, kMinusOne = 0xBF800000u;
@@ -1071,6 +1072,7 @@ TEST(EeVu0Cop2Macro, OpOpsClearTheMacLanesOutsideTheDestField)
 			h.SeedVu0VfBits(5, kOne, kOne, kOne, kOne);
 			h.SeedVu0VfBits(6, kOne, kOne, kOne, kOne);
 			h.SeedVu0AccBits(kOne, kOne, kOne, kOne);
+			h.SeedVu0Vi(REG_I, 0);
 			h.LoadProgram({
 				CTC2(0, REG_STATUS_FLAG),
 				VMUL_C2(0xF, 4, 1, 2), // seed: MAC S on all four lanes

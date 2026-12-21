@@ -474,11 +474,13 @@ namespace vuaot::ir
 					{
 						if (!MaskLane(u.mask, l))
 							continue;
-						// lane w multiplies Fs.w by a hard +0: no Ft read
+						// lane w multiplies Fs.w by I
 						const int sl = (l == 3) ? 3 : (l + 1) % 3;
 						fs[sl] = ReadVF(u.fs, sl);
 						if (l != 3)
 							ft[(l + 2) % 3] = ReadVF(u.ft, (l + 2) % 3);
+						else
+							ft[3] = Rd(var::I);
 					}
 					ArgVec a = fs;
 					a.insert(a.end(), ft.begin(), ft.end());

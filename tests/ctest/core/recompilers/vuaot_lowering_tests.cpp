@@ -303,6 +303,50 @@ TEST(VuAotLowering, ViBackupSurvivesHomeWriteback)
 	ExpectIdentical(p);
 }
 
+// OPMULA / OPMSUB at every dest field, with I live-in or loaded by an I-bit
+// pair at any distance from the op (its own pair included), over special values.
+TEST(VuAotLowering, OpOpsReadI)
+{
+	static const u32 kI[] = {0x00000000, 0x80000000, 0x3f800000, 0xc0400000, 0x7f800000, 0xff7fffff,
+		0x7fffffff, 0x00000001, 0x358637bd};
+	std::mt19937 rng(20261221);
+	auto R = [&](u32 n) { return static_cast<u32>(rng() % n); };
+	auto vf = [&]() { return 1 + R(8); };
+	for (u32 iter = 0; iter < 48; iter++)
+	{
+		std::vector<VuOp> p;
+		p.push_back(L(VIADDIU_L(vi::vi9, vi::vi0, 0xFF)));
+		p.push_back(U(VMULA_U(mask::xyzw, vf(), vf())));
+		for (int k = 0; k < 10; k++)
+		{
+			const u32 m = R(16) << 21;
+			VuOp op = U(VNOP_U());
+			switch (R(4))
+			{
+				case 0: op.upper = VOPMULA_U(m, vf(), vf()); break;
+				case 1: op.upper = VOPMSUB_U(m, vf(), vf(), vf()); break;
+				case 2: op.upper = VMULi_U(m, vf(), vf()); break;
+				default: break;
+			}
+			switch (R(5))
+			{
+				case 0:
+				case 1: op.lower = kI[R(std::size(kI))]; op.upper |= bits::I; break;
+				case 2: op.lower = VFMAND_L(vi::vi1, vi::vi9); break;
+				case 3: op.lower = VFSAND_L(vi::vi2, 0x3); break;
+				default: break;
+			}
+			p.push_back(op);
+		}
+		p.push_back(EBit(L(VFMAND_L(vi::vi6, vi::vi9))));
+		const u32 liveI = kI[iter % std::size(kI)];
+		ExpectIdentical(p, [iter, liveI](VuTestHarness& h) {
+			SeedSpecials(h, 2000 + iter);
+			h.SetVi(REG_I, liveI);
+		});
+	}
+}
+
 // Every FMAC form and dest-field shape over special values, with MAC and
 // status readers so microVU writes the flag instances too.
 static void FmacFormsOverSpecialsBody();

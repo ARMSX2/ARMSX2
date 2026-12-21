@@ -1005,11 +1005,11 @@ mVUop(mVU_ABS)
 // The OP ops — cross-product FMACs
 //------------------------------------------------------------------
 //
-//     OPMULA: ACC.<dest> = {Fs.y, Fs.z, Fs.x, Fs.w} * {Ft.z, Ft.x, Ft.y, +0}
+//     OPMULA: ACC.<dest> = {Fs.y, Fs.z, Fs.x, Fs.w} * {Ft.z, Ft.x, Ft.y, I}
 //     OPMSUB: Fd.<dest>  = ACC - the same product
 //
-// Lane w's second multiplicand is a hard +0, not Ft.w, so the product there is
-// a zero carrying Fs.w's sign and nothing of Ft.
+// Lane w's second multiplicand is the I register, not Ft.w, read where MULi
+// reads it: before this pair's I-bit stores its immediate.
 //
 // Both take their multiplicands full width and reach the destination register
 // separately, which the rotation forces: allocReg's single-scalar path loads
@@ -1038,13 +1038,13 @@ static void mVUopPermuteFs(mV, const a64::VRegister& dst, const a64::VRegister& 
 		armAsm->Ins(dst.V4S(), 3, Fs.V4S(), 3);       // {Y, Z, X, W}
 }
 
-// Ft: {Z, X, Y, +0}. EXT gives {W, X, Y, Z}; one INS puts Z in lane 0.
+// Ft: {Z, X, Y, I}. EXT gives {W, X, Y, Z}; one INS puts Z in lane 0.
 static void mVUopPermuteFt(mV, const a64::VRegister& dst, const a64::VRegister& Ft)
 {
 	armAsm->Ext(dst.V16B(), Ft.V16B(), Ft.V16B(), 12); // {W, X, Y, Z}
 	armAsm->Ins(dst.V4S(), 0, Ft.V4S(), 2);            // {Z, X, Y, Z}
 	if (_W)
-		armAsm->Ins(dst.V4S(), 3, a64::wzr);           // {Z, X, Y, +0}
+		mVU.regAlloc->loadIregLane(dst, 3);            // {Z, X, Y, I}
 }
 
 mVUop(mVU_OPMULA)

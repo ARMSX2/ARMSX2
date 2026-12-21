@@ -393,7 +393,7 @@ PlainLanes Plain(const Case& c)
 		if (rot)
 		{
 			a = fs[kRotFs[l]];
-			b = kRotFt[l] < 0 ? 0u : ft[kRotFt[l]];
+			b = kRotFt[l] < 0 ? c.i : ft[kRotFt[l]];
 		}
 		else if (rest.empty())
 			b = ft[l];

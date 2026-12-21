@@ -277,6 +277,22 @@ protected:
 	}
 
 public:
+	// Load I into one lane of a NEON reg, leaving the other lanes alone.
+	__ri void loadIregLane(const a64::VRegister& reg, int lane)
+	{
+		for (int i = 0; i < gprAllocCount; i++)
+		{
+			if (gprMap[i].usable && gprMap[i].VIreg == REG_I)
+			{
+				armAsm->Ins(reg.V4S(), lane, armWRegister(i));
+				return;
+			}
+		}
+		// LD1 (single lane) takes no immediate offset.
+		armAsm->Add(gprT1q, gprVUState, offsetof(VURegs, VI) + REG_I * sizeof(REG_VI));
+		armAsm->Ld1(reg.V4S(), lane, a64::MemOperand(gprT1q));
+	}
+
 	microRegAlloc(int _index)
 	{
 		index = _index;
