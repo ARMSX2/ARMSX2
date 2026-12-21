@@ -699,6 +699,7 @@ void AudioStream::EmptyBuffer()
 			m_soundtouch->setTempo(m_nominal_rate.load(std::memory_order_relaxed));
 	}
 
+	m_resample_pos = 0.0;
 	m_wpos.store(m_rpos.load(std::memory_order_acquire), std::memory_order_release);
 }
 
@@ -833,7 +834,7 @@ void AudioStream::WriteChunk(const SampleType* chunk)
 
 	if (!IsExpansionEnabled() && !IsStretchEnabled())
 	{
-		InternalWriteFrames(chunk, CHUNK_SIZE);
+		WriteAtNominalRate(chunk);
 		return;
 	}
 
@@ -920,8 +921,41 @@ void AudioStream::StretchWriteBlock(const float* block)
 	}
 	else
 	{
+		WriteAtNominalRate(block);
+	}
+}
+
+void AudioStream::WriteAtNominalRate(const SampleType* block)
+{
+	// The stretcher follows a nominal rate in tempo. Without it the rate is followed by resampling, in tempo
+	// and pitch both: a game running 1.5% fast plays 1.5% fast and 1.5% high rather than overrunning the ring.
+	const u32 channels = m_internal_channels;
+	// Within 5% (the panel lock moves it 1.5%, Sync to Host Refresh 5%): further out a chunk would make more
+	// frames than `out` holds.
+	const float rate = std::clamp(m_nominal_rate.load(std::memory_order_relaxed), 0.95f, 1.05f);
+	if (rate == 1.0f)
+	{
+		m_resample_pos = 0.0;
 		InternalWriteFrames(block, CHUNK_SIZE);
 	}
+	else
+	{
+		std::array<SampleType, (CHUNK_SIZE + 8) * MAX_OUTPUT_CHANNELS> out;
+		u32 frames = 0;
+		double pos = m_resample_pos;
+		for (; pos < CHUNK_SIZE - 1 && frames < CHUNK_SIZE + 8; pos += rate, frames++)
+		{
+			const int i = static_cast<int>(std::floor(pos));
+			const float f = static_cast<float>(pos - i);
+			const SampleType* a = i < 0 ? m_resample_last.data() : &block[i * channels];
+			const SampleType* b = &block[(i + 1) * channels];
+			for (u32 c = 0; c < channels; c++)
+				out[frames * channels + c] = a[c] + (b[c] - a[c]) * f;
+		}
+		m_resample_pos = pos - CHUNK_SIZE;
+		InternalWriteFrames(out.data(), frames);
+	}
+	std::memcpy(m_resample_last.data(), &block[(CHUNK_SIZE - 1) * channels], channels * sizeof(SampleType));
 }
 
 float AudioStream::AddAndGetAverageTempo(float val)

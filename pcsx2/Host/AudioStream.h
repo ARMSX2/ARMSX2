@@ -180,6 +180,8 @@ private:
 	void DestroyBuffer();
 
 	void InternalWriteFrames(const SampleType* samples, u32 num_frames);
+	/// One chunk into the ring without the stretcher, resampled when the nominal rate is not 1.0.
+	void WriteAtNominalRate(const SampleType* block);
 
 	void ExpandAllocate();
 
@@ -215,6 +217,10 @@ private:
 	u32 m_stretch_ok_count = 0;
 	// Set from the producer's side, read by the stretcher.
 	std::atomic<float> m_nominal_rate{1.0f};
+	// Without the stretcher: where the next output frame falls, in input frames from the start of the next
+	// chunk (-1 is the last frame of the one before, kept here).
+	double m_resample_pos = 0.0;
+	std::array<SampleType, MAX_OUTPUT_CHANNELS> m_resample_last = {};
 	float m_dynamic_target_usage = 0.0f;
 
 	u32 m_average_position = 0;

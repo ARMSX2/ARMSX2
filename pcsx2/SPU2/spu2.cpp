@@ -41,6 +41,9 @@ static bool s_output_muted = false;
 static bool s_swap_channels = false;
 
 static std::unique_ptr<AudioStream> s_output_stream;
+// The host's refresh against the game's own rate while the limiter is synced to it, else 1.0. Taken from the CPU
+// thread's state while it holds the IOP, when the stream is made and when the target speed changes.
+static float s_host_rate = 1.0f;
 static std::array<float, AudioStream::CHUNK_SIZE * 2> s_current_chunk;
 static u32 s_current_chunk_pos;
 static u32 s_standard_volume = 0;
@@ -153,6 +156,7 @@ void SPU2::CreateOutputStream()
 	}
 
 	SPU2::UpdateOutputVolume();
+	s_host_rate = VMManager::IsTargetSpeedAdjustedToHost() ? VMManager::GetTargetSpeed() : 1.0f;
 	s_output_stream->SetNominalRate(GetNominalRate());
 	s_output_stream->SetPaused(OutputShouldPause(VMManager::GetState() == VMState::Paused));
 }
@@ -191,8 +195,9 @@ void SPU2::SetOutputVolume(u32 volume)
 
 float SPU2::GetNominalRate()
 {
-	// Adjust nominal rate when syncing to host.
-	return VMManager::IsTargetSpeedAdjustedToHost() ? VMManager::GetTargetSpeed() : 1.0f;
+	// Adjust nominal rate when syncing to host, or while the panel lock runs the game at the panel's rate (the two
+	// never meet). The IOP side calls this once a chunk: the lock's rate is an atomic.
+	return s_host_rate * VMManager::GetFollowedRate();
 }
 
 bool SPU2::SetOutputMuted(const bool muted)
@@ -358,6 +363,7 @@ void SPU2::OnTargetSpeedChanged()
 		s_current_chunk_pos = 0;
 	}
 
+	s_host_rate = VMManager::IsTargetSpeedAdjustedToHost() ? VMManager::GetTargetSpeed() : 1.0f;
 	s_output_stream->SetNominalRate(GetNominalRate());
 
 	// SetOutputVolume already remembers each volume. A change between two fast
@@ -623,6 +629,9 @@ __forceinline void spu2Output(StereoOut32 out)
 			GSRemotePlay::PushAudio(s_current_chunk.data(), AudioStream::CHUNK_SIZE);
 		}
 
+		// The panel lock publishes its rate from the CPU thread; the stream takes it here, on its producer's side.
+		if (const float rate = SPU2::GetNominalRate(); rate != s_output_stream->GetNominalTempo())
+			s_output_stream->SetNominalRate(rate);
 		s_output_stream->WriteChunk(s_current_chunk.data());
 	}
 }
