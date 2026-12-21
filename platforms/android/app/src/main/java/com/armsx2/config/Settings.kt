@@ -328,6 +328,11 @@ data class EmuCoreSettings(
     /** EmuCore/HostFs — host: filesystem access in the VM, for ELF/homebrew and mods
      *  (e.g. modded Persona 3 FES). Per-game capable; applies on the next game boot. */
     val hostFs: Boolean = false,
+    /** EmuCore/CdvdPrecache — read the whole disc image into memory when a game boots, so the game
+     *  never waits on storage. A slow SD card can stall a disc read long enough to drop frames. Takes as
+     *  much memory as the image file; when the device runs short part way, the core gives the memory
+     *  back and reads from storage as before. Per-game capable; applies on the next game boot. */
+    val cdvdPrecache: Boolean = false,
     /** EmuCore/AutoTune — automatic performance tuning: when a game keeps missing frames, the core tries
      *  performance settings one at a time and keeps the ones that help, saved in the game's own settings
      *  (see [com.armsx2.config.AutoTuneStore]). Off by default. */
@@ -1065,6 +1070,7 @@ data class Settings(
         put("EmuCore", "EnableNoInterlacingPatches", "bool", emuCore.enableNoInterlacingPatches.toString())
         put("EmuCore", "EnableFastBoot", "bool", emuCore.enableFastBoot.toString())
         put("EmuCore", "HostFs", "bool", emuCore.hostFs.toString())
+        put("EmuCore", "CdvdPrecache", "bool", emuCore.cdvdPrecache.toString())
         put("EmuCore", "AutoTune", "bool", emuCore.autoTune.toString())
         put("Achievements", "Enabled", "bool", emuCore.achievements.enabled.toString())
         put("Achievements", "ChallengeMode", "bool", emuCore.achievements.hardcore.toString())
@@ -1394,6 +1400,7 @@ data class Settings(
                 enableNoInterlacingPatches = boolAt("EmuCore/EnableNoInterlacingPatches") ?: this.emuCore.enableNoInterlacingPatches,
                 enableFastBoot = boolAt("EmuCore/EnableFastBoot") ?: this.emuCore.enableFastBoot,
                 hostFs = boolAt("EmuCore/HostFs") ?: this.emuCore.hostFs,
+                cdvdPrecache = boolAt("EmuCore/CdvdPrecache") ?: this.emuCore.cdvdPrecache,
                 autoTune = boolAt("EmuCore/AutoTune") ?: this.emuCore.autoTune,
                 achievements = AchievementsSettings(
                 enabled = boolAt("Achievements/Enabled") ?: this.emuCore.achievements.enabled,
@@ -2050,6 +2057,7 @@ data class Settings(
         put("enableNoInterlacingPatches", emuCore.enableNoInterlacingPatches)
         put("enableFastBoot", emuCore.enableFastBoot)
         put("hostFs", emuCore.hostFs)
+        put("cdvdPrecache", emuCore.cdvdPrecache)
         put("autoTune", emuCore.autoTune)
         put("achievementsEnabled", emuCore.achievements.enabled)
         put("achievementsHardcore", emuCore.achievements.hardcore)
@@ -2417,6 +2425,7 @@ data class Settings(
                     enableNoInterlacingPatches = json.optBoolean("enableNoInterlacingPatches", def.emuCore.enableNoInterlacingPatches),
                     enableFastBoot = json.optBoolean("enableFastBoot", def.emuCore.enableFastBoot),
                     hostFs = json.optBoolean("hostFs", def.emuCore.hostFs),
+                    cdvdPrecache = json.optBoolean("cdvdPrecache", def.emuCore.cdvdPrecache),
                     autoTune = json.optBoolean("autoTune", def.emuCore.autoTune),
                     achievements = AchievementsSettings(
                     enabled = json.optBoolean("achievementsEnabled", def.emuCore.achievements.enabled),
@@ -2730,6 +2739,7 @@ data class Settings(
             if (current.emuCore.enableNoInterlacingPatches != base.emuCore.enableNoInterlacingPatches) j.put("enableNoInterlacingPatches", current.emuCore.enableNoInterlacingPatches)
             if (current.emuCore.enableFastBoot != base.emuCore.enableFastBoot) j.put("enableFastBoot", current.emuCore.enableFastBoot)
             if (current.emuCore.hostFs != base.emuCore.hostFs) j.put("hostFs", current.emuCore.hostFs)
+            if (current.emuCore.cdvdPrecache != base.emuCore.cdvdPrecache) j.put("cdvdPrecache", current.emuCore.cdvdPrecache)
             if (current.emuCore.autoTune != base.emuCore.autoTune) j.put("autoTune", current.emuCore.autoTune)
             if (current.emuCore.achievements.enabled != base.emuCore.achievements.enabled) j.put("achievementsEnabled", current.emuCore.achievements.enabled)
             if (current.emuCore.achievements.hardcore != base.emuCore.achievements.hardcore) j.put("achievementsHardcore", current.emuCore.achievements.hardcore)
@@ -3014,6 +3024,7 @@ data class Settings(
                 enableNoInterlacingPatches = if (overrides.has("enableNoInterlacingPatches")) overrides.getBoolean("enableNoInterlacingPatches") else base.emuCore.enableNoInterlacingPatches,
                 enableFastBoot = if (overrides.has("enableFastBoot")) overrides.getBoolean("enableFastBoot") else base.emuCore.enableFastBoot,
                 hostFs = if (overrides.has("hostFs")) overrides.getBoolean("hostFs") else base.emuCore.hostFs,
+                cdvdPrecache = if (overrides.has("cdvdPrecache")) overrides.getBoolean("cdvdPrecache") else base.emuCore.cdvdPrecache,
                 autoTune = if (overrides.has("autoTune")) overrides.getBoolean("autoTune") else base.emuCore.autoTune,
                 achievements = AchievementsSettings(
                 enabled = if (overrides.has("achievementsEnabled")) overrides.getBoolean("achievementsEnabled") else base.emuCore.achievements.enabled,
