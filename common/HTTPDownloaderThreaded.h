@@ -8,12 +8,16 @@
 #include <atomic>
 #include <memory>
 #include <string>
-#include <thread>
 
 /// A downloader whose transport is one blocking call, made on a thread of its own for each request.
 ///
 /// The thread works on a Transfer, which it shares with the request. The poll takes the answer from it once the call has
-/// returned. The thread uses nothing else of the request or the downloader.
+/// returned.
+///
+/// The call can go on long after the request has timed out or been cancelled, and nothing here waits for it: the poll runs
+/// on the emulator's CPU thread. Such a request is closed at once and only gives up its share of the Transfer. The thread
+/// ends when its call returns, nobody reads the answer, and whichever of the two lets go last frees the Transfer. The
+/// thread uses nothing else of the request or the downloader, so it can outlive both.
 class HTTPDownloaderThreaded : public HTTPDownloader
 {
 public:
@@ -36,7 +40,8 @@ public:
 		std::atomic_bool done{false};
 	};
 
-	/// Makes the blocking call and fills in the answer. Runs on the request's thread.
+	/// Makes the blocking call and fills in the answer. Runs on the request's thread. It is a plain function because the
+	/// downloader may be gone before it returns.
 	using TransferFunction = void (*)(Transfer* transfer);
 
 	HTTPDownloaderThreaded(TransferFunction function, std::string user_agent);
@@ -46,7 +51,6 @@ protected:
 	struct Request : HTTPDownloader::Request
 	{
 		std::shared_ptr<Transfer> transfer;
-		std::thread worker;
 	};
 
 	HTTPDownloader::Request* InternalCreateRequest() override;

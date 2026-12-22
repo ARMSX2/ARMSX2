@@ -4,6 +4,8 @@
 #include "common/HTTPDownloaderThreaded.h"
 #include "common/Timer.h"
 
+#include <thread>
+
 HTTPDownloaderThreaded::HTTPDownloaderThreaded(TransferFunction function, std::string user_agent)
 	: m_function(function)
 	, m_user_agent(std::move(user_agent))
@@ -46,16 +48,15 @@ bool HTTPDownloaderThreaded::StartRequest(HTTPDownloader::Request* request)
 
 	req->state.store(Request::State::Started, std::memory_order_release);
 	req->start_time = Common::Timer::GetCurrentValue();
-	req->worker = std::thread([function = m_function, transfer = req->transfer]() {
+	std::thread([function = m_function, transfer = req->transfer]() {
 		function(transfer.get());
 		transfer->done.store(true, std::memory_order_release);
-	});
+	}).detach();
 	return true;
 }
 
 void HTTPDownloaderThreaded::CloseRequest(HTTPDownloader::Request* request)
 {
-	Request* req = static_cast<Request*>(request);
-	req->worker.join();
-	delete req;
+	// The call may still be running. Its thread has a share of the transfer of its own.
+	delete static_cast<Request*>(request);
 }
