@@ -88,8 +88,16 @@ add_pcsx2_test(core_test
 	ee_cycle_rate_sampler_tests.cpp
 	memcard_folder_tests.cpp
 	embedded_resources_tests.cpp
+	GamePanelArtTestSupport.h
+	GamePanelTestSupport.h
 	game_panel_art_tests.cpp
 	game_panels_tests.cpp
+	grand_theft_auto_tests.cpp
+	god_of_war_2_tests.cpp
+	snake_eater_tests.cpp
+	armored_core_3_tests.cpp
+	katamari_tests.cpp
+	burnout_3_tests.cpp
 	gran_turismo_4_tests.cpp
 	namco_ic_card_tests.cpp
 	sanwa_crp_tests.cpp

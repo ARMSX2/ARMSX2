@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Armored Core 3's panel.
+
+#include "GamePanels/GamePanels.h"
+#include "GamePanelTestSupport.h"
+
+#include <string>
+#include <string_view>
+#include <utility>
+
+using namespace GamePanelTest;
+
+namespace
+{
+	constexpr u32 PARTS = 0x005b5000;
+	constexpr u32 GUN_RECORD = 0x5080f0; // of the left arm
+
+	constexpr u32 WeaponRecord(u32 index)
+	{
+		return 0x4f5960 + index * 0x80;
+	}
+
+	/// Fits a part with this kind and weapon number to one of the machine's places.
+	u32 FitPart(GuestMemory& mem, u32 place, std::string_view kind, u16 number)
+	{
+		const u32 part = PARTS + place * 0x200;
+		for (u32 i = 0; i < 18; i++)
+		{
+			mem.Put<char>(part + i, 'N'); // the name
+			mem.Put<char>(part + 18 + i, i < kind.size() ? kind[i] : ' ');
+		}
+		mem.Put<u16>(part + 0x104, number);
+		mem.Put<u32>(0x4f5818 + place * 4, part);
+		return part;
+	}
+
+	void PutWeapon(GuestMemory& mem, u32 record, u8 mount, u32 number, u16 left, u16 most)
+	{
+		mem.Put<u32>(record, number);
+		mem.Put<u8>(record + 6, mount);
+		mem.Put<u16>(record + 0x18, left);
+		mem.Put<u16>(record + 0x1a, most);
+	}
+
+	// A machine without any weapon.
+	GuestMemory ArmoredCore3Unarmed()
+	{
+		GuestMemory mem;
+		mem.Put<u32>(0x4b8238, 1);
+		mem.Put<u32>(0x4b823c, 8123);
+		mem.Put<u32>(0x4b824c, 310);
+		mem.Put<u32>(0x4b826c, 15000);
+		mem.Put<u32>(0x4f5bf0, 40000);
+		mem.Put(0x4b8264, -1.0f);
+		for (u32 i = 0; i < 4; i++)
+			mem.Put<u8>(WeaponRecord(i) + 6, 5);
+		mem.Put<u8>(0x4f5be2, 4); // nothing on the left arm
+		return mem;
+	}
+
+	// A gun on the right arm, a launcher on the right of the back, in hand, and a blade.
+	GuestMemory ArmoredCore3Playing()
+	{
+		GuestMemory mem = ArmoredCore3Unarmed();
+		FitPart(mem, 13, "TEST GUN", 11);
+		PutWeapon(mem, WeaponRecord(0), 0, 11, 180, 200);
+		FitPart(mem, 11, "TEST LAUNCHER", 37);
+		PutWeapon(mem, WeaponRecord(2), 2, 37, 24, 30);
+		FitPart(mem, 10, "RADAR", 0);
+		FitPart(mem, 12, "TEST BLADE", 0);
+		mem.Put<u8>(0x4f5be2, 0);
+		mem.Put<u8>(0x4f50bd, 2);
+		return mem;
+	}
+
+	struct ReadWeapon
+	{
+		u32 left, most;
+		Mount mount;
+		std::string kind;
+
+		bool operator==(const ReadWeapon&) const = default;
+	};
+
+	std::vector<ReadWeapon> WeaponsOf(const Frame& f)
+	{
+		std::vector<ReadWeapon> list;
+		for (s32 i = 0; i < f[Weapons]; i++)
+		{
+			const s32* w = &f[Points + i * WEAPON_SIZE];
+			ReadWeapon weapon{u32(w[0]) >> 16, u32(w[0]) & 0xffff, static_cast<Mount>(w[1]), {}};
+			for (u32 c = 0; c < 16; c++)
+				weapon.kind += static_cast<char>(u32(w[2 + c / 4]) >> (c % 4 * 8));
+			weapon.kind.resize(weapon.kind.find_last_not_of(' ') + 1);
+			list.push_back(std::move(weapon));
+		}
+		return list;
+	}
+} // namespace
+
+TEST(GamePanels, ArmoredCore3)
+{
+	const GuestMemory good = ArmoredCore3Playing();
+	const Frame f = good.Read(Game::ArmoredCore3);
+	EXPECT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Health], 8123);
+	EXPECT_EQ(f[Heat], 310);
+	EXPECT_EQ(f[Energy], 38); // 37.5 rounded
+	EXPECT_EQ(f[Charging], 1);
+	// The radar is on the back like a weapon, but has no record.
+	const std::vector<ReadWeapon> expected = {{180, 200, Mount::RightArm, "TEST GUN"},
+		{24, 30, Mount::RightBack, "TEST LAUNCHER"}, {0, 0, Mount::LeftArm, "TEST BLADE"}};
+	EXPECT_EQ(WeaponsOf(f), expected);
+	EXPECT_EQ(f[Selected], 1);
+
+	const Game game = Game::ArmoredCore3;
+	ExpectRejected<u32>(good, game, 0x4b8238, 0, "no cockpit");
+	ExpectRejected<u32>(good, game, 0x4b823c, 0, "no armour left");
+	ExpectRejected<u32>(good, game, 0x4b823c, 100000, "armour too high");
+	ExpectRejected<u32>(good, game, 0x4b824c, 10000, "heat too high");
+	ExpectRejected<u32>(good, game, 0x4f5bf0, 0, "no generator");
+	ExpectRejected<u32>(good, game, 0x4f5bf0, 1000001, "generator too large");
+	ExpectRejected<u32>(good, game, 0x4b826c, 40001, "more charge than fits");
+}
+
+TEST(GamePanels, ArmoredCore3FindsAWeaponOnEveryMount)
+{
+	GuestMemory mem = ArmoredCore3Unarmed();
+	Frame f = mem.Read(Game::ArmoredCore3);
+	EXPECT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Weapons], 0);
+	EXPECT_EQ(f[Selected], -1);
+
+	const u32 places[] = {13, 10, 11, 8};
+	for (s32 i = 0; i < 4; i++)
+	{
+		PutWeapon(mem, WeaponRecord(i), i, 40 + i, i, 9999);
+		FitPart(mem, places[i], "SIXTEEN LETTERS " + std::to_string(i), 40 + i);
+		EXPECT_EQ(mem.Read(Game::ArmoredCore3)[Weapons], i) << "a kind of 17 letters is no weapon's";
+		FitPart(mem, places[i], "FIFTEEN LETTERS" + std::to_string(i), 40 + i);
+	}
+	const u32 left_arm = FitPart(mem, 12, "LEFT GUN", 0);
+	mem.Put<u8>(left_arm + 0x101, 50);
+	mem.Put<u8>(0x4f5be2, 3);
+	PutWeapon(mem, GUN_RECORD, 5, 50, 7, 8);
+	f = mem.Read(Game::ArmoredCore3);
+	const std::vector<ReadWeapon> expected = {{0, 9999, Mount::RightArm, "FIFTEEN LETTERS0"},
+		{1, 9999, Mount::LeftBack, "FIFTEEN LETTERS1"}, {2, 9999, Mount::RightBack, "FIFTEEN LETTERS2"},
+		{3, 9999, Mount::Inside, "FIFTEEN LETTERS3"}, {7, 8, Mount::LeftArm, "LEFT GUN"}};
+	EXPECT_EQ(WeaponsOf(f), expected);
+	EXPECT_EQ(f[Selected], 0);
+}
+
+TEST(GamePanels, ArmoredCore3FindsWeaponsThatTakeTwoMounts)
+{
+	GuestMemory mem = ArmoredCore3Unarmed();
+	mem.Put<u8>(FitPart(mem, 2, "WEAPON ARMS", 0) + 0x11c, 60);
+	PutWeapon(mem, WeaponRecord(0), 6, 60, 5, 48);
+	FitPart(mem, 10, "TEST PAIR", 61);
+	PutWeapon(mem, WeaponRecord(1), 4, 61, 6, 32);
+	FitPart(mem, 11, "TEST PAIR", 61);
+	PutWeapon(mem, WeaponRecord(2), 5, 61, 6, 32); // its other half
+	mem.Put<u8>(0x4f50bd, 1);
+	const Frame f = mem.Read(Game::ArmoredCore3);
+	const std::vector<ReadWeapon> expected = {
+		{5, 48, Mount::BothArms, "WEAPON ARMS"}, {6, 32, Mount::BothBacks, "TEST PAIR"}};
+	EXPECT_EQ(WeaponsOf(f), expected);
+	EXPECT_EQ(f[Selected], 1);
+}
+
+TEST(GamePanels, ArmoredCore3LeavesOutAWeaponThatDoesNotHoldTogether)
+{
+	const GuestMemory good = ArmoredCore3Playing();
+	const auto left_out = [&](u32 addr, auto value, const char* what) {
+		GuestMemory mem = good;
+		mem.Put(addr, value);
+		const Frame f = mem.Read(Game::ArmoredCore3);
+		const std::vector<ReadWeapon> rest = {
+			{180, 200, Mount::RightArm, "TEST GUN"}, {0, 0, Mount::LeftArm, "TEST BLADE"}};
+		EXPECT_EQ(f[Valid], 1) << what;
+		EXPECT_EQ(WeaponsOf(f), rest) << what;
+		EXPECT_EQ(f[Selected], -1) << what;
+	};
+	const u32 record = WeaponRecord(2), part = PARTS + 11 * 0x200;
+	left_out(record + 6, u8(5), "no weapon");
+	left_out(record + 6, u8(7), "no such mount");
+	left_out(record + 6, u8(1), "the mount of another part");
+	left_out(record, u32(38), "another weapon than the part's");
+	left_out(record + 0x18, u16(31), "more rounds than fit");
+	left_out(record + 0x1a, u16(0), "no rounds at all");
+	left_out(record + 0x1a, u16(10000), "too many rounds");
+	left_out(0x4f5818 + 11 * 4, u32(0), "no part");
+	left_out(0x4f5818 + 11 * 4, u32(0x01fffff0), "a part outside memory");
+	left_out(part + 18, ' ', "a part without a kind");
+	left_out(part + 20, '\0', "a kind that is not text");
+
+	// The same for the left arm.
+	const auto unarmed = [&](GuestMemory mem, const char* what) {
+		EXPECT_EQ(mem.Read(Game::ArmoredCore3)[Weapons], 2) << what;
+	};
+	GuestMemory mem = good;
+	mem.Put<u8>(0x4f5be2, 4);
+	unarmed(mem, "dropped");
+	mem.Put<u8>(0x4f5be2, 3);
+	unarmed(mem, "a gun without a record");
+	PutWeapon(mem, GUN_RECORD, 5, 9, 7, 8);
+	unarmed(mem, "another gun than the part");
+}

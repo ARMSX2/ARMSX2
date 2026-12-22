@@ -1,0 +1,80 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Shared by the tests of the second screen's gauge readers, which read memory made up here: one frame that holds together
+// for each kind of game, then the same frame with one thing wrong at a time.
+
+#pragma once
+
+#include "GamePanels/GamePanels.h"
+
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <limits>
+#include <vector>
+
+namespace GamePanelTest
+{
+	using namespace GamePanels;
+
+	constexpr u32 MEMORY_SIZE = 0x2000000;
+
+	class GuestMemory
+	{
+	public:
+		template <typename T>
+		void Put(u32 addr, T value)
+		{
+			std::memcpy(&m_bytes[addr], &value, sizeof(value));
+		}
+
+		std::vector<u8>& Bytes() { return m_bytes; }
+		Frame Read(Game game) const { return Sample(game, m_bytes, false); }
+
+	private:
+		std::vector<u8> m_bytes = std::vector<u8>(MEMORY_SIZE);
+	};
+
+	inline s16 PointX(s32 point) { return static_cast<s16>(point >> 16); }
+	inline s16 PointY(s32 point) { return static_cast<s16>(point); }
+
+	/// An invalid frame carries the game and nothing it read before giving up.
+	inline void ExpectInvalid(const GuestMemory& mem, Game game, const char* what)
+	{
+		Frame expected{};
+		expected[Id] = static_cast<s32>(game);
+		EXPECT_EQ(mem.Read(game), expected) << what;
+	}
+
+	/// Changes one value of a frame that was valid and expects the reader to refuse it.
+	template <typename T>
+	void ExpectRejected(const GuestMemory& good, Game game, u32 addr, T value, const char* what)
+	{
+		GuestMemory bad = good;
+		bad.Put(addr, value);
+		ExpectInvalid(bad, game, what);
+	}
+
+	constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+	constexpr u32 PLAYER = 0x00800000;
+
+	/// Used by the tests of what all readers share too, as the shortest of these.
+	inline GuestMemory GodOfWar2Playing()
+	{
+		GuestMemory mem;
+		mem.Put<u32>(0x2d85e4, PLAYER);
+		mem.Put<u32>(0x2d8734, PLAYER);
+		mem.Put(PLAYER - 0x388, 74.6f);
+		mem.Put(0x2d8748, 74.6f);
+		mem.Put(0x2d874c, 120.0f);
+		mem.Put(0x2d8750, 0.0f);
+		mem.Put(0x2d8754, 100.0f);
+		mem.Put<u32>(0x2d8760, 12345);
+		mem.Put<u8>(0x335876, 10);
+		mem.Put<u8>(0x335877, 200);
+		mem.Put<u32>(0x335834, 0x200);
+		mem.Put(0x335848, 55.0f);
+		return mem;
+	}
+} // namespace GamePanelTest
