@@ -1196,12 +1196,13 @@ static void PrintCommandLineHelp(const char* progname)
 						 "conversion, disable depth support, disable partial invalidation, disable safe features, texture "
 						 "inside render target, preload frame with GS data, respectively.\n");
 	std::fprintf(stderr, "  -ini <path>: Load the [EmuCore/GS] section of an INI file as settings overrides. Applied in "
-						 "command-line order, so a later -set wins.\n");
+						 "command-line order, so a later -set wins. The file's vsync, screenshot format and quality, and "
+						 "FPS, resolution and GS statistics display are not taken; use -set for those.\n");
 	std::fprintf(stderr, "  -backthread <0|1>: GS multi-threading off or on (3 is accepted as on). Off by default: a replay\n"
 						 "    has no thread placement to turn it on by measurement.\n");
 	std::fprintf(stderr, "  -window: Forces a window to be displayed.\n");
 	std::fprintf(stderr, "  -surfaceless: Disables showing a window.\n");
-	std::fprintf(stderr, "  -logfile <filename>: Writes emu log to filename.\n");
+	std::fprintf(stderr, "  -logfile <filename>: Writes emu log to filename, without timestamps so that two logs can be compared.\n");
 	std::fprintf(stderr, "  -noshadercache: Disables the shader cache (useful for parallel runs).\n");
 	std::fprintf(stderr, "  -clear-shader-cache-at-frame <n>: Clears the shader cache once, at dump frame n, the way the "
 						 "settings button does while a renderer is open.\n");
@@ -1210,7 +1211,8 @@ static void PrintCommandLineHelp(const char* progname)
 						 "a timed run has no background compilation competing with it.\n");
 	std::fprintf(stderr, "  -debugdevice: Enable the graphics API debug device (Vulkan validation layers / GL debug output). "
 						 "Slow; for diagnosing API misuse, not for measurement.\n");
-	std::fprintf(stderr, "  -perf: Enable frame timing performance stats.\n");
+	std::fprintf(stderr, "  -perf: Enable frame timing performance stats. The replay runs without the frame limiter "
+						 "with or without this flag.\n");
 	std::fprintf(stderr, "  -drawlog <path.csv>: Record a per-draw ledger (PS2 register state + backend draw config).\n");
 	std::fprintf(stderr, "  -gspin <cpu[,cpu...]>: Pin the GS thread to these CPUs, e.g. '-gspin 4' or '-gspin 0,1,2,3'. "
 						 "On a big.LITTLE device an unpinned GS thread migrates between core types mid-run, which moves "
@@ -1265,7 +1267,8 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  -set <Section/Key>=<value>: Override any setting, e.g. -set EmuCore/GS/AccurateBlendingUnit=3. "
 						 "Repeatable.\n");
 	std::fprintf(stderr, "  -vsync: Force vsync on (FIFO present mode). Workaround for libmali Wayland WSI which "
-						 "advertises MAILBOX support but errors VK_ERROR_INITIALIZATION_FAILED on swapchain create.\n");
+						 "advertises MAILBOX support but errors VK_ERROR_INITIALIZATION_FAILED on swapchain create. "
+						 "The replay is then held to 60 frames a second, unless -perf is given.\n");
 	std::fprintf(stderr, "  -no-fb-fetch: Disable Vulkan framebuffer fetch (VK_EXT_rasterization_order_attachment_access). "
 						 "Use to A/B against drivers that mishandle subpass self-dependencies (e.g. libmali).\n");
 	std::fprintf(stderr, "  -broken-blend-constant: Report the driver as ignoring the Vulkan blend constant, the way Mesa "
@@ -3025,7 +3028,6 @@ int main(int argc, char* argv[])
 		return EXIT_FAILURE;
 	}
 
-	// Override settings that shouldn't be picked up from defaults or INIs.
 	s_replay_settings.AfterCommandLine(s_settings_interface);
 	params.start_unlimited = ReplaySettings::StartUnlimited(s_settings_interface);
 

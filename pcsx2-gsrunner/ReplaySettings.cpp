@@ -6,43 +6,39 @@
 #include "pcsx2/Config.h"
 #include "pcsx2/SIO/Pad/Pad.h"
 
-#include "common/SettingsInterface.h"
+#include "common/MemorySettingsInterface.h"
 
 #include "fmt/format.h"
 
-void ReplaySettings::BeforeCommandLine(SettingsInterface& si) const
+// The runner's own choices among the [EmuCore/GS] keys an -ini file can hold.
+static void SetOwnGSKeys(SettingsInterface& si)
 {
-	// The app's default is on; a measurement must not have worker threads compiling beside the run
-	// unless it asks for them. -precompile-pipelines, -set and -ini can turn it back on.
-	si.SetBoolValue("EmuCore/GS", "PrecompilePipelines", false);
-}
-
-void ReplaySettings::LoadFile(SettingsInterface& si, const SettingsInterface& file)
-{
-	for (const auto& [key, value] : file.GetKeyValueList("EmuCore/GS"))
-		si.SetStringValue("EmuCore/GS", key.c_str(), value.c_str());
-}
-
-void ReplaySettings::AfterCommandLine(SettingsInterface& si) const
-{
-	// complete as quickly as possible
-	si.SetBoolValue("EmuCore/GS", "FrameLimitEnable", vsync);
-	si.SetIntValue("EmuCore/GS", "VsyncEnable", vsync);
-	// -vsync needs DisableMailboxPresentation too: GetEffectiveVSyncMode() returns
-	// Mailbox when VsyncEnable=true unless this is set.
-	if (vsync)
-		si.SetBoolValue("EmuCore/GS", "DisableMailboxPresentation", true);
+	si.SetBoolValue("EmuCore/GS", "VsyncEnable", false);
 
 	// Force screenshot quality settings to something more performant, overriding any defaults good for users.
 	si.SetIntValue("EmuCore/GS", "ScreenshotFormat", static_cast<int>(GSScreenshotFormat::PNG));
 	si.SetIntValue("EmuCore/GS", "ScreenshotQuality", 10);
 
+	// and show some stats :)
+	si.SetBoolValue("EmuCore/GS", "OsdShowFPS", true);
+	si.SetBoolValue("EmuCore/GS", "OsdShowResolution", true);
+	si.SetBoolValue("EmuCore/GS", "OsdShowGSStats", true);
+}
+
+void ReplaySettings::BeforeCommandLine(SettingsInterface& si) const
+{
+	SetOwnGSKeys(si);
+
+	// The app's default is on; a measurement must not have worker threads compiling beside the run
+	// unless it asks for them. -precompile-pipelines, -set and -ini can turn it back on.
+	si.SetBoolValue("EmuCore/GS", "PrecompilePipelines", false);
+
 	// ensure all input sources are disabled, we're not using them
 	si.SetBoolValue("InputSources", "SDL", false);
 	si.SetBoolValue("InputSources", "XInput", false);
 
-	// we don't need any sound output
-	si.SetStringValue("SPU2/Output", "OutputModule", "nullout");
+	// we don't need any sound output, nor the audio device and its thread
+	si.SetStringValue("SPU2/Output", "Backend", "Null");
 
 	// none of the bindings are going to resolve to anything
 	Pad::ClearPortBindings(si, 0);
@@ -53,11 +49,6 @@ void ReplaySettings::AfterCommandLine(SettingsInterface& si) const
 	si.SetBoolValue("Logging", "EnableTimestamps", true);
 	si.SetBoolValue("Logging", "EnableVerbose", true);
 
-	// and show some stats :)
-	si.SetBoolValue("EmuCore/GS", "OsdShowFPS", true);
-	si.SetBoolValue("EmuCore/GS", "OsdShowResolution", true);
-	si.SetBoolValue("EmuCore/GS", "OsdShowGSStats", true);
-
 	// remove memory cards, so we don't have sharing violations
 	for (u32 i = 0; i < 2; i++)
 	{
@@ -66,7 +57,29 @@ void ReplaySettings::AfterCommandLine(SettingsInterface& si) const
 	}
 }
 
+void ReplaySettings::LoadFile(SettingsInterface& si, const SettingsInterface& file)
+{
+	MemorySettingsInterface own;
+	SetOwnGSKeys(own);
+
+	for (const auto& [key, value] : file.GetKeyValueList("EmuCore/GS"))
+	{
+		if (!own.ContainsValue("EmuCore/GS", key.c_str()))
+			si.SetStringValue("EmuCore/GS", key.c_str(), value.c_str());
+	}
+}
+
+void ReplaySettings::AfterCommandLine(SettingsInterface& si) const
+{
+	if (!vsync)
+		return;
+
+	// DisableMailboxPresentation too: GetEffectiveVSyncMode() returns Mailbox when VsyncEnable=true unless this is set.
+	si.SetBoolValue("EmuCore/GS", "VsyncEnable", true);
+	si.SetBoolValue("EmuCore/GS", "DisableMailboxPresentation", true);
+}
+
 bool ReplaySettings::StartUnlimited(const SettingsInterface& si)
 {
-	return false;
+	return !si.GetBoolValue("EmuCore/GS", "VsyncEnable", false);
 }
