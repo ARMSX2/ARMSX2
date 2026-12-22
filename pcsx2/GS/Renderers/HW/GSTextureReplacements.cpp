@@ -264,11 +264,9 @@ namespace GSTextureReplacements
 
 	static std::mutex s_upscale_mutex;
 	static std::condition_variable s_upscale_cv;
-	static std::condition_variable s_upscale_idle_cv;
 	static GSTextureUpscaleSupport::BoundedLifoQueue<UpscaleJob> s_upscale_queue(UPSCALE_QUEUE_MAX_JOBS, UPSCALE_QUEUE_MAX_BYTES);
 	static std::vector<std::thread> s_upscale_threads;
 	static bool s_upscale_stop = false;
-	static u32 s_upscale_busy = 0;
 
 	static std::atomic<u64> s_upscale_stat_queued{0};
 	static std::atomic<u64> s_upscale_stat_queued_4x{0};
@@ -1747,15 +1745,12 @@ void GSTextureReplacements::UpscaleWorkerEntryPoint()
 
 		// Newest first: the texture queued last is the one being drawn now.
 		std::optional<UpscaleJob> job = s_upscale_queue.PopNewest();
-		s_upscale_busy++;
 		lock.unlock();
 
 		RunUpscaleJob(*job);
 		job.reset();
 
 		lock.lock();
-		s_upscale_busy--;
-		s_upscale_idle_cv.notify_all();
 	}
 }
 
@@ -1796,15 +1791,6 @@ void GSTextureReplacements::StopUpscaleWorkers()
 
 	std::unique_lock<std::mutex> lock(s_upscale_mutex);
 	s_upscale_stop = false;
-}
-
-void GSTextureReplacements::SyncUpscaleWorkers()
-{
-	std::unique_lock<std::mutex> lock(s_upscale_mutex);
-	if (s_upscale_threads.empty())
-		return;
-
-	s_upscale_idle_cv.wait(lock, []() { return s_upscale_queue.Empty() && s_upscale_busy == 0; });
 }
 
 void GSTextureReplacements::ResetUpscaleJobsLocked()

@@ -106,9 +106,6 @@ namespace GSTextureReplacements
 	/// Counts a draw that used the original texels of a texture it would otherwise have read upscaled.
 	void NoteUpscaleNativeDraw();
 
-	/// Returns once every queued upscale job and the ones running have finished. For tests.
-	void SyncUpscaleWorkers();
-
 	void DumpTexture(const GSTextureCache::HashCacheKey& hash, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA,
 		GSTextureCache::SourceRegion region, GSLocalMemory& mem, u32 level);
 	void ClearDumpedTextureList();
