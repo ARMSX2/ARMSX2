@@ -8,6 +8,8 @@
 
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
+#include "GS/Renderers/HW/GSBurstMemo.h"
+#include "GS/Renderers/SW/GSVertexSW.h"
 
 #include "common/FileSystem.h"
 #include "common/Path.h"
@@ -132,6 +134,27 @@ namespace
 			}
 		}
 
+		// A sprite copied from a texture into a frame one page wide, which the copy road draws. The burst it makes ends
+		// at the next draw that reaches the GPU.
+		void Copy()
+		{
+			Packet p;
+			Environment(p, 0x40, PSMCT32);
+			GIFReg r = {};
+			r.FRAME.FBP = 0x40;
+			r.FRAME.FBW = 1;
+			r.FRAME.PSM = PSMCT32;
+			p.Reg(GIF_A_D_REG_FRAME_1, r);
+			Texture(p, 0x1000, PSMCT32);
+			p.Vertex(0, 0, 0, 0, 0);
+			p.Vertex(8 << 4, 8 << 4, 0, 8 << 4, 8 << 4);
+			GIFRegPRIM prim = {};
+			prim.PRIM = GS_SPRITE;
+			prim.TME = 1;
+			prim.FST = 1;
+			p.Send(*m_gs, prim);
+		}
+
 		// A frame of `draws` sprites, up to and including what showing its field does to the counters.
 		void Frame(int draws)
 		{
@@ -198,6 +221,33 @@ TEST_F(GSStatsFiles, TheFirstDrawAfterDrawStatisticsAreSwitchedOnCountsAlone)
 
 	const Pcsx2Config::GSOptions old_config = GSConfig;
 	GSConfig.SaveDrawStats = true;
+	m_gs->UpdateSettings(old_config);
+	Frame(2);
+
+	EXPECT_EQ(DrawLines("_draw_stats.txt"), std::vector<std::string>(2, "Draw: 1"));
+}
+
+// Dumping switched on after the draw statistics were. The burst memo stands in for a repeated copy only while nothing
+// is dumped, and such a draw does not take the counts the next draw's file starts from.
+TEST_F(GSStatsFiles, TheFirstDrawAfterDumpingIsSwitchedOnCountsAlone)
+{
+	GSConfig.UpscaleMultiplier = 1.0f;
+	GSConfig.UserHacks_CPUSpriteRenderBW = 2;
+	GSConfig.UserHacks_CPUSpriteRenderLevel = 2;
+	GSConfig.DumpGSData = false;
+	GSConfig.SaveDrawStats = true;
+	GSVertexSW::InitStatic();
+	BringUp();
+	GSBurstMemo::ResetStats();
+	for (int i = 0; i < 3; i++)
+	{
+		Sprites(1);
+		Copy();
+	}
+	ASSERT_GT(GSBurstMemo::GlobalStats().hit_draws, 0u);
+
+	const Pcsx2Config::GSOptions old_config = GSConfig;
+	GSConfig.DumpGSData = true;
 	m_gs->UpdateSettings(old_config);
 	Frame(2);
 
