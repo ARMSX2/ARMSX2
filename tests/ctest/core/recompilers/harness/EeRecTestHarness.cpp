@@ -697,6 +697,12 @@ void EeRecTestHarness::EnableVu0Capture()
 	vu.pending_q = 0;
 	vu.pending_p = 0;
 	vu.nextBlockCycles = 0;
+	// The interpreter's pipelines: an entry left in one lands its flags in the
+	// next test's program.
+	vu.fmacreadpos = vu.fmacwritepos = vu.fmaccount = 0;
+	vu.ialureadpos = vu.ialuwritepos = vu.ialucount = 0;
+	vu.fdiv.enable = 0;
+	vu.efu.enable = 0;
 	vu.ACC.UD[0] = vu.ACC.UD[1] = 0;
 	vu.q.UL = 0;
 	vu.p.UL = 0;
@@ -1061,6 +1067,7 @@ void EeRecTestHarness::FireVif1Pass(bool jit)
 	post.tops      = vif1Regs.tops;
 	post.top       = vif1Regs.top;
 
+	vif1.waitforvu = false; // (SetVif1WaitForVu; the next test's MPG would wait)
 	CpuVU1 = saved_cpu_vu1;
 	gif_test_hooks::g_force_path1_busy = false;
 }

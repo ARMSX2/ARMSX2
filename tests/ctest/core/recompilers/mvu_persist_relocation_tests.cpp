@@ -333,7 +333,10 @@ TEST_F(MvuPersistRelocation, HydratesPayloadFromAnotherProcess)
 
 	std::vector<std::string> env_store;
 	for (char** e = environ; *e; e++)
-		env_store.emplace_back(*e);
+	{
+		if (std::strncmp(*e, "GTEST_", 6) != 0) // (a shard of this run is not the child's)
+			env_store.emplace_back(*e);
+	}
 	env_store.push_back(std::string(kChildEnv) + "=" + out);
 	std::vector<char*> envp;
 	for (std::string& e : env_store)

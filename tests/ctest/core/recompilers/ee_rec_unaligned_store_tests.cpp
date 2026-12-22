@@ -65,7 +65,10 @@ void SeedWindow(EeRecTestHarness& h)
 }
 
 // B.cond with condition EQ: the old form's degenerate-alignment branch. The
-// block tail's event check is B.GE, so it does not count.
+// block tail's event check is B.GE, so it does not count. Nor does a B.EQ over
+// one B: the block's entry checks take that form once the code is emitted out
+// of a conditional branch's reach of their stubs, which depends on how much was
+// compiled before.
 u32 BranchEqCount(u32 guest_pc)
 {
 	uptr fn = 0, lut = 0;
@@ -78,7 +81,10 @@ u32 BranchEqCount(u32 guest_pc)
 	const u32* code = reinterpret_cast<const u32*>(fn);
 	u32 n = 0;
 	for (u32 i = 0; i < size / 4; i++)
-		n += (code[i] & 0xFF00001Fu) == 0x54000000u;
+	{
+		const bool overOneB = code[i] == 0x54000040u && i + 1 < size / 4 && (code[i + 1] & 0xFC000000u) == 0x14000000u;
+		n += (code[i] & 0xFF00001Fu) == 0x54000000u && !overOneB;
+	}
 	return n;
 }
 
