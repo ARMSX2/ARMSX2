@@ -64,11 +64,13 @@
     <ClCompile Include="GSReplayPayload.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="RenderDocCapture.cpp" />
+    <ClCompile Include="ReplaySettings.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="GSLadder.h" />
     <ClInclude Include="GSReplayPayload.h" />
     <ClInclude Include="RenderDocCapture.h" />
+    <ClInclude Include="ReplaySettings.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

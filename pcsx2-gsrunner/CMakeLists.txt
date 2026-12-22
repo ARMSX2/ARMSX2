@@ -14,6 +14,8 @@ target_sources(pcsx2-gsrunner PRIVATE
 	Main.cpp
 	RenderDocCapture.cpp
 	RenderDocCapture.h
+	ReplaySettings.cpp
+	ReplaySettings.h
 )
 
 if(UNIX)

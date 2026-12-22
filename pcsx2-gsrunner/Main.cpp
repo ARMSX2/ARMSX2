@@ -80,13 +80,13 @@
 #include "pcsx2/Placement/PlacementApplier.h"
 #include "pcsx2/Placement/ThreadObserver.h"
 #include "pcsx2/MTGS.h"
-#include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/PerformanceMetrics.h"
 #include "pcsx2/VMManager.h"
 
 #include "GSLadder.h"
 #include "GSReplayPayload.h"
 #include "RenderDocCapture.h"
+#include "ReplaySettings.h"
 
 #include "svnrev.h"
 
@@ -138,7 +138,6 @@ namespace GSRunner
 {
 	static void InitializeConsole();
 	static bool InitializeConfig();
-	static void SettingsOverride();
 	static bool ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& params);
 	static void DumpStats();
 	static bool ReportHashMemoVerify();
@@ -155,6 +154,7 @@ static constexpr u32 WINDOW_WIDTH = 640;
 static constexpr u32 WINDOW_HEIGHT = 480;
 
 static MemorySettingsInterface s_settings_interface;
+static ReplaySettings s_replay_settings;
 /// -clear-shader-cache-at-frame: the dump frame at which to clear, or -1.
 static s32 s_clear_shader_cache_frame = -1;
 
@@ -165,7 +165,6 @@ static std::string s_take_gsdump_base;
 static bool s_take_gsdump_queued = false;
 static s32 s_loop_count = 1;
 static std::optional<bool> s_use_window;
-static bool s_no_console = false;
 
 // -gspin. The CPU set the GS thread was asked to run on, exactly as it was typed, and
 // the set it turned out to be on once the pin was applied. Both travel to the stats
@@ -473,7 +472,6 @@ static u64 s_total_hash_cache_hit = 0;
 static u64 s_total_hash_cache_miss = 0;
 
 static bool s_perf_enable = false;
-static bool s_force_vsync = false;
 
 // Console replay payload emission. This runs and exits before any VM or GS device is
 // created -- the dump is a replay script rather than a recording, so turning one into
@@ -616,12 +614,8 @@ bool GSRunner::InitializeConfig()
 
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 
-	// The app's default is on; a measurement must not have worker threads compiling beside the run
-	// unless it asks for them. Set before the command line is parsed, so -precompile-pipelines, -set
-	// and -ini can turn it back on.
-	si.SetBoolValue("EmuCore/GS", "PrecompilePipelines", false);
-
 	VMManager::Internal::LoadStartupSettings();
+	s_replay_settings.BeforeCommandLine(si);
 	return true;
 }
 
@@ -1321,8 +1315,8 @@ static void PrintCommandLineHelp(const char* progname)
 void GSRunner::InitializeConsole()
 {
 	const char* var = std::getenv("PCSX2_NOCONSOLE");
-	s_no_console = (var && StringUtil::FromChars<bool>(var).value_or(false));
-	if (!s_no_console)
+	s_replay_settings.console = !(var && StringUtil::FromChars<bool>(var).value_or(false));
+	if (s_replay_settings.console)
 		Log::SetConsoleOutputLevel(LOGLEVEL_DEBUG);
 }
 
@@ -1708,11 +1702,7 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 					return false;
 				}
 
-				for (const auto& [key, value] : si_ini.GetKeyValueList("EmuCore/GS"))
-				{
-					s_settings_interface.SetStringValue("EmuCore/GS", key.c_str(), value.c_str());
-				}
-
+				ReplaySettings::LoadFile(s_settings_interface, si_ini);
 				continue;
 			}
 			else if (CHECK_ARG_PARAM("-upscale"))
@@ -1909,7 +1899,7 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			else if (CHECK_ARG("-vsync"))
 			{
 				Console.WriteLn("Forcing vsync on (FIFO present mode). Use on libmali Wayland where MAILBOX errors VK_ERROR_INITIALIZATION_FAILED.");
-				s_force_vsync = true;
+				s_replay_settings.vsync = true;
 				continue;
 			}
 			else if (CHECK_ARG("-no-fb-fetch"))
@@ -2368,49 +2358,6 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 	}
 
 	return true;
-}
-
-void GSRunner::SettingsOverride()
-{
-	// complete as quickly as possible
-	s_settings_interface.SetBoolValue("EmuCore/GS", "FrameLimitEnable", s_force_vsync);
-	s_settings_interface.SetIntValue("EmuCore/GS", "VsyncEnable", s_force_vsync);
-	// -vsync needs DisableMailboxPresentation too: GetEffectiveVSyncMode() returns
-	// Mailbox when VsyncEnable=true unless this is set.
-	if (s_force_vsync)
-		s_settings_interface.SetBoolValue("EmuCore/GS", "DisableMailboxPresentation", true);
-
-	// Force screenshot quality settings to something more performant, overriding any defaults good for users.
-	s_settings_interface.SetIntValue("EmuCore/GS", "ScreenshotFormat", static_cast<int>(GSScreenshotFormat::PNG));
-	s_settings_interface.SetIntValue("EmuCore/GS", "ScreenshotQuality", 10);
-
-	// ensure all input sources are disabled, we're not using them
-	s_settings_interface.SetBoolValue("InputSources", "SDL", false);
-	s_settings_interface.SetBoolValue("InputSources", "XInput", false);
-
-	// we don't need any sound output
-	s_settings_interface.SetStringValue("SPU2/Output", "OutputModule", "nullout");
-
-	// none of the bindings are going to resolve to anything
-	Pad::ClearPortBindings(s_settings_interface, 0);
-	s_settings_interface.ClearSection("Hotkeys");
-
-	// force logging
-	s_settings_interface.SetBoolValue("Logging", "EnableSystemConsole", !s_no_console);
-	s_settings_interface.SetBoolValue("Logging", "EnableTimestamps", true);
-	s_settings_interface.SetBoolValue("Logging", "EnableVerbose", true);
-
-	// and show some stats :)
-	s_settings_interface.SetBoolValue("EmuCore/GS", "OsdShowFPS", true);
-	s_settings_interface.SetBoolValue("EmuCore/GS", "OsdShowResolution", true);
-	s_settings_interface.SetBoolValue("EmuCore/GS", "OsdShowGSStats", true);
-
-	// remove memory cards, so we don't have sharing violations
-	for (u32 i = 0; i < 2; i++)
-	{
-		s_settings_interface.SetBoolValue("MemoryCards", fmt::format("Slot{}_Enable", i + 1).c_str(), false);
-		s_settings_interface.SetStringValue("MemoryCards", fmt::format("Slot{}_Filename", i + 1).c_str(), "");
-	}
 }
 
 static double Ratio(u64 num, u64 den)
@@ -3079,7 +3026,8 @@ int main(int argc, char* argv[])
 	}
 
 	// Override settings that shouldn't be picked up from defaults or INIs.
-	GSRunner::SettingsOverride();
+	s_replay_settings.AfterCommandLine(s_settings_interface);
+	params.start_unlimited = ReplaySettings::StartUnlimited(s_settings_interface);
 
 	std::atomic<int> thread_ret;
 	std::thread cputhread(CPUThreadMain, &params, &thread_ret);
