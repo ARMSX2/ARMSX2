@@ -579,10 +579,6 @@ private fun MenuPage(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Only the panes with rows that take a mark; the others would show a key to nothing.
-                if (state.tab in listOf(EmulationMenuTab.Session, EmulationMenuTab.Graphics, EmulationMenuTab.Fixes, EmulationMenuTab.Performance)) {
-                    com.armsx2.ui.settings.OverrideLegend(inset = 4.dp)
-                }
                 when (state.tab) {
                     EmulationMenuTab.Session -> SessionPane(state, viewModel)
                     EmulationMenuTab.Graphics -> QuickDisplay(state, viewModel)

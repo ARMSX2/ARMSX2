@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
@@ -281,10 +280,10 @@ private fun DrawScope.drawMarker(mark: OverrideMark, color: Color, center: Offse
 /** One line saying what the marks mean. The database mark is only listed where there is a database
  *  entry in force to explain. */
 @Composable
-internal fun OverrideLegend(modifier: Modifier = Modifier, inset: Dp = 8.dp) {
+internal fun OverrideLegend() {
     val marks = OverrideMarks.current()
     Row(
-        modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
