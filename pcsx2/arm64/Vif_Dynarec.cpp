@@ -539,28 +539,8 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 
 		if ((startmem + b->length) <= endmem) [[likely]]
 		{
-#if 1
 			// No wrapping, you can run the fast dynarec
 			((nVifrecCall)b->startPtr)((uptr)startmem, (uptr)data);
-#else
-			// comparison mode
-			static u8 tmpbuf[512 * 1024];
-			((nVifrecCall)b->startPtr)((uptr)tmpbuf, (uptr)data);
-
-			_nVifUnpack(idx, data, vifRegs.mode, isFill);
-
-			const u32 words = b->length / 4;
-			for (u32 i = 0; i < words; i++)
-			{
-				if (*((u32*)tmpbuf + i) != *((u32*)startmem + i))
-				{
-					// fprintf(stderr, "%08X %08X @ %u\n", *((u32*)tmpbuf + i), *((u32*)startmem + i), i);
-					pauseCCC(*((u32*)tmpbuf + i), *((u32*)startmem + i), i);
-					((nVifrecCall)b->startPtr)((uptr)tmpbuf, (uptr)data);
-					break;
-				}
-			}
-#endif
 		}
 		else
 		{
