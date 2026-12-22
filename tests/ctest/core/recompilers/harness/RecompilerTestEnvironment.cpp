@@ -236,25 +236,9 @@ bool RecompilerTestEnvironment::Initialize()
 	InstallParkingLot();
 	InstallEeExceptionVectorStubs();
 
-	// 10. Initialize IOP counters to a state where the IOP event test is a
-	//     no-op for the duration of any single-block test. Without this,
-	//     `psxTestCycle(psxNextStartCounter, psxNextDeltaCounter)` fires
-	//     after 1 cycle (both values default to 0), which calls
-	//     psxRcntUpdate() → DEV9 ATA::Async on an uninitialized `this`.
-	//     Setting the delta to INT32_MAX makes the counter check return
-	//     false until a test runs for 2^31 IOP cycles — effectively never.
+	// 10. Keep the counters from coming due (see HoldCounters).
 	psxRcntInit();
-	psxNextDeltaCounter = 0x7FFFFFFF;
-	psxNextStartCounter = 0;
-
-	// 11. Same story for the EE. On any EE branch, `intEventTest` →
-	//     `_cpuEventTest_Shared` →
-	//     `if (cpuTestCycle(nextStartCounter, nextDeltaCounter)) rcntUpdate()`
-	//     → `rcntUpdate_vSync` → `VSyncStart` → input-poll (null deref on the
-	//     uninitialized InputManager). Setting the delta to INT32_MAX prevents
-	//     cpuTestCycle from ever firing during a test-length run.
-	nextDeltaCounter = 0x7FFFFFFF;
-	nextStartCounter = 0;
+	HoldCounters();
 
 	s_ready = true;
 	return true;
@@ -321,10 +305,19 @@ void RecompilerTestEnvironment::SetExtraMemory(bool enabled)
 	InstallParkingLot();
 	InstallEeExceptionVectorStubs();
 	psxRcntInit();
+	HoldCounters();
+}
+
+void RecompilerTestEnvironment::HoldCounters()
+{
+	// IOP: the event test would call psxRcntUpdate() → DEV9 ATA::Async on an
+	// uninitialized `this`.
 	psxNextDeltaCounter = 0x7FFFFFFF;
-	psxNextStartCounter = 0;
+	psxNextStartCounter = psxRegs.cycle;
+	// EE: any branch's event test would call rcntUpdate() → rcntUpdate_vSync →
+	// VSyncStart → input poll, a null deref on the uninitialized InputManager.
 	nextDeltaCounter = 0x7FFFFFFF;
-	nextStartCounter = 0;
+	nextStartCounter = cpuRegs.cycle;
 }
 
 } // namespace recompiler_tests

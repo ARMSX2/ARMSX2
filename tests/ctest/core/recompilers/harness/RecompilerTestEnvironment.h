@@ -58,6 +58,11 @@ public:
 	// the exception vector stubs and the counter setup are installed again.
 	// A test that turns it on turns it off again before it ends.
 	static void SetExtraMemory(bool enabled);
+
+	// Puts the EE and IOP counters off for 2^31 cycles from now, longer than
+	// any test runs, so no event test updates them. Done before every test: one
+	// that sets the counters up for itself leaves them running.
+	static void HoldCounters();
 };
 
 // Opt a test into the IEEE-ish FP environment: round-to-nearest, denormals

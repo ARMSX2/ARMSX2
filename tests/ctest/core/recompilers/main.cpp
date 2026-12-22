@@ -32,11 +32,23 @@ public:
 	}
 };
 
+// What every test may count on, whatever the tests before it left behind.
+class PerTestState : public ::testing::EmptyTestEventListener
+{
+public:
+	void OnTestStart(const ::testing::TestInfo&) override
+	{
+		if (recompiler_tests::RecompilerTestEnvironment::IsReady())
+			recompiler_tests::RecompilerTestEnvironment::HoldCounters();
+	}
+};
+
 } // namespace
 
 int main(int argc, char** argv)
 {
 	::testing::InitGoogleTest(&argc, argv);
 	::testing::AddGlobalTestEnvironment(new GtestEnvironment());
+	::testing::UnitTest::GetInstance()->listeners().Append(new PerTestState());
 	return RUN_ALL_TESTS();
 }
