@@ -1826,10 +1826,11 @@ if(ARMSX2_EMBED_RESOURCES OR ANDROID)
 	# GameIndex.yaml is 2.7 MB of YAML and worth every byte: without it no game
 	# gets its fixes, patches or memcard filters, and nothing says why.
 	set(ARMSX2_EMBEDDED_RESOURCE_FILES GameIndex.yaml)
-	# The app packs no copy of the mobile GameDB overlay; the core carries it.
+	# The app packs no copy of the mobile GameDB overlay or of the patches; the core carries them.
 	if(ANDROID)
 		list(APPEND ARMSX2_EMBEDDED_RESOURCE_FILES
-			"armsx2_overrides.yaml=${ARMSX2_REPO_ROOT}/bin/resources-overlay/armsx2_overrides.yaml")
+			"armsx2_overrides.yaml=${ARMSX2_REPO_ROOT}/bin/resources-overlay/armsx2_overrides.yaml"
+			"patches.zip=${ARMSX2_REPO_ROOT}/bin/resources-overlay/patches.zip")
 	endif()
 
 	# CONFIGURE_DEPENDS: a glob runs at configure time, so a shader added later
@@ -1842,7 +1843,7 @@ if(ARMSX2_EMBED_RESOURCES OR ANDROID)
 	endforeach()
 	list(SORT ARMSX2_EMBEDDED_RESOURCE_FILES)
 
-	# patches.zip is not in the tree - the Qt, macOS and Windows workflows
+	# Only Android has its patches.zip in the tree - the Qt, macOS and Windows workflows
 	# download it from the pcsx2_patches releases when they package. Fetch it
 	# here too, so a core built on its own still has the widescreen and
 	# no-interlacing patches its core options offer. Best effort: no network, no
@@ -1854,7 +1855,7 @@ if(ARMSX2_EMBED_RESOURCES OR ANDROID)
 		"https://github.com/isztldav/pcsx2_patches/releases/latest/download/patches.zip"
 		CACHE STRING "Where to fetch patches.zip when none is given")
 
-	# Android packs patches.zip as an asset (src/main/assets/resources), so it is not fetched.
+	# Android embeds its own copy, above.
 	if(ARMSX2_EMBED_PATCHES AND NOT ANDROID)
 		if(ARMSX2_PATCHES_ZIP AND EXISTS "${ARMSX2_PATCHES_ZIP}")
 			set(_patches_zip "${ARMSX2_PATCHES_ZIP}")

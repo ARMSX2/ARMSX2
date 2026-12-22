@@ -253,6 +253,11 @@ public class NativeApp {
 	 */
 	public static native void setEnabledPatches(boolean cheats, String[] allNames, String[] enabledNames, String serial);
 	/**
+	 * The pnach files compiled into the core whose names start with {@code prefix}, ignoring case:
+	 * name, text, name, text, and so on, each as the file's bytes. Needs no running game.
+	 */
+	public static native byte[][] getBundledPnachFiles(String prefix);
+	/**
 	 * One-time repair: drop the GLOBAL [Patches]/[Cheats] "Enable" lists.
 	 * <p>
 	 * Older builds filled these automatically just by opening the Patch Manager, and because

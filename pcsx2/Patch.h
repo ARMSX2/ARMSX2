@@ -22,6 +22,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class EEMemoryInterface;
@@ -164,6 +165,10 @@ namespace Patch
 	extern const char* PATCH_DISABLE_CONFIG_KEY;
 
 	extern std::vector<PatchInfo> GetPatchInfo(const std::string_view serial, u32 crc, bool cheats, bool showAllCRCS, u32* num_unlabelled_patches);
+
+	/// The pnach files in patches.zip whose names start with prefix, ignoring case, as (name, text). Never
+	/// the ones in the patches folder. Can be called from any thread.
+	extern std::vector<std::pair<std::string, std::string>> GetBundledPnachFiles(const std::string_view prefix);
 
 	/// Returns the path to a new cheat/patch pnach for the specified serial and CRC.
 	extern std::string GetPnachFilename(const std::string_view serial, u32 crc, bool cheats);

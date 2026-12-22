@@ -87,6 +87,7 @@ namespace Patch
 		const std::span<const PatchTextTable>& Table);
 	static void LoadPatchLine(PatchGroup* group, const std::string_view line);
 	static u32 LoadPatchesFromString(std::vector<PatchGroup>* patch_list, const std::string& patch_file);
+	static zip_t* OpenNewPatchesZip();
 	static bool OpenPatchesZip();
 	static std::string GetPnachTemplate(
 		const std::string_view serial, u32 crc, bool include_serial, bool add_wildcard, bool all_crcs);
@@ -295,40 +296,41 @@ u32 Patch::LoadPatchesFromString(std::vector<PatchGroup>* patch_list, const std:
 	return static_cast<u32>(patch_list->size() - before);
 }
 
+zip_t* Patch::OpenNewPatchesZip()
+{
+	zip_error ze = {};
+#ifdef ARMSX2_EMBEDDED_RESOURCES
+	// The copy compiled in wins over the resources directory's. On Android that one is written once and
+	// never replaced, so after an app update it would still hold the first version's patches. The buffer
+	// has to outlive every archive opened on it, hence the static: libzip reads from it lazily.
+	static const std::optional<std::string> s_embedded = EmbeddedResources::Read(std::string(PATCHES_ZIP_NAME).c_str());
+	if (s_embedded.has_value())
+	{
+		zip_source_t* es = zip_source_buffer_create(s_embedded->data(), s_embedded->size(), 0, &ze);
+		if (zip_t* zip = es ? zip_open_from_source(es, ZIP_RDONLY, &ze) : nullptr)
+			return zip;
+
+		Console.ErrorFmt("Failed to open the built-in {}: {}", PATCHES_ZIP_NAME, zip_error_strerror(&ze));
+		zip_source_free(es);
+	}
+#endif
+
+	const std::string filename = Path::Combine(EmuFolders::Resources, PATCHES_ZIP_NAME);
+	zip_source_t* zs = zip_source_file_create(filename.c_str(), 0, 0, &ze);
+	if (zip_t* zip = zs ? zip_open_from_source(zs, ZIP_RDONLY, &ze) : nullptr)
+		return zip;
+
+	Console.ErrorFmt("Failed to open {}: {}", filename, zip_error_strerror(&ze));
+	zip_source_free(zs);
+	return nullptr;
+}
+
 bool Patch::OpenPatchesZip()
 {
 	if (s_patches_zip)
 		return true;
 
-	const std::string filename = Path::Combine(EmuFolders::Resources, PATCHES_ZIP_NAME);
-
-	zip_error ze = {};
-	zip_source_t* zs = zip_source_file_create(filename.c_str(), 0, 0, &ze);
-	if (zs && !(s_patches_zip = zip_open_from_source(zs, ZIP_RDONLY, &ze)))
-	{
-		// have to clean up source
-		Console.Error("Failed to open %s: %s", filename.c_str(), zip_error_strerror(&ze));
-		zip_source_free(zs);
-		zs = nullptr;
-
-#ifdef ARMSX2_EMBEDDED_RESOURCES
-		// Nothing on disk, so use the copy compiled in. The buffer has to
-		// outlive the archive, hence the static: libzip reads from it lazily.
-		static const std::optional<std::string> s_embedded =
-			EmbeddedResources::Read(std::string(PATCHES_ZIP_NAME).c_str());
-		if (s_embedded.has_value())
-		{
-			zip_source_t* es = zip_source_buffer_create(s_embedded->data(), s_embedded->size(), 0, &ze);
-			if (es && !(s_patches_zip = zip_open_from_source(es, ZIP_RDONLY, &ze)))
-			{
-				Console.Error("Failed to open the built-in %s: %s",
-					std::string(PATCHES_ZIP_NAME).c_str(), zip_error_strerror(&ze));
-				zip_source_free(es);
-			}
-		}
-#endif
-	}
-
+	s_patches_zip = OpenNewPatchesZip();
 	if (!s_patches_zip)
 	{
 		static bool warning_shown = false;
@@ -346,6 +348,31 @@ bool Patch::OpenPatchesZip()
 
 	std::atexit([]() { zip_close(s_patches_zip); });
 	return true;
+}
+
+std::vector<std::pair<std::string, std::string>> Patch::GetBundledPnachFiles(const std::string_view prefix)
+{
+	std::vector<std::pair<std::string, std::string>> files;
+	if (prefix.empty())
+		return files;
+
+	// An archive of its own: s_patches_zip belongs to the CPU thread, and libzip handles are not thread safe.
+	zip_t* zip = OpenNewPatchesZip();
+	if (!zip)
+		return files;
+
+	const zip_int64_t count = zip_get_num_entries(zip, 0);
+	for (zip_int64_t i = 0; i < count; i++)
+	{
+		const char* name = zip_get_name(zip, i, 0);
+		if (!name || !StringUtil::StartsWithNoCase(name, prefix) || !StringUtil::EndsWithNoCase(name, ".pnach"))
+			continue;
+		if (std::optional<std::string> text = ReadFileInZipToString(zip, name))
+			files.emplace_back(name, std::move(text.value()));
+	}
+
+	zip_discard(zip);
+	return files;
 }
 
 std::string Patch::GetPnachTemplate(const std::string_view serial, u32 crc, bool include_serial, bool add_wildcard, bool all_crcs)

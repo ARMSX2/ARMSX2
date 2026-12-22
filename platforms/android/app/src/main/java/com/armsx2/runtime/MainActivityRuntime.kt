@@ -2368,12 +2368,13 @@ open class MainActivityRuntime : ComponentActivity() {
         }
 
         /**
-         * Puts the APK's resources in the data folder for the core (fonts, fullscreenui, patches.zip, the
-         * controller DB, at <data folder>/resources), copying only what is missing, and on a new install
+         * Puts the APK's resources in the data folder for the core (fonts, fullscreenui, the controller
+         * DB, at <data folder>/resources), copying only what is missing, and on a new install
          * of the app drops the GPU cache files older builds left (LegacyGpuCache). Off the main thread,
          * before the core starts.
          *
-         * The GS shaders, the GameDB and our overrides are compiled into the core and not copied. Older
+         * The GS shaders, the GameDB, our overrides and patches.zip are compiled into the core and not
+         * copied: a file here is never replaced, so an updated app would keep its first version's. Older
          * builds rewrote their copies here on every update, and some phones then read the new files back
          * empty until a reboot. Those copies are left in place: the core ignores them, and an older
          * install sharing the data folder still reads them.

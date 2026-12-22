@@ -368,7 +368,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /** Copies one APK asset into the data folder if it is not there yet. Nothing is ever rewritten:
-     *  the files that must match this build (the GS shaders, the GameDB, our overrides) are compiled
+     *  the files that must match this build (the GS shaders, the GameDB, our overrides, patches.zip) are compiled
      *  into the core instead, because a copy rewritten on update could read back empty until a reboot. */
     public static void copyFile(Context p_context, String srcFile, String destFile) {
         File destFileObj = new File(destFile);

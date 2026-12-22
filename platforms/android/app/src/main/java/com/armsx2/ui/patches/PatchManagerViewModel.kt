@@ -418,9 +418,8 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                     onlineEntries = emptyList(), onlineSelected = emptySet(), error = I18n.get("patches.target.changed"))
                 return@launch
             }
-            val bundled = File(MainActivityRuntime.assetCopyRoot(getApplication()), "resources/patches.zip")
             if (!extend) {
-                val quick = withContext(Dispatchers.IO) { PatchRepo.bundledForSerial(serial, bundled) }
+                val quick = withContext(Dispatchers.IO) { PatchRepo.bundledForSerial(serial) }
                 if (!stillSelected(game)) return@launch
                 if (quick.entries.isNotEmpty()) state.value = state.value.copy(
                     onlineTitle = quick.gametitle,
@@ -429,8 +428,8 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                     onlineCrc = target.crc.orEmpty(),
                 )
                 val result = withContext(Dispatchers.IO) {
-                    if (target.crc != null) PatchRepo.fetchForGame(serial, target.crc, bundled)
-                    else PatchRepo.fetchForSerial(serial, bundled)
+                    if (target.crc != null) PatchRepo.fetchForGame(serial, target.crc)
+                    else PatchRepo.fetchForSerial(serial)
                 }
                 if (!stillSelected(game)) return@launch
                 state.value = state.value.copy(
@@ -446,7 +445,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                 )
             }
             if (expanded) {
-                val found = withContext(Dispatchers.IO) { PatchRepo.fetchLargeCheats(serial, target.crc, bundled) }
+                val found = withContext(Dispatchers.IO) { PatchRepo.fetchLargeCheats(serial, target.crc) }
                 if (!stillSelected(game)) return@launch
                 val current = state.value
                 val seen = current.onlineEntries.filter { it.source != "patches" }
@@ -711,10 +710,10 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     /**
-     * What the bundled patches.zip contributes to this game.
+     * What the patches compiled into the core contribute to this game.
      *
      * We ship ~2 MB of community patches and the manager never showed any of it, because it lists
-     * files in the patches folder and these live in a zip. So a game could report "3 game patches
+     * files in the patches folder and these live in the core. So a game could report "3 game patches
      * are active" with nothing anywhere to explain it, let alone turn it off — the core auto-applies
      * every UNLABELLED group it finds (Patch.cpp: "we auto enable anything that's not labelled"),
      * and an unlabelled group has no name for a toggle to hang off.
@@ -731,17 +730,10 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             val found = withContext(Dispatchers.IO) {
                 runCatching {
-                    val zip = File(MainActivityRuntime.assetCopyRoot(getApplication()), "resources/patches.zip")
-                    if (!zip.isFile) return@runCatching null
-                    java.util.zip.ZipFile(zip).use { z ->
-                        // Same names the core looks for: <SERIAL>_<CRC>.pnach, then <CRC>.pnach.
-                        val names = listOf("${serial}_$crc.pnach", "$crc.pnach")
-                        val entry = names.firstNotNullOfOrNull { n ->
-                            z.entries().asSequence().firstOrNull { it.name.equals(n, ignoreCase = true) }
-                        } ?: return@runCatching null
-                        val text = z.getInputStream(entry).bufferedReader().readText()
-                        Triple(entry.name, PatchRepo.parseInstalled(text, entry.name).second, text)
-                    }
+                    // Same names the core looks for: <SERIAL>_<CRC>.pnach, then <CRC>.pnach.
+                    listOf("${serial}_$crc.pnach", "$crc.pnach")
+                        .firstNotNullOfOrNull { PatchRepo.bundledFiles(it).firstOrNull() }
+                        ?.let { (name, text) -> name to PatchRepo.parseInstalled(text, name).second }
                 }.getOrNull()
             }
             state.value = if (found == null) {
@@ -771,12 +763,8 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     val root = File(MainActivityRuntime.assetCopyRoot(getApplication()))
-                    val zip = File(root, "resources/patches.zip")
-                    val dest = uniqueFile(File(root, "patches").apply { mkdirs() }, entry.substringAfterLast('/'))
-                    java.util.zip.ZipFile(zip).use { z ->
-                        val e = z.getEntry(entry) ?: return@runCatching false
-                        dest.writeText(z.getInputStream(e).bufferedReader().readText())
-                    }
+                    val text = PatchRepo.bundledFiles(entry).firstOrNull()?.second ?: return@runCatching false
+                    uniqueFile(File(root, "patches").apply { mkdirs() }, entry).writeText(text)
                     true
                 }.getOrDefault(false)
             }

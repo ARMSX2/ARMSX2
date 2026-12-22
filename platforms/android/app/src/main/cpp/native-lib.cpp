@@ -5318,6 +5318,36 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getSaveStateImage(JNIEnv *env, jclass clazz
     return result;
 }
 
+// name, text, name, text, ... as bytes: a pnach is not always valid UTF-8, which NewStringUTF needs.
+extern "C"
+JNIEXPORT jobjectArray JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getBundledPnachFiles(JNIEnv *env, jclass, jstring p_prefix) {
+    const std::vector<std::pair<std::string, std::string>> files =
+        Patch::GetBundledPnachFiles(GetJavaString(env, p_prefix));
+
+    const jclass bytes_class = env->FindClass("[B");
+    jobjectArray result = env->NewObjectArray(static_cast<jsize>(files.size() * 2), bytes_class, nullptr);
+    if (!result)
+        return nullptr;
+
+    jsize index = 0;
+    const auto add = [&](const std::string& s) {
+        const jsize length = static_cast<jsize>(s.size());
+        jbyteArray bytes = env->NewByteArray(length);
+        if (!bytes)
+            return false;
+        env->SetByteArrayRegion(bytes, 0, length, reinterpret_cast<const jbyte*>(s.data()));
+        env->SetObjectArrayElement(result, index++, bytes);
+        env->DeleteLocalRef(bytes);
+        return true;
+    };
+    for (const auto& [name, text] : files) {
+        if (!add(name) || !add(text))
+            return nullptr;
+    }
+    return result;
+}
+
 // =====================  Autosave-on-exit slot  =====================
 // Backed by VMManager::SAVESTATE_SLOT_AUTOSAVE (s32 sentinel = -2),
 // stored as `{serial} (CRC).autosave.p2s`. Lets "Save State And Exit"

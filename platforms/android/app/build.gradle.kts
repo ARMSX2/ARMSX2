@@ -87,12 +87,11 @@ if (armsx2SigningPropertiesFile.isFile && !armsx2PlaySigningReady) {
 // at <repo>/bin/resources — the same tree the desktop/Linux build ships via
 // pcsx2_copy_runtime_resources. Rather than commit a third drifting copy under
 // src/main/assets, generate the APK's assets/resources from it at build time.
-// The app copies assets/resources into the data folder for the core. Genuine
-// Android-only extras (patches.zip) stay committed under src/main/assets/resources
-// and AGP merges the roots.
+// The app copies assets/resources into the data folder for the core. Anything
+// Android-only goes under src/main/assets/resources, and AGP merges the roots.
 //
-// The GS shaders, the GameDB and the mobile GameDB overlay are compiled into the
-// core (ARMSX2_EMBED_RESOURCES), so they are left out here. GameIndex.yaml is
+// The GS shaders, the GameDB, the mobile GameDB overlay and patches.zip are compiled
+// into the core (ARMSX2_EMBED_RESOURCES), so they are left out here. GameIndex.yaml is
 // still packed, at the assets root where nothing copies it, for the app's own
 // reader (CoverRegionIndex).
 val generateSharedResources by tasks.registering(Sync::class) {
