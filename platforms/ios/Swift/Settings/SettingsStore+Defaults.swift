@@ -191,6 +191,8 @@ extension SettingsStore {
         vrDistance = 0
         vrHeight = 0
         autoProgressiveScan = false
+        presetKeptAnisotropy = 0
+        presetKeptTextureUpscale = 0
         shadeBoost = false
         shadeBoostBrightness = 50
         shadeBoostContrast = 50

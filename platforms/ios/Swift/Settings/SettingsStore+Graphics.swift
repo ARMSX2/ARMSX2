@@ -415,6 +415,13 @@ extension SettingsStore {
     static let _autoProgressiveScanConfig = Setting<Bool>(
         section: "ARMSX2iOS/Display", key: "AutoProgressiveScan", default: false,
         codec: .bool)
+    // What a fast settings preset lowered. The defaults mean it lowered nothing.
+    static let _presetKeptAnisotropyConfig = Setting<Int>(
+        section: "ARMSX2iOS/Presets", key: "KeptAnisotropy", default: 0,
+        codec: .int(in: 0...16))
+    static let _presetKeptTextureUpscaleConfig = Setting<Int>(
+        section: "ARMSX2iOS/Presets", key: "KeptTextureUpscale", default: 0,
+        codec: .int(in: 0...2))
     static let _osdScaleConfig = Setting<Float>(
         section: "EmuCore/GS", key: "OsdScale", default: 100,
         suppressible: false,

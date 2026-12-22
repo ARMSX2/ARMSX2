@@ -67306,132 +67306,132 @@
         }
       }
     },
-    "At most 1x resolution, all effects off." : {
+    "At most 1x resolution, effects and extra detail off." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "دقة 1x كحد أقصى، كل المؤثرات متوقفة."
+            "value" : "دقة 1x كحد أقصى، المؤثرات والتفاصيل الإضافية متوقفة."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ڕوونیی 1x بە زۆرەوە، هەموو کاریگەرییەکان کوژاوەن."
+            "value" : "ڕوونیی 1x بە زۆرەوە، کاریگەری و وردەکارییە زیادەکان کوژاوەن."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Höchstens 1x Auflösung, alle Effekte aus."
+            "value" : "Höchstens 1x Auflösung, Effekte und Extra-Details aus."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resolución máxima 1x, sin efectos."
+            "value" : "Resolución máxima 1x, sin efectos ni detalle extra."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Résolution 1x maximum, tous les effets coupés."
+            "value" : "Résolution 1x maximum, effets et détails en plus coupés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Risoluzione al massimo 1x, effetti spenti."
+            "value" : "Risoluzione al massimo 1x, effetti e dettagli extra spenti."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解像度は最大1x、効果はすべてオフ。"
+            "value" : "解像度は最大1x、効果と追加のディテールはオフ。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "해상도 최대 1x, 모든 효과 끔."
+            "value" : "해상도 최대 1x, 효과와 추가 디테일 끔."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resolução no máximo 1x, efeitos desligados."
+            "value" : "Resolução no máximo 1x, efeitos e detalhes extras desligados."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分辨率最高 1x，关闭所有效果。"
+            "value" : "分辨率最高 1x，关闭效果和额外细节。"
           }
         }
       }
     },
-    "At most 0.75x resolution, all effects off." : {
+    "At most 0.75x resolution, effects and extra detail off." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "دقة 0.75x كحد أقصى، كل المؤثرات متوقفة."
+            "value" : "دقة 0.75x كحد أقصى، المؤثرات والتفاصيل الإضافية متوقفة."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ڕوونیی 0.75x بە زۆرەوە، هەموو کاریگەرییەکان کوژاوەن."
+            "value" : "ڕوونیی 0.75x بە زۆرەوە، کاریگەری و وردەکارییە زیادەکان کوژاوەن."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Höchstens 0,75x Auflösung, alle Effekte aus."
+            "value" : "Höchstens 0,75x Auflösung, Effekte und Extra-Details aus."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resolución máxima 0,75x, sin efectos."
+            "value" : "Resolución máxima 0,75x, sin efectos ni detalle extra."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Résolution 0,75x maximum, tous les effets coupés."
+            "value" : "Résolution 0,75x maximum, effets et détails en plus coupés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Risoluzione al massimo 0,75x, effetti spenti."
+            "value" : "Risoluzione al massimo 0,75x, effetti e dettagli extra spenti."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解像度は最大0.75x、効果はすべてオフ。"
+            "value" : "解像度は最大0.75x、効果と追加のディテールはオフ。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "해상도 최대 0.75x, 모든 효과 끔."
+            "value" : "해상도 최대 0.75x, 효과와 추가 디테일 끔."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resolução no máximo 0,75x, efeitos desligados."
+            "value" : "Resolução no máximo 0,75x, efeitos e detalhes extras desligados."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分辨率最高 0.75x，关闭所有效果。"
+            "value" : "分辨率最高 0.75x，关闭效果和额外细节。"
           }
         }
       }

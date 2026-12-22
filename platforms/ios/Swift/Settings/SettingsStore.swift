@@ -381,6 +381,8 @@ final class SettingsStore {
     var cropTop: Int = 0 { didSet { commit(Self._cropTopConfig, cropTop) } }
     var cropRight: Int = 0 { didSet { commit(Self._cropRightConfig, cropRight) } }
     var cropBottom: Int = 0 { didSet { commit(Self._cropBottomConfig, cropBottom) } }
+    var presetKeptAnisotropy: Int = 0 { didSet { commit(Self._presetKeptAnisotropyConfig, presetKeptAnisotropy) } }
+    var presetKeptTextureUpscale: Int = 0 { didSet { commit(Self._presetKeptTextureUpscaleConfig, presetKeptTextureUpscale) } }
     var autoProgressiveScan: Bool = false { didSet { commit(Self._autoProgressiveScanConfig, autoProgressiveScan) } }
     // The GS takes these from the bridge, not from a settings reload.
     var sideBySideVR: Bool = false { didSet {
@@ -715,6 +717,8 @@ final class SettingsStore {
         cropTop = Self._cropTopConfig.load()
         cropRight = Self._cropRightConfig.load()
         cropBottom = Self._cropBottomConfig.load()
+        presetKeptAnisotropy = Self._presetKeptAnisotropyConfig.load()
+        presetKeptTextureUpscale = Self._presetKeptTextureUpscaleConfig.load()
         autoProgressiveScan = Self._autoProgressiveScanConfig.load()
         sideBySideVR = Self._sideBySideVRConfig.load()
         vrSize = Self._vrSizeConfig.load()

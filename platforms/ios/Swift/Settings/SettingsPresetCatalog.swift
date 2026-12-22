@@ -3,6 +3,14 @@
 
 import Foundation
 
+/// Texture settings that cost speed when raised, at the most a fast preset allows.
+struct PresetDetail: Equatable {
+    var anisotropy = 0
+    var textureUpscale = 0
+
+    static var all: [WritableKeyPath<PresetDetail, Int>] { [\.anisotropy, \.textureUpscale] }
+}
+
 /// The only settings a preset changes, apart from Default.
 struct PresetPicture: Equatable {
     var resolution: Float = 1
@@ -11,6 +19,9 @@ struct PresetPicture: Equatable {
     var upscaler = 0
     var shaders = false
     var tvShader = 0
+    var detail = PresetDetail()
+    /// What a fast preset lowered, for the next quality preset to put back.
+    var kept = PresetDetail()
 
     /// One "Internal Resolution: 3x → 1x" line per difference.
     @MainActor
@@ -40,6 +51,16 @@ struct PresetPicture: Equatable {
             lines.append(presetChange("TV/CRT Shader", title(tvShader, in: SettingsOptions.tvShader),
                                       title(new.tvShader, in: SettingsOptions.tvShader)))
         }
+        if new.detail.anisotropy != detail.anisotropy {
+            lines.append(presetChange("Max Anisotropy",
+                                      title(detail.anisotropy, in: SettingsOptions.maxAnisotropy),
+                                      title(new.detail.anisotropy, in: SettingsOptions.maxAnisotropy)))
+        }
+        if new.detail.textureUpscale != detail.textureUpscale {
+            lines.append(presetChange("Texture Upscaling",
+                                      title(detail.textureUpscale, in: SettingsOptions.textureUpscale),
+                                      title(new.detail.textureUpscale, in: SettingsOptions.textureUpscale)))
+        }
         return lines
     }
 }
@@ -57,17 +78,28 @@ extension SettingsStore {
     var presetPicture: PresetPicture {
         get {
             PresetPicture(resolution: upscaleMultiplier, fxaa: fxaa, casMode: casMode, upscaler: upscaler,
-                          shaders: shaderChainEnabled, tvShader: tvShader)
+                          shaders: shaderChainEnabled, tvShader: tvShader,
+                          detail: PresetDetail(anisotropy: maxAnisotropy, textureUpscale: textureUpscale),
+                          kept: PresetDetail(anisotropy: presetKeptAnisotropy,
+                                             textureUpscale: presetKeptTextureUpscale))
         }
         set {
             // Only what differs: each of these writes can make the renderer reload.
             let old = presetPicture
+            if newValue.kept != old.kept {
+                presetKeptAnisotropy = newValue.kept.anisotropy
+                presetKeptTextureUpscale = newValue.kept.textureUpscale
+            }
             if newValue.resolution != old.resolution { upscaleMultiplier = newValue.resolution }
             if newValue.fxaa != old.fxaa { fxaa = newValue.fxaa }
             if newValue.casMode != old.casMode { casMode = newValue.casMode }
             if newValue.upscaler != old.upscaler { upscaler = newValue.upscaler }
             if newValue.shaders != old.shaders { shaderChainEnabled = newValue.shaders }
             if newValue.tvShader != old.tvShader { tvShader = newValue.tvShader }
+            if newValue.detail.anisotropy != old.detail.anisotropy { maxAnisotropy = newValue.detail.anisotropy }
+            if newValue.detail.textureUpscale != old.detail.textureUpscale {
+                textureUpscale = newValue.detail.textureUpscale
+            }
         }
     }
 }
@@ -90,8 +122,8 @@ enum BuiltInSettingsPreset: String, CaseIterable, Identifiable {
         case .ultraQuality: "2x resolution, smooth edges, sharpening."
         case .highQuality: "1x resolution, smooth edges, sharpening."
         case .highQuality30FPS: "1.5x resolution, for games that run at 30 FPS."
-        case .performance: "At most 1x resolution, all effects off."
-        case .ultraPerformance: "At most 0.75x resolution, all effects off."
+        case .performance: "At most 1x resolution, effects and extra detail off."
+        case .ultraPerformance: "At most 0.75x resolution, effects and extra detail off."
         }
     }
 
@@ -101,10 +133,21 @@ enum BuiltInSettingsPreset: String, CaseIterable, Identifiable {
         case .ultraQuality: Self.quality(current, resolution: 2)
         case .highQuality: Self.quality(current, resolution: 1)
         case .highQuality30FPS: Self.quality(current, resolution: 1.5)
-        // Never up: somebody below the limit would get a slower game.
-        case .performance: PresetPicture(resolution: min(current.resolution, 1))
-        case .ultraPerformance: PresetPicture(resolution: min(current.resolution, 0.75))
+        case .performance: Self.fast(current, resolution: 1)
+        case .ultraPerformance: Self.fast(current, resolution: 0.75)
         }
+    }
+
+    /// Never up: somebody below the limit would get a slower game.
+    private static func fast(_ current: PresetPicture, resolution: Float) -> PresetPicture {
+        var picture = PresetPicture(resolution: min(current.resolution, resolution),
+                                    detail: current.detail, kept: current.kept)
+        let limit = PresetDetail()
+        for key in PresetDetail.all where current.detail[keyPath: key] > limit[keyPath: key] {
+            picture.kept[keyPath: key] = current.detail[keyPath: key]
+            picture.detail[keyPath: key] = limit[keyPath: key]
+        }
+        return picture
     }
 
     private static func quality(_ current: PresetPicture, resolution: Float) -> PresetPicture {
@@ -112,13 +155,22 @@ enum BuiltInSettingsPreset: String, CaseIterable, Identifiable {
         picture.resolution = resolution
         picture.fxaa = true
         if picture.casMode == 0 { picture.casMode = 1 }
+        let limit = PresetDetail()
+        // A value changed since the fast preset is the player's own, so it stays.
+        for key in PresetDetail.all where current.detail[keyPath: key] == limit[keyPath: key] {
+            picture.detail[keyPath: key] = current.kept[keyPath: key]
+        }
+        picture.kept = limit
         return picture
     }
 
     /// Default resets far more than the picture, so it never counts as a match.
     @MainActor
     func matches(settings: SettingsStore = .shared) -> Bool {
-        self != .defaultPreset && picture(from: settings.presetPicture) == settings.presetPicture
+        let current = settings.presetPicture
+        var applied = picture(from: current)
+        applied.kept = current.kept
+        return self != .defaultPreset && applied == current
     }
 
     /// Below 0.75x both Performance presets match; the later, stricter one is the one shown.
