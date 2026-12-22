@@ -204,8 +204,11 @@ public:
 		u64 missed_writers = 0; ///< Pages whose bytes changed between two sweeps with no mark in between.
 	};
 
-	/// A 64-bit hash for each 256-byte block of local memory, kept valid by the hash-dirty bitmap of
-	/// GSLocalMemory (see HashCacheKey::Create). Defined in the .cpp.
+	/// The block hash cache: a 64-bit hash for each 256-byte block of local memory. A window keyed by its blocks
+	/// (see HashCacheKey::Create) is keyed from these, unless its format shares its words with other data; then
+	/// its blocks are hashed every time. A block is hashed again only when its hash-dirty bit in GSLocalMemory is
+	/// set, so a window looked up last frame costs only the blocks written since. This relies on every writer of
+	/// local memory setting those marks, on every backend. Defined in the .cpp.
 	struct BlockHashCache;
 
 	/// What the block hash cache did, over every cache of the process.
@@ -690,7 +693,6 @@ protected:
 		u64 tex0[HASH_MEMO_MAX_LEVELS]; ///< Per level, the TEX0 bits the hash reads.
 		u32 levels; ///< Number of levels hashed. 0 in an empty entry.
 		bool raw_blocks; ///< The hash was allowed to read raw blocks (HashCacheKey::Create), which is a different hash.
-		bool block_hash_cache; ///< The raw levels were keyed through the block hash cache, which is another hash again.
 	};
 	struct HashMemo
 	{
@@ -706,7 +708,6 @@ protected:
 	/// The block hash cache of this texture cache, made at the first lookup that needs it.
 	std::unique_ptr<BlockHashCache> m_block_hash_cache;
 	BlockHashCache& SyncBlockHashCache(GSLocalMemory& mem);
-	static inline bool s_block_hash_cache_enabled = true;
 	static inline bool s_block_hash_verify = false;
 
 	TargetList m_dst[2];
@@ -1037,17 +1038,6 @@ public:
 	/// its stamp did not, which is a store that was not marked. Call at a frame boundary, on the thread that
 	/// writes `mem`, with no writer in flight.
 	void VerifyWriteStamps(const GSLocalMemory& mem);
-
-	/// The per-block hash cache. A paletted window keyed from the bytes of its blocks (see
-	/// HashCacheKey::Create) is keyed from a hash of each block's hash. A block is rehashed only when its
-	/// hash-dirty bit in GSLocalMemory is set, so a window looked up last frame costs only the blocks
-	/// written since. This relies on every writer of local memory setting those marks, on every backend.
-	///
-	/// On by default. Off (gsrunner -block-hash-cache off), a window is keyed by one hash of its raw blocks
-	/// with no cache. The two keys differ but group windows identically, so the setting changes no pixel
-	/// and no hit.
-	static void SetBlockHashCacheEnabled(bool enable) { s_block_hash_cache_enabled = enable; }
-	static bool IsBlockHashCacheEnabled() { return s_block_hash_cache_enabled; }
 
 	/// Verify mode for the block hash cache (pcsx2-gsrunner -verify-block-hash), off by default. While on,
 	/// every block of a level keyed through the cache is also hashed afresh and compared with the cached

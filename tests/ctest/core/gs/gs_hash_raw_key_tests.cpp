@@ -180,7 +180,6 @@ namespace
 		/// inside its first block if that is not the corner, both hashed with XXH3.
 		u64 IdHashFromScratch(const Window& win)
 		{
-			const GSLocalMemory::psm_t& psm = GSLocalMemory::m_psm[win.psm];
 			std::vector<u64> ids;
 			for (const u32 bn : Blocks(win))
 			{
@@ -880,9 +879,8 @@ namespace
 		ExpectVerified();
 	}
 
-	// With the cache a raw level is keyed by a hash of the 64-bit hashes of its blocks, and a block's hash is
-	// kept until a mark of the block. The key must equal the one a from-scratch computation gives (so a write is
-	// seen), and two windows share a key with the cache exactly when they do without it.
+	// A raw level is keyed by a hash of the 64-bit hashes of its blocks, and a block's hash is kept until a mark of
+	// the block. The key must equal the one a from-scratch computation gives, so that a write is seen.
 
 	class GSBlockHashCache : public GSHashRawKey
 	{
@@ -890,28 +888,14 @@ namespace
 		void SetUp() override
 		{
 			GSHashRawKey::SetUp();
-			GSTextureCache::SetBlockHashCacheEnabled(true);
 			GSTextureCache::SetBlockHashVerify(false);
 		}
 
 		void TearDown() override
 		{
-			GSTextureCache::SetBlockHashCacheEnabled(true);
 			GSTextureCache::SetBlockHashVerify(false);
 			GSHashRawKey::TearDown();
 		}
-
-		/// The key of the window with the cache, or without it (one hash of the raw blocks).
-		HashCacheKey KeyWith(const Window& win, bool cache, const GSVector2i* lod = nullptr) const
-		{
-			GSTextureCache::SetBlockHashCacheEnabled(cache);
-			const HashCacheKey key = Key(win, true, lod);
-			GSTextureCache::SetBlockHashCacheEnabled(true);
-			return key;
-		}
-
-		/// The hash a single-level raw window must have with the cache: the one built from scratch without it.
-		u64 CachedHashFromScratch(const Window& win) { return IdHashFromScratch(win); }
 
 		/// A write of random bytes into a random part of the window's own blocks, or somewhere else, through the
 		/// host-to-local writer and marked the way a transfer marks it (the rectangle of the transfer).
@@ -975,7 +959,7 @@ namespace
 				{
 					const HashCacheKey key = Key(wins[i], true);
 					ASSERT_EQ(key.TEX0.U64 & 1, 1u) << "the window is raw";
-					ASSERT_EQ(key.TEX0Hash, CachedHashFromScratch(wins[i])) << "psm " << psm << " round " << round << " window " << i;
+					ASSERT_EQ(key.TEX0Hash, IdHashFromScratch(wins[i])) << "psm " << psm << " round " << round << " window " << i;
 					changed += (key.TEX0Hash != last[i]);
 					last[i] = key.TEX0Hash;
 					checked++;
@@ -987,18 +971,20 @@ namespace
 		ExpectVerified();
 	}
 
-	TEST_F(GSBlockHashCache, TwoWindowsHaveOneKeyWithTheCacheExactlyWhenTheyHaveOneWithout)
+	TEST_F(GSBlockHashCache, WindowsThatAreAlikeAndNotAreKeyedAsFromScratch)
 	{
-		// The cache changes the number a window hashes to and nothing about which windows are one.
+		// Pairs of windows that share a key and pairs that differ by little: each key is the one built from scratch, so
+		// the cache decides nothing about which windows are one.
 		BringUp();
 		std::mt19937 rng(32);
 
 		u32 equal = 0, different = 0;
 		const auto compare = [&](const Window& a, const Window& b, const char* what, u32 psm) {
-			const bool with_cache = KeyWith(a, true) == KeyWith(b, true);
-			const bool without = KeyWith(a, false) == KeyWith(b, false);
-			EXPECT_EQ(with_cache, without) << what << " psm " << psm;
-			(with_cache ? equal : different)++;
+			const HashCacheKey key_a = Key(a, true);
+			const HashCacheKey key_b = Key(b, true);
+			EXPECT_EQ(key_a.TEX0Hash, IdHashFromScratch(a)) << what << " psm " << psm;
+			EXPECT_EQ(key_b.TEX0Hash, IdHashFromScratch(b)) << what << " psm " << psm;
+			(key_a == key_b ? equal : different)++;
 		};
 
 		for (const u32 psm : kPaletted)
@@ -1049,10 +1035,11 @@ namespace
 
 	TEST_F(GSBlockHashCache, AMipmapChainIsKeyedThroughTheCacheToo)
 	{
-		// Two levels, both raw: each is keyed through the cache, with the same equivalence of windows. On
-		// memory of one repeated block, windows differ only by where they start inside a block at each level.
+		// Two levels, both raw: each is keyed through the cache. On memory of one repeated block, windows differ only
+		// by where they start inside a block at each level. Verify mode makes every key without the cache too.
 		BringUp();
 		FillUniform();
+		GSTextureCache::SetBlockHashVerify(true);
 
 		Packet p;
 		GIFReg r = {};
@@ -1082,19 +1069,12 @@ namespace
 			return win;
 		};
 
-		u32 equal = 0, different = 0;
+		// A block is 16 texels wide, so 32 of the base level's texels are a block of the second.
 		for (const int xa : {4, 20, 36, 52, 3})
 		{
 			for (const int xb : {4, 20, 36, 52, 3})
-			{
-				const bool with_cache = KeyWith(at(xa), true, &lod) == KeyWith(at(xb), true, &lod);
-				const bool without = KeyWith(at(xa), false, &lod) == KeyWith(at(xb), false, &lod);
-				EXPECT_EQ(with_cache, without) << xa << " and " << xb;
-				(with_cache ? equal : different)++;
-			}
+				EXPECT_EQ(Key(at(xa), true, &lod) == Key(at(xb), true, &lod), xa % 32 == xb % 32) << xa << " and " << xb;
 		}
-		EXPECT_GT(equal, 5u);
-		EXPECT_GT(different, 5u);
 
 		const GSTextureCache::BlockHashStats before = Stats3();
 		Key(at(4), true, &lod);
@@ -1113,6 +1093,11 @@ namespace
 		m_gs->m_mem.BlockPtr(Blocks(level1)[0])[100] ^= 0x08;
 		m_gs->m_mem.MarkAllPagesWritten();
 		EXPECT_FALSE(Key(at(4), true, &lod) == one);
+
+		const GSTextureCache::BlockHashVerifyReport report = GSTextureCache::GetBlockHashVerifyReport();
+		EXPECT_EQ(report.lookups, 53u);
+		EXPECT_EQ(report.mismatches, 0u);
+		GSTextureCache::SetBlockHashVerify(false);
 		ExpectVerified();
 	}
 
@@ -1164,7 +1149,7 @@ namespace
 		after = Stats3();
 		EXPECT_EQ(after.rehashed - before.rehashed, 3u);
 		EXPECT_FALSE(moved == first);
-		EXPECT_EQ(moved.TEX0Hash, CachedHashFromScratch(win));
+		EXPECT_EQ(moved.TEX0Hash, IdHashFromScratch(win));
 
 		// A mark that changed no byte costs a rehash and moves nothing.
 		const int x = block_rect.left, y = block_rect.top;
@@ -1202,33 +1187,8 @@ namespace
 			const GSTextureCache::BlockHashStats after = Stats3();
 			EXPECT_EQ(after.levels - before.levels, 2u) << psm;
 			EXPECT_EQ(after.rehashed - before.rehashed, 32u) << psm << ": no block hash is kept for a masked block";
-			EXPECT_EQ(first.TEX0Hash, CachedHashFromScratch(win)) << psm;
+			EXPECT_EQ(first.TEX0Hash, IdHashFromScratch(win)) << psm;
 		}
-		ExpectVerified();
-	}
-
-	TEST_F(GSBlockHashCache, WithTheCacheOffNoBlockIsCachedAndTheMarksAreLeftAlone)
-	{
-		BringUp();
-		Randomise();
-		Window win;
-		win.psm = PSMT8;
-		win.tbp0 = 64;
-		win.tbw = 2;
-		win.tw = 7;
-		win.th = 6;
-		win.has_x = true;
-		win.w = 100;
-
-		const GSTextureCache::BlockHashStats before = Stats3();
-		const HashCacheKey off_key = KeyWith(win, false);
-		const GSTextureCache::BlockHashStats after = Stats3();
-		EXPECT_EQ(after.levels, before.levels);
-		for (const u32 bn : Blocks(win))
-			EXPECT_TRUE(m_gs->m_mem.HashDirty(bn)) << "block " << bn << ": the uncached key cleared a bit it does not own";
-
-		// The key does not depend on the cache: a block's identity depends only on its bytes.
-		EXPECT_TRUE(KeyWith(win, true) == off_key);
 		ExpectVerified();
 	}
 

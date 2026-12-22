@@ -832,8 +832,8 @@ namespace
 
 	// The texture key of a lookup that names nothing is made from block identities kept per block (GSBlockId,
 	// GSTextureCache::BlockHash's cache). Identities kept from before the words went in must not survive their
-	// download: the download marks its pages, so the next key over them is the key of the words. The key is the
-	// same with the per-block cache and without it, so the one without is the reference.
+	// download: the download marks its pages, so the next key over them is the key of the words. Verify mode also
+	// makes the key without the cache, which is the reference.
 	TEST_P(DepthFormatMoveHeld, TheBlockIdentitiesOverThePagesAreTakenAfterTheWords)
 	{
 		GSTextureCache::Target* const depth = Hold();
@@ -846,16 +846,13 @@ namespace
 		tex0.PSM = PSMCT32;
 		tex0.TW = 10;
 		tex0.TH = 8;
-		const auto key = [&](bool cache) {
-			GSTextureCache::SetBlockHashCacheEnabled(cache);
-			const GSTextureCache::HashCacheKey k = GSTextureCache::HashCacheKey::Create(tex0, GIFRegTEXA{}, nullptr, nullptr, GSTextureCache::SourceRegion{}, true);
-			GSTextureCache::SetBlockHashCacheEnabled(true);
-			return k;
+		const auto key = [&]() {
+			return GSTextureCache::HashCacheKey::Create(tex0, GIFRegTEXA{}, nullptr, nullptr, GSTextureCache::SourceRegion{}, true);
 		};
 
 		// Identities of the bytes under the hold (kBefore), kept in the cache: what a lookup made before the
 		// move would have left there. Making a key does not materialise the words; reading a texture does.
-		const GSTextureCache::HashCacheKey before = key(true);
+		const GSTextureCache::HashCacheKey before = key();
 		EXPECT_EQ(Materialised(), 0u);
 
 		GSTextureCache::SetBlockHashVerify(true);
@@ -865,10 +862,11 @@ namespace
 		EXPECT_EQ(Materialised(), 1u);
 		EXPECT_EQ(Mismatches(kHeld), 0);
 
-		const GSTextureCache::HashCacheKey after = key(true);
-		EXPECT_TRUE(after == key(false)) << "a block identity kept from before the words went in";
-		EXPECT_FALSE(after == before);
+		const u64 lookups = GSTextureCache::GetBlockHashVerifyReport().lookups;
+		EXPECT_FALSE(key() == before);
 		const GSTextureCache::BlockHashVerifyReport report = GSTextureCache::GetBlockHashVerifyReport();
+		EXPECT_EQ(report.lookups, lookups + 1);
+		EXPECT_EQ(report.mismatches, 0u) << "a block identity kept from before the words went in";
 		EXPECT_EQ(report.stale_blocks, 0u);
 		GSTextureCache::SetBlockHashVerify(false);
 	}

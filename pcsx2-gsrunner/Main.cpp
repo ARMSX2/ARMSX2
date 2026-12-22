@@ -1254,9 +1254,6 @@ static void PrintCommandLineHelp(const char* progname)
 						 "the cached hash, and is keyed again without the cache, which must give the same key. Prints "
 						 "one BLOCK-HASH-VERIFY line at exit and exits non-zero on a stale block hash or a mismatch. "
 						 "Slow: the memo of texture hashes is not used.\n");
-	std::fprintf(stderr, "  -block-hash-cache on|off: Key paletted windows through the per-block hash cache (on, the default) "
-						 "or by one hash of their raw blocks with no cache (off). Pixels and hash cache hits are the same "
-						 "either way; off is for checking a suspect title without a rebuild.\n");
 	std::fprintf(stderr, "  -hash-cache-entries <n>: Most entries the hardware renderer's hash cache keeps (0 = no limit; "
 						 "the default is the renderer's own). Entries unused for 30 frames go regardless.\n");
 	std::fprintf(stderr, "  -hash-cache-mb <n>: Most megabytes of textures the hash cache keeps above its floor of 800 "
@@ -1793,24 +1790,6 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			{
 				s_verify_block_hash = true;
 				GSTextureCache::SetBlockHashVerify(true);
-				continue;
-			}
-			else if (CHECK_ARG_PARAM("-block-hash-cache"))
-			{
-				const char* const value = argv[++i];
-				if (!std::strcmp(value, "off"))
-				{
-					GSTextureCache::SetBlockHashCacheEnabled(false);
-				}
-				else if (!std::strcmp(value, "on"))
-				{
-					GSTextureCache::SetBlockHashCacheEnabled(true);
-				}
-				else
-				{
-					ArgError("-block-hash-cache: expected on or off, got '{}'.", value);
-					return false;
-				}
 				continue;
 			}
 			else if (CHECK_ARG_PARAM("-hash-cache-entries"))
