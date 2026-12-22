@@ -5568,7 +5568,7 @@ void GSDeviceVK::DoMultiStretchRects(
 		if (!m_vertex_stream_buffer.ReserveMemory(vertex_reserve_size, sizeof(GSVertexPT1)) ||
 			!m_index_stream_buffer.ReserveMemory(index_reserve_size, sizeof(u16)))
 		{
-			pxFailRel("Failed to reserve space for vertices");
+			pxFailRel("Failed to reserve space for vertices or indices");
 		}
 	}
 
