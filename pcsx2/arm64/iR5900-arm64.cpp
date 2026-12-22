@@ -429,12 +429,6 @@ static constexpr bool s_condVeneerForced = false;
 #define COUNT_VENEER_HOP() ((void)0)
 #endif
 
-#if FPU_GUARD_MASK_STUB
-// Shared FPU add/sub guard-bit masking stub. Emitted once per dispatcher
-// generation, re-set on cache reset. See iFPU-arm64.cpp.
-const void* g_fpuGuardMaskStub = nullptr;
-#endif
-
 #ifdef PCSX2_RECOMPILER_TESTS
 // Runs inside recEventTest, after the shared event test, as host code
 // reached from there would: interrupt delivery, or a savestate save from the
@@ -874,48 +868,6 @@ static const void* _DynGen_RecErrorExit()
 	return retval;
 }
 
-#if FPU_GUARD_MASK_STUB
-// Shared PS2 FPU guard-bit masking stub. Branchless, GPR-only; does the masking
-// but not the fadd/fsub, so one stub serves both add and sub (the caller does
-// the op):
-//   in:  w0 = operand A bits, w1 = operand B bits
-//   out: w0 = masked A bits,  w1 = masked B bits
-//   clobbers w0/w1/w8/w9/w10/w16/w17, x30; no NEON, no memory. Leaf (ret x30).
-//
-// ⚠️ Scratches must stay OFF the int-allocator pools: a resident FCR31
-// (ARM64TYPE_FPRC, GE-12) lives in {x2-x7, x14, x15} across ops and is NOT
-// evicted around this call (the caller emits a raw bl, no iFlushCall). The
-// original w2-w6 scratch choice corrupted it — the SotC guard-bit bug; see
-// fpuEmitGuardedAddSub's contract note and the
-// EeRecFpu.CompareSurvivesInterposedGuardedAdd* tests. w8-w10 are the
-// non-allocatable value scratches, w16/w17 the vixl/addr scratches (dead
-// across a bl — veneers may clobber them anyway).
-static const void* _DynGen_FpuGuardMaskStub()
-{
-	u8* retval = armGetCurrentCodePointer();
-	armAsm->Ubfx(a64::w8, a64::w0, 23, 8);              // expA
-	armAsm->Ubfx(a64::w9, a64::w1, 23, 8);              // expB
-	armAsm->Sub(a64::w8, a64::w8, a64::w9);             // diff = expA - expB
-	armAsm->Sub(a64::w9, a64::w8, 1);                   // diff - 1
-	armAsm->Mvn(a64::w10, a64::wzr);                    // 0xffffffff
-	armAsm->Lsl(a64::w9, a64::w10, a64::w9);            // mask B: clear low (diff-1) bits
-	armAsm->Lsl(a64::w16, a64::w10, 31);                // 0x80000000 (sign-only)
-	armAsm->Cmp(a64::w8, 25);
-	armAsm->Csel(a64::w9, a64::w16, a64::w9, a64::ge);  // diff >= 25 -> keep only sign
-	armAsm->And(a64::w9, a64::w1, a64::w9);             // masked-B candidate
-	armAsm->Mvn(a64::w17, a64::w8);                     // ~diff = -diff - 1
-	armAsm->Lsl(a64::w17, a64::w10, a64::w17);          // mask A: clear low (-diff-1) bits
-	armAsm->Cmn(a64::w8, 25);
-	armAsm->Csel(a64::w17, a64::w16, a64::w17, a64::le); // diff <= -25 -> keep only sign
-	armAsm->And(a64::w17, a64::w0, a64::w17);           // masked-A candidate
-	armAsm->Cmp(a64::w8, 0);
-	armAsm->Csel(a64::w1, a64::w9, a64::w1, a64::gt);   // diff > 0 -> B is smaller, mask B
-	armAsm->Csel(a64::w0, a64::w17, a64::w0, a64::lt);  // diff < 0 -> A is smaller, mask A
-	armAsm->Ret();
-	return retval;
-}
-#endif // FPU_GUARD_MASK_STUB
-
 static void _DynGen_Dispatchers()
 {
 	const u8* start = armGetCurrentCodePointer();
@@ -930,9 +882,6 @@ static void _DynGen_Dispatchers()
 	DispatcherEvent = _DynGen_DispatcherEvent();
 	DispatcherReg = _DynGen_DispatcherReg(); // DispatcherEvent falls into it
 	_DynGen_ReturnMiss();
-#if FPU_GUARD_MASK_STUB
-	g_fpuGuardMaskStub = _DynGen_FpuGuardMaskStub();
-#endif
 	cop2DynGenSyncStubs();
 	cop2DynGenModelStubs();
 	fpuDynGenModelStubs();

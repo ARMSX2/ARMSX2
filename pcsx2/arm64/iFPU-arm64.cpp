@@ -494,10 +494,6 @@ static a64::VRegister fpuClampInput(const a64::VRegister& src, const a64::VRegis
 // the guest fpr slots (EEREC_S/T/ACC) are never mutated, and s/t may alias dst.
 // result = issub ? (s - t) : (s + t), written to dst.
 //
-// The masking is emitted one of two equivalent ways, chosen at build time by
-// FPU_GUARD_MASK_STUB (iR5900-arm64.h): inlined here, or via a bl to the shared
-// g_fpuGuardMaskStub. Both produce identical results.
-//
 // ⚠️ GPR scratch contract: this sequence touches only w0/w1 (RWARG1/2 — the
 // raw-clobber habit the ARM64TYPE_FPRC pool exclusion in _allocArm64GPR is
 // built around), w8 (RWSCRATCH), the non-allocatable x9/x10 value scratches
@@ -546,31 +542,6 @@ static void fpuEmitGuardedAddSub(const a64::VRegister& dst,
 	armAsm->Ubfx(RWSCRATCH, RWARG2, 23, 8);  // expt
 	armAsm->Sub(rdiff, rdiff, RWSCRATCH);    // diff = expd - expt (signed)
 
-#if FPU_GUARD_MASK_STUB
-	a64::Label slow, done;
-	armAsm->Cmp(rdiff, 1);
-	armAsm->B(&slow, a64::gt);                // diff >= 2
-	armAsm->Cmn(rdiff, 1);
-	armAsm->B(&slow, a64::lt);                // diff <= -2
-	if (issub)                                // -1 <= diff <= 1: no masking
-		armAsm->Fsub(dst, s, t);
-	else
-		armAsm->Fadd(dst, s, t);
-	armAsm->B(&done);
-
-	armAsm->Bind(&slow);
-	// RWARG1/RWARG2 still hold s/t bits; the stub masks them in place
-	// (in: w0=A, w1=B; out: w0=maskedA, w1=maskedB; clobbers w0/w1/w8/w9/
-	// w10/w16/w17 + x30 — nothing in the int-allocator pools).
-	armEmitCall(g_fpuGuardMaskStub);
-	armAsm->Fmov(dst, RWARG1);
-	armAsm->Fmov(vtmp, RWARG2);
-	if (issub)
-		armAsm->Fsub(dst, dst, vtmp);
-	else
-		armAsm->Fadd(dst, dst, vtmp);
-	armAsm->Bind(&done);
-#else
 	a64::Label maskT, maskS, plain, done;
 
 	armAsm->Cmp(rdiff, 1);
@@ -631,7 +602,6 @@ static void fpuEmitGuardedAddSub(const a64::VRegister& dst,
 		armAsm->Fadd(dst, s, t);
 
 	armAsm->Bind(&done);
-#endif
 	_freeNEONreg(tmp);
 }
 
