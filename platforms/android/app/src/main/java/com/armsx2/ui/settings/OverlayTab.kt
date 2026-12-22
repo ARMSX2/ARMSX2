@@ -56,8 +56,8 @@ internal val OSD_COLOR_LABEL_KEYS = listOf(
 
 /**
  * Performance Overlay element toggles. Lets the user show/hide individual
- * parts of the on-screen stats overlay (the master OSD pill on the Play tab
- * is still the quick all-on/all-off switch).
+ * parts of the on-screen stats overlay, under the Full / Minimal / Custom / Off choice that the
+ * in-game menu also has.
  *
  * The GPU toggle is special: turning it off also stops the GPU timing
  * queries (timestamp queries + per-frame readback have real overhead), so
@@ -84,7 +84,23 @@ fun OverlayTab(state: MutableState<Settings>) {
             modifier = Modifier.padding(bottom = 8.dp),
         )
 
-        // All three size sliders sit together at the top. The first scales the emulator's OSD
+        // The same choice as the in-game menu and the hotkey. Every mode but Custom overrides the
+        // per-stat switches, so they are only shown for Custom.
+        remember { InGameOverlay.ensureOsdLoaded() }
+        val modes = InGameOverlay.OsdMode.entries
+        val mode = InGameOverlay.osdMode.value
+        SegmentedRow(
+            label = str("overlay.master.label"),
+            options = modes.map(InGameOverlay::osdModeLabel),
+            selectedIndex = modes.indexOf(mode),
+            description = str("overlay.master.description"),
+            onChange = { InGameOverlay.setOsdMode(modes[it]) },
+        )
+        SettingsDivider()
+        if (mode == InGameOverlay.OsdMode.Custom) CustomOverlayRows(state)
+        if (mode != InGameOverlay.OsdMode.Off) DeviceTemperaturesRow()
+
+        // All three size sliders sit together. The first scales the emulator's OSD
         // (the perf/stat readout drawn over the game); the two below scale the app's own menus.
         // They used to be split across the tab AND shared one label key, so this slider read as
         // "UI Size (borders)" while actually driving osdScale — two settings, one name.
@@ -172,7 +188,7 @@ fun OverlayTab(state: MutableState<Settings>) {
             SettingsDivider()
         }
 
-        CustomOverlayRows(state)
+        OverlayNotificationsRow(state)
         // Android hotkey pop-ups (Fast-Forward on/off, etc.) — separate from the emulator
         // OSD, pref-backed. Cancel-previous already stops them stacking; this switches
         // them off entirely for heavy fast-forward users.
@@ -201,6 +217,7 @@ fun OverlayTab(state: MutableState<Settings>) {
     }
 }
 
+/** The stats that [InGameOverlay.OsdMode.Custom] shows. The other modes ignore these. */
 @Composable
 internal fun CustomOverlayRows(state: MutableState<Settings>) {
     val s = state.value
@@ -210,15 +227,6 @@ internal fun CustomOverlayRows(state: MutableState<Settings>) {
     }
     SettingsDivider()
     ToggleRow(str("overlay.toggle.cpuUsage"), s.osd.osdShowCpu, field = "osdShowCpu") { apply(s.copy(osd = s.osd.copy(osdShowCpu = it))) }
-    // Device temperatures (Cotcho). Not a core setting like the rows around it: the core has
-    // no way to read a temperature, so the app polls and pushes the values in. Off by
-    // default — it is a sysfs read on a timer.
-    run {
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        ToggleRow(str("osd.temps"), com.armsx2.Thermals.osdEnabled.value) {
-            com.armsx2.Thermals.setOsdEnabled(ctx, it)
-        }
-    }
     SettingsDivider()
     ToggleRow(str("overlay.toggle.fps"), s.osd.osdShowFps, field = "osdShowFps") { apply(s.copy(osd = s.osd.copy(osdShowFps = it))) }
     SettingsDivider()
@@ -242,6 +250,26 @@ internal fun CustomOverlayRows(state: MutableState<Settings>) {
     SettingsDivider()
     ToggleRow(str("overlay.toggle.controlInputs"), s.osd.osdShowInputs, field = "osdShowInputs") { apply(s.copy(osd = s.osd.copy(osdShowInputs = it))) }
     SettingsDivider()
-    ToggleRow(str("overlay.toggle.onScreenNotifications"), s.osd.osdShowMessages, field = "osdShowMessages") { apply(s.copy(osd = s.osd.copy(osdShowMessages = it))) }
+}
+
+/** Device temperatures (Cotcho). Not a core setting like the rows around it: the core has no way
+ *  to read a temperature, so the app polls and pushes the values in. Drawn with the stats, so every
+ *  mode but Off shows it. */
+@Composable
+internal fun DeviceTemperaturesRow() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    ToggleRow(str("osd.temps"), com.armsx2.Thermals.osdEnabled.value) {
+        com.armsx2.Thermals.setOsdEnabled(ctx, it)
+    }
+    SettingsDivider()
+}
+
+/** The core's notifications do not depend on [InGameOverlay.osdMode]. */
+@Composable
+internal fun OverlayNotificationsRow(state: MutableState<Settings>) {
+    val s = state.value
+    ToggleRow(str("overlay.toggle.onScreenNotifications"), s.osd.osdShowMessages, field = "osdShowMessages") {
+        InGameOverlay.saveSettings(s.copy(osd = s.osd.copy(osdShowMessages = it)))
+    }
     SettingsDivider()
 }

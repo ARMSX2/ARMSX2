@@ -28,7 +28,9 @@ object InGameOverlay {
     private const val OsdModeKey = "ui.osdMode"
     private var osdLoaded = false
 
-    private fun ensureOsdLoaded() {
+    /** Read the stored mode. Nothing else does until a game starts, so a screen that shows
+     *  [osdMode] outside a game calls this first. */
+    fun ensureOsdLoaded() {
         if (osdLoaded) return
         osdLoaded = true
         val name = runCatching { MainActivityRuntime.prefs.getString(OsdModeKey, null) }.getOrNull()

@@ -1004,7 +1004,9 @@ private fun OnScreenCard(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         if (InGameOverlay.osdMode.value == InGameOverlay.OsdMode.Custom) {
             com.armsx2.ui.settings.CustomOverlayRows(InGameOverlay.settingsState)
         }
+        com.armsx2.ui.settings.OverlayNotificationsRow(InGameOverlay.settingsState)
         if (InGameOverlay.osdMode.value == InGameOverlay.OsdMode.Off) return@CollapsibleSection
+        com.armsx2.ui.settings.DeviceTemperaturesRow()
         com.armsx2.ui.settings.IntSliderRow(
             label = str("overlay.osdSize.label"),
             value = state.settings.osd.osdScale,

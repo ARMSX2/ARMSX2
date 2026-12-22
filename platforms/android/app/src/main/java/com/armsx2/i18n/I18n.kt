@@ -1143,6 +1143,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "overlay.toggle.freeSoftwareNotice.desc" to "The reminder, shown when a game boots, that ARMSX2 is free and should never be sold.",
     "overlay.toggle.fps" to "FPS",
     "overlay.master.label" to "On-screen display",
+    "overlay.master.description" to "Custom shows only the items you turn on below. Applies to all games and matches the in-game menu.",
     "overlay.simple.label" to "Simple OSD (FPS only)",
     "overlay.toggle.frameTimesGraph" to "Frame times graph",
     "overlay.toggle.gpuPipelineStats" to "GPU pipeline stats (VSI/PSI, Vulkan only)",
