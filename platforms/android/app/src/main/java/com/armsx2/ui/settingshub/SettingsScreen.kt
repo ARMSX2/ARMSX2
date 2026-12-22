@@ -405,13 +405,9 @@ private fun ScopeButtons(serial: String, selectedSerial: String?, onScope: (Stri
             com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.SELECT)
             onScope(target)
         }
-        FilterChip(
-            selected = selectedSerial == target,
-            onClick = select,
-            label = { Text(str(key), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            modifier = Modifier.widthIn(max = 110.dp).height(44.dp)
-                .controllerFocusable("settings.$key", RoundedCornerShape(11.dp), onConfirm = select),
-            shape = RoundedCornerShape(11.dp),
+        com.armsx2.ui.settings.ChoiceChip(
+            str(key), selectedSerial == target, "settings.$key",
+            Modifier.widthIn(max = 110.dp).height(44.dp), onClick = select,
         )
     }
 }

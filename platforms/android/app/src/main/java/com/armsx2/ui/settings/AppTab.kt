@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedButton
@@ -159,17 +158,7 @@ fun AppTab() {
                             !it.requiresDynamicColor || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                         }.forEach { theme ->
                             val apply = { ThemePreferences.set(theme) }
-                            FilterChip(
-                                selected = ThemePreferences.mode.value == theme,
-                                onClick = apply,
-                                label = { Text(str("app.theme.${theme.name.lowercase()}")) },
-                                shape = RoundedCornerShape(11.dp),
-                                modifier = Modifier.controllerFocusable(
-                                    "app.theme.${theme.name}",
-                                    RoundedCornerShape(11.dp),
-                                    onConfirm = apply,
-                                ),
-                            )
+                            ChoiceChip(str("app.theme.${theme.name.lowercase()}"), ThemePreferences.mode.value == theme, "app.theme.${theme.name}", onClick = apply)
                         }
                     }
 
@@ -180,17 +169,7 @@ fun AppTab() {
                     Spacer(Modifier.height(10.dp))
                     run {
                         val toggleOled = { ThemePreferences.setOledBase(!ThemePreferences.oledBase.value) }
-                        FilterChip(
-                            selected = ThemePreferences.oledBase.value,
-                            onClick = toggleOled,
-                            label = { Text(str("app.theme.oledBase")) },
-                            shape = RoundedCornerShape(11.dp),
-                            modifier = Modifier.controllerFocusable(
-                                "app.theme.oledBase",
-                                RoundedCornerShape(11.dp),
-                                onConfirm = toggleOled,
-                            ),
-                        )
+                        ChoiceChip(str("app.theme.oledBase"), ThemePreferences.oledBase.value, "app.theme.oledBase", onClick = toggleOled)
                     }
 
                     // RGB picker, only while Custom is the active theme. The scheme is derived from
@@ -520,17 +499,7 @@ fun AppTab() {
                         com.armsx2.SecondScreenLayout.toggle(tile)
                         com.armsx2.SecondScreen.rebuild()
                     }
-                    FilterChip(
-                        selected = tile in placed,
-                        onClick = toggle,
-                        label = { Text(str(tile.labelKey)) },
-                        shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.controllerFocusable(
-                            "secondScreen.tile.${tile.id}",
-                            RoundedCornerShape(11.dp),
-                            onConfirm = toggle,
-                        ),
-                    )
+                    ChoiceChip(str(tile.labelKey), tile in placed, "secondScreen.tile.${tile.id}", onClick = toggle)
                 }
             }
             // Order, one row per placed tile. Only shown once there is something to order.
@@ -1041,13 +1010,7 @@ private fun LibraryBackgroundRows() {
                     customOpen.value = true
                     if (!customized) LibraryBackgroundColorPreferences.set(LibraryBackgroundColorPreferences.DefaultDisplayColor)
                 }
-                FilterChip(
-                    selected = customOpen.value,
-                    onClick = pickCustom,
-                    label = { Text(str("app.theme.custom")) },
-                    shape = RoundedCornerShape(9.dp),
-                    modifier = Modifier.controllerFocusable("app.bgColor.custom", RoundedCornerShape(9.dp), onConfirm = pickCustom),
-                )
+                ChoiceChip(str("app.theme.custom"), customOpen.value, "app.bgColor.custom", onClick = pickCustom)
             }
             // Preview + RGB sliders only in Custom mode (mirrors the theme colour picker).
             if (customOpen.value) {
@@ -1129,15 +1092,7 @@ private fun LibraryBarColourRows() {
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             val clearBar = { com.armsx2.ui.theme.LibraryChromePreferences.setBarColor(0) }
-            FilterChip(
-                selected = barArgb == 0,
-                onClick = clearBar,
-                label = { Text(str("app.barColor.default")) },
-                shape = RoundedCornerShape(11.dp),
-                modifier = Modifier.controllerFocusable(
-                    "app.barColor.default", RoundedCornerShape(11.dp), onConfirm = clearBar,
-                ),
-            )
+            ChoiceChip(str("app.barColor.default"), barArgb == 0, "app.barColor.default", onClick = clearBar)
             com.armsx2.ui.theme.LibraryChromePreferences.BAR_PRESETS.forEach { preset ->
                 val pick = { com.armsx2.ui.theme.LibraryChromePreferences.setBarColor(preset) }
                 val selected = barArgb == preset
