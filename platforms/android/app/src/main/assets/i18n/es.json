@@ -228,6 +228,8 @@
  "secondScreen.desc": "En dispositivos con una segunda pantalla (Ayn Thor, Retroid de doble pantalla y similares), muestra en ella un panel con los FPS en directo, la batería y el reloj, y botones para guardar estado, cargar estado, avance rápido, pausa y captura de pantalla. No hace nada si no hay una segunda pantalla conectada.",
  "secondScreen.displays.reset": "Reactivar pantallas omitidas",
  "secondScreen.fastForward": "Avance rápido",
+ "secondScreen.gauges.dashboardHidden": "PANEL DEL JUEGO OCULTO   ·   TOCA PARA MOSTRARLO",
+ "secondScreen.gauges.dashboardShown": "PANEL DEL JUEGO VISIBLE   ·   TOCA PARA OCULTARLO",
  "secondScreen.gauges.holdClear": "MANTÉN PARA BORRAR",
  "secondScreen.gauges.holdPin": "MANTÉN PARA MARCAR",
  "secondScreen.gauges.paused": "EN PAUSA",

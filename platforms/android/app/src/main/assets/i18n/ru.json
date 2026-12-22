@@ -282,6 +282,8 @@
   "secondScreen.desc": "На устройствах со вторым экраном (Ayn Thor, Retroid с двумя экранами и подобных) показывает на нем панель с текущим FPS, батареей и часами, а также кнопками сохранения состояния, загрузки состояния, перемотки вперед, паузы и скриншота. Ничего не делает, если второй экран не подключен.",
   "secondScreen.displays.reset": "Снова включить пропущенные экраны",
   "secondScreen.fastForward": "Перемотка вперед",
+  "secondScreen.gauges.dashboardHidden": "ПРИБОРЫ ИГРЫ СКРЫТЫ   ·   КАСАНИЕ: ПОКАЗАТЬ",
+  "secondScreen.gauges.dashboardShown": "ПРИБОРЫ ИГРЫ ВИДНЫ   ·   КАСАНИЕ: СКРЫТЬ",
   "secondScreen.gauges.holdClear": "УДЕРЖИВАЙТЕ: УБРАТЬ",
   "secondScreen.gauges.holdPin": "УДЕРЖИВАЙТЕ: МЕТКА",
   "secondScreen.gauges.paused": "ПАУЗА",

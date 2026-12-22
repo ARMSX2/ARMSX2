@@ -3,7 +3,9 @@
 
 package com.armsx2.gamepanel
 
+import android.graphics.Rect
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
@@ -33,6 +35,35 @@ class GameGaugesTest {
             assertTrue("$game text ${contrast(bar.ground, bar.text)}", contrast(bar.ground, bar.text) >= 4.5)
             assertTrue("$game switch ${contrast(bar.ground, bar.accent)}", contrast(bar.ground, bar.accent) >= 4.5)
         }
+    }
+
+    // ---- The game's own display ----
+
+    @Test fun aGameKeepsItsDisplayWhileThePanelHasNoPictures() {
+        for (game in PanelGame.entries - PanelGame.None)
+            assertEquals("$game", Replaces.Nothing, gaugesFor(game)!!.replaces(Pictures(emptyMap())))
+    }
+
+    @Test fun granTurismoLeavesOutItsMapAndAfterATapItsWholeDashboard() {
+        val gauges = gaugesFor(PanelGame.GranTurismo4)!!
+        val withTrack = Pictures(emptyMap(), track = Rect())
+        val frame = GamePanelFrame()
+        assertEquals(Replaces.Map, gauges.replaces(withTrack))
+        assertFalse("on the map", gauges.tap(frame, 739f, 400f, false))
+        assertEquals(Replaces.Map, gauges.replaces(withTrack))
+
+        assertTrue("on the instruments", gauges.tap(frame, 741f, 400f, false))
+        assertEquals(Replaces.Dashboard, gauges.replaces(withTrack))
+        assertEquals("before the outline is there", Replaces.Nothing, gauges.replaces(Pictures(emptyMap())))
+        assertEquals("the next time it runs", Replaces.Dashboard, gaugesFor(PanelGame.GranTurismo4)!!.replaces(withTrack))
+
+        assertTrue(gauges.tap(frame, 1200f, 790f, false))
+        assertEquals(Replaces.Map, gauges.replaces(withTrack))
+    }
+
+    @Test fun noOtherGameLeavesAnythingOut() {
+        for (game in PanelGame.entries - PanelGame.None - PanelGame.GranTurismo4)
+            assertEquals("$game", Replaces.Nothing, gaugesFor(game)!!.replaces(Pictures(emptyMap(), track = Rect())))
     }
 
     // ---- Lettering ----

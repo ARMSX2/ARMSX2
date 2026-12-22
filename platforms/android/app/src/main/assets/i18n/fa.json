@@ -283,6 +283,8 @@
  "secondScreen.desc": "در دستگاه‌های دارای صفحه نمایش دوم (Ayn Thor، Retroid دو-صفحه‌ای و مشابه آن‌ها)، پنلی در آنجا با FPS زنده، باتری و ساعت، و دکمه‌هایی برای ذخیره حالت، بارگذاری حالت، جلو بردن سریع، توقف و اسکرین‌شات نمایش می‌دهد. وقتی صفحه نمایش دومی وصل نیست، هیچ کاری نمی‌کند.",
  "secondScreen.displays.reset": "فعال‌سازی دوباره صفحه‌های نادیده‌گرفته‌شده",
  "secondScreen.fastForward": "جلو بردن سریع",
+ "secondScreen.gauges.dashboardHidden": "داشبورد بازی پنهان است   ·   برای نمایش لمس کنید",
+ "secondScreen.gauges.dashboardShown": "داشبورد بازی نمایان است   ·   برای پنهان کردن لمس کنید",
  "secondScreen.gauges.holdClear": "برای پاک کردن نگه دارید",
  "secondScreen.gauges.holdPin": "برای نشانه‌گذاری نگه دارید",
  "secondScreen.gauges.paused": "مکث",

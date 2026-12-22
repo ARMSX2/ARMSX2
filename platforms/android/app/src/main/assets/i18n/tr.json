@@ -212,6 +212,8 @@
  "secondScreen.desc": "İkinci ekranlı cihazlarda (Ayn Thor, Retroid çift ekran ve benzerleri) orada canlı FPS, pil ve saat ile kayıt durumu, durum yükleme, ileri sarma, duraklatma ve ekran görüntüsü düğmelerini içeren bir panel gösterir. İkinci ekran takılı değilse hiçbir şey yapmaz.",
  "secondScreen.displays.reset": "Atlanan ekranları yeniden etkinleştir",
  "secondScreen.fastForward": "İleri Sar",
+ "secondScreen.gauges.dashboardHidden": "OYUNUN GÖSTERGELERİ GİZLİ   ·   GÖSTERMEK İÇİN DOKUN",
+ "secondScreen.gauges.dashboardShown": "OYUNUN GÖSTERGELERİ AÇIK   ·   GİZLEMEK İÇİN DOKUN",
  "secondScreen.gauges.holdClear": "SİLMEK İÇİN BASILI TUT",
  "secondScreen.gauges.holdPin": "İŞARETLEMEK İÇİN BASILI TUT",
  "secondScreen.gauges.paused": "DURAKLATILDI",

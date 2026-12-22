@@ -1881,6 +1881,8 @@ private val BASE_EN: Map<String, String> = mapOf(
     "secondScreen.gauges.holdPin" to "HOLD TO PIN",
     "secondScreen.gauges.holdClear" to "HOLD TO CLEAR",
     "secondScreen.gauges.tapUnits" to "TAP FOR %s",
+    "secondScreen.gauges.dashboardShown" to "GAME'S DASHBOARD SHOWN   ·   TAP TO HIDE",
+    "secondScreen.gauges.dashboardHidden" to "GAME'S DASHBOARD HIDDEN   ·   TAP TO SHOW",
     "battery.low.warn" to "Battery low: %d%%",
     "battery.hot.warn" to "Device is getting hot: %d°C",
     "app.batteryWarnings" to "Low battery warning",

@@ -7,12 +7,20 @@ import android.graphics.Bitmap
 import android.graphics.Paint
 import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
+import com.armsx2.i18n.I18n
 import kotlin.math.max
 import kotlin.math.min
 
 /** Gran Turismo 4: the track with every car on it, and the instruments of a race. */
 internal class GranTurismoGauges : GameGauges() {
     private var peakBoost = 100
+
+    /** The game keeps its map until the outline of the track is on the panel. */
+    override fun replaces(pictures: Pictures): Replaces = when {
+        pictures.track == null -> Replaces.Nothing
+        wholeDashboard -> Replaces.Dashboard
+        else -> Replaces.Map
+    }
 
     // The outline is white with a dark edge for the game's daylight. On the panel's dark ground only the white is wanted.
     override fun recolour(name: String, pixels: IntArray) {
@@ -64,11 +72,22 @@ internal class GranTurismoGauges : GameGauges() {
 
     override fun Pen.ground() = canvas.drawColor(GROUND)
 
+    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
+        if (x < INSTRUMENTS) return false
+        wholeDashboard = !wholeDashboard
+        return true
+    }
+
     override fun Pen.draw(v: GamePanelFrame) {
         map(v)
         instruments(v)
         readings(v)
         pedals(v)
+        // The game leaves nothing out before that.
+        if (pictures.track == null) return
+        val caption =
+            I18n.get(if (wholeDashboard) "secondScreen.gauges.dashboardHidden" else "secondScreen.gauges.dashboardShown")
+        label(caption, 1244f, 788f, 22f, ACCENT, RIGHT, bold = true, width = 1244 - INSTRUMENTS)
     }
 
     /** The track as large as it fits. Positions are in pixels of the game's outline from the middle of it. */
@@ -184,7 +203,7 @@ internal class GranTurismoGauges : GameGauges() {
 
         const val INSTRUMENTS = 740f
         const val REV_BARS = 36
-        const val PEDALS = 706f
+        const val PEDALS = 686f
 
         /** The middle of the track map and the room for the line itself. The cars reach a little beyond it. */
         const val MAP_X = 362f
@@ -195,5 +214,8 @@ internal class GranTurismoGauges : GameGauges() {
         /** The game's outline has this many pixels both ways, and the one drawn here [DETAIL] times as many. */
         const val OUTLINE = 180f
         const val DETAIL = 4
+
+        /** Whether the game leaves out its whole dashboard and not just its map. Stays for as long as the app runs. */
+        var wholeDashboard = false
     }
 }

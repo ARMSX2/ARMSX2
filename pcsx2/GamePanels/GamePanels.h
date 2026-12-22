@@ -4,7 +4,7 @@
 // Reads what a game shows on its own gauges (health, speed, map position) out of its memory, for a panel on a
 // second screen. Each supported disc has a row in a table with its reader. The readers only read: every address
 // is a constant of the identified program, pointers are checked before use, and a frame whose values do not hold
-// together is reported as invalid instead of drawn.
+// together is reported as invalid instead of drawn. ReplacedDisplay is the one thing here that writes to a game.
 
 #pragma once
 
@@ -164,4 +164,29 @@ namespace GamePanels
 	/// Reads one frame from main memory. Valid is 0 while the game has no player to show. In hardcore mode the whole
 	/// frame stays empty, as if the game had no panel.
 	Frame Sample(Game game, std::span<const u8> memory, bool hardcore);
+
+	/// How much of the game's own display the panel stands in for. The game then leaves that part off its screen.
+	enum class Replaces : u32
+	{
+		Nothing,
+		Map,
+		Dashboard,
+	};
+
+	/// Takes parts of a game's own display off its screen and puts them back, with one write to the game each time.
+	/// Only Gran Turismo 4 has parts that can go.
+	class ReplacedDisplay
+	{
+	public:
+		/// Brings the running game's display in line with what the panel replaces. Parts are taken off only while the
+		/// player drives, and only those that were taken off here are put back. Returns whether it wrote to memory.
+		bool Apply(Game game, std::span<u8> memory, Replaces replaces);
+
+		/// For when another state of the game takes the memory's place.
+		void Forget() { *this = {}; }
+
+	private:
+		u32 m_display = 0; // the game's object that was written to
+		u32 m_removed = 0; // the parts of it that were taken off
+	};
 } // namespace GamePanels

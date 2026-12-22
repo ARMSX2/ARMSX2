@@ -17,9 +17,15 @@ namespace GamePanelHost
 
 	/// A state is about to be loaded: what was read or requested before belongs to another moment of the game.
 	void OnStateLoading();
+	void OnStateLoaded();
+
+	/// A state is about to be saved. Puts back what the panel has taken off the game's own display, so that the state
+	/// is the same as without the panel. The next Update takes it off again.
+	void OnStateSaving();
 
 	void OnVMDestroyed();
 
-	/// Takes a sample if the app has asked for one, at most every 50 ms.
+	/// Takes a sample if the app has asked for one, at most every 50 ms, and keeps the game's own display in line with
+	/// what the panel replaces.
 	void Update();
 }

@@ -1788,6 +1788,8 @@
  "secondScreen.moveOsd": "Mova o OSD para a segunda tela",
  "secondScreen.moveOsd.desc": "Enquanto o painel da segunda tela estiver sendo exibido, oculte a sobreposição de desempenho no jogo e mostre as estatísticas lá embaixo. Sua própria seleção OSD permanece intacta e volta quando o painel não o faz.",
  "secondScreen.fastForward": "Avanço rápido",
+ "secondScreen.gauges.dashboardHidden": "PAINEL DO JOGO OCULTO   ·   TOQUE PARA MOSTRAR",
+ "secondScreen.gauges.dashboardShown": "PAINEL DO JOGO VISÍVEL   ·   TOQUE PARA OCULTAR",
  "secondScreen.gauges.holdClear": "SEGURE PARA LIMPAR",
  "secondScreen.gauges.holdPin": "SEGURE PARA MARCAR",
  "secondScreen.gauges.paused": "PAUSADO",

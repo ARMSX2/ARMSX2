@@ -212,6 +212,8 @@
  "secondScreen.desc": "على الأجهزة ذات شاشة ثانية (Ayn Thor، أجهزة Retroid ثنائية الشاشة وما شابه)، اعرض هناك لوحة تضم FPS الحي والبطارية والساعة، وأزراراً لحالة الحفظ وتحميل الحالة والتقديم السريع والإيقاف المؤقت ولقطة الشاشة. لا تفعل شيئاً عند عدم توصيل شاشة ثانية.",
  "secondScreen.displays.reset": "إعادة تفعيل الشاشات المتجاوَزة",
  "secondScreen.fastForward": "التقديم السريع",
+ "secondScreen.gauges.dashboardHidden": "عدادات اللعبة مخفية   ·   المس لإظهارها",
+ "secondScreen.gauges.dashboardShown": "عدادات اللعبة ظاهرة   ·   المس لإخفائها",
  "secondScreen.gauges.holdClear": "اضغط مطولًا للمسح",
  "secondScreen.gauges.holdPin": "اضغط مطولًا للتثبيت",
  "secondScreen.gauges.paused": "متوقف مؤقتًا",

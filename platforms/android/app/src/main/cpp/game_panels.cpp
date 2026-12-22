@@ -55,6 +55,9 @@ namespace
 	std::mutex s_frame_mutex;
 	Frame s_frame{};
 
+	std::atomic<Replaces> s_replaces{Replaces::Nothing}; // by the gauges that are on the second screen now
+	ReplacedDisplay s_replaced_display; // emulator thread only
+
 	struct CopyRequest
 	{
 		std::vector<Snapshot> shots;
@@ -108,14 +111,32 @@ void GamePanelHost::OnStateLoading()
 	s_generation++;
 }
 
+void GamePanelHost::OnStateLoaded()
+{
+	s_replaced_display.Forget();
+}
+
+void GamePanelHost::OnStateSaving()
+{
+	if (eeMem)
+		s_replaced_display.Apply(s_game, eeMem->Main, Replaces::Nothing);
+}
+
 void GamePanelHost::OnVMDestroyed()
 {
 	s_game = Game::None;
 	s_generation++;
+	s_replaced_display.Forget();
 }
 
 void GamePanelHost::Update()
 {
+	if (s_game != Game::None && eeMem && VMManager::HasValidVM())
+	{
+		s_replaced_display.Apply(
+			s_game, eeMem->Main, Achievements::IsHardcoreModeActive() ? Replaces::Nothing : s_replaces.load());
+	}
+
 	if (!s_sample_wanted.load(std::memory_order_relaxed))
 		return;
 	static std::chrono::steady_clock::time_point s_next;
@@ -149,6 +170,13 @@ extern "C" JNIEXPORT void JNICALL Java_com_armsx2_gamepanel_GamePanelNative_read
 	s_sample_wanted.store(true, std::memory_order_relaxed);
 	if (env->GetArrayLength(output) >= static_cast<jsize>(frame.size()))
 		env->SetIntArrayRegion(output, 0, static_cast<jsize>(frame.size()), frame.data());
+}
+
+// How much of the game's own display the gauges on the second screen stand in for, as a Replaces. The emulator thread
+// takes that much off the game's screen and puts the rest back.
+extern "C" JNIEXPORT void JNICALL Java_com_armsx2_gamepanel_GamePanelNative_replace(JNIEnv*, jobject, jint replaces)
+{
+	s_replaces.store(static_cast<Replaces>(replaces));
 }
 
 // Loads the wanted parts of a game's pictures, handing each picture to receiver.accept() on this thread. Returns the

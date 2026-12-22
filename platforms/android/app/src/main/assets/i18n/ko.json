@@ -212,6 +212,8 @@
  "secondScreen.desc": "보조 디스플레이가 있는 기기(Ayn Thor, Retroid 듀얼 스크린 등)에서 해당 화면에 실시간 FPS, 배터리와 시계, 그리고 저장 상태, 불러오기, 빨리감기, 일시정지, 스크린샷 버튼이 있는 패널을 표시합니다. 보조 디스플레이가 없으면 아무 동작도 하지 않습니다.",
  "secondScreen.displays.reset": "건너뛴 디스플레이 다시 활성화",
  "secondScreen.fastForward": "빨리감기",
+ "secondScreen.gauges.dashboardHidden": "게임 계기판 숨김   ·   탭하여 표시",
+ "secondScreen.gauges.dashboardShown": "게임 계기판 표시 중   ·   탭하여 숨기기",
  "secondScreen.gauges.holdClear": "길게 눌러 지우기",
  "secondScreen.gauges.holdPin": "길게 눌러 표시",
  "secondScreen.gauges.paused": "일시정지",

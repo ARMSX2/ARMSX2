@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
+import android.view.Display
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -58,6 +59,29 @@ internal class GamePanelView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         fit = GamePanelFit(w, h)
         groundAbove.invalidateSelf()
+    }
+
+    private var visible = false
+    private var lit = false
+
+    /** The display can be off already. The call about its state below comes only when that changes. */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        lit = display?.state != Display.STATE_OFF
+    }
+
+    /** Called for every way the gauges can come or go: the other page, a closed panel, a display that is gone. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        visible = isVisible
+        GamePanel.show(visible, lit)
+    }
+
+    /** A display that is only switched off leaves the gauges visible, as far as the call above goes. */
+    override fun onScreenStateChanged(screenState: Int) {
+        super.onScreenStateChanged(screenState)
+        lit = screenState != SCREEN_STATE_OFF
+        GamePanel.show(visible, lit)
     }
 
     /** Draws in the drawing's units. The visible part goes from [from] down to [to], in this view's pixels. */

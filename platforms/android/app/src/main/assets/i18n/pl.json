@@ -212,6 +212,8 @@
  "secondScreen.desc": "Na urządzeniach z drugim ekranem (Ayn Thor, Retroid dual-screen i podobne) pokazuje tam panel z FPS na żywo, baterią i zegarem oraz przyciskami do zapisu stanu, wczytania stanu, przewijania do przodu, pauzy i zrzutu ekranu. Nic nie robi, gdy nie jest podłączony drugi ekran.",
  "secondScreen.displays.reset": "Włącz ponownie pominięte ekrany",
  "secondScreen.fastForward": "Przewiń do przodu",
+ "secondScreen.gauges.dashboardHidden": "WSKAŹNIKI GRY UKRYTE   ·   DOTKNIJ, BY POKAZAĆ",
+ "secondScreen.gauges.dashboardShown": "WSKAŹNIKI GRY WIDOCZNE   ·   DOTKNIJ, BY UKRYĆ",
  "secondScreen.gauges.holdClear": "PRZYTRZYMAJ, BY USUNĄĆ",
  "secondScreen.gauges.holdPin": "PRZYTRZYMAJ, BY OZNACZYĆ",
  "secondScreen.gauges.paused": "PAUZA",

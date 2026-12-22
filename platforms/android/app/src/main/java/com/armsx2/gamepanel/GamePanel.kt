@@ -40,6 +40,7 @@ internal object GamePanel {
     private var game = 0
     private var generation = 0
     private var scene = 0
+    private var replaced = Replaces.Nothing
     private var lastReading = GamePanelRules.NEVER
     private var lastSeen = GamePanelRules.NEVER
 
@@ -78,6 +79,29 @@ internal object GamePanel {
 
     /** Takes the next reading. */
     fun poll() {
+        read()
+        updateReplaced()
+    }
+
+    /** Whether the gauges can be seen now. */
+    var onScreen = false
+        private set
+
+    /** Says whether a view of the gauges is [visible], and whether its display is [lit]. */
+    fun show(visible: Boolean, lit: Boolean) {
+        onScreen = visible && lit
+        updateReplaced()
+    }
+
+    /** Has the game leave out only what the gauges on the screen show. */
+    private fun updateReplaced() {
+        val wanted = gauges?.takeIf { onScreen }?.replaces(pictures) ?: Replaces.Nothing
+        if (wanted == replaced) return
+        replaced = wanted
+        GamePanelNative.replace(wanted.ordinal)
+    }
+
+    private fun read() {
         val state = MainActivityRuntime.eState.value
         if ((state != EmuState.RUNNING && state != EmuState.PAUSED) || !MainActivityRuntime.nativeReady.value) {
             if (gauges != null || lastSeen != GamePanelRules.NEVER) forget()

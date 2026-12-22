@@ -5628,10 +5628,12 @@ void Host::OnSaveStateLoading(const std::string_view filename)
 
 void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successful)
 {
+    GamePanelHost::OnStateLoaded();
 }
 
 void Host::OnSaveStateSaving(const std::string_view filename)
 {
+    GamePanelHost::OnStateSaving();
 }
 
 void Host::OnSaveStateSaved(const std::string_view filename)

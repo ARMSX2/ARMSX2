@@ -1864,6 +1864,8 @@
  "secondScreen.desc": "Auf Geräten mit zweitem Display (Ayn Thor, Retroid Dual-Screen und ähnliche) dort ein Panel mit Live-FPS, Akku und Uhr sowie Tasten für Savestate speichern, Savestate laden, Vorspulen, Pause und Screenshot anzeigen. Ohne angeschlossenes zweites Display wirkungslos.",
  "secondScreen.displays.reset": "Übersprungene Displays wieder aktivieren",
  "secondScreen.fastForward": "Vorspulen",
+ "secondScreen.gauges.dashboardHidden": "SPIELANZEIGE AUSGEBLENDET   ·   TIPPEN ZUM EINBLENDEN",
+ "secondScreen.gauges.dashboardShown": "SPIELANZEIGE SICHTBAR   ·   TIPPEN ZUM AUSBLENDEN",
  "secondScreen.gauges.holdClear": "HALTEN ZUM LÖSCHEN",
  "secondScreen.gauges.holdPin": "HALTEN ZUM MARKIEREN",
  "secondScreen.gauges.paused": "PAUSIERT",

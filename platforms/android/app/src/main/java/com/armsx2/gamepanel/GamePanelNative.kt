@@ -12,6 +12,9 @@ internal enum class PanelGame {
     Katamari, Burnout3, GranTurismo4,
 }
 
+/** How much of the game's own display the gauges stand in for: GamePanels::Replaces, in its order. */
+internal enum class Replaces { Nothing, Map, Dashboard }
+
 /** The values of a [GamePanelFrame]: GamePanels::Field, in its order. */
 internal enum class Field {
     Id, Valid, Generation, Health, Capacity, Armour, Money, Wanted, Hour, Minute, Vehicle, Speed, Condition, East,
@@ -96,6 +99,9 @@ internal object GamePanelNative {
 
     /** Copies the last sample into [output] and asks for another. All zero without one. */
     external fun read(output: IntArray)
+
+    /** Has the game leave a part of its own display off its screen, a [Replaces], and put the rest back. */
+    external fun replace(part: Int)
 
     /** Loads the [wanted] parts of a game's pictures into [receiver] and returns those still missing. Takes a while. */
     external fun load(game: Int, generation: Int, wanted: Int, receiver: PictureReceiver): Int

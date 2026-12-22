@@ -282,6 +282,8 @@
   "secondScreen.desc": "Li ser cîhazên bi dîmendera duyemîn (Ayn Thor, Retroid dual-screen û yên mîna wan), panelekê li wir bi FPS ya zindî, bataryê û demjimêrê, û bişkokên ji bo tomarkirina rewşê, barkirina rewşê, fast-forward, sekinandin û wêneyê ekranê nîşan bide. Dema ti dîmenderek duyemîn girêdayî nebe, tiştek nake.",
   "secondScreen.displays.reset": "Dîmenderên Derbaskirî Ji Nû Ve Çalak Bike",
   "secondScreen.fastForward": "Fast-forward",
+  "secondScreen.gauges.dashboardHidden": "PANELA LÎSTIKÊ VEŞARTÎ YE   ·   BO NÎŞANDANÊ BITIKÎNE",
+  "secondScreen.gauges.dashboardShown": "PANELA LÎSTIKÊ XUYA YE   ·   BO VEŞARTINÊ BITIKÎNE",
   "secondScreen.gauges.holdClear": "BO JÊBIRINÊ BIGIRE",
   "secondScreen.gauges.holdPin": "BO NÎŞANKIRINÊ BIGIRE",
   "secondScreen.gauges.paused": "RAWESTIYAYÎ",

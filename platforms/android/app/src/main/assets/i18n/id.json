@@ -212,6 +212,8 @@
   "secondScreen.desc": "Di perangkat dengan layar kedua (Ayn Thor, Retroid layar ganda, dan sejenisnya), tampilkan panel di sana dengan FPS langsung, baterai dan jam, serta tombol untuk save state, load state, fast-forward, jeda, dan screenshot. Tidak melakukan apa pun jika tidak ada layar kedua yang terhubung.",
   "secondScreen.displays.reset": "Aktifkan lagi display yang dilewati",
   "secondScreen.fastForward": "Fast-forward",
+  "secondScreen.gauges.dashboardHidden": "DASBOR GAME TERSEMBUNYI   ·   KETUK UNTUK TAMPILKAN",
+  "secondScreen.gauges.dashboardShown": "DASBOR GAME TAMPIL   ·   KETUK UNTUK SEMBUNYIKAN",
   "secondScreen.gauges.holdClear": "TAHAN UNTUK HAPUS",
   "secondScreen.gauges.holdPin": "TAHAN UNTUK TANDAI",
   "secondScreen.gauges.paused": "DIJEDA",

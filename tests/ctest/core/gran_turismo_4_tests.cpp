@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // Gran Turismo 4's panel on memory made up here: a race with three cars, then the same race with one thing wrong at a
-// time, and the outline of its track.
+// time, the outline of its track, and what the panel takes off the game's own display.
 
 #include <gtest/gtest.h>
 
@@ -27,6 +27,7 @@ namespace
 	constexpr u32 DATA = 0x1000000, RACE = 0x1010000, DASHBOARD = 0x1020000, CARS = 0x1030000, TABLE = 0x1031000;
 	constexpr u32 FILES = 0x1032000, TRACK = 0x1033000, OUTLINE = 0x1034000, PICTURE = 0x1035000, TRANSFERS = 0x1036000;
 	constexpr u32 COURSE = 0x1037000, PIXELS = 0x1040000, COLOURS = 0x1050000;
+	constexpr u32 PARTS = DASHBOARD + 0x58, CHOSEN = DASHBOARD + 0x5c;
 
 	constexpr u32 Car(u32 i) { return 0x1100000 + i * 0x10000; }
 	constexpr u32 Physics(u32 i) { return Car(i) + 0x4000; }
@@ -69,6 +70,8 @@ namespace
 			Put(DASHBOARD + 4, DATA);
 			Put<u8>(DASHBOARD + 0x2e, 1);
 			Put(DASHBOARD + 0xbc, 1.0f);
+			Put(PARTS, 0x3fau);
+			Put(CHOSEN, 0x3fau);
 			for (u32 shown : {0x1398, 0x1300, 0x15f8, 0x1588, 0x14a8})
 				Put<u8>(DASHBOARD + shown, 1);
 			Put(DASHBOARD + 0x13b0, 2);
@@ -120,6 +123,14 @@ namespace
 		}
 
 		void Put(u32 address, std::string_view text) { std::memcpy(&bytes[address], text.data(), text.size()); }
+
+		template <typename T = u32>
+		T Get(u32 address) const
+		{
+			T value;
+			std::memcpy(&value, &bytes[address], sizeof(value));
+			return value;
+		}
 
 		void Resize(u32 width, u32 height, u16 stride)
 		{
@@ -514,4 +525,135 @@ TEST(GranTurismo4Outline, HasToHoldTogether)
 		refused(TRANSFERS, wild, "indices outside memory");
 		refused(TRANSFERS + 12, wild, "colours outside memory");
 	}
+}
+
+// ---- The game's own display ----
+
+TEST(GranTurismo4Display, TheMapGoesWithOneWriteAndComesBackWithAnother)
+{
+	RaceMemory memory;
+	const std::vector<u8> before = memory.bytes;
+	ReplacedDisplay display;
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	EXPECT_EQ(memory.bytes, before);
+
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Map));
+	EXPECT_EQ(memory.Get(PARTS), 0x3f8u);
+	EXPECT_EQ(memory.Get(CHOSEN), 0x3fau);
+	for (int i = 0; i < 100; i++)
+		EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Map));
+
+	// That word is all that has changed, and it comes back.
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	EXPECT_EQ(memory.bytes, before);
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+}
+
+TEST(GranTurismo4Display, SwitchesBetweenTheMapAndTheWholeDashboard)
+{
+	RaceMemory memory;
+	ReplacedDisplay display;
+	display.Apply(GAME, memory.bytes, Replaces::Map);
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Dashboard));
+	EXPECT_EQ(memory.Get(PARTS), 0x380u);
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Map));
+	EXPECT_EQ(memory.Get(PARTS), 0x3f8u);
+	display.Apply(GAME, memory.bytes, Replaces::Dashboard);
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	EXPECT_EQ(memory.Get(PARTS), 0x3fau);
+}
+
+TEST(GranTurismo4Display, OnlyWhatWasTakenOffAndTheGameStillWantsComesBack)
+{
+	// The game never had the clock's part on.
+	RaceMemory memory;
+	memory.Put(PARTS, 0x3eau);
+	ReplacedDisplay display;
+	display.Apply(GAME, memory.bytes, Replaces::Dashboard);
+	EXPECT_EQ(memory.Get(PARTS), 0x380u);
+	display.Apply(GAME, memory.bytes, Replaces::Nothing);
+	EXPECT_EQ(memory.Get(PARTS), 0x3eau);
+
+	// The player turned the map off in the meantime.
+	display.Apply(GAME, memory.bytes, Replaces::Map);
+	memory.Put(CHOSEN, 0x3f8u);
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	EXPECT_EQ(memory.Get(PARTS), 0x3e8u);
+	EXPECT_EQ(memory.Get(CHOSEN), 0x3f8u);
+}
+
+TEST(GranTurismo4Display, PartsGoOnlyWhileDrivingButComeBackAtAnyTime)
+{
+	for (const auto& [address, value] : {std::pair(DASHBOARD + 0x20, 2u), {DASHBOARD + 0xbc, 0u}, {RACE_DATA, 0u}})
+	{
+		RaceMemory memory;
+		memory.Put(address, value);
+		const std::vector<u8> before = memory.bytes;
+		ReplacedDisplay display;
+		EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Dashboard)) << address;
+		EXPECT_EQ(memory.bytes, before) << address;
+	}
+	RaceMemory memory;
+	ReplacedDisplay display;
+	display.Apply(GAME, memory.bytes, Replaces::Map);
+	memory.Put(DASHBOARD + 0x20, 2u);
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Map));
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	EXPECT_EQ(memory.Get(PARTS), 0x3fau);
+}
+
+TEST(GranTurismo4Display, ANewRaceIsWrittenToOnceMore)
+{
+	RaceMemory memory;
+	ReplacedDisplay display;
+	display.Apply(GAME, memory.bytes, Replaces::Map);
+
+	// The same place, all parts back.
+	memory.Put(PARTS, 0x3fau);
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Map));
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Map));
+
+	// Another place. What was taken off the old dashboard is not put into the new one, which has no map.
+	constexpr u32 other = DASHBOARD + 0x8000;
+	std::memcpy(&memory.bytes[other], &memory.bytes[DASHBOARD], 0x2000);
+	memory.Put(RACE + 0xe420, other);
+	const std::vector<u8> before = memory.bytes;
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Map));
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	EXPECT_EQ(memory.bytes, before);
+}
+
+TEST(GranTurismo4Display, WaitsWhenTheRaceCannotBeFound)
+{
+	RaceMemory memory;
+	ReplacedDisplay display;
+	display.Apply(GAME, memory.bytes, Replaces::Map);
+	memory.Put(DATA + 0x84, 0u);
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	memory.Put(DATA + 0x84, RACE);
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	EXPECT_EQ(memory.Get(PARTS), 0x3fau);
+}
+
+TEST(GranTurismo4Display, ALoadedStateIsLeftAsItIsUntilTheMapHasToGo)
+{
+	RaceMemory memory;
+	ReplacedDisplay display;
+	display.Apply(GAME, memory.bytes, Replaces::Map);
+	display.Forget();
+	EXPECT_FALSE(display.Apply(GAME, memory.bytes, Replaces::Nothing));
+	EXPECT_EQ(memory.Get(PARTS), 0x3f8u);
+	memory.Put(PARTS, 0x3fau);
+	EXPECT_TRUE(display.Apply(GAME, memory.bytes, Replaces::Map));
+}
+
+TEST(GranTurismo4Display, NoOtherGameIsWrittenTo)
+{
+	RaceMemory memory;
+	const std::vector<u8> before = memory.bytes;
+	ReplacedDisplay display;
+	for (s32 game = 0; game < static_cast<s32>(GAME); game++)
+		EXPECT_FALSE(display.Apply(static_cast<Game>(game), memory.bytes, Replaces::Dashboard));
+	EXPECT_FALSE(display.Apply(GAME, std::span(memory.bytes).first(0x1000000), Replaces::Dashboard));
+	EXPECT_EQ(memory.bytes, before);
 }

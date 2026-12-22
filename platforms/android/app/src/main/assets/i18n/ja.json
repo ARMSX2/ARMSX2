@@ -212,6 +212,8 @@
   "secondScreen.desc": "第2ディスプレイを備えた端末（Ayn Thor、Retroidのデュアルスクリーンなど）で、そちらの画面にFPSのライブ表示、バッテリーと時計、セーブステート、ロードステート、早送り、ポーズ、スクリーンショットのボタンを備えたパネルを表示します。第2ディスプレイが接続されていない場合は何も起こりません。",
   "secondScreen.displays.reset": "スキップしたディスプレイを再度有効化",
   "secondScreen.fastForward": "早送り",
+  "secondScreen.gauges.dashboardHidden": "ゲームの計器：非表示   ·   タップで表示",
+  "secondScreen.gauges.dashboardShown": "ゲームの計器：表示中   ·   タップで隠す",
   "secondScreen.gauges.holdClear": "長押しで消去",
   "secondScreen.gauges.holdPin": "長押しでピン",
   "secondScreen.gauges.paused": "一時停止中",

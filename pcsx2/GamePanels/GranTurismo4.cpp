@@ -28,6 +28,12 @@ namespace GamePanels
 
 		constexpr u32 MAX_CARS = 6;
 
+		// Offsets into the dashboard object. PARTS has a bit for each part of the display that is drawn, CHOSEN the parts
+		// the game itself wants drawn.
+		constexpr u32 PARTS = 0x58, CHOSEN = 0x5c;
+		constexpr u32 MAP_PART = 0x02;
+		constexpr u32 ALL_PARTS = 0x7a; // the map, rank, lap, times, speed, gear, revs, pedals and warning lights
+
 		struct Race
 		{
 			u32 data, race, dashboard, cars, table, track, map;
@@ -253,5 +259,32 @@ namespace GamePanels
 		texture.width = width;
 		texture.height = height;
 		return indices && colours;
+	}
+
+	bool ReplacedDisplay::Apply(Game game, std::span<u8> memory, Replaces replaces)
+	{
+		if (game != Game::GranTurismo4 || memory.size() < MEMORY_SIZE || (replaces == Replaces::Nothing && !m_removed))
+			return false;
+		const Memory m{memory.first(MEMORY_SIZE)};
+		const std::optional<Race> race = FindRace(m);
+		if (!race)
+			return false;
+		// Every race has a new dashboard, with all of its parts.
+		if (m_display != race->dashboard)
+		{
+			m_display = race->dashboard;
+			m_removed = 0;
+		}
+
+		const u32 replaced = replaces == Replaces::Dashboard ? ALL_PARTS : replaces == Replaces::Map ? MAP_PART : 0;
+		const u32 parts = m.Read(m_display + PARTS);
+		const u32 back = m_removed & ~replaced & m.Read(m_display + CHOSEN);
+		const u32 off = IsDriving(m, *race) ? parts & replaced : 0;
+		m_removed = (m_removed & replaced) | off;
+		const u32 wanted = (parts | back) & ~off;
+		if (wanted == parts)
+			return false;
+		std::memcpy(memory.data() + m_display + PARTS, &wanted, sizeof(wanted));
+		return true;
 	}
 } // namespace GamePanels

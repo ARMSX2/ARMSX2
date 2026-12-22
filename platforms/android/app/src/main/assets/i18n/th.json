@@ -212,6 +212,8 @@
  "secondScreen.desc": "บนเครื่องที่มีจอที่สอง (Ayn Thor, Retroid แบบสองจอ และรุ่นใกล้เคียง) จะแสดงแผงที่นั่นพร้อม FPS แบบสด แบตเตอรี่ และนาฬิกา รวมถึงปุ่มสำหรับ save state, load state, เร่งเร็ว, หยุดพัก และภาพหน้าจอ ไม่มีผลใด ๆ หากไม่มีจอที่สองเชื่อมต่ออยู่",
  "secondScreen.displays.reset": "เปิดใช้งานจอที่ข้ามไปอีกครั้ง",
  "secondScreen.fastForward": "เร่งเร็ว",
+ "secondScreen.gauges.dashboardHidden": "แผงหน้าปัดในเกมซ่อนอยู่   ·   แตะเพื่อแสดง",
+ "secondScreen.gauges.dashboardShown": "แผงหน้าปัดในเกมแสดงอยู่   ·   แตะเพื่อซ่อน",
  "secondScreen.gauges.holdClear": "แตะค้างเพื่อล้าง",
  "secondScreen.gauges.holdPin": "แตะค้างเพื่อปักหมุด",
  "secondScreen.gauges.paused": "หยุดชั่วคราว",

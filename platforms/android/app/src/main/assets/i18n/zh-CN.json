@@ -212,6 +212,8 @@
  "secondScreen.desc": "在配备副屏的设备上（如 Ayn Thor、Retroid 双屏机型等），在副屏显示一个面板，实时展示 FPS、电量和时钟，并提供保存存档、读取存档、快进、暂停和截图按钮。没有副屏时此项不起作用。",
  "secondScreen.displays.reset": "重新启用已跳过的显示屏",
  "secondScreen.fastForward": "快进",
+ "secondScreen.gauges.dashboardHidden": "游戏内仪表：隐藏   ·   点按显示",
+ "secondScreen.gauges.dashboardShown": "游戏内仪表：显示   ·   点按隐藏",
  "secondScreen.gauges.holdClear": "长按清除",
  "secondScreen.gauges.holdPin": "长按标记",
  "secondScreen.gauges.paused": "已暂停",

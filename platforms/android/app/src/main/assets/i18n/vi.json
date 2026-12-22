@@ -212,6 +212,8 @@
   "secondScreen.desc": "Trên thiết bị có màn hình phụ (Ayn Thor, Retroid hai màn hình và tương tự), hiện một bảng ở đó với FPS trực tiếp, pin và đồng hồ, cùng các nút lưu trạng thái, tải trạng thái, tua nhanh, tạm dừng và chụp màn hình. Không có tác dụng gì khi không gắn màn hình phụ.",
   "secondScreen.displays.reset": "Bật lại màn hình đã bỏ qua",
   "secondScreen.fastForward": "Tua nhanh",
+  "secondScreen.gauges.dashboardHidden": "BẢNG ĐỒNG HỒ CỦA GAME ĐANG ẨN   ·   CHẠM ĐỂ HIỆN",
+  "secondScreen.gauges.dashboardShown": "BẢNG ĐỒNG HỒ CỦA GAME ĐANG HIỆN   ·   CHẠM ĐỂ ẨN",
   "secondScreen.gauges.holdClear": "GIỮ ĐỂ XÓA",
   "secondScreen.gauges.holdPin": "GIỮ ĐỂ ĐÁNH DẤU",
   "secondScreen.gauges.paused": "TẠM DỪNG",
