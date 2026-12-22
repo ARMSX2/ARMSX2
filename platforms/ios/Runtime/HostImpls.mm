@@ -246,6 +246,7 @@ namespace Host
     void ReportErrorAsync(std::string_view title, std::string_view msg) {
         Console.Error("Host::ReportErrorAsync: %s - %s", std::string(title).c_str(), std::string(msg).c_str());
     }
+    void OnSaveStateSaving(std::string_view) {}
     void OnSaveStateSaved(std::string_view) { ARMSX2_PostRuntimeMenuStateChanged(); }
     void OnSaveStateLoaded(std::string_view, bool) { ARMSX2_PostRuntimeMenuStateChanged(); }
     void BeginPresentFrame() {}

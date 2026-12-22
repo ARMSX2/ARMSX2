@@ -1113,6 +1113,10 @@ void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successfu
 	emit g_emu_thread->onSaveStateLoaded(QtUtils::StringViewToQString(filename), was_successful);
 }
 
+void Host::OnSaveStateSaving(const std::string_view filename)
+{
+}
+
 void Host::OnSaveStateSaved(const std::string_view filename)
 {
 	emit g_emu_thread->onSaveStateSaved(QtUtils::StringViewToQString(filename));

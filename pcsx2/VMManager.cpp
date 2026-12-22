@@ -3489,7 +3489,7 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 }
 
 // The machine as it is now, for a save state.
-static std::unique_ptr<ArchiveEntryList> DownloadState(Error* error)
+static std::unique_ptr<ArchiveEntryList> DownloadState(const char* filename, Error* error)
 {
 	if (GSDumpReplayer::IsReplayingDump())
 	{
@@ -3503,13 +3503,14 @@ static std::unique_ptr<ArchiveEntryList> DownloadState(Error* error)
 	}
 
 	IopThread::VmHold iop_hold;
+	Host::OnSaveStateSaving(filename);
 	return SaveState_DownloadState(error);
 }
 
 void VMManager::DoSaveState(const char* filename, s32 slot_for_message, bool zip_on_thread, bool backup_old_state, std::function<void(const std::string&)> error_callback)
 {
 	Error error;
-	std::unique_ptr<ArchiveEntryList> elist = DownloadState(&error);
+	std::unique_ptr<ArchiveEntryList> elist = DownloadState(filename, &error);
 	if (!elist)
 	{
 		error_callback(error.GetDescription());
@@ -3764,7 +3765,7 @@ bool VMManager::SaveStateToBuffer(std::vector<u8>* state, Error* error)
 		return false;
 	}
 
-	std::unique_ptr<ArchiveEntryList> elist = DownloadState(error);
+	std::unique_ptr<ArchiveEntryList> elist = DownloadState("<memory>", error);
 	return elist && SaveState_ZipToBuffer(std::move(elist), SaveState_SaveScreenshot(), state, error);
 }
 
