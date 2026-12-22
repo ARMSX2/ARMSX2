@@ -402,21 +402,38 @@ jobs:
     name: Publish nightly release
     needs: [gate, pc-macos-arm64, pc-linux-arm64, pc-windows-arm64, pc-linux-arm64-libretro, pc-linux-arm64-sdl, android, ios]
     # Run as long as the PC guardrail passed, even if Android failed (its APK is
-    # then simply absent). `!cancelled()` disables the implicit "all needs must
-    # succeed" gate so we can require only the PC jobs explicitly.
-    # macOS may also be 'cancelled': GitHub cancels a job it finds no macOS arm64
-    # runner for (capacity shortages on the hosted pool), and that should not hold
-    # back the other platforms; the nightly then ships without the macOS asset.
-    # A macOS build that ran and failed is still fatal.
+    # then simply absent). A macOS build that ran and failed is fatal; one that GitHub
+    # found no machine for is not, and the nightly then ships without the macOS asset.
+    # That needs always(): GitHub cancels a job it finds no machine for, and !cancelled()
+    # then skips this job as if a person had cancelled the run. The first step below tells
+    # the two apart. Once macOS has succeeded, cancelled() can be trusted again.
     # NOTE: must be a single-line ${{ }} with nothing around it -- a folded/multi-line
     # scalar leaves extra characters (a newline) around the expression, which GitHub
     # then treats as a truthy string and the guard is silently bypassed.
-    if: ${{ !cancelled() && needs.gate.outputs.proceed == 'true' && (needs.pc-macos-arm64.result == 'success' || needs.pc-macos-arm64.result == 'cancelled') && needs.pc-linux-arm64.result == 'success' && needs.pc-windows-arm64.result == 'success' }}
+    if: ${{ always() && needs.gate.outputs.proceed == 'true' && needs.pc-linux-arm64.result == 'success' && needs.pc-windows-arm64.result == 'success' && needs.pc-macos-arm64.result != 'failure' && (needs.pc-macos-arm64.result != 'success' || !cancelled()) }}
     runs-on: ubuntu-latest
     # Job-level so the Discord step's `if: env.HOOK != ''` guard can see it.
     env:
       HOOK: ${{ secrets.DISCORD_BUILD_WEBHOOK }}
+    permissions:
+      contents: write
+      actions: read
+      checks: read
     steps:
+      # GitHub writes the reason on the cancelled job. Without it a person cancelled the run.
+      - name: Check that macOS only lacked a machine
+        if: ${{ needs.pc-macos-arm64.result != 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          JOB=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | contains("macOS")) | .id')
+          REASON=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$JOB/annotations" --jq '.[].message')
+          case "$REASON" in
+            *"not acquired by Runner"*) echo "::warning::GitHub had no macOS machine; publishing without macOS." ;;
+            *) echo "::error::The macOS build was cancelled, not short of a machine: $REASON"; exit 1 ;;
+          esac
+
       - name: Download all build artifacts
         uses: actions/download-artifact@v8
         with:
@@ -500,6 +517,8 @@ jobs:
   prune:
     name: Prune old nightlies (keep 7)
     needs: publish
+    # Without a condition this is skipped whenever any earlier job got no machine, iOS included.
+    if: ${{ always() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Delete all but the newest 7 nightly-* releases
