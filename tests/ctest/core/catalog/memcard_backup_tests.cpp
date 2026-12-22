@@ -556,6 +556,43 @@ TEST(MemcardBackUpNow, SnapshotsEvenWhenNothingChangedAndRefusesACardThatDoesNot
 	EXPECT_FALSE(f.store().BackUpNow("nope.ps2", "", &error).has_value());
 }
 
+TEST(MemcardBackUpBeforeReplacing, KeepsAnyCardOnceAndSaysWhenItCannot)
+{
+	Fixture f;
+	f.PutCard("a.bin", CardImage('a'));
+	EXPECT_TRUE(f.store().BackUpBeforeReplacing("a.bin"));
+	EXPECT_TRUE(f.store().BackUpBeforeReplacing("a.bin"));
+	auto list = f.store().List("a.bin");
+	ASSERT_EQ(list.size(), 1u);
+	EXPECT_EQ(list[0].reason, Reason::PreRestore);
+	EXPECT_TRUE(list[0].healthy);
+
+	const std::string blank(CARD_SIZE, '\xff');
+	f.PutCard("a.bin", blank);
+	EXPECT_TRUE(f.store().BackUpBeforeReplacing("a.bin"));
+	list = f.store().List("a.bin");
+	ASSERT_EQ(list.size(), 2u);
+	EXPECT_FALSE(list[0].healthy);
+	EXPECT_EQ(list[0].hash, SHA256Digest::HashHex(blank.data(), blank.size()));
+
+	EXPECT_FALSE(f.store().BackUpBeforeReplacing("nope.bin"));
+	WriteFile(f.root().File("memcard-backups/b.bin"), "a file where the card's backup folder should be");
+	f.PutCard("b.bin", CardImage('b'));
+	EXPECT_FALSE(f.store().BackUpBeforeReplacing("b.bin"));
+}
+
+TEST(MemcardBackUpBeforeReplacing, IsNotPrunedAwayUnderAClockThatHasGoneBack)
+{
+	Fixture f;
+	for (int day = 1; day <= 10; day++)
+		f.PutSnapshot("a.bin", LocalMs(2026, 3, day, 12), true, CardImage(static_cast<char>('a' + day)));
+	f.store().SetClock([]() { return LocalMs(1970, 1, 2, 0); });
+	const std::string card = CardImage('z');
+	f.PutCard("a.bin", card);
+	ASSERT_TRUE(f.store().BackUpBeforeReplacing("a.bin"));
+	EXPECT_EQ(f.store().List("a.bin").back().hash, SHA256Digest::HashHex(card.data(), card.size()));
+}
+
 TEST(MemcardList, IsNewestFirstAndReadsSnapshotsFromTheAndroidApp)
 {
 	Fixture f;

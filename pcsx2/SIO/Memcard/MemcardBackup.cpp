@@ -761,6 +761,36 @@ namespace MemcardBackup
 		return snap;
 	}
 
+	bool Store::BackUpBeforeReplacing(const std::string& card)
+	{
+		std::lock_guard lock(s_store_mutex);
+
+		const std::string card_path = CardPath(card);
+		std::string hash;
+		Error error;
+		if (!HashCard(card_path, &hash, &error))
+		{
+			Console.Warning("MemcardBackup: could not read %s to back it up: %s", card.c_str(), error.GetDescription().c_str());
+			return false;
+		}
+
+		const std::vector<Snapshot> existing = List(card);
+		if (!existing.empty() && existing.front().hash == hash)
+			return true;
+
+		// Before the snapshot and not after it: under a clock that has gone back the new one is not
+		// the newest, and pruning could delete it.
+		PruneLocked(card);
+
+		std::string why;
+		if (!WriteSnapshot(card, Reason::PreRestore, std::string(), Verify(card_path) == Health::Good, hash, &why).has_value())
+		{
+			Console.Warning("MemcardBackup: could not back up %s: %s", card.c_str(), why.c_str());
+			return false;
+		}
+		return true;
+	}
+
 	void Store::Prune(const std::string& card)
 	{
 		std::lock_guard lock(s_store_mutex);

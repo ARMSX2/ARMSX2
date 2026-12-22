@@ -35,7 +35,8 @@ class Error;
 //   The setting [MemoryCards] AutoBackup (AutoBackupDefault()) turns this off. A reopen of a running
 //   game (the memory card folder or a card changed in the settings, which runs under the settings
 //   lock) takes no snapshot: hashing and compressing both cards there would stall the CPU thread.
-//   By hand, with Store::BackUp() or BackUpNow(), and before every restore.
+//   By hand, with Store::BackUp() or BackUpNow(), and before a card is replaced, by a restore or by
+//   anything else (Store::BackUpBeforeReplacing).
 //
 // Which snapshots are kept (Store::Prune, run after every automatic or manual snapshot): the
 // newest 3; plus the newest of each of the next 4 distinct local calendar days; plus the newest
@@ -68,8 +69,8 @@ namespace MemcardBackup
 		/// Declared by the Android app, never taken by it.
 		Save,
 		Manual,
-		/// The card as it was before a restore replaced it. May be unhealthy: it is taken
-		/// precisely because the card may be broken.
+		/// The card as it was before a restore, or a caller of Store::BackUpBeforeReplacing(),
+		/// replaced it. May be unhealthy: it is taken precisely because the card may be broken.
 		PreRestore,
 	};
 
@@ -163,6 +164,10 @@ namespace MemcardBackup
 		/// A snapshot whether or not anything changed ("Back up now"). Refuses a card that does not
 		/// verify, because there is nothing worth saving in it and a history slot to lose. Prunes.
 		std::optional<Snapshot> BackUpNow(const std::string& card, const std::string& game, std::string* error = nullptr);
+
+		/// Makes sure the backups hold the card as it is now, readable or not, because the caller is
+		/// about to replace it. True if they do, also when the newest snapshot already did.
+		bool BackUpBeforeReplacing(const std::string& card);
 
 		void Prune(const std::string& card);
 
