@@ -59,11 +59,6 @@ namespace GSTextureUpscaler
 		constexpr u32 kSourceRows = kBandRows / 2 + 12; // source rows a band can touch
 		constexpr float kTensorNorm = 1.0f / (255.0f * 255.0f * 2.0f * 2.0f);
 
-		// Intel rounds the cheap upscale L to 8-bit integers before hashing and filtering; here L
-		// stays float. Set true to match Intel. Every consumer of L reads rows from LumaRow, so this
-		// is the only switch.
-		constexpr bool kRoundCheapLuma = false;
-
 		// A fused multiply-add on every build the NEON path is compiled for (it uses vfmaq), so the
 		// two paths match; elsewhere two roundings, which is cheaper than a libm call.
 		inline float MulAdd(float a, float b, float c)
@@ -357,21 +352,6 @@ namespace GSTextureUpscaler
 				out[i] = MulAdd(r1[i], wb, r0[i] * wa);
 		}
 
-		[[maybe_unused]] void RoundRow(bool neon, float* row, u32 n)
-		{
-			u32 i = 0;
-#if GSTU_NEON
-			if (neon)
-			{
-				for (; i + 4 <= n; i += 4)
-					vst1q_f32(row + i, vrndmq_f32(vaddq_f32(vld1q_f32(row + i), vdupq_n_f32(0.5f))));
-			}
-#endif
-			(void)neon;
-			for (; i < n; i++)
-				row[i] = std::floor(row[i] + 0.5f);
-		}
-
 		// Source rows and weights for output row y (already in 0..H-1): a 2x row sits at source
 		// position y/2 - 0.25.
 		struct RowTaps
@@ -398,15 +378,6 @@ namespace GSTextureUpscaler
 				t.wb = 0.75f;
 			}
 			return t;
-		}
-
-		// One padded row of L (the cheap 2x luma) from the two horizontally upsampled luma rows
-		// that bracket it. This is the only producer of L.
-		void LumaRow(bool neon, const float* r0, const float* r1, float wa, float wb, float* out, u32 n)
-		{
-			VCombine(neon, r0, r1, wa, wb, out, n);
-			if constexpr (kRoundCheapLuma)
-				RoundRow(neon, out, n);
 		}
 
 		// Gradient products at n columns. lm, l0, lp are the rows above, at and below, pointing at
@@ -800,12 +771,12 @@ namespace GSTextureUpscaler
 					}
 				}
 
-				// 2. L rows Y0-7 .. Y1+6 (clamped to the image, which replicates the edge rows).
+				// 2. L, the cheap 2x luma: rows Y0-7 .. Y1+6 (clamped to the image, which replicates the edge rows).
 				for (s32 i = 0; i < band + 14; i++)
 				{
 					const u32 yc = static_cast<u32>(std::clamp(Y0 - 7 + i, 0, sH - 1));
 					const RowTaps tp = TapsForRow(yc, h);
-					LumaRow(neon, hbuf[0].data() + static_cast<size_t>(static_cast<s32>(tp.i0) - s_lo) * ls,
+					VCombine(neon, hbuf[0].data() + static_cast<size_t>(static_cast<s32>(tp.i0) - s_lo) * ls,
 						hbuf[0].data() + static_cast<size_t>(static_cast<s32>(tp.i1) - s_lo) * ls,
 						tp.wa, tp.wb, lbuf.data() + static_cast<size_t>(i) * ls, ls);
 				}
