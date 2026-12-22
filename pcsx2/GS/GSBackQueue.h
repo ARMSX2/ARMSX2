@@ -223,16 +223,6 @@ namespace GSBackQueue
 		u8 scanmask_used; // pre-decrement value; Merge's decrement stays back-side
 	};
 
-	// End of frame: the whole VSync() body (Merge -> present -> capture ->
-	// perfmon frame tick). Never queued: SubmitVsync drains the back thread and
-	// runs it on the MTGS thread.
-	struct VsyncRecord
-	{
-		u32 field;
-		bool registers_written;
-		bool idle_frame;
-	};
-
 	// The privileged-register fields a draw reads, as they stood when the draw was flushed. The
 	// registers themselves are one block shared with MTGS, which rewrites it at the vsync packet
 	// (and the EE thread in WaitGS) while queued draws have not run yet.
@@ -292,7 +282,6 @@ namespace GSBackQueue
 		Move,
 		ClutLoad,
 		PcrtcSync,
-		Vsync,
 		Draw,
 		ReleasePayload,
 	};
@@ -536,7 +525,6 @@ namespace GSBackQueue
 	static_assert(std::is_trivially_copyable_v<MoveRecord>);
 	static_assert(std::is_trivially_copyable_v<ClutLoadRecord>);
 	static_assert(std::is_trivially_copyable_v<PcrtcSyncRecord>);
-	static_assert(std::is_trivially_copyable_v<VsyncRecord>);
 	static_assert(std::is_trivially_copyable_v<DrawRecord>);
 	static_assert(std::is_trivially_copyable_v<ReleasePayloadRecord>);
 

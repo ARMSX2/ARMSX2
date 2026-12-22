@@ -110,7 +110,6 @@ public:
 	/// Merges and presents a field, at its packet or later (GSFieldShow). Behind a drain of the back queue.
 	virtual void ShowField(const GSFieldShow::Field& show);
 	void SubmitVsync(u32 field, bool registers_written, const std::optional<GSFieldShow::Field>& show);
-	void ExecVsyncRecord(const GSBackQueue::VsyncRecord& rec) override;
 	virtual bool CanUpscale() { return false; }
 	virtual float GetUpscaleMultiplier() { return 1.0f; }
 	virtual float GetTextureScaleFactor() { return 1.0f; }

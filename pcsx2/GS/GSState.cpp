@@ -1008,9 +1008,6 @@ void GSState::ExecRecordSlot(const GSBackQueue::RecordSlot& slot)
 		case RecordType::PcrtcSync:
 			ExecPcrtcSyncRecord(*slot.As<PcrtcSyncRecord>());
 			break;
-		case RecordType::Vsync:
-			ExecVsyncRecord(*slot.As<VsyncRecord>());
-			break;
 		case RecordType::Draw:
 		{
 			const DrawRecord& rec = *slot.As<DrawRecord>();
@@ -1025,12 +1022,6 @@ void GSState::ExecRecordSlot(const GSBackQueue::RecordSlot& slot)
 		default:
 			ASSUME(0);
 	}
-}
-
-void GSState::ExecVsyncRecord(const GSBackQueue::VsyncRecord& rec)
-{
-	// Overridden by GSRenderer; a bare GSState never sees VSYNC records.
-	pxFailRel("VSYNC record executed on a non-renderer GSState");
 }
 
 // exclude_current is used if there is a flush for a reason other than the normal context change.

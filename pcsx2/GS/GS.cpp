@@ -498,7 +498,7 @@ bool GSreopen(bool recreate_device, bool recreate_renderer, GSRendererType new_r
 	// reports DeviceLost off m_last_submit_failed, i.e. the driver has ALREADY
 	// declared the loss, and post-loss calls return VK_ERROR_DEVICE_LOST rather
 	// than blocking. Nor is there a backlog to chew through — SubmitVsync drains
-	// before ExecVsyncRecord and present never queues, so the queue is empty on
+	// before VSync and present never queues, so the queue is empty on
 	// entry and the Flush above is the only producer.
 	DrainBackQueueBeforeDeviceMutation();
 

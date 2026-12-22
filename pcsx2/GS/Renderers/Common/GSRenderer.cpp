@@ -1052,23 +1052,14 @@ void GSRenderer::SubmitVsync(u32 field, bool registers_written, const std::optio
 {
 	m_show_at_vsync = show;
 
-	// VSYNC is never queued: present runs on the MTGS thread behind a drain, so
+	// The vsync is never queued: present runs on the MTGS thread behind a drain, so
 	// the back thread stays off the GSDevice on present paths entirely (which
 	// is also what keeps SW + GL-present devices legal in queued modes).
 	DrainBackQueue();
 
-	GSBackQueue::VsyncRecord rec;
-	rec.field = field;
-	rec.registers_written = registers_written;
-	// The back thread advances the draw and transfer serials as it executes records, so this has
-	// to follow the drain.
-	rec.idle_frame = IsIdleFrame();
-	ExecVsyncRecord(rec);
-}
-
-void GSRenderer::ExecVsyncRecord(const GSBackQueue::VsyncRecord& rec)
-{
-	VSync(rec.field, rec.registers_written, rec.idle_frame);
+	// The back thread advances the draw and transfer serials as it executes records, so IsIdleFrame()
+	// has to follow the drain.
+	VSync(field, registers_written, IsIdleFrame());
 }
 
 #ifdef __ANDROID__

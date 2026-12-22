@@ -997,7 +997,7 @@ public:
 	void ExecReleasePayloadRecord(const GSBackQueue::ReleasePayloadRecord& rec);
 
 	// The back thread, started by the back renderer object's constructor.
-	// VSYNC records are NOT queued: present runs on the MTGS thread after a drain,
+	// The vsync is not queued: present runs on the MTGS thread after a drain,
 	// so the back thread never touches the GSDevice on present paths (and for SW,
 	// at all). The split engages only for Vulkan, Metal and SW renderers — a GL device is
 	// context-bound to the MTGS thread and HW draws would issue GL calls from the
@@ -1008,7 +1008,6 @@ public:
 	void StartBackThread();
 	void BackThreadLoop();
 	void ExecRecordSlot(const GSBackQueue::RecordSlot& slot);
-	virtual void ExecVsyncRecord(const GSBackQueue::VsyncRecord& rec);
 
 	// Pushes a record built in place: `fill` writes it straight into the ring slot. A draw record is 1,664 bytes, so
 	// building it on the stack and copying it into the slot cost a third of the record's copying.
