@@ -2866,15 +2866,13 @@ VkRenderPass GSDeviceVK::CreateCachedRenderPass(RenderPassCacheKey requested)
 	// it binds it and the transition barrier carries the real scopes. It costs where the layout does
 	// NOT move: GSTextureVK::TransitionToLayout returns early when the layout is unchanged, so two
 	// render passes in a row that use the same image as the same kind of attachment emit no barrier
-	// of any kind, and the second pass's LOAD races the first pass's stores. TileGpu meets that on
-	// every byte-road seed -- the seed pass fills the target's pages and the geometry pass it was
-	// emitted for LOADs exactly those pages, ~94 times a frame on FlatOut 2 -- and the plain
-	// pass-to-pass split of one target's draws has the same shape.
+	// of any kind, and the second pass's LOAD races the first pass's stores. That happens whenever a
+	// pass ends for something other than a change of target and the next one opens on the same target.
 	//
 	// So declare what the implicit dependency only pretends to be: its destination scope unchanged,
 	// with a first scope that actually names the framebuffer-space stages the earlier pass wrote in.
 	// BY_REGION keeps it framebuffer-LOCAL, which is the point on a tiler -- the ordering wanted is
-	// per-tile (the seed writes pixel (x,y) and the pass loads pixel (x,y)), so an implementation is
+	// per-tile (one pass writes pixel (x,y) and the next loads pixel (x,y)), so an implementation is
 	// still free to keep the attachment resident in tile memory across the two passes instead of
 	// storing and reloading it. A blanket barrier between passes forbids exactly that.
 	//
@@ -2933,16 +2931,11 @@ VkRenderPass GSDeviceVK::CreateCachedRenderPass(RenderPassCacheKey requested)
 		dep.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 	}
 
-	// ⚠️ The `!UseFeedbackLoopLayout()` term is not redundant, and it is a no-op on every device
-	// that exists today. The rasterization-order subpass flag is legal only when every pipeline
-	// bound in the subpass carries the matching blend flag, and CreateTFXPipeline gates that one on
-	// m_features.framebuffer_fetch. Those two agree everywhere today because the layout road
-	// requires the rasterization-order extension to be ABSENT, so this condition already implies
-	// UseFeedbackLoopLayout() is false. The declared-loop road breaks that
-	// implication -- extension present, layout road forced, in-tile read off -- and without this
-	// term the subpass would declare rasterization-order access that no pipeline in it has.
-	// The declared-loop road that requests order per pipeline binds rasterization-order pipelines in
-	// this subpass, so the subpass declares it too.
+	// The flag says that the subpass may hold pipelines created with the rasterization-order blend flag
+	// (AddFeedbackLoopState). The in-tile read binds such pipelines, and never uses the feedback loop
+	// layout. A declared loop uses that layout even where the extension is present, and binds them only on
+	// a driver that orders overlapping primitives on request. On any other driver no pipeline in a declared
+	// loop carries the blend flag, so the subpass does not declare it.
 	VkSubpassDescriptionFlags subpass_flags =
 		(key.color_feedback_loop && m_optional_extensions.vk_ext_rasterization_order_attachment_access &&
 			(!UseFeedbackLoopLayout() || m_features.declared_loop_overlap_needs_raster_order)) ?
@@ -3632,7 +3625,7 @@ bool GSDeviceVK::UpdateWindow()
 		return false;
 	}
 
-	// make sure previous frames are presented
+	// submit what has been recorded, and let the GPU finish it before there is a new swap chain
 	ExecuteCommandBuffer(false);
 	WaitForGPUIdle();
 
@@ -4133,7 +4126,7 @@ void GSDeviceVK::EndPresent()
 
 	// Frame generation takes the game's own image instead of the finished screen when the present
 	// was only the plain scaled blit, which it can repeat for each generated frame (the ImGui overlay
-	// is drawn onto those afresh). This runs after this frame's Initialize/Shutdown (UpdatePresentation,
+	// is drawn onto those afresh). This runs after this frame's Initialize/Shutdown (UpdateFrameGeneration,
 	// in DoBeginPresent), which may replace the image copied into, and in this frame's command buffer,
 	// where the game texture's layout is tracked.
 	if (GSLsfg::IsActive() && !screen_captured)
@@ -10146,11 +10139,11 @@ void GSDeviceVK::AddFeedbackLoopState(Vulkan::GraphicsPipelineBuilder& gpb, bool
 {
 	// Declare the feedback loops on the PIPELINE, not just on the image layout and render pass.
 	//
-	// We put attachments into VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (see
-	// UseFeedbackLoopLayout()) but never set the matching pipeline create flags. The spec requires
-	// them on any pipeline used while its attachments are in that layout, so omitting them is
-	// undefined behaviour rather than a missing optimisation — and strict mobile drivers (Adreno)
-	// are exactly where undefined shows up as intermittently stale attachment reads.
+	// Attachments go into VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (see
+	// UseFeedbackLoopLayout()), and the spec requires the matching declaration on any pipeline used
+	// while its attachments are in that layout. Omitting it is undefined behaviour rather than a
+	// missing optimisation — and strict mobile drivers (Adreno) are exactly where undefined shows up
+	// as intermittently stale attachment reads.
 	// Ported from sashkinbro/EmuCoreX ("Fix Vulkan attachment feedback pipelines").
 	if (UseFeedbackLoopLayout())
 	{

@@ -992,13 +992,12 @@ VkFramebuffer GSTextureVK::GetLinkedFramebuffer(GSTextureVK* depth_texture, bool
 	if (!rp)
 		return VK_NULL_HANDLE;
 
-	// A framebuffer may not be larger than any attachment it carries. Sizing it from the colour
-	// target alone is right only while the depth target is at least as big -- which is what
-	// Classic's pairings happen to guarantee, and what the Tile pass planner does not: it pairs a
-	// 512x448 colour with a 256x256 depth. Turnip stores these dimensions verbatim, never compares
-	// them to an attachment, scissors the hardware to the framebuffer, and hands the depth buffer
-	// only a base address and a pitch -- so nothing bounds the writes and they leave the image. It
-	// hangs an Adreno 650 two to five passes later, on whatever the stray write reaches first.
+	// A framebuffer may not be larger than any attachment it carries, so it takes the smaller of the
+	// two sizes. A depth target smaller than its colour target is not expected, hence the warning.
+	// Turnip stores these dimensions verbatim, never compares them to an attachment, scissors the
+	// hardware to the framebuffer, and hands the depth buffer only a base address and a pitch -- so
+	// nothing would bound the writes and they would leave the image. That hangs an Adreno 650 two to
+	// five passes later, on whatever the stray write reaches first.
 	u32 fb_width = static_cast<u32>(m_size.x);
 	u32 fb_height = static_cast<u32>(m_size.y);
 	if (depth_texture)

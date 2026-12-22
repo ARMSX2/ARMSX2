@@ -318,15 +318,15 @@ public:
 	// Fence "counters" are used to track which commands have been completed by the GPU.
 	// If the last completed fence counter is greater or equal to N, it means that the work
 	// associated counter N has been completed by the GPU. The value of N to associate with
-	// commands can be retreived by calling GetCurrentFenceCounter().
+	// commands can be retrieved by calling GetCurrentFenceCounter().
 	u64 GetCompletedFenceCounter() const { return m_completed_fence_counter; }
 
 	// Polls the submitted command buffers' fences without blocking and retires every one that has
 	// signalled, advancing GetCompletedFenceCounter().
 	void ScanForCommandBufferCompletion();
 
-	// Gets the fence that will be signaled when the currently executing command buffer is
-	// queued and executed. Do not wait for this fence before the buffer is executed.
+	// The value GetCompletedFenceCounter() reaches once the command buffer being recorded has been
+	// submitted and the GPU has finished it.
 	u64 GetCurrentFenceCounter() const { return m_frame_resources[m_current_frame].fence_counter; }
 
 	// Schedule a vulkan resource for destruction later on. This will occur when the command buffer
@@ -540,8 +540,9 @@ private:
 	// some type it declares, so growing the chain for it would never help. Warned once.
 	bool m_frame_pool_layout_refused_warned = false;
 
-	// Cleared in ProcessDeviceExtensions where VulkanDeviceRules::avoid_push_descriptors says so;
-	// texture binding then uses per-frame descriptor sets.
+	// Cleared in ProcessDeviceExtensions when VK_KHR_push_descriptor is missing, takes too few
+	// descriptors or is not to be trusted (VulkanDeviceRules::avoid_push_descriptors); texture binding
+	// then uses per-frame descriptor sets.
 	bool m_use_push_descriptors = true;
 
 	// The resolved GPU and driver profile, and the device rules keyed on the device's identity.
