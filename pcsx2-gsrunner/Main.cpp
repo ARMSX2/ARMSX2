@@ -1726,11 +1726,8 @@ bool GSRunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				const char* logfile = argv[++i];
 				if (std::strlen(logfile) > 0)
 				{
-					// disable timestamps, since we want to be able to diff the logs
 					Console.WriteLn("Logging to %s...", logfile);
-					VMManager::Internal::SetFileLogPath(logfile);
-					s_settings_interface.SetBoolValue("Logging", "EnableFileLogging", true);
-					s_settings_interface.SetBoolValue("Logging", "EnableTimestamps", false);
+					ReplaySettings::LogToFile(s_settings_interface, logfile);
 				}
 
 				continue;

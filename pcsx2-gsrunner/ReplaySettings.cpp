@@ -5,10 +5,13 @@
 
 #include "pcsx2/Config.h"
 #include "pcsx2/SIO/Pad/Pad.h"
+#include "pcsx2/VMManager.h"
 
 #include "common/MemorySettingsInterface.h"
 
 #include "fmt/format.h"
+
+#include <utility>
 
 // The runner's own choices among the [EmuCore/GS] keys an -ini file can hold.
 static void SetOwnGSKeys(SettingsInterface& si)
@@ -67,6 +70,13 @@ void ReplaySettings::LoadFile(SettingsInterface& si, const SettingsInterface& fi
 		if (!own.ContainsValue("EmuCore/GS", key.c_str()))
 			si.SetStringValue("EmuCore/GS", key.c_str(), value.c_str());
 	}
+}
+
+void ReplaySettings::LogToFile(SettingsInterface& si, std::string path)
+{
+	VMManager::Internal::SetFileLogPath(std::move(path));
+	si.SetBoolValue("Logging", "EnableFileLogging", true);
+	si.SetBoolValue("Logging", "EnableTimestamps", false);
 }
 
 void ReplaySettings::AfterCommandLine(SettingsInterface& si) const
