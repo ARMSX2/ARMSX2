@@ -47,6 +47,7 @@ TEST(GamePanels, ShortMemoryIsInvalid)
 TEST(GamePanels, EmptyMemoryIsInvalidForEveryGame)
 {
 	const GuestMemory mem;
-	for (s32 id = static_cast<s32>(Game::LibertyCity); id <= static_cast<s32>(Game::GranTurismo4); id++)
+	// Goes on to the games after Gran Turismo 4: a frame of any game that has a panel says which game it is.
+	for (s32 id = 1; id <= static_cast<s32>(Game::GranTurismo4) || mem.Read(static_cast<Game>(id))[Id]; id++)
 		ExpectInvalid(mem, static_cast<Game>(id), "cleared memory");
 }
