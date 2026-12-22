@@ -132,6 +132,7 @@ namespace GamePanels
 			u32 table; // of a pointer for each icon
 			int count;
 			int steps; // the pointers from the table to the icon's description, counting the table's own
+			Layout layout;
 			bool (*find)(Bytes memory, Texture& texture);
 		};
 
@@ -168,11 +169,11 @@ namespace GamePanels
 			       SetIcon(t, pixels, pixels + ICON_SIZE * ICON_SIZE * depth / 8, depth);
 		}
 
-		constexpr Icons LIBERTY_CITY_ICONS = {0x3fba20, 21, 3, FindIcon};
-		constexpr Icons VICE_CITY_ICONS = {0x4422d0, 40, 3, FindIcon};
-		constexpr Icons SAN_ANDREAS_ICONS = {0x703a70, 64, 2, FindIcon};
-		constexpr Icons SAN_ANDREAS_3_ICONS = {0x7045f0, 64, 2, FindIcon};
-		constexpr Icons LIBERTY_STORIES_ICONS = {0x388fc8, 62, 3, FindLibertyStoriesIcon};
+		constexpr Icons LIBERTY_CITY_ICONS = {0x3fba20, 21, 3, Layout::Linear, FindIcon};
+		constexpr Icons VICE_CITY_ICONS = {0x4422d0, 40, 3, Layout::Upload, FindIcon};
+		constexpr Icons SAN_ANDREAS_ICONS = {0x703a70, 64, 2, Layout::Upload, FindIcon};
+		constexpr Icons SAN_ANDREAS_3_ICONS = {0x7045f0, 64, 2, Layout::Upload, FindIcon};
+		constexpr Icons LIBERTY_STORIES_ICONS = {0x388fc8, 62, 3, Layout::Upload, FindLibertyStoriesIcon};
 
 		/// Consecutive sectors of a supported disc.
 		struct Extent
@@ -227,24 +228,24 @@ namespace GamePanels
 
 		constexpr u32 TILE_RECORD = 10240;
 
-		constexpr CityDisc LIBERTY_CITY = {CityDisc::Map::Records, {1208023, 0xa0000, 0x6f26ec09}, Layout::Linear,
+		constexpr CityDisc LIBERTY_CITY_DISC = {CityDisc::Map::Records, {1208023, 0xa0000, 0x6f26ec09}, Layout::Linear,
 			{1039415, 296236, 0x1e30c490}, {1040334, 98520, 0x82e0b77a},
 			{{"font1", false, 512, 4, 0x11c, 0x2016c}, {"radar_north", true, 16, 4, 0xa7f4, 0xa8c4},
 				{"radardisc", true, 64, 4, 0xe890, 0xf0e0}}};
-		constexpr CityDisc VICE_CITY = {CityDisc::Map::Records, {378560, 0xa0000, 0xa4037dbe}, Layout::Upload,
+		constexpr CityDisc VICE_CITY_DISC = {CityDisc::Map::Records, {378560, 0xa0000, 0xa4037dbe}, Layout::Upload,
 			{47160, 263096, 0xfd2342d9}, {47289, 104088, 0x04510d54},
 			{{"font1", false, 512, 4, 0x202e0, 0x40330}, {"font2", false, 512, 4, 0x118, 0x20168},
 				{"radar_north", true, 16, 4, 0x1417c, 0x142cc}, {"radardisc", true, 64, 8, 0x16cb8, 0x17d08}}};
-		constexpr CityDisc SAN_ANDREAS = {CityDisc::Map::Archive, {950925, 600000, 0x1ae2c377}, Layout::Upload,
+		constexpr CityDisc SAN_ANDREAS_DISC = {CityDisc::Map::Archive, {950925, 600000, 0x1ae2c377}, Layout::Upload,
 			{24442, 263088, 0x9d23c942}, {24582, 56468, 0xd6ded5fb},
 			{{"font1", false, 512, 4, 0x114, 0x20164}, {"font2", false, 512, 4, 0x202d8, 0x40328},
 				{"radar_north", true, 16, 4, 0xd7f0, 0xd940}}};
-		constexpr CityDisc SAN_ANDREAS_3 = {CityDisc::Map::Archive, {950927, 600000, 0x5dbc718a}, Layout::Upload,
+		constexpr CityDisc SAN_ANDREAS_3_DISC = {CityDisc::Map::Archive, {950927, 600000, 0x5dbc718a}, Layout::Upload,
 			{24444, 263088, 0x9d23c942}, {24584, 56468, 0xd6ded5fb},
 			{{"font1", false, 512, 4, 0x114, 0x20164}, {"font2", false, 512, 4, 0x202d8, 0x40328},
 				{"radar_north", true, 16, 4, 0xd7f0, 0xd940}}};
 		// Its lettering comes from memory. The disc has 63 squares; the one missing is open water.
-		constexpr CityDisc LIBERTY_STORIES = {CityDisc::Map::Named, {1238879, 0xa2000, 0x3065fb2a}, Layout::Upload,
+		constexpr CityDisc LIBERTY_STORIES_DISC = {CityDisc::Map::Named, {1238879, 0xa2000, 0x3065fb2a}, Layout::Upload,
 			{}, {}, {}};
 
 		/// The map squares' records in one buffer, or an empty one.
@@ -326,22 +327,28 @@ namespace GamePanels
 			return true;
 		}
 
+		template <const CityDisc& DISC>
+		bool PublishCity(const SectorReader& read, const Publish& publish)
+		{
+			return PublishCity(DISC, read, publish);
+		}
+
 		/// Where one game's pictures come from.
 		struct Recipe
 		{
 			Game game;
 			std::span<const Texture> memory;
-			const CityDisc* disc = nullptr;
+			bool (*disc)(const SectorReader& read, const Publish& publish) = nullptr;
 			std::span<const DiscPicture> pictures = {};
 			const Icons* icons = nullptr;
 		};
 
 		constexpr Recipe RECIPES[] = {
-			{Game::LibertyCity, {}, &LIBERTY_CITY, {}, &LIBERTY_CITY_ICONS},
-			{Game::ViceCity, {}, &VICE_CITY, {}, &VICE_CITY_ICONS},
-			{Game::SanAndreas, {}, &SAN_ANDREAS, {}, &SAN_ANDREAS_ICONS},
-			{Game::SanAndreas3, {}, &SAN_ANDREAS_3, {}, &SAN_ANDREAS_3_ICONS},
-			{Game::LibertyStories, LIBERTY_STORIES_TEXTURES, &LIBERTY_STORIES, {}, &LIBERTY_STORIES_ICONS},
+			{Game::LibertyCity, {}, PublishCity<LIBERTY_CITY_DISC>, {}, &LIBERTY_CITY_ICONS},
+			{Game::ViceCity, {}, PublishCity<VICE_CITY_DISC>, {}, &VICE_CITY_ICONS},
+			{Game::SanAndreas, {}, PublishCity<SAN_ANDREAS_DISC>, {}, &SAN_ANDREAS_ICONS},
+			{Game::SanAndreas3, {}, PublishCity<SAN_ANDREAS_3_DISC>, {}, &SAN_ANDREAS_3_ICONS},
+			{Game::LibertyStories, LIBERTY_STORIES_TEXTURES, PublishCity<LIBERTY_STORIES_DISC>, {}, &LIBERTY_STORIES_ICONS},
 			{Game::GodOfWar2, GOD_OF_WAR_2_TEXTURES, nullptr, GOD_OF_WAR_2_PICTURES},
 			{Game::SnakeEater, SNAKE_EATER_TEXTURES, nullptr},
 			{Game::ArmoredCore3, ARMORED_CORE_3_TEXTURES, nullptr},
@@ -446,7 +453,7 @@ namespace GamePanels
 			for (int i = 0; recipe->icons && (wanted & part) && i < recipe->icons->count; i++)
 			{
 				const Icons& icons = *recipe->icons;
-				Texture icon{"marks", ICON_SIZE, ICON_SIZE, 4, recipe->disc->layout, {icons.table + i * 4, 0, icons.steps}, 0};
+				Texture icon{"marks", ICON_SIZE, ICON_SIZE, 4, icons.layout, {icons.table + i * 4, 0, icons.steps}, 0};
 				icon.tile = i;
 				icon.find = icons.find;
 				shots.emplace_back(icon, part);
@@ -546,7 +553,7 @@ namespace GamePanels
 		const Recipe* recipe = FindRecipe(game);
 		if (!recipe || (!recipe->disc && recipe->pictures.empty()))
 			return false;
-		if (recipe->disc && !PublishCity(*recipe->disc, read, publish))
+		if (recipe->disc && !recipe->disc(read, publish))
 			return false;
 		for (const DiscPicture& picture : recipe->pictures)
 		{
