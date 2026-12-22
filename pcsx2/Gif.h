@@ -7,7 +7,6 @@
 
 #include "common/StringUtil.h"
 
-#define COPY_GS_PACKET_TO_MTGS 0
 #define PRINT_GIF_PACKET 0
 
 //#define GUNIT_LOG DevCon.WriteLn

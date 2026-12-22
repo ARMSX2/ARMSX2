@@ -72,7 +72,7 @@ namespace GSWriteStamps
 			tag.EOP = 1;
 			tag.FLG = GIF_FLG_IMAGE;
 			std::memcpy(&buf[0], &tag, sizeof(tag));
-			m_gs.Transfer<0>(reinterpret_cast<const u8*>(buf.data()), static_cast<u32>(buf.size()));
+			m_gs.Transfer<3>(reinterpret_cast<const u8*>(buf.data()), static_cast<u32>(buf.size()));
 		}
 
 		/// Ends the slice that has arrived: a changed TRXPOS makes the parser write out what it holds, and

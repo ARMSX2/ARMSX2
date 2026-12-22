@@ -641,7 +641,7 @@ namespace
 			for (size_t i = 0; i < verts.size(); i++)
 				EncodeVertex(&packet[1 + i * 3], verts[i]);
 
-			Transfer<0>(reinterpret_cast<const u8*>(packet.data()), static_cast<u32>(packet.size()));
+			Transfer<3>(reinterpret_cast<const u8*>(packet.data()), static_cast<u32>(packet.size()));
 		}
 
 		// Draws the batch that is still open, the way a state change would.

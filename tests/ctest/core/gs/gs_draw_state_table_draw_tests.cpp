@@ -424,7 +424,7 @@ TEST_F(GSStateTableDraw, AnUploadThatFreesTheRunsTargetLeavesTheRunWithoutIt)
 	tag.EOP = 1;
 	tag.FLG = GIF_FLG_IMAGE;
 	std::memcpy(&image[0], &tag, sizeof(tag));
-	m_gs->Transfer<0>(reinterpret_cast<const u8*>(image.data()), static_cast<u32>(image.size()));
+	m_gs->Transfer<3>(reinterpret_cast<const u8*>(image.data()), static_cast<u32>(image.size()));
 
 	for (const GSTextureCache::Target* t : targets)
 		ASSERT_NE(t, run_target) << "the upload was to free the run's target";

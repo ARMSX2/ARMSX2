@@ -183,7 +183,7 @@ namespace
 					w = 0x80402010u + q;
 				buf.push_back(d);
 			}
-			m_gs->Transfer<0>(reinterpret_cast<const u8*>(buf.data()), static_cast<u32>(buf.size()));
+			m_gs->Transfer<3>(reinterpret_cast<const u8*>(buf.data()), static_cast<u32>(buf.size()));
 		}
 	};
 

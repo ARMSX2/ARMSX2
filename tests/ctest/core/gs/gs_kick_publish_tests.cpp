@@ -73,7 +73,7 @@ namespace
 				r[2].U32[0] = (16 + (i / 2) * 20) << 4; // x, 12.4
 				r[2].U32[1] = (16 + (i & 1) * 20) << 4; // y
 			}
-			Transfer<0>(reinterpret_cast<const u8*>(packet.data()), static_cast<u32>(packet.size()));
+			Transfer<3>(reinterpret_cast<const u8*>(packet.data()), static_cast<u32>(packet.size()));
 			Flush(GSFlushReason::CONTEXTCHANGE);
 		}
 

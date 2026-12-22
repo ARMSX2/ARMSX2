@@ -77,9 +77,6 @@ void GSwriteCSR(u32 csr);
 void GSInitAndReadFIFO(u8* mem, u32 size);
 void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 TRXREG);
 void GSgifTransfer(const u8* mem, u32 size);
-void GSgifTransfer1(u8* mem, u32 addr);
-void GSgifTransfer2(u8* mem, u32 size);
-void GSgifTransfer3(u8* mem, u32 size);
 /// A vsync packet: the registers of the next scanout are in place. GSFinishField() comes first, while those of the
 /// field before still are, and shows that field if it was not shown yet (GSFieldShow.h).
 void GSFinishField();

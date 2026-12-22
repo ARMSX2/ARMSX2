@@ -5314,9 +5314,6 @@ void GSState::ReadbackTextureCache()
 {
 }
 
-template void GSState::Transfer<0>(const u8* mem, u32 size);
-template void GSState::Transfer<1>(const u8* mem, u32 size);
-template void GSState::Transfer<2>(const u8* mem, u32 size);
 template void GSState::Transfer<3>(const u8* mem, u32 size);
 
 template <int index>
@@ -5386,10 +5383,6 @@ void GSState::Transfer(const u8* mem, u32 size)
 						// as "nothing to do" -- the fused handlers index r[count - 1]
 						// and the two do-while arms walk 2^32 records off the end of
 						// the packet. So take the next tag instead.
-						//
-						// Only PATH2 and PATH3 get here. PATH1 discards an unfinished
-						// tag at the bottom of this function (the XGKICK-without-EOP
-						// hackfix), so a PATH1 tag never resumes across calls.
 						//
 						// The packet can also end here with the tag unfinished. The
 						// last arm below is a do-while: with no qwords left it would
@@ -5551,30 +5544,12 @@ void GSState::Transfer(const u8* mem, u32 size)
 					ASSUME(0);
 			}
 		}
-
-		if (index == 0)
-		{
-			if (path.tag.EOP && path.nloop == 0)
-				break;
-		}
 	}
 
 	if (mem > start)
 	{
 		if (GSDumpBase* dump = GetDumpSink())
 			dump->Transfer(index, start, mem - start);
-	}
-
-	if (index == 0)
-	{
-		if (size == 0 && path.nloop > 0)
-		{
-			// Hackfix for BIOS, which sends an incomplete packet when it does an XGKICK without
-			// having an EOP specified anywhere in VU1 memory.  Needed until PCSX2 is fixed to
-			// handle it more properly (ie, without looping infinitely).
-
-			path.nloop = 0;
-		}
 	}
 }
 

@@ -668,6 +668,8 @@ public:
 		FullCover,
 	};
 
+	// Transfer<3> reads the packets of all three GIF paths, which the GIF unit has put in order, so only the last
+	// slot is used. The other three are part of the savestate.
 	GIFPath m_path[4] = {};
 	const GIFRegPRIM* PRIM = nullptr;
 	GSPrivRegSet* m_regs = nullptr;

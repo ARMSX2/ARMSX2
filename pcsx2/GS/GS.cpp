@@ -732,17 +732,18 @@ void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 T
 
 #ifdef PCSX2_RECOMPILER_TESTS
 // Test runners (pcsx2-eerunner): with PCSX2_GS_STREAM_OUT=<file> set, writes one line per vsync,
-// "frame hash1 hash2 hash3 bytes": a hash of the quadwords handed to the GS since the last vsync,
-// one per transfer entry point. The entry points are fed whole quadwords, so the hash does not
-// depend on how the MTGS ring splits a transfer. Matching lines from two runs mean the GS got the
-// same bytes in the same order, which checks anything upstream (VU1 and XGKICK, VIF, DMA).
+// "frame hash start start bytes": a hash of the quadwords handed to the GS since the last vsync, the
+// hash's start value twice (the scripts that check these files expect five columns), and the bytes
+// hashed. Matching lines from two runs mean the GS got the same bytes in the same order, which checks
+// anything upstream (VU1 and XGKICK, VIF, DMA).
 namespace
 {
 	struct GSStreamHash
 	{
 		std::once_flag once;
 		std::FILE* file = nullptr;
-		u64 h[3] = {0xcbf29ce484222325ull, 0xcbf29ce484222325ull, 0xcbf29ce484222325ull};
+		static constexpr u64 START = 0xcbf29ce484222325ull;
+		u64 h = START;
 		u64 bytes = 0;
 		u64 frame = 0;
 
@@ -753,53 +754,36 @@ namespace
 					file = std::fopen(path, "w");
 			});
 		}
-		void Feed(int which, const void* mem, u32 qwc)
+		void Feed(const void* mem, u32 qwc)
 		{
 			const u64* p = static_cast<const u64*>(mem);
-			u64 x = h[which];
+			u64 x = h;
 			for (u32 i = 0; i < qwc * 2; i++)
 				x = (x ^ p[i]) * 0x100000001b3ull;
-			h[which] = x;
+			h = x;
 			bytes += static_cast<u64>(qwc) * 16;
 		}
 		void Vsync()
 		{
 			std::fprintf(file, "%llu %016llx %016llx %016llx %llu\n", static_cast<unsigned long long>(frame++),
-				static_cast<unsigned long long>(h[0]), static_cast<unsigned long long>(h[1]),
-				static_cast<unsigned long long>(h[2]), static_cast<unsigned long long>(bytes));
+				static_cast<unsigned long long>(h), static_cast<unsigned long long>(START),
+				static_cast<unsigned long long>(START), static_cast<unsigned long long>(bytes));
 			std::fflush(file);
-			h[0] = h[1] = h[2] = 0xcbf29ce484222325ull;
+			h = START;
 			bytes = 0;
 		}
 	};
 	GSStreamHash s_gs_stream_hash;
 } // namespace
-#define GS_STREAM_FEED(which, mem, qwc) 	do 	{ 		s_gs_stream_hash.Init(); 		if (s_gs_stream_hash.file) 			s_gs_stream_hash.Feed(which, mem, qwc); 	} while (0)
+#define GS_STREAM_FEED(mem, qwc) 	do 	{ 		s_gs_stream_hash.Init(); 		if (s_gs_stream_hash.file) 			s_gs_stream_hash.Feed(mem, qwc); 	} while (0)
 #else
-#define GS_STREAM_FEED(which, mem, qwc) 	do 	{ 	} while (0)
+#define GS_STREAM_FEED(mem, qwc) 	do 	{ 	} while (0)
 #endif
 
 void GSgifTransfer(const u8* mem, u32 size)
 {
-	GS_STREAM_FEED(0, mem, size);
+	GS_STREAM_FEED(mem, size);
 	GSParseTarget()->Transfer<3>(mem, size);
-}
-
-void GSgifTransfer1(u8* mem, u32 addr)
-{
-	GSParseTarget()->Transfer<0>(const_cast<u8*>(mem) + addr, (0x4000 - addr) / 16);
-}
-
-void GSgifTransfer2(u8* mem, u32 size)
-{
-	GS_STREAM_FEED(1, mem, size);
-	GSParseTarget()->Transfer<1>(const_cast<u8*>(mem), size);
-}
-
-void GSgifTransfer3(u8* mem, u32 size)
-{
-	GS_STREAM_FEED(2, mem, size);
-	GSParseTarget()->Transfer<2>(const_cast<u8*>(mem), size);
 }
 
 // Manual frameskip target. Set by the Android and iOS apps from their own threads,

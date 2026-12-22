@@ -22,9 +22,6 @@ namespace MTGS
 
 	enum class Command : u32
 	{
-		GIFPath1,
-		GIFPath2,
-		GIFPath3,
 		VSync,
 		Freeze,
 		Reset, // issues a GSreset() command.

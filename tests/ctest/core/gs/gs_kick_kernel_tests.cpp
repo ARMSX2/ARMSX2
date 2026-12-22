@@ -447,16 +447,7 @@ namespace
 		// thing, which is what the base binary and the lane actually differ by.
 		void FeedPacket(const void* mem, u32 qwords)
 		{
-			Transfer<0>(static_cast<const u8*>(mem), qwords);
-		}
-
-		// The same on PATH3. PATH1 discards a tag left unfinished at the end of a
-		// call (the XGKICK-without-EOP hackfix at the bottom of Transfer), so it is
-		// the one path on which a tag can never resume across calls; a split-packet
-		// test has to use one of the others.
-		void FeedPacketPath3(const void* mem, u32 qwords)
-		{
-			Transfer<2>(static_cast<const u8*>(mem), qwords);
+			Transfer<3>(static_cast<const u8*>(mem), qwords);
 		}
 
 		using GSState::UnpublishLayoutHandlers;
@@ -2720,8 +2711,8 @@ TEST(GsKickKernel, TagFinishedByTheMidRecordResumeIsNotDispatched)
 					SeedLatchedState(*p);
 					if (!fuse)
 						p->UnpublishLayoutHandlers();
-					p->FeedPacketPath3(packet.data(), first);
-					p->FeedPacketPath3(packet.data() + first, k);
+					p->FeedPacket(packet.data(), first);
+					p->FeedPacket(packet.data() + first, k);
 					return p;
 				};
 
@@ -2777,7 +2768,7 @@ TEST(GsKickKernel, ChunkUsedUpByTheMidRecordResumeStopsThere)
 							for (u32 end : ends)
 							{
 								const std::vector<GIFPackedReg> chunk(packet.begin() + start, packet.begin() + end);
-								p->FeedPacketPath3(chunk.data(), end - start);
+								p->FeedPacket(chunk.data(), end - start);
 								start = end;
 							}
 							return p;

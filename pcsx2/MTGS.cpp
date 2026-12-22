@@ -62,7 +62,6 @@ namespace MTGS
 	static void GenericStall(uint size);
 
 	static void PrepDataPacket(Command cmd, u32 size);
-	static void PrepDataPacket(GIF_PATH pathidx, u32 size);
 	static void SendDataPacket(u32 flags = 0);
 
 	static void PushVsync(bool may_wait);
@@ -632,85 +631,6 @@ void MTGS::MainLoop()
 
 			switch (static_cast<Command>(tag.command))
 			{
-#if COPY_GS_PACKET_TO_MTGS == 1
-				case Command::GIFPath1:
-				{
-					uint datapos = (local_ReadPos + 1) & RingBufferMask;
-					const int qsize = tag.data[0];
-					const u128* data = &RingBuffer[datapos];
-
-					MTGS_LOG("(MTGS Packet Read) ringtype=P1, qwc=%u", qsize);
-
-					uint endpos = datapos + qsize;
-					if (endpos >= RingBufferSize)
-					{
-						uint firstcopylen = RingBufferSize - datapos;
-						GSgifTransfer((u8*)data, firstcopylen);
-						datapos = endpos & RingBufferMask;
-						GSgifTransfer((u8*)RingBuffer.m_Ring, datapos);
-					}
-					else
-					{
-						GSgifTransfer((u8*)data, qsize);
-					}
-
-					ringposinc += qsize;
-					GSPacketEnd();
-				}
-				break;
-
-				case Command::GIFPath2:
-				{
-					uint datapos = (local_ReadPos + 1) & RingBufferMask;
-					const int qsize = tag.data[0];
-					const u128* data = &RingBuffer[datapos];
-
-					MTGS_LOG("(MTGS Packet Read) ringtype=P2, qwc=%u", qsize);
-
-					uint endpos = datapos + qsize;
-					if (endpos >= RingBufferSize)
-					{
-						uint firstcopylen = RingBufferSize - datapos;
-						GSgifTransfer2((u32*)data, firstcopylen);
-						datapos = endpos & RingBufferMask;
-						GSgifTransfer2((u32*)RingBuffer.m_Ring, datapos);
-					}
-					else
-					{
-						GSgifTransfer2((u32*)data, qsize);
-					}
-
-					ringposinc += qsize;
-					GSPacketEnd();
-				}
-				break;
-
-				case Command::GIFPath3:
-				{
-					uint datapos = (local_ReadPos + 1) & RingBufferMask;
-					const int qsize = tag.data[0];
-					const u128* data = &RingBuffer[datapos];
-
-					MTGS_LOG("(MTGS Packet Read) ringtype=P3, qwc=%u", qsize);
-
-					uint endpos = datapos + qsize;
-					if (endpos >= RingBufferSize)
-					{
-						uint firstcopylen = RingBufferSize - datapos;
-						GSgifTransfer3((u32*)data, firstcopylen);
-						datapos = endpos & RingBufferMask;
-						GSgifTransfer3((u32*)RingBuffer.m_Ring, datapos);
-					}
-					else
-					{
-						GSgifTransfer3((u32*)data, qsize);
-					}
-
-					ringposinc += qsize;
-					GSPacketEnd();
-				}
-				break;
-#endif
 				case Command::GSPacket:
 				{
 					Gif_Path& path = gifUnit.gifPath[tag.data[2]];
@@ -1142,19 +1062,6 @@ void MTGS::PrepDataPacket(Command cmd, u32 size)
 	s_packet_writepos = (local_WritePos + 1) & RingBufferMask;
 }
 
-// Returns the amount of giftag data processed (in simd128 values).
-// Return value is used by VU1's XGKICK instruction to wrap the data
-// around VU memory instead of having buffer overflow...
-// Parameters:
-//  size - size of the packet data, in smd128's
-void MTGS::PrepDataPacket(GIF_PATH pathidx, u32 size)
-{
-	//m_PacketLocker.Acquire();
-
-	SendVsync();
-	PrepDataPacket(static_cast<Command>(pathidx), size);
-}
-
 __fi void MTGS::_FinishSimplePacket()
 {
 	uint future_writepos = (s_WritePos.load(std::memory_order_relaxed) + 1) & RingBufferMask;
@@ -1287,8 +1194,8 @@ void MTGS::RunOnGSThread(AsyncCallType func)
 	// vsync and while the VM is paused or stopped. The task must push the call itself and not come back here: a host
 	// that has no CPU thread at the moment runs the task in its caller, which would hand it over again without end.
 	//
-	// The data-packet path (PrepDataPacket/SendDataPacket/SendSimpleGSPacket) does not check its thread: it is reached
-	// only from Gif_Unit, which is EE-thread code, and it runs for every GIF packet.
+	// PrepDataPacket, SendDataPacket and SendSimpleGSPacket do not check their thread: only the vsync code and Gif_Unit
+	// use them, which are EE-thread code, and SendSimpleGSPacket runs for every GIF packet.
 	if (!VMManager::Internal::IsOnCPUThread())
 	{
 		Host::RunOnCPUThread([func = std::move(func)]() mutable {
@@ -1433,19 +1340,9 @@ void Gif_AddCompletedGSPacket(GS_Packet& gsPack, GIF_PATH path)
 	if (GSPace::PacingOn())
 		GSPace::OnDataCommand(static_cast<u32>(path));
 	//DevCon.WriteLn("Adding Completed Gif Packet [size=%x]", gsPack.size);
-	if (COPY_GS_PACKET_TO_MTGS)
-	{
-		MTGS::PrepDataPacket(path, gsPack.size / 16);
-		MemCopy_WrappedDest((u128*)&gifUnit.gifPath[path].buffer[gsPack.offset], MTGS::RingBuffer.m_Ring,
-							MTGS::s_packet_writepos, MTGS::RingBufferSize, gsPack.size / 16);
-		MTGS::SendDataPacket();
-	}
-	else
-	{
-		pxAssertMsg(!gsPack.readAmount, "Gif Unit - gsPack.readAmount only valid for MTVU path 1!");
-		gifUnit.gifPath[path].readAmount.fetch_add(gsPack.size);
-		MTGS::SendSimpleGSPacket(MTGS::Command::GSPacket, gsPack.offset, gsPack.size, path);
-	}
+	pxAssertMsg(!gsPack.readAmount, "Gif Unit - gsPack.readAmount only valid for MTVU path 1!");
+	gifUnit.gifPath[path].readAmount.fetch_add(gsPack.size);
+	MTGS::SendSimpleGSPacket(MTGS::Command::GSPacket, gsPack.offset, gsPack.size, path);
 }
 
 void Gif_AddBlankGSPacket(u32 size, GIF_PATH path)

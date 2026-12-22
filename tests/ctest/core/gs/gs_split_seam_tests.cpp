@@ -99,7 +99,7 @@ namespace
 			tag.EOP = 1;
 			tag.FLG = GIF_FLG_IMAGE;
 			std::memcpy(&buf[0], &tag, sizeof(tag));
-			gs.Transfer<0>(reinterpret_cast<const u8*>(buf.data()), static_cast<u32>(buf.size()));
+			gs.Transfer<3>(reinterpret_cast<const u8*>(buf.data()), static_cast<u32>(buf.size()));
 		}
 	};
 
