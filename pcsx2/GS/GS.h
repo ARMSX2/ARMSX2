@@ -98,8 +98,8 @@ void GSPacketEnd();
 void GSPaceTransferEnd();
 void GSPaceRingEmpty();
 void GSResetPacing();
-// Manual frameskip (Android low-end devices): present 1 of every (frames+1)
-// VSyncs, skipping presentation of the rest. 0 disables. See GSRenderer::VSync.
+// Manual frameskip (low-end devices): present 1 of every (frames+1) fields that
+// duplicate skipping keeps. 0 disables. See GSRenderer::ShowField.
 void GSSetManualFrameSkip(u32 frames);
 u32 GSGetManualFrameSkip();
 // Max presented-FPS cap. Caps the DISPLAY frame rate without touching emulation

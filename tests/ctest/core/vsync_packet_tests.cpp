@@ -9,6 +9,7 @@
 #include "Counters.h"
 #include "GS.h"
 #include "GS/GSFieldShow.h"
+#include "GS/GSPerfMon.h"
 #include "GS/GSState.h"
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "Gif_Unit.h"
@@ -536,6 +537,63 @@ TEST_F(VsyncPacket, AGSThreadAFieldBehindTakesEachVblankEndBeforeItsCommand)
 	MTGS::WaitGS(false);
 	EXPECT_EQ(seen[0], 0x80u);
 	EXPECT_EQ(seen[1], 0x100u);
+}
+
+// Duplicate skipping keeps the fields with a new picture, and every fourth field of a picture that stays. Frame Skip N
+// presents one in every N + 1 of those, whatever the game's frame rate and whichever field it starts on.
+TEST_F(VsyncPacket, FrameSkipCountsOnlyTheFieldsDuplicateSkippingKeeps)
+{
+	const u64 display = (2559ull << 32) | (447ull << 44) | (3ull << 23);
+	gsWrite64_page_00(GS_DISPLAY1, display);
+	gsWrite64_page_00(GS_DISPLAY2, display);
+	MTGS::RunOnGSThread([]() { GSConfig.SkipDuplicateFrames = true; });
+
+	u32 shown = 0;
+	const auto run_field = [&shown](bool new_picture) {
+		if (new_picture)
+		{
+			shown ^= 140;
+			Write(GS_DISPFB1, (10 << 9) | shown); // 640 pixels wide, 32 bits
+			Write(GS_DISPFB2, (10 << 9) | shown);
+		}
+		MTGS::PostVsyncStart(false);
+	};
+
+	// A field is told from a repeat once the statistics have seen the game swap buffers, which takes half a second.
+	const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	while (PerformanceMetrics::GetInternalFPSMethod() != PerformanceMetrics::InternalFPSMethod::GSPrivilegedRegister)
+	{
+		ASSERT_LT(std::chrono::steady_clock::now(), give_up);
+		run_field(true);
+		MTGS::WaitGS(false);
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+
+	constexpr int kept = 60; // whole rounds of every setting
+	constexpr int stays = 0;
+	for (const int fields_a_picture : {1, 2, 3, 4, stays})
+	{
+		const int period = (fields_a_picture == stays) ? 4 : fields_a_picture;
+		const auto run_fields = [&](int first, int count) {
+			for (int i = first; i < first + count; i++)
+				run_field(i == 0 || (fields_a_picture != stays && i % fields_a_picture == 0));
+			MTGS::WaitGS(false);
+		};
+		for (int frame_skip = 0; frame_skip <= 5; frame_skip++)
+		{
+			for (int before = 1; before <= period; before++)
+			{
+				GSSetManualFrameSkip(0);
+				run_fields(0, before);
+				GSSetManualFrameSkip(frame_skip);
+				const int start = g_perfmon.GetFrame(); // counts presents
+				run_fields(before, kept * period);
+				EXPECT_EQ(g_perfmon.GetFrame() - start, kept / (frame_skip + 1))
+					<< fields_a_picture << " fields a picture, Frame Skip " << frame_skip << " set after " << before;
+			}
+		}
+	}
+	GSSetManualFrameSkip(0);
 }
 
 TEST_F(VsyncPacket, ReportsARegisterWriteOnce)

@@ -802,9 +802,9 @@ void GSgifTransfer3(u8* mem, u32 size)
 	GSParseTarget()->Transfer<2>(const_cast<u8*>(mem), size);
 }
 
-// Manual frameskip target (Android). Set from the UI thread via the JNI
-// setFrameSkip, read on the GS thread in GSRenderer::VSync. Relaxed atomic — a
-// stale read at most mis-skips a single frame, which is harmless.
+// Manual frameskip target. Set by the Android and iOS apps from their own threads,
+// read on the GS thread in GSRenderer::ShowField. Relaxed atomic — a stale read
+// at most mis-skips a single frame, which is harmless.
 static std::atomic<u32> s_manual_frameskip{0};
 void GSSetManualFrameSkip(u32 frames)
 {
