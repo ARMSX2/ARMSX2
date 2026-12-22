@@ -141,8 +141,8 @@ static constexpr u64 BLOCK_HASH_VERIFY_PRINT_LIMIT = 20; // lines printed per ki
 
 /// The block hashes of the level being keyed, in the order they are fed to the hash. Sized for a level of 1024
 /// texels each way with the smallest block (the 32-bit formats', 8 x 8 texels), plus one block each way for a
-/// window that starts away from a block edge. A level with more blocks is keyed without the cache (see
-/// HashTextureLevel); no real level is that large.
+/// window that starts away from a block edge. No level has more; HashTextureLevel keeps one that did out of the
+/// arrays.
 static constexpr u32 BLOCK_HASH_GATHER_MAX = (1024 / 8 + 1) * (1024 / 8 + 1);
 static u64 s_block_hash_gather[BLOCK_HASH_GATHER_MAX];
 /// The blocks of the level being keyed: every block in visiting order (s_block_hash_pending_slot), and those whose
@@ -11315,9 +11315,9 @@ static u32 HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GSTe
 		return 0;
 	}
 
-	// The blocks' bytes, whole. A format whose words are not all its own does not come here: a texel level of one is
-	// expanded above, and a raw level of one fits the gather, since it is at most 1024 texels each way.
-	pxAssert(HashMemoryMask(psm) == 0xFFFFFFFFu);
+	// The blocks' bytes, whole. Only a texel level of a format whose words are all its own comes here: one of any other
+	// format is expanded above, and a raw level fits the gather, since it is at most 1024 texels each way.
+	pxAssert(!raw);
 	GSOffset::BNHelper bn = off.bnMulti(block_rect.left, block_rect.top);
 	for (; bn.blkY() < bottom; bn.nextBlockY())
 	{
@@ -11325,7 +11325,7 @@ static u32 HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GSTe
 			BlockHashAccumulate(hash_st, mem.BlockPtr(bn.value()));
 	}
 
-	return raw ? static_cast<u32>(rect.left - block_rect.left) | (static_cast<u32>(rect.top - block_rect.top) << 8) : 0;
+	return 0;
 }
 
 GSTextureCache::HashType GSTextureCache::HashTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, SourceRegion region)
