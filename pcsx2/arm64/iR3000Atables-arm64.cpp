@@ -16,26 +16,6 @@
 
 namespace a64 = vixl::aarch64;
 
-extern int g_psxWriteOk;
-extern u32 g_psxMaxRecMem;
-
-// IOP interpreter function declarations (defined in R3000AOpcodeTables.cpp)
-extern void psxADDI();  extern void psxADDIU(); extern void psxSLTI();  extern void psxSLTIU();
-extern void psxANDI();  extern void psxORI();   extern void psxXORI();  extern void psxLUI();
-extern void psxADD();   extern void psxADDU();  extern void psxSUB();   extern void psxSUBU();
-extern void psxAND();   extern void psxOR();    extern void psxXOR();   extern void psxNOR();
-extern void psxSLT();   extern void psxSLTU();
-extern void psxSLL();   extern void psxSRL();   extern void psxSRA();
-extern void psxSLLV();  extern void psxSRLV();  extern void psxSRAV();
-extern void psxMULT();  extern void psxMULTU(); extern void psxDIV();   extern void psxDIVU();
-extern void psxMFHI();  extern void psxMTHI();  extern void psxMFLO();  extern void psxMTLO();
-extern void psxLB();    extern void psxLH();    extern void psxLW();
-extern void psxLBU();   extern void psxLHU();   extern void psxLWL();   extern void psxLWR();
-extern void psxSB();    extern void psxSH();    extern void psxSW();
-extern void psxSWL();   extern void psxSWR();
-extern void psxMFC0();  extern void psxMTC0();  extern void psxCFC0();  extern void psxCTC0();
-extern void psxRFE();
-
 // GTE functions (defined in IopGte.cpp)
 extern void gteMFC2();  extern void gteMTC2();  extern void gteCFC2();  extern void gteCTC2();
 extern void gteLWC2();  extern void gteSWC2();
@@ -48,18 +28,6 @@ extern void gteGPF();   extern void gteGPL();   extern void gteNCCT();
 
 ////////////////////////////////////////////////////////////////////
 // Interpreter Fallback Macro
-
-#define REC_FUNC(f) \
-	static void rpsx##f() \
-	{ \
-		armAsm->Mov(RWSCRATCH, (u32)psxRegs.code); \
-		armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.code)); \
-		_psxFlushCall(FLUSH_EVERYTHING); \
-		psxEmitSpill(); \
-		armEmitCall((void*)(uptr)psx##f); \
-		psxEmitReload(); \
-		PSX_DEL_CONST(_Rt_); \
-	}
 
 #define REC_GTE_FUNC(f) \
 	static void rgte##f() \
@@ -735,7 +703,7 @@ static void rpsxSW()  { rpsxStoreGeneric(32); }
 //
 //  byte_addr = rs + imm; (addr & 3) is saved to the stack across the
 //  iopMemRead32/Write32 C call; then the mask + shift + or merge is done
-//  inline, replacing the REC_FUNC interp fallback.
+//  inline.
 // =====================================================================================================
 
 // Compute byte address (rs + imm) into RWARG1, leaving (byte_addr & 3) in

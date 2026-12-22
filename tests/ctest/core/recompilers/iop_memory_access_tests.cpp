@@ -10,8 +10,8 @@
 //     path's 21-bit mask).
 //   * Helper-path dispatch — any effective address with bit 28 set bypasses
 //     the fast path and calls iopMemRead*/iopMemWrite* directly.
-//   * Unaligned load/store (LWL/LWR/SWL/SWR) via the REC_FUNC interpreter
-//     fallback — a different JIT code path from aligned loads/stores.
+//   * Unaligned load/store (LWL/LWR/SWL/SWR) — a different JIT code path
+//     from aligned loads/stores.
 //   * `lw $0, ...` short-circuit (the _Rt_==0 branch in rpsxLW).
 
 #include "harness/JitTestHarness.h"
@@ -179,9 +179,8 @@ TEST(IopMemoryAccess, LoadIntoZeroDoesNotDisturbR0)
 }
 
 // ---------------------------------------------------------------------------
-// LWL/LWR/SWL/SWR — REC_FUNC interpreter fallback. These spill the opcode,
-// flush live regs, and dispatch to the interpreter. Different JIT code path
-// from aligned loads/stores; worth smoke-testing.
+// LWL/LWR/SWL/SWR. These merge inline around a call of the memory handler, a
+// different JIT code path from aligned loads/stores; worth smoke-testing.
 // ---------------------------------------------------------------------------
 
 TEST(IopMemoryAccess, LwlLwrAssembleAlignedWord)

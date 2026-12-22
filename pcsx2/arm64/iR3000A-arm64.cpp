@@ -36,8 +36,6 @@ namespace a64 = vixl::aarch64;
 
 using namespace R3000A;
 
-extern void psxBREAK();
-
 u32 g_psxMaxRecMem = 0;
 
 uptr psxRecLUT[0x10000];
@@ -93,7 +91,7 @@ u32 s_psxBlockCycles = 0;
 static u32 s_savenBlockCycles = 0;
 static bool s_recompilingDelaySlot = false;
 
-static void iPsxBranchTest(u32 newpc, u32 cpuBranch);
+static void iPsxBranchTest(u32 newpc);
 void psxRecompileNextInstruction(bool delayslot, bool swapped_delayslot);
 
 extern void (*rpsxBSC[64])();
@@ -805,11 +803,6 @@ void _psxFlushAllDirty()
 	_flushArm64GPRregs();
 }
 
-void _psxOnWriteReg(int reg)
-{
-	PSX_DEL_CONST(reg);
-}
-
 void psxSaveBranchState()
 {
 	s_savenBlockCycles = s_psxBlockCycles;
@@ -916,7 +909,7 @@ void psxSetBranchReg(u32 jump_pc, u32 jump_rs)
 	armAsm->Tst(a64::w0, 3);
 	armAsm->B(&unaligned, a64::ne);
 
-	iPsxBranchTest(0xffffffff, 1);
+	iPsxBranchTest(0xffffffff);
 
 	armEmitJmp(iopDispatcherReg);
 
@@ -950,7 +943,7 @@ void psxSetBranchImm(u32 imm)
 	if (iopStepActive() && PineStep::Splitting(BREAKPOINT_IOP))
 		return iopEmitSuspend();
 #endif
-	iPsxBranchTest(imm, imm <= psxpc);
+	iPsxBranchTest(imm);
 
 	// Block linking: emit a single B as the patch site. Initially routed
 	// through iopJITCompile via recBlocks.Link(); once the target block is
@@ -963,11 +956,6 @@ void psxSetBranchImm(u32 imm)
 		armAsm->b(int64_t{0}); // placeholder; recBlocks.Link will overwrite
 		recBlocks.Link(HWADDR(imm), patch_site);
 	}
-}
-
-static __fi u32 psxScaleBlockCycles()
-{
-	return s_psxBlockCycles;
 }
 
 // A block end's clock accounting in the pinned registers (RIOPCYC, RIOPEE):
@@ -1104,10 +1092,8 @@ static void iopEmitStep(bool entering)
 }
 #endif
 
-static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
+static void iPsxBranchTest(u32 newpc)
 {
-	u32 blockCycles = psxScaleBlockCycles();
-
 	if (EmuConfig.Speedhacks.WaitLoop && s_nBlockFF && newpc == s_branchTo)
 	{
 		// WaitLoop fast-forward: tight busy-wait loop detected.
@@ -1166,7 +1152,7 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 	{
 		// Normal path: add block cycles, leave the slice if its budget is spent,
 		// else call the event test if it is due (cold, out of line).
-		iPsxAddCycles(blockCycles, true);
+		iPsxAddCycles(s_psxBlockCycles, true);
 #ifdef ENABLE_PINE_DEBUGGER
 		if (iopStepActive() || s_changeWatch)
 		{
@@ -1434,7 +1420,7 @@ void rpsxSYSCALL()
 	// and re-dispatch. (x86 carries a "did pc change?" fall-through check
 	// here; it can only trigger for a SYSCALL sitting AT the vector, and
 	// falling through into the block tail would be wrong even then.)
-	iPsxAddCycles(psxScaleBlockCycles(), false);
+	iPsxAddCycles(s_psxBlockCycles, false);
 #ifdef ENABLE_PINE_DEBUGGER
 	if (iopStepActive())
 		iopEmitStep(false);
@@ -1457,7 +1443,7 @@ void rpsxBREAK()
 	armEmitCall((void*)psxException);
 
 	// See rpsxSYSCALL — pc always changed, dispatch unconditionally.
-	iPsxAddCycles(psxScaleBlockCycles(), false);
+	iPsxAddCycles(s_psxBlockCycles, false);
 #ifdef ENABLE_PINE_DEBUGGER
 	if (iopStepActive())
 		iopEmitStep(false);
@@ -1818,7 +1804,7 @@ static void iopRunPendingSlot()
 	const u32 successor = PineStep::Successor();
 	armAsm->Mov(RWSCRATCH, successor);
 	armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.pc));
-	iPsxBranchTest(successor, 1);
+	iPsxBranchTest(successor);
 	armEmitJmp(iopExitRecompiledCode);
 	psxEmitColdSites();
 	recPtr = armEndBlock();
@@ -1862,7 +1848,6 @@ static __noinline s32 recExecuteBlock(s32 eeCycles)
 static void iopRecRecompile(const u32 startpc)
 {
 	u32 i;
-	u32 link_next_block = 0;
 
 	// BIOS hacks
 	if (startpc == 0x890)
@@ -1968,7 +1953,6 @@ static void iopRecRecompile(const u32 startpc)
 		BASEBLOCK* pblock = PSX_GETBLOCK(i);
 		if (i != startpc && (stepping || pblock->GetFnptr() != (uptr)iopJITCompile))
 		{
-			link_next_block = 1;
 			s_nEndBlock = i;
 			break;
 		}
@@ -2103,54 +2087,34 @@ StartRecomp:
 	if (!(psxpc & 0x10000000))
 		g_psxMaxRecMem = std::max(HWADDR(psxpc), g_psxMaxRecMem);
 
-	if (psxbranch == 2)
+	// No branch ended the block: the scan stopped at a compiled block or split the
+	// block at a loop head. Charge its cycles and link to the block that follows.
+	if (!psxbranch)
 	{
+		pxAssert(psxpc == s_nEndBlock);
+
+		// The flush MUST precede the cycle accounting: the accounting uses x0/x1
+		// as scratch, but the register allocator can still hold an unflushed
+		// write-back in x0 from the block's last instruction (e.g. SRA writing rd
+		// via _allocArm64GPR MODE_WRITE). Flushed afterwards, the dirty guest
+		// register's psxRegs slot would get the accounting's scratch value.
 		_psxFlushCall(FLUSH_EVERYTHING);
-		iPsxBranchTest(0xffffffff, 1);
-		armEmitJmp(iopDispatcherReg);
-	}
-	else
-	{
-		if (psxbranch)
-			pxAssert(!link_next_block);
-		else
-		{
-			// Non-branch block end: add cycles.
-			//
-			// The flush MUST precede the cycle accounting below: the accounting
-			// uses x0/x1 as scratch, but the register allocator can still hold
-			// an unflushed write-back in x0 from the block's last instruction
-			// (e.g. SRA writing rd via _allocArm64GPR MODE_WRITE). Without this
-			// hoist, the deferred flush at the link-next-block site stores the
-			// cycle counter's low bits into the dirty guest register's psxRegs
-			// slot.
-			_psxFlushCall(FLUSH_EVERYTHING);
 
-			iPsxAddCycles(psxScaleBlockCycles(), false);
-		}
+		iPsxAddCycles(s_psxBlockCycles, false);
 
-		if (link_next_block || !psxbranch)
-		{
-			pxAssert(psxpc == s_nEndBlock);
-			_psxFlushCall(FLUSH_EVERYTHING);
-
-			armAsm->Mov(RWSCRATCH, psxpc);
-			armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.pc));
+		armAsm->Mov(RWSCRATCH, psxpc);
+		armAsm->Str(RWSCRATCH, armPsxRegMem(&psxRegs.pc));
 
 #ifdef ENABLE_PINE_DEBUGGER
-			if (stepping)
-				iopEmitStep(false);
+		if (stepping)
+			iopEmitStep(false);
 #endif
 
-			// Block linking — see psxSetBranchImm.
-			{
-				a64::SingleEmissionCheckScope guard(armAsm);
-				u8* patch_site = armGetCurrentCodePointer();
-				armAsm->b(int64_t{0}); // placeholder; recBlocks.Link will overwrite
-				recBlocks.Link(HWADDR(psxpc), patch_site);
-			}
-			psxbranch = 3;
-		}
+		// Block linking — see psxSetBranchImm.
+		a64::SingleEmissionCheckScope guard(armAsm);
+		u8* patch_site = armGetCurrentCodePointer();
+		armAsm->b(int64_t{0}); // placeholder; recBlocks.Link will overwrite
+		recBlocks.Link(HWADDR(psxpc), patch_site);
 	}
 
 	// The slow paths of the block's loads go after its last instruction, which

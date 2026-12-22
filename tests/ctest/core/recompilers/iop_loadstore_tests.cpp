@@ -138,9 +138,8 @@ TEST(IopLoadStore, StoreThenLoadRoundtrip)
 //  IOP unaligned word loads/stores — LWL / LWR / SWL / SWR
 //
 //  Same LE merge semantics as the EE 32-bit ops (see
-//  R3000AOpcodeTables.cpp:214-288). IOP recompiler uses REC_FUNC fallback
-//  to the interpreter for these — tests lock in the architectural result
-//  and the JIT call-sequence around the fallback.
+//  R3000AOpcodeTables.cpp:214-288). The IOP recompiler merges inline around
+//  a call of the memory handler — tests lock in the architectural result.
 // ===========================================================================
 
 TEST(IopLoadStore, LwlShift0PartialLoad)

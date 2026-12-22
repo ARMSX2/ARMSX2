@@ -66,10 +66,6 @@ static __fi void armStorePsxRegPtr(const vixl::aarch64::CPURegister& reg, const 
 static const int psxInstCycles_Mult = 7;
 static const int psxInstCycles_Div = 40;
 
-static const int psxInstCycles_Peephole_Store = 0;
-static const int psxInstCycles_Store = 0;
-static const int psxInstCycles_Load = 0;
-
 // HI/LO register indices — consistent with EE naming
 #define PSX_HI NEONGPR_HI
 #define PSX_LO NEONGPR_LO
@@ -150,8 +146,6 @@ void _psxDeleteReg(int reg, int flush);
 void _psxFlushCall(int flushtype);
 void _psxFlushAllDirty();
 
-void _psxOnWriteReg(int reg);
-
 void _psxMoveGPRtoR(const vixl::aarch64::Register& to, int fromgpr);
 
 extern u32 psxpc;       // recompiler pc
@@ -172,7 +166,6 @@ extern void psxRecompileNextInstruction(bool delayslot, bool swapped_delayslot);
 
 #define PSX_IS_CONST1(reg) ((reg) < 32 && (g_psxHasConstReg & (1 << (reg))))
 #define PSX_IS_CONST2(reg1, reg2) ((g_psxHasConstReg & (1 << (reg1))) && (g_psxHasConstReg & (1 << (reg2))))
-#define PSX_IS_DIRTY_CONST(reg) ((reg) < 32 && (g_psxHasConstReg & (1 << (reg))) && (!(g_psxFlushedConstReg & (1 << (reg)))))
 #define PSX_SET_CONST(reg) \
 	{ \
 		if ((reg) < 32) \
