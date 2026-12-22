@@ -507,35 +507,10 @@ static __fi void armStoreEERegPtrRaw(const vixl::aarch64::CPURegister& reg, cons
 	else
 		armStorePtr(reg, field);
 
-	// Write-through: keep the pin mirror equal to the memory just written.
-	// (Also the lazy-dirty odd-shape tail: memory was made fully current
-	// above, so the reload below re-canonicalizes the mirror.)
+	// Odd store shape (vector reg / sub-word): memory was made fully current
+	// above, so reload the mirror from it.
 	if (pin)
-	{
-		if (reg.IsRegister())
-		{
-			const vixl::aarch64::Register src(reg);
-			if (off == 0 && reg.Is64Bits())
-			{
-				if (!src.Is(pin->host))
-					armAsm->Mov(pin->host, src);
-				return;
-			}
-			if (off == 0 && reg.Is32Bits())
-			{
-				armAsm->Bfi(pin->host, src.X(), 0, 32);
-				return;
-			}
-			if (off == 4 && reg.Is32Bits())
-			{
-				armAsm->Bfi(pin->host, src.X(), 32, 32);
-				return;
-			}
-		}
-		// Odd store shape (vector reg / sub-word): reload the mirror from the
-		// just-written canonical memory.
 		armAsm->Ldr(pin->host, armCpuRegMem(&cpuRegs.GPR.r[pin->gpr].UD[0]));
-	}
 }
 
 #ifdef PCSX2_DEVBUILD
