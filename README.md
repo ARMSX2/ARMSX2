@@ -36,6 +36,10 @@ ARMSX2 targets ARM64 across desktop (macOS, Windows, Linux) and mobile (Android,
 
 Please note that a BIOS dump from a legitimately-owned PS2 console is required to use the emulator. See [Dumping your BIOS](https://armsx2.net/docs/dumping-bios) and [Importing your BIOS](https://armsx2.net/docs/importing-bios).
 
+## PINE
+
+The [PINE wire protocol](PINE.md) describes how to connect a client, send ordinary commands and use the optional debugger for inspection, stepping and checkpoint replay.
+
 ## Building
 
 Check out our [github actions](https://github.com/ARMSX2/ARMSX2/actions/workflows/build-all.yml) for the latest build recipe
