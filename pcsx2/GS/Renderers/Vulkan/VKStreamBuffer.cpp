@@ -16,34 +16,6 @@
 
 VKStreamBuffer::VKStreamBuffer() = default;
 
-VKStreamBuffer::VKStreamBuffer(VKStreamBuffer&& move)
-	: m_size(move.m_size)
-	, m_max_size(move.m_max_size)
-	, m_current_offset(move.m_current_offset)
-	, m_current_space(move.m_current_space)
-	, m_current_gpu_position(move.m_current_gpu_position)
-	, m_usage(move.m_usage)
-	, m_name(move.m_name)
-	, m_allocation(move.m_allocation)
-	, m_buffer(move.m_buffer)
-	, m_host_pointer(move.m_host_pointer)
-	, m_tracked_fences(std::move(move.m_tracked_fences))
-	, m_non_coherent(move.m_non_coherent)
-	, m_pending_flush(move.m_pending_flush)
-{
-	move.m_size = 0;
-	move.m_max_size = 0;
-	move.m_current_offset = 0;
-	move.m_current_space = 0;
-	move.m_current_gpu_position = 0;
-	move.m_allocation = VK_NULL_HANDLE;
-	move.m_buffer = VK_NULL_HANDLE;
-	move.m_host_pointer = nullptr;
-	move.m_non_coherent = false;
-	move.m_pending_flush.Reset();
-	Registry().Replace(&move, this);
-}
-
 GSStreamRingRegistry<VKStreamBuffer>& VKStreamBuffer::Registry()
 {
 	static GSStreamRingRegistry<VKStreamBuffer> rings;
@@ -59,28 +31,6 @@ VKStreamBuffer::~VKStreamBuffer()
 {
 	if (IsValid())
 		Destroy(true);
-}
-
-VKStreamBuffer& VKStreamBuffer::operator=(VKStreamBuffer&& move)
-{
-	if (IsValid())
-		Destroy(true);
-
-	std::swap(m_size, move.m_size);
-	std::swap(m_max_size, move.m_max_size);
-	std::swap(m_usage, move.m_usage);
-	std::swap(m_name, move.m_name);
-	std::swap(m_current_offset, move.m_current_offset);
-	std::swap(m_current_space, move.m_current_space);
-	std::swap(m_current_gpu_position, move.m_current_gpu_position);
-	std::swap(m_buffer, move.m_buffer);
-	std::swap(m_host_pointer, move.m_host_pointer);
-	std::swap(m_tracked_fences, move.m_tracked_fences);
-	std::swap(m_non_coherent, move.m_non_coherent);
-	std::swap(m_pending_flush, move.m_pending_flush);
-	Registry().Swap(this, &move);
-
-	return *this;
 }
 
 bool VKStreamBuffer::Create(VkBufferUsageFlags usage, u32 size, const char* name, u32 max_size)

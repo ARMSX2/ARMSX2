@@ -8,7 +8,7 @@
 #include <vector>
 
 /// The stream rings that exist, so the device can clean every one before a submit without a hand-written list. A
-/// ring joins when it is created and leaves when it is destroyed; a move tells the registry where the ring now is.
+/// ring joins when it is created and leaves when it is destroyed, and stays at one address in between.
 /// Owned by the thread that records commands (one registry per device). A handful of rings: a vector.
 template <typename Ring>
 class GSStreamRingRegistry
@@ -27,25 +27,6 @@ public:
 		const auto it = std::find(m_rings.begin(), m_rings.end(), ring);
 		if (it != m_rings.end())
 			m_rings.erase(it);
-	}
-
-	/// A ring was move-constructed from `from` into `to`: `from` no longer holds a buffer.
-	void Replace(Ring* from, Ring* to)
-	{
-		const auto it = std::find(m_rings.begin(), m_rings.end(), from);
-		if (it != m_rings.end())
-			*it = to;
-	}
-
-	/// Two rings exchanged their buffers (move assignment): each registered address now names the other's buffer.
-	void Swap(Ring* a, Ring* b)
-	{
-		const auto ia = std::find(m_rings.begin(), m_rings.end(), a);
-		const auto ib = std::find(m_rings.begin(), m_rings.end(), b);
-		if (ia != m_rings.end() && ib == m_rings.end())
-			*ia = b;
-		else if (ib != m_rings.end() && ia == m_rings.end())
-			*ib = a;
 	}
 
 	template <typename F>
