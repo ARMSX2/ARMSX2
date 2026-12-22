@@ -17,6 +17,7 @@
 #include "common/ScopedGuard.h"
 #include "common/StringUtil.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -33,6 +34,8 @@
 
 #ifndef _WIN32
 #include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -166,7 +169,8 @@ static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
 
 static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out, s64 expected_size)
 {
-	auto fin = FileSystem::OpenManagedCFile(file_in, "rb");
+	// Shared, because OpenRawCard() holds the raw card open for writing during this.
+	auto fin = FileSystem::OpenManagedSharedCFile(file_in, "rb", FileSystem::FileShareMode::DenyNone);
 	if (!fin)
 		return false;
 
@@ -174,7 +178,11 @@ static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out, s64 exp
 	if (size != expected_size || size <= 0 || size % 528 != 0)
 		return false;
 
+	// A .part file that is already there is from a conversion that did not finish. The raw card it was
+	// made from still exists, so it holds nothing of value.
 	const std::string part = std::string(file_out) + ".part";
+	if (FileSystem::FileExists(part.c_str()))
+		FileSystem::DeleteFilePath(part.c_str());
 	auto fout = OpenNewCardFile(part.c_str());
 	if (!fout)
 		return false;
@@ -201,6 +209,50 @@ static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out, s64 exp
 
 	cleanup.Cancel();
 	return true;
+}
+
+// Opens a raw card to play from, or returns null if another slot or another emulator is playing from it.
+// Windows refuses the second open by itself. Elsewhere a lock says so; it goes away with the process,
+// so the raw card of a session that was killed is not locked.
+static FileSystem::ManagedCFilePtr OpenRawCardFile(const std::string& raw)
+{
+	FileSystem::ManagedCFilePtr file(FileSystem::OpenSharedCFile(raw.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite));
+#ifndef _WIN32
+	// A stream of the host's own file system has no descriptor, and some file systems have no locks.
+	if (const int fd = file ? fileno(file.get()) : -1; fd >= 0)
+	{
+		if (flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
+			return {};
+		// A program started from here must not keep the lock after the emulator is gone.
+		fcntl(fd, F_SETFD, FD_CLOEXEC);
+	}
+#endif
+	return file;
+}
+
+// Whether every page a raw card holds is the same as in its card. The raw card may stop early, as it
+// does when the emulator is killed while making it.
+static bool RawCardMatches(std::FILE* raw, const std::string& card)
+{
+	auto fp = FileSystem::OpenManagedCFile(card.c_str(), "rb");
+	if (!fp || FileSystem::FSeek64(raw, 0, SEEK_SET) != 0)
+		return false;
+
+	u8 raw_page[528];
+	u8 card_page[512];
+	while (const size_t read = std::fread(raw_page, 1, sizeof(raw_page), raw))
+	{
+		const size_t size = std::min(read, sizeof(card_page));
+		if (std::fread(card_page, size, 1, fp.get()) != 1 || std::memcmp(raw_page, card_page, size) != 0)
+			return false;
+	}
+	return !std::ferror(raw);
+}
+
+static bool BackUpCard(const std::string& card)
+{
+	return MemcardBackup::Store(std::string(Path::GetDirectory(card)), MemcardBackup::Store::ForDataRoot().BackupsDir())
+		.BackUpBeforeReplacing(std::string(Path::GetFileName(card)));
 }
 
 // Soul Calibur II's arcade Conquest card (SC2MAKER's format), told by its header. Rebuilding its
@@ -233,6 +285,9 @@ protected:
 	// Calibur II's arcade Conquest card (IsConquestCard), whose pages the game writes over unerased.
 	// At m_chkaddr our checksum would land in that card's own pages.
 	bool m_overwrite[8] = {};
+	// The mounted raw card is from an earlier session and could not be written back into its card when
+	// it was opened. Close() backs that card up before it tries again.
+	bool m_back_up_first[8] = {};
 	u32 m_chkaddr = 0;
 
 public:
@@ -255,6 +310,7 @@ public:
 	u64 GetCRC(uint slot);
 
 protected:
+	std::FILE* OpenRawCard(int slot, const std::string& card);
 	bool Seek(std::FILE* f, u32 adr);
 	bool Create(const char* mcdFile, uint sizeInMB);
 };
@@ -366,17 +422,7 @@ void FileMemoryCard::Open()
 
 		if (fname.ends_with(".bin") || fname.ends_with(".mc2"))
 		{
-			std::string newname(fname + "x");
-			if (!ConvertNoECCtoRAW(fname.c_str(), newname.c_str()))
-			{
-				Console.Error("Could not convert memory card %s to %s", fname.c_str(), newname.c_str());
-				continue;
-			}
-
-			// store the original filename
-			m_file[slot] = FileSystem::OpenSharedCFile(newname.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite);
-			if (!m_file[slot])
-				FileSystem::DeleteFilePath(newname.c_str());
+			m_file[slot] = OpenRawCard(slot, fname);
 		}
 		else
 		{
@@ -413,6 +459,93 @@ void FileMemoryCard::Open()
 			}
 		}
 	}
+}
+
+// Opens the raw card that is played from in place of a .bin or .mc2 card. It is made from the card,
+// except when the last session was killed before Close(): then its raw card is still there, and may be
+// the only place that session's saves are.
+std::FILE* FileMemoryCard::OpenRawCard(int slot, const std::string& card)
+{
+	m_back_up_first[slot] = false;
+
+	const std::string raw(card + 'x');
+	const std::string name(Path::GetFileName(card));
+	const s64 card_size = FileSystem::GetPathFileSize(card.c_str());
+	if (card_size <= 0 || card_size % 512 != 0)
+	{
+		Console.Error("Could not convert memory card %s: it is %lld bytes long", card.c_str(), static_cast<long long>(card_size));
+		return nullptr;
+	}
+
+	if (FileSystem::FileExists(raw.c_str()))
+	{
+		auto file = OpenRawCardFile(raw);
+		if (!file)
+			return nullptr;
+
+		const s64 raw_size = FileSystem::FSize64(file.get());
+		const bool whole = raw_size == card_size / 512 * 528;
+		const bool matches = RawCardMatches(file.get(), card);
+		if (whole && matches)
+			return file.release();
+
+		// A card changed after the last write to the raw card was put there by the player. An
+		// unformatted raw card in place of a formatted card is damage.
+		if (whole && FileSystem::GetFileTimestamp(card.c_str()) <= FileSystem::GetFileTimestamp(raw.c_str()) &&
+			(FileMcd_IsMemoryCardFormatted(file.get()) || !FileMcd_IsMemoryCardFormatted(card)))
+		{
+			// The raw card stays until Close(), so nothing is lost if this fails at any point.
+			m_back_up_first[slot] = !BackUpCard(card) || !ConvertRAWtoNoECC(raw.c_str(), card.c_str(), raw_size);
+			if (m_back_up_first[slot])
+			{
+				Console.Error("Memory card %s was not closed. Using its raw card %s, which could not be written back", card.c_str(), raw.c_str());
+				Host::AddIconOSDMessage(fmt::format("MemoryCardRecovery{}", slot), ICON_PF_MEMORY_CARD,
+					fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card '{}' has saves from a session that was cut short. They are in use, "
+														   "but could not be written into the card. Check the free storage space."),
+						name),
+					Host::OSD_WARNING_DURATION);
+			}
+			else
+			{
+				Console.Warning("Memory card %s was not closed. Its saves were recovered from %s", card.c_str(), raw.c_str());
+				Host::AddIconOSDMessage(fmt::format("MemoryCardRecovery{}", slot), ICON_PF_MEMORY_CARD,
+					fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card '{}': recovered the saves of a session that was cut short. "
+														   "The card as it was before is in the memory card backups."),
+						name),
+					Host::OSD_INFO_DURATION);
+			}
+			return file.release();
+		}
+
+		file.reset();
+		if (matches)
+		{
+			if (!FileSystem::DeleteFilePath(raw.c_str()))
+				return nullptr;
+		}
+		else
+		{
+			// Named as a card of its own, so that it can be chosen in the memory card settings.
+			std::string aside;
+			for (int n = 1; aside.empty() || FileSystem::FileExists(aside.c_str()); n++)
+				aside = fmt::format("{}.leftover{}.ps2", card, n);
+			if (!FileSystem::RenamePath(raw.c_str(), aside.c_str()))
+				return nullptr;
+			Console.Warning("Raw memory card %s does not belong to %s as it is now. Kept as %s", raw.c_str(), card.c_str(), aside.c_str());
+			Host::AddIconOSDMessage(fmt::format("MemoryCardRecovery{}", slot), ICON_PF_MEMORY_CARD,
+				fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card '{}' is not the one a session that was cut short had in use. "
+													   "That session's card was kept as '{}'."),
+					name, Path::GetFileName(aside)),
+				Host::OSD_WARNING_DURATION);
+		}
+	}
+
+	if (!ConvertNoECCtoRAW(card.c_str(), raw.c_str()))
+	{
+		Console.Error("Could not convert memory card %s to %s", card.c_str(), raw.c_str());
+		return nullptr;
+	}
+	return OpenRawCardFile(raw).release();
 }
 
 // Write everything still buffered for every open card out to the host file system, without
@@ -455,7 +588,8 @@ void FileMemoryCard::Close()
 		if (m_filenames[slot].ends_with(".bin") || m_filenames[slot].ends_with(".mc2"))
 		{
 			const std::string name_in(m_filenames[slot] + 'x');
-			if (write_ok && close_ok && ConvertRAWtoNoECC(name_in.c_str(), m_filenames[slot].c_str(), m_fileSize[slot]))
+			if (write_ok && close_ok && (!m_back_up_first[slot] || BackUpCard(m_filenames[slot])) &&
+				ConvertRAWtoNoECC(name_in.c_str(), m_filenames[slot].c_str(), m_fileSize[slot]))
 				FileSystem::DeleteFilePath(name_in.c_str());
 			else
 				Console.Error("Could not update memory card %s. Kept raw card %s", m_filenames[slot].c_str(), name_in.c_str());

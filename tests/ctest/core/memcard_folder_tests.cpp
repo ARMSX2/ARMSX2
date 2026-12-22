@@ -5,6 +5,7 @@
 // folder. The tests act as the console's card driver: they write raw pages through Save(), in a
 // chosen order, flush at chosen points, and check what lands in the host files.
 
+#include "SIO/Memcard/MemcardBackup.h"
 #include "SIO/Memcard/MemoryCardFile.h"
 #include "SIO/Memcard/MemoryCardFolder.h"
 
@@ -22,6 +23,12 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifndef _WIN32
+#include <csignal>
+#include <sys/file.h>
+#include <sys/resource.h>
+#endif
 
 namespace
 {
@@ -565,13 +572,19 @@ class FileCardConversion : public testing::Test
 {
 protected:
 	ScopedTempDir dir;
+	const fs::path card = dir.Path() / "card.bin";
+	const fs::path raw = dir.Path() / "card.binx";
+	const fs::path backups = dir.Path() / "data" / "memcard-backups";
 	decltype(EmuConfig.Mcd) slots{};
 	std::string previousDirectory;
+	std::string previousDataRoot;
 
 	void SetUp() override
 	{
 		std::swap(slots, EmuConfig.Mcd);
 		previousDirectory = std::exchange(EmuFolders::MemoryCards, dir.Path().string());
+		previousDataRoot = std::exchange(EmuFolders::DataRoot, (dir.Path() / "data").string());
+		fs::create_directories(dir.Path() / "data");
 		EmuConfig.Mcd[0] = {"card.bin", true, MemoryCardType::File};
 	}
 
@@ -579,7 +592,50 @@ protected:
 	{
 		FileMcd_EmuClose();
 		EmuFolders::MemoryCards = previousDirectory;
+		EmuFolders::DataRoot = previousDataRoot;
 		std::swap(slots, EmuConfig.Mcd);
+	}
+
+	// Leaves the files a killed session leaves: the card as it was, an hour old, and the raw card
+	// with `value` saved over the first page.
+	void SaveThenKill(char value)
+	{
+		const std::string before = ReadHostFile(card);
+		FileMcd_EmuOpen();
+		ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+		const std::string page(512, value);
+		ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512));
+		const std::string left = ReadHostFile(raw);
+		FileMcd_EmuClose();
+		WriteHostFile(card, before);
+		WriteHostFile(raw, left);
+		SetAgeInHours(card, 1);
+	}
+
+	static void SetAgeInHours(const fs::path& path, int hours)
+	{
+		fs::last_write_time(path, fs::file_time_type::clock::now() - std::chrono::hours(hours));
+	}
+
+	static std::string FirstPageOfTheMountedCard()
+	{
+		u8 page[512] = {};
+		EXPECT_TRUE(FileMcd_Read(0, 0, page, 0, sizeof(page)));
+		return PageString(page);
+	}
+
+	// The contents of the raw cards that were moved out of the way, in the order that happened.
+	std::vector<std::string> KeptAside() const
+	{
+		std::vector<std::string> contents;
+		for (int n = 1; fs::exists(dir.Path() / ("card.bin.leftover" + std::to_string(n) + ".ps2")); n++)
+			contents.push_back(ReadHostFile(dir.Path() / ("card.bin.leftover" + std::to_string(n) + ".ps2")));
+		return contents;
+	}
+
+	std::vector<MemcardBackup::Snapshot> Backups() const
+	{
+		return MemcardBackup::Store(dir.Path().string(), backups.string()).List("card.bin");
 	}
 };
 
@@ -604,17 +660,177 @@ TEST_F(FileCardConversion, GeneratesParityAndPreservesBothPages)
 	EXPECT_FALSE(fs::exists(dir.Path() / "card.binx"));
 }
 
-TEST_F(FileCardConversion, PreservesExistingRawFileOnOpen)
+TEST_F(FileCardConversion, SavesOfAKilledSessionComeBack)
 {
-	for (const size_t size : {1024u, 1025u})
+	const std::string before(1024, '\xff');
+	const std::string saved = std::string(512, 'S') + std::string(512, '\xff');
+	WriteHostFile(card, before);
+	SaveThenKill('S');
+
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_EQ(FirstPageOfTheMountedCard(), std::string(512, 'S'));
+	EXPECT_EQ(ReadHostFile(card), saved);
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), saved);
+	EXPECT_FALSE(fs::exists(raw));
+	EXPECT_TRUE(KeptAside().empty());
+
+	// The card it replaced can be put back.
+	const auto kept = Backups();
+	ASSERT_EQ(kept.size(), 1u);
+	EXPECT_TRUE(MemcardBackup::Store(dir.Path().string(), backups.string()).Restore(kept[0]).ok);
+	EXPECT_EQ(ReadHostFile(card), before);
+}
+
+TEST_F(FileCardConversion, SessionsKilledOneAfterTheOtherLoseNothing)
+{
+	WriteHostFile(card, std::string(1024, '\xff'));
+	for (const char value : {'\x7f', '\x3f', '\x1f'})
 	{
-		WriteHostFile(dir.Path() / "card.bin", std::string(size, 'x'));
-		WriteHostFile(dir.Path() / "card.binx", "unsaved data");
+		SaveThenKill(value);
 		FileMcd_EmuOpen();
-		EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+		ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+		EXPECT_EQ(FirstPageOfTheMountedCard(), std::string(512, value));
 		FileMcd_EmuClose();
-		EXPECT_EQ(ReadHostFile(dir.Path() / "card.binx"), "unsaved data");
 	}
+	EXPECT_EQ(ReadHostFile(card), std::string(512, '\x1f') + std::string(512, '\xff'));
+	EXPECT_EQ(Backups().size(), 3u);
+}
+
+TEST_F(FileCardConversion, RawCardWithNothingNewIsUsedAsItIs)
+{
+	const std::string data(1024, 'x');
+	WriteHostFile(card, data);
+	FileMcd_EmuOpen();
+	const std::string whole = ReadHostFile(raw);
+	FileMcd_EmuClose();
+
+	// The short ones are what an interrupted expansion leaves.
+	for (const size_t size : {size_t(0), size_t(100), size_t(528), size_t(700), whole.size()})
+	{
+		WriteHostFile(raw, whole.substr(0, size));
+		SetAgeInHours(raw, 1);
+		FileMcd_EmuOpen();
+		EXPECT_TRUE(FileMcd_IsPresent(0, 0)) << size;
+		EXPECT_EQ(ReadHostFile(raw), whole) << size;
+		FileMcd_EmuClose();
+		EXPECT_EQ(ReadHostFile(card), data) << size;
+		EXPECT_FALSE(fs::exists(raw)) << size;
+	}
+	EXPECT_TRUE(KeptAside().empty());
+	EXPECT_TRUE(Backups().empty());
+}
+
+TEST_F(FileCardConversion, RawCardOfAnotherSizeIsKeptAside)
+{
+	const std::string data(1024, 'x');
+	WriteHostFile(card, data);
+	const std::vector<std::string> leftovers = {"unsaved data", std::string(3 * 528, 'y'), std::string(2 * 528 - 1, 'z')};
+	for (const std::string& leftover : leftovers)
+	{
+		WriteHostFile(raw, leftover);
+		SetAgeInHours(card, 1);
+		FileMcd_EmuOpen();
+		EXPECT_TRUE(FileMcd_IsPresent(0, 0));
+		EXPECT_EQ(FirstPageOfTheMountedCard(), std::string(512, 'x'));
+		FileMcd_EmuClose();
+		EXPECT_EQ(ReadHostFile(card), data);
+	}
+	EXPECT_EQ(KeptAside(), leftovers);
+}
+
+TEST_F(FileCardConversion, RawCardOlderThanTheCardIsKeptAside)
+{
+	WriteHostFile(card, std::string(1024, '\xff'));
+	SaveThenKill('S');
+	const std::string left = ReadHostFile(raw);
+	const std::string replacement(1024, 'r');
+	WriteHostFile(card, replacement);
+	SetAgeInHours(raw, 1);
+
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_EQ(FirstPageOfTheMountedCard(), std::string(512, 'r'));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), replacement);
+	EXPECT_EQ(KeptAside(), std::vector<std::string>{left});
+}
+
+TEST_F(FileCardConversion, UnformattedRawCardDoesNotReplaceAFormattedCard)
+{
+	std::string data(1024, '\xff');
+	data.replace(0, 28, "Sony PS2 Memory Card Format ");
+	WriteHostFile(card, data);
+	const std::string blank(2 * 528, '\0');
+	WriteHostFile(raw, blank);
+	SetAgeInHours(card, 1);
+
+	FileMcd_EmuOpen();
+	EXPECT_TRUE(FileMcd_IsPresent(0, 0));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), data);
+	EXPECT_EQ(KeptAside(), std::vector<std::string>{blank});
+}
+
+TEST_F(FileCardConversion, RawCardStaysWhenTheCardItselfCannotBeExpanded)
+{
+	WriteHostFile(card, std::string(1025, 'x'));
+	WriteHostFile(raw, "unsaved data");
+	FileMcd_EmuOpen();
+	EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(raw), "unsaved data");
+	EXPECT_EQ(ReadHostFile(card), std::string(1025, 'x'));
+}
+
+TEST_F(FileCardConversion, SavesOfAKilledSessionAreUsedEvenIfTheyCannotBeWrittenBack)
+{
+	const std::string before(1024, '\xff');
+	const std::string saved = std::string(512, 'S') + std::string(512, '\xff');
+	// First the conversion cannot write, then the backup cannot.
+	for (const fs::path& blocked : {fs::path(dir.Path() / "card.bin.part"), backups})
+	{
+		WriteHostFile(card, before);
+		SaveThenKill('S');
+		fs::remove_all(backups);
+		if (blocked == backups)
+			WriteHostFile(blocked, "a file where the folder should be");
+		else
+			WriteHostFile(blocked / "file", "a folder where the file should be");
+
+		FileMcd_EmuOpen();
+		ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+		EXPECT_EQ(FirstPageOfTheMountedCard(), std::string(512, 'S'));
+		EXPECT_EQ(ReadHostFile(card), before);
+		FileMcd_EmuClose();
+		EXPECT_EQ(ReadHostFile(card), before);
+		EXPECT_TRUE(fs::exists(raw));
+
+		fs::remove_all(blocked);
+		FileMcd_EmuOpen();
+		ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+		EXPECT_EQ(ReadHostFile(card), saved);
+		FileMcd_EmuClose();
+		EXPECT_EQ(ReadHostFile(card), saved);
+		EXPECT_FALSE(fs::exists(raw));
+		EXPECT_EQ(Backups().size(), 1u);
+	}
+	EXPECT_TRUE(KeptAside().empty());
+}
+
+TEST_F(FileCardConversion, SameCardInTwoSlotsIsMountedOnce)
+{
+	WriteHostFile(card, std::string(1024, '\xff'));
+	EmuConfig.Mcd[1] = EmuConfig.Mcd[0];
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_FALSE(FileMcd_IsPresent(1, 0));
+	const std::string page(512, 'S');
+	ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), page + std::string(512, '\xff'));
+	EXPECT_FALSE(fs::exists(raw));
 }
 
 TEST_F(FileCardConversion, RejectsPartialPageWithoutTruncatingSource)
@@ -630,17 +846,81 @@ TEST_F(FileCardConversion, RejectsPartialPageWithoutTruncatingSource)
 TEST_F(FileCardConversion, PreservesBothCardsWhenWritebackCannotStart)
 {
 	const std::string data(1024, 'x');
-	WriteHostFile(dir.Path() / "card.bin", data);
+	WriteHostFile(card, data);
 	FileMcd_EmuOpen();
 	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
-	WriteHostFile(dir.Path() / "card.bin.part", "existing file");
+	WriteHostFile(dir.Path() / "card.bin.part" / "file", "a folder where the file should be");
 	FileMcd_EmuClose();
-	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin"), data);
-	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin.part"), "existing file");
-	EXPECT_TRUE(fs::exists(dir.Path() / "card.binx"));
+	EXPECT_EQ(ReadHostFile(card), data);
+	EXPECT_TRUE(fs::exists(raw));
+}
+
+TEST_F(FileCardConversion, UnfinishedWritebackDoesNotStopTheNextOne)
+{
+	WriteHostFile(card, std::string(1024, '\xff'));
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	const std::string page(512, 'S');
+	ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512));
+	WriteHostFile(dir.Path() / "card.bin.part", "half a card");
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), page + std::string(512, '\xff'));
+	EXPECT_FALSE(fs::exists(dir.Path() / "card.bin.part"));
+	EXPECT_FALSE(fs::exists(raw));
 }
 
 #ifndef _WIN32
+TEST_F(FileCardConversion, RawCardAnotherEmulatorHasOpenIsLeftAlone)
+{
+	const std::string before(1024, '\xff');
+	WriteHostFile(card, before);
+	SaveThenKill('S');
+	const std::string left = ReadHostFile(raw);
+	std::FILE* const other = std::fopen(raw.c_str(), "r+b");
+	ASSERT_NE(other, nullptr);
+	ASSERT_EQ(flock(fileno(other), LOCK_EX | LOCK_NB), 0);
+
+	FileMcd_EmuOpen();
+	EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), before);
+	EXPECT_EQ(ReadHostFile(raw), left);
+	EXPECT_TRUE(KeptAside().empty());
+
+	std::fclose(other);
+	FileMcd_EmuOpen();
+	EXPECT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_EQ(FirstPageOfTheMountedCard(), std::string(512, 'S'));
+}
+
+TEST_F(FileCardConversion, WritebackThatStopsHalfWayLosesNothing)
+{
+	constexpr size_t SIZE = 8 * 1024 * 1024;
+	const std::string before(SIZE, '\xff');
+	WriteHostFile(card, before);
+	SaveThenKill('S');
+
+	// No file can grow past half a card.
+	const auto old_handler = std::signal(SIGXFSZ, SIG_IGN);
+	rlimit old_limit;
+	ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &old_limit), 0);
+	rlimit limit = old_limit;
+	limit.rlim_cur = SIZE / 2;
+	ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &limit), 0);
+	FileMcd_EmuOpen();
+	EXPECT_EQ(setrlimit(RLIMIT_FSIZE, &old_limit), 0);
+	std::signal(SIGXFSZ, old_handler);
+
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_EQ(FirstPageOfTheMountedCard(), std::string(512, 'S'));
+	EXPECT_TRUE(ReadHostFile(card) == before);
+	EXPECT_FALSE(fs::exists(dir.Path() / "card.bin.part"));
+	FileMcd_EmuClose();
+	EXPECT_TRUE(ReadHostFile(card) == std::string(512, 'S') + before.substr(512));
+	EXPECT_FALSE(fs::exists(raw));
+	EXPECT_EQ(Backups().size(), 1u);
+}
+
 TEST_F(FileCardConversion, RejectsMissingRawPageWithoutReplacingSource)
 {
 	const std::string data(3 * 512, 'x');
