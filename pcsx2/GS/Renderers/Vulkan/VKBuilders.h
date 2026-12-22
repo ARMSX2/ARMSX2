@@ -77,7 +77,7 @@ namespace Vulkan
 	public:
 		enum : u32
 		{
-			MAX_SHADER_STAGES = 3,
+			MAX_SHADER_STAGES = 2, // vertex and fragment
 			MAX_VERTEX_ATTRIBUTES = 16,
 			MAX_VERTEX_BUFFERS = 8,
 			MAX_ATTACHMENTS = 2,

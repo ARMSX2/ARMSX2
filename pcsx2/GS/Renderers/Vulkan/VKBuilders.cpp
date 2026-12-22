@@ -318,8 +318,6 @@ VkPipeline Vulkan::GraphicsPipelineBuilder::Create(
 void Vulkan::GraphicsPipelineBuilder::SetShaderStage(
 	VkShaderStageFlagBits stage, VkShaderModule module, const char* entry_point)
 {
-	pxAssert(m_ci.stageCount < MAX_SHADER_STAGES);
-
 	u32 index = 0;
 	for (; index < m_ci.stageCount; index++)
 	{
@@ -328,6 +326,7 @@ void Vulkan::GraphicsPipelineBuilder::SetShaderStage(
 	}
 	if (index == m_ci.stageCount)
 	{
+		pxAssert(m_ci.stageCount < MAX_SHADER_STAGES);
 		m_ci.stageCount++;
 		m_ci.pStages = m_shader_stages.data();
 	}
