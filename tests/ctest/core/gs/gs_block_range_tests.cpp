@@ -58,19 +58,21 @@ TEST_F(GSBlockRange, HoldsEveryBlockOfTheRectangle)
 		int outside = 0, loose = 0;
 		for (int i = 0; i < 4000; i++)
 		{
-			const u32 bw = 2 * (1 + static_cast<u32>(rng() % 5));
+			// Narrower than a page now and then, which puts every row of pages in the same memory.
+			const u32 bw = (i % 5 == 0) ? static_cast<u32>(rng() % 2) : 2 * (1 + static_cast<u32>(rng() % 5));
 			// Off a page's edge now and then, as textures are.
 			const u32 bp = 0x800 + static_cast<u32>(rng() % 32) * 32 + ((i % 4 == 0) ? static_cast<u32>(rng() % 32) : 0);
-			const int w = static_cast<int>(bw) * 64;
+			const int w = std::max(static_cast<int>(bw) * 64, 64);
 			const int x = static_cast<int>(rng() % w), y = static_cast<int>(rng() % (pgs.y * 3));
 			const GSVector4i r(x, y, x + 1 + static_cast<int>(rng() % (w - x)), y + 1 + static_cast<int>(rng() % (pgs.y * 2)));
 			const auto [lo, hi] = TrueRange(bp, bw, psm, r);
 			const u32 start = GSLocalMemory::GetStartBlockAddress(bp, bw, psm, r);
 			const u32 end = GSLocalMemory::GetEndBlockAddress(bp, bw, psm, r);
 			outside += start > lo || end < hi;
-			// A corner on a page's own corner is rounded to the whole page, and so is a depth format with its base off a
-			// page. Any other is exact.
-			if (GSLocalMemory::m_psm[psm].depth && (bp & 31))
+			// A corner on a page's own corner is rounded to the whole page, and so are a depth format with its base off a
+			// page and page rows on the same memory. Any other is exact.
+			const bool folded = static_cast<int>(bw) * 64 < pgs.x && (r.y / pgs.y) != ((r.w - 1) / pgs.y);
+			if (folded || (GSLocalMemory::m_psm[psm].depth && (bp & 31)))
 				loose += (start | 31) < lo || (end & ~31u) > hi;
 			else
 				loose += (!OnPageCorner(psm, r.x, r.y) && start < lo) || (!OnPageCorner(psm, r.z, r.w) && end > hi);

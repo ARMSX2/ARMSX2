@@ -665,6 +665,10 @@ public:
 	static bool HasOverlap(u32 src_bp, u32 src_bw, u32 src_psm, GSVector4i src_rect, u32 dst_bp, u32 dst_bw, u32 dst_psm, GSVector4i dst_rect);
 	static u32 IsPageAlignedMasked(u32 psm, const GSVector4i& rc);
 	static bool IsPageAligned(u32 psm, const GSVector4i& rc);
+	/// The first and last block of a rectangle, counting on past the end of memory.
+	static u32 FirstBlockNoWrap(u32 bp, u32 bw, u32 psm, const GSVector4i& rect);
+	static u32 LastBlockNoWrap(u32 bp, u32 bw, u32 psm, const GSVector4i& rect);
+	/// The same, wrapped, with a corner that is on a page's own corner rounded to the whole page.
 	static u32 GetStartBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect);
 	static u32 GetEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect);
 	static u32 GetUnwrappedEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect);

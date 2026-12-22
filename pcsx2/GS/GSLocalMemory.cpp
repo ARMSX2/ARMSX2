@@ -476,40 +476,72 @@ static bool BlocksInReadingOrder(u32 psm)
 	return !GSLocalMemory::m_psm[psm].depth && psm != PSMCT16S;
 }
 
-/// The first or last block of `part`, which lies inside one page and has `corner` as its first pixel, or its last.
-static u32 OutermostBlock(u32 bp, u32 bw, u32 psm, const GSVector4i& part, const GSVector2i& corner, bool last)
+/// In a buffer narrower than a page every row of pages is the same memory. A rectangle that crosses from one row to the
+/// next is made one whole page high, so that its corners are in order again.
+static GSVector4i FoldPageRows(u32 bw, const GSVector2i& pgs, const GSVector4i& rect)
+{
+	if (static_cast<int>(bw * 64) >= pgs.x || ((rect.y ^ (rect.w - 1)) & ~(pgs.y - 1)) == 0)
+		return rect;
+	return GSVector4i(rect.x, 0, rect.z, pgs.y);
+}
+
+/// The first or last block of `part`, which lies inside one page. Not wrapped at the end of memory.
+static u32 OutermostBlock(u32 bp, u32 bw, u32 psm, const GSVector4i& part, bool last)
 {
 	const GSLocalMemory::psm_t& p = GSLocalMemory::m_psm[psm];
+	const GSOffset off(p.info, bp, bw, psm);
 	const bool base_on_page = (bp & (GS_BLOCKS_PER_PAGE - 1)) == 0;
-
 	if (psm != PSMCT16S && psm != PSMZ16S && base_on_page)
 	{
-		// A depth buffer. The right half of the page comes before the left, and the lower half before the upper.
-		const int half_x = (corner.x & ~(p.pgs.x - 1)) + p.pgs.x / 2;
-		const int half_y = (corner.y & ~(p.pgs.y - 1)) + p.pgs.y / 2;
+		// A depth buffer. The right half of the page comes before the left, and the lower half before the upper. This runs
+		// for each target on each draw, and the search below is far too slow for that.
+		const int half_x = (part.x & ~(p.pgs.x - 1)) + p.pgs.x / 2;
+		const int half_y = (part.y & ~(p.pgs.y - 1)) + p.pgs.y / 2;
 		const bool split_x = part.x < half_x && part.z > half_x;
 		const bool split_y = part.y < half_y && part.w > half_y;
-		return p.info.bn(split_x ? half_x - last : corner.x, split_y ? half_y - last : corner.y, bp, bw);
+		return last ? off.bnNoWrap((split_x ? half_x : part.z) - 1, (split_y ? half_y : part.w) - 1) :
+			off.bnNoWrap(split_x ? half_x : part.x, split_y ? half_y : part.y);
 	}
 
-	const u32 from = p.info.bn(corner.x, corner.y, bp, bw);
-	int best = 0;
-	for (int y = part.y & ~(p.bs.y - 1); y < part.w; y += p.bs.y)
+	const int right = (part.z + p.bs.x - 1) / p.bs.x;
+	const int bottom = (part.w + p.bs.y - 1) / p.bs.y;
+	GSOffset::BNHelper bn = off.bnMulti(part.x, part.y);
+	u32 best = bn.valueNoWrap();
+	for (; bn.blkY() < bottom; bn.nextBlockY())
 	{
-		for (int x = part.x & ~(p.bs.x - 1); x < part.z; x += p.bs.x)
-		{
-			// The distance as a signed 14-bit number, as the page can run past the end of memory.
-			const int d = static_cast<int>((p.info.bn(x, y, bp, bw) - from) << 18) >> 18;
-			best = last ? std::max(best, d) : std::min(best, d);
-		}
+		for (; bn.blkX() < right; bn.nextBlockX())
+			best = last ? std::max(best, bn.valueNoWrap()) : std::min(best, bn.valueNoWrap());
 	}
-	const u32 result = (from + best) & (GS_MAX_BLOCKS - 1);
 	if (!p.depth || base_on_page)
-		return result;
+		return best;
 
 	// With the base off a page, the halves are swapped in the pages of memory and not in those of the rectangle, and
 	// the next page of the rectangle can hold the outermost block. It is in the same page of memory.
-	return last ? (result | (GS_BLOCKS_PER_PAGE - 1)) : (result & ~(GS_BLOCKS_PER_PAGE - 1));
+	return last ? (best | (GS_BLOCKS_PER_PAGE - 1)) : (best & ~(GS_BLOCKS_PER_PAGE - 1));
+}
+
+u32 GSLocalMemory::FirstBlockNoWrap(u32 bp, u32 bw, u32 psm, const GSVector4i& r)
+{
+	const GSVector2i& pgs = m_psm[psm].pgs;
+	const GSVector4i rect = FoldPageRows(bw, pgs, r);
+	if (BlocksInReadingOrder(psm))
+		return GSOffset(m_psm[psm].info, bp, bw, psm).bnNoWrap(rect.x, rect.y);
+
+	// It is in the page of the top left corner.
+	const GSVector4i part(rect.x, rect.y, std::min(rect.z, (rect.x | (pgs.x - 1)) + 1), std::min(rect.w, (rect.y | (pgs.y - 1)) + 1));
+	return OutermostBlock(bp, bw, psm, part, false);
+}
+
+u32 GSLocalMemory::LastBlockNoWrap(u32 bp, u32 bw, u32 psm, const GSVector4i& r)
+{
+	const GSVector2i& pgs = m_psm[psm].pgs;
+	const GSVector4i rect = FoldPageRows(bw, pgs, r);
+	if (BlocksInReadingOrder(psm))
+		return GSOffset(m_psm[psm].info, bp, bw, psm).bnNoWrap(rect.z - 1, rect.w - 1);
+
+	// It is in the page of the bottom right corner.
+	const GSVector4i part(std::max(rect.x, (rect.z - 1) & ~(pgs.x - 1)), std::max(rect.y, (rect.w - 1) & ~(pgs.y - 1)), rect.z, rect.w);
+	return OutermostBlock(bp, bw, psm, part, true);
 }
 
 u32 GSLocalMemory::GetStartBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)
@@ -520,12 +552,7 @@ u32 GSLocalMemory::GetStartBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect
 	if ((rect.x & (page_size.x - 1)) == 0 && (rect.y & (page_size.y - 1)) == 0)
 		return m_psm[psm].info.bn(rect.x, rect.y, bp, bw) & ~(GS_BLOCKS_PER_PAGE - 1);
 
-	if (BlocksInReadingOrder(psm))
-		return m_psm[psm].info.bn(rect.x, rect.y, bp, bw);
-
-	// The first block is in the page of the top left corner.
-	const GSVector4i part(rect.x, rect.y, std::min(rect.z, (rect.x | (page_size.x - 1)) + 1), std::min(rect.w, (rect.y | (page_size.y - 1)) + 1));
-	return OutermostBlock(bp, bw, psm, part, GSVector2i(rect.x, rect.y), false);
+	return FirstBlockNoWrap(bp, bw, psm, rect) & (GS_MAX_BLOCKS - 1);
 }
 
 u32 GSLocalMemory::GetEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)
@@ -536,12 +563,7 @@ u32 GSLocalMemory::GetEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)
 	if ((rect.z & (page_size.x - 1)) == 0 && (rect.w & (page_size.y - 1)) == 0)
 		return m_psm[psm].info.bn(rect.z - 1, rect.w - 1, bp, bw) | (GS_BLOCKS_PER_PAGE - 1);
 
-	if (BlocksInReadingOrder(psm))
-		return m_psm[psm].info.bn(rect.z - 1, rect.w - 1, bp, bw);
-
-	// The last block is in the page of the bottom right corner.
-	const GSVector4i part(std::max(rect.x, (rect.z - 1) & ~(page_size.x - 1)), std::max(rect.y, (rect.w - 1) & ~(page_size.y - 1)), rect.z, rect.w);
-	return OutermostBlock(bp, bw, psm, part, GSVector2i(rect.z - 1, rect.w - 1), true);
+	return LastBlockNoWrap(bp, bw, psm, rect) & (GS_MAX_BLOCKS - 1);
 }
 
 u32 GSLocalMemory::GetUnwrappedEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)

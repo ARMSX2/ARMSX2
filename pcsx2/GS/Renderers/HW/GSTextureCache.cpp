@@ -1565,6 +1565,8 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 
 		bool found_t = false;
 		bool tex_merge_rt = false;
+		const u32 first_block = GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, block_boundary_rect);
+		const u32 last_block = GSLocalMemory::LastBlockNoWrap(bp, bw, psm, block_boundary_rect);
 		auto& list = m_dst[RenderTarget];
 		for (auto i = list.begin(); i != list.end(); ++i)
 		{
@@ -1572,8 +1574,7 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 			// Make sure it is page aligned, otherwise things get messy with the pixel order (Tomb Raider Legend).
 			if (t->m_used)
 			{
-				//const bool overlaps = t->Inside(bp, bw, psm, block_boundary_rect);
-				const bool overlaps = t->Overlaps(bp, bw, psm, block_boundary_rect);
+				const bool overlaps = CheckOverlap(t->m_TEX0.TBP0, t->UnwrappedEndBlock(), first_block, last_block);
 				// Try to make sure the target has available what we need, be careful of self referencing frames with font in the alpha.
 				// Also is we have already found a target which we had to offset in to by using a region or exact address,
 				// it's probable that's more correct than being inside (Tomb Raider Legends + Project Snowblind)
@@ -3145,7 +3146,11 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 				const bool was_used_last_draw = t->m_last_draw == (GSRendererHW::GetInstance()->s_n - 1);
 				// if it's a shuffle, some games tend to offset back by a page, such as Tomb Raider, for no disernable reason, but it then causes problems.
 				// This can also happen horizontally (Catwoman moves everything one page left with shuffles), but this is too messy to deal with right now.
-				const bool overlaps = t->Overlaps(bp, TEX0.TBW, TEX0.PSM, min_rect) || (is_shuffle && src && GSLocalMemory::m_psm[src->m_TEX0.PSM].bpp == 8 && t->Overlaps(bp, TEX0.TBW, TEX0.PSM, min_rect + GSVector4i(0, 0, 0, s_psm.pgs.y - (min_rect.w & (s_psm.pgs.y - 1)))));
+				// Here too without the pixel the scissor is over by: it is on the page after the target's last row.
+				const bool pixel_over = t->m_valid.z == static_cast<int>(t->m_TEX0.TBW * 64) + 1;
+				const u32 target_end = pixel_over ? GSLocalMemory::GetUnwrappedEndBlockAddress(t->m_TEX0.TBP0, t->m_TEX0.TBW, t->m_TEX0.PSM,
+					GSVector4i(t->m_valid.x, t->m_valid.y, t->m_valid.z - 1, t->m_valid.w)) : t->UnwrappedEndBlock();
+				const bool overlaps = t->OverlapsUpTo(target_end, bp, TEX0.TBW, TEX0.PSM, min_rect) || (is_shuffle && src && GSLocalMemory::m_psm[src->m_TEX0.PSM].bpp == 8 && t->OverlapsUpTo(target_end, bp, TEX0.TBW, TEX0.PSM, min_rect + GSVector4i(0, 0, 0, s_psm.pgs.y - (min_rect.w & (s_psm.pgs.y - 1)))));
 				if (source_match || (no_target_or_newer && is_aligned_ok && width_match && overlaps && (is_shuffle || ds_offset || is_double_buffer || was_used_last_draw)))
 				{
 					// If it overlaps but the target is huge and the Z isn't offset, we need to split the buffer, so let's shrink this one down.
@@ -5771,7 +5776,11 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 	// But this causes rects to be too big, especially in WRC games, I don't think there's any need to align them here.
 	GSVector4i r = rect;
 
-	off.loopPages(rect, [this, &rect, bp, bw, psm, &found](u32 page) {
+	// Found once for every source and target below, as each of them may have to be compared.
+	const u32 first_block = GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, rect);
+	const u32 last_block = GSLocalMemory::LastBlockNoWrap(bp, bw, psm, rect);
+
+	off.loopPages(rect, [this, bp, psm, first_block, last_block, &found](u32 page) {
 		const auto& list = m_src.List(page);
 		for (auto i = list.begin(); i != list.end();)
 		{
@@ -5803,7 +5812,7 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 					b |= bp == s->m_from_target_TEX0.TBP0;
 
 					if (!b)
-						b = s->Overlaps(bp, bw, psm, rect);
+						b = CheckOverlap(s->m_TEX0.TBP0, s->UnwrappedEndBlock(), first_block, last_block);
 
 					if (b)
 					{
@@ -5874,7 +5883,7 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 					}
 				}
 
-				if (t->Overlaps(bp, bw, psm, r))
+				if (CheckOverlap(t->m_TEX0.TBP0, t->UnwrappedEndBlock(), first_block, last_block))
 				{
 					// The blocks of the target's valid area whose memory the write touched.
 					if (!written_built)
@@ -5898,7 +5907,8 @@ void GSTextureCache::InvalidateVideoMemFull(const GSOffset& off, const GSVector4
 			}
 			// This is a situation where it is uploading in to the alpha channel but that is not part of the mask for the target format.
 			// So we need to make sure the alpha is not marked as valid. (Juiced does a shuffle on the Z24 depth, making the alpha valid data).
-			else if (GSUtil::GetChannelMask(psm) == 0x8 && GSUtil::GetChannelMask(t->m_TEX0.PSM) == 0x7 && t->Overlaps(bp, bw, psm, r))
+			else if (GSUtil::GetChannelMask(psm) == 0x8 && GSUtil::GetChannelMask(t->m_TEX0.PSM) == 0x7 &&
+				CheckOverlap(t->m_TEX0.TBP0, t->UnwrappedEndBlock(), first_block, last_block))
 			{
 				t->m_valid_alpha_high &= !(psm == PSMT8H || psm == PSMT4HH);
 				t->m_valid_alpha_low &= !(psm == PSMT8H || psm == PSMT4HL);
@@ -9449,45 +9459,24 @@ GSTextureCache::Surface::~Surface() = default;
 
 bool GSTextureCache::Surface::Inside(u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const
 {
-	// Valid only for color formats.
-	const GSOffset off(GSLocalMemory::m_psm[psm].info, bp, bw, psm);
-	const u32 start_block = off.bnNoWrap(rect.x, rect.y);
-	const u32 end_block = off.bnNoWrap(rect.z - 1, rect.w - 1);
-	return start_block >= m_TEX0.TBP0 && end_block <= UnwrappedEndBlock();
+	return GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, rect) >= m_TEX0.TBP0 &&
+		GSLocalMemory::LastBlockNoWrap(bp, bw, psm, rect) <= UnwrappedEndBlock();
 }
 
 bool GSTextureCache::Surface::OverlapsHelper(u32 start_block0, u32 end_block0, u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const
 {
-	const GSOffset off(GSLocalMemory::m_psm[psm].info, bp, bw, psm);
-
-	// Computing the end block from the bottom-right pixel will not be correct for Z formats,
-	// as the block swizzle is not sequential.
-	u32 end_block = off.bnNoWrap(rect.z - 1, rect.w - 1);
-	u32 start_block = off.bnNoWrap(rect.x, rect.y);
-
-	// So, if the rectangle we're checking is page-aligned, round the block number up to the end of the page.
-	const GSVector2i page_size = GSLocalMemory::m_psm[psm].pgs;
-	if ((rect.z & (page_size.x - 1)) == 0 && (rect.w & (page_size.y - 1)) == 0)
-	{
-		constexpr u32 page_mask = (1 << 5) - 1;
-		end_block = (((end_block + page_mask) & ~page_mask)) - 1;
-	}
-	// Due to block ordering, end can be below start in a page, so if it's within a page, swap them.
-	else if (end_block < start_block && ((start_block - end_block) < (1 << 5)))
-	{
-		std::swap(start_block, end_block);
-	}
-
-	// Wrapping around to the beginning of memory.
-	if (end_block > GS_MAX_BLOCKS && bp < EndBlock() && EndBlock() < m_TEX0.TBP0)
-		bp += GS_MAX_BLOCKS;
-
-	return GSTextureCache::CheckOverlap(start_block0, end_block0, start_block, end_block);
+	return GSTextureCache::CheckOverlap(start_block0, end_block0,
+		GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, rect), GSLocalMemory::LastBlockNoWrap(bp, bw, psm, rect));
 }
 
 bool GSTextureCache::Surface::Overlaps(u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const
 {
-	return OverlapsHelper(m_TEX0.TBP0, UnwrappedEndBlock(), bp, bw, psm, rect);
+	return OverlapsUpTo(UnwrappedEndBlock(), bp, bw, psm, rect);
+}
+
+bool GSTextureCache::Surface::OverlapsUpTo(u32 end_block, u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const
+{
+	return OverlapsHelper(m_TEX0.TBP0, end_block, bp, bw, psm, rect);
 }
 
 // GSTextureCache::Source
@@ -10550,14 +10539,12 @@ GSTextureCache::SurfaceOffset GSTextureCache::ComputeSurfaceOffset(const uint32_
 	if (so.is_valid && !t->m_dirty.empty())
 	{
 		const SurfaceOffsetKeyElem& t_sok = sok.elems[1];
-		const GSLocalMemory::psm_t& t_psm_s = GSLocalMemory::m_psm[t_sok.psm];
-		const u32 so_bp = t_psm_s.info.bn(so.b2a_offset.x, so.b2a_offset.y, t_sok.bp, t_sok.bw);
-		const u32 so_bp_end = t_psm_s.info.bn(so.b2a_offset.z - 1, so.b2a_offset.w - 1, t_sok.bp, t_sok.bw);
+		const u32 so_bp = GSLocalMemory::FirstBlockNoWrap(t_sok.bp, t_sok.bw, t_sok.psm, so.b2a_offset);
+		const u32 so_bp_end = GSLocalMemory::LastBlockNoWrap(t_sok.bp, t_sok.bw, t_sok.psm, so.b2a_offset);
 		for (const auto& dr : t->m_dirty)
 		{
-			const GSLocalMemory::psm_t& dr_psm_s = GSLocalMemory::m_psm[dr.psm];
-			const u32 dr_bp = dr_psm_s.info.bn(dr.r.x, dr.r.y, t_sok.bp, dr.bw);
-			const u32 dr_bp_end = dr_psm_s.info.bn(dr.r.z - 1, dr.r.w - 1, t_sok.bp, dr.bw);
+			const u32 dr_bp = GSLocalMemory::FirstBlockNoWrap(t_sok.bp, dr.bw, dr.psm, dr.r);
+			const u32 dr_bp_end = GSLocalMemory::LastBlockNoWrap(t_sok.bp, dr.bw, dr.psm, dr.r);
 			const bool overlap = GSTextureCache::CheckOverlap(dr_bp, dr_bp_end, so_bp, so_bp_end);
 			if (overlap)
 			{

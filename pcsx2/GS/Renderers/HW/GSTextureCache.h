@@ -299,6 +299,8 @@ public:
 
 		bool Inside(u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const;
 		bool Overlaps(u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const;
+		/// The same with another last block than the surface's own.
+		bool OverlapsUpTo(u32 end_block, u32 bp, u32 bw, u32 psm, const GSVector4i& rect) const;
 	};
 
 	struct PaletteKey

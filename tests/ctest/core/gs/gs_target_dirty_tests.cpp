@@ -542,6 +542,141 @@ TEST_F(GSTargetDirtyCache, RetiresExactlyWhenTheWritesCoverIt)
 	EXPECT_GT(kept_cases, 20);
 }
 
+// Overlaps and Inside, against the blocks of the rectangle looked at one by one: every format, bases on and off pages,
+// targets that end inside a page, and ranges that run past the end of memory.
+TEST_F(GSTargetDirtyCache, OverlapsAndInsideSeeEveryBlockOfTheRectangle)
+{
+	BringUp();
+	std::mt19937 rng(37);
+	const u32 formats[] = {PSMCT32, PSMCT24, PSMCT16, PSMCT16S, PSMT8, PSMT4, PSMT8H, PSMZ32, PSMZ24, PSMZ16, PSMZ16S};
+	for (const u32 psm : formats)
+	{
+		const GSLocalMemory::psm_t& p = GSLocalMemory::m_psm[psm];
+		int missed = 0, false_overlap = 0, false_inside = 0, missed_inside = 0, overlapping = 0, inside = 0;
+		for (int i = 0; i < 4000; i++)
+		{
+			GIFRegTEX0 tex0 = {};
+			tex0.TBP0 = ((i % 4 == 0) ? 0x3f80 : 0x1000) + static_cast<u32>(rng() % 64);
+			tex0.TBW = 4;
+			tex0.PSM = PSMCT32;
+			GSTextureCache::Target t(tex0, GSTextureCache::RenderTarget, GSVector2i(64, 64), 1.0f, nullptr);
+			t.SetEndBlock((tex0.TBP0 + static_cast<u32>(rng() % 160)) % GS_MAX_BLOCKS);
+			const u32 first = tex0.TBP0, last = t.UnwrappedEndBlock();
+
+			// Narrower than a page now and then, which puts every row of pages in the same memory.
+			const u32 bw = (i % 5 == 0) ? static_cast<u32>(rng() % 2) : 2 * (1 + static_cast<u32>(rng() % 2));
+			const int w = std::max<int>(bw * 64, 64);
+			const u32 bp = (first & ~31u) + static_cast<u32>(rng() % 3) * 32 + ((i % 3 == 0) ? static_cast<u32>(rng() % 32) : 0);
+			const int x = static_cast<int>(rng() % w), y = static_cast<int>(rng() % p.pgs.y);
+			const GSVector4i r(x, y, x + 1 + static_cast<int>(rng() % (w - x)), y + 1 + static_cast<int>(rng() % p.pgs.y));
+
+			const GSOffset off(p.info, bp, bw, psm);
+			u32 lo = ~0u, hi = 0;
+			bool any = false;
+			for (int by = r.y & ~(p.bs.y - 1); by < r.w; by += p.bs.y)
+			{
+				for (int bx = r.x & ~(p.bs.x - 1); bx < r.z; bx += p.bs.x)
+				{
+					const u32 b = off.bnNoWrap(bx, by);
+					lo = std::min(lo, b);
+					hi = std::max(hi, b);
+					any |= b >= first && b <= last;
+				}
+			}
+			const bool all = lo >= first && hi <= last;
+			const bool ranges_meet = lo <= last && hi >= first;
+			// A depth format with its base off a page is rounded to whole pages, and so are page rows on the same memory.
+			const bool exact = (!p.depth || (bp & 31) == 0) && (static_cast<int>(bw * 64) >= p.pgs.x || r.w <= p.pgs.y);
+
+			const bool overlaps = t.Overlaps(bp, bw, psm, r), is_inside = t.Inside(bp, bw, psm, r);
+			missed += any && !overlaps;
+			false_overlap += exact && overlaps && !ranges_meet;
+			false_inside += is_inside && !all;
+			missed_inside += exact && all && !is_inside;
+			overlapping += any;
+			inside += all;
+		}
+		EXPECT_EQ(missed, 0) << GSUtil::GetPSMName(psm) << ": shares a block with the target and Overlaps says no";
+		EXPECT_EQ(false_overlap, 0) << GSUtil::GetPSMName(psm) << ": Overlaps says yes and the ranges do not meet";
+		EXPECT_EQ(false_inside, 0) << GSUtil::GetPSMName(psm) << ": Inside says yes with a block outside the target";
+		EXPECT_EQ(missed_inside, 0) << GSUtil::GetPSMName(psm) << ": Inside says no with every block in the target";
+		EXPECT_GT(overlapping, 500);
+		EXPECT_GT(inside, 100);
+	}
+}
+
+// ComputeSurfaceOffset finds no place in a target for a texture whose blocks have a pending upload. In a depth format
+// the block in the top left corner of a page is numbered after the one in the bottom right corner.
+TEST_F(GSTargetDirtyCache, NoOffsetIntoADepthTargetOverAPendingUpload)
+{
+	BringUp();
+	for (const u32 psm : {PSMCT32, PSMZ24, PSMZ16S, PSMCT16S})
+	{
+		const GSVector2i& pgs = GSLocalMemory::m_psm[psm].pgs;
+		GIFRegTEX0 tex0 = {};
+		tex0.TBP0 = 0x1000;
+		tex0.TBW = 4;
+		tex0.PSM = psm;
+		GSTextureCache::Target* const t = g_texture_cache->CreateTarget(tex0, GSVector2i(256, 256), GSVector2i(256, 256), 1.0f,
+			GSTextureCache::RenderTarget, true, 0, false, false, false);
+		ASSERT_NE(t, nullptr);
+		t->UpdateValidity(GSVector4i(0, 0, 256, 256));
+		t->m_dirty.clear();
+
+		// The second page of the target, as a texture.
+		const GSVector4i page(0, 0, pgs.x, pgs.y);
+		EXPECT_TRUE(g_texture_cache->ComputeSurfaceOffset(0x1020, 4, psm, page, t).is_valid) << GSUtil::GetPSMName(psm);
+		g_texture_cache->InvalidateVideoMem(g_gs_renderer->m_mem.GetOffset(0x1020, 4, psm), page);
+		ASSERT_EQ(g_texture_cache->GetExactTarget(0x1000, 4, GSTextureCache::RenderTarget, 0x1000), t);
+		ASSERT_FALSE(t->m_dirty.empty());
+		EXPECT_FALSE(g_texture_cache->ComputeSurfaceOffset(0x1020, 4, psm, page, t).is_valid) << GSUtil::GetPSMName(psm);
+		// The page after it has nothing pending.
+		EXPECT_TRUE(g_texture_cache->ComputeSurfaceOffset(0x1040, 4, psm, page, t).is_valid) << GSUtil::GetPSMName(psm);
+		g_texture_cache->RemoveAll(true, true, true);
+	}
+}
+
+// A scissor one pixel too wide makes a picture 641 wide in a buffer of 640, and the last pixel of its last rows is on
+// the page after it. That is where the depth buffer behind it goes on, and drawing there leaves the picture alone.
+TEST_F(GSTargetDirtyCache, APixelPastTheBufferIsNoOverlapWithTheNextOne)
+{
+	BringUp();
+	const GSTextureInRtMode saved = GSConfig.UserHacks_TextureInsideRt;
+	GSConfig.UserHacks_TextureInsideRt = GSTextureInRtMode::InsideTargets;
+	const auto create = [](u32 bp, u32 psm, const GSVector4i& valid) {
+		GIFRegTEX0 tex0 = {};
+		tex0.TBP0 = bp;
+		tex0.TBW = 10;
+		tex0.PSM = psm;
+		GSTextureCache::Target* const t = g_texture_cache->CreateTarget(tex0, GSVector2i(704, 448), GSVector2i(704, 448), 1.0f,
+			GSTextureCache::RenderTarget, true, 0, false, false, false);
+		if (t)
+		{
+			t->m_valid = GSVector4i::zero();
+			t->UpdateValidity(valid);
+			t->m_used = t->m_valid_rgb = true;
+			t->m_dirty.clear();
+		}
+		return t;
+	};
+	// The depth buffer starts on the last row of pages of the picture, and is drawn from its second row on.
+	GSTextureCache::Target* const depth = create(0x1cc0, PSMZ32, GSVector4i(0, 0, 640, 416));
+	GSTextureCache::Target* const picture = create(0x0dc0, PSMCT32, GSVector4i(0, 0, 641, 415));
+	ASSERT_NE(depth, nullptr);
+	ASSERT_NE(picture, nullptr);
+	ASSERT_EQ(picture->m_valid.z, 641);
+
+	GIFRegTEX0 frame = {};
+	frame.TBP0 = 0x1cc0;
+	frame.TBW = 10;
+	frame.PSM = PSMZ32;
+	GSTextureCache::Target* const found = g_texture_cache->LookupDrawTarget(frame, GSVector2i(640, 448), 1.0f, GSTextureCache::RenderTarget,
+		true, 0, false, true, true, GSVector4i(0, 32, 640, 224));
+	EXPECT_EQ(found, depth);
+	EXPECT_EQ(g_texture_cache->GetExactTarget(0x0dc0, 10, GSTextureCache::RenderTarget, 0x0dc0), picture);
+	GSConfig.UserHacks_TextureInsideRt = saved;
+}
+
 // The target page index answers "may a target be in reach of this write" with no false no: on random targets
 // moved and resized through Surface's setters and deleted, against the scan InvalidateVideoMem makes.
 TEST_F(GSTargetDirtyCache, TheTargetIndexNeverMissesATargetInReach)
