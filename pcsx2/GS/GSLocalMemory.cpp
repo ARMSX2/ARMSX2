@@ -469,36 +469,79 @@ bool GSLocalMemory::IsPageAligned(u32 psm, const GSVector4i& rc)
 	return (rc & pgmsk).eq(GSVector4i::zero());
 }
 
+/// Whether the blocks of a page are numbered so that the top left block of any rectangle is its first and the bottom
+/// right block its last. The depth formats swap the halves of the page, and the 16S formats interleave its rows.
+static bool BlocksInReadingOrder(u32 psm)
+{
+	return !GSLocalMemory::m_psm[psm].depth && psm != PSMCT16S;
+}
+
+/// The first or last block of `part`, which lies inside one page and has `corner` as its first pixel, or its last.
+static u32 OutermostBlock(u32 bp, u32 bw, u32 psm, const GSVector4i& part, const GSVector2i& corner, bool last)
+{
+	const GSLocalMemory::psm_t& p = GSLocalMemory::m_psm[psm];
+	const bool base_on_page = (bp & (GS_BLOCKS_PER_PAGE - 1)) == 0;
+
+	if (psm != PSMCT16S && psm != PSMZ16S && base_on_page)
+	{
+		// A depth buffer. The right half of the page comes before the left, and the lower half before the upper.
+		const int half_x = (corner.x & ~(p.pgs.x - 1)) + p.pgs.x / 2;
+		const int half_y = (corner.y & ~(p.pgs.y - 1)) + p.pgs.y / 2;
+		const bool split_x = part.x < half_x && part.z > half_x;
+		const bool split_y = part.y < half_y && part.w > half_y;
+		return p.info.bn(split_x ? half_x - last : corner.x, split_y ? half_y - last : corner.y, bp, bw);
+	}
+
+	const u32 from = p.info.bn(corner.x, corner.y, bp, bw);
+	int best = 0;
+	for (int y = part.y & ~(p.bs.y - 1); y < part.w; y += p.bs.y)
+	{
+		for (int x = part.x & ~(p.bs.x - 1); x < part.z; x += p.bs.x)
+		{
+			// The distance as a signed 14-bit number, as the page can run past the end of memory.
+			const int d = static_cast<int>((p.info.bn(x, y, bp, bw) - from) << 18) >> 18;
+			best = last ? std::max(best, d) : std::min(best, d);
+		}
+	}
+	const u32 result = (from + best) & (GS_MAX_BLOCKS - 1);
+	if (!p.depth || base_on_page)
+		return result;
+
+	// With the base off a page, the halves are swapped in the pages of memory and not in those of the rectangle, and
+	// the next page of the rectangle can hold the outermost block. It is in the same page of memory.
+	return last ? (result | (GS_BLOCKS_PER_PAGE - 1)) : (result & ~(GS_BLOCKS_PER_PAGE - 1));
+}
+
 u32 GSLocalMemory::GetStartBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)
 {
-	u32 result = m_psm[psm].info.bn(rect.x, rect.y, bp, bw); // Valid only for color formats
-
 	// If rect is page aligned, we can assume it's the start of the page. Z formats don't place block 0
 	// in the top-left, so we have to round them down.
 	const GSVector2i page_size = GSLocalMemory::m_psm[psm].pgs;
 	if ((rect.x & (page_size.x - 1)) == 0 && (rect.y & (page_size.y - 1)) == 0)
-	{
-		constexpr u32 page_mask = (1 << 5) - 1;
-		result &= ~page_mask;
-	}
+		return m_psm[psm].info.bn(rect.x, rect.y, bp, bw) & ~(GS_BLOCKS_PER_PAGE - 1);
 
-	return result;
+	if (BlocksInReadingOrder(psm))
+		return m_psm[psm].info.bn(rect.x, rect.y, bp, bw);
+
+	// The first block is in the page of the top left corner.
+	const GSVector4i part(rect.x, rect.y, std::min(rect.z, (rect.x | (page_size.x - 1)) + 1), std::min(rect.w, (rect.y | (page_size.y - 1)) + 1));
+	return OutermostBlock(bp, bw, psm, part, GSVector2i(rect.x, rect.y), false);
 }
 
 u32 GSLocalMemory::GetEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)
 {
-	u32 result = m_psm[psm].info.bn(rect.z - 1, rect.w - 1, bp, bw); // Valid only for color formats
-
-	// If rect is page aligned, we can assume it's the start of the next block-1 as the max block position.
+	// If rect is page aligned, we can assume it ends on the last block of a page of memory.
 	// Using real end point for Z formats causes problems because it's a lower value.
 	const GSVector2i page_size = GSLocalMemory::m_psm[psm].pgs;
 	if ((rect.z & (page_size.x - 1)) == 0 && (rect.w & (page_size.y - 1)) == 0)
-	{
-		constexpr u32 page_mask = (1 << 5) - 1;
-		result = (((result + page_mask) & ~page_mask)) - 1;
-	}
+		return m_psm[psm].info.bn(rect.z - 1, rect.w - 1, bp, bw) | (GS_BLOCKS_PER_PAGE - 1);
 
-	return result;
+	if (BlocksInReadingOrder(psm))
+		return m_psm[psm].info.bn(rect.z - 1, rect.w - 1, bp, bw);
+
+	// The last block is in the page of the bottom right corner.
+	const GSVector4i part(std::max(rect.x, (rect.z - 1) & ~(page_size.x - 1)), std::max(rect.y, (rect.w - 1) & ~(page_size.y - 1)), rect.z, rect.w);
+	return OutermostBlock(bp, bw, psm, part, GSVector2i(rect.z - 1, rect.w - 1), true);
 }
 
 u32 GSLocalMemory::GetUnwrappedEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)

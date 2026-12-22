@@ -335,6 +335,42 @@ TEST_F(GSTargetDirtyCache, AWriteMarksTheBlocksWhoseMemoryItTouched)
 	EXPECT_GT(nonempty, 50);
 }
 
+// A game copies its depth buffer, then uploads textures over the copy. The copy is a depth-layout target with some of
+// its blocks written since, and the texture has to come from memory, not from the old depth.
+TEST_F(GSTargetDirtyCache, ATextureUploadedOverADepthCopyIsReadFromMemory)
+{
+	BringUp();
+	GIFRegTEX0 copy = {};
+	copy.TBP0 = 0x3800;
+	copy.TBW = 4;
+	copy.PSM = PSMZ24;
+	GSTextureCache::Target* const t = g_texture_cache->CreateTarget(copy, GSVector2i(256, 256), GSVector2i(256, 256), 1.0f,
+		GSTextureCache::RenderTarget, true, 0, false, false, false);
+	ASSERT_NE(t, nullptr);
+	t->UpdateValidity(GSVector4i(0, 0, 256, 256));
+	t->m_used = t->m_valid_rgb = t->m_valid_alpha_high = t->m_valid_alpha_low = true;
+	t->m_dirty.clear();
+
+	// A palette and a 4-bit texture land on other blocks of the copy's first pages, then the texture on its first 16.
+	const auto upload = [](u32 bp, u32 bw, u32 psm, int w, int h) {
+		g_texture_cache->InvalidateVideoMem(g_gs_renderer->m_mem.GetOffset(bp, bw, psm), GSVector4i(0, 0, w, h));
+	};
+	upload(0x381c, 1, PSMCT32, 8, 2);
+	upload(0x3850, 2, PSMT4, 64, 64);
+	upload(0x3800, 2, PSMT8, 64, 64);
+	ASSERT_EQ(g_texture_cache->GetExactTarget(copy.TBP0, copy.TBW, GSTextureCache::RenderTarget, copy.TBP0), t);
+	ASSERT_FALSE(t->m_dirty.empty());
+
+	GIFRegTEX0 tex = GIFRegTEX0::Create(0x3800, 2, PSMT8);
+	tex.TW = 6;
+	tex.TH = 6;
+	const GSTextureCache::Source* const src = g_texture_cache->LookupSource(true, tex, GIFRegTEXA{}, GIFRegCLAMP{},
+		GSVector4i(0, 0, 64, 64), nullptr, false, false, GIFRegFRAME{});
+	ASSERT_NE(src, nullptr);
+	EXPECT_EQ(src->m_from_target, nullptr);
+	EXPECT_FALSE(src->m_target);
+}
+
 // Fragments that tile the valid area retire the target at the write that completes them, and not before.
 TEST_F(GSTargetDirtyCache, FragmentsThatTileTheTargetRetireIt)
 {

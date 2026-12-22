@@ -73,6 +73,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_sw_depth_walk_tests.cpp
 	gs_sw_span_seed_tests.cpp
 	gs_sw_fog_blend_tests.cpp
+	gs_block_range_tests.cpp
 	gs_local_memory_move_tests.cpp
 	gs_local_memory_write_stamp_tests.cpp
 	gs_local_memory_write_source_bounds_tests.cpp
