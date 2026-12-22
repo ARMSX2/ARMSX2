@@ -2864,8 +2864,8 @@ static void recEmitSideExitIslands()
 
 // SL-11: compact cold-exit tail — SetBranchImm's shape with the Str-pc /
 // cycle-update / event-check factored into the shared SuperblockExitStub.
-// Falls back to SetBranchImm for its special-case shapes (resident back-edge,
-// WaitLoop FF), which never apply to a continuation side exit in practice.
+// SetBranchImm's shapes for a block that loops on itself (resident back-edge,
+// WaitLoop FF) cannot apply: a side exit's target is always further on.
 static void recEmitSideExitTail(u32 imm)
 {
 	// The shared exit stub has no retirement callback for the taken slot.
@@ -2875,12 +2875,6 @@ static void recEmitSideExitTail(u32 imm)
 		return;
 	}
 	recEeIssueChargeExit(imm);
-	if ((s_loopResident && !s_loopBackedgeEmitted && imm == s_loopTopPc) ||
-		(EmuConfig.Speedhacks.WaitLoop && s_nBlockFF && imm == s_branchTo))
-	{
-		SetBranchImm(imm);
-		return;
-	}
 
 	const Cop2VfCacheScope vfCacheScope; // fork tail: preserve compile-time cache state
 	g_branch = 1;
