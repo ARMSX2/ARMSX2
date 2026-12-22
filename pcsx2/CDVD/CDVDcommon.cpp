@@ -271,11 +271,11 @@ static void DetectDiskType()
 
 static std::string m_SourceFilename[3];
 static CDVD_SourceType m_CurrentSourceType = CDVD_SourceType::NoDisc;
-static std::mutex s_cdvd_lock;
+static std::timed_mutex s_cdvd_lock;
 
-bool cdvdLock(Error* error)
+bool cdvdLock(Error* error, std::chrono::milliseconds wait)
 {
-	if (!s_cdvd_lock.try_lock())
+	if (!s_cdvd_lock.try_lock_for(wait))
 	{
 		Error::SetString(error, TRANSLATE_STR("CDVD", "The CDVD system is currently in use."));
 		return false;

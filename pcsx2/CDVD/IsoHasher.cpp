@@ -109,16 +109,17 @@ void IsoHasher::Close()
 	if (!m_is_locked)
 		return;
 
+	if (m_is_open)
+	{
+		DoCDVDclose();
+		m_tracks.clear();
+		m_is_cd = false;
+		m_is_open = false;
+	}
+
+	// Last: a boot that waits for the lock opens its own disc as soon as it is free.
 	cdvdUnlock();
 	m_is_locked = false;
-
-	if (!m_is_open)
-		return;
-
-	DoCDVDclose();
-	m_tracks.clear();
-	m_is_cd = false;
-	m_is_open = false;
 }
 
 void IsoHasher::ComputeHashes(ProgressCallback* callback)

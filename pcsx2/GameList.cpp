@@ -65,6 +65,10 @@ namespace GameList
 	static bool GetArcadeListEntry(const std::string& path, GameList::Entry* entry);
 	static bool GetIsoListEntry(const std::string& path, GameList::Entry* entry);
 
+	static void SetDefaultTitleAndRegion(GameList::Entry* entry);
+	static void ApplyCustomTitleAndRegion(GameList::Entry* entry, const INISettingsInterface& custom_attributes_ini);
+	static void UpdateCustomTitleAndRegion(const std::string& path, const INISettingsInterface& custom_attributes_ini);
+
 	static bool GetGameListEntryFromCache(const std::string& path, GameList::Entry* entry);
 	static void ScanDirectory(const char* path, bool recursive, bool only_cache, const std::vector<std::string>& excluded_paths,
 		const PlayedTimeMap& played_time_map, const INISettingsInterface& custom_attributes_ini, ProgressCallback* progress);
@@ -93,8 +97,8 @@ namespace GameList
 } // namespace GameList
 
 static std::vector<GameList::Entry> s_entries;
-static std::recursive_mutex s_mutex;
-static GameList::CacheMap s_cache_map;
+static std::recursive_mutex s_mutex; // guards everything here
+static GameList::CacheMap s_cache_map; // during a scan, the cached entries it has not come to yet
 static std::FILE* s_cache_write_stream = nullptr;
 
 const char* GameList::EntryTypeToString(EntryType type, bool translate)
@@ -744,6 +748,8 @@ void GameList::RewriteCacheFile()
 	{
 		for (const GameList::Entry& entry : s_entries)
 			WriteEntryToCache(&entry);
+		for (const auto& [path, entry] : s_cache_map)
+			WriteEntryToCache(&entry);
 
 		CloseCacheFileStream();
 	}
@@ -843,6 +849,8 @@ bool GameList::ScanFile(std::string path, std::time_t timestamp, std::unique_loc
 
 	entry.last_modified_time = timestamp;
 
+	lock.lock();
+
 	if (s_cache_write_stream || OpenCacheForWriting())
 	{
 		if (!WriteEntryToCache(&entry))
@@ -852,7 +860,6 @@ bool GameList::ScanFile(std::string path, std::time_t timestamp, std::unique_loc
 	if (entry.type == EntryType::Invalid)
 	{
 		// don't add invalid entries to list
-		lock.lock();
 		return true;
 	}
 
@@ -863,22 +870,7 @@ bool GameList::ScanFile(std::string path, std::time_t timestamp, std::unique_loc
 		entry.total_played_time = iter->second.total_played_time;
 	}
 
-	auto custom_title = custom_attributes_ini.GetOptionalStringValue(EncodeIniKey(entry.path).c_str(), "Title");
-	if (custom_title)
-	{
-		entry.title = std::move(custom_title.value());
-	}
-	const auto custom_region = custom_attributes_ini.GetOptionalIntValue(EncodeIniKey(entry.path).c_str(), "Region");
-	if (custom_region)
-	{
-		const int custom_region_value = custom_region.value();
-		if (custom_region_value >= 0 && custom_region_value < static_cast<int>(Region::Count))
-		{
-			entry.region = static_cast<Region>(custom_region_value);
-		}
-	}
-
-	lock.lock();
+	ApplyCustomTitleAndRegion(&entry, custom_attributes_ini);
 
 	// remove if present
 	auto it = std::find_if(
@@ -953,15 +945,15 @@ void GameList::Refresh(bool invalidate_cache, bool only_cache, ProgressCallback*
 
 	ScopedGuard unlock_cdvd = &cdvdUnlock;
 
-	if (invalidate_cache)
-		DeleteCacheFile();
-	else
-		LoadCache();
-
 	// don't delete the old entries, since the frontend might still access them
 	std::vector<Entry> old_entries;
 	{
 		std::unique_lock lock(s_mutex);
+		if (invalidate_cache)
+			DeleteCacheFile();
+		else
+			LoadCache();
+
 		old_entries.swap(s_entries);
 	}
 
@@ -998,6 +990,7 @@ void GameList::Refresh(bool invalidate_cache, bool only_cache, ProgressCallback*
 	}
 
 	// don't need unused cache entries
+	std::unique_lock lock(s_mutex);
 	CloseCacheFileStream();
 	s_cache_map.clear();
 }
@@ -1007,6 +1000,15 @@ bool GameList::RescanPath(const std::string& path)
 	FILESYSTEM_STAT_DATA sd;
 	if (!FileSystem::StatFile(path.c_str(), &sd))
 		return false;
+
+	// No wait: this runs on the thread that draws the menus.
+	Error error;
+	if (!cdvdLock(&error))
+	{
+		Console.Error(fmt::format("(GameList::RescanPath) Cannot scan '{}': {}", path, error.GetDescription()));
+		return false;
+	}
+	ScopedGuard unlock_cdvd = &cdvdUnlock;
 
 	std::unique_lock lock(s_mutex);
 
@@ -1040,6 +1042,14 @@ bool GameList::GetSerialAndCRCForFilename(const char* filename, std::string* ser
 	}
 
 	// Just scan it.. hopefully it'll come back okay.
+	Error error;
+	if (!cdvdLock(&error, CDVD_LOCK_WAIT))
+	{
+		Console.Error(fmt::format("(GameList::GetSerialAndCRCForFilename) Cannot scan '{}': {}", filename, error.GetDescription()));
+		return false;
+	}
+	ScopedGuard unlock_cdvd = &cdvdUnlock;
+
 	GameList::Entry temp_entry;
 	if (GameList::PopulateEntryFromPath(filename, &temp_entry))
 	{
@@ -1567,6 +1577,57 @@ void GameList::CheckCustomAttributesForPath(const std::string& path, bool& has_c
 	}
 }
 
+// The title and region a scan gives the game when the player has set none. A disc's own are in the database under
+// the serial the entry already has, so no disc is read.
+void GameList::SetDefaultTitleAndRegion(GameList::Entry* entry)
+{
+	if (entry->IsArcade())
+	{
+		// The .acgame file names the game.
+		Entry scanned;
+		if (GetArcadeListEntry(entry->path, &scanned) && scanned.IsArcade())
+		{
+			entry->title = std::move(scanned.title);
+			entry->region = scanned.region;
+		}
+		return;
+	}
+
+	const GameDatabaseSchema::GameEntry* db_entry = GameDatabase::findGame(entry->serial);
+	entry->title = (db_entry && entry->IsDisc()) ? db_entry->name : std::string(Path::GetFileTitle(entry->path));
+	entry->region = db_entry ? ParseDatabaseRegion(db_entry->region) : Region::Other;
+}
+
+void GameList::ApplyCustomTitleAndRegion(GameList::Entry* entry, const INISettingsInterface& custom_attributes_ini)
+{
+	const std::string section = EncodeIniKey(entry->path);
+	auto custom_title = custom_attributes_ini.GetOptionalStringValue(section.c_str(), "Title");
+	if (custom_title)
+		entry->title = std::move(custom_title.value());
+
+	const auto custom_region = custom_attributes_ini.GetOptionalIntValue(section.c_str(), "Region");
+	if (custom_region && custom_region.value() >= 0 && custom_region.value() < static_cast<int>(Region::Count))
+		entry->region = static_cast<Region>(custom_region.value());
+}
+
+void GameList::UpdateCustomTitleAndRegion(const std::string& path, const INISettingsInterface& custom_attributes_ini)
+{
+	std::unique_lock lock(s_mutex);
+
+	const auto listed = std::find_if(s_entries.begin(), s_entries.end(), [&path](const Entry& entry) { return entry.path == path; });
+	const auto cached = s_cache_map.find(path);
+	Entry* const entry =
+		(listed != s_entries.end()) ? &*listed : ((cached != s_cache_map.end()) ? &cached->second : nullptr);
+	if (!entry)
+		return;
+
+	SetDefaultTitleAndRegion(entry);
+	ApplyCustomTitleAndRegion(entry, custom_attributes_ini);
+
+	// update cache.. this is far from ideal, but since everything's variable length, all we can do.
+	RewriteCacheFile();
+}
+
 void GameList::SaveCustomTitleForPath(const std::string& path, const std::string& custom_title)
 {
 	INISettingsInterface names(GetCustomPropertiesFile());
@@ -1582,10 +1643,7 @@ void GameList::SaveCustomTitleForPath(const std::string& path, const std::string
 	}
 
 	if (names.Save())
-	{
-		// Let the cache update by rescanning
-		RescanPath(path);
-	}
+		UpdateCustomTitleAndRegion(path, names);
 }
 
 void GameList::SaveCustomRegionForPath(const std::string& path, int custom_region)
@@ -1603,10 +1661,7 @@ void GameList::SaveCustomRegionForPath(const std::string& path, int custom_regio
 	}
 
 	if (names.Save())
-	{
-		// Let the cache update by rescanning
-		RescanPath(path);
-	}
+		UpdateCustomTitleAndRegion(path, names);
 }
 
 std::string GameList::GetCustomTitleForPath(const std::string& path)

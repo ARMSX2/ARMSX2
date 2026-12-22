@@ -148,11 +148,12 @@ static std::atomic<std::thread::id> s_cpu_thread_id{};
 // Host::RefreshGameListAsync.
 //
 // GameList::Refresh holds the CDVD lock for the whole scan, and
-// VMManager::Initialize fails if it cannot take that lock, so no scan may be
-// running when a game boots. Initialize calls Host::CancelGameListRefresh
-// first: that sets s_gamelist_cancel, which the scan polls between files, and
-// waits for the thread to end. It also blocks new scans until
-// Host::OnVMDestroyed, because the VM holds the lock from then on.
+// VMManager::Initialize waits only a few seconds for that lock before it
+// fails, so no scan may be running when a game boots. Initialize calls
+// Host::CancelGameListRefresh first: that sets s_gamelist_cancel, which the
+// scan polls between files, and waits for the thread to end. It also blocks
+// new scans until Host::OnVMDestroyed, because the VM holds the lock from then
+// on.
 //
 // RefreshGameListAsync never waits for the scan thread. Big Picture calls it
 // with the GameList lock held and the scan thread needs that lock to add

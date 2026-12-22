@@ -6,6 +6,7 @@
 #include "common/Pcsx2Defs.h"
 
 #include <array>
+#include <chrono>
 #include <string>
 
 class Error;
@@ -187,9 +188,14 @@ extern u8 strack;
 extern u8 etrack;
 extern std::array<cdvdTrack, 100> tracks;
 
-/// Try to take the CDVD lock, return false if it's already in use.
-/// Must be called before your first CDVD call.
-extern bool cdvdLock(Error* error = nullptr);
+/// How long a boot, or a background read of a disc image, waits for the read of another image to finish.
+/// Identifying or hashing one reads its boot ELF, a few megabytes.
+inline constexpr std::chrono::milliseconds CDVD_LOCK_WAIT{5000};
+
+/// Take the CDVD lock, return false if it's still in use after the wait. Without a wait it only tries.
+/// Must be called before your first CDVD call. The lock is not recursive, and a running game holds it until it
+/// shuts down.
+extern bool cdvdLock(Error* error = nullptr, std::chrono::milliseconds wait = {});
 
 /// Release the CDVD lock. Must be called after you're done with CDVD.
 extern void cdvdUnlock();

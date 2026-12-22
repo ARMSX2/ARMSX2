@@ -349,6 +349,18 @@ TEST_F(ArcadeGameListScanTest, TheCacheKeepsArcadeEntriesWithoutRescanningTheFil
 	EXPECT_EQ(Find("NM00010")->type, GameList::EntryType::Arcade);
 }
 
+TEST_F(ArcadeGameListScanTest, ACustomTitleCanBeUndone)
+{
+	GameList::Refresh(true);
+	const std::string tekken = Path::Combine(m_games, "tekken4.acgame");
+
+	GameList::SaveCustomTitleForPath(tekken, "My Title");
+	EXPECT_EQ(Find("NM00004")->title, "My Title");
+	GameList::SaveCustomTitleForPath(tekken, "");
+	EXPECT_EQ(Find("NM00004")->title, "Tekken 4");
+	EXPECT_EQ(GameList::GetEntryCount(), 3u);
+}
+
 namespace
 {
 	// A scan of a games folder as an arcade collection keeps it. The images are real (tiny) CHD files: the scan

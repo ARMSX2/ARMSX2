@@ -735,14 +735,18 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getGameTitle(JNIEnv *env, jclass clazz,
         // fast boot (the menu asks for the CRC, which is 0 until the game's ELF runs) that failed the
         // boot's disc read at the BIOS hand-off, and the BIOS menu came up instead of the game.
         // PCSX2's own callers (the game list refresh, IsoHasher) take this lock the same way. An
-        // ELF is read from its own file and never touches the CDVD.
-        const bool is_elf = VMManager::IsElfFileName(_szPath.c_str());
+        // ELF is read from its own file, and touches the CDVD only when the player gave it a disc.
+        // With no game running the lock is held for one image at a time, by the achievements
+        // library's hashing, so wait for that.
+        const bool reads_disc = !VMManager::IsElfFileName(_szPath.c_str()) ||
+            !VMManager::GetDiscOverrideFromGameSettings(_szPath).empty();
         Error cdvd_error;
-        if (is_elf || cdvdLock(&cdvd_error))
+        if (!reads_disc ||
+            cdvdLock(&cdvd_error, VMManager::HasValidVM() ? std::chrono::milliseconds::zero() : CDVD_LOCK_WAIT))
         {
             if (GameList::PopulateEntryFromPath(_szPath, &temp_entry))
                 entry = &temp_entry;
-            if (!is_elf)
+            if (reads_disc)
                 cdvdUnlock();
         }
     }
@@ -6750,7 +6754,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
     }
 
     Error error;
-    if (!cdvdLock(&error)) {
+    if (!cdvdLock(&error, CDVD_LOCK_WAIT)) {
         Console.Error("extractIsoToHostfs: cdvdLock failed");
         return -1;
     }
@@ -6850,9 +6854,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
         }
         DoCDVDclose();
     }
-    cdvdUnlock();
-    // Leave CDVD pointing at nothing, so a later boot cannot inherit this ISO by accident.
+    // Leave CDVD pointing at nothing, so a later boot cannot inherit this ISO by accident. Before the
+    // unlock: a boot that waits for the lock opens its own disc as soon as it is free.
     CDVDsys_ChangeSource(CDVD_SourceType::NoDisc);
+    cdvdUnlock();
     return written;
 }
 

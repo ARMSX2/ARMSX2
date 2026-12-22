@@ -359,16 +359,25 @@ std::string Achievements::GetGameHash(const std::string& elf_path)
 
 std::string Achievements::GetGameHashForImage(const std::string& image_path)
 {
-	// CDVD is a global, not thread-local (see the same note in GameList::GetIsoSerialAndCRC), so
-	// repointing it while a game is running would swap that game's disc out from under it. Refuse
-	// rather than corrupt a live session.
-	if (VMManager::HasValidVM())
+	// CDVD is a global, not thread-local (see the same note in GameList::GetIsoSerialAndCRC), and a
+	// game that is booting or running keeps it until it shuts down. Refuse instead of waiting for
+	// that. A caller hashing a whole library stops here once a boot begins, so the boot waits for one
+	// image and not for the rest.
+	const VMState state = VMManager::GetState();
+	if (state != VMState::Shutdown && state != VMState::Stopping)
 	{
 		Console.Warning("Achievements: refusing to hash '%s' while a VM is running.", image_path.c_str());
 		return {};
 	}
 
 	Error error;
+	if (!cdvdLock(&error, CDVD_LOCK_WAIT))
+	{
+		Console.Warning(fmt::format("Achievements: cannot hash '{}': {}", image_path, error.GetDescription()));
+		return {};
+	}
+	ScopedGuard unlock_cdvd = &cdvdUnlock;
+
 	CDVD = &CDVDapi_Iso;
 	if (!CDVD->open(image_path, &error))
 	{

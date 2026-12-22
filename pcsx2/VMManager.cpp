@@ -2680,7 +2680,8 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 		}
 	}
 
-	if (!cdvdLock(error))
+	// Another image may be being read in the background, for the achievements of the library for instance.
+	if (!cdvdLock(error, CDVD_LOCK_WAIT))
 		return VMBootResult::StartupFailure;
 
 	ScopedGuard unlock_cdvd = &cdvdUnlock;
