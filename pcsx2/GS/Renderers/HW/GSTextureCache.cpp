@@ -11332,37 +11332,14 @@ static u32 HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GSTe
 		return 0;
 	}
 
+	// The blocks' bytes, whole. A format whose words are not all its own does not come here: a texel level of one is
+	// expanded above, and a raw level of one fits the gather, since it is at most 1024 texels each way.
+	pxAssert(HashMemoryMask(psm) == 0xFFFFFFFFu);
 	GSOffset::BNHelper bn = off.bnMulti(block_rect.left, block_rect.top);
-
-	// Only a raw level too large for the gather comes here with a format whose words are not all its own (a texel
-	// level of one is expanded above), so the mask is the memory mask.
-	if (HashMemoryMask(psm) == 0xFFFFFFFFu)
+	for (; bn.blkY() < bottom; bn.nextBlockY())
 	{
-		for (; bn.blkY() < bottom; bn.nextBlockY())
-		{
-			for (; bn.blkX() < right; bn.nextBlockX())
-			{
-				BlockHashAccumulate(hash_st, mem.BlockPtr(bn.value()));
-			}
-		}
-	}
-	else
-	{
-		// The H formats keep their indices in some bits of 32-bit words and share the rest with other data,
-		// often a frame buffer's colour. Hash only the format's bits. The update copies what it is given, so
-		// the masked block does not have to outlive the call.
-		const u32 fmsk = HashMemoryMask(psm);
-		alignas(16) u32 masked[GS_BLOCK_SIZE / sizeof(u32)];
-		for (; bn.blkY() < bottom; bn.nextBlockY())
-		{
-			for (; bn.blkX() < right; bn.nextBlockX())
-			{
-				const u32* block = reinterpret_cast<const u32*>(mem.BlockPtr(bn.value()));
-				for (u32 i = 0; i < GS_BLOCK_SIZE / sizeof(u32); i++)
-					masked[i] = block[i] & fmsk;
-				BlockHashAccumulate(hash_st, reinterpret_cast<const u8*>(masked), GS_BLOCK_SIZE);
-			}
-		}
+		for (; bn.blkX() < right; bn.nextBlockX())
+			BlockHashAccumulate(hash_st, mem.BlockPtr(bn.value()));
 	}
 
 	return raw ? static_cast<u32>(rect.left - block_rect.left) | (static_cast<u32>(rect.top - block_rect.top) << 8) : 0;
