@@ -9,8 +9,10 @@
 
 /// What a draw recorded with raw API calls must bind, given the draw recorded just before it in the same batch. The row
 /// emitter records its held classic twins back to back (GSRunEmitterVK::RecordAll); consecutive twins mostly share their
-/// pipeline, textures, viewport, scissor and buffers, and a driver pays for every bind. Nothing else may record between
-/// two draws of a batch; the batch starts with Reset, and anything recorded in between (a run-program group) resets it.
+/// pipeline, textures, viewport, scissor and index buffer, and a driver pays for every bind. The vertex buffer is not
+/// tracked: a twin whose vertices are not in the device's current one binds its own around its draw. Nothing else may
+/// record between two draws of a batch; the batch starts with Reset, and anything recorded in between (a run-program
+/// group) resets it.
 class GSRawBindCache
 {
 public:
@@ -23,8 +25,7 @@ public:
 		SCISSOR = 1u << 4,
 		BLEND = 1u << 5, ///< the blend constant
 		INDEX = 1u << 6,
-		VERTEX = 1u << 7,
-		ALL = (1u << 8) - 1,
+		ALL = (1u << 7) - 1,
 	};
 
 	/// One draw's bindings, as opaque handles and values.
@@ -38,7 +39,6 @@ public:
 		s32 scissor[4] = {};
 		u32 blend = 0; ///< the constant, with bit 8 set when the draw uses it
 		u64 index_buffer = 0;
-		u64 vertex_buffer = 0;
 	};
 
 	/// The batch starts: the next draw binds everything.
@@ -77,8 +77,6 @@ public:
 				need |= BLEND;
 			if (s.index_buffer != m_last.index_buffer)
 				need |= INDEX;
-			if (s.vertex_buffer != m_last.vertex_buffer)
-				need |= VERTEX;
 		}
 		if (!(s.blend & 0x100))
 		{

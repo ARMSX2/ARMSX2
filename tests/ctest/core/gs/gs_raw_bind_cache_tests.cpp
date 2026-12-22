@@ -24,7 +24,6 @@ namespace
 		s.scissor[2] = 640;
 		s.scissor[3] = 448;
 		s.index_buffer = 5;
-		s.vertex_buffer = 6;
 		return s;
 	}
 } // namespace
@@ -59,8 +58,7 @@ TEST(GSRawBindCache, EachDifferenceBindsItsOwnState)
 	s.scissor[0] = 16;
 	EXPECT_EQ(c.Needed(s), GSRawBindCache::PIPELINE | GSRawBindCache::SCISSOR);
 	s.viewport[0] = 1280;
-	s.vertex_buffer = 9;
-	EXPECT_EQ(c.Needed(s), GSRawBindCache::VIEWPORT | GSRawBindCache::VERTEX);
+	EXPECT_EQ(c.Needed(s), GSRawBindCache::VIEWPORT);
 	s.index_buffer = 10;
 	EXPECT_EQ(c.Needed(s), GSRawBindCache::INDEX);
 }
