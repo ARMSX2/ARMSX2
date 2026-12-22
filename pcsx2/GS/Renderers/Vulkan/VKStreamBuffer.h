@@ -26,7 +26,6 @@ public:
 	__fi const VkBuffer* GetBufferPtr() const { return &m_buffer; }
 	__fi u8* GetCurrentHostPointer() const { return m_host_pointer + m_current_offset; }
 	__fi u32 GetCurrentSize() const { return m_size; }
-	__fi u32 GetMaxSize() const { return m_max_size; }
 	__fi u32 GetCurrentOffset() const { return m_current_offset; }
 
 	/// `name` labels this ring in the message logged if it cannot be allocated on the road the
@@ -52,7 +51,6 @@ public:
 	/// FlushPendingWrites on every ring that exists: a ring joins the registry when it is created and leaves it when
 	/// it is destroyed, so none can be left out.
 	static void FlushAllPendingWrites();
-	static const GSStreamRingRegistry<VKStreamBuffer>& Rings() { return Registry(); }
 
 private:
 	static GSStreamRingRegistry<VKStreamBuffer>& Registry();

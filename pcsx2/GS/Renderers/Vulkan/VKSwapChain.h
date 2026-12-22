@@ -91,7 +91,6 @@ public:
 	/// back rather than whatever m_current_image happens to be.
 	__fi VkImage GetImage(u32 index) const { return m_images[index]->GetImage(); }
 	__fi GSTextureVK* GetTexture(u32 index) { return m_images[index].get(); }
-	__fi VkSemaphore GetImageAvailableSemaphore() const { return m_available_semaphores[m_current_semaphore]; }
 	__fi const VkSemaphore* GetImageAvailableSemaphorePtr() const { return &m_available_semaphores[m_current_semaphore]; }
 	__fi VkSemaphore GetRenderingFinishedSemaphore() const { return m_rendering_finished_semaphores[m_current_image]; }
 	__fi const VkSemaphore* GetRenderingFinishedSemaphorePtr() const
