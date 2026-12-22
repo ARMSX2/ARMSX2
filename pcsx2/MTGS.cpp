@@ -24,14 +24,9 @@
 #include "common/WrappedMemCopy.h"
 
 #include <algorithm>
-#include <list>
-#include <mutex>
 #include <thread>
 #include <utility>
 #include <vector>
-
-// Uncomment this to enable profiling of the GS RingBufferCopy function.
-//#define PCSX2_GSRING_SAMPLING_STATS
 
 #if 0 //PCSX2_DEBUG
 #define MTGS_LOG Console.WriteLn
@@ -111,11 +106,6 @@ namespace MTGS
 	// Used to delay the sending of events.  Performance is better if the ringbuffer
 	// has more than one command in it when the thread is kicked.
 	static int s_CopyDataTally;
-
-#ifdef RINGBUF_DEBUG_STACK
-	static std::mutex s_lock_Stack;
-	static std::list<uint> ringposStack;
-#endif
 
 	static Threading::Thread s_thread;
 	static std::atomic_bool s_open_flag{false};
@@ -561,10 +551,6 @@ void MTGS::MainLoop()
 
 	s_vsync_unfinished = false;
 
-#ifdef RINGBUF_DEBUG_STACK
-	PacketTagType prevCmd;
-#endif
-
 	while (true)
 	{
 		if (s_run_idle_flag.load(std::memory_order_acquire) && VMManager::GetState() != VMState::Running && GSHasDisplayWindow())
@@ -613,21 +599,6 @@ void MTGS::MainLoop()
 
 			const PacketTagType& tag = (PacketTagType&)RingBuffer[local_ReadPos];
 			u32 ringposinc = 1;
-
-#ifdef RINGBUF_DEBUG_STACK
-			// pop a ringpos off the stack.  It should match this one!
-
-			s_lock_Stack.Lock();
-			uptr stackpos = ringposStack.back();
-			if (stackpos != local_ReadPos)
-			{
-				Console.Error("MTGS Ringbuffer Critical Failure ---> %x to %x (prevCmd: %x)\n", stackpos, local_ReadPos, prevCmd.command);
-			}
-			pxAssert(stackpos == local_ReadPos);
-			prevCmd = tag;
-			ringposStack.pop_back();
-			s_lock_Stack.Release();
-#endif
 
 			switch (static_cast<Command>(tag.command))
 			{

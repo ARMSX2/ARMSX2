@@ -12,10 +12,6 @@
 /////////////////////////////////////////////////////////////////////////////
 // MTGS Threaded Class Declaration
 
-// Uncomment this to enable the MTGS debug stack, which tracks to ensure reads
-// and writes stay synchronized.  Warning: the debug stack is VERY slow.
-//#define RINGBUF_DEBUG_STACK
-
 namespace MTGS
 {
 	using AsyncCallType = std::function<void()>;
