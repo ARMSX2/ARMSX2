@@ -1549,6 +1549,12 @@ private:
 	bool m_declare_rt_loop_without_read = false;
 	bool DateCopyLive(const GSHWDrawConfig& config);
 	u32 m_readback_frame = ~0u;
+	/// The frames after a readback in which a draw may kick (see DoRenderHW).
+	static constexpr u32 READBACK_WINDOW_FRAMES = 3;
+	__fi bool NearReadback() const
+	{
+		return m_readback_frame != ~0u && (m_frame - m_readback_frame) <= READBACK_WINDOW_FRAMES;
+	}
 	// The kick's spacing, in unsubmitted render passes (see DoRenderHW).
 	static constexpr u32 READBACK_KICK_PASSES = 8;
 	// Draws recorded since the last submit, and the count at which the in-pass kick next ends the pass to submit them

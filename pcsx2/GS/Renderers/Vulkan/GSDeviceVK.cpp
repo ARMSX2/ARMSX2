@@ -10551,7 +10551,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// the GS thread's clock, so kicking at every boundary costs more there than the earlier
 	// start saves.
 	//
-	// Frames count as readback-prone for readback_window_frames after a synchronous readback,
+	// Frames count as readback-prone for READBACK_WINDOW_FRAMES after a synchronous readback,
 	// so a game that never reads back sees zero change.
 	//
 	// Do not read the threshold as a submit budget. It sets how often we *offer* to kick;
@@ -10583,8 +10583,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// 1 ms on the Duo whether the frame before kicked or not. The wait per draw does not shrink as
 	// kicks are added; the time budget this replaced compared kicks with the whole wait, which they
 	// shrink, and stopped kicking after about 28 a frame on The Getaway (RG 476H).
-	constexpr u32 readback_window_frames = 3;
-	const bool near_readback = m_readback_frame != ~0u && (m_frame - m_readback_frame) <= readback_window_frames;
+	const bool near_readback = NearReadback();
 	const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !g_gs_device->GetColorClipTexture();
 	const bool at_pass_boundary = !InRenderPass() ||
 		(no_pass_state && !(config.rt && config.rt == m_current_render_target) && !(config.ds && config.ds == m_current_depth_target));
@@ -11437,8 +11436,7 @@ bool GSDeviceVK::RowKickDue()
 {
 	// In a readback-prone frame DoRenderHW may end the pass to submit (its in-pass kick). A draw the open pass keeps
 	// is never at a pass boundary, so only the in-pass offer can fire: the full path takes the draws where it would.
-	constexpr u32 readback_window_frames = 3;
-	if (m_readback_frame == ~0u || (m_frame - m_readback_frame) > readback_window_frames)
+	if (!NearReadback())
 		return false;
 	const bool due = m_draws_since_submit >= m_next_in_pass_kick_offer;
 	if (due && GSDrawRows::s_stats) [[unlikely]]
