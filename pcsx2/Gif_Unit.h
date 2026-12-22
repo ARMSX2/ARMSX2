@@ -372,7 +372,7 @@ struct Gif_Path
 		gsPack.offset = 0;
 	}
 
-	void CopyGSPacketData(u8* pMem, u32 size, bool aligned = false)
+	void CopyGSPacketData(u8* pMem, u32 size)
 	{
 #ifdef PCSX2_RECOMPILER_TESTS
 		if (gif_test_hooks::g_path1_sink && idx == GIF_PATH_1)
@@ -713,7 +713,7 @@ struct Gif_Unit
 	// Specify the transfer type you are initiating
 	// The return value is the amount of data (in bytes) that was processed
 	// If transfer cannot take place at this moment the return value is 0
-	u32 TransferGSPacketData(GIF_TRANSFER_TYPE tranType, u8* pMem, u32 size, bool aligned = false)
+	u32 TransferGSPacketData(GIF_TRANSFER_TYPE tranType, u8* pMem, u32 size)
 	{
 #ifdef PCSX2_RECOMPILER_TESTS
 		if (gif_test_hooks::g_path1_sink && tranType == GIF_TRANS_XGKICK)
@@ -741,7 +741,7 @@ struct Gif_Unit
 			Gif_Path& path1 = gifPath[GIF_PATH_1];
 			if (tranType == GIF_TRANS_XGKICK)
 			{ // This is on the MTVU thread
-				path1.CopyGSPacketData(pMem, size, aligned);
+				path1.CopyGSPacketData(pMem, size);
 				path1.ExecuteGSPacketMTVU();
 				return size;
 			}
@@ -806,7 +806,7 @@ struct Gif_Unit
 			} // DirectHL Stall
 		}
 
-		gifPath[tranType & 3].CopyGSPacketData(pMem, size, aligned);
+		gifPath[tranType & 3].CopyGSPacketData(pMem, size);
 		size -= Execute(tranType == GIF_TRANS_DMA, false);
 		return size;
 	}
