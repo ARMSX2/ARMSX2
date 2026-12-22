@@ -1,0 +1,227 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Three kinds of thread meet here. The emulator thread owns main memory and s_game and does all the reading of both.
+// The graphics thread copies textures out of GS memory. The app's threads ask: its UI thread takes the last sample
+// (read), and a worker of its own loads pictures (load), which waits for the two copies and then decodes them itself.
+// Every sample and every request carries the generation it belongs to, and one from an older generation is dropped.
+
+#include "PrecompiledHeader.h"
+
+#include "game_panels.h"
+
+#include "GamePanels/GamePanelArt.h"
+#include "GamePanels/GamePanels.h"
+
+#include "Achievements.h"
+#include "CDVD/IsoFileFormats.h"
+#include "GS/GS.h"
+#include "GS/Renderers/Common/GSRenderer.h"
+#include "Host.h"
+#include "MTGS.h"
+#include "MemoryTypes.h"
+#include "VMManager.h"
+
+#include "common/Console.h"
+#include "common/Error.h"
+#include "common/StringUtil.h"
+#include "common/Timer.h"
+
+#include <jni.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+using namespace GamePanels;
+
+namespace
+{
+	constexpr std::chrono::milliseconds SAMPLE_INTERVAL{50};
+	constexpr std::chrono::seconds COPY_TIMEOUT{3};
+	constexpr u32 SECTOR_SIZE = 2048;
+	// InputIsoFile puts a sector's user data here, whatever the image's own sector size.
+	constexpr u32 SECTOR_DATA = 24;
+
+	Game s_game = Game::None; // emulator thread only
+	std::atomic<u32> s_generation{1};
+	std::atomic<bool> s_sample_wanted{false};
+	std::mutex s_frame_mutex;
+	Frame s_frame{};
+
+	struct CopyRequest
+	{
+		std::vector<Snapshot> shots;
+		std::string disc_path;
+		std::promise<bool> done;
+	};
+
+	/// Emulator thread. Copies what is in main memory and has the graphics thread copy the rest.
+	void CopyTextures(const std::shared_ptr<CopyRequest>& request, Game game, u32 generation)
+	{
+		if (generation != s_generation.load() || game != s_game || !VMManager::HasValidVM() || !eeMem ||
+			Achievements::IsHardcoreModeActive())
+		{
+			request->done.set_value(false);
+			return;
+		}
+		request->disc_path = VMManager::GetDiscPath();
+		CaptureMain(request->shots, eeMem->Main);
+		if (!NeedsGraphicsMemory(request->shots))
+		{
+			request->done.set_value(true);
+			return;
+		}
+		if (!MTGS::IsOpen())
+		{
+			request->done.set_value(false);
+			return;
+		}
+		MTGS::RunOnGSThread([request, generation]() {
+			const bool current = generation == s_generation.load() && g_gs_renderer;
+			if (current)
+			{
+				// Transfers still queued for the back thread write to this memory. This copies what the GS memory
+				// holds in main memory anyway; nothing is read back from the GPU.
+				GSDrainBackQueue();
+				CaptureGraphics(request->shots, {g_gs_renderer->m_mem.vm8(), GSLocalMemory::m_vmsize});
+			}
+			request->done.set_value(current);
+		});
+	}
+} // namespace
+
+void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 disc_crc, u32 current_crc)
+{
+	s_game = elf_override.empty() && current_crc == disc_crc ? Identify(disc_serial, disc_crc) : Game::None;
+	s_generation++;
+}
+
+void GamePanelHost::OnStateLoading()
+{
+	s_generation++;
+}
+
+void GamePanelHost::OnVMDestroyed()
+{
+	s_game = Game::None;
+	s_generation++;
+}
+
+void GamePanelHost::Update()
+{
+	if (!s_sample_wanted.load(std::memory_order_relaxed))
+		return;
+	static std::chrono::steady_clock::time_point s_next;
+	const auto now = std::chrono::steady_clock::now();
+	if (now < s_next)
+		return;
+	s_next = now + SAMPLE_INTERVAL;
+	if (VMManager::GetState() != VMState::Running || !VMManager::Internal::HasBootedELF() || !eeMem)
+		return;
+
+	Frame frame = Sample(s_game, eeMem->Main, Achievements::IsHardcoreModeActive());
+	frame[Generation] = static_cast<s32>(s_generation.load());
+	// The app holds the lock only to copy a frame. If it does so right now, the next call has another chance.
+	if (std::unique_lock lock(s_frame_mutex, std::try_to_lock); lock.owns_lock())
+	{
+		s_frame = frame;
+		s_sample_wanted.store(false, std::memory_order_relaxed);
+	}
+}
+
+// Copies the last sample into `output` and asks for the next one. All zero when there is none of this generation.
+extern "C" JNIEXPORT void JNICALL Java_com_armsx2_gamepanel_GamePanelNative_read(JNIEnv* env, jobject, jintArray output)
+{
+	Frame frame;
+	{
+		std::lock_guard lock(s_frame_mutex);
+		frame = s_frame;
+	}
+	if (static_cast<u32>(frame[Generation]) != s_generation.load())
+		frame = {};
+	s_sample_wanted.store(true, std::memory_order_relaxed);
+	if (env->GetArrayLength(output) >= static_cast<jsize>(frame.size()))
+		env->SetIntArrayRegion(output, 0, static_cast<jsize>(frame.size()), frame.data());
+}
+
+// Loads the wanted parts of a game's pictures, handing each picture to receiver.accept() on this thread. Returns the
+// wanted parts that are still missing. Called on a worker of the app's: it can wait for the emulator and read the disc.
+extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load(
+	JNIEnv* env, jobject, jint id, jint generation_id, jint wanted_parts, jobject receiver)
+{
+	const Game game = static_cast<Game>(id);
+	const u32 generation = static_cast<u32>(generation_id);
+	const Parts wanted = static_cast<Parts>(wanted_parts) & AllParts(game);
+	if (!wanted)
+		return 0;
+	const Common::Timer timer;
+	const auto current = [generation]() { return generation == s_generation.load(); };
+
+	// Shared with the other threads, which may finish with it after this one has stopped waiting.
+	const auto request = std::make_shared<CopyRequest>();
+	request->shots = TexturesInMemory(game, wanted);
+	std::future<bool> done = request->done.get_future();
+	Host::RunOnCPUThread([request, game, generation]() { CopyTextures(request, game, generation); });
+	if (done.wait_for(COPY_TIMEOUT) != std::future_status::ready || !done.get())
+		return static_cast<jint>(wanted);
+
+	const jmethodID accept = env->GetMethodID(env->GetObjectClass(receiver), "accept", "(Ljava/lang/String;III[I)V");
+	if (!accept)
+		return static_cast<jint>(wanted);
+	const Publish publish = [&](const char* name, int width, int height, int tile, const std::vector<u32>& pixels) {
+		if (!current() || env->ExceptionCheck())
+			return false;
+		const jstring j_name = env->NewStringUTF(name);
+		const jintArray j_pixels = j_name ? env->NewIntArray(static_cast<jsize>(pixels.size())) : nullptr;
+		if (j_pixels)
+		{
+			env->SetIntArrayRegion(j_pixels, 0, static_cast<jsize>(pixels.size()), reinterpret_cast<const jint*>(pixels.data()));
+			env->CallVoidMethod(receiver, accept, j_name, width, height, tile, j_pixels);
+			env->DeleteLocalRef(j_pixels);
+		}
+		if (j_name)
+			env->DeleteLocalRef(j_name);
+		return !env->ExceptionCheck();
+	};
+
+	Parts published = 0;
+	// Opening a .gz image can mean reading all of it to make its index, and nothing can stop that.
+	if ((wanted & DISC_PART) && !StringUtil::EndsWithNoCase(request->disc_path, ".gz"))
+	{
+		// A second reader of the image, because the emulated drive may be in the middle of a read with its own.
+		InputIsoFile image;
+		Error error;
+		if (!request->disc_path.empty() && image.Open(request->disc_path, &error))
+		{
+			const SectorReader read = [&](u32 sector, std::span<u8> dest) {
+				std::array<u8, CD_FRAMESIZE_RAW + SECTOR_DATA> buffer;
+				for (; !dest.empty(); sector++)
+				{
+					if (!current() || sector >= image.GetBlockCount() ||
+						image.ReadSync(buffer.data(), sector) < static_cast<int>(SECTOR_SIZE))
+						return false;
+					const size_t size = std::min<size_t>(SECTOR_SIZE, dest.size());
+					std::memcpy(dest.data(), &buffer[SECTOR_DATA], size);
+					dest = dest.subspan(size);
+				}
+				return true;
+			};
+			if (PublishDisc(game, read, publish))
+				published |= DISC_PART;
+		}
+	}
+	published |= PublishTextures(request->shots, publish);
+	if (published || (wanted & DISC_PART))
+	{
+		Console.WriteLn("Second screen: pictures %x of %x loaded for %d in %.0f ms", published, wanted, id,
+			timer.GetTimeMilliseconds());
+	}
+	return static_cast<jint>(wanted & ~published);
+}
