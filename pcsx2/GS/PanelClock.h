@@ -283,7 +283,8 @@ namespace PanelSync
 	// phase never shortens it. So the loop judges margins as reported, more than a refresh included, save for a
 	// picture that missed the latch the rest of its batch made: it waits for the next one and reads more than half a
 	// refresh over the batch's median, and counts as that late. Where the margin does not follow a refresh of moves,
-	// the loop holds at the phase of that walk whose pictures were shown soonest after their present. GS thread only.
+	// the loop holds at the phase of that walk that showed nine pictures in ten soonest after their present. GS thread
+	// only.
 	struct PhaseLoop
 	{
 		using Ns = std::int64_t;
@@ -364,14 +365,17 @@ namespace PanelSync
 				return false;
 			count = 0;
 			std::nth_element(shown_after.begin(), shown_after.begin() + Pictures / 2, shown_after.end());
-			const Ns soon = shown_after[Pictures / 2] > 0 ? shown_after[Pictures / 2] : Unmeasured;
+			to_screen = shown_after[Pictures / 2];
+			const Ns soon = to_screen > 0 ? to_screen : Unmeasured;
+			// When nine pictures in ten are shown: the median hides a phase where they finish right on the latch.
+			std::nth_element(shown_after.begin(), shown_after.begin() + Pictures * 9 / 10, shown_after.end());
+			const Ns most = to_screen > 0 ? shown_after[Pictures * 9 / 10] : Unmeasured;
 			std::nth_element(margins.begin(), margins.begin() + Pictures / 2, margins.end());
 			const Ns median = margins[Pictures / 2];
 			for (Ns& m : margins)
 				m = m > median + period / 2 ? m - period : m;
 			std::nth_element(margins.begin(), margins.begin() + Pictures / 10, margins.end());
 			judged = margins[Pictures / 10];
-			to_screen = shown_after[Pictures / 2];
 			// The tenth percentile of 30 pictures wanders by about a millisecond: no move within that, half the error
 			// otherwise, towards the latch a quarter of a refresh at most and away an eighth. A refresh of wait goes in
 			// four moves: the clock closes on an offset the shorter way round, so a move of half a refresh or more
@@ -403,9 +407,9 @@ namespace PanelSync
 			const bool followed = last > 0 && previous - judged >= last / 2;
 			const bool walking = !followed && (step > 0) == (last > 0);
 			travel = walking ? travel + std::abs(step) : std::abs(step);
-			if (!walking || soon < soonest)
+			if (!walking || most < soonest)
 			{
-				soonest = soon;
+				soonest = most;
 				soonest_at = offset;
 			}
 			last = step;
@@ -414,7 +418,8 @@ namespace PanelSync
 			{
 				// A margin bound by the GPU says nothing of the phase; the time from present to shown does (Spider-Man
 				// 3 on the RG 55G1: a quarter of a refresh less at the best phase of a walk than at the worst). Hold at
-				// the phase of the walk whose pictures were shown soonest.
+				// the phase of the walk that showed nine pictures in ten soonest. Not at the least median: that is where
+				// pictures finish on the latch and nearly half are shown a refresh later (Stuntman there).
 				held = true;
 				if (soonest == Unmeasured || soonest_at == offset)
 					return false;
@@ -471,7 +476,8 @@ namespace PanelSync
 			Ns after = 0;
 		} vain;
 		// Moves one way the margin did not follow, the last move and the margin judged before it, and the period the
-		// offset was found at. In the walk of those moves, the least median time from present to shown and its phase.
+		// offset was found at. In the walk of those moves, the least time in which nine pictures in ten were shown after
+		// their present, and its phase.
 		Ns travel = 0, last = 0, previous = 0, found = 0, soonest = Unmeasured, soonest_at = 0;
 	};
 

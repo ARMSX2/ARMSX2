@@ -849,6 +849,38 @@ TEST(PanelPhaseLoop, AGpuLateMarginHoldsAtThePhaseThatShowedPicturesSoonest)
 	EXPECT_LE(std::abs(std::remainder(static_cast<double>(loop.offset - best), static_cast<double>(period))), period / 8 + 1);
 }
 
+TEST(PanelPhaseLoop, AGpuLateMarginDoesNotHoldWhereThePicturesStraddleTheLatch)
+{
+	// Stuntman on the RG 55G1, traced: 30 pictures a second, each 20.8 ms of the GPU, so the margin is late at every phase
+	// and the loop holds after a refresh of moves. A picture waits for the next latch: 1.25 refreshes from its present
+	// to the screen and the wait, 1.4 to 2.15 at the phases of the walk. At the one where the pictures finish on the
+	// latch six in ten make it, so the median is the least of the walk, and the others are shown a refresh later: held
+	// there, two thirds of the gaps on the screen were odd, 520 repeated refreshes a minute.
+	PhaseLoop loop;
+	const PhaseLoop::Ns period = 16432818;
+	const auto wait = [&](std::uint32_t id) {
+		const double jitter = 0.06 * std::sin(id * 2.3999632);
+		const double phase = -0.48 - static_cast<double>(loop.offset) / period + jitter;
+		return phase - std::floor(phase);
+	};
+	std::uint64_t now = 1000000000000ull;
+	for (std::uint32_t id = 1; id <= 900; id++, now += 2 * period)
+	{
+		loop.present(id, true, Follow::Yes, now);
+		loop.record(id, -period * 6 / 10, period, now + static_cast<std::uint64_t>(period * (1.25 + wait(id))));
+	}
+	ASSERT_TRUE(loop.held);
+	int late = 0;
+	double longest = 0;
+	for (std::uint32_t id = 901; id <= 1000; id++)
+	{
+		late += wait(id) > 0.5;
+		longest = std::max(longest, wait(id));
+	}
+	EXPECT_EQ(late, 0);
+	EXPECT_LT(longest, 0.25);
+}
+
 TEST(PanelPhaseLoop, SteersAGameWhoseWorkComesInPairs)
 {
 	// Every other field reaches its vsync start more than a quarter of a field late: its picture is not judged, and
