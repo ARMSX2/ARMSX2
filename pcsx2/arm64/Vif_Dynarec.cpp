@@ -129,7 +129,6 @@ VifUnpackNEON_Dynarec::VifUnpackNEON_Dynarec(const nVifStruct& vif_, const nVifB
 	doMode = vB.mode & 3;
 	protSetsRow = doMode == 3;
 	IsAligned = vB.aligned;
-	vCL = 0;
 }
 
 __fi void makeMergeMask(u32& x)
@@ -363,7 +362,6 @@ void VifUnpackNEON_Dynarec::CompileRoutine()
 	// set the row to the value, as mode 3 does.
 	if (upkNum == 0xf)
 		doMode = (doMode >= 2) ? 3 : 0;
-	UnpkNoOfIterations = 0;
 	VIF_LOG("Compiling new block, unpack number %x, mode %x, masking %x, vNum %x", upkNum, doMode, doMask, vNum);
 
 	pxAssume(vCL == 0);

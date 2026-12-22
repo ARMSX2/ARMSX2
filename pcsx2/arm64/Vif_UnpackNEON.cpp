@@ -6,43 +6,18 @@
 
 namespace a64 = vixl::aarch64;
 
-// =====================================================================================================
-//  VifUnpackSSE_Base Section
-// =====================================================================================================
-VifUnpackNEON_Base::VifUnpackNEON_Base()
-	: usn(false)
-	, doMask(false)
-	, UnpkLoopIteration(0)
-	, UnpkNoOfIterations(0)
-	, IsAligned(0)
-	, dstIndirect(a64::MemOperand(RXARG1))
-	, srcIndirect(a64::MemOperand(RXARG2))
-	, workReg(a64::q1)
-	, destReg(a64::q0)
-	, workGprW(a64::w4)
+void VifUnpackNEON_Dynarec::xMovDest() const
 {
-}
-
-void VifUnpackNEON_Base::xMovDest() const
-{
-	if (!IsWriteProtectedOp())
+	if (!skipProcessing)
 	{
-		if (IsUnmaskedOp())
+		if (!doMode && !doMask)
 			armAsm->Str(destReg, dstIndirect);
 		else
 			doMaskWrite(destReg);
 	}
 }
 
-void VifUnpackNEON_Base::xShiftR(const vixl::aarch64::VRegister& regX, int n) const
-{
-	if (usn)
-		armAsm->Ushr(regX.V4S(), regX.V4S(), n);
-	else
-		armAsm->Sshr(regX.V4S(), regX.V4S(), n);
-}
-
-void VifUnpackNEON_Base::xPMOVXX8(const vixl::aarch64::VRegister& regX) const
+void VifUnpackNEON_Dynarec::xPMOVXX8(const vixl::aarch64::VRegister& regX) const
 {
 	// TODO(Stenzek): Check this
 	armAsm->Ldr(regX.S(), srcIndirect);
@@ -59,7 +34,7 @@ void VifUnpackNEON_Base::xPMOVXX8(const vixl::aarch64::VRegister& regX) const
 	}
 }
 
-void VifUnpackNEON_Base::xPMOVXX16(const vixl::aarch64::VRegister& regX) const
+void VifUnpackNEON_Dynarec::xPMOVXX16(const vixl::aarch64::VRegister& regX) const
 {
 	armAsm->Ldr(regX.D(), srcIndirect);
 
@@ -69,79 +44,37 @@ void VifUnpackNEON_Base::xPMOVXX16(const vixl::aarch64::VRegister& regX) const
 		armAsm->Sshll(regX.V4S(), regX.V4H(), 0);
 }
 
-void VifUnpackNEON_Base::xUPK_S_32() const
+void VifUnpackNEON_Dynarec::xUPK_S_32() const
 {
 	if (UnpkLoopIteration == 0)
 		armAsm->Ldr(workReg, srcIndirect);
 
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
-	switch (UnpkLoopIteration)
-	{
-		case 0:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 0);
-			break;
-		case 1:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 1);
-			break;
-		case 2:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 2);
-			break;
-		case 3:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 3);
-			break;
-	}
+	armAsm->Dup(destReg.V4S(), workReg.V4S(), UnpkLoopIteration);
 }
 
-void VifUnpackNEON_Base::xUPK_S_16() const
+void VifUnpackNEON_Dynarec::xUPK_S_16() const
 {
 	if (UnpkLoopIteration == 0)
 		xPMOVXX16(workReg);
 
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
-	switch (UnpkLoopIteration)
-	{
-		case 0:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 0);
-			break;
-		case 1:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 1);
-			break;
-		case 2:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 2);
-			break;
-		case 3:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 3);
-			break;
-	}
+	armAsm->Dup(destReg.V4S(), workReg.V4S(), UnpkLoopIteration);
 }
 
-void VifUnpackNEON_Base::xUPK_S_8() const
+void VifUnpackNEON_Dynarec::xUPK_S_8() const
 {
 	if (UnpkLoopIteration == 0)
 		xPMOVXX8(workReg);
 
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
-	switch (UnpkLoopIteration)
-	{
-		case 0:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 0);
-			break;
-		case 1:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 1);
-			break;
-		case 2:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 2);
-			break;
-		case 3:
-			armAsm->Dup(destReg.V4S(), workReg.V4S(), 3);
-			break;
-	}
+	armAsm->Dup(destReg.V4S(), workReg.V4S(), UnpkLoopIteration);
 }
 
 // The V2 + V3 unpacks have freaky behaviour, the manual claims "indeterminate".
@@ -149,82 +82,53 @@ void VifUnpackNEON_Base::xUPK_S_8() const
 // and games like Lemmings, And1 Streetball rely on this data to be like this!
 // I have commented after each shuffle to show what data is going where - Ref
 
-void VifUnpackNEON_Base::xUPK_V2_32() const
+void VifUnpackNEON_Dynarec::xUPK_V2_32() const
 {
 	if (UnpkLoopIteration == 0)
-	{
 		armAsm->Ldr(workReg, srcIndirect);
 
-		if (IsInputMasked())
-			return;
+	if (inputMasked)
+		return;
 
-		armAsm->Dup(destReg.V2D(), workReg.V2D(), 0); //v1v0v1v0
-		if (IsAligned)
-			armAsm->Ins(destReg.V4S(), 3, a64::wzr); //zero last word - tested on ps2
-	}
-	else
-	{
-		if (IsInputMasked())
-			return;
-
-		armAsm->Dup(destReg.V2D(), workReg.V2D(), 1); //v3v2v3v2
-		if (IsAligned)
-			armAsm->Ins(destReg.V4S(), 3, a64::wzr); //zero last word - tested on ps2
-	}
+	armAsm->Dup(destReg.V2D(), workReg.V2D(), UnpkLoopIteration); //v1v0v1v0, then v3v2v3v2
+	if (IsAligned)
+		armAsm->Ins(destReg.V4S(), 3, a64::wzr); //zero last word - tested on ps2
 }
 
-void VifUnpackNEON_Base::xUPK_V2_16() const
+void VifUnpackNEON_Dynarec::xUPK_V2_16() const
 {
 	if (UnpkLoopIteration == 0)
-	{
 		xPMOVXX16(workReg);
 
-		if (IsInputMasked())
-			return;
+	if (inputMasked)
+		return;
 
-		armAsm->Dup(destReg.V2D(), workReg.V2D(), 0); //v1v0v1v0
-	}
-	else
-	{
-		if (IsInputMasked())
-			return;
-
-		armAsm->Dup(destReg.V2D(), workReg.V2D(), 1); //v3v2v3v2
-	}
+	armAsm->Dup(destReg.V2D(), workReg.V2D(), UnpkLoopIteration); //v1v0v1v0, then v3v2v3v2
 }
 
-void VifUnpackNEON_Base::xUPK_V2_8() const
+void VifUnpackNEON_Dynarec::xUPK_V2_8() const
 {
 	if (UnpkLoopIteration == 0)
-	{
 		xPMOVXX8(workReg);
 
-		if (IsInputMasked())
-			return;
+	if (inputMasked)
+		return;
 
-		armAsm->Dup(destReg.V2D(), workReg.V2D(), 0); //v1v0v1v0
-	}
-	else
-	{
-		if (IsInputMasked())
-			return;
-
-		armAsm->Dup(destReg.V2D(), workReg.V2D(), 1); //v3v2v3v2
-	}
+	armAsm->Dup(destReg.V2D(), workReg.V2D(), UnpkLoopIteration); //v1v0v1v0, then v3v2v3v2
 }
 
 // V3's W lane on the console is the next component-sized field of the stream
 // when it lies in the 64-bit unit of the element's last byte, else 0. The
 // position is known when the block is compiled, so each element is a load
 // and, where the next field starts a new unit, a zeroed lane.
-bool VifUnpackNEON_Base::V3KeepsW(int cs) const
+bool VifUnpackNEON_Dynarec::V3KeepsW(int cs) const
 {
 	return ((SrcUnitPos() + 3 * cs) & 7) != 0;
 }
 
-void VifUnpackNEON_Base::xUPK_V3_32() const
+void VifUnpackNEON_Dynarec::xUPK_V3_32() const
 {
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
 	armAsm->Ldr(destReg, srcIndirect);
@@ -232,9 +136,9 @@ void VifUnpackNEON_Base::xUPK_V3_32() const
 		armAsm->Ins(destReg.V4S(), 3, a64::wzr);
 }
 
-void VifUnpackNEON_Base::xUPK_V3_16() const
+void VifUnpackNEON_Dynarec::xUPK_V3_16() const
 {
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
 	xPMOVXX16(destReg);
@@ -242,9 +146,9 @@ void VifUnpackNEON_Base::xUPK_V3_16() const
 		armAsm->Ins(destReg.V4S(), 3, a64::wzr);
 }
 
-void VifUnpackNEON_Base::xUPK_V3_8() const
+void VifUnpackNEON_Dynarec::xUPK_V3_8() const
 {
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
 	xPMOVXX8(destReg);
@@ -252,33 +156,33 @@ void VifUnpackNEON_Base::xUPK_V3_8() const
 		armAsm->Ins(destReg.V4S(), 3, a64::wzr);
 }
 
-void VifUnpackNEON_Base::xUPK_V4_32() const
+void VifUnpackNEON_Dynarec::xUPK_V4_32() const
 {
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
 	armAsm->Ldr(destReg.Q(), a64::MemOperand(srcIndirect));
 }
 
-void VifUnpackNEON_Base::xUPK_V4_16() const
+void VifUnpackNEON_Dynarec::xUPK_V4_16() const
 {
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
 	xPMOVXX16(destReg);
 }
 
-void VifUnpackNEON_Base::xUPK_V4_8() const
+void VifUnpackNEON_Dynarec::xUPK_V4_8() const
 {
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
 	xPMOVXX8(destReg);
 }
 
-void VifUnpackNEON_Base::xUPK_V4_5() const
+void VifUnpackNEON_Dynarec::xUPK_V4_5() const
 {
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
 	armAsm->Ldrh(workGprW, srcIndirect);
@@ -301,7 +205,7 @@ void VifUnpackNEON_Base::xUPK_V4_5() const
 	armAsm->Ushr(destReg.V4S(), destReg.V4S(), 24);
 }
 
-void VifUnpackNEON_Base::xUnpack(int upknum) const
+void VifUnpackNEON_Dynarec::xUnpack(int upknum) const
 {
 	switch (upknum)
 	{
@@ -363,9 +267,9 @@ void VifUnpackNEON_Base::xUnpack(int upknum) const
 // same 64-bit unit of the stream, else 0. S writes a to all four lanes, and
 // V4-5 decodes the next element as data. The position in the unit is known
 // when the block is compiled, so each fill is a fixed load and a shuffle.
-void VifUnpackNEON_Base::xFill(int upknum) const
+void VifUnpackNEON_Dynarec::xFill(int upknum) const
 {
-	if (IsInputMasked())
+	if (inputMasked)
 		return;
 
 	const int vl = upknum & 3;
