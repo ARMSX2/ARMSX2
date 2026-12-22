@@ -1250,10 +1250,10 @@ static void PrintCommandLineHelp(const char* progname)
 						 "boundary each page of local memory is hashed to find stores that were not marked. Prints one "
 						 "HASH-MEMO-VERIFY line at exit and exits non-zero on a mismatch or a missed writer.\n");
 	std::fprintf(stderr, "  -verify-block-hash: Check the hardware renderer's per-block hash cache and the marks it relies on. "
-						 "Every paletted window keyed through the cache has each of its blocks hashed afresh and compared "
-						 "with the cached hash, is keyed again without the cache, and the two keys must agree on which "
-						 "windows are one. Prints one BLOCK-HASH-VERIFY line at exit and exits non-zero on a stale block "
-						 "hash or a disagreement. Slow: the memo of texture hashes is not used.\n");
+						 "Every window keyed through the cache has each of its blocks hashed afresh and compared with "
+						 "the cached hash, and is keyed again without the cache, which must give the same key. Prints "
+						 "one BLOCK-HASH-VERIFY line at exit and exits non-zero on a stale block hash or a mismatch. "
+						 "Slow: the memo of texture hashes is not used.\n");
 	std::fprintf(stderr, "  -block-hash-cache on|off: Key paletted windows through the per-block hash cache (on, the default) "
 						 "or by one hash of their raw blocks with no cache (off). Pixels and hash cache hits are the same "
 						 "either way; off is for checking a suspect title without a rebuild.\n");
@@ -2612,18 +2612,18 @@ bool GSRunner::ReportHashMemoVerify()
 }
 
 // Prints what -verify-block-hash found. False if a cached block hash was stale, which is a store into local
-// memory that nothing marked, or if keying with the cache and without it disagreed on which windows are one.
+// memory that nothing marked, or if a window's key differed with the cache and without it.
 bool GSRunner::ReportBlockHashVerify()
 {
 	if (!s_verify_block_hash)
 		return true;
 
 	const GSTextureCache::BlockHashVerifyReport report = GSTextureCache::GetBlockHashVerifyReport();
-	const std::string line = fmt::format("BLOCK-HASH-VERIFY levels={} blocks={} stale_blocks={} lookups={} extra_misses={} false_hits={}",
-		report.levels, report.blocks, report.stale_blocks, report.lookups, report.extra_misses, report.false_hits);
+	const std::string line = fmt::format("BLOCK-HASH-VERIFY levels={} blocks={} stale_blocks={} lookups={} mismatches={}",
+		report.levels, report.blocks, report.stale_blocks, report.lookups, report.mismatches);
 	Console.WriteLn(line);
 	std::fprintf(stderr, "%s\n", line.c_str());
-	return report.stale_blocks == 0 && report.extra_misses == 0 && report.false_hits == 0;
+	return report.stale_blocks == 0 && report.mismatches == 0;
 }
 
 void GSRunner::DumpStats()

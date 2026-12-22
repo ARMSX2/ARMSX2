@@ -139,10 +139,6 @@ static GSTextureCache::BlockHashStats s_block_hash_stats;
 static GSTextureCache::BlockHashVerifyReport s_block_hash_verify_report;
 static constexpr u64 BLOCK_HASH_VERIFY_PRINT_LIMIT = 20; // lines printed per kind of finding
 
-/// Levels keyed through the cache so far; a counter that HashCacheKey::Create reads before and after a key to
-/// tell whether the key used the cache at all.
-static u64 s_block_hash_levels_cached = 0;
-
 /// The block hashes of the level being keyed, in the order they are fed to the hash. Sized for a level of 1024
 /// texels each way with the smallest block (the 32-bit formats', 8 x 8 texels), plus one block each way for a
 /// window that starts away from a block edge. A level with more blocks is keyed without the cache (see
@@ -156,17 +152,10 @@ static u32 s_block_hash_pending_slot[BLOCK_HASH_GATHER_MAX];
 static u32 s_block_hash_pending_block[BLOCK_HASH_GATHER_MAX];
 static u64 s_block_hash_pending_id[BLOCK_HASH_GATHER_MAX];
 
-/// What verify mode has seen of the keys of both forms: the key without the cache to the key with it, and back.
-/// Two lookups have the same window if and only if both maps keep one answer for the key.
-static std::unordered_map<GSTextureCache::HashCacheKey, u64, GSTextureCache::HashCacheKeyHash> s_block_hash_verify_forward;
-static std::unordered_map<GSTextureCache::HashCacheKey, u64, GSTextureCache::HashCacheKeyHash> s_block_hash_verify_reverse;
-
 void GSTextureCache::SetBlockHashVerify(bool enable)
 {
 	s_block_hash_verify = enable;
 	s_block_hash_verify_report = {};
-	s_block_hash_verify_forward.clear();
-	s_block_hash_verify_reverse.clear();
 }
 
 GSTextureCache::BlockHashVerifyReport GSTextureCache::GetBlockHashVerifyReport()
@@ -269,30 +258,18 @@ void GSTextureCache::NoteBlocksFilled(GSLocalMemory& mem, u32 first_page, u32 co
 	}
 }
 
-/// Verify mode, one lookup: the key the cache gave the window (`cached`, whose TEX0Hash is the cached form) and
-/// the hash it has without the cache. Checks that the two forms agree on which windows are one.
-static void VerifyBlockHashKey(const GSTextureCache::HashCacheKey& cached, u64 uncached_hash)
+/// Verify mode, one lookup: compares the window's hash made through the cache with the one made without it.
+static void VerifyBlockHashKey(const GIFRegTEX0& TEX0, u64 cached, u64 fresh)
 {
 	GSTextureCache::BlockHashVerifyReport& report = s_block_hash_verify_report;
 	report.lookups++;
+	if (cached == fresh)
+		return;
 
-	GSTextureCache::HashCacheKey uncached = cached;
-	uncached.TEX0Hash = uncached_hash;
-
-	// Two windows with one key without the cache must have one with it, or a hit is lost.
-	const auto forward = s_block_hash_verify_forward.emplace(uncached, cached.TEX0Hash);
-	if (!forward.second && forward.first->second != cached.TEX0Hash)
+	if (++report.mismatches <= BLOCK_HASH_VERIFY_PRINT_LIMIT)
 	{
-		if (++report.extra_misses <= BLOCK_HASH_VERIFY_PRINT_LIMIT)
-			Console.Error("TC: block hash cache EXTRA MISS: tbp0 0x%x psm %u: one key without the cache, two with it", static_cast<u32>(cached.TEX0.TBP0), static_cast<u32>(cached.TEX0.PSM));
-	}
-
-	// Two windows with one key with the cache must have one without it, or a wrong texture is used.
-	const auto reverse = s_block_hash_verify_reverse.emplace(cached, uncached_hash);
-	if (!reverse.second && reverse.first->second != uncached_hash)
-	{
-		if (++report.false_hits <= BLOCK_HASH_VERIFY_PRINT_LIMIT)
-			Console.Error("TC: block hash cache FALSE HIT: tbp0 0x%x psm %u: one key with the cache, two without it", static_cast<u32>(cached.TEX0.TBP0), static_cast<u32>(cached.TEX0.PSM));
+		Console.Error("TC: block hash cache MISMATCH: tbp0 0x%x psm %u tw %u th %u cached %016" PRIx64 " fresh %016" PRIx64,
+			static_cast<u32>(TEX0.TBP0), static_cast<u32>(TEX0.PSM), static_cast<u32>(TEX0.TW), static_cast<u32>(TEX0.TH), cached, fresh);
 	}
 }
 
@@ -11276,7 +11253,6 @@ static u32 HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GSTe
 
 		if (block_hashes)
 		{
-			s_block_hash_levels_cached++;
 			s_block_hash_stats.levels++;
 			s_block_hash_stats.blocks += count;
 			s_block_hash_stats.rehashed += rehashed;
@@ -11583,10 +11559,10 @@ GSTextureCache::HashCacheKey GSTextureCache::HashCacheKey::Create(const GIFRegTE
 	// Verify mode of the block hash cache: every lookup, memo or not, is keyed both ways and the two are compared.
 	if (s_block_hash_verify && block_hashes) [[unlikely]]
 	{
-		const u64 cached_levels = s_block_hash_levels_cached;
+		const u64 levels_before = s_block_hash_stats.levels;
 		ret.TEX0Hash = hash_levels(block_hashes);
-		if (s_block_hash_levels_cached != cached_levels)
-			VerifyBlockHashKey(ret, hash_levels(nullptr));
+		if (s_block_hash_stats.levels != levels_before) // a level went through the cache
+			VerifyBlockHashKey(TEX0, ret.TEX0Hash, hash_levels(nullptr));
 		return ret;
 	}
 

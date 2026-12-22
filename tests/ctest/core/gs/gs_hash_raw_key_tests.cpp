@@ -1294,7 +1294,7 @@ namespace
 		EXPECT_FALSE(Key(win, true) == before);
 		report = GSTextureCache::GetBlockHashVerifyReport();
 		EXPECT_EQ(report.stale_blocks, 0u);
-		EXPECT_EQ(report.extra_misses + report.false_hits, 0u);
+		EXPECT_EQ(report.mismatches, 0u);
 
 		// One that is not is found, and counted once.
 		const HashCacheKey marked = Key(win, true);
@@ -1306,9 +1306,8 @@ namespace
 		report = GSTextureCache::GetBlockHashVerifyReport();
 		EXPECT_EQ(report.stale_blocks, 1u) << "the cached hash was put right";
 
-		// The two forms of that key now disagree on which windows are one: the stale key still equals the key of
-		// the window as it was, which the uncached form says is another.
-		EXPECT_GT(report.false_hits, 0u);
+		// The one key made from the stale hash differed from the key without the cache.
+		EXPECT_EQ(report.mismatches, 1u);
 		GSTextureCache::SetBlockHashVerify(false);
 	}
 	TEST_F(GSBlockHashCache, AClearOfWholePagesGivesTheirBlocksTheIdentityOfWhatItWrote)
@@ -1371,7 +1370,7 @@ namespace
 
 		const GSTextureCache::BlockHashVerifyReport report = GSTextureCache::GetBlockHashVerifyReport();
 		EXPECT_EQ(report.stale_blocks, 0u);
-		EXPECT_EQ(report.extra_misses + report.false_hits, 0u);
+		EXPECT_EQ(report.mismatches, 0u);
 		GSTextureCache::SetBlockHashVerify(false);
 	}
 

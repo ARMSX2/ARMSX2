@@ -222,9 +222,8 @@ public:
 		u64 levels = 0; ///< Levels whose cached block hashes were each compared with a fresh hash.
 		u64 blocks = 0; ///< Blocks compared.
 		u64 stale_blocks = 0; ///< Of those, how many cached hashes differed: a store into local memory that was not marked.
-		u64 lookups = 0; ///< Keys whose cached form was compared with the form without the cache.
-		u64 extra_misses = 0; ///< Lookups where two windows had one key without the cache and two with it: a hit lost.
-		u64 false_hits = 0; ///< Lookups where two windows had one key with the cache and two without it: a wrong texture.
+		u64 lookups = 0; ///< Keys made through the cache and compared with the key made without it.
+		u64 mismatches = 0; ///< Of those, how many differed.
 	};
 
 	class Surface : public GSAlignedClass<32>
@@ -1052,9 +1051,8 @@ public:
 
 	/// Verify mode for the block hash cache (pcsx2-gsrunner -verify-block-hash), off by default. While on,
 	/// every block of a level keyed through the cache is also hashed afresh and compared with the cached
-	/// hash, and the key is also made without the cache; the two forms must agree on which windows are
-	/// one. The memo of texture hashes is not consulted, so every lookup is checked. Neither changes what
-	/// the renderer does.
+	/// hash, and the key is also made without the cache and must be the same. The memo of texture hashes is
+	/// not consulted, so every lookup is checked. Neither changes what the renderer does.
 	static void SetBlockHashVerify(bool enable);
 	static bool IsBlockHashVerify() { return s_block_hash_verify; }
 	static BlockHashVerifyReport GetBlockHashVerifyReport();
