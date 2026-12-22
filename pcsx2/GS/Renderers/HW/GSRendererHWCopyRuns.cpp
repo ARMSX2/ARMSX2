@@ -128,15 +128,6 @@ bool GSRendererHW::FrameMayReachTarget(const GSVector4i& bbox) const
 
 bool GSRendererHW::ContinueCopyRun()
 {
-	GSVector4i bbox;
-	if (!PrepareCopyRunCopy(bbox) || !CopyRunCopy(*this, bbox))
-		return false;
-	FinishCopyRunCopy(bbox);
-	return true;
-}
-
-bool GSRendererHW::PrepareCopyRunCopy(GSVector4i& bbox)
-{
 	const GSDrawingContext* context = m_context;
 
 	// The burst memo leaves the draw alone (SkipMemoizedDraw() and BurstMemoBeforeCopy() would do nothing).
@@ -171,12 +162,9 @@ bool GSRendererHW::PrepareCopyRunCopy(GSVector4i& bbox)
 	// The copy road: the held words under what it reads and writes, then the copy, which refuses (having written
 	// nothing) a draw Run() would have given to the rasterizer.
 	MaterialiseHeldUnderCopy();
-	bbox = GSSwPrimRenderBBox(m_vt, context->scissor.in, PRIM->AA1);
-	return true;
-}
-
-void GSRendererHW::FinishCopyRunCopy(const GSVector4i& bbox)
-{
+	const GSVector4i bbox = GSSwPrimRenderBBox(m_vt, context->scissor.in, PRIM->AA1);
+	if (!CopyRunCopy(*this, bbox))
+		return false;
 	if (FrameMayReachTarget(bbox))
 		m_copy_run_tbp0 = ~0u;
 
@@ -191,4 +179,5 @@ void GSRendererHW::FinishCopyRunCopy(const GSVector4i& bbox)
 	g_perfmon.Put(GSPerfMon::Draw, 1);
 	g_perfmon.Put(GSPerfMon::Prim, m_index->tail / 2);
 	m_copy_run_copies++;
+	return true;
 }

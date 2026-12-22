@@ -642,10 +642,6 @@ private:
 	static void MakeCopyRunKey(CopyRunKey& key, const GSDrawingEnvironment& env, const GSDrawingContext& ctx);
 	void CopyRunArm();
 	bool FrameMayReachTarget(const GSVector4i& bbox) const;
-	/// What ContinueCopyRun() does before the copy: false where the draw goes to the tail instead.
-	bool PrepareCopyRunCopy(GSVector4i& bbox);
-	/// ... and after it.
-	void FinishCopyRunCopy(const GSVector4i& bbox);
 	void CopyRunDisarm() { m_copy_run_armed = false; }
 	/// Draw()'s draw rectangle (m_r, m_r_no_scissor) from the vertex trace; false when it is empty.
 	bool SetDrawRect();
