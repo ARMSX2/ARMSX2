@@ -762,6 +762,12 @@
     <ClCompile Include="IopThread\IopLagRules.cpp" />
     <ClCompile Include="GamePanels\GamePanels.cpp" />
     <ClCompile Include="GamePanels\GamePanelArt.cpp" />
+    <ClCompile Include="GamePanels\GrandTheftAuto.cpp" />
+    <ClCompile Include="GamePanels\GodOfWar2.cpp" />
+    <ClCompile Include="GamePanels\SnakeEater.cpp" />
+    <ClCompile Include="GamePanels\ArmoredCore3.cpp" />
+    <ClCompile Include="GamePanels\Katamari.cpp" />
+    <ClCompile Include="GamePanels\Burnout3.cpp" />
     <ClCompile Include="GamePanels\GranTurismo4.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
@@ -1351,8 +1357,8 @@
     <ClInclude Include="IopThread\IopLagRules.h" />
     <ClInclude Include="GamePanels\GamePanels.h" />
     <ClInclude Include="GamePanels\GamePanelArt.h" />
-    <ClInclude Include="GamePanels\GranTurismo4.h" />
     <ClInclude Include="GamePanels\GuestMemory.h" />
+    <ClInclude Include="GamePanels\Panel.h" />
     <ClInclude Include="IopThread\IopPlacement.h" />
     <ClInclude Include="IopThread\IopThread.h" />
     <ClInclude Include="IopThread\IopThreadMode.h" />

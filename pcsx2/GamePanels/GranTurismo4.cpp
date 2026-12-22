@@ -4,7 +4,7 @@
 // Gran Turismo 4, the US disc. One pointer at a fixed address leads to everything about a race; the other places are
 // offsets into the game's own objects.
 
-#include "GamePanels/GranTurismo4.h"
+#include "GamePanels/Panel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -147,7 +147,7 @@ namespace GamePanels
 		}
 	} // namespace
 
-	bool ReadGranTurismo4(const Memory& m, Frame& f)
+	static bool ReadGranTurismo4(const Memory& m, Frame& f)
 	{
 		const std::optional<Race> race = FindRace(m);
 		if (!race || !IsDriving(m, *race))
@@ -210,7 +210,9 @@ namespace GamePanels
 		return ReadCars(m, *race, car, f);
 	}
 
-	bool FindGranTurismo4Outline(std::span<const u8> memory, Texture& texture)
+	/// Finds the outline of the track that is loaded. Each track has its own, so there is no checksum to know it by, and
+	/// the game's description of the picture has to hold together instead.
+	static bool FindGranTurismo4Outline(std::span<const u8> memory, Texture& texture)
 	{
 		if (memory.size() < MEMORY_SIZE)
 			return false;
@@ -260,6 +262,12 @@ namespace GamePanels
 		texture.height = height;
 		return indices && colours;
 	}
+
+	constexpr Texture GRAN_TURISMO_4_TEXTURES[] = {
+		{"outline", 0, 0, 4, Layout::Linear, 0x0, 0x0, 0, 0, 0, FindGranTurismo4Outline},
+	};
+
+	constexpr Panel GRAN_TURISMO_4_PANEL = {ReadGranTurismo4, GRAN_TURISMO_4_TEXTURES};
 
 	bool ReplacedDisplay::Apply(Game game, std::span<u8> memory, Replaces replaces)
 	{

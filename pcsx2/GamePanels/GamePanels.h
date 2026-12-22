@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // Reads what a game shows on its own gauges (health, speed, map position) out of its memory, for a panel on a
-// second screen. Each supported disc has a row in a table with its reader. The readers only read: every address
-// is a constant of the identified program, pointers are checked before use, and a frame whose values do not hold
-// together is reported as invalid instead of drawn. ReplacedDisplay is the one thing here that writes to a game.
+// second screen. Each supported disc has a row in the table in GamePanels.cpp, and each game its own file with its
+// reader and its pictures (see Panel.h). The readers only read: every address is a constant of the identified program,
+// pointers are checked before use, and a frame whose values do not hold together is reported as invalid instead of
+// drawn. ReplacedDisplay is the one thing here that writes to a game.
 
 #pragma once
 

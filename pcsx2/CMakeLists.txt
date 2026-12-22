@@ -106,6 +106,12 @@ set(pcsx2Sources
 	GameList.cpp
 	GamePanels/GamePanels.cpp
 	GamePanels/GamePanelArt.cpp
+	GamePanels/GrandTheftAuto.cpp
+	GamePanels/GodOfWar2.cpp
+	GamePanels/SnakeEater.cpp
+	GamePanels/ArmoredCore3.cpp
+	GamePanels/Katamari.cpp
+	GamePanels/Burnout3.cpp
 	GamePanels/GranTurismo4.cpp
 	Gif.cpp
 	Gif_Logger.cpp
@@ -236,8 +242,8 @@ set(pcsx2Headers
 	GameList.h
 	GamePanels/GamePanels.h
 	GamePanels/GamePanelArt.h
-	GamePanels/GranTurismo4.h
 	GamePanels/GuestMemory.h
+	GamePanels/Panel.h
 	Gif.h
 	Gif_Unit.h
 	GS.h

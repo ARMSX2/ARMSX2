@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// What the file of a game gives to the table of supported games in GamePanels.cpp, and what these files share to
+// describe and read their pictures.
+
+#pragma once
+
+#include "GamePanels/GamePanelArt.h"
+#include "GamePanels/GuestMemory.h"
+
+namespace GamePanels
+{
+	using Bytes = std::span<const u8>;
+	using Buffer = std::vector<u8>;
+
+	u32 Checksum(Bytes bytes, u32 seed = 0);
+
+	inline u32 Word(const u8* p)
+	{
+		u32 value;
+		std::memcpy(&value, p, sizeof(value));
+		return value;
+	}
+
+	/// The number that the pointers of a place lead to, or 0 when one of them leads out of memory.
+	u32 Follow(Bytes memory, const Place& place);
+
+	/// The icons a city's game draws on its radar, by number. The game keeps them all in main memory while it runs.
+	struct Icons
+	{
+		u32 table; // of a pointer for each icon
+		int count;
+		int steps; // the pointers from the table to the icon's description, counting the table's own
+		Layout layout;
+		bool (*find)(Bytes memory, Texture& texture);
+	};
+
+	/// Consecutive sectors of a supported disc.
+	struct Extent
+	{
+		u32 sector, size, crc;
+	};
+
+	/// The extent's bytes, or none when they cannot be read or are not what they should be.
+	Buffer Read(const SectorReader& read, const Extent& extent);
+
+	/// One texture on the disc. Its places count from the start of the extent, and the extent's checksum covers it.
+	struct DiscPicture
+	{
+		Extent extent;
+		Texture texture;
+	};
+
+	/// Where one game's values and pictures come from. The addresses are constants of the identified program. Where a game
+	/// loads its textures at a different address each time, the place goes through one of its pointers.
+	struct Panel
+	{
+		/// Fills in a frame that starts out as 0. False while there is nothing to show, or when values do not hold together.
+		bool (*read)(const Memory& m, Frame& f);
+		std::span<const Texture> memory;
+		std::span<const DiscPicture> pictures = {};
+		bool (*disc)(const SectorReader& read, const Publish& publish) = nullptr; // for more than pictures at fixed places
+		const Icons* icons = nullptr;
+	};
+
+	// Each is in the file of its game.
+	extern const Panel LIBERTY_CITY_PANEL, VICE_CITY_PANEL, SAN_ANDREAS_PANEL, SAN_ANDREAS_3_PANEL, LIBERTY_STORIES_PANEL;
+	extern const Panel GOD_OF_WAR_2_PANEL, SNAKE_EATER_PANEL, ARMORED_CORE_3_PANEL, KATAMARI_PANEL, BURNOUT_3_PANEL;
+	extern const Panel GRAN_TURISMO_4_PANEL;
+
+	/// The panel of a game, or null without one.
+	const Panel* FindPanel(Game game);
+} // namespace GamePanels

@@ -650,6 +650,24 @@
     <ClCompile Include="GamePanels\GamePanelArt.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\GrandTheftAuto.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GodOfWar2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SnakeEater.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ArmoredCore3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Katamari.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Burnout3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\GranTurismo4.cpp">
       <Filter>System</Filter>
     </ClCompile>
@@ -1955,10 +1973,10 @@
     <ClInclude Include="GamePanels\GamePanelArt.h">
       <Filter>System</Filter>
     </ClInclude>
-    <ClInclude Include="GamePanels\GranTurismo4.h">
+    <ClInclude Include="GamePanels\GuestMemory.h">
       <Filter>System</Filter>
     </ClInclude>
-    <ClInclude Include="GamePanels\GuestMemory.h">
+    <ClInclude Include="GamePanels\Panel.h">
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="IopThread\IopPlacement.h">

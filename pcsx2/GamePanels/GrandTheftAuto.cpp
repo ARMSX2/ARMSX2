@@ -1,0 +1,614 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Grand Theft Auto III, Vice City, San Andreas in two revisions, and Liberty City Stories, the US discs.
+
+#include "GamePanels/Panel.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace GamePanels
+{
+	namespace
+	{
+		// The Grand Theft Auto games share an engine. Offsets are from the player object except where noted.
+		struct City
+		{
+			u32 clock, minute, player, money;
+			u32 table, table_offset; // the player object's method table, which tells it from freed memory
+			u32 health, armour;
+			u32 wanted_holder, wanted; // the holder is a pointer; without one the stars are in the player object
+			u32 car, aboard;
+			u32 driver, velocity, body; // from the vehicle object
+			bool san_andreas;
+		};
+
+		constexpr City LIBERTY_CITY = {0x4166e4, 0x4166e8, 0x510380, 0x51042c, 0x412080, 0x50, 0x300, 0x304,
+			0x560, 0x18, 0x354, 0x358, 0x1d0, 0x94, 0x22c, false};
+		constexpr City VICE_CITY = {0x4ba778, 0x4ba77c, 0x5d13c0, 0x5d1460, 0x4b3370, 0x40, 0x368, 0x36c,
+			0x610, 0x20, 0x3bc, 0x3c0, 0x1a8, 0x6c, 0x204, false};
+		constexpr City SAN_ANDREAS = {0x66b7ac, 0x66b7b0, 0x7095d0, 0x7096b8, 0x65bdb0, 0, 0x580, 0x588,
+			0x4b8, 0x2c, 0x5cc, 0x4a5, 0x468, 0x44, 0x4c8, true};
+		constexpr City SAN_ANDREAS_3 = {0x66bf2c, 0x66bf30, 0x70a160, 0x70a248, 0x65c530, 0, 0x580, 0x588,
+			0x4b8, 0x2c, 0x5cc, 0x4a5, 0x468, 0x44, 0x4c8, true};
+		constexpr City LIBERTY_STORIES = {0x3d9b74, 0x3d9b80, 0x408e40, 0x408f00, 0x3cb278, 0x5c, 0x4b8, 0x4bc,
+			0, 0x810, 0x534, 0x538, 0x1f8, 0x70, 0x268, false};
+
+		/// The list of markers on a city's radar: a fixed number of entries, of which some are in use. The offsets are from
+		/// an entry, and 0 where a game has no such value. San Andreas packs the small values into bits; see ReadEntry.
+		struct Radar
+		{
+			struct Pool
+			{
+				u32 pointer, size; // to the game's list of such objects, and the size of one
+			};
+
+			u32 list, count, size;
+			u32 bright, used, near, hidden, display, icon;
+			u32 extent; // how large a marker without an icon is
+			u32 icons; // the game has this many, counting the 0 that stands for none
+			Pool vehicles, people, objects;
+			u32 pickups; // San Andreas
+			u32 mission, script; // where among the script's variables the mission flag is, and where they start
+			bool script_moves; // script is a pointer to them
+			bool heights; // the shape of a marker without an icon says whether it is above or below the player
+			bool half; // the game draws the colours below at half their brightness
+			u32 area; // which set of interiors the game shows, 0 for outdoors
+			u32 colours[9][2]; // the colours that have a number, bright and dim
+		};
+
+		constexpr Radar LIBERTY_CITY_RADAR = {0x509c30, 32, 0x30, 0x22, 0x23, 0, 0, 0x2a, 0x2c, 0x28, 21,
+			{0x41685c, 0x650}, {0x416858, 0x5b0}, {0x416868, 0x1e0}, 0, 0x415fdc, 0x4a06a0, false, false, false, 0,
+			{{0x712b49, 0x7f0000}, {0x5fa06a, 0x007f00}, {0x80a7f3, 0x00007f}, {0xe1e1e1, 0x7f7f7f}, {0xffff00, 0x7f7f00},
+				{0xff00ff, 0x7f007f}, {0x00ffff, 0x007f7f}}};
+		constexpr Radar VICE_CITY_RADAR = {0x5cb660, 75, 0x38, 0x26, 0x27, 0x28, 0, 0x32, 0x34, 0x30, 40,
+			{0x4ba928, 0x650}, {0x4ba924, 0x700}, {0x4ba934, 0x1a0}, 0, 0x4ba2f0, 0x555880, false, true, false, 0,
+			{{0x712b49, 0x7f0000}, {0x5fa06a, 0x007f00}, {0x80a7f3, 0x00007f}, {0xe1e1e1, 0x7f7f7f}, {0xffff00, 0x7f7f00},
+				{0xff00ff, 0x7f007f}, {0x00ffff, 0x007f7f}}};
+		constexpr Radar LIBERTY_STORIES_RADAR = {0x3f6360, 75, 0x50, 0x32, 0x33, 0x34, 0x42, 0x3e, 0x40, 0x3c, 62,
+			{0x3d5aec, 0x780}, {0x3d5ae8, 0xcd0}, {0x3d5af8, 0x220}, 0, 0x3d9c10, 0x3cf0f4, true, true, true, 0,
+			{{0xff484d, 0x7f0000}, {0x5fa06a, 0x007f00}, {0x484dff, 0x00007f}, {0xe1e1e1, 0x7f7f7f}, {0xffff00, 0x7f7f00},
+				{0xff00ff, 0x7f007f}, {0x00ffff, 0x007f7f}, {0x7f007f, 0x7f007f}}};
+
+		// Both revisions of San Andreas have the same entries at different addresses. Colour 7 is that of a friend or a foe.
+		constexpr Radar SanAndreasRadar(u32 list, u32 pools, u32 pickups, u32 mission, u32 script, u32 area)
+		{
+			return {list, 175, 0x28, 0, 0, 0, 0, 0, 0, 0x1c, 64, {pools + 4, 0xa80}, {pools, 0x810}, {pools + 0xc, 0x19c}, pickups,
+				mission, script, false, true, false, area,
+				{{0xb4191d, 0x680f11}, {0x36682c, 0x26471f}, {0xaccbf1, 0x1419c8}, {0xe1e1e1, 0x969696}, {0xe2c063, 0x906210},
+					{0xb4191d, 0x680f11}, {0xaccbf1, 0x1419c8}, {0x1419c8, 0xb4191d}, {0xe2c063, 0xe2c063}}};
+		}
+		constexpr Radar SAN_ANDREAS_RADAR =
+			SanAndreasRadar(0x701f00, 0x66b918, 0x803170, 0x66b510, 0x6b1ff0, 0x66b868);
+		constexpr Radar SAN_ANDREAS_3_RADAR =
+			SanAndreasRadar(0x702a80, 0x66c098, 0x803d00, 0x66bc90, 0x6b2770, 0x66bfe8);
+
+		/// San Andreas weapons whose magazine holds one round, from weapon.dat. The game shows only the total for them.
+		bool LoadsOneRound(u32 weapon)
+		{
+			switch (weapon)
+			{
+				case 16: // grenade
+				case 17: // tear gas
+				case 18: // molotov
+				case 25: // shotgun
+				case 33: // country rifle
+				case 34: // sniper rifle
+				case 35: // rocket launcher
+				case 36: // heat-seeking launcher
+				case 39: // satchel charge
+					return true;
+				default:
+					return false;
+			}
+		}
+
+		/// What an entry of a radar's list says, before its place is known.
+		struct Entry
+		{
+			enum Kind : u32
+			{
+				Vehicle = 1,
+				Person = 2,
+				Object = 3,
+				Place = 4,
+				Contact = 5, // a place that is off the radar during a mission
+				Pickup = 7,
+			};
+
+			u32 kind, handle, colour, icon;
+			s32 size;
+			bool shown, bright, near;
+			u32 place; // the address of its position, for the kinds that have a fixed one
+			u32 door; // the way into the building it is in, or 0
+		};
+
+		struct Position
+		{
+			float x, y, z;
+		};
+
+		Position ReadPosition(const Memory& m, u32 addr)
+		{
+			return {m.Read<float>(addr), m.Read<float>(addr + 4), m.Read<float>(addr + 8)};
+		}
+
+		Entry ReadEntry(const City& c, const Radar& r, const Memory& m, u32 at)
+		{
+			Entry e{};
+			e.colour = m.Read(at);
+			e.size = m.Read<s16>(at + r.extent);
+			if (!c.san_andreas)
+			{
+				const u16 display = m.Read<u16>(at + r.display);
+				e.kind = m.Read(at + 4);
+				e.handle = m.Read(at + 8);
+				e.place = at + 0xc;
+				e.icon = m.Read<u16>(at + r.icon);
+				e.bright = m.Read<u8>(at + r.bright);
+				e.near = r.near && m.Read<u8>(at + r.near);
+				// 1 is an arrow in the world only, 2 a place on the radar only, 3 both.
+				e.shown = m.Read<u8>(at + r.used) && (display == 2 || display == 3) && !(r.hidden && m.Read<u8>(at + r.hidden));
+				return e;
+			}
+
+			const u8 flags = m.Read<u8>(at + 0x25), more = m.Read<u8>(at + 0x26);
+			e.kind = (more >> 2) & 15;
+			e.handle = m.Read(at + 4);
+			e.place = at + 8;
+			e.door = m.Object(at + 0x20);
+			e.icon = m.Read<u8>(at + 0x24);
+			e.bright = flags & 1;
+			e.near = flags & 4;
+			e.shown = (flags & 2) && (more & 2);
+			// A place can be marked as a friend's or a foe's, whatever its colour. On anything else a bit tells the two apart.
+			const bool place = e.kind == Entry::Place || e.kind == Entry::Contact;
+			if (place && (flags >> 6))
+			{
+				e.colour = 7;
+				e.bright = (flags >> 6) == 1;
+			}
+			else if (e.colour == 7)
+				e.bright = !place && (flags & 8);
+			return e;
+		}
+
+		/// The object a handle stands for, or 0. A handle is an index and a number that changes when its place is used again.
+		u32 FindObject(const Memory& m, const Radar::Pool& pool, u32 handle)
+		{
+			const u32 list = m.Object(pool.pointer);
+			const u32 objects = list ? m.Object(list) : 0, numbers = list ? m.Object(list + 4) : 0;
+			const u32 index = handle >> 8;
+			if (!objects || !numbers || index >= std::min(m.Read(list + 8), 0x1000u) ||
+				m.Read<u8>(numbers + index) != (handle & 0xff))
+				return 0;
+			const u32 object = objects + index * pool.size;
+			return object <= MEMORY_SIZE - 0x1000 ? object : 0;
+		}
+
+		/// Moves a position inside a building in San Andreas to the building's door, as the game does. The interiors are
+		/// somewhere else in the world.
+		void MoveOutside(const Memory& m, u32 door, Position& p)
+		{
+			const u32 linked = m.Object(door + 0x38);
+			const u32 inside = linked ? linked : door;
+			if (!m.Read<u8>(inside + 0x32))
+				return;
+			const Position exit = ReadPosition(m, inside + 0x20);
+			p.x += (m.Read<float>(door + 8) + m.Read<float>(door + 0x10)) / 2 - exit.x;
+			p.y += (m.Read<float>(door + 0xc) + m.Read<float>(door + 0x14)) / 2 - exit.y;
+			p.z += m.Read<float>(door + 0x18) - exit.z;
+		}
+
+		/// Where the marker is now. False when what it was on is gone.
+		bool FindPosition(const City& c, const Radar& r, const Memory& m, const Entry& e, Position& p)
+		{
+			u32 door = e.door;
+			u32 object = 0;
+			switch (e.kind)
+			{
+				case Entry::Vehicle:
+					object = FindObject(m, r.vehicles, e.handle);
+					break;
+				case Entry::Person:
+					object = FindObject(m, r.people, e.handle);
+					if (!object)
+						return false;
+					door = c.san_andreas ? m.Object(object + 0x7cc) : 0;
+					// Someone in a vehicle is where the vehicle is.
+					if (const u32 car = m.Object(object + c.car); car && (m.Read<u8>(object + c.aboard) & 1))
+						object = car;
+					break;
+				case Entry::Object:
+					object = FindObject(m, r.objects, e.handle);
+					break;
+				case Entry::Place:
+				case Entry::Contact:
+					p = ReadPosition(m, e.place);
+					break;
+				case Entry::Pickup:
+				{
+					constexpr u32 count = 620, size = 32;
+					const u32 pickup = r.pickups + (e.handle & 0xffff) * size;
+					if (!r.pickups || (e.handle & 0xffff) >= count || m.Read<u16>(pickup + 0x1a) != e.handle >> 16)
+						return false;
+					p = {m.Read<s16>(pickup + 0x10) / 8.0f, m.Read<s16>(pickup + 0x12) / 8.0f, m.Read<s16>(pickup + 0x14) / 8.0f};
+					return true;
+				}
+				default:
+					return false;
+			}
+			if (e.kind <= Entry::Object)
+			{
+				if (!object)
+					return false;
+				// In San Andreas an object that stands upright can do without a matrix.
+				const u32 transform = c.san_andreas ? m.Object(object + 0x14) : object;
+				p = ReadPosition(m, transform ? transform + 0x30 : object + 4);
+			}
+			if (door)
+				MoveOutside(m, door, p);
+			return true;
+		}
+
+		/// Whether San Andreas keeps an icon on the radar while the player is in a building.
+		bool ShowsIndoors(u32 icon)
+		{
+			switch (icon)
+			{
+				case 0: // none
+				case 1:
+				case 2: // the player
+				case 3:
+				case 4: // north
+				case 25: // the casinos
+				case 44:
+				case 36: // the schools
+				case 41: // the player's own waypoint
+				case 52: // money
+					return true;
+				default:
+					return false;
+			}
+		}
+
+		/// Fills in what the game would draw on its radar now. MARKER_COUNT fit: those that always show go first, then those
+		/// that only show when near, each from the nearest on.
+		void ReadMarkers(const City& c, const Radar& r, const Memory& m, u32 player, const Position& from, Frame& f)
+		{
+			// The panel's map ends this many metres from the player at its widest.
+			constexpr float widest = 660;
+			const u32 script = r.script_moves ? m.Object(r.script) : r.script;
+			const u32 flag = m.Read(r.mission);
+			const bool on_mission = flag && flag < 0x100000 && m.Read(script + flag) == 1;
+			const bool indoors = c.san_andreas && (m.Read(r.area) || m.Read<u8>(player + 0x2f));
+
+			std::array<float, MARKER_COUNT> ranks;
+			u32 used = 0;
+			for (u32 i = 0; i < r.count; i++)
+			{
+				const Entry e = ReadEntry(c, r, m, r.list + i * r.size);
+				Position p{};
+				if (!e.shown || e.icon >= r.icons || (e.kind == Entry::Contact && on_mission) ||
+					(indoors && !ShowsIndoors(e.icon)) || !FindPosition(c, r, m, e, p) ||
+					!(std::abs(p.x) < 50000 && std::abs(p.y) < 50000 && std::abs(p.z) < 50000))
+					continue;
+				const float distance = std::hypot(p.x - from.x, p.y - from.y);
+				if (e.near && distance > widest)
+					continue;
+
+				const float rank = e.near ? distance + 1e6f : distance;
+				u32 at = std::min(used, MARKER_COUNT);
+				while (at && ranks[at - 1] > rank)
+					at--;
+				if (at == MARKER_COUNT)
+					continue;
+				used = std::min(used + 1, MARKER_COUNT);
+				std::copy_backward(ranks.begin() + at, ranks.begin() + used - 1, ranks.begin() + used);
+				const auto values = f.begin() + Points;
+				std::copy_backward(values + at * MARKER_SIZE, values + (used - 1) * MARKER_SIZE, values + used * MARKER_SIZE);
+
+				// A colour without a number is the colour itself, with its alpha last.
+				u32 colour = e.colour < std::size(r.colours) ? r.colours[e.colour][e.bright ? 0 : 1] : e.colour >> 8;
+				if (r.half)
+					colour = colour >> 1 & 0x7f7f7f;
+				u32 look = e.icon;
+				if (!look)
+				{
+					const MarkerForm form = r.heights && from.z < p.z - 2 ? MarkerForm::Above :
+					                        r.heights && from.z > p.z + 4 ? MarkerForm::Below :
+					                                                        MarkerForm::Square;
+					look = MARKER_PLAIN | std::clamp(e.size, 0, 15) << 2 | static_cast<u32>(form);
+				}
+				// Nothing on the maps is farther out than this, but a vehicle can leave them.
+				const auto decimetres = [](float v) { return std::clamp(v * 10, -32768.0f, 32767.0f); };
+				ranks[at] = rank;
+				values[at * MARKER_SIZE] = Point(decimetres(p.x), decimetres(p.y));
+				values[at * MARKER_SIZE + 1] = static_cast<s32>(colour << 8 | (e.near ? MARKER_NEAR : 0) | look);
+			}
+			f[Nearby] = used;
+		}
+
+		bool ReadCity(const City& c, const Radar& r, const Memory& m, Frame& f)
+		{
+			const u32 p = m.Object(c.player);
+			if (!p || m.Read(p + c.table_offset) != c.table)
+				return false;
+
+			f[Hour] = m.Read<u8>(c.clock);
+			f[Minute] = m.Read<u8>(c.minute);
+			const float health = m.Read<float>(p + c.health);
+			const float armour = m.Read<float>(p + c.armour);
+			if (f[Hour] > 23 || f[Minute] > 59 || !(health >= 0 && health < 10000 && armour >= 0 && armour < 10000))
+				return false;
+			f[Health] = std::lround(health);
+			f[Armour] = std::lround(armour);
+			f[Money] = m.Read<s32>(c.money);
+
+			u32 holder = p;
+			if (c.san_andreas)
+			{
+				// The player's block of extra data follows its pointer, and the player object points back at it.
+				if (m.Read(p + c.wanted_holder) != c.player + 4)
+					return false;
+				holder = m.Object(c.player + 4);
+			}
+			else if (c.wanted_holder)
+				holder = m.Object(p + c.wanted_holder);
+			if (!holder)
+				return false;
+			f[Wanted] = m.Read<s32>(holder + c.wanted);
+			if (f[Wanted] < 0 || f[Wanted] > 6)
+				return false;
+
+			f[Clip] = -1;
+			if (c.san_andreas)
+			{
+				// Slots 2 to 9 hold everything the game counts rounds for. Reserve is -1 for a weapon with one number.
+				const u8 slot = m.Read<u8>(p + 0x758);
+				if (slot >= 2 && slot <= 9)
+				{
+					const u32 weapon = p + 0x5e0 + 28 * slot;
+					const u32 clip = m.Read(weapon + 8), total = m.Read(weapon + 12);
+					const u32 type = m.Read(weapon);
+					// The flamethrower's fuel is shown in tenths.
+					const u32 unit = type == 37 ? 10 : 1;
+					const bool single = LoadsOneRound(type);
+					if (clip <= total && total < 100000)
+					{
+						f[Clip] = single ? total : clip / unit;
+						f[Reserve] = single ? -1 : (total - clip) / unit;
+					}
+				}
+			}
+
+			// The pointer to the last vehicle can outlive leaving it, so the vehicle's driver is checked too.
+			const u32 car = m.Object(p + c.car);
+			const bool driving = (m.Read<u8>(p + c.aboard) & 1) && car && m.Read(car + c.driver) == p;
+			const u32 entity = driving ? car : p;
+			const u32 transform = c.san_andreas ? m.Object(entity + 0x14) : entity;
+			if (!transform)
+				return false;
+			const Position at = ReadPosition(m, transform + 0x30);
+			if (!(std::abs(at.x) < 50000 && std::abs(at.y) < 50000))
+				return false;
+			f[East] = std::lround(at.x * 10);
+			f[North] = std::lround(at.y * 10);
+			// The second row of the matrix points forwards.
+			const float ahead_x = m.Read<float>(transform + 0x10), ahead_y = m.Read<float>(transform + 0x14);
+			if (std::abs(ahead_x) < 2 && std::abs(ahead_y) < 2)
+				f[Facing] = std::lround(std::atan2(ahead_x, ahead_y) * 57.29578f);
+			ReadMarkers(c, r, m, p, at, f);
+
+			if (driving)
+			{
+				const float vx = m.Read<float>(car + c.velocity), vy = m.Read<float>(car + c.velocity + 4);
+				const float body = m.Read<float>(car + c.body);
+				if (std::abs(vx) < 10 && std::abs(vy) < 10 && body >= -10000 && body <= 100000)
+				{
+					f[Vehicle] = 1;
+					// Metres per 20 ms physics step, to km/h.
+					f[Speed] = std::lround(std::sqrt(vx * vx + vy * vy) * 180);
+					f[Condition] = std::lround(body);
+				}
+			}
+			return true;
+		}
+
+		template <const City& CITY, const Radar& RADAR>
+		bool ReadCity(const Memory& m, Frame& f)
+		{
+			return ReadCity(CITY, RADAR, m, f);
+		}
+
+		constexpr Texture LIBERTY_STORIES_TEXTURES[] = {
+			// Through the engine's own sprite: a pointer to a texture, whose first word points to its raster, whose first
+			// word points to the indices.
+			{"font1", 256, 256, 4, Layout::Upload, {0x40845c, 0, 3}, {0x40845c, 0x8000, 3}, 0xb536fb2f},
+			{"hudnumbers", 128, 64, 8, Layout::Upload, {0x433e1c, 0, 3}, {0x433e1c, 0x2000, 3}, 0xb8ce2f00},
+		};
+
+		bool SetIcon(Texture& t, u32 pixels, u32 palette, u32 depth)
+		{
+			t.pixels = pixels;
+			t.palette = palette;
+			t.depth = static_cast<int>(depth);
+			return pixels >= 0x100000 && palette >= 0x100000 && !((pixels | palette) & 3) && (depth == 4 || depth == 8);
+		}
+
+		// These read an icon's description. It takes the place of the pointers in the texture that led to it.
+		bool FindIcon(Bytes memory, Texture& t)
+		{
+			const u32 at = Follow(memory, t.pixels);
+			if (!at || memory.size() < 24 || at > memory.size() - 24)
+				return false;
+			const u8* raster = memory.data() + at;
+			// The arrow among them is larger. No marker has it.
+			return Word(raster + 12) == ICON_SIZE && Word(raster + 16) == ICON_SIZE &&
+			       SetIcon(t, Word(raster + 4), Word(raster + 8), Word(raster + 20));
+		}
+
+		bool FindLibertyStoriesIcon(Bytes memory, Texture& t)
+		{
+			const u32 at = Follow(memory, t.pixels);
+			if (!at || memory.size() < 8 || at > memory.size() - 8)
+				return false;
+			// 6 bits each: the width and the height as powers of two, and the depth. The palette follows the indices.
+			const u32 pixels = Word(memory.data() + at), form = Word(memory.data() + at + 4);
+			const u32 depth = (form >> 12) & 63;
+			t.layout = (form & (1 << 24)) ? Layout::Upload : Layout::Linear;
+			return (1 << (form & 31)) == ICON_SIZE && (1 << ((form >> 6) & 31)) == ICON_SIZE &&
+			       SetIcon(t, pixels, pixels + ICON_SIZE * ICON_SIZE * depth / 8, depth);
+		}
+
+		constexpr Icons LIBERTY_CITY_ICONS = {0x3fba20, 21, 3, Layout::Linear, FindIcon};
+		constexpr Icons VICE_CITY_ICONS = {0x4422d0, 40, 3, Layout::Upload, FindIcon};
+		constexpr Icons SAN_ANDREAS_ICONS = {0x703a70, 64, 2, Layout::Upload, FindIcon};
+		constexpr Icons SAN_ANDREAS_3_ICONS = {0x7045f0, 64, 2, Layout::Upload, FindIcon};
+		constexpr Icons LIBERTY_STORIES_ICONS = {0x388fc8, 62, 3, Layout::Upload, FindLibertyStoriesIcon};
+
+		/// A square texture inside one of a city's two files.
+		struct Sheet
+		{
+			const char* name; // null ends the list
+			bool hud; // in the file of the game's own gauges, not in the fonts
+			int size, depth;
+			u32 pixels, palette;
+		};
+
+		// Where the Grand Theft Auto discs keep the street map, as one small texture per square, and the lettering.
+		struct CityDisc
+		{
+			enum class Map
+			{
+				Records, // one after the other
+				Archive, // scattered; the extent is the archive's directory
+				Named, // among other records, each a texture without a dictionary around it
+			} map;
+			Extent streets;
+			Layout layout;
+			Extent fonts, hud;
+			Sheet sheets[4];
+		};
+
+		constexpr u32 TILE_RECORD = 10240;
+
+		constexpr CityDisc LIBERTY_CITY_DISC = {CityDisc::Map::Records, {1208023, 0xa0000, 0x6f26ec09}, Layout::Linear,
+			{1039415, 296236, 0x1e30c490}, {1040334, 98520, 0x82e0b77a},
+			{{"font1", false, 512, 4, 0x11c, 0x2016c}, {"radar_north", true, 16, 4, 0xa7f4, 0xa8c4},
+				{"radardisc", true, 64, 4, 0xe890, 0xf0e0}}};
+		constexpr CityDisc VICE_CITY_DISC = {CityDisc::Map::Records, {378560, 0xa0000, 0xa4037dbe}, Layout::Upload,
+			{47160, 263096, 0xfd2342d9}, {47289, 104088, 0x04510d54},
+			{{"font1", false, 512, 4, 0x202e0, 0x40330}, {"font2", false, 512, 4, 0x118, 0x20168},
+				{"radar_north", true, 16, 4, 0x1417c, 0x142cc}, {"radardisc", true, 64, 8, 0x16cb8, 0x17d08}}};
+		constexpr CityDisc SAN_ANDREAS_DISC = {CityDisc::Map::Archive, {950925, 600000, 0x1ae2c377}, Layout::Upload,
+			{24442, 263088, 0x9d23c942}, {24582, 56468, 0xd6ded5fb},
+			{{"font1", false, 512, 4, 0x114, 0x20164}, {"font2", false, 512, 4, 0x202d8, 0x40328},
+				{"radar_north", true, 16, 4, 0xd7f0, 0xd940}}};
+		constexpr CityDisc SAN_ANDREAS_3_DISC = {CityDisc::Map::Archive, {950927, 600000, 0x5dbc718a}, Layout::Upload,
+			{24444, 263088, 0x9d23c942}, {24584, 56468, 0xd6ded5fb},
+			{{"font1", false, 512, 4, 0x114, 0x20164}, {"font2", false, 512, 4, 0x202d8, 0x40328},
+				{"radar_north", true, 16, 4, 0xd7f0, 0xd940}}};
+		// Its lettering comes from memory. The disc has 63 squares; the one missing is open water.
+		constexpr CityDisc LIBERTY_STORIES_DISC = {CityDisc::Map::Named, {1238879, 0xa2000, 0x3065fb2a}, Layout::Upload,
+			{}, {}, {}};
+
+		/// The map squares' records in one buffer, or an empty one.
+		Buffer ReadStreets(const CityDisc& disc, const SectorReader& read)
+		{
+			Buffer data = Read(read, disc.streets);
+			if (disc.map != CityDisc::Map::Archive || data.empty())
+				return data;
+
+			// Directory entries are 32 bytes: sector, size in sectors, name.
+			constexpr u32 entry_size = 32, header_size = 8;
+			constexpr u32 tiles_crc = 0xfe299e20;
+			const Buffer directory = std::move(data);
+			const u32 entries = Word(directory.data() + 4);
+			if (entries > (directory.size() - header_size) / entry_size)
+				return {};
+			std::vector<u32> sectors;
+			for (u32 i = 0; i < entries; i++)
+			{
+				const u8* entry = directory.data() + header_size + entry_size * i;
+				if (!std::memcmp(entry + 8, "radar", 5) && Word(entry + 4) == TILE_RECORD / 2048)
+					sectors.push_back(disc.streets.sector + Word(entry));
+			}
+			// In disc order, which is not the map's. Each record has its square's name.
+			std::sort(sectors.begin(), sectors.end());
+			data.assign(sectors.size() * TILE_RECORD, 0);
+			for (size_t i = 0; i < sectors.size(); i++)
+			{
+				if (!read(sectors[i], std::span(data).subspan(i * TILE_RECORD, TILE_RECORD)))
+					return {};
+			}
+			return Checksum(data) == tiles_crc ? data : Buffer();
+		}
+
+		bool PublishStreets(const CityDisc& disc, const SectorReader& read, const Publish& publish)
+		{
+			const bool named = disc.map == CityDisc::Map::Named;
+			const Buffer data = ReadStreets(disc, read);
+			for (size_t start = 0; start + TILE_RECORD <= data.size(); start += 2048)
+			{
+				const Bytes record = Bytes(data).subspan(start, TILE_RECORD);
+				const u8* name = record.data() + (named ? 0x2098 : 72);
+				if (std::memcmp(name, "radar", 5) || (named && std::memcmp(record.data(), "xet\0", 4)))
+					continue;
+				int id = 0;
+				for (int i = 5; i < 8 && name[i] >= '0' && name[i] <= '9'; i++)
+					id = 10 * id + (name[i] - '0');
+
+				// Names are padded to 4 bytes, so a number of three digits moves the picture on by 4.
+				const u32 pixels = named ? 64 : disc.layout == Layout::Linear ? 0x11c : id >= 100 ? 0x118 : 0x114;
+				const u32 palette = pixels + (named ? 8192 : 8272);
+				const Texture texture{"map", 128, 128, 4, disc.layout, pixels, palette};
+				if (!Decode(texture, record.subspan(pixels), record.subspan(palette), publish, id))
+					return false;
+				start += TILE_RECORD - 2048;
+			}
+			return !data.empty();
+		}
+
+		bool PublishCity(const CityDisc& disc, const SectorReader& read, const Publish& publish)
+		{
+			if (!PublishStreets(disc, read, publish))
+				return false;
+			if (!disc.sheets[0].name)
+				return true;
+
+			const Buffer fonts = Read(read, disc.fonts), hud = Read(read, disc.hud);
+			if (fonts.empty() || hud.empty())
+				return false;
+			for (const Sheet& sheet : disc.sheets)
+			{
+				if (!sheet.name)
+					break;
+				const Bytes file = sheet.hud ? hud : fonts;
+				const Texture texture{sheet.name, sheet.size, sheet.size, sheet.depth, disc.layout, sheet.pixels, sheet.palette};
+				if (!Decode(texture, file.subspan(sheet.pixels), file.subspan(sheet.palette), publish))
+					return false;
+			}
+			return true;
+		}
+
+		template <const CityDisc& DISC>
+		bool PublishCity(const SectorReader& read, const Publish& publish)
+		{
+			return PublishCity(DISC, read, publish);
+		}
+	} // namespace
+
+	constexpr Panel LIBERTY_CITY_PANEL = {ReadCity<LIBERTY_CITY, LIBERTY_CITY_RADAR>, {}, {},
+		PublishCity<LIBERTY_CITY_DISC>, &LIBERTY_CITY_ICONS};
+	constexpr Panel VICE_CITY_PANEL = {ReadCity<VICE_CITY, VICE_CITY_RADAR>, {}, {},
+		PublishCity<VICE_CITY_DISC>, &VICE_CITY_ICONS};
+	constexpr Panel SAN_ANDREAS_PANEL = {ReadCity<SAN_ANDREAS, SAN_ANDREAS_RADAR>, {}, {},
+		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_ICONS};
+	constexpr Panel SAN_ANDREAS_3_PANEL = {ReadCity<SAN_ANDREAS_3, SAN_ANDREAS_3_RADAR>, {}, {},
+		PublishCity<SAN_ANDREAS_3_DISC>, &SAN_ANDREAS_3_ICONS};
+	constexpr Panel LIBERTY_STORIES_PANEL = {ReadCity<LIBERTY_STORIES, LIBERTY_STORIES_RADAR>, LIBERTY_STORIES_TEXTURES, {},
+		PublishCity<LIBERTY_STORIES_DISC>, &LIBERTY_STORIES_ICONS};
+} // namespace GamePanels
