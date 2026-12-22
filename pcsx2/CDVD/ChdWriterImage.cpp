@@ -38,7 +38,7 @@ namespace ChdWriter
 				const std::string_view ext = Path::GetExtension(path);
 				const bool packed = StringUtil::compareNoCase(ext, "cso") || StringUtil::compareNoCase(ext, "zso") ||
 					StringUtil::compareNoCase(ext, "gz");
-				if (!packed && FileSystem::GetPathFileSize(path.c_str()) != static_cast<s64>(Bytes()))
+				if (!packed && FileSystem::GetPathFileSize(path.c_str()) != static_cast<s64>(iso.GetDataOffset() + Bytes()))
 				{
 					error = "This game file does not end on a whole sector and cannot be converted to CHD.";
 					return false;

@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // The core has one disc reader. A running game holds the CDVD lock and reads its disc through it, and everything
-// that identifies another image (the game list, the achievement hash, the image verifier) uses the same reader.
+// that identifies another image (the game list, the achievement hash, the image verifier) uses the same reader. They
+// have to agree on what an image holds, whatever form it is kept in.
 
 #include "Achievements.h"
 #include "CDVD/CDVDcommon.h"
+#include "CDVD/ChdWriter.h"
 #include "CDVD/IsoHasher.h"
 #include "CDVD/IsoReader.h"
 #include "Config.h"
@@ -21,6 +23,7 @@
 #include "common/ProgressCallback.h"
 
 #include <gtest/gtest.h>
+#include <zlib.h>
 
 #include <chrono>
 #include <cstring>
@@ -94,6 +97,14 @@ namespace
 		std::memcpy(&image[CNF_LSN * SECTOR], cnf.data(), cnf.size());
 		std::memcpy(&image[ELF_LSN * SECTOR], elf.data(), elf.size());
 		return image;
+	}
+
+	void WriteGzip(const std::string& path, const std::vector<u8>& data)
+	{
+		const gzFile gz = gzopen(path.c_str(), "wb");
+		ASSERT_NE(gz, nullptr);
+		EXPECT_EQ(gzwrite(gz, data.data(), static_cast<unsigned>(data.size())), static_cast<int>(data.size()));
+		ASSERT_EQ(gzclose(gz), Z_OK);
 	}
 
 	MemorySettingsInterface& BaseSettings()
@@ -234,8 +245,24 @@ TEST_F(CdvdLock, ATitleAndRegionEditIsKeptInTheCacheAndCanBeUndone)
 
 namespace
 {
+	// Shows nothing, and keeps the errors.
+	class QuietProgress : public BaseProgressCallback
+	{
+	public:
+		void SetTitle(const char* title) override {}
+		void DisplayError(const char* message) override {}
+		void DisplayWarning(const char* message) override {}
+		void DisplayInformation(const char* message) override {}
+		void DisplayDebugMessage(const char* message) override {}
+		void ModalError(const char* message) override { errors.emplace_back(message); }
+		bool ModalConfirmation(const char* message) override { return false; }
+		void ModalInformation(const char* message) override {}
+
+		std::vector<std::string> errors;
+	};
+
 	// Edits a game as soon as a scan has something to say, which is before it has looked at any file.
-	class EditDuringScan final : public BaseProgressCallback
+	class EditDuringScan final : public QuietProgress
 	{
 	public:
 		explicit EditDuringScan(std::string path)
@@ -248,15 +275,6 @@ namespace
 			if (!std::exchange(m_edited, true))
 				GameList::SaveCustomTitleForPath(m_path, "My Title");
 		}
-
-		void SetTitle(const char* title) override {}
-		void DisplayError(const char* message) override {}
-		void DisplayWarning(const char* message) override {}
-		void DisplayInformation(const char* message) override {}
-		void DisplayDebugMessage(const char* message) override {}
-		void ModalError(const char* message) override {}
-		bool ModalConfirmation(const char* message) override { return false; }
-		void ModalInformation(const char* message) override {}
 
 	private:
 		std::string m_path;
@@ -370,4 +388,56 @@ TEST_F(CdvdLock, TheImageVerifierClosesItsImageBeforeItLetsGo)
 	hasher.Close();
 	CDVD = &CDVDapi_NoDisc;
 	EXPECT_FALSE(s_free_at_close);
+}
+
+namespace
+{
+	// What the image verifier finds in an image.
+	struct Verified
+	{
+		u32 sectors = 0;
+		std::string hash;
+		std::vector<std::string> errors;
+	};
+
+	Verified Verify(const std::string& path)
+	{
+		IsoHasher hasher;
+		Error error;
+		EXPECT_TRUE(hasher.Open(path, &error)) << error.GetDescription();
+		if (hasher.GetTrackCount() != 1)
+			return {};
+		QuietProgress progress;
+		hasher.ComputeHashes(&progress);
+		return {hasher.GetTracks()[0].sectors, hasher.GetTracks()[0].hash, std::move(progress.errors)};
+	}
+} // namespace
+
+// Nero puts 150 sectors of its own before the disc's first.
+TEST_F(CdvdLock, ANeroImageHoldsTheSameDiscAsAPlainOne)
+{
+	const std::vector<u8> plain = MakeImage("SLUS_999.02", 0x200000); // m_other
+	std::vector<u8> nero(150 * SECTOR);
+	nero.insert(nero.end(), plain.begin(), plain.end());
+	const std::string flat = Path::Combine(m_games, "Nero.iso");
+	const std::string packed = Path::Combine(m_games, "Nero.gz");
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(flat.c_str(), nero.data(), nero.size()));
+	WriteGzip(packed, nero);
+
+	const Verified expected = Verify(m_other);
+	EXPECT_EQ(expected.sectors, IMAGE_SECTORS);
+	EXPECT_EQ(expected.hash.size(), 32u);
+	for (const std::string& path : {flat, packed})
+	{
+		const Verified found = Verify(path);
+		EXPECT_EQ(found.sectors, IMAGE_SECTORS) << path;
+		EXPECT_EQ(found.hash, expected.hash) << path;
+		EXPECT_TRUE(found.errors.empty()) << path;
+
+		const std::string chd = path + ".chd";
+		const ChdWriter::Result converted = ChdWriter::ConvertImage(path, chd, {}, nullptr);
+		EXPECT_TRUE(converted.ok) << path << ": " << converted.error;
+		if (converted.ok)
+			EXPECT_EQ(Verify(chd).hash, expected.hash) << path;
+	}
 }

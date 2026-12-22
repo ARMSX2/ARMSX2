@@ -62,6 +62,8 @@ public:
 	isoType GetType() const noexcept { return m_type; }
 	uint GetBlockCount() const noexcept { return m_blocks; }
 	int GetBlockOffset() const  noexcept { return m_blockofs; }
+	/// The bytes of the image before its first sector.
+	int GetDataOffset() const noexcept { return m_offset; }
 	u32 GetBlockSize() const noexcept { return m_blocksize; }
 
 	const std::string& GetFilename() const

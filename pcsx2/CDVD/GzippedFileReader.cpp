@@ -242,5 +242,5 @@ int GzippedFileReader::ReadChunk(void* dst, s64 chunkID)
 
 u32 GzippedFileReader::GetBlockCount() const
 {
-	return (m_index->uncompressed_size + (m_blocksize - 1)) / m_blocksize;
+	return (m_index->uncompressed_size - m_dataoffset + (m_blocksize - 1)) / m_blocksize;
 }
