@@ -25,7 +25,6 @@ namespace MTGS
 		VSync,
 		Freeze,
 		Reset, // issues a GSreset() command.
-		SoftReset, // issues a soft reset for the GIF
 		LateSwap, // a buffer swap after the field's vsync packet
 		VblankEnd, // the display registers when the vblank ends, for a vsync packet game data sent inside it
 		GSPacket,

@@ -708,11 +708,6 @@ void GSreset(bool hardware_reset)
 		ResetFieldShow();
 }
 
-void GSgifSoftReset(u32 mask)
-{
-	GSParseTarget()->SoftReset(mask);
-}
-
 void GSwriteCSR(u32 csr)
 {
 	GSParseTarget()->WriteCSR(csr);

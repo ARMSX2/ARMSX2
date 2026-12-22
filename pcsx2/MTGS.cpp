@@ -740,14 +740,6 @@ void MTGS::MainLoop()
 							GSreset(tag.data[0] != 0);
 							break;
 
-						case Command::SoftReset:
-						{
-							int mask = tag.data[0];
-							MTGS_LOG("(MTGS Packet Read) ringtype=SoftReset");
-							GSgifSoftReset(mask);
-						}
-						break;
-
 						case Command::VblankEnd:
 						{
 							s_provisional_field = 0;

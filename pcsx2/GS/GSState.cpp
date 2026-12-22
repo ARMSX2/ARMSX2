@@ -5136,27 +5136,6 @@ void GSState::Move()
 	m_env.TRXDIR.XDIR = 3;
 }
 
-void GSState::SoftReset(u32 mask)
-{
-	DrainBackQueue();
-
-	if (mask & 1)
-	{
-		memset(&m_path[0], 0, sizeof(GIFPath));
-		memset(&m_path[3], 0, sizeof(GIFPath));
-	}
-
-	if (mask & 2)
-		memset(&m_path[1], 0, sizeof(GIFPath));
-
-	if (mask & 4)
-		memset(&m_path[2], 0, sizeof(GIFPath));
-
-	m_env.TRXDIR.XDIR = 3; //-1 ; set it to invalid value
-
-	m_q = 1.0f;
-}
-
 void GSState::ReadFIFO(u8* mem, int size)
 {
 	size *= 16;
