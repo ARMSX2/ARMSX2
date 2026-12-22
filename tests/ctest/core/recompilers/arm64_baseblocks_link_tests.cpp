@@ -33,7 +33,7 @@ TEST(Arm64BaseBlocksLink, IndexFindsCrossPagePredecessorsAfterErasingPages)
 {
 	alignas(64) u32 code[64] = {};
 	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
+	bb.SetDispatcher(&code[0]);
 
 	bb.New(0x3010, reinterpret_cast<uptr>(&code[20]))->size = 1;
 	bb.New(0x300c, reinterpret_cast<uptr>(&code[16]))->size = 1;
@@ -135,13 +135,13 @@ TEST(Arm64BaseBlocksLink, BlFormSurvivesLinkAndRepatch)
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
+	bb.SetDispatcher(&code[0]);
 
 	u32* const site_b = &code[8];
 	u32* const site_bl = &code[16];
 	constexpr u32 kPc = 0x1000;
 
-	// Unlinked: both forms initially patch toward JITCompile, each keeping
+	// Unlinked: both forms initially patch toward the dispatcher, each keeping
 	// its own opcode.
 	bb.Link(kPc, site_b);
 	bb.Link(kPc, site_bl, /*call=*/true);
@@ -169,7 +169,7 @@ TEST(Arm64BaseBlocksLink, RemoveRedirectStubIsPlainBAndRelinkKeepsBl)
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
+	bb.SetDispatcher(&code[0]);
 
 	constexpr u32 kPc = 0x2000;
 	u32* const site_bl = &code[8];
@@ -180,7 +180,7 @@ TEST(Arm64BaseBlocksLink, RemoveRedirectStubIsPlainBAndRelinkKeepsBl)
 	ASSERT_EQ(OpcodeBits(*site_bl), kOpcBL);
 
 	// Remove() writes the redirect stub at the DEAD BLOCK'S ENTRY — that is
-	// always a plain B (it is a jump into JITCompile, not a call site). The
+	// always a plain B (it is a jump into the dispatcher, not a call site). The
 	// BL at the call site is untouched by Remove().
 	const auto idx = bb.Index(kPc);
 	ASSERT_TRUE(idx);
@@ -224,7 +224,7 @@ TEST(Arm64BaseBlocksLink, NewRebindsAnExistingBlockToItsNewCode)
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
+	bb.SetDispatcher(&code[0]);
 
 	constexpr u32 kPc = 0x1000;
 	u32* const first = &code[16];
@@ -252,7 +252,7 @@ TEST(Arm64BaseBlocksLink, StaleOwnerEntriesPrunedOnNew)
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
+	bb.SetDispatcher(&code[0]);
 
 	constexpr u32 kOwner = 0x1000;
 	constexpr u32 kDest = 0x2000;
@@ -282,7 +282,7 @@ TEST(Arm64BaseBlocksLink, RemovedOwnerEntriesPruned)
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
+	bb.SetDispatcher(&code[0]);
 
 	constexpr u32 kOwner = 0x1000;
 	constexpr u32 kDest = 0x2000;
@@ -309,7 +309,7 @@ TEST(Arm64BaseBlocksLink, MapStaysBoundedUnderOwnerChurn)
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
+	bb.SetDispatcher(&code[0]);
 
 	constexpr u32 kOwner = 0x1000;
 	constexpr u32 kDest = 0x2000;
@@ -355,9 +355,7 @@ TEST(Arm64BaseBlocksLink, RemoveStampsRedirectToDispatcherNotRecompiler)
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	u32* const jitcompile = &code[0];
 	u32* const dispatcher = &code[4];
-	bb.SetJITCompile(jitcompile);
 	bb.SetDispatcher(dispatcher);
 
 	constexpr u32 kPc = 0x3000;
@@ -393,9 +391,7 @@ TEST(Arm64BaseBlocksLink, UnresolvedLinkFallsBackToDispatcher)
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	u32* const jitcompile = &code[0];
 	u32* const dispatcher = &code[4];
-	bb.SetJITCompile(jitcompile);
 	bb.SetDispatcher(dispatcher);
 
 	constexpr u32 kPc = 0x3000;
@@ -415,39 +411,13 @@ TEST(Arm64BaseBlocksLink, UnresolvedLinkFallsBackToDispatcher)
 		reinterpret_cast<intptr_t>(dispatcher) - reinterpret_cast<intptr_t>(site_bl));
 }
 
-TEST(Arm64BaseBlocksLink, NoDispatcherRegisteredKeepsJITCompileFallback)
-{
-	// Direct-instantiation compatibility: with no dispatcher registered the
-	// class behaves exactly as before (fallback = JITCompile).
-	alignas(64) static u32 code[64];
-	std::memset(code, 0, sizeof(code));
-
-	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
-
-	constexpr u32 kPc = 0x3000;
-	u32* const site = &code[8];
-	u32* const entry = &code[16];
-
-	bb.Link(kPc, site);
-	EXPECT_EQ(DecodeImm26Bytes(*site),
-		reinterpret_cast<intptr_t>(&code[0]) - reinterpret_cast<intptr_t>(site));
-
-	bb.New(kPc, reinterpret_cast<uptr>(entry));
-	const auto idx = bb.Index(kPc);
-	ASSERT_TRUE(idx);
-	bb.Remove(idx, idx);
-	EXPECT_EQ(DecodeImm26Bytes(*entry),
-		reinterpret_cast<intptr_t>(&code[0]) - reinterpret_cast<intptr_t>(entry));
-}
-
 TEST(Arm64BaseBlocksLink, BlFormSurvivesPruning)
 {
 	alignas(64) static u32 code[64];
 	std::memset(code, 0, sizeof(code));
 
 	Arm64BaseBlocks bb;
-	bb.SetJITCompile(&code[0]);
+	bb.SetDispatcher(&code[0]);
 
 	constexpr u32 kOwner = 0x1000;
 	constexpr u32 kDest = 0x2000;

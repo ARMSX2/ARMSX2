@@ -888,9 +888,7 @@ static void _DynGen_Dispatchers()
 	// Block linker: stale / not-yet-compiled link sites divert to
 	// DispatcherReg — re-dispatch from the pc the site's tail already
 	// stored, never a direct re-compile (see the stale-dispatch policy in
-	// BaseblockEx-arm64.h). JITCompile is the direct-instantiation
-	// fallback and stays registered for the unit tests' sake.
-	recBlocks.SetJITCompile(JITCompile);
+	// BaseblockEx-arm64.h).
 	recBlocks.SetDispatcher(DispatcherReg);
 
 	Perf::any.Register(start, static_cast<u32>(armGetCurrentCodePointer() - start), "EE Dispatcher");
@@ -2603,7 +2601,7 @@ void SetBranchImm(u32 imm)
 	emitCycleUpdateAndEventCheck();
 
 	// Block linking: emit a single B as the patch site. Initially routed
-	// through JITCompile via recBlocks.Link(); once the target block is
+	// to DispatcherReg by recBlocks.Link(); once the target block is
 	// compiled, recBlocks.New() rewrites this B's imm26 to branch to the
 	// target's fnptr directly, bypassing the dispatcher.
 	{

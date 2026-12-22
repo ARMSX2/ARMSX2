@@ -525,7 +525,6 @@ static void _DynGen_Dispatchers()
 	// stored (psxSetBranchImm and the fallthrough tail both Str psxRegs.pc
 	// before the link site), never a direct re-compile. See the
 	// stale-dispatch policy in BaseblockEx-arm64.h; mirrors the EE rec.
-	recBlocks.SetJITCompile(iopJITCompile);
 	recBlocks.SetDispatcher(iopDispatcherReg);
 
 	Perf::any.Register(start, static_cast<u32>(armGetCurrentCodePointer() - start), "IOP Dispatcher");
@@ -946,7 +945,7 @@ void psxSetBranchImm(u32 imm)
 	iPsxBranchTest(imm);
 
 	// Block linking: emit a single B as the patch site. Initially routed
-	// through iopJITCompile via recBlocks.Link(); once the target block is
+	// to iopDispatcherReg by recBlocks.Link(); once the target block is
 	// compiled, recBlocks.New() rewrites this B's imm26 to branch to the
 	// target's fnptr directly, bypassing the dispatcher. Mirrors EE rec
 	// at iR5900-arm64.cpp:1064.

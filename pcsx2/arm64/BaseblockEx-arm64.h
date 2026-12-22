@@ -37,7 +37,7 @@
 // async-signal-safe, so the redirect-stub Remove() write is signal-safe.
 //
 // Range: B imm26 covers ±128 MB. The EE recompiler region is 64 MB
-// (HostMemoryMap::EErecSize), and JITCompile lives in the same region,
+// (HostMemoryMap::EErecSize), and the dispatcher lives in the same region,
 // so all link sites are reachable with a single B.
 //
 // Link-map liveness (2026-07-20). Entries used to accumulate for the whole
@@ -88,17 +88,9 @@ protected:
 
 	Arm64BlockPageIndex blocks;
 	linkmap_t links;
-	uptr jitcompile = 0;
+	// Where a stale site (unresolved Link(), Remove() entry stamp) diverts:
+	// re-dispatch from the pc the site's own tail stored.
 	uptr dispatcher = 0;
-
-	// Where a stale site (unresolved Link(), Remove() entry stamp) diverts.
-	// The dispatcher when one is registered — re-dispatch from the pc the
-	// site's own tail stored — with a JITCompile fallback for direct
-	// instantiation (unit tests) that never registers one.
-	__fi uptr StaleDispatchTarget() const
-	{
-		return dispatcher ? dispatcher : jitcompile;
-	}
 
 	// The block currently being compiled, published by New(). Link() stamps
 	// it onto every site it records.
@@ -215,11 +207,6 @@ protected:
 public:
 	using Position = Arm64BlockPageIndex::Position;
 
-	void SetJITCompile(const void* recompiler_)
-	{
-		jitcompile = reinterpret_cast<uptr>(recompiler_);
-	}
-
 	void SetDispatcher(const void* dispatcher_)
 	{
 		dispatcher = reinterpret_cast<uptr>(dispatcher_);
@@ -231,12 +218,12 @@ public:
 	// get BL instead of B (and keep it across every re-patch).
 	void Link(u32 pc, void* patch_site, bool call = false)
 	{
-		pxAssertRel(jitcompile, "SetJITCompile() must be called before Link()");
+		pxAssertRel(dispatcher, "SetDispatcher() must be called before Link()");
 		pxAssertRel((reinterpret_cast<uptr>(patch_site) & kLinkSiteCallBit) == 0,
 			"Link patch site must be 4-byte aligned");
 
 		const BASEBLOCKEX* const target = blocks.FindExact(pc);
-		const uptr target_addr = target ? target->fnptr : StaleDispatchTarget();
+		const uptr target_addr = target ? target->fnptr : dispatcher;
 		// No flush: the site is in the block being emitted right now, and
 		// armEndBlock() range-flushes that buffer. See PatchWord.
 		PatchWord(reinterpret_cast<uptr>(patch_site),
@@ -359,12 +346,12 @@ public:
 	// invalidates thousands of blocks at once.
 	__fi void Invalidate(Position pos)
 	{
-		if (!jitcompile)
+		if (!dispatcher)
 			return;
 
 		const BASEBLOCKEX& block = *blocks.Get(pos);
 		const uptr site = block.fnptr;
-		PatchAtomic(site, EncodeB(site, StaleDispatchTarget()));
+		PatchAtomic(site, EncodeB(site, dispatcher));
 
 		if (block.backedge_site)
 			PatchAtomic(block.backedge_site, EncodeB(block.backedge_site, block.backedge_stub));
