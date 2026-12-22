@@ -13,7 +13,9 @@
 #include "Vif.h"
 #include "Vif_Dma.h"
 
+#include <chrono>
 #include <cstring>
+#include <future>
 #include <sstream>
 
 // Defined by the EE recompiler. Not part of R5900cpu (which has no
@@ -935,6 +937,11 @@ void EeRecTestHarness::QueueVif1Doublebuffer(u16 base_qw, u16 ofst_qw)
 	vif1_words_.push_back(0x02000000u | ofst_qw);
 }
 
+void EeRecTestHarness::QueueVif1Itop(u16 itop_qw)
+{
+	vif1_words_.push_back(0x04000000u | itop_qw);
+}
+
 void EeRecTestHarness::SetGifPath1Busy(bool busy) { vu1_state_path1_busy_ = busy; }
 void EeRecTestHarness::SetVu1Busy(bool busy) { vu1_state_busy_ = busy; }
 
@@ -968,7 +975,22 @@ void EeRecTestHarness::FireVif1Pass(bool jit)
 	// has to wait end the transfer.
 	const u32 saved_chcr = vif1ch.chcr._u32;
 	vif1ch.chcr.STR = true;
+
+	// VIF1 tries a command that waits again and again unless its handler ends the
+	// transfer. If one does not, end it from here, so that the test fails and does
+	// not hang.
+	std::promise<void> finished;
+	std::future<bool> stuck = std::async(std::launch::async, [done = finished.get_future()]() {
+		if (done.wait_for(std::chrono::seconds(10)) == std::future_status::ready)
+			return false;
+		// The handler may write the flag at every try.
+		while (done.wait_for(std::chrono::microseconds(10)) != std::future_status::ready)
+			vif1.vifstalled.enabled = true;
+		return true;
+	});
 	VIF1transfer(vif1_words_.data(), static_cast<int>(vif1_words_.size()), /*TTE=*/true);
+	finished.set_value();
+	EXPECT_FALSE(stuck.get()) << "VIF1 was still trying a command after 10 seconds";
 	vif1ch.chcr._u32 = saved_chcr;
 
 	// Snapshot the dispatch-side post-state for this pass before any later
@@ -977,6 +999,7 @@ void EeRecTestHarness::FireVif1Pass(bool jit)
 	post.stat        = vif1Regs.stat._u32;
 	post.tops        = vif1Regs.tops;
 	post.top         = vif1Regs.top;
+	post.itop        = vif1Regs.itop;
 	post.vpu_stat    = vpu_stat;
 	post.words_left  = vif1.vifpacketsize;
 	post.dma_stalled = cpuRegs.dmastall != saved_dmastall;

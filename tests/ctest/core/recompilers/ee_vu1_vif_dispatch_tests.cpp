@@ -24,6 +24,7 @@
 #include "harness/VuTestHarness.h"
 
 #include "VU.h"
+#include "VUmicro.h"
 #include "Vif.h"
 
 #include <gtest/gtest.h>
@@ -65,6 +66,31 @@ TEST(EeVu1Vif, Mscal_KickMicroProgramAtZero)
 		EXPECT_FALSE(vif.dma_stalled);
 	}
 	h.ExpectVu1Vf(2, 5.0f, 7.0f, 11.0f, 1.0f); // vf0.w = 1.0 hardware constant
+}
+
+// The immediate of MSCAL and MSCALF is the program's address, in instruction
+// pairs. The rest of the memory ends a program, so that one started at a wrong
+// address does not run on to the right one.
+TEST(EeVu1Vif, MscalAndMscalf_StartAtTheirAddress)
+{
+	EeRecTestHarness h;
+	h.EnableVu1VifCapture();
+	for (u32 pair = 0; pair < VU1_PROGSIZE / 8; pair += 2)
+		h.SeedVu1Microprogram(pair * 8, {EBitNopPair(), NopPair()});
+	// vfN.xyzw += vf0.w (=1) in each lane via VADDw.
+	const auto count = [](u32 vf) { return VuOp{VLitZero(), VADDw_U(mask::xyzw, /*fd*/ vf, /*fs*/ vf, /*ft*/ 0)}; };
+	h.SeedVu1Microprogram(0, {count(2)});
+	h.SeedVu1Microprogram(0x010 * 8, {count(3)});
+	h.SeedVu1Microprogram(0x7f0 * 8, {count(4)});
+	for (const u32 vf : {2u, 3u, 4u})
+		h.SeedVu1Vf(vf, 0.0f, 0.0f, 0.0f, 0.0f);
+	h.LoadProgram({NOP});
+	h.QueueVif1Mscal(0x010);
+	h.QueueVif1Mscalf(0x7f0);
+	h.Run();
+	h.ExpectVu1Vf(2, 0.0f, 0.0f, 0.0f, 0.0f);
+	h.ExpectVu1Vf(3, 1.0f, 1.0f, 1.0f, 1.0f);
+	h.ExpectVu1Vf(4, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 // MSCALF stalls if GIF path 1 is busy: vifCode_MSCALF sets vif1Regs.stat.VGW
@@ -166,6 +192,27 @@ TEST(EeVu1Vif, DoubleBufferedTopAdvancesOnEachKick)
 		EXPECT_EQ(vif.tops, 0x10u); // base (DBF flipped back)
 		EXPECT_EQ(vif.stat & VIF1_STAT_DBF, 0u);
 	}
+}
+
+// Each kick latches ITOPS into ITOP, which the program reads with XITOP. An ITOP
+// command after the kick is for the next program.
+TEST(EeVu1Vif, ItopIsLatchedOnEachKick)
+{
+	EeRecTestHarness h;
+	h.EnableVu1VifCapture();
+	h.SeedVu1Microprogram(0, {VuOp{VXITOP_L(vi::vi1), VNOP_U()}, EBitNopPair(), NopPair()});
+	h.SeedVu1Microprogram(0x010 * 8, {VuOp{VXITOP_L(vi::vi2), VNOP_U()}, EBitNopPair(), NopPair()});
+	h.LoadProgram({NOP});
+	h.QueueVif1Itop(0x123);
+	h.QueueVif1Mscal(0);
+	h.QueueVif1Itop(0x045);
+	h.QueueVif1Mscal(0x010);
+	h.QueueVif1Itop(0x067);
+	h.Run();
+	h.ExpectVu1Vi(1, 0x123);
+	h.ExpectVu1Vi(2, 0x045);
+	for (const bool jit : {true, false})
+		EXPECT_EQ(h.Vif1After(jit).itop, 0x045u) << (jit ? "jit" : "interp");
 }
 
 } // namespace recompiler_tests

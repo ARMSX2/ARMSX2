@@ -323,6 +323,7 @@ public:
 	void QueueVif1Mscalf(u16 microprogram_addr);  // 0x1500XXXX (path-1 wait)
 	void QueueVif1Mscnt();                        // 0x17000000
 	void QueueVif1Doublebuffer(u16 base_qw, u16 ofst_qw); // BASE, then OFFSET
+	void QueueVif1Itop(u16 itop_qw);              // 0x0400XXXX
 
 	// State applied at the start of each VIF1 pass, before the transfer, and
 	// taken back after it.
@@ -346,6 +347,7 @@ public:
 		u32 stat;         // VIF1_STAT
 		u32 tops;
 		u32 top;
+		u32 itop;
 		u32 vpu_stat;     // bit 8: a VU1 program is running
 		u32 words_left;   // words VIF1 did not take: a command that waits, and all after it
 		bool dma_stalled; // VIF1's DMA interrupt is held back
