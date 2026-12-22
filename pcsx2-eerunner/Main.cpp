@@ -2158,8 +2158,7 @@ void EERunner::SettingsOverride()
 	s_settings_interface.SetIntValue("EmuCore/GS", "FramesToDraw", 1);
 	s_settings_interface.SetIntValue("EmuCore/GS", "FramesToSkip", 0);
 
-	// Don't limit speed (also set on the VM via SetLimiterMode after init).
-	s_settings_interface.SetBoolValue("EmuCore/GS", "FrameLimitEnable", s_frame_limiter);
+	// No vsync. The frame limiter is not a setting: SetLimiterMode sets it once the VM is up.
 	s_settings_interface.SetIntValue("EmuCore/GS", "VsyncEnable", 0);
 
 	// Disable input sources; we drive nothing.

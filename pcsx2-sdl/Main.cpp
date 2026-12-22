@@ -238,7 +238,7 @@ bool Pcsx2SDL::InitializeConfig()
 	// might have for fields that don't make sense without a desktop:
 	//  - Vulkan renderer (only one with VK_KHR_display direct-display path).
 	//  - Fullscreen always (no window manager to support windowed mode).
-	//  - SDL audio + SDL gamepad input (no Qt-coupled keyboard input layer).
+	//  - SDL gamepad input (no Qt-coupled keyboard input layer).
 	{
 		auto lock = Host::GetSettingsLock();
 		s_base_settings->SetBoolValue("InputSources", "SDL", true);
@@ -247,8 +247,6 @@ bool Pcsx2SDL::InitializeConfig()
 		if (!s_base_settings->ContainsValue("EmuCore/GS", "Renderer"))
 			s_base_settings->SetIntValue("EmuCore/GS", "Renderer",
 				static_cast<int>(GSRendererType::VK));
-		if (!s_base_settings->ContainsValue("SPU2/Output", "OutputModule"))
-			s_base_settings->SetStringValue("SPU2/Output", "OutputModule", "sdl");
 		if (!s_base_settings->ContainsValue("EmuCore/GS", "FullscreenMode"))
 			s_base_settings->SetBoolValue("EmuCore/GS", "FullscreenMode", true);
 	}
