@@ -69,6 +69,7 @@ namespace MTGS
 	static void SendSimplePacket(Command type, int data0, int data1, int data2);
 	static void SendSimpleGSPacket(Command type, u32 offset, u32 size, GIF_PATH path);
 	static void SendPointerPacket(Command type, u32 data0, void* data1);
+	static void PushAsyncCall(AsyncCallType func);
 	static void _FinishSimplePacket();
 	static u8* GetDataPacketPtr();
 
@@ -941,6 +942,8 @@ void MTGS::WaitForRingEmpty()
 // If syncRegs, then writes pcsx2's gs regs to MTGS's internal copy
 void MTGS::WaitGS(bool syncRegs)
 {
+	// Another thread's RunOnGSThread() call may not be in the ring yet, so this would not wait for it.
+	pxAssertMsg(VMManager::Internal::IsOnCPUThread(), "MTGS::WaitGS() off the CPU thread");
 	pxAssertMsg(IsOpen(), "MTGS Warning!  WaitGS issued on a closed thread.");
 	if (!IsOpen()) [[unlikely]]
 		return;
@@ -1266,31 +1269,36 @@ void MTGS::Freeze(FreezeAction mode, MTGS::FreezeData& data)
 	WaitGS(false);
 }
 
-void MTGS::RunOnGSThread(AsyncCallType func)
+void MTGS::PushAsyncCall(AsyncCallType func)
 {
-	// The ring is single-producer: s_WritePos is owned by the CPU/EE thread, and the send path
-	// below is a relaxed load / slot write / release store with no CAS. A second producer makes
-	// both writers claim the same slot and both advance the position, so one packet is dropped —
-	// if the loser was a data-packet header the GS thread then parses payload qwords as command
-	// tags and dereferences a garbage pointer as an AsyncCallType. It also desyncs the
-	// pending-packet count, which lost-wakeup-deadlocks a WaitGS'ing EE against a sleeping GS
-	// thread (see the same reasoning spelled out in PINE.cpp's BuildStatsJson).
-	//
-	// So: marshal first. Host::RunOnGSThread() is the primitive for that — it chains through
-	// Host::RunOnCPUThread(), whose queue the CPU thread drains every vsync via
-	// PollInputOnCPUThread(). Dev-only because the remaining Android/iOS offenders should surface
-	// as a debuggable assert during development, not an abort in a shipped build.
-	//
-	// The data-packet path (PrepDataPacket/SendDataPacket/SendSimpleGSPacket) is deliberately not
-	// asserted: it is reached only from Gif_Unit, which is EE-thread code by construction, and it
-	// is hot enough that even a dev-build check per GIF packet is not worth it.
-	pxAssertMsg(VMManager::Internal::IsOnCPUThread(),
-		"MTGS::RunOnGSThread() off the CPU thread — use Host::RunOnGSThread() instead");
-
 	SendPointerPacket(Command::AsyncCall, 0, new AsyncCallType(std::move(func)));
 
 	// wake the gs thread in case it's sleeping
 	SetEvent();
+}
+
+void MTGS::RunOnGSThread(AsyncCallType func)
+{
+	// The ring has one producer. s_WritePos belongs to the CPU thread, and the send path is a relaxed load, a slot
+	// write and a release store with no CAS. Two producers can claim the same slot and lose one of the packets, and if
+	// that was the header of a data packet the GS thread reads the data as commands and calls a garbage pointer.
+	//
+	// So a call from any other thread, the GS thread too, goes to the CPU thread, which runs what it is handed at every
+	// vsync and while the VM is paused or stopped. The task must push the call itself and not come back here: a host
+	// that has no CPU thread at the moment runs the task in its caller, which would hand it over again without end.
+	//
+	// The data-packet path (PrepDataPacket/SendDataPacket/SendSimpleGSPacket) does not check its thread: it is reached
+	// only from Gif_Unit, which is EE-thread code, and it runs for every GIF packet.
+	if (!VMManager::Internal::IsOnCPUThread())
+	{
+		Host::RunOnCPUThread([func = std::move(func)]() mutable {
+			if (IsOpen())
+				PushAsyncCall(std::move(func));
+		});
+		return;
+	}
+
+	PushAsyncCall(std::move(func));
 }
 
 void MTGS::GameChanged()

@@ -429,7 +429,7 @@ namespace VMManager
 		/// Whether the caller is the CPU thread, i.e. the thread that ran CPUThreadInitialize().
 		/// The CPU thread owns EmuConfig and is the sole producer into the MTGS ring, so most core
 		/// mutation is only legal from it — everything else must marshal via Host::RunOnCPUThread()
-		/// (or Host::RunOnGSThread(), which chains through it). Returns true when no CPU thread is
+		/// (MTGS::RunOnGSThread() does so by itself). Returns true when no CPU thread is
 		/// registered, so startup/teardown and CPU-thread-less test harnesses stay unencumbered.
 		bool IsOnCPUThread();
 

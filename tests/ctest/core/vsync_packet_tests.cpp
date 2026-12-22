@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // The vsync packet waits for the first thing the EE sends the GS after the vblank starts, so that it carries the
-// display registers the game sets in its vblank handler. On the real GS thread, with the null renderer.
+// display registers the game sets in its vblank handler. And the calls any thread posts to the GS thread. On the real GS
+// thread, with the null renderer.
 
 #include "Common.h"
 #include "Config.h"
@@ -17,6 +18,7 @@
 #include "IPU/IPU.h"
 #include "MTGS.h"
 #include "PerformanceMetrics.h"
+#include "StubHostTasks.h"
 #include "VMManager.h"
 
 #include <gtest/gtest.h>
@@ -24,9 +26,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -915,3 +919,138 @@ TEST_F(VsyncPacket, TheQueueIsAsDeepAsItWas)
 		EXPECT_EQ(MTGS::GetCurrentVsyncQueueSize(), 0);
 	}
 }
+
+#ifdef PCSX2_RECOMPILER_TESTS
+namespace
+{
+	// The test's own thread is the CPU thread here. A task another thread hands it waits for RunCpuThreadTasks().
+	class PostedCall : public VsyncPacket
+	{
+	protected:
+		void SetUp() override
+		{
+			VsyncPacket::SetUp();
+			StubHost::TakeCpuThreadTasks();
+			VMManager::Internal::SetCPUThreadForTests(true);
+		}
+
+		void TearDown() override
+		{
+			VMManager::Internal::SetCPUThreadForTests(false);
+			StubHost::TakeCpuThreadTasks();
+			VsyncPacket::TearDown();
+		}
+
+		static void RunCpuThreadTasks()
+		{
+			for (const StubHost::CpuThreadTask& task : StubHost::TakeCpuThreadTasks())
+				task.function();
+		}
+	};
+} // namespace
+
+// Workers post while the CPU thread fills the ring with game data and calls of its own.
+TEST_F(PostedCall, FromOtherThreadsAllArriveInOrder)
+{
+	constexpr int THREADS = 3;
+	constexpr int CALLS = 2000;
+	const int unread_before = gifUnit.gifPath[GIF_PATH_3].readAmount.load();
+	// Written on the GS thread.
+	int arrived[THREADS] = {};
+	int out_of_order = 0;
+	int own = 0;
+
+	std::atomic<int> posting{THREADS};
+	std::vector<std::thread> workers;
+	for (int thread = 0; thread < THREADS; thread++)
+	{
+		workers.emplace_back([&, thread]() {
+			for (int i = 0; i < CALLS; i++)
+			{
+				MTGS::RunOnGSThread([&, thread, i]() {
+					out_of_order += (arrived[thread] != i);
+					arrived[thread]++;
+				});
+			}
+			posting.fetch_sub(1);
+		});
+	}
+
+	int own_posted = 0;
+	while (posting.load() != 0)
+	{
+		SendData();
+		MTGS::RunOnGSThread([&own]() { own++; });
+		own_posted++;
+		RunCpuThreadTasks();
+	}
+	for (std::thread& worker : workers)
+		worker.join();
+	RunCpuThreadTasks();
+	MTGS::WaitGS(false);
+
+	for (const int count : arrived)
+		EXPECT_EQ(count, CALLS);
+	EXPECT_EQ(out_of_order, 0);
+	EXPECT_EQ(own, own_posted);
+	EXPECT_EQ(gifUnit.gifPath[GIF_PATH_3].readAmount.load(), unread_before);
+}
+
+// A page posts what has to wait until it is no longer being drawn.
+TEST_F(PostedCall, FromTheGSThreadRunsAfterTheCallThatPostedIt)
+{
+	bool posting = false;
+	bool ran = false;
+	bool ran_inside = false;
+	u32 moved = 0;
+	MTGS::RunOnGSThread([&]() {
+		posting = true;
+		const u32 before = MTGS::WritePositionForTest();
+		MTGS::RunOnGSThread([&]() {
+			ran = true;
+			ran_inside = posting;
+		});
+		moved = MTGS::WritePositionForTest() - before;
+		posting = false;
+	});
+	MTGS::WaitGS(false);
+	EXPECT_EQ(moved, 0u) << "the GS thread wrote to the ring";
+	EXPECT_FALSE(ran);
+
+	RunCpuThreadTasks();
+	MTGS::WaitGS(false);
+	EXPECT_TRUE(ran);
+	EXPECT_FALSE(ran_inside);
+}
+
+TEST_F(PostedCall, FromAnotherThreadIsDroppedOnceTheGSIsClosed)
+{
+	const auto held = std::make_shared<int>();
+	bool ran = false;
+	const auto post = [&]() {
+		std::thread([&]() { MTGS::RunOnGSThread([&ran, held]() { ran = true; }); }).join();
+	};
+	post(); // the CPU thread closes the GS before it gets to this one
+	MTGS::WaitForClose();
+	post();
+	RunCpuThreadTasks();
+	EXPECT_EQ(held.use_count(), 1);
+
+	ASSERT_TRUE(MTGS::WaitForOpen());
+	MTGS::WaitGS(false);
+	EXPECT_FALSE(ran);
+}
+
+// The CPU thread's own calls go into the ring at once, and wait there for the GS to open.
+TEST_F(PostedCall, FromTheCpuThreadWaitsForTheGSToOpen)
+{
+	MTGS::WaitForClose();
+	bool ran = false;
+	MTGS::RunOnGSThread([&ran]() { ran = true; });
+	EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
+
+	ASSERT_TRUE(MTGS::WaitForOpen());
+	MTGS::WaitGS(false);
+	EXPECT_TRUE(ran);
+}
+#endif

@@ -58,7 +58,7 @@ namespace MTGS
 	/// the current frame with the correct proportions. Should only be called from the CPU thread.
 	void PresentCurrentFrame();
 
-	/// Waits for the GS to empty out the entire ring buffer contents.
+	/// Waits for the GS to empty out the entire ring buffer contents. CPU thread only.
 	void WaitGS(bool syncRegs = true);
 
 	/// Drain queued commands without sending the field waiting for the game's register swap.
@@ -100,6 +100,11 @@ namespace MTGS
 	void NoteDisplaySwap();
 	void InitAndReadFIFO(u8* mem, u32 qwc);
 
+	/// Posts a call to the GS thread, from any thread, without waiting for it. The CPU thread's call goes straight into the
+	/// ring, ahead of the tasks still queued with Host::RunOnCPUThread(), and a WaitGS() after it waits for it. While the GS
+	/// is closed it stays there until the GS opens. A call from any other thread, the GS thread included, is one of those
+	/// tasks, and is dropped if the GS is closed when its turn comes. No WaitGS() covers it, so it must not refer to its
+	/// poster's local variables.
 	void RunOnGSThread(AsyncCallType func);
 	void GameChanged();
 	void ApplySettings();
