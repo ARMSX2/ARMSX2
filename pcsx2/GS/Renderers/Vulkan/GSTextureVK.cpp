@@ -431,7 +431,7 @@ void GSTextureVK::CopyTextureDataForUpload(void* dst, const void* src, u32 pitch
 
 VkBuffer GSTextureVK::AllocateUploadStagingBuffer(const void* data, u32 pitch, u32 upload_pitch, u32 height) const
 {
-	const u32 size = upload_pitch * height;
+	const u32 size = CalcUploadSize(height, upload_pitch);
 	const VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, nullptr, 0, static_cast<VkDeviceSize>(size),
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, nullptr};
 
