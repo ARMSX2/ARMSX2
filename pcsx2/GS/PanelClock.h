@@ -70,8 +70,9 @@ namespace PanelSync
 			if (following())
 			{
 				// A field that took two fields of work is a stall, not lag.
-				missed = missed && work < 2 * field;
-				lates = (lates << 1 | (late > field / 4 && !behind)) & Second;
+				missed = missed && work < 2 * field && !grace;
+				lates = (lates << 1 | (late > field / 4 && !behind && !grace)) & Second;
+				grace -= grace > 0;
 				// Fields in a row that were late or took more than a field's work, counted in time, a stall as two fields.
 				// The work too, since in a scene that cannot hold the clock trains again and restarts, and reads some of
 				// its fields on time.
@@ -139,6 +140,7 @@ namespace PanelSync
 			seen = behind = 0;
 			lates = 0;
 			since = 600;
+			grace = scene || !following() ? 0 : 120;
 			if (scene)
 			{
 				gs_count = 0;
@@ -169,6 +171,8 @@ namespace PanelSync
 		// Outside the lock, the last field measured was below the entry bar.
 		bool behind_bar = false;
 		Ns behind = 0;
+		// Fields left after a resume inside the lock in which a late or missed one says nothing about the game's speed.
+		int grace = 0;
 		int since = 600, seen = 0, timeout = 0, leaves = 0, steady = 0;
 	};
 

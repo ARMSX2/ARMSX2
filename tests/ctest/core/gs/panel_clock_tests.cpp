@@ -1414,6 +1414,67 @@ TEST(PanelRate, ARestartKeepsTheVerdictAndAStopForgetsIt)
 	EXPECT_EQ(model.rate.why, Reason::Measuring);
 }
 
+TEST(PanelRate, FieldsMissedJustAfterAResumeDoNotCountTowardsALeave)
+{
+	// Shadow of the Colossus on the RG 55G1, back from Home: a few fields miss while the game gets going again. The lock
+	// left half a second after each of four returns and stayed out for 10, 20, 40 and 80 s.
+	LimiterModel model;
+	model.Run(fast, 15500000, 600);
+	ASSERT_TRUE(model.rate.following());
+	constexpr PanelRate::Ns field = LimiterModel::field;
+	for (int resume = 0; resume < 4; resume++)
+	{
+		model.rate.retrain();
+		for (int i = 0; i < 20 * 60; i++)
+		{
+			const bool missed = i == 12 || i == 30;
+			model.rate.track(15500000, {}, missed ? field : 0, missed, fast, field);
+		}
+		EXPECT_TRUE(model.rate.following()) << resume;
+	}
+}
+
+TEST(PanelRate, AGameTooSlowAfterAResumeLeavesOnceItsFirstSecondsAreOver)
+{
+	constexpr PanelRate::Ns field = LimiterModel::field;
+	enum { Slow, Misses, Late };
+	for (const int kind : {Slow, Misses, Late})
+	{
+		SCOPED_TRACE(kind);
+		LimiterModel model;
+		model.Run(fast, 15500000, 600);
+		model.rate.retrain();
+		int fields = 0;
+		for (; model.rate.following() && fields < 600; fields++)
+		{
+			const bool missed = kind == Misses && fields % 15 == 14, late = kind == Late && fields % 3 == 0;
+			model.rate.track(kind == Slow ? 20000000 : 15500000, {}, kind == Slow || late ? field / 2 : missed ? field : 0, missed, fast, field);
+		}
+		EXPECT_EQ(model.rate.why, Reason::FellBehind);
+		EXPECT_GE(fields, 90);
+		EXPECT_LE(fields, 180);
+	}
+}
+
+TEST(PanelRate, AResumeOutsideTheLockLeavesNoAllowanceForALaterEntry)
+{
+	constexpr PanelRate::Ns field = LimiterModel::field;
+	PanelRate rate;
+	rate.retrain();
+	for (int i = 0; i < 3600; i++)
+		rate.track(20000000, {}, field / 2, false, fast, field);
+	ASSERT_FALSE(rate.following());
+	for (int i = 0; i < 600 && !rate.following(); i++)
+		rate.track(15500000, {}, 0, false, fast, field);
+	ASSERT_TRUE(rate.following());
+	// Bound by the GS from its first field in the lock: every other one is late.
+	int fields = 0;
+	for (; rate.following() && fields < 600; fields++)
+		rate.track(15500000, {}, fields % 2 ? field / 2 : 0, false, fast, field);
+	EXPECT_EQ(rate.why, Reason::FellBehind);
+	EXPECT_LE(fields, 60);
+}
+
 TEST(PanelRate, ASceneAtHalfSpeedLeavesWithinThreeSecondsThoughTheClockReadsSomeFieldsOnTime)
 {
 	// The RG 55G1 with Metal Gear Solid 3 at 2.47x, after a load into a state whose fields take 30 to 40 ms (the game
