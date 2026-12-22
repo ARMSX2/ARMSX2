@@ -8,8 +8,6 @@
 #include "common/Assertions.h"
 #include "common/Console.h"
 
-#include <limits>
-
 void Vulkan::AddPointerToChain(void* head, const void* ptr)
 {
 	VkBaseInStructure* last_st = static_cast<VkBaseInStructure*>(head);
@@ -390,11 +388,6 @@ void Vulkan::GraphicsPipelineBuilder::SetRasterizationState(
 	m_ci.pRasterizationState = &m_rasterization_state;
 }
 
-void Vulkan::GraphicsPipelineBuilder::SetLineWidth(float width)
-{
-	m_rasterization_state.lineWidth = width;
-}
-
 void Vulkan::GraphicsPipelineBuilder::SetDepthClamp(bool enable)
 {
 	m_rasterization_state.depthClampEnable = enable ? VK_TRUE : VK_FALSE;
@@ -405,13 +398,6 @@ void Vulkan::GraphicsPipelineBuilder::SetLineRasterizationMode(VkLineRasterizati
 	AddPointerToChain(&m_rasterization_state, &m_line_rasterization_state);
 
 	m_line_rasterization_state.lineRasterizationMode = mode;
-}
-
-void Vulkan::GraphicsPipelineBuilder::SetMultisamples(u32 multisamples, bool per_sample_shading)
-{
-	m_multisample_state.rasterizationSamples = static_cast<VkSampleCountFlagBits>(multisamples);
-	m_multisample_state.sampleShadingEnable = per_sample_shading;
-	m_multisample_state.minSampleShading = (multisamples > 1) ? 1.0f : 0.0f;
 }
 
 void Vulkan::GraphicsPipelineBuilder::SetNoCullRasterizationState()
@@ -446,38 +432,6 @@ void Vulkan::GraphicsPipelineBuilder::SetNoStencilState()
 void Vulkan::GraphicsPipelineBuilder::SetNoDepthTestState()
 {
 	SetDepthState(false, false, VK_COMPARE_OP_ALWAYS);
-}
-
-void Vulkan::GraphicsPipelineBuilder::SetBlendConstants(float r, float g, float b, float a)
-{
-	m_blend_state.blendConstants[0] = r;
-	m_blend_state.blendConstants[1] = g;
-	m_blend_state.blendConstants[2] = b;
-	m_blend_state.blendConstants[3] = a;
-	m_ci.pColorBlendState = &m_blend_state;
-}
-
-void Vulkan::GraphicsPipelineBuilder::AddBlendAttachment(bool blend_enable, VkBlendFactor src_factor,
-	VkBlendFactor dst_factor, VkBlendOp op, VkBlendFactor alpha_src_factor, VkBlendFactor alpha_dst_factor,
-	VkBlendOp alpha_op,
-	VkColorComponentFlags
-		write_mask /* = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT */)
-{
-	pxAssert(m_blend_state.attachmentCount < MAX_ATTACHMENTS);
-
-	VkPipelineColorBlendAttachmentState& bs = m_blend_attachments[m_blend_state.attachmentCount];
-	bs.blendEnable = blend_enable;
-	bs.srcColorBlendFactor = src_factor;
-	bs.dstColorBlendFactor = dst_factor;
-	bs.colorBlendOp = op;
-	bs.srcAlphaBlendFactor = alpha_src_factor;
-	bs.dstAlphaBlendFactor = alpha_dst_factor;
-	bs.alphaBlendOp = alpha_op;
-	bs.colorWriteMask = write_mask;
-
-	m_blend_state.attachmentCount++;
-	m_blend_state.pAttachments = m_blend_attachments.data();
-	m_ci.pColorBlendState = &m_blend_state;
 }
 
 void Vulkan::GraphicsPipelineBuilder::SetBlendAttachment(u32 attachment, bool blend_enable, VkBlendFactor src_factor,
@@ -703,67 +657,6 @@ void Vulkan::ComputePipelineBuilder::SetSpecializationValue(u32 index, u32 value
 	m_si.dataSize += SPECIALIZATION_CONSTANT_SIZE;
 }
 
-Vulkan::SamplerBuilder::SamplerBuilder()
-{
-	Clear();
-}
-
-void Vulkan::SamplerBuilder::Clear()
-{
-	m_ci = {};
-	m_ci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-}
-
-VkSampler Vulkan::SamplerBuilder::Create(VkDevice device, bool clear /* = true */)
-{
-	VkSampler sampler;
-	VkResult res = vkCreateSampler(device, &m_ci, nullptr, &sampler);
-	if (res != VK_SUCCESS)
-	{
-		LOG_VULKAN_ERROR(res, "vkCreateSampler() failed: ");
-		return VK_NULL_HANDLE;
-	}
-
-	return sampler;
-}
-
-void Vulkan::SamplerBuilder::SetFilter(VkFilter mag_filter, VkFilter min_filter, VkSamplerMipmapMode mip_filter)
-{
-	m_ci.magFilter = mag_filter;
-	m_ci.minFilter = min_filter;
-	m_ci.mipmapMode = mip_filter;
-}
-
-void Vulkan::SamplerBuilder::SetAddressMode(VkSamplerAddressMode u, VkSamplerAddressMode v, VkSamplerAddressMode w)
-{
-	m_ci.addressModeU = u;
-	m_ci.addressModeV = v;
-	m_ci.addressModeW = w;
-}
-
-void Vulkan::SamplerBuilder::SetPointSampler(
-	VkSamplerAddressMode address_mode /* = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER */)
-{
-	Clear();
-	SetFilter(VK_FILTER_NEAREST, VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST);
-	SetAddressMode(address_mode, address_mode, address_mode);
-}
-
-void Vulkan::SamplerBuilder::SetLinearSampler(
-	bool mipmaps, VkSamplerAddressMode address_mode /* = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER */)
-{
-	Clear();
-	SetFilter(
-		VK_FILTER_LINEAR, VK_FILTER_LINEAR, mipmaps ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST);
-	SetAddressMode(address_mode, address_mode, address_mode);
-
-	if (mipmaps)
-	{
-		m_ci.minLod = std::numeric_limits<float>::min();
-		m_ci.maxLod = std::numeric_limits<float>::max();
-	}
-}
-
 Vulkan::DescriptorSetUpdateBuilder::DescriptorSetUpdateBuilder()
 {
 	Clear();
@@ -796,12 +689,6 @@ void Vulkan::DescriptorSetUpdateBuilder::PushUpdate(
 		Clear();
 }
 
-void Vulkan::DescriptorSetUpdateBuilder::SetDestinationSet(VkDescriptorSet set)
-{
-	for (u32 i = 0; i < m_num_writes; i++)
-		m_writes[i].dstSet = set;
-}
-
 void Vulkan::DescriptorSetUpdateBuilder::AddImageDescriptorWrite(VkDescriptorSet set, u32 binding, VkImageView view,
 	VkImageLayout layout /*= VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL*/, bool storage_image /*= false*/)
 {
@@ -819,46 +706,6 @@ void Vulkan::DescriptorSetUpdateBuilder::AddImageDescriptorWrite(VkDescriptorSet
 	dw.descriptorCount = 1;
 	dw.descriptorType = storage_image ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 	dw.pImageInfo = &ii;
-}
-
-void Vulkan::DescriptorSetUpdateBuilder::AddSamplerDescriptorWrite(VkDescriptorSet set, u32 binding, VkSampler sampler)
-{
-	pxAssert(m_num_writes < MAX_WRITES && m_num_image_infos < MAX_IMAGE_INFOS);
-
-	VkDescriptorImageInfo& ii = m_image_infos[m_num_image_infos++];
-	ii.imageView = VK_NULL_HANDLE;
-	ii.imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	ii.sampler = sampler;
-
-	VkWriteDescriptorSet& dw = m_writes[m_num_writes++];
-	dw.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	dw.dstSet = set;
-	dw.dstBinding = binding;
-	dw.descriptorCount = 1;
-	dw.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-	dw.pImageInfo = &ii;
-}
-
-void Vulkan::DescriptorSetUpdateBuilder::AddSamplerDescriptorWrites(
-	VkDescriptorSet set, u32 binding, const VkSampler* samplers, u32 num_samplers)
-{
-	pxAssert(m_num_writes < MAX_WRITES && (m_num_image_infos + num_samplers) < MAX_IMAGE_INFOS);
-
-	VkWriteDescriptorSet& dw = m_writes[m_num_writes++];
-	dw.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	dw.dstSet = set;
-	dw.dstBinding = binding;
-	dw.descriptorCount = num_samplers;
-	dw.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-	dw.pImageInfo = &m_image_infos[m_num_image_infos];
-
-	for (u32 i = 0; i < num_samplers; i++)
-	{
-		VkDescriptorImageInfo& ii = m_image_infos[m_num_image_infos++];
-		ii.imageView = VK_NULL_HANDLE;
-		ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-		ii.sampler = samplers[i];
-	}
 }
 
 void Vulkan::DescriptorSetUpdateBuilder::AddCombinedImageSamplerDescriptorWrite(VkDescriptorSet set, u32 binding,
@@ -880,29 +727,6 @@ void Vulkan::DescriptorSetUpdateBuilder::AddCombinedImageSamplerDescriptorWrite(
 	dw.pImageInfo = &ii;
 }
 
-void Vulkan::DescriptorSetUpdateBuilder::AddCombinedImageSamplerDescriptorWrites(VkDescriptorSet set, u32 binding,
-	const VkImageView* views, const VkSampler* samplers, u32 num_views,
-	VkImageLayout layout /* = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL */)
-{
-	pxAssert(m_num_writes < MAX_WRITES && (m_num_image_infos + num_views) < MAX_IMAGE_INFOS);
-
-	VkWriteDescriptorSet& dw = m_writes[m_num_writes++];
-	dw.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	dw.dstSet = set;
-	dw.dstBinding = binding;
-	dw.descriptorCount = num_views;
-	dw.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	dw.pImageInfo = &m_image_infos[m_num_image_infos];
-
-	for (u32 i = 0; i < num_views; i++)
-	{
-		VkDescriptorImageInfo& ii = m_image_infos[m_num_image_infos++];
-		ii.imageView = views[i];
-		ii.sampler = samplers[i];
-		ii.imageLayout = layout;
-	}
-}
-
 void Vulkan::DescriptorSetUpdateBuilder::AddBufferDescriptorWrite(
 	VkDescriptorSet set, u32 binding, VkDescriptorType dtype, VkBuffer buffer, u32 offset, u32 size)
 {
@@ -920,23 +744,6 @@ void Vulkan::DescriptorSetUpdateBuilder::AddBufferDescriptorWrite(
 	dw.descriptorCount = 1;
 	dw.descriptorType = dtype;
 	dw.pBufferInfo = &bi;
-}
-
-void Vulkan::DescriptorSetUpdateBuilder::AddBufferViewDescriptorWrite(
-	VkDescriptorSet set, u32 binding, VkDescriptorType dtype, VkBufferView view)
-{
-	pxAssert(m_num_writes < MAX_WRITES && m_num_views < MAX_VIEWS);
-
-	VkBufferView& bi = m_views[m_num_views++];
-	bi = view;
-
-	VkWriteDescriptorSet& dw = m_writes[m_num_writes++];
-	dw.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	dw.dstSet = set;
-	dw.dstBinding = binding;
-	dw.descriptorCount = 1;
-	dw.descriptorType = dtype;
-	dw.pTexelBufferView = &bi;
 }
 
 void Vulkan::DescriptorSetUpdateBuilder::AddInputAttachmentDescriptorWrite(
@@ -1025,126 +832,4 @@ void Vulkan::FramebufferBuilder::SetSize(u32 width, u32 height, u32 layers)
 void Vulkan::FramebufferBuilder::SetRenderPass(VkRenderPass render_pass)
 {
 	m_ci.renderPass = render_pass;
-}
-
-Vulkan::RenderPassBuilder::RenderPassBuilder()
-{
-	Clear();
-}
-
-void Vulkan::RenderPassBuilder::Clear()
-{
-	m_ci = {};
-	m_ci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-	m_attachments = {};
-	m_attachment_references = {};
-	m_num_attachment_references = 0;
-	m_subpasses = {};
-}
-
-VkRenderPass Vulkan::RenderPassBuilder::Create(VkDevice device, bool clear /*= true*/)
-{
-	VkRenderPass rp;
-	VkResult res = vkCreateRenderPass(device, &m_ci, nullptr, &rp);
-	if (res != VK_SUCCESS)
-	{
-		LOG_VULKAN_ERROR(res, "vkCreateRenderPass() failed: ");
-		return VK_NULL_HANDLE;
-	}
-
-	return rp;
-}
-
-u32 Vulkan::RenderPassBuilder::AddAttachment(VkFormat format, VkSampleCountFlagBits samples, VkAttachmentLoadOp load_op,
-	VkAttachmentStoreOp store_op, VkImageLayout initial_layout, VkImageLayout final_layout)
-{
-	pxAssert(m_ci.attachmentCount < MAX_ATTACHMENTS);
-
-	const u32 index = m_ci.attachmentCount;
-	VkAttachmentDescription& ad = m_attachments[index];
-	ad.format = format;
-	ad.samples = samples;
-	ad.loadOp = load_op;
-	ad.storeOp = store_op;
-	ad.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	ad.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-	ad.initialLayout = initial_layout;
-	ad.finalLayout = final_layout;
-
-	m_ci.attachmentCount++;
-	m_ci.pAttachments = m_attachments.data();
-
-	return index;
-}
-
-u32 Vulkan::RenderPassBuilder::AddSubpass()
-{
-	pxAssert(m_ci.subpassCount < MAX_SUBPASSES);
-
-	const u32 index = m_ci.subpassCount;
-	VkSubpassDescription& sp = m_subpasses[index];
-	sp.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-
-	m_ci.subpassCount++;
-	m_ci.pSubpasses = m_subpasses.data();
-
-	return index;
-}
-
-void Vulkan::RenderPassBuilder::AddSubpassColorAttachment(u32 subpass, u32 attachment, VkImageLayout layout)
-{
-	pxAssert(subpass < m_ci.subpassCount && m_num_attachment_references < MAX_ATTACHMENT_REFERENCES);
-
-	VkAttachmentReference& ar = m_attachment_references[m_num_attachment_references++];
-	ar.attachment = attachment;
-	ar.layout = layout;
-
-	VkSubpassDescription& sp = m_subpasses[subpass];
-	if (sp.colorAttachmentCount == 0)
-		sp.pColorAttachments = &ar;
-	sp.colorAttachmentCount++;
-}
-
-void Vulkan::RenderPassBuilder::AddSubpassDepthAttachment(u32 subpass, u32 attachment, VkImageLayout layout)
-{
-	pxAssert(subpass < m_ci.subpassCount && m_num_attachment_references < MAX_ATTACHMENT_REFERENCES);
-
-	VkAttachmentReference& ar = m_attachment_references[m_num_attachment_references++];
-	ar.attachment = attachment;
-	ar.layout = layout;
-
-	VkSubpassDescription& sp = m_subpasses[subpass];
-	sp.pDepthStencilAttachment = &ar;
-}
-
-Vulkan::BufferViewBuilder::BufferViewBuilder()
-{
-	Clear();
-}
-
-void Vulkan::BufferViewBuilder::Clear()
-{
-	m_ci = {};
-	m_ci.sType = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO;
-}
-
-VkBufferView Vulkan::BufferViewBuilder::Create(VkDevice device, bool clear /*= true*/)
-{
-	VkBufferView bv;
-	VkResult res = vkCreateBufferView(device, &m_ci, nullptr, &bv);
-	if (res != VK_SUCCESS)
-	{
-		LOG_VULKAN_ERROR(res, "vkCreateBufferView() failed: ");
-		return VK_NULL_HANDLE;
-	}
-
-	return bv;
-}
-
-void Vulkan::BufferViewBuilder::Set(VkBuffer buffer, VkFormat format, u32 offset, u32 size)
-{
-	m_ci.buffer = buffer;
-	m_ci.format = format;
-	m_ci.offset = offset;
-	m_ci.range = size;
 }

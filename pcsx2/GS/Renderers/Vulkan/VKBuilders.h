@@ -92,7 +92,6 @@ namespace Vulkan
 
 		void SetShaderStage(VkShaderStageFlagBits stage, VkShaderModule module, const char* entry_point);
 		void SetVertexShader(VkShaderModule module) { SetShaderStage(VK_SHADER_STAGE_VERTEX_BIT, module, "main"); }
-		void SetGeometryShader(VkShaderModule module) { SetShaderStage(VK_SHADER_STAGE_GEOMETRY_BIT, module, "main"); }
 		void SetFragmentShader(VkShaderModule module) { SetShaderStage(VK_SHADER_STAGE_FRAGMENT_BIT, module, "main"); }
 
 		void AddVertexBuffer(u32 binding, u32 stride, VkVertexInputRate input_rate = VK_VERTEX_INPUT_RATE_VERTEX);
@@ -101,10 +100,8 @@ namespace Vulkan
 		void SetPrimitiveTopology(VkPrimitiveTopology topology, bool enable_primitive_restart = false);
 
 		void SetRasterizationState(VkPolygonMode polygon_mode, VkCullModeFlags cull_mode, VkFrontFace front_face);
-		void SetLineWidth(float width);
 		void SetDepthClamp(bool enable);
 		void SetLineRasterizationMode(VkLineRasterizationModeEXT mode);
-		void SetMultisamples(u32 multisamples, bool per_sample_shading);
 		void SetNoCullRasterizationState();
 
 		void SetDepthState(bool depth_test, bool depth_write, VkCompareOp compare_op);
@@ -112,10 +109,6 @@ namespace Vulkan
 		void SetNoDepthTestState();
 		void SetNoStencilState();
 
-		void AddBlendAttachment(bool blend_enable, VkBlendFactor src_factor, VkBlendFactor dst_factor, VkBlendOp op,
-			VkBlendFactor alpha_src_factor, VkBlendFactor alpha_dst_factor, VkBlendOp alpha_op,
-			VkColorComponentFlags write_mask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-			                                   VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
 		void SetBlendAttachment(u32 attachment, bool blend_enable, VkBlendFactor src_factor, VkBlendFactor dst_factor,
 			VkBlendOp op, VkBlendFactor alpha_src_factor, VkBlendFactor alpha_dst_factor, VkBlendOp alpha_op,
 			VkColorComponentFlags write_mask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
@@ -129,7 +122,6 @@ namespace Vulkan
 		void AddDepthStencilFlags(u32 flags);
 		void ClearBlendAttachments();
 
-		void SetBlendConstants(float r, float g, float b, float a);
 		void SetNoBlendingState();
 
 		/// Declares a state dynamic; one already declared is left as it is.
@@ -214,26 +206,6 @@ namespace Vulkan
 		std::array<u8, SPECIALIZATION_CONSTANT_SIZE * MAX_SPECIALIZATION_CONSTANTS> m_smap_constants;
 	};
 
-	class SamplerBuilder
-	{
-	public:
-		SamplerBuilder();
-
-		void Clear();
-
-		VkSampler Create(VkDevice device, bool clear = true);
-
-		void SetFilter(VkFilter mag_filter, VkFilter min_filter, VkSamplerMipmapMode mip_filter);
-		void SetAddressMode(VkSamplerAddressMode u, VkSamplerAddressMode v, VkSamplerAddressMode w);
-
-		void SetPointSampler(VkSamplerAddressMode address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
-		void SetLinearSampler(
-			bool mipmaps, VkSamplerAddressMode address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER);
-
-	private:
-		VkSamplerCreateInfo m_ci;
-	};
-
 	class DescriptorSetUpdateBuilder
 	{
 		enum : u32
@@ -241,7 +213,6 @@ namespace Vulkan
 			MAX_WRITES = 16,
 			MAX_IMAGE_INFOS = 8,
 			MAX_BUFFER_INFOS = 4,
-			MAX_VIEWS = 4,
 		};
 
 	public:
@@ -253,22 +224,12 @@ namespace Vulkan
 		void PushUpdate(VkCommandBuffer cmdbuf, VkPipelineBindPoint bind_point, VkPipelineLayout layout, u32 set,
 			bool clear = true);
 
-		// Patches the dstSet of every pending write to the given set. Used by the non-push-descriptor
-		// binding path (Mali workaround) where writes are accumulated with a VK_NULL_HANDLE set and the
-		// real per-frame allocated set is only known just before Update().
-		void SetDestinationSet(VkDescriptorSet set);
-
 		void AddImageDescriptorWrite(VkDescriptorSet set, u32 binding, VkImageView view,
 			VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, bool storage_image = false);
-		void AddSamplerDescriptorWrite(VkDescriptorSet set, u32 binding, VkSampler sampler);
-		void AddSamplerDescriptorWrites(VkDescriptorSet set, u32 binding, const VkSampler* samplers, u32 num_samplers);
 		void AddCombinedImageSamplerDescriptorWrite(VkDescriptorSet set, u32 binding, VkImageView view,
 			VkSampler sampler, VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		void AddCombinedImageSamplerDescriptorWrites(VkDescriptorSet set, u32 binding, const VkImageView* views,
-			const VkSampler* samplers, u32 num_views, VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		void AddBufferDescriptorWrite(
 			VkDescriptorSet set, u32 binding, VkDescriptorType dtype, VkBuffer buffer, u32 offset, u32 size);
-		void AddBufferViewDescriptorWrite(VkDescriptorSet set, u32 binding, VkDescriptorType dtype, VkBufferView view);
 		void AddInputAttachmentDescriptorWrite(
 			VkDescriptorSet set, u32 binding, VkImageView view, VkImageLayout layout = VK_IMAGE_LAYOUT_GENERAL);
 		void AddStorageImageDescriptorWrite(
@@ -280,10 +241,8 @@ namespace Vulkan
 
 		std::array<VkDescriptorBufferInfo, MAX_BUFFER_INFOS> m_buffer_infos;
 		std::array<VkDescriptorImageInfo, MAX_IMAGE_INFOS> m_image_infos;
-		std::array<VkBufferView, MAX_VIEWS> m_views;
 		u32 m_num_buffer_infos = 0;
 		u32 m_num_image_infos = 0;
-		u32 m_num_views = 0;
 	};
 
 	class FramebufferBuilder
@@ -309,52 +268,6 @@ namespace Vulkan
 	private:
 		VkFramebufferCreateInfo m_ci;
 		std::array<VkImageView, MAX_ATTACHMENTS> m_images;
-	};
-
-	class RenderPassBuilder
-	{
-		enum : u32
-		{
-			MAX_ATTACHMENTS = 2,
-			MAX_ATTACHMENT_REFERENCES = 2,
-			MAX_SUBPASSES = 1,
-		};
-
-	public:
-		RenderPassBuilder();
-
-		void Clear();
-
-		VkRenderPass Create(VkDevice device, bool clear = true);
-
-		u32 AddAttachment(VkFormat format, VkSampleCountFlagBits samples, VkAttachmentLoadOp load_op,
-			VkAttachmentStoreOp store_op, VkImageLayout initial_layout, VkImageLayout final_layout);
-
-		u32 AddSubpass();
-		void AddSubpassColorAttachment(u32 subpass, u32 attachment, VkImageLayout layout);
-		void AddSubpassDepthAttachment(u32 subpass, u32 attachment, VkImageLayout layout);
-
-	private:
-		VkRenderPassCreateInfo m_ci;
-		std::array<VkAttachmentDescription, MAX_ATTACHMENTS> m_attachments;
-		std::array<VkAttachmentReference, MAX_ATTACHMENT_REFERENCES> m_attachment_references;
-		u32 m_num_attachment_references = 0;
-		std::array<VkSubpassDescription, MAX_SUBPASSES> m_subpasses;
-	};
-
-	class BufferViewBuilder
-	{
-	public:
-		BufferViewBuilder();
-
-		void Clear();
-
-		VkBufferView Create(VkDevice device, bool clear = true);
-
-		void Set(VkBuffer buffer, VkFormat format, u32 offset, u32 size);
-
-	private:
-		VkBufferViewCreateInfo m_ci;
 	};
 
 
