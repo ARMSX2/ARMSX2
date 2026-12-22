@@ -12,6 +12,7 @@
 
 #include "CDVD/CDVDcommon.h"
 #include "Config.h"
+#include "DEV9/DEV9.h"
 #include "Host.h"
 #include "MTGS.h"
 #include "R5900.h"
@@ -32,6 +33,7 @@
 #include <functional>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 #ifdef PCSX2_RECOMPILER_TESTS
 namespace
@@ -70,6 +72,7 @@ namespace
 		static MemorySettingsInterface settings;
 		Host::Internal::SetBaseSettingsLayer(&settings);
 		CDVD = &CDVDapi_NoDisc;
+		CHECK_IN_CHILD(DEV9init() == 0);
 		CHECK_IN_CHILD(USBopen());
 		EmuConfig.GS.Renderer = GSRendererType::Null;
 		EmuFolders::Resources = ARMSX2_SOURCE_RESOURCES;
@@ -90,6 +93,7 @@ namespace
 		NewerVersion, // refused by its version
 		PartMissing,  // refused because it has no GS part
 		Broken,       // accepted, and then its first part cannot be read
+		PartShort,    // accepted, its first part is loaded, and then the sound part ends early
 	};
 
 	bool LoadStateFile(StateFile kind)
@@ -105,8 +109,17 @@ namespace
 			CHECK_IN_CHILD(zip_file_add(zip, name, zip_source_buffer(zip, data, size, 0), 0) >= 0);
 		};
 		add("PCSX2 Savestate Version.id", version, sizeof(version));
-		for (const char* name : {"PCSX2 Internal Structures.dat", "eeMemory.bin", "iopMemory.bin", "eeHwRegs.bin", "iopHwRegs.bin",
-				 "Scratchpad.bin", "vu0Memory.bin", "vu1Memory.bin", "vu0MicroMem.bin", "vu1MicroMem.bin", "SPU2.bin", "PAD.bin"})
+
+		std::vector<u8> internals(filler, filler + sizeof(filler));
+		if (kind == StateFile::PartShort)
+		{
+			internals.clear();
+			memSavingState saver(internals);
+			CHECK_IN_CHILD(saver.FreezeBios() && saver.FreezeInternals(nullptr));
+		}
+		add("PCSX2 Internal Structures.dat", internals.data(), internals.size());
+		for (const char* name : {"eeMemory.bin", "iopMemory.bin", "eeHwRegs.bin", "iopHwRegs.bin", "Scratchpad.bin", "vu0Memory.bin",
+				 "vu1Memory.bin", "vu0MicroMem.bin", "vu1MicroMem.bin", "SPU2.bin", "PAD.bin"})
 			add(name, filler, sizeof(filler));
 		if (kind != StateFile::PartMissing)
 			add("GS.bin", filler, sizeof(filler));
@@ -116,6 +129,7 @@ namespace
 		const bool loaded = VMManager::LoadState(path.c_str(), &error);
 		FileSystem::DeleteFilePath(path.c_str());
 		CHECK_IN_CHILD(loaded || error.IsValid());
+		CHECK_IN_CHILD((error.GetDescription().find("SPU2.bin") != std::string::npos) == (kind == StateFile::PartShort));
 		return loaded;
 	}
 
@@ -246,17 +260,20 @@ TEST_F(VMReset, ARefusedStateLeavesAPausedGameAlone)
 // A state that fails part way has overwritten some of the machine, so the game has to start again.
 TEST_F(VMReset, ABrokenStateResetsTheGameOnceItHasStopped)
 {
-	EXPECT_EXIT(
-		{
-			RunGuest(VMState::Running, []() {
-				CHECK_IN_CHILD(!LoadStateFile(StateFile::Broken));
-				CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
-			});
-			CHECK_IN_CHILD(s_guest_left);
-			CHECK_IN_CHILD(cpuRegs.pc == kResetPc);
-			CHECK_IN_CHILD(VMManager::GetState() == VMState::Running);
-			Pass();
-		},
-		::testing::ExitedWithCode(0), "");
+	for (const StateFile kind : {StateFile::Broken, StateFile::PartShort})
+	{
+		EXPECT_EXIT(
+			{
+				RunGuest(VMState::Running, [kind]() {
+					CHECK_IN_CHILD(!LoadStateFile(kind));
+					CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
+				});
+				CHECK_IN_CHILD(s_guest_left);
+				CHECK_IN_CHILD(cpuRegs.pc == kResetPc);
+				CHECK_IN_CHILD(VMManager::GetState() == VMState::Running);
+				Pass();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
 }
 #endif
