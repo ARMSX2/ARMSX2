@@ -5,7 +5,6 @@
 #pragma once
 
 #include "common/Pcsx2Defs.h"
-#include "common/HashCombine.h"
 
 #include "vixl/aarch64/constants-aarch64.h"
 #include "vixl/aarch64/macro-assembler-aarch64.h"
@@ -436,30 +435,12 @@ public:
 	void Reset();
 
 	u8* GetJumpTrampoline(const void* target);
-	u8* GetLiteral(u64 value);
-	u8* GetLiteral(const u128& value);
-	u8* GetLiteral(const u8* bytes, size_t len);
 	// Contiguous 8-aligned copy of an arbitrary-length blob (no dedup).
 	// Returns nullptr when the pool is full — callers must have a fallback.
 	u8* GetBlob(const u8* bytes, size_t len);
 
-	void EmitLoadLiteral(const vixl::aarch64::CPURegister& reg, const u8* literal) const;
-
 private:
-	__fi u32 GetRemainingCapacity() const { return m_capacity - m_used; }
-
-	struct u128_hash
-	{
-		std::size_t operator()(const u128& v) const
-		{
-			std::size_t s = 0;
-			HashCombine(s, v.lo, v.hi);
-			return s;
-		}
-	};
-
 	std::unordered_map<const void*, u32> m_jump_targets;
-	std::unordered_map<u128, u32, u128_hash> m_literals;
 
 	u8* m_base_ptr = nullptr;
 	u32 m_capacity = 0;

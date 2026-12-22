@@ -571,7 +571,6 @@ void ArmConstantPool::Init(void* ptr, u32 capacity)
 	m_capacity = capacity;
 	m_used = 0;
 	m_jump_targets.clear();
-	m_literals.clear();
 }
 
 void ArmConstantPool::Destroy()
@@ -580,14 +579,12 @@ void ArmConstantPool::Destroy()
 	m_capacity = 0;
 	m_used = 0;
 	m_jump_targets.clear();
-	m_literals.clear();
 }
 
 void ArmConstantPool::Reset()
 {
 	m_used = 0;
 	m_jump_targets.clear();
-	m_literals.clear();
 }
 
 u8* ArmConstantPool::GetJumpTrampoline(const void* target)
@@ -626,37 +623,6 @@ u8* ArmConstantPool::GetJumpTrampoline(const void* target)
 	return trampoline_ptr;
 }
 
-u8* ArmConstantPool::GetLiteral(u64 value)
-{
-	return GetLiteral(u128::From64(value));
-}
-
-u8* ArmConstantPool::GetLiteral(const u128& value)
-{
-	auto it = m_literals.find(value);
-	if (it != m_literals.end())
-		return m_base_ptr + it->second;
-
-	if (GetRemainingCapacity() < 8)
-		return nullptr;
-
-	const u32 offset = Common::AlignUpPow2(m_used, 16);
-	u8* const literal_ptr = &m_base_ptr[offset];
-	HostSys::BeginCodeWriteRange(literal_ptr, sizeof(value));
-	std::memcpy(armGetWritableCodePtr(literal_ptr), &value, sizeof(value));
-	HostSys::EndCodeWriteRange(literal_ptr, sizeof(value));
-	m_used = offset + sizeof(value);
-	return literal_ptr;
-}
-
-u8* ArmConstantPool::GetLiteral(const u8* bytes, size_t len)
-{
-	pxAssertMsg(len <= 16, "literal length is less than 16 bytes");
-	u128 table_u128 = {};
-	std::memcpy(table_u128._u8, bytes, len);
-	return GetLiteral(table_u128);
-}
-
 u8* ArmConstantPool::GetBlob(const u8* bytes, size_t len)
 {
 	const u32 offset = Common::AlignUpPow2(m_used, 8);
@@ -669,10 +635,4 @@ u8* ArmConstantPool::GetBlob(const u8* bytes, size_t len)
 	HostSys::EndCodeWriteRange(blob_ptr, len);
 	m_used = offset + static_cast<u32>(len);
 	return blob_ptr;
-}
-
-void ArmConstantPool::EmitLoadLiteral(const vixl::aarch64::CPURegister& reg, const u8* literal) const
-{
-	armMoveAddressToReg(RXVIXLSCRATCH, literal);
-	armAsm->Ldr(reg, a64::MemOperand(RXVIXLSCRATCH));
 }
