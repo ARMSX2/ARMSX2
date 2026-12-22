@@ -10,6 +10,7 @@
 #include "GS/Renderers/Common/GSInterlaceModePolicy.h"
 #include "GS/Renderers/Common/GSPresentationPolicy.h"
 #include "GS/Renderers/Common/GSSnapshotPolicy.h"
+#include "GS/Renderers/Common/LibretroHandoff.h"
 #include "GS/DriverReport/GSDriverReport.h"
 #include "GS/GSDump.h"
 #include "GS/GSDumpBundle.h"
@@ -1095,6 +1096,19 @@ static GSVector4 RemotePlayArea(const GSVector4& draw_rect)
 }
 #endif
 
+static bool HasLibretroCanvas()
+{
+#ifdef ENABLE_VULKAN
+	if (VKLibretro::Active)
+		return true;
+#endif
+#ifdef ENABLE_OPENGL
+	if (GLLibretro::Active)
+		return true;
+#endif
+	return false;
+}
+
 void GSRenderer::ShowField(const GSFieldShow::Field& show)
 {
 	const u32 field = show.field;
@@ -1292,28 +1306,7 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 			// clamped to the geometry advertised to the frontend — so internal
 			// upscale survives the present pass. Resize before the draw rect
 			// below is computed so the whole frame stays consistent.
-			//
-			// The GL handoff does the same. Its canvas stayed at the 640x448 it
-			// started with, so a 512x448 picture was stretched into a 597x448
-			// box with bars and handed over at 640x448: the frontend then scaled
-			// it a second time, to the wrong shape.
-			float max_canvas_width = 0.0f;
-			float max_canvas_height = 0.0f;
-#ifdef ENABLE_VULKAN
-			if (VKLibretro::Active)
-			{
-				max_canvas_width = static_cast<float>(VKLibretro::kMaxCanvasWidth);
-				max_canvas_height = static_cast<float>(VKLibretro::kMaxCanvasHeight);
-			}
-#endif
-#ifdef ENABLE_OPENGL
-			if (GLLibretro::Active)
-			{
-				max_canvas_width = static_cast<float>(GLLibretro::kMaxCanvasWidth);
-				max_canvas_height = static_cast<float>(GLLibretro::kMaxCanvasHeight);
-			}
-#endif
-			if (max_canvas_width > 0.0f)
+			if (HasLibretroCanvas())
 			{
 				const float aspect = GetCurrentAspectRatioFloat(GetVideoMode() == GSVideoMode::SDTV_480P);
 				float fwidth = static_cast<float>(current->GetWidth());
@@ -1323,8 +1316,8 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 				else
 					fwidth = fheight * aspect;
 				const float clamp_scale = std::min({1.0f,
-					max_canvas_width / fwidth,
-					max_canvas_height / fheight});
+					static_cast<float>(LIBRETRO_MAX_CANVAS_WIDTH) / fwidth,
+					static_cast<float>(LIBRETRO_MAX_CANVAS_HEIGHT) / fheight});
 				const u32 canvas_width = std::max(1, static_cast<int>(std::lround(fwidth * clamp_scale)));
 				const u32 canvas_height = std::max(1, static_cast<int>(std::lround(fheight * clamp_scale)));
 				if (canvas_width != static_cast<u32>(g_gs_device->GetWindowWidth()) ||

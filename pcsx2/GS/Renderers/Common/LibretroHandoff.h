@@ -9,6 +9,12 @@
 #include <condition_variable>
 #include <mutex>
 
+/// Largest picture the core hands to a libretro frontend, with any renderer: 4x-upscaled PAL expanded to 4:3. It is the
+/// maximum geometry announced to the frontend, and stays the same for the session: RetroArch rebuilds its video when it
+/// changes. GSRenderer scales a larger picture down to it.
+inline constexpr u32 LIBRETRO_MAX_CANVAS_WIDTH = 2732;
+inline constexpr u32 LIBRETRO_MAX_CANVAS_HEIGHT = 2048;
+
 /// One vsync of the game for each retro_run of a libretro frontend.
 ///
 /// The GS thread arrives at every vsync, with a frame or with none (a skipped duplicate), and waits until

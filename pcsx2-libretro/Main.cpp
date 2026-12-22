@@ -69,6 +69,7 @@
 #include "pcsx2/Achievements.h"
 #include "pcsx2/CDVD/CDVDcommon.h"
 #include "pcsx2/GS.h"
+#include "pcsx2/GS/Renderers/Common/LibretroHandoff.h"
 #ifdef ENABLE_VULKAN
 #include "pcsx2/GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "pcsx2/GS/Renderers/Vulkan/VKLibretro.h"
@@ -1693,11 +1694,6 @@ static struct retro_hw_render_callback s_gl_hw_render = {};
 // shared object, so it belongs to the frontend's context and is made on the
 // frontend's thread.
 static GLuint s_gl_present_fbo = 0;
-// The geometry last told to the frontend for the GL canvas; 0 until the first
-// frame. A PAL/NTSC update in retro_run re-sends the av info, and carries this
-// rather than the starting 640x448.
-static u32 s_gl_geometry_width = 0;
-static u32 s_gl_geometry_height = 0;
 
 static void OnGLContextReset(void)
 {
@@ -1997,25 +1993,48 @@ RETRO_API void retro_get_system_info(struct retro_system_info* info)
 	info->block_extract = true;
 }
 
+// The size of the last picture handed to the frontend; 0 until there is one. The GS sizes its canvas to the picture,
+// already at its aspect ratio (GSRenderer::ShowField), so it changes with the game's video mode and internal resolution.
+static u32 s_picture_width = 0;
+static u32 s_picture_height = 0;
+
+static retro_game_geometry GetGeometry()
+{
+	const bool known = (s_picture_width != 0);
+	retro_game_geometry geometry = {};
+	geometry.base_width = known ? s_picture_width : LibretroCore::kFrameWidth;
+	geometry.base_height = known ? s_picture_height : LibretroCore::kFrameHeight;
+	geometry.max_width = LIBRETRO_MAX_CANVAS_WIDTH;
+	geometry.max_height = LIBRETRO_MAX_CANVAS_HEIGHT;
+	geometry.aspect_ratio =
+		known ? static_cast<float>(s_picture_width) / static_cast<float>(s_picture_height) : 4.0f / 3.0f;
+	return geometry;
+}
+
+// Hands over the picture that waits in the frontend's context, or repeats the last one. A repeat has the size of the
+// picture it repeats: RetroArch computes its integer scaling from the size it gets here, not from the geometry.
+static void ShowPicture(u32 width, u32 height)
+{
+	if (width != s_picture_width || height != s_picture_height)
+	{
+		s_picture_width = width;
+		s_picture_height = height;
+		retro_game_geometry geometry = GetGeometry();
+		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
+	}
+	video_cb(RETRO_HW_FRAME_BUFFER_VALID, width, height, 0);
+}
+
+static void RepeatPicture()
+{
+	const retro_game_geometry geometry = GetGeometry();
+	video_cb(nullptr, geometry.base_width, geometry.base_height, 0);
+}
+
 RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info)
 {
 	std::memset(info, 0, sizeof(*info));
-	info->geometry.base_width = LibretroCore::kFrameWidth;
-	info->geometry.base_height = LibretroCore::kFrameHeight;
-	info->geometry.max_width = LibretroCore::kFrameWidth;
-	info->geometry.max_height = LibretroCore::kFrameHeight;
-#ifdef ENABLE_OPENGL
-	// The GL canvas follows the picture too (GSRenderer::VSync), so the
-	// frontend's framebuffer must hold the largest one. Every reply carries the
-	// same maximum, so a PAL/NTSC update keeps the frontend's context.
-	info->geometry.max_width = GLLibretro::kMaxCanvasWidth;
-	info->geometry.max_height = GLLibretro::kMaxCanvasHeight;
-#endif
-#ifdef ENABLE_VULKAN
-	info->geometry.max_width = VKLibretro::kMaxCanvasWidth;
-	info->geometry.max_height = VKLibretro::kMaxCanvasHeight;
-#endif
-	info->geometry.aspect_ratio = 4.0f / 3.0f;
+	info->geometry = GetGeometry();
 	info->timing.fps = kInitialFrameRate;
 	info->timing.sample_rate = 48000.0;
 }
@@ -2373,6 +2392,7 @@ RETRO_API void retro_unload_game(void)
 	s_base_settings.reset();
 	s_secrets_settings.reset();
 	LibretroCore::s_content_path.clear();
+	s_picture_width = s_picture_height = 0;
 	s_disk_images.clear();
 	s_disk_index = 0;
 	s_disk_ejected = false;
@@ -2459,14 +2479,6 @@ RETRO_API void retro_run(void)
 #ifdef ENABLE_VULKAN
 	if (LibretroCore::s_hw_render_vulkan)
 	{
-		// A frontend reads the picture size from this callback on every frame,
-		// duplicates included, and RetroArch computes its integer scaling from
-		// that number rather than from the geometry the core announces. So a
-		// duplicate must not report a different size than the frame it repeats:
-		// the size the last real frame went out at is carried here for it.
-		static u32 last_frame_width = LibretroCore::kFrameWidth;
-		static u32 last_frame_height = LibretroCore::kFrameHeight;
-
 		// M2: consume the newest GS frame (if any) and hand it to the
 		// frontend. The retro_vulkan_image storage must outlive this call --
 		// the frontend keeps the pointer for cached-frame replays.
@@ -2474,24 +2486,6 @@ RETRO_API void retro_run(void)
 		auto* vulkan = static_cast<retro_hw_render_interface_vulkan*>(VKLibretro::GetHWRenderInterface());
 		if (VKLibretro::TakeFrame(&frame, vsync_wait) && vulkan)
 		{
-			// The GS present path sizes the canvas to the (aspect-expanded)
-			// merged frame, so it changes with the internal resolution — keep
-			// the frontend's geometry in sync so scaling stays correct.
-			static u32 last_geometry_width = 0;
-			static u32 last_geometry_height = 0;
-			if (frame.width != last_geometry_width || frame.height != last_geometry_height)
-			{
-				last_geometry_width = frame.width;
-				last_geometry_height = frame.height;
-				retro_game_geometry geometry = {};
-				geometry.base_width = frame.width;
-				geometry.base_height = frame.height;
-				geometry.max_width = VKLibretro::kMaxCanvasWidth;
-				geometry.max_height = VKLibretro::kMaxCanvasHeight;
-				// The canvas is already aspect-corrected; display it 1:1.
-				geometry.aspect_ratio = static_cast<float>(frame.width) / static_cast<float>(frame.height);
-				environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
-			}
 			static retro_vulkan_image vkimage;
 			vkimage = {};
 			vkimage.image_view = frame.view;
@@ -2503,13 +2497,11 @@ RETRO_API void retro_run(void)
 					VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY},
 				{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
 			vulkan->set_image(vulkan->handle, &vkimage, 0, nullptr, vulkan->queue_index);
-			last_frame_width = frame.width;
-			last_frame_height = frame.height;
-			video_cb(RETRO_HW_FRAME_BUFFER_VALID, frame.width, frame.height, 0);
+			ShowPicture(frame.width, frame.height);
 		}
 		else
 		{
-			video_cb(nullptr, last_frame_width, last_frame_height, 0);
+			RepeatPicture();
 		}
 	}
 	else
@@ -2520,8 +2512,6 @@ RETRO_API void retro_run(void)
 		// This thread has the frontend's context current and the GS thread's
 		// context shares its objects, so the texture the GS just published can
 		// be read straight into the frontend's framebuffer.
-		static u32 last_gl_width = LibretroCore::kFrameWidth;
-		static u32 last_gl_height = LibretroCore::kFrameHeight;
 		GLLibretro::Frame frame;
 		if (s_gl_hw_render.get_current_framebuffer && GLLibretro::TakeFrame(&frame, vsync_wait))
 		{
@@ -2557,32 +2547,12 @@ RETRO_API void retro_run(void)
 			// frame.width x frame.height of its framebuffer - which is exactly
 			// where a GL blit to (0,0) lands.
 			glBindFramebuffer(GL_READ_FRAMEBUFFER, target_fbo);
-
-			// The canvas follows the game's picture (512x448 in many games),
-			// already expanded to its aspect ratio: say so, so the frontend
-			// scales that picture once, 1:1 in shape, as the Vulkan path does.
-			if (frame.width != s_gl_geometry_width || frame.height != s_gl_geometry_height)
-			{
-				s_gl_geometry_width = frame.width;
-				s_gl_geometry_height = frame.height;
-				retro_system_av_info av;
-				retro_get_system_av_info(&av);
-				retro_game_geometry geometry = av.geometry;
-				geometry.base_width = frame.width;
-				geometry.base_height = frame.height;
-				geometry.aspect_ratio = static_cast<float>(frame.width) / static_cast<float>(frame.height);
-				environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
-			}
-			last_gl_width = frame.width;
-			last_gl_height = frame.height;
-			video_cb(RETRO_HW_FRAME_BUFFER_VALID, frame.width, frame.height, 0);
+			ShowPicture(frame.width, frame.height);
 		}
 		else
 		{
-			// Nothing new - still booting, or a duplicate frame. Repeat at the
-			// size the last real one arrived at, so a frontend that scales by
-			// integers does not recompute its viewport in between.
-			video_cb(nullptr, last_gl_width, last_gl_height, 0);
+			// Nothing new - still booting, or a duplicate frame.
+			RepeatPicture();
 		}
 #endif
 	}
@@ -2605,15 +2575,6 @@ RETRO_API void retro_run(void)
 			struct retro_system_av_info av;
 			retro_get_system_av_info(&av);
 			av.timing.fps = fps;
-#ifdef ENABLE_OPENGL
-			if (LibretroCore::s_hw_render_gl && s_gl_geometry_width && s_gl_geometry_height)
-			{
-				av.geometry.base_width = s_gl_geometry_width;
-				av.geometry.base_height = s_gl_geometry_height;
-				av.geometry.aspect_ratio =
-					static_cast<float>(s_gl_geometry_width) / static_cast<float>(s_gl_geometry_height);
-			}
-#endif
 			if (environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &av))
 				s_frontend_fps = fps;
 		}
