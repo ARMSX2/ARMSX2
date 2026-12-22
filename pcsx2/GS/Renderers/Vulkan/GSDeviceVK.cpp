@@ -1699,9 +1699,7 @@ VkDescriptorPool GSDeviceVK::CreateFrameDescriptorPool()
 	// The two feedback rows are mutually exclusive per device and both are reserved anyway: which
 	// one applies is decided at layout-build time from the vendor ID, and a link that reserved only
 	// the other one would refuse every TFX set on that device rather than merely waste a few
-	// descriptors. The old fixed pool reserved 3 SAMPLED_IMAGE per set, one short of the TFX
-	// layout's 4, and only got away with it because it was sized for 8192 sets and the frame never
-	// came close.
+	// descriptors.
 	const u32 sets = FRAME_DESCRIPTOR_POOL_CHUNK_SETS;
 	const VkDescriptorPoolSize pool_sizes[] = {
 		{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 1},
@@ -1737,8 +1735,7 @@ VkDescriptorSet GSDeviceVK::AllocateDescriptorSetFromFramePool(VkDescriptorSetLa
 		// A link is full once it has served the sets it was created for -- our count, not the
 		// driver's answer. A driver may serve past its pool's maxSets and one we test on does,
 		// handing out thousands of sets from a pool created for one; waiting to be refused would
-		// leave this path dead on every device we can run here and live only on the ones we ship
-		// to, which is the whole reason the fixed pool's ceiling went unnoticed.
+		// leave this path dead on every device we can run here and live only on the ones we ship to.
 		if (resources.descriptor_pool_cursor < resources.descriptor_pools.size() &&
 			resources.descriptor_pool_cursor_sets >= FRAME_DESCRIPTOR_POOL_CHUNK_SETS)
 		{
@@ -2852,7 +2849,7 @@ VkRenderPass GSDeviceVK::CreateCachedRenderPass(RenderPassCacheKey requested)
 	// it binds it and the transition barrier carries the real scopes. It costs where the layout does
 	// NOT move: GSTextureVK::TransitionToLayout returns early when the layout is unchanged, so two
 	// render passes in a row that use the same image as the same kind of attachment emit no barrier
-	// of any kind, and the second pass's LOAD races the first pass's stores. That happens whenever a
+	// of any kind, and the second pass's LOAD races the first pass's stores. That can happen when a
 	// pass ends for something other than a change of target and the next one opens on the same target.
 	//
 	// So declare what the implicit dependency only pretends to be: its destination scope unchanged,
@@ -4779,8 +4776,9 @@ void GSDeviceVK::ResolveFeatureTable()
 	// Which spelling of the in-pass self-read this backend uses, published so GSRendererHW can tell
 	// the two apart without knowing about Vulkan extensions. The layout road samples the attachment
 	// through an ordinary sampler in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL; the fetch road reads it in
-	// tile memory through subpassLoad. UseFeedbackLoopLayout() requires the rasterization-order
-	// extension to be ABSENT, so the two are mutually exclusive -- the renderer is told anyway
+	// tile memory through subpassLoad. The two are never on together: the layout is used where the
+	// rasterization-order extension is absent, or where the self-read road forces it
+	// (m_force_feedback_loop_layout), and that road has fetch off. The renderer is told anyway
 	// rather than being left to rely on that.
 	m_features.feedback_loop_layout = UseFeedbackLoopLayout();
 

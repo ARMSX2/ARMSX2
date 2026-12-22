@@ -81,8 +81,9 @@ private:
 	bool ReadExistingPipelineCache();
 	void ClosePipelineCache();
 	/// The writer's part: serialises the pipeline cache and writes it, when it changed. Unless `asked`,
-	/// it first waits for new pipelines to stop coming: at least 15 seconds after the last write, and at
-	/// most 60. Writer thread.
+	/// a call returns without writing, for a later call to do it, in the first 15 seconds after a write,
+	/// and in the first 60 while new pipelines keep coming. The first write is not held back. Writer
+	/// thread.
 	void WritePipelineCache(GSCacheFile::Clock::time_point deadline, bool asked);
 
 	std::optional<SPIRVCodeVector> GetShaderSPV(u32 type, std::string_view shader_code);
