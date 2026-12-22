@@ -1269,8 +1269,7 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 	// this disjunction and nowhere else in the function — see its declaration.
 	if (skip_frame || skip_blank || g_gs_device->ShouldSkipPresentingFrame())
 	{
-		if (BeginPresentFrame(true))
-			EndPresentFrame();
+		BeginPresentFrame(true);
 
 		if (!skip_frame)
 			PerformanceMetrics::OnFrameShown();
