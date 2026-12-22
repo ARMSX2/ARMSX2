@@ -6359,6 +6359,19 @@ void GSDeviceVK::UploadIndices(VKStreamBuffer& buffer, const void* index, size_t
 	buffer.CommitMemory(size);
 }
 
+/// The smallest and largest of `count` indices, at least one: what vkCmdSetIndexRangeMALISX2 is told about a draw.
+static __fi void FindIndexRange(const u16* indices, size_t count, u16& out_min, u16& out_max)
+{
+	u16 lo = indices[0], hi = indices[0];
+	for (size_t i = 1; i < count; i++)
+	{
+		lo = std::min(lo, indices[i]);
+		hi = std::max(hi, indices[i]);
+	}
+	out_min = lo;
+	out_max = hi;
+}
+
 void GSDeviceVK::IASetIndexBuffer(const void* index, size_t count)
 {
 	UploadIndices(m_index_stream_buffer, index, count);
@@ -6366,15 +6379,7 @@ void GSDeviceVK::IASetIndexBuffer(const void* index, size_t count)
 	m_index_range_valid = false;
 	if (m_cmd_set_index_range && count > 0)
 	{
-		const u16* indices = static_cast<const u16*>(index);
-		u16 lo = indices[0], hi = indices[0];
-		for (size_t i = 1; i < count; i++)
-		{
-			lo = std::min(lo, indices[i]);
-			hi = std::max(hi, indices[i]);
-		}
-		m_index_min = lo;
-		m_index_max = hi;
+		FindIndexRange(static_cast<const u16*>(index), count, m_index_min, m_index_max);
 		m_index_range_valid = true;
 	}
 
@@ -11767,16 +11772,7 @@ bool GSDeviceVK::WriteHeldClassic(GSHWDrawConfig& config, GSRowDeviceCache& cach
 	}
 	h->index_range = m_cmd_set_index_range && !fixed_expand && config.nindices > 0;
 	if (h->index_range)
-	{
-		u16 lo = config.indices[0], hi = config.indices[0];
-		for (u32 i = 1; i < config.nindices; i++)
-		{
-			lo = std::min(lo, config.indices[i]);
-			hi = std::max(hi, config.indices[i]);
-		}
-		h->index_min = lo;
-		h->index_max = hi;
-	}
+		FindIndexRange(config.indices, config.nindices, h->index_min, h->index_max);
 	if (same_cb)
 	{
 		h->ubo[0] = hs.ubo[0];
