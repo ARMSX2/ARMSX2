@@ -10,7 +10,6 @@
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GSPace.h"
-#include "GS/Renderers/HW/GSDrawRow.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKCalibratedTimestamps.h"
@@ -11378,26 +11377,17 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	// Nothing deferred or set up around the draw: no coalescing, no depth-as-colour sequence, no colour clip target, no
 	// kept target copy. Whether the in-pass kick is due is asked apart (RowKickDue): it depends on the GPU's progress,
 	// and what the row emitter decides from this answer must not.
-	const auto refuse = [](u32 why) {
-		if (GSDrawRows::s_stats) [[unlikely]]
-			GSDrawRows::stats.device_rows_refused[why]++;
+	if (GSConfig.CoalesceRenderPasses || IsDSInRTActive() || !InRenderPass() || GetColorClipTexture() || m_run_snapshot.tex)
 		return false;
-	};
-	if (GSConfig.CoalesceRenderPasses || IsDSInRTActive() || !InRenderPass())
-		return refuse(0);
-	if (m_run_snapshot.tex)
-		return refuse(6);
-	if (GetColorClipTexture())
-		return refuse(7);
 	// A plain draw: one pass of one pipeline, nothing read from the targets.
 	if (GSRunsPolicy::NeedsMoreThanADraw(config) || config.IsFeedbackLoopRT(config.ps) || config.IsFeedbackLoopDepth(config.ps))
-		return refuse(1);
+		return false;
 	// The open pass's own targets, as DoRenderHW keeps them: a draw without one of the two keeps the pass's.
 	draw_rt = static_cast<GSTextureVK*>(config.rt);
 	draw_ds = static_cast<GSTextureVK*>(config.ds);
 	keep_rt = keep_ds = false;
 	if (!((draw_rt && m_current_render_target == draw_rt) || (draw_ds && m_current_depth_target == draw_ds)))
-		return refuse(2);
+		return false;
 	if (!draw_rt && m_current_render_target && config.tex != m_current_render_target && draw_ds &&
 		m_current_render_target->GetSize() == draw_ds->GetSize())
 	{
@@ -11412,12 +11402,12 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	}
 	if (draw_rt != m_current_render_target || draw_ds != m_current_depth_target ||
 		(draw_rt && draw_rt->GetState() != GSTexture::State::Dirty) || (draw_ds && draw_ds->GetState() != GSTexture::State::Dirty))
-		return refuse(3);
+		return false;
 	// A pass opened over its draws holds only the rows inside it, as DoRenderHW keeps only such draws in it: nothing may
 	// render outside a pass's area. The others take the full path, which opens a wider pass.
 	if (m_narrow_render_area &&
 		!m_current_render_pass_area.rcontains(NarrowRenderArea(config.drawarea, (draw_rt ? draw_rt : draw_ds)->GetSize())))
-		return refuse(9);
+		return false;
 	// The open pass's feedback bits, kept on the draw where its road carries them (the draw reads nothing itself).
 	// Anything else would end the pass.
 	u32 loop = FeedbackLoopFlag_None;
@@ -11426,7 +11416,7 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	if (config.road.carry_depth && draw_ds)
 		loop |= m_current_framebuffer_feedback_loop & (FeedbackLoopFlag_ReadAndWriteDepth | FeedbackLoopFlag_ReadDepth);
 	if (loop != m_current_framebuffer_feedback_loop)
-		return refuse(5);
+		return false;
 	// Textures ready to sample without a clear or a transition, which would end the pass; none bound for ROV.
 	const auto ready = [](const GSTexture* t) {
 		const GSTextureVK* vt = static_cast<const GSTextureVK*>(t);
@@ -11435,7 +11425,7 @@ bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt,
 	const auto bound = [this](const GSTextureVK* t) { return t && t != m_null_texture.get(); };
 	if ((config.tex && (config.tex == config.rt || config.tex == config.ds || !ready(config.tex))) || (config.pal && !ready(config.pal)) ||
 		bound(m_tfx_textures[TFX_TEXTURE_RT_ROV]) || bound(m_tfx_textures[TFX_TEXTURE_DEPTH_ROV]))
-		return refuse(4);
+		return false;
 	return true;
 }
 
@@ -11443,12 +11433,7 @@ bool GSDeviceVK::RowKickDue()
 {
 	// In a readback-prone frame DoRenderHW may end the pass to submit (its in-pass kick). A draw the open pass keeps
 	// is never at a pass boundary, so only the in-pass offer can fire: the full path takes the draws where it would.
-	if (!NearReadback())
-		return false;
-	const bool due = m_draws_since_submit >= m_next_in_pass_kick_offer;
-	if (due && GSDrawRows::s_stats) [[unlikely]]
-		GSDrawRows::stats.device_rows_refused[8]++;
-	return due;
+	return NearReadback() && m_draws_since_submit >= m_next_in_pass_kick_offer;
 }
 
 bool GSDeviceVK::RowIsPlainOnce(const GSHWDrawConfig& config, GSTextureVK*& draw_rt, GSTextureVK*& draw_ds, bool& keep_rt,
@@ -11506,13 +11491,7 @@ void GSDeviceVK::DoDrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 	GSTextureVK* draw_rt;
 	GSTextureVK* draw_ds;
 	bool keep_rt, keep_ds;
-	const bool plain = RowIsPlainOnce(config, draw_rt, draw_ds, keep_rt, keep_ds);
-	if (GSDrawRows::s_stats) [[unlikely]]
-	{
-		GSDrawRows::stats.device_rows++;
-		GSDrawRows::stats.device_rows_plain += plain;
-	}
-	if (!plain)
+	if (!RowIsPlainOnce(config, draw_rt, draw_ds, keep_rt, keep_ds))
 	{
 		RenderHW(config);
 		return;
