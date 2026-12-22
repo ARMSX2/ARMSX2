@@ -43,14 +43,24 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     private val displayManager =
         context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private val frameRateMonitor = object : Runnable {
+        private var looks = 0
+        private var lock = false
+
         override fun run() {
             if (!gameActive || !isAttachedToWindow) return
-            applyFrameRatePreference()
-            // Android need not call back for a mode change our own request made.
-            if (mayDeliver()) reportActualDisplayRefreshRate()
+            // Every look for the panel lock's answer, one atomic read; every fifth for the rest.
+            val answer = NativeApp.panelLockWantsMode()
+            if (looks % 5 == 0 || answer != lock) {
+                lock = answer
+                applyFrameRatePreference()
+                // Android need not call back for a mode change our own request made.
+                if (mayDeliver()) reportActualDisplayRefreshRate()
+            }
             // The VM's nominal rate becomes available after the Surface: poll quickly until it does. Keep this
-            // cheap poll alive so PAL/NTSC changes, disc swaps and the panel lock's answer are picked up too.
-            postDelayed(this, if (NativeApp.getNominalFrameRate() > 0f) FRAME_RATE_MONITOR_MS else FRAME_RATE_RETRY_MS)
+            // cheap poll alive so PAL/NTSC changes and disc swaps are picked up too.
+            val known = NativeApp.getNominalFrameRate() > 0f
+            looks = if (known) looks + 1 else 0
+            postDelayed(this, if (known) FRAME_RATE_MONITOR_MS else FRAME_RATE_RETRY_MS)
         }
     }
 
@@ -372,6 +382,6 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         @Volatile private var delivered: EmulationSurface? = null
 
         private const val FRAME_RATE_RETRY_MS = 500L
-        private const val FRAME_RATE_MONITOR_MS = 5_000L
+        private const val FRAME_RATE_MONITOR_MS = 1_000L
     }
 }

@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <deque>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -1462,13 +1463,13 @@ namespace
 	constexpr LimiterModel::Ns fits = 10000000, slow = 21000000;
 
 	// A game of light and heavy parts on a 120 Hz screen with a 60 Hz mode: the limiter, the request and the app, which
-	// looks at the request every five seconds and switches the screen.
+	// looks at the request every second and switches the screen.
 	struct ScreenModel
 	{
 		using Ns = LimiterModel::Ns;
 		LimiterModel limiter;
 		ModeRequest request;
-		Ns look = limiter.now;
+		Ns look = limiter.now, changed = 0, shortest_at_120 = 3600 * Ns{1000000000};
 		int changes = 0;
 
 		ScreenModel() { limiter.other = true; }
@@ -1489,9 +1490,12 @@ namespace
 				at60 += limiter.other ? 0 : limiter.now - from;
 				if (limiter.now < look)
 					continue;
-				look = limiter.now + Ns{5000000000};
+				look = limiter.now + Ns{1000000000};
 				if (limiter.other == request.wanted)
 				{
+					if (limiter.other && changes)
+						shortest_at_120 = std::min(shortest_at_120, limiter.now - changed);
+					changed = limiter.now;
 					limiter.other = !request.wanted;
 					limiter.clock = {};
 					limiter.on = limiter.followed = false;
@@ -1525,10 +1529,22 @@ TEST(PanelModeRequest, AGameOfLightAndSlowPartsSpendsLittleOfTheSlowOnesAt60Hz)
 			m.Play(fits, 0, c.light);
 			at60 += m.Play(c.work, c.pair, 180);
 		}
-		// A leave takes a second or two, the request 600 fields more and the app up to five seconds.
-		EXPECT_LE(at60, 0.10 * 180 * cycles);
+		// A leave takes a second or two, the game's measure over eight windows of the GS's cost four and a half, and the
+		// app up to one.
+		EXPECT_LE(at60, 8 * cycles);
 		EXPECT_LE(m.changes, 2 * cycles);
 	}
+}
+
+TEST(PanelModeRequest, AGameThatWandersAboutTheBarDoesNotFlap)
+{
+	// Work between 5% under the entry bar and 5% over it, another every few seconds, for two hours.
+	ScreenModel m;
+	std::mt19937 random(1);
+	for (const LimiterModel::Ns end = m.limiter.now + 7200 * LimiterModel::Ns{1000000000}; m.limiter.now < end;)
+		m.Play(LimiterModel::field * 99 / 100 * (950 + random() % 101) / 1000, 0, 3 + random() % 5);
+	EXPECT_LE(m.changes, 2 * 37);
+	EXPECT_GE(m.shortest_at_120, 10 * LimiterModel::Ns{1000000000});
 }
 
 TEST(PanelModeRequest, WaitsForTheEntryBarAndIsNeverMadeForAGameTooSlow)
@@ -1550,11 +1566,11 @@ TEST(PanelModeRequest, WaitsForTheEntryBarAndIsNeverMadeForAGameTooSlow)
 TEST(PanelModeRequest, IsKeptOverALeaveAGameComesBackFrom)
 {
 	RequestModel m;
-	m.Run(fits, 100);
+	m.Run(fits, 300, fits);
 	ASSERT_TRUE(m.request.wanted);
-	m.Run(slow, 180);
+	m.Run(slow, 180, slow);
 	ASSERT_FALSE(m.rate.following());
-	m.Run(fits, 60 * 60);
+	m.Run(fits, 60 * 60, fits);
 	EXPECT_TRUE(m.rate.following());
 	EXPECT_EQ(m.changes, 1);
 }
@@ -1562,23 +1578,25 @@ TEST(PanelModeRequest, IsKeptOverALeaveAGameComesBackFrom)
 TEST(PanelModeRequest, AGameNearTheBarChangesTheModeAtMostOnceABackOffStep)
 {
 	RequestModel m;
-	m.Run(fits, 100);
-	m.Run(slow, 60 * 60);
+	m.Run(fits, 300, fits);
+	m.Run(slow, 60 * 60, slow);
 	EXPECT_FALSE(m.request.wanted);
 	EXPECT_EQ(m.changes, 2);
 
-	// Room at once: the step of the first leave, ten seconds, from the withdrawal.
+	// Room at once: the step of the first leave and five seconds, from the withdrawal; a request made stands for the
+	// four seconds and more that a leave takes to be measured.
 	RequestModel n;
-	n.Run(fits, 100);
+	n.Run(fits, 300, fits);
 	int since = 0;
 	for (int i = 0; i < 10 * 60 * 60; i++)
 	{
 		const bool was = n.request.wanted;
-		n.Run(i / 700 % 2 ? fits : slow, 1);
+		const PanelRate::Ns work = i / 700 % 2 ? fits : slow;
+		n.Run(work, 1, work);
 		since++;
 		if (n.request.wanted != was)
 		{
-			EXPECT_GE(since, 600);
+			EXPECT_GE(since, was ? 240 : 900);
 			since = 0;
 		}
 	}

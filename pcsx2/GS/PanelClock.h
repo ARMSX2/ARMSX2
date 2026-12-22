@@ -116,8 +116,8 @@ namespace PanelSync
 		}
 
 		bool following() const { return why == Reason::None; }
-		// Measured and below the bar; after a leave from ten seconds on, whatever the wait.
-		bool slow() const { return why == Reason::Slow || (why == Reason::FellBehind && behind_bar && timeout <= step() - 600); }
+		// Measured and below the bar; after a leave as soon as it is measured again, whatever the wait.
+		bool slow() const { return why == Reason::Slow || (why == Reason::FellBehind && behind_bar); }
 		// The wait of the current back-off step, in fields.
 		int step() const { return 600 << std::max(leaves - 1, 0); }
 		// A stop for a speed toggle (fast-forward, slow motion) or a setting: the measure goes, the back-off and a
@@ -174,9 +174,12 @@ namespace PanelSync
 
 	// Whether the app asks a screen that runs at a multiple of the game's rate for the game's own: once the lock's entry
 	// bar is met, since a game too slow for the lock shows its late pictures sooner on the faster screen. A leave keeps
-	// the request for ten seconds, and longer only while the game meets the bar and waits out the lock's back-off.
-	// Withdrawn, it is not made again for a step of that back-off: a game whose menus fit and whose scenes do not spends
-	// ten seconds of a slow scene at the game's rate, not the 160 the wait grows to. CPU thread, once a field.
+	// the request until the game is measured again, about five seconds (eight windows of the GS's cost), and longer only
+	// while it meets the bar and waits out the lock's back-off. Withdrawn, it is not made again for a step of that
+	// back-off and five seconds: a game whose menus fit and whose scenes do not spends those few seconds of a slow scene
+	// at the game's rate, and one that wanders about the bar changes the screen 25 to 35 times an hour, about as often as
+	// if a leave kept the request for ten seconds. A slow part of 3 to 10 seconds that those ten bridged changes it twice.
+	// CPU thread, once a field.
 	struct ModeRequest
 	{
 		bool wanted = false;
@@ -187,7 +190,7 @@ namespace PanelSync
 			wait -= wait > 0;
 			const bool want = possible && (wanted ? !rate.slow() : rate.following() && !wait);
 			if (wanted && possible && !want)
-				wait = rate.step();
+				wait = rate.step() + 300;
 			return wanted = want;
 		}
 
