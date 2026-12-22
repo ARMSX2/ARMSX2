@@ -944,7 +944,10 @@ namespace
 		static void RunCpuThreadTasks()
 		{
 			for (const StubHost::CpuThreadTask& task : StubHost::TakeCpuThreadTasks())
+			{
+				EXPECT_FALSE(task.block) << "the thread that posted would wait for the CPU thread";
 				task.function();
+			}
 		}
 	};
 } // namespace
