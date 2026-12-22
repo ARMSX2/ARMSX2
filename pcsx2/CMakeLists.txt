@@ -105,6 +105,7 @@ set(pcsx2Sources
 	GSPace.cpp
 	GameList.cpp
 	GamePanels/GamePanels.cpp
+	GamePanels/GamePanelArt.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp
@@ -233,6 +234,7 @@ set(pcsx2Headers
 	GSPace.h
 	GameList.h
 	GamePanels/GamePanels.h
+	GamePanels/GamePanelArt.h
 	Gif.h
 	Gif_Unit.h
 	GS.h
