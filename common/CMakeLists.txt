@@ -20,6 +20,7 @@ target_sources(common PRIVATE
 	HostSys.cpp
 	Image.cpp
 	HTTPDownloader.cpp
+	HTTPDownloaderThreaded.cpp
 	MemoryInterface.cpp
 	MemorySettingsInterface.cpp
 	MD5Digest.cpp
@@ -67,6 +68,7 @@ target_sources(common PRIVATE
 	LRUCache.h
 	HeapArray.h
 	HTTPDownloader.h
+	HTTPDownloaderThreaded.h
 	MemoryInterface.h
 	MemorySettingsInterface.h
 	MD5Digest.h

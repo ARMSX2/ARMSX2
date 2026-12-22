@@ -681,7 +681,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
 
     // Bind the JNI-backed HTTP downloader's class + method IDs while we
     // still have a Java-thread env. Worker threads spawned from
-    // HTTPDownloaderAndroid::StartRequest don't have a class loader, so
+    // HTTPDownloaderThreaded::StartRequest don't have a class loader, so
     // FindClass would fail there — these globals must be cached up front.
     HTTPDownloaderAndroid::BindFromJNI(env);
 }
