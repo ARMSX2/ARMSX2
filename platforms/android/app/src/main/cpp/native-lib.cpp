@@ -1312,10 +1312,12 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getPanelReport(JNIEnv *env, jclass) {
     w.KeyInt("vsync_period_ns", PanelSync::record.period.load(std::memory_order_relaxed));
     w.KeyInt("android_period_ns", PanelSync::record.mode.load(std::memory_order_relaxed));
     // The game's speed against its own rate while the lock follows the panel, the phase loop's offset to
-    // the vsync, the last margin it judged (latch minus finished, tenth percentile) and whether it holds.
+    // the vsync, the last margin it judged (latch minus finished, tenth percentile), the same pictures' median time
+    // from the present call to the screen, and whether it holds.
     w.KeyDouble("followed_rate", PanelSync::followed_rate.load(std::memory_order_relaxed));
     w.KeyInt("phase_offset_ns", PanelSync::phase_offset.load(std::memory_order_relaxed));
     w.KeyInt("margin_ns", PanelSync::record.margin.load(std::memory_order_relaxed));
+    w.KeyInt("shown_after_ns", PanelSync::record.shown.load(std::memory_order_relaxed));
     w.KeyBool("phase_held", PanelSync::record.held.load(std::memory_order_relaxed));
     w.Key("changes");
     w.BeginArray();
@@ -4010,6 +4012,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setDisplayRefreshRate(JNIEnv *env, jclass c
     if (s_window_refresh_rate != rate) {
         s_window_refresh_rate = rate;
         PanelSync::display_rate.store(rate, std::memory_order_release);
+        PanelSync::display_changes.fetch_add(1, std::memory_order_relaxed);
         PanelSync::Record::Change change;
         change.kind = PanelSync::Record::Kind::Display;
         change.display = change.value = rate;

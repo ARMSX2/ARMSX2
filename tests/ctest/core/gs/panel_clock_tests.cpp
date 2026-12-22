@@ -352,9 +352,11 @@ TEST(PanelRecord, KeepsTheLastChangesInOrderAndCountsTheSession)
 		EXPECT_STRNE(Name(static_cast<Restart>(i)), "unknown");
 
 	record.mode.store(16666666);
+	record.shown.store(21600000);
 	record.Reset(5);
 	const Record::Snapshot fresh = record.Take(5);
 	EXPECT_EQ(record.mode.load(), 0);
+	EXPECT_EQ(record.shown.load(), 0);
 	EXPECT_EQ(fresh.total, 0u);
 	EXPECT_EQ(fresh.votes, 0u);
 	EXPECT_EQ(fresh.restarts[static_cast<std::size_t>(Restart::Late)], 0u);
@@ -513,6 +515,214 @@ namespace
 			}
 		}
 	};
+}
+
+namespace
+{
+	// A compositor that takes one finished picture a refresh and shows it so many refreshes later than it need (the Duo,
+	// traced: from its panel's change from 120 to 60 Hz), which no margin shows. Refreshes with no new picture are repeats
+	// on the screen and change nothing, one or nine. A picture misses the latch from 0.5 ms before it on. Presented up to
+	// 0.12 ms after it, it is taken by the next one and still shown on time: one refresh of the delay moves from behind
+	// the latch to before it. Presented later than that, it is only a refresh with no new picture.
+	struct PipeModel
+	{
+		using Ns = PhaseLoop::Ns;
+		static constexpr Ns period = 16807000;
+		// From the latch to the screen with an empty pipe, and from the present call to the end of the GPU's work.
+		static constexpr Ns compositor = period * 9 / 10;
+		Ns gpu = period / 20;
+		// How far a picture's end wanders to either side, and the refreshes from one picture to the next.
+		double jitter = 0.02;
+		int every = 1;
+		PhaseLoop loop;
+		struct Picture
+		{
+			std::uint32_t id;
+			Ns ready, margin, shown;
+		};
+		static constexpr Ns grace = 120000, setup = 500000;
+		std::deque<Picture> queue, reports;
+		std::deque<Ns> taken;
+		std::uint32_t id = 0;
+		Ns now = 1000 * period, deadline = 0, last_shown = 0, latency = 0, start = 0;
+		// `duds`: pictures late for the latch that change nothing, before the first that does.
+		int repeats = 0, kept, duds = 0;
+		std::uint32_t screen = 1;
+		bool empty = false;
+
+		// The refreshes too many and the pictures queued before the latch at the start, and the phase the lock enters on.
+		PipeModel(int kept, int queued, double phase) : last_shown(now + compositor + kept * period), start(Ns(phase * period)), kept(kept)
+		{
+			for (int i = 0; i < queued; i++)
+				queue.push_back({0, now - period, 0, 0});
+		}
+
+		void Run(int refreshes)
+		{
+			for (int i = 0; i < refreshes; i++, now += period)
+			{
+				taken.push_back(loop.offset);
+				if (taken.size() > PhaseLoop::Queued)
+					taken.pop_front();
+				deadline += std::clamp<Ns>(std::remainder(static_cast<double>(taken.front() - deadline), period), -Correction, Correction);
+				// The deadline moves on past a refresh as the limiter's does, never back.
+				const Ns ready = now + start + deadline + gpu + static_cast<Ns>(period * jitter * std::sin((id + 1) * 2.3999632));
+				if (i % every == 0)
+				{
+					loop.present(++id, true, Follow::Yes, ready - gpu, screen);
+					queue.push_back({id, ready, 0, 0});
+				}
+				// The latch at the end of this refresh.
+				const Ns latch = now + period;
+				if (queue.empty() || queue.front().ready > latch - setup)
+				{
+					empty = true;
+				}
+				else
+				{
+					if (std::exchange(empty, false) && kept && queue.front().ready - gpu <= now + grace)
+						kept -= duds ? (duds--, 0) : 1;
+					Picture p = queue.front();
+					queue.pop_front();
+					p.margin = latch - p.ready;
+					p.shown = latch + compositor + kept * period;
+					repeats += static_cast<int>((p.shown - last_shown) / period) - 1;
+					last_shown = p.shown;
+					latency = p.shown - p.ready;
+					reports.push_back(p);
+				}
+				while (reports.size() > 4)
+				{
+					const Picture p = reports.front();
+					reports.pop_front();
+					p.id && loop.record(p.id, p.margin, period, p.shown);
+				}
+			}
+		}
+	};
+}
+
+TEST(PanelPhaseLoop, ACompositorThatShowsEveryPictureARefreshTooLateIsBroughtBack)
+{
+	for (const int kept : {1, 2})
+		for (const int queued : {0, 1})
+			for (int phase = 0; phase < 20; phase++)
+			{
+				SCOPED_TRACE(testing::Message() << kept << " " << queued << " " << phase);
+				PipeModel model(kept, queued, phase / 20.0);
+				// OutRun: the GPU is done as the picture is presented, nine calls of ten within 0.2 ms of their beat.
+				model.gpu = 0;
+				model.jitter = 0.012;
+				model.Run(1800);
+				EXPECT_EQ(model.kept, 0);
+				EXPECT_LT(model.latency, PipeModel::period * 3 / 2);
+				EXPECT_NEAR(static_cast<double>(model.loop.judged) / PipeModel::period, 0.35, 0.08);
+				EXPECT_EQ(model.repeats, 0);
+			}
+}
+
+TEST(PanelPhaseLoop, AWalkPastTheLatchThatTookNothingOffIsMadeOnceMore)
+{
+	for (const int duds : {1, 2})
+	{
+		SCOPED_TRACE(duds);
+		PipeModel model(1, 0, 0.35);
+		model.gpu = 0;
+		model.jitter = 0.012;
+		model.duds = duds;
+		model.Run(3600);
+		EXPECT_EQ(model.kept, duds - 1);
+		// A walk in vain is a repeat on the screen; after two in a row there are no more.
+		EXPECT_EQ(model.repeats, duds);
+		EXPECT_NEAR(static_cast<double>(model.loop.judged) / PipeModel::period, 0.35, 0.08);
+	}
+}
+
+TEST(PanelPhaseLoop, ThePhaseStaysWhereNoPictureIsShownTooLate)
+{
+	// The GPU's work is in the time after the latch: up to 0.75 refresh of it leaves the phase alone. More than that
+	// takes the phase round twice each time the lock starts, for two repeats, not again and again.
+	for (const double gpu : {0.05, 0.4, 0.75, 0.95})
+	{
+		SCOPED_TRACE(gpu);
+		PipeModel model(0, 0, 0.0);
+		model.gpu = static_cast<PipeModel::Ns>(gpu * PipeModel::period);
+		model.Run(3600);
+		EXPECT_EQ(model.repeats, gpu > 0.85 ? 2 : 0);
+		EXPECT_NEAR(static_cast<double>(model.loop.judged) / PipeModel::period, 0.35, 0.08);
+	}
+}
+
+TEST(PanelPhaseLoop, AWalkThatCrossedTheLatchMovesOnAtOnce)
+{
+	// Burnout 3 at 1.5x on the RG 476H, 15 ms of the GPU a picture: past the latch the pictures finish right on it, and the
+	// compositor dropped up to every second one until the loop moved on, a batch of 30 later: 10 and 31 repeats a walk.
+	PipeModel model(0, 0, 0.0);
+	model.gpu = PipeModel::period * 9 / 10;
+	while (!model.loop.walk && model.id < 1200)
+		model.Run(1);
+	ASSERT_GT(model.loop.walk, 0);
+	PipeModel::Ns last = 0;
+	for (; model.loop.walk; model.Run(1))
+		last = model.loop.offset;
+	// The move the next batch would make.
+	EXPECT_NEAR(std::remainder(static_cast<double>(model.loop.offset - last), static_cast<double>(PipeModel::period)) / PipeModel::period, 0.25, 0.02);
+}
+
+TEST(PanelPhaseLoop, TwoWalksInVainAreRememberedOverAStopOfTheLock)
+{
+	// A game whose GPU needs nearly a refresh a picture, on a compositor that hides nothing, and a clock that trains again
+	// every 10 or 20 s (shader compiles): two whole walks in all, not two after each stop. A stop can cut one or two short.
+	for (const int every : {1, 2})
+		for (const double gpu : {0.9, 0.97})
+			for (const int stop : {600, 1200})
+			{
+				SCOPED_TRACE(testing::Message() << every << " " << gpu << " " << stop);
+				PipeModel model(0, 0, 0.0);
+				model.gpu = static_cast<PipeModel::Ns>(gpu * PipeModel::period);
+				model.every = every;
+				// The refreshes that showed a picture for longer than the game has it.
+				const auto play = [&](int seconds) {
+					const int before = model.repeats;
+					for (int i = 0; i < seconds * 60 / stop; i++)
+					{
+						model.Run(stop);
+						model.loop.present(model.id, false, Follow::No, 0, model.screen);
+					}
+					return model.repeats - before - seconds * 60 * (every - 1) / every;
+				};
+				EXPECT_LE(play(300), 4);
+				EXPECT_EQ(play(300), 0);
+				// A refresh hidden later still shows.
+				model.kept = 1;
+				play(60);
+				EXPECT_EQ(model.kept, 0);
+				EXPECT_EQ(play(60), 0);
+				// Another mode of the screen may hide one that reads the same, one there and back with no present too.
+				model.screen += 2;
+				EXPECT_GE(play(60), 1);
+			}
+}
+
+TEST(PanelPhaseLoop, ThePhaseIsNotTakenRoundForAGameThatFinishesItsPicturesUnevenly)
+{
+	// Burnout 3's intro on the Razr, 30 pictures a second whose ends wander by 8 ms to either side: a picture waits up to
+	// 38 ms, since it makes up for the wander, and the time after the latch is as short as it gets.
+	for (const int every : {1, 2})
+		for (const double gpu : {0.05, 0.4, 0.7})
+			for (const double phase : {0.0, 0.3, 0.6, 0.9})
+			{
+				SCOPED_TRACE(testing::Message() << every << " " << gpu << " " << phase);
+				PipeModel model(0, 0, phase);
+				model.gpu = static_cast<PipeModel::Ns>(gpu * PipeModel::period);
+				model.jitter = 8.0 / 16.8;
+				model.every = every;
+				for (int i = 0; i < 240; i++)
+				{
+					model.Run(30);
+					ASSERT_EQ(model.loop.walk, 0);
+				}
+			}
 }
 
 TEST(PanelPhaseLoop, SettlesWithTheTenthPercentileAt35PercentOfARefresh)

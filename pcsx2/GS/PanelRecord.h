@@ -56,6 +56,7 @@ namespace PanelSync
 		std::atomic<std::int32_t> present_mode{-1}; // VkPresentModeKHR of the swap chain, -1 while there is none
 		std::atomic<std::uint32_t> images{0};
 		std::atomic<std::int64_t> margin{0}; // the phase loop's last tenth-percentile margin, ns
+		std::atomic<std::int64_t> shown{0}; // that batch's median time from the present call to the picture shown, ns
 		std::atomic<bool> held{false}; // the phase loop stopped moving: its moves did not move the margin
 
 		void Reset(std::int64_t now)
@@ -72,6 +73,7 @@ namespace PanelSync
 			period.store(0, std::memory_order_relaxed);
 			mode.store(0, std::memory_order_relaxed);
 			margin.store(0, std::memory_order_relaxed);
+			shown.store(0, std::memory_order_relaxed);
 			held.store(false, std::memory_order_relaxed);
 		}
 

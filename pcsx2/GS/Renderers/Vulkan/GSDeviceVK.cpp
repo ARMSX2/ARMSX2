@@ -2342,6 +2342,7 @@ void GSDeviceVK::ResetPhaseLoop(VkSwapchainKHR chain)
 	m_phase_loop = {};
 	PanelSync::phase_offset.store(0, std::memory_order_relaxed);
 	PanelSync::record.margin.store(0, std::memory_order_relaxed);
+	PanelSync::record.shown.store(0, std::memory_order_relaxed);
 	PanelSync::record.held.store(false, std::memory_order_relaxed);
 }
 
@@ -2352,7 +2353,8 @@ void GSDeviceVK::FollowPresentation(VKSwapChain* swap_chain, u32 id, bool new_pi
 	if (const VkSwapchainKHR chain = swap_chain->GetSwapChain(); chain != m_phase_chain)
 		ResetPhaseLoop(chain);
 	const PanelSync::Follow follow = PanelSync::following.load(std::memory_order_relaxed);
-	m_phase_loop.present(id, new_picture, follow, static_cast<u64>(Common::Timer::GetCurrentValue()));
+	m_phase_loop.present(id, new_picture, follow, static_cast<u64>(Common::Timer::GetCurrentValue()),
+		PanelSync::display_changes.load(std::memory_order_relaxed));
 	if (follow == PanelSync::Follow::No)
 	{
 		PanelSync::record.held.store(false, std::memory_order_relaxed);
@@ -2371,11 +2373,10 @@ void GSDeviceVK::FollowPresentation(VKSwapChain* swap_chain, u32 id, bool new_pi
 		if (m_phase_loop.record(past[i].presentID,
 				PanelSync::ShownMargin(static_cast<s64>(past[i].presentMargin), past[i].actualPresentTime, past[i].earliestPresentTime), period,
 				past[i].actualPresentTime))
-		{
 			PanelSync::phase_offset.store(m_phase_loop.offset, std::memory_order_relaxed);
-			PanelSync::record.margin.store(m_phase_loop.judged, std::memory_order_relaxed);
-		}
 	}
+	PanelSync::record.margin.store(m_phase_loop.judged, std::memory_order_relaxed);
+	PanelSync::record.shown.store(m_phase_loop.to_screen, std::memory_order_relaxed);
 	PanelSync::record.held.store(m_phase_loop.held, std::memory_order_relaxed);
 }
 #endif

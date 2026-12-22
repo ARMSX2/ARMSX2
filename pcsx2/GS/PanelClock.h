@@ -285,13 +285,34 @@ namespace PanelSync
 		static constexpr std::uint32_t Queued = 2;
 		// Added to the vsync's phase, and the last tenth-percentile margin judged.
 		Ns offset = 0, judged = 0;
+		// The batch's median time from the present call to the picture shown.
+		Ns to_screen = 0;
 		bool held = false;
+		// Pictures left of a walk past the latch. A compositor can show every picture a refresh or two later after its
+		// latch than it need, and no margin tells (the Duo, from its panel's change from 120 to 60 Hz: 39 or 52 ms from
+		// finished to shown where 22 is normal). Refreshes with no new picture change nothing there, nor does a new swap
+		// chain. A picture that just misses the latch does: the next one takes it and it is still shown on time, so a
+		// refresh of the delay goes from behind the latch to before it, where the margin has it and the loop takes it away.
+		// It has to be presented by then: a tenth of a millisecond after the latch is only a refresh with no new picture.
+		// So at rest the loop looks at the time from the present call to the screen less the margin. The GPU's work after
+		// the call is in it: 0.9 to 1.65 refreshes in the scenes traced on four devices, 1.8 to 1.9 where the GPU needs 0.9
+		// of a refresh (Burnout 3 at 1.5x on the RG 476H), and 1.9 or 2.7 where it is too long. Over 1.75 the phase goes
+		// later by 0.15 ms a picture until the margin jumps by a refresh; at a move's own 0.75 ms two walks of thirteen had
+		// no picture just before the latch. Then it goes a quarter of a refresh later at once: a GPU near a full refresh
+		// finishes its pictures right on the latch there, and the compositor drops up to every second one. The loop settles
+		// as after any other move and looks again. After two walks in a row that took less than half a refresh off, that
+		// time is this screen's and the game's own: no more walks until it is half a refresh longer, or the screen's mode
+		// or the swap chain has changed.
+		int walk = 0;
 
 		// One present, and how the limiter followed the panel for the field the GS last took. Moving (the clock
 		// carrying a move, or a late field, every other field of a 30 fps game whose work comes in pairs): the
-		// picture is not judged and the batch, the travel and a hold are kept. No: the loop starts again.
-		void present(std::uint32_t id, bool picture, Follow follow = Follow::Yes, std::uint64_t at = 0)
+		// picture is not judged and the batch, the travel and a hold are kept. No: the loop starts again. `screen` is
+		// how often the screen's mode has changed.
+		void present(std::uint32_t id, bool picture, Follow follow = Follow::Yes, std::uint64_t at = 0, std::uint32_t screen = 0)
 		{
+			if (vain.screen != screen)
+				vain = {screen};
 			if (follow == Follow::No)
 			{
 				hold(id + 1);
@@ -318,6 +339,18 @@ namespace PanelSync
 					return true;
 				}
 			}
+			if (walk)
+			{
+				const bool crossed = margin - previous > period / 2;
+				walk = crossed ? 0 : walk - 1;
+				previous = margin;
+				// Past the latch, the move the next batch would make, at once.
+				step_to(crossed ? period / 4 : walk ? 150000 : 0, period);
+				// Each picture of the walk counts; after it, those its last step has reached.
+				if (walk)
+					first = id + 1;
+				return walk || crossed;
+			}
 			shown_after[count] = shown > slot.at && slot.at ? static_cast<Ns>(shown - slot.at) : 0;
 			margins[count++] = margin;
 			if (count < Pictures)
@@ -331,6 +364,7 @@ namespace PanelSync
 				m = m > median + period / 2 ? m - period : m;
 			std::nth_element(margins.begin(), margins.begin() + Pictures / 10, margins.end());
 			judged = margins[Pictures / 10];
+			to_screen = shown_after[Pictures / 2];
 			// The tenth percentile of 30 pictures wanders by about a millisecond: no move within that, half the error
 			// otherwise, towards the latch a quarter of a refresh at most and away an eighth. A refresh of wait goes in
 			// four moves: the clock closes on an offset the shorter way round, so a move of half a refresh or more
@@ -338,8 +372,19 @@ namespace PanelSync
 			const Ns error = judged - period * 35 / 100;
 			if (std::abs(error) < period * 6 / 100)
 			{
-				travel = 0;
+				travel = last = 0;
 				soonest = Unmeasured;
+				const Ns after = soon - median;
+				if (soon != Unmeasured)
+				{
+					const bool walked = behind != Unmeasured, helped = walked && behind - after > period / 2;
+					vain.walks = helped ? 0 : vain.walks + walked;
+					if (vain.walks == 2)
+						vain = {vain.screen, 0, after};
+					walk = after > (vain.after ? vain.after + period / 2 : period * (helped ? 5 : 7) / 4) ? Walk : 0;
+					behind = walk ? after : Unmeasured;
+					previous = median;
+				}
 				return false;
 			}
 			const Ns step = std::clamp<Ns>(error / 2, -period / 8, period / 4);
@@ -374,11 +419,13 @@ namespace PanelSync
 		}
 
 		// The lock does not follow: nothing presented before `next`, nor the pictures the GS holds, says anything
-		// about the offset. Whatever the loop learnt about the margin goes too.
+		// about the offset. Whatever the loop learnt about the margin goes too, save for walks that took nothing off.
 		void hold(std::uint32_t next)
 		{
 			const Ns kept = offset, mode = found;
+			const Vain walks = vain;
 			*this = {};
+			vain = walks;
 			offset = kept;
 			found = mode;
 			first = next + Queued;
@@ -386,6 +433,8 @@ namespace PanelSync
 
 	private:
 		static constexpr Ns Unmeasured = std::numeric_limits<Ns>::max();
+		// The most pictures of a walk: most of a refresh.
+		static constexpr int Walk = 100;
 		void step_to(Ns step, Ns period)
 		{
 			const Ns next = std::llround(std::remainder(static_cast<double>(offset + step), static_cast<double>(period)));
@@ -404,6 +453,16 @@ namespace PanelSync
 		std::array<Ns, Pictures> margins{}, shown_after{};
 		int count = 0;
 		std::uint32_t first = 0, newest = 0;
+		// From the present call to the screen less the margin when the last walk past the latch began.
+		Ns behind = Unmeasured;
+		// Since the screen's mode last changed (`screen` counts the changes), the walks in a row that did not make it
+		// shorter, and what it was after two.
+		struct Vain
+		{
+			std::uint32_t screen = 0;
+			int walks = 0;
+			Ns after = 0;
+		} vain;
 		// Moves one way the margin did not follow, the last move and the margin judged before it, and the period the
 		// offset was found at. In the walk of those moves, the least median time from present to shown and its phase.
 		Ns travel = 0, last = 0, previous = 0, found = 0, soonest = Unmeasured, soonest_at = 0;

@@ -69,6 +69,8 @@ namespace PanelSync
 	constexpr const char* Name(Restart restart) { return restart_names[static_cast<std::size_t>(restart)]; }
 
 	inline std::atomic<float> display_rate{0.0f};
+	// How often it changed, for a reader that may miss a change there and back.
+	inline std::atomic<std::uint32_t> display_changes{0};
 	// The guest field rate, published by the frame limiter for readers on other threads.
 	inline std::atomic<float> guest_rate{0.0f};
 	// Whether the app should ask Android for the screen's mode at the game's rate, where the lock can follow it.
