@@ -292,7 +292,7 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
     ARMSX2BackupAssignedMemoryCards("automatic-state-load", *slot, serial, crc);
     const std::string path = VMManager::GetSaveStateFileName(serial.c_str(), crc, *slot);
     Error error;
-    // LoadState resets a partially loaded VM on failure, unlike LoadStateFromSlot.
+    // A refused state leaves the VM as it booted and a broken one resets it, so the game starts normally.
     // Run here on the CPU thread, before the first VMManager::Execute().
     const bool loaded = VMManager::LoadState(path.c_str(), &error);
     s_saveStateLoadedSinceBoot = loaded;

@@ -808,10 +808,6 @@ void LibretroCore::CPUThreadMain(VMBootParameters initial_params)
 				VMManager::Execute();
 				continue;
 
-			case VMState::Resetting:
-				VMManager::Reset();
-				continue;
-
 			case VMState::Stopping:
 				VMManager::Shutdown(false);
 				continue;
@@ -2098,8 +2094,10 @@ RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device)
 
 RETRO_API void retro_reset(void)
 {
-	if (VMManager::HasValidVM())
-		VMManager::SetState(VMState::Resetting);
+	Host::RunOnCPUThread([]() {
+		if (VMManager::HasValidVM())
+			VMManager::Reset();
+	});
 }
 
 RETRO_API bool retro_load_game(const struct retro_game_info* game)

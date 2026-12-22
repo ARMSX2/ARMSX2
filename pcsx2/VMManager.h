@@ -28,7 +28,6 @@ enum class VMState
 	Initializing,
 	Running,
 	Paused,
-	Resetting,
 	Stopping,
 };
 
@@ -173,7 +172,8 @@ namespace VMManager
 	/// Resets all subsystems to a cold boot if it's safe to do so.
 	bool RequestReset();
 
-	/// Resets all subsystems to a cold boot.
+	/// Resets all subsystems to a cold boot. Called inside Execute(), it only asks for the reset,
+	/// which is done, whether the VM is then running or paused, before Execute() returns.
 	void Reset();
 
 	/// Runs the VM until the CPU execution is canceled.
@@ -244,7 +244,8 @@ namespace VMManager
 	/// Returns true if there is a save state in the specified slot.
 	bool HasSaveStateInSlot(const char* game_serial, u32 game_crc, s32 slot);
 
-	/// Loads state from the specified file.
+	/// Loads state from the specified file. A state that is refused leaves the VM as it was.
+	/// One that turns out to be broken after its first parts were loaded resets the VM.
 	bool LoadState(const char* filename, Error* error = nullptr);
 
 	/// Loads state from the specified slot.

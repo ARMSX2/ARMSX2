@@ -1089,7 +1089,7 @@ TEST(SettingsPrecedenceApply, DynamicPacingReadsTheNewGameOnBoot)
 static int CheckReplacedSchedule(bool loaded)
 {
 	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
-	VMManager::Internal::SetStateForTests(loaded ? VMState::Paused : VMState::Resetting);
+	VMManager::Internal::SetStateForTests(loaded ? VMState::Paused : VMState::Running);
 	EmuConfig.Speedhacks.DynamicPacing = true;
 	GSPace::OnBoot();
 	GSPace::SeedHoldsForTest();

@@ -1168,10 +1168,6 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 				VMManager::Execute();
 				continue;
 
-			case VMState::Resetting:
-				VMManager::Reset();
-				continue;
-
 			case VMState::Stopping:
 				VMManager::Shutdown(false);
 				// After a clean shutdown, fall through to Shutdown / Paused.

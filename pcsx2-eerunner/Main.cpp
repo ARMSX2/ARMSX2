@@ -6037,9 +6037,6 @@ static int ServePausedVM()
 					[] { return !s_cpu_thread_tasks.empty() || VMManager::GetState() != VMState::Paused; });
 				break;
 			}
-			case VMState::Resetting:
-				VMManager::Reset();
-				break;
 			default:
 				return EXIT_SUCCESS;
 		}

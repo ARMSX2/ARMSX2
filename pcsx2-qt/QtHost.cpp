@@ -421,10 +421,6 @@ void EmuThread::run()
 					VMManager::Execute();
 				continue;
 
-			case VMState::Resetting:
-				VMManager::Reset();
-				continue;
-
 			case VMState::Stopping:
 				destroyVM();
 				continue;

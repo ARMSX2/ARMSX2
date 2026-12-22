@@ -8,6 +8,8 @@
 #include "DebugTools/PineSession.h"
 #include "IopThread/IopThread.h"
 #include "R3000A.h"
+#include "R5900.h"
+#include "StubHostTasks.h"
 #include "VMManager.h"
 #include "common/ScopedGuard.h"
 #include "ps2/BiosTools.h"
@@ -15,6 +17,7 @@
 #include <cstdlib>
 #include <fmt/format.h>
 #include <gtest/gtest.h>
+#include <utility>
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -85,6 +88,30 @@ namespace
 		EXPECT_FALSE(PineDebug::Dirty());
 		PineDebug::Invalidate();
 		EXPECT_FALSE(PineDebug::Dirty());
+	}
+
+	// An edited VM is not reset but closed. The front end takes the request for a running or a paused VM.
+	TEST_F(PineDiscard, ResetOfARunningEditedVMClosesIt)
+	{
+		ASSERT_NO_FATAL_FAILURE(Edit());
+		static bool ran;
+		ran = false;
+		static R5900cpu cpu = intCpu;
+		cpu.Execute = [] {
+			ran = true;
+			VMManager::Reset();
+		};
+		cpu.ExitExecution = [] {};
+		R5900cpu* const saved = std::exchange(Cpu, &cpu);
+		const ScopedGuard restore = [&] { Cpu = saved; };
+		StubHost::TakeShutdownRequests();
+
+		VMManager::Internal::SetStateForTests(VMState::Running);
+		// As in a front end's loop: with a task posted for the CPU thread, Execute() returns without running the guest.
+		while (!ran)
+			VMManager::Execute();
+		EXPECT_EQ(StubHost::TakeShutdownRequests(), 1);
+		EXPECT_EQ(VMManager::GetState(), VMState::Running);
 	}
 
 #ifndef _WIN32

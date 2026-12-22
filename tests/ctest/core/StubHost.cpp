@@ -14,6 +14,7 @@
 #include "pcsx2/VMManager.h"
 #include "common/ProgressCallback.h"
 
+#include <atomic>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -225,8 +226,16 @@ void Host::RequestExitBigPicture()
 {
 }
 
+static std::atomic_int s_shutdown_requests{0};
+
+int StubHost::TakeShutdownRequests()
+{
+	return s_shutdown_requests.exchange(0);
+}
+
 void Host::RequestVMShutdown(bool allow_confirm, bool allow_save_state, bool default_save_state)
 {
+	s_shutdown_requests++;
 }
 
 void Host::PumpMessagesOnCPUThread()
