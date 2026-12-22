@@ -147,11 +147,11 @@ public:
 
 		HashCacheKey();
 
-		/// `raw_blocks` lets a paletted window (T8, T4, T8H, T4HL, T4HH) at least one block in each direction
-		/// be hashed from the bytes of its blocks in local memory instead of from the texels they unswizzle
-		/// to. Windows with the same raw bytes have the same texels, so it works as a cache key without an
-		/// unswizzle. It is not the texel hash that names texture pack files and upscaler results, so lookups
-		/// for those pass false.
+		/// `raw_blocks` lets a window of any format, at least one block in each direction, be keyed by the
+		/// identities of its blocks in local memory (GSBlockId) instead of by the texels they unswizzle to.
+		/// Windows with the same blocks, starting at the same place inside the first, have the same texels, so it
+		/// works as a cache key without an unswizzle. It is not the texel hash that names texture pack files and
+		/// upscaler results, so lookups for those pass false.
 		static HashCacheKey Create(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const u32* clut, const GSVector2i* lod, SourceRegion region, bool raw_blocks);
 
 		HashCacheKey WithRemovedCLUTHash() const;
@@ -1178,7 +1178,7 @@ public:
 	Source* LookupSourceForDraw(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r,
 		const GSVector2i* lod, bool possible_shuffle, bool linear, const GIFRegFRAME& frame, bool req_color, bool req_alpha);
 
-	/// What the remembered lookups and invalidations did. Check mode (the tests and gsrunner set it) runs the full
+	/// What the remembered lookups and invalidations did. Check mode (only the tests set it) runs the full
 	/// lookup or invalidation wherever the remembered answer would have been taken, and counts every effect it had
 	/// that the remembered answer would have left out.
 	struct MemoStats

@@ -243,7 +243,7 @@ namespace GSDrawRows
 		}
 	}
 
-	/// A variant of a register state: the facts it was derived for, and its place in the variant list. 80 bytes: the
+	/// A variant of a register state: the facts it was derived for, and its place in the variant list. 96 bytes: the
 	/// key and the list link are what a walk reads.
 	struct alignas(16) StateHead
 	{

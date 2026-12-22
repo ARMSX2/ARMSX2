@@ -13110,7 +13110,7 @@ bool GSRendererHW::DrawState(GSTextureCache::Target* rt, GSTextureCache::Target*
 	return DrawStateSlow(rt, ds, tex, tmm, date_options, rtscale, rtsize, rt_unscaled_size, prep, reg, var, keyed, out);
 }
 
-// Everything but the plain hit: a new state, a state that always derives, and the runner's modes.
+// Everything but the plain hit: a new state, a state that always derives, and the tests' modes (GSDrawRows::Mode).
 bool GSRendererHW::DrawStateSlow(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* tex,
 	const TextureMinMaxResult& tmm, DATEOptions& date_options, float rtscale, const GSVector2i& rtsize,
 	const GSVector2i& rt_unscaled_size, DrawPrep& prep, const GSDrawRows::RegKey& reg, const GSDrawRows::VarKey& var,

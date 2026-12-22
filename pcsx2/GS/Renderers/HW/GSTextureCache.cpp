@@ -8586,7 +8586,7 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 	// need the hash either for replacing, dumping or caching.
 	// if dumping/replacing is on, we compute the clut hash regardless, since replacements aren't indexed
 	// Textures that are dumped, replaced or upscaled are named by the hash of their texels, so those lookups
-	// hash texels. Every other paletted window is keyed by the bytes of its blocks, which needs no unswizzle.
+	// hash texels. Every other window of at least a block each way is keyed by its blocks, which needs no unswizzle.
 	HashCacheKey key{HashCacheKey::Create(TEX0, TEXA, (dump || replace || upscale || !paltex) ? clut : nullptr, lod, region,
 		!dump && !replace && !upscale)};
 

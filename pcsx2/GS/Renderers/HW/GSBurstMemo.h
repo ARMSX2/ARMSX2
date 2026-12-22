@@ -275,10 +275,10 @@ namespace GSBurstMemo
 	{
 	public:
 		/// Frames an entry stays without a hit or an install. A burst three frames back is common on moving
-		/// scenes (probe 3: Spider-Man 3 street got 24 of its 56 points of hit rate there).
+		/// scenes (on a Spider-Man 3 street, 24 of the 56 points of hit rate come from there).
 		static constexpr u64 HISTORY = 4;
-		/// The default byte budget. Probe 3 kept every burst of four frames: Call of Duty 3 is the largest
-		/// title, about 66 KB per burst.
+		/// The default byte budget. Of the titles measured with every burst of four frames kept, Call of Duty 3 is
+		/// the largest, about 66 KB per burst.
 		static constexpr size_t DEFAULT_BUDGET = 32u << 20;
 
 		Store();
