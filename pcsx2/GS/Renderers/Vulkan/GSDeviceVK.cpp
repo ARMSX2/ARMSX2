@@ -11585,8 +11585,9 @@ bool GSDeviceVK::RowFitsRunProgram(const GSHWDrawConfig& config, GSRunsPolicy::D
 	// The run program draws in the open pass, with the pipeline its feedback loop asks for where it has one (the row
 	// reads neither target: RowIsPlain); a row without a depth buffer draws with the pass's, which its depth state
 	// neither tests nor writes.
-	if (config.ps.colclip_hw || GSRunsPolicy::OutsidePS(config.ps) || GSRunsPolicy::OutsideVS(config.vs))
+	if (GSRunsPolicy::OutsidePS(config.ps) || GSRunsPolicy::OutsideVS(config.vs))
 		return false;
+	pxAssert(!GSRunsPolicy::NeedsMoreThanADraw(config) && !GetColorClipTexture());
 	GSRunsPolicy::TextureFacts tex;
 	if (config.tex)
 	{
@@ -11594,7 +11595,7 @@ bool GSDeviceVK::RowFitsRunProgram(const GSHWDrawConfig& config, GSRunsPolicy::D
 		tex.is_target = config.tex->IsRenderTargetOrDepthStencil();
 		tex.rgba8 = config.tex->GetFormat() == GSTexture::Format::Color;
 	}
-	d = GSRunsPolicy::Classify(config, tex, GetColorClipTexture() != nullptr);
+	d = GSRunsPolicy::Classify(config, tex);
 	return d.why == GSRunsPolicy::Refusal::None;
 }
 

@@ -42,7 +42,7 @@ namespace GSRunsPolicy
 	enum class Refusal : u8
 	{
 		None,
-		Road,  ///< the draw needs something besides one plain draw: a barrier, a second pass, DATE, colour clip, a copy
+		Road,  ///< the driver's wide lines, or no colour target
 		Topo,  ///< not an indexed triangle list in ST coordinates
 		PS,    ///< a pixel-shader state outside the run program's set
 		Blend, ///< a blend that none of the ways reproduces
@@ -261,7 +261,6 @@ namespace GSRunsPolicy
 	}
 	/// Built once, at namespace scope, so a draw's check reads two words with no initialisation guard.
 	inline const GSHWDrawConfig::PSSelector ALLOWED_PS = MakeAllowedPS();
-	inline const GSHWDrawConfig::PSSelector& AllowedPS() { return ALLOWED_PS; }
 
 	/// The cheapest refusal, taken first: a pixel-shader bit outside the run program's set. Most refused draws of a
 	/// title that forms no runs stop here, so the machine costs such a title two masks a draw.
@@ -348,13 +347,13 @@ namespace GSRunsPolicy
 		       config.road.depth_loop || config.road.depth_read || config.raster_order;
 	}
 
-	/// Whether the draw can join a run, and if so its row's flags and its way. colclip_live: a colour-clip target is in
-	/// progress on the device (the draw then renders to it, not to its target).
-	inline Draw Classify(const GSHWDrawConfig& config, const TextureFacts& tex, bool colclip_live)
+	/// Whether a plain draw (NeedsMoreThanADraw is false, and no colour-clip target is in progress on the device) can join
+	/// a run, and if so its row's flags and its way.
+	inline Draw Classify(const GSHWDrawConfig& config, const TextureFacts& tex)
 	{
 		Draw d;
 		const GSHWDrawConfig::PSSelector& ps = config.ps;
-		if (NeedsMoreThanADraw(config) || colclip_live || config.line_expand || !config.rt)
+		if (config.line_expand || !config.rt)
 		{
 			d.why = Refusal::Road;
 			return d;

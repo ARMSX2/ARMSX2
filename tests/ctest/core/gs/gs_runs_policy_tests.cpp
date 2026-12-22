@@ -71,7 +71,7 @@ namespace
 
 TEST(GSRunsPolicy, PlainBlendedDrawIsWayZero)
 {
-	const Draw d = Classify(Way0(), Rgba8(), false);
+	const Draw d = Classify(Way0(), Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 0u);
 	EXPECT_EQ(Field(d.flags, STATE_TFX), 0u);
@@ -84,7 +84,7 @@ TEST(GSRunsPolicy, PlainBlendedDrawIsWayZero)
 // Every PS selector bit outside the run program's set refuses the draw, one bit at a time.
 TEST(GSRunsPolicy, EveryOtherPixelShaderBitRefuses)
 {
-	const GSHWDrawConfig::PSSelector& allowed = AllowedPS();
+	const GSHWDrawConfig::PSSelector& allowed = ALLOWED_PS;
 	for (u32 word = 0; word < 2; word++)
 	{
 		const u64 mask = word ? allowed.key_hi : allowed.key_lo;
@@ -94,9 +94,7 @@ TEST(GSRunsPolicy, EveryOtherPixelShaderBitRefuses)
 				continue;
 			GSHWDrawConfig c = Way0();
 			(word ? c.ps.key_hi : c.ps.key_lo) |= 1ull << bit;
-			// The colour-clip and ROV bits are refused earlier, as a road.
-			const Refusal why = Classify(c, Rgba8(), false).why;
-			EXPECT_TRUE(why == Refusal::PS || why == Refusal::Road) << "word " << word << " bit " << bit;
+			EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::PS) << "word " << word << " bit " << bit;
 		}
 	}
 }
@@ -112,7 +110,7 @@ TEST(GSRunsPolicy, TheCheapRefusalsAgreeWithClassify)
 		c = Way0();
 		c.vs.key |= static_cast<u16>(1u << bit);
 		if (OutsideVS(c.vs))
-			EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo) << "bit " << bit;
+			EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Topo) << "bit " << bit;
 	}
 	c = Way0();
 	c.vs.fst = 1;
@@ -126,79 +124,78 @@ TEST(GSRunsPolicy, TheCheapRefusalsAgreeWithClassify)
 	c = Way0();
 	c.ps.fst = 1;
 	EXPECT_TRUE(OutsidePS(c.ps));
-	EXPECT_NE(Classify(c, Rgba8(), false).why, Refusal::None);
+	EXPECT_NE(Classify(c, Rgba8()).why, Refusal::None);
 }
 
 TEST(GSRunsPolicy, RegionClampAndPaletteRefuse)
 {
 	GSHWDrawConfig c = Way0();
 	c.ps.wms = 2;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::PS);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::PS);
 	c = Way0();
 	c.ps.wmt = 3;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::PS);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::PS);
 	c = Way0();
 	c.pal = reinterpret_cast<GSTexture*>(&s_rt);
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::PS);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::PS);
 }
 
 TEST(GSRunsPolicy, AnythingBesidesOnePlainDrawRefuses)
 {
 	GSHWDrawConfig c = Way0();
+	EXPECT_FALSE(NeedsMoreThanADraw(c));
 	c.require_one_barrier = true;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Road);
+	EXPECT_TRUE(NeedsMoreThanADraw(c));
 	c = Way0();
 	c.blend_multi_pass.enable = true;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Road);
+	EXPECT_TRUE(NeedsMoreThanADraw(c));
 	c = Way0();
 	c.alpha_second_pass.enable = true;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Road);
+	EXPECT_TRUE(NeedsMoreThanADraw(c));
 	c = Way0();
 	c.destination_alpha = GSHWDrawConfig::DestinationAlphaMode::Stencil;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Road);
+	EXPECT_TRUE(NeedsMoreThanADraw(c));
 	c = Way0();
 	c.rt = nullptr;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Road);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Road);
 	// A draw without a depth buffer is drawn in the pass's (the emitter decides with or without its attachment).
 	c = Way0();
 	c.ds = nullptr;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::None);
-	c = Way0();
-	EXPECT_EQ(Classify(c, Rgba8(), true).why, Refusal::Road) << "a colour-clip target in progress";
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::None);
 	c = Way0();
 	c.topology = GSHWDrawConfig::Topology::Line;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Topo);
 	c = Way0();
 	c.vs.fst = 1;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Topo);
 	// Sprites the classic path expands in its vertex program are accepted; lines and points are not.
 	c = Way0();
 	c.vs.expand = GSHWDrawConfig::VSExpand::Sprite;
 	c.indices_per_prim = 6;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::None);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::None);
 	c.vs.expand = GSHWDrawConfig::VSExpand::Line;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Topo);
 	c.vs.expand = GSHWDrawConfig::VSExpand::Point;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Topo);
 	// The line rule's quads: the run program does not have the rule.
 	c.vs.expand = GSHWDrawConfig::VSExpand::LineRule;
 	c.ps.line_rule = 1;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Topo);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Topo);
 }
 
 TEST(GSRunsPolicy, TextureMustBeSampledAsTheClassicProgramDoes)
 {
 	TextureFacts t = Rgba8();
 	t.is_target = true;
-	EXPECT_EQ(Classify(Way0(), t, false).why, Refusal::Tex);
+	EXPECT_EQ(Classify(Way0(), t).why, Refusal::Tex);
 	t = Rgba8();
 	t.rgba8 = false;
-	EXPECT_EQ(Classify(Way0(), t, false).why, Refusal::Tex);
-	EXPECT_EQ(Classify(Way0(), TextureFacts(), false).why, Refusal::Tex);
+	EXPECT_EQ(Classify(Way0(), t).why, Refusal::Tex);
+	EXPECT_EQ(Classify(Way0(), TextureFacts()).why, Refusal::Tex);
 	// An untextured draw needs no texture.
 	GSHWDrawConfig c = Way0();
 	c.ps.tfx = 4;
-	EXPECT_EQ(Classify(c, TextureFacts(), false).why, Refusal::None);
+	EXPECT_EQ(Classify(c, TextureFacts()).why, Refusal::None);
 }
 
 // tfx.glsl's sample_c takes the hardware's lod before the manual one.
@@ -207,9 +204,9 @@ TEST(GSRunsPolicy, HardwareLodBeforeManual)
 	GSHWDrawConfig c = Way0();
 	c.ps.automatic_lod = 1;
 	c.ps.manual_lod = 1;
-	EXPECT_EQ(Field(Classify(c, Rgba8(), false).flags, STATE_LOD), LOD_HARDWARE);
+	EXPECT_EQ(Field(Classify(c, Rgba8()).flags, STATE_LOD), LOD_HARDWARE);
 	c.ps.automatic_lod = 0;
-	EXPECT_EQ(Field(Classify(c, Rgba8(), false).flags, STATE_LOD), LOD_MANUAL);
+	EXPECT_EQ(Field(Classify(c, Rgba8()).flags, STATE_LOD), LOD_MANUAL);
 }
 
 TEST(GSRunsPolicy, BlendConstantWays)
@@ -219,26 +216,26 @@ TEST(GSRunsPolicy, BlendConstantWays)
 	c.cb_ps.TA_MaxDepth_Af.w = 0x40 / 128.0f;
 	c.blend = GSHWDrawConfig::BlendState(true, GSDevice::CONST_ONE, GSDevice::INV_CONST_COLOR, GSDevice::OP_ADD,
 		GSDevice::CONST_ONE, GSDevice::CONST_ZERO, true, 0x40);
-	Draw d = Classify(c, Rgba8(), false);
+	Draw d = Classify(c, Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 1u);
 
 	// The constant in the blend unit must be the Af the row carries.
 	c.blend.constant = 0x41;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 
 	// A driver that ignores the blend constant: the factor rides the second output.
 	c = Way0();
 	c.ps.blend_c = 2;
 	c.ps.af_in_src1 = 1;
 	c.cb_ps.TA_MaxDepth_Af.w = 0x80 / 128.0f;
-	d = Classify(c, Rgba8(), false);
+	d = Classify(c, Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 1u);
 
 	// Af that does not fit the row's byte.
 	c.cb_ps.TA_MaxDepth_Af.w = 0.3f;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Const);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Const);
 }
 
 TEST(GSRunsPolicy, ElidedBlendWays)
@@ -246,23 +243,23 @@ TEST(GSRunsPolicy, ElidedBlendWays)
 	GSHWDrawConfig c = Way0();
 	c.ps.blend_a = c.ps.blend_b = c.ps.blend_c = c.ps.blend_d = c.ps.blend_mix = 0;
 	c.blend = GSHWDrawConfig::BlendState();
-	Draw d = Classify(c, Rgba8(), false);
+	Draw d = Classify(c, Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 2u);
 	c.colormask.wrgba = 0x8;
-	d = Classify(c, Rgba8(), false);
+	d = Classify(c, Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 3u);
 	// Any other write mask has no way.
 	c.colormask.wrgba = 0x7;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 	// Nor has another equation.
 	c = Way0();
 	c.blend.dst_factor = GSDevice::INV_SRC_ALPHA;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 	c = Way0();
 	c.colormask.wrgba = 0x7;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 }
 
 // The second output the run program writes per way makes the run pipeline's equation the classic pipeline's.
@@ -288,36 +285,36 @@ TEST(GSRunsPolicy, FogColourMustFitTheRow)
 	GSHWDrawConfig c = Way0();
 	c.ps.fog = 1;
 	c.cb_ps.FogColor_AREF = GSVector4(10.0f, 20.0f, 30.0f, 0.0f);
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::None);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::None);
 	c.cb_ps.FogColor_AREF = GSVector4(10.5f, 20.0f, 30.0f, 0.0f);
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Const);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Const);
 }
 
 TEST(GSRunsPolicy, DearStates)
 {
 	GSHWDrawConfig c = Way0();
-	EXPECT_EQ(Dear(Classify(c, Rgba8(), false).flags), 0u);
+	EXPECT_EQ(Dear(Classify(c, Rgba8()).flags), 0u);
 	c.ps.automatic_lod = 1;
-	EXPECT_EQ(Dear(Classify(c, Rgba8(), false).flags), 1u);
+	EXPECT_EQ(Dear(Classify(c, Rgba8()).flags), 1u);
 	c.ps.atst = static_cast<GSShader::PS_ATST>(2);
-	EXPECT_EQ(Dear(Classify(c, Rgba8(), false).flags), 3u);
+	EXPECT_EQ(Dear(Classify(c, Rgba8()).flags), 3u);
 	// The hardware's lod means nothing untextured.
 	c.ps.tfx = 4;
-	EXPECT_EQ(Dear(Classify(c, TextureFacts(), false).flags), 2u);
+	EXPECT_EQ(Dear(Classify(c, TextureFacts()).flags), 2u);
 }
 
 TEST(GSRunsPolicy, ProgramKey)
 {
 	StateSet s;
 	GSHWDrawConfig c = Way0();
-	s.Note(Classify(c, Rgba8(), false).flags);
+	s.Note(Classify(c, Rgba8()).flags);
 	// One draw: every state a constant.
 	u32 key = s.Key();
 	for (u32 i = 0; i < NUM_STATES; i++)
 		EXPECT_NE((key >> (4 * i)) & 0xF, 0xFu) << STATE_NAME[i];
 	// A second draw with another texture function: that state alone is read from the rows.
 	c.ps.tfx = 1;
-	s.Note(Classify(c, Rgba8(), false).flags);
+	s.Note(Classify(c, Rgba8()).flags);
 	key = s.Key();
 	EXPECT_EQ(key & 0xF, 0xFu);
 	for (u32 i = 1; i < NUM_STATES; i++)
@@ -326,8 +323,8 @@ TEST(GSRunsPolicy, ProgramKey)
 	c = Way0();
 	c.ps.tfx = 4;
 	StateSet u;
-	u.Note(Classify(Way0(), Rgba8(), false).flags);
-	u.Note(Classify(c, TextureFacts(), false).flags);
+	u.Note(Classify(Way0(), Rgba8()).flags);
+	u.Note(Classify(c, TextureFacts()).flags);
 	EXPECT_EQ((u.Key() >> (4 * STATE_LOD)) & 0xF, LOD_NONE);
 	EXPECT_EQ(u.Key() & 0xF, 0xFu);
 }
@@ -341,38 +338,38 @@ TEST(GSRunsPolicy, PassthroughDraws)
 	c.ps.tfx = 4;
 	c.ps.blend_a = c.ps.blend_b = c.ps.blend_c = c.ps.blend_d = c.ps.blend_mix = 0;
 	c.blend = GSHWDrawConfig::BlendState();
-	const u32 untextured = Classify(c, TextureFacts(), false).flags;
+	const u32 untextured = Classify(c, TextureFacts()).flags;
 	EXPECT_TRUE(Passthrough(untextured, false));
 	EXPECT_TRUE(Passthrough(untextured, true)) << "the colour is still passed through";
 	EXPECT_NE(StrictKey(untextured, false), 0u);
 
 	// Flat colour is not interpolated.
 	c.ps.iip = 0;
-	EXPECT_FALSE(Passthrough(Classify(c, TextureFacts(), false).flags, false));
+	EXPECT_FALSE(Passthrough(Classify(c, TextureFacts()).flags, false));
 	c.ps.iip = 1;
 
 	// Fog truncates the colour; the alpha is still passed through without RTA correction, not with it.
 	c.ps.fog = 1;
-	const u32 fogged = Classify(c, TextureFacts(), false).flags;
+	const u32 fogged = Classify(c, TextureFacts()).flags;
 	EXPECT_TRUE(Passthrough(fogged, false));
 	EXPECT_FALSE(Passthrough(fogged, true));
 
 	// A modulated draw is never passed through.
-	EXPECT_FALSE(Passthrough(Classify(Way0(), Rgba8(), false).flags, false));
+	EXPECT_FALSE(Passthrough(Classify(Way0(), Rgba8()).flags, false));
 
 	// Decal without the texture's alpha passes the vertex alpha through.
 	c = Way0();
 	c.ps.tfx = 1;
 	c.ps.tcc = 0;
-	const u32 decal = Classify(c, Rgba8(), false).flags;
+	const u32 decal = Classify(c, Rgba8()).flags;
 	EXPECT_TRUE(Passthrough(decal, false));
 	EXPECT_FALSE(Passthrough(decal, true));
 
 	// The strict key carries the colour states and nothing else.
 	c.ps.atst = static_cast<GSShader::PS_ATST>(2);
-	EXPECT_EQ(StrictKey(Classify(c, Rgba8(), false).flags, false), StrictKey(decal, false));
+	EXPECT_EQ(StrictKey(Classify(c, Rgba8()).flags, false), StrictKey(decal, false));
 	c.ps.fog = 1;
-	EXPECT_NE(StrictKey(Classify(c, Rgba8(), false).flags, false), StrictKey(decal, false));
+	EXPECT_NE(StrictKey(Classify(c, Rgba8()).flags, false), StrictKey(decal, false));
 }
 
 // Additive blending: Cs * As (or Af) in the shader, the target added by a ONE, ONE blend. Under the run's equation
@@ -384,21 +381,21 @@ TEST(GSRunsPolicy, AdditiveWays)
 	c.ps.no_color1 = 1;
 	c.blend = GSHWDrawConfig::BlendState(true, GSDevice::CONST_ONE, GSDevice::CONST_ONE, GSDevice::OP_ADD, GSDevice::CONST_ONE,
 		GSDevice::CONST_ZERO, false, 0);
-	Draw d = Classify(c, Rgba8(), false);
+	Draw d = Classify(c, Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 4u);
 	EXPECT_EQ(Field(d.flags, STATE_WAY), 4u);
 	c.ps.blend_c = 2;
 	c.cb_ps.TA_MaxDepth_Af.w = 0x20 / 128.0f;
-	d = Classify(c, Rgba8(), false);
+	d = Classify(c, Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 5u);
 	// The same blend with the alpha written by the target's term, or the colour masked, has no way.
 	c.blend.dst_factor_alpha = GSDevice::CONST_ONE;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 	c.blend.dst_factor_alpha = GSDevice::CONST_ZERO;
 	c.colormask.wrgba = 0x7;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 	// The run equation with the second output 0 is an add.
 	for (float dst : {0.0f, 0.5f, 1.0f})
 		EXPECT_EQ(RunBlend(0.25f, 0.0f, dst), 0.25f + dst);
@@ -420,7 +417,7 @@ static GSHWDrawConfig UnitBlend()
 TEST(GSRunsPolicy, UnitBlendWays)
 {
 	GSHWDrawConfig c = UnitBlend();
-	Draw d = Classify(c, Rgba8(), false);
+	Draw d = Classify(c, Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 6u);
 	EXPECT_EQ(Field(d.flags, STATE_WAY), 6u);
@@ -431,34 +428,34 @@ TEST(GSRunsPolicy, UnitBlendWays)
 	c.cb_ps.TA_MaxDepth_Af.w = 0x30 / 128.0f;
 	c.blend = GSHWDrawConfig::BlendState(true, GSDevice::CONST_COLOR, GSDevice::INV_CONST_COLOR, GSDevice::OP_ADD,
 		GSDevice::CONST_ONE, GSDevice::CONST_ZERO, true, 0x30);
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 	c.ps.no_color1 = 1;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 
 	// Af through the second output.
 	c = UnitBlend();
 	c.ps.blend_c = 2;
 	c.ps.af_in_src1 = 1;
 	c.cb_ps.TA_MaxDepth_Af.w = 0x30 / 128.0f;
-	d = Classify(c, Rgba8(), false);
+	d = Classify(c, Rgba8());
 	ASSERT_EQ(d.why, Refusal::None);
 	EXPECT_EQ(d.way, 7u);
 	c.cb_ps.TA_MaxDepth_Af.w = 0.3f;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Const);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Const);
 
 	// As without the second output, with a colour mask, or with a shader blend left in, has no way.
 	c = UnitBlend();
 	c.ps.no_color1 = 1;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 	c = UnitBlend();
 	c.colormask.wrgba = 0x7;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 	c = UnitBlend();
 	c.ps.blend_mix = 1;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 	c = UnitBlend();
 	c.blend.dst_factor_alpha = GSDevice::CONST_ONE;
-	EXPECT_EQ(Classify(c, Rgba8(), false).why, Refusal::Blend);
+	EXPECT_EQ(Classify(c, Rgba8()).why, Refusal::Blend);
 }
 
 // A run of the unit ways takes the classic equation (SRC1_COLOR, INV_SRC1_COLOR), under which the elided ways' second
@@ -492,7 +489,7 @@ TEST(GSRunsPolicy, UnitWayPassthrough)
 {
 	GSHWDrawConfig c = UnitBlend();
 	c.ps.tfx = 4;
-	EXPECT_TRUE(Passthrough(Classify(c, TextureFacts(), false).flags, true));
+	EXPECT_TRUE(Passthrough(Classify(c, TextureFacts()).flags, true));
 }
 
 // Where the driver needs it (BrokenMixedSamplingDerivatives), a run's textured draws share one sampling call: a draw
@@ -500,14 +497,14 @@ TEST(GSRunsPolicy, UnitWayPassthrough)
 TEST(GSRunsPolicy, OneSamplingCallPerRun)
 {
 	GSHWDrawConfig c = Way0();
-	const u32 none = Classify(c, Rgba8(), false).flags;
+	const u32 none = Classify(c, Rgba8()).flags;
 	c.ps.manual_lod = 1;
-	const u32 manual = Classify(c, Rgba8(), false).flags;
+	const u32 manual = Classify(c, Rgba8()).flags;
 	c.ps.automatic_lod = 1;
-	const u32 hardware = Classify(c, Rgba8(), false).flags;
+	const u32 hardware = Classify(c, Rgba8()).flags;
 	c = Way0();
 	c.ps.tfx = 4;
-	const u32 untextured = Classify(c, TextureFacts(), false).flags;
+	const u32 untextured = Classify(c, TextureFacts()).flags;
 	ASSERT_EQ(Field(none, STATE_LOD), LOD_NONE);
 	ASSERT_EQ(Field(manual, STATE_LOD), LOD_MANUAL);
 	ASSERT_EQ(Field(hardware, STATE_LOD), LOD_HARDWARE);
@@ -592,7 +589,7 @@ namespace
 		GSHWDrawConfig c = Way0();
 		c.ps.manual_lod = manual_lod;
 		c.ps.automatic_lod = automatic_lod;
-		return Classify(c, Rgba8(), false).flags;
+		return Classify(c, Rgba8()).flags;
 	}
 } // namespace
 
@@ -652,7 +649,7 @@ TEST(GSRunsPolicy, RowsThatKeepTheSampler)
 	// An untextured row samples nothing.
 	GSHWDrawConfig c = Way0();
 	c.ps.tfx = 4;
-	const u32 untextured = Classify(c, TextureFacts(), false).flags;
+	const u32 untextured = Classify(c, TextureFacts()).flags;
 	EXPECT_EQ(FetchBits(untextured, trilinear, 1), 0u);
 }
 
