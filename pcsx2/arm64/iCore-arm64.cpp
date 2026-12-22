@@ -1271,33 +1271,3 @@ void _recClearInst(EEINST* pinst)
 	std::memset(pinst->vfregs, EEINST_LIVE, sizeof(pinst->vfregs));
 	std::memset(pinst->viregs, EEINST_LIVE, sizeof(pinst->viregs));
 }
-
-void _recFillRegister(EEINST& pinst, int type, int reg, int write)
-{
-	if (write)
-	{
-		for (u32 i = 0; i < std::size(pinst.writeType); ++i)
-		{
-			if (pinst.writeType[i] == NEONTYPE_TEMP)
-			{
-				pinst.writeType[i] = type;
-				pinst.writeReg[i] = reg;
-				return;
-			}
-		}
-		pxAssume(false);
-	}
-	else
-	{
-		for (u32 i = 0; i < std::size(pinst.readType); ++i)
-		{
-			if (pinst.readType[i] == NEONTYPE_TEMP)
-			{
-				pinst.readType[i] = type;
-				pinst.readReg[i] = reg;
-				return;
-			}
-		}
-		pxAssume(false);
-	}
-}

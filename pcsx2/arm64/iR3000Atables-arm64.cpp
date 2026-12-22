@@ -1319,7 +1319,6 @@ void (*rpsxCP2BSC[32])() = {
 			pinst->regs[reg] |= EEINST_LASTUSE; \
 		prev->regs[reg] |= EEINST_LIVE | EEINST_USED; \
 		pinst->regs[reg] |= EEINST_USED; \
-		_recFillRegister(*pinst, NEONTYPE_GPRREG, reg, 0); \
 	}
 
 #define rpsxpropSetWrite(reg) \
@@ -1328,7 +1327,6 @@ void (*rpsxCP2BSC[32])() = {
 		if (!(pinst->regs[reg] & EEINST_USED)) \
 			pinst->regs[reg] |= EEINST_LASTUSE; \
 		pinst->regs[reg] |= EEINST_USED; \
-		_recFillRegister(*pinst, NEONTYPE_GPRREG, reg, 1); \
 	}
 
 void rpsxpropBSC(EEINST* prev, EEINST* pinst);

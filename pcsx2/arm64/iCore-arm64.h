@@ -286,14 +286,13 @@ struct EEINST
 	u8 fpuregs[33]; // ACC=32
 	u8 vfregs[34];  // ACC=32, I=33
 	u8 viregs[16];
-
-	u8 writeType[3], writeReg[3];
-	u8 readType[4], readReg[4];
 };
 
 extern thread_local EEINST* g_pCurInstInfo;
 extern void _recClearInst(EEINST* pinst);
-extern void _recFillRegister(EEINST& pinst, int type, int reg, int write);
+// The shared analysis code (x86/iR5900Analysis.cpp) names each operand through this.
+// Nothing on ARM64 looks an operand up by instruction, so it keeps no list.
+static __fi void _recFillRegister(EEINST& pinst, int type, int reg, int write) {}
 
 static __fi bool EEINST_USEDTEST(u32 reg)
 {
