@@ -111,7 +111,6 @@ bool GSRendererHW::BurstMemoSkip()
 {
 	Memo& m = m_burst_memo;
 	m.candidate = false;
-	GlobalStats().draw_vertices += m_vertex->next;
 	const bool after_copy = m.last_was_copy;
 	m.last_was_copy = false;
 
@@ -170,16 +169,12 @@ bool GSRendererHW::BurstMemoSkip()
 bool GSRendererHW::BurstMemoTryHit()
 {
 	Memo& m = m_burst_memo;
-	Stats& st = GlobalStats();
 
 	// Where Draw() would leave before the copy road, or the verdict rest on more than the record holds.
 	if (m_channel_shuffle || m_split_texture_shuffle_pages || g_gs_device->GetColorClipTexture())
 	{
 		if (!m.candidates.empty())
-		{
-			st.stop_state++;
 			BurstMemoEndSequence();
-		}
 		return false;
 	}
 
@@ -200,7 +195,6 @@ bool GSRendererHW::BurstMemoTryHit()
 		for (size_t i = 0; i < m.candidates.size(); i++)
 		{
 			const Entry& e = *m.candidates[i];
-			st.packet_checks++;
 			if (e.Count() <= m.position)
 				continue;
 			const GSBurstMemo::Record r = e.At(m.position);
@@ -215,14 +209,9 @@ bool GSRendererHW::BurstMemoTryHit()
 		m.candidates.resize(keep);
 		m.records.resize(keep);
 		if (!keep)
-		{
-			st.stop_packet++;
 			BurstMemoEndSequence();
-		}
 		else if (BurstMemoHit())
-		{
 			return true;
-		}
 	}
 
 	// Begin one: the entries whose first draw this one matches. The quick key turns most draws that begin no burst away
@@ -233,7 +222,6 @@ bool GSRendererHW::BurstMemoTryHit()
 	if (!list)
 		return false;
 	// Every entry under the signature begins with the same packet (Store::Insert): one compare answers for all.
-	st.packet_checks++;
 	if (!list->front()->At(0).Matches(ctx, env, flags, v, nv, idx, ni))
 		return false;
 	m.candidates.assign(list->begin(), list->end());
@@ -245,7 +233,7 @@ bool GSRendererHW::BurstMemoTryHit()
 	m.sequence_pages.clear();
 	if (!BurstMemoHit())
 		return false;
-	st.sequences++;
+	GlobalStats().sequences++;
 	return true;
 }
 
@@ -284,8 +272,6 @@ bool GSRendererHW::BurstMemoHit()
 	for (size_t i = 0; i < m.candidates.size(); i++)
 	{
 		const GSBurstMemo::Record d = m.records[i];
-		st.key_checks++;
-		st.key_blocks += d.h->nsrc + d.h->npre;
 		if (entries && d.h->palette_hash != palette)
 			continue;
 		if (share && !ref.h)
@@ -349,7 +335,6 @@ bool GSRendererHW::BurstMemoHit()
 	m.sequence_seq = m_mem.WriteSeq();
 	m.position = k + 1;
 	st.hit_draws++;
-	st.hit_vertices += m_vertex->next;
 
 	// The burst's next draw is the next record: start loading what its packet compare reads (the header, the
 	// compared words, the vertices and indices: under 1 KiB for Spider-Man 3's few-sprite draws) while the next draw
@@ -486,7 +471,6 @@ void GSRendererHW::BurstMemoInvalidate(u32 bp, u32 bw, u32 psm, const GSVector4i
 		m.pending_bounds = m.pending_bounds.runion(r);
 	}
 	m.pending_rects[m.pending_count++] = r;
-	GlobalStats().invalidations_waited++;
 	// A remembered texture lookup or invalidation must not stand while one waits (BurstMemoFlushWaiting).
 	GSTextureCache::BumpGeneration();
 }
@@ -505,13 +489,11 @@ void GSRendererHW::BurstMemoFlushWaitingSlow()
 		if (!GSTextureCache::TargetsMayReach(start, end))
 		{
 			g_texture_cache->InvalidateVideoMem(off, b);
-			GlobalStats().invalidations_made++;
 			return;
 		}
 	}
 	for (u32 i = 0; i < n; i++)
 		g_texture_cache->InvalidateVideoMem(off, m.pending_rects[i]);
-	GlobalStats().invalidations_made += n;
 }
 
 bool GSRendererHW::BurstMemoBeforeCopy()
@@ -523,11 +505,9 @@ bool GSRendererHW::BurstMemoBeforeCopy()
 
 	if (!m_copy_road_no_targets)
 	{
-		GlobalStats().not_recorded_target++;
 		BurstMemoCloseRecording();
 		return false;
 	}
-
 
 	// Something wrote a page the burst wrote since its last draw: this draw begins a new burst, whose
 	// keys see those bytes.
@@ -613,8 +593,7 @@ void GSRendererHW::BurstMemoAfterCopy(bool recorded, bool copied)
 		return;
 
 	Memo& m = m_burst_memo;
-	Stats& st = GlobalStats();
-	st.copy_draws++;
+	GlobalStats().copy_draws++;
 	m.frame_had_copies = true;
 	if (PRIM->TME)
 	{
@@ -662,7 +641,6 @@ void GSRendererHW::BurstMemoAfterCopy(bool recorded, bool copied)
 	m.recording->Append(d);
 	m.recording_seq = m_mem.WriteSeq();
 	m.last_was_copy = true;
-	st.recorded++;
 }
 
 void GSRendererHW::BurstMemoCloseRecording()
@@ -674,11 +652,6 @@ void GSRendererHW::BurstMemoCloseRecording()
 	{
 		m.recording->Recount();
 		m.store.Insert(std::move(m.recording));
-		Stats& st = GlobalStats();
-		st.installs++;
-		st.peak_bytes = std::max<u64>(st.peak_bytes, m.store.PeakBytes());
-		st.pool_peak_bytes = std::max<u64>(st.pool_peak_bytes, m.store.Pool()->HeldBytes());
-		st.budget_evictions = m.store.BudgetEvictions();
 	}
 	m.recording.reset();
 	for (const u32 block : m.recording_blocks)
@@ -709,10 +682,7 @@ void GSRendererHW::BurstMemoEndFrame(bool idle_frame)
 	// that wrapped round to it.
 	m.palette_generation = ~u64(0);
 	if (m.frame_had_copies && !idle_frame)
-	{
 		m.store.EndFrame();
-		GlobalStats().evictions = m.store.Evictions();
-	}
 	m.frame_had_copies = false;
 }
 

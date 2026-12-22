@@ -312,7 +312,6 @@ namespace GSBurstMemo
 				const size_t size = std::max(bytes, SLAB_BYTES);
 				m_cur = new Slab{static_cast<u8*>(::operator new[](size, std::align_val_t(16))), size, 0};
 				m_allocations++;
-				m_held += size;
 			}
 			m_cur->refs = 1;
 			m_used = 0;
@@ -332,7 +331,6 @@ namespace GSBurstMemo
 			m_free.push_back(slab);
 			return;
 		}
-		m_held -= slab->size;
 		::operator delete[](slab->data, std::align_val_t(16));
 		delete slab;
 	}
