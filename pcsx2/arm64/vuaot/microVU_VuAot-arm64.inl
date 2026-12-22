@@ -1539,6 +1539,17 @@ void* mVUlookupProgTier_VU1(u32 startPC, u32 cycles)
 	return pBlock->hostEntry;
 }
 
+// Whether `block` has been checked against its routine's tiered bodies as they
+// are now. Entering one that has not may place a body, whose ranges join the
+// program's (vuAotConsider).
+bool mVUvuAotUpToDate(const microBlock& block)
+{
+	if (!s_vuaot.enabled)
+		return true;
+	const mVUChunkHead* const head = static_cast<const mVUChunkHead*>(block.tierHead);
+	return head && block.tierSerial == head->serial;
+}
+
 // Asks the worker for the regions of the routine rooted at (startPC, key),
 // with the jump targets `prog`'s jump caches know now.
 static bool vuAotRequest(microVU& mVU, microProgram& prog, mVUChunkHead& head, u32 startPC, const microRegInfo& key, bool retier, bool viaJump,

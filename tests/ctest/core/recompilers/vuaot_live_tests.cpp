@@ -1708,6 +1708,97 @@ TEST(VuAotLive, AJumpTableCostsOnlyThePagesItsTargetsFallIn)
 #endif
 }
 
+// A resident routine's tiered body can hold code the routine jumps into, which the game swaps. The body goes into the program
+// of the image that is in micro memory, not into any program that holds the routine: that one would stop matching the image it
+// was created for, which would then need a new program. (An image's first program may go that way; its second may not.)
+TEST(VuAotLive, ABodyIsPlacedInTheProgramOfTheImageInMicroMemory)
+{
+	constexpr u32 kSub = 0x400;   // where the routine's subroutine is, from the routine
+	constexpr u32 kCopy = 0x800;  // a second copy of both
+	constexpr u32 kOther = 0x300; // resident, entered by itself
+	constexpr u32 kSwap = 0x700;  // swapped as well, for image A to lose its first program
+	// Loops, then calls the pair in the first word of VU memory, if any.
+	const std::vector<VuOp> routine = {
+		L(VIADDIU_L(vi::vi1, vi::vi0, 5)),
+		L(VILW_L(mask::x, vi::vi3, vi::vi0, 0)),
+		U(VADD_U(mask::xyzw, vf::vf5, vf::vf5, vf::vf1)), // 2: head
+		L(VISUBIU_L(vi::vi1, vi::vi1, 1)),
+		L(VIBNE_L(vi::vi1, vi::vi0, 2 - 4 - 1)),
+		U(VMUL_U(mask::xyz, vf::vf6, vf::vf6, vf::vf2)), // delay slot
+		L(VIBEQ_L(vi::vi3, vi::vi0, 10 - 6 - 1)),
+		U(VNOP_U()),
+		L(VJALR_L(vi::vi15, vi::vi3)),
+		U(VNOP_U()),
+		EBit(U(VNOP_U())), // 10
+		U(VNOP_U()),
+	};
+	const auto upload = [](u32 pc, const std::vector<VuOp>& ops) {
+		for (size_t i = 0; i < ops.size(); i++)
+		{
+			std::memcpy(vuRegs[1].Micro + pc + i * 8 + 0, &ops[i].lower, 4);
+			std::memcpy(vuRegs[1].Micro + pc + i * 8 + 4, &ops[i].upper, 4);
+		}
+		CpuMicroVU1.Clear(pc, static_cast<u32>(ops.size() * 8));
+	};
+	const auto sub = [](u16 value) {
+		return std::vector<VuOp>{L(VIADDIU_L(vi::vi9, vi::vi0, value)), L(VJR_L(vi::vi15)), U(VNOP_U())};
+	};
+	const auto runAt = [](u32 start, u32 pc, u32 call) {
+		const u32 pair = call / 8;
+		std::memcpy(vuRegs[1].Mem, &pair, 4);
+		vuRegs[1].VI[REG_TPC].UL = pc / 8;
+		CpuMicroVU1.SetStartPC(start);
+		vuRegs[0].VI[REG_VPU_STAT].UL |= 0x100u;
+		CpuMicroVU1.Execute(100000);
+		ASSERT_EQ(vuRegs[0].VI[REG_VPU_STAT].UL & 0x100u, 0u);
+	};
+	const auto run = [&](u32 pc, u32 call) { runAt(pc, pc, call); };
+	const auto programs = [] { return mvu_test_hooks::GetProgramMemory(1).programs; };
+
+	LiveScope on(true, 8, false);
+	VuTestHarness h(1);
+	Prepare(h, CountedLoop(5), SetupLoop, 0);
+	h.RunNoDiff(); // (leaves VU1 with no programs)
+
+	// Image A's first program goes to another image. Its second holds the routine, which has not met the subroutine.
+	const auto swap = [&](u16 value) { upload(kSwap, {EBit(L(VIADDIU_L(vi::vi9, vi::vi0, value))), U(VNOP_U())}); };
+	upload(0, routine);
+	upload(kOther, {EBit(U(VNOP_U())), U(VNOP_U())});
+	upload(kSub, sub(0xAA));
+	swap(1);
+	run(0, 0);
+	swap(2);
+	runAt(0, kSwap, 0);
+	swap(1);
+	run(0, 0);
+	ASSERT_EQ(programs(), 2u);
+
+	// The copy is tiered up with image B's subroutine in its body.
+	upload(kCopy, routine);
+	upload(kCopy + kSub, sub(0xBB));
+	for (u32 i = 0; i < 12; i++)
+		run(kCopy, kCopy + kSub);
+	ASSERT_EQ(vuRegs[1].VI[vi::vi9].UL & 0xFFFFu, 0xBBu);
+	ASSERT_GE(vuaot::live::GetStats().tieredBodies, 1u) << "the copy was not tiered up";
+	ASSERT_EQ(programs(), 3u);
+
+	// Image B, with a program of its own. The body is the code for the resident routine now.
+	upload(kSub, sub(0xBB));
+	run(kOther, 0);
+	ASSERT_EQ(programs(), 4u);
+	const u64 placed = mVUChunkStore::GetStats().tieredPlaced;
+	run(0, 0);
+	ASSERT_GT(mVUChunkStore::GetStats().tieredPlaced, placed) << "the body was not placed for the resident routine";
+
+	// Image A again.
+	upload(kCopy, std::vector<VuOp>(routine.size(), VuOp{0, 0}));
+	upload(kCopy + kSub, std::vector<VuOp>(3, VuOp{0, 0}));
+	upload(kSub, sub(0xAA));
+	run(0, kSub);
+	EXPECT_EQ(vuRegs[1].VI[vi::vi9].UL & 0xFFFFu, 0xAAu);
+	EXPECT_EQ(programs(), 4u) << "image A's program was tied to image B";
+}
+
 } // namespace recompiler_tests
 
 #endif // arm64

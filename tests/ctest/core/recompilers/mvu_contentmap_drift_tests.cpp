@@ -41,6 +41,7 @@
 
 #include "VU.h"
 #include "VUmicro.h"
+#include "arm64/vuaot/VuAotLive.h"
 
 #include <gtest/gtest.h>
 #include <cstring>
@@ -159,6 +160,94 @@ TEST(MvuContentMapDrift, DriftedProgramMustNotBeServedByAnchorHash)
 		<< "drifted program served by its stale anchor hash: the contentMap "
 		   "hit bypassed the range-compare and executed code compiled from "
 		   "image B against live image A";
+}
+
+namespace {
+
+// The routine at pc 0 is resident; the tail is what the game swaps.
+void LoadResident(VuTestHarness& h)
+{
+	h.LoadProgram({
+		LowerOnly(VIADDIU_L(vi::vi1, vi::vi0, 0x77)),
+		EBit(LowerOnly(VIADDIU_L(vi::vi2, vi::vi0, 0x11))),
+	});
+	h.Run();
+}
+
+void UploadTail(u32 vi2_imm)
+{
+	WriteTail(vi2_imm);
+	CpuMicroVU1.Clear(kTail, 0x10);
+}
+
+u32 Dispatch(u32 start_pc_bytes, u32 tpc_bytes)
+{
+	SeedVu1Dispatch(start_pc_bytes, tpc_bytes / 8);
+	CpuMicroVU1.Execute(kBigBudget);
+	EXPECT_FALSE(Vu1Busy());
+	return vuRegs[1].VI[vi::vi2].UL & 0xFFFFu;
+}
+
+} // namespace
+
+// A game keeps one routine resident and swaps the code after it between two
+// images. The resident routine alone matches both, so its program can take in
+// the tail of the image it was not created for, and its own image then gets a
+// new program. That must not go on every time round.
+TEST(MvuContentMapDrift, SwappedImagesDoNotKeepMakingPrograms)
+{
+	VuTestHarness h(1);
+	LoadResident(h);
+
+	u64 settled = 0;
+	for (u32 round = 0; round < 12; round++)
+	{
+		UploadTail(0xAA);
+		ASSERT_EQ(Dispatch(0, 0), 0x11u) << "round " << round;
+		UploadTail(0xBB);
+		ASSERT_EQ(Dispatch(0, kTail), 0xBBu) << "round " << round;
+		const u64 programs = mvu_test_hooks::GetProgramMemory(1).programs;
+		if (round == 2)
+			settled = programs;
+		else if (round > 2)
+			ASSERT_EQ(programs, settled) << "round " << round << " made another program for an image seen before";
+	}
+}
+
+// The same, where the image in micro memory has a program that was only ever
+// entered elsewhere: the entry goes to that one.
+TEST(MvuContentMapDrift, KnownCodeGoesIntoTheProgramOfItsImage)
+{
+	VuTestHarness h(1);
+	LoadResident(h);
+	constexpr u32 kOther = 0x40; // resident as well, entered by itself
+	WritePairToMicro(kOther + 0x00, EBit(LowerOnly(VIADDIU_L(vi::vi2, vi::vi0, 0x22))));
+	WritePairToMicro(kOther + 0x08, LowerOnly(0));
+	CpuMicroVU1.Clear(kOther, 0x10);
+	const auto programs = [] { return mvu_test_hooks::GetProgramMemory(1).programs; };
+
+	// Image A loses its first program to image B's tail and gets a second.
+	UploadTail(0xAA);
+	ASSERT_EQ(Dispatch(0, 0), 0x11u);
+	UploadTail(0xBB);
+	ASSERT_EQ(Dispatch(0, kTail), 0xBBu);
+	UploadTail(0xAA);
+	ASSERT_EQ(Dispatch(0, 0), 0x11u);
+	ASSERT_EQ(programs(), 2u);
+
+	// Image C's program, with its tail, entered at other addresses.
+	UploadTail(0xCC);
+	ASSERT_EQ(Dispatch(kOther, kOther), 0x22u);
+	ASSERT_EQ(Dispatch(kTail, kTail), 0xCCu);
+	ASSERT_EQ(programs(), 3u);
+
+	// Image A's program is in the slot and matches; the tail is image C's.
+	ASSERT_TRUE(mvu_test_hooks::QuickSlotOccupied(1, 0));
+	ASSERT_EQ(Dispatch(0, kTail), 0xCCu);
+
+	UploadTail(0xAA);
+	ASSERT_EQ(Dispatch(kOther, kOther), 0x22u);
+	EXPECT_EQ(programs(), 3u) << "image A's second program took in image C's tail, and image A got a third";
 }
 
 } // namespace recompiler_tests

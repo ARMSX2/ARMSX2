@@ -255,10 +255,9 @@ enum mVUchunkMiss : int
 	mVUchunkMissNoRoom,
 };
 
-// Whether `b` is the code for micro memory as it is at `rootPC`.
-static bool mVUchunkBodyMatches(microVU& mVU, const mVUChunkBody& b, u32 rootPC, int& miss)
+// Whether `b` is the code for `mem`, an image of micro memory, at `rootPC`.
+static bool mVUchunkBodyMatches(microVU& mVU, const mVUChunkBody& b, u32 rootPC, int& miss, const u32* mem)
 {
-	const u32* const mem = reinterpret_cast<const u32*>(mVU.regs().Micro);
 	const s32 rootWord = static_cast<s32>(rootPC / 4);
 	const s32 words = static_cast<s32>(mVU.microMemSize / 4);
 	if (rootWord + b.lo < 0 || rootWord + b.hi >= words)
@@ -429,12 +428,13 @@ static void* mVUchunkInstall(microVU& mVU, mVUChunkBody& b, u32 rootPC, int& mis
 // only when no other matches.
 static mVUChunkBody* mVUchunkTieredFor(microVU& mVU, mVUChunkHead& head, u32 rootPC)
 {
+	const u32* const mem = reinterpret_cast<const u32*>(mVU.regs().Micro);
 	mVUChunkBody* declined = nullptr;
 	for (size_t n = head.tiered.size(); n-- > 0;)
 	{
 		mVUChunkBody& b = *head.tiered[n];
 		int miss = 0;
-		if (!mVUchunkBodyMatches(mVU, b, rootPC, miss))
+		if (!mVUchunkBodyMatches(mVU, b, rootPC, miss, mem))
 			continue;
 		if (b.declined)
 		{
@@ -482,6 +482,36 @@ static void* mVUchunkReAimCopy(microVU& mVU, mVUChunkHead& head, microBlock* roo
 	mVUchunkMarkRoot(root, &head, mVUtierBody + b->id);
 	s_mVUchunkStats.tieredReAimed++;
 	return entry;
+}
+
+// Whether the code the store has for an entry at `rootPC` with the entry state
+// `state` is right for `prog`'s own image as well as for micro memory. Every
+// plain body that matches micro memory has to be: which of them gets installed
+// is known only at the install (mVUchunkLookup). False if the store has none.
+// `haveBlock`: the program has the block, and only a tiered body would be placed
+// over it.
+static bool mVUchunkFitsImage(microVU& mVU, const microProgram& prog, u32 rootPC, const microRegInfo& state, bool haveBlock)
+{
+	int miss = 0;
+	mVUChunkHead* const head = mVUchunkFindHead(mVU, rootPC, state, false);
+	const mVUChunkBody* const tiered = head ? mVUchunkTieredFor(mVU, *head, rootPC) : nullptr;
+	if (tiered && !tiered->declined)
+		return mVUchunkBodyMatches(mVU, *tiered, rootPC, miss, prog.data);
+	if (haveBlock)
+		return true;
+	bool fits = false;
+	if (head)
+	{
+		for (const auto& body : head->plain)
+		{
+			if (!mVUchunkBodyMatches(mVU, *body, rootPC, miss, reinterpret_cast<const u32*>(mVU.regs().Micro)))
+				continue;
+			if (!mVUchunkBodyMatches(mVU, *body, rootPC, miss, prog.data))
+				return false;
+			fits = true;
+		}
+	}
+	return fits;
 }
 
 // An outermost VU1 compile was asked for `rootPC` with the entry state at
@@ -535,7 +565,7 @@ static void* mVUchunkLookup(microVU& mVU, u32 rootPC, uptr pState)
 		for (size_t n = 0; n < head->plain.size(); n++)
 		{
 			mVUChunkBody& body = *head->plain[n];
-			if (!mVUchunkBodyMatches(mVU, body, rootPC, miss))
+			if (!mVUchunkBodyMatches(mVU, body, rootPC, miss, reinterpret_cast<const u32*>(mVU.regs().Micro)))
 				continue;
 			if (void* const rootEntry = mVUchunkInstall(mVU, body, rootPC, miss))
 			{

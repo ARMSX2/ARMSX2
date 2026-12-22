@@ -518,6 +518,9 @@ struct microKeptBits
 static_assert(sizeof(microJumpCache) * (mProgSize / 2) == mVUJumpTable::kBytes, "mVUJumpTable::kBytes follows the jump cache");
 struct microProgram
 {
+	// Micro memory as it was when the program was created. Code compiled later
+	// from other bytes puts those in (mVUcacheProg). Over `ranges` it is what
+	// the program was compiled from.
 	u32                data [mProgSize];
 	microBlockManager* block[mProgSize / 2];
 	std::deque<microRange>* ranges;
@@ -532,12 +535,10 @@ struct microProgram
 	// don't shift identity (contentMap relies on a stable key).
 	XXH128_hash_t contentHash;
 	bool          contentHashValid;
-
-	// mVU.microMemWriteGen at the moment contentHash was anchored (create /
-	// hydrate). While equal, no micro-mem write has happened since anchoring,
-	// so the live image still matches the hash and the drift check in
-	// mVUcacheProg can be skipped.
-	u64           writeGenAtAnchor;
+	// The image had a program before, which took in another image's code
+	// (microVU::mvuLostImages). This one leaves such code to a program it suits
+	// better, if there is one: see mVUprogForEntry.
+	bool          keepsImage;
 
 	// Count of mVU.prog.prog[] deque slots holding a (non-owning) pointer
 	// to this microProgram. Bumped on each push_front, decremented at eviction.
@@ -996,11 +997,8 @@ struct microVU
 	// microVU for the same memset reason as the map above.
 	std::vector<microProgram*> mvuOrphanedProgs;
 
-	// Monotonic count of micro-memory writes (mVUclear calls). Compared
-	// against microProgram::writeGenAtAnchor so mVUcacheProg only pays the
-	// whole-image drift hash when a write can actually have occurred since
-	// the program's identity was anchored.
-	u64 microMemWriteGen;
+	// The images those programs were created for.
+	std::unordered_set<XXH128_hash_t, MvuContentHashHash, MvuContentHashEq> mvuLostImages;
 
 	microProgManager               prog;
 	microProfiler                  profiler;
@@ -1432,6 +1430,8 @@ extern void* mVUlookupProg_VU1(u32 startPC, u32 cycles);
 //     Called at init and at every reset, before the dispatchers are emitted.
 //   - mVUlookupProgTier_VU1: mVUlookupProg_VU1 plus the run counter; the
 //     dispatcher calls it instead when the tier is on.
+//   - mVUvuAotUpToDate: whether the tier has nothing newer to place for a block
+//     it is about to enter. True with the tier off.
 //   - mVUvuAotAfterSearch: the slow path's chance to tier a routine up, and
 //     to move the copy it entered onto a tiered body.
 //   - mVUvuAotAfterJump: the same for a JR/JALR the jump cache did not know.
@@ -1444,6 +1444,7 @@ extern bool  mVUvuAotEnabled();
 extern bool  mVUvuAotVU0WindowHook();
 extern bool  mVUvuAotPending();
 extern void* mVUlookupProgTier_VU1(u32 startPC, u32 cycles);
+extern bool  mVUvuAotUpToDate(const microBlock& block);
 extern void* mVUvuAotAfterSearch(microVU& mVU, u32 startPC, uptr pState, void* result);
 extern void* mVUvuAotAfterJump(microVU& mVU, u32 startPC, uptr pState, void* result);
 extern void  mVUvuAotLiveHooks(microVU& mVU, vuaot::VuAotRegionHook& region, void*& regionUser);
@@ -1475,8 +1476,8 @@ extern void  mVUvuAotCompileEnd(microVU& mVU);
 // Content-hash plumbing (xxhash3-128 program identity).
 //   - mVUbuildOptionsSentinel populates mVU.optionsSentinel from the current
 //     codegen-affecting config snapshot. Call at init / reset.
-//   - mVUcomputeProgramHash returns the 128-bit content hash for a freshly
-//     cached program image. Called from mVUcacheProg.
+//   - mVUcomputeProgramHash returns the 128-bit content hash of all of micro
+//     memory as it is now.
 extern void          mVUbuildOptionsSentinel(microVU& mVU);
 extern XXH128_hash_t mVUcomputeProgramHash(microVU& mVU);
 
