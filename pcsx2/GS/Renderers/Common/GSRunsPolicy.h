@@ -42,7 +42,7 @@ namespace GSRunsPolicy
 	enum class Refusal : u8
 	{
 		None,
-		Road,  ///< the driver's wide lines, or no colour target
+		Road,  ///< no colour target
 		Topo,  ///< not an indexed triangle list in ST coordinates
 		PS,    ///< a pixel-shader state outside the run program's set
 		Blend, ///< a blend that none of the ways reproduces
@@ -353,7 +353,7 @@ namespace GSRunsPolicy
 	{
 		Draw d;
 		const GSHWDrawConfig::PSSelector& ps = config.ps;
-		if (config.line_expand || !config.rt)
+		if (!config.rt)
 		{
 			d.why = Refusal::Road;
 			return d;
