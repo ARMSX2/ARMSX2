@@ -2671,8 +2671,8 @@ void GSRunner::DumpStats()
 			hc.peak_bytes / 1048576.0, hc.peak_entries, hc.frames ? hc.sum_bytes / 1048576.0 / hc.frames : 0.0, hc.frames,
 			hc.peak_total_bytes / 1048576.0, lim.max_entries, lim.floor_entries, lim.max_bytes >> 20));
 	}
-	// The per-block hash cache: the paletted levels keyed through it, their blocks, and the blocks that had to be
-	// hashed (a mark since the last lookup). A block is 256 bytes.
+	// The per-block hash cache: the levels keyed through it, of any format, their blocks, and the blocks that had to be
+	// hashed (a mark since the last lookup, or a format that shares its words with other data). A block is 256 bytes.
 	{
 		const GSTextureCache::BlockHashStats block_hashes = GSTextureCache::GetBlockHashStats();
 		const double frames = static_cast<double>(std::max<u64>(s_total_drawn_frames, 1));

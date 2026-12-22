@@ -216,7 +216,7 @@ public:
 	{
 		u64 levels = 0; ///< Texture levels keyed through the cache.
 		u64 blocks = 0; ///< Blocks of those levels.
-		u64 rehashed = 0; ///< Of those, how many had to be hashed (their hash-dirty bit was set), or were masked H-format blocks.
+		u64 rehashed = 0; ///< Of those, how many had to be hashed: their hash-dirty bit was set, or the format is an H or 24-bit one.
 	};
 
 	/// What -verify-block-hash found. Totals over every cache of the process.
