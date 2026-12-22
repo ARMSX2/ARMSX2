@@ -223,8 +223,8 @@ private:
 	void MaterialiseHeldUnderCopy();
 	bool (*SwPrimRender)(GSRendererHW&, bool invalidate_tc, bool add_ee_transfer);
 	/// The palette block copy of a draw that continues a copy run, and what SwPrimRender() does after it; false,
-	/// with nothing written, where Run() would not have taken it. With `effects` false, local memory only.
-	bool (*CopyRunCopy)(GSRendererHW&, const GSVector4i& bbox, bool effects);
+	/// with nothing written, where Run() would not have taken it.
+	bool (*CopyRunCopy)(GSRendererHW&, const GSVector4i& bbox);
 
 	bool SnapSpriteEdgesToPixelGrid();
 

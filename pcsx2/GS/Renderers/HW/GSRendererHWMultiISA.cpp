@@ -21,7 +21,7 @@ class CURRENT_ISA::GSRendererHWFunctions
 {
 public:
 	static bool SwPrimRender(GSRendererHW& hw, bool invalidate_tc, bool add_ee_transfer);
-	static bool CopyRunCopy(GSRendererHW& hw, const GSVector4i& bbox, bool effects);
+	static bool CopyRunCopy(GSRendererHW& hw, const GSVector4i& bbox);
 	static void AfterSwPrimRender(GSRendererHW& hw, const GSVector4i& bbox, bool invalidate_tc, bool add_ee_transfer);
 
 	static void Populate(GSRendererHW& renderer)
@@ -39,7 +39,7 @@ class CURRENT_ISA::GSSwPrimRenderFunctions
 {
 public:
 	static bool Run(GSRenderer& renderer, GSSwPrimRenderState& sw, const GSVector4i& bbox);
-	static bool ContinuePaletteBlocks(GSRenderer& hw, GSSwPrimRenderState& sw, const GSVector4i& bbox, bool effects);
+	static bool ContinuePaletteBlocks(GSRenderer& hw, GSSwPrimRenderState& sw, const GSVector4i& bbox);
 
 private:
 	static void PrepareTexture(GSRenderer& hw, GSSwPrimRenderState& sw, GSRasterizerData& data);
@@ -122,12 +122,12 @@ bool GSRendererHWFunctions::SwPrimRender(GSRendererHW& hw, bool invalidate_tc, b
 static GSRasterizerData s_run_data;
 static const GSSwPrimRenderState* s_run_owner = nullptr;
 
-bool GSRendererHWFunctions::CopyRunCopy(GSRendererHW& hw, const GSVector4i& bbox, bool effects)
+bool GSRendererHWFunctions::CopyRunCopy(GSRendererHW& hw, const GSVector4i& bbox)
 {
-	if (!GSSwPrimRenderFunctions::ContinuePaletteBlocks(hw, hw.m_sw_prim, bbox, effects))
+	if (!GSSwPrimRenderFunctions::ContinuePaletteBlocks(hw, hw.m_sw_prim, bbox))
 		return false;
-	if (effects)
-		AfterSwPrimRender(hw, bbox, true, true);
+
+	AfterSwPrimRender(hw, bbox, true, true);
 	return true;
 }
 
@@ -756,9 +756,8 @@ bool GSSwPrimRenderFunctions::Run(GSRenderer& hw, GSSwPrimRenderState& sw, const
 // the registers of the copy that armed the run except the texture address, the palette offset and the palette
 // load, so Run()'s selector is that copy's except for the bits the vertices set, which are set again here as
 // Run() sets them. The palette is read for this draw's TEX0, the vertices converted, and the copy refused (writing
-// nothing, so that the caller can give the draw to Draw()) wherever Run() would not have taken it. With `effects`
-// false only local memory is written: no page marks and no counts (the copy-run check mode).
-bool GSSwPrimRenderFunctions::ContinuePaletteBlocks(GSRenderer& hw, GSSwPrimRenderState& sw, const GSVector4i& bbox, bool effects)
+// nothing, so that the caller can give the draw to Draw()) wherever Run() would not have taken it.
+bool GSSwPrimRenderFunctions::ContinuePaletteBlocks(GSRenderer& hw, GSSwPrimRenderState& sw, const GSVector4i& bbox)
 {
 	if (s_run_owner != &sw)
 		return false;
@@ -816,14 +815,11 @@ bool GSSwPrimRenderFunctions::ContinuePaletteBlocks(GSRenderer& hw, GSSwPrimRend
 	if (sw.palette_blocks.empty())
 		hw.CalculatePrimitiveCoversWithoutGaps();
 
-	if (effects)
-	{
-		g_perfmon.Put(GSPerfMon::SwPaletteBlockCopies, 1);
-		MarkDrawWritten(hw.m_mem, context, bbox, false);
-		sw.last_draw_copied = true;
-		sw.last_draw_block_copy = true;
-		sw.last_draw_palette_block_copy = true;
-	}
+	g_perfmon.Put(GSPerfMon::SwPaletteBlockCopies, 1);
+	MarkDrawWritten(hw.m_mem, context, bbox, false);
+	sw.last_draw_copied = true;
+	sw.last_draw_block_copy = true;
+	sw.last_draw_palette_block_copy = true;
 	return true;
 }
 

@@ -129,7 +129,7 @@ bool GSRendererHW::FrameMayReachTarget(const GSVector4i& bbox) const
 bool GSRendererHW::ContinueCopyRun()
 {
 	GSVector4i bbox;
-	if (!PrepareCopyRunCopy(bbox) || !CopyRunCopy(*this, bbox, true))
+	if (!PrepareCopyRunCopy(bbox) || !CopyRunCopy(*this, bbox))
 		return false;
 	FinishCopyRunCopy(bbox);
 	return true;
