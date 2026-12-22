@@ -1212,7 +1212,7 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  -debugdevice: Enable the graphics API debug device (Vulkan validation layers / GL debug output). "
 						 "Slow; for diagnosing API misuse, not for measurement.\n");
 	std::fprintf(stderr, "  -perf: Enable frame timing performance stats. The replay runs without the frame limiter "
-						 "with or without this flag.\n");
+						 "with or without this flag, except with -vsync, where only this flag takes the limiter off.\n");
 	std::fprintf(stderr, "  -drawlog <path.csv>: Record a per-draw ledger (PS2 register state + backend draw config).\n");
 	std::fprintf(stderr, "  -gspin <cpu[,cpu...]>: Pin the GS thread to these CPUs, e.g. '-gspin 4' or '-gspin 0,1,2,3'. "
 						 "On a big.LITTLE device an unpinned GS thread migrates between core types mid-run, which moves "
@@ -1262,7 +1262,8 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  -stats-json <path>: Write per-frame and run-summary statistics as JSON. Combine with -perf "
 						 "for frame/GPU timing.\n");
 	std::fprintf(stderr, "  -set <Section/Key>=<value>: Override any setting, e.g. -set EmuCore/GS/AccurateBlendingUnit=3. "
-						 "Repeatable.\n");
+						 "Repeatable. A target speed (Framerate/NominalScalar) has no effect on a replay that runs "
+						 "without the frame limiter (see -perf).\n");
 	std::fprintf(stderr, "  -vsync: Force vsync on (FIFO present mode). Workaround for libmali Wayland WSI which "
 						 "advertises MAILBOX support but errors VK_ERROR_INITIALIZATION_FAILED on swapchain create. "
 						 "The replay is then held to 60 frames a second, unless -perf is given.\n");
