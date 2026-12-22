@@ -354,38 +354,22 @@ namespace GSDrawRows
 		u32 m_mask = 0;
 	};
 
-	/// The table's counters, read by the tests. Most are counted only while s_stats is set.
+	/// The table's counters, read by the tests.
 	struct Stats
 	{
-		u64 draws = 0; ///< DrawPrims calls that reached the derivation
-		u64 eligible = 0; ///< draws whose registers and device allow an entry
-		u64 hits = 0;
-		u64 misses = 0;
-		u64 not_rowable = 0; ///< took an entry marked NOT_ROWABLE, or a fact that always derives
-		u64 check_mismatches = 0;
-		u64 ineligible[5] = {}; ///< no target, a shuffle, DATE, AA1, other
+		u64 hits = 0; ///< draws that took an entry, or in check mode were compared with one (see s_stats)
+		u64 check_mismatches = 0; ///< check mode: draws whose entry was not what they derived
 		u64 prep_mismatches = 0; ///< the frame-mask stage disagreed with what the alpha range was given ahead of it
-		u64 pushed = 0; ///< draws keyed with a half-pixel mode-5 vertex push
-		u64 hpo_keyed = 0; ///< draws keyed with a half-pixel texture-offset answer
-		u64 rows = 0; ///< draws that skipped the target search (or would have, in check mode)
+		u64 rows = 0; ///< draws that skipped the target search, or in check mode would have (only while s_stats is set)
 		u64 row_checked = 0; ///< check mode: rows whose full path was compared
 		u64 row_mismatches = 0; ///< check mode: rows where the full path changed what the row skips
-		/// Check mode, each counted on its own (a row can count in several): rows the full path would have treated
-		/// otherwise, by what the row skipped.
-		u64 row_depth_rewrite = 0; ///< the depth test rewritten to ALWAYS, or the depth target dropped
-		u64 row_lookup = 0; ///< a target's 32-bit flag, used flag or readback counter, which the lookup writes
-		u64 row_height_cache = 0; ///< the frame's entry in the target height cache added, grown, aged or moved
-		u64 row_scratch = 0; ///< the colour target's deferred-scratch flag or scratch copy streak cleared
-		u64 row_sprite_merge = 0; ///< full-cover sprites merged into one
-		u64 row_freed_target = 0; ///< the run named a target the texture cache no longer holds
-		u64 entries_value_care = 0; ///< entries whose derivation read an alpha bound's value
-		u64 entries_raw_alpha = 0; ///< of those, entries whose derivation read the draw's range bypassing AlphaBound
+		u64 row_freed_target = 0; ///< check mode: the run named a target the texture cache no longer holds
 		u32 reg_states = 0; ///< register states in the table after the last miss
-		u32 entries = 0; ///< entries in the table after the last miss
-		u64 flushes = 0;
 	};
 
 	extern Mode s_mode;
+	/// Set by the tests: counts `rows`, and sends every hit through DrawStateSlow, which counts it. Without it DrawState
+	/// takes most hits itself, uncounted.
 	extern bool s_stats;
 	extern Stats stats;
 

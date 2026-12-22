@@ -6090,12 +6090,7 @@ void GSRendererHW::Draw()
 	if (row && GSDrawRows::s_stats) [[unlikely]]
 		GSDrawRows::stats.rows++;
 	if (row_check) [[unlikely]]
-	{
 		TakeRowWitness(row_witness);
-		row_witness.no_ds = no_ds;
-		row_witness.depth_rewrite = !no_ds && m_row_run.ds && DepthTestAlwaysPasses(m_row_run.ds, zm);
-		row_witness.sprite_merge = MergesFullCoverSprites();
-	}
 	if (row_skip)
 	{
 		rt = no_rt ? nullptr : m_row_run.rt;
@@ -6720,24 +6715,6 @@ void GSRendererHW::Draw()
 			RowMismatch("size update or double buffering");
 		else if (!after.height.eq(row_witness.height))
 			RowMismatch("target height cache");
-
-		// Each thing the row skips, counted on its own.
-		GIFRegTEST test_before;
-		test_before.U64 = row_witness.test;
-		if (row_witness.depth_rewrite || (m_cached_ctx.TEST.ZTST == ZTST_ALWAYS && test_before.ZTST != ZTST_ALWAYS) ||
-			no_ds != row_witness.no_ds)
-			GSDrawRows::stats.row_depth_rewrite++;
-		const auto lookup_wrote = [](const RowWitness::Tgt& a, const RowWitness::Tgt& b) {
-			return a.fmt32 != b.fmt32 || a.used != b.used || a.readbacks != b.readbacks;
-		};
-		if (lookup_wrote(after.rt, row_witness.rt) || lookup_wrote(after.ds, row_witness.ds))
-			GSDrawRows::stats.row_lookup++;
-		if (!after.height.eq(row_witness.height))
-			GSDrawRows::stats.row_height_cache++;
-		if (after.rt.from_scratch != row_witness.rt.from_scratch || after.rt.scratch_streak != row_witness.rt.scratch_streak)
-			GSDrawRows::stats.row_scratch++;
-		if (row_witness.sprite_merge || (after.indices == 2 && row_witness.indices > 2))
-			GSDrawRows::stats.row_sprite_merge++;
 	}
 
 	bool skip_draw = false;
@@ -12845,8 +12822,6 @@ bool GSRendererHW::FillStateKeys(GSDrawRows::RegKey& r, GSDrawRows::VarKey& k, c
 				const u32 push_x = GSDrawRows::NativeSpritePush(v[0].XYZ.X, v[1].XYZ.X, m_context->XYOFFSET.OFX);
 				const u32 push_y = GSDrawRows::NativeSpritePush(v[0].XYZ.Y, v[1].XYZ.Y, m_context->XYOFFSET.OFY);
 				f |= (static_cast<u64>(push_x) << 34) | (static_cast<u64>(push_y) << 39);
-				if ((push_x | push_y) && (GSDrawRows::s_stats || GSDrawRows::s_mode != GSDrawRows::Mode::On)) [[unlikely]]
-					GSDrawRows::stats.pushed++;
 			}
 			if (tex && tex->m_target && tex->m_scale > 1.0f)
 			{
@@ -12859,8 +12834,6 @@ bool GSRendererHW::FillStateKeys(GSDrawRows::RegKey& r, GSDrawRows::VarKey& k, c
 						const int x1_frac = (v[1].XYZ.X - m_context->XYOFFSET.OFX) & 0xf;
 						const int y1_frac = (v[1].XYZ.Y - m_context->XYOFFSET.OFY) & 0xf;
 						f |= b(true, 44) | b(!(x1_frac & 8), 45) | b(!(y1_frac & 8), 46);
-						if (GSDrawRows::s_stats || GSDrawRows::s_mode != GSDrawRows::Mode::On) [[unlikely]]
-							GSDrawRows::stats.hpo_keyed++;
 					}
 					else if (m_vt.m_eq.q)
 					{
@@ -12875,8 +12848,6 @@ bool GSRendererHW::FillStateKeys(GSDrawRows::RegKey& r, GSDrawRows::VarKey& k, c
 			if (PRIM->FST)
 			{
 				f |= b(m_vt.IsRealLinear(), 47) | b(v[0].U == 8, 48) | b(v[0].U == 16, 49) | b(m_vt.m_min.p.x == -0.5f, 50);
-				if (GSDrawRows::s_stats || GSDrawRows::s_mode != GSDrawRows::Mode::On) [[unlikely]]
-					GSDrawRows::stats.hpo_keyed++;
 			}
 			else if (m_vt.m_eq.q)
 			{
@@ -13117,14 +13088,11 @@ bool GSRendererHW::DrawStateSlow(GSTextureCache::Target* rt, GSTextureCache::Tar
 	bool keyed, DerivedDraw& out)
 {
 	using namespace GSDrawRows;
-	const Mode mode = s_mode;
-	stats.draws++;
-	stats.eligible++;
 
 	u16 ri = keyed ? m_states.FindReg(reg) : StateTable::NONE;
 	u16 ei = (ri != StateTable::NONE) ? m_states.FindVariant(ri, var) : StateTable::NONE;
 	const bool rowable = ei != StateTable::NONE && !(m_states.Body(ei).flags & StateBody::NOT_ROWABLE);
-	if (rowable && mode == Mode::On)
+	if (rowable && s_mode == Mode::On)
 	{
 		stats.hits++;
 		const StateBody& body = m_states.Body(ei);
@@ -13158,10 +13126,7 @@ bool GSRendererHW::DrawStateSlow(GSTextureCache::Target* rt, GSTextureCache::Tar
 	CaptureDrawState(fresh, rt, ok, prev_cb);
 
 	if (!keyed || (ei != StateTable::NONE && !rowable))
-	{
-		stats.not_rowable++;
 		return ok;
-	}
 
 	if (ei != StateTable::NONE)
 	{
@@ -13213,7 +13178,6 @@ bool GSRendererHW::DrawStateSlow(GSTextureCache::Target* rt, GSTextureCache::Tar
 		return ok;
 	}
 
-	stats.misses++;
 	if (ri == StateTable::NONE)
 	{
 		ri = m_states.InsertReg(reg);
@@ -13232,8 +13196,6 @@ bool GSRendererHW::DrawStateSlow(GSTextureCache::Target* rt, GSTextureCache::Tar
 		ri = m_states.InsertReg(reg);
 		ei = m_states.InsertVariant(ri, var, care);
 	}
-	stats.entries_raw_alpha += m_alpha_read_raw;
-	stats.entries_value_care += care != 0;
 	stats.reg_states = m_states.RegCount();
 	GSDrawRows::CopyBlock<sizeof(StateBody)>(&m_states.Body(ei), &fresh);
 	return ok;
@@ -13601,11 +13563,6 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 	}
 	else
 	{
-		if (GSDrawRows::s_stats) [[unlikely]]
-		{
-			GSDrawRows::stats.draws++;
-			GSDrawRows::stats.ineligible[!rt ? 0 : (m_channel_shuffle || m_texture_shuffle) ? 1 : date_options.enabled ? 2 : PRIM->AA1 ? 3 : 4]++;
-		}
 		BeginDrawState(rt, ds);
 		derived_ok = DeriveDrawState(rt, ds, tex, tmm, date_options, rtscale, rtsize, rt_unscaled_size, nullptr, derived);
 	}

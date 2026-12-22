@@ -297,9 +297,6 @@ private:
 		const void* front_rt;
 		const void* front_ds;
 		GSVector4i height; ///< the frame's entry in the target height cache (GSTextureCache::PeekTargetHeight)
-		bool no_ds;
-		bool depth_rewrite; ///< the search would rewrite the depth test against the run's depth target
-		bool sprite_merge; ///< the upkeep would merge the draw's sprites
 	};
 	/// Whether this draw continues the open row run. Read before the target search.
 	bool RowContinues(bool run_open, const GSTextureCache::Source* src, bool no_rt, bool no_ds, bool possible_shuffle,
