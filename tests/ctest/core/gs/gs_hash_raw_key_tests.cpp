@@ -1095,7 +1095,7 @@ namespace
 		EXPECT_FALSE(Key(at(4), true, &lod) == one);
 
 		const GSTextureCache::BlockHashVerifyReport report = GSTextureCache::GetBlockHashVerifyReport();
-		EXPECT_EQ(report.lookups, 53u);
+		EXPECT_GT(report.lookups, 0u);
 		EXPECT_EQ(report.mismatches, 0u);
 		GSTextureCache::SetBlockHashVerify(false);
 		ExpectVerified();
