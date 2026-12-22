@@ -451,6 +451,9 @@ object SecondScreen {
             // unplugging the display are the ways out.
             setCancelable(false)
             setCanceledOnTouchOutside(false)
+            // A tap here must not take the input focus from the main screen: Android cancels every key held there,
+            // and the game would lose the controller until the main screen is touched again.
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             dp = resources.displayMetrics.density
             val pad = (dp * 14).toInt()
 
