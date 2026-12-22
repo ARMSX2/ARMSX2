@@ -8,8 +8,6 @@
 
 #include <cmath>
 
-static bool s_nativeres;
-
 // Per-game state for GSC hacks — reset on game change via ResetState().
 static bool s_irem_first_shuffle = false;
 static u32 s_burnout_state = 0;
@@ -345,7 +343,7 @@ bool GSHwHack::GSC_NamcoGames(GSRendererHW& r, int& skip)
 {
 	if (skip == 0)
 	{
-		if (!s_nativeres && r.PRIM->PRIM == GS_SPRITE && RTME && RTEX0.TFX == 1 && RFPSM == RTPSM && RTPSM == PSMCT32 && RFBMSK == 0xFF000000 && r.m_index->tail > 2)
+		if (!r.m_nativeres && r.PRIM->PRIM == GS_SPRITE && RTME && RTEX0.TFX == 1 && RFPSM == RTPSM && RTPSM == PSMCT32 && RFBMSK == 0xFF000000 && r.m_index->tail > 2)
 		{
 			GSVertex* v = &r.m_vertex->buff[0];
 			// Don't enable hack on native res.
@@ -1541,7 +1539,6 @@ void GSRendererHW::UpdateRenderFixes()
 	GSRenderer::UpdateRenderFixes();
 
 	m_nativeres = (GSConfig.UpscaleMultiplier == 1.0f);
-	s_nativeres = m_nativeres;
 	SetCullGrid(EngineCullGrid());
 
 	m_gsc = nullptr;
