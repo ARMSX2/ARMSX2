@@ -623,14 +623,11 @@ static __fi void armLd1rVU0(const vixl::aarch64::VRegister& vt, const void* fiel
 	armAsm->Ld1r(vt, vixl::aarch64::MemOperand(RSCRATCHADDR));
 }
 
-extern u32 maxrecmem;
-
 void cop2DynGenModelStubs();
 void fpuDynGenModelStubs();
 
 extern u32 pc;             // recompiler pc
 extern int g_branch;       // set for branch
-extern u32 target;         // branch target
 extern u32 s_nBlockCycles; // cycles of current block recompiling
 // A branch emitter that restored s_nBlockCycles to its fork point by hand (a
 // swapped delay slot has no LoadBranchState) lets the second arm charge its
@@ -653,25 +650,9 @@ void recEeIssueForkRestored();
 		recCall(Interp::f); \
 	}
 
-#define REC_FUNC_DEL(f, delreg) \
-	void rec##f() \
-	{ \
-		if ((delreg) > 0) \
-			_deleteEEreg(delreg, 1); \
-		recCall(Interp::f); \
-	}
-
 #define REC_SYS(f) \
 	void rec##f() \
 	{ \
-		recBranchCall(Interp::f); \
-	}
-
-#define REC_SYS_DEL(f, delreg) \
-	void rec##f() \
-	{ \
-		if ((delreg) > 0) \
-			_deleteEEreg(delreg, 1); \
 		recBranchCall(Interp::f); \
 	}
 
@@ -775,11 +756,8 @@ enum class EeChargeForm : u8
 
 u32 scaleblockcycles_clear(EeChargeForm form);
 
-// Cycle-charge accessors, for sizing a cycle-rate transition: the reset cost
-// and the charge-site and block counts the in-place repair works over.
-
-// The most recent EE recompiler reset's own duration, in GetCPUTicks() units.
-u64 recEeGetLastResetTicks();
+// Cycle-charge accessors, for sizing a cycle-rate transition: the charge-site
+// and block counts the in-place repair works over.
 
 // Cycle-charge sites emitted since the last reset, and blocks registered right
 // now. Both are cleared by the reset, so read them before a transition.
@@ -1002,8 +980,6 @@ namespace R5900
 {
 	namespace Dynarec
 	{
-		extern void recDoBranchImm(u32 branchTo, u32* jmpSkip, bool isLikely = false, bool swappedDelaySlot = false);
-
 		namespace OpcodeImpl
 		{
 			bool recShiftPairLead();
@@ -1036,7 +1012,7 @@ alignas(16) extern GPR_reg64 g_cpuConstRegs[32];
 extern u32 g_cpuHasConstReg, g_cpuFlushedConstReg;
 
 // Move guest GPR value to an ARM64 register
-void _eeMoveGPRtoR(const vixl::aarch64::Register& to, int fromgpr, bool allow_preload = true);
+void _eeMoveGPRtoR(const vixl::aarch64::Register& to, int fromgpr);
 // Returns a register currently holding the guest GPR (pin / MODE_READ
 // allocator slot — zero insns) or materializes into `scratch` (const → imm,
 // NEON dual-residence → Fmov, else a memory load). Dirty-safe by construction:
@@ -1062,7 +1038,6 @@ vixl::aarch64::Register _eeGetGPRDestReg(int gpr, const vixl::aarch64::Register&
 void _eeStoreGPRDestReg(int gpr, const vixl::aarch64::Register& src);
 
 void _eeFlushAllDirty();
-void _eeOnWriteReg(int reg, int signext);
 
 // Totally deletes from const, NEON, and GPR entries
 // if flush is 1, also flushes to memory

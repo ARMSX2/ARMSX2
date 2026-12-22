@@ -65,13 +65,11 @@ namespace a64 = vixl::aarch64;
 //  Global State
 // =====================================================================================================
 
-u32 maxrecmem = 0;
 // Longest guest extent, in bytes, of any block compiled since the last reset.
 // Bounds how far back the stale-overlap walk in recRecompile must scan.
 static u32 s_maxBlockBytes = 0;
 u32 pc;
 int g_branch;
-u32 target;
 #ifdef ENABLE_PINE_DEBUGGER
 // Compile-time decisions. A capture starts and ends with a cache reset.
 static bool s_stepping;
@@ -1590,11 +1588,6 @@ void _eeFlushAllDirty()
 	_flushNEONregs();
 }
 
-void _eeOnWriteReg(int reg, int signext)
-{
-	GPR_DEL_CONST(reg);
-}
-
 void _deleteEEreg(int reg, int flush)
 {
 	if (!reg)
@@ -1643,7 +1636,7 @@ void _flushEEreg(int reg, bool clear)
 	_deleteGPRtoArm64GPR(reg, clear ? DELETE_REG_FLUSH_AND_FREE : DELETE_REG_FLUSH);
 }
 
-void _eeMoveGPRtoR(const a64::Register& to, int fromgpr, bool allow_preload)
+void _eeMoveGPRtoR(const a64::Register& to, int fromgpr)
 {
 	if (fromgpr == 0)
 	{
@@ -4549,13 +4542,6 @@ static void recReserve()
 		pxFailRel("Failed to allocate R5900 InstCache array.");
 }
 
-// The rebuild's own measured duration, in GetCPUTicks() units. Published to
-// EECycleRate at the end of every reset, because the caller that most wants it
-// (EECycleRate::ApplyEffective) usually does not get it from timing its own
-// Cpu->Reset() call: recResetEE defers when the EE is mid-execute, so the call
-// returns long before the rebuild happens.
-static u64 s_lastResetRawTicks = 0;
-
 static void recResetRaw()
 {
 	const u64 reset_t0 = GetCPUTicks();
@@ -4712,7 +4698,6 @@ static void recResetRaw()
 	// else prunes the map, and it would otherwise accumulate for the whole VM
 	// session. Mirrors x86 iR5900.cpp.
 	vtlb_ClearLoadStoreInfo();
-	maxrecmem = 0;
 	s_maxBlockBytes = 0;
 
 	memset(manual_page, 0, sizeof(manual_page));
@@ -4723,13 +4708,11 @@ static void recResetRaw()
 
 	g_branch = 0;
 
-	s_lastResetRawTicks = GetCPUTicks() - reset_t0;
-	EECycleRate::NoteEeRebuildCost(s_lastResetRawTicks);
-}
-
-u64 recEeGetLastResetTicks()
-{
-	return s_lastResetRawTicks;
+	// The rebuild times itself, because the caller that most wants the cost
+	// (EECycleRate::ApplyEffective) usually does not get it from timing its own
+	// Cpu->Reset() call: recResetEE defers when the EE is mid-execute, so the
+	// call returns long before the rebuild happens.
+	EECycleRate::NoteEeRebuildCost(GetCPUTicks() - reset_t0);
 }
 
 // =====================================================================================================
@@ -6227,9 +6210,6 @@ StartRecomp:
 	// High-water mark of any compiled block's guest extent, for the
 	// stale-overlap walk's scan-back bound below. Reset with the block array.
 	s_maxBlockBytes = std::max(s_maxBlockBytes, pc - startpc);
-
-	if (!(pc & 0x10000000))
-		maxrecmem = std::max((pc & ~0xa0000000), maxrecmem);
 
 	// Stale-overlap walk + snapshot (x86 iR5900.cpp:2636-2661, GE-18). Walk
 	// OLDER blocks overlapping [startpc, pc) and memcmp each one's recRAMCopy

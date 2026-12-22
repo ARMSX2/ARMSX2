@@ -73,17 +73,6 @@ namespace OpcodeImpl {
 	void recCOP2_VRSQRT();
 	// Clip
 	void recCOP2_VCLIP();
-} // namespace OpcodeImpl
-
-// Branch helper — not implemented on ARM64. Callers (iCOP0/iFPU/COP2 macro
-// paths) drive SaveBranchState/SetBranchImm directly instead. Fail loudly
-// rather than silently no-op if a future port wires this in by mistake.
-void recDoBranchImm(u32 branchTo, u32* jmpSkip, bool isLikely, bool swappedDelaySlot)
-{
-	pxFailRel("recDoBranchImm is not implemented on ARM64");
-}
-
-namespace OpcodeImpl {
 
 namespace Interp = R5900::Interpreter::OpcodeImpl;
 

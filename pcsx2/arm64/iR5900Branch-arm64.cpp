@@ -651,7 +651,7 @@ static void recBranchLink(bool ltz)
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 	const u32 link = pc + 4;
 
-	_eeOnWriteReg(31, 0);
+	GPR_DEL_CONST(31); // before the flush, which would store a value the link replaces
 	_eeFlushAllDirty();
 
 	_deleteEEreg(31, 0);
@@ -702,7 +702,7 @@ static void recBranchLinkLikely(bool ltz)
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 	const u32 link = pc + 4;
 
-	_eeOnWriteReg(31, 0);
+	GPR_DEL_CONST(31); // before the flush, which would store a value the link replaces
 	_eeFlushAllDirty();
 
 	_deleteEEreg(31, 0);
