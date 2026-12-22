@@ -85,7 +85,7 @@ class ArmsxH264Encoder implements VideoEncoder {
   // rather than adding more delay.
   private static final int MAX_FRAMES_IN_CODEC = 6;
   // Frames inside the codec and nothing out for this long: the codec is stuck, and is restarted.
-  // Also the pause in the stream after which nothing is waited for any more.
+  // A pause in the stream longer than this starts that time over.
   private static final long STALL_RESET_MS = 800;
   private static final int FRAME_RATE = 60;
   // Quantizer floors (see format()): key frames, then the rest.
@@ -397,9 +397,11 @@ class ArmsxH264Encoder implements VideoEncoder {
    */
   private VideoCodecStatus restartIfStalled() {
     long now = SystemClock.elapsedRealtime();
-    // After a pause in the stream, what was inside has come out by now or never will.
+    // No frame went in during a pause in the stream, so none was due out: the time starts over. The
+    // builders stay, because a codec can hold the last frame until the next one goes in, and that
+    // frame would otherwise take the next one's builder and leave it none.
     if (now - lastEncodeMs > STALL_RESET_MS) {
-      outputBuilders.clear();
+      lastOutputMs = now;
     }
     lastEncodeMs = now;
 
