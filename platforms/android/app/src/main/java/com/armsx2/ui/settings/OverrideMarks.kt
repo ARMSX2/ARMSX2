@@ -158,7 +158,6 @@ internal class OverrideMarks private constructor(
         val outranked: List<GameDbOverrides.Entry>,
     ) {
         // Only needed when a field has not been looked up yet.
-        private val globalJson: JSONObject by lazy { ConfigStore.loadGlobal().toJson() }
         private val effective: Map<String, String> by lazy { settings.emittedKeys() }
 
         /** The database-contended keys [field] moves, or null if that could not be worked out. */

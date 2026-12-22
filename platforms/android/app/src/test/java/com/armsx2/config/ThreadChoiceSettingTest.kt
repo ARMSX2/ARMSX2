@@ -161,11 +161,33 @@ class ThreadChoiceSettingTest {
         assertEquals("0", resolved.emittedKeys()[vu1Key])
         // The row is marked as the game's own because Auto differs from global's On, even though
         // Auto is the factory default.
-        assertEquals(
-            com.armsx2.ui.settings.OverrideMark.User,
-            com.armsx2.ui.settings.decideMark(
-                gameDbSetsIt = false, overridesDatabase = false, differsFromDefault = false,
-                gameDiffersFromGlobal = storedForGame().has("vu1ThreadChoice"),
+        assertEquals(com.armsx2.ui.settings.OverrideMark.User, vu1RowMark())
+    }
+
+    @Test
+    fun aGameScreenSetBackToGlobalKeepsTheKeyAndLosesTheMark() {
+        ConfigStore.saveGlobal(choices(on, on, on))
+
+        saveOnGameScreen { it.copy(cpu = it.cpu.copy(vu1ThreadChoice = auto)) }
+        saveOnGameScreen { it.copy(cpu = it.cpu.copy(vu1ThreadChoice = on)) }
+
+        assertEquals(on, storedForGame().getInt("vu1ThreadChoice"))
+        assertEquals(com.armsx2.ui.settings.OverrideMark.None, vu1RowMark())
+
+        // Global moves on, the game stays where it was put, and the row says so again.
+        ConfigStore.saveGlobal(choices(auto, on, on))
+        assertEquals(on, ConfigStore.resolveForGame(gameKey).cpu.vu1ThreadChoice)
+        assertEquals(com.armsx2.ui.settings.OverrideMark.User, vu1RowMark())
+    }
+
+    /** The mark on the game's VU1 thread row, from what is stored, as OverrideMarks works it out. */
+    private fun vu1RowMark(): com.armsx2.ui.settings.OverrideMark {
+        val field = "vu1ThreadChoice"
+        return com.armsx2.ui.settings.decideMark(
+            gameDbSetsIt = false, overridesDatabase = false, differsFromDefault = false,
+            gameDiffersFromGlobal = storedForGame().has(field) && valueDiffers(
+                ConfigStore.resolveForGame(gameKey).toJson().opt(field),
+                ConfigStore.loadGlobal().toJson().opt(field),
             ),
         )
     }
