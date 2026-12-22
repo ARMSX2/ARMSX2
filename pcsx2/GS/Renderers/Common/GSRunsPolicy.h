@@ -335,18 +335,26 @@ namespace GSRunsPolicy
 	/// Whether the way's row carries Af.
 	constexpr bool WayReadsAf(u32 way) { return way == 1 || way == 5 || way == 7; }
 
+	/// Whether the draw needs something besides one plain draw: a barrier, a second pass, DATE, colour clip, a copy of a
+	/// target, a read of a target in the pass, rasterization order, an image store.
+	__forceinline_odr bool NeedsMoreThanADraw(const GSHWDrawConfig& config)
+	{
+		return config.stencil_counter.enable || config.destination_alpha != GSHWDrawConfig::DestinationAlphaMode::Off ||
+		       config.date_copy != GSAlphaBitLogicOp::NoDateCopy || config.require_one_barrier ||
+		       config.require_full_barrier || config.blend_multi_pass.enable || config.alpha_second_pass.enable ||
+		       config.colormask.logic_op != GSAlphaBitLogicOp::Off || config.ps.HasColorROV() || config.ps.HasDepthROV() ||
+		       config.ps.colclip_hw || config.colclip_native_scale > 1.0f ||
+		       config.tex_hazard != GSHWDrawConfig::TEX_HAZARD_NONE || config.road.clone_rt || config.road.rt_loop ||
+		       config.road.depth_loop || config.road.depth_read || config.raster_order;
+	}
+
 	/// Whether the draw can join a run, and if so its row's flags and its way. colclip_live: a colour-clip target is in
 	/// progress on the device (the draw then renders to it, not to its target).
 	inline Draw Classify(const GSHWDrawConfig& config, const TextureFacts& tex, bool colclip_live)
 	{
 		Draw d;
 		const GSHWDrawConfig::PSSelector& ps = config.ps;
-		if (config.stencil_counter.enable || config.destination_alpha != GSHWDrawConfig::DestinationAlphaMode::Off ||
-			config.require_one_barrier || config.require_full_barrier || config.blend_multi_pass.enable ||
-			config.alpha_second_pass.enable || config.colormask.logic_op != GSAlphaBitLogicOp::Off || ps.colclip_hw || colclip_live ||
-			config.road.clone_rt || config.tex_hazard != GSHWDrawConfig::TEX_HAZARD_NONE || config.line_expand || ps.HasColorROV() ||
-			ps.HasDepthROV() || config.road.rt_loop || config.road.depth_loop || config.road.depth_read || config.raster_order ||
-			config.date_copy != GSAlphaBitLogicOp::NoDateCopy || config.colclip_native_scale > 1.0f || !config.rt)
+		if (NeedsMoreThanADraw(config) || colclip_live || config.line_expand || !config.rt)
 		{
 			d.why = Refusal::Road;
 			return d;
@@ -354,15 +362,12 @@ namespace GSRunsPolicy
 		// Triangles, or sprites the classic path expands in its vertex program (the emitter expands them on the CPU).
 		const bool triangles = config.vs.expand == GSHWDrawConfig::VSExpand::None && config.indices_per_prim == 3;
 		const bool sprites = config.vs.expand == GSHWDrawConfig::VSExpand::Sprite && config.indices_per_prim == 6;
-		if (config.topology != GSHWDrawConfig::Topology::Triangle || !(triangles || sprites) || config.vs.point_size || config.vs.fst ||
-			config.vs.sprite_edge_clamp)
+		if (config.topology != GSHWDrawConfig::Topology::Triangle || !(triangles || sprites) || OutsideVS(config.vs))
 		{
 			d.why = Refusal::Topo;
 			return d;
 		}
-		const GSHWDrawConfig::PSSelector& allowed = AllowedPS();
-		if ((ps.key_lo & ~allowed.key_lo) != 0 || (ps.key_hi & ~allowed.key_hi) != 0 || ps.wms > 1 || ps.wmt > 1 ||
-			static_cast<u32>(ps.atst) > 4 || config.pal)
+		if (OutsidePS(ps) || ps.wms > 1 || ps.wmt > 1 || static_cast<u32>(ps.atst) > 4 || config.pal)
 		{
 			d.why = Refusal::PS;
 			return d;
