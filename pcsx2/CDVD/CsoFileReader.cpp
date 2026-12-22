@@ -243,7 +243,8 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 		// Just read directly, easy.
 		if (FileSystem::FSeek64(m_src, frameRawPos, SEEK_SET) != 0)
 		{
-			Console.Error("Unable to seek to uncompressed CSO data.");
+			if (IsNewFailure(chunkID))
+				Console.Error("Unable to seek to uncompressed CSO data.");
 			return 0;
 		}
 		return fread(dst, 1, m_frameSize, m_src);
@@ -266,7 +267,8 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 		{
 			if (FileSystem::FSeek64(m_src, frameRawPos, SEEK_SET) != 0)
 			{
-				Console.Error("Unable to seek to compressed CSO data.");
+				if (IsNewFailure(chunkID))
+					Console.Error("Unable to seek to compressed CSO data.");
 				return 0;
 			}
 			readBuffer = m_readBuffer.get();
@@ -296,7 +298,7 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 			success = (status == Z_STREAM_END && m_z_stream.total_out == m_frameSize);
 		}
 
-		if (!success)
+		if (!success && IsNewFailure(chunkID))
 			Console.Error(fmt::format("Unable to decompress CSO frame using {}", (m_uselz4)? "lz4":"zlib"));
 		
 		if (!m_uselz4)

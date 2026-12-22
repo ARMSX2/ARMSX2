@@ -454,7 +454,8 @@ int ChdFileReader::ReadChunk(void* dst, s64 chunkID)
 	chd_error error = chd_read(ChdFile, chunkID, dst);
 	if (error != CHDERR_NONE)
 	{
-		Console.Error("CDVD: chd_read returned error: %s", chd_error_string(error));
+		if (IsNewFailure(chunkID))
+			Console.Error("CDVD: chd_read returned error: %s", chd_error_string(error));
 		return 0;
 	}
 

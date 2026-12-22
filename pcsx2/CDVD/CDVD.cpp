@@ -1418,7 +1418,9 @@ __fi void cdvdReadInterrupt()
 
 			if (cdvd.CurrentRetryCnt <= cdvd.RetryCntMax)
 			{
-				ERROR_LOG("CDVD read err, retrying... (attempt {} of {})", cdvd.CurrentRetryCnt, cdvd.RetryCntMax);
+				// Once per command: a game may ask for as many as 256 attempts.
+				if (cdvd.CurrentRetryCnt == 1)
+					ERROR_LOG("CDVD read err, sector = {}, retrying up to {} times", cdvd.CurrentSector, cdvd.RetryCntMax);
 				cdvd.ReadErr = DoCDVDreadTrack(cdvd.CurrentSector, cdvd.ReadMode);
 				CDVDREAD_INT(cdvd.ReadTime);
 			}

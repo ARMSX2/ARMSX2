@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 class Error;
 class ProgressCallback;
@@ -60,10 +61,14 @@ protected:
 	virtual bool Precache2(ProgressCallback* progress, Error* error);
 	/// AsyncFileReader close but ThreadedFileReader needs prep work first
 	virtual void Close2() = 0;
+	/// For a reader's log lines: false when the last chunk that failed was this one too.
+	/// The drive asks for a bad sector up to 256 times per command, so the line is written once.
+	bool IsNewFailure(s64 chunkID) { return std::exchange(m_failedChunk, chunkID) != chunkID; }
 
 	ThreadedFileReader();
 
 private:
+	s64 m_failedChunk = -1;
 	int m_amtRead;
 	/// Pointer to read into
 	/// If null when m_requestSize > 0, indicates a request for readahead only
