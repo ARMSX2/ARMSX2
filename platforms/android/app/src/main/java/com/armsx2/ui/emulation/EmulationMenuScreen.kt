@@ -888,9 +888,11 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
         MenuAction(
             str("action.fastForward"),
             if (MainActivityRuntime.fastForwardToggleActive) str("action.fastForward.on") else str("action.fastForward.detail"),
-            "⏩",
+            // Not the ⏩ emoji, which draws in its own colours and hides the accent.
+            "▸▸",
             if (MainActivityRuntime.fastForwardToggleActive) Success else null,
             key = "fastForward",
+            on = MainActivityRuntime.fastForwardToggleActive,
         ) { MainActivityRuntime.instance?.toggleFastForward(); viewModel.resume() },
         MenuAction(close, "", "■", Danger, key = "close") {
             val auto = MainActivityRuntime.prefs.getBoolean("autoSaveOnExit", false) && !state.hardcore
@@ -1290,6 +1292,8 @@ private data class MenuAction(
     val accent: Color?,
     // Stable across languages and orderings: the saved tab order and the pad's ids use it.
     val key: String = title,
+    // Switched on and still in force: the row is lit in green, apart from the blue of the pad's selection.
+    val on: Boolean = false,
     val action: () -> Unit,
 )
 
@@ -1323,12 +1327,18 @@ private fun ActionGrid(actions: List<MenuAction>) {
                         onLongClick = { SessionOrder.startArranging() },
                     ),
                 shape = RoundedCornerShape(16.dp),
-                color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+                color = when {
+                    item.on -> Success.copy(alpha = 0.22f)
+                    active -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
+                },
                 border = BorderStroke(
-                    1.dp,
-                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
+                    if (item.on) 2.dp else 1.dp,
+                    when {
+                        active -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                        item.on -> Success
+                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.34f)
+                    },
                 ),
             ) {
                 Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1341,7 +1351,7 @@ private fun ActionGrid(actions: List<MenuAction>) {
                     )
                     Column(Modifier.weight(1f)) {
                         Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        if (item.detail.isNotBlank() && item.key != "fastForward") {
+                        if (item.detail.isNotBlank() && (item.key != "fastForward" || item.on)) {
                             Text(
                                 item.detail,
                                 style = MaterialTheme.typography.bodySmall,

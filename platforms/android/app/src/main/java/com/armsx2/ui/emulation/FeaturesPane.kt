@@ -102,7 +102,9 @@ internal fun FastForwardSelector() {
             .controllerFocusable("pause.ffSpeed", onConfirm = { step(1) }, onLeft = { step(-1) }, onRight = { step(1) })
             .semantics { contentDescription = "$label, $value" },
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        // Plain: the row around it shows whether fast-forward is on.
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
     ) {
         Text("‹  $value  ›", Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             style = MaterialTheme.typography.labelLarge)
