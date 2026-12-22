@@ -23,10 +23,6 @@ import androidx.compose.runtime.setValue
  * Called only from the in-game input dispatch where a real `event.deviceId` is live.
  */
 object PadRouter {
-    // Nintendo USB/Bluetooth vendor id. A Joy-Con pair enumerates as TWO InputDevices
-    // (L + R) under this vendor, but they are one physical controller — so both halves
-    // are routed to a single port instead of being split across players.
-    private const val NINTENDO_VENDOR_ID = 0x057E
     /** Unified slot count: 2 port mains + 6 multitap slots. */
     const val MAX_PADS = 8
     // Unified slot -> claimed Android deviceId (-1 = unclaimed).
@@ -416,13 +412,13 @@ object PadRouter {
         // Fast path: already-claimed nodes (no InputDevice lookup).
         for (i in slots.indices) if (slots[i] == deviceId) return i
         val dev = InputDevice.getDevice(deviceId)
-        // Nintendo Joy-Cons (vendor 0x057E) enumerate as TWO InputDevices — the L and R
-        // halves of ONE physical controller. Collapse BOTH onto Player 1 (port 0) so a
-        // pair drives a single PS2 pad instead of splitting across P1/P2 (which made a
-        // 1-player game respond to only one half, and a co-op game see two controllers).
-        // They never claim a slot, so onPlayer2Joined stays silent for a lone pair. Gated
-        // strictly on the Nintendo vendor id — every other controller keeps its routing.
-        if (dev?.vendorId == NINTENDO_VENDOR_ID) return 0
+        // Joy-Cons enumerate as TWO InputDevices — the L and R halves of ONE physical
+        // controller. Collapse BOTH onto Player 1 (port 0) so a pair drives a single PS2 pad
+        // instead of splitting across P1/P2 (which made a 1-player game respond to only one
+        // half, and a co-op game see two controllers). They never claim a slot, so
+        // onPlayer2Joined stays silent for a lone pair. Only the halves: Nintendo's other
+        // controllers, and pads that present themselves as one, claim a slot like any other.
+        if (dev != null && JoyCon.isHalf(dev.vendorId, dev.productId)) return 0
         // Only a real GAMEPAD/JOYSTICK node may claim a slot. One physical controller
         // (notably a DualSense over Bluetooth) enumerates as SEVERAL InputDevices — a
         // gamepad node PLUS a touchpad/mouse node. Gating claims to gamepad sources stops

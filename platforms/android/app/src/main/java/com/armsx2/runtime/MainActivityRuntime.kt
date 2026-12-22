@@ -958,11 +958,11 @@ open class MainActivityRuntime : ComponentActivity() {
                 val isPad = (s and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
                     (s and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
                 if (!isPad) continue
-                // Nintendo Joy-Cons (vendor 0x057E) enumerate as two InputDevices per pair
-                // but are combined onto ONE PS2 port (see PadRouter.portForDevice), so count
-                // ALL Nintendo pads as a SINGLE logical controller — a lone pair must not
-                // auto-enable PS2 port 2. Every other vendor is still counted per device.
-                if (dev.vendorId == 0x057E) { sawJoyCon = true; continue }
+                // Joy-Cons enumerate as two InputDevices per pair but are combined onto ONE PS2
+                // port (see PadRouter.portForDevice), so count all the halves as a SINGLE logical
+                // controller — a lone pair must not auto-enable PS2 port 2. Every other
+                // controller, Nintendo's own included, is counted per device.
+                if (com.armsx2.input.JoyCon.isHalf(dev.vendorId, dev.productId)) { sawJoyCon = true; continue }
                 pads.add(dev)
             }
             return pads to sawJoyCon
