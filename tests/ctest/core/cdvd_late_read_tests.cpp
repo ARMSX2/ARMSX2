@@ -16,6 +16,9 @@
 #include "IopMem.h"
 #include "R3000A.h"
 
+#include "common/Console.h"
+#include "common/ScopedGuard.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -421,14 +424,14 @@ namespace
 		}
 
 		// What a game does to read one sector: acknowledge the last interrupt, set up the DMA, send the command.
-		void SendReadCommand()
+		void SendReadCommand(u8 sector = SECTOR)
 		{
 			cdvdWrite(0x08, 0xff);
 			psxHu32(HW_ISTAT) = 0;
 			HW_DMA3_MADR = 0x10000;
 			HW_DMA3_BCR = (1 << 16) | 512;
 			HW_DMA3_CHCR = 0x01000000;
-			for (const u8 param : {u8(SECTOR), u8(0), u8(0), u8(0), u8(1), u8(0), u8(0), u8(0), RETRIES, u8(3), u8(0)})
+			for (const u8 param : {sector, u8(0), u8(0), u8(0), u8(1), u8(0), u8(0), u8(0), RETRIES, u8(3), u8(0)})
 				cdvdWrite(0x05, param);
 			cdvdWrite(0x04, 0x06);
 			s_looks = 0;
@@ -538,6 +541,39 @@ TEST_F(CdvdFailedRead, ABreakDuringTheRetriesIsAnAbortNotAReadError)
 	EXPECT_TRUE(CommandComplete());
 	EXPECT_EQ(cdvdRead(0x06), 0x01);
 	EXPECT_TRUE(s_osd_messages.empty());
+}
+
+// A game may ask for a bad sector again at every frame.
+TEST_F(CdvdFailedRead, TheLogNamesABadSectorOnceUntilAnotherOneFails)
+{
+	static std::vector<std::string> s_errors;
+	s_errors.clear();
+	Log::SetHostOutputLevel(LOGLEVEL_ERROR,
+		[](LOGLEVEL, ConsoleColors, std::string_view message) { s_errors.emplace_back(message); });
+	const ScopedGuard restore = [] { Log::SetHostOutputLevel(LOGLEVEL_NONE, nullptr); };
+
+	s_host_result = -1;
+	const auto fail = [this](u8 sector) {
+		SendReadCommand(sector);
+		RunUntilInterruptOrSilence();
+		EXPECT_TRUE(CommandComplete());
+	};
+	fail(100);
+	EXPECT_EQ(s_errors.size(), 2u); // it tries again, and it gives up
+	for (int i = 0; i < 5; i++)
+		fail(100);
+	EXPECT_EQ(s_errors.size(), 2u);
+	fail(101);
+	ASSERT_EQ(s_errors.size(), 4u);
+	for (int line = 0; line < 4; line++)
+		EXPECT_NE(s_errors[line].find(line < 2 ? "sector = 100" : "sector = 101"), std::string::npos) << s_errors[line];
+
+	// The next game starts with a reset. It may read the same sector of another disc.
+	const cdvdStruct drive = cdvd;
+	cdvdReset();
+	cdvd = drive;
+	fail(101);
+	EXPECT_EQ(s_errors.size(), 6u);
 }
 
 TEST_F(CdvdFailedRead, ThePlayerIsToldOnceWhichImageIsBad)

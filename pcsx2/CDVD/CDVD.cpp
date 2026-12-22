@@ -87,6 +87,9 @@ void cdvdSetWaitForHostReads(bool wait)
 // Set once the player has been told that the image cannot be read, until the next reset.
 static bool s_unreadable_image_shown = false;
 
+// The last sector the log named as unreadable, until the next reset. A game may ask for it again at every frame.
+static u32 s_logged_unreadable_sector = UINT32_MAX;
+
 static void cdvdShowUnreadableImage()
 {
 	if (s_unreadable_image_shown || CDVDsys_GetSourceType() != CDVD_SourceType::Iso)
@@ -988,6 +991,7 @@ void cdvdReset()
 {
 	std::memset(&cdvd, 0, sizeof(cdvd));
 	s_unreadable_image_shown = false;
+	s_logged_unreadable_sector = UINT32_MAX;
 
 	cdvd.DiscType = CDVD_TYPE_NODISC;
 	cdvd.Spinning = false;
@@ -1432,18 +1436,21 @@ __fi void cdvdReadInterrupt()
 		if (cdvd.ReadErr == -1)
 		{
 			cdvd.CurrentRetryCnt++;
+			const bool log = cdvd.CurrentSector != s_logged_unreadable_sector;
 
 			if (cdvd.CurrentRetryCnt <= cdvd.RetryCntMax)
 			{
 				// Once per command: a game may ask for as many as 256 attempts.
-				if (cdvd.CurrentRetryCnt == 1)
+				if (log && cdvd.CurrentRetryCnt == 1)
 					ERROR_LOG("CDVD read err, sector = {}, retrying up to {} times", cdvd.CurrentSector, cdvd.RetryCntMax);
 				cdvd.ReadErr = DoCDVDreadTrack(cdvd.CurrentSector, cdvd.ReadMode);
 				CDVDREAD_INT(cdvd.ReadTime);
 				return;
 			}
 
-			ERROR_LOG("CDVD READ ERROR, sector = {}", cdvd.CurrentSector);
+			if (log)
+				ERROR_LOG("CDVD READ ERROR, sector = {}", cdvd.CurrentSector);
+			s_logged_unreadable_sector = cdvd.CurrentSector;
 			cdvdShowUnreadableImage();
 			cdvd.Error = 0x30; // Problem occurred during read
 			cdvd.Reading = 0;
