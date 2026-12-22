@@ -86,12 +86,10 @@ struct GSMeasurementOverrides
 		return loop_create_flag ? GSLoopDeclarationSpelling::PipelineCreateFlag : kDefaultLoopDeclarationSpelling;
 	}
 
-	bool Any() const
-	{
-		return self_read_arm != GSSelfReadArm::Off || declare_depth_loop || loop_create_flag || disable_stencil_buffer ||
-		       alpha_bit_logic_op || date_copy_with_dst_alpha_blend || no_provoking_vertex || no_dual_source ||
-		       stream_rings_cached || runs_off || panvk_bifrost;
-	}
+	bool operator==(const GSMeasurementOverrides&) const = default;
+
+	/// Whether any switch is set.
+	bool Any() const { return *this != GSMeasurementOverrides{}; }
 };
 
 inline GSMeasurementOverrides g_gs_measurement_overrides;

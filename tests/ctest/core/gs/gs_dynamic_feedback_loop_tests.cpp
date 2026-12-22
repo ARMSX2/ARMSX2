@@ -171,6 +171,23 @@ TEST(GSDynamicFeedbackLoop, TheDualSourceSwitchDefaultsOffAndCountsAsAnOverride)
 	EXPECT_TRUE(forced.Any());
 }
 
+// The switches that size the vertex and texture rings count too: the driver report says whether any
+// switch changed the run.
+TEST(GSDynamicFeedbackLoop, EachRingSwitchCountsAsAnOverride)
+{
+	GSMeasurementOverrides start_size;
+	start_size.vertex_ring_start_kib = 256;
+	EXPECT_TRUE(start_size.Any());
+
+	GSMeasurementOverrides vertex_fixed;
+	vertex_fixed.vertex_ring_no_growth = true;
+	EXPECT_TRUE(vertex_fixed.Any());
+
+	GSMeasurementOverrides texture_fixed;
+	texture_fixed.texture_ring_no_growth = true;
+	EXPECT_TRUE(texture_fixed.Any());
+}
+
 namespace
 {
 	// Enough of Mesa to see what Turnip sees. The runtime's SET_DYN_VALUE marks the feedback-loop
