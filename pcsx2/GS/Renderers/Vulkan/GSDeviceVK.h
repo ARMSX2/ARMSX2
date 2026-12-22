@@ -1234,8 +1234,15 @@ public:
 	VkPipeline RowPipeline(GSHWDrawConfig& config, GSRowDeviceCache& cache, PipelineSelector& pipe, bool keep_rt, bool keep_ds);
 	/// The sampler a textured row samples with (the last one looked up is kept).
 	VkSampler RowSampler(const GSHWDrawConfig& config);
-	/// A row taken by the emitter counts as drawn for the in-pass kick and the shared DATE copy.
-	void NoteRowDrawn(const GSHWDrawConfig& config);
+	/// A plain row drawn, or taken by the emitter: a draw waiting for the next submit, for the in-pass kick, and one that
+	/// ends the shared DATE stencil copy where it writes alpha.
+	__fi void NoteRowDrawn(const GSHWDrawConfig& config)
+	{
+		m_draws_since_submit++;
+		m_frame_draws++;
+		if (m_date_copy.valid && config.colormask.wa)
+			m_date_copy.valid = false;
+	}
 	/// Writes a plain twin as a held classic draw: vertices, indices and constants into the rings now, the pipeline and
 	/// textures into its record. False: not held (and nothing of it is kept).
 	bool WriteHeldClassic(GSHWDrawConfig& config, GSRowDeviceCache& cache, GSTextureVK* draw_rt, GSTextureVK* draw_ds,

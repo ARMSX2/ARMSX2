@@ -11521,10 +11521,7 @@ void GSDeviceVK::DoDrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 	}
 
 	// DoRenderHW's plain path, in its order.
-	m_draws_since_submit++;
-	m_frame_draws++;
-	if (m_date_copy.valid && config.colormask.wa)
-		m_date_copy.valid = false;
+	NoteRowDrawn(config);
 
 	const GSVector2i rtsize(config.rt ? config.rt->GetSize() : config.ds->GetSize());
 	SetVSConstantBuffer(config.cb_vs);
@@ -11604,16 +11601,6 @@ VkSampler GSDeviceVK::RowSampler(const GSHWDrawConfig& config)
 		m_row_sampler = GetSampler(config.sampler);
 	}
 	return m_row_sampler;
-}
-
-void GSDeviceVK::NoteRowDrawn(const GSHWDrawConfig& config)
-{
-	// Still a draw waiting for the next submit, for the in-pass kick. It writes alpha: the shared DATE stencil copy is no
-	// longer true.
-	m_draws_since_submit++;
-	m_frame_draws++;
-	if (m_date_copy.valid && config.colormask.wa)
-		m_date_copy.valid = false;
 }
 
 bool GSDeviceVK::RowsJoin(GSHWDrawConfig& config, GSRowDeviceCache&)
