@@ -3028,10 +3028,11 @@ void VMManager::Shutdown(bool save_resume_state)
 	// Everything below touches the devices the IOP owns; the thread is gone before any of them close.
 	IopThread::VmHold iop_hold;
 
-	// sync everything
+	// sync everything. The GS is closed already when a libretro frontend took its GL context away first.
 	if (THREAD_VU1)
 		vu1Thread.WaitVU();
-	MTGS::WaitGS();
+	if (MTGS::IsOpen())
+		MTGS::WaitGS();
 
 	if (!GSDumpReplayer::IsReplayingDump() && save_resume_state)
 	{
