@@ -37,7 +37,6 @@ static VkImageLayout GetVkImageLayout(GSTextureVK::Layout layout)
 {
 	static constexpr std::array<VkImageLayout, static_cast<u32>(GSTextureVK::Layout::Count)> s_vk_layout_mapping = {{
 		VK_IMAGE_LAYOUT_UNDEFINED, // Undefined
-		VK_IMAGE_LAYOUT_PREINITIALIZED, // Preinitialized
 		VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, // ColorAttachment
 		VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, // DepthStencilAttachment
 		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, // ShaderReadOnly
@@ -797,12 +796,6 @@ void GSTextureVK::TransitionSubresourcesToLayout(
 			// Layout undefined therefore contents undefined, and we don't care what happens to it.
 			barrier.srcAccessMask = 0;
 			srcStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-			break;
-
-		case Layout::Preinitialized:
-			// Image has been pre-initialized by the host, so ensure all writes have completed.
-			barrier.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT;
-			srcStageMask = VK_PIPELINE_STAGE_HOST_BIT;
 			break;
 
 		case Layout::ColorAttachment:

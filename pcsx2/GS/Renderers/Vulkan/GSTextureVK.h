@@ -15,7 +15,6 @@ public:
 	enum class Layout : u32
 	{
 		Undefined,
-		Preinitialized,
 		ColorAttachment,
 		DepthStencilAttachment,
 		ShaderReadOnly,

@@ -103,19 +103,6 @@ namespace
 // Tweakables
 enum : u32
 {
-	MAX_DRAW_CALLS_PER_FRAME = 8192,
-	MAX_COMBINED_IMAGE_SAMPLER_DESCRIPTORS_PER_FRAME = 2 * MAX_DRAW_CALLS_PER_FRAME,
-	MAX_SAMPLED_IMAGE_DESCRIPTORS_PER_FRAME =
-		MAX_DRAW_CALLS_PER_FRAME, // assume at least half our draws aren't going to be shuffle/blending
-	// CAS uses one storage image per frame, but the TFX texture set also carries the
-	// two ROV storage-image bindings (TFX_TEXTURE_RT_ROV / _DEPTH_ROV), and every
-	// vkAllocateDescriptorSets of that layout reserves both whether written or not.
-	// On the ROV-without-push-descriptor path that is two per TFX draw, so
-	// size to match the draw budget rather than the old CAS-only value of 4.
-	MAX_STORAGE_IMAGE_DESCRIPTORS_PER_FRAME = 2 * MAX_DRAW_CALLS_PER_FRAME,
-	MAX_INPUT_ATTACHMENT_IMAGE_DESCRIPTORS_PER_FRAME = MAX_DRAW_CALLS_PER_FRAME,
-	MAX_DESCRIPTOR_SETS_PER_FRAME = MAX_DRAW_CALLS_PER_FRAME * 2,
-
 	// Halved from the original 32/16/8/8/64 MiB sizing on the ring-size sweep
 	// (two-device corpus run, MQ65 + SD865): zero stream-ring waits and
 	// byte-identical frames at this size on both devices. At this size the
@@ -3628,18 +3615,6 @@ bool GSDeviceVK::UpdateWindow()
 	// submit what has been recorded, and let the GPU finish it before there is a new swap chain
 	ExecuteCommandBuffer(false);
 	WaitForGPUIdle();
-
-	// recreate surface in existing swap chain if it already exists
-	if (m_swap_chain)
-	{
-		if (m_swap_chain->RecreateSurface(m_window_info))
-		{
-			m_window_info = m_swap_chain->GetWindowInfo();
-			return true;
-		}
-
-		m_swap_chain.reset();
-	}
 
 	VkSurfaceKHR surface = VKSwapChain::CreateVulkanSurface(m_instance, m_physical_device, &m_window_info);
 	if (surface == VK_NULL_HANDLE)
@@ -9427,8 +9402,6 @@ void GSDeviceVK::InvalidateCachedState()
 
 	m_current_pipeline_layout = PipelineLayout::Undefined;
 	m_tfx_texture_descriptor_set = VK_NULL_HANDLE;
-	m_tfx_rt_descriptor_set = VK_NULL_HANDLE;
-	m_utility_descriptor_set = VK_NULL_HANDLE;
 }
 
 void GSDeviceVK::SetIndexBuffer(VkBuffer buffer)

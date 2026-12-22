@@ -304,17 +304,6 @@ public:
 	/// Frees a descriptor set allocated from the global pool.
 	void FreePersistentDescriptorSet(VkDescriptorSet set);
 
-	/// True when the device uses VK_KHR_push_descriptor for texture binding (everything except Mali,
-	/// whose driver crashes inside vkCmdPushDescriptorSetKHR). When false, textures are bound via
-	/// per-frame allocated descriptor sets (vkUpdateDescriptorSets + vkCmdBindDescriptorSets).
-	__fi bool UsePushDescriptors() const { return m_use_push_descriptors; }
-
-	/// Allocates a descriptor set from the current frame's reset-per-frame pool (non-push path only).
-
-	// Gets the fence that will be signaled when the currently executing command buffer is
-	// queued and executed. Do not wait for this fence before the buffer is executed.
-	__fi VkFence GetCurrentCommandBufferFence() const { return m_frame_resources[m_current_frame].fence; }
-
 	// Fence "counters" are used to track which commands have been completed by the GPU.
 	// If the last completed fence counter is greater or equal to N, it means that the work
 	// associated counter N has been completed by the GPU. The value of N to associate with
@@ -1297,8 +1286,6 @@ public:
 public:
 	VkFormat LookupNativeFormat(GSTexture::Format format) const;
 
-	__fi VkFramebuffer GetCurrentFramebuffer() const { return m_current_framebuffer; }
-
 	/// Ends any render pass, executes the command buffer, and invalidates cached state.
 	void ExecuteCommandBuffer(bool wait_for_completion);
 	void ExecuteCommandBuffer(bool wait_for_completion, const char* reason, ...);
@@ -1609,12 +1596,10 @@ private:
 	u32 m_tfx_sampler_sel = 0;
 	VkDescriptorSet m_tfx_ubo_descriptor_set = VK_NULL_HANDLE;
 	VkDescriptorSet m_tfx_texture_descriptor_set = VK_NULL_HANDLE;
-	VkDescriptorSet m_tfx_rt_descriptor_set = VK_NULL_HANDLE;
 	std::array<u32, NUM_TFX_DYNAMIC_OFFSETS> m_tfx_dynamic_offsets{};
 
 	const GSTextureVK* m_utility_texture = nullptr;
 	VkSampler m_utility_sampler = VK_NULL_HANDLE;
-	VkDescriptorSet m_utility_descriptor_set = VK_NULL_HANDLE;
 
 	PipelineLayout m_current_pipeline_layout = PipelineLayout::Undefined;
 	VkPipeline m_current_pipeline = VK_NULL_HANDLE;
