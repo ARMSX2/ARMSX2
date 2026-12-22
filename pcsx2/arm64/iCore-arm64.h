@@ -18,7 +18,6 @@
 #define MODE_READ        1
 #define MODE_WRITE       2
 #define MODE_CALLEESAVED  0x20
-#define MODE_COP2 0x40
 
 #define PROCESS_EE_XMM 0x02
 
@@ -76,8 +75,6 @@ enum xmminfo : u16
 	XMMINFO_WRITET = 0x800,
 
 	XMMINFO_64BITOP = 0x1000,
-	XMMINFO_FORCEREGS = 0x2000,
-	XMMINFO_FORCEREGT = 0x4000,
 	XMMINFO_NORENAME = 0x8000
 };
 
@@ -95,10 +92,8 @@ enum arm64gprtype : u8
 	ARM64TYPE_TEMP = 0,
 	ARM64TYPE_GPR = 1,       // EE GPR (lower 64 bits)
 	ARM64TYPE_FPRC = 2,      // FPU control register
-	ARM64TYPE_VIREG = 3,     // VU integer register
 	ARM64TYPE_PCWRITEBACK = 4,
 	ARM64TYPE_PSX = 5,       // IOP GPR
-	ARM64TYPE_PSX_PCWRITEBACK = 6
 };
 
 struct _arm64gprregs
@@ -112,7 +107,6 @@ struct _arm64gprregs
 	              // not a bar — seams and explicit deletes still free it; the
 	              // back-edge reconcile restores the mapping)
 	u16 counter;  // LRU counter
-	u32 extra;    // extra info (e.g., IOP constant regs)
 };
 
 // NEON register types — same values as XMM types for compatibility
@@ -120,14 +114,13 @@ struct _arm64gprregs
 #define NEONTYPE_GPRREG 1  // EE GPR (full 128 bits)
 #define NEONTYPE_FPREG  6  // FPU register
 #define NEONTYPE_FPACC  7  // FPU accumulator
-#define NEONTYPE_VFREG  8  // VU VF register
 
 // Callee-saved NEON range available to the allocator: q10-q15 (q8/q9 hold
 // the pinned FPU clamp constants and are excluded from the pool entirely;
 // q11 likewise holds the EE FPU's unscale constant, below, so the range yields
 // q10 and q12-q15 in practice).
 // AAPCS64 preserves only the LOWER 64 bits of v8-v15 across C calls, so
-// full-128-bit classes (NEONTYPE_GPRREG quads, VFREG) can never be retained
+// full-128-bit values (NEONTYPE_GPRREG quads) can never be retained
 // across a seam — but 32-bit FPR-class slots (FPREG/FPACC, lane 0 only) can
 // (GE-15; iFlushCall's retention loop keys off this range).
 static constexpr u32 NEON_CALLEE_SAVED_START = 10;
@@ -175,13 +168,12 @@ static constexpr u32 NEON_RESERVED_COP2_CLAMPMIN = 26;
 static constexpr u32 NEON_RESERVED_COP2_FLAGRUN_ALL = 21;
 static constexpr u32 NEON_RESERVED_COP2_FLAGRUN_LAST = 22;
 
-// x86 type aliases — used by shared analysis code (iR5900Analysis.cpp)
-#define XMMTYPE_TEMP    NEONTYPE_TEMP
+// x86 type names used by the shared analysis code (x86/iR5900Analysis.cpp).
+// The allocator has no class for the two VU ones.
 #define XMMTYPE_GPRREG  NEONTYPE_GPRREG
 #define XMMTYPE_FPREG   NEONTYPE_FPREG
-#define XMMTYPE_VFREG   NEONTYPE_VFREG
-#define X86TYPE_VIREG   ARM64TYPE_VIREG
-#define X86TYPE_GPR     ARM64TYPE_GPR
+#define XMMTYPE_VFREG   8
+#define X86TYPE_VIREG   3
 
 // Register index aliases for analysis (same values as x86)
 #define XMMGPR_LO  NEONGPR_LO   // 33
@@ -239,9 +231,6 @@ void _flushConstReg(int reg);
 void _validateRegs();
 void _writebackArm64GPR(int armreg);
 
-void mVUFreeCOP2GPR(int hostreg);
-bool mVUIsReservedCOP2(int hostreg);
-
 ////////////////////////////////////////////////////////////////////////////////
 // ARM64 NEON allocator functions
 
@@ -253,7 +242,6 @@ int _allocTempNEONreg();
 int _allocFPtoNEONreg(int fpreg, int mode);
 int _allocGPRtoNEONreg(int gprreg, int mode);
 int _allocFPACCtoNEONreg(int mode);
-void _reallocateNEONreg(int neonreg, int newtype, int newreg, int newmode, bool writeback = true);
 int _checkNEONreg(int type, int reg, int mode);
 bool _hasNEONreg(int type, int reg, int required_mode = 0);
 void _addNeededFPtoNEONreg(int fpreg);
@@ -270,9 +258,6 @@ void _freeNEONreg(int neonreg);
 void _freeNEONregWithoutWriteback(int neonreg);
 void _freeNEONregs();
 void _writebackNEONreg(int neonreg);
-int _allocVFtoNEONreg(int vfreg, int mode);
-void mVUFreeCOP2NEONreg(int hostreg);
-void _flushCOP2regs();
 void _flushNEONreg(int neonreg);
 void _flushNEONregs();
 
@@ -308,66 +293,22 @@ struct EEINST
 
 extern thread_local EEINST* g_pCurInstInfo;
 extern void _recClearInst(EEINST* pinst);
-extern u32 _recIsRegReadOrWritten(EEINST* pinst, int size, u8 xmmtype, u8 reg);
 extern void _recFillRegister(EEINST& pinst, int type, int reg, int write);
-
-#define EE_WRITE_DEAD_VALUES 1
 
 static __fi bool EEINST_USEDTEST(u32 reg)
 {
 	return (g_pCurInstInfo->regs[reg] & (EEINST_USED | EEINST_LASTUSE)) == EEINST_USED;
 }
 
-static __fi bool EEINST_XMMUSEDTEST(u32 reg)
-{
-	return (g_pCurInstInfo->regs[reg] & (EEINST_USED | EEINST_XMM | EEINST_LASTUSE)) == (EEINST_USED | EEINST_XMM);
-}
-
-static __fi bool EEINST_VFUSEDTEST(u32 reg)
-{
-	return (g_pCurInstInfo->vfregs[reg] & (EEINST_USED | EEINST_LASTUSE)) == EEINST_USED;
-}
-
-static __fi bool EEINST_VIUSEDTEST(u32 reg)
-{
-	return (g_pCurInstInfo->viregs[reg] & (EEINST_USED | EEINST_LASTUSE)) == EEINST_USED;
-}
-
-static __fi bool EEINST_LIVETEST(u32 reg)
-{
-	return EE_WRITE_DEAD_VALUES || ((g_pCurInstInfo->regs[reg] & EEINST_LIVE) != 0);
-}
-
-static __fi bool EEINST_RENAMETEST(u32 reg)
-{
-	return (reg == 0 || !EEINST_USEDTEST(reg) || !EEINST_LIVETEST(reg));
-}
-
-static __fi bool FPUINST_ISLIVE(u32 reg)   { return !!(g_pCurInstInfo->fpuregs[reg] & EEINST_LIVE); }
-static __fi bool FPUINST_LASTUSE(u32 reg)  { return !!(g_pCurInstInfo->fpuregs[reg] & EEINST_LASTUSE); }
-
 static __fi bool FPUINST_USEDTEST(u32 reg)
 {
 	return (g_pCurInstInfo->fpuregs[reg] & (EEINST_USED | EEINST_LASTUSE)) == EEINST_USED;
-}
-
-static __fi bool FPUINST_LIVETEST(u32 reg)
-{
-	return EE_WRITE_DEAD_VALUES || FPUINST_ISLIVE(reg);
-}
-
-static __fi bool FPUINST_RENAMETEST(u32 reg)
-{
-	return (!EEINST_USEDTEST(reg) || !EEINST_LIVETEST(reg));
 }
 
 extern thread_local u16 g_arm64AllocCounter;
 extern thread_local u16 g_neonAllocCounter;
 
 // Allocates only if later instructions use this register
-int _allocIfUsedGPRtoArm64(int gprreg, int mode);
-int _allocIfUsedVItoArm64(int vireg, int mode);
-int _allocIfUsedGPRtoNEON(int gprreg, int mode);
 int _allocIfUsedFPUtoNEON(int fpureg, int mode);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -380,7 +321,6 @@ int _allocIfUsedFPUtoNEON(int fpureg, int mode);
 #define FLUSH_ALL_X86          0x020  // flush ARM64 GPRs (keep name for compat)
 #define FLUSH_FREE_TEMP_X86    0x040  // flush + free temp ARM64 GPRs
 #define FLUSH_FREE_NONTEMP_X86 0x080  // free non-temp ARM64 GPRs
-#define FLUSH_FREE_VU0         0x100
 #define FLUSH_PC               0x200
 #define FLUSH_CODE             0x800
 

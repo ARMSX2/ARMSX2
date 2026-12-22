@@ -291,7 +291,7 @@ TEST(EeRecGeM2Coherence, PoolExcludesArgAndScratchRegs)
 // Sensitivity depends on the second FMAC op NOT flushing the caller-saved band
 // at setup. The shared COP2 analysis (iR5900Analysis COP2MicroFinishPass) tags
 // only the FIRST COP2 op of a sync-free run with EEINST_COP2_FINISH_VU0; that
-// op's setup does the iFlushCall(FLUSH_FREE_XMM|FLUSH_FREE_VU0) that evicts
+// op's setup does the iFlushCall(FLUSH_FREE_XMM) that evicts
 // caller-saved x2-x7. The SECOND FMAC op gets no sync/finish tag, so its
 // cop2EmitConditionalSync early-returns with no flush — its cop2EmitFlagUpdate
 // runs while the band re-populated between the two ops is still resident. So:

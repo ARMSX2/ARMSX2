@@ -141,7 +141,7 @@ static constexpr uint32_t EE_ALLOCATABLE_MASK = ~((3u << 0)
 	| (3u << 26)
 	| (3u << 29));
 
-// IOP-side pool (ARM64TYPE_PSX / ARM64TYPE_PSX_PCWRITEBACK allocations):
+// IOP-side pool (ARM64TYPE_PSX allocations):
 // re-admits the EE pin homes x11-x13 and x26/x27. IOP blocks execute under
 // EnterRecompiledCode's iopBeginStackFrame, which saves x26 and x27, so the
 // callee-saved pins are restored before EE JIT code resumes; the
@@ -200,9 +200,6 @@ int _getFreeArm64GPR(int mode, u32 pool)
 		if ((mode & MODE_CALLEESAVED) && !armIsCalleeSavedRegister(reg))
 			continue;
 
-		if ((mode & MODE_COP2) && mVUIsReservedCOP2(reg))
-			continue;
-
 		g_arm64checknext = (reg + 1) % NUM_ARM_GPR_REGS;
 		return reg;
 	}
@@ -218,8 +215,6 @@ int _getFreeArm64GPR(int mode, u32 pool)
 			if (!((pool >> i) & 1u))
 				continue;
 			if ((mode & MODE_CALLEESAVED) && !armIsCalleeSavedRegister(i))
-				continue;
-			if ((mode & MODE_COP2) && mVUIsReservedCOP2(i))
 				continue;
 
 			pxAssert(arm64gprs[i].inuse);
@@ -266,11 +261,6 @@ void _writebackArm64GPR(int armreg)
 			armStoreEERegPtrRaw(armWRegister(armreg), &fpuRegs.fprc[arm64gprs[armreg].reg]);
 			break;
 
-		case ARM64TYPE_VIREG:
-			RALOG("Writing back ARM64 GPR %d for guest VI %d\n", armreg, arm64gprs[armreg].reg);
-			armAsm->Strh(armWRegister(armreg), armVU0Mem(&VU0.VI[arm64gprs[armreg].reg].UL));
-			break;
-
 		case ARM64TYPE_PCWRITEBACK:
 			RALOG("Writing back PC writeback from ARM64 GPR %d\n", armreg);
 			armAsm->Str(armWRegister(armreg), armCpuRegMem(&cpuRegs.pcWriteback));
@@ -279,11 +269,6 @@ void _writebackArm64GPR(int armreg)
 		case ARM64TYPE_PSX:
 			RALOG("Writing back ARM64 GPR %d for guest PSX reg %d\n", armreg, arm64gprs[armreg].reg);
 			armAsm->Str(armWRegister(armreg), armPsxRegMem(&psxRegs.GPR.r[arm64gprs[armreg].reg]));
-			break;
-
-		case ARM64TYPE_PSX_PCWRITEBACK:
-			RALOG("Writing back PSX PC writeback from ARM64 GPR %d\n", armreg);
-			armAsm->Str(armWRegister(armreg), armPsxRegMem(&psxRegs.pcWriteback));
 			break;
 
 		default:
@@ -375,9 +360,6 @@ int _allocArm64GPR(int type, int reg, int mode)
 			if (!arm64gprs[i].inuse || arm64gprs[i].type != type || arm64gprs[i].reg != reg)
 				continue;
 
-			if (type == ARM64TYPE_VIREG && reg < 0)
-				continue;
-
 			if (type == ARM64TYPE_GPR && (mode & MODE_WRITE))
 			{
 				if (GPR_IS_CONST1(reg))
@@ -403,19 +385,18 @@ int _allocArm64GPR(int type, int reg, int mode)
 
 	// Need to allocate a new register. PSX-typed values may use the wider
 	// IOP pool (iopBeginStackFrame saves x26/x27); everything else —
-	// EE guest state, VI mirrors, and shared TEMPs — stays inside the EE
-	// mask so it can never land on an EE pin host.
+	// EE guest state and shared TEMPs — stays inside the EE mask so it can
+	// never land on an EE pin host.
 	//
 	// FPRC (FCR31 residency, GE-12) gets a further-restricted pool: the base
 	// EE mask already excludes x0/x1 (carved as pure RWARG1/RWARG2 scratch —
 	// GE-M2), so FPRC only needs to additionally drop x28, which doubles as
-	// COP2 macro-mode VI-pool spillover (mVUIsReservedCOP2 is a stub, and the
-	// COP2 wrappers' light iFlushCall only evicts caller-saved homes) plus the
-	// sole MODE_CALLEESAVED candidate for the vtlb unaligned handlers. A flag
-	// register that persists across ops must live where neither habit can
+	// COP2 macro-mode VI-pool spillover (the COP2 wrappers' light iFlushCall
+	// only evicts caller-saved homes) plus the sole MODE_CALLEESAVED candidate
+	// for the vtlb unaligned handlers. A flag register that persists across ops must live where neither habit can
 	// touch it: {x2-x7, x14, x15} — all caller-saved, so every iFlushCall
 	// seam writes it back before C code can observe or mutate fprc[31].
-	const u32 pool = (type == ARM64TYPE_PSX || type == ARM64TYPE_PSX_PCWRITEBACK)
+	const u32 pool = (type == ARM64TYPE_PSX)
 	                     ? IOP_ALLOCATABLE_MASK
 	                 : (type == ARM64TYPE_FPRC)
 	                     ? (EE_ALLOCATABLE_MASK & ~(1u << 28))
@@ -487,13 +468,6 @@ int _allocArm64GPR(int type, int reg, int mode)
 				{
 					armLoadPsxRegPtr(armWRegister(regnum), &psxRegs.GPR.r[reg]);
 				}
-			}
-			break;
-
-			case ARM64TYPE_VIREG:
-			{
-				RALOG("Loading guest VI reg %d to GPR %d\n", reg, regnum);
-				armAsm->Ldrh(armWRegister(regnum), armVU0Mem(&VU0.VI[reg].US[0]));
 			}
 			break;
 
@@ -688,16 +662,6 @@ void _deletePSXtoArm64GPR(int reg, int flush)
 	}
 }
 
-int _allocIfUsedGPRtoArm64(int gprreg, int mode)
-{
-	return EEINST_USEDTEST(gprreg) ? _allocArm64GPR(ARM64TYPE_GPR, gprreg, mode) : -1;
-}
-
-int _allocIfUsedVItoArm64(int vireg, int mode)
-{
-	return EEINST_VIUSEDTEST(vireg) ? _allocArm64GPR(ARM64TYPE_VIREG, vireg, mode) : -1;
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 // ARM64 NEON Register Allocator
 
@@ -791,10 +755,6 @@ int _getFreeArm64NEON(u32 minreg, u32 maxreg)
 					break;
 				case NEONTYPE_FPREG:
 					if (FPUINST_USEDTEST(arm64neon[i].reg))
-						continue;
-					break;
-				case NEONTYPE_VFREG:
-					if (EEINST_VFUSEDTEST(arm64neon[i].reg))
 						continue;
 					break;
 			}
@@ -1078,39 +1038,6 @@ int _allocFPACCtoNEONreg(int mode)
 	return neonreg;
 }
 
-int _allocVFtoNEONreg(int vfreg, int mode)
-{
-	for (int i = 0; i < NUM_ARM_NEON_REGS; i++)
-	{
-		if (!arm64neon[i].inuse || arm64neon[i].type != NEONTYPE_VFREG || arm64neon[i].reg != vfreg)
-			continue;
-
-		if (!(arm64neon[i].mode & MODE_READ) && (mode & MODE_READ))
-		{
-			armLoadPtr(armQRegister(i), &VU0.VF[vfreg]);
-			arm64neon[i].mode |= MODE_READ;
-		}
-
-		arm64neon[i].counter = g_neonAllocCounter++;
-		arm64neon[i].needed = 1;
-		arm64neon[i].mode |= mode;
-		return i;
-	}
-
-	const int neonreg = _getFreeArm64NEON();
-	arm64neon[neonreg].inuse = 1;
-	arm64neon[neonreg].type = NEONTYPE_VFREG;
-	arm64neon[neonreg].reg = vfreg;
-	arm64neon[neonreg].mode = mode;
-	arm64neon[neonreg].needed = 1;
-	arm64neon[neonreg].counter = g_neonAllocCounter++;
-
-	if (mode & MODE_READ)
-		armLoadPtr(armQRegister(neonreg), &VU0.VF[vfreg]);
-
-	return neonreg;
-}
-
 void _writebackNEONreg(int neonreg)
 {
 	switch (arm64neon[neonreg].type)
@@ -1142,10 +1069,6 @@ void _writebackNEONreg(int neonreg)
 			armAsm->Str(armEeFprSlotReg(neonreg), armCpuRegMem(&fpuRegs.ACC));
 		}
 		break;
-
-		case NEONTYPE_VFREG:
-			armStorePtr(armQRegister(neonreg), &VU0.VF[arm64neon[neonreg].reg]);
-			break;
 
 		default:
 			break;
@@ -1332,56 +1255,9 @@ void _deleteFPtoNEONreg(int reg, int flush)
 	}
 }
 
-void _reallocateNEONreg(int neonreg, int newtype, int newreg, int newmode, bool writeback)
-{
-	if (arm64neon[neonreg].inuse && writeback)
-		_writebackNEONreg(neonreg);
-
-	arm64neon[neonreg].inuse = 1;
-	arm64neon[neonreg].type = newtype;
-	arm64neon[neonreg].reg = newreg;
-	arm64neon[neonreg].mode = newmode;
-	arm64neon[neonreg].needed = 1;
-	arm64neon[neonreg].counter = g_neonAllocCounter++;
-}
-
-int _allocIfUsedGPRtoNEON(int gprreg, int mode)
-{
-	return EEINST_XMMUSEDTEST(gprreg) ? _allocGPRtoNEONreg(gprreg, mode) : -1;
-}
-
 int _allocIfUsedFPUtoNEON(int fpureg, int mode)
 {
 	return FPUINST_USEDTEST(fpureg) ? _allocFPtoNEONreg(fpureg, mode) : -1;
-}
-
-void _flushCOP2regs()
-{
-	// Flush any VU registers cached in host regs
-	for (int i = 0; i < NUM_ARM_NEON_REGS; i++)
-	{
-		if (arm64neon[i].inuse && arm64neon[i].type == NEONTYPE_VFREG)
-			_freeNEONreg(i);
-	}
-	for (int i = 0; i < NUM_ARM_GPR_REGS; i++)
-	{
-		if (arm64gprs[i].inuse && arm64gprs[i].type == ARM64TYPE_VIREG)
-			_freeArm64GPR(i);
-	}
-}
-
-// Stubs for COP2 reserved register management
-void mVUFreeCOP2GPR(int hostreg)
-{
-}
-
-bool mVUIsReservedCOP2(int hostreg)
-{
-	return false;
-}
-
-void mVUFreeCOP2NEONreg(int hostreg)
-{
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1394,27 +1270,6 @@ void _recClearInst(EEINST* pinst)
 	std::memset(pinst->fpuregs, EEINST_LIVE, sizeof(pinst->fpuregs));
 	std::memset(pinst->vfregs, EEINST_LIVE, sizeof(pinst->vfregs));
 	std::memset(pinst->viregs, EEINST_LIVE, sizeof(pinst->viregs));
-}
-
-u32 _recIsRegReadOrWritten(EEINST* pinst, int size, u8 xmmtype, u8 reg)
-{
-	u32 inst = 1;
-	while (size-- > 0)
-	{
-		for (u32 i = 0; i < std::size(pinst->writeType); ++i)
-		{
-			if ((pinst->writeType[i] == xmmtype) && (pinst->writeReg[i] == reg))
-				return inst;
-		}
-		for (u32 i = 0; i < std::size(pinst->readType); ++i)
-		{
-			if ((pinst->readType[i] == xmmtype) && (pinst->readReg[i] == reg))
-				return inst;
-		}
-		++inst;
-		pinst++;
-	}
-	return 0;
 }
 
 void _recFillRegister(EEINST& pinst, int type, int reg, int write)

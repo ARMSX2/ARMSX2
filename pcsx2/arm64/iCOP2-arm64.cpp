@@ -1351,10 +1351,10 @@ extern void _vu0WaitMicro();
 // Pinned by EeVu0SyncThin.* and EeVu0WaitRelease.*.
 
 // SL-2: seam preparation for the conditional VU0 sync below — the retain
-// variant of iFlushCall(FLUSH_FREE_XMM | FLUSH_FREE_VU0) these sites used to
-// pay. The C call sits behind the runtime VPU_STAT check (VU0 idle in the
-// steady state), so evicting the whole caller-saved allocator on the
-// UNCONDITIONAL path threw away residency the common path never had to lose:
+// variant of iFlushCall(FLUSH_FREE_XMM). The C call sits behind the runtime
+// VPU_STAT check (VU0 idle in the steady state), so evicting the whole
+// caller-saved allocator on the UNCONDITIONAL path would throw away residency
+// the common path never has to lose:
 //
 //  - GPR/FPRC entries (incl. the loop-resident pins and block-resident
 //    FCR31): KEPT mapped with NO writeback (S4-2). The shared sync stub
@@ -1364,8 +1364,6 @@ extern void _vu0WaitMicro();
 //    (vu0SyncThin/_vu0FinishMicro/_vu0WaitMicro →
 //    CpuVU0->Execute) have no path that reads OR writes EE GPRs or fprc —
 //    stale canonical memory during the call is unobservable.
-//  - VIREG entries are freed WITH writeback: VU0 execution writes VU0.VI, so
-//    a retained VI mirror would go stale across the call.
 //  - TEMP / PCWRITEBACK entries are freed (transient, no reloadable home).
 //  - NEON: same free policy as FLUSH_FREE_XMM — 128-bit classes can't ride a
 //    C call and the macro body that follows wants the file to itself. The VF
@@ -1387,7 +1385,7 @@ static void cop2FlushForConditionalSync()
 			continue;
 		if (arm64gprs[i].type == ARM64TYPE_GPR || arm64gprs[i].type == ARM64TYPE_FPRC)
 			continue; // retained — the sync stub raw-preserves the pool regs
-		_freeArm64GPR(i); // VIREG (writeback) / TEMP / PCWRITEBACK
+		_freeArm64GPR(i); // TEMP / PCWRITEBACK
 	}
 }
 
@@ -1609,8 +1607,8 @@ void cop2EmitConditionalSync(bool interlock, void (*finishFunc)())
 		// Interlock requires sync — check if analysis says VU0 could be running
 		if (g_pCurInstInfo->info & EEINST_COP2_SYNC_VU0)
 		{
-			// SL-2 retain seam (was iFlushCall(FLUSH_FREE_XMM|FLUSH_FREE_VU0)):
-			// keep GPR/FPRC mapped, free NEON/VI/temps — see the helper.
+			// SL-2 retain seam: keep GPR/FPRC mapped, free NEON/temps — see
+			// the helper.
 			cop2FlushForConditionalSync();
 
 			// Apply block cycles to RECCYCLE (the pinned cycle delta).
