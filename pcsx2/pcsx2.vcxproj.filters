@@ -644,6 +644,9 @@
     <ClCompile Include="IopThread\IopLagRules.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\GamePanels.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
@@ -1939,6 +1942,9 @@
     </ClInclude>
     <ClInclude Include="IopThread\IopLagRules.h">
       <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\GamePanels.h">
+      <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="IopThread\IopPlacement.h">
       <Filter>System\Ps2\Iop</Filter>

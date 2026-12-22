@@ -1,0 +1,127 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Reads what a game shows on its own gauges (health, speed, map position) out of its memory, for a panel on a
+// second screen. Each supported disc has a row in a table with its reader. The readers only read: every address
+// is a constant of the identified program, pointers are checked before use, and a frame whose values do not hold
+// together is reported as invalid instead of drawn.
+
+#pragma once
+
+#include "common/Pcsx2Defs.h"
+
+#include <array>
+#include <span>
+#include <string_view>
+
+namespace GamePanels
+{
+	// The names and the order of Game and Field are repeated in GamePanelNative.kt, and a unit test compares them
+	// with this file.
+	enum class Game : s32
+	{
+		None,
+		LibertyCity,
+		ViceCity,
+		SanAndreas,
+		SanAndreas3,
+		LibertyStories,
+		GodOfWar2,
+		SnakeEater,
+		ArmoredCore3,
+		Katamari,
+		Burnout3,
+	};
+
+	// The values of one sample. A game fills the ones it has; the rest stay 0.
+	enum Field : u32
+	{
+		Id,
+		Valid,
+		Generation,
+		Health,
+		Capacity,
+		Armour,
+		Money,
+		Wanted,
+		Hour,
+		Minute,
+		Vehicle,
+		Speed,
+		Condition,
+		East,
+		North,
+		Facing, // degrees clockwise from north
+		Clip,
+		Reserve,
+		Magic,
+		MagicCap,
+		Rage,
+		Eyes,
+		Feathers,
+		Stamina,
+		StaminaCap,
+		Camo,
+		Uniform,
+		Face,
+		Heat,
+		Energy,
+		Charging,
+		Selected, // which of Weapons is in hand, or -1
+		Weapons,
+		Diameter,
+		StartDiameter, // the ball's size when the level began
+		Nearby,
+		Points,
+	};
+
+	/// Points holds this many positions around the player, each two signed 16-bit offsets (x high, y low).
+	inline constexpr u32 POINT_COUNT = 64;
+	inline constexpr u32 FRAME_SIZE = Points + POINT_COUNT;
+	using Frame = std::array<s32, FRAME_SIZE>;
+
+	/// In a Grand Theft Auto game Points holds MARKER_SIZE values for each of Nearby markers of the game's radar instead,
+	/// the ones to draw on top first: the position on the map in decimetres (east high, north low), and the colour (the
+	/// upper 24 bits), MARKER_NEAR and the number of the game's icon. A marker without an icon has MARKER_PLAIN there, with
+	/// its size (0 to 15, in the game's own unit) in the four bits below and its MarkerForm in the last two.
+	inline constexpr u32 MARKER_SIZE = 2;
+	inline constexpr u32 MARKER_COUNT = POINT_COUNT / MARKER_SIZE;
+
+	/// Set for a marker that shows only while it is on the map. The others wait on the rim, in their direction.
+	inline constexpr u32 MARKER_NEAR = 0x80;
+
+	/// Set for a marker without an icon. The numbers of the icons are smaller than this.
+	inline constexpr u32 MARKER_PLAIN = 0x40;
+
+	/// The form of a marker without an icon: a triangle when what it marks is higher up or lower down than the player.
+	enum class MarkerForm : u32
+	{
+		Square,
+		Above,
+		Below,
+	};
+
+	/// In Armored Core 3 Points holds this many values for each of Weapons weapons instead: the rounds it has left (high
+	/// half) and at most (low half, 0 for one that needs none), its Mount, and the game's word for its kind, 16 characters
+	/// padded with spaces, four to a value with the first lowest.
+	inline constexpr u32 WEAPON_SIZE = 6;
+
+	/// Where an armored core carries a weapon, in the game's own numbers.
+	enum class Mount : s32
+	{
+		RightArm,
+		LeftBack,
+		RightBack,
+		Inside,
+		BothBacks,
+		LeftArm,
+		BothArms,
+	};
+
+	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
+	Game Identify(std::string_view serial, u32 crc);
+
+	/// Reads one frame from main memory. Valid is 0 while the game has no player to show. In hardcore mode the whole
+	/// frame stays empty, as if the game had no panel.
+	Frame Sample(Game game, std::span<const u8> memory, bool hardcore);
+} // namespace GamePanels
