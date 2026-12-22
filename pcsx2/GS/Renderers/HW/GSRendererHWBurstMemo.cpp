@@ -339,10 +339,7 @@ bool GSRendererHW::BurstMemoHit()
 	BurstMemoApply(d);
 
 	for (const EntryPtr& e : m.candidates)
-	{
 		m.store.Touch(*e);
-		e->hits++;
-	}
 	for (u32 i = 0; i < d.h->nout; i++)
 	{
 		const u32 page = d.out_blocks[i] >> 5;

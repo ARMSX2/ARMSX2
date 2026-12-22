@@ -87,7 +87,6 @@ namespace GSDrawRows
 		h.var = v;
 		h.care = care;
 		h.reg = reg;
-		h.hits = 0;
 		std::memset(&Device(i), 0, sizeof(GSRowDeviceCache));
 		h.next = rs.first;
 		rs.first = i;

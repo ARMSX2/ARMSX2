@@ -13123,8 +13123,6 @@ bool GSRendererHW::DrawStateSlow(GSTextureCache::Target* rt, GSTextureCache::Tar
 
 	u16 ri = keyed ? m_states.FindReg(reg) : StateTable::NONE;
 	u16 ei = (ri != StateTable::NONE) ? m_states.FindVariant(ri, var) : StateTable::NONE;
-	if (ei != StateTable::NONE)
-		m_states.Head(ei).hits++;
 	const bool rowable = ei != StateTable::NONE && !(m_states.Body(ei).flags & StateBody::NOT_ROWABLE);
 	if (rowable && mode == Mode::On)
 	{

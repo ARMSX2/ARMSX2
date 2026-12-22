@@ -251,7 +251,6 @@ namespace GSDrawRows
 		u64 care; ///< which bits of var.values the derivation read (AlphaValueCare)
 		u16 next; ///< next variant of the same register state, NONE at the end
 		u16 reg; ///< the register state it belongs to
-		u32 hits; ///< diagnostic
 	};
 	static_assert(sizeof(StateHead) == 96);
 

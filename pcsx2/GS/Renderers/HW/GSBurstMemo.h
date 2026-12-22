@@ -256,7 +256,6 @@ namespace GSBurstMemo
 		u64 first_quick = 0; ///< the first draw's Packet::QuickKey()
 		size_t bytes = 0; ///< what the budget charges: the records and the entry itself (Recount())
 		u64 last_used = 0; ///< Store frame of the install or the last hit
-		u64 hits = 0; ///< draws skipped from this entry
 		bool stored = false; ///< in the store; false once evicted
 
 		u32 Count() const { return static_cast<u32>(records.size()); }
