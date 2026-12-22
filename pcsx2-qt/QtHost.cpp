@@ -1250,7 +1250,7 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false 
 
 void Host::RunOnGSThread(std::function<void()> function)
 {
-	RunOnCPUThread([fn = std::move(function)] { MTGS::RunOnGSThread(std::move(fn)); });
+	MTGS::RunOnGSThread(std::move(function));
 }
 
 void Host::RefreshGameListAsync(bool invalidate_cache)
