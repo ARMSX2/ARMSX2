@@ -5392,7 +5392,11 @@ void GSState::Transfer(const u8* mem, u32 size)
 						// Only PATH2 and PATH3 get here. PATH1 discards an unfinished
 						// tag at the bottom of this function (the XGKICK-without-EOP
 						// hackfix), so a PATH1 tag never resumes across calls.
-						if (path.nloop == 0)
+						//
+						// The packet can also end here with the tag unfinished. The
+						// last arm below is a do-while: with no qwords left it would
+						// take one more, and size would wrap to 2^32 - 1.
+						if (path.nloop == 0 || size == 0)
 							break;
 					}
 
