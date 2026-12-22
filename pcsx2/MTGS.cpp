@@ -1121,8 +1121,8 @@ void MTGS::RunOnGSThread(AsyncCallType func)
 	// vsync and while the VM is paused or stopped. The task must push the call itself and not come back here: a host
 	// that has no CPU thread at the moment runs the task in its caller, which would hand it over again without end.
 	//
-	// PrepDataPacket, SendDataPacket and SendSimpleGSPacket do not check their thread: only the vsync code and Gif_Unit
-	// use them, which are EE-thread code, and SendSimpleGSPacket runs for every GIF packet.
+	// PrepDataPacket, SendDataPacket and SendSimpleGSPacket do not check their thread: only the vsync code, Gif_Unit and
+	// the dump replayer use them, which run on the CPU thread, and SendSimpleGSPacket runs for every GIF packet.
 	if (!VMManager::Internal::IsOnCPUThread())
 	{
 		Host::RunOnCPUThread([func = std::move(func)]() mutable {

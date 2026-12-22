@@ -527,8 +527,8 @@ void ARMSX2ApplyIOSOsdPresetFromConfig(const char* reason)
     int position = Host::GetBaseIntSettingValue("EmuCore/GS", "OsdPerformancePos", static_cast<int>(OsdOverlayPos::TopRight));
     if (position == static_cast<int>(OsdOverlayPos::TopCenter))
         position = static_cast<int>(OsdOverlayPos::TopRight);
-    // Not mirrored per frame like the flags above, so it has to be pushed, but not from here: this
-    // has no thread hop and one caller is the UIKit thread, where MTGS::RunOnGSThread asserts. The
-    // only call site that runs after the GS opens pushes it there.
+    // Not mirrored per frame like the flags above, so it has to be pushed, but not from here: one
+    // caller is the UIKit thread, and MTGS::ApplySettings is for the VM thread. The only call site
+    // that runs after the GS opens pushes it there.
     EmuConfig.GS.OsdPerformancePos = static_cast<OsdOverlayPos>(position);
 }

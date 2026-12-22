@@ -523,7 +523,7 @@ static void ARMSX2StartJITKeepalive()
                 ARMSX2IOSLogMemoryCardConfig("post-vm-initialize");
                 ARMSX2ApplyIOSOsdPresetFromConfig("post-vm-initialize");
                 // The one OSD apply point that runs with the GS open, so it pushes the overlay
-                // position. Only safe on the VM thread, which MTGS::RunOnGSThread asserts on.
+                // position. Only safe on the VM thread, which owns the settings it reads.
                 if (MTGS::IsOpen())
                     MTGS::ApplySettings();
                 VMManager::SetState(VMState::Running);

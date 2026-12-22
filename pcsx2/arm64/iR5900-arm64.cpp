@@ -989,9 +989,8 @@ void iFlushCall(int flushtype)
 	// the same width it filled, so post-call garbage above it is never
 	// observed. Writeback if
 	// dirty but KEEP mapped — 4248's writeback-dirty-but-keep passes, whose
-	// type-mask 0x482 likewise excludes the 128-bit classes: GPRREG quads /
-	// VFREG upper lanes are caller-saved and must still flush
-	// (feedback_arm64_callee_saved_neon_const_pattern).
+	// type-mask 0x482 likewise excludes the 128-bit class: the upper half of
+	// a GPRREG quad is caller-saved and must still flush.
 	//
 	// Retention is vetoed by FLUSH_FREE_XMM: FLUSH_EVERYTHING/INTERPRETER
 	// carry it (interp fallbacks like recRSQRT_S RMW fpr[]/ACC memory in C,
@@ -2653,9 +2652,9 @@ void SetBranchImmCall(u32 imm, u32 return_pc)
 
 	emitCycleUpdateAndEventCheck();
 
-	// BL-form link site: patched toward JITCompile now, re-patched to the
-	// callee block when it compiles — always keeping the BL opcode so the
-	// RAS entry gets pushed no matter where the site currently points.
+	// BL-form link site: patched toward the callee block, or toward the
+	// dispatcher until that block compiles — always keeping the BL opcode so
+	// the RAS entry gets pushed no matter where the site currently points.
 	{
 		a64::SingleEmissionCheckScope guard(armAsm);
 		u8* patch_site = armGetCurrentCodePointer();

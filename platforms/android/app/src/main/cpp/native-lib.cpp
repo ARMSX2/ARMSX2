@@ -2223,9 +2223,9 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setFrameSkip(JNIEnv *env, jclass clazz,
                                                   jint p_skip) {
-    // Manual frameskip for low-end devices: present 1 of every (skip+1) frames.
-    // Applied live on the GS thread via GSRenderer::VSync; emulation still runs
-    // every frame (this is a present/GPU-side skip, not an emulation skip).
+    // Manual frameskip for low-end devices: present 1 of every (skip+1) fields that
+    // duplicate skipping keeps. Applied live on the GS thread in GSRenderer::ShowField;
+    // emulation still runs every frame (this is a present/GPU-side skip, not an emulation skip).
     const u32 skip = static_cast<u32>(std::clamp(static_cast<int>(p_skip), 0, 5));
     GSSetManualFrameSkip(skip);
     Console.WriteLnFmt("@@ANDROID_FRAMESKIP@@ frames={}", skip);
@@ -4833,9 +4833,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_flushShaderCache(JNIEnv *env, jclass clazz)
     //
     // This only asks the shader cache's background writer to save now rather than at its next pass;
     // the serialisation and the write happen on that thread, never on the UI or GS thread. The request
-    // is still posted to the GS thread, through the CPU thread (MTGS::RunOnGSThread writes the EE-owned
-    // MTGS ring and must not be posted from the UI thread), because the GS thread owns the cache's
-    // lifetime: from here it could be destroyed underneath us.
+    // is still posted to the GS thread, through the CPU thread (the only one that may write the MTGS
+    // ring), because the GS thread owns the cache's lifetime: from here it could be destroyed
+    // underneath us.
     //
     // Fire-and-forget: the UI thread never waits (onPause is on a deadline). Rate-limited only against a
     // burst of lifecycle events: a save writes nothing when nothing changed since the last one, and a
@@ -5006,13 +5006,12 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveStateToSlot(JNIEnv *env, jclass clazz, 
     if (!pause_guard.parked())
         return fail("cpu_thread_not_parked");
     // Parking stops the EE, but it does not make THIS thread the CPU thread — and a save is not
-    // merely a read of VM state. SaveState_DownloadState freezes the GS through MTGS::Freeze, and
-    // the screenshot goes through MTGS::RunOnGSThread; both push to the MTGS ring, whose write
-    // position is single-producer and owned by the CPU thread. Pushing from JNI races whatever the
-    // CPU thread posts from its own paused idle loop, which keeps calling
-    // Host::PumpMessagesOnCPUThread() every 16 ms — a live GS-settings apply or a window resize
-    // queued from the UI lands there and pushes to the same ring. RunOnGSThread asserts exactly
-    // this, which is how it surfaced: an assert-enabled build aborts on the screenshot every time.
+    // merely a read of VM state. SaveState_DownloadState freezes the GS through MTGS::Freeze, which
+    // pushes to the MTGS ring, whose write position is single-producer and owned by the CPU thread.
+    // Pushing from JNI races whatever the CPU thread posts from its own paused idle loop, which keeps
+    // calling Host::PumpMessagesOnCPUThread() every 16 ms — a live GS-settings apply or a window
+    // resize queued from the UI lands there and pushes to the same ring. The freeze and the
+    // screenshot then wait with MTGS::WaitGS, which asserts the CPU thread in a development build.
     //
     // So marshal, the way commitSettings and changeDisc above already do. The park stays: it stops
     // the EE for the inline zip (zip_on_thread=false) and holds the audio pause the picker is built
@@ -5124,8 +5123,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loadStateFromSlot(JNIEnv *env, jclass clazz
         return fail("cpu_thread_not_parked");
     // Marshalled for the same reason as saveStateToSlot: a load pushes to the single-producer MTGS
     // ring (MTGS::Freeze) and resets the recompiler code caches, both of which belong to the CPU
-    // thread. No assert fires on this one only because Freeze pushes its packet directly instead of
-    // going through RunOnGSThread — the violation is identical, it is just unpoliced.
+    // thread.
     //
     // A normal LoadState does not present (only the input-recording path does), so the restored
     // frame isn't shown until the game draws its next frame. When the game is already running
@@ -5848,12 +5846,10 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false 
     wait_cv.wait(wait_lock, [&]() { return done; });
 }
 
-// Post to the GS thread from anywhere. Mirrors pcsx2-qt's implementation (QtHost.cpp) — the
-// MTGS ring is single-producer and s_WritePos belongs to the CPU thread, so a UI-thread caller
-// must hop to the CPU thread FIRST and let it push the packet. Our JNI entry points run on the
-// Android UI thread and on Dispatchers.IO, so this is the only correct way for them to reach the
-// GS thread; calling MTGS::RunOnGSThread() directly from JNI is the bug this replaces (and now
-// trips a dev assert inside MTGS::RunOnGSThread).
+// Post to the GS thread from anywhere. The MTGS ring is single-producer and s_WritePos belongs to
+// the CPU thread, so the call hops to the CPU thread first, which pushes the packet. Our JNI entry
+// points run on the Android UI thread and on Dispatchers.IO. MTGS::RunOnGSThread() makes the same
+// hop for a caller on another thread; this one queues for the CPU thread's callers too.
 //
 // Fire-and-forget: the CPU thread drains its queue every vsync via PollInputOnCPUThread(), and
 // while paused via the run loop's 16 ms tick. We deliberately never block the UI thread here —

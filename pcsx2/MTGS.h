@@ -96,7 +96,8 @@ namespace MTGS
 	/// ring, ahead of the tasks still queued with Host::RunOnCPUThread(), and a WaitGS() after it waits for it. While the GS
 	/// is closed it stays there until the GS opens. A call from any other thread, the GS thread included, is one of those
 	/// tasks, and is dropped if the GS is closed when its turn comes. No WaitGS() covers it, so it must not refer to its
-	/// poster's local variables.
+	/// poster's local variables. While no CPU thread is registered, before CPUThreadInitialize() and after
+	/// CPUThreadShutdown(), every thread counts as the CPU thread, and only one of them may post.
 	void RunOnGSThread(AsyncCallType func);
 	void GameChanged();
 	void ApplySettings();

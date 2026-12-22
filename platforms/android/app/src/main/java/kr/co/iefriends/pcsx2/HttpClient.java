@@ -11,7 +11,7 @@ import java.net.URL;
  * Synchronous HTTP wrapper for the native HTTPDownloaderAndroid.
  *
  * <p>The native side runs each HTTPDownloader::Request on its own worker
- * thread (see HTTPDownloaderAndroid.cpp) and calls into {@link #doRequest}
+ * thread (see HTTPDownloaderThreaded.cpp) and calls into {@link #doRequest}
  * blocking-style. This class doesn't manage queues or retries; it just
  * runs ONE HTTP transaction and returns the result. Caller is
  * responsible for thread management and following any redirects (we set
