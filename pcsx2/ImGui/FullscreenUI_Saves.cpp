@@ -58,16 +58,6 @@ namespace
 	/// How long the boot-time restore question waits for an answer before it starts the game anyway.
 	constexpr std::chrono::seconds RESTORE_PROMPT_TIMEOUT{60};
 
-	// A worker thread's only way to reach the GS thread: only the CPU thread may push to the GS ring
-	// (MTGS::RunOnGSThread asserts otherwise), so hop through it. Neither step waits for anything.
-	void PostToGSThread(std::function<void()> function)
-	{
-		Host::RunOnCPUThread([function = std::move(function)]() mutable {
-			if (MTGS::IsOpen())
-				MTGS::RunOnGSThread(std::move(function));
-		});
-	}
-
 	std::string FormatTime(s64 milliseconds_since_epoch)
 	{
 		return std::string(TimeToPrintableString(static_cast<time_t>(milliseconds_since_epoch / 1000)).c_str());
@@ -87,7 +77,7 @@ namespace
 
 	// The backups window's state belongs to the GS thread. Reading the snapshots opens a zip each and
 	// a backup compresses a whole card, so both run on a worker thread that hands its result back with
-	// PostToGSThread. One job at a time.
+	// MTGS::RunOnGSThread. One job at a time.
 
 	struct BackupCard
 	{
@@ -168,7 +158,7 @@ namespace
 
 		StartWorker([]() {
 			std::vector<BackupCard> cards = BuildCardList();
-			PostToGSThread([cards = std::move(cards)]() mutable {
+			MTGS::RunOnGSThread([cards = std::move(cards)]() mutable {
 				s_view.cards = std::move(cards);
 				s_view.loaded = true;
 				s_view.busy = false;
@@ -188,7 +178,7 @@ namespace
 		StartWorker([job = std::move(job)]() {
 			const Backup::Outcome outcome = job();
 			std::vector<BackupCard> cards = BuildCardList();
-			PostToGSThread([outcome, cards = std::move(cards)]() mutable {
+			MTGS::RunOnGSThread([outcome, cards = std::move(cards)]() mutable {
 				if (IsInitialized())
 				{
 					ShowNotice(outcome.ok ? FSUI_STR("Memory Card Backups") : FSUI_STR("Memory Card Backup Failed"), outcome.detail, 8.0f);
@@ -562,7 +552,7 @@ void FullscreenUI::ShutdownSavesUI()
 	Backup::SetFallbackRestorePromptHandler(Backup::RestorePromptHandler());
 
 	// A card job in flight finishes first: stopping it halfway through a card swap is worse than
-	// waiting. It ends in PostToGSThread, which does not wait for this thread.
+	// waiting. It ends in MTGS::RunOnGSThread, which does not wait for this thread.
 	if (s_worker.joinable())
 		s_worker.join();
 	s_view = BackupsView();

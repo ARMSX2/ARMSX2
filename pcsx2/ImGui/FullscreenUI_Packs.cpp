@@ -302,16 +302,6 @@ namespace
 	Common::Timer s_poll_timer;
 	Common::Timer s_poll_changed;
 
-	// The cover job's thread is not the CPU thread, and a push into the GS ring is only allowed from
-	// the CPU thread (MTGS::RunOnGSThread), so hop through it.
-	void PostToGSThread(std::function<void()> function)
-	{
-		Host::RunOnCPUThread([function = std::move(function)]() mutable {
-			if (MTGS::IsOpen())
-				MTGS::RunOnGSThread(std::move(function));
-		});
-	}
-
 	void ShowCoverNotice(const std::string& title, const std::string& text, float seconds)
 	{
 		ImGuiFullscreen::AddNotification(COVER_NOTIFICATION_KEY, seconds, fmt::format("{} {}", ICON_FA_IMAGE, title), text, std::string());
@@ -406,7 +396,7 @@ namespace
 				return;
 			s_cover_handoff.drain_queued = true;
 		}
-		PostToGSThread(&DrainCoverHandoff);
+		MTGS::RunOnGSThread(&DrainCoverHandoff);
 	}
 
 	AutoCovers::Callbacks MakeCoverCallbacks()
@@ -451,7 +441,7 @@ namespace
 			{
 				if (!missing_only)
 				{
-					PostToGSThread([]() {
+					MTGS::RunOnGSThread([]() {
 						ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("A cover download is already running."), 5.0f);
 					});
 				}
@@ -476,7 +466,7 @@ namespace
 				s_cover_run_started_here.store(true);
 			if (!started && !missing_only)
 			{
-				PostToGSThread([]() {
+				MTGS::RunOnGSThread([]() {
 					ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("There are no games to download covers for."), 5.0f);
 				});
 			}

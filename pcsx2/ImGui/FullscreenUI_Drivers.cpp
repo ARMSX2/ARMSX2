@@ -343,16 +343,6 @@ namespace
 		return FSUI_STR("System Driver");
 	}
 
-	// The workers are not the CPU thread, and a push into the GS ring is only allowed from the CPU
-	// thread (MTGS::RunOnGSThread), so hop through it.
-	void PostToGSThread(std::function<void()> function)
-	{
-		Host::RunOnCPUThread([function = std::move(function)]() mutable {
-			if (MTGS::IsOpen())
-				MTGS::RunOnGSThread(std::move(function));
-		});
-	}
-
 	void ShowInstallNotice(const std::string& title, const std::string& text, float seconds)
 	{
 		ImGuiFullscreen::AddNotification(INSTALL_NOTIFICATION_KEY, seconds, fmt::format("{} {}", ICON_FA_DOWNLOAD, title), text, std::string());
@@ -466,7 +456,7 @@ namespace
 				return;
 			s_handoff.drain_queued = true;
 		}
-		PostToGSThread(&DrainHandoff);
+		MTGS::RunOnGSThread(&DrainHandoff);
 	}
 
 	void StartFeedFetch(bool force_refresh)

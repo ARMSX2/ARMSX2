@@ -11,8 +11,7 @@
 //   * The catalog and installed-pack results are picked up by the page's own draw (PollHandoff), so
 //     they only matter while the page is open.
 //   * An install keeps reporting while the page is closed, because its progress is a keyed
-//     notification. Its reports hop worker -> CPU thread -> GS thread, as the cover downloader's do
-//     (see PostToGSThread).
+//     notification. Its worker posts its reports with MTGS::RunOnGSThread.
 //
 // The page runs under the settings lock (DrawSettingsWindow holds it around every page body), which is
 // a plain mutex: nothing drawn here may call a helper that takes Host::GetSettingsLock(). Work that
@@ -251,16 +250,6 @@ namespace
 	Worker s_catalog_worker;
 	Worker s_local_worker;
 	Worker s_install_worker;
-
-	// A worker's thread is not the CPU thread, and a push into the GS ring is only allowed from the CPU
-	// thread (MTGS::RunOnGSThread), so hop through it.
-	void PostToGSThread(std::function<void()> function)
-	{
-		Host::RunOnCPUThread([function = std::move(function)]() mutable {
-			if (MTGS::IsOpen())
-				MTGS::RunOnGSThread(std::move(function));
-		});
-	}
 
 	std::string Lower(std::string_view text)
 	{
@@ -983,7 +972,7 @@ namespace
 				return;
 			s_handoff.install_drain_queued = true;
 		}
-		PostToGSThread(&DrainInstallHandoff);
+		MTGS::RunOnGSThread(&DrainInstallHandoff);
 	}
 
 	// Installs `pack` for the player. `fetcher` null means the real network; only the screenshot harness
@@ -2018,7 +2007,7 @@ void FullscreenUI::DrawTexturePacksBrowseSetting(SettingsInterface* bsi)
 	std::string serial = s_game_settings_serial;
 	std::string title = s_game_settings_entry ? s_game_settings_entry->GetTitle(s_prefer_english_titles) : std::string();
 	std::string settings_path = s_game_settings_interface ? s_game_settings_interface->GetFileName() : std::string();
-	PostToGSThread([serial = std::move(serial), title = std::move(title), settings_path = std::move(settings_path)]() mutable {
+	MTGS::RunOnGSThread([serial = std::move(serial), title = std::move(title), settings_path = std::move(settings_path)]() mutable {
 		OpenPageForGame(std::move(serial), std::move(title), std::move(settings_path));
 	});
 }
@@ -2170,7 +2159,7 @@ bool FullscreenUI::OpenTexturePacksForShot(std::string_view variant, std::string
 	s_opened_before = true;
 	if (!serial.empty())
 	{
-		// The same way the Browse Texture Packs row of a game's settings gets here, hop included.
+		// The same way the Browse Texture Packs row of a game's settings gets here.
 		std::string title;
 		{
 			auto lock = GameList::GetLock();
@@ -2182,7 +2171,7 @@ bool FullscreenUI::OpenTexturePacksForShot(std::string_view variant, std::string
 					title = entry->GetTitle(s_prefer_english_titles);
 			}
 		}
-		PostToGSThread([serial, title]() mutable { OpenPageForGame(std::move(serial), std::move(title)); });
+		MTGS::RunOnGSThread([serial, title]() mutable { OpenPageForGame(std::move(serial), std::move(title)); });
 		return true;
 	}
 

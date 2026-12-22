@@ -104,15 +104,6 @@ namespace
 	Catalog::CancelToken s_work_cancel;
 	Catalog::CancelToken s_check_cancel;
 
-	// A push into the GS ring is only allowed from the CPU thread, so a worker hops through it.
-	void PostToGSThread(std::function<void()> function)
-	{
-		Host::RunOnCPUThread([function = std::move(function)]() mutable {
-			if (MTGS::IsOpen())
-				MTGS::RunOnGSThread(std::move(function));
-		});
-	}
-
 	// What the setup page shows, read from disk when the page is opened and after a job.
 	Setup::BootFilesStatus s_boot;
 	Setup::BiosStatus s_bios;
@@ -217,7 +208,7 @@ namespace
 		if (!s_check_worker.Start([cancel, generation]() {
 				const Setup::Service service;
 				Setup::UpdateCheck result = service.CheckForBootFilesUpdate(Catalog::GetDefaultFetcher(), cancel);
-				PostToGSThread([generation, result = std::move(result)]() mutable {
+				MTGS::RunOnGSThread([generation, result = std::move(result)]() mutable {
 					if (generation != s_check_generation)
 						return;
 					s_check_pending = false;
@@ -278,7 +269,7 @@ namespace
 				s_progress_total = total;
 			};
 			Setup::InstallResult result = Setup::Service().DownloadBootFiles(Catalog::GetDefaultFetcher(), options);
-			PostToGSThread([result = std::move(result)]() { FinishBootFilesJob(result); });
+			MTGS::RunOnGSThread([result = std::move(result)]() { FinishBootFilesJob(result); });
 		});
 	}
 
@@ -299,7 +290,7 @@ namespace
 
 		s_work.Start([zip_path = std::move(zip_path)]() {
 			Setup::InstallResult result = Setup::Service().InstallBootFilesFromFile(zip_path);
-			PostToGSThread([result = std::move(result)]() { FinishBootFilesJob(result); });
+			MTGS::RunOnGSThread([result = std::move(result)]() { FinishBootFilesJob(result); });
 		});
 	}
 
@@ -372,7 +363,7 @@ namespace
 			Setup::PrepareResult result = Setup::Service().Prepare(path);
 			if (!result.ok)
 			{
-				PostToGSThread([result = std::move(result)]() {
+				MTGS::RunOnGSThread([result = std::move(result)]() {
 					DismissLaunchNotice();
 					s_boot = Setup::Service().GetBootFilesStatus();
 					ShowMissingReport(result.title, result.missing, result.error);
@@ -385,7 +376,7 @@ namespace
 			params.state_index = state_index;
 			params.fast_boot = fast_boot;
 			params.save_state = save_state;
-			PostToGSThread([]() { DismissLaunchNotice(); });
+			MTGS::RunOnGSThread([]() { DismissLaunchNotice(); });
 			Host::RunOnCPUThread([params = std::move(params)]() { DoVMInitialize(params, false); });
 		});
 	}
