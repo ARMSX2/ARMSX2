@@ -1505,7 +1505,8 @@ void GSState::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 	m_mipmap = GSConfig.Mipmap;
 
 	// The first dumped draw's statistics count from here. With SaveDrawStats on every draw takes the counts for the next
-	// one, except a draw the burst memo stands in for, which it does only while nothing is dumped.
+	// one, except a draw the burst memo stands in for and one that continues a copy run. Both happen only while nothing
+	// is dumped.
 	if (GSConfig.SaveDrawStats && GSConfig.DumpGSData && !(old_config.SaveDrawStats && old_config.DumpGSData))
 		m_perfmon_draw = g_perfmon;
 

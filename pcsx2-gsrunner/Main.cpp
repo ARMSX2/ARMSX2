@@ -1212,7 +1212,7 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  -debugdevice: Enable the graphics API debug device (Vulkan validation layers / GL debug output). "
 						 "Slow; for diagnosing API misuse, not for measurement.\n");
 	std::fprintf(stderr, "  -perf: Enable frame timing performance stats. The replay runs without the frame limiter "
-						 "with or without this flag, except with -vsync, where only this flag takes the limiter off.\n");
+						 "with or without this flag, except with vsync on, where only this flag takes the limiter off.\n");
 	std::fprintf(stderr, "  -drawlog <path.csv>: Record a per-draw ledger (PS2 register state + backend draw config).\n");
 	std::fprintf(stderr, "  -gspin <cpu[,cpu...]>: Pin the GS thread to these CPUs, e.g. '-gspin 4' or '-gspin 0,1,2,3'. "
 						 "On a big.LITTLE device an unpinned GS thread migrates between core types mid-run, which moves "
