@@ -506,6 +506,8 @@ namespace VMManager
 		/// test returns at its first check; a test of the event test itself sets Running.
 		void SetStateForTests(VMState state);
 		void SetLimiterForTests(LimiterModeType mode, float speed, bool enable_fast_forward_graphics = false);
+		/// Tests only: registers the calling thread as the CPU thread, or, with false, leaves none registered.
+		void SetCPUThreadForTests(bool registered);
 #endif
 	} // namespace Internal
 } // namespace VMManager
