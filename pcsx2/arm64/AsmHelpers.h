@@ -22,7 +22,6 @@ inline vixl::CPUFeatures armBaselineCPUFeatures()
 
 #define RWRET vixl::aarch64::w0
 #define RXRET vixl::aarch64::x0
-#define RQRET vixl::aarch64::q0
 
 #define RWARG1 vixl::aarch64::w0
 #define RWARG2 vixl::aarch64::w1
@@ -31,10 +30,8 @@ inline vixl::CPUFeatures armBaselineCPUFeatures()
 #define RXARG1 vixl::aarch64::x0
 #define RXARG2 vixl::aarch64::x1
 #define RXARG3 vixl::aarch64::x2
-#define RXARG4 vixl::aarch64::x3
 
 #define RXVIXLSCRATCH vixl::aarch64::x16  // Reserved for VIXL internal use — do NOT use in rec code
-#define RWVIXLSCRATCH vixl::aarch64::w16  // Reserved for VIXL internal use — do NOT use in rec code
 #define RSCRATCHADDR vixl::aarch64::x17   // Address scratch — removed from VIXL pool in armStartBlock
 
 // General-purpose value scratch registers for recompiler use.
@@ -49,18 +46,6 @@ inline vixl::CPUFeatures armBaselineCPUFeatures()
 #define RDSCRATCH2 vixl::aarch64::d31
 #define RSSCRATCH2 vixl::aarch64::s31
 #define RQSCRATCH3 vixl::aarch64::q29
-#define RDSCRATCH3 vixl::aarch64::d29
-#define RSSCRATCH3 vixl::aarch64::s29
-
-#define RQSCRATCHI vixl::aarch64::VRegister(30, 128, 16)
-#define RQSCRATCHF vixl::aarch64::VRegister(30, 128, 4)
-#define RQSCRATCHD vixl::aarch64::VRegister(30, 128, 2)
-
-#define RQSCRATCH2I vixl::aarch64::VRegister(31, 128, 16)
-#define RQSCRATCH2F vixl::aarch64::VRegister(31, 128, 4)
-#define RQSCRATCH2D vixl::aarch64::VRegister(31, 128, 2)
-
-
 
 static inline s64 GetPCDisplacement(const void* current, const void* target)
 {
@@ -116,8 +101,6 @@ public:
 	virtual void OnBranch(u8* at, const void* target, BranchForm form) = 0;
 };
 
-static const u32 SP_SCRATCH_OFFSET = 0;
-
 extern thread_local vixl::aarch64::MacroAssembler* armAsm;
 extern thread_local u8* armAsmPtr;
 extern thread_local size_t armAsmCapacity;
@@ -149,7 +132,6 @@ u8* armGetWritableCodePtr(u8* rx_ptr);
 u8* armStartBlock();
 u8* armEndBlock();
 
-void armDisassembleAndDumpCode(const void* ptr, size_t size);
 void armEmitJmp(const void* ptr, bool force_inline = false);
 void armEmitCall(const void* ptr, bool force_inline = false);
 // Store one instruction word into code memory, opening its own W^X scope when
@@ -193,8 +175,6 @@ void armEmitMovRun(const vixl::aarch64::Register& reg, u64 value, u32 width);
 u32 armMovRunWidth(u64 value);
 void armLoadPtr(const vixl::aarch64::CPURegister& reg, const void* addr);
 void armStorePtr(const vixl::aarch64::CPURegister& reg, const void* addr);
-void armBeginStackFrame(bool save_fpr);
-void armEndStackFrame(bool save_fpr);
 bool armIsCalleeSavedRegister(int reg);
 
 // Emits the EE JIT's caller-saved pin flush-before / reload-after (see
@@ -445,10 +425,6 @@ __fi static void armEmitEeFprFromS(const vixl::aarch64::VRegister& slot,
 	armAsm->Fmov(tmp.W(), src.S());
 	armEmitEeFprWiden(slot, tmp, tmp);
 }
-
-// may clobber RSCRATCH/RSCRATCH2. they shouldn't be inputs.
-void armEmitVTBL(const vixl::aarch64::VRegister& dst, const vixl::aarch64::VRegister& src1,
-	const vixl::aarch64::VRegister& src2, const vixl::aarch64::VRegister& tbl);
 
 //////////////////////////////////////////////////////////////////////////
 

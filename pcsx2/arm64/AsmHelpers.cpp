@@ -65,15 +65,6 @@ const vixl::aarch64::VRegister& armQRegister(int n)
 	return *regs[n];
 }
 
-// Opt-in only (matches origin/master): uncomment to compile vixl's
-// PrintDisassembler/Decoder for armDisassembleAndDumpCode. Off by default so
-// the disassembler TUs and statics don't ship in normal builds.
-//#define INCLUDE_DISASSEMBLER
-
-#ifdef INCLUDE_DISASSEMBLER
-#include "vixl/aarch64/disasm-aarch64.h"
-#endif
-
 namespace a64 = vixl::aarch64;
 
 thread_local a64::MacroAssembler* armAsm;
@@ -81,12 +72,6 @@ thread_local u8* armAsmPtr;
 thread_local size_t armAsmCapacity;
 thread_local ArmConstantPool* armConstantPool;
 thread_local ArmAddressRecorder* armAddressRecorder;
-
-#ifdef INCLUDE_DISASSEMBLER
-static std::mutex armDisasmMutex;
-static std::unique_ptr<a64::PrintDisassembler> armDisasm;
-static std::unique_ptr<a64::Decoder> armDisasmDecoder;
-#endif
 
 void armSetAsmPtr(void* ptr, size_t capacity, ArmConstantPool* pool)
 {
@@ -310,26 +295,6 @@ void ArmCodePatchFlusher::Finish()
 #endif
 
 	m_lines.clear();
-}
-
-void armDisassembleAndDumpCode(const void* ptr, size_t size)
-{
-#ifdef INCLUDE_DISASSEMBLER
-	std::unique_lock lock(armDisasmMutex);
-	if (!armDisasm)
-	{
-		std::FILE* logFile = Log::GetFileLogHandle();
-		armDisasm = std::make_unique<a64::PrintDisassembler>(logFile ? logFile : stderr);
-		armDisasmDecoder = std::make_unique<a64::Decoder>();
-		armDisasmDecoder->AppendVisitor(armDisasm.get());
-	}
-
-	const auto* start = reinterpret_cast<const vixl::aarch64::Instruction*>(ptr);
-	const auto* end = reinterpret_cast<const vixl::aarch64::Instruction*>(static_cast<const u8*>(ptr) + size);
-	armDisasmDecoder->Decode(start, end);
-#else
-	Console.Error("Not compiled with INCLUDE_DISASSEMBLER");
-#endif
 }
 
 u32 armMovRunWidth(u64 value)
@@ -573,43 +538,6 @@ void armStorePtr(const vixl::aarch64::CPURegister& reg, const void* addr)
 	armAsm->Str(reg, a64::MemOperand(RSCRATCHADDR));
 }
 
-void armBeginStackFrame(bool save_fpr)
-{
-	// save x19 through x28, x29 could also be used
-	armAsm->Sub(a64::sp, a64::sp, save_fpr ? 192 : 144);
-	armAsm->Stp(a64::x19, a64::x20, a64::MemOperand(a64::sp, 32));
-	armAsm->Stp(a64::x21, a64::x22, a64::MemOperand(a64::sp, 48));
-	armAsm->Stp(a64::x23, a64::x24, a64::MemOperand(a64::sp, 64));
-	armAsm->Stp(a64::x25, a64::x26, a64::MemOperand(a64::sp, 80));
-	armAsm->Stp(a64::x27, a64::x28, a64::MemOperand(a64::sp, 96));
-	armAsm->Stp(a64::x29, a64::lr, a64::MemOperand(a64::sp, 112));
-	if (save_fpr)
-	{
-		armAsm->Stp(a64::d8, a64::d9, a64::MemOperand(a64::sp, 128));
-		armAsm->Stp(a64::d10, a64::d11, a64::MemOperand(a64::sp, 144));
-		armAsm->Stp(a64::d12, a64::d13, a64::MemOperand(a64::sp, 160));
-		armAsm->Stp(a64::d14, a64::d15, a64::MemOperand(a64::sp, 176));
-	}
-}
-
-void armEndStackFrame(bool save_fpr)
-{
-	if (save_fpr)
-	{
-		armAsm->Ldp(a64::d14, a64::d15, a64::MemOperand(a64::sp, 176));
-		armAsm->Ldp(a64::d12, a64::d13, a64::MemOperand(a64::sp, 160));
-		armAsm->Ldp(a64::d10, a64::d11, a64::MemOperand(a64::sp, 144));
-		armAsm->Ldp(a64::d8, a64::d9, a64::MemOperand(a64::sp, 128));
-	}
-	armAsm->Ldp(a64::x29, a64::lr, a64::MemOperand(a64::sp, 112));
-	armAsm->Ldp(a64::x27, a64::x28, a64::MemOperand(a64::sp, 96));
-	armAsm->Ldp(a64::x25, a64::x26, a64::MemOperand(a64::sp, 80));
-	armAsm->Ldp(a64::x23, a64::x24, a64::MemOperand(a64::sp, 64));
-	armAsm->Ldp(a64::x21, a64::x22, a64::MemOperand(a64::sp, 48));
-	armAsm->Ldp(a64::x19, a64::x20, a64::MemOperand(a64::sp, 32));
-	armAsm->Add(a64::sp, a64::sp, save_fpr ? 192 : 144);
-}
-
 bool armIsCalleeSavedRegister(int reg)
 {
 	// same on both linux and windows
@@ -635,23 +563,6 @@ void armLoadConstant128(const vixl::aarch64::VRegister& reg, const void* ptr)
 	memcpy(&low, ptr, sizeof(low));
 	memcpy(&high, static_cast<const u8*>(ptr) + sizeof(low), sizeof(high));
 	armAsm->Ldr(reg, high, low);
-}
-
-void armEmitVTBL(const vixl::aarch64::VRegister& dst, const vixl::aarch64::VRegister& src1, const vixl::aarch64::VRegister& src2, const vixl::aarch64::VRegister& tbl)
-{
-	pxAssert(src1.GetCode() != RQSCRATCH.GetCode() && src2.GetCode() != RQSCRATCH2.GetCode());
-	pxAssert(tbl.GetCode() != RQSCRATCH.GetCode() && tbl.GetCode() != RQSCRATCH2.GetCode());
-
-	// must be consecutive
-	if (src2.GetCode() == (src1.GetCode() + 1))
-	{
-		armAsm->Tbl(dst.V16B(), src1.V16B(), src2.V16B(), tbl.V16B());
-		return;
-	}
-
-	armAsm->Mov(RQSCRATCH.Q(), src1.Q());
-	armAsm->Mov(RQSCRATCH2.Q(), src2.Q());
-	armAsm->Tbl(dst.V16B(), RQSCRATCH.V16B(), RQSCRATCH2.V16B(), tbl.V16B());
 }
 
 void ArmConstantPool::Init(void* ptr, u32 capacity)

@@ -760,9 +760,9 @@ static const void* _DynGen_EnterRecompiledCode()
 	u8* retval = armGetCurrentCodePointer();
 
 	// We never return through this function — we exit via fastjmp_jmp (longjmp).
-	// fastjmp_set/fastjmp_jmp save and restore callee-saved registers, so we
-	// don't need armBeginStackFrame. The 16 bytes reserved here hold the
-	// sentinel pair at the base of the pair stack.
+	// fastjmp_set/fastjmp_jmp save and restore callee-saved registers, so
+	// nothing is saved here. The 16 bytes reserved hold the sentinel pair at
+	// the base of the pair stack.
 	armAsm->Sub(a64::sp, a64::sp, 16);
 
 	// Park PS2 FPU clamp constants in callee-saved scalar NEON registers.

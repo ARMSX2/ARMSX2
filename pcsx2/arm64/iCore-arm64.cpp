@@ -92,7 +92,7 @@ thread_local _arm64neonregs arm64neon[NUM_ARM_NEON_REGS], s_saveArm64NEONregs[NU
 // x20:     RSTATE — NOT allocatable (reserved for cpuRegs pointer)
 // x21:     REEPIN_A1 — NOT allocatable (pinned mirror of GPR.r[5].UD[0],
 //          $a1; callee-saved). Doubles as RPSXSTATE (psxRegs base) inside
-//          the IOP dispatcher's armBeginStackFrame — see iR5900-arm64.h.
+//          the IOP dispatcher's stack frame — see iR5900-arm64.h.
 // x22:     REEPIN_SP — NOT allocatable (pinned mirror of GPR.r[29].UD[0], $sp)
 // x23:     REEPIN_RA — NOT allocatable (pinned mirror of GPR.r[31].UD[0], $ra)
 // x24:     RVU0 — NOT allocatable (reserved for &VU0 pointer in EE COP2 JIT)
@@ -143,7 +143,7 @@ static constexpr uint32_t EE_ALLOCATABLE_MASK = ~((3u << 0)
 
 // IOP-side pool (ARM64TYPE_PSX / ARM64TYPE_PSX_PCWRITEBACK allocations):
 // re-admits the EE pin homes x11-x13 and x26/x27. IOP blocks execute under
-// EnterRecompiledCode's armBeginStackFrame (x19-x28 saved) so the
+// EnterRecompiledCode's iopBeginStackFrame, which saves x26 and x27, so the
 // callee-saved pins are restored before EE JIT code resumes; the
 // caller-saved x11-x13 are legal because IOP execution is reachable from a
 // live EE session only through C seams, and every EE C seam that can run
@@ -402,7 +402,7 @@ int _allocArm64GPR(int type, int reg, int mode)
 	}
 
 	// Need to allocate a new register. PSX-typed values may use the wider
-	// IOP pool (x26/x27 ride under armBeginStackFrame); everything else —
+	// IOP pool (iopBeginStackFrame saves x26/x27); everything else —
 	// EE guest state, VI mirrors, and shared TEMPs — stays inside the EE
 	// mask so it can never land on an EE pin host.
 	//

@@ -225,8 +225,8 @@ static const void* _DynGen_JITCompile()
 
 // The callee-saved registers IOP code and its stubs write: the clocks (x19, x20), the psxRegs
 // pointer (x21), the pool's x26-x28, and the frame pointer / link register. Nothing the IOP rec
-// emits touches x22-x25 (the EE recompiler's pins), so they are left alone: armBeginStackFrame
-// saves all of x19-x28, which is two stores and two loads more per slice.
+// emits touches x22-x25 (the EE recompiler's pins), so they are left alone, which spares each
+// slice two stores and two loads.
 static void iopBeginStackFrame()
 {
 	armAsm->Sub(a64::sp, a64::sp, 80);

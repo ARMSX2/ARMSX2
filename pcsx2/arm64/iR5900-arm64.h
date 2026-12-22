@@ -80,8 +80,8 @@
 // because every path that can run under a live EE JIT session preserves
 // it: fastjmp_set/jmp save/restore it around the whole session
 // (FastJmp.cpp), C callees preserve it per AAPCS, the mVU dispatcher
-// Stp/Ldp's x29/x30 (microVU-arm64.cpp), the IOP dispatcher uses
-// armBeginStackFrame, and the VIF unpack dynarec emits no x29 references.
+// Stp/Ldp's x29/x30 (microVU-arm64.cpp), the IOP dispatcher saves both in
+// iopBeginStackFrame, and the VIF unpack dynarec emits no x29 references.
 // The known cost: FP-based stack unwinds through JIT frames read a guest
 // value as a frame chain — harmless (we profile via perf jitdump, not FP
 // walks).
@@ -101,11 +101,10 @@
 // reference no x26/x27 directly (verified across microVU_*-arm64).
 //
 // x21 doubles as the IOP's RPSXSTATE: IOP EnterRecompiledCode establishes
-// it INSIDE armBeginStackFrame's x19-x28 save, and IOP execution is
+// it inside iopBeginStackFrame, which saves x21, and IOP execution is
 // reachable from a live EE session only through C seams — so the EE pin
-// rides through IOP runs exactly like x22 does. Every save site pairs x21
-// with x22 in the same Stp (FastJmp.cpp, armBeginStackFrame, the mVU
-// dispatcher prologue). mVU's gprF1 (w21, micro-mode status-flag
+// rides through IOP runs. FastJmp.cpp and the mVU dispatcher prologue save
+// it too. mVU's gprF1 (w21, micro-mode status-flag
 // instance) is dispatcher-saved and never referenced by macro-mode emit
 // bodies (flag setup/exit thunks are micro-only paths).
 //

@@ -1353,10 +1353,7 @@ void recQFSRV()
 	armAsm->Dup(RQSCRATCH.V16B(), RWSCRATCH);
 	armAsm->Add(RQSCRATCH3.V16B(), RQSCRATCH3.V16B(), RQSCRATCH.V16B());
 
-	// The table has to be a consecutive pair, which q30/q31 are. Emitted
-	// directly rather than through armEmitVTBL, whose assert rejects
-	// RQSCRATCH/RQSCRATCH2 as sources: it reserves them for the copy it makes
-	// when the pair is not consecutive, the one case this cannot hit.
+	// The table has to be a consecutive pair, which q30/q31 are.
 	mmiLoadReg(RQSCRATCH, _Rt_);  // table bytes 0..15
 	mmiLoadReg(RQSCRATCH2, _Rs_); // table bytes 16..31
 	armAsm->Tbl(RQSCRATCH3.V16B(), RQSCRATCH.V16B(), RQSCRATCH2.V16B(), RQSCRATCH3.V16B());
