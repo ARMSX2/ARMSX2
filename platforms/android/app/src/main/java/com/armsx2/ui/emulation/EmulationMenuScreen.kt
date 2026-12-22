@@ -808,6 +808,11 @@ private fun MenuHeader(
                 )
             }
         }
+        // Clock + battery, same cluster as the library toolbar. Worth having here specifically:
+        // this menu is what you open mid-session on a handheld, so it's exactly when you want to
+        // know the time and how much charge is left. Not controllerFocusable — it's a readout.
+        Spacer(Modifier.width(8.dp))
+        com.armsx2.ui.common.LibraryStatusCluster()
         // Hide the menu to see the game behind it, still paused, for text that leaves the screen
         // too quickly to read any other way.
         Spacer(Modifier.width(8.dp))
@@ -830,15 +835,6 @@ private fun MenuHeader(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Clock + battery, same cluster as the library toolbar. Worth having here specifically:
-        // this menu is what you open mid-session on a handheld, so it's exactly when you want to
-        // know the time and how much charge is left. Not controllerFocusable — it's a readout.
-        Spacer(Modifier.width(8.dp))
-        com.armsx2.ui.common.LibraryStatusCluster(
-            Modifier.align(Alignment.CenterVertically),
-        )
-
-        Spacer(Modifier.width(6.dp))
         val settingsLabel = str("action.allSettings")
         Surface(
             onClick = onSettings,
