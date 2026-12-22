@@ -443,7 +443,7 @@ TEST(GamePanels, ShortMemoryIsInvalid)
 TEST(GamePanels, EmptyMemoryIsInvalidForEveryGame)
 {
 	const GuestMemory mem;
-	for (s32 id = static_cast<s32>(Game::LibertyCity); id <= static_cast<s32>(Game::Burnout3); id++)
+	for (s32 id = static_cast<s32>(Game::LibertyCity); id <= static_cast<s32>(Game::GranTurismo4); id++)
 		ExpectInvalid(mem, static_cast<Game>(id), "cleared memory");
 }
 

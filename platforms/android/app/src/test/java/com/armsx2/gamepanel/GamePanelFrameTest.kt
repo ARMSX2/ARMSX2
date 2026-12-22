@@ -34,6 +34,12 @@ class GamePanelFrameTest {
         assertEquals(namesOf("enum class MarkerForm"), MarkerForm.entries.map { it.name })
         assertEquals(namesOf("enum class Mount"), Mount.entries.map { it.name })
         assertEquals("${Weapon.SIZE}", header.substringAfter("WEAPON_SIZE = ").substringBefore(';'))
+        assertEquals(
+            listOf("RANK" to RaceText.RANK, "LAP" to RaceText.LAP, "CLOCK" to RaceText.CLOCK, "LAST" to RaceText.LAST, "BEST" to RaceText.BEST)
+                .map { (name, bit) -> "SHOWS_$name = $bit" },
+            namesOf("enum RaceDisplay"),
+        )
+        assertEquals("${RaceText.NO_TIME}", header.substringAfter("NO_TIME = ").substringBefore(';'))
     }
 
     @Test fun pointsAreTwoSignedHalves() {

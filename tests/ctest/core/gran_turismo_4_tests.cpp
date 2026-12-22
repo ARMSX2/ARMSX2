@@ -1,0 +1,517 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Gran Turismo 4's panel on memory made up here: a race with three cars, then the same race with one thing wrong at a
+// time, and the outline of its track.
+
+#include <gtest/gtest.h>
+
+#include "GamePanels/GamePanelArt.h"
+#include "GamePanels/GamePanels.h"
+
+#include <cstring>
+#include <limits>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace GamePanels;
+
+namespace
+{
+	constexpr Game GAME = Game::GranTurismo4;
+	constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
+
+	// Where the made-up objects are.
+	constexpr u32 RACE_DATA = 0x621cb4, SPEED_UNIT = 0x6244d8;
+	constexpr u32 DATA = 0x1000000, RACE = 0x1010000, DASHBOARD = 0x1020000, CARS = 0x1030000, TABLE = 0x1031000;
+	constexpr u32 FILES = 0x1032000, TRACK = 0x1033000, OUTLINE = 0x1034000, PICTURE = 0x1035000, TRANSFERS = 0x1036000;
+	constexpr u32 COURSE = 0x1037000, PIXELS = 0x1040000, COLOURS = 0x1050000;
+
+	constexpr u32 Car(u32 i) { return 0x1100000 + i * 0x10000; }
+	constexpr u32 Physics(u32 i) { return Car(i) + 0x4000; }
+	constexpr u32 Specification(u32 i) { return Car(i) + 0x8000; }
+
+	class RaceMemory
+	{
+	public:
+		/// The player's car is number 1 of 3, on lap 2 of 5. Car 0 is 50 m ahead and car 2 is 1010.25 m behind.
+		RaceMemory()
+		{
+			Put<u32>(0x3beeb4, 0x92220000);
+			Put<u32>(0x39fc9c, 0x0c0efb9e);
+			Put<u32>(0x5fdfe0, 0x8c621cb4);
+			Put(RACE_DATA, DATA);
+			Put(DATA + 0x84, RACE);
+			Put(RACE + 0xe420, DASHBOARD);
+			Put(DATA + 0x60, CARS);
+			Put(DATA + 0x80, FILES);
+			Put(FILES + 4, TRACK);
+			Put(TRACK + 0x84, OUTLINE);
+			Put(TRACK + 0xdc, COURSE);
+			Put(COURSE + 0x14, 4000.0f);
+
+			Put(CARS, 3u);
+			Put(CARS + 8, TABLE);
+			Put(CARS + 0x18, Car(0));
+			for (u32 i = 0; i < 3; i++)
+			{
+				Put(TABLE + i * 4, Car(i));
+				Put(Car(i) + 0xc, i < 2 ? Car(i + 1) : 0);
+				Put(Car(i) + 0x14, i);
+				Put(Car(i) + 0x18, Physics(i));
+				Put(Physics(i) + 0x10, Specification(i));
+			}
+			Place(0, 2, 1050, 210, -90);
+			Place(1, 2, 1000, 200, -100);
+			Place(2, 1, 3989.75f, 190, -120);
+
+			Put(DASHBOARD + 4, DATA);
+			Put<u8>(DASHBOARD + 0x2e, 1);
+			Put(DASHBOARD + 0xbc, 1.0f);
+			for (u32 shown : {0x1398, 0x1300, 0x15f8, 0x1588, 0x14a8})
+				Put<u8>(DASHBOARD + shown, 1);
+			Put(DASHBOARD + 0x13b0, 2);
+			Put(DASHBOARD + 0x1368, 2);
+			Put(DASHBOARD + 0x136c, 5);
+			Put(DASHBOARD + 0x1664, 62345);
+			Put(DASHBOARD + 0x15f4, 121002);
+			Put(DASHBOARD + 0x1514, 359999999);
+
+			Put(Physics(1) + 0x6c8, 50.0f);
+			Put<u8>(Physics(1) + 0x624, 4);
+			Put(Physics(1) + 0x738, 6543.4f);
+			Put(Physics(1) + 0x58c, 1.0f);
+			Put(Physics(1) + 0x590, 0.25f);
+			Put(Physics(1) + 0x60c, 1.25f);
+			Put(Physics(1) + 0x5d4, 60.5f);
+			Put(Physics(1) + 0x5d0, 80.0f);
+			Put<u8>(Specification(1) + 0x1074, 75);
+			Put<u8>(Specification(1) + 0x1075, 9);
+			Put(Specification(1) + 0x230, 1.0f);
+
+			// Turned by a quarter and with 2 m to a pixel, around (100, -200).
+			Put(OUTLINE, std::string_view("GTCM"));
+			Put(OUTLINE + 0x10, 6u);
+			Resize(16, 16, 20);
+			Put(OUTLINE + 0x18, 100.0f);
+			Put(OUTLINE + 0x1c, -200.0f);
+			Put(OUTLINE + 0x20, 0.5f);
+			Put(OUTLINE + 0x24, 90.0f);
+			Put(OUTLINE + 0x28, PICTURE);
+			Put(PICTURE, std::string_view("Tex1"));
+			Put(PICTURE + 4, PICTURE);
+			Put<u16>(PICTURE + 0x16, 2);
+			Put(PICTURE + 0x1c, TRANSFERS);
+			Put(TRANSFERS, PIXELS);
+			Put<u8>(TRANSFERS + 7, 20);
+			Put(TRANSFERS + 12, COLOURS);
+			Put<u8>(TRANSFERS + 12 + 7, 0);
+			Put<u16>(TRANSFERS + 12 + 8, 8);
+			Put<u16>(TRANSFERS + 12 + 10, 2);
+			for (u32 i = 0; i < 16; i++)
+				Put(COLOURS + i * 4, 0x40000000 | (i * 0x010101));
+		}
+
+		template <typename T>
+		void Put(u32 address, T value)
+		{
+			std::memcpy(&bytes[address], &value, sizeof(value));
+		}
+
+		void Put(u32 address, std::string_view text) { std::memcpy(&bytes[address], text.data(), text.size()); }
+
+		void Resize(u32 width, u32 height, u16 stride)
+		{
+			Put(OUTLINE + 0x10, width);
+			Put(OUTLINE + 0x14, height);
+			Put<u16>(TRANSFERS + 8, stride);
+			Put<u16>(TRANSFERS + 10, static_cast<u16>(height));
+		}
+
+		void Place(u32 car, s16 lap, float along, float x, float z)
+		{
+			Put(Physics(car) + 0x5b0, lap);
+			Put(Physics(car) + 0x5a8, along);
+			Put(Physics(car) + 0x888, x);
+			Put(Physics(car) + 0x890, z);
+		}
+
+		Frame Read(bool hardcore = false) const { return Sample(GAME, bytes, hardcore); }
+
+		std::vector<u8> bytes = std::vector<u8>(0x2000000);
+	};
+
+	s32 PointX(const Frame& f, u32 car) { return static_cast<s16>(f[Points + 2 * car] >> 16); }
+	s32 PointY(const Frame& f, u32 car) { return static_cast<s16>(f[Points + 2 * car]); }
+	s32 Gap(const Frame& f, u32 car) { return f[Points + 2 * car + 1]; }
+
+	/// The race with one value changed gives a frame with nothing in it.
+	template <typename T>
+	void ExpectRejected(u32 address, T value, const char* what)
+	{
+		RaceMemory memory;
+		memory.Put(address, value);
+		Frame expected{};
+		expected[Id] = static_cast<s32>(GAME);
+		EXPECT_EQ(memory.Read(), expected) << what;
+	}
+
+	/// Every pointer the reader goes through.
+	constexpr std::pair<u32, const char*> LINKS[] = {{RACE_DATA, "race data"}, {DATA + 0x84, "race"},
+		{RACE + 0xe420, "dashboard"}, {DATA + 0x60, "cars"}, {CARS + 8, "table"}, {DATA + 0x80, "files"},
+		{FILES + 4, "track"}, {TRACK + 0x84, "outline"}, {TABLE + 4, "the player's car"}, {Car(1) + 0x18, "its physics"},
+		{Physics(1) + 0x10, "its specification"}, {Car(0) + 0x18, "another car's physics"}};
+	constexpr u32 WILD[] = {4, 0x000ffffc, 0x01020002, 0x01fff004, 0x02000000, 0x81020000, 0xffffffff};
+} // namespace
+
+TEST(GranTurismo4, IsTheUsDisc)
+{
+	EXPECT_EQ(Identify("SCUS-97328", 0x77E61C8A), GAME);
+	EXPECT_EQ(Identify("SCUS-97328", 0x77E61C8B), Game::None);
+	EXPECT_EQ(Identify("SCES-51719", 0x77E61C8A), Game::None);
+}
+
+TEST(GranTurismo4, ReadsARace)
+{
+	const Frame f = RaceMemory().Read();
+	EXPECT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Speed], 180);
+	EXPECT_EQ(f[Miles], 0);
+	EXPECT_EQ(f[Gear], 4);
+	EXPECT_EQ(f[Revs], 6543);
+	EXPECT_EQ(f[RedLine], 7500);
+	EXPECT_EQ(f[DialEnd], 9000);
+	EXPECT_EQ(f[Rank], 2);
+	EXPECT_EQ(f[Cars], 3);
+	EXPECT_EQ(f[Lap], 2);
+	EXPECT_EQ(f[Laps], 5);
+	EXPECT_EQ(f[LapTime], 62345);
+	EXPECT_EQ(f[LastLap], 121002);
+	EXPECT_EQ(f[BestLap], NO_TIME);
+	EXPECT_EQ(f[Shown], SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK | SHOWS_LAST | SHOWS_BEST);
+	EXPECT_EQ(f[Throttle], 100);
+	EXPECT_EQ(f[Brake], 25);
+	EXPECT_EQ(f[Turbo], 1);
+	EXPECT_EQ(f[Boost], 125);
+	EXPECT_EQ(f[Fuel], 6050);
+	EXPECT_EQ(f[Tank], 8000);
+	EXPECT_EQ(f[Halted], 0);
+}
+
+TEST(GranTurismo4, SpeedIsRoundedAsTheGameDoes)
+{
+	// 27.638889 m/s is 99.5 km/h and 61.83 mph.
+	for (const auto& [speed, unit, shown] : {std::tuple(27.6388f, 0, 99), {27.6390f, 0, 100}, {27.6390f, 1, 62},
+			 {27.4900f, 1, 61}, {0.0f, 1, 0}, {-0.01f, 0, 0}})
+	{
+		RaceMemory memory;
+		memory.Put(Physics(1) + 0x6c8, speed);
+		memory.Put(SPEED_UNIT, unit);
+		const Frame f = memory.Read();
+		EXPECT_EQ(f[Speed], shown) << speed << " " << unit;
+		EXPECT_EQ(f[Miles], unit);
+	}
+}
+
+TEST(GranTurismo4, PutsTheCarsOnTheMapWithThePlayerFirst)
+{
+	const Frame f = RaceMemory().Read();
+	ASSERT_EQ(f[Nearby], 3);
+	// 100 m east and 100 m north of the centre, turned by a quarter.
+	EXPECT_EQ(PointX(f, 0), -5000);
+	EXPECT_EQ(PointY(f, 0), 5000);
+	EXPECT_EQ(PointX(f, 1), -5500);
+	EXPECT_EQ(PointY(f, 1), 5500);
+	EXPECT_EQ(PointX(f, 2), -4000);
+	EXPECT_EQ(PointY(f, 2), 4500);
+}
+
+TEST(GranTurismo4, DrawsACarBetweenItsLastTwoPositions)
+{
+	RaceMemory memory;
+	memory.Put(Physics(1) + 0x8a4, 220.0f);
+	memory.Put(Physics(1) + 0x8ac, -100.0f);
+	memory.Put(Physics(1) + 0x554, 0.5f);
+	const Frame f = memory.Read();
+	EXPECT_EQ(PointX(f, 0), -5000);
+	EXPECT_EQ(PointY(f, 0), 5500);
+}
+
+TEST(GranTurismo4, GapsAreAlongTheTrack)
+{
+	RaceMemory memory;
+	Frame f = memory.Read();
+	EXPECT_EQ(Gap(f, 0), 0);
+	EXPECT_EQ(Gap(f, 1), 5000);
+	EXPECT_EQ(Gap(f, 2), -101025);
+
+	// Before the first crossing of the line the lap is 0.
+	memory.Place(1, 0, 3990, 200, -100);
+	memory.Place(0, 1, 15, 210, -90);
+	f = memory.Read();
+	EXPECT_EQ(Gap(f, 1), 2500);
+}
+
+TEST(GranTurismo4, AFinishedCarHasNoGap)
+{
+	RaceMemory memory;
+	memory.Put<u8>(Physics(0) + 0x5b6, 1);
+	Frame f = memory.Read();
+	EXPECT_EQ(Gap(f, 1), NO_GAP);
+	EXPECT_EQ(Gap(f, 2), -101025);
+
+	// Nor has any other once the player has finished.
+	memory.Put<u8>(Physics(1) + 0x5b6, 1);
+	f = memory.Read();
+	EXPECT_EQ(f[Valid], 1);
+	for (u32 i = 0; i < 3; i++)
+		EXPECT_EQ(Gap(f, i), NO_GAP);
+}
+
+TEST(GranTurismo4, ReadsOnWithoutTheTracksLength)
+{
+	for (float length : {0.0f, -4000.0f, 1e9f, NOT_A_NUMBER})
+	{
+		RaceMemory memory;
+		memory.Put(COURSE + 0x14, length);
+		const Frame f = memory.Read();
+		EXPECT_EQ(f[Valid], 1) << length;
+		EXPECT_EQ(f[Nearby], 3) << length;
+		EXPECT_EQ(Gap(f, 1), NO_GAP) << length;
+	}
+	RaceMemory memory;
+	memory.Put(TRACK + 0xdc, 0xffffffffu);
+	EXPECT_EQ(memory.Read()[Valid], 1);
+	EXPECT_EQ(Gap(memory.Read(), 1), NO_GAP);
+}
+
+TEST(GranTurismo4, LeavesOutWhatTheEventDoesNotShow)
+{
+	const std::pair<u32, s32> flags[] = {{0x1398, SHOWS_RANK}, {0x1300, SHOWS_LAP}, {0x15f8, SHOWS_CLOCK},
+		{0x1588, SHOWS_LAST}, {0x14a8, SHOWS_BEST}};
+	const s32 all = RaceMemory().Read()[Shown];
+	for (const auto& [offset, what] : flags)
+	{
+		RaceMemory memory;
+		memory.Put<u8>(DASHBOARD + offset, 0);
+		EXPECT_EQ(memory.Read()[Shown], all & ~what) << what;
+	}
+	RaceMemory memory;
+	memory.Put<u8>(DASHBOARD + 0x3a, 1);
+	EXPECT_EQ(memory.Read()[Shown], all & ~SHOWS_LAP);
+
+	// A rank and a lap that are not shown can be anything.
+	memory.Put<u8>(DASHBOARD + 0x1398, 0);
+	memory.Put(DASHBOARD + 0x13b0, -1);
+	memory.Put(DASHBOARD + 0x1368, -1);
+	EXPECT_EQ(memory.Read()[Valid], 1);
+}
+
+TEST(GranTurismo4, ACarWithoutATurboAndAnEventWithoutFuel)
+{
+	RaceMemory memory;
+	memory.Put(Specification(1) + 0x230, 0.0f);
+	memory.Put(Physics(1) + 0x5d4, 0.0f);
+	memory.Put(Physics(1) + 0x5d0, 0.0f);
+	const Frame f = memory.Read();
+	EXPECT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Turbo], 0);
+	EXPECT_EQ(f[Boost], 0);
+	EXPECT_EQ(f[Tank], 0);
+}
+
+TEST(GranTurismo4, StaysValidInThePauseMenu)
+{
+	RaceMemory memory;
+	memory.Put(RACE + 0xcd8, 1u);
+	EXPECT_EQ(memory.Read()[Valid], 1);
+	EXPECT_EQ(memory.Read()[Halted], 1);
+}
+
+TEST(GranTurismo4, RejectsEveryBrokenLink)
+{
+	for (const auto& [address, name] : LINKS)
+	{
+		ExpectRejected(address, 0u, name);
+		for (u32 wild : WILD)
+			ExpectRejected(address, wild, name);
+	}
+	for (u32 wild : WILD)
+	{
+		ExpectRejected(CARS + 0x18, wild, "first car");
+		ExpectRejected(Car(0) + 0xc, wild, "next car");
+	}
+}
+
+TEST(GranTurismo4, RejectsAPlaceThatIsNotARace)
+{
+	ExpectRejected(0x3beeb4, 0u, "map routine");
+	ExpectRejected(0x39fc9c, 0u, "dashboard routine");
+	ExpectRejected(0x5fdfe0, 0u, "race data routine");
+	ExpectRejected(DASHBOARD + 4, DATA + 4, "the dashboard's race data");
+	ExpectRejected(CARS, 0u, "no cars");
+	ExpectRejected(CARS, 7u, "too many cars");
+	ExpectRejected<u8>(DASHBOARD + 0x2e, 3, "the player's number");
+}
+
+TEST(GranTurismo4, RejectsReplaysAndMenusAndFailedTests)
+{
+	ExpectRejected(DASHBOARD + 0x20, 2u, "replay");
+	ExpectRejected(DASHBOARD + 0x20, 4u, "event menu");
+	ExpectRejected(DASHBOARD + 0xbc, 0.0f, "failed test");
+	ExpectRejected(DASHBOARD + 0xbc, NOT_A_NUMBER, "fade");
+}
+
+TEST(GranTurismo4, RejectsValuesThatDoNotHoldTogether)
+{
+	ExpectRejected(DASHBOARD + 0x13b0, 0, "rank 0");
+	ExpectRejected(DASHBOARD + 0x13b0, 4, "rank after the last car");
+	ExpectRejected(DASHBOARD + 0x1368, -1, "lap");
+	ExpectRejected(DASHBOARD + 0x136c, 1 << 20, "laps");
+	ExpectRejected<u8>(Physics(1) + 0x624, 200, "gear");
+	for (float bad : {-5.0f, 1e9f, NOT_A_NUMBER})
+	{
+		ExpectRejected(Physics(1) + 0x6c8, bad, "speed");
+		ExpectRejected(Physics(1) + 0x738, bad, "revs");
+		ExpectRejected(Physics(1) + 0x58c, bad, "throttle");
+		ExpectRejected(Physics(1) + 0x590, bad, "brake");
+	}
+	ExpectRejected(Physics(1) + 0x888, NOT_A_NUMBER, "the player's position");
+	ExpectRejected(Physics(2) + 0x890, 1e6f, "another car's position");
+	ExpectRejected(OUTLINE + 0x20, NOT_A_NUMBER, "the map's scale");
+}
+
+TEST(GranTurismo4, SurvivesACarListThatNeverEnds)
+{
+	RaceMemory memory;
+	memory.Put(Car(0) + 0xc, Car(0));
+	const Frame f = memory.Read();
+	EXPECT_EQ(f[Valid], 1);
+	EXPECT_LE(f[Nearby], 4);
+}
+
+TEST(GranTurismo4, GivesNothingInHardcoreModeOrFromShortMemory)
+{
+	RaceMemory memory;
+	EXPECT_EQ(memory.Read(true), Frame{});
+	const Frame f = Sample(GAME, std::span<const u8>(memory.bytes).first(0x1fffffc), false);
+	EXPECT_EQ(f[Valid], 0);
+}
+
+TEST(GranTurismo4, TheSceneChangesWithTheTrackAndItsPlace)
+{
+	const s32 scene = RaceMemory().Read()[Scene];
+	const auto changed = [&](u32 address, auto value) {
+		RaceMemory memory;
+		memory.Put(address, value);
+		const Frame f = memory.Read();
+		return f[Valid] && f[Scene] != scene;
+	};
+	EXPECT_TRUE(changed(DATA - 0x108, 'a')) << "the track's name";
+	EXPECT_TRUE(changed(OUTLINE + 0x18, 101.0f)) << "where the outline lies";
+	EXPECT_TRUE(changed(OUTLINE + 0x28, PICTURE + 4)) << "the picture";
+	EXPECT_FALSE(changed(DASHBOARD + 0x1664, 5)) << "the clock";
+	EXPECT_FALSE(changed(TRANSFERS + 4, u16(77))) << "the place in GS memory, which the game changes all the time";
+
+	RaceMemory memory;
+	std::memcpy(&memory.bytes[OUTLINE + 0x800], &memory.bytes[OUTLINE], 0x40);
+	memory.Put(TRACK + 0x84, OUTLINE + 0x800);
+	EXPECT_NE(memory.Read()[Scene], scene) << "the outline's object";
+}
+
+// ---- The outline ----
+
+namespace
+{
+	struct Outline
+	{
+		Parts published = 0;
+		int width = 0, height = 0;
+		std::vector<u32> pixels;
+	};
+
+	Outline Load(const RaceMemory& memory)
+	{
+		Outline result;
+		std::vector<Snapshot> shots = TexturesInMemory(GAME, AllParts(GAME));
+		EXPECT_FALSE(NeedsGraphicsMemory(shots));
+		CaptureMain(shots, memory.bytes);
+		result.published = PublishTextures(shots,
+			[&](const char* name, int width, int height, int tile, const std::vector<u32>& pixels) {
+				EXPECT_STREQ(name, "outline");
+				EXPECT_EQ(tile, -1);
+				result.width = width;
+				result.height = height;
+				result.pixels = pixels;
+				return true;
+			});
+		return result;
+	}
+} // namespace
+
+TEST(GranTurismo4Outline, IsCutOutOfItsTransfer)
+{
+	RaceMemory memory;
+	// Colour (x + y) % 16 in rows of 20, two to a byte.
+	for (u32 i = 0; i < 20 * 16; i += 2)
+	{
+		const u32 colour = i / 20 + i % 20;
+		memory.Put<u8>(PIXELS + i / 2, (colour & 15) | ((colour + 1) & 15) << 4);
+	}
+	const Outline outline = Load(memory);
+	EXPECT_EQ(outline.published, AllParts(GAME));
+	ASSERT_EQ(outline.width, 16);
+	ASSERT_EQ(outline.height, 16);
+	ASSERT_EQ(outline.pixels.size(), 256u);
+	for (u32 i = 0; i < 256; i++)
+		ASSERT_EQ(outline.pixels[i], 0x80000000 | ((i / 16 + i % 16) % 16 * 0x010101)) << i;
+}
+
+TEST(GranTurismo4Outline, IsFoundWhateverTheOrderOfItsTransfers)
+{
+	RaceMemory memory;
+	u8 first[12], second[12];
+	std::memcpy(first, &memory.bytes[TRANSFERS], 12);
+	std::memcpy(second, &memory.bytes[TRANSFERS + 12], 12);
+	std::memcpy(&memory.bytes[TRANSFERS], second, 12);
+	std::memcpy(&memory.bytes[TRANSFERS + 12], first, 12);
+	EXPECT_EQ(Load(memory).published, AllParts(GAME));
+}
+
+TEST(GranTurismo4Outline, HasToHoldTogether)
+{
+	const auto refused = [](u32 address, auto value, const char* what) {
+		RaceMemory memory;
+		memory.Put(address, value);
+		const Outline outline = Load(memory);
+		EXPECT_EQ(outline.published, 0u) << what;
+		EXPECT_TRUE(outline.pixels.empty()) << what;
+	};
+	refused(OUTLINE, 'X', "the map's tag");
+	refused(PICTURE, 'X', "the picture's tag");
+	refused(PICTURE + 4, PICTURE + 4, "the picture's own address");
+	refused(PICTURE + 0x16, u16(0), "no transfers");
+	refused(PICTURE + 0x16, u16(1), "no colours");
+	refused(PICTURE + 0x16, u16(9), "too many transfers");
+	refused(OUTLINE + 0x10, 0u, "no width");
+	refused(OUTLINE + 0x10, 22u, "wider than its rows");
+	refused(OUTLINE + 0x14, 17u, "higher than its transfer");
+	refused(OUTLINE + 0x14, 100000u, "height");
+	refused(TRANSFERS + 7, u8(19), "8-bit indices");
+	refused(TRANSFERS + 8, u16(21), "rows that end inside a byte");
+	refused(TRANSFERS + 12 + 7, u8(1), "24-bit colours");
+	refused(TRANSFERS + 12 + 8, u16(16), "32 colours");
+	refused(TRANSFERS + 12 + 8, 0xffffffffu, "more colours than an int can count");
+	refused(RACE_DATA, 0u, "no race");
+	for (u32 wild : {0u, 4u, 0x01020002u, 0x02000000u, 0xffffffffu})
+	{
+		refused(OUTLINE + 0x28, wild, "picture");
+		refused(PICTURE + 0x1c, wild, "transfer list");
+	}
+	for (u32 wild : {0x01ffffffu, 0x02000000u, 0xffffffffu})
+	{
+		refused(TRANSFERS, wild, "indices outside memory");
+		refused(TRANSFERS + 12, wild, "colours outside memory");
+	}
+}

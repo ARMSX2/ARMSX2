@@ -577,7 +577,7 @@ TEST(GamePanelArt, FollowsSeveralPointers)
 
 TEST(GamePanelArt, EveryGameHasASource)
 {
-	for (s32 id = static_cast<s32>(Game::LibertyCity); id <= static_cast<s32>(Game::Burnout3); id++)
+	for (s32 id = static_cast<s32>(Game::LibertyCity); id <= static_cast<s32>(Game::GranTurismo4); id++)
 	{
 		SCOPED_TRACE(id);
 		const Game game = static_cast<Game>(id);

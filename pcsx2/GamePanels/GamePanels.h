@@ -31,6 +31,7 @@ namespace GamePanels
 		ArmoredCore3,
 		Katamari,
 		Burnout3,
+		GranTurismo4,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -72,10 +73,49 @@ namespace GamePanels
 		Diameter,
 		StartDiameter, // the ball's size when the level began
 		Nearby,
+		// Changes when the pictures loaded for the game are no longer the right ones. Always 0 for most games.
+		Scene,
+		// A race. Times are in milliseconds, fractions and distances in hundredths.
+		Miles, // whether Speed, which is as the game shows it, is in miles
+		Gear, // 0 is reverse
+		Revs,
+		RedLine,
+		DialEnd,
+		Rank,
+		Cars,
+		Lap,
+		Laps,
+		LapTime,
+		LastLap,
+		BestLap,
+		Shown, // bits of RaceDisplay
+		Throttle,
+		Brake,
+		Turbo, // whether the car has one
+		Boost, // in the game's own unit
+		Fuel,
+		Tank, // 0 when the event uses no fuel
+		Halted, // whether the game's own pause menu is open
 		Points,
 	};
 
-	/// Points holds this many positions around the player, each two signed 16-bit offsets (x high, y low).
+	/// What an event has on the game's own display.
+	enum RaceDisplay : s32
+	{
+		SHOWS_RANK = 1,
+		SHOWS_LAP = 2,
+		SHOWS_CLOCK = 4,
+		SHOWS_LAST = 8,
+		SHOWS_BEST = 16,
+	};
+
+	/// Stands for a time that has not been set yet, and for a distance there is no sense in giving.
+	inline constexpr s32 NO_TIME = -1;
+	inline constexpr s32 NO_GAP = INT32_MIN;
+
+	/// Points holds this many positions around the player, each two signed 16-bit offsets (x high, y low). In a race it
+	/// holds two values for each of Nearby cars, the player's first: the position on the track map, in hundredths of
+	/// its pixels from its centre, and how far the car is ahead of the player.
 	inline constexpr u32 POINT_COUNT = 64;
 	inline constexpr u32 FRAME_SIZE = Points + POINT_COUNT;
 	using Frame = std::array<s32, FRAME_SIZE>;

@@ -39,6 +39,7 @@ internal object GamePanel {
     private var next = GamePanelFrame()
     private var game = 0
     private var generation = 0
+    private var scene = 0
     private var lastReading = GamePanelRules.NEVER
     private var lastSeen = GamePanelRules.NEVER
 
@@ -95,7 +96,8 @@ internal object GamePanel {
         // After a menu, a loading screen or a film there can be textures that were not there before.
         if (!GamePanelRules.recent(lastReading, now)) search.again()
         lastReading = now
-        if (next[Field.Id] != game || next[Field.Generation] != generation) start(next[Field.Id], next[Field.Generation])
+        if (next[Field.Id] != game || next[Field.Generation] != generation || next[Field.Scene] != scene)
+            start(next[Field.Id], next[Field.Generation], next[Field.Scene])
         if (!next.values.contentEquals(frame.values)) revision++
         frame = next.also { next = frame }
         if (!paused && gauges?.sample(frame, now) == true) revision++
@@ -104,7 +106,7 @@ internal object GamePanel {
 
     /** Drops everything of the game's, pictures included. */
     fun forget() {
-        start(0, 0)
+        start(0, 0, 0)
         gauges = null
         lastReading = GamePanelRules.NEVER
         lastSeen = GamePanelRules.NEVER
@@ -113,20 +115,21 @@ internal object GamePanel {
 
     /**
      * Another game, or another moment of the same one after a state load. Then the pictures stay, since their checksums
-     * say they are the same ones, and only what is missing is worth another look.
+     * say they are the same ones, and only what is missing is worth another look. A game with pictures of its own for
+     * each scene, such as a race track, gives every scene a number.
      */
-    private fun start(id: Int, newGeneration: Int) {
-        if (id != game) {
-            gauges = gaugesFor(PanelGame.entries.getOrElse(id) { PanelGame.None })
+    private fun start(id: Int, newGeneration: Int, newScene: Int) {
+        if (id != game) gauges = gaugesFor(PanelGame.entries.getOrElse(id) { PanelGame.None }) else gauges?.reset()
+        if (id != game || newScene != scene) {
             pictures = Pictures(emptyMap())
             textures = emptyMap()
             search.startOver()
         } else {
-            gauges?.reset()
             search.again()
         }
         game = id
         generation = newGeneration
+        scene = newScene
         // A load still running for the earlier moment stops by itself, perhaps half way through a map, and is dropped.
         loading = null
         revision++

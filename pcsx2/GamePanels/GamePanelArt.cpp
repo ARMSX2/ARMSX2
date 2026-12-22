@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GamePanels/GamePanelArt.h"
+#include "GamePanels/GranTurismo4.h"
 
 #include "GS/GSTables.h"
 
@@ -53,7 +54,7 @@ namespace GamePanels
 		/// memory wide, which is 32 indices of 4 bits or 16 of 8.
 		int RowLength(const Texture& t)
 		{
-			return t.layout == Layout::Upload ? std::max(128 / t.depth, t.width) : t.width;
+			return t.layout == Layout::Upload ? std::max(128 / t.depth, t.width) : std::max(t.stride, t.width);
 		}
 
 		size_t PixelBytes(const Texture& t)
@@ -105,6 +106,9 @@ namespace GamePanels
 		constexpr Texture BURNOUT_3_TEXTURES[] = {
 			{"speedo", 64, 32, 8, Layout::Upload, 0x742690, 0x742ee0, 0xb3b21645},
 			{"tread", 64, 64, 4, Layout::Upload, 0x691790, 0x693810, 0x41e61cc7},
+		};
+		constexpr Texture GRAN_TURISMO_4_TEXTURES[] = {
+			{"outline", 0, 0, 4, Layout::Linear, 0x0, 0x0, 0, 0, 0, FindGranTurismo4Outline},
 		};
 
 		/// The number that the pointers of a place lead to, or 0 when one of them leads out of memory.
@@ -343,6 +347,7 @@ namespace GamePanels
 			{Game::ArmoredCore3, ARMORED_CORE_3_TEXTURES, nullptr},
 			{Game::Katamari, KATAMARI_TEXTURES, nullptr},
 			{Game::Burnout3, BURNOUT_3_TEXTURES, nullptr},
+			{Game::GranTurismo4, GRAN_TURISMO_4_TEXTURES, nullptr},
 		};
 
 		const Recipe* FindRecipe(Game game)

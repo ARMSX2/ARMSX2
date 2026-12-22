@@ -58,6 +58,7 @@ namespace GamePanels
 		Layout layout;
 		Place pixels, palette;
 		u32 pixel_crc = 0, palette_crc = 0; // for Upload, pixel_crc covers the indices and then the palette
+		int stride = 0; // the indices from one row to the next, when that is more than the width
 
 		/// For a picture that is not checked by a checksum: finds it through the game's own description of it and fills in its
 		/// size and places. False when the description does not hold together. Main memory only.

@@ -76,6 +76,7 @@ internal fun gaugesFor(game: PanelGame): GameGauges? = when (game) {
     PanelGame.ArmoredCore3 -> ArmoredCoreGauges()
     PanelGame.Katamari -> KatamariGauges()
     PanelGame.Burnout3 -> BurnoutGauges()
+    PanelGame.GranTurismo4 -> GranTurismoGauges()
 }
 
 /** The last half minute of one value. */
@@ -99,8 +100,22 @@ internal class History {
     }
 }
 
+/** The part of a picture that has something in it, in its pixels. */
+private fun filled(image: Bitmap): Rect? {
+    val w = image.width
+    val pixels = IntArray(w * image.height)
+    image.getPixels(pixels, 0, w, 0, 0, w, image.height)
+    val inked = pixels.indices.filter { pixels[it] ushr 24 >= 128 }
+    if (inked.isEmpty()) return null
+    return Rect(inked.minOf { it % w }, inked.first() / w, inked.maxOf { it % w } + 1, inked.last() / w + 1)
+}
+
 /** A game's pictures by name, and the paint they are drawn with. */
-internal class Pictures(private val images: Map<String, Bitmap>) {
+internal class Pictures(
+    private val images: Map<String, Bitmap>,
+    /** The part of the outline of a race track that has something in it. */
+    val track: Rect? = images["outline"]?.let(::filled),
+) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val tints = SparseArray<PorterDuffColorFilter>()
     private val source = Rect()
@@ -152,6 +167,12 @@ internal class Pictures(private val images: Map<String, Bitmap>) {
 
     /** How wide [text] is in the [sheet]'s own pixels, or 0 without the sheet. */
     fun width(sheet: Sheet, text: String): Int = images[sheet.name]?.let { spacing(sheet, it).width(text) } ?: 0
+
+    /** Draws a whole picture around a point, each of its pixels [k] units large. */
+    fun around(canvas: Canvas, name: String, x: Float, y: Float, k: Float): Boolean {
+        val image = images[name] ?: return false
+        return draw(canvas, name, x - image.width * k / 2, y - image.height * k / 2, image.width * k, image.height * k)
+    }
 
     /**
      * Writes [text] from a [sheet], whose cells become [cell] by [height]. False, with nothing drawn, when the sheet is

@@ -9,14 +9,15 @@ import androidx.annotation.Keep
 /** The games that have a panel: GamePanels::Game (pcsx2/GamePanels/GamePanels.h), in its order. */
 internal enum class PanelGame {
     None, LibertyCity, ViceCity, SanAndreas, SanAndreas3, LibertyStories, GodOfWar2, SnakeEater, ArmoredCore3,
-    Katamari, Burnout3,
+    Katamari, Burnout3, GranTurismo4,
 }
 
 /** The values of a [GamePanelFrame]: GamePanels::Field, in its order. */
 internal enum class Field {
     Id, Valid, Generation, Health, Capacity, Armour, Money, Wanted, Hour, Minute, Vehicle, Speed, Condition, East,
     North, Facing, Clip, Reserve, Magic, MagicCap, Rage, Eyes, Feathers, Stamina, StaminaCap, Camo, Uniform, Face, Heat,
-    Energy, Charging, Selected, Weapons, Diameter, StartDiameter, Nearby, Points,
+    Energy, Charging, Selected, Weapons, Diameter, StartDiameter, Nearby, Scene, Miles, Gear, Revs, RedLine, DialEnd,
+    Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted, Points,
 }
 
 /** One sample of a game's own gauges. */

@@ -2,52 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GamePanels/GamePanels.h"
+#include "GamePanels/GranTurismo4.h"
+#include "GamePanels/GuestMemory.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 
 namespace GamePanels
 {
 	namespace
 	{
-		constexpr u32 MEMORY_SIZE = 0x2000000;
-
-		struct Memory
-		{
-			std::span<const u8> bytes;
-
-			template <typename T = u32>
-			T Read(u32 addr) const
-			{
-				T value{};
-				if (addr <= bytes.size() && bytes.size() - addr >= sizeof(T))
-					std::memcpy(&value, bytes.data() + addr, sizeof(value));
-				return value;
-			}
-
-			/// The pointer at addr, or 0 when it cannot be one. The structures read through it fit in the 4 KiB kept
-			/// free at the end of memory.
-			u32 Object(u32 addr) const
-			{
-				const u32 p = Read(addr);
-				return p >= 0x100000 && p <= MEMORY_SIZE - 0x1000 && !(p & 3) ? p : 0;
-			}
-
-			/// Whether this text and the zero after it are at addr.
-			bool Text(u32 addr, std::string_view text) const
-			{
-				return addr <= bytes.size() && bytes.size() - addr > text.size() &&
-					   !std::memcmp(bytes.data() + addr, text.data(), text.size()) && !bytes[addr + text.size()];
-			}
-		};
-
-		/// Two signed offsets in screen order, x to the right and y down.
-		s32 Point(float x, float y)
-		{
-			return static_cast<s32>((u32(u16(std::lround(x))) << 16) | u16(std::lround(y)));
-		}
-
 		// The Grand Theft Auto games share an engine. Offsets are from the player object except where noted.
 		struct City
 		{
@@ -720,6 +684,7 @@ namespace GamePanels
 			{"SLUS-20435", 0xFDB4D261, Game::ArmoredCore3, ReadArmoredCore3},
 			{"SLUS-21008", 0xFA7E3081, Game::Katamari, ReadKatamari},
 			{"SLUS-21050", 0xBEBF8793, Game::Burnout3, ReadBurnout3},
+			{"SCUS-97328", 0x77E61C8A, Game::GranTurismo4, ReadGranTurismo4},
 		};
 	} // namespace
 

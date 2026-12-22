@@ -650,6 +650,9 @@
     <ClCompile Include="GamePanels\GamePanelArt.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\GranTurismo4.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
@@ -1950,6 +1953,12 @@
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="GamePanels\GamePanelArt.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\GranTurismo4.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\GuestMemory.h">
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="IopThread\IopPlacement.h">
