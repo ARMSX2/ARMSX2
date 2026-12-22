@@ -6349,7 +6349,7 @@ void GSDeviceVK::UploadIndices(VKStreamBuffer& buffer, const void* index, size_t
 		else
 			ExecuteCommandBufferAndRestartRenderPass(false, "Uploading bytes to index buffer");
 		if (!buffer.ReserveMemory(size, sizeof(u16)))
-			pxFailRel("Failed to reserve space for vertices");
+			pxFailRel("Failed to reserve space for indices");
 	}
 
 	m_index.start = buffer.GetCurrentOffset() / sizeof(u16);
