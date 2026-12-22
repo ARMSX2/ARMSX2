@@ -1172,8 +1172,8 @@ public:
 	struct MemoStats
 	{
 		u64 lookups, hits;
-		u64 miss_gen, miss_key, miss_rect, miss_source, miss_list, miss_palette, miss_page;
-		u64 ivm_calls, ivm_skips, ivmt_calls, ivmt_skips;
+		u64 miss_rect, miss_page;
+		u64 ivm_skips, ivmt_skips;
 		u64 checked, pointer_diffs, moved_gen, moved_source, moved_targets, moved_held;
 		u64 ivm_checked, ivm_moved, ivmt_checked, ivmt_moved;
 	};

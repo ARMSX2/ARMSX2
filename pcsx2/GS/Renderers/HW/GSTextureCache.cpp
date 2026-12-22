@@ -2494,27 +2494,18 @@ bool GSTextureCache::SourceMemoHolds(SourceMemo& e, const GIFRegTEX0& TEX0, cons
 		return false;
 	}
 	if (s->m_target || s->m_from_target || s->m_palette != e.palette || s->m_palette_obj.get() != e.palette_obj)
-	{
-		st.miss_source++;
 		return false;
-	}
 	if (pal && e.clut_serial != serial)
 	{
 		// The palette was loaded again since: the answer stands if its contents are those of the source's palette.
 		if (!s->ClutMatch({g_gs_renderer->m_mem.m_clut, static_cast<u16>(pal)}))
-		{
-			st.miss_palette++;
 			return false;
-		}
 		if (!s_memo_check)
 			e.clut_serial = serial;
 	}
 	const bool complete = s->m_from_hash_cache || (s->m_complete_layers & 1);
 	if (!complete && s->CanPreload())
-	{
-		st.miss_source++;
 		return false;
-	}
 	if (!(e.flags & MEMO_ANY_RECT) && !RectInside(r, e.r))
 	{
 		st.miss_rect++;
@@ -2545,7 +2536,6 @@ bool GSTextureCache::SourceMemoHolds(SourceMemo& e, const GIFRegTEX0& TEX0, cons
 		          (GSLocalMemory::m_psm[TEX0.PSM].fmt == 0 || t->m_TEXA.U64 == e.texa))
 			break;
 	}
-	st.miss_list++;
 	return false;
 }
 
@@ -2573,13 +2563,8 @@ GSTextureCache::Source* GSTextureCache::LookupSourceForDraw(const GIFRegTEX0& TE
 	const u32 way = key_matches(m_source_memo[set * 2 + 1]) ? 1 : key_matches(m_source_memo[set * 2]) ? 0 : (m_source_memo_used[set] ^ 1);
 	SourceMemo& e = m_source_memo[set * 2 + way];
 
-	bool holds = false;
-	if (!key_matches(e) || (pal && clut.GetGPUTexture()))
-		st.miss_key++;
-	else if (e.gen != s_generation)
-		st.miss_gen++;
-	else
-		holds = SourceMemoHolds(e, TEX0, r, pal, serial);
+	const bool holds = key_matches(e) && !(pal && clut.GetGPUTexture()) && e.gen == s_generation &&
+	                   SourceMemoHolds(e, TEX0, r, pal, serial);
 	m_source_memo_used[set] = static_cast<u8>(way);
 
 	if (holds)
@@ -5477,7 +5462,6 @@ void GSTextureCache::InvalidateVideoMemType(int type, u32 bp, u32 write_psm, u32
 	// The same call changed nothing at this target generation: the list and its block addresses are as they were, so
 	// it finds the same target (or none), and does nothing again if that target's PSM and valid channels stand.
 	MemoStats& st = s_memo_stats;
-	st.ivmt_calls++;
 	TypeMemo& m = m_type_memo[(static_cast<u32>(type) + (bp >> 5)) & 3];
 	if (m.gen == s_target_generation && m.type == static_cast<u32>(type) && m.bp == bp && m.psm == write_psm &&
 		m.fbmsk == write_fbmsk && (!m.t || (m.t->m_TEX0.PSM == m.t_psm && TargetValidBits(m.t) == m.t_valid)))
@@ -5640,7 +5624,6 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 	// among them. The area must end before the end of local memory, where a start block wraps and the first walk
 	// would cover more. This is the test NoSourceUnderWrite makes, without the block addresses and the page looper.
 	MemoStats& st = s_memo_stats;
-	st.ivm_calls++;
 	const u32 bp = off.bp();
 	const u32 bw = off.bw();
 	const GSVector2i& pgs = GSLocalMemory::m_psm[off.psm()].pgs;
