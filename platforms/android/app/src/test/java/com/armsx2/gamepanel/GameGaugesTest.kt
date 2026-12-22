@@ -30,7 +30,7 @@ class GameGaugesTest {
     @Test fun theBarIsEasyToReadInEveryGamesColours() {
         assertEquals(21.0, contrast(0xff000000.toInt(), 0xffffffff.toInt()), 0.01)
         for (game in PanelGame.entries - PanelGame.None) {
-            val bar = gaugesFor(game)!!.bar
+            val bar = game.gauges!!().bar
             for (color in intArrayOf(bar.ground, bar.text, bar.accent)) assertEquals("$game is opaque", 255, color ushr 24)
             assertTrue("$game text ${contrast(bar.ground, bar.text)}", contrast(bar.ground, bar.text) >= 4.5)
             assertTrue("$game switch ${contrast(bar.ground, bar.accent)}", contrast(bar.ground, bar.accent) >= 4.5)
@@ -41,11 +41,11 @@ class GameGaugesTest {
 
     @Test fun aGameKeepsItsDisplayWhileThePanelHasNoPictures() {
         for (game in PanelGame.entries - PanelGame.None)
-            assertEquals("$game", Replaces.Nothing, gaugesFor(game)!!.replaces(Pictures(emptyMap())))
+            assertEquals("$game", Replaces.Nothing, game.gauges!!().replaces(Pictures(emptyMap())))
     }
 
     @Test fun granTurismoLeavesOutItsMapAndAfterATapItsWholeDashboard() {
-        val gauges = gaugesFor(PanelGame.GranTurismo4)!!
+        val gauges = PanelGame.GranTurismo4.gauges!!()
         val withTrack = Pictures(emptyMap(), track = Rect())
         val frame = GamePanelFrame()
         assertEquals(Replaces.Map, gauges.replaces(withTrack))
@@ -55,7 +55,7 @@ class GameGaugesTest {
         assertTrue("on the instruments", gauges.tap(frame, 741f, 400f, false))
         assertEquals(Replaces.Dashboard, gauges.replaces(withTrack))
         assertEquals("before the outline is there", Replaces.Nothing, gauges.replaces(Pictures(emptyMap())))
-        assertEquals("the next time it runs", Replaces.Dashboard, gaugesFor(PanelGame.GranTurismo4)!!.replaces(withTrack))
+        assertEquals("the next time it runs", Replaces.Dashboard, PanelGame.GranTurismo4.gauges!!().replaces(withTrack))
 
         assertTrue(gauges.tap(frame, 1200f, 790f, false))
         assertEquals(Replaces.Map, gauges.replaces(withTrack))
@@ -63,7 +63,7 @@ class GameGaugesTest {
 
     @Test fun noOtherGameLeavesAnythingOut() {
         for (game in PanelGame.entries - PanelGame.None - PanelGame.GranTurismo4)
-            assertEquals("$game", Replaces.Nothing, gaugesFor(game)!!.replaces(Pictures(emptyMap(), track = Rect())))
+            assertEquals("$game", Replaces.Nothing, game.gauges!!().replaces(Pictures(emptyMap(), track = Rect())))
     }
 
     // ---- Lettering ----

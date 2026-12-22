@@ -6,10 +6,20 @@ package com.armsx2.gamepanel
 import android.graphics.Bitmap
 import androidx.annotation.Keep
 
-/** The games that have a panel: GamePanels::Game (pcsx2/GamePanels/GamePanels.h), in its order. */
-internal enum class PanelGame {
-    None, LibertyCity, ViceCity, SanAndreas, SanAndreas3, LibertyStories, GodOfWar2, SnakeEater, ArmoredCore3,
-    Katamari, Burnout3, GranTurismo4,
+/** The games that have a panel, and what draws it: GamePanels::Game (pcsx2/GamePanels/GamePanels.h), in its order. */
+internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
+    None(null),
+    LibertyCity({ CityGauges(LibertyCity) }),
+    ViceCity({ CityGauges(ViceCity) }),
+    SanAndreas({ CityGauges(SanAndreas) }),
+    SanAndreas3({ CityGauges(SanAndreas3) }),
+    LibertyStories({ CityGauges(LibertyStories) }),
+    GodOfWar2(::GodOfWarGauges),
+    SnakeEater(::SnakeEaterGauges),
+    ArmoredCore3(::ArmoredCoreGauges),
+    Katamari(::KatamariGauges),
+    Burnout3(::BurnoutGauges),
+    GranTurismo4(::GranTurismoGauges),
 }
 
 /** How much of the game's own display the gauges stand in for: GamePanels::Replaces, in its order. */

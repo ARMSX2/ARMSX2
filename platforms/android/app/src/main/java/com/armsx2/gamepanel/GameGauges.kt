@@ -18,7 +18,7 @@ import android.graphics.Typeface
 import android.util.SparseArray
 
 /**
- * How one game's gauges look. A game with a panel is a reader and a texture recipe in pcsx2/GamePanels and one of these.
+ * How one game's gauges look. A game with a panel is a file in pcsx2/GamePanels, one of these, and its [PanelGame].
  *
  * The drawing is laid out for [GamePanelFit.WIDTH] by [GamePanelFit.HEIGHT] units and has to look finished without any
  * of its pictures, because a game has them in memory only in some scenes. Captions of the instruments stay in English, as
@@ -69,18 +69,6 @@ internal class BarColours(
     /** The page switch's outline and text. */
     val accent: Int,
 )
-
-internal fun gaugesFor(game: PanelGame): GameGauges? = when (game) {
-    PanelGame.None -> null
-    PanelGame.LibertyCity, PanelGame.ViceCity, PanelGame.SanAndreas, PanelGame.SanAndreas3,
-    PanelGame.LibertyStories -> CityGauges(game)
-    PanelGame.GodOfWar2 -> GodOfWarGauges()
-    PanelGame.SnakeEater -> SnakeEaterGauges()
-    PanelGame.ArmoredCore3 -> ArmoredCoreGauges()
-    PanelGame.Katamari -> KatamariGauges()
-    PanelGame.Burnout3 -> BurnoutGauges()
-    PanelGame.GranTurismo4 -> GranTurismoGauges()
-}
 
 /** The last half minute of one value. */
 internal class History {

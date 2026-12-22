@@ -143,7 +143,7 @@ internal object GamePanel {
      * each scene, such as a race track, gives every scene a number.
      */
     private fun start(id: Int, newGeneration: Int, newScene: Int) {
-        if (id != game) gauges = gaugesFor(PanelGame.entries.getOrElse(id) { PanelGame.None }) else gauges?.reset()
+        if (id != game) gauges = PanelGame.entries.getOrNull(id)?.gauges?.invoke() else gauges?.reset()
         if (id != game || newScene != scene) {
             pictures = Pictures(emptyMap())
             textures = emptyMap()
