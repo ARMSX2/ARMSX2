@@ -24,11 +24,8 @@
 #include <X11/Xlib.h>
 #endif
 
-#if defined(VK_USE_PLATFORM_ANDROID_KHR)
-#include <android/native_window.h>
-#endif
-
-#if defined(VK_USE_PLATFORM_ANDROID_KHR)
+#ifdef __ANDROID__
+#include <android/api-level.h>
 #include <android/native_window.h>
 #endif
 
@@ -926,7 +923,15 @@ bool VKSwapChain::CreateSwapChain()
 	VkSwapchainKHR old_swap_chain;
 	// RDNA4 experences a 2s delay in the following 2-3 vkAcquireNextImageKHR calls if we pass the old swapchain to the new one.
 	// Instead, pass null. This requires us to have freed the old image, which we already do with the swapchain maintenance extension.
-	if (GSDeviceVK::GetInstance()->IsDeviceAMD() && GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_swapchain_maintenance1)
+	bool destroy_first =
+		GSDeviceVK::GetInstance()->IsDeviceAMD() && GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_swapchain_maintenance1;
+#ifdef __ANDROID__
+	// Up to Android 10, vkDestroySwapchainKHR crashes on a swap chain that was presented with VK_GOOGLE_display_timing
+	// (Panel Sync, frame generation) and then replaced: it turns the timestamps off on the window, which is null by
+	// then. Destroyed before it is replaced, the swap chain still has its window.
+	destroy_first |= android_get_device_api_level() < 30;
+#endif
+	if (destroy_first)
 	{
 		vkDestroySwapchainKHR(GSDeviceVK::GetInstance()->GetDevice(), m_swap_chain, nullptr);
 		old_swap_chain = VK_NULL_HANDLE;
