@@ -2413,7 +2413,7 @@ static void DumpPSSelector(DrawConfigWriter& out, const GSHWDrawConfig::PSSelect
 {
 	out.WriteLn("aem_fmt: {}", ps.aem_fmt);
 	out.WriteLn("pal_fmt: {}", ps.pal_fmt);
-	out.WriteLn("dst_fmt: {} ({})", GetPSDstFmtName(ps.dst_fmt), ps.depth_fmt);
+	out.WriteLn("dst_fmt: {} ({})", GetPSDstFmtName(ps.dst_fmt), ps.dst_fmt);
 	out.WriteLn("depth_fmt: {} ({})", GetPSDepthFmtName(ps.depth_fmt), ps.depth_fmt);
 	out.WriteLn("aem: {}", ps.aem);
 	out.WriteLn("fba: {}", ps.fba);
@@ -2477,6 +2477,11 @@ static void DumpPSSelector(DrawConfigWriter& out, const GSHWDrawConfig::PSSelect
 	out.WriteLn("rov_depth: {} ({})", GetPSROVDepthname(ps.rov_depth), static_cast<u32>(ps.rov_depth));
 	out.WriteLn("ztst: {} ({})", GSUtil::GetZTSTName(ps.ztst), static_cast<u32>(ps.ztst));
 	out.WriteLn("zfloor: {}", static_cast<u32>(ps.zfloor));
+	out.WriteLn("stencil_counter: {}", ps.stencil_counter);
+	out.WriteLn("sprite_edge_clamp: {}", ps.sprite_edge_clamp);
+	out.WriteLn("sprite_ramp: {}", ps.sprite_ramp);
+	out.WriteLn("line_rule: {}", ps.line_rule);
+	out.WriteLn("depth_at_pixel: {}", ps.depth_at_pixel);
 }
 
 static void DumpVSSelector(DrawConfigWriter& out, const GSHWDrawConfig::VSSelector& vs)
@@ -2486,6 +2491,8 @@ static void DumpVSSelector(DrawConfigWriter& out, const GSHWDrawConfig::VSSelect
 	out.WriteLn("iip: {}", vs.iip);
 	out.WriteLn("point_size: {}", vs.point_size);
 	out.WriteLn("expand: {} ({})", GetVSExpandName(vs.expand), static_cast<u32>(vs.expand));
+	out.WriteLn("sprite_edge_clamp: {}", vs.sprite_edge_clamp);
+	out.WriteLn("sprite_ramp: {}", vs.sprite_ramp);
 }
 
 static void DumpBlendEquation(DrawConfigWriter& out, const char* name, u32 op, u32 src_factor, u32 dst_factor)
@@ -2514,6 +2521,7 @@ static void DumpDepthStencilSelctor(DrawConfigWriter& out, const GSHWDrawConfig:
 	out.WriteLn("zwe: {}", dss.zwe);
 	out.WriteLn("date: {}", dss.date);
 	out.WriteLn("date_one: {}", dss.date_one);
+	out.WriteLn("alpha_bit_stencil: {}", dss.alpha_bit_stencil);
 }
 
 static void DumpSamplerSelector(DrawConfigWriter& out, const GSHWDrawConfig::SamplerSelector& ss)
@@ -2613,6 +2621,7 @@ static void DumpConfig(DrawConfigWriter& out, const GSHWDrawConfig& conf,
 	out.WriteLn("datm: {} ({})", GetSetDATMName(conf.datm), static_cast<u32>(conf.datm));
 	out.WriteLn("line_expand: {}", conf.line_expand);
 	out.WriteLn("colormask: 0x{:x}", conf.colormask.wrgba);
+	out.WriteLn("logic_op: {}", conf.colormask.logic_op);
 
 	out.WriteLn("colclip_mode: {}", GetColClipModeName(conf.colclip_mode));
 	out.WriteLn("colclip_frame: {{ FBP: 0x{:04x}, FBW: {}, PSM: {}, FBMSK: 0x{:08x} }}",
