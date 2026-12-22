@@ -157,13 +157,6 @@ fun DriverManagerSection(onDriverSelect: (String?) -> Unit = ::selectDriver) {
                 }
             }
         }
-        DriverRow(
-            controllerId = "driver.system",
-            title = str("backend.driver.systemVulkan"),
-            subtitle = str("renderer.orientation.device"),
-            selected = effectiveId == null,
-            onClick = { onDriverSelect(null) },
-        )
         installed.forEach { driver ->
             DriverRow(
                 controllerId = "driver.${driver.id}",
@@ -178,6 +171,13 @@ fun DriverManagerSection(onDriverSelect: (String?) -> Unit = ::selectDriver) {
                 },
             )
         }
+        DriverRow(
+            controllerId = "driver.system",
+            title = str("backend.driver.systemVulkan"),
+            subtitle = str("renderer.orientation.device"),
+            selected = effectiveId == null,
+            onClick = { onDriverSelect(null) },
+        )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
@@ -496,7 +496,6 @@ private fun Ps2DriverSection(c: com.armsx2.ui.ps2.Ps2Collector, onDriverSelect: 
             mali?.let { pack ->
                 add(com.armsx2.ui.ps2.Ps2Node.Action("driver.mali", switchMali, sub = maliNotSelected.format(CustomDriver.maliSX2Label(pack))) { onDriverSelect(pack.id) })
             }
-            add(com.armsx2.ui.ps2.Ps2Node.Action("driver.system", systemTitle, sub = if (effectiveId == null) active else null) { onDriverSelect(null) })
             installed.forEach { d ->
                 add(
                     com.armsx2.ui.ps2.Ps2Node.Action(
@@ -508,6 +507,7 @@ private fun Ps2DriverSection(c: com.armsx2.ui.ps2.Ps2Collector, onDriverSelect: 
                     ) { onDriverSelect(d.id) },
                 )
             }
+            add(com.armsx2.ui.ps2.Ps2Node.Action("driver.system", systemTitle, sub = if (effectiveId == null) active else null) { onDriverSelect(null) })
             add(
                 com.armsx2.ui.ps2.Ps2Node.Folder(
                     "driver.downloads", downloadTitle, live = true,

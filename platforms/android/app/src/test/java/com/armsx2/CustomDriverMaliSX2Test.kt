@@ -41,6 +41,30 @@ class CustomDriverMaliSX2Test {
     }
 
     @Test
+    fun theListLeadsWithOurNewestPack() {
+        val malisx2_0100 = pack("local-malisx2-0.10.0", "malisx2 0.10.0 (g0a0b0c0)", "libvulkan_malisx2.so")
+        val other = pack("local-a", "A driver 99", "libvulkan.so")
+        assertEquals(
+            listOf(malisx2_0100, malisx2_050, malisx2_041, other, turnip),
+            CustomDriver.inListOrder(listOf(malisx2_041, other, malisx2_0100, turnip, malisx2_050)),
+        )
+        val old = pack("armsx2turnip-axfl3-010-turnip", "ARMSX2 Turnip axfl3-010", "libvulkan_freedreno.so")
+        val new = pack("armsx2turnip-axfl3-012-turnip", "ARMSX2 Turnip axfl3-012", "libvulkan_freedreno.so")
+        assertEquals(listOf(new, old, turnip), CustomDriver.inListOrder(listOf(turnip, old, new)))
+    }
+
+    @Test
+    fun thePickerEndsWithTheSystemDriver() {
+        val packs = listOf(malisx2_041, turnip, malisx2_050)
+        assertEquals(listOf(malisx2_050.id, malisx2_041.id, turnip.id, ""), CustomDriver.pickerOrder(packs, null))
+        // Following the global driver stays next to our newest pack, or leads when none is installed.
+        assertEquals(listOf(malisx2_050.id, "inherit", malisx2_041.id, turnip.id, ""), CustomDriver.pickerOrder(packs, "inherit"))
+        assertEquals(listOf("inherit", turnip.id, ""), CustomDriver.pickerOrder(listOf(turnip), "inherit"))
+        assertEquals(listOf("inherit", ""), CustomDriver.pickerOrder(emptyList(), "inherit"))
+        assertEquals(listOf(""), CustomDriver.pickerOrder(emptyList(), null))
+    }
+
+    @Test
     fun theLabelDropsTheBuildTag() {
         assertEquals("malisx2 0.4.1", CustomDriver.maliSX2Label(malisx2_041))
         assertEquals("plain", CustomDriver.maliSX2Label(pack("armsx2libmali-x", "plain", "libvulkan_malisx2.so")))

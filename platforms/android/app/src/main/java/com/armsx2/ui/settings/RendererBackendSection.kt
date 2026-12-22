@@ -105,7 +105,7 @@ internal fun VulkanDriverPicker(settings: Settings, onChange: (String) -> Unit) 
     val installed = remember(settings.output.customDriverId) { CustomDriver.listInstalled(context) }
     val gameSerial = InGameOverlay.currentSerial.value?.takeIf { InGameOverlay.editingGame }
     val inheritId = "__inherit__"
-    val ids = (if (gameSerial != null) listOf(inheritId) else emptyList()) + listOf("") + installed.map { it.id }
+    val ids = CustomDriver.pickerOrder(installed, inheritId.takeIf { gameSerial != null })
     val override = gameSerial?.let(ConfigStore::loadOverrides)?.has("customDriverId") == true
     val recommendation = remember { com.armsx2.GpuInfo.recommendation(com.armsx2.GpuInfo.rendererName()) }
     val recommendedLabel = recommendation?.sourceLabel ?: str("backend.driver.recommendSystem")
@@ -132,8 +132,13 @@ internal fun VulkanDriverPicker(settings: Settings, onChange: (String) -> Unit) 
     }
     SegmentedRow(
         label = str("backend.gpuDriver.label"),
-        options = (if (gameSerial != null) listOf(str("display.useGlobalDriver")) else emptyList()) +
-            listOf(str("backend.driver.systemVulkan")) + installed.map { it.name },
+        options = ids.map { id ->
+            when (id) {
+                inheritId -> str("display.useGlobalDriver")
+                "" -> str("backend.driver.systemVulkan")
+                else -> installed.first { it.id == id }.name
+            }
+        },
         selectedIndex = ids.indexOf(if (gameSerial != null && !override) inheritId else effectiveId).coerceAtLeast(0),
         description = str("display.driverRestart") + "\n" + str("backend.driver.recommended") + " " + recommendedLabel,
         field = "customDriverId",

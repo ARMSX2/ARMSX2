@@ -104,6 +104,10 @@ object CustomDriver {
             it.contains("malisx2", ignoreCase = true) || it.contains("libmali", ignoreCase = true)
         }
 
+    /** Whether a pack is one of our own: malisx2, or our Turnip by the build tag its id and name carry. */
+    internal fun isOwnPack(d: InstalledDriver): Boolean =
+        isMaliSX2Pack(d.id, d.libraryName) || d.id.contains("axfl", ignoreCase = true) || d.name.contains("axfl", ignoreCase = true)
+
     private fun versionOf(d: InstalledDriver): List<Int> =
         Regex("""\d+""").findAll(d.name).map { it.value.toIntOrNull() ?: 0 }.toList()
 
@@ -116,6 +120,22 @@ object CustomDriver {
             if (c != 0) break
         }
         c
+    }
+
+    /** The order every driver list shows: our own packs, newest first, then the others by name. */
+    internal fun inListOrder(installed: List<InstalledDriver>): List<InstalledDriver> {
+        val (own, others) = installed.partition(::isOwnPack)
+        return own.sortedWith(VERSION_ORDER.reversed()) + others.sortedBy { it.name.lowercase() }
+    }
+
+    /** The driver picker's choices, by id: [inListOrder], then the system driver ("") last, so nobody
+     *  lands on it by accident. [inherit], a game following the global driver, comes right after our
+     *  newest pack: it is what most games use, and its highlight has to show without scrolling. */
+    internal fun pickerOrder(installed: List<InstalledDriver>, inherit: String?): List<String> {
+        val ordered = inListOrder(installed)
+        val ids = ordered.map { it.id }.toMutableList()
+        if (inherit != null) ids.add(if (ordered.firstOrNull()?.let(::isOwnPack) == true) 1 else 0, inherit)
+        return ids + ""
     }
 
     /** The newest installed malisx2 pack (by the version in its name), or null when there is none. */
@@ -389,7 +409,7 @@ object CustomDriver {
                 libraryName = libName,
                 driverDir = dir,
             )
-        }.sortedBy { it.name.lowercase() }
+        }.let(::inListOrder)
     }
 
     /** The driver a game actually runs with: its own pick if that is still installed, else the
