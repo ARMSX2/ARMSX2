@@ -97,6 +97,10 @@ void ThreadedFileReader::Loop()
 			// instead, to detect when this happens, and if so, reload all the inputs and try again.
 			// The lock is held for it so that a waiter cannot check the pointer, miss this and only then go to sleep.
 			lock.lock();
+			// A failed read gives nothing, whatever part of it came from the cache. m_amtRead belongs to the request
+			// in m_requestPtr, and FinishRead() reads it without the lock once that is null.
+			if (ptr && !ok && m_requestPtr.load(std::memory_order_relaxed) == ptr)
+				m_amtRead = -1;
 			if (!m_requestPtr.compare_exchange_strong(ptr, nullptr, std::memory_order_release))
 				continue;
 
@@ -201,6 +205,8 @@ bool ThreadedFileReader::Decompress(void* target, u64 begin, u32 size)
 			return false;
 
 		Chunk chunk = ChunkForOffset(off);
+		if (chunk.chunkID < 0)
+			break; // The image ends here: a short read, not a failed one.
 		if (m_internalBlockSize || chunk.offset != off || chunk.length > remaining)
 		{
 			Buffer* buf = GetBlockPtr(chunk);

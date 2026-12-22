@@ -12,6 +12,7 @@
 #include "ps2/BiosTools.h"
 #include "Recording/InputRecording.h"
 #include "Host.h"
+#include "IconsFontAwesome.h"
 #include "R3000A.h"
 #include "Common.h"
 #include "IopBios.h"
@@ -81,6 +82,21 @@ static bool s_wait_for_host_reads = false;
 void cdvdSetWaitForHostReads(bool wait)
 {
 	s_wait_for_host_reads = wait;
+}
+
+// Set once the player has been told that the image cannot be read, until the next reset.
+static bool s_unreadable_image_shown = false;
+
+static void cdvdShowUnreadableImage()
+{
+	if (s_unreadable_image_shown || CDVDsys_GetSourceType() != CDVD_SourceType::Iso)
+		return;
+
+	s_unreadable_image_shown = true;
+	Host::AddIconOSDMessage("DiscImageUnreadable", ICON_FA_TRIANGLE_EXCLAMATION,
+		fmt::format(TRANSLATE_FS("CDVD", "Part of '{}' cannot be read. The file is probably damaged: copy it again, or dump the disc again."),
+			Path::GetDisplayFileName(CDVDsys_GetFile(CDVD_SourceType::Iso))),
+		Host::OSD_CRITICAL_ERROR_DURATION);
 }
 
 static void CDVDCancelReadAhead()
@@ -971,6 +987,7 @@ static uint cdvdBlockReadTime(CDVD_MODE_TYPE mode) noexcept
 void cdvdReset()
 {
 	std::memset(&cdvd, 0, sizeof(cdvd));
+	s_unreadable_image_shown = false;
 
 	cdvd.DiscType = CDVD_TYPE_NODISC;
 	cdvd.Spinning = false;
@@ -1423,10 +1440,17 @@ __fi void cdvdReadInterrupt()
 					ERROR_LOG("CDVD read err, sector = {}, retrying up to {} times", cdvd.CurrentSector, cdvd.RetryCntMax);
 				cdvd.ReadErr = DoCDVDreadTrack(cdvd.CurrentSector, cdvd.ReadMode);
 				CDVDREAD_INT(cdvd.ReadTime);
+				return;
 			}
-			else
-				ERROR_LOG("CDVD READ ERROR, sector = {}", cdvd.CurrentSector);
 
+			ERROR_LOG("CDVD READ ERROR, sector = {}", cdvd.CurrentSector);
+			cdvdShowUnreadableImage();
+			cdvd.Error = 0x30; // Problem occurred during read
+			cdvd.Reading = 0;
+			cdvdUpdateReady(CDVD_DRIVE_READY | CDVD_DRIVE_ERROR);
+			cdvdUpdateStatus(CDVD_STATUS_PAUSE);
+			CDVDCancelReadAhead();
+			cdvdSetIrq();
 			return;
 		}
 
