@@ -3,7 +3,8 @@
 
 // The core has one disc reader. A running game holds the CDVD lock and reads its disc through it, and everything
 // that identifies another image (the game list, the achievement hash, the image verifier) uses the same reader. They
-// have to agree on what an image holds, whatever form it is kept in.
+// have to agree on what an image holds, whatever form it is kept in, and may not take a sector that could not be read
+// for a good one.
 
 #include "Achievements.h"
 #include "CDVD/CDVDcommon.h"
@@ -25,6 +26,7 @@
 #include <gtest/gtest.h>
 #include <zlib.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -97,6 +99,30 @@ namespace
 		std::memcpy(&image[CNF_LSN * SECTOR], cnf.data(), cnf.size());
 		std::memcpy(&image[ELF_LSN * SECTOR], elf.data(), elf.size());
 		return image;
+	}
+
+	// The image as a CSO in which one sector cannot be read: its data claims to be compressed and is not.
+	std::vector<u8> MakeCsoWithABadSector(std::vector<u8> image, u32 bad_sector)
+	{
+		std::memset(&image[bad_sector * SECTOR], 0xff, SECTOR);
+		const u32 sectors = static_cast<u32>(image.size() / SECTOR);
+		const u32 data_start = 24 + (sectors + 1) * sizeof(u32);
+		std::vector<u8> cso(data_start);
+		const u32 header_size = 24;
+		const u64 total_bytes = image.size();
+		const u32 frame_size = SECTOR;
+		std::memcpy(&cso[0], "CISO", 4);
+		std::memcpy(&cso[4], &header_size, sizeof(header_size));
+		std::memcpy(&cso[8], &total_bytes, sizeof(total_bytes));
+		std::memcpy(&cso[16], &frame_size, sizeof(frame_size));
+		cso[20] = 1; // version
+		for (u32 i = 0; i <= sectors; i++)
+		{
+			const u32 entry = (data_start + i * SECTOR) | (i == bad_sector ? 0u : 0x80000000u); // the top bit: not compressed
+			std::memcpy(&cso[24 + i * sizeof(entry)], &entry, sizeof(entry));
+		}
+		cso.insert(cso.end(), image.begin(), image.end());
+		return cso;
 	}
 
 	void WriteGzip(const std::string& path, const std::vector<u8>& data)
@@ -440,4 +466,87 @@ TEST_F(CdvdLock, ANeroImageHoldsTheSameDiscAsAPlainOne)
 		if (converted.ok)
 			EXPECT_EQ(Verify(chd).hash, expected.hash) << path;
 	}
+}
+
+TEST_F(CdvdLock, ASectorThatCannotBeReadIsAnErrorInEveryMode)
+{
+	const std::string damaged = Path::Combine(m_games, "Damaged.cso");
+	const std::vector<u8> cso = MakeCsoWithABadSector(MakeImage("SLUS_999.04", 0x400000), 25);
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(damaged.c_str(), cso.data(), cso.size()));
+
+	ASSERT_TRUE(cdvdLock());
+	CDVDsys_SetFile(CDVD_SourceType::Iso, damaged);
+	CDVDsys_ChangeSource(CDVD_SourceType::Iso);
+	Error error;
+	EXPECT_TRUE(DoCDVDopen(&error)) << error.GetDescription();
+	for (const int mode : {CDVD_MODE_2048, CDVD_MODE_2328, CDVD_MODE_2340, CDVD_MODE_2352})
+	{
+		u8 sector[2352];
+		EXPECT_EQ(DoCDVDreadSector(sector, 24, mode), 0) << "mode " << mode;
+		EXPECT_EQ(DoCDVDreadSector(sector, 25, mode), -1) << "mode " << mode;
+		EXPECT_EQ(DoCDVDreadSector(sector, 26, mode), 0) << "mode " << mode;
+	}
+	DoCDVDclose();
+	cdvdUnlock();
+}
+
+TEST_F(CdvdLock, AnImageWhoseExecutableCannotBeReadIsListedWithoutACRC)
+{
+	const std::string damaged = Path::Combine(m_games, "Damaged.cso");
+	const std::vector<u8> cso = MakeCsoWithABadSector(MakeImage("SLUS_999.04", 0x400000), ELF_LSN);
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(damaged.c_str(), cso.data(), cso.size()));
+
+	GameList::Refresh(true);
+	EXPECT_EQ(Listed(damaged).serial, "SLUS-99904");
+	EXPECT_EQ(Listed(damaged).crc, 0u);
+}
+
+TEST_F(CdvdLock, TheImageVerifierNamesASectorThatCannotBeRead)
+{
+	const std::string damaged = Path::Combine(m_games, "Damaged.cso");
+	const std::vector<u8> cso = MakeCsoWithABadSector(MakeImage("SLUS_999.04", 0x400000), 25);
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(damaged.c_str(), cso.data(), cso.size()));
+
+	const Verified found = Verify(damaged);
+	EXPECT_EQ(found.hash, "");
+	EXPECT_EQ(found.errors, std::vector<std::string>{"Read error at LSN 25"});
+}
+
+// The last sector of a GZ is short when the file in it does not end on a whole one. That is not a failed read, and the
+// missing part reads as zero, as it does after a conversion to CHD.
+TEST_F(CdvdLock, AShortLastSectorEndsInZeros)
+{
+	std::vector<u8> image = MakeImage("SLUS_999.05", 0x500000);
+	std::memset(&image[(IMAGE_SECTORS - 2) * SECTOR], 0x11, SECTOR);
+	std::memset(&image[(IMAGE_SECTORS - 1) * SECTOR], 0x22, SECTOR);
+	image.resize(image.size() - 1000);
+	const std::string packed = Path::Combine(m_games, "Short.gz");
+	WriteGzip(packed, image);
+	image.resize(IMAGE_SECTORS * SECTOR);
+	const std::string padded = Path::Combine(m_games, "Padded.iso");
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(padded.c_str(), image.data(), image.size()));
+
+	GameList::Refresh(true);
+	EXPECT_EQ(Listed(packed).serial, "SLUS-99905");
+	EXPECT_NE(Listed(packed).crc, 0u);
+
+	const Verified found = Verify(packed);
+	EXPECT_EQ(found.sectors, IMAGE_SECTORS);
+	EXPECT_EQ(found.hash, Verify(padded).hash);
+	EXPECT_TRUE(found.errors.empty());
+
+	ASSERT_TRUE(cdvdLock());
+	CDVDsys_SetFile(CDVD_SourceType::Iso, packed);
+	CDVDsys_ChangeSource(CDVD_SourceType::Iso);
+	EXPECT_TRUE(DoCDVDopen(nullptr));
+	for (const int mode : {CDVD_MODE_2048, CDVD_MODE_2328, CDVD_MODE_2340, CDVD_MODE_2352})
+	{
+		std::vector<u8> sector(2352);
+		EXPECT_EQ(DoCDVDreadSector(sector.data(), IMAGE_SECTORS - 2, mode), 0) << "mode " << mode;
+		EXPECT_EQ(DoCDVDreadSector(sector.data(), IMAGE_SECTORS - 1, mode), 0) << "mode " << mode;
+		EXPECT_EQ(std::count(sector.begin(), sector.end(), 0x22), SECTOR - 1000) << "mode " << mode;
+		EXPECT_EQ(std::count(sector.begin(), sector.end(), 0x11), 0) << "mode " << mode;
+	}
+	DoCDVDclose();
+	cdvdUnlock();
 }

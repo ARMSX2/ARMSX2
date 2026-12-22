@@ -323,14 +323,14 @@ static s32 ISOreadSector(u8* tempbuffer, u32 lsn, int mode)
 	if (lsn >= iso.GetBlockCount())
 		return -1;
 
+	// The image's last sector may be short: the rest of it reads as zero. A read that gives nothing has failed.
+	u8* const sector = (mode == CDVD_MODE_2352) ? tempbuffer : cdbuffer;
+	std::memset(sector, 0, 2352);
+	if (iso.ReadSync(sector, lsn) <= 0)
+		return -1;
+
 	if (mode == CDVD_MODE_2352)
-	{
-		iso.ReadSync(tempbuffer, lsn);
 		return 0;
-	}
-
-	iso.ReadSync(cdbuffer, lsn);
-
 
 	u8* pbuffer = cdbuffer;
 	int psize = 0;

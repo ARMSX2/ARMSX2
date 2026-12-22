@@ -6770,7 +6770,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
             // disc keeps plenty below the root (Outbreak has /PROG and /NTGUI2). A flat copy of
             // the root silently produced a folder missing most of the game.
             std::function<void(const std::string&)> copy_dir = [&](const std::string& dir) {
-                for (const std::string& name : iso.GetFilesInDirectory(dir, &error)) {
+                Error list_error;
+                for (const std::string& name : iso.GetFilesInDirectory(dir, &list_error)) {
                     // Discs list files as NAME;1 -- the ISO9660 version suffix. Strip it, or every
                     // filename the game asks for by name misses.
                     const std::string clean(IsoReader::RemoveVersionIdentifierFromPath(name));
@@ -6844,6 +6845,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
                     }
                     written++;
                 }
+                if (list_error.IsValid())
+                    Console.ErrorFmt("extractIsoToHostfs: files of directory '{}' are missing: {}", dir, list_error.GetDescription());
             };
             copy_dir(std::string());
             Console.WriteLnFmt("extractIsoToHostfs: wrote {} file(s) to {}", written, dest);
