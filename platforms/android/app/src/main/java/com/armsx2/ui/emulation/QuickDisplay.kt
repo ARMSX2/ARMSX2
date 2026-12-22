@@ -67,6 +67,7 @@ internal fun QuickDisplay(
         onSelect = { value -> viewModel.updateSettings { it.copy(graphics = it.graphics.copy(displayBilinear = value)) } },
         field = "displayBilinear",
     )
+    CompactAction(str("pause.managePacks"), "▣", Modifier.fillMaxWidth(), viewModel::openTextures)
     if (settings.output.renderer != "software") {
         PauseHeading("pause.accuracy")
         HorizontalOptions(
@@ -89,7 +90,6 @@ internal fun QuickDisplay(
             description = str("display.readbackHint"),
         )
     }
-    CompactAction(str("pause.managePacks"), "▣", Modifier.fillMaxWidth(), viewModel::openTextures)
     if (vulkan) {
         com.armsx2.ui.settings.ShaderPresetControl(settings, inlineTools = true) { updated ->
             val shaders = updated.graphics
