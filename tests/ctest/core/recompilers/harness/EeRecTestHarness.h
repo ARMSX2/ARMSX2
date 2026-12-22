@@ -300,10 +300,10 @@ public:
 	// Off by default. Tests that exercise MSCAL / MSCALF / MSCNT call
 	// EnableVu1VifCapture() once before LoadProgram() so Run() will:
 	//   (1) reset vif1 + vif1Regs to a known baseline,
-	//   (2) seed VIF1 state set via SetVif1*/SetGifPath1Busy,
+	//   (2) seed the state set via SetVu1Busy/SetGifPath1Busy,
 	//   (3) after each EE pass, swap CpuVU1 to the matching engine
 	//       (CpuMicroVU1 for the JIT pass, CpuIntVU1 for the interp pass)
-	//       and fire each queued VIF1 command via vifExecQueue(1) under
+	//       and send the queued VIF1 commands through VIF1transfer under
 	//       INSTANT_VU1=true so the microprogram runs to completion,
 	//   (4) snapshot VU1 (architectural register file + a 1 KiB scratchpad
 	//       window) on both sides and diff in PipelinePermissive mode.
@@ -317,18 +317,17 @@ public:
 	void SeedVu1VfBits(u32 reg_idx, u32 x, u32 y, u32 z, u32 w);
 	void SeedVu1Vi(u32 reg_idx, u32 value);
 
-	// VIF1 command queue. Each command is fired in the order queued during
-	// each pass (JIT and interp) — direct injection bypasses the DMAC + FIFO,
-	// mimicking the post-tag state that vif1Transfer would land in.
-	void QueueVif1Mscal(u16 microprogram_addr);   // 0x14XXXXXX
-	void QueueVif1Mscalf(u16 microprogram_addr);  // 0x15XXXXXX (path-1 wait)
+	// VIF1 command words. Each pass (JIT and interp) hands all of them, in the
+	// order queued, to one VIF1transfer call, as one DMA packet.
+	void QueueVif1Mscal(u16 microprogram_addr);   // 0x1400XXXX
+	void QueueVif1Mscalf(u16 microprogram_addr);  // 0x1500XXXX (path-1 wait)
 	void QueueVif1Mscnt();                        // 0x17000000
+	void QueueVif1Doublebuffer(u16 base_qw, u16 ofst_qw); // BASE, then OFFSET
 
-	// State applied to vif1Regs / vif1 / gif_test_hooks at the start of each
-	// VIF1 pass (after vif1Reset, before any queued command fires).
-	void SetGifPath1Busy(bool busy);
-	void SetVif1WaitForVu(bool wait);
-	void SetVif1Doublebuffer(u16 base_qw, u16 ofst_qw);
+	// State applied at the start of each VIF1 pass, before the transfer, and
+	// taken back after it.
+	void SetGifPath1Busy(bool busy); // through gif_test_hooks
+	void SetVu1Busy(bool busy);      // VPU_STAT reads as a VU1 program running
 
 	// Post-Run() VU1 register accessors. *Jit / *Interp variants return the
 	// snapshot taken at the end of the matching pass. Use ExpectVu1* to
@@ -340,18 +339,18 @@ public:
 	u32   GetVu1ViJit       (u32 reg_idx) const;
 	u32   GetVu1ViInterp    (u32 reg_idx) const;
 
-	bool HasVu1TerminatedJit()    const;
-	bool HasVu1TerminatedInterp() const;
-
-	// Post-Run() VIF1 register accessors — the dispatch-side state both
-	// engines should agree on (stat.VGW after a path-1-busy MSCALF, the
-	// double-buffered tops/top values, etc.).
-	u32 GetVif1StatJit()   const;
-	u32 GetVif1StatInterp() const;
-	u32 GetVif1TopsJit()   const;
-	u32 GetVif1TopsInterp() const;
-	u32 GetVif1TopJit()    const;
-	u32 GetVif1TopInterp() const;
+	// What a VIF1 pass left behind. Raw u32 to avoid pulling Vif.h into this
+	// header.
+	struct Vif1PostState
+	{
+		u32 stat;         // VIF1_STAT
+		u32 tops;
+		u32 top;
+		u32 vpu_stat;     // bit 8: a VU1 program is running
+		u32 words_left;   // words VIF1 did not take: a command that waits, and all after it
+		bool dma_stalled; // VIF1's DMA interrupt is held back
+	};
+	const Vif1PostState& Vif1After(bool jit) const { return jit ? vif1_jit_post_ : vif1_interp_post_; }
 
 	// Convenience — both sides must equal `expected`.
 	void ExpectVu1Vf(u32 reg_idx, float x, float y, float z, float w) const;
@@ -377,8 +376,8 @@ private:
 	void MergeTrackedWindow(u32 addr, size_t bytes);
 
 	// Fire one VIF1 dispatch pass (JIT or interp). Resets vif1 state,
-	// applies SetVif1*/SetGifPath1Busy values, swaps CpuVU1 to the
-	// matching engine, and runs each queued command via vifExecQueue(1).
+	// applies SetVu1Busy/SetGifPath1Busy values, swaps CpuVU1 to the
+	// matching engine, and sends the queued words through VIF1transfer.
 	void FireVif1Pass(bool jit);
 
 	std::vector<u32> program_words_;
@@ -399,31 +398,14 @@ private:
 	VuSnapshot vu0_interp_snapshot_;
 
 	// VIF1 dispatch capture state.
-	struct PendingVifCmd
-	{
-		enum Kind { Mscal, Mscalf, Mscnt };
-		Kind kind;
-		u32 code; // full vif1Regs.code value to install
-	};
 	bool capture_vu1_ = false;
 	bool vu1_state_path1_busy_ = false;
-	bool vu1_state_waitforvu_ = false;
-	bool vu1_state_dbf_set_ = false;
-	u16 vu1_state_base_qw_ = 0;
-	u16 vu1_state_ofst_qw_ = 0;
-	std::vector<PendingVifCmd> vif1_queue_;
+	bool vu1_state_busy_ = false;
+	std::vector<u32> vif1_words_;
 	VuSnapshot vu1_pre_snapshot_;
 	VuSnapshot vu1_jit_snapshot_;
 	VuSnapshot vu1_interp_snapshot_;
 
-	// VIF1-side post-state captured at the end of each FireVif1Pass — kept
-	// as raw u32 to avoid pulling Vif.h into this header.
-	struct Vif1PostState
-	{
-		u32 stat;
-		u32 tops;
-		u32 top;
-	};
 	Vif1PostState vif1_jit_post_{};
 	Vif1PostState vif1_interp_post_{};
 

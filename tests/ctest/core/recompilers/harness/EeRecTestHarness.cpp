@@ -20,7 +20,6 @@
 // ExecuteBlock member); called directly to drive the EE rec path for a
 // bounded number of guest cycles. Returns cycles actually consumed.
 extern s32 recEeExecuteBlock(s32 cycles, u32 park_pc);
-extern void vifExecQueue(int idx);
 
 namespace recompiler_tests {
 
@@ -917,27 +916,27 @@ void EeRecTestHarness::SeedVu1Vi(u32 reg_idx, u32 value)
 
 void EeRecTestHarness::QueueVif1Mscal(u16 microprogram_addr)
 {
-	vif1_queue_.push_back({PendingVifCmd::Mscal, 0x14000000u | (microprogram_addr & 0xFFFFu)});
+	vif1_words_.push_back(0x14000000u | microprogram_addr);
 }
 
 void EeRecTestHarness::QueueVif1Mscalf(u16 microprogram_addr)
 {
-	vif1_queue_.push_back({PendingVifCmd::Mscalf, 0x15000000u | (microprogram_addr & 0xFFFFu)});
+	vif1_words_.push_back(0x15000000u | microprogram_addr);
 }
 
 void EeRecTestHarness::QueueVif1Mscnt()
 {
-	vif1_queue_.push_back({PendingVifCmd::Mscnt, 0x17000000u});
+	vif1_words_.push_back(0x17000000u);
+}
+
+void EeRecTestHarness::QueueVif1Doublebuffer(u16 base_qw, u16 ofst_qw)
+{
+	vif1_words_.push_back(0x03000000u | base_qw);
+	vif1_words_.push_back(0x02000000u | ofst_qw);
 }
 
 void EeRecTestHarness::SetGifPath1Busy(bool busy) { vu1_state_path1_busy_ = busy; }
-void EeRecTestHarness::SetVif1WaitForVu(bool wait) { vu1_state_waitforvu_ = wait; }
-void EeRecTestHarness::SetVif1Doublebuffer(u16 base_qw, u16 ofst_qw)
-{
-	vu1_state_dbf_set_ = true;
-	vu1_state_base_qw_ = base_qw & 0x3ffu;
-	vu1_state_ofst_qw_ = ofst_qw & 0x3ffu;
-}
+void EeRecTestHarness::SetVu1Busy(bool busy) { vu1_state_busy_ = busy; }
 
 void EeRecTestHarness::FireVif1Pass(bool jit)
 {
@@ -947,13 +946,11 @@ void EeRecTestHarness::FireVif1Pass(bool jit)
 
 	// Apply per-test state.
 	gif_test_hooks::g_force_path1_busy = vu1_state_path1_busy_;
-	if (vu1_state_waitforvu_)
-		vif1.waitforvu = true;
-	if (vu1_state_dbf_set_)
-	{
-		vif1Regs.base = vu1_state_base_qw_;
-		vif1Regs.ofst = vu1_state_ofst_qw_;
-	}
+	u32& vpu_stat = VU0.VI[REG_VPU_STAT].UL;
+	const u32 saved_vpu_stat = vpu_stat;
+	if (vu1_state_busy_)
+		vpu_stat |= 0x100u;
+	const u32 saved_dmastall = cpuRegs.dmastall;
 
 	// Swap the active VU1 engine for this pass. Restored on exit so the
 	// EE harness's default (CpuVU1 = CpuIntVU1 in RecompilerTestEnvironment)
@@ -967,107 +964,28 @@ void EeRecTestHarness::FireVif1Pass(bool jit)
 	if (jit)
 		CpuMicroVU1.Reset();
 
-	for (const auto& cmd : vif1_queue_)
-	{
-		// Mimic vifCode_MSCAL/MSCALF/MSCNT pass1 — write the command and
-		// invoke the dispatch helpers directly. No vifFlush() because the
-		// FIFO is empty in the harness (no DMA tag chain).
-		vif1Regs.code = cmd.code;
+	// The channel reads as running, as in a DMA: only then does a command that
+	// has to wait end the transfer.
+	const u32 saved_chcr = vif1ch.chcr._u32;
+	vif1ch.chcr.STR = true;
+	VIF1transfer(vif1_words_.data(), static_cast<int>(vif1_words_.size()), /*TTE=*/true);
+	vif1ch.chcr._u32 = saved_chcr;
 
-		switch (cmd.kind)
-		{
-		case PendingVifCmd::Mscal:
-		{
-			if (vif1.waitforvu)
-				break; // Production sets DMASTALL and returns.
-			const u32 addr = static_cast<u16>(vif1Regs.code);
-			// vuExecMicro body — sets up itop/top/tops/DBF and queues the
-			// program. With INSTANT_VU1=true, vifExecQueue→vu1ExecMicro→
-			// CpuVU1->Execute runs to completion synchronously.
-			vif1Regs.itop = vif1Regs.itops;
-			vif1Regs.top = vif1Regs.tops & 0x3ffu;
-			if (vif1Regs.stat.DBF)
-			{
-				vif1Regs.tops = vif1Regs.base;
-				vif1Regs.stat.DBF = false;
-			}
-			else
-			{
-				vif1Regs.tops = vif1Regs.base + vif1Regs.ofst;
-				vif1Regs.stat.DBF = true;
-			}
-			vif1.queued_program = true;
-			vif1.queued_pc = addr & 0x7ffu;
-			vif1.unpackcalls = 0;
-			vif1.queued_gif_wait = false;
-			vifExecQueue(1);
-			break;
-		}
-		case PendingVifCmd::Mscalf:
-		{
-			vif1Regs.stat.VGW = false;
-			if (gif_test_hooks::g_force_path1_busy)
-			{
-				vif1Regs.stat.VGW = true;
-				break; // Production stalls; no microprogram dispatch.
-			}
-			if (vif1.waitforvu)
-				break;
-			const u32 addr = static_cast<u16>(vif1Regs.code);
-			vif1Regs.itop = vif1Regs.itops;
-			vif1Regs.top = vif1Regs.tops & 0x3ffu;
-			if (vif1Regs.stat.DBF)
-			{
-				vif1Regs.tops = vif1Regs.base;
-				vif1Regs.stat.DBF = false;
-			}
-			else
-			{
-				vif1Regs.tops = vif1Regs.base + vif1Regs.ofst;
-				vif1Regs.stat.DBF = true;
-			}
-			vif1.queued_program = true;
-			vif1.queued_pc = addr & 0x7ffu;
-			vif1.unpackcalls = 0;
-			vif1.queued_gif_wait = true;
-			vifExecQueue(1);
-			break;
-		}
-		case PendingVifCmd::Mscnt:
-		{
-			if (vif1.waitforvu)
-				break;
-			vif1Regs.itop = vif1Regs.itops;
-			vif1Regs.top = vif1Regs.tops & 0x3ffu;
-			if (vif1Regs.stat.DBF)
-			{
-				vif1Regs.tops = vif1Regs.base;
-				vif1Regs.stat.DBF = false;
-			}
-			else
-			{
-				vif1Regs.tops = vif1Regs.base + vif1Regs.ofst;
-				vif1Regs.stat.DBF = true;
-			}
-			vif1.queued_program = true;
-			vif1.queued_pc = static_cast<u32>(-1); // MSCNT keeps last PC
-			vif1.unpackcalls = 0;
-			vif1.queued_gif_wait = false;
-			vifExecQueue(1);
-			break;
-		}
-		}
-	}
-
-	// Snapshot VIF1 dispatch-side post-state for this pass before any
-	// later pass overwrites the globals. Architectural fields only —
-	// vif1.fifo etc. are dispatcher bookkeeping, not captured here.
+	// Snapshot the dispatch-side post-state for this pass before any later
+	// pass overwrites the globals.
 	Vif1PostState& post = jit ? vif1_jit_post_ : vif1_interp_post_;
-	post.stat      = vif1Regs.stat._u32;
-	post.tops      = vif1Regs.tops;
-	post.top       = vif1Regs.top;
+	post.stat        = vif1Regs.stat._u32;
+	post.tops        = vif1Regs.tops;
+	post.top         = vif1Regs.top;
+	post.vpu_stat    = vpu_stat;
+	post.words_left  = vif1.vifpacketsize;
+	post.dma_stalled = cpuRegs.dmastall != saved_dmastall;
 
-	vif1.waitforvu = false; // (SetVif1WaitForVu; the next test's MPG would wait)
+	// A command that waited leaves itself half done in vif1 and holds the
+	// channel's interrupt; the next test must not find either.
+	vif1Reset();
+	cpuRegs.dmastall = saved_dmastall;
+	vpu_stat = saved_vpu_stat;
 	CpuVU1 = saved_cpu_vu1;
 	gif_test_hooks::g_force_path1_busy = false;
 }
@@ -1102,22 +1020,6 @@ u32 EeRecTestHarness::GetVu1ViInterp(u32 reg_idx) const
 {
 	return vu1_interp_snapshot_.regs.VI[reg_idx].UL & Vu0ViMask(reg_idx);
 }
-
-bool EeRecTestHarness::HasVu1TerminatedJit() const
-{
-	return (vu1_jit_snapshot_.regs.VI[REG_VPU_STAT].UL & 0x100u) == 0;
-}
-bool EeRecTestHarness::HasVu1TerminatedInterp() const
-{
-	return (vu1_interp_snapshot_.regs.VI[REG_VPU_STAT].UL & 0x100u) == 0;
-}
-
-u32 EeRecTestHarness::GetVif1StatJit()   const { return vif1_jit_post_.stat; }
-u32 EeRecTestHarness::GetVif1StatInterp() const { return vif1_interp_post_.stat; }
-u32 EeRecTestHarness::GetVif1TopsJit()   const { return vif1_jit_post_.tops; }
-u32 EeRecTestHarness::GetVif1TopsInterp() const { return vif1_interp_post_.tops; }
-u32 EeRecTestHarness::GetVif1TopJit()    const { return vif1_jit_post_.top; }
-u32 EeRecTestHarness::GetVif1TopInterp()  const { return vif1_interp_post_.top; }
 
 void EeRecTestHarness::ExpectVu1Vf(u32 reg_idx, float x, float y, float z, float w) const
 {
