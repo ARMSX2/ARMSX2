@@ -945,6 +945,9 @@ bool VKSwapChain::CreateSwapChain()
 	PanelSync::record.present_mode.store(-1, std::memory_order_relaxed);
 #endif
 
+	// The modes a present may switch to: only the one the chain is made with, since SetPresentMode makes a new chain.
+	// Attaching the list still matters. Without it Mesa's Wayland code gives a MAILBOX chain at least four images; with
+	// it the chain has the image_count chosen above.
 	// VK_EXT_swapchain_maintenance1 types/enums are aliases of VK_KHR_swapchain_maintenance1 types/enums.
 	const VkSwapchainPresentModesCreateInfoKHR modes_info{VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODES_CREATE_INFO_KHR, nullptr, 1u, &m_present_mode};
 
