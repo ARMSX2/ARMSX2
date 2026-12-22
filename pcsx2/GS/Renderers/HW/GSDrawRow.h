@@ -369,7 +369,7 @@ namespace GSDrawRows
 
 	extern Mode s_mode;
 	/// Set by the tests: counts `rows`, and sends every hit through DrawStateSlow, which counts it. Without it DrawState
-	/// takes most hits itself, uncounted.
+	/// takes every hit itself in Mode::On, uncounted.
 	extern bool s_stats;
 	extern Stats stats;
 
