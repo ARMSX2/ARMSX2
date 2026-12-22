@@ -11,6 +11,8 @@
 
 #include "arm64/iR5900-arm64.h"
 
+#include "common/Assertions.h"
+
 #include <cfloat>
 
 namespace a64 = vixl::aarch64;
@@ -50,15 +52,22 @@ namespace Interp = R5900::Interpreter::OpcodeImpl::COP1;
 // code or another block can look.
 //
 // Returns -1 under CHECK_FPU_FULL: the DOUBLE:: bodies (iFPUd-arm64.cpp)
-// RMW fprc[31] memory raw, and these entry points are shared between modes —
-// mixing a resident copy with raw-memory RMWs inside one block would desync.
-// Under FULL every site below keeps today's raw-memory shape (GE-20 owns
-// FULL-mode depth).
+// RMW fprc[31] memory raw, and the ops that call this one (CFC1, CTC1, BC1,
+// C.F) are shared between modes — mixing a resident copy with raw-memory RMWs
+// inside one block would desync. Under FULL they go through memory.
 static int fpuTryAllocFCR31(int mode)
 {
 	if (CHECK_FPU_FULL)
 		return -1;
 	return _allocArm64GPR(ARM64TYPE_FPRC, 31, mode);
+}
+
+// The resident FCR31 for the bodies FULL mode never runs (it has its own in
+// DOUBLE::), so there is always a register.
+static a64::Register fpuAllocFCR31(int mode)
+{
+	pxAssert(!CHECK_FPU_FULL);
+	return armWRegister(_allocArm64GPR(ARM64TYPE_FPRC, 31, mode));
 }
 
 //------------------------------------------------------------------
@@ -414,13 +423,8 @@ static void fpuClampResult(const a64::VRegister& fpr)
 // same shape as recSQRT_S_xmm's flag RMW.
 static void fpuClearOUFlags()
 {
-	const int fl = fpuTryAllocFCR31(MODE_READ | MODE_WRITE);
-	const a64::Register flagReg = (fl >= 0) ? armWRegister(fl) : RWSCRATCH;
-	if (fl < 0)
-		armLoadEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-	armAsm->Bic(flagReg, flagReg, FPUflagO | FPUflagU);
-	if (fl < 0)
-		armStoreEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
+	const a64::Register fcr31 = fpuAllocFCR31(MODE_READ | MODE_WRITE);
+	armAsm->Bic(fcr31, fcr31, FPUflagO | FPUflagU);
 }
 
 // Sign-preserving operand clamp for FPU comparisons (C.cond.S).
@@ -767,7 +771,7 @@ static void recCompareFPRs(a64::Condition cond)
 {
 	// Allocate FIRST: the alloc can emit an eviction store, which must not
 	// land between the Fcmp and the Cset (NZCV) nor split the scratch loads.
-	const int fl = fpuTryAllocFCR31(MODE_READ | MODE_WRITE);
+	const a64::Register fcr31 = fpuAllocFCR31(MODE_READ | MODE_WRITE);
 
 	const int fsreg = _checkNEONreg(NEONTYPE_FPREG, _Fs_, 0);
 	if (fsreg >= 0)
@@ -785,16 +789,7 @@ static void recCompareFPRs(a64::Condition cond)
 	armAsm->Cset(RWSCRATCH, cond);
 
 	static_assert(FPUflagC == (1u << 23), "Bfi below inserts the C bit at bit 23");
-	if (fl >= 0)
-	{
-		armAsm->Bfi(armWRegister(fl), RWSCRATCH, 23, 1);
-	}
-	else
-	{
-		armLoadEERegPtr(RWARG1, &fpuRegs.fprc[31]);
-		armAsm->Bfi(RWARG1, RWSCRATCH, 23, 1);
-		armStoreEERegPtr(RWARG1, &fpuRegs.fprc[31]);
-	}
+	armAsm->Bfi(fcr31, RWSCRATCH, 23, 1);
 }
 
 // GE-20: FULL mode compares as PS2-widened doubles with no operand clamping
@@ -917,20 +912,11 @@ static void recDIV_S_xmm(int info)
 	// zero-divisor paths) hit the resident FCR31 — no Ldr/Str round-trips.
 	// The alloc emits any eviction store HERE, before the Fcmp chain (NZCV)
 	// and the branch arms (allocator calls inside a runtime-conditional emit
-	// region are forbidden — the Twinsanity class). GE-20 gave DIV a DOUBLE::
-	// variant, so this body no longer runs under FULL mode; the fl<0 fallback
-	// stays as defensive coverage.
-	const int fl = fpuTryAllocFCR31(MODE_READ | MODE_WRITE);
+	// region are forbidden — the Twinsanity class).
+	const a64::Register fcr31 = fpuAllocFCR31(MODE_READ | MODE_WRITE);
 
 	// Clear I|D.
-	if (fl >= 0)
-		armAsm->Bic(armWRegister(fl), armWRegister(fl), FPUflagI | FPUflagD);
-	else
-	{
-		armLoadEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-		armAsm->Bic(RWSCRATCH, RWSCRATCH, FPUflagI | FPUflagD);
-		armStoreEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-	}
+	armAsm->Bic(fcr31, fcr31, FPUflagI | FPUflagD);
 
 	a64::Label normal, setMax, xDiv, end;
 
@@ -940,24 +926,10 @@ static void recDIV_S_xmm(int info)
 	// Divisor is zero: distinguish 0/0 (I|SI) from x/0 (D|SD).
 	armAsm->Fcmp(fs, 0.0);
 	armAsm->B(&xDiv, a64::ne);
-	if (fl >= 0)
-		armAsm->Orr(armWRegister(fl), armWRegister(fl), FPUflagI | FPUflagSI);
-	else
-	{
-		armLoadEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-		armAsm->Orr(RWSCRATCH, RWSCRATCH, FPUflagI | FPUflagSI);
-		armStoreEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-	}
+	armAsm->Orr(fcr31, fcr31, FPUflagI | FPUflagSI);
 	armAsm->B(&setMax);
 	armAsm->Bind(&xDiv);
-	if (fl >= 0)
-		armAsm->Orr(armWRegister(fl), armWRegister(fl), FPUflagD | FPUflagSD);
-	else
-	{
-		armLoadEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-		armAsm->Orr(RWSCRATCH, RWSCRATCH, FPUflagD | FPUflagSD);
-		armStoreEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-	}
+	armAsm->Orr(fcr31, fcr31, FPUflagD | FPUflagSD);
 
 	armAsm->Bind(&setMax);
 	// result = sign(Fs ^ Ft) | 0x7f7fffff — raw sign reads precede the D write.
@@ -1010,21 +982,14 @@ static void recSQRT_S_xmm(int info)
 	// EeRecFpu.SqrtSInvalidFlagFollowsTheSignBitAlone.
 	// Read the Ft bits before Fabs clobbers EEREC_D, which may alias EEREC_T.
 	// GE-12: flag RMW on the resident FCR31; alloc first (eviction stores
-	// must precede the RWARG1 clobber and the branch arms). GE-20 gave SQRT
-	// a DOUBLE:: variant, so this body no longer runs under FULL mode; the
-	// fl<0 fallback stays as defensive coverage.
-	const int fl = fpuTryAllocFCR31(MODE_READ | MODE_WRITE);
+	// must precede the RWARG1 clobber and the branch arms).
+	const a64::Register fcr31 = fpuAllocFCR31(MODE_READ | MODE_WRITE);
 	armAsm->Fmov(RWARG1, ft);
-	const a64::Register flagReg = (fl >= 0) ? armWRegister(fl) : RWSCRATCH;
-	if (fl < 0)
-		armLoadEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-	armAsm->Bic(flagReg, flagReg, FPUflagI | FPUflagD);
+	armAsm->Bic(fcr31, fcr31, FPUflagI | FPUflagD);
 	a64::Label skipFlag;
 	armAsm->Tbz(RWARG1, 31, &skipFlag);              // positive → no flag
-	armAsm->Orr(flagReg, flagReg, FPUflagI | FPUflagSI);
+	armAsm->Orr(fcr31, fcr31, FPUflagI | FPUflagSI);
 	armAsm->Bind(&skipFlag);
-	if (fl < 0)
-		armStoreEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
 
 	// PS2 takes sqrt of |ft| → Fabs first.
 	armAsm->Fabs(armSRegister(EEREC_D), ft);
@@ -1124,12 +1089,11 @@ static void recRSQRT_S_xmm(int info)
 	armAsm->Fmov(armSRegister(dreg), armSRegister(EEREC_S));
 	armAsm->Fmov(armSRegister(treg), armSRegister(EEREC_T));
 
-	// GE-12: the three flag RMWs below go to the resident FCR31 when there is
-	// one. Alloc here, before the RWARG1 clobber and before the branch arms —
-	// any eviction store the alloc emits has to land outside a
-	// runtime-conditional emit region, same rule as recDIV_S_xmm/recSQRT_S_xmm.
-	const int fl = fpuTryAllocFCR31(MODE_READ | MODE_WRITE);
-	const a64::Register flagReg = (fl >= 0) ? armWRegister(fl) : RWSCRATCH;
+	// GE-12: the flag RMWs below go to the resident FCR31. Alloc here, before
+	// the RWARG1 clobber and before the branch arms — any eviction store the
+	// alloc emits has to land outside a runtime-conditional emit region, same
+	// rule as recDIV_S_xmm/recSQRT_S_xmm.
+	const a64::Register fcr31 = fpuAllocFCR31(MODE_READ | MODE_WRITE);
 
 	// Raw Ft bits drive the zero/negative branch and the +/-fMax result sign.
 	armAsm->Fmov(RWARG1, armSRegister(EEREC_T));
@@ -1138,14 +1102,10 @@ static void recRSQRT_S_xmm(int info)
 
 	// Clear I|D (sticky SI|SD are left intact), then I from the divisor's sign
 	// bit, before the zero test -- see RSQRT_S in FPU.cpp for why the order.
-	if (fl < 0)
-		armLoadEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
-	armAsm->Bic(flagReg, flagReg, FPUflagI | FPUflagD);
+	armAsm->Bic(fcr31, fcr31, FPUflagI | FPUflagD);
 	armAsm->Tbz(RWARG1, 31, &ftPositive);
-	armAsm->Orr(flagReg, flagReg, FPUflagI | FPUflagSI);
+	armAsm->Orr(fcr31, fcr31, FPUflagI | FPUflagSI);
 	armAsm->Bind(&ftPositive);
-	if (fl < 0)
-		armStoreEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
 
 	// Ft is treated as zero when its exponent field is 0 (denormals included).
 	armAsm->Tst(RWARG1, 0x7F800000);
@@ -1157,17 +1117,13 @@ static void recRSQRT_S_xmm(int info)
 	// split as recDIV_S_xmm above and DOUBLE::recRSQRT_S_xmm in
 	// iFPUd-arm64.cpp. Tested on the exponent field, like the divisor above,
 	// so FPCR.FZ does not decide whether a denormal dividend counts as zero.
-	if (fl < 0)
-		armLoadEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
 	armAsm->Tst(RWARG2, 0x7F800000);
 	armAsm->B(&xOverZero, a64::ne);
-	armAsm->Orr(flagReg, flagReg, FPUflagI | FPUflagSI); // 0/0
+	armAsm->Orr(fcr31, fcr31, FPUflagI | FPUflagSI); // 0/0
 	armAsm->B(&flagsDone);
 	armAsm->Bind(&xOverZero);
-	armAsm->Orr(flagReg, flagReg, FPUflagD | FPUflagSD); // x/0
+	armAsm->Orr(fcr31, fcr31, FPUflagD | FPUflagSD); // x/0
 	armAsm->Bind(&flagsDone);
-	if (fl < 0)
-		armStoreEERegPtr(RWSCRATCH, &fpuRegs.fprc[31]);
 
 	// Result = sign(FS) | 0x7f7fffff.
 	//
