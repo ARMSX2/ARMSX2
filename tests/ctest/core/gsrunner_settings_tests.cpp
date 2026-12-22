@@ -11,10 +11,14 @@
 #include "Config.h"
 #include "VMManager.h"
 
+#include "common/Console.h"
+#include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
+#include "common/Path.h"
 #include "common/SettingsWrapper.h"
 
 #include <functional>
+#include <string>
 
 namespace
 {
@@ -114,4 +118,25 @@ TEST(GSRunnerSettings, SettingsFileLeavesTheRunnersOwnChoices)
 	EXPECT_TRUE(replay.config.GS.PrecompilePipelines);
 	EXPECT_EQ(replay.config.GS.UpscaleMultiplier, 3.0f);
 	EXPECT_TRUE(replay.si.GetBoolValue("Logging", "EnableVerbose", false));
+}
+
+// Two logs are compared line by line, and the lines written while the command line is still being read, before any
+// setting is applied, are part of them.
+TEST(GSRunnerSettings, LogFileHasNoTimestampsFromItsFirstLine)
+{
+	const std::string path = Path::Combine(::testing::TempDir(), "gsrunner_settings_log.txt");
+	const bool timestamps = Log::AreTimestampsEnabled();
+	Log::SetTimestampsEnabled(true);
+
+	Replay replay;
+	Configure(replay, [&path](MemorySettingsInterface& si) {
+		ReplaySettings::LogToFile(si, path);
+		Console.WriteLn("the next argument");
+	});
+
+	VMManager::Internal::SetFileLogPath({}); // closes the file
+	Log::SetTimestampsEnabled(timestamps);
+	EXPECT_EQ(FileSystem::ReadFileToString(path.c_str()).value_or(""), "the next argument\n");
+	EXPECT_FALSE(replay.si.GetBoolValue("Logging", "EnableTimestamps", true));
+	FileSystem::DeleteFilePath(path.c_str());
 }

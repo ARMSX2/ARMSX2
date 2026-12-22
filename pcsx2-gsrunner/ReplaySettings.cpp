@@ -7,6 +7,7 @@
 #include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/VMManager.h"
 
+#include "common/Console.h"
 #include "common/MemorySettingsInterface.h"
 
 #include "fmt/format.h"
@@ -74,6 +75,8 @@ void ReplaySettings::LoadFile(SettingsInterface& si, const SettingsInterface& fi
 
 void ReplaySettings::LogToFile(SettingsInterface& si, std::string path)
 {
+	// The settings are applied when the VM starts, and lines are written before that.
+	Log::SetTimestampsEnabled(false);
 	VMManager::Internal::SetFileLogPath(std::move(path));
 	si.SetBoolValue("Logging", "EnableFileLogging", true);
 	si.SetBoolValue("Logging", "EnableTimestamps", false);

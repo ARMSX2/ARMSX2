@@ -23,7 +23,7 @@ struct ReplaySettings
 	/// player's: it says how to draw, not how a replay presents and captures.
 	static void LoadFile(SettingsInterface& si, const SettingsInterface& file);
 
-	/// -logfile: sends the log to a file, and turns the timestamps off in the settings so that two logs can be compared.
+	/// -logfile: sends the log to a file, without timestamps from its first line so that two logs can be compared.
 	static void LogToFile(SettingsInterface& si, std::string path);
 
 	/// What a flag decides over everything else. After the whole command line is read.
