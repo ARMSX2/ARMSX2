@@ -748,16 +748,19 @@ s32 cdvdReadSubQ(s32 lsn, cdvdSubQ* subq) noexcept
 	return ret;
 }
 
+void cdvdUpdateMaxSector()
+{
+	cdvdTD td;
+	if (CDVD->getTD(0, &td) != -1)
+		cdvd.MaxSector = td.lsn;
+}
+
 static void cdvdDetectDisk()
 {
 	cdvd.DiscType = DoCDVDdetectDiskType();
 
 	if (cdvd.DiscType != 0)
-	{
-		cdvdTD td;
-		CDVD->getTD(0, &td);
-		cdvd.MaxSector = td.lsn;
-	}
+		cdvdUpdateMaxSector();
 }
 
 static void cdvdUpdateStatus(cdvdStatus NewStatus) noexcept
@@ -1095,6 +1098,9 @@ bool SaveStateBase::cdvdFreeze()
 
 	if (IsLoading())
 	{
+		// The state holds the size of the image it was made with, which may not be the one mounted now.
+		cdvdUpdateMaxSector();
+
 		// Make sure the Cdvd source has the expected track loaded into the buffer.
 		// If cdvd.Readed is cleared it means we need to load the SeekToSector (ie, a
 		// seek is in progress!)

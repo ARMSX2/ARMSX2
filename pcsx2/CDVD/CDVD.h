@@ -166,6 +166,9 @@ extern cdvdStruct cdvd;
 
 extern void cdvdReadLanguageParams(u8* config);
 
+// Takes the drive's last sector from the mounted disc. Keeps the current value when there is no disc.
+extern void cdvdUpdateMaxSector();
+
 extern void cdvdLoadNVRAM();
 extern void cdvdSaveNVRAM();
 extern void cdvdReset();

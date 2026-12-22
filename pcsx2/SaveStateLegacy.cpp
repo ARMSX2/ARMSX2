@@ -1132,6 +1132,7 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 		cdvd.nextSectorsBuffered = ov->nextSectorsBuffered;
 		cdvd.AbortRequested = ov->AbortRequested;
 
+		cdvdUpdateMaxSector(); // as cdvdFreeze does
 		cdvdRecalculateRotSpeed();
 
 		// Same post-load behavior as cdvdFreeze: make sure the source has the

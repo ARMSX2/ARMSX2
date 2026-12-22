@@ -2,6 +2,7 @@ add_pcsx2_test(core_test
 	cdvd_late_read_tests.cpp
 	cdvd_precache_tests.cpp
 	cdvd_seek_tests.cpp
+	cdvd_state_disc_size_tests.cpp
 	chd_writer_tests.cpp
 	cue_sheet_tests.cpp
 	ee_fpu_regfile_tests.cpp
