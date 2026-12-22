@@ -364,16 +364,6 @@ __fi static void armEmitEeFprWiden(const vixl::aarch64::VRegister& dst,
 	armAsm->Fmov(dst.D(), tmp.X());
 }
 
-// dst = widen(*src). Ldrsw does the sign extension the widen needs anyway.
-__fi static void armEmitEeFprWidenFromMem(const vixl::aarch64::VRegister& dst,
-	const vixl::aarch64::MemOperand& src, const vixl::aarch64::Register& tmp)
-{
-	armAsm->Ldrsw(tmp.X(), src);
-	armAsm->Lsl(tmp.X(), tmp.X(), 29);
-	armAsm->And(tmp.X(), tmp.X(), static_cast<int64_t>(kEeFprWidenMask));
-	armAsm->Fmov(dst.D(), tmp.X());
-}
-
 // dst = narrow(src), zero-extended: dst.W() is the word and dst.X() is that
 // word with the top half clear. `tmp` is an X scratch and must not be `dst`.
 __fi static void armEmitEeFprNarrow(const vixl::aarch64::Register& dst,
@@ -382,16 +372,6 @@ __fi static void armEmitEeFprNarrow(const vixl::aarch64::Register& dst,
 	armAsm->Fmov(tmp.X(), src.D());
 	armAsm->Lsr(dst.X(), tmp.X(), 32);
 	armAsm->Bfxil(dst.X(), tmp.X(), 29, 31);
-}
-
-// *dst = narrow(src). `word` receives the narrowed word; neither scratch may
-// be the other.
-__fi static void armEmitEeFprNarrowToMem(const vixl::aarch64::MemOperand& dst,
-	const vixl::aarch64::VRegister& src, const vixl::aarch64::Register& word,
-	const vixl::aarch64::Register& tmp)
-{
-	armEmitEeFprNarrow(word, src, tmp);
-	armAsm->Str(word.W(), dst);
 }
 
 // The same relocation against an fpuRegs slot: memory holds the stored double

@@ -257,16 +257,6 @@ TEST(EeFpuRelocEmit, BothDirectionsAgreeWithTheHelpers)
 	armAsm->Ret();
 	used = static_cast<size_t>(armEndBlock() - base);
 
-	// u64 widen_mem(const u32* word)
-	armSetAsmPtr(base + used, buf.size() - used, nullptr);
-	u8* const widen_mem = armStartBlock();
-	const ptrdiff_t widen_mem_start = armAsm->GetCursorOffset();
-	armEmitEeFprWidenFromMem(d0, MemOperand(x0), x8);
-	const ptrdiff_t widen_mem_bytes = armAsm->GetCursorOffset() - widen_mem_start;
-	armAsm->Fmov(x0, d0);
-	armAsm->Ret();
-	used = static_cast<size_t>(armEndBlock() - base);
-
 	// u64 narrow(u64 stored_bits)
 	armSetAsmPtr(base + used, buf.size() - used, nullptr);
 	u8* const narrow = armStartBlock();
@@ -275,29 +265,15 @@ TEST(EeFpuRelocEmit, BothDirectionsAgreeWithTheHelpers)
 	armEmitEeFprNarrow(x0, d0, x8);
 	const ptrdiff_t narrow_bytes = armAsm->GetCursorOffset() - narrow_start;
 	armAsm->Ret();
-	used = static_cast<size_t>(armEndBlock() - base);
-
-	// void narrow_mem(u64 stored_bits, u32* out)
-	armSetAsmPtr(base + used, buf.size() - used, nullptr);
-	u8* const narrow_mem = armStartBlock();
-	armAsm->Fmov(d0, x0);
-	const ptrdiff_t narrow_mem_start = armAsm->GetCursorOffset();
-	armEmitEeFprNarrowToMem(MemOperand(x1), d0, x2, x8);
-	const ptrdiff_t narrow_mem_bytes = armAsm->GetCursorOffset() - narrow_mem_start;
-	armAsm->Ret();
 	armEndBlock();
 
 	// A mask that stopped encoding as a logical immediate would be silently
 	// materialized instead, so pin the widths.
 	EXPECT_EQ(widen_reg_bytes, 3 * 4);
-	EXPECT_EQ(widen_mem_bytes, 4 * 4);
 	EXPECT_EQ(narrow_bytes, 3 * 4);
-	EXPECT_EQ(narrow_mem_bytes, 4 * 4);
 
 	const auto widen_reg_fn = reinterpret_cast<u64 (*)(u32)>(widen_reg);
-	const auto widen_mem_fn = reinterpret_cast<u64 (*)(const u32*)>(widen_mem);
 	const auto narrow_fn = reinterpret_cast<u64 (*)(u64)>(narrow);
-	const auto narrow_mem_fn = reinterpret_cast<void (*)(u64, u32*)>(narrow_mem);
 
 	const std::vector<u32> words = RelocSampleWords();
 	u64 failures = 0;
@@ -305,10 +281,7 @@ TEST(EeFpuRelocEmit, BothDirectionsAgreeWithTheHelpers)
 	for (const u32 word : words)
 	{
 		const u64 wide = eeFprWidenBits(word);
-		u32 out = 0;
-		narrow_mem_fn(wide, &out);
-		const bool ok = widen_reg_fn(word) == wide && widen_mem_fn(&word) == wide &&
-						narrow_fn(wide) == static_cast<u64>(word) && out == word;
+		const bool ok = widen_reg_fn(word) == wide && narrow_fn(wide) == static_cast<u64>(word);
 		if (!ok && !failures++)
 			first_failure = word;
 	}
