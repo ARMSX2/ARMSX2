@@ -19,7 +19,6 @@
 #include "common/FPControl.h"
 #include "common/HostSys.h"
 #include "common/ScopedGuard.h"
-#include "common/SpinTime.h"
 #include "common/StringUtil.h"
 #include "common/WrappedMemCopy.h"
 
@@ -905,9 +904,7 @@ void MTGS::SendDataPacket(u32 flags)
 
 void MTGS::GenericStall(uint size)
 {
-	// Note on volatiles: m_WritePos is not modified by the GS thread, so there's no need
-	// to use volatile reads here.  We do cache it though, since we know it never changes,
-	// except for calls to RingbufferRestert() -- handled below.
+	// Only this thread writes s_WritePos, so one load holds for the whole wait.
 	const uint writepos = s_WritePos.load(std::memory_order_relaxed);
 
 	// Sanity checks! (within the confines of our ringbuffer please!)
@@ -929,8 +926,7 @@ void MTGS::GenericStall(uint size)
 
 	if (freeroom <= size)
 	{
-		// Both branches below block the EE thread (one sleeps, one spins) and are timed; the fast
-		// return above is not.
+		// The wait below puts the EE thread to sleep, so it is timed.
 		const u64 wait_begin = EECycleRateSampler::BeginWait();
 
 		// writepos will overlap readpos if we commit the data, so we need to wait until
@@ -945,64 +941,32 @@ void MTGS::GenericStall(uint size)
 		if (somedone < size + 1)
 			somedone = size + 1;
 
-		// FMV Optimization: FMVs typically send *very* little data to the GS, in some cases
-		// every other frame is nothing more than a page swap.  Sleeping the EEcore is a
-		// waste of time, and we get better results using a spinwait. Unless this wait's
-		// group sleeps (Placement::WaitGroup::EEOnGS).
+		// The ring is full here, so that chunk is a quarter of it: far too long a wait to spin for, whatever
+		// Placement::WaitGroup::EEOnGS does.
 
-		if (somedone > 0x80 || !Placement::WaitSpins(Placement::WaitGroup::EEOnGS))
+		pxAssertMsg(s_SignalRingEnable == 0, "MTGS Thread Synchronization Error");
+		s_SignalRingPosition.store(somedone, std::memory_order_release);
+
+		//Console.WriteLn( Color_Blue, "(EEcore Sleep) PrepDataPacker \tringpos=0x%06x, writepos=0x%06x, signalpos=0x%06x", readpos, writepos, m_SignalRingPosition );
+
+		while (true)
 		{
-			// A wait for a large stretch of ring sleeps whatever the group does: only a small one is the group's sleep.
-			const bool group_sleep = somedone <= 0x80;
-			pxAssertMsg(s_SignalRingEnable == 0, "MTGS Thread Synchronization Error");
-			s_SignalRingPosition.store(somedone, std::memory_order_release);
-
-			//Console.WriteLn( Color_Blue, "(EEcore Sleep) PrepDataPacker \tringpos=0x%06x, writepos=0x%06x, signalpos=0x%06x", readpos, writepos, m_SignalRingPosition );
-
-			while (true)
-			{
-				s_SignalRingEnable.store(true, std::memory_order_release);
-				SetEvent();
-				const u64 late = s_sem_OnRingReset.Wait();
-				if (group_sleep)
-					Placement::NoteOversleep(Placement::WaitGroup::EEOnGS, late);
-				readpos = s_ReadPos.load(std::memory_order_acquire);
-				//Console.WriteLn( Color_Blue, "(EEcore Awake) Report!\tringpos=0x%06x", readpos );
-
-				if (writepos < readpos)
-					freeroom = readpos - writepos;
-				else
-					freeroom = RingBufferSize - (writepos - readpos);
-
-				if (freeroom > size)
-					break;
-			}
-
-			pxAssertMsg(s_SignalRingPosition <= 0, "MTGS Thread Synchronization Error");
-		}
-		else
-		{
-			//Console.WriteLn( Color_StrongGray, "(EEcore Spin) PrepDataPacket!" );
+			s_SignalRingEnable.store(true, std::memory_order_release);
 			SetEvent();
-			Placement::SpinIn group(Placement::WaitGroup::EEOnGS);
-			Threading::SpinTimer spin;
-			while (true)
-			{
-				Threading::SpinWait();
-				spin.Check();
-				readpos = s_ReadPos.load(std::memory_order_acquire);
+			s_sem_OnRingReset.Wait();
+			readpos = s_ReadPos.load(std::memory_order_acquire);
+			//Console.WriteLn( Color_Blue, "(EEcore Awake) Report!\tringpos=0x%06x", readpos );
 
-				if (writepos < readpos)
-					freeroom = readpos - writepos;
-				else
-					freeroom = RingBufferSize - (writepos - readpos);
+			if (writepos < readpos)
+				freeroom = readpos - writepos;
+			else
+				freeroom = RingBufferSize - (writepos - readpos);
 
-				if (freeroom > size)
-					break;
-			}
-			Threading::AddSpinTime(spin.End());
-			Placement::NoteCaught(Placement::WaitGroup::EEOnGS);
+			if (freeroom > size)
+				break;
 		}
+
+		pxAssertMsg(s_SignalRingPosition <= 0, "MTGS Thread Synchronization Error");
 
 		EECycleRateSampler::EndGSWait(wait_begin);
 	}

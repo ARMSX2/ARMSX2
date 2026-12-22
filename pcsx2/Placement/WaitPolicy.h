@@ -9,8 +9,8 @@
 // the deadline instead of sleeping short and spinning the last millisecond.
 //
 // The sites, by group:
-//   EEOnGS        EE waiting for a GS-to-EE read (MTGS::InitAndReadFIFO), EE waiting for ring
-//                 space when the room it needs is small (MTGS::GenericStall's spin branch)
+//   EEOnGS        EE waiting for a GS-to-EE read (MTGS::InitAndReadFIFO). Its wait for space in a
+//                 full ring (MTGS::GenericStall) is in no group and always sleeps.
 //   GSForWork     GS thread waiting for the next packet after a served read (MTGS::MainLoop),
 //                 GS thread waiting for VU1's XGKICK (Command::MTVUGSPacket)
 //   VU1ForWork    the VU1 thread waiting for work (VU_Thread::ExecuteRingBuffer)
@@ -31,18 +31,16 @@
 // when it was due to wake, the limiter's deadline, or the moment the thread that ended the wait
 // released it (stamped by that thread on the path that wakes a sleeper, Threading::WorkSema and
 // Threading::UserspaceSemaphore), to when it ran. A wait that sleeps in a spinning group too (the GS
-// thread's wait for work outside a read burst, the EE's wait for a large stretch of ring) is not the
-// group's sleep and is not counted. Not timed: the GS front thread's wait for a back-queue node
-// (GSBackQueue::SpaceWait), a full queue, whose short timed sleep ends at its timeout as often as at a
-// post. The IOP thread sleeps after its watch in both policies; while its group sleeps, all its
-// sleeps are counted, which is more than the sleep's own share.
+// thread's wait for work outside a read burst) is not the group's sleep and is not counted. Not timed:
+// the GS front thread's wait for a back-queue node (GSBackQueue::SpaceWait), a full queue, whose short
+// timed sleep ends at its timeout as often as at a post. The IOP thread sleeps after its watch in both
+// policies; while its group sleeps, all its sleeps are counted, which is more than the sleep's own share.
 //
 // Each group also counts, for the window records, its waits that slept (the ones NoteOversleep times)
 // and its spinning waits whose spin found the work before they slept (NoteCaught): a wait that the
 // sleeping policy would turn into a sleep and a wake-up by the thread that ends it. A wait that found
 // its work there already, before any spin, is neither. Where each spinning wait is caught:
-//   EEOnGS        InitAndReadFIFO's spin saw the GS thread drain (WaitForEmptyWithSpin); every spinning
-//                 wait of GenericStall, which never sleeps
+//   EEOnGS        InitAndReadFIFO's spin saw the GS thread drain (WaitForEmptyWithSpin)
 //   GSForWork     the spin after a served read found the next packet (WaitForWorkWithSpin); the XGKICK
 //                 spin took VU1's post (UserspaceSemaphore::WaitWithSpin)
 //   VU1ForWork    WaitForWorkWithSpin found work

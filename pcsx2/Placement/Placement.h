@@ -48,7 +48,7 @@ namespace Placement
 	/// on the IOP are not here: they never sleep by design.
 	enum class WaitGroup : u8
 	{
-		EEOnGS, // the EE waiting for the GS thread to drain or make room
+		EEOnGS, // the EE waiting for the GS thread to answer a read of GS memory
 		GSForWork, // the GS front thread waiting for packets, and for VU1's XGKICK
 		VU1ForWork, // the VU1 thread waiting for work
 		GSBack, // the GS back thread waiting for work and for queue space
