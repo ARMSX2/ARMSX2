@@ -4168,7 +4168,7 @@ void Host::BeginPresentFrame() {
         const u32 last_uploads = s_total_uploads;
 
         static constexpr auto update_stat = [](GSPerfMon::counter_t counter, u64& dst, double& last) {
-            // perfmon resets every 30 frames to zero
+            // The counters only go back to zero when the GS is reopened.
             const double val = g_perfmon.GetCounter(counter);
             dst += static_cast<u64>((val < last) ? val : (val - last));
             last = val;

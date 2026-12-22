@@ -1487,12 +1487,9 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			DumpTransferImages();
 
 		if (GSConfig.SaveFrameStats)
-		{
-			m_perfmon_frame = g_perfmon - m_perfmon_frame;
-			m_perfmon_frame.Dump(GetDrawDumpPath("%05lld_f%05lld_frame_stats.txt", s_n, g_perfmon.GetFrame()), GSIsHardwareRenderer());
-			m_perfmon_frame = g_perfmon;
-		}
+			(g_perfmon - m_perfmon_frame).Dump(GetDrawDumpPath("%05lld_f%05lld_frame_stats.txt", s_n, g_perfmon.GetFrame()), GSIsHardwareRenderer());
 	}
+	m_perfmon_frame = g_perfmon;
 
 	if (m_show_at_vsync)
 		ShowField(*m_show_at_vsync);

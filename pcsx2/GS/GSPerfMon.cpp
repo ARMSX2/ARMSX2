@@ -18,6 +18,7 @@ void GSPerfMon::Reset()
 	m_lastframe = 0;
 	m_count = 0;
 	std::memset(m_counters, 0, sizeof(m_counters));
+	std::memset(m_window_start, 0, sizeof(m_window_start));
 	std::memset(m_stats, 0, sizeof(m_stats));
 }
 
@@ -35,13 +36,13 @@ void GSPerfMon::Update()
 	{
 		for (size_t i = 0; i < std::size(m_counters); i++)
 		{
-			m_stats[i] = m_counters[i] / m_count;
+			m_stats[i] = (m_counters[i] - m_window_start[i]) / m_count;
 		}
 
 		m_count = 0;
 	}
 
-	memset(m_counters, 0, sizeof(m_counters));
+	std::memcpy(m_window_start, m_counters, sizeof(m_window_start));
 }
 
 GSPerfMon GSPerfMon::operator-(const GSPerfMon& other)

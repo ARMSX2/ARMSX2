@@ -524,9 +524,6 @@ void GSState::Reset(bool hardware_reset)
 	memcpy(&m_prev_env, &m_env, sizeof(m_prev_env));
 
 	ResetDrawBuffers();
-
-	m_perfmon_draw.Reset();
-	m_perfmon_frame.Reset();
 }
 
 template<bool auto_flush, bool sprites_only>
@@ -1515,6 +1512,10 @@ void GSState::ResetPCRTC()
 void GSState::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 {
 	m_mipmap = GSConfig.Mipmap;
+
+	// The first draw's statistics count from here, not from the start of the game.
+	if (GSConfig.SaveDrawStats && !old_config.SaveDrawStats)
+		m_perfmon_draw = g_perfmon;
 
 	// The grid reads the upscale, the half-pixel-offset mode and draw buffering, and a per-game
 	// GameDB value arrives through this same settings apply after boot. Re-derive it on every
@@ -4532,14 +4533,11 @@ void GSState::DrawRecordTail(u64 draw_serial)
 	g_perfmon.Put(GSPerfMon::Draw, 1);
 	g_perfmon.Put(GSPerfMon::Prim, m_index->tail / GSUtil::GetVertexCount(PRIM->PRIM));
 
-	if (GSConfig.ShouldDump(draw_serial, g_perfmon.GetFrame()))
+	if (GSConfig.SaveDrawStats) [[unlikely]]
 	{
-		if (GSConfig.SaveDrawStats)
-		{
-			m_perfmon_draw = g_perfmon - m_perfmon_draw;
-			m_perfmon_draw.Dump(GetDrawDumpPath("%05lld_draw_stats.txt", draw_serial), GSIsHardwareRenderer());
-			m_perfmon_draw = g_perfmon;
-		}
+		if (GSConfig.ShouldDump(draw_serial, g_perfmon.GetFrame()))
+			(g_perfmon - m_perfmon_draw).Dump(GetDrawDumpPath("%05lld_draw_stats.txt", draw_serial), GSIsHardwareRenderer());
+		m_perfmon_draw = g_perfmon;
 	}
 }
 

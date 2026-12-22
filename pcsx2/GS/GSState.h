@@ -763,8 +763,8 @@ public:
 	u64 s_last_transfer_draw_n = 0;
 	u64 s_transfer_n = 0;
 
-	GSPerfMon m_perfmon_frame; // Track stat across a frame.
-	GSPerfMon m_perfmon_draw;  // Track stat across a draw.
+	GSPerfMon m_perfmon_frame; // The counters at the last vsync.
+	GSPerfMon m_perfmon_draw;  // The counters after the last draw, kept up while SaveDrawStats is on.
 
 	static constexpr u32 STATE_VERSION = 9;
 

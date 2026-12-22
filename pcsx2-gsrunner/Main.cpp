@@ -790,7 +790,7 @@ void Host::BeginPresentFrame()
 		// Returns this frame's delta as well as accumulating it, so the per-frame
 		// series and the run totals stay derived from one source.
 		static constexpr auto update_stat = [](GSPerfMon::counter_t counter, u64& dst, double& last) -> u64 {
-			// perfmon resets every 32 frames to zero
+			// The counters only go back to zero when the GS is reopened.
 			const double val = g_perfmon.GetCounter(counter);
 			const u64 delta = static_cast<u64>((val < last) ? val : (val - last));
 			dst += delta;
