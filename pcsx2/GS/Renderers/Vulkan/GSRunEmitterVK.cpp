@@ -764,19 +764,10 @@ VkPipeline GSRunEmitterVK::CreatePipeline(u8 dss_key, u32 variant, u32 spec)
 	GSDeviceVK::AddCachedDynamicState(gpb);
 	gpb.SetVertexShader(m_vs);
 	gpb.SetFragmentShader(GetFragmentShader(variant, spec));
-	gpb.AddVertexBuffer(0, sizeof(GSVertex));
-	gpb.AddVertexAttribute(0, 0, VK_FORMAT_R32G32_SFLOAT, 0); // ST
-	gpb.AddVertexAttribute(1, 0, VK_FORMAT_R8G8B8A8_UINT, 8); // RGBA
-	gpb.AddVertexAttribute(2, 0, VK_FORMAT_R32_SFLOAT, 12); // Q
-	gpb.AddVertexAttribute(3, 0, VK_FORMAT_R16G16_UINT, 16); // XY
-	gpb.AddVertexAttribute(4, 0, VK_FORMAT_R32_UINT, 20); // Z
-	gpb.AddVertexAttribute(5, 0, VK_FORMAT_R16G16_UINT, 24); // UV
-	gpb.AddVertexAttribute(6, 0, VK_FORMAT_R8G8B8A8_UNORM, 28); // FOG
+	GSDeviceVK::AddVertexLayout(gpb);
 	gpb.AddVertexAttribute(7, 0, VK_FORMAT_R32_UINT, 28); // FOG word: the row's index in its group in its high bytes
-	static constexpr VkCompareOp ztst[] = {
-		VK_COMPARE_OP_NEVER, VK_COMPARE_OP_ALWAYS, VK_COMPARE_OP_GREATER_OR_EQUAL, VK_COMPARE_OP_GREATER};
 	if (ds)
-		gpb.SetDepthState((dss.ztst != ZTST_ALWAYS || dss.zwe), dss.zwe, ztst[dss.ztst]);
+		GSDeviceVK::SetDepthTest(gpb, dss);
 	else
 		gpb.SetDepthState(false, false, VK_COMPARE_OP_ALWAYS);
 	if (dual)

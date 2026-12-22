@@ -1166,6 +1166,10 @@ public:
 	/// and line width. Every pipeline the device binds takes all of them dynamic. A pipeline that holds one static
 	/// overwrites it when bound, and the next draw that wants the value the device last set draws with the pipeline's.
 	static void AddCachedDynamicState(Vulkan::GraphicsPipelineBuilder& gpb);
+	/// The vertex buffer of GSVertex and its fields, at locations 0 to 6 (tfx.glsl and tfx_runs.glsl).
+	static void AddVertexLayout(Vulkan::GraphicsPipelineBuilder& gpb);
+	/// The depth test and depth write a draw's selector asks for.
+	static void SetDepthTest(Vulkan::GraphicsPipelineBuilder& gpb, GSHWDrawConfig::DepthStencilSelector dss);
 	/// What a pipeline drawn in a pass with a feedback loop declared states about it: the colour loop (`rt_loop`), a
 	/// depth loop sampled in the pass (`depth_loop`), and rasterization order where the draw asks for it. Every pipeline
 	/// bound in such a pass takes it, whether its draw reads the target or not.
