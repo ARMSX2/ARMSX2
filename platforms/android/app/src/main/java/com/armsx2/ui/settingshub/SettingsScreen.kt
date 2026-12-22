@@ -249,7 +249,9 @@ fun SettingsScreen(
                     .padding(bottom = 8.dp),
             ) {
                 ArmsTopBar(
-                    title = str("hub.title"),
+                    // The game being edited, so its settings are not mistaken for everyone's.
+                    title = scopeSerial?.let { scopeGame?.title?.takeIf(String::isNotBlank) ?: it }
+                        ?: str("hub.title"),
                     leading = {
                         // Registered in the settings nav so a controller reaches it (up from the chips).
                         Box(Modifier.controllerFocusable("settings.action.back", CircleShape, onConfirm = onBack)) {
