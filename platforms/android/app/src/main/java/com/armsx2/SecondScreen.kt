@@ -1151,6 +1151,16 @@ object SecondScreen {
             // Intentionally nothing — the panel is not dismissable from the second screen.
         }
 
+        /** The system can refuse the window after [onStart] has run. Then nothing else calls [onStop]. */
+        override fun show() {
+            try {
+                super.show()
+            } catch (e: Exception) {
+                onStop()
+                throw e
+            }
+        }
+
         override fun onStart() {
             super.onStart()
             ticking = true
