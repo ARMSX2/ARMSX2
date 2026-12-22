@@ -480,6 +480,52 @@ void GSTextureVK::UpdateFromBuffer(VkCommandBuffer cmdbuf, int level, u32 x, u32
 		TransitionSubresourcesToLayout(cmdbuf, level, 1, Layout::TransferDst, old_layout);
 }
 
+void GSTextureVK::FinishUpload(const GSVector4i& r, int level, u32 upload_pitch, VkBuffer buffer, u32 buffer_offset)
+{
+	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
+	GL_PUSH("Texture upload {%d,%d} %dx%d Lvl:%d", r.x, r.y, r.width(), r.height(), level);
+
+	// first time the texture is used? don't leave it undefined
+	if (m_layout == Layout::Undefined)
+		TransitionToLayout(cmdbuf, Layout::TransferDst);
+
+	// if we're an rt and have been cleared, and the full rect isn't being uploaded, do the clear
+	if (IsRenderTarget())
+	{
+		if (!r.eq(GSVector4i(0, 0, m_size.x, m_size.y)))
+			CommitClear(cmdbuf);
+		else
+			m_state = State::Dirty;
+	}
+
+	const u32 width = r.width();
+	const u32 height = r.height();
+	const GSTexture::BlockInfo bi = GetBlockInfo(m_format);
+	const u32 buffer_height = ((height + bi.height - 1) / bi.height) * bi.height;
+	UpdateFromBuffer(cmdbuf, level, r.x, r.y, width, height, buffer_height,
+		CalcUploadRowLengthFromPitch(upload_pitch), buffer, buffer_offset);
+	TransitionToLayout(cmdbuf, Layout::ShaderReadOnly);
+
+	if (IsTexture())
+		m_needs_mipmaps_generated |= (level == 0);
+}
+
+/// Reserves `size` bytes in the upload ring. Where it has no room, the open command buffer is submitted first.
+static bool ReserveUploadMemory(u32 size)
+{
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	VKStreamBuffer& sbuffer = dev->GetTextureUploadBuffer();
+	if (sbuffer.ReserveMemory(size, dev->GetBufferCopyOffsetAlignment()))
+		return true;
+
+	if (!dev->IsPresenting())
+		dev->ExecuteCommandBuffer(false, "While waiting for %u bytes in texture upload buffer", size);
+	else
+		dev->ExecuteCommandBufferAndRestartPresent(false, "While waiting for %u bytes in texture upload buffer", size);
+
+	return sbuffer.ReserveMemory(size, dev->GetBufferCopyOffsetAlignment());
+}
+
 bool GSTextureVK::DoUpdate(const GSVector4i& r, const void* data, int pitch, int layer)
 {
 	if (layer >= m_mipmap_levels)
@@ -487,7 +533,6 @@ bool GSTextureVK::DoUpdate(const GSVector4i& r, const void* data, int pitch, int
 
 	g_perfmon.Put(GSPerfMon::TextureUploads, 1);
 
-	const u32 width = r.width();
 	const u32 height = r.height();
 	const u32 upload_pitch = Common::AlignUpPow2(pitch, GSDeviceVK::GetInstance()->GetBufferCopyRowPitchAlignment());
 	const u32 required_size = CalcUploadSize(height, upload_pitch);
@@ -505,59 +550,20 @@ bool GSTextureVK::DoUpdate(const GSVector4i& r, const void* data, int pitch, int
 	}
 	else
 	{
-		VKStreamBuffer& sbuffer = GSDeviceVK::GetInstance()->GetTextureUploadBuffer();
-		if (!sbuffer.ReserveMemory(required_size, GSDeviceVK::GetInstance()->GetBufferCopyOffsetAlignment()))
+		if (!ReserveUploadMemory(required_size))
 		{
-			GSDeviceVK* dev = GSDeviceVK::GetInstance();
-			if (!dev->IsPresenting())
-			{
-				dev->ExecuteCommandBuffer(
-					false, "While waiting for %u bytes in texture upload buffer", required_size);
-			}
-			else
-			{
-				dev->ExecuteCommandBufferAndRestartPresent(
-					false, "While waiting for %u bytes in texture upload buffer", required_size);
-			}
-
-			if (!sbuffer.ReserveMemory(required_size, GSDeviceVK::GetInstance()->GetBufferCopyOffsetAlignment()))
-			{
-				Console.Error("Failed to reserve texture upload memory (%u bytes).", required_size);
-				return false;
-			}
+			Console.Error("Failed to reserve texture upload memory (%u bytes).", required_size);
+			return false;
 		}
 
+		VKStreamBuffer& sbuffer = GSDeviceVK::GetInstance()->GetTextureUploadBuffer();
 		buffer = sbuffer.GetBuffer();
 		buffer_offset = sbuffer.GetCurrentOffset();
 		CopyTextureDataForUpload(sbuffer.GetCurrentHostPointer(), data, pitch, upload_pitch, height);
 		sbuffer.CommitMemory(required_size);
 	}
 
-	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
-	GL_PUSH("GSTextureVK::DoUpdate({%d,%d} %dx%d Lvl:%u", r.x, r.y, r.width(), r.height(), layer);
-
-	// first time the texture is used? don't leave it undefined
-	if (m_layout == Layout::Undefined)
-		TransitionToLayout(cmdbuf, Layout::TransferDst);
-
-	// if we're an rt and have been cleared, and the full rect isn't being uploaded, do the clear
-	if (IsRenderTarget())
-	{
-		if (!r.eq(GSVector4i(0, 0, m_size.x, m_size.y)))
-			CommitClear(cmdbuf);
-		else
-			m_state = State::Dirty;
-	}
-
-	const GSTexture::BlockInfo bi = GetBlockInfo(m_format);
-	const u32 buffer_height = ((height + bi.height - 1) / bi.height) * bi.height;
-	UpdateFromBuffer(cmdbuf, layer, r.x, r.y, width, height, buffer_height,
-		CalcUploadRowLengthFromPitch(upload_pitch), buffer, buffer_offset);
-	TransitionToLayout(cmdbuf, Layout::ShaderReadOnly);
-
-	if (IsTexture())
-		m_needs_mipmaps_generated |= (layer == 0);
-
+	FinishUpload(r, layer, upload_pitch, buffer, buffer_offset);
 	return true;
 }
 
@@ -579,23 +585,8 @@ bool GSTextureVK::DoMap(GSMap& m, const GSVector4i* r, int layer)
 	if (required_size >= (buffer.GetCurrentSize() / 2))
 		return false;
 
-	if (!buffer.ReserveMemory(required_size, GSDeviceVK::GetInstance()->GetBufferCopyOffsetAlignment()))
-	{
-		GSDeviceVK* dev = GSDeviceVK::GetInstance();
-		if (!dev->IsPresenting())
-		{
-			dev->ExecuteCommandBuffer(
-				false, "While waiting for %u bytes in texture upload buffer", required_size);
-		}
-		else
-		{
-			dev->ExecuteCommandBufferAndRestartPresent(
-				false, "While waiting for %u bytes in texture upload buffer", required_size);
-		}
-
-		if (!buffer.ReserveMemory(required_size, GSDeviceVK::GetInstance()->GetBufferCopyOffsetAlignment()))
-			pxFailRel("Failed to reserve texture upload memory");
-	}
+	if (!ReserveUploadMemory(required_size))
+		pxFailRel("Failed to reserve texture upload memory");
 
 	m.bits = static_cast<u8*>(buffer.GetCurrentHostPointer());
 	return true;
@@ -607,41 +598,14 @@ void GSTextureVK::Unmap()
 	pxAssert(m_map_level < m_mipmap_levels && !IsCompressedFormat());
 	g_perfmon.Put(GSPerfMon::TextureUploads, 1);
 
-	const u32 width = m_map_area.width();
-	const u32 height = m_map_area.height();
-	const u32 pitch =
-		Common::AlignUpPow2(CalcUploadPitch(width), GSDeviceVK::GetInstance()->GetBufferCopyRowPitchAlignment());
-	const u32 required_size = CalcUploadSize(height, pitch);
+	const u32 pitch = Common::AlignUpPow2(
+		CalcUploadPitch(m_map_area.width()), GSDeviceVK::GetInstance()->GetBufferCopyRowPitchAlignment());
+	const u32 required_size = CalcUploadSize(m_map_area.height(), pitch);
 	VKStreamBuffer& buffer = GSDeviceVK::GetInstance()->GetTextureUploadBuffer();
 	const u32 buffer_offset = buffer.GetCurrentOffset();
 	buffer.CommitMemory(required_size);
 
-	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
-	GL_PUSH("GSTextureVK::DoUpdate({%d,%d} %dx%d Lvl:%u", m_map_area.x, m_map_area.y, m_map_area.width(),
-		m_map_area.height(), m_map_level);
-
-	// first time the texture is used? don't leave it undefined
-	if (m_layout == Layout::Undefined)
-		TransitionToLayout(cmdbuf, Layout::TransferDst);
-
-	// if we're an rt and have been cleared, and the full rect isn't being uploaded, do the clear
-	if (IsRenderTarget())
-	{
-		if (!m_map_area.eq(GSVector4i(0, 0, m_size.x, m_size.y)))
-			CommitClear(cmdbuf);
-		else
-			m_state = State::Dirty;
-	}
-
-	const GSTexture::BlockInfo bi = GetBlockInfo(m_format);
-	const u32 buffer_height = ((height + bi.height - 1) / bi.height) * bi.height;
-	UpdateFromBuffer(cmdbuf, m_map_level, m_map_area.x, m_map_area.y, width, height,
-		buffer_height, CalcUploadRowLengthFromPitch(pitch), buffer.GetBuffer(),
-		buffer_offset);
-	TransitionToLayout(cmdbuf, Layout::ShaderReadOnly);
-
-	if (IsTexture())
-		m_needs_mipmaps_generated |= (m_map_level == 0);
+	FinishUpload(m_map_area, m_map_level, pitch, buffer.GetBuffer(), buffer_offset);
 }
 
 void GSTextureVK::GenerateMipmap()

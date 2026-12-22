@@ -117,6 +117,8 @@ private:
 	VkBuffer AllocateUploadStagingBuffer(const void* data, u32 pitch, u32 upload_pitch, u32 height) const;
 	void UpdateFromBuffer(VkCommandBuffer cmdbuf, int level, u32 x, u32 y, u32 width, u32 height, u32 buffer_height,
 		u32 row_length, VkBuffer buffer, u32 buffer_offset);
+	/// Copies a rectangle written at `buffer_offset` of `buffer` into the texture and leaves it ready to sample.
+	void FinishUpload(const GSVector4i& r, int level, u32 upload_pitch, VkBuffer buffer, u32 buffer_offset);
 
 	VkImage m_image = VK_NULL_HANDLE;
 	VmaAllocation m_allocation = VK_NULL_HANDLE;
