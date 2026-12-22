@@ -1,0 +1,339 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.util.SparseArray
+
+/**
+ * How one game's gauges look. A game with a panel is a reader and a texture recipe in pcsx2/GamePanels and one of these.
+ *
+ * The drawing is laid out for [GamePanelFit.WIDTH] by [GamePanelFit.HEIGHT] units and has to look finished without any
+ * of its pictures, because a game has them in memory only in some scenes. Captions of the instruments stay in English, as
+ * in the US versions of the games they belong to; what ARMSX2 itself says goes through I18n.
+ */
+internal abstract class GameGauges {
+    /** How many squares the game's street map has in a row, and so has the picture with the icons of its radar. */
+    open val mapColumns: Int get() = 1
+
+    /** Changes a texture's colours as it arrives, for instance a font that keeps its shape in one colour. */
+    open fun recolour(name: String, pixels: IntArray) {}
+
+    /**
+     * Makes the pictures [draw] uses out of the [textures] found so far. This and [recolour] run on the loading thread
+     * and must not touch what [draw] and [sample] keep.
+     */
+    open fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = textures
+
+    /** Takes note of a new reading. Returns true when that changes the drawing beyond the reading's own values. */
+    open fun sample(v: GamePanelFrame, now: Long): Boolean = false
+
+    /** Forgets earlier readings: another scene was loaded, or there has been nothing to read for a while. */
+    open fun reset() {}
+
+    /** The colours of the panel's bar while these gauges are up. */
+    abstract val bar: BarColours
+
+    /**
+     * Covers the visible area, before [draw] and without any reading. The bar above the page shows the part of it that
+     * would come next there, so it goes by the visible area and by places in the drawing, not by its edges.
+     */
+    abstract fun Pen.ground()
+
+    abstract fun Pen.draw(v: GamePanelFrame)
+
+    /** A tap at a place in the drawing, or a hold. Returns whether it changed anything. */
+    open fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean = false
+}
+
+/** What stands on [GameGauges.ground] in the panel's bar. */
+internal class BarColours(
+    /** The page switch's fill, and the ground's own colour where it is closest to the text's. */
+    val ground: Int,
+    val text: Int,
+    /** The page switch's outline and text. */
+    val accent: Int,
+)
+
+internal fun gaugesFor(game: PanelGame): GameGauges? = when (game) {
+    PanelGame.None -> null
+    PanelGame.LibertyCity, PanelGame.ViceCity, PanelGame.SanAndreas, PanelGame.SanAndreas3,
+    PanelGame.LibertyStories -> CityGauges(game)
+    PanelGame.GodOfWar2 -> GodOfWarGauges()
+    PanelGame.SnakeEater -> SnakeEaterGauges()
+    PanelGame.ArmoredCore3 -> ArmoredCoreGauges()
+    PanelGame.Katamari -> KatamariGauges()
+    PanelGame.Burnout3 -> BurnoutGauges()
+}
+
+/** The last half minute of one value. */
+internal class History {
+    val values = IntArray(120)
+    var size = 0
+        private set
+    private var last = 0L
+
+    /** Returns whether the value was due, which is every quarter of a second. */
+    fun add(value: Int, now: Long): Boolean {
+        if (now - last < 250) return false
+        if (size == values.size) values.copyInto(values, 0, 1) else size++
+        values[size - 1] = value
+        last = now
+        return true
+    }
+
+    fun clear() {
+        size = 0
+    }
+}
+
+/** A game's pictures by name, and the paint they are drawn with. */
+internal class Pictures(private val images: Map<String, Bitmap>) {
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val tints = SparseArray<PorterDuffColorFilter>()
+    private val source = Rect()
+    private val target = RectF()
+    private val matrix = Matrix()
+    private val map = images["map"]
+    private val streets = map?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+    private val spacings = HashMap<Sheet, Spacing>()
+    private val icons = HashMap<Int, Boolean>()
+
+    private fun spacing(sheet: Sheet, image: Bitmap): Spacing = spacings.getOrPut(sheet) {
+        val pixels = IntArray(if (sheet.shaped) image.width * image.height else 0)
+        if (sheet.shaped) image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+        Spacing(sheet, pixels, image.width)
+    }
+
+    private fun tint(color: Int) {
+        paint.colorFilter = if (color == 0) null else tints[color]
+            ?: PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN).also { tints.put(color, it) }
+    }
+
+    /** Draws a whole picture, in one [color] or in its own with 0. False when the picture is not there. */
+    fun draw(canvas: Canvas, name: String, x: Float, y: Float, w: Float, h: Float, color: Int = 0): Boolean {
+        val image = images[name] ?: return false
+        target.set(x, y, x + w, y + h)
+        tint(color)
+        canvas.drawBitmap(image, null, target, paint)
+        return true
+    }
+
+    /** Draws one icon of the game's radar, by its number, from a picture with [columns] in a row. False when there is none. */
+    fun icon(canvas: Canvas, number: Int, columns: Int, x: Float, y: Float, size: Float): Boolean {
+        val image = images["marks"] ?: return false
+        val side = image.width / columns
+        val left = number % columns * side
+        val top = number / columns * side
+        val there = icons.getOrPut(number) {
+            val pixels = IntArray(side * side)
+            if (top + side <= image.height) image.getPixels(pixels, 0, side, left, top, side, side)
+            pixels.any { it ushr 24 >= 128 }
+        }
+        if (!there) return false
+        source.set(left, top, left + side, top + side)
+        target.set(x, y, x + size, y + size)
+        tint(0)
+        canvas.drawBitmap(image, source, target, paint)
+        return true
+    }
+
+    /** How wide [text] is in the [sheet]'s own pixels, or 0 without the sheet. */
+    fun width(sheet: Sheet, text: String): Int = images[sheet.name]?.let { spacing(sheet, it).width(text) } ?: 0
+
+    /**
+     * Writes [text] from a [sheet], whose cells become [cell] by [height]. False, with nothing drawn, when the sheet is
+     * missing or lacks a character.
+     */
+    fun text(canvas: Canvas, sheet: Sheet, text: String, x: Float, y: Float, cell: Float, height: Float, color: Int): Boolean {
+        val image = images[sheet.name] ?: return false
+        if (text.any { it != ' ' && sheet.characters.indexOf(it) < 0 }) return false
+        tint(color)
+        val spacing = spacing(sheet, image)
+        val scale = cell / sheet.width
+        var at = 0
+        for (ch in text) {
+            val index = sheet.characters.indexOf(ch)
+            if (index >= 0 && spacing.until[index] > spacing.from[index]) {
+                val left = index % sheet.columns * sheet.width
+                val top = index / sheet.columns * sheet.rowHeight + sheet.top
+                val from = spacing.from[index]
+                val until = spacing.until[index]
+                source.set(left + from, top, left + until, top + sheet.height)
+                target.set(x + at * scale, y, x + (at + until - from) * scale, y + height)
+                canvas.drawBitmap(image, source, target, paint)
+            }
+            at += spacing.advance(index)
+        }
+        return true
+    }
+
+    /** Fills a circle with the street map around a position in decimetres. [k] is the drawing's units to a decimetre. */
+    fun streets(canvas: Canvas, x: Float, y: Float, radius: Float, east: Int, north: Int, k: Float): Boolean {
+        val tile = map ?: return false
+        val shader = streets ?: return false
+        // North is up, the world's origin is in the middle, and 128 pixels are 500 metres.
+        val scale = k * 5000 / 128
+        matrix.setScale(scale, scale)
+        matrix.postTranslate(x - east * k - tile.width * scale / 2, y + north * k - tile.height * scale / 2)
+        shader.setLocalMatrix(matrix)
+        tint(0)
+        paint.shader = shader
+        canvas.drawCircle(x, y, radius, paint)
+        paint.shader = null
+        return true
+    }
+}
+
+/**
+ * A picture of characters in rows: their order, the size of their cells, and where the first row starts. A [shaped] one
+ * sets each character by the width of its own shape, [gap] apart, and the others cell by cell. All in pixels.
+ */
+internal class Sheet(
+    val name: String, val characters: String, val columns: Int, val width: Int, val height: Int,
+    val rowHeight: Int = height, val top: Int = 0, val shaped: Boolean = false, val gap: Int = 0, val space: Int = width,
+)
+
+/**
+ * The columns of its cell each character of a [sheet] is drawn from, and so how much room it takes. The digits share
+ * theirs, so that a number stays in place while it changes.
+ */
+internal class Spacing(private val sheet: Sheet, pixels: IntArray, imageWidth: Int) {
+    val from = IntArray(sheet.characters.length)
+    val until = IntArray(sheet.characters.length) { sheet.width }
+
+    init {
+        if (sheet.shaped) {
+            for (i in from.indices) {
+                val left = i % sheet.columns * sheet.width
+                val top = i / sheet.columns * sheet.rowHeight + sheet.top
+                val inked = (0 until sheet.width).filter { x ->
+                    (top until top + sheet.height).any { y -> pixels[y * imageWidth + left + x] ushr 24 != 0 }
+                }
+                from[i] = inked.firstOrNull() ?: 0
+                until[i] = (inked.lastOrNull() ?: -1) + 1
+            }
+            val digits = from.indices.filter { sheet.characters[it].isDigit() && until[it] > 0 }
+            if (digits.isNotEmpty()) {
+                val first = digits.minOf { from[it] }
+                val last = digits.maxOf { until[it] }
+                for (i in digits) {
+                    from[i] = first
+                    until[i] = last
+                }
+            }
+        }
+    }
+
+    /** From the start of a character to the start of the next. One without a shape is a space. */
+    fun advance(index: Int): Int =
+        if (index < 0 || until[index] == 0) sheet.space else until[index] - from[index] + sheet.gap
+
+    fun width(text: String): Int = text.sumOf { advance(sheet.characters.indexOf(it)) } - sheet.gap
+}
+
+/** The shapes and lettering the gauges are drawn with, in the drawing's units. */
+internal class Pen {
+    lateinit var canvas: Canvas
+    lateinit var pictures: Pictures
+
+    /** The visible area, which is not the drawing's: a ground covers all of it. */
+    var left = 0f
+    var top = 0f
+    var right = 0f
+    var bottom = 0f
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val path = Path()
+    private val heavy = Typeface.create("sans-serif", Typeface.BOLD)
+    private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+    fun fill(color: Int) {
+        paint.style = Paint.Style.FILL
+        paint.color = color
+        paint.strokeCap = Paint.Cap.ROUND
+    }
+
+    fun stroke(color: Int, width: Float) {
+        fill(color)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = width
+    }
+
+    /** Text on the baseline [y], smaller where it would be wider than [width]. */
+    fun label(
+        s: String, x: Float, y: Float, size: Float, color: Int = INK, align: Paint.Align = Paint.Align.LEFT, bold: Boolean = false,
+        width: Float = Float.MAX_VALUE, font: Typeface = if (bold) heavy else medium,
+    ) {
+        fill(color)
+        paint.typeface = font
+        paint.textAlign = align
+        paint.textSize = size
+        val natural = paint.measureText(s)
+        if (natural > width) paint.textSize = size * width / natural
+        canvas.drawText(s, x, y, paint)
+    }
+
+    fun box(x: Float, y: Float, w: Float, h: Float, color: Int = SLATE, corner: Float = 24f) {
+        fill(color)
+        canvas.drawRoundRect(x, y, x + w, y + h, corner, corner, paint)
+    }
+
+    fun line(x: Float, y: Float, x2: Float, y2: Float, color: Int, width: Float = 2f) {
+        fill(color)
+        paint.strokeWidth = width
+        canvas.drawLine(x, y, x2, y2, paint)
+    }
+
+    fun disc(x: Float, y: Float, radius: Float, color: Int) {
+        fill(color)
+        canvas.drawCircle(x, y, radius, paint)
+    }
+
+    fun picture(name: String, x: Float, y: Float, w: Float, h: Float, color: Int = 0): Boolean =
+        pictures.draw(canvas, name, x, y, w, h, color)
+
+    /** A curve of the last half minute, from 0 to [full], with its newest end at the right edge. */
+    fun graph(history: History, x: Float, y: Float, w: Float, h: Float, full: Int, color: Int) {
+        for (i in 0..4) line(x, y + h * i / 4, x + w, y + h * i / 4, 0x42b8c9dd)
+        curve(history, x, y, w, h, 0, full, color)
+    }
+
+    fun curve(history: History, x: Float, y: Float, w: Float, h: Float, low: Int, high: Int, color: Int) {
+        if (history.size == 0) return
+        path.rewind()
+        var py = y
+        for (i in 0 until history.size) {
+            val px = x + w - w * (history.size - 1 - i) / (history.values.size - 1)
+            py = y + h - h * (history.values[i].coerceIn(low, high) - low) / (high - low)
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        stroke(color, 5f)
+        canvas.drawPath(path, paint)
+        disc(x + w, py, 8f, color)
+    }
+
+    companion object {
+        val RIGHT = Paint.Align.RIGHT
+        val CENTER = Paint.Align.CENTER
+        const val INK = 0xfff4f6f9.toInt()
+        const val DIM = 0xffa5b3c5.toInt()
+        const val SLATE = 0xff162230.toInt()
+        const val RULE = 0xff304154.toInt()
+        const val ORANGE = 0xffff9d69.toInt()
+        const val BLACK = 0xff060508.toInt()
+        const val GOLD = 0xffedcb88.toInt()
+    }
+}

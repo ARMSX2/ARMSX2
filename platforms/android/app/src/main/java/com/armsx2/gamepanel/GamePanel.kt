@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.armsx2.EmuState
+import com.armsx2.runtime.MainActivityRuntime
+
+/**
+ * The gauges of the running game: its last reading, what the drawing remembers from earlier ones, and its pictures.
+ * Apart from the panel's window, which is built again at every change of theme or layout and finds all of it here.
+ * Used on the UI thread only.
+ */
+internal object GamePanel {
+    private const val PREF_PAGE = "secondScreen.page"
+    private const val PREF_MILES = "secondScreen.miles"
+
+    private val main = Handler(Looper.getMainLooper())
+
+    var chosen = GamePanelPage.Gauges
+        private set
+    var miles = false
+        private set
+    var paused = false
+        private set
+
+    var gauges: GameGauges? = null
+        private set
+    var frame = GamePanelFrame()
+        private set
+    var pictures = Pictures(emptyMap())
+        private set
+
+    private var next = GamePanelFrame()
+    private var game = 0
+    private var generation = 0
+    private var lastReading = GamePanelRules.NEVER
+    private var lastSeen = GamePanelRules.NEVER
+
+    /** Goes up with every change of the drawing. Each view compares it with the one it has drawn. */
+    var revision = 0
+        private set
+
+    /** The textures the pictures are made from, kept until the set is complete. */
+    private var textures: Map<String, Bitmap> = emptyMap()
+    private val search = PictureSearch()
+
+    /** Stands for the pictures being loaded, so that a load for an earlier scene is told apart; null when there is none. */
+    private var loading: Any? = null
+
+    fun loadPreferences() {
+        val prefs = MainActivityRuntime.prefs
+        chosen = if (prefs.getString(PREF_PAGE, null) == GamePanelPage.Buttons.name) GamePanelPage.Buttons else GamePanelPage.Gauges
+        // The phone's own country, not the language ARMSX2 is set to.
+        val country = Resources.getSystem().configuration.locales.get(0)?.country.orEmpty()
+        miles = prefs.getBoolean(PREF_MILES, GamePanelRules.usesMiles(country))
+    }
+
+    fun choose(page: GamePanelPage) {
+        chosen = page
+        runCatching { MainActivityRuntime.prefs.edit().putString(PREF_PAGE, page.name).apply() }
+    }
+
+    fun toggleMiles() {
+        miles = !miles
+        revision++
+        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_MILES, miles).apply() }
+    }
+
+    fun page(): GamePanelPage = GamePanelRules.page(chosen, lastReading, SystemClock.uptimeMillis())
+    fun switch(): GamePanelSwitch = GamePanelRules.switch(chosen, lastReading, lastSeen, SystemClock.uptimeMillis())
+
+    /** Takes the next reading. */
+    fun poll() {
+        val state = MainActivityRuntime.eState.value
+        if ((state != EmuState.RUNNING && state != EmuState.PAUSED) || !MainActivityRuntime.nativeReady.value) {
+            if (gauges != null || lastSeen != GamePanelRules.NEVER) forget()
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        paused = state == EmuState.PAUSED
+
+        GamePanelNative.read(next.values)
+        if (next[Field.Id] != 0) lastSeen = now
+        if (next[Field.Valid] == 0) {
+            // Short gaps keep the last reading on the screen. After a long one the trail and the graphs start over.
+            if (!GamePanelRules.recent(lastReading, now)) gauges?.reset()
+            return
+        }
+        // After a menu, a loading screen or a film there can be textures that were not there before.
+        if (!GamePanelRules.recent(lastReading, now)) search.again()
+        lastReading = now
+        if (next[Field.Id] != game || next[Field.Generation] != generation) start(next[Field.Id], next[Field.Generation])
+        if (!next.values.contentEquals(frame.values)) revision++
+        frame = next.also { next = frame }
+        if (!paused && gauges?.sample(frame, now) == true) revision++
+        if (chosen == GamePanelPage.Gauges) loadPictures(now)
+    }
+
+    /** Drops everything of the game's, pictures included. */
+    fun forget() {
+        start(0, 0)
+        gauges = null
+        lastReading = GamePanelRules.NEVER
+        lastSeen = GamePanelRules.NEVER
+        paused = false
+    }
+
+    /**
+     * Another game, or another moment of the same one after a state load. Then the pictures stay, since their checksums
+     * say they are the same ones, and only what is missing is worth another look.
+     */
+    private fun start(id: Int, newGeneration: Int) {
+        if (id != game) {
+            gauges = gaugesFor(PanelGame.entries.getOrElse(id) { PanelGame.None })
+            pictures = Pictures(emptyMap())
+            textures = emptyMap()
+            search.startOver()
+        } else {
+            gauges?.reset()
+            search.again()
+        }
+        game = id
+        generation = newGeneration
+        // A load still running for the earlier moment stops by itself, perhaps half way through a map, and is dropped.
+        loading = null
+        revision++
+    }
+
+    private fun loadPictures(now: Long) {
+        val drawing = gauges ?: return
+        if (loading != null) return
+        val wanted = search.due(now)
+        if (wanted == 0) return
+        val ticket = Any()
+        loading = ticket
+        search.begin()
+        val id = game
+        val epoch = generation
+        val before = textures
+        Thread({
+            var left = wanted
+            var all = before
+            var made: Pictures? = null
+            try {
+                val receiver = PictureReceiver(drawing)
+                left = GamePanelNative.load(id, epoch, wanted, receiver)
+                if (receiver.textures.isNotEmpty()) {
+                    all = before + receiver.textures
+                    made = Pictures(drawing.pictures(all))
+                }
+            } catch (e: Throwable) {
+                // Out of memory included: the panel draws plain shapes without its pictures.
+                android.util.Log.w("ARMSX2", "second screen: pictures failed to load", e)
+            }
+            main.post {
+                if (loading === ticket) {
+                    loading = null
+                    search.end(wanted, left, SystemClock.uptimeMillis())
+                    textures = if (search.complete) emptyMap() else all
+                    made?.let {
+                        pictures = it
+                        revision++
+                    }
+                }
+            }
+        }, "GamePanelPictures").start()
+    }
+}

@@ -1,0 +1,154 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import kotlin.math.hypot
+import kotlin.math.min
+
+/** The second-screen panel's two pages. */
+internal enum class GamePanelPage { Gauges, Buttons }
+
+/** What the panel's bar offers beside the clock. */
+internal enum class GamePanelSwitch {
+    /** The game has no gauges. */
+    Hidden,
+    ToButtons,
+    ToGauges,
+
+    /** The player wants the gauges and the game is not showing any yet. */
+    Waiting,
+}
+
+/** The panel's decisions, apart from Android so that they can be tested. Times are in milliseconds. */
+internal object GamePanelRules {
+    /** Gauges stay up this long without a valid reading, which bridges a short scene change or a state load. */
+    const val HOLD_MS = 3000L
+
+    /** The time of something that has not happened. */
+    const val NEVER = Long.MIN_VALUE
+
+    /** The buttons show whenever there is nothing to read, whatever was chosen. */
+    fun page(chosen: GamePanelPage, lastReading: Long, now: Long): GamePanelPage =
+        if (chosen == GamePanelPage.Gauges && recent(lastReading, now)) GamePanelPage.Gauges else GamePanelPage.Buttons
+
+    /** [lastSeen] is when a game with gauges was last known to run, with or without a valid reading. */
+    fun switch(chosen: GamePanelPage, lastReading: Long, lastSeen: Long, now: Long): GamePanelSwitch = when {
+        page(chosen, lastReading, now) == GamePanelPage.Gauges -> GamePanelSwitch.ToButtons
+        !recent(lastSeen, now) -> GamePanelSwitch.Hidden
+        chosen == GamePanelPage.Buttons -> GamePanelSwitch.ToGauges
+        else -> GamePanelSwitch.Waiting
+    }
+
+    fun recent(at: Long, now: Long): Boolean = at != NEVER && now - at <= HOLD_MS
+
+    /** Whether road speed is in miles in a country (ISO 3166 code): the first choice of unit. */
+    fun usesMiles(country: String): Boolean = country.uppercase(java.util.Locale.ROOT) in MILES
+
+    private val MILES = setOf(
+        "US", "GB", "LR", "AG", "AI", "AS", "BS", "BZ", "DM", "FK", "FM", "GD", "GG", "GU", "IM", "JE", "KN", "KY", "LC",
+        "MH", "MP", "MS", "PR", "PW", "SH", "TC", "VC", "VG", "VI", "WS",
+    )
+}
+
+/**
+ * Which parts of a game's pictures are missing, and when to ask for them: at once, then 2, 4, 8, 16 and three times 30
+ * seconds after the last attempt. A game has some of them in memory only in some scenes, and each attempt can make the
+ * graphics thread wait.
+ */
+internal class PictureSearch {
+    private var missing = 0
+    private var attempts = 0
+    private var lastAttempt = 0L
+
+    val complete: Boolean get() = missing == 0
+
+    /** For another set of pictures. */
+    fun startOver() {
+        missing = -1
+        attempts = 0
+    }
+
+    /** Asks for what is missing as often once more, because the game is somewhere else now. */
+    fun again() {
+        missing = wanted()
+        attempts = 0
+    }
+
+    /** The parts to ask for now, or 0. */
+    fun due(now: Long): Int = when (attempts) {
+        0 -> wanted()
+        in 1..4 -> if (now - lastAttempt >= 1000L shl attempts) wanted() else 0
+        in 5..7 -> if (now - lastAttempt >= 30_000L) wanted() else 0
+        else -> 0
+    }
+
+    fun begin() {
+        attempts++
+    }
+
+    /** An attempt has ended with some of the parts it [asked] for [left]. */
+    fun end(asked: Int, left: Int, now: Long) {
+        missing = (missing and asked.inv()) or left
+        lastAttempt = now
+    }
+
+    /** A disc that did not match will not match later, so it gets three attempts. */
+    private fun wanted(): Int = if (attempts < 3) missing else missing and GamePanelNative.DISC_PART.inv()
+}
+
+/** A finger that went down at a place in a view. It is a tap or a hold until it moves more than the [slop]. */
+internal class Touch(private val downX: Float, private val downY: Float, private val slop: Int) {
+    private var still = true
+
+    /** Takes note of where the finger is now. Returns whether it has stayed in place so far. */
+    fun at(x: Float, y: Float): Boolean {
+        if (hypot(x - downX, y - downY) > slop) still = false
+        return still
+    }
+}
+
+/** What of a text there is room for in the panel's bar, and how much smaller than usual. */
+internal data class BarText(val text: String, val scale: Float) {
+    companion object {
+        /** Stands between two parts of a text that make sense without each other. */
+        const val GAP = "   "
+
+        private val SCALES = listOf(1f, .95f, .9f, .85f, .8f, .75f)
+
+        /** Makes a text smaller first, then leaves out its last parts, then cuts it. [width] measures a text at a scale. */
+        fun fit(text: String, room: Float, width: (String, Float) -> Float): BarText {
+            for (scale in SCALES) if (width(text, scale) <= room) return BarText(text, scale)
+            if (GAP in text) return fit(text.substringBeforeLast(GAP), room, width)
+            for (length in text.length - 1 downTo 3) {
+                val cut = text.take(length).trimEnd() + "…"
+                if (width(cut, SCALES.last()) <= room) return BarText(cut, SCALES.last())
+            }
+            return BarText("", 1f)
+        }
+    }
+}
+
+/**
+ * Fits the drawing, laid out for [WIDTH] by [HEIGHT], into a view: one scale for both directions, centred. The rest of
+ * the view belongs to the background, so the visible area is given in the drawing's own units too.
+ */
+internal class GamePanelFit(viewWidth: Int, viewHeight: Int) {
+    val scale: Float = min(viewWidth / WIDTH, viewHeight / HEIGHT)
+    val offsetX: Float = (viewWidth - WIDTH * scale) / 2
+    val offsetY: Float = (viewHeight - HEIGHT * scale) / 2
+
+    val left: Float get() = x(0f)
+    val top: Float get() = y(0f)
+    val right: Float get() = WIDTH - left
+    val bottom: Float get() = HEIGHT - top
+
+    /** A position in the view, in the drawing's units. */
+    fun x(viewX: Float): Float = if (scale > 0) (viewX - offsetX) / scale else 0f
+    fun y(viewY: Float): Float = if (scale > 0) (viewY - offsetY) / scale else 0f
+
+    companion object {
+        const val WIDTH = 1280f
+        const val HEIGHT = 800f
+    }
+}

@@ -1,0 +1,114 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+import java.io.File
+
+class GamePanelFrameTest {
+    /** The emulator's header, found from the module's directory. */
+    private val header: String = run {
+        var dir: File? = File("").absoluteFile
+        while (dir != null && !File(dir, HEADER).isFile) dir = dir.parentFile
+        assertNotNull("$HEADER not found above ${File("").absolutePath}", dir)
+        File(dir, HEADER).readText()
+    }
+
+    private fun namesOf(declaration: String): List<String> {
+        val body = header.substringAfter(declaration).substringAfter('{').substringBefore('}')
+        return body.lines().map { it.substringBefore("//").trim().trimEnd(',') }.filter { it.isNotEmpty() }
+    }
+
+    // A frame crosses from C++ as bare numbers, so both sides have to agree on their order.
+    @Test fun gamesAndFieldsAreInTheEmulatorsOrder() {
+        assertEquals(namesOf("enum class Game"), PanelGame.entries.map { it.name })
+        assertEquals(namesOf("enum Field"), Field.entries.map { it.name })
+        assertEquals("${GamePanelFrame.POINT_COUNT}", header.substringAfter("POINT_COUNT = ").substringBefore(';'))
+        fun value(name: String) = Integer.decode(header.substringAfter("$name = ").substringBefore(';').substringBefore(','))
+        assertEquals(Marker.SIZE, value("MARKER_SIZE"))
+        assertEquals(Marker.NEAR, value("MARKER_NEAR"))
+        assertEquals(Marker.PLAIN, value("MARKER_PLAIN"))
+        assertEquals(namesOf("enum class MarkerForm"), MarkerForm.entries.map { it.name })
+        assertEquals(namesOf("enum class Mount"), Mount.entries.map { it.name })
+        assertEquals("${Weapon.SIZE}", header.substringAfter("WEAPON_SIZE = ").substringBefore(';'))
+    }
+
+    @Test fun pointsAreTwoSignedHalves() {
+        val frame = GamePanelFrame()
+        frame.values[Field.Points.ordinal + 1] = (-100 shl 16) or (200 and 0xffff)
+        frame.values[Field.Points.ordinal + 2] = (32767 shl 16) or (-32768 and 0xffff)
+        assertEquals(-100, frame.pointX(1))
+        assertEquals(200, frame.pointY(1))
+        assertEquals(32767, frame.pointX(2))
+        assertEquals(-32768, frame.pointY(2))
+    }
+
+    @Test fun aWeaponIsReadBackFromItsValues() {
+        val frame = GamePanelFrame()
+        frame.values[Field.Weapons.ordinal] = 2
+        frame.values[Field.Selected.ordinal] = 1
+        val second = Field.Points.ordinal + Weapon.SIZE
+        frame.values[second] = (40000 shl 16) or 50000
+        frame.values[second + 1] = Mount.RightBack.ordinal
+        "TEST LAUNCHER   ".forEachIndexed { i, ch ->
+            frame.values[second + 2 + i / 4] = frame.values[second + 2 + i / 4] or (ch.code shl i % 4 * 8)
+        }
+        val weapon = Weapon(frame, 1)
+        assertEquals(40000, weapon.left)
+        assertEquals(50000, weapon.most)
+        assertEquals(Mount.RightBack, weapon.mount)
+        assertEquals("TEST LAUNCHER", weapon.kind)
+        assertEquals(true, weapon.inHand)
+        assertEquals(false, Weapon(frame, 0).inHand)
+    }
+
+    @Test fun aMarkerIsReadBackFromItsValues() {
+        val frame = GamePanelFrame()
+        val second = Field.Points.ordinal + Marker.SIZE
+        frame.values[second] = (-24310 shl 16) or (-17363 and 0xffff)
+        frame.values[second + 1] = 0xe2c06300.toInt() or 0x80 or 15
+        val marker = Marker(frame, 1)
+        assertEquals(-24310, marker.east)
+        assertEquals(-17363, marker.north)
+        assertEquals(0xffe2c063.toInt(), marker.color)
+        assertEquals(true, marker.near)
+        assertEquals(15, marker.icon)
+        assertEquals(true, marker.hasIcon)
+        frame.values[second + 1] = 63
+        assertEquals(false, Marker(frame, 1).near)
+        assertEquals(63, Marker(frame, 1).icon)
+        assertEquals(true, Marker(frame, 1).hasIcon)
+        for (form in MarkerForm.entries) {
+            for (size in listOf(0, 1, 3, 15)) {
+                frame.values[second + 1] = 0x36682c00 or Marker.PLAIN or (size shl 2) or form.ordinal
+                val plain = Marker(frame, 1)
+                assertEquals("$form $size", listOf(false, false, size, form, 0xff36682c.toInt()),
+                    listOf(plain.hasIcon, plain.near, plain.size, plain.form, plain.color))
+            }
+        }
+        frame.values[second + 1] = frame.values[second + 1] or Marker.NEAR
+        assertEquals(true, Marker(frame, 1).near)
+        assertEquals(15, Marker(frame, 1).size)
+    }
+
+    @Test fun historyTakesAValueEveryQuarterSecondAndKeepsHalfAMinute() {
+        val history = History()
+        assertEquals(true, history.add(1, 1000))
+        assertEquals(false, history.add(2, 1249))
+        assertEquals(true, history.add(3, 1250))
+        assertEquals(listOf(1, 3), history.values.take(history.size))
+        for (i in 1..200) history.add(i, 1250L + i * 250)
+        assertEquals(120, history.size)
+        assertEquals(81, history.values.first())
+        assertEquals(200, history.values.last())
+        history.clear()
+        assertEquals(0, history.size)
+    }
+
+    private companion object {
+        const val HEADER = "pcsx2/GamePanels/GamePanels.h"
+    }
+}

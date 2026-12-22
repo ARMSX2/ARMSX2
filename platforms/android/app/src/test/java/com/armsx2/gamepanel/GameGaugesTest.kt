@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+
+class GameGaugesTest {
+    // ---- The panel's bar ----
+
+    /** The contrast ratio of two opaque colours, from 1 to 21, as WCAG 2 defines it. */
+    private fun contrast(a: Int, b: Int): Double {
+        fun light(color: Int): Double {
+            fun part(shift: Int): Double {
+                val c = ((color ushr shift) and 255) / 255.0
+                return if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+            }
+            return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+        }
+        return (max(light(a), light(b)) + 0.05) / (min(light(a), light(b)) + 0.05)
+    }
+
+    @Test fun theBarIsEasyToReadInEveryGamesColours() {
+        assertEquals(21.0, contrast(0xff000000.toInt(), 0xffffffff.toInt()), 0.01)
+        for (game in PanelGame.entries - PanelGame.None) {
+            val bar = gaugesFor(game)!!.bar
+            for (color in intArrayOf(bar.ground, bar.text, bar.accent)) assertEquals("$game is opaque", 255, color ushr 24)
+            assertTrue("$game text ${contrast(bar.ground, bar.text)}", contrast(bar.ground, bar.text) >= 4.5)
+            assertTrue("$game switch ${contrast(bar.ground, bar.accent)}", contrast(bar.ground, bar.accent) >= 4.5)
+        }
+    }
+
+    // ---- Lettering ----
+
+    /** One row of cells 8 wide and 2 high. Each string has the inked columns of its character. */
+    private fun spacing(characters: String, vararg cells: String, shaped: Boolean = true): Spacing {
+        val width = cells.size * 8
+        val pixels = IntArray(width * 2)
+        cells.forEachIndexed { i, cell ->
+            cell.forEachIndexed { x, c -> if (c == '#') pixels[(x and 1) * width + i * 8 + x] = 0x01ffffff }
+        }
+        return Spacing(Sheet("sheet", characters, cells.size, 8, 2, shaped = shaped, gap = 1, space = 3), pixels, width)
+    }
+
+    @Test fun aLetterTakesTheRoomOfItsShape() {
+        val spacing = spacing("IM ", " ##", " ######", "")
+        assertEquals(listOf(1, 1), spacing.from.take(2))
+        assertEquals(listOf(3, 7), spacing.until.take(2))
+        assertEquals(2 + 1 + 6 + 1 + 2, spacing.width("IMI"))
+        assertEquals(2 + 1 + 3 + 2, spacing.width("I I"))
+    }
+
+    @Test fun aNumberKeepsItsWidthWhileItChanges() {
+        val spacing = spacing("0123", " #####", "  ##", " ######", "  ####")
+        assertEquals(spacing.width("000"), spacing.width("111"))
+        assertEquals(spacing.width("123"), spacing.width("320"))
+        assertEquals(6, spacing.width("1"))
+    }
+
+    @Test fun aSheetWithoutShapesIsSetCellByCell() {
+        val sheet = Sheet("sheet", "AI", 2, 8, 2)
+        val spacing = Spacing(sheet, IntArray(0), 0)
+        assertEquals(24, spacing.width("A I"))
+        assertEquals(listOf(0, 0), spacing.from.toList())
+        assertEquals(listOf(8, 8), spacing.until.toList())
+    }
+
+    // ---- The street map ----
+
+    @Test fun thePlayersArrowIsOnTopInSanAndreasOnly() {
+        val layers = listOf(PanelGame.LibertyCity, PanelGame.ViceCity, PanelGame.SanAndreas, PanelGame.SanAndreas3, PanelGame.LibertyStories)
+            .map { CityGauges(it).layers }
+        assertTrue("the icons are at the bottom", layers.all { it.size == 3 && it.first() == CityGauges.Layer.Icons })
+        val (plain, player) = CityGauges.Layer.Plain to CityGauges.Layer.Player
+        assertEquals(listOf(plain, plain, player, player, plain), layers.map { it.last() })
+    }
+}
