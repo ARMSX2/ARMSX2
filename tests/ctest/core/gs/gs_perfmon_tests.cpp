@@ -1,17 +1,19 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The GS counters (GSPerfMon): what a reader sees of them across the 32-frame averaging window, and
-// the statistics files of the draw dump.
+// The GS counters (GSPerfMon): what a reader sees of them across the 32-frame averaging window, the
+// names they are written under, and the statistics files of the draw dump.
 
 #include "gs_hw_draw_harness.h"
 
 #include "GS/GSPerfMon.h"
+#include "GS/GSUtil.h"
 
 #include "common/FileSystem.h"
 #include "common/Path.h"
 
 #include <map>
+#include <set>
 #include <string>
 
 using namespace GSHWDrawHarness;
@@ -71,6 +73,24 @@ TEST(GSPerfMon, TheAveragesCoverTheDrawnFramesSinceTheLastUpdate)
 	pm.EndFrame(false);
 	pm.Update();
 	EXPECT_EQ(pm.Get(GSPerfMon::Draw), 8.0);
+}
+
+TEST(GSPerfMon, EveryCounterHasANameOfItsOwn)
+{
+	for (const bool hw : {false, true})
+	{
+		SCOPED_TRACE(hw ? "hardware" : "software");
+		std::set<std::string> names;
+		const int count = hw ? GSPerfMon::CounterLastHW : GSPerfMon::CounterLastSW;
+		for (int i = 0; i < count; i++)
+		{
+			const char* const name = GSUtil::GetPerfMonCounterName(static_cast<GSPerfMon::counter_t>(i), hw);
+			ASSERT_NE(name, nullptr) << "counter " << i;
+			EXPECT_STRNE(name, "") << "counter " << i;
+			EXPECT_TRUE(names.insert(name).second) << "counter " << i << " is a second " << name;
+		}
+	}
+	EXPECT_STREQ(GSUtil::GetPerfMonCounterName(GSPerfMon::SwPaletteBlockCopies, true), "SwPaletteBlockCopies");
 }
 
 namespace

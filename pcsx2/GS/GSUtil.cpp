@@ -185,7 +185,7 @@ const char* GSUtil::GetPerfMonCounterName(GSPerfMon::counter_t counter, bool hw)
 {
 	if (hw)
 	{
-		static constexpr const char* names_hw[GSPerfMon::CounterLastHW] = {
+		static constexpr const char* names_hw[] = {
 			"Prim",
 			"Draw",
 			"DrawCalls",
@@ -204,13 +204,20 @@ const char* GSUtil::GetPerfMonCounterName(GSPerfMon::counter_t counter, bool hw)
 			"TCSourceHit",
 			"TCSourceMiss",
 			"HashCacheHit",
-			"HashCacheMiss"
+			"HashCacheMiss",
+			"PipelineSwitches",
+			"GpuBlockingWaits",
+			"RenderPassAreaPixels",
+			"NativeTexelGridDraws",
+			"SpriteEdgeClampDraws",
+			"SwPaletteBlockCopies"
 		};
+		static_assert(std::size(names_hw) == GSPerfMon::CounterLastHW, "A counter has no name.");
 		return counter < std::size(names_hw) ? names_hw[counter] : "";
 	}
 	else
 	{
-		static constexpr const char* names_sw[GSPerfMon::CounterLastSW] = {
+		static constexpr const char* names_sw[] = {
 			"Prim",
 			"Draw",
 			"DrawCalls",
@@ -220,6 +227,7 @@ const char* GSUtil::GetPerfMonCounterName(GSPerfMon::counter_t counter, bool hw)
 			"Fillrate",
 			"SyncPoint"
 		};
+		static_assert(std::size(names_sw) == GSPerfMon::CounterLastSW, "A counter has no name.");
 		return counter < std::size(names_sw) ? names_sw[counter] : "";
 	}
 }
