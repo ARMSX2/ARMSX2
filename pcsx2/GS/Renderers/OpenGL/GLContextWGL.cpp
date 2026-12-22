@@ -40,18 +40,6 @@ GLContextWGL::GLContextWGL(const WindowInfo& wi)
 
 GLContextWGL::~GLContextWGL()
 {
-	if (m_abandoned)
-	{
-		// The handles belong to a context this process no longer owns; letting
-		// go of them is the whole point (see GLContext::Abandon).
-		m_rc = {};
-		m_dc = {};
-		m_pbuffer = {};
-		m_dummy_window = {};
-		m_dummy_dc = {};
-		return;
-	}
-
 	if (wglGetCurrentContext() == m_rc)
 		wglMakeCurrent(m_dc, nullptr);
 
@@ -140,9 +128,6 @@ void GLContextWGL::ResizeSurface(u32 new_surface_width /*= 0*/, u32 new_surface_
 
 bool GLContextWGL::SwapBuffers()
 {
-	if (m_abandoned)
-		return false;
-
 	return ::SwapBuffers(m_dc);
 }
 
@@ -153,9 +138,6 @@ bool GLContextWGL::IsCurrent()
 
 bool GLContextWGL::MakeCurrent()
 {
-	if (m_abandoned)
-		return false;
-
 	if (!wglMakeCurrent(m_dc, m_rc))
 	{
 		Console.ErrorFmt("wglMakeCurrent() failed: {}", GetLastError());
@@ -165,19 +147,8 @@ bool GLContextWGL::MakeCurrent()
 	return true;
 }
 
-bool GLContextWGL::ReleaseThread()
-{
-	// WGL has nothing that invalidates a context the way eglTerminate does, so
-	// the frontend dropping its own leaves this unbind valid.
-	wglMakeCurrent(nullptr, nullptr);
-	return true;
-}
-
 bool GLContextWGL::DoneCurrent()
 {
-	if (m_abandoned)
-		return true;
-
 	return wglMakeCurrent(m_dc, nullptr);
 }
 

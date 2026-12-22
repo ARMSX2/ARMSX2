@@ -190,25 +190,8 @@ private:
 	static constexpr u32 kLibretroBackbuffers = 3;
 	std::array<std::unique_ptr<GSTextureOGL>, kLibretroBackbuffers> m_libretro_bb;
 	u32 m_libretro_bb_idx = 0;
-	bool m_context_released = false;
-	bool m_objects_destroyed = false;
 	bool m_rgba16_unorm_hw_blend = false;
 
-public:
-	// Libretro: the frontend threw away the context this device's own context
-	// shares with, taking the EGL display - and the driver state that lives in
-	// it - with it. Give the context up: afterwards this device can only be
-	// destroyed, never drawn with.
-	//
-	// still_valid says whether the frontend has yet to do the deed, which is
-	// the difference between unbinding the context properly and not daring to
-	// touch it at all.
-	//
-	// Returns whether the thread's binding was actually given up, and so
-	// whether a replacement device can be built on this thread at all.
-	bool AbandonContext(bool still_valid);
-
-private:
 	GLuint m_fbo = 0; // frame buffer container
 	GLuint m_fbo_read = 0; // frame buffer container only for reading
 	GLuint m_fbo_write = 0;	// frame buffer container only for writing
@@ -324,7 +307,6 @@ private:
 
 	void SetSwapInterval();
 	void DestroyResources();
-	void DestroyDeviceObjects();
 
 	void CreateTimestampQueries();
 	void DestroyTimestampQueries();
