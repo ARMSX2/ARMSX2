@@ -13,6 +13,7 @@
 #include "pcsx2/GS.h"
 #include "pcsx2/Counters.h"
 #include "pcsx2/Elfheader.h" // ElfObject, for the boot-ELF disc pairing
+#include "pcsx2/IopThread/IopThreadVm.h"
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #include "pcsx2/VMManager.h"
 #include "pcsx2/DebugTools/PineSession.h"
@@ -1395,27 +1396,22 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setPadVibration(JNIEnv *env, jclass clazz,
 }
 
 
-// Serializes pad input (applyPadButton, on the Android input thread) against the
-// co-op hot-plug rebuild (enablePad2's Pad::LoadConfig, on a background thread),
-// which reassigns s_controllers[] (make_unique). ScopedVMPause only parks the
-// CPU/MTGS/MTVU threads, NOT the input thread, so without this a P2-join could
-// use-after-free the controller being replaced. Uncontended on the input thread
-// (all input is serial on the UI thread) except for the brief enablePad2 window.
+// Guards the arcade board's controls (s_arcade_pad, s_arcade_remap and what they send to the board), which the
+// UI, a settings change and a game's start all work. The emulated pads and USB devices have a lock of their own
+// in the core.
 static std::mutex s_pad_mutex;
 
 // Plug the devices the settings name for both ports into a running game, and unplug what they no
 // longer name, the way desktop's ApplySettings does when a port changes (USB::CheckForConfigChanges).
 //
-// On the CPU thread, where the IOP polls these devices. s_pad_mutex keeps the input thread from
-// pressing a button on a device while it is being swapped out: every SetDeviceBindValue caller
-// takes it. EmuConfig.USB is reloaded HERE and nowhere earlier, because CheckForConfigChanges only
-// swaps a port whose config differs from the running one. Writing the new type into EmuConfig
-// ahead of this, as the picker used to, left nothing to compare, so the device never came up.
+// On the CPU thread, with the IOP thread stopped, which runs these devices. The core keeps the input
+// thread out of a device while it is swapped out. EmuConfig.USB is reloaded HERE and nowhere earlier,
+// because CheckForConfigChanges only swaps a port whose config differs from the running one: with the
+// new type already in EmuConfig there is nothing to compare, and the device never comes up.
 static void ApplyUsbPortsToRunningVM() {
     Host::RunOnCPUThread([]() {
         if (!VMManager::HasValidVM())
             return;
-        std::lock_guard<std::mutex> lk(s_pad_mutex);
         const Pcsx2Config old_config(EmuConfig);
         {
             auto lock = Host::GetSettingsLock();
@@ -1426,6 +1422,7 @@ static void ApplyUsbPortsToRunningVM() {
         // change; the commit that follows it refreshes the unchanged devices already.
         if (EmuConfig.USB == old_config.USB)
             return;
+        IopThread::VmHold iop_hold;
         USB::CheckForConfigChanges(old_config);
         for (u32 port = 0; port < USB::NUM_PORTS; port++)
         {
@@ -1882,9 +1879,6 @@ static void applyPadButton(u32 port, jint p_key, jint p_range, jboolean p_keyPre
     // release when it first composes in the library) — the pads don't exist yet, so drop it.
     if (!VMManager::HasValidVM())
         return;
-    // Held for the USB mirror too, not only the pad: a settings change can swap the USB device
-    // out from under it (ApplyUsbPortsToRunningVM).
-    std::lock_guard<std::mutex> lk(s_pad_mutex);
     // Work an attached USB device (Buzz, Rock Band kit, GunCon 2, ...) with the button too. Desktop maps the
     // device's own controls to a keyboard or pad in its bindings UI. Android has no such UI, but the core knows
     // which controller button each control stands for, so the player's pad, touch buttons and macros drive the
@@ -1901,6 +1895,7 @@ static void applyPadButton(u32 port, jint p_key, jint p_range, jboolean p_keyPre
     // sending it to the emulated DualShock 2 gave the game a second input the real board never has.
     if (Arcade::IsActive())
     {
+        std::lock_guard<std::mutex> lk(s_pad_mutex);
         ArcadePadEvent(port, p_key, state);
         return;
     }
@@ -2575,12 +2570,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_enablePad2(JNIEnv *env, jclass clazz) {
     // Pad::LoadConfig rebuilds the pads (with eject ticks so the running game detects
     // the insertion).
     //
-    // Threading: Pad::LoadConfig reassigns s_controllers[] (make_unique) and is read
-    // by BOTH the EE/SIO (CPU) thread AND the Android input thread. ScopedVMPause
-    // parks the CPU/MTGS/MTVU side; s_pad_mutex serializes the input side (applyPadButton).
-    // Both are required to avoid a use-after-free on the replaced controller. Runs on a
-    // background thread (see Main.onPlayer2Joined) so the input thread isn't blocked by
-    // the up-to-3s park wait.
+    // Threading: Pad::LoadConfig replaces pads that the CPU and IOP threads use, which
+    // ScopedVMPause parks. The core keeps the input thread out of a pad while it is replaced.
+    // Runs on a background thread (see Main.onPlayer2Joined) so the input thread isn't
+    // blocked by the up-to-3s park wait.
     if (!VMManager::HasValidVM())
         return;
     if (EmuConfig.Pad.Ports[1].Type == Pad::ControllerType::DualShock2)
@@ -2596,9 +2589,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_enablePad2(JNIEnv *env, jclass clazz) {
     Host::SetBaseFloatSettingValue("Pad2", "AxisScale", 1.33f);      // PCSX2 default
     Host::SetBaseFloatSettingValue("Pad2", "ButtonDeadzone", 0.0f);
     {
-        std::lock_guard<std::mutex> lk(s_pad_mutex);
-        // Held across the reload, as setMultitap does: pad mutex first, then the settings lock, the
-        // order ApplyUsbPortsToRunningVM takes them in.
+        // Held across the reload, as setMultitap does.
         auto settings_lock = Host::GetSettingsLock();
         EmuConfig.Pad.Ports[1].Type = Pad::ControllerType::DualShock2;
         Pad::LoadConfig(*Host::GetSettingsInterface());
@@ -2614,9 +2605,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_enablePad2(JNIEnv *env, jclass clazz) {
 // live when BOTH the flag is set AND Ports[slot].Type == DualShock2 (Pad::LoadConfig
 // forces NotConnected otherwise). Sio2 reads the multitap flag + Pad::GetPad(port,slot)
 // live every poll, so no SIO re-init is needed — Pad::LoadConfig sends eject ticks and
-// the running game re-detects. Threading: ScopedVMPause parks the CPU/MTGS/MTVU side and
-// s_pad_mutex serializes the input thread against the s_controllers[] rebuild. MUST be
-// called off the UI thread (the park can take up to 3s).
+// the running game re-detects. Threading: as in enablePad2. MUST be called off the UI thread
+// (the park can take up to 3s).
 extern "C" JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setMultitap(JNIEnv *env, jclass clazz, jint p_port, jboolean p_enabled) {
     if (!VMManager::HasValidVM())
@@ -2643,10 +2633,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setMultitap(JNIEnv *env, jclass clazz, jint
         Host::SetBaseFloatSettingValue(section.c_str(), "ButtonDeadzone", 0.0f);
     }
     {
-        std::lock_guard<std::mutex> lk(s_pad_mutex);
         // Held across the reload, as VMManager::LoadSettings holds it, so a setting written from
-        // the UI meanwhile can't change the file under the read. Pad mutex first, then this: the
-        // order ApplyUsbPortsToRunningVM takes them in.
+        // the UI meanwhile can't change the file under the read.
         auto settings_lock = Host::GetSettingsLock();
         if (port == 0)
             EmuConfig.Pad.MultitapPort0_Enabled = enabled;
@@ -3006,7 +2994,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbSetEyeToyCamera(JNIEnv* env, jclass, jin
     Host::RunOnCPUThread([]() {
         if (!VMManager::HasValidVM())
             return;
-        // No port changes device, so each device only reads its settings again.
+        // No port changes device, so each device only reads its settings again. The IOP thread runs
+        // the devices, so it is stopped meanwhile.
+        IopThread::VmHold iop_hold;
         const Pcsx2Config old_config(EmuConfig);
         USB::CheckForConfigChanges(old_config);
     });
@@ -3195,11 +3185,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbLightgunButton(JNIEnv*, jclass, jint por
                                                        jboolean pressed) {
     if (!VMManager::HasValidVM() || port < 0 || port > 1)
         return;
-    // Against a settings change swapping the device out (ApplyUsbPortsToRunningVM).
-    std::lock_guard<std::mutex> lk(s_pad_mutex);
     // An arcade board has no GunCon 2: the gun layer works its gun or touch panel (ArcadeGunButton).
     if (Arcade::IsActive())
     {
+        std::lock_guard<std::mutex> lk(s_pad_mutex);
         ArcadeGunButton(static_cast<u32>(port), bind, pressed == JNI_TRUE);
         return;
     }
@@ -6151,9 +6140,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbApplyPorts(JNIEnv*, jclass) {
 // Maps to a QKeyCode and drives USB::SetDeviceBindValue, which (via
 // HIDKbdDevice::SetBindingValue) queues the HID key report. No-op when no USB
 // keyboard is attached to that port or the key isn't mappable. Called on the
-// Android input thread — SetDeviceBindValue mutates the HID event queue that
-// the USB/OHCI poll (CPU thread) reads, so serialize with s_pad_mutex (shared
-// with pad input; the emulated USB keyboard is a low-rate event source).
+// Android input thread. The core keeps the keyboard from being unplugged
+// meanwhile, but nothing keeps the IOP's poll out of the HID event queue.
 extern "C" JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_usbKeyboardKey(JNIEnv*, jclass, jint p_port, jint p_androidKeyCode, jboolean p_pressed) {
     if (p_port < 0 || static_cast<u32>(p_port) >= USB::NUM_PORTS)
@@ -6167,7 +6155,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbKeyboardKey(JNIEnv*, jclass, jint p_port
     if (qcode == Q_KEY_CODE_UNMAPPED)
         return JNI_FALSE;
 
-    std::lock_guard<std::mutex> lk(s_pad_mutex);
     USB::SetDeviceBindValue(static_cast<u32>(p_port), static_cast<u32>(qcode), p_pressed ? 1.0f : 0.0f);
     return JNI_TRUE;
 }
