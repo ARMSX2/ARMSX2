@@ -149,8 +149,9 @@ class Emulator:
         environment.pop("WAYLAND_DISPLAY", None)
         if setup.icd:
             environment.update(VK_DRIVER_FILES=setup.icd, VK_ICD_FILENAMES=setup.icd)
-        environment.update(env or {})
+        environment.update({k: v.replace("@UI@", setup.ui) for k, v in (env or {}).items()})
         self.pine_path = os.path.join(runtime, "pcsx2.sock.%d" % PINE_SLOT)
+        self.runtime = runtime
         self.ui_path = os.path.join(runtime, "ui.sock")
         self.shots = 0
         self.pine = self.ui = None
@@ -394,6 +395,12 @@ def test_input(setup, emu):
     emu.wait_event("onKey 1 0x101 66 down")
     emu.tell("sdl", "text", "h\u00e9\U0001f3ae")
     emu.wait_event("onText h\u00e9\U0001f3ae$")
+
+    # SDL_EVENT_MOUSE_MOTION, _BUTTON_DOWN, _BUTTON_UP, _WHEEL
+    for event, upcall in ((0x400, "1 0 30 40 false 0 0.0"), (0x401, "0 0 30 40 false 0 0.0"),
+                          (0x402, "2 0 30 40 false 0 0.0"), (0x403, "3 0 30 40 false 0 -1.0")):
+        emu.tell("sdl", "mouse", event, 30, 40, -1)
+        emu.wait_event("onPointer " + upcall)
     emu.stop()
 
 
@@ -665,6 +672,39 @@ def test_command_line_game(setup, emu):
 
 test_command_line_game.args = ["--bios-only"]
 test_command_line_game.needs_bios = True
+
+
+def test_command_line_menu(setup, emu):
+    """The guide button in a game from the command line starts Java and opens the menu; then the library follows."""
+    emu.connect_pine()
+    wait_for("the game", lambda: emu.stats()["frame_number"] > 60, 120)
+    open(os.path.join(emu.runtime, "guide"), "w").close()
+    emu.connect_ui()
+    seen = []
+    emu.wait_event("openPauseMenu", seen)
+    emu.wait_event("gpuDraw new", seen)
+    check("run", [e for e in seen if " run " in e], ["main run %dx%d 30.0 library=false" % (WIDTH, HEIGHT)])
+    check("adopted", len([e for e in seen if "adoptGame" in e]), 1)
+    near("the menu", emu.shot().at(0.25, 0.1), RED)
+
+    emu.tell("pause")
+    emu.wait_event("vmSetPaused true")
+    emu.tell("resume")
+    emu.wait_event("vmSetPaused false")
+
+    # Leaving the game does not end the program, which now has a library to show.
+    emu.tell("shutdown")
+    wait_for("the end of the game", lambda: emu.tell("active") == "false")
+    emu.tell("visible", 1, 1)
+    version = int(emu.tell("redraw"))
+    check_picture(emu.shot(), version)
+    emu.boot(setup)
+    emu.stop()
+
+
+test_command_line_menu.args = ["--bios-only"]
+test_command_line_menu.env = {"LD_PRELOAD": "@UI@/testsdl.so"}
+test_command_line_menu.needs_bios = True
 
 
 def test_natives(setup, emu):
