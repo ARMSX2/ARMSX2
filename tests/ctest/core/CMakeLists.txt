@@ -53,6 +53,7 @@ add_pcsx2_test(core_test
 	iop_thread_fpcr_tests.cpp
 	iop_thread_threaded_tests.cpp
 	iop_thread_seccomp_tests.cpp
+	host_plural_tests.cpp
 	input_device_swap_tests.cpp
 	pad_input_tests.cpp
 	pad_press_tests.cpp

@@ -147,19 +147,7 @@ void Host::ClearTranslationCache()
 
 std::string Host::Internal::FormatPluralString(const std::string_view msg, int count)
 {
-	const TinyString count_str = TinyString::from_format("{}", count);
-
-	std::string ret(msg);
-	for (;;)
-	{
-		std::string::size_type pos = ret.find("%n");
-		if (pos == std::string::npos)
-			break;
-
-		ret.replace(pos, pos + 2, count_str.view());
-	}
-
-	return ret;
+	return StringUtil::ReplaceAll(msg, "%n", TinyString::from_format("{}", count));
 }
 
 void Host::ReportFormattedInfoAsync(const std::string_view title, const char* format, ...)
