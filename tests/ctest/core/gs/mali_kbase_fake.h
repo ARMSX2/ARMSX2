@@ -21,6 +21,7 @@ struct mali_kbase_fake
 	uint32_t group_create; ///< The one queue group request it has.
 	uint32_t heap_init; ///< The one tiler heap request it has.
 	uint32_t empty_groups; ///< A bit for every memory group that has no memory (ENOMEM).
+	int set_flags_error; ///< The errno SET_FLAGS fails with, 0 if it works.
 
 	/// Counted while the probe runs.
 	int bad_arguments; ///< A request arrived with a field that is not what the driver sends.

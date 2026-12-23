@@ -781,7 +781,8 @@ create_group(struct probe *p, int fd, unsigned uk_minor, union kb_cs_queue_group
    return e;
 }
 
-static void
+/* False if the calls were left out because the kernel refused the flags. */
+static int
 csf_checks(struct probe *p, int fd, unsigned uk_minor, struct csf_info *ci)
 {
    int e;
@@ -799,7 +800,7 @@ csf_checks(struct probe *p, int fd, unsigned uk_minor, struct csf_info *ci)
       };
       for (unsigned i = 0; i < sizeof(rest) / sizeof(rest[0]); i++)
          step_skip(p, rest[i], "driver_set_flags");
-      return;
+      return 0;
    }
 
    /* The firmware's global interface: first the counts, then the arrays. */
@@ -980,6 +981,7 @@ csf_checks(struct probe *p, int fd, unsigned uk_minor, struct csf_info *ci)
    t.in.request_flags = KB_TIMEINFO_MONOTONIC | KB_TIMEINFO_TIMESTAMP;
    e = kioctl(fd, KB_IOCTL_GET_CPU_GPU_TIMEINFO, &t);
    step_end(p, "cpu_gpu_timeinfo", e, NULL);
+   return 1;
 }
 
 static void
@@ -1135,8 +1137,9 @@ mali_kbase_probe(char *json, size_t cap)
          step_end(&p, "driver_handshake", e, "reopen");
       }
       if (e == 0) {
-         csf_checks(&p, fd2, drv.minor, &ci);
-         driver_calls = "checked";
+         driver_calls = csf_checks(&p, fd2, drv.minor, &ci)
+                           ? "checked"
+                           : "not checked: driver_set_flags failed";
       }
       if (fd2 >= 0)
          close(fd2);

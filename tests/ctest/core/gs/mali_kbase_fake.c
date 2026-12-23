@@ -120,7 +120,7 @@ static int fake_ioctl(int fd, unsigned long request, void* arg)
 		case 0xc0048000: // VERSION_CHECK of a job-manager kernel
 			return k->job_manager ? version_check(arg, 11) : refuse(EPERM);
 		case 0x40048001: // SET_FLAGS
-			return 0;
+			return k->set_flags_error ? refuse(k->set_flags_error) : 0;
 		case 0x40108003: // GET_GPUPROPS: one record, a 4-byte product id
 			if (field(arg, 0, 8) != 0)
 				memcpy((void*)(uintptr_t)field(arg, 0, 8), "\x06\0\0\0\x67\xa8\0\0", 8);

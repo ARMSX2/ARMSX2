@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
 #include <string>
 #include <vector>
 
@@ -142,4 +143,16 @@ TEST(MaliKbaseProbe, AKernelBelow118IsStillRefusedAndNotProbedFurther)
 	EXPECT_TRUE(Has(Step(json, "driver_handshake"), "kernel answered UK 1.17")) << json;
 	EXPECT_EQ(Step(json, "driver_set_flags"), "absent") << json;
 	EXPECT_TRUE(Has(json, "\"driver_calls\":\"not checked: driver_handshake failed\"")) << json;
+}
+
+// Every call after a refused SET_FLAGS is left out.
+TEST(MaliKbaseProbe, AKernelThatRefusesTheFlagsIsSaidNotToHaveBeenChecked)
+{
+	mali_kbase_fake kernel = CsfKernel(20, MEM_ALLOC_EX, GROUP_CREATE, HEAP_INIT);
+	kernel.set_flags_error = EACCES;
+	const std::string json = Probe(&kernel);
+	EXPECT_EQ(Step(json, "driver_handshake"), "ok") << json;
+	EXPECT_NE(Step(json, "driver_set_flags"), "ok") << json;
+	EXPECT_NE(Step(json, "tiler_heap_init"), "ok") << json;
+	EXPECT_TRUE(Has(json, "\"driver_calls\":\"not checked: driver_set_flags failed\"")) << json;
 }
