@@ -26,6 +26,7 @@
 
 #include "fmt/format.h"
 
+#include <mutex>
 #include <vector>
 
 //Map of actively pressed keys so that chords work
@@ -66,6 +67,10 @@ namespace Pad
 	static std::array<std::array<MacroButton, NUM_MACRO_BUTTONS_PER_CONTROLLER>, NUM_CONTROLLER_PORTS> s_macro_buttons;
 	static std::array<std::unique_ptr<PadBase>, NUM_CONTROLLER_PORTS> s_controllers;
 
+	// Held to put a pad into s_controllers or take one out, and while SetControllerState is inside one, because
+	// Android's input comes in on the UI thread. A pointer from GetPad is not covered.
+	static std::mutex s_controllers_mutex;
+
 	bool mtapPort0LastState;
 	bool mtapPort1LastState;
 } // namespace Pad
@@ -77,6 +82,7 @@ bool Pad::Initialize()
 
 void Pad::Shutdown()
 {
+	std::lock_guard lock(s_controllers_mutex);
 	for (auto& port : s_controllers)
 		port.reset();
 }
@@ -516,28 +522,31 @@ std::string Pad::GetConfigSection(u32 pad_index)
 // Create a new pad instance, update the smart pointer for this pad slot, and return a dumb pointer to the new pad.
 PadBase* Pad::CreatePad(u8 unifiedSlot, ControllerType controllerType, size_t ejectTicks)
 {
+	std::unique_ptr<PadBase> pad;
 	switch (controllerType)
 	{
 		case ControllerType::DualShock2:
-			s_controllers[unifiedSlot] = std::make_unique<PadDualshock2>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadDualshock2>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Guitar:
-			s_controllers[unifiedSlot] = std::make_unique<PadGuitar>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadGuitar>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Jogcon:
-			s_controllers[unifiedSlot] = std::make_unique<PadJogcon>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadJogcon>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Negcon:
-			s_controllers[unifiedSlot] = std::make_unique<PadNegcon>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadNegcon>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Popn:
-			s_controllers[unifiedSlot] = std::make_unique<PadPopn>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadPopn>(unifiedSlot, ejectTicks);
 			break;
 		default:
-			s_controllers[unifiedSlot] = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);
 			break;
 	}
 
+	std::lock_guard lock(s_controllers_mutex);
+	s_controllers[unifiedSlot] = std::move(pad);
 	return s_controllers[unifiedSlot].get();
 }
 
@@ -562,6 +571,8 @@ void Pad::SetControllerState(u32 controller, u32 bind, float value)
 {
 	if (controller >= NUM_CONTROLLER_PORTS)
 		return;
+
+	std::lock_guard lock(s_controllers_mutex);
 
 	// Input can arrive before the pads are constructed (no VM yet) — e.g. the Android
 	// gyroscope overlay emits a neutral release the moment it first composes in the

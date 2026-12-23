@@ -290,11 +290,23 @@ void StubHost::SetTranslation(const std::string_view context, const std::string_
 	Host::ClearTranslationCache();
 }
 
+static std::function<void()> s_translation_hook;
+
 void StubHost::ClearTranslations()
 {
 	{
 		std::lock_guard lock(s_translations_mutex);
 		s_translations.clear();
+		s_translation_hook = {};
+	}
+	Host::ClearTranslationCache();
+}
+
+void StubHost::SetTranslationHook(std::function<void()> hook)
+{
+	{
+		std::lock_guard lock(s_translations_mutex);
+		s_translation_hook = std::move(hook);
 	}
 	Host::ClearTranslationCache();
 }
@@ -302,7 +314,14 @@ void StubHost::ClearTranslations()
 s32 Host::Internal::GetTranslatedStringImpl(
 	const std::string_view context, const std::string_view msg, char* tbuf, size_t tbuf_space)
 {
-	std::lock_guard lock(s_translations_mutex);
+	std::unique_lock lock(s_translations_mutex);
+	if (s_translation_hook)
+	{
+		const std::function<void()> hook = s_translation_hook;
+		lock.unlock();
+		hook();
+		lock.lock();
+	}
 	const auto it = s_translations.find({std::string(context), std::string(msg)});
 	const std::string_view text = (it != s_translations.end()) ? std::string_view(it->second) : msg;
 	if (text.size() > tbuf_space)

@@ -18,6 +18,7 @@
 #include <cassert>
 #include <cerrno>
 #include <cstdlib>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 
@@ -41,6 +42,10 @@ namespace USB
 static OHCIState* s_qemu_ohci = nullptr;
 static USBDevice* s_usb_device[USB::NUM_PORTS] = {};
 static const DeviceProxy* s_usb_device_proxy[USB::NUM_PORTS] = {};
+
+// Held to plug a device into s_usb_device or take it out, and while SetDeviceBindValue is inside one, because
+// Android's input comes in on the UI thread.
+static std::mutex s_usb_device_mutex;
 
 static s64 s_usb_clocks = 0;
 static s64 s_usb_remaining = 0;
@@ -87,6 +92,7 @@ bool USB::CreateDevice(u32 port)
 	GetOHCIPort(port).port.dev = dev;
 	dev->attached = true;
 	usb_attach(&GetOHCIPort(port).port);
+	std::lock_guard lock(s_usb_device_mutex);
 	s_usb_device[port] = dev;
 	s_usb_device_proxy[port] = proxy;
 	return true;
@@ -99,11 +105,14 @@ void USB::DestroyDevice(u32 port)
 	if (!dev)
 		return;
 
+	{
+		std::lock_guard lock(s_usb_device_mutex);
+		s_usb_device[port] = nullptr;
+		s_usb_device_proxy[port] = nullptr;
+	}
 	if (dev->klass.unrealize)
 		dev->klass.unrealize(dev);
 	GetOHCIPort(port).port.dev = nullptr;
-	s_usb_device[port] = nullptr;
-	s_usb_device_proxy[port] = nullptr;
 }
 
 void USB::UpdateDevice(u32 port)
@@ -629,6 +638,7 @@ float USB::GetDeviceBindValue(u32 port, u32 bind_index)
 void USB::SetDeviceBindValue(u32 port, u32 bind_index, float value)
 {
 	pxAssert(port < NUM_PORTS);
+	std::lock_guard lock(s_usb_device_mutex);
 	if (!s_usb_device[port])
 		return;
 

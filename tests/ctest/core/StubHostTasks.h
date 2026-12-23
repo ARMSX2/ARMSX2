@@ -26,6 +26,9 @@ namespace StubHost
 	// From now on `msg` in `context` reads as `translation`. Without one a string reads as itself.
 	void SetTranslation(std::string_view context, std::string_view msg, std::string_view translation);
 	void ClearTranslations();
+	// Called on the thread that asks for a translation the core has not looked up before, for a test that has to
+	// stop that thread there. ClearTranslations removes it.
+	void SetTranslationHook(std::function<void()> hook);
 
 	struct CpuThreadTask
 	{
