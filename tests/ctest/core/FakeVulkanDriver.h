@@ -22,6 +22,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
@@ -164,7 +165,7 @@ namespace FakeVulkan
 		static VKAPI_ATTR R VKAPI_CALL Call([[maybe_unused]] Args... args)
 		{
 			if constexpr (sizeof...(Args) == 4)
-				GiveHandle((args, ...));
+				GiveHandle(std::get<3>(std::tie(args...)));
 			if constexpr (!std::is_void_v<R>)
 				return R{};
 		}
