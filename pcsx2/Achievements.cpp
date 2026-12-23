@@ -2167,6 +2167,7 @@ void Achievements::SetHardcoreMode(bool enabled, bool force_display_message)
 		MTGS::RunOnGSThread(&Achievements::ClearUIState);
 
 	Host::OnAchievementsHardcoreModeChanged(enabled);
+	Host::RunOnCPUThread(&VMManager::ReloadPINE);
 }
 
 void Achievements::LoadState(std::span<const u8> data)

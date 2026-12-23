@@ -33,6 +33,9 @@ namespace StubHost
 	// The tasks posted since the last call, oldest first.
 	std::vector<CpuThreadTask> TakeCpuThreadTasks();
 
+	// From now on a posted task runs at once, as on a phone when the CPU thread itself posts it.
+	void SetRunCpuThreadTasksAtOnce(bool at_once);
+
 	extern thread_local bool allow_surfaceless_window;
 
 	struct ErrorReport

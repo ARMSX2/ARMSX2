@@ -271,6 +271,9 @@ namespace VMManager
 	/// Loads a state that SaveStateToBuffer() saved, under the same conditions and with the same result as LoadState().
 	bool LoadStateFromBuffer(std::span<const u8> state, Error* error);
 
+	/// Opens or closes the PINE server, whichever the settings and hardcore mode call for. CPU thread.
+	void ReloadPINE();
+
 	/// Waits until all compressing save states have finished saving to disk.
 	void WaitForSaveStateFlush();
 

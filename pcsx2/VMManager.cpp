@@ -208,7 +208,6 @@ namespace VMManager
 	static void AccumulateSessionPlaytime();
 	static void ResetResumeTimestamp();
 	static void SaveSessionTime(const std::string& prev_serial);
-	static void ReloadPINE();
 
 	static float GetTargetSpeedForLimiterMode(LimiterModeType mode);
 	static void UpdateLimiterGraphics(bool speed_changed);
@@ -923,6 +922,9 @@ void VMManager::Internal::CPUThreadShutdown()
 {
 	ShutdownDiscordPresence();
 
+	// The setting is off until the settings are loaded again. Achievements::Shutdown() ends hardcore mode, and the
+	// ReloadPINE() that follows, at once or after this function, would open the server with nobody left to close it.
+	EmuConfig.EnablePINE = false;
 	PINEServer::Deinitialize();
 
 	Achievements::Shutdown(false);
@@ -5429,7 +5431,6 @@ void VMManager::EnforceAchievementsChallengeModeSettings()
 
 	// Input recording/playback is probably an issue.
 	EmuConfig.EnableRecordingTools = false;
-	EmuConfig.EnablePINE = false;
 
 	// Framerates should be at default.
 	EmuConfig.GS.FramerateNTSC = Pcsx2Config::GSOptions::DEFAULT_FRAME_RATE_NTSC;
@@ -5959,14 +5960,16 @@ std::string VMManager::Internal::GetThreadPlacementDebug()
 
 void VMManager::ReloadPINE()
 {
-	const bool needs_reinit = (EmuConfig.EnablePINE != PINEServer::IsInitialized() ||
+	// Hardcore mode closes the server and leaves the setting alone, so the server is back as soon as the mode ends.
+	const bool enabled = EmuConfig.EnablePINE && !Achievements::IsHardcoreModeActive();
+	const bool needs_reinit = (enabled != PINEServer::IsInitialized() ||
 							   PINEServer::GetSlot() != EmuConfig.PINESlot);
 	if (!needs_reinit)
 		return;
 
 	PINEServer::Deinitialize();
 
-	if (EmuConfig.EnablePINE)
+	if (enabled)
 		PINEServer::Initialize(EmuConfig.PINESlot);
 }
 

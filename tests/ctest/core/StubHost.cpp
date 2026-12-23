@@ -193,6 +193,12 @@ void Host::OnSaveStateSaved(const std::string_view filename)
 // runs a CPU thread, so a task nobody takes is simply never run.
 static std::mutex s_cpu_thread_tasks_mutex;
 static std::vector<StubHost::CpuThreadTask> s_cpu_thread_tasks;
+static std::atomic<bool> s_run_cpu_thread_tasks_at_once{false};
+
+void StubHost::SetRunCpuThreadTasksAtOnce(bool at_once)
+{
+	s_run_cpu_thread_tasks_at_once = at_once;
+}
 
 std::vector<StubHost::CpuThreadTask> StubHost::TakeCpuThreadTasks()
 {
@@ -203,6 +209,12 @@ std::vector<StubHost::CpuThreadTask> StubHost::TakeCpuThreadTasks()
 void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false */)
 {
 	BLOCKING_HOST_CALL_ASSERT(block);
+	if (s_run_cpu_thread_tasks_at_once)
+	{
+		function();
+		return;
+	}
+
 	std::lock_guard lock(s_cpu_thread_tasks_mutex);
 	s_cpu_thread_tasks.push_back({std::move(function), block});
 }

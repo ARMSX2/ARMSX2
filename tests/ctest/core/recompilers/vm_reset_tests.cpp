@@ -24,6 +24,7 @@
 #include "Config.h"
 #include "Counters.h"
 #include "DEV9/DEV9.h"
+#include "DebugTools/PineSession.h"
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "GSPace.h"
@@ -38,6 +39,7 @@
 #include "MTGS.h"
 #include "MTVU.h"
 #include "Memory.h"
+#include "PINE.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "Recording/InputRecording.h"
@@ -1299,6 +1301,129 @@ TEST_F(VMReset, AStateFromMemoryIsRefusedInHardcoreMode)
 			PassAndDeleteStates();
 		},
 		::testing::ExitedWithCode(0), "");
+}
+
+namespace
+{
+	// A game with the PINE server on, for tools outside the emulator.
+	void PauseGameWithPine()
+	{
+		PauseGameWithSettings();
+		setenv("XDG_RUNTIME_DIR", EmuFolders::DataRoot.c_str(), 1);
+		Settings().SetBoolValue("EmuCore", "EnablePINE", true);
+		VMManager::ApplySettings();
+		CHECK_IN_CHILD(PINEServer::IsInitialized());
+	}
+
+	// Whether the server takes a request that reads memory.
+	bool PineAnswers()
+	{
+		const bool answers = PineDebug::BeginLegacy();
+		if (answers)
+			PineDebug::EndLegacy();
+		return answers;
+	}
+
+	void RunPostedTasks()
+	{
+		for (const StubHost::CpuThreadTask& task : StubHost::TakeCpuThreadTasks())
+			task.function();
+	}
+} // namespace
+
+TEST_F(VMSettings, PineAnswersNothingInHardcoreMode)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithPine();
+			CHECK_IN_CHILD(PineAnswers());
+			StartHardcoreMode();
+			CHECK_IN_CHILD(!PineAnswers());
+			RunPostedTasks();
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(!PineAnswers());
+			CHECK_IN_CHILD(!PINEServer::IsInitialized());
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(VMSettings, PineIsBackWhenThePlayerEndsHardcoreMode)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithPine();
+			StartHardcoreMode();
+			VMManager::ApplySettings();
+			Settings().SetBoolValue("Achievements", "ChallengeMode", false);
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(!Achievements::IsHardcoreModeActive());
+			CHECK_IN_CHILD(PINEServer::IsInitialized());
+			CHECK_IN_CHILD(PineAnswers());
+			PINEServer::Deinitialize();
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// As for a game that turns out to have no achievements.
+TEST_F(VMSettings, PineIsBackWhenHardcoreModeEndsByItself)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithPine();
+			StartHardcoreMode();
+			VMManager::ApplySettings();
+			Achievements::DisableHardcoreMode();
+			RunPostedTasks();
+			CHECK_IN_CHILD(PINEServer::IsInitialized());
+			CHECK_IN_CHILD(PineAnswers());
+			PINEServer::Deinitialize();
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The end of the CPU thread ends hardcore mode too. On a phone the next game starts another CPU thread.
+TEST_F(VMSettings, PineStaysClosedFromTheEndOfTheCpuThreadToTheNext)
+{
+	struct Case
+	{
+		const char* name;
+		bool hardcore;
+		bool at_once;
+	};
+	for (const auto& [name, hardcore, at_once] : {
+			 Case{"no hardcore mode", false, false},
+			 Case{"hardcore mode, posted tasks run after the CPU thread", true, false},
+			 Case{"hardcore mode, posted tasks run at once", true, true},
+		 })
+	{
+		SCOPED_TRACE(name);
+		EXPECT_EXIT(
+			{
+				PauseGameWithPine();
+				if (hardcore)
+					StartHardcoreMode();
+				VMManager::ApplySettings();
+				RunPostedTasks();
+				CHECK_IN_CHILD(PINEServer::IsInitialized() == !hardcore);
+				StubHost::SetRunCpuThreadTasksAtOnce(at_once);
+
+				VMManager::Internal::SetStateForTests(VMState::Shutdown);
+				recompiler_tests::RecompilerTestEnvironment::Shutdown();
+				VMManager::Internal::CPUThreadShutdown();
+				CHECK_IN_CHILD(!Achievements::IsHardcoreModeActive());
+				RunPostedTasks();
+				CHECK_IN_CHILD(!PINEServer::IsInitialized());
+
+				CHECK_IN_CHILD(VMManager::Internal::CPUThreadInitialize());
+				CHECK_IN_CHILD(PINEServer::IsInitialized());
+				PINEServer::Deinitialize();
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
 }
 
 TEST_F(VMSettings, AChangeDuringAVideoKeepsTheShapeChosenForVideos)
