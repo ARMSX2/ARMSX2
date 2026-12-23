@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "pcsx2/GS/GSBlock.h"
-#include "pcsx2/GS/GSClut.h"
 #include "pcsx2/GS/MultiISA.h"
 #include <gtest/gtest.h>
 #include <string.h>
