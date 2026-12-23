@@ -353,3 +353,37 @@ TEST_F(BigPictureSettings, AMacroMadeForAnotherPadTypeCanBeShown)
 	Press(page, 0, ICON_PF_EMPTY_KEYCAP " Macro Button 2");
 	EXPECT_EQ(Base().GetStringValue("Pad1", "Macro2Binds"), "Cross & Up");
 }
+
+// ------------------------------------------------------------------ dialogs that change the settings
+
+TEST_F(BigPictureSettings, ResettingTheControllersIsAppliedAndKept)
+{
+	Base().SetStringValue("Pad1", "Cross", "Keyboard/Q");
+
+	ResetControllerSettings();
+	Choose(ICON_FA_CHECK " Yes");
+	EXPECT_TRUE(TheDialogWaitsForTheSettings());
+
+	EXPECT_NE(Base().GetStringValue("Pad1", "Cross"), "Keyboard/Q");
+	EXPECT_TRUE(SettingsWereChanged());
+}
+
+TEST_F(BigPictureSettings, AnAchievementSoundIsPickedAndPutBackUnderTheSettingsLock)
+{
+	const std::string sound = Path::Combine(m_dir, "ding.wav");
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(sound.c_str(), "RIFF", 4));
+	const Page page = &DrawAchievementsSettingsPage;
+
+	Press(page, ICON_FA_MUSIC " Notification Sound");
+	Pick(ICON_FA_FILE " Select File");
+	Choose(ICON_FA_FILE " ding.wav");
+	EXPECT_TRUE(TheDialogWaitsForTheSettings());
+	EXPECT_EQ(Base().GetStringValue("Achievements", "InfoSoundName"), sound);
+	EXPECT_TRUE(SettingsWereChanged());
+
+	Press(page, ICON_FA_MUSIC " Notification Sound");
+	Choose(ICON_FA_ROTATE_RIGHT " Reset to Default");
+	EXPECT_TRUE(TheDialogWaitsForTheSettings());
+	EXPECT_FALSE(Base().ContainsValue("Achievements", "InfoSoundName"));
+	EXPECT_TRUE(SettingsWereChanged());
+}

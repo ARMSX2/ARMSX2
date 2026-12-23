@@ -5200,6 +5200,7 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 						auto callback = [bsi, key = key](const std::string& path) {
 							if (!path.empty())
 							{
+								auto lock = Host::GetSettingsLock();
 								bsi->SetStringValue("Achievements", key.c_str(), path.c_str());
 								SetSettingsChanged(bsi);
 							}
@@ -5209,7 +5210,9 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 					}
 					else if (index == 1)
 					{
+						auto lock = Host::GetSettingsLock();
 						const TinyString preview_path = bsi->GetTinyStringValue("Achievements", key.c_str(), default_path.c_str());
+						lock.unlock();
 						if (!Common::PlaySoundAsync(preview_path.c_str()))
 						{
 							ShowToast(ICON_FA_TRIANGLE_EXCLAMATION,
@@ -5219,6 +5222,7 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 					}
 					else if (index == 2)
 					{
+						auto lock = Host::GetSettingsLock();
 						if (bsi->ContainsValue("Achievements", key.c_str()))
 						{
 							bsi->DeleteValue("Achievements", key.c_str());
@@ -5254,11 +5258,13 @@ void FullscreenUI::ResetControllerSettings()
 		[](bool result) {
 			if (result)
 			{
+				auto lock = Host::GetSettingsLock();
 				SettingsInterface* dsi = GetEditingSettingsInterface();
 
 				Pad::SetDefaultControllerConfig(*dsi);
 				Pad::SetDefaultHotkeyConfig(*dsi);
 				USB::SetDefaultConfiguration(dsi);
+				SetSettingsChanged(dsi);
 				ShowToast(ICON_FA_CIRCLE_CHECK, FSUI_STR("Controller settings reset to default."));
 			}
 		});
