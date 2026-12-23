@@ -58,9 +58,6 @@ public:
 	/// Not currently jitted.
 	static void DrawRect(const GSVector4i& r, const GSVertexSW& v, GSScanlineLocalData& local);
 
-	void UpdateDrawStats(u64 frame, u64 ticks, int actual, int total, int prims);
-	void PrintStats();
-
 	/// The C++ rasteriser, used when there is no code memory to compile into.
 	/// Public so it can be run beside the generated code to compare the two.
 	static void CSetupPrim(const GSVertexSW* vertex, const u16* index, const GSVertexSW& dscan, GSScanlineLocalData& local);

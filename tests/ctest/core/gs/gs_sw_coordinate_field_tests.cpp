@@ -367,7 +367,7 @@ protected:
 		data.index = index;
 		data.index_count = 3;
 
-		isa_native::GSRasterizer r(nullptr, 0, 1);
+		isa_native::GSRasterizer r(0, 1);
 		r.Draw(data);
 
 		for (int y = 0; y < kSize; y++)

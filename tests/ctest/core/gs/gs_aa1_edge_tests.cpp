@@ -46,6 +46,11 @@ struct EdgePixel
 
 std::vector<EdgePixel>* g_edges = nullptr;
 int g_spans = 0;
+int g_span_pixels = 0;
+
+// What the rasterizer says it drew, asked for twice.
+int g_counted = 0;
+int g_counted_again = 0;
 
 // The edge walk hands over references into the buffer it fills from the start, so the
 // distance from the first one drawn is how much of the buffer a primitive used.
@@ -63,9 +68,10 @@ void RecordEdge(int pixels, int left, int top, const GSVertexSW& scan, GSScanlin
 		g_edges->push_back({left + i, top, cov, cov >> 9});
 }
 
-void RecordSpan(int, int, int, const GSVertexSW&, GSScanlineLocalData&)
+void RecordSpan(int pixels, int, int, const GSVertexSW&, GSScanlineLocalData&)
 {
 	g_spans++;
+	g_span_pixels += pixels;
 }
 
 void NoSetup(const GSVertexSW*, const u16*, const GSVertexSW&, GSScanlineLocalData&) {}
@@ -81,6 +87,7 @@ std::vector<EdgePixel> EdgePixelsOf(const float (&xy)[N][2], int scissor)
 	std::vector<EdgePixel> out;
 	g_edges = &out;
 	g_spans = 0;
+	g_span_pixels = 0;
 	g_first_entry = nullptr;
 	g_entries_used = 0;
 
@@ -109,8 +116,10 @@ std::vector<EdgePixel> EdgePixelsOf(const float (&xy)[N][2], int scissor)
 	data.draw_scanline = &RecordSpan;
 	data.draw_edge = &RecordEdge;
 
-	isa_native::GSRasterizer r(nullptr, 0, 1);
+	isa_native::GSRasterizer r(0, 1);
 	r.Draw(data);
+	g_counted = r.GetPixels(true);
+	g_counted_again = r.GetPixels(true);
 
 	g_edges = nullptr;
 	std::sort(out.begin(), out.end(), [](const EdgePixel& a, const EdgePixel& b) {
@@ -183,6 +192,15 @@ TEST(Aa1EdgeBand, TheBandDoesNotReachTwoColumnsOut)
 	EXPECT_EQ(CountAtX(px, 79), 0);
 	for (const EdgePixel& p : px)
 		EXPECT_LE(p.x, 96) << "edge pixel past the primitive at (" << p.x << "," << p.y << ")";
+}
+
+TEST(SwPixelCount, CountsEveryPixelDrawnAndStartsOverWhenAsked)
+{
+	const std::vector<EdgePixel> px = EdgePixelsOfTriangle(kRightTriangle);
+
+	ASSERT_GT(g_span_pixels, 0);
+	EXPECT_EQ(g_counted, g_span_pixels + static_cast<int>(px.size()));
+	EXPECT_EQ(g_counted_again, 0);
 }
 
 // The largest primitives the GS can draw: the scissor reaches 2048 pixels each way. All

@@ -20,8 +20,6 @@
 #include "common/StringUtil.h"
 #include <cstring>
 
-#define ENABLE_DRAW_STATS 0
-
 MULTI_ISA_UNSHARED_IMPL;
 
 // The GS steps depth by the exact gradient truncated onto a 2^-10 grid, not by
@@ -80,8 +78,6 @@ __forceinline static void FormDepthGradients(const GSVector4& dv0p, double dv0z,
 	dedge_z = (dv0z * d1x - dv1z * d0x) / cross;
 }
 
-int GSRasterizerData::s_counter = 0;
-
 static int compute_best_thread_height(int threads)
 {
 	// - for more threads screen segments should be smaller to better distribute the pixels
@@ -96,15 +92,11 @@ static int compute_best_thread_height(int threads)
 		return 4;
 }
 
-GSRasterizer::GSRasterizer(GSDrawScanline* ds, int id, int threads)
-	: m_ds(ds)
-	, m_id(id)
+GSRasterizer::GSRasterizer(int id, int threads)
+	: m_id(id)
 	, m_threads(threads)
 	, m_scanmsk_value(0)
 {
-	memset(&m_pixels, 0, sizeof(m_pixels));
-	m_primcount = 0;
-
 	m_thread_height = compute_best_thread_height(threads);
 
 	m_edge.buff = static_cast<GSVertexSW*>(_aligned_malloc(sizeof(GSVertexSW) * EDGE_BUFFER_SIZE, VECTOR_ALIGNMENT));
@@ -141,24 +133,6 @@ bool GSRasterizer::IsOneOfMyScanlines(int top) const
 	return m_scanline[top >> m_thread_height] != 0;
 }
 
-bool GSRasterizer::IsOneOfMyScanlines(int top, int bottom) const
-{
-	pxAssert(top >= 0 && top < 2048 && bottom >= 0 && bottom < 2048);
-
-	top = top >> m_thread_height;
-	bottom = (bottom + (1 << m_thread_height) - 1) >> m_thread_height;
-
-	while (top < bottom)
-	{
-		if (m_scanline[top++])
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 int GSRasterizer::FindMyNextScanline(int top) const
 {
 	int i = top >> m_thread_height;
@@ -176,11 +150,11 @@ int GSRasterizer::FindMyNextScanline(int top) const
 
 int GSRasterizer::GetPixels(bool reset)
 {
-	int pixels = m_pixels.sum;
+	int pixels = m_pixels;
 
 	if (reset)
 	{
-		m_pixels.sum = 0;
+		m_pixels = 0;
 	}
 
 	return pixels;
@@ -190,13 +164,6 @@ void GSRasterizer::Draw(GSRasterizerData& data)
 {
 	if ((data.vertex && data.vertex_count == 0) || (data.index && data.index_count == 0))
 		return;
-
-	m_pixels.actual = 0;
-	m_pixels.total = 0;
-	m_primcount = 0;
-
-	if constexpr (ENABLE_DRAW_STATS)
-		data.start = GetCPUTicks();
 
 	m_setup_prim = data.setup_prim;
 	m_draw_scanline = data.draw_scanline;
@@ -303,20 +270,11 @@ void GSRasterizer::Draw(GSRasterizerData& data)
 #if _M_SSE >= 0x501
 	_mm256_zeroupper();
 #endif
-
-	data.pixels = m_pixels.actual;
-
-	m_pixels.sum += m_pixels.actual;
-
-	if constexpr (ENABLE_DRAW_STATS)
-		m_ds->UpdateDrawStats(data.frame, GetCPUTicks() - data.start, m_pixels.actual, m_pixels.total, m_primcount);
 }
 
 template <bool scissor_test>
 void GSRasterizer::DrawPoint(const GSVertexSW* vertex, int vertex_count, const u16* index, int index_count)
 {
-	m_primcount++;
-
 	if (index)
 	{
 		for (int i = 0; i < index_count; i++, index++)
@@ -716,8 +674,6 @@ void GSRasterizer::DrawEdgeLine(const GSVertexSW& v0, const GSVertexSW& v1, cons
 
 void GSRasterizer::DrawLine(const GSVertexSW* vertex, const u16* index)
 {
-	m_primcount++;
-
 	const GSVertexSW& v0 = vertex[index[0]];
 	const GSVertexSW& v1 = vertex[index[1]];
 
@@ -746,8 +702,6 @@ static const u8 s_ysort[8][4] =
 
 void GSRasterizer::DrawTriangle(const GSVertexSW* vertex, const u16* index)
 {
-	m_primcount++;
-
 	GSVertexSW2 edge;
 	GSVertexSW2 dedge;
 	GSVertexSW2 dscan;
@@ -1296,8 +1250,6 @@ __noinline static bool SetupTriangle(const GSVertexSW* vertex, const u16* index,
 
 void GSRasterizer::DrawTriangle(const GSVertexSW* vertex, const u16* index)
 {
-	m_primcount++;
-
 	// The block is eight pixels wide only when texturing, fog and AA1 are all off,
 	// else four (GSBlockWalk.h). Fog uses the same walk as colour.
 	const GSScanlineSelector sel = m_local.gd->sel;
@@ -1478,8 +1430,6 @@ void GSRasterizer::DrawTriangleSection(int top, int bottom, int prim_top, GSVert
 
 void GSRasterizer::DrawSprite(const GSVertexSW* vertex, const u16* index)
 {
-	m_primcount++;
-
 	const GSVertexSW& v0 = vertex[index[0]];
 	const GSVertexSW& v1 = vertex[index[1]];
 
@@ -1513,10 +1463,7 @@ void GSRasterizer::DrawSprite(const GSVertexSW* vertex, const u16* index)
 		{
 			GSDrawScanline::DrawRect(r, scan, m_local);
 
-			int pixels = r.width() * r.height();
-
-			m_pixels.actual += pixels;
-			m_pixels.total += pixels;
+			m_pixels += r.width() * r.height();
 		}
 		else
 		{
@@ -1530,10 +1477,7 @@ void GSRasterizer::DrawSprite(const GSVertexSW* vertex, const u16* index)
 
 				GSDrawScanline::DrawRect(r, scan, m_local);
 
-				int pixels = r.width() * r.height();
-
-				m_pixels.actual += pixels;
-				m_pixels.total += pixels;
+				m_pixels += r.width() * r.height();
 
 				top = r.bottom + ((m_threads - 1) << m_thread_height);
 			}
@@ -1680,20 +1624,10 @@ void GSRasterizer::Flush(const GSVertexSW* vertex, const u16* index, const GSVer
 	}
 }
 
-#if _M_SSE >= 0x501
-#define PIXELS_PER_LOOP 8
-#else
-#define PIXELS_PER_LOOP 4
-#endif
-
 void GSRasterizer::DrawScanline(int pixels, int left, int top, const GSVertexSW& scan)
 {
 	if ((m_scanmsk_value & 2) && (m_scanmsk_value & 1) == (top & 1)) return;
-	m_pixels.actual += pixels;
-	m_pixels.total += ((left + pixels + (PIXELS_PER_LOOP - 1)) & ~(PIXELS_PER_LOOP - 1)) - (left & ~(PIXELS_PER_LOOP - 1));
-	//m_pixels.total += ((left + pixels + (PIXELS_PER_LOOP - 1)) & ~(PIXELS_PER_LOOP - 1)) - left;
-
-	pxAssert(m_pixels.actual <= m_pixels.total);
+	m_pixels += pixels;
 
 	// The colour walk's tables are per row: their jumps are floored with the row's
 	// fractional part included (GSDrawScanline.cpp). Zero tables for a walkless
@@ -1707,10 +1641,7 @@ void GSRasterizer::DrawScanline(int pixels, int left, int top, const GSVertexSW&
 void GSRasterizer::DrawEdge(int pixels, int left, int top, const GSVertexSW& scan)
 {
 	if ((m_scanmsk_value & 2) && (m_scanmsk_value & 1) == (top & 1)) return;
-	m_pixels.actual += 1;
-	m_pixels.total += PIXELS_PER_LOOP - 1;
-
-	pxAssert(m_pixels.actual <= m_pixels.total);
+	m_pixels++;
 
 	m_draw_edge(pixels, left, top, scan, m_local);
 }
@@ -1718,7 +1649,7 @@ void GSRasterizer::DrawEdge(int pixels, int left, int top, const GSVertexSW& sca
 //
 
 GSSingleRasterizer::GSSingleRasterizer()
-	: m_r(&m_ds, 0, 1)
+	: m_r(0, 1)
 {
 }
 
@@ -1755,13 +1686,6 @@ int GSSingleRasterizer::GetPixels(bool reset /*= true*/)
 	return m_r.GetPixels(reset);
 }
 
-void GSSingleRasterizer::PrintStats()
-{
-#ifdef ENABLE_DRAW_STATS
-	m_ds.PrintStats();
-#endif
-}
-
 //
 
 GSRasterizerList::GSRasterizerList(int threads)
@@ -1776,7 +1700,7 @@ GSRasterizerList::GSRasterizerList(int threads)
 		m_scanline[i] = static_cast<u8>(i % threads);
 	}
 
-	m_serial = std::unique_ptr<GSRasterizer>(new GSRasterizer(&m_ds, 0, 1));
+	m_serial = std::unique_ptr<GSRasterizer>(new GSRasterizer(0, 1));
 
 	PerformanceMetrics::SetGSSWThreadCount(threads);
 }
@@ -1914,7 +1838,7 @@ std::unique_ptr<IRasterizer> GSRasterizerList::Create(int threads)
 
 	for (int i = 0; i < threads; i++)
 	{
-		rl->m_r.push_back(std::unique_ptr<GSRasterizer>(new GSRasterizer(&rl->m_ds, i, threads)));
+		rl->m_r.push_back(std::unique_ptr<GSRasterizer>(new GSRasterizer(i, threads)));
 		auto& r = *rl->m_r[i];
 		rl->m_workers.push_back(std::unique_ptr<GSWorker>(new GSWorker(
 			[i]() { GSRasterizerList::OnWorkerStartup(i); },
@@ -1923,10 +1847,6 @@ std::unique_ptr<IRasterizer> GSRasterizerList::Create(int threads)
 	}
 
 	return rl;
-}
-
-void GSRasterizerList::PrintStats()
-{
 }
 
 #define INIT4(x0, x1, x2, x3, x4) static_cast<DrawEdgeTrianglePtr>(&GSRasterizer::DrawEdgeTriangle<x0, x1, x2, x3, x4>)

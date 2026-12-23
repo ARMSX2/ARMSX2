@@ -211,7 +211,7 @@ namespace
 		// AA1 on", and a triangle with one runs a SECOND Flush carrying a zeroed dscan.
 		data.draw_edge = nullptr;
 
-		isa_native::GSRasterizer r(nullptr, 0, 1);
+		isa_native::GSRasterizer r(0, 1);
 		r.Draw(data);
 
 		EXPECT_TRUE(g_rec.setup_ran) << "the setup callback never ran, so nothing was measured";

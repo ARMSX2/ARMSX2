@@ -353,7 +353,7 @@ protected:
 		data.index = index;
 		data.index_count = 6;
 
-		isa_native::GSRasterizer r(nullptr, 0, 1);
+		isa_native::GSRasterizer r(0, 1);
 		r.Draw(data);
 
 		out.assign(static_cast<size_t>(w) * h, 0);

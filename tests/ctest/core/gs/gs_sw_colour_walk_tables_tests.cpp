@@ -79,7 +79,7 @@ void NoSetup(const GSVertexSW*, const u16*, const GSVertexSW&, GSScanlineLocalDa
 class ColourWalkTables : public ::testing::Test
 {
 protected:
-	isa_native::GSRasterizer m_r{nullptr, 0, 1};
+	isa_native::GSRasterizer m_r{0, 1};
 
 	SpanLog Run(GS_PRIM_CLASS primclass, GSVertexSW* vertex, int count, bool iip)
 	{
