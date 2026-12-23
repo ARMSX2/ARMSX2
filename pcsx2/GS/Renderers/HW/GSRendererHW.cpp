@@ -3952,6 +3952,7 @@ void GSRendererHW::MaterializeDeferredScratchCopyAt(size_t index)
 		entry.step_count, rt->m_texture, rt->m_scale);
 
 	rt->UpdateValidity(dst_rect);
+	rt->UpdateDrawn(dst_rect);
 	rt->m_32_bits_fmt = true;
 	rt->m_used = true;
 	rt->m_from_deferred_scratch = true;

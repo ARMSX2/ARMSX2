@@ -24,10 +24,50 @@ namespace
 	constexpr u32 SRC_TEX_B_BP = 0x3600; // 128x128 P8
 	constexpr u32 SRC_TEX_C_BP = 0x3800; // 64x64 P8
 	constexpr u32 CLUT_BP = 0x3A00;
+	constexpr u32 READBACK_PIXEL = 0x40123456;
+
+	/// A readback buffer full of READBACK_PIXEL, whatever is copied into it: local memory shows where a read of a
+	/// target landed.
+	class FilledDownload final : public GSDownloadTexture
+	{
+	public:
+		FilledDownload(u32 width, u32 height, GSTexture::Format format)
+			: GSDownloadTexture(width, height, format)
+			, m_buffer(GetBufferSize(width, height, format) / sizeof(u32), READBACK_PIXEL)
+		{
+		}
+
+		bool Map(const GSVector4i& read_rc) override
+		{
+			m_map_pointer = reinterpret_cast<const u8*>(m_buffer.data());
+			return true;
+		}
+		void Unmap() override { m_map_pointer = nullptr; }
+		void Flush() override {}
+#ifdef PCSX2_DEVBUILD
+		void SetDebugName(std::string_view name) override {}
+#endif
+
+	protected:
+		void DoCopyFromTexture(const GSVector4i& drc, GSTexture* stex, const GSVector4i& src, u32 src_level,
+			bool use_transfer_pitch) override
+		{
+			m_current_pitch = GetTransferPitch(use_transfer_pitch ? static_cast<u32>(drc.width()) : m_width, 1);
+			m_needs_flush = false;
+		}
+
+	private:
+		std::vector<u32> m_buffer;
+	};
 
 	class CountingDevice final : public CaptureDevice
 	{
 	public:
+		std::unique_ptr<GSDownloadTexture> CreateDownloadTexture(u32 width, u32 height, GSTexture::Format format) override
+		{
+			return std::make_unique<FilledDownload>(width, height, format);
+		}
+
 		void DoRenderHW(GSHWDrawConfig& config) override
 		{
 			CaptureDevice::DoRenderHW(config);
@@ -40,6 +80,8 @@ namespace
 			ShaderConvertSelector shader, Filter filter) override
 		{
 			m_stretch_rects++;
+			if (shader.Shader() == ShaderConvert::RTA_DECORRECTION)
+				m_alpha_halvings++;
 			CaptureDevice::DoStretchRect(sTex, sRect, dTex, dRect, shader, filter);
 		}
 
@@ -54,12 +96,14 @@ namespace
 			m_draws = 0;
 			m_stretch_rects = 0;
 			m_copy_rects = 0;
+			m_alpha_halvings = 0;
 			m_last_tex = nullptr;
 			m_last_tex_size = GSVector2i(0, 0);
 		}
 
 		u32 m_stretch_rects = 0;
 		u32 m_copy_rects = 0;
+		u32 m_alpha_halvings = 0;
 		GSTexture* m_last_tex = nullptr;
 		GSVector2i m_last_tex_size{};
 	};
@@ -589,6 +633,25 @@ namespace
 		EXPECT_EQ(texture->GetLease(), lease) << "the target was made again";
 	}
 
+	// The guest reads a deferred copy back: it gets the copy, not what local memory held before.
+	TEST_F(GSDeferredScratchCopy, ALocalMemoryReadReturnsTheDeferredCopy)
+	{
+		GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
+		SeedTextures();
+		m_counting->ResetCounts();
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
+		ASSERT_EQ(m_counting->m_draws, 0u) << "the copy was not deferred";
+
+		GIFRegBITBLTBUF blit = {};
+		blit.SBP = SCRATCH_L0_PAGE << 5;
+		blit.SBW = 2;
+		blit.SPSM = PSMCT32;
+		m_gs->InvalidateLocalMem(blit, GSVector4i(0, 0, 128, 128));
+		for (const GSVector2i& at : {GSVector2i(0, 0), GSVector2i(127, 0), GSVector2i(64, 64), GSVector2i(0, 127), GSVector2i(127, 127)})
+			EXPECT_EQ(m_gs->m_mem.ReadPixel32(at.x, at.y, blit.SBP, blit.SBW), READBACK_PIXEL) << at.x << "," << at.y;
+		EXPECT_EQ(m_counting->m_alpha_halvings, 0u) << "the read halved the alpha the copy wrote";
+	}
+
 	// The copy writes the alpha of its source, so a draw that samples the target takes the alpha as it is.
 	TEST_F(GSDeferredScratchCopy, ADrawnCopyIsSampledWithItsOwnAlpha)
 	{
@@ -603,5 +666,19 @@ namespace
 		ASSERT_EQ(m_counting->m_draws, 1u);
 		ASSERT_EQ(m_counting->m_last_tex, t->m_texture) << "the draw does not sample the copy";
 		EXPECT_EQ(m_counting->m_ps.rta_source_correction, 0u) << "the draw halves the alpha the copy wrote";
+	}
+
+	// A save state and a change of renderer take local memory after ReadbackTextureCache().
+	TEST_F(GSDeferredScratchCopy, AFullReadbackWritesTheDeferredCopies)
+	{
+		GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
+		SeedTextures();
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
+		SendScratchSprite(*m_gs, SCRATCH_L1_PAGE, 1, 64, 64, SCRATCH_L0_PAGE << 5, 2, PSMCT32, 7, 7);
+
+		g_gs_renderer->ReadbackTextureCache();
+		EXPECT_EQ(m_gs->m_mem.ReadPixel32(127, 127, SCRATCH_L0_PAGE << 5, 2), READBACK_PIXEL);
+		EXPECT_EQ(m_gs->m_mem.ReadPixel32(63, 63, SCRATCH_L1_PAGE << 5, 1), READBACK_PIXEL);
+		EXPECT_EQ(m_gs->m_mem.ReadPixel32(0, 64, SCRATCH_L1_PAGE << 5, 1), 0u) << "memory after the copy was written";
 	}
 } // namespace
