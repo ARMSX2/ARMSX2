@@ -3292,6 +3292,21 @@ bool SaveStateBase::vmFreeze()
 	return IsOkay();
 }
 
+// vmFreeze() for a state that has neither the program's path nor whether it had started.
+void VMManager::Internal::RestoreProgramFromLegacyState(u32 crc)
+{
+	if (crc == 0 || VMManager::HasBootedELF())
+		return;
+
+	if (s_current_crc != crc && s_disc_crc == crc)
+		UpdateELFInfo(s_disc_elf);
+
+	// Some games run a second program from the disc. Its path is not known here, but the CRC is enough for the fixes.
+	s_current_crc = crc;
+	s_elf_executed = true;
+	HandleELFChange(true);
+}
+
 std::string VMManager::GetSaveStateFileName(const char* game_serial, u32 game_crc, s32 slot, bool backup)
 {
 	std::string filename;
