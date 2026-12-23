@@ -507,9 +507,8 @@ namespace
 		return data;
 	}
 
-	std::vector<Picture> DrawItems(const std::vector<u8>& models)
+	std::vector<Picture> DrawItems(const std::vector<u8>& models, GuestMemory mem = Playing())
 	{
-		GuestMemory mem = Playing();
 		std::ranges::copy(models, mem.Bytes().begin() + MODELS);
 		std::vector<Snapshot> shots = TexturesInMemory(GAME, ~DISC_PART);
 		EXPECT_FALSE(NeedsGraphicsMemory(shots));
@@ -713,8 +712,37 @@ TEST(ResidentEvil4, LeavesOutAModelThatTakesTooLong)
 	EXPECT_FALSE(is_drawn(square, 65, 1)) << "materials";
 	EXPECT_TRUE(is_drawn(points, 60, 4));
 	EXPECT_FALSE(is_drawn(points, 62, 4)) << "triangles";
-	EXPECT_TRUE(is_drawn(sheet, 1, 1));
-	EXPECT_FALSE(is_drawn(sheet, 1, 2)) << "pixels";
+	EXPECT_TRUE(is_drawn(sheet, 1, 7));
+	EXPECT_FALSE(is_drawn(sheet, 1, 8)) << "pixels";
+
+	// It is the same limit for all items together.
+	std::vector<u8> models = ItemModels();
+	const size_t model = PutModel(models, {}, sheet, 1), skin = PutTextures(models, 0x80102040);
+	GuestMemory mem = Playing();
+	for (u32 item = 0; item < 64; item++)
+	{
+		PutPlace(models, 0, 2 * item, model);
+		PutPlace(models, 0, 2 * item + 1, skin);
+		mem.Put(0x326de8 + item * 0x58, std::array<u16, 3>{static_cast<u16>(item), 0, 3 | 2 << 8});
+	}
+	EXPECT_EQ(DrawItems(models, std::move(mem)).size(), 7u);
+}
+
+TEST(ResidentEvil4, StopsAtTheNextItemWhenThePicturesAreNotWantedAnyMore)
+{
+	std::vector<u8> models = ItemModels();
+	PutPlace(models, 0, 2 * HANDGUN_AMMO + 1, PutTextures(models, 0) + 4); // no textures
+	GuestMemory mem = Playing();
+	std::ranges::copy(models, mem.Bytes().begin() + MODELS);
+	std::vector<Snapshot> shots = TexturesInMemory(GAME, ~DISC_PART);
+	CaptureMain(shots, mem.Bytes());
+	std::vector<std::string> asked;
+	const auto publish = [&asked](const char* name, int, int, int, const std::vector<u32>&) {
+		asked.push_back(name);
+		return false;
+	};
+	EXPECT_EQ(PublishTextures(shots, publish), 0u);
+	EXPECT_EQ(asked, std::vector<std::string>{""}) << "after the first item, which has no picture";
 }
 
 TEST(ResidentEvil4, SurvivesModelsOfNonsense)

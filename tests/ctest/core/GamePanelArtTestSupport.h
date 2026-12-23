@@ -39,7 +39,8 @@ namespace GamePanelTest
 		Publish Sink()
 		{
 			return [this](const char* name, int width, int height, int tile, const std::vector<u32>& pixels) {
-				pictures.push_back({name, width, height, tile, pixels});
+				if (!pixels.empty())
+					pictures.push_back({name, width, height, tile, pixels});
 				return pictures.size() < limit;
 			};
 		}

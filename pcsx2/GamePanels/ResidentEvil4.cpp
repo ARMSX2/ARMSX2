@@ -679,13 +679,12 @@ namespace GamePanels
 		/// Fewer of them share the textures too.
 		u32 TexturesOf(u32 item) { return item == 0x40 ? 0x21 : item == 0x6d ? 0x35 : item == 0x97 ? 0x95 : item; }
 
-		/// Draws an item as it lies in the case, seen from above. False when its model does not hold together, or would take
-		/// much longer than any of the game's: for those it looks at 8 times the picture's pixels at most.
-		bool DrawItem(Bytes models, u32 item, Size size, std::vector<u32>& image)
+		/// Draws an item as it lies in the case, seen from above. False when its model does not hold together, or when it has to
+		/// look at more pixels than are `left`, which goes down by those it did look at.
+		bool DrawItem(Bytes models, u32 item, Size size, int& left, std::vector<u32>& image)
 		{
 			constexpr int FINER = 2, SQUARE = CASE_SQUARE * FINER;
 			constexpr float UNIT = SQUARE / 100.0f; // a square of the case is 100 units of the models
-			constexpr int LONGEST = 100; // times the picture's pixels
 			Model model;
 			std::vector<Colors> textures;
 			const size_t shape = Entry(models, 0, 2 * ModelOf(item)), skin = Entry(models, 0, 2 * TexturesOf(item) + 1);
@@ -694,7 +693,6 @@ namespace GamePanels
 			const int width = size.columns * SQUARE, height = size.rows * SQUARE;
 			std::vector<float> depth(width * height, -1e9f);
 			std::vector<Color> colors(width * height);
-			int left = LONGEST * width * height;
 			for (const Triangle& t : model.triangles)
 			{
 				if (left < 0)
@@ -739,7 +737,8 @@ namespace GamePanels
 			return true;
 		}
 
-		/// Publishes a picture for each kind of item there can be in the case, named by its number.
+		/// Publishes a picture for each kind of item there can be in the case, named by its number. For the game's own models it
+		/// looks at 30 million pixels altogether. With twice as many the rest is left out.
 		bool DrawItems(Bytes data, const Publish& publish)
 		{
 			if (data.size() != MODELS_SIZE + SIZES_COUNT * SIZES_STEP)
@@ -747,12 +746,19 @@ namespace GamePanels
 			const Bytes models = data.first(MODELS_SIZE);
 			const Memory sizes{data.subspan(MODELS_SIZE)};
 			bool any = false;
-			for (u32 item = 0; item < MODELS_COUNT / 2; item++)
+			int left = 60'000'000;
+			for (u32 item = 0; item < MODELS_COUNT / 2 && left > 0; item++)
 			{
 				std::vector<u32> image;
 				const Size size = SizeOf(sizes, 0, static_cast<u16>(item));
-				if (!size.columns || !DrawItem(models, item, size, image))
+				if (!size.columns)
 					continue;
+				if (!DrawItem(models, item, size, left, image))
+				{
+					if (!publish("", 0, 0, -1, {}))
+						return false;
+					continue;
+				}
 				if (!publish(("item" + std::to_string(item)).c_str(), size.columns * CASE_SQUARE, size.rows * CASE_SQUARE, -1, image))
 					return false;
 				any = true;

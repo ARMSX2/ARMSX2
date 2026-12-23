@@ -221,6 +221,8 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 	const Publish publish = [&](const char* name, int width, int height, int tile, const std::vector<u32>& pixels) {
 		if (!current() || env->ExceptionCheck())
 			return false;
+		if (pixels.empty())
+			return true;
 		const jstring j_name = env->NewStringUTF(name);
 		const jintArray j_pixels = j_name ? env->NewIntArray(static_cast<jsize>(pixels.size())) : nullptr;
 		if (j_pixels)
