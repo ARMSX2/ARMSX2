@@ -236,7 +236,7 @@ fun NetworkTab(state: MutableState<Settings>) {
             label = str("network.primaryDns"),
             options = listOf(str("network.dns.internal"), str("network.dns.manual"), str("network.dns.auto")),
             selectedIndex = primaryModes.indexOf(s.network.dev9ModeDns1),
-            description = str("network.dns.primary.help"),
+            description = str("network.dns.primary.help").takeUnless { com.armsx2.BuildConfig.LINUX }, // Advice for Android.
             field = "dev9ModeDns1",
         ) {
             if (primaryModes[it] == "Manual" &&
