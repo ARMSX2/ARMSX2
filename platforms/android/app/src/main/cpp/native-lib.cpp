@@ -1159,7 +1159,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setThermals(JNIEnv*, jclass, jfloat cpu, jf
 extern "C"
 JNIEXPORT jfloat JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_getVPS(JNIEnv*, jclass) {
-    return VMManager::HasValidVM() ? static_cast<jfloat>(PerformanceMetrics::GetInternalFPS()) : 0.0f;
+    return VMManager::HasValidVM() ? static_cast<jfloat>(PerformanceMetrics::GetFPS()) : 0.0f;
 }
 
 extern "C"
@@ -1344,8 +1344,13 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getPerfSnapshot(JNIEnv *env, jclass) {
     w.BeginObject();
     w.KeyBool("valid", valid);
     if (valid) {
-        w.KeyDouble("fps", PerformanceMetrics::GetFPS());
-        w.KeyDouble("vps", PerformanceMetrics::GetInternalFPS());
+        // The overlay's FPS (the game's own pictures, null where they cannot be counted) and VPS (the
+        // console's fields). Reports of 3.0.5 and older have the two the other way round.
+        if (PerformanceMetrics::IsInternalFPSValid())
+            w.KeyDouble("fps", PerformanceMetrics::GetInternalFPS());
+        else
+            w.KeyNull("fps");
+        w.KeyDouble("vps", PerformanceMetrics::GetFPS());
         w.KeyDouble("nominal_fps", VMManager::GetFrameRate());
         w.KeyDouble("speed_percent", PerformanceMetrics::GetSpeed());
         // Full speed while the panel lock runs the game at the panel's rate.
