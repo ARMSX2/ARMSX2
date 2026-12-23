@@ -45,3 +45,14 @@ bool SDLFrontend::StopRequest::Take(bool by_default)
 	const Answer answer = m_answer.exchange(Answer::None);
 	return (answer == Answer::None) ? by_default : (answer == Answer::Save);
 }
+
+bool SDLFrontend::CardWait::MustWait(bool card_busy, bool running, Clock::time_point now)
+{
+	if (!m_since.has_value())
+		m_since = now;
+	if (card_busy && running && now - m_since.value() < LIMIT)
+		return true;
+
+	m_since.reset();
+	return false;
+}

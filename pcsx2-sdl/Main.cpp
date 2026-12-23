@@ -52,6 +52,7 @@
 #include <unistd.h>
 #endif
 
+#include "IconsPromptFont.h"
 #include "fmt/format.h"
 
 #include "common/Assertions.h"
@@ -84,6 +85,7 @@
 #include "pcsx2/MTGS.h"
 #include "pcsx2/PerformanceMetrics.h"
 #include "pcsx2/SIO/Pad/Pad.h"
+#include "pcsx2/SIO/Sio.h"
 #include "pcsx2/VMManager.h"
 #ifdef ENABLE_OPENGL
 #include "pcsx2/GS/Renderers/OpenGL/GLContext.h"
@@ -114,6 +116,13 @@ static std::atomic<bool> s_shutdown_requested{false};
 
 // Whether the game that is stopping leaves a resume state.
 static SDLFrontend::StopRequest s_stop_request;
+
+// How the end of the program waits for a game that writes its memory card. CPU thread.
+static SDLFrontend::CardWait s_card_wait;
+
+// The Shut Down Virtual Machine hotkey was pressed while the game wrote its memory card: the stop follows when it is done.
+// The value is the answer for s_stop_request. CPU thread.
+static std::optional<bool> s_hotkey_stop;
 
 // Display mode requested via --fullscreen-mode (0 = let the renderer pick the
 // display's preferred mode).
@@ -792,11 +801,37 @@ void Pcsx2SDL::DrainCPUThreadQueue()
 	}
 }
 
+static void TellStopWaitsForMemoryCard()
+{
+	Host::AddIconOSDMessage("StopWaitsForMemoryCard", ICON_PF_MEMORY_CARD,
+		"The game is saving to the memory card. It closes when that is done.", Host::OSD_WARNING_DURATION);
+}
+
+// Whether the end of the program, by a signal or the Quit Application hotkey, waits for the game to finish its save.
+static bool ProgramEndWaitsForMemoryCard()
+{
+	const bool was_waiting = s_card_wait.IsWaiting();
+	const bool running = (VMManager::GetState() == VMState::Running);
+	const bool must_wait = s_card_wait.MustWait(MemcardBusy::IsBusy(), running, SDLFrontend::CardWait::Clock::now());
+	if (must_wait && !was_waiting)
+		TellStopWaitsForMemoryCard();
+	return must_wait;
+}
+
 void Host::PumpMessagesOnCPUThread()
 {
-	// Honour SIGTERM / SIGINT picked up by the signal handler.
-	if (s_shutdown_requested.load(std::memory_order_acquire) && VMManager::HasValidVM())
-		VMManager::SetState(VMState::Stopping);
+	if (VMManager::HasValidVM())
+	{
+		if (s_hotkey_stop.has_value() && !MemcardBusy::IsBusy())
+		{
+			s_stop_request.Ask(s_hotkey_stop.value());
+			VMManager::SetState(VMState::Stopping);
+		}
+		else if (s_shutdown_requested.load(std::memory_order_acquire) && !ProgramEndWaitsForMemoryCard())
+		{
+			VMManager::SetState(VMState::Stopping);
+		}
+	}
 
 	Pcsx2SDL::DrainCPUThreadQueue();
 }
@@ -958,9 +993,8 @@ void Host::SetFullscreen(bool enabled)
 
 void Host::RequestExitApplication(bool allow_confirm)
 {
+	// PumpMessagesOnCPUThread() stops a game that runs. CPUThreadMain() stops one that is paused.
 	s_shutdown_requested.store(true, std::memory_order_release);
-	if (VMManager::HasValidVM())
-		VMManager::SetState(VMState::Stopping);
 }
 
 void Host::RequestExitBigPicture()
@@ -974,7 +1008,16 @@ void Host::RequestVMShutdown(bool allow_confirm, bool allow_save_state, bool def
 	if (!VMManager::HasValidVM())
 		return;
 
-	s_stop_request.Ask(allow_save_state && default_save_state);
+	const bool save_state = allow_save_state && default_save_state;
+	if (allow_confirm && MemcardBusy::IsBusy())
+	{
+		// The hotkey. The other callers do not want the player asked; Big Picture has warned about the save itself.
+		s_hotkey_stop = save_state;
+		TellStopWaitsForMemoryCard();
+		return;
+	}
+
+	s_stop_request.Ask(save_state);
 	VMManager::SetState(VMState::Stopping);
 }
 
@@ -1094,6 +1137,7 @@ void Pcsx2SDL::ShutdownVM()
 	if (program_ends)
 		MTGS::SetRunIdle(false);
 
+	s_hotkey_stop.reset();
 	VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown));
 
 	if (program_ends)

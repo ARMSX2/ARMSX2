@@ -13,6 +13,7 @@
 
 #include "common/MemorySettingsInterface.h"
 
+#include <chrono>
 #include <string>
 
 using SDLFrontend::StartMode;
@@ -70,6 +71,33 @@ TEST(SDLSession, TheFirstAnswerCountsAndLastsForOneStop)
 	stop.Ask(false);
 	EXPECT_FALSE(stop.Take(true));
 	EXPECT_TRUE(stop.Take(true));
+}
+
+TEST(SDLSession, TheEndOfTheProgramWaitsForTheMemoryCard)
+{
+	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
+	SDLFrontend::CardWait wait;
+	EXPECT_FALSE(wait.MustWait(false, true, start));
+	EXPECT_FALSE(wait.IsWaiting());
+
+	EXPECT_TRUE(wait.MustWait(true, true, start));
+	EXPECT_TRUE(wait.IsWaiting());
+	EXPECT_TRUE(wait.MustWait(true, true, start + std::chrono::seconds(5)));
+	EXPECT_FALSE(wait.MustWait(false, true, start + std::chrono::seconds(6)));
+	EXPECT_FALSE(wait.IsWaiting());
+}
+
+TEST(SDLSession, TheEndOfTheProgramDoesNotWaitForever)
+{
+	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
+	SDLFrontend::CardWait wait;
+	EXPECT_TRUE(wait.MustWait(true, true, start));
+	EXPECT_FALSE(wait.MustWait(true, true, start + SDLFrontend::CardWait::LIMIT));
+
+	// A paused game does not get on with its save.
+	EXPECT_FALSE(wait.MustWait(true, false, start));
+	EXPECT_TRUE(wait.MustWait(true, true, start));
+	EXPECT_FALSE(wait.MustWait(true, false, start + std::chrono::seconds(1)));
 }
 
 // A firmware starts a game with its disc path. The state that "Exit And Save State" left is offered on the next start.

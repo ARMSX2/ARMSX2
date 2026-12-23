@@ -7,6 +7,8 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
+#include <optional>
 
 class SettingsInterface;
 struct VMBootParameters;
@@ -57,5 +59,24 @@ namespace SDLFrontend
 			DontSave,
 		};
 		std::atomic<Answer> m_answer{Answer::None};
+	};
+
+	/// Holds back the end of the program while the game writes a memory card, so that its save is not cut short. CPU thread.
+	class CardWait
+	{
+	public:
+		using Clock = std::chrono::steady_clock;
+
+		/// A game that goes on writing for longer is stopped all the same: a firmware may end the program by force.
+		static constexpr std::chrono::seconds LIMIT{15};
+
+		/// Asked at every frame once the program is to end. `card_busy` is MemcardBusy::IsBusy(). `running`: the game runs, so
+		/// it gets on with its save. A paused one does not, and nothing waits for it.
+		bool MustWait(bool card_busy, bool running, Clock::time_point now);
+
+		bool IsWaiting() const { return m_since.has_value(); }
+
+	private:
+		std::optional<Clock::time_point> m_since;
 	};
 } // namespace SDLFrontend
