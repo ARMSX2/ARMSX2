@@ -7381,9 +7381,6 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 		return nullptr;
 	};
 
-	// For debugging, we have an option to force copies instead of sampling the target directly.
-	static constexpr bool force_target_copy = false;
-
 	// Normally we wouldn't use the region with targets, but for the case where we're drawing UVs and the
 	// clamp rectangle exceeds the TW/TH (which is now unused), we do need to use it. Timesplitters 2 does
 	// its frame blending effect using a smaller TW/TH, *and* triangles instead of sprites just to be extra
@@ -7409,15 +7406,6 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 	if (dst && (x_offset != 0 || y_offset != 0) && (TEX0.PSM != PSMT8 || channel_shuffle))
 	{
 		const float scale = dst->m_scale;
-		// The offset names the first device pixel its native pixel owns, and the extent is what the
-		// native rect owns from there. Truncating the offset read the copy one device column and row
-		// early, out of the previous native pixel; ceiling the extent on its own read one past the
-		// rect's far edge.
-		const int x = ScaleNativeToDevice(x_offset, scale);
-		const int y = ScaleNativeToDevice(y_offset, scale);
-		const int w = ScaleNativeSpanToDevice(x_offset, tw, scale);
-		const int h = ScaleNativeSpanToDevice(y_offset, th, scale);
-
 		const GSVector4i read_rect = GSVector4i(x_offset, y_offset, x_offset + tw, y_offset + th);
 		// Do this first as we could be adding in alpha from an upgraded 24bit target. if the rect intersects a dirty area.
 		if (!dst->m_dirty.empty() && !read_rect.rintersect(dst->m_dirty.GetTotalRect(dst->m_TEX0, dst->m_unscaled_size)).rempty() && !dst->Update())
@@ -7426,62 +7414,29 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 		}
 
 		// If we have a source larger than the target (from tex-in-rt), texelFetch() for target region will return black.
-		if constexpr (force_target_copy)
+		GL_CACHE("TC: Sample offset (%d,%d) reduced region directly from target: %dx%d -> %dx%d @ %d,%d",
+			x_offset, y_offset, dst->m_texture->GetWidth(), dst->m_texture->GetHeight(),
+			ScaleNativeSpanToDevice(x_offset, tw, scale), ScaleNativeSpanToDevice(y_offset, th, scale), x_offset, y_offset);
+
+		if (!GSRendererHW::GetInstance()->IsTBPFrameOrZ(TEX0.TBP0) || !channel_shuffle)
 		{
-			// If we have a source larger than the target, we need to clear it, otherwise we'll read junk
-			const bool outside_target = ((x + w) > dst->m_texture->GetWidth() || (y + h) > dst->m_texture->GetHeight());
-			GSTexture::Usage usage = outside_target ? dst->m_texture->GetUsage() : GSTexture::Texture;
-			GSTexture* sTex = dst->m_texture;
-			GSTexture* dTex = g_gs_device->FetchSurface(usage, w, h, outside_target ? 1 : tlevels, sTex->GetFormat(), true, PreferReusedLabelledTexture());
-			if (!dTex) [[unlikely]]
-			{
-				Console.Error("Failed to allocate %dx%d texture for offset source", w, h);
-				return fail();
-			}
-
-			m_source_memory_usage += dTex->GetMemUsage();
-
-			// copy the rt in
-			const GSVector4i area(GSVector4i(x, y, x + w, y + h).rintersect(GSVector4i(sTex->GetSize()).zwxy()));
-			if (!area.rempty())
-			{
-				if (dst->m_rt_alpha_scale)
-				{
-					const GSVector4 sRectF = GSVector4(area) / GSVector4(1, 1, sTex->GetWidth(), sTex->GetHeight());
-					g_gs_device->StretchRect(sTex, sRectF, dTex, GSVector4(area), ShaderConvert::RTA_DECORRECTION, Nearest);
-				}
-				else
-					g_gs_device->CopyRect(sTex, dTex, area, 0, 0);
-			}
-
-			src->m_texture = dTex;
-			src->m_unscaled_size = GSVector2i(tw, th);
+			if (x_offset < 0)
+				src->m_region.SetX(x_offset, region.GetMaxX() + x_offset);
+			else
+				src->m_region.SetX(x_offset, x_offset + tw);
+			if (y_offset < 0)
+				src->m_region.SetY(y_offset, region.GetMaxY() + y_offset);
+			else
+				src->m_region.SetY(y_offset, y_offset + th);
 		}
-		else
-		{
-			GL_CACHE("TC: Sample offset (%d,%d) reduced region directly from target: %dx%d -> %dx%d @ %d,%d",
-				dst->m_texture->GetWidth(), x_offset, y_offset, dst->m_texture->GetHeight(), w, h, x_offset, y_offset);
 
-			if (!GSRendererHW::GetInstance()->IsTBPFrameOrZ(TEX0.TBP0) || !channel_shuffle)
-			{
-				if (x_offset < 0)
-					src->m_region.SetX(x_offset, region.GetMaxX() + x_offset);
-				else
-					src->m_region.SetX(x_offset, x_offset + tw);
-				if (y_offset < 0)
-					src->m_region.SetY(y_offset, region.GetMaxY() + y_offset);
-				else
-					src->m_region.SetY(y_offset, y_offset + th);
-			}
+		src->m_target_direct = true;
+		src->m_texture = dst->m_texture;
+		src->m_unscaled_size = dst->m_unscaled_size;
+		src->m_shared_texture = true;
 
-			src->m_target_direct = true;
-			src->m_texture = dst->m_texture;
-			src->m_unscaled_size = dst->m_unscaled_size;
-			src->m_shared_texture = true;
-
-			if (channel_shuffle)
-				m_temporary_source = src;
-		}
+		if (channel_shuffle)
+			m_temporary_source = src;
 
 		// Invalidate immediately on recursive draws, because if we don't here, InvalidateVideoMem() will.
 		if (GSRendererHW::GetInstance()->IsTBPFrameOrZ(dst->m_TEX0.TBP0))
@@ -7643,8 +7598,6 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 		src->m_scale = scale;
 
 		GSVector4i sRect = GSVector4i::loadh(new_size);
-		int destX = 0;
-		int destY = 0;
 
 		// Create a cleared RT if we somehow end up with an empty source rect (because the RT isn't large enough).
 		const bool source_rect_empty = sRect.rempty();
@@ -7655,8 +7608,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 		// It's the same as doing the copy first, except we save GPU time.
 		// TODO: We still need to copy if the TBW is mismatched. Except when TBW <= 1 (Jak 2).
 		const GSVector2i dst_texture_size = dst->m_texture->GetSize();
-		if (use_texture && // not reinterpreting the RT
-			!force_target_copy)
+		if (use_texture) // not reinterpreting the RT
 		{
 			// sample the target directly
 			src->m_texture = dst->m_texture;
@@ -7689,9 +7641,8 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 		{
 			// Don't be fooled by the name. 'dst' is the old target (hence the input)
 			// 'src' is the new texture cache entry (hence the output)
-			GSTexture::Usage usage = use_texture ? GSTexture::Texture : dst->m_texture->GetUsage();
 			GSTexture* sTex = dst->m_texture;
-			GSTexture* dTex = g_gs_device->FetchSurface(usage, new_size, 1, sTex->GetFormat(), source_rect_empty || destX != 0 || destY != 0, PreferReusedLabelledTexture());
+			GSTexture* dTex = g_gs_device->FetchSurface(sTex->GetUsage(), new_size, 1, sTex->GetFormat(), source_rect_empty, PreferReusedLabelledTexture());
 			if (!dTex) [[unlikely]]
 			{
 				Console.Error("Failed to allocate %dx%d texture for target copy to source", new_size.x, new_size.y);
@@ -7703,26 +7654,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 			m_source_memory_usage += dTex->GetMemUsage();
 			src->m_texture = dTex;
 
-			if (use_texture)
-			{
-				if (dst->m_rt_alpha_scale)
-				{
-					const GSVector4 sRectF = GSVector4(sRect) / GSVector4(1, 1, sTex->GetWidth(), sTex->GetHeight());
-					g_gs_device->StretchRect(
-						sTex, sRectF, dTex, GSVector4(destX, destY, sRect.width(), sRect.height()), ShaderConvert::RTA_DECORRECTION, Nearest);
-				}
-				else
-					g_gs_device->CopyRect(sTex, dTex, sRect, destX, destY);
-
-#ifdef PCSX2_DEVBUILD
-				if (GSConfig.UseDebugDevice)
-				{
-					src->m_texture->SetDebugName(TinyString::from_format("{}x{} copy of 0x{:X} {}", new_size.x, new_size.y,
-						static_cast<u32>(TEX0.TBP0), GSUtil::GetPSMName(TEX0.PSM)));
-				}
-#endif
-			}
-			else if (!source_rect_empty)
+			if (!source_rect_empty)
 			{
 				if (is_8bits)
 				{
@@ -7738,8 +7670,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 					const u32 destination_tbw = (dst->m_TEX0.TBP0 == TEX0.TBP0) ? (std::max<u32>(TEX0.TBW, 1u) * 64) : std::max<u32>(dst->m_TEX0.TBW, 1u) * 128;
 					if (!GSConfig.UserHacks_NativePaletteDraw && dst->GetScale() > 1.0f)
 					{
-						GSTexture::Usage usage = use_texture ? GSTexture::Texture : dst->m_texture->GetUsage();
-						GSTexture* tmpTex = g_gs_device->FetchSurface(usage, dst->m_unscaled_size, 1, dst->m_texture->GetFormat(), false, PreferReusedLabelledTexture());
+						GSTexture* tmpTex = g_gs_device->FetchSurface(dst->m_texture->GetUsage(), dst->m_unscaled_size, 1, dst->m_texture->GetFormat(), false, PreferReusedLabelledTexture());
 
 						const GSVector4 dRect = GSVector4(GSVector4i::loadh(dst->m_unscaled_size));
 
@@ -7779,11 +7710,8 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 				}
 				else
 				{
-					if (dst->m_rt_alpha_scale && shader.Shader() == ShaderConvert::COPY)
-						shader = ShaderConvert::RTA_DECORRECTION;
-
 					const GSVector4 sRectF = GSVector4(sRect) / GSVector4(1, 1, sTex->GetWidth(), sTex->GetHeight());
-					g_gs_device->StretchRect(sTex, sRectF, dTex, GSVector4(destX, destY, new_size.x, new_size.y), shader, Nearest);
+					g_gs_device->StretchRect(sTex, sRectF, dTex, GSVector4(0, 0, new_size.x, new_size.y), shader, Nearest);
 				}
 
 #ifdef PCSX2_DEVBUILD
