@@ -415,9 +415,6 @@ public:
 	void Reset();
 
 	u8* GetJumpTrampoline(const void* target);
-	// Contiguous 8-aligned copy of an arbitrary-length blob (no dedup).
-	// Returns nullptr when the pool is full — callers must have a fallback.
-	u8* GetBlob(const u8* bytes, size_t len);
 
 private:
 	std::unordered_map<const void*, u32> m_jump_targets;

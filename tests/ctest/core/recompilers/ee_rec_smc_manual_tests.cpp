@@ -27,6 +27,8 @@
 using namespace recompiler_tests;
 using namespace mips;
 
+extern bool recEeBlockHostInfo(u32 pc_query, uptr* fnptr, u32* host_size, uptr* lut_fnptr);
+
 namespace
 {
 // Page 0x81 -> contains_thread_stack forces ProtMode_Manual on every block.
@@ -102,4 +104,39 @@ TEST(EeRecSmcManual, RawModifyEachWordTriggersDiscard)
 			h.ExpectGpr64(reg::v0, (mod == 0) ? adds + 50ull : adds + 100ull);
 		}
 	}
+}
+
+// A game that loads code next to its data compiles manual blocks again and
+// again. Each compile keeps a copy of its source words, and the check at the
+// entry compares against that copy, however many were made before it.
+TEST(EeRecSmcManual, TheCheckStaysTheSameAfterManyCompiles)
+{
+	constexpr u32 kAdds = 900;
+	constexpr u32 kCompiles = 100; // 360 KB of source words
+	constexpr u32 kLastPc = kManualPc + (kAdds + 2) * 4; // the delay slot of the JR
+	recCpu.Reset();
+	EeRecTestHarness h;
+	h.SetBudget(4000, 4000);
+	SeedManualRoutine(h, kAdds);
+	h.WriteU32(kLastPc, ADDIU(reg::v0, reg::v0, 1));
+	LoadCaller(h);
+	u32 first_size = 0;
+	for (u32 i = 0; i < kCompiles; i++)
+	{
+		recCpu.Clear(kManualPc, 1);
+		h.Run(EeRecTestHarness::RunMode::PreserveCache);
+		h.ExpectGpr64(reg::v0, kAdds + 1ull);
+
+		uptr fnptr = 0, lut_fnptr = 0;
+		u32 size = 0;
+		ASSERT_TRUE(recEeBlockHostInfo(kManualPc, &fnptr, &size, &lut_fnptr));
+		if (i == 0)
+			first_size = size;
+		// A few words more where a stub has moved out of a short branch's reach.
+		ASSERT_LT(size, first_size + 64) << "compile " << i;
+	}
+
+	*(u32*)PSM(kLastPc) = ADDIU(reg::v0, reg::v0, 100);
+	h.Run(EeRecTestHarness::RunMode::PreserveCache);
+	h.ExpectGpr64(reg::v0, kAdds + 100ull);
 }
