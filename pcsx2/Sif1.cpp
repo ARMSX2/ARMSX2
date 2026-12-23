@@ -282,8 +282,11 @@ static __fi bool Sif1EeStep()
 	{
 		if(sif1.fifo.sif_free() > 0 || (sif1.ee.end && sif1ch.qwc == 0))
 		{
+			// Data goes into the FIFO in whole quadwords. With data left and fewer than 4 words free (the two
+			// words of a tag sent with CHCR.TTE leave 2) the step moves none, and only the IOP side can make room.
+			const bool no_room = sif1ch.qwc > 0 && sif1.fifo.sif_free() < 4;
 			HandleEETransfer();
-			return true;
+			return !no_room;
 		}
 	}
 	return false;

@@ -824,15 +824,11 @@ namespace
 					// One packet only: TTE sends 2 + 4 * qwc words, the IOP takes 4 + a multiple of 4 and the
 					// two words left over would be read as the start of the next tag.
 					//
-					// IOP first only. Started from the EE first, the two TTE words leave the FIFO with 2
-					// words free, WriteEEtoFifo then moves 0 quadwords, HandleEETransfer still counts that
-					// as progress, and with the IOP side not started SIF1Dma never returns: the script hangs.
-					if (start == Start::IopFirst)
-					{
-						Script tte = Make(chan, start, {128}, Term::Both, "_tte");
-						tte.tte = true;
-						all.push_back(tte);
-					}
+					// Started from the EE first, the EE side stops with data left and 2 words of the FIFO
+					// free, which is less than the quadword it moves at a time, and waits for the IOP.
+					Script tte = Make(chan, start, {128}, Term::Both, "_tte");
+					tte.tte = true;
+					all.push_back(tte);
 				}
 
 				{
@@ -1232,6 +1228,28 @@ TEST_F(SifPumpIdle, APumpAfterTheTransferFinishedChangesNothingTheMachineCanSee)
 			}
 		}
 	}
+}
+
+// The EE side waits for the IOP when its data does not fit in the FIFO, and only then. Here the first packet and the words of
+// its tag leave 2 words free, less than a quadword, and all that is left of the chain is the END tag, whose two words fit. The
+// EE side finishes with the IOP not started.
+TEST_F(SifPumpIdle, ASif1ChainWhoseDataIsAllInTheFifoEndsWithoutTheIop)
+{
+	constexpr u32 kChain = 0x100000, kFirstQwc = 31;
+	ResetMachine(Script{});
+	Store32(eeMem->Main, kChain, EeTag(kFirstQwc, TAG_CNT, 0));
+	Store32(eeMem->Main, kChain + 16 + kFirstQwc * 16, EeTag(0, TAG_END, 0));
+	sif1ch.chcr.set(0);
+	sif1ch.chcr.MOD = CHAIN_MODE;
+	sif1ch.chcr.TTE = 1;
+	sif1ch.chcr.STR = 1;
+	sif1ch.tadr = kChain;
+	dmaSIF1();
+
+	EXPECT_EQ(128, sif1.fifo.size) << "two tags' words and 31 quadwords";
+	EXPECT_EQ(0u, sif1ch.qwc);
+	EXPECT_FALSE(sif1.ee.busy);
+	EXPECT_NE(0u, cpuRegs.interrupt & (1u << DMAC_SIF1)) << "the EE's completion is scheduled";
 }
 
 // The BIOS stops a running SIF channel (CHCR = 0) and starts it again. With the IOP on its own thread, the IOP is run up to
