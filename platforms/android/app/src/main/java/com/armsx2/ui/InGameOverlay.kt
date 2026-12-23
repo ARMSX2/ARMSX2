@@ -3,6 +3,7 @@ package com.armsx2.ui
 import androidx.compose.runtime.mutableStateOf
 import com.armsx2.EmuState
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.settings.UPSCALE_OPTIONS
 import com.armsx2.config.AutoTuneStore
 import com.armsx2.config.ConfigStore
 import com.armsx2.config.Settings
@@ -225,10 +226,18 @@ object InGameOverlay {
         save(scopeOf(serial), serial, stored, change(stored))
     }
 
-    /** Steps the running game's resolution up or down, 1x to 8x, and returns the multiplier in force. */
+    /** What the resolution hotkeys step through: the choices below 1x of the resolution list, then 1x to 8x. */
+    private val resolutionSteps = UPSCALE_OPTIONS.map { it.value }.filter { it < 1f } + (1..8).map(Int::toFloat)
+
+    /** Steps the running game's resolution up or down, and returns the multiplier in force. Down ends at 1x, but for a
+     *  game that is below it already. */
     fun stepResolution(dir: Int): Float {
         val current = MainActivityRuntime.upscale.value
-        val next = (current.toInt() + dir).coerceIn(1, 8).toFloat()
+        val next = when {
+            dir > 0 -> resolutionSteps.firstOrNull { it > current }
+            current == 1f -> null
+            else -> resolutionSteps.lastOrNull { it < current }
+        } ?: current
         // At an end of the scale there can be nothing to change, and a save makes the core load every setting.
         if (next != current || next != ConfigStore.resolveForGame(runningGameKey()).output.upscaleFloat) {
             // The save only sends the resolution when the stored one changes, and the core can run at another.

@@ -100,6 +100,30 @@ class StepResolutionTest {
     }
 
     @Test
+    fun belowNativeAStepGoesToTheNextChoiceOfTheList() {
+        for ((from, down, up) in listOf(
+            Triple(0.75f, 0.5f, 1f), Triple(0.5f, 0.25f, 0.75f), Triple(0.6f, 0.5f, 0.75f), Triple(0.25f, 0.25f, 0.5f),
+        )) {
+            for ((dir, to) in listOf(-1 to down, 1 to up)) {
+                MainActivityRuntime.upscale.value = from
+                assertEquals(to, InGameOverlay.stepResolution(dir), 0f)
+                assertEquals(to, MainActivityRuntime.upscale.value, 0f)
+                assertEquals(to, stored().output.upscaleFloat, 0f)
+            }
+        }
+    }
+
+    @Test
+    fun betweenTwoWholeMultiplesAStepGoesToTheNearerOneThatWay() {
+        for ((from, down, up) in listOf(Triple(2.5f, 2f, 3f), Triple(1.5f, 1f, 2f))) {
+            MainActivityRuntime.upscale.value = from
+            assertEquals(down, InGameOverlay.stepResolution(-1), 0f)
+            MainActivityRuntime.upscale.value = from
+            assertEquals(up, InGameOverlay.stepResolution(1), 0f)
+        }
+    }
+
+    @Test
     fun atAnEndOfTheScaleThatIsStoredNothingIsSaved() {
         for ((end, dir) in listOf(8f to 1, 1f to -1)) {
             store { it.withResolution(end) }
