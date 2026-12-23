@@ -1,0 +1,506 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// A Vulkan driver that draws nothing, for tests of GSDeviceVK. It replaces every entry point the device loads,
+// answers the capability queries from a FakeVulkan::Gpu, refuses a vkCreateDevice that asks for a feature the Gpu
+// does not have, as the specification requires, and keeps what each draw was recorded with. Memory is host memory
+// and every fence is signalled at once. The Vulkan loader library has to be there, because VKLoader opens it, but
+// no driver behind it is called.
+
+#pragma once
+
+#include "GS/GS.h"
+#include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "StubHostTasks.h"
+
+#include "common/Error.h"
+
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
+#include <vector>
+
+namespace FakeVulkan
+{
+	struct Gpu
+	{
+		std::string name;
+		u32 vendor_id = 0;
+		VkDriverId driver_id = VkDriverId(0);
+		std::string driver_info;
+		std::set<std::string> extensions;
+		/// Members of the extension feature structs, by name, that the driver answers VK_TRUE to.
+		std::set<std::string> features;
+		/// Feature structs the driver does not know and leaves as the caller filled them.
+		std::set<VkStructureType> unknown_structs;
+	};
+
+	struct CommandBuffer
+	{
+		std::optional<VkViewport> viewport;
+		std::optional<VkRect2D> scissor;
+		/// What binding 0 holds: pushed, or in the set bound last.
+		VkDescriptorImageInfo texture = {};
+		VkDescriptorSet set = VK_NULL_HANDLE;
+	};
+
+	struct Draw
+	{
+		u32 vertices;
+		CommandBuffer state;
+	};
+
+	struct State
+	{
+		Gpu gpu;
+		/// What the one vkCreateDevice asked for.
+		std::set<std::string> enabled_extensions;
+		std::set<std::string> enabled_features;
+		VkResult create_device_result = VK_NOT_READY;
+
+		/// Descriptor set layouts with this many bindings get no set.
+		std::optional<u32> refused_layout_bindings;
+
+		std::unordered_map<VkCommandBuffer, CommandBuffer> command_buffers;
+		std::vector<Draw> draws;
+		u32 submits = 0;
+
+		std::unordered_map<VkSampler, VkSamplerCreateInfo> samplers;
+		std::unordered_map<VkBuffer, VkDeviceSize> buffers;
+		std::unordered_map<VkDescriptorSetLayout, u32> layout_bindings;
+		std::unordered_map<VkDescriptorSet, VkDescriptorImageInfo> set_textures;
+		uintptr_t last_handle = 0x1000;
+	};
+	inline State state;
+
+	template <typename T>
+	T NewHandle()
+	{
+		return reinterpret_cast<T>(state.last_handle += 0x10);
+	}
+
+	/// Calls fn(name, member) for each feature the renderer uses in the chain's structs.
+	template <typename Fn>
+	void VisitFeatures(void* chain, const Fn& fn)
+	{
+#define FEATURE(member) fn(#member, s->member)
+#define STRUCT(type, id, ...) \
+	case id: \
+	{ \
+		type* const s = reinterpret_cast<type*>(base); \
+		__VA_ARGS__; \
+		break; \
+	}
+		for (VkBaseOutStructure* base = static_cast<VkBaseOutStructure*>(chain); base; base = base->pNext)
+		{
+			if (state.gpu.unknown_structs.contains(base->sType))
+				continue;
+			switch (base->sType)
+			{
+				STRUCT(VkPhysicalDeviceProvokingVertexFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT, FEATURE(provokingVertexLast))
+				STRUCT(VkPhysicalDeviceLineRasterizationFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT, FEATURE(bresenhamLines))
+				STRUCT(VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT,
+					FEATURE(rasterizationOrderColorAttachmentAccess), FEATURE(rasterizationOrderDepthAttachmentAccess))
+				STRUCT(VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT,
+					FEATURE(attachmentFeedbackLoopLayout))
+				STRUCT(VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_FEATURES_EXT,
+					FEATURE(attachmentFeedbackLoopDynamicState))
+				STRUCT(VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR, FEATURE(swapchainMaintenance1))
+				STRUCT(VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT,
+					FEATURE(fragmentShaderPixelInterlock))
+				STRUCT(VkPhysicalDeviceVulkanMemoryModelFeatures,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES, FEATURE(vulkanMemoryModel))
+				STRUCT(VkPhysicalDeviceRobustness2FeaturesEXT, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT,
+					FEATURE(nullDescriptor))
+				STRUCT(VkPhysicalDeviceShaderFloat16Int8FeaturesKHR,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR, FEATURE(shaderFloat16))
+				STRUCT(VkPhysicalDeviceFaultFeaturesEXT, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT,
+					FEATURE(deviceFault))
+				STRUCT(VkPhysicalDeviceImageCompressionControlFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_FEATURES_EXT, FEATURE(imageCompressionControl))
+				STRUCT(VkPhysicalDeviceDescriptorIndexingFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT,
+					FEATURE(shaderSampledImageArrayNonUniformIndexing), FEATURE(runtimeDescriptorArray),
+					FEATURE(descriptorBindingPartiallyBound))
+				default:
+					break;
+			}
+		}
+#undef STRUCT
+#undef FEATURE
+	}
+
+	/// An entry point nothing here cares about: succeeds, and hands back a new handle where one is asked for
+	/// (vkCreate*, vkAllocateMemory and vkGetDeviceQueue all return theirs through a fourth parameter).
+	template <typename Fn>
+	struct Stub;
+	template <typename R, typename... Args>
+	struct Stub<R(VKAPI_PTR*)(Args...)>
+	{
+		template <typename T>
+		static void GiveHandle(T out)
+		{
+			using Handle = std::remove_pointer_t<T>;
+			if constexpr (std::is_pointer_v<Handle> && !std::is_const_v<Handle> &&
+						  std::is_class_v<std::remove_pointer_t<Handle>>)
+				*out = NewHandle<Handle>();
+		}
+
+		static VKAPI_ATTR R VKAPI_CALL Call([[maybe_unused]] Args... args)
+		{
+			if constexpr (sizeof...(Args) == 4)
+				GiveHandle((args, ...));
+			if constexpr (!std::is_void_v<R>)
+				return R{};
+		}
+	};
+
+	inline PFN_vkVoidFunction Find(const char* name);
+
+	inline VKAPI_ATTR VkResult VKAPI_CALL GiveTimeDomains(VkPhysicalDevice, u32* count, VkTimeDomainKHR* out)
+	{
+		static constexpr VkTimeDomainKHR domains[] = {VK_TIME_DOMAIN_DEVICE_KHR, VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
+			VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR, VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR};
+		*count = static_cast<u32>(std::size(domains));
+		if (out)
+			std::copy(std::begin(domains), std::end(domains), out);
+		return VK_SUCCESS;
+	}
+
+	/// The entry points that answer something or keep something.
+	inline const std::unordered_map<std::string_view, PFN_vkVoidFunction>& Overrides()
+	{
+#define ENTRY(name, ...) {#name, reinterpret_cast<PFN_vkVoidFunction>(static_cast<PFN_##name>(__VA_ARGS__))}
+		static const std::unordered_map<std::string_view, PFN_vkVoidFunction> table = {
+			ENTRY(vkGetInstanceProcAddr, [](VkInstance, const char* name) { return Find(name); }),
+			ENTRY(vkGetDeviceProcAddr, [](VkDevice, const char* name) { return Find(name); }),
+			ENTRY(vkCreateInstance,
+				[](const VkInstanceCreateInfo*, const VkAllocationCallbacks*, VkInstance* out) {
+					*out = NewHandle<VkInstance>();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkEnumerateInstanceExtensionProperties,
+				[](const char*, u32* count, VkExtensionProperties* props) {
+					*count = 1;
+					if (props)
+						*props = {VK_EXT_DEBUG_UTILS_EXTENSION_NAME, 1};
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkEnumeratePhysicalDevices,
+				[](VkInstance, u32* count, VkPhysicalDevice* devices) {
+					*count = 1;
+					if (devices)
+						*devices = NewHandle<VkPhysicalDevice>();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkEnumerateDeviceExtensionProperties,
+				[](VkPhysicalDevice, const char*, u32* count, VkExtensionProperties* props) {
+					*count = static_cast<u32>(state.gpu.extensions.size());
+					if (props)
+					{
+						for (const std::string& name : state.gpu.extensions)
+						{
+							*props = {};
+							name.copy(props->extensionName, sizeof(props->extensionName) - 1);
+							props++;
+						}
+					}
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkGetPhysicalDeviceProperties,
+				[](VkPhysicalDevice, VkPhysicalDeviceProperties* props) {
+					*props = {};
+					props->apiVersion = VK_API_VERSION_1_1;
+					props->vendorID = state.gpu.vendor_id;
+					props->deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+					state.gpu.name.copy(props->deviceName, sizeof(props->deviceName) - 1);
+					props->limits.maxImageDimension2D = 16384;
+					props->limits.maxFramebufferWidth = 16384;
+					props->limits.maxFramebufferHeight = 16384;
+					props->limits.maxMemoryAllocationCount = 4096;
+					props->limits.bufferImageGranularity = 1;
+					props->limits.nonCoherentAtomSize = 64;
+				}),
+			ENTRY(vkGetPhysicalDeviceProperties2,
+				[](VkPhysicalDevice device, VkPhysicalDeviceProperties2* props) {
+					vkGetPhysicalDeviceProperties(device, &props->properties);
+					for (VkBaseOutStructure* base = static_cast<VkBaseOutStructure*>(props->pNext); base; base = base->pNext)
+					{
+						if (base->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES)
+						{
+							auto* driver = reinterpret_cast<VkPhysicalDeviceDriverProperties*>(base);
+							driver->driverID = state.gpu.driver_id;
+							state.gpu.driver_info.copy(driver->driverInfo, sizeof(driver->driverInfo) - 1);
+						}
+						else if (base->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR)
+						{
+							reinterpret_cast<VkPhysicalDevicePushDescriptorPropertiesKHR*>(base)->maxPushDescriptors = 32;
+						}
+					}
+				}),
+			ENTRY(vkGetPhysicalDeviceFeatures2,
+				[](VkPhysicalDevice, VkPhysicalDeviceFeatures2* features) {
+					VisitFeatures(features->pNext, [](const char* name, VkBool32& member) {
+						member = state.gpu.features.contains(name) ? VK_TRUE : VK_FALSE;
+					});
+				}),
+			ENTRY(vkGetPhysicalDeviceFeatures,
+				[](VkPhysicalDevice, VkPhysicalDeviceFeatures* features) {
+					*features = {};
+					features->dualSrcBlend = VK_TRUE;
+				}),
+			ENTRY(vkGetPhysicalDeviceQueueFamilyProperties,
+				[](VkPhysicalDevice, u32* count, VkQueueFamilyProperties* props) {
+					*count = 1;
+					if (props)
+						*props = {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1, 0, {1, 1, 1}};
+				}),
+			ENTRY(vkGetPhysicalDeviceMemoryProperties,
+				[](VkPhysicalDevice, VkPhysicalDeviceMemoryProperties* props) {
+					*props = {};
+					props->memoryHeapCount = 1;
+					props->memoryHeaps[0] = {VkDeviceSize(4) << 30, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+					props->memoryTypeCount = 1;
+					props->memoryTypes[0] = {VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+												 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+						0};
+				}),
+			ENTRY(vkGetPhysicalDeviceFormatProperties,
+				[](VkPhysicalDevice, VkFormat, VkFormatProperties* props) {
+					*props = {~0u, ~0u, ~0u};
+				}),
+			ENTRY(vkGetPhysicalDeviceCalibrateableTimeDomainsKHR, GiveTimeDomains),
+			ENTRY(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT, GiveTimeDomains),
+			ENTRY(vkCreateDevice,
+				[](VkPhysicalDevice, const VkDeviceCreateInfo* ci, const VkAllocationCallbacks*, VkDevice* out) {
+					for (u32 i = 0; i < ci->enabledExtensionCount; i++)
+						state.enabled_extensions.insert(ci->ppEnabledExtensionNames[i]);
+					state.create_device_result = VK_SUCCESS;
+					VisitFeatures(const_cast<void*>(ci->pNext), [](const char* name, VkBool32& member) {
+						if (!member)
+							return;
+						state.enabled_features.insert(name);
+						if (!state.gpu.features.contains(name))
+							state.create_device_result = VK_ERROR_FEATURE_NOT_PRESENT;
+					});
+					for (const std::string& name : state.enabled_extensions)
+					{
+						if (!state.gpu.extensions.contains(name))
+							state.create_device_result = VK_ERROR_EXTENSION_NOT_PRESENT;
+					}
+					if (state.create_device_result == VK_SUCCESS)
+						*out = NewHandle<VkDevice>();
+					return state.create_device_result;
+				}),
+			ENTRY(vkAllocateMemory,
+				[](VkDevice, const VkMemoryAllocateInfo* ai, const VkAllocationCallbacks*, VkDeviceMemory* out) {
+					*out = reinterpret_cast<VkDeviceMemory>(std::calloc(1, ai->allocationSize));
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkFreeMemory,
+				[](VkDevice, VkDeviceMemory memory, const VkAllocationCallbacks*) {
+					std::free(reinterpret_cast<void*>(memory));
+				}),
+			ENTRY(vkMapMemory,
+				[](VkDevice, VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize, VkMemoryMapFlags, void** out) {
+					*out = reinterpret_cast<u8*>(memory) + offset;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCreateBuffer,
+				[](VkDevice, const VkBufferCreateInfo* ci, const VkAllocationCallbacks*, VkBuffer* out) {
+					*out = NewHandle<VkBuffer>();
+					state.buffers[*out] = ci->size;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkGetBufferMemoryRequirements,
+				[](VkDevice, VkBuffer buffer, VkMemoryRequirements* out) { *out = {state.buffers.at(buffer), 256, 1}; }),
+			ENTRY(vkGetBufferMemoryRequirements2,
+				[](VkDevice, const VkBufferMemoryRequirementsInfo2* info, VkMemoryRequirements2* out) {
+					out->memoryRequirements = {state.buffers.at(info->buffer), 256, 1};
+				}),
+			// Images have no texels anywhere: a page each keeps the allocator content.
+			ENTRY(vkGetImageMemoryRequirements,
+				[](VkDevice, VkImage, VkMemoryRequirements* out) { *out = {4096, 4096, 1}; }),
+			ENTRY(vkGetImageMemoryRequirements2,
+				[](VkDevice, const VkImageMemoryRequirementsInfo2*, VkMemoryRequirements2* out) {
+					out->memoryRequirements = {4096, 4096, 1};
+				}),
+			ENTRY(vkGetPipelineCacheData,
+				[](VkDevice, VkPipelineCache, size_t* size, void*) {
+					*size = 0;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCreateGraphicsPipelines,
+				[](VkDevice, VkPipelineCache, u32 count, const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*,
+					VkPipeline* out) {
+					for (u32 i = 0; i < count; i++)
+						out[i] = NewHandle<VkPipeline>();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCreateComputePipelines,
+				[](VkDevice, VkPipelineCache, u32 count, const VkComputePipelineCreateInfo*, const VkAllocationCallbacks*,
+					VkPipeline* out) {
+					for (u32 i = 0; i < count; i++)
+						out[i] = NewHandle<VkPipeline>();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCreateSampler,
+				[](VkDevice, const VkSamplerCreateInfo* ci, const VkAllocationCallbacks*, VkSampler* out) {
+					*out = NewHandle<VkSampler>();
+					state.samplers[*out] = *ci;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCreateDescriptorSetLayout,
+				[](VkDevice, const VkDescriptorSetLayoutCreateInfo* ci, const VkAllocationCallbacks*,
+					VkDescriptorSetLayout* out) {
+					*out = NewHandle<VkDescriptorSetLayout>();
+					state.layout_bindings[*out] = ci->bindingCount;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkAllocateDescriptorSets,
+				[](VkDevice, const VkDescriptorSetAllocateInfo* ai, VkDescriptorSet* out) {
+					if (state.refused_layout_bindings == state.layout_bindings.at(ai->pSetLayouts[0]))
+						return VK_ERROR_OUT_OF_HOST_MEMORY;
+					for (u32 i = 0; i < ai->descriptorSetCount; i++)
+						out[i] = NewHandle<VkDescriptorSet>();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkUpdateDescriptorSets,
+				[](VkDevice, u32 count, const VkWriteDescriptorSet* writes, u32, const VkCopyDescriptorSet*) {
+					for (u32 i = 0; i < count; i++)
+					{
+						if (writes[i].dstBinding == 0 && writes[i].pImageInfo)
+							state.set_textures[writes[i].dstSet] = *writes[i].pImageInfo;
+					}
+				}),
+			ENTRY(vkAllocateCommandBuffers,
+				[](VkDevice, const VkCommandBufferAllocateInfo* ai, VkCommandBuffer* out) {
+					for (u32 i = 0; i < ai->commandBufferCount; i++)
+						out[i] = NewHandle<VkCommandBuffer>();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkBeginCommandBuffer,
+				[](VkCommandBuffer cmd, const VkCommandBufferBeginInfo*) {
+					state.command_buffers[cmd] = {};
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCmdSetViewport,
+				[](VkCommandBuffer cmd, u32, u32, const VkViewport* viewport) {
+					state.command_buffers[cmd].viewport = *viewport;
+				}),
+			ENTRY(vkCmdSetScissor,
+				[](VkCommandBuffer cmd, u32, u32, const VkRect2D* scissor) { state.command_buffers[cmd].scissor = *scissor; }),
+			ENTRY(vkCmdPushDescriptorSetKHR,
+				[](VkCommandBuffer cmd, VkPipelineBindPoint, VkPipelineLayout, u32, u32 count,
+					const VkWriteDescriptorSet* writes) {
+					for (u32 i = 0; i < count; i++)
+					{
+						if (writes[i].dstBinding == 0 && writes[i].pImageInfo)
+							state.command_buffers[cmd].texture = *writes[i].pImageInfo;
+					}
+				}),
+			ENTRY(vkCmdBindDescriptorSets,
+				[](VkCommandBuffer cmd, VkPipelineBindPoint, VkPipelineLayout, u32, u32 count, const VkDescriptorSet* sets,
+					u32, const u32*) {
+					CommandBuffer& cb = state.command_buffers[cmd];
+					cb.set = sets[count - 1];
+					cb.texture = state.set_textures[cb.set];
+				}),
+			ENTRY(vkCmdDraw,
+				[](VkCommandBuffer cmd, u32 vertices, u32, u32, u32) {
+					state.draws.push_back({vertices, state.command_buffers[cmd]});
+				}),
+			ENTRY(vkQueueSubmit,
+				[](VkQueue, u32, const VkSubmitInfo*, VkFence) {
+					state.submits++;
+					return VK_SUCCESS;
+				}),
+		};
+#undef ENTRY
+		return table;
+	}
+
+	inline PFN_vkVoidFunction Find(const char* name)
+	{
+		if (const auto it = Overrides().find(name); it != Overrides().end())
+			return it->second;
+
+		static const std::unordered_map<std::string_view, PFN_vkVoidFunction> stubs = {
+#define VULKAN_MODULE_ENTRY_POINT(name, required) \
+	{#name, reinterpret_cast<PFN_vkVoidFunction>(&Stub<PFN_##name>::Call)},
+#define VULKAN_INSTANCE_ENTRY_POINT(name, required) VULKAN_MODULE_ENTRY_POINT(name, required)
+#define VULKAN_DEVICE_ENTRY_POINT(name, required) VULKAN_MODULE_ENTRY_POINT(name, required)
+#include "GS/Renderers/Vulkan/VKEntryPoints.inl"
+#undef VULKAN_DEVICE_ENTRY_POINT
+#undef VULKAN_INSTANCE_ENTRY_POINT
+#undef VULKAN_MODULE_ENTRY_POINT
+		};
+		const auto it = stubs.find(name);
+		return it != stubs.end() ? it->second : nullptr;
+	}
+
+	/// Opens a GSDeviceVK on this driver as g_gs_device, with no window, and closes it after the test. The tests
+	/// are skipped where there is no Vulkan loader library.
+	class DeviceTest : public ::testing::Test
+	{
+	protected:
+		void SetUp() override
+		{
+			Error error;
+			if (!Vulkan::LoadVulkanLibrary(&error))
+				GTEST_SKIP() << error.GetDescription();
+			Vulkan::UnloadVulkanLibrary();
+		}
+
+		/// Sets m_opened. Compiling the renderer's own shaders is nearly all of the time this takes. With `resources`
+		/// empty the device finds no shader source and gives up before that, after its features are settled.
+		void Open(Gpu gpu, const char* resources = ARMSX2_SOURCE_RESOURCES)
+		{
+			ASSERT_FALSE(g_gs_device);
+			ASSERT_TRUE(Vulkan::LoadVulkanLibrary(nullptr));
+			state = {};
+			state.gpu = std::move(gpu);
+#define VULKAN_MODULE_ENTRY_POINT(name, required) name = reinterpret_cast<PFN_##name>(Find(#name));
+#include "GS/Renderers/Vulkan/VKEntryPoints.inl"
+#undef VULKAN_MODULE_ENTRY_POINT
+
+			StubHost::allow_surfaceless_window = true;
+			EmuFolders::Resources = resources;
+			GSConfig.DisableShaderCache = true;
+			g_gs_device = std::make_unique<GSDeviceVK>();
+			m_opened = g_gs_device->Create(GSVSyncMode::Disabled, false);
+			StubHost::TakeErrorReports();
+		}
+
+		void TearDown() override
+		{
+			if (g_gs_device)
+			{
+				g_gs_device->Destroy();
+				g_gs_device.reset();
+			}
+			StubHost::allow_surfaceless_window = false;
+			EmuFolders::Resources = m_resources;
+			GSConfig.DisableShaderCache = m_disable_shader_cache;
+		}
+
+		bool m_opened = false;
+
+	private:
+		const std::string m_resources = EmuFolders::Resources;
+		const bool m_disable_shader_cache = GSConfig.DisableShaderCache;
+	};
+} // namespace FakeVulkan
