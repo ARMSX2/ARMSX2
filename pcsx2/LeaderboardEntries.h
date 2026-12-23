@@ -7,6 +7,7 @@
 
 #include "rc_client.h"
 
+#include <cstdint>
 #include <span>
 
 namespace Achievements
@@ -24,4 +25,35 @@ namespace Achievements
 			return 0;
 		return received + 1;
 	}
+
+	/// The request whose answer the leaderboard page waits for, if any. rcheevos has only a few slots for requests that
+	/// can be aborted. With none free it still sends the request but returns no handle for it, so its handles do not
+	/// tell whether an answer is on its way, nor do they stop every answer the page no longer wants.
+	class LeaderboardRequest
+	{
+	public:
+		bool IsPending() const { return m_pending != 0; }
+
+		/// Starts to wait for a new request instead of any other. The result goes to rcheevos as the callback's userdata.
+		void* Begin()
+		{
+			m_pending = ++m_last;
+			return reinterpret_cast<void*>(m_pending);
+		}
+
+		void Forget() { m_pending = 0; }
+
+		/// Called with the userdata of each answer. False for one that the page does not wait for.
+		bool End(const void* userdata)
+		{
+			if (m_pending == 0 || reinterpret_cast<uintptr_t>(userdata) != m_pending)
+				return false;
+			m_pending = 0;
+			return true;
+		}
+
+	private:
+		uintptr_t m_last = 0;
+		uintptr_t m_pending = 0;
+	};
 } // namespace Achievements

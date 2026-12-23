@@ -249,7 +249,7 @@ namespace Achievements
 	static std::unordered_set<std::string> s_requested_subset_badges;
 	static const rc_client_leaderboard_t* s_open_leaderboard = nullptr;
 	static const rc_client_subset_t* s_open_subset = nullptr;
-	static rc_client_async_handle_t* s_leaderboard_fetch_handle = nullptr;
+	static LeaderboardRequest s_leaderboard_request;
 	static std::vector<rc_client_leaderboard_entry_list_t*> s_leaderboard_entry_lists;
 	static rc_client_leaderboard_entry_list_t* s_leaderboard_nearby_entries;
 	static std::vector<std::pair<const rc_client_leaderboard_entry_t*, std::string>> s_leaderboard_user_icon_paths;
@@ -4084,7 +4084,7 @@ void Achievements::DrawLeaderboardsWindow()
 						title_bb.Min, title_bb.Max, TRANSLATE("Achievements", "Loading..."), nullptr, nullptr, ImVec2(0, 0), &title_bb);
 					ImGui::PopFont();
 
-					if (!s_leaderboard_fetch_handle)
+					if (!s_leaderboard_request.IsPending())
 						FetchNextLeaderboardEntries();
 				}
 			}
@@ -4265,8 +4265,8 @@ void Achievements::OpenLeaderboard(const rc_client_leaderboard_t* lboard)
 
 	s_open_leaderboard = lboard;
 	s_is_showing_all_leaderboard_entries = false;
-	s_leaderboard_fetch_handle = rc_client_begin_fetch_leaderboard_entries_around_user(
-		s_client, lboard->id, LEADERBOARD_NEARBY_ENTRIES_TO_FETCH, LeaderboardFetchNearbyCallback, nullptr);
+	rc_client_begin_fetch_leaderboard_entries_around_user(s_client, lboard->id, LEADERBOARD_NEARBY_ENTRIES_TO_FETCH,
+		LeaderboardFetchNearbyCallback, s_leaderboard_request.Begin());
 }
 
 void Achievements::LeaderboardFetchNearbyCallback(
@@ -4274,7 +4274,12 @@ void Achievements::LeaderboardFetchNearbyCallback(
 {
 	const auto lock = GetLock();
 
-	s_leaderboard_fetch_handle = nullptr;
+	if (!s_leaderboard_request.End(callback_userdata))
+	{
+		if (list)
+			rc_client_destroy_leaderboard_entry_list(list);
+		return;
+	}
 
 	if (result != RC_OK)
 	{
@@ -4294,7 +4299,12 @@ void Achievements::LeaderboardFetchAllCallback(
 {
 	const auto lock = GetLock();
 
-	s_leaderboard_fetch_handle = nullptr;
+	if (!s_leaderboard_request.End(callback_userdata))
+	{
+		if (list)
+			rc_client_destroy_leaderboard_entry_list(list);
+		return;
+	}
 
 	if (result != RC_OK)
 	{
@@ -4312,10 +4322,8 @@ void Achievements::FetchNextLeaderboardEntries()
 	const u32 start = NextLeaderboardEntry(s_leaderboard_entry_lists);
 	Console.WriteLn("Achievements: Fetching entries %u to %u", start, start + LEADERBOARD_ALL_FETCH_SIZE);
 
-	if (s_leaderboard_fetch_handle)
-		rc_client_abort_async(s_client, s_leaderboard_fetch_handle);
-	s_leaderboard_fetch_handle = rc_client_begin_fetch_leaderboard_entries(
-		s_client, s_open_leaderboard->id, start, LEADERBOARD_ALL_FETCH_SIZE, LeaderboardFetchAllCallback, nullptr);
+	rc_client_begin_fetch_leaderboard_entries(s_client, s_open_leaderboard->id, start, LEADERBOARD_ALL_FETCH_SIZE,
+		LeaderboardFetchAllCallback, s_leaderboard_request.Begin());
 }
 
 void Achievements::CloseLeaderboard()
@@ -4332,12 +4340,7 @@ void Achievements::CloseLeaderboard()
 		s_leaderboard_nearby_entries = nullptr;
 	}
 
-	if (s_leaderboard_fetch_handle)
-	{
-		rc_client_abort_async(s_client, s_leaderboard_fetch_handle);
-		s_leaderboard_fetch_handle = nullptr;
-	}
-
+	s_leaderboard_request.Forget();
 	s_open_leaderboard = nullptr;
 }
 

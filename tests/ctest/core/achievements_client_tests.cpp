@@ -610,4 +610,183 @@ TEST_F(LoginWindow, CanBeTriedAgainAfterAWrongPassword)
 	EXPECT_TRUE(FullscreenUI::s_achievements_login_show_dismiss);
 }
 
+namespace
+{
+	class LeaderboardPage : public AchievementsPage
+	{
+	protected:
+		void SetUp() override
+		{
+			ASSERT_NO_FATAL_FAILURE(AchievementsPage::SetUp());
+
+			// The players' pictures are there, so none is asked for.
+			const std::string images = Path::Combine(m_dir, "achievement_images");
+			ASSERT_TRUE(FileSystem::CreateDirectoryPath(images.c_str(), true));
+			for (const char* name : {"user_Player4.png", "user_Player5.png"})
+				ASSERT_TRUE(FileSystem::WriteBinaryFile(Path::Combine(images, name).c_str(), "", 0));
+
+			ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+			ASSERT_TRUE(Achievements::PrepareLeaderboardsWindow());
+		}
+
+		static void Frame() { AchievementsPage::Frame(&Achievements::DrawLeaderboardsWindow); }
+
+		static void Frames(int count)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				Frame();
+				std::this_thread::sleep_for(2ms);
+			}
+		}
+
+		static bool FramesUntil(const std::function<bool()>& condition)
+		{
+			Common::Timer timer;
+			while (!condition() && timer.GetTimeSeconds() < 10.0)
+				Frames(1);
+			return condition();
+		}
+
+		static ImGuiWindow* Window(const char* name)
+		{
+			for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+			{
+				if (std::string_view(window->Name).find(name) != std::string_view::npos)
+					return window;
+			}
+			return nullptr;
+		}
+
+		static void PressKey(ImGuiKey key)
+		{
+			ImGui::GetIO().AddKeyEvent(key, true);
+			Frame();
+			ImGui::GetIO().AddKeyEvent(key, false);
+			Frame();
+			Frame();
+		}
+
+		static void Open(int leaderboard)
+		{
+			Frame();
+			ASSERT_NE(Window("leaderboards_content"), nullptr);
+			ImGui::ActivateItemByID(Window("leaderboards_content")->GetID(std::to_string(leaderboard).c_str()));
+			Frame();
+			Frame();
+		}
+
+		static void Back() { PressKey(ImGuiKey_Escape); }
+		static void SwitchTab() { PressKey(ImGuiKey_RightArrow); }
+
+		// Whether a player's row is on the open leaderboard's page, as the mouse finds it.
+		static bool Shows(const std::string& player)
+		{
+			ImGuiIO& io = ImGui::GetIO();
+			bool found = false;
+			for (float y = 0.0f; y < io.DisplaySize.y && !found; y += 8.0f)
+			{
+				io.AddMousePosEvent(io.DisplaySize.x * 0.5f, y);
+				Frame();
+				ImGuiWindow* const window = ImGui::FindWindowByName("leaderboard");
+				found = window && ImGui::GetCurrentContext()->HoveredId == window->GetID(player.c_str());
+			}
+			io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+			Frame();
+			return found;
+		}
+
+		// rcheevos has four slots for requests that can be taken back. A player who opens a leaderboard and leaves it
+		// again before the server answers uses them up.
+		void UseUpTheSlots()
+		{
+			m_server.Hold("lbinfo4");
+			for (int i = 0; i < 4; i++)
+			{
+				ASSERT_NO_FATAL_FAILURE(Open(4));
+				Back();
+			}
+			ASSERT_TRUE(FramesUntil([this] { return m_server.Count("lbinfo4") == 4; }));
+		}
+	};
+} // namespace
+
+TEST_F(LeaderboardPage, ShowsTheEntries)
+{
+	ASSERT_NO_FATAL_FAILURE(Open(4));
+	EXPECT_TRUE(FramesUntil([] { return Shows("Player4"); }));
+	SwitchTab();
+	EXPECT_TRUE(FramesUntil([] { return Shows("Player4"); }));
+	EXPECT_EQ(m_server.Count("lbinfo4"), 2) << "once for the entries nearby and once for the best";
+}
+
+TEST_F(LeaderboardPage, AsksOnceForWhatIsOnItsWay)
+{
+	ASSERT_NO_FATAL_FAILURE(UseUpTheSlots());
+	m_server.Hold("lbinfo5");
+	ASSERT_NO_FATAL_FAILURE(Open(5));
+	SwitchTab();
+	ASSERT_TRUE(FramesUntil([this] { return m_server.Count("lbinfo5") >= 1; }));
+	Frames(50);
+	EXPECT_EQ(m_server.Count("lbinfo5"), 1);
+
+	m_server.LetGo("lbinfo5");
+	EXPECT_TRUE(FramesUntil([] { return Shows("Player5"); }));
+	EXPECT_EQ(m_server.Count("lbinfo5"), 2) << "once for the entries nearby and once for the best";
+}
+
+TEST_F(LeaderboardPage, ALateAnswerIsNotShownOnAnotherLeaderboard)
+{
+	ASSERT_NO_FATAL_FAILURE(UseUpTheSlots());
+	ASSERT_NO_FATAL_FAILURE(Open(4));
+	Back();
+	m_server.Hold("lbinfo5");
+	ASSERT_NO_FATAL_FAILURE(Open(5));
+	ASSERT_TRUE(FramesUntil([this] { return m_server.Count("lbinfo4") == 5 && m_server.Count("lbinfo5") == 1; }));
+
+	m_server.LetGo("lbinfo4");
+	Frames(50);
+	EXPECT_FALSE(Shows("Player4"));
+
+	m_server.LetGo("lbinfo5");
+	EXPECT_TRUE(FramesUntil([] { return Shows("Player5"); }));
+}
+
+// As above, for the list of the best entries.
+TEST_F(LeaderboardPage, ALateListOfTheBestIsNotShownOnAnotherLeaderboard)
+{
+	ASSERT_NO_FATAL_FAILURE(Open(4));
+	ASSERT_TRUE(FramesUntil([] { return Shows("Player4"); }));
+	m_server.Hold("lbinfo4");
+	SwitchTab();
+	ASSERT_TRUE(FramesUntil([this] { return m_server.Count("lbinfo4") == 2; }));
+	Back();
+	m_server.Hold("lbinfo5");
+	ASSERT_NO_FATAL_FAILURE(Open(5));
+	SwitchTab();
+	ASSERT_TRUE(FramesUntil([this] { return m_server.Count("lbinfo5") == 1; }));
+
+	m_server.LetGo("lbinfo4");
+	Frames(50);
+	EXPECT_FALSE(Shows("Player4"));
+
+	m_server.LetGo("lbinfo5");
+	EXPECT_TRUE(FramesUntil([] { return Shows("Player5"); }));
+}
+
+// The player leaves a leaderboard before the server answers and logs out. The answer still arrives.
+TEST_F(LeaderboardPage, ALateAnswerAfterALogoutIsDropped)
+{
+	m_server.Hold("lbinfo4");
+	ASSERT_NO_FATAL_FAILURE(Open(4));
+	ASSERT_TRUE(FramesUntil([this] { return m_server.Count("lbinfo4") == 1; }));
+	Back();
+	Achievements::Logout();
+
+	m_server.LetGo("lbinfo4");
+	PollFor(300ms);
+	EXPECT_EQ(LoggedInAs(), "");
+	EXPECT_FALSE(Achievements::HasActiveGame());
+}
+
 #endif // __linux__
