@@ -57,7 +57,7 @@ object FakeCore {
             "pause" -> { NativeApp.vmSetPaused(true); null }
             "resume" -> { NativeApp.vmSetPaused(false); null }
             "shutdown" -> { game?.countDown(); null }
-            "isHardwareRenderer" -> true
+            "isHardwareRenderer", "gameIniBeginWrite", "gameIniBeginWriteForSerial", "gameIniCommitWrite" -> true
             else -> null
         }
         return answer ?: when (returnType) {

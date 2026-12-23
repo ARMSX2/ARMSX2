@@ -35,7 +35,12 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
     @JvmStatic fun ignored() {}
 
     /** The folder [Folders] names for [key], as the core resolves it. */
-    fun folder(key: String, default: String): File = File(folders[key]?.takeIf { it.isNotBlank() } ?: default).let { if (it.isAbsolute) it else File(root, it.path) }
+    private fun folder(key: String, default: String): File = File(folders[key]?.takeIf { it.isNotBlank() } ?: default).let { if (it.isAbsolute) it else File(root, it.path) }
+
+    private val FOLDER_KEYS = mapOf(
+        "bios" to "Bios", "snaps" to "Snapshots", "sstates" to "Savestates", "memcards" to "MemoryCards", "cheats" to "Cheats",
+        "patches" to "Patches", "textures" to "Textures", "gamesettings" to "GameSettings",
+    )
 
     /** Builds the app's settings from the core's. Before any screen or store reads a preference. */
     fun load(dataRoot: File, prefs: SharedPreferences, flat: Array<String>) {
@@ -52,7 +57,7 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
         val flatDirs = lists["GameList/Paths"].orEmpty().map(::link)
         val bios = folder("Bios", "bios")
         val biosFile = ini["Filenames/BIOS"]?.takeIf { it.isNotBlank() }?.let { File(bios, it) }?.takeIf { it.isFile } ?: firstBios(bios)
-        MainActivityRuntime.biosDirOnLinux = bios
+        MainActivityRuntime.folderOnLinux = { folder(FOLDER_KEYS[it] ?: it, it) }
         val edit = prefs.edit()
         for (k in DONE_MIGRATIONS) edit.putBoolean("config.migrated.$k", true)
         edit.putString(GLOBAL, global.toGlobalJson().toString())
@@ -132,7 +137,6 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
         write("Filenames/BIOS", "string", file.name)
         if (file.parentFile != folder("Bios", "bios")) {
             write("Folders/Bios", "string", file.parent)
-            MainActivityRuntime.biosDirOnLinux = file.parentFile
             folders = folders + ("Bios" to file.parent)
         }
         HostBridge.commitBaseSettings()
