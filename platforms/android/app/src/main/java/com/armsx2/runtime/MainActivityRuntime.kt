@@ -882,7 +882,7 @@ open class MainActivityRuntime : ComponentActivity() {
             if (!memoryCardRecoveryBypass && MemoryCardBackup.isEnabled()) {
                 val broken = instance?.applicationContext?.let { ctx ->
                     runCatching {
-                        MemoryCardBackup.unreadableActiveCards(ctx, currentGame.value?.settingsKey)
+                        MemoryCardBackup.unreadableActiveCards(ctx, currentGame.value)
                     }.getOrDefault(emptyList())
                 }.orEmpty()
                 if (broken.isNotEmpty()) {
@@ -939,11 +939,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     runCatching {
                         instance?.applicationContext?.let { ctx ->
                             println("@@ANDROID_MCDBAK@@ " + MemoryCardBackup.snapshotActiveCards(
-                                ctx,
-                                currentGame.value?.settingsKey,
-                                MemoryCardBackup.Reason.SESSION,
-                                currentGame.value?.title,
-                            ))
+                                ctx, currentGame.value, MemoryCardBackup.Reason.SESSION))
                         }
                     }
                     stagePerGameSettingsFile(currentGame.value?.settingsKey)
@@ -1489,7 +1485,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     runCatching {
                         instance?.applicationContext?.let { ctx ->
                             println("@@ANDROID_MCDBAK@@ bios " + MemoryCardBackup.snapshotActiveCards(
-                                ctx, null, MemoryCardBackup.Reason.SESSION, null))
+                                ctx, null, MemoryCardBackup.Reason.SESSION))
                         }
                     }
                     // No game of its own, so nothing staged by an earlier launch may be written.

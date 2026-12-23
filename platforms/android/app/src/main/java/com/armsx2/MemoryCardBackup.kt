@@ -271,20 +271,12 @@ object MemoryCardBackup {
      * The gate, in order: the card is one we are about to use, it verifies, and its contents
      * differ from the newest snapshot. Returns a human-readable summary for the log.
      *
-     * [serial] resolves the per-game card override — a game with its own card must snapshot that
-     * card, not the global one. Null falls back to global, which is right for a BIOS boot.
+     * [game] is the one about to start, null for a BIOS boot.
      */
-    fun snapshotActiveCards(context: Context, serial: String?, reason: Reason, game: String?): String {
+    fun snapshotActiveCards(context: Context, game: GameInfo?, reason: Reason): String {
         if (!isEnabled()) return "disabled"
 
-        val cfg = runCatching { ConfigStore.resolveForGame(serial) }
-            .getOrElse { runCatching { ConfigStore.loadGlobal() }.getOrNull() ?: return "no config" }
-
-        val active = buildList {
-            if (cfg.system.memoryCardSlot1Enabled) add(cfg.system.memoryCardSlot1Filename)
-            if (cfg.system.memoryCardSlot2Enabled) add(cfg.system.memoryCardSlot2Filename)
-        }.filter { it.isNotBlank() }.distinct()
-
+        val active = cardsFor(game) ?: return "no config"
         if (active.isEmpty()) return "no active cards"
 
         val notes = mutableListOf<String>()
@@ -315,7 +307,7 @@ object MemoryCardBackup {
                 continue
             }
 
-            val snap = snapshot(context, card, reason, game, healthy = true, contentHash = digest)
+            val snap = snapshot(context, card, reason, game?.title, healthy = true, contentHash = digest)
             notes += if (snap != null) "$name: snapshotted" else "$name: FAILED"
             prune(context, name)
         }
@@ -323,15 +315,19 @@ object MemoryCardBackup {
     }
 
     /** Cards flagged UNREADABLE by the launch gate, for the restore prompt. */
-    fun unreadableActiveCards(context: Context, serial: String?): List<String> {
-        val cfg = runCatching { ConfigStore.resolveForGame(serial) }
-            .getOrElse { runCatching { ConfigStore.loadGlobal() }.getOrNull() ?: return emptyList() }
-        return buildList {
-            if (cfg.system.memoryCardSlot1Enabled) add(cfg.system.memoryCardSlot1Filename)
-            if (cfg.system.memoryCardSlot2Enabled) add(cfg.system.memoryCardSlot2Filename)
-        }.filter { it.isNotBlank() }.distinct()
+    fun unreadableActiveCards(context: Context, game: GameInfo?): List<String> =
+        cardsFor(game).orEmpty()
             .filter { verify(File(cardsDir(context), it)) == Health.UNREADABLE }
             .filter { list(context, it).any { s -> s.healthy } }
+
+    /** The cards a start of [game] (null: the BIOS) puts in the slots, or null when the settings cannot be read. */
+    internal fun cardsFor(game: GameInfo?): List<String>? {
+        val system = runCatching { ConfigStore.resolveForGame(game?.settingsKey) }
+            .getOrElse { runCatching { ConfigStore.loadGlobal() }.getOrNull() ?: return null }.system
+        return buildList {
+            if (system.memoryCardSlot1Enabled) add(system.memoryCardSlot1Filename)
+            if (system.memoryCardSlot2Enabled) add(system.memoryCardSlot2Filename)
+        }.filter { it.isNotBlank() }.distinct()
     }
 
     /**

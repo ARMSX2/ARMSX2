@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: MemoryCardViewModel = viewModel()) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val state = viewModel.state.value
-    val serial = game?.settingsKey
+    val own = game?.takeIf { it.settingsKey != null }
     var createDialog by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<MemoryCardItem?>(null) }
     var backupsTarget by remember { mutableStateOf<MemoryCardItem?>(null) }
@@ -110,17 +110,17 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                     // slot buttons were always global and the separate "This game" button was
                     // hardcoded to slot 1 — so "MC2 in slot 2 for this game" was impossible to
                     // express, and every game just kept whatever card was assigned globally last.
-                    val gameSlot1 = serial?.let { viewModel.perGameCard(it, 1) }
-                    val gameSlot2 = serial?.let { viewModel.perGameCard(it, 2) }
+                    val gameSlot1 = own?.let { cardInSlot(it, 1) }
+                    val gameSlot2 = own?.let { cardInSlot(it, 2) }
                     MemoryCardRow(
                         item = item,
-                        perGame = serial != null,
-                        slot1Active = if (serial != null) gameSlot1.equals(item.file.name, true) else item.slot1,
-                        slot2Active = if (serial != null) gameSlot2.equals(item.file.name, true) else item.slot2,
-                        onSlot1 = { if (serial != null) viewModel.assignToGame(serial, 1, item) else viewModel.assign(1, item) },
-                        onSlot2 = { if (serial != null) viewModel.assignToGame(serial, 2, item) else viewModel.assign(2, item) },
-                        onClearSlot1 = serial?.let { s -> { viewModel.clearGameCard(s, 1) } },
-                        onClearSlot2 = serial?.let { s -> { viewModel.clearGameCard(s, 2) } },
+                        perGame = own != null,
+                        slot1Active = if (own != null) gameSlot1.equals(item.file.name, true) else item.slot1,
+                        slot2Active = if (own != null) gameSlot2.equals(item.file.name, true) else item.slot2,
+                        onSlot1 = { if (own != null) viewModel.assignToGame(own, 1, item) else viewModel.assign(1, item) },
+                        onSlot2 = { if (own != null) viewModel.assignToGame(own, 2, item) else viewModel.assign(2, item) },
+                        onClearSlot1 = own?.let { g -> { viewModel.clearGameCard(g, 1) } },
+                        onClearSlot2 = own?.let { g -> { viewModel.clearGameCard(g, 2) } },
                         onExport = item.takeIf { !it.file.isDirectory }?.let { card -> { exportPending = card; exporter.launch(card.file.name) } },
                         onBackups = { backupsTarget = item },
                         onDelete = {
@@ -297,7 +297,7 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
         val name = card.file.name
         val title = str(if (card.replaced) "memcard.import.replaced" else "memcard.import.done").format(name)
         val backedUp = if (card.replaced) str("memcard.import.backedUp").format(str("memcard.backups")) else null
-        if (viewModel.inUse(name, serial)) {
+        if (viewModel.inUse(name, own)) {
             com.armsx2.ui.common.NotifyOverlay(
                 title = title,
                 message = listOfNotNull(backedUp, str("memcard.import.inSlot")).joinToString("\n\n"),
@@ -310,8 +310,8 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                 message = listOfNotNull(backedUp, str("memcard.import.useSlot").format(str("memcard.slot1"), str("memcard.slot2"))).joinToString("\n\n"),
                 choices = listOf(
                     str("memcard.import.notNow") to viewModel::dismissImported,
-                    str("memcard.slot1") to { viewModel.useImported(card, 1, serial) },
-                    str("memcard.slot2") to { viewModel.useImported(card, 2, serial) },
+                    str("memcard.slot1") to { viewModel.useImported(card, 1, own) },
+                    str("memcard.slot2") to { viewModel.useImported(card, 2, own) },
                 ),
                 onDismiss = viewModel::dismissImported,
                 idPrefix = "memcard-imported",

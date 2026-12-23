@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import com.armsx2.EmuState
+import com.armsx2.GameInfo
 import com.armsx2.MemoryCardBackup
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.config.ConfigStore
@@ -37,6 +38,20 @@ data class MemoryCardUiState(
     val clash: ImportClash? = null,
     val imported: ImportedCard? = null,
 )
+
+/** The card in [slot] of [game], or null when that slot is empty. */
+internal fun cardInSlot(game: GameInfo, slot: Int): String? {
+    val system = runCatching { ConfigStore.resolveForGame(game.settingsKey) }.getOrNull()?.system ?: return null
+    return if (slot == 1) system.memoryCardSlot1Filename.takeIf { system.memoryCardSlot1Enabled }
+    else system.memoryCardSlot2Filename.takeIf { system.memoryCardSlot2Enabled }
+}
+
+/** The games the card [name] is for, by the keys of their settings. */
+internal fun gamesWithCard(name: String): List<String> =
+    ConfigStore.allOverrides().filterValues { overrides ->
+        name.equals(overrides.optString("memoryCardSlot1Filename"), true) ||
+            name.equals(overrides.optString("memoryCardSlot2Filename"), true)
+    }.keys.sorted()
 
 class MemoryCardViewModel(application: Application) : AndroidViewModel(application) {
     var state = androidx.compose.runtime.mutableStateOf(MemoryCardUiState())
@@ -173,21 +188,21 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    /** Put the card an import just added in [slot]: for the game [serial] when the screen is for one, else for every game. */
-    fun useImported(card: ImportedCard, slot: Int, serial: String?) {
+    /** Put the card an import just added in [slot]: for [game] when the screen is for one, else for every game. */
+    fun useImported(card: ImportedCard, slot: Int, game: GameInfo?) {
         state.value = state.value.copy(imported = null)
         val item = state.value.cards.firstOrNull { it.file.name == card.file.name }
             ?: MemoryCardItem(card.file, slot1 = false, slot2 = false, size = card.file.length())
-        if (serial != null) assignToGame(serial, slot, item) else assign(slot, item)
+        if (game?.settingsKey != null) assignToGame(game, slot, item) else assign(slot, item)
     }
 
     fun dismissImported() {
         state.value = state.value.copy(imported = null)
     }
 
-    /** Whether Slot 1 or 2 has the card named [name]: the game [serial]'s slots when there is one, else every game's. */
-    fun inUse(name: String, serial: String?): Boolean {
-        if (serial != null) return (1..2).any { perGameCard(serial, it).equals(name, true) }
+    /** Whether Slot 1 or 2 has the card named [name]: [game]'s slots when there is one, else every game's. */
+    fun inUse(name: String, game: GameInfo?): Boolean {
+        if (game?.settingsKey != null) return (1..2).any { cardInSlot(game, it).equals(name, true) }
         val system = ConfigStore.loadGlobal().system
         return (system.memoryCardSlot1Enabled && system.memoryCardSlot1Filename.equals(name, true)) ||
             (system.memoryCardSlot2Enabled && system.memoryCardSlot2Filename.equals(name, true))
@@ -346,7 +361,8 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
      * already resolves and applies this at every boot, so no native call is needed —
      * it takes effect the next time the game starts.
      */
-    fun assignToGame(serial: String, slot: Int, item: MemoryCardItem) {
+    fun assignToGame(game: GameInfo, slot: Int, item: MemoryCardItem) {
+        val serial = game.settingsKey ?: return
         val ok = runCatching {
             val overrides = ConfigStore.loadOverrides(serial) ?: org.json.JSONObject()
             overrides.put("memoryCardSlot${slot}Enabled", true)
@@ -364,7 +380,8 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
     /**
      * Drop this game's per-game card for [slot] so it falls back to the global choice.
      */
-    fun clearGameCard(serial: String, slot: Int) {
+    fun clearGameCard(game: GameInfo, slot: Int) {
+        val serial = game.settingsKey ?: return
         val ok = runCatching {
             val overrides = ConfigStore.loadOverrides(serial) ?: org.json.JSONObject()
             overrides.remove("memoryCardSlot${slot}Enabled")
@@ -379,17 +396,6 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         refresh()
     }
 
-    /** The card filename this game currently resolves to (for the "in use" chip). */
-    fun perGameCard(serial: String?, slot: Int): String? {
-        serial ?: return null
-        val resolved = runCatching { ConfigStore.resolveForGame(serial) }.getOrNull() ?: return null
-        return if (slot == 1) {
-            resolved.system.memoryCardSlot1Filename.takeIf { resolved.system.memoryCardSlot1Enabled }
-        } else {
-            resolved.system.memoryCardSlot2Filename.takeIf { resolved.system.memoryCardSlot2Enabled }
-        }
-    }
-
     fun deletionBlockReason(item: MemoryCardItem): String? {
         if (MainActivityRuntime.eState.value != EmuState.STOPPED)
             return I18n.get("library.stopGameFirst")
@@ -397,10 +403,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         val global = ConfigStore.loadGlobal().system
         if (name.equals(global.memoryCardSlot1Filename, true) || name.equals(global.memoryCardSlot2Filename, true))
             return I18n.get("library.cardAssignedGlobal")
-        val assigned = ConfigStore.allOverrides().filterValues { overrides ->
-            name.equals(overrides.optString("memoryCardSlot1Filename"), true) ||
-                name.equals(overrides.optString("memoryCardSlot2Filename"), true)
-        }.keys.sorted()
+        val assigned = gamesWithCard(name)
         if (assigned.isNotEmpty())
             return I18n.get("library.cardAssignedGames").format(assigned.joinToString(", "))
         if (item.file.canonicalFile != File(cardDirectory().canonicalFile, item.file.name))
