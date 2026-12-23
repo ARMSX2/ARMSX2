@@ -1178,44 +1178,22 @@ object TouchControls {
         // stale after Close Game, so a Global-Default edit from the main menu
         // would silently write into the LAST-PLAYED game's per-serial key.
         if (gameIsRunning()) {
-            val serial = runningSerial()
-            if (serial != null) {
-                // In-game with a resolved serial -> isolated per-serial layout.
-                // Never touches any shared profile.
+            val key = gameLayoutKey(runningSerial())
+            if (key != null) {
+                // Isolated per-game layout. Never touches any shared profile.
                 MainActivityRuntime.prefs.edit {
                     if (resetBoth) {
-                        putString(KEY_LAYOUT_GAME_PREFIX + serial, TouchLayout.defaultFor(false).toJson().toString())
-                        putString(KEY_LAYOUT_GAME_PREFIX + serial + ".portrait", TouchLayout.defaultFor(true).toJson().toString())
+                        putString(key, TouchLayout.defaultFor(false).toJson().toString())
+                        putString("$key.portrait", TouchLayout.defaultFor(true).toJson().toString())
                     }
-                    putString(
-                        orient(KEY_LAYOUT_GAME_PREFIX + serial),
-                        activeLayout.value.toJson().toString(),
-                    )
+                    putString(orient(key), activeLayout.value.toJson().toString())
                 }
             } else {
-                // In-game but no serial (homebrew / BIOS / serial-less disc).
-                // Key by disc CRC so it stays isolated; if even the CRC is
-                // unknown, no-op with a warning rather than corrupting Default.
-                val crc = runCatching { NativeApp.getGameCRC() }.getOrNull()
-                    ?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "00000000" }
-                if (crc != null) {
-                    MainActivityRuntime.prefs.edit {
-                        if (resetBoth) {
-                            val key = KEY_LAYOUT_GAME_PREFIX + "crc." + crc
-                            putString(key, TouchLayout.defaultFor(false).toJson().toString())
-                            putString(key + ".portrait", TouchLayout.defaultFor(true).toJson().toString())
-                        }
-                        putString(
-                            orient(KEY_LAYOUT_GAME_PREFIX + "crc." + crc),
-                            activeLayout.value.toJson().toString(),
-                        )
-                    }
-                } else {
-                    println(
-                        "@@ARMSX2_TOUCH@@ refusing to save in-game layout to global " +
-                            "Default: no serial/CRC resolved for running game"
-                    )
-                }
+                // No-op with a warning rather than corrupting Default.
+                println(
+                    "@@ARMSX2_TOUCH@@ refusing to save in-game layout to global " +
+                        "Default: no serial/CRC resolved for running game"
+                )
             }
         } else {
             // No game running (library / Global Default edit) -> overwrite the
@@ -1316,11 +1294,20 @@ object TouchControls {
             ?: coreSerial()
             ?: InGameOverlay.currentSerial.value?.takeIf { it.isNotEmpty() }
 
+    /** The preferences key of a game's own layouts: by its [serial], or by the disc's CRC when it has none
+     *  (homebrew, the BIOS). Null when neither is known. */
+    private fun gameLayoutKey(serial: String?): String? {
+        if (serial != null) return KEY_LAYOUT_GAME_PREFIX + serial
+        val crc = runCatching { NativeApp.getGameCRC() }.getOrNull()
+            ?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "00000000" }
+        return crc?.let { KEY_LAYOUT_GAME_PREFIX + "crc." + it }
+    }
+
     // ---- Per-game tier + portable inputprofiles/ folder ----
 
     /** Apply this game's touch layout on boot. Precedence:
-     *   1. A per-serial CUSTOM layout saved by the drag-and-Save editor
-     *      (touch.layout.game.<serial>) — fully isolated per game.
+     *   1. A CUSTOM layout saved by the drag-and-Save editor (see [gameLayoutKey]) —
+     *      fully isolated per game.
      *   2. A legacy per-game profile-NAME binding (touch.active.game.<serial>),
      *      written by the Profiles dialog — load that profile's layout.
      *   3. No binding at all -> reset to the "Default" profile so an un-customized
@@ -1332,25 +1319,8 @@ object TouchControls {
         // null/empty (filename had no serial token) so a per-serial layout still
         // re-applies regardless of launch path.
         val effSerial = serial?.takeIf { it.isNotEmpty() } ?: coreSerial()
-        if (effSerial == null) {
-            // No serial — try the per-disc CRC layout key used by the in-game save
-            // safety net before giving up.
-            val crc = runCatching { NativeApp.getGameCRC() }.getOrNull()
-                ?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "00000000" }
-            if (crc != null) {
-                val rawCrc = readGameLayoutJson(KEY_LAYOUT_GAME_PREFIX + "crc." + crc)
-                if (rawCrc != null) {
-                    runCatching { TouchLayout.fromJson(JSONObject(rawCrc)) }.getOrNull()?.let {
-                        activeProfileName.value = "Default"
-                        activeLayout.value = it
-                        return
-                    }
-                }
-            }
-            return
-        }
-        // (1) Per-serial custom layout.
-        val rawLayout = readGameLayoutJson(KEY_LAYOUT_GAME_PREFIX + effSerial)
+        // (1) The game's custom layout.
+        val rawLayout = gameLayoutKey(effSerial)?.let(::readGameLayoutJson)
         if (rawLayout != null) {
             runCatching { TouchLayout.fromJson(JSONObject(rawLayout)) }.getOrNull()?.let {
                 activeProfileName.value = "Default"
@@ -1358,6 +1328,7 @@ object TouchControls {
                 return
             }
         }
+        if (effSerial == null) return
         // (2) Legacy per-game profile-name binding (Profiles dialog).
         val name = MainActivityRuntime.prefs.getString(KEY_ACTIVE_GAME_PREFIX + effSerial, null)
         if (name != null) {
