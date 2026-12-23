@@ -21,6 +21,8 @@
  "textures.online.by": "بواسطة %s",
  "textures.online.cached": "تُعرض نسخة محفوظة من الفهرس. تعذّر التحديث.",
  "textures.online.cancelled": "أُلغي.",
+ "textures.online.keepAsk": "تحتوي هذه اللعبة بالفعل على نقوش، وقد يكون بعضها من صنعك. سيُحتفظ بها في %s، وستستخدم اللعبة الحزمة بدلاً منها. إذا لم تكن بحاجة إليها، فاحذفها من قائمة الحزم أولاً. هل تريد تنزيل الحزمة؟",
+ "textures.online.kept": "النقوش التي كانت لهذه اللعبة موجودة الآن في %s.",
  "textures.online.contribute": "من أين تأتي هذه: أرسل حزمة ↗",
  "textures.online.done": "تم التثبيت. أعد تشغيل اللعبة للتطبيق.",
  "textures.online.downloading": "جارٍ تنزيل %1s من %2s",

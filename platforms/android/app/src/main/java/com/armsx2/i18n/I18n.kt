@@ -1972,6 +1972,8 @@ private val BASE_EN: Map<String, String> = mapOf(
     "textures.online.installing" to "Installing\u2026",
     "textures.online.done" to "Installed. Restart the game to apply.",
     "textures.online.cancelled" to "Cancelled.",
+    "textures.online.keepAsk" to "This game already has textures, and some may be your own. They will be kept in %s, and the game will use the pack instead. If you do not need them, delete them from the list of packs first. Download the pack?",
+    "textures.online.kept" to "The textures this game had are now in %s.",
     "textures.online.search" to "Search packs\u2026",
     "textures.online.showMore" to "Show %d more",
     "textures.online.sort.label" to "Sort by",

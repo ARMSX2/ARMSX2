@@ -21,6 +21,8 @@
   "textures.online.by": "oleh %s",
   "textures.online.cached": "Menampilkan salinan katalog yang tersimpan. Tidak bisa menyegarkan.",
   "textures.online.cancelled": "Dibatalkan.",
+  "textures.online.keepAsk": "Game ini sudah punya tekstur, dan sebagian mungkin milik Anda sendiri. Tekstur itu akan disimpan di %s, dan game akan memakai pack ini sebagai gantinya. Jika tidak memerlukannya, hapus dulu dari daftar pack. Unduh pack?",
+  "textures.online.kept": "Tekstur yang sebelumnya dimiliki game ini sekarang ada di %s.",
   "textures.online.contribute": "Dari mana asalnya: kirim pack ↗",
   "textures.online.done": "Terpasang. Mulai ulang game untuk menerapkan.",
   "textures.online.downloading": "Mengunduh %1s dari %2s",

@@ -21,6 +21,8 @@
  "textures.online.by": "%s tarafından",
  "textures.online.cached": "Kataloğun kaydedilmiş bir kopyası gösteriliyor. Yenilenemedi.",
  "textures.online.cancelled": "İptal edildi.",
+ "textures.online.keepAsk": "Bu oyunun zaten dokuları var ve bazıları size ait olabilir. Bunlar %s içinde saklanacak ve oyun onların yerine paketi kullanacak. İhtiyacınız yoksa önce paket listesinden silin. Paket indirilsin mi?",
+ "textures.online.kept": "Bu oyunun önceki dokuları artık %s içinde.",
  "textures.online.contribute": "Bunlar nereden geliyor: paket gönder ↗",
  "textures.online.done": "Yüklendi. Uygulamak için oyunu yeniden başlatın.",
  "textures.online.downloading": "%1s / %2s indiriliyor",

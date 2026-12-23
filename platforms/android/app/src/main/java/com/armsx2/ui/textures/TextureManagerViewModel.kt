@@ -179,9 +179,11 @@ class TextureManagerViewModel(application: Application) : AndroidViewModel(appli
         state.value = state.value.copy(busy = true, progress = 0, message = null, error = null)
         viewModelScope.launch {
             val copied = withContext(Dispatchers.IO) {
-                val destination = File(textureRoot(), "$serial/replacements").apply { mkdirs() }
                 val contentRoot = source.findFile("replacements")?.takeIf(DocumentFile::isDirectory) ?: source
-                runCatching { copyTree(contentRoot, destination) }.getOrDefault(0)
+                synchronized(TexturePackInstaller.folderLock) {
+                    val destination = File(textureRoot(), "$serial/replacements").apply { mkdirs() }
+                    runCatching { copyTree(contentRoot, destination) }.getOrDefault(0)
+                }
             }
             state.value = if (copied > 0) {
                 state.value.copy(busy = false, progress = 0, message = "Imported $copied texture files for $serial.")

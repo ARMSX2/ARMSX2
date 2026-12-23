@@ -21,6 +21,8 @@
  "textures.online.by": "作者：%s",
  "textures.online.cached": "正在顯示已儲存的目錄副本。無法重新整理。",
  "textures.online.cancelled": "已取消。",
+ "textures.online.keepAsk": "此遊戲已有紋理，其中可能有您自己的。它們會保留在 %s 中，遊戲將改用此紋理包。如果不需要它們，請先在紋理包清單中刪除。要下載此紋理包嗎？",
+ "textures.online.kept": "此遊戲原有的紋理現位於 %s。",
  "textures.online.contribute": "這些內容的來源：提交素材包 ↗",
  "textures.online.done": "已安裝。重新啟動遊戲以套用。",
  "textures.online.downloading": "正在下載 %1s / %2s",

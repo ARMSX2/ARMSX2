@@ -21,6 +21,8 @@
   "textures.online.by": "bởi %s",
   "textures.online.cached": "Đang hiện bản đã lưu của danh mục. Không thể làm mới.",
   "textures.online.cancelled": "Đã hủy.",
+  "textures.online.keepAsk": "Game này đã có texture, và một số có thể là của bạn. Chúng sẽ được giữ trong %s, còn game sẽ dùng gói này thay thế. Nếu không cần chúng, hãy xóa chúng khỏi danh sách gói trước. Tải gói xuống?",
+  "textures.online.kept": "Các texture trước đây của game này hiện nằm trong %s.",
   "textures.online.contribute": "Những gói này đến từ đâu: đóng góp một gói ↗",
   "textures.online.done": "Đã cài đặt. Khởi động lại game để áp dụng.",
   "textures.online.downloading": "Đang tải %1s / %2s",

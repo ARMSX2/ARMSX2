@@ -21,6 +21,8 @@
  "textures.online.by": "%s 제공",
  "textures.online.cached": "저장된 카탈로그 사본을 표시하고 있습니다. 새로고침할 수 없습니다.",
  "textures.online.cancelled": "취소했습니다.",
+ "textures.online.keepAsk": "이 게임에는 이미 텍스처가 있으며, 일부는 직접 넣은 것일 수 있습니다. 기존 텍스처는 %s에 보관되고, 게임은 대신 이 팩을 사용합니다. 필요하지 않다면 먼저 팩 목록에서 삭제하세요. 팩을 다운로드할까요?",
+ "textures.online.kept": "이 게임에 있던 텍스처는 이제 %s에 있습니다.",
  "textures.online.contribute": "출처 안내: 팩 제출하기 ↗",
  "textures.online.done": "설치했습니다. 적용하려면 게임을 재시작하세요.",
  "textures.online.downloading": "%1s / %2s 다운로드 중",

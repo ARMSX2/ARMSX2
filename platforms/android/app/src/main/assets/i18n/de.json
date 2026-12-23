@@ -2054,6 +2054,8 @@
  "textures.online.by": "von %s",
  "textures.online.cached": "Eine gespeicherte Kopie des Katalogs wird angezeigt. Aktualisieren fehlgeschlagen.",
  "textures.online.cancelled": "Abgebrochen.",
+ "textures.online.keepAsk": "Dieses Spiel hat bereits Texturen, und einige davon könnten deine eigenen sein. Sie bleiben in %s erhalten, und das Spiel verwendet stattdessen das Paket. Wenn du sie nicht brauchst, lösche sie vorher in der Liste der Pakete. Paket herunterladen?",
+ "textures.online.kept": "Die bisherigen Texturen dieses Spiels liegen jetzt in %s.",
  "textures.online.contribute": "Herkunft dieser Pakete: eigenes Paket einreichen ↗",
  "textures.online.done": "Installiert. Zum Übernehmen Spiel neu starten.",
  "textures.online.downloading": "Download: %1s von %2s",

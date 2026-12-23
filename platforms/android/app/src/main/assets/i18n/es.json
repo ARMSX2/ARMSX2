@@ -21,6 +21,8 @@
  "textures.online.by": "de %s",
  "textures.online.cached": "Mostrando una copia guardada del catálogo. No se pudo actualizar.",
  "textures.online.cancelled": "Cancelado.",
+ "textures.online.keepAsk": "Este juego ya tiene texturas y puede que algunas sean tuyas. Se conservarán en %s y el juego usará el pack en su lugar. Si no las necesitas, bórralas antes de la lista de packs. ¿Descargar el pack?",
+ "textures.online.kept": "Las texturas que tenía este juego están ahora en %s.",
  "textures.online.contribute": "De dónde vienen: envía un pack ↗",
  "textures.online.done": "Instalado. Reinicia el juego para aplicarlo.",
  "textures.online.downloading": "Descargando %1s de %2s",

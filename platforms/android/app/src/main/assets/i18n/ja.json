@@ -21,6 +21,8 @@
   "textures.online.by": "%s提供",
   "textures.online.cached": "保存済みのカタログを表示しています。更新できませんでした。",
   "textures.online.cancelled": "キャンセルしました。",
+  "textures.online.keepAsk": "このゲームには既にテクスチャがあり、ご自身で用意したものが含まれている可能性があります。それらは%sに保管され、ゲームでは代わりにこのパックが使われます。不要な場合は、先にパックの一覧から削除してください。パックをダウンロードしますか？",
+  "textures.online.kept": "このゲームにあったテクスチャは%sに移動しました。",
   "textures.online.contribute": "配布元について：パックを投稿する ↗",
   "textures.online.done": "インストールしました。適用するにはゲームを再起動してください。",
   "textures.online.downloading": "%1s / %2s をダウンロード中",

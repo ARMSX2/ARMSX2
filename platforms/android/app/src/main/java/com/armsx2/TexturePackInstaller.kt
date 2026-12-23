@@ -11,6 +11,9 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
@@ -32,6 +35,10 @@ import java.util.zip.ZipInputStream
  * Sizes here are unlike anything else the app downloads — the largest pack in the catalog is 1.5 GB,
  * where a controller skin is a few hundred KB. That drives three things the skin path never needed:
  * a free-space precheck, a digest verified while streaming, and an atomic replace that can roll back.
+ *
+ * An install replaces the game's folder rather than adding to it, and deletes the old one only when it
+ * still holds what a catalog install wrote. Textures the player made, copied or imported are kept
+ * beside it as `replacements.user-<date>`; [holdsOwnTextures] tells a screen to ask first.
  */
 object TexturePackInstaller {
     private const val TAG = "TexturePackInstaller"
@@ -42,6 +49,7 @@ object TexturePackInstaller {
     /** A removed pack's folder while its files are deleted. It sits beside the game folders so
      *  moving it there is one rename, and the leading dot keeps it from reading as a serial. */
     private const val REMOVED_PREFIX = ".deleting-"
+    private const val KEPT_PREFIX = "replacements.user-"
     /** The native zstd decoder's own ceiling. */
     private const val MAX_LOCAL_TAR_BYTES = 16L shl 30
     private val ZSTD_MAGIC = byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte())
@@ -54,8 +62,25 @@ object TexturePackInstaller {
         data object Installing : Progress
     }
 
-    /** [textures] is filled in by [installLocal] only. */
-    data class Outcome(val ok: Boolean, val error: String? = null, val textures: Int = 0)
+    /** [textures] is filled in by [installLocal] only. [kept] is the folder, from the data folder on,
+     *  that [install] moved the game's earlier textures to, when they may be the player's own. */
+    data class Outcome(
+        val ok: Boolean, val error: String? = null, val textures: Int = 0, val kept: String? = null,
+    )
+
+    /** Held while a pack is put in place and while an import adds files to a game's folder, so that no
+     *  imported file lands in a folder that is about to be deleted. */
+    internal val folderLock = Any()
+
+    /** True when installing a pack for [serial] would move textures aside that may be the player's own.
+     *  Reads the whole folder; call from a background dispatcher. */
+    fun holdsOwnTextures(context: Context, serial: String): Boolean = holdsOwnTextures(
+        File(MainActivityRuntime.assetCopyRoot(context), "textures/${serial.uppercase()}/replacements"),
+        TexturePackInstallState.contentsFor(serial),
+    )
+
+    /** Where [install] would keep them, for telling the player beforehand: the date is not known yet. */
+    fun keptFolderFor(serial: String): String = "textures/${serial.uppercase()}/$KEPT_PREFIX…"
 
     /**
      * Blocking; call from a background dispatcher. [isCancelled] is polled throughout so the user
@@ -168,11 +193,12 @@ object TexturePackInstaller {
             onProgress(Progress.Installing)
             val contents = contentsOf(extracted)
             val dest = File(File(root, "textures"), serial.uppercase())
-            val placed = putInPlace(
-                extracted, File(dest, "replacements"), TexturePackInstallState.contentsFor(serial),
-            )
+            val placed = synchronized(folderLock) {
+                putInPlace(extracted, File(dest, "replacements"), TexturePackInstallState.contentsFor(serial))
+            }
+            val kept = placed.kept?.relativeTo(root)?.path
             if (!placed.ok) {
-                return Outcome(false, "Could not write to the textures folder")
+                return Outcome(false, "Could not write to the textures folder", kept = kept)
             }
 
             TexturePackInstallState.record(
@@ -188,7 +214,7 @@ object TexturePackInstaller {
                     contents = contents,
                 ),
             )
-            return Outcome(true)
+            return Outcome(true, kept = kept)
         } catch (e: Exception) {
             Log.w(TAG, "install failed: ${e.message}")
             return Outcome(false, e.message ?: "Install failed")
@@ -219,7 +245,7 @@ object TexturePackInstaller {
         for (name in listOf("replacements", "replacements.old")) {
             val dir = File(serialDirectory, name)
             if (!dir.exists()) continue
-            val removed = File(root, "$REMOVED_PREFIX${serialDirectory.name}-$name-${System.nanoTime()}")
+            val removed = removedFolder(root, "${serialDirectory.name}-$name")
             // The rename should always work here; if it does not, delete in place as before.
             val doomed = if (dir.renameTo(removed)) removed else dir
             if (!runCatching { doomed.deleteRecursively() }.getOrDefault(false)) {
@@ -235,8 +261,11 @@ object TexturePackInstaller {
         return !File(serialDirectory, "replacements").exists()
     }
 
-    /** Finishes deleting packs [removePack] could not delete completely. [texturesRoot] is the
-     *  `textures` folder. Blocking; call from a background dispatcher. */
+    private fun removedFolder(texturesRoot: File, what: String) =
+        File(texturesRoot, "$REMOVED_PREFIX$what-${System.nanoTime()}")
+
+    /** Finishes deleting packs that [removePack] or an install could not delete completely.
+     *  [texturesRoot] is the `textures` folder. Blocking; call from a background dispatcher. */
     fun sweepRemovedPacks(texturesRoot: File) {
         texturesRoot.listFiles().orEmpty()
             .filter { it.isDirectory && it.name.startsWith(REMOVED_PREFIX) }
@@ -304,7 +333,7 @@ object TexturePackInstaller {
 
             onProgress(Progress.Installing)
             val dest = File(File(File(root, "textures"), serial.uppercase()), "replacements")
-            if (!mergeInto(extracted, dest)) {
+            if (!synchronized(folderLock) { mergeInto(extracted, dest) }) {
                 return Outcome(false, "Could not write to the textures folder")
             }
             return Outcome(true, textures = (count as ExtractionResult.Done).textures)
@@ -559,31 +588,55 @@ object TexturePackInstaller {
         return hex(digest.digest())
     }
 
+    /** Whether [folder] holds anything besides a pack the catalog installed. [recorded] is what the
+     *  install records say it should hold ([contentsOf]). The core makes an empty one when it dumps a
+     *  game's textures; a folder that cannot be listed counts as the player's. */
+    private fun holdsOwnTextures(folder: File, recorded: Set<String>): Boolean =
+        folder.exists() && folder.list()?.isEmpty() != true && contentsOf(folder) !in recorded
+
+    /** A name beside [target] that nothing has yet, for textures that may be the player's own. */
+    private fun keptFolder(target: File): File {
+        val name = KEPT_PREFIX + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        var folder = File(target.parentFile, name)
+        var n = 2
+        while (folder.exists()) folder = File(target.parentFile, "$name-${n++}")
+        return folder
+    }
+
     /** What [putInPlace] did: whether the pack is in place, and the folder that now holds the textures
      *  the game had before, if they were kept. */
     internal data class Placed(val ok: Boolean, val kept: File? = null)
 
     /**
-     * Swaps [staged] into [target], keeping the previous contents until the new ones are in place.
-     * A failed rename mid-way would otherwise leave the user with no textures at all. [recorded] is
-     * what the install records say the game's folder should hold ([contentsOf]).
+     * Swaps [staged] into [target], a game's replacements folder. The folder that was there is first
+     * moved aside, and moved back if [staged] cannot take its place. Once the pack is in, the old
+     * folder is deleted only if it held just what an install wrote ([recorded], see
+     * [holdsOwnTextures]); otherwise it stays, under a name the core does not read.
      */
     internal fun putInPlace(staged: File, target: File, recorded: Set<String>): Placed {
-        val backup = File(target.parentFile, "${target.name}.old")
-        backup.deleteRecursively()
-        target.parentFile?.mkdirs()
-        val hadPrevious = target.exists()
-        if (hadPrevious && !target.renameTo(backup)) {
+        val serialDirectory = target.parentFile!!
+        serialDirectory.mkdirs()
+        // An install that was cut short can have left the folder under this name and nothing in its place.
+        if (!target.exists()) File(serialDirectory, "${target.name}.old").renameTo(target)
+
+        val own = holdsOwnTextures(target, recorded)
+        val aside = when {
+            own -> keptFolder(target)
+            target.exists() -> removedFolder(serialDirectory.parentFile!!, "${serialDirectory.name}-${target.name}")
+            else -> null
+        }
+        if (aside != null && !target.renameTo(aside)) {
             Log.w(TAG, "could not move existing replacements aside")
             return Placed(false)
         }
         if (!staged.renameTo(target)) {
-            // Put the old pack back rather than leaving the game with nothing.
-            if (hadPrevious) backup.renameTo(target)
-            Log.w(TAG, "could not move staged pack into place")
-            return Placed(false)
+            // Put the old folder back rather than leaving the game with nothing.
+            val back = aside == null || aside.renameTo(target)
+            Log.w(TAG, "could not move staged pack into place (old folder back: $back)")
+            return Placed(false, aside.takeIf { own && !back })
         }
-        backup.deleteRecursively()
+        if (own) return Placed(true, aside)
+        aside?.deleteRecursively()
         return Placed(true)
     }
 

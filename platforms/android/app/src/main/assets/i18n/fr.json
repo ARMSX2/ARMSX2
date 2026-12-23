@@ -21,6 +21,8 @@
   "textures.online.by": "par %s",
   "textures.online.cached": "Affichage d'une copie enregistrée du catalogue. Impossible d'actualiser.",
   "textures.online.cancelled": "Annulé.",
+  "textures.online.keepAsk": "Ce jeu a déjà des textures, et certaines sont peut-être les vôtres. Elles seront conservées dans %s, et le jeu utilisera le pack à la place. Si vous n'en avez pas besoin, supprimez-les d'abord dans la liste des packs. Télécharger le pack ?",
+  "textures.online.kept": "Les textures qu'avait ce jeu se trouvent maintenant dans %s.",
   "textures.online.contribute": "D'où viennent ces packs : proposer un pack ↗",
   "textures.online.done": "Installé. Redémarrez le jeu pour appliquer.",
   "textures.online.downloading": "Téléchargement de %1s sur %2s",

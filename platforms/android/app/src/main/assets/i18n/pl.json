@@ -21,6 +21,8 @@
  "textures.online.by": "od %s",
  "textures.online.cached": "Pokazywana jest zapisana kopia katalogu. Nie udało się odświeżyć.",
  "textures.online.cancelled": "Anulowano.",
+ "textures.online.keepAsk": "Ta gra ma już tekstury i część z nich może być twoja. Zostaną zachowane w %s, a gra użyje zamiast nich paczki. Jeśli ich nie potrzebujesz, najpierw usuń je z listy paczek. Pobrać paczkę?",
+ "textures.online.kept": "Dotychczasowe tekstury tej gry są teraz w %s.",
  "textures.online.contribute": "Skąd to pochodzi: prześlij paczkę ↗",
  "textures.online.done": "Zainstalowano. Zrestartuj grę, aby zastosować.",
  "textures.online.downloading": "Pobieranie %1s z %2s",

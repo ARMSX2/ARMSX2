@@ -78,6 +78,8 @@
   "textures.online.by": "ji %s",
   "textures.online.cached": "Kopiyek tomarkirî ya katalogê tê nîşandan. Nekarî nûve bike.",
   "textures.online.cancelled": "Hate betalkirin.",
+  "textures.online.keepAsk": "Teksturên vê lîstikê jixwe hene û dibe ku hin ji wan yên te bin. Ew ê di %s de werin parastin û lîstik wê li şûna wan pakêtê bi kar bîne. Heke hewcedariya te bi wan tune be, pêşî wan ji lîsteya pakêtan jê bibe. Pakêt were daxistin?",
+  "textures.online.kept": "Teksturên ku vê lîstikê hebûn niha di %s de ne.",
   "textures.online.contribute": "Ev ji ku tên: pakêtekê pêşkêş bike ↗",
   "textures.online.done": "Hate sazkirin. Ji bo sepandinê, lîstikê ji nû ve bide destpêkirin.",
   "textures.online.downloading": "%1s ji %2s tê dakêşan",

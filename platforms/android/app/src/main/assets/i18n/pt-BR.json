@@ -1938,6 +1938,8 @@
  "textures.online.installing": "Instalando…",
  "textures.online.done": "Instalado. Reinicie o jogo para aplicar.",
  "textures.online.cancelled": "Cancelado.",
+ "textures.online.keepAsk": "Este jogo já tem texturas, e algumas podem ser suas. Elas serão mantidas em %s, e o jogo usará o pacote no lugar delas. Se você não precisa delas, exclua-as antes na lista de pacotes. Baixar o pacote?",
+ "textures.online.kept": "As texturas que este jogo tinha agora estão em %s.",
  "textures.online.search": "Pesquisar pacotes…",
  "textures.online.showMore": "Mostrar %d mais",
  "textures.online.sort.label": "Classificar por",
