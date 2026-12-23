@@ -566,15 +566,6 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list)
 		m_optional_extensions.vk_swapchain_maintenance1_is_khr = khr_swapchain_maintenance1;
 	}
 
-	// glslang generates debug info instructions before phi nodes at the beginning of blocks when non-semantic debug info
-	// is enabled, triggering errors by spirv-val. Gate it by an environment variable if you want source debugging until
-	// this is fixed.
-	if (const char* val = std::getenv("USE_NON_SEMANTIC_DEBUG_INFO"); val && StringUtil::FromChars<bool>(val).value_or(false))
-	{
-		m_optional_extensions.vk_khr_shader_non_semantic_info =
-			SupportsExtension(VK_KHR_SHADER_NON_SEMANTIC_INFO_EXTENSION_NAME, false);
-	}
-
 #ifdef _WIN32
 	m_optional_extensions.vk_ext_full_screen_exclusive =
 		m_window_system.type != WindowInfo::Type::Surfaceless &&
@@ -12093,7 +12084,6 @@ void GSDeviceVK::CollectDriverReport(GSDriverReport::BackendReport& out) const
 	OPT(vk_swapchain_maintenance1_is_khr);
 	OPT(vk_khr_push_descriptor);
 	OPT(vk_khr_driver_properties);
-	OPT(vk_khr_shader_non_semantic_info);
 	OPT(vk_ext_attachment_feedback_loop_layout);
 	OPT(vk_ext_attachment_feedback_loop_dynamic_state);
 	OPT(vk_ext_fragment_shader_interlock);

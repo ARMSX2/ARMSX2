@@ -101,7 +101,6 @@ public:
 		bool vk_swapchain_maintenance1_is_khr : 1;
 		bool vk_khr_push_descriptor : 1;
 		bool vk_khr_driver_properties : 1;
-		bool vk_khr_shader_non_semantic_info : 1;
 		bool vk_ext_attachment_feedback_loop_layout : 1;
 		/// VK_EXT_attachment_feedback_loop_dynamic_state — the per-draw spelling of the
 		/// feedback-loop declaration, and Turnip's default one since 2026-09-22. Requested on
