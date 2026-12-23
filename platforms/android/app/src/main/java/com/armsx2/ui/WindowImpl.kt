@@ -39,6 +39,9 @@ object WindowImpl {
     // screens are all reachable in-game, each resuming the game on dismiss.
     val inGameScreen = mutableStateOf<InGameScreen?>(null)
 
+    /** Behind everything. On Android the game's surface shows through it; on Linux the game is a picture beneath this one. */
+    private val backdrop = if (com.armsx2.BuildConfig.LINUX) Color.Transparent else Color.Black
+
     /** True whenever a Compose frontend surface is drawn on top of a running
      *  game (pause menu, an in-game manager/settings/Save-Load screen, or the
      *  library). While any of these is up the embedded game SurfaceView must
@@ -96,7 +99,7 @@ object WindowImpl {
         // pref that nothing ever read: they moved, they persisted, and nothing resized.
         val baseDensity = LocalDensity.current
         ScaledUi {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.fillMaxSize().background(backdrop)) {
                 content()
 
                 // RetroArch overlay artwork (bezel / border), drawn OVER the game frame but UNDER
@@ -139,7 +142,7 @@ object WindowImpl {
                     LocalDensity provides baseDensity,
                     LocalLayoutDirection provides LayoutDirection.Ltr,
                 ) {
-                    com.armsx2.ui.touch.TouchControlsOverlay()
+                    if (!com.armsx2.BuildConfig.LINUX) com.armsx2.ui.touch.TouchControlsOverlay()
                 }
 
             if (showLibrary.value && MainActivityRuntime.eState.value == EmuState.RUNNING && !overlayVisible.value) {
