@@ -72,6 +72,7 @@ class LibraryGridTest {
     @Test fun nothingButTheToolbarAndRecentlyPlayedShowsBeforeTheLibraryIsLoaded() {
         val unloaded = grid(LibraryLayout.Grid, query = "", categories = listOf(racing), loaded = false)
         assertEquals(listOf(Toolbar, Recents), unloaded.aboveGames)
+        assertEquals(listOf(Toolbar, Recents), grid(LibraryLayout.List, categories = listOf(racing), loaded = false).aboveGames)
         assertEquals(listOf(Toolbar, Recents), grid(LibraryLayout.Grid, games = false).aboveGames)
     }
 
