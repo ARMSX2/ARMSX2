@@ -120,6 +120,12 @@ object LinuxInput {
     fun key(id: Int, source: Int, button: Int, scan: Int, isDown: Boolean, repeat: Int) {
         val activity = MainActivityRuntime.instance ?: return
         val code = if (swapConfirm) swapped(button) else button
+        // The app's on-screen keyboard expects a controller: there Enter types the selected key, and Backspace does nothing.
+        if (com.armsx2.ui.home.LibraryKeyboard.visible.value && source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD &&
+            (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            if (isDown) com.armsx2.ui.home.LibraryKeyboard.pressKey(if (code == KeyEvent.KEYCODE_DEL) com.armsx2.ui.home.LibraryKeyboard.BACKSPACE else com.armsx2.ui.home.LibraryKeyboard.DONE)
+            return LinuxUi.inputArrived()
+        }
         if (inSetup && setupKey(KeyEvent(0, 0, if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, repeat, 0, id, scan, 0, source))) return LinuxUi.inputArrived()
         // The app repeats a held direction only when it comes as an axis, as handhelds send it on Android.
         if (source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD && code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {

@@ -78,7 +78,6 @@ class WalkTest {
         host.press(host.confirm)
         host.waitFor("the game") { MainActivityRuntime.eState.value == EmuState.RUNNING }
         host.waitFor("the UI to go") { !FakeCore.visible }
-        val live = FakeCore.calls.toList()
         HostBridge.openPauseMenu()
         host.waitFor("the pause menu") { FakeCore.visible && MainActivityRuntime.eState.value == EmuState.PAUSED }
         host.settle()
@@ -92,8 +91,9 @@ class WalkTest {
         assertFalse(WindowImpl.frontendCovers)
         assertTrue(Thread.getAllStackTraces().keys.none { it.name.startsWith("AWT") }, "something runs on Swing's thread")
         assertEquals<Map<String, List<String>>>(before + ("EmuCore/GS/VsyncQueueSize" to listOf("0")), FakeCore.base, "playing changed PCSX2.ini")
-        println(live.filter { it.startsWith("render") || it.startsWith("setAudio") || it.startsWith("setAspect") || it.startsWith("setFmv") || it.startsWith("setNominal") }.joinToString("\n"))
-
+        // The UI is away, so a message goes to the core's own display.
+        host.onUi { android.widget.Toast.makeText(android.app.Activity.application, "Saved to slot 1", 0).show() }
+        host.waitFor("the message") { FakeCore.calls.any { it.startsWith("osdMessage(Saved to slot 1") } }
         host.exit()
     }
 }
