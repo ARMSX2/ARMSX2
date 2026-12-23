@@ -265,26 +265,6 @@ bool Pcsx2SDL::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 #define ARG(s) (!std::strcmp(argv[i], s))
 #define ARG_PARAM(s) (!std::strcmp(argv[i], s) && (i + 1) < argc)
 
-		if (ARG("--help") || ARG("-h"))
-		{
-			std::fprintf(stderr, "PCSX2 SDL frontend %s\n", GIT_REV);
-			std::fprintf(stderr, "Usage: %s [options] <iso-path>\n\n", argv[0]);
-			std::fprintf(stderr, "  --fullscreen-mode WxH    Request a specific display mode\n");
-			std::fprintf(stderr, "                           (default: monitor's preferred mode)\n");
-			std::fprintf(stderr, "  --headless WxH           No display: render to an offscreen WxH image (for PINE UIScreenshot)\n");
-			std::fprintf(stderr, "  -bigpicture              Start in Big Picture when no disc is given\n");
-			std::fprintf(stderr, "  --bios-only              Boot the BIOS without loading a disc\n");
-			std::fprintf(stderr, "  --state-from-file PATH   Resume from a save state file\n");
-			std::fprintf(stderr, "  --no-fast-boot           Skip fast boot (run full BIOS animation)\n");
-			std::fprintf(stderr, "  -h, --help               Show this help and exit\n");
-			std::fprintf(stderr, "  --version                Show version and exit\n");
-			return false;
-		}
-		if (ARG("--version"))
-		{
-			std::fprintf(stderr, "PCSX2 SDL frontend %s\n", GIT_REV);
-			return false;
-		}
 		if (ARG_PARAM("--fullscreen-mode"))
 		{
 			const char* mode = argv[++i];
