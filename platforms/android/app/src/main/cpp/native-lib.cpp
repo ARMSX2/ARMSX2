@@ -2176,6 +2176,8 @@ struct AndroidPauseState {
     bool user = false;
     bool owns_pause = false;
     bool suppress_audio = false;
+    // The player stays in the game while a scope holds it: what is tapped then is for the game.
+    bool keep_taps = false;
 
     constexpr bool Held(bool backgrounded) const { return user || backgrounded || scopes != 0; }
     constexpr bool CanResume(bool backgrounded, bool debugger) const
@@ -2227,11 +2229,11 @@ static void RequestUserPause()
 
 }
 
-static void ResumeAndroidVMIfFree()
+static void ResumeAndroidVMIfFree(bool keep_taps = false)
 {
     if (!s_stop_requested.load() && VMManager::GetState() == VMState::Paused &&
         s_android_pause.CanResume(s_app_backgrounded.load(), PineDebug::OwnsPause()))
-        VMManager::SetPaused(false);
+        VMManager::SetPaused(false, keep_taps);
 }
 
 static void ReleaseScopedPause(bool leave_paused)
@@ -2241,7 +2243,7 @@ static void ReleaseScopedPause(bool leave_paused)
         s_android_pause.user = true;
     if (--s_android_pause.scopes != 0)
         return;
-    ResumeAndroidVMIfFree();
+    ResumeAndroidVMIfFree(std::exchange(s_android_pause.keep_taps, false));
     if (s_android_pause.suppress_audio)
     {
         s_android_pause.suppress_audio = false;
@@ -5289,7 +5291,11 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz
     // The VM can end while this waits in the queue (CloseCPUThreadQueue runs it then), which is NoGame.
     Autosave::SaveResult result = Autosave::SaveResult::NoGame;
     std::string error;
-    Host::RunOnCPUThread([&result, &error, p_keep]() { result = Autosave::SaveNow(p_keep, &error); }, /*block=*/true);
+    Host::RunOnCPUThread([&result, &error, p_keep]() {
+        result = Autosave::SaveNow(p_keep, &error);
+        // To the player the game goes on during an autosave (isAutosaveHoldingGame).
+        s_android_pause.keep_taps = true;
+    }, /*block=*/true);
     if (result != Autosave::SaveResult::Saved)
         Console.Error("saveAutosaveState: result=%d %s", static_cast<int>(result), error.c_str());
     return result == Autosave::SaveResult::Saved;
