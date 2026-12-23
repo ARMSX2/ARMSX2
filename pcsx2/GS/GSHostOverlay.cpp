@@ -215,7 +215,9 @@ bool GSHostOverlay::DrawVulkan(const GSVector2i& size)
 		s_texture = dev->CreateRenderTarget(size, GSTexture::Format::Color, false, false);
 		if (!s_texture)
 			return false;
+#ifdef PCSX2_DEVBUILD
 		s_texture->SetDebugName("Host overlay");
+#endif
 		s_texture->SetState(GSTexture::State::Dirty);
 		s_has_picture = false;
 	}
@@ -271,7 +273,9 @@ bool GSHostOverlay::DrawInMemory(const GSVector2i& size)
 		s_texture = g_gs_device->CreateTexture(size, 1, GSTexture::Format::Color);
 		if (!s_texture)
 			return false;
+#ifdef PCSX2_DEVBUILD
 		s_texture->SetDebugName("Host overlay");
+#endif
 	}
 
 	if (drawn || new_texture)
