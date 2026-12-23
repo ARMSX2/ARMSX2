@@ -99,6 +99,13 @@ RenderAPI GSGetCurrentRenderAPI()
 	return GSCurrentRenderAPI.load(std::memory_order_relaxed);
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+void GSSetCurrentRenderAPIForTest(RenderAPI api)
+{
+	GSCurrentRenderAPI.store(api, std::memory_order_relaxed);
+}
+#endif
+
 bool GSPresenterOffsetsFramebufferRead()
 {
 	// Resolved per renderer instance in OpenGSRenderer rather than derived from the renderer
