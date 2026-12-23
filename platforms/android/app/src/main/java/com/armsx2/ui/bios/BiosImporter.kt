@@ -61,11 +61,15 @@ class BiosDocument(private val context: Context, private val uri: Uri, name: Str
 /** What deleting a BIOS takes: [files], the BIOS first. The question names each one, and nothing else is deleted. */
 class BiosDeletion(private val files: List<File>) {
     val bios: File get() = files.first()
-    val question: String get() = bios.name
+    val question: String get() {
+        val companions = files.drop(1)
+        if (companions.isEmpty()) return bios.name
+        return bios.name + "\n\n" + I18n.get("bios.delete.companions").format(companions.joinToString(", ") { it.name })
+    }
 
     /** Deletes the files in order. The first one that would not go, with the rest left alone, or null. */
     fun run(): File? {
-        for (file in files) if (!file.delete()) return file
+        for (file in files) if (!file.delete() && file.exists()) return file
         return null
     }
 }
@@ -127,8 +131,19 @@ object BiosImporter {
         return Folder(found.map { it.second } + beside, ps1)
     }
 
-    /** What deleting [bios] takes with it. [installed] are the BIOS files of the folder. */
-    fun deletion(bios: File, installed: List<File>): BiosDeletion = BiosDeletion(listOf(bios))
+    /** What deleting [bios] takes with it: the companions the core reads with it, but for those that another of
+     *  [installed], the BIOS files of the folder, reads too. Left behind, they would go to the next BIOS of that name. */
+    fun deletion(bios: File, installed: List<File>): BiosDeletion {
+        val others = installed.filter { it != bios }
+        val companions = bios.parentFile?.listFiles().orEmpty().filter { file ->
+            file.isFile && isCompanion(file.name) && goesWith(file, bios) && others.none { goesWith(file, it) }
+        }
+        return BiosDeletion(listOf(bios) + companions.sortedBy { it.name.lowercase() })
+    }
+
+    /** Whether [companion] has the name the core looks for beside [bios]: "<stem>.<ext>" or "<file name>.<ext>". */
+    private fun goesWith(companion: File, bios: File): Boolean =
+        stem(companion.name).let { it.equals(stem(bios.name), ignoreCase = true) || it.equals(bios.name, ignoreCase = true) }
 
     /** The BIOS [source] in the BIOS folder, copied there unless it already is, or null when it is no PS2 BIOS. */
     private fun importBios(directory: File, source: BiosSource): Imported? {

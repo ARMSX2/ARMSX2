@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.armsx2.BiosInfo
 import com.armsx2.config.ConfigStore
 import com.armsx2.config.SettingsScope
+import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
 import java.io.File
 import kr.co.iefriends.pcsx2.NativeApp
@@ -172,6 +173,11 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
     fun delete(deletion: BiosDeletion) {
         if (deletion.bios.absolutePath == MainActivityRuntime.bios.value) {
             state.value = state.value.copy(error = "Select another BIOS before deleting the active one.")
+            return
+        }
+        // It can be the BIOS of the game that runs, which writes its .nvm once more when it closes.
+        if (NativeApp.hasActiveVM()) {
+            state.value = state.value.copy(error = I18n.get("bios.delete.inGame"))
             return
         }
         refresh(message = deletion.run()?.let { "Unable to delete ${it.name}." })

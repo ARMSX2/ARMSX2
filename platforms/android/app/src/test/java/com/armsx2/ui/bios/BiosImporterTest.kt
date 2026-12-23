@@ -142,6 +142,46 @@ class BiosImporterTest {
         assertEquals("a backup", File(bios, "cn.nvm").readText())
     }
 
+    private fun installed() = bios.listFiles().orEmpty().filter { it.extension.lowercase() == "bin" }
+
+    @Test fun aDeletedBiosTakesItsCompanionsAlongAndTheQuestionNamesThem() {
+        import(Source("cn.bin", "console cn"), Source("jp.bin", "console jp"), Source("jp.nvm", "clock jp"))
+        val companions = listOf("cn.nvm", "cn.mec", "cn.ROM1", "cn.rom2", "cn.erom", "CN.bin.rom1")
+        companions.forEach { File(bios, it).writeText("of cn") }
+        File(bios, "cn.txt").writeText("a note of the player's")
+        File(bios, "cn 2.nvm").writeText("of another")
+
+        val deletion = BiosImporter.deletion(File(bios, "cn.bin"), installed())
+        for (name in companions + "cn.bin") assertTrue(deletion.question, name in deletion.question)
+        assertFalse(deletion.question, "jp" in deletion.question || "cn.txt" in deletion.question || "cn 2" in deletion.question)
+        // Nothing is gone before the answer, and a file that came after the question stays.
+        assertEquals(11, folder().size)
+        File(bios, "cn.bin.rom2").writeText("came later")
+        assertNull(deletion.run())
+        assertEquals(setOf("jp.bin", "jp.nvm", "cn.txt", "cn 2.nvm", "cn.bin.rom2"), folder().keys)
+    }
+
+    @Test fun aCompanionThatAnotherBiosUsesTooStays() {
+        import(Source("cn.bin", "console cn"))
+        File(bios, "CN.rom0.bin").writeText("console other")
+        File(bios, "cn.rom0").writeText("console three")
+        listOf("cn.nvm", "cn.bin.rom1").forEach { File(bios, it).writeText("of cn") }
+        val deletion = BiosImporter.deletion(File(bios, "cn.bin"), installed() + File(bios, "cn.rom0"))
+        assertFalse(deletion.question, "cn.nvm" in deletion.question)
+        assertNull(deletion.run())
+        assertEquals(setOf("CN.rom0.bin", "cn.rom0", "cn.nvm"), folder().keys)
+    }
+
+    @Test fun aBiosThatCannotBeDeletedKeepsItsCompanions() {
+        import(Source("cn.bin", "console cn"), Source("cn.nvm", "clock"))
+        val deletion = BiosImporter.deletion(File(bios, "cn.bin"), installed())
+        // A folder with something in it, in the BIOS's place, is what a test can make undeletable.
+        File(bios, "cn.bin").delete()
+        File(bios, "cn.bin/inside").mkdirs()
+        assertEquals("cn.bin", deletion.run()?.name)
+        assertEquals("clock", File(bios, "cn.nvm").readText())
+    }
+
     @Test fun anotherBiosOfTheSameNameStandsBesideTheFirstWithItsOwnCompanions() {
         import(Source("bios.bin", "console one"), Source("bios.nvm", "clock one"))
         val again = arrayOf(
