@@ -223,7 +223,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     fun setGameActive(active: Boolean) {
         if (!isTv) {
             hostActivity()?.let { TvMode.refresh(it, active) }
-            AynClocks.onGameRunning(active)
+            AynClocks.onGameState(MainActivityRuntime.eState.value)
         }
         if (gameActive == active) {
             if (active) applyFrameRatePreference()
