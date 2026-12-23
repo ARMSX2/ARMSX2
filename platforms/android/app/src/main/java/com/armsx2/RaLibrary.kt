@@ -1,6 +1,7 @@
 package com.armsx2
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.achievements.AchievementItem
 import com.armsx2.ui.achievements.Subset
@@ -206,15 +207,16 @@ object RaLibrary {
                 syncing.value = false
                 return@thread
             }
-            val result = runCatching { sync(context, games, userName) }
-                .getOrElse { it.message ?: "sync failed" }
-            runCatching {
-                MainActivityRuntime.prefs.edit()
-                    .putLong(KEY_LAST_SYNC, System.currentTimeMillis()).apply()
-            }
-            lastResult.value = result
+            lastResult.value = finishSync(MainActivityRuntime.prefs) { sync(context, games, userName) }
             syncing.value = false
         }
+    }
+
+    /** Runs [sync], which returns the line to show the player, and notes in [prefs] when. */
+    internal fun finishSync(prefs: SharedPreferences, sync: () -> String): String {
+        val result = runCatching(sync).getOrElse { it.message ?: "sync failed" }
+        runCatching { prefs.edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis()).apply() }
+        return result
     }
 
     /**
@@ -303,13 +305,18 @@ object RaLibrary {
 
     // ---- user progress ----------------------------------------------------------------------
 
-    /** RA game id -> (softcore awarded, hardcore awarded). */
-    private fun fetchUserProgress(userName: String, key: String): Map<Int, Pair<Int, Int>>? {
+    private fun fetchUserProgress(userName: String, key: String): Map<Int, Pair<Int, Int>>? =
+        readUserProgress { offset ->
+            get("$API/API_GetUserCompletionProgress.php?u=${enc(userName)}&c=$PROGRESS_PAGE&o=$offset&y=${enc(key)}")
+        }
+
+    /** RA game id -> (softcore awarded, hardcore awarded), from the pages of the player's list. [fetchPage] returns
+     *  the page that starts at an offset, null when the request failed. */
+    internal fun readUserProgress(fetchPage: (offset: Int) -> String?): Map<Int, Pair<Int, Int>>? {
         val out = HashMap<Int, Pair<Int, Int>>()
         var offset = 0
         while (true) {
-            val body = get("$API/API_GetUserCompletionProgress.php?u=${enc(userName)}" +
-                "&c=$PROGRESS_PAGE&o=$offset&y=${enc(key)}") ?: return if (offset == 0) null else out
+            val body = fetchPage(offset) ?: return if (offset == 0) null else out
             val page = runCatching { JSONObject(body) }.getOrNull() ?: return out
             val results = page.optJSONArray("Results") ?: page.optJSONArray("results") ?: return out
             for (i in 0 until results.length()) {
