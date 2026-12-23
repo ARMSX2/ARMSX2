@@ -6806,29 +6806,27 @@ bool GSTextureCache::ShuffleMove(u32 BP, u32 BW, u32 PSM, int sx, int sy, int dx
 		return false;
 	}
 
-	const bool read_ba = (diff_x < 0);
-	const bool write_rg = (diff_x < 0);
+	// Eight pixels to the left copies blue and alpha onto red and green, eight to the right the other way round.
+	const bool ba_to_rg = (diff_x < 0);
 
-	const GSVector4i bbox = write_rg ? GSVector4i(dx, dy, dx + w, dy + h) : GSVector4i(sx, sy, sx + w, sy + h);
+	const GSVector4i bbox = ba_to_rg ? GSVector4i(dx, dy, dx + w, dy + h) : GSVector4i(sx, sy, sx + w, sy + h);
 
-	if ((read_ba || !write_rg) && !tgt->UnscaleRTAlpha())
+	if (!tgt->UnscaleRTAlpha())
 		return false;
 
 	if (!tgt->Update())
 		return false;
 
 	GSHWDrawConfig& config = GSRendererHW::GetInstance()->BeginHLEHardwareDraw(tgt->m_texture, nullptr, tgt->m_scale, tgt->m_texture, tgt->m_scale, bbox);
-	config.colormask.wrgba = (write_rg ? (1 | 2) : (4 | 8));
-	config.ps.process_ba = read_ba ? 1 : 0;
-	config.ps.process_rg = !read_ba ? 1 : 0;
-	config.ps.process_ba = !write_rg ? 2 : 0;
-	config.ps.process_rg = write_rg ? 2 : 0;
+	config.colormask.wrgba = (ba_to_rg ? (1 | 2) : (4 | 8));
+	config.ps.process_ba = ba_to_rg ? GSRendererHW::SHUFFLE_READ : GSRendererHW::SHUFFLE_WRITE;
+	config.ps.process_rg = ba_to_rg ? GSRendererHW::SHUFFLE_WRITE : GSRendererHW::SHUFFLE_READ;
 	config.ps.shuffle_across = true;
-	config.ps.write_rg = write_rg;
+	config.ps.write_rg = ba_to_rg;
 	config.ps.shuffle = true;
 	GSRendererHW::GetInstance()->EndHLEHardwareDraw(false);
 
-	if (!write_rg)
+	if (!ba_to_rg)
 	{
 		// Because we don't know the new alpha value which came from green, just go full paranoid.
 		tgt->m_alpha_min = 0;
@@ -6837,6 +6835,7 @@ bool GSTextureCache::ShuffleMove(u32 BP, u32 BW, u32 PSM, int sx, int sy, int dx
 		tgt->m_alpha_range = true;
 	}
 
+	NoteMovedInto(tgt, bbox);
 	return true;
 }
 
@@ -6914,7 +6913,28 @@ bool GSTextureCache::PageMove(u32 SBP, u32 DBP, u32 BW, u32 PSM, int sx, int sy,
 	const u32 real_src_offset = ((SBP - stgt->m_TEX0.TBP0) / GS_BLOCKS_PER_PAGE) + src_page_offset;
 	const u32 real_dst_offset = ((DBP - dtgt->m_TEX0.TBP0) / GS_BLOCKS_PER_PAGE) + dst_page_offset;
 	CopyPages(stgt, stgt->m_TEX0.TBW, real_src_offset, dtgt, dtgt->m_TEX0.TBW, real_dst_offset, num_pages);
+
+	// The pages follow each other across the target's width, so they reach from its left edge to its right one if they
+	// take more than one row.
+	const u32 dst_bw = std::max(dtgt->m_TEX0.TBW, 1U);
+	const int first_row = real_dst_offset / dst_bw;
+	const int last_row = (real_dst_offset + num_pages - 1) / dst_bw;
+	const int first_column = (first_row == last_row) ? (real_dst_offset % dst_bw) : 0;
+	const int last_column = (first_row == last_row) ? ((real_dst_offset + num_pages - 1) % dst_bw) : (dst_bw - 1);
+	NoteMovedInto(dtgt, GSVector4i(first_column * pgs.x, first_row * pgs.y, (last_column + 1) * pgs.x, (last_row + 1) * pgs.y));
 	return true;
+}
+
+void GSTextureCache::NoteMovedInto(Target* dst, const GSVector4i& rect)
+{
+	// A target can be narrower than its buffer width, and the pixels past its edge are not kept.
+	const GSVector4i kept = rect.rintersect(dst->GetUnscaledRect());
+	if (!kept.rempty())
+	{
+		dst->UpdateValidity(kept);
+		dst->UpdateDrawn(kept);
+	}
+	InvalidateVideoMem(g_gs_renderer->m_mem.GetOffset(dst->m_TEX0.TBP0, dst->m_TEX0.TBW, dst->m_TEX0.PSM), rect, false);
 }
 
 void GSTextureCache::CopyPages(Target* src, u32 sbw, u32 src_offset, Target* dst, u32 dbw, u32 dst_offset, u32 num_pages, ShaderConvert shader)

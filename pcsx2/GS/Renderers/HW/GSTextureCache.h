@@ -1336,6 +1336,9 @@ public:
 	bool PageMove(u32 SBP, u32 DBP, u32 BW, u32 PSM, int sx, int sy, int dx, int dy, int w, int h);
 	void CopyPages(Target* src, u32 sbw, u32 src_offset, Target* dst, u32 dbw, u32 dst_offset, u32 num_pages,
 		ShaderConvert shader = ShaderConvert::COPY);
+	/// What a move on the GPU into rect of dst changes besides its pixels: that area is valid and newer than local memory,
+	/// and the textures made from it are stale. rect is in the target's pixels.
+	void NoteMovedInto(Target* dst, const GSVector4i& rect);
 
 	void IncAge();
 

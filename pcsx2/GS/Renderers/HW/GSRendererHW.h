@@ -37,6 +37,13 @@ class GSRendererHW : public GSRenderer
 public:
 	static constexpr int MAX_FRAMEBUFFER_HEIGHT = 1280;
 
+	enum ShuffleProcessing
+	{
+		SHUFFLE_READ = 1,
+		SHUFFLE_WRITE,
+		SHUFFLE_READWRITE,
+	};
+
 private:
 	// Frontend acceptance of the final color dispatch, not GPU completion.
 	bool m_draw_color_dispatch_accepted = false;
@@ -119,13 +126,6 @@ private:
 		NotCLUTDraw,
 		CLUTDrawOnCPU,
 		CLUTDrawOnGPU,
-	};
-
-	enum ShuffleProcessing
-	{
-		SHUFFLE_READ = 1,
-		SHUFFLE_WRITE,
-		SHUFFLE_READWRITE,
 	};
 
 	// Intermediate struct for determining DATE config.
