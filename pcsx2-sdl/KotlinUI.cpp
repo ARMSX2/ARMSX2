@@ -29,6 +29,8 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <mutex>
 #include <pthread.h>
@@ -94,6 +96,8 @@ namespace
 	/// Guarded by s_state_lock.
 	bool s_stop = false;
 	bool s_run_returned = false;
+	/// jvm.options has Java record its start-up cache (make-aot-cache.sh). Set before Java starts.
+	std::atomic<bool> s_recording{false};
 
 	JavaVM* s_vm = nullptr;
 	jclass s_bridge = nullptr;
@@ -336,8 +340,11 @@ namespace
 		for (const std::string_view line : StringUtil::SplitString(file, '\n', true))
 		{
 			const std::string_view option = StringUtil::StripWhitespace(line);
-			if (!option.empty() && option[0] != '#')
-				options.push_back(StringUtil::ReplaceAll(option, "@UI@", ui));
+			if (option.empty() || option[0] == '#')
+				continue;
+			options.push_back(StringUtil::ReplaceAll(option, "@UI@", ui));
+			if (option == "-XX:AOTMode=record")
+				s_recording.store(true, std::memory_order_relaxed);
 		}
 		return options;
 	}
@@ -364,6 +371,14 @@ namespace
 		std::vector<JavaVMOption> options;
 		for (std::string& str : strings)
 			options.push_back({str.data(), nullptr});
+
+		// When Java ends the process (System.exit, or halt after a recording) it would call exit(), which destroys
+		// this program's static objects while its threads still use them.
+		void (*const exit_hook)(jint) = [](jint code) {
+			std::fflush(nullptr);
+			std::_Exit(code);
+		};
+		options.push_back({const_cast<char*>("exit"), reinterpret_cast<void*>(exit_hook)});
 
 		JavaVMInitArgs args = {};
 		args.version = JNI_VERSION_1_8;
@@ -534,9 +549,12 @@ void KotlinUI::Stop()
 	}
 	UpcallVoid(REQUEST_EXIT);
 
+	// Java writes a recording while it ends the process itself, from inside `run`. That takes many seconds on a
+	// slow machine, and ending the process here would leave half a file.
+	const std::chrono::seconds limit(s_recording.load(std::memory_order_relaxed) ? 300 : 5);
 	std::unique_lock lock(s_state_lock);
-	if (!s_state_cv.wait_for(lock, std::chrono::seconds(5), []() { return s_run_returned; }))
-		Console.Error("Kotlin UI: the UI thread did not end in 5 seconds.");
+	if (!s_state_cv.wait_for(lock, limit, []() { return s_run_returned; }))
+		Console.ErrorFmt("Kotlin UI: the UI thread did not end in {} seconds.", limit.count());
 }
 
 void KotlinUI::PollInput()

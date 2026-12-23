@@ -73,6 +73,12 @@ public final class HostBridge {
 			setVisible(true, true);
 		exit.await();
 		note("run ends");
+		// As the app does when it records its start-up cache: Java writes that only when it ends the process itself.
+		// The wait stands in for a slow machine.
+		if (Boolean.getBoolean("armsx2.recording")) {
+			Thread.sleep(7000);
+			Runtime.getRuntime().halt(0);
+		}
 	}
 
 	private static DirectContext context;
