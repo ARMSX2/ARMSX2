@@ -23,6 +23,9 @@ namespace GamePanels
 		return value;
 	}
 
+	/// Where the GS keeps a pixel of a picture that starts at address 0, counted in pixels of its depth.
+	int Position(int x, int y, int width, int depth);
+
 	/// The number that the pointers of a place lead to, or 0 when one of them leads out of memory.
 	u32 Follow(Bytes memory, const Place& place);
 
@@ -124,6 +127,7 @@ namespace GamePanels
 	extern const Panel BLACK_PANEL;
 	extern const Panel FINAL_FANTASY_X_PANEL;
 	extern const Panel ACE_COMBAT_5_PANEL;
+	extern const Panel SONS_OF_LIBERTY_PANEL, SUBSTANCE_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

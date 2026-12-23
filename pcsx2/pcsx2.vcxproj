@@ -767,6 +767,7 @@
     <ClCompile Include="GamePanels\GodOfWar2.cpp" />
     <ClCompile Include="GamePanels\SnakeEater.cpp" />
     <ClCompile Include="GamePanels\AceCombat5.cpp" />
+    <ClCompile Include="GamePanels\SonsOfLiberty.cpp" />
     <ClCompile Include="GamePanels\ArmoredCore3.cpp" />
     <ClCompile Include="GamePanels\Katamari.cpp" />
     <ClCompile Include="GamePanels\Burnout3.cpp" />

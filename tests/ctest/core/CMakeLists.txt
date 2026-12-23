@@ -97,6 +97,7 @@ add_pcsx2_test(core_test
 	god_of_war_tests.cpp
 	snake_eater_tests.cpp
 	ace_combat_5_tests.cpp
+	sons_of_liberty_tests.cpp
 	armored_core_3_tests.cpp
 	katamari_tests.cpp
 	burnout_3_tests.cpp

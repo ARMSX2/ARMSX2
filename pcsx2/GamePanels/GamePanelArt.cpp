@@ -38,29 +38,29 @@ namespace GamePanels
 		return bytes;
 	}
 
+	int Position(int x, int y, int width, int depth)
+	{
+		const int page_width = depth >= 16 ? 64 : 128;
+		const int page_height = 65536 / depth / page_width;
+		const int page = (y / page_height) * std::max(1, width / page_width) + x / page_width;
+		switch (depth)
+		{
+			case 4:
+				return (page * 32 + blockTable4.lookup(x / 32, y / 16)) * 512 + columnTable4[y % 16][x % 32];
+			case 8:
+				return (page * 32 + blockTable8.lookup(x / 16, y / 16)) * 256 + columnTable8[y % 16][x % 16];
+			case 16:
+				return (page * 32 + blockTable16.lookup(x / 16, y / 8)) * 128 + columnTable16[y % 8][x % 16];
+			default:
+				return (page * 32 + blockTable32.lookup(x / 8, y / 8)) * 64 + columnTable32[y % 8][x % 8];
+		}
+	}
+
 	namespace
 	{
-		/// Where the GS keeps a pixel of a texture that starts at address 0, counted in pixels of its depth.
-		int Position(int x, int y, int width, int depth)
-		{
-			const int page_width = depth >= 16 ? 64 : 128;
-			const int page_height = 65536 / depth / page_width;
-			const int page = (y / page_height) * std::max(1, width / page_width) + x / page_width;
-			switch (depth)
-			{
-				case 4:
-					return (page * 32 + blockTable4.lookup(x / 32, y / 16)) * 512 + columnTable4[y % 16][x % 32];
-				case 8:
-					return (page * 32 + blockTable8.lookup(x / 16, y / 16)) * 256 + columnTable8[y % 16][x % 16];
-				case 16:
-					return (page * 32 + blockTable16.lookup(x / 16, y / 8)) * 128 + columnTable16[y % 8][x % 16];
-				default:
-					return (page * 32 + blockTable32.lookup(x / 8, y / 8)) * 64 + columnTable32[y % 8][x % 8];
-			}
-		}
-
 		constexpr int PAGE_WIDTH = 64; // of 32-bit pixels
 
+		bool IsHigh(const Texture& t) { return t.layout == Layout::High || t.layout == Layout::HighHalf; }
 		bool IsUpload(const Texture& t) { return t.layout == Layout::Upload || t.layout == Layout::Upload32; }
 
 		/// The indices from one row to the next. The transfer that carries an Upload texture is at least one block of GS
@@ -78,7 +78,7 @@ namespace GamePanels
 				const int height = t.depth == 8 ? 64 : 128;
 				return size_t((t.width + 127) / 128) * ((t.height + height - 1) / height) * 8192;
 			}
-			return size_t(RowLength(t)) * t.height * (t.layout == Layout::High ? 32 : t.depth) / 8;
+			return size_t(RowLength(t)) * t.height * (IsHigh(t) ? 32 : t.depth) / 8;
 		}
 
 		// The width of a palette where it is a picture of its own.
@@ -104,7 +104,7 @@ namespace GamePanels
 			// In a palette of 256 the GS swaps the second and the third 8 of every 32 colours.
 			int from = colours == 256 ? (i & ~24) | ((i & 8) << 1) | ((i & 16) >> 1) : i;
 			const int stride = PaletteWidth(t);
-			if (t.layout == Layout::Local)
+			if (t.layout == Layout::Local || t.layout == Layout::HighHalf)
 				from = Position(from % stride, from / stride, stride, 32);
 			else if (t.layout == Layout::Pages)
 				from = from / stride * PAGE_WIDTH + from % stride;
@@ -140,17 +140,18 @@ namespace GamePanels
 			{
 				int p = y * width + x;
 				if (t.layout != Layout::Linear)
-					p = Position(x, y, width, t.layout == Layout::High ? 32 : t.depth);
+					p = Position(x, y, width, IsHigh(t) ? 32 : t.depth);
 				if (!sent.empty())
 				{
 					if (static_cast<size_t>(p / group) >= sent.size())
 						return false;
 					p = sent[p / group] * group + p % group;
 				}
-				const size_t byte = t.layout == Layout::High ? p * 4 + 3 : p * t.depth / 8;
+				const size_t byte = IsHigh(t) ? p * 4 + 3 : p * t.depth / 8;
 				if (byte >= pixels.size())
 					return false;
-				image[y * t.width + x] = table[t.depth == 4 ? pixels[byte] >> (4 * (p & 1)) & 15 : pixels[byte]];
+				const int half = IsHigh(t) ? 0 : p & 1;
+				image[y * t.width + x] = table[t.depth == 4 ? pixels[byte] >> (4 * half) & 15 : pixels[byte]];
 			}
 		}
 		return publish(t.name, t.width, t.height, tile, image);
@@ -201,8 +202,8 @@ namespace GamePanels
 
 	namespace
 	{
-		bool PixelsInGraphics(const Texture& t) { return t.layout == Layout::Local || t.layout == Layout::High; }
-		bool PaletteInGraphics(const Texture& t) { return t.layout == Layout::Local; }
+		bool PixelsInGraphics(const Texture& t) { return t.layout == Layout::Local || IsHigh(t); }
+		bool PaletteInGraphics(const Texture& t) { return t.layout == Layout::Local || t.layout == Layout::HighHalf; }
 
 		bool Copy(Bytes memory, const Place& place, Buffer& to)
 		{
@@ -276,12 +277,12 @@ namespace GamePanels
 				matches = true;
 			else if (IsUpload(t))
 				matches = Checksum(shot.palette, Checksum(shot.pixels)) == t.pixel_crc;
-			else if (t.layout == Layout::High)
+			else if (IsHigh(t))
 			{
-				// Only the top byte is this texture's. The game keeps other pictures in the lower three.
+				// Only the top byte, or its lower half, is this texture's. The game keeps other pictures in the rest.
 				Buffer plane(shot.pixels.size() / 4);
 				for (size_t i = 0; i < plane.size(); i++)
-					plane[i] = shot.pixels[4 * i + 3];
+					plane[i] = shot.pixels[4 * i + 3] & (t.layout == Layout::High ? 0xff : 0xf);
 				matches = Checksum(plane) == t.pixel_crc && Checksum(shot.palette) == t.palette_crc;
 			}
 			else

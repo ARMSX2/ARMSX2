@@ -199,6 +199,18 @@ internal class Pictures(
         return true
     }
 
+    /** Draws one cell of a picture made of cells with [columns] in a row. False when the picture is not there. */
+    fun cell(
+        canvas: Canvas, name: String, number: Int, columns: Int, width: Int, height: Int, x: Float, y: Float, w: Float, h: Float,
+    ): Boolean {
+        val image = images[name] ?: return false
+        source.set(number % columns * width, number / columns * height, (number % columns + 1) * width, (number / columns + 1) * height)
+        target.set(x, y, x + w, y + h)
+        tint(0)
+        canvas.drawBitmap(image, source, target, paint)
+        return true
+    }
+
     /** How wide [text] is in the [sheet]'s own pixels, or 0 without the sheet. */
     fun width(sheet: Sheet, text: String): Int = images[sheet.name]?.let { spacing(sheet, it).width(text) } ?: 0
 
