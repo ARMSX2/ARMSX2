@@ -126,20 +126,41 @@ TEST(GamePanels, SnakeEatersGaugesLeaveTheScreen)
 	OwnDisplay display;
 	EXPECT_FALSE(display.Update(game, mem.Bytes(), Bit(Item::Health), false)) << "life and stamina go together";
 	EXPECT_TRUE(display.Update(game, mem.Bytes(), life, false));
-	expected.Put<u32>(LIFE_WORD, 0x12b00000);
+	expected.Put<u32>(LIFE_WORD, 0x12300000);
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
 	EXPECT_TRUE(display.Update(game, mem.Bytes(), all, false));
-	expected.Put<u32>(INDEX_WORD, 0x12b00000);
+	expected.Put<u32>(INDEX_WORD, 0x12300000);
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
 	EXPECT_FALSE(display.Update(game, mem.Bytes(), all, false));
 	EXPECT_EQ(mem.Read(game), frame);
 
-	// They come back with the bit that has them laid out again, which the game clears. A state can have been saved without them.
-	EXPECT_TRUE(AfterLoading().Update(game, mem.Bytes(), 0, false));
+	// They come back with the bit that has them laid out again, which the game clears.
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), 0, false));
 	expected.Put<u32>(LIFE_WORD, 0x12f00000);
 	expected.Put<u32>(INDEX_WORD, 0x12f00000);
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
-	EXPECT_FALSE(AfterLoading().Update(game, mem.Bytes(), 0, false));
+	EXPECT_FALSE(display.Update(game, mem.Bytes(), 0, false));
+}
+
+TEST(GamePanels, SnakeEaterKeepsHiddenWhatItHidesItself)
+{
+	// With and without the bit that has an element laid out again.
+	for (const u32 word : {0x12300000u, 0x12b00000u})
+	{
+		GuestMemory mem = SnakeEaterWithItsGauges();
+		mem.Put(LIFE_WORD, word);
+		mem.Put(INDEX_WORD, word);
+		const std::vector<u8> before = mem.Bytes();
+		for (OwnDisplay display : {OwnDisplay(), AfterLoading()})
+		{
+			for (const u32 items : {0u, ~0u, 0u})
+			{
+				EXPECT_FALSE(display.Update(Game::SnakeEater, mem.Bytes(), items, false)) << std::hex << word << " " << items;
+				EXPECT_FALSE(display.Update(Game::SnakeEater, mem.Bytes(), items, true)) << std::hex << word << " " << items;
+			}
+		}
+		EXPECT_EQ(mem.Bytes(), before) << std::hex << word;
+	}
 }
 
 TEST(GamePanels, SnakeEatersGaugesAreFoundOnTheirOwn)
@@ -152,7 +173,7 @@ TEST(GamePanels, SnakeEatersGaugesAreFoundOnTheirOwn)
 		GuestMemory mem = good;
 		mem.Put(address, value);
 		GuestMemory expected = mem;
-		expected.Put<u32>(other, 0x12b00000);
+		expected.Put<u32>(other, 0x12300000);
 		EXPECT_TRUE(OwnDisplay().Update(game, mem.Bytes(), ~0u, false));
 		EXPECT_EQ(mem.Bytes(), expected.Bytes()) << word;
 	};

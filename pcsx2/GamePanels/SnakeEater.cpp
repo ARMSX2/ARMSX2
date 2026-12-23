@@ -62,7 +62,7 @@ namespace GamePanels
 			};
 			constexpr Gauge gauges[] = {{LIFE_GAUGE, 0x07c79c, Bit(Item::Health) | Bit(Item::Stamina)},
 				{CAMOUFLAGE_GAUGE, 0x1b3a31, Bit(Item::Camouflage)}};
-			// An element that is to be seen again has to be laid out anew as well.
+			// An element that is to be seen again has to be laid out anew as well. The game hides elements by the same bit.
 			constexpr u32 visible = 0x400000, changed = 0x800000;
 
 			std::vector<Switch> switches;
@@ -77,8 +77,13 @@ namespace GamePanels
 					const u32 element = m.Object(list + i * 8);
 					if (!element || (m.Read(element + 0xc) & 0xffffff) != gauge.element)
 						continue;
-					const u32 word = element + 0x10;
-					switches.push_back({gauge.items, word, visible | changed, changed, visible | changed, !(m.Read(word) & visible)});
+					switches.push_back({
+						.items = gauge.items,
+						.address = element + 0x10,
+						.bits = visible,
+						.hidden = 0,
+						.shown = visible | changed,
+					});
 					break;
 				}
 			}

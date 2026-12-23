@@ -78,8 +78,10 @@ namespace GamePanels
 		u32 items; // all of them go with it, so the panel has to draw them all
 		u32 address;
 		u32 bits; // of the word, the ones that count
-		u32 hidden, shown; // what they are without the items, and what the game itself would have there
-		bool marked = false; // they say by themselves that they were hidden here, also in a state that was loaded
+		u32 hidden, shown; // what they are without the items, and what the game itself would have there, with any bits to set then
+		/// They say by themselves that they were hidden here, also in a state that was loaded. Never for a value that the game
+		/// can have there as well.
+		bool marked = false;
 	};
 
 	/// The switches of words that nothing but the panel writes, or none when one of them is neither hidden nor shown.
