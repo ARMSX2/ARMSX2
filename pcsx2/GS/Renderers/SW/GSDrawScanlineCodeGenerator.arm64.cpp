@@ -2191,6 +2191,7 @@ void GSDrawScanlineCodeGenerator::WriteZBuf()
 		return;
 	}
 
+	// Both are within the format's range: TestZ clamped the first, the vertex conversion the second.
 	armAsm->Mov(v1, m_sel.prim != GS_SPRITE_CLASS ? _temp_zs : _temp_z0);
 
 	if (m_sel.ztest && m_sel.zpsm < 2)
@@ -2198,13 +2199,6 @@ void GSDrawScanlineCodeGenerator::WriteZBuf()
 		// zs = zs.blend8(zd, zm);
 
 		blend8(v1, _temp_zd, v4, _vscratch);
-	}
-
-	// Clamp Z to ZPSM_FMT_MAX
-	if (m_sel.zclamp)
-	{
-		armAsm->Movi(v7.V4S(), 0xFFFFFFFFu >> (u8)((m_sel.zpsm & 0x3) * 8));
-		armAsm->Smin(v1.V4S(), v1.V4S(), v7.V4S());
 	}
 
 	bool fast = m_sel.ztest ? m_sel.zpsm < 2 : m_sel.zpsm == 0 && m_sel.notest;
