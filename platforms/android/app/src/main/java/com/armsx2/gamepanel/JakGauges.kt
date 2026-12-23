@@ -49,15 +49,20 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     private fun uncovered(map: Bitmap, seen: Bitmap?): Bitmap {
         val w = map.width
         val pixels = IntArray(w * map.height)
+        // Nothing of it as long as his way is not known.
         if (seen != null) {
             map.getPixels(pixels, 0, w, 0, 0, w, map.height)
             val known = IntArray(seen.width * seen.height)
             seen.getPixels(known, 0, seen.width, 0, 0, seen.width, seen.height)
-            // The map is finer than what the game keeps of his way.
-            val step = w / seen.width
-            for (i in pixels.indices) if (known[i / w / step * seen.width + i % w / step] == 0) pixels[i] = 0
+            cover(pixels, w, known, seen.width)
         }
         return Bitmap.createBitmap(pixels, w, map.height, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Takes away what he has not seen. The map is finer than what the game keeps of his way. */
+    fun cover(map: IntArray, width: Int, known: IntArray, knownWidth: Int) {
+        val step = width / knownWidth
+        for (i in map.indices) if (known[i / width / step * knownWidth + i % width / step] == 0) map[i] = 0
     }
 
     override val bar = BarColours(look.ground, INK, look.accent)

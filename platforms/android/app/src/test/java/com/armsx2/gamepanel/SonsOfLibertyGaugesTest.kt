@@ -3,6 +3,7 @@
 
 package com.armsx2.gamepanel
 
+import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,6 +66,6 @@ class SonsOfLibertyGaugesTest {
 
     @Test fun theGameKeepsItsRadarUntilThereAreWalls() {
         assertEquals(setOf(Item.Health, Item.Weapon, Item.Ammunition), gauges.draws(Pictures(emptyMap())))
-        assertTrue(Item.Map in gauges.draws(Pictures(mapOf("walls" to blank(18, 1)))))
+        assertTrue(Item.Map in gauges.draws(Pictures(mapOf("walls" to Bitmap.createBitmap(18, 1, Bitmap.Config.ARGB_8888)))))
     }
 }

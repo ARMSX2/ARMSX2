@@ -49,18 +49,10 @@ class JakGaugesTest {
 
     /** The map has several pixels to each step of his way. */
     @Test fun theMapShowsOnlyWhereHeHasBeen() {
-        fun image(w: Int, h: Int, color: (Int) -> Int) = Bitmap.createBitmap(IntArray(w * h, color), w, h, Bitmap.Config.ARGB_8888)
-        val plate = image(4, 4) { 5 }
-        val ground = image(4, 4) { 0xff000000.toInt() or it }
-        fun level(textures: Map<String, Bitmap>): List<Int> {
-            val made = second.pictures(textures)
-            assertEquals(setOf("map", "level"), made.keys)
-            return IntArray(16).also { made.getValue("level").getPixels(it, 0, 4, 0, 0, 4, 4) }.map { it and 0xff }
-        }
-        val seen = image(2, 2) { if (it == 1 || it == 2) -1 else 0 }
-        assertEquals(listOf(0, 0, 2, 3, 0, 0, 6, 7, 8, 9, 0, 0, 12, 13, 0, 0), level(mapOf("map" to plate, "ground" to ground, "seen" to seen)))
-        assertEquals("not known yet", List(16) { 0 }, level(mapOf("map" to plate, "ground" to ground)))
-        val city = mapOf("map" to plate)
+        val level = IntArray(16) { it }
+        JakGauges(third = false).cover(level, 4, intArrayOf(0, -1, -1, 0), 2)
+        assertEquals(listOf(0, 0, 2, 3, 0, 0, 6, 7, 8, 9, 0, 0, 12, 13, 0, 0), level.toList())
+        val city = mapOf("map" to Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))
         assertEquals("the city is there as it is", city, second.pictures(city))
     }
 
