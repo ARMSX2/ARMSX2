@@ -1329,7 +1329,10 @@ public class NativeApp {
 	// the load picker's autosave tile. That file is the newest autosave: saving shifts the older
 	// ones back a place, keeping `keep` (1-5) in all. The *At(n) calls reach the n-th newest
 	// (1 = the newest) for the picker's tiles, null / false when there is none.
+	/** False when nothing was saved: the memory card was busy (isMemcardBusy), or the save failed. */
 	public static native boolean saveAutosaveState(int keep);
+	/** Whether what is running can have save states at all. The BIOS and a GS dump cannot. */
+	public static native boolean canHaveSaveStates();
 	public static native boolean loadAutosaveState();
 	public static native boolean hasAutosaveState();
 	public static native byte[] getAutosaveImage();

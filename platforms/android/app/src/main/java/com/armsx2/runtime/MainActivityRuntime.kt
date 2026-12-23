@@ -674,7 +674,8 @@ open class MainActivityRuntime : ComponentActivity() {
          *  is up; Cancel, B or BACK goes back to it. Cancel is selected first, and the open prompt
          *  swallows the hotkey itself, so pressing it twice cannot close the game. */
         fun confirmCloseGame(quit: Boolean) {
-            if (com.armsx2.ui.common.GlobalConfirm.pending.value != null) return
+            // A stop already under way can run the game for some seconds (stopOnStopThread).
+            if (com.armsx2.ui.common.GlobalConfirm.pending.value != null || vmStopInProgress) return
             val wasRunning = eState.value == EmuState.RUNNING
             if (wasRunning) pauseForOverlay()
             com.armsx2.ui.common.GlobalConfirm.ask(
@@ -1615,10 +1616,12 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
-        fun stop(saveAutosave: Boolean = false, restartAfterStop: Boolean = false) {
+        /** [closeUnsaved]: the player was told that the autosave could not be written, and closes the game without it. */
+        fun stop(saveAutosave: Boolean = false, restartAfterStop: Boolean = false, closeUnsaved: Boolean = false) {
             // Drop any latched fast-forward / slow-down toggle; the next game boots
             // at normal speed. Same for the gyro hotkey latch — a game left with gyro
             // toggled off must not silently start the next one with gyro dead.
+            val speedChanged = hasSpeedOverride()
             speed.reset()
             gyroActive.value = true
             val nativeActive = runCatching { NativeApp.hasActiveVM() }.getOrDefault(false)
@@ -1665,9 +1668,11 @@ open class MainActivityRuntime : ComponentActivity() {
             // autosave state when the user has the toggle on, so the next boot can
             // auto-load it. An explicit Save-and-Exit still forces it via saveAutosave.
             // A stop tried again never saves: its first try did, from the game as it was.
-            val doAutosave = !repeat && (saveAutosave ||
+            val doAutosave = !repeat && !closeUnsaved && (saveAutosave ||
                 (!restartAfterStop &&
                     runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false)))
+            // The game can run on for its autosave, and stay open if there is none.
+            if (doAutosave && speedChanged) applySpeed()
             vmStopControl.execute {
                 try {
                     stopOnStopThread(doAutosave, saveAutosave, restartAfterStop)
@@ -1690,15 +1695,63 @@ open class MainActivityRuntime : ComponentActivity() {
             override fun awaitPaused(timeoutMs: Long) = true
         }
 
+        /** The menu has closed and the game runs again: says what it is waiting for. */
+        private fun showExitWait() {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                com.armsx2.ui.WelcomeBanner.show(com.armsx2.i18n.I18n.get("exitsave.waiting"))
+            }
+        }
+
+        /**
+         * Calls a stop off because its autosave was not written: the game stays open, held, and the
+         * player is told and asked whether to close it all the same. False when a restart or another
+         * launch was asked for meanwhile: that stop goes on.
+         */
+        private fun stayOpen(why: ExitAutosave): Boolean {
+            val quit = synchronized(vmLifecycleLock) {
+                if (vmRestartAfterStop) return false
+                vmStopInProgress = false
+                quitAfterStop.also { quitAfterStop = false }
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                // By now the game can have ended by itself, or another stop be under way.
+                if (vmStopInProgress || eState.value == EmuState.STOPPED) return@post
+                pauseForOverlay()
+                // The core's own report of the pause is dropped when it comes during a stop
+                // (NativeApp.vmSetPaused).
+                eState.value = EmuState.PAUSED
+                val lost = com.armsx2.i18n.I18n.get("hotkeys.confirmClose.message")
+                com.armsx2.ui.common.GlobalConfirm.ask(
+                    title = com.armsx2.i18n.I18n.get("exitsave.failed.title"),
+                    message = if (why == ExitAutosave.CARD_BUSY)
+                        com.armsx2.i18n.I18n.get("exitsave.failed.card") + "\n\n" + lost else lost,
+                    confirmLabel = com.armsx2.i18n.I18n.get(if (quit) "games.toolbar.exit" else "action.close"),
+                    destructive = true,
+                    // The stop closed the menu, so the game goes on, unless the menu was opened again.
+                    onDismiss = { if (!WindowImpl.overlayVisible.value) resume() },
+                ) {
+                    quitAfterStop = quit
+                    stop(closeUnsaved = true)
+                }
+            }
+            return true
+        }
+
         private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean) {
             println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
-            if (doAutosave)
-                ExitAutosave.run(
+            // Auto-save on exit has nothing to do in the BIOS, which has no save states. Save State &
+            // Exit still says that it could not save.
+            if (doAutosave && (saveAutosave || NativeApp.canHaveSaveStates())) {
+                if (NativeApp.isMemcardBusy()) showExitWait()
+                val outcome = ExitAutosave.run(
                     save = { NativeApp.saveAutosaveState(autosaveKeep()) },
                     memcardBusy = { NativeApp.isMemcardBusy() },
                     control = StopControl,
                     mustClose = { vmRestartAfterStop || !NativeApp.hasActiveVM() },
                 )
+                println("@@ANDROID_STOP_JAVA@@ autosave=$outcome")
+                if (outcome != ExitAutosave.CLOSE && stayOpen(outcome)) return
+            }
             NativeApp.shutdown()
             println("@@ANDROID_STOP_JAVA@@ shutdown_return active=${NativeApp.hasActiveVM()} runLoop=$vmRunLoopActive state=${eState.value}")
             if (!vmRunLoopActive && (eState.value == EmuState.STOPPED || !NativeApp.hasActiveVM())) {
@@ -2037,7 +2090,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 while (true) {
                     kotlinx.coroutines.delay(AUTOSAVE_POLL_MS)
                     val minutes = runCatching { prefs.getInt(KEY_AUTOSAVE_INTERVAL_MIN, 0) }.getOrDefault(0)
-                    if (minutes <= 0 || eState.value != EmuState.RUNNING || WindowImpl.frontendCovers) {
+                    if (minutes <= 0 || eState.value != EmuState.RUNNING || WindowImpl.frontendCovers || vmStopInProgress) {
                         // Reset the clock while it can't fire, so re-entering a game doesn't
                         // immediately dump a save from time that accrued in a menu.
                         lastSaveAt = 0L

@@ -5470,6 +5470,12 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz
 
 extern "C"
 JNIEXPORT jboolean JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_canHaveSaveStates(JNIEnv *env, jclass clazz) {
+    return SaveStatesHaveName() && !GSDumpReplayer::IsReplayingDump();
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_loadAutosaveState(JNIEnv *env, jclass clazz) {
     SetStateLoadError({});
     if (!VMManager::HasValidVM())
