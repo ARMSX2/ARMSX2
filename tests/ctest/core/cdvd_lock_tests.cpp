@@ -563,6 +563,95 @@ TEST_F(CdvdLock, ATitleChangedOrRemovedDuringAScanDoesNotComeBack)
 	EXPECT_EQ(Listed(m_other).title, "Other");
 }
 
+// The settings file cannot hold a '[' in the name of a section, so the game is under another name there.
+TEST_F(CdvdLock, ACustomTitleIsFoundForAFileWithBracketsInItsName)
+{
+	const std::vector<u8> image = MakeImage("SLUS_999.03", 0x300000);
+	const std::string path = Path::Combine(m_games, "Game [Disc 1].iso");
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), image.data(), image.size()));
+	GameList::Refresh(true);
+
+	GameList::SaveCustomTitleForPath(path, "My Title");
+	EXPECT_EQ(Listed(path).title, "My Title");
+	EXPECT_EQ(GameList::GetCustomTitleForPath(path), "My Title");
+}
+
+namespace
+{
+	// A cache file as the released versions write it. Each of these games has an English title of its own.
+	class CacheFile
+	{
+	public:
+		CacheFile()
+		{
+			Add(u32{0x45434C47}); // the signature
+			Add(u32{34}); // the version
+		}
+
+		void AddGame(const std::string& path, const char* serial, const char* title, const char* title_en)
+		{
+			FILESYSTEM_STAT_DATA sd;
+			ASSERT_TRUE(FileSystem::StatFile(path.c_str(), &sd));
+			for (const std::string& text : {path, std::string(serial), std::string(title), std::string("Sorted"), std::string(title_en)})
+			{
+				Add(static_cast<u32>(text.size()));
+				m_data.insert(m_data.end(), text.begin(), text.end());
+			}
+			Add(static_cast<u8>(GameList::EntryType::PS2Disc));
+			Add(static_cast<u8>(GameList::Region::NTSC_J));
+			Add(static_cast<u64>(sd.Size));
+			Add(static_cast<u64>(sd.ModificationTime));
+			Add(u32{0x12345678}); // the CRC
+			Add(u8{0}); // the compatibility rating
+		}
+
+		void Write() const
+		{
+			const std::string path = Path::Combine(EmuFolders::Cache, "gamelist.cache");
+			ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), m_data.data(), m_data.size()));
+		}
+
+	private:
+		template <typename T>
+		void Add(T value)
+		{
+			const u8* const bytes = reinterpret_cast<const u8*>(&value);
+			m_data.insert(m_data.end(), bytes, bytes + sizeof(value));
+		}
+
+		std::vector<u8> m_data;
+	};
+} // namespace
+
+TEST_F(CdvdLock, ACustomTitleIsShownAlsoWhereEnglishTitlesArePreferred)
+{
+	CacheFile cache;
+	cache.AddGame(m_played, "SLPS-99901", "Original", "English");
+	cache.Write();
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_played).GetTitle(false), "Original");
+	EXPECT_EQ(Listed(m_played).GetTitle(true), "English");
+	EXPECT_EQ(Listed(m_played).GetTitleSort(false), "Sorted");
+	EXPECT_EQ(Listed(m_played).GetTitleSort(true), "English");
+
+	GameList::SaveCustomTitleForPath(m_played, "My Title");
+	for (const char* when : {"after the edit", "from the cache"})
+	{
+		EXPECT_EQ(Listed(m_played).GetTitle(false), "My Title") << when;
+		EXPECT_EQ(Listed(m_played).GetTitle(true), "My Title") << when;
+		EXPECT_EQ(Listed(m_played).GetTitleSort(true), "My Title") << when << ", in the place of the title it shows";
+		EXPECT_EQ(Listed(m_played).title_en, "English") << when;
+		GameList::Refresh(false, true);
+	}
+
+	// A custom region alone changes no title.
+	GameList::SaveCustomTitleForPath(m_played, "");
+	GameList::SaveCustomRegionForPath(m_played, static_cast<int>(GameList::Region::PAL_E));
+	EXPECT_EQ(Listed(m_played).GetTitle(true), "English");
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_played).GetTitle(true), "English");
+}
+
 TEST_F(CdvdLock, ARescanIsRefusedWhileAGameHasTheDiscReader)
 {
 	StartPlaying();

@@ -3493,7 +3493,7 @@ void MainWindow::openSnapshotsFolderForGame(const GameList::Entry& entry)
 	if (EmuConfig.GS.OrganizeSnapshotsByGame && !entry.title.empty())
 	{
 		const bool prefer_english = Host::GetBaseBoolSettingValue("UI", "PreferEnglishGameList", false);
-		std::string game_name =  (prefer_english && !entry.title_en.empty()) ? entry.title_en : entry.title;
+		std::string game_name = entry.GetTitle(prefer_english);
 		Path::SanitizeFileName(&game_name);
 
 		const std::string game_dir = Path::Combine(EmuFolders::Snapshots, game_name);

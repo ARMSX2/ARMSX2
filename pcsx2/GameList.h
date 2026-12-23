@@ -81,6 +81,7 @@ namespace GameList
 		std::string title;
 		std::string title_sort;
 		std::string title_en;
+		bool title_is_custom = false; // the player gave the title; not in the cache
 		u64 total_size = 0;
 		std::time_t last_modified_time = 0;
 		std::time_t last_played_time = 0;
@@ -88,13 +89,13 @@ namespace GameList
 
 		const std::string& GetTitle(bool force_en = false) const
 		{
-			return title_en.empty() || !force_en ? title : title_en;
+			return title_en.empty() || !force_en || title_is_custom ? title : title_en;
 		}
 		const std::string& GetTitleSort(bool force_en = false) const
 		{
 			// If there's a separate EN title, then title_sort is in the wrong language and we can't use it
 			if (force_en && !title_en.empty())
-				return title_en;
+				return GetTitle(force_en);
 			return title_sort.empty() ? title : title_sort;
 		}
 

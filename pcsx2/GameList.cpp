@@ -1664,6 +1664,7 @@ void GameList::ApplyCustomTitleAndRegion(GameList::Entry* entry)
 {
 	const std::string section = EncodeIniKey(entry->path);
 	auto custom_title = s_custom_attributes_ini->GetOptionalStringValue(section.c_str(), "Title");
+	entry->title_is_custom = custom_title.has_value();
 	if (custom_title)
 		entry->title = std::move(custom_title.value());
 
@@ -1729,7 +1730,7 @@ std::string GameList::GetCustomTitleForPath(const std::string& path)
 	std::string ret;
 
 	std::unique_lock lock(s_mutex);
-	const GameList::Entry* entry = GetEntryForPath(EncodeIniKey(path).c_str());
+	const GameList::Entry* entry = GetEntryForPath(path.c_str());
 	if (entry)
 	{
 		ret = entry->title;
