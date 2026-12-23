@@ -1322,8 +1322,8 @@ object TouchControls {
             ?: coreSerial()
             ?: InGameOverlay.currentSerial.value?.takeIf { it.isNotEmpty() }
 
-    /** The preferences key of a game's own layouts: by its [serial], or by the disc's CRC when it has none
-     *  (homebrew, the BIOS). Null when neither is known. */
+    /** The preferences key of a game's own layouts: by its [serial], or by the CRC of a disc that has none. The core
+     *  gives the BIOS its build date for a serial, so the BIOS has layouts of its own too. Null when neither is known. */
     private fun gameLayoutKey(serial: String?): String? {
         if (serial != null) return KEY_LAYOUT_GAME_PREFIX + serial
         val crc = runCatching { NativeApp.getGameCRC() }.getOrNull()
