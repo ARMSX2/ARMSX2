@@ -638,6 +638,22 @@ def test_java_fails(setup, emu):
 test_java_fails.jvm_options = "-XX:+NoSuchOption\n"
 
 
+def test_recording(setup, emu):
+    """Java gets the time it needs to write the start-up cache's recording, and its exit is a clean one."""
+    emu.connect_ui()
+    emu.wait_event("gpuDraw new")
+    emu.tell("sdl", "attach")  # an open controller must not be in the way
+    emu.wait_event("onDevice .* 'Test pad' .* true$")
+    emu.tell("exit")
+    emu.stop(0)
+    path = os.path.join(setup.ui, "test.aotconf")
+    if not os.path.exists(path) or os.path.getsize(path) < 1000000:
+        raise Failure("no recording was written")
+
+
+test_recording.jvm_options = "-XX:AOTMode=record\n-XX:AOTConfiguration=@UI@/test.aotconf\n-Darmsx2.recording=true\n"
+
+
 def test_save_slots(setup, emu):
     """The app's slot 0 is the core's slot 1."""
     emu.connect_ui()
