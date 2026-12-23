@@ -1558,14 +1558,14 @@ VkDescriptorPool GSDeviceVK::CreateFrameDescriptorPool()
 	//
 	//   COMBINED_IMAGE_SAMPLER  1  utility (NUM_UTILITY_SAMPLERS), TFX TEXTURE, FSR1, SGSR
 	//   SAMPLED_IMAGE           4  TFX: PALETTE + PRIMID + RT + DEPTH, when the feedback descriptor
-	//                              type is SAMPLED_IMAGE (every vendor but Mali)
-	//   INPUT_ATTACHMENT        2  TFX: RT + DEPTH, when that type is INPUT_ATTACHMENT (Mali)
+	//                              type is SAMPLED_IMAGE
+	//   INPUT_ATTACHMENT        2  TFX: RT + DEPTH, when that type is INPUT_ATTACHMENT, see
+	//                              UseInputAttachmentDescriptors()
 	//   STORAGE_IMAGE           2  TFX: RT_ROV + DEPTH_ROV
 	//
 	// The two feedback rows are mutually exclusive per device and both are reserved anyway: which
-	// one applies is decided at layout-build time from the vendor ID, and a link that reserved only
-	// the other one would refuse every TFX set on that device rather than merely waste a few
-	// descriptors.
+	// one applies is decided at layout-build time, and a link that reserved only the other one would
+	// refuse every TFX set on that device rather than merely waste a few descriptors.
 	const u32 sets = FRAME_DESCRIPTOR_POOL_CHUNK_SETS;
 	const VkDescriptorPoolSize pool_sizes[] = {
 		{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 1},
@@ -6822,13 +6822,11 @@ bool GSDeviceVK::CreatePipelineLayouts()
 		dslb.SetPushFlag();
 	dslb.AddBinding(TFX_TEXTURE_TEXTURE, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
 	dslb.AddBinding(TFX_TEXTURE_PALETTE, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
-		// Mali needs real input-attachment descriptors for the subpass feedback path; its shader reads
-	// Cd/Zd via subpassLoad. Adreno mishandles input-attachment descriptors here and produces
-	// alternating stale destination colour (flicker) in accurate-blending draws, so keep Qualcomm on
-	// the long-standing sampled-image descriptor — subpassLoad still reads the render-pass input
-	// attachment (not vendor-scoped). Keep this condition identical to the writes in ApplyTFXState.
-	// Vendor-scoped per sashkinbro/EmuCoreX 30b09c8 (Fix Adreno Vulkan accurate blending flicker).
-	// PowerVR takes the Mali side: see UseInputAttachmentDescriptors().
+	// The subpass feedback path reads Cd/Zd with subpassLoad, from input-attachment descriptors. Adreno
+	// mishandles those here and produces alternating stale destination colour (flicker) in
+	// accurate-blending draws, so it gets a sampled-image descriptor; its subpassLoad still reads the
+	// render-pass input attachment (sashkinbro/EmuCoreX 30b09c8). The writes in ApplyTFXState use the
+	// same condition.
 	const VkDescriptorType feedback_descriptor_type =
 		UseInputAttachmentDescriptors() ? VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 	dslb.AddBinding(TFX_TEXTURE_RT, feedback_descriptor_type, 1, VK_SHADER_STAGE_FRAGMENT_BIT);

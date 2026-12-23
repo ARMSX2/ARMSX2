@@ -193,13 +193,11 @@ public:
 
 	// Whether the TFX render-target and depth bindings are INPUT_ATTACHMENT descriptors. The shader
 	// reads them with subpassLoad whenever the layout spelling is off, so the descriptor type has to
-	// match. Mali, PowerVR and V3DV get real input-attachment descriptors; Adreno keeps the sampled-image
-	// descriptor it has always had (it flickers with input-attachment descriptors, EmuCoreX
-	// 30b09c8). Used by the set layout and by every write, which must agree.
+	// match. Adreno alone keeps a sampled-image descriptor: it flickers with input-attachment
+	// descriptors (EmuCoreX 30b09c8). Used by the set layout and by every write, which must agree.
 	__fi bool UseInputAttachmentDescriptors() const
 	{
-		return m_features.texture_barrier && !UseFeedbackLoopLayout() &&
-		       (IsDeviceMali() || IsDevicePowerVR() || m_device_rules.ordered_input_attachment_read);
+		return m_features.texture_barrier && !UseFeedbackLoopLayout() && !IsDeviceAdreno();
 	}
 
 	// Helpers for getting constants
