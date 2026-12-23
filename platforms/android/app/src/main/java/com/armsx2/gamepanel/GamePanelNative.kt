@@ -31,7 +31,7 @@ internal enum class Field {
     Id, Valid, Generation, Health, Capacity, Armour, Money, Wanted, Hour, Minute, Vehicle, Speed, Condition, East,
     North, Facing, Clip, Reserve, Magic, MagicCap, Rage, Eyes, Feathers, Stamina, StaminaCap, Camo, Uniform, Face, Heat,
     Energy, Charging, Selected, Weapons, Diameter, StartDiameter, Nearby, Scene, Miles, Gear, Revs, RedLine, DialEnd,
-    Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted, Breath,
+    Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted,
     Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Points,
 }
 

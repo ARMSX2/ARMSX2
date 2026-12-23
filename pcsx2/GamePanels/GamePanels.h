@@ -99,7 +99,6 @@ namespace GamePanels
 		Fuel,
 		Tank, // 0 when the event uses no fuel
 		Halted, // whether the game's own pause menu is open
-		Breath, // out of 100, and less only under water
 		Foe, // the number of the colossus to beat next, or 0 until the player has met it
 		FoeHealth,
 		FoeCapacity, // 0 while it is not there

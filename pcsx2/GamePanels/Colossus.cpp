@@ -67,11 +67,11 @@ namespace GamePanels
 			if (!player || !ReadPlace(m, player, east, north))
 				return false;
 
-			const float health = m.Read<float>(0x12de264), grip = m.Read<float>(0x12de260), breath = m.Read<float>(0x1465e84);
+			const float health = m.Read<float>(0x12de264), grip = m.Read<float>(0x12de260);
 			const u32 limits = m.Object(0x1465bb0);
 			const float health_cap = m.Read<float>(limits + 11 * 4), grip_cap = m.Read<float>(limits + 12 * 4);
 			if (!limits || !(health_cap >= 1 && health_cap < 10000 && health >= 0 && health <= health_cap + 1) ||
-				!(grip_cap >= 1 && grip_cap < 10000 && grip >= 0 && grip <= grip_cap + 1) || !(breath >= 0 && breath <= 101))
+				!(grip_cap >= 1 && grip_cap < 10000 && grip >= 0 && grip <= grip_cap + 1))
 				return false;
 
 			// The table of the colossi, in the order they are met.
@@ -86,7 +86,6 @@ namespace GamePanels
 			f[Capacity] = std::lround(health_cap);
 			f[Stamina] = whole(grip);
 			f[StaminaCap] = std::lround(grip_cap);
-			f[Breath] = whole(breath);
 			f[East] = std::lround(east);
 			f[North] = std::lround(north);
 

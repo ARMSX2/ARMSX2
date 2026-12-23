@@ -9,7 +9,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Shadow of the Colossus: the land around the player on the game's own map, his health, grip, breath and weapon, the
+ * Shadow of the Colossus: the land around the player on the game's own map, his health, grip and weapon, the
  * colossus he fights, and the ones he has beaten. The game keeps the rest of its map under clouds, and the panel never
  * shows more of it than the surroundings.
  */
@@ -150,11 +150,6 @@ internal class ColossusGauges : GameGauges() {
         // The picture has a wide margin.
         picture("weapon$weapon", 930f, GRIP_Y - 140, 280f, 280f)
         label(WEAPONS.getOrElse(weapon - 1) { "" }, 1070f, 547f, 30f, FADED, Pen.CENTER, bold = true, width = 320f)
-
-        if (v[Field.Breath] < 100) {
-            label("BREATH", 962f, 583f, 26f, WATER, bold = true)
-            gauge(1078f, 562f, RIGHT - 1078, 25f, v[Field.Breath], 100, WATER)
-        }
     }
 
     private fun Pen.beaten(v: GamePanelFrame) {
@@ -192,7 +187,6 @@ internal class ColossusGauges : GameGauges() {
         const val BLOOD = 0xffb0483f.toInt()
         const val FLESH = 0xffd39aa8.toInt()
         const val WOUND = 0xff8fc4c0.toInt()
-        const val WATER = 0xff72b4dd.toInt()
         const val HORSE = 0xff2f2a2a.toInt()
 
         /** By the game's own numbers, from 1. */

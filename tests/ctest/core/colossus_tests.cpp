@@ -51,7 +51,6 @@ namespace
 		mem.Put(WANDER + 0x9e0, WANDER); // on his own feet
 		mem.Put(0x12de264, 70.25f);
 		mem.Put(0x12de260, 33.0f);
-		mem.Put(0x1465e84, 100.0f);
 		mem.Put(0x1465bb0, LIMITS);
 		mem.Put(LIMITS + 44, 104.0f);
 		mem.Put(LIMITS + 48, 108.0f);
@@ -86,7 +85,6 @@ TEST(GamePanels, ColossusReadsAFight)
 	EXPECT_EQ(f[Capacity], 104);
 	EXPECT_EQ(f[Stamina], 33);
 	EXPECT_EQ(f[StaminaCap], 108);
-	EXPECT_EQ(f[Breath], 100);
 	EXPECT_EQ(f[Selected], 4);
 	EXPECT_EQ(f[East], 4000);
 	EXPECT_EQ(f[North], 7460) << "50 metres up is 46 metres farther north on the map";
@@ -243,7 +241,6 @@ TEST(GamePanels, ColossusRejects)
 	ExpectRejected(good, GAME, 0x12de264, 106.0f, "more health than fits");
 	ExpectRejected(good, GAME, 0x12de260, NOT_A_NUMBER, "grip is not a number");
 	ExpectRejected(good, GAME, 0x12de260, 110.0f, "more grip than fits");
-	ExpectRejected(good, GAME, 0x1465e84, NOT_A_NUMBER, "breath is not a number");
 	ExpectRejected<u32>(good, GAME, 0x1465bb0, 0, "no limits");
 	ExpectRejected(good, GAME, LIMITS + 44, 0.0f, "no room for health");
 	ExpectRejected(good, GAME, LIMITS + 48, NOT_A_NUMBER, "no room for grip");
