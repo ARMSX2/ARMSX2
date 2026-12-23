@@ -155,7 +155,8 @@ namespace Placement
 	/// record file is deleted again behind the writes queued before (QueueRecordDelete). CPU thread.
 	void ForgetStoredRecord();
 
-	/// The debug socket: hold freezes the controller (a trial in flight is undone), run lets it go. Any thread.
+	/// The debug socket: hold freezes the controller (a trial in flight is undone), run lets it go, and so does the end of
+	/// the VM. Any thread.
 	void SetDebugHold(bool hold);
 	/// The controller's state, the plan in effect and the stored record, as one JSON object. Any thread.
 	std::string DescribeControllerJson();

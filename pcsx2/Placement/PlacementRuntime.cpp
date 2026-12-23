@@ -647,6 +647,7 @@ namespace Placement
 		rt.record_file.Clear();
 		rt.records.clear();
 		rt.structure.reset();
+		SetDebugHold(false);
 		EECycleRateSampler::RequestTally(EECycleRateSampler::TallyClient::Placement, false);
 		std::unique_lock lock(s_json_mutex);
 		s_json = "null";
