@@ -98,10 +98,14 @@ static void vif1SetFifoWords(u32 words)
 		vif1Regs.stat.FQC = std::min(words + 3, VIF1_FIFO_FULL_WORDS) / 4;
 }
 
-// VIF1 takes words of the FIFO. Returns how many stay there.
-static u32 vif1TakeFifoWords(u32* data, u32 words, bool keep_dma_position)
+// VIF1 takes words of the FIFO. Returns how many stay there. Where D1 goes on, in its registers and inside a quadword,
+// is the same as before.
+static u32 vif1TakeFifoWords(u32* data, u32 words)
 {
-	VIF1transfer(data, words, keep_dma_position);
+	const tVIF_CTRL dma_position = vif1.irqoffset;
+	VIF1transfer(data, words, true);
+	vif1.irqoffset = dma_position;
+
 	// VIF1 stops after a command with the i bit. Outside a DMA nothing raises its interrupt, and what follows is lost.
 	const u32 left = (vif1.irq && !vif1.cmd && !vif1ch.chcr.STR) ? 0 : vif1.vifpacketsize;
 
@@ -146,15 +150,13 @@ bool vif1FifoGoesFirst()
 	u32 left = words;
 	if (!stopped && !vif1.waitforvu)
 	{
-		const tVIF_CTRL dma_position = vif1.irqoffset;
 		u32 before;
 		do // with a DMA on, VIF1 also breaks off where it does not wait, as after a DIRECT
 		{
 			before = left;
 			vif1.vifstalled.enabled = false;
-			left = vif1TakeFifoWords(s_vif1_fifo + (words - left), left, true);
+			left = vif1TakeFifoWords(s_vif1_fifo + (words - left), left);
 		} while (left != 0 && left != before);
-		vif1.irqoffset = dma_position;
 		std::memmove(s_vif1_fifo, s_vif1_fifo + (words - left), left * sizeof(u32));
 	}
 	vif1SetFifoWords(left);
@@ -213,7 +215,7 @@ void WriteFIFO_VIF1(const mem128_t* value)
 		return;
 	}
 
-	const u32 left = vif1TakeFifoWords((u32*)value, 4, false);
+	const u32 left = vif1TakeFifoWords((u32*)value, 4);
 	pxAssertMsg(left == 0 || !vif1ch.chcr.STR, "a store to the VIF1 FIFO while a DMA waits is not implemented");
 	if (left != 0 && !vif1ch.chcr.STR)
 	{

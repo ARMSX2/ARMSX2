@@ -1314,6 +1314,66 @@ TEST_F(Vif1Fifo, AnInterruptingCommandWaitsAndRuns)
 	}
 }
 
+// D1's registers hold where its DMA goes on, also while it is stopped. A store to the FIFO, taken whole or in part,
+// does not move them, and the next DMA sends all of its data.
+TEST_F(Vif1Fifo, AStoreDoesNotMoveAStoppedDma)
+{
+	for (const Vu1 who : kEveryVu1)
+	{
+		SCOPED_TRACE(Name(who));
+		Begin(who);
+		u32* const q = Qw(0);
+		q[0] = VifItop(0x2AA);
+		q[1] = VifMark(3);
+		memWrite32(D1_MADR, Addr(8));
+		memWrite32(D1_QWC, 3);
+		ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, MsCal(kWork)}));
+		ASSERT_NO_FATAL_FAILURE(Store({VifMark(1), kFlushE, VifItop(0x155), VifMark(2)}));
+		EXPECT_EQ(Fqc(), 1u);
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark(2));
+		EXPECT_EQ(memRead32(D1_MADR), Addr(8));
+		EXPECT_EQ(memRead32(D1_QWC), 3u);
+
+		KickVifNormal(0, 1);
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D1_CHCR)); }));
+		EXPECT_EQ(memRead32(VIF1_MARK), 3u);
+		EXPECT_EQ(memRead32(VIF1_ITOPS), 0x2AAu) << "the DMA's first word was skipped";
+	}
+}
+
+// The same for a DMA that was stopped inside a quadword, by an i bit: started again it goes on behind that word.
+TEST_F(Vif1Fifo, AStoreDoesNotMoveADmaStoppedInsideAQuadword)
+{
+	for (const Vu1 who : kEveryVu1)
+	{
+		SCOPED_TRACE(Name(who));
+		Begin(who);
+		const u32 data[8] = {VifMark(1), 0x80000000u | VifItop(0x111), VifItop(0x2AA), VifMark(5), VifMark(6), kVifNop, kVifNop, kVifNop};
+		std::memcpy(Qw(0), data, sizeof(data));
+		KickVifNormal(0, 2);
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (memRead32(INTC_STAT) & (1u << INTC_VIF1)) != 0; }));
+		EXPECT_EQ(memRead32(VIF1_ITOPS), 0x111u);
+		memWrite32(D1_CHCR, 0x001); // STR off
+		memWrite32(VIF1_FBRST, 8);
+		ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, MsCal(kWork)}));
+		ASSERT_NO_FATAL_FAILURE(Store({VifMark(2), kVifNop, kVifNop, kFlushE}));
+		ASSERT_NO_FATAL_FAILURE(Store({VifItop(0x155), VifMark(4), kVifNop, kVifNop}));
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark(4));
+		EXPECT_EQ(memRead32(VIF1_ITOPS), 0x155u);
+
+		memWrite32(D1_CHCR, 0x101);
+		std::vector<u32> marks;
+		ASSERT_NO_FATAL_FAILURE(RunUntil([&marks]() {
+			marks.push_back(memRead32(VIF1_MARK));
+			return !Str(memRead32(D1_CHCR));
+		}));
+		EXPECT_EQ(marks.back(), 6u);
+		EXPECT_EQ(memRead32(VIF1_ITOPS), 0x2AAu) << "the word behind the i bit was skipped";
+		EXPECT_EQ(memRead32(D1_MADR), Addr(2));
+		EXPECT_EQ(memRead32(D1_QWC), 0u);
+	}
+}
+
 // With STAT.FDR set FQC counts what the GS sends, whatever the EE stored before.
 TEST_F(Vif1Fifo, FqcCountsTheGsDataWhileTheDirectionIsReversed)
 {
