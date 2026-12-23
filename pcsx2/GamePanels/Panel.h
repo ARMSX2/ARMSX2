@@ -45,6 +45,25 @@ namespace GamePanels
 	/// The extent's bytes, or none when they cannot be read or are not what they should be.
 	Buffer Read(const SectorReader& read, const Extent& extent);
 
+	/// Numbers go to the panel as a picture with a row for each record, half a number to a pixel, so that it keeps them.
+	template <typename T>
+	bool PublishNumbers(const Publish& publish, const char* name, const std::vector<T>& records)
+	{
+		constexpr int numbers = sizeof(T) / sizeof(u32);
+		std::vector<u32> pixels;
+		for (const T& record : records)
+		{
+			u32 bits[numbers];
+			std::memcpy(bits, &record, sizeof(record));
+			for (const u32 value : bits)
+			{
+				pixels.push_back(0xff000000 | value >> 16);
+				pixels.push_back(0xff000000 | (value & 0xffff));
+			}
+		}
+		return records.empty() || publish(name, numbers * 2, static_cast<int>(records.size()), -1, pixels);
+	}
+
 	/// One texture on the disc. Its places count from the start of the extent, and the extent's checksum covers it.
 	struct DiscPicture
 	{

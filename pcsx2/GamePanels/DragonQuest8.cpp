@@ -738,25 +738,6 @@ namespace GamePanels
 		};
 		static_assert(sizeof(House) == MAP_HOUSE_SIZE * sizeof(float));
 
-		/// Numbers go to the panel as a picture with a row for each record, half a number to a pixel, so that it keeps them.
-		template <typename T>
-		bool PublishNumbers(const Publish& publish, const char* name, const std::vector<T>& records)
-		{
-			constexpr int numbers = sizeof(T) / sizeof(u32);
-			std::vector<u32> pixels;
-			for (const T& record : records)
-			{
-				u32 bits[numbers];
-				std::memcpy(bits, &record, sizeof(record));
-				for (const u32 value : bits)
-				{
-					pixels.push_back(0xff000000 | value >> 16);
-					pixels.push_back(0xff000000 | (value & 0xffff));
-				}
-			}
-			return records.empty() || publish(name, numbers * 2, static_cast<int>(records.size()), -1, pixels);
-		}
-
 		/// A map as large as they all are. It comes with the number of its floor.
 		bool PublishFloor(const Publish& publish, size_t number, const Image& image)
 		{
