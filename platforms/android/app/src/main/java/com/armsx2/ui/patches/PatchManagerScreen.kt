@@ -257,10 +257,11 @@ private fun PnachEditor(state: PatchManagerUiState, viewModel: PatchManagerViewM
                     val codePlaceholder = str("patches.editor.placeholder")
                     val typeLine = {
                         com.armsx2.ui.home.LibraryKeyboard.open(
-                            "", { line ->
+                            "", placeholder = com.armsx2.i18n.I18n.get("patches.editor.placeholder"), punctuation = true,
+                            onDone = { line ->
                                 if (line.isNotBlank()) viewModel.updateEditorText(
                                     viewModel.state.value.editorText.trimEnd() + "\n" + line)
-                            }, com.armsx2.i18n.I18n.get("patches.editor.placeholder"), punctuation = true,
+                            },
                         )
                     }
                     if (!state.editorLoading) {
