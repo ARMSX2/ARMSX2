@@ -2,6 +2,7 @@ package com.armsx2.bugreport
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -32,6 +33,18 @@ class CrashEvidenceTest {
 
     private fun launch() = CrashEvidence.preserveIn(dir, root, marker, null, closedBySystem = false)
 
+    /** A launch that is killed as it takes the log, before it is moved or right after. */
+    private fun launchKilledAtTheLog(moved: Boolean) {
+        val killed = IllegalStateException("killed")
+        val end = runCatching {
+            CrashEvidence.preserveIn(dir, root, marker, null, closedBySystem = false) { from, to ->
+                if (moved) from.renameTo(to)
+                throw killed
+            }
+        }
+        assertSame(killed, end.exceptionOrNull())
+    }
+
     @Test
     fun theCrashedRunsLogIsMovedIntoTheCrashFolder() {
         log.writeText("the crash\n")
@@ -54,6 +67,42 @@ class CrashEvidenceTest {
 
         assertEquals("the crash\n", raw.readText())
         assertEquals("start-up\n", log.readText())
+    }
+
+    @Test
+    fun aLaunchKilledBeforeItMovedTheLogLeavesItToTheNext() {
+        log.writeText("the crash\n")
+        launchKilledAtTheLog(moved = false)
+
+        launch()
+
+        assertFalse("the log is still where the core truncates it", log.exists())
+        assertEquals("the crash\n", raw.readText())
+        assertEquals(marker, CrashEvidence.readMarker(dir)!!.first)
+    }
+
+    @Test
+    fun aLaunchKilledAfterItMovedTheLogKeepsIt() {
+        log.writeText("the crash\n")
+        launchKilledAtTheLog(moved = true)
+
+        launch()
+
+        assertEquals("the crash\n", raw.readText())
+        assertEquals(marker, CrashEvidence.readMarker(dir)!!.first)
+    }
+
+    @Test
+    fun theLogStaysWhereItIsWhenTheMarkerCannotBeWritten() {
+        log.writeText("the crash\n")
+        // A folder in the marker's place stands for a write that fails, as with the storage full.
+        File(dir, "marker.json.partial").mkdir()
+
+        assertTrue(runCatching { launch() }.isFailure)
+
+        // LogBackup then makes it the backup that a later report sends.
+        assertEquals("the crash\n", log.readText())
+        assertFalse(raw.exists())
     }
 
     @Test

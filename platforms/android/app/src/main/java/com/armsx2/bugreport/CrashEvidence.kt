@@ -62,9 +62,13 @@ object CrashEvidence {
         // An earlier launch that was cut short has been here: the crashed run's log is already in the
         // folder, and logs/emulog.txt is that launch's own.
         val logTaken = markerFile.isFile
-        markerFile.writeText(marker.toJson().put(CLOSED_BY_SYSTEM, closedBySystem).toString())
+        // The marker says that the log is taken, so it gets its name after that. It is written before: when that
+        // fails, as with the storage full, the log stays in logs/, where [LogBackup] makes it the backup.
+        val partial = File(markerFile.path + ".partial")
+        partial.writeText(marker.toJson().put(CLOSED_BY_SYSTEM, closedBySystem).toString())
         val emulog = File(dataRoot, "logs/emulog.txt")
         if (!logTaken && emulog.isFile) move(emulog, File(dir, RAW_EMULOG))
+        partial.renameTo(markerFile)
         return Preserved(dir, marker, record, closedBySystem)
     }
 
