@@ -5700,11 +5700,7 @@ static void recRecompile(const u32 startpc)
 	s32 timeout_reg = -1;
 	bool is_timeout_loop = !has_probe && !s_observing;
 	bool timeout_has_bne = false;
-#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 	bool follows_di = false;
-#else
-	constexpr bool follows_di = false;
-#endif
 
 #ifdef ENABLE_PINE_DEBUGGER
 	if (s_resumingSlot)
@@ -5722,7 +5718,7 @@ static void recRecompile(const u32 startpc)
 			break;
 		}
 		BASEBLOCK* pblock = GETBLOCK(i);
-		// A branch must stay with its slot, and DI with its successor.
+		// A branch must stay with its slot, and DI with its successor, which recDI compiles.
 		if (i != startpc && !follows_di && (guarded || pblock->GetFnptr() != (uptr)JITCompile))
 		{
 			s_nEndBlock = i;
@@ -5755,9 +5751,7 @@ static void recRecompile(const u32 startpc)
 		}
 #endif
 		const bool di_successor = follows_di;
-#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
 		follows_di = cpuRegs.code == 0x42000039;
-#endif
 
 		// Timeout loop pattern matching
 		if (is_timeout_loop)
