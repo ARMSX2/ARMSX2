@@ -429,6 +429,34 @@ TEST_F(CdvdLock, ATitleEditDuringAScanIsKeptAndLosesNoGameFromTheCache)
 	EXPECT_EQ(Listed(added).serial, "SLUS-99903");
 }
 
+// "Rescan All Games" empties the cache first, so the scan reads every file again.
+TEST_F(CdvdLock, ATitleOrRegionEditDuringAFullRescanIsShownWhenItEnds)
+{
+	GameList::Refresh(true);
+	GameList::SaveCustomTitleForPath(m_other, "Old Title");
+
+	EditDuringScan progress([this] {
+		GameList::SaveCustomTitleForPath(m_played, "My Title");
+		GameList::SaveCustomRegionForPath(m_played, static_cast<int>(GameList::Region::PAL_E));
+		GameList::SaveCustomTitleForPath(m_other, "");
+	});
+	GameList::Refresh(true, false, &progress);
+	EXPECT_EQ(Listed(m_played).title, "My Title");
+	EXPECT_EQ(Listed(m_played).region, GameList::Region::PAL_E);
+	EXPECT_EQ(Listed(m_other).title, "Other");
+}
+
+TEST_F(CdvdLock, ARescanOfOneGameReadsItsTitleFromTheSettingsFile)
+{
+	GameList::Refresh(true);
+	INISettingsInterface titles(Path::Combine(EmuFolders::Settings, "custom_properties.ini"));
+	titles.SetStringValue(m_other.c_str(), "Title", "My Title");
+	ASSERT_TRUE(titles.Save());
+
+	EXPECT_TRUE(GameList::RescanPath(m_other));
+	EXPECT_EQ(Listed(m_other).title, "My Title");
+}
+
 TEST_F(CdvdLock, ARescanIsRefusedWhileAGameHasTheDiscReader)
 {
 	StartPlaying();

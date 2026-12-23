@@ -163,7 +163,7 @@ namespace GameList
 	bool DownloadCovers(const std::vector<std::string>& url_templates, bool use_serial = false, ProgressCallback* progress = nullptr,
 		std::function<void(const Entry*, std::string)> save_callback = {});
 
-	// Custom properties support. Saving one changes the listed game and the cache, and reads no disc.
+	// Custom properties support. Saving one changes the listed game and the cache, also during a scan, and reads no disc.
 	void CheckCustomAttributesForPath(const std::string& path, bool& has_custom_title, bool& has_custom_region);
 	void SaveCustomTitleForPath(const std::string& path, const std::string& custom_title);
 	void SaveCustomRegionForPath(const std::string& path, int custom_region);
