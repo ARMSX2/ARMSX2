@@ -12,9 +12,11 @@
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #include "StubHostTasks.h"
 #include "pcsx2/VMManager.h"
+#include "common/MemorySettingsInterface.h"
 #include "common/ProgressCallback.h"
 
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -242,16 +244,48 @@ void Host::PumpMessagesOnCPUThread()
 {
 }
 
+SettingsInterface& StubHost::BaseSettings()
+{
+	static MemorySettingsInterface s_base;
+	if (!Host::Internal::GetBaseSettingsLayer())
+		Host::Internal::SetBaseSettingsLayer(&s_base);
+	return *Host::Internal::GetBaseSettingsLayer();
+}
+
+static std::mutex s_translations_mutex;
+static std::map<std::pair<std::string, std::string>, std::string> s_translations;
+
+void StubHost::SetTranslation(const std::string_view context, const std::string_view msg, const std::string_view translation)
+{
+	{
+		std::lock_guard lock(s_translations_mutex);
+		s_translations.insert_or_assign({std::string(context), std::string(msg)}, std::string(translation));
+	}
+	Host::ClearTranslationCache();
+}
+
+void StubHost::ClearTranslations()
+{
+	{
+		std::lock_guard lock(s_translations_mutex);
+		s_translations.clear();
+	}
+	Host::ClearTranslationCache();
+}
+
 s32 Host::Internal::GetTranslatedStringImpl(
 	const std::string_view context, const std::string_view msg, char* tbuf, size_t tbuf_space)
 {
-	if (msg.size() > tbuf_space)
+	std::lock_guard lock(s_translations_mutex);
+	const auto it = s_translations.find({std::string(context), std::string(msg)});
+	const std::string_view text = (it != s_translations.end()) ? std::string_view(it->second) : msg;
+	if (text.size() > tbuf_space)
 		return -1;
-	else if (msg.empty())
+	else if (text.empty())
 		return 0;
 
-	std::memcpy(tbuf, msg.data(), msg.size());
-	return static_cast<s32>(msg.size());
+	std::memcpy(tbuf, text.data(), text.size());
+	return static_cast<s32>(text.size());
 }
 
 std::string Host::TranslatePluralToString(const char* context, const char* msg, const char* disambiguation, int count)

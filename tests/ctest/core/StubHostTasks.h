@@ -3,16 +3,27 @@
 
 // What the code under test handed the host: the tasks it posted with Host::RunOnCPUThread, the errors it
 // reported with Host::ReportErrorAsync and the shutdowns it asked for with Host::RequestVMShutdown. StubHost.cpp
-// keeps them for a test to look at.
+// keeps them for a test to look at. And what the host gives it: the base settings and the translations.
 
 #pragma once
 
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
+
+class SettingsInterface;
 
 namespace StubHost
 {
+	// The base settings layer, made on the first call. The process can set it only once, so every test shares it
+	// and has to take out what it put in.
+	SettingsInterface& BaseSettings();
+
+	// From now on `msg` in `context` reads as `translation`. Without one a string reads as itself.
+	void SetTranslation(std::string_view context, std::string_view msg, std::string_view translation);
+	void ClearTranslations();
+
 	struct CpuThreadTask
 	{
 		std::function<void()> function;

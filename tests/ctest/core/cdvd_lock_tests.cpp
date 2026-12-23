@@ -16,15 +16,16 @@
 #include "Elfheader.h"
 #include "GameList.h"
 #include "Host.h"
+#include "StubHostTasks.h"
 #include "VMManager.h"
 
 #include "common/ByteSwap.h"
 #include "common/Error.h"
 #include "common/FileSystem.h"
 #include "common/MD5Digest.h"
-#include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
 #include "common/ProgressCallback.h"
+#include "common/SettingsInterface.h"
 
 #include <fmt/format.h>
 #include <gtest/gtest.h>
@@ -240,15 +241,6 @@ namespace
 		ASSERT_EQ(gzclose(gz), Z_OK);
 	}
 
-	MemorySettingsInterface& BaseSettings()
-	{
-		// The process keeps one base layer, and it can be set only once.
-		static MemorySettingsInterface s_base;
-		if (!Host::Internal::GetBaseSettingsLayer())
-			Host::Internal::SetBaseSettingsLayer(&s_base);
-		return s_base;
-	}
-
 	class CdvdLock : public ::testing::Test
 	{
 	protected:
@@ -263,7 +255,7 @@ namespace
 			for (const std::string& dir : {m_games, EmuFolders::Cache, EmuFolders::Settings})
 				ASSERT_TRUE(FileSystem::CreateDirectoryPath(dir.c_str(), true));
 
-			MemorySettingsInterface& base = BaseSettings();
+			SettingsInterface& base = StubHost::BaseSettings();
 			base.SetStringList("GameList", "Paths", {m_games});
 			base.SetStringList("GameList", "RecursivePaths", {});
 			base.SetStringList("GameList", "ExcludedPaths", {});
@@ -280,7 +272,7 @@ namespace
 		{
 			if (m_playing)
 				StopPlaying();
-			BaseSettings().SetStringList("GameList", "Paths", {});
+			StubHost::BaseSettings().SetStringList("GameList", "Paths", {});
 			GameList::Refresh(true);
 			EmuFolders::Cache = m_old_cache;
 			EmuFolders::Settings = m_old_settings;
