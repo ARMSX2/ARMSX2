@@ -48,7 +48,7 @@ internal fun saveGameBios(key: String, fileName: String): Boolean {
     val resolved = ConfigStore.resolveForGame(key)
     return runCatching {
         ConfigStore.save(SettingsScope.Game, key, resolved.copy(system = resolved.system.copy(biosFilename = fileName)))
-    }.isSuccess
+    }.getOrDefault(false)
 }
 
 class BiosManagerViewModel(application: Application) : AndroidViewModel(application) {
@@ -103,17 +103,14 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
     /** Pin [item] as THIS game's BIOS (per-game override in the ConfigStore Game tier),
      *  mirroring the per-game memory card. applyRendererPrefs applies it at the next boot,
      *  so restart the game to take effect. No-op when no game is loaded. */
-    fun assignToGame(item: InstalledBios) {
-        val key = state.value.gameKey ?: return
-        if (!saveGameBios(key, item.file.name)) state.value = state.value.copy(error = "Unable to set a per-game BIOS.")
-        refresh()
-    }
+    fun assignToGame(item: InstalledBios) = setGameBios(item.file.name)
 
     /** Clear this game's per-game BIOS so it falls back to the global selection. */
-    fun clearGameBios() {
+    fun clearGameBios() = setGameBios("")
+
+    private fun setGameBios(fileName: String) {
         val key = state.value.gameKey ?: return
-        saveGameBios(key, "")
-        refresh()
+        refresh(message = if (saveGameBios(key, fileName)) null else "Unable to change this game's BIOS.")
     }
 
     /** Import one file. A console BIOS becomes the BIOS in use; a companion file goes beside the BIOS it
