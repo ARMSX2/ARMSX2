@@ -27,23 +27,6 @@ object PartMath {
 /** One uploaded part, as the server acknowledged it. */
 data class PartRecord(val n: Int, val etag: String)
 
-/**
- * Whether a file that was given up on can be tried again. A file with no kind (a state file from
- * before kinds were recorded) is treated as [TRANSIENT]: Retry gives it another go.
- */
-enum class FailureKind(val wire: String) {
-    /** The cause may have passed: the file was not there (storage unmounted), for one. */
-    TRANSIENT("transient"),
-
-    /** Trying again cannot change it: the server refused the file, or its size changed on disk. */
-    PERMANENT("permanent"),
-    ;
-
-    companion object {
-        fun fromWire(text: String?): FailureKind? = entries.firstOrNull { it.wire == text }
-    }
-}
-
 /** Where one file of a report stands. */
 class FileState(
     val name: String,
@@ -54,9 +37,8 @@ class FileState(
     val parts: MutableList<PartRecord> = mutableListOf(),
     /** True once the server has completed the upload and confirmed its size. */
     var complete: Boolean = false,
-    /** Why this file was given up on, or null. A file with a reason is not sent again until [retryFailures] clears it. */
+    /** Why this file was given up on, or null. It is final: the file is not sent again, under this report or another. */
     var failure: String? = null,
-    var failureKind: FailureKind? = null,
 ) {
     /** The lowest part number not acknowledged yet, or null if every part is. */
     fun nextPart(partSize: Int): Int? {
@@ -73,21 +55,12 @@ class FileState(
     /** True if nothing more will be sent for this file: sent in full, or given up on. */
     val settled: Boolean get() = complete || failure != null
 
-    /** Gives a file that failed for a reason that may have passed another try. Returns true if it changed. */
-    fun retryFailure(): Boolean {
-        if (complete || failure == null || failureKind == FailureKind.PERMANENT) return false
-        failure = null
-        failureKind = null
-        return true
-    }
-
     /** Forgets everything the server was told about this file, so it can go up under a new report. */
     fun resetForNewReport() {
         uploadId = null
         parts.clear()
         complete = false
         failure = null
-        failureKind = null
     }
 }
 
@@ -96,16 +69,11 @@ data class CreatedReport(
     val id: String,
     val code: String,
     val token: String,
-    /** Unix seconds after which the token is no longer good. */
-    val expires: Long,
     val partSize: Int,
 )
 
 /** The phases a report passes through. [wire] is what `state.json` stores. */
 enum class ReportPhase(val wire: String) {
-    /** Evidence collected (a crash), waiting for the user to decide whether to send it. */
-    EVIDENCE("evidence"),
-
     /** Bundle written and hashed; nothing has reached the server. */
     READY("ready"),
 
@@ -162,26 +130,23 @@ class UploadState(
         return files.sumOf { it.bytesDone(partSize) }
     }
 
-    /** Bytes still to send: what is not complete and not given up on for good. */
+    /** Bytes still to send. */
     fun bytesLeft(): Long {
         val partSize = created?.partSize
-        return files.filter { !it.complete && it.failureKind != FailureKind.PERMANENT }
-            .sumOf { if (partSize == null) it.size else it.size - it.bytesDone(partSize) }
+        return leftover().sumOf { if (partSize == null) it.size else it.size - it.bytesDone(partSize) }
     }
 
-    /** The files a new report would carry: not sent, and not refused for good. */
-    fun leftover(): List<FileState> = files.filter { !it.complete && it.failureKind != FailureKind.PERMANENT }
+    /** The files still to send, which is what a new report would carry: not sent, and not given up on. */
+    fun leftover(): List<FileState> = files.filter { !it.settled }
 
     /**
-     * Gets the state ready for another try. Files that failed for a reason that may have passed
-     * become unsettled again. If the server said the link is dead, the report cannot go on: what
-     * arrived stays under the old code, and this state becomes a new report for [leftover] with the
-     * old code remembered in [earlierCodes] and named in the summary. Returns false when there is
-     * nothing left to send either way.
+     * Gets the state ready for another try. If the server said the link is dead, the report cannot go
+     * on: what arrived stays under the old code, and this state becomes a new report for [leftover]
+     * with the old code remembered in [earlierCodes] and named in the summary. Returns false when the
+     * link is dead and there is nothing left to send.
      */
     fun prepareRetry(): Boolean {
         if (phase == ReportPhase.FINISHED) return false
-        for (f in files) f.retryFailure()
         if (tokenDead) {
             val rest = leftover()
             if (rest.isEmpty()) return false
@@ -218,7 +183,7 @@ class UploadState(
                 "created",
                 JSONObject()
                     .put("id", it.id).put("code", it.code).put("token", it.token)
-                    .put("expires", it.expires).put("partSize", it.partSize),
+                    .put("partSize", it.partSize),
             )
         }
         put(
@@ -231,7 +196,6 @@ class UploadState(
                             .put("uploadId", f.uploadId ?: JSONObject.NULL)
                             .put("complete", f.complete)
                             .put("failure", f.failure ?: JSONObject.NULL)
-                            .put("failureKind", f.failureKind?.wire ?: JSONObject.NULL)
                             .put(
                                 "parts",
                                 JSONArray().also { parts ->
@@ -286,7 +250,6 @@ class UploadState(
                     parts = parts,
                     complete = f.optBoolean("complete", false),
                     failure = f.optString("failure", "").takeIf { it.isNotEmpty() && !f.isNull("failure") },
-                    failureKind = f.optString("failureKind", "").takeIf { !f.isNull("failureKind") }?.let(FailureKind::fromWire),
                 )
             }
             val missing = mutableListOf<String>()
@@ -298,7 +261,6 @@ class UploadState(
                     id = it.getString("id"),
                     code = it.getString("code"),
                     token = it.getString("token"),
-                    expires = it.getLong("expires"),
                     partSize = it.getInt("partSize"),
                 )
             }

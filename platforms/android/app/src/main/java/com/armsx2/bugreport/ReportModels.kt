@@ -89,14 +89,6 @@ object ReportFiles {
     val ALL = listOf(
         REPORT, SYSTEM, EMULOG, EMULOG_PREVIOUS, LOGCAT, SETTINGS, JAVA_CRASHES, EXIT_INFO, TOMBSTONE, ANR, GS_DUMP, SAVESTATE,
     )
-
-    private val NAME = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")
-
-    /** The server writes this one itself when a report is finished, so a client may not send it. */
-    private const val RESERVED = "manifest.json"
-
-    /** True for a name the server will accept. */
-    fun isValidName(name: String): Boolean = name != RESERVED && NAME.matches(name)
 }
 
 /** Limits the server enforces, checked before anything is sent. */

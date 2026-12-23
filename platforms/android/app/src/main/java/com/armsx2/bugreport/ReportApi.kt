@@ -192,7 +192,6 @@ class HttpReportApi(private val baseUrl: String = REPORT_SERVER) : ReportApi {
                     id = json.getString("id"),
                     code = json.optString("code").ifEmpty { ReportCode.format(json.getString("id")) },
                     token = json.getString("token"),
-                    expires = json.getLong("expires"),
                     partSize = json.getInt("partSize"),
                 ),
                 uploads,

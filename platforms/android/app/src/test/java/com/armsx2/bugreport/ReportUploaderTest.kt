@@ -28,7 +28,6 @@ class ReportUploaderTest {
         val received = mutableMapOf<String, MutableMap<Int, ByteArray>>()
         var createError: ApiException? = null
         var finishError: ApiException? = null
-        var expires = Long.MAX_VALUE / 2000
         var finishMissing: List<String> = emptyList()
         var storedSizeOverride: Map<String, Long> = emptyMap()
 
@@ -45,7 +44,7 @@ class ReportUploaderTest {
             val uploads = mutableMapOf<String, String>()
             val files = body.getJSONArray("files")
             for (i in 0 until files.length()) uploads[files.getJSONObject(i).getString("name")] = "up-" + files.getJSONObject(i).getString("name")
-            return CreatedResponse(CreatedReport("7KQ4M2PD", "AX-7KQ4-M2PD", "tok", expires, partSize), uploads)
+            return CreatedResponse(CreatedReport("7KQ4M2PD", "AX-7KQ4-M2PD", "tok", partSize), uploads)
         }
 
         override fun putPart(
@@ -222,7 +221,7 @@ class ReportUploaderTest {
         val dir = bundle("a.bin" to "abcdefghij".toByteArray())
         // As the state file would look after part 1 was acknowledged and the process died.
         val s = state(dir)
-        s.created = CreatedReport("7KQ4M2PD", "AX-7KQ4-M2PD", "tok", Long.MAX_VALUE / 2000, partSize)
+        s.created = CreatedReport("7KQ4M2PD", "AX-7KQ4-M2PD", "tok", partSize)
         s.phase = ReportPhase.UPLOADING
         s.files[0].uploadId = "up-a.bin"
         s.files[0].parts += PartRecord(1, "etag-a.bin-1")
@@ -231,19 +230,6 @@ class ReportUploaderTest {
         val outcome = uploader(api).run(dir)
         assertTrue(outcome is ReportUploader.Outcome.Finished)
         assertEquals(listOf("part a.bin 2", "part a.bin 3", "complete a.bin [1, 2, 3]", "finish"), api.calls)
-    }
-
-    @Test
-    fun theDevicesClockIsNotConsultedAboutTheToken() {
-        // The token "expired" at second 500 by the clock the app has (1000); only the server's word counts.
-        val api = FakeApi(partSize)
-        api.expires = 500L
-        val dir = bundle("a.bin" to "abcd".toByteArray())
-
-        val outcome = uploader(api, now = 1_000_000L).run(dir)
-
-        assertTrue(outcome is ReportUploader.Outcome.Finished)
-        assertEquals(listOf("create", "part a.bin 1", "complete a.bin [1]", "finish"), api.calls)
     }
 
     @Test
@@ -305,24 +291,18 @@ class ReportUploaderTest {
     }
 
     @Test
-    fun aTokenThatDiesAtFinishWithAFileStillMissingFailsAndRetryResendsThatFile() {
+    fun aTokenThatDiesAtFinishWithAFileGoneFromTheFolderCountsAsSentWithoutIt() {
         val api = FakeApi(partSize)
         api.finishError = ApiException(401, "bad_token", "The report token is not valid.")
         val dir = bundle("a.bin" to "abcd".toByteArray(), "b.bin" to "wxyz".toByteArray())
-        val hidden = File(dir, "b.bin").readBytes()
         File(dir, "b.bin").delete()
 
         val outcome = uploader(api).run(dir)
-        assertEquals(ReportUploader.Outcome.Failed(UploadReason.TOKEN, "The report token is not valid."), outcome)
 
-        // The storage came back. Retry sends b.bin as a new report.
-        File(dir, "b.bin").writeBytes(hidden)
-        val retried = state(dir)
-        assertTrue(retried.prepareRetry())
-        assertEquals(listOf("b.bin"), retried.files.map { it.name })
-        retried.save(File(dir, ReportUploader.STATE_FILE))
-        api.finishError = null
-        assertTrue(uploader(api).run(dir) is ReportUploader.Outcome.Finished)
+        assertEquals(ReportUploader.Outcome.Finished("AX-7KQ4-M2PD", listOf("b.bin")), outcome)
+        assertEquals(ReportPhase.FINISHED, state(dir).phase)
+        // A new report would have nothing to carry.
+        assertTrue(state(dir).leftover().isEmpty())
     }
 
     @Test
@@ -343,47 +323,6 @@ class ReportUploaderTest {
         assertTrue(outcome is ReportUploader.Outcome.Finished)
         assertEquals(listOf(2_000L, 4_000L, 8_000L), slept)
         assertFalse(state(dir).tokenDead)
-    }
-
-    @Test
-    fun aMissingFileIsRecordedAsTransientAndAChangedOneAsPermanent() {
-        val api = FakeApi(partSize)
-        val dir = bundle("a.bin" to "abcd".toByteArray(), "b.bin" to "wxyz".toByteArray())
-        File(dir, "a.bin").delete()
-        File(dir, "b.bin").appendText("extra")
-        uploader(api).run(dir)
-
-        val saved = state(dir)
-        assertEquals(FailureKind.TRANSIENT, saved.files[0].failureKind)
-        assertEquals(FailureKind.PERMANENT, saved.files[1].failureKind)
-    }
-
-    @Test
-    fun retryGivesTransientFailuresAnotherChanceButNotPermanentOnes() {
-        val dir = bundle("a.bin" to "abcd".toByteArray(), "b.bin" to "wxyz".toByteArray())
-        val saved = state(dir)
-        saved.files[0].failure = "a.bin is not there."
-        saved.files[0].failureKind = FailureKind.TRANSIENT
-        saved.files[1].failure = "The server refused b.bin."
-        saved.files[1].failureKind = FailureKind.PERMANENT
-        saved.phase = ReportPhase.FAILED
-
-        assertTrue(saved.prepareRetry())
-
-        assertNull(saved.files[0].failure)
-        assertNotNull(saved.files[1].failure)
-        assertEquals(listOf("a.bin"), saved.leftover().map { it.name })
-        assertEquals(ReportPhase.READY, saved.phase)
-    }
-
-    @Test
-    fun aFileFromBeforeFailureKindsWereRecordedIsTreatedAsRetryable() {
-        val dir = bundle("a.bin" to "abcd".toByteArray())
-        val old = state(dir)
-        old.files[0].failure = "The upload token was refused."
-        assertNull(old.files[0].failureKind)
-        assertTrue(old.prepareRetry())
-        assertNull(old.files[0].failure)
     }
 
     @Test
