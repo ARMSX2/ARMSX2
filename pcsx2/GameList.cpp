@@ -1481,7 +1481,9 @@ std::string GameList::GetNewCoverImagePathForEntry(const Entry* entry, const cha
 			return existing_filename;
 	}
 
-	std::string cover_filename = fmt::format("{}.{}", use_serial ? entry->serial : entry->title, extension);
+	// A game without a serial, such as an .elf, goes by its title.
+	const bool by_serial = use_serial && !entry->serial.empty();
+	std::string cover_filename = fmt::format("{}.{}", by_serial ? entry->serial : entry->title, extension);
 	Path::SanitizeFileName(&cover_filename);
 	return Path::Combine(EmuFolders::Covers, cover_filename);
 }
