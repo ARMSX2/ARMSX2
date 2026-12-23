@@ -11,6 +11,9 @@
 
 #include "Config.h"
 
+#include "common/FileSystem.h"
+#include "common/HostVFS.h"
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -1143,6 +1146,105 @@ TEST_F(FileCardConversion, RejectsPartialRawPageWithoutReplacingSource)
 	FileMcd_EmuClose();
 	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin").size(), data.size());
 	EXPECT_TRUE(fs::exists(dir.Path() / "card.binx"));
+}
+
+// The card on the file system of the host application, as in RetroArch: its files are streams with no descriptor.
+// Some of its paths are paths of the OS, others only it can open.
+class FileCardOnHostFileSystem : public FileCardConversion
+{
+protected:
+	static inline std::string s_host_only_dir; // what HOST_ONLY stands for
+	static constexpr std::string_view HOST_ONLY = "hostonly:";
+
+	static std::string RealPath(const char* path)
+	{
+		const std::string_view view(path);
+		return view.starts_with(HOST_ONLY) ? s_host_only_dir + std::string(view.substr(HOST_ONLY.size())) : std::string(view);
+	}
+
+	void SetUp() override
+	{
+		FileCardConversion::SetUp();
+		s_host_only_dir = dir.Path().string();
+		HostVFS::Ops ops = {};
+		ops.open = [](const char* path, unsigned mode, unsigned) -> void* {
+			return std::fopen(RealPath(path).c_str(), (mode & 4) ? "r+b" : (mode == 1) ? "rb" : (mode == 2) ? "wb" : "w+b");
+		};
+		ops.close = [](void* file) { return std::fclose(static_cast<std::FILE*>(file)); };
+		ops.size = [](void* file) -> s64 { return FileSystem::FSize64(static_cast<std::FILE*>(file)); };
+		ops.tell = [](void* file) -> s64 { return FileSystem::FTell64(static_cast<std::FILE*>(file)); };
+		ops.seek = [](void* file, s64 offset, int whence) -> s64 {
+			return FileSystem::FSeek64(static_cast<std::FILE*>(file), offset, whence);
+		};
+		ops.read = [](void* file, void* buffer, u64 size) -> s64 { return std::fread(buffer, 1, size, static_cast<std::FILE*>(file)); };
+		ops.write = [](void* file, const void* buffer, u64 size) -> s64 {
+			return std::fwrite(buffer, 1, size, static_cast<std::FILE*>(file));
+		};
+		ops.remove = [](const char* path) { return std::remove(RealPath(path).c_str()); };
+		ops.rename = [](const char* from, const char* to) { return std::rename(RealPath(from).c_str(), RealPath(to).c_str()); };
+		ops.stat = [](const char* path, s32* size) {
+			std::error_code ec;
+			const fs::file_status status = fs::status(RealPath(path), ec);
+			return !fs::exists(status) ? 0 : fs::is_directory(status) ? 3 : 1;
+		};
+		HostVFS::Install(ops);
+	}
+
+	void TearDown() override
+	{
+		FileMcd_EmuClose();
+		HostVFS::Install({});
+		FileCardConversion::TearDown();
+	}
+
+	void SaveAndCloseWritesTheCardBack()
+	{
+		const std::string page(512, 'S');
+		ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512));
+		FileMcd_EmuClose();
+		EXPECT_EQ(ReadHostFile(card), page + std::string(512, '\xff'));
+		EXPECT_FALSE(fs::exists(raw));
+	}
+};
+
+TEST_F(FileCardOnHostFileSystem, RawCardIsLockedWhileItIsPlayedFrom)
+{
+	WriteHostFile(card, std::string(1024, '\xff'));
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	std::FILE* const other = std::fopen(raw.c_str(), "r+b");
+	ASSERT_NE(other, nullptr);
+	EXPECT_NE(flock(fileno(other), LOCK_EX | LOCK_NB), 0);
+	std::fclose(other);
+	SaveAndCloseWritesTheCardBack();
+}
+
+TEST_F(FileCardOnHostFileSystem, RawCardAnotherEmulatorHasOpenIsLeftAlone)
+{
+	const std::string before(1024, '\xff');
+	WriteHostFile(card, before);
+	SaveThenKill('S');
+	const std::string left = ReadHostFile(raw);
+	std::FILE* const other = std::fopen(raw.c_str(), "r+b");
+	ASSERT_NE(other, nullptr);
+	ASSERT_EQ(flock(fileno(other), LOCK_EX | LOCK_NB), 0);
+	FileMcd_EmuOpen();
+	EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+	FileMcd_EmuClose();
+	std::fclose(other);
+	EXPECT_EQ(ReadHostFile(card), before);
+	EXPECT_EQ(ReadHostFile(raw), left);
+}
+
+// It has no lock there, but it is played from and written back like any other.
+TEST_F(FileCardOnHostFileSystem, CardThatOnlyTheHostCanOpenIsWrittenBack)
+{
+	EmuFolders::MemoryCards = std::string(HOST_ONLY);
+	WriteHostFile(card, std::string(1024, '\xff'));
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_TRUE(fs::exists(raw));
+	SaveAndCloseWritesTheCardBack();
 }
 
 TEST(CardMounts, FirstEnabledSlotOwnsTheFile)

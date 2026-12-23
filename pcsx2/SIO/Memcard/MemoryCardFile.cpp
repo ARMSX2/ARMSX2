@@ -214,9 +214,17 @@ static bool ConvertRAWtoNoECC(std::FILE* raw, const char* file_out, s64 expected
 // so the raw card of a session that was killed is not locked.
 static FileSystem::ManagedCFilePtr OpenRawCardFile(const std::string& raw)
 {
-	FileSystem::ManagedCFilePtr file(FileSystem::OpenSharedCFile(raw.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite));
+	FileSystem::ManagedCFilePtr file;
 #ifndef _WIN32
-	// A stream of the host's own file system has no descriptor, and some file systems have no locks.
+	// A stream of a libretro front end's file system has no descriptor to lock, so a file the OS can open is opened
+	// without the front end. One that only the front end can open is played from with no lock.
+	if (HostVFS::IsInstalled())
+		file.reset(std::fopen(raw.c_str(), "r+b"));
+#endif
+	if (!file)
+		file.reset(FileSystem::OpenSharedCFile(raw.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite));
+#ifndef _WIN32
+	// Some file systems have no locks.
 	if (const int fd = file ? fileno(file.get()) : -1; fd >= 0)
 	{
 		// An SMB share says EACCES when another machine has the lock.
