@@ -104,12 +104,7 @@ object CrashEvidence {
             // A launch cut short after the raw log was turned into the .gz leaves only the .gz.
             if (!raw.isFile && done.length() > 0) return@piece
             if (!raw.isFile) throw IOException("the previous run left no emulog.txt")
-            // Written under another name and renamed, so a kill halfway never leaves a short .gz that looks whole.
-            val partial = File(dir, ReportFiles.EMULOG + ".partial")
-            raw.inputStream().use { input ->
-                scrubber.copyText(input, raw.length(), GZIPOutputStream(partial.outputStream().buffered()))
-            }
-            if (!partial.renameTo(done)) throw IOException("could not finish the emulator log")
+            LogBackup.writeScrubbedGz(scrubber, raw, done)
             raw.delete()
         }
         // The log of the run before the crashed one, if there is one. It is taken into the folder now
