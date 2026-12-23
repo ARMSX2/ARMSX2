@@ -167,6 +167,7 @@ object LinuxUi {
                 }
                 waiting = true
             }
+            if (show && visible != true) LinuxInput.readSettings()
             if (show != visible || cover != opaque) {
                 visible = show
                 opaque = cover

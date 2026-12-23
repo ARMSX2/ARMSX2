@@ -36,6 +36,21 @@ object LinuxInput {
         com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
     }
 
+    private var swapConfirm = false
+
+    /** [UI] SwapOKFullscreenUI in PCSX2.ini: "true" makes the right button confirm and the bottom one go back. Big Picture's
+     *  "auto" also looks at the letters on the controller, which the host does not tell, so here "auto" does not swap. */
+    fun readSettings() {
+        val flat = HostBridge.getBaseSettings() ?: return
+        swapConfirm = (0 until flat.size / 3).lastOrNull { flat[it * 3] == "UI" && flat[it * 3 + 1] == "SwapOKFullscreenUI" }?.let { flat[it * 3 + 2] } == "true"
+    }
+
+    private fun swapped(code: Int) = when (code) {
+        KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
+        KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A
+        else -> code
+    }
+
     private fun motion(id: Int, p: Pad): MotionEvent = MotionEvent.joystick(
         id, android.os.SystemClock.uptimeMillis(),
         MotionEvent.AXIS_X.toFloat(), p.axes[0], MotionEvent.AXIS_Y.toFloat(), p.axes[1], MotionEvent.AXIS_Z.toFloat(), p.axes[2], MotionEvent.AXIS_RZ.toFloat(), p.axes[3],
@@ -50,8 +65,9 @@ object LinuxInput {
         LinuxUi.inputArrived()
     }
 
-    fun key(id: Int, source: Int, code: Int, scan: Int, isDown: Boolean, repeat: Int) {
+    fun key(id: Int, source: Int, button: Int, scan: Int, isDown: Boolean, repeat: Int) {
         val activity = MainActivityRuntime.instance ?: return
+        val code = if (swapConfirm) swapped(button) else button
         // The app repeats a held direction only when it comes as an axis, as handhelds send it on Android.
         if (source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD && code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
             if (repeat > 0) return
