@@ -2816,8 +2816,11 @@ open class MainActivityRuntime : ComponentActivity() {
     // multiple turbo buttons (and both players) autofire independently.
     private val turboHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val turboRunnables = HashMap<String, Runnable>()
+    // What each firing owner presses (target, port, from a controller), for toggleTurbo.
+    private val turboTargets = HashMap<String, Triple<Int, Int, Boolean>>()
     private fun cancelTurbo(owner: String) {
         turboRunnables.remove(owner)?.let { turboHandler.removeCallbacks(it) }
+        turboTargets.remove(owner)
     }
     private fun turboMapKey(physicalCode: Int, port: Int) =
         (port.toLong() shl 32) or (physicalCode.toLong() and 0xffffffffL)
@@ -2864,6 +2867,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 }
             }
             turboRunnables[key] = r
+            turboTargets[key] = Triple(target, port, fromController)
             turboHandler.post(r)
         } else {
             cancelTurbo(key)
@@ -4608,6 +4612,30 @@ open class MainActivityRuntime : ComponentActivity() {
         hotkeyToast(if (on) "Pressure modifier ON" else "Pressure modifier OFF")
     }
 
+    /** The TURBO_TOGGLE hotkey: every turbo-flagged button plain, or rapid-fire again. */
+    private fun toggleTurbo() {
+        if (!ControllerMappings.hasTurboTargets()) {
+            hotkeyToast("No turbo buttons. Turn Turbo on for a button in Button Mapping")
+            return
+        }
+        val paused = !ControllerMappings.turboPaused
+        ControllerMappings.turboPaused = paused
+        if (paused) {
+            // A button firing right now is let go here: with its flag off, its release may take a
+            // path that knows nothing of the turbo (a trigger's axis). A key still held presses
+            // again at its next repeat. A tap-to-hold one starts over, so its next tap holds.
+            for (owner in turboRunnables.keys.toList()) {
+                val firing = turboTargets[owner]
+                cancelTurbo(owner)
+                latchHeld.values.removeAll { it == owner }
+                firing?.let { (target, port, fromController) ->
+                    sendKeyAction(KeyEventType.KeyUp, target, port, fromController, owner = owner)
+                }
+            }
+        }
+        hotkeyToast(if (paused) "Turbo OFF" else "Turbo ON")
+    }
+
     /** Re-zero the motion neutral. Routed through [gyroRecenterHook] because the sensor
      *  instance is owned by the touch overlay composable, not the runtime. No-op (with a
      *  toast either way) when no gyro session is live, so the binding never feels dead. */
@@ -6185,6 +6213,7 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.FAST_FORWARD_TOGGLE -> toggleFastForward()
             ControllerMappings.SysHotkey.GYRO_TOGGLE -> toggleGyro()
             ControllerMappings.SysHotkey.PRESSURE_MOD_TOGGLE -> togglePressureModifier()
+            ControllerMappings.SysHotkey.TURBO_TOGGLE -> toggleTurbo()
             // From a stick direction only: a button or trigger has the hold follow it down and up
             // (hotkeyKeyEvent, sendTrigger). A stick direction gives no release here, so it toggles.
             ControllerMappings.SysHotkey.GYRO_HOLD -> toggleGyro()

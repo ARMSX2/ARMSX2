@@ -946,8 +946,18 @@ object ControllerMappings {
         MainActivityRuntime.prefs.getBoolean(turboKey(action, player), false)
     fun setTurboAction(action: Action, player: Int, on: Boolean) {
         MainActivityRuntime.prefs.edit { putBoolean(turboKey(action, player), on) }
+        if (on) turboPaused = false
         invalidateRuntimeCaches()
     }
+
+    /** Set by the TURBO_TOGGLE hotkey: every turbo-flagged button acts as a plain one. The flags
+     *  stay as they are. Lasts until the app closes, so a flag never looks set and dead later on;
+     *  flagging a button clears it too. */
+    @Volatile
+    var turboPaused = false
+
+    /** True when any button of either player is turbo-flagged. */
+    fun hasTurboTargets(): Boolean = runtimeBindings().turboTargets.any { it.isNotEmpty() }
 
     // A latch-flagged button toggles on a TAP instead of following the physical button: press
     // once to hold the PS2 button down, press again to release. The on-screen controls have had
@@ -1092,9 +1102,10 @@ object ControllerMappings {
     /** True for the save half of the per-slot pair. */
     fun isSaveSlotHotkey(h: SysHotkey): Boolean = h.name.startsWith("SAVE_SLOT_")
 
-    /** True when a physical button's PS2 target [targetKeyCode] is turbo-flagged. */
+    /** True when a physical button's PS2 target [targetKeyCode] is turbo-flagged and turbo isn't
+     *  paused by its hotkey. */
     fun isTurboTarget(targetKeyCode: Int, player: Int = 0): Boolean {
-        return targetKeyCode in runtimeBindings().turboTargets[if (player == P2) P2 else P1]
+        return !turboPaused && targetKeyCode in runtimeBindings().turboTargets[if (player == P2) P2 else P1]
     }
 
     // ---- System hotkeys (menu / quick save / quick load) -----------------
@@ -1202,17 +1213,21 @@ object ControllerMappings {
         // Back) would lose unsaved progress. Appended last for the persisted-by-ordinal reason above.
         CLOSE_GAME_NOW("pad.closegamenow.keycode", "Close Game (no confirm)"),
         QUIT_APP_NOW("pad.quitappnow.keycode", "Close Game & Quit (no confirm)"),
+        // Turbo on every button flagged for it, off and on again without opening Button Mapping
+        // (requested by Fusion on Discord). Appended last for the persisted-by-ordinal reason above.
+        TURBO_TOGGLE("pad.turbotoggle.keycode", "Turbo Buttons (toggle)"),
     }
 
     /**
      * The hotkeys in the order the screens list them. The enum's order is persisted (ordinals,
      * append only), so a later addition lands at the end even when it belongs beside an older
-     * one: the Pressure Modifier toggle beside the hold binding, each no-confirm close beside the
-     * close that asks.
+     * one: the Pressure Modifier toggle beside the hold binding, the Turbo toggle after it, each
+     * no-confirm close beside the close that asks.
      */
     val hotkeysInDisplayOrder: List<SysHotkey> by lazy {
         val placed = listOf(
             SysHotkey.PRESSURE_MOD to SysHotkey.PRESSURE_MOD_TOGGLE,
+            SysHotkey.PRESSURE_MOD_TOGGLE to SysHotkey.TURBO_TOGGLE,
             SysHotkey.CLOSE_GAME to SysHotkey.CLOSE_GAME_NOW,
             SysHotkey.QUIT_APP to SysHotkey.QUIT_APP_NOW,
         )
