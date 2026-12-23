@@ -27,6 +27,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     DragonQuest8(::DragonQuestGauges),
     GodOfWar(::GodOfWar1Gauges),
     ResidentEvil4(::ResidentEvilGauges),
+    GodHand(::GodHandGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -44,7 +45,8 @@ internal enum class Field {
     GoldTime, SilverTime, BronzeTime, Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored,
     Healing, Adrenaline, HeroPoints, Progress, Indoors, InFight, Members, Foes, Bank, Night,
     Room, Height, Spell, Keys, Trident, PartnerHealth, PartnerCapacity, Magazine, CaseColumns, CaseRows, RoomsShown, RoomsEntered,
-    RoomsSealed, Destination, Merchants, Dial, Radar, Held, Points,
+    RoomsSealed, Destination, Merchants, Dial, Radar, Held, Level, Tension, TensionCap, TensionNeeded, Unleashed, Orbs,
+    OrbsCap, Points,
 }
 
 /** One sample of a game's own gauges. */
@@ -255,6 +257,28 @@ internal class CaseItem(v: GamePanelFrame, index: Int) {
     /** Whether its left and right were changed before that. */
     val mirrored = bits ushr 27 and 1 != 0
     val inHand = v[Field.Selected] == index
+}
+
+/** One of the [Field.Nearby] marks on the radar of God Hand, which its reader keeps after the moves. */
+internal class HandMark(v: GamePanelFrame, index: Int) {
+    private val bits = v.values[Field.Points.ordinal + AT + index]
+
+    /** How far it is to the right of the player and ahead of him, where 1 is as far as the radar goes. */
+    val right = (bits shr 21) / 1000f
+    val ahead = (bits shl 11 shr 21) / 1000f
+
+    /** How strongly the game draws it, at most [FULL]: less for one much higher up or lower down. */
+    val strength = bits ushr 4 and 63
+
+    /** The game's number for its picture. From [RIM] on it is farther away than the radar goes, and only its direction counts. */
+    val kind = bits and 15
+
+    companion object {
+        const val AT = 21
+        const val STAR = 1
+        const val RIM = 8
+        const val FULL = 63
+    }
 }
 
 /** The emulator's side (platforms/android/app/src/main/cpp/game_panels.cpp). */

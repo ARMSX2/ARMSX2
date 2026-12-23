@@ -38,6 +38,7 @@ namespace GamePanels
 			{"SLUS-21207", 0xF4715852, Game::DragonQuest8, DRAGON_QUEST_8_PANEL},
 			{"SCUS-97399", 0xD6385328, Game::GodOfWar, GOD_OF_WAR_PANEL},
 			{"SLUS-21134", 0x013E349D, Game::ResidentEvil4, RESIDENT_EVIL_4_PANEL},
+			{"SLUS-21503", 0x6FB69282, Game::GodHand, GOD_HAND_PANEL},
 		};
 	} // namespace
 

@@ -103,6 +103,7 @@ add_pcsx2_test(core_test
 	colossus_tests.cpp
 	ratchet_clank_3_tests.cpp
 	resident_evil_4_tests.cpp
+	god_hand_tests.cpp
 	rogue_galaxy_tests.cpp
 	spider_man_3_tests.cpp
 	dragon_quest_8_tests.cpp

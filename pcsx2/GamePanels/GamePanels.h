@@ -41,6 +41,7 @@ namespace GamePanels
 		DragonQuest8,
 		GodOfWar,
 		ResidentEvil4,
+		GodHand,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -148,6 +149,15 @@ namespace GamePanels
 		Dial, // which of the four forms the dial of an armored core's radar has
 		Radar, // whether the machine has a radar; without one there is only the dial
 		Held, // the number of the item in his hand, also of a wrench or a gadget, or 0
+		// God Hand. Progress is through its Level, in thousandths, and Selected the place on the wheel that is up for choice while
+		// the wheel is open, or -1.
+		Level, // from 1; the last of the HAND_LEVELS says DIE instead of a number
+		Tension,
+		TensionCap,
+		TensionNeeded, // to unleash the God Hand
+		Unleashed, // whether it is
+		Orbs, // what moves from the wheel cost
+		OrbsCap,
 		Points,
 	};
 
@@ -280,6 +290,25 @@ namespace GamePanels
 
 	/// How many pixels a square of the case is wide in the pictures of its items.
 	inline constexpr int CASE_SQUARE = 64;
+
+	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that
+	/// follow each other on square, and then one for each of triangle, cross, and back with square, triangle and cross. The
+	/// picture "moves" has their names. From HAND_WHEEL on come the HAND_WHEEL_SIZE places of the wheel, with the number of
+	/// the move in the lowest 8 bits and the orbs it takes above them.
+	inline constexpr u32 HAND_CHAIN = 6;
+	inline constexpr u32 HAND_LISTS = 6;
+	inline constexpr u32 HAND_WHEEL = HAND_CHAIN + HAND_LISTS - 1;
+	inline constexpr u32 HAND_WHEEL_SIZE = 10;
+	inline constexpr u32 HAND_LEVELS = 4;
+	inline constexpr u32 HAND_NAME = 24; // the characters of a name in ASCII, with a 0 after the last
+
+	/// From HAND_MARKS on come the Nearby marks of the radar, a value each: how far it is to the right of him (from bit 21) and
+	/// ahead of him (from bit 10), both signed numbers of 11 bits in thousandths of the radar's radius, how strongly
+	/// the game draws it (from bit 4, at most 63: weaker for one much higher up or lower down than he) and the game's number for
+	/// its picture, or HAND_RIM or HAND_GOAL_RIM for one that is farther away than the radar goes, where only its direction counts.
+	inline constexpr u32 HAND_MARKS = HAND_WHEEL + HAND_WHEEL_SIZE;
+	inline constexpr u32 HAND_MOST_MARKS = POINT_COUNT - HAND_MARKS;
+	inline constexpr u32 HAND_RIM = 8, HAND_GOAL_RIM = 9;
 
 	/// Where an armored core carries a weapon, in the game's own numbers.
 	enum class Mount : s32
