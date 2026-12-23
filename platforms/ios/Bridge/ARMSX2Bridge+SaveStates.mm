@@ -551,7 +551,6 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
     const bool validGame = ARMSX2GetCurrentSaveStateIdentity(&serial, &crc);
     dispatch_async(ARMSX2SaveStateQueue(), ^{
         bool result = false;
-        VMManager::WaitForSaveStateFlush();
         if (validGame && FileSystem::FileExists(path.fileSystemRepresentation)) {
             // No memory card backup here: undoing a load doubled them and pruned older ones away.
             Host::RunOnCPUThread([serial, crc, path, &result]() {
