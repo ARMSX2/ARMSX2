@@ -194,16 +194,16 @@ namespace GamePanels
 			for (u32 i = 0; i < CHARACTERS; i++)
 			{
 				const s16 number = m.Read<s16>(party + 24 + i * 2);
-				if (number < 0 || number >= static_cast<s16>(CHARACTERS) || !(members >> number & 1))
+				if (number < 0 || number >= static_cast<s16>(CHARACTERS) || !((members & ~seen) >> number & 1))
 					continue;
 				const u32 who = number, record = party + 64 + who * 104;
 				const s32 level = m.Read<s16>(record + 16) + 1, experience = m.Read<s32>(record + 24);
 				const s32 health = m.Read<s32>(record + 4), magic = m.Read<s32>(record + 12);
 				Limits most{m.Read<s32>(record), m.Read<s32>(record + 8)};
 				const std::string name = who == HERO ? hero : Name(m, m.Read<s16>(0x461156) + who, false, MEMBER_NAME, hero);
-				if ((seen >> who & 1) || name.empty() || level < 1 || level > LAST_LEVEL || most.health < 1 || most.health > MOST_POINTS ||
-					most.magic < 0 || most.magic > MOST_POINTS || health < 0 || health > MOST_POINTS || magic < 0 ||
-					magic > MOST_POINTS || experience < 0)
+				// The game's own limits.
+				if (level < 1 || level > LAST_LEVEL || most.health < 1 || most.health > MOST_POINTS || most.magic < 0 ||
+					most.magic > MOST_POINTS || health < 0 || health > MOST_POINTS || magic < 0 || magic > MOST_POINTS)
 					return false;
 				seen |= 1 << who;
 				most = WithEquipment(m, party, who, most);
@@ -409,33 +409,37 @@ namespace GamePanels
 			return count <= 256 && index < count ? m.Object(characters + index * 64 + 56) : 0;
 		}
 
-		bool ReadPlace(const Memory& m, bool fighting, Frame& f)
+		/// Where he is and when. What cannot be read of it is left out, and the party shows without.
+		void ReadPlace(const Memory& m, bool fighting, Frame& f)
 		{
+			const float hour = m.Read<float>(0x3f8570);
+			f[Night] = hour < 6 || hour >= 18;
 			// Some areas are loaded within another one. So is the stage of a fight, which is none of the places of the maps.
 			const s32 inner = fighting ? 0 : m.Read<s32>(0x3d2970);
 			const s32 area = inner > 0 ? inner : m.Read<s32>(0x3d296c);
 			const u32 entry = AreaEntry(m, area), character = PlayersCharacter(m);
-			if (!entry || !character)
-				return false;
+			if (!entry)
+				return;
+			if (!fighting)
+				PutText(f, Points + FOES_AT, WithoutNotes(TextAt(m, m.Read(entry + 4), PLACE_NAME)));
+			if (!fighting && !character)
+				return;
 			// A fight has a stage of its own. The game keeps the place where it began.
 			const u32 place = fighting ? 0x40eb10 : character + 384;
 			const float x = m.Read<float>(place), height = m.Read<float>(place + 4), z = m.Read<float>(place + 8);
-			const float turn = m.Read<float>(character + 404), hour = m.Read<float>(0x3f8570);
-			if (!(std::abs(x) < 1e6f && std::abs(height) < 1e6f && std::abs(z) < 1e6f && std::abs(turn) < 100 && hour >= 0 && hour <= 24))
-				return false;
+			const float turn = fighting ? 0 : m.Read<float>(character + 404);
+			if (!(std::abs(x) < 1e6f && std::abs(height) < 1e6f && std::abs(z) < 1e6f && std::abs(turn) < 1e6f))
+				return;
 
 			const std::string name = TextAt(m, m.Read(entry), 8);
 			f[Scene] = MapOf(m, area, entry, name, x, z);
-			f[Night] = hour < 6 || hour >= 18;
 			if (fighting)
-				return true;
+				return;
 			f[Room] = Pack(name);
 			f[East] = std::lround(x * 10);
 			f[North] = std::lround(-z * 10);
 			f[Height] = std::lround(height * 10);
 			f[Facing] = std::lround(180 - turn * 180 / std::numbers::pi_v<float>);
-			PutText(f, Points + FOES_AT, WithoutNotes(TextAt(m, m.Read(entry + 4), PLACE_NAME)));
-			return true;
 		}
 
 		bool ReadDragonQuest8(const Memory& m, Frame& f)
@@ -444,11 +448,11 @@ namespace GamePanels
 			constexpr u32 walking = 1, fight = 5;
 			const u32 doing = m.Read(0x3d2860);
 			const bool fighting = doing == fight;
-			// It clears this while it loads the next area.
+			// It clears this while it loads the next area, and nobody moves then.
 			if (!m.Read<u8>(0x3d2888))
 				return false;
-			// In a fight, whether it is one, and whether the player's team of monsters fights it.
-			if (doing != walking && !(fighting && m.Read(0x461940) == 1 && !m.Read<u8>(0x461948)))
+			// In a fight it notes at the start of a turn whether the player's team of monsters fights instead of the party.
+			if (doing != walking && !(fighting && !m.Read<u8>(0x461948)))
 				return false;
 
 			const u32 party = Party(m);
@@ -456,8 +460,9 @@ namespace GamePanels
 			if (hero.empty() && m.Read<u8>(party))
 				hero = "Hero"; // the player gave him a name with letters that a frame cannot hold
 			const s32 gold = m.Read<s32>(party + 16), bank = m.Read<s32>(party + 2660);
-			if (gold < 0 || gold > 99999999 || bank < 0 || bank > 99999999 || !ReadParty(m, fighting, hero, f) || !ReadPlace(m, fighting, f))
+			if (gold < 0 || gold > 99999999 || bank < 0 || bank > 99999999 || !ReadParty(m, fighting, hero, f))
 				return false;
+			ReadPlace(m, fighting, f);
 			f[Money] = gold;
 			f[Bank] = bank;
 			f[Foes] = fighting ? 0 : -1;

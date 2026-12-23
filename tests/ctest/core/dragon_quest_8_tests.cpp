@@ -9,6 +9,7 @@
 #include "GamePanelTestSupport.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 
@@ -20,7 +21,7 @@ namespace
 
 	// ---- A game made up here ----
 
-	constexpr u32 DOING = 0x3d2860, AREA_READY = 0x3d2888, INNER_AREA = 0x3d2970, FIGHT_ON = 0x461940, MONSTER_TEAM = 0x461948;
+	constexpr u32 DOING = 0x3d2860, AREA_READY = 0x3d2888, INNER_AREA = 0x3d2970, TURNS = 0x461940, MONSTER_TEAM = 0x461948;
 	constexpr u32 SAVED = 0x408e40, PARTY = SAVED + 2544, BAG = PARTY + 672, STORY = SAVED + 1152, DUNGEON_BITS = SAVED + 704;
 	constexpr u32 NAMES = 0x00a7c000, TEXTS = 0x00b00000, AREAS = 0x008fa000, TOWNS = 0x0093a000, DUNGEONS = 0x0093b000, OWNERS = 0x0093c000;
 	constexpr u32 ITEMS = 0x00416800, ITEM_COUNT = 0x004167c0, STEPS = 0x41e8c0;
@@ -162,7 +163,6 @@ namespace
 	{
 		GuestMemory mem = Walking();
 		mem.Put<u32>(DOING, 5);
-		mem.Put<u32>(FIGHT_ON, 1);
 		mem.Put<s32>(0x3d296c, PLAINS);
 		PutPlace(mem, HERO + 384, 30.0f, 0.0f, -70.0f);
 		PutPlace(mem, FIELD_PLACE, 29697.5f, 602.5f, -26666.0f);
@@ -266,7 +266,6 @@ TEST(DragonQuest8, ReadsThePartyWhereItWalks)
 	ExpectRejected<u32>(good, GAME, DOING, 2, "a menu, or the game's map");
 	ExpectRejected<u8>(good, GAME, AREA_READY, 0, "the black screen before the next area");
 	ExpectRejected<u16>(good, GAME, PARTY + 20, 0, "nobody");
-	ExpectRejected<s16>(good, GAME, PARTY + 26, 3, "somebody twice");
 	ExpectRejected<s32>(good, GAME, Record(0), 0, "never any health");
 	ExpectRejected<s32>(good, GAME, Record(0), 1000, "more than the game allows");
 	ExpectRejected<s32>(good, GAME, Record(0) + 4, -1, "less than none");
@@ -275,16 +274,39 @@ TEST(DragonQuest8, ReadsThePartyWhereItWalks)
 	ExpectRejected<s16>(good, GAME, Record(0) + 16, -1, "level 0");
 	ExpectRejected<s32>(good, GAME, PARTY + 16, -5, "debts");
 	ExpectRejected<s32>(good, GAME, PARTY + 2660, 100000000, "too rich");
-	ExpectRejected<u8>(good, GAME, PARTY, 0, "no name");
-	ExpectRejected<u32>(good, GAME, 0x3d383c, 0x02000000, "names outside the memory");
-	ExpectRejected<u16>(good, GAME, 0x3d3840, 399, "no name for Angelo");
-	ExpectRejected<u32>(good, GAME, 0x3d2928, 3, "areas outside the memory");
-	ExpectRejected<s32>(good, GAME, 0x3d296c, 10, "no such area");
-	ExpectRejected<u32>(good, GAME, 0x3f1a70 + 1360, 2, "nobody is played");
-	ExpectRejected<u32>(good, GAME, 0x3f1a70 + 1364 + 2 * 64 + 56, 0x7ffffffc, "a character outside the memory");
-	ExpectRejected(good, GAME, HERO + 384, NOT_A_NUMBER, "nowhere");
-	ExpectRejected(good, GAME, HERO + 404, NOT_A_NUMBER, "faces nowhere");
-	ExpectRejected(good, GAME, HOUR, 25.0f, "no such hour");
+}
+
+TEST(DragonQuest8, ThePartyShowsWithoutWhatIsMissing)
+{
+	const GuestMemory good = Walking();
+	const auto with = [&](auto address, auto value) {
+		GuestMemory mem = good;
+		mem.Put(address, value);
+		const Frame f = mem.Read(GAME);
+		EXPECT_EQ(f[Valid], 1) << std::hex << address;
+		EXPECT_EQ(Member(f, 0).health, 72) << std::hex << address;
+		return f;
+	};
+	EXPECT_EQ(with(PARTY + 26, s16{3})[Members], 2) << "nobody shows twice";
+	EXPECT_EQ(Member(with(PARTY, u8{0}), 1).name, "");
+	EXPECT_EQ(Member(with(0x3d383c, 0x02000000u), 0).name, "") << "names outside the memory";
+	EXPECT_EQ(Member(with(0x3d3840, u16{399}), 0).name, "") << "no name for Angelo";
+
+	for (const auto& [address, value] : {std::pair{0x3d2928u, 3u}, {0x3d296cu, 10u}})
+	{
+		const Frame f = with(address, value);
+		EXPECT_EQ(f[Scene], 0) << "no such area";
+		EXPECT_EQ(PlaceName(f), "");
+	}
+	const u32 nowhere = std::bit_cast<u32>(NOT_A_NUMBER);
+	for (const auto& [address, value] : {std::pair{0x3f1a70u + 1360, 2u}, {0x3f1a70u + 1364 + 2 * 64 + 56, 0x7ffffffcu},
+			 {HERO + 384, nowhere}, {HERO + 404, nowhere}})
+	{
+		const Frame f = with(address, value);
+		EXPECT_EQ(f[Scene], 0) << std::hex << address;
+		EXPECT_EQ(PlaceName(f), "Village");
+	}
+	EXPECT_EQ(with(HOUR, NOT_A_NUMBER)[Night], 0);
 }
 
 TEST(DragonQuest8, AnyNameOfTheHeroWillDo)
@@ -475,8 +497,18 @@ TEST(DragonQuest8, ListsTheEnemiesOfAFightWithoutTheirHealth)
 		PutFighter(mem, 10 + i, 101, 140 + i, 4 + i, 5);
 	EXPECT_EQ(mem.Read(GAME)[Foes], 4) << "as many as there is room for";
 
-	ExpectRejected<u32>(good, GAME, FIGHT_ON, 0, "it has not begun");
 	ExpectRejected<u8>(good, GAME, MONSTER_TEAM, 1, "his monsters fight, not the party");
+}
+
+TEST(DragonQuest8, AFightShowsFromTheFirstTurnToTheLast)
+{
+	GuestMemory mem = Fighting();
+	for (const u32 over : {0, 1, 2, 10000})
+	{
+		mem.Put(TURNS, over);
+		EXPECT_EQ(mem.Read(GAME)[Members], 2) << over;
+		EXPECT_EQ(mem.Read(GAME)[Foes], 2) << over;
+	}
 }
 
 TEST(DragonQuest8, AFightKeepsTheMapOfThePlace)
