@@ -180,8 +180,8 @@ extern void vu0Finish();
 extern void vu1Finish(bool add_cycles);
 extern void vu1ResetRegs();
 extern void vu1ExecMicro(u32 addr);
-// The program that the VU1 thread ran last is over for the EE too. For when the thread is off and VPU_STAT is from a
-// time when it was on.
+// The program that the VU1 thread ran last is over for the EE too, and the EE gets the interrupts that the thread has left
+// for it. For when the thread is off and VPU_STAT is from a time when it was on.
 extern void vu1EndThreadProgram();
 // VPU_STAT came from a save state, which may have been saved with the VU1 thread on or off.
 extern void vu1StateLoaded();

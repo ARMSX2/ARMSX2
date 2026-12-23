@@ -2289,6 +2289,7 @@ namespace
 	constexpr u32 kMaxFloat = 0x7F7FFFFF;
 
 	constexpr u32 kBusy = 0x100; // VPU_STAT: VU1 runs
+	constexpr u32 kTStop = 0x400; // VPU_STAT: VU1 has stopped on a T bit
 
 	constexpr u32 VifBase(u32 v) { return 0x03000000u | v; }
 	constexpr u32 VifMscal(u32 pc) { return 0x14000000u | pc; }
@@ -2430,6 +2431,33 @@ namespace
 		RunEe(100);
 		CHECK_IN_CHILD(Vu1Busy());
 		CHECK_IN_CHILD(Vi(2) == (EmuConfig.Speedhacks.vuThread ? 4 : 3));
+	}
+
+	u32 Vpu1Stat() { return VU0.VI[REG_VPU_STAT].UL & 0xFF00; }
+
+	void ClearEeInterrupts()
+	{
+		psHu32(INTC_STAT) = 0;
+		psHu32(INTC_MASK) = 0;
+		CSRreg._u32 = 0;
+		GSIMR._u32 = 0;
+		GSSIGLBLID.SIGID = 0;
+		GSSIGLBLID.LBLID = 0;
+	}
+
+	// As the VU1 thread does when a program has sent these to the GS.
+	void LeaveGsInterrupts()
+	{
+		alignas(16) u32 signal[4] = {0x1234, 0xFFFFFFFF, GIF_A_D_REG_SIGNAL, 0};
+		alignas(16) u32 finish[4] = {0, 0, GIF_A_D_REG_FINISH, 0};
+		alignas(16) u32 label[4] = {0x5678, 0xFFFFFFFF, GIF_A_D_REG_LABEL, 0};
+		for (u32* const packet : {signal, finish, label})
+			Gif_HandlerAD_MTVU(reinterpret_cast<u8*>(packet));
+	}
+	bool EeHasGsInterrupts()
+	{
+		return CSRreg.SIGNAL && CSRreg.FINISH && GSSIGLBLID.SIGID == 0x1234 && GSSIGLBLID.LBLID == 0x5678 &&
+			(psHu32(INTC_STAT) & (1u << INTC_GS)) != 0;
 	}
 
 	constexpr Vu1 kEveryVu1[] = {Vu1::MicroVu, Vu1::AheadOfTime};
@@ -2706,8 +2734,8 @@ TEST_F(VMSettings, AStateWithVu1BusyAtATStopOfTheThreadLeavesVu1Stopped)
 	}
 }
 
-// A state saved without the thread can hold the end of a program that the thread ran earlier. The program that VU1 is
-// in now is not over: it is run to its end.
+// A state saved without the thread can hold an end or a T stop of a program that the thread ran earlier. The program that
+// VU1 is in now is not over: it is run to its end.
 TEST_F(VMSettings, AStateSavedWithoutTheVu1ThreadIgnoresAnEndOfTheThread)
 {
 	for (const Vu1 compiler : kEveryVu1)
@@ -2721,6 +2749,7 @@ TEST_F(VMSettings, AStateSavedWithoutTheVu1ThreadIgnoresAnEndOfTheThread)
 						PauseGameWithVu1(compiler, false);
 						StartTheFourthRun();
 						vu1Thread.CountVU1End();
+						vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUTBit);
 						const std::string path = EmuFolders::DataRoot + "/state.p2s";
 						CHECK_IN_CHILD(SaveTo(path).empty());
 
@@ -2732,10 +2761,325 @@ TEST_F(VMSettings, AStateSavedWithoutTheVu1ThreadIgnoresAnEndOfTheThread)
 						CHECK_IN_CHILD(Vi(2) == 4);
 						CHECK_IN_CHILD(Vi(3) == 0);
 						CHECK_IN_CHILD(Vi(6) == kTop);
+						CHECK_IN_CHILD((Vpu1Stat() & kTStop) == 0);
 						PassAndDeleteData();
 					},
 					::testing::ExitedWithCode(0), "");
 			}
+		}
+	}
+}
+
+// What VU1's programs sent on the VU1 thread and the EE has not seen: SIGNAL, FINISH and LABEL for the GS and a T stop. A
+// state saved then has it, and the EE gets it after the load with the thread on or off.
+TEST_F(VMSettings, AStateKeepsWhatTheVu1ThreadHasForTheEe)
+{
+	for (const bool loaded_with_thread : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithVu1(Vu1::MicroVu, true);
+				ClearEeInterrupts();
+				StartVu1(kNext);
+				CHECK_IN_CHILD(RunVu1ToItsEnd());
+				LeaveGsInterrupts();
+				vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUTBit);
+				const std::string path = EmuFolders::DataRoot + "/state.p2s";
+				CHECK_IN_CHILD(SaveTo(path).empty());
+
+				SetVu1Thread(loaded_with_thread);
+				CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
+				RunEe(100);
+				CHECK_IN_CHILD(EeHasGsInterrupts());
+				CHECK_IN_CHILD((psHu32(INTC_STAT) & (1u << INTC_VU1)) != 0);
+				CHECK_IN_CHILD(Vpu1Stat() == kTStop);
+				CHECK_IN_CHILD(vu1Thread.mtvuInterrupts.load() == 0);
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// The VU1 thread has run a program and is switched off, or a state of that moment is loaded without it. VU1 stays stopped
+// on a T bit if the stop is that program's own, and VIF1 waits for the EE. The start of the program was the end of an
+// older stop. This holds whether or not the EE has had an event test since the program, and with VU1 busy for the EE or
+// with Instant VU1, which goes off with the thread.
+TEST_F(VMSettings, SwitchingTheVu1ThreadOffKeepsOnlyTheProgramsOwnTStop)
+{
+	for (u32 order = 0; order < 16; order++)
+	{
+		const bool own = order & 1, event_test = order & 2, instant = order & 4, load = order & 8;
+		SCOPED_TRACE(::testing::Message() << "own stop " << own << ", event test " << event_test << ", instant " << instant
+										  << ", load " << load);
+		EXPECT_EXIT(
+			{
+				const auto stop = []() { vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUTBit); };
+				PauseGameWithVu1(Vu1::MicroVu, true);
+				Settings().SetBoolValue("EmuCore/Speedhacks", "vu1Instant", instant);
+				ApplySettings();
+				ClearEeInterrupts();
+				StartVu1(kNext);
+				CHECK_IN_CHILD(RunVu1ToItsEnd());
+				CHECK_IN_CHILD(Vi(7) == 1);
+				if (!own)
+					stop();
+				StartVu1(kCount);
+				CHECK_IN_CHILD(Vi(2) == 1);
+				if (own)
+					stop();
+				if (event_test)
+					RunEe(1);
+				const u32 busy = instant ? 0 : kBusy;
+				if (own)
+					CHECK_IN_CHILD(Vpu1Stat() == (event_test ? kTStop : busy));
+				else // with Instant VU1 the older stop is gone once the EE has seen the program's end
+					CHECK_IN_CHILD(instant || Vpu1Stat() == (kBusy | kTStop));
+				CHECK_IN_CHILD(((cpuRegs.interrupt >> VU_MTVU_BUSY) & 1) == !instant);
+				const std::string path = EmuFolders::DataRoot + "/state.p2s";
+				if (load)
+					CHECK_IN_CHILD(SaveTo(path).empty());
+
+				Settings().SetBoolValue("EmuCore/Speedhacks", "vu1Instant", false);
+				SetVu1Thread(false);
+				if (load)
+					CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
+				CHECK_IN_CHILD(Vpu1Stat() == (own ? kTStop : 0));
+				CHECK_IN_CHILD((psHu32(INTC_STAT) & (1u << INTC_VU1)) != 0);
+				StartVu1(kNext);
+				RunEe(20000);
+				CHECK_IN_CHILD(Vi(7) == (own ? 1 : 2));
+				CHECK_IN_CHILD(Vi(3) == 0);
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+namespace
+{
+	// Writes the internals of a state in one of AetherSX2's formats, with the VU1 thread on. The parts that have not
+	// changed since are written by the emulator's own code from the machine as it is, and so are VU0 and VU1. The rest is
+	// zero but for what WriteAll() sets.
+	class OldStateWriter final : public SaveStateBase
+	{
+	public:
+		static constexpr u32 kPc = 0x00123458, kIopPc = 0x00054320, kT0 = 0xCAFE0001;
+
+		OldStateWriter(std::vector<u8>& out, u32 major)
+			: SaveStateBase(out)
+			, m_old(major == 0x9A2C)
+		{
+		}
+
+		bool IsSaving() const override { return true; }
+		void FreezeMem(void* data, int size) override
+		{
+			m_memory.insert(m_memory.end(), static_cast<u8*>(data), static_cast<u8*>(data) + size);
+		}
+
+		bool WriteAll()
+		{
+			FreezeBios();
+
+			FreezeTag("cpuRegs");
+			std::vector<u32> cpu((m_old ? 984 : 1008) / 4);
+			cpu[8 * 4] = kT0;
+			const size_t cp0 = sizeof(GPRregs) / 4 + 2 * 4;
+			const size_t pc = cp0 + sizeof(CP0regs) / 4 + 2;
+			cpu[pc] = kPc;
+			const size_t cycle = pc + 2 + sizeof(PERFregs) / 4 + 2 * 32;
+			cpu[cycle] = static_cast<u32>(cpuRegs.cycle);
+			Put(cpu);
+			std::vector<u32> iop((m_old ? 796 : 808) / 4);
+			iop[(sizeof(GPRRegs) + sizeof(CP0Regs) + sizeof(CP2Data) + sizeof(CP2Ctrl)) / 4] = kIopPc;
+			Put(iop);
+			Zero(sizeof(fpuRegistersWire) + 48 * 48 + 2 + 2 + 4 + 256);
+			FreezeTag("Cycles");
+			Zero(m_old ? 48 : 24);
+
+			FreezeTag("EE-Subsystems");
+			for (u32 i = 0; i < 4; i++)
+				Put({0, 0, 0, 0, 1, 0, 0}); // the counter's rate
+			Zero(2 * 12 + 2 * 4 + 40);
+			Freeze(gsVideoMode);
+			Freeze(gsIsInterlaced);
+			Zero(4);
+			gsFreeze();
+			FreezeTag("vuMicroRegs");
+			WriteVu(VU0);
+			WriteVu(VU1);
+			Zero(2 * (m_old ? 176 : 160));
+			for (const char* const vif : {"VIF0dma", "VIF1dma"})
+			{
+				FreezeTag(vif);
+				Zero(4 + 144 + 4);
+			}
+			sifFreeze();
+			FreezeTag("IPU");
+			Zero(288 + 48 + 32 + 4 + 4 + 3028 + 32);
+			FreezeTag("IPUdma");
+			Zero(m_old ? 3 : 4);
+			FreezeTag("Gif Unit");
+			bool vu1_thread = true;
+			Freeze(vu1_thread);
+			Zero(4 + 12 + 1);
+			Freeze(gifUnit.lastTranType);
+			for (const u32 path : {GIF_PATH_1, GIF_PATH_2, GIF_PATH_3})
+				gifPathFreeze(path);
+			gifDmaFreeze();
+			sprFreeze();
+			mtvuFreeze();
+
+			FreezeTag("IOP-Subsystems");
+			Zero(256);
+			FreezeTag("iopCounters");
+			for (u32 i = 0; i < 8; i++)
+				Put({0, 0, 0, 0, 0, 1, 0, 0, 0, 0}); // the counter's rate
+			Zero(4 + 4 + 2);
+			FreezeTag(m_old ? "sio" : "sio0");
+			Zero(m_old ? 540 + 2 * 8 * 8 : 32);
+			FreezeTag("sio2");
+			Zero(m_old ? 8640 : 176 + 2 * 4 + 2 * 4 * 8);
+			cdrFreeze();
+			FreezeTag("cdvd");
+			Zero(65764);
+			deci2Freeze();
+			if (!m_old)
+				InputRecordingFreeze();
+			return IsOkay();
+		}
+
+	private:
+		void Zero(size_t size)
+		{
+			std::vector<u8> zero(size);
+			FreezeMem(zero.data(), static_cast<int>(size));
+		}
+		void Put(std::vector<u32> words) { FreezeMem(words.data(), static_cast<int>(words.size() * sizeof(u32))); }
+		void WriteVu(VURegs& vu)
+		{
+			Freeze(vu.ACC);
+			Freeze(vu.VF);
+			Freeze(vu.VI);
+			Freeze(vu.q);
+			if (vu.IsVU1())
+				Freeze(vu.p);
+			Put({static_cast<u32>(vu.cycle)});
+			Freeze(vu.flags);
+			Freeze(vu.code);
+			Freeze(vu.start_pc);
+			Freeze(vu.branch);
+			Freeze(vu.branchpc);
+			Freeze(vu.delaybranchpc);
+			Freeze(vu.takedelaybranch);
+			Freeze(vu.ebit);
+			Freeze(vu.pending_q);
+			Freeze(vu.pending_p);
+			Zero(4);
+			Freeze(vu.micro_macflags);
+			Freeze(vu.micro_clipflags);
+			Freeze(vu.micro_statusflags);
+			Freeze(vu.macflag);
+			Freeze(vu.statusflag);
+			Freeze(vu.clipflag);
+			Zero(4);
+			if (vu.IsVU1())
+			{
+				Freeze(vu.xgkickaddr);
+				Freeze(vu.xgkickdiff);
+				Freeze(vu.xgkicksizeremaining);
+				Zero(4);
+				Freeze(vu.xgkickcyclecount);
+				Freeze(vu.xgkickenable);
+				Freeze(vu.xgkickendpacket);
+			}
+			Freeze(vu.VIBackupCycles);
+			Freeze(vu.VIOldValue);
+			Freeze(vu.VIRegNumber);
+			Zero(4 * 40);
+			Freeze(vu.fmacreadpos);
+			Freeze(vu.fmacwritepos);
+			Freeze(vu.fmaccount);
+			Zero(32 + 28 + 4 * 12);
+			Freeze(vu.ialureadpos);
+			Freeze(vu.ialuwritepos);
+			Freeze(vu.ialucount);
+		}
+
+		const bool m_old;
+	};
+
+	// Saves the machine to `path` as AetherSX2 did, in the format 0x9A2C or 0x9A34. The memories and the GS come from a
+	// state of today.
+	void SaveOldStateTo(const std::string& path, u32 major)
+	{
+		CHECK_IN_CHILD(SaveTo(path).empty());
+		std::vector<u8> internals;
+		CHECK_IN_CHILD(OldStateWriter(internals, major).WriteAll());
+		const u32 version[9] = {major << 16};
+		std::vector<u8> spu2(2172280);
+		constexpr u32 spu2_id = 0x1227521, spu2_version = 0xe;
+		std::memcpy(&spu2[0], &spu2_id, sizeof(spu2_id));
+		std::memcpy(&spu2[0x210004], &spu2_version, sizeof(spu2_version));
+
+		int zip_error = 0;
+		zip_t* const zip = zip_open(path.c_str(), 0, &zip_error);
+		CHECK_IN_CHILD(zip);
+		const auto replace = [zip](const char* name, const void* data, size_t size) {
+			CHECK_IN_CHILD(zip_file_add(zip, name, zip_source_buffer(zip, data, size, 0), ZIP_FL_OVERWRITE) >= 0);
+		};
+		replace("PCSX2 Savestate Version.id", version, sizeof(version));
+		replace("PCSX2 Internal Structures.dat", internals.data(), internals.size());
+		replace("SPU2.bin", spu2.data(), spu2.size());
+		CHECK_IN_CHILD(zip_close(zip) == 0);
+	}
+} // namespace
+
+// A whole state in each of AetherSX2's formats. It loads, VU1 runs nothing after the program that the VU1 thread had
+// finished, and the EE gets the interrupts it had not seen.
+TEST_F(VMSettings, AnAetherSX2StateLoads)
+{
+	for (const u32 major : {0x9A2Cu, 0x9A34u})
+	{
+		for (const bool loaded_with_thread : {false, true})
+		{
+			EXPECT_EXIT(
+				{
+					PauseGameWithVu1(Vu1::MicroVu, true);
+					ClearEeInterrupts();
+					StartTheFourthRun();
+					CHECK_IN_CHILD(Vi(2) == 4);
+					LeaveGsInterrupts();
+					eeMem->Main[0x1000] = 0x5A;
+					const u64 cycle = cpuRegs.cycle;
+					const std::string path = EmuFolders::DataRoot + "/state.p2s";
+					SaveOldStateTo(path, major);
+
+					eeMem->Main[0x1000] = 0;
+					VU1.VI[2].UL = 0;
+					SetVu1Thread(loaded_with_thread);
+					Error error;
+					if (!VMManager::LoadState(path.c_str(), &error))
+						std::fprintf(stderr, "%s\n", error.GetDescription().c_str());
+					CHECK_IN_CHILD(!error.IsValid());
+					CHECK_IN_CHILD(cpuRegs.pc == OldStateWriter::kPc);
+					CHECK_IN_CHILD(cpuRegs.GPR.n.t0.UL[0] == OldStateWriter::kT0);
+					CHECK_IN_CHILD(cpuRegs.cycle == cycle);
+					CHECK_IN_CHILD(psxRegs.pc == OldStateWriter::kIopPc);
+					CHECK_IN_CHILD(eeMem->Main[0x1000] == 0x5A);
+					CHECK_IN_CHILD(!Vu1Busy());
+					RunEe(20000);
+					CHECK_IN_CHILD(EeHasGsInterrupts());
+					CHECK_IN_CHILD(Vpu1Stat() == 0);
+					CHECK_IN_CHILD(Vi(2) == 4);
+					CHECK_IN_CHILD(Vi(3) == 0);
+
+					StartVu1(kCount);
+					CHECK_IN_CHILD(RunVu1ToItsEnd());
+					CHECK_IN_CHILD(Vi(2) == 5);
+					PassAndDeleteData();
+				},
+				::testing::ExitedWithCode(0), "");
 		}
 	}
 }

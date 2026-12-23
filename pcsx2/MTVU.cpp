@@ -89,8 +89,11 @@ bool SaveStateBase::mtvuFreeze()
 		if (m_vu1_thread && !(cpuRegs.interrupt & (1 << VU_MTVU_BUSY)))
 			VU0.VI[REG_VPU_STAT].UL &= ~0x0100;
 
-		// Saved with the thread off, the state may be from inside a program, and an end in gsInterrupts is an older one's.
-		if (m_vu1_thread && (gsInterrupts & VU_Thread::InterruptFlagVUEBit))
+		// Saved with the thread off, the state may be from inside a program, and an end or a T stop in gsInterrupts is an
+		// older one's.
+		if (!m_vu1_thread)
+			gsInterrupts &= ~(VU_Thread::InterruptFlagVUEBit | VU_Thread::InterruptFlagVUTBit);
+		if (gsInterrupts & VU_Thread::InterruptFlagVUEBit)
 			vu1Thread.m_ends_seen = vu1Thread.m_ato_ends.load() - 1;
 		vu1Thread.mtvuInterrupts.store(gsInterrupts & ~VU_Thread::InterruptFlagVUEBit);
 	}

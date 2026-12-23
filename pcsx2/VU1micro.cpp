@@ -108,15 +108,24 @@ void vu1ExecMicro(u32 addr)
 		CpuVU1->Execute(vu1RunCycles);
 }
 
-// VU1 has run its program to the end, and is busy until the event VU_MTVU_BUSY only for the EE (Instant VU1 off). Without
-// the thread, busy means that the program has more to run, and nothing takes in the thread's ends.
+// VU1 has run its program to the end or to a T stop, and is busy until the event VU_MTVU_BUSY only for the EE (Instant VU1
+// off). Without the thread, busy means that the program has more to run, and nothing takes in what the thread has left.
 void vu1EndThreadProgram()
 {
-	vu1Thread.ReadVU1Ends();
+	// An end that the EE has not seen came after a T stop that it has seen, and VU1 is not stopped any more. A T stop that
+	// it has not seen is taken as the last program's.
+	if (vu1Thread.m_ato_ends.load() != vu1Thread.m_ends_seen)
+	{
+		vu1Thread.ReadVU1Ends();
+		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
+	}
+	vu1Thread.Get_MTVUChanges();
 	if (cpuRegs.interrupt & (1 << VU_MTVU_BUSY))
 	{
 		cpuClearInt(VU_MTVU_BUSY);
-		VU0.VI[REG_VPU_STAT].UL &= ~0x0100;
+		// The program's own T stop has ended busy. A stop beside busy is older than the program, and goes with it.
+		if (VU0.VI[REG_VPU_STAT].UL & 0x0100)
+			MTVUInterrupt();
 	}
 }
 
