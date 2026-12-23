@@ -28,9 +28,10 @@
 ///
 /// The scheduler deliberately knows nothing about GS memory; it works on GSTexture identity
 /// and relies on GSDevice::FlushDeferredDraws() being unavoidable, since anything that could
-/// observe a target goes through an entry point that flushes first. Layers that know more -
-/// the texture cache, which can see two GSTextures aliasing the same GS block range - flush
-/// explicitly.
+/// observe a target goes through an entry point that flushes first. Two GSTextures that the
+/// texture cache keeps for the same GS blocks are separate images: what is drawn into one
+/// reaches the other only through a copy, a draw that samples it or a readback and upload, and
+/// each of those flushes.
 class GSPassScheduler
 {
 public:
