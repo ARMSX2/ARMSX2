@@ -190,10 +190,16 @@ namespace Catalog
 		return Set(path, {});
 	}
 
+	// True for the file names the downloader saves the cover of the game `serial` under.
+	static bool IsDownloadName(const std::string& serial, std::string_view name)
+	{
+		return name == serial + ".jpg" || name == serial + ".png" || name == serial + ".webp";
+	}
+
 	CoverOwner CoverRecord::OwnerOf(const std::string& serial, const std::string& path) const
 	{
 		const std::string name(Path::GetFileName(path));
-		if (name != serial + ".jpg" && name != serial + ".png" && name != serial + ".webp")
+		if (!IsDownloadName(serial, name))
 			return CoverOwner::Player;
 
 		std::map<std::string, std::string> files;
@@ -230,7 +236,7 @@ namespace Catalog
 		enum class Attempt
 		{
 			Saved,
-			AlreadyHadCover, ///< Downloaded fine, but a cover appeared meanwhile; the download was dropped.
+			AlreadyHadCover, ///< Downloaded fine, but a cover (with `force`, one of the player's) appeared meanwhile; the download was dropped.
 			Miss, ///< The server has no usable image for this URL.
 			RateLimited,
 			Failed, ///< No usable answer from the server (transport error, 5xx, disk error).
@@ -243,6 +249,7 @@ namespace Catalog
 			Job(Fetcher& fetcher, CoverJobOptions& options)
 				: m_fetcher(fetcher)
 				, m_options(options)
+				, m_record(options.covers_dir)
 			{
 			}
 
@@ -251,11 +258,14 @@ namespace Catalog
 		private:
 			std::time_t Now() const { return m_options.clock ? m_options.clock() : std::time(nullptr); }
 			Attempt TryUrl(const CoverWorkItem& item, const std::string& url, CoverSaved* saved);
+			bool PlayerChoseCover(const std::string& serial) const;
+			bool CopyUnlessDownloaded(const std::string& serial, const std::string& path);
 			void Report(u32 done, const std::string& title);
 			void SaveMissCache();
 
 			Fetcher& m_fetcher;
 			CoverJobOptions& m_options;
+			CoverRecord m_record;
 			CoverJobSummary m_summary;
 			u32 m_total = 0;
 			u32 m_unsaved_misses = 0;
@@ -278,6 +288,42 @@ namespace Catalog
 			if (m_options.miss_cache)
 				m_options.miss_cache->Save();
 			m_unsaved_misses = 0;
+		}
+
+		// True if a cover in the folder under the game's serial is the player's own.
+		bool Job::PlayerChoseCover(const std::string& serial) const
+		{
+			for (const char* extension : {".jpg", ".jpeg", ".png", ".webp"})
+			{
+				const std::string path = Path::Combine(m_options.covers_dir, serial + extension);
+				if (FileSystem::FileExists(path.c_str()) && m_record.OwnerOf(serial, path) == CoverOwner::Player)
+					return true;
+			}
+			return false;
+		}
+
+		// Called before `path` is replaced or deleted. If it is not known to be a download, it may be the
+		// player's only copy, so it is copied to <covers_dir>/replaced. The name there has a hash of the
+		// contents in it, so that no copy takes the place of another. False if there is no copy.
+		bool Job::CopyUnlessDownloaded(const std::string& serial, const std::string& path)
+		{
+			if (!FileSystem::FileExists(path.c_str()) || m_record.OwnerOf(serial, path) == CoverOwner::Downloader)
+				return true;
+
+			const std::optional<std::string> bytes = FileSystem::ReadFileToString(path.c_str());
+			if (!bytes.has_value())
+				return false;
+
+			const std::string name = fmt::format("{}-{}.{}", serial, SHA256Digest::HashHex(*bytes).substr(0, 16), Path::GetExtension(path));
+			const std::string copy = Path::Combine(Path::Combine(m_options.covers_dir, "replaced"), name);
+			Error error;
+			if (!WriteFileAtomic(copy, *bytes, &error))
+			{
+				Console.WarningFmt("Covers: {} stays, it could not be copied to {}: {}", path, copy, error.GetDescription());
+				return false;
+			}
+			Console.WriteLnFmt("Covers: {} is replaced; it may not be a download, so a copy is in {}", path, copy);
+			return true;
 		}
 
 		Attempt Job::TryUrl(const CoverWorkItem& item, const std::string& url, CoverSaved* saved)
@@ -320,19 +366,25 @@ namespace Catalog
 				return Attempt::Miss;
 
 			// It may have turned up while we were downloading.
-			if (!item.force && m_options.has_cover && m_options.has_cover(item))
+			if (item.force ? PlayerChoseCover(item.serial) : (m_options.has_cover && m_options.has_cover(item)))
 				return Attempt::AlreadyHadCover;
 
 			const std::string path = Path::Combine(m_options.covers_dir, item.serial + extension);
+			const bool delete_old = item.force && !item.replace_path.empty() && item.replace_path != path;
+			if (item.force && !CopyUnlessDownloaded(item.serial, path))
+				return Attempt::Failed;
+			if (delete_old && !CopyUnlessDownloaded(item.serial, item.replace_path))
+				return Attempt::Failed;
+
 			Error error;
 			if (!WriteFileAtomic(path, response.body, &error))
 			{
 				Console.WarningFmt("Covers: could not write {}: {}", path, error.GetDescription());
 				return Attempt::Failed;
 			}
-			CoverRecord(m_options.covers_dir).SetDownloaded(path, response.body);
+			m_record.SetDownloaded(path, response.body);
 
-			if (item.force && !item.replace_path.empty() && item.replace_path != path)
+			if (delete_old)
 				FileSystem::DeleteFilePath(item.replace_path.c_str());
 
 			saved->id = item.id;
@@ -350,7 +402,18 @@ namespace Catalog
 				std::unordered_set<std::string> seen;
 				for (CoverWorkItem& item : items)
 				{
-					if (!IsUsableCoverSerial(item.serial) || !seen.insert(item.serial).second)
+					if (!IsUsableCoverSerial(item.serial))
+						continue;
+
+					// The game shows a cover that is not named as a download is. Another copy of the game
+					// may still show the downloaded one, so this one does not count as seen.
+					if (item.force && !item.replace_path.empty() && !IsDownloadName(item.serial, Path::GetFileName(item.replace_path)))
+					{
+						m_summary.kept_own++;
+						continue;
+					}
+
+					if (!seen.insert(item.serial).second)
 						continue;
 					work.push_back(std::move(item));
 				}
@@ -392,6 +455,13 @@ namespace Catalog
 				if (!item.force && m_options.has_cover && m_options.has_cover(item))
 				{
 					m_summary.already_had_cover++;
+					done++;
+					continue;
+				}
+
+				if (item.force && PlayerChoseCover(item.serial))
+				{
+					m_summary.kept_own++;
 					done++;
 					continue;
 				}
@@ -471,7 +541,7 @@ namespace Catalog
 				if (downloaded)
 					m_summary.downloaded++;
 				else if (had_cover)
-					m_summary.already_had_cover++;
+					(item.force ? m_summary.kept_own : m_summary.already_had_cover)++;
 				else if (failed)
 					m_summary.failed++;
 				else if (missed)
@@ -505,8 +575,8 @@ namespace Catalog
 			SaveMissCache();
 			Report(done, std::string());
 
-			Console.WriteLnFmt("Covers: {} saved, {} already had one, {} known missing, {} not found, {} failed ({} requests)",
-				m_summary.downloaded, m_summary.already_had_cover, m_summary.skipped_known_miss, m_summary.missed, m_summary.failed,
+			Console.WriteLnFmt("Covers: {} saved, {} already had one, {} the player's own, {} known missing, {} not found, {} failed ({} requests)",
+				m_summary.downloaded, m_summary.already_had_cover, m_summary.kept_own, m_summary.skipped_known_miss, m_summary.missed, m_summary.failed,
 				m_summary.requests);
 			return m_summary;
 		}

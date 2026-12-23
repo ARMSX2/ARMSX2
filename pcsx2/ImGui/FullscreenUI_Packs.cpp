@@ -348,13 +348,20 @@ namespace
 			switch (finished->end)
 			{
 				case Catalog::CoverJobEnd::Completed:
+				{
+					const std::string kept =
+						finished->kept_own > 0 ? fmt::format(FSUI_FSTR("Your own covers kept: {}"), finished->kept_own) : std::string();
 					if (downloaded > 0)
-						ShowCoverNotice(FSUI_STR("Covers Downloaded"), fmt::format(FSUI_FSTR("New covers: {}"), downloaded), 5.0f);
+						ShowCoverNotice(FSUI_STR("Covers Downloaded"),
+							fmt::format(FSUI_FSTR("New covers: {}"), downloaded) + (kept.empty() ? "" : "\n") + kept, 5.0f);
+					else if (!kept.empty())
+						ShowCoverNotice(FSUI_STR("Covers"), kept, 5.0f);
 					else if (requested)
 						ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("No covers were available to download."), 5.0f);
 					else
 						DismissCoverNotice();
 					break;
+				}
 
 				case Catalog::CoverJobEnd::RateLimited:
 					ShowCoverNotice(FSUI_STR("Covers Paused"),
@@ -477,6 +484,8 @@ namespace
 	// Ask first, since that is a lot of downloading.
 	void OfferCoverRedownload(std::vector<std::string> paths, std::string message)
 	{
+		message += "\n\n";
+		message += FSUI_VSTR("Covers you chose yourself are kept. A cover that may be yours is first copied to the folder 'replaced' inside the covers folder.");
 		OpenConfirmMessageDialog(FSUI_ICONSTR(ICON_FA_IMAGE, "Download Covers Again?"), std::move(message),
 			[paths = std::move(paths)](bool yes) {
 				if (yes)
@@ -746,11 +755,13 @@ TRANSLATE_NOOP("FullscreenUI", "Downloads a cover for each game that has none af
 TRANSLATE_NOOP("FullscreenUI", "Flat scans of the box front, or 3D renders of the case. Applies to covers downloaded from now on.");
 TRANSLATE_NOOP("FullscreenUI", "Which release's cover to download: the disc's own, or the one from another region. Applies to covers downloaded from now on.");
 TRANSLATE_NOOP("FullscreenUI", "Use the cover of another region's release of this game. Without a choice here, the library setting applies.");
+TRANSLATE_NOOP("FullscreenUI", "Your own covers kept: {}");
 TRANSLATE_NOOP("FullscreenUI", "New covers: {}");
 TRANSLATE_NOOP("FullscreenUI", "{} of {}: {}");
 TRANSLATE_NOOP("FullscreenUI", "Off (Default)");
 TRANSLATE_NOOP("FullscreenUI", "RAISR 2x");
 TRANSLATE_NOOP("FullscreenUI", "RAISR 4x");
+TRANSLATE_NOOP("FullscreenUI", "Covers you chose yourself are kept. A cover that may be yours is first copied to the folder 'replaced' inside the covers folder.");
 TRANSLATE_NOOP("FullscreenUI", "Upscale Textures");
 TRANSLATE_NOOP("FullscreenUI", "OK");
 TRANSLATE_NOOP("FullscreenUI", "Which Games Work?");

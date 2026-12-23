@@ -11,6 +11,7 @@
 #include "pcsx2/ImGui/FullscreenUI.h"
 #include "pcsx2/MTGS.h"
 
+#include <QtCore/QStringList>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QProgressBar>
 #include <QtWidgets/QStatusBar>
@@ -199,11 +200,18 @@ void AutoCoversController::showFinished(const Catalog::CoverJobSummary& summary)
 	switch (summary.end)
 	{
 		case Catalog::CoverJobEnd::Completed:
+		{
+			QStringList message;
 			if (summary.downloaded > 0)
-				bar->showMessage(tr("Downloaded %n cover(s).", nullptr, static_cast<int>(summary.downloaded)), 5000);
-			else if (requested)
-				bar->showMessage(tr("No covers were available to download."), 5000);
+				message << tr("Downloaded %n cover(s).", nullptr, static_cast<int>(summary.downloaded));
+			if (summary.kept_own > 0)
+				message << tr("Kept %n cover(s) of your own.", nullptr, static_cast<int>(summary.kept_own));
+			if (message.isEmpty() && requested)
+				message << tr("No covers were available to download.");
+			if (!message.isEmpty())
+				bar->showMessage(message.join(QStringLiteral(" ")), 5000);
 			break;
+		}
 
 		case Catalog::CoverJobEnd::RateLimited:
 			bar->showMessage(tr("The cover server asked us to slow down. Downloads resume later."), 8000);
