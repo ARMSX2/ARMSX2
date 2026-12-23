@@ -622,12 +622,13 @@ public class NativeApp {
 	 *  one settings file on disk for that serial (blank = the running game). */
 	public static native String[] autoTuneDescribe(String serial);
 	/** Puts back what auto-tune changed in the game's settings file and forgets what it learned
-	 *  (applied on the CPU thread when the game is running). Returns null when the game has no
-	 *  file, else {hadRecord "1"/"0"} followed by kind, section, key, value for each key the record
-	 *  named. Kind "restored": put back, the value is what the file holds again (null: the key was
-	 *  deleted). Kind "absent" or "changed": left alone because the key is not in the file or the
-	 *  file holds another value, the value is what auto-tune wrote. The app must do the same to
-	 *  its own copy of the game's settings (AutoTuneStore.applyReset). */
+	 *  (applied on the CPU thread when the game is running). Returns null when the name of the game's
+	 *  file is not known (the game does not run, has no file on disk and is no arcade game), else
+	 *  {hadRecord "1"/"0"} followed by kind, section, key, value for each key the record named. Kind
+	 *  "restored": put back, the value is what the file holds again (null: the key was deleted).
+	 *  Kind "absent" or "changed": left alone because the key is not in the file or the file holds
+	 *  another value, the value is what auto-tune wrote. The app must do the same to its own copy of
+	 *  the game's settings (AutoTuneStore.applyReset). */
 	public static native String[] autoTuneReset(String serial);
 
 	/** Called from native (the CPU thread) after auto-tune moved one setting into the game's

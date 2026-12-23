@@ -7082,8 +7082,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_autoTuneDescribe(JNIEnv* env, jclass, jstri
 }
 
 // Puts back what auto-tune changed in the game's file, forgets what it learned, and (for the running game) applies
-// that on the CPU thread. Null when the game has no file. Otherwise {had_record "1"/"0"}, then four strings for each
-// key the record named, so the app can do the same to its own copy: kind, section, key, value.
+// that on the CPU thread. Null when the name of the game's file is not known: the game does not run and has no file on
+// disk (that of an arcade game is always known). Otherwise {had_record "1"/"0"}, then four strings for each key the
+// record named, so the app can do the same to its own copy: kind, section, key, value.
 //   "restored": put back. The value is the text the file holds again, null where the key was deleted.
 //   "absent":   left alone because the key is not in the file. The value is the text auto-tune wrote. The app's writer
 //               leaves some keys out of the file, so the app decides from its own copy whether the player removed it.
