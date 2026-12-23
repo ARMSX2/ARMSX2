@@ -8,6 +8,7 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -775,28 +776,28 @@ namespace
 		std::vector<Gauge> words;
 	};
 
+	constexpr u32 STARS = 0x66bc8c, STAR_COUNT = 0x66bc88, RADAR = 0x66bca8, TRIP = 0x66bbb4; // of San Andreas
+	constexpr u32 Later(Game game) { return game == Game::SanAndreas3 ? 0x780 : 0; }
+
 	/// Each city on foot. The words have something else around the bits that count.
 	std::vector<City> CitiesInPlay()
 	{
-		const auto fading = [](u32 health, u32 money, u32 wanted, u32 clock) {
-			return std::vector<Gauge>{{Item::Health, health, ~0u, 5, 0}, {Item::Money, money, ~0u, 5, 0}, {Item::Wanted, wanted, ~0u, 5, 0},
-				{Item::Clock, clock, ~0u, 1, 0}};
-		};
-		const auto san_andreas = [&](u32 by, u32 text) {
-			std::vector<Gauge> words = fading(0x66bc6c + by, 0x66bc7c + by, 0x66bc8c + by, 0x66bca0 + by);
-			words.push_back({Item::Map, 0x66bca8 + by, 0xff, 0, 2});
-			for (const u32 at : {0u, 8u, 16u})
-				words.push_back({Item::Ammunition, text + at, 0xff, '%', 0});
-			return words;
+		const auto san_andreas = [](u32 by) {
+			return std::vector<Gauge>{{Item::Health, 0x663bd0 + by, ~0u, 0x428fbbbc, 0x447a0000}, {Item::Health, 0x663bd8 + by, ~0u, 0x42333334, 0x447a0000},
+				{Item::Money, 0x666d50 + by, 0xff, '$', 0}, {Item::Money, 0x666d58 + by, 0xff, '-', 0}, {Item::Ammunition, 0x666d38 + by, 0xff, '%', 0},
+				{Item::Ammunition, 0x666d40 + by, 0xff, '%', 0}, {Item::Ammunition, 0x666d48 + by, 0xff, '%', 0}, {Item::Clock, 0x66bca0 + by, ~0u, 1, 0},
+				{Item::Wanted, STAR_COUNT + by, 0x80000000, 0, 0x80000000}, {Item::Wanted, STARS + by, ~0u, 5, 2}, {Item::Map, RADAR + by, 0xff, 0, 2}};
 		};
 		std::vector<City> cities = {{Game::LibertyCity, {}, {{Item::Money, 0x4146f0, 0xff, '$', 0}, {Item::Clock, 0x3fda58, 0xff, '%', 0},
 			{Item::Health, 0x2d00b8, ~0u, 0x50200009, 0x1000007b}, {Item::Health, 0x2d0330, ~0u, 0x45010073, 0x10000073},
 			{Item::Wanted, 0x2d0550, ~0u, 0x2402005d, 0x10000045}, {Item::Map, 0x2d1850, ~0u, 0x14a30006, 0x10000037}}},
-			{Game::ViceCity, ViceCityOnFoot(), fading(0x4bae60, 0x4bae70, 0x4bae80, 0x4bae94)},
-			{Game::SanAndreas, SanAndreasArmed(), san_andreas(0, 0x666d38)}, {Game::SanAndreas3, {}, san_andreas(0x780, 0x6674b8)},
-			{Game::LibertyStories, {}, fading(0x3da038, 0x3da03c, 0x3da040, 0x3da078)}};
-		cities[1].words.push_back({Item::Map, 0x4bae98, 0xff, 0, 2});
-		cities[4].words.push_back({Item::Map, 0x3d9e08, ~0u, 0, 2});
+			{Game::ViceCity, ViceCityOnFoot(), {{Item::Money, 0x4b78b0, 0xff, '$', 0}, {Item::Clock, 0x4bae94, ~0u, 1, 0},
+				{Item::Health, 0x2d9ddc, ~0u, 0x1040010e, 0x1000010e}, {Item::Wanted, 0x2da24c, ~0u, 0x106000a6, 0x100000a6},
+				{Item::Map, 0x2dbb5c, ~0u, 0x1460006a, 0x1000006a}}},
+			{Game::SanAndreas, SanAndreasArmed(), san_andreas(0)}, {Game::SanAndreas3, {}, san_andreas(0x780)},
+			{Game::LibertyStories, {}, {{Item::Money, 0x3d66c8, 0xff, '$', 0}, {Item::Clock, 0x3da078, ~0u, 1, 0},
+				{Item::Health, 0x2407f0, ~0u, 0x104000a2, 0x100000a2}, {Item::Wanted, 0x240aa4, ~0u, 0x10400040, 0x10000040},
+				{Item::Map, 0x241e1c, ~0u, 0x1440005a, 0x1000005a}}}};
 
 		GuestMemory& liberty_city = cities[0].mem;
 		liberty_city.Put<u32>(0x510380, PLAYER);
@@ -852,96 +853,9 @@ TEST(GamePanels, EachGaugeOfACityLeavesTheScreenByItself)
 	}
 }
 
-TEST(GamePanels, AGaugeOfACityThatComesBackIsTakenOffAgain)
+TEST(GamePanels, ACitysGaugesComeBackWithoutAPlayerToo)
 {
-	for (const City& city : CitiesInPlay())
-	{
-		for (const Gauge& word : city.words)
-		{
-			if (word.in_play != 5)
-				continue;
-			// The game lets a gauge come back when its number changes, and takes it away while it has no use for it.
-			GuestMemory mem = city.mem;
-			OwnDisplay display;
-			for (const u32 step : {1u, 2u, 3u, 4u, 5u})
-			{
-				mem.Put(word.address, step);
-				EXPECT_TRUE(display.Update(city.game, mem.Bytes(), Bit(word.item), false));
-				EXPECT_EQ(mem.Bytes(), Without(city, Bit(word.item))) << step;
-			}
-			EXPECT_TRUE(display.Update(city.game, mem.Bytes(), 0, false));
-			EXPECT_EQ(mem.Bytes(), Without(city, 0));
-
-			mem.Put(word.address, 0);
-			EXPECT_FALSE(display.Update(city.game, mem.Bytes(), Bit(word.item), false));
-			EXPECT_FALSE(display.Update(city.game, mem.Bytes(), 0, false)) << "gone by the game's own will";
-		}
-	}
-}
-
-TEST(GamePanels, AScriptThatWantsNoRadarIsLeftAlone)
-{
-	for (const City& city : CitiesInPlay())
-	{
-		if (city.game == Game::LibertyCity)
-			continue; // it lets the map blink, and that is all
-		const Gauge map = city.words[4];
-		SCOPED_TRACE(static_cast<int>(city.game));
-		GuestMemory mem = city.mem;
-		OwnDisplay display;
-		mem.Put<u8>(map.address, 1);
-		const std::vector<u8> before = mem.Bytes();
-		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
-		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), 0, false));
-		EXPECT_EQ(mem.Bytes(), before);
-
-		// Also when the radar was off already. Once the script has it back, it goes again.
-		mem = city.mem;
-		EXPECT_TRUE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
-		mem.Put<u8>(map.address, 1);
-		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
-		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), 0, false));
-		mem.Put<u8>(map.address, 0);
-		EXPECT_TRUE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
-
-		// 2 is never the game's own, so it does not matter who remembers it.
-		EXPECT_TRUE(OwnDisplay().Update(city.game, mem.Bytes(), 0, false));
-		EXPECT_EQ(mem.Bytes(), Without(city, 0));
-	}
-}
-
-TEST(GamePanels, ACitysDisplayIsLeftAloneWhenItLooksDifferent)
-{
-	for (const City& city : CitiesInPlay())
-	{
-		SCOPED_TRACE(static_cast<int>(city.game));
-		const auto expect_untouched = [&](GuestMemory mem) {
-			const std::vector<u8> before = mem.Bytes();
-			EXPECT_FALSE(OwnDisplay().Update(city.game, mem.Bytes(), ~Bit(Item::Other), false));
-			EXPECT_EQ(mem.Bytes(), before);
-		};
-		for (const Gauge& word : city.words)
-		{
-			SCOPED_TRACE(testing::Message() << std::hex << word.address);
-			GuestMemory mem = city.mem;
-			mem.Put<u8>(word.address, static_cast<u8>(word.in_play ^ 0x10));
-			expect_untouched(mem);
-			if (word.bits != ~0u)
-				continue;
-			mem.Put<u32>(word.address, word.in_play ^ 0x01000000);
-			expect_untouched(mem);
-		}
-		if (city.game == Game::LibertyCity)
-			continue; // it goes by the program alone
-		GuestMemory mem = city.mem;
-		mem.Put<u32>(city.game == Game::SanAndreas || city.game == Game::SanAndreas3 ? PLAYER : PLAYER + 0x40, 0x12345678);
-		mem.Put<u32>(PLAYER + 0x5c, 0x12345678);
-		expect_untouched(mem);
-	}
-}
-
-TEST(GamePanels, ACityWithoutAPlayerForAMoment)
-{
+	constexpr u32 all = ~Bit(Item::Other);
 	for (const City& city : CitiesInPlay())
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
@@ -951,26 +865,128 @@ TEST(GamePanels, ACityWithoutAPlayerForAMoment)
 			return memory;
 		};
 		GuestMemory mem = city.mem;
-		OwnDisplay display;
 		mem.Bytes() = without_player(mem.Bytes());
-		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), ~Bit(Item::Other), false)) << "there are no gauges";
+		OwnDisplay display;
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), all, false)) << "there are no gauges";
 
+		// A state can be saved while there is none.
 		mem = city.mem;
-		display.Update(city.game, mem.Bytes(), ~Bit(Item::Other), false);
-		const std::vector<u8> hidden = mem.Bytes();
-		mem.Bytes() = without_player(hidden);
-		if (city.game == Game::LibertyCity)
-		{
-			// The program is as it was in a state that is saved now.
-			EXPECT_TRUE(display.Update(city.game, mem.Bytes(), 0, false));
-			EXPECT_EQ(mem.Bytes(), without_player(city.mem.Bytes()));
-			continue;
-		}
-		// The others have words that the game sets to 0 as well when there is nothing to show. They come back with the player.
-		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), 0, false));
-		mem.Bytes() = hidden;
+		display.Update(city.game, mem.Bytes(), all, false);
+		mem.Bytes() = without_player(mem.Bytes());
 		EXPECT_TRUE(display.Update(city.game, mem.Bytes(), 0, false));
-		EXPECT_EQ(mem.Bytes(), city.mem.Bytes());
+		EXPECT_EQ(mem.Bytes(), without_player(city.mem.Bytes()));
+	}
+}
+
+TEST(GamePanels, ACitysClockIsTheGamesUntilItIsSetUp)
+{
+	for (const City& city : CitiesInPlay())
+	{
+		if (city.game == Game::LibertyCity)
+			continue; // there it is a text
+		SCOPED_TRACE(static_cast<int>(city.game));
+		const u32 clock = std::ranges::find(city.words, Item::Clock, &Gauge::item)->address;
+		GuestMemory mem = city.mem;
+		mem.Put<u32>(clock, 0);
+		OwnDisplay display;
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), Bit(Item::Clock), false));
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), 0, false));
+	}
+}
+
+TEST(GamePanels, ACitysDisplayIsLeftAloneWhenItLooksDifferent)
+{
+	for (const City& city : CitiesInPlay())
+	{
+		SCOPED_TRACE(static_cast<int>(city.game));
+		for (const Gauge& word : city.words)
+		{
+			if (word.address == STAR_COUNT + Later(city.game))
+				continue; // any number can be there
+			for (const u32 bit : {0x10u, 0x01000000u})
+			{
+				if (!(word.bits & bit))
+					continue;
+				GuestMemory mem = city.mem;
+				mem.Put<u32>(word.address, word.in_play ^ bit);
+				const std::vector<u8> before = mem.Bytes();
+				EXPECT_FALSE(OwnDisplay().Update(city.game, mem.Bytes(), ~Bit(Item::Other), false)) << std::hex << word.address;
+				EXPECT_EQ(mem.Bytes(), before);
+			}
+		}
+	}
+}
+
+TEST(GamePanels, SanAndreasFadesItsStars)
+{
+	const std::vector<City> cities = CitiesInPlay();
+	for (const City& city : {cities[2], cities[3]})
+	{
+		SCOPED_TRACE(static_cast<int>(city.game));
+		const u32 state = STARS + Later(city.game), count = STAR_COUNT + Later(city.game);
+		constexpr u32 all = ~Bit(Item::Other);
+		for (const u32 step : {1u, 2u, 3u, 4u, 5u})
+		{
+			// The count goes on while they are away.
+			GuestMemory mem = city.mem, expected = city.mem;
+			mem.Put(state, step);
+			OwnDisplay display;
+			EXPECT_TRUE(display.Update(city.game, mem.Bytes(), Bit(Item::Wanted), false));
+			expected.Put<u32>(state, 2);
+			expected.Put<u32>(count, 0xa5642d25);
+			EXPECT_EQ(mem.Bytes(), expected.Bytes()) << step;
+			mem.Put<u32>(count, 0xa5642e00);
+			EXPECT_FALSE(display.Update(city.game, mem.Bytes(), Bit(Item::Wanted), false));
+
+			// The state is as it is only with stars that go away here, which the count says, also in one that was loaded.
+			EXPECT_TRUE(OwnDisplay().Update(city.game, mem.Bytes(), 0, false));
+			expected.Put<u32>(state, 5);
+			expected.Put<u32>(count, 0x25642e00);
+			EXPECT_EQ(mem.Bytes(), expected.Bytes()) << step;
+		}
+		// The game's own fade is not taken for the panel's.
+		GuestMemory mem = city.mem;
+		mem.Put<u32>(state, 2);
+		EXPECT_FALSE(OwnDisplay().Update(city.game, mem.Bytes(), 0, false));
+
+		// Without a display there is nothing to take away, and the count alone is put back.
+		mem.Put<u32>(state, 0);
+		GuestMemory expected = mem;
+		EXPECT_FALSE(OwnDisplay().Update(city.game, mem.Bytes(), Bit(Item::Wanted), false));
+		mem.Put<u32>(count, 0xa5642d25);
+		EXPECT_TRUE(OwnDisplay().Update(city.game, mem.Bytes(), Bit(Item::Wanted), false));
+		EXPECT_EQ(mem.Bytes(), expected.Bytes());
+
+		mem.Put<u32>(state, 6);
+		EXPECT_FALSE(OwnDisplay().Update(city.game, mem.Bytes(), all, false)) << "a state that there is not";
+	}
+}
+
+TEST(GamePanels, AScriptThatWantsNoRadarIsLeftAlone)
+{
+	const std::vector<City> cities = CitiesInPlay();
+	for (const City& city : {cities[2], cities[3]})
+	{
+		SCOPED_TRACE(static_cast<int>(city.game));
+		const u32 radar = RADAR + Later(city.game);
+		GuestMemory mem = city.mem;
+		OwnDisplay display;
+		mem.Put<u8>(radar, 1);
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), 0, false));
+
+		// Also when the radar was off already. Once the script has it back, it goes again.
+		mem = city.mem;
+		EXPECT_TRUE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
+		mem.Put<u8>(radar, 1);
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), 0, false));
+		mem.Put<u8>(radar, 0);
+		EXPECT_TRUE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
+
+		// 2 is never the game's own, so it does not matter who remembers it.
+		EXPECT_TRUE(OwnDisplay().Update(city.game, mem.Bytes(), 0, false));
+		EXPECT_EQ(mem.Bytes(), Without(city, 0));
 	}
 }
 
@@ -980,40 +996,26 @@ TEST(GamePanels, SanAndreasKeepsWhatGoesWithSomethingThatThePanelDoesNotHave)
 	for (const City& city : {cities[2], cities[3]})
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
-		const u32 button = city.game == Game::SanAndreas ? 0x700b48 : 0x7016c8, trip = city.game == Game::SanAndreas ? 0x66bbb4 : 0x66c334;
+		const u32 button = city.game == Game::SanAndreas ? 0x700b48 : 0x7016c8;
 		constexpr u32 all = ~Bit(Item::Other);
 		const auto expect_kept = [&](const GuestMemory& changed, u32 items, const char* what) {
 			SCOPED_TRACE(what);
 			const City now = {city.game, changed, city.words};
 			GuestMemory mem = changed;
-			OwnDisplay display;
-			EXPECT_TRUE(display.Update(city.game, mem.Bytes(), all, false));
+			EXPECT_TRUE(OwnDisplay().Update(city.game, mem.Bytes(), all, false));
 			EXPECT_EQ(mem.Bytes(), Without(now, all & ~items));
 		};
 
 		GuestMemory mem = city.mem;
-		mem.Put<u32>(PLAYER + 0x40, 0xffffffff & ~0x100);
-		expect_kept(mem, 0, "on land");
-		mem.Put<u32>(PLAYER + 0x40, 0x100);
-		expect_kept(mem, Bit(Item::Health), "swimming, with the air that is left");
-
-		mem = city.mem;
-		mem.Put<u32>(PLAYER + 0x5cc, CAR);
-		mem.Put<u32>(CAR + 0x40, 0x100);
-		mem.Put<u8>(CAR + 0x433, 0x40);
-		expect_kept(mem, 0, "beside a car in the water");
+		mem.Put<u8>(PLAYER + 0x4a5, 0xfe);
+		expect_kept(mem, 0, "on foot");
 		mem.Put<u8>(PLAYER + 0x4a5, 1);
-		expect_kept(mem, Bit(Item::Health) | Bit(Item::Ammunition), "in it");
-		mem.Put<u32>(CAR + 0x40, ~0x100u);
-		expect_kept(mem, Bit(Item::Ammunition), "in one that is not in the water");
-		mem.Put<u32>(CAR + 0x40, 0x100);
-		mem.Put<u8>(CAR + 0x433, 0xbf);
-		expect_kept(mem, Bit(Item::Ammunition), "in one that keeps the water out");
+		expect_kept(mem, Bit(Item::Ammunition), "aboard, where the panel has no rounds");
 
 		for (const u32 state : {0u, 1u, 2u, 3u, 4u, 5u})
 		{
 			mem = city.mem;
-			mem.Put(trip, state);
+			mem.Put(TRIP + Later(city.game), state);
 			expect_kept(mem, state == 1 || state == 4 ? Bit(Item::Map) : 0, "a trip that can be skipped");
 		}
 		mem = city.mem;

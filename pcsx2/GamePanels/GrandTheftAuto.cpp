@@ -6,6 +6,7 @@
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -331,17 +332,10 @@ namespace GamePanels
 			f[Nearby] = used;
 		}
 
-		/// The player object, or 0 when there is none.
-		u32 FindPlayer(const City& c, const Memory& m)
-		{
-			const u32 p = m.Object(c.player);
-			return p && m.Read(p + c.table_offset) == c.table ? p : 0;
-		}
-
 		bool ReadCity(const City& c, const Radar& r, const Memory& m, Frame& f)
 		{
-			const u32 p = FindPlayer(c, m);
-			if (!p)
+			const u32 p = m.Object(c.player);
+			if (!p || m.Read(p + c.table_offset) != c.table)
 				return false;
 
 			f[Hour] = m.Read<u8>(c.clock);
@@ -430,19 +424,13 @@ namespace GamePanels
 			return ReadCity(CITY, RADAR, m, f);
 		}
 
-		/// What the games after the first draw their own gauges by.
-		struct Display
-		{
-			u32 health, money, wanted; // 5 while the gauge is there, 1 to 4 while it comes and goes, 0 without it
-			u32 clock; // 1 or 0
-			u32 map, map_bits; // 0 with the radar, 1 when a script wants none, and any other number is none as well
-			std::span<const Switch> fixed = {};
-			u32 stats_button = 0, trip = 0; // San Andreas: L1 of the first controller, and the offer to skip a trip
-		};
-
-		// In the first game one function draws them all. A text that only one of them is written with writes nothing without its
-		// first letter. The others are instructions that all ways to an item pass: in its place, a jump to what comes after the
-		// item. The game takes three of these jumps itself at times.
+		// The words that keep the gauges on the screens of these games. Most are part of the program, and nobody else writes them.
+		// - A height or a place far away takes a gauge off the screen.
+		// - A text that only one gauge is written with writes nothing without its first letter.
+		// - In front of a gauge there is an instruction that all ways to it pass, with a jump to what comes after the gauge. The
+		//   game takes nearly all of these jumps itself at times, and with another instruction it always does.
+		// The games also have a state for some of the gauges. It does not do: when a number changes, the game brings the gauge
+		// back and draws it at once.
 		constexpr Switch LIBERTY_CITY_SWITCHES[] = {
 			{Bit(Item::Money), 0x4146f0, 0xff, 0, '$'},
 			{Bit(Item::Clock), 0x3fda58, 0xff, 0, '%'},
@@ -451,72 +439,96 @@ namespace GamePanels
 			{Bit(Item::Wanted), 0x2d0550, ~0u, 0x10000045, 0x2402005d},
 			{Bit(Item::Map), 0x2d1850, ~0u, 0x10000037, 0x14a30006},
 		};
-		// The three texts that San Andreas writes the rounds with, by their first letters.
-		constexpr Switch SAN_ANDREAS_SWITCHES[] = {{Bit(Item::Ammunition), 0x666d38, 0xff, 0, '%'},
-			{Bit(Item::Ammunition), 0x666d40, 0xff, 0, '%'}, {Bit(Item::Ammunition), 0x666d48, 0xff, 0, '%'}};
-		constexpr Switch SAN_ANDREAS_3_SWITCHES[] = {{Bit(Item::Ammunition), 0x6674b8, 0xff, 0, '%'},
-			{Bit(Item::Ammunition), 0x6674c0, 0xff, 0, '%'}, {Bit(Item::Ammunition), 0x6674c8, 0xff, 0, '%'}};
+		constexpr Switch VICE_CITY_SWITCHES[] = {
+			{Bit(Item::Money), 0x4b78b0, 0xff, 0, '$'},
+			{Bit(Item::Health), 0x2d9ddc, ~0u, 0x1000010e, 0x1040010e}, // with the armour
+			{Bit(Item::Wanted), 0x2da24c, ~0u, 0x100000a6, 0x106000a6},
+			{Bit(Item::Map), 0x2dbb5c, ~0u, 0x1000006a, 0x1460006a},
+		};
+		constexpr Switch LIBERTY_STORIES_SWITCHES[] = {
+			{Bit(Item::Money), 0x3d66c8, 0xff, 0, '$'},
+			{Bit(Item::Health), 0x2407f0, ~0u, 0x100000a2, 0x104000a2}, // with the armour
+			{Bit(Item::Wanted), 0x240aa4, ~0u, 0x10000040, 0x10400040},
+			{Bit(Item::Map), 0x241e1c, ~0u, 0x1000005a, 0x1440005a},
+		};
 
-		constexpr Display VICE_CITY_DISPLAY = {0x4bae60, 0x4bae70, 0x4bae80, 0x4bae94, 0x4bae98, 0xff};
-		constexpr Display SAN_ANDREAS_DISPLAY = {0x66bc6c, 0x66bc7c, 0x66bc8c, 0x66bca0, 0x66bca8, 0xff,
-			SAN_ANDREAS_SWITCHES, 0x700b48, 0x66bbb4};
-		constexpr Display SAN_ANDREAS_3_DISPLAY = {0x66c3ec, 0x66c3fc, 0x66c40c, 0x66c420, 0x66c428, 0xff,
-			SAN_ANDREAS_3_SWITCHES, 0x7016c8, 0x66c334};
-		constexpr Display LIBERTY_STORIES_DISPLAY = {0x3da038, 0x3da03c, 0x3da040, 0x3da078, 0x3d9e08, ~0u};
+		/// San Andreas has its data at the same distance from each other in both revisions.
+		constexpr std::array<Switch, 7> SanAndreasSwitches(u32 by)
+		{
+			constexpr u32 far_away = 0x447a0000; // 1000, on a screen that is 448 high
+			return {{{Bit(Item::Health), 0x663bd0 + by, ~0u, far_away, 0x428fbbbc}, {Bit(Item::Health), 0x663bd8 + by, ~0u, far_away, 0x42333334},
+				{Bit(Item::Money), 0x666d50 + by, 0xff, 0, '$'}, {Bit(Item::Money), 0x666d58 + by, 0xff, 0, '-'}, // below 0
+				{Bit(Item::Ammunition), 0x666d38 + by, 0xff, 0, '%'}, {Bit(Item::Ammunition), 0x666d40 + by, 0xff, 0, '%'},
+				{Bit(Item::Ammunition), 0x666d48 + by, 0xff, 0, '%'}}};
+		}
 
-		/// These are in the program itself, so they can be put back with and without a player.
 		std::vector<Switch> LibertyCitySwitches(const Memory& m)
 		{
 			return FixedSwitches(m, LIBERTY_CITY_SWITCHES);
 		}
 
-		/// Whether the game shows how much air is left, which it does with the health and which the panel does not have.
-		bool ShowsAir(const City& c, const Memory& m, u32 player)
+		/// The clock's word is 1, or 0 before the game has set up its display.
+		std::vector<Switch> WithClock(const Memory& m, std::vector<Switch> switches, u32 clock)
 		{
-			if (!c.san_andreas)
-				return false;
-			const u32 car = m.Object(player + c.car);
-			const bool afloat = car && (m.Read<u8>(player + c.aboard) & 1) && (m.Read(car + 0x40) & 0x100) && (m.Read<u8>(car + 0x433) & 0x40);
-			return afloat || (m.Read(player + 0x40) & 0x100);
+			if (switches.empty() || m.Read(clock) > 1)
+				return {};
+			switches.push_back({Bit(Item::Clock), clock, ~0u, 0, 1});
+			return switches;
 		}
 
-		std::vector<Switch> CitySwitches(const City& c, const Display& d, const Memory& m)
+		std::vector<Switch> ViceCitySwitches(const Memory& m)
 		{
-			constexpr u32 there = 5, no_map = 2; // the game writes 0 and 1 for the map, so 2 says who did it
-			const u32 player = FindPlayer(c, m);
-			if (!player)
-				return {};
-			const auto unless = [](Item item, bool kept) { return Bit(item) | (kept ? Bit(Item::Other) : 0); };
-			std::vector<Switch> switches = FixedSwitches(m, d.fixed);
-			if (switches.empty() && !d.fixed.empty())
+			return WithClock(m, FixedSwitches(m, VICE_CITY_SWITCHES), 0x4bae94);
+		}
+
+		std::vector<Switch> LibertyStoriesSwitches(const Memory& m)
+		{
+			return WithClock(m, FixedSwitches(m, LIBERTY_STORIES_SWITCHES), 0x3da078);
+		}
+
+		/// \param by how far the data is from where the first revision has it
+		/// \param button L1 of the first controller
+		std::vector<Switch> SanAndreasSwitches(const City& c, const Memory& m, u32 by, u32 button)
+		{
+			std::vector<Switch> switches = WithClock(m, FixedSwitches(m, SanAndreasSwitches(by)), 0x66bca0 + by);
+			if (switches.empty())
 				return {};
 			// The panel has the rounds only while the player is on foot.
-			if (m.Read<u8>(player + c.aboard) & 1)
+			const u32 player = m.Object(c.player);
+			if (player && (m.Read<u8>(player + c.aboard) & 1))
 			{
 				for (Switch& s : switches)
 					s.items |= s.items == Bit(Item::Ammunition) ? Bit(Item::Other) : 0;
 			}
-			if (std::max({m.Read(d.health), m.Read(d.money), m.Read(d.wanted)}) > there || m.Read(d.clock) > 1)
-				return {};
-			switches.insert(switches.end(), {{unless(Item::Health, ShowsAir(c, m, player)), d.health, ~0u, 0, there},
-				{Bit(Item::Money), d.money, ~0u, 0, there}, {Bit(Item::Wanted), d.wanted, ~0u, 0, there},
-				{Bit(Item::Clock), d.clock, ~0u, 0, 1}});
 
-			const u32 map = m.Read(d.map) & d.map_bits;
+			// The stars are 5 while they are there, 1 to 4 while they come and go, and 0 without them. In state 2 the game fades
+			// them in by a count and leaves the state alone. From far below 0 the count does not get anywhere.
+			constexpr u32 there = 5, coming = 2, below_zero = 0x80000000;
+			const u32 stars = 0x66bc8c + by, count = 0x66bc88 + by;
+			const bool stopped = m.Read(count) & below_zero;
+			const u32 state = m.Read(stars);
+			if (state > there)
+				return {};
+			switches.push_back({Bit(Item::Wanted) | (state ? 0 : Bit(Item::Other)), count, below_zero, below_zero, 0, stopped});
+			if (state)
+				switches.push_back({Bit(Item::Wanted), stars, ~0u, coming, there, stopped});
+
+			// A script writes 1 when it wants no map, and 0 again. Any other number is none as well, so 2 says who wrote it.
+			constexpr u32 no_map = 2;
+			const u32 map = m.Read<u8>(0x66bca8 + by), trip = m.Read(0x66bbb4 + by);
 			if (map > no_map)
 				return {};
-			// The player's statistics and the offer to skip a trip go with the radar.
-			const u32 trip = d.trip ? m.Read(d.trip) : 0;
-			const bool kept = (d.stats_button && m.Read<u16>(d.stats_button)) || trip == 1 || trip == 4;
+			// The player's statistics, which show while the button is held, and the offer to skip a trip go with the map.
+			const bool kept = m.Read<u16>(button) || trip == 1 || trip == 4;
 			if (map != 1)
-				switches.push_back({unless(Item::Map, kept), d.map, d.map_bits, no_map, 0, map == no_map});
+				switches.push_back({Bit(Item::Map) | (kept ? Bit(Item::Other) : 0), 0x66bca8 + by, 0xff, no_map, 0, map == no_map});
 			return switches;
 		}
 
-		template <const City& CITY, const Display& DISPLAY>
-		std::vector<Switch> CitySwitches(const Memory& m)
+		template <const City& CITY, u32 BY, u32 BUTTON>
+		std::vector<Switch> SanAndreasSwitches(const Memory& m)
 		{
-			return CitySwitches(CITY, DISPLAY, m);
+			return SanAndreasSwitches(CITY, m, BY, BUTTON);
 		}
 
 		constexpr Texture LIBERTY_STORIES_TEXTURES[] = {
@@ -700,11 +712,11 @@ namespace GamePanels
 	constexpr Panel LIBERTY_CITY_PANEL = {ReadCity<LIBERTY_CITY, LIBERTY_CITY_RADAR>, {}, {},
 		PublishCity<LIBERTY_CITY_DISC>, &LIBERTY_CITY_ICONS, LibertyCitySwitches};
 	constexpr Panel VICE_CITY_PANEL = {ReadCity<VICE_CITY, VICE_CITY_RADAR>, {}, {},
-		PublishCity<VICE_CITY_DISC>, &VICE_CITY_ICONS, CitySwitches<VICE_CITY, VICE_CITY_DISPLAY>};
+		PublishCity<VICE_CITY_DISC>, &VICE_CITY_ICONS, ViceCitySwitches};
 	constexpr Panel SAN_ANDREAS_PANEL = {ReadCity<SAN_ANDREAS, SAN_ANDREAS_RADAR>, {}, {},
-		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_ICONS, CitySwitches<SAN_ANDREAS, SAN_ANDREAS_DISPLAY>};
+		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_ICONS, SanAndreasSwitches<SAN_ANDREAS, 0, 0x700b48>};
 	constexpr Panel SAN_ANDREAS_3_PANEL = {ReadCity<SAN_ANDREAS_3, SAN_ANDREAS_3_RADAR>, {}, {},
-		PublishCity<SAN_ANDREAS_3_DISC>, &SAN_ANDREAS_3_ICONS, CitySwitches<SAN_ANDREAS_3, SAN_ANDREAS_3_DISPLAY>};
+		PublishCity<SAN_ANDREAS_3_DISC>, &SAN_ANDREAS_3_ICONS, SanAndreasSwitches<SAN_ANDREAS_3, 0x780, 0x7016c8>};
 	constexpr Panel LIBERTY_STORIES_PANEL = {ReadCity<LIBERTY_STORIES, LIBERTY_STORIES_RADAR>, LIBERTY_STORIES_TEXTURES, {},
-		PublishCity<LIBERTY_STORIES_DISC>, &LIBERTY_STORIES_ICONS, CitySwitches<LIBERTY_STORIES, LIBERTY_STORIES_DISPLAY>};
+		PublishCity<LIBERTY_STORIES_DISC>, &LIBERTY_STORIES_ICONS, LibertyStoriesSwitches};
 } // namespace GamePanels
