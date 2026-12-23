@@ -307,8 +307,8 @@ namespace GSLsfg
 
 #ifndef ARMSX2_HAS_LSFG
 
-// Play flavour, or a build whose fetch produced no library. The state queries above still work
-// (and always answer NotCompiledIn), so only the parts that would need the library are stubbed.
+// A build without the passes of FrameGen/. The state queries above still work (and always answer
+// NotCompiledIn), so only the parts that would need the passes are stubbed.
 namespace GSLsfg
 {
 	bool Initialize(VKSwapChain*, u32) { return false; }
@@ -327,10 +327,8 @@ namespace GSLsfg
 	namespace
 	{
 		// --- state ----------------------------------------------------------------------------
-		// Frame generation now runs as ordinary compute on the emulator's OWN device (ported from
-		// Eden, PR #4263). The previous implementation drove a separate library on a second
-		// VkDevice and shared images through AHardwareBuffer, which forced a full device idle
-		// twice per frame because Android offers no cross-device semaphore. None of that is here.
+		// Frame generation runs as ordinary compute on the emulator's OWN device (ported from Eden, PR
+		// #4263), so semaphores order its commands against the GS's, and no frame has to idle the device.
 		std::optional<Vulkan::Device> s_device;
 		std::optional<Vulkan::MemoryAllocator> s_allocator;
 		std::optional<Vulkan::FrameGen> s_frame_gen;
@@ -357,10 +355,8 @@ namespace GSLsfg
 		/// swap chain images cannot actually serve as storage targets. Recording succeeded and
 		/// the fault only appeared when the driver walked the command stream at submit.
 		///
-		/// Neither Eden nor the previous implementation did that. Eden generates into its own
-		/// frame pool and blits; the old AHardwareBuffer path generated into its own images and
-		/// copied. This does the same, which costs one image copy per generated frame — the same
-		/// copy the old path already paid — and in exchange asks nothing unusual of the WSI.
+		/// Eden doesn't do that either: it generates into its own frame pool and blits. This does the
+		/// same, which costs one image copy per generated frame and asks nothing unusual of the WSI.
 		struct GenImage
 		{
 			Vulkan::vk::Image image;
@@ -400,12 +396,8 @@ namespace GSLsfg
 		/// pending, are both illegal — as is signalling a binary semaphore that the previous
 		/// present has not consumed yet.
 		///
-		/// The old AHardwareBuffer implementation had exactly the same single-slot arrangement
-		/// and got away with it, because it called vkQueueWaitIdle twice per frame. Removing
-		/// those idles is the entire point of this port, and it also removed the accidental
-		/// serialisation that made reuse safe. So the synchronisation has to be explicit now:
-		/// one slot per swap chain image, each with its own fence, and a slot is not touched
-		/// until its fence says the GPU is finished with it.
+		/// So there is one slot per swap chain image, each with its own fence, and a slot is not
+		/// touched until its fence says the GPU is finished with it.
 		struct FrameSlot
 		{
 			VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -417,8 +409,7 @@ namespace GSLsfg
 			/// where Turnip segfaults — after the storage-view theory was disproved by generating
 			/// into our own images and copying, which changed nothing. Acquiring with a fence and
 			/// blocking on it before the submit removes that wait, at the cost of a short CPU
-			/// stall per generated frame. That is still far cheaper than the two full device
-			/// idles per frame the old implementation paid. Each is made when it is first needed.
+			/// stall per generated frame. Each is made when it is first needed.
 			std::array<VkFence, VideoCore::FrameGen::MAX_GENERATIONS> acquire_fences = {};
 			std::array<VkSemaphore, VideoCore::FrameGen::MAX_GENERATIONS + 1> done_sems = {};
 			bool submitted = false; ///< the last submit took the fence, so it can be waited for

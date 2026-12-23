@@ -778,7 +778,7 @@ data class GraphicsSettings(
      *  inserted into the Vulkan present path. Off unless the user both enables it AND
      *  supplies their own Lossless.dll: the interpolation shaders are read out of that
      *  file at runtime and nothing about them ships with ARMSX2. Vulkan on an Adreno 7xx or
-     *  newer, an Adreno 6xx on Turnip, or a Mali on malisx2, and absent entirely from the Play build. [lsfgMultiplier] is frames
+     *  newer, an Adreno 6xx on Turnip, or a Mali on malisx2. [lsfgMultiplier] is frames
      *  DISPLAYED per frame rendered, so 2 means one interpolated frame between each pair. */
     val lsfgEnabled: Boolean = false,
     val lsfgMultiplier: Int = 2,
@@ -795,9 +795,9 @@ data class GraphicsSettings(
     /** EmuCore/GS/LsfgModel — 0 = LSFG 3.1, 1 = LSFG 4. LSFG 4 needs a Lossless.dll from Lossless
      *  Scaling 3.3 or later; with an older one the core runs LSFG 3.1. */
     val lsfgModel: Int = 0,
-    /** EmuCore/GS/LsfgFlowScale — optical-flow resolution, as a PERCENTAGE of the presented
-     *  image (25..100). Lower is cheaper and blurrier. The native side inverts it: the library
-     *  takes a divisor, so 25% becomes 4.0. See GSLsfg.cpp. */
+    /** EmuCore/GS/LsfgFlowScale — optical-flow resolution, as a PERCENTAGE of the image frames are
+     *  generated from (25..100). Lower is cheaper and blurrier. 100 is automatic: the native side
+     *  picks it by the game's resolution. */
     val lsfgFlowScale: Int = 100,
     /** EmuCore/GS/LsfgTargetRate — target OUTPUT rate in Hz for the adaptive pacer; 0 holds
      *  [lsfgMultiplier] fixed.

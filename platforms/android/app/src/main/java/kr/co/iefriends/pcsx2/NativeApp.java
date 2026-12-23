@@ -1243,8 +1243,7 @@ public class NativeApp {
 	 *  Lossless.dll picked yet" are the same greyed-out row otherwise and only one
 	 *  of them is actionable. Pass the candidate DLL path; it is also what the query
 	 *  evaluates against, so the settings screen can check a pick before saving it.
-	 *  Safe to call with no game running and on any build (the Play build always
-	 *  answers NOT_COMPILED_IN). */
+	 *  Safe to call with no game running. */
 	public static native int lsfgAvailability(String dllPath);
 
 	/** Tell the native side the file behind the current path was replaced, so the next
@@ -1253,12 +1252,12 @@ public class NativeApp {
 	public static native void lsfgDllChanged();
 
 	/** Whether the Lossless.dll at the path has LSFG 4 (Lossless Scaling 3.3 or later). Reads the
-	 *  whole file: call it off the main thread, once per import. False on the Play build. */
+	 *  whole file: call it off the main thread, once per import. */
 	public static native boolean lsfgDllHasLsfg4(String dllPath);
 
 	/** Reads and translates every shader in the DLL, as the import check: the shader count in the
 	 *  low 16 bits (0 = no usable shaders), bit 16 set when LSFG 4 is included. Slow: call it off
-	 *  the main thread. 0 on the Play build. */
+	 *  the main thread. */
 	public static native int lsfgInspectDll(String dllPath);
 
 	/** The user switched frame generation back on: forget that it made this GPU fail, so the

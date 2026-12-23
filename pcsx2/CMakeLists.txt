@@ -938,17 +938,9 @@ if(USE_VULKAN)
 	)
 	# Frame generation ported from Eden (eden-emu PR #4263).
 	#
-	# Gated on ARMSX2_ENABLE_LSFG rather than on ARMSX2_HAVE_LSFG, and the difference matters:
 	# ARMSX2_ENABLE_LSFG arrives as a -D on the CMake command line from the Android gradle
-	# flavour, so it is in the cache before any subdirectory is processed. ARMSX2_HAVE_LSFG is
-	# set by 3rdparty/lsfg, which is added AFTER this file — testing it here would silently
-	# evaluate false and drop every source below, producing a build that succeeds with the
-	# feature missing. Desktop builds never define either, so they skip this entirely.
-	#
-	# Nothing here needs -fexceptions. The old lsfg-vk-android library reported failure by
-	# throwing, which cost GSLsfg.cpp a -fexceptions + no-PCH carve-out; the Eden port has zero
-	# throw sites and returns status enums, so the whole feature builds under the emulator's
-	# normal -fno-exceptions and GSLsfg.cpp is back on the PCH with everything else.
+	# flavours, so it is in the cache before any subdirectory is processed. Desktop builds never
+	# define it. There, tests/ctest/core compiles these files into its own test program.
 	if(ARMSX2_ENABLE_LSFG)
 		list(APPEND pcsx2GSSources
 			GS/Renderers/Vulkan/FrameGen/FrameGen.cpp

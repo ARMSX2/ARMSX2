@@ -283,14 +283,9 @@ if(ARMSX2_ENABLE_LSFG)
 endif()
 
 # LSFG: Lossless Scaling frame generation. ARMSX2_ENABLE_LSFG defaults OFF; both Android flavours
-# turn it on (app/build.gradle.kts), desktop builds never do.
-#
-# ★ There is no 3rdparty/lsfg subdirectory any more. The implementation was replaced by the
-# port of Eden's (eden-emu PR #4263), which runs as ordinary compute on the emulator's own
-# device and needs NONE of what the old one dragged in: no lsfg-vk-android framegen library,
-# no DXVK dxbc compiler, no pe-parse, no volk, and so no separate .so to dlopen. The whole
-# subtree and its ~130 MB fetch are gone; the ported sources live in
-# pcsx2/GS/Renderers/Vulkan/FrameGen and build straight into the core.
+# turn it on (app/build.gradle.kts), desktop builds never do. The sources are the port of Eden's
+# (eden-emu PR #4263) in pcsx2/GS/Renderers/Vulkan/FrameGen, compute passes on the emulator's own
+# device that build straight into the core. The DXBC translator above is all they need from here.
 
 # Discord Social SDK (rich presence + friends). Staged by hand rather than consumed as the
 # vendor .aar: that .aar's manifest declares RECORD_AUDIO and four foreground-service
@@ -493,9 +488,6 @@ endif()
 # the code behind #ifdef ARMSX2_HAS_LSFG would vanish, and the build would succeed anyway —
 # shipping the toggle with nothing behind it. Verify with `strings` on the core, not the log.
 if(ARMSX2_ENABLE_LSFG)
-	# Only the define is needed now — the sources are part of the core, so there is nothing to
-	# link and nothing to add_dependencies on. Gated on ARMSX2_ENABLE_LSFG rather than the old
-	# ARMSX2_HAVE_LSFG, which was set by the subdirectory that no longer exists; leaving that
-	# test in place would silently drop the define and ship the toggle with nothing behind it.
+	# Only the define is needed: the sources are part of the core (pcsx2/CMakeLists.txt).
 	target_compile_definitions(PCSX2_FLAGS INTERFACE ARMSX2_HAS_LSFG=1)
 endif()

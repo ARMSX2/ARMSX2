@@ -3440,8 +3440,8 @@ void GSDeviceVK::Destroy()
 	// against m_device, so tearing the device down first would leak/UB them.
 	DestroyShaderChain();
 
-	// Same reasoning for frame generation, which additionally holds AHardwareBuffers shared
-	// with a second VkDevice it owns; its Shutdown idles both before releasing anything.
+	// Same reasoning for frame generation, whose passes and images are m_device's too; its Shutdown
+	// idles the device before releasing anything.
 	GSLsfg::Shutdown();
 
 	EndRenderPass();

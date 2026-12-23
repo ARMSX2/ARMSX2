@@ -12,18 +12,16 @@ class VKSwapChain;
 
 /// LSFG — Lossless Scaling frame generation, driven from our own Vulkan present path.
 ///
-/// The upstream consumer app captures the screen with MediaProjection and composites over the
-/// target process, because Android 12+ forbids injecting code into a non-debuggable app. That
-/// constraint is not ours: ARMSX2 owns its swapchain, so we hand the library our own images
-/// through its AHardwareBuffer entry points. No screen capture, no overlay, no accessibility
-/// service, and the interpolated frames never leave our process.
+/// The interpolation (FrameGen/, ported from Eden) is compute passes on the renderer's own VkDevice.
+/// PresentWithGeneration records them after the frame's own commands and presents the interpolated
+/// frames through the same swap chain, ahead of the real one.
 ///
 /// NOTHING PROPRIETARY IS BUNDLED. The interpolation shaders are read at runtime out of the
 /// user's own legitimately purchased Lossless.dll, which they supply through the Storage Access
 /// Framework exactly as they supply a PS2 BIOS. Absent that file the feature stays off.
 ///
-/// Every entry point is a no-op when ARMSX2_HAS_LSFG is undefined (the play flavour, and any
-/// build whose fetch did not produce the library), so call sites need no #ifdef of their own.
+/// Every entry point is a no-op when ARMSX2_HAS_LSFG is undefined (every build but the Android
+/// ones), so call sites need no #ifdef of their own.
 namespace GSLsfg
 {
 	/// Why frame generation is unavailable, for the UI to explain rather than just grey a row out.
@@ -31,12 +29,12 @@ namespace GSLsfg
 	enum class Unavailable : u8
 	{
 		Available = 0,   ///< usable right now
-		NotCompiledIn,   ///< play flavour, or the library was not fetched
+		NotCompiledIn,   ///< not an Android build
 		NotVulkan,       ///< the game that runs is on another renderer
 		GpuUnsupported,  ///< needs Adreno 7xx or newer, a 6xx on Turnip, or a Mali on malisx2
 		NoDll,           ///< the user has not supplied Lossless.dll
 		DllUnreadable,   ///< supplied, but not a PE we can read shaders out of
-		InitFailed,      ///< the library refused to initialise on this device
+		InitFailed,      ///< the device lacks something, or the DLL has no usable shaders
 		DeviceLost,      ///< the GPU was lost while it ran on this GPU and driver (NoteDeviceLost)
 	};
 
