@@ -475,7 +475,7 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 						cpuRegs.interrupt &= ~(1 << DMAC_VIF1);
 						// The DMA's data comes after what VIF1's FIFO holds. If a turn neither takes any of that nor raises
 						// an interrupt, VIF1 waits for an event or for the EE, and both come after this write, which is dropped.
-						const std::pair<u32, int> vif1_fifo = {vif1FifoWords(), vif1.irq};
+						const std::pair<u32, int> vif1_fifo = {vifFifoWords(1), vif1.irq};
 						if (vif1_fifo.first != 0 && vif1_fifo == last_vif1_fifo)
 							return false;
 						last_vif1_fifo = vif1_fifo;

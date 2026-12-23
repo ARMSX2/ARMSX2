@@ -169,6 +169,10 @@ _vifT void vifTransferLoop(u32* &data) {
 			if (!current_STR)
 				DevCon.Warning("Warning! VIF%d stalled during FIFO transfer!", idx);
 		}
+		// A command that waits takes nothing and stays the current one. Without a DMA it does not set vifstalled, and
+		// what follows it stays in the FIFO.
+		if (ret == 0 && vifX.cmd)
+			break;
 	}
 }
 

@@ -284,7 +284,7 @@ void vifMFIFOInterrupt()
 			gifUnit.Execute(false, true);
 	}
 
-	if (vif1FifoGoesFirst())
+	if (vifFifoGoesFirst(1))
 		return;
 
 	if (vif1ch.chcr.DIR)
@@ -342,7 +342,7 @@ void vifMFIFOInterrupt()
 		}
 	}
 
-	if (vif1FifoWords() != 0) // it follows the command that interrupted, and comes before the DMA's data
+	if (vifFifoWords(1) != 0) // it follows the command that interrupted, and comes before the DMA's data
 	{
 		CPU_INT(DMAC_MFIFO_VIF, 4);
 		return;

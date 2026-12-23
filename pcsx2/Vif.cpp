@@ -17,6 +17,7 @@ void vif0Reset()
 	/* Reset the whole VIF, meaning the internal pcsx2 vars and all the registers */
 	std::memset(&vif0, 0, sizeof(vif0));
 	std::memset(&vif0Regs, 0, sizeof(vif0Regs));
+	vifFifoClear(0);
 
 	resetNewVif(0);
 }
@@ -26,7 +27,7 @@ void vif1Reset()
 	/* Reset the whole VIF, meaning the internal pcsx2 vars, and all the registers */
 	std::memset(&vif1, 0, sizeof(vif1));
 	std::memset(&vif1Regs, 0, sizeof(vif1Regs));
-	vif1FifoClear();
+	vifFifoClear(1);
 
 	resetNewVif(1);
 }
@@ -140,6 +141,10 @@ __fi void vif0FBRST(u32 value)
 			// loop necessary for spiderman
 			if (vif0ch.chcr.STR)
 				CPU_INT(DMAC_VIF0, 0); // Gets the timing right - Flatout
+
+			// VIF0 goes on with what its FIFO holds, also if D0 is off by now.
+			if (vifFifoWords(0) != 0)
+				CPU_INT(VIF_VU0_FINISH, 0);
 		}
 	}
 
@@ -167,6 +172,7 @@ __fi void vif0FBRST(u32 value)
 		cpuRegs.interrupt &= ~1; //Stop all vif0 DMA's
 		psHu64(VIF0_FIFO) = 0;
 		psHu64(VIF0_FIFO + 8) = 0;
+		vifFifoClear(0);
 		vif0.vifstalled.enabled = false;
 		vif0.irqoffset.enabled = false;
 		vif0.inprogress = 0;
@@ -243,7 +249,7 @@ __fi void vif1FBRST(u32 value)
 			}
 
 			// VIF1 goes on with what its FIFO holds, also if D1 is off by now.
-			if (vif1FifoWords() != 0)
+			if (vifFifoWords(1) != 0)
 				CPU_INT(VIF_VU1_FINISH, 0);
 
 			//vif1ch.chcr.STR = true;
@@ -279,7 +285,7 @@ __fi void vif1FBRST(u32 value)
 		vif1.cmd = 0;
 		vif1.vifstalled.enabled = false;
 		vif1Regs.stat._u32 = 0;
-		vif1FifoClear();
+		vifFifoClear(1);
 	}
 }
 

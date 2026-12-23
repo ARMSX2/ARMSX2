@@ -154,9 +154,11 @@ __fi void vif0VUFinish()
 	}
 	vif0Regs.stat.VEW = false;
 	VIF_LOG("VU0 finished");
-	if(vif0.waitforvu)
+	if (vif0.waitforvu || vifFifoWords(0) != 0)
 	{
 		vif0.waitforvu = false;
+		if (vifFifoGoesFirst(0))
+			return;
 		//Make sure VIF0 isnt already scheduled to spin.
 		if(!(cpuRegs.interrupt & 0x1) && vif0ch.chcr.STR && !vif0Regs.stat.test(VIF0_STAT_VSS | VIF0_STAT_VIS | VIF0_STAT_VFS))
 			vif0Interrupt();
@@ -180,6 +182,8 @@ __fi void vif0Interrupt()
 		CPU_SET_DMASTALL(DMAC_VIF0, true);
 		return;
 	}
+	if (vifFifoGoesFirst(0))
+		return;
 	if (vif0Regs.stat.VGW)
 	{
 		DevCon.Warning("VIF0 waiting for path");
@@ -213,6 +217,12 @@ __fi void vif0Interrupt()
 				return;
 			}
 		}
+	}
+
+	if (vifFifoWords(0) != 0) // it follows the command that interrupted, and comes before the DMA's data
+	{
+		CPU_INT(DMAC_VIF0, 4);
+		return;
 	}
 
 	vif0.vifstalled.enabled = false;

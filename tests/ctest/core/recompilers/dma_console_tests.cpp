@@ -11,9 +11,9 @@
 // reading registers through the EE's memory path at every step, as the
 // console's sampler did.
 //
-// The last part, EE stores to the VIF1 FIFO while VIF1 waits, was not captured.
-// It follows from the FIFO's 16 quadwords: a store goes into the FIFO and the EE
-// runs on, and once the FIFO is full a store waits for room.
+// The last parts, EE stores to the FIFO of VIF1 or VIF0 while it waits, were not
+// captured. They follow from the FIFOs' 16 and 8 quadwords: a store goes into the
+// FIFO and the EE runs on, and once the FIFO is full a store waits for room.
 
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/VuEncode.h"
@@ -705,9 +705,10 @@ protected:
 			gifUnit.Reset();
 			do
 			{
-				VU0.VI[REG_VPU_STAT].UL &= ~0xFF00u;
-				vif1.waitforvu = false;
-				vif1ch.chcr.STR = false;
+				VU0.VI[REG_VPU_STAT].UL = 0;
+				vif0.waitforvu = vif1.waitforvu = false;
+				vif1Regs.stat.VGW = false;
+				vif0ch.chcr.STR = vif1ch.chcr.STR = false;
 			} while (done.wait_for(std::chrono::microseconds(10)) != std::future_status::ready);
 			return true;
 		});
@@ -716,20 +717,20 @@ protected:
 		ASSERT_FALSE(stuck.get()) << what << " did not end";
 	}
 
-	// One EE store of a quadword to the FIFO.
-	static void Store(const Quad& qw)
+	// One EE store of a quadword to VIF1's FIFO, or to VIF0's.
+	static void Store(const Quad& qw, u32 fifo = VIF1_FIFO)
 	{
-		Ends("the EE's store to the VIF1 FIFO", [&qw]() {
+		Ends("the EE's store to the FIFO", [&qw, fifo]() {
 			alignas(16) mem128_t v;
 			std::memcpy(&v, qw.data(), sizeof(v));
-			memWrite128(VIF1_FIFO, v);
+			memWrite128(fifo, v);
 		});
 	}
 
-	static void Store(const std::vector<Quad>& qws)
+	static void Store(const std::vector<Quad>& qws, u32 fifo = VIF1_FIFO)
 	{
 		for (const Quad& qw : qws)
-			ASSERT_NO_FATAL_FAILURE(Store(qw));
+			ASSERT_NO_FATAL_FAILURE(Store(qw, fifo));
 	}
 
 	static u32 VpuStat() { return VU0.VI[REG_VPU_STAT].UL; }
@@ -1560,6 +1561,298 @@ TEST_F(Vif1Fifo, ASaveStateKeepsWhatTheFifoHolds)
 	ASSERT_NO_FATAL_FAILURE(RunUntilMark(2));
 	EXPECT_EQ(memRead32(VIF1_ITOPS), 0x155u);
 	EXPECT_EQ(Vi(3), 0x11u);
+}
+
+// ---------------------------------------------------------------------------
+//  EE stores to the VIF0 FIFO while VIF0 waits for VU0
+// ---------------------------------------------------------------------------
+
+constexpr u32 kVu0Busy = 0x1, kVu0TStop = 0x4;
+constexpr u32 kIBit = 0x80000000u;
+
+// VIF0's FIFO holds 8 quadwords. VU0 has VU1's programs, run by the interpreter or by microVU.
+class Vif0Fifo : public Vif1Fifo
+{
+protected:
+	void SetUp() override
+	{
+		Vif1Fifo::SetUp();
+		m_cpu_vu0 = CpuVU0;
+		m_vif0 = vif0;
+		m_vu0 = std::make_unique<u8[]>(sizeof(VURegs));
+		std::memcpy(m_vu0.get(), &VU0, sizeof(VURegs));
+		m_micro0 = std::make_unique<u8[]>(VU0_PROGSIZE);
+		std::memcpy(m_micro0.get(), VU0.Micro, VU0_PROGSIZE);
+	}
+
+	void TearDown() override
+	{
+		CpuVU0 = m_cpu_vu0;
+		vif0 = m_vif0;
+		resetNewVif(0);
+		std::memcpy(VU0.Micro, m_micro0.get(), VU0_PROGSIZE);
+		std::memcpy(&VU0, m_vu0.get(), sizeof(VURegs));
+		RecompilerTestEnvironment::ResetVuBlockCache(0);
+		Vif1Fifo::TearDown();
+	}
+
+	void BeginVu0(bool interpreter)
+	{
+		Begin(Vu1::Interpreter);
+		vif0Reset();
+		std::memset(&vif0ch, 0, sizeof(DMACh));
+		CpuVU0 = interpreter ? static_cast<BaseVUmicroCPU*>(&CpuIntVU0) : &CpuMicroVU0;
+		std::memcpy(VU0.Micro, VU1.Micro, VU0_PROGSIZE);
+		std::memset(VU0.VI, 0, sizeof(VU0.VI));
+		RecompilerTestEnvironment::ResetVuBlockCache(0);
+	}
+
+	static void Store0(const std::vector<Quad>& qws) { Store(qws, VIF0_FIFO); }
+	// VU0 is in kWork.
+	static void StartWork()
+	{
+		ASSERT_NO_FATAL_FAILURE(Store0({{kVifNop, kVifNop, kVifNop, MsCal(kWork)}}));
+		ASSERT_NE(VpuStat() & kVu0Busy, 0u) << "VU0 is not running";
+	}
+	static u32 Fqc0() { return (memRead32(VIF0_STAT) >> kVifStatFqcShift) & 0xF; }
+	static void Kick0(bool chain, u32 first_qw, u32 qwc)
+	{
+		memWrite32(chain ? D0_TADR : D0_MADR, Addr(first_qw));
+		memWrite32(D0_QWC, qwc);
+		memWrite32(D0_CHCR, chain ? 0x145 : 0x101);
+	}
+	static void Steps(u32 n)
+	{
+		for (u32 i = 0; i < n; i++)
+			Step();
+	}
+	static void RunUntilMark0(u32 mark)
+	{
+		RunUntil([mark]() { return memRead32(VIF0_MARK) == mark && Fqc0() == 0 && !(VpuStat() & kVu0Busy); });
+	}
+
+private:
+	BaseVUmicroCPU* m_cpu_vu0 = nullptr;
+	vifStruct m_vif0{};
+	std::unique_ptr<u8[]> m_vu0, m_micro0;
+};
+
+// Every command that waits for VU0, stored while VU0 runs a program. The store ends, VIF0 waits with the quadwords in
+// the FIFO, and when the program is over the command and all that follows it run in order.
+TEST_F(Vif0Fifo, CommandsWaitForVu0InTheFifo)
+{
+	const u32 nop = vu::NopPair().upper;
+	const Quad patch = {0x81234567u, nop, 0x89ABCDEFu, nop};
+	const u32 mpg = Mpg(2, kPatch);
+	for (const bool interpreter : {true, false})
+	for (const u32 command : {MsCal(kNext), MsCalf(kNext), kMsCnt, kFlushE, mpg})
+	{
+		SCOPED_TRACE(testing::Message() << (interpreter ? "interpreter, " : "microVU, ") << std::hex << command);
+		BeginVu0(interpreter);
+		const bool starts_next = command != kFlushE && command != mpg;
+		ASSERT_NO_FATAL_FAILURE(StartWork());
+		ASSERT_NO_FATAL_FAILURE(Store0({
+			command == mpg ? Quad{VifMark(1), command, patch[0], patch[1]} : Quad{VifMark(1), command, VifItop(0x55), kVifNop},
+			command == mpg ? Quad{patch[2], patch[3], VifMark(2), kVifNop} : Quad{kVifNop, kVifNop, VifMark(2), kVifNop},
+			Quad{VifMark(3), kVifNop, kVifNop, kVifNop},
+		}));
+		EXPECT_EQ(memRead32(VIF0_MARK), 1u) << "VIF0 went past a command that waits";
+		EXPECT_EQ(memRead32(VIF0_STAT) & kVifStatVew, kVifStatVew);
+		EXPECT_EQ(Fqc0(), 3u);
+
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return memRead32(VIF0_MARK) != 1; }));
+		EXPECT_EQ(VU0.VI[2].UL, 1u) << "VIF0 went on while VU0 ran";
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark0(3));
+		EXPECT_EQ(memRead32(VIF0_STAT) & kVifStatVew, 0u);
+		EXPECT_EQ(VU0.VI[2].UL, 1u) << "runs of the first program";
+		EXPECT_EQ(VU0.VI[3].UL, starts_next ? 0x11u : 0u) << "the second program";
+		if (command == mpg)
+			EXPECT_EQ(std::memcmp(VU0.Micro + kPatch * 8, patch.data(), 16), 0) << "the MPG's data";
+		else
+			EXPECT_EQ(memRead32(VIF0_ITOPS), 0x55u) << "the command after it";
+	}
+}
+
+// The EE stores more than the FIFO holds: a microprogram of 256 pairs behind a FLUSHE. The stores past the 8th wait for
+// VU0, so the EE's clock gets to the end of the program, and nothing is lost.
+TEST_F(Vif0Fifo, StoresToAFullFifoWaitAndLoseNothing)
+{
+	constexpr u32 kPairs = 256, kAt = 128;
+	std::vector<Quad> stores = {{VifMark(1), kFlushE, kVifNop, Mpg(kPairs, kAt)}};
+	for (u32 i = 0; i < kPairs; i += 2)
+		stores.push_back({0x80000000u | i, vu::NopPair().upper, 0x80000001u | i, vu::NopPair().upper});
+	stores.push_back({VifMark(2), kVifNop, kVifNop, kVifNop});
+	for (const bool interpreter : {true, false})
+	{
+		SCOPED_TRACE(interpreter ? "interpreter" : "microVU");
+		BeginVu0(interpreter);
+		ASSERT_NO_FATAL_FAILURE(StartWork());
+		const u64 start = cpuRegs.cycle;
+		ASSERT_NO_FATAL_FAILURE(Store0(std::vector<Quad>(stores.begin(), stores.begin() + 8)));
+		EXPECT_EQ(cpuRegs.cycle, start) << "a store waited though the FIFO had room";
+		EXPECT_EQ(Fqc0(), 8u);
+		ASSERT_NO_FATAL_FAILURE(Store0({stores[8]}));
+		EXPECT_GT(cpuRegs.cycle, start) << "the store did not wait for room";
+		EXPECT_EQ(Fqc0(), 8u);
+		ASSERT_NO_FATAL_FAILURE(Store0(std::vector<Quad>(stores.begin() + 9, stores.end())));
+		EXPECT_GE(cpuRegs.cycle, start + 2000) << "the stores did not wait though the FIFO was full";
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark0(2));
+		EXPECT_EQ(std::memcmp(VU0.Micro + kAt * 8, &stores[1], kPairs * 8), 0) << "the microprogram";
+		EXPECT_EQ(VU0.VI[2].UL, 1u) << "runs of the program";
+	}
+}
+
+// A T bit stops VU0 until the EE restarts it, which the EE can do because its store has ended. Instant DMA does not make
+// the event test run for ever.
+TEST_F(Vif0Fifo, AStoppedVu0DoesNotHoldTheEe)
+{
+	for (const bool interpreter : {true, false})
+	for (const bool instant_dma : {false, true})
+	{
+		SCOPED_TRACE(testing::Message() << (interpreter ? "interpreter" : "microVU") << (instant_dma ? ", instant DMA" : ""));
+		BeginVu0(interpreter);
+		EmuConfig.Gamefixes.InstantDMAHack = instant_dma;
+		VU0.VI[REG_FBRST].UL = 0x8; // a T bit stops VU0
+		ASSERT_NO_FATAL_FAILURE(Store0({{kVifNop, kVifNop, kVifNop, MsCal(kStop)}}));
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (VpuStat() & kVu0TStop) != 0; }));
+		ASSERT_NO_FATAL_FAILURE(Store0({{VifMark(1), MsCal(kNext), VifMark(2), kVifNop}}));
+		ASSERT_NO_FATAL_FAILURE(Ends("the event test", []() { Steps(5000); }));
+		EXPECT_EQ(memRead32(VIF0_MARK), 1u) << "VIF0 went on though VU0 is stopped";
+		EXPECT_EQ(Fqc0(), 1u);
+		vu0ResetRegs(); // the EE writes RS0 to VU0's FBRST
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark0(2));
+		EXPECT_EQ(VU0.VI[3].UL, 0x10u);
+	}
+}
+
+// A store does not move D0's registers, and a DMA started while the FIFO holds data comes after that data.
+TEST_F(Vif0Fifo, ADmaComesAfterWhatTheFifoHolds)
+{
+	for (const bool interpreter : {true, false})
+	for (const bool chain : {false, true})
+	{
+		SCOPED_TRACE(testing::Message() << (interpreter ? "interpreter" : "microVU") << (chain ? ", chain" : ", normal"));
+		BeginVu0(interpreter);
+		u32* const q = Qw(0);
+		q[0] = TagLo(1, kTagEnd);
+		q[2] = VifMark(3); // the tag's upper words go to VIF0 in chain mode only
+		q[4] = VifMark(4);
+		memWrite32(D0_MADR, Addr(8));
+		memWrite32(D0_QWC, 3);
+		ASSERT_NO_FATAL_FAILURE(StartWork());
+		ASSERT_NO_FATAL_FAILURE(Store0({
+			Quad{VifMark(1), MsCal(kNext), VifMark(2), kVifNop},
+			Quad{kVifNop, kVifNop, kVifNop, VifItop(0x55)},
+		}));
+		EXPECT_EQ(memRead32(D0_MADR), Addr(8));
+		EXPECT_EQ(memRead32(D0_QWC), 3u);
+		Kick0(chain, chain ? 0 : 1, chain ? 0 : 1);
+		std::vector<u32> marks;
+		ASSERT_NO_FATAL_FAILURE(RunUntil([&marks]() {
+			marks.push_back(memRead32(VIF0_MARK));
+			return !Str(memRead32(D0_CHCR)) && !(VpuStat() & kVu0Busy);
+		}));
+		EXPECT_EQ(marks.front(), 1u);
+		EXPECT_EQ(marks.back(), 4u);
+		EXPECT_TRUE(std::is_sorted(marks.begin(), marks.end()));
+		EXPECT_EQ(memRead32(VIF0_ITOPS), 0x55u) << "the last word the FIFO held";
+		EXPECT_EQ(VU0.VI[3].UL, 0x11u);
+		EXPECT_EQ(Fqc0(), 0u);
+		EXPECT_EQ(memRead32(D0_QWC), 0u);
+		EXPECT_EQ(memRead32(D0_MADR), Addr(2));
+		EXPECT_EQ(memRead32(DMAC_STAT) & 1u, 1u) << "the transfer's end";
+	}
+}
+
+// A command with the i bit stops VIF0 in the middle of what the FIFO holds, with a DMA on. After FBRST.STC the rest of
+// the FIFO comes, with the DMA's data after it, or alone if the EE has turned D0 off. MARK interrupts and does not stop
+// VIF0.
+TEST_F(Vif0Fifo, AnInterruptInTheFifoKeepsWhatFollowsIt)
+{
+	enum class Case { Itop, Mark, DmaOff };
+	for (const bool interpreter : {true, false})
+	for (const Case c : {Case::Itop, Case::Mark, Case::DmaOff})
+	{
+		SCOPED_TRACE(testing::Message() << (interpreter ? "interpreter" : "microVU") << ", case " << static_cast<int>(c));
+		BeginVu0(interpreter);
+		Qw(1)[0] = VifMark(4);
+		ASSERT_NO_FATAL_FAILURE(StartWork());
+		ASSERT_NO_FATAL_FAILURE(Store0({
+			Quad{VifMark(1), kFlushE, VifItop(0x55), kIBit | (c == Case::Mark ? VifMark(2) : VifItop(0xAA))},
+			Quad{VifMark(3), kVifNop, kVifNop, VifItop(0xC3)},
+		}));
+		Kick0(false, 1, 1);
+		std::vector<u32> marks;
+		const auto watch = [&marks]() {
+			marks.push_back(memRead32(VIF0_MARK));
+			return (memRead32(INTC_STAT) & (1u << INTC_VIF0)) != 0;
+		};
+		ASSERT_NO_FATAL_FAILURE(RunUntil(watch));
+		if (c != Case::Mark)
+		{
+			if (c == Case::DmaOff)
+				memWrite32(D0_CHCR, 0x001); // STR off
+			Steps(1000);
+			EXPECT_EQ(memRead32(VIF0_ITOPS), 0xAAu);
+			EXPECT_EQ(memRead32(VIF0_MARK), 1u) << "VIF0 went on though it is stopped";
+			EXPECT_EQ(Fqc0(), 1u);
+			memWrite32(VIF0_FBRST, 8);
+		}
+		ASSERT_NO_FATAL_FAILURE(RunUntil([&watch]() { return watch(), !Str(memRead32(D0_CHCR)) && Fqc0() == 0; }));
+		EXPECT_EQ(memRead32(VIF0_MARK), c == Case::DmaOff ? 3u : 4u);
+		EXPECT_TRUE(std::is_sorted(marks.begin(), marks.end())) << "the DMA's data came before the FIFO's";
+		EXPECT_EQ(memRead32(VIF0_ITOPS), 0xC3u) << "the last word the FIFO held";
+	}
+}
+
+// FBRST.RST empties the FIFO. FBRST.STP keeps what it holds until FBRST.STC.
+TEST_F(Vif0Fifo, ResetEmptiesTheFifoAndStopKeepsIt)
+{
+	for (const bool interpreter : {true, false})
+	for (const bool reset : {true, false})
+	{
+		SCOPED_TRACE(testing::Message() << (interpreter ? "interpreter" : "microVU") << (reset ? ", reset" : ", stop"));
+		BeginVu0(interpreter);
+		ASSERT_NO_FATAL_FAILURE(StartWork());
+		ASSERT_NO_FATAL_FAILURE(Store0({Quad{VifMark(1), kFlushE, kVifNop, kVifNop}, Quad{MsCal(kNext), VifMark(2), kVifNop, kVifNop}}));
+		memWrite32(VIF0_FBRST, reset ? 1 : 4);
+		Steps(20000);
+		EXPECT_EQ(memRead32(VIF0_MARK), 1u);
+		EXPECT_EQ(VU0.VI[2].UL, 1u);
+		EXPECT_EQ(VU0.VI[3].UL, 0u);
+		EXPECT_EQ(Fqc0(), reset ? 0u : 2u);
+		if (reset)
+			ASSERT_NO_FATAL_FAILURE(Store0({{kVifNop, MsCal(kNext), VifMark(2), kVifNop}}));
+		else
+			memWrite32(VIF0_FBRST, 8);
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark0(2));
+		EXPECT_EQ(VU0.VI[3].UL, 0x11u);
+	}
+}
+
+// VIF0 takes what its FIFO holds without the DMAC. A DMA started meanwhile waits for the DMAC.
+TEST_F(Vif0Fifo, TheFifoGoesOnWithTheDmacOff)
+{
+	for (const bool interpreter : {true, false})
+	for (const bool dma : {false, true})
+	{
+		SCOPED_TRACE(testing::Message() << (interpreter ? "interpreter" : "microVU") << (dma ? ", D0 is started" : ""));
+		BeginVu0(interpreter);
+		Qw(1)[0] = VifMark(9);
+		memWrite32(DMAC_CTRL, 0);
+		ASSERT_NO_FATAL_FAILURE(StartWork());
+		ASSERT_NO_FATAL_FAILURE(Store0({{VifMark(1), MsCal(kNext), VifItop(0x55), VifMark(2)}}));
+		if (dma)
+			Kick0(false, 1, 1);
+		else
+			ASSERT_NO_FATAL_FAILURE(RunUntilMark0(2));
+		Steps(10000);
+		EXPECT_NE(memRead32(VIF0_MARK), 9u) << "D0 sent its data";
+		memWrite32(DMAC_CTRL, 1);
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark0(dma ? 9 : 2));
+		EXPECT_EQ(memRead32(VIF0_ITOPS), 0x55u);
+		EXPECT_EQ(VU0.VI[3].UL, 0x11u);
+	}
 }
 
 } // namespace
