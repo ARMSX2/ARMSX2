@@ -33,7 +33,6 @@
 #include "DebugTools/Debug.h"
 #include "DebugTools/MIPSAnalyst.h"
 #include "IopThread/IopThreadVm.h"
-#include "MTVU.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "VMManager.h"
@@ -76,8 +75,6 @@ namespace PineDebug
 			Achievements::IsHardcoreModeActive() || !vtlb_private::vtlbdata.vmap)
 			return false;
 		s_batch.emplace();
-		if (THREAD_VU1)
-			vu1Thread.WaitVU();
 		return true;
 	}
 
