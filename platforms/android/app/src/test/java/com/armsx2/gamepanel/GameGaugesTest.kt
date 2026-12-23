@@ -42,19 +42,22 @@ class GameGaugesTest {
     @Test fun granTurismoLeavesOutItsWholeDashboardAndAfterATapOnlyItsMap() {
         val gauges = PanelGame.GranTurismo4.gauges!!()
         val withTrack = Pictures(emptyMap(), track = Rect())
-        val frame = GamePanelFrame()
         val everything = setOf(Item.Map, Item.Speed, Item.Rank, Item.Lap, Item.Times)
         assertEquals(everything, gauges.draws(withTrack))
         assertEquals("before the outline is there", emptySet<Item>(), gauges.draws(Pictures(emptyMap())))
-        assertFalse("on the map", gauges.tap(frame, 739f, 400f, false))
-        assertEquals(everything, gauges.draws(withTrack))
+        for (height in listOf(800f, 896f, 1049f)) {
+            val pen = NotingPen(height, withTrack)
+            pen.page(gauges, GamePanelFrame())
+            assertFalse("on the map", pen.tap(700f, 400f, false))
+            assertEquals(everything, gauges.draws(withTrack))
 
-        assertTrue("on the instruments", gauges.tap(frame, 741f, 400f, false))
-        assertEquals(setOf(Item.Map), gauges.draws(withTrack))
-        assertEquals("the next time it runs", setOf(Item.Map), PanelGame.GranTurismo4.gauges!!().draws(withTrack))
+            assertTrue("on the instruments", pen.tapOn("KM/H"))
+            assertEquals(setOf(Item.Map), gauges.draws(withTrack))
+            assertEquals("the next time it runs", setOf(Item.Map), PanelGame.GranTurismo4.gauges!!().draws(withTrack))
 
-        assertTrue(gauges.tap(frame, 1200f, 790f, false))
-        assertEquals(everything, gauges.draws(withTrack))
+            assertTrue("on the words for it", pen.tapOn("TAP TO SHOW"))
+            assertEquals(everything, gauges.draws(withTrack))
+        }
     }
 
     @Test fun shadowOfTheColossusLeavesOutItsGauges() {

@@ -72,32 +72,32 @@ internal class GranTurismoGauges : GameGauges() {
 
     override fun Pen.ground() = canvas.drawColor(GROUND)
 
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (x < INSTRUMENTS) return false
-        wholeDashboard = !wholeDashboard
-        return true
-    }
-
     override fun Pen.draw(v: GamePanelFrame) {
-        map(v)
+        val tiles = tiles(v)
+        map(v, at(24f), tiles - 24)
         instruments(v)
-        readings(v)
-        pedals(v)
+        val pedals = grow(642f, 722f)
+        times(v, grow(326f, 250f), pedals)
+        pedals(v, pedals)
+        onTap(INSTRUMENTS - 20, top, right - INSTRUMENTS + 20, bottom - top) { wholeDashboard = !wholeDashboard }
         // The game leaves nothing out before that.
         if (pictures.track == null) return
         val caption =
             I18n.get(if (wholeDashboard) "secondScreen.gauges.dashboardHidden" else "secondScreen.gauges.dashboardShown")
-        label(caption, 1244f, 788f, 22f, ACCENT, RIGHT, bold = true, width = 1244 - INSTRUMENTS)
+        caption.split('·').forEachIndexed { i, part ->
+            label(part.trim(), RIGHT_EDGE, grow(742f, 854f) + i * 34 * tall, 28f * tall, ACCENT, RIGHT, bold = true, width = RIGHT_EDGE - INSTRUMENTS)
+        }
     }
 
-    /** The track as large as it fits. Positions are in pixels of the game's outline from the middle of it. */
-    private fun Pen.map(v: GamePanelFrame) {
+    /** The track as large as it fits between [top] and [bottom]. Positions are in pixels of the game's outline from the middle of it. */
+    private fun Pen.map(v: GamePanelFrame, top: Float, bottom: Float) {
         val track = pictures.track
         var scale = MAP_WIDTH / OUTLINE
         var middleX = MAP_X
-        var middleY = MAP_Y
+        var middleY = (top + bottom) / 2
         if (track != null) {
-            scale = min(MAP_WIDTH / track.width(), MAP_HEIGHT / track.height()) * DETAIL
+            // The cars reach a little beyond the line.
+            scale = min(MAP_WIDTH / track.width(), (bottom - top - 40) / track.height()) * DETAIL
             val size = OUTLINE * DETAIL
             middleX += (size - track.left - track.right) / 2 * scale / DETAIL
             middleY += (size - track.top - track.bottom) / 2 * scale / DETAIL
@@ -106,43 +106,64 @@ internal class GranTurismoGauges : GameGauges() {
         for (car in v[Field.Nearby] - 1 downTo 0) {
             val x = middleX + v.pointX(2 * car) * scale / 100
             val y = middleY + v.pointY(2 * car) * scale / 100
-            disc(x, y, if (car == 0) 19f else 13f, Pen.BLACK)
-            if (car == 0) disc(x, y, 16f, TEXT)
-            disc(x, y, if (car == 0) 12f else 10f, if (car == 0) RED else ACCENT)
+            disc(x, y, if (car == 0) 20f * tall else 14f * tall, Pen.BLACK)
+            if (car == 0) disc(x, y, 17f * tall, TEXT)
+            disc(x, y, if (car == 0) 13f * tall else 11f * tall, if (car == 0) RED else ACCENT)
         }
+    }
+
+    /** Position and lap side by side below the track. Returns where they begin, or the end of the page without any. */
+    private fun Pen.tiles(v: GamePanelFrame): Float {
+        val tiles = ArrayList<Triple<String, Int, Int>>()
+        if (RaceText.shows(v, RaceText.RANK)) tiles += Triple("POSITION", v[Field.Rank], v[Field.Cars])
+        if (RaceText.shows(v, RaceText.LAP)) tiles += Triple("LAP", v[Field.Lap], v[Field.Laps])
+        val bottom = at(778f)
+        if (tiles.isEmpty()) return bottom
+        val height = grow(110f, 196f)
+        val width = (MAP_WIDTH + 16) / tiles.size - 16
+        tiles.forEachIndexed { i, (name, value, of) ->
+            val x = MAP_X - MAP_WIDTH / 2 + i * (width + 16)
+            box(x, bottom - height, width, height, Pen.SLATE, 14f)
+            label(name, x + 18, bottom - height + 34 * tall, 28f * tall, Pen.DIM, bold = true)
+            val total = if (of > 0) " / $of" else ""
+            label(total, x + width - 20, bottom - 18 * tall, grow(44f, 54f), Pen.DIM, RIGHT, bold = true)
+            val used = 20 + paint.measureText(total)
+            label(value.toString(), x + width - used, bottom - 18 * tall, grow(76f, 136f), align = RIGHT, bold = true, width = width - used - 12)
+        }
+        return bottom - height
     }
 
     private fun Pen.instruments(v: GamePanelFrame) {
         val limit = v[Field.RedLine]
         val shift = limit > 0 && v[Field.Revs] >= limit
-        label(v[Field.Speed].toString(), 1096f, 197f, 214f, align = RIGHT, bold = true, width = 376f)
-        label(if (v[Field.Miles] != 0) "MPH" else "KM/H", 1244f, 70f, 34f, Pen.DIM, RIGHT, bold = true)
-        box(1124f, 87f, 120f, 110f, if (shift) RED else Pen.SLATE, 14f)
-        label(RaceText.gear(v[Field.Gear]), 1184f, 178f, 100f, align = CENTER, bold = true)
+        val speed = grow(197f, 78f)
+        label(v[Field.Speed].toString(), 1096f, speed, 214f, align = RIGHT, bold = true, width = 376f)
+        label(if (v[Field.Miles] != 0) "MPH" else "KM/H", RIGHT_EDGE, speed - 127, 36f, Pen.DIM, RIGHT, bold = true)
+        box(1124f, speed - 110, 120f, 110f, if (shift) RED else Pen.SLATE, 14f)
+        label(RaceText.gear(v[Field.Gear]), 1184f, speed - 19, 100f, align = CENTER, bold = true)
 
         // One bar for the whole dial. What lies beyond the red line is red, lit or not.
         val end = max(max(v[Field.DialEnd], limit), 1000)
-        val width = (1244 - INSTRUMENTS) / REV_BARS
+        val width = (RIGHT_EDGE - INSTRUMENTS) / REV_BARS
+        val dial = speed + 31 * tall
+        val high = grow(44f, 64f)
         for (i in 0 until REV_BARS) {
             val revs = end * (i + 1) / REV_BARS
             val lit = v[Field.Revs] >= revs
             val red = limit in 1..<revs
             val color = if (red) (if (lit) RED else 0xff4a1a1e.toInt()) else if (lit) TEXT else Pen.RULE
-            box(INSTRUMENTS + i * width, 228f, width - 4, 44f, color, 3f)
+            box(INSTRUMENTS + i * width, dial, width - 4, high, color, 3f)
         }
-        val step = if (end > 12000) 2 else 1
+        val step = if (end >= 10000) 2 else 1
         for (thousand in 0..end / 1000 step step) {
-            val x = INSTRUMENTS + (1244 - INSTRUMENTS) * thousand * 1000 / end
+            val x = INSTRUMENTS + (RIGHT_EDGE - INSTRUMENTS) * thousand * 1000 / end
             val align = if (thousand == 0) Paint.Align.LEFT else if (thousand * 1000 == end) RIGHT else CENTER
-            label(thousand.toString(), x, 302f, 25f, if (limit in 1..thousand * 1000) RED else Pen.DIM, align, bold = true)
+            label(thousand.toString(), x, dial + high + 33 * tall, grow(32f, 36f), if (limit in 1..thousand * 1000) RED else Pen.DIM, align, bold = true)
         }
     }
 
-    /** Rank and lap side by side and a line for every time and gap, over the height there is. */
-    private fun Pen.readings(v: GamePanelFrame) {
-        val large = ArrayList<Triple<String, Int, Int>>()
-        if (RaceText.shows(v, RaceText.RANK)) large += Triple("POSITION", v[Field.Rank], v[Field.Cars])
-        if (RaceText.shows(v, RaceText.LAP)) large += Triple("LAP", v[Field.Lap], v[Field.Laps])
+    /** A line for every time and gap, over the height from [top] to [bottom]. */
+    private fun Pen.times(v: GamePanelFrame, top: Float, bottom: Float) {
         // In a licence test the times to beat take the place of the gaps.
         val toBeat = RaceText.toBeat(v)
         val lines = ArrayList<Triple<String, String, Int>>()
@@ -158,46 +179,36 @@ internal class GranTurismoGauges : GameGauges() {
             lines += Triple("AHEAD", RaceText.gap(RaceText.ahead(v)), ACCENT)
             lines += Triple("BEHIND", RaceText.gap(RaceText.behind(v)), ACCENT)
         }
-
-        val top = 326f
-        val block = if (large.isEmpty()) 0f else 126f
-        val width = (1244 - INSTRUMENTS + 16) / max(1, large.size)
-        large.forEachIndexed { i, (name, value, of) ->
-            val x = INSTRUMENTS + i * width
-            box(x, top, width - 16, 110f, Pen.SLATE, 14f)
-            label(name, x + 18, top + 33, 23f, Pen.DIM, bold = true)
-            val total = if (of > 0) " / $of" else ""
-            label(total, x + width - 34, top + 95, 36f, Pen.DIM, RIGHT, bold = true)
-            val used = 34 + paint.measureText(total)
-            label(value.toString(), x + width - used, top + 95, 68f, align = RIGHT, bold = true, width = width - used - 12)
-        }
-        val height = (PEDALS - top - block) / max(1, lines.size)
-        val size = min(height * .72f, 76f)
+        val height = (bottom - top) / max(1, lines.size)
+        val size = min(height * .72f, 76f * tall)
         lines.forEachIndexed { i, (name, value, color) ->
-            val y = top + block + height * i
-            if (toBeat.isNotEmpty() && i == reach) box(INSTRUMENTS - 8, y + 3, 1252 - INSTRUMENTS, height - 6, Pen.SLATE, 10f)
-            label(name, INSTRUMENTS + 4, y + height / 2 + 10, 28f, Pen.DIM, bold = true)
-            label(value, 1240f, y + height / 2 + size * .36f, size, color, RIGHT, bold = true, width = 360f)
-            if (i > 0) line(INSTRUMENTS, y, 1244f, y, Pen.RULE)
+            val y = top + height * i
+            if (toBeat.isNotEmpty() && i == reach) box(INSTRUMENTS - 8, y + 3, RIGHT_EDGE + 16 - INSTRUMENTS, height - 6, Pen.SLATE, 10f)
+            label(name, INSTRUMENTS + 4, y + height / 2 + 11 * tall, 30f * tall, Pen.DIM, bold = true)
+            label(value, RIGHT_EDGE - 4, y + height / 2 + size * .36f, size, color, RIGHT, bold = true, width = 340f)
+            if (i > 0) line(INSTRUMENTS, y, RIGHT_EDGE, y, Pen.RULE)
         }
     }
 
     /** Small bars for the pedals, and for the fuel and the boost where there are any. */
-    private fun Pen.pedals(v: GamePanelFrame) {
+    private fun Pen.pedals(v: GamePanelFrame, y: Float) {
         val bars = ArrayList<Triple<String, Float, Int>>()
         // In the game's pause menu these are still where they were when Start was pressed.
         val driving = v[Field.Halted] == 0
         bars += Triple("BRAKE", if (driving) v[Field.Brake] / 100f else 0f, RED)
-        bars += Triple("THROTTLE", if (driving) v[Field.Throttle] / 100f else 0f, GREEN)
+        bars += Triple(THROTTLE, if (driving) v[Field.Throttle] / 100f else 0f, GREEN)
         // The unit of the boost is not known, so it is shown against the highest so far.
         if (v[Field.Turbo] != 0) bars += Triple("BOOST", v[Field.Boost].toFloat() / peakBoost, ACCENT)
         if (v[Field.Tank] > 0) bars += Triple("FUEL", v[Field.Fuel].toFloat() / v[Field.Tank], Pen.GOLD)
-        val width = (1244 - INSTRUMENTS + 16) / bars.size
-        bars.forEachIndexed { i, (name, part, color) ->
-            val x = INSTRUMENTS + i * width
-            label(name, x + 2, PEDALS + 34, 20f, Pen.DIM, bold = true, width = width - 18)
-            box(x, PEDALS + 44, width - 16, 14f, Pen.RULE, 5f)
-            if (part > 0) box(x, PEDALS + 44, (width - 16) * min(part, 1f), 14f, color, 5f)
+        // The longest word gets more of the room, so that all can be read.
+        val share = (RIGHT_EDGE - INSTRUMENTS + 16) / (bars.size + .45f)
+        var x = INSTRUMENTS
+        for ((name, part, color) in bars) {
+            val width = (if (name == THROTTLE) 1.45f * share else share) - 16
+            label(name, x, y + 34 * tall, grow(28f, 30f), Pen.DIM, bold = true, width = width)
+            box(x, y + 44 * tall, width, 16f * tall, Pen.RULE, 5f)
+            if (part > 0) box(x, y + 44 * tall, width * min(part, 1f), 16f * tall, color, 5f)
+            x += width + 16
         }
     }
 
@@ -214,14 +225,13 @@ internal class GranTurismoGauges : GameGauges() {
         val MEDALS = listOf("GOLD" to Pen.GOLD, "SILVER" to 0xffd3dae2.toInt(), "BRONZE" to 0xffd98b52.toInt())
 
         const val INSTRUMENTS = 740f
+        const val RIGHT_EDGE = 1244f
         const val REV_BARS = 36
-        const val PEDALS = 686f
+        const val THROTTLE = "THROTTLE"
 
-        /** The middle of the track map and the room for the line itself. The cars reach a little beyond it. */
+        /** The middle of the track map and the room for the line itself. */
         const val MAP_X = 362f
-        const val MAP_Y = 400f
         const val MAP_WIDTH = 650f
-        const val MAP_HEIGHT = 690f
 
         /** The game's outline has this many pixels both ways, and the one drawn here [DETAIL] times as many. */
         const val OUTLINE = 180f

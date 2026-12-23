@@ -19,6 +19,15 @@ class PageHeightTest {
         Field.Vehicle to 1, Field.Speed to 288, Field.Condition to 1000, Field.Clip to -1,
     )
     private val walking = arrayOf(Field.Health to 9, Field.Money to 7, Field.Clip to 500, Field.Reserve to 10876)
+    private val race = arrayOf(
+        Field.Speed to 388, Field.Gear to 6, Field.Revs to 9000, Field.RedLine to 8500, Field.DialEnd to 10000, Field.Rank to 12, Field.Cars to 12,
+        Field.Lap to 120, Field.Laps to 200, Field.LapTime to 1234567, Field.LastLap to 1234567, Field.BestLap to 1234567, Field.Shown to 31,
+        Field.Throttle to 100, Field.Turbo to 1, Field.Boost to 120, Field.Fuel to 80, Field.Tank to 100,
+    )
+    private val licence = arrayOf(
+        Field.Speed to 5, Field.Gear to 1, Field.DialEnd to 12000, Field.LapTime to 1000, Field.BestLap to -1, Field.Shown to 20,
+        Field.GoldTime to 134400, Field.SilverTime to 138000, Field.BronzeTime to 148800,
+    )
     private val leon = arrayOf(
         Field.Health to 2400, Field.Capacity to 2400, Field.PartnerHealth to 600, Field.PartnerCapacity to 1200, Field.Money to 99999999,
         Field.Weapons to 1, Field.Clip to 100, Field.Magazine to 100, Field.Reserve to 888, Field.CaseColumns to 15, Field.CaseRows to 8,
@@ -27,6 +36,8 @@ class PageHeightTest {
 
     /** Each page with the largest values it can have, and with others that change what is on it. */
     private val pages: List<Pair<PanelGame, GamePanelFrame>> = CITIES.flatMap { listOf(it to frame(*driving), it to frame(*walking), it to frame(Field.Clip to -1)) } + listOf(
+        PanelGame.GranTurismo4 to frame(*race),
+        PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),
         PanelGame.ResidentEvil4 to frame(Field.Room to -1, Field.Selected to -1, Field.CaseColumns to 10, Field.CaseRows to 6),
     )
