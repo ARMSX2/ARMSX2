@@ -437,12 +437,10 @@ fun HomeScreen(
                     }.filter { it.games.isNotEmpty() }
                 },
             )
-            // Feeds HomeInputController's Up/Down step. MUST track gridCellDp: if the estimate and
-            // the real column count diverge, controller navigation skips rows.
-            val estimatedColumns = library.gamesPerRow(
-                if (state.layout == LibraryLayout.Grid) (maxWidth.value / ((if (compact) 112f else 128f) * coverScale)).toInt() else 1,
-            )
-            LaunchedEffect(estimatedColumns) { HomeInputController.setColumnCount(estimatedColumns) }
+            // Asked at each press, so Up and Down go by the columns the grid was last laid out with.
+            LaunchedEffect(state.layout, perShelf) {
+                HomeInputController.setGamesPerRow { library.gamesPerRow(gridState.layoutInfo.maxSpan) }
+            }
             // The cover the pad is on, or none under touch: the index is 0 from the start, so the
             // first cover wore the highlight whether or not a controller was ever used.
             // Only while the selector is in the grid: with it up in Recently Played (or the toolbar,
@@ -2332,7 +2330,7 @@ enum class HomeZone { Toolbar, Search, Recents, Grid }
 object HomeInputController {
     private var owner: HomeViewModel? = null
     private var openMenu: (() -> Unit)? = null
-    private var columns = 3
+    private var gamesPerRow: () -> Int = { 1 }
     val scrollVelocity = mutableFloatStateOf(0f)
 
     // Three vertical zones stacked above the cover grid. The grid itself is
@@ -2386,7 +2384,8 @@ object HomeInputController {
         }
     }
 
-    fun setColumnCount(value: Int) { columns = value.coerceAtLeast(1) }
+    /** HomeScreen registers how many games are in one row, which is how far Up and Down move. */
+    fun setGamesPerRow(count: () -> Int) { gamesPerRow = count }
     fun active(): Boolean = owner != null
 
     /** HomeScreen registers the toolbar button actions here, in visual left→right
@@ -2490,6 +2489,7 @@ object HomeInputController {
                 // second game the move was clamped to the first game, so the selector slid left
                 // instead of reaching Recently Played.
                 dy < 0 -> {
+                    val columns = gamesPerRow()
                     if (viewModel.state.value.selectedIndex < columns) {
                         if (zoneAboveGrid() != HomeZone.Grid) zone.value = zoneAboveGrid()
                     } else {
@@ -2500,7 +2500,7 @@ object HomeInputController {
                 // the bottom toolbar (only when the toolbar is drawn there).
                 dy > 0 -> {
                     val before = viewModel.state.value.selectedIndex
-                    viewModel.moveSelection(columns)
+                    viewModel.moveSelection(gamesPerRow())
                     if (viewModel.state.value.selectedIndex == before && toolbarAtBottom) {
                         if (searchAvailable) zone.value = HomeZone.Search
                         else if (toolbarActions.isNotEmpty()) zone.value = HomeZone.Toolbar

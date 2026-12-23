@@ -11,7 +11,7 @@ import com.armsx2.ui.home.LibraryItem.Toolbar
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** What the library draws above its games, and how many games are in a row. */
+/** What the library draws above its games, and where a game is in the grid below it. */
 class LibraryGridTest {
     private val favorites = LibraryItem.Category("Favorites", emptyList())
     private val racing = LibraryItem.Category("Racing", emptyList())
@@ -66,6 +66,28 @@ class LibraryGridTest {
         val unloaded = grid(LibraryLayout.Grid, query = "", categories = listOf(racing), loaded = false)
         assertEquals(listOf(Toolbar, Recents), unloaded.aboveGames)
         assertEquals(listOf(Toolbar, Recents), grid(LibraryLayout.Grid, games = false).aboveGames)
+    }
+
+    @Test fun aGameIsAfterWhatIsAboveTheGames() {
+        // Toolbar, Recently Played and the line are above.
+        assertEquals(3, grid(LibraryLayout.Grid).itemOfGame(0))
+        assertEquals(14, grid(LibraryLayout.Grid).itemOfGame(11))
+        // The third shelf of five holds the twelfth game.
+        assertEquals(5, grid(LibraryLayout.Shelf).itemOfGame(11))
+        assertEquals(2, grid(LibraryLayout.Shelf, toolbarAtBottom = true).itemOfGame(4))
+        assertEquals(13, grid(LibraryLayout.List, toolbarAtBottom = true).itemOfGame(11))
+        assertEquals(15, grid(LibraryLayout.List, categories = listOf(racing)).itemOfGame(11))
+        assertEquals(5, grid(LibraryLayout.Grid, categories = listOf(favorites, racing)).itemOfGame(0))
+    }
+
+    @Test fun aGameIsAfterWhatIsAboveTheGamesInEveryView() {
+        for (layout in LibraryLayout.entries) for (atBottom in listOf(false, true)) for (query in listOf("", "gran")) {
+            for (recents in listOf(false, true)) for (categories in listOf(emptyList(), listOf(favorites, racing))) {
+                val grid = grid(layout, atBottom, query, recents && query.isBlank(), categories)
+                val case = "$layout, toolbar at bottom $atBottom, search '$query', ${grid.aboveGames}"
+                assertEquals(case, grid.aboveGames.size, grid.itemOfGame(0))
+            }
+        }
     }
 
     @Test fun upAndDownStepOverTheColumnsTheGridHas() {

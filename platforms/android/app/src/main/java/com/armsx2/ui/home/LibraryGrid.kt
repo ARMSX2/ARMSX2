@@ -29,11 +29,11 @@ internal sealed interface LibraryItem {
 internal class LibraryGrid(
     private val layout: LibraryLayout,
     private val perShelf: Int,
-    private val loaded: Boolean,
-    private val query: String,
+    loaded: Boolean,
+    query: String,
     toolbarAtBottom: Boolean,
-    private val recents: Boolean,
-    private val games: Boolean,
+    recents: Boolean,
+    games: Boolean,
     hasCategories: Boolean,
     categories: () -> List<LibraryItem.Category>,
 ) {
@@ -52,14 +52,11 @@ internal class LibraryGrid(
     }
 
     /** The place in the grid of the item that holds the game at [index]. */
-    fun itemOfGame(index: Int): Int {
-        val above = 1 + (if (loaded && query.isNotEmpty()) 1 else 0) + (if (recents) 1 else 0) +
-            (if (loaded && recents && games) 1 else 0)
-        return above + if (layout == LibraryLayout.Shelf) index / perShelf else index
-    }
+    fun itemOfGame(index: Int): Int =
+        aboveGames.size + if (layout == LibraryLayout.Shelf) index / perShelf else index
 
-    /** How many games Up and Down step over. [gridColumns] is the grid's own column count; Shelf view is one column
-     *  of shelves. */
+    /** How many games Up and Down step over. [gridColumns] is the grid's own column count, 0 before it is first laid
+     *  out; Shelf view is one column of shelves. */
     fun gamesPerRow(gridColumns: Int): Int =
         if (layout == LibraryLayout.Shelf) perShelf else gridColumns.coerceAtLeast(1)
 }
