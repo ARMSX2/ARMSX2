@@ -5728,7 +5728,10 @@ static void recRecompile(const u32 startpc)
 			s_nEndBlock = i;
 			break;
 		}
-		if (i != startpc && !follows_di && (i & 0xffc) == 0)
+		// Only the page a block starts on is watched for new code
+		// (memory_protect_recompiled_code). A delay slot or DI's successor can
+		// lie on the next one. The block ends behind it.
+		if (!follows_di && ((i ^ startpc) & ~0xfffu) != 0)
 		{
 			s_nEndBlock = i;
 			break;
