@@ -86,6 +86,16 @@ class SetupByControllerTest {
         )
         assertTrue(File(root, "bios/scph39001.bin").isFile, "the BIOS was not copied")
         assertTrue(!host.onUi { com.armsx2.navigation.UiNavigator.drawerOpen.value })
+
+        // The drawer opens setup again. The way out leads through its pages, with nothing changed.
+        val before = LinkedHashMap<String, List<String>>(FakeCore.base)
+        host.press(host.back)
+        pick("drawer.games.overflow.setup")
+        assertTrue(host.onUi { MainActivityRuntime.setupEditorVisible.value })
+        picture("again")
+        for (name in listOf("again-games", "again-performance", "again-ready", "again-library")) nextPage(name)
+        assertTrue(!host.onUi { MainActivityRuntime.setupEditorVisible.value })
+        assertEquals<Map<String, List<String>>>(before, FakeCore.base)
         host.exit()
     }
 }
