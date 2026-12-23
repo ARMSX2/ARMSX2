@@ -1026,6 +1026,7 @@
   "memcard.type.label": "Tipe",
   "memcard.useDefaultSlots": "Gunakan Slot Default",
   "memcard.useGlobal": "Pakai global",
+  "memcard.ownCard": "Game ini memakai kartunya sendiri, %s. Hanya kartu selain mcd001.ps2 di Slot 1 yang menggantikannya.",
   "network.addHost": "Tambah host",
   "network.address": "Alamat",
   "network.autoGateway": "Auto Gateway",

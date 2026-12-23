@@ -1026,6 +1026,7 @@
   "memcard.type.label": "Loại",
   "memcard.useDefaultSlots": "Dùng slot mặc định",
   "memcard.useGlobal": "Dùng toàn cục",
+  "memcard.ownCard": "Game này dùng thẻ riêng của nó, %s. Chỉ một thẻ khác mcd001.ps2 ở Khe 1 mới thay được thẻ đó.",
   "network.addHost": "Thêm host",
   "network.address": "Địa chỉ",
   "network.autoGateway": "Auto Gateway",

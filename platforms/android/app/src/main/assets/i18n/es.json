@@ -1021,6 +1021,7 @@
  "memcard.type.label": "Tipo",
  "memcard.useDefaultSlots": "Usar slots predeterminados",
  "memcard.useGlobal": "Usar global",
+ "memcard.ownCard": "Este juego usa su propia memory card, %s. Solo la sustituye una memory card distinta de mcd001.ps2 en el slot 1.",
  "network.addHost": "Añadir host",
  "network.address": "Dirección",
  "network.autoGateway": "Gateway automático",

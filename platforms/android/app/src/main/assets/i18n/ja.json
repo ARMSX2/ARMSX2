@@ -1026,6 +1026,7 @@
   "memcard.type.label": "種類",
   "memcard.useDefaultSlots": "デフォルトスロットを使用",
   "memcard.useGlobal": "グローバルを使用",
+  "memcard.ownCard": "このゲームは専用のカード %s を使います。スロット1に mcd001.ps2 以外のカードを入れたときだけ、そのカードに替わります。",
   "network.addHost": "ホストを追加",
   "network.address": "アドレス",
   "network.autoGateway": "自動ゲートウェイ",

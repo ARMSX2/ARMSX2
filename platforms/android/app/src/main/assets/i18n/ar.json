@@ -1026,6 +1026,7 @@
  "memcard.type.label": "النوع",
  "memcard.useDefaultSlots": "استخدام الفتحات الافتراضية",
  "memcard.useGlobal": "استخدام العام",
+ "memcard.ownCard": "هذه اللعبة تستخدم بطاقتها الخاصة %s. لا تحل محلها إلا بطاقة غير mcd001.ps2 في المنفذ 1.",
  "network.addHost": "إضافة مضيف",
  "network.address": "العنوان",
  "network.autoGateway": "بوابة تلقائية",

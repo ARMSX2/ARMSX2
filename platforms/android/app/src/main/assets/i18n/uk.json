@@ -1058,6 +1058,7 @@
   "memcard.type.label": "Тип",
   "memcard.useDefaultSlots": "Використовуйте слоти за замовчуванням",
   "memcard.useGlobal": "Використовувати глобальні",
+  "memcard.ownCard": "Ця гра використовує власну карту, %s. Її замінює лише карта, відмінна від mcd001.ps2, у слоті 1.",
   "network.addHost": "Додати хоста",
   "network.address": "Адреса",
   "network.autoGateway": "Автоматичний шлюз",

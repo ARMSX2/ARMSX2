@@ -1496,6 +1496,7 @@
  "memcard.thisGame": "Este jogo",
  "memcard.thisGame.active": "✓ Este jogo",
  "memcard.useGlobal": "Usar global",
+ "memcard.ownCard": "Este jogo usa o próprio memory card, %s. Só um memory card diferente de mcd001.ps2 no slot 1 toma o lugar dele.",
  "network.enableDev9Ethernet.desc": "Apenas para jogos online ou LAN. Com o adaptador de rede conectado, alguns jogos param de responder totalmente ao controlador. Se um jogo ignorar todos os botões, desligue-o primeiro.",
  "overlay.master.label": "Exibição na tela",
  "overlay.simple.label": "OSD simples (somente FPS)",

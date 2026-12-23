@@ -1026,6 +1026,7 @@
  "memcard.type.label": "Typ",
  "memcard.useDefaultSlots": "Użyj domyślnych slotów",
  "memcard.useGlobal": "Użyj globalnej",
+ "memcard.ownCard": "Ta gra używa własnej karty, %s. Zastępuje ją tylko karta inna niż mcd001.ps2 w slocie 1.",
  "network.addHost": "Dodaj hosta",
  "network.address": "Adres",
  "network.autoGateway": "Auto brama",

@@ -1027,6 +1027,7 @@
  "memcard.type.label": "類型",
  "memcard.useDefaultSlots": "使用預設插槽",
  "memcard.useGlobal": "使用全域預設",
+ "memcard.ownCard": "此遊戲使用自己的專用卡 %s。只有在插槽 1 放入 mcd001.ps2 以外的卡才會取代它。",
  "network.addHost": "新增主機",
  "network.address": "位址",
  "network.autoGateway": "自動閘道",

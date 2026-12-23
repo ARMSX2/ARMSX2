@@ -1059,6 +1059,7 @@
  "memcard.type.label": "تایپ کنید",
  "memcard.useDefaultSlots": "از اسلات های پیش فرض استفاده کنید",
  "memcard.useGlobal": "استفاده از تنظیم جهانی",
+ "memcard.ownCard": "این بازی از کارت خودش، %s، استفاده می‌کند. فقط کارتی غیر از mcd001.ps2 در اسلات ۱ جای آن را می‌گیرد.",
  "network.addHost": "میزبان اضافه کنید",
  "network.address": "آدرس",
  "network.autoGateway": "دروازه خودکار",

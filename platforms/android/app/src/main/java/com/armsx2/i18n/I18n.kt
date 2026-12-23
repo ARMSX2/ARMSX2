@@ -1067,6 +1067,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "memcard.thisGame" to "This game",
     "memcard.thisGame.active" to "✓ This game",
     "memcard.useGlobal" to "Use global",
+    "memcard.ownCard" to "This game plays on its own card, %s. Only a card other than mcd001.ps2 in Slot 1 takes its place.",
     "memcard.slot2" to "Slot 2",
     "memcard.slot2.active" to "✓ Slot 2",
     "memcard.status.coreStarting" to "Core settings are still starting up.",

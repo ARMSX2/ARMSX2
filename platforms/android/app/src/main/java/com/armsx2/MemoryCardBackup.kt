@@ -323,7 +323,8 @@ object MemoryCardBackup {
     /** The cards a start of [game] (null: the BIOS) puts in the slots, or null when the settings cannot be read. */
     internal fun cardsFor(game: GameInfo?): List<String>? {
         val system = runCatching { ConfigStore.resolveForGame(game?.settingsKey) }
-            .getOrElse { runCatching { ConfigStore.loadGlobal() }.getOrNull() ?: return null }.system
+            .getOrElse { runCatching { ConfigStore.loadGlobal() }.getOrNull() ?: return null }
+            .withOwnCard(game?.serial).system
         return buildList {
             if (system.memoryCardSlot1Enabled) add(system.memoryCardSlot1Filename)
             if (system.memoryCardSlot2Enabled) add(system.memoryCardSlot2Filename)

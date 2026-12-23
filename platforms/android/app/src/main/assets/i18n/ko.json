@@ -1026,6 +1026,7 @@
  "memcard.type.label": "유형",
  "memcard.useDefaultSlots": "기본 슬롯 사용",
  "memcard.useGlobal": "전역 사용",
+ "memcard.ownCard": "이 게임은 전용 카드 %s를 사용합니다. 슬롯 1에 mcd001.ps2가 아닌 카드를 넣어야만 바뀝니다.",
  "network.addHost": "호스트 추가",
  "network.address": "주소",
  "network.autoGateway": "자동 게이트웨이",

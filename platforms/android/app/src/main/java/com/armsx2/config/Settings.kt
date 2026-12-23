@@ -1772,16 +1772,18 @@ data class Settings(
         }
     }
 
-    /** These settings with the started game's own memory card in slot 1, if it has one. Earlier versions had a
-     *  switch that gives each game a card named by its serial (the core makes and formats it at boot). No screen
-     *  shows it any more, but whoever turned it on has their saves on those cards. It counts only for a game still
-     *  on the factory-default card: one assigned by hand, for all games or for this one, must stay. */
-    internal fun withOwnCard(): Settings {
-        val serial = MainActivityRuntime.cardSerial?.takeIf { it.isNotBlank() } ?: return this
-        if (!MainActivityRuntime.prefs.getBoolean("memcard.perGame", false) ||
-            !system.memoryCardSlot1Filename.equals("mcd001.ps2", ignoreCase = true)) return this
-        return copy(system = system.copy(memoryCardSlot1Filename = "$serial.ps2", memoryCardSlot1Enabled = true))
-    }
+    /** Whether the game [serial], by default the started one, has a memory card of its own in slot 1. Earlier
+     *  versions had a switch that gives each game a card named by its serial (the core makes and formats it at
+     *  boot). No screen shows it any more, but whoever turned it on has their saves on those cards. It counts only
+     *  for a game still on the factory-default card: one assigned by hand, for all games or for this one, must stay. */
+    internal fun hasOwnCard(serial: String? = MainActivityRuntime.cardSerial): Boolean =
+        !serial.isNullOrBlank() && MainActivityRuntime.prefs.getBoolean("memcard.perGame", false) &&
+            system.memoryCardSlot1Filename.equals("mcd001.ps2", ignoreCase = true)
+
+    /** These settings with the game's own memory card in slot 1, if it has one ([hasOwnCard]). */
+    internal fun withOwnCard(serial: String? = MainActivityRuntime.cardSerial): Settings =
+        if (!hasOwnCard(serial)) this
+        else copy(system = system.copy(memoryCardSlot1Filename = "$serial.ps2", memoryCardSlot1Enabled = true))
 
     /** Every key [applyTo] persists, as "section/key" to value, without writing any of them. */
     internal fun emittedKeys(): LinkedHashMap<String, String> {

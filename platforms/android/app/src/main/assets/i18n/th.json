@@ -1026,6 +1026,7 @@
  "memcard.type.label": "ประเภท",
  "memcard.useDefaultSlots": "ใช้สล็อตเริ่มต้น",
  "memcard.useGlobal": "ใช้ค่าสำหรับทุกเกม",
+ "memcard.ownCard": "เกมนี้ใช้การ์ดของตัวเอง %s เฉพาะการ์ดอื่นที่ไม่ใช่ mcd001.ps2 ในช่อง 1 เท่านั้นที่จะแทนที่ได้",
  "network.addHost": "เพิ่ม host",
  "network.address": "ที่อยู่",
  "network.autoGateway": "Auto Gateway",

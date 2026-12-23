@@ -42,19 +42,40 @@ data class MemoryCardUiState(
 /** Whether [file], from the memory cards folder, is listed as a card. */
 internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.equals("ps2", true)
 
+/** The serial that slot 1 of [game] goes by ([com.armsx2.config.Settings.hasOwnCard]): while it runs the one it
+ *  started with, which is none when another app started it, else the one its next start has. */
+private fun cardSerial(game: GameInfo): String? {
+    val runs = MainActivityRuntime.eState.value != EmuState.STOPPED &&
+        MainActivityRuntime.currentGame.value?.settingsKey == game.settingsKey
+    return if (runs) MainActivityRuntime.cardSerial else game.serial
+}
+
 /** The card in [slot] of [game], or null when that slot is empty. */
 internal fun cardInSlot(game: GameInfo, slot: Int): String? {
-    val system = runCatching { ConfigStore.resolveForGame(game.settingsKey) }.getOrNull()?.system ?: return null
+    val system = runCatching { ConfigStore.resolveForGame(game.settingsKey).withOwnCard(cardSerial(game)) }.getOrNull()?.system ?: return null
     return if (slot == 1) system.memoryCardSlot1Filename.takeIf { system.memoryCardSlot1Enabled }
     else system.memoryCardSlot2Filename.takeIf { system.memoryCardSlot2Enabled }
 }
 
-/** The games the card [name] is for, by the keys of their settings. */
-internal fun gamesWithCard(name: String): List<String> =
-    ConfigStore.allOverrides().filterValues { overrides ->
+/** The games the card [name] is for, by the keys of their settings: the ones it was assigned to, and the one it is
+ *  the own card of, which only its name says. */
+internal fun gamesWithCard(name: String): List<String> {
+    val assigned = ConfigStore.allOverrides().filterValues { overrides ->
         name.equals(overrides.optString("memoryCardSlot1Filename"), true) ||
             name.equals(overrides.optString("memoryCardSlot2Filename"), true)
-    }.keys.sorted()
+    }.keys
+    val own = OWN_CARD.matchEntire(name.uppercase())?.groupValues?.get(1)
+        ?.takeIf { serial -> ConfigStore.resolveForGame(serial).hasOwnCard(serial) }
+    return (assigned + listOfNotNull(own)).sorted()
+}
+
+private val OWN_CARD = Regex("""([A-Z]{4}-\d{5})\.PS2""")
+
+/** What to say when [game] goes on with its own card in [slot] whatever was chosen for it, else null. */
+internal fun ownCardStays(game: GameInfo, slot: Int): String? =
+    if (slot == 1 && ConfigStore.resolveForGame(game.settingsKey).hasOwnCard(game.serial))
+        I18n.get("memcard.ownCard").format("${game.serial}.ps2")
+    else null
 
 class MemoryCardViewModel(application: Application) : AndroidViewModel(application) {
     var state = androidx.compose.runtime.mutableStateOf(MemoryCardUiState())
@@ -372,10 +393,11 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
             overrides.put("memoryCardSlot${slot}Filename", item.file.name)
             ConfigStore.saveOverrides(serial, overrides)
         }.getOrDefault(false)
-        state.value = if (ok) {
-            state.value.copy(message = "${item.file.name} set for this game (slot $slot). Restart the game to apply.")
-        } else {
-            state.value.copy(error = "Unable to set a per-game card.")
+        val stays = ownCardStays(game, slot)
+        state.value = when {
+            !ok -> state.value.copy(error = "Unable to set a per-game card.")
+            stays != null -> state.value.copy(error = stays)
+            else -> state.value.copy(message = "${item.file.name} set for this game (slot $slot). Restart the game to apply.")
         }
         refresh()
     }
@@ -391,10 +413,11 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
             overrides.remove("memoryCardSlot${slot}Filename")
             ConfigStore.saveOverrides(serial, overrides)
         }.getOrDefault(false)
-        state.value = if (ok) {
-            state.value.copy(message = "Slot $slot follows the global card again. Restart the game to apply.")
-        } else {
-            state.value.copy(error = "Unable to clear the per-game card.")
+        val stays = ownCardStays(game, slot)
+        state.value = when {
+            !ok -> state.value.copy(error = "Unable to clear the per-game card.")
+            stays != null -> state.value.copy(error = stays)
+            else -> state.value.copy(message = "Slot $slot follows the global card again. Restart the game to apply.")
         }
         refresh()
     }

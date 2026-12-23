@@ -1021,6 +1021,7 @@
   "memcard.type.label": "Type",
   "memcard.useDefaultSlots": "Utiliser les emplacements par défaut",
   "memcard.useGlobal": "Utiliser le réglage global",
+  "memcard.ownCard": "Ce jeu utilise sa propre carte, %s. Seule une carte autre que mcd001.ps2 dans l'emplacement 1 prend sa place.",
   "network.addHost": "Ajouter un hôte",
   "network.address": "Adresse",
   "network.autoGateway": "Passerelle auto",
