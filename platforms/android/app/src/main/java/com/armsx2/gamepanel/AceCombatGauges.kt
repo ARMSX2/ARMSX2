@@ -35,10 +35,39 @@ internal class AceCombatGauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         val sky = SkyReading(v)
-        heading(v[Field.Facing])
-        if (v[Field.MapSide] > 0) map(v, sky) else radar(v, sky)
-        warnings(v[Field.Warnings])
+        enlarged(pick(1f, 1.36f), RADAR_LEFT, 40f, pick(RADAR_LEFT, 34f), pick(40f, -100f)) {
+            heading(v[Field.Facing])
+            if (v[Field.MapSide] > 0) map(v, sky) else radar(v, sky)
+            warnings(v[Field.Warnings])
+        }
+        if (high) highCells(v, sky) else cells(v, sky)
+        weapons(v, sky)
+        plane(v, sky)
+    }
 
+    /** The values in a high page, where the radar is larger and has less room beside it. */
+    private fun Pen.highCells(v: GamePanelFrame, sky: SkyReading) {
+        val miles = v[Field.Miles] != 0
+        val end = HIGH_COLUMN + HIGH_WIDTH - 16
+        val second = HIGH_COLUMN + HIGH_WIDTH + 12
+        val room = HIGH_WIDTH - 28
+        fun value(text: String, right: Float, y: Float, size: Float, color: Int = PALE, width: Float = room) =
+            label(text, right, y, size, color, RIGHT, bold = true, width = width)
+        for ((x, caption) in listOf(HIGH_COLUMN to "SPEED", second to "ALT")) cell(x, -100f, HIGH_WIDTH, 156f, caption)
+        value("${v[Field.Speed]}", end, 6f, 80f)
+        label(if (miles) "MPH" else "KM/H", end, 42f, 28f, DIM, RIGHT)
+        value("${v[Field.Altitude]}", second + HIGH_WIDTH - 16, 6f, 80f)
+        label(if (miles) "FT" else "M", second + HIGH_WIDTH - 16, 42f, 28f, DIM, RIGHT)
+        for ((x, caption) in listOf(HIGH_COLUMN to "TIME", second to "SCORE")) cell(x, 68f, HIGH_WIDTH, 132f, caption)
+        value(clock(v[Field.TimeLeft]), end, 180f, 76f, if (v[Field.TimeLeft] < 1000) RED else PALE)
+        value("${v[Field.Score]}", second + HIGH_WIDTH - 16, 180f, 76f)
+        val arcade = v[Field.Arcade] != 0
+        cell(HIGH_COLUMN, 212f, 2 * HIGH_WIDTH + 12, 112f, if (arcade) "TARGET" else "WINGMEN")
+        value(if (arcade) "${v[Field.Downed]} / ${v[Field.Targets]}" else sky.order.label.ifEmpty { "-" }, second + HIGH_WIDTH - 16, 306f, 60f, width = 300f)
+        if (!arcade && sky.specialWeapons) tag("SP.WPN", HIGH_COLUMN + 16, 262f, 130f, GREEN)
+    }
+
+    private fun Pen.cells(v: GamePanelFrame, sky: SkyReading) {
         val miles = v[Field.Miles] != 0
         cell(COLUMN, 40f, 200f, 140f, "SPEED")
         label("${v[Field.Speed]}", COLUMN + 184, 132f, 60f, PALE, RIGHT, bold = true, width = 168f)
@@ -62,8 +91,6 @@ internal class AceCombatGauges : GameGauges() {
             label(order, COLUMN + 624, 298f, 44f, PALE, RIGHT, bold = true, width = 278f)
             if (sky.specialWeapons) tag("SP.WPN", COLUMN + 520, 212f, 104f, GREEN)
         }
-        weapons(v, sky)
-        plane(v, sky)
     }
 
     /** The game's compass: the direction the plane flies in, with 45 degrees to each side. */
@@ -231,45 +258,55 @@ internal class AceCombatGauges : GameGauges() {
     private fun Pen.weapons(v: GamePanelFrame, sky: SkyReading) {
         val special = v[Field.Selected] != 0
         val rounds = v[Field.Clip]
-        weapon("GUN", if (rounds < 0) "NO LIMIT" else "$rounds", rounds == 0, false, 340f)
-        weapon("MSSL", "${v[Field.Reserve]}", v[Field.Reserve] == 0, !special, 484f)
-        weapon(sky.weapon.ifEmpty { "SP.WPN" }, "${v[Field.Special]}", v[Field.Special] == 0, special, 628f)
+        weapon("GUN", if (rounds < 0) "NO LIMIT" else "$rounds", rounds == 0, false, pick(340f, 336f))
+        weapon("MSSL", "${v[Field.Reserve]}", v[Field.Reserve] == 0, !special, pick(484f, 526f))
+        weapon(sky.weapon.ifEmpty { "SP.WPN" }, "${v[Field.Special]}", v[Field.Special] == 0, special, pick(628f, 716f))
     }
 
     private fun Pen.weapon(name: String, left: String, empty: Boolean, inHand: Boolean, y: Float) {
         val color = if (empty) RED else if (inHand) GREEN else DIM
-        box(COLUMN, y, 310f, 132f, if (inHand) 0xff0f3a1e.toInt() else CELL, 6f)
-        frame(COLUMN, y, 310f, 132f, color)
-        label(name, COLUMN + 18, y + 48, 38f, color, bold = true, width = 170f)
-        if (inHand) label("SELECTED", COLUMN + 18, y + 112, 22f, color, bold = true)
-        label(left, COLUMN + 292, y + 108, if (left[0].isDigit()) 78f else 40f, if (empty) RED else PALE, RIGHT, bold = true, width = 160f)
+        val x = pick(COLUMN, HIGH_COLUMN)
+        val w = pick(310f, HIGH_WIDTH)
+        val h = pick(132f, 178f)
+        box(x, y, w, h, if (inHand) 0xff0f3a1e.toInt() else CELL, 6f)
+        frame(x, y, w, h, color)
+        label(name, x + 18, y + 48, pick(38f, 44f), color, bold = true, width = pick(170f, 204f))
+        if (inHand) label("SELECTED", x + 18, y + pick(112f, 84f), pick(22f, 28f), color, bold = true)
+        val size = if (left[0].isDigit()) pick(78f, 92f) else pick(40f, 46f)
+        label(left, x + w - 18, y + pick(108f, 158f), size, if (empty) RED else PALE, RIGHT, bold = true, width = pick(160f, 204f))
     }
 
     /** The plane, which turns from green to amber and red with its damage, and below it what hangs on the pylons of the chosen weapon and how far it is loaded. */
     private fun Pen.plane(v: GamePanelFrame, sky: SkyReading) {
-        val x = COLUMN + 330
+        val x = pick(COLUMN + 330, HIGH_COLUMN + HIGH_WIDTH + 12)
+        val y = pick(340f, 336f)
+        val w = pick(310f, HIGH_WIDTH)
         val damage = (100 - v[Field.Health] * 100f / v[Field.Capacity].coerceAtLeast(1)).toInt().coerceIn(0, 100)
         val color = if (damage < 50) blend(GREEN, AMBER, damage / 50f) else blend(AMBER, RED, damage / 50f - 1)
-        cell(x, 340f, 310f, 420f, "DMG")
-        label("$damage%", x + 292, 392f, 48f, if (damage == 0) PALE else color, RIGHT, bold = true)
-        if (!picture("plane", x + 55, 400f, 200f, 200f, color)) arrow(x + 155, 500f, 0f, 90f, color)
+        cell(x, y, w, pick(420f, 558f), "DMG")
+        label("$damage%", x + w - 18, y + pick(52f, 108f), pick(48f, 68f), if (damage == 0) PALE else color, RIGHT, bold = true)
+        val side = pick(200f, 220f)
+        val above = y + pick(60f, 124f)
+        if (!picture("plane", x + (w - side) / 2, above, side, side, color)) arrow(x + w / 2, above + side / 2, 0f, 90f, color)
         val name = if (v[Field.Selected] != 0) "special" else "missile"
-        val pitch = 290f / sky.pylons.size.coerceAtLeast(1)
+        val pitch = (w - 20) / sky.pylons.size.coerceAtLeast(1)
+        val top = y + pick(290f, 370f)
+        val width = pick(96f, 144f)
+        val height = pick(108f, 162f)
         sky.pylons.forEachIndexed { i, percent ->
-            val width = 96f
             val left = x + 10 + pitch * i + (pitch - width) / 2
-            store(name, left, 630f, width, 108f, OFF)
+            store(name, left, top, width, height, OFF)
             if (percent == 0) return@forEachIndexed
             canvas.save()
             path.rewind()
-            val full = 630f + 108f * (100 - percent) / 100
+            val full = top + height * (100 - percent) / 100
             path.moveTo(left, full)
             path.lineTo(left + width, full)
-            path.lineTo(left + width, 740f)
-            path.lineTo(left, 740f)
+            path.lineTo(left + width, top + height + 2)
+            path.lineTo(left, top + height + 2)
             path.close()
             canvas.clipPath(path)
-            store(name, left, 630f, width, 108f, if (percent == 100) GREEN else AMBER)
+            store(name, left, top, width, height, if (percent == 100) GREEN else AMBER)
             canvas.restore()
         }
     }
@@ -287,7 +324,7 @@ internal class AceCombatGauges : GameGauges() {
     private fun Pen.cell(x: Float, y: Float, width: Float, height: Float, caption: String) {
         box(x, y, width, height, CELL, 6f)
         frame(x, y, width, height, EDGE)
-        label(caption, x + 14, y + 34, 24f, GREEN, bold = true)
+        label(caption, x + 14, y + pick(34f, 38f), pick(24f, 28f), GREEN, bold = true)
     }
 
     private fun Pen.tag(text: String, x: Float, y: Float, width: Float, color: Int) {
@@ -342,5 +379,9 @@ internal class AceCombatGauges : GameGauges() {
         private const val MAP_PIXEL = 524288f / 256
 
         private const val COLUMN = 600f
+
+        /** The cells beside the radar in a high page: where the first of two begins, and how wide each is. */
+        private const val HIGH_COLUMN = 758f
+        private const val HIGH_WIDTH = 240f
     }
 }
