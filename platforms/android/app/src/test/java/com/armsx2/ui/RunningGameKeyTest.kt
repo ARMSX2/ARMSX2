@@ -8,12 +8,22 @@ import org.junit.Test
 class RunningGameKeyTest {
     @Test
     fun aDiscsKeyIsItsBareSerial() {
-        assertEquals("SLUS-21621", InGameOverlay.gameKey("SLUS-21621 (A422BB13)"))
+        assertEquals("SLUS-21621", InGameOverlay.gameKey("SLUS-21621 (A422BB13)", arcade = false))
     }
 
     @Test
     fun nothingInTheDriveHasNoKey() {
-        assertNull(InGameOverlay.gameKey(" (00000000)"))
-        assertNull(InGameOverlay.gameKey(" (A422BB13)"))
+        assertNull(InGameOverlay.gameKey(" (00000000)", arcade = false))
+        assertNull(InGameOverlay.gameKey(" (A422BB13)", arcade = false))
+    }
+
+    @Test
+    fun theBiosHasNoKeyThoughItReportsASerial() {
+        assertNull(InGameOverlay.gameKey("20040614-100909 (00000000)", arcade = false))
+    }
+
+    @Test
+    fun anArcadeGameHasItsOwnThoughItsCrcIsZero() {
+        assertEquals("NM00012", InGameOverlay.gameKey("NM00012 (00000000)", arcade = true))
     }
 }

@@ -165,15 +165,18 @@ object InGameOverlay {
         }
     }
 
-    /** The key the running game's settings are stored under, or null when the core names no game. */
+    /** The key the running game's settings are stored under, or null when only the global ones apply:
+     *  with no game, and in the BIOS. */
     internal fun runningGameKey(): String? =
         MainActivityRuntime.currentGame.value?.settingsKey
-            ?: runCatching { gameKey(NativeApp.getPauseGameSerial()) }.getOrNull()
+            ?: runCatching { gameKey(NativeApp.getPauseGameSerial(), NativeApp.isArcadeSession()) }.getOrNull()
 
     /** The key of a game started without a library entry (Boot Disc), from [coreName], the core's name for
-     *  what runs: "SLUS-21621 (A422BB13)". A start from the library looks its settings up by the bare serial. */
-    internal fun gameKey(coreName: String): String? =
-        coreName.substringBefore(" (").trim().takeIf(String::isNotBlank)
+     *  what runs: "SLUS-21621 (A422BB13)". A start from the library looks its settings up by the bare serial.
+     *  A CRC of 0 is an [arcade] game's, or the BIOS's, whose serial is the date it was built. */
+    internal fun gameKey(coreName: String, arcade: Boolean): String? =
+        if (coreName.endsWith(" (00000000)") && !arcade) null
+        else coreName.substringBefore(" (").trim().takeIf(String::isNotBlank)
 
     private fun scopeOf(serial: String?) = if (serial == null) SettingsScope.Global else SettingsScope.Game
 
