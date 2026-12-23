@@ -44,18 +44,19 @@ internal class RogueGalaxyGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        label(v.text(NAME_AT, NAME_SIZE), 40f, 68f, 42f, PAPER, bold = true, width = 760f)
-        disc(RIGHT - 18, 54f, 21f, GOLD)
-        label("Z", RIGHT - 18, 66f, 34f, NIGHT, Pen.CENTER, bold = true)
-        label("%,d".format(java.util.Locale.ROOT, v[Field.Money]), RIGHT - 52, 68f, 42f, PAPER, Pen.RIGHT, bold = true, width = 350f)
-        map(v)
-        for (i in 0 until PARTY) member(v, i, 104f + i * 228)
-    }
-
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (held || v[Field.Scene] == 0 || hypot(x - CX, y - CY) > RADIUS) return false
-        reach = if (reach == NEAR) FAR else NEAR
-        return true
+        label(v.text(NAME_AT, NAME_SIZE), 40f, pick(68f, -52f), pick(42f, 50f), PAPER, bold = true, width = 760f)
+        enlarged(pick(1f, 1.2f), RIGHT, 68f, toY = pick(68f, -52f)) {
+            disc(RIGHT - 18, 54f, 21f, GOLD)
+            label("Z", RIGHT - 18, 66f, 34f, NIGHT, Pen.CENTER, bold = true)
+            label("%,d".format(java.util.Locale.ROOT, v[Field.Money]), RIGHT - 52, 68f, 42f, PAPER, Pen.RIGHT, bold = true, width = 350f)
+        }
+        val k = pick(1f, 1.3f)
+        val x = pick(CX, 430f)
+        val y = pick(CY, 416f)
+        enlarged(k, CX, CY, x, y) { map(v) }
+        val radius = RADIUS * k
+        if (v[Field.Scene] != 0) onTap(x - radius, y - radius, 2 * radius, 2 * radius, holds = false) { reach = if (reach == NEAR) FAR else NEAR }
+        for (i in 0 until PARTY) if (high) highMember(v, i, -24f + i * 312) else member(v, i, 104f + i * 228)
     }
 
     // ---- The map ----
@@ -84,7 +85,7 @@ internal class RogueGalaxyGauges : GameGauges() {
         arrow(v[Field.Facing])
         disc(CX, CY - RADIUS, 23f, EDGE)
         label("N", CX, CY - RADIUS + 11, 31f, PAPER, Pen.CENTER, bold = true)
-        label(I18n.get("secondScreen.gauges.tapZoom"), 40f, 786f, 23f, DIM, bold = true, width = 200f)
+        label(I18n.get("secondScreen.gauges.tapZoom"), 40f, 786f, 23f, DIM, bold = true, width = 300f)
     }
 
     private fun Pen.mark(mark: Mark, x: Float, y: Float) {
@@ -113,53 +114,90 @@ internal class RogueGalaxyGauges : GameGauges() {
 
     // ---- The party ----
 
+    private fun value(v: GamePanelFrame, index: Int, member: Member) =
+        v.values[Field.Points.ordinal + index * Member.entries.size + member.ordinal]
+
+    /** In a high page a card is narrower, because the map is larger, and has the values below the face. */
+    private fun Pen.highMember(v: GamePanelFrame, index: Int, y: Float) {
+        fun value(member: Member) = value(v, index, member)
+        val who = value(Member.WHO)
+        if (who == 0) return
+        val down = value(Member.HEALTH) == 0
+        val left = 858f
+        val right = 1230f
+        box(left, y, 392f, 292f, if (who == v[Field.Selected]) CYAN else EDGE, 18f)
+        box(left + 4, y + 4, 384f, 284f, SLATE, 15f)
+        face(who, left + 18, y + 18, down)
+        val name = NAMES.getOrElse(who - 1) { "" }
+        label(name, left + 166, y + 58, 38f, if (down) DIM else PAPER, bold = true, width = 206f)
+        label("LV ${value(Member.LEVEL)}", left + 166, y + 108, 38f, PAPER, bold = true)
+        if (down) label("DOWN", right, y + 108, 32f, RED, Pen.RIGHT, bold = true)
+        if (v[Field.InFight] == 1) action(value(Member.ACTION), y + 130, left + 166, right, 20f)
+        rows(v, index, left + 18, y + 160, right, 42f)
+    }
+
+    private fun Pen.face(who: Int, x: Float, y: Float, down: Boolean) {
+        box(x, y, 132f, 132f, DEEP, 12f)
+        if (!picture("face$who", x + 2, y + 2, 128f, 128f))
+            label(NAMES.getOrElse(who - 1) { "" }.take(1), x + 66, y + 94, 80f, EDGE, Pen.CENTER, bold = true)
+        if (down) box(x, y, 132f, 132f, SHADE, 12f)
+    }
+
+    private fun Pen.rows(v: GamePanelFrame, index: Int, x: Float, y: Float, right: Float, step: Float) {
+        fun value(member: Member) = value(v, index, member)
+        val health = value(Member.HEALTH)
+        val most = value(Member.HEALTH_CAP)
+        row("HP", x, y, right, health, most, if (health * 4 <= most) RED else ORANGE)
+        row("AP", x, y + step, right, value(Member.ABILITY), value(Member.ABILITY_CAP), GREEN)
+        row("EXP", x, y + 2 * step, right, value(Member.EXPERIENCE), value(Member.NEEDED), BLUE)
+    }
+
     private fun Pen.member(v: GamePanelFrame, index: Int, y: Float) {
-        fun value(member: Member) = v.values[Field.Points.ordinal + index * Member.entries.size + member.ordinal]
+        fun value(member: Member) = value(v, index, member)
         val who = value(Member.WHO)
         if (who == 0) return
         val down = value(Member.HEALTH) == 0
         box(LEFT, y, RIGHT - LEFT, 216f, if (who == v[Field.Selected]) CYAN else EDGE, 18f)
         box(LEFT + 4, y + 4, RIGHT - LEFT - 8, 208f, SLATE, 15f)
-        box(LEFT + 18, y + 18, 132f, 132f, DEEP, 12f)
+        face(who, LEFT + 18, y + 18, down)
         val name = NAMES.getOrElse(who - 1) { "" }
-        if (!picture("face$who", LEFT + 20, y + 20, 128f, 128f)) label(name.take(1), LEFT + 84, y + 112, 80f, EDGE, Pen.CENTER, bold = true)
-        if (down) box(LEFT + 18, y + 18, 132f, 132f, SHADE, 12f)
         label("LV ${value(Member.LEVEL)}", LEFT + 84, y + 190, 34f, PAPER, Pen.CENTER, bold = true)
 
         label(name, BARS, y + 50, 36f, if (down) DIM else PAPER, bold = true, width = 230f)
         if (down) label("DOWN", RIGHT - 24, y + 50, 36f, RED, Pen.RIGHT, bold = true)
-        val health = value(Member.HEALTH)
-        val most = value(Member.HEALTH_CAP)
-        row("HP", y + 68, health, most, if (health * 4 <= most) RED else ORANGE)
-        row("AP", y + 106, value(Member.ABILITY), value(Member.ABILITY_CAP), GREEN)
-        row("EXP", y + 144, value(Member.EXPERIENCE), value(Member.NEEDED), BLUE)
-        if (v[Field.InFight] == 1) action(value(Member.ACTION), y + 184)
+        rows(v, index, BARS, y + 68, RIGHT - 24, 38f)
+        if (v[Field.InFight] == 1) action(value(Member.ACTION), y + 184, BARS, RIGHT - 24, 14f)
     }
 
     /** A value with its bar. One without a limit, such as the experience at the last level, has neither. */
-    private fun Pen.row(caption: String, y: Float, value: Int, most: Int, color: Int) {
-        label(caption, BARS, y + 24, 25f, DIM, bold = true)
-        val x = BARS + 62
-        val w = 160f
-        box(x, y + 6, w, 18f, DEEP, 5f)
+    private fun Pen.row(caption: String, left: Float, y: Float, right: Float, value: Int, most: Int, color: Int) {
+        label(caption, left, y + pick(24f, 27f), pick(25f, 29f), DIM, bold = true)
+        val x = left + pick(62f, 70f)
+        val text = "$value / $most"
+        // In a high page there is room for a long one or for the bar.
+        val alone = high && text.length > 13
+        val w = pick(160f, 84f)
+        val h = pick(18f, 22f)
+        val size = pick(30f, 36f)
+        if (!alone) box(x, y + 6, w, h, DEEP, 5f)
         if (most <= 0) {
-            label("–", RIGHT - 24, y + 26, 30f, DIM, Pen.RIGHT, bold = true)
+            label("–", right, y + pick(26f, 29f), size, DIM, Pen.RIGHT, bold = true)
             return
         }
         // Something is to be seen of whatever is left.
         val filled = if (value <= 0) 0f else max(4f, w * min(value, most) / most)
-        if (filled > 0) box(x, y + 6, filled, 18f, color, min(5f, filled / 2))
-        label("$value / $most", RIGHT - 24, y + 26, 30f, PAPER, Pen.RIGHT, bold = true, width = 136f)
+        if (filled > 0 && !alone) box(x, y + 6, filled, h, color, min(5f, filled / 2))
+        label(text, right, y + pick(26f, 29f), size, PAPER, Pen.RIGHT, bold = true, width = if (alone) right - x else pick(136f, 190f))
     }
 
     /** The gauge that attacks use up, in as many pieces as on the game's own screen. */
-    private fun Pen.action(value: Int, y: Float) {
-        val w = (RIGHT - 24 - BARS - (PIECES - 1) * 6) / PIECES
+    private fun Pen.action(value: Int, y: Float, left: Float, right: Float, h: Float) {
+        val w = (right - left - (PIECES - 1) * 6) / PIECES
         for (i in 0 until PIECES) {
-            val x = BARS + i * (w + 6)
+            val x = left + i * (w + 6)
             val filled = w * (value.toFloat() * PIECES / FULL_ACTION - i).coerceIn(0f, 1f)
-            box(x, y, w, 14f, DEEP, 4f)
-            if (filled > 0) box(x, y, filled, 14f, CYAN, min(4f, filled / 2))
+            box(x, y, w, h, DEEP, 4f)
+            if (filled > 0) box(x, y, filled, h, CYAN, min(4f, filled / 2))
         }
     }
 
@@ -187,9 +225,13 @@ internal class RogueGalaxyGauges : GameGauges() {
         private const val PIXELS = 8
 
         private const val FACE = 48
+
+        /** The middle of the map and its radius, before it is enlarged. */
         private const val CX = 334f
         private const val CY = 442f
         private const val RADIUS = 308f
+
+        /** The cards in a page that is not high. */
         private const val LEFT = 676f
         private const val RIGHT = 1240f
         private const val BARS = LEFT + 172

@@ -42,10 +42,10 @@ class RogueGalaxyGaugesTest {
 
     @Test fun aTapOnTheMapZooms() {
         val withMap = frame(Field.Scene to 2)
-        assertTrue(gauges.tap(withMap, 334f, 442f, false))
-        assertTrue("and back", gauges.tap(withMap, 334f, 442f, false))
-        assertFalse("a hold", gauges.tap(withMap, 334f, 442f, true))
-        assertFalse("on the party", gauges.tap(withMap, 900f, 442f, false))
-        assertFalse("where there is no map", gauges.tap(frame(), 334f, 442f, false))
+        assertTrue(gauges.tapped(withMap, 334f, 442f))
+        assertTrue("and back", gauges.tapped(withMap, 334f, 442f))
+        assertFalse("a hold", gauges.tapped(withMap, 334f, 442f, true))
+        assertFalse("on the party", gauges.tapped(withMap, 900f, 442f))
+        assertFalse("where there is no map", gauges.tapped(frame(), 334f, 442f))
     }
 }

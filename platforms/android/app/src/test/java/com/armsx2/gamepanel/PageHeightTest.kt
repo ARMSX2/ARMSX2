@@ -99,6 +99,11 @@ class PageHeightTest {
             frame(Field.Diameter to 5000, Field.StartDiameter to 5000),
         ),
         PanelGame.Burnout3 to listOf(frame(Field.Speed to 330), frame(Field.Speed to 330, Field.Nearby to 1).put(0, 1500 shl 16)),
+        PanelGame.RogueGalaxy to listOf(0, 1).map { fight ->
+            frame(Field.Money to 99999999, Field.InFight to fight, Field.Selected to 1, Field.Scene to 5).also { v ->
+                for (i in 0 until 3) v.put(i * 9, i + 1, 99, if (i == 2) 0 else 9999, 9999, 999, 999, 999999, 999999, 1000)
+            }
+        },
         PanelGame.SnakeEater to listOf(
             frame(
                 Field.Health to 255, Field.Capacity to 255, Field.Stamina to 30000, Field.StaminaCap to 30000, Field.Camo to 100, Field.Uniform to 1,
