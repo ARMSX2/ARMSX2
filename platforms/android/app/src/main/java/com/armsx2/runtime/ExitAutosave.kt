@@ -6,6 +6,7 @@ package com.armsx2.runtime
 import com.armsx2.EmuState
 import com.armsx2.bugreport.GameControl
 import com.armsx2.bugreport.SavestateAttempt
+import com.armsx2.ui.InGameOverlay
 
 /** What the core's VM does: VMState in pcsx2/VMManager.h, in the same order. */
 internal enum class CoreState {
@@ -35,10 +36,10 @@ internal enum class ExitAutosave {
 
         /**
          * Whether what the core runs as [coreName] ("SLUS-21621 (A422BB13)", its serial and CRC) can have save states,
-         * which are named after it: not the BIOS or a GS dump. An arcade game's CRC is always 0.
+         * which are named after it: not the BIOS, a disc without a serial, or a GS dump.
          */
         fun canSave(coreName: String, arcade: Boolean, dump: Boolean): Boolean =
-            !dump && (!coreName.endsWith(" (00000000)") || (arcade && !coreName.startsWith(" (")))
+            !dump && InGameOverlay.gameKey(coreName, arcade) != null
 
         /**
          * Writes the autosave with [save]. The core refuses one while the card is busy, and that count

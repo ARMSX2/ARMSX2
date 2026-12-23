@@ -119,6 +119,12 @@ class ExitAutosaveTest {
         assertFalse(ExitAutosave.canSave("SLUS-21621 (A422BB13)", arcade = false, dump = true))
     }
 
+    /** A homebrew disc whose program is not named like a serial. */
+    @Test
+    fun aDiscWithoutASerialHasNoSaveStates() {
+        assertFalse(ExitAutosave.canSave(" (A422BB13)", arcade = false, dump = false))
+    }
+
     @Test
     fun thePlayerIsAskedAboutAGameThatIsStillThere() {
         assertTrue(ExitAutosave.canAsk(stopping = false, app = EmuState.RUNNING, core = CoreState.RUNNING))
