@@ -54,6 +54,7 @@ internal object GamePanel {
     private var textures: Map<String, Bitmap> = emptyMap()
     private val search = PictureSearch()
     private val repainting = Repainting()
+    private val mapChange = MapChange<Pictures>()
 
     /** Stands for the pictures being loaded, so that a load for an earlier scene is told apart; null when there is none. */
     private var loading: Any? = null
@@ -125,6 +126,10 @@ internal object GamePanel {
         lastReading = now
         if (next[Field.Id] != game || next[Field.Generation] != generation || next[Field.Scene] != scene)
             start(next[Field.Id], next[Field.Generation], next[Field.Scene])
+        mapChange.next(frame, next, gauges?.ofMap.orEmpty())?.let {
+            pictures = it
+            revision++
+        }
         if (!next.values.contentEquals(frame.values)) revision++
         frame = next.also { next = frame }
         if (!paused && gauges?.sample(frame, now) == true) revision++
@@ -154,7 +159,8 @@ internal object GamePanel {
         if (id != game || newScene != scene) {
             val same = gauges.takeIf { id == game }
             textures = same?.let { textures.filterKeys(it::stays) }.orEmpty()
-            pictures = Pictures(textures)
+            mapChange.begin(same != null && newGeneration == generation && same.beside(frame[Field.Scene], newScene))
+            if (!mapChange.oldStays) pictures = Pictures(textures)
             search.startOver(same?.ofScene ?: -1)
         } else {
             search.again()
@@ -203,7 +209,8 @@ internal object GamePanel {
                     if (missing != 0) search.end(missing, left and missing, SystemClock.uptimeMillis())
                     if (left and changed != 0) repainting.again()
                     textures = if (search.complete && drawing.changing == 0) all.filterKeys(drawing::stays) else all
-                    made?.let {
+                    val all = left and drawing.ofScene == 0
+                    if (made != null || mapChange.oldStays) mapChange.loaded(made ?: Pictures(textures), all, search.discToCome)?.let {
                         pictures = it
                         revision++
                     }

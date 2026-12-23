@@ -36,6 +36,14 @@ class ResidentEvilGaugesTest {
         assertEquals(listOf("item4", "item170"), listOf("item4", "room4", "item170", "sheets", "ground", "signs").filter(gauges::stays))
     }
 
+    @Test fun aHallIsOnTheMapsOfTwoAreas() {
+        assertTrue(gauges.beside(6, 7) && gauges.beside(7, 6))
+        assertTrue("back before the other map was there", gauges.beside(6, 6))
+        for ((area, other) in listOf(5 to 6, 7 to 8, 0 to 6, 7 to 0, 1 to 2)) assertFalse("$area $other", gauges.beside(area, other))
+        val rooms = setOf(Field.Room, Field.RoomsShown, Field.RoomsEntered, Field.RoomsSealed, Field.Destination, Field.Merchants)
+        assertEquals("what goes by the numbers of the map's rooms and marks", rooms + Field.Scene, gauges.ofMap.toSet())
+    }
+
     // The same item as in the test of the emulator's side, which packs it.
     @Test fun anItemOfTheCaseIsUnpacked() {
         val v = frame(Field.Selected to 1)

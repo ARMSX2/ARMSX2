@@ -33,6 +33,13 @@ internal class ResidentEvilGauges : GameGauges() {
     override val ofScene: Int get() = GamePanelNative.DISC_PART
     override fun stays(name: String): Boolean = name.startsWith("item")
 
+    // One hall is on the maps of two areas. The rooms and the marks have other numbers on each map.
+    override fun beside(scene: Int, other: Int): Boolean = scene in 6..7 && other in 6..7
+    override val ofMap: List<Field>
+        get() = listOf(
+            Field.Scene, Field.Room, Field.RoomsShown, Field.RoomsEntered, Field.RoomsSealed, Field.Destination, Field.Merchants,
+        )
+
     override val bar = BarColours(GROUND, INK, ORANGE)
 
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Weapon, Item.Ammunition)

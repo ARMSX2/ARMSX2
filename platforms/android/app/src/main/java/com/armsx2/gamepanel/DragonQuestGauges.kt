@@ -8,6 +8,7 @@ import com.armsx2.gamepanel.Pen.Companion.INK
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
@@ -20,6 +21,10 @@ import kotlin.math.sin
 internal class DragonQuestGauges : GameGauges() {
     /** The map of the world comes as the four squares around the nearest corner. */
     override val mapColumns get() = 2
+
+    override fun beside(scene: Int, other: Int): Boolean =
+        scene shr 24 == WORLD && other shr 24 == WORLD &&
+            abs((scene and 15) - (other and 15)) <= 1 && abs((scene shr 4 and 15) - (other shr 4 and 15)) <= 1
 
     private var scene = -1
     private var since = 0L
@@ -328,6 +333,9 @@ internal class DragonQuestGauges : GameGauges() {
         }
 
         const val HOUSE_SIZE = 4
+
+        /** The kind of a scene that is a part of the world. */
+        private const val WORLD = 3
 
         /** The world's edges and one of its squares, in the game's unit. */
         private const val WORLD_WEST = -58000f

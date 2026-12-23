@@ -8,6 +8,7 @@ import com.armsx2.gamepanel.GamePanelPage.Gauges
 import com.armsx2.gamepanel.GamePanelRules.NEVER
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -169,6 +170,47 @@ class GamePanelRulesTest {
     }
 
     // ---- Taps ----
+
+    private fun frame(scene: Int, room: Int, east: Int) = GamePanelFrame().apply {
+        values[Field.Scene.ordinal] = scene
+        values[Field.Room.ordinal] = room
+        values[Field.East.ordinal] = east
+    }
+
+    private fun MapChange<String>.reads(shown: GamePanelFrame, next: GamePanelFrame) =
+        next(shown, next, listOf(Field.Scene, Field.Room)) to listOf(next[Field.Scene], next[Field.Room], next[Field.East])
+
+    @Test fun theOldMapStaysWithItsValuesUntilTheNextIsThere() {
+        val map = MapChange<String>()
+        assertEquals("first", map.loaded("first", all = true, toCome = false))
+        assertEquals(null to listOf(6, 4, 100), map.reads(frame(6, 3, 99), frame(6, 4, 100)))
+
+        map.begin(beside = true)
+        val shown = frame(6, 4, 100)
+        assertEquals(null to listOf(6, 4, 130), map.reads(shown, frame(7, 0, 130)))
+        assertNull("not all of it", map.loaded("half", all = false, toCome = true))
+        assertEquals(null to listOf(6, 4, 140), map.reads(shown, frame(7, 0, 140)))
+        assertNull("it comes with the values that go with it", map.loaded("whole", all = true, toCome = false))
+        assertEquals("whole" to listOf(7, 0, 150), map.reads(shown, frame(7, 0, 150)))
+        assertEquals(null to listOf(7, 1, 160), map.reads(frame(7, 0, 150), frame(7, 1, 160)))
+        assertEquals("later", map.loaded("later", all = true, toCome = false))
+    }
+
+    @Test fun theOldMapGoesWhenThereIsNoneToCome() {
+        val map = MapChange<String>()
+        map.begin(beside = true)
+        assertNull(map.loaded("nothing", all = false, toCome = false))
+        assertEquals("nothing" to listOf(7, 0, 150), map.reads(frame(6, 4, 100), frame(7, 0, 150)))
+    }
+
+    @Test fun theOldMapGoesAtOnceWhenHeIsSomewhereElse() {
+        val map = MapChange<String>()
+        map.begin(beside = true)
+        assertNull(map.loaded("whole", all = true, toCome = false))
+        map.begin(beside = false)
+        assertEquals(null to listOf(9, 0, 150), map.reads(frame(6, 4, 100), frame(9, 0, 150)))
+        assertEquals("other", map.loaded("other", all = false, toCome = true))
+    }
 
     @Test fun aFingerThatStaysInPlaceIsATap() {
         val touch = Touch(100f, 200f, 16)

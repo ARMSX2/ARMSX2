@@ -129,6 +129,44 @@ internal class Repainting {
     }
 }
 
+/**
+ * Leaves the map of a scene on the page until that of the scene beside it is there, and with it the values that go with
+ * it. [P] stands for the pictures, which a test has none of.
+ */
+internal class MapChange<P : Any> {
+    var oldStays = false
+        private set
+    private var arrived: P? = null
+
+    /** Another scene has begun, [beside] the one that the page has a map of or not. */
+    fun begin(beside: Boolean) {
+        oldStays = beside
+        arrived = null
+    }
+
+    /**
+     * A load has ended, with all of the new scene's pictures or not, and [toCome] says whether there may be more later.
+     * Returns the [pictures] if the page gets them at once.
+     */
+    fun loaded(pictures: P, all: Boolean, toCome: Boolean): P? {
+        if (!oldStays) return pictures
+        if (all || !toCome) arrived = pictures
+        return null
+    }
+
+    /**
+     * For each reading: changes the values of [ofMap] in the [next] one to those the page has [shown], or returns the new
+     * pictures when they are there.
+     */
+    fun next(shown: GamePanelFrame, next: GamePanelFrame, ofMap: List<Field>): P? {
+        if (!oldStays) return null
+        val pictures = arrived
+        if (pictures != null) begin(beside = false)
+        else for (field in ofMap) next.values[field.ordinal] = shown[field]
+        return pictures
+    }
+}
+
 /** A finger that went down at a place in a view. It is a tap or a hold until it moves more than the [slop]. */
 internal class Touch(private val downX: Float, private val downY: Float, private val slop: Int) {
     private var still = true

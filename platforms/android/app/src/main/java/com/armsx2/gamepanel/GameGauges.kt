@@ -43,6 +43,12 @@ internal abstract class GameGauges {
      */
     open val ofScene: Int get() = -1
 
+    /** Whether two scenes lie side by side, so that the map of one still shows where the player is just after the border. */
+    open fun beside(scene: Int, other: Int): Boolean = false
+
+    /** The values of a reading that go with the map of its scene, and mean something else with that of another. */
+    open val ofMap: List<Field> get() = listOf(Field.Scene)
+
     /** Whether a texture is the same in every scene, and one that [draw] uses as it is. */
     open fun stays(name: String): Boolean = false
 

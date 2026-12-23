@@ -33,6 +33,19 @@ class DragonQuestGaugesTest {
         assertEquals("", Member(v, 0).name)
     }
 
+    @Test fun theSquaresOfTheWorldLieSideBySide() {
+        fun corner(row: Int, column: Int) = (3 shl 24) or (row shl 4) or column
+        val gauges = DragonQuestGauges()
+        for ((row, column) in listOf(2 to 4, 2 to 6, 1 to 5, 3 to 5, 3 to 6, 1 to 4))
+            assertTrue("$row $column", gauges.beside(corner(2, 5), corner(row, column)))
+        for ((row, column) in listOf(2 to 3, 2 to 7, 0 to 5, 4 to 5))
+            assertFalse("$row $column", gauges.beside(corner(2, 5), corner(row, column)))
+        assertFalse("a town", gauges.beside(corner(2, 5), (1 shl 24) or (2 shl 4) or 5))
+        assertFalse("two towns", gauges.beside((1 shl 24) or 1, (1 shl 24) or 2))
+        assertFalse("no map", gauges.beside(0, corner(0, 0)))
+        assertEquals(listOf(Field.Scene), gauges.ofMap)
+    }
+
     @Test fun anEnemyIsReadBackFromItsValues() {
         val v = frame(Field.Foes to 4)
         v.put(28 + 21, "Lord of the Dragovians")
