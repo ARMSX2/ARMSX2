@@ -5,6 +5,7 @@
 // driver, so what it reports can be tested on a machine with no Mali.
 
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE // MAP_ANONYMOUS, which older C libraries leave out of POSIX
 
 #include "mali_kbase_fake.h"
 
