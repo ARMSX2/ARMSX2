@@ -90,8 +90,8 @@ namespace Catalog
 	};
 
 	/// Which cover files the downloader wrote, kept beside them in <covers_dir>/downloaded.json as file
-	/// name -> SHA-256 of the bytes written, or "" for a cover the player chose. The UI writes it too
-	/// while a job runs, so every call reads the file again. Safe to use from any thread.
+	/// name in lower case -> SHA-256 of the bytes written, or "" for a cover the player chose. The UI
+	/// writes it too while a job runs, so every call reads the file again. Safe to use from any thread.
 	class CoverRecord
 	{
 	public:
@@ -109,6 +109,7 @@ namespace Catalog
 		bool SetPlayers(const std::string& path);
 
 		/// Copies the picture `source` to `path`, a file in the covers folder, and notes that the player chose it.
+		/// When that fails (false), the cover that was at `path` stays. `source` may be `path` itself.
 		bool CopyPlayers(const std::string& source, const std::string& path);
 
 	private:

@@ -15,6 +15,7 @@
 
 #include "common/FileSystem.h"
 #include "common/Path.h"
+#include "common/SHA256.h"
 
 #include "fmt/format.h"
 
@@ -314,6 +315,70 @@ TEST(CoverRecordTest, TellsADownloadedCoverFromThePlayersOwn)
 	// Names the downloader never uses for this game.
 	for (const char* name : {"Kuon.jpg", "SLUS-21007.jpeg", "SLES-50021.jpg", "SLUS-21007"})
 		EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", put(name, "x")), CoverOwner::Player) << name;
+}
+
+// Windows and macOS find a cover whatever the case of its name.
+TEST(CoverRecordTest, TheCaseOfACoversNameMakesNoDifference)
+{
+	ScopedTempDir dir;
+	const std::string cover = dir.File("SLUS-21007.jpg");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(cover.c_str(), "x"));
+	for (const char* name : {"SLUS-21007.JPG", "slus-21007.jpg"})
+	{
+		ASSERT_TRUE(CoverRecord(dir.Dir()).SetDownloaded(cover, "x"));
+		ASSERT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Downloader);
+		ASSERT_TRUE(CoverRecord(dir.Dir()).SetPlayers(dir.File(name)));
+		EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Player) << name;
+	}
+}
+
+TEST(CoverRecordTest, ARecordWithTheNameInBothCasesKeepsThePlayersCover)
+{
+	ScopedTempDir dir;
+	const std::string cover = dir.File("SLUS-21007.jpg");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(cover.c_str(), "x"));
+	const std::string hash = SHA256Digest::HashHex("x");
+	for (const std::string& covers : {fmt::format(R"("SLUS-21007.JPG":"","SLUS-21007.jpg":"{}")", hash),
+			 fmt::format(R"("SLUS-21007.JPG":"{}","SLUS-21007.jpg":"")", hash)})
+	{
+		ASSERT_TRUE(FileSystem::WriteStringToFile(dir.File(CoverRecord::FILE_NAME).c_str(), fmt::format(R"({{"covers":{{{}}}}})", covers)));
+		EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Player) << covers;
+	}
+}
+
+TEST(CoverRecordTest, ThePlayersPictureTakesThePlaceOfACover)
+{
+	ScopedTempDir dir;
+	const std::string cover = dir.File("SLUS-21007.jpg");
+	const std::string picture = dir.File("art.jpg");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(cover.c_str(), "old"));
+	ASSERT_TRUE(CoverRecord(dir.Dir()).SetDownloaded(cover, "old"));
+	ASSERT_TRUE(FileSystem::WriteStringToFile(picture.c_str(), "new"));
+
+	EXPECT_TRUE(CoverRecord(dir.Dir()).CopyPlayers(picture, cover));
+	EXPECT_EQ(ReadFile(cover), "new");
+	EXPECT_EQ(ReadFile(picture), "new");
+	EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Player);
+}
+
+// The covers folder holds SLUS-21007.jpg, which is shown, and SLUS-21007.png, which the player picks.
+TEST(CoverRecordTest, APictureThatIsAlreadyInItsPlaceStays)
+{
+	ScopedTempDir dir;
+	const std::string cover = dir.File("SLUS-21007.png");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(cover.c_str(), "own"));
+	EXPECT_TRUE(CoverRecord(dir.Dir()).CopyPlayers(cover, cover));
+	EXPECT_EQ(ReadFile(cover), "own");
+	EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Player);
+}
+
+TEST(CoverRecordTest, ACoverStaysWhenThePictureCannotBeRead)
+{
+	ScopedTempDir dir;
+	const std::string cover = dir.File("SLUS-21007.jpg");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(cover.c_str(), "own"));
+	EXPECT_FALSE(CoverRecord(dir.Dir()).CopyPlayers(dir.File("gone.jpg"), cover));
+	EXPECT_EQ(ReadFile(cover), "own");
 }
 
 TEST(CoverRecordTest, ADamagedRecordKnowsNothing)

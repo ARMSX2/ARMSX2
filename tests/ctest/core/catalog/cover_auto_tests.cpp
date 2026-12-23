@@ -4,11 +4,20 @@
 // Tests for the glue between the cover job and the game list and settings: which entries get a
 // cover job, and the INI keys (defaults, round trips, pins).
 
-#include "Catalog/CoverAutoDownload.h"
+#include "catalog_test_support.h"
 
+#include "Catalog/CoverAutoDownload.h"
+#include "Config.h"
+#include "GameList.h"
+
+#include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
+#include "common/ScopedGuard.h"
 
 #include <gtest/gtest.h>
+
+#include <string>
+#include <utility>
 
 using namespace Catalog;
 
@@ -52,6 +61,28 @@ TEST(CoverAutoDownloadTest, GameListEntriesBecomeWorkItems)
 	EXPECT_FALSE(AutoCovers::WorkItemForEntry(entry).has_value());
 	entry.serial = "../etc";
 	EXPECT_FALSE(AutoCovers::WorkItemForEntry(entry).has_value());
+}
+
+// A cover is looked for as <name>.jpg, .jpeg, .png and .webp.
+TEST(CoverAutoDownloadTest, ACoverAddedFromAFileInCapitalsIsTheOneTheGameShows)
+{
+	CatalogTest::ScopedTempDir dir;
+	const std::string old_covers = std::exchange(EmuFolders::Covers, dir.Dir());
+	const ScopedGuard restore = [&old_covers] { EmuFolders::Covers = old_covers; };
+
+	GameList::Entry entry;
+	entry.path = "/games/kuon.iso";
+	entry.serial = "SLUS-21007";
+	entry.title = "Kuon";
+
+	const std::string added = GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/ART.JPG", true);
+	ASSERT_TRUE(FileSystem::WriteStringToFile(added.c_str(), "x"));
+	EXPECT_EQ(GameList::GetCoverImagePathForEntry(&entry), added);
+
+	// With a cover there already, a picture of the same kind takes its place under the same name.
+	EXPECT_EQ(GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/ART.JPG", true), added);
+	EXPECT_EQ(GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/art.jpg", true), added);
+	EXPECT_NE(GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/ART.PNG", true), added);
 }
 
 TEST(CoverAutoDownloadTest, AutomaticDownloadIsOnByDefault)

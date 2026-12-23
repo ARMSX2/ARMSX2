@@ -1463,7 +1463,8 @@ std::string GameList::GetCoverImagePathForEntry(const Entry* entry)
 
 std::string GameList::GetNewCoverImagePathForEntry(const Entry* entry, const char* new_filename, bool use_serial)
 {
-	const std::string_view extension = Path::GetExtension(new_filename);
+	// GetCoverImagePathForEntry() looks for lower case extensions.
+	const std::string extension = StringUtil::toLower(Path::GetExtension(new_filename));
 	if (extension.empty())
 		return {};
 
