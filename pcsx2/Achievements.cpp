@@ -4022,9 +4022,12 @@ void Achievements::DrawLeaderboardsWindow()
 				}
 
 				// Fetch next chunk if the loading indicator becomes visible (i.e. we scrolled enough).
-				bool visible, hovered;
-				ImGuiFullscreen::MenuButtonFrame(TRANSLATE("Achievements", "Loading..."), false,
-					ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, &visible, &hovered, &bb.Min, &bb.Max);
+				bool visible = false, hovered;
+				if (NextLeaderboardEntry(s_leaderboard_entry_lists) != 0)
+				{
+					ImGuiFullscreen::MenuButtonFrame(TRANSLATE("Achievements", "Loading..."), false,
+						ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, &visible, &hovered, &bb.Min, &bb.Max);
+				}
 				if (visible)
 				{
 					const float midpoint = bb.Min.y + GetLineHeight(g_large_font) + LayoutScale(4.0f);
