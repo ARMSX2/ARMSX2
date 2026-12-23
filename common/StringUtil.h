@@ -37,7 +37,7 @@ namespace StringUtil
 	std::string StdStringFromFormatV(const char* format, std::va_list ap);
 
 	/// Checks if a wildcard matches a search string.
-	bool WildcardMatch(const char* subject, const char* mask, bool case_sensitive = true);
+	bool WildcardMatch(const char* subject, const char* mask, bool case_sensitive = false);
 
 	/// Safe version of strlcpy.
 	std::size_t Strlcpy(char* dst, const char* src, std::size_t size);

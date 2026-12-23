@@ -29,6 +29,8 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include "fmt/format.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -494,4 +496,22 @@ TEST_F(BigPictureSettings, ADiscPathSetWhileTheDiscReaderIsBusyIsSavedAndSaysThe
 	std::this_thread::sleep_for(100ms); // the message fades in
 	Frame();
 	EXPECT_FALSE(ImGui::GetForegroundDrawList()->VtxBuffer.empty()) << "no message on the screen";
+}
+
+// ------------------------------------------------------------------ the file selector
+
+TEST_F(BigPictureSettings, TheFileSelectorListsAGameWhateverTheCaseOfItsName)
+{
+	for (const char* name : {"GAME.ISO", "Disc.Chd", "other.iso", "README.TXT"})
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(Path::Combine(m_dir, name).c_str(), "x", 1));
+
+	for (const char* name : {"GAME.ISO", "Disc.Chd", "other.iso"})
+	{
+		std::string picked;
+		ImGuiFullscreen::OpenFileSelector("Start File", false, [&picked](const std::string& path) { picked = path; ImGuiFullscreen::CloseFileSelector(); },
+			{"*.iso", "*.chd"}, m_dir);
+		Pick(fmt::format(ICON_FA_FILE " {}", name).c_str());
+		EXPECT_EQ(picked, Path::Combine(m_dir, name));
+		ImGuiFullscreen::CloseFileSelector();
+	}
 }

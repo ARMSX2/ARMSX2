@@ -130,3 +130,25 @@ TEST(StringUtil, EllipsiseInPlace)
 	StringUtil::EllipsiseInPlace(s, 10, "...");
 	ASSERT_EQ(s, "Hello");
 }
+
+TEST(StringUtil, WildcardMatchIgnoresCaseUnlessAskedNotTo)
+{
+	for (const char* name : {"game.iso", "GAME.ISO", "Game.Iso", ".iso", "a.iso.iso"})
+	{
+		EXPECT_TRUE(StringUtil::WildcardMatch(name, "*.iso")) << name;
+		EXPECT_TRUE(StringUtil::WildcardMatch(name, "*.ISO")) << name;
+	}
+	for (const char* name : {"game.chd", "game.iso.txt", "iso", ""})
+		EXPECT_FALSE(StringUtil::WildcardMatch(name, "*.iso")) << name;
+
+	EXPECT_TRUE(StringUtil::WildcardMatch("SLUS-12345_AABBCCDD.PNACH", "slus-?????_*.pnach"));
+	EXPECT_FALSE(StringUtil::WildcardMatch("SLUS-1234_AABBCCDD.pnach", "slus-?????_*.pnach"));
+
+	// The file picker of Big Picture (ImGuiFullscreen::PopulateFileSelectorItems) asks like this.
+	EXPECT_TRUE(StringUtil::WildcardMatch("GAME.ISO", "*.iso", false));
+	EXPECT_TRUE(StringUtil::WildcardMatch("Disc.Chd", "*.chd", false));
+
+	EXPECT_TRUE(StringUtil::WildcardMatch("game.iso", "*.iso", true));
+	EXPECT_FALSE(StringUtil::WildcardMatch("GAME.ISO", "*.iso", true));
+	EXPECT_FALSE(StringUtil::WildcardMatch("Game.iso", "game.*", true));
+}
