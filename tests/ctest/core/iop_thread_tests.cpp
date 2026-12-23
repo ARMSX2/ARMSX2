@@ -1650,6 +1650,24 @@ namespace
 		ASSERT_TRUE(WaitEe([&] { return fake.applied_count.load(std::memory_order_acquire) == kE2IRingCapacity; }));
 	}
 
+	TEST_F(IopThreadObject, ResyncForgetsTheWindowsOfTheLagRules)
+	{
+		// A state from earlier in the game, or a reset, takes the EE's cycle back. A window opened before it ends at a cycle
+		// the EE then reaches only after it has played all that time again.
+		constexpr s64 kLoose = 4915200;
+		Params p = BaseParams();
+		p.rules.mask = LagRule::Bit(LagRule::Window);
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(p));
+		ScopedHold hold(*thread);
+		constexpr u64 kBefore = 10'000'000'000;
+		thread->NoteEeSifStart(kBefore, 1);
+		ASSERT_LT(thread->Rules().Bound(kBefore + 1, false, 0, 100, kLoose), kLoose);
+		ee_cycle = 800;
+		thread->Resync(800, 0);
+		EXPECT_EQ(thread->Rules().Bound(900, false, 0, 100, kLoose), kLoose);
+	}
+
 	TEST_F(IopThreadObject, ResyncDropsWhatWasQueuedBeforeIt)
 	{
 		StopOnExit stop_on_exit(*thread);

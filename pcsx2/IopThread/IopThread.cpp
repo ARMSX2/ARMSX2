@@ -942,6 +942,7 @@ namespace IopThread
 		m_e2i_spill.clear();
 		m_i2e.Reset();
 		m_e2i_kicks.TakeAll();
+		m_rules.ResetClocks();
 		m_ee_wm_local = ee_cycle;
 		m_iop_pos = iop_pos;
 		m_last_seen_iop_pos = iop_pos;
