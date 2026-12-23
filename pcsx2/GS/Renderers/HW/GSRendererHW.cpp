@@ -1845,12 +1845,6 @@ void GSRendererHW::MergeSprite(GSTextureCache::Source* tex)
 					break;
 			}
 			is_paving = is_paving_h || is_paving_v;
-#if 0
-			const GSVector4 delta_p = m_vt.m_max.p - m_vt.m_min.p;
-			const GSVector4 delta_t = m_vt.m_max.t - m_vt.m_min.t;
-			const bool is_blit = PrimitiveOverlap() == PRIM_OVERLAP_NO;
-			GL_INS("HW: PP SAMPLER: Dp %f %f Dt %f %f. Is blit %d, is paving %d, count %d", delta_p.x, delta_p.y, delta_t.x, delta_t.y, is_blit, is_paving, m_vertex->tail);
-#endif
 
 			if (is_paving)
 			{
@@ -3401,11 +3395,6 @@ bool GSRendererHW::SnapSpriteEdgesToPixelGrid()
 template <bool linear>
 void GSRendererHW::RoundSpriteOffset()
 {
-//#define DEBUG_U
-//#define DEBUG_V
-#if defined(DEBUG_V) || defined(DEBUG_U)
-	bool debug = linear;
-#endif
 	const u32 count = m_vertex->next;
 	GSVertex* v = &m_vertex->buff[0];
 
@@ -3422,14 +3411,6 @@ void GSRendererHW::RoundSpriteOffset()
 		const float ax1 = alpha1(Lx, X0, X1);
 		const u16 tx0 = Interpolate_UV(ax0, v[i].U, v[i + 1].U);
 		const u16 tx1 = Interpolate_UV(ax1, v[i].U, v[i + 1].U);
-#ifdef DEBUG_U
-		if (debug)
-		{
-			fprintf(stderr, "HW: u0:%d and u1:%d\n", v[i].U, v[i + 1].U);
-			fprintf(stderr, "HW: a0:%f and a1:%f\n", ax0, ax1);
-			fprintf(stderr, "HW: :%d and t1:%d\n", tx0, tx1);
-		}
-#endif
 
 		const int oy = m_context->XYOFFSET.OFY;
 		const int Y0 = v[i].XYZ.Y - oy;
@@ -3439,25 +3420,7 @@ void GSRendererHW::RoundSpriteOffset()
 		const float ay1 = alpha1(Ly, Y0, Y1);
 		const u16 ty0 = Interpolate_UV(ay0, v[i].V, v[i + 1].V);
 		const u16 ty1 = Interpolate_UV(ay1, v[i].V, v[i + 1].V);
-#ifdef DEBUG_V
-		if (debug)
-		{
-			fprintf(stderr, "HW: v0:%d and v1:%d\n", v[i].V, v[i + 1].V);
-			fprintf(stderr, "HW: a0:%f and a1:%f\n", ay0, ay1);
-			fprintf(stderr, "HW: t0:%d and t1:%d\n", ty0, ty1);
-		}
-#endif
 
-#ifdef DEBUG_U
-		if (debug)
-			fprintf(stderr, "HW: GREP_BEFORE %d => %d\n", v[i].U, v[i + 1].U);
-#endif
-#ifdef DEBUG_V
-		if (debug)
-			fprintf(stderr, "HW: GREP_BEFORE %d => %d\n", v[i].V, v[i + 1].V);
-#endif
-
-#if 1
 		// Use rounded value of the newly computed texture coordinate. It ensures
 		// that sampling will remains inside texture boundary
 		//
@@ -3487,8 +3450,7 @@ void GSRendererHW::RoundSpriteOffset()
 				v[i + 1].U = tx1;
 			}
 		}
-#endif
-#if 1
+
 		if (linear)
 		{
 			const int Lv = v[i + 1].V - v[i].V;
@@ -3510,16 +3472,6 @@ void GSRendererHW::RoundSpriteOffset()
 				v[i + 1].V = ty1;
 			}
 		}
-#endif
-
-#ifdef DEBUG_U
-		if (debug)
-			fprintf(stderr, "HW: GREP_AFTER %d => %d\n\n", v[i].U, v[i + 1].U);
-#endif
-#ifdef DEBUG_V
-		if (debug)
-			fprintf(stderr, "HW: GREP_AFTER %d => %d\n\n", v[i].V, v[i + 1].V);
-#endif
 	}
 }
 
@@ -3616,10 +3568,6 @@ void GSRendererHW::CorrectSpriteCoverageForUpscale(GSTextureCache::Target* rt)
 			else
 				RoundSpriteOffset<false>();
 		}
-	}
-	else
-	{
-		; // vertical line in Yakuza (note check m_userhacks_align_sprite_X behavior)
 	}
 }
 
@@ -6166,25 +6114,7 @@ void GSRendererHW::Draw()
 		{
 			m_channel_shuffle = false;
 		}
-#if 0
-		// FIXME: We currently crop off the rightmost and bottommost pixel when upscaling clamps,
-		// until the issue is properly solved we should keep this disabled as it breaks many games when upscaling.
-		// See #5387, #5853, #5851 on GH for more details.
-		// 
-		// Texture clamp optimizations (try to move everything to sampler hardware)
-		if (m_cached_ctx.CLAMP.WMS == CLAMP_REGION_CLAMP && MIP_CLAMP.MINU == 0 && MIP_CLAMP.MAXU == tw - 1)
-			m_cached_ctx.CLAMP.WMS = CLAMP_CLAMP;
-		else if (m_cached_ctx.CLAMP.WMS == CLAMP_REGION_REPEAT && MIP_CLAMP.MINU == tw - 1 && MIP_CLAMP.MAXU == 0)
-			m_cached_ctx.CLAMP.WMS = CLAMP_REPEAT;
-		else if ((m_cached_ctx.CLAMP.WMS & 2) && !(tmm.uses_boundary & TextureMinMaxResult::USES_BOUNDARY_U))
-			m_cached_ctx.CLAMP.WMS = CLAMP_CLAMP;
-		if (m_cached_ctx.CLAMP.WMT == CLAMP_REGION_CLAMP && MIP_CLAMP.MINV == 0 && MIP_CLAMP.MAXV == th - 1)
-			m_cached_ctx.CLAMP.WMT = CLAMP_CLAMP;
-		else if (m_cached_ctx.CLAMP.WMT == CLAMP_REGION_REPEAT && MIP_CLAMP.MINV == th - 1 && MIP_CLAMP.MAXV == 0)
-			m_cached_ctx.CLAMP.WMT = CLAMP_REPEAT;
-		else if ((m_cached_ctx.CLAMP.WMT & 2) && !(tmm.uses_boundary & TextureMinMaxResult::USES_BOUNDARY_V))
-			m_cached_ctx.CLAMP.WMT = CLAMP_CLAMP;
-#endif
+
 		const int tw = 1 << TEX0.TW;
 		const int th = 1 << TEX0.TH;
 		const bool is_shuffle = m_channel_shuffle || m_texture_shuffle;
@@ -6445,14 +6375,6 @@ void GSRendererHW::Draw()
 				update_rect.z = buffer_width;
 			}
 
-			/*if (m_in_target_draw && src && m_channel_shuffle && src->m_from_target && src->m_from_target == rt && m_cached_ctx.TEX0.TBP0 == src->m_from_target->m_TEX0.TBP0)
-			{
-				new_size.y = std::max(new_size.y, static_cast<int>((((m_cached_ctx.FRAME.Block() - rt->m_TEX0.TBP0) >> 5) / rt->m_TEX0.TBW) * frame_psm.pgs.y));
-				GSVector4i new_valid = rt->m_valid;
-				new_valid.w = std::max(new_valid.w, static_cast<int>((((m_cached_ctx.FRAME.Block() - rt->m_TEX0.TBP0) >> 5) / rt->m_TEX0.TBW) * frame_psm.pgs.y) + frame_psm.pgs.y);
-				rt->UpdateValidity(new_valid, true);
-			}*/
-
 			// We still need to make sure the dimensions of the targets match.
 			// Limit new size to 2048, the GS can't address more than this so may avoid some bugs/crashes.
 			GSVector2i ds_size = m_using_temp_z ? GSVector2i(g_texture_cache->GetTemporaryZ()->GetSize() / ds->m_scale) : (ds ? ds->m_unscaled_size : GSVector2i(0,0));
@@ -6473,25 +6395,6 @@ void GSRendererHW::Draw()
 				pxAssert(rt->GetScale() == target_scale);
 				if (rt->GetUnscaledWidth() != new_w || rt->GetUnscaledHeight() != new_h)
 					GL_INS("HW: Resize RT from %dx%d to %dx%d", rt->GetUnscaledWidth(), rt->GetUnscaledHeight(), new_w, new_h);
-
-				// May not be needed/could cause problems with garbage loaded from GS memory
-				/*if (preserve_rt_color)
-				{
-					RGBAMask mask;
-					mask._u32 = 0xF;
-
-					if (new_w > rt->m_unscaled_size.x)
-					{
-						GSVector4i width_dirty_rect = GSVector4i(rt->m_unscaled_size.x, 0, new_w, new_h);
-						g_texture_cache->MarkTargetDirty(rt, width_dirty_rect, rt->m_TEX0.PSM, rt->m_TEX0.TBW, mask);
-					}
-
-					if (new_h > rt->m_unscaled_size.y)
-					{
-						GSVector4i height_dirty_rect = GSVector4i(0, rt->m_unscaled_size.y, new_w, new_h);
-						g_texture_cache->MarkTargetDirty(rt, height_dirty_rect, rt->m_TEX0.PSM, rt->m_TEX0.TBW, mask);
-					}
-				}*/
 
 				if ((new_w > rt->m_unscaled_size.x || new_h > rt->m_unscaled_size.y) && GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::InsideTargets)
 					merge_targets = true;
@@ -7273,10 +7176,6 @@ __ri void GSRendererHW::ApplyDrawEffect(GSTextureCache::Target* rt, GSTextureCac
 		g_texture_cache->InvalidateVideoMemType(
 			GSTextureCache::RenderTarget, m_cached_ctx.ZBUF.Block(), m_cached_ctx.ZBUF.PSM, zm);
 	}
-#ifdef DISABLE_HW_TEXTURE_CACHE
-	if (rt)
-		g_texture_cache->Read(rt, real_rect);
-#endif
 }
 
 /// Verifies assumptions we expect to hold about indices
@@ -9269,9 +9168,7 @@ __ri u32 GSRendererHW::EmulateChannelShuffle(GSTextureCache::Target* src, bool t
 		GSVector4i min_uv = GSVector4i(m_vt.m_min.t.upld(GSVector4::zero()));
 		ChannelFetch channel = ChannelFetch_NONE;
 		const GSLocalMemory::psm_t& t_psm = GSLocalMemory::m_psm[m_cached_ctx.TEX0.PSM];
-		const GSLocalMemory::psm_t& f_psm = GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM];
 		GSVector4i block_offset = GSVector4i(min_uv.x / t_psm.bs.x, min_uv.y / t_psm.bs.y).xyxy();
-		[[maybe_unused]] GSVector4i m_r_block_offset = GSVector4i((m_r.x & (f_psm.pgs.x - 1)) / f_psm.bs.x, (m_r.y & (f_psm.pgs.y - 1)) / f_psm.bs.y);
 
 		// Adjust it back to the page boundary
 		min_uv.x -= block_offset.x * t_psm.bs.x;
@@ -9279,18 +9176,14 @@ __ri u32 GSRendererHW::EmulateChannelShuffle(GSTextureCache::Target* src, bool t
 		// Mask the channel.
 		min_uv.y &= 2;
 		min_uv.x &= 8;
-		//if (/*GSLocalMemory::IsPageAligned(src->m_TEX0.PSM, m_r) &&*/
-		//	block_offset.eq(m_r_block_offset))
-		{
-			if (min_uv.eq(GSVector4i::cxpr(0, 0, 0, 0)))
-				channel = ChannelFetch_RED;
-			else if (min_uv.eq(GSVector4i::cxpr(0, 2, 0, 0)))
-				channel = ChannelFetch_GREEN;
-			else if (min_uv.eq(GSVector4i::cxpr(8, 0, 0, 0)))
-				channel = ChannelFetch_BLUE;
-			else if (min_uv.eq(GSVector4i::cxpr(8, 2, 0, 0)))
-				channel = ChannelFetch_ALPHA;
-		}
+		if (min_uv.eq(GSVector4i::cxpr(0, 0, 0, 0)))
+			channel = ChannelFetch_RED;
+		else if (min_uv.eq(GSVector4i::cxpr(0, 2, 0, 0)))
+			channel = ChannelFetch_GREEN;
+		else if (min_uv.eq(GSVector4i::cxpr(8, 0, 0, 0)))
+			channel = ChannelFetch_BLUE;
+		else if (min_uv.eq(GSVector4i::cxpr(8, 2, 0, 0)))
+			channel = ChannelFetch_ALPHA;
 
 		if (channel != ChannelFetch_NONE)
 		{

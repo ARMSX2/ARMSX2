@@ -1008,170 +1008,6 @@ GSVector4i GSTextureCache::TranslateAlignedRectByPage(u32 tbp, u32 tebp, u32 tbw
 	return new_rect;
 }
 
-/*
-GSVector4i GSTextureCache::TranslateAlignedRectByPage(u32 tbp, u32 tebp, u32 tbw, u32 tpsm, u32 sbp, u32 spsm, u32 sbw, GSVector4i src_r, bool is_invalidation)
-{
-	const GSVector2i src_page_size = GSLocalMemory::m_psm[spsm].pgs;
-	const GSVector2i dst_page_size = GSLocalMemory::m_psm[tpsm].pgs;
-	const int src_bw = static_cast<int>(std::max(1U, sbw) * 64);
-	const int dst_bw = static_cast<int>(std::max(1U, tbw) * 64);
-	const int src_pgw = std::max(1, src_bw / src_page_size.x);
-	const int dst_pgw = std::max(1, dst_bw / dst_page_size.x);
-	GSVector4i in_rect = src_r;
-
-	if (sbp < tebp && tebp < tbp)
-		sbp += 0x4000;
-
-	int page_offset = (static_cast<int>(sbp) - static_cast<int>(tbp)) >> 5;
-	bool single_page = (in_rect.width() / src_page_size.x) <= 1 && (in_rect.height() / src_page_size.y) <= 1;
-	if (!single_page)
-	{
-		const int inc_vertical_offset = (page_offset / src_pgw) * src_page_size.y;
-		const int inc_horizontal_offset = (page_offset % src_pgw) * src_page_size.x;
-		in_rect = (in_rect + GSVector4i(0, inc_vertical_offset).xyxy()).max_i32(GSVector4i(0));
-		in_rect = (in_rect + GSVector4i(inc_horizontal_offset, 0).xyxy()).max_i32(GSVector4i(0));
-
-		// Project Snowblind and Tomb Raider access the rect offset by 1 page and use a region to correct it, we need to account for that here.
-		if (in_rect.x >= (src_pgw * src_page_size.x))
-		{
-			in_rect.z -= src_pgw * src_page_size.x;
-			in_rect.x -= src_pgw * src_page_size.x;
-			in_rect.y += src_page_size.y;
-			in_rect.w += src_page_size.y;
-		}
-		page_offset = 0;
-		single_page = (in_rect.width() / src_page_size.x) <= 1 && (in_rect.height() / src_page_size.y) <= 1;
-	}
-	const int vertical_offset = (page_offset / dst_pgw) * dst_page_size.y;
-	int horizontal_offset = (page_offset % dst_pgw) * dst_page_size.x;
-	const GSVector4i rect_pages = GSVector4i(in_rect.x / src_page_size.x, in_rect.y / src_page_size.y, (in_rect.z + src_page_size.x - 1) / src_page_size.x, (in_rect.w + (src_page_size.y - 1)) / src_page_size.y);
-	const bool block_layout_match = GSLocalMemory::m_psm[spsm].bpp == GSLocalMemory::m_psm[tpsm].bpp;
-	GSVector4i new_rect = {};
-
-	if (src_pgw != dst_pgw || sbw == 0)
-	{
-		if (sbw == 0) // Intentionally check this separately
-		{
-			// BW == 0 loops vertically on the first page. So just copy the whole page vertically.
-			if (in_rect.z > dst_page_size.x)
-			{
-				new_rect.x = 0;
-				new_rect.z = (dst_page_size.x);
-			}
-			else
-			{
-				new_rect.x = in_rect.x;
-				new_rect.z = in_rect.z;
-			}
-			if (in_rect.w > dst_page_size.y)
-			{
-				new_rect.y = 0;
-				new_rect.w = dst_page_size.y;
-			}
-			else
-			{
-				new_rect.y = in_rect.y;
-				new_rect.w = in_rect.w;
-			}
-		}
-		else if (static_cast<int>(src_pgw) == rect_pages.width())
-		{
-
-			const int totalpages = rect_pages.width() * rect_pages.height();
-			const bool full_rows = in_rect.width() == (src_pgw * src_page_size.x);
-			const bool single_row = in_rect.x == 0 && in_rect.y == 0 && totalpages <= dst_pgw;
-			const bool uneven_pages = (horizontal_offset || (totalpages % dst_pgw) != 0) && !single_row;
-
-			// Less than or equal a page and the block layout matches, just copy the rect
-			if (block_layout_match && single_page)
-			{
-				new_rect = in_rect;
-			}
-			else if (uneven_pages)
-			{
-				// Results won't be square, if it's not invalidation, it's a texture, which is problematic to translate, so let's not (FIFA 2005).
-				if (!is_invalidation)
-				{
-					// Rate-limited (see the sibling site above): lock-free geometric backoff.
-					static std::atomic<u64> s_uneven_hits2{0};
-					const u64 n = s_uneven_hits2.fetch_add(1, std::memory_order_relaxed) + 1;
-					if ((n & (n - 1)) == 0)
-						DevCon.Warning("Uneven pages mess up (#%llu) sbp %x dbp %x spgw %d dpgw %d", n, sbp, tbp, src_pgw, dst_pgw);
-					return GSVector4i::zero();
-				}
-
-				//TODO: Maybe control dirty blocks directly and add them page at a time for better granularity.
-				const u32 start_y_page = (rect_pages.y * src_pgw) / dst_pgw;
-				const u32 end_y_page = ((rect_pages.w * src_pgw) + (dst_pgw - 1)) / dst_pgw;
-
-				// Not easily translatable full pages and make sure the height is rounded upto encompass the half row.
-				horizontal_offset = 0;
-				new_rect.x = 0;
-				new_rect.z = (dst_pgw * dst_page_size.x);
-				new_rect.y = (start_y_page * dst_page_size.y);
-				new_rect.w = (end_y_page * dst_page_size.y);
-			}
-			else
-			{
-				const u32 start_y_page = (rect_pages.y * src_bw) / dst_bw;
-				// Full rows in original rect, so pages are sequential
-				if (single_row || full_rows)
-				{
-					new_rect.x = 0;
-					new_rect.z = std::min(totalpages * dst_page_size.x, dst_pgw * dst_page_size.x);
-					new_rect.y = start_y_page * dst_page_size.y;
-					new_rect.w = new_rect.y + (((totalpages + (dst_pgw - 1)) / dst_pgw) * dst_page_size.y);
-				}
-				else
-				{
-					DevCon.Warning("Panic! How did we get here?");
-				}
-			}
-		}
-		else if (single_page)
-		{
-			//The offsets will move this to the right place
-			new_rect = GSVector4i(rect_pages.x * dst_page_size.x, rect_pages.y * dst_page_size.y, rect_pages.z * dst_page_size.x, rect_pages.w * dst_page_size.y);
-		}
-		else
-			return GSVector4i::zero();
-	}
-	else
-	{
-		if (block_layout_match)
-		{
-			new_rect = in_rect;
-			// The width is mismatched to the page.
-			// Kinda scary but covering the whole row and the next one should be okay? :/ (Check with MVP 07, sbp == 0x39a0)
-			if (rect_pages.z > dst_pgw)
-			{
-				if (!is_invalidation)
-					return GSVector4i::zero();
-
-				// const u32 offset = rect_pages.z - (dst_pgw);
-				new_rect.x = 0;
-				new_rect.z = dst_pgw * dst_page_size.x;
-				new_rect.w += dst_page_size.y;
-			}
-		}
-		else
-		{
-			new_rect = GSVector4i(rect_pages.x * dst_page_size.x, rect_pages.y * dst_page_size.y, rect_pages.z * dst_page_size.x, rect_pages.w * dst_page_size.y);
-		}
-	}
-
-	new_rect = (new_rect + GSVector4i(0, vertical_offset).xyxy()).max_i32(GSVector4i(0));
-	new_rect = (new_rect + GSVector4i(horizontal_offset, 0).xyxy()).max_i32(GSVector4i(0));
-
-	if (new_rect.z > (static_cast<int>(tbw) * dst_page_size.x))
-	{
-		new_rect.z = (dst_pgw * dst_page_size.x);
-		new_rect.w += dst_page_size.y;
-	}
-
-	return new_rect;
-}*/
-
 GSVector4i GSTextureCache::TranslateAlignedRectByPage(Target* t, u32 sbp, u32 spsm, u32 sbw, GSVector4i src_r, bool is_invalidation)
 {
 	return TranslateAlignedRectByPage(t->m_TEX0.TBP0, t->EndBlock(), t->m_TEX0.TBW, t->m_TEX0.PSM, t->m_valid, sbp, spsm, sbw, src_r, is_invalidation);
@@ -1511,11 +1347,7 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 	// we want to create a temporary source and load the data from memory.
 	bool target_bp_hit_outside_valid_area = false;
 
-#ifdef DISABLE_HW_TEXTURE_CACHE
-	if (0)
-#else
 	if (!src && (GSConfig.UserHacks_CPUFBConversion || TEX0.PSM != PSMT4))
-#endif
 	{
 		const u32 bp = TEX0.TBP0;
 		const u32 psm = TEX0.PSM;
@@ -5254,66 +5086,6 @@ void GSTextureCache::DiscardPendingDownloads()
 	m_read_stash = {};
 }
 
-/*void GSTextureCache::InvalidateContainedTargets(u32 start_bp, u32 end_bp, u32 write_psm, u32 write_bw)
-{
-	const bool preserve_alpha = (GSLocalMemory::m_psm[write_psm].trbpp == 24);
-	for (int type = 0; type < 2; type++)
-	{
-		auto& list = m_dst[type];
-		for (auto i = list.begin(); i != list.end();)
-		{
-			Target* const t = *i;
-			if ((start_bp > t->UnwrappedEndBlock() || end_bp < t->m_TEX0.TBP0) || (start_bp != t->m_TEX0.TBP0 && (t->m_TEX0.TBP0 < start_bp || t->UnwrappedEndBlock() > end_bp) && t->m_dirty.empty()))
-			{
-				++i;
-				continue;
-			}
-
-			//const u32 total_pages = ((end_bp + 1) - t->m_TEX0.TBP0) >> 5;
-			// Not covering the whole target, and a different format, so just dirty it.
-			//if (start_bp >= t->m_TEX0.TBP0 && (t->UnwrappedEndBlock() > end_bp) && write_psm != t->m_TEX0.PSM && write_bw == t->m_TEX0.TBW)
-			//{
-			//	const GSLocalMemory::psm_t& target_psm = GSLocalMemory::m_psm[write_psm];
-			//	const u32 page_offset = ((start_bp - t->m_TEX0.TBP0) >> 5);
-			//	const u32 vertical_offset = (page_offset / t->m_TEX0.TBW) * target_psm.pgs.y;
-			//	GSVector4i dirty_area = GSVector4i(page_offset % t->m_TEX0.TBW, vertical_offset, t->m_valid.z, vertical_offset + ((total_pages / t->m_TEX0.TBW) * target_psm.pgs.y));
-			//	InvalidateVideoMem(g_gs_renderer->m_mem.GetOffset(t->m_TEX0.TBP0, t->m_TEX0.TBW, t->m_TEX0.PSM), dirty_area, true);
-			//	++i;
-			//	continue;
-			//}
-
-			InvalidateSourcesFromTarget(t);
-
-			t->m_valid_alpha_low &= preserve_alpha;
-			t->m_valid_alpha_high &= preserve_alpha;
-			t->m_valid_rgb &= !(t->m_TEX0.TBP0 == start_bp);
-
-			// Don't keep partial depth buffers around.
-			if ((!t->m_valid_alpha_low && !t->m_valid_alpha_high && !t->m_valid_rgb) || type == DepthStencil)
-			{
-				auto& rev_list = m_dst[1 - type];
-				for (auto j = rev_list.begin(); j != rev_list.end();)
-				{
-					Target* const rev_t = *j;
-					if (rev_t->m_TEX0.TBP0 == t->m_TEX0.TBP0 && GSLocalMemory::m_psm[rev_t->m_TEX0.PSM].bpp == GSLocalMemory::m_psm[t->m_TEX0.PSM].bpp)
-					{
-						rev_t->m_was_dst_matched = false;
-						break;
-					}
-					++j;
-				}
-
-				GL_CACHE("TC: InvalidateContainedTargets: Remove Target %s[%x, %s]", to_string(type), t->m_TEX0.TBP0, GSUtil::GetPSMName(t->m_TEX0.PSM));
-				i = list.erase(i);
-				delete t;
-				continue;
-			}
-
-			GL_CACHE("TC: InvalidateContainedTargets: Clear RGB valid on %s[%x, %s]", to_string(type), t->m_TEX0.TBP0, GSUtil::GetPSMName(t->m_TEX0.PSM));
-			++i;
-		}
-	}
-}*/
 void GSTextureCache::InvalidateContainedTargets(u32 start_bp, u32 end_bp, u32 write_psm, u32 write_bw, u32 fb_mask, bool ignore_exact)
 {
 	const bool preserve_alpha = (GSLocalMemory::m_psm[write_psm].trbpp == 24) || (fb_mask & 0xFF000000);
@@ -7859,64 +7631,12 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 			}
 		}
 
-		// pitch conversion
-
-		if (dst->m_TEX0.TBW != TEX0.TBW) // && dst->m_TEX0.PSM == TEX0.PSM
-		{
-			// This is so broken :p
-			////Better not do the code below, "fixes" like every game that ever gets here..
-			////Edit: Ratchet and Clank needs this to show most of it's graphics at all.
-			////Someone else fix this please, I can't :p
-			////delete src; return NULL;
-
-			//// sfex3 uses this trick (bw: 10 -> 5, wraps the right side below the left)
-
-			//ASSERT(dst->m_TEX0.TBW > TEX0.TBW); // otherwise scale.x need to be reduced to make the larger texture fit (TODO)
-
-			//src->m_texture = g_gs_device->CreateRenderTarget(dstsize.x, dstsize.y, false);
-
-			//GSVector4 size = GSVector4(dstsize).xyxy();
-			//GSVector4 scale = GSVector4(dst->m_texture->GetScale()).xyxy();
-
-			//int blockWidth  = 64;
-			//int blockHeight = TEX0.PSM == PSMCT32 || TEX0.PSM == PSMCT24 ? 32 : 64;
-
-			//GSVector4i br(0, 0, blockWidth, blockHeight);
-
-			//int sw = (int)dst->m_TEX0.TBW << 6;
-
-			//int dw = (int)TEX0.TBW << 6;
-			//int dh = 1 << TEX0.TH;
-
-			//if (sw != 0)
-			//for (int dy = 0; dy < dh; dy += blockHeight)
-			//{
-			//	for (int dx = 0; dx < dw; dx += blockWidth)
-			//	{
-			//		int off = dy * dw / blockHeight + dx;
-
-			//		int sx = off % sw;
-			//		int sy = off / sw;
-
-			//		GSVector4 sRect = GSVector4(GSVector4i(sx, sy).xyxy() + br) * scale / size;
-			//		GSVector4 dRect = GSVector4(GSVector4i(dx, dy).xyxy() + br) * scale;
-
-			//		g_gs_device->StretchRect(dst->m_texture, sRect, src->m_texture, dRect);
-
-			//		// TODO: this is quite a lot of StretchRect, do it with one Draw
-			//	}
-			//}
-		}
-		else if (tw < 1024)
+		if (dst->m_TEX0.TBW == TEX0.TBW && tw < 1024)
 		{
 			// FIXME: timesplitters blurs the render target by blending itself over a couple of times
 			hack = true;
-			//if (tw == 256 && th == 128 && (TEX0.TBP0 == 0 || TEX0.TBP0 == 0x00e00))
-			//{
-			//	delete src;
-			//	return NULL;
-			//}
 		}
+
 		// width/height conversion
 
 		const float scale = is_8bits ? 1.0f : dst->m_scale;
