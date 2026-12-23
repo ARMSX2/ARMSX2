@@ -122,12 +122,7 @@ object MenuSfx {
         val dir = sfxDir(context)
         tree.listFiles().forEach { doc ->
             val event = doc.name?.let(::eventForFilename) ?: return@forEach
-            val ok = runCatching {
-                context.contentResolver.openInputStream(doc.uri)?.use { ins ->
-                    File(dir, event.fileName).outputStream().use { ins.copyTo(it) }
-                } != null
-            }.getOrDefault(false)
-            if (ok) copied++
+            if (importSound(File(dir, event.fileName)) { context.contentResolver.openInputStream(doc.uri) }) copied++
         }
         if (copied > 0) {
             val name = tree.name ?: "Sound pack"
