@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // The emulator's RetroAchievements client (pcsx2/Achievements.cpp) with a server in this process, reached over HTTP as
-// the real one is. The test can put a kind of request on hold: the server then answers it when the test lets it go.
+// the real one is. The test can put a kind of request on hold: the server then answers it when the test lets it go. It can
+// also have the server fail it.
 
 #include <gtest/gtest.h>
 
@@ -120,6 +121,20 @@ namespace
 			m_changed.notify_all();
 		}
 
+		// Answers with "service unavailable" from now on.
+		void Fail(const std::string& name)
+		{
+			std::lock_guard lock(m_mutex);
+			m_failing.insert(name);
+		}
+
+		// The game also has a bonus set, with one achievement, which unlocks a few frames after the game has started.
+		void AddBonusSet()
+		{
+			std::lock_guard lock(m_mutex);
+			m_bonus_set = true;
+		}
+
 		int Count(const std::string& name)
 		{
 			std::lock_guard lock(m_mutex);
@@ -156,7 +171,7 @@ namespace
 			return call.empty() ? path : call;
 		}
 
-		std::string Answer(const std::string& name, const std::string& body) const
+		std::string Answer(const std::string& name, const std::string& body, bool bonus_set) const
 		{
 			if ((name == "password" && Parameter(body, "p") == "Password") || (name == "token" && Parameter(body, "t") == TOKEN))
 			{
@@ -173,13 +188,19 @@ namespace
 					return fmt::format(R"({{"ID":{},"Title":"Lap {}","Description":"","Mem":"STA:1=0::CAN:1=0::SUB:1=0::VAL:v1","Format":"VALUE"}})",
 						id, id);
 				};
+				const std::string bonus = fmt::format(R"(,{{"AchievementSetId":6,"GameId":9,"Title":"Bonus","Type":"bonus","ImageIconUrl":"{}/set.png",)"
+													  R"("Achievements":[{{"ID":8,"Title":"Last","Description":"","Flags":3,"Points":5,"MemAddr":"1=1.3.",)"
+													  R"("Author":"User","BadgeName":"8","Created":1,"Modified":1}}],"Leaderboards":[]}})",
+					m_url);
 				return fmt::format(R"({{"Success":true,"GameId":1,"Title":"Game","ConsoleId":21,"ImageIconUrl":"","RichPresenceGameId":1,)"
 								   R"("RichPresencePatch":"","Sets":[{{"AchievementSetId":2,"GameId":1,"Title":null,"Type":"core","ImageIconUrl":"",)"
 								   R"("Achievements":[{{"ID":3,"Title":"First","Description":"","Flags":3,"Points":5,"MemAddr":"1=0",)"
 								   R"("Author":"User","BadgeName":"7","Created":1,"Modified":1,"BadgeURL":"{}/7.png","BadgeLockedURL":"{}/7_lock.png"}}],)"
-								   R"("Leaderboards":[{},{}]}}]}})",
-					m_url, m_url, leaderboard(4), leaderboard(5));
+								   R"("Leaderboards":[{},{}]}}{}]}})",
+					m_url, m_url, leaderboard(4), leaderboard(5), bonus_set ? bonus : "");
 			}
+			if (name == "awardachievement")
+				return fmt::format(R"({{"Success":true,"Score":105,"SoftcoreScore":10,"AchievementID":{},"AchievementsRemaining":0}})", Parameter(body, "a"));
 			if (name == "startsession")
 				return R"({"Success":true,"Unlocks":[],"HardcoreUnlocks":[],"ServerNow":1})";
 			if (name.starts_with("lbinfo"))
@@ -233,16 +254,19 @@ namespace
 			const std::string path = request.substr(path_start, request.find(' ', path_start) - path_start);
 			const std::string body = request.substr(header_end + 4);
 			const std::string name = Name(path, body);
+			bool fail, bonus_set;
 			{
 				std::unique_lock lock(m_mutex);
 				m_received[name]++;
 				m_changed.notify_all();
 				m_changed.wait(lock, [&] { return m_closing || !m_held.contains(name); });
+				fail = m_failing.contains(name);
+				bonus_set = m_bonus_set;
 			}
 
-			const std::string answer = Answer(name, body);
+			const std::string answer = fail ? std::string() : Answer(name, body, bonus_set);
 			const std::string response = fmt::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-				answer.empty() ? "404 Not Found" : "200 OK", answer.size(), answer);
+				fail ? "503 Service Unavailable" : (answer.empty() ? "404 Not Found" : "200 OK"), answer.size(), answer);
 			send(connection, response.data(), response.size(), MSG_NOSIGNAL);
 		}
 
@@ -251,6 +275,8 @@ namespace
 		std::mutex m_mutex;
 		std::condition_variable m_changed;
 		std::set<std::string> m_held;
+		std::set<std::string> m_failing;
+		bool m_bonus_set = false;
 		std::map<std::string, int> m_received;
 		bool m_closing = false;
 		std::vector<std::thread> m_connection_threads;
@@ -474,6 +500,53 @@ TEST_F(AchievementsClient, AFrameInProgressDoesNotEmptyTheMenu)
 	EXPECT_TRUE(shown);
 }
 
+// ------------------------------------------------------------------ badges
+
+TEST_F(AchievementsClient, ABadgeTheServerDoesNotHaveIsAskedForOnceAGame)
+{
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+
+	std::vector<Achievements::AchievementInfo> list;
+	const auto asked = [this] { return m_server.Count("/7_lock.png"); };
+	ASSERT_TRUE(Achievements::GetCurrentAchievementList(&list));
+	ASSERT_EQ(list.size(), 1u);
+	EXPECT_EQ(Path::GetFileName(list[0].badge_path), "achievement_7_lock.png");
+	ASSERT_TRUE(PollUntil([&] { return asked() == 1; }));
+	for (int i = 0; i < 5; i++)
+	{
+		PollFor(20ms);
+		ASSERT_TRUE(Achievements::GetCurrentAchievementList(&list));
+	}
+	EXPECT_EQ(asked(), 1);
+
+	// The next game asks again.
+	EXPECT_EQ(LogIn().get(), "logged in");
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("startsession") == 2; }));
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	ASSERT_TRUE(Achievements::GetCurrentAchievementList(&list));
+	EXPECT_TRUE(PollUntil([&] { return asked() == 2; }));
+}
+
+TEST_F(AchievementsClient, ABadgeIsNotAskedForWhileItIsOnItsWay)
+{
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+
+	std::vector<Achievements::AchievementInfo> list;
+	const auto asked = [this] { return m_server.Count("/7_lock.png"); };
+	m_server.Hold("/7_lock.png");
+	m_server.Fail("/7_lock.png");
+	for (int i = 0; i < 5; i++)
+	{
+		ASSERT_TRUE(Achievements::GetCurrentAchievementList(&list));
+		PollFor(20ms);
+	}
+	EXPECT_EQ(asked(), 1);
+
+	// That one fails, and the next look at the list asks again.
+	m_server.LetGo("/7_lock.png");
+	EXPECT_TRUE(PollUntil([&] { return Achievements::GetCurrentAchievementList(&list) && asked() >= 2; }));
+}
+
 // ------------------------------------------------------------------ Big Picture
 
 namespace
@@ -534,6 +607,16 @@ namespace
 		ImGuiContext* m_context = nullptr;
 	};
 
+	class AchievementsList : public AchievementsPage
+	{
+	protected:
+		static void Frame()
+		{
+			AchievementsPage::Frame(&Achievements::DrawAchievementsWindow);
+			std::this_thread::sleep_for(2ms);
+		}
+	};
+
 	class LoginWindow : public AchievementsPage
 	{
 	protected:
@@ -580,6 +663,36 @@ namespace
 		}
 	};
 } // namespace
+
+TEST_F(AchievementsList, TheNoticeForAMasteredSetAsksAgainForABadgeThatFailed)
+{
+	m_server.AddBonusSet();
+	m_server.Fail("/set.png");
+	EmuConfig.Achievements.BonusSets = true;
+	EmuConfig.Achievements.Notifications = true;
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+
+	// The page lists the sets, each with its badge. It asks for one each time it is opened.
+	const auto asked = [this] { return m_server.Count("/set.png"); };
+	for (int opened = 1; opened <= 2; opened++)
+	{
+		ASSERT_TRUE(Achievements::PrepareAchievementsWindow());
+		for (int i = 0; i < 5000 && asked() < opened; i++)
+			Frame();
+		for (int i = 0; i < 50; i++)
+			Frame();
+		EXPECT_EQ(asked(), opened) << "once for all the frames";
+	}
+
+	ASSERT_TRUE(PollUntil([this] {
+		Achievements::RunAchievementsForTests();
+		return m_server.Count("awardachievement") == 1;
+	}));
+	EXPECT_TRUE(PollUntil([&] {
+		Achievements::RunAchievementsForTests();
+		return asked() == 3;
+	}));
+}
 
 TEST_F(LoginWindow, WaitsForTheServerWhileTheCpuThreadGoesOn)
 {

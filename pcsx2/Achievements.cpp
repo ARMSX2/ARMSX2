@@ -188,7 +188,7 @@ namespace Achievements
 	static void UpdateNotificationPosition();
 
 	static std::string GetAchievementBadgePath(const rc_client_achievement_t* achievement, int state);
-	static std::string GetSubsetBadgePath(const rc_client_subset_t* subset);
+	static std::string GetSubsetBadgePath(const rc_client_subset_t* subset, bool download_if_missing);
 	static std::string GetUserBadgePath(const std::string_view username);
 	static std::string GetLeaderboardUserBadgePath(const rc_client_leaderboard_entry_t* entry);
 
@@ -244,9 +244,12 @@ namespace Achievements
 	static rc_client_subset_list_t* s_subset_list;
 	static rc_client_leaderboard_list_t* s_leaderboard_list;
 	static std::vector<std::pair<const void*, std::string>> s_achievement_badge_paths;
-	// Badges of sets asked for since the page was opened or the game changed. One the server does not have
-	// stays missing, and the page looks for it every frame.
-	static std::unordered_set<std::string> s_requested_subset_badges;
+	// Files of the images that are on their way or that the server does not have. They are not asked for again until the
+	// game changes.
+	static std::unordered_set<std::string> s_requested_images;
+	// Sets whose badge the sidebar has looked for since the page was opened or the game changed. It looks every frame,
+	// and a badge that could not be downloaded would be asked for each time.
+	static std::unordered_set<u32> s_sidebar_subset_badges;
 	static const rc_client_leaderboard_t* s_open_leaderboard = nullptr;
 	static const rc_client_subset_t* s_open_subset = nullptr;
 	static LeaderboardRequest s_leaderboard_request;
@@ -609,7 +612,14 @@ bool Achievements::FetchAllUserProgress(std::unordered_map<u32, UserProgress>* p
 
 void Achievements::DownloadImage(std::string url, std::string cache_filename)
 {
+	if (!s_requested_images.insert(cache_filename).second)
+		return;
+
 	auto callback = [cache_filename = std::move(cache_filename)](s32 status_code, const std::string& content_type, HTTPDownloader::Request::Data data) {
+		// 404: the server does not have it. Any other failure can pass, and the image may be asked for again.
+		if (status_code != 404)
+			s_requested_images.erase(cache_filename);
+
 		if (status_code != HTTPDownloader::HTTP_STATUS_OK)
 			return;
 
@@ -1684,7 +1694,8 @@ void Achievements::ClearGameInfo()
 	s_active_leaderboard_trackers = {};
 	s_active_challenge_indicators = {};
 	s_active_progress_indicator.reset();
-	s_requested_subset_badges.clear();
+	s_requested_images.clear();
+	s_sidebar_subset_badges.clear();
 	s_game_id = 0;
 	s_game_title = {};
 	s_game_icon = {};
@@ -1848,7 +1859,7 @@ void Achievements::HandleSubsetCompleteEvent(const rc_client_event_t* event)
 				s_game_summary.num_unlocked_achievements),
 			TRANSLATE_PLURAL_STR("Achievements", "%n points", "Mastery popup", s_game_summary.points_unlocked));
 
-		std::string badge_path = GetSubsetBadgePath(subset);
+		std::string badge_path = GetSubsetBadgePath(subset, true);
 
 		PostAchievementNotification("achievement_subset_mastery", GAME_COMPLETE_NOTIFICATION_TIME,
 			std::move(title), std::move(message), std::move(badge_path));
@@ -2996,7 +3007,7 @@ bool Achievements::PrepareAchievementsWindow()
 	auto lock = Achievements::GetLock();
 
 	s_achievement_badge_paths = {};
-	s_requested_subset_badges.clear();
+	s_sidebar_subset_badges.clear();
 
 	if (s_subset_list)
 	{
@@ -3076,7 +3087,7 @@ bool Achievements::DrawSubsetSidebar(float sidebar_width, bool& sidebar_has_focu
 			const ImVec2 icon_min(bb.Min.x + padding, bb.Min.y + (bb.Max.y - bb.Min.y - icon_size) * 0.5f);
 			const ImVec2 icon_max(icon_min.x + icon_size, icon_min.y + icon_size);
 
-			std::string badge_path = GetSubsetBadgePath(subset);
+			std::string badge_path = GetSubsetBadgePath(subset, s_sidebar_subset_badges.insert(subset->id).second);
 			if (!badge_path.empty())
 			{
 				GSTexture* badge = ImGuiFullscreen::GetCachedTextureAsync(badge_path);
@@ -3619,7 +3630,7 @@ bool Achievements::PrepareLeaderboardsWindow()
 	rc_client_t* const client = s_client;
 
 	s_achievement_badge_paths = {};
-	s_requested_subset_badges.clear();
+	s_sidebar_subset_badges.clear();
 	CloseLeaderboard();
 
 	if (s_subset_list)
@@ -4350,13 +4361,13 @@ void Achievements::CloseLeaderboard()
 	s_open_leaderboard = nullptr;
 }
 
-std::string Achievements::GetSubsetBadgePath(const rc_client_subset_t* subset)
+std::string Achievements::GetSubsetBadgePath(const rc_client_subset_t* subset, bool download_if_missing)
 {
 	if (!subset || !subset->badge_name[0])
 		return {};
 
 	std::string path = Path::Combine(s_image_directory, fmt::format("subset_{}.png", subset->badge_name));
-	if (!path.empty() && subset->badge_url && !FileSystem::FileExists(path.c_str()) && s_requested_subset_badges.insert(path).second)
+	if (download_if_missing && !path.empty() && subset->badge_url && !FileSystem::FileExists(path.c_str()))
 		DownloadImage(subset->badge_url, path);
 
 	return path;
