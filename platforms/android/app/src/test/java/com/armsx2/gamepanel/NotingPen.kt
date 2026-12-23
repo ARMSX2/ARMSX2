@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+
+/**
+ * A pen that takes notes of what a page draws in [height] units, to see whether all of it is there and can be read. In a test
+ * of the app a text has no width, because Android's classes are empty there. What goes directly to the canvas is not noted, and
+ * no line is, because the canvas cuts a grid off.
+ */
+internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap())) : Pen() {
+    class Text(val text: String, val size: Float, val left: Float, val right: Float, val y: Float) {
+        /** Nothing here goes far below its line, as there are only capitals and digits. */
+        val top get() = y - size * .72f
+        val bottom get() = y + size * .02f
+
+        override fun toString() = "\"$text\" of $size at $left, $y"
+    }
+
+    class Shape(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+        override fun toString() = "$left, $top to $right, $bottom"
+    }
+
+    val texts = ArrayList<Text>()
+    val shapes = ArrayList<Shape>()
+
+    // What [enlarged] makes of a place: first times [k], then this much further.
+    private var k = 1f
+    private var movedX = 0f
+    private var movedY = 0f
+
+    init {
+        this.canvas = Canvas()
+        this.pictures = pictures
+        right = GamePanelFit.WIDTH
+        top = (GamePanelFit.HEIGHT - height) / 2
+        bottom = GamePanelFit.HEIGHT - top
+    }
+
+    /** Draws a page again and forgets what was there. */
+    fun page(gauges: GameGauges, v: GamePanelFrame) {
+        texts.clear()
+        shapes.clear()
+        places.clear()
+        with(gauges) { draw(v) }
+    }
+
+    fun has(text: String) = texts.any { it.text == text }
+
+    /** Taps on a text, where it is drawn. */
+    fun tapOn(text: String, held: Boolean = false): Boolean {
+        val at = texts.first { it.text == text }
+        return tap((at.left + at.right) / 2, (at.top + at.bottom) / 2, held)
+    }
+
+    private fun note(x: Float, y: Float, x2: Float, y2: Float) {
+        shapes += Shape(minOf(x, x2) * k + movedX, minOf(y, y2) * k + movedY, maxOf(x, x2) * k + movedX, maxOf(y, y2) * k + movedY)
+    }
+
+    override fun enlarged(k: Float, x: Float, y: Float, toX: Float, toY: Float, draw: () -> Unit) {
+        val before = Triple(this.k, movedX, movedY)
+        movedX += (toX - x * k) * this.k
+        movedY += (toY - y * k) * this.k
+        this.k *= k
+        super.enlarged(k, x, y, toX, toY, draw)
+        this.k = before.first
+        movedX = before.second
+        movedY = before.third
+    }
+
+    override fun label(
+        s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align, bold: Boolean, width: Float, font: Typeface?,
+    ) {
+        super.label(s, x, y, size, color, align, bold, width, font)
+        if (s.isBlank()) return
+        val drawn = if (paint.textSize > 0) paint.textSize else size
+        val wide = paint.measureText(s)
+        val from = x - if (align == RIGHT) wide else if (align == CENTER) wide / 2 else 0f
+        texts += Text(s, drawn * k, from * k + movedX, (from + wide) * k + movedX, y * k + movedY)
+    }
+
+    override fun box(x: Float, y: Float, w: Float, h: Float, color: Int, corner: Float) {
+        super.box(x, y, w, h, color, corner)
+        note(x, y, x + w, y + h)
+    }
+
+    override fun disc(x: Float, y: Float, radius: Float, color: Int) {
+        super.disc(x, y, radius, color)
+        note(x - radius, y - radius, x + radius, y + radius)
+    }
+
+    override fun picture(name: String, x: Float, y: Float, w: Float, h: Float, color: Int): Boolean {
+        val there = super.picture(name, x, y, w, h, color)
+        if (there) note(x, y, x + w, y + h)
+        return there
+    }
+}

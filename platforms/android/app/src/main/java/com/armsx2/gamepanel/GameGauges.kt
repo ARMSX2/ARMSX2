@@ -20,9 +20,10 @@ import android.util.SparseArray
 /**
  * How one game's gauges look. A game with a panel is a file in pcsx2/GamePanels, one of these, and its [PanelGame].
  *
- * The drawing is laid out for [GamePanelFit.WIDTH] by [GamePanelFit.HEIGHT] units and has to look finished without any
- * of its pictures, because a game has them in memory only in some scenes. Captions of the instruments stay in English, as
- * in the US versions of the games they belong to; what ARMSX2 itself says goes through I18n.
+ * The drawing is laid out for [GamePanelFit.WIDTH] by [GamePanelFit.HEIGHT] units, takes the height there is with [Pen.at],
+ * [Pen.tall] and [Pen.grow], and has to look finished without any of its pictures, because a game has them in memory only in
+ * some scenes. Captions of the instruments stay in English, as in the US versions of the games they belong to; what ARMSX2
+ * itself says goes through I18n.
  */
 internal abstract class GameGauges {
     /** How many squares the game's street map has in a row, and so has the picture with the icons of its radar. */
@@ -84,7 +85,7 @@ internal abstract class GameGauges {
 
     abstract fun Pen.draw(v: GamePanelFrame)
 
-    /** A tap at a place in the drawing, or a hold. Returns whether it changed anything. */
+    /** A tap at a place in the drawing, or a hold. Returns whether it changed anything. Newer pages use [Pen.onTap]. */
     open fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean = false
 }
 
@@ -325,8 +326,8 @@ internal class Spacing(private val sheet: Sheet, pixels: IntArray, imageWidth: I
     fun width(text: String): Int = text.sumOf { advance(sheet.characters.indexOf(it)) } - sheet.gap
 }
 
-/** The shapes and lettering the gauges are drawn with, in the drawing's units. */
-internal class Pen {
+/** The shapes and lettering the gauges are drawn with, in the drawing's units. Open for tests, which look at what is drawn. */
+internal open class Pen {
     lateinit var canvas: Canvas
     lateinit var pictures: Pictures
 
@@ -338,6 +339,51 @@ internal class Pen {
 
     /** Whether pictures from the disc are missing and may still come. */
     var discToCome = false
+
+    // ---- The height ----
+
+    /** How many times as high the page is as the 800 units it is laid out for, from 1 to [TALLEST]. A higher view has it in the middle. */
+    val tall: Float get() = ((bottom - top) / GamePanelFit.HEIGHT).coerceIn(1f, TALLEST)
+
+    /** Where a place that is [y] in 800 units comes in the height there is: 0 is the upper edge, 800 the lower one. Not for the ground. */
+    fun at(y: Float): Float = GamePanelFit.HEIGHT / 2 + (y - GamePanelFit.HEIGHT / 2) * tall
+
+    /** A size between [least] in 800 units and [most] in the highest page, for what cannot be [tall] times as large. */
+    fun grow(least: Float, most: Float): Float = least + (most - least) * (tall - 1) / (TALLEST - 1)
+
+    /** Draws something [k] times as large, with its place [x], [y] at [toX], [toY]. For a gauge that is drawn in places of its own. */
+    open fun enlarged(k: Float, x: Float, y: Float, toX: Float = x, toY: Float = y, draw: () -> Unit) {
+        canvas.save()
+        canvas.translate(toX - x, toY - y)
+        canvas.scale(k, k, x, y)
+        draw()
+        canvas.restore()
+    }
+
+    // ---- Taps ----
+
+    /** A part of the page that a finger can use, at least 100 units wide and high. */
+    class Place(val left: Float, val top: Float, val right: Float, val bottom: Float, val act: (held: Boolean) -> Unit)
+
+    /** What was drawn last with [onTap]. */
+    val places = ArrayList<Place>()
+
+    /**
+     * Lets a part of the page do something after a tap or a hold. A page says it in its drawing, so that a finger always finds
+     * what is there. Not within [enlarged].
+     */
+    fun onTap(x: Float, y: Float, w: Float, h: Float, act: (held: Boolean) -> Unit) {
+        places += Place(x, y, x + w, y + h, act)
+    }
+
+    /** A tap at a place in the drawing, or a hold. Returns whether something is there. */
+    fun tap(x: Float, y: Float, held: Boolean): Boolean {
+        val place = places.lastOrNull { x >= it.left && x < it.right && y >= it.top && y < it.bottom } ?: return false
+        place.act(held)
+        return true
+    }
+
+    // ---- Shapes and lettering ----
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     val path = Path()
@@ -357,9 +403,9 @@ internal class Pen {
     }
 
     /** Text on the baseline [y], smaller where it would be wider than [width]. */
-    fun label(
+    open fun label(
         s: String, x: Float, y: Float, size: Float, color: Int = INK, align: Paint.Align = Paint.Align.LEFT, bold: Boolean = false,
-        width: Float = Float.MAX_VALUE, font: Typeface = if (bold) heavy else medium,
+        width: Float = Float.MAX_VALUE, font: Typeface? = if (bold) heavy else medium,
     ) {
         fill(color)
         paint.typeface = font
@@ -370,23 +416,23 @@ internal class Pen {
         canvas.drawText(s, x, y, paint)
     }
 
-    fun box(x: Float, y: Float, w: Float, h: Float, color: Int = SLATE, corner: Float = 24f) {
+    open fun box(x: Float, y: Float, w: Float, h: Float, color: Int = SLATE, corner: Float = 24f) {
         fill(color)
         canvas.drawRoundRect(x, y, x + w, y + h, corner, corner, paint)
     }
 
-    fun line(x: Float, y: Float, x2: Float, y2: Float, color: Int, width: Float = 2f) {
+    open fun line(x: Float, y: Float, x2: Float, y2: Float, color: Int, width: Float = 2f) {
         fill(color)
         paint.strokeWidth = width
         canvas.drawLine(x, y, x2, y2, paint)
     }
 
-    fun disc(x: Float, y: Float, radius: Float, color: Int) {
+    open fun disc(x: Float, y: Float, radius: Float, color: Int) {
         fill(color)
         canvas.drawCircle(x, y, radius, paint)
     }
 
-    fun picture(name: String, x: Float, y: Float, w: Float, h: Float, color: Int = 0): Boolean =
+    open fun picture(name: String, x: Float, y: Float, w: Float, h: Float, color: Int = 0): Boolean =
         pictures.draw(canvas, name, x, y, w, h, color)
 
     /** A curve of the last half minute, from 0 to [full], with its newest end at the right edge. */
@@ -410,6 +456,9 @@ internal class Pen {
     }
 
     companion object {
+        /** An Ayn Thor's lower screen has 1049 units below the bar, the highest of the screens the pages are made for. */
+        const val TALLEST = 1050f / GamePanelFit.HEIGHT
+
         val RIGHT = Paint.Align.RIGHT
         val CENTER = Paint.Align.CENTER
         const val INK = 0xfff4f6f9.toInt()

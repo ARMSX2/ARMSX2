@@ -105,6 +105,7 @@ internal class GamePanelView(context: Context) : View(context) {
         drawing(canvas, 0f, height.toFloat()) {
             with(gauges) {
                 ground()
+                places.clear()
                 draw(GamePanel.frame)
             }
         }
@@ -118,7 +119,9 @@ internal class GamePanelView(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> touch?.at(event.x, event.y)
             MotionEvent.ACTION_UP -> if (touch?.at(event.x, event.y) == true) {
                 val held = event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()
-                if (gauges.tap(GamePanel.frame, fit.x(event.x), fit.y(event.y), held)) invalidate()
+                val x = fit.x(event.x)
+                val y = fit.y(event.y)
+                if (pen.tap(x, y, held) || gauges.tap(GamePanel.frame, x, y, held)) invalidate()
             }
         }
         return true
