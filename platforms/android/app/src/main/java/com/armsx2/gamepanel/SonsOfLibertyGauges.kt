@@ -75,45 +75,49 @@ internal class SonsOfLibertyGauges : GameGauges() {
         val item = InUse(v, 1)
         if (v[Field.Radar] == 0) {
             // The game shows no radar now, so the rest has the room.
-            life(v, MAP_LEFT, SIDE_LEFT - 24f - MAP_LEFT)
+            life(v, MAP_LEFT, sideLeft - 24f - MAP_LEFT)
             others(others)
-            val width = (SIDE_LEFT + SIDE_WIDTH - MAP_LEFT - 24f) / 2
-            slot("WEAPON", weapon, v[Field.Held], MAP_LEFT, MAP_TOP, width, MAP_HEIGHT, v[Field.Clip], v[Field.Magazine])
-            slot("ITEM", item, v[Field.Equipped], MAP_LEFT + width + 24f, MAP_TOP, width, MAP_HEIGHT)
+            val width = (sideLeft + sideWidth - MAP_LEFT - 24f) / 2
+            slot("WEAPON", weapon, v[Field.Held], MAP_LEFT, mapTop, width, mapHeight, v[Field.Clip], v[Field.Magazine])
+            slot("ITEM", item, v[Field.Equipped], MAP_LEFT + width + 24f, mapTop, width, mapHeight)
             return
         }
-        life(v, MAP_LEFT, PHASE_LEFT - 24f - MAP_LEFT)
+        life(v, MAP_LEFT, phaseLeft - 24f - MAP_LEFT)
         others(others)
         if (v[Field.Radar] and WITH_WALLS_OR_MARKS != 0) {
-            frame(MAP_LEFT, MAP_TOP, MAP_WIDTH, MAP_HEIGHT)
+            frame(MAP_LEFT, mapTop, mapWidth, mapHeight)
             map(v, phase)
-            if (phase != AlertPhase.None) phase(phase, v[Field.Alarm], PHASE_LEFT, BAND, MAP_LEFT + MAP_WIDTH - PHASE_LEFT, BAND_HEIGHT)
+            if (phase != AlertPhase.None) phase(phase, v[Field.Alarm], phaseLeft, band, MAP_LEFT + mapWidth - phaseLeft, bandHeight)
         } else {
             noMap(v, phase)
         }
-        slot("WEAPON", weapon, v[Field.Held], SIDE_LEFT, MAP_TOP, SIDE_WIDTH, 350f, v[Field.Clip], v[Field.Magazine])
-        slot("ITEM", item, v[Field.Equipped], SIDE_LEFT, MAP_TOP + 366f, SIDE_WIDTH, MAP_HEIGHT - 366f)
+        val first = pick(350f, 456f)
+        slot("WEAPON", weapon, v[Field.Held], sideLeft, mapTop, sideWidth, first, v[Field.Clip], v[Field.Magazine])
+        slot("ITEM", item, v[Field.Equipped], sideLeft, mapTop + first + 16f, sideWidth, mapHeight - first - 16f)
     }
 
     /** His life, with his breath below it while the game shows that. */
     private fun Pen.life(v: GamePanelFrame, x: Float, width: Float) {
         val weak = v[Field.Weak] != 0
-        write("LIFE", x, BAND, 34f, TEXT, 150f)
-        write("${v[Field.Health]}", x + width, BAND, 34f, if (weak) ORANGE else TEXT, 150f, RIGHT)
+        val size = pick(34f, 54f)
+        write("LIFE", x, band, size, TEXT, pick(150f, 220f))
+        write("${v[Field.Health]}", x + width, band, size, if (weak) ORANGE else TEXT, pick(150f, 220f), RIGHT)
         val full = v[Field.Capacity].coerceAtLeast(1)
-        level(x, BAND + 38f, width, if (v[Field.BreathCap] > 0) 20f else 38f, v[Field.Health] * 1000 / full, if (weak) ORANGE else 0xff007896.toInt(), if (weak) ORANGE else 0xff80c882.toInt())
+        val height = if (v[Field.BreathCap] > 0) pick(20f, 36f) else pick(38f, 72f)
+        level(x, band + pick(38f, 62f), width, height, v[Field.Health] * 1000 / full, if (weak) ORANGE else 0xff007896.toInt(),
+            if (weak) ORANGE else 0xff80c882.toInt())
         if (v[Field.BreathCap] == 0) return
-        write("O2", x, BAND + 60f, 26f, TEXT, 60f)
-        level(x + 60f, BAND + 62f, width - 60f, 20f, v[Field.Breath], 0xff48448a.toInt(), 0xffb2a5a6.toInt())
+        write("O2", x, band + pick(60f, 108f), pick(26f, 42f), TEXT, pick(60f, 90f))
+        level(x + pick(60f, 96f), band + pick(62f, 110f), width - pick(60f, 96f), pick(20f, 36f), v[Field.Breath], 0xff48448a.toInt(), 0xffb2a5a6.toInt())
     }
 
     /** The game's other gauges share the corner beside the phase. */
     private fun Pen.others(all: List<OtherGauge>) {
-        val pitch = BAND_HEIGHT / all.size.coerceAtLeast(2)
+        val pitch = bandHeight / all.size.coerceAtLeast(2)
         all.forEachIndexed { i, gauge ->
-            val y = BAND + i * pitch
-            write(gauge.name.uppercase(Locale.US), SIDE_LEFT, y, pitch * .55f, TEXT, SIDE_WIDTH)
-            level(SIDE_LEFT, y + pitch * .54f, SIDE_WIDTH, pitch * .36f, gauge.level, gauge.from, gauge.to)
+            val y = band + i * pitch
+            write(gauge.name.uppercase(Locale.US), sideLeft, y, pitch * .55f, TEXT, sideWidth)
+            level(sideLeft, y + pitch * .54f, sideWidth, pitch * .36f, gauge.level, gauge.from, gauge.to)
         }
     }
 
@@ -136,15 +140,15 @@ internal class SonsOfLibertyGauges : GameGauges() {
 
     /**
      * The radar in the game's own form: walls, doors, fields of view and marks around the player. Like there, a pixel is
-     * wider than it is high, and what is on another floor is darker.
+     * wider than it is high, for which a high page has no need, and what is on another floor is darker.
      */
     private fun Pen.map(v: GamePanelFrame, phase: AlertPhase) {
         canvas.save()
         path.rewind()
-        path.moveTo(MAP_LEFT, MAP_TOP)
-        path.lineTo(MAP_LEFT + MAP_WIDTH, MAP_TOP)
-        path.lineTo(MAP_LEFT + MAP_WIDTH, MAP_TOP + MAP_HEIGHT)
-        path.lineTo(MAP_LEFT, MAP_TOP + MAP_HEIGHT)
+        path.moveTo(MAP_LEFT, mapTop)
+        path.lineTo(MAP_LEFT + mapWidth, mapTop)
+        path.lineTo(MAP_LEFT + mapWidth, mapTop + mapHeight)
+        path.lineTo(MAP_LEFT, mapTop + mapHeight)
         path.close()
         canvas.clipPath(path)
         val soliton = SolitonReading(v)
@@ -161,9 +165,9 @@ internal class SonsOfLibertyGauges : GameGauges() {
         canvas.restore()
     }
 
-    /** Places on the radar, from the game's unit. */
-    private fun across(x: Float) = MAP_X + x * ACROSS
-    private fun along(y: Float) = MAP_Y + y * ALONG
+    /** Places on the radar, from the game's unit: it is 20000 wide and 17671 high there. */
+    private fun Pen.across(x: Float) = mapX + x * (mapWidth / 20000f)
+    private fun Pen.along(y: Float) = mapY + y * (mapHeight / 17671f)
 
     private fun Pen.walls(v: GamePanelFrame, color: Int, elsewhere: Boolean) {
         val walls = pictures.numbers("walls") ?: return
@@ -173,6 +177,9 @@ internal class SonsOfLibertyGauges : GameGauges() {
         val x = v[Field.East].toFloat()
         val z = -v[Field.North].toFloat()
         val y = v[Field.Height].toFloat()
+        val top = mapTop
+        val right = MAP_LEFT + mapWidth
+        val bottom = top + mapHeight
         for (i in walls.indices step WALL_NUMBERS) {
             if (v[Field.RoomsShown] ushr walls[i + 8].toInt() and 1 == 0) continue
             val dx = walls[i] - x
@@ -183,14 +190,14 @@ internal class SonsOfLibertyGauges : GameGauges() {
             val py = along(dz * cosine - dx * sine)
             val px2 = across(dx2 * cosine + dz2 * sine)
             val py2 = along(dz2 * cosine - dx2 * sine)
-            if (min(px, px2) > MAP_LEFT + MAP_WIDTH || maxOf(px, px2) < MAP_LEFT || min(py, py2) > MAP_TOP + MAP_HEIGHT || maxOf(py, py2) < MAP_TOP) continue
+            if (min(px, px2) > right || maxOf(px, px2) < MAP_LEFT || min(py, py2) > bottom || maxOf(py, py2) < top) continue
             val other = (walls[i + 3] < y - 1250 && walls[i + 7] < y - 1250) || (walls[i + 2] > y + 500 && walls[i + 6] > y + 500)
-            if (other == elsewhere) line(px, py, px2, py2, color, PIXEL)
+            if (other == elsewhere) line(px, py, px2, py2, color, pixel)
         }
     }
 
     private fun Pen.door(door: SolitonReading.Door, color: Int) =
-        line(across(door.x), along(door.y), across(door.x2), along(door.y2), color, PIXEL)
+        line(across(door.x), along(door.y), across(door.x2), along(door.y2), color, pixel)
 
     /** A field of view, brightest close to the one who looks. As in the game it begins a little in front of him. */
     private fun Pen.view(blip: SolitonReading.Blip) {
@@ -231,22 +238,23 @@ internal class SonsOfLibertyGauges : GameGauges() {
             stroke(color, 3f)
             canvas.drawCircle(x, y, 34f, paint)
         }
-        val size = if (blip.kind == 0) 2.2f else 3f
-        box(x - size * PIXEL / 2, y - size * PIXEL * .43f, size * PIXEL, size * PIXEL * .86f, color, 0f)
+        val w = (if (blip.kind == 0) 2.2f else 3f) * pixel
+        val h = w * pick(.86f, 1f)
+        box(x - w / 2, y - h / 2, w, h, color, 0f)
     }
 
     /** Points to where he has to go. */
     private fun Pen.arrow(blip: SolitonReading.Blip) {
-        val dx = across(blip.x) - MAP_X
-        val dy = along(blip.y) - MAP_Y
+        val dx = across(blip.x) - mapX
+        val dy = along(blip.y) - mapY
         val length = hypot(dx, dy).coerceAtLeast(1f)
-        val sideX = -dy / length * 3 * PIXEL
-        val sideY = dx / length * 3 * PIXEL
+        val sideX = -dy / length * 3 * pixel
+        val sideY = dx / length * 3 * pixel
         fill(0xc0b4b6b4.toInt())
         path.rewind()
-        path.moveTo(MAP_X + dx, MAP_Y + dy)
-        path.lineTo(MAP_X + dx * .8f + sideX, MAP_Y + dy * .8f + sideY)
-        path.lineTo(MAP_X + dx * .8f - sideX, MAP_Y + dy * .8f - sideY)
+        path.moveTo(mapX + dx, mapY + dy)
+        path.lineTo(mapX + dx * .8f + sideX, mapY + dy * .8f + sideY)
+        path.lineTo(mapX + dx * .8f - sideX, mapY + dy * .8f - sideY)
         path.close()
         canvas.drawPath(path, paint)
     }
@@ -276,9 +284,10 @@ internal class SonsOfLibertyGauges : GameGauges() {
 
     /** Where the game has only the word for the phase, that has the radar's place. */
     private fun Pen.noMap(v: GamePanelFrame, phase: AlertPhase) {
-        frame(MAP_LEFT, MAP_TOP, MAP_WIDTH, MAP_HEIGHT, blend(look(phase).ground, WINDOW, .3f))
-        if (phase == AlertPhase.Jammed) pictures.cell(canvas, "noise", v[Field.Alarm] % NOISES, NOISES, 120, 104, MAP_LEFT, MAP_TOP, MAP_WIDTH, MAP_HEIGHT)
-        phase(phase, v[Field.Alarm], MAP_LEFT + 60f, MAP_Y - 150f, MAP_WIDTH - 120f, 300f)
+        frame(MAP_LEFT, mapTop, mapWidth, mapHeight, blend(look(phase).ground, WINDOW, .3f))
+        if (phase == AlertPhase.Jammed) pictures.cell(canvas, "noise", v[Field.Alarm] % NOISES, NOISES, 120, 104, MAP_LEFT, mapTop, mapWidth, mapHeight)
+        val height = pick(300f, 360f)
+        phase(phase, v[Field.Alarm], MAP_LEFT + 60f, mapY - height / 2, mapWidth - 120f, height)
     }
 
     // ---- Weapon and item -------------------------------------------------------------------------
@@ -286,31 +295,36 @@ internal class SonsOfLibertyGauges : GameGauges() {
     /** A box like the game's own, with its picture of what is in use and the rounds in a weapon one by one. */
     private fun Pen.slot(title: String, use: InUse, picture: Int, x: Float, y: Float, width: Float, height: Float, rounds: Int = 0, magazine: Int = 0) {
         frame(x, y, width, height)
-        box(x, y, width, 40f, BLACK, 0f)
-        write(title, x + 14f, y + 6f, 28f, GREEN, 200f)
+        val head = pick(40f, 52f)
+        box(x, y, width, head, BLACK, 0f)
+        write(title, x + 14f, y + 6f, pick(28f, 40f), GREEN, 200f)
         if (use.name.isEmpty()) {
             write("NONE", x + width / 2, y + 20f + height / 2 - 24f, 48f, DIM, width, CENTER)
             return
         }
         // The text and the rounds take what they need of the box, and the picture has the rest, in the game's proportion.
-        val large = width > 1.5f * SIDE_WIDTH
-        val size = if (large) 76f else 42f
-        val below = if (magazine == 0) size + 20f else if (large) 270f else 148f
-        val room = height - 40f - below
+        val large = width > 1.5f * sideWidth
+        val size = if (large) pick(76f, 88f) else pick(42f, 52f)
+        // Beside the map of a high page there is less room, and the number has a row of its own.
+        val twoRows = high && !large && use.most > 0
+        val text = if (twoRows) 2 * size + 10f else size
+        val below = if (magazine == 0) text + 20f else if (large) pick(270f, 330f) else text + pick(106f, 134f)
+        val room = height - head - below
         val along = min(room / GEAR_HEIGHT, (width - 8f) / (GEAR_WIDTH * PIXEL_SHAPE))
         val across = along * PIXEL_SHAPE
         pictures.cell(canvas, "gear", picture, GEAR_COLUMNS, GEAR_WIDTH, GEAR_HEIGHT, x + (width - GEAR_WIDTH * across) / 2,
-            y + 40f + (room - GEAR_HEIGHT * along) / 2, GEAR_WIDTH * across, GEAR_HEIGHT * along)
+            y + head + (room - GEAR_HEIGHT * along) / 2, GEAR_WIDTH * across, GEAR_HEIGHT * along)
         val line = y + height - below
-        write(use.name.uppercase(Locale.US), x + 14f, line, size, TEXT, if (use.most > 0) width * .46f else width - 28f)
+        write(use.name.uppercase(Locale.US), x + 14f, line, size, TEXT, if (use.most > 0 && !twoRows) width * .46f else width - 28f)
         if (use.most > 0) {
             val empty = use.left == 0
-            write(if (empty) "EMPTY" else "${use.left}/${use.most}", x + width - 14f, line, size, if (empty) RED else TEXT, width * .5f - 20f, RIGHT)
+            write(if (empty) "EMPTY" else "${use.left}/${use.most}", x + width - 14f, line + text - size, size, if (empty) RED else TEXT,
+                if (twoRows) width - 28f else width * .5f - 20f, RIGHT)
         }
         if (magazine == 0) return
         val pitch = min(width / 13, (width - 28f) / magazine)
         val left = x + (width - pitch * magazine) / 2
-        val top = line + size + 14f
+        val top = line + text + 14f
         for (i in 0 until magazine)
             box(left + i * pitch + pitch * .15f, top, pitch * .7f, y + height - 22f - top, if (i < rounds) 0xffa8c4c0.toInt() else 0xff16302e.toInt(), 0f)
     }
@@ -355,22 +369,18 @@ internal class SonsOfLibertyGauges : GameGauges() {
         const val RED = 0xffff3c28.toInt()
 
         /** The band over the page, and the radar below it. */
-        const val BAND = 32f
-        const val BAND_HEIGHT = 80f
-        const val PHASE_LEFT = 478f
+        val Pen.band get() = pick(32f, -98f)
+        val Pen.bandHeight get() = pick(80f, 146f)
+        val Pen.phaseLeft get() = pick(478f, 510f)
         const val MAP_LEFT = 36f
-        const val MAP_TOP = 128f
-        const val MAP_WIDTH = 861f
-        const val MAP_HEIGHT = 640f
-        const val MAP_X = MAP_LEFT + MAP_WIDTH / 2
-        const val MAP_Y = MAP_TOP + MAP_HEIGHT / 2
-
-        /** The page's units to one of the game's: the radar is 20000 wide and 17671 high there. */
-        const val ACROSS = MAP_WIDTH / 20000f
-        const val ALONG = MAP_HEIGHT / 17671f
+        val Pen.mapTop get() = pick(128f, 66f)
+        val Pen.mapWidth get() = pick(861f, 940f)
+        val Pen.mapHeight get() = pick(640f, 832f)
+        val Pen.mapX get() = MAP_LEFT + mapWidth / 2
+        val Pen.mapY get() = mapTop + mapHeight / 2
 
         /** The width of a line on the game's radar, which is 120 pixels wide. */
-        const val PIXEL = MAP_WIDTH / 120
+        val Pen.pixel get() = mapWidth / 120
 
         /** A field of view: the layers it is drawn in, the sides of its rim, and the part of its reach that is left out. */
         const val LAYERS = 16
@@ -378,8 +388,8 @@ internal class SonsOfLibertyGauges : GameGauges() {
         const val VIEW_BEGINS = 1 / 6f
         const val STEPS = 40
 
-        const val SIDE_LEFT = 921f
-        const val SIDE_WIDTH = 323f
+        val Pen.sideLeft get() = pick(921f, 996f)
+        val Pen.sideWidth get() = pick(323f, 248f)
 
         const val NOISES = 3
         const val GEAR_COLUMNS = 8
