@@ -15,10 +15,13 @@
 #include "DEV9/DEV9.h"
 #include "Host.h"
 #include "MTGS.h"
+#include "Memory.h"
 #include "R5900.h"
+#include "SIO/Pad/Pad.h"
 #include "SaveState.h"
 #include "USB/USB.h"
 #include "VMManager.h"
+#include "ps2/BiosTools.h"
 
 #include "common/Error.h"
 #include "common/FileSystem.h"
@@ -27,11 +30,14 @@
 #include <gtest/gtest.h>
 #include <zip.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 #include <vector>
 
@@ -131,6 +137,76 @@ namespace
 		CHECK_IN_CHILD(loaded || error.IsValid());
 		CHECK_IN_CHILD((error.GetDescription().find("SPU2.bin") != std::string::npos) == (kind == StateFile::PartShort));
 		return loaded;
+	}
+
+	// A paused VM that can be saved. Its game has a name, so it has save slots, in a folder of their own.
+	void PauseSavableGame()
+	{
+		RunGuest(VMState::Running, []() {});
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		VMManager::Internal::SetCPUThreadForTests(true);
+		Pad::LoadConfig(MemorySettingsInterface());
+
+		EmuFolders::Savestates = ::testing::TempDir() + "vm_reset_test_" + std::to_string(getpid());
+		CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(EmuFolders::Savestates.c_str(), false));
+		BiosSerial = "TEST-00001";
+		CHECK_IN_CHILD(VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {}));
+		CHECK_IN_CHILD(VMManager::GetDiscSerial() == BiosSerial);
+
+		// Memory that takes the compressor some time and still gets smaller.
+		for (u32 i = 0; i < Ps2MemSize::MainRam; i += sizeof(u32))
+			*reinterpret_cast<u32*>(&eeMem->Main[i]) = (i * 2654435761u) & 0x00ff0fffu;
+	}
+
+	[[noreturn]] void PassAndDeleteStates()
+	{
+		FileSystem::RecursiveDeleteDirectory(EmuFolders::Savestates.c_str());
+		Pass();
+	}
+
+	std::string SlotPath(s32 slot)
+	{
+		return VMManager::GetSaveStateFileName(VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC(), slot);
+	}
+
+	// Writes the machine to `path`. Returns why it could not, or an empty string.
+	std::string SaveTo(const std::string& path)
+	{
+		std::string why;
+		VMManager::SaveState(path.c_str(), false, false, [&why](const std::string& error) { why = error; });
+		return why;
+	}
+
+	enum class Damage
+	{
+		OneBit,     // everything unpacks, to the wrong bytes
+		SecondHalf, // that half cannot be unpacked
+	};
+
+	// Damages the packed bytes of one part of a state.
+	void DamagePart(const std::string& path, std::string_view part, Damage damage)
+	{
+		int zip_error = 0;
+		zip_t* const zip = zip_open(path.c_str(), ZIP_RDONLY, &zip_error);
+		CHECK_IN_CHILD(zip);
+		zip_stat_t stat;
+		CHECK_IN_CHILD(zip_stat(zip, std::string(part).c_str(), 0, &stat) == 0);
+		zip_discard(zip);
+
+		std::optional<std::vector<u8>> file = FileSystem::ReadBinaryFile(path.c_str());
+		CHECK_IN_CHILD(file.has_value());
+		// The name is in the part's header, the last thing but the extra field before its bytes.
+		constexpr size_t header_size = 30;
+		const auto name = std::search(file->begin(), file->end(), part.begin(), part.end());
+		CHECK_IN_CHILD(name - file->begin() >= static_cast<ptrdiff_t>(header_size));
+		u16 extra_size;
+		std::memcpy(&extra_size, &name[-2], sizeof(extra_size));
+		const auto middle = name + part.size() + extra_size + stat.comp_size / 2;
+		if (damage == Damage::OneBit)
+			*middle ^= 0x10;
+		else
+			std::fill(middle, middle + stat.comp_size / 2, 0xff);
+		CHECK_IN_CHILD(FileSystem::WriteBinaryFile(path.c_str(), file->data(), file->size()));
 	}
 
 	void ResetFromTheGuest()
@@ -272,6 +348,41 @@ TEST_F(VMReset, ABrokenStateResetsTheGameOnceItHasStopped)
 				CHECK_IN_CHILD(cpuRegs.pc == kResetPc);
 				CHECK_IN_CHILD(VMManager::GetState() == VMState::Running);
 				Pass();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// Memory that cannot be unpacked is not memory that ends early: the machine would go on with the memory of the game
+// that ran, or with garbage, under the registers of the state.
+TEST_F(VMReset, AStateWithDamagedMemoryResetsTheGame)
+{
+	struct Case
+	{
+		SavestateCompressionMethod compression;
+		const char* part;
+		Damage damage;
+	};
+	for (const Case& c : {Case{SavestateCompressionMethod::Uncompressed, "eeMemory.bin", Damage::OneBit},
+			 Case{SavestateCompressionMethod::Uncompressed, "vu1Memory.bin", Damage::OneBit},
+			 Case{SavestateCompressionMethod::Deflate, "eeMemory.bin", Damage::SecondHalf},
+			 Case{SavestateCompressionMethod::Zstandard, "eeMemory.bin", Damage::SecondHalf}})
+	{
+		EXPECT_EXIT(
+			{
+				PauseSavableGame();
+				EmuConfig.Savestate.CompressionType = c.compression;
+				const std::string path = SlotPath(1);
+				CHECK_IN_CHILD(SaveTo(path).empty());
+				CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
+				CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
+
+				DamagePart(path, c.part, c.damage);
+				Error error;
+				CHECK_IN_CHILD(!VMManager::LoadState(path.c_str(), &error));
+				CHECK_IN_CHILD(error.GetDescription().find(c.part) != std::string::npos);
+				CHECK_IN_CHILD(cpuRegs.pc == kResetPc);
+				PassAndDeleteStates();
 			},
 			::testing::ExitedWithCode(0), "");
 	}

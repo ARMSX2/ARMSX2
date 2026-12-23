@@ -535,17 +535,32 @@ protected:
 	virtual u32 GetDataSize() const = 0;
 };
 
-bool MemorySavestateEntry::FreezeIn(zip_file_t* zf) const
+// Reads a block of memory. An entry that ends early is loaded as far as it goes. One that is damaged is an error.
+static bool ReadMemoryEntry(zip_file_t* zf, const char* filename, u8* data, u32 size)
 {
-	const u32 expectedSize = GetDataSize();
-	const s64 bytesRead = zip_fread(zf, GetDataPtr(), expectedSize);
-	if (bytesRead != static_cast<s64>(expectedSize))
+	const s64 bytes_read = zip_fread(zf, data, size);
+
+	// A read that meets damage part way returns the bytes before it, like one that meets the end, and the checksum is
+	// only compared once the end is reached. The read after it fails for both.
+	u8 next;
+	if (bytes_read < 0 || zip_fread(zf, &next, sizeof(next)) < 0)
+	{
+		Console.Error("* %s: Failed to decompress save data", filename);
+		return false;
+	}
+
+	if (bytes_read != static_cast<s64>(size))
 	{
 		Console.WriteLn(Color_Yellow, " '%s' is incomplete (expected 0x%x bytes, loading only 0x%x bytes)",
-			GetFilename(), expectedSize, static_cast<u32>(bytesRead));
+			filename, size, static_cast<u32>(bytes_read));
 	}
 
 	return true;
+}
+
+bool MemorySavestateEntry::FreezeIn(zip_file_t* zf) const
+{
+	return ReadMemoryEntry(zf, GetFilename(), GetDataPtr(), GetDataSize());
 }
 
 bool MemorySavestateEntry::FreezeOut(SaveStateBase& writer) const
@@ -611,13 +626,7 @@ public:
 			Reset();
 			return true;
 		}
-		const s64 bytes_read = zip_fread(zf, data, size);
-		if (bytes_read != static_cast<s64>(size))
-		{
-			Console.WriteLn(Color_Yellow, " '%s' is incomplete (expected 0x%x bytes, loading only 0x%x bytes)",
-				GetFilename(), size, static_cast<u32>(bytes_read));
-		}
-		return true;
+		return ReadMemoryEntry(zf, GetFilename(), data, size);
 	}
 
 	bool FreezeOut(SaveStateBase& writer) const override
