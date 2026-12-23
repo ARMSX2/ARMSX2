@@ -28,9 +28,32 @@ void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, 
 	Pad::CopyConfiguration(&si, old, false, false, true);
 }
 
+// Whether a button of the first pad is on a controller. The default ones are keys.
+static bool FirstPadHasControllerButtons(const SettingsInterface& si)
+{
+	const std::string section = Pad::GetConfigSection(0);
+	const Pad::ControllerInfo* const info = Pad::GetConfigControllerType(si, section.c_str(), 0);
+	if (!info)
+		return false;
+
+	for (const InputBindingInfo& bi : info->bindings)
+	{
+		for (const std::string& binding : si.GetStringList(section.c_str(), bi.name))
+		{
+			if (binding.find("SDL-") != std::string::npos)
+				return true;
+		}
+	}
+	return false;
+}
+
 bool SDLFrontend::FirstPad::ControllerConnected(SettingsInterface& si, const InputManager::GenericInputBindingMapping& buttons)
 {
-	return false;
+	if (!m_waits_for_controller || buttons.empty())
+		return false;
+
+	m_waits_for_controller = false;
+	return !FirstPadHasControllerButtons(si) && Pad::MapController(si, 0, buttons);
 }
 
 SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, bool big_picture)

@@ -9,6 +9,7 @@
 
 #include "CDVD/CDVDcommon.h"
 #include "Config.h"
+#include "SIO/Pad/Pad.h"
 #include "SIO/Sio.h"
 #include "VMManager.h"
 
@@ -315,6 +316,71 @@ TEST(SDLSession, AResetOfTheControllersKeepsTheHotkeys)
 		SDLFrontend::ResetSettings(si, false, false, true, true, false, controller);
 		EXPECT_EQ(si.GetStringValue("Hotkeys", "OpenPauseMenu", ""), "SDL-0/Guide");
 	}
+}
+
+// The first start without a settings file. A controller that is there already is reported as connected too.
+TEST(SDLSession, OnNewSettingsTheFirstControllerPlaysTheGame)
+{
+	MemorySettingsInterface si;
+	VMManager::SetDefaultSettings(si, true, true, true, true, true);
+	SDLFrontend::FirstPad pad;
+	pad.SettingsMade();
+	EXPECT_TRUE(pad.ControllerConnected(si, kPad));
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
+	EXPECT_EQ(si.GetStringValue("Pad1", "Start", ""), "SDL-0/Start");
+	EXPECT_FALSE(si.ContainsValue("Pad1", "Circle")) << "a key";
+
+	// The next one is for the player to map, also after the buttons were cleared.
+	const InputManager::GenericInputBindingMapping next = {{GenericInputBinding::Cross, "SDL-1/FaceSouth"}};
+	EXPECT_FALSE(pad.ControllerConnected(si, next));
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
+	Pad::ClearPortBindings(si, 0);
+	EXPECT_FALSE(pad.ControllerConnected(si, next));
+	EXPECT_FALSE(si.ContainsValue("Pad1", "Cross"));
+}
+
+// SDL calls a device without a known layout a joystick. It may be connected before the controller.
+TEST(SDLSession, AControllerOfUnknownLayoutLeavesNewSettingsToTheNextOne)
+{
+	MemorySettingsInterface si;
+	VMManager::SetDefaultSettings(si, true, true, true, true, true);
+	const std::string key = si.GetStringValue("Pad1", "Cross", "");
+	SDLFrontend::FirstPad pad;
+	pad.SettingsMade();
+	EXPECT_FALSE(pad.ControllerConnected(si, {}));
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), key);
+
+	EXPECT_TRUE(pad.ControllerConnected(si, kPad));
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
+}
+
+// A firmware or the player wrote the file, also one that still has the default keys.
+TEST(SDLSession, AControllerLeavesTheSettingsOfAFileAlone)
+{
+	MemorySettingsInterface si;
+	VMManager::SetDefaultSettings(si, true, true, true, true, true);
+	const std::string key = si.GetStringValue("Pad1", "Cross", "");
+	SDLFrontend::FirstPad pad;
+	EXPECT_FALSE(pad.ControllerConnected(si, kPad));
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), key);
+
+	SetUpHandheld(si);
+	EXPECT_FALSE(pad.ControllerConnected(si, kPad));
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/JoyButton1");
+}
+
+// A script can bind buttons over PINE before any controller is there.
+TEST(SDLSession, AControllerLeavesButtonsAloneThatWereBoundBeforeIt)
+{
+	MemorySettingsInterface si;
+	VMManager::SetDefaultSettings(si, true, true, true, true, true);
+	const std::string key = si.GetStringValue("Pad1", "Cross", "");
+	SDLFrontend::FirstPad pad;
+	pad.SettingsMade();
+	si.SetStringValue("Pad1", "Triangle", "SDL-0/JoyButton3 & SDL-0/Back");
+	EXPECT_FALSE(pad.ControllerConnected(si, kPad));
+	EXPECT_EQ(si.GetStringValue("Pad1", "Triangle", ""), "SDL-0/JoyButton3 & SDL-0/Back");
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), key);
 }
 
 // A state holds no disc, so it cannot start a game alone. Opening Big Picture would drop the state without a word.
