@@ -128,18 +128,6 @@ void GSCompileQueue::Raise(const Ticket& ticket, Priority priority)
 	m_queues[static_cast<size_t>(priority)].push_back(ticket);
 }
 
-u32 GSCompileQueue::GetQueuedCount() const
-{
-	std::unique_lock lock(m_mutex);
-	u32 count = 0;
-	for (size_t i = 0; i < std::size(m_queues); i++)
-	{
-		for (const Ticket& t : m_queues[i])
-			count += (t->state == Job::State::Queued && t->priority == static_cast<Priority>(i)) ? 1 : 0;
-	}
-	return count;
-}
-
 GSCompileQueue::Ticket GSCompileQueue::PopLocked()
 {
 	for (size_t i = 0; i < std::size(m_queues); i++)

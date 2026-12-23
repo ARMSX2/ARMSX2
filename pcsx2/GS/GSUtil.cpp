@@ -139,12 +139,6 @@ const char* GSUtil::GetMMINName(u32 mmin)
 	return (mmin < std::size(names)) ? names[mmin] : "";
 }
 
-const char* GSUtil::GetMTBAName(u32 mtba)
-{
-	static constexpr const char* names[] = {"MIPTBP1", "AUTO"};
-	return (mtba < std::size(names)) ? names[mtba] : "";
-}
-
 const char* GSUtil::GetLCMName(u32 lcm)
 {
 	static constexpr const char* names[] = {"Formula", "K"};

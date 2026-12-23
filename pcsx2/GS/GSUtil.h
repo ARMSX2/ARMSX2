@@ -20,7 +20,6 @@ public:
 	static const char* GetPrimClassName(u32 primclass);
 	static const char* GetMMAGName(u32 mmag);
 	static const char* GetMMINName(u32 mmin);
-	static const char* GetMTBAName(u32 mtba);
 	static const char* GetLCMName(u32 lcm);
 	static const char* GetSCANMSKName(u32 scanmsk);
 	static const char* GetDATMName(u32 datm);
@@ -168,11 +167,6 @@ public:
 	BoundingOct Union(const BoundingOct& other) const
 	{
 		return { bbox0.runion(other.bbox0), bbox1.runion(other.bbox1) };
-	}
-
-	BoundingOct UnionSprite(GSVector4i pt0, GSVector4i pt1) const
-	{
-		return Union(FromSprite(pt0, pt1));
 	}
 
 	bool Intersects(const BoundingOct& other) const

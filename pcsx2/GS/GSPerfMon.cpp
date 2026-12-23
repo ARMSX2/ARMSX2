@@ -15,7 +15,6 @@ GSPerfMon::GSPerfMon() = default;
 void GSPerfMon::Reset()
 {
 	m_frame = 0;
-	m_lastframe = 0;
 	m_count = 0;
 	std::memset(m_counters, 0, sizeof(m_counters));
 	std::memset(m_window_start, 0, sizeof(m_window_start));

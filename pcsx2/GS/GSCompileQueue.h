@@ -65,8 +65,6 @@ public:
 	/// Moves a queued job up to priority if that is more urgent than where it sits.
 	void Raise(const Ticket& ticket, Priority priority);
 
-	u32 GetQueuedCount() const;
-
 private:
 	void WorkerThread(std::string name);
 	/// Pops the most urgent job still queued. Caller holds m_mutex.

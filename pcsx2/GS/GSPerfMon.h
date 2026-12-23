@@ -5,7 +5,6 @@
 
 #include "common/Pcsx2Defs.h"
 
-#include <ctime>
 #include <string>
 
 class GSPerfMon
@@ -94,7 +93,6 @@ protected:
 	/// Averages per drawn frame, as of the last Update().
 	double m_stats[CounterLast] = {};
 	int m_frame = 0;
-	clock_t m_lastframe = 0;
 	int m_count = 0;
 	/// Every primitive since the start, never reset: what the thread placement sampler reads as the game's GS load.
 	/// Written by the one thread that draws, read with a relaxed load from another.
