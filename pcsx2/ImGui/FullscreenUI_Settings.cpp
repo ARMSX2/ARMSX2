@@ -5288,10 +5288,16 @@ static void HaveHostResetSettings(bool core, bool controllers, std::string messa
 
 void FullscreenUI::ResetControllerSettings()
 {
+	// The default hotkeys are keys of a keyboard. A host that has none keeps the player's.
+	const bool keeps_hotkeys = !InputManager::ConvertHostKeyboardStringToCode("Escape").has_value();
 	OpenConfirmMessageDialog(FSUI_ICONSTR(u8"🔥", "Reset Controller Settings"),
-		FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"
-				 "All shared bindings and configuration will be lost, but your input profiles will remain.\n\n"
-				 "You cannot undo this action."),
+		keeps_hotkeys ?
+			FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"
+					 "All shared bindings and configuration will be lost, but your hotkeys and input profiles will remain.\n\n"
+					 "You cannot undo this action.") :
+			FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"
+					 "All shared bindings and configuration will be lost, but your input profiles will remain.\n\n"
+					 "You cannot undo this action."),
 		[](bool result) {
 			if (result)
 				HaveHostResetSettings(false, true, FSUI_STR("Controller settings reset to default."));
@@ -6208,6 +6214,7 @@ TRANSLATE_NOOP("FullscreenUI", "Achievement tracking is not currently enabled. Y
 TRANSLATE_NOOP("FullscreenUI", "No file selected.");
 TRANSLATE_NOOP("FullscreenUI", "Sound reset to default.");
 TRANSLATE_NOOP("FullscreenUI", "Sound is already using default.");
+TRANSLATE_NOOP("FullscreenUI", "Are you sure you want to restore the default controller configuration?\n\nAll shared bindings and configuration will be lost, but your hotkeys and input profiles will remain.\n\nYou cannot undo this action.");
 TRANSLATE_NOOP("FullscreenUI", "Are you sure you want to restore the default controller configuration?\n\nAll shared bindings and configuration will be lost, but your input profiles will remain.\n\nYou cannot undo this action.");
 TRANSLATE_NOOP("FullscreenUI", "Controller settings reset to default.");
 TRANSLATE_NOOP("FullscreenUI", "No input profiles available.");

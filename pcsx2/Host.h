@@ -79,7 +79,8 @@ namespace Host
 	std::string GetTextFromClipboard();
 
 	/// Requests settings reset. Can be called from any thread, will call back and apply on the CPU thread.
-	/// Returns false when this host does not reset them.
+	/// Returns false when this host does not reset them. A host without a keyboard keeps the hotkeys: the default ones are
+	/// keys of a keyboard.
 	bool RequestResetSettings(bool folders, bool core, bool controllers, bool hotkeys, bool ui);
 
 	/// Requests a specific display window size.

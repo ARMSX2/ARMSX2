@@ -390,9 +390,11 @@ int Host::LocaleSensitiveCompare(std::string_view lhs, std::string_view rhs)
 	return lhs.size() > rhs.size() ? 1 : lhs.size() < rhs.size() ? -1 : 0;
 }
 
+bool StubHost::has_keyboard = false;
+
 std::optional<u32> InputManager::ConvertHostKeyboardStringToCode(const std::string_view str)
 {
-	return std::nullopt;
+	return StubHost::has_keyboard ? std::optional<u32>(1) : std::nullopt;
 }
 
 std::optional<std::string> InputManager::ConvertHostKeyboardCodeToString(u32 code)

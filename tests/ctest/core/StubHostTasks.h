@@ -39,6 +39,9 @@ namespace StubHost
 	// Whether Host::RequestResetSettings resets the base settings, as Qt and the SDL frontend do, or refuses, as the phones do.
 	extern bool resets_settings;
 
+	// Whether the host knows the keys of a keyboard, as Qt does, or has none, as the SDL frontend.
+	extern bool has_keyboard;
+
 	// The tasks posted since the last call, oldest first.
 	std::vector<CpuThreadTask> TakeCpuThreadTasks();
 

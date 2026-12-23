@@ -220,6 +220,21 @@ namespace
 			Frame();
 		}
 
+		// What the open dialog says, as one line.
+		static std::string DialogText()
+		{
+			Frame();
+			ImGuiContext& context = *ImGui::GetCurrentContext();
+			Frame([&context] {
+				ImGui::LogToBuffer();
+				context.LogWindow = nullptr; // or it ends with the page
+			});
+			std::string text = context.LogBuffer.c_str();
+			ImGui::LogFinish();
+			std::replace(text.begin(), text.end(), '\n', ' ');
+			return text;
+		}
+
 		// Draws the next frame while another thread has the settings, and says whether the dialog waited for them.
 		static bool TheDialogWaitsForTheSettings()
 		{
@@ -415,6 +430,24 @@ TEST_F(BigPictureSettings, TheHostResetsTheSettings)
 		EXPECT_EQ(Base().GetStringValue("Pad1", "Cross") != "Keyboard/Q", controllers);
 		EXPECT_EQ(Base().GetStringValue("Hotkeys", "OpenPauseMenu") != "Keyboard/Q", controllers);
 		EXPECT_EQ(Base().GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f), controllers ? 4.0f : default_scale);
+	}
+}
+
+// The default hotkeys are keys of a keyboard. The SDL frontend has none and keeps the player's hotkeys.
+TEST_F(BigPictureSettings, TheQuestionBeforeAControllerResetSaysWhatIsLost)
+{
+	const ScopedGuard restore = [] { StubHost::has_keyboard = false; };
+	for (const bool keyboard : {false, true})
+	{
+		SCOPED_TRACE(keyboard);
+		StubHost::has_keyboard = keyboard;
+		ResetControllerSettings();
+		const std::string text = DialogText();
+		EXPECT_NE(text.find("All shared bindings and configuration will be lost"), std::string::npos) << text;
+		EXPECT_EQ(text.find("your hotkeys and input profiles will remain") != std::string::npos, !keyboard) << text;
+		EXPECT_EQ(text.find("your input profiles will remain") != std::string::npos, keyboard) << text;
+		Pick(ICON_FA_XMARK " No");
+		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
 	}
 }
 
