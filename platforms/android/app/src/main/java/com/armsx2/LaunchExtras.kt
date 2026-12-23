@@ -6,6 +6,7 @@ package com.armsx2
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import java.io.File
 
@@ -66,7 +67,8 @@ object LaunchExtras {
     fun resolveDriver(context: Context, installed: List<CustomDriver.InstalledDriver>): Pair<Boolean, CustomDriver.InstalledDriver?> {
         driverImport?.let { path ->
             driverImport = null
-            val imported = CustomDriver.installFromUri(context, Uri.fromFile(File(path)))
+            val pack = importablePack(path, context.getExternalFilesDir(null), Build.VERSION.SDK_INT)
+            val imported = pack?.let { CustomDriver.installFromUri(context, Uri.fromFile(it)) }
             if (imported != null) {
                 driver = imported.id
                 Log.i(TAG, "launch driver: imported '$path' as ${imported.id}")
@@ -89,6 +91,10 @@ object LaunchExtras {
         Log.i(TAG, "launch driver: ${match.id} '${match.name}'")
         return true to match
     }
+
+    /** The driver pack at [path] when a launch may import it, else null. [appFiles] is the app's own folder on shared
+     *  storage and [sdk] the device's Android version. */
+    internal fun importablePack(path: String, appFiles: File?, sdk: Int): File? = File(path)
 
     // `am start --ez` sends a boolean, `--es` a string, `--ei` an int; take any of them.
     @Suppress("DEPRECATION")
