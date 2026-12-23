@@ -696,14 +696,25 @@ namespace GamePanels
 			return true;
 		}
 
-		/// Publishes a picture for each kind of item there can be in the case, named by its number. For the game's own models it
-		/// looks at 30 million pixels altogether. With twice as many the rest is left out.
+		/// Publishes how large each kind of item is in the case, as records of its number, its columns and its rows, and then a
+		/// picture for each, named by its number. For the game's own models it looks at 30 million pixels altogether. With
+		/// twice as many the rest is left out.
 		bool DrawItems(Bytes data, const Publish& publish)
 		{
 			if (data.size() != MODELS_SIZE + SIZES_COUNT * SIZES_STEP)
 				return false;
 			const Bytes models = data.first(MODELS_SIZE);
 			const Memory sizes{data.subspan(MODELS_SIZE)};
+			std::vector<std::array<float, 3>> all;
+			for (u32 i = 0; i < SIZES_COUNT; i++)
+			{
+				const u16 number = sizes.Read<u16>(i * SIZES_STEP);
+				const Size size = SizeOf(sizes, 0, number);
+				if (number != 0xffff && size.columns)
+					all.push_back({static_cast<float>(number), static_cast<float>(size.columns), static_cast<float>(size.rows)});
+			}
+			if (!PublishNumbers(publish, "itemsizes", all))
+				return false;
 			bool any = false;
 			int left = 60'000'000;
 			for (u32 item = 0; item < MODELS_COUNT / 2 && left > 0; item++)

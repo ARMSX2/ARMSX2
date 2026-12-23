@@ -89,9 +89,8 @@ internal class ResidentEvilGauges : GameGauges() {
             label("NO WEAPON IN HAND", HAND_LEFT + HAND_WIDTH / 2, TOP_ROW + 84f, 32f, DIM, CENTER, bold = true)
             return
         }
-        val kind = KINDS[item.number]
         label(name(item.number), HAND_LEFT + 18f, TOP_ROW + 38f, 30f, INK, bold = true, width = HAND_WIDTH - 36f)
-        kind?.let { picture(item.number, it, HAND_LEFT + 18f, TOP_ROW + 50f, 205f, 82f) }
+        picture(item.number, HAND_LEFT + 18f, TOP_ROW + 50f, 205f, 82f)
         val right = HAND_LEFT + HAND_WIDTH - 18f
         val most = v[Field.Magazine]
         when {
@@ -226,36 +225,37 @@ internal class ResidentEvilGauges : GameGauges() {
         box(left, top, square * columns, square * rows, FELT, 4f)
         for (i in 1 until columns) line(left + i * square, top, left + i * square, top + rows * square, GRID, 1.5f)
         for (i in 1 until rows) line(left, top + i * square, left + columns * square, top + i * square, GRID, 1.5f)
+        val sizes = pictures.numbers("itemsizes")
         for (item in items) {
-            val kind = KINDS[item.number] ?: continue
+            val size = size(sizes, item.number) ?: continue
             val turned = item.quarters % 2 != 0
             val x = left + item.column * square
             val y = top + item.row * square
-            val w = (if (turned) kind.rows else kind.columns) * square
-            val h = (if (turned) kind.columns else kind.rows) * square
+            val w = (if (turned) size.rows else size.columns) * square
+            val h = (if (turned) size.columns else size.rows) * square
             box(x + 1.5f, y + 1.5f, w - 3f, h - 3f, if (item.inHand) IN_HAND else TILE, 5f)
             canvas.save()
             canvas.rotate(90f * item.quarters, x + w / 2, y + h / 2)
-            val wide = kind.columns * square
-            val high = kind.rows * square
+            val wide = size.columns * square
+            val high = size.rows * square
             if (item.mirrored) canvas.scale(-1f, 1f, x + w / 2, y + h / 2)
             val drawn = picture("item${item.number}", x + (w - wide) / 2, y + (h - high) / 2, wide, high)
             canvas.restore()
-            if (!drawn) words(name(item.number), x + 5f, y + 3f, w - 10f, h - if (counts(item, kind)) 26f else 6f)
+            if (!drawn) words(name(item.number), x + 5f, y + 3f, w - 10f, h - if (counts(item)) 26f else 6f)
         }
         // On top of all pictures, since a number can reach into the next square.
         for (item in items) {
-            val kind = KINDS[item.number] ?: continue
-            if (!counts(item, kind)) continue
+            if (!counts(item)) continue
+            val size = size(sizes, item.number) ?: continue
             val turned = item.quarters % 2 != 0
-            val right = left + (item.column + if (turned) kind.rows else kind.columns) * square - 4f
-            val bottom = top + (item.row + if (turned) kind.columns else kind.rows) * square - 5f
+            val right = left + (item.column + if (turned) size.rows else size.columns) * square - 4f
+            val bottom = top + (item.row + if (turned) size.columns else size.rows) * square - 5f
             val text = "${item.count}"
             paint.typeface = null
             paint.textSize = 27f
             val width = paint.measureText(text) * 1.1f + 5f
             box(right - width + 2f, bottom - 22f, width, 25f, PLATE, 4f)
-            label(text, right, bottom, 27f, if (kind.sort == Sort.Weapon && item.count == 0) RED else INK, RIGHT, bold = true)
+            label(text, right, bottom, 27f, if (item.count == 0 && KINDS[item.number]?.sort == Sort.Weapon) RED else INK, RIGHT, bold = true)
         }
         return top + rows * square + 5f
     }
@@ -279,24 +279,25 @@ internal class ResidentEvilGauges : GameGauges() {
             val y = top + i / columns * (height + GAP)
             val loads = hand != null && KINDS[hand.number]?.rounds == number
             box(x, y, width, height, if (loads) IN_HAND else FRAME, 10f)
-            val kind = KINDS.getValue(number)
-            if (rows == 1 || kind.columns > kind.rows) {
+            val lies = size(pictures.numbers("itemsizes"), number)?.let { it.columns > it.rows } ?: true
+            if (rows == 1 || lies) {
                 val size = if (rows == 1) 48f else 38f
-                picture(number, kind, x + 6f, y + 6f, width - 12f, height - size - 14f)
+                picture(number, x + 6f, y + 6f, width - 12f, height - size - 14f)
                 label("$sum", x + width / 2, y + height - 9f, size, INK, CENTER, bold = true, width = width - 10f)
             } else {
                 // A narrow picture has room for the number beside it, and can then be as high as the tile.
-                picture(number, kind, x + 5f, y + 6f, width * .45f, height - 12f)
+                picture(number, x + 5f, y + 6f, width * .45f, height - 12f)
                 label("$sum", x + width * .72f, y + height / 2 + 14f, 38f, INK, CENTER, bold = true, width = width * .45f)
             }
         }
     }
 
     /** An item as large as fits in the middle of a rectangle, or its name. */
-    private fun Pen.picture(number: Int, kind: Kind, x: Float, y: Float, w: Float, h: Float) {
-        val square = min(min(w / kind.columns, h / kind.rows), 70f)
-        val wide = square * kind.columns
-        val high = square * kind.rows
+    private fun Pen.picture(number: Int, x: Float, y: Float, w: Float, h: Float) {
+        val (columns, rows) = size(pictures.numbers("itemsizes"), number) ?: return
+        val square = min(min(w / columns, h / rows), 70f)
+        val wide = square * columns
+        val high = square * rows
         if (!picture("item$number", x + (w - wide) / 2, y + (h - high) / 2, wide, high)) words(name(number), x, y, w, h)
     }
 
@@ -310,10 +311,13 @@ internal class ResidentEvilGauges : GameGauges() {
         }
     }
 
-    internal enum class Sort { Weapon, Part, Ammunition, Grenade, Medicine, Food }
+    internal enum class Sort { Weapon, Ammunition, Grenade, Medicine, Other }
 
-    /** An item of the case: its name in the game, its size in squares, and for a weapon the number of its rounds. */
-    internal class Kind(val name: String, val columns: Int, val rows: Int, val sort: Sort, val rounds: Int = -1)
+    /** An item of the case: its name in the game, and for a weapon the number of its rounds. */
+    internal class Kind(val sort: Sort, val name: String = "", val rounds: Int = -1)
+
+    /** How many squares of the case an item takes when it is not turned. */
+    internal data class Size(val columns: Int, val rows: Int)
 
     companion object {
         private const val GROUND = 0xff14100c.toInt()
@@ -363,6 +367,9 @@ internal class ResidentEvilGauges : GameGauges() {
         private const val SIGN = 4
         private const val GROUND_ROW = 16
 
+        /** The same of the list of the items' sizes. */
+        private const val ITEM_SIZE = 3
+
         private val USED_UP = setOf(Sort.Ammunition, Sort.Grenade, Sort.Medicine)
 
         /** Stands for more than there can be: the weapon never runs out. */
@@ -370,7 +377,13 @@ internal class ResidentEvilGauges : GameGauges() {
 
         private fun shows(rooms: Int, room: Int) = rooms ushr room and 1 != 0
 
-        fun name(number: Int): String = KINDS[number]?.name ?: "Item"
+        fun name(number: Int): String = KINDS[number]?.name.orEmpty()
+
+        /** The size of an item from the list that comes with the pictures, or null before it is there. */
+        internal fun size(sizes: FloatArray?, number: Int): Size? {
+            val at = (0 until (sizes?.size ?: 0) step ITEM_SIZE).find { sizes!![it].toInt() == number } ?: return null
+            return Size(sizes!![at + 1].toInt(), sizes[at + 2].toInt())
+        }
 
         /** Whether there is no map and none to come: he has none yet, or the disc gives none. One that loads is not missing. */
         internal fun hasNoMap(v: GamePanelFrame, discToCome: Boolean) = v[Field.Room] < 0 || !discToCome
@@ -413,45 +426,37 @@ internal class ResidentEvilGauges : GameGauges() {
         }
 
         /** Whether an item has a number in the case. The game has none on a weapon that never runs out. */
-        internal fun counts(item: CaseItem, kind: Kind) =
-            item.count != ENDLESS && (kind.sort == Sort.Weapon || kind.sort == Sort.Ammunition || item.count > 1)
+        internal fun counts(item: CaseItem): Boolean {
+            val sort = KINDS[item.number]?.sort
+            return item.count != ENDLESS && (sort == Sort.Weapon || sort == Sort.Ammunition || item.count > 1)
+        }
 
-        /** Everything that can lie in the case, by its number, in the order of the tiles. */
+        private fun several(sort: Sort, vararg numbers: Int) = Array(numbers.size) { numbers[it] to Kind(sort) }
+
+        /**
+         * What the page knows of the items besides their pictures, by their number, in the order of the tiles. A name shows
+         * only while the item is in hand.
+         */
         internal val KINDS: Map<Int, Kind> = linkedMapOf(
-            4 to Kind("Handgun Ammo", 2, 1, Sort.Ammunition), 24 to Kind("Shotgun Shells", 2, 1, Sort.Ammunition),
-            7 to Kind("Rifle Ammo", 2, 1, Sort.Ammunition), 32 to Kind("TMP Ammo", 2, 1, Sort.Ammunition),
-            0 to Kind("Magnum Ammo", 2, 1, Sort.Ammunition), 70 to Kind("Mine-Darts", 2, 1, Sort.Ammunition),
-            26 to Kind("Handcannon Ammo", 2, 1, Sort.Ammunition),
-            106 to Kind("Chicago Typewriter Ammo", 2, 1, Sort.Ammunition),
-            17 to Kind("Bowgun Bolts", 4, 1, Sort.Ammunition), 114 to Kind("Arrows", 4, 1, Sort.Ammunition),
-            1 to Kind("Hand Grenade", 1, 2, Sort.Grenade), 2 to Kind("Incendiary Grenade", 1, 2, Sort.Grenade),
-            14 to Kind("Flash Grenade", 1, 2, Sort.Grenade),
-            5 to Kind("First Aid Spray", 1, 2, Sort.Medicine), 21 to Kind("Mixed Herbs (G+R+Y)", 1, 2, Sort.Medicine),
-            20 to Kind("Mixed Herbs (G+R)", 1, 2, Sort.Medicine), 22 to Kind("Mixed Herbs (G+Y)", 1, 2, Sort.Medicine),
-            168 to Kind("Mixed Herbs (R+Y)", 1, 2, Sort.Medicine), 6 to Kind("Green Herb", 1, 2, Sort.Medicine),
-            18 to Kind("Green Herb (x2)", 1, 2, Sort.Medicine), 19 to Kind("Green Herb (x3)", 1, 2, Sort.Medicine),
-            25 to Kind("Red Herb", 1, 2, Sort.Medicine), 28 to Kind("Yellow Herb", 1, 2, Sort.Medicine),
-            149 to Kind("Black Bass", 1, 3, Sort.Food), 151 to Kind("Black Bass (L)", 2, 6, Sort.Food),
-            8 to Kind("Chicken Egg", 1, 1, Sort.Food), 9 to Kind("Brown Chicken Egg", 1, 1, Sort.Food),
-            10 to Kind("Gold Chicken Egg", 1, 1, Sort.Food), 12 to Kind("Plaga Sample", 1, 2, Sort.Part),
-            35 to Kind("Handgun", 3, 2, Sort.Weapon, 4), 33 to Kind("Punisher", 3, 2, Sort.Weapon, 4),
-            64 to Kind("Punisher", 3, 2, Sort.Weapon, 4), 34 to Kind("Punisher w/ Silencer", 2, 2, Sort.Weapon, 4),
-            37 to Kind("Red9", 4, 2, Sort.Weapon, 4), 39 to Kind("Blacktail", 3, 2, Sort.Weapon, 4),
-            3 to Kind("Matilda", 5, 2, Sort.Weapon, 4), 41 to Kind("Broken Butterfly", 4, 2, Sort.Weapon, 0),
-            42 to Kind("Killer7", 4, 2, Sort.Weapon, 0), 44 to Kind("Shotgun", 8, 2, Sort.Weapon, 24),
-            148 to Kind("Riot Gun", 8, 2, Sort.Weapon, 24), 45 to Kind("Striker", 5, 2, Sort.Weapon, 24),
-            71 to Kind("Shotgun", 6, 2, Sort.Weapon, 24), 46 to Kind("Rifle", 9, 1, Sort.Weapon, 7),
-            47 to Kind("Rifle (semi-auto)", 7, 2, Sort.Weapon, 7), 48 to Kind("TMP", 3, 2, Sort.Weapon, 32),
-            62 to Kind("Custom TMP", 4, 2, Sort.Weapon, 32), 52 to Kind("Chicago Typewriter", 7, 3, Sort.Weapon, 106),
-            83 to Kind("Chicago Typewriter", 7, 3, Sort.Weapon, 106), 54 to Kind("Mine Thrower", 5, 2, Sort.Weapon, 70),
-            55 to Kind("Handcannon", 4, 2, Sort.Weapon, 26), 53 to Kind("Rocket Launcher", 8, 2, Sort.Part),
-            23 to Kind("Rocket Launcher (Special)", 8, 2, Sort.Part), 109 to Kind("Infinite Launcher", 8, 2, Sort.Part),
-            65 to Kind("P.R.L. 412", 7, 3, Sort.Part), 16 to Kind("Bowgun", 5, 3, Sort.Weapon, 17),
-            82 to Kind("Krauser's Bow", 7, 3, Sort.Weapon, 114), 56 to Kind("Combat Knife", 1, 3, Sort.Part),
-            63 to Kind("Silencer (Handgun)", 2, 1, Sort.Part), 66 to Kind("Stock (Red9)", 3, 1, Sort.Part),
-            67 to Kind("Stock (TMP)", 2, 2, Sort.Part), 68 to Kind("Scope (Rifle)", 3, 1, Sort.Part),
-            69 to Kind("Scope (semi-auto rifle)", 3, 1, Sort.Part), 170 to Kind("Scope (Mine Thrower)", 2, 2, Sort.Part),
-            197 to Kind("Infrared Scope", 3, 1, Sort.Part),
+            // For handguns, shotguns, rifles, the TMP, magnums, the mine thrower, the handcannon and the typewriter.
+            *several(Sort.Ammunition, 4, 24, 7, 32, 0, 70, 26, 106),
+            1 to Kind(Sort.Grenade, "Hand Grenade"), 2 to Kind(Sort.Grenade, "Incendiary Grenade"),
+            14 to Kind(Sort.Grenade, "Flash Grenade"),
+            // The spray, the mixed herbs from the best on, and the single ones.
+            *several(Sort.Medicine, 5, 21, 20, 22, 168, 6, 18, 19, 25, 28),
+            8 to Kind(Sort.Other, "Chicken Egg"), 9 to Kind(Sort.Other, "Brown Chicken Egg"),
+            10 to Kind(Sort.Other, "Gold Chicken Egg"),
+            35 to Kind(Sort.Weapon, "Handgun", 4), 33 to Kind(Sort.Weapon, "Punisher", 4),
+            64 to Kind(Sort.Weapon, "Punisher", 4), 37 to Kind(Sort.Weapon, "Red9", 4),
+            39 to Kind(Sort.Weapon, "Blacktail", 4), 3 to Kind(Sort.Weapon, "Matilda", 4),
+            41 to Kind(Sort.Weapon, "Broken Butterfly", 0), 42 to Kind(Sort.Weapon, "Killer7", 0),
+            44 to Kind(Sort.Weapon, "Shotgun", 24), 148 to Kind(Sort.Weapon, "Riot Gun", 24),
+            45 to Kind(Sort.Weapon, "Striker", 24), 46 to Kind(Sort.Weapon, "Rifle", 7),
+            47 to Kind(Sort.Weapon, "Rifle (semi-auto)", 7), 48 to Kind(Sort.Weapon, "TMP", 32),
+            52 to Kind(Sort.Weapon, "Chicago Typewriter", 106), 83 to Kind(Sort.Weapon, "Chicago Typewriter", 106),
+            54 to Kind(Sort.Weapon, "Mine Thrower", 70), 55 to Kind(Sort.Weapon, "Handcannon", 26),
+            53 to Kind(Sort.Other, "Rocket Launcher"), 23 to Kind(Sort.Other, "Rocket Launcher (Special)"),
+            109 to Kind(Sort.Other, "Infinite Launcher"), 65 to Kind(Sort.Other, "P.R.L. 412"),
         )
     }
 }

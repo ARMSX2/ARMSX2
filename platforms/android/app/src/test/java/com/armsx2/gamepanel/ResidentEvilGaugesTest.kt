@@ -55,26 +55,42 @@ class ResidentEvilGaugesTest {
         assertFalse(CaseItem(v, 0).inHand)
     }
 
-    @Test fun everyWeaponHasItsRoundsAndEveryItemFitsTheCase() {
+    @Test fun everyWeaponHasItsRounds() {
         val kinds = ResidentEvilGauges.KINDS
-        assertEquals(64, kinds.size)
         for ((number, kind) in kinds) {
-            assertTrue(kind.name, number in 0..255 && kind.columns in 1..10 && kind.rows in 1..6)
+            assertTrue("$number", number in 0..255)
             val loads = kinds[kind.rounds]?.sort == ResidentEvilGauges.Sort.Ammunition
-            assertEquals(kind.name, kind.sort == ResidentEvilGauges.Sort.Weapon, loads)
+            assertEquals("$number", kind.sort == ResidentEvilGauges.Sort.Weapon, loads)
+            val shows = kind.sort != ResidentEvilGauges.Sort.Ammunition && kind.sort != ResidentEvilGauges.Sort.Medicine
+            assertEquals("$number can be in hand", shows, kind.name.isNotEmpty())
         }
+    }
+
+    @Test fun theSizesOfTheItemsComeFromTheGame() {
+        val sizes = floatArrayOf(35f, 3f, 2f, 4f, 2f, 1f)
+        assertEquals(ResidentEvilGauges.Size(3, 2), ResidentEvilGauges.size(sizes, 35))
+        assertEquals(ResidentEvilGauges.Size(2, 1), ResidentEvilGauges.size(sizes, 4))
+        assertNull("not an item of the case", ResidentEvilGauges.size(sizes, 3))
+        assertNull("not there yet", ResidentEvilGauges.size(null, 35))
+        assertTrue("they stay with the pictures of the items", gauges.stays("itemsizes"))
+    }
+
+    @Test fun anItemThatTheTableDoesNotHaveIsWithoutACaption() {
+        assertEquals("", ResidentEvilGauges.name(130))
+        assertEquals("Handgun", ResidentEvilGauges.name(35))
     }
 
     @Test fun onlyWhatCanRunOutHasANumberInTheCase() {
         fun counts(number: Int, count: Int): Boolean {
             val v = frame()
             v.values[Field.Points.ordinal] = number or (count shl 8)
-            return ResidentEvilGauges.counts(CaseItem(v, 0), ResidentEvilGauges.KINDS.getValue(number))
+            return ResidentEvilGauges.counts(CaseItem(v, 0))
         }
         assertTrue("an empty handgun", counts(35, 0))
         assertTrue("one round", counts(4, 1))
         assertTrue("two grenades", counts(1, 2))
         assertFalse("one grenade", counts(1, 1))
+        assertTrue("two of something else", counts(130, 2))
         assertFalse("a weapon without end", counts(83, 1023))
         assertFalse("a launcher without end", counts(109, 1023))
     }

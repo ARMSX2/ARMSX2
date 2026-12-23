@@ -509,8 +509,11 @@ namespace
 		EXPECT_FALSE(NeedsGraphicsMemory(shots));
 		CaptureMain(shots, mem.Bytes());
 		Collector out;
-		EXPECT_EQ(PublishTextures(shots, out.Sink()), out.pictures.empty() ? 0 : AllParts(GAME) & ~DISC_PART);
-		return out.pictures;
+		const Parts published = PublishTextures(shots, out.Sink());
+		std::vector<Picture> items;
+		std::ranges::copy_if(out.pictures, std::back_inserter(items), [](const Picture& p) { return p.name != "itemsizes"; });
+		EXPECT_EQ(published, items.empty() ? 0 : AllParts(GAME) & ~DISC_PART);
+		return items;
 	}
 
 	/// A mesh as the game looks up places in.
@@ -597,6 +600,18 @@ TEST(ResidentEvil4, DrawsTheItemsFromTheirModels)
 			ASSERT_EQ(gun.pixels[y * gun.width + x], there ? 0xff492412u : 0u) << x << "," << y;
 		}
 	}
+}
+
+TEST(ResidentEvil4, TheItemsComeWithTheirSizes)
+{
+	GuestMemory mem = Playing();
+	std::ranges::copy(ItemModels(), mem.Bytes().begin() + MODELS);
+	std::vector<Snapshot> shots = TexturesInMemory(GAME, ~DISC_PART);
+	CaptureMain(shots, mem.Bytes());
+	Collector out;
+	PublishTextures(shots, out.Sink());
+	const std::vector<float> expected = {HANDGUN, 3, 2, TYPEWRITER_GUN, 7, 3, HANDGUN_AMMO, 2, 1, GRENADE, 1, 2, SPRAY, 1, 2};
+	EXPECT_EQ(Numbers(out.pictures, "itemsizes"), expected);
 }
 
 TEST(ResidentEvil4, ACornerCanBeginANewStrip)
@@ -734,10 +749,10 @@ TEST(ResidentEvil4, StopsAtTheNextItemWhenThePicturesAreNotWantedAnyMore)
 	std::vector<std::string> asked;
 	const auto publish = [&asked](const char* name, int, int, int, const std::vector<u32>&) {
 		asked.push_back(name);
-		return false;
+		return asked.size() < 2;
 	};
 	EXPECT_EQ(PublishTextures(shots, publish), 0u);
-	EXPECT_EQ(asked, std::vector<std::string>{""}) << "after the first item, which has no picture";
+	EXPECT_EQ(asked, (std::vector<std::string>{"itemsizes", ""})) << "after the first item, which has no picture";
 }
 
 TEST(ResidentEvil4, SurvivesModelsOfNonsense)
