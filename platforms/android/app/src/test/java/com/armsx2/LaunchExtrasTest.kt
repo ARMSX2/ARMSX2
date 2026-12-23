@@ -4,7 +4,9 @@
 package com.armsx2
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -12,7 +14,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.nio.file.Files
 
-/** Where a launch extra may name a driver pack: only where no other app can put one. */
+/** What a launch extra may do: name a driver pack only where no other app can put one, and turn PINE on only where the
+ *  device's owner allowed it. */
 class LaunchExtrasTest {
     @get:Rule val temp = TemporaryFolder()
 
@@ -76,5 +79,24 @@ class LaunchExtrasTest {
     @Test
     fun nothingIsTakenWhileSharedStorageIsMissing() {
         assertNull(LaunchExtras.importablePack(pack("Download/turnip.zip").path, null, 34))
+    }
+
+    @Test
+    fun aLaunchCannotTurnPineOnByItself() {
+        assertFalse(LaunchExtras.pineAllowed(appFiles, 34))
+        // Files with that name where another app can write.
+        pack("allow-pine")
+        pack("Download/allow-pine")
+        pack("Android/data/com.armsx2.other/files/allow-pine")
+        assertFalse(LaunchExtras.pineAllowed(appFiles, 34))
+        assertFalse(LaunchExtras.pineAllowed(null, 34))
+    }
+
+    @Test
+    fun aLaunchMayTurnPineOnOnceTheOwnerPutTheFileThere() {
+        pack("Android/data/com.armsx2/files/allow-pine")
+        assertTrue(LaunchExtras.pineAllowed(appFiles, 30))
+        // Before Android 11 another app can write there as well.
+        assertFalse(LaunchExtras.pineAllowed(appFiles, 29))
     }
 }
