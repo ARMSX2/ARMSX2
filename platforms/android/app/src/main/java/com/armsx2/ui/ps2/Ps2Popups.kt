@@ -117,6 +117,7 @@ internal fun Ps2ShaderParams() {
         val reset = I18n.get("renderer.shaderChain.params.resetAll")
         val resetAsk = I18n.get("renderer.shaderChain.params.resetAll.confirmTitle") + "\n" + I18n.get("renderer.shaderChain.params.resetAll.confirmBody")
         val saveAs = I18n.get("renderer.shaderChain.params.saveAs")
+        val replaceAsk = I18n.get("memcard.import.clash.title") + "\n" + I18n.get("renderer.shaderChain.params.replaceBody")
         val name = I18n.get("renderer.shaderChain.params.namePlaceholder")
         val empty = I18n.get("renderer.shaderChain.params.empty")
         if (c.levels.none { it.node.key == SHADER_KEY }) {
@@ -132,7 +133,7 @@ internal fun Ps2ShaderParams() {
                             c.type(name) { typed ->
                                 val n = typed.trim()
                                 if (n.isEmpty()) return@type
-                                scope.launch {
+                                fun save() = scope.launch {
                                     val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                         com.armsx2.ShaderParams.savePreset(context, n, r.preset, editor.overrides.value)
                                     }
@@ -140,6 +141,12 @@ internal fun Ps2ShaderParams() {
                                         r.onPresetSaved(path)
                                         editor.close()
                                     }
+                                }
+                                scope.launch {
+                                    val taken = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.armsx2.ShaderParams.isPresetNameTaken(context, n)
+                                    }
+                                    if (taken) c.ask(replaceAsk.format(n), yes = I18n.get("memcard.import.replace")) { save() } else save()
                                 }
                             }
                         })

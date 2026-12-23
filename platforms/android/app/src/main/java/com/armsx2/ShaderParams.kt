@@ -188,8 +188,17 @@ object ShaderParams {
      *  up as a real file, and a name is whatever the user typed. */
     private val UNSAFE_NAME = Regex("[^A-Za-z0-9 _.-]")
 
+    /** The file [savePreset] writes for [name], or null when nothing is left of the name. */
+    private fun presetFile(context: Context, name: String): File? =
+        name.trim().replace(UNSAFE_NAME, "_").ifEmpty { null }?.let { File(ShaderRepo.userPresetDir(context), "$it.slangp") }
+
+    /** Whether saving under [name] would replace a preset saved before. */
+    fun isPresetNameTaken(context: Context, name: String): Boolean =
+        runCatching { presetFile(context, name)?.exists() }.getOrNull() == true
+
     /** Write [overrides] over [basePreset] as a new preset named [name], returning its
-     *  path, or null if it couldn't be written.
+     *  path, or null if it couldn't be written. A preset of that name is replaced: ask first
+     *  when [isPresetNameTaken].
      *
      *  The file is a RetroArch "simple preset" — a `#reference` to the base plus the
      *  changed parameters — which is the same form the stock pack ships by the hundred
@@ -211,12 +220,11 @@ object ShaderParams {
         basePreset: String,
         overrides: Map<String, Float>,
     ): String? {
-        val safe = name.trim().replace(UNSAFE_NAME, "_")
-        if (safe.isEmpty() || basePreset.isBlank()) return null
+        if (basePreset.isBlank()) return null
 
         return try {
+            val out = presetFile(context, name) ?: return null
             val dir = ShaderRepo.userPresetDir(context)
-            val out = File(dir, "$safe.slangp")
             val base = File(basePreset)
 
             // Relative where possible so the pair survives the data folder moving (a

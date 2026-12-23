@@ -266,8 +266,15 @@ fun ShaderParamsEditorHost() {
     }
 
     val name = ShaderParamsEditor.nameToSave
-    LaunchedEffect(name) {
+    // A preset saved before under this name is replaced only when the player agrees.
+    var asking by remember(name) { mutableStateOf(false) }
+    var agreed by remember(name) { mutableStateOf(false) }
+    LaunchedEffect(name, agreed) {
         if (name == null) return@LaunchedEffect
+        if (!agreed && withContext(Dispatchers.IO) { ShaderParams.isPresetNameTaken(context, name) }) {
+            asking = true
+            return@LaunchedEffect
+        }
         val path = withContext(Dispatchers.IO) {
             ShaderParams.savePreset(context, name, req.preset, ShaderParamsEditor.overrides.value)
         }
@@ -279,6 +286,15 @@ fun ShaderParamsEditorHost() {
             ShaderParamsEditor.close()
         }
     }
+    if (asking && name != null) ConfirmOverlay(
+        title = str("memcard.import.clash.title").format(name),
+        message = str("renderer.shaderChain.params.replaceBody"),
+        confirmLabel = str("memcard.import.replace"),
+        destructive = true,
+        idPrefix = "shader-preset-replace",
+        onConfirm = { asking = false; agreed = true },
+        onDismiss = { ShaderParamsEditor.nameToSave = null },
+    )
 
     // Keep the cursor on screen, a few rows in from the edge.
     LaunchedEffect(selected) {

@@ -2008,6 +2008,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "renderer.shaderChain.params.label" to "Shader Parameters",
     "renderer.shaderChain.params.loading" to "Reading preset…",
     "renderer.shaderChain.params.modified" to "Changed",
+    "renderer.shaderChain.params.replaceBody" to "You already saved a preset with this name. It will be replaced.",
     "renderer.shaderChain.params.namePlaceholder" to "Preset name…",
     "renderer.shaderChain.params.resetAll" to "Reset all to preset defaults",
     "renderer.shaderChain.params.resetAll.confirmBody" to "Every parameter goes back to the preset's own defaults. Your changes here can't be undone. If you want to keep them, cancel and use \"Save as new preset\" first.",
