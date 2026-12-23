@@ -2,9 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // See TestSDL.java. Not linked to SDL: it uses the library the program has loaded.
+//
+// With LD_PRELOAD it also works before Java runs: once the file "guide" appears in XDG_RUNTIME_DIR, it attaches the
+// controller and presses its guide button.
 
 #include <SDL3/SDL.h>
 #include <jni.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 static SDL_Joystick* s_pad;
 
@@ -49,6 +57,53 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_text(JNIEnv* env, jclass c,
 	ev.type = SDL_EVENT_TEXT_INPUT;
 	ev.text.text = (*env)->GetStringUTFChars(env, text, NULL);
 	SDL_PushEvent(&ev);
+}
+
+JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_mouse(JNIEnv* env, jclass c, jint type, jfloat x, jfloat y, jfloat wheel)
+{
+	SDL_Event ev = {0};
+	ev.type = type;
+	if (type == SDL_EVENT_MOUSE_MOTION)
+	{
+		ev.motion.x = x;
+		ev.motion.y = y;
+	}
+	else if (type == SDL_EVENT_MOUSE_WHEEL)
+	{
+		ev.wheel.mouse_x = x;
+		ev.wheel.mouse_y = y;
+		ev.wheel.y = wheel;
+	}
+	else
+	{
+		ev.button.x = x;
+		ev.button.y = y;
+		ev.button.button = SDL_BUTTON_LEFT;
+		ev.button.down = (type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+	}
+	SDL_PushEvent(&ev);
+}
+
+static void* guide_thread(void* arg)
+{
+	char path[256];
+	snprintf(path, sizeof(path), "%s/guide", getenv("XDG_RUNTIME_DIR"));
+	while (access(path, F_OK) != 0)
+		usleep(50000);
+	Java_com_armsx2_linux_TestSDL_attachPad(NULL, NULL);
+	sleep(1);
+	SDL_SetJoystickVirtualButton(s_pad, SDL_GAMEPAD_BUTTON_GUIDE, true);
+	usleep(200000);
+	SDL_SetJoystickVirtualButton(s_pad, SDL_GAMEPAD_BUTTON_GUIDE, false);
+	return NULL;
+}
+
+__attribute__((constructor)) static void start(void)
+{
+	const char* preload = getenv("LD_PRELOAD");
+	pthread_t thread;
+	if (preload && strstr(preload, "testsdl") && pthread_create(&thread, NULL, guide_thread, NULL) == 0)
+		pthread_detach(thread);
 }
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_resize(JNIEnv* env, jclass c, jint w, jint h)
