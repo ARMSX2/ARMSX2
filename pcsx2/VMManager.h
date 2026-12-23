@@ -121,7 +121,8 @@ namespace VMManager
 	VMState GetState();
 
 	/// Alters the current state of the VM.
-	void SetState(VMState state);
+	/// `keep_taps` is SetPaused()'s.
+	void SetState(VMState state, bool keep_taps = false);
 
 	/// Returns true if there is an active virtual machine.
 	bool HasValidVM();
@@ -187,7 +188,9 @@ namespace VMManager
 	void IdlePollUpdate();
 
 	/// Changes the pause state of the VM, resetting anything needed when unpausing.
-	void SetPaused(bool paused);
+	/// The game does not see a button that was tapped during the pause. With `keep_taps` it does: for the end of a
+	/// pause in which the player stayed in the game, such as the one for an autosave.
+	void SetPaused(bool paused, bool keep_taps = false);
 
 	/// Reloads settings, and applies any changes present.
 	void ApplySettings();

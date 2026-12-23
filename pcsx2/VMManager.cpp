@@ -678,7 +678,7 @@ namespace PanelSync
 }
 #endif
 
-void VMManager::SetState(VMState state)
+void VMManager::SetState(VMState state, bool keep_taps)
 {
 	// Some state transitions aren't valid.
 	const VMState old_state = s_state.load(std::memory_order_acquire);
@@ -709,7 +709,8 @@ void VMManager::SetState(VMState state)
 			PerformanceMetrics::Reset();
 			ResetFrameLimiter();
 			// What the player tapped while paused was not for the game.
-			Pad::ForgetUnreadPresses();
+			if (!keep_taps)
+				Pad::ForgetUnreadPresses();
 			AutoTune::OnResumed();
 		}
 
@@ -4722,13 +4723,13 @@ void VMManager::IdlePollUpdate()
 	InputManager::PollSources();
 }
 
-void VMManager::SetPaused(bool paused)
+void VMManager::SetPaused(bool paused, bool keep_taps)
 {
 	if (!HasValidVM())
 		return;
 
 	Console.WriteLn(paused ? "(VMManager) Pausing..." : "(VMManager) Resuming...");
-	SetState(paused ? VMState::Paused : VMState::Running);
+	SetState(paused ? VMState::Paused : VMState::Running, keep_taps);
 }
 
 void VMManager::UpdateLimiterGraphics(bool speed_changed)

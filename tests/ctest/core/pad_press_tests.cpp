@@ -14,6 +14,8 @@
 #include "SIO/Pad/PadNegcon.h"
 #include "SIO/Pad/PadPopn.h"
 #include "SIO/Pad/PadScript.h"
+#include "SPU2/spu2.h"
+#include "VMManager.h"
 #include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
 
@@ -21,6 +23,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -347,6 +350,30 @@ TEST_F(PadPressRuntime, ForgettingDropsTapsAndKeepsWhatIsHeld)
 	EXPECT_FALSE(Down(answer, kCrossBit));
 	EXPECT_TRUE(Down(answer, kR2Bit));
 	EXPECT_EQ(answer[kR2Pressure], 255);
+}
+
+// Whether the guest sees a button that was tapped during a pause. For a process of its own, which it leaves with a VM.
+static bool SeesATapDuringAPause(PadBase& pad, bool keep_taps)
+{
+	// A resume starts the sound. This makes the output without the sound processor.
+	EmuConfig.SPU2.Backend = AudioBackend::Null;
+	Pcsx2Config other = EmuConfig;
+	other.SPU2.DriverName = "other";
+	SPU2::CheckForConfigChanges(other);
+
+	Read(pad);
+	VMManager::Internal::SetStateForTests(VMState::Paused);
+	Tap(pad, DS2::PAD_CROSS);
+	VMManager::SetPaused(false, keep_taps);
+	return Down(Read(pad), kCrossBit) && !Down(Read(pad), kCrossBit) && VMManager::GetState() == VMState::Running;
+}
+
+// A pause has a menu, and a tap there is not for the game. While the game stands still for an autosave the player goes
+// on playing, and it is.
+TEST_F(PadPressRuntime, ATapDuringAPauseReachesTheGameOnlyIfItIsKept)
+{
+	EXPECT_EXIT(std::_Exit(SeesATapDuringAPause(*pad, true) ? 1 : 0), ::testing::ExitedWithCode(1), "");
+	EXPECT_EXIT(std::_Exit(SeesATapDuringAPause(*pad, false) ? 1 : 0), ::testing::ExitedWithCode(0), "");
 }
 
 // A tap waits for a guest that reads every few vblanks, and not for one that has stopped reading.
