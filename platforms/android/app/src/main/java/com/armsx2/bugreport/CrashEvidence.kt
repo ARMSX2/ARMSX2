@@ -55,9 +55,13 @@ object CrashEvidence {
 
     /** [preserve], once the crash has its folder [dir]. */
     internal fun preserveIn(dir: File, dataRoot: File, marker: CrashMarker.Marker, record: ExitRecord?, closedBySystem: Boolean): Preserved {
-        File(dir, MARKER_FILE).writeText(marker.toJson().put(CLOSED_BY_SYSTEM, closedBySystem).toString())
+        val markerFile = File(dir, MARKER_FILE)
+        // An earlier launch that was cut short has been here: the crashed run's log is already in the
+        // folder, and logs/emulog.txt is that launch's own.
+        val logTaken = markerFile.isFile
+        markerFile.writeText(marker.toJson().put(CLOSED_BY_SYSTEM, closedBySystem).toString())
         val emulog = File(dataRoot, "logs/emulog.txt")
-        if (emulog.isFile) {
+        if (!logTaken && emulog.isFile) {
             val raw = File(dir, RAW_EMULOG)
             if (!emulog.renameTo(raw)) {
                 runCatching { emulog.copyTo(raw, overwrite = true) }
