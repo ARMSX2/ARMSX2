@@ -533,7 +533,9 @@ bool GameList::IdentifyPath(const std::string& path, GameList::Entry* entry)
 	if (VMManager::IsElfFileName(path) && VMManager::GetDiscOverrideFromGameSettings(path).empty())
 		return PopulateEntryFromPath(path, entry);
 
-	if (!cdvdLock(nullptr, VMManager::HasValidVM() ? std::chrono::milliseconds::zero() : CDVD_LOCK_WAIT))
+	const VMState state = VMManager::GetState();
+	const bool game_keeps_disc = (state != VMState::Shutdown && state != VMState::Stopping);
+	if (!cdvdLock(nullptr, game_keeps_disc ? std::chrono::milliseconds::zero() : CDVD_LOCK_WAIT))
 		return false;
 	ScopedGuard unlock_cdvd = &cdvdUnlock;
 

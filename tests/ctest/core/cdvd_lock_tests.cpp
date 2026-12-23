@@ -646,6 +646,14 @@ TEST_F(CdvdLock, IdentifyingAnImageIsRefusedAtOnceWhileAGameRuns)
 	}
 }
 
+TEST_F(CdvdLock, IdentifyingAnImageIsRefusedAtOnceWhileAGameBoots)
+{
+	StartPlaying();
+	VMManager::Internal::SetStateForTests(VMState::Initializing);
+	EXPECT_TRUE(IsRefusedAtOnce(m_other));
+	EXPECT_TRUE(GameReadsItsDisc());
+}
+
 TEST_F(CdvdLock, IdentifyingAnImageWaitsForAGameThatIsClosing)
 {
 	StartPlaying();
