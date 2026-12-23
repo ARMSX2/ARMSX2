@@ -524,7 +524,7 @@ private fun BiosPage(state: OnboardingUiState, compact: Boolean, onPick: () -> U
                             onClick = { onSelectBios(candidate) },
                         )
                     }
-                    OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) { Text(str("setup.button.pickDifferentFolder")) }
+                    OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth().padFocusRing()) { Text(str("setup.button.pickDifferentFolder")) }
                 }
             }
             else -> {
@@ -537,13 +537,13 @@ private fun BiosPage(state: OnboardingUiState, compact: Boolean, onPick: () -> U
                     if (compact) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             BiosDetails(state)
-                            OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) { Text(str("setup.button.pickDifferentFolder")) }
+                            OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth().padFocusRing()) { Text(str("setup.button.pickDifferentFolder")) }
                         }
                     } else {
                         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { BiosDetails(state) }
                             Spacer(Modifier.width(14.dp))
-                            OutlinedButton(onClick = onPick) { Text(str("setup.button.choose")) }
+                            OutlinedButton(onClick = onPick, modifier = Modifier.padFocusRing()) { Text(str("setup.button.choose")) }
                         }
                     }
                 }
@@ -564,7 +564,7 @@ private fun BiosPage(state: OnboardingUiState, compact: Boolean, onPick: () -> U
 private fun BiosOptionRow(candidate: BiosCandidate, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padFocusRing(RoundedCornerShape(16.dp)),
         shape = RoundedCornerShape(16.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
@@ -651,11 +651,11 @@ private fun GamesPage(
                                 )
                             }
                         }
-                        TextButton(onClick = { onRemove(raw) }) { Text(str("setup.button.remove"), color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { onRemove(raw) }, modifier = Modifier.padFocusRing()) { Text(str("setup.button.remove"), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
-            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().padFocusRing(), shape = RoundedCornerShape(14.dp)) {
                 Text(if (state.gameFolders.isEmpty()) str("setup.button.pickRomsFolder") else str("setup.button.addAnotherFolder"))
             }
         }
@@ -889,7 +889,7 @@ private fun NavigationBar(
             Button(
                 onClick = onBack,
                 enabled = !busy,
-                modifier = Modifier.defaultMinSize(minHeight = 56.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 56.dp).padFocusRing(),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(),
             ) { Text(str("action.back")) }
@@ -904,7 +904,7 @@ private fun NavigationBar(
         Button(
             onClick = onNext,
             enabled = canContinue && !busy,
-            modifier = Modifier.defaultMinSize(minHeight = 56.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 56.dp).padFocusRing(),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         ) {

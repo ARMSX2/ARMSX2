@@ -4290,6 +4290,19 @@ open class MainActivityRuntime : ComponentActivity() {
                 return true
             }
         }
+        // Android's own focus goes over the setup pages: they have no rows in the registry below, and the
+        // library behind them must not get their keys.
+        if (setupTakesPad()) {
+            val key = com.armsx2.ui.onboarding.SetupKeys.keyFor(kc) ?: return true
+            if (key == kc) return super.dispatchKeyEvent(event)
+            super.dispatchKeyEvent(
+                KeyEvent(
+                    event.downTime, event.eventTime, event.action, key, event.repeatCount, event.metaState,
+                    event.deviceId, event.scanCode, event.flags, event.source,
+                ),
+            )
+            return true
+        }
         if (controllerDrivesFrontend()) {
             // Library COVER grid/list/shelf gets the dedicated data-driven spatial
             // model (HomeInputController). It must yield when something is layered
@@ -5230,6 +5243,8 @@ open class MainActivityRuntime : ComponentActivity() {
             buttons(ev.deviceId).keys.removeAll(captureHeldSynth)
             captureHeldSynth.clear()
         }
+        // Android makes direction keys of a stick or a HAT D-pad that nobody takes, and those move the focus.
+        if (setupTakesPad()) return super.dispatchGenericMotionEvent(ev)
         if (controllerDrivesFrontend() && handleControllerUiMotion(ev)) {
             return true
         }
@@ -5611,6 +5626,10 @@ open class MainActivityRuntime : ComponentActivity() {
             // gameplay hotkeys below would keep firing behind the scrim.
             com.armsx2.ui.common.PadModals.visible ||
             eState.value != EmuState.RUNNING
+
+    /** The setup is on the screen, and no modal is over it. */
+    private fun setupTakesPad(): Boolean =
+        (!setupComplete.value || setupEditorVisible.value) && !com.armsx2.ui.common.PadModals.visible
 
     // B / BACK from any frontend surface EXCEPT the pause overlay and the library
     // cover grid (each consumes its own B earlier). Peels
