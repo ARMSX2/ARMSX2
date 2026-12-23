@@ -100,4 +100,16 @@ namespace
 			g_gs_device.reset();
 		}
 	}
+
+#ifdef PCSX2_DEVBUILD
+	TEST_F(GSRendererSwap, DeletingATextureAHeldDrawUsesStopsADevelBuild)
+	{
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
+		DrawSprite(kPaletteBP);
+		DrawSprite(kFrameBP, PSMT8);
+		const GSTexture* const palette = m_gs->m_mem.m_clut.GetGPUTexture();
+		ASSERT_NE(palette, nullptr) << "the palette did not take the GPU road";
+		EXPECT_DEATH(delete palette, "a texture deleted with deferred draws queued against it");
+	}
+#endif
 } // namespace

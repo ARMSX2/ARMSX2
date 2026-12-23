@@ -78,14 +78,25 @@ namespace
 		size_t Parked() const { return m_deferred_recycle.size(); }
 	};
 
-	std::unique_ptr<GSTexture> Target()
+	/// Records what is pending before the texture goes, as every owner of a texture has to.
+	struct FlushAndDelete
 	{
-		return std::make_unique<GSTextureNone>(GSTexture::RenderTarget, 64, 64, 1, GSTexture::Format::Color);
+		void operator()(GSTexture* t) const
+		{
+			g_gs_device->FlushDeferredDraws();
+			delete t;
+		}
+	};
+	using TexturePtr = std::unique_ptr<GSTexture, FlushAndDelete>;
+
+	TexturePtr Target()
+	{
+		return TexturePtr(new GSTextureNone(GSTexture::RenderTarget, 64, 64, 1, GSTexture::Format::Color));
 	}
 
-	std::unique_ptr<GSTexture> Texture()
+	TexturePtr Texture()
 	{
-		return std::make_unique<GSTextureNone>(GSTexture::Texture, 16, 16, 1, GSTexture::Format::Color);
+		return TexturePtr(new GSTextureNone(GSTexture::Texture, 16, 16, 1, GSTexture::Format::Color));
 	}
 
 	/// One triangle; `tag` goes in the first vertex's fog word, `z` in every vertex's depth.

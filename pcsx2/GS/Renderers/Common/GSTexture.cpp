@@ -15,7 +15,10 @@
 
 GSTexture::GSTexture() = default;
 
-GSTexture::~GSTexture() = default;
+GSTexture::~GSTexture()
+{
+	AssertNoQueuedObserver("a texture deleted with deferred draws queued against it");
+}
 
 bool GSTexture::Update(const GSVector4i& r, const void* data, int pitch, int layer)
 {
