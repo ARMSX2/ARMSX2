@@ -7,17 +7,32 @@
 
 #include "pcsx2-sdl/Session.h"
 
+#include "Achievements.h"
 #include "CDVD/CDVDcommon.h"
 #include "Config.h"
+#include "GS/GS.h"
+#include "GS/Renderers/Common/GSTexture.h"
+#include "GameList.h"
+#include "Host.h"
+#include "INISettingsInterface.h"
+#include "ImGui/FullscreenUI_Internal.h"
+#include "ImGui/ImGuiFullscreen.h"
+#include "ImGui/ImGuiManager.h"
+#include "MTGS.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Sio.h"
+#include "StubHostTasks.h"
 #include "VMManager.h"
 
 #include "common/MemorySettingsInterface.h"
 #include "common/ScopedGuard.h"
 
+#include "imgui.h"
+
 #include <chrono>
 #include <string>
+#include <string_view>
+#include <thread>
 
 using namespace std::chrono_literals;
 using SDLFrontend::StartMode;
@@ -162,6 +177,162 @@ TEST(SDLSession, AStopThatDoesNotWaitForAResumeEndsAPausedGame)
 	EXPECT_EQ(wait.Update(true, false, false, start), State::None);
 	EXPECT_EQ(wait.Update(true, true, false, start), State::Saving);
 	EXPECT_EQ(wait.Update(true, false, false, start + 1s), State::None);
+}
+
+namespace
+{
+	// What the player sees of the wait: the message over the game, and the toast of Big Picture in a real ImGui context with
+	// no renderer.
+	class SDLCardWaitMessage : public ::testing::Test
+	{
+	protected:
+		void SetUp() override
+		{
+			m_context = ImGui::CreateContext();
+			ImGuiIO& io = ImGui::GetIO();
+			io.IniFilename = nullptr;
+			io.DisplaySize = ImVec2(1280.0f, 720.0f);
+			io.DeltaTime = 1.0f / 60.0f;
+			io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+			ImFont* const font = io.Fonts->AddFontDefault();
+			ImGuiFullscreen::g_standard_font = {font, 14.0f};
+			ImGuiFullscreen::g_medium_font = {font, 14.0f};
+			ImGuiFullscreen::g_large_font = {font, 22.0f};
+			ImGuiFullscreen::SetTheme("Dark");
+			ImGuiFullscreen::UpdateLayoutScale();
+			FullscreenUI::s_initialized = true;
+
+			s_message.clear();
+			ImGuiManager::SetOSDMessageHook([](std::string_view, std::string_view text, float) { s_message = text; });
+		}
+
+		void TearDown() override
+		{
+			SDLFrontend::ShowCardWait(State::None);
+			ImGuiManager::SetOSDMessageHook(nullptr);
+			MTGS::SetRunIdle(false);
+			FullscreenUI::s_current_main_window = FullscreenUI::MainWindowType::None;
+			FullscreenUI::s_initialized = false;
+			ImGuiFullscreen::Shutdown(true);
+			ImGuiFullscreen::ClearToast();
+			ImGui::DestroyContext(m_context);
+			ImGuiFullscreen::g_standard_font = {};
+			ImGuiFullscreen::g_medium_font = {};
+			ImGuiFullscreen::g_large_font = {};
+		}
+
+		static void OpenPauseMenu() { FullscreenUI::s_current_main_window = FullscreenUI::MainWindowType::PauseMenu; }
+		static void ClosePauseMenu() { FullscreenUI::s_current_main_window = FullscreenUI::MainWindowType::None; }
+
+		// Draws a frame of Big Picture without its windows. Only a toast draws in front of them.
+		static bool ToastIsDrawn()
+		{
+			std::this_thread::sleep_for(20ms); // it fades in
+			ImGui::NewFrame();
+			ImGuiFullscreen::BeginLayout();
+			ImGuiFullscreen::EndLayout();
+			const bool drawn = !ImGui::GetForegroundDrawList()->VtxBuffer.empty();
+			ImGui::EndFrame();
+			ImGuiFullscreen::ResetCloseMenuIfNeeded();
+
+			// There is no renderer to upload the font to; say it has been.
+			for (ImTextureData* texture : ImGui::GetPlatformIO().Textures)
+			{
+				if (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_WantUpdates)
+				{
+					texture->SetTexID(static_cast<ImTextureID>(1));
+					texture->SetStatus(ImTextureStatus_OK);
+				}
+			}
+			return drawn;
+		}
+
+		// Whether the GS thread goes on presenting while the game is paused. It then drops requests for a single frame, which
+		// another thread's would be handed to the CPU thread otherwise.
+		static bool PausedGameIsPresented()
+		{
+			StubHost::TakeCpuThreadTasks();
+			VMManager::Internal::SetCPUThreadForTests(true);
+			std::thread([]() { MTGS::PresentCurrentFrame(); }).join();
+			VMManager::Internal::SetCPUThreadForTests(false);
+			return StubHost::TakeCpuThreadTasks().empty();
+		}
+
+		static bool MessageHas(std::string_view text) { return s_message.find(text) != std::string::npos; }
+
+		static inline std::string s_message;
+
+	private:
+		ImGuiContext* m_context = nullptr;
+	};
+} // namespace
+
+// Big Picture draws no messages over its windows, only toasts.
+TEST_F(SDLCardWaitMessage, IsAToastWhileTheMenuIsOpen)
+{
+	ASSERT_FALSE(ToastIsDrawn());
+	OpenPauseMenu();
+	SDLFrontend::ShowCardWait(State::Paused);
+	EXPECT_TRUE(ToastIsDrawn());
+}
+
+// With "Pause On Menu" off the game runs on behind the menu.
+TEST_F(SDLCardWaitMessage, IsAToastWhileTheGameRunsBehindTheMenu)
+{
+	OpenPauseMenu();
+	SDLFrontend::ShowCardWait(State::Saving);
+	EXPECT_TRUE(ToastIsDrawn());
+}
+
+TEST_F(SDLCardWaitMessage, IsNoToastOverTheGame)
+{
+	SDLFrontend::ShowCardWait(State::Saving);
+	EXPECT_TRUE(MessageHas("It closes when that is done.")) << s_message;
+	EXPECT_FALSE(ToastIsDrawn());
+
+	SDLFrontend::ShowCardWait(State::Paused);
+	EXPECT_TRUE(MessageHas("It closes when you resume it")) << s_message;
+	EXPECT_FALSE(ToastIsDrawn());
+}
+
+// The toast would stay for seconds, over the game and then over the main menu.
+TEST_F(SDLCardWaitMessage, TheToastGoesWhenTheGameIsResumed)
+{
+	OpenPauseMenu();
+	SDLFrontend::ShowCardWait(State::Paused);
+	ASSERT_TRUE(ToastIsDrawn());
+
+	ClosePauseMenu();
+	SDLFrontend::ShowCardWait(State::Saving);
+	EXPECT_FALSE(ToastIsDrawn());
+	EXPECT_TRUE(MessageHas("It closes when that is done.")) << s_message;
+}
+
+// "Exit Without Saving" in the menu, or the save is done.
+TEST_F(SDLCardWaitMessage, NothingIsLeftOfItWhenTheGameCloses)
+{
+	OpenPauseMenu();
+	SDLFrontend::ShowCardWait(State::Paused);
+	ASSERT_TRUE(ToastIsDrawn());
+
+	SDLFrontend::ShowCardWait(State::None);
+	EXPECT_FALSE(ToastIsDrawn());
+	EXPECT_EQ(s_message, "");
+}
+
+TEST_F(SDLCardWaitMessage, OtherToastsStayWhenAGameCloses)
+{
+	ImGuiFullscreen::ShowToast("Another", "toast");
+	SDLFrontend::ShowCardWait(State::None);
+	EXPECT_TRUE(ToastIsDrawn());
+}
+
+// A game started from the command line, with Big Picture never opened: the last picture would stay as it is.
+TEST_F(SDLCardWaitMessage, IsDrawnWhileTheGameIsPaused)
+{
+	ASSERT_FALSE(PausedGameIsPresented());
+	SDLFrontend::ShowCardWait(State::Paused);
+	EXPECT_TRUE(PausedGameIsPresented());
 }
 
 // The firmware ends the program by force after a few seconds, and the resume state is written after the wait.

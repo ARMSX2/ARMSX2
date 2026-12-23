@@ -1155,6 +1155,7 @@ void Pcsx2SDL::ShutdownVM()
 
 	s_hotkey_stop.reset();
 	s_card_wait = {};
+	MTGS::RunOnGSThread([]() { SDLFrontend::ShowCardWait(SDLFrontend::CardWait::State::None); });
 	const bool has_game = VMManager::GetDiscCRC() != 0 || ArcadeInput::IsActive(); // an arcade game has no CRC
 	VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown, has_game));
 

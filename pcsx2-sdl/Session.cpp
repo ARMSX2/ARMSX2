@@ -5,12 +5,17 @@
 
 #include "pcsx2/Config.h"
 #include "pcsx2/Host.h"
+#include "pcsx2/ImGui/FullscreenUI.h"
+#include "pcsx2/ImGui/ImGuiFullscreen.h"
+#include "pcsx2/MTGS.h"
 #include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/VMManager.h"
 
 #include "common/MemorySettingsInterface.h"
 
 #include "IconsPromptFont.h"
+
+#include <utility>
 
 void SDLFrontend::ApplyFrontendSettings(SettingsInterface& si)
 {
@@ -100,11 +105,35 @@ SDLFrontend::CardWait::State SDLFrontend::CardWait::Update(bool writing, bool ru
 	return m_state;
 }
 
+// Whether the last toast of ShowCardWait() has not been taken back. GS thread.
+static bool s_card_wait_toast = false;
+
 void SDLFrontend::ShowCardWait(CardWait::State state)
 {
-	Host::AddIconOSDMessage("StopWaitsForMemoryCard", ICON_PF_MEMORY_CARD,
-		(state == CardWait::State::Saving) ?
-			"The game is saving to the memory card. It closes when that is done." :
-			"The game is paused while it saves to the memory card. It closes when you resume it and that is done.",
-		Host::OSD_WARNING_DURATION);
+	static constexpr const char* KEY = "StopWaitsForMemoryCard";
+
+	if (std::exchange(s_card_wait_toast, false))
+		ImGuiFullscreen::ClearToast();
+	if (state == CardWait::State::None)
+	{
+		Host::RemoveKeyedOSDMessage(KEY);
+		return;
+	}
+
+	const char* const message = (state == CardWait::State::Saving) ?
+		"The game is saving to the memory card. It closes when that is done." :
+		"The game is paused while it saves to the memory card. It closes when you resume it and that is done.";
+	Host::AddIconOSDMessage(KEY, ICON_PF_MEMORY_CARD, message, Host::OSD_WARNING_DURATION);
+
+	// Big Picture draws toasts over its open windows, but no messages.
+	if (FullscreenUI::HasActiveWindow())
+	{
+		ImGuiFullscreen::ShowToast(ICON_PF_MEMORY_CARD, message, Host::OSD_WARNING_DURATION);
+		s_card_wait_toast = true;
+	}
+
+	// Until Big Picture has been opened once, nothing is presented while a game is paused. One frame would not do: a
+	// message fades in.
+	if (state == CardWait::State::Paused)
+		MTGS::SetRunIdle(true);
 }

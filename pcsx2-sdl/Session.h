@@ -116,6 +116,7 @@ namespace SDLFrontend
 		Clock::time_point m_since; // when the game last began to run in the Saving state
 	};
 
-	/// GS thread: tells the player what a stop waits for, once `state` is a new one other than None.
+	/// GS thread, when `state` is a new one: tells the player what a stop waits for, over the game and over an open window of
+	/// Big Picture. None takes back what was said, as the game closes.
 	void ShowCardWait(CardWait::State state);
 } // namespace SDLFrontend
