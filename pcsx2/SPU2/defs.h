@@ -647,6 +647,7 @@ extern int PlayMode;
 
 extern void SetIrqCall(int core);
 extern void SetIrqCallDMA(int core);
+extern void ClearIrqCallDMA(); // Forgets the interrupts that wait for the end of a DMA.
 extern void StartVoices(int core, u32 value);
 extern void StopVoices(int core, u32 value);
 extern void CalculateADSR(V_Voice& vc);

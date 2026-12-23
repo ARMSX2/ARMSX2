@@ -122,6 +122,9 @@ void SPU2freezeForFingerprint(std::vector<u8>& out)
 
 s32 SPU2Savestate::ThawIt(DataBlock& spud)
 {
+	// A state does not say whether an interrupt waits for the end of a DMA. One that waits now is of the game so far.
+	ClearIrqCallDMA();
+
 	if (spud.spu2id != SAVE_ID || spud.version < SAVE_VERSION)
 	{
 		fprintf(stderr, "\n*** SPU2 Warning:\n");

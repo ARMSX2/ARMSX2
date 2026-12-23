@@ -810,6 +810,20 @@ namespace
 		return RunSound(100);
 	}
 
+	// Has a core ask for an interrupt when `address` is reached, and takes back one that was raised.
+	void WatchSoundAddress(u32 core, u32 address)
+	{
+		const u32 regs = core * 0x400;
+		WriteSoundAddress(regs + REG_A_IRQA, address);
+		SPU2write(kSpu2 | (regs + REG_C_ATTR), 0);
+		SPU2write(kSpu2 | (regs + REG_C_ATTR), 1u << 6);
+	}
+
+	bool SoundInterruptRaised()
+	{
+		return (SPU2read(kSpu2 | SPDIF_IRQINFO) & 0xC) != 0;
+	}
+
 	// A paused VM that can be saved, with sound that nobody hears.
 	void PauseSavableGameWithSound()
 	{
@@ -840,6 +854,42 @@ TEST_F(VMReset, SamplesOfTheGameBeforeAreNotHeardAfterIt)
 			},
 			::testing::ExitedWithCode(0), "")
 			<< (load_state ? "state loaded" : "reset");
+	}
+}
+
+// A transfer to sound memory that passes the address the game watches raises an interrupt when it is done. When the
+// game ends before that, the next one does not get the interrupt with a transfer of its own.
+TEST_F(VMReset, ASoundInterruptThatWaitsEndsWithTheGameThatAskedForIt)
+{
+	for (const bool load_state : {false, true})
+	{
+		for (const u32 core : {0u, 1u})
+		{
+			EXPECT_EXIT(
+				{
+					PauseSavableGameWithSound();
+					const std::string state = SlotPath(1);
+					CHECK_IN_CHILD(SaveTo(state).empty());
+					WatchSoundAddress(core, kSample + 8);
+					SendSample();
+					CHECK_IN_CHILD(!SoundInterruptRaised());
+					ChangeGame(load_state, state);
+
+					WatchSoundAddress(core, kSample + 0x1000);
+					SendSample();
+					RunSound(10);
+					CHECK_IN_CHILD(!SoundInterruptRaised());
+
+					WatchSoundAddress(core, kSample + 8);
+					SendSample();
+					CHECK_IN_CHILD(!SoundInterruptRaised());
+					RunSound(10);
+					CHECK_IN_CHILD(SoundInterruptRaised());
+					PassAndDeleteStates();
+				},
+				::testing::ExitedWithCode(0), "")
+				<< (load_state ? "state loaded" : "reset") << ", core " << core;
+		}
 	}
 }
 

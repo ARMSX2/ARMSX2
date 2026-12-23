@@ -58,6 +58,12 @@ void SetIrqCallDMA(int core)
 	has_to_call_irq_dma[core] = true;
 }
 
+void ClearIrqCallDMA()
+{
+	has_to_call_irq_dma[0] = false;
+	has_to_call_irq_dma[1] = false;
+}
+
 __forceinline s16* GetMemPtr(u32 addr)
 {
 #ifndef DEBUG_FAST

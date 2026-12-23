@@ -333,6 +333,7 @@ void SPU2::InternalReset(bool psxmode)
 		memset(DCFilterOut, 0, sizeof(DCFilterOut));
 
 		Spdif.Info = 0; // Reset IRQ Status if it got set in a previously run game
+		ClearIrqCallDMA();
 
 		Cores[0].Init(0);
 		Cores[1].Init(1);
