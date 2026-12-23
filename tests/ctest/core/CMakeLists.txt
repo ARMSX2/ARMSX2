@@ -93,6 +93,7 @@ add_pcsx2_test(core_test
 	card_file_tests.cpp
 	hard_disk_tests.cpp
 	HardDiskTestSupport.h
+	DiscImageTestSupport.h
 	usb_microphone_tests.cpp
 	usb_transfer_tests.cpp
 	MockMemoryInterface.h
