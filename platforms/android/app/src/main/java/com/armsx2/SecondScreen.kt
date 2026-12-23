@@ -21,6 +21,13 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.achievements.baseSet
 import kr.co.iefriends.pcsx2.NativeApp
 
+/** The performance display over the game: [hide] takes it off, [restore] puts back what the player has. */
+internal class GameOsd(private val hide: () -> Unit, private val restore: () -> Unit) {
+    fun route(toPanel: Boolean) {
+        if (toPanel) hide() else restore()
+    }
+}
+
 /**
  * Utility panel on a SECOND display — Ayn Thor, the Retroid dual-screen add-on, or anything else
  * Android reports as an extra display (requested by Mike22). Shows live stats and the actions you
@@ -179,20 +186,20 @@ object SecondScreen {
     }
 
     /** Suppress the on-game OSD while the panel is up; restore the user's own flags when it isn't. */
-    private fun applyOsdRouting() {
-        val suppress = moveOsd.value && presentation?.isShowing == true
-        runCatching {
-            if (suppress) {
+    private fun applyOsdRouting() = gameOsd.route(toPanel = moveOsd.value && presentation?.isShowing == true)
+
+    private val gameOsd = GameOsd(
+        hide = {
+            runCatching {
                 NativeApp.osdApplyFlags(
                     false, false, false, false, false, false, false, false, false, false, false, false,
                 )
-            } else {
-                // Re-assert the user's own OSD mode rather than blanket-true, so someone who had
-                // most stats off doesn't get them all switched on when the panel goes away.
-                com.armsx2.ui.InGameOverlay.reapplyOsdMode()
             }
-        }
-    }
+        },
+        // Re-assert the user's own OSD mode rather than blanket-true, so someone who had
+        // most stats off doesn't get them all switched on when the panel goes away.
+        restore = { runCatching { com.armsx2.ui.InGameOverlay.reapplyOsdMode() } },
+    )
 
     /** User toggle (App settings). Default OFF — dual-screen owners turn it on themselves, and it
      *  should never surprise someone who plugs into a TV or casts (asked for by Shane [TDD]). */
@@ -845,10 +852,9 @@ object SecondScreen {
                 SecondScreenTile.ASPECT -> {
                     // Cycles the nine display modes the in-game menu offers, through the same
                     // save path, so it lands in the same scope (per-game when the game has one).
-                    val cur = com.armsx2.ui.InGameOverlay.settingsState.value
-                    com.armsx2.ui.InGameOverlay.saveSettings(
-                        cur.copy(output = cur.output.copy(aspectRatio = (cur.output.aspectRatio + 1) % 9)),
-                    )
+                    com.armsx2.ui.InGameOverlay.changeRunningGame {
+                        it.copy(output = it.output.copy(aspectRatio = (it.output.aspectRatio + 1) % 9))
+                    }
                 }
                 SecondScreenTile.SLOT ->
                     MainActivityRuntime.cycleQuickSlot(1)
@@ -1031,7 +1037,7 @@ object SecondScreen {
                             else (MainActivityRuntime.currentSaveSlot.intValue + 1).toString())
                     SecondScreenTile.ASPECT -> tileFace(
                         tile.icon,
-                        aspectLabel(com.armsx2.ui.InGameOverlay.settingsState.value.output.aspectRatio),
+                        aspectLabel(com.armsx2.ui.InGameOverlay.runningSettings().output.aspectRatio),
                     )
                     else -> null
                 }

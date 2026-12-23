@@ -176,6 +176,12 @@ object InGameOverlay {
         }
     }
 
+    /** The running game's settings, for what shows them outside a settings screen. */
+    fun runningSettings(): Settings = settingsState.value
+
+    /** Changes the running game's settings from outside a settings screen. */
+    fun changeRunningGame(change: (Settings) -> Settings) = saveSettings(change(runningSettings()))
+
     /** Points the menu's settings at the game that runs: when it opens, and when Swap Disc's game
      *  starts, since the menu can still be up over it. */
     internal fun loadRunningGame() {
@@ -235,13 +241,16 @@ object InGameOverlay {
                 NativeApp.osdApplyFlags(true, false, false, true, false, false, false, false, false, false, false, false)
                 NativeApp.osdShowGpuStats(false)
             }
-            OsdMode.Custom -> applyOsdFlags(settingsState.value)
+            OsdMode.Custom -> applyOsdFlags(customOsd())
             OsdMode.Off -> {
                 NativeApp.osdApplyFlags(false, false, false, false, false, false, false, false, false, false, false, false)
                 NativeApp.osdShowGpuStats(false)
             }
         }
     }
+
+    /** The settings whose per-stat selection the Custom mode shows. */
+    internal fun customOsd(): Settings = settingsState.value
 
     /** Push a Settings object's saved per-stat OSD selection to native — the Custom mode. Split
      *  out so applyStoredOsdMode can feed it the boot-resolved settings (settingsState isn't ready
