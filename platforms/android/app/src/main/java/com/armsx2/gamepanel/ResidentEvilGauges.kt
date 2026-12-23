@@ -106,7 +106,7 @@ internal class ResidentEvilGauges : GameGauges() {
         val sheets = pictures.numbers("sheets")
         val spot = pictures.numbers("ground")?.let { spot(it, v) }
         if (v[Field.Room] < 0 || sheets == null || spot == null) {
-            label("NO MAP", centre, middle + 12f, 34f, DIM, CENTER, bold = true)
+            if (hasNoMap(v, discToCome)) label("NO MAP", centre, middle + 12f, 34f, DIM, CENTER, bold = true)
             return
         }
         canvas.save()
@@ -364,6 +364,9 @@ internal class ResidentEvilGauges : GameGauges() {
         private fun shows(rooms: Int, room: Int) = rooms ushr room and 1 != 0
 
         fun name(number: Int): String = KINDS[number]?.name ?: "Item"
+
+        /** Whether there is no map and none to come: he has none yet, or the disc gives none. One that loads is not missing. */
+        internal fun hasNoMap(v: GamePanelFrame, discToCome: Boolean) = v[Field.Room] < 0 || !discToCome
 
         /**
          * Where the player is on the map: across, down, and which way he looks in degrees from up. It goes by the triangle of

@@ -304,6 +304,9 @@ internal class Pen {
     var right = 0f
     var bottom = 0f
 
+    /** Whether pictures from the disc are missing and may still come. */
+    var discToCome = false
+
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     val path = Path()
     private val heavy = Typeface.create("sans-serif", Typeface.BOLD)

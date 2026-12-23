@@ -123,6 +123,24 @@ class GamePanelRulesTest {
         assertEquals(disc, search.due(now + 2))
     }
 
+    @Test fun theDiscsPicturesMayComeUntilTheLastAttemptIsOver() {
+        val search = PictureSearch()
+        assertFalse("before there is a game", search.discToCome)
+        search.startOver()
+        for (attempt in 1..3) {
+            assertTrue("before attempt $attempt", search.discToCome)
+            search.begin()
+            assertTrue("during attempt $attempt", search.discToCome)
+            search.end(-1, disc or 6, now)
+        }
+        assertFalse("three have failed", search.discToCome)
+        search.startOver(disc)
+        assertTrue("another scene", search.discToCome)
+        search.begin()
+        search.end(disc or 6, 6, now)
+        assertFalse("they are there", search.discToCome)
+    }
+
     @Test fun aPictureThatChangesIsLoadedAgainAtMostEveryTwoSeconds() {
         val repainting = Repainting()
         assertFalse("nothing there", repainting.due(0, now))

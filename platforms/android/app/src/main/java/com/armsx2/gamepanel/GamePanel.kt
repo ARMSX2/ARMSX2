@@ -35,6 +35,8 @@ internal object GamePanel {
         private set
     var pictures = Pictures(emptyMap())
         private set
+    var discToCome = false
+        private set
 
     private var next = GamePanelFrame()
     private var game = 0
@@ -127,6 +129,10 @@ internal object GamePanel {
         frame = next.also { next = frame }
         if (!paused && gauges?.sample(frame, now) == true) revision++
         if (chosen == GamePanelPage.Gauges) loadPictures(now)
+        if (discToCome != search.discToCome) {
+            discToCome = !discToCome
+            revision++
+        }
     }
 
     /** Drops everything of the game's, pictures included. */

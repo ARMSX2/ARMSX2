@@ -24,6 +24,13 @@ class ResidentEvilGaugesTest {
         assertFalse("where there is no map", gauges.tap(frame(Field.Room to -1), 300f, 500f, false))
     }
 
+    @Test fun thereIsNoMapOnlyWhenNoneCanCome() {
+        val onAMap = frame(Field.Room to 3)
+        assertFalse("it is loading", ResidentEvilGauges.hasNoMap(onAMap, discToCome = true))
+        assertTrue("the disc has none", ResidentEvilGauges.hasNoMap(onAMap, discToCome = false))
+        assertTrue("he has none yet", ResidentEvilGauges.hasNoMap(frame(Field.Room to -1), discToCome = true))
+    }
+
     @Test fun onlyTheItemsStayWhenTheAreaChanges() {
         assertEquals(GamePanelNative.DISC_PART, gauges.ofScene)
         assertEquals(listOf("item4", "item170"), listOf("item4", "room4", "item170", "sheets", "ground", "signs").filter(gauges::stays))

@@ -95,6 +95,7 @@ internal class GamePanelView(context: Context) : View(context) {
         pen.top = fit.y(from)
         pen.right = fit.right
         pen.bottom = fit.y(to)
+        pen.discToCome = GamePanel.discToCome
         pen.content()
         canvas.restore()
     }

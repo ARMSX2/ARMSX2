@@ -60,8 +60,12 @@ internal class PictureSearch {
     private var missing = 0
     private var attempts = 0
     private var lastAttempt = 0L
+    private var asking = false
 
     val complete: Boolean get() = missing == 0
+
+    /** Whether the disc's pictures are missing and an attempt may still bring them, the one that is running included. */
+    val discToCome: Boolean get() = missing and GamePanelNative.DISC_PART != 0 && (asking || attempts < 3)
 
     /** For another set of pictures, or only of these [parts] of them. */
     fun startOver(parts: Int = -1) {
@@ -85,12 +89,14 @@ internal class PictureSearch {
 
     fun begin() {
         attempts++
+        asking = true
     }
 
     /** An attempt has ended with some of the parts it [asked] for [left]. */
     fun end(asked: Int, left: Int, now: Long) {
         missing = (missing and asked.inv()) or left
         lastAttempt = now
+        asking = false
     }
 
     /** A disc that did not match will not match later, so it gets three attempts. */
