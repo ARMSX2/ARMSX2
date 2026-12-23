@@ -1082,7 +1082,6 @@ static bool SaveState_ReadScreenshot(zip_t* zf, u32* out_width, u32* out_height,
 				u32 pixel = static_cast<u32>(*(row_ptr)++);
 				pixel |= static_cast<u32>(*(row_ptr)++) << 8;
 				pixel |= static_cast<u32>(*(row_ptr)++) << 16;
-				pixel |= static_cast<u32>(*(row_ptr)++) << 24;
 				*(out_ptr++) = pixel | 0xFF000000u; // make opaque
 			}
 		}

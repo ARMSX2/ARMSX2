@@ -68,6 +68,7 @@ add_pcsx2_test(core_test
 	sif_pump_tests.cpp
 	sbus_tests.cpp
 	savestate_legacy_tests.cpp
+	savestate_preview_tests.cpp
 	settings_precedence_tests.cpp
 	settings_migration_tests.cpp
 	gsrunner_settings_tests.cpp
