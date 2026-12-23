@@ -1866,6 +1866,47 @@ TEST_F(Vif0Fifo, ADmaComesAfterWhatTheFifoHolds)
 	}
 }
 
+// While D0 is on FQC still counts what waits in the FIFO, though a chain starts with QWC 0. VIF0 waits for VU0, or the EE
+// has stopped it, or a command with the i bit does so in front of the last two quadwords.
+TEST_F(Vif0Fifo, FqcCountsWhatWaitsWhileD0IsOn)
+{
+	enum class Case { Waits, Stopped, Interrupt };
+	for (const bool interpreter : {true, false})
+	for (const bool chain : {false, true})
+	for (const Case c : {Case::Waits, Case::Stopped, Case::Interrupt})
+	{
+		SCOPED_TRACE(testing::Message() << (interpreter ? "interpreter" : "microVU") << (chain ? ", chain" : ", normal")
+										<< ", case " << static_cast<int>(c));
+		BeginVu0(interpreter);
+		u32* const q = Qw(0);
+		q[0] = TagLo(1, kTagEnd);
+		q[4] = VifMark(3);
+		ASSERT_NO_FATAL_FAILURE(StartWork());
+		ASSERT_NO_FATAL_FAILURE(Store0({
+			Quad{kFlushE, kVifNop, kVifNop, c == Case::Interrupt ? kIBit | kVifNop : kVifNop},
+			Quad{VifMark(1), kVifNop, kVifNop, kVifNop},
+			Quad{VifMark(2), kVifNop, kVifNop, kVifNop},
+		}));
+		if (c == Case::Stopped)
+			memWrite32(VIF0_FBRST, 4);
+		EXPECT_EQ(Fqc0(), 3u);
+		Kick0(chain, chain ? 0 : 1, chain ? 0 : 1);
+		u32 lowest = 8;
+		for (u32 i = 0; i < 20000 && memRead32(VIF0_MARK) == 0; i++)
+		{
+			lowest = std::min(lowest, Fqc0());
+			Step();
+		}
+		EXPECT_GE(lowest, c == Case::Interrupt ? 2u : 3u);
+		EXPECT_EQ(memRead32(VIF0_MARK) == 0, c != Case::Waits);
+		if (c != Case::Waits)
+			memWrite32(VIF0_FBRST, 8);
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D0_CHCR)); }));
+		EXPECT_EQ(memRead32(VIF0_MARK), 3u);
+		EXPECT_EQ(Fqc0(), 0u);
+	}
+}
+
 // A command with the i bit stops VIF0 in the middle of what the FIFO holds, with a DMA on. After FBRST.STC the rest of
 // the FIFO comes, with the DMA's data after it, or alone if the EE has turned D0 off. MARK interrupts and does not stop
 // VIF0.
