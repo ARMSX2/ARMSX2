@@ -43,6 +43,7 @@
 #include <future>
 #include <iterator>
 #include <optional>
+#include <random>
 #include <string>
 #include <thread>
 #include <utility>
@@ -234,6 +235,47 @@ namespace
 		std::vector<u8> cso = MakeCso(image, {});
 		cso[CSO_HEADER_SIZE + bad_sector * sizeof(u32) + 3] &= 0x7f; // CSO_STORED
 		return cso;
+	}
+
+	// Gives the last frame other data than the image has there.
+	void ReplaceLastFrame(std::vector<u8>& cso, u32 frames, u8 index_shift, const std::vector<u8>& data)
+	{
+		u8* const entries = &cso[CSO_HEADER_SIZE + (frames - 1) * sizeof(u32)];
+		u32 start;
+		std::memcpy(&start, entries, sizeof(start));
+		const size_t start_byte = static_cast<size_t>(start) << index_shift;
+		const u32 end = static_cast<u32>((start_byte + data.size()) >> index_shift);
+		std::memcpy(entries + sizeof(u32), &end, sizeof(end));
+		cso.resize(start_byte);
+		cso.insert(cso.end(), data.begin(), data.end());
+	}
+
+	// The same data as `deflated` in `size` bytes: blocks that hold nothing are put before it.
+	std::vector<u8> PadDeflate(const std::vector<u8>& deflated, size_t size)
+	{
+		static constexpr u8 FIVE[] = {0x00, 0x00, 0x00, 0xff, 0xff}; // an empty stored block
+		static constexpr u8 SIX[] = {0x02, 0x00, 0x00, 0x00, 0xff, 0xff}; // an empty compressed one and an empty stored one
+		std::vector<u8> out;
+		if (size < deflated.size() + std::size(FIVE) * std::size(SIX))
+		{
+			ADD_FAILURE() << deflated.size() << " bytes cannot be padded to " << size;
+			return out;
+		}
+		size_t left = size - deflated.size();
+		for (; left % std::size(FIVE) != 0; left -= std::size(SIX))
+			out.insert(out.end(), std::begin(SIX), std::end(SIX));
+		for (; left != 0; left -= std::size(FIVE))
+			out.insert(out.end(), std::begin(FIVE), std::end(FIVE));
+		out.insert(out.end(), deflated.begin(), deflated.end());
+		return out;
+	}
+
+	// Data that does not get smaller when it is compressed.
+	void AddNoise(std::vector<u8>& image, u32 sectors)
+	{
+		std::minstd_rand random(1);
+		for (u32 i = 0; i < sectors * SECTOR; i++)
+			image.push_back(static_cast<u8>(random() >> 8));
 	}
 
 	void WriteGzip(const std::string& path, const std::vector<u8>& data)
@@ -1041,6 +1083,87 @@ TEST_F(CdvdLock, ACompressedImageWithAShortLastFrameVerifiesAndConverts)
 	const ChdWriter::Result converted = ChdWriter::ConvertImage(packed, chd, {}, nullptr);
 	ASSERT_TRUE(converted.ok) << converted.error;
 	EXPECT_EQ(Verify(chd).hash, Verify(plain).hash);
+}
+
+// The file says how long a frame's compressed data is. The reader's buffer holds 256 KB, or the most that a frame can take
+// and the alignment of the index when that is more.
+TEST_F(CdvdLock, ACompressedFrameThatDoesNotFitTheReadersBufferIsAnError)
+{
+	struct
+	{
+		u32 frame_size;
+		u8 index_shift;
+		u32 buffer_size;
+	} constexpr FORMS[] = {{2048, 0, 256 * 1024}, {2048, 5, 256 * 1024}, {1024 * 1024, 5, 1024 * 1024 + 4128 + 32}};
+
+	const std::string path = Path::Combine(m_games, "Long frame.cso");
+	for (const auto& form : FORMS)
+	for (const bool fits : {true, false})
+	for (const bool precache : {false, true})
+	{
+		SCOPED_TRACE(fmt::format("frames of {}, index shift {}, {}, {}", form.frame_size, form.index_shift,
+			fits ? "fits" : "does not fit", precache ? "from memory" : "from the file"));
+		std::vector<u8> image = MakeImage("SLUS_999.09", 0x900000);
+		const u32 frames = std::max<u32>(image.size() / form.frame_size, 1) + 1;
+		AddNoise(image, (frames * form.frame_size - image.size()) / SECTOR);
+		const u32 sectors = static_cast<u32>(image.size() / SECTOR);
+		const std::vector<u8> last_frame(image.end() - form.frame_size, image.end());
+		std::vector<u8> cso = MakeCso(image, {Codec::Deflate, form.frame_size, form.index_shift});
+		ReplaceLastFrame(cso, frames, form.index_shift,
+			PadDeflate(Compress(last_frame, Codec::Deflate), form.buffer_size + (fits ? 0 : (1 << form.index_shift))));
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), cso.data(), cso.size()));
+
+		InputIsoFile iso;
+		Error error;
+		ASSERT_TRUE(iso.Open(path, &error)) << error.GetDescription();
+		QuietProgress progress;
+		if (precache)
+			ASSERT_TRUE(iso.Precache(&progress, &error)) << error.GetDescription();
+		u8 sector[CD_FRAMESIZE_RAW + 24];
+		EXPECT_EQ(iso.ReadSync(sector, sectors - 1), fits ? static_cast<int>(SECTOR) : -1);
+		if (fits)
+			EXPECT_EQ(std::memcmp(sector + iso.GetBlockOffset(), &image[(sectors - 1) * SECTOR], SECTOR), 0);
+		EXPECT_EQ(iso.ReadSync(sector, CNF_LSN), static_cast<int>(SECTOR));
+	}
+}
+
+// Where a frame ends is where the next one starts. A wrong entry loses the frame that starts there, and not the one
+// before it, whatever length that one seems to have.
+TEST_F(CdvdLock, AWrongIndexEntryLosesOnlyTheFrameThatStartsThere)
+{
+	constexpr u32 SECTORS = 403;
+	constexpr u32 WRONG = 50; // most of the file follows it
+	std::vector<u8> image = MakeImage("SLUS_999.09", 0x900000);
+	AddNoise(image, SECTORS - IMAGE_SECTORS);
+
+	for (const Codec codec : {Codec::Deflate, Codec::LZ4})
+	for (const u32 entry : {WRONG, SECTORS}) // the last one is only an end
+	for (const u32 value : {0u, 100u, 600000u, 0x7fffffffu})
+	for (const bool precache : {false, true})
+	{
+		SCOPED_TRACE(fmt::format("codec {}, entry {} is {}, {}", static_cast<int>(codec), entry, value,
+			precache ? "from memory" : "from the file"));
+		const std::string path = Path::Combine(m_games, (codec == Codec::LZ4) ? "Wrong index.zso" : "Wrong index.cso");
+		std::vector<u8> packed = MakeCso(image, {codec});
+		std::memcpy(&packed[CSO_HEADER_SIZE + entry * sizeof(value)], &value, sizeof(value));
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), packed.data(), packed.size()));
+
+		InputIsoFile iso;
+		Error error;
+		ASSERT_TRUE(iso.Open(path, &error)) << error.GetDescription();
+		QuietProgress progress;
+		if (precache)
+			ASSERT_TRUE(iso.Precache(&progress, &error)) << error.GetDescription();
+		std::vector<u32> bad;
+		for (u32 lsn = 0; lsn < SECTORS; lsn++)
+		{
+			u8 sector[CD_FRAMESIZE_RAW + 24];
+			if (iso.ReadSync(sector, lsn) != static_cast<int>(SECTOR) ||
+				std::memcmp(sector + iso.GetBlockOffset(), &image[lsn * SECTOR], SECTOR) != 0)
+				bad.push_back(lsn);
+		}
+		EXPECT_EQ(bad, (entry == SECTORS) ? std::vector<u32>() : std::vector<u32>{WRONG});
+	}
 }
 
 TEST_F(CdvdLock, AnImageWhoseExecutableCannotBeReadIsListedWithoutACRC)

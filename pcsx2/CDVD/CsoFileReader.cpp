@@ -143,15 +143,10 @@ bool CsoFileReader::InitializeBuffers(Error* error)
 	// Round up, since part of a frame requires a full frame.
 	u32 numFrames = (u32)((m_totalSize + m_frameSize - 1) / m_frameSize);
 
+	// A frame that does not get smaller grows by no more than this with either codec.
 	// We might read a bit of alignment too, so be prepared.
-	if (m_frameSize + (1 << m_indexShift) < CSO_READ_BUFFER_SIZE)
-	{
-		m_readBuffer = std::make_unique<u8[]>(CSO_READ_BUFFER_SIZE);
-	}
-	else
-	{
-		m_readBuffer = std::make_unique<u8[]>(m_frameSize + (1 << m_indexShift));
-	}
+	m_readBufferSize = std::max<u32>(LZ4_COMPRESSBOUND(m_frameSize) + (1 << m_indexShift), CSO_READ_BUFFER_SIZE);
+	m_readBuffer = std::make_unique<u8[]>(m_readBufferSize);
 
 	const u32 indexSize = numFrames + 1;
 	m_index = std::make_unique<u32[]>(indexSize);
@@ -233,7 +228,8 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 
 	// Calculate where the compressed payload is (if compressed.)
 	const u64 frameRawPos = (u64)index0 << m_indexShift;
-	const u64 frameRawSize = (u64)(index1 - index0) << m_indexShift;
+	// A damaged index can give any length. No frame needs more than the buffer holds.
+	const u64 frameRawSize = std::min<u64>((u64)(index1 - index0) << m_indexShift, m_readBufferSize);
 
 	if (!compressed)
 	{
