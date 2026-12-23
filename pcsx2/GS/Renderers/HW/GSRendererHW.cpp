@@ -4129,23 +4129,28 @@ bool GSRendererHW::TryDeferScratchCopy(bool no_rt, bool no_ds, bool& out_scratch
 	const u32 end_block = end_block_incl + 1;
 
 	// Never shadow a real RenderTarget or DepthStencil (such as the main framebuffer).
-	// Retire an overlapping RenderTarget at the exact base only when the copy replaces all of it, and it was
-	// materialized by us or the two copies before this one were plain scratch copies too, with no real draws
-	// in between (recovers scratch slots left behind by loading screens / area transitions). It is retired below,
-	// once the source is known to be one that can be deferred: until then this copy may still have to be drawn into it.
+	// Retire an overlapping RenderTarget at the exact base only when it was materialized by us or the copies before
+	// this one were plain scratch copies too, with no real draws in between (recovers scratch slots left behind by
+	// loading screens / area transitions). A copy that covers the target, or has another buffer width, takes two
+	// before it. One that covers only a part takes a longer run, whoever made the target. The target is retired
+	// below, once the source is known to be one that can be deferred: until then this copy may still have to be
+	// drawn into it.
 	bool retire_target = false;
+	bool read_target_back = false;
 	if (GSTextureCache::Target* ot = g_texture_cache->FindOverlappingTarget(fbp, end_block_incl))
 	{
 		const bool is_display_fb = (m_draw_priv.display_enabled[0] && (m_draw_priv.dispfb_fbp[0] << 5) == fbp) ||
 		                           (m_draw_priv.display_enabled[1] && (m_draw_priv.dispfb_fbp[1] << 5) == fbp);
-		const bool full_replace = (ot->m_TEX0.TBW != fbw || (dst_w >= ot->m_valid.z && dst_h >= ot->m_valid.w));
+		const bool same_width = ot->m_TEX0.TBW == fbw;
+		const bool covers = same_width && dst_w >= ot->m_valid.z && dst_h >= ot->m_valid.w;
 		if (ot->m_type != GSTextureCache::RenderTarget || ot->m_TEX0.TBP0 != fbp || is_display_fb)
 			return false;
 
-		if (!full_replace || !(ot->m_from_deferred_scratch || ot->m_scratch_copy_streak >= 2))
+		const u8 copies_to_retire = (same_width && !covers) ? GSTextureCache::Target::SMALL_COPIES_TO_RETIRE :
+		                            ot->m_from_deferred_scratch ? 0 : GSTextureCache::Target::COPIES_TO_RETIRE;
+		if (ot->m_scratch_copy_streak < copies_to_retire)
 		{
-			if (ot->m_scratch_copy_streak < 255)
-				ot->m_scratch_copy_streak++;
+			ot->m_scratch_copy_streak++;
 			out_scratch_candidate = true;
 			return false;
 		}
@@ -4153,6 +4158,9 @@ bool GSRendererHW::TryDeferScratchCopy(bool no_rt, bool no_ds, bool& out_scratch
 		if (g_texture_cache->FindOverlappingTarget(fbp, end_block_incl, ot) != nullptr)
 			return false;
 		retire_target = true;
+		// What the copy leaves of the target may still be wanted. Not of one that was materialized by us: nothing but
+		// scratch copies has been drawn there.
+		read_target_back = !covers && !ot->m_from_deferred_scratch;
 	}
 
 	// Materialize any existing deferred copy that partially overlaps [fbp, end_block) at a different base.
@@ -4254,6 +4262,13 @@ bool GSRendererHW::TryDeferScratchCopy(bool no_rt, bool no_ds, bool& out_scratch
 		{
 			if (ot->m_TEX0.TBP0 != fbp)
 				continue;
+			if (read_target_back && !ot->m_drawn_since_read.rempty())
+			{
+				// A readback leaves out a target with uploads waiting.
+				if (!ot->Update())
+					return false;
+				g_texture_cache->Read(ot, ot->m_drawn_since_read, true);
+			}
 			if (m_date_chain_rt == ot->GetTexture())
 				m_date_chain_rt = nullptr;
 			g_texture_cache->RemoveTarget(ot);

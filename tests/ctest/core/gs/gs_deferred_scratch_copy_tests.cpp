@@ -10,6 +10,7 @@
 #include "GS/GSLocalMemory.h"
 #include "GS/Renderers/SW/GSVertexSW.h"
 
+#include <algorithm>
 #include <cstring>
 
 using namespace GSHWDrawHarness;
@@ -277,6 +278,12 @@ namespace
 			EXPECT_EQ(t->m_valid.z, 128);
 			EXPECT_EQ(t->m_valid.w, 128) << "the picture outside the copy is lost";
 			EXPECT_TRUE(t->m_drawn_since_read.eq(GSVector4i(0, 0, 128, 128))) << "the picture outside the copy is not read back";
+		}
+
+		/// A readback wrote the pixel of a buffer at SCRATCH_L0_PAGE into local memory.
+		bool WasReadBack(int x, int y, u32 bw) const
+		{
+			return m_gs->m_mem.ReadPixel32(x, y, SCRATCH_L0_PAGE << 5, bw) == READBACK_PIXEL;
 		}
 
 		CountingDevice* m_counting = nullptr;
@@ -680,5 +687,110 @@ namespace
 		EXPECT_EQ(m_gs->m_mem.ReadPixel32(127, 127, SCRATCH_L0_PAGE << 5, 2), READBACK_PIXEL);
 		EXPECT_EQ(m_gs->m_mem.ReadPixel32(63, 63, SCRATCH_L1_PAGE << 5, 1), READBACK_PIXEL);
 		EXPECT_EQ(m_gs->m_mem.ReadPixel32(0, 64, SCRATCH_L1_PAGE << 5, 1), 0u) << "memory after the copy was written";
+	}
+
+	// A run of copies smaller than the target they are drawn into. After sixteen in one frame the target is read back and
+	// goes, and the copies are held back again.
+	TEST_F(GSDeferredScratchCopy, ARunOfSmallCopiesRetiresTheTarget)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 40; copy++)
+		{
+			SCOPED_TRACE(copy);
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+			EXPECT_EQ(m_counting->m_draws, std::min(copy, 16u));
+			EXPECT_EQ(WasReadBack(100, 100, 2), copy > 16) << "the picture outside the copies";
+		}
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
+	}
+
+	// The same with a narrower buffer. The first copy gives the target its own width and leaves the height.
+	TEST_F(GSDeferredScratchCopy, ARunOfSmallCopiesWithANarrowerBufferRetiresTheTarget)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 40; copy++)
+		{
+			SCOPED_TRACE(copy);
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+			EXPECT_EQ(m_counting->m_draws, std::min(copy, 16u));
+			EXPECT_EQ(WasReadBack(32, 100, 1), copy > 16) << "the picture outside the copies";
+		}
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
+	}
+
+	// A picture whose corner is updated once a frame is no scratch slot.
+	TEST_F(GSDeferredScratchCopy, SmallCopiesInManyFramesKeepTheTarget)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 40; copy++)
+		{
+			SCOPED_TRACE(copy);
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+			g_texture_cache->IncAge();
+			EXPECT_EQ(m_counting->m_draws, copy);
+			ExpectWholePictureAtL0();
+		}
+	}
+
+	// Copies of at most one page leave a wider target its width. The third one retires it, and what it does not cover is
+	// read back first.
+	TEST_F(GSDeferredScratchCopy, ARetiredTargetOfAnotherWidthIsReadBack)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 3; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 32, 32, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		EXPECT_EQ(m_counting->m_draws, 2u);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
+		EXPECT_TRUE(WasReadBack(100, 100, 2)) << "the picture outside the copies";
+	}
+
+	// The same with an upload into the target that waits to be drawn. A readback does not take such a target.
+	TEST_F(GSDeferredScratchCopy, ARetiredTargetWithAnUploadWaitingIsReadBack)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		for (u32 copy = 1; copy <= 2; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 32, 32, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+
+		GIFRegBITBLTBUF blit = {};
+		blit.DBP = SCRATCH_L0_PAGE << 5;
+		blit.DBW = 2;
+		blit.DPSM = PSMCT32;
+		m_gs->InvalidateVideoMem(blit, GSVector4i(64, 64, 80, 80));
+		const GSTextureCache::Target* const t = TargetAt(SCRATCH_L0_PAGE, 2);
+		ASSERT_NE(t, nullptr);
+		ASSERT_FALSE(t->m_dirty.empty());
+		m_counting->ResetCounts();
+
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 32, 32, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		EXPECT_EQ(m_counting->m_draws, 0u);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
+		EXPECT_TRUE(WasReadBack(100, 100, 2)) << "the picture outside the copies";
+	}
+
+	// Nothing of a target that the copy covers is wanted, so nothing waits for the GPU.
+	TEST_F(GSDeferredScratchCopy, ATargetTheCopyCoversIsNotReadBack)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 3; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_B_BP, 2, PSMT8, 7, 7);
+		EXPECT_EQ(m_counting->m_draws, 2u);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
+		EXPECT_FALSE(WasReadBack(100, 100, 2));
 	}
 } // namespace

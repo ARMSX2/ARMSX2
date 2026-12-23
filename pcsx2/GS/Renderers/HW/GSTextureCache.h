@@ -409,7 +409,13 @@ public:
 		bool m_rt_alpha_scale = false;
 		bool m_downscaled = false;
 		bool m_from_deferred_scratch = false;
+		/// Plain scratch copies drawn into the target with no other draw between them (GSRendererHW::TryDeferScratchCopy).
 		u8 m_scratch_copy_streak = 0;
+		/// After so many, a copy that covers the target or has another buffer width retires it.
+		static constexpr u8 COPIES_TO_RETIRE = 2;
+		/// After so many, any copy does. They have to come in one frame (IncAge): a picture that has a corner updated once a
+		/// frame is no scratch slot. The target is read back when it goes, so the run is long enough to be worth that wait.
+		static constexpr u8 SMALL_COPIES_TO_RETIRE = 16;
 		u64 m_last_draw = 0;
 
 		bool m_is_frame = false;

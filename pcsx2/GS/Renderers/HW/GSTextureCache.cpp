@@ -7314,6 +7314,7 @@ void GSTextureCache::IncAge()
 		for (auto i = list.begin(); i != list.end();)
 		{
 			Target* t = *i;
+			t->m_scratch_copy_streak = std::min(t->m_scratch_copy_streak, Target::COPIES_TO_RETIRE);
 
 			if (++t->m_age > max_rt_age)
 			{
