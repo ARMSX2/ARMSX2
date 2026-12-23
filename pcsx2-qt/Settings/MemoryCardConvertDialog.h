@@ -26,6 +26,9 @@ public:
 	void onProgressUpdated(int value, int range);
 	void onThreadFinished();
 
+	/// Escape and the window's close button end here too. Does nothing while the card is being converted.
+	void reject() override;
+
 private Q_SLOTS:
 	void ConvertCard();
 	void ConvertCallback();

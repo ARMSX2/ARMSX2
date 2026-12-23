@@ -94,8 +94,19 @@ void MemoryCardConvertDialog::onProgressUpdated(int value, int range)
 	m_ui.progressBar->setValue(value);
 }
 
+void MemoryCardConvertDialog::reject()
+{
+	if (m_thread && m_thread->isRunning())
+		return;
+
+	QDialog::reject();
+}
+
 void MemoryCardConvertDialog::onThreadFinished()
 {
+	// The thread sends this signal just before it ends.
+	m_thread->join();
+
 	if (!m_thread->succeeded())
 	{
 		QMessageBox::critical(this, tr("Convert Memory Card Failed"), tr("Could not convert \"%1\" to \"%2\".").arg(m_selectedCard, m_destCardName));
