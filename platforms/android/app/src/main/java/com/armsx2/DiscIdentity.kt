@@ -19,8 +19,8 @@ import kr.co.iefriends.pcsx2.NativeApp
  * process lifetime; a disc image's identity cannot change without the file changing.
  *
  * While a game is running this answers null for any disc image the VM does not report: the probe
- * goes through the core's one CDVD, which the game holds (see getGameTitle in native-lib.cpp). A
- * null is not memoised, so the same call works again once the game has closed.
+ * goes through the core's one CDVD, which the game holds (see GameList::IdentifyPath). A null is
+ * not memoised, so the same call works again once the game has closed.
  */
 object DiscIdentity {
     data class Id(val serial: String?, val crc: String?)

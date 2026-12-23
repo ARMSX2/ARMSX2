@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -523,6 +524,20 @@ bool GameList::PopulateEntryFromPath(const std::string& path, GameList::Entry* e
 		return GetArcadeListEntry(path, entry);
 	else
 		return GetIsoListEntry(path, entry);
+}
+
+bool GameList::IdentifyPath(const std::string& path, GameList::Entry* entry)
+{
+	// A disc image is read through the one CDVD, which a game reads its own disc through: opening another image there
+	// closes the game's. An ELF is read from its own file, and through the CDVD only when the player gave it a disc.
+	if (VMManager::IsElfFileName(path) && VMManager::GetDiscOverrideFromGameSettings(path).empty())
+		return PopulateEntryFromPath(path, entry);
+
+	if (!cdvdLock(nullptr, VMManager::HasValidVM() ? std::chrono::milliseconds::zero() : CDVD_LOCK_WAIT))
+		return false;
+	ScopedGuard unlock_cdvd = &cdvdUnlock;
+
+	return PopulateEntryFromPath(path, entry);
 }
 
 bool GameList::GetGameListEntryFromCache(const std::string& path, GameList::Entry* entry)

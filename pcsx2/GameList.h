@@ -118,6 +118,11 @@ namespace GameList
 	/// Do *not* call while the system is running, it will mess with CDVD state. Hold the CDVD lock for a disc image.
 	bool PopulateEntryFromPath(const std::string& path, GameList::Entry* entry);
 
+	/// PopulateEntryFromPath() for a caller that does not hold the CDVD lock, which must not be the CPU thread or one that
+	/// draws. Takes the lock for a file that is read through the disc reader. A running game keeps it, so that fails at
+	/// once then. Otherwise waits up to CDVD_LOCK_WAIT for another image that is being read.
+	bool IdentifyPath(const std::string& path, GameList::Entry* entry);
+
 	// Game list access. It's the caller's responsibility to hold the lock while manipulating the entry in any way.
 	std::unique_lock<std::recursive_mutex> GetLock();
 	const Entry* GetEntryByIndex(u32 index);

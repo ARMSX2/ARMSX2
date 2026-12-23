@@ -301,6 +301,9 @@ namespace
 			CDVDsys_ClearFiles();
 			DoCDVDclose();
 			cdvdUnlock();
+#ifdef PCSX2_RECOMPILER_TESTS
+			VMManager::Internal::SetStateForTests(VMState::Shutdown);
+#endif
 			m_playing = false;
 		}
 
@@ -316,6 +319,23 @@ namespace
 			auto lock = GameList::GetLock();
 			const GameList::Entry* entry = GameList::GetEntryForPath(path.c_str());
 			return entry ? *entry : GameList::Entry();
+		}
+
+		// Looks a file up as a menu does, on a thread of its own. The entry is empty when it could not.
+		static std::future<GameList::Entry> Identify(const std::string& path)
+		{
+			return std::async(std::launch::async, [path] {
+				GameList::Entry entry;
+				return GameList::IdentifyPath(path, &entry) ? entry : GameList::Entry();
+			});
+		}
+
+		// The wait for the disc reader is CDVD_LOCK_WAIT, five seconds.
+		static bool IsRefusedAtOnce(const std::string& path)
+		{
+			std::future<GameList::Entry> found = Identify(path);
+			const bool at_once = found.wait_for(2s) == std::future_status::ready;
+			return found.get().path.empty() && at_once;
 		}
 
 		std::string m_root, m_games, m_played, m_other;
@@ -597,6 +617,69 @@ TEST_F(CdvdLock, LookingUpAnUnlistedImageWaitsForTheDiscReader)
 	EXPECT_EQ(serial, "SLUS-99902");
 	EXPECT_NE(crc, 0u);
 }
+
+TEST_F(CdvdLock, IdentifyingAnImageWaitsForAnotherThatIsBeingRead)
+{
+	ASSERT_TRUE(cdvdLock());
+	std::future<GameList::Entry> found = Identify(m_other);
+	EXPECT_EQ(found.wait_for(200ms), std::future_status::timeout);
+
+	cdvdUnlock();
+	const GameList::Entry entry = found.get();
+	EXPECT_EQ(entry.serial, "SLUS-99902");
+	EXPECT_NE(entry.crc, 0u);
+	EXPECT_EQ(entry.title, "Other");
+
+	// It lets go of the lock again.
+	EXPECT_EQ(Identify(m_played).get().serial, "SLUS-99901");
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+TEST_F(CdvdLock, IdentifyingAnImageIsRefusedAtOnceWhileAGameRuns)
+{
+	StartPlaying();
+	for (const VMState state : {VMState::Running, VMState::Paused})
+	{
+		VMManager::Internal::SetStateForTests(state);
+		EXPECT_TRUE(IsRefusedAtOnce(m_other)) << "state " << static_cast<int>(state);
+		EXPECT_TRUE(GameReadsItsDisc());
+	}
+}
+
+TEST_F(CdvdLock, IdentifyingAnImageWaitsForAGameThatIsClosing)
+{
+	StartPlaying();
+	VMManager::Internal::SetStateForTests(VMState::Stopping);
+	std::future<GameList::Entry> found = Identify(m_other);
+	EXPECT_EQ(found.wait_for(200ms), std::future_status::timeout);
+	EXPECT_TRUE(GameReadsItsDisc());
+
+	StopPlaying();
+	EXPECT_EQ(found.get().serial, "SLUS-99902");
+}
+
+TEST_F(CdvdLock, AnElfNeedsTheDiscReaderOnlyForADiscOfItsOwn)
+{
+	const std::string path = Path::Combine(m_games, "Homebrew.elf");
+	const std::vector<u8> elf = MakeElf(0x300000);
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), elf.data(), elf.size()));
+	StartPlaying();
+	VMManager::Internal::SetStateForTests(VMState::Running);
+
+	const u32 crc = Identify(path).get().crc;
+	EXPECT_NE(crc, 0u);
+	EXPECT_TRUE(GameReadsItsDisc());
+
+	// The player pairs it with a disc.
+	const std::string ini = VMManager::GetGameSettingsPath(std::string_view(), crc);
+	ASSERT_TRUE(FileSystem::WriteStringToFile(ini.c_str(), "[EmuCore]\nDiscPath = " + m_other + "\n"));
+	EXPECT_TRUE(IsRefusedAtOnce(path));
+	EXPECT_TRUE(GameReadsItsDisc());
+
+	StopPlaying();
+	EXPECT_EQ(Identify(path).get().serial, "SLUS-99902");
+}
+#endif
 
 TEST_F(CdvdLock, ABootWaitsForAnImageThatIsBeingIdentified)
 {
