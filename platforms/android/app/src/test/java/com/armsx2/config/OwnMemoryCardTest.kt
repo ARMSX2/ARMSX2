@@ -165,6 +165,19 @@ class OwnMemoryCardTest {
         assertNull(ownCardStays(chosen, 1))
     }
 
+    /** [theScreenShowsTheCardTheRunningGameStartedWith]: what the screen says names the card it shows. */
+    @Test
+    fun aRunningGameOnTheSharedCardIsNotToldOfItsOwn() {
+        val running = gameWithSerial(game)
+        MainActivityRuntime.currentGame.value = running
+        MainActivityRuntime.eState.value = EmuState.RUNNING
+        assertTrue("$game.ps2" in ownCardStays(running, 1).orEmpty())
+        MainActivityRuntime.cardSerial = null
+        assertNull(ownCardStays(running, 1))
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        assertTrue("$game.ps2" in ownCardStays(running, 1).orEmpty())
+    }
+
     // ---- deleting a card
 
     @Test

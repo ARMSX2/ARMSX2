@@ -80,10 +80,12 @@ internal fun gamesWithCard(name: String): List<String> {
 private val OWN_CARD = Regex("""([A-Z]{4}-\d{5})\.PS2""")
 
 /** What to say when [game] goes on with its own card in [slot] whatever was chosen for it, else null. */
-internal fun ownCardStays(game: GameInfo, slot: Int): String? =
-    if (slot == 1 && ConfigStore.resolveForGame(game.settingsKey).hasOwnCard(game.serial))
-        I18n.get("memcard.ownCard").format("${game.serial}.ps2")
+internal fun ownCardStays(game: GameInfo, slot: Int): String? {
+    val serial = cardSerial(game)
+    return if (slot == 1 && ConfigStore.resolveForGame(game.settingsKey).hasOwnCard(serial))
+        I18n.get("memcard.ownCard").format("$serial.ps2")
     else null
+}
 
 class MemoryCardViewModel(application: Application) : AndroidViewModel(application) {
     var state = androidx.compose.runtime.mutableStateOf(MemoryCardUiState())
