@@ -485,9 +485,9 @@ private fun BiosPage(state: OnboardingUiState, compact: Boolean, onPick: () -> U
             state.biosInfo == null -> {
                 ChoiceCard(
                     title = str("setup.bios.selectTitle"),
-                    detail = str("setup.step.bios.description"),
+                    detail = str(if (state.arcadeBios) "setup.bios.onlyArcade" else "setup.step.bios.description"),
                     glyph = "◉",
-                    selected = false,
+                    selected = state.arcadeBios,
                     onClick = onPick,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -748,17 +748,18 @@ private fun DriverPackCard(name: String, detail: String) {
 
 @Composable
 private fun ReadyPage(state: OnboardingUiState, compact: Boolean) {
+    val bios = state.biosInfo?.versionString ?: str(if (state.arcadeBios) "bios.arcade.badge" else "setup.status.notSelected")
     SetupPage(str("setup.button.applyFinish"), str(if (state.busy) "setup.copy.working" else "games.scanningRoms")) {
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryCard(str("setup.step.appData.title"), when (state.systemLocation) { StorageLocation.Internal -> str("setup.storageChooser.internalShort"); StorageLocation.SdCard -> str("setup.systemDir.sdCard"); StorageLocation.Custom -> str("setup.storageChooser.customShort") })
-                SummaryCard(str("setup.step.bios.title"), state.biosInfo?.versionString ?: str("setup.status.notSelected"))
+                SummaryCard(str("setup.step.bios.title"), bios)
                 SummaryCard(str("setup.step.rom.title"), state.gameFolders.size.toString())
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SummaryCard(str("setup.step.appData.title"), when (state.systemLocation) { StorageLocation.Internal -> str("setup.storageChooser.internalShort"); StorageLocation.SdCard -> str("setup.systemDir.sdCard"); StorageLocation.Custom -> str("setup.storageChooser.customShort") }, Modifier.weight(1f))
-                SummaryCard(str("setup.step.bios.title"), state.biosInfo?.versionString ?: str("setup.status.notSelected"), Modifier.weight(1f))
+                SummaryCard(str("setup.step.bios.title"), bios, Modifier.weight(1f))
                 SummaryCard(str("setup.step.rom.title"), state.gameFolders.size.toString(), Modifier.weight(1f))
             }
         }

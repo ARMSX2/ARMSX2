@@ -57,7 +57,7 @@ fun BiosManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Bio
     var deleteTarget by remember { mutableStateOf<InstalledBios?>(null) }
     var actionsMenuExpanded by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::import)
+        uri?.let { viewModel.import(it) }
     }
     // Item 7: folder-import — point at a folder of BIOSes; all valid ones are imported and shown
     // in the list below to choose between (refresh parity).
@@ -157,6 +157,7 @@ fun BiosManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Bio
             onDismiss = { deleteTarget = null },
         )
     }
+    BiosClashPrompt(viewModel)
     state.error?.let { error ->
         com.armsx2.ui.common.NotifyOverlay(
             title = str("setup.page.bios.title"),
@@ -165,6 +166,21 @@ fun BiosManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Bio
             idPrefix = "bios.error",
         )
     }
+}
+
+/** Whether a picked companion file replaces the different one that has its name. */
+@Composable
+internal fun BiosClashPrompt(viewModel: BiosManagerViewModel) {
+    val clash = viewModel.state.value.clash ?: return
+    com.armsx2.ui.common.ConfirmOverlay(
+        title = str("memcard.import.clash.title").format(clash.name),
+        message = str("bios.companion.replaceBody"),
+        confirmLabel = str("memcard.import.replace"),
+        destructive = true,
+        idPrefix = "bios-replace",
+        onConfirm = { viewModel.import(clash.uri, replace = true) },
+        onDismiss = viewModel::dismissClash,
+    )
 }
 
 @Composable

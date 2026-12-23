@@ -37,7 +37,11 @@ data class BiosManagerUiState(
     // currently pinned to — null means it inherits the global BIOS.
     val gameKey: String? = null,
     val perGameBios: String? = null,
+    /** A picked companion file whose name a different one has. It replaces that one if the player agrees. */
+    val clash: BiosClash? = null,
 )
+
+data class BiosClash(val uri: Uri, val name: String)
 
 class BiosManagerViewModel(application: Application) : AndroidViewModel(application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -56,9 +60,12 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
         refresh()
     }
 
-    fun refresh() {
+    fun refresh() = refresh(message = null)
+
+    /** Read the list again, with [message] on the screen. */
+    private fun refresh(message: String?) {
         scope.launch {
-            state.value = state.value.copy(busy = true, error = null)
+            state.value = state.value.copy(busy = true, error = message)
             val selectedPath = MainActivityRuntime.bios.value
             val key = gameContextKey?.takeIf { it.isNotBlank() }
                 ?: MainActivityRuntime.currentGame.value?.settingsKey?.takeIf { it.isNotBlank() }
@@ -106,26 +113,33 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
         refresh()
     }
 
-    fun import(uri: Uri) {
+    /** Import one file. A console BIOS becomes the BIOS in use; a companion file goes beside the BIOS it
+     *  belongs to, over a different one of its name only with [replace]. */
+    fun import(uri: Uri, replace: Boolean = false) {
         scope.launch {
-            state.value = state.value.copy(busy = true, error = null)
+            state.value = state.value.copy(busy = true, error = null, clash = null)
             val context = getApplication<Application>()
             withContext(Dispatchers.IO) {
                 runCatching {
-                    BiosImporter.importFile(MainActivityRuntime.internalBiosDir(context), BiosDocument.single(context, uri))
+                    BiosImporter.importFile(MainActivityRuntime.internalBiosDir(context), BiosDocument.single(context, uri), replace)
                 }
+            }.onSuccess {
+                if (it.taken) state.value = state.value.copy(clash = BiosClash(uri, it.file.name))
+                if (it.selectable) select(it.file) else refresh()
+            }.onFailure {
+                state.value = state.value.copy(busy = false, error = it.message ?: "BIOS import failed.")
             }
-                .onSuccess { if (it.selectable) select(it.file) }
-                .onFailure { state.value = state.value.copy(error = it.message ?: "BIOS import failed.") }
-            refresh()
         }
     }
 
+    fun dismissClash() {
+        state.value = state.value.copy(clash = null)
+    }
+
     /**
-     * Item 7: import every valid PS2 BIOS from a chosen folder in one shot (refresh parity — the
-     * old UI let you point at a BIOS folder and pick between them, not import one file at a time).
-     * Non-BIOS files are silently skipped (BiosImporter asks the core about each); the existing
-     * list + "Use selected" UI then lets the user choose between the imported BIOSes.
+     * Import every PS2 BIOS from a chosen folder, with the files that go with each. Non-BIOS files are
+     * skipped without a word (BiosImporter asks the core about each); the list then lets the user
+     * choose between the imported BIOSes.
      */
     fun importFolder(treeUri: Uri) = importFolder(DocumentFile.fromTreeUri(getApplication<Application>(), treeUri))
 
@@ -137,14 +151,7 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
             val found = withContext(Dispatchers.IO) {
                 BiosImporter.importFolder(MainActivityRuntime.internalBiosDir(context), BiosDocument.inFolder(context, source))
             }
-            if (found.imported.isEmpty()) {
-                state.value = state.value.copy(
-                    busy = false,
-                    error = if (found.ps1) "Those are PlayStation 1 BIOS files. $PS1_BIOS_ADVICE" else "No valid PlayStation 2 BIOS found in that folder.",
-                )
-            } else {
-                refresh()
-            }
+            refresh(folderMessage(found))
         }
     }
 

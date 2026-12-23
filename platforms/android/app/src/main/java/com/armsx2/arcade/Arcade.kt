@@ -488,7 +488,7 @@ object Arcade {
     }.getOrDefault(emptyList())
 
     /** Whether the BIOS folder has an arcade board's BIOS for the core to boot (VMManager picks it). */
-    private fun hasArcadeBios(context: Context): Boolean {
+    fun hasArcadeBios(context: Context): Boolean {
         val dir = MainActivityRuntime.internalBiosDir(context)
         fun arcade(file: File) = file.isFile && file.length() in ARCADE_BIOS_SIZES &&
             runCatching { NativeApp.isArcadeBios(file.absolutePath) }.getOrDefault(false)
