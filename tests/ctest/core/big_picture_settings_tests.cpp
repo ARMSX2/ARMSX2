@@ -423,6 +423,16 @@ TEST_F(BigPictureSettings, TheTextureStatusRowStartsFromTheEmulatorsDefault)
 		<< "the first press has to change what the player sees";
 }
 
+// Rows with one ImGui ID share their focus and the pop-up they open.
+TEST_F(BigPictureSettings, EveryAchievementsRowHasItsOwnId)
+{
+	Base().SetBoolValue("Achievements", "Enabled", true); // the rest of the page is greyed out without it
+	std::vector<ImGuiID> rows = Rows(&DrawAchievementsSettingsPage);
+	EXPECT_GT(rows.size(), 10u);
+	std::sort(rows.begin(), rows.end());
+	EXPECT_EQ(std::adjacent_find(rows.begin(), rows.end()), rows.end());
+}
+
 // ------------------------------------------------------------------ the file of a game's own settings
 
 TEST_F(BigPictureSettings, AGamesOldSettingsFileIsTheOneThatIsEdited)
