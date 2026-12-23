@@ -1677,10 +1677,28 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
+        /**
+         * Runs and holds the game for a stop's autosave. [eState] stands still during a stop
+         * (NativeApp.vmSetPaused), so it cannot say whether the game runs: the game is always let
+         * run and then held, which does nothing to one that already is, and nothing here waits for it.
+         */
+        private object StopControl : com.armsx2.bugreport.GameControl {
+            override fun isPaused() = true
+            override fun resume() = NativeApp.resume()
+            override fun pause() = pauseForOverlayOnVmThread()
+            override fun awaitRunning(timeoutMs: Long) = true
+            override fun awaitPaused(timeoutMs: Long) = true
+        }
+
         private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean) {
             println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
             if (doAutosave)
-                NativeApp.saveAutosaveState(autosaveKeep())
+                ExitAutosave.run(
+                    save = { NativeApp.saveAutosaveState(autosaveKeep()) },
+                    memcardBusy = { NativeApp.isMemcardBusy() },
+                    control = StopControl,
+                    mustClose = { vmRestartAfterStop || !NativeApp.hasActiveVM() },
+                )
             NativeApp.shutdown()
             println("@@ANDROID_STOP_JAVA@@ shutdown_return active=${NativeApp.hasActiveVM()} runLoop=$vmRunLoopActive state=${eState.value}")
             if (!vmRunLoopActive && (eState.value == EmuState.STOPPED || !NativeApp.hasActiveVM())) {
