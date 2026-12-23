@@ -139,6 +139,9 @@ protected:
 	__forceinline void DrawEdge(int pixels, int left, int top, const GSVertexSW& scan);
 
 public:
+	/// How many scanlines and edge pixels m_edge holds between two flushes.
+	static constexpr int EDGE_BUFFER_SIZE = 2048;
+
 	GSRasterizer(GSDrawScanline* ds, int id, int threads);
 	~GSRasterizer();
 
