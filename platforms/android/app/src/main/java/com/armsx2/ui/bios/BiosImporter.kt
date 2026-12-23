@@ -13,13 +13,10 @@ import java.io.File
 import java.io.InputStream
 import kr.co.iefriends.pcsx2.NativeApp
 
-private const val PS1_BIOS_ADVICE = "PS1 BIOS files don't work for the PlayStation 2: use a BIOS dumped from a PlayStation 2."
-private const val PS1_BIOS_FOLDER_ERROR = "Those are PlayStation 1 BIOS files. $PS1_BIOS_ADVICE"
-
 /** What the player should know after a folder was imported: that it held nothing of use, which companions came without
  *  a BIOS, or which files were left as they are. Null when there is nothing to say. */
 internal fun folderMessage(found: BiosImporter.Folder): String? {
-    if (found.imported.isEmpty()) return if (found.ps1) PS1_BIOS_FOLDER_ERROR else I18n.get("setup.bios.error.noneFound")
+    if (found.imported.isEmpty()) return I18n.get(if (found.ps1) "setup.bios.error.ps1Folder" else "setup.bios.error.noneFound")
     val kept = found.imported.filter { it.taken }.map { it.file.name }
     return listOfNotNull(
         companionMessage(found.imported),
@@ -113,7 +110,7 @@ object BiosImporter {
     @Synchronized
     fun importFile(directory: File, source: BiosSource, replace: Boolean = false, gameRuns: Boolean = false): Imported {
         if (!isCompanion(source.name)) return importBios(directory, source)
-            ?: error(if (source.isPs1()) "This is a PlayStation 1 BIOS. $PS1_BIOS_ADVICE" else "Not a valid PlayStation 2 BIOS.")
+            ?: error(I18n.get(if (source.isPs1()) "bios.error.ps1" else "bios.error.notPs2"))
         // Its BIOS may still be to come: then it keeps its own name.
         val name = installedBiosNames(directory).firstNotNullOfOrNull { companionName(source.name, it, it) }
             ?: "${safeName(stem(source.name))}.${extension(source.name)}"
