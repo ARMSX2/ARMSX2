@@ -120,9 +120,14 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
             state.value = state.value.copy(busy = true, error = null, clash = null)
             val context = getApplication<Application>()
             withContext(Dispatchers.IO) {
+                // Held until the file is in place, so no game starts on one that is about to be replaced.
+                val stopped = replace && MainActivityRuntime.beginDataRootChange()
                 runCatching {
-                    BiosImporter.importFile(MainActivityRuntime.internalBiosDir(context), BiosDocument.single(context, uri), replace)
-                }
+                    BiosImporter.importFile(
+                        MainActivityRuntime.internalBiosDir(context), BiosDocument.single(context, uri), replace,
+                        gameRuns = replace && !stopped,
+                    )
+                }.also { if (stopped) MainActivityRuntime.endDataRootChange() }
             }.onSuccess {
                 if (it.taken) state.value = state.value.copy(clash = BiosClash(uri, it.file.name))
                 if (it.selectable) select(it.file) else refresh()

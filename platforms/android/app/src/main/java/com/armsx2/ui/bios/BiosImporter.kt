@@ -97,9 +97,9 @@ object BiosImporter {
     class Folder(val imported: List<Imported>, val ps1: Boolean)
 
     /** Import [source], or fail with a message for the player. [replace]: a companion may take the
-     *  place of the file that has its name. */
+     *  place of the file that has its name. [gameRuns]: a game runs, on one of the BIOS files here. */
     @Synchronized
-    fun importFile(directory: File, source: BiosSource, replace: Boolean = false): Imported {
+    fun importFile(directory: File, source: BiosSource, replace: Boolean = false, gameRuns: Boolean = false): Imported {
         if (!isCompanion(source.name)) return importBios(directory, source)
             ?: error(if (source.isPs1()) "This is a PlayStation 1 BIOS. $PS1_BIOS_ADVICE" else "Not a valid PlayStation 2 BIOS.")
         // Its BIOS may still be to come: then it keeps its own name.
