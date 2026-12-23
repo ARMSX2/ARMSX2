@@ -6,6 +6,7 @@ package com.armsx2.ui.touch
 import com.armsx2.EmuState
 import com.armsx2.config.FakeSharedPreferences
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.gameWithSerial
 import java.io.File
 import org.json.JSONObject
 import org.junit.After
@@ -44,8 +45,10 @@ class TouchProfilesTest {
         profiles(profile("Default", wide, tall), profile("Racing", raceWide, raceTall))
     }
 
-    @After fun landscapeAgain() {
+    @After fun landscapeAndNoGame() {
         TouchControls.portrait.value = false
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        MainActivityRuntime.currentGame.value = null
     }
 
     private fun profiles(vararg list: TouchProfile) {
@@ -61,6 +64,24 @@ class TouchProfilesTest {
 
     private fun edit() {
         TouchControls.activeLayout.value = layout(edited)
+    }
+
+    /** The game with [SERIAL] is paused for an edit, with these layouts of its own. */
+    private fun pausedGame(landscape: Float? = null, portrait: Float? = null) {
+        MainActivityRuntime.currentGame.value = gameWithSerial(SERIAL)
+        MainActivityRuntime.eState.value = EmuState.PAUSED
+        val key = "touch.layout.game.$SERIAL"
+        MainActivityRuntime.prefs.edit()
+            .putString(key, landscape?.let { layout(it).toJson().toString() })
+            .putString("$key.portrait", portrait?.let { layout(it).toJson().toString() })
+            .apply()
+        TouchControls.applyForSerial(SERIAL)
+    }
+
+    /** The landscape and the portrait layout [SERIAL] has of its own. */
+    private fun savedForGame() = listOf("", ".portrait").map { orientation ->
+        MainActivityRuntime.prefs.getString("touch.layout.game.$SERIAL$orientation", null)
+            ?.let { cross(TouchLayout.fromJson(JSONObject(it))) }
     }
 
     private fun shown() = cross(TouchControls.activeLayout.value)
@@ -170,6 +191,45 @@ class TouchProfilesTest {
         }
     }
 
+    @Test fun aResetEndsWithThePickOfAnotherProfile() {
+        for (pick in listOf<() -> Unit>({ TouchControls.switchProfile("Racing") }, { TouchControls.deleteProfile("Default") })) {
+            twoProfiles()
+            hold(portrait = false)
+            TouchControls.resetActiveToDefault()
+            pick()
+            edit()
+            TouchControls.saveLiveLayoutToActive()
+            assertEquals(listOf(edited, raceTall), saved("Racing"))
+        }
+    }
+
+    @Test fun aResetEndsWithSaveAs() {
+        hold(portrait = false)
+        TouchControls.resetActiveToDefault()
+        edit()
+        TouchControls.saveAsNewProfile("New")
+        hold(portrait = true)
+        TouchControls.activeLayout.value = layout(0.6f)
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(edited, 0.6f), saved("New"))
+    }
+
+    @Test fun aResetEndsWithThePickOfAProfileInAGame() {
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        TouchControls.resetActiveToDefault()
+        TouchControls.switchProfile("Racing")
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(raceWide, 0.7f), savedForGame())
+    }
+
+    @Test fun aResetOutlivesTheDeletionOfAProfileNotInUse() {
+        hold(portrait = false)
+        TouchControls.resetActiveToDefault()
+        TouchControls.deleteProfile("Racing")
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(defaultWide, defaultTall), saved("Default"))
+    }
+
     @Test fun saveAfterResetSavesTheDefaultForTheOtherOrientation() {
         hold(portrait = false)
         TouchControls.resetActiveToDefault()
@@ -229,5 +289,9 @@ class TouchProfilesTest {
         TouchControls.syncFolder(root.root)
         assertTrue(files().toString(), files().containsAll(listOf("mine.touch.json", "pad.pad.json")))
         assertEquals(listOf("Default", "Racing"), read().map { it.name })
+    }
+
+    private companion object {
+        const val SERIAL = "SLUS-20001"
     }
 }

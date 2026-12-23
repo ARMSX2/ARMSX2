@@ -106,6 +106,8 @@ object TouchControls {
      *  suppressed. Toggled from InGameOverlay's "Edit Touch Controls"
      *  row. */
     val editMode = mutableStateOf(false)
+
+    /** Reset was pressed for the layout on screen: its Save also puts the other orientation back to its default. */
     private var resetBothPending = false
 
     /** Leave layout-edit mode and resume the game. Edit mode is entered from
@@ -926,6 +928,13 @@ object TouchControls {
         activeLayout.value = profile.layoutFor(portrait.value).copy()
     }
 
+    /** Make [profile] the one in use and show it. This ends a reset not saved yet: it was for the layout shown before. */
+    private fun useProfile(profile: TouchProfile) {
+        activeProfileName.value = profile.name
+        showLayoutOf(profile)
+        resetBothPending = false
+    }
+
     private fun load() {
         val raw = MainActivityRuntime.prefs.getString(KEY_PROFILES, null)
         val list = mutableListOf<TouchProfile>()
@@ -1220,7 +1229,7 @@ object TouchControls {
         val newProf = withLiveLayout(base, resetBothPending)
         if (existing >= 0) profiles[existing] = newProf
         else profiles.add(newProf)
-        activeProfileName.value = trimmed
+        useProfile(newProf)
         // Bind the new profile to the game currently running so it only applies
         // to THAT game (otherwise it becomes the globally-active profile and
         // bleeds into every other game's boot). No game running -> global only.
@@ -1233,9 +1242,7 @@ object TouchControls {
     }
 
     fun switchProfile(name: String) {
-        val match = profiles.firstOrNull { it.name == name } ?: return
-        activeProfileName.value = name
-        showLayoutOf(match)
+        useProfile(profiles.firstOrNull { it.name == name } ?: return)
         // When a game is running, remember this profile FOR that game so it
         // auto-applies on the next boot (per-game tier). With no game (library),
         // it's just the global default, persisted via KEY_ACTIVE in persist().
@@ -1252,11 +1259,7 @@ object TouchControls {
         val idx = profiles.indexOfFirst { it.name == name }
         if (idx < 0) return
         profiles.removeAt(idx)
-        if (activeProfileName.value == name) {
-            val fallback = profiles.first()
-            activeProfileName.value = fallback.name
-            showLayoutOf(fallback)
-        }
+        if (activeProfileName.value == name) useProfile(profiles.first())
         // Drop any per-game overrides that pointed at the deleted profile.
         clearGameOverridesFor(name)
         persist()
