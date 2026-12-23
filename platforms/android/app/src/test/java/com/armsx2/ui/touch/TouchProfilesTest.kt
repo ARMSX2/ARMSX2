@@ -32,6 +32,7 @@ class TouchProfilesTest {
     private val raceWide = 0.3f
     private val raceTall = 0.4f
     private val edited = 0.5f
+    private val turnedEdit = 0.8f
     private val defaultWide = cross(TouchLayout.default())
     private val defaultTall = cross(TouchLayout.defaultPortrait())
 
@@ -66,21 +67,21 @@ class TouchProfilesTest {
         TouchControls.activeLayout.value = layout(edited)
     }
 
-    /** The game with [SERIAL] is paused for an edit, with these layouts of its own. */
-    private fun pausedGame(landscape: Float? = null, portrait: Float? = null) {
-        MainActivityRuntime.currentGame.value = gameWithSerial(SERIAL)
+    /** The game with [serial] is paused for an edit, with these layouts of its own. */
+    private fun pausedGame(landscape: Float? = null, portrait: Float? = null, serial: String = SERIAL) {
+        MainActivityRuntime.currentGame.value = gameWithSerial(serial)
         MainActivityRuntime.eState.value = EmuState.PAUSED
-        val key = "touch.layout.game.$SERIAL"
+        val key = "touch.layout.game.$serial"
         MainActivityRuntime.prefs.edit()
             .putString(key, landscape?.let { layout(it).toJson().toString() })
             .putString("$key.portrait", portrait?.let { layout(it).toJson().toString() })
             .apply()
-        TouchControls.applyForSerial(SERIAL)
+        TouchControls.applyForSerial(serial)
     }
 
-    /** The landscape and the portrait layout [SERIAL] has of its own. */
-    private fun savedForGame() = listOf("", ".portrait").map { orientation ->
-        MainActivityRuntime.prefs.getString("touch.layout.game.$SERIAL$orientation", null)
+    /** The landscape and the portrait layout the game with [serial] has of its own. */
+    private fun savedForGame(serial: String = SERIAL) = listOf("", ".portrait").map { orientation ->
+        MainActivityRuntime.prefs.getString("touch.layout.game.$serial$orientation", null)
             ?.let { cross(TouchLayout.fromJson(JSONObject(it))) }
     }
 
@@ -272,6 +273,104 @@ class TouchProfilesTest {
         TouchControls.activeLayout.value = layout(0.6f)
         TouchControls.saveLiveLayoutToActive()
         assertEquals(listOf(edited, 0.6f), saved("New"))
+    }
+
+    @Test fun saveAfterResetAndSaveAsReplacesBothLayoutsOfTheGame() {
+        for ((portrait, expected) in listOf(false to listOf(edited, defaultTall), true to listOf(defaultWide, edited))) {
+            twoProfiles()
+            TouchControls.portrait.value = portrait
+            pausedGame(landscape = 0.6f, portrait = 0.7f)
+            TouchControls.resetActiveToDefault()
+            edit()
+            TouchControls.saveAsNewProfile("New")
+            assertEquals(expected, saved("New"))
+            assertEquals(listOf(0.6f, 0.7f), savedForGame())
+            TouchControls.saveLiveLayoutToActive()
+            assertEquals(expected, savedForGame())
+        }
+    }
+
+    @Test fun saveAfterSaveAsInAGameKeepsItsLayoutForTheOtherOrientation() {
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        edit()
+        TouchControls.saveAsNewProfile("New")
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(edited, 0.7f), savedForGame())
+    }
+
+    /** In a game with these layouts of its own: Reset, an edit in landscape, Save As "New", and then the screen is
+     *  turned and portrait edited too. */
+    private fun resetSavedAsNewThenTurned(landscape: Float?, portrait: Float?) {
+        twoProfiles()
+        TouchControls.portrait.value = false
+        pausedGame(landscape, portrait)
+        TouchControls.resetActiveToDefault()
+        edit()
+        TouchControls.saveAsNewProfile("New")
+        TouchControls.portrait.value = true
+        TouchControls.applyForSerial(SERIAL)
+        TouchControls.activeLayout.value = layout(turnedEdit)
+    }
+
+    @Test fun saveAsAgainAfterATurnKeepsWhatTheFirstOneSaved() {
+        for (own in listOf(0.6f to 0.7f, null to null)) {
+            resetSavedAsNewThenTurned(own.first, own.second)
+            TouchControls.saveAsNewProfile("New")
+            assertEquals(listOf(edited, turnedEdit), saved("New"))
+            TouchControls.saveLiveLayoutToActive()
+            assertEquals(listOf(edited, turnedEdit), savedForGame())
+        }
+    }
+
+    @Test fun saveAfterSaveAsAndATurnGivesTheGameWhatSaveAsSaved() {
+        for (own in listOf(0.6f to 0.7f, null to null)) {
+            resetSavedAsNewThenTurned(own.first, own.second)
+            TouchControls.saveLiveLayoutToActive()
+            assertEquals(listOf(edited, turnedEdit), savedForGame())
+            assertEquals(listOf(edited, defaultTall), saved("New"))
+        }
+    }
+
+    @Test fun saveAsUnderAnotherNameAfterATurnTakesWhatTheFirstOneSaved() {
+        resetSavedAsNewThenTurned(0.6f, 0.7f)
+        TouchControls.saveAsNewProfile("Other")
+        assertEquals(listOf(edited, turnedEdit), saved("Other"))
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(edited, turnedEdit), savedForGame())
+    }
+
+    @Test fun saveAsOverAnotherProfileAfterATurnKeepsItsOtherOrientation() {
+        resetSavedAsNewThenTurned(0.6f, 0.7f)
+        TouchControls.saveAsNewProfile("Racing")
+        assertEquals(listOf(raceWide, turnedEdit), saved("Racing"))
+        assertEquals(listOf(edited, defaultTall), saved("New"))
+    }
+
+    @Test fun aSecondResetAfterSaveAsIsForBothOrientationsAgain() {
+        resetSavedAsNewThenTurned(0.6f, 0.7f)
+        TouchControls.resetActiveToDefault()
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(defaultWide, defaultTall), savedForGame())
+    }
+
+    @Test fun aResetSavedAsAProfileEndsWithDiscardAndWithThePickOfAnother() {
+        for (end in listOf<() -> Unit>(TouchControls::discardEdits, { TouchControls.switchProfile("Racing") })) {
+            resetSavedAsNewThenTurned(0.6f, 0.7f)
+            end()
+            edit()
+            TouchControls.saveLiveLayoutToActive()
+            assertEquals(listOf(0.6f, edited), savedForGame())
+        }
+    }
+
+    @Test fun aResetSavedAsAProfileIsNotForTheNextGame() {
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        TouchControls.resetActiveToDefault()
+        TouchControls.saveAsNewProfile("New")
+        pausedGame(landscape = 0.6f, portrait = 0.7f, serial = "SLUS-20002")
+        edit()
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(edited, 0.7f), savedForGame("SLUS-20002"))
     }
 
     @Test fun aResetEndsWithThePickOfAProfileInAGame() {
