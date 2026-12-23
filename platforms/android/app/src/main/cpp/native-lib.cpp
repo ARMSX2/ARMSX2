@@ -16,6 +16,7 @@
 #include "pcsx2/IopThread/IopThreadVm.h"
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #include "pcsx2/VMManager.h"
+#include "pcsx2/Autosave.h"
 #include "pcsx2/DebugTools/PineSession.h"
 #include "pcsx2/DebugTools/PineMachine.h"
 #include "pcsx2/AutoTune/AutoTuneApplier.h" // per-game auto-tune record: read, reset, write back
@@ -5300,75 +5301,13 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getBundledPnachFiles(JNIEnv *env, jclass, j
 //
 // That file is always the NEWEST autosave. Up to five are kept ("Autosaves to keep"), so an autosave
 // written just before a death is not the only one: each new autosave moves the older ones a place
-// back, as `{serial} (CRC).autosave.N.p2s`, N = 2 to 5, oldest last.
-
-static constexpr int kAutosaveKeepMax = 5;
+// back, as `{serial} (CRC).autosave.N.p2s`, N = 2 to 5, oldest last (pcsx2/Autosave.h).
 
 // The running game's newest autosave file, "" when save states have no name.
 static std::string NewestAutosaveFileName()
 {
     return VMManager::GetSaveStateFileName(VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC(),
         VMManager::SAVESTATE_SLOT_AUTOSAVE);
-}
-
-// The [n]th newest autosave beside [newest]: 1 is the newest itself, 2 the one before it, and so on.
-static std::string AutosaveFileName(const std::string& newest, int n)
-{
-    if (n <= 1 || !newest.ends_with(".p2s"))
-        return newest;
-    return fmt::format("{}.{}.p2s", std::string_view(newest).substr(0, newest.size() - 4), n);
-}
-
-// Makes room for a new autosave: every autosave moves a place older, so that [keep] remain once it
-// is written. The oldest is only set aside, as .drop, until then: FinishAutosaveRotation deletes it
-// after a save, or puts everything back after a failed one, so a failed autosave loses nothing.
-// Autosaves past [keep] (the setting lowered since) are deleted. True when anything moved.
-static bool RotateAutosaves(const std::string& newest, int keep)
-{
-    for (int n = keep + 1; n <= kAutosaveKeepMax; n++)
-    {
-        const std::string extra = AutosaveFileName(newest, n);
-        if (FileSystem::FileExists(extra.c_str()))
-            FileSystem::DeleteFilePath(extra.c_str());
-    }
-    if (keep <= 1 || !FileSystem::FileExists(newest.c_str()))
-        return false;
-    const std::string oldest = AutosaveFileName(newest, keep);
-    const std::string drop = oldest + ".drop";
-    if (FileSystem::FileExists(drop.c_str()))
-        FileSystem::DeleteFilePath(drop.c_str());
-    if (FileSystem::FileExists(oldest.c_str()))
-        FileSystem::RenamePath(oldest.c_str(), drop.c_str());
-    for (int n = keep - 1; n >= 2; n--)
-    {
-        const std::string from = AutosaveFileName(newest, n);
-        if (FileSystem::FileExists(from.c_str()))
-            FileSystem::RenamePath(from.c_str(), AutosaveFileName(newest, n + 1).c_str());
-    }
-    return FileSystem::RenamePath(newest.c_str(), AutosaveFileName(newest, 2).c_str());
-}
-
-static void FinishAutosaveRotation(const std::string& newest, int keep, bool saved)
-{
-    const std::string drop = AutosaveFileName(newest, keep) + ".drop";
-    if (saved)
-    {
-        if (FileSystem::FileExists(drop.c_str()))
-            FileSystem::DeleteFilePath(drop.c_str());
-        return;
-    }
-    // The save failed: everything back where it was, over whatever half-written file it left.
-    const std::string second = AutosaveFileName(newest, 2);
-    if (FileSystem::FileExists(second.c_str()))
-        FileSystem::RenamePath(second.c_str(), newest.c_str());
-    for (int n = 3; n <= keep; n++)
-    {
-        const std::string from = AutosaveFileName(newest, n);
-        if (FileSystem::FileExists(from.c_str()))
-            FileSystem::RenamePath(from.c_str(), AutosaveFileName(newest, n - 1).c_str());
-    }
-    if (FileSystem::FileExists(drop.c_str()))
-        FileSystem::RenamePath(drop.c_str(), AutosaveFileName(newest, keep).c_str());
 }
 
 extern "C"
@@ -5378,8 +5317,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz
         return false;
     if (!SaveStatesHaveName())
         return false;
-    // The core refuses a save while the game writes its memory card (VMManager rechecks); refused
-    // here first, so the older autosaves are not moved for a save that cannot happen.
+    // The core refuses a save while the game writes its memory card (Autosave rechecks); refused
+    // here first, so the game is not held for a save that cannot happen.
     if (MemcardBusy::IsBusy()) {
         Console.Error("saveAutosaveState: the memory card is busy, refusing to save");
         return false;
@@ -5389,29 +5328,15 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz
         Console.Error("saveAutosaveState: CPU thread failed to park, refusing to save");
         return false;
     }
-    const std::string newest = NewestAutosaveFileName();
-    if (newest.empty())
-        return false;
-    const int keep = std::clamp<int>(p_keep, 1, kAutosaveKeepMax);
-    const bool rotated = RotateAutosaves(newest, keep);
     // Marshalled for the same reason as saveStateToSlot: the park stops the EE, but the freeze
     // pushes to the single-producer MTGS ring, whose write position is owned by the CPU thread.
-    std::string save_error;
-    Host::RunOnCPUThread([&save_error]() {
-        // The VM can end while this waits in the queue (CloseCPUThreadQueue runs it then).
-        if (!VMManager::HasValidVM()) {
-            save_error = "VM shut down";
-            return;
-        }
-        VMManager::SaveStateToSlot(VMManager::SAVESTATE_SLOT_AUTOSAVE, /*zip_on_thread=*/false,
-            [&save_error](const std::string& error) { save_error = error; });
-    }, /*block=*/true);
-    if (!save_error.empty())
-        Console.Error("saveAutosaveState: %s", save_error.c_str());
-    const bool saved = save_error.empty() && FileSystem::FileExists(newest.c_str());
-    if (rotated)
-        FinishAutosaveRotation(newest, keep, saved);
-    return saved;
+    // The VM can end while this waits in the queue (CloseCPUThreadQueue runs it then), which is NoGame.
+    Autosave::SaveResult result = Autosave::SaveResult::NoGame;
+    std::string error;
+    Host::RunOnCPUThread([&result, &error, p_keep]() { result = Autosave::SaveNow(p_keep, &error); }, /*block=*/true);
+    if (result != Autosave::SaveResult::Saved)
+        Console.Error("saveAutosaveState: result=%d %s", static_cast<int>(result), error.c_str());
+    return result == Autosave::SaveResult::Saved;
 }
 
 extern "C"
@@ -5529,9 +5454,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getAutosaveImage(JNIEnv *env, jclass clazz)
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_getAutosavePathAt(JNIEnv *env, jclass clazz, jint p_n) {
-    if (p_n < 1 || p_n > kAutosaveKeepMax)
+    if (p_n < 1 || p_n > Autosave::KEEP_MAX)
         return nullptr;
-    const std::string filename = AutosaveFileName(NewestAutosaveFileName(), p_n);
+    const std::string filename = Autosave::FileNameAt(NewestAutosaveFileName(), p_n);
     if (filename.empty() || !FileSystem::FileExists(filename.c_str()))
         return nullptr;
     return env->NewStringUTF(filename.c_str());
@@ -5540,18 +5465,18 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getAutosavePathAt(JNIEnv *env, jclass clazz
 extern "C"
 JNIEXPORT jbyteArray JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_getAutosaveImageAt(JNIEnv *env, jclass clazz, jint p_n) {
-    if (p_n < 1 || p_n > kAutosaveKeepMax)
+    if (p_n < 1 || p_n > Autosave::KEEP_MAX)
         return nullptr;
-    return SaveStateScreenshotPng(env, AutosaveFileName(NewestAutosaveFileName(), p_n));
+    return SaveStateScreenshotPng(env, Autosave::FileNameAt(NewestAutosaveFileName(), p_n));
 }
 
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_loadAutosaveStateAt(JNIEnv *env, jclass clazz, jint p_n) {
     SetStateLoadError({});
-    if (!VMManager::HasValidVM() || !SaveStatesHaveName() || p_n < 1 || p_n > kAutosaveKeepMax)
+    if (!VMManager::HasValidVM() || !SaveStatesHaveName() || p_n < 1 || p_n > Autosave::KEEP_MAX)
         return false;
-    const std::string filename = AutosaveFileName(NewestAutosaveFileName(), p_n);
+    const std::string filename = Autosave::FileNameAt(NewestAutosaveFileName(), p_n);
     if (filename.empty() || !FileSystem::FileExists(filename.c_str()))
         return false;
     const ScopedVMPause pause_guard;
