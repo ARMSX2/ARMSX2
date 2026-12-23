@@ -19,7 +19,8 @@
 //   {serial} ({CRC}).autosave.p2s          the newest (VMManager::SAVESTATE_SLOT_AUTOSAVE, -2)
 //   {serial} ({CRC}).autosave.N.p2s        older ones, N = 2..KEEP_MAX
 //   {serial} ({CRC}).autosave.p2s.new      transient: a new one while it is being written. libzip builds
-//                                          it in a further file, "<that name>.xxxxxx.part".
+//                                          it in a further file, "<that name>.xxxxxx.part". After a crash
+//                                          it is put in place as the newest if it is complete.
 //   {serial} ({CRC}).autosave.N.p2s.drop   transient: the oldest, set aside while the others move, so a
 //                                          move that fails loses nothing. After a crash it is put back if
 //                                          its slot is empty, else deleted by the next save.
@@ -119,8 +120,8 @@ namespace Autosave
 		NoGame,
 		/// The game wrote to the memory card in the last few seconds. Nothing was changed; try again.
 		CardBusy,
-		/// The state was written, but a file could not be moved. The previous autosaves are back where
-		/// they were and the new one is deleted.
+		/// A file could not be moved. The previous autosaves are where they were, and the new one is
+		/// deleted, or was not written if the file is a complete one that a crash left.
 		RotationFailed,
 		/// The state could not be written. Nothing was changed.
 		SaveFailed,
@@ -128,8 +129,9 @@ namespace Autosave
 
 	/// Writes one autosave and then rotates it into place. `save` writes the state to the path it is
 	/// given and returns false, with a reason, if it could not. The result is Saved only if `save`
-	/// returned true and the file exists afterwards. This is the whole of SaveNow() apart from reading
-	/// the VM, kept separate so the failure paths can be tested without one.
+	/// returned true and the file exists afterwards. What a crash left is put in place first, as List()
+	/// does. This is the whole of SaveNow() apart from reading the VM, kept separate so the failure
+	/// paths can be tested without one.
 	SaveResult RotatedSave(const std::string& newest, int keep,
 		const std::function<bool(const std::string& path, std::string* error)>& save, std::string* error = nullptr,
 		Catalog::FileOps& ops = Catalog::GetRealFileOps());
@@ -180,9 +182,10 @@ namespace Autosave
 	};
 
 	/// The autosaves that exist beside `newest` (see FileNameAt), newest first. This is rotation
-	/// order, not sorted by time stamp: the file at index 1 is the newest autosave. A ".drop" file
-	/// whose slot is empty (left by a crash) is first renamed back to the slot, unless this process is
-	/// moving autosaves; it deletes nothing.
+	/// order, not sorted by time stamp: the file at index 1 is the newest autosave. What a crash left is
+	/// put in place first, unless this process is writing an autosave: a ".drop" file whose slot is empty,
+	/// and a complete ".new" file, for which the others move one place older. There can be one more than the
+	/// keep count then, until the next save. It deletes nothing.
 	std::vector<Entry> List(const std::string& newest);
 
 	/// The autosaves of any game, for the game list.

@@ -1304,6 +1304,26 @@ bool SaveState_ReadScreenshot(const std::string& filename, u32* out_width, u32* 
 	return SaveState_ReadScreenshot(zf.get(), out_width, out_height, out_pixels);
 }
 
+bool SaveState_IsIntact(const std::string& filename)
+{
+	auto zf = zip_open_managed(filename.c_str(), ZIP_RDONLY, nullptr);
+	if (!zf || zip_name_locate(zf.get(), EntryFilename_StateVersion, 0) < 0)
+		return false;
+
+	std::vector<u8> buffer(256 * 1024);
+	for (zip_int64_t index = 0; index < zip_get_num_entries(zf.get(), 0); index++)
+	{
+		auto zff = zip_fopen_index_managed(zf.get(), index, 0);
+		zip_int64_t bytes = -1;
+		while (zff && (bytes = zip_fread(zff.get(), buffer.data(), buffer.size())) > 0)
+			;
+		// The checksum is compared at the end of the entry, by the read that finds nothing more.
+		if (bytes != 0)
+			return false;
+	}
+	return true;
+}
+
 static bool CheckVersion(const std::string& filename, zip_t* zf, u32* out_savever, Error* error)
 {
 	u32 savever;

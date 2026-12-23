@@ -15,6 +15,7 @@
 #include "common/Console.h"
 #include "common/FileSystem.h"
 #include "common/Path.h"
+#include "common/ScopedGuard.h"
 
 #include "IconsFontAwesome.h"
 #include "fmt/format.h"
@@ -36,9 +37,9 @@ namespace Autosave
 
 	namespace
 	{
-		// While a rotation is open its files are mid-move, and a .drop with an empty slot is how that
-		// looks, not a crash. Begin() holds the mutex while it moves files, and List() recovers
-		// only when no rotation is open, so neither sees the other half way.
+		// While an autosave is written or a rotation is open, a complete .new and a .drop with an empty
+		// slot are how that looks, not a crash. Begin() holds the mutex while it moves files, and List()
+		// recovers only when none is open, so neither sees the other half way.
 		std::mutex s_rotation_mutex;
 		int s_open_rotations = 0; // guarded by s_rotation_mutex
 
@@ -66,6 +67,32 @@ namespace Autosave
 					ops.Remove(drop);
 				}
 			}
+		}
+
+		// Puts a ".new" in place that is a complete state: the run ended before it got there. The autosaves up to
+		// the first empty slot move one place older, and with no slot empty the oldest becomes a .drop. This can be
+		// cut short after any step too: each file then has a name from which the next call goes on.
+		// Returns false if a complete one is still at ".new".
+		bool PlaceFinished(const std::string& newest, Catalog::FileOps& ops)
+		{
+			const std::string written = newest + ".new";
+			if (FileNameAt(newest, 2) == newest || !ops.Exists(written) || !SaveState_IsIntact(written))
+				return true;
+
+			int empty = 1;
+			while (empty <= KEEP_MAX && ops.Exists(FileNameAt(newest, empty)))
+				empty++;
+			for (int n = empty; n > 1; n--)
+			{
+				if (!ops.Rename(FileNameAt(newest, n - 1), n > KEEP_MAX ? FileNameAt(newest, KEEP_MAX) + ".drop" : FileNameAt(newest, n)))
+					return false;
+			}
+			if (ops.Rename(written, newest))
+				return true;
+
+			if (empty > 1)
+				ops.Rename(FileNameAt(newest, 2), newest);
+			return false;
 		}
 
 		// Deletes what libzip was building when an earlier run ended during an autosave.
@@ -221,7 +248,18 @@ namespace Autosave
 		{
 			std::lock_guard lock(s_rotation_mutex);
 			RecoverSetAside(newest, ops, true);
+			if (!PlaceFinished(newest, ops))
+			{
+				if (error)
+					*error = "The older autosaves could not be moved to make room.";
+				return SaveResult::RotationFailed;
+			}
+			s_open_rotations++;
 		}
+		const ScopedGuard closed([]() {
+			std::lock_guard lock(s_rotation_mutex);
+			s_open_rotations--;
+		});
 		DeleteUnfinished(newest, ops);
 
 		// The program can be ended while this is written, so until it is complete the others stay.
@@ -403,7 +441,10 @@ namespace Autosave
 		{
 			std::lock_guard lock(s_rotation_mutex);
 			if (s_open_rotations == 0)
+			{
 				RecoverSetAside(newest, Catalog::GetRealFileOps(), false);
+				PlaceFinished(newest, Catalog::GetRealFileOps());
+			}
 		}
 
 		for (int n = 1; n <= KEEP_MAX; n++)

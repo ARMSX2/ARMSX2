@@ -60,6 +60,9 @@ extern bool SaveState_ZipToDisk(
 	std::unique_ptr<ArchiveEntryList> srclist, std::unique_ptr<SaveStateScreenshotData> screenshot,
 	const char* filename, Error* error);
 extern bool SaveState_ReadScreenshot(const std::string& filename, u32* out_width, u32* out_height, std::vector<u32>* out_pixels);
+/// Whether a file is a save state with nothing missing or damaged. Reads all of it, and does not say whether this version
+/// can load it. Any thread.
+extern bool SaveState_IsIntact(const std::string& filename);
 extern bool SaveState_UnzipFromDisk(const std::string& filename, Error* error);
 // libretro in-memory state (retro_serialize/retro_unserialize)
 extern bool SaveState_ZipToBuffer(std::unique_ptr<ArchiveEntryList> srclist,

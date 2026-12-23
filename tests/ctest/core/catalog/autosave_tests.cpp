@@ -14,7 +14,9 @@
 #include "common/SettingsWrapper.h"
 
 #include <gtest/gtest.h>
+#include <zip.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -76,6 +78,70 @@ namespace
 		int m_renames = 0;
 	};
 
+	// The real file system until `steps` files were renamed or deleted. After that nothing changes any more, as
+	// when the program is ended there.
+	class EndedOps final : public Catalog::FileOps
+	{
+	public:
+		explicit EndedOps(int steps)
+			: m_steps(steps)
+		{
+		}
+
+		bool Exists(const std::string& path) override { return m_real.Exists(path); }
+		bool Remove(const std::string& path) override { return Step() && m_real.Remove(path); }
+		bool Rename(const std::string& from, const std::string& to) override { return Step() && m_real.Rename(from, to); }
+
+		bool Ended() const { return m_steps < 0; }
+
+	private:
+		bool Step() { return --m_steps >= 0; }
+
+		Catalog::RealFileOps m_real;
+		int m_steps;
+	};
+
+	// Writes a file that is a complete save state, as far as that can be told without a VM.
+	void WriteState(const std::string& path, const std::string& content)
+	{
+		int zip_error = 0;
+		zip_t* const zip = zip_open(path.c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_error);
+		ASSERT_TRUE(zip);
+		for (const char* name : {"PCSX2 Savestate Version.id", "eeMemory.bin"})
+		{
+			const zip_int64_t index = zip_file_add(zip, name, zip_source_buffer(zip, content.data(), content.size(), 0), 0);
+			ASSERT_GE(index, 0);
+			ASSERT_EQ(zip_set_file_compression(zip, index, ZIP_CM_STORE, 0), 0);
+		}
+		ASSERT_EQ(zip_close(zip), 0);
+	}
+
+	// The content of a file made by WriteState(), or of any other as it is.
+	std::string ReadState(const std::string& path)
+	{
+		int zip_error = 0;
+		zip_t* const zip = zip_open(path.c_str(), ZIP_RDONLY, &zip_error);
+		if (!zip)
+			return Read(path);
+		std::string content(10000, '\0');
+		zip_file_t* const file = zip_fopen(zip, "eeMemory.bin", 0);
+		content.resize(file ? std::max<zip_int64_t>(zip_fread(file, content.data(), content.size()), 0) : 0);
+		if (file)
+			zip_fclose(file);
+		zip_discard(zip);
+		return content;
+	}
+
+	// What the autosaves hold, in the order they are listed.
+	using Contents = std::vector<std::string>;
+	Contents Listed(const std::string& newest)
+	{
+		Contents contents;
+		for (const Autosave::Entry& entry : Autosave::List(newest))
+			contents.push_back(ReadState(entry.path));
+		return contents;
+	}
+
 	struct Fixture
 	{
 		ScopedTempDir dir;
@@ -83,6 +149,7 @@ namespace
 
 		std::string At(int n) const { return Autosave::FileNameAt(newest, n); }
 		std::string Drop(int n) const { return At(n) + ".drop"; }
+		std::string New() const { return newest + ".new"; }
 		bool Has(const std::string& path) const { return fs::exists(path); }
 
 		// Autosaves 1..count, with content "gen<n>".
@@ -784,15 +851,186 @@ TEST(AutosaveList, AFolderIsRecoveredForEveryGameInIt)
 	const std::string one = dir.File("SLUS-12345 (ABCD1234).autosave.p2s");
 	const std::string other = dir.File("SLES-54321 (1234ABCD).autosave.p2s");
 	const std::string slot = dir.File("SLUS-12345 (ABCD1234).01.p2s.backup");
-	Write(one + ".drop", "one");
+	WriteState(one + ".new", "one");
 	Write(Autosave::FileNameAt(other, 3) + ".drop", "other");
 	Write(slot, "a numbered slot's");
 
 	Autosave::RecoverFolder(dir.Dir());
-	EXPECT_EQ(Read(one), "one");
+	EXPECT_EQ(ReadState(one), "one");
 	EXPECT_EQ(Read(Autosave::FileNameAt(other, 3)), "other");
 	EXPECT_EQ(Read(slot), "a numbered slot's");
 	EXPECT_EQ(Snapshot(dir.Dir()).size(), 3u);
+}
+
+// The program was ended after the older ones had moved and before the new one did.
+TEST(AutosaveList, ANewAutosaveWhosePlaceIsEmptyIsPutThere)
+{
+	Fixture f;
+	WriteState(f.New(), "new");
+	Write(f.At(2), "gen1");
+	Write(f.At(3), "gen2");
+	Write(f.Drop(3), "gen3");
+
+	EXPECT_EQ(Listed(f.newest), (Contents{"new", "gen1", "gen2"}));
+	EXPECT_TRUE(f.Has(f.newest));
+	EXPECT_FALSE(f.Has(f.New()));
+	EXPECT_TRUE(f.Has(f.Drop(3))); // a listing never deletes
+}
+
+// The program was ended before the older ones had all made room.
+TEST(AutosaveList, ANewAutosaveComesBeforeTheOnesStillInPlace)
+{
+	Fixture f;
+	WriteState(f.New(), "new");
+	f.Populate(3);
+	EXPECT_EQ(Listed(f.newest), (Contents{"new", "gen1", "gen2", "gen3"}));
+
+	Fixture gap; // 3 is the one that was at 2
+	WriteState(gap.New(), "new");
+	gap.Populate(1);
+	Write(gap.At(3), "gen2");
+	Write(gap.Drop(3), "gen3");
+	EXPECT_EQ(Listed(gap.newest), (Contents{"new", "gen1", "gen2"}));
+
+	Fixture one; // keep 1
+	WriteState(one.New(), "new");
+	Write(one.Drop(1), "gen1");
+	EXPECT_EQ(Listed(one.newest), (Contents{"new", "gen1"}));
+
+	Fixture full;
+	WriteState(full.New(), "new");
+	full.Populate(5);
+	EXPECT_EQ(Listed(full.newest), (Contents{"new", "gen1", "gen2", "gen3", "gen4"}));
+	EXPECT_EQ(Read(full.Drop(5)), "gen5"); // until the next save
+}
+
+// A power cut can leave the name and not all of what was written. That file is no state, and stays as it is.
+TEST(AutosaveList, ANewAutosaveThatIsNotCompleteIsNotOne)
+{
+	Fixture f;
+	WriteState(f.New(), std::string(5000, 'x') + "end");
+	const std::string state = Read(f.New());
+	std::string damaged = state;
+	const size_t end = state.rfind("xend");
+	ASSERT_NE(end, std::string::npos);
+	damaged[end] = 'y';
+	f.Populate(2);
+
+	for (const std::string& content : {std::string(), state.substr(0, state.size() / 2), state.substr(0, state.size() - 1), damaged})
+	{
+		Write(f.New(), content);
+		EXPECT_EQ(Listed(f.newest), (Contents{"gen1", "gen2"})) << content.size();
+		EXPECT_EQ(Read(f.New()), content);
+	}
+	Write(f.New(), state);
+	EXPECT_EQ(Listed(f.newest).size(), 3u);
+}
+
+// Once the new autosave is complete, the program can be ended at any step, and once more at any step of putting it in
+// place. The new one is always the newest after that, and only one that was due to go is gone.
+TEST(AutosaveList, EndedAtAnyStepTheNewAutosaveIsTheNewest)
+{
+	for (const int keep : {1, 2, 3, 4, 5})
+	{
+		bool ended = true;
+		for (int steps = 0; ended; steps++)
+		{
+			bool ended_again = true;
+			for (int more_steps = 0; ended_again; more_steps++)
+			{
+				Fixture f;
+				f.Populate(keep);
+				EndedOps ops(steps);
+				Autosave::RotatedSave(
+					f.newest, keep,
+					[](const std::string& path, std::string*) {
+						WriteState(path, "new");
+						return true;
+					},
+					nullptr, ops);
+				ended = ops.Ended();
+
+				// The next run ends too, after it tidied up and before it wrote anything.
+				EndedOps again(more_steps);
+				Autosave::RotatedSave(
+					f.newest, keep, [](const std::string&, std::string*) { return false; }, nullptr, again);
+				ended_again = again.Ended();
+
+				Contents expected{"new"};
+				for (int n = 1; n < keep; n++)
+					expected.push_back("gen" + std::to_string(n));
+				Contents listed = Listed(f.newest);
+				ASSERT_GE(listed.size(), expected.size()) << "keep " << keep << " ended after " << steps << " and " << more_steps;
+				listed.resize(expected.size());
+				EXPECT_EQ(listed, expected) << "keep " << keep << " ended after " << steps << " and " << more_steps;
+			}
+		}
+	}
+}
+
+TEST(AutosaveSave, ANewAutosaveLeftByARunThatEndedIsNotWrittenOver)
+{
+	Fixture f;
+	WriteState(f.New(), "left");
+	f.Populate(2);
+	EXPECT_EQ(Autosave::RotatedSave(f.newest, 2, [](const std::string&, std::string*) { return false; }),
+		Autosave::SaveResult::SaveFailed);
+	EXPECT_EQ(Listed(f.newest), (Contents{"left", "gen1", "gen2"}));
+
+	Fixture g;
+	WriteState(g.New(), "left");
+	g.Populate(2);
+	EXPECT_EQ(Autosave::RotatedSave(g.newest, 3,
+				  [](const std::string& path, std::string*) {
+					  WriteState(path, "new");
+					  return true;
+				  }),
+		Autosave::SaveResult::Saved);
+	EXPECT_EQ(Listed(g.newest), (Contents{"new", "left", "gen1"}));
+	EXPECT_EQ(Snapshot(g.dir.Dir()).size(), 3u);
+}
+
+// Then nothing is written either, which would be over the one that is complete.
+TEST(AutosaveSave, ANewAutosaveThatCannotBePutInPlaceIsKept)
+{
+	for (int fail_at = 1; fail_at <= 3; fail_at++) // 2->3, newest->2, the new one->newest
+	{
+		Fixture f;
+		WriteState(f.New(), "left");
+		f.Populate(2);
+		FailingOps ops(fail_at);
+		std::string error;
+		EXPECT_EQ(Autosave::RotatedSave(
+					  f.newest, 3, [](const std::string&, std::string*) { return false; }, &error, ops),
+			Autosave::SaveResult::RotationFailed)
+			<< fail_at;
+		EXPECT_FALSE(error.empty()) << fail_at;
+		EXPECT_EQ(Read(f.newest), "gen1") << fail_at;
+		EXPECT_EQ(ReadState(f.New()), "left") << fail_at;
+		EXPECT_EQ(Listed(f.newest), (Contents{"left", "gen1", "gen2"})) << fail_at;
+	}
+}
+
+// Complete and not yet in place is also how the new one looks for a moment in every save.
+TEST(AutosaveSave, AListingLeavesTheNewAutosaveToTheSaveThatWritesIt)
+{
+	Fixture f;
+	f.Populate(2);
+	Contents during;
+	EXPECT_EQ(Autosave::RotatedSave(f.newest, 3,
+				  [&](const std::string& path, std::string*) {
+					  WriteState(path, "new");
+					  during = Listed(f.newest);
+					  return true;
+				  }),
+		Autosave::SaveResult::Saved);
+	EXPECT_EQ(during, (Contents{"gen1", "gen2"}));
+	EXPECT_EQ(Listed(f.newest), (Contents{"new", "gen1", "gen2"}));
+
+	// Once the save is over, also one that failed, a listing puts back what it finds.
+	Autosave::RotatedSave(f.newest, 3, [](const std::string&, std::string*) { return false; });
+	WriteState(f.New(), "left");
+	EXPECT_EQ(Listed(f.newest), (Contents{"left", "new", "gen1", "gen2"}));
 }
 
 TEST(AutosaveList, IsEmptyWithoutFilesOrAName)
