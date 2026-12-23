@@ -9,25 +9,33 @@
 
 // Decides which of the motor levels a game sets go on to a frontend that is told only what is new.
 // The pads give their levels at every poll, a few times a frame.
+//
+// A frontend may end a vibration by itself after a few seconds (Android's vibrator does), so a level
+// that is held is sent again every RESEND_SECONDS. RUMBLE_MS in NativeApp.java has to be longer.
 class RumbleRelay
 {
 public:
 	static constexpr u32 NUM_PADS = 8;
+	static constexpr double RESEND_SECONDS = 2.0;
 
 	/// The pad's levels, 0..1, at `now` in seconds. True when they have to be sent.
 	bool Set(u32 pad, float large, float small, double now)
 	{
 		Level& last = m_last[pad];
-		if (last.large == large && last.small == small)
+		const bool held = last.large == large && last.small == small;
+		if (held && ((large == 0.0f && small == 0.0f) || now - last.sent < RESEND_SECONDS))
 			return false;
 		last = {large, small, now};
 		return true;
 	}
 
-	/// The game stops. True when the pad has to be told to stop its motors, which is never.
+	/// The game stops. True when the pad has to be told to stop its motors. The first poll after it
+	/// sends the game's level again.
 	bool Stop(u32 pad)
 	{
-		return false;
+		const bool running = m_last[pad].large != 0.0f || m_last[pad].small != 0.0f;
+		m_last[pad] = {};
+		return running;
 	}
 
 private:

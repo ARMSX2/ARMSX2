@@ -715,8 +715,8 @@ public class NativeApp {
 	public static volatile int sRumbleDeviceId = -1;
 	// Master enable (default on).
 	public static volatile boolean sRumbleEnabled = true;
-	// One-shot length; re-issued when the game changes intensity, cancelled on
-	// zero. Long enough to cover sustained rumble between intensity changes.
+	// One-shot length; cancelled on zero. The core sends a level again when the game
+	// changes it, and one the game holds every two seconds (RumbleRelay).
 	private static final int RUMBLE_MS = 3000;
 
 	/** Called from native (IOP thread) when PS2 pad motor intensity changes for
