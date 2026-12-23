@@ -14,6 +14,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 
 using namespace AutoTune;
@@ -496,6 +497,145 @@ TEST(AutoTuneManualChange, TheRecordOfWhatAutoTuneChangedIsKept)
 
 	ASSERT_EQ(ReadChanges(game).size(), 1u);
 	EXPECT_EQ(game.GetFloatValue(GS, "upscale_multiplier", 0.0f), 4.0f);
+}
+
+namespace
+{
+	// The settings file of a game that runs, and the settings window open on it.
+	class AutoTuneOpenSettingsWindow : public testing::Test
+	{
+	protected:
+		void SetUp() override
+		{
+			INISettingsInterface file(m_file.Path());
+			file.SetBoolValue("EmuCore", "EnableCheats", true);
+			file.SetFloatValue(GS, "upscale_multiplier", 3.0f);
+			ASSERT_TRUE(file.Save());
+
+			m_window = std::make_unique<INISettingsInterface>(m_file.Path());
+			ASSERT_TRUE(m_window->Load());
+		}
+
+		void AutoTuneKeepsAStepAndRejectsAnother()
+		{
+			INISettingsInterface file(m_file.Path());
+			file.Load();
+			Commit(file, AutoTuneLever::Resolution, 2.0, 0.1);
+			RecordRejected(file, {AutoTuneLever::Blending, 0.0});
+			ASSERT_TRUE(file.Save());
+		}
+
+		void ExpectWhatAutoTuneStored(const INISettingsInterface& file)
+		{
+			ASSERT_EQ(ReadChanges(file).size(), 1u);
+			EXPECT_EQ(ReadChanges(file)[0].lever, AutoTuneLever::Resolution);
+			ASSERT_EQ(ReadRejected(file).size(), 1u);
+			EXPECT_EQ(ReadRejected(file)[0].lever, AutoTuneLever::Blending);
+		}
+
+		TempIni m_file;
+		std::unique_ptr<INISettingsInterface> m_window;
+	};
+} // namespace
+
+TEST_F(AutoTuneOpenSettingsWindow, AnEditKeepsWhatAutoTuneStoredMeanwhile)
+{
+	AutoTuneKeepsAStepAndRejectsAnother();
+
+	m_window->SetBoolValue("EmuCore", "EnableCheats", false);
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", true);
+	ASSERT_TRUE(m_window->Save());
+
+	INISettingsInterface file(m_file.Path());
+	ASSERT_TRUE(file.Load());
+	EXPECT_FALSE(file.GetBoolValue("EmuCore", "EnableCheats", true));
+	EXPECT_EQ(file.GetFloatValue(GS, "upscale_multiplier", 0.0f), 2.0f);
+	EXPECT_FALSE(file.ContainsValue("EmuCore", "AutoTune")) << "still on";
+	ExpectWhatAutoTuneStored(file);
+}
+
+TEST_F(AutoTuneOpenSettingsWindow, TheSettingThePlayerChoseWinsOverTheOneAutoTuneStored)
+{
+	AutoTuneKeepsAStepAndRejectsAnother();
+
+	m_window->SetFloatValue(GS, "upscale_multiplier", 4.0f);
+	NoteManualEdit(*m_window, GS, "upscale_multiplier", true);
+	ASSERT_TRUE(m_window->Save());
+
+	INISettingsInterface file(m_file.Path());
+	ASSERT_TRUE(file.Load());
+	EXPECT_EQ(file.GetFloatValue(GS, "upscale_multiplier", 0.0f), 4.0f);
+	EXPECT_FALSE(file.GetBoolValue("EmuCore", "AutoTune", true));
+	ExpectWhatAutoTuneStored(file);
+}
+
+TEST_F(AutoTuneOpenSettingsWindow, ASettingThePlayerRemovedStaysRemoved)
+{
+	AutoTuneKeepsAStepAndRejectsAnother();
+
+	m_window->DeleteValue("EmuCore", "EnableCheats");
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", true);
+	ASSERT_TRUE(m_window->Save());
+
+	INISettingsInterface file(m_file.Path());
+	ASSERT_TRUE(file.Load());
+	EXPECT_FALSE(file.ContainsValue("EmuCore", "EnableCheats"));
+	ExpectWhatAutoTuneStored(file);
+}
+
+TEST_F(AutoTuneOpenSettingsWindow, WhatAResetOfAutoTuneTookOutDoesNotComeBack)
+{
+	AutoTuneKeepsAStepAndRejectsAnother();
+	ASSERT_TRUE(m_window->Reload());
+	{
+		INISettingsInterface file(m_file.Path());
+		ASSERT_TRUE(file.Load());
+		Reset(file);
+		ASSERT_TRUE(file.Save());
+	}
+
+	m_window->SetBoolValue("EmuCore", "EnableCheats", false);
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", true);
+
+	EXPECT_EQ(m_window->GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
+	EXPECT_TRUE(ReadChanges(*m_window).empty());
+	EXPECT_TRUE(ReadRejected(*m_window).empty());
+}
+
+TEST_F(AutoTuneOpenSettingsWindow, WithoutAFileItKeepsItsSettings)
+{
+	ASSERT_TRUE(std::filesystem::remove(m_file.Path()));
+	EXPECT_TRUE(m_window->Reload());
+	EXPECT_EQ(m_window->GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
+}
+
+TEST_F(AutoTuneOpenSettingsWindow, WithAFileThatCannotBeReadItKeepsItsSettings)
+{
+	std::filesystem::permissions(m_file.Path(), std::filesystem::perms::none);
+	if (std::ifstream(m_file.Path()).is_open())
+		GTEST_SKIP() << "this user may read every file";
+
+	EXPECT_FALSE(m_window->Reload());
+	EXPECT_EQ(m_window->GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
+}
+
+// The window deletes the file when the last setting goes.
+TEST_F(AutoTuneOpenSettingsWindow, ClosingItAfterTheLastSettingWentKeepsWhatAutoTuneStoredMeanwhile)
+{
+	m_window->DeleteValue(GS, "upscale_multiplier");
+	NoteManualEdit(*m_window, GS, "upscale_multiplier", false);
+	ASSERT_TRUE(m_window->Save());
+	m_window->DeleteValue("EmuCore", "EnableCheats");
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", false);
+	ASSERT_TRUE(m_window->IsEmpty());
+	ASSERT_TRUE(std::filesystem::remove(m_file.Path()));
+
+	AutoTuneKeepsAStepAndRejectsAnother();
+	m_window.reset();
+
+	INISettingsInterface file(m_file.Path());
+	ASSERT_TRUE(file.Load());
+	ExpectWhatAutoTuneStored(file);
 }
 
 TEST(AutoTuneStore, AThreadLeverAnOlderBuildKeptIsDropped)

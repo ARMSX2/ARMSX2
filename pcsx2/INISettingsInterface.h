@@ -24,6 +24,9 @@ public:
 	// Read a fresh edit transaction. Only Save() commits it.
 	bool LoadForEdit();
 #endif
+	// For an owner that keeps these settings while others write the file: takes over what the file holds now. When there is
+	// no file, or it cannot be read (false), nothing changes. From here on only Save() writes the file, not the destructor.
+	bool Reload();
 	bool Save(Error* error = nullptr) override;
 
 	void Clear() override;

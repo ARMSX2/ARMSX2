@@ -376,7 +376,12 @@ void TexturePacksSettingsWidget::onInstallFinished()
 	// An install made from a game's own settings: if that game turns replacement off, the pack would do
 	// nothing for it. The window holds the game's settings open, so it changes them itself.
 	const bool started_here = std::exchange(m_install_started_here, false);
-	if (outcome.ok && started_here && m_per_game && Catalog::TexturePackEngine::EnableInGameLayer(*dialog()->getSettingsInterface()))
+	if (!outcome.ok || !started_here || !m_per_game)
+		return;
+
+	SettingsInterface* sif = dialog()->getSettingsInterface();
+	QtHost::RereadGameSettings(sif);
+	if (Catalog::TexturePackEngine::EnableInGameLayer(*sif))
 	{
 		dialog()->saveAndReloadGameSettings();
 		if (QCheckBox* box = dialog()->findChild<QCheckBox*>(QStringLiteral("loadTextureReplacements")))

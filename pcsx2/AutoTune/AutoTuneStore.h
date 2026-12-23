@@ -64,7 +64,8 @@ namespace AutoTune
 	bool DisableForManualChange(SettingsInterface& game_si, const char* section, const char* key, bool enabled_globally);
 
 	/// The same for a player who changed `section`/`key` in `game_ini`, the copy of a game's settings file that an open
-	/// settings window keeps. The caller saves it.
+	/// settings window keeps. Auto-tune writes the file while the game runs, so `game_ini` first takes over what the file
+	/// holds now, except for this setting. The caller saves it.
 	void NoteManualEdit(INISettingsInterface& game_ini, const char* section, const char* key, bool enabled_globally);
 
 	void WriteLeverValue(SettingsInterface& si, AutoTuneLever lever, double value);

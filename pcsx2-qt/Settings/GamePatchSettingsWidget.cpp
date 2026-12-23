@@ -44,6 +44,7 @@ GamePatchDetailsWidget::~GamePatchDetailsWidget() = default;
 void GamePatchDetailsWidget::onEnabledStateChanged(int state)
 {
 	SettingsInterface* si = m_dialog->getSettingsInterface();
+	QtHost::RereadGameSettings(si);
 	if (state == Qt::Checked)
 	{
 		si->AddToStringList(Patch::PATCHES_CONFIG_SECTION, Patch::PATCH_ENABLE_CONFIG_KEY, m_name.c_str());
@@ -111,6 +112,7 @@ void GamePatchSettingsWidget::onReloadClicked()
 void GamePatchSettingsWidget::disableAllPatches()
 {
 	SettingsInterface* si = dialog()->getSettingsInterface();
+	QtHost::RereadGameSettings(si);
 	si->ClearSection(Patch::PATCHES_CONFIG_SECTION);
 	si->Save();
 }

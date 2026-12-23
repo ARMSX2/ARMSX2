@@ -166,6 +166,7 @@ void GameCheatSettingsWidget::updateListEnabled()
 void GameCheatSettingsWidget::disableAllCheats()
 {
 	SettingsInterface* si = dialog()->getSettingsInterface();
+	QtHost::RereadGameSettings(si);
 	si->ClearSection(Patch::CHEATS_CONFIG_SECTION);
 	si->Save();
 }
@@ -205,6 +206,9 @@ void GameCheatSettingsWidget::resizeEvent(QResizeEvent* event)
 void GameCheatSettingsWidget::setCheatEnabled(std::string name, bool enabled, bool save_and_reload_settings)
 {
 	SettingsInterface* si = dialog()->getSettingsInterface();
+	if (save_and_reload_settings)
+		QtHost::RereadGameSettings(si);
+
 	auto it = std::find(m_enabled_patches.begin(), m_enabled_patches.end(), name);
 
 	if (enabled)
@@ -232,6 +236,7 @@ void GameCheatSettingsWidget::setStateForAll(bool enabled)
 	// Temporarily disconnect from itemChanged to prevent redundant saves
 	disconnect(m_model, &QStandardItemModel::itemChanged, this, &GameCheatSettingsWidget::onCheatListItemChanged);
 
+	QtHost::RereadGameSettings(dialog()->getSettingsInterface());
 	setStateRecursively(nullptr, enabled);
 	dialog()->getSettingsInterface()->Save();
 	g_emu_thread->reloadGameSettings();

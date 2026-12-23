@@ -262,6 +262,14 @@ bool AutoTune::DisableForManualChange(SettingsInterface& game_si, const char* se
 
 void AutoTune::NoteManualEdit(INISettingsInterface& game_ini, const char* section, const char* key, bool enabled_globally)
 {
+	std::string edited;
+	const bool removed = !game_ini.GetStringValue(section, key, &edited);
+	game_ini.Reload();
+	if (removed)
+		game_ini.DeleteValue(section, key);
+	else
+		game_ini.SetStringValue(section, key, edited.c_str());
+
 	DisableForManualChange(game_ini, section, key, enabled_globally);
 }
 

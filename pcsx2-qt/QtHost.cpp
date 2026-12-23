@@ -1556,6 +1556,11 @@ void QtHost::NoteGameSettingEdited(SettingsInterface* sif, const char* section, 
 	AutoTune::NoteManualEdit(*static_cast<INISettingsInterface*>(sif), section, key, Host::GetBaseBoolSettingValue("EmuCore", "AutoTune", false));
 }
 
+bool QtHost::RereadGameSettings(SettingsInterface* sif)
+{
+	return static_cast<INISettingsInterface*>(sif)->Reload();
+}
+
 bool QtHost::SaveGameSettings(SettingsInterface* sif, bool delete_if_empty)
 {
 	INISettingsInterface* ini = static_cast<INISettingsInterface*>(sif);

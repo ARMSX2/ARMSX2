@@ -131,6 +131,21 @@ bool INISettingsInterface::LoadForEdit()
 }
 #endif
 
+bool INISettingsInterface::Reload()
+{
+	m_save_on_destroy = false;
+	if (!FileSystem::FileExists(m_filename.c_str()))
+		return true;
+
+	// Read into a scratch copy first: a file that cannot be read must not leave this empty, because the next save would
+	// write that over the file.
+	if (!INISettingsInterface(m_filename).Load())
+		return false;
+
+	m_ini.Reset();
+	return Load();
+}
+
 bool INISettingsInterface::Save(Error* error)
 {
 	if (m_filename.empty())

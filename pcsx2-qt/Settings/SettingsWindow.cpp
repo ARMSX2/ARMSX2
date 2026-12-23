@@ -344,6 +344,7 @@ void SettingsWindow::onCopyGlobalSettingsClicked()
 		return;
 	}
 
+	QtHost::RereadGameSettings(m_sif.get());
 	{
 		auto lock = Host::GetSettingsLock();
 		Pcsx2Config::CopyConfiguration(m_sif.get(), *Host::Internal::GetBaseSettingsLayer(), m_serial);

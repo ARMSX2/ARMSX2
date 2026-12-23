@@ -1402,6 +1402,7 @@ namespace SettingWidgetBinder
 
 			// Update the settings interface and reload the game settings when changed
 			Accessor::connectValueChanged(widget, [sif, widget, section = std::move(section), keys]() {
+				QtHost::RereadGameSettings(sif);
 				sif->SetIntValue(section.c_str(), keys.year, Accessor::getYear(widget) - YEAR_OFFSET);
 				sif->SetIntValue(section.c_str(), keys.month, Accessor::getMonth(widget));
 				sif->SetIntValue(section.c_str(), keys.day, Accessor::getDay(widget));
