@@ -99,8 +99,6 @@ private:
 	GIFPackedRegHandlerC m_fpGIFPackedRegHandlerSTQRGBAXYZF2[8] = {};
 	GIFPackedRegHandlerC m_fpGIFPackedRegHandlerSTQRGBAXYZ2[8] = {};
 
-	void GIFPackedRegHandlerNOP(const GIFPackedReg* RESTRICT r, u32 size);
-
 	template<int i> void ApplyTEX0(GIFRegTEX0& TEX0);
 	void ApplyPRIM(u32 prim);
 
@@ -305,7 +303,6 @@ protected:
 	template<u32 prim> void HandleAutoFlush();
 	bool EarlyDetectShuffle(u32 prim);
 	void CheckCLUTValidity(u32 prim);
-	bool CheckOverlapVerts(u32 n);
 	bool CheckOverlapVertsSlow(u32 n);
 
 	void ApplyDepthClamp(u32& z);
@@ -621,10 +618,6 @@ protected:
 	GSVector4 GetXYWindow(const GSVertex& v);
 	template<bool fst>
 	GSVector4 GetTexCoordsImpl(const GSVertex& v, float q);
-	template<bool fst>
-	GSVector4 GetTexCoordsImpl(const GSVertex& v);
-	GSVector4 GetTexCoords(const GSVertex& v, float q);
-	GSVector4 GetTexCoords(const GSVertex& v);
 
 	// Utility functions to detect and get corners of quads.
 	template<u32 primclass, bool tme = false, bool fst = false>
@@ -636,11 +629,9 @@ protected:
 	void GetQuadBBoxWindowImpl(const GSVertex& v0, const GSVertex& v1, GSVector4& xyout);
 	template<u32 primclass, bool tme = false, bool fst = false>
 	void GetQuadBBoxWindowImpl(const GSVertex& v0, const GSVertex& v1, GSVector4& xyout, GSVector4& texout, bool keep_tex_order = true);
-	void GetQuadBBoxWindow(const GSVertex& v0, const GSVertex& v1, GSVector4& xyout);
 	void GetQuadBBoxWindow(const GSVertex& v0, const GSVertex& v1, GSVector4& xyout, GSVector4& texout, bool keep_tex_order = true);
 
 	// Adjusts a quad so that it contains exactly the centers of the pixels that the GS would rasterize.
-	static void GetQuadRasterizedPoints(GSVector4& xy, bool keep_order = true);
 	static void GetQuadRasterizedPoints(GSVector4& xy, GSVector4& tex, bool keep_order = true);
 
 public:
@@ -863,8 +854,6 @@ public:
 
 	bool isinterlaced();
 	bool isReallyInterlaced();
-
-	float GetTvRefreshRate();
 
 	virtual void Reset(bool hardware_reset);
 	virtual void UpdateSettings(const Pcsx2Config::GSOptions& old_config);

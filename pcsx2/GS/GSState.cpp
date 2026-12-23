@@ -1585,30 +1585,6 @@ GSVideoMode GSState::GetVideoMode()
 	ASSUME(0); // unreachable
 }
 
-float GSState::GetTvRefreshRate()
-{
-	const GSVideoMode videomode = GetVideoMode();
-
-	//TODO: Check vertical frequencies for VESA video modes, old ones were untested.
-
-	switch (videomode)
-	{
-		case GSVideoMode::NTSC:
-		case GSVideoMode::SDTV_480P:
-			return (60 / 1.001f);
-		case GSVideoMode::PAL:
-			return 50;
-		case GSVideoMode::HDTV_720P:
-		case GSVideoMode::HDTV_1080I:
-			return 60;
-		default:
-			Console.Error("GS: Unknown video mode. Please report: https://github.com/ARMSX2/ARMSX2/issues");
-			return 0;
-	}
-
-	ASSUME(0); // unreachable
-}
-
 const char* GSState::GetFlushReasonString(GSFlushReason reason)
 {
 	switch (reason)
@@ -2914,10 +2890,6 @@ void GSState::GIFPackedRegHandlerSTQRGBAXYZ2(const GIFPackedReg* RESTRICT r, u32
 	}
 
 	m_q = r[size - 3].STQ.Q; // remember the last one, STQ outputs this to the temp Q each time
-}
-
-void GSState::GIFPackedRegHandlerNOP(const GIFPackedReg* RESTRICT r, u32 size)
-{
 }
 
 // The latched Q a tag carrying an ST descriptor leaves behind.
@@ -4894,26 +4866,9 @@ void GSState::Read(u8* mem, int len)
 	if (!m_tr.Update(w, h, bpp, len))
 		return;
 
-	const u64 draw = s_n;
-
-	if (draw != s_n)
-		DevCon.Warning("Warning! Possible incorrect data download");
-
-	// If it wraps memory, we need to break it up so we don't read out of bounds.
-	if ((m_tr.end + len) > m_mem.m_vmsize)
-	{
-		const int first_transfer = m_mem.m_vmsize - m_tr.end;
-		const int second_transfer = len - first_transfer;
-		memcpy(mem, &m_tr.buff[m_tr.end], first_transfer);
-		m_tr.end = 0;
-		memcpy(&mem[first_transfer], &m_tr.buff, second_transfer);
-		m_tr.end = second_transfer;
-	}
-	else
-	{
-		memcpy(mem, &m_tr.buff[m_tr.end], len);
-		m_tr.end += len;
-	}
+	// Update() holds the end of this read inside m_tr.total, which is at most the size of the buffer.
+	memcpy(mem, &m_tr.buff[m_tr.end], len);
+	m_tr.end += len;
 
 	if(m_tr.end >= m_tr.total)
 		m_env.TRXDIR.XDIR = 3;
@@ -5196,20 +5151,9 @@ void GSState::ReadLocalMemoryUnsync(u8* mem, int qwc, GIFRegBITBLTBUF BITBLTBUF,
 		tb.start = tb.total;
 	}
 
-	if ((tb.end + len) > m_mem.m_vmsize)
-	{
-		const int masked_end = tb.end & 0x3FFFFF; // 4mb.
-		const int first_transfer = m_mem.m_vmsize - masked_end;
-		const int second_transfer = len - first_transfer;
-		memcpy(mem, &tb.buff[masked_end], first_transfer);
-		memcpy(&mem[first_transfer], &tb.buff, second_transfer);
-		tb.end += len;
-	}
-	else
-	{
-		memcpy(mem, &tb.buff[tb.end], len);
-		tb.end += len;
-	}
+	// Update() holds the end of this read inside tb.total, which is at most the size of the buffer.
+	memcpy(mem, &tb.buff[tb.end], len);
+	tb.end += len;
 }
 
 bool GSState::EnsureAsyncReadbackMemory()
@@ -7302,29 +7246,6 @@ __fi GSVector4 GSState::GetTexCoordsImpl(const GSVertex& v, float q)
 	}
 }
 
-template<bool fst>
-__fi GSVector4 GSState::GetTexCoordsImpl(const GSVertex& v)
-{
-	return GetTexCoordsImpl<fst>(v, v.RGBAQ.Q);
-}
-
-__fi GSVector4 GSState::GetTexCoords(const GSVertex& v, float q)
-{
-	if (PRIM->FST)
-	{
-		return GetTexCoordsImpl<true>(v, q);
-	}
-	else
-	{
-		return GetTexCoordsImpl<false>(v, q);
-	}
-}
-
-__fi GSVector4 GSState::GetTexCoords(const GSVertex& v)
-{
-	return GetTexCoords(v, v.RGBAQ.Q);
-}
-
 template<u32 primclass, bool tme, bool fst>
 bool GSState::GetQuadCornersImpl(const GSVertex* v, const u16* i, GSVertex& vout0, GSVertex& vout1)
 {
@@ -7403,22 +7324,7 @@ void GSState::GetQuadBBoxWindowImpl(const GSVertex& v0, const GSVertex& v1, GSVe
 	}
 }
 
-#define GEN_TMPL_SELECT_1(func, ...) \
-if (m_vt.m_primclass == GS_TRIANGLE_CLASS) \
-{ \
-	func<GS_TRIANGLE_CLASS>(__VA_ARGS__); \
-} \
-else if (m_vt.m_primclass == GS_SPRITE_CLASS) \
-{ \
-	func<GS_SPRITE_CLASS>(__VA_ARGS__); \
-} \
-else \
-{ \
-	pxFail("Wrong prim class."); \
-}
-
-
-#define GEN_TMPL_SELECT_2(func, ...) \
+#define GEN_TMPL_SELECT(func, ...) \
 if (m_vt.m_primclass == GS_TRIANGLE_CLASS) \
 { \
 	if (PRIM->TME) \
@@ -7462,22 +7368,16 @@ else \
 
 bool GSState::GetQuadCorners(const GSVertex* v, const u16* i, GSVertex& vout0, GSVertex& vout1)
 {
-	GEN_TMPL_SELECT_2(GetQuadCornersImpl, v, i, vout0, vout1);
+	GEN_TMPL_SELECT(GetQuadCornersImpl, v, i, vout0, vout1);
 	return false;
-}
-
-void GSState::GetQuadBBoxWindow(const GSVertex& v0, const GSVertex& v1, GSVector4& xyout)
-{
-	GEN_TMPL_SELECT_1(GetQuadBBoxWindowImpl, v0, v1, xyout);
 }
 
 void GSState::GetQuadBBoxWindow(const GSVertex& v0, const GSVertex& v1, GSVector4& xyout, GSVector4& texout, bool keep_tex_order)
 {
-	GEN_TMPL_SELECT_2(GetQuadBBoxWindowImpl, v0, v1, xyout, texout, keep_tex_order);
+	GEN_TMPL_SELECT(GetQuadBBoxWindowImpl, v0, v1, xyout, texout, keep_tex_order);
 }
 
-#undef GEN_TMPL_SELECT_2
-#undef GEN_TMPL_SELECT_1
+#undef GEN_TMPL_SELECT
 
 void GSState::GetQuadRasterizedPoints(GSVector4& xy, GSVector4& tex, bool keep_order)
 {
@@ -7523,12 +7423,6 @@ void GSState::GetQuadRasterizedPoints(GSVector4& xy, GSVector4& tex, bool keep_o
 			tex = tex.xwzy();
 		}
 	}
-}
-
-void GSState::GetQuadRasterizedPoints(GSVector4& xy, bool keep_order)
-{
-	GSVector4 tex_ignore;
-	GetQuadRasterizedPoints(xy, tex_ignore, keep_order);
 }
 
 __forceinline bool GSState::IsAutoFlushDraw(u32 prim, int& tex_layer)
@@ -7969,17 +7863,6 @@ __forceinline void GSState::HandleAutoFlush()
 	}
 }
 
-// Called once per vertex kick, so the common case (no recent buffer switch, or draw
-// buffering off) must stay inline — an out-of-line call here costs caller-saved spills
-// in every GIF vertex handler loop on top of the call itself.
-__fi bool GSState::CheckOverlapVerts(u32 n)
-{
-	if (!m_recent_buffer_switch || !GSConfig.UserHacks_DrawBuffering)
-		return false;
-
-	return CheckOverlapVertsSlow(n);
-}
-
 __noinline bool GSState::CheckOverlapVertsSlow(u32 n)
 {
 	if (((m_vertex->tail + 1) - m_vertex->head) == n)
@@ -8060,48 +7943,6 @@ __noinline bool GSState::CheckOverlapVertsSlow(u32 n)
 					return true;
 			}
 		}
-		
-		/*const GSVertex* v = &m_vertex->buff[0];
-
-		GSVector4i new_area = GSVector4i(m_v.XYZ.X - m_context->XYOFFSET.OFX, m_v.XYZ.Y - m_context->XYOFFSET.OFY).xyxy();
-		for (u32 i = 0; i < (n - 1); i++)
-		{
-			const int pos = m_index->buff[(m_index->tail - 1) - i];
-			GSVector2i pre_vert = GSVector2i(v[pos].XYZ.X - m_context->XYOFFSET.OFX, v[pos].XYZ.Y - m_context->XYOFFSET.OFY);
-			new_area.x = std::min(new_area.x, pre_vert.x);
-			new_area.z = std::max(new_area.z, pre_vert.x);
-			new_area.y = std::min(new_area.y, pre_vert.y);
-			new_area.w = std::max(new_area.w, pre_vert.y);
-		}
-		new_area = new_area.sra32<4>();
-
-		if (new_area.rintersect(temp_draw_rect).eq(new_area))
-		{
-			const int end_pos = m_index->tail - (n - 1);
-			//Need to check if it's already drawn at this vector with this setup, if it has, it means one of the other draws might be drawing over it, which is a bad time for us, so best check.
-			for (int j = 0; j < end_pos; j+=n)
-			{
-				if (v[m_index->buff[j]].XYZ.X == m_v.XYZ.X && v[m_index->buff[j]].XYZ.Y == m_v.XYZ.Y)
-				{
-					int min_point = std::max(j - 2, 0);
-					int match = 0;
-
-					for (int k = min_point; k < (min_point + 5); k++)
-					{
-						if (k == j)
-							continue;
-
-						if (v[m_index->buff[k]].XYZ.X == v[m_vertex->tail - 2].XYZ.X && v[m_index->buff[k]].XYZ.Y == v[m_vertex->tail - 2].XYZ.Y)
-							match |= 1;
-						if (v[m_index->buff[k]].XYZ.X == v[m_vertex->tail - 1].XYZ.X && v[m_index->buff[k]].XYZ.Y == v[m_vertex->tail - 1].XYZ.Y)
-							match |= 2;
-					}
-
-					if (match)
-						return true;
-				}
-			}
-		}*/
 	}
 	return false;
 }
