@@ -3937,6 +3937,9 @@ void GSRendererHW::MaterializeDeferredScratchCopyAt(size_t index)
 			GSTextureCache::RenderTarget, true, 0, false, false, false, dst_rect, nullptr);
 	if (!rt || !rt->m_texture)
 		return;
+	// The copy keeps the source's alpha as it is, so the target has to hold it unscaled.
+	if (!rt->UnscaleRTAlpha())
+		return;
 
 	GSVector2i step_sizes[DeferredScratchCopy::MAX_STEPS];
 	bool step_linear[DeferredScratchCopy::MAX_STEPS];

@@ -588,4 +588,20 @@ namespace
 		EXPECT_EQ(target->m_texture, texture);
 		EXPECT_EQ(texture->GetLease(), lease) << "the target was made again";
 	}
+
+	// The copy writes the alpha of its source, so a draw that samples the target takes the alpha as it is.
+	TEST_F(GSDeferredScratchCopy, ADrawnCopyIsSampledWithItsOwnAlpha)
+	{
+		SeedTextures();
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
+		m_counting->ResetCounts();
+
+		// A quarter of the copy: too small a texture to stand for it, so the copy is drawn first.
+		SendMainSample(*m_gs, SCRATCH_L0_PAGE << 5, 2, 6, 6);
+		const GSTextureCache::Target* const t = TargetAt(SCRATCH_L0_PAGE, 2);
+		ASSERT_NE(t, nullptr) << "the copy was not drawn";
+		ASSERT_EQ(m_counting->m_draws, 1u);
+		ASSERT_EQ(m_counting->m_last_tex, t->m_texture) << "the draw does not sample the copy";
+		EXPECT_EQ(m_counting->m_ps.rta_source_correction, 0u) << "the draw halves the alpha the copy wrote";
+	}
 } // namespace
