@@ -131,6 +131,8 @@ namespace MemcardBusy
 	extern void Decrement();
 	extern void SetBusy();
 	extern bool IsBusy();
+	/// Whether the game is in the middle of a save. IsBusy() stays true for several seconds after its last write, this does not.
+	extern bool IsWriting();
 	extern void ClearBusy();
 	extern void CheckSaveStateDependency();
 }

@@ -67,7 +67,7 @@ namespace SDLFrontend
 		std::atomic<Answer> m_answer{Answer::None};
 	};
 
-	/// Holds back the end of the program while the game writes a memory card, so that its save is not cut short. CPU thread.
+	/// Holds back a stop while the game writes a memory card, so that its save is not cut short. CPU thread.
 	class CardWait
 	{
 	public:
@@ -76,9 +76,10 @@ namespace SDLFrontend
 		/// A game that goes on writing for longer is stopped all the same: a firmware may end the program by force.
 		static constexpr std::chrono::seconds LIMIT{15};
 
-		/// Asked at every frame once the program is to end. `card_busy` is MemcardBusy::IsBusy(). `running`: the game runs, so
-		/// it gets on with its save. A paused one does not, and nothing waits for it.
-		bool MustWait(bool card_busy, bool running, Clock::time_point now);
+		/// Asked at every frame once the game is to stop. `writing` is MemcardBusy::IsWriting(), not IsBusy(): a firmware gives
+		/// the program a few seconds to end, and the resume state is written after the wait. `running`: the game runs, so it
+		/// gets on with its save. A paused one does not, and nothing waits for it.
+		bool MustWait(bool writing, bool running, Clock::time_point now);
 
 		bool IsWaiting() const { return m_since.has_value(); }
 

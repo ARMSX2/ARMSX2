@@ -135,6 +135,11 @@ void AutoEject::ClearAll()
 // has its own) and the CPU thread, which reads them at shutdown and savestate and decrements the ticks at
 // vsync. sioLastFrameMcdBusy is a plain word in the savestate, so it is accessed through relaxed atomics.
 static std::atomic_uint32_t currentBusyTicks = 0;
+static constexpr uint32_t BUSY_TICKS = 300;
+
+// A save is a row of writes with gaps between them, up to 45 frames long in Gran Turismo 4. It is taken to be over when
+// this many frames pass without a write.
+static constexpr uint32_t WRITE_GAP_TICKS = 60;
 
 uint32_t sioLastFrameMcdBusy = 0;
 
@@ -148,13 +153,18 @@ void MemcardBusy::Decrement()
 
 void MemcardBusy::SetBusy()
 {
-	currentBusyTicks.store(300, std::memory_order_release);
+	currentBusyTicks.store(BUSY_TICKS, std::memory_order_release);
 	SharedWord::StoreRelaxed<uint32_t>(sioLastFrameMcdBusy, g_FrameCount);
 }
 
 bool MemcardBusy::IsBusy()
 {
 	return (currentBusyTicks.load(std::memory_order_acquire) > 0);
+}
+
+bool MemcardBusy::IsWriting()
+{
+	return (currentBusyTicks.load(std::memory_order_acquire) > BUSY_TICKS - WRITE_GAP_TICKS);
 }
 
 void MemcardBusy::ClearBusy()

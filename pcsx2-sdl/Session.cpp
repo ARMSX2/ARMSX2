@@ -55,11 +55,11 @@ bool SDLFrontend::StopRequest::Take(bool by_default, bool has_game)
 	return has_game && ((answer == Answer::None) ? by_default : (answer == Answer::Save));
 }
 
-bool SDLFrontend::CardWait::MustWait(bool card_busy, bool running, Clock::time_point now)
+bool SDLFrontend::CardWait::MustWait(bool writing, bool running, Clock::time_point now)
 {
 	if (!m_since.has_value())
 		m_since = now;
-	if (card_busy && running && now - m_since.value() < LIMIT)
+	if (writing && running && now - m_since.value() < LIMIT)
 		return true;
 
 	m_since.reset();

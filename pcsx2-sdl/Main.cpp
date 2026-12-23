@@ -829,7 +829,7 @@ static bool ProgramEndWaitsForMemoryCard()
 {
 	const bool was_waiting = s_card_wait.IsWaiting();
 	const bool running = (VMManager::GetState() == VMState::Running);
-	const bool must_wait = s_card_wait.MustWait(MemcardBusy::IsBusy(), running, SDLFrontend::CardWait::Clock::now());
+	const bool must_wait = s_card_wait.MustWait(MemcardBusy::IsWriting(), running, SDLFrontend::CardWait::Clock::now());
 	if (must_wait && !was_waiting)
 		TellStopWaitsForMemoryCard();
 	return must_wait;
@@ -839,7 +839,7 @@ void Host::PumpMessagesOnCPUThread()
 {
 	if (VMManager::HasValidVM())
 	{
-		if (s_hotkey_stop.has_value() && !MemcardBusy::IsBusy())
+		if (s_hotkey_stop.has_value() && !MemcardBusy::IsWriting())
 		{
 			s_stop_request.Ask(s_hotkey_stop.value());
 			VMManager::SetState(VMState::Stopping);
@@ -1026,7 +1026,7 @@ void Host::RequestVMShutdown(bool allow_confirm, bool allow_save_state, bool def
 		return;
 
 	const bool save_state = allow_save_state && default_save_state;
-	if (allow_confirm && MemcardBusy::IsBusy())
+	if (allow_confirm && MemcardBusy::IsWriting())
 	{
 		// The hotkey. The other callers do not want the player asked; Big Picture has warned about the save itself.
 		s_hotkey_stop = save_state;

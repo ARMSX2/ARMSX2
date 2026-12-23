@@ -9,9 +9,11 @@
 
 #include "CDVD/CDVDcommon.h"
 #include "Config.h"
+#include "SIO/Sio.h"
 #include "VMManager.h"
 
 #include "common/MemorySettingsInterface.h"
+#include "common/ScopedGuard.h"
 
 #include <chrono>
 #include <string>
@@ -83,7 +85,7 @@ TEST(SDLSession, WithoutAGameNoStateIsSaved)
 	EXPECT_FALSE(stop.Take(false, true)) << "the answer was for the stop before";
 }
 
-TEST(SDLSession, TheEndOfTheProgramWaitsForTheMemoryCard)
+TEST(SDLSession, AStopWaitsForTheMemoryCard)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
 	SDLFrontend::CardWait wait;
@@ -97,7 +99,7 @@ TEST(SDLSession, TheEndOfTheProgramWaitsForTheMemoryCard)
 	EXPECT_FALSE(wait.IsWaiting());
 }
 
-TEST(SDLSession, TheEndOfTheProgramDoesNotWaitForever)
+TEST(SDLSession, AStopDoesNotWaitForever)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
 	SDLFrontend::CardWait wait;
@@ -108,6 +110,36 @@ TEST(SDLSession, TheEndOfTheProgramDoesNotWaitForever)
 	EXPECT_FALSE(wait.MustWait(true, false, start));
 	EXPECT_TRUE(wait.MustWait(true, true, start));
 	EXPECT_FALSE(wait.MustWait(true, false, start + std::chrono::seconds(1)));
+}
+
+// The firmware ends the program by force after a few seconds, and the resume state is written after the wait.
+TEST(SDLSession, ASaveThatIsOverDoesNotHoldBackTheStop)
+{
+	const ScopedGuard clear = [] { MemcardBusy::ClearBusy(); };
+	const auto frames_until_stop = [] {
+		SDLFrontend::CardWait wait;
+		u32 frames = 0;
+		while (wait.MustWait(MemcardBusy::IsWriting(), true, SDLFrontend::CardWait::Clock::time_point{}) && frames < 1000)
+		{
+			MemcardBusy::Decrement();
+			frames++;
+		}
+		return frames;
+	};
+
+	MemcardBusy::ClearBusy();
+	EXPECT_EQ(frames_until_stop(), 0u);
+
+	// Right after a write another one may follow.
+	MemcardBusy::SetBusy();
+	EXPECT_EQ(frames_until_stop(), 60u);
+
+	// The card counts as busy for longer, but the save is over.
+	EXPECT_TRUE(MemcardBusy::IsBusy());
+	EXPECT_EQ(frames_until_stop(), 0u);
+
+	MemcardBusy::SetBusy();
+	EXPECT_TRUE(MemcardBusy::IsWriting());
 }
 
 // A firmware starts a game with its disc path. The state that "Exit And Save State" left is offered on the next start.
