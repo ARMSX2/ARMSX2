@@ -116,6 +116,29 @@ namespace
 
 		std::string m_dll;
 	};
+
+	/// What has to be the same with frame generation (true) and without it.
+	class VkWindowPresent : public VkFrameGeneration, public ::testing::WithParamInterface<bool>
+	{
+	protected:
+		/// Presents a picture, or the one before again, and says whether the GPU had finished the submission of the
+		/// present before by the time the game's picture went to the window.
+		bool PresentBeforeWasDone(bool new_picture)
+		{
+			const GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+			const u64 before = std::exchange(m_submission, dev->GetCurrentFenceCounter());
+			u64 completed = 0;
+			state.on_present = [&] { completed = dev->GetCompletedFenceCounter(); };
+			Present(new_picture);
+			state.on_present = {};
+			EXPECT_EQ(GSLsfg::IsActive(), GetParam());
+			return completed >= before;
+		}
+
+		u64 m_submission = 0;
+	};
+	INSTANTIATE_TEST_SUITE_P(, VkWindowPresent, ::testing::Bool(),
+		[](const auto& info) { return info.param ? "FrameGeneration" : "Plain"; });
 } // namespace
 
 TEST_F(VkFrameGeneration, AGeneratedPictureIsPresentedBeforeEachOfTheGames)
@@ -133,5 +156,43 @@ TEST_F(VkFrameGeneration, AGeneratedPictureIsPresentedBeforeEachOfTheGames)
 		EXPECT_EQ(state.presents[i * 2 - 2].image, (acquires - 1) % images);
 		EXPECT_EQ(state.presents[i * 2 - 1].image, (acquires - 2) % images);
 		EXPECT_EQ(state.acquires, acquires + 1) << "the next image was not acquired after the present";
+	}
+}
+
+// The GS thread waits for the picture before from the fifth in a row that the GPU did not finish in time, and no longer
+// once the GPU has kept up again.
+TEST_P(VkWindowPresent, WaitsForThePictureBeforeWhileTheGpuIsBehind)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(GetParam()));
+	PresentBeforeWasDone(true);
+	for (int stretch = 0; stretch < 2; stretch++)
+	{
+		state.gpu_finishes = false;
+		PresentBeforeWasDone(true);
+		for (int i = 1; i <= 12; i++)
+			EXPECT_EQ(PresentBeforeWasDone(true), i >= 5) << "picture " << i << " of stretch " << stretch;
+
+		state.gpu_finishes = true;
+		state.unfinished.clear();
+		for (int i = 0; i < 8; i++)
+			PresentBeforeWasDone(true);
+	}
+}
+
+// A game that draws every second field: the picture before is shown again right after it, and the GPU cannot have
+// finished it by then. One picture in four runs late.
+TEST_P(VkWindowPresent, DoesNotWaitForAPictureThatIsShownAgain)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(GetParam()));
+	state.gpu_finishes = false;
+	for (int i = 0; i < 32; i++)
+	{
+		if (i % 4 != 3)
+		{
+			state.unfinished.clear();
+			GSDeviceVK::GetInstance()->ScanForCommandBufferCompletion();
+		}
+		PresentBeforeWasDone(true);
+		EXPECT_FALSE(PresentBeforeWasDone(false)) << "picture " << i;
 	}
 }

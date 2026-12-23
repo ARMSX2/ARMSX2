@@ -2129,6 +2129,11 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		const bool has_new_frame = std::exchange(m_present_has_new_frame, false);
 		const bool has_new_picture = std::exchange(m_present_has_new_picture, false);
 
+		// Ahead of every way to present: guest pacing reads what this keeps (EndPacingChain).
+		WaitForPresentBefore(has_new_picture);
+		if (m_last_submit_failed)
+			return;
+
 		// Frame generation replaces this present entirely: it consumes the rendering-finished
 		// semaphore for its own copy, then presents the interpolated frames and the real one in
 		// order. It returns false without consuming anything if it cannot run this frame, which
@@ -2140,10 +2145,6 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			present_swap_chain->AcquireNextImage();
 			return;
 		}
-
-		WaitForPresentBefore(has_new_picture);
-		if (m_last_submit_failed)
-			return;
 
 		// With Panel Sync on, every present carries an ID and no desired time (a desired time halves the render rate
 		// of some compositors): the compositor's report of each one steers the panel lock's phase. Off, a present is
