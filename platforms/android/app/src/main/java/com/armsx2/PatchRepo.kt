@@ -147,6 +147,7 @@ object PatchRepo {
     private val SERIAL_RE = Regex("^[A-Z]{4}-\\d{5}$")
     private val TREE_PATH_RE = Regex("\"path\"\\s*:\\s*\"([^\"]+\\.pnach)\"")
     private val ARCADE_NAME_RE = Regex("^NM\\d{5}")
+    private val DISC_NAME_RE = Regex("^([A-Z]{4}-\\d{5})_([0-9A-F]{8})")
     private val SECTION_RE = Regex("^\\s*\\[(.+?)]\\s*$")
     private val COMMENT_RE = Regex("^\\s*comment\\s*=\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val GAMETITLE_RE = Regex("(?m)^\\s*gametitle\\s*=\\s*(.+)$")
@@ -590,6 +591,14 @@ object PatchRepo {
         val stem = file.nameWithoutExtension.uppercase()
         if (crc != null && (stem.startsWith(crc) || (serial != null && stem.startsWith("${serial}_$crc")))) return true
         return serial != null && isCheat(file) && stem.startsWith("${serial}_")
+    }
+
+    /** The serial and CRC a file made for one disc has in its name ("SLUS-20312_BB3D833A my codes.pnach").
+     *  An arcade game's file has its game ID ("NM00012.pnach"); every arcade game has CRC 0. */
+    fun discInName(file: File): Pair<String, String>? {
+        val name = file.name.uppercase()
+        return DISC_NAME_RE.find(name)?.let { it.groupValues[1] to it.groupValues[2] }
+            ?: ARCADE_NAME_RE.find(name)?.let { it.value to "00000000" }
     }
 
     /** Whether the core runs [file]'s sections without their names in the enable list, as it does an

@@ -36,6 +36,17 @@ class InstalledPatchesTest {
     }
 
     @Test
+    fun aFileMadeForOneDiscNamesIt() {
+        fun disc(name: String) = PatchRepo.discInName(File("/data/cheats/$name"))
+        assertEquals("SLUS-20312" to "BB3D833A", disc("SLUS-20312_BB3D833A.pnach"))
+        assertEquals("SLUS-20312" to "BB3D833A", disc("slus-20312_bb3d833a my codes-2.pnach"))
+        assertEquals(null, disc("BB3D833A.pnach"))
+        assertEquals(null, disc("SLUS-20312.pnach"))
+        assertEquals(null, disc("my codes.pnach"))
+        assertEquals("NM00012" to "00000000", disc("NM00012 my codes.pnach"))
+    }
+
+    @Test
     fun onlyAnArcadeGamesPatchesRunWithoutBeingListed() {
         assertEquals(true, PatchRepo.runsUnlisted(File("/data/patches/NM00012.pnach")))
         assertEquals(false, PatchRepo.runsUnlisted(File("/data/cheats/NM00012.pnach")))

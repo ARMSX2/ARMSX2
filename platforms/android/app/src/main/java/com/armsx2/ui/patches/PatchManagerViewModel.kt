@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.armsx2.GameInfo
 import com.armsx2.PatchRepo
+import com.armsx2.RaLibrary
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.config.ConfigStore
 import com.armsx2.config.Settings
@@ -272,25 +273,33 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                 return@launch
             }
             val imported = withContext(Dispatchers.IO) { candidates.mapNotNull { importFile(it, target) } }
-            val matching = imported.filter { PatchRepo.loadsFor(it, target.serial, target.crc) }
+            val matching: List<Pair<File, Target>> = withContext(Dispatchers.IO) {
+                if (game != null) return@withContext imported
+                    .filter { PatchRepo.loadsFor(it, target.serial, target.crc) }.map { it to target }
+                val library = RaLibrary.cachedLibrary(getApplication())
+                imported.mapNotNull { file -> libraryTarget(file, library)?.let { file to it } }
+            }
             val on = if (!stillSelected(game) || targetFor(game) != target) emptyList() else cheatFiles.withLock {
                 // On where the file has its lines active, as it came.
-                withContext(Dispatchers.IO) { matching.filter { file ->
+                withContext(Dispatchers.IO) { matching.filter { (file, owner) ->
                     val cheats = cheatsIn(file)
-                    storeEnabled(file, target, PatchRepo.sections(cheats), PatchRepo.sections(cheats.filter { it.enabled }))
+                    storeEnabled(file, owner, PatchRepo.sections(cheats), PatchRepo.sections(cheats.filter { it.enabled }))
                 } }
             }
             if (on.isNotEmpty()) reloadCore()
+            val cheatsOff = on.any { (file, owner) -> PatchRepo.isCheat(file) &&
+                !ConfigStore.resolveForGame(game?.settingsKey ?: owner.serial).emuCore.enableCheats }
             val summary = buildString {
                 append(I18n.get("patches.import.result"))
                 append(" ${imported.size}/${candidates.size}")
                 if (game != null) {
                     append("\n${game.title} · ${target.serial.orEmpty()} ${target.crc.orEmpty()}")
                     append("\n${I18n.get("patches.import.applicable")} ${on.size}")
-                } else append("\n${I18n.get("patches.import.noTarget")}")
+                } else append("\n${I18n.get("patches.import.inLibrary")} ${on.size}")
                 if (imported.size == 1) append("\n${imported.single().name}")
-                if (on.size < imported.size && game != null)
-                    append("\n${I18n.get("patches.import.otherFiles")}")
+                if (cheatsOff) append("\n${I18n.get("patches.import.cheatsOff")}")
+                if (on.size < imported.size)
+                    append("\n${I18n.get(if (game != null) "patches.import.otherFiles" else "patches.import.unknownFiles")}")
                 append("\n${I18n.get("patches.restart.memory")}")
             }
             if (stillSelected(game)) {
@@ -900,8 +909,21 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         PatchRepo.parseInstalled(file.readText(), file.parentFile?.name ?: "cheats").second
     }.getOrDefault(emptyList())
 
-    /** The game whose enable list the cheats of [file] go in, on a screen that works on [game]. */
-    private suspend fun targetOf(file: File, game: GameInfo?): Target = targetFor(game)
+    /** The game whose enable list the cheats of [file] go in: the [game] the screen works on, else the
+     *  one in the file's name. */
+    private suspend fun targetOf(file: File, game: GameInfo?): Target =
+        if (game != null) targetFor(game)
+        else libraryTarget(file, RaLibrary.cachedLibrary(getApplication()))
+            ?: PatchRepo.discInName(file).let { Target(it?.first, it?.second) }
+
+    /** The disc in [library] that [file] is named after, if the core loads the file for it. The CRC is the
+     *  disc's own, which can differ from the one in a cheat file's name. Of two versions, the named one. */
+    private suspend fun libraryTarget(file: File, library: List<GameInfo>): Target? {
+        val (serial, crc) = PatchRepo.discInName(file) ?: return null
+        val discs = library.filter { it.serial.equals(serial, ignoreCase = true) }.map { targetFor(it) }
+            .filter { PatchRepo.loadsFor(file, it.serial, it.crc) }
+        return discs.firstOrNull { it.crc == crc } ?: discs.firstOrNull()
+    }
 
     /** Of [sections], all those of [file], put [on] in [target]'s enable list and take the others out. False
      *  when it is not known which game's list that is. */
