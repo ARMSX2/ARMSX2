@@ -8055,8 +8055,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_zstdDecoderDecode(
 // The card's file system is only ever written by the core's FolderMemoryCard, never by hand.
 
 // The 8 MB file memory card [p_file] as a folder card at [p_folder] (which must not exist yet).
-// False when the card is not an 8 MB card with ECC or could not be read. As the conversion does,
-// a dry run first, so a damaged card fails before anything is written.
+// False when the card is not an 8 MB card with ECC, could not be read or was not converted. As the
+// desktop's conversion does, a dry run first, so a damaged card fails before anything is written.
+// Not every file the storage had no room for shows here: the caller compares the card it makes.
 extern "C" JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_memcardFileToFolder(JNIEnv* env, jclass, jstring p_file, jstring p_folder) {
     const std::string file = GetJavaString(env, p_file);
@@ -8070,11 +8071,12 @@ Java_kr_co_iefriends_pcsx2_NativeApp_memcardFileToFolder(JNIEnv* env, jclass, js
     config.Enabled = true;
     config.Type = MemoryCardType::Folder;
     FolderMemoryCard card;
-    for (int pass = 0; pass < 2; pass++) {
-        card.Open(folder, config, 0, false, "", pass == 0);
-        for (size_t a = 0; a < src->size(); a += FolderMemoryCard::PageSizeRaw)
-            card.Save(src->data() + a, static_cast<u32>(a), FolderMemoryCard::PageSizeRaw);
-        card.Close();
+    for (const bool simulate : {true, false}) {
+        card.Open(folder, config, 0, false, "", simulate);
+        const bool copied = FileMcd_CopyToFolder(card, *src, [](u32) {});
+        card.Close(false);
+        if (!copied)
+            return JNI_FALSE;
     }
     return JNI_TRUE;
 }
@@ -8091,6 +8093,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_memcardFolderToFile(JNIEnv* env, jclass, js
     config.Type = MemoryCardType::Folder;
     FolderMemoryCard card;
     card.Open(folder, config, (8 * 1024 * 1024) / FolderMemoryCard::ClusterSize, false, "");
+    if (!card.IsPresent())
+        return JNI_FALSE;
     const size_t capacity = static_cast<size_t>(card.GetSizeInClusters()) * FolderMemoryCard::ClusterSizeRaw;
     std::vector<u8> out(capacity);
     for (size_t a = 0; a < capacity; a += FolderMemoryCard::PageSizeRaw)

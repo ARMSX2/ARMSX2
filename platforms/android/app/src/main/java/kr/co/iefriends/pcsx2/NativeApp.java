@@ -1188,7 +1188,7 @@ public class NativeApp {
 	 *  fileType (File only): 1=8MB, 2=16MB, 3=32MB, 4=64MB. Returns success. */
 	public static native boolean createMemoryCard(String name, int type, int fileType);
 	public static native boolean isMemoryCard(String name);
-	/** An 8 MB file memory card as a folder card at [folder] (not there yet); false when it can't be read. */
+	/** An 8 MB file memory card as a folder card at [folder] (not there yet); false when it can't be read or converted. */
 	public static native boolean memcardFileToFolder(String file, String folder);
 	/** A folder card as an 8 MB file memory card written to [file]. */
 	public static native boolean memcardFolderToFile(String folder, String file);

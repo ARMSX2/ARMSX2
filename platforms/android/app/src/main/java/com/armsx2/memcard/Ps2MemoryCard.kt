@@ -96,6 +96,12 @@ object Ps2MemoryCard {
     /** The names of the save folders on [file]; opens the card and closes it again. */
     fun saveNames(file: File): List<String> = open(file)?.use { card -> card.saves().map { it.folder } }.orEmpty()
 
+    /**
+     * Everything on the card image [file] by its path: "folder/name" to a file's bytes, "folder/" to none, and
+     * null for a file or folder that cannot be read. Null when the image or its root folder cannot be read.
+     */
+    fun contents(file: File): Map<String, ByteArray?>? = runCatching { ImageCard.open(file)?.use { it.contents() } }.getOrNull()
+
     /** The space left on [file] for saves, in KB; opens the card and closes it again. */
     fun freeKb(file: File): Long? = runCatching { open(file)?.use { it.freeKb() } }.getOrNull()
 
@@ -223,9 +229,11 @@ object Ps2MemoryCard {
 
         private class Entry(val mode: Int, val length: Int, val cluster: Int, val name: String, val modified: Long)
 
-        private fun entries(rel: Int, count: Int): List<Entry> {
-            if (count <= 0 || count > 4096) return emptyList()
-            val raw = read(rel, count * ENTRY) ?: return emptyList()
+        private fun entries(rel: Int, count: Int): List<Entry> = entriesOrNull(rel, count).orEmpty()
+
+        private fun entriesOrNull(rel: Int, count: Int): List<Entry>? {
+            if (count <= 0 || count > 4096) return null
+            val raw = read(rel, count * ENTRY) ?: return null
             return (0 until count).map { i ->
                 val o = i * ENTRY
                 var end = o + 0x40
@@ -255,6 +263,26 @@ object Ps2MemoryCard {
                     )
                 }
         }.getOrDefault(emptyList())
+
+        fun contents(): Map<String, ByteArray?>? {
+            val out = LinkedHashMap<String, ByteArray?>()
+            val seen = HashSet<Int>() // A damaged folder can lead back to one it is in.
+            fun add(path: String, entries: List<Entry>) {
+                for (e in entries.drop(2)) {
+                    if (e.mode and MODE_EXISTS == 0) continue
+                    if (e.mode and MODE_DIR != 0) {
+                        val inside = if (seen.add(e.cluster)) entriesOrNull(e.cluster, e.length) else null
+                        out["$path${e.name}/"] = inside?.let { ByteArray(0) }
+                        add("$path${e.name}/", inside.orEmpty())
+                    } else if (e.mode and MODE_FILE != 0) {
+                        out[path + e.name] = read(e.cluster, e.length)
+                    }
+                }
+            }
+            val rootCount = entries(rootCluster, 1).firstOrNull()?.length ?: return null
+            add("", entriesOrNull(rootCluster, rootCount) ?: return null)
+            return out
+        }
 
         override fun info(folder: String): SaveInfo? = runCatching {
             val rootCount = entries(rootCluster, 1).firstOrNull()?.length ?: return null
