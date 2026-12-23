@@ -1457,7 +1457,7 @@
  "perf.fix.fullVu0Sync": "Full VU0 Sync",
  "perf.fix.fullVu0Sync.desc": "VU0'ı EE ile tamamen senkronize eder; sıkı VU0 zamanlaması gereken oyunlardaki donmaları ve hataları düzeltir.",
  "perf.fix.gamedbFixes": "GameDB Fixes",
- "perf.fix.gamedbFixes.desc": "Aşağıdaki uyumluluk düzeltmeleri ile ARMSX2'nin oyun veritabanından gelen otomatik, oyuna özel düzeltmeler için ana anahtar. Sorun gidermiyorsanız açık bırakın.",
+ "perf.fix.gamedbFixes.desc": "ARMSX2'nin oyun veritabanından gelen otomatik, oyuna özel düzeltmeleri uygular. Aşağıdaki düzeltmeler bu kapalıyken de çalışır. Sorun gidermiyorsanız açık bırakın.",
  "perf.fix.gifFifo": "GIF FIFO",
  "perf.fix.gifFifo.desc": "GIF FIFO'yu doğru şekilde emüle eder; FIFA Street 2 ve Hot Wheels gibi oyunlardaki grafik hatalarını düzeltir.",
  "perf.fix.goemonTlb": "Goemon TLB",

@@ -1335,7 +1335,7 @@
  "perf.fix.fullVu0Sync": "Full VU0 Sync",
  "perf.fix.fullVu0Sync.desc": "Synchronisiert VU0 vollständig mit der EE und behebt Einfrieren und Grafikfehler in Spielen, die enges VU0-Timing brauchen.",
  "perf.fix.gamedbFixes": "GameDB-Fixes",
- "perf.fix.gamedbFixes.desc": "Hauptschalter für die Kompatibilitäts-Fixes unten sowie für die automatischen Fixes pro Spiel aus der Spieldatenbank von ARMSX2. Außer zur Fehlersuche eingeschaltet lassen.",
+ "perf.fix.gamedbFixes.desc": "Wendet die automatischen Fixes pro Spiel aus der Spieldatenbank von ARMSX2 an. Die Fixes unten wirken auch, wenn dies ausgeschaltet ist. Außer zur Fehlersuche eingeschaltet lassen.",
  "perf.fix.gifFifo": "GIF FIFO",
  "perf.fix.gifFifo.desc": "Emuliert das GIF-FIFO genau und behebt Grafikfehler in Spielen wie FIFA Street 2 und Hot Wheels.",
  "perf.fix.goemonTlb": "Goemon TLB",

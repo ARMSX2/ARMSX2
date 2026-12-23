@@ -351,13 +351,10 @@ data class EmuCoreSettings(
      *  Kept in the model anyway so the toggle's description can state the real port rather
      *  than assuming the default. Editable in the INI for the rare case that needs it. */
     val pineSlot: Int = 28011,
-    /** EmuCore/EnableGameFixes — master switch that lets the GameDB apply each game's
-     *  curated compatibility gamefixes (e.g. VuAddSubHack, SkipMPEGHack). Defaults TRUE
-     *  to match upstream PCSX2 (Pcsx2Config.cpp EnableGameFixes = true) and trak's Mac:
-     *  Android was the outlier defaulting it false, which silently skipped every GameDB
-     *  CPU gamefix — that's what broke Valkyrie Profile 2 (needs VuAddSubHack; without it
-     *  the first VU0 program diverges and the EE derails to PC=0) and made Skip MPEG inert.
-     *  GameDB gamefixes are per-game curated, so on-by-default only helps compatibility. */
+    /** EmuCore/EnableGameFixes — lets the GameDB apply what it lists for a game: rounding and
+     *  clamping modes, speed hacks, game fixes and thread choices. Its graphics fixes and the
+     *  gamefix* settings below do not depend on it. On by default, as in PCSX2: without the
+     *  database's VuAddSubHack, for one, Valkyrie Profile 2 crashes. */
     val enableGameFixes: Boolean = true,
     /** EmuCore/Gamefixes/SoftwareRendererFMVHack. */
     val gamefixSoftwareRendererFmv: Boolean = false,

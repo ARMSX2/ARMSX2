@@ -1490,7 +1490,7 @@
   "perf.fix.fullVu0Sync": "Tevahiya VU0 Sync",
   "perf.fix.fullVu0Sync.desc": "VU0 bi tevahî bi EE re hevdemîne, cemidîn û xeletiyên di lîstikên ku demjimêra hişk a VU0 hewce dikin de rast dike.",
   "perf.fix.gamedbFixes": "GameDB rast dike",
-  "perf.fix.gamedbFixes.desc": "Şaltera sereke ji bo rastkirinên lihevhatinê yên jêrîn, û herwiha rastkirinên xweser ên per-lîstik ên ji databasa lîstikan a ARMSX2. Vekirî bihêle heta ku hûn pirsgirêkekê çareser bikin.",
+  "perf.fix.gamedbFixes.desc": "Rastkirinên xweser ên per-lîstik ên ji databasa lîstikan a ARMSX2 disepîne. Rastkirinên jêrîn dixebitin, ev vekirî be an girtî be. Vekirî bihêle heta ku hûn pirsgirêkekê çareser bikin.",
   "perf.fix.gifFifo": "GIF FIFO",
   "perf.fix.gifFifo.desc": "GIF FIFO bi rastî emûl dike, xeletiyên grafîkî yên di lîstikên mîna FIFA Street 2 û Hot Wheels de rast dike.",
   "perf.fix.goemonTlb": "Goemon TLB",

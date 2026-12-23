@@ -1457,7 +1457,7 @@
  "perf.fix.fullVu0Sync": "Full VU0 Sync",
  "perf.fix.fullVu0Sync.desc": "VU0을 EE와 완전히 동기화해, 정밀한 VU0 타이밍이 필요한 게임의 멈춤과 결함을 수정합니다.",
  "perf.fix.gamedbFixes": "GameDB Fixes",
- "perf.fix.gamedbFixes.desc": "아래의 호환성 수정과 ARMSX2 게임 데이터베이스의 게임별 자동 수정을 위한 마스터 스위치입니다. 문제 해결 중이 아니라면 켜 두세요.",
+ "perf.fix.gamedbFixes.desc": "ARMSX2 게임 데이터베이스의 게임별 자동 수정을 적용합니다. 아래의 수정은 이 설정이 꺼져 있어도 작동합니다. 문제 해결 중이 아니라면 켜 두세요.",
  "perf.fix.gifFifo": "GIF FIFO",
  "perf.fix.gifFifo.desc": "GIF FIFO를 정확하게 에뮬레이트해 FIFA Street 2, Hot Wheels 같은 게임의 그래픽 결함을 수정합니다.",
  "perf.fix.goemonTlb": "Goemon TLB",

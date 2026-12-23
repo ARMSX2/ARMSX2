@@ -1513,7 +1513,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "perf.fix.vuSync" to "VU Sync",
     // Per-setting descriptions for the GameDB Fixes toggles (restored after the UI rework).
     "perf.fix.skipBios.desc" to "Boots the game directly, skipping the PS2 startup/BIOS animation. Safe to leave on.",
-    "perf.fix.gamedbFixes.desc" to "Master switch for the compatibility fixes below, plus the automatic per-game fixes from ARMSX2's game database. Leave on unless troubleshooting.",
+    "perf.fix.gamedbFixes.desc" to "Applies the automatic per-game fixes from ARMSX2's game database. The fixes below work whether this is on or off. Leave on unless troubleshooting.",
     "perf.fix.skipMpeg.desc" to "Forces FMV videos to report as finished. A last-resort fix for games that hang on full-motion video. Best set per-game (see the warning when enabled).",
     "perf.fix.fmvSoftware.desc" to "Renders FMVs with the software renderer to fix garbled or corrupted pre-rendered video in some games.",
     "perf.fix.eeTiming.desc" to "Tweaks EE timing for the handful of games sensitive to it (e.g. Digital Devil Saga, SSX On Tour). Off by default.",

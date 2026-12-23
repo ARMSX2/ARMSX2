@@ -1457,7 +1457,7 @@
   "perf.fix.fullVu0Sync": "Full VU0 Sync",
   "perf.fix.fullVu0Sync.desc": "VU0をEEと完全に同期させ、厳密なVU0タイミングが必要なゲームのフリーズや不具合を修正します。",
   "perf.fix.gamedbFixes": "GameDB Fixes",
-  "perf.fix.gamedbFixes.desc": "下の互換性修正と、ARMSX2のゲームデータベースによるゲームごとの自動修正のマスタースイッチです。トラブルシューティング時以外はオンのままにしてください。",
+  "perf.fix.gamedbFixes.desc": "ARMSX2のゲームデータベースによるゲームごとの自動修正を適用します。下の修正は、これがオフでも機能します。トラブルシューティング時以外はオンのままにしてください。",
   "perf.fix.gifFifo": "GIF FIFO",
   "perf.fix.gifFifo.desc": "GIF FIFOを正確にエミュレートし、FIFA Street 2やHot Wheelsなどのゲームのグラフィック不具合を修正します。",
   "perf.fix.goemonTlb": "Goemon TLB",

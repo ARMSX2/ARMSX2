@@ -1458,7 +1458,7 @@
  "perf.fix.fullVu0Sync": "Full VU0 Sync",
  "perf.fix.fullVu0Sync.desc": "使 VU0 与 EE 完全同步，修复需要精确 VU0 时序的游戏中的卡死和异常问题。",
  "perf.fix.gamedbFixes": "GameDB Fixes",
- "perf.fix.gamedbFixes.desc": "下方兼容性修复的总开关，同时控制 ARMSX2 游戏数据库提供的逐游戏自动修复。除非正在排查问题，否则请保持开启。",
+ "perf.fix.gamedbFixes.desc": "应用 ARMSX2 游戏数据库提供的逐游戏自动修复。无论此项是否开启，下方的修复都有效。除非正在排查问题，否则请保持开启。",
  "perf.fix.gifFifo": "GIF FIFO",
  "perf.fix.gifFifo.desc": "精确模拟 GIF FIFO，修复 FIFA Street 2 和 Hot Wheels 等游戏中的画面异常。",
  "perf.fix.goemonTlb": "Goemon TLB",

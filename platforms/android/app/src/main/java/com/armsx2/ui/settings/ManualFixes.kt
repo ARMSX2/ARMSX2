@@ -14,9 +14,9 @@ internal class ManualFix(
     val isOn: (EmuCoreSettings) -> Boolean,
     private val change: EmuCoreSettings.(Boolean) -> EmuCoreSettings,
 ) {
-    /** [settings] with this fix on or off. */
-    fun set(settings: Settings, on: Boolean): Settings =
-        settings.copy(emuCore = settings.emuCore.change(on).copy(enableGameFixes = true))
+    /** [settings] with this fix on or off. It works whether the game database's own fixes are on or off
+     *  ([EmuCoreSettings.enableGameFixes]), so that switch stays as the player set it. */
+    fun set(settings: Settings, on: Boolean): Settings = settings.copy(emuCore = settings.emuCore.change(on))
 }
 
 /** Every manual fix, in the order the Fixes tab lists them. */

@@ -1627,7 +1627,7 @@
  "perf.fix.compatPatches": "Patches de compatibilidade",
  "perf.fix.compatPatches.desc": "Aplica os patches de compatibilidade por jogo incluídos no ARMSX2: as correções que alguns jogos precisam para inicializar ou renderizar corretamente. Mesma ideia das correções do GameDB acima e é seguro deixá-las ativadas. NÃO habilita widescreen ou cheats; aqueles ficam na tela Patches. Entra em vigor na próxima inicialização.",
  "perf.fix.skipBios.desc": "Inicializa o jogo diretamente, ignorando a animação de inicialização/BIOS do PS2. É seguro deixar ligado.",
- "perf.fix.gamedbFixes.desc": "Chave mestre para as correções de compatibilidade abaixo, além das correções automáticas por jogo do banco de dados de jogos do ARMSX2. Deixe ativado, a menos que seja solução de problemas.",
+ "perf.fix.gamedbFixes.desc": "Aplica as correções automáticas por jogo do banco de dados de jogos do ARMSX2. As correções abaixo funcionam com esta opção ativada ou não. Deixe ativado, a menos que seja solução de problemas.",
  "perf.fix.skipMpeg.desc": "Força os vídeos FMV a serem relatados como concluídos. Uma solução de último recurso para jogos que travam em vídeo full-motion. Melhor conjunto por jogo (veja o aviso quando ativado).",
  "perf.fix.fmvSoftware.desc": "Renderiza FMVs com o renderizador de software para corrigir vídeos pré-renderizados distorcidos ou corrompidos em alguns jogos.",
  "perf.fix.eeTiming.desc": "Ajusta o tempo de EE para alguns jogos sensíveis a ele (por exemplo, Digital Devil Saga, SSX On Tour). Desativado por padrão.",

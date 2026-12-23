@@ -1457,7 +1457,7 @@
   "perf.fix.fullVu0Sync": "Full VU0 Sync",
   "perf.fix.fullVu0Sync.desc": "Đồng bộ hoàn toàn VU0 với EE, sửa lỗi đứng hình và glitch ở các game cần định thời VU0 chặt chẽ.",
   "perf.fix.gamedbFixes": "GameDB Fixes",
-  "perf.fix.gamedbFixes.desc": "Công tắc chính cho các bản sửa tương thích bên dưới, cùng các bản sửa tự động theo từng game từ cơ sở dữ liệu game của ARMSX2. Để bật trừ khi đang chẩn đoán lỗi.",
+  "perf.fix.gamedbFixes.desc": "Áp dụng các bản sửa tự động theo từng game từ cơ sở dữ liệu game của ARMSX2. Các bản sửa bên dưới vẫn hoạt động dù mục này bật hay tắt. Để bật trừ khi đang chẩn đoán lỗi.",
   "perf.fix.gifFifo": "GIF FIFO",
   "perf.fix.gifFifo.desc": "Giả lập chính xác GIF FIFO, sửa lỗi hình ảnh ở các game như FIFA Street 2 và Hot Wheels.",
   "perf.fix.goemonTlb": "Goemon TLB",
