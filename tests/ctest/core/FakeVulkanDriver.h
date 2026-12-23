@@ -41,6 +41,8 @@ namespace FakeVulkan
 		std::set<std::string> features;
 		/// Feature structs the driver does not know and leaves as the caller filled them.
 		std::set<VkStructureType> unknown_structs;
+		/// Functions of listed extensions the driver does not have.
+		std::set<std::string> missing_functions;
 		/// It has vkCmdDrawRunARMSX2, the run entry of our own drivers.
 		bool run_entry = false;
 		/// It times the GPU: each timestamp is a microsecond after the one before it.
@@ -197,6 +199,8 @@ namespace FakeVulkan
 					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT,
 					FEATURE(shaderSampledImageArrayNonUniformIndexing), FEATURE(runtimeDescriptorArray),
 					FEATURE(descriptorBindingPartiallyBound))
+				STRUCT(VkPhysicalDeviceHostQueryResetFeaturesEXT,
+					VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES_EXT, FEATURE(hostQueryReset))
 				default:
 					break;
 			}
@@ -573,6 +577,8 @@ namespace FakeVulkan
 
 	inline PFN_vkVoidFunction Find(const char* name)
 	{
+		if (state.gpu.missing_functions.contains(name))
+			return nullptr;
 		if (state.gpu.run_entry && std::string_view(name) == "vkCmdDrawRunARMSX2")
 			return reinterpret_cast<PFN_vkVoidFunction>(&DrawRun);
 		if (const auto it = Overrides().find(name); it != Overrides().end())

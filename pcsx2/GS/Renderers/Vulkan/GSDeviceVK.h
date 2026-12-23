@@ -132,6 +132,8 @@ public:
 		/// bindings: the run program (GSRunEmitterVK) samples each merged row's own texture from one array. Requested
 		/// wherever the driver has all three features.
 		bool vk_ext_descriptor_indexing : 1;
+		/// VK_EXT_host_query_reset: the GPU timer resets its queries from the CPU (StartGPUTiming).
+		bool vk_ext_host_query_reset : 1;
 	};
 
 	/// The extensions a window needs: VK_KHR_surface and the platform's surface extension on the

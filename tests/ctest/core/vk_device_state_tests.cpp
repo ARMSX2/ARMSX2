@@ -306,3 +306,14 @@ TEST_F(VkGpuTimer, TheCommandBufferResetsItsQueries)
 	EXPECT_GT(state.command_query_resets, 0u);
 	EXPECT_EQ(state.host_query_resets, 0u);
 }
+
+// A reset in the command buffer waits for all work before it, the previous submit's included. The drivers that can take
+// it from the CPU get none.
+TEST_F(VkGpuTimer, TheCpuResetsTheQueriesWhereTheDriverCan)
+{
+	ASSERT_NO_FATAL_FAILURE(TimeCommandBuffers({.name = "Plain",
+		.extensions = {"VK_KHR_push_descriptor", "VK_EXT_host_query_reset"},
+		.features = {"hostQueryReset"}}));
+	EXPECT_EQ(state.command_query_resets, 0u);
+	EXPECT_GT(state.host_query_resets, 0u);
+}

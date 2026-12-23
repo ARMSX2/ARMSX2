@@ -28,12 +28,12 @@ namespace
 				"VK_EXT_attachment_feedback_loop_layout", "VK_EXT_attachment_feedback_loop_dynamic_state",
 				"VK_EXT_line_rasterization", "VK_KHR_driver_properties", "VK_EXT_image_compression_control",
 				"VK_EXT_descriptor_indexing", "VK_KHR_vulkan_memory_model", "VK_EXT_robustness2",
-				"VK_KHR_shader_float16_int8"},
+				"VK_KHR_shader_float16_int8", "VK_EXT_host_query_reset"},
 			.features = {"provokingVertexLast", "bresenhamLines", "rasterizationOrderColorAttachmentAccess",
 				"rasterizationOrderDepthAttachmentAccess", "attachmentFeedbackLoopLayout",
 				"attachmentFeedbackLoopDynamicState", "swapchainMaintenance1", "vulkanMemoryModel", "nullDescriptor",
 				"shaderFloat16", "imageCompressionControl", "shaderSampledImageArrayNonUniformIndexing",
-				"runtimeDescriptorArray", "descriptorBindingPartiallyBound"},
+				"runtimeDescriptorArray", "descriptorBindingPartiallyBound", "hostQueryReset"},
 		};
 	}
 
@@ -100,6 +100,7 @@ namespace
 		ADD(vk_ext_device_fault);
 		ADD(vk_ext_image_compression_control);
 		ADD(vk_ext_descriptor_indexing);
+		ADD(vk_ext_host_query_reset);
 #undef ADD
 		return names;
 	}
@@ -118,7 +119,7 @@ TEST_F(VkDeviceFeatures, Turnip)
 							 "vk_ext_attachment_feedback_loop_layout", "vk_ext_attachment_feedback_loop_dynamic_state",
 							 "vk_ext_line_rasterization", "vk_khr_driver_properties", "vk_ext_image_compression_control",
 							 "vk_ext_descriptor_indexing", "vk_khr_vulkan_memory_model", "vk_ext_robustness2_null_descriptor",
-							 "vk_khr_shader_float16_int8"}));
+							 "vk_khr_shader_float16_int8", "vk_ext_host_query_reset"}));
 	// Everything it has but the swap chain extension's, which a device with no window does not ask for.
 	Names features = Turnip().features;
 	features.erase("swapchainMaintenance1");
@@ -177,6 +178,7 @@ TEST_F(VkDeviceFeatures, AnExtensionListedWithoutItsFeatureIsLeftOut)
 		{"shaderSampledImageArrayNonUniformIndexing", {"vk_ext_descriptor_indexing"}},
 		{"runtimeDescriptorArray", {"vk_ext_descriptor_indexing"}},
 		{"descriptorBindingPartiallyBound", {"vk_ext_descriptor_indexing"}},
+		{"hostQueryReset", {"vk_ext_host_query_reset"}},
 	};
 
 	Open(Turnip(), "");
@@ -208,4 +210,13 @@ TEST_F(VkDeviceFeatures, AFeatureStructTheDriverDoesNotWriteIsUnsupported)
 	ASSERT_EQ(FakeVulkan::state.create_device_result, VK_SUCCESS);
 	EXPECT_FALSE(Settled().contains("vk_ext_provoking_vertex"));
 	EXPECT_FALSE(Settled().contains("vk_ext_attachment_feedback_loop_dynamic_state"));
+}
+
+TEST_F(VkDeviceFeatures, HostQueryResetWithoutItsFunctionIsLeftOut)
+{
+	Gpu gpu = Turnip();
+	gpu.missing_functions = {"vkResetQueryPoolEXT"};
+	Open(gpu, "");
+	ASSERT_EQ(FakeVulkan::state.create_device_result, VK_SUCCESS);
+	EXPECT_FALSE(Settled().contains("vk_ext_host_query_reset"));
 }

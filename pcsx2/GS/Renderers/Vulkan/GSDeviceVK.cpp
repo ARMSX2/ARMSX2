@@ -553,6 +553,7 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list)
 	// VK_EXT_descriptor_indexing: the run program's per-row textures (GSRunEmitterVK.h). Its features are probed in
 	// CreateDevice; without them the run program stays off and the extension is enabled but unused.
 	m_optional_extensions.vk_ext_descriptor_indexing = SupportsExtension(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME, false);
+	m_optional_extensions.vk_ext_host_query_reset = SupportsExtension(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME, false);
 
 	if (m_optional_extensions.vk_swapchain_maintenance1)
 	{
@@ -802,6 +803,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_FEATURES_EXT};
 	VkPhysicalDeviceDescriptorIndexingFeaturesEXT descriptor_indexing_feature = {
 		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT};
+	VkPhysicalDeviceHostQueryResetFeaturesEXT host_query_reset_feature = {
+		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES_EXT};
 
 	// An advertised EXTENSION does not guarantee its FEATURE bit, and asking for a feature the
 	// driver does not have fails vkCreateDevice outright with VK_ERROR_FEATURE_NOT_PRESENT —
@@ -840,6 +843,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_FEATURES_EXT};
 		VkPhysicalDeviceDescriptorIndexingFeaturesEXT probe_di = {
 			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES_EXT};
+		VkPhysicalDeviceHostQueryResetFeaturesEXT probe_hqr = {
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES_EXT};
 
 		// Only chain what we would actually enable: querying a struct whose extension is absent is
 		// not something the spec promises anything about.
@@ -870,6 +875,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 			Vulkan::AddPointerToChain(&probe, &probe_icc);
 		if (m_optional_extensions.vk_ext_descriptor_indexing)
 			Vulkan::AddPointerToChain(&probe, &probe_di);
+		if (m_optional_extensions.vk_ext_host_query_reset)
+			Vulkan::AddPointerToChain(&probe, &probe_hqr);
 		vkGetPhysicalDeviceFeatures2(m_physical_device, &probe);
 
 		// Returns the flag rather than taking it by reference: m_optional_extensions members are
@@ -927,6 +934,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 			m_optional_extensions.vk_ext_descriptor_indexing,
 			probe_di.shaderSampledImageArrayNonUniformIndexing == VK_TRUE && probe_di.runtimeDescriptorArray == VK_TRUE &&
 				probe_di.descriptorBindingPartiallyBound == VK_TRUE);
+		m_optional_extensions.vk_ext_host_query_reset = keep("VK_EXT_host_query_reset",
+			m_optional_extensions.vk_ext_host_query_reset, probe_hqr.hostQueryReset == VK_TRUE);
 
 		// Depth ROAA is an optional sub-feature: a driver can offer the extension and colour
 		// access yet not depth.
@@ -1006,6 +1015,11 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 		descriptor_indexing_feature.descriptorBindingPartiallyBound = VK_TRUE;
 		Vulkan::AddPointerToChain(&device_info, &descriptor_indexing_feature);
 	}
+	if (m_optional_extensions.vk_ext_host_query_reset)
+	{
+		host_query_reset_feature.hostQueryReset = VK_TRUE;
+		Vulkan::AddPointerToChain(&device_info, &host_query_reset_feature);
+	}
 
 	VkResult res = vkCreateDevice(m_physical_device, &device_info, nullptr, &m_device);
 	if (res != VK_SUCCESS)
@@ -1019,6 +1033,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 	// With the device created, we can fill the remaining entry points.
 	if (!Vulkan::LoadVulkanDeviceFunctions(m_device, !m_window_system.device.empty()))
 		return false;
+	if (!vkResetQueryPoolEXT)
+		m_optional_extensions.vk_ext_host_query_reset = false;
 
 	// Grab the graphics and present queues.
 	vkGetDeviceQueue(m_device, m_graphics_queue_family_index, 0, &m_graphics_queue);
@@ -1783,7 +1799,13 @@ void GSDeviceVK::StartGPUTiming(u32 index)
 	if (m_gpu_timing_enabled || m_spin_timer)
 	{
 		FrameResources& resources = m_frame_resources[index];
-		vkCmdResetQueryPool(resources.command_buffers[1], m_timestamp_query_pool, index * 2, 2);
+		// From the CPU where the driver can. The reset in the command buffer is a barrier against all work before it, so
+		// on a tiled GPU the vertex work of this submit can wait for the pixels of the last one. The GPU has finished
+		// with these two queries and their times were read: ActivateCommandBuffer waits for that before it gets here.
+		if (m_optional_extensions.vk_ext_host_query_reset)
+			vkResetQueryPoolEXT(m_device, m_timestamp_query_pool, index * 2, 2);
+		else
+			vkCmdResetQueryPool(resources.command_buffers[1], m_timestamp_query_pool, index * 2, 2);
 		vkCmdWriteTimestamp(
 			resources.command_buffers[1], VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, m_timestamp_query_pool, index * 2);
 		resources.timestamp_query_state = QueryState::Querying;
@@ -12065,6 +12087,7 @@ void GSDeviceVK::CollectDriverReport(GSDriverReport::BackendReport& out) const
 	OPT(vk_ext_robustness2_null_descriptor);
 	OPT(vk_ext_device_fault);
 	OPT(vk_ext_image_compression_control);
+	OPT(vk_ext_host_query_reset);
 #undef OPT
 	w.EndObject();
 
