@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "Achievements.h"
+#include "CDVD/CDVDcommon.h"
 #include "Config.h"
 #include "GS/GS.h"
 #include "GS/Renderers/Common/GSDevice.h"
@@ -34,7 +35,9 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -88,6 +91,7 @@ namespace
 			g_large_font = {};
 
 			s_game_settings_interface.reset();
+			s_game_settings_entry.reset();
 			s_game_settings_serial.clear();
 			s_game_settings_crc = 0;
 			s_game_settings_changed = false;
@@ -442,4 +446,42 @@ TEST_F(BigPictureSettings, AGamesOldSettingsFileIsTheOneThatIsEdited)
 	ASSERT_TRUE(FileSystem::WriteStringToFile(VMManager::GetGameSettingsPath({}, 0).c_str(), "[EmuCore]\nEnableCheats = true\n"));
 	SwitchToGameSettings("NM00001", 0);
 	EXPECT_EQ(s_game_settings_interface->GetFileName(), VMManager::GetGameSettingsPath("NM00001", 0));
+}
+
+// ------------------------------------------------------------------ the disc of an ELF
+
+TEST_F(BigPictureSettings, ADiscPathSetWhileTheDiscReaderIsBusyIsSavedAndSaysTheListIsBehind)
+{
+	const std::string elf = Path::Combine(m_dir, "Homebrew.elf");
+	const std::string disc = Path::Combine(m_dir, "Disc.iso");
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(elf.c_str(), "ELF", 3));
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(disc.c_str(), "ISO", 3));
+	SwitchToGameSettings({}, 0x1234abcd);
+	s_game_settings_entry = std::make_unique<GameList::Entry>();
+	s_game_settings_entry->type = GameList::EntryType::ELF;
+	s_game_settings_entry->path = elf;
+
+	// What a running game or a scan does.
+	std::promise<void> busy, done;
+	std::thread reader([&busy, wait = done.get_future()] {
+		const bool locked = cdvdLock();
+		busy.set_value();
+		wait.wait();
+		if (locked)
+			cdvdUnlock();
+	});
+	busy.get_future().wait();
+
+	Press(&DrawSummarySettingsPage, ICON_FA_COMPACT_DISC " Disc Path");
+	Pick(ICON_FA_FILE " Disc.iso");
+	done.set_value();
+	reader.join();
+
+	INISettingsInterface saved(VMManager::GetGameSettingsPath({}, 0x1234abcd));
+	ASSERT_TRUE(saved.Load());
+	EXPECT_EQ(saved.GetStringValue("EmuCore", "DiscPath"), disc);
+
+	std::this_thread::sleep_for(100ms); // the message fades in
+	Frame();
+	EXPECT_FALSE(ImGui::GetForegroundDrawList()->VtxBuffer.empty()) << "no message on the screen";
 }

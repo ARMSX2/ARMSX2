@@ -7,6 +7,7 @@
 // for a good one.
 
 #include "Achievements.h"
+#include "CDVD/CDVD.h"
 #include "CDVD/CDVDcommon.h"
 #include "CDVD/ChdWriter.h"
 #include "CDVD/IsoFileFormats.h"
@@ -16,6 +17,7 @@
 #include "Elfheader.h"
 #include "GameList.h"
 #include "Host.h"
+#include "INISettingsInterface.h"
 #include "StubHostTasks.h"
 #include "VMManager.h"
 
@@ -37,6 +39,7 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <iterator>
 #include <optional>
@@ -252,7 +255,8 @@ namespace
 			m_games = Path::Combine(m_root, "games");
 			m_old_cache = std::exchange(EmuFolders::Cache, Path::Combine(m_root, "cache"));
 			m_old_settings = std::exchange(EmuFolders::Settings, Path::Combine(m_root, "settings"));
-			for (const std::string& dir : {m_games, EmuFolders::Cache, EmuFolders::Settings})
+			m_old_game_settings = std::exchange(EmuFolders::GameSettings, Path::Combine(m_root, "gamesettings"));
+			for (const std::string& dir : {m_games, EmuFolders::Cache, EmuFolders::Settings, EmuFolders::GameSettings})
 				ASSERT_TRUE(FileSystem::CreateDirectoryPath(dir.c_str(), true));
 
 			SettingsInterface& base = StubHost::BaseSettings();
@@ -276,6 +280,7 @@ namespace
 			GameList::Refresh(true);
 			EmuFolders::Cache = m_old_cache;
 			EmuFolders::Settings = m_old_settings;
+			EmuFolders::GameSettings = m_old_game_settings;
 			std::error_code ec;
 			std::filesystem::remove_all(m_root, ec);
 		}
@@ -316,7 +321,7 @@ namespace
 		std::string m_root, m_games, m_played, m_other;
 
 	private:
-		std::string m_old_cache, m_old_settings;
+		std::string m_old_cache, m_old_settings, m_old_game_settings;
 		bool m_playing = false;
 	};
 
@@ -386,24 +391,23 @@ namespace
 		std::vector<std::string> errors;
 	};
 
-	// Edits a game as soon as a scan has something to say, which is before it has looked at any file.
+	// Calls `edit` as soon as a scan has something to say, which is before it has looked at any file.
 	class EditDuringScan final : public QuietProgress
 	{
 	public:
-		explicit EditDuringScan(std::string path)
-			: m_path(std::move(path))
+		explicit EditDuringScan(std::function<void()> edit)
+			: m_edit(std::move(edit))
 		{
 		}
 
 		void SetStatusText(const char* text) override
 		{
-			if (!std::exchange(m_edited, true))
-				GameList::SaveCustomTitleForPath(m_path, "My Title");
+			if (m_edit)
+				std::exchange(m_edit, nullptr)();
 		}
 
 	private:
-		std::string m_path;
-		bool m_edited = false;
+		std::function<void()> m_edit;
 	};
 } // namespace
 
@@ -414,7 +418,7 @@ TEST_F(CdvdLock, ATitleEditDuringAScanIsKeptAndLosesNoGameFromTheCache)
 	const std::string added = Path::Combine(m_games, "Added.iso");
 	ASSERT_TRUE(FileSystem::WriteBinaryFile(added.c_str(), image.data(), image.size()));
 
-	EditDuringScan progress(m_played);
+	EditDuringScan progress([this] { GameList::SaveCustomTitleForPath(m_played, "My Title"); });
 	GameList::Refresh(false, false, &progress);
 	EXPECT_EQ(Listed(m_played).title, "My Title");
 
@@ -433,6 +437,61 @@ TEST_F(CdvdLock, ARescanIsRefusedWhileAGameHasTheDiscReader)
 
 	StopPlaying();
 	EXPECT_TRUE(OnAnotherThread([this] { return GameList::RescanPath(m_other); }));
+	EXPECT_EQ(Listed(m_other).serial, "SLUS-99902");
+}
+
+// An ELF is listed with the serial of the disc its settings name.
+class CdvdLockElf : public CdvdLock
+{
+protected:
+	void SetUp() override
+	{
+		CdvdLock::SetUp();
+		m_elf = Path::Combine(m_games, "Homebrew.elf");
+		const std::vector<u8> elf = MakeElf(0x300000);
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(m_elf.c_str(), elf.data(), elf.size()));
+		SetDisc(m_played);
+		GameList::Refresh(true);
+		ASSERT_EQ(Listed(m_elf).type, GameList::EntryType::ELF);
+		ASSERT_EQ(Listed(m_elf).serial, "SLUS-99901");
+	}
+
+	void SetDisc(const std::string& path)
+	{
+		INISettingsInterface settings(VMManager::GetGameSettingsPath({}, cdvdGetElfCRC(m_elf)));
+		settings.SetStringValue("EmuCore", "DiscPath", path.c_str());
+		ASSERT_TRUE(settings.Save());
+	}
+
+	std::string m_elf;
+};
+
+TEST_F(CdvdLockElf, ADiscChosenDuringAGameIsReadByTheNextScan)
+{
+	StartPlaying();
+	SetDisc(m_other);
+	EXPECT_FALSE(OnAnotherThread([this] { return GameList::RescanPath(m_elf); }));
+	EXPECT_TRUE(GameReadsItsDisc());
+	EXPECT_EQ(Listed(m_elf).serial, "SLUS-99901");
+	StopPlaying();
+
+	GameList::Refresh(false);
+	EXPECT_EQ(Listed(m_elf).serial, "SLUS-99902");
+	EXPECT_EQ(Listed(m_played).serial, "SLUS-99901");
+
+	// And it is kept: from the cache alone.
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_elf).serial, "SLUS-99902");
+}
+
+TEST_F(CdvdLockElf, ADiscChosenDuringAScanIsReadByThatScan)
+{
+	EditDuringScan progress([this] {
+		SetDisc(m_other);
+		EXPECT_FALSE(OnAnotherThread([this] { return GameList::RescanPath(m_elf); }));
+	});
+	GameList::Refresh(false, false, &progress);
+	EXPECT_EQ(Listed(m_elf).serial, "SLUS-99902");
 	EXPECT_EQ(Listed(m_other).serial, "SLUS-99902");
 }
 

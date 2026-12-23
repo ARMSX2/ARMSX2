@@ -69,6 +69,8 @@ namespace GameList
 	static void ApplyCustomTitleAndRegion(GameList::Entry* entry, const INISettingsInterface& custom_attributes_ini);
 	static void UpdateCustomTitleAndRegion(const std::string& path, const INISettingsInterface& custom_attributes_ini);
 
+	static GameList::Entry* FindListedOrCachedEntry(const std::string& path);
+	static void MarkForNextScan(const std::string& path);
 	static bool GetGameListEntryFromCache(const std::string& path, GameList::Entry* entry);
 	static void ScanDirectory(const char* path, bool recursive, bool only_cache, const std::vector<std::string>& excluded_paths,
 		const PlayedTimeMap& played_time_map, const INISettingsInterface& custom_attributes_ini, ProgressCallback* progress);
@@ -995,6 +997,29 @@ void GameList::Refresh(bool invalidate_cache, bool only_cache, ProgressCallback*
 	s_cache_map.clear();
 }
 
+GameList::Entry* GameList::FindListedOrCachedEntry(const std::string& path)
+{
+	const auto listed = std::find_if(s_entries.begin(), s_entries.end(), [&path](const Entry& entry) { return entry.path == path; });
+	if (listed != s_entries.end())
+		return &*listed;
+
+	const auto cached = s_cache_map.find(path);
+	return (cached != s_cache_map.end()) ? &cached->second : nullptr;
+}
+
+void GameList::MarkForNextScan(const std::string& path)
+{
+	std::unique_lock lock(s_mutex);
+
+	Entry* const entry = FindListedOrCachedEntry(path);
+	if (!entry)
+		return;
+
+	// A scan takes a file from the cache only while its modification time is the one it was scanned with. No file has this one.
+	entry->last_modified_time = -1;
+	RewriteCacheFile();
+}
+
 bool GameList::RescanPath(const std::string& path)
 {
 	FILESYSTEM_STAT_DATA sd;
@@ -1006,6 +1031,7 @@ bool GameList::RescanPath(const std::string& path)
 	if (!cdvdLock(&error))
 	{
 		Console.Error(fmt::format("(GameList::RescanPath) Cannot scan '{}': {}", path, error.GetDescription()));
+		MarkForNextScan(path);
 		return false;
 	}
 	ScopedGuard unlock_cdvd = &cdvdUnlock;
@@ -1614,10 +1640,7 @@ void GameList::UpdateCustomTitleAndRegion(const std::string& path, const INISett
 {
 	std::unique_lock lock(s_mutex);
 
-	const auto listed = std::find_if(s_entries.begin(), s_entries.end(), [&path](const Entry& entry) { return entry.path == path; });
-	const auto cached = s_cache_map.find(path);
-	Entry* const entry =
-		(listed != s_entries.end()) ? &*listed : ((cached != s_cache_map.end()) ? &cached->second : nullptr);
+	Entry* const entry = FindListedOrCachedEntry(path);
 	if (!entry)
 		return;
 

@@ -2194,6 +2194,11 @@ void FullscreenUI::DrawSummarySettingsPage()
 								if (entry)
 									*s_game_settings_entry = *entry;
 							}
+							else
+							{
+								ShowToast(ICON_FA_TRIANGLE_EXCLAMATION,
+									FSUI_STR("Disc path saved. The disc cannot be read right now; the game list will show its serial after the next scan."));
+							}
 						}
 					}
 
@@ -6151,6 +6156,7 @@ TRANSLATE_NOOP("FullscreenUI", "Game type copied to clipboard.");
 TRANSLATE_NOOP("FullscreenUI", "Game region copied to clipboard.");
 TRANSLATE_NOOP("FullscreenUI", "Game compatibility copied to clipboard.");
 TRANSLATE_NOOP("FullscreenUI", "Game path copied to clipboard.");
+TRANSLATE_NOOP("FullscreenUI", "Disc path saved. The disc cannot be read right now; the game list will show its serial after the next scan.");
 TRANSLATE_NOOP("FullscreenUI", "Put back the settings that automatic performance tuning changed for this game? Settings you changed yourself since are left as they are, and auto-tune may try the same settings again.");
 TRANSLATE_NOOP("FullscreenUI", "None");
 TRANSLATE_NOOP("FullscreenUI", "Automatic");
