@@ -72,13 +72,14 @@ internal class BlackGauges : GameGauges() {
 
     /** The game shows no number for it, only a bar of stripes that turns red. */
     private fun Pen.health(v: GamePanelFrame) {
-        plate(LEFT, TOP, LEFT_WIDTH, 188f)
+        plate(first, start, firstWidth, pick(188f, 240f))
+        val x = first + 22f
         val low = v[Field.Health] * 100 <= v[Field.Capacity] * 19
-        label("HEALTH", LEFT + 22f, TOP + 40f, 28f, if (low) RED else GREEN, bold = true)
-        stripes(LEFT + 22f, TOP + 56f, LEFT_WIDTH - 44f, 58f, STRIPES, stripes(v[Field.Health], v[Field.Capacity]), if (low) RED else LIGHT)
-        label("FIRST AID", LEFT + 22f, TOP + 162f, 28f, GREEN, bold = true)
+        label("HEALTH", x, start + pick(40f, 48f), pick(28f, 36f), if (low) RED else GREEN, bold = true)
+        stripes(x, start + pick(56f, 68f), firstWidth - 44f, pick(58f, 80f), STRIPES, stripes(v[Field.Health], v[Field.Capacity]), if (low) RED else LIGHT)
+        label("FIRST AID", x, start + pick(162f, 208f), pick(28f, 36f), GREEN, bold = true)
         for (i in 0 until MOST_KITS) {
-            cross(LEFT + 236f + i * 68f, TOP + 152f, 24f, if (i < v[Field.FirstAid]) INK else OFF)
+            cross(x + pick(214f, 246f) + i * pick(68f, 80f), start + pick(152f, 196f), pick(24f, 30f), if (i < v[Field.FirstAid]) INK else OFF)
         }
     }
 
@@ -88,38 +89,42 @@ internal class BlackGauges : GameGauges() {
     }
 
     private fun Pen.mission(v: GamePanelFrame) {
-        plate(LEFT, MISSION, LEFT_WIDTH, BOTTOM - MISSION)
-        val x = LEFT + 22f
-        val right = LEFT + LEFT_WIDTH - 22f
-        label(v.utf8(LEVEL, 8).uppercase(Locale.ROOT), x, MISSION + 42f, 32f, INK, bold = true, width = right - x)
-        label(v.utf8(DIFFICULTY, 6).uppercase(Locale.ROOT), x, MISSION + 74f, 24f, DIM, bold = true, width = right - x)
-        line(x, MISSION + 90f, right, MISSION + 90f, RULE, 2f)
+        val y = pick(232f, 158f)
+        plate(first, y, firstWidth, end - y)
+        val x = first + 22f
+        val right = first + firstWidth - 22f
+        label(v.utf8(LEVEL, 8).uppercase(Locale.ROOT), x, y + pick(42f, 52f), pick(32f, 40f), INK, bold = true, width = right - x)
+        label(v.utf8(DIFFICULTY, 6).uppercase(Locale.ROOT), x, y + pick(74f, 90f), pick(24f, 29f), DIM, bold = true, width = right - x)
+        line(x, y + pick(90f, 110f), right, y + pick(90f, 110f), RULE, 2f)
 
-        label("PRIMARY OBJECTIVE", x, MISSION + 126f, 26f, GREEN, bold = true)
-        label("${v[Field.PrimaryDone]} DONE", right, MISSION + 126f, 26f, DIM, RIGHT, bold = true)
+        val primary = y + pick(126f, 154f)
+        label("PRIMARY OBJECTIVE", x, primary, pick(26f, 30f), GREEN, bold = true)
+        label("${v[Field.PrimaryDone]} DONE", right, primary, pick(26f, 32f), DIM, RIGHT, bold = true)
         val objective = v.utf8(OBJECTIVE, 16).uppercase(Locale.ROOT)
         val all = v.pointY(PARTS)
         if (all < 0) {
             // Between two of them, and the text says so.
-            label(objective, x, MISSION + 162f, 24f, DIM, width = right - x)
+            label(objective, x, primary + pick(36f, 48f), pick(24f, 28f), DIM, width = right - x)
         } else {
-            val rows = wrap(objective, 3, 20)
-            rows.forEachIndexed { i, row -> label(row, x, MISSION + 168f + i * 40f, 34f, INK, bold = true, width = right - x) }
-            if (all > 0) label("${v.pointX(PARTS)} / $all", x, MISSION + 170f + rows.size * 40f, 34f, AMBER, bold = true)
+            val rows = wrap(objective, if (high) 4 else 3, if (high) 17 else 20)
+            val step = pick(40f, 50f)
+            rows.forEachIndexed { i, row -> label(row, x, primary + pick(42f, 54f) + i * step, pick(34f, 42f), INK, bold = true, width = right - x) }
+            if (all > 0) label("${v.pointX(PARTS)} / $all", x, primary + pick(44f, 58f) + rows.size * step, pick(34f, 42f), AMBER, bold = true)
         }
 
         // The easiest difficulty has none.
         if (v[Field.SecondaryAll] == 0) return
         val enough = v[Field.SecondaryDone] >= v[Field.SecondaryWanted]
-        line(x, SECONDARY - 34f, right, SECONDARY - 34f, RULE, 2f)
-        label("SECONDARY", x, SECONDARY, 26f, GREEN, bold = true)
-        label("${v[Field.SecondaryDone]} / ${v[Field.SecondaryWanted]} NEEDED", right, SECONDARY, 26f, if (enough) LIGHT else AMBER, RIGHT, bold = true)
+        val rest = pick(580f, 646f)
+        line(x, rest - pick(34f, 42f), right, rest - pick(34f, 42f), RULE, 2f)
+        label("SECONDARY", x, rest, pick(26f, 30f), GREEN, bold = true)
+        label("${v[Field.SecondaryDone]} / ${v[Field.SecondaryWanted]} NEEDED", right, rest, pick(26f, 32f), if (enough) LIGHT else AMBER, RIGHT, bold = true)
         KINDS.indices.filter { v.pointY(COUNTS + it) > 0 }.forEachIndexed { i, kind ->
             val done = v.pointX(COUNTS + kind)
             val most = v.pointY(COUNTS + kind)
-            val y = SECONDARY + 40f + i * 34f
-            label(KINDS[kind], x, y, 26f, if (done == most) LIGHT else INK, bold = true)
-            label("$done / $most", right, y, 28f, if (done == most) LIGHT else DIM, RIGHT, bold = true)
+            val row = rest + pick(40f, 50f) + i * pick(34f, 45f)
+            label(KINDS[kind], x, row, pick(26f, 34f), if (done == most) LIGHT else INK, bold = true)
+            label("$done / $most", right, row, pick(28f, 38f), if (done == most) LIGHT else DIM, RIGHT, bold = true)
         }
     }
 
@@ -131,61 +136,70 @@ internal class BlackGauges : GameGauges() {
     }
 
     private fun Pen.hand(v: GamePanelFrame, weapon: BlackWeapon?) {
-        plate(RIGHT_LEFT, TOP, RIGHT_WIDTH, HAND)
-        val x = RIGHT_LEFT + 22f
-        val right = RIGHT_LEFT + RIGHT_WIDTH - 22f
-        val middle = RIGHT_LEFT + RIGHT_WIDTH / 2
+        plate(second, start, secondWidth, hand)
+        val x = second + 22f
+        val right = second + secondWidth - 22f
         if (weapon == null) {
-            label("NO WEAPON IN HAND", middle, TOP + HAND / 2, 34f, DIM, CENTER, bold = true)
+            label("NO WEAPON IN HAND", second + secondWidth / 2, start + hand / 2, pick(34f, 40f), DIM, CENTER, bold = true)
             return
         }
-        label(weapon.name, x, TOP + 54f, 48f, INK, bold = true, width = 420f)
-        label(v.utf8(ROUNDS, 6).uppercase(Locale.ROOT), right, TOP + 50f, 26f, DIM, RIGHT, bold = true, width = 250f)
+        label(weapon.name, x, start + pick(54f, 64f), pick(48f, 58f), INK, bold = true, width = 420f)
+        label(v.utf8(ROUNDS, 6).uppercase(Locale.ROOT), right, start + pick(50f, 60f), pick(26f, 32f), DIM, RIGHT, bold = true, width = pick(250f, 230f))
         // Without its picture the bar has the room for it.
-        val bar = if (gun(weapon, x, TOP + 70f, right - x, 214f)) 44f else 200f
+        val pictured = gun(weapon, x, start + pick(70f, 84f), right - x, pick(214f, 284f))
+        val bar = if (pictured) pick(44f, 60f) else pick(200f, 270f)
         val stripes = weapon.magazine.coerceAtMost(MOST_STRIPES)
-        stripes(x, TOP + 340f - bar, right - x, bar, stripes, lit(weapon, stripes), colour(weapon))
+        stripes(x, start + pick(340f, 440f) - bar, right - x, bar, stripes, lit(weapon, stripes), colour(weapon))
 
-        label("${weapon.loaded}", x + 226f, TOP + 456f, 132f, if (weapon.loaded == 0) RED else INK, RIGHT, bold = true, width = 226f)
-        label("/ ${weapon.magazine}", x + 240f, TOP + 456f, 46f, DIM, bold = true, width = 100f)
-        label("RESERVE", right, TOP + 380f, 26f, GREEN, RIGHT, bold = true)
-        label("${weapon.spare}", right, TOP + 456f, 80f, if (weapon.spare == 0) RED else AMBER, RIGHT, bold = true, width = 150f)
+        val low = start + pick(456f, 612f)
+        label("${weapon.loaded}", x + pick(226f, 276f), low, pick(132f, 172f), if (weapon.loaded == 0) RED else INK, RIGHT, bold = true, width = pick(226f, 276f))
+        label("/ ${weapon.magazine}", x + pick(240f, 292f), low, pick(46f, 58f), DIM, bold = true, width = pick(100f, 130f))
+        label("RESERVE", right, low - pick(76f, 88f), pick(26f, 32f), GREEN, RIGHT, bold = true)
+        label("${weapon.spare}", right, low, pick(80f, 104f), if (weapon.spare == 0) RED else AMBER, RIGHT, bold = true, width = pick(150f, 200f))
 
         // How it fires, and what quietens it, where there is a choice.
         val mode = v.utf8(FIRE_MODE, 7).uppercase(Locale.ROOT)
-        if (mode.isNotEmpty()) chip(mode, x + 352f, TOP + 360f, INK, OFF)
-        if (weapon.hasSuppressor) chip("SUPPRESSOR", x + 352f, TOP + 412f, if (weapon.suppressed) GROUND else DIM, if (weapon.suppressed) LIGHT else OFF)
+        if (mode.isNotEmpty()) chip(mode, x + pick(300f, 292f), low - pick(96f, 160f), pick(232f, 280f), INK, OFF)
+        if (weapon.hasSuppressor) {
+            val on = weapon.suppressed
+            chip("SUPPRESSOR", x + pick(352f, 292f), low - pick(44f, 108f), pick(180f, 200f), if (on) GROUND else DIM, if (on) LIGHT else OFF)
+        }
     }
 
-    private fun Pen.chip(text: String, x: Float, y: Float, color: Int, ground: Int) {
-        box(x, y, 180f, 44f, ground, 6f)
-        label(text, x + 90f, y + 31f, 25f, color, CENTER, bold = true, width = 164f)
+    private fun Pen.chip(text: String, x: Float, y: Float, w: Float, color: Int, ground: Int) {
+        box(x, y, w, 44f, ground, 6f)
+        label(text, x + w / 2, y + 31f, pick(25f, 27f), color, CENTER, bold = true, width = w - 16f)
     }
 
     /** The weapon he does not hold. */
     private fun Pen.other(weapon: BlackWeapon?) {
-        plate(RIGHT_LEFT, OTHER, RIGHT_WIDTH, GRENADES - GAP - OTHER)
-        val x = RIGHT_LEFT + 22f
-        val right = RIGHT_LEFT + RIGHT_WIDTH - 22f
+        val y = start + hand + GAP
+        plate(second, y, secondWidth, third - GAP - y)
+        val x = second + 22f
+        val right = second + secondWidth - 22f
         if (weapon == null) {
-            label("NO SECOND WEAPON", RIGHT_LEFT + RIGHT_WIDTH / 2, OTHER + 78f, 28f, DIM, CENTER, bold = true)
+            label("NO SECOND WEAPON", second + secondWidth / 2, y + pick(78f, 110f), pick(28f, 36f), DIM, CENTER, bold = true)
             return
         }
-        label(weapon.name, x, OTHER + 42f, 34f, INK, bold = true, width = 230f)
-        if (weapon.hasSuppressor) label("SUPPRESSOR", x, OTHER + 72f, 22f, if (weapon.suppressed) LIGHT else DIM, bold = true)
-        gun(weapon, x + 236f, OTHER + 14f, 262f, 110f)
+        label(weapon.name, x, y + pick(42f, 54f), pick(34f, 42f), INK, bold = true, width = 230f)
+        if (weapon.hasSuppressor) label("SUPPRESSOR", x, y + pick(72f, 94f), pick(22f, 30f), if (weapon.suppressed) LIGHT else DIM, bold = true)
+        gun(weapon, x + pick(236f, 244f), y + pick(14f, 18f), pick(262f, 224f), pick(110f, 164f))
         val stripes = weapon.magazine.coerceAtMost(MOST_STRIPES)
-        stripes(x, OTHER + 88f, 220f, 28f, stripes, lit(weapon, stripes), colour(weapon))
-        label("${weapon.loaded}", right - 92f, OTHER + 88f, 60f, if (weapon.loaded == 0) RED else INK, RIGHT, bold = true, width = 90f)
-        label("/ ${weapon.spare}", right, OTHER + 88f, 38f, if (weapon.spare == 0) RED else AMBER, RIGHT, bold = true, width = 84f)
+        val low = y + pick(88f, 122f)
+        stripes(x, y + pick(88f, 126f), 220f, pick(28f, 50f), stripes, lit(weapon, stripes), colour(weapon))
+        label("${weapon.loaded}", right - pick(92f, 100f), low, pick(60f, 72f), if (weapon.loaded == 0) RED else INK, RIGHT, bold = true, width = 90f)
+        label("/ ${weapon.spare}", right, low, pick(38f, 46f), if (weapon.spare == 0) RED else AMBER, RIGHT, bold = true, width = pick(84f, 92f))
     }
 
     private fun Pen.grenades(count: Int) {
-        plate(RIGHT_LEFT, GRENADES, RIGHT_WIDTH, BOTTOM - GRENADES)
-        val middle = (GRENADES + BOTTOM) / 2
-        label("GRENADES", RIGHT_LEFT + 22f, middle + 11f, 28f, GREEN, bold = true)
-        for (i in 0 until MOST_GRENADES) grenade(RIGHT_LEFT + 252f + i * 44f, middle, if (i < count) AMBER else OFF)
-        label("$count", RIGHT_LEFT + RIGHT_WIDTH - 22f, middle + 22f, 62f, if (count > 0) INK else DIM, RIGHT, bold = true, width = 74f)
+        plate(second, third, secondWidth, end - third)
+        val middle = (third + end) / 2
+        label("GRENADES", second + 22f, middle + pick(11f, 13f), pick(28f, 35f), GREEN, bold = true)
+        for (i in 0 until MOST_GRENADES) {
+            val x = second + pick(252f, 236f) + i * pick(44f, 42f)
+            enlarged(pick(1f, 1.25f), x, middle) { grenade(x, middle, if (i < count) AMBER else OFF) }
+        }
+        label("$count", second + secondWidth - 22f, middle + pick(22f, 28f), pick(62f, 80f), if (count > 0) INK else DIM, RIGHT, bold = true, width = 74f)
     }
 
     private fun Pen.grenade(x: Float, y: Float, color: Int) {
@@ -239,19 +253,18 @@ internal class BlackGauges : GameGauges() {
         private const val AMBER = 0xffe9b949.toInt()
         private const val RED = 0xffff5a48.toInt()
 
-        /** The two columns, and where their plates begin. */
-        private const val LEFT = 40f
-        private const val LEFT_WIDTH = 446f
-        private const val RIGHT_LEFT = 502f
-        private const val RIGHT_WIDTH = 738f
+        /** Where the two columns and their plates begin and end. */
+        private val Pen.first get() = pick(40f, 30f)
+        private val Pen.firstWidth get() = pick(446f, 500f)
+        private val Pen.second get() = pick(502f, 546f)
+        private val Pen.secondWidth get() = pick(738f, 704f)
         private const val CUT = 22f
         private const val GAP = 16f
-        private const val TOP = 28f
-        private const val MISSION = 232f
-        private const val SECONDARY = 580f
-        private const val HAND = 480f
-        private const val OTHER = TOP + HAND + GAP
-        private const val GRENADES = 678f
-        private const val BOTTOM = 776f
+        private val Pen.start get() = pick(28f, -98f)
+
+        /** The height of the plate for the weapon in his hand, and where that for the grenades begins. */
+        private val Pen.hand get() = pick(480f, 638f)
+        private val Pen.third get() = pick(678f, 784f)
+        private val Pen.end get() = pick(776f, 898f)
     }
 }
