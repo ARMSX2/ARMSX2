@@ -14,6 +14,7 @@
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/VuEncode.h"
 
+#include "HardDiskTestSupport.h"
 #include "StubHostTasks.h"
 
 #include "Autosave.h"
@@ -27,6 +28,7 @@
 #include "Host.h"
 #include "IPU/IPU.h"
 #include "Input/InputManager.h"
+#include "IopMem.h"
 #include "MTGS.h"
 #include "MTVU.h"
 #include "Memory.h"
@@ -577,6 +579,183 @@ TEST_F(VMReset, ALoadWaitsForTheSaveBeforeIt)
 				},
 				::testing::ExitedWithCode(0), "");
 		}
+	}
+}
+
+namespace
+{
+	constexpr u32 kDmaSectors = SPD_DBUF_AVAIL_MAX;
+	constexpr u32 kDmaBytes = kDmaSectors * HardDiskTest::kSectorSize;
+	constexpr u32 kOldBuffer = 0x20000;
+	constexpr u32 kNewBuffer = 0x40000;
+	constexpr u32 kOldSector = 100;
+	constexpr u32 kNewSector = 500;
+	constexpr u16 kDiskInterrupts = ATA_INTR_INTRQ | SPD_INTR_ATA_FIFO_DATA | SPD_INTR_ATA_FIFO_FULL | SPD_INTR_ATA_FIFO_EMPTY;
+
+	// A paused VM that can be saved, with a hard disk. Returns the path of the disk's image.
+	std::string PauseSavableGameWithHardDisk()
+	{
+		PauseSavableGame();
+		const std::string image = EmuFolders::Savestates + "/disk.raw";
+		EmuConfig.DEV9.HddEnable = true;
+		CHECK_IN_CHILD(HardDiskTest::CreateImage(image));
+		CHECK_IN_CHILD(dev9.ata->Open(image) == 0);
+		std::memset(&iopMem->Main[kOldBuffer], 0, kDmaBytes);
+		return image;
+	}
+
+	enum class DiskTransfer
+	{
+		DmaOnly,   // IOP memory waits for the disk, which has no command yet
+		Read,      // the first of three parts has been read
+		Write,     // the first of three parts has been written
+		ReadByCpu, // one sector and a half of three have been read, without DMA
+	};
+
+	constexpr DiskTransfer kEveryDiskTransfer[] = {
+		DiskTransfer::DmaOnly, DiskTransfer::Read, DiskTransfer::Write, DiskTransfer::ReadByCpu};
+
+	void StartDiskTransfer(DiskTransfer transfer)
+	{
+		if (transfer == DiskTransfer::ReadByCpu)
+		{
+			HardDiskTest::Command(0x20, kOldSector, 3);
+			for (u32 i = 0; i < HardDiskTest::kSectorSize * 3 / 2; i += sizeof(u16))
+				DEV9read16(ATA_R_DATA);
+			return;
+		}
+		const bool write = transfer == DiskTransfer::Write;
+		if (transfer == DiskTransfer::DmaOnly)
+			DEV9write16(SPD_R_XFR_CTRL, SPD_XFR_DMAEN);
+		else
+			HardDiskTest::StartTransfer(write, kOldSector, kDmaSectors * 3);
+		if (write)
+			std::memcpy(&iopMem->Main[kOldBuffer], HardDiskTest::Data(2, kDmaSectors).data(), kDmaBytes);
+		HardDiskTest::Dma(write, kOldBuffer, kDmaSectors);
+	}
+
+	// Starts another game, by a reset or with the state in `state`.
+	void ChangeGame(bool load_state, const std::string& state)
+	{
+		if (load_state)
+			CHECK_IN_CHILD(VMManager::LoadState(state.c_str()));
+		else
+			VMManager::Reset();
+	}
+} // namespace
+
+// The game that runs after a reset or a loaded state knows nothing of the hard disk transfer that the game before it was
+// in the middle of. That transfer ends there: it writes neither into memory nor into the transfers that follow.
+TEST_F(VMReset, AHardDiskTransferEndsWithTheGameThatStartedIt)
+{
+	using namespace HardDiskTest;
+	for (const bool load_state : {false, true})
+	{
+		for (const DiskTransfer before : kEveryDiskTransfer)
+		{
+			for (const bool write : {false, true})
+			{
+				EXPECT_EXIT(
+					{
+						const std::string image = PauseSavableGameWithHardDisk();
+						const std::string state = SlotPath(1);
+						CHECK_IN_CHILD(SaveTo(state).empty());
+						StartDiskTransfer(before);
+						ChangeGame(load_state, state);
+						if (!load_state)
+							DEV9write16(SPD_R_IF_CTRL, 0); // the console's driver resets the disk when it starts
+
+						const std::vector<u8> in_memory = Data(3, kDmaSectors);
+						const std::vector<u8> on_disk = Data(kImageSeed, kDmaSectors, kNewSector);
+						std::memcpy(&iopMem->Main[kNewBuffer], in_memory.data(), kDmaBytes);
+						StartTransfer(write, kNewSector, kDmaSectors);
+						Dma(write, kNewBuffer, kDmaSectors);
+						dev9.ata->Close();
+
+						const u8* const old_buffer = &iopMem->Main[kOldBuffer];
+						CHECK_IN_CHILD(std::all_of(old_buffer, old_buffer + kDmaBytes, [](u8 v) { return v == 0; }));
+						const std::vector<u8>& moved = write ? in_memory : on_disk;
+						CHECK_IN_CHILD(std::memcmp(&iopMem->Main[kNewBuffer], moved.data(), kDmaBytes) == 0);
+						CHECK_IN_CHILD(ReadImage(image, kNewSector, kDmaSectors) == moved);
+						CHECK_IN_CHILD(ReadImage(image, 0, kNewSector) == Data(kImageSeed, kNewSector));
+						PassAndDeleteStates();
+					},
+					::testing::ExitedWithCode(0), "")
+					<< (load_state ? "state loaded" : "reset") << " in transfer " << static_cast<int>(before) << ", then a "
+					<< (write ? "write" : "read");
+			}
+		}
+	}
+}
+
+// The disk has nothing to do and nothing to say then. The driver of a loaded game has set the disk up already, so what
+// it set stays: which interrupts it gets, and that the disk raises them.
+TEST_F(VMReset, TheHardDiskIsIdleAfterItAndKeepsItsSettingsForALoadedGame)
+{
+	using namespace HardDiskTest;
+	for (const bool load_state : {false, true})
+	{
+		for (const DiskTransfer before : kEveryDiskTransfer)
+		{
+			EXPECT_EXIT(
+				{
+					PauseSavableGameWithHardDisk();
+					const std::string state = SlotPath(1);
+					CHECK_IN_CHILD(SaveTo(state).empty());
+					DEV9write16(SPD_R_INTR_MASK, ATA_INTR_INTRQ);
+					DEV9write16(ATA_R_CONTROL, 0); // interrupts on
+					StartTransfer(false, kNewSector, 1); // done, and nobody has looked
+					StartDiskTransfer(before);
+					ChangeGame(load_state, state);
+
+					CHECK_IN_CHILD((DEV9read16(SPD_R_INTR_STAT) & kDiskInterrupts) == 0);
+					DEV9write16(ATA_R_CONTROL, 2); // off and on: an interrupt that waits is raised
+					DEV9write16(ATA_R_CONTROL, 0);
+					CHECK_IN_CHILD((DEV9read16(SPD_R_INTR_STAT) & kDiskInterrupts) == 0);
+					CHECK_IN_CHILD(!dev9.ata->dmaReady);
+					CHECK_IN_CHILD(dev9.fifo_bytes_read == dev9.fifo_bytes_write);
+					CHECK_IN_CHILD((DEV9read16(ATA_R_ALT_STATUS) & (ATA_STAT_BUSY | ATA_STAT_DRQ)) == 0);
+					if (load_state)
+					{
+						CHECK_IN_CHILD(DEV9read16(SPD_R_INTR_MASK) == ATA_INTR_INTRQ);
+						StartTransfer(false, kNewSector, kDmaSectors);
+						Dma(false, kNewBuffer, kDmaSectors);
+						CHECK_IN_CHILD(DEV9irqHandler() == 1);
+					}
+					PassAndDeleteStates();
+				},
+				::testing::ExitedWithCode(0), "")
+				<< (load_state ? "state loaded" : "reset") << " in transfer " << static_cast<int>(before);
+		}
+	}
+}
+
+// What the disk has all of is written to the image, although the game that wrote it is gone.
+TEST_F(VMReset, AFinishedHardDiskWriteReachesTheImageAfterIt)
+{
+	using namespace HardDiskTest;
+	for (const bool load_state : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				const std::string image = PauseSavableGameWithHardDisk();
+				const std::string state = SlotPath(1);
+				CHECK_IN_CHILD(SaveTo(state).empty());
+				const std::vector<u8> data = Data(2, kDmaSectors);
+				std::memcpy(&iopMem->Main[kOldBuffer], data.data(), kDmaBytes);
+				for (u32 i = 0; i < 4; i++)
+				{
+					StartTransfer(true, kOldSector + i * kDmaSectors, kDmaSectors);
+					Dma(true, kOldBuffer, kDmaSectors);
+				}
+				ChangeGame(load_state, state);
+				dev9.ata->Close();
+				for (u32 i = 0; i < 4; i++)
+					CHECK_IN_CHILD(ReadImage(image, kOldSector + i * kDmaSectors, kDmaSectors) == data);
+				PassAndDeleteStates();
+			},
+			::testing::ExitedWithCode(0), "")
+			<< (load_state ? "state loaded" : "reset");
 	}
 }
 

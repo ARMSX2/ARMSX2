@@ -105,7 +105,7 @@ private:
 	//Transfer
 	//Write Buffer(s)
 	bool awaitFlush = false;
-	u8* currentWrite; //array
+	u8* currentWrite = nullptr; //array
 	u32 currentWriteLength;
 	u64 currentWriteSectors;
 
@@ -165,6 +165,7 @@ public:
 	void Close();
 
 	void ATA_HardReset();
+	void CancelTransfer();
 
 	u16 Read(u32 addr, int width);
 	void Write(u32 addr, u16 value, int width);

@@ -331,6 +331,29 @@ void ATA::ATA_HardReset()
 	ResetEnd(true);
 }
 
+// Ends the transfer that the guest is in the middle of. A write that is not complete is dropped, and a complete one is
+// in the write queue, which is left to the I/O thread. What the guest has set up stays as it is.
+void ATA::CancelTransfer()
+{
+	delete[] currentWrite;
+	currentWrite = nullptr;
+	currentWriteLength = 0;
+	currentWriteSectors = 0;
+
+	nsector = 0;
+	nsectorLeft = 0;
+	rdTransferred = 0;
+	wrTransferred = 0;
+	pioPtr = 0;
+	pioEnd = 0;
+	pioDRQEndTransferFunc = nullptr;
+	dmaReady = false;
+	regStatus &= ~ATA_STAT_DRQ;
+
+	pendingInterrupt = false;
+	dev9.irqcause &= ~ATA_INTR_INTRQ;
+}
+
 u16 ATA::Read(u32 addr, int width)
 {
 	switch (addr)

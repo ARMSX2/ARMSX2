@@ -30,6 +30,7 @@
 #include "DEV9/ACJV.h"
 #include "DEV9/ACRAM.h"
 #include "DEV9/ACSRAM.h"
+#include "DEV9/DEV9.h"
 #include "common/ARCADE.h"
 #include "SaveStateLegacy.h"
 #include "StateWrapper.h"
@@ -64,6 +65,9 @@ static void PreLoadPrep()
 	if (THREAD_VU1)
 		vu1Thread.WaitVU();
 	MTGS::WaitGS(false);
+
+	// The hard disk would write into the loaded memory otherwise.
+	DEV9reset();
 
 	// backup current TLBs, since we're going to overwrite them all
 	std::memcpy(s_tlb_backup, tlb, sizeof(s_tlb_backup));

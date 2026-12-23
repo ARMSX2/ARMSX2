@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DEV9/DEV9.h"
 #include "Gif_Unit.h"
 #include "Hardware.h"
 #include "SPU2/spu2.h"
@@ -59,6 +60,7 @@ void hwReset()
 	gif_fifo.init();
 	{
 		IopBridge::EmuHold hold(IopThread::HoldKind::Lifecycle);
+		DEV9reset();
 		USBreset();
 	}
 }

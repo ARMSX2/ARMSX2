@@ -330,6 +330,20 @@ void DEV9close()
 	isRunning = false;
 }
 
+// Ends the hard disk transfer that is in progress, for a game that did not start it: at a reset, and before a save state
+// is loaded. A state holds nothing of the disk or its registers, so a loaded game finds the registers as they are here.
+void DEV9reset()
+{
+	// The transfer belongs to the IOP's side. The disk's I/O thread only has writes that are complete.
+	IOP_SIDE_ASSERT();
+
+	dev9.dma_iop_ptr = nullptr;
+	dev9.fifo_bytes_read = 0;
+	dev9.fifo_bytes_write = 0;
+	dev9.irqcause &= ~(SPD_INTR_ATA_FIFO_DATA | SPD_INTR_ATA_FIFO_FULL | SPD_INTR_ATA_FIFO_EMPTY);
+	dev9.ata->CancelTransfer();
+}
+
 int DEV9irqHandler(void)
 {
 	//dev9Ru16(SPD_R_INTR_STAT)|= dev9.irqcause;
