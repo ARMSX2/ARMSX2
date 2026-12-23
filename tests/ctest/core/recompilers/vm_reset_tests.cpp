@@ -35,12 +35,15 @@
 #include "IPU/IPU.h"
 #include "ImGui/ImGuiManager.h"
 #include "Input/InputManager.h"
+#include "IopHw.h"
 #include "IopMem.h"
 #include "IopThread/IopThreadVm.h"
 #include "MTGS.h"
 #include "MTVU.h"
 #include "Memory.h"
 #include "PINE.h"
+#include "Placement/HostView.h"
+#include "Placement/PlacementRuntime.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "Recording/InputRecording.h"
@@ -2141,6 +2144,43 @@ TEST_F(VMSettings, AnotherTextureFolderDropsTheTexturesOfTheOldOne)
 			PassAndDeleteData();
 		},
 		::testing::ExitedWithCode(0), "");
+}
+
+// What the thread placement may switch can change without a settings load, as by the PS1 mode of a game, in which the IOP
+// has no thread of its own. The first load to see that can be the one that switches a thread for a trial.
+TEST_F(VMSettings, AThreadIsSwitchedForATrialThoughWhatIsAllowedHasChanged)
+{
+	if (Placement::ConfiguredProcessorCount() == 0)
+		GTEST_SKIP() << "the thread placement does not know this host's processors";
+	for (const bool on : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				IopThread::SetRecompilerTestHarness(false); // it forbids the IOP thread
+				PauseGameWithSettings();
+				const Placement::Plan before = {.vu1_thread = !on};
+				Placement::ApplyPlanForTests(before);
+				CHECK_IN_CHILD(EmuConfig.Speedhacks.vuThread == !on);
+
+				psxHu32(HW_ICFG) |= 1 << 3; // PS1 mode
+				const Placement::Plan trial = {.vu1_thread = on};
+				Placement::ApplyPlanForTests(trial);
+				CHECK_IN_CHILD(EmuConfig.Speedhacks.vuThread == on);
+				Placement::ApplyPlanForTests(before);
+				CHECK_IN_CHILD(EmuConfig.Speedhacks.vuThread == !on);
+
+				// When the player has forced the thread and leaves it to Auto again, nothing of the trial is left.
+				Placement::ApplyPlanForTests(trial);
+				for (const ThreadSetting choice : {on ? ThreadSetting::On : ThreadSetting::Off, ThreadSetting::Auto})
+				{
+					Settings().SetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(choice));
+					VMManager::ApplySettings();
+				}
+				CHECK_IN_CHILD(EmuConfig.Speedhacks.vuThread == VMManager::Internal::VU1ThreadDefaultForHost());
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
 }
 
 // ---- the hotkey that swaps the memory cards ----

@@ -607,10 +607,11 @@ namespace Placement
 			UseStoredPlan(rt);
 			rt.active = false; // the controller starts over on the new record
 		}
-		else if (allowed_changed)
+		else if (allowed_changed && !rt.applying)
 		{
 			// Neither a plan the new choice rules out nor one that only the old choice led to stays: back on Auto, a thread
-			// that was forced is as Auto has it.
+			// that was forced is as Auto has it. The load by which the controller puts a plan in effect keeps that plan,
+			// unless it is not allowed (below).
 			UseStoredPlan(rt);
 			rt.allowed_changed = true;
 		}
@@ -620,7 +621,9 @@ namespace Placement
 			as_plan.iop_thread = rt.structure->iop;
 			as_plan.gs_split = rt.structure->split;
 			as_plan.vu1_thread = rt.structure->vu1;
-			if (!PlanAllowedBy(as_plan, allowed, rt.classes)) // a GS split that Auto does not run on the processors of now
+			// A GS split that Auto does not run on the processors of now, or a plan of the controller's that is not allowed
+			// any more.
+			if (!PlanAllowedBy(as_plan, allowed, rt.classes))
 				UseStoredPlan(rt);
 		}
 
