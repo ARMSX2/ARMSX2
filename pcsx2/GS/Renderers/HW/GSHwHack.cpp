@@ -195,38 +195,6 @@ bool GSHwHack::GSC_IRem(GSRendererHW& r, int& skip)
 	return true;
 }
 
-// Channel effect not properly supported yet
-bool GSHwHack::GSC_Manhunt2(GSRendererHW& r, int& skip)
-{
-	/*
-	 * The game readback RT as 8 bits index texture to apply a non-linear brightness/gamma correction on all channel
-	 * It could be written in HLE shader as:
-	 * out = blue_lut[in.blue] + green_lut[in.green] + blue_lut[in.blue]
-	 *
-	 * Unlike others games (which do all pages of a channel), man hunt apply the 3 channel corrections by page.
-	 * (in short it is loop index/loop page instead of loop page/loop index)
-	 *
-	 * It is very annoying to detect.So in order to fix the effect the best
-	 * solution will be to implement an alternate draw call and then skip the
-	 * useless gs draw call.
-	 *
-	 * Blue  Palette correction is located @ 0x3C08 (TEX0.CBP of the first draw call that will fire the effect)
-	 * Green Palette correction is located @ 0x3C04
-	 * Blue  Palette correction is located @ 0x3C00
-	 * Either we upload the data as a new texture or we could hardcode them in a shader
-	 *
-	 */
-	if (skip == 0)
-	{
-		if (RTME && RFBP == 0x03c20 && RFPSM == PSMCT32 && RTBP0 == 0x01400 && RTPSM == PSMT8)
-		{
-			skip = 640;
-		}
-	}
-
-	return true;
-}
-
 bool GSHwHack::GSC_SacredBlaze(GSRendererHW& r, int& skip)
 {
 	// Fix Sacred Blaze rendering glitches.
@@ -1459,7 +1427,6 @@ bool GSHwHack::MV_Ico(GSRendererHW& r)
 
 const GSHwHack::Entry<GSRendererHW::GSC_Ptr> GSHwHack::s_get_skip_count_functions[] = {
 	CRC_F(GSC_IRem),
-	CRC_F(GSC_Manhunt2),
 	CRC_F(GSC_MidnightClub3),
 	CRC_F(GSC_SacredBlaze),
 	CRC_F(GSC_GuitarHero),
