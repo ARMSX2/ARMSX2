@@ -7002,12 +7002,15 @@ GSTextureCache::Target* GSTextureCache::FindOverlappingTarget(GSTextureCache::Ta
 	return nullptr;
 }
 
-GSTextureCache::Target* GSTextureCache::FindOverlappingTarget(u32 BP, u32 end_bp) const
+GSTextureCache::Target* GSTextureCache::FindOverlappingTarget(u32 BP, u32 end_bp, const Target* ignore) const
 {
 	for (int i = 0; i < 2; i++)
 	{
 		for (Target* tgt : m_dst[i])
 		{
+			if (tgt == ignore)
+				continue;
+
 			if (CheckOverlap(tgt->m_TEX0.TBP0, tgt->EndBlock(), BP, end_bp))
 				return tgt;
 		}

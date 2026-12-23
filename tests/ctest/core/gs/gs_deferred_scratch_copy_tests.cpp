@@ -211,6 +211,30 @@ namespace
 			p.Send(gs, prim);
 		}
 
+		static GSTextureCache::Target* TargetAt(u32 page, u32 bw)
+		{
+			return g_texture_cache->GetExactTarget(page << 5, bw, GSTextureCache::RenderTarget, page << 5);
+		}
+
+		/// A 128x128 target at SCRATCH_L0_PAGE that a blended draw made, so it is not a scratch slot.
+		GSTextureCache::Target* DrawnTargetAtL0()
+		{
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7, true, 0);
+			GSTextureCache::Target* const t = TargetAt(SCRATCH_L0_PAGE, 2);
+			EXPECT_TRUE(t && t->m_valid.eq(GSVector4i(0, 0, 128, 128)));
+			return t;
+		}
+
+		/// The target at SCRATCH_L0_PAGE still holds the 128x128 picture, and still owes all of it to local memory.
+		static void ExpectWholePictureAtL0()
+		{
+			const GSTextureCache::Target* const t = TargetAt(SCRATCH_L0_PAGE, 2);
+			ASSERT_NE(t, nullptr) << "the target is gone";
+			EXPECT_EQ(t->m_valid.z, 128);
+			EXPECT_EQ(t->m_valid.w, 128) << "the picture outside the copy is lost";
+			EXPECT_TRUE(t->m_drawn_since_read.eq(GSVector4i(0, 0, 128, 128))) << "the picture outside the copy is not read back";
+		}
+
 		CountingDevice* m_counting = nullptr;
 	};
 
@@ -467,5 +491,101 @@ namespace
 		// A subsequent blended draw at SCRATCH_L0_PAGE materializes a fresh target without stale DATE state.
 		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_B_BP, 2, PSMT8, 7, 7, true, 0);
 		EXPECT_EQ(m_counting->m_draws, 4u);
+	}
+
+	// A copy out of a render target is drawn, never deferred, however often it repeats: the target it draws into
+	// stays, with what the copy does not cover.
+	TEST_F(GSDeferredScratchCopy, CopiesFromATargetKeepTheTargetTheyDrawInto)
+	{
+		SeedTextures();
+		SendScratchSprite(*m_gs, SCRATCH_L1_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6, true, 0);
+		ASSERT_NE(TargetAt(SCRATCH_L1_PAGE, 1), nullptr);
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 8; copy++)
+		{
+			SCOPED_TRACE(copy);
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 64, 64, SCRATCH_L1_PAGE << 5, 1, PSMCT32, 6, 6);
+			EXPECT_EQ(m_counting->m_draws, copy);
+			ExpectWholePictureAtL0();
+		}
+	}
+
+	// The same for a copy that covers the target: it is drawn into the target that is there.
+	TEST_F(GSDeferredScratchCopy, CoveringCopiesFromATargetKeepTheTargetTheyDrawInto)
+	{
+		SeedTextures();
+		SendScratchSprite(*m_gs, SCRATCH_L1_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6, true, 0);
+		const GSTextureCache::Target* const target = DrawnTargetAtL0();
+		ASSERT_NE(target, nullptr);
+		const GSTexture* const texture = target->m_texture;
+		const u64 lease = texture->GetLease();
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 8; copy++)
+		{
+			SCOPED_TRACE(copy);
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SCRATCH_L1_PAGE << 5, 1, PSMCT32, 6, 6);
+			EXPECT_EQ(m_counting->m_draws, copy);
+			ASSERT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), target);
+			EXPECT_EQ(target->m_texture, texture);
+			EXPECT_EQ(texture->GetLease(), lease) << "the target was made again";
+		}
+	}
+
+	// A copy that could be deferred but covers only part of the target is drawn into it. The next one that covers it
+	// retires it.
+	TEST_F(GSDeferredScratchCopy, OnlyACopyThatCoversTheTargetRetiresIt)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 4; copy++)
+		{
+			SCOPED_TRACE(copy);
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+			EXPECT_EQ(m_counting->m_draws, copy);
+			ExpectWholePictureAtL0();
+		}
+
+		// The main frame is the last target drawn, and it stays.
+		SendMainSample(*m_gs, SRC_TEX_A_BP, 2, 7, 7);
+		ASSERT_NE(TargetAt(MAIN_FBP_PAGE, 10), nullptr);
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
+		EXPECT_EQ(m_counting->m_draws, 5u);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
+		EXPECT_NE(TargetAt(MAIN_FBP_PAGE, 10), nullptr);
+	}
+
+	// Another target inside the destination stops the deferral, and then the one at its address stays too.
+	TEST_F(GSDeferredScratchCopy, ASecondTargetUnderTheCopyKeepsTheFirst)
+	{
+		SeedTextures();
+		const GSTextureCache::Target* const target = DrawnTargetAtL0();
+		ASSERT_NE(target, nullptr);
+		for (u32 copy = 0; copy < 2; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
+		const GSTexture* const texture = target->m_texture;
+		const u64 lease = texture->GetLease();
+
+		// The lower half of the scratch buffer as a depth buffer.
+		GIFRegTEX0 depth = {};
+		depth.TBP0 = (SCRATCH_L0_PAGE + 4) << 5;
+		depth.TBW = 2;
+		depth.PSM = PSMZ32;
+		const GSVector2i size(128, 64);
+		GSTextureCache::Target* const lower = g_texture_cache->CreateTarget(depth, size, size, 1.0f, GSTextureCache::DepthStencil,
+			true, 0, false, false, false, GSVector4i(0, 0, 128, 64), nullptr);
+		ASSERT_NE(lower, nullptr);
+		lower->UpdateValidity(GSVector4i(0, 0, 128, 64));
+		m_counting->ResetCounts();
+
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
+		EXPECT_EQ(m_counting->m_draws, 1u);
+		ASSERT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), target);
+		EXPECT_EQ(target->m_texture, texture);
+		EXPECT_EQ(texture->GetLease(), lease) << "the target was made again";
 	}
 } // namespace
