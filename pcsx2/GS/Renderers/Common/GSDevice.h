@@ -1865,6 +1865,13 @@ protected:
 
 	virtual GSTexture* CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format) = 0;
 
+	/// Makes tex a colour texture of this size that a compute shader can write, unless it is one already. On failure
+	/// logs name, leaves tex null and returns false.
+	bool ResizeShaderWriteTexture(GSTexture*& tex, int width, int height, const char* name);
+
+	/// Deletes the pooled textures that have not been used for GetPoolMaxAge() frames.
+	void EvictOldPoolTextures();
+
 	virtual void DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, GSVector4* dRect, const MergeTopBand* top_band, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c, const Filter filter) = 0;
 	virtual void DoInterlace(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, ShaderInterlace shader, Filter filter, const InterlaceConstantBuffer& cb) = 0;
 	virtual void DoFXAA(GSTexture* sTex, GSTexture* dTex) = 0;
