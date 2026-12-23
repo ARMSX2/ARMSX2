@@ -55,7 +55,8 @@ public:
 
 	/// Loads the GLSL compiler and runs it once on a trivial shader of each stage, so the first real
 	/// compile does not pay for its setup. Any thread; for the compile queue when the device opens.
-	static void WarmShaderCompiler();
+	/// Returns false if the compiler could not be loaded.
+	static bool WarmShaderCompiler();
 
 	/// What the driver's pipeline blob depends on: the driver, never the app's build.
 	static GSCacheFile::Stamp MakePipelineCacheStamp(
