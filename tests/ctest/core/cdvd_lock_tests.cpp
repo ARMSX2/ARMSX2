@@ -7,6 +7,7 @@
 // for a good one.
 
 #include "Achievements.h"
+#include "CDVD/BlockdumpFileReader.h"
 #include "CDVD/CDVD.h"
 #include "CDVD/CDVDcommon.h"
 #include "CDVD/ChdWriter.h"
@@ -1024,6 +1025,32 @@ TEST_F(BlockDump, ACdSectorIsTheRawSectorAndZerosWhateverModeItIsReadIn)
 				<< "sector " << lsn;
 		}
 	}
+}
+
+TEST_F(BlockDump, TheDumpOfAWholeDvdIsTheSameDisc)
+{
+	Verified original;
+	const std::string file = Dump([&] { original = Verify(m_other); });
+	const Verified dumped = Verify(file);
+	EXPECT_EQ(dumped.sectors, IMAGE_SECTORS);
+	EXPECT_EQ(dumped.hash.size(), 32u);
+	EXPECT_EQ(dumped.hash, original.hash);
+	EXPECT_EQ(dumped.errors, std::vector<std::string>());
+}
+
+TEST_F(BlockDump, TheDiscEndsAfterItsLastSector)
+{
+	// The size comes from the header: this dump holds none of its sectors yet.
+	const u32 header[HEADER / sizeof(u32)] = {0x32564442 /* BDV2 */, SECTOR, IMAGE_SECTORS, 0};
+	const std::string path = Path::Combine(m_games, "Empty.dump");
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), header, sizeof(header)));
+
+	BlockdumpFileReader reader;
+	ASSERT_TRUE(reader.Open(path, nullptr));
+	EXPECT_EQ(reader.ChunkForOffset(IMAGE_SECTORS * SECTOR - 1).chunkID, IMAGE_SECTORS - 1);
+	EXPECT_EQ(reader.ChunkForOffset(IMAGE_SECTORS * SECTOR).chunkID, -1);
+	EXPECT_EQ(reader.ChunkForOffset((IMAGE_SECTORS + 150) * SECTOR).chunkID, -1);
+	reader.Close();
 }
 
 TEST_F(CdvdLock, ASectorThatCannotBeReadIsAnErrorInEveryMode)

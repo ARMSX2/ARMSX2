@@ -92,9 +92,16 @@ bool BlockdumpFileReader::Open2(std::string filename, Error* error)
 ThreadedFileReader::Chunk BlockdumpFileReader::ChunkForOffset(u64 offset)
 {
 	Chunk chunk = {};
-	chunk.chunkID = offset / m_dblocksize;
-	chunk.length = m_dblocksize;
-	chunk.offset = chunk.chunkID * m_dblocksize;
+	if (offset >= static_cast<u64>(m_blocks) * m_dblocksize)
+	{
+		chunk.chunkID = -1;
+	}
+	else
+	{
+		chunk.chunkID = offset / m_dblocksize;
+		chunk.length = m_dblocksize;
+		chunk.offset = chunk.chunkID * m_dblocksize;
+	}
 	return chunk;
 }
 

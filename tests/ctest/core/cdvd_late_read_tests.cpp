@@ -428,6 +428,21 @@ TEST_F(LayerSearch, ADiscWithNothingAfterItsFirstLayerHasOneLayer)
 	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
 }
 
+// The search for the type of an image reads the first descriptor, too.
+TEST(ImageType, AnImageThatEndsBeforeItsDescriptorIsNotTakenForTheOneBeforeIt)
+{
+	for (const s64 missing_sector : {-1, 16})
+	{
+		auto reader = std::make_unique<TwoLayerReader>();
+		reader->missing_sector = missing_sector;
+		InputIsoFile iso;
+		ASSERT_TRUE(iso.Open(std::move(reader), "type.iso", nullptr));
+		// An image of no known type is said to be an audio CD.
+		EXPECT_EQ(iso.GetType() == ISOTYPE_AUDIO, missing_sector == 16) << "missing sector " << missing_sector;
+		iso.Close();
+	}
+}
+
 namespace
 {
 	std::vector<std::string> s_osd_messages;

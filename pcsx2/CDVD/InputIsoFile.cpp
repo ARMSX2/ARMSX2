@@ -450,7 +450,7 @@ bool InputIsoFile::tryIsoType(u32 size, u32 offset, u32 blockofs)
 	m_reader->SetDataOffset(offset);
 	m_reader->SetBlockSize(size);
 
-	if (ReadSync(buf, 16) < 0)
+	if (ReadSync(buf, 16) <= 0) // an image that ends before it gives 0 bytes
 		return false;
 
 	if (strncmp((char*)(buf + 25), "CD001", 5)) // Not ISO 9660 compliant
