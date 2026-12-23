@@ -21,10 +21,14 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.achievements.baseSet
 import kr.co.iefriends.pcsx2.NativeApp
 
-/** The performance display over the game: [hide] takes it off, [restore] puts back what the player has. */
+/** The performance display over the game: [hide] takes it off while the second screen shows it, and
+ *  [restore] puts back what the player has. Without a second screen neither happens. */
 internal class GameOsd(private val hide: () -> Unit, private val restore: () -> Unit) {
+    private var hidden = false
+
     fun route(toPanel: Boolean) {
-        if (toPanel) hide() else restore()
+        if (toPanel) hide() else if (hidden) restore()
+        hidden = toPanel
     }
 }
 
