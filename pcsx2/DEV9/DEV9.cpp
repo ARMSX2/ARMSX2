@@ -433,6 +433,8 @@ void IOPReadFIFO()
 	{
 		std::memcpy(dev9.dma_iop_ptr + dev9.dma_iop_transfered, dev9.fifo + base, read);
 	}
+	// The drive fills the FIFO over time, so this can be long after psxDma8 started the DMA.
+	iopMemClearCode(static_cast<u32>(dev9.dma_iop_ptr - iopMem->Main) + dev9.dma_iop_transfered, read);
 
 	dev9.dma_iop_transfered += read;
 	dev9.fifo_bytes_read += read;

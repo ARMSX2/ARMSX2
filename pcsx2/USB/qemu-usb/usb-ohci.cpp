@@ -299,6 +299,8 @@ __fi static int get_words(u32 addr, u16* buf, u32 num)
 	return 1;
 }
 
+// The copies into IOP memory below do not throw away compiled IOP code: a driver reads into data buffers, not over code.
+
 /* Put an array of dwords in to main memory */
 __fi static int put_dwords(u32 addr, u32* buf, u32 num)
 {

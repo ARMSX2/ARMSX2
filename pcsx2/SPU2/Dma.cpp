@@ -378,6 +378,7 @@ void V_Core::FinishDMAread()
 		DMAPtr = (u16*)iopPhysMem(MADR);
 	}
 
+	const u16* const dest = DMARPtr;
 	const u32 buff1size = (buff1end - ActiveTSA);
 	memcpy(DMARPtr, GetMemPtr(ActiveTSA), buff1size * 2);
 	// Note on TSA's position after our copy finishes:
@@ -433,6 +434,9 @@ void V_Core::FinishDMAread()
 
 	DMARPtr += TDA - ActiveTSA;
 	ReadSize -= TDA - ActiveTSA;
+
+	// The data arrives here, after the delay, and not when the DMA was started.
+	iopMemClearCode(static_cast<u32>(reinterpret_cast<const u8*>(dest) - iopMem->Main), static_cast<u32>(DMARPtr - dest) * 2);
 
 	// DMA Reads are done AFTER the delay, so to get the timing right we need to scheule one last DMA to catch IRQ's
 	if (ReadSize)
