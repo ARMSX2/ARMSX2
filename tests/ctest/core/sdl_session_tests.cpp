@@ -134,3 +134,18 @@ TEST(SDLSession, AResetOfTheControllersKeepsSdlInput)
 	SDLFrontend::ResetSettings(si, false, false, true, false, false);
 	EXPECT_TRUE(si.GetBoolValue("InputSources", "SDL", false));
 }
+
+// A state holds no disc, so it cannot start a game alone. Opening Big Picture would drop the state without a word.
+TEST(SDLSession, AStateFileWithoutADiscStartsNothing)
+{
+	VMBootParameters params;
+	params.save_state = "resume.p2s";
+	EXPECT_NE(SDLFrontend::ChooseStart(params, true), StartMode::BigPicture);
+	EXPECT_NE(SDLFrontend::ChooseStart(params, true), StartMode::Boot);
+
+	params.filename = "game.chd";
+	EXPECT_EQ(SDLFrontend::ChooseStart(params, true), StartMode::Boot);
+	params.filename.clear();
+	params.source_type = CDVD_SourceType::NoDisc;
+	EXPECT_EQ(SDLFrontend::ChooseStart(params, true), StartMode::Boot);
+}

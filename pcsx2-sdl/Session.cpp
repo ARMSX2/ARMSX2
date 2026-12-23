@@ -32,6 +32,8 @@ SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, 
 {
 	if (!params.filename.empty() || params.source_type.has_value())
 		return StartMode::Boot;
+	if (!params.save_state.empty())
+		return StartMode::StateWithoutDisc;
 
 	return big_picture ? StartMode::BigPicture : StartMode::Nothing;
 }

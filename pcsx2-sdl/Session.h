@@ -25,6 +25,8 @@ namespace SDLFrontend
 		Boot,
 		/// Open Big Picture, where the player picks a game.
 		BigPicture,
+		/// Refuse: a state file does not hold the disc its game goes on reading.
+		StateWithoutDisc,
 		/// The command line names nothing to boot, and Big Picture is turned off.
 		Nothing,
 	};

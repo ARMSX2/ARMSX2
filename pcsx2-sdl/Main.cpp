@@ -1310,7 +1310,7 @@ int main(int argc, char* argv[])
 			std::fprintf(stderr, "  --headless WxH           No display: render to an offscreen WxH image (for PINE UIScreenshot)\n");
 			std::fprintf(stderr, "  -bigpicture              Start in Big Picture when no disc is given\n");
 			std::fprintf(stderr, "  --bios-only              Boot the BIOS without loading a disc\n");
-			std::fprintf(stderr, "  --state-from-file PATH   Resume from a save state file\n");
+			std::fprintf(stderr, "  --state-from-file PATH   Resume from a save state file, with the disc of its game\n");
 			std::fprintf(stderr, "  --no-fast-boot           Skip fast boot (run full BIOS animation)\n");
 			std::fprintf(stderr, "  -h, --help               Show this help and exit\n");
 			std::fprintf(stderr, "  --version                Show version and exit\n");
@@ -1341,6 +1341,12 @@ int main(int argc, char* argv[])
 
 	const SDLFrontend::StartMode start = SDLFrontend::ChooseStart(
 		params, s_force_bigpicture || Host::GetBaseBoolSettingValue("UI", "StartBigPictureMode", true));
+	if (start == SDLFrontend::StartMode::StateWithoutDisc)
+	{
+		std::fprintf(stderr, "--state-from-file needs the disc of its game too: add the ISO path, "
+							 "or --bios-only for a state of the BIOS.\n");
+		return EXIT_FAILURE;
+	}
 	if (start == SDLFrontend::StartMode::Nothing)
 	{
 		std::fprintf(stderr, "No ISO path supplied. Use --bios-only to boot the BIOS, "
