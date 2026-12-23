@@ -1292,6 +1292,32 @@ TEST_P(GSFieldShowStream, ACopyInTheVblankWithNothingChangedIsShownAtItsPacketEn
 	EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
 }
 
+// A film decoded straight into the one buffer on show, a block at a time. Every other field has blocks for the lines on
+// show and is a new picture; the fields between have blocks for the lines below them and are repeats. It is the same
+// whether a block arrives in one piece or in slices.
+TEST_P(GSFieldShowStream, BlocksUploadedIntoTheShownBufferAreANewPicture)
+{
+	for (const bool sliced : {true, false})
+	{
+		SCOPED_TRACE(sliced ? "in slices" : "in one piece");
+		BringUpStream();
+		Vsync(0, SHOWN);
+		Vsync(1, SHOWN);
+		const auto& shows = m_renderer->m_shows;
+		for (u32 i = 0; i < 8; i++)
+		{
+			const bool picture = !(i & 1);
+			const size_t before = shows.size();
+			UploadBlocks(picture ? 32 : 480, PSMCT32, sliced);
+			Vsync(i & 1, SHOWN);
+			EXPECT_EQ(shows.size(), before + 1) << i;
+			EXPECT_EQ(shows.back().new_picture, picture) << i;
+		}
+		TearDown();
+		SetUp();
+	}
+}
+
 // Textures kept in the alpha of the buffer on show, which is not seen: the field is a repeat, and is shown at its packet
 // as in any game that does not draw into the shown buffer.
 TEST_P(GSFieldShowStream, AnUploadIntoTheAlphaOfTheShownBufferIsNoNewPicture)

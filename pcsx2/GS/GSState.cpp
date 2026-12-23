@@ -4793,6 +4793,8 @@ void GSState::Write(const u8* mem, int len)
 			rec.draw_serial = s_n;
 			rec.first_slice = true;
 
+			GSNoteTransfer(rec.blit, rec.rect);
+
 			// See FlushWrite: split front keeps its own count in step.
 			if (m_mem_target != this)
 				s_transfer_n++;
