@@ -192,6 +192,11 @@ class TouchProfilesTest {
         }
     }
 
+    @Test fun aNameIsTakenByASavedProfile() {
+        val taken = listOf("Racing", " Racing ", "Default", "racing", "New", "").filter(TouchControls::isProfileNameTaken)
+        assertEquals(listOf("Racing", " Racing ", "Default"), taken)
+    }
+
     @Test fun saveAsWithoutAPortraitLayoutAnywhereLeavesItOut() {
         profiles(profile("Default", wide))
         hold(portrait = false)

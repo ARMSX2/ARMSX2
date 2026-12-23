@@ -1240,10 +1240,13 @@ object TouchControls {
         return if (own != null) profile.withLayoutFor(other, own) else profile
     }
 
+    /** Whether [saveAsNewProfile] under [name] would replace a profile saved before. */
+    fun isProfileNameTaken(name: String): Boolean = profiles.any { it.name == name.trim() }
+
     /** Persist the live edit state under a new profile name. If the name
      *  collides, the existing profile's layout for the orientation on screen is
-     *  overwritten; a new profile takes the other orientation's from [layoutsInUse].
-     *  Switches to the new profile. */
+     *  overwritten: ask first when [isProfileNameTaken]. A new profile takes the
+     *  other orientation's from [layoutsInUse]. Switches to the new profile. */
     fun saveAsNewProfile(name: String) {
         val trimmed = name.trim().ifEmpty { return }
         val existing = profiles.indexOfFirst { it.name == trimmed }

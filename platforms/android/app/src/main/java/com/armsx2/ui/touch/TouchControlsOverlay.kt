@@ -3057,6 +3057,18 @@ private fun ProfilePicker(onDismiss: () -> Unit) {
         )
     }
     var newName by remember { mutableStateOf("") }
+    val replaceRequested = remember { mutableStateOf<String?>(null) }
+    fun save(name: String) {
+        TouchControls.saveAsNewProfile(name)
+        newName = ""
+    }
+    replaceRequested.value?.let { name ->
+        com.armsx2.ui.common.ReplaceProfileOverlay(
+            name, "touch-profile-replace",
+            onConfirm = { replaceRequested.value = null; save(name) },
+            onDismiss = { replaceRequested.value = null },
+        )
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -3154,8 +3166,8 @@ private fun ProfilePicker(onDismiss: () -> Unit) {
                         .clip(RoundedCornerShape(6.dp))
                         .background(Colors.pasx2_blue)
                         .clickable(enabled = newName.isNotBlank()) {
-                            TouchControls.saveAsNewProfile(newName)
-                            newName = ""
+                            if (TouchControls.isProfileNameTaken(newName)) replaceRequested.value = newName.trim()
+                            else save(newName)
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
