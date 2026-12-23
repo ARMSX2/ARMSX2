@@ -609,6 +609,15 @@ TEST_F(AutoTuneOpenSettingsWindow, WithoutAFileItKeepsItsSettings)
 	EXPECT_EQ(m_window->GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
 }
 
+TEST_F(AutoTuneOpenSettingsWindow, ClosingItWithoutAFileMakesNone)
+{
+	ASSERT_TRUE(std::filesystem::remove(m_file.Path()));
+	m_window->SetBoolValue("EmuCore", "EnableCheats", false);
+	EXPECT_TRUE(m_window->Reload());
+	m_window.reset();
+	EXPECT_FALSE(std::filesystem::exists(m_file.Path()));
+}
+
 TEST_F(AutoTuneOpenSettingsWindow, WithAFileThatCannotBeReadItKeepsItsSettings)
 {
 	std::filesystem::permissions(m_file.Path(), std::filesystem::perms::none);
