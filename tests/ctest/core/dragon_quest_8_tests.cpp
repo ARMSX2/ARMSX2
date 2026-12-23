@@ -281,6 +281,7 @@ TEST(DragonQuest8, ThePartyShowsWithoutWhatIsMissing)
 	const GuestMemory good = Walking();
 	const auto with = [&](auto address, auto value) {
 		GuestMemory mem = good;
+		mem.Put<u32>(4, TEXTS + 0x30000 + VILLAGE * 100 + 9); // where the name would be without an area
 		mem.Put(address, value);
 		const Frame f = mem.Read(GAME);
 		EXPECT_EQ(f[Valid], 1) << std::hex << address;
