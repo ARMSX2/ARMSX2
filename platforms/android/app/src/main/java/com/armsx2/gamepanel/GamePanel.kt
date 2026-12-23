@@ -48,9 +48,10 @@ internal object GamePanel {
     var revision = 0
         private set
 
-    /** The textures the pictures are made from, kept until the set is complete. */
+    /** The textures the pictures are made from, kept until the set is complete and none of them will change. */
     private var textures: Map<String, Bitmap> = emptyMap()
     private val search = PictureSearch()
+    private val repainting = Repainting()
 
     /** Stands for the pictures being loaded, so that a load for an earlier scene is told apart; null when there is none. */
     private var loading: Any? = null
@@ -156,17 +157,20 @@ internal object GamePanel {
         scene = newScene
         // A load still running for the earlier moment stops by itself, perhaps half way through a map, and is dropped.
         loading = null
+        repainting.again()
         revision++
     }
 
     private fun loadPictures(now: Long) {
         val drawing = gauges ?: return
         if (loading != null) return
-        val wanted = search.due(now)
+        val missing = search.due(now)
+        val changed = if (repainting.due(drawing.painted(frame), now)) drawing.changing else 0
+        val wanted = missing or changed
         if (wanted == 0) return
         val ticket = Any()
         loading = ticket
-        search.begin()
+        if (missing != 0) search.begin()
         val id = game
         val epoch = generation
         val before = textures
@@ -188,8 +192,9 @@ internal object GamePanel {
             main.post {
                 if (loading === ticket) {
                     loading = null
-                    search.end(wanted, left, SystemClock.uptimeMillis())
-                    textures = if (search.complete) emptyMap() else all
+                    if (missing != 0) search.end(missing, left and missing, SystemClock.uptimeMillis())
+                    if (left and changed != 0) repainting.again()
+                    textures = if (search.complete && drawing.changing == 0) emptyMap() else all
                     made?.let {
                         pictures = it
                         revision++

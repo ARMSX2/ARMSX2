@@ -97,6 +97,25 @@ internal class PictureSearch {
     private fun wanted(): Int = if (attempts < 3) missing else missing and GamePanelNative.DISC_PART.inv()
 }
 
+/** Says when pictures that the game goes on painting have to be loaded again: after a change, and at most every two seconds. */
+internal class Repainting {
+    private var loaded = 0
+    private var lastLoad = GamePanelRules.NEVER
+
+    /** [painted] is [GameGauges.painted]. True once for a change, which counts as loaded from then on. */
+    fun due(painted: Int, now: Long): Boolean {
+        if (painted == 0 || painted == loaded || (lastLoad != GamePanelRules.NEVER && now - lastLoad < 2000)) return false
+        loaded = painted
+        lastLoad = now
+        return true
+    }
+
+    /** For a load that brought nothing, or whose pictures were dropped. */
+    fun again() {
+        loaded = 0
+    }
+}
+
 /** A finger that went down at a place in a view. It is a tap or a hold until it moves more than the [slop]. */
 internal class Touch(private val downX: Float, private val downY: Float, private val slop: Int) {
     private var still = true

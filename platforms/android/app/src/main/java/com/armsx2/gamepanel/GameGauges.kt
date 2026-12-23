@@ -37,6 +37,15 @@ internal abstract class GameGauges {
      */
     open fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = textures
 
+    /**
+     * The parts of the game's pictures that the game goes on painting, such as a map it uncovers as the player walks, as
+     * [GamePanelNative.load] takes them. They are loaded again when [painted] gives another number.
+     */
+    open val changing: Int get() = 0
+
+    /** Stands for what the game has in the pictures of [changing] now, or 0 while it has nothing there. */
+    open fun painted(v: GamePanelFrame): Int = 0
+
     /** Takes note of a new reading. Returns true when that changes the drawing beyond the reading's own values. */
     open fun sample(v: GamePanelFrame, now: Long): Boolean = false
 

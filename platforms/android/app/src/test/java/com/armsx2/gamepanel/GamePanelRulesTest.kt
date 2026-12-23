@@ -113,6 +113,27 @@ class GamePanelRulesTest {
         assertEquals("nor in another scene", 6, search.due(now + 600_000))
     }
 
+    @Test fun aPictureThatChangesIsLoadedAgainAtMostEveryTwoSeconds() {
+        val repainting = Repainting()
+        assertFalse("nothing there", repainting.due(0, now))
+        assertTrue("at once", repainting.due(900, now))
+        assertFalse(repainting.due(900, now + 60_000))
+        assertTrue(repainting.due(899, now + 60_000))
+        assertFalse("too soon", repainting.due(898, now + 61_999))
+        assertTrue("the last change is not lost", repainting.due(897, now + 62_000))
+        assertFalse(repainting.due(897, now + 64_000))
+        assertFalse("nothing there any more", repainting.due(0, now + 64_000))
+        assertFalse(repainting.due(897, now + 64_000))
+    }
+
+    @Test fun aPictureThatDidNotArriveIsAskedForAgain() {
+        val repainting = Repainting()
+        assertTrue(repainting.due(900, now))
+        repainting.again()
+        assertFalse("not at once", repainting.due(900, now + 1999))
+        assertTrue(repainting.due(900, now + 2000))
+    }
+
     // ---- Taps ----
 
     @Test fun aFingerThatStaysInPlaceIsATap() {
