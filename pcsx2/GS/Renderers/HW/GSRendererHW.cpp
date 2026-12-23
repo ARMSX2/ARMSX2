@@ -10866,8 +10866,9 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 	const GSLocalMemory::psm_t& psm = GSLocalMemory::m_psm[tex->m_TEX0.PSM];
 	const GSLocalMemory::psm_t& cpsm = psm.pal > 0 ? GSLocalMemory::m_psm[m_cached_ctx.TEX0.CPSM] : psm;
 
-	// Redundant clamp tests are restricted to local memory/1x sources only, if we're from a target,
-	// we keep the shader clamp. See #5851 on github, and the note in Draw().
+	// A region clamp or repeat that covers the whole texture is left to the sampler, but only for a texture from local
+	// memory. For a target it stays in the shader: with the sampler's clamp the rightmost and bottommost pixel are
+	// cropped when upscaling, which breaks many games. See #5387, #5851 and #5853 on PCSX2's github.
 	[[maybe_unused]] static constexpr const char* clamp_modes[] = {"REPEAT", "CLAMP", "REGION_CLAMP", "REGION_REPEAT"};
 	const bool redundant_wms = IsRedundantClamp(m_cached_ctx.CLAMP.WMS, m_cached_ctx.CLAMP.MINU,
 	                                            m_cached_ctx.CLAMP.MAXU, m_cached_ctx.TEX0.TW);
