@@ -387,3 +387,34 @@ TEST_F(BigPictureSettings, AnAchievementSoundIsPickedAndPutBackUnderTheSettingsL
 	EXPECT_FALSE(Base().ContainsValue("Achievements", "InfoSoundName"));
 	EXPECT_TRUE(SettingsWereChanged());
 }
+
+// ------------------------------------------------------------------ rows show and switch what the emulator uses
+
+TEST_F(BigPictureSettings, TheVuOverflowHackCanBeSwitched)
+{
+	const Page page = &DrawGameFixesSettingsPage;
+	Press(page, ICON_FA_WAVE_SQUARE " VU Overflow Hack");
+	EXPECT_TRUE(Base().GetBoolValue("EmuCore/Gamefixes", "VUOverflowHack", false));
+	Press(page, ICON_FA_WAVE_SQUARE " VU Overflow Hack");
+	EXPECT_FALSE(Base().GetBoolValue("EmuCore/Gamefixes", "VUOverflowHack", true));
+}
+
+TEST_F(BigPictureSettings, TheOutputLatencyIsOfferedOnlyWhereItIsUsed)
+{
+	const Page page = &DrawAudioSettingsPage;
+	Base().SetBoolValue("SPU2/Output", "OutputLatencyMinimal", true);
+	Press(page, ICON_FA_STOPWATCH_20 " Output Latency");
+	EXPECT_EQ(DialogWindow(), nullptr) << "the row is there although the latency is not used";
+
+	Base().SetBoolValue("SPU2/Output", "OutputLatencyMinimal", false);
+	Press(page, ICON_FA_STOPWATCH_20 " Output Latency");
+	EXPECT_NE(DialogWindow(), nullptr);
+}
+
+TEST_F(BigPictureSettings, TheTextureStatusRowStartsFromTheEmulatorsDefault)
+{
+	Press(&DrawOSDSettingsPage, ICON_FA_IMAGES " Show Texture Replacement Status");
+	EXPECT_EQ(Base().GetBoolValue("EmuCore/GS", "OsdShowTextureReplacements", false),
+		!Pcsx2Config::GSOptions().OsdShowTextureReplacements)
+		<< "the first press has to change what the player sees";
+}
