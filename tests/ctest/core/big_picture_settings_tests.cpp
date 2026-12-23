@@ -418,3 +418,28 @@ TEST_F(BigPictureSettings, TheTextureStatusRowStartsFromTheEmulatorsDefault)
 		!Pcsx2Config::GSOptions().OsdShowTextureReplacements)
 		<< "the first press has to change what the player sees";
 }
+
+// ------------------------------------------------------------------ the file of a game's own settings
+
+TEST_F(BigPictureSettings, AGamesOldSettingsFileIsTheOneThatIsEdited)
+{
+	const std::string named = VMManager::GetGameSettingsPath("SLUS-99901", 0x1234abcd);
+	const std::string old = VMManager::GetGameSettingsPath({}, 0x1234abcd);
+	ASSERT_TRUE(FileSystem::WriteStringToFile(old.c_str(), "[EmuCore]\nEnableCheats = true\n"));
+
+	SwitchToGameSettings("SLUS-99901", 0x1234abcd);
+	EXPECT_EQ(s_game_settings_interface->GetFileName(), old);
+	EXPECT_TRUE(s_game_settings_interface->GetBoolValue("EmuCore", "EnableCheats", false));
+
+	// With both, the game reads the one with its serial.
+	ASSERT_TRUE(FileSystem::WriteStringToFile(named.c_str(), "[EmuCore]\nEnableCheats = false\n"));
+	SwitchToGameSettings("SLUS-99901", 0x1234abcd);
+	EXPECT_EQ(s_game_settings_interface->GetFileName(), named);
+
+	// With neither, a new one gets the serial. No game has CRC 0, so nor is 00000000.ini any game's file.
+	SwitchToGameSettings("SLUS-99902", 0x1234abce);
+	EXPECT_EQ(s_game_settings_interface->GetFileName(), VMManager::GetGameSettingsPath("SLUS-99902", 0x1234abce));
+	ASSERT_TRUE(FileSystem::WriteStringToFile(VMManager::GetGameSettingsPath({}, 0).c_str(), "[EmuCore]\nEnableCheats = true\n"));
+	SwitchToGameSettings("NM00001", 0);
+	EXPECT_EQ(s_game_settings_interface->GetFileName(), VMManager::GetGameSettingsPath("NM00001", 0));
+}

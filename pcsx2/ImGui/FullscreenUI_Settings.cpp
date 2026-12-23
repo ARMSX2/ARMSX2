@@ -1688,7 +1688,7 @@ void FullscreenUI::SwitchToGameSettings(const std::string_view serial, u32 crc)
 	s_game_settings_entry.reset();
 	s_game_settings_serial = serial;
 	s_game_settings_crc = crc;
-	s_game_settings_interface = std::make_unique<INISettingsInterface>(VMManager::GetGameSettingsPath(serial, crc));
+	s_game_settings_interface = std::make_unique<INISettingsInterface>(VMManager::FindGameSettingsPath(serial, crc));
 	s_game_settings_interface->Load();
 	RefreshGameAutoTuneLines();
 	PopulatePatchesAndCheatsList(serial, crc);
