@@ -83,21 +83,6 @@ namespace GamePanels
 		constexpr u16 ROOMS_8[] = {0x310, 0x311, 0x312, 0x30d, 0x30f, 0x334};
 		constexpr u16 ROOMS_9[] = {0x315, 0x316, 0x317, 0x318, 0x31a, 0x31b, 0x31d, 0x31c, 0x320, 0x321, 0x325, 0x326, 0x327};
 		constexpr u16 ROOMS_10[] = {0x329, 0x330, 0x331, 0x332, 0x333};
-		constexpr u16 ROOMS_11[] = {0x400};
-		constexpr u16 ROOMS_12[] = {0x402};
-		constexpr u16 ROOMS_13[] = {0x403};
-		constexpr u16 ROOMS_14[] = {0x404};
-		constexpr u16 ROOMS_15[] = {0x405};
-		constexpr u16 ROOMS_16[] = {0x406};
-		constexpr u16 ROOMS_17[] = {0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x410, 0x411};
-		constexpr u16 ROOMS_18[] = {0x500, 0x501, 0x502, 0x503};
-		constexpr u16 ROOMS_19[] = {0x504, 0x505, 0x506, 0x507, 0x508, 0x509, 0x50a, 0x50b, 0x520};
-		constexpr u16 ROOMS_20[] = {0x50c, 0x50d, 0x50e, 0x50f, 0x510};
-		constexpr u16 ROOMS_21[] = {0x512, 0x514};
-		constexpr u16 ROOMS_22[] = {0x513};
-		constexpr u16 ROOMS_23[] = {0x515, 0x516, 0x517};
-		constexpr u16 ROOMS_24[] = {0x518, 0x519, 0x51a, 0x51b, 0x51c};
-		constexpr u16 ROOMS_25[] = {0x51d, 0x51e};
 
 		constexpr u8 GOALS_1[] = {17, 18, 19, 20, 21, 44, 167, 168, 23, 11, 46};
 		constexpr u8 GOALS_2[] = {15, 45, 68, 35, 69};
@@ -107,10 +92,6 @@ namespace GamePanels
 		constexpr u8 GOALS_7[] = {76, 77, 78};
 		constexpr u8 GOALS_9[] = {184, 79, 80, 81, 82, 83};
 		constexpr u8 GOALS_10[] = {84, 85};
-		constexpr u8 GOALS_18[] = {187, 188, 189};
-		constexpr u8 GOALS_19[] = {193, 190, 191, 194, 192};
-		constexpr u8 GOALS_20[] = {199, 200, 201};
-		constexpr u8 GOALS_22[] = {195, 196, 197, 198};
 
 		constexpr Area AREAS[] = {
 			{{855809, 641024, 0xcbfd838f}, 29, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_1, GOALS_1},
@@ -123,21 +104,6 @@ namespace GamePanels
 			{{856702, 107136, 0x1f4ea0fb}, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_8},
 			{{856755, 434496, 0xfc566078}, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_9, GOALS_9},
 			{{856968, 101696, 0xb4bef37a}, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_10, GOALS_10},
-			{{857018, 53280, 0x64e94aa5}, 89, 0, ROOMS_11},
-			{{857045, 44064, 0xc9b054b4}, 89, 0, ROOMS_12},
-			{{857067, 61600, 0x41a66782}, 89, 0, ROOMS_13},
-			{{857098, 45568, 0xd3c4e332}, 89, 0, ROOMS_14},
-			{{857121, 50272, 0x527daf56}, 89, GOAL, ROOMS_15},
-			{{857146, 27648, 0x14195cb8}, 89, GOAL, ROOMS_16},
-			{{857160, 137312, 0xc3549a81}, 89, GOAL, ROOMS_17},
-			{{857228, 152000, 0x6a303e77}, 89, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_18, GOALS_18},
-			{{857303, 254752, 0x4f965c67}, 89, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_19, GOALS_19},
-			{{857428, 86464, 0xedbbf7f7}, 89, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_20, GOALS_20},
-			{{857471, 32384, 0xb7724eaf}, 89, GOAL | MERCHANTS, ROOMS_21},
-			{{857487, 32288, 0xc9f3ee07}, 89, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_22, GOALS_22},
-			{{857503, 61376, 0x87775cf6}, 89, GOAL | TYPEWRITERS, ROOMS_23},
-			{{857533, 156320, 0x06354bda}, 89, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_24},
-			{{857610, 43872, 0x8be51988}, 89, GOAL, ROOMS_25},
 		};
 
 		struct Size
@@ -188,8 +154,7 @@ namespace GamePanels
 			constexpr u16 QUARTER[] = {0x21a, 0x21b, 0x222, 0x226, 0x227, 0x228, 0x22a};
 			if (std::ranges::find(QUARTER, room) != std::end(QUARTER))
 				return -90;
-			return room == 0x10d ? -40 : room == 0x117 || room == 0x503 ? -70 :
-			                                                              0;
+			return room == 0x10d ? -40 : room == 0x117 ? -70 : 0;
 		}
 
 		bool Flag(const Memory& m, u32 number)
@@ -235,8 +200,6 @@ namespace GamePanels
 			if (room == 0x214 && Flag(m, 33))
 				return Look::Hidden;
 			const bool entered = HasEntered(m, room);
-			if (room == 0x509 && here == 0x507)
-				return entered ? Look::Entered : Look::NotEntered;
 			if (!entered && !Flag(m, room == 0x814 ? 33 : area.map_flag))
 				return Look::Hidden;
 			if (room == 0x100 || (room >= 0x104 && room <= 0x107))
@@ -277,15 +240,11 @@ namespace GamePanels
 			// These are earlier rooms at another time.
 			if ((here >= 0x111 && here <= 0x113) || (here >= 0x118 && here <= 0x11b))
 				here -= 0x10;
-			else if (here == 0x51f)
-				here = 0x51d;
 			else if (here == 0x214 && Flag(m, 33))
 				here = 0x814;
-			// The game goes by the last of its maps that he has. The later parts of the game always have theirs.
-			const u32 group = here >> 8;
-			const auto [first, last] = group == 5  ? std::array{18, 25} :
-			                           group == 4  ? std::array{11, 17} :
-			                           Flag(m, 47) ? std::array{5, 10} :
+			// The game goes by the last of its maps that he has. Its other modes have maps of their own, and there is none for
+			// them here.
+			const auto [first, last] = Flag(m, 47) ? std::array{5, 10} :
 			                           Flag(m, 40) ? std::array{2, 4} :
 			                           Flag(m, 29) ? std::array{1, 1} :
 			                                         std::array{0, -1};

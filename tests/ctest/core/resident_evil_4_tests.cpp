@@ -321,12 +321,7 @@ TEST(ResidentEvil4, FindsTheAreaOfRoomsThatAreOnMoreThanOneMap)
 		return std::array{f[Scene], f[Room]};
 	};
 	using Place = std::array<s32, 2>;
-	EXPECT_EQ(place(0x400), (Place{11, 0}));
-	EXPECT_EQ(place(0x51e), (Place{25, 1}));
-	EXPECT_EQ(mem.Read(GAME)[RoomsShown], 0b10) << "without its map";
-	EXPECT_EQ(place(0x51f), (Place{25, 0}));
-	EXPECT_EQ(place(0x507), (Place{19, 3}));
-	EXPECT_EQ(mem.Read(GAME)[RoomsShown], 0b101000) << "0x509 is seen from here without the map";
+	EXPECT_EQ(place(0x400), (Place{0, -1})) << "another mode of the game";
 	SetFlag(mem, 29);
 	EXPECT_EQ(place(0x11f), (Place{1, 20}));
 	EXPECT_EQ(place(0x118), (Place{1, 8}));
