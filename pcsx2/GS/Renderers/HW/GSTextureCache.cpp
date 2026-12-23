@@ -5407,6 +5407,7 @@ void GSTextureCache::InvalidateContainedTargets(u32 start_bp, u32 end_bp, u32 wr
 							else
 							{
 								GL_CACHE("TC: InvalidateContainedTargets: Remove Target %s[%x, %s]", to_string(1 - type), rev_t->m_TEX0.TBP0, GSUtil::GetPSMName(rev_t->m_TEX0.PSM));
+								InvalidateSourcesFromTarget(rev_t);
 								rev_list.erase(j);
 								delete rev_t;
 							}
