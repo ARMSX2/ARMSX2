@@ -16,11 +16,11 @@ class RatchetGaugesTest {
 
     @Test fun aTapOnTheMapZooms() {
         val withMap = frame(Field.Unexplored to 100)
-        assertTrue(gauges.tap(withMap, 300f, 500f, false))
-        assertTrue("and back", gauges.tap(withMap, 300f, 500f, false))
-        assertFalse("on his health", gauges.tap(withMap, 300f, 100f, false))
-        assertFalse("on the weapons", gauges.tap(withMap, 900f, 500f, false))
-        assertFalse("where there is no map", gauges.tap(frame(Field.Unexplored to -1), 300f, 500f, false))
+        assertTrue(gauges.tapped(withMap, 300f, 500f))
+        assertTrue("and back", gauges.tapped(withMap, 300f, 500f))
+        assertFalse("on his health", gauges.tapped(withMap, 300f, 100f))
+        assertFalse("on the weapons", gauges.tapped(withMap, 900f, 500f))
+        assertFalse("where there is no map", gauges.tapped(frame(Field.Unexplored to -1), 300f, 500f))
     }
 
     // The emulator's side has the map as the first of the game's pictures in memory, and a test there says so too.

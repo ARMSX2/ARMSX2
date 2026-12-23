@@ -53,12 +53,6 @@ internal class RatchetGauges : GameGauges() {
         last = 0
     }
 
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (v[Field.Unexplored] < 0 || x > LEFT + WIDTH || y < MAP_TOP) return false
-        near = !near
-        return true
-    }
-
     override val bar = BarColours(GROUND, INK, ORANGE)
 
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Money, Item.Weapon)
@@ -87,16 +81,19 @@ internal class RatchetGauges : GameGauges() {
     private fun Pen.health(v: GamePanelFrame) {
         val most = v[Field.Capacity].coerceAtLeast(1)
         val color = if (v[Field.Health] * 4 <= most) RED else CYAN
-        label("NANOTECH", LEFT, 58f, 28f, DIM, bold = true)
-        label("${v[Field.Health]}", LEFT + 180f, 148f, 104f, color, RIGHT, bold = true, width = 180f)
-        label("/ $most", LEFT + 192f, 148f, 46f, DIM, bold = true, width = 95f)
-        label("BOLTS", LEFT + WIDTH, 58f, 28f, DIM, RIGHT, bold = true)
-        label("%,d".format(Locale.US, v[Field.Money]), LEFT + WIDTH, 140f, 66f, GOLD, RIGHT, bold = true, width = 275f)
-        meter(LEFT, 168f, WIDTH, 24f, v[Field.Health], most, color)
+        val x = mapLeft
+        val right = x + mapWidth
+        label("NANOTECH", x, pick(58f, -70f), pick(28f, 34f), DIM, bold = true)
+        label("${v[Field.Health]}", x + pick(180f, 216f), pick(148f, 38f), pick(104f, 128f), color, RIGHT, bold = true, width = pick(180f, 216f))
+        label("/ $most", x + pick(192f, 230f), pick(148f, 38f), pick(46f, 58f), DIM, bold = true, width = pick(95f, 120f))
+        label("BOLTS", right, pick(58f, -70f), pick(28f, 34f), DIM, RIGHT, bold = true)
+        label("%,d".format(Locale.US, v[Field.Money]), right, pick(140f, 28f), pick(66f, 86f), GOLD, RIGHT, bold = true, width = pick(275f, 310f))
+        meter(x, pick(168f, 60f), mapWidth, pick(24f, 30f), v[Field.Health], most, color)
         val need = v[Field.ExperienceCap]
-        label("NEXT LEVEL", LEFT, 234f, 26f, DIM, bold = true)
-        label(if (need > 0) "${v[Field.Experience]} / $need" else "MAX", LEFT + WIDTH, 234f, 26f, INK, RIGHT, bold = true, width = 170f)
-        meter(LEFT + 175f, 218f, 225f, 12f, if (need > 0) v[Field.Experience] else 1, need.coerceAtLeast(1), GOLD)
+        val next = pick(234f, 138f)
+        label("NEXT LEVEL", x, next, pick(26f, 34f), DIM, bold = true)
+        label(if (need > 0) "${v[Field.Experience]} / $need" else "MAX", right, next, pick(26f, 34f), INK, RIGHT, bold = true, width = pick(170f, 222f))
+        meter(x + pick(175f, 216f), next - pick(16f, 21f), pick(225f, 240f), pick(12f, 18f), if (need > 0) v[Field.Experience] else 1, need.coerceAtLeast(1), GOLD)
     }
 
     private fun Pen.meter(x: Float, y: Float, w: Float, h: Float, value: Int, most: Int, color: Int) {
@@ -105,30 +102,35 @@ internal class RatchetGauges : GameGauges() {
     }
 
     private fun Pen.map(v: GamePanelFrame) {
-        box(LEFT, MAP_TOP, WIDTH, BOTTOM - MAP_TOP, FRAME, 18f)
-        val centre = LEFT + WIDTH / 2
-        val middle = (MAP_TOP + BOTTOM) / 2
+        val left = mapLeft
+        val top = mapTop
+        val right = left + mapWidth
+        val bottom = end
+        box(left, top, right - left, bottom - top, FRAME, 18f)
+        val centre = (left + right) / 2
+        val middle = (top + bottom) / 2
         if (v[Field.Unexplored] < 0) {
-            label("NO MAP OF THIS AREA", centre, middle + 12f, 34f, DIM, CENTER, bold = true)
+            label("NO MAP OF THIS AREA", centre, middle + 12f, pick(34f, 40f), DIM, CENTER, bold = true)
             return
         }
+        onTap(left, top, right - left, bottom - top) { near = !near }
         canvas.save()
         path.rewind()
-        path.moveTo(LEFT + 6f, MAP_TOP + 6f)
-        path.lineTo(LEFT + WIDTH - 6f, MAP_TOP + 6f)
-        path.lineTo(LEFT + WIDTH - 6f, BOTTOM - 6f)
-        path.lineTo(LEFT + 6f, BOTTOM - 6f)
+        path.moveTo(left + 6f, top + 6f)
+        path.lineTo(right - 6f, top + 6f)
+        path.lineTo(right - 6f, bottom - 6f)
+        path.lineTo(left + 6f, bottom - 6f)
         path.close()
         canvas.clipPath(path)
         // Units to a pixel of the map, and the player's place from the map's centre.
-        val k = if (near) 3f else (BOTTOM - MAP_TOP - 12f) / 512
+        val k = if (near) pick(3f, 3.4f) else (min(right - left, bottom - top) - 12f) / 512
         val east = v[Field.East] * k / 100
         val south = -v[Field.North] * k / 100
         val x = if (near) centre - east else centre
         val y = if (near) middle - south else middle
         pictures.around(canvas, "area", x, y, k)
-        label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 18f, BOTTOM - 18f, 22f, DIM, bold = true, width = 250f)
-        arrow(x + east, y + south, v[Field.Facing].toFloat())
+        label(I18n.get("secondScreen.gauges.tapZoom"), left + 18f, bottom - 18f, pick(22f, 28f), DIM, bold = true, width = pick(250f, 330f))
+        enlarged(pick(1f, 1.2f), x + east, y + south) { arrow(x + east, y + south, v[Field.Facing].toFloat()) }
         canvas.restore()
     }
 
@@ -153,43 +155,53 @@ internal class RatchetGauges : GameGauges() {
      * nothing moves when he swings the wrench between two shots.
      */
     private fun Pen.hand(card: Card, held: Int) {
-        box(RIGHT_LEFT, 30f, WIDTH, 262f, FRAME, 18f)
-        val right = RIGHT_LEFT + WIDTH - 22f
+        val top = pick(30f, -98f)
+        box(gunsLeft, top, gunsWidth, pick(262f, 366f), FRAME, 18f)
+        val x = gunsLeft + 22f
+        val w = gunsWidth - 44f
+        val right = x + w
         val gun = card.gun
         val other = OTHERS[card.item]
+        val side = pick(150f, 190f)
         if (gun == null) {
-            label(other ?: "", RIGHT_LEFT + 22f, 78f, 40f, if (card.item == held) ORANGE else DIM, bold = true, width = WIDTH - 44f)
-            if (card.item == WRENCH) wrench(RIGHT_LEFT + 22f, 92f, 150f, INK)
+            label(other ?: "", x, top + pick(48f, 54f), pick(40f, 46f), if (card.item == held) ORANGE else DIM, bold = true, width = w)
+            if (card.item == WRENCH) wrench(x, top + pick(62f, 80f), pick(150f, 240f), INK)
             return
         }
-        label(name(gun), RIGHT_LEFT + 22f, 78f, 40f, if (gun.inHand) ORANGE else DIM, bold = true, width = WIDTH - 44f)
-        icon(gun, RIGHT_LEFT + 22f, 92f, 150f)
+        label(name(gun), x, top + pick(48f, 54f), pick(40f, 46f), if (gun.inHand) ORANGE else DIM, bold = true, width = w)
+        icon(gun, x, top + pick(62f, 72f), side)
         if (other != null) {
-            label(other, right, 106f, 26f, ORANGE, RIGHT, bold = true)
-            if (card.item == WRENCH) wrench(right - 232f, 80f, 30f, ORANGE)
+            label(other, right, top + pick(76f, 96f), pick(26f, 30f), ORANGE, RIGHT, bold = true)
+            if (card.item == WRENCH) wrench(right - pick(232f, 266f), top + pick(50f, 66f), pick(30f, 34f), ORANGE)
         }
         val color = if (gun.inHand || runsLow(gun)) colour(gun) else DIM
-        if (gun.most > 0) {
+        if (gun.most <= 0) {
+            label("NO AMMO NEEDED", right, top + pick(150f, 180f), 36f, DIM, RIGHT, bold = true, width = pick(330f, 262f))
+        } else if (high) {
+            // The column is narrower, because the map is larger.
+            label("${gun.left}", right, top + 206f, 136f, color, RIGHT, bold = true, width = 258f)
+            label("/ ${gun.most}", right, top + 268f, 60f, DIM, RIGHT, bold = true, width = 200f)
+            meter(x, top + 288f, w, 26f, gun.left, gun.most, color)
+        } else {
             label("/ ${gun.most}", right - 120f, 206f, 50f, DIM, bold = true, width = 120f)
             label("${gun.left}", right - 132f, 206f, 122f, color, RIGHT, bold = true, width = 235f)
-            meter(RIGHT_LEFT + 190f, 224f, WIDTH - 212f, 20f, gun.left, gun.most, color)
-        } else {
-            label("NO AMMO NEEDED", right, 180f, 36f, DIM, RIGHT, bold = true, width = 330f)
+            meter(x + 168f, 224f, w - 168f, 20f, gun.left, gun.most, color)
         }
         // How far it is to its next version.
-        meter(RIGHT_LEFT + 22f, 264f, WIDTH - 44f, 10f, gun.progress, 100, GOLD)
+        meter(x, top + pick(234f, 330f), w, pick(10f, 14f), gun.progress, 100, GOLD)
     }
 
     /** All his weapons in the order of the game's own menu, on tiles as large as there is room for. */
     private fun Pen.all(guns: List<Gun>) {
         if (guns.isEmpty()) return
-        val columns = if (guns.size > 10) 5 else if (guns.size > 3) ceil(guns.size / 2f).toInt() else 3
+        val columns = if (guns.size > 10) 5 else if (guns.size > pick(3f, 4f)) ceil(guns.size / 2f).toInt() else pick(3f, 2f).toInt()
         val rows = (guns.size + columns - 1) / columns
-        val width = (WIDTH - (columns - 1) * GAP) / columns
-        val height = ((BOTTOM - ALL_TOP + GAP) / rows - GAP).coerceAtMost(200f)
+        val width = (gunsWidth - (columns - 1) * GAP) / columns
+        val top = pick(312f, 288f)
+        val height = ((end - top + GAP) / rows - GAP).coerceAtMost(pick(200f, 300f))
         guns.forEachIndexed { i, gun ->
-            val x = RIGHT_LEFT + i % columns * (width + GAP)
-            val y = ALL_TOP + i / columns * (height + GAP)
+            val x = gunsLeft + i % columns * (width + GAP)
+            val y = top + i / columns * (height + GAP)
             if (gun.inHand) box(x - 4f, y - 4f, width + 8f, height + 8f, ORANGE, 18f)
             box(x, y, width, height, if (runsLow(gun)) ALARM else FRAME, 14f)
             val side = min(width - 12f, height - 50f)
@@ -202,6 +214,11 @@ internal class RatchetGauges : GameGauges() {
     private fun Pen.icon(gun: Gun, x: Float, y: Float, side: Float) {
         if (picture("${gun.number}", x, y, side, side)) return
         val words = (NAMES[gun.number]?.first ?: "WEAPON").split(' ')
+        if (side < 120) {
+            // There is no room for more of it.
+            label(words[0].take(4), x + side / 2, y + side / 2 + 11f, 32f, INK, CENTER, bold = true, width = side)
+            return
+        }
         val size = side / 4
         words.forEachIndexed { i, word ->
             label(word, x + side / 2, y + side / 2 + (i - (words.size - 1) / 2f) * size + size * .35f, size, INK, CENTER, bold = true, width = side)
@@ -261,14 +278,15 @@ internal class RatchetGauges : GameGauges() {
         const val SEEN = 0xfff0a540.toInt()
         const val UNSEEN = 0xff75624f.toInt()
 
-        /** The two columns, and where the map and the list of weapons begin. */
-        const val LEFT = 40f
-        const val RIGHT_LEFT = 660f
-        const val WIDTH = 580f
-        const val MAP_TOP = 258f
-        const val ALL_TOP = 312f
-        const val BOTTOM = 776f
         const val GAP = 10f
+
+        /** The two columns. That of the map is wider in a high page. */
+        val Pen.mapLeft get() = pick(40f, 34f)
+        val Pen.mapWidth get() = pick(580f, 680f)
+        val Pen.mapTop get() = pick(258f, 166f)
+        val Pen.gunsLeft get() = pick(660f, 736f)
+        val Pen.gunsWidth get() = pick(580f, 510f)
+        val Pen.end get() = pick(776f, 898f)
 
         /** What the game calls its weapons, by their numbers: up to the fourth version, and from the fifth on. */
         val NAMES = mapOf(

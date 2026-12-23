@@ -92,6 +92,12 @@ class PageHeightTest {
             ),
             frame(Field.Camo to -100, Field.Uniform to -1, Field.Face to -1),
         ),
+        PanelGame.RatchetClank3 to listOf(0, 2, 7, 20).map { count ->
+            frame(
+                Field.Health to 100, Field.Capacity to 100, Field.Money to 9999999, Field.Experience to 99999, Field.ExperienceCap to 99999,
+                Field.Weapons to count, Field.Selected to 0, Field.Unexplored to count - 2,
+            ).also { v -> for (i in 0 until count) v.put(i * 2, 200 shl 16 or 200, i + 10 shl 16 or (5 shl 8) or 50) }
+        },
         PanelGame.ArmoredCore3 to listOf(0, 1, 2, 3, 4, 5).map { count ->
             frame(
                 Field.Health to 9999, Field.Heat to 1999, Field.Energy to 100, Field.Weapons to count, Field.Selected to 0,
