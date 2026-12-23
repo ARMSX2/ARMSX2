@@ -4,6 +4,7 @@
 // Shadow of the Colossus' panel.
 
 #include "GamePanels/GamePanels.h"
+#include "GamePanels/GuestMemory.h"
 #include "GamePanelTestSupport.h"
 
 #include <cmath>
@@ -15,6 +16,7 @@ namespace
 	constexpr Game GAME = Game::Colossus;
 	constexpr u32 WANDER = 0x01ddd000, HORSE = 0x01ce7000, GIANT = 0x01c83000, MIND = 0x01ef9000, STATE = 0x01efd000;
 	constexpr u32 LINKS = 0x21b900, TABLE = 0x0156a580, LIMITS = 0x012d9ba0, FLAGS = 0x012d9b50;
+	constexpr u32 REASONS = 0x1465bfc;
 	constexpr u32 PLAYERS = 0x1465940, HORSES = 0x1465944, GIANTS = 0x1465948;
 
 	void PutCharacter(GuestMemory& mem, u32 group, u16 link, u32 object, s16 kind, float x, float y, float z)
@@ -43,7 +45,6 @@ namespace
 	{
 		GuestMemory mem;
 		mem.Put<u32>(0x1333540, 0x32666678);
-		mem.Put<u32>(0x1466b68, 1);
 		PutCharacter(mem, PLAYERS, 0x12af, WANDER, 2, -400.0f, 50.0f, -700.0f);
 		PutCharacter(mem, HORSES, 0x182e, HORSE, 3, -400.0f, 0.0f, -600.0f);
 		PutCharacter(mem, GIANTS, 0x0f00, GIANT, 4, -420.0f, 0.0f, -720.0f);
@@ -218,12 +219,102 @@ TEST(GamePanels, ColossusNeedsTheFoesOwnHealth)
 	without(STATE + 0x44, 230.0f, "more than at most");
 }
 
+namespace
+{
+	constexpr u32 GAUGES = Bit(Item::Health) | Bit(Item::Stamina) | Bit(Item::Weapon) | Bit(Item::Foe);
+
+	/// The count after one Update with it.
+	u32 After(OwnDisplay& display, GuestMemory& mem, u32 items, bool hardcore = false)
+	{
+		display.Update(GAME, mem.Bytes(), items, hardcore);
+		return Memory{mem.Bytes()}.Read(REASONS);
+	}
+} // namespace
+
+TEST(GamePanels, ColossusReaderDoesNotNoticeThatTheGaugesAreGone) { ExpectTheReaderDoesNotNotice(GAME, Fighting().Bytes()); }
+
+TEST(GamePanels, ColossusGaugesGoTogether)
+{
+	GuestMemory mem = Fighting();
+	const std::vector<u8> before = mem.Bytes();
+	OwnDisplay display;
+	EXPECT_EQ(After(display, mem, GAUGES & ~Bit(Item::Foe)), 0u) << "the panel does not draw all of them";
+	EXPECT_EQ(After(display, mem, ~GAUGES), 0u);
+	EXPECT_EQ(mem.Bytes(), before);
+	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
+	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
+	EXPECT_EQ(After(display, mem, GAUGES & ~Bit(Item::Health)), 0u);
+	EXPECT_EQ(mem.Bytes(), before);
+
+	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
+	EXPECT_EQ(After(display, mem, GAUGES, true), 0u) << "hardcore mode";
+	EXPECT_EQ(After(display, mem, GAUGES, true), 0u);
+}
+
+TEST(GamePanels, ColossusGoesOnCountingWhileTheGaugesAreGone)
+{
+	GuestMemory mem = Fighting();
+	OwnDisplay display;
+	After(display, mem, GAUGES);
+	mem.Put<u32>(REASONS, 0x101); // play has stopped
+	EXPECT_EQ(After(display, mem, GAUGES), 0x101u);
+	EXPECT_EQ(After(display, mem, 0), 1u);
+	EXPECT_EQ(After(display, mem, GAUGES), 1u) << "there is nothing to take off before play goes on";
+	mem.Put<u32>(REASONS, 0);
+	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
+
+	// The game's count would have stopped at 0.
+	mem.Put<u32>(REASONS, 0xff);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
+	mem.Put<u32>(REASONS, 0xff);
+	EXPECT_EQ(After(display, mem, 0), 0u);
+}
+
+TEST(GamePanels, ColossusStatesHaveTheGauges)
+{
+	GuestMemory mem = Fighting();
+	const std::vector<u8> before = mem.Bytes();
+	OwnDisplay display;
+	After(display, mem, GAUGES);
+	display.OnStateSaving(GAME, mem.Bytes());
+	EXPECT_EQ(mem.Bytes(), before);
+	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
+
+	// One without them can be told by the count.
+	display.OnStateLoaded();
+	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
+	EXPECT_EQ(After(display, mem, 0), 0u);
+	mem.Put<u32>(REASONS, 0x101);
+	OwnDisplay other;
+	EXPECT_EQ(After(other, mem, 0), 1u);
+}
+
+TEST(GamePanels, ColossusLeavesAWordAloneThatIsNotTheCount)
+{
+	for (const u32 count : {5u, 0xfbu, 0x105u, 0xffffffffu})
+	{
+		GuestMemory mem = Fighting();
+		mem.Put(REASONS, count);
+		OwnDisplay display;
+		EXPECT_EQ(After(display, mem, GAUGES), count);
+		EXPECT_EQ(After(display, mem, 0), count);
+	}
+	GuestMemory mem = Fighting();
+	mem.Put<u32>(0x1333540, 0);
+	mem.Put<u32>(REASONS, 0x100);
+	OwnDisplay display;
+	EXPECT_EQ(After(display, mem, 0), 0x100u) << "another program";
+}
+
 TEST(GamePanels, ColossusRejects)
 {
 	const GuestMemory good = Fighting();
 	ASSERT_EQ(good.Read(GAME)[Valid], 1);
 	ExpectRejected<u32>(good, GAME, 0x1333540, 0, "that part of the program is not loaded");
-	ExpectRejected<u32>(good, GAME, 0x1466b68, 0, "the title");
+	ExpectRejected<u32>(good, GAME, REASONS, 1, "the title");
+	for (const u32 count : {5u, 0xfbu, 0x101u, 0x105u, 0xffffffffu})
+		ExpectRejected(good, GAME, REASONS, count, "a reason not to show gauges, or no count at all");
 	ExpectRejected(good, GAME, 0x1465aa8, 0.4f, "a film scene");
 	ExpectRejected(good, GAME, 0x1465aa8, NOT_A_NUMBER, "not a number for the bars");
 	ExpectRejected(good, GAME, 0x1465a90, 1.0f, "a black screen");

@@ -22,6 +22,8 @@ internal class ColossusGauges : GameGauges() {
     /** The faces of the colossi are in four rows of four. */
     override val mapColumns: Int get() = 4
 
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Stamina, Item.Weapon, Item.Foe)
+
     override fun Pen.ground() {
         canvas.drawColor(STONE)
     }

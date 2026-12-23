@@ -8,11 +8,47 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 
 namespace GamePanels
 {
 	namespace
 	{
+		/// The variables of the game are in two modules that the program loads when it starts. These letters begin the second.
+		bool IsLoaded(const Memory& m) { return m.Text(0x1333540, "xff2"); }
+
+		// How many reasons the game has not to draw its gauges. It counts one up when play stops and one down when play goes
+		// on, never below 0, and only the drawing goes by it. To take the gauges off, the panel adds a number of its own.
+		constexpr u32 REASONS = 0x1465bfc, PANELS_OWN = 0x100;
+		constexpr u32 MOST_REASONS = 4;
+
+		/// The game's part of that count, or none when the word cannot be the count.
+		std::optional<u32> GamesReasons(const Memory& m)
+		{
+			const u32 count = m.Read(REASONS);
+			if (count <= MOST_REASONS)
+				return count;
+			if (count < PANELS_OWN - MOST_REASONS || count > PANELS_OWN + MOST_REASONS)
+				return std::nullopt;
+			return count > PANELS_OWN ? count - PANELS_OWN : 0;
+		}
+
+		/// The gauges have no switches of their own.
+		std::vector<Switch> ColossusSwitches(const Memory& m)
+		{
+			const std::optional<u32> reasons = GamesReasons(m);
+			if (!IsLoaded(m) || !reasons)
+				return {};
+			return {{
+				.items = Bit(Item::Health) | Bit(Item::Stamina) | Bit(Item::Weapon) | Bit(Item::Foe),
+				.address = REASONS,
+				.bits = ~0u,
+				.hidden = *reasons + PANELS_OWN,
+				.shown = *reasons,
+				.marked = m.Read(REASONS) > MOST_REASONS,
+			}};
+		}
+
 		enum class Character : s16
 		{
 			Player = 2,
@@ -55,12 +91,10 @@ namespace GamePanels
 
 		bool ReadColossus(const Memory& m, Frame& f)
 		{
-			// The variables below are in two modules that the program loads when it starts. These letters begin the second.
-			if (!m.Text(0x1333540, "xff2"))
-				return false;
-			// The game's own rule for drawing its gauges: they are switched on, and there are no bars of a film scene and no
+			// The game's own rule for drawing its gauges: it has no reason not to, and there are no bars of a film scene and no
 			// fade over the picture. The last one is set in the menu with the map and when the game is over.
-			if (m.Read(0x1466b68) != 1 || m.Read<float>(0x1465aa8) != 0 || m.Read<float>(0x1465a90) != 0 || m.Read(0x146583c) != 0)
+			if (!IsLoaded(m) || GamesReasons(m) != 0u || m.Read<float>(0x1465aa8) != 0 || m.Read<float>(0x1465a90) != 0 ||
+				m.Read(0x146583c) != 0)
 				return false;
 			const u32 player = FirstOf(m, 0x1465940, Character::Player);
 			float east, north;
@@ -158,5 +192,9 @@ namespace GamePanels
 		};
 	} // namespace
 
-	constexpr Panel COLOSSUS_PANEL = {ReadColossus, COLOSSUS_TEXTURES};
+	constexpr Panel COLOSSUS_PANEL = {
+		.read = ReadColossus,
+		.memory = COLOSSUS_TEXTURES,
+		.switches = ColossusSwitches,
+	};
 } // namespace GamePanels

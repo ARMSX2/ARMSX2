@@ -39,11 +39,6 @@ class GameGaugesTest {
 
     // ---- The game's own display ----
 
-    @Test fun aGameKeepsItsDisplayWhileThePanelHasNoPictures() {
-        for (game in PanelGame.entries - PanelGame.None)
-            assertEquals("$game", emptySet<Item>(), game.gauges!!().draws(Pictures(emptyMap())))
-    }
-
     @Test fun granTurismoLeavesOutItsWholeDashboardAndAfterATapOnlyItsMap() {
         val gauges = PanelGame.GranTurismo4.gauges!!()
         val withTrack = Pictures(emptyMap(), track = Rect())
@@ -62,8 +57,13 @@ class GameGaugesTest {
         assertEquals(everything, gauges.draws(withTrack))
     }
 
+    @Test fun shadowOfTheColossusLeavesOutItsGauges() {
+        val drawn = PanelGame.Colossus.gauges!!().draws(Pictures(emptyMap()))
+        assertEquals(setOf(Item.Health, Item.Stamina, Item.Weapon, Item.Foe), drawn)
+    }
+
     @Test fun noOtherGameLeavesAnythingOut() {
-        for (game in PanelGame.entries - PanelGame.None - PanelGame.GranTurismo4)
+        for (game in PanelGame.entries - PanelGame.None - PanelGame.GranTurismo4 - PanelGame.Colossus)
             assertEquals("$game", emptySet<Item>(), game.gauges!!().draws(Pictures(emptyMap(), track = Rect())))
     }
 
