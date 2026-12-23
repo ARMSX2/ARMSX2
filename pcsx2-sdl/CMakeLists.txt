@@ -15,6 +15,31 @@ target_sources(pcsx2-sdl PRIVATE
 	Main.cpp
 )
 
+if(ENABLE_KOTLIN_UI)
+	# native-lib.cpp is the Android app's bridge between Java and the core. Its Android host is left out here.
+	set(KOTLIN_UI_BRIDGE_DIR "${CMAKE_SOURCE_DIR}/platforms/android/app/src/main/cpp")
+	target_sources(pcsx2-sdl PRIVATE
+		KotlinBridge.cpp
+		KotlinBridge.h
+		KotlinInput.cpp
+		KotlinUI.cpp
+		KotlinUI.h
+		"${KOTLIN_UI_BRIDGE_DIR}/native-lib.cpp"
+	)
+	# What only its Android half uses is declared outside that half.
+	set_source_files_properties("${KOTLIN_UI_BRIDGE_DIR}/native-lib.cpp" PROPERTIES COMPILE_OPTIONS "-Wno-unused-variable")
+	target_include_directories(pcsx2-sdl PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}"
+		"${KOTLIN_UI_JNI_INCLUDE_DIR}"
+		"${KOTLIN_UI_JNI_INCLUDE_DIR}/linux"
+	)
+	# Java looks the native functions up in the program itself.
+	target_link_options(pcsx2-sdl PRIVATE
+		"LINKER:--export-dynamic-symbol=Java_*"
+		"LINKER:--export-dynamic-symbol=JNI_OnLoad_*"
+	)
+endif()
+
 target_include_directories(pcsx2-sdl PRIVATE
 	"${CMAKE_BINARY_DIR}/common/include"
 	"${CMAKE_SOURCE_DIR}/pcsx2"

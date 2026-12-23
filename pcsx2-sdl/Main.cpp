@@ -87,6 +87,11 @@
 #include "pcsx2/GS/Renderers/OpenGL/GLContext.h"
 #endif
 
+#ifdef ENABLE_KOTLIN_UI
+#include "KotlinBridge.h"
+#include "KotlinUI.h"
+#endif
+
 #include "svnrev.h"
 
 namespace Pcsx2SDL
@@ -142,6 +147,11 @@ static std::condition_variable s_cpu_queue_cv;
 // Set once the CPU thread is up; used to detect "RunOnCPUThread(block=true)"
 // being called from the CPU thread itself (which would self-deadlock).
 static std::atomic<std::thread::id> s_cpu_thread_id{};
+#ifdef ENABLE_KOTLIN_UI
+// Set when the CPU thread takes no more work: RunOnCPUThread then runs it in the caller, so that no Java thread
+// waits for ever. Guarded by s_cpu_queue_lock.
+static bool s_cpu_queue_closed = false;
+#endif
 
 // Background game-list scanner. The CPU thread starts one at launch, and Big
 // Picture's refresh buttons start more from the GS thread through
@@ -671,6 +681,10 @@ void Host::ReportErrorAsync(const std::string_view title, const std::string_view
 		ERROR_LOG("{}: {}", title, message);
 	else if (!message.empty())
 		ERROR_LOG("{}", message);
+
+#ifdef ENABLE_KOTLIN_UI
+	KotlinBridge::OnErrorReported(title, message);
+#endif
 }
 
 void Host::OpenURL(const std::string_view url)
@@ -703,11 +717,17 @@ std::optional<WindowInfo> Host::GetTopLevelWindowInfo()
 void Host::OnInputDeviceConnected(const std::string_view identifier, const std::string_view device_name)
 {
 	INFO_LOG("Input device connected: {} ({})", identifier, device_name);
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::OnDeviceConnected(identifier, device_name);
+#endif
 }
 
 void Host::OnInputDeviceDisconnected(const InputBindingKey key, const std::string_view identifier)
 {
 	INFO_LOG("Input device disconnected: {}", identifier);
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::OnDeviceDisconnected(identifier);
+#endif
 }
 
 void Host::SetMouseMode(bool relative_mode, bool hide_cursor)
@@ -739,10 +759,16 @@ void Host::RequestResizeHostDisplay(s32 width, s32 height)
 
 void Host::OnVMStarting()
 {
+#ifdef ENABLE_KOTLIN_UI
+	KotlinBridge::OnVMStarting();
+#endif
 }
 
 void Host::OnVMStarted()
 {
+#ifdef ENABLE_KOTLIN_UI
+	KotlinBridge::OnVMStarted();
+#endif
 }
 
 void Host::OnVMDestroyed()
@@ -758,14 +784,24 @@ void Host::OnVMDestroyed()
 
 	if (rescan && !s_shutdown_requested.load(std::memory_order_acquire))
 		Host::RefreshGameListAsync(false);
+
+#ifdef ENABLE_KOTLIN_UI
+	KotlinBridge::OnVMDestroyed();
+#endif
 }
 
 void Host::OnVMPaused()
 {
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::OnVMPaused();
+#endif
 }
 
 void Host::OnVMResumed()
 {
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::OnVMResumed();
+#endif
 }
 
 void Host::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
@@ -773,6 +809,10 @@ void Host::OnGameChanged(const std::string& title, const std::string& elf_overri
 {
 	if (!title.empty())
 		INFO_LOG("Game changed: {} (serial {}, CRC {:08X})", title, disc_serial, current_crc);
+
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::OnGameChanged(title, elf_override, disc_path, disc_serial, disc_crc, current_crc);
+#endif
 }
 
 void Host::OnPerformanceMetricsUpdated()
@@ -814,6 +854,9 @@ void Host::PumpMessagesOnCPUThread()
 		VMManager::SetState(VMState::Stopping);
 
 	Pcsx2SDL::DrainCPUThreadQueue();
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::PollInput();
+#endif
 }
 
 void Host::RunOnCPUThread(std::function<void()> function, bool block)
@@ -838,7 +881,15 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block)
 			done_cv.notify_all();
 		};
 		{
-			std::lock_guard<std::mutex> lock(s_cpu_queue_lock);
+			std::unique_lock<std::mutex> lock(s_cpu_queue_lock);
+#ifdef ENABLE_KOTLIN_UI
+			if (s_cpu_queue_closed)
+			{
+				lock.unlock();
+				function();
+				return;
+			}
+#endif
 			s_cpu_queue.emplace_back(std::move(wrapped));
 		}
 		s_cpu_queue_cv.notify_all();
@@ -848,7 +899,15 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block)
 	}
 
 	{
-		std::lock_guard<std::mutex> lock(s_cpu_queue_lock);
+		std::unique_lock<std::mutex> lock(s_cpu_queue_lock);
+#ifdef ENABLE_KOTLIN_UI
+		if (s_cpu_queue_closed)
+		{
+			lock.unlock();
+			function();
+			return;
+		}
+#endif
 		s_cpu_queue.emplace_back(std::move(function));
 	}
 	s_cpu_queue_cv.notify_all();
@@ -1109,6 +1168,14 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 
 	VMManager::ApplySettings();
 
+#ifdef ENABLE_KOTLIN_UI
+	const bool use_kotlin_ui = KotlinUI::IsAvailable();
+	if (use_kotlin_ui)
+		KotlinUI::InstallHooks();
+#else
+	constexpr bool use_kotlin_ui = false;
+#endif
+
 	// SDL doesn't enumerate already-connected gamepads at init time — the
 	// initial SDL_EVENT_GAMEPAD_ADDED events sit in SDL's queue until
 	// something calls SDL_PollEvent. Drain them now and rebind, so any
@@ -1125,14 +1192,20 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	// visible before the user selects a game.
 	if (start_in_fsui)
 	{
-		ImGuiManager::InitializeFullscreenUI();
+		if (!use_kotlin_ui)
+			ImGuiManager::InitializeFullscreenUI();
 		if (!MTGS::WaitForOpen())
 		{
 			Console.Error("Failed to open MTGS for FullscreenUI startup.");
 			VMManager::Internal::CPUThreadShutdown();
 			return;
 		}
-		MTGS::SetRunIdle(true);
+#ifdef ENABLE_KOTLIN_UI
+		if (use_kotlin_ui)
+			KotlinUI::Start(true);
+		else
+#endif
+			MTGS::SetRunIdle(true);
 
 		// Scan once at startup, as the Qt frontend does: without it the game picker opens on an empty list until
 		// the user asks for a refresh. Incremental (the cache is kept), on the background thread.
@@ -1171,6 +1244,16 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 
 			case VMState::Stopping:
 				VMManager::Shutdown(false);
+#ifdef ENABLE_KOTLIN_UI
+				// A game from the command line opened the GS and closed it again. The library needs it.
+				if (KotlinUI::IsStarted() && !s_shutdown_requested.load(std::memory_order_acquire) && !MTGS::IsOpen() &&
+					!MTGS::WaitForOpen())
+				{
+					Console.Error("Failed to open MTGS for the library.");
+					s_shutdown_requested.store(true, std::memory_order_release);
+				}
+				KotlinBridge::OnVMEnded();
+#endif
 				// After a clean shutdown, fall through to Shutdown / Paused.
 				continue;
 
@@ -1197,7 +1280,12 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 
 				// The game has ended and there is no game list to return to, so exit. A paused VM is not ended:
 				// the pause menu is up, and the poll below lets the gamepad drive it and resume.
-				if (state == VMState::Shutdown && !start_in_fsui)
+#ifdef ENABLE_KOTLIN_UI
+				const bool have_library = start_in_fsui || KotlinUI::IsStarted();
+#else
+				const bool have_library = start_in_fsui;
+#endif
+				if (state == VMState::Shutdown && !have_library)
 				{
 					s_shutdown_requested.store(true, std::memory_order_release);
 					break;
@@ -1209,6 +1297,9 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 				// callbacks can call Host::RunOnCPUThread, which takes the
 				// same lock.
 				VMManager::IdlePollUpdate();
+#ifdef ENABLE_KOTLIN_UI
+				KotlinUI::PollInput();
+#endif
 
 				// Then wait for either a queued RunOnCPUThread (which might
 				// Initialize a new VM) or a state change. Bounded timeout so
@@ -1237,6 +1328,16 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	}
 
 	Pcsx2SDL::StopGameListRefreshThread();
+
+#ifdef ENABLE_KOTLIN_UI
+	KotlinBridge::OnVMEnded();
+	{
+		std::lock_guard<std::mutex> lock(s_cpu_queue_lock);
+		s_cpu_queue_closed = true;
+	}
+	Pcsx2SDL::DrainCPUThreadQueue();
+	KotlinUI::Stop();
+#endif
 
 	VMManager::Internal::CPUThreadShutdown();
 	s_cpu_thread_id.store(std::thread::id{}, std::memory_order_release);
@@ -1336,6 +1437,21 @@ int main(int argc, char* argv[])
 		SDL_DestroyWindow(s_wayland_window);
 		s_wayland_window = nullptr;
 		SDL_QuitSubSystem(SDL_INIT_VIDEO);
+	}
+#endif
+
+#ifdef ENABLE_KOTLIN_UI
+	if (KotlinUI::HasRun())
+	{
+		// Java's threads are still there, so nothing they might use can be destroyed. The settings are saved
+		// here, which their destructors would have done.
+		for (INISettingsInterface* const settings : {s_base_settings.get(), s_secrets_settings.get()})
+		{
+			if (settings && settings->IsDirty())
+				settings->Save();
+		}
+		std::fflush(nullptr);
+		std::_Exit(thread_ret.load());
 	}
 #endif
 
