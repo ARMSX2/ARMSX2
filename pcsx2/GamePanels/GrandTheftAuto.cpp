@@ -430,7 +430,7 @@ namespace GamePanels
 			return ReadCity(CITY, RADAR, m, f);
 		}
 
-		/// What the game's own gauges go by.
+		/// What the games after the first draw their own gauges by.
 		struct Display
 		{
 			u32 health, money, wanted; // 5 while the gauge is there, 1 to 4 while it comes and goes, 0 without it
@@ -440,9 +440,9 @@ namespace GamePanels
 			u32 stats_button = 0, trip = 0; // San Andreas: L1 of the first controller, and the offer to skip a trip
 		};
 
-		// One function draws them all here. A text that only one of them is written with writes nothing without its first letter.
-		// The others are instructions that all ways to an item pass: in its place, a jump to what comes after the item. The game
-		// takes three of these jumps itself at times.
+		// In the first game one function draws them all. A text that only one of them is written with writes nothing without its
+		// first letter. The others are instructions that all ways to an item pass: in its place, a jump to what comes after the
+		// item. The game takes three of these jumps itself at times.
 		constexpr Switch LIBERTY_CITY_SWITCHES[] = {
 			{Bit(Item::Money), 0x4146f0, 0xff, 0, '$'},
 			{Bit(Item::Clock), 0x3fda58, 0xff, 0, '%'},
@@ -457,13 +457,18 @@ namespace GamePanels
 		constexpr Switch SAN_ANDREAS_3_SWITCHES[] = {{Bit(Item::Ammunition), 0x6674b8, 0xff, 0, '%'},
 			{Bit(Item::Ammunition), 0x6674c0, 0xff, 0, '%'}, {Bit(Item::Ammunition), 0x6674c8, 0xff, 0, '%'}};
 
-		constexpr Display LIBERTY_CITY_DISPLAY = {0, 0, 0, 0, 0, 0, LIBERTY_CITY_SWITCHES};
 		constexpr Display VICE_CITY_DISPLAY = {0x4bae60, 0x4bae70, 0x4bae80, 0x4bae94, 0x4bae98, 0xff};
 		constexpr Display SAN_ANDREAS_DISPLAY = {0x66bc6c, 0x66bc7c, 0x66bc8c, 0x66bca0, 0x66bca8, 0xff,
 			SAN_ANDREAS_SWITCHES, 0x700b48, 0x66bbb4};
 		constexpr Display SAN_ANDREAS_3_DISPLAY = {0x66c3ec, 0x66c3fc, 0x66c40c, 0x66c420, 0x66c428, 0xff,
 			SAN_ANDREAS_3_SWITCHES, 0x7016c8, 0x66c334};
 		constexpr Display LIBERTY_STORIES_DISPLAY = {0x3da038, 0x3da03c, 0x3da040, 0x3da078, 0x3d9e08, ~0u};
+
+		/// These are in the program itself, so they can be put back with and without a player.
+		std::vector<Switch> LibertyCitySwitches(const Memory& m)
+		{
+			return FixedSwitches(m, LIBERTY_CITY_SWITCHES);
+		}
 
 		/// Whether the game shows how much air is left, which it does with the health and which the panel does not have.
 		bool ShowsAir(const City& c, const Memory& m, u32 player)
@@ -491,23 +496,20 @@ namespace GamePanels
 				for (Switch& s : switches)
 					s.items |= s.items == Bit(Item::Ammunition) ? Bit(Item::Other) : 0;
 			}
-			if (d.health)
-			{
-				if (std::max({m.Read(d.health), m.Read(d.money), m.Read(d.wanted)}) > there || m.Read(d.clock) > 1)
-					return {};
-				switches.insert(switches.end(), {{unless(Item::Health, ShowsAir(c, m, player)), d.health, ~0u, 0, there},
-					{Bit(Item::Money), d.money, ~0u, 0, there}, {Bit(Item::Wanted), d.wanted, ~0u, 0, there},
-					{Bit(Item::Clock), d.clock, ~0u, 0, 1}});
+			if (std::max({m.Read(d.health), m.Read(d.money), m.Read(d.wanted)}) > there || m.Read(d.clock) > 1)
+				return {};
+			switches.insert(switches.end(), {{unless(Item::Health, ShowsAir(c, m, player)), d.health, ~0u, 0, there},
+				{Bit(Item::Money), d.money, ~0u, 0, there}, {Bit(Item::Wanted), d.wanted, ~0u, 0, there},
+				{Bit(Item::Clock), d.clock, ~0u, 0, 1}});
 
-				const u32 map = m.Read(d.map) & d.map_bits;
-				if (map > no_map)
-					return {};
-				// The player's statistics and the offer to skip a trip go with the radar.
-				const u32 trip = d.trip ? m.Read(d.trip) : 0;
-				const bool kept = (d.stats_button && m.Read<u16>(d.stats_button)) || trip == 1 || trip == 4;
-				if (map != 1)
-					switches.push_back({unless(Item::Map, kept), d.map, d.map_bits, no_map, 0, map == no_map});
-			}
+			const u32 map = m.Read(d.map) & d.map_bits;
+			if (map > no_map)
+				return {};
+			// The player's statistics and the offer to skip a trip go with the radar.
+			const u32 trip = d.trip ? m.Read(d.trip) : 0;
+			const bool kept = (d.stats_button && m.Read<u16>(d.stats_button)) || trip == 1 || trip == 4;
+			if (map != 1)
+				switches.push_back({unless(Item::Map, kept), d.map, d.map_bits, no_map, 0, map == no_map});
 			return switches;
 		}
 
@@ -696,7 +698,7 @@ namespace GamePanels
 	} // namespace
 
 	constexpr Panel LIBERTY_CITY_PANEL = {ReadCity<LIBERTY_CITY, LIBERTY_CITY_RADAR>, {}, {},
-		PublishCity<LIBERTY_CITY_DISC>, &LIBERTY_CITY_ICONS, CitySwitches<LIBERTY_CITY, LIBERTY_CITY_DISPLAY>};
+		PublishCity<LIBERTY_CITY_DISC>, &LIBERTY_CITY_ICONS, LibertyCitySwitches};
 	constexpr Panel VICE_CITY_PANEL = {ReadCity<VICE_CITY, VICE_CITY_RADAR>, {}, {},
 		PublishCity<VICE_CITY_DISC>, &VICE_CITY_ICONS, CitySwitches<VICE_CITY, VICE_CITY_DISPLAY>};
 	constexpr Panel SAN_ANDREAS_PANEL = {ReadCity<SAN_ANDREAS, SAN_ANDREAS_RADAR>, {}, {},

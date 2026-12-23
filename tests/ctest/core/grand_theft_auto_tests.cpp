@@ -8,6 +8,7 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
+#include <array>
 #include <bit>
 #include <cmath>
 #include <memory>
@@ -930,11 +931,46 @@ TEST(GamePanels, ACitysDisplayIsLeftAloneWhenItLooksDifferent)
 			mem.Put<u32>(word.address, word.in_play ^ 0x01000000);
 			expect_untouched(mem);
 		}
+		if (city.game == Game::LibertyCity)
+			continue; // it goes by the program alone
 		GuestMemory mem = city.mem;
 		mem.Put<u32>(city.game == Game::SanAndreas || city.game == Game::SanAndreas3 ? PLAYER : PLAYER + 0x40, 0x12345678);
-		mem.Put<u32>(PLAYER + 0x50, 0x12345678);
 		mem.Put<u32>(PLAYER + 0x5c, 0x12345678);
 		expect_untouched(mem);
+	}
+}
+
+TEST(GamePanels, ACityWithoutAPlayerForAMoment)
+{
+	for (const City& city : CitiesInPlay())
+	{
+		SCOPED_TRACE(static_cast<int>(city.game));
+		const u32 kind = PLAYER + std::array{0x50, 0x40, 0, 0, 0x5c}[static_cast<u32>(city.game) - static_cast<u32>(Game::LibertyCity)];
+		const auto without_player = [&](std::vector<u8> memory) {
+			std::memset(&memory[kind], 0, 4);
+			return memory;
+		};
+		GuestMemory mem = city.mem;
+		OwnDisplay display;
+		mem.Bytes() = without_player(mem.Bytes());
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), ~Bit(Item::Other), false)) << "there are no gauges";
+
+		mem = city.mem;
+		display.Update(city.game, mem.Bytes(), ~Bit(Item::Other), false);
+		const std::vector<u8> hidden = mem.Bytes();
+		mem.Bytes() = without_player(hidden);
+		if (city.game == Game::LibertyCity)
+		{
+			// The program is as it was in a state that is saved now.
+			EXPECT_TRUE(display.Update(city.game, mem.Bytes(), 0, false));
+			EXPECT_EQ(mem.Bytes(), without_player(city.mem.Bytes()));
+			continue;
+		}
+		// The others have words that the game sets to 0 as well when there is nothing to show. They come back with the player.
+		EXPECT_FALSE(display.Update(city.game, mem.Bytes(), 0, false));
+		mem.Bytes() = hidden;
+		EXPECT_TRUE(display.Update(city.game, mem.Bytes(), 0, false));
+		EXPECT_EQ(mem.Bytes(), city.mem.Bytes());
 	}
 }
 
