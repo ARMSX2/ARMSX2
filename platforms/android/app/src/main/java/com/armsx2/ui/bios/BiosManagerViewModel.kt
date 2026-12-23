@@ -158,7 +158,9 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
             state.value = state.value.copy(busy = true, error = null)
             val context = getApplication<Application>()
             val found = withContext(Dispatchers.IO) {
-                BiosImporter.importFolder(MainActivityRuntime.internalBiosDir(context), BiosDocument.inFolder(context, source))
+                BiosImporter.importFolder(
+                    MainActivityRuntime.internalBiosDir(context), BiosDocument.inFolder(context, source), gameRuns = NativeApp.hasActiveVM(),
+                )
             }
             refresh(folderMessage(found))
         }

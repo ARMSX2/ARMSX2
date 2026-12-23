@@ -253,6 +253,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
                 BiosImporter.importFolder(
                     MainActivityRuntime.internalBiosDir(context),
                     BiosDocument.inFolder(context, DocumentFile.fromTreeUri(context, treeUri)),
+                    gameRuns = NativeApp.hasActiveVM(),
                 )
             }
             state.value = state.value.withBiosFolder(found)

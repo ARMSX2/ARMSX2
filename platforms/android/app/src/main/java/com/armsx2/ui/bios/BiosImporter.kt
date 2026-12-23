@@ -114,7 +114,7 @@ object BiosImporter {
         // Its BIOS may still be to come: then it keeps its own name.
         val name = installedBiosNames(directory).firstNotNullOfOrNull { companionName(source.name, it, it) }
             ?: "${safeName(stem(source.name))}.${extension(source.name)}"
-        return importCompanion(directory, source, name, replace && canReplace(name, gameRuns))
+        return importCompanion(directory, source, name, replace, gameRuns)
     }
 
     /** Whether a companion called [name] may be replaced while a game runs ([gameRuns]). Not an .nvm: the console
@@ -122,9 +122,9 @@ object BiosImporter {
     fun canReplace(name: String, gameRuns: Boolean): Boolean = !gameRuns || extension(name) != "nvm"
 
     /** Import every PS2 BIOS among [sources], the files of one folder, with its companions. A companion
-     *  with no BIOS in the folder goes to the one in the BIOS folder it belongs to. */
+     *  with no BIOS in the folder goes to the one in the BIOS folder it belongs to. [gameRuns]: a game runs. */
     @Synchronized
-    fun importFolder(directory: File, sources: List<BiosSource>): Folder {
+    fun importFolder(directory: File, sources: List<BiosSource>, gameRuns: Boolean): Folder {
         val (companions, others) = sources.partition { isCompanion(it.name) }
         // By the name each has in the source folder, which its companions share.
         val found = others.mapNotNull { source ->
@@ -134,7 +134,7 @@ object BiosImporter {
             found.mapNotNull { (name, bios) -> companionName(source.name, name, bios.file.name) }
                 .ifEmpty { installedBiosNames(directory).mapNotNull { companionName(source.name, it, it) } }
                 .distinct()
-                .mapNotNull { runCatching { importCompanion(directory, source, it, replace = false) }.getOrNull() }
+                .mapNotNull { runCatching { importCompanion(directory, source, it, replace = false, gameRuns) }.getOrNull() }
         }
         val ps1 = found.isEmpty() && others.any { runCatching { it.isPs1() }.getOrDefault(false) }
         return Folder(found.map { it.second } + beside, ps1)
@@ -168,9 +168,9 @@ object BiosImporter {
     }
 
     /** The companion [source] in the BIOS folder as [name], where a file of that name stays unless [replace]. */
-    private fun importCompanion(directory: File, source: BiosSource, name: String, replace: Boolean): Imported {
+    private fun importCompanion(directory: File, source: BiosSource, name: String, replace: Boolean, gameRuns: Boolean): Imported {
         val existing = existing(directory, name)
-        if (existing != null && !replace) return Imported(existing, null, taken = !sameBytes(source, existing))
+        if (existing != null && !(replace && canReplace(name, gameRuns))) return Imported(existing, null, taken = !sameBytes(source, existing))
         return Imported(copy(source, existing ?: File(directory, name)), null)
     }
 

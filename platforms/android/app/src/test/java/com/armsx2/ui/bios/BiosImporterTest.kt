@@ -41,7 +41,7 @@ class BiosImporterTest {
         }
     }
 
-    private fun import(vararg sources: Source) = BiosImporter.importFolder(bios, sources.toList())
+    private fun import(vararg sources: Source, gameRuns: Boolean = false) = BiosImporter.importFolder(bios, sources.toList(), gameRuns)
 
     /** The BIOS folder: every file, with what is in it. */
     private fun folder(): Map<String, String> =
