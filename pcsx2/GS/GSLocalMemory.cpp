@@ -10,28 +10,6 @@
 #include <mutex>
 #include <unordered_set>
 
-template <typename Fn>
-static void foreachBlock(const GSOffset& off, GSLocalMemory* mem, const GSVector4i& r, u8* dst, int dstpitch, int bpp, Fn&& fn)
-{
-	pxAssert(off.isBlockAligned(r));
-	GSOffset::BNHelper bn = off.bnMulti(r.left, r.top);
-	int right = r.right >> off.blockShiftX();
-	int bottom = r.bottom >> off.blockShiftY();
-
-	int offset = dstpitch << off.blockShiftY();
-	int xAdd = (1 << off.blockShiftX()) * (bpp / 8);
-
-	for (; bn.blkY() < bottom; bn.nextBlockY(), dst += offset)
-	{
-		for (int x = 0; bn.blkX() < right; bn.nextBlockX(), x += xAdd)
-		{
-			const u8* src = mem->BlockPtr(bn.value());
-			u8* read_dst = dst + x;
-			fn(read_dst, src);
-		}
-	}
-}
-
 //
 
 constexpr GSSwizzleInfo GSLocalMemory::swizzle32;
@@ -233,8 +211,6 @@ GSLocalMemory::~GSLocalMemory()
 	if (m_vm8)
 		GSFreeWrappedMemory(m_vm8, m_vmsize, 4);
 
-	for (auto& i : m_pomap)
-		_aligned_free(i.second);
 	for (auto& i : m_po4map)
 		_aligned_free(i.second);
 
@@ -242,59 +218,6 @@ GSLocalMemory::~GSLocalMemory()
 	{
 		delete[] i.second;
 	}
-}
-
-GSPixelOffset* GSLocalMemory::GetPixelOffset(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF)
-{
-	u32 fbp = FRAME.Block();
-	u32 zbp = ZBUF.Block();
-	u32 fpsm = FRAME.PSM;
-	u32 zpsm = ZBUF.PSM;
-	u32 bw = FRAME.FBW;
-
-	pxAssert(m_psm[fpsm].trbpp > 8 || m_psm[zpsm].trbpp > 8);
-
-	// "(psm & 0x0f) ^ ((psm & 0xf0) >> 2)" creates 4 bit unique identifiers for render target formats (only)
-
-	u32 fpsm_hash = (fpsm & 0x0f) ^ ((fpsm & 0x30) >> 2);
-	u32 zpsm_hash = (zpsm & 0x0f) ^ ((zpsm & 0x30) >> 2);
-
-	u32 hash = (FRAME.FBP << 0) | (ZBUF.ZBP << 9) | (bw << 18) | (fpsm_hash << 24) | (zpsm_hash << 28);
-
-	auto it = m_pomap.find(hash);
-
-	if (it != m_pomap.end())
-	{
-		return it->second;
-	}
-
-	GSPixelOffset* off = (GSPixelOffset*)_aligned_malloc(sizeof(GSPixelOffset), VECTOR_ALIGNMENT);
-
-	off->hash = hash;
-	off->fbp = fbp;
-	off->zbp = zbp;
-	off->fpsm = fpsm;
-	off->zpsm = zpsm;
-	off->bw = bw;
-
-	int fs = m_psm[fpsm].bpp >> 5;
-	int zs = m_psm[zpsm].bpp >> 5;
-
-	for (int i = 0; i < 2048; i++)
-	{
-		off->row[i].x = (int)m_psm[fpsm].info.pa(0, i, fbp, bw) << fs;
-		off->row[i].y = (int)m_psm[zpsm].info.pa(0, i, zbp, bw) << zs;
-	}
-
-	for (int i = 0; i < 2048; i++)
-	{
-		off->col[i].x = (m_psm[fpsm].info.pa(i, 0, 0, 32) - m_psm[fpsm].info.pa(0, 0, 0, 32)) << fs;
-		off->col[i].y = (m_psm[zpsm].info.pa(i, 0, 0, 32) - m_psm[zpsm].info.pa(0, 0, 0, 32)) << zs;
-	}
-
-	m_pomap[hash] = off;
-
-	return off;
 }
 
 GSPixelOffset4* GSLocalMemory::GetPixelOffset4(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF)

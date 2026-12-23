@@ -16,16 +16,6 @@
 #include <unordered_map>
 #include <vector>
 
-struct GSPixelOffset
-{
-	// 16 bit offsets (m_vm16[...])
-
-	GSVector2i row[2048]; // f yn | z yn
-	GSVector2i col[2048]; // f xn | z xn
-	u32 hash;
-	u32 fbp, zbp, fpsm, zpsm, bw;
-};
-
 struct GSPixelOffset4
 {
 	// 16 bit offsets (m_vm16[...])
@@ -574,7 +564,6 @@ protected:
 
 	//
 
-	std::unordered_map<u32, GSPixelOffset*> m_pomap;
 	std::unordered_map<u32, GSPixelOffset4*> m_po4map;
 	std::unordered_map<u64, std::vector<GSVector2i>*> m_p2tmap;
 
@@ -656,7 +645,6 @@ public:
 	{
 		return GSOffset(m_psm[psm].info, bp, bw, psm);
 	}
-	GSPixelOffset* GetPixelOffset(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF);
 	GSPixelOffset4* GetPixelOffset4(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF);
 	std::vector<GSVector2i>* GetPage2TileMap(const GIFRegTEX0& TEX0);
 	static bool HasOverlap(u32 src_bp, u32 src_bw, u32 src_psm, GSVector4i src_rect, u32 dst_bp, u32 dst_bw, u32 dst_psm, GSVector4i dst_rect);
@@ -1064,16 +1052,6 @@ public:
 		MarkPagesWritten(off, r);
 	}
 
-	void WritePixel24(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
-	{
-		off.loopPixels(r, vm32(), (u32*)src, pitch,
-			[&](u32* dst, u32* src)
-		{
-			*dst = (*dst & 0xff000000) | (*src & 0x00ffffff);
-		});
-		MarkPagesWritten(off, r);
-	}
-
 	void WritePixel16(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
 	{
 		if (m_writeBlocksOfPixel16(*this, src, pitch, off, r, 0xffffu))
@@ -1082,19 +1060,6 @@ public:
 			return;
 		}
 		off.loopPixels(r, vm16(), (u16*)src, pitch, [&](u16* dst, u16* src) { *dst = *src; });
-		MarkPagesWritten(off, r);
-	}
-
-	void WriteFrame16(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
-	{
-		off.loopPixels(r, vm16(), (u32*)src, pitch,
-		[&](u16* dst, u32* src)
-		{
-			u32 rb = *src & 0x00f800f8;
-			u32 ga = *src & 0x8000f800;
-
-			*dst = (u16)((ga >> 16) | (rb >> 9) | (ga >> 6) | (rb >> 3));
-		});
 		MarkPagesWritten(off, r);
 	}
 
