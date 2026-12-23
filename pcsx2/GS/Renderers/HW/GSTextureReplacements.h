@@ -36,7 +36,9 @@ namespace GSTextureReplacements
 
 	void Initialize();
 	void GameChanged();
-	void ReloadReplacementMap();
+	/// Reads the list of the game's replacement files again and drops the textures made from the old ones. On the GS
+	/// thread. Does nothing without a hardware renderer: one reads the list when it is created.
+	void ReloadPack();
 	void UpdateConfig(Pcsx2Config::GSOptions& old_config);
 	void Shutdown();
 

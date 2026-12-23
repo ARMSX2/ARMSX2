@@ -19,6 +19,7 @@
 #include "IconsFontAwesome.h"
 #include "GS/GSExtra.h"
 #include "GS/GSLocalMemory.h"
+#include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "GS/Renderers/HW/GSTextureUpscaleSupport.h"
 #include "GS/Renderers/HW/GSTextureUpscaler.h"
@@ -160,6 +161,7 @@ namespace GSTextureReplacements
 	static void SetReplacementTextureAlphaMinMax(ReplacementTexture& rtex);
 	static std::optional<ReplacementTexture> LoadReplacementTexture(const TextureName& name, const std::string& filename, bool only_base_image);
 	static void QueueAsyncReplacementTextureLoad(const TextureName& name, const std::string& filename, bool mipmap, bool cache_only);
+	static void ReloadReplacementMap();
 	static void PrecacheReplacementTextures();
 	static void ClearReplacementTextures();
 
@@ -737,6 +739,15 @@ void GSTextureReplacements::ReloadReplacementMap()
 			Console.Warning("Palette textures will be disabled. Please enable full preloading or disable GPU palette conversion.");
 		}
 	}
+}
+
+void GSTextureReplacements::ReloadPack()
+{
+	if (!g_gs_renderer || !GSIsHardwareRenderer())
+		return;
+
+	ReloadReplacementMap();
+	g_gs_renderer->PurgeTextureCache(true, false, true);
 }
 
 void GSTextureReplacements::NotifyStartupCompleteForCurrentGame()

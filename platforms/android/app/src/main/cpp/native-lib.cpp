@@ -2647,12 +2647,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_reloadTextureReplacements(JNIEnv *env, jcla
     // TextureManagerViewModel calls this off the UI thread's viewModelScope, never the CPU
     // thread, so it must marshal; see Host::RunOnGSThread. Return value only reports that the
     // reload was queued (it always was, asynchronously, even before this change).
-    Host::RunOnGSThread([]() {
-        if (!g_gs_renderer)
-            return;
-        GSTextureReplacements::ReloadReplacementMap();
-        g_gs_renderer->PurgeTextureCache(true, false, true);
-    });
+    Host::RunOnGSThread(&GSTextureReplacements::ReloadPack);
     return JNI_TRUE;
 }
 

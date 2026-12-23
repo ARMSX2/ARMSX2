@@ -4,9 +4,7 @@
 #include "Catalog/TexturePackEngine.h"
 
 #include "Config.h"
-#include "GS/GS.h"
 #include "GS/Renderers/Common/GSDevice.h"
-#include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "Host.h"
 #include "INISettingsInterface.h"
@@ -24,15 +22,6 @@ namespace Catalog::TexturePackEngine
 	{
 		constexpr const char* SETTINGS_SECTION = "EmuCore/GS";
 		constexpr const char* LOAD_KEY = "LoadTextureReplacements";
-
-		// GS thread. What the "Reload Texture Replacements" hotkey does (GS.cpp).
-		void ReloadOnGSThread()
-		{
-			if (!g_gs_renderer || !GSIsHardwareRenderer())
-				return;
-			GSTextureReplacements::ReloadReplacementMap();
-			g_gs_renderer->PurgeTextureCache(true, false, true);
-		}
 	} // namespace
 
 	AstcSupport GetAstcSupportOnGSThread()
@@ -88,7 +77,7 @@ namespace Catalog::TexturePackEngine
 				if (!before && EmuConfig.GS.LoadTextureReplacements)
 					return;
 			}
-			MTGS::RunOnGSThread(&ReloadOnGSThread);
+			MTGS::RunOnGSThread(&GSTextureReplacements::ReloadPack);
 		});
 	}
 
@@ -130,7 +119,7 @@ namespace Catalog::TexturePackEngine
 				VMManager::ReloadGameSettings();
 				if (!before && EmuConfig.GS.LoadTextureReplacements)
 					return;
-				MTGS::RunOnGSThread(&ReloadOnGSThread);
+				MTGS::RunOnGSThread(&GSTextureReplacements::ReloadPack);
 			});
 		}
 		return true;
@@ -143,7 +132,7 @@ namespace Catalog::TexturePackEngine
 
 		Host::RunOnCPUThread([]() {
 			if (MTGS::IsOpen())
-				MTGS::RunOnGSThread(&ReloadOnGSThread);
+				MTGS::RunOnGSThread(&GSTextureReplacements::ReloadPack);
 		});
 	}
 } // namespace Catalog::TexturePackEngine

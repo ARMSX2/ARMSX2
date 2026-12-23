@@ -51,12 +51,7 @@
 + (void)reloadTextureReplacements {
     if (!MTGS::IsOpen())
         return;
-    Host::RunOnGSThread([]() {
-        if (!g_gs_renderer)
-            return;
-        GSTextureReplacements::ReloadReplacementMap();
-        g_gs_renderer->PurgeTextureCache(true, false, true);
-    });
+    Host::RunOnGSThread(&GSTextureReplacements::ReloadPack);
 }
 
 static NSString* ARMSX2FailTexturePack(NSError** error, NSString* message)

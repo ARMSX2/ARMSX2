@@ -5,7 +5,8 @@
 // code on the CPU thread's stack, so the reset has to wait until that code has returned, and it has to be done by the
 // time VMManager::Execute() returns.
 //
-// And what a change of settings or patches does to a game: the shape of a video and the patch's deinterlacing.
+// And what a change of settings, patches or folders does to a game: the shape of a video, the patch's deinterlacing and
+// the pack's textures.
 //
 // The "guest" is a function that VMManager::Execute() runs as the EE. The reset is the real one, of the whole machine,
 // with the null renderer. Each test runs in a child process, because the reset clears what the other tests set up.
@@ -19,7 +20,8 @@
 #include "Config.h"
 #include "Counters.h"
 #include "DEV9/DEV9.h"
-#include "GS/GS.h"
+#include "GS/Renderers/Common/GSRenderer.h"
+#include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "Host.h"
 #include "IPU/IPU.h"
 #include "Input/InputManager.h"
@@ -680,6 +682,48 @@ TEST_F(VMSettings, APatchSwitchedOnOrOffChangesTheDeinterlacing)
 			MTGS::WaitGS(false);
 			CHECK_IN_CHILD(EmuConfig.GS.InterlaceMode == GSInterlaceMode::Automatic);
 			CHECK_IN_CHILD(GSConfig.InterlaceMode == GSInterlaceMode::Automatic);
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The textures of the old folder's pack are on the GPU. They go with the list of its files.
+TEST_F(VMSettings, AnotherTextureFolderDropsTheTexturesOfTheOldOne)
+{
+	EXPECT_EXIT(
+		{
+			static int sources_and_hashes = 0;
+			static int others = 0;
+			class Renderer final : public GSRenderer
+			{
+				GSTexture* GetOutput(int, float&, int&) override { return nullptr; }
+				void Draw() override {}
+				void PurgeTextureCache(bool sources, bool targets, bool hash_cache) override
+				{
+					((sources && !targets && hash_cache) ? sources_and_hashes : others)++;
+				}
+			};
+
+			PauseGameWithSettings();
+			Settings().SetBoolValue("EmuCore/GS", "LoadTextureReplacements", true);
+			VMManager::ApplySettings();
+			BiosSerial = "TEST-00001";
+			CHECK_IN_CHILD(VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {}));
+			MTGS::RunOnGSThread([]() { g_gs_renderer = std::make_unique<Renderer>(); });
+			VMManager::Internal::UpdateEmuFolders();
+			MTGS::WaitGS(false);
+			CHECK_IN_CHILD(sources_and_hashes == 0);
+			CHECK_IN_CHILD(!GSTextureReplacements::HasAnyReplacementTextures());
+
+			const std::string pack = EmuFolders::DataRoot + "/other_textures/TEST-00001/replacements";
+			CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(pack.c_str(), true));
+			CHECK_IN_CHILD(FileSystem::WriteStringToFile((pack + "/0123456789abcdef-00005500.png").c_str(), "a picture"));
+			Settings().SetStringValue("Folders", "Textures", "other_textures");
+			VMManager::Internal::UpdateEmuFolders();
+			MTGS::WaitGS(false);
+			CHECK_IN_CHILD(sources_and_hashes == 1);
+			CHECK_IN_CHILD(others == 0);
+			CHECK_IN_CHILD(GSTextureReplacements::HasAnyReplacementTextures());
 			PassAndDeleteData();
 		},
 		::testing::ExitedWithCode(0), "");

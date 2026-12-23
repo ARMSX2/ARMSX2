@@ -2153,13 +2153,7 @@ BEGIN_HOTKEY_LIST(g_gs_hotkeys){"Screenshot", TRANSLATE_NOOP("Hotkeys", "Graphic
 				{
 					Host::AddKeyedOSDMessage("ReloadTextureReplacements",
 						TRANSLATE_STR("Hotkeys", "Reloading texture replacements..."), Host::OSD_INFO_DURATION);
-					MTGS::RunOnGSThread([]() {
-						if (!g_gs_renderer)
-							return;
-
-						GSTextureReplacements::ReloadReplacementMap();
-						g_gs_renderer->PurgeTextureCache(true, false, true);
-					});
+					MTGS::RunOnGSThread(&GSTextureReplacements::ReloadPack);
 				}
 			}
 		}},
