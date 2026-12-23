@@ -31,6 +31,21 @@ TEST(StringUtil, FromChars)
 	ASSERT_EQ(StringUtil::FromChars<int>("ff", 16).value_or(0), 255);
 }
 
+TEST(StringUtil, FromCharsBoolTakesWholeWordsOnly)
+{
+	for (const char* word : {"true", "yes", "on", "1", "enabled", "TRUE", "Yes", "eNaBlEd"})
+		EXPECT_EQ(StringUtil::FromChars<bool>(word), std::optional<bool>(true)) << word;
+	for (const char* word : {"false", "no", "off", "0", "disabled", "FALSE", "No", "dIsAbLeD"})
+		EXPECT_EQ(StringUtil::FromChars<bool>(word), std::optional<bool>(false)) << word;
+
+	for (const char* word : {"", "t", "y", "o", "en", "f", "n", "of", "dis", "true1", "10", "00", "offf", "trux", " on", "2"})
+		EXPECT_EQ(StringUtil::FromChars<bool>(word), std::nullopt) << '"' << word << '"';
+
+	// The word may be part of a longer text.
+	EXPECT_EQ(StringUtil::FromChars<bool>(std::string_view("offline").substr(0, 3)), std::optional<bool>(false));
+	EXPECT_EQ(StringUtil::FromChars<bool>(std::string_view("true").substr(0, 3)), std::nullopt);
+}
+
 TEST(StringUtil, FromCharsWithEndPtr)
 {
 	using namespace std::literals;
