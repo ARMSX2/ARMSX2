@@ -62,6 +62,8 @@ object FakeCore {
         }
         return answer ?: when (returnType) {
             "Z" -> false; "I" -> 0; "J" -> 0L; "F" -> 0f; "D" -> 0.0; "B" -> 0.toByte(); "S" -> 0.toShort(); "C" -> ' '
+            // The core answers a text it does not have with an empty one.
+            "Ljava/lang/String;" -> if (name == "getGameSerialFromFd" || name == "missingCpuFeature") null else ""
             else -> null
         }
     }

@@ -29,6 +29,12 @@ data class SaveFileId(
 )
 
 object SaveFileName {
+    /** The number in the name of the app's first slot. The core on Linux counts its slots from 1. */
+    private val FIRST = if (com.armsx2.BuildConfig.LINUX) 1 else 0
+
+    /** The file of [slot] for a game whose files start with [stem], "<serial> (<CRC>)". */
+    fun ofSlot(stem: String, slot: Int): String = "$stem.%02d.p2s".format(slot + FIRST)
+
     private val NAME = Regex(
         """^(.*?)\s*\(([0-9A-Fa-f]{8})\)\.(?:([0-9]{2})|autosave(?:\.([0-9]+))?)\.p2s(\.backup)?$""",
         RegexOption.IGNORE_CASE,
@@ -40,7 +46,7 @@ object SaveFileName {
         val m = NAME.matchEntire(fileName) ?: return null
         val serial = m.groupValues[1].trim().uppercase()
         val crc = m.groupValues[2].uppercase()
-        val slot = m.groupValues[3].takeIf { it.isNotEmpty() }?.toInt()
+        val slot = m.groupValues[3].takeIf { it.isNotEmpty() }?.toInt()?.minus(FIRST)
         val previous = m.groupValues[5].isNotEmpty()
         return if (slot != null) {
             SaveFileId(serial, crc, SaveKind.Slot, slot, null, previous)

@@ -59,7 +59,9 @@ object LinuxUi {
     }
 
     private fun build() {
-        recomposer = FrameRecomposer(kotlinx.coroutines.Dispatchers.Main) { invalidated() }
+        // An effect of a page that throws ends the recomposer without a word to the frame loop.
+        val failed = kotlinx.coroutines.CoroutineExceptionHandler { _, t -> main.post { rebuild(t) } }
+        recomposer = FrameRecomposer(kotlinx.coroutines.Dispatchers.Main + failed) { invalidated() }
         scene = CanvasLayersComposeScene(recomposer, density(), LayoutDirection.Ltr, IntSize(width, height), Platform, { changed() }, { changed() })
         scene.setContent { activity.Content() }
     }
@@ -172,20 +174,31 @@ object LinuxUi {
             }
             if (draw) HostBridge.invalidate()
         } catch (t: Throwable) {
-            // Compose does not go on after a page throws. A new scene starts at the library, or over the game with the menu
-            // closed, and the player can carry on.
-            android.util.Log.e("LinuxUi", "a page failed, starting the UI again", t)
-            Looper.onFailure?.accept(t)
-            runCatching { scene.close() }
-            runCatching { recomposer.close() }
-            WindowImpl.inGameScreen.value = null
-            build()
-            dirty = true
-            stale = true
+            rebuild(t)
         } finally {
             running = false
         }
         if (dirty) { dirty = false; schedule() }
+    }
+
+    private var rebuilt = 0L
+
+    /** Compose does not go on after a page throws. A new scene starts at the library, or over the game with the full pages
+     *  closed, and the player can carry on. */
+    private fun rebuild(t: Throwable) {
+        android.util.Log.e("LinuxUi", "a page failed, starting the UI again", t)
+        Looper.onFailure?.accept(t)
+        // One failure can be reported twice.
+        val now = System.nanoTime()
+        if (now - rebuilt < 500_000_000L) return
+        rebuilt = now
+        runCatching { scene.close() }
+        runCatching { recomposer.close() }
+        WindowImpl.inGameScreen.value = null
+        com.armsx2.navigation.UiNavigator.home()
+        build()
+        stale = true
+        invalidated()
     }
 
     /** Whether the UI is on screen: always without a game, and with one while the player has something of the app open. */

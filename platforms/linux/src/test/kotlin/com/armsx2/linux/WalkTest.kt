@@ -84,6 +84,7 @@ class WalkTest {
         host.settle()
         assertFalse(FakeCore.opaque)
         picture("pause-menu")
+        assertTrue(host.alpha(100, 360) < 255, "the game does not show beside the pause menu")
         host.press(KeyEvent.KEYCODE_BUTTON_R1)
         picture("pause-menu-graphics")
         host.press(host.back)
