@@ -16,7 +16,7 @@ using namespace GamePanelTest;
 namespace
 {
 	constexpr Game GAME = Game::RogueGalaxy;
-	constexpr u32 MINIMAP = 0x4d8310, STATUS = 0x4d8370, SAVED = 0x5c0eb0, FIRST_BITS = 0x4526e0;
+	constexpr u32 MINIMAP = 0x4d8830, STATUS = 0x4d8730, SAVED = 0x5c0eb0, FIRST_BITS = 0x4526e0;
 	constexpr u32 PLACE = 0x01000000, KIND = 0x01001000, LEVELS = 0x01001100, ROWS = 0x01001200;
 	constexpr u32 PLANET = 0x4baf50, PARTS = 0x01002000, CELLS = 0x01003001, DOORS = 0x01004010;
 	constexpr u32 TASKS = 0x01005000, TASK_ROWS = 0x01005100, GOALS = 0x01005200, TRANSPORTERS = 0x01006000;
@@ -75,8 +75,8 @@ namespace
 	GuestMemory Walking()
 	{
 		GuestMemory mem;
-		PutStep(mem, MINIMAP, 0x4602e8, "Step Minimap");
-		PutStep(mem, STATUS, 0x460368, "Step Status");
+		PutStep(mem, MINIMAP, 0x4602e8, "Draw Minimap");
+		PutStep(mem, STATUS, 0x460368, "Draw Status");
 		mem.Put<s16>(SAVED + 4, 2);
 		mem.Put(SAVED + 0x24, PLACE);
 		mem.Put(PLACE + 12, PLACE + 0x101);
@@ -247,6 +247,13 @@ TEST(GamePanels, RogueGalaxyIsThereOnlyWhileTheGameShowsItsOwn)
 	ExpectRejected<u32>(mem, GAME, MINIMAP, 0, "the steps are not there yet");
 	ExpectRejected<u32>(mem, GAME, STATUS, 0x4602e8, "another step");
 	ExpectRejected<u8>(mem, GAME, 0x460368 + 11, 'z', "a name that goes on");
+
+	// The menu of a fight stops the logic of the display, and the display stays.
+	GuestMemory menu = mem;
+	PutStep(menu, 0x4d8310, 0x4603e8, "Step Minimap");
+	PutStep(menu, 0x4d8370, 0x460468, "Step Status");
+	menu.Put<u16>(0x4d8370 + 12, 10);
+	EXPECT_EQ(menu.Read(GAME)[Valid], 1);
 }
 
 TEST(GamePanels, RogueGalaxyRefusesAPartyThatCannotBe)

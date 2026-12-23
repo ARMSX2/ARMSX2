@@ -30,9 +30,10 @@ namespace GamePanels
 		}
 
 		/// Whether the player walks about or fights. The game itself shows the party and the map only then, and while paused.
+		/// These are the steps that draw them. Those of their logic rest while the menu of a fight is open.
 		bool IsInPlay(const Memory& m)
 		{
-			return Runs(m, 0x4d8310, "Step Minimap") && Runs(m, 0x4d8370, "Step Status");
+			return Runs(m, 0x4d8830, "Draw Minimap") && Runs(m, 0x4d8730, "Draw Status");
 		}
 
 		/// How much experience the character needs for the level after this one, or 0 when the table does not hold together.
