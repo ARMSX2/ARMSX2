@@ -174,7 +174,7 @@ static bool s_gamelist_scanning = false; // the scan thread has not finished
 static bool s_gamelist_rescan = false; // a request arrived during the scan
 static bool s_gamelist_rescan_invalidate = false;
 static bool s_gamelist_blocked = false; // a game is booting or running, or we are exiting
-static bool s_gamelist_rescan_after_vm = false; // a scan was cut short or refused while blocked
+static bool s_gamelist_rescan_after_vm = false; // a scan was cut short, refused while blocked, or left for a failed boot
 static std::atomic<bool> s_gamelist_cancel{false};
 
 //////////////////////////////////////////////////////////////////////////
@@ -733,8 +733,8 @@ void Host::OnVMStarted()
 
 void Host::OnVMDestroyed()
 {
-	// The CDVD lock is free again. Redo a scan that the game start cut short, so Big Picture does not come back to a
-	// partial list.
+	// The CDVD lock is free again. Redo a scan that the game start cut short, or do the one that OpenResumePrompt() left,
+	// so Big Picture does not come back to a partial or empty list.
 	bool rescan;
 	{
 		std::lock_guard<std::mutex> lock(s_gamelist_lock);
@@ -1134,6 +1134,14 @@ bool Pcsx2SDL::OpenResumePrompt(const VMBootParameters& params)
 	MTGS::RunOnGSThread(
 		[&]() { opened = FullscreenUI::OpenResumePrompt(params.filename, serial, crc, params.fast_boot); });
 	MTGS::WaitGS(false);
+
+	// A scan now would hold up the game. Big Picture stays open without one when the game does not boot, so
+	// Host::OnVMDestroyed() starts it then. It starts none when the program ends with the game.
+	if (opened)
+	{
+		std::lock_guard<std::mutex> lock(s_gamelist_lock);
+		s_gamelist_rescan_after_vm = true;
+	}
 	return opened;
 }
 
