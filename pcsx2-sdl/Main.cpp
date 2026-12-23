@@ -632,8 +632,18 @@ void Host::CheckForSettingsChanges(const Pcsx2Config& old_config)
 
 bool Host::RequestResetSettings(bool folders, bool core, bool controllers, bool hotkeys, bool ui)
 {
-	auto lock = Host::GetSettingsLock();
-	return SDLFrontend::ResetSettings(*s_base_settings, folders, core, controllers, hotkeys, ui);
+	{
+		auto lock = Host::GetSettingsLock();
+		SDLFrontend::ResetSettings(*s_base_settings, folders, core, controllers, hotkeys, ui);
+	}
+	Host::CommitBaseSettingChanges();
+
+	Host::RunOnCPUThread([folders]() {
+		VMManager::ApplySettings();
+		if (folders)
+			VMManager::Internal::UpdateEmuFolders();
+	});
+	return true;
 }
 
 void Host::SetDefaultUISettings(SettingsInterface& si)

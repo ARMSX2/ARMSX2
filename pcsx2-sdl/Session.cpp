@@ -23,9 +23,9 @@ void SDLFrontend::ApplyFrontendSettings(SettingsInterface& si)
 		si.SetBoolValue("EmuCore/GS", "FullscreenMode", true);
 }
 
-bool SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui)
+void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui)
 {
-	return false;
+	VMManager::SetDefaultSettings(si, folders, core, controllers, hotkeys, ui);
 }
 
 SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, bool big_picture)

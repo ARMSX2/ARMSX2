@@ -88,3 +88,49 @@ TEST(SDLSession, OnlyADiscStartedWithoutAStateAsksToResume)
 	params.source_type = CDVD_SourceType::NoDisc;
 	EXPECT_FALSE(SDLFrontend::AsksToResume(params));
 }
+
+// Big Picture's Reset Settings asks for the core group.
+TEST(SDLSession, ResettingTheSettingsRestoresTheDefaults)
+{
+	MemorySettingsInterface si;
+	VMManager::SetDefaultSettings(si, true, true, true, true, true);
+	const float default_scale = si.GetFloatValue("EmuCore/GS", "upscale_multiplier", -1.0f);
+	ASSERT_NE(default_scale, 4.0f);
+	si.SetFloatValue("EmuCore/GS", "upscale_multiplier", 4.0f);
+
+	SDLFrontend::ResetSettings(si, false, true, false, false, false);
+	EXPECT_EQ(si.GetFloatValue("EmuCore/GS", "upscale_multiplier", -1.0f), default_scale);
+}
+
+TEST(SDLSession, AResetLeavesTheGroupsThatWereNotAskedFor)
+{
+	MemorySettingsInterface si;
+	VMManager::SetDefaultSettings(si, true, true, true, true, true);
+	si.SetStringValue("Pad1", "Cross", "SDL-0/FaceEast");
+	si.SetStringValue("Hotkeys", "OpenPauseMenu", "SDL-0/Guide");
+	si.SetBoolValue("UI", "StartBigPictureMode", false);
+	si.SetStringValue("Folders", "Savestates", "/roms/states");
+
+	SDLFrontend::ResetSettings(si, false, true, false, false, false);
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceEast");
+	EXPECT_EQ(si.GetStringValue("Hotkeys", "OpenPauseMenu", ""), "SDL-0/Guide");
+	EXPECT_FALSE(si.GetBoolValue("UI", "StartBigPictureMode", true));
+	EXPECT_EQ(si.GetStringValue("Folders", "Savestates", ""), "/roms/states");
+}
+
+// Pads reach the game and the menus only through SDL here.
+TEST(SDLSession, SdlInputIsAlwaysOn)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue("InputSources", "SDL", false);
+	SDLFrontend::ApplyFrontendSettings(si);
+	EXPECT_TRUE(si.GetBoolValue("InputSources", "SDL", false));
+}
+
+TEST(SDLSession, AResetOfTheControllersKeepsSdlInput)
+{
+	MemorySettingsInterface si;
+	si.SetBoolValue("InputSources", "SDL", false);
+	SDLFrontend::ResetSettings(si, false, false, true, false, false);
+	EXPECT_TRUE(si.GetBoolValue("InputSources", "SDL", false));
+}

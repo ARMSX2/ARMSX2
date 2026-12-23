@@ -16,8 +16,8 @@ namespace SDLFrontend
 	/// Writes the settings this frontend needs over the ones in `si`.
 	void ApplyFrontendSettings(SettingsInterface& si);
 
-	/// Puts the chosen groups of settings back to their defaults. Returns whether it did.
-	bool ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui);
+	/// Puts the chosen groups of settings back to this frontend's defaults.
+	void ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui);
 
 	enum class StartMode
 	{
