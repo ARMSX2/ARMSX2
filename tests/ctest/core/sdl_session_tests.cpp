@@ -118,6 +118,15 @@ TEST(SDLSession, AResetLeavesTheGroupsThatWereNotAskedFor)
 	EXPECT_EQ(si.GetStringValue("Folders", "Savestates", ""), "/roms/states");
 }
 
+// EmuCore/GS FullscreenMode is a display mode such as "1280x720@60", or empty for the display's own.
+TEST(SDLSession, AFreshConfigurationNamesNoDisplayMode)
+{
+	MemorySettingsInterface si;
+	VMManager::SetDefaultSettings(si, true, true, true, true, true);
+	SDLFrontend::ApplyFrontendSettings(si);
+	EXPECT_EQ(si.GetStringValue("EmuCore/GS", "FullscreenMode", ""), "");
+}
+
 // Pads reach the game and the menus only through SDL here.
 TEST(SDLSession, SdlInputIsAlwaysOn)
 {

@@ -10,17 +10,8 @@
 
 void SDLFrontend::ApplyFrontendSettings(SettingsInterface& si)
 {
-	// These override anything the INI might have for fields that don't make sense without a desktop:
-	//  - Vulkan renderer (only one with VK_KHR_display direct-display path).
-	//  - Fullscreen always (no window manager to support windowed mode).
-	//  - SDL gamepad input (no Qt-coupled keyboard input layer).
+	// Pads are read through SDL and nothing else here, for the game and for the menus, so it cannot be turned off.
 	si.SetBoolValue("InputSources", "SDL", true);
-	// Don't disable user-set values they may have customised — only fill
-	// in missing defaults for first-run.
-	if (!si.ContainsValue("EmuCore/GS", "Renderer"))
-		si.SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::VK));
-	if (!si.ContainsValue("EmuCore/GS", "FullscreenMode"))
-		si.SetBoolValue("EmuCore/GS", "FullscreenMode", true);
 }
 
 void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui)
