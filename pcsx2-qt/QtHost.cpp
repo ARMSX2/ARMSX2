@@ -2558,7 +2558,10 @@ int main(int argc, char* argv[])
 	else
 	{
 		GameList::Refresh(false, true);
-		FullscreenUI::OnGameListRefreshed();
+
+		// Big Picture looks for missing covers when no game runs. With a game to boot, that is only as the program ends.
+		if (!autoboot)
+			FullscreenUI::OnGameListRefreshed();
 	}
 
 	// Don't bother showing the window in no-gui mode.
