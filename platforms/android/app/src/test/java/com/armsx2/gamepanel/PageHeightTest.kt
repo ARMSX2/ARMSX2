@@ -19,9 +19,17 @@ class PageHeightTest {
         Field.Vehicle to 1, Field.Speed to 288, Field.Condition to 1000, Field.Clip to -1,
     )
     private val walking = arrayOf(Field.Health to 9, Field.Money to 7, Field.Clip to 500, Field.Reserve to 10876)
+    private val leon = arrayOf(
+        Field.Health to 2400, Field.Capacity to 2400, Field.PartnerHealth to 600, Field.PartnerCapacity to 1200, Field.Money to 99999999,
+        Field.Weapons to 1, Field.Clip to 100, Field.Magazine to 100, Field.Reserve to 888, Field.CaseColumns to 15, Field.CaseRows to 8,
+        Field.Room to -1, Field.Selected to 0, Field.Points to (47 or (100 shl 8)),
+    )
 
     /** Each page with the largest values it can have, and with others that change what is on it. */
-    private val pages: List<Pair<PanelGame, GamePanelFrame>> = CITIES.flatMap { listOf(it to frame(*driving), it to frame(*walking), it to frame(Field.Clip to -1)) }
+    private val pages: List<Pair<PanelGame, GamePanelFrame>> = CITIES.flatMap { listOf(it to frame(*driving), it to frame(*walking), it to frame(Field.Clip to -1)) } + listOf(
+        PanelGame.ResidentEvil4 to frame(*leon),
+        PanelGame.ResidentEvil4 to frame(Field.Room to -1, Field.Selected to -1, Field.CaseColumns to 10, Field.CaseRows to 6),
+    )
 
     /** Draws every page in every height, and fails with all that [check] finds wrong. */
     private fun everyPage(check: (NotingPen) -> List<Any>) {
@@ -98,6 +106,21 @@ class PageHeightTest {
             v.values[Field.Vehicle.ordinal] = 0
             pen.page(gauges, v)
             assertFalse("no unit on foot", pen.tapOn("ON FOOT"))
+        }
+    }
+
+    @Test fun residentEvilZoomsOnItsMapOnly() {
+        for (height in HEIGHTS) {
+            val v = frame(*leon, Field.Room to 3)
+            val pen = NotingPen(height)
+            pen.page(PanelGame.ResidentEvil4.gauges!!(), v)
+            val map = pen.places.single()
+            assertTrue("$height", pen.tap(map.left + 5, map.top + 5, false) && pen.tap(map.right - 5, map.bottom - 5, false))
+            assertFalse("on the gauges", pen.tapOn("LEON"))
+            assertFalse("on the case", pen.tap(1000f, pen.at(400f), false))
+            v.values[Field.Room.ordinal] = -1
+            pen.page(PanelGame.ResidentEvil4.gauges!!(), v)
+            assertFalse("where there is no map", pen.tapOn("NO MAP"))
         }
     }
 

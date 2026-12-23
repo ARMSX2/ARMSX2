@@ -16,14 +16,6 @@ class ResidentEvilGaugesTest {
     private fun frame(vararg values: Pair<Field, Int>) =
         GamePanelFrame().also { for ((f, v) in values) it.values[f.ordinal] = v }
 
-    @Test fun aTapOnTheMapZooms() {
-        val withMap = frame(Field.Room to 3)
-        assertTrue(gauges.tap(withMap, 300f, 500f, false))
-        assertFalse("on the gauges", gauges.tap(withMap, 300f, 100f, false))
-        assertFalse("on the case", gauges.tap(withMap, 900f, 500f, false))
-        assertFalse("where there is no map", gauges.tap(frame(Field.Room to -1), 300f, 500f, false))
-    }
-
     @Test fun thereIsNoMapOnlyWhenNoneCanCome() {
         val onAMap = frame(Field.Room to 3)
         assertFalse("it is loading", ResidentEvilGauges.hasNoMap(onAMap, discToCome = true))

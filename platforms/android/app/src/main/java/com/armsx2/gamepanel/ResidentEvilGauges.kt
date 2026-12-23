@@ -23,11 +23,12 @@ internal class ResidentEvilGauges : GameGauges() {
     /** Whether the map shows the whole area and not only what is near the player. */
     private var whole = false
 
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (v[Field.Room] < 0 || x > LEFT + MAP_WIDTH || y < TOP) return false
-        whole = !whole
-        return true
-    }
+    // The map and the case take the height below the first row. Where there is much, the case also gets more of the width.
+    private val Pen.upper get() = at(184f)
+    private val Pen.lower get() = at(776f)
+    private val Pen.mapWidth get() = grow(550f, 490f)
+    private val Pen.caseLeft get() = LEFT + mapWidth + 20f
+    private val Pen.caseWidth get() = LEFT + WIDTH - caseLeft
 
     // The game has the items in memory from its start on, all of them.
     override val ofScene: Int get() = GamePanelNative.DISC_PART
@@ -53,17 +54,17 @@ internal class ResidentEvilGauges : GameGauges() {
         val hand = items.find { it.inHand }
         health(v)
         hand(v, hand)
-        label("PTAS", LEFT + WIDTH, 58f, 26f, DIM, RIGHT, bold = true)
-        label("%,d".format(Locale.US, v[Field.Money]), LEFT + WIDTH, 124f, 60f, GOLD, RIGHT, bold = true, width = 250f)
+        label("PTAS", LEFT + WIDTH, at(58f), 28f * tall, DIM, RIGHT, bold = true)
+        label("%,d".format(Locale.US, v[Field.Money]), LEFT + WIDTH, at(126f), 62f * tall, GOLD, RIGHT, bold = true, width = 250f)
         map(v)
         val bottom = case(v, items)
-        totals(items, hand, bottom + 14f)
+        totals(items, hand, bottom + 14f * tall)
     }
 
     private fun Pen.health(v: GamePanelFrame) {
         val partner = v[Field.PartnerCapacity] > 0
-        person("LEON", v[Field.Health], v[Field.Capacity], 1200, 30f, if (partner) 48f else 78f)
-        if (partner) person("ASHLEY", v[Field.PartnerHealth], v[Field.PartnerCapacity], 600, 118f, 48f)
+        person("LEON", v[Field.Health], v[Field.Capacity], 1200, at(30f), if (partner) 52f * tall else 84f * tall)
+        if (partner) person("ASHLEY", v[Field.PartnerHealth], v[Field.PartnerCapacity], 600, at(112f), 52f * tall)
     }
 
     /**
@@ -76,51 +77,56 @@ internal class ResidentEvilGauges : GameGauges() {
             health * 3 >= first -> ORANGE
             else -> RED
         }
-        label(name, LEFT, y + height / 2 + 10f, 28f, if (color == RED) RED else DIM, bold = true, width = 112f)
-        val x = LEFT + 124f
-        box(x, y, HEALTH_WIDTH, height, OFF, 10f)
-        if (health > 0) box(x, y, (HEALTH_WIDTH * health / most).coerceIn(20f, HEALTH_WIDTH), height, color, 10f)
-        for (i in 1 until 10) line(x + HEALTH_WIDTH * i / 10, y, x + HEALTH_WIDTH * i / 10, y + height, GROUND, 3f)
+        label(name, LEFT, y + height / 2 + 10f * tall, 28f * tall, if (color == RED) RED else DIM, bold = true, width = 114f * tall)
+        val x = LEFT + 124f * tall
+        val width = HAND_LEFT - 26f - x
+        box(x, y, width, height, OFF, 10f)
+        if (health > 0) box(x, y, (width * health / most).coerceIn(20f, width), height, color, 10f)
+        for (i in 1 until 10) line(x + width * i / 10, y, x + width * i / 10, y + height, GROUND, 3f)
     }
 
     private fun Pen.hand(v: GamePanelFrame, item: CaseItem?) {
-        box(HAND_LEFT, TOP_ROW, HAND_WIDTH, 144f, FRAME, 14f)
+        val y = at(24f)
+        box(HAND_LEFT, y, HAND_WIDTH, 144f * tall, FRAME, 14f)
         if (item == null) {
-            label("NO WEAPON IN HAND", HAND_LEFT + HAND_WIDTH / 2, TOP_ROW + 84f, 32f, DIM, CENTER, bold = true)
+            label("NO WEAPON IN HAND", HAND_LEFT + HAND_WIDTH / 2, y + 84f * tall, 34f * tall, DIM, CENTER, bold = true, width = HAND_WIDTH - 36f)
             return
         }
-        label(name(item.number), HAND_LEFT + 18f, TOP_ROW + 38f, 30f, INK, bold = true, width = HAND_WIDTH - 36f)
-        picture(item.number, HAND_LEFT + 18f, TOP_ROW + 50f, 205f, 82f)
+        label(name(item.number), HAND_LEFT + 18f, y + 38f * tall, 33f * tall, INK, bold = true, width = HAND_WIDTH - 36f)
+        picture(item.number, HAND_LEFT + 14f, y + 50f * tall, 186f, 82f * tall)
         val right = HAND_LEFT + HAND_WIDTH - 18f
         val most = v[Field.Magazine]
         when {
-            most < 0 -> label("NO LIMIT", right, TOP_ROW + 110f, 46f, INK, RIGHT, bold = true, width = 210f)
-            most == 0 -> label("× ${v[Field.Clip]}", right, TOP_ROW + 122f, 82f, INK, RIGHT, bold = true, width = 210f)
+            most < 0 -> label("NO LIMIT", right, y + 110f * tall, 46f, INK, RIGHT, bold = true, width = 210f)
+            most == 0 -> label("× ${v[Field.Clip]}", right, y + 122f * tall, 82f * tall, INK, RIGHT, bold = true, width = 210f)
             else -> {
                 val color = if (v[Field.Clip] == 0) RED else if (v[Field.Clip] * 4 <= most) ORANGE else INK
                 val spare = if (v[Field.Reserve] == 0) RED else DIM
-                label("${v[Field.Clip]}", right - 100f, TOP_ROW + 126f, 98f, color, RIGHT, bold = true, width = 125f)
-                label("/ ${v[Field.Reserve]}", right - 90f, TOP_ROW + 126f, 46f, spare, bold = true, width = 90f)
+                label("${v[Field.Clip]}", right - 100f, y + 128f * tall, grow(98f, 118f), color, RIGHT, bold = true, width = 130f)
+                label("/ ${v[Field.Reserve]}", right - 92f, y + 128f * tall, grow(46f, 56f), spare, bold = true, width = 92f)
             }
         }
     }
 
     private fun Pen.map(v: GamePanelFrame) {
-        box(LEFT, TOP, MAP_WIDTH, BOTTOM - TOP, FRAME, 14f)
-        val centre = LEFT + MAP_WIDTH / 2
-        val middle = (TOP + BOTTOM) / 2
+        val width = mapWidth
+        val height = lower - upper
+        box(LEFT, upper, width, height, FRAME, 14f)
+        if (v[Field.Room] >= 0) onTap(LEFT, upper, width, height) { whole = !whole }
+        val centre = LEFT + width / 2
+        val middle = upper + height / 2
         val sheets = pictures.numbers("sheets")
         val spot = pictures.numbers("ground")?.let { spot(it, v) }
         if (v[Field.Room] < 0 || sheets == null || spot == null) {
-            if (hasNoMap(v, discToCome)) label("NO MAP", centre, middle + 12f, 34f, DIM, CENTER, bold = true)
+            if (hasNoMap(v, discToCome)) label("NO MAP", centre, middle + 12f, 34f * tall, DIM, CENTER, bold = true)
             return
         }
         canvas.save()
         path.rewind()
-        path.moveTo(LEFT + 6f, TOP + 6f)
-        path.lineTo(LEFT + MAP_WIDTH - 6f, TOP + 6f)
-        path.lineTo(LEFT + MAP_WIDTH - 6f, BOTTOM - 6f)
-        path.lineTo(LEFT + 6f, BOTTOM - 6f)
+        path.moveTo(LEFT + 6f, upper + 6f)
+        path.lineTo(LEFT + width - 6f, upper + 6f)
+        path.lineTo(LEFT + width - 6f, lower - 6f)
+        path.lineTo(LEFT + 6f, lower - 6f)
         path.close()
         canvas.clipPath(path)
 
@@ -134,7 +140,7 @@ internal class ResidentEvilGauges : GameGauges() {
             val top = min(rooms.minOf { sheets[it + 2] }, y)
             val right = max(rooms.maxOf { sheets[it + 1] + sheets[it + 3] }, x)
             val bottom = max(rooms.maxOf { sheets[it + 2] + sheets[it + 4] }, y)
-            k = min(min((MAP_WIDTH - 70f) / (right - left), (BOTTOM - TOP - 110f) / (bottom - top)), k)
+            k = min(min((width - 70f) / (right - left), (height - 130f * tall) / (bottom - top)), k)
             x = (left + right) / 2
             y = (top + bottom) / 2
         }
@@ -151,7 +157,7 @@ internal class ResidentEvilGauges : GameGauges() {
                 sheets[at + 3] * k, sheets[at + 4] * k, color,
             )
         }
-        signs(v, centre - x * k, middle - y * k, k, if (k * NEAR < .5f) .7f else 1f)
+        signs(v, centre - x * k, middle - y * k, k)
         arrow(centre + (spot[0] - x) * k, middle + (spot[1] - y) * k, spot[2])
         canvas.restore()
         val title = when (v[Field.Scene]) {
@@ -160,8 +166,8 @@ internal class ResidentEvilGauges : GameGauges() {
             in 5..10 -> "ISLAND"
             else -> ""
         }
-        caption(title, TOP + 14f, 26f)
-        caption(I18n.get("secondScreen.gauges.tapZoom"), BOTTOM - 46f, 22f)
+        caption(title, upper + 12f, 30f * tall)
+        caption(I18n.get("secondScreen.gauges.tapZoom"), lower - 22f - 28f * tall, 28f * tall)
     }
 
     /** Words in a corner of the map, which can lie under them. */
@@ -169,12 +175,13 @@ internal class ResidentEvilGauges : GameGauges() {
         if (text.isEmpty()) return
         paint.typeface = null
         paint.textSize = size
-        box(LEFT + 10f, y, min(paint.measureText(text) * 1.15f, 250f) + 16f, size + 10f, FRAME, 8f)
-        label(text, LEFT + 18f, y + size, size, DIM, bold = true, width = 250f)
+        val most = mapWidth - 40f
+        box(LEFT + 10f, y, min(paint.measureText(text) * 1.15f, most) + 16f, size + 10f, FRAME, 8f)
+        label(text, LEFT + 18f, y + size, size, DIM, bold = true, width = most)
     }
 
     /** The goal, the merchants and the typewriters that the game's own map shows now. */
-    private fun Pen.signs(v: GamePanelFrame, left: Float, top: Float, k: Float, size: Float) {
+    private fun Pen.signs(v: GamePanelFrame, left: Float, top: Float, k: Float) {
         val signs = pictures.numbers("signs") ?: return
         for (at in signs.size - SIGN downTo 0 step SIGN) {
             val number = signs[at + 1].toInt()
@@ -182,20 +189,26 @@ internal class ResidentEvilGauges : GameGauges() {
             val y = top + signs[at + 3] * k
             when (signs[at].toInt()) {
                 1 -> if (number == v[Field.Destination]) {
-                    disc(x, y, 18f * size, GROUND)
-                    disc(x, y, 16f * size, INK)
-                    disc(x, y, 12f * size, GOAL)
+                    disc(x, y, 21f, GROUND)
+                    disc(x, y, 19f, INK)
+                    disc(x, y, 14f, GOAL)
                 }
-                2 -> if (shows(v[Field.Merchants], number)) letter("M", x, y, MERCHANT, size)
-                4 -> letter("S", x, y, TYPEWRITER, size)
+                2 -> if (shows(v[Field.Merchants], number)) sign("M", x, y, MERCHANT, k)
+                4 -> sign("S", x, y, TYPEWRITER, k)
             }
         }
     }
 
-    private fun Pen.letter(letter: String, x: Float, y: Float, color: Int, size: Float) {
-        disc(x, y, 16f * size, GROUND)
-        disc(x, y, 14f * size, color)
-        label(letter, x, y + 8f * size, 23f * size, GROUND, CENTER, bold = true)
+    /** A letter on its colour, or only the colour on a map of the whole area, where a letter would be too small. */
+    private fun Pen.sign(letter: String, x: Float, y: Float, color: Int, k: Float) {
+        if (k * NEAR < .5f) {
+            disc(x, y, 11f, GROUND)
+            disc(x, y, 9f, color)
+            return
+        }
+        disc(x, y, 20f, GROUND)
+        disc(x, y, 18f, color)
+        label(letter, x, y + 10f, 28f, GROUND, CENTER, bold = true)
     }
 
     private fun Pen.arrow(x: Float, y: Float, degrees: Float) {
@@ -218,10 +231,10 @@ internal class ResidentEvilGauges : GameGauges() {
     private fun Pen.case(v: GamePanelFrame, items: List<CaseItem>): Float {
         val columns = v[Field.CaseColumns].coerceAtLeast(1)
         val rows = v[Field.CaseRows].coerceAtLeast(1)
-        val square = min(CASE_WIDTH / columns, CASE_HEIGHT / rows)
-        val left = CASE_LEFT + (CASE_WIDTH - square * columns) / 2
-        box(left - 5f, TOP, square * columns + 10f, square * rows + 10f, EDGE, 8f)
-        val top = TOP + 5f
+        val square = min(caseWidth / columns, 390f * tall / rows)
+        val left = caseLeft + (caseWidth - square * columns) / 2
+        box(left - 5f, upper, square * columns + 10f, square * rows + 10f, EDGE, 8f)
+        val top = upper + 5f
         box(left, top, square * columns, square * rows, FELT, 4f)
         for (i in 1 until columns) line(left + i * square, top, left + i * square, top + rows * square, GRID, 1.5f)
         for (i in 1 until rows) line(left, top + i * square, left + columns * square, top + i * square, GRID, 1.5f)
@@ -241,7 +254,7 @@ internal class ResidentEvilGauges : GameGauges() {
             if (item.mirrored) canvas.scale(-1f, 1f, x + w / 2, y + h / 2)
             val drawn = picture("item${item.number}", x + (w - wide) / 2, y + (h - high) / 2, wide, high)
             canvas.restore()
-            if (!drawn) words(name(item.number), x + 5f, y + 3f, w - 10f, h - if (counts(item)) 26f else 6f)
+            if (!drawn) words(name(item.number), x + 5f, y + 3f, w - 10f, h - if (counts(item)) 32f else 6f)
         }
         // On top of all pictures, since a number can reach into the next square.
         for (item in items) {
@@ -252,15 +265,15 @@ internal class ResidentEvilGauges : GameGauges() {
             val bottom = top + (item.row + if (turned) size.columns else size.rows) * square - 5f
             val text = "${item.count}"
             paint.typeface = null
-            paint.textSize = 27f
+            paint.textSize = 32f
             val width = paint.measureText(text) * 1.1f + 5f
-            box(right - width + 2f, bottom - 22f, width, 25f, PLATE, 4f)
-            label(text, right, bottom, 27f, if (item.count == 0 && KINDS[item.number]?.sort == Sort.Weapon) RED else INK, RIGHT, bold = true)
+            box(right - width + 2f, bottom - 26f, width, 29f, PLATE, 4f)
+            label(text, right, bottom, 32f, if (item.count == 0 && KINDS[item.number]?.sort == Sort.Weapon) RED else INK, RIGHT, bold = true)
         }
         return top + rows * square + 5f
     }
 
-    /** What he has of ammunition, grenades and medicine, in the order of [KINDS], on tiles in at most two rows. */
+    /** What he has of ammunition, grenades and medicine, in the order of [KINDS], on tiles in as many rows as give the largest ones. */
     private fun Pen.totals(items: List<CaseItem>, hand: CaseItem?, top: Float) {
         val sums = LinkedHashMap<Int, Int>()
         for ((number, kind) in KINDS) {
@@ -269,25 +282,28 @@ internal class ResidentEvilGauges : GameGauges() {
                 if (sum > 0) sums[number] = sum
             }
         }
-        val shown = sums.entries.take(TILES * 2)
-        val rows = if (shown.size > TILES) 2 else 1
-        val height = (BOTTOM - top - (rows - 1) * GAP) / rows
-        val columns = if (rows == 2) (shown.size + 1) / 2 else max(shown.size, 4)
-        val width = (CASE_WIDTH - (columns - 1) * GAP) / columns
+        val shown = sums.entries.take(TILES)
+        fun columns(rows: Int) = max((shown.size + rows - 1) / rows, if (rows == 1) 4 else 1)
+        fun width(rows: Int) = (caseWidth - (columns(rows) - 1) * GAP) / columns(rows)
+        fun height(rows: Int) = (lower - top - (rows - 1) * GAP) / rows
+        val rows = (1..3).maxBy { min(width(it), height(it) - 50f * tall) }
+        val columns = columns(rows)
+        val width = width(rows)
+        val height = height(rows)
+        val size = (height * .3f).coerceIn(38f, 48f * tall)
         shown.forEachIndexed { i, (number, sum) ->
-            val x = CASE_LEFT + i % columns * (width + GAP)
+            val x = caseLeft + i % columns * (width + GAP)
             val y = top + i / columns * (height + GAP)
             val loads = hand != null && KINDS[hand.number]?.rounds == number
             box(x, y, width, height, if (loads) IN_HAND else FRAME, 10f)
             val lies = size(pictures.numbers("itemsizes"), number)?.let { it.columns > it.rows } ?: true
-            if (rows == 1 || lies) {
-                val size = if (rows == 1) 48f else 38f
+            if (height > width || lies) {
                 picture(number, x + 6f, y + 6f, width - 12f, height - size - 14f)
-                label("$sum", x + width / 2, y + height - 9f, size, INK, CENTER, bold = true, width = width - 10f)
+                label("$sum", x + width / 2, y + height - 9f * tall, size, INK, CENTER, bold = true, width = width - 10f)
             } else {
                 // A narrow picture has room for the number beside it, and can then be as high as the tile.
                 picture(number, x + 5f, y + 6f, width * .45f, height - 12f)
-                label("$sum", x + width * .72f, y + height / 2 + 14f, 38f, INK, CENTER, bold = true, width = width * .45f)
+                label("$sum", x + width * .72f, y + height / 2 + size * .36f, size, INK, CENTER, bold = true, width = width * .45f)
             }
         }
     }
@@ -295,7 +311,7 @@ internal class ResidentEvilGauges : GameGauges() {
     /** An item as large as fits in the middle of a rectangle, or its name. */
     private fun Pen.picture(number: Int, x: Float, y: Float, w: Float, h: Float) {
         val (columns, rows) = size(pictures.numbers("itemsizes"), number) ?: return
-        val square = min(min(w / columns, h / rows), 70f)
+        val square = min(min(w / columns, h / rows), 70f * tall)
         val wide = square * columns
         val high = square * rows
         if (!picture("item$number", x + (w - wide) / 2, y + (h - high) / 2, wide, high)) words(name(number), x, y, w, h)
@@ -304,7 +320,7 @@ internal class ResidentEvilGauges : GameGauges() {
     /** Writes [text] in the middle of a rectangle, each word on a line of its own when there is room for that. */
     private fun Pen.words(text: String, x: Float, y: Float, w: Float, h: Float) {
         val words = if (w > h * 2) listOf(text) else text.split(' ')
-        val size = min(h / words.size, 26f)
+        val size = min(h / words.size, 34f)
         words.forEachIndexed { i, word ->
             val line = y + h / 2 + (i - (words.size - 1) / 2f) * size + size * .35f
             label(word, x + w / 2, line, size * .9f, INK, CENTER, bold = true, width = w)
@@ -346,17 +362,9 @@ internal class ResidentEvilGauges : GameGauges() {
 
         private const val LEFT = 40f
         private const val WIDTH = 1200f
-        private const val TOP_ROW = 24f
-        private const val HEALTH_WIDTH = 330f
         private const val HAND_LEFT = 520f
         private const val HAND_WIDTH = 450f
-        private const val TOP = 184f
-        private const val BOTTOM = 776f
-        private const val MAP_WIDTH = 550f
-        private const val CASE_LEFT = 610f
-        private const val CASE_WIDTH = 630f
-        private const val CASE_HEIGHT = 390f
-        private const val TILES = 8
+        private const val TILES = 16
         private const val GAP = 8f
 
         /** Units of the game's map to one of the drawing, near the player. */
