@@ -59,6 +59,8 @@ internal class SnakeEaterGauges : GameGauges() {
 
     override fun reset() = history.clear()
 
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Stamina, Item.Camouflage)
+
     override val bar = BarColours(SCREEN, LCD, ACCENT)
 
     override fun Pen.draw(v: GamePanelFrame) {

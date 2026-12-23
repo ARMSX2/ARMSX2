@@ -230,6 +230,7 @@ namespace GamePanels
 		Rage,
 		Size,
 		Goal,
+		Camouflage,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 

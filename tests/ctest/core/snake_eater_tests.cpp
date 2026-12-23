@@ -7,6 +7,7 @@
 #include "GamePanelTestSupport.h"
 
 #include <string_view>
+#include <tuple>
 
 using namespace GamePanelTest;
 
@@ -89,4 +90,84 @@ TEST(GamePanels, SnakeEater)
 	ExpectRejected<s16>(good, game, PLAYER + 0xa4a, -1, "negative stamina");
 	ExpectRejected<s16>(good, game, PLAYER + 0xa4a, 30001, "more stamina than fits");
 	ExpectRejected<s16>(good, game, PLAYER + 0xa4c, 0, "no stamina capacity");
+}
+
+namespace
+{
+	/// A gauge's layout, its list of elements, and the element that holds the others: the second of the list.
+	constexpr u32 LIFE_LAYOUT = 0x00901000, INDEX_LAYOUT = 0x00903000;
+	constexpr u32 LIFE_WORD = LIFE_LAYOUT + 0x810, INDEX_WORD = INDEX_LAYOUT + 0x810;
+
+	GuestMemory SnakeEaterWithItsGauges()
+	{
+		GuestMemory mem = SnakeEaterPlaying();
+		for (const auto& [object, layout, name] : {std::tuple(SNAKE_OTHER, LIFE_LAYOUT, 0xff07c79cu), {SNAKE_GAUGE, INDEX_LAYOUT, 0x011b3a31u}})
+		{
+			mem.Put<u32>(object + 0x40, layout);
+			mem.Put<u32>(layout + 0x3c, 2);
+			mem.Put<u32>(layout + 0x48, layout + 0x400);
+			mem.Put<u32>(layout + 0x400, layout + 0x700);
+			mem.Put<u32>(layout + 0x408, layout + 0x800);
+			mem.Put<u32>(layout + 0x710, 0x12700000); // the game shows the first one again by itself
+			mem.Put<u32>(layout + 0x80c, name);
+			mem.Put<u32>(layout + 0x810, 0x12700000);
+		}
+		return mem;
+	}
+} // namespace
+
+TEST(GamePanels, SnakeEatersGaugesLeaveTheScreen)
+{
+	constexpr Game game = Game::SnakeEater;
+	constexpr u32 life = Bit(Item::Health) | Bit(Item::Stamina), all = life | Bit(Item::Camouflage);
+	const GuestMemory good = SnakeEaterWithItsGauges();
+	GuestMemory mem = good, expected = good;
+	const Frame frame = good.Read(game);
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(game, mem.Bytes(), Bit(Item::Health), false)) << "life and stamina go together";
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), life, false));
+	expected.Put<u32>(LIFE_WORD, 0x12b00000);
+	EXPECT_EQ(mem.Bytes(), expected.Bytes());
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), all, false));
+	expected.Put<u32>(INDEX_WORD, 0x12b00000);
+	EXPECT_EQ(mem.Bytes(), expected.Bytes());
+	EXPECT_FALSE(display.Update(game, mem.Bytes(), all, false));
+	EXPECT_EQ(mem.Read(game), frame);
+
+	// They come back with the bit that has them laid out again, which the game clears. A state can have been saved without them.
+	EXPECT_TRUE(OwnDisplay().Update(game, mem.Bytes(), 0, false));
+	expected.Put<u32>(LIFE_WORD, 0x12f00000);
+	expected.Put<u32>(INDEX_WORD, 0x12f00000);
+	EXPECT_EQ(mem.Bytes(), expected.Bytes());
+	EXPECT_FALSE(OwnDisplay().Update(game, mem.Bytes(), 0, false));
+}
+
+TEST(GamePanels, SnakeEatersGaugesAreFoundOnTheirOwn)
+{
+	constexpr Game game = Game::SnakeEater;
+	const GuestMemory good = SnakeEaterWithItsGauges();
+	// Each of these takes one gauge away, or makes it look different.
+	const auto expect_left_alone = [&](u32 address, u32 value, u32 word, u32 other) {
+		SCOPED_TRACE(testing::Message() << std::hex << address << " " << value);
+		GuestMemory mem = good;
+		mem.Put(address, value);
+		GuestMemory expected = mem;
+		expected.Put<u32>(other, 0x12b00000);
+		EXPECT_TRUE(OwnDisplay().Update(game, mem.Bytes(), ~0u, false));
+		EXPECT_EQ(mem.Bytes(), expected.Bytes()) << word;
+	};
+	for (const auto& [object, layout, word, other] : {std::tuple(SNAKE_OTHER, LIFE_LAYOUT, LIFE_WORD, INDEX_WORD),
+			 {SNAKE_GAUGE, INDEX_LAYOUT, INDEX_WORD, LIFE_WORD}})
+	{
+		expect_left_alone(object + 0x38, 0, word, other);
+		for (const u32 wild : {0u, 3u, 0x01fffffcu, 0xfffffffcu})
+		{
+			expect_left_alone(object + 0x40, wild, word, other);
+			expect_left_alone(layout + 0x48, wild, word, other);
+			expect_left_alone(layout + 0x408, wild, word, other);
+		}
+		expect_left_alone(layout + 0x3c, 1, word, other);
+		expect_left_alone(layout + 0x3c, 257, word, other);
+		expect_left_alone(layout + 0x80c, 0x07c79d, word, other);
+	}
 }
