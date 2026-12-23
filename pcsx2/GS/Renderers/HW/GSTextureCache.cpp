@@ -6811,10 +6811,8 @@ bool GSTextureCache::ShuffleMove(u32 BP, u32 BW, u32 PSM, int sx, int sy, int dx
 
 	const GSVector4i bbox = ba_to_rg ? GSVector4i(dx, dy, dx + w, dy + h) : GSVector4i(sx, sy, sx + w, sy + h);
 
-	if (!tgt->UnscaleRTAlpha())
-		return false;
-
-	if (!tgt->Update())
+	// The alpha is halved last, as an upload can leave it doubled.
+	if (!LoadMissingChannels(tgt) || !tgt->Update() || !tgt->UnscaleRTAlpha())
 		return false;
 
 	GSHWDrawConfig& config = GSRendererHW::GetInstance()->BeginHLEHardwareDraw(tgt->m_texture, nullptr, tgt->m_scale, tgt->m_texture, tgt->m_scale, bbox);
@@ -6909,6 +6907,9 @@ bool GSTextureCache::PageMove(u32 SBP, u32 DBP, u32 BW, u32 PSM, int sx, int sy,
 	if (!dtgt->Update())
 		return false;
 
+	if (!LoadMissingChannels(stgt) || !LoadMissingChannels(dtgt))
+		return false;
+
 	// One of the two can hold its alpha doubled.
 	const bool moves_alpha = dtgt->m_type == RenderTarget && (GSUtil::GetChannelMask(PSM) & 0x8);
 	if (moves_alpha && stgt->m_rt_alpha_scale != dtgt->m_rt_alpha_scale && (!stgt->UnscaleRTAlpha() || !dtgt->UnscaleRTAlpha()))
@@ -6948,6 +6949,37 @@ bool GSTextureCache::PageMove(u32 SBP, u32 DBP, u32 BW, u32 PSM, int sx, int sy,
 	}
 
 	NoteMovedInto(dtgt, moved);
+	return true;
+}
+
+bool GSTextureCache::LoadMissingChannels(Target* t)
+{
+	if (t->m_type != RenderTarget)
+		return true;
+
+	RGBAMask missing;
+	missing._u32 = GSUtil::GetChannelMask(t->m_TEX0.PSM) & ((t->m_valid_rgb ? 0 : 0x7) | (t->HasValidAlpha() ? 0 : 0x8));
+
+	// A depth buffer at the same address can hold the colour instead. Local memory is behind it then.
+	for (const Target* ds : m_dst[DepthStencil])
+	{
+		if (ds->m_TEX0.TBP0 == t->m_TEX0.TBP0 && ds->m_valid_rgb)
+			missing._u32 &= 0x8;
+	}
+	if (missing._u32 == 0)
+		return true;
+
+	// Waiting uploads go first. Together with one of other channels they could pass for an upload that covers what was
+	// drawn, which is then not read back (NoteDirtyAdded).
+	if (!t->Update())
+		return false;
+	MarkTargetDirty(t, t->m_valid, t->m_TEX0.PSM, t->m_TEX0.TBW, missing, false);
+	if (!t->Update())
+		return false;
+
+	t->m_valid_rgb |= missing.c.r;
+	t->m_valid_alpha_low |= missing.c.a;
+	t->m_valid_alpha_high |= missing.c.a;
 	return true;
 }
 

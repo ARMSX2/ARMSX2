@@ -9,6 +9,8 @@
 
 #include "GS/Renderers/HW/GSTextureCache.h"
 
+#include <algorithm>
+
 using namespace GSHWDrawHarness;
 
 namespace
@@ -114,6 +116,16 @@ namespace
 			p.Send(*m_gs, prim);
 		}
 
+		/// The same, shaded, which leaves the channels of fbmsk in local memory.
+		void DrawMaskedSprite(u32 bp, u32 bw, int w, int h, u32 fbmsk) { DrawSprite(bp, bw, w, h, 0, 0, fbmsk); }
+
+		void FillMemory(u32 bp, u32 bw, int w, int h, u32 value)
+		{
+			for (int y = 0; y < h; y++)
+				for (int x = 0; x < w; x++)
+					m_gs->m_mem.WritePixel32(x, y, value, bp, bw);
+		}
+
 		/// Gives the target an alpha range, as draws of several colours would.
 		static void SetAlpha(GSTextureCache::Target* t, int min, int max, bool range, bool doubled = false)
 		{
@@ -122,6 +134,20 @@ namespace
 			t->m_alpha_range = range;
 			t->m_rt_alpha_scale = doubled;
 			t->ResetAlphaKnown(min == max ? GSAlphaKnownBits::Known::All(static_cast<u8>(min)) : GSAlphaKnownBits::Known::Nothing());
+		}
+
+		std::ptrdiff_t Uploads() { return std::ranges::count(Device().steps, ConvertDevice::Step::Upload, &ConvertDevice::Step::kind); }
+
+		/// The only upload was of these channels, over all of the target, and nothing was moved before it. texture is the
+		/// target's from before the move, as halving its alpha gives it another.
+		void ExpectLoadedFirst(const GSTextureCache::Target* t, const GSTexture* texture, u32 channels)
+		{
+			ASSERT_EQ(Uploads(), 1);
+			const ConvertDevice::Step& first = Device().steps.front();
+			EXPECT_EQ(first.kind, ConvertDevice::Step::Upload);
+			EXPECT_EQ(first.dst, texture);
+			EXPECT_EQ(first.channels, channels);
+			EXPECT_TRUE(GSVector4i(first.rect).eq(t->m_valid));
 		}
 
 		GSTextureCache::Target* TargetAt(u32 bp, u32 bw)
@@ -154,9 +180,9 @@ namespace
 	{
 	protected:
 		bool ToRedAndGreen() const { return GetParam().y < GetParam().x; }
-		bool Move()
+		bool Move(u32 bp = kDstBP)
 		{
-			return g_texture_cache->Move(kDstBP, 10, PSMCT16, GetParam().x, 0, kDstBP, 10, PSMCT16, GetParam().y, 0, 8, 8);
+			return g_texture_cache->Move(bp, 10, PSMCT16, GetParam().x, 0, bp, 10, PSMCT16, GetParam().y, 0, 8, 8);
 		}
 	};
 
@@ -187,6 +213,80 @@ namespace
 		ASSERT_FALSE(SampleMakesTexture(kDstBP, 10)) << "the texture is not kept, so this tests nothing";
 		ASSERT_TRUE(Move());
 		EXPECT_TRUE(SampleMakesTexture(kDstBP, 10));
+	}
+
+	// A target drawn without alpha has it in local memory. The move reads that alpha or writes a part of it, and the game
+	// finds all four channels afterwards.
+	TEST_P(GSChannelMove, AlphaTheTargetDoesNotHoldIsLoadedFirst)
+	{
+		DrawMaskedSprite(kDstBP, 10, 640, 448, 0xFF000000);
+		GSTextureCache::Target* const t = TargetAt(kDstBP, 10);
+		ASSERT_TRUE(t && t->m_valid_rgb && !t->HasValidAlpha());
+		FillMemory(kDstBP, 10, 640, 448, 0x40000000);
+		const GSTexture* const texture = t->m_texture;
+		Device().steps.clear();
+
+		ASSERT_TRUE(Move());
+		ExpectLoadedFirst(t, texture, 0x8);
+		const std::vector<ConvertDevice::Step> steps = Device().steps;
+		EXPECT_FALSE(t->m_rt_alpha_scale);
+		EXPECT_EQ(t->m_alpha_min, ToRedAndGreen() ? 0x40 : 0);
+		EXPECT_EQ(t->m_alpha_max, ToRedAndGreen() ? 0x40 : 255);
+		EXPECT_TRUE(t->m_drawn_since_read.eq(GSVector4i(0, 0, 640, 448))) << "the colour is not read back";
+		EXPECT_EQ(ReadBack(kDstBP, 10, GSVector4i(0, 0, 8, 8)), 0u);
+
+		// An upload over the whole target leaves its alpha doubled, and the move takes and writes it as it is.
+		ASSERT_EQ(steps.size(), 3u);
+		EXPECT_EQ(steps[1].kind, ConvertDevice::Step::AlphaHalved);
+		EXPECT_EQ(steps[2].kind, ConvertDevice::Step::Draw);
+	}
+
+	// An upload of all channels waits for the target's first page while the alpha is loaded for a move in its second row.
+	TEST_P(GSChannelMove, ColourIsStillReadBackAfterTheAlphaWasLoaded)
+	{
+		DrawMaskedSprite(kDstBP, 10, 640, 448, 0xFF000000);
+		GSTextureCache::Target* const t = TargetAt(kDstBP, 10);
+		ASSERT_TRUE(t && !t->HasValidAlpha());
+		GIFRegBITBLTBUF blit = {};
+		blit.DBP = kDstBP;
+		blit.DBW = 10;
+		blit.DPSM = PSMCT32;
+		m_gs->InvalidateVideoMem(blit, GSVector4i(0, 0, 64, 32));
+		ASSERT_FALSE(t->m_dirty.empty());
+		t->m_age = 1;
+
+		ASSERT_TRUE(Move(kDstBP + 10 * GS_BLOCKS_PER_PAGE));
+		EXPECT_TRUE(t->HasValidAlpha());
+		EXPECT_TRUE(t->m_drawn_since_read.eq(GSVector4i(0, 0, 640, 448)));
+	}
+
+	TEST_P(GSChannelMove, ColourTheTargetDoesNotHoldIsLoadedFirst)
+	{
+		DrawMaskedSprite(kDstBP, 10, 640, 448, 0x00FFFFFF);
+		GSTextureCache::Target* const t = TargetAt(kDstBP, 10);
+		ASSERT_TRUE(t && !t->m_valid_rgb && t->HasValidAlpha());
+		const GSTexture* const texture = t->m_texture;
+		Device().steps.clear();
+
+		ASSERT_TRUE(Move());
+		ExpectLoadedFirst(t, texture, 0x7);
+		EXPECT_EQ(ReadBack(kDstBP, 10, GSVector4i(0, 0, 8, 8)), 0u);
+	}
+
+	// A depth buffer at the same address holds the colour, and local memory is behind it.
+	TEST_P(GSChannelMove, ColourADepthBufferHoldsIsNotLoaded)
+	{
+		DrawMaskedSprite(kDstBP, 10, 640, 448, 0x00FFFFFF);
+		GSTextureCache::Target* const depth = GSTextureCache::Target::Create(
+			GIFRegTEX0::Create(kDstBP, 10, PSMZ24), 640, 448, 1.0f, GSTextureCache::DepthStencil, true);
+		ASSERT_NE(depth, nullptr);
+		depth->UpdateValidity(GSVector4i(0, 0, 640, 448));
+		depth->m_valid_rgb = true;
+		Device().steps.clear();
+
+		ASSERT_TRUE(Move());
+		EXPECT_FALSE(TargetAt(kDstBP, 10)->m_valid_rgb);
+		EXPECT_EQ(Uploads(), 0);
 	}
 
 	INSTANTIATE_TEST_SUITE_P(Directions, GSChannelMove, ::testing::Values(GSVector2i(0, 8), GSVector2i(8, 0)),
@@ -378,5 +478,37 @@ namespace
 		EXPECT_EQ(dst->m_alpha_min, 0x80);
 		EXPECT_EQ(dst->m_alpha_max, 0x80);
 		EXPECT_TRUE(dst->m_rt_alpha_scale);
+	}
+
+	// Only one of the two was drawn with alpha. The other's is in local memory.
+	TEST_F(GSPageMove, AlphaTheDestinationDoesNotHoldIsLoadedFirst)
+	{
+		DrawSprite(kSrcBP, 1, 64, 256);
+		DrawMaskedSprite(kDstBP, 1, 64, 256, 0xFF000000);
+		GSTextureCache::Target* const dst = TargetAt(kDstBP, 1);
+		ASSERT_TRUE(dst && !dst->HasValidAlpha());
+		FillMemory(kDstBP, 1, 64, 256, 0x40000000);
+		const GSTexture* const texture = dst->m_texture;
+		Device().steps.clear();
+
+		ASSERT_TRUE(Move());
+		ExpectLoadedFirst(dst, texture, 0x8);
+		ExpectAlpha(dst, 0x40, 0x80, true);
+		EXPECT_EQ(ReadBack(kDstBP, 1, GSVector4i(0, 64, 64, 96)), 0u);
+	}
+
+	TEST_F(GSPageMove, AlphaTheSourceDoesNotHoldIsLoadedFirst)
+	{
+		DrawMaskedSprite(kSrcBP, 1, 64, 256, 0xFF000000);
+		DrawSprite(kDstBP, 1, 64, 256);
+		GSTextureCache::Target* const src = TargetAt(kSrcBP, 1);
+		ASSERT_TRUE(src && !src->HasValidAlpha());
+		FillMemory(kSrcBP, 1, 64, 256, 0x40000000);
+		const GSTexture* const texture = src->m_texture;
+		Device().steps.clear();
+
+		ASSERT_TRUE(Move());
+		ExpectLoadedFirst(src, texture, 0x8);
+		ExpectAlpha(TargetAt(kDstBP, 1), 0x40, 0x80, true);
 	}
 } // namespace
