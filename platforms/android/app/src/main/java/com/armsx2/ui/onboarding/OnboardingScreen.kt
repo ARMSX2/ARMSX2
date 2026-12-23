@@ -41,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,12 +50,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.armsx2.SecondScreen
 import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsBackdrop
 import com.armsx2.ui.common.ArmsLogo
@@ -123,6 +126,19 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
     }
 
     LaunchedEffect(Unit) { viewModel.load() }
+    // A display can come or go while the setup is open, and ARMSX2 itself can move to another one.
+    DisposableEffect(LocalConfiguration.current) {
+        viewModel.followDisplays()
+        val listener = SecondScreen.watchDisplays(context, viewModel::followDisplays)
+        onDispose { listener?.let { SecondScreen.unwatchDisplays(context, it) } }
+    }
+    // The panel is on the second display while its switch is on, so the player sees what the choice is about.
+    if (state.step == SetupStep.SecondScreen) {
+        DisposableEffect(state.secondScreen) {
+            SecondScreen.tryOut(context.applicationContext, state.secondScreen)
+            onDispose { SecondScreen.endTryOut(context.applicationContext) }
+        }
+    }
 
     ArmsBackdrop {
         BoxWithConstraints(
@@ -160,7 +176,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         PageIndicator(state.page, state.steps.size, Modifier.align(Alignment.CenterHorizontally))
                         Spacer(Modifier.height(8.dp))
                         AnimatedContent(
-                            targetState = state.page,
+                            targetState = state.step,
                             modifier = Modifier.weight(1f),
                             transitionSpec = {
                                 val direction = if (targetState > initialState) {
@@ -172,9 +188,9 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                                     (slideOutOfContainer(direction, tween(280)) + fadeOut(tween(180)))
                             },
                             label = "onboarding-landscape-page",
-                        ) { page ->
+                        ) { step ->
                             PageViewport(compact = false) {
-                                WizardPage(page, state, viewModel, biosPicker = {
+                                WizardPage(step, state, viewModel, biosPicker = {
                                     biosPicker.launch(null)
                                 }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage)
                             }
@@ -201,7 +217,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         PageIndicator(state.page, state.steps.size)
                     }
                     AnimatedContent(
-                        targetState = state.page,
+                        targetState = state.step,
                         modifier = Modifier.weight(1f),
                         transitionSpec = {
                             val direction = if (targetState > initialState) {
@@ -213,9 +229,9 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                                 (slideOutOfContainer(direction, tween(280)) + fadeOut(tween(180)))
                         },
                         label = "onboarding-portrait-page",
-                    ) { page ->
+                    ) { step ->
                         PageViewport(compact = true) {
-                            WizardPage(page, state, viewModel, biosPicker = {
+                            WizardPage(step, state, viewModel, biosPicker = {
                                 biosPicker.launch(null)
                             }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage)
                         }
@@ -260,22 +276,22 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
 
 @Composable
 private fun WizardPage(
-    page: Int,
+    step: SetupStep,
     state: OnboardingUiState,
     viewModel: OnboardingViewModel,
     biosPicker: () -> Unit,
     folderPicker: () -> Unit,
     onCustomStorage: () -> Unit,
 ) {
-    // The page that is animating out was drawn for its own index, so map through the list rather than state.step.
-    when (state.steps.getOrNull(page)) {
+    when (step) {
         SetupStep.Welcome -> WelcomePage(compact = true)
         SetupStep.Storage -> StoragePage(state, compact = true, viewModel::selectStorage, onCustomStorage)
         SetupStep.Bios -> BiosPage(state, compact = true, onPick = biosPicker, onSelectBios = viewModel::selectBiosCandidate)
         SetupStep.Games -> GamesPage(state, folderPicker, viewModel::removeGameFolder, viewModel::setFolderSubfolders)
         SetupStep.Performance -> PerformancePage(state, viewModel::setAutoTune)
         SetupStep.Driver -> DriverPage(state, viewModel::installDriver, viewModel::retryDriverOffer)
-        else -> ReadyPage(state, compact = true)
+        SetupStep.SecondScreen -> SecondScreenPage(state.secondScreen, viewModel::setSecondScreen)
+        SetupStep.Ready -> ReadyPage(state, compact = true)
     }
 }
 
@@ -650,29 +666,42 @@ private fun GamesPage(
 @Composable
 private fun PerformancePage(state: OnboardingUiState, onAutoTune: (Boolean) -> Unit) {
     SetupPage(str("setup.page.performance.title"), str("setup.step.performance.description")) {
-        Surface(
-            onClick = { onAutoTune(!state.autoTune) },
-            modifier = Modifier.fillMaxWidth().padFocusRing(RoundedCornerShape(20.dp)),
-            shape = RoundedCornerShape(20.dp),
-            color = if (state.autoTune) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(
-                if (state.autoTune) 2.dp else 1.dp,
-                if (state.autoTune) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
-            ),
-        ) {
-            Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(str("perf.autoTune.label"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        str("setup.performance.autoTune.detail"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(checked = state.autoTune, onCheckedChange = null)
+        SwitchCard(str("perf.autoTune.label"), str("setup.performance.autoTune.detail"), state.autoTune, onAutoTune)
+    }
+}
+
+/** Offers the panel for the second display. */
+@Composable
+private fun SecondScreenPage(on: Boolean, onChange: (Boolean) -> Unit) {
+    SetupPage(str("setup.page.secondScreen.title"), str("setup.step.secondScreen.description")) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SwitchCard(str("secondScreen.label"), str("setup.secondScreen.detail"), on, onChange)
+            Text(str("setup.secondScreen.laterHint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A setting that is on or off, as a card that is pressed anywhere. */
+@Composable
+private fun SwitchCard(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Surface(
+        onClick = { onChange(!on) },
+        modifier = Modifier.fillMaxWidth().padFocusRing(RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp),
+        color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            if (on) 2.dp else 1.dp,
+            if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(4.dp))
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = on, onCheckedChange = null)
         }
     }
 }

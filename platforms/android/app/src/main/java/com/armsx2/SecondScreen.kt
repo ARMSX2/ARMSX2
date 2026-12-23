@@ -216,16 +216,24 @@ object SecondScreen {
     )
 
     /** User toggle (App settings). Default OFF — dual-screen owners turn it on themselves, and it
-     *  should never surprise someone who plugs into a TV or casts (asked for by Shane [TDD]). */
+     *  should never surprise someone who plugs into a TV or casts (asked for by Shane [TDD]). The
+     *  setup wizard offers it on a page of its own where there is a second display, and only moving
+     *  on from that page sets it. */
     val enabled = mutableStateOf(false)
+
+    /** What the user has set, or null when they never have. */
+    val choice: Boolean?
+        get() = runCatching {
+            MainActivityRuntime.prefs.run { if (contains(PREF_KEY)) getBoolean(PREF_KEY, false) else null }
+        }.getOrNull()
 
     private var presentation: Panel? = null
     private var listener: DisplayManager.DisplayListener? = null
     private val handler = Handler(Looper.getMainLooper())
 
     fun load() {
+        enabled.value = choice ?: false
         runCatching {
-            enabled.value = MainActivityRuntime.prefs.getBoolean(PREF_KEY, false)
             moveOsd.value = MainActivityRuntime.prefs.getBoolean(PREF_OSD_KEY, true)
         }
         runCatching { GamePanel.loadPreferences() }
@@ -240,6 +248,14 @@ object SecondScreen {
         runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_KEY, value).apply() }
         if (value) attach(context) else detach()
     }
+
+    /** Shows the panel, or takes it down, without setting anything. [endTryOut] goes back to what is set. */
+    fun tryOut(context: Context, value: Boolean) {
+        enabled.value = value
+        if (value) attach(context) else detach()
+    }
+
+    fun endTryOut(context: Context) = tryOut(context, choice ?: false)
 
     /** Whether ARMSX2 is in the foreground. A Presentation belongs to the app's window token but
      *  is NOT torn down when the activity stops, so the panel stayed up on the second display while
@@ -260,16 +276,24 @@ object SecondScreen {
     /** Start watching for a second display and show the panel on one if present. */
     fun attach(context: Context) {
         if (!enabled.value || !foreground) return
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
-        if (listener == null) {
-            val l = object : DisplayManager.DisplayListener {
-                override fun onDisplayAdded(displayId: Int) = refresh(context)
-                override fun onDisplayRemoved(displayId: Int) = refresh(context)
-                override fun onDisplayChanged(displayId: Int) = Unit
-            }
-            runCatching { dm.registerDisplayListener(l, handler) }.onSuccess { listener = l }
-        }
+        if (listener == null) listener = watchDisplays(context) { refresh(context) }
         refresh(context)
+    }
+
+    /** Calls [changed] whenever a display comes or goes, until [unwatchDisplays] is given what this returns. */
+    fun watchDisplays(context: Context, changed: () -> Unit): DisplayManager.DisplayListener? {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return null
+        val l = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = changed()
+            override fun onDisplayRemoved(displayId: Int) = changed()
+            override fun onDisplayChanged(displayId: Int) = Unit
+        }
+        return runCatching { dm.registerDisplayListener(l, handler) }.map { l }.getOrNull()
+    }
+
+    fun unwatchDisplays(context: Context, l: DisplayManager.DisplayListener) {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        runCatching { dm?.unregisterDisplayListener(l) }
     }
 
     /** Tear the panel down and put it back, so a layout change shows immediately. The panel is
@@ -297,8 +321,7 @@ object SecondScreen {
         detach()
         GamePanel.forget()
         listener?.let { l ->
-            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-            runCatching { dm?.unregisterDisplayListener(l) }
+            unwatchDisplays(context, l)
         }
         listener = null
     }
@@ -398,6 +421,17 @@ object SecondScreen {
         }.getOrNull()
     }
 
+    /** The display the panel goes on now, or null when there is none for it. */
+    private fun freeDisplay(context: Context): Display? {
+        // TV mode has the app (or the game) on a TV: the handheld shows the remote screen or the
+        // cover, and the panel would sit over it.
+        if (com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv) return null
+        return secondaryDisplay(context)
+    }
+
+    /** Whether there is a second display for the panel, on or off. */
+    fun hasDisplay(context: Context): Boolean = freeDisplay(context) != null
+
     private fun refresh(context: Context, retry: Boolean = false) {
         // A fresh look (a display added, the app back in front) starts the retries below over, and
         // leaves none of an earlier chain waiting.
@@ -406,10 +440,7 @@ object SecondScreen {
             retries = 0
         }
         if (!enabled.value || !foreground) { detach(); return }
-        // TV mode has the app (or the game) on a TV: the handheld shows the remote screen or the
-        // cover, and the panel would sit over it.
-        if (com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv) { detach(); return }
-        val target = secondaryDisplay(context)
+        val target = freeDisplay(context)
         if (target == null) { detach(); return }
         // Already showing on this display? Leave it alone.
         presentation?.let { if (it.display?.displayId == target.displayId && it.isShowing) return }
