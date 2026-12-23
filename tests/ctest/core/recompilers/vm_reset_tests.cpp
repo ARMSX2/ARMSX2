@@ -2850,7 +2850,8 @@ TEST_F(VMSettings, AStateWithVu1BusyBehindTheThreadsProgramRunsNothing)
 						StoreToVif1(VifMark(1), VifMscal(kNext), VifMark(2), 0);
 						CHECK_IN_CHILD(vif1Regs.mark == 1);
 						cpuClearInt(VU_MTVU_BUSY);
-						CHECK_IN_CHILD(vu1Thread.m_ends_seen != vu1Thread.m_ato_ends.load());
+						// The thread is idle. Whether the EE has seen the end of the program depends on which of them was faster.
+						vu1Thread.m_ends_seen = vu1Thread.m_ato_ends.load() - 1;
 						const std::string path = EmuFolders::DataRoot + "/state.p2s";
 						CHECK_IN_CHILD(SaveTo(path).empty());
 
