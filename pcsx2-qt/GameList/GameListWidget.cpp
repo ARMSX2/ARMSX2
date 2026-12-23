@@ -1050,15 +1050,9 @@ std::optional<GameList::Entry> GameListWidget::getSelectedEntry() const
 
 void GameListWidget::rescanFile(const std::string& path)
 {
-	// We can't do this while there's a VM running, because of CDVD state... ugh.
-	if (QtHost::IsVMValid())
-	{
-		Console.Error(fmt::format("Can't re-scan ELF at '{}' because we have a VM running.", path));
-		return;
-	}
-
-	GameList::RescanPath(path);
-	m_model->refresh();
+	// Refused while a game runs, because the game has the disc reader. The next scan reads the file then.
+	if (GameList::RescanPath(path))
+		m_model->refresh();
 }
 
 GameListGridListView::GameListGridListView(QWidget* parent /*= nullptr*/)
