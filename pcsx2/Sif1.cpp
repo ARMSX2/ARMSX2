@@ -16,6 +16,22 @@ _sif sif1;
 static bool done = false;
 static bool sif1_dma_stall = false;
 
+void sif1UpdateStall()
+{
+	sif1_dma_stall = (cpuRegs.dmastall & (1u << DMAC_SIF1)) != 0;
+}
+
+// Whether the stall control holds the next step of the EE side: it would go past the stall address. Only a normal transfer
+// and the REFS tags of a chain are held.
+static __fi bool Sif1WouldStall()
+{
+	if (dmacRegs.ctrl.STD != STD_SIF1 || (sif1ch.chcr.MOD != NORMAL_MODE && ((sif1ch.chcr.TAG >> 28) & 0x7) != TAG_REFS))
+		return false;
+
+	const int writeSize = std::min((s32)sif1ch.qwc, sif1.fifo.sif_free() >> 2);
+	return (sif1ch.madr + (writeSize * 16)) > dmacRegs.stadr.ADDR;
+}
+
 static __fi void Sif1Init()
 {
 	SIF_LOG("SIF1 DMA start...");
@@ -213,21 +229,12 @@ static __fi void HandleEETransfer()
 	}
 	else
 	{
-		if (dmacRegs.ctrl.STD == STD_SIF1)
+		if (Sif1WouldStall())
 		{
-			if ((sif1ch.chcr.MOD == NORMAL_MODE) || ((sif1ch.chcr.TAG >> 28) & 0x7) == TAG_REFS)
-			{
-				//DevCon.Warning("SIF1 Stall Control");
-				const int writeSize = std::min((s32)sif1ch.qwc, sif1.fifo.sif_free() >> 2);
-				if ((sif1ch.madr + (writeSize * 16)) > dmacRegs.stadr.ADDR)
-				{
-					hwDmacIrq(DMAC_STALL_SIS);
-					sif1_dma_stall = true;
-					CPU_SET_DMASTALL(DMAC_SIF1, true);
-					return;
-				}
-			}
-				//DevCon.Warning("SIF1 stall control Not Implemented"); // STD == fromSIF1
+			hwDmacIrq(DMAC_STALL_SIS);
+			sif1_dma_stall = true;
+			CPU_SET_DMASTALL(DMAC_SIF1, true);
+			return;
 		}
 		if (sif1.fifo.sif_free() > 0)
 		{
@@ -315,12 +322,13 @@ __fi void SIF1Dma()
 
 	if (sif1_dma_stall)
 	{
-		const int writeSize = std::min((s32)sif1ch.qwc, sif1.fifo.sif_free() >> 2);
-		if ((sif1ch.madr + (writeSize * 16)) > dmacRegs.stadr.ADDR)
+		if (Sif1WouldStall())
 			return;
+
+		sif1_dma_stall = false;
+		CPU_SET_DMASTALL(DMAC_SIF1, false);
 	}
 
-	sif1_dma_stall = false;
 	Sif1Init();
 
 	do

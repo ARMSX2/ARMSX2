@@ -54,6 +54,7 @@ void hwReset()
 	}
 
 	sifReset();
+	sif1UpdateStall();
 	gsReset();
 	gifUnit.Reset();
 	ipuReset();

@@ -27,6 +27,7 @@
 #include "SIO/Sio2.h"
 #include "SPU2/spu2.h"
 #include "SaveState.h"
+#include "Sif.h"
 #include "DEV9/ACJV.h"
 #include "DEV9/ACRAM.h"
 #include "DEV9/ACSRAM.h"
@@ -99,6 +100,7 @@ static void PostLoadPrep(bool legacy)
 		dmacReset();
 	else
 		dmacStateLoaded();
+	sif1UpdateStall();
 
 	// The recent VI writes behind the VU branch hazard are not in the state.
 	std::memset(VU0.VIWrites, 0, sizeof(VU0.VIWrites));

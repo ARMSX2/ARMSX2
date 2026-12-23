@@ -1481,6 +1481,70 @@ TEST_F(VMReset, AResetForgetsADmaThatWaitedForTheDmac)
 		::testing::ExitedWithCode(0), "");
 }
 
+// The stall flag of SIF1 is in no state. A chain that the stall control has no say in goes on after a load, whatever was
+// held before it.
+TEST_F(VMReset, AStateDoesNotLoadIntoTheSif1StallOfTheGameBefore)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			ResetForDma(0);
+			u32* const tags = reinterpret_cast<u32*>(&eeMem->Main[kDmaData]);
+			tags[0] = 64 | (TAG_CNT << 28);
+			dmacRegs.ctrl.STD = STD_SIF1; // the stall address is 0
+			sif1ch.tadr = kDmaData;
+			HwWrite<D6_CHCR>(0x104);
+			CHECK_IN_CHILD(sif1ch.qwc == 32); // the rest waits for room
+			std::vector<u8> state;
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+
+			HwWrite<D6_CHCR>(0);
+			sif1ch.madr = kDmaData;
+			sif1ch.qwc = 64;
+			sif1.fifo.clear();
+			HwWrite<D6_CHCR>(0x100);
+			CHECK_IN_CHILD(sif1ch.qwc == 64); // held
+
+			CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
+			sif1.fifo.clear();
+			SIF1Dma();
+			CHECK_IN_CHILD(sif1ch.qwc == 0);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// A stalled transfer has told the game so once, with the stall interrupt. It does not tell it again after a load.
+TEST_F(VMReset, ASif1TransferThatStallsIsStillHeldAfterALoad)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			ResetForDma(64);
+			dmacRegs.ctrl.STD = STD_SIF1;
+			dmacRegs.stadr.ADDR = kDmaData;
+			HwWrite<D6_CHCR>(0x100);
+			CHECK_IN_CHILD(sif1ch.qwc == 64);
+			constexpr u32 stall = 1 << DMAC_STALL_SIS;
+			CHECK_IN_CHILD(psHu32(DMAC_STAT) & stall);
+			HwWrite<DMAC_STAT>(stall);
+			CHECK_IN_CHILD(!(psHu32(DMAC_STAT) & stall));
+			std::vector<u8> state;
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+
+			dmacRegs.stadr.ADDR = kDmaData + 0x10000;
+			SIF1Dma();
+			CHECK_IN_CHILD(sif1ch.qwc == 32);
+
+			CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
+			SIF1Dma();
+			CHECK_IN_CHILD(sif1ch.qwc == 64);
+			CHECK_IN_CHILD(!(psHu32(DMAC_STAT) & stall));
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
 // The warning that the game was not saved to a card for a long time comes with every state that the player saves or loads.
 // A frontend that rewinds takes one every frame.
 TEST_F(VMReset, AStateInMemoryShowsNoWarningAboutTheCard)

@@ -1278,6 +1278,77 @@ TEST_F(SifPumpIdle, AStoppedSif1ChainThatIsStartedAgainIsSentOnceAndNoTagAfterIt
 	ExpectBothPacketsAndNothingElse();
 }
 
+namespace
+{
+	constexpr u32 kStallSrc = 0x100000, kStallNext = 0x180000, kStallIopDst = 0x30000;
+
+	// A SIF1 transfer that the DMAC's stall control holds: the first 32 quadwords fill the FIFO, and the address the rest
+	// has to wait for is STADR.
+	void StallSif1()
+	{
+		ResetMachine(Script{});
+		for (u32 i = 0; i < 0x1000; i += 4)
+		{
+			Store32(eeMem->Main, kStallSrc + i, 0xA0000000 | i);
+			Store32(eeMem->Main, kStallNext + i, 0xB0000000 | i);
+		}
+		dmacRegs.ctrl.DMAE = 1;
+		dmacRegs.ctrl.STD = STD_SIF1;
+		dmacRegs.stadr.ADDR = kStallSrc + 36 * 16;
+		sif1ch.madr = kStallSrc;
+		sif1ch.qwc = 64;
+		hwWrite32<0x0c>(D6_CHCR, 0x100);
+		ASSERT_EQ(sif1ch.qwc, 32u);
+		sif1.fifo.clear(); // the IOP takes what is there
+		SIF1Dma();
+		ASSERT_EQ(sif1ch.qwc, 32u) << "held";
+		ASSERT_EQ(sif1.fifo.size, 0);
+	}
+} // namespace
+
+// The hold of the stall control ends with the transfer it holds. Left over, it held the channel's next transfer too, when
+// that lies above the old stall address, and the game waited for it for ever.
+TEST_F(SifPumpIdle, ASif1TransferStoppedWhileItStallsDoesNotHoldTheNextOne)
+{
+	ASSERT_NO_FATAL_FAILURE(StallSif1());
+	hwWrite32<0x0c>(D6_CHCR, 0);
+	ASSERT_FALSE(sif1ch.chcr.STR);
+
+	dmacRegs.ctrl.STD = NO_STD;
+	sif1ch.madr = kStallNext;
+	sif1ch.qwc = 8;
+	hwWrite32<0x0c>(D6_CHCR, 0x100);
+	EXPECT_EQ(sif1ch.qwc, 0u);
+	EXPECT_EQ(sif1.fifo.size, 8 * 4);
+}
+
+// Nor does it take the interrupt that tells the game of a stall from a next transfer that stalls itself.
+TEST_F(SifPumpIdle, ASif1TransferThatStallsAfterAnotherWasStoppedInAStallTellsTheGame)
+{
+	ASSERT_NO_FATAL_FAILURE(StallSif1());
+	constexpr u32 kStall = 1 << DMAC_STALL_SIS;
+	ASSERT_NE(psHu32(DMAC_STAT) & kStall, 0u);
+	psHu32(DMAC_STAT) &= ~kStall;
+	hwWrite32<0x0c>(D6_CHCR, 0);
+
+	sif1ch.madr = kStallNext;
+	sif1ch.qwc = 8;
+	hwWrite32<0x0c>(D6_CHCR, 0x100);
+	EXPECT_EQ(sif1ch.qwc, 8u);
+	EXPECT_NE(psHu32(DMAC_STAT) & kStall, 0u);
+}
+
+// A game that turns the stall control off lets the transfer go on.
+TEST_F(SifPumpIdle, ASif1TransferThatStallsGoesOnWithTheStallControlOff)
+{
+	ASSERT_NO_FATAL_FAILURE(StallSif1());
+	dmacRegs.ctrl.STD = NO_STD;
+	SIF1Dma();
+	EXPECT_EQ(sif1ch.qwc, 0u);
+	EXPECT_EQ(sif1.fifo.size, 128);
+	EXPECT_EQ(cpuRegs.dmastall & (1u << DMAC_SIF1), 0u) << "a state saved now would load as held";
+}
+
 // The same order on SIF0. The EE side is stopped while it waits for its next tag. After the restart the IOP sends two
 // packets; the first ends the EE's chain, so the second must stay in the FIFO for the next start.
 TEST_F(SifPumpIdle, AStoppedSif0ChannelThatIsStartedAgainTakesNoPacketAfterTheEndOfItsChain)

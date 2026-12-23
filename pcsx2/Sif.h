@@ -176,6 +176,9 @@ struct _sif
 extern _sif sif0, sif1, sif2;
 
 extern void sifReset();
+/// Takes whether the DMAC's stall control holds SIF1 from cpuRegs.dmastall, which a reset and a stop of the channel clear and
+/// which a save state holds.
+extern void sif1UpdateStall();
 
 extern void SIF0Dma();
 extern void SIF1Dma();

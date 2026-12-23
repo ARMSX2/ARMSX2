@@ -361,6 +361,8 @@ static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 			}
 
 			cpuClearInt( channel );
+			if (channel == DMAC_SIF1)
+				sif1UpdateStall();
 			QueuedDMA._u16 &= ~(1 << channel); //Clear any queued DMA requests for this channel
 		}
 		//else DevCon.Warning(L"32bit Attempted to change %s CHCR (Currently %x) with %x while DMA active, ignoring QWC = %x", ChcrName(mem), reg.chcr._u32, chcr._u32, reg.qwc);
