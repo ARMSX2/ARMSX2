@@ -68,7 +68,7 @@ class Ps2Picker internal constructor(
         askAllFiles {
             browse(title, Mode.SAVE, emptySet(), onCancel, other = { createFile(name) { if (it != null) onPick(it) else onCancel() } }) { picked ->
                 val dir = picked.doc ?: return@browse
-                val made = picked.file?.let { f -> uniqueIn(f, name).let { runCatching { it.createNewFile() }; uriFor(it) } }
+                val made = picked.file?.let { f -> namesIn(f, name).first { !it.exists() }.let { runCatching { it.createNewFile() }; uriFor(it) } }
                     ?: runCatching { dir.createFile(mime, name)?.uri }.getOrNull()
                 if (made != null) onPick(made) else onCancel()
             }
@@ -200,17 +200,14 @@ class Ps2Picker internal constructor(
         return out
     }
 
-    private fun uniqueIn(dir: File, name: String): File {
-        var f = File(dir, name)
-        if (!f.exists()) return f
-        val base = name.substringBeforeLast('.', name)
-        val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
-        var n = 2
-        while (f.exists()) f = File(dir, "$base ($n)$ext").also { n++ }
-        return f
-    }
-
     companion object {
+        /** The places in [dir] for a file called [name], in the order they are tried: its own name, then "name (2)" and on. */
+        internal fun namesIn(dir: File, name: String): Sequence<File> {
+            val base = name.substringBeforeLast('.', name)
+            val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+            return sequenceOf(File(dir, name)) + generateSequence(2) { it + 1 }.map { File(dir, "$base ($it)$ext") }
+        }
+
         private fun authority(context: Context) = context.packageName + ".ps2files"
 
         /** The path of a file this browser handed over, for what is better opened by path (a game); else null. */

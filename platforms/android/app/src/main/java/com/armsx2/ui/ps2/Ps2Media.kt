@@ -355,10 +355,52 @@ internal object Ps2Media {
         true
     }.getOrDefault(false)
 
-    /** Copies what [open] reads into [dir] as [name]; false when it could not be opened. */
+    /** The copy being made: hidden from the lists, and written over by the next import if the app ends before it is whole. */
+    private const val PART = ".import"
+
+    /**
+     * Copies what [open] reads into [dir] as [name], or as "name (2)" and on where another file has the name
+     * (an empty one is written over). What is already there under one of those names is not copied again: the
+     * file picked may be that very file. False when it could not be read or written, with nothing left of it.
+     * One at a time, as they share [PART].
+     */
+    @Synchronized
     internal fun addFile(dir: File, name: String, open: () -> InputStream?): Boolean {
-        open()?.use { input -> File(dir, name).outputStream().use { input.copyTo(it) } } ?: return false
-        return true
+        val target = Ps2Picker.namesIn(dir, name).first { it.length() == 0L || holds(it, open) }
+        if (target.length() > 0L) return true
+        val part = File(dir, PART)
+        try {
+            open()?.use { input -> part.outputStream().use { input.copyTo(it) } } ?: return false
+            return part.renameTo(target)
+        } finally {
+            part.delete()
+        }
+    }
+
+    /** Whether [file] holds exactly what [open] reads. */
+    private fun holds(file: File, open: () -> InputStream?): Boolean = open()?.use { a ->
+        file.inputStream().use { b ->
+            val fromA = ByteArray(64 * 1024)
+            val fromB = ByteArray(fromA.size)
+            var same: Boolean
+            do {
+                val n = fill(a, fromA)
+                // Past a short last read, both still hold the block before, which was the same.
+                same = n == fill(b, fromB) && fromA.contentEquals(fromB)
+            } while (same && n == fromA.size)
+            same
+        }
+    } ?: false
+
+    /** Reads [from] until [into] is full or [from] ends; the bytes read. */
+    private fun fill(from: InputStream, into: ByteArray): Int {
+        var n = 0
+        while (n < into.size) {
+            val got = from.read(into, n, into.size - n)
+            if (got < 0) break
+            n += got
+        }
+        return n
     }
 
     /**
