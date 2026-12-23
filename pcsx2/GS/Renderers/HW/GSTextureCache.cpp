@@ -6358,8 +6358,9 @@ bool GSTextureCache::Move(u32 SBP, u32 SBW, u32 SPSM, int sx, int sy, u32 DBP, u
 	if (cover_whole_target)
 		dst->m_rt_alpha_scale = src->m_rt_alpha_scale;
 
-	// Invalidate any sources that overlap with the target (since they're now stale).
-	InvalidateVideoMem(g_gs_renderer->m_mem.GetOffset(DBP, DBW, DPSM), GSVector4i(dx, dy, dx + w, dy + h), false);
+	// Invalidate any sources that overlap with the target (since they're now stale). The rectangle is in the target's
+	// pixels, and DBP can be an address inside it.
+	InvalidateVideoMem(g_gs_renderer->m_mem.GetOffset(dst->m_TEX0.TBP0, DBW, DPSM), GSVector4i(dx, dy, dx + w, dy + h), false);
 	// The move has already committed. A failed merge leaves the other target in the cache.
 	CombineAlignedInsideTargets(dst);
 	return true;

@@ -511,4 +511,26 @@ namespace
 		ExpectLoadedFirst(src, texture, 0x8);
 		ExpectAlpha(TargetAt(kDstBP, 1), 0x40, 0x80, true);
 	}
+
+	/// Moves the general road does.
+	class GSGeneralMove : public GSGPUMove
+	{
+	};
+
+	// The move names the address of the target's fourth row of pages, which the texture made from the target reaches into.
+	TEST_F(GSGeneralMove, ATextureMadeFromTheTargetIsMadeAgainAfterAMoveInsideIt)
+	{
+		GSConfig.UserHacks_TextureInsideRt = GSTextureInRtMode::InsideTargets;
+		DrawSprite(kSrcBP, 2, 128, 64);
+		DrawSprite(kDstBP, 2, 128, 256);
+		ASSERT_TRUE(SampleMakesTexture(kDstBP, 2));
+		ASSERT_FALSE(SampleMakesTexture(kDstBP, 2)) << "the texture is not kept, so this tests nothing";
+		GSTextureCache::Target* const dst = TargetAt(kDstBP, 2);
+		ASSERT_NE(dst, nullptr);
+		dst->m_drawn_since_read = GSVector4i::zero();
+
+		ASSERT_TRUE(g_texture_cache->Move(kSrcBP, 2, PSMCT32, 0, 0, kDstBP + 6 * GS_BLOCKS_PER_PAGE, 2, PSMCT32, 0, 0, 128, 32));
+		ASSERT_TRUE(dst->m_drawn_since_read.eq(GSVector4i(0, 96, 128, 128)));
+		EXPECT_TRUE(SampleMakesTexture(kDstBP, 2));
+	}
 } // namespace
