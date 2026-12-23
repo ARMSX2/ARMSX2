@@ -25,6 +25,7 @@ namespace
 	std::string s_system_directory;
 	std::vector<std::string> s_messages;
 	int s_shutdowns = 0;
+	retro_disk_control_ext_callback s_discs = {};
 
 	bool Environment(unsigned command, void* data)
 	{
@@ -40,6 +41,9 @@ namespace
 				return true;
 			case RETRO_ENVIRONMENT_SHUTDOWN:
 				s_shutdowns++;
+				return true;
+			case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+				s_discs = *static_cast<const retro_disk_control_ext_callback*>(data);
 				return true;
 			default:
 				return false;
@@ -148,3 +152,33 @@ TEST_F(LibretroCore, ACoreThatCannotStartLoadsNoGame)
 	m_unload_game();
 }
 #endif
+
+// The discs behind a removed one move down, and the one in the drive with them.
+TEST_F(LibretroCore, RemovingADiscKeepsTheOneInTheDrive)
+{
+	const std::string playlist = s_system_directory + "/game.m3u";
+	std::ofstream(playlist) << "a.iso\nb.iso\nc.iso\nd.iso\n";
+	const retro_game_info game = {playlist.c_str(), nullptr, 0, nullptr};
+	ASSERT_TRUE(m_load_game(&game));
+	ASSERT_EQ(s_discs.get_num_images(), 4u);
+
+	const auto disc = []() {
+		char path[512] = {};
+		s_discs.get_image_path(s_discs.get_image_index(), path, sizeof(path));
+		return std::filesystem::path(path).filename().string();
+	};
+	s_discs.set_eject_state(true);
+	ASSERT_TRUE(s_discs.set_image_index(2));
+	ASSERT_EQ(disc(), "c.iso");
+	EXPECT_TRUE(s_discs.replace_image_index(0, nullptr));
+	EXPECT_EQ(disc(), "c.iso");
+	EXPECT_TRUE(s_discs.replace_image_index(2, nullptr));
+	EXPECT_EQ(disc(), "c.iso");
+	EXPECT_TRUE(s_discs.replace_image_index(0, nullptr));
+	EXPECT_EQ(disc(), "c.iso");
+	// An index past the last disc is an empty drive.
+	EXPECT_TRUE(s_discs.replace_image_index(0, nullptr));
+	EXPECT_EQ(s_discs.get_num_images(), 0u);
+	EXPECT_EQ(s_discs.get_image_index(), 0u);
+	m_unload_game();
+}

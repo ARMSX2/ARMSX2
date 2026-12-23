@@ -937,10 +937,16 @@ static bool RETRO_CALLCONV DiskReplaceImageIndex(unsigned index, const struct re
 {
 	if (index >= s_disk_images.size())
 		return false;
-	if (!info || !info->path)
-		s_disk_images.erase(s_disk_images.begin() + index);
-	else
+	if (info && info->path)
+	{
 		s_disk_images[index] = info->path;
+		return true;
+	}
+
+	// The images behind the removed one move down, and the selected one with them.
+	s_disk_images.erase(s_disk_images.begin() + index);
+	if (index < s_disk_index)
+		s_disk_index--;
 	return true;
 }
 
