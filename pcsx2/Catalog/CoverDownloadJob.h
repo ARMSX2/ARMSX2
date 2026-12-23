@@ -99,7 +99,8 @@ namespace Catalog
 
 		explicit CoverRecord(std::string covers_dir);
 
-		/// Whose the existing cover `path` of the game `serial` is. A file that cannot be read is the player's.
+		/// Whose the existing cover `path` of the game `serial` is. A cover that is in the record and cannot be read
+		/// is the player's.
 		CoverOwner OwnerOf(const std::string& serial, const std::string& path) const;
 
 		/// Notes that the downloader wrote `bytes` to `path`, a file in the covers folder.
