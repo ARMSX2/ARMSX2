@@ -142,6 +142,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_point_safe_features_tests.cpp
 	gs_field_shift_detector_tests.cpp
 	gs_device_loss_tests.cpp
+	gs_renderer_swap_tests.cpp
 	gs_device_textures_tests.cpp
 	gs_channel_shuffle_cover_tests.cpp
 	gs_depth_shuffle_tests.cpp

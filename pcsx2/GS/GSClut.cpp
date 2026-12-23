@@ -70,8 +70,9 @@ GSClut::GSClut(GSLocalMemory* mem)
 
 GSClut::~GSClut()
 {
-	delete m_gpu_clut4;
-	delete m_gpu_clut8;
+	// The device can outlive the renderer and hold back draws that read the palettes: it keeps them until those have run.
+	if (g_gs_device)
+		ReleaseGPUTextures();
 
 	_aligned_free(m_clut);
 }

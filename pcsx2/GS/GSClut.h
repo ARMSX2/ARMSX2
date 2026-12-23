@@ -100,7 +100,7 @@ public:
 		}
 	}
 	void Reset();
-	/// Returns the GPU palette textures to the device, for a device that is about to be destroyed.
+	/// Returns the GPU palette textures to the device: the device or the renderer is about to be destroyed.
 	void ReleaseGPUTextures();
 	bool InvalidateRange(u32 start_block, u32 end_block, bool is_draw = false);
 	u8 IsInvalid();
