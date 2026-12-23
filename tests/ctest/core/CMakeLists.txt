@@ -175,6 +175,25 @@ if(USE_VULKAN)
 		)
 		target_include_directories(vk_frame_generation_tests PRIVATE ${vulkan_dir}/FrameGen)
 		target_link_libraries(vk_frame_generation_tests PRIVATE PCSX2_FLAGS PCSX2 common)
+
+		# The same with the interpolator itself, for the parts of it that need no real shaders. The test writes a
+		# Lossless.dll with empty ones and stands in for the translator of its D3D11 shaders (3rdparty/dxbc).
+		file(GLOB frame_generation_sources CONFIGURE_DEPENDS ${vulkan_dir}/FrameGen/*.cpp)
+		add_pcsx2_test(vk_frame_generation_passes_tests
+			StubHost.cpp
+			vk_frame_generation_passes_tests.cpp
+			${vulkan_dir}/GSLsfg.cpp
+			${frame_generation_sources}
+		)
+		target_compile_definitions(vk_frame_generation_passes_tests PRIVATE
+			ARMSX2_HAS_LSFG=1
+			ARMSX2_SOURCE_RESOURCES="${CMAKE_SOURCE_DIR}/bin/resources"
+		)
+		target_include_directories(vk_frame_generation_passes_tests PRIVATE
+			${vulkan_dir}/FrameGen
+			${CMAKE_SOURCE_DIR}/platforms/android/app/src/main/cpp/3rdparty/dxbc/armsx2
+		)
+		target_link_libraries(vk_frame_generation_passes_tests PRIVATE PCSX2_FLAGS PCSX2 common)
 	endif()
 endif()
 

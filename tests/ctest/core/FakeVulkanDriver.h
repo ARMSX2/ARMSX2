@@ -4,7 +4,7 @@
 // A Vulkan driver that draws nothing, for tests of GSDeviceVK. It replaces every entry point the device loads,
 // answers the capability queries from a FakeVulkan::Gpu, refuses a vkCreateDevice that asks for a feature the Gpu
 // does not have, as the specification requires, and keeps what each draw was recorded with. Memory is host memory
-// and every fence is signalled at once, unless a test has the GPU fall behind. A device opened on a window presents
+// and every submission is finished at once, unless a test has the GPU fall behind. A device opened on a window presents
 // to a swap chain. The Vulkan loader library has to be there, because VKLoader opens it, but no driver behind it is
 // called.
 
@@ -24,6 +24,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -50,6 +51,8 @@ namespace FakeVulkan
 		bool run_entry = false;
 		/// It times the GPU: each timestamp is a microsecond after the one before it.
 		bool timestamps = false;
+		/// The fewest images a swap chain of its window can have.
+		u32 min_images = 2;
 	};
 
 	struct CommandBuffer
@@ -141,6 +144,27 @@ namespace FakeVulkan
 		/// While this is off, a submission is unfinished until something waits for it or for a later one.
 		bool gpu_finishes = true;
 		std::vector<VkFence> unfinished; ///< the fences of those submissions, oldest first
+		std::set<VkFence> unsignalled; ///< fences nothing signals before the next submission or acquire that gets them
+		u32 timeouts = 0; ///< waits for such a fence
+		std::function<void()> on_submit; ///< called at each submission
+		/// What the next call of each answers, once.
+		VkResult next_begin = VK_SUCCESS;
+		VkResult next_end = VK_SUCCESS;
+		VkResult next_submit = VK_SUCCESS;
+
+		/// Semaphores that were signalled and not waited for, and how often one of them was signalled again.
+		std::set<VkSemaphore> signalled;
+		u32 signalled_twice = 0;
+
+		/// The descriptor sets each command buffer binds, and those of the last submission with each fence. A set may
+		/// not be written while a submission that binds it is unfinished.
+		std::unordered_map<VkCommandBuffer, std::set<VkDescriptorSet>> bound_sets;
+		std::unordered_map<VkFence, std::set<VkDescriptorSet>> submitted_sets;
+		u32 writes_in_use = 0;
+
+		/// How many sets each descriptor pool can still give, of how many. No set is given beyond that.
+		std::unordered_map<VkDescriptorPool, std::pair<u32, u32>> pools;
+		u32 pools_made = 0;
 
 		/// The window's surface and its swap chain.
 		VkSurfaceTransformFlagBitsKHR surface_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
@@ -148,6 +172,11 @@ namespace FakeVulkan
 		u32 swap_chains = 0; ///< how many were made
 		VkPresentModeKHR present_mode = VK_PRESENT_MODE_MAX_ENUM_KHR; ///< of the one made last
 		u32 acquires = 0;
+		std::set<u32> held_images; ///< acquired and not presented
+		/// The next image that is acquired with a fence stays busy: nothing signals that fence.
+		bool late_image = false;
+		std::set<VkFence> late_fences;
+		u32 late_fences_reused = 0; ///< acquires that got a fence an earlier one may still signal
 		std::vector<Present> presents;
 		VkResult present_result = VK_SUCCESS; ///< what every present answers
 		std::function<void()> on_present; ///< called at each present
@@ -275,6 +304,12 @@ namespace FakeVulkan
 	{
 		if (const auto it = std::find(state.unfinished.begin(), state.unfinished.end(), fence); it != state.unfinished.end())
 			state.unfinished.erase(state.unfinished.begin(), it + 1);
+	}
+
+	inline bool IsInUse(VkDescriptorSet set)
+	{
+		return std::any_of(state.unfinished.begin(), state.unfinished.end(),
+			[set](VkFence fence) { return state.submitted_sets[fence].contains(set); });
 	}
 
 	/// Answers a Vulkan call that lists `items`: their number, and the items where there is room for them.
@@ -491,6 +526,23 @@ namespace FakeVulkan
 					state.layout_bindings[*out] = ci->bindingCount;
 					return VK_SUCCESS;
 				}),
+			ENTRY(vkCreateDescriptorPool,
+				[](VkDevice, const VkDescriptorPoolCreateInfo* ci, const VkAllocationCallbacks*, VkDescriptorPool* out) {
+					*out = NewHandle<VkDescriptorPool>();
+					state.pools[*out] = {ci->maxSets, ci->maxSets};
+					state.pools_made++;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkResetDescriptorPool,
+				[](VkDevice, VkDescriptorPool pool, VkDescriptorPoolResetFlags) {
+					state.pools.at(pool).first = state.pools.at(pool).second;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkFreeDescriptorSets,
+				[](VkDevice, VkDescriptorPool pool, u32 count, const VkDescriptorSet*) {
+					state.pools.at(pool).first += count;
+					return VK_SUCCESS;
+				}),
 			ENTRY(vkAllocateDescriptorSets,
 				[](VkDevice, const VkDescriptorSetAllocateInfo* ai, VkDescriptorSet* out) {
 					if (state.refused_layout_bindings == state.layout_bindings.at(ai->pSetLayouts[0]))
@@ -498,6 +550,10 @@ namespace FakeVulkan
 						state.refusals++;
 						return VK_ERROR_OUT_OF_HOST_MEMORY;
 					}
+					u32& room = state.pools.at(ai->descriptorPool).first;
+					if (room < ai->descriptorSetCount)
+						return VK_ERROR_OUT_OF_POOL_MEMORY;
+					room -= ai->descriptorSetCount;
 					for (u32 i = 0; i < ai->descriptorSetCount; i++)
 						out[i] = NewHandle<VkDescriptorSet>();
 					return VK_SUCCESS;
@@ -506,6 +562,7 @@ namespace FakeVulkan
 				[](VkDevice, u32 count, const VkWriteDescriptorSet* writes, u32, const VkCopyDescriptorSet*) {
 					for (u32 i = 0; i < count; i++)
 					{
+						state.writes_in_use += IsInUse(writes[i].dstSet);
 						if (writes[i].dstBinding == 0 && writes[i].pImageInfo)
 							state.set_textures[writes[i].dstSet] = *writes[i].pImageInfo;
 					}
@@ -519,8 +576,10 @@ namespace FakeVulkan
 			ENTRY(vkBeginCommandBuffer,
 				[](VkCommandBuffer cmd, const VkCommandBufferBeginInfo*) {
 					state.command_buffers[cmd] = {};
-					return VK_SUCCESS;
+					state.bound_sets[cmd].clear();
+					return std::exchange(state.next_begin, VK_SUCCESS);
 				}),
+			ENTRY(vkEndCommandBuffer, [](VkCommandBuffer) { return std::exchange(state.next_end, VK_SUCCESS); }),
 			ENTRY(vkCmdSetViewport,
 				[](VkCommandBuffer cmd, u32, u32, const VkViewport* viewport) {
 					state.command_buffers[cmd].viewport = *viewport;
@@ -545,6 +604,7 @@ namespace FakeVulkan
 					u32, const u32*) {
 					CommandBuffer& cb = state.command_buffers[cmd];
 					cb.set = sets[count - 1];
+					state.bound_sets[cmd].insert(sets, sets + count);
 					if (const auto it = state.set_textures.find(cb.set); it != state.set_textures.end())
 						cb.texture = it->second;
 				}),
@@ -586,21 +646,59 @@ namespace FakeVulkan
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkQueueSubmit,
-				[](VkQueue, u32, const VkSubmitInfo*, VkFence fence) {
+				[](VkQueue, u32 count, const VkSubmitInfo* infos, VkFence fence) {
 					state.submits++;
-					if (!state.gpu_finishes && fence != VK_NULL_HANDLE)
-						state.unfinished.push_back(fence);
+					if (const VkResult result = std::exchange(state.next_submit, VK_SUCCESS); result != VK_SUCCESS)
+						return result;
+					std::set<VkDescriptorSet> sets;
+					for (const VkSubmitInfo& info : std::span(infos, count))
+					{
+						for (const VkSemaphore semaphore : std::span(info.pWaitSemaphores, info.waitSemaphoreCount))
+							state.signalled.erase(semaphore);
+						for (const VkSemaphore semaphore : std::span(info.pSignalSemaphores, info.signalSemaphoreCount))
+							state.signalled_twice += !state.signalled.insert(semaphore).second;
+						for (const VkCommandBuffer cmd : std::span(info.pCommandBuffers, info.commandBufferCount))
+							sets.insert(state.bound_sets[cmd].begin(), state.bound_sets[cmd].end());
+					}
+					if (fence != VK_NULL_HANDLE)
+					{
+						state.unsignalled.erase(fence);
+						state.submitted_sets[fence] = std::move(sets);
+						if (!state.gpu_finishes)
+							state.unfinished.push_back(fence);
+					}
+					if (state.on_submit)
+						state.on_submit();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCreateFence,
+				[](VkDevice, const VkFenceCreateInfo* ci, const VkAllocationCallbacks*, VkFence* out) {
+					*out = NewHandle<VkFence>();
+					if (!(ci->flags & VK_FENCE_CREATE_SIGNALED_BIT))
+						state.unsignalled.insert(*out);
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkResetFences,
+				[](VkDevice, u32 count, const VkFence* fences) {
+					state.unsignalled.insert(fences, fences + count);
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkGetFenceStatus,
 				[](VkDevice, VkFence fence) {
 					const auto it = std::find(state.unfinished.begin(), state.unfinished.end(), fence);
-					return it == state.unfinished.end() ? VK_SUCCESS : VK_NOT_READY;
+					return it == state.unfinished.end() && !state.unsignalled.contains(fence) ? VK_SUCCESS : VK_NOT_READY;
 				}),
 			ENTRY(vkWaitForFences,
 				[](VkDevice, u32 count, const VkFence* fences, VkBool32, u64) {
 					for (u32 i = 0; i < count; i++)
+					{
+						if (state.unsignalled.contains(fences[i]))
+						{
+							state.timeouts++;
+							return VK_TIMEOUT;
+						}
 						FinishSubmission(fences[i]);
+					}
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkDeviceWaitIdle,
@@ -627,7 +725,7 @@ namespace FakeVulkan
 			ENTRY(vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
 				[](VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabilitiesKHR* caps) {
 					*caps = {};
-					caps->minImageCount = 2;
+					caps->minImageCount = state.gpu.min_images;
 					caps->currentExtent = {640, 480};
 					caps->minImageExtent = {1, 1};
 					caps->maxImageExtent = {16384, 16384};
@@ -646,6 +744,7 @@ namespace FakeVulkan
 					state.swap_chain_images.resize(ci->minImageCount);
 					for (VkImage& image : state.swap_chain_images)
 						image = NewHandle<VkImage>();
+					state.held_images.clear();
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkGetSwapchainImagesKHR,
@@ -653,13 +752,31 @@ namespace FakeVulkan
 					return GiveList(state.swap_chain_images, count, images);
 				}),
 			ENTRY(vkAcquireNextImageKHR,
-				[](VkDevice, VkSwapchainKHR, u64, VkSemaphore, VkFence, u32* image) {
-					*image = state.acquires++ % static_cast<u32>(state.swap_chain_images.size());
+				[](VkDevice, VkSwapchainKHR, u64, VkSemaphore semaphore, VkFence fence, u32* image) {
+					const u32 images = static_cast<u32>(state.swap_chain_images.size());
+					if (state.held_images.size() == images)
+						return VK_TIMEOUT;
+					*image = state.acquires++ % images;
+					while (!state.held_images.insert(*image).second)
+						*image = (*image + 1) % images;
+					if (semaphore != VK_NULL_HANDLE)
+						state.signalled_twice += !state.signalled.insert(semaphore).second;
+					if (fence != VK_NULL_HANDLE)
+					{
+						state.late_fences_reused += state.late_fences.contains(fence);
+						if (std::exchange(state.late_image, false))
+							state.late_fences.insert(fence);
+						else
+							state.unsignalled.erase(fence);
+					}
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkQueuePresentKHR,
 				[](VkQueue, const VkPresentInfoKHR* info) {
 					Present present = {info->pImageIndices[0], std::nullopt};
+					state.held_images.erase(present.image);
+					for (const VkSemaphore semaphore : std::span(info->pWaitSemaphores, info->waitSemaphoreCount))
+						state.signalled.erase(semaphore);
 					if (const auto* times = static_cast<const VkPresentTimesInfoGOOGLE*>(info->pNext))
 						present.time = times->pTimes[0];
 					state.presents.push_back(present);
