@@ -4866,7 +4866,8 @@ open class MainActivityRuntime : ComponentActivity() {
 
     private fun stepResolution(dir: Int) {
         val now = InGameOverlay.stepResolution(dir)
-        android.widget.Toast.makeText(this, "Resolution ${now.toString().removeSuffix(".0")}x", android.widget.Toast.LENGTH_SHORT).show()
+        val label = com.armsx2.i18n.I18n.get("hotkeys.resolution").format(now.toString().removeSuffix(".0") + "x")
+        android.widget.Toast.makeText(this, label, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** Cycle the panel through the refresh rates it supports AT THE CURRENT RESOLUTION, so the
@@ -6239,7 +6240,7 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.TEXTURE_DUMP -> {
                 val on = runCatching { NativeApp.toggleTextureDumping() }.getOrDefault(false)
                 android.widget.Toast.makeText(this,
-                    if (on) "Texture dumping ON" else "Texture dumping OFF",
+                    com.armsx2.i18n.I18n.get(if (on) "hotkeys.textureDumping.on" else "hotkeys.textureDumping.off"),
                     android.widget.Toast.LENGTH_SHORT).show()
             }
             ControllerMappings.SysHotkey.FAST_FORWARD -> startFastForwardHold(deviceId, customKey)
