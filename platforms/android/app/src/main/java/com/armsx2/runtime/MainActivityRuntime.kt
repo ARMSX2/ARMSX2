@@ -4405,152 +4405,12 @@ open class MainActivityRuntime : ComponentActivity() {
             val matched = ControllerMappings.matchHotkey(kc, matchKeys)
             if (!down && matched != null && padHeldKey(event) in padHeldKeys)
                 dispatchGameplayKey(event)
-            when (matched) {
-                // Pressure modifier is a hold, handled (and consumed) earlier in
-                // dispatchKeyEvent; it never reaches this one-shot action switch.
-                ControllerMappings.SysHotkey.PRESSURE_MOD -> {}
-                ControllerMappings.SysHotkey.MENU -> {
-                    if (down) InGameOverlay.toggle()
-                    return true
+            // Two buttons bound to the pressure modifier stay the game's own; one button was taken above.
+            if (matched != null && matched != ControllerMappings.SysHotkey.PRESSURE_MOD) {
+                com.armsx2.input.hotkeyKeyEvent(matched, down, event.repeatCount, aim = { gyroActive.value = it }) {
+                    runEdgeHotkey(matched, event.deviceId)
                 }
-                ControllerMappings.SysHotkey.SCREENSHOT -> {
-                    if (down) com.armsx2.Screenshots.capture(applicationContext)
-                    return true
-                }
-                // Once per press: a key repeat of a held combo must not start another save or load.
-                ControllerMappings.SysHotkey.SAVE_STATE -> {
-                    if (down && event.repeatCount == 0) quickState(currentSaveSlot.value, saving = true)
-                    return true
-                }
-                ControllerMappings.SysHotkey.LOAD_STATE -> {
-                    if (down && event.repeatCount == 0) quickState(currentSaveSlot.value, saving = false)
-                    return true
-                }
-                ControllerMappings.SysHotkey.CYCLE_SLOT -> {
-                    if (down) cycleSaveSlot()
-                    return true
-                }
-                ControllerMappings.SysHotkey.PREV_SLOT -> {
-                    if (down) cycleSaveSlot(-1)
-                    return true
-                }
-                // The twenty per-slot save/load hotkeys share one branch — the slot and the
-                // direction both come out of the enum name, so adding slots later needs nothing
-                // here.
-                in slotHotkeys -> {
-                    if (down && event.repeatCount == 0) matched?.let { fireSlotHotkey(it) }
-                    return true
-                }
-                ControllerMappings.SysHotkey.TEXTURE_DUMP -> {
-                    if (down) {
-                        val on = runCatching { NativeApp.toggleTextureDumping() }.getOrDefault(false)
-                        android.widget.Toast.makeText(
-                            this,
-                            if (on) "Texture dumping ON" else "Texture dumping OFF",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                    return true
-                }
-                ControllerMappings.SysHotkey.TOGGLE_OSD -> {
-                    if (down && event.repeatCount == 0) hotkeyToast(InGameOverlay.cycleOsd())
-                    return true
-                }
-                ControllerMappings.SysHotkey.GYRO_TOGGLE -> {
-                    if (down && event.repeatCount == 0) toggleGyro()
-                    return true
-                }
-                ControllerMappings.SysHotkey.PRESSURE_MOD_TOGGLE -> {
-                    if (down && event.repeatCount == 0) togglePressureModifier()
-                    return true
-                }
-                ControllerMappings.SysHotkey.GYRO_RECENTER -> {
-                    if (down && event.repeatCount == 0) recenterGyro()
-                    return true
-                }
-                ControllerMappings.SysHotkey.TOGGLE_KEYBOARD -> {
-                    if (down && event.repeatCount == 0) toggleSoftKeyboard()
-                    return true
-                }
-                ControllerMappings.SysHotkey.DISPLAY_REFRESH -> {
-                    if (down && event.repeatCount == 0) cycleDisplayRefresh()
-                    return true
-                }
-                ControllerMappings.SysHotkey.SECOND_SCREEN -> {
-                    if (down && event.repeatCount == 0) toggleSecondScreen()
-                    return true
-                }
-                ControllerMappings.SysHotkey.GYRO_HOLD -> {
-                    // "Only while aiming": gyro is live only while the button is held.
-                    // Same shape as the FAST_FORWARD hold — act on both edges, ignore
-                    // auto-repeat. No toast: it would fire on every aim.
-                    if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
-                        if (event.repeatCount == 0) gyroActive.value = down
-                    }
-                    return true
-                }
-                ControllerMappings.SysHotkey.FAST_FORWARD -> {
-                    // Hold to fast-forward (Turbo), release to return to the user's
-                    // current limiter mode (Nominal if frame-limit is on, else Unlimited)
-                    // — not blindly Nominal, which would re-enable a disabled limiter.
-                    // Release was handled above using the binding active at press time.
-                    if (down && event.repeatCount == 0) startFastForwardHold(event.deviceId)
-                    return true
-                }
-                ControllerMappings.SysHotkey.FAST_FORWARD_TOGGLE -> {
-                    // Press once to lock fast-forward (Turbo) on, press again to return
-                    // to the user's current limiter mode. Shared with the on-screen
-                    // fast-forward touch button (FastForwardWidget).
-                    if (down && event.repeatCount == 0) toggleFastForward()
-                    return true
-                }
-                ControllerMappings.SysHotkey.SLOW_DOWN -> {
-                    if (down && event.repeatCount == 0) toggleSlowDown()
-                    return true
-                }
-                ControllerMappings.SysHotkey.RES_UP -> {
-                    if (down) stepResolution(1)
-                    return true
-                }
-                ControllerMappings.SysHotkey.RES_DOWN -> {
-                    if (down) stepResolution(-1)
-                    return true
-                }
-                ControllerMappings.SysHotkey.ACHIEVEMENTS -> {
-                    if (down) com.armsx2.ui.emulation.EmulationMenuInputController.openAchievements()
-                    return true
-                }
-                ControllerMappings.SysHotkey.CLOSE_GAME -> {
-                    if (down && event.repeatCount == 0) confirmCloseGame(quit = false)
-                    return true
-                }
-                ControllerMappings.SysHotkey.QUIT_APP -> {
-                    if (down && event.repeatCount == 0) confirmCloseGame(quit = true)
-                    return true
-                }
-                ControllerMappings.SysHotkey.CLOSE_GAME_NOW -> {
-                    if (down && event.repeatCount == 0) closeGameNow(quit = false)
-                    return true
-                }
-                ControllerMappings.SysHotkey.QUIT_APP_NOW -> {
-                    if (down && event.repeatCount == 0) closeGameNow(quit = true)
-                    return true
-                }
-                ControllerMappings.SysHotkey.SAVE_AND_EXIT -> {
-                    // Write an autosave state, THEN close the game — the frontend "exit"
-                    // case (Cocoon/ES-DE) that returns to the launcher without losing
-                    // progress. closeGame() applies the exit-to-launcher opt-in.
-                    if (down) closeGame(saveAutosave = true)
-                    return true
-                }
-                ControllerMappings.SysHotkey.RESET_GAME -> {
-                    if (down) restart()
-                    return true
-                }
-                null -> {}
-                // The per-slot hotkeys are all handled by the `in slotHotkeys` branch above;
-                // the compiler cannot prove that covers them, so this closes the when.
-                else -> {}
+                return true
             }
         }
         // Gameplay buttons take the shortest path after every higher-priority
@@ -4921,7 +4781,7 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
-    /** Every per-slot save/load hotkey, for the dispatch branch above. */
+    /** Every per-slot save/load hotkey. */
     private val slotHotkeys: Set<ControllerMappings.SysHotkey> by lazy {
         ControllerMappings.SysHotkey.values()
             .filter { ControllerMappings.slotForHotkey(it) >= 0 }
@@ -4944,25 +4804,9 @@ open class MainActivityRuntime : ComponentActivity() {
         android.widget.Toast.makeText(this, label, android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    /** Step the internal resolution multiplier up/down (1x..5x), apply live, and
-     *  persist to the running game's tier — per-game when it has a serial — so it
-     *  survives a reboot without bleeding into other titles. */
     private fun stepResolution(dir: Int) {
-        val next = (upscale.value.toInt() + dir).coerceIn(1, 8)
-        val nf = next.toFloat()
-        upscale.value = nf
-        runCatching { NativeApp.renderUpscalemultiplier(nf) }
-        runCatching {
-            val serial = currentGame.value?.serial?.takeIf { it.isNotBlank() }
-            val resolved = com.armsx2.config.ConfigStore.resolveForGame(serial)
-            com.armsx2.config.ConfigStore.save(
-                if (serial != null) com.armsx2.config.SettingsScope.Game
-                else com.armsx2.config.SettingsScope.Global,
-                serial,
-                resolved.copy(output = resolved.output.copy(upscaleFloat = nf)),
-            )
-        }
-        android.widget.Toast.makeText(this, "Resolution ${next}x", android.widget.Toast.LENGTH_SHORT).show()
+        val now = InGameOverlay.stepResolution(dir)
+        android.widget.Toast.makeText(this, "Resolution ${now}x", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** Cycle the panel through the refresh rates it supports AT THE CURRENT RESOLUTION, so the
@@ -6341,6 +6185,7 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
+    /** What a hotkey does when its button, trigger or stick direction is pressed. */
     private fun runEdgeHotkey(h: ControllerMappings.SysHotkey, deviceId: Int, customKey: Int? = null) {
         when (h) {
             ControllerMappings.SysHotkey.MENU -> InGameOverlay.toggle()
@@ -6358,9 +6203,8 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.FAST_FORWARD_TOGGLE -> toggleFastForward()
             ControllerMappings.SysHotkey.GYRO_TOGGLE -> toggleGyro()
             ControllerMappings.SysHotkey.PRESSURE_MOD_TOGGLE -> togglePressureModifier()
-            // GYRO_HOLD needs key up/down edges, which this edge-triggered path (stick
-            // directions / combos) doesn't provide — behave as a toggle here rather than
-            // latching gyro on with no release.
+            // From a stick direction only: a button or trigger has the hold follow it down and up
+            // (hotkeyKeyEvent, sendTrigger). A stick direction gives no release here, so it toggles.
             ControllerMappings.SysHotkey.GYRO_HOLD -> toggleGyro()
             ControllerMappings.SysHotkey.GYRO_RECENTER -> recenterGyro()
             ControllerMappings.SysHotkey.RES_UP -> stepResolution(1)

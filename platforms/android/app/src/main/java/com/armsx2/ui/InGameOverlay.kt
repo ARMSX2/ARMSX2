@@ -196,6 +196,25 @@ object InGameOverlay {
         save(scopeOf(serial), serial, stored, change(stored))
     }
 
+    /** Step the internal resolution multiplier up/down (1x..8x), apply it live, and persist it to the
+     *  running game's tier, per-game when it has a serial. Returns the multiplier in force. */
+    fun stepResolution(dir: Int): Int {
+        val next = (MainActivityRuntime.upscale.value.toInt() + dir).coerceIn(1, 8)
+        val nf = next.toFloat()
+        MainActivityRuntime.upscale.value = nf
+        runCatching { NativeApp.renderUpscalemultiplier(nf) }
+        runCatching {
+            val serial = MainActivityRuntime.currentGame.value?.serial?.takeIf { it.isNotBlank() }
+            val resolved = ConfigStore.resolveForGame(serial)
+            ConfigStore.save(
+                if (serial != null) SettingsScope.Game else SettingsScope.Global,
+                serial,
+                resolved.copy(output = resolved.output.copy(upscaleFloat = nf)),
+            )
+        }
+        return next
+    }
+
     /** Points the menu's settings at the game that runs: when it opens, and when Swap Disc's game
      *  starts, since the menu can still be up over it. */
     internal fun loadRunningGame() {
