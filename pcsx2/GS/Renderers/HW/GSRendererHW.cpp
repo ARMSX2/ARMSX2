@@ -5883,7 +5883,8 @@ void GSRendererHW::Draw()
 				{
 					GSTextureCache::TempZAddress z_address_info = g_texture_cache->GetTemporaryZInfo();
 
-					// Made again where the draw reaches past what the buffer stands in for: its depth would be missing there.
+					// Made again where the draw's rectangle reaches past what the buffer stands in for: its depth would be missing there.
+					// The rectangle is cut to the frame's width, so what a draw covers beyond its frame does not count.
 					if (ds->m_TEX0.TBP0 != z_address_info.ZBP || z_address_info.offset != page_offset || z_address_info.rt_offset != rt_page_offset ||
 						!z_address_info.area.rcontains(ds_draw_rect))
 					{
