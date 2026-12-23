@@ -204,6 +204,8 @@ public class AndroidClasses {
 		while (!work.isEmpty()) {
 			String n = work.pop();
 			if (have.contains(n) || done.containsKey(n) || !source.containsKey(n)) continue;
+			// Android's jar also has copies of libraries (org.json, SAX) that are here for real.
+			if (!n.startsWith("android/") && !n.startsWith("com/android/") && !n.startsWith("org/webrtc/")) continue;
 			ClassModel cm = CFK.parse(source.get(n));
 			int f = cm.flags().flagsMask();
 			cm.superclass().ifPresent(x -> work.push(x.asInternalName()));

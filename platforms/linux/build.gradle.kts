@@ -183,7 +183,8 @@ val collectJars by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("ui-lib"))
     // The class path is in name order, and a few classes here replace a library's.
     from(tasks.jar) { rename { "0-ui.jar" } }
-    from(stubs, configurations.runtimeClasspath)
+    // JetBrains publishes some of Google's libraries under the same file names.
+    from(listOf(stubs, configurations.runtimeClasspath)) { eachFile { if (Regex("/org\\.jetbrains\\.(androidx|compose)\\.") in file.path) name = "jetbrains-$name" } }
 }
 
 // ---- Tests: the whole app with a stand-in for the core and the program around it ----
@@ -201,7 +202,10 @@ tasks.test {
     forkEvery = 1 // The app is one of a kind in a process, as on a device.
     maxHeapSize = "512m"
     jvmArgs("--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true")
-    classpath = files(fakeNatives) + classpath + stubs
+    // The program's class path, in its order, behind the test's own classes.
+    dependsOn(collectJars)
+    val lib = layout.buildDirectory.dir("ui-lib").get().asFile
+    classpath = files(fakeNatives) + sourceSets.test.get().output + files(provider { lib.listFiles()!!.sortedBy { it.name } }) + classpath
     systemProperty("test.pictures", layout.buildDirectory.dir("test-pictures").get().asFile.path)
     systemProperty("test.app", app.path)
     dependsOn(collectFonts)
