@@ -11,6 +11,7 @@
 #include <cmath>
 #include <numbers>
 #include <string>
+#include <utility>
 
 namespace GamePanels
 {
@@ -271,6 +272,7 @@ namespace GamePanels
 		void ReadMap(const Memory& m, Frame& f, float z)
 		{
 			u32 here = m.Read<u16>(ROOM);
+			const s32 last_scene = std::exchange(f[Scene], 0);
 			f[Room] = f[Destination] = -1;
 			// These are earlier rooms at another time.
 			if ((here >= 0x111 && here <= 0x113) || (here >= 0x118 && here <= 0x11b))
@@ -287,10 +289,13 @@ namespace GamePanels
 			                           Flag(m, 40) ? std::array{2, 4} :
 			                           Flag(m, 29) ? std::array{1, 1} :
 			                                         std::array{0, -1};
+			// The two halves of a hall are on one map each, and past the middle the first one stays for another metre.
+			constexpr float middle = 2000, metre = 1000;
+			const s32 other_half = z >= middle + (last_scene == 6 ? metre : last_scene == 7 ? -metre : 0) ? 6 : 7;
 			for (s32 number = first; number <= last; number++)
 			{
 				const Area& area = AREAS[number - 1];
-				if (here == 0x306 && number == (z >= 2000.0f ? 6 : 7)) // a hall whose two halves are on one map each
+				if (here == 0x306 && number == other_half)
 					continue;
 				const auto room = std::ranges::find(area.rooms, here);
 				if (room == area.rooms.end())
@@ -958,5 +963,6 @@ namespace GamePanels
 		.memory = RESIDENT_EVIL_4_TEXTURES,
 		.disc = PublishMap,
 		.switches = ResidentEvil4Switches,
+		.side_by_side = true,
 	};
 } // namespace GamePanels

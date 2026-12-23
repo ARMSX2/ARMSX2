@@ -158,7 +158,7 @@ void GamePanelHost::Update()
 	if (VMManager::GetState() != VMState::Running || !VMManager::Internal::HasBootedELF() || !eeMem)
 		return;
 
-	Frame frame = Sample(s_game, eeMem->Main, Achievements::IsHardcoreModeActive());
+	Frame frame = Sample(s_game, eeMem->Main, Achievements::IsHardcoreModeActive(), s_scene.load());
 	frame[Generation] = static_cast<s32>(s_generation.load());
 	// The app holds the lock only to copy a frame. If it does so right now, the next call has another chance.
 	if (std::unique_lock lock(s_frame_mutex, std::try_to_lock); lock.owns_lock())

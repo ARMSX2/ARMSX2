@@ -227,6 +227,40 @@ namespace
 	constexpr s32 TOWN = 1 << 24, DUNGEON = 2 << 24, WORLD = 3 << 24;
 } // namespace
 
+TEST(DragonQuest8, TheWorldsMapChangesOnlyWellPastTheBorder)
+{
+	// The corner between b and c, 5 and 6 is at (22000, -26000), and the one before it at (6000, -26000).
+	GuestMemory mem = Walking();
+	mem.Put<s32>(0x3d296c, PLAINS);
+	mem.Put<s16>(PARTY + 480 + 48 + 11 * 4, 343);
+	const auto at = [&mem](float x, float z, s32 last) {
+		PutPlace(mem, HERO + 384, x, 0, z);
+		const Frame f = Sample(GAME, mem.Bytes(), false, last);
+		EXPECT_EQ(f[Valid], 1);
+		return f[Scene];
+	};
+	constexpr s32 west = WORLD | 1 << 4 | 4, east = WORLD | 1 << 4 | 5, north = WORLD | 5, south = WORLD | 2 << 4 | 5;
+	constexpr float border = 14000, across = -18000;
+	EXPECT_EQ(at(border - 1, -26000, 0), west);
+	EXPECT_EQ(at(border + 1, -26000, 0), east);
+	EXPECT_EQ(at(border + 400, -26000, west), west);
+	EXPECT_EQ(at(border + 600, -26000, west), east);
+	EXPECT_EQ(at(border - 400, -26000, east), east);
+	EXPECT_EQ(at(border - 600, -26000, east), west);
+	EXPECT_EQ(at(22000, across + 400, east), east);
+	EXPECT_EQ(at(22000, across + 600, east), south);
+	EXPECT_EQ(at(22000, -34000 + 400, north), north);
+	EXPECT_EQ(at(22000, -34000 + 600, north), east);
+
+	// It is the last one only when it is a part of the world, and one to the side does not hold the other direction.
+	EXPECT_EQ(at(border + 400, -26000, 0), east);
+	EXPECT_EQ(at(border + 400, -26000, TOWN | 1 << 4 | 4), east);
+	EXPECT_EQ(at(border + 400, across + 600, west), WORLD | 2 << 4 | 4);
+	EXPECT_EQ(at(-58000, -42000, WORLD | 15 << 4 | 15), WORLD);
+	mem.Put<s32>(0x3d296c, INN);
+	EXPECT_EQ(at(border + 400, -26000, west), at(border + 400, -26000, 0)) << "a town is not beside the world";
+}
+
 TEST(DragonQuest8, ReadsThePartyWhereItWalks)
 {
 	const GuestMemory good = Walking();

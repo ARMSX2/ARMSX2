@@ -225,7 +225,7 @@ internal class DragonQuestGauges : GameGauges() {
         canvas.drawColor(PARCHMENT)
         val floors = pictures.numbers("floors")
         when {
-            pictures.hasStreets -> world(v, x + w / 2, y + h / 2, w / Floor.WIDTH)
+            pictures.hasStreets -> world(v, x + w / 2, y + h / 2, w / Floor.WIDTH * WORLD_SCALE)
             floors != null -> floor(v, floors, x, y, w, h)
         }
         canvas.restore()
@@ -332,6 +332,9 @@ internal class DragonQuestGauges : GameGauges() {
         /** The world's edges and one of its squares, in the game's unit. */
         private const val WORLD_WEST = -58000f
         private const val WORLD_NORTH = -42000f
+
+        /** Large enough that the four squares fill the window when he is a little closer to another corner than to theirs. */
+        private const val WORLD_SCALE = 16f / 15
         private const val SQUARE = 16000f
 
         /** How much of the picture of a town is left out on each side, in its pixels. */

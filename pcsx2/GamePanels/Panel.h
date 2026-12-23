@@ -104,6 +104,9 @@ namespace GamePanels
 		const Icons* icons = nullptr;
 		/// The words as they are now, or none while one of them is not as it should be.
 		std::vector<Switch> (*switches)(const Memory& m) = nullptr;
+		/// The scenes lie side by side in the game's world. Then the frame starts out with the scene of the last one, for the
+		/// reader to stay in it close to a border.
+		bool side_by_side = false;
 	};
 
 	// Each is in the file of its game.

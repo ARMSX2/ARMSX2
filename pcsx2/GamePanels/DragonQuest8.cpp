@@ -15,6 +15,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace GamePanels
 {
@@ -310,6 +311,8 @@ namespace GamePanels
 
 		// The map of the world is in squares of this many of the game's units, six rows of seven.
 		constexpr float SQUARE = 16000, WEST = -58000, NORTH_EDGE = -42000;
+		// This far past the middle between two corners the map changes to the next one, in squares.
+		constexpr float MARGIN = 1.0f / 32;
 		constexpr s32 COLUMNS = 7, ROWS = 6;
 
 		bool Contains(const Memory& m, u32 list, s32 area)
@@ -355,8 +358,8 @@ namespace GamePanels
 			return false;
 		}
 
-		/// The map that the game would show here, as Scene has it.
-		s32 MapOf(const Memory& m, s32 area, u32 entry, const std::string& name, float x, float z)
+		/// The map that the game would show here, as Scene has it. `last` is the scene before this one.
+		s32 MapOf(const Memory& m, s32 area, u32 entry, const std::string& name, float x, float z, s32 last)
 		{
 			// Here the game picks the picture by the kind of ground he stands on, or by an event, which the panel does not know.
 			constexpr std::string_view undecided[] = {"d06", "t02i05", "t04i05", "x03i03", "x05", "x05i02"};
@@ -382,7 +385,11 @@ namespace GamePanels
 			constexpr s16 world_map = 343;
 			if (m.Read<u8>(entry + 23) != field || m.Read<u8>(0x45c010) || m.Read<s16>(0x45c288) || !HasItem(m, world_map))
 				return 0;
-			const long column = std::lround((x - WEST) / SQUARE), row = std::lround((z - NORTH_EDGE) / SQUARE);
+			const bool from_world = last >> KIND_SHIFT == static_cast<s32>(MapKind::World);
+			const auto corner = [from_world](float at, s32 last_corner) {
+				return from_world && std::abs(at - last_corner) < 0.5f + MARGIN ? last_corner : std::lround(at);
+			};
+			const long column = corner((x - WEST) / SQUARE, last & 15), row = corner((z - NORTH_EDGE) / SQUARE, last >> 4 & 15);
 			if (column < 0 || column > COLUMNS || row < 0 || row > ROWS)
 				return 0;
 			return static_cast<s32>(MapKind::World) << KIND_SHIFT | static_cast<s32>(row << 4 | column);
@@ -413,6 +420,7 @@ namespace GamePanels
 		/// Where he is and when. What cannot be read of it is left out, and the party shows without.
 		void ReadPlace(const Memory& m, bool fighting, Frame& f)
 		{
+			const s32 last_scene = std::exchange(f[Scene], 0);
 			const float hour = m.Read<float>(0x3f8570);
 			f[Night] = hour < 6 || hour >= 18;
 			// Some areas are loaded within another one. So is the stage of a fight, which is none of the places of the maps.
@@ -433,7 +441,7 @@ namespace GamePanels
 				return;
 
 			const std::string name = TextAt(m, m.Read(entry), 8);
-			f[Scene] = MapOf(m, area, entry, name, x, z);
+			f[Scene] = MapOf(m, area, entry, name, x, z, last_scene);
 			if (fighting)
 				return;
 			f[Room] = Pack(name);
@@ -924,5 +932,6 @@ namespace GamePanels
 		.memory = {},
 		.disc = PublishMap,
 		.switches = DragonQuest8Switches,
+		.side_by_side = true,
 	};
 } // namespace GamePanels

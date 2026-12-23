@@ -313,8 +313,9 @@ namespace GamePanels
 	Game Identify(std::string_view serial, u32 crc);
 
 	/// Reads one frame from main memory. Valid is 0 while the game has no player to show. In hardcore mode the whole
-	/// frame stays empty, as if the game had no panel.
-	Frame Sample(Game game, std::span<const u8> memory, bool hardcore);
+	/// frame stays empty, as if the game had no panel. Where the scenes of a game lie side by side, a player close to the
+	/// border stays in the last one, so that its pictures are not loaded again at every step over it.
+	Frame Sample(Game game, std::span<const u8> memory, bool hardcore, s32 last_scene = 0);
 
 	/// The items of a game's own display that the panel can draw in their place. A set of them has a bit for each.
 	enum class Item : u32

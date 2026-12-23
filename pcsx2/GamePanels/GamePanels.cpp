@@ -61,12 +61,14 @@ namespace GamePanels
 		return nullptr;
 	}
 
-	Frame Sample(Game game, std::span<const u8> memory, bool hardcore)
+	Frame Sample(Game game, std::span<const u8> memory, bool hardcore, s32 last_scene)
 	{
 		Frame frame{};
 		const Panel* panel = FindPanel(game);
 		if (hardcore || !panel)
 			return frame;
+		if (panel->side_by_side)
+			frame[Scene] = last_scene;
 		// A reader that gives up half way must not leave values behind.
 		if (memory.size() < MEMORY_SIZE || !panel->read(Memory{memory.first(MEMORY_SIZE)}, frame))
 			frame = {};

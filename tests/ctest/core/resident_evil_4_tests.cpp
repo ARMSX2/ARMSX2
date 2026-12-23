@@ -359,6 +359,28 @@ TEST(ResidentEvil4, FindsTheAreaOfRoomsThatAreOnMoreThanOneMap)
 	EXPECT_EQ(mem.Read(GAME)[RoomsEntered], 0b110000) << "0x30f is the same place";
 }
 
+TEST(ResidentEvil4, AHallOnTwoMapsStaysOnOneCloseToTheBorder)
+{
+	GuestMemory mem = Playing();
+	SetFlag(mem, 47);
+	mem.Put<u16>(ROOM, 0x306);
+	const auto at = [&mem](float z, s32 last) {
+		mem.Put(PLAYER + 0x48, z);
+		const Frame f = Sample(GAME, mem.Bytes(), false, last);
+		EXPECT_EQ(f[Room], f[Scene] == 6 ? 4 : 0) << "the room's place in the list of that map";
+		return f[Scene];
+	};
+	for (const s32 last : {0, 5, 8})
+	{
+		EXPECT_EQ(at(1999, last), 6);
+		EXPECT_EQ(at(2000, last), 7);
+	}
+	EXPECT_EQ(at(2900, 6), 6);
+	EXPECT_EQ(at(3100, 6), 7);
+	EXPECT_EQ(at(1100, 7), 7);
+	EXPECT_EQ(at(900, 7), 6);
+}
+
 TEST(ResidentEvil4, ItsLifeMeterComesBackWithoutItsList)
 {
 	ExpectItemsComeBackWithout(GAME, Playing().Bytes(), 0x425a78, 0);
