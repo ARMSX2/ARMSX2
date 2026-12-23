@@ -327,6 +327,7 @@ void SPU2::InternalReset(bool psxmode)
 		memset(_spu2mem, 0, 0x200000);
 		memset(_spu2mem + 0x2800, 7, 0x10); // from BIOS reversal. Locks the voices so they don't run free.
 		memset(_spu2mem + 0xe870, 7, 0x10); // Loop which gets left over by the BIOS, Megaman X7 relies on it being there.
+		memset(pcm_cache_data, 0, sizeof(pcm_cache_data)); // Samples decoded from what the memory held before.
 
 		memset(DCFilterIn, 0, sizeof(DCFilterIn));
 		memset(DCFilterOut, 0, sizeof(DCFilterOut));

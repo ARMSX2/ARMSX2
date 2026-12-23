@@ -32,8 +32,12 @@
 #include "MTGS.h"
 #include "MTVU.h"
 #include "Memory.h"
+#include "R3000A.h"
 #include "R5900.h"
 #include "SIO/Pad/Pad.h"
+#include "SPU2/defs.h"
+#include "SPU2/regs.h"
+#include "SPU2/spu2.h"
 #include "SaveState.h"
 #include "USB/USB.h"
 #include "VMManager.h"
@@ -752,6 +756,86 @@ TEST_F(VMReset, AFinishedHardDiskWriteReachesTheImageAfterIt)
 				dev9.ata->Close();
 				for (u32 i = 0; i < 4; i++)
 					CHECK_IN_CHILD(ReadImage(image, kOldSector + i * kDmaSectors, kDmaSectors) == data);
+				PassAndDeleteStates();
+			},
+			::testing::ExitedWithCode(0), "")
+			<< (load_state ? "state loaded" : "reset");
+	}
+}
+
+namespace
+{
+	constexpr u32 kSpu2 = 0x1F900000;
+	constexpr u32 kSample = 0x5000; // where the game keeps a sample in sound memory, which counts in halfwords
+	constexpr u32 kSampleSize = 0x20;
+	constexpr u32 kSampleBuffer = 0x20000; // in IOP memory
+
+	void WriteSoundAddress(u32 reg, u32 address)
+	{
+		SPU2write(kSpu2 | reg, static_cast<u16>(address >> 16));
+		SPU2write(kSpu2 | (reg + 2), static_cast<u16>(address));
+	}
+
+	// Runs the sound chip for `samples` samples. Returns how loud voice 0 was.
+	s32 RunSound(u32 samples)
+	{
+		s32 peak = 0;
+		for (u32 i = 0; i < samples; i++)
+		{
+			psxRegs.cycle += 768;
+			SPU2async();
+			peak = std::max(peak, std::abs(Cores[0].Voices[0].OutX));
+		}
+		return peak;
+	}
+
+	// The IOP sends a sample to sound memory. It has four blocks and is loud.
+	void SendSample()
+	{
+		u16* const sample = reinterpret_cast<u16*>(&iopMem->Main[kSampleBuffer]);
+		std::fill_n(sample, kSampleSize, 0x7777);
+		for (u32 block = 0; block < 4; block++)
+			sample[block * 8] = block == 3 ? 0x0100 : 0; // the last block ends the sample
+		WriteSoundAddress(REG_A_TSA, kSample);
+		SPU2writeDMA4Mem(sample, kSampleSize);
+	}
+
+	// Voice 0 plays from kSample. Returns how loud it was.
+	s32 PlaySample()
+	{
+		SPU2write(kSpu2 | REG_VP_PITCH, 0x1000);
+		SPU2write(kSpu2 | REG_VP_ADSR1, 0x000F);
+		WriteSoundAddress(REG_VA_SSA, kSample);
+		SPU2write(kSpu2 | REG_S_KON, 1);
+		return RunSound(100);
+	}
+
+	// A paused VM that can be saved, with sound that nobody hears.
+	void PauseSavableGameWithSound()
+	{
+		PauseSavableGame();
+		EmuConfig.SPU2.Backend = AudioBackend::Null;
+		CHECK_IN_CHILD(SPU2::Open());
+	}
+} // namespace
+
+// Sound memory is empty after a reset, so a voice that plays from it is silent. It does not play what the game before
+// had there.
+TEST_F(VMReset, SamplesOfTheGameBeforeAreNotHeardAfterIt)
+{
+	for (const bool load_state : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				PauseSavableGameWithSound();
+				const std::string state = SlotPath(1);
+				CHECK_IN_CHILD(SaveTo(state).empty());
+				SendSample();
+				CHECK_IN_CHILD(PlaySample() > 0x1000);
+				ChangeGame(load_state, state);
+				CHECK_IN_CHILD(PlaySample() == 0);
+				SendSample();
+				CHECK_IN_CHILD(PlaySample() > 0x1000);
 				PassAndDeleteStates();
 			},
 			::testing::ExitedWithCode(0), "")
