@@ -43,6 +43,14 @@ data class BiosManagerUiState(
 
 data class BiosClash(val uri: Uri, val name: String)
 
+/** Stores [fileName] as the BIOS of the game [key]; a blank one is the global selection. False when it was not stored. */
+internal fun saveGameBios(key: String, fileName: String): Boolean {
+    val resolved = ConfigStore.resolveForGame(key)
+    return runCatching {
+        ConfigStore.save(SettingsScope.Game, key, resolved.copy(system = resolved.system.copy(biosFilename = fileName)))
+    }.isSuccess
+}
+
 class BiosManagerViewModel(application: Application) : AndroidViewModel(application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -97,19 +105,14 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
      *  so restart the game to take effect. No-op when no game is loaded. */
     fun assignToGame(item: InstalledBios) {
         val key = state.value.gameKey ?: return
-        val resolved = ConfigStore.resolveForGame(key)
-        val ok = runCatching {
-            ConfigStore.save(SettingsScope.Game, key, resolved.copy(system = resolved.system.copy(biosFilename = item.file.name)))
-        }.isSuccess
-        if (!ok) state.value = state.value.copy(error = "Unable to set a per-game BIOS.")
+        if (!saveGameBios(key, item.file.name)) state.value = state.value.copy(error = "Unable to set a per-game BIOS.")
         refresh()
     }
 
     /** Clear this game's per-game BIOS so it falls back to the global selection. */
     fun clearGameBios() {
         val key = state.value.gameKey ?: return
-        val resolved = ConfigStore.resolveForGame(key)
-        runCatching { ConfigStore.save(SettingsScope.Game, key, resolved.copy(system = resolved.system.copy(biosFilename = ""))) }
+        saveGameBios(key, "")
         refresh()
     }
 
