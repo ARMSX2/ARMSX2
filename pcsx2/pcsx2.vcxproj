@@ -771,6 +771,7 @@
     <ClCompile Include="GamePanels\GranTurismo4.cpp" />
     <ClCompile Include="GamePanels\Colossus.cpp" />
     <ClCompile Include="GamePanels\RatchetClank3.cpp" />
+    <ClCompile Include="GamePanels\SpiderMan3.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

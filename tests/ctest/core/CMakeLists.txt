@@ -101,6 +101,7 @@ add_pcsx2_test(core_test
 	gran_turismo_4_tests.cpp
 	colossus_tests.cpp
 	ratchet_clank_3_tests.cpp
+	spider_man_3_tests.cpp
 	namco_ic_card_tests.cpp
 	sanwa_crp_tests.cpp
 	card_file_tests.cpp

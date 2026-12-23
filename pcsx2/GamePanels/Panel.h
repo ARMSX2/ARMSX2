@@ -83,6 +83,7 @@ namespace GamePanels
 	extern const Panel GRAN_TURISMO_4_PANEL;
 	extern const Panel COLOSSUS_PANEL;
 	extern const Panel RATCHET_CLANK_3_PANEL;
+	extern const Panel SPIDER_MAN_3_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

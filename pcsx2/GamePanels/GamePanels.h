@@ -36,6 +36,7 @@ namespace GamePanels
 		GranTurismo4,
 		Colossus,
 		RatchetClank3,
+		SpiderMan3,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -108,6 +109,12 @@ namespace GamePanels
 		Experience, // since the last level of health
 		ExperienceCap, // what the next one takes, or 0 at the last
 		Unexplored, // how many pixels of the area's map the player has yet to uncover, or -1 without a map
+		// Spider-Man, in thousandths: Capacity of the most it can become, and Health and Healing of Capacity.
+		Healing, // up to where health comes back by itself
+		Adrenaline,
+		HeroPoints,
+		Progress, // towards the next of the points
+		Indoors, // whether he is in a building, where there is no map
 		Points,
 	};
 
@@ -167,6 +174,14 @@ namespace GamePanels
 	/// at the last). East and North are the player's place on the area's map there, in hundredths of its pixels from its
 	/// centre, and Facing counts from the map's top.
 	inline constexpr u32 GUN_SIZE = 2;
+
+	/// In Spider-Man 3 Points holds Nearby markers like those of a city, but at most this many. From WAYMARK_DISTANCES on it
+	/// holds the metres to each as the game shows them, and from WAYMARK_TEXT on what the player has to do, in ASCII, four
+	/// characters to a value with the first lowest, up to a 0 or to the end.
+	inline constexpr u32 WAYMARK_COUNT = 15;
+	inline constexpr u32 WAYMARK_DISTANCES = 30;
+	inline constexpr u32 WAYMARK_TEXT = 45;
+	inline constexpr u32 WAYMARK_TEXT_SIZE = POINT_COUNT - WAYMARK_TEXT;
 
 	/// Where an armored core carries a weapon, in the game's own numbers.
 	enum class Mount : s32

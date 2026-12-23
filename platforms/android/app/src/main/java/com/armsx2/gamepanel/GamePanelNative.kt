@@ -22,6 +22,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     GranTurismo4(::GranTurismoGauges),
     Colossus(::ColossusGauges),
     RatchetClank3(::RatchetGauges),
+    SpiderMan3(::SpiderManGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -33,7 +34,8 @@ internal enum class Field {
     North, Facing, Clip, Reserve, Magic, MagicCap, Rage, Eyes, Feathers, Stamina, StaminaCap, Camo, Uniform, Face, Heat,
     Energy, Charging, Selected, Weapons, Diameter, StartDiameter, Nearby, Scene, Miles, Gear, Revs, RedLine, DialEnd,
     Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted,
-    Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored, Points,
+    Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored,
+    Healing, Adrenaline, HeroPoints, Progress, Indoors, Points,
 }
 
 /** One sample of a game's own gauges. */
