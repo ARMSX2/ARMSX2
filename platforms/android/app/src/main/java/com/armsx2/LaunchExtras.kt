@@ -43,10 +43,11 @@ object LaunchExtras {
     @Volatile private var driverImport: String? = null
 
     /** Takes the extras of a launch intent, replacing those of the launch before. */
-    fun take(intent: Intent?) {
+    fun take(context: Context, intent: Intent?) {
         val extras = intent?.extras
-        pine = if (extras?.containsKey(PINE) == true) readBoolean(intent, PINE) else null
-        pineSlot = if (extras?.containsKey(PINE_SLOT) == true) readInt(intent, PINE_SLOT) else null
+        val pineAllowed = pineAllowed(context.getExternalFilesDir(null), Build.VERSION.SDK_INT)
+        pine = if (pineAllowed && extras?.containsKey(PINE) == true) readBoolean(intent, PINE) else null
+        pineSlot = if (pineAllowed && extras?.containsKey(PINE_SLOT) == true) readInt(intent, PINE_SLOT) else null
         driver = intent?.getStringExtra(DRIVER)?.trim()?.takeIf { it.isNotEmpty() }
         driverImport = intent?.getStringExtra(DRIVER_IMPORT)?.trim()?.takeIf { it.isNotEmpty() }
         if (pine != null || pineSlot != null || driver != null || driverImport != null)
@@ -104,6 +105,10 @@ object LaunchExtras {
         if (appFiles == null || sdk < Build.VERSION_CODES.R) return null
         return runCatching { File(path).canonicalFile.takeIf { it.startsWith(appFiles.canonicalFile) } }.getOrNull()
     }
+
+    /** Whether a launch extra may turn PINE on or off, given [appFiles], the app's own folder on shared storage, and the
+     *  Android version: any may. */
+    internal fun pineAllowed(appFiles: File?, sdk: Int): Boolean = true
 
     // `am start --ez` sends a boolean, `--es` a string, `--ei` an int; take any of them.
     @Suppress("DEPRECATION")

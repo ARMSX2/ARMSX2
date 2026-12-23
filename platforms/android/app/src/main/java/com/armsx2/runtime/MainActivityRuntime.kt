@@ -6644,7 +6644,7 @@ open class MainActivityRuntime : ComponentActivity() {
     }
 
     private fun handleExternalLaunchIntent(intent: Intent?) {
-        com.armsx2.LaunchExtras.take(intent)
+        com.armsx2.LaunchExtras.take(applicationContext, intent)
         val raw = extractLaunchUri(intent) ?: return
         persistReadGrant(intent, raw)
         // Frontends (Cocoon/Daijisho/ES-DE) list the .cue, since that's the canonical disc
