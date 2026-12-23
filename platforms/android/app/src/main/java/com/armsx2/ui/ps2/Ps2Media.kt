@@ -348,12 +348,15 @@ internal object Ps2Media {
 
     /** Copies [uri] into the [kind] folder; false when it could not be read or is not a kind it plays. */
     fun import(context: Context, kind: Kind, uri: Uri): Boolean = runCatching {
-        val name = DocumentFile.fromSingleUri(context, uri)?.name ?: uri.lastPathSegment?.substringAfterLast('/') ?: return false
+        val name = fileName(DocumentFile.fromSingleUri(context, uri)?.name, uri.lastPathSegment) ?: return false
         if (!plays(kind, name)) return false
         if (!addFile(dir(context, kind), name) { context.contentResolver.openInputStream(uri) }) return false
         changes.intValue++
         true
     }.getOrDefault(false)
+
+    /** The name a picked file gets: the [given] one, else the last part of its [path]. */
+    internal fun fileName(given: String?, path: String?): String? = given ?: path?.substringAfterLast('/')
 
     /** The copy being made: hidden from the lists, and written over by the next import if the app ends before it is whole. */
     private const val PART = ".import"
