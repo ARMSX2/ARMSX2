@@ -57,7 +57,6 @@ constexpr u32 kChainBytes = 0x00080000;
 constexpr u32 kVifStatFqcShift = 24;
 constexpr u32 kGifStatP3Q = 1u << 6;
 constexpr u32 kGifStatP2Q = 1u << 7;
-constexpr u32 kGifStatP1Q = 1u << 8;
 
 constexpr u32 TagLo(u32 qwc, u32 id) { return qwc | (id << 28); }
 constexpr u32 kTagCnt = 1, kTagEnd = 7;

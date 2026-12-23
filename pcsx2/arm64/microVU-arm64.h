@@ -1397,7 +1397,7 @@ alignas(16) extern microVU microVU1;
 extern void DumpVUState(u32 n, u32 pc);
 
 extern void mVUclear(mV, u32, u32);
-extern void mVUreset(microVU& mVU, bool resetReserve);
+extern void mVUreset(microVU& mVU);
 extern void* mVUblockFetch(microVU& mVU, u32 startPC, uptr pState);
 extern void* mVUcompile(microVU& mVU, u32 startPC, uptr pState);
 _mVUt extern void* mVUcompileJIT(u32 startPC, uptr ptr);

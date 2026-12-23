@@ -473,7 +473,7 @@ void mVUvuAotRebuildIfDue()
 		return;
 	s_trip.resets.fetch_add(1, std::memory_order_relaxed);
 	Console.WriteLn(Color_StrongBlue, "vu-aot: resetting VU1: the regions that dropped the sticky byte of STATUS are rebuilt");
-	mVUreset(microVU1, false);
+	mVUreset(microVU1);
 }
 
 void vuAotResetStickyTripwire() { vuaot::live::ResetStickyTripwire(); }

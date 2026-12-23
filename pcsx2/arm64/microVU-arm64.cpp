@@ -1188,7 +1188,7 @@ void mVUGenerateModelStubs(mV)
 }
 
 // Resets Rec Data
-void mVUreset(microVU& mVU, bool resetReserve)
+void mVUreset(microVU& mVU)
 {
 	EECycleRate::NoteVuReset(mVU.index);
 
@@ -1984,18 +1984,18 @@ _mVUt void mVUcleanUp()
 	if ((mVU.prog.x86ptr < mVU.prog.x86start) || (mVU.prog.x86ptr >= mVU.prog.x86end))
 	{
 		Console.WriteLn(vuIndex ? Color_Orange : Color_Magenta, "microVU%d: Program cache limit reached.", mVU.index);
-		mVUreset(mVU, false);
+		mVUreset(mVU);
 	}
 	else if (mVU.placeSlotsUsed >= mVUplaceSlotResetAt)
 	{
 		Console.WriteLn(Color_Orange, "microVU%d: Placement slot limit reached.", mVU.index);
-		mVUreset(mVU, false);
+		mVUreset(mVU);
 	}
 	else if (mVU.progBytes >= mVUprogBytesResetAt)
 	{
 		Console.WriteLn(vuIndex ? Color_Orange : Color_Magenta, "microVU%d: Program memory limit reached (%d programs).",
 			mVU.index, mVU.prog.total);
-		mVUreset(mVU, false);
+		mVUreset(mVU);
 	}
 	else
 		mVU.prog.x86exitAt = mVU.prog.x86end;
@@ -2265,7 +2265,7 @@ void recMicroVU1::Shutdown()
 
 void recMicroVU0::Reset()
 {
-	mVUreset(microVU0, true);
+	mVUreset(microVU0);
 }
 
 void recMicroVU0::Step()
@@ -2276,7 +2276,7 @@ void recMicroVU1::Reset()
 {
 	vu1Thread.WaitVU();
 	vu1Thread.Get_MTVUChanges();
-	mVUreset(microVU1, true);
+	mVUreset(microVU1);
 }
 
 void recMicroVU0::SetStartPC(u32 startPC)
