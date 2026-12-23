@@ -28,6 +28,11 @@ void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, 
 	Pad::CopyConfiguration(&si, old, false, false, true);
 }
 
+bool SDLFrontend::FirstPad::ControllerConnected(SettingsInterface& si, const InputManager::GenericInputBindingMapping& buttons)
+{
+	return false;
+}
+
 SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, bool big_picture)
 {
 	if (!params.filename.empty() || params.source_type.has_value())
