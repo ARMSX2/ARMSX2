@@ -4,6 +4,9 @@
 // GSPassScheduler on the deviceless None backend: draws are queued, reordered into one run per
 // attachment pair, and emitted through a device that records what it was handed. Nothing here
 // needs a graphics API; the textures are RAM-backed stubs and only their identity and State matter.
+//
+// Also the draws whose state came from the state table (GSDevice::DrawRow) with CoalesceRenderPasses
+// on, for a backend with a row path of its own (Vulkan) and one without (the others).
 
 #include <gtest/gtest.h>
 
@@ -28,6 +31,9 @@ namespace
 	{
 	public:
 		std::vector<Emitted> emitted;
+
+		/// row_path: the backend may hold rows of its own accord (GSRowEmitter.h), as Vulkan does.
+		explicit RecordingDevice(bool row_path = false) { m_rows_defer = row_path; }
 
 		void DoRenderHW(GSHWDrawConfig& config) override
 		{
@@ -65,6 +71,43 @@ namespace
 		GSHWDrawConfig config;
 		GSVertex verts[3] = {};
 		std::vector<u16> indices;
+		GSRowDeviceCache cache = {};
+	};
+
+	/// The device's draw entry points with CoalesceRenderPasses on. The parameter is RecordingDevice's row_path.
+	class GSCoalescedRows : public ::testing::TestWithParam<bool>
+	{
+	protected:
+		void SetUp() override
+		{
+			m_coalesce = GSConfig.CoalesceRenderPasses;
+			GSConfig.CoalesceRenderPasses = true;
+			g_gs_device = std::make_unique<RecordingDevice>(GetParam());
+			dev = static_cast<RecordingDevice*>(g_gs_device.get());
+		}
+
+		void TearDown() override
+		{
+			dev->Destroy();
+			g_gs_device.reset();
+			GSConfig.CoalesceRenderPasses = m_coalesce;
+		}
+
+		void Row(Draw& d) { dev->DrawRow(d.config, d.cache); }
+
+		/// The tags drawn so far, in order.
+		std::vector<u32> Drawn() const
+		{
+			std::vector<u32> tags;
+			for (const Emitted& e : dev->emitted)
+				tags.push_back(e.first_index);
+			return tags;
+		}
+
+		RecordingDevice* dev = nullptr;
+
+	private:
+		bool m_coalesce = false;
 	};
 } // namespace
 
@@ -216,3 +259,77 @@ TEST(GSPassScheduler, ClearDropsWithoutEmitting)
 	EXPECT_TRUE(sched.IsEmpty());
 	EXPECT_FALSE(sched.References(a.get()));
 }
+
+// Rows alternating between two targets wait, and come out as one run per target.
+TEST_P(GSCoalescedRows, RowsAlternatingBetweenTwoTargetsBecomeOneRunPerTarget)
+{
+	auto a = Target();
+	auto b = Target();
+	Draw a0(a.get(), nullptr, 10), b0(b.get(), nullptr, 20), a1(a.get(), nullptr, 11), b1(b.get(), nullptr, 21);
+	Row(a0);
+	Row(b0);
+	Row(a1);
+	Row(b1);
+	EXPECT_EQ(Drawn(), (std::vector<u32>{}));
+	dev->FlushDeferredDraws();
+	EXPECT_EQ(Drawn(), (std::vector<u32>{10, 11, 20, 21}));
+}
+
+// Rows and the other draws of a frame wait in the same queue.
+TEST_P(GSCoalescedRows, ARowJoinsTheRunOfAnOrdinaryDraw)
+{
+	auto a = Target();
+	auto b = Target();
+	Draw a0(a.get(), nullptr, 10), b0(b.get(), nullptr, 20), a1(a.get(), nullptr, 11);
+	dev->RenderHW(a0.config);
+	Row(b0);
+	Row(a1);
+	dev->FlushDeferredDraws();
+	EXPECT_EQ(Drawn(), (std::vector<u32>{10, 11, 20}));
+}
+
+// A row that samples a target with rows waiting is drawn after them, and then waits itself.
+TEST_P(GSCoalescedRows, ARowThatSamplesAWaitingTargetComesAfterIt)
+{
+	auto a = Target();
+	auto b = Target();
+	Draw a0(a.get(), nullptr, 10), b0(b.get(), nullptr, 20), b1(b.get(), nullptr, 21, a.get());
+	Row(b0);
+	Row(a0);
+	Row(b1);
+	EXPECT_EQ(Drawn(), (std::vector<u32>{20, 10}));
+	dev->FlushDeferredDraws();
+	EXPECT_EQ(Drawn(), (std::vector<u32>{20, 10, 21}));
+}
+
+// A row the queue may not hold is drawn at once, after everything that waits.
+TEST_P(GSCoalescedRows, ARowThatReadsItsTargetIsDrawnAtOnceAfterTheQueue)
+{
+	auto a = Target();
+	auto b = Target();
+	Draw a0(a.get(), nullptr, 10), b0(b.get(), nullptr, 20), a1(a.get(), nullptr, 11), reader(a.get(), nullptr, 12);
+	reader.config.require_one_barrier = true;
+	Row(a0);
+	Row(b0);
+	Row(a1);
+	Row(reader);
+	EXPECT_EQ(Drawn(), (std::vector<u32>{10, 11, 20, 12}));
+}
+
+// An upload into a texture a waiting row samples draws the queue first; one into another texture does not.
+TEST_P(GSCoalescedRows, AnUploadIntoATextureAWaitingRowSamplesDrawsTheQueueFirst)
+{
+	auto a = Target();
+	auto tex = std::make_unique<GSTextureNone>(GSTexture::Texture, 16, 16, 1, GSTexture::Format::Color);
+	auto other = std::make_unique<GSTextureNone>(GSTexture::Texture, 16, 16, 1, GSTexture::Format::Color);
+	Draw a0(a.get(), nullptr, 10, tex.get());
+	Row(a0);
+	u32 pixels[16 * 16] = {};
+	other->Update(GSVector4i(0, 0, 16, 16), pixels, 16 * 4);
+	EXPECT_EQ(Drawn(), (std::vector<u32>{}));
+	tex->Update(GSVector4i(0, 0, 16, 16), pixels, 16 * 4);
+	EXPECT_EQ(Drawn(), (std::vector<u32>{10}));
+}
+
+INSTANTIATE_TEST_SUITE_P(RowPath, GSCoalescedRows, ::testing::Bool(),
+	[](const ::testing::TestParamInfo<bool>& info) { return info.param ? "WithRowPath" : "WithoutRowPath"; });

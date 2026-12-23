@@ -11374,10 +11374,10 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 bool GSDeviceVK::RowIsPlain(const GSHWDrawConfig& config, GSTextureVK*& draw_rt, GSTextureVK*& draw_ds, bool& keep_rt,
 	bool& keep_ds)
 {
-	// Nothing deferred or set up around the draw: no coalescing, no depth-as-colour sequence, no colour clip target, no
-	// kept target copy. Whether the in-pass kick is due is asked apart (RowKickDue): it depends on the GPU's progress,
-	// and what the row emitter decides from this answer must not.
-	if (GSConfig.CoalesceRenderPasses || IsDSInRTActive() || !InRenderPass() || GetColorClipTexture() || m_run_snapshot.tex)
+	// Nothing set up around the draw: no depth-as-colour sequence, no colour clip target, no kept target copy. Whether
+	// the in-pass kick is due is asked apart (RowKickDue): it depends on the GPU's progress, and what the row emitter
+	// decides from this answer must not.
+	if (IsDSInRTActive() || !InRenderPass() || GetColorClipTexture() || m_run_snapshot.tex)
 		return false;
 	// A plain draw: one pass of one pipeline, nothing read from the targets.
 	if (GSRunsPolicy::NeedsMoreThanADraw(config) || config.IsFeedbackLoopRT(config.ps) || config.IsFeedbackLoopDepth(config.ps))

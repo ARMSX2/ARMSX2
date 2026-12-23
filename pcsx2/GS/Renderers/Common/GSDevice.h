@@ -2373,6 +2373,7 @@ public:
 	/// it like any other.
 	/// The twin of the base drawn just before it may be held back (GSRowEmitter.h) and recorded when something could
 	/// observe it, after later bases on the same targets.
+	/// With CoalesceRenderPasses on this is RenderHW, and the render-pass scheduler may hold the draw.
 	void DrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache);
 
 
