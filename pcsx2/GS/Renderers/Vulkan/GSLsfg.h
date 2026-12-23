@@ -49,9 +49,6 @@ namespace GSLsfg
 	/// True only when GetUnavailableReason() == Available.
 	bool IsAvailable();
 
-	/// One-line explanation of the current reason, for the log and the settings row.
-	const char* GetUnavailableReasonString();
-
 	/// One line for the performance overlay, and the only place frame generation ever admits it
 	/// is not running. EMPTY ONLY when the user has not enabled it — every other state says
 	/// something, because the alternative is the setting being on, no line appearing, and no way
@@ -64,12 +61,6 @@ namespace GSLsfg
 	/// display image to spare. The overlay shows its line for this even when the rest of the
 	/// overlay is off.
 	bool StatusIsProblem();
-
-	/// Frames reaching the DISPLAY per second — real plus generated — over the last one-second
-	/// window. Deliberately not the emulator's FPS, which frame generation does not change: what
-	/// changes is how many frames get presented, and that is only visible if something counts it.
-	/// 0 before the first window closes and after Shutdown.
-	float GetDisplayFPS();
 
 	/// Record what the Vulkan device that just came up can do. Called once from GSDeviceVK::Create so
 	/// the frontend can answer "is this supported" without a device, and so the verdict survives
@@ -150,9 +141,6 @@ namespace GSLsfg
 
 	/// True while a successful Initialize() is in effect.
 	bool IsActive();
-
-	/// Frames displayed per rendered frame. 1 = passthrough, 2..4 = the multiplier in effect.
-	u32 GetMultiplier();
 
 	/// Present `multiplier - 1` interpolated frames followed by the real one, in place of the
 	/// caller's own present, and acquire the next image.

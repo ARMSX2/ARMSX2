@@ -242,24 +242,6 @@ namespace GSLsfg
 
 	bool IsAvailable() { return GetUnavailableReason() == Unavailable::Available; }
 
-	const char* GetUnavailableReasonString()
-	{
-		switch (GetUnavailableReason())
-		{
-			case Unavailable::Available: return "available";
-			case Unavailable::NotCompiledIn: return "not included in this build";
-			case Unavailable::NotVulkan: return "requires the Vulkan renderer";
-			case Unavailable::GpuUnsupported: return "requires an Adreno 7xx or newer GPU, an Adreno 6xx on Turnip, or a Mali GPU on malisx2";
-			case Unavailable::NoDll: return "no Lossless.dll selected";
-			case Unavailable::DllUnreadable: return "the selected file is not a readable DLL";
-			case Unavailable::InitFailed: return "frame generation failed to start on this device";
-			case Unavailable::DeviceLost: return "frame generation made this GPU fail, so it is off for this GPU and driver";
-			default: return "unavailable";
-		}
-	}
-
-	float GetDisplayFPS() { return s_display_fps.load(std::memory_order_relaxed); }
-
 	std::string GetStatusText()
 	{
 		// Nothing at all when the user has not asked for frame generation — an overlay line for a
@@ -332,7 +314,6 @@ namespace GSLsfg
 	bool Initialize(VKSwapChain*, u32) { return false; }
 	void Shutdown() {}
 	bool IsActive() { return false; }
-	u32 GetMultiplier() { return 1; }
 	bool PresentWithGeneration(VkQueue, VKSwapChain*, VkSemaphore, bool) { return false; }
 	void CaptureGameFrame(VkCommandBuffer, const GameFrame*) {}
 	bool DllHasLsfg4(const std::string&) { return false; }
@@ -1232,8 +1213,6 @@ namespace GSLsfg
 	} // namespace
 
 	bool IsActive() { return s_active; }
-
-	u32 GetMultiplier() { return s_active ? s_multiplier : 1u; }
 
 	void Shutdown()
 	{

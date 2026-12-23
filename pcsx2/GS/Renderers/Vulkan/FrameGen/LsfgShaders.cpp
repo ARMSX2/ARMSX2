@@ -112,9 +112,6 @@ LsfgShaders::LsfgShaders(const Device& device) {
     case VideoCore::FrameGen::LosslessStatus::TranslationFailed:
         failure = "shader translation failed";
         return;
-    default:
-        failure = "shader cache unusable";
-        return;
     }
 
     for (const auto& [id, words] : code) {

@@ -27,10 +27,8 @@ enum class LosslessStatus : u32 {
     NotPortableExecutable,
     MissingShaders,
     TranslationFailed,
-    CacheUnusable,
 };
 
-using ShaderResources = std::map<u32, std::vector<u8>>;
 using ShaderModules = std::map<u32, std::vector<u32>>;
 
 enum class ShaderVariant : u32 {
@@ -80,22 +78,8 @@ struct DllContents {
 
 [[nodiscard]] std::string GetShaderCachePath();
 
-[[nodiscard]] LosslessStatus ReadShaderResources(const std::string& path,
-                                                 ShaderResources& out_resources);
-
-[[nodiscard]] LosslessStatus ValidateLosslessDll(const std::string& path);
-
-[[nodiscard]] LosslessStatus GetInstalledLosslessStatus();
-
-[[nodiscard]] LosslessStatus BuildShaderCache();
-
 [[nodiscard]] LosslessStatus LoadShaderModules(ShaderModules& out_modules,
                                               bool allow_fp16 = false,
                                               bool prefer_fp16 = false);
-
-/// Delete the on-disk SPIR-V cache, forcing a rebuild from the DLL next time.
-///
-/// Eden's equivalent also deleted the DLL; see the note in the .cpp for why that half is gone.
-void ClearShaderCache();
 
 } // namespace VideoCore::FrameGen

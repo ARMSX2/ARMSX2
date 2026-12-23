@@ -7,10 +7,9 @@
 // Ported from Eden (eden-emu PR #4263), src/video_core/frame_gen/lossless_dll.cpp.
 // The PE walk, the resource tree traversal and the variant selection are verbatim — this parses
 // a third-party binary format, so staying diffable against upstream is worth more than restyling
-// it to PCSX2's brace conventions. Only three platform seams are remapped:
+// it to PCSX2's brace conventions. Only two platform seams are remapped:
 //   * paths are std::string rather than std::filesystem::path,
-//   * Common::FS::IOFile becomes FileSystem::ReadBinaryFile / WriteBinaryFile,
-//   * Common::CityHash64 becomes GSXXH3_64bits.
+//   * Common::FS::IOFile becomes FileSystem::ReadBinaryFile / WriteBinaryFile.
 // Each is marked PORT below where it changes the shape of the surrounding code.
 
 #include <algorithm>
@@ -24,7 +23,6 @@
 #include "common/Path.h"
 
 #include "GS/GSCacheFile.h"
-#include "GS/GSXXH.h"
 
 #include "LosslessDll.h"
 #include "LsfgTranslate.h"
@@ -60,38 +58,30 @@ constexpr u32 PERFORMANCE_SHADER_ID_FIRST = 280;
 constexpr u32 PERFORMANCE_SHADER_ID_LAST = 302;
 
 constexpr u32 CACHE_MAGIC = 0x4746534C;
-constexpr u32 CACHE_VERSION = 3;
+constexpr u32 CACHE_VERSION = 4;
 
-// PORT: Eden gets this from LOSSLESS_CACHE_FILE in common/fs/fs_paths.h. Same value, so a cache
-// written by either project stays readable by the other.
+// PORT: Eden gets this from LOSSLESS_CACHE_FILE in common/fs/fs_paths.h.
 constexpr const char* CACHE_FILE_NAME = "lsfg_spirv.cache";
 
 struct CacheHeader {
     u32 magic;
     u32 version;
     u64 source_size;
-    u64 source_hash;
-    // PORT: mtime and flags are ours, and they are what make a cache hit CHEAP.
-    //
-    // Eden validates on size + content hash, which means it must read and hash the whole DLL
-    // before it can even look at the cache — so a "hit" still paid for the multi-megabyte read,
-    // the hash and the PE walk. Recording mtime lets the common case be answered from a stat(),
-    // which is what GSLsfg.cpp already does in this tree.
+    // PORT: mtime and flags are ours. Eden validates on size + content hash, for which it must read
+    // and hash the whole DLL before it can look at the cache. Size and mtime come from a stat().
     //
     // `flags` records the allow_fp16/prefer_fp16 the cached variant was selected under. Without
     // it, toggling the performance-shader setting would silently keep serving the old variant,
     // because the DLL itself has not changed.
     u64 source_mtime;
     u32 module_count;
-    u32 variant;
     u32 flags;
-    u32 reserved;
 };
 
 // PORT: Eden writes this struct through IOFile::Write, which is a raw object copy. The cache is
 // serialized by hand below, so pin the layout it assumes — a padding hole here would silently
 // change the on-disk format.
-static_assert(sizeof(CacheHeader) == 48, "CacheHeader must be padding-free to serialize raw");
+static_assert(sizeof(CacheHeader) == 32, "CacheHeader must be padding-free to serialize raw");
 
 struct Section {
     u32 virtual_address;
@@ -445,7 +435,7 @@ void AppendRaw(std::vector<u8>& out, const void* data, size_t size) {
     return (allow_fp16 ? 1u : 0u) | (prefer_fp16 ? 2u : 0u);
 }
 
-/// Size + mtime of the source DLL without reading it. Same idiom as GSLsfg.cpp's StatSourceDll.
+/// Size + mtime of the source DLL without reading it.
 [[nodiscard]] bool StatSource(const std::string& path, u64& out_size, u64& out_mtime) {
     FILESYSTEM_STAT_DATA sd = {};
     if (path.empty() || !FileSystem::StatFile(path.c_str(), &sd)) {
@@ -456,14 +446,10 @@ void AppendRaw(std::vector<u8>& out, const void* data, size_t size) {
     return true;
 }
 
-/// [source_hash] of 0 means "not computed" — the fast path has not read the DLL, so it validates
-/// on size + mtime alone. That is a weaker guarantee than a content hash and it is a deliberate
-/// trade: it is exactly what GSLsfg.cpp in this tree already relies on, and the alternative is
-/// paying a full read + hash on every launch to catch a file that changed while keeping both its
-/// size and its timestamp. [variant] of ~0u means "whatever was cached", for the same reason.
-[[nodiscard]] bool ReadShaderCache(const std::string& path, u64 source_size, u64 source_hash,
-                                   u64 source_mtime, u32 variant, u32 flags,
-                                   ShaderModules& out_modules) {
+/// The cache is for the DLL with this size and mtime. A DLL that changed and kept both is not
+/// noticed: that would take a read and a hash of all of it at every launch.
+[[nodiscard]] bool ReadShaderCache(const std::string& path, u64 source_size, u64 source_mtime,
+                                   u32 flags, ShaderModules& out_modules) {
     if (!FileSystem::FileExists(path.c_str())) {
         return false;
     }
@@ -491,12 +477,6 @@ void AppendRaw(std::vector<u8>& out, const void* data, size_t size) {
     if (header.magic != CACHE_MAGIC || header.version != CACHE_VERSION ||
         header.source_size != source_size || header.source_mtime != source_mtime ||
         header.flags != flags) {
-        return false;
-    }
-    if (source_hash != 0 && header.source_hash != source_hash) {
-        return false;
-    }
-    if (variant != ~0u && header.variant != variant) {
         return false;
     }
 
@@ -602,60 +582,17 @@ std::string GetShaderCachePath() {
     return Path::Combine(EmuFolders::Cache, stem + ".cache");
 }
 
-LosslessStatus ReadShaderResources(const std::string& path, ShaderResources& out_resources) {
-    std::vector<u8> image;
-    const LosslessStatus read_status = ReadImageFile(path, image);
-    if (read_status != LosslessStatus::Ok) {
-        return read_status;
-    }
-
-    ResourceSpans spans;
-    const LosslessStatus parse_status = ParseShaderSpans(image, spans);
-    if (parse_status != LosslessStatus::Ok) {
-        return parse_status;
-    }
-
-    out_resources.clear();
-    for (const auto& [id, data] : spans) {
-        out_resources.emplace(id, std::vector<u8>{data.begin(), data.end()});
-    }
-    return LosslessStatus::Ok;
-}
-
-LosslessStatus ValidateLosslessDll(const std::string& path) {
-    std::vector<u8> image;
-    const LosslessStatus read_status = ReadImageFile(path, image);
-    if (read_status != LosslessStatus::Ok) {
-        return read_status;
-    }
-
-    ResourceSpans spans;
-    return ParseShaderSpans(image, spans);
-}
-
-LosslessStatus GetInstalledLosslessStatus() {
-    return ValidateLosslessDll(GetLosslessDllPath());
-}
-
 LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool allow_fp16, bool prefer_fp16) {
     const std::string dll_path = GetLosslessDllPath();
     const std::string cache_path = GetShaderCachePath();
     const u32 flags = VariantFlags(allow_fp16, prefer_fp16);
 
-    // ── fast path ────────────────────────────────────────────────────────────────────────────
-    // Answer from the cache using only a stat() of the DLL. Eden cannot do this because it keys
-    // the cache on a content hash, so it reads and hashes the whole file and walks its PE
-    // resource tree BEFORE it is allowed to look at the cache — every launch, hit or miss. On a
-    // phone that is several megabytes of IO and a full resource-tree walk to load ~52 SPIR-V
-    // blobs we already had on disk.
-    //
-    // A hit here still has to read the cache file itself, but that is the shaders and nothing
-    // else. The slow path below is unchanged and remains the authority whenever this misses.
+    // A hit needs no more of the DLL than a stat(). On a phone, reading it is several megabytes of IO
+    // and a walk of its whole resource tree, for shaders that are already on disk.
     u64 stat_size = 0;
     u64 stat_mtime = 0;
     if (StatSource(dll_path, stat_size, stat_mtime) &&
-        ReadShaderCache(cache_path, stat_size, /*source_hash=*/0, stat_mtime, /*variant=*/~0u,
-                        flags, out_modules)) {
+        ReadShaderCache(cache_path, stat_size, stat_mtime, flags, out_modules)) {
         return LosslessStatus::Ok;
     }
 
@@ -664,11 +601,6 @@ LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool allow_fp16, bo
     if (read_status != LosslessStatus::Ok) {
         return read_status;
     }
-
-    const u64 source_size = image.size();
-    // PORT: Common::CityHash64 -> the GS-wide XXH3 helper. Only used to detect that the source
-    // DLL changed, so the exact function does not matter as long as it is stable across runs.
-    const u64 source_hash = GSXXH3_64bits(image.data(), image.size());
 
     ResourceSpans spans;
     const LosslessStatus parse_status = ParseShaderSpans(image, spans);
@@ -681,13 +613,6 @@ LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool allow_fp16, bo
         return LosslessStatus::MissingShaders;
     }
 
-    // Still worth a second look: the fast path misses when the stat failed or the cache was
-    // written by an older build, and in both cases the hash may still match what is on disk.
-    if (ReadShaderCache(cache_path, source_size, source_hash, stat_mtime,
-                        static_cast<u32>(*variant), flags, out_modules)) {
-        return LosslessStatus::Ok;
-    }
-
     const LosslessStatus translate_status = TranslateAll(spans, out_modules, *variant);
     if (translate_status != LosslessStatus::Ok) {
         return translate_status;
@@ -696,13 +621,10 @@ LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool allow_fp16, bo
     const CacheHeader header{
         .magic = CACHE_MAGIC,
         .version = CACHE_VERSION,
-        .source_size = source_size,
-        .source_hash = source_hash,
+        .source_size = image.size(),
         .source_mtime = stat_mtime,
         .module_count = static_cast<u32>(out_modules.size()),
-        .variant = static_cast<u32>(*variant),
         .flags = flags,
-        .reserved = 0,
     };
     // A failed write is not an error: the data folder can be an SD card whose filesystem refuses
     // what a normal one allows (a Retroid Pocket Flip 2 reports flock ENOSYS there). Without a
@@ -750,25 +672,6 @@ DllContents InspectDll(const std::string& path) {
 
 bool HasLsfg4(const ShaderModules& modules) {
     return std::ranges::all_of(Lsfg4ShaderIds(), [&](u32 id) { return modules.contains(id); });
-}
-
-LosslessStatus BuildShaderCache() {
-    ShaderModules modules;
-    return LoadShaderModules(modules, true);
-}
-
-// PORT: Eden's RemoveInstalledLosslessDll() also deleted the DLL itself. That is safe there
-// because Eden owns the file — it lives in an app-managed folder. Here the path is whatever
-// GSConfig.LsfgDllPath says, and nothing validates that it points inside our own storage, so a
-// config carried from elsewhere could aim it at the user's actual Lossless Scaling install.
-//
-// The DLL half is also simply unused: the Android UI removes its copy itself. So only the cache
-// half is kept, and it is named for what it does rather than for what Eden called it.
-void ClearShaderCache()
-{
-    const std::string cache_path = GetShaderCachePath();
-    if (FileSystem::FileExists(cache_path.c_str()))
-        void(FileSystem::DeleteFilePath(cache_path.c_str()));
 }
 
 } // namespace VideoCore::FrameGen
