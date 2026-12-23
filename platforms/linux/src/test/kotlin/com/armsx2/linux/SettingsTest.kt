@@ -7,6 +7,9 @@ import com.armsx2.EmuState
 import com.armsx2.GameInfo
 import com.armsx2.config.ConfigStore
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.bios.BiosManagerViewModel
+import com.armsx2.ui.memorycards.MemoryCardItem
+import com.armsx2.ui.memorycards.MemoryCardViewModel
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -25,6 +28,8 @@ class SettingsTest {
         File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
         FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
         FakeCore.base["Folders/MemoryCards"] = listOf("elsewhere/cards")
+        FakeCore.base["MemoryCards/Slot2_Enable"] = listOf("false")
+        File(root, "bios/scph70004.bin").writeBytes(ByteArray(4 * 1024 * 1024))
         FakeCore.base["Filenames/BIOS"] = listOf("scph39001.bin")
         FakeCore.base["GameList/RecursivePaths"] = listOf("/games/one", "/games/two")
         FakeCore.base["GameList/Paths"] = listOf("/games/flat")
@@ -56,7 +61,18 @@ class SettingsTest {
         // The game folders are a list each.
         host.onUi { MainActivityRuntime.setRomsDirs(listOf("file:///games/two", "file:///games/flat", "file:///new")) }
         host.settle()
-        val moved = changed + ("GameList/RecursivePaths" to listOf("/games/two", "/new"))
+        val folders = changed + ("GameList/RecursivePaths" to listOf("/games/two", "/new"))
+        assertEquals<Map<String, List<String>>>(folders, base())
+
+        // A memory card and a BIOS picked on their pages. The app hands both to the core past its settings model.
+        val app = android.app.Activity.application
+        host.onUi { MemoryCardViewModel(app).assign(2, MemoryCardItem(File(cards, "Other.ps2"), slot1 = false, slot2 = false, size = 0)) }
+        host.settle()
+        val card = folders + ("MemoryCards/Slot2_Enable" to listOf("true")) + ("MemoryCards/Slot2_Filename" to listOf("Other.ps2"))
+        assertEquals<Map<String, List<String>>>(card, base())
+        host.onUi { BiosManagerViewModel(app).select(File(root, "bios/scph70004.bin")) }
+        host.settle()
+        val moved = card + ("Filenames/BIOS" to listOf("scph70004.bin"))
         assertEquals<Map<String, List<String>>>(moved, base())
 
         // A launch with a per-game file: its values reach the core, PCSX2.ini and the file stay as they are.
@@ -69,6 +85,7 @@ class SettingsTest {
             assertTrue(expected in live, "$expected is not among ${live.filter { it.startsWith("render") || it.startsWith("set") }}")
         assertEquals(1, live.filter { it.startsWith("renderUpscalemultiplier") }.distinct().size, "the upscale went back and forth: $live")
         assertEquals<Map<String, List<String>>>(moved, base(), "a launch changed PCSX2.ini")
+        assertTrue(live.none { it.startsWith("setBaseSetting") }, "a launch wrote to PCSX2.ini: ${live.filter { it.startsWith("setBaseSetting") }}")
         assertEquals(perGameText, perGame.readText())
         assertTrue(live.none { it.startsWith("gameIniPut") || it.startsWith("gameIniCommit") }, "a launch wrote the per-game file")
 

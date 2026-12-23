@@ -84,6 +84,21 @@ class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boo
         HostBridge.onKey(3, InputDevice.SOURCE_GAMEPAD, key, 0, false, 0)
         settle()
     }
+    /** Presses without waiting for the picture. */
+    fun hammer(key: Int, times: Int) = repeat(times) {
+        HostBridge.onKey(3, InputDevice.SOURCE_GAMEPAD, key, 0, true, 0)
+        HostBridge.onKey(3, InputDevice.SOURCE_GAMEPAD, key, 0, false, 0)
+        Thread.sleep(15)
+    }
+    fun touch(x: Float, y: Float) {
+        HostBridge.onPointer(0, 0, x, y, true, 0, 0f)
+        Thread.sleep(50)
+        HostBridge.onPointer(2, 0, x, y, true, 0, 0f)
+        settle()
+    }
+    /** How opaque the picture is at a point, 0 to 255. */
+    fun alpha(x: Int, y: Int): Int = synchronized(pixels) { pixels.get((y * w + x) * 4 + 3).toInt() and 255 }
+
     val confirm = KeyEvent.KEYCODE_BUTTON_A
     val back = KeyEvent.KEYCODE_BUTTON_B
 
