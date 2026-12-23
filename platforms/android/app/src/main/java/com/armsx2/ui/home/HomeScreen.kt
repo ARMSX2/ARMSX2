@@ -384,19 +384,6 @@ fun HomeScreen(
             // Shelf view: a cover's width, and how many covers stand on one shelf.
             val shelfCoverWidth = ((if (compact) 84f else 100f) * coverScale).dp
             val perShelf = (maxWidth.value / (shelfCoverWidth.value + 20f)).toInt().coerceIn(3, 8)
-            // Column count feeds HomeInputController's Up/Down step. Shelf view lays
-            // covers out in rows of `perShelf`, so it must report that count (not 1) —
-            // otherwise Up/Down move one cover at a time (feeling like Left/Right) and
-            // only the very first cover can step up into the Recents row.
-            val estimatedColumns = when (state.layout) {
-                // MUST track gridCellDp — this feeds HomeInputController's Up/Down step, so if the
-                // estimate and the real column count diverge, controller navigation skips rows.
-                LibraryLayout.Grid ->
-                    (maxWidth.value / ((if (compact) 112f else 128f) * coverScale)).toInt().coerceAtLeast(1)
-                LibraryLayout.Shelf -> perShelf
-                LibraryLayout.List -> 1
-            }
-            LaunchedEffect(estimatedColumns) { HomeInputController.setColumnCount(estimatedColumns) }
 
             val gridState = rememberLazyGridState()
             val density = LocalDensity.current
@@ -425,15 +412,37 @@ fun HomeScreen(
                     shownRecents.getOrNull(i)?.let(viewModel::launch)
                 }
             }
-            // Camera-follow: while browsing with a controller (Grid zone), keep the
-            // selected cover on screen. The grid has leading full-span items (toolbar,
-            // search, recents section, All-Games header) before the game cells, so the
-            // selected game's lazy-grid index = leading + its row (shelf) / flat index
-            // (grid, list). Only scroll when it's actually off-screen so paging through a
-            // visible screenful doesn't jitter. (Previously this only ran while searching,
-            // so normal browsing never followed the selector.)
-            val allGamesHeaderShown = shownRecents.isNotEmpty() &&
-                state.initialized && state.visibleGames.isNotEmpty()
+            // Toolbar position is an App setting. At the top it's the first grid item;
+            // at the bottom it's a pinned bar (identical rounded-pill shape). The grid
+            // reserves the matching inset so nothing hides behind whichever edge it's on.
+            val toolbarBottom = ToolbarPositionPreferences.atBottom.value
+            LaunchedEffect(toolbarBottom) { HomeInputController.setToolbarAtBottom(toolbarBottom) }
+            val categoryNames = com.armsx2.GameCategories.names()
+            val library = LibraryGrid(
+                layout = state.layout,
+                perShelf = perShelf,
+                loaded = state.initialized,
+                query = state.query,
+                toolbarAtBottom = toolbarBottom,
+                recents = shownRecents.isNotEmpty(),
+                games = state.visibleGames.isNotEmpty(),
+                hasCategories = categoryNames.isNotEmpty(),
+                categories = {
+                    // Resolve against the games actually in the library, so a category
+                    // holding a game the user has since deleted simply shows fewer, rather
+                    // than an empty shelf with a title over it.
+                    categoryNames.map { name ->
+                        val members = com.armsx2.GameCategories.members(name)
+                        LibraryItem.Category(name, state.visibleGames.filter { g -> g.settingsKey?.let { it in members } == true })
+                    }.filter { it.games.isNotEmpty() }
+                },
+            )
+            // Feeds HomeInputController's Up/Down step. MUST track gridCellDp: if the estimate and
+            // the real column count diverge, controller navigation skips rows.
+            val estimatedColumns = library.gamesPerRow(
+                if (state.layout == LibraryLayout.Grid) (maxWidth.value / ((if (compact) 112f else 128f) * coverScale)).toInt() else 1,
+            )
+            LaunchedEffect(estimatedColumns) { HomeInputController.setColumnCount(estimatedColumns) }
             // The cover the pad is on, or none under touch: the index is 0 from the start, so the
             // first cover wore the highlight whether or not a controller was ever used.
             // Only while the selector is in the grid: with it up in Recently Played (or the toolbar,
@@ -442,6 +451,9 @@ fun HomeScreen(
             val gridSelected = if (com.armsx2.ui.common.PadInput.active.value && HomeInputController.zone.value == HomeZone.Grid) {
                 state.selectedIndex
             } else -1
+            // Camera-follow: while browsing with a controller (Grid zone), keep the
+            // selected cover on screen. Only scroll when it's actually off-screen so paging
+            // through a visible screenful doesn't jitter.
             LaunchedEffect(state.selectedIndex, state.visibleGames.size, state.layout, HomeInputController.zone.value) {
                 if (HomeInputController.zone.value != HomeZone.Grid) return@LaunchedEffect
                 // Don't follow (and thus don't scroll away from the top) until the user
@@ -450,17 +462,12 @@ fun HomeScreen(
                 if (!HomeInputController.userNavigated) return@LaunchedEffect
                 val sel = state.selectedIndex
                 if (sel < 0 || state.visibleGames.isEmpty()) return@LaunchedEffect
-                val leading = 1 + // toolbar
-                    (if (state.initialized && showSearch) 1 else 0) + // search field
-                    (if (shownRecents.isNotEmpty()) 1 else 0) + // recents section
-                    (if (allGamesHeaderShown) 1 else 0) // All Games header
-                val cols = estimatedColumns.coerceAtLeast(1)
-                val target = leading + if (state.layout == LibraryLayout.Shelf) sel / cols else sel
+                val target = library.itemOfGame(sel)
                 val vis = gridState.layoutInfo.visibleItemsInfo
                 val first = vis.firstOrNull()?.index
                 val last = vis.lastOrNull()?.index
                 if (first == null || last == null || target < first || target > last) {
-                    gridState.animateScrollToItem(target.coerceAtLeast(0))
+                    gridState.animateScrollToItem(target)
                 }
             }
             // Entering a chrome zone (Toolbar / Search / Recents) scrolls the grid to the
@@ -476,11 +483,6 @@ fun HomeScreen(
             val cutout = WindowInsets.displayCutout.asPaddingValues()
             val ld = LocalLayoutDirection.current
 
-            // Toolbar position is an App setting. At the top it's the first grid item;
-            // at the bottom it's a pinned bar (identical rounded-pill shape). The grid
-            // reserves the matching inset so nothing hides behind whichever edge it's on.
-            val toolbarBottom = ToolbarPositionPreferences.atBottom.value
-            LaunchedEffect(toolbarBottom) { HomeInputController.setToolbarAtBottom(toolbarBottom) }
             val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val libraryToolbar: @Composable (Boolean) -> Unit = { bottomEdge ->
@@ -649,93 +651,85 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (!toolbarBottom) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { libraryToolbar(false) }
-                }
-                if (state.initialized && showSearch && !toolbarBottom) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { librarySearch(Modifier.fillMaxWidth()) }
-                }
-
-                // List layout: one filter control instead of category sections. Stacking shelves
-                // inside a single-column list just makes a longer list, so List narrows instead.
-                //
-                // A pill that opens a PadModal, NOT a DropdownMenu: a dropdown is its own focused
-                // window and swallows pad keys, which is exactly why the overflow menu beside it
-                // was already rebuilt the same way.
-                if (state.layout == LibraryLayout.List && state.initialized &&
-                    com.armsx2.GameCategories.names().isNotEmpty()
-                ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        var picking by remember { mutableStateOf(false) }
-                        val allLabel = str("library.category.all")
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .controllerFocusable("library-category-filter", RoundedCornerShape(12.dp),
-                                    onConfirm = { picking = true })
-                                .clickable { picking = true }
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "\uD83C\uDFF7\uFE0F  " + (state.categoryFilter ?: allLabel),
-                                Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text("\u25BE", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (picking) {
-                            com.armsx2.ui.common.PadModal(
-                                key = "library-category-picker",
-                                onDismiss = { picking = false },
-                                alignment = Alignment.BottomCenter,
+                for (above in library.aboveGames) {
+                    when (above) {
+                        LibraryItem.Toolbar -> item(span = { GridItemSpan(maxLineSpan) }) { libraryToolbar(false) }
+                        LibraryItem.Search -> item(span = { GridItemSpan(maxLineSpan) }) { librarySearch(Modifier.fillMaxWidth()) }
+                        // A pill that opens a PadModal, NOT a DropdownMenu: a dropdown is its own focused
+                        // window and swallows pad keys, which is exactly why the overflow menu beside it
+                        // was already rebuilt the same way.
+                        LibraryItem.CategoryFilter -> item(span = { GridItemSpan(maxLineSpan) }) {
+                            var picking by remember { mutableStateOf(false) }
+                            val allLabel = str("library.category.all")
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .controllerFocusable("library-category-filter", RoundedCornerShape(12.dp),
+                                        onConfirm = { picking = true })
+                                    .clickable { picking = true }
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    tonalElevation = 2.dp,
+                                Text(
+                                    "\uD83C\uDFF7\uFE0F  " + (state.categoryFilter ?: allLabel),
+                                    Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text("\u25BE", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (picking) {
+                                com.armsx2.ui.common.PadModal(
+                                    key = "library-category-picker",
+                                    onDismiss = { picking = false },
+                                    alignment = Alignment.BottomCenter,
                                 ) {
-                                    Column(
-                                        Modifier.fillMaxWidth().heightIn(max = 480.dp)
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(horizontal = 20.dp, vertical = 20.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        tonalElevation = 2.dp,
                                     ) {
-                                        SectionTitle(str("library.category.filter"))
-                                        Spacer(Modifier.height(6.dp))
-                                        (listOf<String?>(null) + com.armsx2.GameCategories.names()).forEach { name ->
-                                            val label = name ?: allLabel
-                                            val focusId = name?.let { "category-pick-$it" } ?: "category-pick"
-                                            Row(
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .controllerFocusable(focusId, RoundedCornerShape(10.dp),
-                                                        onConfirm = { viewModel.setCategoryFilter(name); picking = false })
-                                                    .combinedClickable(
-                                                        onClick = { viewModel.setCategoryFilter(name); picking = false },
-                                                        // "All games" is not a category and has nothing to manage.
-                                                        onLongClick = name?.let { { picking = false; manageCategory = it } },
+                                        Column(
+                                            Modifier.fillMaxWidth().heightIn(max = 480.dp)
+                                                .verticalScroll(rememberScrollState())
+                                                .padding(horizontal = 20.dp, vertical = 20.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            SectionTitle(str("library.category.filter"))
+                                            Spacer(Modifier.height(6.dp))
+                                            (listOf<String?>(null) + com.armsx2.GameCategories.names()).forEach { name ->
+                                                val label = name ?: allLabel
+                                                val focusId = name?.let { "category-pick-$it" } ?: "category-pick"
+                                                Row(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .controllerFocusable(focusId, RoundedCornerShape(10.dp),
+                                                            onConfirm = { viewModel.setCategoryFilter(name); picking = false })
+                                                        .combinedClickable(
+                                                            onClick = { viewModel.setCategoryFilter(name); picking = false },
+                                                            // "All games" is not a category and has nothing to manage.
+                                                            onLongClick = name?.let { { picking = false; manageCategory = it } },
+                                                        )
+                                                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        label,
+                                                        Modifier.weight(1f),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
-                                                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    label,
-                                                    Modifier.weight(1f),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                if (state.categoryFilter == name) {
-                                                    Text("\u2713", color = MaterialTheme.colorScheme.primary)
+                                                    if (state.categoryFilter == name) {
+                                                        Text("\u2713", color = MaterialTheme.colorScheme.primary)
+                                                    }
                                                 }
                                             }
                                         }
@@ -743,129 +737,108 @@ fun HomeScreen(
                                 }
                             }
                         }
-                    }
-                }
-
-                if (shownRecents.isNotEmpty()) {
-                    val recentsSelected = HomeInputController.zone.value == HomeZone.Recents && com.armsx2.ui.common.PadInput.active.value
-                    val recentSel = if (recentsSelected) HomeInputController.recentIndex.intValue else -1
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // In shelf view nudge the header right so it lines up with
-                                // the first cover's left edge (the shelf's 12dp inset).
-                                SectionTitle(
-                                    str("games.section.recentlyPlayed"),
-                                    modifier = Modifier.padding(
-                                        start = if (state.layout == LibraryLayout.Shelf) 4.dp else 0.dp,
-                                    ),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                val clearAll = { showClearRecentsConfirm = true }
-                                LaunchedEffect(Unit) { HomeInputController.setClearAll(clearAll) }
-                                // Its outline is the library selector's (Up from the Recently
-                                // Played row), not Compose focus's: Compose put focus on this, the
-                                // library's first focusable control, by itself, and its ring then
-                                // stayed on while the selector was somewhere else.
-                                val clearAllSelected = recentsSelected && HomeInputController.clearAllSelected.value
-                                Surface(
-                                    onClick = clearAll,
-                                    modifier = Modifier
-                                        .controllerFocusable(
-                                            controllerId = "home.recents.clearAll",
+                        LibraryItem.Recents -> {
+                            val recentsSelected = HomeInputController.zone.value == HomeZone.Recents && com.armsx2.ui.common.PadInput.active.value
+                            val recentSel = if (recentsSelected) HomeInputController.recentIndex.intValue else -1
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        // In shelf view nudge the header right so it lines up with
+                                        // the first cover's left edge (the shelf's 12dp inset).
+                                        SectionTitle(
+                                            str("games.section.recentlyPlayed"),
+                                            modifier = Modifier.padding(
+                                                start = if (state.layout == LibraryLayout.Shelf) 4.dp else 0.dp,
+                                            ),
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        val clearAll = { showClearRecentsConfirm = true }
+                                        LaunchedEffect(Unit) { HomeInputController.setClearAll(clearAll) }
+                                        // Its outline is the library selector's (Up from the Recently
+                                        // Played row), not Compose focus's: Compose put focus on this, the
+                                        // library's first focusable control, by itself, and its ring then
+                                        // stayed on while the selector was somewhere else.
+                                        val clearAllSelected = recentsSelected && HomeInputController.clearAllSelected.value
+                                        Surface(
+                                            onClick = clearAll,
+                                            modifier = Modifier
+                                                .controllerFocusable(
+                                                    controllerId = "home.recents.clearAll",
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    onConfirm = clearAll,
+                                                    ring = false,
+                                                )
+                                                .then(
+                                                    if (clearAllSelected) Modifier
+                                                        .border(3.dp, Color(0xFF3DA5FF).copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+                                                        .border(1.5.dp, Color(0xFF3DA5FF), RoundedCornerShape(12.dp))
+                                                    else Modifier,
+                                                ),
                                             shape = RoundedCornerShape(12.dp),
-                                            onConfirm = clearAll,
-                                            ring = false,
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                        ) {
+                                            Text(
+                                                str("games.recent.clearAll"),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(9.dp))
+                                    if (state.layout == LibraryLayout.Shelf) {
+                                        // Same frosted-glass plank as All Games (bagas: one
+                                        // shelf design everywhere).
+                                        GameShelf(
+                                            games = shownRecents,
+                                            shelfRes = R.drawable.shelf_frosted,
+                                            coverWidth = shelfCoverWidth,
+                                            scroll = true,
+                                            selectedIndex = recentSel,
+                                            onLaunch = { viewModel.launch(it) },
+                                            onDetails = { menuGame = it },
+                                            modifier = Modifier.pastGridPadding(),
                                         )
-                                        .then(
-                                            if (clearAllSelected) Modifier
-                                                .border(3.dp, Color(0xFF3DA5FF).copy(alpha = 0.30f), RoundedCornerShape(12.dp))
-                                                .border(1.5.dp, Color(0xFF3DA5FF), RoundedCornerShape(12.dp))
-                                            else Modifier,
-                                        ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                                ) {
-                                    Text(
-                                        str("games.recent.clearAll"),
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(9.dp))
-                            if (state.layout == LibraryLayout.Shelf) {
-                                // Same frosted-glass plank as All Games (bagas: one
-                                // shelf design everywhere).
-                                GameShelf(
-                                    games = shownRecents,
-                                    shelfRes = R.drawable.shelf_frosted,
-                                    coverWidth = shelfCoverWidth,
-                                    scroll = true,
-                                    selectedIndex = recentSel,
-                                    onLaunch = { viewModel.launch(it) },
-                                    onDetails = { menuGame = it },
-                                    modifier = Modifier.pastGridPadding(),
-                                )
-                            } else {
-                                val recentsRowState = rememberLazyListState()
-                                LaunchedEffect(recentSel) {
-                                    if (recentSel >= 0) recentsRowState.animateScrollToItem(recentSel)
-                                }
-                                LazyRow(
-                                    state = recentsRowState,
-                                    modifier = Modifier.pastGridPadding(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                ) {
-                                    itemsIndexed(shownRecents, key = { _, g -> g.uri.toString() }) { index, game ->
-                                        RecentGameCard(
-                                            game = game,
-                                            selected = index == recentSel,
-                                            onClick = { viewModel.launch(game) },
-                                            onDetails = { menuGame = game },
-                                        )
+                                    } else {
+                                        val recentsRowState = rememberLazyListState()
+                                        LaunchedEffect(recentSel) {
+                                            if (recentSel >= 0) recentsRowState.animateScrollToItem(recentSel)
+                                        }
+                                        LazyRow(
+                                            state = recentsRowState,
+                                            modifier = Modifier.pastGridPadding(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                        ) {
+                                            itemsIndexed(shownRecents, key = { _, g -> g.uri.toString() }) { index, game ->
+                                                RecentGameCard(
+                                                    game = game,
+                                                    selected = index == recentSel,
+                                                    onClick = { viewModel.launch(game) },
+                                                    onDetails = { menuGame = game },
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                }
-
-                // Category sections, one row each, sitting between Recently Played and the
-                // full library. Grid and Shelf only: List gets a dropdown filter in the toolbar
-                // instead, because stacking rows in a one-column list just makes a longer list.
-                //
-                // Hidden while SEARCHING, exactly like Recently Played above — a search should
-                // show matches, not matches re-sorted into shelves.
-                if (state.layout != LibraryLayout.List && state.query.isBlank() && state.initialized) {
-                    val categoryNames = com.armsx2.GameCategories.names()
-                    categoryNames.forEach { categoryName ->
-                        val members = com.armsx2.GameCategories.members(categoryName)
-                        // Resolve against the games actually in the library, so a category
-                        // holding a game the user has since deleted simply shows fewer, rather
-                        // than an empty shelf with a title over it.
-                        val categoryGames = state.visibleGames.filter { g ->
-                            g.settingsKey?.let { it in members } == true
-                        }
-                        if (categoryGames.isEmpty()) return@forEach
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "category-$categoryName") {
+                        is LibraryItem.Category -> item(span = { GridItemSpan(maxLineSpan) }, key = "category-${above.name}") {
                             Column {
                                 SectionTitle(
-                                    categoryName,
-                                    detail = categoryGames.size.toString(),
+                                    above.name,
+                                    detail = above.games.size.toString(),
                                     modifier = Modifier
                                         .padding(start = if (state.layout == LibraryLayout.Shelf) 4.dp else 0.dp)
                                         .combinedClickable(
                                             onClick = {},
-                                            onLongClick = { manageCategory = categoryName },
+                                            onLongClick = { manageCategory = above.name },
                                         ),
                                 )
                                 Spacer(Modifier.height(9.dp))
                                 if (state.layout == LibraryLayout.Shelf) {
                                     GameShelf(
-                                        games = categoryGames,
+                                        games = above.games,
                                         shelfRes = R.drawable.shelf_frosted,
                                         coverWidth = shelfCoverWidth,
                                         scroll = true,
@@ -880,7 +853,7 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         contentPadding = PaddingValues(horizontal = 8.dp),
                                     ) {
-                                        itemsIndexed(categoryGames, key = { _, g -> g.uri.toString() }) { _, game ->
+                                        itemsIndexed(above.games, key = { _, g -> g.uri.toString() }) { _, game ->
                                             RecentGameCard(
                                                 game = game,
                                                 selected = false,
@@ -893,17 +866,12 @@ fun HomeScreen(
                                 Spacer(Modifier.height(4.dp))
                             }
                         }
-                    }
-                }
-
-                // Separate the Recently Played shelf from the full library with an
-                // "All Games" header so the two rows don't run together.
-                if (shownRecents.isNotEmpty() && state.initialized && state.visibleGames.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
-                        )
+                        LibraryItem.Divider -> item(span = { GridItemSpan(maxLineSpan) }) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
+                            )
+                        }
                     }
                 }
 
