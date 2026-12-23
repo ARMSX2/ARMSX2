@@ -216,6 +216,6 @@ internal class GranTurismoGauges : GameGauges() {
         const val DETAIL = 4
 
         /** Whether the game leaves out its whole dashboard and not just its map. Stays for as long as the app runs. */
-        var wholeDashboard = false
+        var wholeDashboard = true
     }
 }
