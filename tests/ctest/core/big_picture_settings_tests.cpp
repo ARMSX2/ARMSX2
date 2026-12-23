@@ -532,15 +532,19 @@ TEST_F(BigPictureSettings, AGamesOldThreadSettingsAreShownInTheirRows)
 		EXPECT_FALSE(si.ContainsValue(section, "vuThread")) << where;
 		EXPECT_TRUE(si.GetBoolValue("EmuCore", "EnableCheats", false)) << where;
 	};
+	const auto expect_file = [&](const char* where) {
+		INISettingsInterface file(path);
+		ASSERT_TRUE(file.Load());
+		expect(file, where);
+	};
 	expect(*s_game_settings_interface, "on the pages");
+	expect_file("in the file");
 
 	// A change of another setting takes none of it back.
 	s_game_settings_interface->SetBoolValue("EmuCore", "EnableWideScreenPatches", true);
 	SaveGameSettings();
 	expect(*s_game_settings_interface, "on the pages after a change");
-	INISettingsInterface file(path);
-	ASSERT_TRUE(file.Load());
-	expect(file, "in the file");
+	expect_file("in the file after a change");
 }
 
 // Each renderer has its own adapters, and the highest resolution on offer is the chosen adapter's.
