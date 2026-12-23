@@ -1085,6 +1085,15 @@ TEST_F(VMReset, ASlotEndsWithTheNewerOfTwoSaves)
 	}
 }
 
+// Lets the saves that HoldSavesForTests() holds go on after a moment, in which the caller begins to wait for them.
+static std::thread LetSavesGoOnSoon()
+{
+	return std::thread([]() {
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		VMManager::Internal::HoldSavesForTests(false);
+	});
+}
+
 // Everyone who waits for the saves waits until the files are there, however many wait at once.
 TEST_F(VMReset, EveryWaitForASaveLastsUntilItIsWritten)
 {
@@ -1093,14 +1102,17 @@ TEST_F(VMReset, EveryWaitForASaveLastsUntilItIsWritten)
 			PauseSavableGame();
 			EmuConfig.Savestate.CompressionType = SavestateCompressionMethod::Deflate;
 			EmuConfig.Savestate.CompressionRatio = SavestateCompressionLevel::VeryHigh;
+			VMManager::Internal::HoldSavesForTests(true);
 			VMManager::SaveStateToSlot(1, true, [](const std::string&) { CHECK_IN_CHILD(!"saved"); });
 
 			std::thread other(&VMManager::WaitForSaveStateFlush);
 			std::this_thread::sleep_for(std::chrono::milliseconds(50));
-			CHECK_IN_CHILD(!FileSystem::FileExists(SlotPath(1).c_str())); // still being packed
+			CHECK_IN_CHILD(!FileSystem::FileExists(SlotPath(1).c_str()));
+			std::thread go_on = LetSavesGoOnSoon();
 			VMManager::WaitForSaveStateFlush();
 			CHECK_IN_CHILD(FileSystem::FileExists(SlotPath(1).c_str()));
 			other.join();
+			go_on.join();
 
 			// Nobody waits for ever for one that failed.
 			std::string why;
@@ -1123,10 +1135,12 @@ TEST_F(VMReset, ASlotThatIsBeingWrittenHasAState)
 			};
 			PauseSavableGame();
 			CHECK_IN_CHILD(!has_state(1));
+			VMManager::Internal::HoldSavesForTests(true);
 			VMManager::SaveStateToSlot(1, true, [](const std::string&) { CHECK_IN_CHILD(!"saved"); });
 			CHECK_IN_CHILD(has_state(1));
 			CHECK_IN_CHILD(!FileSystem::FileExists(SlotPath(1).c_str()));
 			CHECK_IN_CHILD(!has_state(2));
+			VMManager::Internal::HoldSavesForTests(false);
 			VMManager::WaitForSaveStateFlush();
 			CHECK_IN_CHILD(has_state(1));
 			CHECK_IN_CHILD(FileSystem::DeleteFilePath(SlotPath(1).c_str()));
@@ -1146,15 +1160,18 @@ TEST_F(VMReset, ARecordingPlaysFromTheStateThatIsBeingWritten)
 			const std::string path = EmuFolders::Savestates + "/recording.p2m2";
 			const std::string state = path + "_SaveState.p2s";
 			cpuRegs.pc = state_pc;
+			VMManager::Internal::HoldSavesForTests(true);
 			CHECK_IN_CHILD(g_InputRecording.create(path, true, "author"));
 			g_InputRecording.stop();
 			CHECK_IN_CHILD(!g_InputRecording.isActive());
 			CHECK_IN_CHILD(!FileSystem::FileExists(state.c_str()));
 
 			cpuRegs.pc = kGamePc;
+			std::thread go_on = LetSavesGoOnSoon();
 			CHECK_IN_CHILD(g_InputRecording.play(path));
 			CHECK_IN_CHILD(cpuRegs.pc == state_pc);
 			g_InputRecording.stop();
+			go_on.join();
 			PassAndDeleteStates();
 		},
 		::testing::ExitedWithCode(0), "");
@@ -1170,13 +1187,16 @@ TEST_F(VMReset, ARecordingKeepsTheOlderStateThatIsBeingWritten)
 			const std::string path = EmuFolders::Savestates + "/recording.p2m2";
 			const std::string state = path + "_SaveState.p2s";
 			cpuRegs.pc = old_pc;
+			VMManager::Internal::HoldSavesForTests(true);
 			CHECK_IN_CHILD(g_InputRecording.create(path, true, "author"));
 			g_InputRecording.stop();
 			CHECK_IN_CHILD(!FileSystem::FileExists(state.c_str()));
 
 			cpuRegs.pc = kGamePc;
+			std::thread go_on = LetSavesGoOnSoon();
 			CHECK_IN_CHILD(g_InputRecording.create(path, true, "author"));
 			g_InputRecording.stop();
+			go_on.join();
 			CHECK_IN_CHILD(VMManager::LoadState((state + ".bak").c_str()));
 			CHECK_IN_CHILD(cpuRegs.pc == old_pc);
 			CHECK_IN_CHILD(VMManager::LoadState(state.c_str()));
