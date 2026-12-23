@@ -12,7 +12,7 @@
 #include "IPU/IPUdma.h"
 #include "ps2/HwInternal.h"
 
-#include <utility>
+#include <tuple>
 
 bool DMACh::transfer(const char *s, tDMA_TAG* ptag)
 {
@@ -437,6 +437,14 @@ __fi u32 dmacRead32( u32 mem )
 	return psHu32(mem);
 }
 
+// Where a VIF and its DMA channel stand. Whatever takes them on changes some of it.
+static auto vifDmaState(const int idx)
+{
+	const vifStruct& vifX = GetVifX;
+	return std::make_tuple(vifFifoWords(idx), vifX.irq, vifX.irqoffset.value, vifX.inprogress, vifX.done, vifX.waitforvu,
+		vifXch.chcr._u32, vifXch.qwc, vifXch.tadr, vifXRegs.stat._u32);
+}
+
 // Returns TRUE if the caller should do writeback of the register to eeHw; false if the
 // register has no writeback, or if the writeback is handled internally.
 template< uint page >
@@ -454,31 +462,41 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 		if ((psHu32(mem & ~0xff) & 0x100) && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER + 2))
 		{
 			//DevCon.Warning("Gamefix: Write to DMA addr %x while STR is busy!", mem);
-			std::pair<u32, int> last_vif1_fifo = {};
+			// If a turn does not take a VIF on, the VIF waits for an event or for the EE, and both come after this write. The
+			// write is dropped, and the DMA goes on by the event that the turn, or the end of the wait, schedules.
 			while (psHu32(mem & ~0xff) & 0x100)
 			{
 				switch ((mem >> 8) & 0xFF)
 				{
 					case 0x80: // VIF0
+					{
+						const auto before = vifDmaState(0);
 						vif0Interrupt();
+						if (vifDmaState(0) == before)
+							return false;
 						cpuRegs.interrupt &= ~(1 << DMAC_VIF0);
 						break;
+					}
 					case 0x90: // VIF1
 					{
+						const auto before = vifDmaState(1);
 						if (vif1Regs.stat.VEW)
 						{
-							vu1Finish(false);
+							// The VU1 thread is waited for, and VU1 is busy for the EE until this event, which comes now.
+							vu1Finish(THREAD_VU1);
+							if (cpuRegs.interrupt & (1 << VU_MTVU_BUSY))
+							{
+								cpuClearInt(VU_MTVU_BUSY);
+								MTVUInterrupt();
+							}
 							vif1VUFinish();
 						}
 						else
 							vif1Interrupt();
-						cpuRegs.interrupt &= ~(1 << DMAC_VIF1);
-						// The DMA's data comes after what VIF1's FIFO holds. If a turn neither takes any of that nor raises
-						// an interrupt, VIF1 waits for an event or for the EE, and both come after this write, which is dropped.
-						const std::pair<u32, int> vif1_fifo = {vifFifoWords(1), vif1.irq};
-						if (vif1_fifo.first != 0 && vif1_fifo == last_vif1_fifo)
+						// A DMA that is over and only has its end held back for the GS ends now.
+						if (vifDmaState(1) == before && !(GSPace::PacingOn() && GSPace::OnHeldChannelWrite(DMAC_VIF1, true)))
 							return false;
-						last_vif1_fifo = vif1_fifo;
+						cpuRegs.interrupt &= ~(1 << DMAC_VIF1);
 						break;
 					}
 					case 0xA0: // GIF

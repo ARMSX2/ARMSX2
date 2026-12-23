@@ -1477,8 +1477,7 @@ TEST_F(Vif1Fifo, AStoreToABusyD1EndsWhileVif1CannotGoOn)
 	{
 		if (who == Vu1::Thread && c.wait == Wait::Vu1Stop)
 			continue; // it does not stop on a T bit
-		// The VU1 thread's program is over for the EE only at an event.
-		const bool ends = c.wait == Wait::None && who != Vu1::Thread;
+		const bool ends = c.wait == Wait::None;
 		SCOPED_TRACE(testing::Message() << Name(who) << ", waits for " << c.name);
 		Begin(who);
 		EmuConfig.Gamefixes.DMABusyHack = true;
@@ -1527,6 +1526,90 @@ TEST_F(Vif1Fifo, AStoreToABusyD1EndsWhileVif1CannotGoOn)
 		EXPECT_EQ(Fqc(), 0u);
 		EXPECT_EQ(memRead32(D1_MADR), Addr(2));
 	}
+}
+
+// The same with the FIFO empty: what VIF1 cannot take in the meantime is the DMA's own data, behind an MSCAL.
+TEST_F(Vif1Fifo, AStoreToABusyD1EndsWhileItsOwnDataWaits)
+{
+	enum class Wait
+	{
+		None, // VU1 runs a program, which the fix ends too
+		Stopped,
+		Gif,
+		Vu1Stop,
+	};
+	for (const Vu1 who : kEveryVu1)
+	for (const Wait wait : {Wait::None, Wait::Stopped, Wait::Gif, Wait::Vu1Stop})
+	{
+		if (who == Vu1::Thread && wait == Wait::Vu1Stop)
+			continue; // it does not stop on a T bit
+		SCOPED_TRACE(testing::Message() << Name(who) << ", wait " << static_cast<int>(wait));
+		Begin(who);
+		EmuConfig.Gamefixes.DMABusyHack = true;
+		VU0.VI[REG_FBRST].UL = 0x800; // a T bit stops VU1
+		u32* const q = Qw(0);
+		q[0] = TagLo(2, kTagEnd);
+		q[2] = MsCal(wait == Wait::Vu1Stop ? kStop : kWork);
+		q[3] = wait == Wait::Gif ? kFlushA : kFlushE;
+		q[4] = VifMark(1);
+		q[5] = MsCal(kNext);
+		q[8] = VifItop(0x155);
+		q[11] = VifMark(2);
+		if (wait == Wait::Gif)
+		{
+			KickGifNormal(64, BuildGifPacket(64, 2048, true));
+			ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (memRead32(GIF_STAT) & (3u << 10)) == (3u << 10); }));
+		}
+		if (wait == Wait::Stopped)
+			memWrite32(VIF1_FBRST, 4);
+		KickVifChain(0);
+
+		const u64 start = cpuRegs.cycle;
+		ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to D1_TADR", []() { memWrite32(D1_TADR, Addr(32)); }));
+		const bool ends = wait == Wait::None;
+		EXPECT_EQ(Str(memRead32(D1_CHCR)), !ends);
+		EXPECT_EQ(memRead32(D1_TADR), ends ? Addr(32) : Addr(0));
+		EXPECT_EQ(memRead32(VIF1_MARK), ends ? 2u : 0u);
+		EXPECT_EQ(cpuRegs.cycle, start) << "the store cost time";
+
+		for (u32 i = 0; i < 1000 && wait != Wait::Gif; i++)
+			Step();
+		EXPECT_EQ(Str(memRead32(D1_CHCR)), !ends);
+		if (wait == Wait::Stopped)
+			memWrite32(VIF1_FBRST, 8);
+		else if (wait == Wait::Vu1Stop)
+			vu1ResetRegs(); // the EE writes RS1 to VU0's FBRST
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D1_CHCR)) && !(VpuStat() & kVu1Busy); }));
+		EXPECT_EQ(memRead32(VIF1_MARK), 2u);
+		EXPECT_EQ(memRead32(VIF1_ITOPS), 0x155u);
+		EXPECT_EQ(Vi(2), wait == Wait::Vu1Stop ? 0u : 1u);
+		EXPECT_EQ(Vi(3), wait == Wait::Vu1Stop ? 0x10u : 0x11u);
+	}
+}
+
+// D1 waits at a REFS tag until the stall address is past its data. The store ends, and D1 goes on when the address moves,
+// which it looks for by itself.
+TEST_F(Vif1Fifo, AStoreToABusyD1EndsWhileTheDmaWaitsForTheStallAddress)
+{
+	Begin(Vu1::MicroVu);
+	EmuConfig.Gamefixes.DMABusyHack = true;
+	constexpr u32 kTagRefs = 4;
+	Qw(0)[0] = TagLo(1, kTagRefs);
+	Qw(0)[1] = Addr(4);
+	Qw(1)[0] = TagLo(0, kTagEnd);
+	Qw(4)[0] = VifMark(6);
+	memWrite32(DMAC_CTRL, 1 | (1 << 6)); // VIF1 is the drain
+	memWrite32(DMAC_STADR, Addr(4));
+	KickVifChain(0);
+	ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to D1_TADR", []() { memWrite32(D1_TADR, Addr(32)); }));
+	EXPECT_TRUE(Str(memRead32(D1_CHCR)));
+	EXPECT_EQ(memRead32(D1_TADR), Addr(0));
+	for (u32 i = 0; i < 1000; i++)
+		Step();
+	EXPECT_EQ(memRead32(VIF1_MARK), 0u);
+	memWrite32(DMAC_STADR, Addr(5));
+	ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D1_CHCR)); }));
+	EXPECT_EQ(memRead32(VIF1_MARK), 6u);
 }
 
 // With STAT.FDR set FQC counts what the GS sends, whatever the EE stored before.
@@ -1872,6 +1955,41 @@ TEST_F(Vif0Fifo, TheFifoGoesOnWithTheDmacOff)
 		ASSERT_NO_FATAL_FAILURE(RunUntilMark0(dma ? 9 : 2));
 		EXPECT_EQ(memRead32(VIF0_ITOPS), 0x55u);
 		EXPECT_EQ(VU0.VI[3].UL, 0x11u);
+	}
+}
+
+// With the DMA busy fix a store to a register of a running D0 ends too while VIF0 waits, with data in the FIFO or
+// without. It changes nothing, and the DMA goes on after the wait.
+TEST_F(Vif0Fifo, AStoreToABusyD0EndsWhileVif0Waits)
+{
+	for (const bool interpreter : {true, false})
+	for (const bool fifo : {false, true})
+	for (const bool stopped : {false, true})
+	{
+		SCOPED_TRACE(testing::Message() << (interpreter ? "interpreter" : "microVU") << (fifo ? ", FIFO" : "") << (stopped ? ", VU0 is stopped" : ""));
+		BeginVu0(interpreter);
+		EmuConfig.Gamefixes.DMABusyHack = true;
+		VU0.VI[REG_FBRST].UL = 0x8; // a T bit stops VU0
+		u32* const q = Qw(0);
+		q[0] = TagLo(1, kTagEnd);
+		q[4] = kFlushE;
+		q[5] = MsCal(kNext);
+		q[6] = VifMark(3);
+		ASSERT_NO_FATAL_FAILURE(Store0({{kVifNop, kVifNop, kVifNop, MsCal(stopped ? kStop : kWork)}}));
+		if (stopped)
+			ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (VpuStat() & kVu0TStop) != 0; }));
+		if (fifo)
+			ASSERT_NO_FATAL_FAILURE(Store0({{kFlushE, VifItop(0x55), kVifNop, kVifNop}}));
+		Kick0(true, 0, 0);
+		ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to D0_TADR", []() { memWrite32(D0_TADR, Addr(32)); }));
+		EXPECT_TRUE(Str(memRead32(D0_CHCR)));
+		EXPECT_EQ(memRead32(D0_TADR), Addr(0));
+		if (stopped)
+			vu0ResetRegs(); // the EE writes RS0 to VU0's FBRST
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D0_CHCR)); }));
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark0(3));
+		EXPECT_EQ(memRead32(VIF0_ITOPS), fifo ? 0x55u : 0u);
+		EXPECT_EQ(VU0.VI[3].UL, stopped ? 0x10u : 0x11u);
 	}
 }
 

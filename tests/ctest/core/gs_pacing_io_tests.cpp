@@ -8,6 +8,7 @@
 #include "Gif_Unit.h"
 #include "R5900.h"
 #include "VMManager.h"
+#include "Vif_Dma.h"
 #include "ps2/HwInternal.h"
 
 #include <cstdlib>
@@ -56,6 +57,31 @@ namespace
 	TEST(GsPacingIO, ForceStopCancelsHeldGifWithoutCompletion)
 	{
 		EXPECT_EXIT(std::_Exit(CheckGifWrite(false)), ::testing::ExitedWithCode(0), "");
+	}
+
+	int CheckVifRegisterWrite()
+	{
+		SeedHolds();
+		EmuConfig.Gamefixes.DMABusyHack = true;
+		constexpr u32 vif_bit = 1u << DMAC_VIF1;
+		psHu32(DMAC_STAT) = 0;
+		psHu32(DMAC_ENABLER) = 0;
+		dmacRegs.ctrl._u32 = 1;
+		vif1ch.chcr._u32 = 0x101;
+		vif1ch.qwc = 0;
+		vif1.done = true;
+		hwWrite32<0x09>(D1_TADR, 0x1000);
+		if (GSPace::HeldSignalsForTest() != 6 || ((cpuRegs.interrupt | cpuRegs.dmastall) & vif_bit))
+			return 1;
+		if (vif1ch.chcr.STR || !(psHu32(DMAC_STAT) & vif_bit))
+			return 2;
+		return vif1ch.tadr == 0x1000 ? 0 : 3;
+	}
+
+	// The DMA busy fix ends a running DMA before the store counts, also one that only waits for the GS.
+	TEST(GsPacingIO, DmaBusyFixCompletesHeldVif1BeforeRegisterWrite)
+	{
+		EXPECT_EXIT(std::_Exit(CheckVifRegisterWrite()), ::testing::ExitedWithCode(0), "");
 	}
 
 	int CheckRegisterPolls()
