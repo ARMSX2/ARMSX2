@@ -139,17 +139,30 @@ namespace Achievements
 	/// Snapshot the current game's achievements as JSON for the in-game
 	/// overlay's right-side panel. Walks rc_client buckets in display
 	/// order (active challenge → recently unlocked → unlocked → almost
-	/// there → locked → unofficial → unsupported). Empty array when no
+	/// there → locked → unofficial → unsupported). Empty arrays when no
 	/// active game / not logged in. Format:
 	///   {
 	///     "active": bool,           // game has any achievements
 	///     "loggedIn": bool,         // a user is logged in to RA
+	///     "hardcore": bool,
 	///     "userName": "string",     // display name when loggedIn
+	///     "score": int, "softcoreScore": int,   // -1: unknown
+	///     "avatarUrl": "string",
+	///     // the [Achievements] settings:
+	///     "notifications", "leaderboardNotifications", "overlays",
+	///     "lbOverlays", "soundEffects", "encoreMode", "spectatorMode",
+	///     "unofficialTestMode": bool,
+	///     "notificationsDuration", "leaderboardsDuration",
+	///     "notificationPosition", "overlayPosition": int,
 	///     "items": [
 	///       { "id": int, "title": "...", "description": "...",
-	///         "points": int, "unlocked": bool, "bucket": int,
-	///         "rarity": float, "measuredProgress": "..." }
-	///     ]
+	///         "points": int, "unlocked": bool, "primed": bool,
+	///         "bucket": int, "subsetId": int, "rarity": float,
+	///         "measuredProgress": "...", "measuredPercent": float,
+	///         "type": int, "unlockedMask": int, "unlockTime": int,
+	///         "iconUrl": "..." }
+	///     ],
+	///     "subsets": [ { "id": int, "title": "...", "numAchievements": int } ]
 	///   }
 	/// Self-contained — no rcheevos headers needed by the caller.
 	std::string GetAchievementsAsJSON();
