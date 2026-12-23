@@ -1562,6 +1562,8 @@ SCAJ-20048:
 SCAJ-20050:
   name: "Fatal Frame II - Crimson Butterfly"
   region: "NTSC-Unk"
+  speedHacks:
+    dynamicPacing: 1
 SCAJ-20052:
   name: "ラチェット&クランク2 ガガガ！銀河のコマンドーっす"
   name-sort: "らちぇっとあんどくらんく2 ががが！ぎんがのこまんどーっす"
@@ -2161,6 +2163,8 @@ SCAJ-20138:
 SCAJ-20139:
   name: "Zero - Shisei no Koe" # Fatal Frame - Rei - Irezumi no Sei
   region: "NTSC-Unk"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SCAJ-20140:
@@ -7353,6 +7357,8 @@ SCKA-20023:
   name-en: "Zero - Red Butterfly" # Fatal Frame II - Crimson Butterfly
   region: "NTSC-K"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SCKA-20024:
   name: "아이토이 그루브"
   name-en: "EyeToy - Groove"
@@ -8204,10 +8210,14 @@ SCKA-20127:
   name: "제로 [PlayStation 2 BigHit Series]" # Undumped on ReDump as of 2025-08-28
   name-en: "Zero [PlayStation 2 BigHit Series]" # Project Zero
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
 SCKA-20128:
   name: "제로 - 붉은 나비 [PlayStation 2 BigHit Series]" # Undumped on ReDump as of 2025-08-28
   name-en: "Zero - Akai Chou [PlayStation 2 BigHit Series]" # Project Zero 2 Crimson Butterfly
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
 SCKA-20129:
   name: "테일즈 오브 레젠디아 [PlayStation 2 BigHit Series]" # Undumped on ReDump as of 2025-08-28
   name-en: "Tales of Legendia [PlayStation 2 BigHit Series]"
@@ -10564,6 +10574,8 @@ SCPS-55002:
   name-sort: "ぜろ"
   name-en: "Fatal Frame"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Reduces blurriness.
     alignSprite: 1 # Fixes vertical lines on hidden ghosts.
@@ -10836,6 +10848,8 @@ SCPS-55043:
   name-sort: "ぜろ"
   name-en: "Fatal Frame"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Reduces blurriness.
     alignSprite: 1 # Fixes vertical lines on hidden ghosts.
@@ -10991,6 +11005,8 @@ SCPS-56008:
   name-en: "Zero" # Project Zero
   region: "NTSC-K"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Reduces blurriness.
     alignSprite: 1 # Fixes vertical lines on hidden ghosts.
@@ -16527,6 +16543,8 @@ SLES-50821:
   name: "Project Zero"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes blurriness.
     alignSprite: 1 # Fixes vertical lines on hidden ghosts.
@@ -20450,6 +20468,8 @@ SLES-52384:
   name: "Project Zero II - Crimson Butterfly"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SLES-52385:
   name: "England International Football"
   region: "PAL-E"
@@ -25107,6 +25127,8 @@ SLES-53825:
   name: "Project Zero 3 - The Tormented"
   region: "PAL-M5"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLES-53826:
@@ -58607,6 +58629,8 @@ SLPS-25074:
   name-en: "Fatal Frame"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes blurriness.
     alignSprite: 1 # Fixes vertical lines on hidden ghosts.
@@ -59958,6 +59982,8 @@ SLPS-25303:
   name-en: "Fatal Frame II - Crimson Butterfly"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SLPS-25304:
   name: "ビーストサップ"
   name-sort: "びーすとさっぷ"
@@ -61462,6 +61488,8 @@ SLPS-25544:
   name-en: "Fatal Frame III - The Tormented"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-25545:
@@ -64462,6 +64490,8 @@ SLPS-73201:
   name-sort: "ぜろ あかいちょう [PlayStation2 the Best]"
   name-en: "Fatal Frame II - Crimson Butterfly [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPS-73202:
   name: "アーマード・コア ネクサス [DISC 1] [PlayStation2 the Best]"
   name-sort: "あーまーどこあ ねくさす [DISC 1] [PlayStation2 the Best]"
@@ -64906,6 +64936,8 @@ SLPS-73245:
   name-sort: "ぜろ しせいのこえ [PlayStation2 the Best]"
   name-en: "Fatal Frame III - The Tormented [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-73246:
@@ -65010,6 +65042,8 @@ SLPS-73255:
   name-sort: "ぜろ [PlayStation2 the Best]"
   name-en: "Fatal Frame [PlayStation 2 the Best - Reprint]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Reduces blurriness.
     alignSprite: 1 # Fixes vertical lines on hidden ghosts.
@@ -65018,11 +65052,15 @@ SLPS-73256:
   name-sort: "ぜろ あかいちょう [PlayStation2 the Best]"
   name-en: "Fatal Frame II - Crimson Butterfly [PlayStation 2 the Best - Reprint]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
 SLPS-73257:
   name: "零 ～刺青の聲～ [PlayStation2 the Best]"
   name-sort: "ぜろ しせいのこえ [PlayStation2 the Best]"
   name-en: "Fatal Frame III - The Tormented [PlayStation 2 the Best - Reprint]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLPS-73258:
@@ -65123,6 +65161,8 @@ SLPS-73405:
   name-sort: "ぜろ [PlayStation2 the Best]"
   name-en: "Fatal Frame [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Reduces blurriness.
     alignSprite: 1 # Fixes vertical lines on hidden ghosts.
@@ -67056,6 +67096,8 @@ SLUS-20388:
   name: "Fatal Frame"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Reduces blurriness.
     alignSprite: 1 # Fixes vertical lines on hidden ghosts.
@@ -69158,6 +69200,8 @@ SLUS-20766:
   name: "Fatal Frame II - Crimson Butterfly"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
 SLUS-20767:
   name: "MX Unleashed"
   region: "NTSC-U"
@@ -72042,6 +72086,8 @@ SLUS-21244:
   name: "Fatal Frame III - The Tormented"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 4 # Reduces blurriness.
 SLUS-21245:
