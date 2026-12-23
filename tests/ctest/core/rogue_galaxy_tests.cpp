@@ -609,6 +609,12 @@ TEST(GamePanels, RogueGalaxysCompassComesBackInAMenuToo)
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(Value<u16>(mem, COMPASS + 12), 10);
 
+	// When the menu closes, the game turns the step on. The compass goes again.
+	mem = Fighting(ALL);
+	mem.Put<u16>(COMPASS + 12, 1);
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ALL, false));
+	EXPECT_EQ(mem.Bytes(), Fighting(ALL).Bytes());
+
 	// A compass that the game has turned off now and for later is not the panel's.
 	mem = Fighting();
 	mem.Put<u16>(COMPASS + 12, 0);

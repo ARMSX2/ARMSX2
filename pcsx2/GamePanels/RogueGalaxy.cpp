@@ -411,9 +411,9 @@ namespace GamePanels
 				switches = FixedSwitches(m, map);
 			}
 
-			// The step that draws the compass. The flags of a step have a bit for now and more bits for later: for a menu or a film
-			// the game moves them up by one, and down again afterwards. They are the same as those of the step that turns the
-			// compass, and with none of them it does not come back by itself.
+			// The step that draws the compass. The lowest flag of a step says whether it runs. For a menu or a film the game moves
+			// the flags up by one, and afterwards down again, and turns the lowest one on. They are the same as those of the step
+			// that turns the compass, so all of them can go and come back at any time.
 			constexpr u32 drawing = 0x4d8820, turning = 0x4d8350;
 			const u32 name = m.Object(drawing), other_name = m.Object(turning);
 			if (name && m.Text(name, "Draw Compass") && other_name && m.Text(other_name, "Step Compass"))
