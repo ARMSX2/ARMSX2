@@ -611,7 +611,7 @@ private fun CompactMenuTabs(selected: EmulationMenuTab, onSelect: (EmulationMenu
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        EmulationMenuTab.entries.forEach { tab ->
+        EmulationMenuTab.shown.forEach { tab ->
             MenuTab(
                 tab, tab == selected, onSelect,
                 Modifier.onGloballyPositioned { starts[tab] = it.positionInParent().x.toInt() },
@@ -633,7 +633,7 @@ private fun MenuRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        EmulationMenuTab.entries.forEach { tab ->
+        EmulationMenuTab.shown.forEach { tab ->
             MenuRailTab(tab, tab == selected, onSelect)
         }
     }

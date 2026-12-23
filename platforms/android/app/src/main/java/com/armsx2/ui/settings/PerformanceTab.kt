@@ -157,7 +157,7 @@ fun PerformanceTab(state: MutableState<Settings>) {
         // depends on a file the user has to supply. Github flavour only — the section
         // returns immediately when BuildConfig.LSFG is false.
         SettingsDivider()
-        com.armsx2.ui.common.LsfgSection(
+        if (!com.armsx2.BuildConfig.LINUX) com.armsx2.ui.common.LsfgSection(
             enabled = s.graphics.lsfgEnabled,
             multiplier = s.graphics.lsfgMultiplier,
             dllPath = s.graphics.lsfgDllPath,

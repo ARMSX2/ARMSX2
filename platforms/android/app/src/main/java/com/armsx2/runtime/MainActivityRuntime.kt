@@ -368,7 +368,14 @@ open class MainActivityRuntime : ComponentActivity() {
          *  native-lib initialize() ("p_szbiosfolder is always externalFilesDir/bios").
          *  Memcards / saves / configs still follow the chosen data root. */
         fun internalBiosDir(context: Context): File =
-            File(context.getExternalFilesDir(null) ?: context.dataDir, "bios")
+            folderOnLinux?.invoke("bios") ?: File(context.getExternalFilesDir(null) ?: context.dataDir, "bios")
+
+        /** On Linux the settings file can put each of the core's folders anywhere: gives the one meant by its usual
+         *  name ("memcards"). Null on Android. */
+        var folderOnLinux: ((String) -> File)? = null
+
+        /** The core's folder [name] in the data folder [root]. */
+        fun dataFolder(root: String, name: String): File = folderOnLinux?.invoke(name) ?: File(root, name)
 
         /** URI-string-independent POSIX resolver. Pulled out of
          *  systemDirPosix so the setup wizard can probe a freshly-picked
@@ -376,6 +383,9 @@ open class MainActivityRuntime : ComponentActivity() {
          *  URI is malformed or its volume ID isn't translatable. */
         fun resolveTreeUriToPosix(uriString: String?): String? {
             val raw = uriString ?: return null
+            // A plain path, or a link to one, is what the core opens already.
+            if (raw.startsWith("/")) return raw
+            if (raw.startsWith("file:")) return raw.toUri().path
             val uri = try {
                 raw.toUri() } catch (_: Exception) { return null }
             val docId = try {

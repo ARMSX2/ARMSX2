@@ -1,0 +1,15 @@
+# Options for the Java machine inside armsx2-sdl, one to a line. @UI@ is this directory.
+-Xmx192m
+-Xss1m
+-XX:+UseSerialGC
+-XX:TieredStopAtLevel=1
+-XX:ReservedCodeCacheSize=48m
+-XX:-UsePerfData
+-Djava.awt.headless=true
+--enable-native-access=ALL-UNNAMED
+# Where Skia's library is.
+-Dskiko.library.path=@UI@/native
+# Classes loaded and linked ahead of time, when make-aot-cache.sh has made the file. A missing file is not an error.
+-XX:AOTCache=@UI@/ui.aot
+-Xlog:aot=off
+-Xlog:cds=off

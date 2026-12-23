@@ -115,20 +115,20 @@ fun AudioTab(state: MutableState<Settings>) {
             field = "spu2NeonReverb",
         ) { apply(s.copy(audio = s.audio.copy(spu2NeonReverb = it))) }
         SettingsDivider()
-        ToggleRow(
+        if (!com.armsx2.BuildConfig.LINUX) ToggleRow(
             str("audio.openSles.label"),
             s.audio.audioOpenSLES,
             description = str("audio.openSles.description"),
             field = "audioOpenSLES",
         ) { apply(s.copy(audio = s.audio.copy(audioOpenSLES = it))) }
-        SettingsDivider()
-        ToggleRow(
+        AndroidOnly { SettingsDivider() }
+        if (!com.armsx2.BuildConfig.LINUX) ToggleRow(
             str("audio.recordingCompatible.label"),
             s.audio.audioRecordingCompatible,
             description = str("audio.recordingCompatible.description"),
             field = "audioRecordingCompatible",
         ) { apply(s.copy(audio = s.audio.copy(audioRecordingCompatible = it))) }
-        SettingsDivider()
+        AndroidOnly { SettingsDivider() }
         ToggleRow(
             str("audio.lightweight.label"),
             s.audio.spu2LightweightMix,

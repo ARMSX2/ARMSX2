@@ -46,6 +46,7 @@ internal fun FeaturesPane(
     if (feature == null) {
         PauseFeature.entries.takeWhile { it != PauseFeature.SecondScreen }.forEach { page ->
             if (page == PauseFeature.Discord && com.armsx2.ui.ps2.LocalPs2Collector.current != null) return@forEach
+            if (com.armsx2.BuildConfig.LINUX && (page == PauseFeature.Discord || page == PauseFeature.RemotePlay)) return@forEach
             CompactAction(str(page.titleKey), page.glyph, Modifier.fillMaxWidth()) {
                 last = page.ordinal
                 viewModel.showFeature(page)
@@ -70,6 +71,7 @@ internal fun FeaturesPane(
 
 @Composable
 private fun FeatureSwitches(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
+    if (com.armsx2.BuildConfig.LINUX) return // One screen, and no phone headset.
     val app = LocalContext.current.applicationContext
     MenuSwitchRow(str("pause.second"), SecondScreen.enabled.value) { SecondScreen.set(app, it) }
     if (SecondScreen.enabled.value) {

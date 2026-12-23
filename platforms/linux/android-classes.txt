@@ -1,0 +1,26 @@
+# Classes taken as they are from Android's own source (Apache-2.0), in the jar Robolectric publishes of it.
+# Native methods in them get an empty body; "open" also gives one to abstract methods. Each brings its nested classes.
+# Every other android.* class the app names is either written by hand in src/main/java/android, or generated without any
+# code in it, only names (tools/AndroidClasses.java).
+
+open android.content.Context
+android.content.ContextWrapper
+android.content.SharedPreferences
+android.content.ClipData
+android.content.ClipDescription
+android.content.ContentValues
+android.database.Cursor
+android.database.CrossProcessCursor
+android.database.AbstractCursor
+android.database.MatrixCursor
+android.graphics.Insets
+android.graphics.Rect
+android.graphics.RectF
+android.net.Uri
+android.net.UriCodec
+android.os.Parcelable
+android.util.ArraySet
+android.util.Base64
+android.util.LruCache
+android.view.KeyEvent
+android.view.WindowManager

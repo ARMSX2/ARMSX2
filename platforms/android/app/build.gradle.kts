@@ -153,6 +153,8 @@ android {
         // updater instead of inferring it from versionCode magnitude.
         buildConfigField("String", "CHANNEL", "\"${armsx2Channel.get()}\"")
         buildConfigField("String", "GIT_COMMIT", "\"${armsx2GitCommit.get()}\"")
+        // True only in platforms/linux, which compiles these sources for Linux.
+        buildConfigField("boolean", "LINUX", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {

@@ -103,6 +103,9 @@ private fun openExternalUrl(context: Context, url: String) {
     }
 }
 
+/** Rows for what the Linux build does not have. The core reads the controllers there. */
+private val NOT_ON_LINUX = setOf("ps2.mode", "tab.controls", "friends.title", "remoteplay.title", "underclock.title")
+
 private data class DrawerItem(
     val titleKey: String,
     val glyph: String,
@@ -301,7 +304,7 @@ private fun DrawerSection(
         letterSpacing = 1.2.sp,
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
     )
-    items.forEachIndexed { index, item ->
+    items.filterNot { com.armsx2.BuildConfig.LINUX && it.titleKey in NOT_ON_LINUX }.forEachIndexed { index, item ->
         DrawerRow(
             // Keyed by titleKey, NOT by the destination class: SettingsControllerNav keys both
             // register() and setPosition() by this id, so two rows sharing one id collapse into a

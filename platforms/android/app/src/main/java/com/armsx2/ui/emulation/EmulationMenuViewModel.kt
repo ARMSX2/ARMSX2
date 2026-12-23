@@ -20,6 +20,12 @@ enum class EmulationMenuTab(val titleKey: String) {
     Controls("tab.controls"),
     Features("pause.features"),
     Achievements("ra.title"),
+    ;
+
+    companion object {
+        /** The tabs offered. On Linux the core reads the controllers, so Controls has nothing to set. */
+        val shown = entries.filterNot { com.armsx2.BuildConfig.LINUX && it == Controls }
+    }
 }
 
 enum class PauseFeature(val titleKey: String, val glyph: String) {
@@ -123,7 +129,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun cycleTab(delta: Int) {
-        val tabs = EmulationMenuTab.entries
+        val tabs = EmulationMenuTab.shown
         val current = tabs.indexOf(state.value.tab)
         selectTab(tabs[(current + delta).floorMod(tabs.size)])
     }

@@ -1060,6 +1060,15 @@ data class Settings(
         // so ApplySettings → CheckForConfigChanges recreates the stream on toggle.
         put("SPU2/Output", "AndroidOpenSLES", "bool", audio.audioOpenSLES.toString())
         put("SPU2/Output", "AndroidRecordingCompatible", "bool", audio.audioRecordingCompatible.toString())
+        // Android sets these with the native calls above and in MainActivityRuntime.applyRendererPrefs. On Linux they
+        // are kept in the settings files like everything else.
+        if (com.armsx2.BuildConfig.LINUX) {
+            put("SPU2/Output", "StandardVolume", "int", audio.audioVolume.coerceIn(0, 200).toString())
+            put("SPU2/Output", "OutputMuted", "bool", audio.audioMuted.toString())
+            put("SPU2/Output", "SwapChannels", "bool", audio.audioSwapChannels.toString())
+            put("EmuCore/GS", "Renderer", "int", (RENDERER_NUMBERS[output.renderer] ?: -1).toString())
+            put("EmuCore/GS", "upscale_multiplier", "float", output.upscaleFloat.toString())
+        }
         // Lightweight mix (skip reverb) — read live in MixCore via EmuConfig.SPU2.
         put("SPU2/Output", "LightweightMode", "bool", audio.spu2LightweightMix.toString())
         // Patches / cheats (EmuCore). Reloaded by ApplySettings →
@@ -1360,6 +1369,9 @@ data class Settings(
             ),
             audio = this.audio.copy(
                 // ---- Audio (SPU2/Output) — SyncMode is TimeStretch/Disabled ----
+                audioVolume = intAt("SPU2/Output/StandardVolume")?.takeIf { com.armsx2.BuildConfig.LINUX } ?: this.audio.audioVolume,
+                audioMuted = boolAt("SPU2/Output/OutputMuted")?.takeIf { com.armsx2.BuildConfig.LINUX } ?: this.audio.audioMuted,
+                audioSwapChannels = boolAt("SPU2/Output/SwapChannels")?.takeIf { com.armsx2.BuildConfig.LINUX } ?: this.audio.audioSwapChannels,
                 audioTimeStretch = strAt("SPU2/Output/SyncMode")?.let { it == "TimeStretch" } ?: this.audio.audioTimeStretch,
                 audioBufferMs = intAt("SPU2/Output/BufferMS") ?: this.audio.audioBufferMs,
                 audioOutputLatencyMs = intAt("SPU2/Output/OutputLatencyMS") ?: this.audio.audioOutputLatencyMs,
@@ -1734,7 +1746,7 @@ data class Settings(
      *  database overwrote every one of those settings it also sets. */
     fun stageGameSettingsIni(global: Settings, serial: String) {
         synchronized(gameIniExportLock) {
-            if (!ConfigStore.canExport(serial)) {
+            if (!ConfigStore.canExport(serial) || gameFiles?.exists(serial) == true) {
                 NativeApp.gameIniClearStage()
                 return
             }
@@ -1762,6 +1774,10 @@ data class Settings(
         forced.addAll(claims.keys)
         for ((id, value) in effective) {
             if (baseline[id] == value && id !in forced) continue
+            val cut = id.lastIndexOf('/')
+            NativeApp.gameIniPut(id.substring(0, cut), id.substring(cut + 1), value)
+        }
+        gameFiles?.foreignKeys(claimsFor, effective.keys)?.forEach { (id, value) ->
             val cut = id.lastIndexOf('/')
             NativeApp.gameIniPut(id.substring(0, cut), id.substring(cut + 1), value)
         }
@@ -2298,10 +2314,21 @@ data class Settings(
          *  thread can be saving settings. */
         private val gameIniExportLock = Any()
 
+        /** Set on Linux, where other programs write the per-game files too and a file there is already is the player's:
+         *  a launch leaves it alone, and a rewrite keeps the keys this app does not know. Null on Android. */
+        internal interface GameFiles {
+            fun exists(serial: String): Boolean
+            fun foreignKeys(serial: String?, known: Set<String>): Map<String, String>
+        }
+        internal var gameFiles: GameFiles? = null
+
         @JvmStatic
         internal var emitSink: ((String, String, String, String) -> Unit)?
             get() = emitSinkLocal.get()
             set(value) = emitSinkLocal.set(value)
+
+        /** [OutputSettings.renderer] as the core's GSRendererType. Anything else is Auto (-1). */
+        private val RENDERER_NUMBERS = mapOf("opengl" to 12, "software" to 13, "vulkan" to 14)
 
         /** Values of the thread choices ([CpuSettings.vu1ThreadChoice], [CpuSettings.iopThreadChoice],
          *  [DisplaySettings.gsSplitChoice]), as the core reads them. */
