@@ -122,6 +122,7 @@ namespace GamePanels
 	extern const Panel RESIDENT_EVIL_4_PANEL;
 	extern const Panel GOD_HAND_PANEL;
 	extern const Panel BLACK_PANEL;
+	extern const Panel FINAL_FANTASY_X_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

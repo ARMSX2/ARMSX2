@@ -118,6 +118,7 @@ set(pcsx2Sources
 	GamePanels/RatchetClank3.cpp
 	GamePanels/ResidentEvil4.cpp
 	GamePanels/GodHand.cpp
+	GamePanels/FinalFantasyX.cpp
 	GamePanels/RogueGalaxy.cpp
 	GamePanels/SpiderMan3.cpp
 	GamePanels/DragonQuest8.cpp

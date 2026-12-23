@@ -40,6 +40,7 @@ namespace GamePanels
 			{"SLUS-21134", 0x013E349D, Game::ResidentEvil4, RESIDENT_EVIL_4_PANEL},
 			{"SLUS-21503", 0x6FB69282, Game::GodHand, GOD_HAND_PANEL},
 			{"SLUS-21376", 0x5C891FF1, Game::Black, BLACK_PANEL},
+			{"SLUS-20312", 0xBB3D833A, Game::FinalFantasyX, FINAL_FANTASY_X_PANEL},
 		};
 	} // namespace
 

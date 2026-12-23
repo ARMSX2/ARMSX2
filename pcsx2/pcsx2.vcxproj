@@ -774,6 +774,7 @@
     <ClCompile Include="GamePanels\RatchetClank3.cpp" />
     <ClCompile Include="GamePanels\ResidentEvil4.cpp" />
     <ClCompile Include="GamePanels\GodHand.cpp" />
+    <ClCompile Include="GamePanels\FinalFantasyX.cpp" />
     <ClCompile Include="GamePanels\RogueGalaxy.cpp" />
     <ClCompile Include="GamePanels\SpiderMan3.cpp" />
     <ClCompile Include="GamePanels\DragonQuest8.cpp" />

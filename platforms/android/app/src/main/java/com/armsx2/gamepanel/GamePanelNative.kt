@@ -30,12 +30,13 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     ResidentEvil4(::ResidentEvilGauges),
     GodHand(::GodHandGauges),
     Black(::BlackGauges),
+    FinalFantasyX(::FantasyGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
 internal enum class Item {
     Map, Speed, Rank, Lap, Times, Health, Stamina, Weapon, Foe, Money, Adrenaline, HeroPoints, Wanted, Clock,
-    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Camouflage, Party, Compass, Other,
+    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Camouflage, Party, Compass, Turns, Other,
 }
 
 /** The values of a [GamePanelFrame]: GamePanels::Field, in its order. */
@@ -48,7 +49,7 @@ internal enum class Field {
     Healing, Adrenaline, HeroPoints, Progress, Indoors, InFight, Members, Foes, Bank, Night,
     Room, Height, Spell, Keys, Trident, PartnerHealth, PartnerCapacity, Magazine, CaseColumns, CaseRows, RoomsShown, RoomsEntered,
     RoomsSealed, Destination, Merchants, Dial, Radar, Held, Level, Tension, TensionCap, TensionNeeded, Unleashed, Orbs,
-    OrbsCap, FirstAid, Grenades, PrimaryDone, SecondaryDone, SecondaryAll, SecondaryWanted, Points,
+    OrbsCap, FirstAid, Grenades, PrimaryDone, SecondaryDone, SecondaryAll, SecondaryWanted, Turned, Points,
 }
 
 /** One sample of a game's own gauges. */
