@@ -595,6 +595,7 @@ void Host::CommitBaseSettingChanges()
 {
 	if (!s_base_settings)
 		return;
+	auto lock = Host::GetSettingsLock();
 	Error err;
 	if (!s_base_settings->Save(&err))
 		Console.ErrorFmt("Failed to save settings: {}", err.GetDescription());
