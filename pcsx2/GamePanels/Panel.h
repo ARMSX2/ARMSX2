@@ -68,6 +68,7 @@ namespace GamePanels
 	extern const Panel LIBERTY_CITY_PANEL, VICE_CITY_PANEL, SAN_ANDREAS_PANEL, SAN_ANDREAS_3_PANEL, LIBERTY_STORIES_PANEL;
 	extern const Panel GOD_OF_WAR_2_PANEL, SNAKE_EATER_PANEL, ARMORED_CORE_3_PANEL, KATAMARI_PANEL, BURNOUT_3_PANEL;
 	extern const Panel GRAN_TURISMO_4_PANEL;
+	extern const Panel COLOSSUS_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

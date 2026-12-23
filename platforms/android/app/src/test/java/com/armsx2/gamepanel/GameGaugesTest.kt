@@ -110,4 +110,12 @@ class GameGaugesTest {
         val (plain, player) = CityGauges.Layer.Plain to CityGauges.Layer.Player
         assertEquals(listOf(plain, plain, player, player, plain), layers.map { it.last() })
     }
+
+    @Test fun aTapOnTheLandZoomsShadowOfTheColossus() {
+        val gauges = PanelGame.Colossus.gauges!!()
+        val frame = GamePanelFrame()
+        assertTrue("on the map", gauges.tap(frame, 341f, 400f, false))
+        assertFalse("a hold", gauges.tap(frame, 341f, 400f, true))
+        assertFalse("beside it", gauges.tap(frame, 900f, 400f, false))
+    }
 }

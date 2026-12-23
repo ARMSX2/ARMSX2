@@ -33,6 +33,7 @@ namespace GamePanels
 		Katamari,
 		Burnout3,
 		GranTurismo4,
+		Colossus,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -97,6 +98,12 @@ namespace GamePanels
 		Fuel,
 		Tank, // 0 when the event uses no fuel
 		Halted, // whether the game's own pause menu is open
+		Breath, // out of 100, and less only under water
+		Foe, // the number of the colossus to beat next, or 0 until the player has met it
+		FoeHealth,
+		FoeCapacity, // 0 while it is not there
+		Beaten, // a bit for each colossus, the first one lowest
+		HorseAway, // metres to the horse, which its place on the map does not give: that depends on the height too
 		Points,
 	};
 
@@ -141,6 +148,9 @@ namespace GamePanels
 		Above,
 		Below,
 	};
+
+	// In Shadow of the Colossus Points holds places on the game's own map instead, in decimetres (east high, north low): the
+	// horse's, which counts if Nearby is 1, and then one for each of the colossi, which counts if Beaten has its bit.
 
 	/// In Armored Core 3 Points holds this many values for each of Weapons weapons instead: the rounds it has left (high
 	/// half) and at most (low half, 0 for one that needs none), its Mount, and the game's word for its kind, 16 characters

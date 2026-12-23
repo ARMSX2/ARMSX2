@@ -113,6 +113,7 @@ set(pcsx2Sources
 	GamePanels/Katamari.cpp
 	GamePanels/Burnout3.cpp
 	GamePanels/GranTurismo4.cpp
+	GamePanels/Colossus.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

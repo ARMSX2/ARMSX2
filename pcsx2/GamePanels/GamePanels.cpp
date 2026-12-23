@@ -27,6 +27,7 @@ namespace GamePanels
 			{"SLUS-21008", 0xFA7E3081, Game::Katamari, KATAMARI_PANEL},
 			{"SLUS-21050", 0xBEBF8793, Game::Burnout3, BURNOUT_3_PANEL},
 			{"SCUS-97328", 0x77E61C8A, Game::GranTurismo4, GRAN_TURISMO_4_PANEL},
+			{"SCUS-97472", 0xC19A374E, Game::Colossus, COLOSSUS_PANEL},
 		};
 	} // namespace
 

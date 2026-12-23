@@ -20,6 +20,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Katamari(::KatamariGauges),
     Burnout3(::BurnoutGauges),
     GranTurismo4(::GranTurismoGauges),
+    Colossus(::ColossusGauges),
 }
 
 /** How much of the game's own display the gauges stand in for: GamePanels::Replaces, in its order. */
@@ -30,7 +31,8 @@ internal enum class Field {
     Id, Valid, Generation, Health, Capacity, Armour, Money, Wanted, Hour, Minute, Vehicle, Speed, Condition, East,
     North, Facing, Clip, Reserve, Magic, MagicCap, Rage, Eyes, Feathers, Stamina, StaminaCap, Camo, Uniform, Face, Heat,
     Energy, Charging, Selected, Weapons, Diameter, StartDiameter, Nearby, Scene, Miles, Gear, Revs, RedLine, DialEnd,
-    Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted, Points,
+    Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted, Breath,
+    Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Points,
 }
 
 /** One sample of a game's own gauges. */
