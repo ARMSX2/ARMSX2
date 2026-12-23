@@ -439,6 +439,41 @@ TEST_F(AchievementsClient, AFlushFinishesTheLoginOfTheRunningClient)
 	EXPECT_EQ(LoggedInAs(), "User");
 }
 
+// ------------------------------------------------------------------ the menu's snapshot
+
+TEST_F(AchievementsClient, TheMenuDoesNotWaitForTheServer)
+{
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+	const std::string item = R"("title":"First")";
+	EXPECT_NE(Achievements::GetAchievementsAsJSON().find(item), std::string::npos);
+
+	std::unique_lock busy = Achievements::GetLock();
+	std::future<std::string> menu = std::async(std::launch::async, &Achievements::GetAchievementsAsJSON);
+	EXPECT_EQ(menu.wait_for(5s), std::future_status::ready) << "the menu waited for the client";
+	busy.unlock();
+	const std::string json = menu.get();
+	EXPECT_EQ(json.find(item), std::string::npos);
+	EXPECT_NE(json.find(R"("active":false,"loggedIn":true)"), std::string::npos) << json;
+}
+
+// The client is busy for a moment in every frame.
+TEST_F(AchievementsClient, AFrameInProgressDoesNotEmptyTheMenu)
+{
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+
+	// More than one try, for a machine that does not run this thread for a while.
+	bool shown = false;
+	for (int i = 0; i < 10 && !shown; i++)
+	{
+		std::unique_lock busy = Achievements::GetLock();
+		std::future<std::string> menu = std::async(std::launch::async, &Achievements::GetAchievementsAsJSON);
+		std::this_thread::sleep_for(5ms);
+		busy.unlock();
+		shown = menu.get().find(R"("title":"First")") != std::string::npos;
+	}
+	EXPECT_TRUE(shown);
+}
+
 // ------------------------------------------------------------------ Big Picture
 
 namespace

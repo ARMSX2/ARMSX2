@@ -170,6 +170,7 @@ namespace Achievements
 	///     ],
 	///     "subsets": [ { "id": int, "title": "...", "numAchievements": int } ]
 	///   }
+	/// Reports no game while the client waits for the server. Callable from a UI thread.
 	/// Self-contained — no rcheevos headers needed by the caller.
 	std::string GetAchievementsAsJSON();
 

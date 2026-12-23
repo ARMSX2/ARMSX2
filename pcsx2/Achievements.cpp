@@ -84,6 +84,9 @@ namespace Achievements
 	// Some API calls are really slow. Set a longer timeout.
 	static constexpr float SERVER_CALL_TIMEOUT = 60.0f;
 
+	// How long GetAchievementsAsJSON() waits for the lock.
+	static constexpr double SNAPSHOT_LOCK_TIMEOUT_MS = 50.0;
+
 	// Chrome uses 10 server calls per domain, seems reasonable.
 	static constexpr u32 MAX_CONCURRENT_SERVER_CALLS = 10;
 
@@ -702,9 +705,15 @@ std::string Achievements::GetAchievementsAsJSON()
 	out.reserve(4096);
 	out += '{';
 
-	auto lock = GetLock();
+	// A menu calls this on its UI thread, and a load of a state or a shutdown can hold the lock until the server answers.
+	// Then this gives up and reports no game. A frame holds the lock for a moment only.
+	std::unique_lock lock(s_achievements_mutex, std::defer_lock);
+	Common::Timer timer;
+	while (!lock.try_lock() && timer.GetTimeMilliseconds() < SNAPSHOT_LOCK_TIMEOUT_MS)
+		Threading::Sleep(1);
+	rc_client_t* const client = lock.owns_lock() ? s_client : nullptr;
 
-	const bool active = HasActiveGame() && s_has_achievements;
+	const bool active = client && HasActiveGame() && s_has_achievements;
 
 	// `s_client` is the persistent rc_client created by Achievements::Initialize,
 	// which only runs when a VM is initialized AND EmuConfig.Achievements.Enabled.
@@ -714,7 +723,7 @@ std::string Achievements::GetAchievementsAsJSON()
 	// "not logged in" even though the auth token was just written to the secrets
 	// layer. Fall back to the persisted Username / Token to detect post-login
 	// state. Token lives in the LAYER_SECRETS in-memory store; Username in BASE.
-	const rc_client_user_t* user = s_client ? rc_client_get_user_info(s_client) : nullptr;
+	const rc_client_user_t* user = client ? rc_client_get_user_info(client) : nullptr;
 	std::string display_name;
 	bool logged_in = false;
 	if (user && user->display_name)
@@ -816,7 +825,7 @@ std::string Achievements::GetAchievementsAsJSON()
 
 	out += ",\"items\":[";
 
-	if (active && s_client)
+	if (active)
 	{
 		bool first = true;
 		ForEachAchievement([&](const rc_client_achievement_bucket_t& bucket, const rc_client_achievement_t& ach) {
@@ -892,9 +901,9 @@ std::string Achievements::GetAchievementsAsJSON()
 	// Subsets (RA bonus/base sets) so the UI can offer per-subset tabs; subset_id 0 is the
 	// base/shared set. Single-subset games get one entry and the UI shows no tabs.
 	out += ",\"subsets\":[";
-	if (active && s_client)
+	if (active)
 	{
-		rc_client_subset_list_t* subset_list = rc_client_create_subset_list(s_client);
+		rc_client_subset_list_t* subset_list = rc_client_create_subset_list(client);
 		if (subset_list)
 		{
 			bool sfirst = true;
