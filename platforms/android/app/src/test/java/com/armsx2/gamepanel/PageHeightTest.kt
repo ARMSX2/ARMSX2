@@ -167,6 +167,10 @@ class PageHeightTest {
         assertEquals(50f, pen.grow(30f, 50f), 0.01f)
     }
 
+    @Test fun aHighPageHasAnArrangementOfItsOwn() {
+        assertEquals(listOf(30f, 30f, 30f, 50f, 50f), listOf(800f, 896f, 1000f, 1049f, 2000f).map { NotingPen(it).pick(30f, 50f) })
+    }
+
     @Test fun whatIsEnlargedKeepsItsPlace() {
         val pen = NotingPen(800f)
         pen.enlarged(2f, 10f, 20f, 100f, 200f) { pen.box(10f, 20f, 5f, 5f, 0, 0f) }
@@ -182,6 +186,15 @@ class PageHeightTest {
         assertTrue(pen.tap(100f, 100f, false) && pen.tap(299f, 499f, true) && pen.tap(300f, 300f, false))
         assertFalse("beside it", pen.tap(500f, 300f, false) || pen.tap(300f, 99f, false))
         assertEquals(listOf("tap", "hold", "on top"), done)
+    }
+
+    @Test fun aHoldDoesNothingWhereThereAreOnlyTaps() {
+        val pen = NotingPen(800f)
+        var taps = 0
+        pen.onTap(100f, 100f, 400f, 400f, holds = false) { taps++ }
+        assertFalse(pen.tap(200f, 200f, true))
+        assertTrue(pen.tap(200f, 200f, false))
+        assertEquals(1, taps)
     }
 
     private companion object {

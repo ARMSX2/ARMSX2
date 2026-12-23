@@ -20,10 +20,10 @@ import android.util.SparseArray
 /**
  * How one game's gauges look. A game with a panel is a file in pcsx2/GamePanels, one of these, and its [PanelGame].
  *
- * The drawing is laid out for [GamePanelFit.WIDTH] by [GamePanelFit.HEIGHT] units, takes the height there is with [Pen.at],
- * [Pen.tall] and [Pen.grow], and has to look finished without any of its pictures, because a game has them in memory only in
- * some scenes. Captions of the instruments stay in English, as in the US versions of the games they belong to; what ARMSX2
- * itself says goes through I18n.
+ * The drawing is laid out for [GamePanelFit.WIDTH] by [GamePanelFit.HEIGHT] units and takes the height there is, either with
+ * [Pen.at], [Pen.tall] and [Pen.grow] or with a second arrangement and [Pen.pick]. It has to look finished without any of its
+ * pictures, because a game has them in memory only in some scenes. Captions of the instruments stay in English, as in the US
+ * versions of the games they belong to; what ARMSX2 itself says goes through I18n.
  */
 internal abstract class GameGauges {
     /** How many squares the game's street map has in a row, and so has the picture with the icons of its radar. */
@@ -351,6 +351,18 @@ internal open class Pen {
     /** A size between [least] in 800 units and [most] in the highest page, for what cannot be [tall] times as large. */
     fun grow(least: Float, most: Float): Float = least + (most - least) * (tall - 1) / (TALLEST - 1)
 
+    /**
+     * Whether a page with two arrangements uses the one for a high page. Some pages, above all those with a round map, cannot
+     * take more height by growing: what stands beside the map has to go below it.
+     */
+    val high: Boolean get() = bottom > (GamePanelFit.HEIGHT + HIGH) / 2
+
+    /**
+     * A number of a page with two arrangements: [usual] in the one that is laid out for 800 units and in the middle of up to
+     * [HIGH], or [inHigh] in the other, which is laid out for an Ayn Thor's page, from -124 to 924.
+     */
+    fun pick(usual: Float, inHigh: Float): Float = if (high) inHigh else usual
+
     /** Draws something [k] times as large, with its place [x], [y] at [toX], [toY]. For a gauge that is drawn in places of its own. */
     open fun enlarged(k: Float, x: Float, y: Float, toX: Float = x, toY: Float = y, draw: () -> Unit) {
         canvas.save()
@@ -363,22 +375,23 @@ internal open class Pen {
     // ---- Taps ----
 
     /** A part of the page that a finger can use, at least 100 units wide and high. */
-    class Place(val left: Float, val top: Float, val right: Float, val bottom: Float, val act: (held: Boolean) -> Unit)
+    class Place(val left: Float, val top: Float, val right: Float, val bottom: Float, val holds: Boolean, val act: (held: Boolean) -> Unit)
 
     /** What was drawn last with [onTap]. */
     val places = ArrayList<Place>()
 
     /**
      * Lets a part of the page do something after a tap or a hold. A page says it in its drawing, so that a finger always finds
-     * what is there. Not within [enlarged].
+     * what is there. Without [holds] a hold does nothing. Not within [enlarged].
      */
-    fun onTap(x: Float, y: Float, w: Float, h: Float, act: (held: Boolean) -> Unit) {
-        places += Place(x, y, x + w, y + h, act)
+    fun onTap(x: Float, y: Float, w: Float, h: Float, holds: Boolean = true, act: (held: Boolean) -> Unit) {
+        places += Place(x, y, x + w, y + h, holds, act)
     }
 
     /** A tap at a place in the drawing, or a hold. Returns whether something is there. */
     fun tap(x: Float, y: Float, held: Boolean): Boolean {
         val place = places.lastOrNull { x >= it.left && x < it.right && y >= it.top && y < it.bottom } ?: return false
+        if (held && !place.holds) return false
         place.act(held)
         return true
     }
@@ -458,6 +471,9 @@ internal open class Pen {
     companion object {
         /** An Ayn Thor's lower screen has 1049 units below the bar, the highest of the screens the pages are made for. */
         const val TALLEST = 1050f / GamePanelFit.HEIGHT
+
+        /** From this height on a page with two arrangements uses the one for a high page. */
+        const val HIGH = 1000f
 
         val RIGHT = Paint.Align.RIGHT
         val CENTER = Paint.Align.CENTER

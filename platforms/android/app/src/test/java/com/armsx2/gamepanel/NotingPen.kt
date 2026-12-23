@@ -58,6 +58,7 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
     }
 
     private fun note(x: Float, y: Float, x2: Float, y2: Float) {
+        if (x == x2 || y == y2) return // nothing to see
         shapes += Shape(minOf(x, x2) * k + movedX, minOf(y, y2) * k + movedY, maxOf(x, x2) * k + movedX, maxOf(y, y2) * k + movedY)
     }
 
@@ -98,4 +99,13 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
         if (there) note(x, y, x + w, y + h)
         return there
     }
+}
+
+/** A tap on a page as it is drawn for a reading, in the height of a Retroid Pocket Duo's. Returns whether something is there. */
+internal fun GameGauges.tapped(
+    v: GamePanelFrame, x: Float, y: Float, held: Boolean = false, pictures: Pictures = Pictures(emptyMap()),
+): Boolean {
+    val pen = NotingPen(896f, pictures)
+    pen.page(this, v)
+    return pen.tap(x, y, held)
 }
