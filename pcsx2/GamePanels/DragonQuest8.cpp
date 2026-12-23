@@ -9,6 +9,7 @@
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <map>
 #include <numbers>
@@ -471,6 +472,30 @@ namespace GamePanels
 			return true;
 		}
 
+		// ---- The game's own display ----
+
+		/// In a fight the game has a window with the party in it. It is one of the parts of the display, each of which has a
+		/// number, the number of the part it belongs to, and its place within that one. All of the window goes with its part, so
+		/// it is moved below the picture. A part has a bit for being hidden too, but the game clears that at every turn, and
+		/// draws fewer random numbers while a window is hidden.
+		std::vector<Switch> DragonQuest8Switches(const Memory& m)
+		{
+			constexpr u32 window = 5001, frame = 5002, never = ~0u;
+			const u32 part = m.Object(0x44ee04), next = part ? m.Object(part + 144) : 0;
+			if (!next || m.Read(part) != window || m.Read(part + 4) != 0 || m.Read(next) != frame || m.Read(next + 4) != window)
+				return {};
+			// Elsewhere the panel shows nothing in place of it.
+			const bool fighting = m.Read(0x3d2860) == 5;
+			const Switch down = {
+				.items = fighting ? Bit(Item::Party) : never,
+				.address = part + 36,
+				.bits = ~0u,
+				.hidden = std::bit_cast<u32>(1000.0f),
+				.shown = 0,
+			};
+			return FixedSwitches(m, {&down, 1});
+		}
+
 		// ---- The maps on the disc ----
 
 		/// The list of the files in the game's archive, and the sector where the archive begins.
@@ -917,5 +942,6 @@ namespace GamePanels
 		.read = ReadDragonQuest8,
 		.memory = {},
 		.disc = PublishMap,
+		.switches = DragonQuest8Switches,
 	};
 } // namespace GamePanels

@@ -632,6 +632,38 @@ TEST(DragonQuest8, LeavesOutTheNotesOfTheDevelopers)
 	EXPECT_EQ(PlaceName(mem.Read(GAME)), std::string(PLACE_NAME, 'x'));
 }
 
+TEST(DragonQuest8, TheGamesWindowGoesInAFightOnly)
+{
+	GuestMemory good = Fighting();
+	ExpectTheReaderDoesNotNotice(GAME, good.Bytes());
+
+	const u32 party = Bit(Item::Party);
+	std::vector<u8> memory = good.Bytes();
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(GAME, memory, Bit(Item::Map), false));
+	ASSERT_TRUE(display.Update(GAME, memory, party, false));
+	std::vector<u8> expected = good.Bytes();
+	constexpr float below = 1000;
+	std::memcpy(&expected[PARTS + 36], &below, sizeof(below));
+	EXPECT_EQ(memory, expected);
+
+	// The fight is over while the panel still has its page up.
+	std::memcpy(&memory[DOING], "\1\0\0\0", 4);
+	EXPECT_TRUE(display.Update(GAME, memory, party, false));
+	EXPECT_TRUE(std::all_of(&memory[PARTS + 36], &memory[PARTS + 40], [](u8 byte) { return byte == 0; }));
+	EXPECT_FALSE(display.Update(GAME, memory, party, false));
+
+	for (const u32 word : {PARTS, PARTS + 36, PARTS + 148, PARTS + 152})
+	{
+		memory = good.Bytes();
+		memory[word] ^= 2;
+		EXPECT_FALSE(OwnDisplay().Update(GAME, memory, party, false)) << "another part of the display";
+	}
+	memory = good.Bytes();
+	std::memcpy(&memory[0x44ee04], "\0\0\0\x7f", 4);
+	EXPECT_FALSE(OwnDisplay().Update(GAME, memory, party, false));
+}
+
 // ---- The maps on the disc ----
 
 namespace

@@ -44,6 +44,8 @@ internal class DragonQuestGauges : GameGauges() {
 
     override val bar = BarColours(GROUND, INK, GOLD)
 
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Party)
+
     override fun Pen.ground() {
         canvas.drawColor(GROUND)
     }
