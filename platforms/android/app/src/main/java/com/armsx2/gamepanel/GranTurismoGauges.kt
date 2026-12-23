@@ -15,11 +15,11 @@ import kotlin.math.min
 internal class GranTurismoGauges : GameGauges() {
     private var peakBoost = 100
 
-    /** The game keeps its map until the outline of the track is on the panel. */
-    override fun replaces(pictures: Pictures): Replaces = when {
-        pictures.track == null -> Replaces.Nothing
-        wholeDashboard -> Replaces.Dashboard
-        else -> Replaces.Map
+    /** The game keeps its dashboard until the outline of the track is on the panel. */
+    override fun draws(pictures: Pictures): Set<Item> = when {
+        pictures.track == null -> emptySet()
+        wholeDashboard -> setOf(Item.Map, Item.Speed, Item.Rank, Item.Lap, Item.Times)
+        else -> setOf(Item.Map)
     }
 
     // The outline is white with a dark edge for the game's daylight. On the panel's dark ground only the white is wanted.

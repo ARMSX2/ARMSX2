@@ -55,8 +55,8 @@ namespace
 	std::mutex s_frame_mutex;
 	Frame s_frame{};
 
-	std::atomic<Replaces> s_replaces{Replaces::Nothing}; // by the gauges that are on the second screen now
-	ReplacedDisplay s_replaced_display; // emulator thread only
+	std::atomic<u32> s_drawn_items{0}; // a bit for each Item that the gauges on the second screen draw now
+	OwnDisplay s_own_display; // emulator thread only
 
 	struct CopyRequest
 	{
@@ -102,7 +102,10 @@ namespace
 
 void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 disc_crc, u32 current_crc)
 {
-	s_game = elf_override.empty() && current_crc == disc_crc ? Identify(disc_serial, disc_crc) : Game::None;
+	const Game game = elf_override.empty() && current_crc == disc_crc ? Identify(disc_serial, disc_crc) : Game::None;
+	if (game != s_game)
+		s_own_display = {};
+	s_game = game;
 	s_generation++;
 }
 
@@ -113,29 +116,26 @@ void GamePanelHost::OnStateLoading()
 
 void GamePanelHost::OnStateLoaded()
 {
-	s_replaced_display.Forget();
+	s_own_display.OnStateLoaded();
 }
 
 void GamePanelHost::OnStateSaving()
 {
 	if (eeMem)
-		s_replaced_display.Apply(s_game, eeMem->Main, Replaces::Nothing);
+		s_own_display.OnStateSaving(s_game, eeMem->Main);
 }
 
 void GamePanelHost::OnVMDestroyed()
 {
 	s_game = Game::None;
 	s_generation++;
-	s_replaced_display.Forget();
+	s_own_display = {};
 }
 
 void GamePanelHost::Update()
 {
 	if (s_game != Game::None && eeMem && VMManager::HasValidVM())
-	{
-		s_replaced_display.Apply(
-			s_game, eeMem->Main, Achievements::IsHardcoreModeActive() ? Replaces::Nothing : s_replaces.load());
-	}
+		s_own_display.Update(s_game, eeMem->Main, s_drawn_items.load(), Achievements::IsHardcoreModeActive());
 
 	if (!s_sample_wanted.load(std::memory_order_relaxed))
 		return;
@@ -172,11 +172,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_armsx2_gamepanel_GamePanelNative_read
 		env->SetIntArrayRegion(output, 0, static_cast<jsize>(frame.size()), frame.data());
 }
 
-// How much of the game's own display the gauges on the second screen stand in for, as a Replaces. The emulator thread
-// takes that much off the game's screen and puts the rest back.
-extern "C" JNIEXPORT void JNICALL Java_com_armsx2_gamepanel_GamePanelNative_replace(JNIEnv*, jobject, jint replaces)
+// What the gauges on the second screen draw of the game's own display, a bit for each Item. The emulator thread takes
+// these items off the game's screen where it can, and puts the others back.
+extern "C" JNIEXPORT void JNICALL Java_com_armsx2_gamepanel_GamePanelNative_draws(JNIEnv*, jobject, jint items)
 {
-	s_replaces.store(static_cast<Replaces>(replaces));
+	s_drawn_items.store(static_cast<u32>(items));
 }
 
 // Loads the wanted parts of a game's pictures, handing each picture to receiver.accept() on this thread. Returns the

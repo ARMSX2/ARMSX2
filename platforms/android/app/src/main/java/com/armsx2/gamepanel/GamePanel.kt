@@ -40,7 +40,7 @@ internal object GamePanel {
     private var game = 0
     private var generation = 0
     private var scene = 0
-    private var replaced = Replaces.Nothing
+    private var drawn = emptySet<Item>()
     private var lastReading = GamePanelRules.NEVER
     private var lastSeen = GamePanelRules.NEVER
 
@@ -80,7 +80,7 @@ internal object GamePanel {
     /** Takes the next reading. */
     fun poll() {
         read()
-        updateReplaced()
+        updateDrawn()
     }
 
     /** Whether the gauges can be seen now. */
@@ -90,15 +90,15 @@ internal object GamePanel {
     /** Says whether a view of the gauges is [visible], and whether its display is [lit]. */
     fun show(visible: Boolean, lit: Boolean) {
         onScreen = visible && lit
-        updateReplaced()
+        updateDrawn()
     }
 
     /** Has the game leave out only what the gauges on the screen show. */
-    private fun updateReplaced() {
-        val wanted = gauges?.takeIf { onScreen }?.replaces(pictures) ?: Replaces.Nothing
-        if (wanted == replaced) return
-        replaced = wanted
-        GamePanelNative.replace(wanted.ordinal)
+    private fun updateDrawn() {
+        val items = gauges?.takeIf { onScreen }?.draws(pictures).orEmpty()
+        if (items == drawn) return
+        drawn = items
+        GamePanelNative.draws(items.sumOf { 1 shl it.ordinal })
     }
 
     private fun read() {

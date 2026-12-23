@@ -29,10 +29,11 @@ namespace GamePanels
 		constexpr u32 MAX_CARS = 6;
 
 		// Offsets into the dashboard object. PARTS has a bit for each part of the display that is drawn, CHOSEN the parts
-		// the game itself wants drawn.
-		constexpr u32 PARTS = 0x58, CHOSEN = 0x5c;
-		constexpr u32 MAP_PART = 0x02;
-		constexpr u32 ALL_PARTS = 0x7a; // the map, rank, lap, times, speed, gear, revs, pedals and warning lights
+		// the game itself wants drawn. INSTRUMENTS points to the speed, gear, revs, pedals and warning lights of the view.
+		constexpr u32 INSTRUMENTS = 0x14, PARTS = 0x58, CHOSEN = 0x5c;
+		constexpr u32 MAP_PART = 0x02, TIMES_PART = 0x10, LAP_PART = 0x20, RANK_PART = 0x40;
+		constexpr u32 KNOWN_PARTS = 0x7ff;
+		constexpr u32 RACE_DASHBOARD = 0x67e278; // what the object starts with. A licence test has another kind.
 
 		struct Race
 		{
@@ -267,32 +268,31 @@ namespace GamePanels
 		{"outline", 0, 0, 4, Layout::Linear, 0x0, 0x0, 0, 0, 0, FindGranTurismo4Outline},
 	};
 
-	constexpr Panel GRAN_TURISMO_4_PANEL = {ReadGranTurismo4, GRAN_TURISMO_4_TEXTURES};
-
-	bool ReplacedDisplay::Apply(Game game, std::span<u8> memory, Replaces replaces)
+	static std::vector<Switch> GranTurismo4Switches(const Memory& m)
 	{
-		if (game != Game::GranTurismo4 || memory.size() < MEMORY_SIZE || (replaces == Replaces::Nothing && !m_removed))
-			return false;
-		const Memory m{memory.first(MEMORY_SIZE)};
 		const std::optional<Race> race = FindRace(m);
 		if (!race)
-			return false;
-		// Every race has a new dashboard, with all of its parts.
-		if (m_display != race->dashboard)
-		{
-			m_display = race->dashboard;
-			m_removed = 0;
-		}
+			return {};
+		const u32 parts = race->dashboard + PARTS, chosen = m.Read(race->dashboard + CHOSEN);
+		if ((m.Read(parts) | chosen) & ~KNOWN_PARTS)
+			return {};
+		const auto part = [&](Item item, u32 bit) { return Switch{Bit(item), parts, bit, 0, chosen & bit}; };
+		std::vector<Switch> switches = {part(Item::Map, MAP_PART), part(Item::Rank, RANK_PART), part(Item::Lap, LAP_PART)};
+		// In a licence test this part has the times to beat as well, which the panel does not show.
+		if (m.Read(race->dashboard) == RACE_DASHBOARD)
+			switches.push_back(part(Item::Times, TIMES_PART));
 
-		const u32 replaced = replaces == Replaces::Dashboard ? ALL_PARTS : replaces == Replaces::Map ? MAP_PART : 0;
-		const u32 parts = m.Read(m_display + PARTS);
-		const u32 back = m_removed & ~replaced & m.Read(m_display + CHOSEN);
-		const u32 off = IsDriving(m, *race) ? parts & replaced : 0;
-		m_removed = (m_removed & replaced) | off;
-		const u32 wanted = (parts | back) & ~off;
-		if (wanted == parts)
-			return false;
-		std::memcpy(memory.data() + m_display + PARTS, &wanted, sizeof(wanted));
-		return true;
+		// The part with the instruments has the game's messages too, such as penalties and what to do in a licence test. The
+		// instruments alone have a switch of their own, which the game turns on again with every change of the view.
+		const u32 instruments = m.Read(race->dashboard + INSTRUMENTS);
+		if ((instruments == race->dashboard + 0x108 || instruments == race->dashboard + 0xd58) && m.Read<u8>(instruments) <= 1)
+			switches.push_back({Bit(Item::Speed), instruments, 0xff, 0, 1});
+		return switches;
 	}
+
+	constexpr Panel GRAN_TURISMO_4_PANEL = {
+		.read = ReadGranTurismo4,
+		.memory = GRAN_TURISMO_4_TEXTURES,
+		.switches = GranTurismo4Switches,
+	};
 } // namespace GamePanels

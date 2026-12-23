@@ -27,7 +27,7 @@ class GamePanelFrameTest {
         assertEquals(namesOf("enum class Game"), PanelGame.entries.map { it.name })
         assertEquals(namesOf("enum Field"), Field.entries.map { it.name })
         assertEquals("${GamePanelFrame.POINT_COUNT}", header.substringAfter("POINT_COUNT = ").substringBefore(';'))
-        assertEquals(namesOf("enum class Replaces"), Replaces.entries.map { it.name })
+        assertEquals(namesOf("enum class Item"), Item.entries.map { it.name })
         fun value(name: String) = Integer.decode(header.substringAfter("$name = ").substringBefore(';').substringBefore(','))
         assertEquals(Marker.SIZE, value("MARKER_SIZE"))
         assertEquals(Marker.NEAR, value("MARKER_NEAR"))

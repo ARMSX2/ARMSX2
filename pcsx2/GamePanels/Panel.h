@@ -52,6 +52,17 @@ namespace GamePanels
 		Texture texture;
 	};
 
+	/// A word that keeps items of the game's own display on its screen. Only the drawing goes by it: never one that means
+	/// something else to the game, such as its health, and never one that the panel's reader goes by.
+	struct Switch
+	{
+		u32 items; // all of them go with it, so the panel has to draw them all
+		u32 address;
+		u32 bits; // of the word, the ones that count
+		u32 hidden, shown; // what they are without the items, and what the game itself would have there
+		bool marked = false; // they say by themselves that they were hidden here, also in a state that was loaded
+	};
+
 	/// Where one game's values and pictures come from. The addresses are constants of the identified program. Where a game
 	/// loads its textures at a different address each time, the place goes through one of its pointers.
 	struct Panel
@@ -62,6 +73,8 @@ namespace GamePanels
 		std::span<const DiscPicture> pictures = {};
 		bool (*disc)(const SectorReader& read, const Publish& publish) = nullptr; // for more than pictures at fixed places
 		const Icons* icons = nullptr;
+		/// The words as they are now, or none while one of them is not as it should be.
+		std::vector<Switch> (*switches)(const Memory& m) = nullptr;
 	};
 
 	// Each is in the file of its game.

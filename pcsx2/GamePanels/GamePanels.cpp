@@ -3,6 +3,9 @@
 
 #include "GamePanels/Panel.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace GamePanels
 {
 	namespace
@@ -64,5 +67,53 @@ namespace GamePanels
 			frame[Valid] = 1;
 		frame[Id] = static_cast<s32>(game);
 		return frame;
+	}
+
+	bool OwnDisplay::Update(Game game, std::span<u8> memory, u32 items, bool hardcore)
+	{
+		if (hardcore)
+			items = 0;
+		const Panel* panel = FindPanel(game);
+		if (!panel || !panel->switches || memory.size() < MEMORY_SIZE)
+			return false;
+		const Memory m{memory.first(MEMORY_SIZE)};
+		const std::vector<Switch> switches = panel->switches(m);
+		if (switches.empty())
+			return false;
+
+		// Words that are gone belonged to an object of the game that is gone as well.
+		std::vector<Word> taken;
+		bool wrote = false;
+		for (const Switch& s : switches)
+		{
+			const Word key{s.address, s.bits};
+			const u32 word = m.Read(s.address);
+			u32 value = word & s.bits;
+			bool off = s.marked || (value == s.hidden && std::ranges::find(m_taken, key) != m_taken.end());
+			if ((items & s.items) == s.items)
+			{
+				// Also when the game has written its own value again.
+				Frame frame{};
+				if (value != s.hidden && panel->read(m, frame))
+				{
+					value = s.hidden;
+					off = true;
+				}
+			}
+			else if (off)
+			{
+				value = s.shown;
+				off = false;
+			}
+			if (off)
+				taken.push_back(key);
+			if (value == (word & s.bits))
+				continue;
+			const u32 changed = (word & ~s.bits) | value;
+			std::memcpy(memory.data() + s.address, &changed, sizeof(changed));
+			wrote = true;
+		}
+		m_taken = std::move(taken);
+		return wrote;
 	}
 } // namespace GamePanels

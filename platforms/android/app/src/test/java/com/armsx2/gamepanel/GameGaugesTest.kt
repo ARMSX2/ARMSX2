@@ -41,29 +41,30 @@ class GameGaugesTest {
 
     @Test fun aGameKeepsItsDisplayWhileThePanelHasNoPictures() {
         for (game in PanelGame.entries - PanelGame.None)
-            assertEquals("$game", Replaces.Nothing, game.gauges!!().replaces(Pictures(emptyMap())))
+            assertEquals("$game", emptySet<Item>(), game.gauges!!().draws(Pictures(emptyMap())))
     }
 
     @Test fun granTurismoLeavesOutItsMapAndAfterATapItsWholeDashboard() {
         val gauges = PanelGame.GranTurismo4.gauges!!()
         val withTrack = Pictures(emptyMap(), track = Rect())
         val frame = GamePanelFrame()
-        assertEquals(Replaces.Map, gauges.replaces(withTrack))
+        val everything = setOf(Item.Map, Item.Speed, Item.Rank, Item.Lap, Item.Times)
+        assertEquals(setOf(Item.Map), gauges.draws(withTrack))
         assertFalse("on the map", gauges.tap(frame, 739f, 400f, false))
-        assertEquals(Replaces.Map, gauges.replaces(withTrack))
+        assertEquals(setOf(Item.Map), gauges.draws(withTrack))
 
         assertTrue("on the instruments", gauges.tap(frame, 741f, 400f, false))
-        assertEquals(Replaces.Dashboard, gauges.replaces(withTrack))
-        assertEquals("before the outline is there", Replaces.Nothing, gauges.replaces(Pictures(emptyMap())))
-        assertEquals("the next time it runs", Replaces.Dashboard, PanelGame.GranTurismo4.gauges!!().replaces(withTrack))
+        assertEquals(everything, gauges.draws(withTrack))
+        assertEquals("before the outline is there", emptySet<Item>(), gauges.draws(Pictures(emptyMap())))
+        assertEquals("the next time it runs", everything, PanelGame.GranTurismo4.gauges!!().draws(withTrack))
 
         assertTrue(gauges.tap(frame, 1200f, 790f, false))
-        assertEquals(Replaces.Map, gauges.replaces(withTrack))
+        assertEquals(setOf(Item.Map), gauges.draws(withTrack))
     }
 
     @Test fun noOtherGameLeavesAnythingOut() {
         for (game in PanelGame.entries - PanelGame.None - PanelGame.GranTurismo4)
-            assertEquals("$game", Replaces.Nothing, game.gauges!!().replaces(Pictures(emptyMap(), track = Rect())))
+            assertEquals("$game", emptySet<Item>(), game.gauges!!().draws(Pictures(emptyMap(), track = Rect())))
     }
 
     // ---- Lettering ----

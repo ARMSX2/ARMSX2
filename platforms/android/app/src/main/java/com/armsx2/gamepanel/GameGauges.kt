@@ -53,7 +53,7 @@ internal abstract class GameGauges {
     abstract fun Pen.ground()
 
     /** What the game need not draw on its own screen while these gauges are on theirs, with the [pictures] there are. */
-    open fun replaces(pictures: Pictures): Replaces = Replaces.Nothing
+    open fun draws(pictures: Pictures): Set<Item> = emptySet()
 
     abstract fun Pen.draw(v: GamePanelFrame)
 

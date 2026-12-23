@@ -25,7 +25,7 @@ namespace GamePanelHost
 
 	void OnVMDestroyed();
 
-	/// Takes a sample if the app has asked for one, at most every 50 ms, and keeps the game's own display in line with
-	/// what the panel replaces.
+	/// Takes a sample if the app has asked for one, at most every 50 ms, and keeps the game's own display free of what the
+	/// panel draws.
 	void Update();
 }

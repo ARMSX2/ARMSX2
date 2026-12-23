@@ -23,8 +23,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Colossus(::ColossusGauges),
 }
 
-/** How much of the game's own display the gauges stand in for: GamePanels::Replaces, in its order. */
-internal enum class Replaces { Nothing, Map, Dashboard }
+/** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
+internal enum class Item { Map, Speed, Rank, Lap, Times }
 
 /** The values of a [GamePanelFrame]: GamePanels::Field, in its order. */
 internal enum class Field {
@@ -112,8 +112,8 @@ internal object GamePanelNative {
     /** Copies the last sample into [output] and asks for another. All zero without one. */
     external fun read(output: IntArray)
 
-    /** Has the game leave a part of its own display off its screen, a [Replaces], and put the rest back. */
-    external fun replace(part: Int)
+    /** Says what the gauges on the screen draw, a bit for each [Item]. The game leaves these off its own screen if it can. */
+    external fun draws(items: Int)
 
     /** Loads the [wanted] parts of a game's pictures into [receiver] and returns those still missing. Takes a while. */
     external fun load(game: Int, generation: Int, wanted: Int, receiver: PictureReceiver): Int

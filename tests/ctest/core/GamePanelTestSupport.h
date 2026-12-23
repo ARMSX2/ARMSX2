@@ -56,6 +56,21 @@ namespace GamePanelTest
 		ExpectInvalid(bad, game, what);
 	}
 
+	/// For a frame of each game with something to take off its screen: the reader says the same without it, or the panel
+	/// would come and go, and afterwards the memory is as it was.
+	inline void ExpectTheReaderDoesNotNotice(Game game, std::vector<u8> memory)
+	{
+		const std::vector<u8> before = memory;
+		const Frame frame = Sample(game, memory, false);
+		ASSERT_EQ(frame[Valid], 1);
+		OwnDisplay display;
+		ASSERT_TRUE(display.Update(game, memory, ~0u, false));
+		EXPECT_EQ(Sample(game, memory, false), frame);
+		EXPECT_FALSE(display.Update(game, memory, ~0u, false));
+		EXPECT_TRUE(display.Update(game, memory, 0, false));
+		EXPECT_EQ(memory, before);
+	}
+
 	constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
 	constexpr u32 PLAYER = 0x00800000;
 

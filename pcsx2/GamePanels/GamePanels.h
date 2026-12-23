@@ -14,6 +14,7 @@
 #include <array>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace GamePanels
 {
@@ -176,28 +177,41 @@ namespace GamePanels
 	/// frame stays empty, as if the game had no panel.
 	Frame Sample(Game game, std::span<const u8> memory, bool hardcore);
 
-	/// How much of the game's own display the panel stands in for. The game then leaves that part off its screen.
-	enum class Replaces : u32
+	/// The items of a game's own display that the panel can draw in their place. A set of them has a bit for each.
+	enum class Item : u32
 	{
-		Nothing,
 		Map,
-		Dashboard,
+		Speed, // with the gear and the revs
+		Rank,
+		Lap,
+		Times,
 	};
 
-	/// Takes parts of a game's own display off its screen and puts them back, with one write to the game each time.
-	/// Only Gran Turismo 4 has parts that can go.
-	class ReplacedDisplay
+	constexpr u32 Bit(Item item) { return 1u << static_cast<u32>(item); }
+
+	/// Takes items of a game's own display off its screen while the panel draws them, and puts them back. It writes to the
+	/// game's memory between two of its instructions, so all of it belongs on the emulator thread. Which items can go,
+	/// and how, is in the file of the game. An item that cannot stays on both screens.
+	class OwnDisplay
 	{
 	public:
-		/// Brings the running game's display in line with what the panel replaces. Parts are taken off only while the
-		/// player drives, and only those that were taken off here are put back. Returns whether it wrote to memory.
-		bool Apply(Game game, std::span<u8> memory, Replaces replaces);
+		/// Once per field. Takes off those of `items` that are on the screen, but only while there are gauges to read, and
+		/// puts back what it has taken off and the panel no longer draws. In hardcore mode the game keeps everything.
+		/// Returns whether it wrote to memory, which it does only when something changes.
+		bool Update(Game game, std::span<u8> memory, u32 items, bool hardcore);
 
-		/// For when another state of the game takes the memory's place.
-		void Forget() { *this = {}; }
+		/// Puts everything back, so that the state is the same as without the panel. The next Update takes it off again.
+		void OnStateSaving(Game game, std::span<u8> memory) { Update(game, memory, 0, false); }
+
+		/// What was taken off before belongs to another state of the game.
+		void OnStateLoaded() { m_taken.clear(); }
 
 	private:
-		u32 m_display = 0; // the game's object that was written to
-		u32 m_removed = 0; // the parts of it that were taken off
+		struct Word
+		{
+			u32 address, bits;
+			bool operator==(const Word&) const = default;
+		};
+		std::vector<Word> m_taken; // what was written to and still hides something
 	};
 } // namespace GamePanels
