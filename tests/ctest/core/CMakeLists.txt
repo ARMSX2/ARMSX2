@@ -145,8 +145,8 @@ if(USE_VULKAN)
 	target_sources(core_test PRIVATE lsfg_device_lost_tests.cpp)
 	target_sources(core_test PRIVATE lsfg_swap_chain_rebuild_tests.cpp)
 	target_sources(core_test PRIVATE vk_window_system_tests.cpp vk_instance_tests.cpp)
-	target_sources(core_test PRIVATE vk_device_features_tests.cpp)
-	set_source_files_properties(vk_device_features_tests.cpp PROPERTIES COMPILE_DEFINITIONS
+	target_sources(core_test PRIVATE vk_device_features_tests.cpp vk_device_state_tests.cpp)
+	set_source_files_properties(vk_device_features_tests.cpp vk_device_state_tests.cpp PROPERTIES COMPILE_DEFINITIONS
 		"ARMSX2_SOURCE_RESOURCES=\"${CMAKE_SOURCE_DIR}/bin/resources\"")
 endif()
 

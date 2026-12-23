@@ -6508,18 +6508,8 @@ VkSampler GSDeviceVK::GetSampler(GSHWDrawConfig::SamplerSelector ss)
 
 void GSDeviceVK::ClearSamplerCache()
 {
-	ExecuteCommandBuffer(true);
-	for (const auto& it : m_samplers)
-	{
-		if (it.second != VK_NULL_HANDLE)
-			vkDestroySampler(m_device, it.second, nullptr);
-	}
-	m_samplers.clear();
-	m_row_sampler_key = ~0ull;
-	m_point_sampler = GetSampler(GSHWDrawConfig::SamplerSelector::Point());
-	m_linear_sampler = GetSampler(GSHWDrawConfig::SamplerSelector::Linear());
-	m_utility_sampler = m_point_sampler;
-	m_tfx_sampler = m_point_sampler;
+	// Asked for when anisotropic filtering changes. No sampler here depends on it (GetSampler): the
+	// shader does the filtering, and its selector carries the setting.
 }
 
 static void AddMacro(std::stringstream& ss, const char* name, int value)

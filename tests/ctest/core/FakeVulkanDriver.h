@@ -48,6 +48,7 @@ namespace FakeVulkan
 		/// What binding 0 holds: pushed, or in the set bound last.
 		VkDescriptorImageInfo texture = {};
 		VkDescriptorSet set = VK_NULL_HANDLE;
+		VkPipeline pipeline = VK_NULL_HANDLE;
 	};
 
 	struct Draw
@@ -64,8 +65,9 @@ namespace FakeVulkan
 		std::set<std::string> enabled_features;
 		VkResult create_device_result = VK_NOT_READY;
 
-		/// Descriptor set layouts with this many bindings get no set.
+		/// Descriptor set layouts with this many bindings get no set, and how often one was asked for.
 		std::optional<u32> refused_layout_bindings;
+		u32 refusals = 0;
 
 		std::unordered_map<VkCommandBuffer, CommandBuffer> command_buffers;
 		std::vector<Draw> draws;
@@ -363,6 +365,8 @@ namespace FakeVulkan
 					state.samplers[*out] = *ci;
 					return VK_SUCCESS;
 				}),
+			ENTRY(vkDestroySampler,
+				[](VkDevice, VkSampler sampler, const VkAllocationCallbacks*) { state.samplers.erase(sampler); }),
 			ENTRY(vkCreateDescriptorSetLayout,
 				[](VkDevice, const VkDescriptorSetLayoutCreateInfo* ci, const VkAllocationCallbacks*,
 					VkDescriptorSetLayout* out) {
@@ -373,7 +377,10 @@ namespace FakeVulkan
 			ENTRY(vkAllocateDescriptorSets,
 				[](VkDevice, const VkDescriptorSetAllocateInfo* ai, VkDescriptorSet* out) {
 					if (state.refused_layout_bindings == state.layout_bindings.at(ai->pSetLayouts[0]))
+					{
+						state.refusals++;
 						return VK_ERROR_OUT_OF_HOST_MEMORY;
+					}
 					for (u32 i = 0; i < ai->descriptorSetCount; i++)
 						out[i] = NewHandle<VkDescriptorSet>();
 					return VK_SUCCESS;
@@ -403,6 +410,10 @@ namespace FakeVulkan
 				}),
 			ENTRY(vkCmdSetScissor,
 				[](VkCommandBuffer cmd, u32, u32, const VkRect2D* scissor) { state.command_buffers[cmd].scissor = *scissor; }),
+			ENTRY(vkCmdBindPipeline,
+				[](VkCommandBuffer cmd, VkPipelineBindPoint, VkPipeline pipeline) {
+					state.command_buffers[cmd].pipeline = pipeline;
+				}),
 			ENTRY(vkCmdPushDescriptorSetKHR,
 				[](VkCommandBuffer cmd, VkPipelineBindPoint, VkPipelineLayout, u32, u32 count,
 					const VkWriteDescriptorSet* writes) {
