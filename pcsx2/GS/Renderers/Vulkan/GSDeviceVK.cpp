@@ -5440,7 +5440,9 @@ void GSDeviceVK::GiveDepthStencil(GSTexture* ds)
 	GSTextureVK* const tex = static_cast<GSTextureVK*>(ds);
 	if (!m_features.stencil_on_request || tex->HasStencilAspect())
 		return;
-	// The rows pending in the open pass were decided against the image ds has now, and may sample it.
+	// The draws held back that use ds are recorded first: the copy below has to see what they write. The rows pending in
+	// the open pass were decided against the image ds has now, and may sample it.
+	FlushDeferredDrawsFor(ds);
 	EndRenderPass();
 	GSTextureVK* const spare = static_cast<GSTextureVK*>(CreateDepthStencil(tex->GetSize(), false, true, true));
 	if (!spare)
