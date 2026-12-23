@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import com.armsx2.runtime.MainActivityRuntime
 import androidx.core.content.edit
 import org.json.JSONObject
-import java.io.File
 
 object ControllerMappings {
     data class Action(
@@ -775,7 +774,7 @@ object ControllerMappings {
     // whichever player you apply it to, because the stored keys are unprefixed.
 
     private const val KEY_PAD_PROFILES = "pad.profiles"
-    private const val PAD_PROFILE_FILE_SUFFIX = ".pad.json"
+    private val profileCopies = ProfileCopies(".pad.json")
 
     /** Every mapping key for [player], WITHOUT the player prefix — the prefix is
      *  applied on read/write so a profile can move between players. */
@@ -826,45 +825,29 @@ object ControllerMappings {
         runCatching { JSONObject(MainActivityRuntime.prefs.getString(KEY_PAD_PROFILES, "{}") ?: "{}") }
             .getOrDefault(JSONObject())
 
-    private fun padFileNameFor(name: String): String =
-        name.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + PAD_PROFILE_FILE_SUFFIX
+    /** The name and the values in the text of a copy, or null when it holds no profile. */
+    private fun readCopy(text: String): Pair<String, JSONObject>? {
+        val o = JSONObject(text)
+        val name = o.optString("name").ifEmpty { return null }
+        return name to (o.optJSONObject("values") ?: return null)
+    }
 
-    /** Mirror prefs to `<DataRoot>/inputprofiles/<name>.pad.json`, dropping orphans.
-     *  Same portable-folder contract as the touch profiles, different suffix, so the
-     *  two kinds coexist in one folder. Best-effort. */
+    /** Mirror prefs to `<DataRoot>/inputprofiles/`, as the touch profiles do. */
     private fun syncPadProfileFolder() {
         val dir = MainActivityRuntime.inputProfilesDir() ?: return
-        runCatching {
-            val store = readProfiles()
-            val want = HashMap<String, JSONObject>()
-            store.keys().forEach { n ->
-                store.optJSONObject(n)?.let { v ->
-                    want[padFileNameFor(n)] = JSONObject().put("name", n).put("values", v)
-                }
-            }
-            for ((fn, body) in want) File(dir, fn).writeText(body.toString())
-            dir.listFiles { f -> f.name.endsWith(PAD_PROFILE_FILE_SUFFIX) }?.forEach { f ->
-                if (f.name !in want) runCatching { f.delete() }
-            }
+        val store = readProfiles()
+        val texts = HashMap<String, String>()
+        store.keys().forEach { n ->
+            store.optJSONObject(n)?.let { v -> texts[n] = JSONObject().put("name", n).put("values", v).toString() }
         }
+        profileCopies.write(dir, texts, ::readCopy)
     }
 
     /** Pull in folder profiles prefs doesn't have yet, so a hand-dropped file or a
      *  moved data folder shows up. Prefs stays the live source. */
     private fun importPadProfileFolder(store: JSONObject) {
         val dir = MainActivityRuntime.inputProfilesDir() ?: return
-        runCatching {
-            dir.listFiles { f -> f.name.endsWith(PAD_PROFILE_FILE_SUFFIX) }
-                ?.sortedBy { it.name }
-                ?.forEach { f ->
-                    runCatching {
-                        val o = JSONObject(f.readText())
-                        val n = o.optString("name")
-                        val v = o.optJSONObject("values")
-                        if (n.isNotEmpty() && v != null && !store.has(n)) store.put(n, v)
-                    }
-                }
-        }
+        profileCopies.readAll(dir, ::readCopy).forEach { (name, values) -> if (!store.has(name)) store.put(name, values) }
     }
 
     /** Bumped on any profile add/delete so the Pad tab's list recomposes. */
