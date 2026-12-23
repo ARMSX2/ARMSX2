@@ -68,10 +68,16 @@ namespace
 		std::promise<bool> done;
 	};
 
-	/// Emulator thread. Copies what is in main memory and has the graphics thread copy the rest.
-	void CopyTextures(const std::shared_ptr<CopyRequest>& request, Game game, u32 generation)
+	/// Whether pictures are still wanted for the scene that they were asked for in.
+	bool IsCurrent(u32 generation, s32 scene)
 	{
-		if (generation != s_generation.load() || game != s_game || !VMManager::HasValidVM() || !eeMem ||
+		return generation == s_generation.load() && scene == s_scene.load();
+	}
+
+	/// Emulator thread. Copies what is in main memory and has the graphics thread copy the rest.
+	void CopyTextures(const std::shared_ptr<CopyRequest>& request, Game game, u32 generation, s32 scene)
+	{
+		if (!IsCurrent(generation, scene) || game != s_game || !VMManager::HasValidVM() || !eeMem ||
 			Achievements::IsHardcoreModeActive())
 		{
 			request->done.set_value(false);
@@ -91,8 +97,8 @@ namespace
 			request->done.set_value(false);
 			return;
 		}
-		MTGS::RunOnGSThread([request, generation]() {
-			const bool current = generation == s_generation.load() && g_gs_renderer;
+		MTGS::RunOnGSThread([request, generation, scene]() {
+			const bool current = IsCurrent(generation, scene) && g_gs_renderer;
 			if (current)
 			{
 				// Transfers still queued for the back thread write to this memory. This copies what the GS memory
@@ -205,13 +211,12 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 	if (!wanted)
 		return 0;
 	const Common::Timer timer;
-	const auto current = [generation, scene]() { return generation == s_generation.load() && scene == s_scene.load(); };
 
 	// Shared with the other threads, which may finish with it after this one has stopped waiting.
 	const auto request = std::make_shared<CopyRequest>();
 	request->shots = TexturesInMemory(game, wanted);
 	std::future<bool> done = request->done.get_future();
-	Host::RunOnCPUThread([request, game, generation]() { CopyTextures(request, game, generation); });
+	Host::RunOnCPUThread([request, game, generation, scene]() { CopyTextures(request, game, generation, scene); });
 	if (done.wait_for(COPY_TIMEOUT) != std::future_status::ready || !done.get())
 		return static_cast<jint>(wanted);
 
@@ -219,7 +224,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 	if (!accept)
 		return static_cast<jint>(wanted);
 	const Publish publish = [&](const char* name, int width, int height, int tile, const std::vector<u32>& pixels) {
-		if (!current() || env->ExceptionCheck())
+		if (!IsCurrent(generation, scene) || env->ExceptionCheck())
 			return false;
 		if (pixels.empty())
 			return true;
@@ -249,7 +254,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 				std::array<u8, CD_FRAMESIZE_RAW + SECTOR_DATA> buffer;
 				for (; !dest.empty(); sector++)
 				{
-					if (!current() || sector >= image.GetBlockCount() ||
+					if (!IsCurrent(generation, scene) || sector >= image.GetBlockCount() ||
 						image.ReadSync(buffer.data(), sector) < static_cast<int>(SECTOR_SIZE))
 						return false;
 					const size_t size = std::min<size_t>(SECTOR_SIZE, dest.size());
