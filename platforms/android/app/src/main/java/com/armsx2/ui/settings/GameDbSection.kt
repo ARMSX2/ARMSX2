@@ -2,10 +2,7 @@ package com.armsx2.ui.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import com.armsx2.config.ConfigStore
 import com.armsx2.config.GameDbFields
 import com.armsx2.config.GameDbOverrides
@@ -29,16 +26,16 @@ internal fun GameDbSection(state: MutableState<Settings>, editable: Boolean = tr
     }
 
     val s = state.value
-    // Bumped after every switch: the switched-off list and the claims live in the store, not in
-    // `s`, so a change here that leaves `s` alone still has to recompute them.
-    var version by remember(serial) { mutableIntStateOf(0) }
-    val global = remember(serial, s, version) { ConfigStore.loadGlobal() }
+    // The switched-off list and the claims live in the store, not in `s`, so a change that leaves
+    // `s` alone still has to recompute them.
+    val writes = ConfigStore.writes.intValue
+    val global = remember(serial, s, writes) { ConfigStore.loadGlobal() }
     // Whether an entry applies is decided on what is stored. `s` is what the screens show, which
     // has the database's values in it, and several of those are what makes hardware fixes look
     // set by hand.
-    val stored = remember(serial, s, version) { ConfigStore.resolveForGame(serial) }
-    val off = remember(serial, s, version) { GameDbOverrides.switchedOff(serial) }
-    val claimedBySetting = remember(serial, s, version) {
+    val stored = remember(serial, s, writes) { ConfigStore.resolveForGame(serial) }
+    val off = remember(serial, s, writes) { GameDbOverrides.switchedOff(serial) }
+    val claimedBySetting = remember(serial, s, writes) {
         GameDbOverrides.keysClaimedBySettings(serial, stored, global)
     }
     val manualHardwareFixes = remember(stored) { stored.anyUserHackEnabled() }
@@ -106,7 +103,6 @@ internal fun GameDbSection(state: MutableState<Settings>, editable: Boolean = tr
                                         GameDbOverrides.setSwitchedOff(serial, entry.name, true)
                                     }
                                     InGameOverlay.applyStored(serial, pacingOnly = entry.name == "dynamicPacing")
-                                    version++
                                 },
                             )
                         }

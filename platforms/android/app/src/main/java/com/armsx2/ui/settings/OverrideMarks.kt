@@ -64,8 +64,8 @@ internal fun decideMark(
  * rather than on a Kotlin property keeps this independent of how [Settings] is grouped.
  *
  * [current] builds one instance from [InGameOverlay]'s settings, scope and serial and reuses it
- * until one of them changes, so the work runs once per change rather than once per row. The
- * settings it holds are what the screen shows, which on a game's screen already include the
+ * until one of them changes or something is stored, so the work runs once per change rather than
+ * once per row. The settings it holds are what the screen shows, which on a game's screen already include the
  * database's values ([ConfigStore.resolveForDisplay]); which entries apply is decided on what is
  * stored.
  */
@@ -179,17 +179,21 @@ internal class OverrideMarks(
         private val DEFAULTS: JSONObject by lazy { Settings().toJson() }
 
         private var cached: OverrideMarks? = null
+        private var cachedAt = 0
         private var memo: Memo? = null
 
         private fun memoFor(serial: String): Memo =
             memo?.takeIf { it.serial == serial } ?: Memo(serial).also { memo = it }
 
-        /** Reads InGameOverlay's state, so a composable that calls this recomposes when it changes. */
+        /** Reads InGameOverlay's and ConfigStore's state, so a composable that calls this recomposes when it changes. */
         fun current(): OverrideMarks {
             val settings = InGameOverlay.settingsState.value
             val scope = InGameOverlay.settingsScope.value
             val serial = InGameOverlay.currentSerial.value
-            cached?.let { if (it.settings === settings && it.scope == scope && it.serial == serial) return it }
+            // Switching off a database entry that sets a value the player has anyway changes only the store.
+            val writes = ConfigStore.writes.intValue
+            cached?.let { if (cachedAt == writes && it.settings === settings && it.scope == scope && it.serial == serial) return it }
+            cachedAt = writes
             return OverrideMarks(settings, serial, scope).also { cached = it }
         }
     }
