@@ -1326,8 +1326,21 @@ std::unique_ptr<AudioDevice> AudioDevice::CreateNoopDevice(AudioDir dir, u32 cha
 	return std::make_unique<usb_mic::audiodev_noop::NoopAudioDevice>(dir, channels);
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+static AudioDevice::CreateFunction s_create_for_tests = nullptr;
+
+void AudioDevice::SetCreateDeviceForTests(CreateFunction create)
+{
+	s_create_for_tests = create;
+}
+#endif
+
 std::unique_ptr<AudioDevice> AudioDevice::CreateDevice(AudioDir dir, u32 channels, std::string devname, s32 latency)
 {
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (s_create_for_tests)
+		return s_create_for_tests(dir, channels, devname);
+#endif
 #if ARMSX2_USE_OBOE
 	return std::make_unique<usb_mic::audiodev_oboe::OboeAudioDevice>(dir, channels, std::move(devname), latency);
 #else
