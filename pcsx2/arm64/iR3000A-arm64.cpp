@@ -1395,7 +1395,7 @@ void rpsxSYSCALL()
 	_psxFlushCall(FLUSH_NODESTROY);
 
 	armAsm->Mov(RWARG1, 0x20);
-	armAsm->Mov(RWARG2, iopStepActive() ? s_recompilingDelaySlot : psxbranch == 1);
+	armAsm->Mov(RWARG2, s_recompilingDelaySlot);
 	armEmitCall((void*)psxException);
 
 	// psxException unconditionally rewrites pc to the exception vector
@@ -1422,7 +1422,7 @@ void rpsxBREAK()
 	_psxFlushCall(FLUSH_NODESTROY);
 
 	armAsm->Mov(RWARG1, 0x24);
-	armAsm->Mov(RWARG2, iopStepActive() ? s_recompilingDelaySlot : psxbranch == 1);
+	armAsm->Mov(RWARG2, s_recompilingDelaySlot);
 	armEmitCall((void*)psxException);
 
 	// See rpsxSYSCALL — pc always changed, dispatch unconditionally.
