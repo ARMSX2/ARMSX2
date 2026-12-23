@@ -10213,17 +10213,10 @@ void GSRendererHW::EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEO
 		const bool rta_correction = can_scale_rt_alpha && !blend_ad_alpha_masked && m_conf.ps.blend_c == 1 && !(blend_flag & BLEND_A_MAX);
 		if (rta_correction)
 		{
-			const bool afail_always_fb_alpha = m_cached_ctx.TEST.AFAIL == AFAIL_FB_ONLY || (m_cached_ctx.TEST.AFAIL == AFAIL_RGB_ONLY && GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM].trbpp != 32);
-			const bool always_passing_alpha = !m_cached_ctx.TEST.ATE || afail_always_fb_alpha || (m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.ATST == ATST_ALWAYS);
-			const bool full_cover = rt->m_valid.rintersect(m_r).eq(rt->m_valid) && m_primitive_covers_without_gaps == NoGapsType::FullCover &&
-				!(date_options.primid || date_options.barrier || !always_passing_alpha || !IsDepthAlwaysPassing());
-
-			if (!full_cover)
-			{
-				m_row_acted |= !rt->m_rt_alpha_scale;
-				rt->ScaleRTAlpha();
-				m_conf.rt = rt->m_texture;
-			}
+			// The blend reads the alpha the target holds now, so it is converted even when the draw covers all of it.
+			m_row_acted |= !rt->m_rt_alpha_scale;
+			rt->ScaleRTAlpha();
+			m_conf.rt = rt->m_texture;
 
 			new_rt_alpha_scale = true;
 			alpha_c1_high_no_rta_correct = false;

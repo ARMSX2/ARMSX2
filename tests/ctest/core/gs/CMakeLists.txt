@@ -135,6 +135,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_target_rebase_tests.cpp
 	gs_target_rebase_integration_tests.cpp
 	gs_dither_scale_tests.cpp
+	gs_target_alpha_scale_tests.cpp
 	gs_cull_grid_refresh_tests.cpp
 	gs_split_seam_tests.cpp
 	gs_cull_grid_native_target_tests.cpp
