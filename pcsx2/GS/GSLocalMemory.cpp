@@ -7,6 +7,7 @@
 #include "GS/GSPng.h"
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <unordered_set>
 
 template <typename Fn>
@@ -65,6 +66,13 @@ GSLocalMemory::GSLocalMemory()
 
 	memset(m_vm8, 0, m_vmsize);
 
+	// Every GS memory shares the format table, and a second one can be made while other threads read it.
+	static std::once_flag s_format_table_once;
+	std::call_once(s_format_table_once, [this] { BuildFormatTable(); });
+}
+
+void GSLocalMemory::BuildFormatTable()
+{
 	MULTI_ISA_SELECT(GSLocalMemoryPopulateFunctions)(*this);
 
 	for (psm_t& psm : m_psm)

@@ -168,3 +168,19 @@ TEST_F(GSLocalMemoryTransferEdge, ADownloadPastTheAddressTableWrapsAt2048)
 		}
 	}
 }
+
+// The table of formats is shared by every GS memory. One made while a game runs, for downloads that do not wait, must not
+// write it: the EE thread may be reading it.
+TEST_F(GSLocalMemoryTransferEdge, AnotherGSMemoryLeavesTheFormatTableAlone)
+{
+	GSLocalMemory::psm_t& format = GSLocalMemory::m_psm[PSMT8];
+	const u16 pal = format.pal;
+	const GSLocalMemory::writeImage wi = format.wi;
+	format.pal = 1234;
+	format.wi = nullptr;
+	const auto another = std::make_unique<GSLocalMemory>();
+	EXPECT_EQ(format.pal, 1234);
+	EXPECT_EQ(format.wi, nullptr);
+	format.pal = pal;
+	format.wi = wi;
+}

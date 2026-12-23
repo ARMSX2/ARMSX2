@@ -516,6 +516,9 @@ public:
 	static constexpr GSSwizzleInfo swizzle4    {swizzleTables4,   0x00};
 
 protected:
+	/// Fills m_psm and the function pointers beside it, for every object.
+	void BuildFormatTable();
+
 	// Dirty bitmap: one bit per 256-byte block, set by the same marks as the stamps. See HashDirty().
 	static constexpr u32 DIRTY_WORDS = GS_MAX_BLOCKS / 64;
 	u64 m_hash_dirty[DIRTY_WORDS];
