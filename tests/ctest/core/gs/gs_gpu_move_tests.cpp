@@ -18,10 +18,46 @@ namespace
 	constexpr u32 kFrameBP = 0x3000;
 	constexpr u32 kPattern = 0x5A5A5A5A;
 
-	/// Counts the 8-bit textures made from a target.
+	/// Counts the 8-bit textures made from a target, and keeps the copies and draws in the order they came.
 	class ConvertDevice final : public CaptureDevice
 	{
 	public:
+		struct Step
+		{
+			enum Kind
+			{
+				Pages, ///< from one target to another
+				Upload, ///< of local memory into a target
+				AlphaHalved,
+				Draw,
+			} kind;
+			const GSTexture* dst;
+			GSVector4 rect; ///< in dst, for the first two
+			u32 channels; ///< written, for the first two
+		};
+		std::vector<Step> steps;
+
+		void DoRenderHW(GSHWDrawConfig& config) override
+		{
+			steps.push_back({Step::Draw, config.rt});
+			CaptureDevice::DoRenderHW(config);
+		}
+
+		void DoDrawMultiStretchRects(const MultiStretchRect* rects, u32 count, GSTexture* dst, ShaderConvertSelector shader) override
+		{
+			for (u32 i = 0; i < count; i++)
+				steps.push_back({rects[i].src->IsRenderTarget() ? Step::Pages : Step::Upload, dst, rects[i].dst_rect, rects[i].wmask.wrgba});
+		}
+
+		using CaptureDevice::DoStretchRect;
+		void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
+			ShaderConvertSelector shader, Filter filter) override
+		{
+			if (shader.Shader() == ShaderConvert::RTA_DECORRECTION)
+				steps.push_back({Step::AlphaHalved, dTex});
+			CaptureDevice::DoStretchRect(sTex, sRect, dTex, dRect, shader, filter);
+		}
+
 		void DoConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex,
 			u32 DBW, u32 DPSM) override
 		{
@@ -47,14 +83,15 @@ namespace
 		ConvertDevice& Device() { return *static_cast<ConvertDevice*>(m_device); }
 
 		/// A sprite over the top left w x h pixels of the 32-bit frame at bp: shaded, or with the 8-bit texture at tbp.
-		void DrawSprite(u32 bp, u32 bw, int w, int h, u32 tbp = 0, u32 tbw = 0)
+		void DrawSprite(u32 bp, u32 bw, int w, int h, u32 tbp = 0, u32 tbw = 0, u32 fbmsk = 0, u32 psm = PSMCT32)
 		{
 			Packet p;
 			Environment(p, bp >> 5, PSMCT32);
 			GIFReg r = {};
 			r.FRAME.FBP = bp >> 5;
 			r.FRAME.FBW = bw;
-			r.FRAME.PSM = PSMCT32;
+			r.FRAME.PSM = psm;
+			r.FRAME.FBMSK = fbmsk;
 			p.Reg(GIF_A_D_REG_FRAME_1, r);
 			if (tbw)
 			{
@@ -75,6 +112,16 @@ namespace
 			prim.TME = tbw != 0;
 			prim.FST = 1;
 			p.Send(*m_gs, prim);
+		}
+
+		/// Gives the target an alpha range, as draws of several colours would.
+		static void SetAlpha(GSTextureCache::Target* t, int min, int max, bool range, bool doubled = false)
+		{
+			t->m_alpha_min = min;
+			t->m_alpha_max = max;
+			t->m_alpha_range = range;
+			t->m_rt_alpha_scale = doubled;
+			t->ResetAlphaKnown(min == max ? GSAlphaKnownBits::Known::All(static_cast<u8>(min)) : GSAlphaKnownBits::Known::Nothing());
 		}
 
 		GSTextureCache::Target* TargetAt(u32 bp, u32 bw)
@@ -159,6 +206,18 @@ namespace
 		{
 			return g_texture_cache->Move(kSrcBP, 1, PSMCT32, 0, 0, kDstBP, 1, PSMCT32, 0, 64, 64, 32);
 		}
+		/// Moves all eight.
+		static bool MoveAll()
+		{
+			return g_texture_cache->Move(kSrcBP, 1, PSMCT32, 0, 0, kDstBP, 1, PSMCT32, 0, 0, 64, 256);
+		}
+		static void ExpectAlpha(const GSTextureCache::Target* t, int min, int max, bool range)
+		{
+			EXPECT_EQ(t->m_alpha_min, min);
+			EXPECT_EQ(t->m_alpha_max, max);
+			EXPECT_EQ(t->m_alpha_range, range);
+			EXPECT_TRUE(t->m_alpha_known == GSAlphaKnownBits::Known::Nothing());
+		}
 	};
 
 	TEST_F(GSPageMove, TheGameReadsBackTheMovedPixels)
@@ -227,5 +286,97 @@ namespace
 		ASSERT_FALSE(SampleMakesTexture(kDstBP, 1)) << "the texture is not kept, so this tests nothing";
 		ASSERT_TRUE(Move());
 		EXPECT_TRUE(SampleMakesTexture(kDstBP, 1));
+	}
+
+	TEST_F(GSPageMove, TheAlphaRangeTakesInTheMovedPages)
+	{
+		DrawColumns();
+		GSTextureCache::Target* const src = TargetAt(kSrcBP, 1);
+		GSTextureCache::Target* const dst = TargetAt(kDstBP, 1);
+		ASSERT_TRUE(src && dst);
+
+		SetAlpha(src, 0x20, 0x20, false);
+		SetAlpha(dst, 0x80, 0x80, false);
+		ASSERT_TRUE(Move());
+		ExpectAlpha(dst, 0x20, 0x80, true);
+
+		SetAlpha(src, 0x90, 0xC0, true);
+		SetAlpha(dst, 0x80, 0x80, false);
+		ASSERT_TRUE(Move());
+		ExpectAlpha(dst, 0x80, 0xC0, true);
+
+		// Nothing is left of what the target held.
+		SetAlpha(src, 0x40, 0x40, false);
+		SetAlpha(dst, 0, 0xFF, true);
+		ASSERT_TRUE(MoveAll());
+		ExpectAlpha(dst, 0x40, 0x40, false);
+	}
+
+	// Pages 1 to 7 of a target two pages wide: they reach from its first row to its last, and leave page 0.
+	TEST_F(GSPageMove, TheAlphaRangeKeepsAPageThatIsNotReplaced)
+	{
+		DrawSprite(kSrcBP, 1, 64, 256);
+		DrawSprite(kDstBP, 2, 128, 128);
+		GSTextureCache::Target* const src = TargetAt(kSrcBP, 1);
+		GSTextureCache::Target* const dst = TargetAt(kDstBP, 2);
+		ASSERT_TRUE(src && dst);
+		SetAlpha(src, 0x40, 0x40, false);
+		SetAlpha(dst, 0x80, 0x80, false);
+		ASSERT_TRUE(g_texture_cache->Move(kSrcBP, 1, PSMCT32, 0, 0, kDstBP, 1, PSMCT32, 0, 32, 64, 224));
+		ExpectAlpha(dst, 0x40, 0x80, true);
+	}
+
+	TEST_F(GSPageMove, AlphaIsHeldTheSameWayInBothTargets)
+	{
+		DrawColumns();
+		GSTextureCache::Target* const src = TargetAt(kSrcBP, 1);
+		GSTextureCache::Target* const dst = TargetAt(kDstBP, 1);
+		ASSERT_TRUE(src && dst);
+
+		for (GSTextureCache::Target* const doubled : {src, dst})
+		{
+			SCOPED_TRACE(doubled == src ? "source doubled" : "destination doubled");
+			SetAlpha(src, 0x80, 0x80, false, doubled == src);
+			SetAlpha(dst, 0x80, 0x80, false, doubled == dst);
+			Device().steps.clear();
+			ASSERT_TRUE(Move());
+			EXPECT_FALSE(src->m_rt_alpha_scale);
+			EXPECT_FALSE(dst->m_rt_alpha_scale);
+			ASSERT_EQ(Device().steps.size(), 2u);
+			EXPECT_EQ(Device().steps[0].kind, ConvertDevice::Step::AlphaHalved);
+			EXPECT_EQ(Device().steps[0].dst, doubled->m_texture);
+			EXPECT_EQ(Device().steps[1].kind, ConvertDevice::Step::Pages);
+			EXPECT_EQ(Device().steps[1].dst, dst->m_texture);
+		}
+
+		// Nothing to convert.
+		SetAlpha(src, 0x80, 0x80, false, true);
+		SetAlpha(dst, 0x80, 0x80, false, true);
+		Device().steps.clear();
+		ASSERT_TRUE(Move());
+		EXPECT_TRUE(dst->m_rt_alpha_scale);
+		EXPECT_EQ(Device().steps.size(), 1u);
+	}
+
+	// A 24-bit move leaves the top byte of the destination, which can be alpha the target held before it became 24-bit.
+	TEST_F(GSPageMove, A24BitMoveLeavesAlpha)
+	{
+		DrawColumns();
+		DrawSprite(kSrcBP, 1, 64, 256, 0, 0, 0, PSMCT24);
+		DrawSprite(kDstBP, 1, 64, 256, 0, 0, 0, PSMCT24);
+		GSTextureCache::Target* const dst = TargetAt(kDstBP, 1);
+		ASSERT_NE(dst, nullptr);
+		ASSERT_EQ(dst->m_TEX0.PSM, static_cast<u32>(PSMCT24));
+		ASSERT_TRUE(dst->HasValidAlpha());
+		SetAlpha(TargetAt(kSrcBP, 1), 0x20, 0x20, false);
+		SetAlpha(dst, 0x80, 0x80, false, true);
+		Device().steps.clear();
+
+		ASSERT_TRUE(g_texture_cache->Move(kSrcBP, 1, PSMCT24, 0, 0, kDstBP, 1, PSMCT24, 0, 64, 64, 32));
+		ASSERT_EQ(Device().steps.size(), 1u);
+		EXPECT_EQ(Device().steps[0].channels, 0x7u);
+		EXPECT_EQ(dst->m_alpha_min, 0x80);
+		EXPECT_EQ(dst->m_alpha_max, 0x80);
+		EXPECT_TRUE(dst->m_rt_alpha_scale);
 	}
 } // namespace

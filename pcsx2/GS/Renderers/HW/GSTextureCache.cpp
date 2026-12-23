@@ -6909,6 +6909,11 @@ bool GSTextureCache::PageMove(u32 SBP, u32 DBP, u32 BW, u32 PSM, int sx, int sy,
 	if (!dtgt->Update())
 		return false;
 
+	// One of the two can hold its alpha doubled.
+	const bool moves_alpha = dtgt->m_type == RenderTarget && (GSUtil::GetChannelMask(PSM) & 0x8);
+	if (moves_alpha && stgt->m_rt_alpha_scale != dtgt->m_rt_alpha_scale && (!stgt->UnscaleRTAlpha() || !dtgt->UnscaleRTAlpha()))
+		return false;
+
 	// Need to offset based on the target's actual BP.
 	const u32 real_src_offset = ((SBP - stgt->m_TEX0.TBP0) / GS_BLOCKS_PER_PAGE) + src_page_offset;
 	const u32 real_dst_offset = ((DBP - dtgt->m_TEX0.TBP0) / GS_BLOCKS_PER_PAGE) + dst_page_offset;
@@ -6921,7 +6926,28 @@ bool GSTextureCache::PageMove(u32 SBP, u32 DBP, u32 BW, u32 PSM, int sx, int sy,
 	const int last_row = (real_dst_offset + num_pages - 1) / dst_bw;
 	const int first_column = (first_row == last_row) ? (real_dst_offset % dst_bw) : 0;
 	const int last_column = (first_row == last_row) ? ((real_dst_offset + num_pages - 1) % dst_bw) : (dst_bw - 1);
-	NoteMovedInto(dtgt, GSVector4i(first_column * pgs.x, first_row * pgs.y, (last_column + 1) * pgs.x, (last_row + 1) * pgs.y));
+	const GSVector4i moved(first_column * pgs.x, first_row * pgs.y, (last_column + 1) * pgs.x, (last_row + 1) * pgs.y);
+
+	if (moves_alpha)
+	{
+		// Pages that start or end inside a row leave a part of the area as it was.
+		const bool fills_area = static_cast<u32>((last_row - first_row + 1) * (last_column - first_column + 1)) == num_pages;
+		if (fills_area && moved.rintersect(dtgt->m_valid).eq(dtgt->m_valid))
+		{
+			dtgt->m_alpha_min = stgt->m_alpha_min;
+			dtgt->m_alpha_max = stgt->m_alpha_max;
+			dtgt->m_alpha_range = stgt->m_alpha_range;
+		}
+		else
+		{
+			dtgt->m_alpha_min = std::min(dtgt->m_alpha_min, stgt->m_alpha_min);
+			dtgt->m_alpha_max = std::max(dtgt->m_alpha_max, stgt->m_alpha_max);
+			dtgt->m_alpha_range |= stgt->m_alpha_range || dtgt->m_alpha_min != dtgt->m_alpha_max;
+		}
+		dtgt->ResetAlphaKnown(GSAlphaKnownBits::Known::Nothing());
+	}
+
+	NoteMovedInto(dtgt, moved);
 	return true;
 }
 
@@ -6941,6 +6967,9 @@ void GSTextureCache::CopyPages(Target* src, u32 sbw, u32 src_offset, Target* dst
 {
 	GL_PUSH("TC: GSTextureCache::CopyPages(): %u pages at %x[eff %x] BW %u to %x[eff %x] BW %u", num_pages,
 		src->m_TEX0.TBP0, src->m_TEX0.TBP0 + src_offset, sbw, dst->m_TEX0.TBP0, dst->m_TEX0.TBP0 + dst_offset, dbw);
+
+	// A 24-bit colour target can hold alpha from before it was 24-bit, which stays.
+	const u32 channels = (dst->m_type == RenderTarget) ? GSUtil::GetChannelMask(dst->m_TEX0.PSM) : 0xf;
 
 	// Create rectangles for the pages.
 	const GSVector2i& pgs = GSLocalMemory::m_psm[dst->m_TEX0.PSM].pgs;
@@ -6966,7 +6995,7 @@ void GSTextureCache::CopyPages(Target* src, u32 sbw, u32 src_offset, Target* dst
 		rc.src_rect = GSVector4(src_rect) / src_size;
 		rc.dst_rect = GSVector4(dst_rect) * dst_scale;
 		rc.filter = Nearest;
-		rc.wmask.wrgba = 0xf;
+		rc.wmask.wrgba = channels;
 	}
 
 	// No need to sort here, it's all from the same texture.
