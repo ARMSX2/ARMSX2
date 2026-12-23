@@ -12,6 +12,7 @@
 #include "Config.h"
 #include "EmbeddedResources.h"
 #include "GS/Renderers/Common/GSDevice.h"
+#include "Host.h"
 #include "Patch.h"
 
 #include "common/FileSystem.h"
@@ -19,10 +20,12 @@
 #include <zip.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -130,4 +133,48 @@ TEST_F(EmbeddedResourcesTest, BundledPnachFilesAreFoundByTheStartOfTheirName)
 
 	EXPECT_TRUE(Patch::GetBundledPnachFiles("TEST-00002_").empty());
 	EXPECT_TRUE(Patch::GetBundledPnachFiles("").empty());
+}
+
+// The settings pages list a game's patches on their own threads, Big Picture with the settings lock held, while the CPU
+// thread reloads the running game's. The archive is one open file, and it can be read by one thread at a time.
+TEST_F(EmbeddedResourcesTest, TwoThreadsReadTheBundledPatchesAtOnce)
+{
+	const char* serial = "TEST-00003";
+	u32 crc = 0x12345678;
+#ifdef ARMSX2_EMBEDDED_RESOURCES
+	if (::EmbeddedResources::Read("patches.zip").has_value())
+	{
+		serial = "SLUS-20312";
+		crc = 0xBB3D833A;
+	}
+#endif
+	// Big enough that unpacking it takes longer than listing it, and does not pack down to nothing.
+	std::string text = "gametitle=Test\n// ";
+	for (u32 i = 0; i < 40000; i++)
+		text += std::to_string(i * 2654435761u);
+	text += "\n[A patch]\npatch=1,EE,00100000,word,00000000\n[Another]\npatch=1,EE,00100004,word,00000000\n";
+	WritePatchesZip("TEST-00003_12345678.pnach", text);
+
+	const size_t patches = Patch::GetPatchInfo(serial, crc, false, false, nullptr).size();
+	ASSERT_GE(patches, 1u);
+
+	constexpr int ROUNDS = 100;
+	std::atomic<int> ready{0};
+	std::atomic<int> wrong{0};
+	const auto read = [&](bool holds_settings_lock) {
+		ready.fetch_add(1);
+		while (ready.load() != 2)
+			std::this_thread::yield();
+		for (int i = 0; i < ROUNDS; i++)
+		{
+			std::unique_lock<std::mutex> lock;
+			if (holds_settings_lock)
+				lock = Host::GetSettingsLock();
+			wrong.fetch_add(Patch::GetPatchInfo(serial, crc, false, false, nullptr).size() != patches);
+		}
+	};
+	std::thread page(read, true);
+	read(false);
+	page.join();
+	EXPECT_EQ(wrong.load(), 0) << "of " << 2 * ROUNDS << " reads";
 }

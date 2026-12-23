@@ -478,9 +478,8 @@ namespace
 		Host::RunOnCPUThread(
 			[repo, ticket, cheats_page, request = std::move(request), indices = std::move(indices)]() mutable {
 				Catalog::PatchInstallResult result = repo->Install(request);
-				// Install() queues the running game's patch reload on this thread. OnInstallDone() reads the same patch
-				// archive, which only one thread at a time may do, and says that the game has reloaded. So it is posted
-				// from a task queued behind the reload, not from here.
+				// Install() queues the running game's patch reload on this thread. OnInstallDone() says that the game has
+				// reloaded, so it is posted from a task queued behind the reload, not from here.
 				Host::RunOnCPUThread([ticket, cheats_page, indices = std::move(indices), result = std::move(result)]() mutable {
 					MTGS::RunOnGSThread([ticket, cheats_page, indices = std::move(indices), result = std::move(result)]() mutable {
 						OnInstallDone(ticket, cheats_page, std::move(indices), std::move(result));

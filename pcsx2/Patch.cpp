@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <span>
 #include <sstream>
 #include <type_traits>
@@ -128,7 +129,11 @@ namespace Patch
 	const char* PATCH_ENABLE_CONFIG_KEY = "Enable";
 	const char* PATCH_DISABLE_CONFIG_KEY = "Disable";
 
-	static zip_t* s_patches_zip;
+	// The settings pages list patches on their own threads while the CPU thread reloads the running game's, and
+	// libzip lets one thread at a time use an archive. A caller may hold the settings lock already, so nothing that
+	// is done under this one may take it.
+	static std::mutex s_patches_zip_lock;
+	static zip_t* s_patches_zip; // under s_patches_zip_lock
 	static std::vector<PatchGroup> s_gamedb_patches;
 	static std::vector<PatchGroup> s_game_patches;
 	static std::vector<PatchGroup> s_cheat_patches;
@@ -356,7 +361,7 @@ std::vector<std::pair<std::string, std::string>> Patch::GetBundledPnachFiles(con
 	if (prefix.empty())
 		return files;
 
-	// An archive of its own: s_patches_zip belongs to the CPU thread, and libzip handles are not thread safe.
+	// An archive of its own: going through every name in s_patches_zip would keep the CPU thread waiting for its lock.
 	zip_t* zip = OpenNewPatchesZip();
 	if (!zip)
 		return files;
@@ -480,16 +485,23 @@ void Patch::EnumeratePnachFiles(const std::string_view serial, u32 crc, bool che
 	// hid the bundled group while the disk name existed), and DELETING a pnach silently promoted
 	// the identically-named bundled group in its place — so a patch the user had removed carried
 	// on applying, with nothing left on disk to explain why.
-	if (cheats || unlabeled_patch_found || !disk_patch_files.empty() || !OpenPatchesZip())
+	if (cheats || unlabeled_patch_found || !disk_patch_files.empty())
 		return;
 
 	// Prefer filename with serial.
 	std::string zip_filename = GetPnachTemplate(serial, crc, true, false, false);
-	std::optional<std::string> pnach_data(ReadFileInZipToString(s_patches_zip, zip_filename.c_str()));
-	if (!pnach_data.has_value())
+	std::optional<std::string> pnach_data;
 	{
-		zip_filename = GetPnachTemplate(serial, crc, false, false, false);
+		std::lock_guard lock(s_patches_zip_lock);
+		if (!OpenPatchesZip())
+			return;
+
 		pnach_data = ReadFileInZipToString(s_patches_zip, zip_filename.c_str());
+		if (!pnach_data.has_value())
+		{
+			zip_filename = GetPnachTemplate(serial, crc, false, false, false);
+			pnach_data = ReadFileInZipToString(s_patches_zip, zip_filename.c_str());
+		}
 	}
 	if (pnach_data.has_value())
 		f(std::move(zip_filename), std::move(pnach_data.value()));
