@@ -44,7 +44,7 @@ namespace
 		void Present()
 		{
 			g_gs_device->PresentRect(m_picture, GSVector4(0.0f, 0.0f, 1.0f, 1.0f), nullptr,
-				GSVector4(0.0f, 0.0f, 640.0f, 480.0f), PresentShader::COPY, 0.0f, Nearest);
+				GSVector4(0.0f, 0.0f, 640.0f, 480.0f), PresentShader::COPY, Nearest);
 		}
 
 		void ExpectPresentState(const FakeVulkan::Draw& draw)

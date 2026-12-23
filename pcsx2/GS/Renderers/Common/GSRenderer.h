@@ -34,8 +34,6 @@ private:
 	bool BeginPresentFrame(bool frame_skip);
 	void EndPresentFrame();
 
-	u64 m_shader_time_start = 0;
-
 	std::string m_snapshot;
 	/// What the queued request asked for, 0 for a screenshot only. Distinct from m_dump_frames on
 	/// purpose: a request must never reach into a recording that is already running.

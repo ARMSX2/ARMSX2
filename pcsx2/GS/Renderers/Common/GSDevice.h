@@ -616,8 +616,7 @@ struct alignas(16) DisplayConstantBuffer
 	GSVector2 RcpTargetResolution; // +56,zw
 	GSVector2 SourceResolution; // +64,xy
 	GSVector2 RcpSourceResolution; // +72,zw
-	GSVector4 TimeAndPad; // seconds since GS init +76,xyzw
-	// +96
+	// +80
 
 	// assumes that sRect is normalized
 	void SetSource(const GSVector4& sRect, const GSVector2i& sSize)
@@ -634,12 +633,8 @@ struct alignas(16) DisplayConstantBuffer
 		RcpTargetResolution = GSVector2(1.0f) / TargetResolution;
 		TargetSize = GSVector2(dRect.z - dRect.x, dRect.w - dRect.y);
 	}
-	void SetTime(float time)
-	{
-		TimeAndPad = GSVector4(time);
-	}
 };
-static_assert(sizeof(DisplayConstantBuffer) == 96, "DisplayConstantBuffer is correct size");
+static_assert(sizeof(DisplayConstantBuffer) == 80, "DisplayConstantBuffer is correct size");
 
 struct alignas(16) MergeConstantBuffer
 {
@@ -2328,7 +2323,7 @@ public:
 	void StretchRectAutoMask(GSTexture* sTex, GSTexture* dTex, bool red, bool green, bool blue, bool alpha, u32 src_bpp = 32, u32 dst_bpp = 32);
 
 	/// Performs a screen blit for display. If dTex is null, it assumes you are writing to the system framebuffer/swap chain.
-	virtual void PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, float shaderTime, Filter filter) = 0;
+	virtual void PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, Filter filter) = 0;
 
 	/// Same as doing StretchRect for each item, except tries to batch together rectangles in as few draws as possible.
 	/// The provided list should be sorted by texture, the implementations only check if it's the same as the last.

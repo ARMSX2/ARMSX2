@@ -122,7 +122,6 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 	const GSVector2i& src_size, GSDisplayAlignment alignment, bool flip_y, bool is_progressive);
 
 GSRenderer::GSRenderer()
-	: m_shader_time_start(Common::Timer::GetCurrentValue())
 {
 	s_last_draw_rect = GSVector4::zero();
 }
@@ -806,21 +805,21 @@ static void CalculateSideBySideRects(s32 window_width, s32 window_height, const 
 
 /// Draws [current] at [draw_rect], or at both eye rects while side-by-side VR is on.
 static void PresentFrameRects(GSTexture* current, const GSVector4i& src_rect, const GSVector4& src_uv,
-	const GSVector4& draw_rect, bool is_progressive, float shader_time, bool force_linear = false)
+	const GSVector4& draw_rect, bool is_progressive, bool force_linear = false)
 {
 	const PresentShader shader = s_tv_shader_indices[GSConfig.TVShader];
 	const Filter filter = BilnIf(force_linear || GSConfig.LinearPresent != GSPostBilinearMode::Off);
 	if (!s_sbs_vr)
 	{
-		g_gs_device->PresentRect(current, src_uv, nullptr, draw_rect, shader, shader_time, filter);
+		g_gs_device->PresentRect(current, src_uv, nullptr, draw_rect, shader, filter);
 		return;
 	}
 	const GSVector2i pres_size = g_gs_device->GetPresentationSize();
 	GSVector4 left, right;
 	CalculateSideBySideRects(pres_size.x, pres_size.y, src_rect, current->GetSize(), g_gs_device->UsesLowerLeftOrigin(),
 		is_progressive, &left, &right);
-	g_gs_device->PresentRect(current, src_uv, nullptr, left, shader, shader_time, filter);
-	g_gs_device->PresentRect(current, src_uv, nullptr, right, shader, shader_time, filter);
+	g_gs_device->PresentRect(current, src_uv, nullptr, left, shader, filter);
+	g_gs_device->PresentRect(current, src_uv, nullptr, right, shader, filter);
 }
 
 static GSVector4i CalculateDrawSrcRect(const GSTexture* src, const GSVector2i real_size)
@@ -1416,10 +1415,7 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 
 			if (current && !blank_frame)
 			{
-				const u64 current_time = Common::Timer::GetCurrentValue();
-				const float shader_time = static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - m_shader_time_start));
-
-				PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P, shader_time,
+				PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P,
 					metalfx_ran && GSConfig.MetalFXQuality != GSMetalFXQuality::Sharpest);
 				// This condition IS "the GS produced a frame this vsync" — every other present
 				// path either has no output to draw or redraws the previous one. Frame generation
@@ -1781,10 +1777,7 @@ void GSRenderer::PresentCurrentFrame()
 				GetVideoMode() == GSVideoMode::SDTV_480P));
 			s_last_draw_rect = draw_rect;
 
-			const u64 current_time = Common::Timer::GetCurrentValue();
-			const float shader_time = static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - m_shader_time_start));
-
-			PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P, shader_time);
+			PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P);
 		}
 
 		EndPresentFrame();

@@ -1006,7 +1006,6 @@ namespace GSLsfg
 			DisplayConstantBuffer cb;
 			cb.SetSource(GSVector4(0.0f, 0.0f, 1.0f, 1.0f), GSVector2i(static_cast<int>(part.width), static_cast<int>(part.height)));
 			cb.SetTarget(GSVector4(s_draw_rect[0], s_draw_rect[1], s_draw_rect[2], s_draw_rect[3]), g_gs_device->GetPresentationSize());
-			cb.SetTime(0.0f);
 			vkCmdPushConstants(slot.cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(cb), &cb);
 			if (push)
 			{
