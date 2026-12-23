@@ -2276,16 +2276,7 @@ open class MainActivityRuntime : ComponentActivity() {
             if (setupComplete.value) return
             if (romsDirs.value.isEmpty() && !launchHasGame) return
 
-            // The wizard's own test (getBiosInfoFromFd), and not an arcade board's BIOS, which
-            // cannot start a PS2 disc. The chosen one comes first if it is still there.
-            fun ps2Bios(file: File): Boolean = file.isFile && !file.name.startsWith(".") && runCatching {
-                val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
-                NativeApp.getBiosInfoFromFd(fd)?.let { !com.armsx2.arcade.Arcade.isArcadeBios(it) } == true
-            }.getOrDefault(false)
-            val chosen = bios.value?.takeIf { it.isNotEmpty() }?.let(::File)
-            val found = chosen?.takeIf(::ps2Bios)
-                ?: internalBiosDir(context).listFiles()?.sortedBy { it.name.lowercase() }?.firstOrNull(::ps2Bios)
-                ?: return
+            val found = biosAtStart(context).prepared(bios.value)?.bios ?: return
 
             android.util.Log.i("ARMSX2", "setup: a BIOS and a game are already in place, skipping the wizard")
             bios.value = found.absolutePath
@@ -2294,6 +2285,12 @@ open class MainActivityRuntime : ComponentActivity() {
                 putBoolean("setupComplete", true)
             }
             setupComplete.value = true
+        }
+
+        private fun biosAtStart(context: Context) = com.armsx2.ui.bios.BiosAtStart(internalBiosDir(context)) { file ->
+            runCatching {
+                NativeApp.getBiosInfoFromFd(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd())
+            }.getOrNull()
         }
 
         fun finishSetup() {
@@ -3111,7 +3108,7 @@ open class MainActivityRuntime : ComponentActivity() {
         com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
         setupComplete.value = prefs.getBoolean("setupComplete", false)
         systemDir.value = prefs.getString("systemDir", null)
-        bios.value = prefs.getString("bios", null)
+        bios.value = biosAtStart(applicationContext).chosen(prefs.getString("bios", null))
         com.armsx2.ui.ps2.Ps2Mode.load()
         biosDir.value = prefs.getString("biosDir", null)
         // Load roms folders. New format: JSON array under "romsDirs" pref.
