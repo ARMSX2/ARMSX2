@@ -191,6 +191,42 @@ class TouchProfilesTest {
         }
     }
 
+    @Test fun saveAsInAGameTakesItsOwnLayoutForTheOtherOrientation() {
+        for ((portrait, expected) in listOf(false to listOf(edited, 0.7f), true to listOf(0.6f, edited))) {
+            twoProfiles()
+            TouchControls.portrait.value = portrait
+            pausedGame(landscape = 0.6f, portrait = 0.7f)
+            edit()
+            TouchControls.saveAsNewProfile("New")
+            assertEquals(expected, saved("New"))
+            assertEquals(listOf(wide, tall), saved("Default"))
+        }
+    }
+
+    @Test fun saveAsInAGameWithoutALayoutForTheOtherOrientationTakesTheProfiles() {
+        pausedGame(landscape = 0.6f)
+        edit()
+        TouchControls.saveAsNewProfile("New")
+        assertEquals(listOf(edited, tall), saved("New"))
+    }
+
+    @Test fun saveAsInAGameAfterPickingAProfileTakesThatProfiles() {
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        TouchControls.switchProfile("Racing")
+        edit()
+        TouchControls.saveAsNewProfile("New")
+        assertEquals(listOf(edited, raceTall), saved("New"))
+    }
+
+    @Test fun saveAsOutsideAGameTakesNothingFromTheLastOne() {
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        hold(portrait = false)
+        edit()
+        TouchControls.saveAsNewProfile("New")
+        assertEquals(listOf(edited, tall), saved("New"))
+    }
+
     @Test fun aResetEndsWithThePickOfAnotherProfile() {
         for (pick in listOf<() -> Unit>({ TouchControls.switchProfile("Racing") }, { TouchControls.deleteProfile("Default") })) {
             twoProfiles()

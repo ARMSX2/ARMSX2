@@ -169,9 +169,10 @@ object TouchControls {
     // and only portrait gets a new key — no migration needed.
     val portrait = mutableStateOf(false)
 
-    /** [baseKey] for the current orientation. Landscape is the bare key (back-compat);
-     *  portrait appends ".portrait". */
-    private fun orient(baseKey: String) = if (portrait.value) "$baseKey.portrait" else baseKey
+    /** [baseKey] for an orientation, the current one unless told. Landscape is the bare key
+     *  (back-compat); portrait appends ".portrait". */
+    private fun orient(baseKey: String, portrait: Boolean = this.portrait.value) =
+        if (portrait) "$baseKey.portrait" else baseKey
 
     /** Read a game layout for the current orientation: the orientation-specific key first,
      *  then the landscape key as a SEED — so a game with only a landscape layout still
@@ -928,11 +929,16 @@ object TouchControls {
         activeLayout.value = profile.layoutFor(portrait.value).copy()
     }
 
+    /** Key of the running game's own layouts (see [gameLayoutKey]), which come before the profile in use.
+     *  Null for no such game, and once the player has picked a profile over them. */
+    private var ownLayoutsKey: String? = null
+
     /** Make [profile] the one in use and show it. This ends a reset not saved yet: it was for the layout shown before. */
     private fun useProfile(profile: TouchProfile) {
         activeProfileName.value = profile.name
         showLayoutOf(profile)
         resetBothPending = false
+        ownLayoutsKey = null
     }
 
     private fun load() {
@@ -1216,16 +1222,26 @@ object TouchControls {
         selectedButton.value = null
     }
 
+    /** What the player has now as a profile called [name]: the one in use, with the running game's own layout
+     *  for the orientation not on screen when it has one. */
+    private fun layoutsInUse(name: String): TouchProfile {
+        val profile = profiles.firstOrNull { it.name == activeProfileName.value }?.copy(name = name)
+            ?: TouchProfile(name, TouchLayout.default())
+        val other = !portrait.value
+        val own = ownLayoutsKey?.takeIf { gameIsRunning() }
+            ?.let { MainActivityRuntime.prefs.getString(orient(it, other), null) }
+            ?.let { runCatching { TouchLayout.fromJson(JSONObject(it)) }.getOrNull() }
+        return if (own != null) profile.withLayoutFor(other, own) else profile
+    }
+
     /** Persist the live edit state under a new profile name. If the name
      *  collides, the existing profile's layout for the orientation on screen is
-     *  overwritten; a new profile takes the other orientation's from the one in
-     *  use. Switches to the new profile. */
+     *  overwritten; a new profile takes the other orientation's from [layoutsInUse].
+     *  Switches to the new profile. */
     fun saveAsNewProfile(name: String) {
         val trimmed = name.trim().ifEmpty { return }
         val existing = profiles.indexOfFirst { it.name == trimmed }
-        val base = profiles.getOrNull(existing)
-            ?: profiles.firstOrNull { it.name == activeProfileName.value }?.copy(name = trimmed)
-            ?: TouchProfile(trimmed, TouchLayout.default())
+        val base = profiles.getOrNull(existing) ?: layoutsInUse(trimmed)
         val newProf = withLiveLayout(base, resetBothPending)
         if (existing >= 0) profiles[existing] = newProf
         else profiles.add(newProf)
@@ -1323,7 +1339,8 @@ object TouchControls {
         // re-applies regardless of launch path.
         val effSerial = serial?.takeIf { it.isNotEmpty() } ?: coreSerial()
         // (1) The game's custom layout.
-        val rawLayout = gameLayoutKey(effSerial)?.let(::readGameLayoutJson)
+        ownLayoutsKey = gameLayoutKey(effSerial)
+        val rawLayout = ownLayoutsKey?.let(::readGameLayoutJson)
         if (rawLayout != null) {
             runCatching { TouchLayout.fromJson(JSONObject(rawLayout)) }.getOrNull()?.let {
                 activeProfileName.value = "Default"
