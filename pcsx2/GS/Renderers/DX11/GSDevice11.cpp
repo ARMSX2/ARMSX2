@@ -1685,23 +1685,13 @@ void GSDevice11::DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTextur
 	DrawPrimitive();
 }
 
-void GSDevice11::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, Filter filter)
+void GSDevice11::PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect, PresentShader shader, Filter filter)
 {
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
 
 	CommitClear(sTex);
 
-	GSVector2i ds;
-	if (dTex)
-	{
-		ds = dTex->GetSize();
-		OMSetRenderTargets(dTex, nullptr, nullptr);
-	}
-	else
-	{
-		ds = GSVector2i(m_window_info.surface_width, m_window_info.surface_height);
-	}
-
+	const GSVector2i ds(GetWindowSize());
 	DisplayConstantBuffer cb;
 	cb.SetSource(sRect, sTex->GetSize());
 	cb.SetTarget(dRect, ds);

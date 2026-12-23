@@ -790,15 +790,15 @@ static void PresentFrameRects(GSTexture* current, const GSVector4i& src_rect, co
 	const Filter filter = BilnIf(force_linear || GSConfig.LinearPresent != GSPostBilinearMode::Off);
 	if (!s_sbs_vr)
 	{
-		g_gs_device->PresentRect(current, src_uv, nullptr, draw_rect, shader, filter);
+		g_gs_device->PresentRect(current, src_uv, draw_rect, shader, filter);
 		return;
 	}
 	const GSVector2i pres_size = g_gs_device->GetPresentationSize();
 	GSVector4 left, right;
 	CalculateSideBySideRects(pres_size.x, pres_size.y, src_rect, current->GetSize(), g_gs_device->UsesLowerLeftOrigin(),
 		is_progressive, &left, &right);
-	g_gs_device->PresentRect(current, src_uv, nullptr, left, shader, filter);
-	g_gs_device->PresentRect(current, src_uv, nullptr, right, shader, filter);
+	g_gs_device->PresentRect(current, src_uv, left, shader, filter);
+	g_gs_device->PresentRect(current, src_uv, right, shader, filter);
 }
 
 static GSVector4i CalculateDrawSrcRect(const GSTexture* src, const GSVector2i real_size)

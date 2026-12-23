@@ -5363,16 +5363,16 @@ void GSDeviceVK::DoStretchRect(GSTexture* sTex, const GSVector4& sRect, const GS
 		m_present.at(static_cast<u32>(shader)), filter, true);
 }
 
-void GSDeviceVK::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
+void GSDeviceVK::PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
 	PresentShader shader, Filter filter)
 {
 	DisplayConstantBuffer cb;
 	cb.SetSource(sRect, sTex->GetSize());
-	cb.SetTarget(dRect, dTex ? dTex->GetSize() : GetPresentationSize());
+	cb.SetTarget(dRect, GetPresentationSize());
 	SetUtilityPushConstants(&cb, sizeof(cb));
 
-	DoStretchRect(static_cast<GSTextureVK*>(sTex), sRect, static_cast<GSTextureVK*>(dTex), dRect,
-		m_present[static_cast<int>(shader)], filter, true);
+	DoStretchRect(static_cast<GSTextureVK*>(sTex), sRect, nullptr, dRect, m_present[static_cast<int>(shader)], filter,
+		true);
 }
 
 void GSDeviceVK::DoDrawMultiStretchRects(

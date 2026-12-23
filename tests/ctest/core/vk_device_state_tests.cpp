@@ -43,7 +43,7 @@ namespace
 
 		void Present()
 		{
-			g_gs_device->PresentRect(m_picture, GSVector4(0.0f, 0.0f, 1.0f, 1.0f), nullptr,
+			g_gs_device->PresentRect(m_picture, GSVector4(0.0f, 0.0f, 1.0f, 1.0f),
 				GSVector4(0.0f, 0.0f, 640.0f, 480.0f), PresentShader::COPY, Nearest);
 		}
 
