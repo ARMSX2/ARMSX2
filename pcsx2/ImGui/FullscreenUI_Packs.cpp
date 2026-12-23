@@ -270,8 +270,6 @@ namespace
 	using namespace FullscreenUI;
 
 	constexpr const char* COVER_NOTIFICATION_KEY = "cover_download";
-	constexpr double COVER_LIST_QUIET_SECONDS = 3.0;
-	constexpr double COVER_POLL_SECONDS = 0.25;
 
 	// Callbacks on the cover worker thread add to this and queue a drain, which empties it on the
 	// GS thread. At most one drain is queued at a time, so a run that skips thousands of games a
@@ -295,12 +293,8 @@ namespace
 	// leaving Big Picture must not cancel that. This is set while a run Big Picture started is going.
 	std::atomic_bool s_cover_run_started_here{false};
 
-	// When the game list last changed, as the poll sees it (GS thread).
-	u32 s_poll_count = 0;
-	const GameList::Entry* s_poll_first = nullptr;
-	bool s_poll_pending = false;
-	Common::Timer s_poll_timer;
-	Common::Timer s_poll_changed;
+	// Games without a cover are to be looked for as soon as no game runs and no other cover run is going.
+	std::atomic_bool s_cover_look_wanted{false};
 
 	void ShowCoverNotice(const std::string& title, const std::string& text, float seconds)
 	{
@@ -435,23 +429,27 @@ namespace
 
 	// Starts the cover job on the CPU thread (it reads the settings and the game list, and must not
 	// run on the GS thread, which holds the settings lock while a settings page draws).
-	//   missing_only: the covers games have none of, like after a refresh.
+	//   missing_only: the covers games have none of, like after a refresh. Stays wanted if it cannot be done now.
 	//   otherwise: every game in `paths` (every game in the list when `paths` is empty), replacing
 	//   what they have, because the user changed what a cover should look like.
 	void StartCoverJob(bool missing_only, std::vector<std::string> paths = {})
 	{
 		Host::RunOnCPUThread([missing_only, paths = std::move(paths)]() mutable {
+			// Games start on this thread, so one may have started since the GS thread queued this.
+			if (missing_only && (!IsInitialized() || VMManager::GetState() != VMState::Shutdown || AutoCovers::IsRunning()))
+			{
+				s_cover_look_wanted.store(true);
+				return;
+			}
+
 			if (!IsInitialized())
 				return;
 
 			if (AutoCovers::IsRunning())
 			{
-				if (!missing_only)
-				{
-					MTGS::RunOnGSThread([]() {
-						ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("A cover download is already running."), 5.0f);
-					});
-				}
+				MTGS::RunOnGSThread([]() {
+					ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("A cover download is already running."), 5.0f);
+				});
 				return;
 			}
 
@@ -526,10 +524,7 @@ void FullscreenUI::DrawAutoCoverSettings(SettingsInterface* bsi)
 	{
 		// Turned on with a list that is not about to change: look at it now, not at the next scan.
 		if (AutoCovers::IsEnabled(*bsi))
-		{
-			s_poll_pending = true;
-			s_poll_changed.Reset();
-		}
+			s_cover_look_wanted.store(true);
 	}
 
 	const Catalog::CoverPreferences prefs = AutoCovers::LoadPreferences(*bsi);
@@ -640,38 +635,18 @@ void FullscreenUI::DrawCoverRegionPinSetting(const GameList::Entry& entry)
 	}
 }
 
+void FullscreenUI::OnGameListRefreshed()
+{
+	s_cover_look_wanted.store(true);
+}
+
 void FullscreenUI::PollAutoCovers()
 {
-	// Nothing tells Big Picture that a game list refresh has finished (the hosts scan on their own
-	// thread and report to nobody), but the list shows it: each refresh builds a new list and fills
-	// it entry by entry, so a list that has not changed for a few seconds is the end of one. A scan
-	// that pauses longer than that gets another look when it adds more.
-	if (VMManager::HasValidVM() || s_poll_timer.GetTimeSeconds() < COVER_POLL_SECONDS)
+	if (!s_cover_look_wanted.load(std::memory_order_relaxed) || VMManager::GetState() != VMState::Shutdown || AutoCovers::IsRunning())
 		return;
-	s_poll_timer.Reset();
 
-	u32 count;
-	const GameList::Entry* first;
-	{
-		auto lock = GameList::GetLock();
-		count = GameList::GetEntryCount();
-		first = count ? GameList::GetEntryByIndex(0) : nullptr;
-	}
-
-	if (count != s_poll_count || first != s_poll_first)
-	{
-		s_poll_count = count;
-		s_poll_first = first;
-		s_poll_pending = (count > 0);
-		s_poll_changed.Reset();
-		return;
-	}
-
-	if (s_poll_pending && s_poll_changed.GetTimeSeconds() >= COVER_LIST_QUIET_SECONDS && !AutoCovers::IsRunning())
-	{
-		s_poll_pending = false;
-		StartCoverJob(true);
-	}
+	s_cover_look_wanted.store(false);
+	StartCoverJob(true);
 }
 
 void FullscreenUI::ShutdownAutoCovers()
@@ -679,7 +654,10 @@ void FullscreenUI::ShutdownAutoCovers()
 	// Stops the worker first, so nothing is added to the hand-off after it is cleared. Only a run this file
 	// started: another UI's run (Qt's) has its own callbacks and carries on.
 	if (s_cover_run_started_here.exchange(false))
+	{
 		AutoCovers::Shutdown();
+		s_cover_look_wanted.store(true); // for the rest, when Big Picture is back
+	}
 
 	{
 		std::lock_guard<std::mutex> lock(s_cover_handoff.mutex);
@@ -689,9 +667,6 @@ void FullscreenUI::ShutdownAutoCovers()
 		s_cover_handoff.finished.reset();
 	}
 	s_cover_run_is_requested.store(false);
-	s_poll_count = 0;
-	s_poll_first = nullptr;
-	s_poll_pending = false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////

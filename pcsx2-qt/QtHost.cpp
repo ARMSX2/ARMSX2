@@ -2556,7 +2556,10 @@ int main(int argc, char* argv[])
 	if (!s_batch_mode)
 		g_main_window->refreshGameList(false, false);
 	else
+	{
 		GameList::Refresh(false, true);
+		FullscreenUI::OnGameListRefreshed();
+	}
 
 	// Don't bother showing the window in no-gui mode.
 	if (!s_nogui_mode)

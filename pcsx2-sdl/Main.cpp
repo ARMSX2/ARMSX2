@@ -877,6 +877,8 @@ static void GameListScanThreadMain(bool invalidate_cache)
 		std::lock_guard<std::mutex> lock(s_gamelist_lock);
 		if (!s_gamelist_rescan)
 		{
+			if (!s_gamelist_cancel.load(std::memory_order_acquire))
+				FullscreenUI::OnGameListRefreshed();
 			s_gamelist_scanning = false;
 			s_gamelist_idle_cv.notify_all();
 			return;

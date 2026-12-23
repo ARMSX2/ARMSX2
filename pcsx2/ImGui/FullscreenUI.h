@@ -21,6 +21,8 @@ namespace FullscreenUI
 	void ReloadSvgResources();
 	bool HasActiveWindow();
 	void CheckForConfigChanges(const Pcsx2Config& old_config);
+	/// For a host that leaves the automatic cover download to Big Picture: it has scanned the game list. Any thread.
+	void OnGameListRefreshed();
 	void OnVMStarted();
 	void OnVMDestroyed();
 	void OnVMResumed();

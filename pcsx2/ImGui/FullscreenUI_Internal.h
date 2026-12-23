@@ -563,7 +563,7 @@ namespace FullscreenUI
 	void LocalLinkApiSelected(SettingsInterface* bsi, const std::string& api);
 	void DrawAutoCoverSettings(SettingsInterface* bsi);
 	void DrawCoverRegionPinSetting(const GameList::Entry& entry);
-	/// Once per frame: starts the automatic cover download after the game list has settled.
+	/// Once per frame: starts the automatic cover download that OnGameListRefreshed() or the settings page asked for.
 	void PollAutoCovers();
 	void ShutdownAutoCovers();
 

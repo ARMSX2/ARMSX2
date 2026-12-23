@@ -8,6 +8,7 @@
 
 #include "Achievements.h"
 #include "CDVD/CDVDcommon.h"
+#include "Catalog/CoverAutoDownload.h"
 #include "Config.h"
 #include "GS/GS.h"
 #include "GS/Renderers/Common/GSDevice.h"
@@ -23,6 +24,7 @@
 
 #include "common/FileSystem.h"
 #include "common/Path.h"
+#include "common/ScopedGuard.h"
 
 #include "IconsFontAwesome.h"
 #include "IconsPromptFont.h"
@@ -535,4 +537,82 @@ TEST_F(BigPictureSettings, TheLoadListSaysWhichStatesAreBackups)
 	s_save_state_selector_loading = false;
 	ClearSaveStateEntryList();
 	EmuFolders::Savestates = old_savestates;
+}
+
+// ------------------------------------------------------------------ automatic covers
+
+TEST_F(BigPictureSettings, CoversAreLookedForOnceWhenTheHostHasScannedTheGameList)
+{
+	PollAutoCovers();
+	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 0u);
+
+	OnGameListRefreshed();
+	PollAutoCovers();
+	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 1u);
+	PollAutoCovers();
+	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 0u);
+}
+
+TEST_F(BigPictureSettings, CoversAreLookedForWhenTheirDownloadIsSwitchedOn)
+{
+	const Page page = [] { DrawAutoCoverSettings(&Base()); };
+	Base().SetBoolValue(Catalog::AutoCovers::SETTINGS_SECTION, Catalog::AutoCovers::KEY_AUTO_DOWNLOAD, false);
+
+	Press(page, ICON_FA_CLOUD_ARROW_DOWN " Download Covers Automatically");
+	EXPECT_TRUE(Catalog::AutoCovers::IsEnabled(Base()));
+	StubHost::TakeCpuThreadTasks();
+	PollAutoCovers();
+	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 1u);
+
+	Press(page, ICON_FA_CLOUD_ARROW_DOWN " Download Covers Automatically");
+	EXPECT_FALSE(Catalog::AutoCovers::IsEnabled(Base()));
+	StubHost::TakeCpuThreadTasks();
+	PollAutoCovers();
+	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 0u);
+}
+
+// The host thread that starts games is the one that starts the download, so a game may have started before it gets to it.
+TEST_F(BigPictureSettings, CoversWaitForTheEndOfAGameThatStartedMeanwhile)
+{
+	Base().SetBoolValue(Catalog::AutoCovers::SETTINGS_SECTION, Catalog::AutoCovers::KEY_AUTO_DOWNLOAD, false); // no network
+	s_initialized = true;
+	ScopedGuard restore = [] {
+		s_initialized = false;
+		VMManager::Internal::SetStateForTests(VMState::Shutdown);
+	};
+
+	OnGameListRefreshed();
+	PollAutoCovers();
+	std::vector<StubHost::CpuThreadTask> tasks = StubHost::TakeCpuThreadTasks();
+	ASSERT_EQ(tasks.size(), 1u);
+	VMManager::Internal::SetStateForTests(VMState::Running);
+	tasks[0].function();
+
+	for (const VMState state : {VMState::Running, VMState::Paused, VMState::Stopping, VMState::Initializing})
+	{
+		VMManager::Internal::SetStateForTests(state);
+		PollAutoCovers();
+		EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 0u) << "state " << static_cast<int>(state);
+	}
+
+	VMManager::Internal::SetStateForTests(VMState::Shutdown);
+	PollAutoCovers();
+	tasks = StubHost::TakeCpuThreadTasks();
+	ASSERT_EQ(tasks.size(), 1u) << "the covers were looked for while the game ran";
+	tasks[0].function();
+	PollAutoCovers();
+	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 0u);
+}
+
+TEST_F(BigPictureSettings, CoversWaitForBigPictureWhenItClosedMeanwhile)
+{
+	OnGameListRefreshed();
+	PollAutoCovers();
+	std::vector<StubHost::CpuThreadTask> tasks = StubHost::TakeCpuThreadTasks();
+	ASSERT_EQ(tasks.size(), 1u);
+	ASSERT_FALSE(IsInitialized());
+	tasks[0].function();
+
+	PollAutoCovers();
+	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 1u);
 }
