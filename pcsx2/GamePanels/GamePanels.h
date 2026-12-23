@@ -47,6 +47,7 @@ namespace GamePanels
 		AceCombat5,
 		SonsOfLiberty,
 		Substance,
+		Scarface,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -196,6 +197,15 @@ namespace GamePanels
 		Alarm, // how much of the phase is left, in thousandths
 		Doors, // how many walls that can move are on the radar
 		Weak, // whether his life shows in another colour, as it does when there is little or he bleeds
+		// Scarface. Health and Capacity are the game's own numbers, Condition is in thousandths, and Shown has the bits of
+		// ScarfaceDisplay. Clip is -1 for a weapon that needs no rounds, and Magazine the grenades of a rifle that has some.
+		Balls, // in thousandths
+		Raging, // whether the balls are being used up in blind rage
+		CopHeat, // in thousandths, like the next
+		GangHeat,
+		Seen, // up to 1000 how much the police have noticed of him, and up to 2000 how much of the time to get away is over
+		Circles, // how many there are on the map, see CIRCLE_SIZE
+		Drugs, // in grams, that he carries
 		Points,
 	};
 
@@ -208,6 +218,27 @@ namespace GamePanels
 		SHOWS_LAST = 8,
 		SHOWS_BEST = 16,
 	};
+
+	/// What Scarface has on its own display. It takes some of it away in missions and in buildings, and all of it in films.
+	enum ScarfaceDisplay : s32
+	{
+		SHOWS_MAP = 1,
+		SHOWS_HEALTH = 2,
+		SHOWS_BALLS = 4,
+		SHOWS_WEAPON = 8,
+		SHOWS_CASH = 16,
+		SHOWS_BANK = 32,
+		SHOWS_DRUGS = 64,
+		SHOWS_COPS = 128,
+		SHOWS_GANGS = 256,
+	};
+
+	/// Scarface's map has Circles circles, which are at the end of Points and leave the rest of it to the markers. Each has its
+	/// place and its radius in decimetres. They are areas that he has to get out of or must not enter.
+	inline constexpr u32 CIRCLE_SIZE = 2;
+	inline constexpr u32 CIRCLE_COUNT = 12;
+	/// In place of a colour: whether what a marker of Scarface stands for is on a higher or on a lower level.
+	inline constexpr s32 MARKER_ABOVE = 0x100, MARKER_BELOW = 0x200;
 
 	/// Stands for a time that has not been set yet, and for a distance there is no sense in giving.
 	inline constexpr s32 NO_TIME = -1;

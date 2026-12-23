@@ -34,6 +34,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     AceCombat5(::AceCombatGauges),
     SonsOfLiberty(::SonsOfLibertyGauges),
     Substance(::SonsOfLibertyGauges),
+    Scarface(::ScarfaceGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -54,7 +55,7 @@ internal enum class Field {
     RoomsSealed, Destination, Merchants, Dial, Radar, Held, Level, Tension, TensionCap, TensionNeeded, Unleashed, Orbs,
     OrbsCap, FirstAid, Grenades, PrimaryDone, SecondaryDone, SecondaryAll, SecondaryWanted, Turned, Special, Altitude,
     Score, TimeLeft, Arcade, Downed, Targets, Order, Warnings, Reach, MapSide, MapEast, MapNorth, Jammed, Rings, Equipped,
-    Breath, BreathCap, Others, Phase, Alarm, Doors, Weak, Points,
+    Breath, BreathCap, Others, Phase, Alarm, Doors, Weak, Balls, Raging, CopHeat, GangHeat, Seen, Circles, Drugs, Points,
 }
 
 /** One sample of a game's own gauges. */

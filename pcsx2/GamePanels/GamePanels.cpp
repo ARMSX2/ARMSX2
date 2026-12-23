@@ -44,6 +44,7 @@ namespace GamePanels
 			{"SLUS-20851", 0x39B574F0, Game::AceCombat5, ACE_COMBAT_5_PANEL},
 			{"SLUS-20144", 0xBFBBB524, Game::SonsOfLiberty, SONS_OF_LIBERTY_PANEL},
 			{"SLUS-20554", 0xC539049D, Game::Substance, SUBSTANCE_PANEL},
+			{"SLUS-21111", 0x41F4A178, Game::Scarface, SCARFACE_PANEL},
 		};
 	} // namespace
 
