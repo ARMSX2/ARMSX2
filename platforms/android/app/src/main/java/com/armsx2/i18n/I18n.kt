@@ -934,6 +934,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "games.quickLoad.elfFailed" to "Disc files extracted, but the ELF couldn't be copied in.",
     "games.quickLoad.pairFailed" to "Files are in place, but the ELF couldn't be paired with the disc.",
     "games.quickLoad.done" to "Ready: %d files extracted. Launch \"%s\" from your library to play.",
+    "games.quickLoad.incomplete" to "Only %1\$d of the disc's files could be copied, so the game may not run. Check the free space and the disc image, then set it up again. To try it as it is, launch \"%2\$s\" from your library.",
     "games.elfDisc" to "Set disc for this ELF",
     "games.elfDisc.set" to "Disc paired with this ELF. Launch the ELF to play.",
     "games.elfDisc.failed" to "Couldn't read that ELF. Pick the .elf file, not the disc.",

@@ -878,6 +878,7 @@
  "games.quickLoad.confirmTitle": "设置快速加载",
  "games.quickLoad.continue": "选择 ELF",
  "games.quickLoad.done": "已就绪：已提取 %d 个文件。从游戏库中启动“%s”即可游玩。",
+ "games.quickLoad.incomplete": "只复制了光盘中的 %1$d 个文件，游戏可能无法运行。请检查可用空间和光盘镜像，然后重新设置。如要直接尝试，请从游戏库中启动“%2$s”。",
  "games.quickLoad.elfFailed": "光盘文件已提取，但无法复制 ELF。",
  "games.quickLoad.extractFailed": "无法读取该光盘。快速加载需要普通的 .iso；.chd 或 .cso 不可用。",
  "games.quickLoad.pairFailed": "文件已就位，但无法将 ELF 与光盘配对。",

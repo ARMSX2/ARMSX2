@@ -877,6 +877,7 @@
  "games.quickLoad.confirmTitle": "Hızlı yüklemeyi ayarla",
  "games.quickLoad.continue": "ELF'i seç",
  "games.quickLoad.done": "Hazır: %d dosya çıkarıldı. Oynamak için kitaplığınızdan \"%s\" öğesini başlatın.",
+ "games.quickLoad.incomplete": "Diskteki dosyalardan yalnızca %1$d tanesi kopyalanabildi, bu yüzden oyun çalışmayabilir. Boş alanı ve disk imajını kontrol edip yeniden kurun. Bu haliyle denemek için kitaplığınızdan \"%2$s\" öğesini başlatın.",
  "games.quickLoad.elfFailed": "Disk dosyaları çıkarıldı, ancak ELF kopyalanamadı.",
  "games.quickLoad.extractFailed": "Bu disk okunamadı. Hızlı yükleme düz bir .iso gerektirir; .chd veya .cso çalışmaz.",
  "games.quickLoad.pairFailed": "Dosyalar yerinde, ancak ELF diskle eşleştirilemedi.",

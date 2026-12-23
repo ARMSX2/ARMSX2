@@ -6826,6 +6826,11 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
                         remaining -= chunk;
                         lsn++;
                     }
+                    // The last of a file is written here, and fails when the storage is full.
+                    if (std::fflush(fp.get()) != 0 && ok) {
+                        Console.Error("extractIsoToHostfs: failed writing '%s'", out.c_str());
+                        ok = false;
+                    }
                     // Push this file out and drop it from the page cache before moving on.
                     //
                     // Without this the whole extraction -- several GB for a DVD -- accumulates as
@@ -6838,7 +6843,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
                     //
                     // fsync before FADV_DONTNEED because the advice is a no-op on pages that are
                     // still dirty -- dropping has to happen after they are clean.
-                    std::fflush(fp.get());
                     const int out_fd = fileno(fp.get());
                     if (out_fd >= 0) {
                         fsync(out_fd);

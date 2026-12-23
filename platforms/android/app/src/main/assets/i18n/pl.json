@@ -877,6 +877,7 @@
  "games.quickLoad.confirmTitle": "Konfiguracja szybkiego ładowania",
  "games.quickLoad.continue": "Wybierz ELF",
  "games.quickLoad.done": "Gotowe. Wypakowano pliki: %d. Uruchom „%s” z biblioteki, aby grać.",
+ "games.quickLoad.incomplete": "Udało się skopiować z płyty tylko tyle plików: %1$d, więc gra może nie działać. Sprawdź wolne miejsce i obraz płyty, a potem skonfiguruj ją ponownie. Aby spróbować mimo to, uruchom „%2$s” z biblioteki.",
  "games.quickLoad.elfFailed": "Wypakowano pliki płyty, ale nie udało się skopiować ELF.",
  "games.quickLoad.extractFailed": "Nie udało się odczytać tej płyty. Szybkie ładowanie wymaga zwykłego pliku .iso; .chd ani .cso nie zadziałają.",
  "games.quickLoad.pairFailed": "Pliki są na miejscu, ale nie udało się powiązać ELF z płytą.",

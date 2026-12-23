@@ -872,6 +872,7 @@
   "games.quickLoad.confirmTitle": "Configurer le chargement rapide",
   "games.quickLoad.continue": "Choisir l'ELF",
   "games.quickLoad.done": "Prêt : %d fichiers extraits. Lancez « %s » depuis votre bibliothèque pour jouer.",
+  "games.quickLoad.incomplete": "Seuls %1$d fichiers du disque ont pu être copiés, le jeu risque donc de ne pas fonctionner. Vérifiez l'espace libre et l'image du disque, puis recommencez. Pour l'essayer tel quel, lancez « %2$s » depuis votre bibliothèque.",
   "games.quickLoad.elfFailed": "Fichiers du disque extraits, mais l'ELF n'a pas pu être copié.",
   "games.quickLoad.extractFailed": "Impossible de lire ce disque. Le chargement rapide nécessite un simple .iso ; un .chd ou un .cso ne fonctionnera pas.",
   "games.quickLoad.pairFailed": "Les fichiers sont en place, mais l'ELF n'a pas pu être associé au disque.",

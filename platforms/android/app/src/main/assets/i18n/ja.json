@@ -877,6 +877,7 @@
   "games.quickLoad.confirmTitle": "クイックロードの設定",
   "games.quickLoad.continue": "ELFを選択",
   "games.quickLoad.done": "準備完了：%d個のファイルを展開しました。ライブラリから「%s」を起動してプレイしてください。",
+  "games.quickLoad.incomplete": "ディスクのファイルを%1$d個しかコピーできなかったため、ゲームが動作しない可能性があります。空き容量とディスクイメージを確認してから、もう一度設定してください。このまま試すには、ライブラリから「%2$s」を起動してください。",
   "games.quickLoad.elfFailed": "ディスクファイルは展開しましたが、ELFをコピーできませんでした。",
   "games.quickLoad.extractFailed": "そのディスクを読み込めませんでした。クイックロードには通常の.isoが必要です。.chdや.csoは使えません。",
   "games.quickLoad.pairFailed": "ファイルは配置されましたが、ELFとディスクを関連付けられませんでした。",

@@ -877,6 +877,7 @@
  "games.quickLoad.confirmTitle": "إعداد التحميل السريع",
  "games.quickLoad.continue": "اختيار ملف ELF",
  "games.quickLoad.done": "جاهز: عدد الملفات المستخرجة %d. شغّل \"%s\" من مكتبتك للعب.",
+ "games.quickLoad.incomplete": "لم يُنسخ سوى %1$d من ملفات القرص، لذا قد لا تعمل اللعبة. تحقق من المساحة الحرة ومن صورة القرص، ثم أعد الإعداد. لتجربتها كما هي، شغّل \"%2$s\" من مكتبتك.",
  "games.quickLoad.elfFailed": "تم استخراج ملفات القرص، لكن تعذّر نسخ ملف ELF.",
  "games.quickLoad.extractFailed": "تعذّرت قراءة هذا القرص. يحتاج التحميل السريع إلى ملف .iso عادي؛ لن يعمل .chd أو .cso.",
  "games.quickLoad.pairFailed": "الملفات في مكانها، لكن تعذّر ربط ملف ELF بالقرص.",

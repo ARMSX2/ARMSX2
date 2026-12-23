@@ -877,6 +877,7 @@
   "games.quickLoad.confirmTitle": "Atur pemuatan cepat",
   "games.quickLoad.continue": "Pilih ELF",
   "games.quickLoad.done": "Siap: %d file diekstrak. Jalankan \"%s\" dari pustaka Anda untuk bermain.",
+  "games.quickLoad.incomplete": "Hanya %1$d file dari disc yang dapat disalin, jadi game mungkin tidak berjalan. Periksa ruang kosong dan image disc, lalu siapkan lagi. Untuk mencobanya apa adanya, jalankan \"%2$s\" dari pustaka Anda.",
   "games.quickLoad.elfFailed": "File disc sudah diekstrak, tetapi ELF tidak bisa disalin.",
   "games.quickLoad.extractFailed": "Tidak bisa membaca disc itu. Pemuatan cepat butuh .iso biasa; .chd atau .cso tidak bisa dipakai.",
   "games.quickLoad.pairFailed": "File sudah di tempatnya, tetapi ELF tidak bisa dipasangkan dengan disc.",

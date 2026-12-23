@@ -878,6 +878,7 @@
  "games.quickLoad.confirmTitle": "設定快速載入",
  "games.quickLoad.continue": "選擇 ELF",
  "games.quickLoad.done": "已就緒：已解壓縮 %d 個檔案。從遊戲庫啟動「%s」即可遊玩。",
+ "games.quickLoad.incomplete": "只複製了光碟中的 %1$d 個檔案，遊戲可能無法執行。請檢查可用空間和光碟映像，然後重新設定。如要直接嘗試，請從遊戲庫啟動「%2$s」。",
  "games.quickLoad.elfFailed": "光碟檔案已解壓縮，但無法複製 ELF。",
  "games.quickLoad.extractFailed": "無法讀取該光碟。快速載入需要一般的 .iso；.chd 或 .cso 無法使用。",
  "games.quickLoad.pairFailed": "檔案已就緒，但無法將 ELF 與光碟配對。",

@@ -933,6 +933,7 @@
   "games.quickLoad.confirmTitle": "Barkirina Zû Saz Bike",
   "games.quickLoad.continue": "ELF Hilbijêre",
   "games.quickLoad.done": "Amade: %d pel hatin derxistin. Ji bo lîstinê \"%s\" ji pirtûkxaneya xwe bidin destpêkirin.",
+  "games.quickLoad.incomplete": "Tenê %1$d pelên dîskê hatin kopîkirin, ji ber vê yekê dibe ku lîstik nexebite. Cihê vala û wêneyê dîskê kontrol bike, paşê ji nû ve saz bike. Ji bo ku wisa biceribînî, \"%2$s\" ji pirtûkxaneya xwe bide destpêkirin.",
   "games.quickLoad.elfFailed": "Pelên dîskê hatin derxistin, lê ELF nekarî bihata kopîkirin.",
   "games.quickLoad.extractFailed": "Nekarî wî dîskî bixwîne. Barkirina zû hewceyê .iso ya sade ye; .chd an .cso naxebite.",
   "games.quickLoad.pairFailed": "Pel amade ne, lê ELF nekarî bi dîskê re bihata cotkirin.",

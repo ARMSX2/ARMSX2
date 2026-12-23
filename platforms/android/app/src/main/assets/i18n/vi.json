@@ -877,6 +877,7 @@
   "games.quickLoad.confirmTitle": "Thiết lập tải nhanh",
   "games.quickLoad.continue": "Chọn ELF",
   "games.quickLoad.done": "Sẵn sàng: đã giải nén %d tệp. Mở \"%s\" từ thư viện để chơi.",
+  "games.quickLoad.incomplete": "Chỉ sao chép được %1$d tệp của đĩa, nên game có thể không chạy. Hãy kiểm tra dung lượng trống và ảnh đĩa rồi thiết lập lại. Để thử ngay như hiện tại, mở \"%2$s\" từ thư viện.",
   "games.quickLoad.elfFailed": "Đã giải nén tệp đĩa, nhưng không thể sao chép ELF vào.",
   "games.quickLoad.extractFailed": "Không thể đọc đĩa đó. Tải nhanh cần tệp .iso thông thường; .chd hoặc .cso sẽ không dùng được.",
   "games.quickLoad.pairFailed": "Các tệp đã sẵn sàng, nhưng không thể ghép ELF với đĩa.",

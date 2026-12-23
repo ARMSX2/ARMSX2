@@ -149,7 +149,7 @@ object QuickLoadSetup {
     /** What the player is told once the game is set up. [missing] is how many of the disc's files
      *  could not be copied. */
     internal fun doneMessage(written: Int, missing: Int, elfName: String): String =
-        String.format(I18n.get("games.quickLoad.done"), written, elfName)
+        String.format(I18n.get(if (missing == 0) "games.quickLoad.done" else "games.quickLoad.incomplete"), written, elfName)
 
     /** The picked file's display name, so the ELF keeps the name the guide had the user give it. */
     private fun displayName(context: Context, uri: Uri): String {

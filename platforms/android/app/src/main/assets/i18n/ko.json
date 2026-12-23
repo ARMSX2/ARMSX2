@@ -877,6 +877,7 @@
  "games.quickLoad.confirmTitle": "빠른 로딩 설정",
  "games.quickLoad.continue": "ELF 선택",
  "games.quickLoad.done": "준비 완료: 파일 %d개를 추출했습니다. 라이브러리에서 \"%s\" 항목을 실행해 플레이하세요.",
+ "games.quickLoad.incomplete": "디스크 파일을 %1$d개만 복사할 수 있어서 게임이 실행되지 않을 수 있습니다. 남은 공간과 디스크 이미지를 확인한 뒤 다시 설정하세요. 이대로 시도하려면 라이브러리에서 \"%2$s\" 항목을 실행하세요.",
  "games.quickLoad.elfFailed": "디스크 파일은 추출했지만 ELF를 복사할 수 없습니다.",
  "games.quickLoad.extractFailed": "해당 디스크를 읽을 수 없습니다. 빠른 로딩에는 일반 .iso가 필요하며, .chd나 .cso는 사용할 수 없습니다.",
  "games.quickLoad.pairFailed": "파일은 준비되었지만 ELF를 디스크와 연결할 수 없습니다.",

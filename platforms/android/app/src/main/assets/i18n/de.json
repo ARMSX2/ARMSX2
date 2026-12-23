@@ -739,6 +739,7 @@
  "games.quickLoad.confirmTitle": "Schnellladen einrichten",
  "games.quickLoad.continue": "ELF auswählen",
  "games.quickLoad.done": "Fertig: %d Dateien entpackt. Zum Spielen „%s“ in der Bibliothek starten.",
+ "games.quickLoad.incomplete": "Es konnten nur %1$d Dateien der Disc kopiert werden, daher läuft das Spiel eventuell nicht. Prüfe den freien Speicher und das Disc-Abbild und richte es dann erneut ein. Um es trotzdem zu versuchen, starte „%2$s“ in der Bibliothek.",
  "games.quickLoad.elfFailed": "Disc-Dateien entpackt, aber die ELF-Datei konnte nicht hineinkopiert werden.",
  "games.quickLoad.extractFailed": "Die Disc konnte nicht gelesen werden. Schnellladen erfordert eine einfache .iso; .chd oder .cso funktionieren nicht.",
  "games.quickLoad.pairFailed": "Die Dateien sind vorhanden, aber die ELF-Datei konnte nicht mit der Disc verknüpft werden.",
