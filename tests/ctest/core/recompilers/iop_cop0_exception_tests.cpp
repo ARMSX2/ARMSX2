@@ -218,3 +218,27 @@ TEST(IopCop0Exception, TrapBehindAnUntakenBranchsDelaySlotNamesItself)
 		EXPECT_EQ(after.regs.CP0.n.EPC, RecompilerTestEnvironment::kProgramPc + 8);
 	}
 }
+
+// Cause.BD is that of the last exception. The handler keeps the Cause of the
+// first trap in v1 and of the second in v0, and returns to EPC + 8: behind the
+// slot of the untaken branch, and past the second trap.
+TEST(IopCop0Exception, ATrapOutsideADelaySlotClearsTheMarkOfTheOneBefore)
+{
+	JitTestHarness h;
+	h.LoadProgramAt(0x80000080u, {
+		ADDU(reg::v1, reg::v0, reg::zero),
+		MFC0(reg::v0, 13),
+		MFC0(reg::k0, 14),
+		ADDIU(reg::k0, reg::k0, 8),
+		JR(reg::k0),
+		RFE,
+	});
+	h.LoadProgram({BNE(reg::zero, reg::zero, 2), SYSCALL_(), SYSCALL_(), NOP});
+	h.Run();
+	for (const IopSnapshot& after : {h.JitSnapshot(), h.InterpSnapshot()})
+	{
+		EXPECT_EQ(after.regs.GPR.n.v1 & 0x8000007Cu, 0x80000020u);
+		EXPECT_EQ(after.regs.GPR.n.v0 & 0x8000007Cu, 0x20u);
+		EXPECT_EQ(after.regs.CP0.n.EPC, RecompilerTestEnvironment::kProgramPc + 8);
+	}
+}

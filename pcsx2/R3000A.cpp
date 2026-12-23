@@ -77,8 +77,8 @@ void psxException(u32 code, u32 bd)
 {
 //	PSXCPU_LOG("psxException %x: %x, %x", code, psxHu32(0x1070), psxHu32(0x1074));
 	//Console.WriteLn("!! psxException %x: %x, %x", code, psxHu32(0x1070), psxHu32(0x1074));
-	// Set the Cause
-	psxRegs.CP0.n.Cause &= ~0x7f;
+	// Set the Cause. The top bit says whether this exception is in a delay slot.
+	psxRegs.CP0.n.Cause &= ~0x8000007f;
 	psxRegs.CP0.n.Cause |= code;
 
 	// Set the EPC & PC
