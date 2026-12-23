@@ -240,6 +240,26 @@ namespace
 	};
 } // namespace
 
+TEST_F(VkHeldTwins, TheSecondDrawsShareOneCallOfTheRunEntry)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenTargets());
+	for (int i = 0; i < 4; i++)
+		DrawPair(16 + i);
+	GSDeviceVK::GetInstance()->EndRenderPass();
+
+	// The first draws went ahead, then every second one in its order, each with its own state.
+	ASSERT_EQ(state.indexed_draws.size(), 8u);
+	for (u32 i = 0; i < 4; i++)
+	{
+		ExpectDraw(i, m_first, 16 + i);
+		ExpectDraw(4 + i, m_second, 16 + i);
+	}
+	const u32 run = state.indexed_draws[4].run;
+	EXPECT_NE(run, 0u);
+	for (u32 i = 5; i < 8; i++)
+		EXPECT_EQ(state.indexed_draws[i].run, run) << "draw " << i;
+}
+
 // The run entry does not take sprites the vertex program expands. One held after draws that did go in a run binds its
 // texture again, although it is the one those draws sampled.
 TEST_F(VkHeldTwins, ASecondDrawWithItsOwnCallsAfterARunBindsItsTexture)

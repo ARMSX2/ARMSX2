@@ -11654,7 +11654,6 @@ void GSDeviceVK::RecordHeldClassic(const GSRunEmitterVK::HeldClassic& h)
 	pxAssertMsg(InRenderPass() && m_current_render_target == h.pass_rt && m_current_depth_target == h.pass_ds &&
 					m_current_framebuffer_feedback_loop == FeedbackLoopFlag_None,
 		"A held draw is recorded outside the pass it was decided in");
-	const VkCommandBuffer cmd = GetCurrentCommandBuffer();
 	// Held twins are recorded back to back: bind only what differs from the twin before (GSRawBindCache.h).
 	GSRawBindCache::State st;
 	st.pipeline = reinterpret_cast<uptr>(h.pipeline);
@@ -11701,6 +11700,9 @@ void GSDeviceVK::RecordHeldClassic(const GSRunEmitterVK::HeldClassic& h)
 		DirtyAfterRawDraws();
 		return;
 	}
+	// Taking the command buffer records the groups waiting for the run entry, so a twin that is a group returns before
+	// it: twins held together share a run. Asked before Needed, because set 1 is unknown after a run.
+	const VkCommandBuffer cmd = GetCurrentCommandBuffer();
 	const u32 need = m_raw_binds.Needed(st);
 	if (need & GSRawBindCache::PIPELINE)
 	{
