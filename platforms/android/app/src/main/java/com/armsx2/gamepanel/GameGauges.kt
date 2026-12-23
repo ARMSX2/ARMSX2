@@ -211,6 +211,9 @@ internal class Pictures(
         return true
     }
 
+    /** How wide a whole picture is in its own pixels, or null when it is not there. */
+    fun widthOf(name: String): Int? = images[name]?.width
+
     /** How wide [text] is in the [sheet]'s own pixels, or 0 without the sheet. */
     fun width(sheet: Sheet, text: String): Int = images[sheet.name]?.let { spacing(sheet, it).width(text) } ?: 0
 

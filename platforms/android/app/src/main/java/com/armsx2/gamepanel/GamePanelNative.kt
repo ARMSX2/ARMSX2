@@ -38,12 +38,13 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Underground2({ NeedForSpeedGauges(Underground2) }),
     MostWanted({ NeedForSpeedGauges(MostWanted) }),
     ShaolinMonks(::ShaolinMonksGauges),
+    DevilMayCry3(::DevilMayCryGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
 internal enum class Item {
     Map, Speed, Rank, Lap, Times, Health, Stamina, Weapon, Foe, Money, Adrenaline, HeroPoints, Wanted, Clock,
-    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Camouflage, Party, Compass, Turns, Altitude, Score, Other,
+    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Camouflage, Party, Compass, Turns, Altitude, Score, Style, Other,
 }
 
 /** The values of a [GamePanelFrame]: GamePanels::Field, in its order. */
@@ -60,7 +61,7 @@ internal enum class Field {
     Score, TimeLeft, Arcade, Downed, Targets, Order, Warnings, Reach, MapSide, MapEast, MapNorth, Jammed, Rings, Equipped,
     Breath, BreathCap, Others, Phase, Alarm, Doors, Weak, Balls, Raging, CopHeat, GangHeat, Seen, Circles, Drugs, Nitrous,
     Covered, Board, Route, SlowMotion, Chase, ChaseTime, Police, Wrecked, Damaged, Backup, Caught, Hidden, Cost, Bounty,
-    Milestones, Gate, Gates, Secrets, SecretsCap, Points,
+    Milestones, Gate, Gates, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Points,
 }
 
 /** One sample of a game's own gauges. */
@@ -624,6 +625,103 @@ internal class MonksMove(row: IntArray) {
         const val SPECIAL = 0
         const val COMBO = 1
         const val FATALITY = 2
+    }
+}
+
+/** What the player does with a button in Devil May Cry 3: GamePanels::DevilControl, in its order. */
+internal enum class DevilControl {
+    Melee, Style, Jump, Gun, LockOn, DevilTrigger, OtherGun, OtherMelee;
+
+    /** The bit that the button he has for it has in the pad's own word. */
+    fun bit(v: GamePanelFrame): Int = v[Field.Controls] ushr 4 * ordinal and 15
+}
+
+/** One of the weapons Dante has with him in Devil May Cry 3, which its reader keeps in place of the positions. */
+internal class DevilArm(v: GamePanelFrame, index: Int) {
+    private val bits = v.values[Field.Points.ordinal + index]
+
+    /** Its number in the game: up to 4 for those for melee, and then the guns. -1 when he has none there. */
+    val number = if (bits < 0) -1 else bits and 0xff
+
+    /** The first is 0. */
+    val level = if (bits < 0) 0 else bits ushr 8 and 0xff
+    val inHand = bits > 0 && bits ushr 16 and 1 != 0
+
+    companion object {
+        /** The two for melee come first, and then the two guns. */
+        const val COUNT = 4
+    }
+}
+
+/**
+ * A move of Devil May Cry 3. The game has its name only in a picture, and what to press only in a text, here in letters:
+ * T, O, X, S and L for the buttons of melee, style, jump, gun and lock-on, F, B, l and r for the stick to the front, back, left
+ * and right, D for any side, and a - for a pause. a is in the air, w at a wall, h to hold and m to press over and over.
+ */
+internal class DevilMove(bits: Int) {
+    /** The number of its text in the game. */
+    val number = bits and 0xffff
+
+    /** Which of the pictures has its name, and in which row. */
+    val sheet = bits ushr 16 and 0xff
+    val cell = bits ushr 24
+    private val known = MOVES[number]
+    val name = known?.first.orEmpty()
+    val input = known?.second.orEmpty()
+
+    /** Whether this is the better version of another move, which has the same buttons. */
+    fun replaces(other: DevilMove): Boolean = other.number != number && BETTER[other.number]?.contains(number) == true
+
+    companion object {
+        /** Those of the weapon first, and then those of the style. */
+        fun all(v: GamePanelFrame): List<DevilMove> =
+            List(v[Field.Moves] + v[Field.StyleMoves]) { DevilMove(v.values[Field.Points.ordinal + FIRST + it]) }
+
+        const val FIRST = 9
+
+        private val BETTER = mapOf(
+            20165 to setOf(20166), 20184 to setOf(20185), 20205 to setOf(20206, 20207), 20206 to setOf(20207), 20226 to setOf(20227),
+            20228 to setOf(20229), 20244 to setOf(20245),
+        )
+
+        private val MOVES = mapOf(
+            20162 to ("Rebellion Combo I" to "TTT"), 20163 to ("Rebellion Combo II" to "T-TT"),
+            20164 to ("Helm Breaker" to "aT"), 20165 to ("Stinger" to "L+FT"), 20166 to ("Stinger: Level 2" to "L+FT"),
+            20167 to ("High Time" to "L+BT"), 20168 to ("Million Stab" to "T-mT"), 20169 to ("Drive" to "hT"),
+            20170 to ("Air Hike" to "aX"), 20181 to ("Cerberus Combo I" to "TTTTT"), 20182 to ("Cerberus Combo II" to "TT-TT"),
+            20183 to ("Swing" to "aT"), 20184 to ("Revolver" to "L+FT"), 20185 to ("Revolver: Level 2" to "L+FT"),
+            20186 to ("Windmill" to "L+BT"), 20187 to ("Satellite" to "TT-mT"), 20201 to ("A&R Combo I" to "TTTTT"),
+            20202 to ("A&R Combo II" to "T-TT"), 20203 to ("A&R Combo III" to "T-T-T"), 20204 to ("Aerial Cross" to "aT"),
+            20205 to ("Jet-Stream" to "L+FT"), 20206 to ("Jet-Stream: Level 2" to "L+FhT"),
+            20207 to ("Jet-Stream: Level 3" to "L+FhT"), 20208 to ("Whirlwind" to "L+BT"),
+            20209 to ("Million Slash" to "T-T-mT"), 20210 to ("Air Hike" to "aX"), 20221 to ("Tune-up" to "T"),
+            20222 to ("Nevan Combo I" to "TT"), 20223 to ("Nevan Combo II" to "TlT"), 20224 to ("Nevan Combo III" to "TrT"),
+            20225 to ("Air Play" to "aT"), 20226 to ("Reverb Shock" to "L+FT"), 20227 to ("Reverb Shock: Level 2" to "L+FT"),
+            20228 to ("Bat Rift" to "L+BT"), 20229 to ("Bat Rift: Level 2" to "L+BhT"), 20230 to ("Jam Session" to "TlTmT"),
+            20231 to ("Air Raid" to "aL+X"), 20232 to ("Thunder Bolt" to "aL+XS"), 20233 to ("Vortex" to "aL+XT"),
+            20241 to ("Beowulf Combo I" to "TTT"), 20242 to ("Beowulf Combo II" to "TT-TT"), 20243 to ("Killer Bee" to "aT"),
+            20244 to ("Straight" to "L+FT"), 20245 to ("Straight: Level 2" to "L+FT"), 20246 to ("Beast Uppercut" to "L+BT"),
+            20247 to ("Rising Dragon" to "L+BTT"), 20248 to ("Hyper Fist" to "TT-mT"), 20249 to ("Air Hike" to "aX"),
+            20311 to ("Dash" to "DO"), 20312 to ("Wall Hike" to "wDO"), 20313 to ("Sky Star" to "aDO"),
+            20314 to ("Double Dash" to "DOO"), 20315 to ("Air Trick" to "L+FO"), 20316 to ("Triple Dash" to "DOOO"),
+            20331 to ("Twosome Time" to "DO"), 20332 to ("Wild Stomp" to "mS"), 20333 to ("Rain Storm" to "aO"),
+            20334 to ("Charge Shot" to "hS"), 20335 to ("Rapid Shot" to "mS"), 20336 to ("Fireworks" to "O"),
+            20337 to ("Charge Shot" to "hS"), 20338 to ("Rapid Shot" to "mS"), 20339 to ("Gun Stinger" to "L+FO"),
+            20340 to ("Point Blank" to "L+FOmO"), 20341 to ("Multi-lock" to "hO"), 20342 to ("Sphere" to "L+FO"),
+            20343 to ("Acid Rain" to "L+FOmO"), 20344 to ("Trick Shot" to "O"), 20345 to ("Sniper" to "L+FO"),
+            20346 to ("Reflector" to "L+FOmO"), 20347 to ("Hysteric" to "O"), 20348 to ("Grapple" to "L+FO"),
+            20361 to ("Prop Shredder" to "O"), 20362 to ("Aerial Rave" to "aO"), 20363 to ("Sword Pierce" to "L+FO"),
+            20364 to ("Dance Macabre" to "L+BO"), 20365 to ("Crazy Dance" to "L+BOmO"), 20366 to ("Flicker" to "O"),
+            20367 to ("Crystal" to "L+FO"), 20368 to ("Million Carats" to "L+FOmO"), 20369 to ("Ice Age" to "L+BO"),
+            20370 to ("Crossed Swords" to "O"), 20371 to ("Sky Dance" to "aO"), 20372 to ("Crawler" to "L+FO"),
+            20373 to ("Twister" to "L+BO"), 20374 to ("Tempest" to "L+BOmO"), 20375 to ("Slash" to "O"),
+            20376 to ("Air Slash" to "aO"), 20377 to ("Feedback" to "L+FO"), 20378 to ("Crazy Roll" to "L+FOmO"),
+            20379 to ("Distortion" to "L+BO"), 20380 to ("Zodiac" to "O"), 20381 to ("The Hammer" to "aO"),
+            20382 to ("Volcano" to "L+FO"), 20383 to ("Real Impact" to "L+BO"), 20384 to ("Tornado" to "L+BOmO"),
+            20401 to ("Block & Charge" to "O"), 20402 to ("Release" to "L+FO"), 20403 to ("Air Block" to "aO"),
+            20404 to ("Air Release" to "aL+FO"), 20405 to ("Ultimate" to "L+BO"), 20411 to ("Time Lag" to "L+O"),
+            20421 to ("After-image" to "L+O"),
+        )
     }
 }
 

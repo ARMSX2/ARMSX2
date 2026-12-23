@@ -142,6 +142,7 @@ namespace GamePanels
 	extern const Panel SCARFACE_PANEL;
 	extern const Panel UNDERGROUND_2_PANEL, MOST_WANTED_PANEL;
 	extern const Panel SHAOLIN_MONKS_PANEL;
+	extern const Panel DEVIL_MAY_CRY_3_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

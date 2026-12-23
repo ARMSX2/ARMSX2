@@ -128,6 +128,7 @@ set(pcsx2Sources
 	GamePanels/DragonQuest8.cpp
 	GamePanels/Black.cpp
 	GamePanels/NeedForSpeed.cpp
+	GamePanels/DevilMayCry3.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

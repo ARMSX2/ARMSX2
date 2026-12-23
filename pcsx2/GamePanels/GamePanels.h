@@ -51,6 +51,7 @@ namespace GamePanels
 		Underground2,
 		MostWanted,
 		ShaolinMonks,
+		DevilMayCry3,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -231,6 +232,14 @@ namespace GamePanels
 		// Shaolin Monks. Members is how many play, and Room the Scene of the map they are on, or 0 where there is none.
 		Secrets, // in how many rooms they have found all there is to find
 		SecretsCap, // how many have something
+		// Devil May Cry 3. Scene is the mission's number, and Magic the devil trigger, of which 1000 are one of the game's runes.
+		// Experience is the style's.
+		Style, // in the game's own numbers
+		StyleLevel, // from 0 to 2
+		Triggered, // whether he is in his devil form
+		Controls, // the button of each DevilControl, four bits each with the first lowest: which bit it has in the pad's own word
+		Moves, // how many moves he has with the weapon in hand
+		StyleMoves, // and in his style with that weapon and with the gun in hand
 		Points,
 	};
 
@@ -524,6 +533,28 @@ namespace GamePanels
 		u32 what;
 		char name[24];
 		char buttons[36];
+	};
+
+	/// In Devil May Cry 3 Points holds the two weapons for melee and the two guns he has with him: the weapon's number in the
+	/// game in the lowest bits, its level and whether it is the one in hand, or -1 for none. Then come DEVIL_ITEMS counts: of
+	/// large and small vital stars, devil stars, holy water and yellow orbs. From DEVIL_MOVES on it has a value for
+	/// each of Moves and then for each of StyleMoves: the number of the move's description in the game, and which of the
+	/// game's pictures has its name, and in which row.
+	inline constexpr u32 DEVIL_ARMS = 4, DEVIL_ITEMS = 5, DEVIL_MOVES = DEVIL_ARMS + DEVIL_ITEMS;
+	inline constexpr u32 DEVIL_ARM_LEVEL = 8, DEVIL_IN_HAND = 1 << 16;
+	inline constexpr u32 DEVIL_SHEET = 16, DEVIL_CELL = 24;
+
+	/// What the player does with a button in Devil May Cry 3, in the order of Controls.
+	enum class DevilControl : u32
+	{
+		Melee,
+		Style,
+		Jump,
+		Gun,
+		LockOn,
+		DevilTrigger,
+		OtherGun,
+		OtherMelee,
 	};
 
 	/// Where an armored core carries a weapon, in the game's own numbers.
@@ -856,6 +887,7 @@ namespace GamePanels
 		Turns, // the order in which everyone in a fight acts
 		Altitude,
 		Score,
+		Style,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 
