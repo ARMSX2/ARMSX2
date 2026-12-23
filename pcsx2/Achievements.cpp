@@ -4532,6 +4532,8 @@ bool Achievements::IsUsingRAIntegration()
 	return false;
 }
 
+#endif // ENABLE_RAINTEGRATION
+
 bool Achievements::GetCurrentUserStats(UserStats* stats)
 {
 	auto lock = GetLock();
@@ -4837,5 +4839,3 @@ bool Achievements::GetOverlayIndicators(OverlayIndicators* indicators)
 	}
 	return true;
 }
-
-#endif // ENABLE_RAINTEGRATION
