@@ -62,7 +62,9 @@ namespace GamePanels
 			};
 			constexpr Gauge gauges[] = {{LIFE_GAUGE, 0x07c79c, Bit(Item::Health) | Bit(Item::Stamina)},
 				{CAMOUFLAGE_GAUGE, 0x1b3a31, Bit(Item::Camouflage)}};
-			// An element that is to be seen again has to be laid out anew as well. The game hides elements by the same bit.
+			// An element that is to be seen again has to be laid out anew as well. The game has this bit for all elements but never
+			// changes it on these two: it moves them away, or leaves out the whole gauge, as in films and radio calls. So it can
+			// always be put back.
 			constexpr u32 visible = 0x400000, changed = 0x800000;
 
 			std::vector<Switch> switches;
