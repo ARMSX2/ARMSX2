@@ -142,9 +142,11 @@ internal object Ps2Media {
         val owned: Boolean get() = tracks.isNotEmpty() && tracks.all { it.owned }
     }
 
-    /** A song's name as the CD Player shows it: its own title, else its file name without a leading track number. */
+    /** A song's name as the CD Player shows it: its own title, else its file name without a leading track number. The
+     *  number stays when nothing follows it but the "(2)" of a second file of that name ([addFile]). */
     fun songTitle(item: Item): String = item.title?.takeIf { it.isNotBlank() } ?: item.name.substringBeforeLast('.').let { n ->
-        n.replace(Regex("^\\d{1,3}\\s*[-._)]?\\s+"), "").ifBlank { n }
+        val rest = n.replace(Regex("^\\d{1,3}\\s*[-._)]?\\s+"), "")
+        if (rest.isBlank() || rest.matches(Regex("\\(\\d+\\)"))) n else rest
     }
 
     /** Album Covers: a CD's picture on it in the list and on the player's cube; on until switched off. */

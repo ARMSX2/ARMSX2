@@ -19,6 +19,13 @@ class Ps2MediaNameTest {
         assertEquals("1999", title("02 1999.mp3"))
     }
 
+    @Test fun aNameThatIsOnlyANumberIsKeptWhole() {
+        assertEquals("01", title("01.mp3"))
+        // The second "01.mp3" that was imported.
+        assertEquals("01 (2)", title("01 (2).mp3"))
+        assertEquals("01 - (12)", title("01 - (12).mp3"))
+    }
+
     @Test fun anImportedFileStaysInItsFolder() {
         assertEquals("song.mp3", Ps2Media.fileName("song.mp3", "primary:Music/other.mp3"))
         assertEquals("song.mp3", Ps2Media.fileName("../../files/song.mp3", null))
