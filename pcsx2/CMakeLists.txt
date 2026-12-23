@@ -121,6 +121,7 @@ set(pcsx2Sources
 	GamePanels/ResidentEvil4.cpp
 	GamePanels/GodHand.cpp
 	GamePanels/FinalFantasyX.cpp
+	GamePanels/ShaolinMonks.cpp
 	GamePanels/RogueGalaxy.cpp
 	GamePanels/Scarface.cpp
 	GamePanels/SpiderMan3.cpp

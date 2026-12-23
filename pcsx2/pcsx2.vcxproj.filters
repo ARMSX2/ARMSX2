@@ -695,6 +695,9 @@
     <ClCompile Include="GamePanels\FinalFantasyX.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\ShaolinMonks.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\RogueGalaxy.cpp">
       <Filter>System</Filter>
     </ClCompile>
