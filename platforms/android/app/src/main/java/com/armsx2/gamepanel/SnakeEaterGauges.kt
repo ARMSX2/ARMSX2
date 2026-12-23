@@ -67,29 +67,35 @@ internal class SnakeEaterGauges : GameGauges() {
         val camouflage = v[Field.Camo]
         val known = camouflage >= -100
         val tint = if (known && camouflage < 0) Pen.ORANGE else 0xffc4e57a.toInt()
-        gauge("SNAKE", v[Field.Health], v[Field.Capacity], 49f, LCD, 1)
-        gauge("STAMINA", v[Field.Stamina], v[Field.StaminaCap], 171f, 0xffd5b563.toInt(), 4)
-        radio("CAMO INDEX", 790f, 48f, 45f, LCD, 432f)
+        gauge("SNAKE", v[Field.Health], v[Field.Capacity], pick(49f, -92f), LCD, 1)
+        gauge("STAMINA", v[Field.Stamina], v[Field.StaminaCap], pick(171f, 56f), 0xffd5b563.toInt(), 4)
+        radio("CAMO INDEX", 790f, pick(48f, -92f), pick(45f, 52f), LCD, 432f)
         val percent = if (known) "$camouflage%" else "--"
-        if (!pictures.text(canvas, PERCENT, percent, 790f, 113f, min(114f, 443f * PERCENT.width / pictures.width(PERCENT, percent)),
-                146f, tint)) radio(percent, 790f, 117f, 166f, tint, 443f)
-        line(55f, 308f, 1225f, 308f, LCD, 3f)
-        radio("CAMOUFLAGE", 56f, 353f, 35f, LCD, 311f)
-        radio("UNIFORM", 56f, 449f, 31f, ACCENT, 261f)
-        radio(UNIFORMS.getOrNull(v[Field.Uniform])?.uppercase(Locale.US) ?: "--", 55f, 501f, 53f, INK, 455f)
-        radio("FACE PAINT", 56f, 602f, 31f, ACCENT, 320f)
-        radio(FACES.getOrNull(v[Field.Face])?.uppercase(Locale.US) ?: "--", 55f, 655f, 53f, INK, 455f)
-        radio("INDEX HISTORY", 655f, 353f, 35f, LCD, 409f)
-        radio("30 S", 1225f, 353f, 35f, LCD, 110f, Pen.RIGHT)
+        val cell = min(pick(114f, 150f), 443f * PERCENT.width / pictures.width(PERCENT, percent))
+        if (!pictures.text(canvas, PERCENT, percent, 790f, pick(113f, -14f), cell, pick(146f, 192f), tint))
+            radio(percent, 790f, pick(117f, -14f), pick(166f, 200f), tint, 443f)
+        val middle = pick(308f, 214f)
+        line(55f, middle, 1225f, middle, LCD, 3f)
+        val captions = pick(353f, 256f)
+        val size = pick(31f, 38f)
+        radio("CAMOUFLAGE", 56f, captions, pick(35f, 42f), LCD, 361f)
+        radio("UNIFORM", 56f, pick(449f, 396f), size, ACCENT, 261f)
+        radio(UNIFORMS.getOrNull(v[Field.Uniform])?.uppercase(Locale.US) ?: "--", 55f, pick(501f, 460f), pick(53f, 66f), INK, 455f)
+        radio("FACE PAINT", 56f, pick(602f, 648f), size, ACCENT, 320f)
+        radio(FACES.getOrNull(v[Field.Face])?.uppercase(Locale.US) ?: "--", 55f, pick(655f, 712f), pick(53f, 66f), INK, 455f)
+        radio("INDEX HISTORY", 655f, captions, pick(35f, 42f), LCD, 409f)
+        radio("30 S", 1225f, captions, pick(35f, 42f), LCD, 130f, Pen.RIGHT)
 
-        box(655f, 422f, 570f, 292f, 0xff11170e.toInt(), 0f)
-        for (i in 0..6) line(655f, 424f + i * 48, 1225f, 424f + i * 48, 0xff465033.toInt())
-        for (i in 0..10) line(655f + i * 57, 424f, 655f + i * 57, 712f, 0xff465033.toInt())
-        line(655f, 568f, 1225f, 568f, 0xff909a65.toInt())
-        radio("100", 636f, 411f, 31f, LCD, 77f, Pen.RIGHT)
-        radio("0", 636f, 556f, 31f, LCD, 29f, Pen.RIGHT)
-        radio("-100", 636f, 700f, 31f, LCD, 96f, Pen.RIGHT)
-        if (known) curve(history, 655f, 424f, 570f, 288f, -100, 100, tint)
+        val from = pick(424f, 336f)
+        val h = pick(288f, 540f)
+        box(655f, from - 2, 570f, h + 4, 0xff11170e.toInt(), 0f)
+        for (i in 0..6) line(655f, from + i * h / 6, 1225f, from + i * h / 6, 0xff465033.toInt())
+        for (i in 0..10) line(655f + i * 57, from, 655f + i * 57, from + h, 0xff465033.toInt())
+        line(655f, from + h / 2, 1225f, from + h / 2, 0xff909a65.toInt())
+        radio("100", 636f, from - 13, size, LCD, 87f, Pen.RIGHT)
+        radio("0", 636f, from + h / 2 - pick(12f, 15f), size, LCD, 29f, Pen.RIGHT)
+        radio("-100", 636f, from + h - pick(12f, 26f), size, LCD, 106f, Pen.RIGHT)
+        if (known) curve(history, 655f, from, 570f, h, -100, 100, tint)
     }
 
     /** The ruled screen of a field instrument. */
@@ -119,12 +125,14 @@ internal class SnakeEaterGauges : GameGauges() {
     }
 
     private fun Pen.gauge(name: String, value: Int, cap: Int, y: Float, color: Int, segments: Int) {
-        radio(name, 56f, y, 41f, INK, 275f)
-        radio("$value/$cap", 688f, y, 35f, color, 227f, Pen.RIGHT)
-        box(55f, y + 43, 633f, 44f, BLACK, 0f)
-        box(60f, y + 48, 623f, 34f, 0xff414331.toInt(), 0f)
-        if (value > 0 && cap > 0) box(60f, y + 48, 623f * value / cap, 34f, color, 0f)
-        for (i in 1 until segments) box(57f + i * 623f / segments, y + 46, 6f, 38f, BLACK, 0f)
+        radio(name, 56f, y, pick(41f, 50f), INK, 275f)
+        radio("$value/$cap", 688f, y + pick(0f, 4f), pick(35f, 44f), color, pick(227f, 330f), Pen.RIGHT)
+        val under = y + pick(43f, 56f)
+        val h = pick(34f, 46f)
+        box(55f, under, 633f, h + 10, BLACK, 0f)
+        box(60f, under + 5, 623f, h, 0xff414331.toInt(), 0f)
+        if (value > 0 && cap > 0) box(60f, under + 5, 623f * value / cap, h, color, 0f)
+        for (i in 1 until segments) box(57f + i * 623f / segments, under + 3, 6f, h + 4, BLACK, 0f)
     }
 
     private companion object {

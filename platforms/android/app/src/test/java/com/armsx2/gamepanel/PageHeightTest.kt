@@ -80,6 +80,13 @@ class PageHeightTest {
                 )
             }
         },
+        PanelGame.SnakeEater to listOf(
+            frame(
+                Field.Health to 255, Field.Capacity to 255, Field.Stamina to 30000, Field.StaminaCap to 30000, Field.Camo to 100, Field.Uniform to 1,
+                Field.Face to 1,
+            ),
+            frame(Field.Camo to -100, Field.Uniform to -1, Field.Face to -1),
+        ),
         PanelGame.AceCombat5 to listOf(0, 1).map { arcade ->
             frame(
                 Field.Speed to 2400, Field.Altitude to 65000, Field.TimeLeft to 599900, Field.Score to 99999, Field.Arcade to arcade, Field.Downed to 99,
