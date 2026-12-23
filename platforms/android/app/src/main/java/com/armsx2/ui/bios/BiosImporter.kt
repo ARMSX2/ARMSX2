@@ -210,7 +210,7 @@ object BiosImporter {
     }
 
     private fun open(source: BiosSource): InputStream = source.open() ?: error("Unable to read the file.")
-    private fun isCompanion(name: String) = extension(name) in COMPANION_EXTS
+    internal fun isCompanion(name: String) = extension(name) in COMPANION_EXTS
     private fun safeName(name: String) = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
     private fun stem(name: String) = name.substringBeforeLast('.')
     private fun extension(name: String) = name.substringAfterLast('.', "").lowercase()

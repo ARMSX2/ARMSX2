@@ -12,8 +12,14 @@ internal class BiosAtStart(private val folder: File, private val read: (File) ->
     /** The BIOS an install that needs no setup starts with. */
     class Prepared(val bios: File)
 
-    /** The BIOS to use where [stored] is the one chosen before. */
-    fun chosen(stored: String?): String? = stored
+    /** The BIOS to use where [stored] is the one chosen before. A companion file is no BIOS and no game starts with
+     *  it, so the first console BIOS of the folder takes its place. Any other choice stays, though its file is gone or
+     *  cannot be read now: it can be on a card that is not in. */
+    fun chosen(stored: String?): String? {
+        val file = stored?.takeIf(String::isNotEmpty)?.let(::File) ?: return stored
+        if (!BiosImporter.isCompanion(file.name) || isConsoleBios(file)) return stored
+        return files().firstOrNull(::isConsoleBios)?.absolutePath ?: stored
+    }
 
     /** What the folder has for an install nobody has set up, or null when a BIOS is missing. [chosen] comes first if it is still there. */
     fun prepared(chosen: String?): Prepared? {
