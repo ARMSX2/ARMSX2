@@ -1561,6 +1561,26 @@ TEST_F(VMReset, ALabelOfTheVu1ThreadEndsWithTheMachine)
 		::testing::ExitedWithCode(0), "");
 }
 
+// The console's clock is set from the time zone in the BIOS's own memory, at every reset and not only at the first.
+TEST_F(VMReset, TheClockSettingsAreReadAgain)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			VMManager::Reset();
+			const int offset = configParams1.timezoneOffset;
+			// A game that starts without the BIOS's intro reads them, and can change its copy.
+			ReadOSDConfigParames();
+			configParams1.timezoneOffset = offset + 60;
+			VMManager::Reset();
+			CHECK_IN_CHILD(configParams1.timezoneOffset == offset);
+			// And the BIOS can change them before the game reads them.
+			CHECK_IN_CHILD(!ParamsRead);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
 // A BIOS that does not fill the ROM, as an arcade board's 2 MB, leaves the rest of it empty, whichever BIOS ran before.
 TEST_F(VMReset, AShortBiosHasNothingOfTheBiosBefore)
 {

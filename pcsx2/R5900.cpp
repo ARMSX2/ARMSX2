@@ -90,6 +90,8 @@ void cpuReset()
 	EEsCycle = 0;
 	EEoCycle = cpuRegs.cycle;
 
+	ParamsRead = false; // the IOP's reset sets the console's clock from them
+
 	// The reset writes the IOP's registers and devices, so the IOP must be held. A VM reset
 	// already holds it and boot runs before the IOP thread exists; the hold covers other callers.
 	{
@@ -103,7 +105,7 @@ void cpuReset()
 
 	AllowParams1 = !VMManager::Internal::IsFastBootInProgress();
 	AllowParams2 = !VMManager::Internal::IsFastBootInProgress();
-	ParamsRead = false;
+	ParamsRead = false; // the BIOS can change them before a game asks
 
 	g_eeloadMain = 0;
 	g_eeloadExec = 0;
