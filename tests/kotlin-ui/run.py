@@ -689,6 +689,8 @@ def main():
     parser.add_argument("--bios-dir")
     parser.add_argument("--game", help="a disc image or ELF to boot in place of the BIOS")
     parser.add_argument("--icd", help="Vulkan driver JSON (default: lavapipe; none: the system's)")
+    parser.add_argument("--set", action="append", default=[], metavar="SECTION:KEY=VALUE",
+                        help="a setting for every test, e.g. EmuCore/GS:UseDebugDevice=true for Vulkan validation")
     parser.add_argument("--work", help="where the temporary directory goes")
     parser.add_argument("--keep", action="store_true", help="keep it: logs, settings and screenshots")
     parser.add_argument("tests", nargs="*", help="names without test_ (default: all)")
@@ -709,7 +711,8 @@ def main():
         try:
             setup.write_options(getattr(function, "jvm_options", ""))
             if not getattr(function, "static", False):
-                emu = Emulator(setup, name, getattr(function, "args", ()), getattr(function, "settings", ()),
+                extra = [tuple(re.fullmatch(r"(.*?):(.*?)=(.*)", s).groups()) for s in args.set]
+                emu = Emulator(setup, name, getattr(function, "args", ()), extra + list(getattr(function, "settings", ())),
                                getattr(function, "env", None))
             function(setup, emu)
             print("ok   %s" % name)
