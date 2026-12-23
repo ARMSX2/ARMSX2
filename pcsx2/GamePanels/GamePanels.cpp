@@ -50,6 +50,9 @@ namespace GamePanels
 			{"SLUS-21087", 0x455DD546, Game::ShaolinMonks, SHAOLIN_MONKS_PANEL},
 			{"SLUS-20964", 0x0BED0AF9, Game::DevilMayCry3, DEVIL_MAY_CRY_3_PANEL},
 			{"SCUS-97464", 0x8BC95883, Game::Sly3, SLY_3_PANEL},
+			{"SCUS-97265", 0x9184AAF1, Game::Jak2, JAK_2_PANEL},
+			{"SCUS-97265", 0x9E84AAF1, Game::Jak2, JAK_2_PANEL},
+			{"SCUS-97330", 0x644CFD03, Game::Jak3, JAK_3_PANEL},
 		};
 	} // namespace
 

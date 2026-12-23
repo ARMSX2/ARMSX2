@@ -38,6 +38,44 @@ namespace GamePanels
 		return bytes;
 	}
 
+	DiscFile FindFile(const SectorReader& read, std::string_view path)
+	{
+		// ISO 9660. The volume's description has the entry of the root directory in it.
+		constexpr u32 sector = 2048, description = 16, root = 156, most = 1 << 20;
+		Buffer bytes(sector);
+		if (!read(description, bytes) || std::memcmp(bytes.data() + 1, "CD001", 5))
+			return {};
+		DiscFile found{Word(bytes.data() + root + 2), Word(bytes.data() + root + 10)};
+		while (!path.empty())
+		{
+			const std::string_view name = path.substr(0, path.find('/'));
+			path.remove_prefix(std::min(path.size(), name.size() + 1));
+			if (found.size > most)
+				return {};
+			bytes.resize((found.size + sector - 1) / sector * sector);
+			if (!read(found.sector, bytes))
+				return {};
+			found = {};
+			for (size_t at = 0; at + 34 < bytes.size() && !found.sector;)
+			{
+				const u8* entry = bytes.data() + at;
+				// An entry does not go over the end of a sector.
+				if (!entry[0])
+				{
+					at = (at / sector + 1) * sector;
+					continue;
+				}
+				const std::string_view here(reinterpret_cast<const char*>(entry) + 33, std::min<size_t>(entry[32], bytes.size() - at - 33));
+				if (here.substr(0, here.find(';')) == name)
+					found = {Word(entry + 2), Word(entry + 10)};
+				at += entry[0];
+			}
+			if (!found.sector)
+				return {};
+		}
+		return found;
+	}
+
 	int Position(int x, int y, int width, int depth)
 	{
 		const int page_width = depth >= 16 ? 64 : 128;
@@ -155,6 +193,16 @@ namespace GamePanels
 			}
 		}
 		return publish(t.name, t.width, t.height, tile, image);
+	}
+
+	Buffer InGraphics(Bytes sent, int width)
+	{
+		// Whole pages, as the last rows can be in any part of theirs.
+		constexpr size_t page = 8192;
+		Buffer memory((sent.size() + page * width / 64 - 1) / (page * width / 64) * (page * width / 64));
+		for (int i = 0; i < static_cast<int>(sent.size() / 4); i++)
+			std::memcpy(memory.data() + Position(i % width, i / width, width, 32) * 4, sent.data() + i * 4, 4);
+		return memory;
 	}
 
 	Parts AllParts(Game game)

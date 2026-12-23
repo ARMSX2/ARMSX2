@@ -113,6 +113,7 @@ set(pcsx2Sources
 	GamePanels/AceCombat5.cpp
 	GamePanels/SonsOfLiberty.cpp
 	GamePanels/ArmoredCore3.cpp
+	GamePanels/Jak.cpp
 	GamePanels/Katamari.cpp
 	GamePanels/Sly3.cpp
 	GamePanels/Burnout3.cpp

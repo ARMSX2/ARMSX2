@@ -217,6 +217,12 @@ internal class Pictures(
     /** How wide [text] is in the [sheet]'s own pixels, or 0 without the sheet. */
     fun width(sheet: Sheet, text: String): Int = images[sheet.name]?.let { spacing(sheet, it).width(text) } ?: 0
 
+    /** Draws a whole picture as large as it fits into a box, in the middle of it. */
+    fun fitted(canvas: Canvas, name: String, x: Float, y: Float, w: Float, h: Float): Boolean {
+        val image = images[name] ?: return false
+        return around(canvas, name, x + w / 2, y + h / 2, minOf(w / image.width, h / image.height))
+    }
+
     /** Draws a whole picture around a point, each of its pixels [k] units large. */
     fun around(canvas: Canvas, name: String, x: Float, y: Float, k: Float): Boolean {
         val image = images[name] ?: return false

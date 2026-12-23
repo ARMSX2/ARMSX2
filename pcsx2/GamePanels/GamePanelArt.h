@@ -97,6 +97,9 @@ namespace GamePanels
 	bool Decode(const Texture& texture, std::span<const u8> pixels, std::span<const u8> palette, const Publish& publish,
 		int tile = -1);
 
+	/// Graphics memory after a transfer of 32-bit pixels to its start, with this many in a row.
+	std::vector<u8> InGraphics(std::span<const u8> sent, int width);
+
 	/// The squares of the picture "marks" have this size, and each has the icon of its own number on the game's radar.
 	inline constexpr int ICON_SIZE = 16;
 

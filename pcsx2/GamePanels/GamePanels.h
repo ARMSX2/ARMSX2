@@ -53,6 +53,8 @@ namespace GamePanels
 		ShaolinMonks,
 		DevilMayCry3,
 		Sly3,
+		Jak2,
+		Jak3,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -167,7 +169,7 @@ namespace GamePanels
 		TensionCap,
 		TensionNeeded, // to unleash the God Hand
 		Unleashed, // whether it is
-		Orbs, // what moves from the wheel cost
+		Orbs, // what moves from the wheel cost, or in Jak what he has found
 		OrbsCap,
 		FirstAid, // how many kits he carries
 		Grenades,
@@ -247,6 +249,15 @@ namespace GamePanels
 		GadgetL2, // 8), and whether it costs that for as long as it is held (bit 16). 0 for a button without one
 		GadgetR2,
 		Goals, // how many lines about the job there are in Points
+		// Jak II and Jak 3. Held is the gun he used last, from 1, and Selected the one in his hands, from 0, or -1. Radar is how
+		// far the game's small map reaches, in hundredths of the map's pixels, or 0 while there is none.
+		// Condition is the vehicle's in percent and Boost the turbos it has, or -1 while the game does not show them.
+		Gems,
+		DarkEco, // in percent
+		LightEco,
+		Guns, // a bit for each he has: three of a kind, red, yellow, blue and dark
+		Powers, // a bit for each that eco gives him: the dark Jak, then what he can do, and in Jak 3 from bit 6 on the same of the light one
+		Changed, // 1 while he is the dark Jak, 2 while he is the light one
 		Points,
 	};
 
@@ -887,6 +898,19 @@ namespace GamePanels
 		Job, // where one begins
 		Goal, // where the job goes on
 	};
+
+	/// In Jak II and Jak 3 Points holds the four kinds of ammunition first, red, yellow, blue and dark: the rounds he has (high
+	/// half) and at most. From JAK_TEXT on come the open missions, a line for each, in Latin-1, four characters to a value
+	/// with the first lowest, up to a 0 or to the end. From JAK_MARKS on there are two values for each of Nearby marks of the
+	/// game's maps: its place from the middle of the map, in sixteenths of its pixels (right high, down low), and its colour
+	/// (the upper 24 bits), JAK_MARK_BEYOND and the number of the sign, six to a row. With JAK_MARK_CONE it is a guard
+	/// with his field of view instead: the upper 12 bits are the colour, the 9 from bit 8 on the way he looks, like Facing, and the
+	/// lower 7 how far, in pixels of the map.
+	inline constexpr u32 JAK_TEXT = 4, JAK_TEXT_SIZE = 24;
+	inline constexpr u32 JAK_MARKS = JAK_TEXT + JAK_TEXT_SIZE;
+	inline constexpr u32 JAK_MARK_COUNT = (POINT_COUNT - JAK_MARKS) / 2;
+	inline constexpr u32 JAK_MARK_CONE = 0x80;
+	inline constexpr u32 JAK_MARK_BEYOND = 0x40; // it is farther away than the small map reaches, in this direction
 
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);

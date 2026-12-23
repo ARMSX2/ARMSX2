@@ -29,9 +29,8 @@ class RatchetGaugesTest {
         assertEquals(78, gauges.painted(frame(Field.Unexplored to 77, Field.Money to 5)))
         assertEquals("all of it seen", 1, gauges.painted(frame(Field.Unexplored to 0)))
         assertEquals("an area without a map", 0, gauges.painted(frame(Field.Unexplored to -1)))
-        for (game in PanelGame.entries - PanelGame.None - PanelGame.RatchetClank3 - PanelGame.RogueGalaxy - PanelGame.Sly3) {
-            assertEquals("$game", 0, game.gauges!!().changing)
-        }
+        val repainting = setOf(PanelGame.RatchetClank3, PanelGame.RogueGalaxy, PanelGame.Sly3, PanelGame.Jak2)
+        for (game in PanelGame.entries - PanelGame.None - repainting) assertEquals("$game", 0, game.gauges!!().changing)
     }
 
     @Test fun groundHeHasNotSeenIsDarker() {

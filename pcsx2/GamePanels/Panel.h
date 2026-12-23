@@ -50,6 +50,15 @@ namespace GamePanels
 	/// The extent's bytes, or none when they cannot be read or are not what they should be.
 	Buffer Read(const SectorReader& read, const Extent& extent);
 
+	/// Where a file is on a disc, or two zeros.
+	struct DiscFile
+	{
+		u32 sector = 0, size = 0;
+	};
+
+	/// Finds a file by its path in the disc's own directories, for instance "STR/MAPS.STR".
+	DiscFile FindFile(const SectorReader& read, std::string_view path);
+
 	/// Numbers go to the panel as a picture with a row for each record, half a number to a pixel, so that it keeps them.
 	template <typename T>
 	bool PublishNumbers(const Publish& publish, const char* name, const std::vector<T>& records)
@@ -144,6 +153,7 @@ namespace GamePanels
 	extern const Panel SHAOLIN_MONKS_PANEL;
 	extern const Panel DEVIL_MAY_CRY_3_PANEL;
 	extern const Panel SLY_3_PANEL;
+	extern const Panel JAK_2_PANEL, JAK_3_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

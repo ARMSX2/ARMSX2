@@ -40,6 +40,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     ShaolinMonks(::ShaolinMonksGauges),
     DevilMayCry3(::DevilMayCryGauges),
     Sly3(::SlyGauges),
+    Jak2({ JakGauges(third = false) }),
+    Jak3({ JakGauges(third = true) }),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -63,7 +65,7 @@ internal enum class Field {
     Breath, BreathCap, Others, Phase, Alarm, Doors, Weak, Balls, Raging, CopHeat, GangHeat, Seen, Circles, Drugs, Nitrous,
     Covered, Board, Route, SlowMotion, Chase, ChaseTime, Police, Wrecked, Damaged, Backup, Caught, Hidden, Cost, Bounty,
     Milestones, Gate, Gates, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
-    GadgetL1, GadgetL2, GadgetR2, Goals, Points,
+    GadgetL1, GadgetL2, GadgetR2, Goals, Gems, DarkEco, LightEco, Guns, Powers, Changed, Points,
 }
 
 /** One sample of a game's own gauges. */
@@ -724,6 +726,35 @@ internal class DevilMove(bits: Int) {
             20404 to ("Air Release" to "aL+FO"), 20405 to ("Ultimate" to "L+BO"), 20411 to ("Time Lag" to "L+O"),
             20421 to ("After-image" to "L+O"),
         )
+    }
+}
+
+/** One of the [Field.Nearby] marks of the maps of Jak II and Jak 3, which its reader keeps in place of the positions. */
+internal class JakMark(v: GamePanelFrame, index: Int) {
+    private val look = v.values[Field.Points.ordinal + AT + index * SIZE + 1]
+
+    /** Its place from the middle of the map, in the map's pixels. */
+    val x = v.pointX(AT + index * SIZE) / 16f
+    val y = v.pointY(AT + index * SIZE) / 16f
+
+    /** Whether it is a guard whose field of view the small map shows. */
+    val cone = look and 0x80 != 0
+    val facing get() = look ushr 8 and 0x1ff
+    val length get() = look and 0x7f
+
+    /** Whether it is farther away than the game's small map reaches, in this direction. */
+    val beyond = !cone && look and 0x40 != 0
+
+    /** The number of the game's sign, and the colour it is drawn in. */
+    val sign get() = look and 0x3f
+    val color = if (cone) WIDE.fold(0) { c, bit -> c shl 8 or (look ushr bit and 15) * 17 } else look ushr 8 or (255 shl 24)
+
+    companion object {
+        const val TEXT = 4
+        const val TEXT_SIZE = 24
+        const val AT = TEXT + TEXT_SIZE
+        const val SIZE = 2
+        private val WIDE = intArrayOf(28, 24, 20)
     }
 }
 
