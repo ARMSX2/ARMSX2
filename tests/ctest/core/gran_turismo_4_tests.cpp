@@ -74,9 +74,11 @@ namespace
 			Put(DASHBOARD, 0x67e278u);
 			Put(DASHBOARD + 4, DATA);
 			Put<u8>(DASHBOARD + 0x2e, 1);
+			Put<u8>(DASHBOARD + 0x3e, 1);
 			Put(DASHBOARD + 0xbc, 1.0f);
 			Put(PARTS, 0x3fau);
 			Put(CHOSEN, 0x3fau);
+			Put(DASHBOARD + 0x60, 0x80u);
 			Put(DASHBOARD + 0x14, INSTRUMENTS);
 			Put(INSTRUMENTS, 0xbe010201u);
 			Put(MESSAGE, 0x01020301u);
@@ -792,7 +794,7 @@ TEST(GranTurismo4Display, ItemsGoOnlyWhileDrivingButComeBackAtAnyTime)
 	const u32 instruments = memory.Get(INSTRUMENTS);
 	OwnDisplay display;
 	display.Update(GAME, memory.bytes, ALL, false);
-	memory.Put(DASHBOARD + 0x20, 2u);
+	memory.Put(DASHBOARD + 0xbc, 0u);
 	EXPECT_FALSE(display.Update(GAME, memory.bytes, ALL, false));
 	EXPECT_TRUE(display.Update(GAME, memory.bytes, 0, false));
 	EXPECT_EQ(memory.Get(PARTS), 0x3fau);
@@ -820,6 +822,36 @@ TEST(GranTurismo4Display, ANewRaceIsWrittenToOnceMore)
 	EXPECT_TRUE(display.Update(GAME, memory.bytes, 0, false));
 	expected[PARTS] = 0xfa;
 	EXPECT_EQ(memory.bytes, expected) << "what is left of the old one is as the game left it";
+}
+
+TEST(GranTurismo4Display, WhatTheGameHidesInAReplayOrAMenuStaysHidden)
+{
+	// The word is what the game writes itself by its mode, and in a replay by what the player wants to see there.
+	const struct
+	{
+		u32 mode;
+		u8 started, nothing;
+		u32 replay, parts;
+	} cases[] = {{2, 1, 0, 0x80, 0x80}, {3, 1, 0, 0x80, 0x80}, {2, 1, 0, 0x3fa, 0x3fa}, {2, 1, 1, 0x3fa, 0}, {3, 1, 0, 0x3fe, 0x3fa},
+		{4, 1, 0, 0x3fa, 0x80}, {0, 0, 0, 0x80, 0}, {1, 1, 0, 0x80, 0x3fa}};
+	for (const auto& c : cases)
+	{
+		SCOPED_TRACE(testing::Message() << "mode " << c.mode << " of a drive that has " << (c.started ? "" : "not ") << "begun, "
+										<< std::hex << c.replay << " in a replay");
+		RaceMemory memory;
+		OwnDisplay display;
+		ASSERT_TRUE(display.Update(GAME, memory.bytes, ALL, false));
+		memory.Put(DASHBOARD + 0x20, c.mode);
+		memory.Put<u8>(DASHBOARD + 0x3e, c.started);
+		memory.Put<u8>(DASHBOARD + 0x43, c.nothing);
+		memory.Put(DASHBOARD + 0x60, c.replay);
+		memory.Put(DASHBOARD + 0x14, 0u);
+		memory.Put(PARTS, c.parts);
+		const std::vector<u8> before = memory.bytes;
+		display.Update(GAME, memory.bytes, 0, false);
+		EXPECT_EQ(memory.Get(PARTS), c.parts);
+		EXPECT_EQ(memory.bytes, before);
+	}
 }
 
 TEST(GranTurismo4Display, ItemsComeBackWhenTheRaceCannotBeFound)

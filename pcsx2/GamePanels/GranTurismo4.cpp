@@ -294,15 +294,30 @@ namespace GamePanels
 		return m.Read<u8>(message) && m.Read<float>(message + 0x54) > 0 && (m.Read<u8>(message + 0x90) || m.Read(message + 0x30));
 	}
 
+	/// The parts that the game draws now if nobody else changes them. It works them out at the start of a drive and with every
+	/// change of the mode, so in a replay or a menu it is not the player's choice for driving that has to be put back.
+	static u32 GamesOwnParts(const Memory& m, u32 dashboard)
+	{
+		constexpr u32 driving = 1, replay = 2, other_replay = 3; // 0 is driving too
+		const u32 mode = m.Read(dashboard + 0x20);
+		if (!m.Read<u8>(dashboard + 0x3e))
+			return 0; // not started yet
+		if (mode <= driving)
+			return m.Read(dashboard + CHOSEN);
+		if ((mode != replay && mode != other_replay) || m.Read<u8>(dashboard + 0x43))
+			return 0;
+		return m.Read(dashboard + 0x60) & (mode == other_replay ? ~4u : ~0u);
+	}
+
 	static std::vector<Switch> GranTurismo4Switches(const Memory& m)
 	{
 		const std::optional<Race> race = FindRace(m);
 		if (!race)
 			return {};
-		const u32 parts = race->dashboard + PARTS, chosen = m.Read(race->dashboard + CHOSEN);
-		if ((m.Read(parts) | chosen) & ~KNOWN_PARTS)
+		const u32 parts = race->dashboard + PARTS, own = GamesOwnParts(m, race->dashboard);
+		if ((m.Read(parts) | m.Read(race->dashboard + CHOSEN)) & ~KNOWN_PARTS)
 			return {};
-		const auto part = [&](Item item, u32 bit) { return Switch{Bit(item), parts, bit, 0, chosen & bit, false, race->dashboard}; };
+		const auto part = [&](Item item, u32 bit) { return Switch{Bit(item), parts, bit, 0, own & bit, false, race->dashboard}; };
 		std::vector<Switch> switches = {part(Item::Map, MAP_PART), part(Item::Rank, RANK_PART), part(Item::Lap, LAP_PART),
 			part(Item::Times, TIMES_PART)};
 		// In a licence test the times to beat go with the others, and so does the number of cones that were knocked over, which
