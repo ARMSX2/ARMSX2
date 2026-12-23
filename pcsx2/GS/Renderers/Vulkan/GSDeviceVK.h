@@ -336,6 +336,10 @@ public:
 	/// the image was not presented; the next one must not be acquired from this swap chain then.
 	bool QueuePresent(VKSwapChain* swap_chain, const VkPresentInfoKHR& present_info);
 
+	/// Has the swap chain made again at the next present. That is how the window gets back an image that was acquired
+	/// and will not be presented.
+	void RequestSwapChainRebuild() { m_resize_requested = true; }
+
 	void EndPacingChain() override;
 	bool HasPendingPacingChain() const override { return m_chain_pending && !m_last_submit_failed; }
 	void SubmitPacingChain() override;

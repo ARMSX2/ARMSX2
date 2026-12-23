@@ -355,6 +355,7 @@ namespace GSLsfg
 		std::optional<Vulkan::FrameGen> s_frame_gen;
 
 		bool s_active = false;
+		bool s_restart = false; ///< the next Initialize starts afresh, whatever has changed
 		u32 s_multiplier = 1;
 		u8 s_flow_scale_percent = 100;
 		bool s_performance_requested = false;
@@ -437,10 +438,10 @@ namespace GSLsfg
 			/// into our own images and copying, which changed nothing. Acquiring with a fence and
 			/// blocking on it before the submit removes that wait, at the cost of a short CPU
 			/// stall per generated frame. That is still far cheaper than the two full device
-			/// idles per frame the old implementation paid.
+			/// idles per frame the old implementation paid. Each is made when it is first needed.
 			std::array<VkFence, VideoCore::FrameGen::MAX_GENERATIONS> acquire_fences = {};
 			std::array<VkSemaphore, VideoCore::FrameGen::MAX_GENERATIONS + 1> done_sems = {};
-			bool submitted = false; ///< false until the fence has ever been signalled
+			bool submitted = false; ///< the last submit took the fence, so it can be waited for
 			bool timed = false; ///< its timestamps were written by the last submit, to be read
 			/// This frame's ImGui overlay, copied for drawing onto its generated frames: the GS
 			/// reclaims its own copy when ITS frame is done, which can be before this slot is.
@@ -1119,11 +1120,6 @@ namespace GSLsfg
 				// fence that has never been submitted, which would block forever.
 				if (vkCreateFence(s_vk_device, &fence_ci, nullptr, &slot.fence) != VK_SUCCESS)
 					return false;
-				for (VkFence& f : slot.acquire_fences)
-				{
-					if (vkCreateFence(s_vk_device, &fence_ci, nullptr, &f) != VK_SUCCESS)
-						return false;
-				}
 				for (VkSemaphore& sem : slot.done_sems)
 				{
 					if (vkCreateSemaphore(s_vk_device, &sem_ci, nullptr, &sem) != VK_SUCCESS)
@@ -1257,6 +1253,7 @@ namespace GSLsfg
 		DestroyResources();
 
 		s_active = false;
+		s_restart = false;
 		s_multiplier = 1;
 		s_performance_requested = false;
 		s_fp16_requested = false;
@@ -1292,7 +1289,7 @@ namespace GSLsfg
 		const VkExtent2D extent = {swap_chain->GetImageWidth(), swap_chain->GetImageHeight()};
 		const VkFormat format = swap_chain->GetTextureFormat();
 
-		if (s_active && extent.width == s_extent.width && extent.height == s_extent.height &&
+		if (s_active && !s_restart && extent.width == s_extent.width && extent.height == s_extent.height &&
 			format == s_format && multiplier == s_multiplier &&
 			GSConfig.LsfgPerformance == s_performance_requested && GSConfig.LsfgFp16 == s_fp16_requested &&
 			flow_scale_percent == s_flow_scale_percent)
@@ -1564,7 +1561,6 @@ namespace GSLsfg
 				return false;
 			}
 		}
-		vkResetFences(s_vk_device, 1, &slot.fence);
 		if (slot.timed)
 		{
 			u64 ticks[2] = {};
@@ -1663,6 +1659,14 @@ namespace GSLsfg
 		size_t acquired = 0;
 		for (size_t i = 0; i < generations && i < acquire_budget && i < VideoCore::FrameGen::MAX_GENERATIONS; i++)
 		{
+			VkFence& image_ready = slot.acquire_fences[i];
+			const VkFenceCreateInfo fence_ci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, 0};
+			if (image_ready == VK_NULL_HANDLE && vkCreateFence(s_vk_device, &fence_ci, nullptr, &image_ready) != VK_SUCCESS)
+			{
+				image_ready = VK_NULL_HANDLE;
+				break;
+			}
+
 			// ★ Bounded, but NOT zero. A zero timeout looks right — an interpolated frame is a
 			// bonus, so why stall for one — and it silently disables the entire feature: under
 			// FIFO the presentation engine hands an image back at a vblank, so at steady state
@@ -1672,7 +1676,7 @@ namespace GSLsfg
 			// waiting for the second slot.
 			u32 image_index = 0;
 			const VkResult acq = vkAcquireNextImageKHR(s_vk_device, swap_chain->GetSwapChain(),
-				kGeneratedAcquireTimeoutNs, VK_NULL_HANDLE, slot.acquire_fences[i], &image_index);
+				kGeneratedAcquireTimeoutNs, VK_NULL_HANDLE, image_ready, &image_index);
 			if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR)
 				break; // nothing free, out of date, or lost — still present the real frame
 			if (image_index >= swap_chain->GetImageCount())
@@ -1680,10 +1684,15 @@ namespace GSLsfg
 
 			// Block until the image is genuinely ours before recording anything that touches it.
 			// This is what the semaphore wait in the submit used to do.
-			if (vkWaitForFences(s_vk_device, 1, &slot.acquire_fences[i], VK_TRUE,
-					kGeneratedAcquireTimeoutNs) != VK_SUCCESS)
+			if (vkWaitForFences(s_vk_device, 1, &image_ready, VK_TRUE, kGeneratedAcquireTimeoutNs) != VK_SUCCESS)
+			{
+				// The image is given up. It may still signal this fence, so the next one gets a new fence.
+				vkDestroyFence(s_vk_device, image_ready, nullptr);
+				image_ready = VK_NULL_HANDLE;
+				GSDeviceVK::GetInstance()->RequestSwapChainRebuild();
 				break;
-			vkResetFences(s_vk_device, 1, &slot.acquire_fences[i]);
+			}
+			vkResetFences(s_vk_device, 1, &image_ready);
 
 			GenImage& gen = s_gen_images[slot_index * per_frame_images + i];
 			// Generate into OUR image, not the swap chain's — see the note on s_gen_images.
@@ -1835,8 +1844,17 @@ namespace GSLsfg
 
 		if (s_query_pool != VK_NULL_HANDLE)
 			vkCmdWriteTimestamp(slot.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, s_query_pool, slot_index * 2 + 1);
-		if (vkEndCommandBuffer(slot.cmd) != VK_SUCCESS)
+
+		// For when the commands above do not run. The passes count on theirs having run, so they are made again,
+		// and the images go back to the window with their swap chain. Both happen at the next present.
+		const auto commands_lost = [acquired] {
+			s_restart = true;
+			if (acquired != 0)
+				GSDeviceVK::GetInstance()->RequestSwapChainRebuild();
 			return false;
+		};
+		if (vkEndCommandBuffer(slot.cmd) != VK_SUCCESS)
+			return commands_lost();
 
 		// 3. ONE submit. It waits on the caller's render-finished semaphore plus every acquire,
 		//    and signals one semaphore per present that follows — see the note by s_cmd_pool for
@@ -1858,10 +1876,17 @@ namespace GSLsfg
 		submit.signalSemaphoreCount = signal_count;
 		submit.pSignalSemaphores = slot.done_sems.data();
 
-		// The fence is what lets this slot be reused safely N frames from now.
-		if (vkQueueSubmit(GSDeviceVK::GetInstance()->GetGraphicsQueue(), 1, &submit, slot.fence) != VK_SUCCESS)
+		// The fence is what lets this slot be reused safely N frames from now. It is reset only here: a frame
+		// that gave up before this leaves the slot as it was.
+		vkResetFences(s_vk_device, 1, &slot.fence);
+		const VkResult submitted = vkQueueSubmit(GSDeviceVK::GetInstance()->GetGraphicsQueue(), 1, &submit, slot.fence);
+		slot.submitted = submitted == VK_SUCCESS;
+		// Nothing to mend on a lost device. GSRenderer opens another one, and it blames frame generation for the
+		// loss (NoteDeviceLost) only if that is still active.
+		if (submitted == VK_ERROR_DEVICE_LOST)
 			return false;
-		slot.submitted = true;
+		if (!slot.submitted)
+			return commands_lost();
 		slot.timed = s_query_pool != VK_NULL_HANDLE;
 
 		s_frame_index++;
@@ -1889,10 +1914,12 @@ namespace GSLsfg
 			// the screen, we stopped counting, and the display rate read exactly the real rate
 			// forever. Suboptimal is routine on Android (rotation, insets, a driver preferring a
 			// different transform), so it fired every frame.
+			//
+			// After a failure the others are presented all the same: that is what takes their images back
+			// and waits for their semaphores.
 			const VkResult pres = vkQueuePresentKHR(present_queue, &present);
-			if (pres != VK_SUCCESS && pres != VK_SUBOPTIMAL_KHR)
-				break;
-			presented_generated++;
+			if (pres == VK_SUCCESS || pres == VK_SUBOPTIMAL_KHR)
+				presented_generated++;
 		}
 
 		// 5. The real frame goes out last, after whatever generated frames made it. If one failed,

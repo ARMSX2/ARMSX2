@@ -15,12 +15,15 @@
 #include <chrono>
 #include <thread>
 
+static u32 s_interpolators_made;
+
 namespace Vulkan
 {
 	FrameGen::FrameGen(MemoryAllocator& memory_allocator_, GSDeviceVK* device_)
 		: memory_allocator(memory_allocator_)
 		, gs_device(device_)
 	{
+		s_interpolators_made++;
 	}
 	FrameGen::~FrameGen() = default;
 	void FrameGen::Process(const Device&, vk::CommandBuffer, VkImage, VkImageView, VkExtent2D, VkFormat, VkExtent2D) {}
@@ -39,6 +42,18 @@ namespace VideoCore::FrameGen
 namespace
 {
 	using FakeVulkan::state;
+
+	/// At each multiplier.
+	class VkFrameGenerationFailure : public VkFrameGeneration, public ::testing::WithParamInterface<u32>
+	{
+	protected:
+		void ExpectToGoOn();
+		void Refuse(VkResult& call, bool recorded);
+
+		u32 m_timeouts = 0; ///< waits that ended in vain while it failed
+	};
+	INSTANTIATE_TEST_SUITE_P(, VkFrameGenerationFailure, ::testing::Values(2u, 3u, 4u),
+		[](const auto& info) { return "x" + std::to_string(info.param); });
 
 	/// What has to be the same with frame generation (true) and without it.
 	class VkWindowPresent : public VkFrameGeneration, public ::testing::WithParamInterface<bool>
@@ -80,6 +95,90 @@ TEST_F(VkFrameGeneration, AGeneratedPictureIsPresentedBeforeEachOfTheGames)
 		EXPECT_EQ(state.presents[i * 2 - 1].image, (acquires - 2) % images);
 		EXPECT_EQ(state.acquires, acquires + 1) << "the next image was not acquired after the present";
 	}
+}
+
+// What must hold after frame generation failed in the middle of a present: it goes on, nothing waits in vain, and no
+// image is kept from the window.
+void VkFrameGenerationFailure::ExpectToGoOn()
+{
+	for (int i = 0; i < 12; i++)
+	{
+		EXPECT_EQ(Pictures(), GetParam()) << "present " << i << " after it";
+		EXPECT_EQ(state.held_images.size(), 1u);
+	}
+	EXPECT_EQ(state.timeouts, m_timeouts);
+	EXPECT_EQ(state.signalled_twice, 0u);
+	EXPECT_EQ(state.late_fences_reused, 0u);
+}
+
+// The window gives an image for a generated picture, and the screen goes on showing that image.
+TEST_P(VkFrameGenerationFailure, AnImageThatIsNotReadyInTime)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true, GetParam()));
+	ASSERT_NO_FATAL_FAILURE(Present());
+	state.late_image = true;
+	EXPECT_EQ(Pictures(), 1u);
+	m_timeouts = 1;
+	ExpectToGoOn();
+}
+
+// The driver refuses a call of the commands for the generated pictures. The game's own picture is presented.
+// When the interpolator had recorded its commands by then, another one takes its place.
+void VkFrameGenerationFailure::Refuse(VkResult& call, bool recorded)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true, GetParam()));
+	for (int i = 0; i < 12; i++)
+		EXPECT_EQ(Pictures(), GetParam());
+	state.on_submit = [&call] { call = VK_ERROR_OUT_OF_DEVICE_MEMORY; };
+	EXPECT_EQ(Pictures(), 1u);
+	state.on_submit = {};
+	EXPECT_EQ(call, VK_SUCCESS) << "not called";
+	s_interpolators_made = 0;
+	ExpectToGoOn();
+	EXPECT_EQ(s_interpolators_made, recorded ? 1u : 0u);
+}
+
+TEST_P(VkFrameGenerationFailure, CommandsThatCannotBegin)
+{
+	Refuse(state.next_begin, false);
+}
+
+TEST_P(VkFrameGenerationFailure, CommandsThatCannotEnd)
+{
+	Refuse(state.next_end, true);
+}
+
+TEST_P(VkFrameGenerationFailure, CommandsThatAreNotTaken)
+{
+	Refuse(state.next_submit, true);
+}
+
+// The GPU is lost in the commands for the generated pictures. The device notices at its own next submission, and by then
+// frame generation is still active, which is how GSRenderer knows what to blame (GSLsfg::NoteDeviceLost).
+TEST_F(VkFrameGeneration, IsStillActiveWhenTheGpuItLostIsNoticed)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true));
+	ASSERT_NO_FATAL_FAILURE(Present());
+	s_interpolators_made = 0;
+	state.on_submit = [] { state.next_submit = VK_ERROR_DEVICE_LOST; };
+	ASSERT_NO_FATAL_FAILURE(Present());
+	state.on_submit = {};
+	state.next_submit = VK_ERROR_DEVICE_LOST;
+	ASSERT_NO_FATAL_FAILURE(Present());
+	EXPECT_EQ(g_gs_device->BeginPresent(false), GSDevice::PresentResult::DeviceLost);
+	EXPECT_TRUE(GSLsfg::IsActive());
+	EXPECT_EQ(s_interpolators_made, 0u) << "it was started again on the lost device";
+}
+
+// The window no longer takes the chain's images. The chain is made again, and the slots of frame generation are not.
+TEST_P(VkFrameGenerationFailure, PicturesTheWindowDoesNotTake)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true, GetParam()));
+	ASSERT_NO_FATAL_FAILURE(Present());
+	state.present_result = VK_ERROR_OUT_OF_DATE_KHR;
+	ASSERT_NO_FATAL_FAILURE(Present());
+	state.present_result = VK_SUCCESS;
+	ExpectToGoOn();
 }
 
 // The GS thread waits for the picture before from the fifth in a row that the GPU did not finish in time, and no longer
