@@ -944,50 +944,85 @@ TEST_F(CdvdLock, TheImageVerifierHashesTheRawSectorsOfEveryCdLayout)
 	}
 }
 
-// The dump of a CD has room for the subchannel, which the disc reader does not give out.
-TEST_F(CdvdLock, ABlockDumpHoldsTheRawSectorAndZeros)
+// Reads of the disc are dumped to a file, as with "Save CDVD Block Dump" in the desktop app.
+class BlockDump : public CdvdLock
 {
-	const std::string old_folder = std::exchange(EmuConfig.CurrentBlockdump, Path::Combine(m_root, "dumps"));
-	ASSERT_TRUE(FileSystem::CreateDirectoryPath(EmuConfig.CurrentBlockdump.c_str(), true));
-	EmuConfig.CdvdDumpBlocks = true;
+protected:
+	void SetUp() override
+	{
+		CdvdLock::SetUp();
+		m_dumps = Path::Combine(m_root, "dumps");
+		m_old_folder = std::exchange(EmuConfig.CurrentBlockdump, m_dumps);
+	}
+
+	void TearDown() override
+	{
+		EmuConfig.CurrentBlockdump = m_old_folder;
+		CdvdLock::TearDown();
+	}
+
+	// Calls `read` with dumping on. Gives back the path of the dump.
+	std::string Dump(const std::function<void()>& read)
+	{
+		std::error_code ec;
+		std::filesystem::remove_all(m_dumps, ec);
+		EXPECT_TRUE(FileSystem::CreateDirectoryPath(m_dumps.c_str(), true));
+		EmuConfig.CdvdDumpBlocks = true;
+		read();
+		EmuConfig.CdvdDumpBlocks = false;
+		FileSystem::FindResultsArray found;
+		EXPECT_TRUE(FileSystem::FindFiles(m_dumps.c_str(), "*.dump", FILESYSTEM_FIND_FILES, &found));
+		return found.empty() ? std::string() : found[0].FileName;
+	}
+
+	static constexpr size_t HEADER = 16;
+
+private:
+	std::string m_dumps, m_old_folder;
+};
+
+// The dump of a CD has room for the subchannel, which the disc reader does not give out.
+TEST_F(BlockDump, ACdSectorIsTheRawSectorAndZerosWhateverModeItIsReadIn)
+{
 	const CdLayout& layout = CD_LAYOUTS[std::size(CD_LAYOUTS) - 1];
 	const std::vector<u8> raw = MakeRawSectors(MakeImage("SLUS_999.06", 0x600000), layout);
 	const std::vector<u8> image = MakeCdImage(raw, layout);
 	const std::string path = Path::Combine(m_games, "Layout.bin");
 	ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), image.data(), image.size()));
 
-	ASSERT_TRUE(cdvdLock());
-	CDVDsys_SetFile(CDVD_SourceType::Iso, path);
-	CDVDsys_ChangeSource(CDVD_SourceType::Iso);
-	EXPECT_TRUE(DoCDVDopen(nullptr));
-	u8 sector[SECTOR];
-	EXPECT_EQ(DoCDVDreadSector(sector, CNF_LSN, CDVD_MODE_2048), 0);
-	EXPECT_EQ(DoCDVDreadTrack(ELF_LSN, CDVD_MODE_2048), 0);
-	s32 result;
-	while ((result = DoCDVDgetBuffer(sector)) == -2)
-		std::this_thread::sleep_for(1ms);
-	EXPECT_EQ(result, 0);
-	DoCDVDclose();
-	cdvdUnlock();
-	EmuConfig.CdvdDumpBlocks = false;
-	EmuConfig.CurrentBlockdump = old_folder;
-
-	FileSystem::FindResultsArray dumps;
-	ASSERT_TRUE(FileSystem::FindFiles(Path::Combine(m_root, "dumps").c_str(), "*.dump", FILESYSTEM_FIND_FILES, &dumps));
-	const std::optional<std::vector<u8>> dump = FileSystem::ReadBinaryFile(dumps[0].FileName.c_str());
-	ASSERT_TRUE(dump.has_value());
-	constexpr size_t HEADER = 16;
-	constexpr size_t ENTRY = sizeof(u32) + CD_FRAMESIZE_RAW; // the sector's number and the sector
-	ASSERT_EQ(dump->size(), HEADER + 2 * ENTRY);
-	for (const u32 lsn : {CNF_LSN, ELF_LSN})
+	for (const int mode : {CDVD_MODE_2048, CDVD_MODE_2328, CDVD_MODE_2340, CDVD_MODE_2352})
 	{
-		const u8* const entry = &(*dump)[HEADER + (lsn - CNF_LSN) * ENTRY];
-		u32 number;
-		std::memcpy(&number, entry, sizeof(number));
-		EXPECT_EQ(number, lsn);
-		EXPECT_EQ(std::memcmp(entry + sizeof(u32), &raw[lsn * RAW_SECTOR], RAW_SECTOR), 0) << "sector " << lsn;
-		EXPECT_TRUE(std::all_of(entry + sizeof(u32) + RAW_SECTOR, entry + ENTRY, [](u8 byte) { return byte == 0; }))
-			<< "sector " << lsn;
+		SCOPED_TRACE(fmt::format("mode {}", mode));
+		const std::string file = Dump([&] {
+			ASSERT_TRUE(cdvdLock());
+			CDVDsys_SetFile(CDVD_SourceType::Iso, path);
+			CDVDsys_ChangeSource(CDVD_SourceType::Iso);
+			EXPECT_TRUE(DoCDVDopen(nullptr));
+			std::vector<u8> sector(CD_FRAMESIZE_RAW, 0xee);
+			EXPECT_EQ(DoCDVDreadSector(sector.data(), CNF_LSN, mode), 0);
+			EXPECT_EQ(DoCDVDreadTrack(ELF_LSN, mode), 0);
+			s32 result;
+			while ((result = DoCDVDgetBuffer(sector.data())) == -2)
+				std::this_thread::sleep_for(1ms);
+			EXPECT_EQ(result, 0);
+			DoCDVDclose();
+			cdvdUnlock();
+		});
+
+		const std::optional<std::vector<u8>> dump = FileSystem::ReadBinaryFile(file.c_str());
+		ASSERT_TRUE(dump.has_value());
+		constexpr size_t ENTRY = sizeof(u32) + CD_FRAMESIZE_RAW; // the sector's number and the sector
+		ASSERT_EQ(dump->size(), HEADER + 2 * ENTRY);
+		for (const u32 lsn : {CNF_LSN, ELF_LSN})
+		{
+			const u8* const entry = &(*dump)[HEADER + (lsn - CNF_LSN) * ENTRY];
+			u32 number;
+			std::memcpy(&number, entry, sizeof(number));
+			EXPECT_EQ(number, lsn);
+			EXPECT_EQ(std::memcmp(entry + sizeof(u32), &raw[lsn * RAW_SECTOR], RAW_SECTOR), 0) << "sector " << lsn;
+			EXPECT_TRUE(std::all_of(entry + sizeof(u32) + RAW_SECTOR, entry + ENTRY, [](u8 byte) { return byte == 0; }))
+				<< "sector " << lsn;
+		}
 	}
 }
 

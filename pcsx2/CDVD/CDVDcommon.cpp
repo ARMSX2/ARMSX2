@@ -18,6 +18,7 @@
 #include "common/StringUtil.h"
 
 #include <array>
+#include <cstring>
 #include <ctype.h>
 #include <exception>
 #include <memory>
@@ -442,25 +443,31 @@ void DoCDVDclose()
 	DoCDVDresetDiskTypeCache();
 }
 
+// Adds a sector that was read from the disc to the block dump. `is_raw`: it was read in the 2352-byte mode.
+static void DumpSector(const u8* sector, u32 lsn, bool is_raw)
+{
+	if (blockDumpFile.GetBlockSize() != CD_FRAMESIZE_RAW)
+	{
+		blockDumpFile.WriteSector(sector, lsn);
+		return;
+	}
+
+	// The dump keeps 2448 bytes a sector, and the disc reader gives 2352.
+	u8 buffer[CD_FRAMESIZE_RAW] = {};
+	if (is_raw)
+		std::memcpy(buffer, sector, 2352);
+	else if (CDVD->readSector(buffer, lsn, CDVD_MODE_2352) != 0)
+		return;
+	blockDumpFile.WriteSector(buffer, lsn);
+}
+
 s32 DoCDVDreadSector(u8* buffer, u32 lsn, int mode)
 {
 	CheckNullCDVD();
 	int ret = CDVD->readSector(buffer, lsn, mode);
 
 	if (ret == 0 && blockDumpFile.IsOpened())
-	{
-		if (blockDumpFile.GetBlockSize() == CD_FRAMESIZE_RAW && mode != CDVD_MODE_2352)
-		{
-			// The dump keeps 2448 bytes a sector, and the disc reader gives 2352.
-			u8 blockDumpBuffer[CD_FRAMESIZE_RAW] = {};
-			if (CDVD->readSector(blockDumpBuffer, lsn, CDVD_MODE_2352) == 0)
-				blockDumpFile.WriteSector(blockDumpBuffer, lsn);
-		}
-		else
-		{
-			blockDumpFile.WriteSector(buffer, lsn);
-		}
-	}
+		DumpSector(buffer, lsn, mode == CDVD_MODE_2352);
 
 	return ret;
 }
@@ -505,17 +512,7 @@ s32 DoCDVDgetBuffer(u8* buffer)
 		if (lastLSN >= td.lsn)
 			return 0;
 
-		if (blockDumpFile.GetBlockSize() == CD_FRAMESIZE_RAW && lastReadSize != 2352)
-		{
-			// The dump keeps 2448 bytes a sector, and the disc reader gives 2352.
-			u8 blockDumpBuffer[CD_FRAMESIZE_RAW] = {};
-			if (CDVD->readSector(blockDumpBuffer, lastLSN, CDVD_MODE_2352) == 0)
-				blockDumpFile.WriteSector(blockDumpBuffer, lastLSN);
-		}
-		else
-		{
-			blockDumpFile.WriteSector(buffer, lastLSN);
-		}
+		DumpSector(buffer, lastLSN, lastReadSize == 2352);
 	}
 
 	return ret;
