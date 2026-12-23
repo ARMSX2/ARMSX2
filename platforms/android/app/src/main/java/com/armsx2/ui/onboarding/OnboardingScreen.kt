@@ -65,7 +65,7 @@ import com.armsx2.ui.theme.Success
 @Composable
 fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
     val state = viewModel.state.value
-    val canContinue = viewModel.canContinue()
+    val canContinue = state.canContinue
     var swipeDistance by remember { mutableFloatStateOf(0f) }
     // Item 7: BIOS onboarding is folder-based (refresh parity) — pick a folder and
     // every valid BIOS inside is imported and made available here and in the BIOS
@@ -182,7 +182,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         NavigationBar(
                             page = state.page,
                             isLast = state.page == state.steps.lastIndex,
-                            canContinue = viewModel.canContinue(),
+                            canContinue = canContinue,
                             busy = state.busy,
                             compact = false,
                             onBack = viewModel::previous,
@@ -223,7 +223,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                     NavigationBar(
                         page = state.page,
                         isLast = state.page == state.steps.lastIndex,
-                        canContinue = viewModel.canContinue(),
+                        canContinue = canContinue,
                         busy = state.busy,
                         compact = true,
                         onBack = viewModel::previous,

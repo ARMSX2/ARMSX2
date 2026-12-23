@@ -72,6 +72,15 @@ data class OnboardingUiState(
     val error: String? = null,
 ) {
     val step: SetupStep get() = steps[page.coerceIn(0, steps.lastIndex)]
+
+    /** Whether the page shown has what it asks for. The last page needs what every page before it did. */
+    val canContinue: Boolean
+        get() = when (step) {
+            SetupStep.Welcome, SetupStep.Storage, SetupStep.Performance, SetupStep.Driver -> true
+            SetupStep.Bios -> biosInfo != null
+            SetupStep.Games -> gameFolders.isNotEmpty()
+            SetupStep.Ready -> biosInfo != null && gameFolders.isNotEmpty()
+        }
 }
 
 enum class StorageLocation { Internal, SdCard, Custom }
@@ -119,7 +128,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun next() {
-        if (canContinue()) state.value = state.value.copy(page = (state.value.page + 1).coerceAtMost(state.value.steps.lastIndex), error = null)
+        if (state.value.canContinue) state.value = state.value.copy(page = (state.value.page + 1).coerceAtMost(state.value.steps.lastIndex), error = null)
     }
 
     fun previous() {
@@ -350,15 +359,8 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         state.value = state.value.copy(autoTune = enabled)
     }
 
-    fun canContinue(): Boolean = when (state.value.step) {
-        SetupStep.Welcome, SetupStep.Storage, SetupStep.Performance, SetupStep.Driver -> true
-        SetupStep.Bios -> state.value.biosInfo != null
-        SetupStep.Games -> state.value.gameFolders.isNotEmpty()
-        SetupStep.Ready -> state.value.biosInfo != null && state.value.gameFolders.isNotEmpty()
-    }
-
     fun finish() {
-        if (!canContinue() || state.value.busy || state.value.askToCopy) return
+        if (!state.value.canContinue || state.value.busy || state.value.askToCopy) return
         if (state.value.selectedDir == MainActivityRuntime.systemDir.value) {
             completeSetup()
             return
