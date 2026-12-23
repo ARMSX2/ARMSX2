@@ -691,7 +691,7 @@ bool GSRendererHW::AA1LineExpandsAboveNative(float target_scale)
 	return target_scale != 1.0f && g_gs_device->Features().vs_expand && AA1LineCoverageFromPixelRuns();
 }
 
-template<u32 primclass, bool fst>
+template<u32 primclass>
 GSRendererHW::TextureShuffleInfo GSRendererHW::DetectTextureShuffleImpl()
 {
 	static_assert(primclass == GS_SPRITE_CLASS || primclass == GS_TRIANGLE_CLASS);
@@ -1139,23 +1139,11 @@ GSRendererHW::TextureShuffleInfo GSRendererHW::DetectTextureShuffleImpl()
 void GSRendererHW::DetectTextureShuffle()
 {
 	if (m_vt.m_primclass == GS_SPRITE_CLASS)
-	{
-		if (PRIM->FST)
-			m_texture_shuffle = DetectTextureShuffleImpl<GS_SPRITE_CLASS, true>();
-		else
-			m_texture_shuffle = DetectTextureShuffleImpl<GS_SPRITE_CLASS, false>();
-	}
+		m_texture_shuffle = DetectTextureShuffleImpl<GS_SPRITE_CLASS>();
 	else if (m_vt.m_primclass == GS_TRIANGLE_CLASS)
-	{
-		if (PRIM->FST)
-			m_texture_shuffle = DetectTextureShuffleImpl<GS_TRIANGLE_CLASS, true>();
-		else
-			m_texture_shuffle = DetectTextureShuffleImpl<GS_TRIANGLE_CLASS, false>();
-	}
+		m_texture_shuffle = DetectTextureShuffleImpl<GS_TRIANGLE_CLASS>();
 	else
-	{
 		m_texture_shuffle = TextureShuffleInfo();
-	}
 }
 
 void GSRendererHW::DetectTextureShuffleSecondPass(GSTextureCache::Target* rt, GSTextureCache::Source* tex)

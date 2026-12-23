@@ -468,7 +468,7 @@ private:
 	void FixSplitTextureShuffleState();
 	GSVector4i GetSplitTextureShuffleDrawRect() const;
 	u32 GetEffectiveTextureShuffleFbmsk() const;
-	template<u32 primclass, bool fst>
+	template<u32 primclass>
 	TextureShuffleInfo DetectTextureShuffleImpl();
 	void DetectTextureShuffle();
 	void DetectTextureShuffleSecondPass(GSTextureCache::Target* rt, GSTextureCache::Source* tex);
