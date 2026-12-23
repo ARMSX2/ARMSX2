@@ -72,6 +72,9 @@ namespace Achievements
 #ifdef PCSX2_RECOMPILER_TESTS
 	/// Tests only: makes `hash` the running game's, as if its disc had been read. Its set loads now, or with the next login.
 	void SetGameHashForTests(std::string hash);
+
+	/// Tests only: evaluates the game's achievements once, as FrameUpdate() does when the game's program runs.
+	void RunAchievementsForTests();
 #endif
 
 	/// Play achievement related sounds effects

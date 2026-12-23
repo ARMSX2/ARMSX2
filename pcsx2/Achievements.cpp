@@ -1520,6 +1520,12 @@ void Achievements::SetGameHashForTests(std::string hash)
 	if (IsLoggedInOrLoggingIn())
 		BeginLoadGame();
 }
+
+void Achievements::RunAchievementsForTests()
+{
+	const auto lock = GetLock();
+	rc_client_do_frame(s_client);
+}
 #endif
 
 void Achievements::IdentifyGame(u32 disc_crc, u32 crc)
