@@ -1700,6 +1700,8 @@ void FullscreenUI::SwitchToGameSettings(const std::string_view serial, u32 crc)
 	s_game_settings_interface = std::make_unique<INISettingsInterface>(VMManager::FindGameSettingsPath(serial, crc));
 	s_game_settings_interface->Reload(); // from here on its destructor does not write the file
 	CopySettings(s_unedited_game_settings, *s_game_settings_interface);
+	if (VMManager::Internal::MigrateGameSettings(*s_game_settings_interface))
+		SaveGameSettings();
 	RefreshGameAutoTuneLines();
 	PopulatePatchesAndCheatsList(serial, crc);
 	s_current_main_window = MainWindowType::Settings;

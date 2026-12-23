@@ -516,6 +516,32 @@ TEST_F(BigPictureSettings, AGamesOldSettingsFileIsTheOneThatIsEdited)
 	EXPECT_EQ(s_game_settings_interface->GetFileName(), VMManager::GetGameSettingsPath("NM00001", 0));
 }
 
+// The VU1 and IOP thread rows read a key each that older versions did not have. Those wrote true or false to another.
+TEST_F(BigPictureSettings, AGamesOldThreadSettingsAreShownInTheirRows)
+{
+	const std::string path = VMManager::GetGameSettingsPath("SLUS-99901", 0x1234abcd);
+	ASSERT_TRUE(FileSystem::WriteStringToFile(path.c_str(),
+		"[EmuCore]\nEnableCheats = true\n[EmuCore/Speedhacks]\nvuThread = false\niopThread = true\n"));
+	SwitchToGameSettings("SLUS-99901", 0x1234abcd);
+
+	constexpr const char* section = "EmuCore/Speedhacks";
+	const auto expect = [](const SettingsInterface& si, const char* where) {
+		EXPECT_EQ(si.GetIntValue(section, "VU1ThreadChoice", -1), static_cast<int>(ThreadSetting::Off)) << where;
+		EXPECT_EQ(si.GetIntValue(section, "IOPThreadChoice", -1), static_cast<int>(ThreadSetting::On)) << where;
+		EXPECT_FALSE(si.ContainsValue(section, "vuThread")) << where;
+		EXPECT_TRUE(si.GetBoolValue("EmuCore", "EnableCheats", false)) << where;
+	};
+	expect(*s_game_settings_interface, "on the pages");
+
+	// A change of another setting takes none of it back.
+	s_game_settings_interface->SetBoolValue("EmuCore", "EnableWideScreenPatches", true);
+	SaveGameSettings();
+	expect(*s_game_settings_interface, "on the pages after a change");
+	INISettingsInterface file(path);
+	ASSERT_TRUE(file.Load());
+	expect(file, "in the file");
+}
+
 // Auto-tune, the thread placement and Qt's volume control write the same file while the page is open.
 class BigPictureOpenGameSettings : public BigPictureSettings
 {
