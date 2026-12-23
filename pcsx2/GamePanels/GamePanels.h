@@ -225,6 +225,8 @@ namespace GamePanels
 		Ammunition,
 		Heat,
 		Energy,
+		Magic,
+		Rage,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 

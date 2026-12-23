@@ -21,6 +21,8 @@ internal class GodOfWarGauges : GameGauges() {
             0xff4a0607.toInt()), null, Shader.TileMode.CLAMP)
     }
 
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Magic, Item.Rage, Item.Money)
+
     override val bar = BarColours(EARTH, IVORY, Pen.GOLD)
 
     override fun Pen.draw(v: GamePanelFrame) {
