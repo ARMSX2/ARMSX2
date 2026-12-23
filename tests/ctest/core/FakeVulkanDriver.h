@@ -173,6 +173,7 @@ namespace FakeVulkan
 		VkPresentModeKHR present_mode = VK_PRESENT_MODE_MAX_ENUM_KHR; ///< of the one made last
 		u32 acquires = 0;
 		std::set<u32> held_images; ///< acquired and not presented
+		std::optional<u32> free_images; ///< how many more the window gives to acquires with a fence, when it has few
 		/// The next image that is acquired with a fence stays busy: nothing signals that fence.
 		bool late_image = false;
 		std::set<VkFence> late_fences;
@@ -754,8 +755,10 @@ namespace FakeVulkan
 			ENTRY(vkAcquireNextImageKHR,
 				[](VkDevice, VkSwapchainKHR, u64, VkSemaphore semaphore, VkFence fence, u32* image) {
 					const u32 images = static_cast<u32>(state.swap_chain_images.size());
-					if (state.held_images.size() == images)
+					if (state.held_images.size() == images || (fence != VK_NULL_HANDLE && state.free_images == 0u))
 						return VK_TIMEOUT;
+					if (fence != VK_NULL_HANDLE && state.free_images)
+						--*state.free_images;
 					*image = state.acquires++ % images;
 					while (!state.held_images.insert(*image).second)
 						*image = (*image + 1) % images;

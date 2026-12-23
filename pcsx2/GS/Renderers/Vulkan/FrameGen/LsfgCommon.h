@@ -34,6 +34,7 @@ constexpr VkFormat LSFG_FLOW_FORMAT = VK_FORMAT_R8_UNORM;
 constexpr VkFormat LSFG_MOTION_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 constexpr size_t LSFG_HISTORY_SLOTS = 3;
+/// How many frame slots the caller of FrameGen::GenerateInto can take turns with.
 constexpr size_t LSFG_MAX_TARGETS = 7;
 constexpr size_t LSFG_MAX_GENERATIONS = 3;
 

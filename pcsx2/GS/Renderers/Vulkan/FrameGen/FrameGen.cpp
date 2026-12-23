@@ -267,8 +267,7 @@ size_t FrameGen::GeneratedFrameCount() const {
 }
 
 void FrameGen::GenerateInto(const Device& device, vk::CommandBuffer cmdbuf, VkImage image,
-                            VkImageView storage_view, size_t generation) {
-    const u32 target = TargetIndex(storage_view);
+                            VkImageView storage_view, size_t generation, u32 target) {
     if (chain4) {
         chain4->SetTarget(device, last_generations, generation, target, storage_view);
         chain4->DispatchGeneration(cmdbuf, last_count, last_generations, generation, target, image,
@@ -296,12 +295,6 @@ void FrameGen::Rebuild(const Device& device, VkExtent2D extent, VkFormat format,
     // ★ Device idle before teardown — see WaitForIdle. This is Eden's scheduler.Finish().
     WaitForIdle();
     Release();
-
-    // PORT: the slot table keys on VkImageView handles, and a rebuild is exactly when the
-    // presented images are recreated. Dropping the stale handles keeps a recycled one from
-    // matching an entry that belongs to a view that no longer exists.
-    targets.fill(VK_NULL_HANDLE);
-    target_count = 0;
 
     built_flow_scale = flow_scale;
 
@@ -341,21 +334,6 @@ void FrameGen::WaitForIdle() {
     // GSDeviceVK::ExecuteCommandBuffer: that submits the frame's command buffer, which is the
     // wrong thing to do halfway through a present.
     gs_device->WaitForGPUIdle();
-}
-
-u32 FrameGen::TargetIndex(VkImageView view) {
-    for (size_t i = 0; i < targets.size(); ++i) {
-        if (targets[i] == view) {
-            return static_cast<u32>(i);
-        }
-    }
-
-    // Unseen view: claim the next slot. Wrapping is not expected — a present path draws from a
-    // handful of images and there are LSFG_MAX_TARGETS of these — and costs only a descriptor
-    // rewrite if it ever happens.
-    const u32 index = static_cast<u32>(target_count++ % targets.size());
-    targets[index] = view;
-    return index;
 }
 
 } // namespace Vulkan

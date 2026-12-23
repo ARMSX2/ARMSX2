@@ -1100,8 +1100,9 @@ namespace GSLsfg
 				return false;
 
 			// One slot per swap chain image: that is the depth at which the presentation engine
-			// can already be holding work, so it is the depth at which reuse becomes safe.
-			const u32 count = swap_chain->GetImageCount();
+			// can already be holding work, so it is the depth at which reuse becomes safe. The passes have
+			// descriptor sets for LSFG_MAX_TARGETS slots: a window that needs four images, and three more at x4.
+			const u32 count = std::min<u32>(swap_chain->GetImageCount(), Vulkan::LSFG_MAX_TARGETS);
 			s_slots.resize(count);
 
 			VkSemaphoreCreateInfo sem_ci = {};
@@ -1684,9 +1685,9 @@ namespace GSLsfg
 				break;
 			vkResetFences(s_vk_device, 1, &slot.acquire_fences[i]);
 
-			GenImage& gen = s_gen_images[(s_frame_index % s_slots.size()) * per_frame_images + i];
+			GenImage& gen = s_gen_images[slot_index * per_frame_images + i];
 			// Generate into OUR image, not the swap chain's — see the note on s_gen_images.
-			s_frame_gen->GenerateInto(*s_device, cmdbuf, *gen.image, gen.view, i);
+			s_frame_gen->GenerateInto(*s_device, cmdbuf, *gen.image, gen.view, i, slot_index);
 			// The pass leaves our image in GENERAL. Copy it into the acquired swap chain image,
 			// then hand that back to the presentation engine.
 			VkImage dst = swap_chain->GetImage(image_index);

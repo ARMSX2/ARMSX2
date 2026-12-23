@@ -8,6 +8,7 @@
 
 #include "dxbc_translate.h"
 
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -186,4 +187,45 @@ TEST_P(VkFrameGenerationModel, MakesThePicturesItIsAskedFor)
 	EXPECT_EQ(state.signalled_twice, 0u);
 	EXPECT_EQ(state.timeouts, 0u);
 	EXPECT_LE(state.held_images.size(), 1u);
+}
+
+// The GPU falls a few pictures behind while the window has room for all of the generated ones in one present and for fewer
+// in the next. The descriptor sets of the pictures the GPU still has to make are left alone.
+TEST_P(VkFrameGenerationModel, WritesNoDescriptorSetTheGpuStillUses)
+{
+	const auto [multiplier, model] = GetParam();
+	GSConfig.LsfgModel = model;
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true, multiplier, Phone()));
+	ASSERT_NO_FATAL_FAILURE(PresentUntil(multiplier));
+	state.gpu_finishes = false;
+	for (int i = 0; i < 4; i++)
+	{
+		// After five presents the device itself would wait for the GPU.
+		for (const auto& rooms : {std::array{3u, 3u, 1u, 3u, 2u}, {2u, 2u, 2u, 1u, 2u}, {3u, 1u, 3u, 3u, 1u}})
+		{
+			state.unfinished.clear();
+			for (const u32 room : rooms)
+			{
+				state.free_images = std::min(multiplier - 1, room);
+				EXPECT_EQ(PacedPictures(), std::min(multiplier - 1, room) + 1);
+			}
+		}
+	}
+	EXPECT_EQ(state.writes_in_use, 0u);
+}
+
+// A driver may give a window more images than frame generation has descriptor sets for.
+TEST_P(VkFrameGenerationModel, RunsOnASwapChainWithManyImages)
+{
+	const auto [multiplier, model] = GetParam();
+	GSConfig.LsfgModel = model;
+	FakeVulkan::Gpu gpu = Phone();
+	gpu.min_images = 12;
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true, multiplier, gpu));
+	ASSERT_NO_FATAL_FAILURE(PresentUntil(multiplier));
+	state.gpu_finishes = false;
+	for (int i = 0; i < 30; i++)
+		EXPECT_EQ(PacedPictures(), multiplier);
+	EXPECT_EQ(state.writes_in_use, 0u);
+	EXPECT_EQ(state.signalled_twice, 0u);
 }

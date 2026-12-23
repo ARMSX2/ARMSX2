@@ -27,7 +27,7 @@ namespace Vulkan
 	size_t FrameGen::WantedGenerations(size_t capacity) { return capacity; }
 	size_t FrameGen::GeneratedFrameCount() const { return LSFG_MAX_GENERATIONS; }
 	const char* FrameGen::UnavailableReason() const { return ""; }
-	void FrameGen::GenerateInto(const Device&, vk::CommandBuffer, VkImage, VkImageView, size_t) {}
+	void FrameGen::GenerateInto(const Device&, vk::CommandBuffer, VkImage, VkImageView, size_t, u32) {}
 } // namespace Vulkan
 
 namespace VideoCore::FrameGen
