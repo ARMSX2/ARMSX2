@@ -221,7 +221,7 @@ TEST(VuRsqrtDivisorSign, ZeroOverZeroRaisesInvalidWithoutDivideByZero)
 }
 
 // VSQRT shared the defect: only mVU_SQRT tested the sign bit, so the other
-// three lost I on -0 and on the denormals vuDouble flushes to it.
+// three lost I on -0 and on the negative denormals, which count as -0.
 TEST(VuRsqrtDivisorSign, SqrtInvalidComesFromTheSignBitToo)
 {
 	struct { const char* what; u32 ft; u32 di; } rows[] = {

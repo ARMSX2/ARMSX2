@@ -15,11 +15,11 @@
 // an infinity, 0*Inf produces a NaN, and the result clamp (Fminnm/Fmaxnm) folds
 // that NaN to +FLT_MAX where the VU returns zero.
 //
-// The oracle here is the VU0 interpreter, which reads every operand through
-// vuDouble(). That makes it the right oracle for MUL, whose clamp moves both
-// engines the same way the console does, and the wrong one for SUB: clamping
-// displaces an exponent-0xFF operand by a whole binade, and on the console rows
-// in autocases_vusat.h that costs more than the NaN it avoids. The two SUB
+// The oracle here is the VU0 interpreter, which reads an exponent-0xFF operand
+// at its full value, as the console does. MUL's clamp gives the same answer
+// against a zero operand. SUB's does not pay: clamping displaces an
+// exponent-0xFF operand by a whole binade, and on the console rows in
+// autocases_vusat.h that costs more than the NaN it avoids. The two SUB
 // tests below are therefore DISABLED rather than deleted -- they say what x86
 // parity would assert, and they are what to re-enable if the operands ever get
 // held at their real magnitude.

@@ -4,13 +4,10 @@
 // The VU FMAC at the top and the bottom of its range, against real hardware.
 //
 // autocases_vusat.h is generated from a capture taken on an SCPH-90000
-// (captures/vusat). The rows are the answer to a question neither engine had
-// ever been asked: microVU's per-op operand-clamp table names the games that
-// broke without each clamp rather than a rule, and the interpreter's two
-// range functions -- vuDouble() on the way in, VU_MAC_UPDATE() on the way out
-// -- both treat exponent 255 as out of range and substitute 0x7F7FFFFF.
+// (captures/vusat). microVU's per-op operand-clamp table names the games that
+// broke without each clamp rather than a rule; these rows are the rule.
 //
-// What the console says instead, in one line: the VU's largest value is
+// What the console says, in one line: the VU's largest value is
 // 0x7FFFFFFF, one binade above FLT_MAX, exactly like the EE FPU's. So
 //
 //   * an exponent-255 operand is read at its full value (cases 2-5);
@@ -31,10 +28,8 @@
 // flags as well as the sum's, which is visible where MAC is clear but a sticky
 // bit is set (cases 27, 32).
 //
-// Scoring is per engine and per column, not JIT-versus-interp: at the time of
-// writing both engines are wrong here in overlapping ways, so a differential
-// between them would report agreement on rows where they are agreeing about
-// the wrong number.
+// Scoring is per engine and per column, not JIT-versus-interp. The interpreter
+// matches every row; the recompiler has known misses, listed with the rows.
 //
 // The recompiler's column is scored at vuClampMode 4, the top of the ladder:
 // the adder's guard mask, which moves nothing here, the multiply's MAC U, which
