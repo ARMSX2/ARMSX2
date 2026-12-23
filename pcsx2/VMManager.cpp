@@ -260,6 +260,9 @@ static bool ArePatchesDisabledByEmulationOnlyMode()
 static std::list<std::string> s_pending_saves;
 static std::mutex s_pending_saves_mutex;
 static std::condition_variable s_pending_save_finished;
+#ifdef PCSX2_RECOMPILER_TESTS
+static bool s_hold_saves_for_tests = false;
+#endif
 
 static std::recursive_mutex s_info_mutex;
 static std::string s_disc_serial;
@@ -842,6 +845,13 @@ bool VMManager::Internal::IsOnCPUThread()
 void VMManager::Internal::SetCPUThreadForTests(bool registered)
 {
 	s_cpu_thread_id.store(registered ? std::this_thread::get_id() : std::thread::id(), std::memory_order_release);
+}
+
+void VMManager::Internal::HoldSavesForTests(bool hold)
+{
+	std::unique_lock lock(s_pending_saves_mutex);
+	s_hold_saves_for_tests = hold;
+	s_pending_save_finished.notify_all();
 }
 #endif
 
@@ -3595,6 +3605,9 @@ void VMManager::ZipSaveStateInTurn(std::unique_ptr<ArchiveEntryList> elist,
 	std::unique_lock lock(s_pending_saves_mutex);
 	// Older saves to the same file go first. Otherwise one that takes longer to pack would replace this one.
 	s_pending_save_finished.wait(lock, [save]() { return std::find(s_pending_saves.begin(), save, *save) == save; });
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_pending_save_finished.wait(lock, []() { return !s_hold_saves_for_tests; });
+#endif
 	lock.unlock();
 
 	ZipSaveState(

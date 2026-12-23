@@ -529,6 +529,9 @@ namespace VMManager
 		void SetLimiterForTests(LimiterModeType mode, float speed, bool enable_fast_forward_graphics = false);
 		/// Tests only: registers the calling thread as the CPU thread, or, with false, leaves none registered.
 		void SetCPUThreadForTests(bool registered);
+		/// Tests only: while on, a save waits before it packs and writes its state, so it is under way however fast
+		/// the machine is. A save on the calling thread would never return.
+		void HoldSavesForTests(bool hold);
 #endif
 	} // namespace Internal
 } // namespace VMManager
