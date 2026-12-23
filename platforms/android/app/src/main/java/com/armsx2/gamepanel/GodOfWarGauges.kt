@@ -17,7 +17,7 @@ internal abstract class GodOfWarStyle : GameGauges() {
     private val serif = Typeface.create("serif", Typeface.BOLD)
     private val numbers = NumberFormat.getIntegerInstance(Locale.US)
     private val orb = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = RadialGradient(976f, 194f, 136f, intArrayOf(0xfffff8ca.toInt(), 0xffff5341.toInt(), 0xffbb1004.toInt(),
+        shader = RadialGradient(-29f, -38f, 136f, intArrayOf(0xfffff8ca.toInt(), 0xffff5341.toInt(), 0xffbb1004.toInt(),
             0xff4a0607.toInt()), null, Shader.TileMode.CLAMP)
     }
 
@@ -39,9 +39,10 @@ internal abstract class GodOfWarStyle : GameGauges() {
         if (textured) canvas.drawColor(0xb31e0c04.toInt())
     }
 
+    /** The friezes along the upper and the lower edge of the page. */
     protected fun Pen.borders() {
-        frieze(0f)
-        frieze(GamePanelFit.HEIGHT - BAND)
+        frieze(at(0f))
+        frieze(at(800f) - BAND)
     }
 
     /** The border along the top or the bottom, with the game's own ornament once that is there. */
@@ -67,47 +68,73 @@ internal abstract class GodOfWarStyle : GameGauges() {
     /** A value below 0 stands for a meter that the story has not given the player yet. */
     private fun amount(value: Int, cap: Int): String = if (value < 0) "LOCKED" else "$value / $cap"
 
-    /** Health and magic on the game's own picture of a blade, or on plain meters and false until that is there. */
-    protected fun Pen.vitals(v: GamePanelFrame): Boolean {
-        val emerald = 0xff8adc3b.toInt()
-        val azure = 0xff4bafff.toInt()
-        if (picture("meter", 46f, 62f, 744f, 279f)) {
-            bladeGauge("HEALTH", v[Field.Health], v[Field.Capacity], 137f, 350f, 269f, emerald)
-            bladeGauge("MAGIC", v[Field.Magic], v[Field.MagicCap], 169f, 281f, 543f, azure)
-            return true
+    /**
+     * Health and magic on the game's own picture of a blade, rage below it and the red orbs beside it, from the upper frieze
+     * down to a line at [bottom]. [emblem] draws what is on the blade's round part. Without the picture there are plain meters.
+     */
+    protected fun Pen.gauges(v: GamePanelFrame, bottom: Float, emblem: () -> Unit) {
+        val top = at(0f) + BAND
+        // The blade is 744 by 279 units and the meter 92 high before they are enlarged.
+        val k = min((bottom - top - 28) / 371, grow(1.08f, 1.16f))
+        val gap = (bottom - top - 371 * k) / 3
+        val bars = listOf(
+            Bar("HEALTH", v[Field.Health], v[Field.Capacity], 0xff8adc3b.toInt()),
+            Bar("MAGIC", v[Field.Magic], v[Field.MagicCap], 0xff4bafff.toInt()),
+            Bar("RAGE", v[Field.Rage], 100, 0xffff880f.toInt()),
+        )
+        if ("meter" in pictures) {
+            enlarged(k, 46f, 62f, toY = top + gap) {
+                picture("meter", 46f, 62f, 744f, 279f)
+                bladeGauge(bars[0], 137f, 350f, 269f)
+                bladeGauge(bars[1], 169f, 281f, 543f)
+                emblem()
+            }
+            enlarged(k, 46f, 57f, toY = bottom - gap) { meter(bars[2]) }
+        } else {
+            val each = (bottom - top) / bars.size
+            bars.forEachIndexed { i, bar -> enlarged(k, 46f, 11f, toY = top + (i + .5f) * each) { meter(bar) } }
         }
-        meter("HEALTH", v[Field.Health], v[Field.Capacity], 122f, emerald)
-        meter("MAGIC", v[Field.Magic], v[Field.MagicCap], 252f, azure)
-        return false
+        val side = 54 + 744 * k
+        line(side, top + 32, side, bottom - 32, 0x99cba161.toInt(), 3f)
+        redOrbs(v[Field.Money], side, top, bottom)
+        line(45f, bottom, 1235f, bottom, Pen.GOLD, 3f)
     }
 
-    protected fun Pen.redOrbs(count: Int) {
-        disc(1005f, 232f, 112f, Pen.BLACK)
-        disc(1005f, 232f, 106f, Pen.GOLD)
-        canvas.drawCircle(1005f, 232f, 101f, orb)
-        inscription("RED ORBS", 1005f, 110f, 34f, Pen.GOLD, Pen.CENTER)
-        val amount = number(count)
-        inscription(amount, 1005f, 425f, min(74f, 562f / amount.length), IVORY, Pen.CENTER)
+    /** The orbs to the right of [left], in the middle of the height there is. */
+    private fun Pen.redOrbs(count: Int, left: Float, top: Float, bottom: Float) {
+        val x = (left + 1240) / 2
+        val radius = min((bottom - top - 165 * tall) / 2, x - left - 18)
+        val upper = (top + bottom - 2 * radius - 128 * tall) / 2
+        inscription("RED ORBS", x, upper + 32 * tall, 36f * tall, Pen.GOLD, Pen.CENTER)
+        enlarged(radius / 112, 0f, 0f, x, upper + 46 * tall + radius) {
+            disc(0f, 0f, 112f, Pen.BLACK)
+            disc(0f, 0f, 106f, Pen.GOLD)
+            canvas.drawCircle(0f, 0f, 101f, orb)
+        }
+        inscription(number(count), x, upper + 2 * radius + 116 * tall, 76f * tall, IVORY, Pen.CENTER, 2 * (x - left) - 50)
     }
 
-    protected fun Pen.meter(name: String, value: Int, cap: Int, y: Float, color: Int) {
-        inscription(name, 73f, y, 36f, IVORY)
-        inscription(amount(value, cap), 717f, y, 31f, Pen.GOLD, Pen.RIGHT)
+    private class Bar(val name: String, val value: Int, val cap: Int, val color: Int)
+
+    /** A plain meter from the place 46, -35 to 745, 57. */
+    private fun Pen.meter(bar: Bar) {
+        inscription(bar.name, 73f, 0f, 36f, IVORY)
+        inscription(amount(bar.value, bar.cap), 717f, 0f, 34f, Pen.GOLD, Pen.RIGHT)
         path.rewind()
-        path.moveTo(54f, y + 20)
-        path.lineTo(737f, y + 20)
-        path.lineTo(697f, y + 57)
-        path.lineTo(95f, y + 57)
+        path.moveTo(54f, 20f)
+        path.lineTo(737f, 20f)
+        path.lineTo(697f, 57f)
+        path.lineTo(95f, 57f)
         path.close()
         fill(Pen.BLACK)
         canvas.drawPath(path, paint)
-        if (cap > 0 && value > 0) {
-            val end = 54f + 683f * value.coerceAtMost(cap) / cap
+        if (bar.cap > 0 && bar.value > 0) {
+            val end = 54f + 683f * bar.value.coerceAtMost(bar.cap) / bar.cap
             canvas.save()
             canvas.clipPath(path)
-            box(50f, y + 21, end - 50, 35f, color, 0f)
-            box(50f, y + 25, end - 50, 5f, 0x66ffffff, 0f)
-            box(50f, y + 45, end - 50, 11f, 0x55000000, 0f)
+            box(50f, 21f, end - 50, 35f, bar.color, 0f)
+            box(50f, 25f, end - 50, 5f, 0x66ffffff, 0f)
+            box(50f, 45f, end - 50, 11f, 0x55000000, 0f)
             canvas.restore()
         }
         stroke(Pen.GOLD, 4f)
@@ -116,16 +143,16 @@ internal abstract class GodOfWarStyle : GameGauges() {
     }
 
     /** One of the two bars on the game's own picture of a blade. */
-    private fun Pen.bladeGauge(name: String, value: Int, cap: Int, y: Float, width: Float, nameX: Float, color: Int) {
+    private fun Pen.bladeGauge(bar: Bar, y: Float, width: Float, nameX: Float) {
         box(255f, y, width, 27f, Pen.BLACK, 1f)
-        if (cap > 0 && value > 0) {
-            val filled = (width - 8) * value.coerceAtMost(cap) / cap
-            box(259f, y + 4, filled, 19f, color, 1f)
+        if (bar.cap > 0 && bar.value > 0) {
+            val filled = (width - 8) * bar.value.coerceAtMost(bar.cap) / bar.cap
+            box(259f, y + 4, filled, 19f, bar.color, 1f)
             box(259f, y + 4, filled, 5f, 0x77ffffff, 1f)
             box(259f, y + 17, filled, 6f, 0x55000000, 1f)
         }
-        inscription(name, nameX, 291f, 25f, color)
-        inscription(amount(value, cap), nameX, 329f, 32f, IVORY)
+        inscription(bar.name, nameX, 289f, 28f, bar.color)
+        inscription(amount(bar.value, bar.cap), nameX, 330f, 36f, IVORY)
     }
 
     protected companion object {
@@ -142,21 +169,19 @@ internal class GodOfWarGauges : GodOfWarStyle() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         borders()
-
-        if (vitals(v)) inscription("Ω", 142f, 259f, 69f, Pen.GOLD, Pen.CENTER)
-        meter("RAGE", v[Field.Rage], 100, 382f, 0xffff880f.toInt())
-        line(798f, 85f, 798f, 442f, 0x99cba161.toInt(), 3f)
-        redOrbs(v[Field.Money])
-        line(45f, 489f, 1235f, 489f, Pen.GOLD, 3f)
-        collection("GORGON EYES", "eye", v[Field.Eyes], 346f, 0xff9be44e.toInt())
-        collection("PHOENIX FEATHERS", "", v[Field.Feathers], 934f, 0xff6acbff.toInt())
+        val middle = at(489f)
+        gauges(v, middle) { inscription("Ω", 142f, 259f, 69f, Pen.GOLD, Pen.CENTER) }
+        val y = (middle + at(800f) - BAND) / 2
+        val k = grow(1f, 1.12f)
+        enlarged(k, 0f, 615f, 332f, y) { collection("GORGON EYES", "eye", v[Field.Eyes], 0xff9be44e.toInt()) }
+        enlarged(k, 0f, 615f, 948f, y) { collection("PHOENIX FEATHERS", "", v[Field.Feathers], 0xff6acbff.toInt()) }
     }
 
-    /** Six make a set, and each set raises a capacity. */
-    private fun Pen.collection(name: String, icon: String, count: Int, x: Float, color: Int) {
-        inscription(name, x, 553f, 36f, IVORY, Pen.CENTER)
+    /** Six make a set, and each set raises a capacity. It is drawn around the place 0, 615. */
+    private fun Pen.collection(name: String, icon: String, count: Int, color: Int) {
+        inscription(name, 0f, 553f, 36f, IVORY, Pen.CENTER)
         for (i in 0..5) {
-            val cx = x + (i - 2.5f) * 83
+            val cx = (i - 2.5f) * 83
             disc(cx, 617f, 33f, Pen.BLACK)
             disc(cx, 617f, 30f, Pen.GOLD)
             disc(cx, 617f, 26f, 0xff341d10.toInt())
@@ -164,7 +189,7 @@ internal class GodOfWarGauges : GodOfWarStyle() {
             disc(cx, 617f, 22f, color)
             disc(cx - 6, 610f, 8f, IVORY)
         }
-        inscription("${count % 6} / 6", x - 235, 711f, 34f, color)
-        inscription("$count TOTAL    ·    ${count / 6} " + if (count / 6 == 1) "SET" else "SETS", x + 235, 708f, 26f, Pen.GOLD, Pen.RIGHT)
+        inscription("${count % 6} / 6", -235f, 710f, 36f, color)
+        inscription("$count TOTAL    ·    ${count / 6} " + if (count / 6 == 1) "SET" else "SETS", 235f, 710f, 32f, Pen.GOLD, Pen.RIGHT)
     }
 }

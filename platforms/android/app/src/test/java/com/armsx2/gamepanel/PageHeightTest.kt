@@ -33,6 +33,11 @@ class PageHeightTest {
         Field.Weapons to 1, Field.Clip to 100, Field.Magazine to 100, Field.Reserve to 888, Field.CaseColumns to 15, Field.CaseRows to 8,
         Field.Room to -1, Field.Selected to 0, Field.Points to (47 or (100 shl 8)),
     )
+    private val kratos = arrayOf(
+        Field.Health to 200, Field.Capacity to 200, Field.Magic to 200, Field.MagicCap to 200, Field.Rage to 100, Field.Money to 9999999,
+        Field.Eyes to 17, Field.Feathers to 17,
+    )
+    private val relics = arrayOf(*kratos, Field.Weapons to 6, Field.Keys to 1, Field.Trident to 1, Field.Spell to 1)
 
     /** Each page with the largest values it can have, and with others that change what is on it. */
     private val pages: List<Pair<PanelGame, GamePanelFrame>> = CITIES.flatMap { listOf(it to frame(*driving), it to frame(*walking), it to frame(Field.Clip to -1)) } + listOf(
@@ -40,6 +45,12 @@ class PageHeightTest {
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),
         PanelGame.ResidentEvil4 to frame(Field.Room to -1, Field.Selected to -1, Field.CaseColumns to 10, Field.CaseRows to 6),
+        PanelGame.GodOfWar2 to frame(*kratos),
+        PanelGame.GodOfWar2 to frame(Field.Magic to -1, Field.Rage to -1),
+        PanelGame.GodOfWar to frame(*relics).also { v ->
+            for (i in 0 until 6) for ((j, value) in listOf(4, 11250, 12000).withIndex()) v.values[Field.Points.ordinal + 3 * i + j] = value
+        },
+        PanelGame.GodOfWar to frame(*kratos),
     )
 
     /** Draws every page in every height, and fails with all that [check] finds wrong. */
