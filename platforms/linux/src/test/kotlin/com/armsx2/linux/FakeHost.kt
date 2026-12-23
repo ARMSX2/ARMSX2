@@ -21,6 +21,9 @@ class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boo
     private val pixels = ByteBuffer.allocateDirect(w * h * 4)
     @Volatile private var lastFrame = System.nanoTime()
     @Volatile private var asked = false
+    /** Pictures drawn so far. */
+    @Volatile var frames = 0
+        private set
     val problems = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
     private val lock = Object()
 
@@ -45,7 +48,7 @@ class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boo
     private fun present() {
         while (true) {
             synchronized(lock) { while (!asked) lock.wait(); asked = false }
-            if (synchronized(pixels) { HostBridge.softwareDraw(pixels, w, h, w * 4) }) lastFrame = System.nanoTime()
+            if (synchronized(pixels) { HostBridge.softwareDraw(pixels, w, h, w * 4) }) { lastFrame = System.nanoTime(); frames++ }
             Thread.sleep(8)
             HostBridge.onPresented(System.nanoTime())
         }
@@ -69,7 +72,7 @@ class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boo
     /** Until nothing has been drawn for a moment, or it will not stop moving. */
     fun settle() {
         val end = System.nanoTime() + 3_000_000_000L
-        Thread.sleep(150)
+        repeat(2) { onUi {}; Thread.sleep(60) }
         while (System.nanoTime() < end && System.nanoTime() - lastFrame < 300_000_000L) Thread.sleep(20)
         problems.firstOrNull()?.let { throw AssertionError("the UI thread died", it) }
     }

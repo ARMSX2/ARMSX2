@@ -160,7 +160,9 @@ tasks.check { dependsOn(checkLinks) }
 val collectJars by tasks.registering(Sync::class) {
     dependsOn(checkLinks)
     into(layout.buildDirectory.dir("ui-lib"))
-    from(tasks.jar, stubs, configurations.runtimeClasspath)
+    // The class path is in name order, and a few classes here replace a library's.
+    from(tasks.jar) { rename { "0-ui.jar" } }
+    from(stubs, configurations.runtimeClasspath)
 }
 
 // ---- Tests: the whole app with a stand-in for the core and the program around it ----

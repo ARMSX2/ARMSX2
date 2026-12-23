@@ -51,6 +51,7 @@ object LinuxUi {
         android.widget.Toast.sink = android.widget.Toast.Sink { text, ms -> Toasts.show(text, ms) }
         width = w
         height = h
+        if (refresh > 1) period = (1000 / refresh).toInt()
         measure()
         build()
         frame()
@@ -59,7 +60,7 @@ object LinuxUi {
 
     private fun build() {
         recomposer = FrameRecomposer(kotlinx.coroutines.Dispatchers.Main) { invalidated() }
-        scene = CanvasLayersComposeScene(recomposer, density(), LayoutDirection.Ltr, IntSize(width, height), Platform, { invalidated() }, { invalidated() })
+        scene = CanvasLayersComposeScene(recomposer, density(), LayoutDirection.Ltr, IntSize(width, height), Platform, { changed() }, { changed() })
         scene.setContent { activity.Content() }
     }
 
@@ -87,12 +88,14 @@ object LinuxUi {
     }
 
     fun resize(w: Int, h: Int, refresh: Float) {
+        if (refresh > 1) period = (1000 / refresh).toInt()
         if (w <= 0 || h <= 0 || w == width && h == height) return
         width = w
         height = h
         measure()
         scene.density = density()
         scene.size = IntSize(w, h)
+        stale = true
         frame()
     }
 
@@ -102,25 +105,35 @@ object LinuxUi {
 
     // ---- Frames ----
 
-    /** Something changed since the last frame. */
+    /** Compose wants to run: something changed, or an animation waits for the time to move on. */
     private var dirty = false
+    /** What is on screen is out of date. An animation that changes nothing visible does not set it, and costs no drawing. */
+    private var stale = true
     /** A frame is with the GPU's thread and not on screen yet. */
     private var waiting = false
     private var visible: Boolean? = null
     private var opaque = false
-    private var drawing = false
+    private var running = false
+    private var last = 0L
+    private var period = 16
     private val next = java.lang.Runnable { frame() }
 
+    private fun changed() { stale = true; invalidated() }
     private fun invalidated() {
         if (Looper.getMainLooper().isCurrentThread) schedule() else main.post { schedule() }
     }
 
     private fun schedule() {
-        if (dirty || drawing) { dirty = true; return }
+        if (dirty || running) { dirty = true; return }
         dirty = true
-        // On screen, one frame per present; the delay is for a present that never comes. Hidden, the state still has to
-        // move on (play time, a launch that ends), but no one is looking.
-        if (visible == true) { if (!waiting) main.post(next) else main.postDelayed(next, 100) } else main.postDelayed(next, 200)
+        val since = (System.nanoTime() - last) / 1_000_000
+        main.postDelayed(next, when {
+            // Hidden, the state still has to move on (play time, a launch that ends), but no one is looking.
+            visible != true -> 200
+            // One frame per present; this is for a present that never comes.
+            waiting -> 100
+            else -> (period - since).coerceAtLeast(0)
+        })
     }
 
     fun presented() {
@@ -136,13 +149,16 @@ object LinuxUi {
     private fun frame() {
         main.removeCallbacks(next)
         dirty = false
-        drawing = true
+        running = true
+        last = System.nanoTime()
         try {
-            recomposer.performFrame(System.nanoTime())
+            recomposer.performFrame(last)
             scene.measureAndLayout()
             val show = wanted()
             val cover = covers()
-            if (show) {
+            val draw = show && (stale || visible != true)
+            if (draw) {
+                stale = false
                 PictureRecorder().use { r ->
                     scene.draw(r.beginRecording(Rect.makeWH(width.toFloat(), height.toFloat())).asComposeCanvas())
                     Picture.publish(r.finishRecordingAsPicture(), width, height)
@@ -154,7 +170,7 @@ object LinuxUi {
                 opaque = cover
                 HostBridge.setVisible(show, cover)
             }
-            if (show) HostBridge.invalidate()
+            if (draw) HostBridge.invalidate()
         } catch (t: Throwable) {
             // Compose does not go on after a page throws. A new scene starts at the library, or over the game with the menu
             // closed, and the player can carry on.
@@ -165,8 +181,9 @@ object LinuxUi {
             WindowImpl.inGameScreen.value = null
             build()
             dirty = true
+            stale = true
         } finally {
-            drawing = false
+            running = false
         }
         if (dirty) { dirty = false; schedule() }
     }
