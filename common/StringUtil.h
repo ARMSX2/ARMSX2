@@ -202,7 +202,7 @@ namespace StringUtil
 	/// StartsWith/EndsWith variants which aren't case sensitive.
 	static inline bool StartsWithNoCase(const std::string_view str, const std::string_view prefix)
 	{
-		return (!str.empty() && Strncasecmp(str.data(), prefix.data(), prefix.length()) == 0);
+		return (str.length() >= prefix.length() && Strncasecmp(str.data(), prefix.data(), prefix.length()) == 0);
 	}
 	static inline bool EndsWithNoCase(const std::string_view str, const std::string_view suffix)
 	{

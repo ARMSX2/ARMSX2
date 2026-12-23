@@ -146,6 +146,20 @@ TEST(StringUtil, EllipsiseInPlace)
 	ASSERT_EQ(s, "Hello");
 }
 
+TEST(StringUtil, StartsAndEndsWithNoCase)
+{
+	EXPECT_TRUE(StringUtil::StartsWithNoCase("HelloWorld", "hello"));
+	EXPECT_TRUE(StringUtil::StartsWithNoCase("hello", "HELLO"));
+	EXPECT_FALSE(StringUtil::StartsWithNoCase("HelloWorld", "world"));
+	EXPECT_FALSE(StringUtil::StartsWithNoCase("", "hello"));
+
+	EXPECT_TRUE(StringUtil::EndsWithNoCase("HelloWorld", "WORLD"));
+	EXPECT_FALSE(StringUtil::EndsWithNoCase("World", "HelloWorld"));
+
+	// A view shorter than the prefix does not start with it, whatever follows the view in memory.
+	EXPECT_FALSE(StringUtil::StartsWithNoCase(std::string_view("HelloWorld").substr(0, 5), "helloworld"));
+}
+
 TEST(StringUtil, WildcardMatchIgnoresCaseUnlessAskedNotTo)
 {
 	for (const char* name : {"game.iso", "GAME.ISO", "Game.Iso", ".iso", "a.iso.iso"})
