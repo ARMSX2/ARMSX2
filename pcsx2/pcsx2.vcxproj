@@ -777,6 +777,7 @@
     <ClCompile Include="GamePanels\RogueGalaxy.cpp" />
     <ClCompile Include="GamePanels\SpiderMan3.cpp" />
     <ClCompile Include="GamePanels\DragonQuest8.cpp" />
+    <ClCompile Include="GamePanels\Black.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

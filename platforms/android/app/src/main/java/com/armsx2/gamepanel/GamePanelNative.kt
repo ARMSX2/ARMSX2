@@ -5,6 +5,7 @@ package com.armsx2.gamepanel
 
 import android.graphics.Bitmap
 import androidx.annotation.Keep
+import java.util.Locale
 
 /** The games that have a panel, and what draws it: GamePanels::Game (pcsx2/GamePanels/GamePanels.h), in its order. */
 internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
@@ -28,6 +29,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     GodOfWar(::GodOfWar1Gauges),
     ResidentEvil4(::ResidentEvilGauges),
     GodHand(::GodHandGauges),
+    Black(::BlackGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -46,7 +48,7 @@ internal enum class Field {
     Healing, Adrenaline, HeroPoints, Progress, Indoors, InFight, Members, Foes, Bank, Night,
     Room, Height, Spell, Keys, Trident, PartnerHealth, PartnerCapacity, Magazine, CaseColumns, CaseRows, RoomsShown, RoomsEntered,
     RoomsSealed, Destination, Merchants, Dial, Radar, Held, Level, Tension, TensionCap, TensionNeeded, Unleashed, Orbs,
-    OrbsCap, Points,
+    OrbsCap, FirstAid, Grenades, PrimaryDone, SecondaryDone, SecondaryAll, SecondaryWanted, Points,
 }
 
 /** One sample of a game's own gauges. */
@@ -62,6 +64,11 @@ internal class GamePanelFrame {
     /** The text in [size] of the values from [index] on, four characters to a value with the first lowest, up to a 0. */
     fun text(index: Int, size: Int): String = String(
         CharArray(size * 4) { (values[Field.Points.ordinal + index + it / 4] ushr it % 4 * 8 and 0xff).toChar() },
+    ).substringBefore('\u0000')
+
+    /** The same for a text in UTF-8. */
+    fun utf8(index: Int, size: Int): String = String(
+        ByteArray(size * 4) { (values[Field.Points.ordinal + index + it / 4] ushr it % 4 * 8).toByte() }, Charsets.UTF_8,
     ).substringBefore('\u0000')
 
     companion object {
@@ -278,6 +285,30 @@ internal class HandMark(v: GamePanelFrame, index: Int) {
         const val STAR = 1
         const val RIM = 8
         const val FULL = 63
+    }
+}
+
+/** One of the [Field.Weapons] he carries in Black, which its reader keeps in place of the positions. */
+internal class BlackWeapon(v: GamePanelFrame, index: Int) {
+    private val at = Field.Points.ordinal + index * SIZE
+
+    /** The rounds in it, and at most. */
+    val loaded = v.values[at] ushr 16
+    val magazine = v.values[at] and 0xffff
+
+    /** The rounds he carries for it. */
+    val spare = v.values[at + 1] ushr 16
+
+    val hasSuppressor = v.values[at + 1] and 2 != 0
+    val suppressed = v.values[at + 1] and 4 != 0
+
+    /** What the picture of its kind is called. */
+    val picture = "weapon${v.values[at + 1] ushr 8 and 0xff}"
+    val name = v.utf8(index * SIZE + 2, SIZE - 2).uppercase(Locale.ROOT).ifEmpty { "WEAPON" }
+    val inHand = v[Field.Selected] == index
+
+    companion object {
+        const val SIZE = 7
     }
 }
 
