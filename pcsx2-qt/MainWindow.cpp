@@ -447,6 +447,8 @@ void MainWindow::applyStatusBarVolumeChanges(std::optional<int> volume, bool tog
 		{
 			auto lock = Host::GetSettingsLock();
 			SettingsInterface* per_game_settings = Host::Internal::GetGameSettingsLayer();
+			if (per_game_settings)
+				QtHost::RereadGameSettings(per_game_settings);
 			SettingsInterface* global_settings = Host::Internal::GetBaseSettingsLayer();
 			SettingsInterface* active_setting = (use_per_game && per_game_settings) ? per_game_settings : global_settings;
 
