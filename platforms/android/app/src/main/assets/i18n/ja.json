@@ -1027,6 +1027,7 @@
   "memcard.useDefaultSlots": "デフォルトスロットを使用",
   "memcard.useGlobal": "グローバルを使用",
   "memcard.ownCard": "このゲームは専用のカード %s を使います。スロット1に mcd001.ps2 以外のカードを入れたときだけ、そのカードに替わります。",
+  "memcard.notWritten": "最新のセーブはまだ %s に入っていません。このカードを使うゲームを閉じると書き込まれます。そのゲームの途中でアプリが終了した場合は、ゲームをもう一度起動してから閉じてください。",
   "network.addHost": "ホストを追加",
   "network.address": "アドレス",
   "network.autoGateway": "自動ゲートウェイ",

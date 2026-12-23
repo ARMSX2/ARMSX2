@@ -121,7 +121,9 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                         onSlot2 = { if (own != null) viewModel.assignToGame(own, 2, item) else viewModel.assign(2, item) },
                         onClearSlot1 = own?.let { g -> { viewModel.clearGameCard(g, 1) } },
                         onClearSlot2 = own?.let { g -> { viewModel.clearGameCard(g, 2) } },
-                        onExport = item.takeIf { !it.file.isDirectory }?.let { card -> { exportPending = card; exporter.launch(card.file.name) } },
+                        onExport = item.takeIf { !it.file.isDirectory }?.let { card ->
+                            { if (viewModel.canCopy(card.file)) { exportPending = card; exporter.launch(card.file.name) } }
+                        },
                         onBackups = { backupsTarget = item },
                         onDelete = {
                             val reason = runCatching { viewModel.deletionBlockReason(item) }

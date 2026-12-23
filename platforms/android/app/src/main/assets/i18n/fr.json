@@ -1022,6 +1022,7 @@
   "memcard.useDefaultSlots": "Utiliser les emplacements par défaut",
   "memcard.useGlobal": "Utiliser le réglage global",
   "memcard.ownCard": "Ce jeu utilise sa propre carte, %s. Seule une carte autre que mcd001.ps2 dans l'emplacement 1 prend sa place.",
+  "memcard.notWritten": "Les dernières sauvegardes ne sont pas encore dans %s. Elles y sont écrites à la fermeture du jeu qui utilise la carte. Si l'application a été fermée pendant ce jeu, relancez-le puis fermez-le.",
   "network.addHost": "Ajouter un hôte",
   "network.address": "Adresse",
   "network.autoGateway": "Passerelle auto",

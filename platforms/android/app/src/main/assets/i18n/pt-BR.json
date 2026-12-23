@@ -1497,6 +1497,7 @@
  "memcard.thisGame.active": "✓ Este jogo",
  "memcard.useGlobal": "Usar global",
  "memcard.ownCard": "Este jogo usa o próprio memory card, %s. Só um memory card diferente de mcd001.ps2 no slot 1 toma o lugar dele.",
+ "memcard.notWritten": "Os saves mais recentes ainda não estão em %s. Eles são gravados quando o jogo que usa o memory card é fechado. Se o app foi fechado durante esse jogo, inicie o jogo de novo e feche-o.",
  "network.enableDev9Ethernet.desc": "Apenas para jogos online ou LAN. Com o adaptador de rede conectado, alguns jogos param de responder totalmente ao controlador. Se um jogo ignorar todos os botões, desligue-o primeiro.",
  "overlay.master.label": "Exibição na tela",
  "overlay.simple.label": "OSD simples (somente FPS)",

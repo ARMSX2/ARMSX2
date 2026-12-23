@@ -905,6 +905,7 @@
  "memcard.useDefaultSlots": "Standard-Slots verwenden",
  "memcard.useGlobal": "Global verwenden",
  "memcard.ownCard": "Dieses Spiel nutzt seine eigene Karte, %s. Nur eine andere Karte als mcd001.ps2 in Slot 1 tritt an ihre Stelle.",
+ "memcard.notWritten": "Die neuesten Spielstände sind noch nicht in %s. Sie werden hineingeschrieben, wenn das Spiel geschlossen wird, das die Karte nutzt. Wurde die App während dieses Spiels beendet, starte das Spiel noch einmal und schließe es.",
  "network.addHost": "Host hinzufügen",
  "network.address": "Adresse",
  "network.autoGateway": "Auto-Gateway",

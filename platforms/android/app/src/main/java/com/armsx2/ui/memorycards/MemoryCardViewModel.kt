@@ -50,6 +50,15 @@ internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.eq
     else -> false
 }
 
+/**
+ * Why [card] cannot be copied now, or null when it can. The core plays a .mc2 or .bin from a file beside it, "<name>x",
+ * and writes the card itself when it closes it. After a session that was cut short that file stays until the next start.
+ */
+internal fun copyBlockReason(card: File): String? =
+    if ((card.extension == "mc2" || card.extension == "bin") && File(card.path + "x").isFile)
+        I18n.get("memcard.notWritten").format(card.name)
+    else null
+
 /** The serial that slot 1 of [game] goes by ([com.armsx2.config.Settings.hasOwnCard]): while it runs the one it
  *  started with, which is none when another app started it, else the one its next start has. */
 private fun cardSerial(game: GameInfo): String? {
@@ -466,9 +475,18 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /** Whether [card] can be copied now; if not, says why. The screens ask before the player picks a place for an
+     *  export, as picking one makes the file there. */
+    fun canCopy(card: File): Boolean {
+        val reason = copyBlockReason(card) ?: return true
+        state.value = state.value.copy(error = reason)
+        return false
+    }
+
     /** Copy a (file) memory card out to a user-chosen SAF location for backup / moving to another
      *  device. Folder cards aren't a single file, so the UI only offers Export for file cards. */
     fun export(src: File, uri: Uri) {
+        if (!canCopy(src)) return
         val ok = runCatching {
             getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
                 src.inputStream().use { it.copyTo(out) }
@@ -490,6 +508,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
             state.value = state.value.copy(error = "Stop the game before backing up a memory card.")
             return
         }
+        if (!canCopy(card)) return
         when (MemoryCardBackup.verify(card)) {
             MemoryCardBackup.Health.MISSING ->
                 state.value = state.value.copy(error = "${card.name} is not there to back up.")

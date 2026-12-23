@@ -1059,6 +1059,7 @@
   "memcard.useDefaultSlots": "Slots Default bikar bînin",
   "memcard.useGlobal": "Ya Giştî Bikar Bîne",
   "memcard.ownCard": "Ev lîstik karta xwe ya taybet, %s, bi kar tîne. Tenê karteke ji bilî mcd001.ps2 di Slot 1 de cihê wê digire.",
+  "memcard.notWritten": "Tomarên herî nû hîn ne di %s de ne. Dema lîstika ku kartê bi kar tîne tê girtin, ew lê tên nivîsandin. Heke sepan di dema wê lîstikê de hatibe girtin, lîstikê dîsa bide destpêkirin û bigire.",
   "network.addHost": "Mêvandar lê zêde bike",
   "network.address": "Navnîşan",
   "network.autoGateway": "Auto Gateway",

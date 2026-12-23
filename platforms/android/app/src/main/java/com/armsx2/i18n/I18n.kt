@@ -1071,6 +1071,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "memcard.thisGame.active" to "✓ This game",
     "memcard.useGlobal" to "Use global",
     "memcard.ownCard" to "This game plays on its own card, %s. Only a card other than mcd001.ps2 in Slot 1 takes its place.",
+    "memcard.notWritten" to "The newest saves are not in %s yet. They are written to it when the game that uses the card is closed. If the app was closed during that game, start the game again and close it.",
     "memcard.slot2" to "Slot 2",
     "memcard.slot2.active" to "✓ Slot 2",
     "memcard.status.coreStarting" to "Core settings are still starting up.",

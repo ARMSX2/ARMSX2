@@ -1027,6 +1027,7 @@
  "memcard.useDefaultSlots": "Użyj domyślnych slotów",
  "memcard.useGlobal": "Użyj globalnej",
  "memcard.ownCard": "Ta gra używa własnej karty, %s. Zastępuje ją tylko karta inna niż mcd001.ps2 w slocie 1.",
+ "memcard.notWritten": "Najnowszych zapisów nie ma jeszcze w %s. Trafiają tam po zamknięciu gry, która używa tej karty. Jeśli aplikacja została zamknięta w trakcie tej gry, uruchom grę ponownie i ją zamknij.",
  "network.addHost": "Dodaj hosta",
  "network.address": "Adres",
  "network.autoGateway": "Auto brama",

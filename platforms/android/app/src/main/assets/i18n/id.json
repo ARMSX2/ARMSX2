@@ -1027,6 +1027,7 @@
   "memcard.useDefaultSlots": "Gunakan Slot Default",
   "memcard.useGlobal": "Pakai global",
   "memcard.ownCard": "Game ini memakai kartunya sendiri, %s. Hanya kartu selain mcd001.ps2 di Slot 1 yang menggantikannya.",
+  "memcard.notWritten": "Save terbaru belum ada di %s. Save ditulis ke sana saat game yang memakai kartu itu ditutup. Jika aplikasi tertutup saat game itu berjalan, jalankan lagi game-nya lalu tutup.",
   "network.addHost": "Tambah host",
   "network.address": "Alamat",
   "network.autoGateway": "Auto Gateway",

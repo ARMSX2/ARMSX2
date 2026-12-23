@@ -1027,6 +1027,7 @@
  "memcard.useDefaultSlots": "Varsayılan Yuvaları Kullan",
  "memcard.useGlobal": "Geneli kullan",
  "memcard.ownCard": "Bu oyun kendi kartını, %s, kullanır. Onun yerini yalnızca 1. yuvadaki mcd001.ps2 dışında bir kart alır.",
+ "memcard.notWritten": "En yeni kayıtlar henüz %s içinde değil. Kartı kullanan oyun kapatıldığında yazılırlar. Uygulama o oyun sırasında kapandıysa oyunu yeniden başlatıp kapatın.",
  "network.addHost": "Host ekle",
  "network.address": "Adres",
  "network.autoGateway": "Otomatik Gateway",

@@ -241,7 +241,7 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
                 add(backupsNode(now))
                 if (!now.file.isDirectory) {
                     add(Ps2Node.Action("card.export", exportWord) {
-                        picker.saveAs(exportWord, name) { uri -> vm.export(now.file, uri) }
+                        if (vm.canCopy(now.file)) picker.saveAs(exportWord, name) { uri -> vm.export(now.file, uri) }
                     })
                 }
                 if (g == null) {
