@@ -12,6 +12,7 @@
 
 #include "StubHostTasks.h"
 
+#include "Autosave.h"
 #include "CDVD/CDVDcommon.h"
 #include "Config.h"
 #include "DEV9/DEV9.h"
@@ -66,6 +67,16 @@ namespace
 		} \
 	} while (0)
 
+	// Runs one frame, with `guest` as the EE.
+	void RunFrame(VMState state, std::function<void()> guest)
+	{
+		s_guest = std::move(guest);
+		s_exit_requested = false;
+		cpuRegs.pc = kGamePc;
+		VMManager::Internal::SetStateForTests(state);
+		VMManager::Execute();
+	}
+
 	// A VM whose EE is `guest`. Execute() runs one frame of it.
 	void RunGuest(VMState state, std::function<void()> guest)
 	{
@@ -76,7 +87,6 @@ namespace
 		};
 		cpu.ExitExecution = []() { s_exit_requested = true; };
 		Cpu = &cpu;
-		s_guest = std::move(guest);
 
 		static MemorySettingsInterface settings;
 		Host::Internal::SetBaseSettingsLayer(&settings);
@@ -87,9 +97,7 @@ namespace
 		EmuFolders::Resources = ARMSX2_SOURCE_RESOURCES;
 		CHECK_IN_CHILD(MTGS::WaitForOpen());
 
-		cpuRegs.pc = kGamePc;
-		VMManager::Internal::SetStateForTests(state);
-		VMManager::Execute();
+		RunFrame(state, std::move(guest));
 	}
 
 	[[noreturn]] void Pass()
@@ -389,6 +397,59 @@ TEST_F(VMReset, AStateWithDamagedMemoryResetsTheGame)
 			},
 			::testing::ExitedWithCode(0), "");
 	}
+}
+
+// Until the reset the machine is part one game and part another. Nothing may be saved from it, whoever asks: the
+// autosaves that are there would be replaced with a state that cannot be played.
+TEST_F(VMReset, NothingIsSavedBetweenABrokenStateAndTheReset)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			const std::string autosave = SlotPath(VMManager::SAVESTATE_SLOT_AUTOSAVE);
+			const std::string manual = SlotPath(1);
+			CHECK_IN_CHILD(Autosave::SaveNow(3) == Autosave::SaveResult::Saved);
+
+			RunFrame(VMState::Running, [&]() {
+				CHECK_IN_CHILD(!LoadStateFile(StateFile::PartShort));
+				CHECK_IN_CHILD(Autosave::SaveNow(3) == Autosave::SaveResult::NoGame);
+				CHECK_IN_CHILD(!SaveTo(manual).empty());
+			});
+			CHECK_IN_CHILD(cpuRegs.pc == kResetPc);
+			CHECK_IN_CHILD(FileSystem::FileExists(autosave.c_str()));
+			CHECK_IN_CHILD(!FileSystem::FileExists(Autosave::FileNameAt(autosave, 2).c_str()));
+			CHECK_IN_CHILD(!FileSystem::FileExists(manual.c_str()));
+
+			// The reset machine is whole, and so is one that another state was loaded into.
+			CHECK_IN_CHILD(SaveTo(manual).empty());
+			RunFrame(VMState::Running, [&]() {
+				CHECK_IN_CHILD(!LoadStateFile(StateFile::PartShort));
+				CHECK_IN_CHILD(VMManager::LoadState(manual.c_str()));
+				CHECK_IN_CHILD(SaveTo(manual).empty());
+			});
+			CHECK_IN_CHILD(Autosave::SaveNow(3) == Autosave::SaveResult::Saved);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// A stop asked for in the same frame wins over the reset, and closing the game saves too.
+TEST_F(VMReset, NothingIsSavedOnAStopAfterABrokenState)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			const std::string manual = SlotPath(1);
+			RunFrame(VMState::Running, [&]() {
+				CHECK_IN_CHILD(!LoadStateFile(StateFile::PartShort));
+				VMManager::Internal::SetStateForTests(VMState::Stopping);
+			});
+			CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
+			CHECK_IN_CHILD(!SaveTo(manual).empty());
+			CHECK_IN_CHILD(!FileSystem::FileExists(manual.c_str()));
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
 }
 
 // A state is packed and written on a thread of its own. A load asked for meanwhile gets the new state, not the one the

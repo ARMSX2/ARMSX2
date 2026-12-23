@@ -109,7 +109,8 @@ namespace Autosave
 	enum class SaveResult
 	{
 		Saved,
-		/// No game with a name to save under (BIOS menu), or no VM.
+		/// No game with a name to save under (BIOS menu), no VM, or one that waits for the reset after a save
+		/// state that failed part way.
 		NoGame,
 		/// The game wrote to the memory card in the last few seconds. Nothing was changed; try again.
 		CardBusy,

@@ -14,6 +14,7 @@
 #include "VUmicro.h"
 #include "COP0.h"
 #include "MTVU.h"
+#include "SaveState.h"
 #include "VMManager.h"
 
 #include "Hardware.h"
@@ -109,6 +110,7 @@ void cpuReset()
 	g_osdsys_str = 0;
 
 	CBreakPoints::ClearSkipFirst();
+	SaveState_OnMachineReset();
 }
 
 // Taking an exception costs an SCPH-30001 9 cycles more than the table charges

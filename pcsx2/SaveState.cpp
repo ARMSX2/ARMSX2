@@ -887,8 +887,26 @@ static const std::unique_ptr<BaseSavestateEntry> SavestateEntries[] = {
 	std::unique_ptr<BaseSavestateEntry>(new SaveStateEntry_Achievements),
 };
 
+static bool s_partly_loaded = false;
+
+bool SaveState_IsPartlyLoaded()
+{
+	return s_partly_loaded;
+}
+
+void SaveState_OnMachineReset()
+{
+	s_partly_loaded = false;
+}
+
 std::unique_ptr<ArchiveEntryList> SaveState_DownloadState(Error* error)
 {
+	if (s_partly_loaded)
+	{
+		Error::SetString(error, TRANSLATE_STR("SaveState", "The last save state did not load completely, so the game has to be reset first."));
+		return nullptr;
+	}
+
 	std::unique_ptr<ArchiveEntryList> destlist = std::make_unique<ArchiveEntryList>();
 	destlist->GetBuffer().resize(1024 * 1024 * 64);
 
@@ -1653,6 +1671,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 
 	PreLoadPrep();
 
+	s_partly_loaded = true;
 	if (!LoadInternalStructuresState(zf.get(), internal_index, savever, error))
 	{
 		// The error is optional (VMManager::LoadStateFromSlot's defaults to none).
@@ -1705,6 +1724,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 	}
 
 	PostLoadPrep();
+	s_partly_loaded = false;
 
 	if (legacy)
 	{

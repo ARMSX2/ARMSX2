@@ -7,6 +7,7 @@
 #include "GSDumpReplayer.h"
 #include "Host.h"
 #include "SIO/Sio.h"
+#include "SaveState.h"
 #include "VMManager.h"
 #include "DebugTools/PineMachine.h"
 
@@ -234,7 +235,7 @@ namespace Autosave
 
 	static SaveResult SaveRunningGame(int keep, std::string* error)
 	{
-		if (PineDebug::Dirty() || GSDumpReplayer::IsReplayingDump())
+		if (PineDebug::Dirty() || GSDumpReplayer::IsReplayingDump() || SaveState_IsPartlyLoaded())
 			return SaveResult::NoGame;
 
 		const std::string newest = VMManager::GetSaveStateFileName(
