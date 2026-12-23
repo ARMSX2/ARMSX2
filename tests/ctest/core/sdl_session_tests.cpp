@@ -41,7 +41,7 @@ TEST(SDLSession, AStopThatAsksForAStateSavesOne)
 {
 	SDLFrontend::StopRequest stop;
 	stop.Ask(true);
-	EXPECT_TRUE(stop.Take(false));
+	EXPECT_TRUE(stop.Take(false, true));
 }
 
 // "Exit Without Saving", or a game that turns the console off.
@@ -49,15 +49,15 @@ TEST(SDLSession, AStopThatAsksForNoStateSavesNoneEvenWithTheSettingOn)
 {
 	SDLFrontend::StopRequest stop;
 	stop.Ask(false);
-	EXPECT_FALSE(stop.Take(true));
+	EXPECT_FALSE(stop.Take(true, true));
 }
 
 // SIGTERM, which is how a firmware closes the emulator, and the Quit Application hotkey.
 TEST(SDLSession, QuittingTheProgramFollowsTheSetting)
 {
 	SDLFrontend::StopRequest stop;
-	EXPECT_TRUE(stop.Take(true));
-	EXPECT_FALSE(stop.Take(false));
+	EXPECT_TRUE(stop.Take(true, true));
+	EXPECT_FALSE(stop.Take(false, true));
 }
 
 TEST(SDLSession, TheFirstAnswerCountsAndLastsForOneStop)
@@ -65,12 +65,22 @@ TEST(SDLSession, TheFirstAnswerCountsAndLastsForOneStop)
 	SDLFrontend::StopRequest stop;
 	stop.Ask(true);
 	stop.Ask(false);
-	EXPECT_TRUE(stop.Take(false));
-	EXPECT_FALSE(stop.Take(false));
+	EXPECT_TRUE(stop.Take(false, true));
+	EXPECT_FALSE(stop.Take(false, true));
 
 	stop.Ask(false);
-	EXPECT_FALSE(stop.Take(true));
-	EXPECT_TRUE(stop.Take(true));
+	EXPECT_FALSE(stop.Take(true, true));
+	EXPECT_TRUE(stop.Take(true, true));
+}
+
+// Nothing offers the state of a start of the BIOS.
+TEST(SDLSession, WithoutAGameNoStateIsSaved)
+{
+	SDLFrontend::StopRequest stop;
+	EXPECT_FALSE(stop.Take(true, false));
+	stop.Ask(true);
+	EXPECT_FALSE(stop.Take(true, false));
+	EXPECT_FALSE(stop.Take(false, true)) << "the answer was for the stop before";
 }
 
 TEST(SDLSession, TheEndOfTheProgramWaitsForTheMemoryCard)

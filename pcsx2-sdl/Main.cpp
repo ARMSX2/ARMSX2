@@ -70,6 +70,7 @@
 #include "pcsx2/PrecompiledHeader.h"
 
 #include "pcsx2/Achievements.h"
+#include "pcsx2/Arcade/ArcadeInput.h"
 #include "pcsx2/CDVD/CDVDcommon.h"
 #include "pcsx2/Catalog/DriverPacks.h"
 #include "pcsx2/GS.h"
@@ -1138,7 +1139,8 @@ void Pcsx2SDL::ShutdownVM()
 		MTGS::SetRunIdle(false);
 
 	s_hotkey_stop.reset();
-	VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown));
+	const bool has_game = VMManager::GetDiscCRC() != 0 || ArcadeInput::IsActive(); // an arcade game has no CRC
+	VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown, has_game));
 
 	if (program_ends)
 		MTGS::WaitForClose();

@@ -48,8 +48,9 @@ namespace SDLFrontend
 		void Ask(bool save_state);
 
 		/// CPU thread, as it shuts the VM down. `by_default` is EmuCore/SaveStateOnShutdown: it decides a stop that nobody
-		/// answered for, which is one that ends the whole program (a signal or the Quit Application hotkey).
-		bool Take(bool by_default);
+		/// answered for, which is one that ends the whole program (a signal or the Quit Application hotkey). `has_game`: a
+		/// game runs, which a later start can resume. The BIOS alone leaves no state.
+		bool Take(bool by_default, bool has_game);
 
 	private:
 		enum class Answer

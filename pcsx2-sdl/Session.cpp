@@ -40,10 +40,10 @@ void SDLFrontend::StopRequest::Ask(bool save_state)
 	m_answer.compare_exchange_strong(expected, save_state ? Answer::Save : Answer::DontSave);
 }
 
-bool SDLFrontend::StopRequest::Take(bool by_default)
+bool SDLFrontend::StopRequest::Take(bool by_default, bool has_game)
 {
 	const Answer answer = m_answer.exchange(Answer::None);
-	return (answer == Answer::None) ? by_default : (answer == Answer::Save);
+	return has_game && ((answer == Answer::None) ? by_default : (answer == Answer::Save));
 }
 
 bool SDLFrontend::CardWait::MustWait(bool card_busy, bool running, Clock::time_point now)
