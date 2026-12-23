@@ -15,14 +15,13 @@
 // clear may run VU1 on the strength of the stale bit. The zero bytes decode as
 // UDF: SIGILL at the start of the microVU1 code region (field reports, 2026-11).
 //
-// The first two tests run that sequence in a child process: session one leaves
+// The tests run that sequence in a child process: session one leaves
 // VU1 busy, the test environment is shut down the way CPUThreadShutdown does it
 // (recompilers, then SysMemory::Release), and session two is brought up the way
 // CPUThreadInitialize and VMManager::Initialize do it, calling the production
 // VMManager::Internal::ClearCPUExecutionCaches before SysMemory::Reset. A
 // signal guard turns a fault into a test failure and reports where in the
-// microVU1 region it landed. The third test is a VU1 that really is mid-run
-// when MTVU is switched on: vif1MtvuChanged finishes its program.
+// microVU1 region it landed.
 //
 // The child is this binary run again (a threadsafe death test), not a forked
 // copy of the process. CpuMicroVU1.Shutdown joins the VU1 thread, and a forked
@@ -32,7 +31,6 @@
 #include "harness/VuTestHarness.h"
 
 #include "Config.h"
-#include "MTVU.h"
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
@@ -40,15 +38,14 @@
 #include "VU.h"
 #include "VUmicro.h"
 
-#include <cstring>
-#include <gtest/gtest.h>
-
 #if defined(__linux__)
+
 #include <csetjmp>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#endif
+#include <cstring>
+#include <gtest/gtest.h>
 
 namespace mvu_test_hooks
 {
@@ -116,7 +113,6 @@ public:
 	~RecordingOffScope() { mVUPersist::SetRecordingEnabled(m_prev); }
 };
 
-#if defined(__linux__)
 // Turns SIGILL / SIGSEGV / SIGBUS raised inside Run() into a return value, so
 // the unfixed code fails the test instead of killing the test binary. The
 // previous handlers (the fastmem fault handler among them) are put back.
@@ -255,11 +251,8 @@ int SecondBoot(bool mtvu_session_one, bool parked_resume)
 	return (busy_cleared && program_ran) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-#endif // __linux__
-
 } // namespace
 
-#if defined(__linux__)
 // Session one on MTVU, VU1 marked busy (the MTVU busy window, Instant VU1 off),
 // no resume parked: a dispatch enters at startFunct, the region's first byte.
 // Unfixed, this faults at +0x0, the field reports' first address.
@@ -288,55 +281,6 @@ TEST(MvuSecondBoot, StaleParkedVu1ResumeDoesNotCallIntoReleasedCode)
 		::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
-#endif // __linux__
-
-// A VU1 program mid-run without MTVU, then MTVU switched on. A settings change
-// calls vif1MtvuChanged before it clears the code caches, and that runs the
-// program to its end.
-TEST(MvuSecondBoot, MtvuSwitchedOnMidProgramStillFinishesVu1)
-{
-	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
-	RecordingOffScope recording_off;
-	BaseVUmicroCPU* const prev_vu1 = CpuVU1;
-	CpuVU1 = &CpuMicroVU1;
-
-	EmuConfig.Speedhacks.vuThread = false;
-	CpuMicroVU1.Reset();
-	VuTestHarness h(1);
-	LoadLoopProgram(h);
-	SeedVu1Dispatch(0);
-	CpuMicroVU1.Execute(1);
-	ASSERT_TRUE(Vu1Busy()) << "precondition: the starved dispatch must break mid-program";
-	ASSERT_NE(vuRegs[1].VI[vi::vi5].UL & 0xFFFFu, 4u) << "precondition: the loop has not finished";
-
-	EmuConfig.Speedhacks.vuThread = true;
-	vif1MtvuChanged(/*was_mtvu=*/false);
-	EXPECT_FALSE(Vu1Busy());
-	EXPECT_EQ(vuRegs[1].VI[vi::vi5].UL & 0xFFFFu, 4u) << "the switch did not finish the running VU1 program";
-	EXPECT_EQ(vuRegs[1].VI[vi::vi2].UL & 0xFFFFu, 0x55u);
-
-	// With VU1 idle there is nothing to finish: the program must not run again.
-	vuRegs[1].VI[REG_TPC].UL = 0;
-	vuRegs[1].VI[vi::vi2].UL = 0;
-	vif1MtvuChanged(/*was_mtvu=*/false);
-	EXPECT_EQ(vuRegs[1].VI[vi::vi2].UL & 0xFFFFu, 0u) << "the switch ran an idle VU1";
-
-	// A program that never ends is stopped: with MTVU on nothing else clears busy, and VIF1 would wait for good.
-	EmuConfig.Speedhacks.vuThread = false;
-	h.LoadProgram({LowerOnly(VIBEQ_L(vi::vi0, vi::vi0, -1)), NopPair(), EBitNopPair()});
-	CpuMicroVU1.Reset();
-	SeedVu1Dispatch(0);
-	CpuMicroVU1.Execute(1);
-	EXPECT_TRUE(Vu1Busy()) << "precondition: the loop must still run";
-	EmuConfig.Speedhacks.vuThread = true;
-	vif1MtvuChanged(/*was_mtvu=*/false);
-	EXPECT_FALSE(Vu1Busy()) << "the switch left VU1 busy";
-
-	vu1Thread.WaitVU();
-	EmuConfig.Speedhacks.vuThread = false;
-	CpuMicroVU0.Reset();
-	CpuMicroVU1.Reset();
-	CpuVU1 = prev_vu1;
-}
-
 } // namespace recompiler_tests
+
+#endif // __linux__

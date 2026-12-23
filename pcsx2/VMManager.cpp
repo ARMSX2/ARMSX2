@@ -4975,6 +4975,22 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 	}
 
 	Console.WriteLn("Updating CPU configuration...");
+
+	// The VU1 thread only starts programs, so when it is switched on the EE thread runs the one VU1 is in to its end. That
+	// is done with the old settings, which VU1's code and the cache file that new code goes to are for, and before
+	// ClearCPUExecutionCaches(), which drops both and VU1's place in the program.
+	const bool was_mtvu = old_config.Cpu.Recompiler.EnableVU1 && old_config.Speedhacks.vuThread;
+	if (!was_mtvu && THREAD_VU1)
+	{
+		const auto cpu = std::exchange(EmuConfig.Cpu, old_config.Cpu);
+		const auto speedhacks = std::exchange(EmuConfig.Speedhacks, old_config.Speedhacks);
+		const auto gamefixes = std::exchange(EmuConfig.Gamefixes, old_config.Gamefixes);
+		vu1Finish(false);
+		EmuConfig.Cpu = cpu;
+		EmuConfig.Speedhacks = speedhacks;
+		EmuConfig.Gamefixes = gamefixes;
+	}
+
 	FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
 
 	// Before the code cache is thrown away below, so no emitted code and the
@@ -4984,7 +5000,8 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 	// The IOP thread mode may have changed with the rest.
 	IopThread::OnCpuConfigChanged();
 
-	vif1MtvuChanged(old_config.Cpu.Recompiler.EnableVU1 && old_config.Speedhacks.vuThread);
+	// Before ClearCPUExecutionCaches() too: the VU1 thread may still be in the code that goes there.
+	vif1MtvuChanged(was_mtvu);
 
 	// The VU program cache toggle (EnableVUProgramCache, and EnableVUAot, which
 	// turns the cache on) is picked up by the mVUreset that ClearCPUExecutionCaches

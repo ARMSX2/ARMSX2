@@ -93,6 +93,8 @@ static void PostLoadPrep()
 	// The state brought its own EE cycle counter and IOP slice books.
 	IopThread::ResyncClocks();
 
+	vu1StateLoaded(); // starts VU1, so all that VU1 has must be loaded
+
 	if (VMManager::Internal::HasBootedELF())
 		R5900SymbolImporter.OnElfLoadedInMemory();
 }

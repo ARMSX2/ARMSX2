@@ -180,6 +180,11 @@ extern void vu0Finish();
 extern void vu1Finish(bool add_cycles);
 extern void vu1ResetRegs();
 extern void vu1ExecMicro(u32 addr);
+// The program that the VU1 thread ran last is over for the EE too. For when the thread is off and VPU_STAT is from a
+// time when it was on.
+extern void vu1EndThreadProgram();
+// VPU_STAT came from a save state, which may have been saved with the VU1 thread on or off.
+extern void vu1StateLoaded();
 /// VU1 microprograms started since the VM began, with the VU1 thread or without: the game's own VU1 load, which the
 /// thread placement sampler reads once a window. Written by the EE thread only.
 extern u64 g_vu1_programs;

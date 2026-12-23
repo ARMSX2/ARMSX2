@@ -6,12 +6,13 @@
 // time VMManager::Execute() returns.
 //
 // And what a change of settings, patches or folders does to a game: the shape of a video, the patch's deinterlacing and
-// the pack's textures.
+// the pack's textures. The last part is what it does to a VU1 program that runs, and what a save state does to one.
 //
 // The "guest" is a function that VMManager::Execute() runs as the EE. The reset is the real one, of the whole machine,
 // with the null renderer. Each test runs in a child process, because the reset clears what the other tests set up.
 
 #include "harness/RecompilerTestEnvironment.h"
+#include "harness/VuEncode.h"
 
 #include "StubHostTasks.h"
 
@@ -22,16 +23,23 @@
 #include "DEV9/DEV9.h"
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
+#include "Gif_Unit.h"
 #include "Host.h"
 #include "IPU/IPU.h"
 #include "Input/InputManager.h"
 #include "MTGS.h"
+#include "MTVU.h"
 #include "Memory.h"
 #include "R5900.h"
 #include "SIO/Pad/Pad.h"
 #include "SaveState.h"
 #include "USB/USB.h"
 #include "VMManager.h"
+#include "VUmicro.h"
+#include "Vif.h"
+#include "Vif_Dma.h"
+#include "arm64/microVU_Persist-arm64.h"
+#include "arm64/vuaot/VuAotLive.h"
 #include "ps2/BiosTools.h"
 
 #include "common/Error.h"
@@ -797,5 +805,363 @@ TEST_F(VMSettings, AnotherTextureFolderDropsTheTexturesOfTheOldOne)
 			PassAndDeleteData();
 		},
 		::testing::ExitedWithCode(0), "");
+}
+
+// ---- a VU1 program that runs ----
+
+namespace
+{
+	// VU1 programs, by their address in instruction pairs. kCount loops for some thousand cycles and jumps to kTail by
+	// a register, so that kTail is compiled when VU1 gets there. kTail counts its runs in vi2, reads TOP into vi6, sends
+	// a packet to the GS and ends. What follows its end counts in vi3, which must stay 0. Its product in vf3 is too large
+	// for a host float and depends on the clamp mode. kNext counts in vi7.
+	constexpr u32 kCount = 0, kTail = 64, kNext = 80, kEndless = 96;
+	constexpr u32 kPacketQw = 0x3F0;
+	constexpr u32 kTop = 0x155;
+	constexpr u32 kMaxFloat = 0x7F7FFFFF;
+
+	constexpr u32 kBusy = 0x100; // VPU_STAT: VU1 runs
+
+	constexpr u32 VifBase(u32 v) { return 0x03000000u | v; }
+	constexpr u32 VifMscal(u32 pc) { return 0x14000000u | pc; }
+	constexpr u32 VifMark(u32 v) { return 0x07000000u | v; }
+	constexpr u32 kVifOffset0 = 0x02000000u;
+
+	// What runs VU1's programs.
+	enum class Vu1
+	{
+		MicroVu,
+		AheadOfTime,
+	};
+
+	u32 Vi(u32 reg)
+	{
+		vu1Thread.WaitVU();
+		return VU1.VI[reg].UL & 0xFFFF;
+	}
+	bool Vu1Busy() { return (VU0.VI[REG_VPU_STAT].UL & kBusy) != 0; }
+
+	// The EE stores a quadword to VIF1's FIFO.
+	void StoreToVif1(u32 x, u32 y, u32 z, u32 w)
+	{
+		alignas(16) mem128_t v;
+		v._u32[0] = x;
+		v._u32[1] = y;
+		v._u32[2] = z;
+		v._u32[3] = w;
+		memWrite128(VIF1_FIFO, v);
+	}
+	void StartVu1(u32 pc) { StoreToVif1(VifBase(kTop), kVifOffset0, VifMscal(pc), 0); }
+
+	// The EE's clock and event tests for `cycles`, or until `done`. The IOP and the counters stand still.
+	bool RunEe(u32 cycles, const std::function<bool()>& done = nullptr)
+	{
+		EEoCycle = cpuRegs.cycle;
+		EEsCycle = -1000000;
+		nextStartCounter = cpuRegs.cycle;
+		nextDeltaCounter = 0x7FFFFFFF;
+		cpuRegs.nextEventCycle = cpuRegs.cycle;
+		for (u32 i = 0; i < cycles; i++)
+		{
+			if (done && done())
+				return true;
+			cpuRegs.cycle++;
+			if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0)
+				_cpuEventTest_Shared();
+		}
+		return false;
+	}
+	bool RunVu1ToItsEnd()
+	{
+		return RunEe(20000, []() { return !Vu1Busy(); });
+	}
+
+	void ApplySettings()
+	{
+		VMManager::ApplySettings();
+		EmuConfig.Gamefixes.InstantDMAHack = false; // on until a game has started, and then no event keeps to its time
+	}
+	void SetVu1Thread(bool on)
+	{
+		Settings().SetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(on ? ThreadSetting::On : ThreadSetting::Off));
+		ApplySettings();
+		CHECK_IN_CHILD(EmuConfig.Speedhacks.vuThread == on);
+	}
+
+	void SetEeRounding(FPRoundMode mode) { Settings().SetIntValue("EmuCore/CPU", "FPU.Roundmode", static_cast<int>(mode)); }
+	void SetVu1Clamp(bool on) { Settings().SetBoolValue("EmuCore/CPU/Recompiler", "vu1Overflow", on); }
+
+	// A paused game with the programs above in VU1 and Instant VU1 off. With `cache` VU1's code is kept in files.
+	void PauseGameWithVu1(Vu1 compiler, bool thread, bool cache = false)
+	{
+		using namespace vu;
+		alarm(20); // a VIF1 that waits for ever can keep one event test busy
+		PauseGameWithSettings();
+		mVUPersist::SetTestManualRecording(!cache);
+		Pad::LoadConfig(MemorySettingsInterface()); // a save state has the pads
+		CpuVU1 = &CpuMicroVU1;
+		const bool aot = compiler == Vu1::AheadOfTime;
+		vuaot::live::SetSynchronous(aot);
+		vuaot::live::SetTierUpRuns(aot ? 2 : vuaot::live::kTierUpRuns);
+		Settings().SetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", static_cast<int>(ThreadSetting::Off));
+		Settings().SetBoolValue("EmuCore/Speedhacks", "vu1Instant", false);
+		Settings().SetBoolValue("EmuCore/CPU/Recompiler", "EnableVUAot", aot);
+		Settings().SetBoolValue("EmuCore/CPU/Recompiler", "EnableVUProgramCache", cache);
+		SetVu1Thread(thread);
+
+		const auto lower = [](u32 op) { return VuOp{op, VNOP_U()}; };
+		std::vector<VuOp> p(VU1_PROGSIZE / 8, NopPair());
+		p[kCount + 0] = lower(VIADDIU_L(vi::vi1, vi::vi0, 1000));
+		p[kCount + 1] = lower(VIADDIU_L(vi::vi5, vi::vi0, kTail));
+		p[kCount + 5] = lower(VISUBIU_L(vi::vi1, vi::vi1, 1));
+		p[kCount + 6] = lower(VIBNE_L(vi::vi1, vi::vi0, -2)); // back to kCount + 5
+		p[kCount + 8] = lower(VJR_L(vi::vi5));
+		p[kTail + 0] = VuOp{VIADDIU_L(vi::vi2, vi::vi2, 1), VMUL_U(mask::xyzw, vf::vf3, vf::vf1, vf::vf2)};
+		p[kTail + 1] = lower(VXTOP_L(vi::vi6));
+		p[kTail + 2] = lower(VIADDIU_L(vi::vi4, vi::vi0, kPacketQw));
+		p[kTail + 3] = lower(VXGKICK_L(vi::vi4));
+		p[kTail + 5] = EBitNopPair();
+		p[kTail + 7] = lower(VIADDIU_L(vi::vi3, vi::vi3, 1));
+		p[kTail + 8] = EBitNopPair();
+		p[kNext + 0] = lower(VIADDIU_L(vi::vi7, vi::vi7, 1));
+		p[kNext + 1] = EBitNopPair();
+		p[kEndless + 0] = lower(VIBEQ_L(vi::vi0, vi::vi0, -1));
+		for (u32 i = 0; i < p.size(); i++)
+		{
+			std::memcpy(VU1.Micro + i * 8, &p[i].lower, 4);
+			std::memcpy(VU1.Micro + i * 8 + 4, &p[i].upper, 4);
+		}
+		const u32 packet[8] = {1u | (1u << 15), 1u << 28, 0xE, 0, 0x80808080u, 0, 0x01, 0}; // one A+D write of RGBAQ
+		std::memcpy(VU1.Mem + kPacketQw * 16, packet, sizeof(packet));
+		std::memset(VU1.VI, 0, sizeof(VU1.VI));
+		VU1.VF[1].UL[0] = VU1.VF[1].UL[1] = VU1.VF[1].UL[2] = VU1.VF[1].UL[3] = 0x7F800000;
+		VU1.VF[2].UL[0] = VU1.VF[2].UL[1] = VU1.VF[2].UL[2] = VU1.VF[2].UL[3] = 0x3F800000;
+		VU0.VI[REG_VPU_STAT].UL = 0;
+		VU0.VI[REG_FBRST].UL = 0;
+		cpuRegs.interrupt = 0;
+		cpuRegs.cycle = 100000000; // well past the length of a program, as in a game
+		dmacRegs.ctrl.DMAE = true;
+		CpuVU1->Reset();
+	}
+
+	// VU1 has run kCount three times, which with the ahead-of-time compiler is long enough for its code, and is in the
+	// fourth run.
+	void StartTheFourthRun()
+	{
+		const u64 tier_ups = vuaot::live::GetStats().tierUps;
+		for (u32 run = 1; run <= 3; run++)
+		{
+			StartVu1(kCount);
+			CHECK_IN_CHILD(Vu1Busy());
+			CHECK_IN_CHILD(RunVu1ToItsEnd());
+			CHECK_IN_CHILD(Vi(2) == run);
+		}
+		CHECK_IN_CHILD((vuaot::live::GetStats().tierUps > tier_ups) == EmuConfig.Cpu.Recompiler.EnableVUAot);
+		VU1.VI[6].UL = 0;
+		StartVu1(kCount);
+		RunEe(100);
+		CHECK_IN_CHILD(Vu1Busy());
+		CHECK_IN_CHILD(Vi(2) == (EmuConfig.Speedhacks.vuThread ? 4 : 3));
+	}
+
+	constexpr Vu1 kEveryVu1[] = {Vu1::MicroVu, Vu1::AheadOfTime};
+} // namespace
+
+// The VU1 thread is switched on while VU1 is in a program that was started without it. The program is over at once, as
+// it would have been without the switch: it reads its own TOP and its packet goes to the GS before anything else.
+TEST_F(VMSettings, SwitchingTheVu1ThreadOnFinishesTheProgram)
+{
+	for (const Vu1 compiler : kEveryVu1)
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithVu1(compiler, false);
+				SetEeRounding(FPRoundMode::Nearest);
+				ApplySettings();
+				StartTheFourthRun();
+				SetEeRounding(FPRoundMode::ChopZero);
+				std::vector<gif_test_hooks::GsPacket> packets;
+				MTGS::WaitGS(false);
+				gif_test_hooks::g_gs_packet_sink = &packets;
+				SetVu1Thread(true);
+				gif_test_hooks::g_gs_packet_sink = nullptr;
+				CHECK_IN_CHILD(FPControlRegister::GetCurrent().GetRoundMode() == FPRoundMode::ChopZero);
+				CHECK_IN_CHILD(!Vu1Busy());
+				CHECK_IN_CHILD(Vi(2) == 4);
+				CHECK_IN_CHILD(Vi(3) == 0);
+				CHECK_IN_CHILD(Vi(6) == kTop);
+				CHECK_IN_CHILD(packets.size() == 1);
+
+				const u32 ends = vu1Thread.m_ato_ends.load();
+				StartVu1(kCount);
+				CHECK_IN_CHILD(RunVu1ToItsEnd());
+				CHECK_IN_CHILD(Vi(2) == 5);
+				CHECK_IN_CHILD(Vi(3) == 0);
+				CHECK_IN_CHILD(vu1Thread.m_ato_ends.load() == ends + 1); // its code is made for the thread now
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// With VU1 idle the switch runs nothing, and a program without an end does not keep VU1 busy: with the thread on
+// nothing would end that, and VIF1 would wait for good.
+TEST_F(VMSettings, SwitchingTheVu1ThreadOnWithVu1IdleOrInAnEndlessProgram)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithVu1(Vu1::MicroVu, false);
+			VU1.VI[REG_TPC].UL = kNext;
+			SetVu1Thread(true);
+			CHECK_IN_CHILD(Vi(7) == 0);
+
+			SetVu1Thread(false);
+			StartVu1(kEndless);
+			RunEe(100);
+			CHECK_IN_CHILD(Vu1Busy());
+			SetVu1Thread(true);
+			CHECK_IN_CHILD(!Vu1Busy());
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The code of a program that is finished at the switch goes to the cache of the settings it was started with. Code made
+// for the VU1 thread does not tell the EE that a program has ended, and the clamp mode changes with the thread here.
+TEST_F(VMSettings, SwitchingTheVu1ThreadOnKeepsTheCodeCachesApart)
+{
+	for (const Vu1 compiler : kEveryVu1)
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithVu1(compiler, false, true);
+				CHECK_IN_CHILD(mVUPersist::IsRecordingEnabled());
+				StartVu1(kCount);
+				RunEe(100);
+				CHECK_IN_CHILD(Vu1Busy());
+				SetVu1Clamp(false);
+				SetVu1Thread(true);
+				CHECK_IN_CHILD(Vi(2) == 1);
+				SetVu1Clamp(true);
+				SetVu1Thread(false);
+				for (u32 run = 2; run <= 6; run++)
+				{
+					StartVu1(kCount);
+					CHECK_IN_CHILD(RunVu1ToItsEnd());
+					CHECK_IN_CHILD(Vi(3) == 0);
+					CHECK_IN_CHILD(Vi(2) == run);
+					CHECK_IN_CHILD(VU1.VF[3].UL[0] == kMaxFloat);
+				}
+
+				SetVu1Clamp(false);
+				ApplySettings();
+				StartVu1(kCount);
+				CHECK_IN_CHILD(RunVu1ToItsEnd());
+				CHECK_IN_CHILD(VU1.VF[3].UL[0] != kMaxFloat); // or the clamp mode shows nothing
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// The VU1 thread runs a program to its end, and with Instant VU1 off VU1 stays busy for the EE for as long as the last
+// ones took. Switched off in that time the thread leaves nothing to run: VU1 is idle, whatever runs its programs now,
+// and the end of the busy time does not cut the next program short.
+TEST_F(VMSettings, SwitchingTheVu1ThreadOffEndsTheBusyTime)
+{
+	for (const Vu1 compiler : kEveryVu1)
+	{
+		for (const bool to_interpreter : {false, true})
+		{
+			EXPECT_EXIT(
+				{
+					PauseGameWithVu1(compiler, true);
+					StartTheFourthRun();
+					Settings().SetBoolValue("EmuCore/CPU/Recompiler", "EnableVU1", !to_interpreter);
+					SetVu1Thread(false);
+					if (to_interpreter)
+						CpuVU1 = &CpuIntVU1; // as VMManager::Execute() does next
+					RunEe(50);
+					CHECK_IN_CHILD(Vi(3) == 0);
+					CHECK_IN_CHILD(!Vu1Busy());
+					CHECK_IN_CHILD(Vi(2) == 4);
+
+					StartVu1(kCount);
+					CHECK_IN_CHILD(RunVu1ToItsEnd());
+					CHECK_IN_CHILD(Vi(2) == 5);
+					RunEe(20000);
+					CHECK_IN_CHILD(Vi(3) == 0);
+					PassAndDeleteData();
+				},
+				::testing::ExitedWithCode(0), "");
+		}
+	}
+}
+
+// Another CPU setting changes and the VU1 thread stays as it is. The program goes on, and VU1 is busy until its end.
+TEST_F(VMSettings, AnotherCpuSettingLeavesTheVu1ProgramAlone)
+{
+	for (const Vu1 compiler : kEveryVu1)
+	{
+		for (const bool thread : {false, true})
+		{
+			EXPECT_EXIT(
+				{
+					PauseGameWithVu1(compiler, thread);
+					StartTheFourthRun();
+					Settings().SetBoolValue("EmuCore/Speedhacks", "WaitLoop", !EmuConfig.Speedhacks.WaitLoop);
+					ApplySettings();
+					CHECK_IN_CHILD(Vu1Busy());
+					CHECK_IN_CHILD(Vi(2) == (thread ? 4 : 3));
+					CHECK_IN_CHILD(((cpuRegs.interrupt >> VU_MTVU_BUSY) & 1) == thread);
+					CHECK_IN_CHILD(RunVu1ToItsEnd());
+					CHECK_IN_CHILD(Vi(2) == 4);
+					CHECK_IN_CHILD(Vi(6) == kTop);
+					RunEe(20000);
+					CHECK_IN_CHILD(Vi(3) == 0);
+					PassAndDeleteData();
+				},
+				::testing::ExitedWithCode(0), "");
+		}
+	}
+}
+
+// A state saved while VU1 is busy and VIF1 waits for it, loaded with the VU1 thread as it was then or the other way.
+// The program is run to its end once, and VIF1 goes on with what waits.
+TEST_F(VMSettings, AStateSavedInAVu1ProgramLoadsWithTheVu1ThreadOnOrOff)
+{
+	for (const Vu1 compiler : kEveryVu1)
+	{
+		for (const bool saved_with_thread : {false, true})
+		{
+			for (const bool loaded_with_thread : {false, true})
+			{
+				EXPECT_EXIT(
+					{
+						PauseGameWithVu1(compiler, saved_with_thread);
+						StartTheFourthRun();
+						StoreToVif1(VifMark(1), VifMscal(kNext), VifMark(2), 0);
+						CHECK_IN_CHILD(vif1Regs.mark == 1);
+						const std::string path = EmuFolders::DataRoot + "/state.p2s";
+						CHECK_IN_CHILD(SaveTo(path).empty());
+
+						CHECK_IN_CHILD(RunEe(20000, []() { return vif1Regs.mark == 2 && !Vu1Busy(); }));
+						SetVu1Thread(loaded_with_thread);
+						CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
+						CHECK_IN_CHILD(vif1Regs.mark == 1);
+						CHECK_IN_CHILD(RunEe(20000, []() { return vif1Regs.mark == 2 && !Vu1Busy(); }));
+						CHECK_IN_CHILD(Vi(2) == 4);
+						CHECK_IN_CHILD(Vi(3) == 0);
+						CHECK_IN_CHILD(Vi(6) == kTop);
+						CHECK_IN_CHILD(Vi(7) == 1);
+						RunEe(20000);
+						CHECK_IN_CHILD(Vi(3) == 0);
+						CHECK_IN_CHILD(Vi(7) == 1);
+						PassAndDeleteData();
+					},
+					::testing::ExitedWithCode(0), "");
+			}
+		}
+	}
 }
 #endif

@@ -108,6 +108,26 @@ void vu1ExecMicro(u32 addr)
 		CpuVU1->Execute(vu1RunCycles);
 }
 
+// VU1 has run its program to the end, and is busy until the event VU_MTVU_BUSY only for the EE (Instant VU1 off). Without
+// the thread, busy means that the program has more to run, and nothing takes in the thread's ends.
+void vu1EndThreadProgram()
+{
+	vu1Thread.ReadVU1Ends();
+	if (cpuRegs.interrupt & (1 << VU_MTVU_BUSY))
+	{
+		cpuClearInt(VU_MTVU_BUSY);
+		VU0.VI[REG_VPU_STAT].UL &= ~0x0100;
+	}
+}
+
+void vu1StateLoaded()
+{
+	if (!THREAD_VU1)
+		vu1EndThreadProgram();
+	else if ((VU0.VI[REG_VPU_STAT].UL & 0x0100) && !(cpuRegs.interrupt & (1 << VU_MTVU_BUSY)))
+		vu1ExecMicro(-1); // saved without the thread, inside a program: the thread goes on with it
+}
+
 void MTVUInterrupt()
 {
 	VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
