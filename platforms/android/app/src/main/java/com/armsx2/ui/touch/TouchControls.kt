@@ -935,7 +935,7 @@ object TouchControls {
         // Merge in portable profiles from <DataRoot>/inputprofiles/ that aren't
         // already in prefs — lets profiles survive a data-folder move (the user's
         // pain point) and be shared/hand-dropped. Prefs stays the live source.
-        importFolderProfilesInto(list)
+        profilesDir()?.let { importFolderProfilesInto(it, list) }
         if (list.isEmpty()) {
             list.add(TouchProfile("Default", TouchLayout.default()))
         }
@@ -1087,7 +1087,7 @@ object TouchControls {
                 .putInt(KEY_TOUCH_PLAYER, touchPlayer.intValue)
                 .putBoolean(KEY_PAUSE_TAP_REVEAL, pauseTapToReveal.value)
         }
-        syncFolder()
+        profilesDir()?.let(::syncFolder)
     }
 
     /** Set the on-screen controls visibility mode (see [visibilityMode]). */
@@ -1406,10 +1406,9 @@ object TouchControls {
     private fun fileNameFor(name: String): String =
         name.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + PROFILE_FILE_SUFFIX
 
-    /** Mirror the in-memory profiles to the portable folder: write each one and
+    /** Mirror the in-memory profiles to the portable folder [dir]: write each one and
      *  delete orphaned files (covers delete/rename). Best-effort. */
-    private fun syncFolder() {
-        val dir = profilesDir() ?: return
+    internal fun syncFolder(dir: File) {
         runCatching {
             val want = HashMap<String, TouchProfile>()
             for (p in profiles) want[fileNameFor(p.name)] = p
@@ -1420,9 +1419,8 @@ object TouchControls {
         }
     }
 
-    /** Add portable folder profiles not already present (by name) into [list]. */
-    private fun importFolderProfilesInto(list: MutableList<TouchProfile>) {
-        val dir = profilesDir() ?: return
+    /** Add the profiles in the portable folder [dir] not already present (by name) into [list]. */
+    internal fun importFolderProfilesInto(dir: File, list: MutableList<TouchProfile>) {
         runCatching {
             val have = list.map { it.name }.toHashSet()
             dir.listFiles { f -> f.name.endsWith(PROFILE_FILE_SUFFIX) }
