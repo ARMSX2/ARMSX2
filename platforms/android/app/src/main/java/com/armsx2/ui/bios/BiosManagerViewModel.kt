@@ -161,17 +161,15 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
         refresh()
     }
 
-    fun delete(item: InstalledBios) {
-        if (item.selected) {
+    /** What deleting [item] takes with it, for the question that is asked first. */
+    fun deletion(item: InstalledBios): BiosDeletion = BiosImporter.deletion(item.file, state.value.items.map { it.file })
+
+    fun delete(deletion: BiosDeletion) {
+        if (deletion.bios.absolutePath == MainActivityRuntime.bios.value) {
             state.value = state.value.copy(error = "Select another BIOS before deleting the active one.")
             return
         }
-        val deleted = runCatching { item.file.delete() }.getOrDefault(false)
-        if (!deleted) {
-            state.value = state.value.copy(error = "Unable to delete ${item.file.name}.")
-            return
-        }
-        refresh()
+        refresh(message = deletion.run()?.let { "Unable to delete ${it.name}." })
     }
 
     fun dismissError() {

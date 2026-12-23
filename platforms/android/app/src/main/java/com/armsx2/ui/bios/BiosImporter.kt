@@ -58,6 +58,18 @@ class BiosDocument(private val context: Context, private val uri: Uri, name: Str
     }
 }
 
+/** What deleting a BIOS takes: [files], the BIOS first. The question names each one, and nothing else is deleted. */
+class BiosDeletion(private val files: List<File>) {
+    val bios: File get() = files.first()
+    val question: String get() = bios.name
+
+    /** Deletes the files in order. The first one that would not go, with the rest left alone, or null. */
+    fun run(): File? {
+        for (file in files) if (!file.delete()) return file
+        return null
+    }
+}
+
 /**
  * Copies BIOS files, and the files that go with them, into the BIOS folder, for the setup wizard and
  * the BIOS screen. A file already there stays as it is: the same BIOS is not copied twice, another one
@@ -114,6 +126,9 @@ object BiosImporter {
         val ps1 = found.isEmpty() && others.any { runCatching { it.isPs1() }.getOrDefault(false) }
         return Folder(found.map { it.second } + beside, ps1)
     }
+
+    /** What deleting [bios] takes with it. [installed] are the BIOS files of the folder. */
+    fun deletion(bios: File, installed: List<File>): BiosDeletion = BiosDeletion(listOf(bios))
 
     /** The BIOS [source] in the BIOS folder, copied there unless it already is, or null when it is no PS2 BIOS. */
     private fun importBios(directory: File, source: BiosSource): Imported? {

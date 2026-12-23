@@ -65,7 +65,8 @@ internal fun ps2BiosOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
                 if (s.perGameBios != null) add(Ps2Option(useGlobal) { vm.clearGameBios() })
             }
             if (!item.selected) add(Ps2Option(deleteWord) {
-                controller.ask("$deleteWord\n${item.file.name}", yes = deleteWord) { vm.delete(item) }
+                val deletion = vm.deletion(item)
+                controller.ask("$deleteWord\n${deletion.question}", yes = deleteWord) { vm.delete(deletion) }
             })
         }
         return Ps2Node.Action("bios:${item.file.name}", item.file.name, sub = value, options = options) {

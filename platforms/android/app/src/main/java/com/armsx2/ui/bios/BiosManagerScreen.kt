@@ -54,7 +54,7 @@ import com.armsx2.ui.theme.Success
 @Composable
 fun BiosManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: BiosManagerViewModel = viewModel()) {
     val state = viewModel.state.value
-    var deleteTarget by remember { mutableStateOf<InstalledBios?>(null) }
+    var deleteTarget by remember { mutableStateOf<BiosDeletion?>(null) }
     var actionsMenuExpanded by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.import(it) }
@@ -138,7 +138,7 @@ fun BiosManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Bio
                         onSelect = { viewModel.select(item.file) },
                         onAssignGame = { viewModel.assignToGame(item) },
                         onClearGame = { viewModel.clearGameBios() },
-                        onDelete = { deleteTarget = item },
+                        onDelete = { deleteTarget = viewModel.deletion(item) },
                     )
                 }
             }
@@ -146,14 +146,14 @@ fun BiosManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Bio
         }
     }
 
-    deleteTarget?.let { item ->
+    deleteTarget?.let { deletion ->
         com.armsx2.ui.common.ConfirmOverlay(
             title = str("action.delete"),
-            message = item.file.name,
+            message = deletion.question,
             confirmLabel = str("action.delete"),
             destructive = true,
             idPrefix = "bios-delete",
-            onConfirm = { viewModel.delete(item); deleteTarget = null },
+            onConfirm = { viewModel.delete(deletion); deleteTarget = null },
             onDismiss = { deleteTarget = null },
         )
     }
