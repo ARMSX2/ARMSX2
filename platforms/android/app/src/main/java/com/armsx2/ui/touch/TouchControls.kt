@@ -1142,12 +1142,6 @@ object TouchControls {
         noteTouchInteraction()
     }
 
-    /** Commit the live edit. When a game is running, store the edited layout as
-     *  that game's OWN per-serial layout (touch.layout.game.<serial>) so it is
-     *  isolated from every other game and from the shared profiles — this is what
-     *  stops one game's edit from bleeding into the next. When no game is running
-     *  (library/global edit), fall back to overwriting the active profile so the
-     *  global Default still reflects the edit. */
     /** Re-read the active PROFILE for the current orientation.
      *
      *  The in-game path re-applies on rotate via applyForSerial, but that only runs while a VM is
@@ -1159,6 +1153,20 @@ object TouchControls {
         selectedButton.value = null
     }
 
+    /** [profile] with the live layout as its layout for the orientation on screen. The other one stays,
+     *  or becomes its default with [resetBoth]. */
+    private fun withLiveLayout(profile: TouchProfile, resetBoth: Boolean): TouchProfile {
+        val other = !portrait.value
+        val kept = if (resetBoth) profile.withLayoutFor(other, TouchLayout.defaultFor(other)) else profile
+        return kept.withLayoutFor(portrait.value, activeLayout.value.copy())
+    }
+
+    /** Commit the live edit. When a game is running, store the edited layout as
+     *  that game's OWN per-serial layout (touch.layout.game.<serial>) so it is
+     *  isolated from every other game and from the shared profiles — this is what
+     *  stops one game's edit from bleeding into the next. When no game is running
+     *  (library/global edit), fall back to overwriting the active profile so the
+     *  global Default still reflects the edit. */
     fun saveLiveLayoutToActive() {
         val resetBoth = resetBothPending
         resetBothPending = false
@@ -1213,13 +1221,7 @@ object TouchControls {
             // active profile.
             val idx = profiles.indexOfFirst { it.name == activeProfileName.value }
             if (idx >= 0) {
-                // Only the orientation currently being edited. Writing .copy(layout = ...) here
-                // unconditionally is what made landscape and portrait clobber each other.
-                val profile = if (resetBoth) profiles[idx]
-                    .withLayoutFor(false, TouchLayout.defaultFor(false))
-                    .withLayoutFor(true, TouchLayout.defaultFor(true))
-                else profiles[idx]
-                profiles[idx] = profile.withLayoutFor(portrait.value, activeLayout.value.copy())
+                profiles[idx] = withLiveLayout(profiles[idx], resetBoth)
                 persist()
             }
         }
@@ -1227,12 +1229,16 @@ object TouchControls {
     }
 
     /** Persist the live edit state under a new profile name. If the name
-     *  collides, the existing profile is overwritten. Switches to the new
-     *  profile. */
+     *  collides, the existing profile's layout for the orientation on screen is
+     *  overwritten; a new profile takes the other orientation's from the one in
+     *  use. Switches to the new profile. */
     fun saveAsNewProfile(name: String) {
         val trimmed = name.trim().ifEmpty { return }
-        val newProf = TouchProfile(trimmed, activeLayout.value.copy())
         val existing = profiles.indexOfFirst { it.name == trimmed }
+        val base = profiles.getOrNull(existing)
+            ?: profiles.firstOrNull { it.name == activeProfileName.value }?.copy(name = trimmed)
+            ?: TouchProfile(trimmed, TouchLayout.default())
+        val newProf = withLiveLayout(base, resetBothPending)
         if (existing >= 0) profiles[existing] = newProf
         else profiles.add(newProf)
         activeProfileName.value = trimmed
