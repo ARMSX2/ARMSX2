@@ -1229,18 +1229,13 @@ bool SaveStateBase::rcntFreeze()
 
 	if (IsLoading())
 	{
-		// DELETEME after 2026-12-01: transitional repair for old poisoned states.
-		// Repair states poisoned by the old u32 rcntSyncCounter blowup (baseline one
-		// full 2^32 epoch in the future, count far outside the 16-bit domain): snap
-		// the baseline back to now and re-fold the count, or the counter stays dead
-		// until cycle crosses the bogus baseline. cpuRegs is thawed before us, so
-		// cpuRegs.cycle is the loaded state's own clock here.
-		//
-		// The trigger (cross-thread ExitExecution warping the EE clock backwards)
-		// was fixed 2026-08-09, so no new state can carry this scar; this block
-		// only heals .p2s files saved by builds older than that. Once those have
-		// aged out (a few months of releases), delete the loop below — the guard
-		// in rcntSyncCounter stays.
+		// Players keep states from builds before 2026-08-09, and in some of those a counter's
+		// baseline is a full 2^32 cycles in the future and its count far outside 16 bits. The
+		// counter would stand still until the cycle reaches the baseline. Nothing else in the
+		// file tells such a state from a good one, so every load is checked: the baseline
+		// moves back to now and the count is folded into 16 bits. cpuRegs is loaded before
+		// this, so cpuRegs.cycle is the state's own clock. The loop has to stay for as long as
+		// those states have to load.
 		for (int i = 0; i < 4; i++)
 		{
 			bool repaired = false;
