@@ -1113,7 +1113,8 @@ bool Pcsx2SDL::OpenResumePrompt(const VMBootParameters& params)
 {
 	std::string serial;
 	u32 crc = 0;
-	if (!SDLFrontend::AsksToResume(params) ||
+	// Without a display nobody could see the question or answer it.
+	if (s_headless || !SDLFrontend::AsksToResume(params) ||
 		!GameList::GetSerialAndCRCForFilename(params.filename.c_str(), &serial, &crc) ||
 		!VMManager::HasSaveStateInSlot(serial.c_str(), crc, -1) || !OpenBigPicture())
 	{
