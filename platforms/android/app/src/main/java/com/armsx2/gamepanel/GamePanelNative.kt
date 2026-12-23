@@ -21,6 +21,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Burnout3(::BurnoutGauges),
     GranTurismo4(::GranTurismoGauges),
     Colossus(::ColossusGauges),
+    RatchetClank3(::RatchetGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -32,7 +33,7 @@ internal enum class Field {
     North, Facing, Clip, Reserve, Magic, MagicCap, Rage, Eyes, Feathers, Stamina, StaminaCap, Camo, Uniform, Face, Heat,
     Energy, Charging, Selected, Weapons, Diameter, StartDiameter, Nearby, Scene, Miles, Gear, Revs, RedLine, DialEnd,
     Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted,
-    Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Points,
+    Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored, Points,
 }
 
 /** One sample of a game's own gauges. */
@@ -100,6 +101,29 @@ internal class Weapon(v: GamePanelFrame, index: Int) {
 
     companion object {
         const val SIZE = 6
+    }
+}
+
+/** One of the [Field.Weapons] of Ratchet & Clank, which its reader keeps in place of the positions. */
+internal class Gun(v: GamePanelFrame, index: Int) {
+    private val at = Field.Points.ordinal + index * SIZE
+    val left = v.values[at] ushr 16
+
+    /** 0 for a weapon that needs no rounds. */
+    val most = v.values[at] and 0xffff
+
+    /** Its number in the game. */
+    val number = v.values[at + 1] ushr 16
+
+    /** The first is 1. */
+    val version = v.values[at + 1] ushr 8 and 0xff
+
+    /** How far it is to the next version in percent, or 100 at the last. */
+    val progress = v.values[at + 1] and 0xff
+    val inHand = v[Field.Selected] == index
+
+    companion object {
+        const val SIZE = 2
     }
 }
 

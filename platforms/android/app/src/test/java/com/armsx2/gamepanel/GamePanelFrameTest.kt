@@ -35,6 +35,7 @@ class GamePanelFrameTest {
         assertEquals(namesOf("enum class MarkerForm"), MarkerForm.entries.map { it.name })
         assertEquals(namesOf("enum class Mount"), Mount.entries.map { it.name })
         assertEquals("${Weapon.SIZE}", header.substringAfter("WEAPON_SIZE = ").substringBefore(';'))
+        assertEquals("${Gun.SIZE}", header.substringAfter("GUN_SIZE = ").substringBefore(';'))
         assertEquals(
             listOf("RANK" to RaceText.RANK, "LAP" to RaceText.LAP, "CLOCK" to RaceText.CLOCK, "LAST" to RaceText.LAST, "BEST" to RaceText.BEST)
                 .map { (name, bit) -> "SHOWS_$name = $bit" },
@@ -51,6 +52,16 @@ class GamePanelFrameTest {
         assertEquals(200, frame.pointY(1))
         assertEquals(32767, frame.pointX(2))
         assertEquals(-32768, frame.pointY(2))
+    }
+
+    @Test fun aGunIsReadBackFromItsValues() {
+        val frame = GamePanelFrame()
+        frame.values[Field.Selected.ordinal] = 3
+        frame.values[Field.Points.ordinal + 6] = (399 shl 16) or 400
+        frame.values[Field.Points.ordinal + 7] = (151 shl 16) or (8 shl 8) or 100
+        val gun = Gun(frame, 3)
+        assertEquals(listOf(399, 400, 151, 8, 100), listOf(gun.left, gun.most, gun.number, gun.version, gun.progress))
+        assertEquals(listOf(true, false), listOf(gun.inHand, Gun(frame, 2).inHand))
     }
 
     @Test fun aWeaponIsReadBackFromItsValues() {

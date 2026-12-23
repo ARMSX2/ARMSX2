@@ -31,6 +31,7 @@ namespace GamePanels
 			{"SLUS-21050", 0xBEBF8793, Game::Burnout3, BURNOUT_3_PANEL},
 			{"SCUS-97328", 0x77E61C8A, Game::GranTurismo4, GRAN_TURISMO_4_PANEL},
 			{"SCUS-97472", 0xC19A374E, Game::Colossus, COLOSSUS_PANEL},
+			{"SCUS-97353", 0x45FE0CC4, Game::RatchetClank3, RATCHET_CLANK_3_PANEL},
 		};
 	} // namespace
 
