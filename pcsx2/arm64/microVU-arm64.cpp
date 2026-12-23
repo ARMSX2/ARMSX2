@@ -241,17 +241,17 @@ namespace
 //                             Rebuilt at init and reset.
 //
 //   prog.contentHash        — 128-bit hash of (kMvuCompilerAbiVersion |
-//                             optionsSentinel | VU index | whole microMem image
-//                             as cached on prog.data). Computed by mVUcacheProg
-//                             after data is filled. This is the cross-process
-//                             identity used as the on-disk cache key and the
-//                             in-process contentMap key.
+//                             optionsSentinel | VU index | the whole microMem
+//                             image the program was created for). It is the key
+//                             of the in-process contentMap and of a VU0 program
+//                             in the on-disk cache.
 //
-// contentHash is only *populated* here — it is not yet wired into the search
-// fast path, because under doWholeProgCompare=false (the default) the bytes
-// outside the recorded ranges are stale and short-circuiting on the whole-image
-// hash would over-restrict matches. The contentMap consumes the hash with
-// whole-image semantics.
+// The program search looks through the start PC's own list first and compares
+// only the ranges each program was compiled from. When none matches it computes
+// the hash of micro memory (mVUcomputeProgramHash), looks in the contentMap and,
+// for VU0, in the on-disk cache, and passes the hash to mVUcreateProg if there is
+// no program for that image. mVUcacheProg takes a program out of the contentMap
+// when code compiled into it later came from other bytes than its image.
 //------------------------------------------------------------------
 
 void mVUbuildOptionsSentinel(microVU& mVU)

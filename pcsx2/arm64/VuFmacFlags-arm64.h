@@ -56,7 +56,7 @@ __fi static void armEmitVuMulOverflow(const a64::VRegister& dst, const a64::VReg
 // Under FZ a product of two non-zero operands is zero only when it underflowed,
 // and host and console flush it to the same signed zero -- they differ in the
 // flag alone. A denormal operand counts as zero, as FCMEQ against 0.0 makes it
-// under FZ and as vuDouble makes it on the interpreter.
+// under FZ and as EeFpuModel::Mul makes it on the interpreter.
 //
 // Add and sub are not this: the console keeps the mantissa bits of a sum that
 // underflows where the host flushes them, so their U sits behind a value

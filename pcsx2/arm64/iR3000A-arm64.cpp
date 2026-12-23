@@ -166,23 +166,10 @@ const void* g_iopReloadStub = nullptr;
 const void* g_iopEventStub = nullptr;
 static const void* iopUnmappedRecLUTPage = nullptr;
 
-// ARM64 dispatcher: Load PC → two-level LUT lookup → jump to block
+// ARM64 dispatcher: load the pc, look its block up in the two-level LUT, jump to it.
 //
-// psxRecLUT[pc >> 16] gives a base pointer to the BASEBLOCK array for that 64K page.
-// Each BASEBLOCK is 8 bytes (one uptr function pointer).
-// Index within page: (pc & 0xFFFF) >> 2 (since instructions are 4-byte aligned).
-// So: base + ((pc & 0xFFFF) >> 2) * 8 = base + (pc & 0xFFFF) * 2
-//
-// ARM64 codegen:
-//   ldr w0, [addr of psxRegs.pc]     // load PC
-//   lsr w1, w0, #16                   // page index
-//   adr x2, psxRecLUT
-//   ldr x2, [x2, x1, lsl #3]         // page base = psxRecLUT[pc >> 16]
-//   and w0, w0, #0xFFFF               // low 16 bits
-//   add x2, x2, w0, uxtw #1          // base + (pc & 0xFFFF) * 2
-//   ldr x2, [x2]                      // block fnptr
-//   br  x2                            // jump to compiled code
-
+// psxRecLUT[pc >> 16] points at the BASEBLOCKs of that 64K page, moved back by the page's own address
+// (recLUT_SetPage), so the slot is that pointer + pc * 2 with the whole pc: 8 bytes per 4-byte instruction.
 static const void* _DynGen_DispatcherReg()
 {
 	u8* retval = armGetCurrentCodePointer();
@@ -195,8 +182,7 @@ static const void* _DynGen_DispatcherReg()
 	armMoveAddressToReg(RSCRATCHADDR, psxRecLUT);
 	armAsm->Ldr(RSCRATCHADDR, a64::MemOperand(RSCRATCHADDR, a64::x1, a64::LSL, 3));
 
-	// Index with full PC: base + pc * sizeof(BASEBLOCK)/4 = base + pc * 2
-	// recLUT_SetPage adjusts base to account for upper bits, so use full pc.
+	// base + pc * sizeof(BASEBLOCK)/4, with the whole pc
 	armAsm->Add(RSCRATCHADDR, RSCRATCHADDR, a64::Operand(a64::x0, a64::LSL, 1));
 
 	// Load block function pointer and jump
@@ -1119,9 +1105,7 @@ static void iPsxBranchTest(u32 newpc)
 		// Clamp to iopNextEventCycle
 		armAsm->Ldr(a64::x3, armPsxRegMem(&psxRegs.iopNextEventCycle));   // x3 = iopNextEventCycle
 		armAsm->Cmp(a64::x2, a64::x3);
-		// Both cycle counters are u32; use unsigned predicate so the clamp
-		// stays correct after either operand crosses 2^31. x86 CMOVA / JL
-		// (the upstream reference) are likewise unsigned.
+		// Both cycle counters are u64, so the predicate is unsigned.
 		armAsm->Csel(a64::x2, a64::x3, a64::x2, a64::hi);     // x2 = min(x2, x3) unsigned
 
 		// Store new cycle
@@ -1594,9 +1578,7 @@ static void recClearIOP(u32 Addr, u32 Size)
 // Called from the JIT RAM-store fast-path stubs when the stored-to granule
 // has live block coverage. Mirrors what iopMemWrite* would have done: mask to
 // 0x1fffffff at entry (so the g_psxMaxRecMem filter in PSXREC_CLEARM sees the
-// masked value), then the psxCpu->Clear(mem & ~3, 1) single-word clear, which
-// routes through recClearIOP for the BeginCodeWrite scope around the
-// entry-point patching.
+// masked value), then the psxCpu->Clear(mem & ~3, 1) single-word clear.
 void iopStoreClearHit(u32 addr)
 {
 	recClearIOP((addr & 0x1fffffff) & ~3u, 1);

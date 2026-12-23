@@ -9,11 +9,12 @@
 //
 // When microVU starts compiling a block, the region hook (VuAotMvuTrace.h) asks
 // this tier to take it. The tier follows microVU's compile order (depth first,
-// not-taken before taken) and collects every block that ends in a plain or
-// conditional branch and that the lowering supports. Those are the region's nodes,
-// each registered in microVU's block manager under its own key, as microVU would
-// have. Everything else the walk reaches is an exit: a block that ends the program,
-// jumps through a register, carries a T/D/M bit, or is already compiled.
+// not-taken before taken) and collects every block that the lowering supports and
+// that ends in a branch, a conditional branch, a JR/JALR or a program end (an E bit,
+// alone or on B/BAL). Those are the region's nodes, each registered in microVU's block
+// manager under its own key, as microVU would have. Everything else the walk reaches
+// is an exit: a block that ends another way, needs a check at run time (T/D/M bits, a
+// branch in a delay slot), or is already compiled.
 //
 // Each variable has one home for the whole region (HomeMap): the busiest VF/ACC
 // registers in NEON registers, the busiest VI and flag words in general registers,
@@ -22,8 +23,9 @@
 //
 // Every boundary keeps microVU's contract, so microVU can take over at any of them:
 // the node's entry stub (its hostEntry) loads the homes from microVU's boundary
-// locations, and a cycle-budget break or a link to an exit stores them and leaves
-// through microVU's cycleBreak or to microVU's block for that exit.
+// locations. A link to an exit stores them and goes to microVU's block for that exit.
+// Where the region tests the cycle budget (its entries and loop heads), a shortfall goes
+// to microVU's own code for the same block, which makes the break.
 
 #include "VuAotLower.h"
 #include "VuAotMvuTrace.h"

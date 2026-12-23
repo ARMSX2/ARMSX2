@@ -588,7 +588,8 @@ static void rpsxMTLO()
 // Load/Store
 //
 // Loads:  RAM fast path inline, no flush; any other address calls iopMemReadN out of line
-// Stores: compute address in w0, value in w1, flush, call iopMemWriteN
+// Stores: flush, address in w0, value in w1, call g_iopStoreStub: it writes RAM itself and calls iopMemWriteN for
+//         any other address. An address known to be outside RAM calls iopMemWriteN directly.
 
 static void rpsxLoadGeneric(int size, bool sign)
 {

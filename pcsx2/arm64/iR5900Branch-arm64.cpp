@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 yaps2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
-// ARM64 EE Branch Instruction Codegen — NEON-based
-// Branches read GPR values for comparison. Values are extracted from
-// NEON registers via FMOV or loaded from memory after flush.
+// ARM64 EE Branch Instruction Codegen
+// A branch compares its operands in the general registers that hold them (a
+// pin or an allocator register), or loads them from memory.
 
 #include "Memory.h" // memRead32 — delay-slot decode in the SL-03 continuation guard
 #include "arm64/iR5900-arm64.h"

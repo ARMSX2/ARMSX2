@@ -231,11 +231,11 @@ namespace
 
 
 	// Regions drop the sticky byte of STATUS, in every flag-hack mode, while no sticky reader is
-	// known; this is the "known" part. It lives apart from VuAotLive because a reset (settings
-	// change, savestate load, cache exhaustion) rebuilds that one, and this must survive it: only
-	// a VM reset or boot clears it (vuaot::live::ResetStickyTripwire). Atomics, because the
-	// writers are microVU's compiles and the tier's publications (VU1 thread) and VU0 accesses
-	// to VU1's STATUS (EE thread, after MTVU has gone idle).
+	// known; this is the "known" part. It lives apart from VuAotLive because two threads write it,
+	// with atomics: microVU's compiles and the tier's publications on the VU1 thread, and VU0
+	// accesses to VU1's STATUS on the EE thread, after MTVU has gone idle. A VU reset (settings
+	// change, savestate load, cache exhaustion) leaves `tripped` set: only a VM reset or boot
+	// clears it (vuaot::live::ResetStickyTripwire).
 	struct VuAotTripwire
 	{
 		std::atomic<bool> tripped{false};

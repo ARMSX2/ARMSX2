@@ -119,7 +119,7 @@ enum class IopLoadKind : int
 extern const void* g_iopLoadColdStub[5];
 
 // Emit "dst = load(kind) from base + imm" with a RAM fast path inline and a
-// cold site (emitted by psxEmitLoadColdSites at the end of the block) for any
+// cold site (emitted by psxEmitColdSites at the end of the block) for any
 // other address. Does not flush or free any allocator register: dst and base
 // are host registers the caller allocated (base is read before dst is
 // written, so they may be the same register); everything else in the

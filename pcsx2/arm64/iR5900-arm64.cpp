@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // ARM64 EE (R5900) Dynamic Recompiler Core
-// Dispatcher, block management, all instructions as interpreter fallbacks.
+// Dispatcher, block compiler and block management. The instructions are in the
+// other iR5900*-arm64.cpp files and the iCOP0, iCOP2, iFPU and iMMI ones; one
+// without an emitter calls the interpreter (recCall).
 
 #include <algorithm>
 #include <atomic>
@@ -6109,7 +6111,7 @@ StartRecomp:
 		// per-pair gate otherwise guarantees same-block consume).
 		g_eeUnalignedFused = false;
 		g_eeShiftPairPc = ~0u;
-		// SL-03: sweep side-exit residue the same way (recEmitPendingSideExits
+		// SL-03: sweep side-exit residue the same way (recEmitColdSideExits
 		// drains the list on every completed compile).
 		s_numSideExits = 0;
 		s_coldIslands.clear();

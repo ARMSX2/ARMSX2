@@ -1076,11 +1076,10 @@ namespace mVUPersist
 		// runs change the bytes a program compiles to),
 		// so flipping it invalidates both VUs' options sentinels. The next
 		// consumer — mVUcomputeProgramHash at dispatch, mVUbuildOptionsSentinel
-		// at init/reset, the ProgCache VERSION handshake — rebuilds with the
-		// new state mixed in. Benign race: an MTVU compile between this store
-		// and the recompiler reset that follows a config toggle hashes against
-		// the new sentinel inside a cache dir keyed to the old one; the entry
-		// is unreachable and the dir is evicted on the next handshake.
+		// at init/reset — rebuilds with the new state mixed in, and at the next
+		// reset mVUProgCache::Rekey opens the new sentinel's pack. Until then
+		// the old sentinel's pack stays open. A program stored in it with a hash
+		// of the new sentinel is never looked up there.
 		microVU0.optionsSentinelValid = false;
 		microVU1.optionsSentinelValid = false;
 	}
@@ -1101,11 +1100,9 @@ namespace mVUPersist
 		SetRecordingEnabled(config_enabled);
 		if (s_recordingEnabled != was)
 		{
-			// One line per state change — the authoritative signal that the
-			// persisted-JIT cache will (or won't) write .vuprog payloads this
-			// session. Cheap to grep in emulog when diagnosing a "no payloads"
-			// report. DevCon so it stays out of production logs but remains
-			// greppable in Devel / raised-loglevel during bring-up.
+			// One line per change: whether the program cache records code from
+			// here on. The line to look for in a Devel log when a game's pack
+			// stays empty.
 			DevCon.WriteLn(Color_StrongBlue,
 				"mVUProgCache: persisted-JIT recording %s (VuJitProgramCache=%d)",
 				s_recordingEnabled ? "ENABLED" : "disabled",

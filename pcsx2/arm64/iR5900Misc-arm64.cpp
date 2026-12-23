@@ -146,7 +146,7 @@ void recBREAK()
 		endMacroOp_arm64(mode); \
 	}
 
-// Transfer ops — native codegen for QMFC2/QMTC2/CFC2, CTC2 stays interpreter
+// Transfer ops — native codegen; CTC2 to FBRST or CMSAR1 calls the interpreter
 static void recVQMFC2() { recCOP2_QMFC2(); }
 static void recVQMTC2() { recCOP2_QMTC2(); }
 static void recVCFC2()  { recCOP2_CFC2(); }
