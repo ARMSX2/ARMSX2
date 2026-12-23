@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.roundToInt
+
+class ResidentEvilGaugesTest {
+    private val gauges = PanelGame.ResidentEvil4.gauges!!()
+
+    private fun frame(vararg values: Pair<Field, Int>) =
+        GamePanelFrame().also { for ((f, v) in values) it.values[f.ordinal] = v }
+
+    @Test fun aTapOnTheMapZooms() {
+        val withMap = frame(Field.Room to 3)
+        assertTrue(gauges.tap(withMap, 300f, 500f, false))
+        assertFalse("on the gauges", gauges.tap(withMap, 300f, 100f, false))
+        assertFalse("on the case", gauges.tap(withMap, 900f, 500f, false))
+        assertFalse("where there is no map", gauges.tap(frame(Field.Room to -1), 300f, 500f, false))
+    }
+
+    // The same item as in the test of the emulator's side, which packs it.
+    @Test fun anItemOfTheCaseIsUnpacked() {
+        val v = frame(Field.Selected to 1)
+        v.values[Field.Points.ordinal + 1] = 35 or (3 shl 8) or (7 shl 18) or (3 shl 22) or (5 shl 25)
+        val item = CaseItem(v, 1)
+        assertEquals(listOf(35, 3, 7, 3, 1), listOf(item.number, item.count, item.column, item.row, item.quarters))
+        assertTrue(item.mirrored)
+        assertTrue(item.inHand)
+        assertFalse(CaseItem(v, 0).inHand)
+    }
+
+    @Test fun everyWeaponHasItsRoundsAndEveryItemFitsTheCase() {
+        val kinds = ResidentEvilGauges.KINDS
+        assertEquals(64, kinds.size)
+        for ((number, kind) in kinds) {
+            assertTrue(kind.name, number in 0..255 && kind.columns in 1..10 && kind.rows in 1..6)
+            val loads = kinds[kind.rounds]?.sort == ResidentEvilGauges.Sort.Ammunition
+            assertEquals(kind.name, kind.sort == ResidentEvilGauges.Sort.Weapon, loads)
+        }
+    }
+
+    @Test fun onlyWhatCanRunOutHasANumberInTheCase() {
+        fun counts(number: Int, count: Int): Boolean {
+            val v = frame()
+            v.values[Field.Points.ordinal] = number or (count shl 8)
+            return ResidentEvilGauges.counts(CaseItem(v, 0), ResidentEvilGauges.KINDS.getValue(number))
+        }
+        assertTrue("an empty handgun", counts(35, 0))
+        assertTrue("one round", counts(4, 1))
+        assertTrue("two grenades", counts(1, 2))
+        assertFalse("one grenade", counts(1, 1))
+        assertFalse("a weapon without end", counts(83, 1023))
+        assertFalse("a launcher without end", counts(109, 1023))
+    }
+
+    @Test fun thePlaceOnTheMapGoesByTheTriangleHeStandsOn() {
+        // Room 2 has a triangle that is on the map twice as large, one above it, and room 1 is turned to the right.
+        val ground = floatArrayOf(
+            1f, -4e6f, 0f, -4e6f, 1e7f, 0f, -4e6f, -4e6f, 0f, 1e7f, 0f, -.1f, 5f, .1f, 0f, 6f,
+            2f, 0f, 0f, 0f, 1000f, 100f, 0f, 0f, 0f, 1000f, .2f, 0f, 0f, 0f, .2f, 0f,
+            2f, 0f, 3000f, 1000f, 1000f, 3000f, 0f, 0f, 3000f, 0f, .3f, 0f, 0f, 0f, .3f, 0f,
+            2f, -4e6f, 0f, -4e6f, 1e7f, 0f, -4e6f, -4e6f, 0f, 1e7f, .1f, 0f, 7f, 0f, .1f, 8f,
+        )
+        fun at(room: Int, x: Int, z: Int, height: Int = 0) =
+            ResidentEvilGauges.spot(
+                ground,
+                frame(Field.Room to room, Field.East to x, Field.North to -z, Field.Height to height, Field.Facing to 90),
+            )?.map { it.roundToInt() }
+        assertEquals(listOf(45, 206, 180), at(1, 2000, -400))
+        assertEquals(listOf(20, 80, 90), at(2, 100, 400))
+        assertEquals("on the floor above", listOf(30, 120, 90), at(2, 100, 400, 2900))
+        assertEquals(listOf(107, 48, 90), at(2, 1000, 400))
+        assertNull(at(3, 0, 0))
+    }
+
+    @Test fun theMeterGoesOffTheScreenOnlyWithEverythingItShows() {
+        assertEquals(setOf(Item.Health, Item.Weapon, Item.Ammunition), gauges.draws(Pictures(emptyMap())))
+    }
+}

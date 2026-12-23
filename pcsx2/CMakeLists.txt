@@ -116,6 +116,7 @@ set(pcsx2Sources
 	GamePanels/GranTurismo4.cpp
 	GamePanels/Colossus.cpp
 	GamePanels/RatchetClank3.cpp
+	GamePanels/ResidentEvil4.cpp
 	GamePanels/RogueGalaxy.cpp
 	GamePanels/SpiderMan3.cpp
 	GamePanels/DragonQuest8.cpp

@@ -40,6 +40,7 @@ namespace GamePanels
 		RogueGalaxy,
 		DragonQuest8,
 		GodOfWar,
+		ResidentEvil4,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -127,11 +128,23 @@ namespace GamePanels
 		Foes, // how many kinds of enemies he fights, or -1 outside a fight
 		Bank, // the money that is not on hand
 		Night, // whether it is night
-		Room, // stands for the area he is in, where a map shows several
+		Room, // stands for the area he is in, where a map shows several; in Resident Evil 4 its number on the map, or -1
 		Height, // of his place, in the unit of East and North
 		Spell, // which of Weapons is the magic in hand, or -1
 		Keys, // the muse keys
 		Trident, // whether he has it
+		// Resident Evil 4. Clip and Reserve are the rounds in the weapon in hand and the ones he carries for it. Scene is the
+		// part of the game that a map shows, or 0 without one.
+		PartnerHealth,
+		PartnerCapacity, // 0 while she is not with him
+		Magazine, // how many rounds the weapon in hand holds, -1 when it never runs out, or 0 when it takes none
+		CaseColumns,
+		CaseRows,
+		RoomsShown, // a bit for each room of the map
+		RoomsEntered,
+		RoomsSealed,
+		Destination, // the number of the mark on the map where he has to go, or -1
+		Merchants, // a bit for each merchant's mark on the map that shows now
 		Points,
 	};
 
@@ -234,6 +247,17 @@ namespace GamePanels
 	/// for the next one, and what that costs altogether (both 0 at the last level).
 	inline constexpr u32 RELIC_SIZE = 3;
 	inline constexpr u32 RELIC_COUNT = 6;
+
+	/// In Resident Evil 4 Points holds a value for each of Weapons items in the case instead: the item's number in the game
+	/// in the lowest bits, then its count (for a weapon the rounds in it, or CASE_COUNT_MAX when it never runs out), the
+	/// column and the row of its upper left square, and its turn: quarters clockwise, and from 4 on with left and right
+	/// changed before that. Selected is the one in hand. East and North are in the game's own unit there, about a
+	/// millimetre, from the origin of the room.
+	inline constexpr u32 CASE_COUNT = 8, CASE_LEFT = 18, CASE_TOP = 22, CASE_TURN = 25;
+	inline constexpr u32 CASE_COUNT_MAX = 1023;
+
+	/// How many pixels a square of the case is wide in the pictures of its items.
+	inline constexpr int CASE_SQUARE = 64;
 
 	/// Where an armored core carries a weapon, in the game's own numbers.
 	enum class Mount : s32

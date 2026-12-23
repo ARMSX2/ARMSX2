@@ -26,6 +26,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     RogueGalaxy(::RogueGalaxyGauges),
     DragonQuest8(::DragonQuestGauges),
     GodOfWar(::GodOfWar1Gauges),
+    ResidentEvil4(::ResidentEvilGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -42,7 +43,8 @@ internal enum class Field {
     DialEnd, Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted,
     GoldTime, SilverTime, BronzeTime, Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored,
     Healing, Adrenaline, HeroPoints, Progress, Indoors, InFight, Members, Foes, Bank, Night,
-    Room, Height, Spell, Keys, Trident, Points,
+    Room, Height, Spell, Keys, Trident, PartnerHealth, PartnerCapacity, Magazine, CaseColumns, CaseRows, RoomsShown, RoomsEntered,
+    RoomsSealed, Destination, Merchants, Points,
 }
 
 /** One sample of a game's own gauges. */
@@ -199,6 +201,28 @@ internal class Relic(v: GamePanelFrame, index: Int) {
     companion object {
         const val SIZE = 3
     }
+}
+
+/** One of the [Field.Weapons] items in the attaché case of Resident Evil 4, which its reader keeps in place of the positions. */
+internal class CaseItem(v: GamePanelFrame, index: Int) {
+    private val bits = v.values[Field.Points.ordinal + index]
+
+    /** Its number in the game. */
+    val number = bits and 0xff
+
+    /** How many there are, or the rounds in a weapon. */
+    val count = bits ushr 8 and 0x3ff
+
+    /** Its upper left square in the case. */
+    val column = bits ushr 18 and 15
+    val row = bits ushr 22 and 7
+
+    /** Quarters of a turn clockwise. */
+    val quarters = bits ushr 25 and 3
+
+    /** Whether its left and right were changed before that. */
+    val mirrored = bits ushr 27 and 1 != 0
+    val inHand = v[Field.Selected] == index
 }
 
 /** The emulator's side (platforms/android/app/src/main/cpp/game_panels.cpp). */
