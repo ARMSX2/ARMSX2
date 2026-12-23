@@ -300,6 +300,13 @@ namespace InputManager
 	/// This is typically used when binding new controls to detect what gets pressed.
 	void SetHook(InputInterceptHook::Callback callback);
 
+#ifdef ENABLE_KOTLIN_UI
+	/// Sees every event before ImGui and the bindings. True: the event ends here. It may change the value
+	/// that goes on. Set once, before any event is polled.
+	using HostEventHandler = bool (*)(InputBindingKey key, float& value);
+	void SetHostEventHandler(HostEventHandler handler);
+#endif
+
 	/// Removes any currently-active interception hook.
 	void RemoveHook();
 

@@ -48,6 +48,13 @@ public:
 	static u32 ParseRGBForPlayerId(const std::string_view str, u32 player_id);
 	static void ResetRGBForAllPlayers(SettingsInterface& si);
 
+#ifdef ENABLE_KOTLIN_UI
+	/// Gets the events this source has no use for: those of the host's window, its keyboard, mouse and
+	/// touch screen. Called where events are polled. Set once, before that starts.
+	using WindowEventHandler = void (*)(const SDL_Event* event);
+	static void SetWindowEventHandler(WindowEventHandler handler);
+#endif
+
 private:
 	struct ControllerData
 	{

@@ -122,6 +122,9 @@ namespace InputManager
 	static void GenerateRelativeMouseEvents();
 
 	static bool DoEventHook(InputBindingKey key, float value);
+#ifdef ENABLE_KOTLIN_UI
+	static HostEventHandler s_host_event_handler = nullptr;
+#endif
 	static bool PreprocessEvent(InputBindingKey key, float value, GenericInputBinding generic_key,
 		GenericInputBinding axis_neg_key, GenericInputBinding axis_pos_key);
 	static bool ProcessEvent(InputBindingKey key, float value, bool skip_button_handlers);
@@ -1167,6 +1170,11 @@ bool InputManager::InvokeEvents(InputBindingKey key, float value, GenericInputBi
 	if (DoEventHook(key, value))
 		return true;
 
+#ifdef ENABLE_KOTLIN_UI
+	if (s_host_event_handler && s_host_event_handler(key, value))
+		return true;
+#endif
+
 	// If imgui ate the event, don't fire our handlers.
 	const bool skip_button_handlers = PreprocessEvent(key, value, generic_key, axis_neg_key, axis_pos_key);
 	return ProcessEvent(key, value, skip_button_handlers);
@@ -1720,6 +1728,13 @@ void InputManager::UpdateContinuedVibration()
 // ------------------------------------------------------------------------
 // Hooks/Event Intercepting
 // ------------------------------------------------------------------------
+
+#ifdef ENABLE_KOTLIN_UI
+void InputManager::SetHostEventHandler(HostEventHandler handler)
+{
+	s_host_event_handler = handler;
+}
+#endif
 
 void InputManager::SetHook(InputInterceptHook::Callback callback)
 {

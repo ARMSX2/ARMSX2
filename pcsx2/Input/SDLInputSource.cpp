@@ -1252,6 +1252,15 @@ TinyString SDLInputSource::ConvertKeyToIcon(InputBindingKey key)
 	return ret;
 }
 
+#ifdef ENABLE_KOTLIN_UI
+static SDLInputSource::WindowEventHandler s_window_event_handler = nullptr;
+
+void SDLInputSource::SetWindowEventHandler(WindowEventHandler handler)
+{
+	s_window_event_handler = handler;
+}
+#endif
+
 bool SDLInputSource::ProcessSDLEvent(const SDL_Event* event)
 {
 	switch (event->type)
@@ -1314,6 +1323,10 @@ bool SDLInputSource::ProcessSDLEvent(const SDL_Event* event)
 			return HandleJoystickHatEvent(&event->jhat);
 
 		default:
+#ifdef ENABLE_KOTLIN_UI
+			if (s_window_event_handler)
+				s_window_event_handler(event);
+#endif
 			return false;
 	}
 }
