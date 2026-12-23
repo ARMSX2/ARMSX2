@@ -7333,7 +7333,7 @@ void GSTextureCache::IncAge()
 	}
 }
 
-//Fixme: Several issues in here. Not handling depth stencil, pitch conversion doesnt work.
+// FIXME: A target with another buffer width (TBW) is read in its own layout; nothing rearranges it.
 GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, Target* dst, int x_offset, int y_offset, const GSVector2i* lod, const GSVector4i* src_range, GSTexture* gpu_clut, SourceRegion region, bool force_temp)
 {
 	const GSLocalMemory::psm_t& psm = GSLocalMemory::m_psm[TEX0.PSM];

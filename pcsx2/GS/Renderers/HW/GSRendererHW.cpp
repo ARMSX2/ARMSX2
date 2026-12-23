@@ -10912,7 +10912,7 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 		case TriFiltering::Forced:
 		{
 			// Force bilinear otherwise we can end up with min/mag nearest and mip linear.
-			// We don't need to check for HWMipmapLevel::Off here, because forced trilinear implies forced mipmaps.
+			// This is done with mipmapping off too, because forced trilinear implies forced mipmaps.
 			bilinear = true;
 			if (can_trilinear)
 			{
