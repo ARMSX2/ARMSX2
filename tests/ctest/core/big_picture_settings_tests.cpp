@@ -761,6 +761,33 @@ TEST_F(BigPictureSettings, TheLoadListSaysWhichStatesAreBackups)
 	EmuFolders::Savestates = old_savestates;
 }
 
+// A running program file without a disc goes by its file name, and so do its states.
+TEST_F(BigPictureSettings, TheStatesOfAProgramFileAreFound)
+{
+	const std::string old_savestates = std::exchange(EmuFolders::Savestates, m_dir);
+	const std::string elf = Path::Combine(m_dir, "Homebrew.elf");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(elf.c_str(), std::string(256, '\1') + "abcd"));
+	GameList::Entry entry;
+	ASSERT_TRUE(GameList::PopulateEntryFromPath(elf, &entry));
+	ASSERT_EQ(entry.type, GameList::EntryType::ELF);
+	EXPECT_FALSE(OpenLoadStateSelectorForGameResume(&entry));
+
+	const std::string state = VMManager::GetSaveStateFileName("Homebrew", entry.crc, -1);
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(state.c_str(), "x", 1));
+	EXPECT_EQ(VMManager::GetSaveStateFileName(elf.c_str(), -1), state);
+	EXPECT_TRUE(OpenLoadStateSelectorForGameResume(&entry));
+
+	// With a disc it runs under the disc's serial. A disc whose serial is not known has no states.
+	entry.serial = "SLUS-99901";
+	EXPECT_EQ(entry.GetSaveStateSerial(), "SLUS-99901");
+	entry.type = GameList::EntryType::PS2Disc;
+	entry.serial.clear();
+	EXPECT_EQ(entry.GetSaveStateSerial(), "");
+
+	CloseSaveStateSelector();
+	EmuFolders::Savestates = old_savestates;
+}
+
 // ------------------------------------------------------------------ automatic covers
 
 TEST_F(BigPictureSettings, CoversAreLookedForOnceWhenTheHostHasScannedTheGameList)

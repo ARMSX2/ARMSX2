@@ -27,6 +27,7 @@
 #include "DebugTools/PineSession.h"
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
+#include "GameList.h"
 #include "GSPace.h"
 #include "Gif_Unit.h"
 #include "Host.h"
@@ -338,6 +339,26 @@ namespace
 		void SetUp() override { GTEST_FLAG_SET(death_test_style, "threadsafe"); }
 	};
 } // namespace
+
+// The list offers a game the states that are named by the serial and CRC it had while it ran.
+TEST_F(VMReset, AProgramFileHasTheSerialInTheListThatItRunsWith)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			const std::string elf = EmuFolders::Savestates + "/Homebrew.elf";
+			CHECK_IN_CHILD(FileSystem::WriteStringToFile(elf.c_str(), std::string(256, '\1') + "abcd"));
+			CHECK_IN_CHILD(VMManager::SetELFOverride(elf));
+
+			std::string serial;
+			u32 crc = 0;
+			CHECK_IN_CHILD(GameList::GetSerialAndCRCForFilename(elf.c_str(), &serial, &crc));
+			CHECK_IN_CHILD(crc != 0 && crc == VMManager::GetDiscCRC());
+			CHECK_IN_CHILD(serial == VMManager::GetDiscSerial());
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
 
 TEST_F(VMReset, IsDoneWhenExecuteReturns)
 {

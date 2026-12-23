@@ -1079,11 +1079,16 @@ bool GameList::RescanPath(const std::string& path)
 	return true;
 }
 
+std::string GameList::Entry::GetSaveStateSerial() const
+{
+	return (type == EntryType::ELF && serial.empty()) ? std::string(Path::GetFileTitle(path)) : serial;
+}
+
 bool GameList::GetSerialAndCRCForFilename(const char* filename, std::string* serial, u32* crc)
 {
 	if (const GameList::Entry* entry = GetEntryForPath(filename); entry)
 	{
-		*serial = entry->serial;
+		*serial = entry->GetSaveStateSerial();
 		*crc = entry->crc;
 		return true;
 	}
@@ -1100,7 +1105,7 @@ bool GameList::GetSerialAndCRCForFilename(const char* filename, std::string* ser
 	GameList::Entry temp_entry;
 	if (GameList::PopulateEntryFromPath(filename, &temp_entry))
 	{
-		*serial = std::move(temp_entry.serial);
+		*serial = temp_entry.GetSaveStateSerial();
 		*crc = temp_entry.crc;
 		return true;
 	}

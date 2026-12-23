@@ -104,6 +104,10 @@ namespace GameList
 
 		__fi bool IsDisc() const { return (type == EntryType::PS1Disc || type == EntryType::PS2Disc); }
 		__fi bool IsArcade() const { return type == EntryType::Arcade; }
+
+		/// The serial in the names of this game's save states. A program file without a disc has no serial of its own: a
+		/// running one goes by its file name.
+		std::string GetSaveStateSerial() const;
 	};
 
 	const char* EntryTypeToString(EntryType type, bool translate);
@@ -142,7 +146,7 @@ namespace GameList
 	/// which is no failure.
 	bool RescanPath(const std::string& path);
 
-	/// Looks up the serial and CRC for a game in the most efficient manner possible (i.e. cache or scan).
+	/// Looks up the serial (GetSaveStateSerial) and CRC for a game in the most efficient manner possible (i.e. cache or scan).
 	/// A scan waits for the CDVD lock, so the caller must not hold it.
 	bool GetSerialAndCRCForFilename(const char* filename, std::string* serial, u32* crc);
 

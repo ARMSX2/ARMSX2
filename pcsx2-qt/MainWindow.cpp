@@ -1762,7 +1762,7 @@ void MainWindow::onGameListEntryActivated()
 	VMManager::WaitForSaveStateFlush();
 
 	const std::optional<bool> resume =
-		promptForResumeState(QString::fromStdString(VMManager::GetSaveStateFileName(entry->serial.c_str(), entry->crc, -1)));
+		promptForResumeState(QString::fromStdString(VMManager::GetSaveStateFileName(entry->GetSaveStateSerial().c_str(), entry->crc, -1)));
 	if (!resume.has_value())
 	{
 		// cancelled
@@ -1833,7 +1833,7 @@ void MainWindow::onGameListEntryContextMenuRequested(const QPoint& point)
 			connect(action, &QAction::triggered, [this, entry]() { startGameListEntry(*entry); });
 
 			// Make bold to indicate it's the default choice when double-clicking
-			if (!VMManager::HasSaveStateInSlot(entry->serial.c_str(), entry->crc, -1))
+			if (!VMManager::HasSaveStateInSlot(entry->GetSaveStateSerial().c_str(), entry->crc, -1))
 				QtUtils::MarkActionAsDefault(action);
 
 			action = menu.addAction(tr("Fast Boot"));
@@ -1861,7 +1861,7 @@ void MainWindow::onGameListEntryContextMenuRequested(const QPoint& point)
 #endif
 
 			menu.addSeparator();
-			populateLoadStateMenu(&menu, QString::fromStdString(entry->path), QString::fromStdString(entry->serial), entry->crc);
+			populateLoadStateMenu(&menu, QString::fromStdString(entry->path), QString::fromStdString(entry->GetSaveStateSerial()), entry->crc);
 		}
 		else if (entry->IsDisc())
 		{
@@ -3408,9 +3408,10 @@ void MainWindow::startGameListEntry(const GameList::Entry& entry, std::optional<
 
 	GameList::FillBootParametersForEntry(params.get(), &entry);
 
-	if (save_slot.has_value() && !entry.serial.empty())
+	const std::string state_serial = entry.GetSaveStateSerial();
+	if (save_slot.has_value() && !state_serial.empty())
 	{
-		std::string state_filename = VMManager::GetSaveStateFileName(entry.serial.c_str(), entry.crc, save_slot.value(), load_backup);
+		std::string state_filename = VMManager::GetSaveStateFileName(state_serial.c_str(), entry.crc, save_slot.value(), load_backup);
 		if (!FileSystem::FileExists(state_filename.c_str()))
 		{
 			QMessageBox::critical(this, tr("Error"), tr("This save state does not exist."));

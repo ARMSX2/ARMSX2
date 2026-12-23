@@ -2012,7 +2012,7 @@ bool FullscreenUI::OpenLoadStateSelectorForGame(const std::string& game_path)
 	if (entry)
 	{
 		s_save_state_selector_loading = true;
-		if (PopulateSaveStateListEntries(entry->title.c_str(), entry->serial.c_str(), entry->crc) > 0)
+		if (PopulateSaveStateListEntries(entry->title, entry->GetSaveStateSerial(), entry->crc) > 0)
 		{
 			s_save_state_selector_open = true;
 			s_save_state_selector_resuming = false;
@@ -2385,7 +2385,7 @@ bool FullscreenUI::OpenLoadStateSelectorForGameResume(const GameList::Entry* ent
 	VMManager::WaitForSaveStateFlush();
 
 	SaveStateListEntry slentry;
-	if (!InitializeSaveStateListEntry(&slentry, entry->title, entry->serial, entry->crc, -1))
+	if (!InitializeSaveStateListEntry(&slentry, entry->title, entry->GetSaveStateSerial(), entry->crc, -1))
 		return false;
 
 	CloseSaveStateSelector();
@@ -3117,7 +3117,7 @@ void FullscreenUI::HandleGameListOptions(const GameList::Entry* entry)
 		options.emplace_back(FSUI_ICONSTR(ICON_FA_STOPWATCH, "Reset Play Time"), false);
 	options.emplace_back(FSUI_ICONSTR(ICON_FA_SQUARE_XMARK, "Close Menu"), false);
 
-	const bool has_resume_state = VMManager::HasSaveStateInSlot(entry->serial.c_str(), entry->crc, -1);
+	const bool has_resume_state = VMManager::HasSaveStateInSlot(entry->GetSaveStateSerial().c_str(), entry->crc, -1);
 	OpenChoiceDialog(entry->GetTitle(s_prefer_english_titles).c_str(), false, std::move(options),
 		[has_resume_state, entry_path = entry->path, entry_serial = entry->serial, entry_title = entry->title, entry_played_time]
 		(s32 index, const std::string& title, bool checked) {
