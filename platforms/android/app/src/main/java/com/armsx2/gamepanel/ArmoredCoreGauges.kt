@@ -10,6 +10,7 @@ import com.armsx2.gamepanel.Pen.Companion.RIGHT
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -68,18 +69,35 @@ internal class ArmoredCoreGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        label("CORE STATUS", 45f, 66f, 34f, ACCENT, bold = true)
-        line(312f, 54f, 880f, 54f, EDGE, 3f)
-        label("WEAPON SYSTEMS", 1230f, 66f, 34f, GREEN, RIGHT, bold = true)
-        if (!picture("ap", 39f, 100f, 622f, 137f)) {
-            box(39f, 100f, 622f, 137f, 0xff36271b.toInt())
-            label("AP", 75f, 197f, 58f, ACCENT, bold = true)
+        val headings = pick(66f, -62f)
+        val size = pick(34f, 40f)
+        label("CORE STATUS", 45f, headings, size, ACCENT, bold = true)
+        line(pick(312f, 348f), headings - pick(12f, 14f), pick(880f, 840f), headings - pick(12f, 14f), EDGE, 3f)
+        label("WEAPON SYSTEMS", 1230f, headings, size, GREEN, RIGHT, bold = true)
+        enlarged(1f, 39f, 100f, toY = pick(100f, first)) {
+            if (!picture("ap", 39f, 100f, 622f, 137f)) {
+                box(39f, 100f, 622f, 137f, 0xff36271b.toInt())
+                label("AP", 75f, 197f, 58f, ACCENT, bold = true)
+            }
+            label(v[Field.Health].toString(), 629f, 211f, 107f, CREAM, RIGHT, bold = true)
         }
-        label(v[Field.Health].toString(), 629f, 211f, 107f, CREAM, RIGHT, bold = true)
-        radar(v)
-        generator(v)
-        line(693f, 98f, 693f, 752f, EDGE)
+        // In a high page the radar has all of the width, and what stands beside it is below.
+        enlarged(pick(1f, 1.35f), RADAR_LEFT, RADAR_TOP, pick(RADAR_LEFT, 46f), pick(RADAR_TOP, 116f)) { radar(v) }
+        if (high) generatorInARow(v) else generator(v)
+        line(693f, first, 693f, last, EDGE)
         weapons(List(v[Field.Weapons]) { Weapon(v, it) })
+    }
+
+    /** Below the radar: the temperature, and the generator's charge. */
+    private fun Pen.generatorInARow(v: GamePanelFrame) {
+        val charge = v[Field.Energy]
+        val charging = v[Field.Charging] != 0
+        val light = if (charging) RED else ACCENT
+        label("TEMPERATURE", 46f, 808f, 32f, ACCENT, bold = true)
+        label("${v[Field.Heat]} °C", 46f, 884f, 72f, CREAM, bold = true, width = 250f)
+        label(if (charging) "RECHARGING" else "GENERATOR", 330f, 808f, 32f, light, bold = true, width = 210f)
+        label("$charge%", 660f, 814f, 54f, CREAM, RIGHT, bold = true, width = 124f)
+        for (i in 0 until 20) box(330f + i * 16.7f, 836f, 12f, 48f, if (i * 5 < charge) light else OFF, 2f)
     }
 
     /** Beside the radar: the temperature, and the generator's charge as a column like the one in the cockpit. */
@@ -92,7 +110,7 @@ internal class ArmoredCoreGauges : GameGauges() {
         line(SIDE, 370f, SIDE + SIDE_WIDTH, 370f, EDGE)
         label(if (charging) "RECHARGING" else "GENERATOR", SIDE, 408f, 23f, light, bold = true, width = SIDE_WIDTH)
         label("$charge%", SIDE + SIDE_WIDTH, 465f, 54f, CREAM, RIGHT, bold = true, width = SIDE_WIDTH)
-        for (i in 0 until 20) box(SIDE, BOTTOM - 9f - i * 13.7f, SIDE_WIDTH, 9f, if (i * 5 < charge) light else OFF, 2f)
+        for (i in 0 until 20) box(SIDE, last - 9f - i * 13.7f, SIDE_WIDTH, 9f, if (i * 5 < charge) light else OFF, 2f)
     }
 
     /**
@@ -169,34 +187,36 @@ internal class ArmoredCoreGauges : GameGauges() {
     /** The weapons share the height of the page. One that needs no rounds takes only a line, below the others. */
     private fun Pen.weapons(all: List<Weapon>) {
         if (all.isEmpty()) {
-            frame(TOP, 153f)
-            label("NO WEAPONS", TEXT, TOP + 90f, 37f, IDLE, bold = true)
+            frame(first, 153f)
+            label("NO WEAPONS", TEXT, first + 90f, 37f, IDLE, bold = true)
             return
         }
         val (counted, endless) = all.partition { it.most > 0 }
         val lines = if (counted.isEmpty()) emptyList() else endless
         val tall = counted.ifEmpty { endless }
-        val pitch = (BOTTOM + GAP - TOP - lines.size * (LINE + GAP)) / tall.size
-        var y = TOP
+        val each = pick(78f, 100f)
+        val pitch = (last + GAP - first - lines.size * (each + GAP)) / tall.size
+        var y = first
         for (weapon in tall) {
             if (pitch > 240) bay(weapon, y, pitch - GAP) else row(weapon, y, pitch - GAP)
             y += pitch
         }
         for (weapon in lines) {
-            frame(y, LINE)
-            label(weapon.kind, TEXT, y + 51f, 34f, CREAM, bold = true, width = 240f)
-            label("NO LIMIT", 1204f, y + 51f, 34f, CREAM, RIGHT, bold = true)
-            y += LINE + GAP
+            frame(y, each)
+            val size = pick(34f, 38f)
+            label(weapon.kind, TEXT, y + each / 2 + pick(12f, 14f), size, CREAM, bold = true, width = pick(240f, 232f))
+            label("NO LIMIT", 1204f, y + each / 2 + pick(12f, 14f), size, CREAM, RIGHT, bold = true)
+            y += each + GAP
         }
     }
 
     /** One weapon with room for its count in large figures and as many rows of blocks below as fit. */
     private fun Pen.bay(weapon: Weapon, y: Float, height: Float) {
-        val k = (height / 299).coerceAtMost(1.25f)
+        val k = (height / 299).coerceAtMost(pick(1.25f, 1.32f))
         val color = colour(weapon)
         frame(y, 153 * k)
         label(weapon.kind, TEXT, y + 62 * k, 37 * k, color, bold = true, width = 425f)
-        label(state(weapon), TEXT, y + 112 * k, 28 * k, color, bold = true, width = 375f)
+        label(state(weapon), TEXT, y + 112 * k, pick(28 * k, max(28 * k, 27f)), color, bold = true, width = pick(375f, 358f))
         disc(1180f, y + 105 * k, 13 * k, color)
         if (weapon.most == 0) {
             label("NO LIMIT", 740f, y + 250 * k, 80 * k, color, bold = true, width = 490f)
@@ -269,6 +289,7 @@ internal class ArmoredCoreGauges : GameGauges() {
         const val DIALS = 4
         const val RADAR_PIXEL = 4f
 
+        // Before it is enlarged.
         const val RADAR_LEFT = 40f
         const val RADAR_TOP = 262f
         const val CENTRE_X = RADAR_LEFT + FRAME_WIDTH / 2 * RADAR_PIXEL
@@ -276,15 +297,14 @@ internal class ArmoredCoreGauges : GameGauges() {
         const val REACH = DIAL_HALF * RADAR_PIXEL
         const val LETTERS = 50 * RADAR_PIXEL
 
-        /** The column between the radar and the weapons. */
+        /** The column between the radar and the weapons, in a page that is not high. */
         const val SIDE = 508f
         const val SIDE_WIDTH = 153f
 
-        /** The column of weapons, the space between two of them, and the height of one without a count. */
-        const val TOP = 98f
-        const val BOTTOM = 752f
+        /** Where the column of weapons begins and ends, and the space between two of them. */
+        val Pen.first get() = pick(98f, -34f)
+        val Pen.last get() = pick(752f, 892f)
         const val GAP = 28f
-        const val LINE = 78f
 
         /** Where text starts in a frame, clear of its cut corner. */
         const val TEXT = 780f

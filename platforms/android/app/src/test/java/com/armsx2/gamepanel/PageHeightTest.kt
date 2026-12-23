@@ -87,6 +87,15 @@ class PageHeightTest {
             ),
             frame(Field.Camo to -100, Field.Uniform to -1, Field.Face to -1),
         ),
+        PanelGame.ArmoredCore3 to listOf(0, 1, 2, 3, 4, 5).map { count ->
+            frame(
+                Field.Health to 9999, Field.Heat to 1999, Field.Energy to 100, Field.Weapons to count, Field.Selected to 0,
+            ).also { v ->
+                for (i in 0 until count) {
+                    v.put(6 * i, if (i == 2) 0 else 999 shl 16 or 999, i).put(6 * i + 2, if (i == 2) "LASER BLADE" else "DECOY DISPENSER")
+                }
+            }
+        },
         PanelGame.AceCombat5 to listOf(0, 1).map { arcade ->
             frame(
                 Field.Speed to 2400, Field.Altitude to 65000, Field.TimeLeft to 599900, Field.Score to 99999, Field.Arcade to arcade, Field.Downed to 99,
