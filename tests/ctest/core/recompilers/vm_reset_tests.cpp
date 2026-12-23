@@ -1835,6 +1835,27 @@ TEST_F(VMSettings, AVideoEndsWithTheMachine)
 	}
 }
 
+// A state from before a video takes the EE's clock back behind the last picture. The video still counts as over 0.2 seconds
+// later, and a state from the middle of a video does not end it.
+TEST_F(VMSettings, AVideoEndsAfterALoadThatTakesTheClockBack)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithSettings();
+			cpuRegs.cycle += 1000000000;
+			StartVideo();
+			cpuRegs.cycle -= 1000000000; // what the load does
+			NextVblank(1);
+			CHECK_IN_CHILD(FMVstarted);
+			NextVblank(30000000);
+			CHECK_IN_CHILD(FMVstarted);
+			EndVideo();
+			CHECK_IN_CHILD(!FMVstarted);
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
 // The hotkey's choice is not stored. It outlasts a change of another setting, and ends when the stored choice changes.
 TEST_F(VMSettings, AChangeKeepsTextureDumpingAsTheHotkeySetIt)
 {

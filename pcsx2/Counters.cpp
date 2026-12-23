@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include <time.h>
+#include <algorithm>
 #include <cmath>
 
 #include "Common.h"
@@ -549,8 +550,9 @@ static __fi void DoFMVSwitch()
 	}
 	else if (FMVstarted)
 	{
-		const int diff = cpuRegs.cycle - eecount_on_last_vdec;
-		if (diff > 60000000)
+		// A state from before the last picture takes the cycle back behind it. The picture then counts as one of now.
+		eecount_on_last_vdec = std::min(eecount_on_last_vdec, cpuRegs.cycle);
+		if (cpuRegs.cycle - eecount_on_last_vdec > 60000000)
 		{
 			DevCon.WriteLn("FMV ended");
 			StopFMV();
