@@ -385,8 +385,9 @@ public:
 	__fi void AssertNoQueuedObserver(const char*) const {}
 #endif
 
-	// Typical size of a RGBA texture
-	u32 GetMemUsage() const { return m_size.x * m_size.y * (m_format == Format::UNorm8 ? 1 : 4); }
+	/// Bytes of the texels: every mipmap level, in the texture's format. What the driver pads or keeps beside them is
+	/// not in it.
+	u64 GetMemUsage() const;
 
 	// Helper routines for formats/types
 	static bool IsCompressedFormat(Format format)

@@ -152,6 +152,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_vk_cache_stamp_tests.cpp
 	gs_hash_cache_inject_tests.cpp
 	gs_hash_cache_limits_tests.cpp
+	gs_texture_memory_tests.cpp
 	gs_xxh_block_hasher_tests.cpp
 	gs_texture_replacement_loader_tests.cpp
 	gs_texture_replacement_worker_tests.cpp

@@ -8773,7 +8773,7 @@ GSTexture* GSTextureCache::GetNativeTexture(const Source* s)
 GSTextureCache::HashCacheMap::iterator GSTextureCache::RemoveFromHashCache(HashCacheMap::iterator it)
 {
 	HashCacheEntry& e = it->second;
-	const u32 mem_usage = e.texture->GetMemUsage();
+	const u64 mem_usage = e.texture->GetMemUsage();
 	if (e.is_replacement)
 		m_hash_cache_replacement_memory_usage -= mem_usage;
 	else

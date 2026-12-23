@@ -9,6 +9,7 @@
 #include "common/BitUtils.h"
 #include "common/StringUtil.h"
 
+#include <algorithm>
 #include <bit>
 #include <bitset>
 
@@ -279,6 +280,18 @@ u32 GSTexture::CalcUploadSize(Format format, u32 height, u32 pitch)
 {
 	const BlockInfo bi = GetBlockInfo(format);
 	return pitch * ((static_cast<u32>(height) + bi.height - 1) / bi.height);
+}
+
+u64 GSTexture::GetMemUsage() const
+{
+	u64 bytes = 0;
+	for (int level = 0; level < m_mipmap_levels; level++)
+	{
+		const u32 width = static_cast<u32>(std::max(m_size.x >> level, 1));
+		const u32 height = static_cast<u32>(std::max(m_size.y >> level, 1));
+		bytes += CalcUploadSize(height, CalcUploadPitch(width));
+	}
+	return bytes;
 }
 
 bool GSTexture::IsFeedbackFormat(Format format)

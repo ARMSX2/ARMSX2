@@ -3846,7 +3846,7 @@ void GSRendererHW::AgeScratchMipCache()
 		if (!victim_hc)
 			break;
 
-		const u32 victim_mem = victim_hc->texture ? victim_hc->texture->GetMemUsage() : 0;
+		const u64 victim_mem = victim_hc->texture ? victim_hc->texture->GetMemUsage() : 0;
 		std::erase_if(m_scratch_mip_cache, [victim_hc](const ScratchMipCacheEntry& e) {
 			return e.root_hc.get() == victim_hc;
 		});
