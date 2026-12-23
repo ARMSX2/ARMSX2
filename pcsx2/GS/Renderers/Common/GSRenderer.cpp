@@ -93,7 +93,6 @@ static GSVector4 s_last_draw_rect;
 static Common::Timer::Value s_last_gpu_reset_time;
 
 // Screen alignment
-static GSDisplayAlignment s_display_alignment = GSDisplayAlignment::Center;
 // Android portrait (GitHub #375): top-align the render instead of vertically centering it,
 // so the bottom of a tall screen is free for touch controls. Applied only when the window
 // is portrait (height > width); read live per-present. Default on; user can switch to Center.
@@ -119,7 +118,7 @@ static int s_sbs_vr_height = 0;
 // frame's on-screen rect to size the RetroArch shader chain, and it runs before them.
 static GSVector4i CalculateDrawSrcRect(const GSTexture* src, const GSVector2i real_size);
 static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const GSVector4i& src_rect,
-	const GSVector2i& src_size, GSDisplayAlignment alignment, bool flip_y, bool is_progressive);
+	const GSVector2i& src_size, bool flip_y, bool is_progressive, bool align_top_left = false);
 
 GSRenderer::GSRenderer()
 {
@@ -527,7 +526,7 @@ bool GSRenderer::Merge(int field)
 			const GSVector4i pre_src(CalculateDrawSrcRect(pre_chain, m_real_size));
 			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
 			const GSVector4 pre_dst(CalculateDrawDstRect(pres_size.x,
-				pres_size.y, pre_src, pre_chain->GetSize(), s_display_alignment,
+				pres_size.y, pre_src, pre_chain->GetSize(),
 				g_gs_device->UsesLowerLeftOrigin(), GetVideoMode() == GSVideoMode::SDTV_480P));
 			const GSVector2i on_screen(
 				static_cast<int>(std::floor((pre_dst.z - pre_dst.x) + 0.5f)),
@@ -606,7 +605,7 @@ static float GetCurrentAspectRatioFloat(bool is_progressive)
 	}
 }
 
-static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const GSVector4i& src_rect, const GSVector2i& src_size, GSDisplayAlignment alignment, bool flip_y, bool is_progressive)
+static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const GSVector4i& src_rect, const GSVector2i& src_size, bool flip_y, bool is_progressive, bool align_top_left)
 {
 	const float f_width = static_cast<float>(window_width);
 	const float f_height = static_cast<float>(window_height);
@@ -703,21 +702,9 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 	}
 	else
 	{
-		switch (alignment)
-		{
-			case GSDisplayAlignment::Center:
-				target_x = (f_width - target_width) * 0.5f;
-				break;
-			case GSDisplayAlignment::RightOrBottom:
-				target_x = (f_width - target_width);
-				break;
-			case GSDisplayAlignment::LeftOrTop:
-			default:
-				target_x = 0.0f;
-				break;
-		}
+		target_x = align_top_left ? 0.0f : ((f_width - target_width) * 0.5f);
 	}
-	const bool is_portrait_window_outer = window_height > window_width;
+	const bool is_portrait_window = window_height > window_width;
 	if (target_height >= f_height)
 	{
 		// The render is TALLER than the window, so the overflow is normally split evenly and the
@@ -727,7 +714,7 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 		// ★ This branch is the one landscape actually takes. A 4:3 game on a wide phone fills the
 		// height and pillarboxes the sides, so there is no vertical slack and the `else` below never
 		// runs — which is exactly why the landscape setting appeared to do nothing at first.
-		target_y = (s_landscape_render_top && !is_portrait_window_outer)
+		target_y = (s_landscape_render_top && !is_portrait_window)
 			? 0.0f
 			: -((target_height - f_height) * 0.5f);
 	}
@@ -735,28 +722,20 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 	{
 		// Android #375: top-align the render in a PORTRAIT window (bottom stays free for
 		// touch controls). Vertical only — horizontal alignment (target_x) is unchanged.
-		const bool is_portrait_window = is_portrait_window_outer;
-		GSDisplayAlignment v_align = alignment;
-		if ((s_portrait_render_top && is_portrait_window) ||
-			(s_landscape_render_top && !is_portrait_window))
-			v_align = GSDisplayAlignment::LeftOrTop;
-		switch (v_align)
+		if (s_portrait_render_top && is_portrait_window)
 		{
-			case GSDisplayAlignment::Center:
-				target_y = (f_height - target_height) * 0.5f;
-				break;
-			case GSDisplayAlignment::RightOrBottom:
-				target_y = (f_height - target_height);
-				break;
-			case GSDisplayAlignment::LeftOrTop:
-			default:
-				// Push clear of a notch/punch-hole camera when the host asked for it. Only applies
-				// to the top-align case; this branch already knows the render is shorter than the
-				// window, so shifting it down cannot clip the bottom.
-				target_y = (s_portrait_render_top && window_height > window_width)
-					? static_cast<float>(s_portrait_render_top_inset)
-					: 0.0f;
-				break;
+			// Push clear of a notch/punch-hole camera when the host asked for it. This branch
+			// already knows the render is shorter than the window, so shifting it down cannot
+			// clip the bottom.
+			target_y = static_cast<float>(s_portrait_render_top_inset);
+		}
+		else if (align_top_left || (s_landscape_render_top && !is_portrait_window))
+		{
+			target_y = 0.0f;
+		}
+		else
+		{
+			target_y = (f_height - target_height) * 0.5f;
 		}
 	}
 
@@ -774,8 +753,8 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 
 /// The two eye rects of side-by-side VR. Each half of the window holds a box s_sbs_vr_size percent
 /// of the half, moved within the room left over by the distance and height settings; the frame is
-/// fitted into each box at its aspect ratio and centred there. The display alignment and render-top
-/// options do not apply: a headset's lenses are centred on its halves.
+/// fitted into each box at its aspect ratio and centred there. The render-top options do not apply: a
+/// headset's lenses are centred on its halves.
 static void CalculateSideBySideRects(s32 window_width, s32 window_height, const GSVector4i& src_rect,
 	const GSVector2i& src_size, bool flip_y, bool is_progressive, GSVector4* left, GSVector4* right)
 {
@@ -792,7 +771,7 @@ static void CalculateSideBySideRects(s32 window_width, s32 window_height, const 
 	const float right_box_x = half_w + room_x + apart;
 
 	const GSVector4 fit = CalculateDrawDstRect(static_cast<s32>(box_w), static_cast<s32>(box_h), src_rect, src_size,
-		GSDisplayAlignment::Center, false, is_progressive);
+		false, is_progressive);
 	const float fit_w = fit.z - fit.x;
 	const float fit_h = fit.w - fit.y;
 	const float in_x = (box_w - fit_w) * 0.5f;
@@ -1311,7 +1290,7 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 			src_uv = GSVector4(src_rect) / GSVector4(current->GetSize()).xyxy();
 			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
 			draw_rect = CalculateDrawDstRect(pres_size.x, pres_size.y,
-				src_rect, current->GetSize(), s_display_alignment, g_gs_device->UsesLowerLeftOrigin(),
+				src_rect, current->GetSize(), g_gs_device->UsesLowerLeftOrigin(),
 				GetVideoMode() == GSVideoMode::SDTV_480P);
 			s_last_draw_rect = draw_rect;
 
@@ -1773,7 +1752,7 @@ void GSRenderer::PresentCurrentFrame()
 			const GSVector4 src_uv(GSVector4(src_rect) / GSVector4(current->GetSize()).xyxy());
 			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
 			const GSVector4 draw_rect(CalculateDrawDstRect(pres_size.x, pres_size.y,
-				src_rect, current->GetSize(), s_display_alignment, g_gs_device->UsesLowerLeftOrigin(),
+				src_rect, current->GetSize(), g_gs_device->UsesLowerLeftOrigin(),
 				GetVideoMode() == GSVideoMode::SDTV_480P));
 			s_last_draw_rect = draw_rect;
 
@@ -1824,11 +1803,6 @@ void GSTranslateWindowToDisplayCoordinatesUnclamped(float window_x, float window
 
 	*display_x = (window_x - s_last_draw_rect.x) / draw_width;
 	*display_y = (window_y - s_last_draw_rect.y) / draw_height;
-}
-
-void GSSetDisplayAlignment(GSDisplayAlignment alignment)
-{
-	s_display_alignment = alignment;
 }
 
 void GSSetPortraitRenderTopInset(int pixels)
@@ -1911,7 +1885,7 @@ bool GSRenderer::SaveSnapshotToMemory(u32 window_width, u32 window_height, bool 
 	else
 	{
 		draw_rect = CalculateDrawDstRect(window_width, window_height, src_rect, current->GetSize(),
-			GSDisplayAlignment::LeftOrTop, false, is_progressive);
+			false, is_progressive, true);
 	}
 	const u32 draw_width = static_cast<u32>(draw_rect.z - draw_rect.x);
 	const u32 draw_height = static_cast<u32>(draw_rect.w - draw_rect.y);

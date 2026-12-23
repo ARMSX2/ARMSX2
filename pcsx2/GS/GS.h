@@ -36,13 +36,6 @@ enum class GSVideoMode : u8
 	HDTV_1080I
 };
 
-enum class GSDisplayAlignment
-{
-	Center,
-	LeftOrTop,
-	RightOrBottom
-};
-
 struct GSAdapterInfo
 {
 	std::string name;
@@ -161,7 +154,6 @@ void GSStopGSDump(bool close_now = false);
 void GSPresentCurrentFrame();
 void GSThrottlePresentation();
 void GSGameChanged(const std::string& serial, u32 crc);
-void GSSetDisplayAlignment(GSDisplayAlignment alignment);
 void GSSetPortraitRenderTopAlign(bool enabled);
 /// Pixels kept clear at the top of a portrait window (display cutout / camera).
 void GSSetPortraitRenderTopInset(int pixels);
