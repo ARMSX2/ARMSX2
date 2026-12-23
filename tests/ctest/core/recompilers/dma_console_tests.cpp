@@ -1374,6 +1374,79 @@ TEST_F(Vif1Fifo, AStoreDoesNotMoveADmaStoppedInsideAQuadword)
 	}
 }
 
+// A command with the i bit stopped VIF1, the EE turned D1 off and cancels the stop. VIF1 goes on with the rest of the
+// FIFO, which no DMA does for it.
+TEST_F(Vif1Fifo, CancellingAStopGoesOnWithTheFifoWithoutADma)
+{
+	for (const Vu1 who : kEveryVu1)
+	{
+		SCOPED_TRACE(Name(who));
+		Begin(who);
+		Qw(1)[0] = VifMark(9);
+		ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, MsCal(kWork)}));
+		ASSERT_NO_FATAL_FAILURE(Store({
+			Quad{VifMark(1), kFlushE, VifItop(0x155), 0x80000000u | VifItop(0x2AA)},
+			Quad{VifMark(2), MsCal(kNext), kVifNop, VifMark(3)},
+		}));
+		KickVifNormal(1, 1);
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (memRead32(INTC_STAT) & (1u << INTC_VIF1)) != 0; }));
+		memWrite32(D1_CHCR, 0x001); // STR off
+		for (u32 i = 0; i < 1000; i++)
+			Step();
+		EXPECT_EQ(memRead32(VIF1_MARK), 1u) << "VIF1 went on though it is stopped";
+		EXPECT_EQ(Fqc(), 1u);
+		memWrite32(VIF1_FBRST, 8);
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark(3));
+		EXPECT_EQ(Vi(3), 0x11u);
+		for (u32 i = 0; i < 1000; i++)
+			Step();
+		EXPECT_EQ(memRead32(VIF1_MARK), 3u) << "the DMA ran though D1 is off";
+	}
+}
+
+// VIF1 takes what its FIFO holds without the DMAC: with the DMAC off, or suspended by D_ENABLEW, too.
+TEST_F(Vif1Fifo, TheFifoGoesOnWithTheDmacOff)
+{
+	for (const Vu1 who : kEveryVu1)
+	for (const bool suspended : {false, true})
+	for (const bool dma : {false, true})
+	{
+		SCOPED_TRACE(testing::Message() << Name(who) << (suspended ? ", suspended" : ", off") << (dma ? ", D1 is started" : ""));
+		Begin(who);
+		Qw(1)[0] = VifMark(9);
+		if (suspended)
+			memWrite32(DMAC_ENABLEW, 1u << 16);
+		else
+			memWrite32(DMAC_CTRL, 0);
+		ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, MsCal(kWork)}));
+		ASSERT_NO_FATAL_FAILURE(Store({VifMark(1), MsCal(kNext), VifItop(0x155), kFlushE}));
+		ASSERT_NO_FATAL_FAILURE(Store({VifMark(2), kVifNop, kVifNop, kVifNop}));
+		EXPECT_EQ(Fqc(), 2u);
+		if (dma)
+			KickVifNormal(1, 1);
+		else
+		{
+			ASSERT_NO_FATAL_FAILURE(RunUntilMark(2));
+			EXPECT_EQ(memRead32(VIF1_ITOPS), 0x155u);
+			EXPECT_EQ(Vi(3), 0x11u);
+		}
+		for (u32 i = 0; i < 10000; i++)
+			Step();
+		EXPECT_NE(memRead32(VIF1_MARK), 9u) << "D1 sent its data";
+		if (suspended)
+			memWrite32(DMAC_ENABLEW, 0);
+		else
+			memWrite32(DMAC_CTRL, 1);
+		if (dma)
+		{
+			ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D1_CHCR)); }));
+			EXPECT_EQ(memRead32(VIF1_MARK), 9u);
+			EXPECT_EQ(memRead32(VIF1_ITOPS), 0x155u);
+			EXPECT_EQ(Vi(3), 0x11u);
+		}
+	}
+}
+
 // With STAT.FDR set FQC counts what the GS sends, whatever the EE stored before.
 TEST_F(Vif1Fifo, FqcCountsTheGsDataWhileTheDirectionIsReversed)
 {
