@@ -22,23 +22,32 @@ class LaunchQuestionTest {
 
     @Before fun aQuestionIsUp() {
         MainActivityRuntime.prefs = FakeSharedPreferences(folderChecked = true)
+        MainActivityRuntime.nativeReady.value = true
         GlobalConfirm.ask("Close the game?", "", onDismiss = { answers++ }) { answers++ }
     }
 
     @After fun nothingIsLeft() {
         GlobalConfirm.dismiss()
+        MainActivityRuntime.nativeReady.value = false
         WindowImpl.inGameScreen.value = null
         WindowImpl.overlayVisible.value = false
     }
 
     @Test fun aLaunchTakesTheQuestionAwayUnanswered() {
-        MainActivityRuntime.launchGame("content://games/other")
+        // It ends where it makes the android.net.Uri the core opens: a JVM test has none.
+        runCatching { MainActivityRuntime.launchGame("content://games/other") }
         assertNull(GlobalConfirm.pending.value)
         assertEquals(0, answers)
     }
 
     @Test fun aLaunchOfNothingLeavesIt() {
         MainActivityRuntime.launchGame("")
+        assertNotNull(GlobalConfirm.pending.value)
+    }
+
+    /** The game that was asked about is still the one that runs. */
+    @Test fun aPlaylistWhoseDiscsCannotBeReachedLeavesIt() {
+        MainActivityRuntime.launchGame("content://games/other.m3u")
         assertNotNull(GlobalConfirm.pending.value)
     }
 

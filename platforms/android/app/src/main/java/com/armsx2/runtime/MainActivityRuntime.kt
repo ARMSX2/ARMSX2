@@ -1290,9 +1290,6 @@ open class MainActivityRuntime : ComponentActivity() {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
                 return
             }
-            // A question still up was asked before this launch. Its answer, such as closing the game with its state
-            // not saved, must not reach the game that starts.
-            com.armsx2.ui.common.GlobalConfirm.dismiss()
             // Remember the game for a post-exit re-launch from the Save Manager (#374).
             if (info != null) contextGame.value = info
             println(
@@ -1321,6 +1318,9 @@ open class MainActivityRuntime : ComponentActivity() {
                 }
                 return
             }
+            // A question still up was asked before this launch. Its answer, such as closing the game with its state
+            // not saved, must not reach the game that starts.
+            com.armsx2.ui.common.GlobalConfirm.dismiss()
             currentGame.value = game
             launchedExternally = external
             // Counted in the console's play history, as the console counts each disc it boots
