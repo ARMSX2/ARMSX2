@@ -338,18 +338,14 @@ namespace GamePanels
 		/// the screen, which can be beside it.
 		std::vector<Switch> SpiderMan3Switches(const Memory& m)
 		{
-			const u32 gauges = FindGauges(m, FindPlayer(m)), map = FindSystem(m, System::Map, Class::MapSystem);
-			const u32 look = map ? Object(m, map + 0x38, Class::MapLook) : 0;
 			// The menu, each of its parts and the look of the map have a number that stands for their name.
 			constexpr u32 NAME = 8;
-			if (!gauges || m.Read(gauges + NAME) != 0x5b99a683 || !look || m.Read(look + NAME) != 0x5d6d6cc6)
-				return {};
-			const List parts(m, gauges + 0x14, PARTS);
-			if (parts.count != PARTS)
-				return {};
 			std::vector<Switch> switches;
 			switches.reserve(PARTS);
-			for (u32 i = 0; i < PARTS; i++)
+			const u32 gauges = FindGauges(m, FindPlayer(m));
+			const List parts(m, gauges + 0x14, PARTS);
+			const bool found = gauges && m.Read(gauges + NAME) == 0x5b99a683 && parts.count == PARTS;
+			for (u32 i = 0; found && i < PARTS; i++)
 			{
 				if (!(DRAWN_PARTS >> i & 1))
 					continue;
@@ -357,15 +353,27 @@ namespace GamePanels
 				const Class kind = static_cast<Class>(part ? m.Read(part) : 0);
 				// Two other flags change while the menu comes in and goes.
 				if ((kind != Class::GuiPicture && kind != Class::GuiText) || m.Read(part + 0x3c) != gauges || m.Read(part + 0xc) & ~0x2041u)
-					return {};
-				switches.push_back({Bit(Item::Health) | Bit(Item::Adrenaline) | Bit(Item::HeroPoints), part + 0xc, 1, 0, 1, false, part + NAME});
+					continue;
+				switches.push_back({
+					.items = Bit(Item::Health) | Bit(Item::Adrenaline) | Bit(Item::HeroPoints),
+					.address = part + 0xc,
+					.bits = 1,
+					.hidden = 0,
+					.shown = 1,
+					.proof = part + NAME,
+				});
 			}
+
 			constexpr float ON_SCREEN = 500, BESIDE_IT = 5000;
+			const u32 map = FindSystem(m, System::Map, Class::MapSystem), look = map ? Object(m, map + 0x38, Class::MapLook) : 0;
+			if (!look || m.Read(look + NAME) != 0x5d6d6cc6)
+				return switches;
 			const Vector place = ReadVector(m, look + 0xa8);
-			if ((place.x != ON_SCREEN && place.x != BESIDE_IT) || place.y != 90 || place.z != 90)
-				return {};
-			switches.push_back({Bit(Item::Map), look + 0xa8, ~0u, std::bit_cast<u32>(BESIDE_IT), std::bit_cast<u32>(ON_SCREEN),
-				place.x == BESIDE_IT});
+			if ((place.x == ON_SCREEN || place.x == BESIDE_IT) && place.y == 90 && place.z == 90)
+			{
+				switches.push_back({Bit(Item::Map), look + 0xa8, ~0u, std::bit_cast<u32>(BESIDE_IT), std::bit_cast<u32>(ON_SCREEN),
+					place.x == BESIDE_IT});
+			}
 			return switches;
 		}
 

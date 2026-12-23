@@ -470,9 +470,8 @@ namespace GamePanels
 		/// The clock's word is 1, or 0 before the game has set up its display.
 		std::vector<Switch> WithClock(const Memory& m, std::vector<Switch> switches, u32 clock)
 		{
-			if (switches.empty() || m.Read(clock) > 1)
-				return {};
-			switches.push_back({Bit(Item::Clock), clock, ~0u, 0, 1});
+			if (!switches.empty() && m.Read(clock) <= 1)
+				switches.push_back({Bit(Item::Clock), clock, ~0u, 0, 1});
 			return switches;
 		}
 
@@ -507,23 +506,20 @@ namespace GamePanels
 			const u32 stars = 0x66bc8c + by, count = 0x66bc88 + by;
 			const bool stopped = m.Read(count) & below_zero;
 			const u32 state = m.Read(stars);
-			if (state > there)
-				return {};
 			// The count and the radar's byte share their words with numbers that change, so these say nothing about them. The
 			// addresses are the program's own, and it is the same one as long as its first instruction is.
 			constexpr u32 program = 0x100000;
-			switches.push_back({Bit(Item::Wanted) | (state ? 0 : Bit(Item::Other)), count, below_zero, below_zero, 0, stopped, program});
-			if (state)
+			if (state <= there)
+				switches.push_back({Bit(Item::Wanted) | (state ? 0 : Bit(Item::Other)), count, below_zero, below_zero, 0, stopped, program});
+			if (state && state <= there)
 				switches.push_back({Bit(Item::Wanted), stars, ~0u, coming, there, stopped});
 
 			// A script writes 1 when it wants no map, and 0 again. Any other number is none as well, so 2 says who wrote it.
 			constexpr u32 no_map = 2;
 			const u32 map = m.Read<u8>(0x66bca8 + by), trip = m.Read(0x66bbb4 + by);
-			if (map > no_map)
-				return {};
 			// The player's statistics, which show while the button is held, and the offer to skip a trip go with the map.
 			const bool kept = m.Read<u16>(button) || trip == 1 || trip == 4;
-			if (map != 1)
+			if (map == 0 || map == no_map)
 				switches.push_back({Bit(Item::Map) | (kept ? Bit(Item::Other) : 0), 0x66bca8 + by, 0xff, no_map, 0, map == no_map, program});
 			return switches;
 		}

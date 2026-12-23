@@ -428,6 +428,44 @@ TEST(GamePanels, SpiderMan3sGaugesGoAgainInANewMenu)
 	EXPECT_EQ(PartsOff(mem), 0u) << "what is left of the old menu is as the game left it";
 }
 
+TEST(GamePanels, SpiderMan3sPartsAreJudgedOneByOne)
+{
+	// One with a flag that is not known, of another class, or of another menu stays as it is. The others go and come back.
+	for (const auto& [at, value] : {std::pair(0xcu, 0x101u), {0u, 0x549060u}, {0x3cu, HUD + 0x100}})
+	{
+		constexpr u32 odd = HUD_PART + 0x100;
+		GuestMemory mem = Playing();
+		mem.Put(odd + at, value);
+		const std::vector<u8> before = mem.Bytes();
+		OwnDisplay display;
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), GAUGES, false));
+		EXPECT_FALSE(PartsOff(mem) & 2);
+		EXPECT_TRUE(PartsOff(mem) & 5);
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
+		EXPECT_EQ(mem.Bytes(), before);
+	}
+
+	for (const u32 wild : {0u, 2u, 0x01fffffcu, 0xfffffffcu})
+	{
+		GuestMemory mem = Playing();
+		mem.Put(HUD_PARTS + 0x20 + 1 * 4, wild);
+		OwnDisplay display;
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), GAUGES, false));
+		EXPECT_FALSE(PartsOff(mem) & 2) << wild;
+		EXPECT_TRUE(PartsOff(mem) & 5) << wild;
+	}
+
+	// It can become so while it is away, and then a state is saved.
+	GuestMemory mem = Playing();
+	const u8 flags = mem.Bytes()[HUD_PART + 0xc];
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), GAUGES, false));
+	mem.Bytes()[HUD_PART + 0xd] = 1;
+	display.PutBack(GAME, mem.Bytes());
+	EXPECT_EQ(PartsOff(mem), 0u);
+	EXPECT_EQ(mem.Bytes()[HUD_PART + 0xc], flags);
+}
+
 TEST(GamePanels, SpiderMan3sGaugesComeBackWithoutTheirList)
 {
 	ExpectItemsComeBackWithout(GAME, Playing().Bytes(), HUD + 8, 1);
@@ -458,28 +496,26 @@ TEST(GamePanels, SpiderMan3sMapHasASwitchOfItsOwn)
 TEST(GamePanels, SpiderMan3sDisplayIsLeftAloneWhenItLooksDifferent)
 {
 	const GuestMemory good = Playing();
-	const auto expect_untouched = [&](u32 address, u32 value) {
+	const auto expect_untouched = [&](u32 items, u32 address, u32 value) {
 		GuestMemory mem = good;
 		mem.Put(address, value);
 		const std::vector<u8> before = mem.Bytes();
 		OwnDisplay display;
-		EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ~0u, false)) << std::hex << address << " " << value;
+		EXPECT_FALSE(display.Update(GAME, mem.Bytes(), items, false)) << std::hex << address << " " << value;
 		EXPECT_EQ(mem.Bytes(), before);
 	};
-	for (const u32 pointer : {HUD + 0x14, HUD_PARTS + 0x10, HUD_PARTS + 0x20, HUD_PARTS + 0x20 + 51 * 4, MAP + 0x38})
+	for (const u32 wild : {0u, 2u, 0x01fffffcu, 0xfffffffcu})
 	{
-		for (const u32 wild : {0u, 2u, 0x01fffffcu, 0xfffffffcu})
-			expect_untouched(pointer, wild);
+		for (const u32 pointer : {HUD + 0x14, HUD_PARTS + 0x10})
+			expect_untouched(GAUGES, pointer, wild);
+		expect_untouched(Bit(Item::Map), MAP + 0x38, wild);
 	}
-	expect_untouched(HUD + 8, 1);
-	expect_untouched(HUD_PARTS + 8, 52);
-	expect_untouched(HUD_PART, 0x549060);
-	expect_untouched(HUD_PART + 51 * 0x100 + 0x3c, HUD + 0x100);
-	expect_untouched(HUD_PART + 51 * 0x100 + 0xc, 5);
-	expect_untouched(MAP_LOOK + 8, 1);
-	expect_untouched(MAP_LOOK + 0xa8, std::bit_cast<u32>(501.0f));
-	expect_untouched(MAP_LOOK + 0xac, 0);
-	expect_untouched(MAP_LOOK + 0xb0, 0);
+	expect_untouched(GAUGES, HUD + 8, 1);
+	expect_untouched(GAUGES, HUD_PARTS + 8, 52);
+	expect_untouched(Bit(Item::Map), MAP_LOOK + 8, 1);
+	expect_untouched(Bit(Item::Map), MAP_LOOK + 0xa8, std::bit_cast<u32>(501.0f));
+	expect_untouched(Bit(Item::Map), MAP_LOOK + 0xac, 0);
+	expect_untouched(Bit(Item::Map), MAP_LOOK + 0xb0, 0);
 }
 
 namespace

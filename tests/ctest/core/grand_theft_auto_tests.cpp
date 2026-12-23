@@ -890,6 +890,31 @@ TEST(GamePanels, ACitysGaugesComeBackWhenOneLooksDifferent)
 	}
 }
 
+TEST(GamePanels, ACitysGaugesAreJudgedOneByOne)
+{
+	// The clock's word and those of the stars and the radar in San Andreas can have a value that nobody knows.
+	const auto expect_others = [](const City& city, Item item, u32 address, u32 value) {
+		SCOPED_TRACE(static_cast<int>(city.game));
+		City odd = city;
+		odd.mem.Put(address, value);
+		GuestMemory mem = odd.mem;
+		OwnDisplay display;
+		EXPECT_TRUE(display.Update(city.game, mem.Bytes(), ~Bit(Item::Other), false));
+		EXPECT_EQ(mem.Bytes(), Without(odd, ~Bit(item)));
+	};
+	for (const City& city : CitiesInPlay())
+	{
+		if (city.game == Game::LibertyCity)
+			continue;
+		expect_others(city, Item::Clock, std::ranges::find(city.words, Item::Clock, &Gauge::item)->address, 2);
+		if (city.game == Game::SanAndreas || city.game == Game::SanAndreas3)
+		{
+			expect_others(city, Item::Wanted, STARS + Later(city.game), 6);
+			expect_others(city, Item::Map, RADAR + Later(city.game), 0x25642d03);
+		}
+	}
+}
+
 TEST(GamePanels, ACitysClockIsTheGamesUntilItIsSetUp)
 {
 	for (const City& city : CitiesInPlay())
@@ -913,8 +938,11 @@ TEST(GamePanels, ACitysDisplayIsLeftAloneWhenItLooksDifferent)
 		SCOPED_TRACE(static_cast<int>(city.game));
 		for (const Gauge& word : city.words)
 		{
-			if (word.address == STAR_COUNT + Later(city.game))
-				continue; // any number can be there
+			// These are judged by themselves.
+			if (word.item == Item::Clock && city.game != Game::LibertyCity)
+				continue;
+			if (const u32 at = word.address - Later(city.game); at == STAR_COUNT || at == STARS || at == RADAR)
+				continue;
 			for (const u32 bit : {0x10u, 0x01000000u})
 			{
 				if (!(word.bits & bit))
@@ -936,7 +964,6 @@ TEST(GamePanels, SanAndreasFadesItsStars)
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
 		const u32 state = STARS + Later(city.game), count = STAR_COUNT + Later(city.game);
-		constexpr u32 all = ~Bit(Item::Other);
 		for (const u32 step : {1u, 2u, 3u, 4u, 5u})
 		{
 			// The count goes on while they are away.
@@ -970,7 +997,7 @@ TEST(GamePanels, SanAndreasFadesItsStars)
 		EXPECT_EQ(mem.Bytes(), expected.Bytes());
 
 		mem.Put<u32>(state, 6);
-		EXPECT_FALSE(OwnDisplay().Update(city.game, mem.Bytes(), all, false)) << "a state that there is not";
+		EXPECT_FALSE(OwnDisplay().Update(city.game, mem.Bytes(), Bit(Item::Wanted), false)) << "a state that there is not";
 	}
 }
 
