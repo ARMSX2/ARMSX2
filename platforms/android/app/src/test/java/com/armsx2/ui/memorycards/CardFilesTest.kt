@@ -3,15 +3,22 @@
 
 package com.armsx2.ui.memorycards
 
+import com.armsx2.memcard.MemcardCovers
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Which files of the memory cards folder the Memory Cards screen lists. */
+/** Which files of the memory cards folder the Memory Cards screen lists, and what an import puts there. */
 class CardFilesTest {
     @get:Rule val cards = TemporaryFolder()
 
@@ -36,6 +43,15 @@ class CardFilesTest {
         file("empty.bin", 0)
         file("small.bin", 4096)
         assertEquals(emptySet<String>(), listed())
+    }
+
+    /** An imported card can be any of these, and its saves are shown on covers and in PS2 Mode. */
+    @Test
+    fun theSavesOfEveryKindOfPs2CardAreShown() {
+        for (name in listOf("mcd001.ps2", "sd2psx.mc2", "raw.bin", "sd2psx.mc2x")) file(name)
+        cards.newFolder("folder card", "_pcsx2_superblock")
+        cards.newFolder("not a card")
+        assertEquals(setOf("mcd001.ps2", "sd2psx.mc2", "raw.bin", "folder card"), MemcardCovers.cardFiles(cards.root).map { it.name }.toSet())
     }
 
     /** It would look unformatted to a game, which then offers to format it. */
@@ -63,6 +79,91 @@ class CardFilesTest {
         for (name in listOf("other.mc2", "mcd001.ps2")) assertNull(name, copyBlockReason(File(cards.root, name)))
         assertTrue(File(cards.root, "raw.binx").delete())
         assertNull(copyBlockReason(File(cards.root, "raw.bin")))
+    }
+
+    /** A card file of [size] bytes that says it has [clusters] clusters. */
+    private fun card(size: Long, clusters: Int = 8192): ByteArray =
+        ByteArray(size.toInt()).also { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt(0x30, clusters) }
+
+    private fun import(picked: String, card: ByteArray, keepBoth: Boolean = false) = placeCard(cards.root, picked, card.inputStream(), keepBoth)
+
+    /** Imports [card] as [picked] into an empty folder and returns the name it got there. */
+    private fun nameOf(picked: String, card: ByteArray): String {
+        cards.root.listFiles()!!.forEach { it.delete() }
+        val placed = import(picked, card)
+        assertFalse(picked, placed.taken)
+        assertArrayEquals(picked, card, placed.file.readBytes())
+        assertEquals(picked, setOf(placed.file.name), cards.root.list()!!.toSet())
+        assertEquals(picked, setOf(placed.file.name), listed())
+        return placed.file.name
+    }
+
+    /** The core reads only a .mc2 or .bin as a card without spare bytes. */
+    @Test
+    fun aCardWithoutSpareBytesGetsAnEndingThatSaysSo() {
+        val names = mapOf(
+            "sd2psx.mc2" to "sd2psx.mc2", "raw.bin" to "raw.bin", "LOUD.MC2" to "LOUD.mc2", "LOUD.BIN" to "LOUD.bin",
+            "opl.vmc" to "opl.vmc.bin", "card" to "card.bin", "plain.ps2" to "plain.bin", "before.mc2.PS2" to "before.mc2",
+        )
+        assertEquals(names, names.mapValues { (picked, _) -> nameOf(picked, card(8L shl 20)) })
+        assertEquals("big.mc2", nameOf("big.mc2", card(64L shl 20, clusters = 65536)))
+        // Not formatted yet, and one whose own count is wrong.
+        assertEquals("new.mc2", nameOf("new.mc2", card(8L shl 20, clusters = -1)))
+        assertEquals("small.bin", nameOf("small.bin", card(16L shl 20, clusters = 8192)))
+    }
+
+    @Test
+    fun everyOtherCardIsImportedAsAPs2OrAPs1Card() {
+        val spare = mapOf(
+            "mcd001.ps2" to "mcd001.ps2", "Old.PS2" to "Old.PS2", "dump.bin" to "dump.bin.ps2", "dump.mc2" to "dump.mc2.ps2", "card" to "card.ps2",
+        )
+        assertEquals(spare, spare.mapValues { (picked, _) -> nameOf(picked, card(16384L * 528)) })
+        val ps1 = mapOf("one.mcr" to "one.mcr", "TWO.MCD" to "TWO.mcd", "ps1.bin" to "ps1.bin.ps2", "one.mcr.ps2" to "one.mcr.ps2")
+        assertEquals(ps1, ps1.mapValues { (picked, _) -> nameOf(picked, card(PS1_CARD)) })
+    }
+
+    /** The core tells a game that an 8 MB file called .ps2 has 15887 pages, so a game that formats it lays it out for those, with
+     *  their spare bytes. */
+    @Test
+    fun aCardThatAGameFormattedAsAPs2StaysOne() {
+        for (name in listOf("sd2psx.mc2.ps2", "plain.ps2")) assertEquals(name, nameOf(name, card(8L shl 20, clusters = 7936)))
+    }
+
+    @Test
+    fun aCardOfTheSameNameStaysUntilThePlayerChooses() {
+        val first = card(8L shl 20)
+        val other = card(8L shl 20).also { it[600] = 1 }
+        import("sd2psx.mc2", first)
+        val clash = import("SD2PSX.MC2", other)
+        assertTrue(clash.taken)
+        assertEquals("sd2psx.mc2", clash.file.name)
+        assertEquals(setOf("sd2psx.mc2"), cards.root.list()!!.toSet())
+
+        assertEquals("SD2PSX-2.mc2", import(clash.name, other, keepBoth = true).file.name)
+        assertEquals(setOf("sd2psx.mc2", "SD2PSX-2.mc2"), listed())
+        assertArrayEquals(first, File(cards.root, "sd2psx.mc2").readBytes())
+    }
+
+    /** Replacing a card keeps the name it has, and the core reads a .MC2 as a card with spare bytes. */
+    @Test
+    fun aCardDoesNotReplaceOneTheCoreReadsAnotherWay() {
+        file("CARD.MC2")
+        val placed = import("CARD.MC2", card(8L shl 20))
+        assertFalse(placed.taken)
+        assertEquals("CARD-2.mc2", placed.file.name)
+        assertEquals(setOf("CARD.MC2", "CARD-2.mc2"), cards.root.list()!!.toSet())
+    }
+
+    @Test
+    fun anImportThatBreaksOffLeavesNothing() {
+        file("mcd001.ps2")
+        val broken = object : InputStream() {
+            private var left = 9L shl 20
+            override fun read(): Int = if (left-- > 0) 0 else throw IOException("the card was pulled out")
+        }
+        assertTrue(runCatching { placeCard(cards.root, "sd2psx.mc2", broken, keepBoth = false) }.isFailure)
+        assertTrue(runCatching { import("empty.mc2", ByteArray(0)) }.isFailure)
+        assertEquals(setOf("mcd001.ps2"), cards.root.list()!!.toSet())
     }
 
     private companion object {

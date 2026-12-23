@@ -10,6 +10,7 @@ import com.armsx2.MemoryCardBackup
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.config.ConfigStore
 import com.armsx2.i18n.I18n
+import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
 import kr.co.iefriends.pcsx2.NativeApp
@@ -56,12 +57,36 @@ internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.eq
  * and writes the card itself when it closes it. After a session that was cut short that file stays until the next start.
  */
 internal fun copyBlockReason(card: File): String? =
-    if ((card.extension == "mc2" || card.extension == "bin") && File(card.path + "x").isFile)
+    if (readWithoutSpareBytes(card.name) && File(card.path + "x").isFile)
         I18n.get("memcard.notWritten").format(card.name)
     else null
 
-/** The name a card file picked as [picked] gets in the memory cards folder. */
-internal fun importedName(picked: String): String = if (picked.endsWith(".ps2", true)) picked else "$picked.ps2"
+/** Whether the core reads the card file [name] as pages without their spare bytes. It reads every other one as pages with them. */
+private fun readWithoutSpareBytes(name: String): Boolean = name.endsWith(".mc2") || name.endsWith(".bin")
+
+/**
+ * The name [card], the copy of a file picked as [picked], gets in the memory cards folder: one under which the core reads
+ * it right. A whole number of megabytes is a card without spare bytes. A .ps2 of that size is one only if it counts as many
+ * clusters as fill it: it has fewer when a game formatted it under that name, and its saves are read right only as a .ps2.
+ */
+private fun importedName(picked: String, card: File): String {
+    val ps2 = picked.endsWith(".ps2", true)
+    val name = if (ps2) picked.dropLast(4) else picked
+    val ending = name.substringAfterLast('.', "").lowercase()
+    val kept = name.substringBeforeLast('.') + "." + ending
+    val bytes = card.length()
+    return when {
+        bytes % (1L shl 20) == 0L && (!ps2 || clusters(card) * 1024 == bytes) -> if (readWithoutSpareBytes(kept)) kept else "$name.bin"
+        bytes == 128L * 1024 && !ps2 && (ending == "mcr" || ending == "mcd") -> kept
+        else -> if (ps2) picked else "$picked.ps2"
+    }
+}
+
+/** How many clusters, of 1 KB, the PS2 card [card] says it has. */
+private fun clusters(card: File): Long = DataInputStream(card.inputStream()).use {
+    it.skipBytes(0x30)
+    Integer.reverseBytes(it.readInt()).toLong()
+}
 
 /** An imported card's [name], and the [file] it is in. [taken]: that is another card of its name, and the import was left out. */
 internal class PlacedCard(val name: String, val file: File, val taken: Boolean)
@@ -75,8 +100,11 @@ internal fun placeCard(directory: File, picked: String, input: InputStream, keep
     val copy = File(directory, ".import.part")
     try {
         copy.outputStream().use(input::copyTo)
-        val name = importedName(picked)
-        val existing = directory.listFiles().orEmpty().firstOrNull { it.isFile && it.name.equals(name, true) }
+        val name = importedName(picked, copy)
+        // Replacing a card keeps its name, so one the core reads another way (CARD.MC2) is not a card to replace.
+        val existing = directory.listFiles().orEmpty().firstOrNull {
+            it.isFile && it.name.equals(name, true) && readWithoutSpareBytes(it.name) == readWithoutSpareBytes(name)
+        }
         if (existing != null && !keepBoth) return PlacedCard(name, existing, taken = true)
         val target = uniqueFile(directory, name)
         check(copy.length() > 0L && copy.renameTo(target)) { "Unable to import $picked." }

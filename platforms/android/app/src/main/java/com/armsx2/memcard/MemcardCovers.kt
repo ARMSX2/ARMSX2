@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import com.armsx2.EmuState
 import com.armsx2.MemoryCardBackup
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.memorycards.isCard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -183,7 +184,7 @@ object MemcardCovers {
      *  one that lives in the console, and would be a blank page. */
     fun allSaves(context: Context): List<SaveRef> {
         val out = ArrayList<SaveRef>()
-        for (card in cardFiles(context)) runCatching {
+        for (card in cardFiles(MemoryCardBackup.cardsDir(context))) runCatching {
             Ps2MemoryCard.open(card)?.use { c ->
                 for (save in c.saves()) {
                     val sys = Ps2IconSys.parse(save.read("icon.sys")) ?: continue
@@ -264,9 +265,10 @@ object MemcardCovers {
         return out
     }
 
-    private fun cardFiles(context: Context): List<File> =
-        (MemoryCardBackup.cardsDir(context).listFiles() ?: emptyArray()).filter { f ->
-            (f.isFile && f.name.endsWith(".ps2", ignoreCase = true)) ||
+    /** The cards in [folder] whose saves can be shown. */
+    internal fun cardFiles(folder: File): List<File> =
+        (folder.listFiles() ?: emptyArray()).filter { f ->
+            (f.isFile && isCard(f)) ||
                 (f.isDirectory && File(f, "_pcsx2_superblock").exists())
         }
 
@@ -445,7 +447,7 @@ object MemcardCovers {
     private class Pick(val card: File, val folder: String, val modified: Long)
 
     private fun scan(context: Context): Map<String, File> {
-        val cards = cardFiles(context)
+        val cards = cardFiles(MemoryCardBackup.cardsDir(context))
 
         // Newest save per game across all cards, by the modified time recorded on the card.
         val picks = HashMap<String, Pick>()
