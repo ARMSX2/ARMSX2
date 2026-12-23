@@ -255,6 +255,7 @@ set(pcsx2Headers
 	IopThread/OwnerAsserts.h
 	IopThread/SharedWord.h
 	LayeredSettingsInterface.h
+	LeaderboardEntries.h
 	PINE.h
 	PineWire.h
 	Mdec.h

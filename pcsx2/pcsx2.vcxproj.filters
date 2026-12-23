@@ -2838,6 +2838,9 @@
     <ClInclude Include="Achievements.h">
       <Filter>Misc</Filter>
     </ClInclude>
+    <ClInclude Include="LeaderboardEntries.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
     <ClInclude Include="Arcade\AcGameFile.h">
       <Filter>Misc</Filter>
     </ClInclude>

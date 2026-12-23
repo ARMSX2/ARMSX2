@@ -1059,6 +1059,7 @@
     <ClInclude Include="IopGte.h" />
     <ClInclude Include="IPU\mpeg2_vlc.h" />
     <ClInclude Include="LayeredSettingsInterface.h" />
+    <ClInclude Include="LeaderboardEntries.h" />
     <ClInclude Include="PINE.h" />
     <ClInclude Include="PineWire.h" />
     <ClInclude Include="FW.h" />

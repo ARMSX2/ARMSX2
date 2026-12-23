@@ -12,6 +12,7 @@
 #include "ImGui/ImGuiFullscreen.h"
 #include "ImGui/ImGuiManager.h"
 #include "IopMem.h"
+#include "LeaderboardEntries.h"
 #include "MTGS.h"
 #include "Memory.h"
 #include "SaveState.h"
@@ -4259,10 +4260,7 @@ void Achievements::LeaderboardFetchAllCallback(
 
 void Achievements::FetchNextLeaderboardEntries()
 {
-	u32 start = 1;
-	for (rc_client_leaderboard_entry_list_t* list : s_leaderboard_entry_lists)
-		start += list->num_entries;
-
+	const u32 start = NextLeaderboardEntry(s_leaderboard_entry_lists);
 	Console.WriteLn("Achievements: Fetching entries %u to %u", start, start + LEADERBOARD_ALL_FETCH_SIZE);
 
 	if (s_leaderboard_fetch_handle)
