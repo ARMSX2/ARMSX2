@@ -468,15 +468,17 @@ vifOp(vifCode_MSCALF)
 	{
 		vifXRegs.stat.VGW = false;
 		vifFlush(idx);
-		if ([[maybe_unused]] const u32 a = gifUnit.checkPaths(1, 1, 0))
+		const u32 gif_busy = gifUnit.checkPaths(1, 1, 0);
+		if (gif_busy)
 		{
-			GUNIT_WARN("Vif MSCALF: Stall! [%d,%d]", !!(a & 1), !!(a & 2));
-			vif1Regs.stat.VGW = true;
+			GUNIT_WARN("Vif MSCALF: Stall! [%d,%d]", !!(gif_busy & 1), !!(gif_busy & 2));
+			if (idx) // only VIF1 has VGW, and the GIF wakes only VIF1. VIF0 tries again by itself.
+				vif1Regs.stat.VGW = true;
 			vifX.vifstalled.enabled = VifStallEnable(vifXch);
 			vifX.vifstalled.value = VIF_TIMING_BREAK;
 		}
 
-		if (vifX.waitforvu || vif1Regs.stat.VGW)
+		if (vifX.waitforvu || gif_busy)
 		{
 			CPU_SET_DMASTALL(idx ? vif1InternalIrq() : DMAC_VIF0, true);
 			return 0;

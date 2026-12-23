@@ -1673,6 +1673,26 @@ TEST_F(Vif0Fifo, CommandsWaitForVu0InTheFifo)
 	}
 }
 
+// MSCALF on VIF0 waits for the GIF too.
+TEST_F(Vif0Fifo, MscalfWaitsForTheGifInTheFifo)
+{
+	for (const bool interpreter : {true, false})
+	{
+		SCOPED_TRACE(interpreter ? "interpreter" : "microVU");
+		BeginVu0(interpreter);
+		KickGifNormal(0, BuildGifPacket(0, 2048, true));
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (memRead32(GIF_STAT) & (3u << 10)) == (3u << 10); }));
+		ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, MsCal(kKick)})); // VU1 kicks a packet, which waits
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !(VpuStat() & kVu1Busy); }));
+		ASSERT_NO_FATAL_FAILURE(Store0({{VifMark(1), MsCalf(kNext), VifMark(2), kVifNop}}));
+		EXPECT_EQ(memRead32(VIF0_MARK), 1u) << "VIF0 went past a command that waits";
+		EXPECT_EQ(Fqc0(), 1u);
+		ASSERT_NO_FATAL_FAILURE(RunUntilMark0(2));
+		EXPECT_EQ(VU0.VI[3].UL, 0x10u);
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D2_CHCR)); }));
+	}
+}
+
 // The EE stores more than the FIFO holds: a microprogram of 256 pairs behind a FLUSHE. The stores past the 8th wait for
 // VU0, so the EE's clock gets to the end of the program, and nothing is lost.
 TEST_F(Vif0Fifo, StoresToAFullFifoWaitAndLoseNothing)
