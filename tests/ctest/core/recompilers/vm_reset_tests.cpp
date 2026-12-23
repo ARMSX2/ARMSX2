@@ -1561,6 +1561,47 @@ TEST_F(VMReset, ALabelOfTheVu1ThreadEndsWithTheMachine)
 		::testing::ExitedWithCode(0), "");
 }
 
+// A BIOS that does not fill the ROM, as an arcade board's 2 MB, leaves the rest of it empty, whichever BIOS ran before.
+TEST_F(VMReset, AShortBiosHasNothingOfTheBiosBefore)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			EmuFolders::Bios = EmuFolders::Savestates;
+			// A ROM directory with the version in it, as LoadBiosVersion() reads it.
+			const auto write = [](const char* name, size_t size) {
+				std::vector<u8> image(size, 0xaa);
+				std::memset(image.data(), 0, 0x100);
+				const auto record = [&image](size_t index, const char* file, u32 file_size) {
+					std::memcpy(&image[index * 16], file, std::strlen(file));
+					std::memcpy(&image[index * 16 + 12], &file_size, sizeof(file_size));
+				};
+				record(0, "RESET", 0x10);
+				record(1, "ROMDIR", 0x40);
+				record(2, "ROMVER", 0x10);
+				std::memcpy(&image[0x50], "0190AC20030623", 14);
+				if (size > 3 * _1mb)
+					image[3 * _1mb] = 0x55; // the checksum is an XOR of words, which cancels equal ones
+				CHECK_IN_CHILD(FileSystem::WriteBinaryFile(Path::Combine(EmuFolders::Bios, name).c_str(), image.data(), image.size()));
+			};
+			write("long.bin", 4 * _1mb);
+			write("short.bin", 2 * _1mb);
+
+			EmuConfig.BaseFilenames.Bios = "short.bin";
+			CHECK_IN_CHILD(LoadBIOS() == BIOSLoadResult::Loaded);
+			const u32 checksum = BiosChecksum;
+			EmuConfig.BaseFilenames.Bios = "long.bin";
+			CHECK_IN_CHILD(LoadBIOS() == BIOSLoadResult::Loaded);
+			CHECK_IN_CHILD(BiosChecksum != checksum);
+			EmuConfig.BaseFilenames.Bios = "short.bin";
+			CHECK_IN_CHILD(LoadBIOS() == BIOSLoadResult::Loaded);
+			CHECK_IN_CHILD(BiosChecksum == checksum);
+			CHECK_IN_CHILD(BiosRom[3 * _1mb] == 0);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
 // The warning that the game was not saved to a card for a long time comes with every state that the player saves or loads.
 // A frontend that rewinds takes one every frame.
 TEST_F(VMReset, AStateInMemoryShowsNoWarningAboutTheCard)
