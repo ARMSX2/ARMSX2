@@ -14389,7 +14389,7 @@ bool GSRendererHW::TryGSMemClear(bool no_rt, bool preserve_rt, bool invalidate_r
 
 	if (!no_rt && (!preserve_rt || (IsOpaque() && m_cached_ctx.FRAME.FBMSK)))
 	{
-		ClearGSLocalMemory(m_context->offset.fb, m_r, GetConstantDirectWriteMemClearColor());
+		ClearGSLocalMemory(m_context->offset.fb, m_r, GetConstantDirectWriteMemClearColor(), false);
 
 		if (invalidate_rt && !preserve_rt)
 		{
@@ -14419,7 +14419,7 @@ bool GSRendererHW::TryGSMemClear(bool no_rt, bool preserve_rt, bool invalidate_r
 
 	if (!no_ds && !preserve_z)
 	{
-		ClearGSLocalMemory(m_context->offset.zb, m_r, m_vertex->buff[1].XYZ.Z);
+		ClearGSLocalMemory(m_context->offset.zb, m_r, GetConstantDirectWriteMemClearDepth(), true);
 
 		if (invalidate_z)
 		{
@@ -14457,7 +14457,13 @@ static __fi GSVector4i KeepMaskedBits(const GSVector4i& old, const GSVector4i& m
 #endif
 }
 
-void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, u32 vert_color)
+// A colour or a mask with 8 bits a channel, as a 16-bit frame stores it.
+static constexpr u16 PackRGB5A1(u32 c)
+{
+	return ((c >> 16) & 0x8000) | ((c >> 9) & 0x7C00) | ((c >> 6) & 0x3E0) | ((c >> 3) & 0x1F);
+}
+
+void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, u32 vert_color, bool is_depth)
 {
 	GL_INS("HW: ClearGSLocalMemory(): %08X %d,%d => %d,%d @ BP %x BW %u %s", vert_color, r.x, r.y, r.z, r.w, off.bp(),
 		off.bw(), GSUtil::GetPSMName(off.psm()));
@@ -14468,13 +14474,17 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 	// Words a moved depth target holds for local memory there (GSTextureCache::MoveColourPagesIntoDepthTarget)
 	// go in first, unless this clear replaces them all.
 	g_texture_cache->BeforeLocalMemoryWrite(off, r,
-		GSLocalMemory::m_psm[off.psm()].depth || (m_cached_ctx.FRAME.FBMSK & 0x00FFFFFFu) == 0);
+		is_depth || (m_cached_ctx.FRAME.FBMSK & 0x00FFFFFFu) == 0);
 
 	const int left = r.left;
 	const int right = r.right;
 	const int bottom = r.bottom;
 	int top = r.top;
-	u32 drawing_mask = GSLocalMemory::m_psm[psm].depth ? 0x0 : m_cached_ctx.FRAME.FBMSK;
+	const u32 drawing_mask = is_depth ? 0x0 : m_cached_ctx.FRAME.FBMSK;
+
+	// What a 16-bit format keeps and what it is filled with.
+	const u16 mask16 = PackRGB5A1(drawing_mask);
+	const u16 fill16 = (is_depth ? static_cast<u16>(vert_color) : PackRGB5A1(vert_color)) & ~mask16;
 
 	// Process the page aligned region first, then fall back to anything which is not.
 	// Since pages are linear in memory, we can do it basically with a vector memset.
@@ -14551,16 +14561,12 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 		}
 		else if (format == GSLocalMemory::PSM_FMT_16)
 		{
-			const u16 converted_color = ((vert_color >> 16) & 0x8000) | ((vert_color >> 9) & 0x7C00) |
-			                            ((vert_color >> 6) & 0x7E0) | ((vert_color >> 3) & 0x1F);
-			const u16 converted_mask = ((drawing_mask >> 16) & 0x8000) | ((drawing_mask >> 9) & 0x7C00) |
-			                           ((drawing_mask >> 6) & 0x7E0) | ((drawing_mask >> 3) & 0x1F);
-			const GSVector4i vcolor = GSVector4i::broadcast16(converted_color);
-			const GSVector4i mask = GSVector4i::broadcast16(converted_mask);
+			const GSVector4i vcolor = GSVector4i::broadcast16(fill16);
+			const GSVector4i mask = GSVector4i::broadcast16(mask16);
 			const u32 iterations_per_page = (pages_wide * pixels_per_page) / 8;
 			pxAssert((off.bp() & (GS_BLOCKS_PER_PAGE - 1)) == 0);
-			filled_constant = !converted_mask;
-			filled_word = static_cast<u32>(converted_color) | (static_cast<u32>(converted_color) << 16);
+			filled_constant = !mask16;
+			filled_word = static_cast<u32>(fill16) | (static_cast<u32>(fill16) << 16);
 			filled_first_page = off.bp() >> 5;
 			for (u32 current_page = off.bp() >> 5; top < page_aligned_bottom; top += pgs.y, current_page += fbw, filled_rows++)
 			{
@@ -14568,7 +14574,7 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 				m_mem.MarkPageRangeWritten(current_page, pages_wide);
 				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
 				GSVector4i* const ptr_end = ptr + iterations_per_page;
-				if (converted_mask)
+				if (mask16)
 				{
 					while (ptr != ptr_end)
 					{
@@ -14615,10 +14621,6 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 	}
 	else if (format == GSLocalMemory::PSM_FMT_16)
 	{
-		const u16 converted_mask = ((drawing_mask >> 16) & 0x8000) | ((drawing_mask >> 9) & 0x7C00) |
-		                           ((drawing_mask >> 6) & 0x7E0) | ((drawing_mask >> 3) & 0x1F);
-		const u16 converted_color = (((vert_color >> 16) & 0x8000) | ((vert_color >> 9) & 0x7C00) | ((vert_color >> 6) & 0x7E0) | ((vert_color >> 3) & 0x1F)) & ~converted_mask;
-
 		// Based on WritePixel16
 		u16* vm = m_mem.vm16();
 		for (int y = top; y < bottom; y++)
@@ -14626,7 +14628,7 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 			GSOffset::PAHelper pa = off.assertSizesMatch(GSLocalMemory::swizzle16).paMulti(0, y);
 
 			for (int x = left; x < right; x++)
-				vm[pa.value(x)] = converted_color | (vm[pa.value(x)] & converted_mask);
+				vm[pa.value(x)] = fill16 | (vm[pa.value(x)] & mask16);
 		}
 	}
 

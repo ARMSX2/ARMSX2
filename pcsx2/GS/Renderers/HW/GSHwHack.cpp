@@ -220,7 +220,7 @@ bool GSHwHack::GSC_GuitarHero(GSRendererHW& r, int& skip)
 	{
 		if (RTBW <= 4 && RTME && RFBW <= 4 && (r.m_context->TEX1.MMIN & 1) == 0)
 		{
-			r.ClearGSLocalMemory(r.m_context->offset.zb, r.m_r, 0);
+			r.ClearGSLocalMemory(r.m_context->offset.zb, r.m_r, 0, true);
 			r.SwPrimRender(r, RFBP != 0x2DC0, false);
 			skip = 1;
 		}
