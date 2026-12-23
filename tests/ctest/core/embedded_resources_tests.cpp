@@ -28,7 +28,7 @@ namespace
 {
 	namespace fs = std::filesystem;
 
-	class EmbeddedResources : public ::testing::Test
+	class EmbeddedResourcesTest : public ::testing::Test
 	{
 	protected:
 		void SetUp() override
@@ -72,7 +72,7 @@ namespace
 	};
 } // namespace
 
-TEST_F(EmbeddedResources, ShaderComesFromTheBinaryNotTheResourcesFolder)
+TEST_F(EmbeddedResourcesTest, ShaderComesFromTheBinaryNotTheResourcesFolder)
 {
 #ifndef ARMSX2_EMBEDDED_RESOURCES
 	GTEST_SKIP() << "this build reads shaders from the resources folder only";
@@ -89,7 +89,7 @@ TEST_F(EmbeddedResources, ShaderComesFromTheBinaryNotTheResourcesFolder)
 #endif
 }
 
-TEST_F(EmbeddedResources, PatchesComeFromTheBinaryNotTheResourcesFolder)
+TEST_F(EmbeddedResourcesTest, PatchesComeFromTheBinaryNotTheResourcesFolder)
 {
 #ifndef ARMSX2_EMBEDDED_RESOURCES
 	GTEST_SKIP() << "this build reads patches.zip from the resources folder only";
@@ -109,7 +109,7 @@ TEST_F(EmbeddedResources, PatchesComeFromTheBinaryNotTheResourcesFolder)
 }
 
 // What the Android app's patch screen lists: the same archive the core applies patches from.
-TEST_F(EmbeddedResources, BundledPnachFilesAreFoundByTheStartOfTheirName)
+TEST_F(EmbeddedResourcesTest, BundledPnachFilesAreFoundByTheStartOfTheirName)
 {
 	const std::string text = "gametitle=Test\n[A patch]\npatch=1,EE,00100000,word,00000000\n";
 	std::string prefix = "TEST-00001_";
