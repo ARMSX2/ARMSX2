@@ -40,8 +40,8 @@ import kr.co.iefriends.pcsx2.NativeApp
 import java.io.File
 
 /**
- * LSFG frame-generation rows: a master toggle, a multiplier, the shader family, the motion-detail
- * slider, and the Lossless.dll picker.
+ * LSFG frame-generation rows: a master toggle, a multiplier, the model with its Performance Mode,
+ * adaptive pacing, half precision, the motion-detail slider, and the Lossless.dll picker.
  *
  * Presentation only — the caller wires [onChange] to its OWN settings tier, exactly like
  * [ShaderChainSection]. That is what lets one definition serve both the All Settings
@@ -264,12 +264,15 @@ fun LsfgSection(
             onChange(enabled, multiplier, path, performance, flowScale, hz, fp16)
         }
 
-        SettingsDivider()
-        ToggleRow(
-            label = str("perf.lsfg.performance.label"),
-            value = performance,
-            description = str("perf.lsfg.performance.description"),
-        ) { on -> onChange(enabled, multiplier, path, on, flowScale, targetRate, fp16) }
+        // LSFG 3.1 has only its light shaders, so there is nothing to choose.
+        if (model == 1) {
+            SettingsDivider()
+            ToggleRow(
+                label = str("perf.lsfg.performance.label"),
+                value = performance,
+                description = str("perf.lsfg.performance.description"),
+            ) { on -> onChange(enabled, multiplier, path, on, flowScale, targetRate, fp16) }
+        }
 
         SettingsDivider()
         ToggleRow(

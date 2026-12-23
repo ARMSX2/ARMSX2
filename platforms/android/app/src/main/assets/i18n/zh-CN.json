@@ -2514,7 +2514,7 @@
  "perf.lsfg.model.description": "LSFG 4 是 Lossless Scaling 的新模型。它能更好地跟随大幅度的镜头移动，并更干净地重建移动物体露出的区域，重影和光晕更少。因此第一个生成帧需要更多计算，在 x2 时比 LSFG 3.1 稍重。x3 和 x4 的后续帧开销更低，所以倍数越高差距越小。需要 Lossless Scaling 3.3 或更高版本的 Lossless.dll；如果导入的是旧文件，则改为运行 LSFG 3.1。切换立即生效。",
  "perf.lsfg.model.unavailable": "导入的文件中没有 LSFG 4。请导入 Lossless Scaling 3.3 或更高版本的 Lossless.dll 以使用它。",
  "perf.lsfg.performance.label": "性能模式",
- "perf.lsfg.performance.description": "LSFG 3.1：使用更轻量的 3.1p 插值着色器。LSFG 4：以更小的尺寸跟踪运动，并减少一个运动层级。两种情况下 GPU 开销都更低，快速运动时略显柔和。如果你的 Lossless.dll 太旧、不含 3.1p，LSFG 3.1 会忽略此选项。",
+ "perf.lsfg.performance.description": "以更小的尺寸跟踪运动，并减少一个运动层级。GPU 开销更低，快速运动时略显柔和。",
  "perf.lsfg.fp16.label": "半精度",
  "perf.lsfg.fp16.description": "使用半精度 (fp16) 着色器，手机 GPU 运行它们通常快得多。只有 Lossless Scaling 3.3 之前的 Lossless.dll 包含它们；使用更新的文件时，帧生成以全精度运行，此设置不起作用。部分驱动对 fp16 处理不佳：如果生成的帧看起来不对，请关闭此项。开启后在下次启动游戏时生效，使用期间性能叠加层会显示 fp16。",
  "perf.lsfg.adaptive.label": "自适应帧节奏",

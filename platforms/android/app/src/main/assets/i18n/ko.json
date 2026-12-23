@@ -2514,7 +2514,7 @@
  "perf.lsfg.model.description": "LSFG 4는 Lossless Scaling의 새로운 모델입니다. 큰 카메라 움직임을 더 잘 따라가고, 움직이는 물체가 드러내는 부분을 더 깔끔하게 재구성해 고스팅과 헤일로가 줄어듭니다. 그만큼 첫 번째 생성 프레임에 작업이 더 들어서 x2에서는 LSFG 3.1보다 조금 더 무겁습니다. x3와 x4의 추가 프레임은 비용이 적어 배율이 오를수록 차이가 줄어듭니다. Lossless Scaling 3.3 이상의 Lossless.dll이 필요하며, 더 오래된 파일을 가져오면 대신 LSFG 3.1이 실행됩니다. 전환은 즉시 적용됩니다.",
  "perf.lsfg.model.unavailable": "가져온 파일에 LSFG 4가 없습니다. 사용하려면 Lossless Scaling 3.3 이상의 Lossless.dll을 가져오세요.",
  "perf.lsfg.performance.label": "성능 모드",
- "perf.lsfg.performance.description": "LSFG 3.1: 더 가벼운 3.1p 보간 셰이더를 사용합니다. LSFG 4: 더 작은 크기에서 움직임을 추적하고 움직임 단계를 하나 줄입니다. 어느 쪽이든 GPU 부담이 줄고, 빠른 움직임에서 약간 부드러워집니다. Lossless.dll이 3.1p를 포함하지 않을 만큼 오래되었다면 LSFG 3.1은 이 설정을 무시합니다.",
+ "perf.lsfg.performance.description": "더 작은 크기에서 움직임을 추적하고 움직임 단계를 하나 줄입니다. GPU 부담이 줄고, 빠른 움직임에서 약간 부드러워집니다.",
  "perf.lsfg.fp16.label": "반정밀도",
  "perf.lsfg.fp16.description": "휴대폰 GPU에서 훨씬 빠르게 실행되는 경우가 많은 반정밀도(fp16) 셰이더를 사용합니다. 이 셰이더는 Lossless Scaling 3.3 이전의 Lossless.dll에만 들어 있으며, 더 새로운 파일에서는 프레임 생성이 전체 정밀도로 실행되어 이 설정이 효과가 없습니다. 일부 드라이버는 fp16을 제대로 처리하지 못합니다. 생성된 프레임이 이상해 보이면 이 옵션을 끄세요. 켜면 다음 게임 시작부터 적용되며, 사용 중에는 성능 오버레이에 fp16이 표시됩니다.",
  "perf.lsfg.adaptive.label": "적응형 프레임 페이싱",

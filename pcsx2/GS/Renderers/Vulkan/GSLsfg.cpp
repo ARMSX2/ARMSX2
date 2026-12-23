@@ -339,7 +339,6 @@ namespace GSLsfg
 		bool s_restart = false; ///< the next Initialize starts afresh, whatever has changed
 		u32 s_multiplier = 1;
 		u8 s_flow_scale_percent = 100;
-		bool s_performance_requested = false;
 		bool s_fp16_requested = false;
 		VkExtent2D s_extent = {};
 		/// The size of the capture and generation images: the swap chain's, or a square of its longer
@@ -1233,7 +1232,6 @@ namespace GSLsfg
 		s_active = false;
 		s_restart = false;
 		s_multiplier = 1;
-		s_performance_requested = false;
 		s_fp16_requested = false;
 		s_fp16_active.store(false, std::memory_order_relaxed);
 		s_flow_scale_percent = 100;
@@ -1269,8 +1267,7 @@ namespace GSLsfg
 
 		if (s_active && !s_restart && extent.width == s_extent.width && extent.height == s_extent.height &&
 			format == s_format && multiplier == s_multiplier &&
-			GSConfig.LsfgPerformance == s_performance_requested && GSConfig.LsfgFp16 == s_fp16_requested &&
-			flow_scale_percent == s_flow_scale_percent)
+			GSConfig.LsfgFp16 == s_fp16_requested && flow_scale_percent == s_flow_scale_percent)
 		{
 			return true; // idempotent; nothing changed
 		}
@@ -1309,7 +1306,6 @@ namespace GSLsfg
 		s_format = format;
 		s_multiplier = multiplier;
 		s_flow_scale_percent = flow_scale_percent;
-		s_performance_requested = GSConfig.LsfgPerformance;
 		s_fp16_requested = GSConfig.LsfgFp16;
 
 		// ★ ORDER MATTERS, and getting it wrong here is not a compile error.

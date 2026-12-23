@@ -2514,7 +2514,7 @@
  "perf.lsfg.model.description": "LSFG 4 は Lossless Scaling の新しいモデルです。大きなカメラの動きによく追従し、動く物体の後ろから現れる部分をよりきれいに再構成するため、ゴーストやハローが減ります。そのぶん最初の生成フレームの処理が増えるので、x2 では LSFG 3.1 より少し重くなります。x3 と x4 の追加フレームは軽いため、倍率を上げるほど差は縮まります。Lossless Scaling 3.3 以降の Lossless.dll が必要です。古いファイルを読み込んだ場合は代わりに LSFG 3.1 が動作します。切り替えはすぐに反映されます。",
  "perf.lsfg.model.unavailable": "読み込んだファイルに LSFG 4 が含まれていません。使うには Lossless Scaling 3.3 以降の Lossless.dll を読み込んでください。",
  "perf.lsfg.performance.label": "パフォーマンスモード",
- "perf.lsfg.performance.description": "LSFG 3.1：軽量な 3.1p 補間シェーダーを使います。LSFG 4：動きを小さいサイズで追跡し、動きのレベルを 1 段減らします。どちらも GPU の負荷が下がり、速い動きでわずかに柔らかくなります。お使いの Lossless.dll が 3.1p を含まないほど古い場合、LSFG 3.1 はこの設定を無視します。",
+ "perf.lsfg.performance.description": "動きを小さいサイズで追跡し、動きのレベルを 1 段減らします。GPU の負荷が下がり、速い動きでわずかに柔らかくなります。",
  "perf.lsfg.fp16.label": "半精度",
  "perf.lsfg.fp16.description": "スマートフォンの GPU でかなり速く動くことが多い半精度 (fp16) シェーダーを使います。これを含むのは Lossless Scaling 3.3 より前の Lossless.dll だけで、新しいファイルではフレーム生成はフル精度で動作し、この設定は効果がありません。fp16 の扱いが苦手なドライバーもあります。生成フレームがおかしく見える場合はオフにしてください。オンにすると次にゲームを起動したときから有効になり、使用中はパフォーマンスオーバーレイに fp16 と表示されます。",
  "perf.lsfg.adaptive.label": "アダプティブ フレームペーシング",

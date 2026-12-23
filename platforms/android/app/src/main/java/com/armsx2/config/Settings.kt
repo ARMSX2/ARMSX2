@@ -783,10 +783,9 @@ data class GraphicsSettings(
     val lsfgEnabled: Boolean = false,
     val lsfgMultiplier: Int = 2,
     val lsfgDllPath: String = "",
-    /** EmuCore/GS/LsfgPerformance — LSFG 3.1p, a lighter shader family than 3.1. On by default:
-     *  this runs on a phone GPU that is already busy presenting the game, and the cheaper
-     *  pipeline is what makes frame generation pay for itself there. Falls back to 3.1 by itself
-     *  when the user's Lossless.dll predates 3.1p. */
+    /** EmuCore/GS/LsfgPerformance — LSFG 4 only: measure motion at a smaller size and one level
+     *  fewer. On by default, because this runs on a phone GPU that is already busy presenting the
+     *  game. LSFG 3.1 always runs its light shaders, 3.1p. */
     val lsfgPerformance: Boolean = true,
     /** EmuCore/GS/LsfgFp16 — LSFG's half-precision shader family, which phone GPUs run about
      *  twice as fast. On by default, as in ARMSX3. It needs shaderFloat16 on the Vulkan device,

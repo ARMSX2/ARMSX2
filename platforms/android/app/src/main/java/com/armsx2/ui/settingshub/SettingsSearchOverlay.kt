@@ -236,7 +236,7 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
 private fun matchesQuery(query: String, words: List<String>): Boolean =
     query.split(Regex("\\s+")).all { token -> words.any { it.contains(token, ignoreCase = true) } }
 
-private fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings, stopped: Boolean): Boolean {
+internal fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings, stopped: Boolean): Boolean {
     val graphics = settings.graphics
     val vulkan = settings.output.renderer in listOf("auto", "vulkan")
     return when (text) {
@@ -259,8 +259,9 @@ private fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings, 
         "audio.mic.level" -> settings.audio.micType != 0
         "audio.mic.singer2" -> settings.audio.micType == 2
         "fixes.cpuSprite.coverage" -> settings.hwFixes.cpuSpriteRenderBw != 0
-        "perf.lsfg.multiplier.label", "perf.lsfg.adaptive.label", "perf.lsfg.performance.label",
+        "perf.lsfg.multiplier.label", "perf.lsfg.adaptive.label",
         "perf.lsfg.fp16.label", "perf.lsfg.flowScale.label" -> graphics.lsfgEnabled
+        "perf.lsfg.performance.label" -> graphics.lsfgEnabled && graphics.lsfgModel == 1
         "renderer.gsDump.label" -> !stopped
         "perf.fix.skipBios", "renderer.clearShaderCache.label", "app.bootLogo", "app.library.recents",
         "app.library.coverSize", "games.overflow.gridNames", "app.bgColor",

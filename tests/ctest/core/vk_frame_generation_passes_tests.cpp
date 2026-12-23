@@ -122,6 +122,8 @@ namespace
 		{
 			VkFrameGeneration::TearDown();
 			GSConfig.LsfgModel = 0;
+			GSConfig.LsfgPerformance = true;
+			GSConfig.LsfgFlowScale = 100;
 			EmuFolders::Cache = m_old_cache;
 			std::filesystem::remove_all(m_cache);
 		}
@@ -286,6 +288,26 @@ TEST_P(VkFrameGenerationModel, RunsOnASwapChainWithManyImages)
 		EXPECT_EQ(PacedPictures(), multiplier);
 	EXPECT_EQ(state.writes_in_use, 0u);
 	EXPECT_EQ(state.signalled_twice, 0u);
+}
+
+// Performance Mode is a setting of LSFG 4. Its passes are made again, also where the motion size stays the same, and those
+// of LSFG 3.1 are left alone.
+TEST_P(VkFrameGenerationModel, PerformanceModeIsForLsfg4)
+{
+	const auto [multiplier, model] = GetParam();
+	GSConfig.LsfgModel = model;
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true, multiplier, Phone()));
+	for (const u8 flow_scale : {100, 100, 25, 25})
+	{
+		GSConfig.LsfgFlowScale = flow_scale;
+		ASSERT_NO_FATAL_FAILURE(PresentUntil(multiplier));
+		const u32 pools = state.pools_made;
+		GSConfig.LsfgPerformance = !GSConfig.LsfgPerformance;
+		const size_t pictures = PacedPictures();
+		EXPECT_EQ(state.pools_made, pools + (model == 1));
+		if (model == 0)
+			EXPECT_EQ(pictures, multiplier);
+	}
 }
 
 TEST_F(VkHalfPrecision, RunsWhereTheSettingAsksForIt)

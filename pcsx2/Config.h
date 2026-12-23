@@ -1167,9 +1167,9 @@ struct Pcsx2Config
 		bool LsfgEnabled = false;
 		u8 LsfgMultiplier = 2; // frames displayed per rendered frame: 2 = one interpolated
 		std::string LsfgDllPath;
-		// LSFG 3.1p, a lighter shader family than 3.1. Default on: this runs on a phone GPU
-		// that is already presenting the game, and the cheaper pipeline is what makes the
-		// feature pay for itself there. Falls back to 3.1 when the user's DLL predates 3.1p.
+		// LSFG 4 only: measure motion at a smaller size and one level fewer (FrameGen::Process). Default
+		// on, because this runs on a phone GPU that is already presenting the game. LSFG 3.1 always
+		// runs its light shaders, 3.1p.
 		bool LsfgPerformance = true;
 		// LSFG's half-precision shader family. On by default, as in ARMSX3: phone GPUs run fp16 about
 		// twice as fast. It needs shaderFloat16 on the device, which is asked for only while this is

@@ -2514,7 +2514,7 @@
  "perf.lsfg.model.description": "LSFG 4 là mô hình mới hơn của Lossless Scaling. Nó theo dõi chuyển động camera lớn tốt hơn và dựng lại vùng bị vật thể chuyển động để lộ ra sạch hơn, ít bóng ma và quầng sáng hơn. Việc đó tốn nhiều công hơn cho khung hình được tạo đầu tiên, nên ở x2 nó nặng hơn LSFG 3.1 một chút. Mỗi khung hình thêm ở x3 và x4 tốn ít hơn, nên chênh lệch thu hẹp khi hệ số nhân tăng. Cần Lossless.dll từ Lossless Scaling 3.3 trở lên; với tệp nhập cũ hơn, LSFG 3.1 sẽ chạy thay thế. Thay đổi có hiệu lực ngay.",
  "perf.lsfg.model.unavailable": "Tệp đã nhập không có LSFG 4. Hãy nhập Lossless.dll từ Lossless Scaling 3.3 trở lên để dùng.",
  "perf.lsfg.performance.label": "Chế độ hiệu năng",
- "perf.lsfg.performance.description": "LSFG 3.1: dùng các shader nội suy 3.1p nhẹ hơn. LSFG 4: theo dõi chuyển động ở kích thước nhỏ hơn, bớt một cấp chuyển động. Cả hai đều nhẹ hơn cho GPU, hơi mềm hơn ở chuyển động nhanh. LSFG 3.1 bỏ qua tùy chọn này nếu Lossless.dll của bạn quá cũ để có 3.1p.",
+ "perf.lsfg.performance.description": "Theo dõi chuyển động ở kích thước nhỏ hơn, bớt một cấp chuyển động. Nhẹ hơn cho GPU, hơi mềm hơn ở chuyển động nhanh.",
  "perf.lsfg.fp16.label": "Độ chính xác một nửa",
  "perf.lsfg.fp16.description": "Dùng các shader độ chính xác một nửa (fp16), thường chạy nhanh hơn nhiều trên GPU điện thoại. Chỉ các tệp Lossless.dll từ trước Lossless Scaling 3.3 mới có chúng; với tệp mới hơn, tính năng tạo khung hình chạy ở độ chính xác đầy đủ và tùy chọn này không có tác dụng. Một số driver xử lý fp16 kém: nếu khung hình được tạo trông sai, hãy tắt tùy chọn này. Khi bật, nó có hiệu lực từ lần khởi động game tiếp theo, và lớp phủ hiệu năng hiển thị fp16 khi đang dùng.",
  "perf.lsfg.adaptive.label": "Nhịp khung hình thích ứng",
