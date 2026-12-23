@@ -201,6 +201,9 @@ namespace Host
 
 		/// Implementation to retrieve a translated string.
 		s32 GetTranslatedStringImpl(const std::string_view context, const std::string_view msg, char* tbuf, size_t tbuf_space);
+
+		/// TranslatePluralToString for a host with no plural translations: msg with count in place of each %n.
+		std::string FormatPluralString(const std::string_view msg, int count);
 	} // namespace Internal
 } // namespace Host
 

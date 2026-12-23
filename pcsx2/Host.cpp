@@ -13,6 +13,7 @@
 #include "common/FileSystem.h"
 #include "common/HeterogeneousContainers.h"
 #include "common/Path.h"
+#include "common/SmallString.h"
 #include "common/StringUtil.h"
 
 #include "fmt/format.h"
@@ -142,6 +143,23 @@ void Host::ClearTranslationCache()
 	std::lock_guard lock(s_translation_string_mutex);
 	s_translation_string_map.clear();
 	s_translation_string_cache_pos = 0;
+}
+
+std::string Host::Internal::FormatPluralString(const std::string_view msg, int count)
+{
+	const TinyString count_str = TinyString::from_format("{}", count);
+
+	std::string ret(msg);
+	for (;;)
+	{
+		std::string::size_type pos = ret.find("%n");
+		if (pos == std::string::npos)
+			break;
+
+		ret.replace(pos, pos + 2, count_str.view());
+	}
+
+	return ret;
 }
 
 void Host::ReportFormattedInfoAsync(const std::string_view title, const char* format, ...)
