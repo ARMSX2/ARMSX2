@@ -743,34 +743,7 @@ void FullscreenUI::Render()
 	}
 	if (s_game_settings_changed.load(std::memory_order_relaxed))
 	{
-		if (s_game_settings_interface)
-		{
-			Error error;
-			s_game_settings_interface->RemoveEmptySections();
-
-			if (s_game_settings_interface->IsEmpty())
-			{
-				if (FileSystem::FileExists(s_game_settings_interface->GetFileName().c_str()) &&
-					!FileSystem::DeleteFilePath(s_game_settings_interface->GetFileName().c_str(), &error))
-				{
-					ImGuiFullscreen::OpenInfoMessageDialog(
-						FSUI_STR("Error"), fmt::format(FSUI_FSTR("An error occurred while deleting empty game settings:\n{}"),
-											   error.GetDescription()));
-				}
-			}
-			else
-			{
-				if (!s_game_settings_interface->Save(&error))
-				{
-					ImGuiFullscreen::OpenInfoMessageDialog(
-						FSUI_STR("Error"),
-						fmt::format(FSUI_FSTR("An error occurred while saving game settings:\n{}"), error.GetDescription()));
-				}
-			}
-
-			if (VMManager::HasValidVM())
-				Host::RunOnCPUThread([]() { VMManager::ReloadGameSettings(); });
-		}
+		SaveGameSettings();
 		s_game_settings_changed.store(false, std::memory_order_release);
 	}
 
@@ -4393,7 +4366,6 @@ void FullscreenUI::ReportStateSaveError(const std::string& message, std::optiona
 
 #if 0
 // TRANSLATION-STRING-AREA-BEGIN
-TRANSLATE_NOOP("FullscreenUI", "Error");
 TRANSLATE_NOOP("FullscreenUI", "Could not find any CD/DVD-ROM devices. Please ensure you have a drive connected and sufficient permissions to access it.");
 TRANSLATE_NOOP("FullscreenUI", "Your memory card is still saving data.\n\nWARNING: Shutting down now can IRREVERSIBLY CORRUPT YOUR MEMORY CARD.\n\nYou are strongly advised to select 'No' and let the save finish.\n\nDo you want to shutdown anyway and IRREVERSIBLY CORRUPT YOUR MEMORY CARD?");
 TRANSLATE_NOOP("FullscreenUI", "No save present in this slot.");
@@ -4467,8 +4439,6 @@ TRANSLATE_NOOP("FullscreenUI", "Enter one or more cover image URL templates belo
 TRANSLATE_NOOP("FullscreenUI", "URLs:");
 TRANSLATE_NOOP("FullscreenUI", "Saves covers using the game's title instead of serial number.");
 TRANSLATE_NOOP("FullscreenUI", "Downloading covers...");
-TRANSLATE_NOOP("FullscreenUI", "An error occurred while deleting empty game settings:\n{}");
-TRANSLATE_NOOP("FullscreenUI", "An error occurred while saving game settings:\n{}");
 TRANSLATE_NOOP("FullscreenUI", "{} is not a valid disc image.");
 TRANSLATE_NOOP("FullscreenUI", "This Session: {}");
 TRANSLATE_NOOP("FullscreenUI", "All Time: {}");

@@ -450,6 +450,8 @@ namespace FullscreenUI
 	void SetSettingsChanged(SettingsInterface* bsi, const char* section, const char* key);
 	bool GetEffectiveBoolSetting(SettingsInterface* bsi, const char* section, const char* key, bool default_value);
 	s32 GetEffectiveIntSetting(SettingsInterface* bsi, const char* section, const char* key, s32 default_value);
+	/// Writes the game's own settings to its file, or deletes the file when none are left, and has a running game read it.
+	void SaveGameSettings();
 	void DoCopyGameSettings();
 	void DoClearGameSettings();
 	void RefreshGameAutoTuneLines();

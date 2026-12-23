@@ -1765,6 +1765,38 @@ void FullscreenUI::PopulatePatchesAndCheatsList(const std::string_view serial, u
 	s_enabled_game_cheat_cache = s_game_settings_interface->GetStringList(Patch::CHEATS_CONFIG_SECTION, Patch::PATCH_ENABLE_CONFIG_KEY);
 }
 
+void FullscreenUI::SaveGameSettings()
+{
+	if (!s_game_settings_interface)
+		return;
+
+	Error error;
+	s_game_settings_interface->RemoveEmptySections();
+
+	if (s_game_settings_interface->IsEmpty())
+	{
+		if (FileSystem::FileExists(s_game_settings_interface->GetFileName().c_str()) &&
+			!FileSystem::DeleteFilePath(s_game_settings_interface->GetFileName().c_str(), &error))
+		{
+			ImGuiFullscreen::OpenInfoMessageDialog(
+				FSUI_STR("Error"), fmt::format(FSUI_FSTR("An error occurred while deleting empty game settings:\n{}"),
+									   error.GetDescription()));
+		}
+	}
+	else
+	{
+		if (!s_game_settings_interface->Save(&error))
+		{
+			ImGuiFullscreen::OpenInfoMessageDialog(
+				FSUI_STR("Error"),
+				fmt::format(FSUI_FSTR("An error occurred while saving game settings:\n{}"), error.GetDescription()));
+		}
+	}
+
+	if (VMManager::HasValidVM())
+		Host::RunOnCPUThread([]() { VMManager::ReloadGameSettings(); });
+}
+
 void FullscreenUI::DoCopyGameSettings()
 {
 	if (!s_game_settings_interface)
@@ -6538,6 +6570,9 @@ TRANSLATE_NOOP("FullscreenUI", "Use alternative method to calculate internal FPS
 TRANSLATE_NOOP("FullscreenUI", "{0}/{1}/{2}/{3}");
 TRANSLATE_NOOP("FullscreenUI", "Automatic mapping completed for {}.");
 TRANSLATE_NOOP("FullscreenUI", "Automatic mapping failed for {}.");
+TRANSLATE_NOOP("FullscreenUI", "Error");
+TRANSLATE_NOOP("FullscreenUI", "An error occurred while deleting empty game settings:\n{}");
+TRANSLATE_NOOP("FullscreenUI", "An error occurred while saving game settings:\n{}");
 TRANSLATE_NOOP("FullscreenUI", "Game settings initialized with global settings for '{}'.");
 TRANSLATE_NOOP("FullscreenUI", "Game settings have been cleared for '{}'.");
 TRANSLATE_NOOP("FullscreenUI", "Auto-tune reset: {} setting(s) put back.");
