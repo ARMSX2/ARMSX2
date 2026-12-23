@@ -220,3 +220,18 @@ TEST_F(VkDeviceFeatures, HostQueryResetWithoutItsFunctionIsLeftOut)
 	ASSERT_EQ(FakeVulkan::state.create_device_result, VK_SUCCESS);
 	EXPECT_FALSE(Settled().contains("vk_ext_host_query_reset"));
 }
+
+// The rules read the extension as the device settled it, so malisx2 has GPU time on this part from the version that
+// offers the reset.
+TEST_F(VkDeviceFeatures, HostQueryResetReachesTheDeviceRules)
+{
+	Gpu gpu = Malisx2();
+	Open(gpu, "");
+	EXPECT_TRUE(GSDeviceVK::GetInstance()->GetDeviceRules().broken_timestamp_queries);
+	TearDown();
+
+	gpu.extensions.insert("VK_EXT_host_query_reset");
+	gpu.features.insert("hostQueryReset");
+	Open(gpu, "");
+	EXPECT_FALSE(GSDeviceVK::GetInstance()->GetDeviceRules().broken_timestamp_queries);
+}

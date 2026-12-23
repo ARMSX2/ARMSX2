@@ -1061,10 +1061,10 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 	ProcessDeviceExtensions();
 
 #if defined(__ANDROID__)
-	// Mali-G615's timestamp queries never resolve. Costs the GPU-time stat only.
+	// Without GPU time the statistic reads nothing, and the auto-tuner judges the GPU by what waits for it.
 	if (m_device_rules.broken_timestamp_queries)
 	{
-		Console.WriteLn("Mali-G615: disabling GPU timing (r44p1 timestamp-query VK_NOT_READY freeze).");
+		Console.WriteLn("Mali-G615: GPU timing is off with this driver.");
 		m_gpu_timing_supported = false;
 	}
 #endif
@@ -1242,6 +1242,7 @@ void GSDeviceVK::ResolveDeviceIdentity(u32 max_push_descriptors)
 	// this to decide whether to leave a malisx2 build alone.
 	driver_context.roaa_color_access = m_optional_extensions.vk_ext_rasterization_order_attachment_access;
 	driver_context.max_push_descriptors = max_push_descriptors;
+	driver_context.host_query_reset = m_optional_extensions.vk_ext_host_query_reset;
 	if (m_optional_extensions.vk_khr_driver_properties)
 	{
 		driver_context.driver_id = static_cast<u32>(m_device_driver_properties.driverID);

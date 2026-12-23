@@ -42,6 +42,7 @@ struct Device
 	u32 driver_version = 0;
 	// VkPhysicalDevicePushDescriptorPropertiesKHR::maxPushDescriptors; 0 is "extension not enabled".
 	u32 max_push_descriptors = 0;
+	bool host_query_reset = false;
 };
 
 VulkanDeviceRules Rules(const Device& d)
@@ -54,6 +55,7 @@ VulkanDeviceRules Rules(const Device& d)
 	context.driver_version = d.driver_version;
 	context.driver_info = d.driver_info;
 	context.max_push_descriptors = d.max_push_descriptors;
+	context.host_query_reset = d.host_query_reset;
 	const GpuProfileSelection selection = GpuProfileDetector::Resolve("auto", std::string_view(), d.name, context);
 	return GpuProfileDetector::ResolveVulkanDeviceRules(selection, context, d.name);
 }
@@ -121,6 +123,20 @@ TEST(GSVulkanDeviceRules, OnlyTheMaliG615HasBrokenTimestampQueries)
 	Device renamed = kAdreno650Turnip;
 	renamed.name = "Mali-G615 MC6";
 	EXPECT_FALSE(Rules(renamed).broken_timestamp_queries);
+}
+
+// malisx2 answers timestamp queries on the G615, and its timer costs nothing there once the queries are reset from the
+// CPU. Arm's driver offers that reset too and keeps the rule.
+TEST(GSVulkanDeviceRules, MaliSX2WithHostQueryResetTimesTheGpuOnTheG615)
+{
+	Device d = kMaliSX2G615;
+	EXPECT_TRUE(Rules(d).broken_timestamp_queries);
+	d.host_query_reset = true;
+	EXPECT_FALSE(Rules(d).broken_timestamp_queries);
+
+	d = kRg477v;
+	d.host_query_reset = true;
+	EXPECT_TRUE(Rules(d).broken_timestamp_queries);
 }
 
 // Spin GPU During Readbacks measured no frame-time or CPU-time change on a Mali-G57 with malisx2,
@@ -383,6 +399,9 @@ TEST(GSVulkanDeviceRules, DescribeNamesTheRulesThatAreTrue)
 		"broken_timestamp_queries, avoid_feedback_loop_layout, exempt_malisx2_push_descriptors, skip_readback_spin");
 	EXPECT_EQ(GpuProfileDetector::DescribeDeviceRules(Rules(kMaliSX2G615)),
 		"broken_timestamp_queries, avoid_feedback_loop_layout, avoid_push_descriptors, skip_readback_spin");
+	malisx2.host_query_reset = true;
+	EXPECT_EQ(GpuProfileDetector::DescribeDeviceRules(Rules(malisx2)),
+		"avoid_feedback_loop_layout, exempt_malisx2_push_descriptors, skip_readback_spin");
 }
 
 // Each flag has its own entry in the name table. A flag added to VulkanDeviceRules without one is

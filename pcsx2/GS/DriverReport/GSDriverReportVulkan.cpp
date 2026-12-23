@@ -807,6 +807,9 @@ namespace GSDriverReport
 				// ppush is only chained, and so only filled, where the device has the extension.
 				if (props2_ok && has(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME))
 					ctx.max_push_descriptors = ppush.maxPushDescriptors;
+				// f12 is only chained, and so only filled, on a Vulkan 1.2 device. The parts a rule reads this for are.
+				ctx.host_query_reset = features2_ok && api12 && has(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME) &&
+				                       f12.hostQueryReset == VK_TRUE;
 				if (has_driver_props)
 				{
 					ctx.driver_id = driver_id;

@@ -160,6 +160,7 @@ public:
 	__fi const VkPhysicalDeviceProperties& GetDeviceProperties() const { return m_device_properties; }
 	__fi const VkPhysicalDeviceDriverPropertiesKHR& GetDeviceDriverProperties() const { return m_device_driver_properties; }
 	__fi const OptionalExtensions& GetOptionalExtensions() const { return m_optional_extensions; }
+	__fi const VulkanDeviceRules& GetDeviceRules() const { return m_device_rules; }
 
 	/// Which memory the six stream rings are allocated from, decided once in CheckFeatures from the
 	/// device's memory-type table and the driver database. VKStreamBuffer::Create reads it; nothing
