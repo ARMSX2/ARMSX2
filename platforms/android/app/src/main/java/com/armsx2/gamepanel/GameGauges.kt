@@ -83,10 +83,8 @@ internal abstract class GameGauges {
     /** What the game need not draw on its own screen while these gauges are on theirs, with the [pictures] there are. */
     open fun draws(pictures: Pictures): Set<Item> = emptySet()
 
+    /** Draws the page, and says with [Pen.onTap] what in it can be tapped. */
     abstract fun Pen.draw(v: GamePanelFrame)
-
-    /** A tap at a place in the drawing, or a hold. Returns whether it changed anything. Newer pages use [Pen.onTap]. */
-    open fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean = false
 }
 
 /** What stands on [GameGauges.ground] in the panel's bar. */

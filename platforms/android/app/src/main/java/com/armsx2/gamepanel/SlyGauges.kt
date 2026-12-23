@@ -35,17 +35,6 @@ internal class SlyGauges : GameGauges() {
     /** Whether the player has zoomed already and knows how. */
     private var zoomed = false
 
-    /** The panel with the map, as it was drawn last. */
-    private var mapRight = MIDDLE
-    private var mapBottom = 600f
-
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (v[Field.Scene] == 0 || x > mapRight || y > mapBottom) return false
-        zoom = (zoom + 1) % ZOOMS.size
-        zoomed = true
-        return true
-    }
-
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Magic, Item.Money)
 
     override val bar = BarColours(NIGHT, SKY, ORANGE)
@@ -172,8 +161,10 @@ internal class SlyGauges : GameGauges() {
             panel(x, y, x2, y2, 10f, PANEL, thief.color) { indoors(thief, job, lines, x, y, x2, y2) }
             return
         }
-        mapRight = x2
-        mapBottom = y2
+        onTap(left, top, x2 - left, y2 - top) {
+            zoom = (zoom + 1) % ZOOMS.size
+            zoomed = true
+        }
         val caption = if (job.isEmpty() && lines.isEmpty()) 0f else CAPTION_HEAD + lines.size * CAPTION_LINE
         panel(x, y, x2, y2, 10f, SEA, thief.color) {
             map(v, thief, x, y, x2, y2 - caption * .75f, y2)

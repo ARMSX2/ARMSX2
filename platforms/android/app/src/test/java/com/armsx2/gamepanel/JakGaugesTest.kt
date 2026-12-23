@@ -18,10 +18,10 @@ class JakGaugesTest {
     @Test fun aTapOnTheMapChangesHowMuchOfItShows() {
         val withMap = frame(Field.Scene to 21)
         for (gauges in listOf(second, third)) {
-            assertTrue(gauges.tap(withMap, 300f, 500f, false))
-            assertFalse("a hold", gauges.tap(withMap, 300f, 500f, true))
-            assertFalse("on the guns", gauges.tap(withMap, 1000f, 500f, false))
-            assertFalse("where there is no map", gauges.tap(frame(), 300f, 500f, false))
+            assertTrue(gauges.tapped(withMap, 300f, 500f))
+            assertFalse("a hold", gauges.tapped(withMap, 300f, 500f, true))
+            assertFalse("on the guns", gauges.tapped(withMap, 1000f, 500f))
+            assertFalse("where there is no map", gauges.tapped(frame(), 300f, 500f))
         }
     }
 

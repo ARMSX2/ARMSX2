@@ -68,11 +68,11 @@ class SlyGaugesTest {
     }
 
     @Test fun onlyAMapZooms() {
-        val outside = frameWith(Field.Scene to 3)
-        assertTrue(gauges.tap(outside, 300f, 300f, false))
-        assertFalse("the portrait", gauges.tap(outside, 900f, 300f, false))
-        assertFalse("the gadgets", gauges.tap(outside, 300f, 790f, false))
-        assertFalse(gauges.tap(frameWith(Field.Scene to 0), 300f, 300f, false))
+        val outside = frameWith(Field.Scene to 3, Field.GadgetL1 to 25)
+        assertTrue(gauges.tapped(outside, 300f, 300f))
+        assertFalse("the portrait", gauges.tapped(outside, 900f, 300f))
+        assertFalse("the gadgets", gauges.tapped(outside, 300f, 790f))
+        assertFalse(gauges.tapped(frameWith(Field.Scene to 0), 300f, 300f))
     }
 
     @Test fun anotherAreaHasAnotherMap() {

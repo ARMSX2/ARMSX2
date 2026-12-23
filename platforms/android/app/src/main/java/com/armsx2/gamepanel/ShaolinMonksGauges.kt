@@ -101,11 +101,6 @@ internal class ShaolinMonksGauges : GameGauges() {
     /** Which page is up, counted on by each tap. */
     private var turned = 0
 
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        turned++
-        return true
-    }
-
     /** The number of the page that is up, from 0. */
     internal fun page(players: Int): Int = turned % PAGES[players - 1].size
 
@@ -116,6 +111,7 @@ internal class ShaolinMonksGauges : GameGauges() {
         val fighters = List(players) { MonksFighter(v, it) }
         val page = page(players)
         val names = PAGES[players - 1]
+        onTap(left, top, right - left, bottom - top) { turned++ }
         val y = top + 6f
         if (players == 1) {
             gauges(v, fighters[0], 6f, y, 2.15f, false)

@@ -60,12 +60,6 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
         return Bitmap.createBitmap(pixels, w, map.height, Bitmap.Config.ARGB_8888)
     }
 
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (held || v[Field.Scene] == 0 || x > MAP_RIGHT) return false
-        zoom = Zoom.entries[(zoom.ordinal + 1) % Zoom.entries.size]
-        return true
-    }
-
     override val bar = BarColours(look.ground, INK, look.accent)
 
     /** Where there is no map on the page the game keeps its own. */
@@ -80,6 +74,9 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
         val above = top + EDGE
         val below = bottom - EDGE
         map(v, above, below)
+        if (v[Field.Scene] != 0) onTap(left, top, MAP_RIGHT - left, bottom - top, holds = false) {
+            zoom = Zoom.entries[(zoom.ordinal + 1) % Zoom.entries.size]
+        }
 
         // The guns share the height that the others need not have, and what those leave goes to health and eco, then to the counts.
         val guns = KINDS.filter { v[Field.Guns] ushr it.first and 7 != 0 }

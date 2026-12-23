@@ -94,10 +94,13 @@ class ShaolinMonksGaugesTest {
     @Test fun eachTapTurnsThePage() {
         val gauges = ShaolinMonksGauges()
         val v = GamePanelFrame()
+        assertFalse("while it waits for its pictures there is nothing", gauges.tapped(v, 640f, 400f))
+        gauges.sample(v, 0)
+        gauges.sample(v, 5000)
         assertEquals(0, gauges.page(1))
-        assertTrue(gauges.tap(v, 640f, 400f, false))
+        assertTrue(gauges.tapped(v, 640f, 400f))
         assertEquals(1, gauges.page(1))
-        gauges.tap(v, 640f, 400f, false)
+        gauges.tapped(v, 640f, 400f)
         assertEquals("one player has two pages", 0, gauges.page(1))
         assertEquals("and two have three", 2, gauges.page(2))
     }

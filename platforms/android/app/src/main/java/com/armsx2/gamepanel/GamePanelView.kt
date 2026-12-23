@@ -113,15 +113,13 @@ internal class GamePanelView(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val gauges = GamePanel.gauges ?: return false
+        if (GamePanel.gauges == null) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> touch = Touch(event.x, event.y, ViewConfiguration.get(context).scaledTouchSlop)
             MotionEvent.ACTION_MOVE -> touch?.at(event.x, event.y)
             MotionEvent.ACTION_UP -> if (touch?.at(event.x, event.y) == true) {
                 val held = event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()
-                val x = fit.x(event.x)
-                val y = fit.y(event.y)
-                if (pen.tap(x, y, held) || gauges.tap(GamePanel.frame, x, y, held)) invalidate()
+                if (pen.tap(fit.x(event.x), fit.y(event.y), held)) invalidate()
             }
         }
         return true
