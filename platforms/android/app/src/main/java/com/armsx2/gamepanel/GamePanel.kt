@@ -48,7 +48,7 @@ internal object GamePanel {
     var revision = 0
         private set
 
-    /** The textures the pictures are made from, kept until the set is complete and none of them will change. */
+    /** The textures the pictures are made from. Those of one scene are kept until the set is complete and none will change. */
     private var textures: Map<String, Bitmap> = emptyMap()
     private val search = PictureSearch()
     private val repainting = Repainting()
@@ -146,9 +146,10 @@ internal object GamePanel {
     private fun start(id: Int, newGeneration: Int, newScene: Int) {
         if (id != game) gauges = PanelGame.entries.getOrNull(id)?.gauges?.invoke() else gauges?.reset()
         if (id != game || newScene != scene) {
-            pictures = Pictures(emptyMap())
-            textures = emptyMap()
-            search.startOver()
+            val same = gauges.takeIf { id == game }
+            textures = same?.let { textures.filterKeys(it::stays) }.orEmpty()
+            pictures = Pictures(textures)
+            search.startOver(same?.ofScene ?: -1)
         } else {
             search.again()
         }
@@ -195,7 +196,7 @@ internal object GamePanel {
                     loading = null
                     if (missing != 0) search.end(missing, left and missing, SystemClock.uptimeMillis())
                     if (left and changed != 0) repainting.again()
-                    textures = if (search.complete && drawing.changing == 0) emptyMap() else all
+                    textures = if (search.complete && drawing.changing == 0) all.filterKeys(drawing::stays) else all
                     made?.let {
                         pictures = it
                         revision++

@@ -63,9 +63,9 @@ internal class PictureSearch {
 
     val complete: Boolean get() = missing == 0
 
-    /** For another set of pictures. */
-    fun startOver() {
-        missing = -1
+    /** For another set of pictures, or only of these [parts] of them. */
+    fun startOver(parts: Int = -1) {
+        missing = missing or parts
         attempts = 0
     }
 

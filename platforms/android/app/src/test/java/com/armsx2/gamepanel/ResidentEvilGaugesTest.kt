@@ -24,6 +24,11 @@ class ResidentEvilGaugesTest {
         assertFalse("where there is no map", gauges.tap(frame(Field.Room to -1), 300f, 500f, false))
     }
 
+    @Test fun onlyTheItemsStayWhenTheAreaChanges() {
+        assertEquals(GamePanelNative.DISC_PART, gauges.ofScene)
+        assertEquals(listOf("item4", "item170"), listOf("item4", "room4", "item170", "sheets", "ground", "signs").filter(gauges::stays))
+    }
+
     // The same item as in the test of the emulator's side, which packs it.
     @Test fun anItemOfTheCaseIsUnpacked() {
         val v = frame(Field.Selected to 1)

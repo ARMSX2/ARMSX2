@@ -38,6 +38,15 @@ internal abstract class GameGauges {
     open fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = textures
 
     /**
+     * The parts of the game's pictures that every scene has its own of, as [GamePanelNative.load] takes them. When the scene
+     * changes they are loaded again, and only the textures that [stays] knows are kept.
+     */
+    open val ofScene: Int get() = -1
+
+    /** Whether a texture is the same in every scene, and one that [draw] uses as it is. */
+    open fun stays(name: String): Boolean = false
+
+    /**
      * The parts of the game's pictures that the game goes on painting, such as a map it uncovers as the player walks, as
      * [GamePanelNative.load] takes them. They are loaded again when [painted] gives another number.
      */

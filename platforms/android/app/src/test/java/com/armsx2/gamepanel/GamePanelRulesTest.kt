@@ -113,6 +113,16 @@ class GamePanelRulesTest {
         assertEquals("nor in another scene", 6, search.due(now + 600_000))
     }
 
+    @Test fun aNewSceneAsksForItsOwnPartsAndForWhatIsStillMissing() {
+        val search = PictureSearch()
+        search.startOver()
+        search.ask(now, left = 6)
+        search.startOver(disc)
+        assertEquals("at once", disc or 6, search.ask(now + 1, left = 0))
+        search.startOver(disc)
+        assertEquals(disc, search.due(now + 2))
+    }
+
     @Test fun aPictureThatChangesIsLoadedAgainAtMostEveryTwoSeconds() {
         val repainting = Repainting()
         assertFalse("nothing there", repainting.due(0, now))

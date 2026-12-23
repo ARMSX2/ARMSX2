@@ -29,6 +29,10 @@ internal class ResidentEvilGauges : GameGauges() {
         return true
     }
 
+    // The game has the items in memory from its start on, all of them.
+    override val ofScene: Int get() = GamePanelNative.DISC_PART
+    override fun stays(name: String): Boolean = name.startsWith("item")
+
     override val bar = BarColours(GROUND, INK, ORANGE)
 
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Weapon, Item.Ammunition)
