@@ -217,6 +217,7 @@ namespace GamePanels
 		Money,
 		Adrenaline,
 		HeroPoints,
+		Other, // something that no page draws, so that what goes with it stays too
 	};
 
 	constexpr u32 Bit(Item item) { return 1u << static_cast<u32>(item); }

@@ -29,7 +29,7 @@ namespace
 	constexpr u32 DATA = 0x1000000, RACE = 0x1010000, DASHBOARD = 0x1020000, CARS = 0x1030000, TABLE = 0x1031000;
 	constexpr u32 FILES = 0x1032000, TRACK = 0x1033000, OUTLINE = 0x1034000, PICTURE = 0x1035000, TRANSFERS = 0x1036000;
 	constexpr u32 COURSE = 0x1037000, PIXELS = 0x1040000, COLOURS = 0x1050000;
-	constexpr u32 PARTS = DASHBOARD + 0x58, CHOSEN = DASHBOARD + 0x5c, INSTRUMENTS = DASHBOARD + 0x108;
+	constexpr u32 PARTS = DASHBOARD + 0x58, CHOSEN = DASHBOARD + 0x5c, INSTRUMENTS = DASHBOARD + 0x108, MESSAGE = DASHBOARD + 0x228c;
 
 	constexpr u32 Car(u32 i) { return 0x1100000 + i * 0x10000; }
 	constexpr u32 Physics(u32 i) { return Car(i) + 0x4000; }
@@ -77,6 +77,8 @@ namespace
 			Put(CHOSEN, 0x3fau);
 			Put(DASHBOARD + 0x14, INSTRUMENTS);
 			Put(INSTRUMENTS, 0xbe010201u);
+			Put(MESSAGE, 0x01020301u);
+			Put(MESSAGE + 0x54, 1.0f);
 			for (u32 shown : {0x1398, 0x1300, 0x15f8, 0x1588, 0x14a8})
 				Put<u8>(DASHBOARD + shown, 1);
 			Put(DASHBOARD + 0x13b0, 2);
@@ -561,10 +563,10 @@ TEST(GranTurismo4Display, TheMapGoesWithOneWriteAndComesBackWithAnother)
 	EXPECT_FALSE(display.Update(GAME, memory.bytes, 0, false));
 }
 
-TEST(GranTurismo4Display, EachItemHasItsOwnSwitchAndTheMessagesStay)
+TEST(GranTurismo4Display, EachItemHasItsOwnSwitch)
 {
 	const std::pair<Item, u32> parts[] = {
-		{Item::Map, 0x3f8}, {Item::Rank, 0x3ba}, {Item::Lap, 0x3da}, {Item::Times, 0x3ea}, {Item::Speed, 0x3fa}};
+		{Item::Map, 0x3f8}, {Item::Rank, 0x3ba}, {Item::Lap, 0x3da}, {Item::Times, 0x3ea}, {Item::Speed, 0x3f2}};
 	for (const auto& [item, left] : parts)
 	{
 		RaceMemory memory;
@@ -577,11 +579,10 @@ TEST(GranTurismo4Display, EachItemHasItsOwnSwitchAndTheMessagesStay)
 		EXPECT_EQ(memory.bytes, before);
 	}
 
-	// The part with bit 8 has the messages.
 	RaceMemory memory;
 	OwnDisplay display;
 	display.Update(GAME, memory.bytes, ALL, false);
-	EXPECT_EQ(memory.Get(PARTS), 0x388u);
+	EXPECT_EQ(memory.Get(PARTS), 0x380u);
 	EXPECT_EQ(memory.Get(INSTRUMENTS), 0xbe010200u);
 	EXPECT_TRUE(display.Update(GAME, memory.bytes, MAP, false));
 	EXPECT_EQ(memory.Get(PARTS), 0x3f8u);
@@ -596,7 +597,7 @@ TEST(GranTurismo4Display, ALicenceTestKeepsItsTimes)
 	memory.Put(DASHBOARD, 0x680d00u);
 	OwnDisplay display;
 	display.Update(GAME, memory.bytes, ALL, false);
-	EXPECT_EQ(memory.Get(PARTS), 0x398u);
+	EXPECT_EQ(memory.Get(PARTS), 0x390u);
 	EXPECT_EQ(memory.Get(INSTRUMENTS), 0xbe010200u);
 	EXPECT_FALSE(display.Update(GAME, memory.bytes, ALL, false));
 }
@@ -608,7 +609,7 @@ TEST(GranTurismo4Display, OnlyWhatWasTakenOffAndTheGameStillWantsComesBack)
 	memory.Put(PARTS, 0x3eau);
 	OwnDisplay display;
 	display.Update(GAME, memory.bytes, ALL, false);
-	EXPECT_EQ(memory.Get(PARTS), 0x388u);
+	EXPECT_EQ(memory.Get(PARTS), 0x380u);
 	display.Update(GAME, memory.bytes, 0, false);
 	EXPECT_EQ(memory.Get(PARTS), 0x3eau);
 
@@ -620,13 +621,55 @@ TEST(GranTurismo4Display, OnlyWhatWasTakenOffAndTheGameStillWantsComesBack)
 	EXPECT_EQ(memory.Get(CHOSEN), 0x3f8u);
 }
 
-TEST(GranTurismo4Display, TheInstrumentsGoAgainAfterAChangeOfTheView)
+TEST(GranTurismo4Display, AMessageComesBackAtOnceAndWithoutTheInstruments)
+{
+	RaceMemory memory;
+	OwnDisplay display;
+	display.Update(GAME, memory.bytes, ALL, false);
+	memory.Put(MESSAGE + 0x90, std::string_view("FULL THROTTLE"));
+	EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false));
+	EXPECT_EQ(memory.Get(PARTS), 0x388u);
+	EXPECT_EQ(memory.Get(INSTRUMENTS), 0xbe010200u);
+	EXPECT_FALSE(display.Update(GAME, memory.bytes, ALL, false));
+
+	// Also when there is nothing to read any more, as after failing a licence test.
+	memory.Put<u8>(MESSAGE + 0x90, 0);
+	EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false));
+	EXPECT_EQ(memory.Get(PARTS), 0x380u);
+	memory.Put<u8>(MESSAGE + 0x90, 'A');
+	memory.Put(DASHBOARD + 0xbc, 0.0f);
+	EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false));
+	EXPECT_EQ(memory.Get(PARTS), 0x388u);
+
+	// One that is not drawn is none. A message can be a picture too.
+	memory.Put(DASHBOARD + 0xbc, 1.0f);
+	const std::tuple<u32, u32, u32> faint[] = {{MESSAGE, 0, 0x01020301}, {MESSAGE + 0x54, 0, 0x3f800000}};
+	for (const auto& [address, off, on] : faint)
+	{
+		memory.Put(address, off);
+		EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false)) << address;
+		EXPECT_EQ(memory.Get(PARTS), 0x380u);
+		memory.Put(address, on);
+		EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false)) << address;
+		EXPECT_EQ(memory.Get(PARTS), 0x388u);
+	}
+	memory.Put<u8>(MESSAGE + 0x90, 0);
+	memory.Put(MESSAGE + 0x30, 0x01234560u);
+	EXPECT_FALSE(display.Update(GAME, memory.bytes, ALL, false));
+	EXPECT_TRUE(display.Update(GAME, memory.bytes, 0, false));
+	EXPECT_EQ(memory.Get(PARTS), 0x3fau);
+	EXPECT_EQ(memory.Get(INSTRUMENTS), 0xbe010201u);
+}
+
+TEST(GranTurismo4Display, TheInstrumentsStayAwayThroughAChangeOfTheView)
 {
 	RaceMemory memory;
 	OwnDisplay display;
 	display.Update(GAME, memory.bytes, ALL, false);
 	memory.Put(INSTRUMENTS, 0xbe010201u);
+	EXPECT_EQ(memory.Get(PARTS), 0x380u) << "the game draws them only with this part, which it leaves as it is";
 	EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false));
+	EXPECT_EQ(memory.Get(PARTS), 0x380u);
 	EXPECT_EQ(memory.Get(INSTRUMENTS), 0xbe010200u);
 	EXPECT_FALSE(display.Update(GAME, memory.bytes, ALL, false));
 
@@ -667,7 +710,9 @@ TEST(GranTurismo4Display, NothingIsWrittenToAWordThatIsNotAsItShouldBe)
 		memory.Put(address, value);
 		const std::vector<u8> before = memory.bytes;
 		OwnDisplay display;
-		EXPECT_FALSE(display.Update(GAME, memory.bytes, Bit(Item::Speed), false)) << address;
+		display.Update(GAME, memory.bytes, Bit(Item::Speed), false);
+		EXPECT_EQ(memory.Get(PARTS), 0x3f2u) << address;
+		memory.Put(PARTS, 0x3fau);
 		EXPECT_EQ(memory.bytes, before) << address;
 	}
 }

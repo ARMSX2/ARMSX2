@@ -31,7 +31,7 @@ namespace GamePanels
 		// Offsets into the dashboard object. PARTS has a bit for each part of the display that is drawn, CHOSEN the parts
 		// the game itself wants drawn. INSTRUMENTS points to the speed, gear, revs, pedals and warning lights of the view.
 		constexpr u32 INSTRUMENTS = 0x14, PARTS = 0x58, CHOSEN = 0x5c;
-		constexpr u32 MAP_PART = 0x02, TIMES_PART = 0x10, LAP_PART = 0x20, RANK_PART = 0x40;
+		constexpr u32 MAP_PART = 0x02, INSTRUMENTS_PART = 0x08, TIMES_PART = 0x10, LAP_PART = 0x20, RANK_PART = 0x40;
 		constexpr u32 KNOWN_PARTS = 0x7ff;
 		constexpr u32 RACE_DASHBOARD = 0x67e278; // what the object starts with. A licence test has another kind.
 
@@ -268,6 +268,13 @@ namespace GamePanels
 		{"outline", 0, 0, 4, Layout::Linear, 0x0, 0x0, 0, 0, 0, FindGranTurismo4Outline},
 	};
 
+	/// Whether the game has a line of text above the instruments, such as a penalty or what to do in a licence test.
+	static bool ShowsMessage(const Memory& m, u32 dashboard)
+	{
+		const u32 message = dashboard + 0x228c;
+		return m.Read<u8>(message) && m.Read<float>(message + 0x54) > 0 && (m.Read<u8>(message + 0x90) || m.Read(message + 0x30));
+	}
+
 	static std::vector<Switch> GranTurismo4Switches(const Memory& m)
 	{
 		const std::optional<Race> race = FindRace(m);
@@ -282,8 +289,11 @@ namespace GamePanels
 		if (m.Read(race->dashboard) == RACE_DASHBOARD)
 			switches.push_back(part(Item::Times, TIMES_PART));
 
-		// The part with the instruments has the game's messages too, such as penalties and what to do in a licence test. The
-		// instruments alone have a switch of their own, which the game turns on again with every change of the view.
+		// The message goes with the instruments. While there is one, they have to go by a switch of their own, which the game
+		// turns on again with every change of the view. It draws them once then before they are gone.
+		switches.push_back(part(Item::Speed, INSTRUMENTS_PART));
+		if (ShowsMessage(m, race->dashboard))
+			switches.back().items |= Bit(Item::Other);
 		const u32 instruments = m.Read(race->dashboard + INSTRUMENTS);
 		if ((instruments == race->dashboard + 0x108 || instruments == race->dashboard + 0xd58) && m.Read<u8>(instruments) <= 1)
 			switches.push_back({Bit(Item::Speed), instruments, 0xff, 0, 1});
