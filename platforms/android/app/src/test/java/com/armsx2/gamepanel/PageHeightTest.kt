@@ -81,6 +81,17 @@ class PageHeightTest {
                 .put(51, "BLACK OPS").put(57, *IntArray(5) { 10 shl 16 or 10 }).put(62, 12 shl 16 or 12),
             frame(Field.Health to 5, Field.Capacity to 100, Field.Weapons to 1).put(0, 12, 0).put(2, "GLOCK").put(62, 0xffff),
         ),
+        PanelGame.FinalFantasyX to listOf(0 to 7, 1 to 7, 1 to 3, 1 to 1).map { (fight, count) ->
+            frame(Field.InFight to fight, Field.Members to count, Field.Money to 999999999).also { v ->
+                for (i in 0 until count) {
+                    val here = if (i < 3) 1 shl 31 else 0
+                    v.put(6 * i, "KIMAHRI").put(6 * i + 2, 99999 or (100 shl 17) or (99 shl 24) or here, 99999, 9999 shl 16 or 9999, 3 or (i shl 19))
+                }
+                if (fight == 0) return@also
+                for (i in 0 until 6) v.put(42 + i, (0x8100 or (i shl 4) or i % 4 shl 16) or 1)
+                for (i in 0 until 4) v.put(48 + 4 * i, "Garuda Mark Two")
+            }
+        },
         PanelGame.GodHand to listOf(
             frame(
                 Field.Health to 2000, Field.Capacity to 2000, Field.Tension to 1000, Field.TensionCap to 1000, Field.TensionNeeded to 500, Field.Level to 4,

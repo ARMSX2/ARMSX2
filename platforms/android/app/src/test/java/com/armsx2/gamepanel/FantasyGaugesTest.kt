@@ -9,6 +9,7 @@ import com.armsx2.gamepanel.FantasyGauges.Mark
 import com.armsx2.gamepanel.FantasyGauges.Member
 import com.armsx2.gamepanel.FantasyGauges.State
 import com.armsx2.gamepanel.FantasyGauges.Turn
+import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -92,12 +93,16 @@ class FantasyGaugesTest {
 
     @Test fun aTapOnTheMapZooms() {
         val withMap = frame(Field.Scene to 5)
-        assertTrue(gauges.tap(withMap, 334f, 442f, false))
-        assertTrue("and back", gauges.tap(withMap, 334f, 442f, false))
-        assertFalse("a hold", gauges.tap(withMap, 334f, 442f, true))
-        assertFalse("on the party", gauges.tap(withMap, 900f, 442f, false))
-        assertFalse("where there is no map", gauges.tap(frame(), 334f, 442f, false))
-        assertFalse("in a fight", gauges.tap(frame(Field.Scene to 5, Field.InFight to 1), 334f, 442f, false))
+        // One corner that starts an outline, as Pictures.numbers takes it.
+        val corner = intArrayOf(0, 0, 0, 0, 0x3f80, 0, 0, 0).map { it or (255 shl 24) }.toIntArray()
+        val floor = Pictures(mapOf("floor" to Bitmap.createBitmap(corner, corner.size, 1, Bitmap.Config.ARGB_8888)))
+        assertTrue(gauges.tapped(withMap, 334f, 442f, pictures = floor))
+        assertTrue("and back", gauges.tapped(withMap, 334f, 442f, pictures = floor))
+        assertFalse("a hold", gauges.tapped(withMap, 334f, 442f, true, floor))
+        assertFalse("on the party", gauges.tapped(withMap, 900f, 442f, pictures = floor))
+        assertFalse("where there is no map", gauges.tapped(frame(), 334f, 442f, pictures = floor))
+        assertFalse("before its picture is there", gauges.tapped(withMap, 334f, 442f))
+        assertFalse("in a fight", gauges.tapped(frame(Field.Scene to 5, Field.InFight to 1), 334f, 442f, pictures = floor))
     }
 
     @Test fun onlyTheFloorIsLoadedAgainInAnotherPlace() {

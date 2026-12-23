@@ -42,30 +42,28 @@ internal class FantasyGauges : GameGauges() {
         when {
             v[Field.InFight] != 0 -> fight(v, party)
             v[Field.Scene] != 0 && "floor" in pictures -> {
-                window(LEFT, TOP, 640f, BOTTOM - TOP)
-                place(v, LEFT + 26f, TOP + 56f, 588f)
-                map(v, LEFT + 14f, TOP + 82f, 612f, 578f)
-                label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 26f, BOTTOM - 32f, 24f, DIM, bold = true, width = 240f)
-                money(v, LEFT + 614f, BOTTOM - 28f)
-                rows(party, 692f, TOP, RIGHT_EDGE - 692f, BOTTOM - TOP)
+                val width = pick(640f, 680f)
+                val under = pick(82f, 90f)
+                window(LEFT, first, width, last - first)
+                place(v, LEFT + 26f, first + pick(56f, 62f), width - 52f)
+                map(v, LEFT + 14f, first + under, width - 28f, last - first - under - pick(84f, 94f))
+                label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 26f, last - pick(32f, 34f), pick(24f, 28f), DIM, bold = true, width = pick(240f, 268f))
+                money(v, LEFT + width - 26f, last - pick(28f, 32f))
+                onTap(LEFT, first, width, last - first, holds = false) { near = !near }
+                val x = LEFT + width + pick(16f, 12f)
+                rows(party, x, first, RIGHT_EDGE - x, last - first)
             }
             else -> {
-                window(LEFT, TOP, RIGHT_EDGE - LEFT, 92f)
-                place(v, LEFT + 26f, TOP + 61f, 760f)
-                money(v, RIGHT_EDGE - 26f, TOP + 61f)
+                window(LEFT, first, RIGHT_EDGE - LEFT, 92f)
+                place(v, LEFT + 26f, first + 61f, 760f)
+                money(v, RIGHT_EDGE - 26f, first + 61f)
                 val half = (RIGHT_EDGE - LEFT - GAP) / 2
-                val top = TOP + 92f + GAP
+                val top = first + 92f + GAP
                 val left = (party.size + 1) / 2
-                rows(party.take(left), LEFT, top, half, BOTTOM - top)
-                rows(party.drop(left), LEFT + half + GAP, top, half, BOTTOM - top)
+                rows(party.take(left), LEFT, top, half, last - top)
+                rows(party.drop(left), LEFT + half + GAP, top, half, last - top)
             }
         }
-    }
-
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (held || v[Field.InFight] != 0 || v[Field.Scene] == 0 || x > LEFT + 640f) return false
-        near = !near
-        return true
     }
 
     private fun Pen.window(x: Float, y: Float, w: Float, h: Float, rim: Int = RIM) {
@@ -74,11 +72,11 @@ internal class FantasyGauges : GameGauges() {
     }
 
     private fun Pen.place(v: GamePanelFrame, x: Float, baseline: Float, w: Float) =
-        label(v.text(REST, PLACE_SIZE), x, baseline, 42f, INK, bold = true, width = w)
+        label(v.text(REST, PLACE_SIZE), x, baseline, pick(42f, 48f), INK, bold = true, width = w)
 
     private fun Pen.money(v: GamePanelFrame, right: Float, baseline: Float) {
-        label("GIL", right, baseline, 26f, DIM, RIGHT, bold = true)
-        label("%,d".format(Locale.US, v[Field.Money]), right - 56f, baseline, 42f, GOLD, RIGHT, bold = true, width = 380f)
+        label("GIL", right, baseline, pick(26f, 30f), DIM, RIGHT, bold = true)
+        label("%,d".format(Locale.US, v[Field.Money]), right - pick(56f, 64f), baseline, pick(42f, 50f), GOLD, RIGHT, bold = true, width = pick(380f, 330f))
     }
 
     // ---- The party ----
@@ -108,9 +106,10 @@ internal class FantasyGauges : GameGauges() {
 
     /** One below the other, each with all that the game's own menu has of them. */
     private fun Pen.rows(party: List<Member>, x: Float, y: Float, w: Float, h: Float) {
-        val each = min((h + GAP) / party.size.coerceAtLeast(1) - GAP, 150f)
+        val each = min((h + GAP) / party.size.coerceAtLeast(1) - GAP, pick(150f, 285f))
         party.forEachIndexed { i, member ->
             val top = y + i * (each + GAP)
+            if (high) return@forEachIndexed highRow(member, x, top, w, each)
             val s = each / 98f
             window(x, top, w, each)
             val face = min(96f * s, 128f)
@@ -127,6 +126,26 @@ internal class FantasyGauges : GameGauges() {
         }
     }
 
+    /** In a high page the name is below the face, and the values have the rest of the width. */
+    private fun Pen.highRow(member: Member, x: Float, y: Float, w: Float, h: Float) {
+        window(x, y, w, h)
+        val s = h / 157f
+        val face = 124f
+        face(member.mark, member.name, x + 16f, y + 16f * s, face, member.health == 0)
+        label(member.name, x + 16f + face / 2, y + h - 18f * s, 36f, if (member.health == 0) RED else INK, CENTER, bold = true, width = face + 14f)
+        val left = x + face + 40f
+        val right = x + w - 18f
+        val text = min(s, 1.25f)
+        pair("HP", member.health, member.mostHealth, colour(member), left, right, y + 52f * s, 48f * text)
+        pair("MP", member.magic, member.mostMagic, INK, left, right, y + 97f * s, 45f * text)
+        var from = left
+        if (member.levels > 0) {
+            label("S.LV ${member.levels}", left, y + 141f * s, 33f, CYAN, bold = true)
+            from += 130f
+        }
+        meter(from, y + 124f * s, right - from, 14f, member.overdrive, 100, if (member.overdrive == 100) FULL else GOLD)
+    }
+
     /** What is left of how much. */
     private fun Pen.pair(caption: String, value: Int, most: Int, color: Int, x: Float, right: Float, baseline: Float, size: Float) {
         label(caption, x, baseline, size * .76f, if (caption == "HP") HEALTH else MAGIC, bold = true)
@@ -140,20 +159,51 @@ internal class FantasyGauges : GameGauges() {
     private fun Pen.fight(v: GamePanelFrame, party: List<Member>) {
         val front = party.filter { it.front }
         val back = party.filter { !it.front }
-        val bottom = if (back.isEmpty()) BOTTOM else BOTTOM - 116f - GAP
-        // One or two are drawn larger, in the middle.
-        val each = min((bottom - TOP + GAP) / front.size.coerceAtLeast(1) - GAP, if (front.size == 1) 340f else 300f)
-        val top = (TOP + bottom - front.size * (each + GAP) + GAP) / 2
-        front.forEachIndexed { i, member -> fighter(member, LEFT, top + i * (each + GAP), 820f, each, v[Field.Selected] == i) }
+        // Four are too narrow for a name beside the face.
+        val low = pick(116f, if (back.size > 3) 190f else 150f)
+        val bottom = if (back.isEmpty()) last else last - low - GAP
+        val one = front.singleOrNull()
+        if (high && one != null) alone(one, LEFT, first, 820f, bottom - first, v[Field.Selected] == 0)
+        else front(v, front, bottom)
         val w = (820f + GAP) / back.size.coerceAtLeast(1) - GAP
-        back.forEachIndexed { i, member -> waiting(member, LEFT + i * (w + GAP), BOTTOM - 116f, w, 116f) }
-        turns(v, party, LEFT + 820f + GAP + 4f, TOP, RIGHT_EDGE - LEFT - 824f - GAP, BOTTOM - TOP)
+        back.forEachIndexed { i, member -> waiting(member, LEFT + i * (w + GAP), last - low, w, low) }
+        turns(v, party, LEFT + 820f + GAP + 4f, first, RIGHT_EDGE - LEFT - 824f - GAP, last - first)
+    }
+
+    /** Those who fight, below each other down to [bottom]. */
+    private fun Pen.front(v: GamePanelFrame, front: List<Member>, bottom: Float) {
+        // One or two are drawn larger, in the middle.
+        val each = min((bottom - first + GAP) / front.size.coerceAtLeast(1) - GAP, if (front.size == 1) 340f else pick(300f, 420f))
+        val top = (first + bottom - front.size * (each + GAP) + GAP) / 2
+        front.forEachIndexed { i, member -> fighter(member, LEFT, top + i * (each + GAP), 820f, each, v[Field.Selected] == i) }
+    }
+
+    /** One who fights without the others, or an aeon. In a high page there is room for numbers of twice the size. */
+    private fun Pen.alone(member: Member, x: Float, y: Float, w: Float, h: Float, chosen: Boolean) {
+        window(x, y, w, h, if (chosen) GOLD else RIM)
+        val left = x + 36f
+        val right = x + w - 36f
+        val middle = left + (right - left) * .6f
+        face(member.mark, member.name, left, y + h * .05f, 340f, member.health == 0)
+        label(member.name, left + 380f, y + h * .05f + 140f, 92f, if (member.health == 0) RED else INK, bold = true, width = right - left - 380f)
+        fun values(caption: String, value: Int, most: Int, captionColor: Int, color: Int, baseline: Float, size: Float) {
+            label(caption, left, baseline, 52f, captionColor, bold = true)
+            label("$value", middle, baseline, size, color, RIGHT, bold = true, width = middle - left - 100f)
+            label("/ $most", middle + 20f, baseline, size * .52f, DIM, bold = true, width = right - middle - 20f)
+        }
+        values("HP", member.health, member.mostHealth, HEALTH, colour(member), y + h * .53f, 170f)
+        values("MP", member.magic, member.mostMagic, MAGIC, INK, y + h * .69f, 116f)
+        val full = member.overdrive == 100
+        meter(left, y + h * .755f, right - left, 30f, member.overdrive, 100, if (full) FULL else GOLD)
+        states(member, full, left, right, y + h * .88f, 46f)
     }
 
     /** One who fights. The one whose command is being chosen stands out. */
-    private fun Pen.fighter(member: Member, x: Float, y: Float, w: Float, h: Float, chosen: Boolean) {
-        window(x, y, w, h, if (chosen) GOLD else RIM)
-        val s = h / 200f
+    private fun Pen.fighter(member: Member, x: Float, from: Float, w: Float, h: Float, chosen: Boolean) {
+        window(x, from, w, h, if (chosen) GOLD else RIM)
+        // It is as wide as it can be at 1.7, and then in the middle of its window.
+        val s = min(h / 200f, 1.7f)
+        val y = from + (h - 200 * s) / 2
         val face = 170f * min(s, 1.5f)
         face(member.mark, member.name, x + 22f, y + 18f * s, face, member.health == 0)
         val under = y + 18f * s + face * FACE_RATIO
@@ -190,17 +240,26 @@ internal class FantasyGauges : GameGauges() {
     private fun Pen.waiting(member: Member, x: Float, y: Float, w: Float, h: Float) {
         window(x, y, w, h)
         val face = min(w * .36f, 84f)
-        face(member.mark, member.name, x + 12f, y + 14f, face, member.health == 0)
-        label(member.name, x + face + 26f, y + 48f, 28f, if (member.health == 0) RED else INK, bold = true, width = w - face - 38f)
-        label("${member.health}", x + 12f, y + 96f, 28f, colour(member), bold = true, width = w * .5f)
-        label("${member.magic}", x + w - 14f, y + 96f, 26f, MAGIC, RIGHT, bold = true, width = w * .32f)
-        meter(x + 12f, y + h - 13f, w - 24f, 5f, member.overdrive, 100, if (member.overdrive == 100) FULL else GOLD)
+        face(member.mark, member.name, x + 12f, y + pick(14f, 16f), face, member.health == 0)
+        if (h > 180) {
+            val right = x + w - 14f
+            label("${member.magic}", right, y + 52f, 38f, MAGIC, RIGHT, bold = true, width = w - face - 38f)
+            label(member.name, x + 12f, y + 106f, 38f, if (member.health == 0) RED else INK, bold = true, width = w - 26f)
+            label("${member.health}", x + 12f, y + 158f, 46f, colour(member), bold = true, width = w - 26f)
+            meter(x + 12f, y + h - 18f, w - 24f, 8f, member.overdrive, 100, if (member.overdrive == 100) FULL else GOLD)
+            return
+        }
+        label(member.name, x + face + 26f, y + pick(48f, 56f), pick(28f, 34f), if (member.health == 0) RED else INK, bold = true, width = w - face - 38f)
+        label("${member.health}", x + 12f, y + pick(96f, 122f), pick(28f, 42f), colour(member), bold = true, width = w * .5f)
+        label("${member.magic}", x + w - 14f, y + pick(96f, 122f), pick(26f, 38f), MAGIC, RIGHT, bold = true, width = w * .32f)
+        val thick = pick(5f, 8f)
+        meter(x + 12f, y + h - thick - 8f, w - 24f, thick, member.overdrive, 100, if (member.overdrive == 100) FULL else GOLD)
     }
 
     private fun Pen.turns(v: GamePanelFrame, party: List<Member>, x: Float, y: Float, w: Float, h: Float) {
         window(x, y, w, h)
         val each = (h - 24f) / TURNS
-        val face = 74f
+        val face = pick(74f, 92f)
         for (i in 0 until TURNS) {
             val turn = Turn(v, i)
             val top = y + 12f + i * each
@@ -223,7 +282,8 @@ internal class FantasyGauges : GameGauges() {
                 else picture("number${turn.number}", x + 18f + 11 * k, faceY + 3 * k, 8 * k, 16 * k)
                 if (!there) label(sign, x + 18f + face / 2, faceY + face * FACE_RATIO - 6f, 38f, GOLD, CENTER, bold = true)
             }
-            label(name, x + 112f, top + each * .68f, if (now) 32f else 28f, if (turn.foe != null) FOE else INK, bold = true, width = w - 128f)
+            label(name, x + face + 38f, top + each * .68f, if (now) pick(32f, 42f) else pick(28f, 36f), if (turn.foe != null) FOE else INK, bold = true,
+                width = w - face - 54f)
         }
     }
 
@@ -464,10 +524,13 @@ internal class FantasyGauges : GameGauges() {
         private const val RIM_GAP = 34f
 
         private const val LEFT = 36f
-        private const val TOP = 28f
+
         private const val RIGHT_EDGE = 1244f
-        private const val BOTTOM = 772f
         private const val GAP = 10f
+
+        /** Where the windows begin and end. */
+        private val Pen.first get() = pick(28f, -98f)
+        private val Pen.last get() = pick(772f, 898f)
 
         private const val GROUND = 0xff07131f.toInt()
         private const val WINDOW = 0xff10243a.toInt()
