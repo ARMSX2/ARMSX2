@@ -80,6 +80,14 @@ class PageHeightTest {
                 )
             }
         },
+        PanelGame.SpiderMan3 to listOf("Defeat the H-Bombers", "Find incriminating evidence and take it to the police station", "").flatMap { goal ->
+            listOf(0, 1).map { indoors ->
+                frame(
+                    Field.Health to 1000, Field.Capacity to 1000, Field.Adrenaline to 1000, Field.HeroPoints to 99999, Field.Progress to 999,
+                    Field.Indoors to indoors,
+                ).put(45, goal)
+            }
+        },
         PanelGame.Colossus to listOf(0, 16).map { foe ->
             frame(
                 Field.Health to 300, Field.Capacity to 300, Field.Stamina to 300, Field.StaminaCap to 300, Field.Foe to foe, Field.FoeHealth to 10000,

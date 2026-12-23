@@ -66,9 +66,9 @@ class SpiderManGaugesTest {
     @Test fun onlyTheMapZooms() {
         val gauges = SpiderManGauges()
         val frame = GamePanelFrame()
-        assertTrue(gauges.tap(frame, 300f, 300f, false))
-        assertFalse(gauges.tap(frame, 800f, 300f, false))
+        assertTrue(gauges.tapped(frame, 300f, 300f))
+        assertFalse(gauges.tapped(frame, 800f, 300f))
         frame.values[Field.Indoors.ordinal] = 1
-        assertFalse(gauges.tap(frame, 300f, 300f, false))
+        assertFalse(gauges.tapped(frame, 300f, 300f))
     }
 }

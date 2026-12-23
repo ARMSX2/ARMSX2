@@ -33,12 +33,6 @@ internal class SpiderManGauges : GameGauges() {
 
     private var zoom = 1
 
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (x >= 706 || v[Field.Indoors] != 0) return false
-        zoom = (zoom + 1) % 3
-        return true
-    }
-
     override fun needed(v: GamePanelFrame): List<String> = List(min(v[Field.Nearby], MARKERS)) { iconNames[Marker(v, it).icon] }
 
     /** The game keeps its small map until the city is on the panel. */
@@ -74,18 +68,48 @@ internal class SpiderManGauges : GameGauges() {
     override fun Pen.draw(v: GamePanelFrame) {
         val goal = goal(v)
         if (v[Field.Indoors] != 0) {
-            label("SPIDER-MAN", 1236f, 104f, 58f, RED, Pen.RIGHT, bold = true)
-            points(v, 158f, 152f, 110f)
-            health(v, 48f, 346f, 1188f, 60f)
-            adrenaline(v, 48f, 482f, 1188f, 46f)
+            label("SPIDER-MAN", 1236f, pick(104f, -14f), pick(58f, 72f), RED, Pen.RIGHT, bold = true)
+            points(v, pick(158f, 188f), pick(152f, 48f), pick(110f, 140f))
+            if (high && goal.isEmpty()) {
+                health(v, 48f, 450f, 1188f, 120f)
+                adrenaline(v, 48f, 752f, 1188f, 112f)
+                return
+            }
+            health(v, 48f, pick(346f, 322f), 1188f, pick(60f, 84f))
+            adrenaline(v, 48f, pick(482f, 516f), 1188f, pick(46f, 66f))
             if (goal.isNotEmpty()) {
-                line(48f, 572f, 1236f, 572f, RED, 4f)
-                label("MISSION", 48f, 617f, 30f, RED, bold = true)
-                wrap(goal, 2, 32).forEachIndexed { i, s -> label(s, 48f, 685f + i * 66f, 56f, bold = true, width = 1188f) }
+                val lines = wrap(goal, 2, pick(32f, 26f).toInt())
+                val alone = high && lines.size == 1
+                val y = pick(572f, if (alone) 696f else 646f)
+                line(48f, y, 1236f, y, RED, 4f)
+                label("MISSION", 48f, y + pick(45f, 58f), pick(30f, 40f), RED, bold = true)
+                lines.forEachIndexed { i, s ->
+                    label(s, 48f, y + pick(113f, if (alone) 168f else 150f) + i * pick(66f, 88f), pick(56f, if (alone) 84f else 72f), bold = true,
+                        width = 1188f)
+                }
             }
             return
         }
-        map(v)
+        // In a high page the map is larger, and his health and adrenaline have the room below it.
+        enlarged(pick(1f, 1.17f), CX, CY, pick(CX, 402f), pick(CY, 270f)) { map(v) }
+        onTap(left, top, pick(706f, 800f) - left, pick(bottom, 710f) - top) { zoom = (zoom + 1) % 3 }
+        if (high) {
+            label("SPIDER-MAN", 1246f, -52f, 64f, RED, Pen.RIGHT, bold = true)
+            // The points take the room of a mission that there is not.
+            val r = if (goal.isEmpty()) 160f else 122f
+            val y = if (goal.isEmpty()) 190f else 116f
+            ring(v, 1024f, y, r)
+            label("HERO POINTS", 1024f, y + r + 56, 46f, align = Pen.CENTER, bold = true)
+            label(next(v), 1024f, y + r + 104, 40f, BLUE, Pen.CENTER, bold = true)
+            if (goal.isNotEmpty()) {
+                line(806f, 376f, 1246f, 376f, RED, 4f)
+                label("MISSION", 806f, 420f, 34f, RED, bold = true)
+                wrap(goal, 5, 18).forEachIndexed { i, s -> label(s, 806f, 476f + i * 54f, 46f, bold = true, width = 440f) }
+            }
+            health(v, 34f, 762f, 1212f, 52f)
+            adrenaline(v, 34f, 860f, 1212f, 42f)
+            return
+        }
         label("SPIDER-MAN", 1236f, 88f, 50f, RED, Pen.RIGHT, bold = true)
         points(v, 800f, 214f, 80f)
         health(v, 719f, 372f, 517f, 44f)
@@ -99,15 +123,22 @@ internal class SpiderManGauges : GameGauges() {
 
     // ---- The instruments ---------------------------------------------------------------------------
 
-    /** The hero points, in a ring that fills up towards the next one. */
+    /** The hero points, and beside them how far it is to the next one. */
     private fun Pen.points(v: GamePanelFrame, x: Float, y: Float, radius: Float) {
+        ring(v, x, y, radius)
+        label("HERO POINTS", x + radius * 1.28f, y - radius * .02f, radius * .42f, bold = true)
+        label(next(v), x + radius * 1.28f, y + radius * .46f, radius * .34f, BLUE, bold = true)
+    }
+
+    private fun next(v: GamePanelFrame) = "NEXT  ${v[Field.Progress] / 10}%"
+
+    /** The hero points, in a ring that fills up towards the next one. */
+    private fun Pen.ring(v: GamePanelFrame, x: Float, y: Float, radius: Float) {
         disc(x, y, radius, Pen.BLACK)
         disc(x, y, radius * .72f, Pen.SLATE)
         arc(x, y, radius * .86f, 1000, Pen.RULE, radius * .18f)
         if (v[Field.Progress] > 0) arc(x, y, radius * .86f, v[Field.Progress], BLUE, radius * .18f)
         label("${v[Field.HeroPoints]}", x, y + radius * .27f, radius * .76f, align = Pen.CENTER, bold = true, width = radius * 1.2f)
-        label("HERO POINTS", x + radius * 1.28f, y - radius * .02f, radius * .42f, bold = true)
-        label("NEXT  ${v[Field.Progress] / 10}%", x + radius * 1.28f, y + radius * .46f, radius * .34f, BLUE, bold = true)
     }
 
     /** Part of a circle in thousandths, clockwise from the top. */
@@ -182,11 +213,13 @@ internal class SpiderManGauges : GameGauges() {
         var labels = 0
         for (i in 0 until count) if (!Marker(v, i).near) labels = distance(v, i, k, labels)
 
-        label(I18n.get("secondScreen.gauges.tapZoom"), 58f, 753f, 25f, bold = true, width = 425f)
-        line(514f, 743f, 584f, 743f, RED, 5f)
-        line(514f, 735f, 514f, 751f, RED, 4f)
-        line(584f, 735f, 584f, 751f, RED, 4f)
-        label("${radius / 4} m", 686f, 753f, 26f, align = Pen.RIGHT, bold = true)
+        // In a high page closer to the map, as there is more below it.
+        val row = pick(753f, 727f)
+        label(I18n.get("secondScreen.gauges.tapZoom"), 58f, row, 25f, bold = true, width = 425f)
+        line(514f, row - 10, 584f, row - 10, RED, 5f)
+        line(514f, row - 18, 514f, row - 2, RED, 4f)
+        line(584f, row - 18, 584f, row - 2, RED, 4f)
+        label("${radius / 4} m", 686f, row, pick(26f, 28f), align = Pen.RIGHT, bold = true)
     }
 
     /** Hands [use] a marker's place in the drawing. One beyond the rim stays on it, or is left out if it shows only on the map. */
@@ -217,7 +250,7 @@ internal class SpiderManGauges : GameGauges() {
             labelled[2 * labels] = x
             labelled[2 * labels++ + 1] = y
             box(x - 39, y + 27, 78f, 32f, Pen.BLACK, 16f)
-            label("${v.values[Field.Points.ordinal + DISTANCES + i]}", x, y + 52, 26f, align = Pen.CENTER, bold = true, width = 70f)
+            label("${v.values[Field.Points.ordinal + DISTANCES + i]}", x, y + 52, pick(26f, 28f), align = Pen.CENTER, bold = true, width = 70f)
         }
         return labels
     }
@@ -251,7 +284,8 @@ internal class SpiderManGauges : GameGauges() {
         const val THREAD = 0x1effffff
         const val LAND = 0xff35312f.toInt()
 
-        /** The middle of the map and its radius, and the size of an icon on it. */
+        /** The middle of the map and its radius, before it is enlarged, and the size of an icon on it. */
+
         const val CX = 357f
         const val CY = 362f
         const val RIM = 289f
