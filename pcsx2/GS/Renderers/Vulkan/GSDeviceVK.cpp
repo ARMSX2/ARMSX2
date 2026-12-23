@@ -567,8 +567,8 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list)
 		SupportsExtension(VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, false) ||
 		SupportsExtension(VK_ARM_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, false);
 	// VK_EXT_attachment_feedback_loop_layout: enabled wherever the driver advertises it, and the
-	// feature bit is reconciled after device creation. A driver that fails under it is excluded by
-	// driver version (see the r44p1 rule), not by vendor.
+	// feature bit is checked in CreateDevice. A driver that fails under it is excluded by driver
+	// version (see the r44p1 rule), not by vendor.
 	m_optional_extensions.vk_ext_attachment_feedback_loop_layout =
 		SupportsExtension(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME, false);
 	// VK_EXT_attachment_feedback_loop_dynamic_state: the per-draw spelling of the feedback-loop
@@ -880,10 +880,10 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 	// features as false, and the renderer then refuses to start at all with "Failed to create
 	// render device".
 	//
-	// ProcessDeviceExtensions performs this same reconcile, but it runs AFTER vkCreateDevice, so it
-	// can only ever describe the failure rather than prevent it. Probe every feature we are about to
-	// request, up front, and drop the ones that are not really there. This subsumes the depth-ROAA
-	// probe that used to be the only instance of this check.
+	// So probe every feature we are about to request, and drop the ones that are not really there.
+	// This is the only check: a feature requested below needs its struct here. The structs start
+	// zeroed because Adreno's proprietary driver lists VK_EXT_swapchain_maintenance1 but does not know
+	// its feature struct ("Unknown struct with type 0x3b9efc38" in logcat) and never writes it.
 	{
 		VkPhysicalDeviceProvokingVertexFeaturesEXT probe_pv = {
 			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT};
@@ -893,6 +893,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT};
 		VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT probe_afl = {
 			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT};
+		VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT probe_afl_dynamic = {
+			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_FEATURES_EXT};
 		VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR probe_sm1 = {
 			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR};
 		VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT probe_fsi = {
@@ -920,6 +922,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 			Vulkan::AddPointerToChain(&probe, &probe_roaa);
 		if (m_optional_extensions.vk_ext_attachment_feedback_loop_layout)
 			Vulkan::AddPointerToChain(&probe, &probe_afl);
+		if (m_optional_extensions.vk_ext_attachment_feedback_loop_dynamic_state)
+			Vulkan::AddPointerToChain(&probe, &probe_afl_dynamic);
 		if (m_optional_extensions.vk_swapchain_maintenance1)
 			Vulkan::AddPointerToChain(&probe, &probe_sm1);
 		if (m_optional_extensions.vk_ext_fragment_shader_interlock)
@@ -964,6 +968,13 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 			keep("VK_EXT_attachment_feedback_loop_layout",
 				m_optional_extensions.vk_ext_attachment_feedback_loop_layout,
 				probe_afl.attachmentFeedbackLoopLayout == VK_TRUE);
+		m_optional_extensions.vk_ext_attachment_feedback_loop_dynamic_state =
+			keep("VK_EXT_attachment_feedback_loop_dynamic_state",
+				m_optional_extensions.vk_ext_attachment_feedback_loop_dynamic_state,
+				probe_afl_dynamic.attachmentFeedbackLoopDynamicState == VK_TRUE);
+		// The per-draw declaration has nothing to declare without the layout.
+		m_optional_extensions.vk_ext_attachment_feedback_loop_dynamic_state &=
+			m_optional_extensions.vk_ext_attachment_feedback_loop_layout;
 		m_optional_extensions.vk_swapchain_maintenance1 = keep("VK_EXT_swapchain_maintenance1",
 			m_optional_extensions.vk_swapchain_maintenance1, probe_sm1.swapchainMaintenance1 == VK_TRUE);
 		m_optional_extensions.vk_ext_fragment_shader_interlock = keep("VK_EXT_fragment_shader_interlock",
@@ -1136,60 +1147,6 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 
 bool GSDeviceVK::ProcessDeviceExtensions()
 {
-	// advanced feature checks
-	VkPhysicalDeviceFeatures2 features2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-	VkPhysicalDeviceProvokingVertexFeaturesEXT provoking_vertex_features = {
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT};
-	VkPhysicalDeviceLineRasterizationFeaturesEXT line_rasterization_feature = {
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT};
-	VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT rasterization_order_access_feature = {
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT};
-	// VK_EXT_swapchain_maintenance1 types/enums are aliases of VK_KHR_swapchain_maintenance1 types/enums.
-	// Preset to VK_FALSE, NOT VK_TRUE: Adreno's proprietary driver advertises
-	// the extension string but doesn't recognize the feature struct ("Unknown
-	// struct with type 0x3b9efc38" in logcat) and never writes it. With a
-	// VK_TRUE preset the ignored struct reads back as supported, the device is
-	// created without the feature actually enabled, and the swapchain then uses
-	// present fences illegally. A driver that does know the struct overwrites
-	// this preset either way.
-	VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR swapchain_maintenance1_feature = {
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR, nullptr, VK_FALSE};
-	VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT attachment_feedback_loop_feature = {
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT};
-	VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT attachment_feedback_loop_dynamic_feature = {
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_FEATURES_EXT};
-	VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT fragment_shader_interlock_ext_feature = {
-		VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT };
-
-	// add in optional feature structs
-	if (m_optional_extensions.vk_ext_provoking_vertex)
-		Vulkan::AddPointerToChain(&features2, &provoking_vertex_features);
-	if (m_optional_extensions.vk_ext_line_rasterization)
-		Vulkan::AddPointerToChain(&features2, &line_rasterization_feature);
-	if (m_optional_extensions.vk_ext_rasterization_order_attachment_access)
-		Vulkan::AddPointerToChain(&features2, &rasterization_order_access_feature);
-	if (m_optional_extensions.vk_ext_attachment_feedback_loop_layout)
-		Vulkan::AddPointerToChain(&features2, &attachment_feedback_loop_feature);
-	if (m_optional_extensions.vk_ext_attachment_feedback_loop_dynamic_state)
-		Vulkan::AddPointerToChain(&features2, &attachment_feedback_loop_dynamic_feature);
-	if (m_optional_extensions.vk_swapchain_maintenance1)
-		Vulkan::AddPointerToChain(&features2, &swapchain_maintenance1_feature);
-	if (m_optional_extensions.vk_ext_fragment_shader_interlock)
-		Vulkan::AddPointerToChain(&features2, &fragment_shader_interlock_ext_feature);
-
-	// query
-	vkGetPhysicalDeviceFeatures2(m_physical_device, &features2);
-
-	// confirm we actually support it
-	m_optional_extensions.vk_ext_provoking_vertex &= (provoking_vertex_features.provokingVertexLast == VK_TRUE);
-	m_optional_extensions.vk_ext_rasterization_order_attachment_access &=
-		(rasterization_order_access_feature.rasterizationOrderColorAttachmentAccess == VK_TRUE);
-	// Depth ROAA is meaningless (and its subpass/pipeline flags invalid) without the color
-	// extension being usable; keep them consistent after the post-create reconcile.
-	m_optional_extensions.vk_ext_roaa_depth &= m_optional_extensions.vk_ext_rasterization_order_attachment_access;
-	m_optional_extensions.vk_ext_attachment_feedback_loop_layout &=
-		(attachment_feedback_loop_feature.attachmentFeedbackLoopLayout == VK_TRUE);
-
 	VkPhysicalDeviceProperties2 properties2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
 
 	if (m_optional_extensions.vk_khr_driver_properties)
@@ -1222,12 +1179,8 @@ bool GSDeviceVK::ProcessDeviceExtensions()
 		else
 			Console.WriteLn("Mali r44p1: disabling attachment-feedback-loop blend path (DEVICE_LOST workaround).");
 		m_optional_extensions.vk_ext_attachment_feedback_loop_layout = false;
+		m_optional_extensions.vk_ext_attachment_feedback_loop_dynamic_state = false;
 	}
-
-	// After every write to the layout bit: the per-draw declaration has nothing to declare without it.
-	m_optional_extensions.vk_ext_attachment_feedback_loop_dynamic_state &=
-		(attachment_feedback_loop_dynamic_feature.attachmentFeedbackLoopDynamicState == VK_TRUE) &&
-		m_optional_extensions.vk_ext_attachment_feedback_loop_layout;
 
 	// The rule resolver exempts malisx2 from the Mali avoid at the descriptor count checked below.
 	static_assert(NUM_TFX_TEXTURES == VULKAN_PUSH_DESCRIPTORS_REQUIRED);
@@ -1258,12 +1211,6 @@ bool GSDeviceVK::ProcessDeviceExtensions()
 	// gsrunner -no-provoking-vertex: the same outcome on a device that has the extension.
 	if (m_optional_extensions.vk_ext_provoking_vertex && g_gs_measurement_overrides.no_provoking_vertex)
 		m_optional_extensions.vk_ext_provoking_vertex = false;
-
-	if (m_optional_extensions.vk_ext_line_rasterization && !line_rasterization_feature.bresenhamLines)
-	{
-		Console.Warning("VK: bresenhamLines is not supported.");
-		m_optional_extensions.vk_ext_line_rasterization = false;
-	}
 
 	// Calibrated timestamps: the entry points of whichever name was enabled, the device time domain,
 	// and a host time domain GetCPUTimestamp reads.
@@ -1310,12 +1257,6 @@ bool GSDeviceVK::ProcessDeviceExtensions()
 			m_optional_extensions.vk_calibrated_timestamps = false;
 	}
 
-	m_optional_extensions.vk_swapchain_maintenance1 &= 
-		(swapchain_maintenance1_feature.swapchainMaintenance1 == VK_TRUE);
-
-	m_optional_extensions.vk_ext_fragment_shader_interlock &=
-		(fragment_shader_interlock_ext_feature.fragmentShaderPixelInterlock == VK_TRUE);
-
 	Console.WriteLn(
 		"VK_EXT_provoking_vertex is %s", m_optional_extensions.vk_ext_provoking_vertex ? "supported" : "NOT supported");
 	Console.WriteLn(
@@ -1343,8 +1284,7 @@ bool GSDeviceVK::ProcessDeviceExtensions()
 void GSDeviceVK::ResolveDeviceIdentity(u32 max_push_descriptors)
 {
 	// The driver context feeds the driver-bug database, ported from sashkinbro/EmuCoreX with his
-	// approval. Needs m_device_driver_properties, so it runs as soon as ProcessDeviceExtensions has them,
-	// which is after that function has reconciled the ROAA feature bits the context reads below.
+	// approval. Needs m_device_driver_properties, so it runs as soon as ProcessDeviceExtensions has them.
 	// Resolved on every platform: the driver-bug database is keyed on the driver, and Turnip on an
 	// ARM Linux handheld is the same driver as Turnip on a phone. Resolution is pure data;
 	// PublishGPUProfile hands it to the device, and the rules act only where they are queried.
@@ -1355,8 +1295,7 @@ void GSDeviceVK::ResolveDeviceIdentity(u32 max_push_descriptors)
 	driver_context.driver_version = m_device_properties.driverVersion;
 	driver_context.api_version = m_device_properties.apiVersion;
 	driver_context.max_draw_indirect_count = m_device_properties.limits.maxDrawIndirectCount;
-	// The extension, and its colour feature read back true before vkCreateDevice and again after it
-	// (CreateDevice's probe, ProcessDeviceExtensions' reconcile). Rows written for Arm's blob read
+	// The extension with its colour feature (CreateDevice's probe). Rows written for Arm's blob read
 	// this to decide whether to leave a malisx2 build alone.
 	driver_context.roaa_color_access = m_optional_extensions.vk_ext_rasterization_order_attachment_access;
 	driver_context.max_push_descriptors = max_push_descriptors;

@@ -8,6 +8,8 @@
 
 #include "FakeVulkanDriver.h"
 
+#include <map>
+
 namespace
 {
 	using FakeVulkan::Gpu;
@@ -155,6 +157,45 @@ TEST_F(VkDeviceFeatures, ADriverWithNoneOfTheOptionalExtensions)
 	ASSERT_EQ(FakeVulkan::state.create_device_result, VK_SUCCESS);
 	EXPECT_EQ(Settled(), Names{});
 	EXPECT_EQ(FakeVulkan::state.enabled_features, Names{});
+}
+
+// Each extension in turn listed with its feature false. The device opens, does without that one, and keeps the rest.
+TEST_F(VkDeviceFeatures, AnExtensionListedWithoutItsFeatureIsLeftOut)
+{
+	const std::map<std::string, Names> lost = {
+		{"provokingVertexLast", {"vk_ext_provoking_vertex"}},
+		{"bresenhamLines", {"vk_ext_line_rasterization"}},
+		{"rasterizationOrderColorAttachmentAccess", {"vk_ext_rasterization_order_attachment_access", "vk_ext_roaa_depth"}},
+		{"rasterizationOrderDepthAttachmentAccess", {"vk_ext_roaa_depth"}},
+		{"attachmentFeedbackLoopLayout",
+			{"vk_ext_attachment_feedback_loop_layout", "vk_ext_attachment_feedback_loop_dynamic_state"}},
+		{"attachmentFeedbackLoopDynamicState", {"vk_ext_attachment_feedback_loop_dynamic_state"}},
+		{"vulkanMemoryModel", {"vk_khr_vulkan_memory_model"}},
+		{"nullDescriptor", {"vk_ext_robustness2_null_descriptor"}},
+		{"shaderFloat16", {"vk_khr_shader_float16_int8"}},
+		{"imageCompressionControl", {"vk_ext_image_compression_control"}},
+		{"shaderSampledImageArrayNonUniformIndexing", {"vk_ext_descriptor_indexing"}},
+		{"runtimeDescriptorArray", {"vk_ext_descriptor_indexing"}},
+		{"descriptorBindingPartiallyBound", {"vk_ext_descriptor_indexing"}},
+	};
+
+	Open(Turnip(), "");
+	const Names all = Settled();
+	TearDown();
+
+	for (const auto& [feature, extensions] : lost)
+	{
+		SCOPED_TRACE(feature);
+		Gpu gpu = Turnip();
+		gpu.features.erase(feature);
+		Open(gpu, "");
+		EXPECT_EQ(FakeVulkan::state.create_device_result, VK_SUCCESS);
+		Names expected = all;
+		for (const std::string& name : extensions)
+			expected.erase(name);
+		EXPECT_EQ(Settled(), expected);
+		TearDown();
+	}
 }
 
 // Qualcomm's driver lists VK_EXT_swapchain_maintenance1 and does not write its feature struct.
