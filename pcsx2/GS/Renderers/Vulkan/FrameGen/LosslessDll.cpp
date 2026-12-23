@@ -67,15 +67,14 @@ struct CacheHeader {
     u32 magic;
     u32 version;
     u64 source_size;
-    // PORT: mtime and flags are ours. Eden validates on size + content hash, for which it must read
+    // PORT: mtime and fp16 are ours. Eden validates on size + content hash, for which it must read
     // and hash the whole DLL before it can look at the cache. Size and mtime come from a stat().
     //
-    // `flags` records the allow_fp16/prefer_fp16 the cached variant was selected under. Without
-    // it, toggling the performance-shader setting would silently keep serving the old variant,
-    // because the DLL itself has not changed.
+    // `fp16` is whether half precision was asked for, not whether the DLL had it. Without it, a
+    // change of the setting would keep the shaders of before, because the DLL has not changed.
     u64 source_mtime;
     u32 module_count;
-    u32 flags;
+    u32 fp16;
 };
 
 // PORT: Eden writes this struct through IOFile::Write, which is a raw object copy. The cache is
@@ -340,16 +339,61 @@ template <typename Map>
     });
 }
 
-[[nodiscard]] std::optional<ShaderVariant> SelectVariant(const ResourceSpans& resources,
-                                                        bool allow_fp16, bool prefer_fp16) {
-    if (prefer_fp16 && HasNativeVariant(resources, ShaderVariant::NativeFp16)) {
+/// Whether a module asks the device for nothing but what the fp32 family is known to work with
+/// here (Shader, StorageImageExtendedFormats, ImageQuery, StorageImageWriteWithoutFormat) plus
+/// Float16, the one thing the half-precision family adds. A DLL whose fp16 shaders want more would
+/// be invalid usage on our device, so it gets the fp32 family instead of a device-lost.
+[[nodiscard]] bool OnlyKnownCapabilities(const std::vector<u32>& words) {
+    constexpr u32 OP_EXTENSION = 10, OP_EXT_INST_IMPORT = 11, OP_MEMORY_MODEL = 14, OP_CAPABILITY = 17;
+    for (size_t i = 5; i < words.size();) {
+        const u32 count = words[i] >> 16;
+        const u32 op = words[i] & 0xffff;
+        if (count == 0 || i + count > words.size()) {
+            return false;
+        }
+        if (op == OP_CAPABILITY) {
+            switch (words[i + 1]) {
+            case 1:  // Shader
+            case 9:  // Float16
+            case 49: // StorageImageExtendedFormats
+            case 50: // ImageQuery
+            case 56: // StorageImageWriteWithoutFormat
+                break;
+            default:
+                return false;
+            }
+        } else if (op == OP_EXTENSION) {
+            return false; // neither family declares one today
+        } else if (op != OP_EXT_INST_IMPORT && op != OP_MEMORY_MODEL) {
+            break; // past the capabilities, which come first
+        }
+        i += count;
+    }
+    return true;
+}
+
+/// Whether the half-precision family is there and can run on a device with shaderFloat16.
+[[nodiscard]] bool HasUsableFp16(const ResourceSpans& resources) {
+    if (!HasNativeVariant(resources, ShaderVariant::NativeFp16)) {
+        return false;
+    }
+    const bool usable = std::ranges::all_of(PerformanceShaderIds(), [&](u32 id) {
+        const std::vector<u32> words =
+            AdoptSpirvModule(resources.find(id + PerformanceShader::NATIVE_FP16_OFFSET)->second);
+        return !DeclaresFloat16(words) || OnlyKnownCapabilities(words);
+    });
+    if (!usable) {
+        Console.Warning("LSFG: this Lossless.dll's half-precision shaders need more than the device has; using full precision.");
+    }
+    return usable;
+}
+
+[[nodiscard]] std::optional<ShaderVariant> SelectVariant(const ResourceSpans& resources, bool fp16) {
+    if (fp16 && HasUsableFp16(resources)) {
         return ShaderVariant::NativeFp16;
     }
     if (HasNativeVariant(resources, ShaderVariant::NativeFp32)) {
         return ShaderVariant::NativeFp32;
-    }
-    if (allow_fp16 && HasNativeVariant(resources, ShaderVariant::NativeFp16)) {
-        return ShaderVariant::NativeFp16;
     }
     // ARMSX2, from ARMSX3: no SPIR-V in the DLL (Lossless Scaling 3.3 and later) -- translate its D3D11 set.
     if (HasDxbcShaders(resources, PerformanceShaderIds())) {
@@ -427,14 +471,6 @@ void AppendRaw(std::vector<u8>& out, const void* data, size_t size) {
                                         blob.size());
 }
 
-// PORT: likewise the read side — the whole file is pulled in at once and walked with a cursor.
-// The layout and every validation below are unchanged from Eden.
-/// The two runtime bools folded into one field, so the cache can tell whether the variant it
-/// holds is still the one that would be selected now.
-[[nodiscard]] constexpr u32 VariantFlags(bool allow_fp16, bool prefer_fp16) {
-    return (allow_fp16 ? 1u : 0u) | (prefer_fp16 ? 2u : 0u);
-}
-
 /// Size + mtime of the source DLL without reading it.
 [[nodiscard]] bool StatSource(const std::string& path, u64& out_size, u64& out_mtime) {
     FILESYSTEM_STAT_DATA sd = {};
@@ -446,10 +482,11 @@ void AppendRaw(std::vector<u8>& out, const void* data, size_t size) {
     return true;
 }
 
+// PORT: likewise the read side — the whole file is pulled in at once and walked with a cursor.
 /// The cache is for the DLL with this size and mtime. A DLL that changed and kept both is not
 /// noticed: that would take a read and a hash of all of it at every launch.
 [[nodiscard]] bool ReadShaderCache(const std::string& path, u64 source_size, u64 source_mtime,
-                                   u32 flags, ShaderModules& out_modules) {
+                                   bool fp16, ShaderModules& out_modules) {
     if (!FileSystem::FileExists(path.c_str())) {
         return false;
     }
@@ -476,7 +513,7 @@ void AppendRaw(std::vector<u8>& out, const void* data, size_t size) {
     }
     if (header.magic != CACHE_MAGIC || header.version != CACHE_VERSION ||
         header.source_size != source_size || header.source_mtime != source_mtime ||
-        header.flags != flags) {
+        header.fp16 != static_cast<u32>(fp16)) {
         return false;
     }
 
@@ -582,17 +619,31 @@ std::string GetShaderCachePath() {
     return Path::Combine(EmuFolders::Cache, stem + ".cache");
 }
 
-LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool allow_fp16, bool prefer_fp16) {
+bool DeclaresFloat16(const std::vector<u32>& words) {
+    constexpr u32 OP_CAPABILITY = 17, FLOAT16 = 9;
+    for (size_t i = 5; i + 1 < words.size() && (words[i] & 0xffff) == OP_CAPABILITY;) {
+        const u32 count = words[i] >> 16;
+        if (words[i + 1] == FLOAT16) {
+            return true;
+        }
+        if (count == 0) {
+            return false;
+        }
+        i += count;
+    }
+    return false;
+}
+
+LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool fp16) {
     const std::string dll_path = GetLosslessDllPath();
     const std::string cache_path = GetShaderCachePath();
-    const u32 flags = VariantFlags(allow_fp16, prefer_fp16);
 
     // A hit needs no more of the DLL than a stat(). On a phone, reading it is several megabytes of IO
     // and a walk of its whole resource tree, for shaders that are already on disk.
     u64 stat_size = 0;
     u64 stat_mtime = 0;
     if (StatSource(dll_path, stat_size, stat_mtime) &&
-        ReadShaderCache(cache_path, stat_size, stat_mtime, flags, out_modules)) {
+        ReadShaderCache(cache_path, stat_size, stat_mtime, fp16, out_modules)) {
         return LosslessStatus::Ok;
     }
 
@@ -608,7 +659,7 @@ LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool allow_fp16, bo
         return parse_status;
     }
 
-    const std::optional<ShaderVariant> variant = SelectVariant(spans, allow_fp16, prefer_fp16);
+    const std::optional<ShaderVariant> variant = SelectVariant(spans, fp16);
     if (!variant) {
         return LosslessStatus::MissingShaders;
     }
@@ -624,7 +675,7 @@ LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool allow_fp16, bo
         .source_size = image.size(),
         .source_mtime = stat_mtime,
         .module_count = static_cast<u32>(out_modules.size()),
-        .flags = flags,
+        .fp16 = fp16,
     };
     // A failed write is not an error: the data folder can be an SD card whose filesystem refuses
     // what a normal one allows (a Retroid Pocket Flip 2 reports flock ENOSYS there). Without a
@@ -656,7 +707,7 @@ DllContents InspectDll(const std::string& path) {
     if (out.status != LosslessStatus::Ok) {
         return out;
     }
-    const std::optional<ShaderVariant> variant = SelectVariant(spans, true, true);
+    const std::optional<ShaderVariant> variant = SelectVariant(spans, true);
     if (!variant) {
         out.status = LosslessStatus::MissingShaders;
         return out;

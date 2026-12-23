@@ -78,8 +78,11 @@ struct DllContents {
 
 [[nodiscard]] std::string GetShaderCachePath();
 
-[[nodiscard]] LosslessStatus LoadShaderModules(ShaderModules& out_modules,
-                                              bool allow_fp16 = false,
-                                              bool prefer_fp16 = false);
+/// Whether a SPIR-V module uses half precision.
+[[nodiscard]] bool DeclaresFloat16(const std::vector<u32>& words);
+
+/// The shaders of the player's DLL, or of the cache made from it. With `fp16`, LSFG 3.1 comes in half
+/// precision if the DLL has shaders for that which need nothing else that the device may lack.
+[[nodiscard]] LosslessStatus LoadShaderModules(ShaderModules& out_modules, bool fp16);
 
 } // namespace VideoCore::FrameGen

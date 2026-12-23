@@ -6,6 +6,7 @@
 
 #include "FrameGenerationTest.h"
 
+#include "LsfgShaders.h"
 #include "dxbc_translate.h"
 
 #include <array>
@@ -17,7 +18,10 @@
 
 namespace
 {
+	// SPIR-V's numbers for these.
 	constexpr u32 kShaderCapability = 1;
+	constexpr u32 kFloat16Capability = 9;
+	constexpr u32 kInt64Capability = 11;
 
 	/// A SPIR-V module that declares these capabilities and has nothing else.
 	std::vector<u32> Spirv(std::initializer_list<u32> capabilities)
@@ -94,7 +98,7 @@ namespace
 		return out;
 	}
 
-	/// The shaders of LSFG 3.1, from 255 on, and those of LSFG 4.
+	/// The shaders of LSFG 3.1.
 	std::vector<u32> Lsfg31Ids()
 	{
 		std::vector<u32> ids = {255, 256};
@@ -166,6 +170,60 @@ namespace
 		const std::string m_old_cache = EmuFolders::Cache;
 	};
 
+	/// A DLL from before Lossless Scaling 3.3, which has LSFG 3.1 as SPIR-V in half and in full precision too. The device
+	/// can run half precision, and the player asks for it.
+	class VkHalfPrecision : public VkFrameGenerationPasses
+	{
+	protected:
+		std::vector<u8> Dll() override
+		{
+			const auto bytes = [](const std::vector<u32>& words) {
+				std::vector<u8> out(words.size() * sizeof(u32));
+				std::memcpy(out.data(), words.data(), out.size());
+				return out;
+			};
+			std::map<u32, std::vector<u8>> resources;
+			for (const u32 id : Lsfg31Ids())
+			{
+				resources[id] = std::vector<u8>(64);
+				resources[id + 49] = bytes(m_half);
+				resources[id + 98] = bytes(Spirv({kShaderCapability}));
+			}
+			return DllWith(resources);
+		}
+
+		void OpenWith(std::vector<u32> half)
+		{
+			m_half = std::move(half);
+			GSConfig.LsfgFp16 = true;
+			FakeVulkan::Gpu gpu = Phone();
+			gpu.extensions.insert("VK_KHR_shader_float16_int8");
+			gpu.features.insert("shaderFloat16");
+			OpenOnWindow(true, 2, gpu);
+		}
+
+		void TearDown() override
+		{
+			VkFrameGenerationPasses::TearDown();
+			GSConfig.LsfgFp16 = m_old_fp16;
+		}
+
+		/// Makes the DLL unreadable, so that only the cache has its shaders. Its size and its time stay.
+		void SpoilDll()
+		{
+			const auto time = std::filesystem::last_write_time(m_dll);
+			const std::vector<u8> zeros(std::filesystem::file_size(m_dll));
+			ASSERT_TRUE(FileSystem::WriteBinaryFile(m_dll.c_str(), zeros.data(), zeros.size()));
+			std::filesystem::last_write_time(m_dll, time);
+		}
+
+		static Vulkan::LsfgShaders Load() { return Vulkan::LsfgShaders(Vulkan::Device(GSDeviceVK::GetInstance())); }
+
+	private:
+		std::vector<u32> m_half;
+		const bool m_old_fp16 = GSConfig.LsfgFp16;
+	};
+
 	/// Each multiplier with each model.
 	class VkFrameGenerationModel : public VkFrameGenerationPasses, public ::testing::WithParamInterface<std::tuple<u32, u8>>
 	{
@@ -228,4 +286,33 @@ TEST_P(VkFrameGenerationModel, RunsOnASwapChainWithManyImages)
 		EXPECT_EQ(PacedPictures(), multiplier);
 	EXPECT_EQ(state.writes_in_use, 0u);
 	EXPECT_EQ(state.signalled_twice, 0u);
+}
+
+TEST_F(VkHalfPrecision, RunsWhereTheSettingAsksForIt)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenWith(Spirv({kShaderCapability, kFloat16Capability})));
+	EXPECT_TRUE(Load().IsFp16());
+	GSConfig.LsfgFp16 = false;
+	const Vulkan::LsfgShaders full = Load();
+	EXPECT_TRUE(full.IsValid());
+	EXPECT_FALSE(full.IsFp16());
+	GSConfig.LsfgFp16 = true;
+	EXPECT_TRUE(Load().IsFp16());
+	SpoilDll();
+	EXPECT_TRUE(Load().IsFp16()) << "the cache was not used";
+}
+
+// The half-precision shaders need a feature the device is not asked for, so the others run. The next start takes them from
+// the cache.
+TEST_F(VkHalfPrecision, FullPrecisionInItsPlaceIsKeptInTheCache)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenWith(Spirv({kShaderCapability, kFloat16Capability, kInt64Capability})));
+	for (const char* const start : {"first", "second"})
+	{
+		SCOPED_TRACE(start);
+		const Vulkan::LsfgShaders shaders = Load();
+		EXPECT_TRUE(shaders.IsValid()) << shaders.FailureReason();
+		EXPECT_FALSE(shaders.IsFp16());
+		SpoilDll();
+	}
 }
