@@ -119,7 +119,6 @@ private const val STICK_DIGITAL_THRESHOLD = 0.5f
 // direction ("up also presses right"). 0.15 ≈ snaps only ~<9° diagonals to the cardinal;
 // genuine diagonals (minor axis well above this) pass through untouched.
 private const val STICK_CROSS_GATE = 0.15f
-private const val UI_NAV_DEAD = 0.20f
 private const val UI_NAV_RELEASE_DEAD = 0.06f
 private const val UI_HAT_DEAD = 0.50f
 private const val UI_NAV_DOMINANCE = 1.35f
@@ -5732,7 +5731,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // Accept BOTH the left stick and the D-pad (HAT axis on this hardware) so
         // handhelds with or without a stick can browse the library.
         val (leftX, leftY) = leftStickAxes(ev.deviceId)
-        val (stickDx, stickDy) = uiDominantStickDirection(
+        val (stickDx, stickDy) = com.armsx2.ui.common.PadInput.stickDirection(
             ev.getAxisValue(leftX),
             ev.getAxisValue(leftY),
         )
@@ -5764,7 +5763,7 @@ open class MainActivityRuntime : ComponentActivity() {
         handleControllerUiScroll(uiScrollValue(ev.getAxisValue(rightStickAxes(ev.deviceId).second)))
 
         val (leftX, leftY) = leftStickAxes(ev.deviceId)
-        val (stickDx, stickDy) = uiDominantStickDirection(
+        val (stickDx, stickDy) = com.armsx2.ui.common.PadInput.stickDirection(
             ev.getAxisValue(leftX),
             ev.getAxisValue(leftY),
         )
@@ -5896,23 +5895,6 @@ open class MainActivityRuntime : ComponentActivity() {
     private fun uiHatDirection(value: Float): Int = when {
         value > UI_HAT_DEAD -> 1
         value < -UI_HAT_DEAD -> -1
-        else -> 0
-    }
-
-    private fun uiDominantStickDirection(x: Float, y: Float): Pair<Int, Int> {
-        val absX = abs(x)
-        val absY = abs(y)
-        if (absX < UI_NAV_DEAD && absY < UI_NAV_DEAD)
-            return 0 to 0
-        return if (absX >= absY)
-            (if (x > 0f) 1 else -1) to 0
-        else
-            0 to (if (y > 0f) 1 else -1)
-    }
-
-    private fun uiAxisDirection(value: Float): Int = when {
-        value > UI_NAV_DEAD -> 1
-        value < -UI_NAV_DEAD -> -1
         else -> 0
     }
 
