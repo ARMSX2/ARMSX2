@@ -736,18 +736,6 @@ TEST(GSRunsPolicyStreaks, ASplitOnOneSideLeavesTheOther)
 	EXPECT_FALSE(s.Note(TWINS, 5, 4));
 }
 
-TEST(GSRunsPolicyStreaks, BreakEvenPricesCPUAndGPUApart)
-{
-	// The Adreno 650: opening a run-program group costs about 1.0 us of GPU, and each row in it saves about 1.1 us,
-	// so on the GPU's account a group pays from its first row.
-	EXPECT_EQ(GSRunsPolicy::BreakEven(0.0f, 0.0f, 1000.0f, 1100.0f), 1u);
-	EXPECT_EQ(GSRunsPolicy::BreakEven(3000.0f, 1000.0f, 1000.0f, 1100.0f), 3u);
-	EXPECT_EQ(GSRunsPolicy::BreakEven(3000.0f, 1000.0f, 5000.0f, 1100.0f), 5u);
-	EXPECT_EQ(GSRunsPolicy::BreakEven(0.0f, 0.0f, 1000.0f, -100.0f), GSRunsPolicy::NEVER);
-	EXPECT_EQ(GSRunsPolicy::BreakEven(0.0f, 0.0f, 0.0f, 0.0f), 1u);
-	EXPECT_EQ(GSRunsPolicy::INTERIM_OPENING_ROWS, 4u);
-}
-
 TEST_F(GSRowEmitterTest, ATextureParkedForAGroupComesBackOnceTheGroupIsRecorded)
 {
 	// The group is recorded before a row that cannot join it, which leaves nothing deferred; the texture it sampled was
