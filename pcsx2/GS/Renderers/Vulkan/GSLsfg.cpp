@@ -1894,9 +1894,10 @@ namespace GSLsfg
 		present_time.desiredPresentTime = times[acquired];
 		const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, present_next, 1,
 			&slot.done_sems[acquired], 1, swap_chain->GetSwapChainPtr(), &real_index, nullptr};
-		swap_chain->ResetImageAcquireResult();
-		vkQueuePresentKHR(present_queue, &present);
+		const bool presented = GSDeviceVK::GetInstance()->QueuePresent(swap_chain, present);
 		NoteFramesDisplayed(1, presented_generated);
+		if (presented)
+			swap_chain->AcquireNextImage();
 		return true;
 	}
 } // namespace GSLsfg

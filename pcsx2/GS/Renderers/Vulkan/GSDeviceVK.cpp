@@ -2141,10 +2141,7 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		if (GSLsfg::IsActive() &&
 			GSLsfg::PresentWithGeneration(m_present_queue, present_swap_chain,
 				present_swap_chain->GetRenderingFinishedSemaphore(), has_new_frame))
-		{
-			present_swap_chain->AcquireNextImage();
 			return;
-		}
 
 		// With Panel Sync on, every present carries an ID and no desired time (a desired time halves the render rate
 		// of some compositors): the compositor's report of each one steers the panel lock's phase. Off, a present is
@@ -2162,38 +2159,9 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
 			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
 
-		present_swap_chain->ResetImageAcquireResult();
-
-		const bool stats = VKSwapChain::IsPresentStatsEnabled();
-		const Common::Timer::Value t_present_start = stats ? Common::Timer::GetCurrentValue() : 0;
-		res = vkQueuePresentKHR(m_present_queue, &present_info);
-		if (stats)
-		{
-			const double present_elapsed_ms =
-				Common::Timer::ConvertValueToMilliseconds(Common::Timer::GetCurrentValue() - t_present_start);
-			VKSwapChain::NotePresent(present_elapsed_ms, res);
-		}
-		if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR)
-		{
-#ifdef __ANDROID__
-			// Keep surface loss ahead of an optional rebuild on the next frame.
-			if (res == VK_ERROR_SURFACE_LOST_KHR)
-				present_swap_chain->MarkSurfaceLost();
-#endif
-			// VK_ERROR_OUT_OF_DATE_KHR is not fatal, just means we need to recreate our swap chain.
-			if (res == VK_ERROR_OUT_OF_DATE_KHR)
-				// Defer until next frame, otherwise resizing would invalidate swapchain before next present.
-				m_resize_requested = true;
-			else
-				LOG_VULKAN_ERROR(res, "vkQueuePresentKHR failed: ");
-
+		if (!QueuePresent(present_swap_chain, present_info))
 			return;
-		}
 
-		// The surface turned (device rotated, window moved to a display mounted the other way):
-		// rebuild with the new pre-rotation next frame. Other SUBOPTIMALs keep the swap chain.
-		if (res == VK_SUBOPTIMAL_KHR && present_swap_chain->HasSurfaceRotationChanged())
-			m_resize_requested = true;
 #ifdef __ANDROID__
 		if (timed)
 			FollowPresentation(present_swap_chain, present_time.presentID, has_new_picture);
@@ -2206,6 +2174,43 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// Credit to dxvk for the idea.
 		present_swap_chain->AcquireNextImage();
 	}
+}
+
+bool GSDeviceVK::QueuePresent(VKSwapChain* swap_chain, const VkPresentInfoKHR& present_info)
+{
+	swap_chain->ResetImageAcquireResult();
+
+	const bool stats = VKSwapChain::IsPresentStatsEnabled();
+	const Common::Timer::Value t_present_start = stats ? Common::Timer::GetCurrentValue() : 0;
+	const VkResult res = vkQueuePresentKHR(m_present_queue, &present_info);
+	if (stats)
+	{
+		const double present_elapsed_ms =
+			Common::Timer::ConvertValueToMilliseconds(Common::Timer::GetCurrentValue() - t_present_start);
+		VKSwapChain::NotePresent(present_elapsed_ms, res);
+	}
+	if (res != VK_SUCCESS && res != VK_SUBOPTIMAL_KHR)
+	{
+#ifdef __ANDROID__
+		// Keep surface loss ahead of an optional rebuild on the next frame.
+		if (res == VK_ERROR_SURFACE_LOST_KHR)
+			swap_chain->MarkSurfaceLost();
+#endif
+		// VK_ERROR_OUT_OF_DATE_KHR is not fatal, just means we need to recreate our swap chain.
+		if (res == VK_ERROR_OUT_OF_DATE_KHR)
+			// Defer until next frame, otherwise resizing would invalidate swapchain before next present.
+			m_resize_requested = true;
+		else
+			LOG_VULKAN_ERROR(res, "vkQueuePresentKHR failed: ");
+
+		return false;
+	}
+
+	// The surface turned (device rotated, window moved to a display mounted the other way):
+	// rebuild with the new pre-rotation next frame. Other SUBOPTIMALs keep the swap chain.
+	if (res == VK_SUBOPTIMAL_KHR && swap_chain->HasSurfaceRotationChanged())
+		m_resize_requested = true;
+	return true;
 }
 
 #ifdef __ANDROID__

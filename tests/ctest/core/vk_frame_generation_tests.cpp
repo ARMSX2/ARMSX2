@@ -196,3 +196,37 @@ TEST_P(VkWindowPresent, DoesNotWaitForAPictureThatIsShownAgain)
 		EXPECT_FALSE(PresentBeforeWasDone(false)) << "picture " << i;
 	}
 }
+
+// The driver says that the window no longer takes the swap chain's images.
+TEST_P(VkWindowPresent, AChainThatIsOutOfDateIsMadeAgainAtTheNextPresent)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(GetParam()));
+	ASSERT_NO_FATAL_FAILURE(Present());
+	const u32 chains = state.swap_chains;
+	u32 acquires = 0;
+	state.on_present = [&] { acquires = state.acquires; };
+	state.present_result = VK_ERROR_OUT_OF_DATE_KHR;
+	ASSERT_NO_FATAL_FAILURE(Present());
+	EXPECT_EQ(state.acquires, acquires) << "an image was taken from the chain that is out of date";
+	EXPECT_EQ(state.swap_chains, chains);
+	state.present_result = VK_SUCCESS;
+	ASSERT_NO_FATAL_FAILURE(Present());
+	EXPECT_EQ(state.swap_chains, chains + 1);
+}
+
+// The answer to a present of a window that was turned, and of one that only composes differently now.
+TEST_P(VkWindowPresent, OnlyATurnedWindowGetsANewChainWhenItIsSuboptimal)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(GetParam()));
+	ASSERT_NO_FATAL_FAILURE(Present());
+	const u32 chains = state.swap_chains;
+	state.present_result = VK_SUBOPTIMAL_KHR;
+	ASSERT_NO_FATAL_FAILURE(Present());
+	ASSERT_NO_FATAL_FAILURE(Present());
+	EXPECT_EQ(state.swap_chains, chains);
+	state.surface_transform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+	ASSERT_NO_FATAL_FAILURE(Present());
+	state.present_result = VK_SUCCESS;
+	ASSERT_NO_FATAL_FAILURE(Present());
+	EXPECT_EQ(state.swap_chains, chains + 1);
+}

@@ -155,12 +155,11 @@ namespace GSLsfg
 	u32 GetMultiplier();
 
 	/// Present `multiplier - 1` interpolated frames followed by the real one, in place of the
-	/// caller's own vkQueuePresentKHR.
+	/// caller's own present, and acquire the next image.
 	///
 	/// `render_finished` is the semaphore the frame's rendering signals; it is consumed here, so
 	/// the caller must NOT also wait on it. The swapchain's current image index is read at entry
-	/// and used for the final, real present — the extra images this acquires move the swapchain's
-	/// notion of "current", which is harmless because the caller re-acquires straight afterwards.
+	/// and used for the final, real present.
 	///
 	/// `frame_has_new_content` must be false when this present carries no freshly rendered game
 	/// frame — a pause-menu repaint of the previous one, a blank the GS produced nothing for, a

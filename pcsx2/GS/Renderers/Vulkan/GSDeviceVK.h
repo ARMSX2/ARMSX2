@@ -331,6 +331,11 @@ public:
 
 	void WaitForGPUIdle();
 
+	/// The present of a frame's own image, and what follows from the driver's answer: a swap chain that is out of date,
+	/// or whose surface has turned, is made again at the next present, and a lost surface is recreated there. False when
+	/// the image was not presented; the next one must not be acquired from this swap chain then.
+	bool QueuePresent(VKSwapChain* swap_chain, const VkPresentInfoKHR& present_info);
+
 	void EndPacingChain() override;
 	bool HasPendingPacingChain() const override { return m_chain_pending && !m_last_submit_failed; }
 	void SubmitPacingChain() override;
