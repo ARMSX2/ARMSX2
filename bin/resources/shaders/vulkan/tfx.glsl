@@ -597,18 +597,6 @@ void main()
 #define SHUFFLE_WRITE 2
 #define SHUFFLE_READWRITE 3
 
-#ifndef VS_TME
-#define VS_TME 1
-#define VS_FST 1
-#endif
-
-#ifndef GS_IIP
-#define GS_IIP 0
-#define GS_PRIM 3
-#define GS_POINT 0
-#define GS_LINE 0
-#endif
-
 #ifndef ZTST_GEQUAL
 #define ZTST_GEQUAL 2
 #define ZTST_GREATER 3
@@ -642,66 +630,6 @@ void main()
 #define PS_ROV_DEPTH_NONE 0
 #define PS_ROV_DEPTH_READ_WRITE 1
 #define PS_ROV_DEPTH_READ_ONLY 2
-#endif
-
-#ifndef PS_FST
-#define PS_FST 0
-#define PS_WMS 0
-#define PS_WMT 0
-#define PS_ADJS 0
-#define PS_ADJT 0
-#define PS_FMT FMT_32
-#define PS_AEM 0
-#define PS_TFX 0
-#define PS_TCC 1
-#define PS_ATST 1
-#define PS_AFAIL 0
-#define PS_FOG 0
-#define PS_BLEND_HW 0
-#define PS_A_MASKED 0
-#define PS_FBA 0
-#define PS_FBMASK 0
-#define PS_QUANTIZE_COLOR 0
-#define PS_SUBSTITUTE_ALPHA 0
-#define PS_LTF 1
-#define PS_TCOFFSETHACK 0
-#define PS_SHUFFLE 0
-#define PS_SHUFFLE_SAME 0
-#define PS_PROCESS_BA 0
-#define PS_PROCESS_RG 0
-#define PS_SHUFFLE_ACROSS 0
-#define PS_WRITE_RG 0
-#define PS_READ16_SRC 0
-#define PS_DST_FMT 0
-#define PS_DEPTH_FMT 0
-#define PS_DEPTH_AT_PIXEL 0
-#define PS_PAL_FMT 0
-#define PS_CHANNEL_FETCH 0
-#define PS_TALES_OF_ABYSS_HLE 0
-#define PS_URBAN_CHAOS_HLE 0
-#define PS_COLCLIP_HW 0
-#define PS_COLCLIP 0
-#define PS_BLEND_A 0
-#define PS_BLEND_B 0
-#define PS_BLEND_C 0
-#define PS_BLEND_D 0
-#define PS_FIXED_ONE_A 0
-#define PS_PABE 0
-#define PS_DITHER 0
-#define PS_DITHER_ADJUST 0
-#define PS_ZCLAMP 0
-#define PS_ZFLOOR 0
-#define PS_SCANMSK 0
-#define PS_AUTOMATIC_LOD 0
-#define PS_MANUAL_LOD 0
-#define PS_TEX_IS_FB 0
-#define PS_NO_COLOR 0
-#define PS_NO_COLOR1 0
-#define PS_DATE 0
-#define PS_TEX_IS_FB 0
-#define PS_ROV_COLOR 0
-#define PS_ROV_DEPTH 0
-#define PS_STENCIL_COUNTER 0
 #endif
 
 #define SW_BLEND (PS_BLEND_A || PS_BLEND_B || PS_BLEND_D)
