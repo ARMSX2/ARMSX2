@@ -5,6 +5,8 @@
 // code on the CPU thread's stack, so the reset has to wait until that code has returned, and it has to be done by the
 // time VMManager::Execute() returns.
 //
+// And what a change of settings does to a game that plays a video.
+//
 // The "guest" is a function that VMManager::Execute() runs as the EE. The reset is the real one, of the whole machine,
 // with the null renderer. Each test runs in a child process, because the reset clears what the other tests set up.
 
@@ -15,8 +17,10 @@
 #include "Autosave.h"
 #include "CDVD/CDVDcommon.h"
 #include "Config.h"
+#include "Counters.h"
 #include "DEV9/DEV9.h"
 #include "Host.h"
+#include "IPU/IPU.h"
 #include "Input/InputManager.h"
 #include "MTGS.h"
 #include "Memory.h"
@@ -225,6 +229,66 @@ namespace
 		VMManager::Reset();
 		CHECK_IN_CHILD(cpuRegs.pc == kGamePc); // nothing is reset under the running code
 	}
+
+	SettingsInterface& Settings()
+	{
+		return *Host::Internal::GetBaseSettingsLayer();
+	}
+
+	void SetGSString(const char* key, const char* value)
+	{
+		Settings().SetStringValue("EmuCore/GS", key, value);
+	}
+
+	// A paused VM with the settings above applied, and a folder of its own for its patches and textures.
+	void PauseGameWithSettings()
+	{
+		RunGuest(VMState::Running, []() {});
+		VMManager::Internal::SetStateForTests(VMState::Paused);
+		VMManager::Internal::SetCPUThreadForTests(true);
+
+		EmuFolders::DataRoot = ::testing::TempDir() + "vm_settings_test_" + std::to_string(getpid());
+		CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(EmuFolders::DataRoot.c_str(), false));
+		VMManager::Internal::UpdateEmuFolders();
+
+		Settings().SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::Null));
+		VMManager::ApplySettings();
+	}
+
+	[[noreturn]] void PassAndDeleteData()
+	{
+		FileSystem::RecursiveDeleteDirectory(EmuFolders::DataRoot.c_str());
+		Pass();
+	}
+
+	// The next vblank, `cycles` from now, with everything the emulator does there.
+	void NextVblank(u32 cycles)
+	{
+		cpuRegs.cycle += cycles;
+		vsyncCounter = {MODE_VRENDER, cpuRegs.cycle, 0};
+		rcntUpdate_vSync<IopThreadMode::Off>();
+	}
+
+	// What the IPU sets while the game decodes a video.
+	void StartVideo()
+	{
+		FMVstarted = true;
+		EnableFMV = true;
+		eecount_on_last_vdec = cpuRegs.cycle;
+		NextVblank(1);
+	}
+
+	// Long enough after the last decoded picture that the video counts as over.
+	void EndVideo()
+	{
+		NextVblank(60000001);
+	}
+
+	class VMSettings : public ::testing::Test
+	{
+	protected:
+		void SetUp() override { GTEST_FLAG_SET(death_test_style, "threadsafe"); }
+	};
 
 	class VMReset : public ::testing::Test
 	{
@@ -502,6 +566,94 @@ TEST_F(VMReset, ALoadWaitsForTheSaveBeforeIt)
 				},
 				::testing::ExitedWithCode(0), "");
 		}
+	}
+}
+
+TEST_F(VMSettings, AChangeDuringAVideoKeepsTheShapeChosenForVideos)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithSettings();
+			SetGSString("AspectRatio", "16:9");
+			SetGSString("FMVAspectRatioSwitch", "4:3");
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R16_9);
+			StartVideo();
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R4_3);
+
+			Settings().SetIntValue("EmuCore/GS", "OsdScale", 150);
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(EmuConfig.GS.OsdScale == 150.0f);
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R4_3);
+
+			// Another shape for videos shows at once.
+			SetGSString("FMVAspectRatioSwitch", "Custom");
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::Custom);
+			SetGSString("FMVAspectRatioSwitch", "Off");
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R16_9);
+			SetGSString("FMVAspectRatioSwitch", "Auto 4:3/3:2");
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::RAuto4_3_3_2);
+
+			// After the video the game has its own shape, and keeps it.
+			EndVideo();
+			CHECK_IN_CHILD(!FMVstarted);
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R16_9);
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R16_9);
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// With no shape chosen for videos, a video leaves alone what the player picked with the hotkey.
+TEST_F(VMSettings, AVideoWithNoShapeOfItsOwnChangesNothing)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithSettings();
+			SetGSString("AspectRatio", "16:9");
+			VMManager::ApplySettings();
+			EmuConfig.CurrentAspectRatio = AspectRatioType::R10_7;
+			StartVideo();
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R10_7);
+			EndVideo();
+			CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R10_7);
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// A video that was playing when the machine was reset or stopped is not playing in what runs next.
+TEST_F(VMSettings, AVideoEndsWithTheMachine)
+{
+	for (const bool stop : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithSettings();
+				SetGSString("AspectRatio", "16:9");
+				SetGSString("FMVAspectRatioSwitch", "4:3");
+				VMManager::ApplySettings();
+				StartVideo();
+				CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R4_3);
+
+				// A game whose videos are drawn in software goes back to its renderer, if there still is one.
+				EmuConfig.Gamefixes.SoftwareRendererFMVHack = true;
+				EmuConfig.GS.Renderer = GSRendererType::VK;
+				if (stop)
+					VMManager::Shutdown(false);
+				else
+					VMManager::Reset();
+				CHECK_IN_CHILD(!FMVstarted);
+				CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R16_9);
+				VMManager::ApplySettings();
+				CHECK_IN_CHILD(EmuConfig.CurrentAspectRatio == AspectRatioType::R16_9);
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
 	}
 }
 #endif

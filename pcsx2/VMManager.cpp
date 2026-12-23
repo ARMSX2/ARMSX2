@@ -1280,6 +1280,7 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 {
 	SettingsLoadWrapper slw(si);
 	EmuConfig.LoadSave(slw);
+	UpdateCurrentAspectRatio();
 #if defined(__ANDROID__)
 	// Both full settings loads and ELF changes resolve the two INI layers here.
 	FileMcd_ValidateSlots(EmuConfig, EmuFolders::MemoryCards, s_disc_serial);
@@ -3146,6 +3147,8 @@ void VMManager::Shutdown(bool save_resume_state)
 	UpdateInhibitScreensaver(false);
 	Host::OnVMDestroyed();
 
+	StopFMV();
+
 	// clear out any potentially-incorrect settings from the last game
 	LoadSettings();
 	UpdateLimiterGraphics(false);
@@ -3209,6 +3212,7 @@ void VMManager::Reset()
 	vu1Thread.WaitVU();
 	vu1Thread.Reset();
 	MTGS::WaitGS();
+	StopFMV();
 
 	const bool elf_was_changed = (s_current_crc != 0);
 	ClearELFInfo();

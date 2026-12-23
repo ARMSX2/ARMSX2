@@ -500,14 +500,52 @@ extern bool EnableFMV;
 
 static bool s_last_fmv_state = false;
 
+void UpdateCurrentAspectRatio()
+{
+	// After their first member the two enums list the same shapes in the same order.
+	static_assert(static_cast<u8>(FMVAspectRatioSwitchType::RAuto4_3_3_2) == static_cast<u8>(AspectRatioType::RAuto4_3_3_2) &&
+				  static_cast<u8>(FMVAspectRatioSwitchType::Custom) == static_cast<u8>(AspectRatioType::Custom) &&
+				  static_cast<u8>(FMVAspectRatioSwitchType::MaxCount) == static_cast<u8>(AspectRatioType::MaxCount));
+
+	const FMVAspectRatioSwitchType fmv_ratio = EmuConfig.GS.FMVAspectRatioSwitch;
+	EmuConfig.CurrentAspectRatio = (s_last_fmv_state && fmv_ratio != FMVAspectRatioSwitchType::Off) ?
+									   static_cast<AspectRatioType>(fmv_ratio) :
+									   EmuConfig.GS.AspectRatio;
+}
+
+static void SetFMVState(bool playing)
+{
+	if (playing == s_last_fmv_state)
+		return;
+
+	s_last_fmv_state = playing;
+
+	// With no shape chosen for videos, the current one stays: the player may have picked it with the hotkey.
+	if (EmuConfig.GS.FMVAspectRatioSwitch != FMVAspectRatioSwitchType::Off)
+		UpdateCurrentAspectRatio();
+
+	if (EmuConfig.Gamefixes.SoftwareRendererFMVHack && EmuConfig.GS.UseHardwareRenderer() && MTGS::IsOpen())
+	{
+		DevCon.Warning("FMV Switch");
+		// we don't use the sw toggle here, because it'll change back to auto if set to sw
+		MTGS::SetSoftwareRendering(playing, playing ? GSInterlaceMode::AdaptiveTFF : EmuConfig.GS.InterlaceMode, false);
+	}
+}
+
+void StopFMV()
+{
+	EnableFMV = false;
+	FMVstarted = false;
+	SetFMVState(false);
+}
+
 static __fi void DoFMVSwitch()
 {
-	bool new_fmv_state = s_last_fmv_state;
 	if (EnableFMV)
 	{
 		DevCon.WriteLn("FMV started");
-		new_fmv_state = true;
 		EnableFMV = false;
+		SetFMVState(true);
 	}
 	else if (FMVstarted)
 	{
@@ -515,53 +553,8 @@ static __fi void DoFMVSwitch()
 		if (diff > 60000000)
 		{
 			DevCon.WriteLn("FMV ended");
-			new_fmv_state = false;
-			FMVstarted = false;
+			StopFMV();
 		}
-	}
-
-	if (new_fmv_state == s_last_fmv_state)
-		return;
-
-	s_last_fmv_state = new_fmv_state;
-
-	switch (EmuConfig.GS.FMVAspectRatioSwitch)
-	{
-		case FMVAspectRatioSwitchType::Off:
-			break;
-		case FMVAspectRatioSwitchType::RAuto4_3_3_2:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::RAuto4_3_3_2 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R4_3:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R4_3 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R16_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R16_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R10_7:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R10_7 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R21_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R21_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R20_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R20_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R19_5_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R19_5_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::Custom:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::Custom : EmuConfig.GS.AspectRatio;
-			break;
-		default:
-			break;
-	}
-
-	if (EmuConfig.Gamefixes.SoftwareRendererFMVHack && EmuConfig.GS.UseHardwareRenderer())
-	{
-		DevCon.Warning("FMV Switch");
-		// we don't use the sw toggle here, because it'll change back to auto if set to sw
-		MTGS::SetSoftwareRendering(new_fmv_state, new_fmv_state ? GSInterlaceMode::AdaptiveTFF : EmuConfig.GS.InterlaceMode, false);
 	}
 }
 

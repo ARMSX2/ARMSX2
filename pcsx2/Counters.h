@@ -142,6 +142,11 @@ template< uint page > extern u16 rcntRead32( u32 mem );		// returns u16 by desig
 extern void UpdateVSyncRate();
 // Only after a machine reset or a state load has replaced the EE event queue.
 extern void ResetVSyncRate();
+/// Sets the shape the picture is shown in (EmuConfig.CurrentAspectRatio) from the settings: the one chosen for videos
+/// while a video plays, and the game's otherwise. CPU thread.
+extern void UpdateCurrentAspectRatio();
+/// The video is over, or the machine that played it was reset or is gone. CPU thread.
+extern void StopFMV();
 /// CSR with the field the next scanout shows: FIELD changes a few scanlines after the vblank starts. With
 /// registers_are_older the display registers are still those of the field before, and a buffer that holds a single field
 /// keeps the FIELD it was drawn for.

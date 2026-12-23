@@ -2025,15 +2025,15 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAspectRatio(JNIEnv *env, jclass clazz,
     // EmuConfig is the CPU thread's, and a commit queued before this may be reloading it there.
     Host::RunOnCPUThread([ratio]() {
         EmuConfig.GS.AspectRatio = static_cast<AspectRatioType>(ratio);
-        EmuConfig.CurrentAspectRatio = static_cast<AspectRatioType>(ratio);
+        UpdateCurrentAspectRatio();
     });
 }
 
 // FMV Aspect Ratio override — applied only while an FMV/MPEG is playing (Counters.cpp
 // swaps EmuConfig.CurrentAspectRatio to this on FMV state transitions, restoring the
 // generic AspectRatio when the FMV ends). 0 Off (use the generic aspect) · 1 Auto
-// 4:3/3:2 · 2 4:3 · 3 16:9 · 4 10:7 · 5 21:9 · 6 20:9 · 7 19.5:9. Mirrors setAspectRatio; updates EmuConfig.GS live
-// so the next FMV transition honours a change made mid-session.
+// 4:3/3:2 · 2 4:3 · 3 16:9 · 4 10:7 · 5 21:9 · 6 20:9 · 7 19.5:9. Mirrors setAspectRatio: a change made while a video
+// plays shows at once.
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setFmvAspectRatio(JNIEnv *env, jclass clazz,
@@ -2048,6 +2048,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFmvAspectRatio(JNIEnv *env, jclass clazz
     // On the CPU thread, as in setAspectRatio.
     Host::RunOnCPUThread([ratio]() {
         EmuConfig.GS.FMVAspectRatioSwitch = static_cast<FMVAspectRatioSwitchType>(ratio);
+        UpdateCurrentAspectRatio();
     });
 }
 
