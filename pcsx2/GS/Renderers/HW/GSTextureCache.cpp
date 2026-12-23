@@ -8267,7 +8267,6 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 		request.key = key;
 		request.TEXA = TEXA;
 		request.region = region;
-		request.mipmap = (lod != nullptr);
 		request.cpu_mips = (lod != nullptr && !GSConfig.HWMipmap);
 
 		// The levels the native path would upload: the base, plus the guest mips when the lod range
