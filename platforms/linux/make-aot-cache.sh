@@ -11,11 +11,13 @@
 set -eu
 ui=$(cd "$(dirname "$0")" && pwd -P)
 program=${1:-$(dirname "$ui")/armsx2-sdl}
+case $program in /*) ;; *) program=$PWD/$program ;; esac
 [ $# -gt 0 ] && shift
 
-rm -f "$ui/ui.aot" "$ui/ui.aotconf"
-cp "$ui/jvm.options" "$ui/jvm.options.saved"
-trap 'mv -f "$ui/jvm.options.saved" "$ui/jvm.options"; rm -f "$ui/ui.aotconf"' EXIT INT TERM
+cd "$ui"
+rm -f ui.aot ui.aotconf
+cp jvm.options jvm.options.saved
+trap 'cd "$ui" && mv -f jvm.options.saved jvm.options && rm -f ui.aotconf ui.args' EXIT INT TERM
 {
 	grep -v 'AOTCache=' "$ui/jvm.options.saved"
 	echo "-XX:AOTMode=record"
@@ -32,5 +34,4 @@ fi
 path=$(LC_ALL=C ls "$ui"/lib/*.jar | tr '\n' ':')
 grep -v -e '^#' -e '^$' -e 'AOTCache=' "$ui/jvm.options.saved" | sed "s|@UI@|$ui|g" > "$ui/ui.args"
 "$ui/jre/bin/java" "@$ui/ui.args" -XX:AOTMode=create "-XX:AOTConfiguration=$ui/ui.aotconf" "-XX:AOTCache=$ui/ui.aot" -cp "${path%:}"
-rm -f "$ui/ui.args"
 ls -l "$ui/ui.aot"
