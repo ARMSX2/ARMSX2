@@ -296,9 +296,11 @@ class Setup:
         subprocess.check_call([tool("jar"), "cf", os.path.join(ui, "lib", "a-test.jar"), "-C", classes, "."])
         subprocess.check_call(["cc", "-shared", "-fPIC", "-o", os.path.join(ui, "testsdl.so"), os.path.join(HERE, "testsdl.c"),
                                "-I", os.path.join(args.jdk, "include"), "-I", os.path.join(args.jdk, "include", "linux")])
-        with open(os.path.join(ui, "jvm.options"), "w") as f:
+
+    def write_options(self, extra):
+        with open(os.path.join(self.ui, "jvm.options"), "w") as f:
             f.write("# One option a line\n\n-Xmx192m\n-XX:+UseSerialGC\n-Xcheck:jni\n-Djava.awt.headless=true\n"
-                    "--enable-native-access=ALL-UNNAMED\n-Dtestsdl=@UI@/testsdl.so\n-Dskiko.data.path=@UI@/skiko\n")
+                    "--enable-native-access=ALL-UNNAMED\n-Dtestsdl=@UI@/testsdl.so\n-Dskiko.data.path=@UI@/skiko\n" + extra)
 
 
 # Tests --------------------------------------------------------------------------------------------------------
@@ -572,6 +574,63 @@ def test_game(setup, emu):
 test_game.needs_bios = True
 
 
+def test_game_input(setup, emu):
+    """Who gets the controller in a game. The game's side is seen by a hotkey on the bottom button."""
+    emu.connect_ui()
+    emu.wait_event("gpuDraw new")
+    emu.tell("sdl", "attach")
+    device = emu.wait_event("onDevice .* 'Test pad' .* true$").split(" onDevice ")[1].split()[0]
+    emu.boot(setup)
+
+    def tap(button):
+        emu.tell("sdl", "button", button, 1)
+        time.sleep(0.2)
+        emu.tell("sdl", "button", button, 0)
+        time.sleep(0.3)
+
+    emu.tell("visible", 0, 0)
+    time.sleep(0.2)
+    emu.events()
+    tap(0)
+    emu.wait_event("vmSetPaused true")
+    tap(0)
+    emu.wait_event("vmSetPaused false")
+
+    emu.tell("visible", 1, 0)
+    emu.events()
+    tap(0)
+    check("with the UI visible", [e.split(" ", 1)[1].replace("Thread ", "") for e in emu.events()],
+          ["onKey %s 0x401 96 down 0" % device, "onKey %s 0x401 96 up 0" % device])
+
+    # The guide button is bound to nothing here.
+    emu.tell("visible", 0, 0)
+    time.sleep(0.2)
+    emu.events()
+    tap(5)
+    events = emu.events()
+    check("guide", [e for e in events if "openPauseMenu" in e or "110 down" in e][0].endswith("openPauseMenu"), True)
+    emu.stop()
+
+
+test_game_input.needs_bios = True
+test_game_input.settings = [("InputSources", "SDL", "true"),
+                            ("Hotkeys", "TogglePause", "SDL-0/FaceSouth\nTogglePause = SDL-1/FaceSouth")]
+
+
+def test_java_fails(setup, emu):
+    """Big Picture takes over when Java does not start."""
+    emu.connect_pine()
+    wait_for("the reason in the log", lambda: "Java did not start" in emu.log())
+    wait_for("Big Picture", lambda: emu.pine.command(0x17, struct.pack("<I", 7) + b"landing").get("ok"))
+    image = emu.shot()
+    if len({image.at(x / 20, y / 20) for x in range(20) for y in range(20)}) < 5:
+        raise Failure("Big Picture shows nothing")
+    emu.stop()
+
+
+test_java_fails.jvm_options = "-XX:+NoSuchOption\n"
+
+
 def test_save_slots(setup, emu):
     """The app's slot 0 is the core's slot 1."""
     emu.connect_ui()
@@ -648,6 +707,7 @@ def main():
             continue
         emu = None
         try:
+            setup.write_options(getattr(function, "jvm_options", ""))
             if not getattr(function, "static", False):
                 emu = Emulator(setup, name, getattr(function, "args", ()), getattr(function, "settings", ()),
                                getattr(function, "env", None))
