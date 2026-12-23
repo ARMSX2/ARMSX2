@@ -119,11 +119,11 @@
 #include <unistd.h>
 #endif
 
+#include "GS/PanelClock.h"
+#include "GS/PanelRecord.h"
 #include "GS/PanelSync.h"
 #include "GS/PanelWorkClock.h"
 #ifdef __ANDROID__
-#include "GS/PanelClock.h"
-#include "GS/PanelRecord.h"
 #include <android/api-level.h>
 #include <android/choreographer.h>
 #include <android/looper.h>
@@ -502,9 +502,13 @@ namespace PanelSync
 			beat.mode = beat.stamp = 0;
 		}
 	}
+}
+#endif
 
-	// Reason::None when the frame limiter may follow the panel, else the first condition that fails.
-	static Reason Eligible()
+#if defined(__ANDROID__) || defined(PCSX2_RECOMPILER_TESTS)
+namespace PanelSync
+{
+	Reason Eligible()
 	{
 		const auto& gs = EmuConfig.GS;
 		if (VMManager::GetState() != VMState::Running)
@@ -533,7 +537,12 @@ namespace PanelSync
 			return Reason::Mismatch;
 		return Reason::None;
 	}
+}
+#endif
 
+#ifdef __ANDROID__
+namespace PanelSync
+{
 	// Only the screen's rate keeps the lock out: it would follow with the screen at the game's.
 	static bool AtOtherRate(Reason reason)
 	{

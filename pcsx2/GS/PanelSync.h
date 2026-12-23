@@ -42,6 +42,10 @@ namespace PanelSync
 	static_assert(sizeof(reason_names) / sizeof(reason_names[0]) == static_cast<std::size_t>(Reason::Count));
 	constexpr const char* Name(Reason reason) { return reason_names[static_cast<std::size_t>(reason)]; }
 
+	// Reason::None when the frame limiter may follow the panel, else the first condition that fails. CPU thread only.
+	// VMManager.cpp has it for Android, where the lock is, and for the tests.
+	Reason Eligible();
+
 	// Whether the presentation lets the lock run, from the swap chain's VkPresentModeKHR, -1 when no Vulkan chain
 	// presents to the Android window (OpenGL, headless, a frontend's presentation, a chain being recovered), and
 	// whether the hardware renderer draws (the software renderer presents through the Vulkan device too): only the
