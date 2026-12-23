@@ -7,7 +7,9 @@
 #include "GamePanelTestSupport.h"
 
 #include <cmath>
+#include <iterator>
 #include <utility>
+#include <vector>
 
 using namespace GamePanelTest;
 
@@ -129,4 +131,91 @@ TEST(GamePanels, KatamariRejects)
 	const Frame f = table.Read(game);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Nearby], 0);
+}
+
+TEST(GamePanels, KatamariHasTheSizeToReach)
+{
+	GuestMemory mem = KatamariRolling(0);
+	EXPECT_EQ(mem.Read(Game::Katamari)[GoalDiameter], 0);
+	mem.Put(LEVEL + 0x3c, 300.0f);
+	EXPECT_EQ(mem.Read(Game::Katamari)[GoalDiameter], 300000);
+	for (const float wild : {-1.0f, 1000000.0f, NOT_A_NUMBER})
+	{
+		mem.Put(LEVEL + 0x3c, wild);
+		EXPECT_EQ(mem.Read(Game::Katamari)[Valid], 1);
+		EXPECT_EQ(mem.Read(Game::Katamari)[GoalDiameter], 0) << wild;
+	}
+}
+
+namespace
+{
+	constexpr u32 LETTERS = 0x268518, BALL = 0x268658, ARROW[] = {0x268bf8, 0x268c30}, LABELS = 0x2688d8;
+
+	/// The places of the size's letters, across and down, as the program has them.
+	constexpr float LETTER_PLACES[][2] = {{-1, -1}, {56, 45}, {47, 45}, {66, 45}, {94, 52}, {104, 52}, {75, 62}, {85, 62}, {108, 62},
+		{118, 62}, {-1, -1}, {-1, -1}, {38, 45}, {-1, -1}, {29, 45}, {48, 45}, {19, 45}, {38, 45}, {57, 45}, {69, 52}, {83, 52}, {79, 52},
+		{93, 52}, {88, 52}, {102, 52}, {116, 57}, {126, 57}, {135, 57}, {57, 62}, {67, 62}, {76, 62}, {97, 62}, {107, 62}, {116, 62},
+		{126, 62}, {136, 62}, {145, 62}};
+
+	GuestMemory KatamariWithItsGauge(u32 without = 0)
+	{
+		GuestMemory mem = KatamariRolling(0);
+		mem.Put(LEVEL + 0x3c, 20.0f);
+		const auto place = [&](Item item, float x) { return without & Bit(item) ? 1000.0f : x; };
+		for (u32 i = 0; i < std::size(LETTER_PLACES); i++)
+		{
+			const auto& [x, y] = LETTER_PLACES[i];
+			mem.Put(LETTERS + i * 8, x < 0 ? x : place(Item::Size, x));
+			mem.Put(LETTERS + i * 8 + 4, y);
+		}
+		mem.Put(BALL, place(Item::Size, 19));
+		mem.Put(ARROW[0], place(Item::Goal, 0));
+		mem.Put(ARROW[1], place(Item::Goal, 75));
+		for (u32 i = 0; i < 11; i++)
+			mem.Put<u32>(LABELS + i * 16, without & Bit(Item::Goal) ? 0 : 0x00200040);
+		return mem;
+	}
+} // namespace
+
+TEST(GamePanels, KatamarisSizeLeavesTheScreen)
+{
+	constexpr u32 all = Bit(Item::Size) | Bit(Item::Goal);
+	GuestMemory mem = KatamariWithItsGauge();
+	ExpectTheReaderDoesNotNotice(Game::Katamari, mem.Bytes());
+	OwnDisplay display;
+	for (const u32 items : {Bit(Item::Size), Bit(Item::Goal), all})
+	{
+		EXPECT_TRUE(display.Update(Game::Katamari, mem.Bytes(), items, false));
+		EXPECT_EQ(mem.Bytes(), KatamariWithItsGauge(items).Bytes()) << items;
+	}
+	EXPECT_TRUE(OwnDisplay().Update(Game::Katamari, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), KatamariWithItsGauge().Bytes());
+
+	// The panel has no size to reach where the level has none.
+	GuestMemory endless = KatamariWithItsGauge(), expected = KatamariWithItsGauge(Bit(Item::Size));
+	endless.Put(LEVEL + 0x3c, 0.0f);
+	expected.Put(LEVEL + 0x3c, 0.0f);
+	EXPECT_TRUE(OwnDisplay().Update(Game::Katamari, endless.Bytes(), all, false));
+	EXPECT_EQ(endless.Bytes(), expected.Bytes());
+}
+
+TEST(GamePanels, KatamarisDisplayIsLeftAloneWhenItLooksDifferent)
+{
+	std::vector<u32> words = {BALL, ARROW[0], ARROW[1]};
+	for (u32 i = 0; i < 11; i++)
+		words.push_back(LABELS + i * 16);
+	for (u32 i = 0; i < std::size(LETTER_PLACES); i++)
+	{
+		if (LETTER_PLACES[i][0] >= 0)
+			words.push_back(LETTERS + i * 8);
+	}
+	EXPECT_EQ(words.size(), 47u);
+	for (const u32 address : words)
+	{
+		GuestMemory mem = KatamariWithItsGauge();
+		mem.Put(address, 1.0f);
+		const std::vector<u8> before = mem.Bytes();
+		EXPECT_FALSE(OwnDisplay().Update(Game::Katamari, mem.Bytes(), ~0u, false)) << std::hex << address;
+		EXPECT_EQ(mem.Bytes(), before);
+	}
 }

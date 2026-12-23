@@ -77,6 +77,7 @@ namespace GamePanels
 		Weapons,
 		Diameter,
 		StartDiameter, // the ball's size when the level began
+		GoalDiameter, // the size to reach in this level, or 0 when there is none
 		Nearby,
 		// Changes when the pictures loaded for the game are no longer the right ones. Always 0 for most games.
 		Scene,
@@ -227,6 +228,8 @@ namespace GamePanels
 		Energy,
 		Magic,
 		Rage,
+		Size,
+		Goal,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 

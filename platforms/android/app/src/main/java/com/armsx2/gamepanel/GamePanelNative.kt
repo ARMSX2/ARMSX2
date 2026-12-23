@@ -28,14 +28,14 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
 internal enum class Item {
     Map, Speed, Rank, Lap, Times, Health, Stamina, Weapon, Foe, Money, Adrenaline, HeroPoints, Wanted, Clock,
-    Ammunition, Heat, Energy, Magic, Rage, Other,
+    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Other,
 }
 
 /** The values of a [GamePanelFrame]: GamePanels::Field, in its order. */
 internal enum class Field {
     Id, Valid, Generation, Health, Capacity, Armour, Money, Wanted, Hour, Minute, Vehicle, Speed, Condition, East,
     North, Facing, Clip, Reserve, Magic, MagicCap, Rage, Eyes, Feathers, Stamina, StaminaCap, Camo, Uniform, Face, Heat,
-    Energy, Charging, Selected, Weapons, Diameter, StartDiameter, Nearby, Scene, Miles, Gear, Revs, RedLine,
+    Energy, Charging, Selected, Weapons, Diameter, StartDiameter, GoalDiameter, Nearby, Scene, Miles, Gear, Revs, RedLine,
     DialEnd, Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted,
     GoldTime, SilverTime, BronzeTime, Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored,
     Healing, Adrenaline, HeroPoints, Progress, Indoors, Points,

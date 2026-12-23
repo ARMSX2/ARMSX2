@@ -20,6 +20,8 @@ internal class KatamariGauges : GameGauges() {
         return true
     }
 
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Size, Item.Goal)
+
     override val bar = BarColours(MINT, LEAF, GRAPE)
 
     override fun Pen.ground() {
@@ -66,6 +68,9 @@ internal class KatamariGauges : GameGauges() {
         val amount = abs(grown)
         label((if (grown < 0) "−" else "+") + length(abs(grown)), 717f, 613f, 66f, LEAF, bold = true, width = 475f)
         label("THIS LEVEL", 725f, 662f, 27f, LEAF, bold = true)
+        // Levels ask for whole centimetres.
+        val goal = v[Field.GoalDiameter] / 1000
+        if (goal > 0) label("GOAL   " + if (goal < 100) "$goal cm" else length(goal * 10), 1180f, 662f, 27f, GRAPE, Pen.RIGHT, bold = true)
     }
 
     private fun length(mm: Int) = if (mm < 1000) "${mm / 10} cm ${mm % 10} mm" else "${mm / 1000} m ${mm / 10 % 100} cm"
