@@ -266,10 +266,6 @@ jobs:
       - name: Install Rust Android target
         run: rustup target add aarch64-linux-android
 
-      # The plugin server is not always up. Without this a short outage costs the whole APK.
-      - name: Download the Gradle plugins
-        run: bash ../../.github/workflows/scripts/android/fetch-gradle-plugins.sh
-
       # PGO nightly: PGO=optimize so the nightly matches release performance,
       # then rotation signing. See tools/ci-nightly.sh.
       - name: Build PGO APK
