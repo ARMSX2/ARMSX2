@@ -5386,15 +5386,30 @@ static bool eeScanContinuable(u32 startpc, u32 i, u32 target, bool di_successor)
 		   !eeScanInsnIsBranchClass(memRead32(i + 4));
 }
 
-// A backward-split target that lands exactly on a continuation site's delay
-// slot would leave that branch as the last insn of the range with its delay
-// slot outside the analyzed block (instinfo overrun, split-pair emission).
-// End the block before the branch instead; the split's purpose — making the
+// True for an instruction that is compiled together with the one before it: a
+// continuation site's delay slot, or what follows a DI. A DI that is itself in
+// a delay slot is compiled alone.
+static bool eeCompiledWithPrevious(u32 addr)
+{
+	for (int k = 0; k < s_numContSites; k++)
+	{
+		if (addr == s_contSitePcs[k] + 4)
+			return true;
+		if (addr == s_contSitePcs[k] + 8)
+			return false;
+	}
+	return memRead32(addr - 4) == 0x42000039;
+}
+
+// A backward-split target that is compiled together with the instruction
+// before it would leave that one as the last insn of the range with its
+// partner outside the analyzed block (instinfo overrun, split-pair emission).
+// End the block before the pair instead; the split's purpose — making the
 // target a block start — is preserved (a block starting at the delay-slot
 // address compiles it as a plain instruction, which is the architectural
 // meaning of branching into a delay slot).
 //
-// Degenerate case: the site is the block's FIRST instruction (guest loops
+// Degenerate case: the pair is at the block's FIRST instruction (guest loops
 // that re-enter at the head branch's delay slot — e.g. UYA's dcache flush
 // routine: `beqz exit; addiu t2,-1; ...; bgtz t2, <the addiu>`). Clamping
 // there would yield s_nEndBlock == startpc — a zero-length block whose
@@ -5403,16 +5418,10 @@ static bool eeScanContinuable(u32 startpc, u32 i, u32 target, bool di_successor)
 // its own block when branched to), so fall back to ending at the branch.
 static u32 eeSuperblockClampSplit(u32 startpc, u32 branch_i, u32 target)
 {
-	for (int k = 0; k < s_numContSites; k++)
-	{
-		if (target == s_contSitePcs[k] + 4)
-		{
-			if (s_contSitePcs[k] > startpc)
-				return s_contSitePcs[k];
-			return branch_i + 8; // degenerate: no split, end at the branch
-		}
-	}
-	return target;
+	u32 end = target;
+	while (end > startpc && eeCompiledWithPrevious(end))
+		end -= 4;
+	return end > startpc ? end : branch_i + 8; // degenerate: no split, end at the branch
 }
 
 #if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)

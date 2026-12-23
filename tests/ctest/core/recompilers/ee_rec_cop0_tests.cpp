@@ -164,6 +164,46 @@ TEST(EeRecCop0, DiBeforeACompiledBlockTakesItsFirstInstruction)
 	EXPECT_GE(recEeBlockGuestSize(kPage), 3u);
 }
 
+TEST(EeRecCop0, DiBeforeALoopStaysWithTheLoopsFirstInstruction)
+{
+	EeRecTestHarness h;
+	const u32 code[] = {
+		ADDIU(reg::t0, reg::zero, 3),
+		ee::DI,
+		ADDIU(reg::v0, reg::v0, 1), // loop head
+		ADDIU(reg::t0, reg::t0, -1),
+		BNE(reg::t0, reg::zero, -3), NOP,
+		JR(reg::ra), NOP,
+	};
+	h.WriteBytes(kPage, code, sizeof(code));
+	LoadJumpToT1(h, kPage);
+	h.Run();
+	h.ExpectGpr64(reg::v0, 3ull);
+	EXPECT_EQ(h.GetCp0Jit(kCp0Status) & kEie, 0u);
+	EXPECT_EQ(recEeBlockGuestSize(kPage), 1u);
+	EXPECT_EQ(recEeBlockGuestSize(kPage + 4), 5u);
+}
+
+TEST(EeRecCop0, DiInADelaySlotIsNotTiedToALoopBehindIt)
+{
+	EeRecTestHarness h;
+	const u32 code[] = {
+		BNE(reg::t2, reg::zero, 5),
+		ee::DI,
+		ADDIU(reg::v0, reg::v0, 1), // loop head
+		ADDIU(reg::t0, reg::t0, -1),
+		BNE(reg::t0, reg::zero, -3), NOP,
+		JR(reg::ra), NOP,
+	};
+	h.WriteBytes(kPage, code, sizeof(code));
+	h.SetGpr64(reg::t0, 3);
+	LoadJumpToT1(h, kPage);
+	h.Run();
+	h.ExpectGpr64(reg::v0, 3ull);
+	EXPECT_EQ(h.GetCp0Jit(kCp0Status) & kEie, 0u);
+	EXPECT_EQ(recEeBlockGuestSize(kPage), 2u);
+}
+
 TEST(EeRecCop0, EiSetsStatusEIE)
 {
 	// EI sets Status.EIE. Requires COP0 mode — kernel mode is fine from
