@@ -1,0 +1,58 @@
+# The Android app's screens on Linux
+
+This builds the Kotlin user interface of `platforms/android` for desktop Java, so that `armsx2-sdl` can show it in place
+of Big Picture. The result is a directory named `ui`. When it lies beside `armsx2-sdl`, the program loads the Java
+machine in it and shows this UI; without it, the program shows Big Picture.
+
+## Build
+
+A JDK 25 for aarch64 Linux is needed. Everything else is downloaded by Gradle.
+
+    JAVA_HOME=/path/to/jdk-25 platforms/linux/package.sh /path/to/armsx2/ui
+
+`make-aot-cache.sh`, inside the finished directory, records which classes the UI loads and stores them ready to use,
+which shortens the start. Run it on the machine the program is used on, and again after each new `ui`.
+
+    platforms/android/gradlew -p platforms/linux test
+
+runs the tests. They start the whole UI with a stand-in for the emulator (`FakeCore`) and a stand-in for the window
+(`FakeHost`), press controller buttons, and leave a picture of each step in `build/test-pictures`.
+
+## How it fits together
+
+- **The app.** Kotlin and Java are compiled straight from `platforms/android/app/src`. What differs on Linux is behind
+  `BuildConfig.LINUX` there.
+- **`android.*`.** The app names many Android classes. Those it needs to work are written by hand in
+  `src/main/java/android` and `src/main/kotlin/androidx`, or copied from Android's own source, as listed in
+  `android-classes.txt`. All others are generated without code, only so that the app's classes load.
+  `tools/AndroidClasses.java` does the copying and generating, and its `check` mode finds a call to a method that no
+  class has, which Java would otherwise report only when the call is made.
+- **The host.** `HostBridge` is the only door to the C++ side besides the app's own `NativeApp`: input, the window's
+  size, drawing, and `PCSX2.ini`.
+- **Threads.** `HostBridge.run` stays in the UI thread's loop, which is Android's main thread to the app. Compose lays
+  out and records a frame there as a Skia picture. The GS thread draws the last picture into the image it is given.
+- **Settings.** `PCSX2.ini` is the master. At the start the app's settings are read from it. After a change in the app,
+  `SettingsSync` writes only the keys that changed; what a launch pushes through `NativeApp.setSetting` goes nowhere.
+  `native-app.txt` lists the native methods that are replaced for this. A game's own settings go to its file in
+  `gamesettings`, and keys the app does not know stay there.
+- **Files.** Android's file picker is `FilePicker`, a list in a panel that a controller works.
+- **Fonts.** The program's Roboto and Twemoji, and those of `fonts.txt`. The system's fonts are not used, so that the
+  UI looks the same everywhere.
+
+## Files of the app that are left out
+
+| File | Why |
+|---|---|
+| `com/armsx2/Pasx2Application.kt` | Android's start of the process. `LinuxUi.start` does what is needed of it here. |
+| `com/armsx2/BootSplashActivity.kt` | A second Android activity for the intro video, with Android's video player. An empty class of that name stands in. |
+| `kr/co/iefriends/pcsx2/MainActivity.java` | An activity the app no longer starts. A small class of that name stands in for the one method still called. |
+| `kr/co/iefriends/pcsx2/NativeApp.java` | Compiled from a copy made by the build, with the methods of `native-app.txt` replaced. |
+| `org/libsdl/**` | SDL's Android half. SDL is linked into the Linux program itself. |
+
+## Licences of what the package brings along
+
+- Android's own classes, Compose, Kotlin, Coil and Droid Sans Fallback: Apache-2.0.
+- Noto and Nanum fonts: SIL Open Font License 1.1.
+- Skia: BSD.
+- The icon sets and pictures are those of the Android app.
+- The Java runtime: GPL-2.0 with the Classpath Exception.
