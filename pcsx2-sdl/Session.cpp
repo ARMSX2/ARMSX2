@@ -38,9 +38,12 @@ SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, 
 
 void SDLFrontend::StopRequest::Ask(bool save_state)
 {
+	Answer expected = Answer::None;
+	m_answer.compare_exchange_strong(expected, save_state ? Answer::Save : Answer::DontSave);
 }
 
 bool SDLFrontend::StopRequest::Take(bool by_default)
 {
-	return false;
+	const Answer answer = m_answer.exchange(Answer::None);
+	return (answer == Answer::None) ? by_default : (answer == Answer::Save);
 }

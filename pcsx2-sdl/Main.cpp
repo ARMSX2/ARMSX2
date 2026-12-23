@@ -99,6 +99,7 @@ namespace Pcsx2SDL
 	static std::optional<WindowInfo> BuildWindowInfo();
 	static void CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui, std::atomic<int>* ret);
 	static void DrainCPUThreadQueue();
+	static void ShutdownVM();
 	static void StopGameListRefreshThread();
 } // namespace Pcsx2SDL
 
@@ -977,6 +978,9 @@ void Host::RequestExitBigPicture()
 
 void Host::RequestVMShutdown(bool allow_confirm, bool allow_save_state, bool default_save_state)
 {
+	if (!VMManager::HasValidVM())
+		return;
+
 	s_stop_request.Ask(allow_save_state && default_save_state);
 	VMManager::SetState(VMState::Stopping);
 }
@@ -1089,6 +1093,15 @@ END_HOTKEY_LIST()
 // CPU thread + main
 //////////////////////////////////////////////////////////////////////////
 
+void Pcsx2SDL::ShutdownVM()
+{
+	VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown));
+
+	// The resume state is written on a thread of its own. Input is read on this thread, so waiting here keeps the player
+	// from picking the game again before Big Picture can find the state.
+	VMManager::WaitForSaveStateFlush();
+}
+
 void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui, std::atomic<int>* ret)
 {
 	ret->store(EXIT_FAILURE);
@@ -1164,7 +1177,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 				continue;
 
 			case VMState::Stopping:
-				VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown));
+				Pcsx2SDL::ShutdownVM();
 				// After a clean shutdown, fall through to Shutdown / Paused.
 				continue;
 
@@ -1223,7 +1236,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	// directly it will still be open here.
 	// An exit request can leave the loop before its Stopping case runs.
 	if (VMManager::HasValidVM() || VMManager::GetState() == VMState::Stopping)
-		VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown));
+		Pcsx2SDL::ShutdownVM();
 	if (MTGS::IsOpen())
 	{
 		MTGS::SetRunIdle(false);

@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <atomic>
+
 class SettingsInterface;
 struct VMBootParameters;
 
@@ -34,10 +36,20 @@ namespace SDLFrontend
 	class StopRequest
 	{
 	public:
-		/// Any thread, before it stops the VM.
+		/// Any thread, before it stops the VM. The first answer counts until Take().
 		void Ask(bool save_state);
 
-		/// CPU thread, as it shuts the VM down. `by_default` is EmuCore/SaveStateOnShutdown.
+		/// CPU thread, as it shuts the VM down. `by_default` is EmuCore/SaveStateOnShutdown: it decides a stop that nobody
+		/// answered for, which is one that ends the whole program (a signal or the Quit Application hotkey).
 		bool Take(bool by_default);
+
+	private:
+		enum class Answer
+		{
+			None,
+			Save,
+			DontSave,
+		};
+		std::atomic<Answer> m_answer{Answer::None};
 	};
 } // namespace SDLFrontend
