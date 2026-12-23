@@ -87,6 +87,36 @@ public:
 		bool m_attempted = false;
 	};
 
+	/// Whether frames are submitted in parts because presents wait for the GPU. Android's buffer queue holds a present
+	/// until the GPU has finished the picture queued before it. A game that draws a new picture every other field, in one
+	/// submit at its end, then gets the recording and the GPU's work one after the other: Valkyrie Profile 2's forest ran
+	/// at 65% on an SD865 with 25 ms of recording, 22 ms held in the present, and the GPU idle half the time.
+	/// Submitting in parts removes the waits it is armed by, so it stays armed until the frames become much lighter.
+	struct PresentKick
+	{
+		static constexpr u64 HELD_NS = 3000000;
+		static constexpr u32 HELD_PRESENTS = 4;
+		static constexpr u32 WINDOW = 16;
+
+		void NotePresent(u64 ns, u32 frame_draws)
+		{
+			if (m_floor && frame_draws < m_floor)
+				*this = {};
+			if (++m_presents > WINDOW)
+				m_presents = 1, m_held = 0;
+			if (ns >= HELD_NS && ++m_held >= HELD_PRESENTS && !m_floor)
+				m_floor = frame_draws / 2 + 1;
+		}
+		bool Armed() const { return m_floor != 0; }
+		/// Draws between submits: about four in an average frame, so that the GPU starts early in one long pass.
+		static u32 Spacing(u32 frame_draws) { return std::max(READBACK_KICK_DRAWS, frame_draws / 4); }
+
+	private:
+		u32 m_floor = 0; ///< Draws a frame under which it disarms; 0 while not armed.
+		u32 m_held = 0;
+		u32 m_presents = 0;
+	};
+
 	struct OptionalExtensions
 	{
 		bool vk_ext_provoking_vertex : 1;
@@ -1585,6 +1615,9 @@ private:
 	u32 m_readback_kick_draws = READBACK_KICK_DRAWS;
 	u32 m_frame_draws = 0;
 	u32 m_frame_draws_avg = 0;
+	PresentKick m_present_kick;
+	/// Whether this frame may be submitted in parts: a readback was near, or presents wait for the GPU.
+	bool KickWindowOpen() const { return NearReadback() || m_present_kick.Armed(); }
 	u64 m_kick_ns = 0;
 	u64 m_readback_wait_ns = 0;
 	u64 m_readback_wait_draws = 0;

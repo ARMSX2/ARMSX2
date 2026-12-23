@@ -2138,10 +2138,19 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// semaphore for its own copy, then presents the interpolated frames and the real one in
 		// order. It returns false without consuming anything if it cannot run this frame, which
 		// is the ordinary path on every build and device without it.
+#ifdef __ANDROID__
+		const u64 generation_start = GetCPUTicks();
+#endif
 		if (GSLsfg::IsActive() &&
 			GSLsfg::PresentWithGeneration(m_present_queue, present_swap_chain,
 				present_swap_chain->GetRenderingFinishedSemaphore(), has_new_frame))
+		{
+#ifdef __ANDROID__
+			// The waits for a free image are counted too: they also last until the GPU has finished an earlier picture.
+			m_present_kick.NotePresent((GetCPUTicks() - generation_start) * 1000000000ull / GetTickFrequency(), m_frame_draws_avg);
+#endif
 			return;
+		}
 
 		// With Panel Sync on, every present carries an ID and no desired time (a desired time halves the render rate
 		// of some compositors): the compositor's report of each one steers the panel lock's phase. Off, a present is
@@ -2159,7 +2168,14 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
 			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
 
-		if (!QueuePresent(present_swap_chain, present_info))
+#ifdef __ANDROID__
+		const u64 present_start = GetCPUTicks();
+#endif
+		const bool presented = QueuePresent(present_swap_chain, present_info);
+#ifdef __ANDROID__
+		m_present_kick.NotePresent((GetCPUTicks() - present_start) * 1000000000ull / GetTickFrequency(), m_frame_draws_avg);
+#endif
+		if (!presented)
 			return;
 
 #ifdef __ANDROID__
@@ -3722,6 +3738,8 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 	{
 		m_frame_draws_avg = m_frame_draws_avg ? static_cast<u32>((u64{m_frame_draws_avg} * 3 + m_frame_draws) / 4) : m_frame_draws;
 		m_readback_kick_draws = ReadbackKickSpacing(m_frame_draws_avg, m_kick_ns, m_readback_wait_ns, m_readback_wait_draws);
+		if (m_present_kick.Armed())
+			m_readback_kick_draws = std::min(m_readback_kick_draws, PresentKick::Spacing(m_frame_draws_avg));
 	}
 	m_frame_draws = 0;
 
@@ -10443,7 +10461,8 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// start saves.
 	//
 	// Frames count as readback-prone for READBACK_WINDOW_FRAMES after a synchronous readback,
-	// so a game that never reads back sees zero change.
+	// so a game that never reads back sees zero change. Frames whose presents wait for the GPU
+	// (PresentKick) kick the same way.
 	//
 	// Do not read the threshold as a submit budget. It sets how often we *offer* to kick;
 	// what we get is decided by the fence gate below, and that gate binds by a wide margin.
@@ -10474,7 +10493,6 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// 1 ms on the Duo whether the frame before kicked or not. The wait per draw does not shrink as
 	// kicks are added; the time budget this replaced compared kicks with the whole wait, which they
 	// shrink, and stopped kicking after about 28 a frame on The Getaway (RG 476H).
-	const bool near_readback = NearReadback();
 	const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !g_gs_device->GetColorClipTexture();
 	const bool at_pass_boundary = !InRenderPass() ||
 		(no_pass_state && !(config.rt && config.rt == m_current_render_target) && !(config.ds && config.ds == m_current_depth_target));
@@ -10488,7 +10506,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// After the gate refuses an in-pass kick, the next offer waits a few draws: offering at every draw
 	// would ask the driver for two fence states per draw while the GPU is behind.
 	const bool kick_in_pass = no_pass_state && m_draws_since_submit >= m_next_in_pass_kick_offer;
-	if (near_readback && (kick_at_boundary || kick_in_pass))
+	if (KickWindowOpen() && (kick_at_boundary || kick_in_pass))
 	{
 		// The kick must never block: submitting cycles to the next command buffer, and
 		// ActivateCommandBuffer fence-waits if that buffer's previous submission is still
@@ -11312,7 +11330,7 @@ bool GSDeviceVK::RowKickDue()
 {
 	// In a readback-prone frame DoRenderHW may end the pass to submit (its in-pass kick). A draw the open pass keeps
 	// is never at a pass boundary, so only the in-pass offer can fire: the full path takes the draws where it would.
-	return NearReadback() && m_draws_since_submit >= m_next_in_pass_kick_offer;
+	return KickWindowOpen() && m_draws_since_submit >= m_next_in_pass_kick_offer;
 }
 
 bool GSDeviceVK::RowIsPlainOnce(const GSHWDrawConfig& config, GSTextureVK*& draw_rt, GSTextureVK*& draw_ds, bool& keep_rt,
