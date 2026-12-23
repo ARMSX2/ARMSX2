@@ -400,29 +400,13 @@ namespace GamePanels
 
 		std::vector<Switch> RogueGalaxySwitches(const Memory& m)
 		{
-			std::vector<Switch> switches;
+			// The player has an option each for the small map and the compass. The steps that draw them jump past the drawing when
+			// it is off, and the jump is taken always. The options are not touched, because a saved game has them. The step of
+			// the map does not come to its jump while the large map is open.
 			const u32 kept = CurrentMap(m) ? 0 : Bit(Item::Other);
-			constexpr float far_away = 2000; // the screen is 448 high
-
-			// The height of the small map. The game writes it when the large one opens, and again when that closes.
-			if (const u32 planet = m.Object(0x4bb460))
-			{
-				constexpr u32 height = 302;
-				const Switch map[] = {{Bit(Item::Map) | kept, planet + 0x10c, 0xffff0000, static_cast<u32>(far_away) << 16, height << 16}};
-				switches = FixedSwitches(m, map);
-			}
-
-			// The step that draws the compass. The lowest flag of a step says whether it runs. For a menu or a film the game moves
-			// the flags up by one, and afterwards down again, and turns the lowest one on. They are the same as those of the step
-			// that turns the compass, so all of them can go and come back at any time.
-			constexpr u32 drawing = 0x4d8820, turning = 0x4d8350;
-			const u32 name = m.Object(drawing), other_name = m.Object(turning);
-			if (name && m.Text(name, "Draw Compass") && other_name && m.Text(other_name, "Step Compass"))
-			{
-				const u32 flags = m.Read<u16>(turning + 12);
-				const bool gone = flags && !m.Read<u16>(drawing + 12);
-				switches.push_back({Bit(Item::Compass) | kept, drawing + 12, 0xffff, 0, flags, gone});
-			}
+			const Switch jumps[] = {{Bit(Item::Map) | kept, 0x1ffc08, ~0u, 0x10000025, 0x50600025},
+				{Bit(Item::Compass) | kept, 0x1f6f8c, ~0u, 0x10000004, 0x10600004}};
+			std::vector<Switch> switches = FixedSwitches(m, jumps);
 
 			// The display of a fight has a list of parts, which start with their number and their group. The boxes of the party
 			// slide in from the side, and nothing but this changes their height: where they are and where they come to rest.
@@ -436,6 +420,7 @@ namespace GamePanels
 			constexpr Part parts[] = {{0x6a833c, 0x10002, 376}, // the line behind the boxes
 				{0x6a83d0, 0x10003, 367}, {0x6a8464, 0x10004, 367}, {0x6a84f8, 0x10005, 367}, // the action gauges
 				{0x6a858c, 6, 380}, {0x6a8998, 13, 380}, {0x6a8da4, 20, 380}};
+			constexpr float far_away = 2000; // the screen is 448 high
 			std::vector<Switch> boxes;
 			for (const Part& part : parts)
 			{

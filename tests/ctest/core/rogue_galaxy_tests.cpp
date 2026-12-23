@@ -539,7 +539,7 @@ TEST(GamePanelArt, RogueGalaxyFindsTheMarksOfTheMap)
 
 namespace
 {
-	constexpr u32 MAP_HEIGHT = PLANET + 0x10e, COMPASS = 0x4d8820, STEP_COMPASS = 0x4d8350, FIGHT = 0x527020;
+	constexpr u32 DRAW_MAP = 0x1ffc08, DRAW_COMPASS = 0x1f6f8c, FIGHT = 0x527020;
 	constexpr std::pair<u32, float> BOXES[] = {{0x6a833c, 376}, {0x6a83d0, 367}, {0x6a8464, 367}, {0x6a84f8, 367}, {0x6a858c, 380},
 		{0x6a8998, 380}, {0x6a8da4, 380}};
 	constexpr u32 ALL = ~Bit(Item::Other), MAP_AND_COMPASS = Bit(Item::Map) | Bit(Item::Compass);
@@ -548,11 +548,8 @@ namespace
 	GuestMemory Fighting(u32 without = 0)
 	{
 		GuestMemory mem = Walking();
-		mem.Put<u16>(MAP_HEIGHT, without & Bit(Item::Map) ? 2000 : 302);
-		PutStep(mem, COMPASS, 0x460400, "Draw Compass");
-		PutStep(mem, STEP_COMPASS, 0x460480, "Step Compass");
-		if (without & Bit(Item::Compass))
-			mem.Put<u16>(COMPASS + 12, 0);
+		mem.Put<u32>(DRAW_MAP, without & Bit(Item::Map) ? 0x10000025 : 0x50600025);
+		mem.Put<u32>(DRAW_COMPASS, without & Bit(Item::Compass) ? 0x10000004 : 0x10600004);
 		mem.Put<u32>(FIGHT, 0x01f50a00);
 		const u32 kinds[] = {0x10002, 0x10003, 0x10004, 0x10005, 6, 13, 20};
 		for (u32 i = 0; i < std::size(BOXES); i++)
@@ -564,14 +561,6 @@ namespace
 			mem.Put(part + 0x64, without & Bit(Item::Party) ? 2000.0f : height);
 		}
 		return mem;
-	}
-
-	template <typename T>
-	T Value(const GuestMemory& mem, u32 address)
-	{
-		T value;
-		std::memcpy(&value, &mem.Bytes()[address], sizeof(value));
-		return value;
 	}
 } // namespace
 
@@ -591,42 +580,18 @@ TEST(GamePanels, RogueGalaxysDisplayLeavesTheScreen)
 	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
 }
 
-TEST(GamePanels, RogueGalaxysLargeMapIsLeftAlone)
+TEST(GamePanels, RogueGalaxysDisplayComesBackInAMenuToo)
 {
-	GuestMemory mem = Fighting();
-	OwnDisplay display;
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ALL, false));
-	mem.Put<u16>(MAP_HEIGHT, 16);
-	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ALL, false));
-	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ALL & ~Bit(Item::Map), false));
-	mem.Put<u16>(MAP_HEIGHT, 302);
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ALL, false));
-	EXPECT_EQ(mem.Bytes(), Fighting(ALL).Bytes());
-}
-
-TEST(GamePanels, RogueGalaxysCompassComesBackInAMenuToo)
-{
-	// The game moves the flags of both steps up when the menu opens, and the lowest bit is off meanwhile.
-	GuestMemory mem = Fighting();
-	OwnDisplay display;
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ALL, false));
-	mem.Put<u16>(STEP_COMPASS + 12, 10);
-	mem.Put<u16>(MINIMAP + 12, 10);
-	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ALL, false));
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
-	EXPECT_EQ(Value<u16>(mem, COMPASS + 12), 10);
-
-	// When the menu closes, the game turns the step on. The compass goes again.
-	mem = Fighting(ALL);
-	mem.Put<u16>(COMPASS + 12, 1);
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ALL, false));
-	EXPECT_EQ(mem.Bytes(), Fighting(ALL).Bytes());
-
-	// A compass that the game has turned off now and for later is not the panel's.
-	mem = Fighting();
-	mem.Put<u16>(COMPASS + 12, 0);
-	mem.Put<u16>(STEP_COMPASS + 12, 0);
-	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	const auto in_a_menu = [](GuestMemory mem) {
+		mem.Put<u16>(MINIMAP + 12, 10);
+		return mem;
+	};
+	GuestMemory mem = in_a_menu(Fighting());
+	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ALL, false)) << "there are no gauges";
+	mem = in_a_menu(Fighting(ALL));
+	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ALL, false));
+	EXPECT_TRUE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), in_a_menu(Fighting()).Bytes());
 }
 
 TEST(GamePanels, RogueGalaxysMapAndCompassStayWhereThePanelHasNoMap)
@@ -653,9 +618,8 @@ TEST(GamePanels, RogueGalaxysDisplayIsLeftAloneWhenItLooksDifferent)
 		OwnDisplay().Update(GAME, mem.Bytes(), ALL, false);
 		EXPECT_EQ(mem.Bytes(), expected.Bytes()) << std::hex << address << " " << value;
 	};
-	expect_kept(MAP_HEIGHT, u16(303), Bit(Item::Map));
-	expect_kept(COMPASS, STATUS, Bit(Item::Compass));
-	expect_kept(STEP_COMPASS, STATUS, Bit(Item::Compass));
+	expect_kept(DRAW_MAP, 0x50600026u, MAP_AND_COMPASS);
+	expect_kept(DRAW_COMPASS, 0x10600005u, MAP_AND_COMPASS);
 	expect_kept(FIGHT, 0u, Bit(Item::Party));
 	for (const auto& [part, height] : BOXES)
 	{
