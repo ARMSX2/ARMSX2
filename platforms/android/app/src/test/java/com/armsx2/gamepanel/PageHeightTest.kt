@@ -84,6 +84,7 @@ class PageHeightTest {
             frame(Field.Diameter to 99999999, Field.StartDiameter to 100000, Field.GoalDiameter to 99900000),
             frame(Field.Diameter to 5000, Field.StartDiameter to 5000),
         ),
+        PanelGame.Burnout3 to listOf(frame(Field.Speed to 330), frame(Field.Speed to 330, Field.Nearby to 1).put(0, 1500 shl 16)),
         PanelGame.SnakeEater to listOf(
             frame(
                 Field.Health to 255, Field.Capacity to 255, Field.Stamina to 30000, Field.StaminaCap to 30000, Field.Camo to 100, Field.Uniform to 1,

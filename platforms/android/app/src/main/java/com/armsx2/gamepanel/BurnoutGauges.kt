@@ -9,7 +9,6 @@ import com.armsx2.gamepanel.Pen.Companion.RIGHT
 import com.armsx2.i18n.I18n
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Burnout 3: where the rivals are, and the speed with its last half minute. */
@@ -36,11 +35,6 @@ internal class BurnoutGauges : GameGauges() {
         peak = 0
     }
 
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (x < 660) range = (range + 1) % 3 else GamePanel.toggleMiles()
-        return true
-    }
-
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Speed)
 
     override val bar = BarColours(NIGHT, Pen.INK, BLUE)
@@ -52,32 +46,51 @@ internal class BurnoutGauges : GameGauges() {
         val unit = if (miles) "MPH" else "KM/H"
         // From hundredths of a metre per second.
         fun speed(n: Int) = (n * (if (miles) 0.02236936f else 0.036f)).toInt()
-        radar(v)
+        enlarged(pick(1f, 1.17f), 328f, 393f, pick(328f, 364f), pick(393f, 322f)) { radar(v) }
+        distance(v)
+        val split = pick(660f, 716f)
+        onTap(left, top, split - left, bottom - top) { range = (range + 1) % 3 }
+        onTap(split, top, right - split, bottom - top) { GamePanel.toggleMiles() }
 
-        label("SPEED", 690f, 63f, 36f, bold = true)
-        label(I18n.get("secondScreen.gauges.tapUnits").replace("%s", if (miles) "KM/H" else "MPH"), 1222f, 61f, 26f, BLUE, RIGHT,
-            bold = true, width = 380f)
-        if (!picture("speedo", 648f, 85f, 612f, 284f)) box(664f, 97f, 580f, 260f, 0xff0e203b.toInt(), 40f)
-        val value = speed(v[Field.Speed]).toString()
-        val size = if (value.length > 3) 126f else 163f
-        label(value, 1072f, 290f, size, Pen.BLACK, RIGHT, font = italic)
-        label(value, 1066f, 283f, size, ACCENT, RIGHT, font = italic)
-        label(unit, 1216f, 278f, 40f, ACCENT, RIGHT, bold = true)
-        for (i in 0..4) {
-            if (!picture("tyre", 687 + i * 108f, 387f, 108f, 44f, 0x80549bcc.toInt()))
-                box(691 + i * 108f, 398f, 100f, 20f, 0x40549bcc, 4f)
+        val x = pick(690f, 738f)
+        val end = pick(1222f, 1246f)
+        val hint = I18n.get("secondScreen.gauges.tapUnits").replace("%s", if (miles) "KM/H" else "MPH")
+        label("SPEED", x, pick(63f, -64f), pick(36f, 43f), bold = true)
+        label(hint, end, pick(61f, -66f), pick(26f, 30f), BLUE, RIGHT, bold = true, width = pick(380f, 330f))
+        enlarged(1f, 1260f, 85f, pick(1260f, 1280f), pick(85f, -36f)) {
+            val h = pick(284f, 330f)
+            val w = pick(612f, 592f)
+            if (!picture("speedo", 1260 - w, 85f, w, h)) box(1276 - w, 97f, w - 32, h - 24, 0xff0e203b.toInt(), 40f)
+            val value = speed(v[Field.Speed]).toString()
+            val size = if (value.length > 3) pick(126f, 140f) else pick(163f, 190f)
+            val y = pick(283f, 316f)
+            label(value, 1072f, y + 7, size, Pen.BLACK, RIGHT, font = italic)
+            label(value, 1066f, y, size, ACCENT, RIGHT, font = italic)
+            label(unit, 1216f, y - 5, 40f, ACCENT, RIGHT, bold = true)
         }
-        label("PEAK", 690f, 515f, 31f, BLUE, bold = true)
-        label("${speed(peak)} $unit", 1221f, 517f, 51f, align = RIGHT, bold = true)
-        graph(speeds, 691f, 566f, 524f, 122f, max(peak, 2500), ACCENT)
-        label("SPEED   /   LAST 30 S", 690f, 750f, 27f, BLUE, bold = true)
+        for (i in 0..4) {
+            val tyre = pick(687f, 735f) + i * pick(108f, 102f)
+            if (!picture("tyre", tyre, pick(387f, 318f), pick(108f, 102f), pick(44f, 56f), 0x80549bcc.toInt()))
+                box(tyre + 4, pick(398f, 334f), pick(100f, 94f), 20f, 0x40549bcc, 4f)
+        }
+        label("PEAK", x, pick(515f, 484f), pick(31f, 40f), BLUE, bold = true)
+        label("${speed(peak)} $unit", end - 1, pick(517f, 488f), pick(51f, 72f), align = RIGHT, bold = true)
+        graph(speeds, x + 1, pick(566f, 546f), pick(524f, 500f), pick(122f, 280f), max(peak, 2500), ACCENT)
+        label("SPEED   /   LAST 30 S", x, pick(750f, 888f), pick(27f, 33f), BLUE, bold = true)
+    }
+
+    /** How far away the nearest rival is, which has the room below the radar in a high page. */
+    private fun Pen.distance(v: GamePanelFrame) {
+        val closest = (0 until v[Field.Nearby]).minOfOrNull { hypot(v.pointX(it) * .1f, v.pointY(it) * .1f).roundToInt() }
+        label("NEAREST RIVAL", pick(51f, 38f), pick(749f, 748f), pick(29f, 38f), BLUE, bold = true)
+        label(if (closest == null) "—" else "$closest m", pick(603f, 684f), pick(753f, 888f), pick(48f, 150f), align = RIGHT, bold = true, width = 640f)
     }
 
     /** The rivals around the car, which points up. One beyond the range is grey, on the rim. */
     private fun Pen.radar(v: GamePanelFrame) {
         val metres = RANGES[range]
         label("RIVALS", 49f, 63f, 37f, bold = true)
-        label("$metres M   /   " + I18n.get("secondScreen.gauges.tapZoom"), 612f, 60f, 26f, BLUE, RIGHT, bold = true, width = 390f)
+        label("$metres M   /   " + I18n.get("secondScreen.gauges.tapZoom"), 612f, 60f, pick(26f, 28f), BLUE, RIGHT, bold = true, width = 390f)
         disc(328f, 393f, 288f, 0xff254367.toInt())
         disc(328f, 393f, 283f, 0xff0e203b.toInt())
         for (i in 0..2) {
@@ -86,12 +99,10 @@ internal class BurnoutGauges : GameGauges() {
         }
         line(50f, 393f, 606f, 393f, 0xff386289.toInt())
         line(328f, 116f, 328f, 670f, 0xff386289.toInt())
-        var closest = Int.MAX_VALUE
         for (i in 0 until v[Field.Nearby]) {
             val x = v.pointX(i) * .1f
             val y = v.pointY(i) * .1f
             val distance = hypot(x, y)
-            closest = min(closest, distance.roundToInt())
             val scale = 270f / max(metres.toFloat(), distance)
             disc(328 + x * scale, 393 + y * scale, 14f, Pen.BLACK)
             disc(328 + x * scale, 393 + y * scale, 10f, if (distance > metres) Pen.DIM else BLUE)
@@ -104,8 +115,6 @@ internal class BurnoutGauges : GameGauges() {
         path.close()
         fill(ACCENT)
         canvas.drawPath(path, paint)
-        label("NEAREST RIVAL", 51f, 749f, 29f, BLUE, bold = true)
-        label(if (closest == Int.MAX_VALUE) "—" else "$closest m", 603f, 753f, 48f, align = RIGHT, bold = true)
     }
 
     private companion object {
