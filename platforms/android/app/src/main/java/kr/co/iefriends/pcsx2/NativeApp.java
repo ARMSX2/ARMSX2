@@ -1200,6 +1200,8 @@ public class NativeApp {
 	public static native void setAppBackgrounded(boolean backgrounded);
 	public static native void shutdown();
 	public static native boolean hasActiveVM();
+	/** What the VM does: an ordinal of com.armsx2.runtime.CoreState. */
+	public static native int getVMState();
 
 	// ---- Remote play (com.armsx2.remoteplay; core side in cpp/remote_play.cpp) ----
 	// The running game's frames and sound for the stream to a friend's device, pulled by the app's
@@ -1332,8 +1334,8 @@ public class NativeApp {
 	// (1 = the newest) for the picker's tiles, null / false when there is none.
 	/** False when nothing was saved: the memory card was busy (isMemcardBusy), or the save failed. */
 	public static native boolean saveAutosaveState(int keep);
-	/** Whether what is running can have save states at all. The BIOS and a GS dump cannot. */
-	public static native boolean canHaveSaveStates();
+	/** Whether what is running is a GS dump and not a game. */
+	public static native boolean isReplayingDump();
 	public static native boolean loadAutosaveState();
 	public static native boolean hasAutosaveState();
 	public static native byte[] getAutosaveImage();

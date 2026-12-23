@@ -4907,6 +4907,15 @@ Java_kr_co_iefriends_pcsx2_NativeApp_hasActiveVM(JNIEnv *env, jclass clazz) {
     return (state >= VMState::Running && state <= VMState::Stopping);
 }
 
+extern "C"
+JNIEXPORT jint JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getVMState(JNIEnv *env, jclass clazz) {
+    // CoreState in ExitAutosave.kt has the same order.
+    static_assert(static_cast<int>(VMState::Running) == 2 && static_cast<int>(VMState::Paused) == 3 &&
+        static_cast<int>(VMState::Stopping) == 4);
+    return static_cast<jint>(VMManager::GetState());
+}
+
 
 // Whether this session's save states have a name. They are named by the disc's serial and CRC; a CRC
 // of 0 means no game, so a session without one gets none. An arcade game is the exception: its own
@@ -5449,8 +5458,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_canHaveSaveStates(JNIEnv *env, jclass clazz) {
-    return SaveStatesHaveName() && !GSDumpReplayer::IsReplayingDump();
+Java_kr_co_iefriends_pcsx2_NativeApp_isReplayingDump(JNIEnv *env, jclass clazz) {
+    return GSDumpReplayer::IsReplayingDump();
 }
 
 extern "C"

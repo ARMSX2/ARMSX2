@@ -1698,6 +1698,8 @@ open class MainActivityRuntime : ComponentActivity() {
             override fun awaitPaused(timeoutMs: Long) = true
         }
 
+        private fun coreState(): CoreState = CoreState.entries[NativeApp.getVMState()]
+
         /** The menu has closed and the game runs again: says what it is waiting for. */
         private fun showExitWait() {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -1718,7 +1720,7 @@ open class MainActivityRuntime : ComponentActivity() {
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 // By now the game can have ended by itself, or another stop be under way.
-                if (vmStopInProgress || eState.value == EmuState.STOPPED) return@post
+                if (!ExitAutosave.canAsk(vmStopInProgress, eState.value, coreState())) return@post
                 pauseForOverlay()
                 // The core's own report of the pause is dropped when it comes during a stop
                 // (NativeApp.vmSetPaused).
@@ -1744,13 +1746,15 @@ open class MainActivityRuntime : ComponentActivity() {
             println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
             // Auto-save on exit has nothing to do in the BIOS, which has no save states. Save State &
             // Exit still says that it could not save.
-            if (doAutosave && (saveAutosave || NativeApp.canHaveSaveStates())) {
+            if (doAutosave && (saveAutosave || ExitAutosave.canSave(
+                    NativeApp.getPauseGameSerial(), NativeApp.isArcadeSession(), NativeApp.isReplayingDump()))) {
                 if (NativeApp.isMemcardBusy()) showExitWait()
                 val outcome = ExitAutosave.run(
                     save = { NativeApp.saveAutosaveState(autosaveKeep()) },
                     memcardBusy = { NativeApp.isMemcardBusy() },
                     control = StopControl,
-                    mustClose = { vmRestartAfterStop || !NativeApp.hasActiveVM() },
+                    restarting = { vmRestartAfterStop },
+                    core = ::coreState,
                 )
                 println("@@ANDROID_STOP_JAVA@@ autosave=$outcome")
                 if (outcome != ExitAutosave.CLOSE && stayOpen(outcome)) return

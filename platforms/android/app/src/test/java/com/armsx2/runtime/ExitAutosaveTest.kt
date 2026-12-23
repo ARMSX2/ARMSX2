@@ -3,6 +3,7 @@
 
 package com.armsx2.runtime
 
+import com.armsx2.EmuState
 import com.armsx2.bugreport.GameControl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,11 +38,12 @@ class ExitAutosaveTest {
         override fun awaitPaused(timeoutMs: Long) = true
     }
 
-    private fun close(game: Game, mustClose: () -> Boolean = { false }) = ExitAutosave.run(
+    private fun close(game: Game, restarting: () -> Boolean = { false }, core: () -> CoreState = { CoreState.RUNNING }) = ExitAutosave.run(
         save = game::save,
         memcardBusy = { game.busyMs != 0L },
         control = game,
-        mustClose = mustClose,
+        restarting = restarting,
+        core = core,
         now = { clock },
         sleep = game::sleep,
     )
@@ -97,15 +99,33 @@ class ExitAutosaveTest {
 
     @Test
     fun aGameThatIsGoneIsClosedThoughNothingWasSaved() {
-        assertEquals(ExitAutosave.CLOSE, close(Game(paused = false, saveWorks = false), mustClose = { true }))
+        assertEquals(ExitAutosave.CLOSE, close(Game(paused = false, saveWorks = false), core = { CoreState.SHUTDOWN }))
     }
 
     @Test
     fun anotherLaunchEndsTheWaitAndClosesTheGame() {
         val game = Game(paused = true, busyMs = FOREVER)
-        assertEquals(ExitAutosave.CLOSE, close(game, mustClose = { clock >= 1_000 }))
+        assertEquals(ExitAutosave.CLOSE, close(game, restarting = { clock >= 1_000 }))
         assertTrue("waited $clock ms", clock in 1_000L..1_100L)
         assertFalse(game.saved)
+    }
+
+    @Test
+    fun theBiosAndAGsDumpHaveNoSaveStates() {
+        assertTrue(ExitAutosave.canSave("SLUS-21621 (A422BB13)", arcade = false, dump = false))
+        assertTrue(ExitAutosave.canSave("NM00012 (00000000)", arcade = true, dump = false))
+        assertFalse(ExitAutosave.canSave("20040614-100909 (00000000)", arcade = false, dump = false))
+        assertFalse(ExitAutosave.canSave(" (00000000)", arcade = true, dump = false))
+        assertFalse(ExitAutosave.canSave("SLUS-21621 (A422BB13)", arcade = false, dump = true))
+    }
+
+    @Test
+    fun thePlayerIsAskedAboutAGameThatIsStillThere() {
+        assertTrue(ExitAutosave.canAsk(stopping = false, app = EmuState.RUNNING, core = CoreState.RUNNING))
+        assertTrue(ExitAutosave.canAsk(stopping = false, app = EmuState.PAUSED, core = CoreState.PAUSED))
+        assertFalse(ExitAutosave.canAsk(stopping = true, app = EmuState.RUNNING, core = CoreState.RUNNING))
+        assertFalse(ExitAutosave.canAsk(stopping = false, app = EmuState.STOPPED, core = CoreState.SHUTDOWN))
+        assertFalse(ExitAutosave.canAsk(stopping = false, app = EmuState.RUNNING, core = CoreState.SHUTDOWN))
     }
 
     private companion object {

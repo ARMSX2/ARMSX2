@@ -3,8 +3,17 @@
 
 package com.armsx2.runtime
 
+import com.armsx2.EmuState
 import com.armsx2.bugreport.GameControl
 import com.armsx2.bugreport.SavestateAttempt
+
+/** What the core's VM does: VMState in pcsx2/VMManager.h, in the same order. */
+internal enum class CoreState {
+    SHUTDOWN, INITIALIZING, RUNNING, PAUSED, STOPPING;
+
+    /** There is a game to save and to ask the player about. */
+    val hasGame: Boolean get() = this in RUNNING..STOPPING
+}
 
 /** What a stop does after trying the autosave that goes before it. */
 internal enum class ExitAutosave {
@@ -25,19 +34,28 @@ internal enum class ExitAutosave {
         private const val CARD_WAIT_MS = 10_000L
 
         /**
+         * Whether what the core runs as [coreName] ("SLUS-21621 (A422BB13)", its serial and CRC) can have save states,
+         * which are named after it: not the BIOS or a GS dump. An arcade game's CRC is always 0.
+         */
+        fun canSave(coreName: String, arcade: Boolean, dump: Boolean): Boolean =
+            !dump && (!coreName.endsWith(" (00000000)") || (arcade && !coreName.startsWith(" (")))
+
+        /**
          * Writes the autosave with [save]. The core refuses one while the card is busy, and that count
          * only goes down while the game runs, so a paused game is let run until the card is free, then
-         * held and saved. [mustClose] is true once the game is to be shut down whether it is saved or
-         * not: it ended by itself, or a restart or another launch was asked for.
+         * held and saved. The game is to be shut down whether it is saved or not once [restarting], when a
+         * restart or another launch was asked for, and once it has ended by itself, which [core] tells.
          */
         fun run(
             save: () -> Boolean,
             memcardBusy: () -> Boolean,
             control: GameControl,
-            mustClose: () -> Boolean,
+            restarting: () -> Boolean,
+            core: () -> CoreState,
             now: () -> Long = { System.currentTimeMillis() },
             sleep: (Long) -> Unit = { Thread.sleep(it) },
         ): ExitAutosave {
+            val mustClose = { restarting() || !core().hasGame }
             val result = SavestateAttempt.run(save, memcardBusy, control, mustClose, CARD_WAIT_MS, now, sleep)
             return when {
                 result == SavestateAttempt.Result.SAVED || mustClose() -> CLOSE
@@ -45,5 +63,12 @@ internal enum class ExitAutosave {
                 else -> FAILED
             }
         }
+
+        /**
+         * Whether the player is asked about a game that was not saved. By the time that can be done the game can have
+         * ended by itself, in the [app]'s eyes or in the [core]'s, or another stop be under way ([stopping]).
+         */
+        fun canAsk(stopping: Boolean, app: EmuState, core: CoreState): Boolean =
+            !stopping && app != EmuState.STOPPED && core.hasGame
     }
 }
