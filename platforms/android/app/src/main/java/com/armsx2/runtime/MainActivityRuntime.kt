@@ -4866,7 +4866,7 @@ open class MainActivityRuntime : ComponentActivity() {
 
     private fun stepResolution(dir: Int) {
         val now = InGameOverlay.stepResolution(dir)
-        android.widget.Toast.makeText(this, "Resolution ${now}x", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "Resolution ${now.toString().removeSuffix(".0")}x", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** Cycle the panel through the refresh rates it supports AT THE CURRENT RESOLUTION, so the

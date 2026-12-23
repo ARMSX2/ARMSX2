@@ -52,7 +52,7 @@ class StepResolutionTest {
 
     @Test
     fun aStepIsStoredForTheRunningGameAlone() {
-        assertEquals(3, InGameOverlay.stepResolution(1))
+        assertEquals(3f, InGameOverlay.stepResolution(1), 0f)
 
         assertEquals(3f, stored().output.upscaleFloat, 0f)
         assertEquals(3f, MainActivityRuntime.upscale.value, 0f)
@@ -83,7 +83,7 @@ class StepResolutionTest {
         store { it.withAutoTune(true).withResolution(1f) }
         MainActivityRuntime.upscale.value = 1f
 
-        assertEquals(2, InGameOverlay.stepResolution(1))
+        assertEquals(2f, InGameOverlay.stepResolution(1), 0f)
 
         assertEquals(2f, stored().output.upscaleFloat, 0f)
         assertFalse(stored().emuCore.autoTune)
@@ -92,10 +92,10 @@ class StepResolutionTest {
     @Test
     fun theStepsEndAtOneAndEightAndStoreThat() {
         MainActivityRuntime.upscale.value = 8f
-        assertEquals(8, InGameOverlay.stepResolution(1))
+        assertEquals(8f, InGameOverlay.stepResolution(1), 0f)
         assertEquals(8f, stored().output.upscaleFloat, 0f)
         MainActivityRuntime.upscale.value = 1f
-        assertEquals(1, InGameOverlay.stepResolution(-1))
+        assertEquals(1f, InGameOverlay.stepResolution(-1), 0f)
         assertEquals(1f, stored().output.upscaleFloat, 0f)
     }
 
@@ -110,7 +110,7 @@ class StepResolutionTest {
                 override fun edit() = real.edit().also { saves++ }
             }
 
-            assertEquals(end.toInt(), InGameOverlay.stepResolution(dir))
+            assertEquals(end, InGameOverlay.stepResolution(dir), 0f)
 
             assertEquals(0, saves)
             MainActivityRuntime.prefs = real
@@ -121,7 +121,7 @@ class StepResolutionTest {
     fun aStepToTheStoredResolutionIsMadeWhenTheGameRunsAtAnother() {
         store { it.withResolution(3f) }
 
-        assertEquals(3, InGameOverlay.stepResolution(1))
+        assertEquals(3f, InGameOverlay.stepResolution(1), 0f)
 
         assertEquals(3f, MainActivityRuntime.upscale.value, 0f)
         assertEquals(3f, stored().output.upscaleFloat, 0f)

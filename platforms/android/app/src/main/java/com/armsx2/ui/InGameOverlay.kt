@@ -225,7 +225,7 @@ object InGameOverlay {
     }
 
     /** Steps the running game's resolution up or down, 1x to 8x, and returns the multiplier in force. */
-    fun stepResolution(dir: Int): Int {
+    fun stepResolution(dir: Int): Float {
         val current = MainActivityRuntime.upscale.value
         val next = (current.toInt() + dir).coerceIn(1, 8).toFloat()
         // At an end of the scale there can be nothing to change, and a save makes the core load every setting.
@@ -236,7 +236,7 @@ object InGameOverlay {
             runCatching { NativeApp.renderUpscalemultiplier(next) }
             changeRunningGame { it.copy(output = it.output.copy(upscaleFloat = next)) }
         }
-        return next.toInt()
+        return next
     }
 
     /** Points the menu's settings at the game that runs: when it opens, and when Swap Disc's game
