@@ -465,7 +465,7 @@ namespace
 		return at;
 	}
 
-	constexpr u32 MODELS = 0xe5b000;
+	constexpr u32 MODELS = 0xe5b000, MODELS_SIZE = 0xda000;
 
 	/// A handgun whose model fills the middle square of its three columns, and rounds that share the model of another item.
 	std::vector<u8> ItemModels()
@@ -639,6 +639,57 @@ TEST(ResidentEvil4, LeavesOutAModelThatDoesNotHoldTogether)
 	EXPECT_TRUE(DrawItems(none).empty());
 }
 
+TEST(ResidentEvil4, LeavesOutATextureThatEndsAfterTheModels)
+{
+	std::vector<u8> models = ItemModels();
+	u32 skin;
+	std::memcpy(&skin, &models[16 + (2 * HANDGUN + 1) * 4], 4);
+	Put<std::array<u16, 3>>(models, skin + 0x40, {1, 1, 8}); // half a byte
+	Put<u32>(models, skin + 0x60, MODELS_SIZE - 1 - skin);
+	EXPECT_EQ(DrawItems(models).size(), 2u);
+	Put<u32>(models, skin + 0x60, MODELS_SIZE - skin);
+	EXPECT_EQ(DrawItems(models).size(), 1u);
+}
+
+/// A model can hold together and still be so large that nobody would see the end of its drawing.
+TEST(ResidentEvil4, LeavesOutAModelThatTakesTooLong)
+{
+	const std::vector<Corner> square = {{-25, 50, 0, 0, 0}, {25, 50, 0, 256, 0}, {-25, 0, 0, 0, 256}, {25, 0, 0, 256, 256}};
+	std::vector<Corner> sheet; // each of its 83 triangles goes from one corner of the picture to the other
+	for (s16 i = 0; i < 85; i++)
+		sheet.push_back({s16(i % 2 ? 75 : -75), s16(i % 4 < 2 ? 50 : -50), 0, 0, 0});
+	const std::vector<Corner> points(85, Corner{}); // 83 triangles without a size
+
+	// The gun gets a model with this many materials, and each of them draws the same strips.
+	const auto is_drawn = [](const std::vector<Corner>& strip, u16 materials, u8 strips) {
+		std::vector<u8> models = ItemModels();
+		std::vector<u8> one;
+		PutModel(one, {}, strip, 1);
+		const size_t packets = 0x40, end = one.size(), at = (models.size() + 15) / 16 * 16;
+		Put<u8>(one, 0x32, strips - 1);
+		for (u8 i = 1; i < strips; i++)
+			one.insert(one.end(), one.begin() + packets, one.begin() + end);
+		const size_t list = one.size();
+		for (u16 i = 0; i < materials; i++)
+		{
+			Put<std::array<u8, 4>>(one, list + i * 16, {0, 1, 0xff, 0xff});
+			Put<u32>(one, list + i * 16 + 12, 0x30);
+		}
+		Put<u16>(one, 10, materials);
+		Put<u32>(one, 12, static_cast<u32>(list));
+		models.resize(at);
+		models.insert(models.end(), one.begin(), one.end());
+		PutPlace(models, 0, 2 * HANDGUN, at);
+		return DrawItems(models).size() == 2;
+	};
+	EXPECT_TRUE(is_drawn(square, 64, 1));
+	EXPECT_FALSE(is_drawn(square, 65, 1)) << "materials";
+	EXPECT_TRUE(is_drawn(points, 60, 4));
+	EXPECT_FALSE(is_drawn(points, 62, 4)) << "triangles";
+	EXPECT_TRUE(is_drawn(sheet, 1, 1));
+	EXPECT_FALSE(is_drawn(sheet, 1, 2)) << "pixels";
+}
+
 TEST(ResidentEvil4, SurvivesModelsOfNonsense)
 {
 	std::mt19937 random(4);
@@ -705,4 +756,5 @@ TEST(ResidentEvil4, ReadsNoMapWithoutAnAreaOrFromAnotherDisc)
 	one.limit = 1;
 	disc.At(AREA_SECTOR)[1000] ^= 1;
 	EXPECT_FALSE(PublishDisc(GAME, disc.Reader(), one.Sink(), AREA));
+	EXPECT_EQ(one.pictures.size(), 1u) << "it stops when nobody wants the map any more";
 }

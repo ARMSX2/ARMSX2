@@ -530,19 +530,22 @@ namespace GamePanels
 			return !model.triangles.empty();
 		}
 
-		/// Calls `pixel(x, y, a, b, c)` for each pixel of a triangle, with how much each corner counts there.
+		/// Calls `pixel(x, y, a, b, c)` for each pixel of a triangle, with how much each corner counts there. Returns how many
+		/// pixels it had to look at.
 		template <typename Pixel>
-		void Fill(const float (&x)[3], const float (&y)[3], int width, int height, const Pixel& pixel)
+		int Fill(const float (&x)[3], const float (&y)[3], int width, int height, const Pixel& pixel)
 		{
 			const float whole = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
 			if (!(std::abs(whole) > 1e-6f))
-				return;
+				return 0;
 			const auto inside = [](float v, int size) { return static_cast<int>(std::clamp(v, 0.0f, static_cast<float>(size))); };
-			const auto [left, right] = std::minmax({x[0], x[1], x[2]});
-			const auto [top, bottom] = std::minmax({y[0], y[1], y[2]});
-			for (int py = inside(std::floor(top), height); py < inside(std::ceil(bottom), height); py++)
+			const int left = inside(std::floor(std::min({x[0], x[1], x[2]})), width);
+			const int right = inside(std::ceil(std::max({x[0], x[1], x[2]})), width);
+			const int top = inside(std::floor(std::min({y[0], y[1], y[2]})), height);
+			const int bottom = inside(std::ceil(std::max({y[0], y[1], y[2]})), height);
+			for (int py = top; py < bottom; py++)
 			{
-				for (int px = inside(std::floor(left), width); px < inside(std::ceil(right), width); px++)
+				for (int px = left; px < right; px++)
 				{
 					const float dx = px + 0.5f - x[0], dy = py + 0.5f - y[0];
 					const float b = (dx * (y[2] - y[0]) - (x[2] - x[0]) * dy) / whole;
@@ -551,6 +554,7 @@ namespace GamePanels
 						pixel(px, py, 1 - b - c, b, c);
 				}
 			}
+			return (right - left) * (bottom - top);
 		}
 
 		using Color = std::array<float, 3>;
@@ -596,7 +600,7 @@ namespace GamePanels
 				const size_t indices = at + At<u32>(data, entry + 0x20), palette = at + At<u32>(data, entry + 0x24);
 				const int depth = kind == 8 ? 4 : 8;
 				if ((kind != 8 && kind != 9) || !width || !height || width > 256 || height > 256 ||
-					indices + width * height * depth / 8 > data.size() || palette + (depth == 4 ? 24 : 256) * 4 > data.size())
+					indices + (width * height * depth + 7) / 8 > data.size() || palette + (depth == 4 ? 24 : 256) * 4 > data.size())
 					return false;
 				Colors& t = textures.emplace_back();
 				t.width = width;
@@ -670,11 +674,13 @@ namespace GamePanels
 		/// Fewer of them share the textures too.
 		u32 TexturesOf(u32 item) { return item == 0x40 ? 0x21 : item == 0x6d ? 0x35 : item == 0x97 ? 0x95 : item; }
 
-		/// Draws an item as it lies in the case, seen from above. False when its model does not hold together.
+		/// Draws an item as it lies in the case, seen from above. False when its model does not hold together, or would take
+		/// much longer than any of the game's: for those it looks at 8 times the picture's pixels at most.
 		bool DrawItem(Bytes models, u32 item, Size size, std::vector<u32>& image)
 		{
 			constexpr int FINER = 2, SQUARE = CASE_SQUARE * FINER;
 			constexpr float UNIT = SQUARE / 100.0f; // a square of the case is 100 units of the models
+			constexpr int LONGEST = 100; // times the picture's pixels
 			Model model;
 			std::vector<Colors> textures;
 			const size_t shape = Entry(models, 0, 2 * ModelOf(item)), skin = Entry(models, 0, 2 * TexturesOf(item) + 1);
@@ -683,13 +689,16 @@ namespace GamePanels
 			const int width = size.columns * SQUARE, height = size.rows * SQUARE;
 			std::vector<float> depth(width * height, -1e9f);
 			std::vector<Color> colors(width * height);
+			int left = LONGEST * width * height;
 			for (const Triangle& t : model.triangles)
 			{
+				if (left < 0)
+					return false;
 				const Vertex(&p)[3] = t.corners;
 				const float x[3] = {p[0].x * UNIT + width / 2, p[1].x * UNIT + width / 2, p[2].x * UNIT + width / 2};
 				const float y[3] = {height / 2 - p[0].y * UNIT, height / 2 - p[1].y * UNIT, height / 2 - p[2].y * UNIT};
 				const Colors& texture = textures[t.texture < textures.size() ? t.texture : 0];
-				Fill(x, y, width, height, [&](int px, int py, float a, float b, float c) {
+				left -= Fill(x, y, width, height, [&](int px, int py, float a, float b, float c) {
 					const auto mix = [&](float Vertex::* value) { return p[0].*value * a + p[1].*value * b + p[2].*value * c; };
 					const float z = mix(&Vertex::z);
 					Color color;
