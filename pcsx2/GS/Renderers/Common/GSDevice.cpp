@@ -1437,9 +1437,10 @@ void GSDevice::DoDrawMultiStretchRects(
 {
 	for (u32 i = 0; i < num_rects; i++)
 	{
+		// A shader that filters by itself keeps the filter the caller gave it, and takes a point sampler.
 		const MultiStretchRect& sr = rects[i];
-		g_gs_device->StretchRect(sr.src, sr.src_rect, dTex, sr.dst_rect,
-			shader.SetMask(rects[0].wmask.wrgba).SetFilter(sr.filter), sr.filter);
+		StretchRect(sr.src, sr.src_rect, dTex, sr.dst_rect, shader.SetMask(sr.wmask.wrgba),
+			shader.SupportsBilinear() ? Nearest : sr.filter);
 	}
 }
 

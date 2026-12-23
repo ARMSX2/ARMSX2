@@ -702,11 +702,6 @@ namespace
 	// words (Target::Update).
 	TEST_P(DepthFormatMoveHeld, AnotherDepthBufferPreloadedOverThePagesReadsTheWords)
 	{
-		// Upscaled, Target::Update's draw of a 16-bit depth target passes the bilinear filter with a shader
-		// that filters itself, which GSDevice::DoStretchRectWithAssertions rejects; that is Target::Update's,
-		// not the hold's, and the hold is materialised before the draw at either scale.
-		if (GetParam() != 1.0f)
-			GTEST_SKIP();
 		GSConfig.PreloadFrameWithGSData = true;
 		ASSERT_NE(Hold(), nullptr);
 		Packet p;
