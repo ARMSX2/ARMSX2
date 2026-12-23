@@ -144,8 +144,11 @@ internal object GamePanelNative {
     /** Says what the gauges on the screen draw, a bit for each [Item]. The game leaves these off its own screen if it can. */
     external fun draws(items: Int)
 
-    /** Loads the [wanted] parts of a game's pictures into [receiver] and returns those still missing. Takes a while. */
-    external fun load(game: Int, generation: Int, wanted: Int, receiver: PictureReceiver): Int
+    /**
+     * Loads the [wanted] parts of a game's pictures for a [scene] into [receiver] and returns those still missing. Takes a
+     * while, but stops soon after a sample with another scene or generation.
+     */
+    external fun load(game: Int, generation: Int, scene: Int, wanted: Int, receiver: PictureReceiver): Int
 }
 
 /** Collects the textures of one [GamePanelNative.load], on its thread. */

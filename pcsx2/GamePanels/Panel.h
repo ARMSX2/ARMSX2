@@ -74,7 +74,8 @@ namespace GamePanels
 		bool (*read)(const Memory& m, Frame& f);
 		std::span<const Texture> memory;
 		std::span<const DiscPicture> pictures = {};
-		bool (*disc)(const SectorReader& read, const Publish& publish) = nullptr; // for more than pictures at fixed places
+		/// For more than pictures at fixed places. The number is the frame's Scene, when each has pictures of its own.
+		bool (*disc)(const SectorReader& read, s32 scene, const Publish& publish) = nullptr;
 		const Icons* icons = nullptr;
 		/// The words as they are now, or none while one of them is not as it should be.
 		std::vector<Switch> (*switches)(const Memory& m) = nullptr;

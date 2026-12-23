@@ -54,6 +54,7 @@ namespace
 	std::atomic<bool> s_sample_wanted{false};
 	std::mutex s_frame_mutex;
 	Frame s_frame{};
+	std::atomic<s32> s_scene{0}; // of the last sample that had gauges
 
 	std::atomic<u32> s_drawn_items{0}; // a bit for each Item that the gauges on the second screen draw now
 	OwnDisplay s_own_display; // emulator thread only
@@ -156,6 +157,8 @@ void GamePanelHost::Update()
 	if (std::unique_lock lock(s_frame_mutex, std::try_to_lock); lock.owns_lock())
 	{
 		s_frame = frame;
+		if (frame[Valid])
+			s_scene.store(frame[Scene]);
 		s_sample_wanted.store(false, std::memory_order_relaxed);
 	}
 }
@@ -184,8 +187,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_armsx2_gamepanel_GamePanelNative_draw
 
 // Loads the wanted parts of a game's pictures, handing each picture to receiver.accept() on this thread. Returns the
 // wanted parts that are still missing. Called on a worker of the app's: it can wait for the emulator and read the disc.
+// The load for the next scene does not wait for this one. So that the two do not share the disc for long, this one stops
+// at the next sector or picture once a sample has another scene.
 extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load(
-	JNIEnv* env, jobject, jint id, jint generation_id, jint wanted_parts, jobject receiver)
+	JNIEnv* env, jobject, jint id, jint generation_id, jint scene, jint wanted_parts, jobject receiver)
 {
 	const Game game = static_cast<Game>(id);
 	const u32 generation = static_cast<u32>(generation_id);
@@ -193,7 +198,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 	if (!wanted)
 		return 0;
 	const Common::Timer timer;
-	const auto current = [generation]() { return generation == s_generation.load(); };
+	const auto current = [generation, scene]() { return generation == s_generation.load() && scene == s_scene.load(); };
 
 	// Shared with the other threads, which may finish with it after this one has stopped waiting.
 	const auto request = std::make_shared<CopyRequest>();
@@ -244,7 +249,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 				}
 				return true;
 			};
-			if (PublishDisc(game, read, publish))
+			if (PublishDisc(game, read, publish, scene))
 				published |= DISC_PART;
 		}
 	}

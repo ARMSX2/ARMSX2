@@ -131,6 +131,6 @@ namespace GamePanels
 	/// Returns the parts published.
 	Parts PublishTextures(const std::vector<Snapshot>& shots, const Publish& publish);
 
-	/// Reads the disc's part. False when some of it is unreadable or not what it should be.
-	bool PublishDisc(Game game, const SectorReader& read, const Publish& publish);
+	/// Reads the disc's part for a Scene. False when some of it is unreadable or not what it should be.
+	bool PublishDisc(Game game, const SectorReader& read, const Publish& publish, s32 scene = 0);
 } // namespace GamePanels

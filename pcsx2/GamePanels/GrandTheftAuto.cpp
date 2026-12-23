@@ -703,7 +703,7 @@ namespace GamePanels
 		}
 
 		template <const CityDisc& DISC>
-		bool PublishCity(const SectorReader& read, const Publish& publish)
+		bool PublishCity(const SectorReader& read, s32, const Publish& publish)
 		{
 			return PublishCity(DISC, read, publish);
 		}

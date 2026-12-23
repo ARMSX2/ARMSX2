@@ -173,6 +173,7 @@ internal object GamePanel {
         if (missing != 0) search.begin()
         val id = game
         val epoch = generation
+        val place = scene
         val before = textures
         Thread({
             var left = wanted
@@ -180,7 +181,7 @@ internal object GamePanel {
             var made: Pictures? = null
             try {
                 val receiver = PictureReceiver(drawing)
-                left = GamePanelNative.load(id, epoch, wanted, receiver)
+                left = GamePanelNative.load(id, epoch, place, wanted, receiver)
                 if (receiver.textures.isNotEmpty()) {
                     all = before + receiver.textures
                     made = Pictures(drawing.pictures(all))

@@ -292,12 +292,12 @@ namespace GamePanels
 		return published;
 	}
 
-	bool PublishDisc(Game game, const SectorReader& read, const Publish& publish)
+	bool PublishDisc(Game game, const SectorReader& read, const Publish& publish, s32 scene)
 	{
 		const Panel* panel = FindPanel(game);
 		if (!panel || (!panel->disc && panel->pictures.empty()))
 			return false;
-		if (panel->disc && !panel->disc(read, publish))
+		if (panel->disc && !panel->disc(read, scene, publish))
 			return false;
 		for (const DiscPicture& picture : panel->pictures)
 		{
