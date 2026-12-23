@@ -34,6 +34,9 @@ class ReportUploaderTest {
 
         /** Called before each part attempt with (file, part, attempt number from 1); throw to fail it. */
         var onPart: (String, Int, Int) -> Unit = { _, _, _ -> }
+
+        /** Called before each attempt to complete a file, with its name; throw to fail it. */
+        var onComplete: (String) -> Unit = {}
         private val attempts = mutableMapOf<Pair<String, Int>, Int>()
 
         override fun create(body: JSONObject): CreatedResponse {
@@ -62,6 +65,7 @@ class ReportUploaderTest {
 
         override fun complete(reportId: String, name: String, token: String, uploadId: String, parts: List<PartRecord>): Long {
             calls += "complete $name ${parts.map { it.n }}"
+            onComplete(name)
             return storedSizeOverride[name] ?: received[name].orEmpty().values.sumOf { it.size }.toLong()
         }
 
@@ -443,6 +447,72 @@ class ReportUploaderTest {
         assertTrue(uploader(api).run(dir) is ReportUploader.Outcome.Finished)
         // Part 1 stays sent; only the rest goes.
         assertEquals(listOf("part a.bin 2", "complete a.bin [1, 2]", "finish"), api.calls)
+    }
+
+    private val notAssembled = ApiException(409, "complete_failed", "Could not assemble the file from those parts.")
+
+    @Test
+    fun aFileTheServerFailsToAssembleOnceIsCompletedWithoutSendingItAgain() {
+        val api = FakeApi(partSize)
+        var fails = 1
+        api.onComplete = { if (fails-- > 0) throw notAssembled }
+        val dir = bundle("a.bin" to "abcdefgh".toByteArray())
+
+        val outcome = uploader(api).run(dir)
+
+        assertEquals(ReportUploader.Outcome.Finished("AX-7KQ4-M2PD", emptyList()), outcome)
+        assertEquals(
+            listOf("create", "part a.bin 1", "part a.bin 2", "complete a.bin [1, 2]", "complete a.bin [1, 2]", "finish"),
+            api.calls,
+        )
+        assertEquals(listOf(2_000L), slept)
+        assertTrue(state(dir).files[0].complete)
+    }
+
+    @Test
+    fun aFileTheServerCannotAssembleFromItsPartsIsUploadedOnceMore() {
+        val api = FakeApi(partSize)
+        // As if a part had gone bad: only a second upload gives a file that can be put together.
+        api.onComplete = { if (it == "a.bin" && api.partCalls("a.bin").size < 4) throw notAssembled }
+        val dir = bundle("a.bin" to "abcdefgh".toByteArray(), "b.bin" to "wxyz".toByteArray())
+
+        val outcome = uploader(api).run(dir)
+
+        assertEquals(ReportUploader.Outcome.Finished("AX-7KQ4-M2PD", emptyList()), outcome)
+        assertEquals(listOf("part a.bin 1", "part a.bin 2", "part a.bin 1", "part a.bin 2"), api.partCalls("a.bin"))
+        assertEquals(listOf(2_000L, 4_000L, 8_000L, 16_000L, 32_000L), slept)
+        val saved = state(dir)
+        assertTrue(saved.files.all { it.complete })
+        assertEquals(2, saved.files[0].parts.size)
+    }
+
+    @Test
+    fun aFileTheServerStillCannotAssembleIsLeftOutAndTheReportFinishes() {
+        val api = FakeApi(partSize)
+        api.onComplete = { if (it == "a.bin") throw notAssembled }
+        api.finishMissing = listOf("a.bin")
+        val dir = bundle("a.bin" to "abcd".toByteArray(), "b.bin" to "wxyz".toByteArray())
+
+        val outcome = uploader(api).run(dir)
+
+        assertEquals(ReportUploader.Outcome.Finished("AX-7KQ4-M2PD", listOf("a.bin")), outcome)
+        assertEquals(2, api.partCalls("a.bin").size)
+        val saved = state(dir)
+        assertEquals(notAssembled.message, saved.files[0].failure)
+        assertTrue(saved.files[1].complete)
+    }
+
+    @Test
+    fun aFileTooBigForTheConnectionIsNotUploadedTwice() {
+        val api = FakeApi(partSize)
+        api.onComplete = { throw notAssembled }
+        val dir = bundle("a.bin" to "abcdefgh".toByteArray(), "b.bin" to "wxyz".toByteArray())
+
+        val outcome = ReportUploader(api, now = { 1L }, sleep = {}, maySendAgain = { it < 8 }).run(dir)
+
+        assertTrue(outcome is ReportUploader.Outcome.Finished)
+        assertEquals(2, api.partCalls("a.bin").size)
+        assertEquals(2, api.partCalls("b.bin").size)
     }
 
     @Test

@@ -664,6 +664,8 @@ object BugReport {
                     transfers.acquireUninterruptibly()
                 }
             },
+            // Nobody agreed to a big file going out twice on a metered connection.
+            maySendAgain = { bytes -> MeteredRule.allowed(isMetered(app), bytes, userAsked = false) },
         )
         val outcome = try {
             uploader.run(dir, listener, isCancelled = { synchronized(lock) { localId in stopRequested } })

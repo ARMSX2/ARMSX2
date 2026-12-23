@@ -52,6 +52,16 @@ class ApiExceptionTest {
     }
 
     @Test
+    fun aFileThatWasNotAssembledIsWorthAskingForAgain() {
+        // The server answers this for any trouble in its storage.
+        assertTrue(e(409, "complete_failed").worthBackoff)
+        assertEquals(UploadReason.SERVER, e(409, "complete_failed").reason)
+        // Any other conflict is a refusal.
+        assertFalse(e(409, "conflict").worthBackoff)
+        assertEquals(UploadReason.REFUSED, e(409, "conflict").reason)
+    }
+
+    @Test
     fun serverTroubleAndLimitsAreRetryable() {
         assertTrue(e(0, "connect").retryable)
         assertTrue(e(500, "internal").retryable)
