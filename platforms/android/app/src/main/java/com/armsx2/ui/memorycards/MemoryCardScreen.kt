@@ -399,9 +399,7 @@ private fun CreateCardDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int)
     var size by remember { mutableIntStateOf(1) }
     var type by remember { mutableIntStateOf(1) } // 1 = File, 2 = Folder
     val nameLabel = str("memcard.cardName.label")
-    // Live update, not "closing the keyboard is the done signal": this panel outlives the
-    // keyboard, so the draft name has to be visible on the row behind it while you type.
-    val editName = { com.armsx2.ui.home.LibraryKeyboard.open(name, { name = it }, nameLabel) }
+    val editName = { com.armsx2.ui.home.LibraryKeyboard.open(name, placeholder = nameLabel, onDone = { name = it }) }
     com.armsx2.ui.common.PadModal(
         key = "memcard-create",
         onDismiss = onDismiss,

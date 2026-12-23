@@ -241,11 +241,12 @@ fun NetworkTab(state: MutableState<Settings>) {
         ) {
             if (primaryModes[it] == "Manual" &&
                 (!validIPv4(s.network.dev9Dns1) || s.network.dev9Dns1 == "0.0.0.0")) {
-                com.armsx2.ui.home.LibraryKeyboard.open(s.network.dev9Dns1, { value ->
+                com.armsx2.ui.home.LibraryKeyboard.open(s.network.dev9Dns1, placeholder = addressLabel, punctuation = true, onDone = { typed ->
+                    val value = typed.trim()
                     if (validIPv4(value) && value != "0.0.0.0")
                         stage(s.network.copy(dev9ModeDns1 = "Manual", dev9Dns1 = value))
                     else invalid = true
-                }, addressLabel, punctuation = true)
+                })
             } else stage(s.network.copy(dev9ModeDns1 = primaryModes[it]))
         }
         if (s.network.dev9ModeDns1 == "Manual") {
@@ -265,11 +266,12 @@ fun NetworkTab(state: MutableState<Settings>) {
         ) { index ->
             val mode = secondaryModes[index]
             if (mode == "Manual" && (!validIPv4(s.network.dev9Dns2) || s.network.dev9Dns2 == "0.0.0.0")) {
-                com.armsx2.ui.home.LibraryKeyboard.open(s.network.dev9Dns2, { address ->
+                com.armsx2.ui.home.LibraryKeyboard.open(s.network.dev9Dns2, placeholder = addressLabel, punctuation = true, onDone = { typed ->
+                    val address = typed.trim()
                     if (validIPv4(address) && address != "0.0.0.0")
                         stage(s.network.copy(dev9ModeDns2 = mode, dev9Dns2 = address))
                     else invalid = true
-                }, addressLabel, punctuation = true)
+                })
             } else stage(s.network.copy(dev9ModeDns2 = mode))
         }
         if (s.network.dev9ModeDns2 == "Manual") {
@@ -533,7 +535,7 @@ private fun ReadOnlyRow(label: String, value: String, description: String) {
  * for the DNS/gateway rows it serves, wrong for a room code, a port or a peer id. Kept separate
  * rather than adding switches to that one, which has a dozen existing call sites.
  *
- * onChange receives the trimmed text; callers do their own validation/coercion.
+ * onChange receives the trimmed text once, on Done; callers do their own validation/coercion.
  */
 @Composable
 private fun LocalLinkRow(
@@ -552,7 +554,7 @@ private fun LocalLinkRow(
     // no way to type or dismiss. LibraryKeyboard is D-pad navigable by design, and it also honours
     // the "Use system keyboard" preference for touch users.
     val edit = {
-        com.armsx2.ui.home.LibraryKeyboard.open(value, { onChange(it.trim()) }, fieldLabel, punctuation = true)
+        com.armsx2.ui.home.LibraryKeyboard.open(value, placeholder = fieldLabel, punctuation = true, onDone = { onChange(it.trim()) })
     }
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         val notSet = str("network.localLink.notSet")
@@ -630,9 +632,9 @@ private fun EditableTextRow(
     val edit = {
         com.armsx2.ui.home.LibraryKeyboard.open(
             value.ifEmpty { if (emptyText == "0.0.0.0") "0.0.0.0" else "" },
-            { onChange(it.trim()) },
-            fieldLabel,
+            placeholder = fieldLabel,
             punctuation = true,
+            onDone = { onChange(it.trim()) },
         )
     }
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
@@ -744,7 +746,7 @@ private fun HddFileRow(fileName: String, onChange: (String) -> Unit, onReset: ()
     // how every other row in this app uses left/right on the focused control.
     val fieldLabel = str("network.hddImage.fieldLabel")
     val edit = {
-        com.armsx2.ui.home.LibraryKeyboard.open(fileName, { onChange(it.trim()) }, fieldLabel)
+        com.armsx2.ui.home.LibraryKeyboard.open(fileName, placeholder = fieldLabel, onDone = { onChange(it.trim()) })
     }
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
         com.armsx2.ui.ps2.Ps2Collected(

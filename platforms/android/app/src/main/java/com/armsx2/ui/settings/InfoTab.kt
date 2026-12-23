@@ -15,9 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,19 +78,6 @@ fun InfoTab(game: GameInfo?) {
         if (uri != null) CustomCovers.set(context, game, uri)
     }
 
-    // Custom display name. Text entry hands off to LibraryKeyboard rather than a Compose
-    // AlertDialog: a modal Dialog owns its own focused window and swallows gamepad keys, so a
-    // pad user could open the rename box and then not be able to type in it. The keyboard has
-    // no "committed" callback — its closing IS the done signal, same as the shader-preset save.
-    val renaming = remember { mutableStateOf(false) }
-    LaunchedEffect(LibraryKeyboard.visible.value) {
-        if (renaming.value && !LibraryKeyboard.visible.value) {
-            renaming.value = false
-            // Blank clears the override and restores the parsed title.
-            CustomNames.setName(game.settingsKey, LibraryKeyboard.text.value)
-        }
-    }
-
     GlassPanel(Modifier.fillMaxWidth()) {
         Column {
             SectionTitle(game.title, str("scope.game"))
@@ -137,12 +122,17 @@ fun InfoTab(game: GameInfo?) {
             CustomNames.version.intValue
             val storedName = CustomNames.stored(game.settingsKey)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Text entry hands off to LibraryKeyboard rather than a Compose AlertDialog: a modal
+                // Dialog owns its own focused window and swallows gamepad keys, so a pad user could
+                // open the rename box and then not be able to type in it.
                 val openRename = {
-                    renaming.value = true
+                    val shown = storedName ?: game.title
                     LibraryKeyboard.open(
-                        storedName ?: game.title,
-                        onChange = {},
+                        shown,
                         placeholder = com.armsx2.i18n.I18n.get("info.customName.placeholder"),
+                        // Left as it was, the game's own title does not become a custom name. Blank
+                        // clears the custom name and restores the game's own title.
+                        onDone = { typed -> if (typed != shown) CustomNames.setName(game.settingsKey, typed) },
                     )
                 }
                 OutlinedButton(
