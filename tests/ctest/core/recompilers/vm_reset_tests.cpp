@@ -61,6 +61,7 @@
 #include <zip.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -68,6 +69,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -897,6 +899,76 @@ TEST_F(VMReset, ASoundInterruptThatWaitsEndsWithTheGameThatAskedForIt)
 				<< (load_state ? "state loaded" : "reset") << ", core " << core;
 		}
 	}
+}
+
+// Memory that packs in a moment, for a save that overtakes the one of PauseSavableGame()'s memory.
+static void ClearMemory()
+{
+	std::memset(eeMem->Main, 0, Ps2MemSize::MainRam);
+}
+
+// Two saves to one slot are written one after the other, so the slot ends with the newer one, whichever packs faster.
+TEST_F(VMReset, ASlotEndsWithTheNewerOfTwoSaves)
+{
+	for (const bool second_on_thread : {true, false})
+	{
+		for (const bool keep_backup : {false, true})
+		{
+			EXPECT_EXIT(
+				{
+					constexpr u32 old_pc = kGamePc + 0x100;
+					constexpr u32 new_pc = kGamePc + 0x200;
+					const auto failed = [](const std::string&) { CHECK_IN_CHILD(!"saved"); };
+					PauseSavableGame();
+					EmuConfig.BackupSavestate = keep_backup;
+					EmuConfig.Savestate.CompressionType = SavestateCompressionMethod::Deflate;
+					EmuConfig.Savestate.CompressionRatio = SavestateCompressionLevel::VeryHigh;
+
+					cpuRegs.pc = old_pc;
+					VMManager::SaveStateToSlot(1, true, failed);
+					ClearMemory();
+					cpuRegs.pc = new_pc;
+					VMManager::SaveStateToSlot(1, second_on_thread, failed);
+					// Another slot at the same time.
+					VMManager::SaveStateToSlot(2, false, failed);
+					CHECK_IN_CHILD(FileSystem::FileExists(SlotPath(2).c_str()));
+
+					cpuRegs.pc = kGamePc;
+					CHECK_IN_CHILD(VMManager::LoadStateFromSlot(1));
+					CHECK_IN_CHILD(cpuRegs.pc == new_pc);
+					PassAndDeleteStates();
+				},
+				::testing::ExitedWithCode(0), "");
+		}
+	}
+}
+
+// Everyone who waits for the saves waits until the files are there, however many wait at once.
+TEST_F(VMReset, EveryWaitForASaveLastsUntilItIsWritten)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			EmuConfig.Savestate.CompressionType = SavestateCompressionMethod::Deflate;
+			EmuConfig.Savestate.CompressionRatio = SavestateCompressionLevel::VeryHigh;
+			VMManager::SaveStateToSlot(1, true, [](const std::string&) { CHECK_IN_CHILD(!"saved"); });
+
+			std::thread other(&VMManager::WaitForSaveStateFlush);
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			CHECK_IN_CHILD(!FileSystem::FileExists(SlotPath(1).c_str())); // still being packed
+			VMManager::WaitForSaveStateFlush();
+			CHECK_IN_CHILD(FileSystem::FileExists(SlotPath(1).c_str()));
+			other.join();
+
+			// Nobody waits for ever for one that failed.
+			std::string why;
+			VMManager::SaveState((EmuFolders::Savestates + "/missing/state.p2s").c_str(), true, false,
+				[&why](const std::string& error) { why = error; });
+			VMManager::WaitForSaveStateFlush();
+			CHECK_IN_CHILD(!why.empty());
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
 }
 
 TEST_F(VMSettings, AChangeDuringAVideoKeepsTheShapeChosenForVideos)

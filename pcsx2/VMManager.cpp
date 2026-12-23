@@ -96,10 +96,14 @@
 #include "discord_rpc.h"
 #include "fmt/format.h"
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
+#include <condition_variable>
+#include <list>
 #include <mutex>
 #include <sstream>
+#include <thread>
 #include <common/RedtapeWilCom.h>
 
 #if defined(__linux__)
@@ -190,8 +194,8 @@ namespace VMManager
 	static void ZipSaveState(std::unique_ptr<ArchiveEntryList> elist,
 		std::unique_ptr<SaveStateScreenshotData> screenshot, const char* filename,
 		s32 slot_for_message, std::function<void(const std::string&)> error_callback);
-	static void ZipSaveStateOnThread(std::unique_ptr<ArchiveEntryList> elist,
-		std::unique_ptr<SaveStateScreenshotData> screenshot, std::string filename,
+	static void ZipSaveStateInTurn(std::unique_ptr<ArchiveEntryList> elist,
+		std::unique_ptr<SaveStateScreenshotData> screenshot, std::list<std::string>::iterator save,
 		s32 slot_for_message, std::function<void(const std::string&)> error_callback);
 
 	static void LoadSettings();
@@ -252,8 +256,11 @@ static bool ArePatchesDisabledByEmulationOnlyMode()
 		(s_emulation_only_release_flags.load(std::memory_order_acquire) & VMManager::EMULATION_ONLY_RELEASE_PATCHES) != 0;
 }
 
-static std::deque<std::thread> s_save_state_threads;
-static std::mutex s_save_state_threads_mutex;
+// The file names of the saves that are being packed and written, oldest first. A save leaves the list once its file is
+// there or it has failed.
+static std::list<std::string> s_pending_saves;
+static std::mutex s_pending_saves_mutex;
+static std::condition_variable s_pending_save_finished;
 
 static std::recursive_mutex s_info_mutex;
 static std::string s_disc_serial;
@@ -3483,17 +3490,19 @@ void VMManager::DoSaveState(const char* filename, s32 slot_for_message, bool zip
 		}
 	}
 
+	std::unique_lock lock(s_pending_saves_mutex);
+	const auto save = s_pending_saves.emplace(s_pending_saves.end(), filename);
+	lock.unlock();
+
 	if (zip_on_thread)
 	{
-		// lock order here is important; the thread could exit before we resume here.
-		std::unique_lock lock(s_save_state_threads_mutex);
-		s_save_state_threads.emplace_back(&VMManager::ZipSaveStateOnThread, std::move(elist), std::move(screenshot),
-			std::string(filename), slot_for_message, std::move(error_callback));
+		std::thread(&VMManager::ZipSaveStateInTurn, std::move(elist), std::move(screenshot), save, slot_for_message,
+			std::move(error_callback))
+			.detach();
 	}
 	else
 	{
-		ZipSaveState(
-			std::move(elist), std::move(screenshot), filename, slot_for_message, std::move(error_callback));
+		ZipSaveStateInTurn(std::move(elist), std::move(screenshot), save, slot_for_message, std::move(error_callback));
 	}
 
 	Host::OnSaveStateSaved(filename);
@@ -3551,40 +3560,27 @@ void VMManager::ZipSaveState(std::unique_ptr<ArchiveEntryList> elist,
 	DevCon.WriteLn("Zipping save state to '%s' took %.2f ms", filename, timer.GetTimeMilliseconds());
 }
 
-void VMManager::ZipSaveStateOnThread(std::unique_ptr<ArchiveEntryList> elist,
-	std::unique_ptr<SaveStateScreenshotData> screenshot, std::string filename,
+void VMManager::ZipSaveStateInTurn(std::unique_ptr<ArchiveEntryList> elist,
+	std::unique_ptr<SaveStateScreenshotData> screenshot, std::list<std::string>::iterator save,
 	s32 slot_for_message, std::function<void(const std::string&)> error_callback)
 {
-	ZipSaveState(
-		std::move(elist), std::move(screenshot), filename.c_str(), slot_for_message, std::move(error_callback));
+	std::unique_lock lock(s_pending_saves_mutex);
+	// Older saves to the same file go first. Otherwise one that takes longer to pack would replace this one.
+	s_pending_save_finished.wait(lock, [save]() { return std::find(s_pending_saves.begin(), save, *save) == save; });
+	lock.unlock();
 
-	// remove ourselves from the thread list. if we're joining, we might not be in there.
-	const auto this_id = std::this_thread::get_id();
-	std::unique_lock lock(s_save_state_threads_mutex);
-	for (auto it = s_save_state_threads.begin(); it != s_save_state_threads.end(); ++it)
-	{
-		if (it->get_id() == this_id)
-		{
-			it->detach();
-			s_save_state_threads.erase(it);
-			break;
-		}
-	}
+	ZipSaveState(
+		std::move(elist), std::move(screenshot), save->c_str(), slot_for_message, std::move(error_callback));
+
+	lock.lock();
+	s_pending_saves.erase(save);
+	s_pending_save_finished.notify_all();
 }
 
 void VMManager::WaitForSaveStateFlush()
 {
-	std::unique_lock lock(s_save_state_threads_mutex);
-	while (!s_save_state_threads.empty())
-	{
-		// take a thread from the list and join with it. it won't self detatch then, but that's okay,
-		// since we're joining with it here.
-		std::thread save_thread(std::move(s_save_state_threads.front()));
-		s_save_state_threads.pop_front();
-		lock.unlock();
-		save_thread.join();
-		lock.lock();
-	}
+	std::unique_lock lock(s_pending_saves_mutex);
+	s_pending_save_finished.wait(lock, []() { return s_pending_saves.empty(); });
 }
 
 u32 VMManager::DeleteSaveStates(const char* game_serial, u32 game_crc, bool also_backups /* = true */)
