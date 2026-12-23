@@ -1017,8 +1017,6 @@ __ri static GSTextureCache::Source* FindSourceInMap(const GIFRegTEX0& TEX0, cons
 	const GSLocalMemory::psm_t& psm_s, const u32* clut, const GSTexture* gpu_clut, const GSVector2i& compare_lod,
 	const GSTextureCache::SourceRegion& region, u32 fixed_tex0, GSTextureCache::SourceMap& map, u32 page, const GIFRegCLAMP& CLAMP, GSVector4i read_area)
 {
-	GSTextureCache::Source* best_s = nullptr;
-
 	const FastList<GSTextureCache::Source*>& list = map.List(page);
 	for (auto i = list.begin(); i != list.end(); ++i)
 	{
@@ -1064,7 +1062,7 @@ __ri static GSTextureCache::Source* FindSourceInMap(const GIFRegTEX0& TEX0, cons
 					if (!region_area.rintersect(read_region).eq(read_region))
 						continue;
 				}
-				else if (((s->m_region.bits | fixed_tex0) != 0) && s->m_region.bits != region.bits)
+				else if (s->m_region.bits != region.bits)
 				{
 					continue;
 				}
@@ -1080,10 +1078,7 @@ __ri static GSTextureCache::Source* FindSourceInMap(const GIFRegTEX0& TEX0, cons
 		return s;
 	}
 
-	if (best_s != nullptr)
-		return best_s;
-	else
-		return nullptr;
+	return nullptr;
 }
 
 GSTextureCache::Source* GSTextureCache::LookupDepthSource(const bool is_depth, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r, const bool possible_shuffle, const bool linear, const GIFRegFRAME& frame, bool req_color, bool req_alpha, bool palette, bool* failed)
@@ -4486,19 +4481,6 @@ GSTextureCache::Target* GSTextureCache::LookupDisplayTarget(GIFRegTEX0 TEX0, con
 			Target* t = *i;
 			if (bp == t->m_TEX0.TBP0 && TEX0.TBW == t->m_TEX0.TBW)
 			{
-				if (TEX0.TBW != t->m_TEX0.TBW && t->m_TEX0.TBW > 1 && t->m_age > 0)
-				{
-					// If frame is old and dirty, probably modified by the EE, so kill the wrong dimension version.
-					if (!t->m_dirty.empty())
-					{
-						DevCon.Warning("3 Wanted %x psm %x bw %x, got %x psm %x bw %x, deleting", TEX0.TBP0, TEX0.PSM, TEX0.TBW, t->m_TEX0.TBP0, t->m_TEX0.PSM, t->m_TEX0.TBW);
-						InvalidateSourcesFromTarget(t);
-						i = list->erase(i);
-						delete t;
-						continue;
-					}
-				}
-
 				dst = t;
 				GL_CACHE("TC: Lookup Frame %dx%d, empty hit: (0x%x -> 0x%x %s)", size.x, size.y, bp, t->EndBlock(), GSUtil::GetPSMName(TEX0.PSM));
 				break;
@@ -4632,20 +4614,8 @@ GSTextureCache::Target* GSTextureCache::LookupDisplayTarget(GIFRegTEX0 TEX0, con
 		}
 		return tgt;
 	}
-	else
-	{
-		return nullptr;
-	}
 
-	if (dst)
-	{
-		dst->m_used = true;
-		dst->readbacks_since_draw = 0;
-
-		pxAssert(dst->m_texture && dst->m_scale == scale);
-	}
-
-	return dst;
+	return nullptr;
 }
 
 void GSTextureCache::Target::ScaleRTAlpha()
@@ -9120,11 +9090,6 @@ GSTextureCache::Source::~Source()
 	}
 }
 
-bool GSTextureCache::Source::IsPaletteFormat() const
-{
-	return (GSLocalMemory::m_psm[m_TEX0.PSM].pal > 0);
-}
-
 void GSTextureCache::Source::SetPages()
 {
 	const int tw = 1 << m_TEX0.TW;
@@ -10128,15 +10093,6 @@ void GSTextureCache::AttachPaletteToSource(Source* s, GSTexture* gpu_clut)
 	s->m_alpha_minmax.second = 255;
 }
 
-GSTextureCache::SurfaceOffset GSTextureCache::ComputeSurfaceOffset(const GSOffset& off, const GSVector4i& r, const Target* t)
-{
-	// Computes offset from Target to offset+rectangle in Target coords.
-	if (!t)
-		return {false};
-	const SurfaceOffset so = ComputeSurfaceOffset(off.bp(), off.bw(), off.psm(), r, t);
-	return so;
-}
-
 GSTextureCache::SurfaceOffset GSTextureCache::ComputeSurfaceOffset(const uint32_t bp, const uint32_t bw, const uint32_t psm, const GSVector4i& r, const Target* t)
 {
 	// Computes offset from Target to bp+bw+psm+r in Target coords.
@@ -10206,9 +10162,7 @@ GSTextureCache::SurfaceOffset GSTextureCache::ComputeSurfaceOffset(const Surface
 	if (a_el.bp >= b_el.bp)
 	{
 		// A starts after B, search <x,y> offset from B to A in B coords.
-		const u32 b_bw = b_psm_s.trbpp > 8 ? std::max(1U, b_el.bw) : std::max(1U, b_el.bw / 2);
-		const int y_page_offset = std::max(b_rect.y, static_cast<int>((((a_el.bp >= b_el.bp) >> 5) / b_bw) * b_psm_s.pgs.y));
-		for (b2a_offset.y = y_page_offset; b2a_offset.y < b_rect.w; b2a_offset.y += dy)
+		for (b2a_offset.y = b_rect.y; b2a_offset.y < b_rect.w; b2a_offset.y += dy)
 		{
 			for (b2a_offset.x = b_rect.x; b2a_offset.x < b_rect.z; b2a_offset.x += dx)
 			{
@@ -10644,13 +10598,6 @@ GSVector4i GSTextureCache::SourceRegion::GetRect(int tw, int th) const
 	return GSVector4i(HasX() ? GetMinX() : 0, HasY() ? GetMinY() : 0, HasX() ? GetMaxX() : tw, HasY() ? GetMaxY() : th);
 }
 
-GSVector4i GSTextureCache::SourceRegion::GetOffset(int tw, int th) const
-{
-	const int xoffs = (GetMaxX() > tw) ? GetMinX() : 0;
-	const int yoffs = (GetMaxY() > th) ? GetMinY() : 0;
-	return GSVector4i(xoffs, yoffs, xoffs, yoffs);
-}
-
 GSTextureCache::SourceRegion GSTextureCache::SourceRegion::AdjustForMipmap(u32 level) const
 {
 	// Texture levels must be at least one pixel wide/high.
@@ -10668,12 +10615,6 @@ GSTextureCache::SourceRegion GSTextureCache::SourceRegion::AdjustForMipmap(u32 l
 		ret.SetY(new_miny, new_maxy);
 	}
 	return ret;
-}
-
-void GSTextureCache::SourceRegion::AdjustTEX0(GIFRegTEX0* TEX0) const
-{
-	const GSOffset offset(GSLocalMemory::m_psm[TEX0->PSM].info, TEX0->TBP0, TEX0->TBW, TEX0->PSM);
-	TEX0->TBP0 += offset.bn(GetMinX(), GetMinY());
 }
 
 GSTextureCache::SourceRegion GSTextureCache::SourceRegion::Create(GIFRegTEX0 TEX0, GIFRegCLAMP CLAMP)
@@ -11011,10 +10952,6 @@ void GSTextureCache::PreloadTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TE
 	{
 		rtx(mem, off, block_rect, map.bits, map.pitch, TEXA);
 		tex->Unmap();
-
-		// Temporary, can't read the texture here so we need to come up with a smarter solution, but this will get around it being broken.
-		if (alpha_minmax)
-			*alpha_minmax = std::make_pair<u8, u8>(0, 255);
 	}
 	else
 	{

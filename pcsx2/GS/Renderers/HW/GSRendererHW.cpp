@@ -3147,9 +3147,6 @@ void GSRendererHW::SwSpriteRender()
 
 	if (texture_mapping_enabled && !g_texture_cache->InvalidateLocalMem(spo, GSVector4i(sx, sy, sx + w, sy + h)))
 		return;
-	constexpr bool invalidate_local_mem_before_fb_read = false;
-	if (invalidate_local_mem_before_fb_read && (alpha_blending_enabled || fb_mask_enabled) && !g_texture_cache->InvalidateLocalMem(dpo, m_r))
-		return;
 	// Held words under the frame go in before the frame is read or written in part.
 	g_texture_cache->MaterialiseHeldPages(dpo.bp(), dpo.bw(), dpo.psm(), GSVector4i(dx, dy, dx + w, dy + h));
 
@@ -10944,7 +10941,6 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 			if (need_mipmap && GSConfig.HWMipmap && can_trilinear)
 			{
 				trilinear = m_context->TEX1.MMIN;
-				trilinear_auto = !tex->m_target && !GSConfig.HWMipmap;
 			}
 		}
 		break;
