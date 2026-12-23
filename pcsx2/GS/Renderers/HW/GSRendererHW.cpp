@@ -6395,7 +6395,12 @@ void GSRendererHW::Draw()
 
 			// We still need to make sure the dimensions of the targets match.
 			// Limit new size to 2048, the GS can't address more than this so may avoid some bugs/crashes.
-			GSVector2i ds_size = m_using_temp_z ? GSVector2i(g_texture_cache->GetTemporaryZ()->GetSize() / ds->m_scale) : (ds ? ds->m_unscaled_size : GSVector2i(0,0));
+			GSVector2i ds_size = ds ? ds->m_unscaled_size : GSVector2i(0, 0);
+			if (m_using_temp_z)
+			{
+				const GSTexture* const temp_z = g_texture_cache->GetTemporaryZ();
+				ds_size = GSVector2i(static_cast<int>(temp_z->GetWidth() / ds->m_scale), static_cast<int>(temp_z->GetHeight() / ds->m_scale));
+			}
 
 			const int new_w = std::min(2048, std::max(new_size.x, std::max(rt ? rt->m_unscaled_size.x : 0, ds ? ds_size.x : 0)));
 			const int new_h = std::min(2048, std::max(new_size.y, std::max(rt ? rt->m_unscaled_size.y : 0, ds ? ds_size.y : 0)));

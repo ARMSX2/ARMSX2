@@ -362,7 +362,7 @@ namespace
 			return GSVector4i(kDepthAt.x, kDepthAt.y, kDepthAt.x + d.width, kDepthAt.y + d.height);
 		}
 	};
-	INSTANTIATE_TEST_SUITE_P(Scales, GSTemporaryDepthKeepsTheRest, ::testing::Values(1.0f, 2.0f));
+	INSTANTIATE_TEST_SUITE_P(Scales, GSTemporaryDepthKeepsTheRest, ::testing::Values(1.0f, 1.25f, 1.5f, 1.75f, 2.0f));
 
 	TEST_P(GSTemporaryDepthKeepsTheRest, OneDraw)
 	{
