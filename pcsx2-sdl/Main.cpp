@@ -342,8 +342,6 @@ bool Pcsx2SDL::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 	// (the default for this frontend; see Host::SetDefaultUISettings).
 	// The decision happens in main() after settings are loaded.
 
-	if (!params.fast_boot.has_value())
-		params.fast_boot = true;
 	if (!params.fullscreen.has_value())
 		params.fullscreen = true;
 
