@@ -5100,7 +5100,7 @@ bool GSTextureCache::PrepareDownloadTexture(u32 width, u32 height, GSTexture::Fo
 	const u32 new_height = ctex ? std::max(ctex->GetHeight(), height) : height;
 	tex->reset();
 	*tex = g_gs_device->CreateDownloadTexture(new_width, new_height, format);
-	if (!tex)
+	if (!*tex)
 	{
 		Console.WriteLn("TC: Failed to create %ux%u download texture", new_width, new_height);
 		return false;
@@ -9134,12 +9134,6 @@ GSTextureCache::ReadIssue GSTextureCache::IssueRead(Target* t, const GSVector4i&
 	}
 
 	if (!PrepareDownloadTexture(drc.z, drc.w, fmt, dltex))
-		return ReadIssue::None;
-
-	// PrepareDownloadTexture() reports success even when CreateDownloadTexture() returned
-	// null (it null-checks the pointer-to-unique_ptr, not the unique_ptr). Don't let that
-	// put a null texture into the pending queue, where Poll() would dereference it.
-	if (!dltex->get())
 		return ReadIssue::None;
 
 	g_gs_device->FlushBeforeReadback();
