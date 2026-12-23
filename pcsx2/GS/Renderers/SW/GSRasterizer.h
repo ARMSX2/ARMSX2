@@ -139,8 +139,11 @@ protected:
 	__forceinline void DrawEdge(int pixels, int left, int top, const GSVertexSW& scan);
 
 public:
-	/// How many scanlines and edge pixels m_edge holds between two flushes.
-	static constexpr int EDGE_BUFFER_SIZE = 2048;
+	/// How many scanlines and edge pixels m_edge holds between two flushes. The scissor
+	/// is at most 2048 pixels each way, so one side of an antialiased triangle takes at
+	/// most 2048 entries, and all three sides are held at once. An antialiased line takes
+	/// two entries a step, 4096 at most.
+	static constexpr int EDGE_BUFFER_SIZE = 3 * 2048;
 
 	GSRasterizer(GSDrawScanline* ds, int id, int threads);
 	~GSRasterizer();
