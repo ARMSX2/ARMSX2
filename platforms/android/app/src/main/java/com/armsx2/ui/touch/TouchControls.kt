@@ -6,13 +6,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import com.armsx2.EmuState
+import com.armsx2.input.ProfileCopies
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameOverlay
 import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.zip.CRC32
 import androidx.core.content.edit
 
 /**
@@ -94,7 +94,7 @@ object TouchControls {
     // one game's layout never mutates what another game loads.
     private const val KEY_LAYOUT_GAME_PREFIX = "touch.layout.game."
     // Portable on-disk mirror of profiles, under <DataRoot>/inputprofiles/.
-    private const val PROFILE_FILE_SUFFIX = ".touch.json"
+    private val copies = ProfileCopies(".touch.json")
 
     /** Visible to the user. False when a controller is being used (latched
      *  off in onControllerInputDetected); flipped back on by any screen
@@ -1415,42 +1415,16 @@ object TouchControls {
      *  which mirror into the same folder under a different suffix. */
     private fun profilesDir(): File? = MainActivityRuntime.inputProfilesDir()
 
-    /** The file name of a profile's copy: its name, with an underscore for every letter a file system might
-     *  not take, and a hash of the whole name. Names alike but for such letters, or for upper and lower case,
-     *  get a file each. */
-    private fun fileNameFor(name: String): String {
-        val hash = CRC32().apply { update(name.toByteArray()) }.value.toString(16)
-        return name.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + "-" + hash + PROFILE_FILE_SUFFIX
-    }
+    private fun readCopy(text: String): TouchProfile = TouchProfile.fromJson(JSONObject(text))
 
-    /** The profile in [file], or null when it does not hold one. */
-    private fun readCopy(file: File): TouchProfile? =
-        runCatching { TouchProfile.fromJson(JSONObject(file.readText())) }.getOrNull()
-
-    /** Mirror the in-memory profiles to the portable folder [dir]: write each one and
-     *  delete orphaned files (covers delete/rename). A file that cannot be read, such
-     *  as one with a slip in it from editing by hand, was never taken in, so it stays.
-     *  Best-effort. */
-    internal fun syncFolder(dir: File) {
-        runCatching {
-            val want = HashMap<String, TouchProfile>()
-            for (p in profiles) want[fileNameFor(p.name)] = p
-            for ((fn, p) in want) File(dir, fn).writeText(p.toJson().toString())
-            dir.listFiles { f -> f.name.endsWith(PROFILE_FILE_SUFFIX) }?.forEach { f ->
-                if (f.name !in want && readCopy(f) != null) runCatching { f.delete() }
-            }
-        }
-    }
+    /** Mirror the in-memory profiles to the portable folder [dir]. */
+    internal fun syncFolder(dir: File) =
+        copies.write(dir, profiles.associate { it.name to it.toJson().toString() }, ::readCopy)
 
     /** Add the profiles in the portable folder [dir] not already present (by name) into [list]. */
     internal fun importFolderProfilesInto(dir: File, list: MutableList<TouchProfile>) {
-        runCatching {
-            val have = list.map { it.name }.toHashSet()
-            dir.listFiles { f -> f.name.endsWith(PROFILE_FILE_SUFFIX) }
-                ?.sortedBy { it.name }
-                ?.mapNotNull(::readCopy)
-                ?.forEach { prof -> if (have.add(prof.name)) list.add(prof) }
-        }
+        val have = list.map { it.name }.toHashSet()
+        copies.readAll(dir, ::readCopy).forEach { prof -> if (have.add(prof.name)) list.add(prof) }
     }
 
     /** Reload the live layout from the saved active profile, discarding
