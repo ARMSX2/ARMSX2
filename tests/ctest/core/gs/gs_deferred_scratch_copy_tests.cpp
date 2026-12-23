@@ -26,6 +26,7 @@ namespace
 	constexpr u32 SRC_TEX_C_BP = 0x3800; // 64x64 P8
 	constexpr u32 CLUT_BP = 0x3A00;
 	constexpr u32 READBACK_PIXEL = 0x40123456;
+	constexpr u8 UPLOADED_BYTE = 0xC3;
 
 	/// A readback buffer full of READBACK_PIXEL, whatever is copied into it: local memory shows where a read of a
 	/// target landed.
@@ -284,6 +285,25 @@ namespace
 		bool WasReadBack(int x, int y, u32 bw) const
 		{
 			return m_gs->m_mem.ReadPixel32(x, y, SCRATCH_L0_PAGE << 5, bw) == READBACK_PIXEL;
+		}
+
+		/// The game uploads a texture that fills one page, counted from SCRATCH_L0_PAGE.
+		void UploadPage(u32 page, u32 psm)
+		{
+			const u32 bp = (SCRATCH_L0_PAGE + page) << 5;
+			std::memset(m_gs->m_mem.vm8() + bp * 256, UPLOADED_BYTE, GS_PAGE_SIZE);
+			GIFRegBITBLTBUF blit = {};
+			blit.DBP = bp;
+			blit.DBW = (psm == PSMT8) ? 2 : 1;
+			blit.DPSM = psm;
+			m_gs->InvalidateVideoMem(blit, GSVector4i::loadh(GSLocalMemory::m_psm[psm].pgs));
+		}
+
+		/// The bytes of that page that are no longer the texture's.
+		int LostBytes(u32 page) const
+		{
+			const u8* const bytes = m_gs->m_mem.vm8() + ((SCRATCH_L0_PAGE + page) << 5) * 256;
+			return GS_PAGE_SIZE - static_cast<int>(std::count(bytes, bytes + GS_PAGE_SIZE, UPLOADED_BYTE));
 		}
 
 		CountingDevice* m_counting = nullptr;
@@ -707,7 +727,8 @@ namespace
 		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
 	}
 
-	// The same with a narrower buffer. The first copy gives the target its own width and leaves the height.
+	// The same with a narrower buffer. The first copy gives the target its own width and leaves the height. Of the target only
+	// what the copies drew is read back.
 	TEST_F(GSDeferredScratchCopy, ARunOfSmallCopiesWithANarrowerBufferRetiresTheTarget)
 	{
 		SeedTextures();
@@ -719,7 +740,8 @@ namespace
 			SCOPED_TRACE(copy);
 			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
 			EXPECT_EQ(m_counting->m_draws, std::min(copy, 16u));
-			EXPECT_EQ(WasReadBack(32, 100, 1), copy > 16) << "the picture outside the copies";
+			EXPECT_EQ(WasReadBack(32, 40, 1), copy > 16) << "the copies";
+			EXPECT_FALSE(WasReadBack(32, 100, 1)) << "rows of the old picture, on pages that are not theirs";
 		}
 		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
 	}
@@ -792,5 +814,108 @@ namespace
 		EXPECT_EQ(m_counting->m_draws, 2u);
 		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
 		EXPECT_FALSE(WasReadBack(100, 100, 2));
+	}
+
+	/// The format of the texture the game uploads.
+	class GSScratchCopiesNearATexture : public GSDeferredScratchCopy, public ::testing::WithParamInterface<u32>
+	{
+	protected:
+		/// Seventeen copies of 64x64. The last one retires the target.
+		void SendCopiesThatRetire(u32 bw)
+		{
+			for (u32 copy = 1; copy <= 17; copy++)
+				SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, bw, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+			EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, bw), nullptr) << "the target was not retired";
+		}
+	};
+
+	INSTANTIATE_TEST_SUITE_P(Formats, GSScratchCopiesNearATexture, ::testing::Values(PSMCT32, PSMT8));
+
+	// Copies with another buffer width change the target's. The rows of the old picture then belong to other pages, and a
+	// readback of them would write over what is there: with a narrower buffer pages of the target itself, with a wider one
+	// pages behind it.
+	TEST_P(GSScratchCopiesNearATexture, ANarrowerBufferKeepsATextureInsideTheTarget)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		UploadPage(3, GetParam());
+		SendCopiesThatRetire(1);
+		EXPECT_EQ(LostBytes(3), 0);
+	}
+
+	TEST_P(GSScratchCopiesNearATexture, AWiderBufferKeepsATextureBehindTheTarget)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		UploadPage(8, GetParam());
+		SendCopiesThatRetire(4);
+		EXPECT_EQ(LostBytes(8), 0);
+	}
+
+	// A draw that is no copy changed the width. Some rows of the target are then on the pages its width gives them and some are
+	// not, so it goes without a readback.
+	TEST_P(GSScratchCopiesNearATexture, ATargetWithRowsOfTwoWidthsIsNotReadBack)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		UploadPage(3, GetParam());
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6, true, 0);
+		m_counting->ResetCounts();
+		SendCopiesThatRetire(1);
+		EXPECT_EQ(m_counting->m_draws, 16u);
+		EXPECT_EQ(LostBytes(3), 0);
+	}
+
+	// The same when a copy of another width retires it, after two others.
+	TEST_P(GSScratchCopiesNearATexture, ATargetWithRowsOfTwoWidthsIsNotReadBackForAnotherWidth)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		UploadPage(3, GetParam());
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6, true, 0);
+		for (u32 copy = 1; copy <= 2; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 32, 32, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
+		EXPECT_EQ(LostBytes(3), 0);
+	}
+
+	// A draw over all unread rows with the new width leaves none of the old, so they are read back.
+	TEST_F(GSDeferredScratchCopy, APictureDrawnOverWithTheNewWidthIsReadBack)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 128, SRC_TEX_C_BP, 1, PSMT8, 6, 6, true, 0);
+		for (u32 copy = 1; copy <= 17; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
+		EXPECT_TRUE(WasReadBack(32, 100, 1));
+	}
+
+	// What was drawn since the width changed is read back.
+	TEST_F(GSDeferredScratchCopy, APictureDrawnWithTheNewWidthIsReadBack)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 128, SRC_TEX_C_BP, 1, PSMT8, 6, 6, true, 0);
+		for (u32 copy = 1; copy <= 17; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
+		EXPECT_TRUE(WasReadBack(32, 100, 1));
+	}
+
+	// The same for the copies themselves, when the last one is smaller than those before it.
+	TEST_F(GSDeferredScratchCopy, ALargerCopyWithTheNewWidthIsReadBack)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		for (u32 copy = 1; copy <= 16; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 32, 32, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
+		EXPECT_TRUE(WasReadBack(40, 40, 1));
+		EXPECT_FALSE(WasReadBack(32, 100, 1)) << "rows of the old picture were written";
 	}
 } // namespace

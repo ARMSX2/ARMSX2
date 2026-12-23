@@ -4292,6 +4292,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 							dst->SetTBP0(old_dst->m_TEX0.TBP0);
 							dst->m_valid = old_dst->m_valid;
 							dst->m_drawn_since_read = old_dst->m_drawn_since_read;
+							dst->m_drawn_width = old_dst->m_drawn_width;
 							dst->SetEndBlock(old_dst->EndBlock());
 							dst->m_valid_rgb = true;
 							old_dst->m_valid_rgb = false;
@@ -9841,10 +9842,15 @@ void GSTextureCache::Target::UpdateDrawn(const GSVector4i& rect, bool can_update
 	if (m_drawn_since_read.rempty())
 	{
 		m_drawn_since_read = rect.rintersect(m_valid);
+		m_drawn_width = m_TEX0.TBW;
 	}
-	else if (can_update_size)
+	else
 	{
-		m_drawn_since_read = m_drawn_since_read.runion(rect);
+		// A draw over all of the unread rows leaves none that has the old width.
+		if (m_drawn_width != m_TEX0.TBW)
+			m_drawn_width = (can_update_size && rect.rcontains(m_drawn_since_read)) ? m_TEX0.TBW : 0;
+		if (can_update_size)
+			m_drawn_since_read = m_drawn_since_read.runion(rect);
 	}
 }
 

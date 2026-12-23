@@ -415,6 +415,7 @@ public:
 		static constexpr u8 COPIES_TO_RETIRE = 2;
 		/// After so many, any copy does. They have to come in one frame (IncAge): a picture that has a corner updated once a
 		/// frame is no scratch slot. The target is read back when it goes, so the run is long enough to be worth that wait.
+		/// One with rows of several buffer widths (m_drawn_width) goes without a readback.
 		static constexpr u8 SMALL_COPIES_TO_RETIRE = 16;
 		u64 m_last_draw = 0;
 
@@ -433,6 +434,9 @@ public:
 		u32 m_end_of_valid = 0;
 		bool m_end_of_valid_known = false;
 		GSVector4i m_drawn_since_read{};
+		/// The buffer width m_drawn_since_read was drawn with, 0 when there were several. Rows drawn with another width than the
+		/// target has now belong to other pages than a readback writes them to.
+		u32 m_drawn_width = 0;
 		int readbacks_since_draw = 0;
 		/// The rectangle of the first read since the target was last drawn (GSTextureCache::StashRead).
 		GSVector4i m_first_read_rect = GSVector4i::zero();

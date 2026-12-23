@@ -4159,8 +4159,9 @@ bool GSRendererHW::TryDeferScratchCopy(bool no_rt, bool no_ds, bool& out_scratch
 			return false;
 		retire_target = true;
 		// What the copy leaves of the target may still be wanted. Not of one that was materialized by us: nothing but
-		// scratch copies has been drawn there.
-		read_target_back = !covers && !ot->m_from_deferred_scratch;
+		// scratch copies has been drawn there. Nor of one with rows that were drawn with another buffer width: a readback
+		// would put them on pages that are not theirs, over what the game has there.
+		read_target_back = !covers && !ot->m_from_deferred_scratch && ot->m_drawn_width == ot->m_TEX0.TBW;
 	}
 
 	// Materialize any existing deferred copy that partially overlaps [fbp, end_block) at a different base.
@@ -6457,6 +6458,10 @@ void GSRendererHW::Draw()
 				const bool frame_masked = ((m_cached_ctx.FRAME.FBMSK & frame_psm.fmsk) == frame_psm.fmsk) || (m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.ATST == ATST_NEVER && !(m_cached_ctx.TEST.AFAIL & AFAIL_FB_ONLY));
 				// Limit to 2x the vertical height of the resolution (for double buffering)
 				rt->UpdateValidity(update_rect, !frame_masked && (rt_update || (m_r.w <= (resolution.y * 2) && !m_texture_shuffle)));
+				// Once a scratch copy has changed the width, the rows of the old picture belong to other pages. They are not
+				// read back.
+				if (draw_was_scratch_candidate && rt->m_drawn_width != 0 && rt->m_drawn_width != rt->m_TEX0.TBW)
+					rt->m_drawn_since_read = GSVector4i::zero();
 				rt->UpdateDrawn(update_rect, !frame_masked && (rt_update || (m_r.w <= (resolution.y * 2) && !m_texture_shuffle)));
 
 				if (merge_targets && !g_texture_cache->CombineAlignedInsideTargets(rt, src))
