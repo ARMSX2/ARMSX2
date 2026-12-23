@@ -26,7 +26,9 @@
 #include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "Gif_Unit.h"
 #include "Host.h"
+#include "INISettingsInterface.h"
 #include "IPU/IPU.h"
+#include "ImGui/ImGuiManager.h"
 #include "Input/InputManager.h"
 #include "IopMem.h"
 #include "MTGS.h"
@@ -34,7 +36,9 @@
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
+#include "SIO/Memcard/MemoryCardFile.h"
 #include "SIO/Pad/Pad.h"
+#include "SIO/Sio.h"
 #include "SPU2/defs.h"
 #include "SPU2/regs.h"
 #include "SPU2/spu2.h"
@@ -51,6 +55,7 @@
 #include "common/Error.h"
 #include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
+#include "common/Path.h"
 
 #include <gtest/gtest.h>
 #include <zip.h>
@@ -63,6 +68,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 
@@ -1118,6 +1124,225 @@ TEST_F(VMSettings, AnotherTextureFolderDropsTheTexturesOfTheOldOne)
 			PassAndDeleteData();
 		},
 		::testing::ExitedWithCode(0), "");
+}
+
+// ---- the hotkey that swaps the memory cards ----
+
+namespace
+{
+	constexpr const char* kCardKeys[] = {"Slot1_Filename", "Slot2_Filename"};
+
+	// A card whose first byte is `id`, which no other card of the test has.
+	void CreateCard(const char* name, u8 id)
+	{
+		CHECK_IN_CHILD(FileMcd_CreateNewCard(name, MemoryCardType::File, MemoryCardFileType::PS2_8MB));
+		const std::string path = Path::Combine(EmuFolders::MemoryCards, name);
+		const auto file = FileSystem::OpenManagedCFile(path.c_str(), "r+b");
+		CHECK_IN_CHILD(file && std::fwrite(&id, 1, 1, file.get()) == 1);
+	}
+
+	// The game finds the cards `first` and `second` in the console's slots.
+	bool CardsInSlots(u8 first, u8 second)
+	{
+		for (u32 port = 0; port < 2; port++)
+		{
+			u8 id = 0;
+			if (!FileMcd_Read(port, 0, &id, 0, 1) || id != (port == 0 ? first : second))
+				return false;
+		}
+		return true;
+	}
+
+	bool StoresCards(const SettingsInterface& settings, const char* first, const char* second)
+	{
+		return settings.GetStringValue("MemoryCards", kCardKeys[0]) == first &&
+			   settings.GetStringValue("MemoryCards", kCardKeys[1]) == second;
+	}
+
+	// Presses the hotkey. The game sees both cards leave their slots.
+	void SwapCards()
+	{
+		FileMcd_CancelEject();
+		FileMcd_Swap();
+		for (u32 port = 0; port < 2; port++)
+			CHECK_IN_CHILD(mcds[port][0].autoEjectTicks > 0);
+	}
+
+	// A paused game with the cards 1 and 2 in the global settings.
+	void PauseGameWithCards()
+	{
+		PauseGameWithSettings();
+		CreateCard("one.ps2", 1);
+		CreateCard("two.ps2", 2);
+		CreateCard("game.ps2", 3);
+		Settings().SetStringValue("MemoryCards", kCardKeys[0], "one.ps2");
+		Settings().SetStringValue("MemoryCards", kCardKeys[1], "two.ps2");
+		VMManager::ApplySettings();
+		CHECK_IN_CHILD(CardsInSlots(1, 2));
+		StubHost::TakeBaseSettingCommits();
+	}
+
+	// The running game's settings, stored in its file.
+	void SetGameSettings(INISettingsInterface& game)
+	{
+		CHECK_IN_CHILD(game.Save());
+		{
+			auto lock = Host::GetSettingsLock();
+			Host::Internal::SetGameSettingsLayer(&game, lock);
+		}
+		VMManager::ApplySettings();
+	}
+} // namespace
+
+// A game with a card of its own has the swap in its own settings. The cards of every other game stay as they are.
+TEST_F(VMSettings, SwappingTheCardsOfAGameLeavesTheGlobalCardsAlone)
+{
+	for (const u32 own_slot : {0u, 1u})
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithCards();
+				INISettingsInterface game(EmuFolders::DataRoot + "/game.ini");
+				game.SetStringValue("MemoryCards", kCardKeys[own_slot], "game.ps2");
+				SetGameSettings(game);
+				const char* const first = own_slot == 0 ? "game.ps2" : "one.ps2";
+				const char* const second = own_slot == 0 ? "two.ps2" : "game.ps2";
+				const u8 first_id = own_slot == 0 ? 3 : 1;
+				const u8 second_id = own_slot == 0 ? 2 : 3;
+				CHECK_IN_CHILD(CardsInSlots(first_id, second_id));
+
+				const auto stored = [&game](const char* slot1, const char* slot2) {
+					INISettingsInterface file(game.GetFileName());
+					return file.Load() && StoresCards(file, slot1, slot2) && StoresCards(Settings(), "one.ps2", "two.ps2");
+				};
+				SwapCards();
+				CHECK_IN_CHILD(CardsInSlots(second_id, first_id));
+				CHECK_IN_CHILD(stored(second, first));
+				Settings().SetIntValue("EmuCore/GS", "OsdScale", 150);
+				VMManager::ApplySettings(); // another setting changes, and the cards stay
+				CHECK_IN_CHILD(CardsInSlots(second_id, first_id));
+
+				SwapCards();
+				CHECK_IN_CHILD(CardsInSlots(first_id, second_id));
+				CHECK_IN_CHILD(stored(first, second));
+				CHECK_IN_CHILD(StubHost::TakeBaseSettingCommits() == 0);
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "")
+			<< "the game's own card is in slot " << own_slot + 1;
+	}
+}
+
+// Auto-tune and the settings screens write the game's file while it runs, and the settings in use can be older than that.
+TEST_F(VMSettings, SwappingTheCardsOfAGameKeepsWhatWasStoredForItMeanwhile)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithCards();
+			INISettingsInterface game(EmuFolders::DataRoot + "/game.ini");
+			game.SetStringValue("MemoryCards", kCardKeys[0], "game.ps2");
+			game.SetStringValue("EmuCore", "DiscPath", "old.iso");
+			game.SetBoolValue("EmuCore", "EnableCheats", true);
+			SetGameSettings(game);
+			{
+				INISettingsInterface other(game.GetFileName());
+				CHECK_IN_CHILD(other.Load());
+				other.SetStringValue("AutoTune", "Rejected0", "Blending|0");
+				other.SetStringValue("EmuCore", "DiscPath", "new.iso");
+				other.DeleteValue("EmuCore", "EnableCheats");
+				CHECK_IN_CHILD(other.Save());
+			}
+			SwapCards();
+			CHECK_IN_CHILD(CardsInSlots(2, 3));
+			INISettingsInterface file(game.GetFileName());
+			CHECK_IN_CHILD(file.Load());
+			for (const INISettingsInterface* settings : {&file, &game})
+			{
+				CHECK_IN_CHILD(StoresCards(*settings, "two.ps2", "game.ps2"));
+				CHECK_IN_CHILD(settings->GetStringValue("AutoTune", "Rejected0") == "Blending|0");
+				CHECK_IN_CHILD(settings->GetStringValue("EmuCore", "DiscPath") == "new.iso");
+				CHECK_IN_CHILD(!settings->ContainsValue("EmuCore", "EnableCheats"));
+			}
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(VMSettings, CardsOfAGameWhoseSettingsCannotBeSavedAreNotSwapped)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithCards();
+			INISettingsInterface game(EmuFolders::DataRoot + "/game.ini");
+			game.SetStringValue("MemoryCards", kCardKeys[0], "game.ps2");
+			SetGameSettings(game);
+			// No file can take the place of a folder.
+			CHECK_IN_CHILD(FileSystem::DeleteFilePath(game.GetFileName().c_str()));
+			CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(game.GetFileName().c_str(), false));
+
+			static std::string s_messages;
+			ImGuiManager::SetOSDMessageHook([](std::string_view key, std::string_view, float) { s_messages.append(key).append(";"); });
+			FileMcd_CancelEject();
+			FileMcd_Swap();
+			CHECK_IN_CHILD(s_messages == "MemoryCardSwap_NotStored;");
+			CHECK_IN_CHILD(!FileMcd_IsAutoEjecting());
+			VMManager::ApplySettings(); // nor with the next change of a setting
+			CHECK_IN_CHILD(CardsInSlots(3, 2));
+			CHECK_IN_CHILD(StoresCards(Settings(), "one.ps2", "two.ps2"));
+			CHECK_IN_CHILD(StubHost::TakeBaseSettingCommits() == 0);
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(VMSettings, CardsOfAGameWhoseSettingsCannotBeReadAreNotSwapped)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithCards();
+			INISettingsInterface game(EmuFolders::DataRoot + "/game.ini");
+			game.SetStringValue("MemoryCards", kCardKeys[0], "game.ps2");
+			SetGameSettings(game);
+			CHECK_IN_CHILD(chmod(game.GetFileName().c_str(), 0) == 0);
+			if (FileSystem::ReadFileToString(game.GetFileName().c_str()).has_value())
+				PassAndDeleteData(); // this user may read every file
+
+			FileMcd_CancelEject();
+			FileMcd_Swap();
+			CHECK_IN_CHILD(CardsInSlots(3, 2));
+			CHECK_IN_CHILD(chmod(game.GetFileName().c_str(), 0600) == 0);
+			INISettingsInterface file(game.GetFileName());
+			CHECK_IN_CHILD(file.Load());
+			CHECK_IN_CHILD(file.GetStringValue("MemoryCards", kCardKeys[0]) == "game.ps2");
+			CHECK_IN_CHILD(!file.ContainsValue("MemoryCards", kCardKeys[1]));
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// Without one the swap is for every game, and a game's settings get no cards from it.
+TEST_F(VMSettings, SwappingTheGlobalCardsIsForEveryGame)
+{
+	for (const bool game_settings : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithCards();
+				INISettingsInterface game(EmuFolders::DataRoot + "/game.ini");
+				game.SetBoolValue("EmuCore", "EnableCheats", false);
+				if (game_settings)
+					SetGameSettings(game);
+				SwapCards();
+				CHECK_IN_CHILD(CardsInSlots(2, 1));
+				CHECK_IN_CHILD(StoresCards(Settings(), "two.ps2", "one.ps2"));
+				CHECK_IN_CHILD(StubHost::TakeBaseSettingCommits() == 1);
+				CHECK_IN_CHILD(!game.ContainsValue("MemoryCards", kCardKeys[0]));
+				CHECK_IN_CHILD(!game.ContainsValue("MemoryCards", kCardKeys[1]));
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "")
+			<< (game_settings ? "the game has settings" : "the game has no settings");
+	}
 }
 
 // ---- a VU1 program that runs ----

@@ -21,8 +21,16 @@
 #include <utility>
 #include <vector>
 
+static std::atomic_int s_base_setting_commits{0};
+
+int StubHost::TakeBaseSettingCommits()
+{
+	return s_base_setting_commits.exchange(0);
+}
+
 void Host::CommitBaseSettingChanges()
 {
+	s_base_setting_commits++;
 }
 
 void Host::LoadSettings(SettingsInterface& si, std::unique_lock<std::mutex>& lock)

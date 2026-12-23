@@ -25,6 +25,7 @@
 
 #include "Config.h"
 #include "Host.h"
+#include "INISettingsInterface.h"
 #include "IopThread/OwnerAsserts.h"
 #include "VMManager.h"
 #include "IconsPromptFont.h"
@@ -1034,29 +1035,50 @@ void FileMcd_Swap()
 	const std::string card1Filename = Host::GetStringSettingValue("MemoryCards", "Slot1_Filename");
 	const std::string card2Filename = Host::GetStringSettingValue("MemoryCards", "Slot2_Filename");
 
-	// Copy each McdOptions to local memory
-	Pcsx2Config::McdOptions firstSlot = EmuConfig.Mcd[0];
-	Pcsx2Config::McdOptions secondSlot = EmuConfig.Mcd[1];
-
-	if (!firstSlot.Enabled || !secondSlot.Enabled || card1Filename.empty() || card2Filename.empty())
+	if (!EmuConfig.Mcd[0].Enabled || !EmuConfig.Mcd[1].Enabled || card1Filename.empty() || card2Filename.empty())
 	{
 		Host::AddIconOSDMessage("MemoryCardSwap_EmptySlot", ICON_PF_MEMORY_CARD, TRANSLATE_SV("MemoryCard_EmptySlot", "Both slots must have a card selected to swap."));
 		return;
 	}
 
-	// Swap them
-	Host::SetBaseStringSettingValue("MemoryCards", "Slot1_Filename", card2Filename.c_str());
-	Host::SetBaseStringSettingValue("MemoryCards", "Slot2_Filename", card1Filename.c_str());
-	Host::CommitBaseSettingChanges();
-	VMManager::ApplySettings();
-	EmuConfig.Mcd[0] = secondSlot;
-	EmuConfig.Mcd[1] = firstSlot;
+	const auto store_swapped = [&](SettingsInterface& settings) {
+		settings.SetStringValue("MemoryCards", "Slot1_Filename", card2Filename.c_str());
+		settings.SetStringValue("MemoryCards", "Slot2_Filename", card1Filename.c_str());
+	};
 
-	// Reopen them
-	FileMcd_EmuClose();
-	FileMcd_SetType();
-	FileMcd_EmuOpen();
-	AutoEject::SetAll();
+	// A game with a card of its own has both names stored in its own settings, so that no other game gets that card.
+	bool per_game;
+	bool stored = true;
+	{
+		const auto lock = Host::GetSettingsLock();
+		// This layer is VMManager's copy of the game's settings file.
+		INISettingsInterface* const game = static_cast<INISettingsInterface*>(Host::Internal::GetGameSettingsLayer());
+		per_game = game && (game->ContainsValue("MemoryCards", "Slot1_Filename") ||
+							   game->ContainsValue("MemoryCards", "Slot2_Filename"));
+		if (per_game)
+		{
+			// Auto-tune and the settings screens write the file too, and the copy can be older. So the names go into what the
+			// file holds now, and the copy takes over the result. When the file cannot be read or saved, both stay as they are.
+			INISettingsInterface file(game->GetFileName());
+			stored = file.Reload();
+			store_swapped(file);
+			stored = stored && file.Save() && game->Reload();
+		}
+		else
+		{
+			store_swapped(*Host::Internal::GetBaseSettingsLayer());
+		}
+	}
+	if (!stored)
+	{
+		Host::AddIconOSDMessage("MemoryCardSwap_NotStored", ICON_PF_MEMORY_CARD, TRANSLATE_SV("MemoryCardSwap_NotStored", "The game's settings could not be saved. The memory cards were not swapped."), Host::OSD_WARNING_DURATION);
+		return;
+	}
+	if (!per_game)
+		Host::CommitBaseSettingChanges();
+
+	// Ejects both cards and opens them in their new slots.
+	VMManager::ApplySettings();
 	Host::AddIconOSDMessage("MemoryCardSwap", ICON_PF_MEMORY_CARD, fmt::format(TRANSLATE_FS("MemoryCardSwap", "Memory Cards have been swapped.\nSlot 1: {}\nSlot 2: {}"), EmuConfig.Mcd[0].Filename, EmuConfig.Mcd[1].Filename), Host::OSD_INFO_DURATION);
 }
 

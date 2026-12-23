@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // What the code under test handed the host: the tasks it posted with Host::RunOnCPUThread, the errors it
-// reported with Host::ReportErrorAsync and the shutdowns it asked for with Host::RequestVMShutdown. StubHost.cpp
-// keeps them for a test to look at. And what the host gives it: the base settings and the translations.
+// reported with Host::ReportErrorAsync, the shutdowns it asked for with Host::RequestVMShutdown and how often it had the
+// base settings saved with Host::CommitBaseSettingChanges. StubHost.cpp keeps them for a test to look at. And what the host gives it: the base settings and the translations.
 
 #pragma once
 
@@ -46,4 +46,7 @@ namespace StubHost
 
 	// How many times a shutdown was asked for since the last call.
 	int TakeShutdownRequests();
+
+	// How many times the base settings were saved since the last call.
+	int TakeBaseSettingCommits();
 } // namespace StubHost
