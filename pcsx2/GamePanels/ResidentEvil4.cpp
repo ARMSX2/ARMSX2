@@ -3,7 +3,7 @@
 
 // Resident Evil 4, the US disc.
 
-#include "GamePanels/Panel.h"
+#include "GamePanels/ModelPicture.h"
 
 #include <algorithm>
 #include <array>
@@ -423,11 +423,6 @@ namespace GamePanels
 			return to && to < data.size() - std::min(list, data.size()) ? list + to : 0;
 		}
 
-		struct Vertex
-		{
-			float x, y, z, u, v, light;
-		};
-
 		struct Triangle
 		{
 			Vertex corners[3];
@@ -493,63 +488,6 @@ namespace GamePanels
 			}
 			return !model.triangles.empty();
 		}
-
-		/// Calls `pixel(x, y, a, b, c)` for each pixel of a triangle, with how much each corner counts there. Returns how many
-		/// pixels it had to look at.
-		template <typename Pixel>
-		int Fill(const float (&x)[3], const float (&y)[3], int width, int height, const Pixel& pixel)
-		{
-			const float whole = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
-			if (!(std::abs(whole) > 1e-6f))
-				return 0;
-			const auto inside = [](float v, int size) { return static_cast<int>(std::clamp(v, 0.0f, static_cast<float>(size))); };
-			const int left = inside(std::floor(std::min({x[0], x[1], x[2]})), width);
-			const int right = inside(std::ceil(std::max({x[0], x[1], x[2]})), width);
-			const int top = inside(std::floor(std::min({y[0], y[1], y[2]})), height);
-			const int bottom = inside(std::ceil(std::max({y[0], y[1], y[2]})), height);
-			for (int py = top; py < bottom; py++)
-			{
-				for (int px = left; px < right; px++)
-				{
-					const float dx = px + 0.5f - x[0], dy = py + 0.5f - y[0];
-					const float b = (dx * (y[2] - y[0]) - (x[2] - x[0]) * dy) / whole;
-					const float c = ((x[1] - x[0]) * dy - dx * (y[1] - y[0])) / whole;
-					if (b >= 0 && c >= 0 && b + c <= 1)
-						pixel(px, py, 1 - b - c, b, c);
-				}
-			}
-			return (right - left) * (bottom - top);
-		}
-
-		using Color = std::array<float, 3>;
-
-		struct Colors
-		{
-			int width = 0, height = 0;
-			std::vector<Color> pixels;
-			std::vector<bool> solid;
-
-			/// The colour at a place that goes from 0 to 1, over which the picture repeats, mixed from the four around it. False
-			/// where the picture is clear.
-			bool At(float u, float v, Color& color) const
-			{
-				const auto wrap = [](int at, int size) { return (at % size + size) % size; };
-				const float x = (u - std::floor(u)) * width - 0.5f, y = (v - std::floor(v)) * height - 0.5f;
-				const int left = static_cast<int>(std::floor(x)), top = static_cast<int>(std::floor(y));
-				const float fx = x - left, fy = y - top;
-				if (!solid[wrap(top + (fy >= 0.5f), height) * width + wrap(left + (fx >= 0.5f), width)])
-					return false;
-				color = {};
-				for (int i = 0; i < 4; i++)
-				{
-					const Color& c = pixels[wrap(top + i / 2, height) * width + wrap(left + i % 2, width)];
-					const float part = (i % 2 ? fx : 1 - fx) * (i / 2 ? fy : 1 - fy);
-					for (int k = 0; k < 3; k++)
-						color[k] += c[k] * part;
-				}
-				return true;
-			}
-		};
 
 		/// Reads the textures of a model. False when they do not hold together.
 		bool ReadTextures(Bytes data, size_t at, std::vector<Colors>& textures)
@@ -642,57 +580,26 @@ namespace GamePanels
 		/// look at more pixels than are `left`, which goes down by those it did look at.
 		bool DrawItem(Bytes models, u32 item, Size size, int& left, std::vector<u32>& image)
 		{
-			constexpr int FINER = 2, SQUARE = CASE_SQUARE * FINER;
-			constexpr float UNIT = SQUARE / 100.0f; // a square of the case is 100 units of the models
+			constexpr float UNIT = CASE_SQUARE * ModelPicture::FINER / 100.0f; // a square of the case is 100 units of the models
 			Model model;
 			std::vector<Colors> textures;
 			const size_t shape = Entry(models, 0, 2 * ModelOf(item)), skin = Entry(models, 0, 2 * TexturesOf(item) + 1);
 			if (!shape || !skin || !ReadModel(models, shape, model) || !ReadTextures(models, skin, textures))
 				return false;
-			const int width = size.columns * SQUARE, height = size.rows * SQUARE;
-			std::vector<float> depth(width * height, -1e9f);
-			std::vector<Color> colors(width * height);
-			for (const Triangle& t : model.triangles)
+			const int width = size.columns * CASE_SQUARE, height = size.rows * CASE_SQUARE;
+			ModelPicture picture(width, height);
+			for (Triangle& t : model.triangles)
 			{
 				if (left < 0)
 					return false;
-				const Vertex(&p)[3] = t.corners;
-				const float x[3] = {p[0].x * UNIT + width / 2, p[1].x * UNIT + width / 2, p[2].x * UNIT + width / 2};
-				const float y[3] = {height / 2 - p[0].y * UNIT, height / 2 - p[1].y * UNIT, height / 2 - p[2].y * UNIT};
-				const Colors& texture = textures[t.texture < textures.size() ? t.texture : 0];
-				left -= Fill(x, y, width, height, [&](int px, int py, float a, float b, float c) {
-					const auto mix = [&](float Vertex::* value) { return p[0].*value * a + p[1].*value * b + p[2].*value * c; };
-					const float z = mix(&Vertex::z);
-					Color color;
-					if (z <= depth[py * width + px] || !texture.At(mix(&Vertex::u), mix(&Vertex::v), color))
-						return;
-					depth[py * width + px] = z;
-					const float light = std::min(0.55f + 0.6f * mix(&Vertex::light), 1.15f);
-					for (int k = 0; k < 3; k++)
-						colors[py * width + px][k] = std::min(color[k] * light, 255.0f);
-				});
-			}
-			image.assign(width / FINER * height / FINER, 0);
-			for (size_t i = 0; i < image.size(); i++)
-			{
-				const int px = static_cast<int>(i) % (width / FINER) * FINER, py = static_cast<int>(i) / (width / FINER) * FINER;
-				Color sum{};
-				int there = 0;
-				for (int k = 0; k < FINER * FINER; k++)
+				for (Vertex& v : t.corners)
 				{
-					const int at = (py + k / FINER) * width + px + k % FINER;
-					if (depth[at] <= -1e9f)
-						continue;
-					there++;
-					for (int c = 0; c < 3; c++)
-						sum[c] += colors[at][c];
+					v.x = v.x * UNIT + width * ModelPicture::FINER / 2;
+					v.y = height * ModelPicture::FINER / 2 - v.y * UNIT;
 				}
-				if (there)
-				{
-					image[i] = static_cast<u32>(255 * there / (FINER * FINER)) << 24 | static_cast<u32>(sum[0] / there) << 16 |
-					           static_cast<u32>(sum[1] / there) << 8 | static_cast<u32>(sum[2] / there);
-				}
+				left -= picture.Draw(t.corners, textures[t.texture < textures.size() ? t.texture : 0]);
 			}
+			image = picture.Pixels();
 			return true;
 		}
 

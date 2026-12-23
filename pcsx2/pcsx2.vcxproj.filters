@@ -2000,6 +2000,9 @@
     <ClInclude Include="GamePanels\GuestMemory.h">
       <Filter>System</Filter>
     </ClInclude>
+    <ClInclude Include="GamePanels\ModelPicture.h">
+      <Filter>System</Filter>
+    </ClInclude>
     <ClInclude Include="GamePanels\Panel.h">
       <Filter>System</Filter>
     </ClInclude>

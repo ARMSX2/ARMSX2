@@ -251,6 +251,7 @@ set(pcsx2Headers
 	GamePanels/GamePanels.h
 	GamePanels/GamePanelArt.h
 	GamePanels/GuestMemory.h
+	GamePanels/ModelPicture.h
 	GamePanels/Panel.h
 	Gif.h
 	Gif_Unit.h

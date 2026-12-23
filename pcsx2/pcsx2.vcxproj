@@ -1366,6 +1366,7 @@
     <ClInclude Include="GamePanels\GamePanels.h" />
     <ClInclude Include="GamePanels\GamePanelArt.h" />
     <ClInclude Include="GamePanels\GuestMemory.h" />
+    <ClInclude Include="GamePanels\ModelPicture.h" />
     <ClInclude Include="GamePanels\Panel.h" />
     <ClInclude Include="IopThread\IopPlacement.h" />
     <ClInclude Include="IopThread\IopThread.h" />
