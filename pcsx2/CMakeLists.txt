@@ -117,6 +117,7 @@ set(pcsx2Sources
 	GamePanels/RatchetClank3.cpp
 	GamePanels/RogueGalaxy.cpp
 	GamePanels/SpiderMan3.cpp
+	GamePanels/DragonQuest8.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

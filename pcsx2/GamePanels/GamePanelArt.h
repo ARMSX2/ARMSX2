@@ -98,6 +98,13 @@ namespace GamePanels
 	/// The squares of the picture "marks" have this size, and each has the icon of its own number on the game's radar.
 	inline constexpr int ICON_SIZE = 16;
 
+	/// A map of Dragon Quest VIII comes with numbers, which are pictures too: a row for each record, two pixels for each of
+	/// its numbers (32-bit floats), with half of its bits in the lower half of a pixel, the upper half first. "floors" says
+	/// how the player's place is found on the picture "floor0", "floor1" and so on, and "houses" where in a town it is
+	/// while he is in a building. DragonQuest8.cpp says what each number is.
+	inline constexpr int MAP_FLOOR_SIZE = 22;
+	inline constexpr int MAP_HOUSE_SIZE = 4;
+
 	/// The parts a game's pictures come in, one bit each: the disc's all together, and every texture in memory. A game
 	/// does not have all of its textures in memory at all times, so each part can be asked for again on its own.
 	using Parts = u32;

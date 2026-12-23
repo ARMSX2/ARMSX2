@@ -126,6 +126,19 @@ internal class Pictures(
     private val streets = map?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
     private val spacings = HashMap<Sheet, Spacing>()
     private val icons = HashMap<Int, Boolean>()
+    private val numbers = HashMap<String, FloatArray?>()
+
+    /**
+     * The numbers in a picture that stands for some: two pixels for each, with half of its bits in the lower half of a
+     * pixel, the upper half first. Null when the picture is not there.
+     */
+    fun numbers(name: String): FloatArray? = numbers.getOrPut(name) {
+        images[name]?.let { image ->
+            val pixels = IntArray(image.width * image.height)
+            image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+            FloatArray(pixels.size / 2) { Float.fromBits(pixels[2 * it] shl 16 or (pixels[2 * it + 1] and 0xffff)) }
+        }
+    }
 
     private fun spacing(sheet: Sheet, image: Bitmap): Spacing = spacings.getOrPut(sheet) {
         val pixels = IntArray(if (sheet.shaped) image.width * image.height else 0)

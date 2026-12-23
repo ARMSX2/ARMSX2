@@ -36,6 +36,11 @@ class GamePanelFrameTest {
         assertEquals(namesOf("enum class Mount"), Mount.entries.map { it.name })
         assertEquals("${Weapon.SIZE}", header.substringAfter("WEAPON_SIZE = ").substringBefore(';'))
         assertEquals("${Gun.SIZE}", header.substringAfter("GUN_SIZE = ").substringBefore(';'))
+        assertEquals(namesOf("enum class Ailment"), Ailment.entries.map { it.name })
+        assertEquals(listOf(Member.SIZE, FoeKind.SIZE), listOf(value("MEMBER_SIZE"), value("FOE_SIZE")))
+        assertEquals("4 * MEMBER_SIZE", header.substringAfter("FOES_AT = ").substringBefore(';'))
+        assertEquals(4 * Member.SIZE, FoeKind.AT)
+        assertEquals(FoeKind.PLACE_SIZE * 4, value("PLACE_NAME"))
         assertEquals(
             listOf("RANK" to RaceText.RANK, "LAP" to RaceText.LAP, "CLOCK" to RaceText.CLOCK, "LAST" to RaceText.LAST, "BEST" to RaceText.BEST)
                 .map { (name, bit) -> "SHOWS_$name = $bit" },
