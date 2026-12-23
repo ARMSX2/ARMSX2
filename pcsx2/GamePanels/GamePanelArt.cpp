@@ -61,11 +61,13 @@ namespace GamePanels
 
 		constexpr int PAGE_WIDTH = 64; // of 32-bit pixels
 
+		bool IsUpload(const Texture& t) { return t.layout == Layout::Upload || t.layout == Layout::Upload32; }
+
 		/// The indices from one row to the next. The transfer that carries an Upload texture is at least one block of GS
 		/// memory wide, which is 32 indices of 4 bits or 16 of 8.
 		int RowLength(const Texture& t)
 		{
-			return t.layout == Layout::Upload ? std::max(128 / t.depth, t.width) : std::max(t.stride, t.width);
+			return IsUpload(t) ? std::max(128 / t.depth, t.width) : std::max(t.stride, t.width);
 		}
 
 		size_t PixelBytes(const Texture& t)
@@ -112,18 +114,23 @@ namespace GamePanels
 		}
 
 		// The game sends an Upload texture as a picture of half the width and half the height with four indices to a
-		// pixel, and a Pages texture as a 32-bit picture. sent[] gives the place in the file of each such pixel of GS
-		// memory.
+		// pixel, and an Upload32 or a Pages texture as a 32-bit picture. sent[] gives the place in the file of each such
+		// pixel of GS memory.
 		const int width = RowLength(t);
 		const int sent_width = t.layout == Layout::Pages ? PAGE_WIDTH : width / 2;
-		const int sent_depth = t.layout == Layout::Pages ? 32 : t.depth * 4;
+		const int sent_depth = t.layout == Layout::Upload ? t.depth * 4 : 32;
 		const int group = sent_depth / t.depth; // indices to a pixel
 		std::vector<int> sent;
-		if (t.layout == Layout::Upload || t.layout == Layout::Pages)
+		if (IsUpload(t) || t.layout == Layout::Pages)
 		{
 			sent.resize(PixelBytes(t) * 8 / sent_depth);
 			for (int i = 0; i < static_cast<int>(sent.size()); i++)
-				sent[Position(i % sent_width, i / sent_width, sent_width, sent_depth)] = i;
+			{
+				const size_t at = Position(i % sent_width, i / sent_width, sent_width, sent_depth);
+				if (at >= sent.size())
+					return false;
+				sent[at] = i;
+			}
 		}
 
 		std::vector<u32> image(t.width * t.height);
@@ -252,7 +259,7 @@ namespace GamePanels
 				continue;
 			if (t.find)
 				matches = true;
-			else if (t.layout == Layout::Upload)
+			else if (IsUpload(t))
 				matches = Checksum(shot.palette, Checksum(shot.pixels)) == t.pixel_crc;
 			else if (t.layout == Layout::High)
 			{

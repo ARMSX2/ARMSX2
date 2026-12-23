@@ -27,6 +27,7 @@ namespace GamePanels
 		Pages, // main memory, arranged for a transfer to the GS as a 32-bit picture one page (64 pixels) wide
 		Local, // GS memory, in the GS's own order; the palette is there too
 		High, // GS memory, in the top byte of each 32-bit pixel; the palette is in main memory
+		Upload32, // like Upload, but as a 32-bit picture whatever the depth; a square, or whole pages (128 by 128 of 4 bits)
 	};
 
 	/// An address in the memory that is read. In main memory it can be relative to a pointer the game keeps at a fixed
@@ -57,7 +58,7 @@ namespace GamePanels
 		int depth; // bits per index: 4 or 8
 		Layout layout;
 		Place pixels, palette;
-		u32 pixel_crc = 0, palette_crc = 0; // for Upload, pixel_crc covers the indices and then the palette
+		u32 pixel_crc = 0, palette_crc = 0; // for an Upload, pixel_crc covers the indices and then the palette
 		int stride = 0; // the indices from one row to the next, when that is more than the width
 
 		/// For a picture that is not checked by a checksum: finds it through the game's own description of it and fills in its
@@ -74,7 +75,8 @@ namespace GamePanels
 	/// Fills dest with user data (2048 bytes a sector) from this sector on.
 	using SectorReader = std::function<bool(u32 sector, std::span<u8> dest)>;
 
-	/// Turns indices and palette into colours. False when either is too short, or when publish returns false.
+	/// Turns indices and palette into colours. False when either is too short, when the size does not go with the layout, or
+	/// when publish returns false.
 	bool Decode(const Texture& texture, std::span<const u8> pixels, std::span<const u8> palette, const Publish& publish,
 		int tile = -1);
 

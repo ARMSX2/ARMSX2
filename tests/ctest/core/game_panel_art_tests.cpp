@@ -73,6 +73,35 @@ TEST(GamePanelArt, DecodesWhatTheGameSendsAsAHalfSizePicture)
 	}
 }
 
+TEST(GamePanelArt, DecodesFourBitsSentAsA32BitPicture)
+{
+	const auto mem = std::make_unique<GSLocalMemory>();
+	for (const auto& [width, height] : {std::pair(64, 64), std::pair(128, 128), std::pair(256, 128), std::pair(512, 512)})
+	{
+		SCOPED_TRACE(testing::Message() << width << "x" << height);
+		for (int y = 0; y < height; y++)
+		{
+			for (int x = 0; x < width; x++)
+				mem->WritePixel4(x, y, IndexAt(x, y, 4), 0, width / 64);
+		}
+		std::vector<u8> pixels;
+		for (int i = 0; i < width * height / 8; i++)
+		{
+			const u32 value = mem->ReadPixel32(i % (width / 2), i / (width / 2), 0, std::max(1, width / 128));
+			const u8* p = reinterpret_cast<const u8*>(&value);
+			pixels.insert(pixels.end(), p, p + 4);
+		}
+		Collector out;
+		ASSERT_TRUE(Decode({"wide", width, height, 4, Layout::Upload32, 0, 0}, pixels, LinearPalette(4), out.Sink()));
+		ExpectMadeUpPicture(out.pictures[0], width, height, 4);
+	}
+
+	// Half a page is not half as many rows of a 32-bit picture.
+	Collector out;
+	EXPECT_FALSE(Decode({"half", 128, 64, 4, Layout::Upload32, 0, 0}, std::vector<u8>(128 * 64 / 2), LinearPalette(4), out.Sink()));
+	EXPECT_TRUE(out.pictures.empty());
+}
+
 TEST(GamePanelArt, DecodesWhatTheGameSendsAsAColumnOfPages)
 {
 	const auto mem = std::make_unique<GSLocalMemory>();
@@ -184,7 +213,7 @@ TEST(GamePanelArt, DecodesTheTopByteOfGsMemoryWithAPaletteFromMainMemory)
 
 TEST(GamePanelArt, ShortDataIsNotDecoded)
 {
-	for (const Layout layout : {Layout::Linear, Layout::Upload, Layout::Pages, Layout::Local, Layout::High})
+	for (const Layout layout : {Layout::Linear, Layout::Upload, Layout::Upload32, Layout::Pages, Layout::Local, Layout::High})
 	{
 		for (const int depth : {4, 8})
 		{
