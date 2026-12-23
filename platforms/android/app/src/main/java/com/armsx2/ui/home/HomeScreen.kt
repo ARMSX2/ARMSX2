@@ -449,18 +449,15 @@ fun HomeScreen(
             val gridSelected = if (com.armsx2.ui.common.PadInput.active.value && HomeInputController.zone.value == HomeZone.Grid) {
                 state.selectedIndex
             } else -1
-            // Camera-follow: while browsing with a controller (Grid zone), keep the
-            // selected cover on screen. Only scroll when it's actually off-screen so paging
-            // through a visible screenful doesn't jitter.
-            LaunchedEffect(state.selectedIndex, state.visibleGames.size, state.layout, HomeInputController.zone.value) {
-                if (HomeInputController.zone.value != HomeZone.Grid) return@LaunchedEffect
+            // Camera-follow: keep the game the pad is on in sight. The view moves only when the game is
+            // not wholly shown, so paging through a visible screenful doesn't jitter.
+            LaunchedEffect(gridSelected, state.visibleGames.size, state.layout) {
+                if (gridSelected < 0 || state.visibleGames.isEmpty()) return@LaunchedEffect
                 // Don't follow (and thus don't scroll away from the top) until the user
                 // has actually navigated — otherwise a cold open snaps the grid to the
                 // initially-selected cover and hides the toolbar/search/recents header.
                 if (!HomeInputController.userNavigated) return@LaunchedEffect
-                val sel = state.selectedIndex
-                if (sel < 0 || state.visibleGames.isEmpty()) return@LaunchedEffect
-                val target = library.itemOfGame(sel)
+                val target = library.itemOfGame(gridSelected)
                 if (!gridState.layoutInfo.shows(target)) gridState.animateScrollToItem(target)
             }
             // Entering a chrome zone (Toolbar / Search / Recents) scrolls the grid to the

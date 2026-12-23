@@ -62,5 +62,11 @@ internal class LibraryGrid(
         if (layout == LibraryLayout.Shelf) perShelf else gridColumns.coerceAtLeast(1)
 }
 
-/** Whether the item at [index] is one of those the grid last laid out. */
-internal fun LazyGridLayoutInfo.shows(index: Int): Boolean = visibleItemsInfo.any { it.index == index }
+/**
+ * Whether all of the item at [index] is in sight. The grid also lays out what is only in its padding, and at the bottom
+ * that is behind the pinned toolbar and search.
+ */
+internal fun LazyGridLayoutInfo.shows(index: Int): Boolean {
+    val item = visibleItemsInfo.find { it.index == index } ?: return false
+    return item.offset.y >= 0 && item.offset.y + item.size.height <= viewportEndOffset - afterContentPadding
+}

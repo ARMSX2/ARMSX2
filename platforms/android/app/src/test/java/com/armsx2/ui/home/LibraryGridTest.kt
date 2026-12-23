@@ -3,12 +3,19 @@
 
 package com.armsx2.ui.home
 
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.armsx2.ui.home.LibraryItem.CategoryFilter
 import com.armsx2.ui.home.LibraryItem.Divider
 import com.armsx2.ui.home.LibraryItem.Recents
 import com.armsx2.ui.home.LibraryItem.Search
 import com.armsx2.ui.home.LibraryItem.Toolbar
+import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What the library draws above its games, and where a game is in the grid below it. */
@@ -98,4 +105,77 @@ class LibraryGridTest {
         // Before the grid is first laid out.
         assertEquals(1, grid(LibraryLayout.Grid).gamesPerRow(0))
     }
+
+    /** Down through the library and back up, scrolling to the selected game only when the grid does not show it. */
+    @Test fun theSelectedGameIsNeverCutByTheScreenOrTheToolbar() {
+        // List and Grid view's rows; the toolbar at the top, at the bottom, and there with the search.
+        for (rowHeight in listOf(89, 189)) for (screen in listOf(411, 548)) for (bottom in listOf(16, 84, 148)) {
+            val rows = Rows(count = 13, rowHeight, screen, top = if (bottom == 16) 0 else 8, bottom)
+            for (row in (0..12) + (11 downTo 0)) {
+                if (!rows.layoutInfo().shows(row)) rows.scrollTo(row)
+                val edges = rows.onScreen(row)
+                assertTrue(
+                    "row $row of $rowHeight is at $edges, the screen ends at $screen and $bottom of it is covered",
+                    edges.first >= 0 && edges.last <= screen - bottom,
+                )
+            }
+        }
+    }
+
+    @Test fun aGameInSightDoesNotMoveTheView() {
+        val rows = Rows(count = 13, height = 89, screen = 548, top = 8, bottom = 84)
+        // Four rows fit above the toolbar and the fifth is partly behind it.
+        assertEquals(listOf(0, 1, 2, 3), (0..12).filter { rows.layoutInfo().shows(it) })
+        rows.scrollTo(6)
+        assertEquals(listOf(6, 7, 8, 9), (0..12).filter { rows.layoutInfo().shows(it) })
+        // The end of the list, where the last row stops at the toolbar.
+        rows.scrollTo(12)
+        assertEquals(listOf(9, 10, 11, 12), (0..12).filter { rows.layoutInfo().shows(it) })
+    }
+
+    @Test fun noGameShowsBeforeTheGridIsLaidOut() {
+        assertFalse(Rows(count = 0, height = 89, screen = 548, top = 8, bottom = 84).layoutInfo().shows(0))
+    }
+
+    /** Rows of one game each, laid out as LazyVerticalGrid does it, in a [screen] whose [top] and [bottom] are the
+     *  grid's padding. */
+    private class Rows(val count: Int, val height: Int, val screen: Int, val top: Int, val bottom: Int) {
+        private val gap = 12
+        private val room = screen - top - bottom
+        private var scrolled = 0
+
+        /** To the top of [row], or as far as the rows go. */
+        fun scrollTo(row: Int) {
+            scrolled = minOf(row * (height + gap), count * (height + gap) - gap - room).coerceAtLeast(0)
+        }
+
+        private fun offset(row: Int) = row * (height + gap) - scrolled
+
+        /** The upper and lower edge of [row]. */
+        fun onScreen(row: Int) = top + offset(row)..top + offset(row) + height
+
+        /** A row is laid out while it, or the gap below it, is in the grid or its padding. */
+        fun layoutInfo(): LazyGridLayoutInfo = stub(
+            "visibleItemsInfo" to (0 until count).filter { offset(it) + height + gap > -top && offset(it) < room + bottom }.map {
+                stub<LazyGridItemInfo>(
+                    "index" to it,
+                    "offset" to IntOffset(0, offset(it)).packedValue,
+                    "size" to IntSize(400, height).packedValue,
+                )
+            },
+            "viewportStartOffset" to -top,
+            "viewportEndOffset" to room + bottom,
+            "beforeContentPadding" to top,
+            "afterContentPadding" to bottom,
+        )
+    }
+}
+
+/** One of Compose's layout descriptions, which only Compose can implement, with these [properties]. */
+private inline fun <reified T> stub(vararg properties: Pair<String, Any>): T {
+    val values = properties.toMap()
+    return Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ ->
+        // The getter of an offset or a size has a suffix after its name and returns the packed value.
+        values.getValue(method.name.removePrefix("get").substringBefore('-').replaceFirstChar(Char::lowercase))
+    } as T
 }
