@@ -20,6 +20,7 @@ import com.armsx2.gamepanel.BarColours
 import com.armsx2.gamepanel.BarText
 import com.armsx2.gamepanel.GamePanel
 import com.armsx2.gamepanel.GamePanelPage
+import com.armsx2.gamepanel.GamePanelRules
 import com.armsx2.gamepanel.GamePanelSwitch
 import com.armsx2.gamepanel.GamePanelView
 import com.armsx2.gamepanel.PanelBar
@@ -487,9 +488,9 @@ object SecondScreen {
                 if (!ticking) return
                 GamePanel.poll()
                 showPage()
-                val playing = gaugesPage.visibility == View.VISIBLE && !GamePanel.paused
                 gaugesPage.refresh()
-                handler.postDelayed(this, if (playing) GAUGES_TICK_MS else TICK_MS)
+                val soon = GamePanelRules.readsSoon(GamePanel.switch(), GamePanel.paused)
+                handler.postDelayed(this, if (soon) GAUGES_TICK_MS else TICK_MS)
             }
         }
 

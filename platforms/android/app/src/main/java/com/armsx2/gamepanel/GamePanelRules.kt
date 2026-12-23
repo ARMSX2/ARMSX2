@@ -40,6 +40,13 @@ internal object GamePanelRules {
         else -> GamePanelSwitch.Waiting
     }
 
+    /**
+     * Whether the next reading is due soon and not only now and then: while the gauges show, and also while they are to come
+     * back, because until then the game shows what they draw.
+     */
+    fun readsSoon(switch: GamePanelSwitch, paused: Boolean): Boolean =
+        !paused && (switch == GamePanelSwitch.ToButtons || switch == GamePanelSwitch.Waiting)
+
     fun recent(at: Long, now: Long): Boolean = at != NEVER && now - at <= HOLD_MS
 
     /** Whether road speed is in miles in a country (ISO 3166 code): the first choice of unit. */

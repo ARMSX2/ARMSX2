@@ -52,6 +52,12 @@ class GamePanelRulesTest {
             assertEquals(GamePanelSwitch.Hidden, GamePanelRules.switch(chosen, now - 3001, now - 3001, now))
     }
 
+    @Test fun readingsComeFastWhileTheGaugesShowOrAreToComeBack() {
+        val soon = GamePanelSwitch.entries.filter { GamePanelRules.readsSoon(it, paused = false) }
+        assertEquals(listOf(GamePanelSwitch.ToButtons, GamePanelSwitch.Waiting), soon)
+        assertTrue(GamePanelSwitch.entries.none { GamePanelRules.readsSoon(it, paused = true) })
+    }
+
     // ---- When to ask for missing pictures ----
 
     private val disc = GamePanelNative.DISC_PART
