@@ -495,6 +495,14 @@ private:
 	/// The case IsDepthAlwaysPassing() cannot reach: the depth buffer still holds the value it was
 	/// cleared to in every pixel, so a GREATER or GEQUAL test against it is answerable.
 	bool AllDepthTestsPassOnClearedTarget(const GSTextureCache::Target* ds);
+	/// Whether every pixel of the draw's primitives has its alpha written: no destination alpha test, alpha test, depth
+	/// test or scan mask holds one back. The caller says whether the depth test lets every pixel pass.
+	bool NoTestHoldsAlphaBack(const DATEOptions& date_options, bool depth_test_passes) const;
+	/// Whether the draw's primitives cover the valid area of the target.
+	bool PrimitivesCoverTarget(const GSTextureCache::Target* rt) const;
+	/// Whether the draw writes the alpha of every pixel in the valid area of the target, so that nothing is left of the
+	/// alpha it held. A draw that does can change the form the target holds its alpha in.
+	bool ReplacesTargetAlpha(const GSTextureCache::Target* rt, const DATEOptions& date_options);
 	bool IsUsingCsInBlend();
 	bool IsUsingAsInBlend();
 

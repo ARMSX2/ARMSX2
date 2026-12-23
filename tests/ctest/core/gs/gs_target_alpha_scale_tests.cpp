@@ -241,4 +241,47 @@ namespace
 			EXPECT_EQ(m_device->m_ps.rta_source_correction, 0u) << "the texture's alpha is halved";
 		}
 	}
+
+	// A draw that writes every pixel's alpha writes it converted, and the target needs no conversion.
+	TEST_F(GSTargetAlphaScale, ADrawThatReplacesEveryAlphaMarksTheTarget)
+	{
+		for (const bool keep_colour : {false, true})
+		{
+			SCOPED_TRACE(keep_colour ? "alpha only" : "colour and alpha");
+			GSTextureCache::Target* const t = PlainTarget();
+			ASSERT_NE(t, nullptr);
+			Draw d;
+			d.keep_colour = keep_colour;
+			Send(d);
+			EXPECT_TRUE(t->m_rt_alpha_scale);
+			EXPECT_EQ(m_device->m_ps.rta_correction, 1u);
+			EXPECT_EQ(Device().m_conversions, 0u);
+		}
+	}
+
+	// A draw that leaves some of the old alpha in place does not mark the target as converted.
+	TEST_F(GSTargetAlphaScale, ADrawThatLeavesSomeAlphaDoesNotMarkTheTarget)
+	{
+		const std::pair<const char*, Draw> draws[] = {
+			{"every other row", {.scanmsk = 2}},
+			{"the other rows", {.scanmsk = 3}},
+			{"alpha only, every other row", {.keep_colour = true, .scanmsk = 2}},
+			{"alpha only, every other row, failed pixels write the frame", {.keep_colour = true, .scanmsk = 2, .afail = AFAIL_FB_ONLY}},
+			{"depth test", {.ztst = ZTST_GEQUAL}},
+			{"alpha masked", {.fbmsk = 0xFF000000}},
+			{"half of the target", {.height = 224}},
+			{"alpha test", {.alpha_test = true}},
+			{"alpha only, alpha test", {.keep_colour = true, .alpha_test = true}},
+			{"destination alpha test", {.date = true}},
+			{"alpha only, destination alpha test", {.keep_colour = true, .date = true}},
+		};
+		for (const auto& [name, d] : draws)
+		{
+			SCOPED_TRACE(name);
+			GSTextureCache::Target* const t = PlainTarget();
+			ASSERT_NE(t, nullptr);
+			Send(d);
+			ExpectMarkIsTrue(t);
+		}
+	}
 } // namespace

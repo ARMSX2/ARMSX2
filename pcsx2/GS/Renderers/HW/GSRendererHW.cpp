@@ -2771,6 +2771,25 @@ bool GSRendererHW::IsDepthAlwaysPassing()
 	       (m_cached_ctx.TEST.ZTST == ZTST_GEQUAL && m_vt.m_eq.z && std::min(m_vertex->buff[check_index].XYZ.Z, max_z) == max_z);
 }
 
+bool GSRendererHW::NoTestHoldsAlphaBack(const DATEOptions& date_options, bool depth_test_passes) const
+{
+	const GIFRegTEST& TEST = m_cached_ctx.TEST;
+	const bool failing_alpha_written = TEST.AFAIL == AFAIL_FB_ONLY ||
+		(TEST.AFAIL == AFAIL_RGB_ONLY && GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM].trbpp != 32);
+	return depth_test_passes && !date_options.enabled && (!TEST.ATE || TEST.ATST == ATST_ALWAYS || failing_alpha_written) &&
+		!(m_draw_env->SCANMSK.MSK & 2); // SCANMSK discards every other row in the shader.
+}
+
+bool GSRendererHW::PrimitivesCoverTarget(const GSTextureCache::Target* rt) const
+{
+	return m_primitive_covers_without_gaps == NoGapsType::FullCover && rt->m_valid.rintersect(m_r).eq(rt->m_valid);
+}
+
+bool GSRendererHW::ReplacesTargetAlpha(const GSTextureCache::Target* rt, const DATEOptions& date_options)
+{
+	return m_conf.colormask.wa && PrimitivesCoverTarget(rt) && NoTestHoldsAlphaBack(date_options, IsDepthAlwaysPassing());
+}
+
 bool GSRendererHW::AllDepthTestsPassOnClearedTarget(const GSTextureCache::Target* ds)
 {
 	if (!m_cached_ctx.TEST.ZTE || !ds || !ds->m_texture)
@@ -7737,17 +7756,12 @@ void GSRendererHW::CalculateAlphaRange(GSTextureCache::Target* rt, GSTextureCach
 			const int s_alpha_max = GetAlphaMinMax().max | fba_value;
 			const int s_alpha_min = GetAlphaMinMax().min | fba_value;
 
-			const bool afail_always_fb_alpha = m_cached_ctx.TEST.AFAIL == AFAIL_FB_ONLY || (m_cached_ctx.TEST.AFAIL == AFAIL_RGB_ONLY && GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM].trbpp != 32);
-			const bool always_passing_alpha = !m_cached_ctx.TEST.ATE || afail_always_fb_alpha || (m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.ATST == ATST_ALWAYS);
-			const bool depth_rejects_nothing = IsDepthAlwaysPassing() || AllDepthTestsPassOnClearedTarget(ds);
 			// The tiling test, or the union test beside it. The union answer is read here and
 			// nowhere else -- see GSState::m_primitive_union_covers_rect for why it is not the
 			// same fact as m_primitive_covers_without_gaps.
 			const bool covers_by_tiling = (m_primitive_covers_without_gaps == NoGapsType::FullCover);
 			const bool covers_by_union = !covers_by_tiling && m_primitive_union_covers_rect;
-			// SCANMSK discards every other row in the shader.
-			const bool every_pixel_written = !(date_options.enabled || !always_passing_alpha || !depth_rejects_nothing ||
-				(m_draw_env->SCANMSK.MSK & 2));
+			const bool every_pixel_written = NoTestHoldsAlphaBack(date_options, IsDepthAlwaysPassing() || AllDepthTestsPassOnClearedTarget(ds));
 			const bool full_cover = rt->m_valid.rintersect(m_r).eq(rt->m_valid) && (covers_by_tiling || covers_by_union) &&
 				every_pixel_written;
 			// A rectangle of its own needs proof that every pixel of it was written, whatever the
@@ -10006,17 +10020,8 @@ void GSRendererHW::EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEO
 		// Output is Cd, set rgb write to 0.
 		m_conf.colormask.wrgba &= 0x8;
 
-		// TODO: Find games that may benefit from adding full coverage on RTA Scale when we're overwriting the whole target,
-		// then the rest of then conditions can be added.
-		if (can_scale_rt_alpha && !new_rt_alpha_scale && m_conf.colormask.wa)
-		{
-			const bool afail_fb_only = m_cached_ctx.TEST.AFAIL == AFAIL_FB_ONLY;
-			const bool full_cover = rt->m_valid.rintersect(m_r).eq(rt->m_valid) && m_primitive_covers_without_gaps == NoGapsType::FullCover &&
-				!(date_options.enabled || !afail_fb_only || !IsDepthAlwaysPassing());
-
-			// Restrict this to only when we're overwriting the whole target.
-			new_rt_alpha_scale = full_cover;
-		}
+		if (can_scale_rt_alpha && !new_rt_alpha_scale)
+			new_rt_alpha_scale = ReplacesTargetAlpha(rt, date_options);
 
 		return;
 	}
@@ -12688,8 +12693,7 @@ bool GSRendererHW::FillStateKeys(GSDrawRows::RegKey& r, GSDrawRows::VarKey& k, c
 	        b(flat, 29) | b(m_sprite_edge_clamp, 30) | b(rt != nullptr, 33);
 	if (rt)
 	{
-		const bool full_cover = rt->m_valid.rintersect(m_r).eq(rt->m_valid) && m_primitive_covers_without_gaps == NoGapsType::FullCover;
-		f |= b(full_cover, 20) | b(rt->m_last_draw >= s_n, 22) | b(rt->m_last_draw == s_n, 23) | b(rt->m_rt_alpha_scale, 27) |
+		f |= b(PrimitivesCoverTarget(rt), 20) | b(rt->m_last_draw >= s_n, 22) | b(rt->m_last_draw == s_n, 23) | b(rt->m_rt_alpha_scale, 27) |
 		     b(rt->GetTexture()->GetFormat() == GSTexture::Format::Color, 28) | b(rt->m_32_bits_fmt, 32);
 	}
 
@@ -13251,16 +13255,8 @@ bool GSRendererHW::DeriveDrawState(GSTextureCache::Target* rt, GSTextureCache::T
 		m_blend_identity = rt && (m_conf.colormask.wrgba & 0x7) && PRIM->ABE && !m_context->ALPHA.IsBlack() &&
 		                   m_context->ALPHA.A == 0 && m_context->ALPHA.B == 1 && m_context->ALPHA.C == 0 && m_context->ALPHA.D == 1;
 
-		if (can_scale_rt_alpha && !new_scale_rt_alpha && m_conf.colormask.wa)
-		{
-			const bool afail_always_fb_alpha = m_cached_ctx.TEST.AFAIL == AFAIL_FB_ONLY || (m_cached_ctx.TEST.AFAIL == AFAIL_RGB_ONLY && GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM].trbpp != 32);
-			const bool always_passing_alpha = !m_cached_ctx.TEST.ATE || afail_always_fb_alpha || (m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.ATST == ATST_ALWAYS);
-			const bool full_cover = rt->m_valid.rintersect(m_r).eq(rt->m_valid) && m_primitive_covers_without_gaps == NoGapsType::FullCover &&
-				!(date_options.enabled || !always_passing_alpha || !IsDepthAlwaysPassing());
-
-			// Restrict this to only when we're overwriting the whole target.
-			new_scale_rt_alpha = full_cover || rt->m_last_draw >= s_n;
-		}
+		if (can_scale_rt_alpha && !new_scale_rt_alpha)
+			new_scale_rt_alpha = ReplacesTargetAlpha(rt, date_options) || (m_conf.colormask.wa && rt->m_last_draw >= s_n);
 	}
 
 	if (m_fast_stencil_shadow && rt)
