@@ -603,7 +603,7 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list)
 	return true;
 }
 
-bool GSDeviceVK::SelectDeviceFeatures()
+void GSDeviceVK::SelectDeviceFeatures()
 {
 	VkPhysicalDeviceFeatures available_features;
 	vkGetPhysicalDeviceFeatures(m_physical_device, &available_features);
@@ -621,12 +621,9 @@ bool GSDeviceVK::SelectDeviceFeatures()
 	// some drivers. SelectDeviceFeatures() runs before vkCreateDevice().
 	m_device_features.textureCompressionASTC_LDR = available_features.textureCompressionASTC_LDR;
 	m_device_features.geometryShader = available_features.geometryShader;
-	m_device_features.fragmentStoresAndAtomics = available_features.fragmentStoresAndAtomics;
 	m_device_features.pipelineStatisticsQuery = available_features.pipelineStatisticsQuery;
 	// Pipelines with logicOpEnable need the feature enabled at device creation (GSAlphaBitLogicOp.h).
 	m_device_features.logicOp = available_features.logicOp;
-
-	return true;
 }
 
 bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
@@ -774,10 +771,7 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 	device_info.enabledExtensionCount = static_cast<uint32_t>(enabled_extensions.size());
 	device_info.ppEnabledExtensionNames = enabled_extensions.data();
 
-	// Check for required features before creating.
-	if (!SelectDeviceFeatures())
-		return false;
-
+	SelectDeviceFeatures();
 	device_info.pEnabledFeatures = &m_device_features;
 
 	// provoking vertex
@@ -1048,8 +1042,7 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 	m_gpu_pipeline_statistics_supported = (m_device_features.pipelineStatisticsQuery != 0);
 	DevCon.WriteLn("GPU pipeline statistics is %s", m_gpu_pipeline_statistics_supported ? "supported" : "not supported");
 
-	if (!ProcessDeviceExtensions())
-		return false;
+	ProcessDeviceExtensions();
 
 #if defined(__ANDROID__)
 	// Mali-G615's timestamp queries never resolve. Costs the GPU-time stat only.
@@ -1081,7 +1074,7 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 	return true;
 }
 
-bool GSDeviceVK::ProcessDeviceExtensions()
+void GSDeviceVK::ProcessDeviceExtensions()
 {
 	VkPhysicalDeviceProperties2 properties2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
 
@@ -1213,8 +1206,6 @@ bool GSDeviceVK::ProcessDeviceExtensions()
 		m_optional_extensions.vk_ext_attachment_feedback_loop_layout ? "supported" : "NOT supported");
 	Console.WriteLn("VK_EXT_fragment_shader_interlock is %s",
 		m_optional_extensions.vk_ext_fragment_shader_interlock ? "supported" : "NOT supported");
-
-	return true;
 }
 
 void GSDeviceVK::ResolveDeviceIdentity(u32 max_push_descriptors)
@@ -3755,7 +3746,7 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 			if (bb)
 			{
 				VkCommandBuffer cmdbuffer = GetCurrentCommandBuffer();
-				if (!frame_skip && m_current)
+				if (m_current)
 					static_cast<GSTextureVK*>(m_current)->TransitionToLayout(GSTextureVK::Layout::ShaderReadOnly);
 				bb->TransitionToLayout(cmdbuffer, GSTextureVK::Layout::ColorAttachment);
 
@@ -3871,7 +3862,7 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 
 	// Present render pass gets started out here, so we can't transition source textures in DoStretchRect
 	// Make sure they're ready now
-	if (!frame_skip && m_current)
+	if (m_current)
 		static_cast<GSTextureVK*>(m_current)->TransitionToLayout(GSTextureVK::Layout::ShaderReadOnly);
 
 	const VkFramebuffer fb = swap_chain_texture->GetFramebuffer(false);
@@ -3948,7 +3939,6 @@ void GSDeviceVK::EndPresent()
 
 		SubmitCommandBuffer(static_cast<VKSwapChain*>(nullptr));
 		MoveToNextCommandBuffer();
-		InvalidateCachedState();
 
 		if (!VKLibretro::Active)
 		{
@@ -4030,8 +4020,6 @@ void GSDeviceVK::EndPresent()
 
 	SubmitCommandBuffer(m_swap_chain.get());
 	MoveToNextCommandBuffer();
-
-	InvalidateCachedState();
 }
 
 bool GSDeviceVK::IsPresenting() const
