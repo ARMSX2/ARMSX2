@@ -949,9 +949,6 @@ protected:
 	bool PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, const GSVector2i& valid_size, bool is_frame,
 		bool preload, bool preserve_target, const GSVector4i draw_rect, Target* dst, GSTextureCache::Source* src, Preload& pending);
 
-	// Returns scaled texture size.
-	static GSVector2i ScaleRenderTargetSize(const GSVector2i& sz, float scale);
-
 	/// Expands a target when the block pointer for a display framebuffer is within another target, but the read offset
 	/// plus the height is larger than the current size of the target.
 	void ScaleTargetForDisplay(Target* t, const GIFRegTEX0& dispfb, int real_w, int real_h);
@@ -994,6 +991,9 @@ public:
 	/// through it rather than open-coding a multiply that truncates. Also the device size of a
 	/// texture whose native size is `native`, since that is a span starting at 0.
 	static int ScaleNativeToDevice(int native, float scale);
+
+	/// The device size of a target with this unscaled size.
+	static GSVector2i ScaleRenderTargetSize(const GSVector2i& sz, float scale);
 
 	/// A target's unscaled size rounded up so that its device size is exactly scale times it
 	/// (GSTargetSizePolicy.h). Unchanged at 1x and above.

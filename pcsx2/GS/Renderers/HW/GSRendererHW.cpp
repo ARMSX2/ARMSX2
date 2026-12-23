@@ -5965,8 +5965,10 @@ void GSRendererHW::Draw()
 			if (ds && ds->m_scale != target_scale)
 			{
 				const GSVector2i unscaled_size = GSTextureCache::AlignTargetSize(ds->m_unscaled_size, target_scale);
+				const GSVector2i scaled_size = GSTextureCache::ScaleRenderTargetSize(unscaled_size, target_scale);
+				const GSVector2i old_contents = GSTextureCache::ScaleRenderTargetSize(ds->m_unscaled_size, target_scale);
 				ds->m_scale = 1;
-				ds->ResizeTexture(unscaled_size.x * target_scale, unscaled_size.y * target_scale, true, true, GSVector4i::loadh(ds->m_unscaled_size * target_scale));
+				ds->ResizeTexture(scaled_size.x, scaled_size.y, true, true, GSVector4i::loadh(old_contents));
 				// Slightly abusing the texture resize.
 				ds->m_scale = target_scale;
 				ds->m_unscaled_size = unscaled_size;
