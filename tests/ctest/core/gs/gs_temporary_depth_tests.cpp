@@ -23,6 +23,12 @@ namespace
 	constexpr u32 kCleared = 0; // the farthest depth
 	constexpr u32 kDrawn = 0xffffffff;
 
+	/// The pixels a sprite covers at a scale: those whose centre lies inside it.
+	GSVector4i Covered(const GSVector4& sprite, float scale)
+	{
+		return GSVector4i((sprite * GSVector4(scale) - GSVector4(0.5f)).ceil());
+	}
+
 	/// Keeps the copies between two textures, in the pixels of each. A depth texture has pixels: the copies move them, and a
 	/// sprite that writes depth leaves kDrawn.
 	class CopyDevice final : public CaptureDevice
@@ -57,7 +63,7 @@ namespace
 				GSVector4i sprite(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
 				for (u32 i = 0; i < config.nverts; i++)
 					sprite = sprite.runion(GSVector4i(config.verts[i].XYZ.X, config.verts[i].XYZ.Y).xyxy());
-				const GSVector4i area = GSVector4i(GSVector4(sprite) * GSVector4(GSConfig.UpscaleMultiplier / 16.0f))
+				const GSVector4i area = Covered(GSVector4(sprite) / GSVector4(16.0f), GSConfig.UpscaleMultiplier)
 											.rintersect(config.scissor)
 											.rintersect(config.ds->GetRect());
 				std::vector<u32>& pixels = Pixels(config.ds);
@@ -219,7 +225,7 @@ namespace
 			ASSERT_GE(tex->GetWidth(), m_numbered.x);
 			ASSERT_GE(tex->GetHeight(), m_numbered.y);
 			const std::vector<u32>& pixels = Device().Pixels(tex);
-			const GSVector4i area(GSVector4(drawn) * GSVector4(Scale()));
+			const GSVector4i area = Covered(GSVector4(drawn), Scale());
 			u32 wrong = 0;
 			GSVector4i where(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
 			for (int y = 0; y < m_numbered.y; y++)
@@ -362,7 +368,7 @@ namespace
 			return GSVector4i(kDepthAt.x, kDepthAt.y, kDepthAt.x + d.width, kDepthAt.y + d.height);
 		}
 	};
-	INSTANTIATE_TEST_SUITE_P(Scales, GSTemporaryDepthKeepsTheRest, ::testing::Values(1.0f, 1.25f, 1.5f, 1.75f, 2.0f));
+	INSTANTIATE_TEST_SUITE_P(Scales, GSTemporaryDepthKeepsTheRest, ::testing::Values(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f));
 
 	TEST_P(GSTemporaryDepthKeepsTheRest, OneDraw)
 	{
@@ -370,6 +376,18 @@ namespace
 		Queue(m_draw);
 		Queue({});
 		ExpectOnlyDrawn(DrawnBy(m_draw));
+	}
+
+	// At a fractional scale its right and bottom edges lie inside a pixel.
+	TEST_P(GSTemporaryDepthKeepsTheRest, OneDrawThatEndsInsideAPixel)
+	{
+		NumberTheDepths();
+		Draw d = m_draw;
+		d.width = 63;
+		d.height = 31;
+		Queue(d);
+		Queue({});
+		ExpectOnlyDrawn(DrawnBy(d));
 	}
 
 	TEST_P(GSTemporaryDepthKeepsTheRest, TwoDraws)

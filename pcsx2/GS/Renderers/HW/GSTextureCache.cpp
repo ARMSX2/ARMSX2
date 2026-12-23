@@ -10337,9 +10337,9 @@ GSTexture* GSTextureCache::GetTemporaryZ()
 }
 
 
-void GSTextureCache::CopyBackTemporaryZ(Target* ds, const TempZLayout& layout)
+void GSTextureCache::CopyBackTemporaryZ(Target* ds, const TempZLayout& layout, const GSVector4i& rect)
 {
-	const GSVector4i area = m_temporary_z_info.area.rintersect(ds->GetUnscaledRect());
+	const GSVector4i area = m_temporary_z_info.area.rintersect(ds->GetUnscaledRect()).rintersect(rect);
 	if (area.rempty())
 		return;
 

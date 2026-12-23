@@ -5889,7 +5889,7 @@ void GSRendererHW::Draw()
 					{
 						if (m_temp_z_full_copy && z_address_info.ZBP == ds->m_TEX0.TBP0)
 						{
-							g_texture_cache->CopyBackTemporaryZ(ds, z_address_info.layout);
+							g_texture_cache->CopyBackTemporaryZ(ds, z_address_info.layout, ds->GetUnscaledRect());
 						}
 
 						g_texture_cache->InvalidateTemporaryZ();
@@ -7050,22 +7050,11 @@ __ri void GSRendererHW::ApplyDrawEffect(GSTextureCache::Target* rt, GSTextureCac
 			}
 			else
 			{
-				if (!m_temp_z_full_copy && was_written)
-				{
-					GSVector4i dRect = GSVector4i(ds_real_rect.x * ds->m_scale, ds_real_rect.y * ds->m_scale, (ds_real_rect.z + (1.0f / ds->m_scale)) * ds->m_scale, (ds_real_rect.w + (1.0f / ds->m_scale)) * ds->m_scale);
-					GSVector4 sRect = GSVector4(
-						(real_rect.x * ds->m_scale) / static_cast<float>(g_texture_cache->GetTemporaryZ()->GetWidth()),
-						static_cast<float>(real_rect.y * ds->m_scale) / static_cast<float>(g_texture_cache->GetTemporaryZ()->GetHeight()),
-						((real_rect.z + (1.0f / ds->m_scale)) * ds->m_scale) / static_cast<float>(g_texture_cache->GetTemporaryZ()->GetWidth()),
-						static_cast<float>((real_rect.w + (1.0f / ds->m_scale)) * ds->m_scale) / static_cast<float>(g_texture_cache->GetTemporaryZ()->GetHeight()));
-
-					GL_CACHE("HW: RT in RT Z copy back draw %lld z_vert_offset %d rt_vert_offset %d z_horz_offset %d rt_horz_offset %d", s_n, m_temp_z_layout.z_pos.y, m_temp_z_layout.rt_pos.y, m_temp_z_layout.z_pos.x, m_temp_z_layout.rt_pos.x);
-					g_gs_device->StretchRectAuto(g_texture_cache->GetTemporaryZ(), sRect, ds->m_texture, GSVector4(dRect), Nearest);
-				}
-				else if (m_temp_z_full_copy)
-				{
-					g_texture_cache->CopyBackTemporaryZ(ds, m_temp_z_layout);
-				}
+				// What several draws left in the buffer goes back together. A single draw's depth is all that has changed in it.
+				if (m_temp_z_full_copy)
+					g_texture_cache->CopyBackTemporaryZ(ds, m_temp_z_layout, ds->GetUnscaledRect());
+				else if (was_written)
+					g_texture_cache->CopyBackTemporaryZ(ds, m_temp_z_layout, ds_real_rect + GSVector4i(0, 0, 1, 1));
 
 				m_temp_z_full_copy = false;
 			}

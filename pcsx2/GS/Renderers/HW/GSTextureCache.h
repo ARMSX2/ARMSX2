@@ -1375,8 +1375,8 @@ public:
 	void SetTemporaryZInfo(TempZAddress address_info);
 	/// Invalidates a temporary Z, a partial copy only created from the current DS for the current draw when Z is not offset but RT is.
 	void InvalidateTemporaryZ();
-	/// Copies the temporary depth buffer into the depth target, over the area it stands in for.
-	void CopyBackTemporaryZ(Target* ds, const TempZLayout& layout);
+	/// Copies `rect` of the depth target back from the temporary depth buffer, as far as the buffer stands in for it.
+	void CopyBackTemporaryZ(Target* ds, const TempZLayout& layout, const GSVector4i& rect);
 
 	/// Injects a texture into the hash cache, by using GSTexture::Swap(), transitively applying to all sources. Ownership of tex is transferred.
 	/// generated says it is an upscale made by the texture upscaler rather than a pack texture.
