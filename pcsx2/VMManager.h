@@ -351,6 +351,10 @@ namespace VMManager
 	/// Returns the path for the game settings ini file for the specified CRC.
 	std::string GetGameSettingsPath(const std::string_view game_serial, u32 game_crc);
 
+	/// Returns the file a game's settings are read from and belong in: the path above, or the older <CRC>.ini when only
+	/// that one exists. A new file under the serial would hide what the older one holds.
+	std::string FindGameSettingsPath(const std::string_view game_serial, u32 game_crc);
+
 	/// Returns the ISO override for an ELF via gamesettings.
 	std::string GetDiscOverrideFromGameSettings(const std::string& elf_path);
 

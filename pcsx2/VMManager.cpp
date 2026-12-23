@@ -1658,6 +1658,19 @@ std::string VMManager::GetGameSettingsPath(const std::string_view game_serial, u
 	           Path::Combine(EmuFolders::GameSettings, fmt::format("{}_{:08X}.ini", sanitized_serial, game_crc));
 }
 
+std::string VMManager::FindGameSettingsPath(const std::string_view game_serial, u32 game_crc)
+{
+	std::string path(GetGameSettingsPath(game_serial, game_crc));
+	// Every arcade game has CRC 0, so 00000000.ini is not the file of any one game.
+	if (game_crc != 0 && !FileSystem::FileExists(path.c_str()))
+	{
+		std::string legacy(GetGameSettingsPath({}, game_crc));
+		if (FileSystem::FileExists(legacy.c_str()))
+			return legacy;
+	}
+	return path;
+}
+
 std::string VMManager::GetDiscOverrideFromGameSettings(const std::string& elf_path)
 {
 	std::string iso_path;
@@ -1828,17 +1841,11 @@ bool VMManager::UpdateGameSettingsLayer()
 	if (s_disc_crc != 0 || (Arcade::IsActive() && !s_disc_serial.empty()))
 	{
 		const std::string serial = GetSerialForGameSettings();
-		std::string filename(GetGameSettingsPath(serial, s_disc_crc));
 #if defined(__ANDROID__)
 		if (g_android_before_game_settings_load)
-			g_android_before_game_settings_load(serial, filename);
+			g_android_before_game_settings_load(serial, GetGameSettingsPath(serial, s_disc_crc));
 #endif
-		if (!FileSystem::FileExists(filename.c_str()) && !Arcade::IsActive())
-		{
-			// try the legacy format (crc.ini)
-			filename = GetGameSettingsPath({}, s_disc_crc);
-		}
-
+		std::string filename(FindGameSettingsPath(serial, s_disc_crc));
 		if (FileSystem::FileExists(filename.c_str()))
 		{
 			Console.WriteLn("Loading game settings from '%s'...", filename.c_str());

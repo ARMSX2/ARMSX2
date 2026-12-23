@@ -419,18 +419,6 @@ namespace
 		return path;
 	}
 
-	std::string FilePathFor(const std::string& serial, u32 crc)
-	{
-		std::string path = VMManager::GetGameSettingsPath(serial, crc);
-		if (!FileSystem::FileExists(path.c_str()))
-		{
-			std::string legacy = VMManager::GetGameSettingsPath({}, crc);
-			if (crc != 0 && FileSystem::FileExists(legacy.c_str()))
-				path = std::move(legacy);
-		}
-		return path;
-	}
-
 	class VmEnv final : public AutoTuneEnv
 	{
 	public:
@@ -904,7 +892,7 @@ bool AutoTune::EditRunningGameFile(const std::function<void(SettingsInterface&)>
 AutoTune::ResetResult AutoTune::ResetForGame(const std::string& serial, u32 crc)
 {
 	ResetResult result;
-	const std::string path = FilePathFor(serial, crc);
+	const std::string path = VMManager::FindGameSettingsPath(serial, crc);
 
 	{
 		std::lock_guard lock(s_file_mutex);
@@ -939,7 +927,7 @@ std::vector<std::string> AutoTune::DescribeForGame(const std::string& serial, u3
 {
 	std::vector<std::string> lines;
 	{
-		const std::string path = FilePathFor(serial, crc);
+		const std::string path = VMManager::FindGameSettingsPath(serial, crc);
 		std::lock_guard lock(s_file_mutex);
 		INISettingsInterface ini(path);
 		if (FileSystem::FileExists(path.c_str()) && ini.Load())

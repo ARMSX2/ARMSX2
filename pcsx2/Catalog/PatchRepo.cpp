@@ -186,20 +186,6 @@ namespace Catalog
 			return (kind == PatchKind::Cheat) ? Patch::CHEATS_CONFIG_SECTION : Patch::PATCHES_CONFIG_SECTION;
 		}
 
-		/// The per-game settings file the running game would read: the serial-named one, or the
-		/// older <CRC>.ini when only that exists (VMManager::UpdateGameSettingsLayer does the same).
-		std::string ResolveGameSettingsPath(const std::string& serial, u32 crc)
-		{
-			std::string path = VMManager::GetGameSettingsPath(serial, crc);
-			if (!serial.empty() && !FileSystem::FileExists(path.c_str()))
-			{
-				std::string legacy = VMManager::GetGameSettingsPath(std::string_view(), crc);
-				if (FileSystem::FileExists(legacy.c_str()))
-					return legacy;
-			}
-			return path;
-		}
-
 		bool SectionIsPresent(PatchKind kind, const std::string& name, const std::vector<PnachSection>& sections)
 		{
 			if (kind == PatchKind::Cheat)
@@ -809,7 +795,7 @@ namespace Catalog
 
 		// Read the settings file before writing anything, so a file we cannot make sense of stops
 		// the install instead of being half applied.
-		result.settings_file = ResolveGameSettingsPath(serial, request.crc);
+		result.settings_file = VMManager::FindGameSettingsPath(serial, request.crc);
 		INISettingsInterface settings(result.settings_file);
 		if (FileSystem::FileExists(result.settings_file.c_str()) && !settings.Load())
 			return fail(fmt::format("Could not read the game settings file {}.", result.settings_file));
