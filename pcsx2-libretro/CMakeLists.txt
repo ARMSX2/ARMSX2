@@ -39,6 +39,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		"-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T")
 	set_target_properties(pcsx2-libretro PROPERTIES
 		LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
+	# A shared library may link with functions missing, and then fails when the
+	# frontend loads or runs it. Make that a link error, as it is for the apps.
+	target_link_options(pcsx2-libretro PRIVATE "-Wl,-z,defs")
 endif()
 
 # The libretro buildbot's ci-templates build the target named
