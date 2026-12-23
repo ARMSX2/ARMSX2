@@ -165,6 +165,34 @@ object InGameOverlay {
         }
     }
 
+    /** Shows what is stored for [serial] (null: the global settings) again, if the screens show those settings. */
+    internal fun showStored(serial: String?) {
+        if (serial == currentSerial.value && scopeOf(serial) == settingsScope.value)
+            settingsState.value = ConfigStore.resolveForDisplay(serial)
+    }
+
+    /** Puts a change made in the store itself into effect: on the screens that show [serial]'s settings (null: the
+     *  global ones), in the game's file and in the core of a running game. [saveSettings] would not do, since it
+     *  stores a value just given back to the global settings as the game's own again. */
+    internal fun applyStored(serial: String?, pacingOnly: Boolean = false) {
+        showStored(serial)
+        val running = MainActivityRuntime.nativeReady.value && MainActivityRuntime.eState.value != EmuState.STOPPED
+        val stored = ConfigStore.resolveForGame(serial)
+        runCatching {
+            when {
+                serial != null && running && serial == runningGameKey() -> stored.applyToRunningGame(serial, pacingOnly)
+                // Rewrites the game's file if it has one. Otherwise the next boot writes it.
+                serial != null -> stored.writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
+                running -> {
+                    // The running game's file holds what differs from the global settings, so it changes with them.
+                    val game = runningGameKey()
+                    if (game != null) ConfigStore.resolveForGame(game).applyToRunningGame(game, base = stored)
+                    else stored.applyTo()
+                }
+            }
+        }
+    }
+
     /** The key the running game's settings are stored under, or null when only the global ones apply:
      *  with no game, and in the BIOS. */
     internal fun runningGameKey(): String? =

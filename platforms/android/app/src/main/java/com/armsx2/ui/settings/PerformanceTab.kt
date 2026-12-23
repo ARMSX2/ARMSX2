@@ -292,7 +292,7 @@ internal fun SpeedGameRows(state: MutableState<Settings>, quick: Boolean = false
             ) { apply(s.copy(cpu = s.cpu.copy(iopThreadChoice = it))) }
             ToggleRow(str("perf.hack.vuAot"), s.cpu.vuAot, description = str("perf.hack.vuAot.desc"), field = "vuAot") { apply(s.copy(cpu = s.cpu.copy(vuAot = it))) }
     }
-    AutoTuneSection(state)
+    AutoTuneSection()
 }
 
 @Composable
@@ -315,17 +315,9 @@ private fun DynamicPacingRow(state: MutableState<Settings>) {
         // An explicit override changes ownership even when its value matches the database.
         if (choice != 0 && state.value.emuCore.autoTune) stored.put("autoTune", false)
         ConfigStore.saveOverrides(serial, stored)
-        val resolved = ConfigStore.resolveForGame(serial)
-        if (MainActivityRuntime.nativeReady.value) {
-            if (MainActivityRuntime.eState.value == EmuState.STOPPED) {
-                resolved.writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
-            } else {
-                resolved.applyToRunningGame(serial, pacingOnly = resolved.emuCore.autoTune == state.value.emuCore.autoTune)
-            }
-        }
+        val autoTuneKept = ConfigStore.resolveForGame(serial).emuCore.autoTune == state.value.emuCore.autoTune
+        InGameOverlay.applyStored(serial, pacingOnly = autoTuneKept)
         selected = choice
-        state.value = ConfigStore.resolveForDisplay(serial)
-        InGameOverlay.settingsState.value = state.value
     }
 }
 

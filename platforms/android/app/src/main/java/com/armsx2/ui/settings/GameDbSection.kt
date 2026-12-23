@@ -6,14 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.armsx2.EmuState
 import com.armsx2.config.ConfigStore
 import com.armsx2.config.GameDbFields
 import com.armsx2.config.GameDbOverrides
 import com.armsx2.config.Settings
 import com.armsx2.config.SettingsScope
 import com.armsx2.i18n.str
-import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.ps2.LocalPs2Collector
 import com.armsx2.ui.ps2.Ps2Collected
@@ -107,7 +105,7 @@ internal fun GameDbSection(state: MutableState<Settings>, editable: Boolean = tr
                                     } else {
                                         GameDbOverrides.setSwitchedOff(serial, entry.name, true)
                                     }
-                                    commit(serial, state, pacingOnly = entry.name == "dynamicPacing")
+                                    InGameOverlay.applyStored(serial, pacingOnly = entry.name == "dynamicPacing")
                                     version++
                                 },
                             )
@@ -118,31 +116,6 @@ internal fun GameDbSection(state: MutableState<Settings>, editable: Boolean = tr
         }
     }
     SettingsDivider()
-}
-
-/**
- * Put a switch into effect. The switch changes this game's stored settings directly rather than
- * through InGameOverlay.saveSettings, whose pinning would put straight back a per-game value that
- * a switch just released.
- */
-private fun commit(serial: String, state: MutableState<Settings>, pacingOnly: Boolean) {
-    val resolved = ConfigStore.resolveForGame(serial)
-    // The screens show what the game runs; the game's file and the core get what is stored.
-    val shown = ConfigStore.resolveForDisplay(serial)
-    state.value = shown
-    InGameOverlay.settingsState.value = shown
-    val running = MainActivityRuntime.nativeReady.value &&
-        MainActivityRuntime.eState.value != EmuState.STOPPED &&
-        MainActivityRuntime.currentGame.value?.settingsKey == serial
-    runCatching {
-        if (running) {
-            resolved.applyToRunningGame(serial, pacingOnly)
-        } else {
-            // Rewrites the file only if the game has one. Otherwise the next boot writes it
-            // (MainActivityRuntime stages it from this game's stored settings).
-            resolved.writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
-        }
-    }
 }
 
 @Composable
