@@ -5,6 +5,7 @@
 // the fake one, and the interpolator is a stand-in that makes one picture between every two and draws nothing.
 
 #include "FakeVulkanDriver.h"
+#include "GS/PanelSync.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
 
@@ -14,6 +15,9 @@
 #include "common/FileSystem.h"
 
 #include "imgui.h"
+
+#include <chrono>
+#include <thread>
 
 #include <unistd.h>
 
@@ -229,4 +233,45 @@ TEST_P(VkWindowPresent, OnlyATurnedWindowGetsANewChainWhenItIsSuboptimal)
 	state.present_result = VK_SUCCESS;
 	ASSERT_NO_FATAL_FAILURE(Present());
 	EXPECT_EQ(state.swap_chains, chains + 1);
+}
+
+// The pictures are asked for a few refreshes ahead of now, so the period has to be the screen's present one.
+TEST_F(VkFrameGeneration, ReadsTheRefreshPeriodAgainWhenTheScreensRateChanges)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true));
+	// The device asks for this extension only on Android.
+	const_cast<GSDeviceVK::OptionalExtensions&>(GSDeviceVK::GetInstance()->GetOptionalExtensions()).vk_google_display_timing = true;
+
+	// Presents until the first picture of a present has a time, which takes presents that come regularly, and gives how
+	// far ahead that time was before that present and after it.
+	const auto ahead = [this]() -> std::pair<s64, s64> {
+		const auto now = [] {
+			return std::chrono::duration_cast<std::chrono::nanoseconds>(
+				std::chrono::steady_clock::now().time_since_epoch()).count();
+		};
+		for (int i = 0; i < 100; i++)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			const size_t first = state.presents.size();
+			const s64 before = now();
+			Present();
+			const s64 after = now();
+			if (first < state.presents.size() && state.presents[first].time)
+			{
+				const s64 time = static_cast<s64>(state.presents[first].time->desiredPresentTime);
+				return {time - before, time - after};
+			}
+		}
+		ADD_FAILURE() << "No picture had a time.";
+		return {};
+	};
+
+	EXPECT_GE(ahead().first, static_cast<s64>(3 * state.refresh_ns));
+	ahead();
+	EXPECT_EQ(state.refresh_reads, 1u);
+
+	state.refresh_ns /= 2;
+	PanelSync::display_changes.fetch_add(1, std::memory_order_relaxed);
+	EXPECT_LE(ahead().second, static_cast<s64>(3 * state.refresh_ns));
+	EXPECT_EQ(state.refresh_reads, 2u);
 }

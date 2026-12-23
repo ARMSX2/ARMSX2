@@ -5,6 +5,7 @@
 
 #include "Config.h"
 #include "GS/GS.h"
+#include "GS/PanelSync.h"
 
 #include "common/Console.h"
 #include "common/FileSystem.h"
@@ -519,7 +520,8 @@ namespace GSLsfg
 		double s_pace_period_ns = 0.0; // smoothed time between real frames; 0 = not paced
 		u64 s_pace_real_ns = 0;        // desired display time given to the previous real frame
 		u32 s_pace_id = 0;             // presentID of the last timed present
-		u64 s_pace_refresh_ns = 0;     // the panel's refresh period
+		u64 s_pace_refresh_ns = 0;     // the panel's refresh period, 0 to read it at the next frame
+		u32 s_pace_display_changes = 0; // PanelSync::display_changes when it was read
 		u64 s_pace_lead_ns = 0;
 		static constexpr u32 kPaceWindow = 120;
 		u64 s_pace_margin[kPaceWindow];    // presentMargin of the window's frames
@@ -601,6 +603,10 @@ namespace GSLsfg
 		bool PaceFrame(VkSwapchainKHR swap_chain, u32 count, u64* times)
 		{
 			const u64 now = MonotonicNs();
+			// The screen went to another rate: its period is read again, and pacing starts anew with it.
+			const u32 display_changes = PanelSync::display_changes.load(std::memory_order_relaxed);
+			if (std::exchange(s_pace_display_changes, display_changes) != display_changes)
+				ResetPacing();
 			if (s_pace_refresh_ns == 0)
 			{
 				VkRefreshCycleDurationGOOGLE refresh = {};
