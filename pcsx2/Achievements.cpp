@@ -95,6 +95,7 @@ namespace Achievements
 			Error* error;
 			rc_client_async_handle_t* request;
 			bool result;
+			std::string token;
 		};
 		struct LeaderboardTrackerIndicator
 		{
@@ -136,6 +137,7 @@ namespace Achievements
 	static void SetHardcoreMode(bool enabled, bool force_display_message);
 	static bool IsLoggedInOrLoggingIn();
 	static bool CanEnableHardcoreMode();
+	static void BeginTokenLogin(std::string username, std::string token);
 	static void ShowLoginSuccess(const rc_client_t* client);
 	static void IdentifyGame(u32 disc_crc, u32 crc);
 	static void BeginLoadGame();
@@ -229,6 +231,8 @@ namespace Achievements
 	static Common::Timer s_rich_presence_poll_time;
 
 	static rc_client_async_handle_t* s_login_request;
+	// The name and token of a login that starts when s_login_request has its answer. Empty for none.
+	static std::pair<std::string, std::string> s_next_login;
 	static rc_client_async_handle_t* s_load_game_request;
 	// An unlock or score waits for a retry (rcheevos raises DISCONNECTED exactly then).
 	static bool s_server_disconnected = false;
@@ -995,11 +999,7 @@ bool Achievements::Initialize()
 		IdentifyGame(VMManager::GetDiscCRC(), VMManager::GetCurrentCRC());
 
 	if (!username.empty() && !api_token.empty())
-	{
-		Console.WriteLn("Achievements: Attempting login with user '%s'...", username.c_str());
-		s_login_request =
-			rc_client_begin_login_with_token(s_client, username.c_str(), api_token.c_str(), ClientLoginWithTokenCallback, nullptr);
-	}
+		BeginTokenLogin(username, api_token);
 
 	// Hardcore mode isn't enabled when achievements first starts, if a game is already running.
 	if (VMManager::HasValidVM() && IsLoggedInOrLoggingIn() && EmuConfig.Achievements.HardcoreMode)
@@ -1219,6 +1219,7 @@ bool Achievements::Shutdown(bool allow_cancel)
 		rc_client_abort_async(s_client, s_login_request);
 		s_login_request = nullptr;
 	}
+	s_next_login = {};
 
 	s_hardcore_mode = false;
 	DestroyClient(&s_client, &s_http_downloader);
@@ -2346,28 +2347,18 @@ bool Achievements::Login(const char* username, const char* password, Error* erro
 {
 	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
 
-	auto lock = GetLock();
-
-	// We need to use a temporary client if achievements aren't currently active.
-	rc_client_t* client = s_client;
-	HTTPDownloader* http = s_http_downloader.get();
-	const bool is_temporary_client = (client == nullptr);
-	std::unique_ptr<HTTPDownloader> temporary_downloader;
-	ScopedGuard temporary_client_guard = [&client, is_temporary_client, &temporary_downloader]() {
-		if (is_temporary_client)
-			DestroyClient(&client, &temporary_downloader);
-	};
-	if (is_temporary_client)
+	// The server can take a minute to answer. The running client is polled once a frame under the lock, so the password
+	// goes to the server from a client of its own, without the lock, and the running client gets the token.
+	rc_client_t* client;
+	std::unique_ptr<HTTPDownloader> http;
+	if (!CreateClient(&client, &http, custom_host))
 	{
-		if (!CreateClient(&client, &temporary_downloader, custom_host))
-		{
-			Error::SetString(error, "Failed to create client.");
-			return false;
-		}
-		http = temporary_downloader.get();
+		Error::SetString(error, "Failed to create client.");
+		return false;
 	}
+	ScopedGuard client_guard = [&client, &http]() { DestroyClient(&client, &http); };
 
-	LoginWithPasswordParameters params = {username, error, nullptr, false};
+	LoginWithPasswordParameters params = {username, error, nullptr, false, {}};
 
 	params.request = rc_client_begin_login_with_password(client, username, password, ClientLoginWithPasswordCallback, &params);
 	if (!params.request)
@@ -2384,11 +2375,26 @@ bool Achievements::Login(const char* username, const char* password, Error* erro
 	if (!params.result)
 		return false;
 
-	// If we were't a temporary client, get the game loaded.
-	if (VMManager::HasValidVM() && !is_temporary_client)
-		BeginLoadGame();
+	const auto lock = GetLock();
+	if (s_client)
+		BeginTokenLogin(username, std::move(params.token));
 
 	return true;
+}
+
+// Logs the running client in. The poll once a frame takes the answer, which loads the game. The caller holds the lock.
+void Achievements::BeginTokenLogin(std::string username, std::string token)
+{
+	// rc_client takes one login at a time, and one that is aborted still counts until the server has answered it.
+	if (s_login_request)
+	{
+		s_next_login = {std::move(username), std::move(token)};
+		return;
+	}
+
+	Console.WriteLn("Achievements: Attempting login with user '%s'...", username.c_str());
+	s_login_request =
+		rc_client_begin_login_with_token(s_client, username.c_str(), token.c_str(), ClientLoginWithTokenCallback, nullptr);
 }
 
 
@@ -2424,9 +2430,15 @@ void Achievements::ClientLoginWithPasswordCallback(int result, const char* error
 	Host::SetBaseStringSettingValue("Achievements", "LoginTimestamp", fmt::format("{}", std::time(nullptr)).c_str());
 	Host::CommitBaseSettingChanges();
 
-	SettingsInterface* secretsInterface = Host::Internal::GetSecretsSettingsLayer();
-	secretsInterface->SetStringValue("Achievements", "Token", user->token);
-	secretsInterface->Save();
+	params->token = user->token;
+	{
+		// Other threads read the secrets as one of the settings layers, under the settings lock.
+		const auto secrets_lock = Host::GetSecretsSettingsLock();
+		const auto settings_lock = Host::GetSettingsLock();
+		SettingsInterface* secretsInterface = Host::Internal::GetSecretsSettingsLayer();
+		secretsInterface->SetStringValue("Achievements", "Token", user->token);
+		secretsInterface->Save();
+	}
 
 	ShowLoginSuccess(client);
 }
@@ -2434,6 +2446,14 @@ void Achievements::ClientLoginWithPasswordCallback(int result, const char* error
 void Achievements::ClientLoginWithTokenCallback(int result, const char* error_message, rc_client_t* client, void* userdata)
 {
 	s_login_request = nullptr;
+
+	// The player has logged in since this one was sent.
+	if (!s_next_login.first.empty())
+	{
+		auto [username, token] = std::exchange(s_next_login, {});
+		BeginTokenLogin(std::move(username), std::move(token));
+		return;
+	}
 
 	if (result != RC_OK)
 	{
@@ -2515,6 +2535,7 @@ void Achievements::Logout()
 		if (HasActiveGame())
 			ClearGameInfo();
 
+		s_next_login = {};
 		Console.WriteLn("Achievements: Logging out...");
 		rc_client_logout(s_client);
 	}

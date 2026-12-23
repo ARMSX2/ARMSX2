@@ -1,0 +1,578 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// The emulator's RetroAchievements client (pcsx2/Achievements.cpp) with a server in this process, reached over HTTP as
+// the real one is. The test can put a kind of request on hold: the server then answers it when the test lets it go.
+
+#include <gtest/gtest.h>
+
+#ifdef __linux__
+
+#include "Achievements.h"
+#include "Config.h"
+#include "GS/GS.h"
+#include "GS/Renderers/Common/GSTexture.h"
+#include "GameList.h"
+#include "Host.h"
+#include "INISettingsInterface.h"
+#include "ImGui/FullscreenUI.h"
+#include "ImGui/FullscreenUI_Internal.h"
+#include "ImGui/ImGuiFullscreen.h"
+#include "Patch.h"
+#include "StubHostTasks.h"
+#include "VMManager.h"
+
+#include "common/Error.h"
+#include "common/FileSystem.h"
+#include "common/MemorySettingsInterface.h"
+#include "common/Path.h"
+#include "common/StringUtil.h"
+#include "common/Timer.h"
+
+#include "imgui.h"
+#include "imgui_internal.h"
+
+#include "fmt/format.h"
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <functional>
+#include <future>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+using namespace std::chrono_literals;
+
+namespace
+{
+	// Requests are named after what they ask for: "password" and "token" for the two kinds of login, "lbinfo4" for the
+	// entries of leaderboard 4, the server's own name for another call, and the path for an image. It has no images.
+	class Server
+	{
+	public:
+		Server()
+		{
+			m_listener = socket(AF_INET, SOCK_STREAM, 0);
+			sockaddr_in address = {};
+			address.sin_family = AF_INET;
+			address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			socklen_t length = sizeof(address);
+			EXPECT_EQ(bind(m_listener, reinterpret_cast<sockaddr*>(&address), length), 0);
+			EXPECT_EQ(getsockname(m_listener, reinterpret_cast<sockaddr*>(&address), &length), 0);
+			EXPECT_EQ(listen(m_listener, 64), 0);
+			m_url = fmt::format("http://127.0.0.1:{}", ntohs(address.sin_port));
+			m_accept_thread = std::thread([this] { Accept(); });
+		}
+
+		~Server()
+		{
+			{
+				std::lock_guard lock(m_mutex);
+				m_closing = true;
+				m_changed.notify_all();
+			}
+			shutdown(m_listener, SHUT_RDWR);
+			// A listening socket that is shut down does not wake accept() on every system, a connection does.
+			const int wake = socket(AF_INET, SOCK_STREAM, 0);
+			sockaddr_in address = {};
+			socklen_t length = sizeof(address);
+			getsockname(m_listener, reinterpret_cast<sockaddr*>(&address), &length);
+			connect(wake, reinterpret_cast<sockaddr*>(&address), length);
+			close(wake);
+			m_accept_thread.join();
+			for (std::thread& thread : m_connection_threads)
+				thread.join();
+			close(m_listener);
+		}
+
+		const std::string& Url() const { return m_url; }
+
+		void Hold(const std::string& name)
+		{
+			std::lock_guard lock(m_mutex);
+			m_held.insert(name);
+		}
+
+		void LetGo(const std::string& name)
+		{
+			std::lock_guard lock(m_mutex);
+			m_held.erase(name);
+			m_changed.notify_all();
+		}
+
+		void LetEverythingGo()
+		{
+			std::lock_guard lock(m_mutex);
+			m_held.clear();
+			m_changed.notify_all();
+		}
+
+		int Count(const std::string& name)
+		{
+			std::lock_guard lock(m_mutex);
+			return m_received[name];
+		}
+
+		bool WaitFor(const std::string& name, int count)
+		{
+			std::unique_lock lock(m_mutex);
+			return m_changed.wait_for(lock, 10s, [&] { return m_received[name] >= count; });
+		}
+
+		// The one token it takes. A login with the password gives it out.
+		static constexpr const char* TOKEN = "NewToken";
+
+	private:
+		static std::string Parameter(const std::string& body, const std::string& name)
+		{
+			const std::string text = "&" + body + "&";
+			const size_t pos = text.find("&" + name + "=");
+			if (pos == std::string::npos)
+				return {};
+			const size_t start = pos + name.size() + 2;
+			return text.substr(start, text.find('&', start) - start);
+		}
+
+		static std::string Name(const std::string& path, const std::string& body)
+		{
+			const std::string call = Parameter(body, "r");
+			if (call == "login2")
+				return Parameter(body, "p").empty() ? "token" : "password";
+			if (call == "lbinfo")
+				return call + Parameter(body, "i");
+			return call.empty() ? path : call;
+		}
+
+		std::string Answer(const std::string& name, const std::string& body) const
+		{
+			if ((name == "password" && Parameter(body, "p") == "Password") || (name == "token" && Parameter(body, "t") == TOKEN))
+			{
+				return fmt::format(R"({{"Success":true,"User":"User","AvatarUrl":"{}/user.png","Token":"{}","Score":100,"SoftcoreScore":5}})",
+					m_url, TOKEN);
+			}
+			if (name == "token")
+				return R"({"Success":false,"Status":401,"Code":"expired_token","Error":"The access token has expired."})";
+			if (name == "password")
+				return R"({"Success":false,"Status":401,"Code":"invalid_credentials","Error":"Invalid user/password combination."})";
+			if (name == "achievementsets")
+			{
+				const auto leaderboard = [](int id) {
+					return fmt::format(R"({{"ID":{},"Title":"Lap {}","Description":"","Mem":"STA:1=0::CAN:1=0::SUB:1=0::VAL:v1","Format":"VALUE"}})",
+						id, id);
+				};
+				return fmt::format(R"({{"Success":true,"GameId":1,"Title":"Game","ConsoleId":21,"ImageIconUrl":"","RichPresenceGameId":1,)"
+								   R"("RichPresencePatch":"","Sets":[{{"AchievementSetId":2,"GameId":1,"Title":null,"Type":"core","ImageIconUrl":"",)"
+								   R"("Achievements":[{{"ID":3,"Title":"First","Description":"","Flags":3,"Points":5,"MemAddr":"1=0",)"
+								   R"("Author":"User","BadgeName":"7","Created":1,"Modified":1,"BadgeURL":"{}/7.png","BadgeLockedURL":"{}/7_lock.png"}}],)"
+								   R"("Leaderboards":[{},{}]}}]}})",
+					m_url, m_url, leaderboard(4), leaderboard(5));
+			}
+			if (name == "startsession")
+				return R"({"Success":true,"Unlocks":[],"HardcoreUnlocks":[],"ServerNow":1})";
+			if (name.starts_with("lbinfo"))
+			{
+				// One entry, by a player named after the leaderboard.
+				const std::string id = Parameter(body, "i");
+				return fmt::format(R"({{"Success":true,"LeaderboardData":{{"LBID":{0},"GameID":1,"LowerIsBetter":0,"LBTitle":"Lap {0}",)"
+								   R"("LBDesc":"","LBFormat":"VALUE","LBMem":"","LBAuthor":"User","LBCreated":"2020-01-01 00:00:00",)"
+								   R"("LBUpdated":"2020-01-01 00:00:00","TotalEntries":1,)"
+								   R"("Entries":[{{"User":"Player{0}","Rank":1,"Index":1,"Score":1,"DateSubmitted":1}}]}}}})",
+					id);
+			}
+			return {};
+		}
+
+		void Accept()
+		{
+			for (;;)
+			{
+				const int connection = accept(m_listener, nullptr, nullptr);
+				std::lock_guard lock(m_mutex);
+				if (m_closing || connection < 0)
+				{
+					if (connection >= 0)
+						close(connection);
+					return;
+				}
+				m_connection_threads.emplace_back([this, connection] {
+					Serve(connection);
+					close(connection);
+				});
+			}
+		}
+
+		void Serve(int connection)
+		{
+			std::string request;
+			size_t header_end, length = 0;
+			char buffer[4096];
+			while ((header_end = request.find("\r\n\r\n")) == std::string::npos || request.size() < header_end + 4 + length)
+			{
+				const ssize_t received = recv(connection, buffer, sizeof(buffer), 0);
+				if (received <= 0)
+					return;
+				request.append(buffer, static_cast<size_t>(received));
+				if (const size_t pos = request.find("Content-Length: "); pos != std::string::npos)
+					length = static_cast<size_t>(std::atoi(request.c_str() + pos + 16));
+			}
+
+			const size_t path_start = request.find(' ') + 1;
+			const std::string path = request.substr(path_start, request.find(' ', path_start) - path_start);
+			const std::string body = request.substr(header_end + 4);
+			const std::string name = Name(path, body);
+			{
+				std::unique_lock lock(m_mutex);
+				m_received[name]++;
+				m_changed.notify_all();
+				m_changed.wait(lock, [&] { return m_closing || !m_held.contains(name); });
+			}
+
+			const std::string answer = Answer(name, body);
+			const std::string response = fmt::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+				answer.empty() ? "404 Not Found" : "200 OK", answer.size(), answer);
+			send(connection, response.data(), response.size(), MSG_NOSIGNAL);
+		}
+
+		int m_listener;
+		std::string m_url;
+		std::mutex m_mutex;
+		std::condition_variable m_changed;
+		std::set<std::string> m_held;
+		std::map<std::string, int> m_received;
+		bool m_closing = false;
+		std::vector<std::thread> m_connection_threads;
+		std::thread m_accept_thread;
+	};
+
+	// The secrets settings layer, which the process can set only once.
+	SettingsInterface& Secrets()
+	{
+		static MemorySettingsInterface s_secrets;
+		if (!Host::Internal::GetSecretsSettingsLayer())
+			Host::Internal::SetSecretsSettingsLayer(&s_secrets);
+		return *Host::Internal::GetSecretsSettingsLayer();
+	}
+
+	class AchievementsClient : public ::testing::Test
+	{
+	protected:
+		void SetUp() override
+		{
+			m_dir = Path::Combine(testing::TempDir(),
+				std::string("achievements_client_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+			std::error_code ec;
+			std::filesystem::remove_all(m_dir, ec);
+			ASSERT_TRUE(FileSystem::CreateDirectoryPath(m_dir.c_str(), true));
+			m_old_cache = std::exchange(EmuFolders::Cache, m_dir);
+			m_old_config = EmuConfig.Achievements;
+			EmuConfig.Achievements.Enabled = true;
+			EmuConfig.Achievements.HardcoreMode = false;
+			EmuConfig.Achievements.Notifications = false;
+			EmuConfig.Achievements.SoundEffects = false;
+
+			Clear(StubHost::BaseSettings());
+			Clear(Secrets());
+			StubHost::BaseSettings().SetStringValue("Achievements", "Host", m_server.Url().c_str());
+			VMManager::Internal::SetStateForTests(VMState::Paused);
+		}
+
+		void TearDown() override
+		{
+			m_server.LetEverythingGo(); // a shutdown waits for the answers
+			Achievements::Shutdown(false);
+			VMManager::Internal::SetStateForTests(VMState::Shutdown);
+			StubHost::TakeCpuThreadTasks();
+			Clear(StubHost::BaseSettings());
+			Clear(Secrets());
+			EmuConfig.Achievements = m_old_config;
+			EmuFolders::Cache = m_old_cache;
+			std::error_code ec;
+			std::filesystem::remove_all(m_dir, ec);
+		}
+
+		static void Clear(SettingsInterface& settings)
+		{
+			for (const char* key : {"Username", "Token", "LoginTimestamp", "Host"})
+				settings.DeleteValue("Achievements", key);
+		}
+
+		static void SaveLogin(const char* token)
+		{
+			StubHost::BaseSettings().SetStringValue("Achievements", "Username", "User");
+			Secrets().SetStringValue("Achievements", "Token", token);
+		}
+
+		// A game is running.
+		static void StartGame()
+		{
+			ASSERT_TRUE(Achievements::Initialize());
+			Achievements::SetGameHashForTests("0123456789abcdef0123456789abcdef");
+		}
+
+		static void StartGameLoggedIn()
+		{
+			SaveLogin(Server::TOKEN);
+			ASSERT_NO_FATAL_FAILURE(StartGame());
+			ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+		}
+
+		// Polls as the emulator does once a frame.
+		static bool PollUntil(const std::function<bool()>& condition)
+		{
+			Common::Timer timer;
+			while (!condition())
+			{
+				if (timer.GetTimeSeconds() > 10.0)
+					return false;
+				Achievements::IdleUpdate();
+				std::this_thread::sleep_for(1ms);
+			}
+			return true;
+		}
+
+		static void PollFor(std::chrono::milliseconds time)
+		{
+			const auto end = std::chrono::steady_clock::now() + time;
+			PollUntil([end] { return std::chrono::steady_clock::now() >= end; });
+		}
+
+		static std::future<std::string> LogIn()
+		{
+			return std::async(std::launch::async, [] {
+				Error error;
+				return Achievements::Login("User", "Password", &error) ? std::string("logged in") : error.GetDescription();
+			});
+		}
+
+		static std::string LoggedInAs()
+		{
+			const auto lock = Achievements::GetLock();
+			const char* name = Achievements::GetLoggedInUserName();
+			return name ? name : "";
+		}
+
+		Server m_server;
+		std::string m_dir;
+
+	private:
+		std::string m_old_cache;
+		Pcsx2Config::AchievementsOptions m_old_config;
+	};
+} // namespace
+
+// ------------------------------------------------------------------ logging in
+
+TEST_F(AchievementsClient, TheGameGoesOnWhileThePlayerLogsIn)
+{
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	m_server.Hold("password");
+	std::future<std::string> login = LogIn();
+	ASSERT_TRUE(m_server.WaitFor("password", 1));
+
+	std::future<void> frame = std::async(std::launch::async, &Achievements::IdleUpdate);
+	EXPECT_EQ(frame.wait_for(5s), std::future_status::ready) << "the frame waited for the server";
+
+	m_server.LetGo("password");
+	EXPECT_EQ(login.get(), "logged in");
+	EXPECT_TRUE(PollUntil(&Achievements::HasActiveGame)) << "the game's achievements were not loaded after the login";
+	EXPECT_EQ(LoggedInAs(), "User");
+	EXPECT_EQ(StubHost::BaseSettings().GetStringValue("Achievements", "Username"), "User");
+	EXPECT_EQ(Secrets().GetStringValue("Achievements", "Token"), Server::TOKEN);
+}
+
+TEST_F(AchievementsClient, APlayerCanLogInWithNoGame)
+{
+	EXPECT_EQ(LogIn().get(), "logged in");
+	EXPECT_EQ(Secrets().GetStringValue("Achievements", "Token"), Server::TOKEN);
+	EXPECT_FALSE(Achievements::IsActive());
+}
+
+// The token of the last session has expired. The player types the password while the server has yet to say so.
+TEST_F(AchievementsClient, ALoginWhileTheSavedOneIsOnItsWayIsNotLost)
+{
+	SaveLogin("OldToken");
+	m_server.Hold("token");
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("token") == 1; }));
+
+	EXPECT_EQ(LogIn().get(), "logged in");
+	m_server.LetGo("token");
+	EXPECT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	EXPECT_EQ(LoggedInAs(), "User");
+}
+
+TEST_F(AchievementsClient, ALogoutEndsALoginThatWaits)
+{
+	SaveLogin("OldToken");
+	m_server.Hold("token");
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("token") == 1; }));
+	EXPECT_EQ(LogIn().get(), "logged in");
+
+	Achievements::Logout();
+	m_server.LetGo("token");
+	PollFor(300ms);
+	EXPECT_EQ(LoggedInAs(), "");
+	EXPECT_EQ(m_server.Count("token"), 1);
+}
+
+// A frontend that does not poll while no game runs calls this after a login.
+TEST_F(AchievementsClient, AFlushFinishesTheLoginOfTheRunningClient)
+{
+	VMManager::Internal::SetStateForTests(VMState::Shutdown);
+	ASSERT_TRUE(Achievements::Initialize());
+	EXPECT_EQ(LogIn().get(), "logged in");
+	EXPECT_TRUE(Achievements::FlushPendingRequests(10.0f));
+	EXPECT_EQ(LoggedInAs(), "User");
+}
+
+// ------------------------------------------------------------------ Big Picture
+
+namespace
+{
+	// What Big Picture draws, in a real ImGui context with no renderer.
+	class AchievementsPage : public AchievementsClient
+	{
+	protected:
+		void SetUp() override
+		{
+			ASSERT_NO_FATAL_FAILURE(AchievementsClient::SetUp());
+			m_context = ImGui::CreateContext();
+			ImGuiIO& io = ImGui::GetIO();
+			io.IniFilename = nullptr;
+			io.DisplaySize = ImVec2(1280.0f, 720.0f);
+			io.DeltaTime = 1.0f / 60.0f;
+			io.BackendFlags |= ImGuiBackendFlags_HasGamepad | ImGuiBackendFlags_RendererHasTextures;
+			ImFont* font = io.Fonts->AddFontDefault();
+			ImGuiFullscreen::g_standard_font = {font, 14.0f};
+			ImGuiFullscreen::g_medium_font = {font, 14.0f};
+			ImGuiFullscreen::g_large_font = {font, 22.0f};
+			ImGuiFullscreen::SetTheme("Dark");
+			ImGuiFullscreen::UpdateLayoutScale();
+		}
+
+		void TearDown() override
+		{
+			Achievements::ClearUIState();
+			m_server.LetEverythingGo(); // a login still on its way is waited for
+			FullscreenUI::Shutdown(true);
+			ImGuiFullscreen::ClearToast();
+			ImGui::DestroyContext(m_context);
+			ImGuiFullscreen::g_standard_font = {};
+			ImGuiFullscreen::g_medium_font = {};
+			ImGuiFullscreen::g_large_font = {};
+			AchievementsClient::TearDown();
+		}
+
+		static void Frame(void (*draw)())
+		{
+			ImGui::NewFrame();
+			ImGuiFullscreen::BeginLayout();
+			draw();
+			ImGuiFullscreen::EndLayout();
+			ImGui::EndFrame();
+			ImGuiFullscreen::ResetCloseMenuIfNeeded();
+			for (ImTextureData* texture : ImGui::GetPlatformIO().Textures)
+			{
+				if (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_WantUpdates)
+				{
+					texture->SetTexID(static_cast<ImTextureID>(1));
+					texture->SetStatus(ImTextureStatus_OK);
+				}
+			}
+		}
+
+	private:
+		ImGuiContext* m_context = nullptr;
+	};
+
+	class LoginWindow : public AchievementsPage
+	{
+	protected:
+		void SetUp() override
+		{
+			ASSERT_NO_FATAL_FAILURE(AchievementsPage::SetUp());
+			FullscreenUI::s_achievements_login_open = true;
+			StringUtil::Strlcpy(FullscreenUI::s_achievements_login_username, "User", sizeof(FullscreenUI::s_achievements_login_username));
+			StringUtil::Strlcpy(FullscreenUI::s_achievements_login_password, "Password", sizeof(FullscreenUI::s_achievements_login_password));
+		}
+
+		void TearDown() override
+		{
+			AchievementsPage::TearDown();
+			FullscreenUI::s_achievements_login_open = false;
+			FullscreenUI::s_achievements_login_logging_in = false;
+			FullscreenUI::s_achievements_login_show_dismiss = false;
+			FullscreenUI::s_achievements_login_username[0] = 0;
+			FullscreenUI::s_achievements_login_password[0] = 0;
+		}
+
+		static void PressLogin()
+		{
+			for (int i = 0; i < 2; i++)
+				Frame(&FullscreenUI::DrawAchievementsLoginWindow);
+			const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+			ASSERT_FALSE(popups.empty());
+			ImGui::ActivateItemByID(popups.back().Window->GetID("Login"));
+			for (int i = 0; i < 2; i++)
+				Frame(&FullscreenUI::DrawAchievementsLoginWindow);
+		}
+
+		// Runs what is posted for the CPU thread until the window no longer says that it is logging in.
+		static void WaitForTheAnswer()
+		{
+			Common::Timer timer;
+			while (FullscreenUI::s_achievements_login_logging_in && timer.GetTimeSeconds() < 10.0)
+			{
+				for (const StubHost::CpuThreadTask& task : StubHost::TakeCpuThreadTasks())
+					task.function();
+				std::this_thread::sleep_for(1ms);
+			}
+			ASSERT_FALSE(FullscreenUI::s_achievements_login_logging_in);
+		}
+	};
+} // namespace
+
+TEST_F(LoginWindow, WaitsForTheServerWhileTheCpuThreadGoesOn)
+{
+	m_server.Hold("password");
+	ASSERT_NO_FATAL_FAILURE(PressLogin());
+	EXPECT_TRUE(FullscreenUI::s_achievements_login_logging_in);
+	EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty()) << "the CPU thread was given something to do before the answer";
+	ASSERT_TRUE(m_server.WaitFor("password", 1));
+
+	m_server.LetGo("password");
+	ASSERT_NO_FATAL_FAILURE(WaitForTheAnswer());
+	EXPECT_TRUE(FullscreenUI::s_achievements_login_show_dismiss);
+	EXPECT_STREQ(FullscreenUI::s_achievements_login_password, "");
+	EXPECT_EQ(Secrets().GetStringValue("Achievements", "Token"), Server::TOKEN);
+}
+
+TEST_F(LoginWindow, CanBeTriedAgainAfterAWrongPassword)
+{
+	StringUtil::Strlcpy(FullscreenUI::s_achievements_login_password, "Wrong", sizeof(FullscreenUI::s_achievements_login_password));
+	ASSERT_NO_FATAL_FAILURE(PressLogin());
+	ASSERT_NO_FATAL_FAILURE(WaitForTheAnswer());
+	EXPECT_FALSE(FullscreenUI::s_achievements_login_show_dismiss);
+	EXPECT_FALSE(Secrets().ContainsValue("Achievements", "Token"));
+
+	StringUtil::Strlcpy(FullscreenUI::s_achievements_login_password, "Password", sizeof(FullscreenUI::s_achievements_login_password));
+	ASSERT_NO_FATAL_FAILURE(PressLogin());
+	ASSERT_NO_FATAL_FAILURE(WaitForTheAnswer());
+	EXPECT_TRUE(FullscreenUI::s_achievements_login_show_dismiss);
+}
+
+#endif // __linux__

@@ -53,6 +53,7 @@
 #include "common/StringUtil.h"
 #include "common/Timer.h"
 
+#include <QtCore/QThreadPool>
 #include <QtCore/QTimer>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QMessageBox>
@@ -2604,6 +2605,8 @@ int main(int argc, char* argv[])
 shutdown_and_exit:
 	// Shutting down.
 	EmuThread::stop();
+	// An achievements login that is still on its way uses the main window and the settings.
+	QThreadPool::globalInstance()->waitForDone();
 	if (g_main_window)
 	{
 		g_main_window->close();

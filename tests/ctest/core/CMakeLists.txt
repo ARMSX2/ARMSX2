@@ -1,4 +1,5 @@
 add_pcsx2_test(core_test
+	achievements_client_tests.cpp
 	cdvd_late_read_tests.cpp
 	cdvd_lock_tests.cpp
 	cdvd_precache_tests.cpp

@@ -803,21 +803,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loginAchievements(JNIEnv *env, jclass clazz
     const std::string user = GetJavaString(env, p_user);
     const std::string pass = GetJavaString(env, p_pass);
     Error error;
-    bool ok = false;
-    // Live achievement clients require the CPU thread.
-    bool temporary_client = !Achievements::IsActive();
-    if (!temporary_client)
-    {
-        // Recheck on the CPU thread: a queued settings apply may have disabled achievements.
-        Host::RunOnCPUThread([user, pass, &error, &ok, &temporary_client]() {
-            temporary_client = !Achievements::IsActive();
-            if (!temporary_client)
-                ok = Achievements::Login(user.c_str(), pass.c_str(), &error);
-        }, /*block=*/true);
-    }
-    if (temporary_client)
-        ok = Achievements::Login(user.c_str(), pass.c_str(), &error);
-    if (!ok)
+    if (!Achievements::Login(user.c_str(), pass.c_str(), &error))
     {
         const std::string msg = error.GetDescription();
         return env->NewStringUTF(msg.empty() ? "Login failed." : msg.c_str());
@@ -830,6 +816,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loginAchievements(JNIEnv *env, jclass clazz
     // re-logs in every launch even though the token survives.
     if (s_secrets_settings_interface)
     {
+        // The CPU thread reads the secrets with the other settings, and saves the score there when it has logged in.
+        const auto secrets_lock = Host::GetSecretsSettingsLock();
+        const auto settings_lock = Host::GetSettingsLock();
         s_secrets_settings_interface->SetStringValue("Achievements", "Username", user.c_str());
         s_secrets_settings_interface->Save();
     }
@@ -5925,8 +5914,11 @@ void Host::OnAchievementsLoginSuccess(const char* username, u32 points, u32 sc_p
     // normally reads the score) is null until a game WITH achievements loads — so before that the
     // library / in-game RA menu had no score to show and hid the points chip. Persist it beside
     // the token in secrets so it survives a restart; GetAchievementsAsJSON falls back to it.
+    // Runs on the thread that logs in and again on the CPU thread, when the running game's client has logged in.
     if (s_secrets_settings_interface)
     {
+        const auto secrets_lock = Host::GetSecretsSettingsLock();
+        const auto settings_lock = Host::GetSettingsLock();
         s_secrets_settings_interface->SetIntValue("Achievements", "LastScore", static_cast<int>(points));
         s_secrets_settings_interface->SetIntValue("Achievements", "LastScoreSoftcore", static_cast<int>(sc_points));
         s_secrets_settings_interface->Save();

@@ -59,7 +59,8 @@ namespace Achievements
 	void SaveState(SaveStateBase& writer);
 
 	/// Attempts to log in to RetroAchievements using the specified credentials.
-	/// If the login is successful, the token returned by the server will be saved.
+	/// If the login is successful, the token returned by the server will be saved, and the running client, if any,
+	/// starts to log in with it. Blocks the calling thread until the server answers; never call it from the CPU thread.
 	bool Login(const char* username, const char* password, Error* error);
 
 	/// Logs out of RetroAchievements, clearing any credentials.

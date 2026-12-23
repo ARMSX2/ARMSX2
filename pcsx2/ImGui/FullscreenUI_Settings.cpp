@@ -4656,6 +4656,12 @@ void FullscreenUI::DoCreateMemoryCard(std::string name, MemoryCardType type, Mem
 	ShowToast(ICON_FA_CIRCLE_CHECK, fmt::format(FSUI_FSTR("Memory Card '{}' created."), name));
 }
 
+void FullscreenUI::ShutdownAchievementsLogin()
+{
+	if (s_achievements_login_thread.joinable())
+		s_achievements_login_thread.join();
+}
+
 void FullscreenUI::DrawAchievementsLoginWindow()
 {
 	// The keyboard dialog for a field takes this popup's place until it closes. Beginning the popup in the
@@ -4890,22 +4896,27 @@ void FullscreenUI::DrawAchievementsLoginWindow()
 			s_achievements_login_logging_in = true;
 			s_achievements_login_show_dismiss = false;
 
-			Host::RunOnCPUThread([username = std::string(s_achievements_login_username),
-									 password = std::string(s_achievements_login_password)]() {
+			// Not on the CPU thread: the game would stop until the server answers. The last login has handed in its
+			// result (the button was enabled), so joining it returns at once.
+			ShutdownAchievementsLogin();
+			s_achievements_login_thread = std::thread([username = std::string(s_achievements_login_username),
+														  password = std::string(s_achievements_login_password)]() {
 				Error error;
 				const bool result = Achievements::Login(username.c_str(), password.c_str(), &error);
 
-				s_achievements_login_logging_in = false;
+				Host::RunOnCPUThread([result, message = error.GetDescription()]() {
+					s_achievements_login_logging_in = false;
 
-				if (!result)
-				{
-					ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, fmt::format(FSUI_FSTR("Login failed.\nError: {}\n\nPlease check your username and password, and try again."),
-												 error.GetDescription()));
-					return;
-				}
+					if (!result)
+					{
+						ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, fmt::format(FSUI_FSTR("Login failed.\nError: {}\n\nPlease check your username and password, and try again."),
+													 message));
+						return;
+					}
 
-				s_achievements_login_password[0] = '\0';
-				s_achievements_login_show_dismiss = true;
+					s_achievements_login_password[0] = '\0';
+					s_achievements_login_show_dismiss = true;
+				});
 			});
 		}
 

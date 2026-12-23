@@ -253,6 +253,7 @@ namespace FullscreenUI
 	inline char s_achievements_login_username[256] = {};
 	inline char s_achievements_login_password[256] = {};
 	inline Achievements::LoginRequestReason s_achievements_login_reason = Achievements::LoginRequestReason::UserInitiated;
+	inline std::thread s_achievements_login_thread;
 
 	// cover downloader dialog state
 	inline bool s_cover_downloader_open = false;
@@ -407,6 +408,7 @@ namespace FullscreenUI
 	void SwitchToAchievementsWindow();
 	void SwitchToLeaderboardsWindow();
 	void DrawAchievementsLoginWindow();
+	void ShutdownAchievementsLogin();
 
 
 	//////////////////////////////////////////////////////////////////////////

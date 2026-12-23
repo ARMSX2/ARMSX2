@@ -674,6 +674,11 @@ static NSDictionary<NSNumber*, NSArray<NSNumber*>*>* ARMSX2RAUserProgress()
 
             if (callback)
                 dispatch_async(dispatch_get_main_queue(), ^{ callback(result ? YES : NO, message); });
+
+            // The client now logs in with its new token. A game polls it only while it runs, so with none or a paused
+            // one nothing else would take the answer.
+            if (result)
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ Achievements::FlushPendingRequests(20.0f); });
         }
     });
 }
