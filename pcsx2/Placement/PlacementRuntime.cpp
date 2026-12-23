@@ -706,6 +706,13 @@ namespace Placement
 		return s_json;
 	}
 
+#ifdef PCSX2_RECOMPILER_TESTS
+	void ApplyPlanForTests(const Plan& plan)
+	{
+		Apply(Rt(), plan);
+	}
+#endif
+
 	void OnVSync()
 	{
 		Runtime& rt = Rt();

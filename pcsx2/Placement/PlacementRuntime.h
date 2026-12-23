@@ -160,4 +160,9 @@ namespace Placement
 	void SetDebugHold(bool hold);
 	/// The controller's state, the plan in effect and the stored record, as one JSON object. Any thread.
 	std::string DescribeControllerJson();
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	/// Tests only: puts `plan` in effect as the start of a trial does.
+	void ApplyPlanForTests(const Plan& plan);
+#endif
 } // namespace Placement
