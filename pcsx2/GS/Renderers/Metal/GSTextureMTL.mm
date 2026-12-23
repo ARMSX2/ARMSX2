@@ -70,6 +70,7 @@ void* GSTextureMTL::MapWithPitch(const GSVector4i& r, int pitch, int layer)
 	if (layer >= m_mipmap_levels)
 		return nullptr;
 	m_has_mipmaps = false;
+	m_needs_mipmaps_generated |= (layer == 0);
 
 	size_t size = CalcUploadSize(r.height(), pitch);
 	GSDeviceMTL::Map map;
