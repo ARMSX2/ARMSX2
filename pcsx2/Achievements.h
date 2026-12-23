@@ -184,8 +184,7 @@ namespace Achievements
 	bool HasRichPresence();
 
 	/// Returns the current rich presence string.
-	/// Should be called with the lock held.
-	const std::string& GetRichPresenceString();
+	std::string GetRichPresenceString();
 
 	/// Returns the current game icon url.
 	/// Should be called with the lock held.

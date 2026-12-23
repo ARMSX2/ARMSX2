@@ -960,8 +960,9 @@ const std::string& Achievements::GetGameTitle()
 	return s_game_title;
 }
 
-const std::string& Achievements::GetRichPresenceString()
+std::string Achievements::GetRichPresenceString()
 {
+	const auto lock = GetLock();
 	return s_rich_presence_string;
 }
 
