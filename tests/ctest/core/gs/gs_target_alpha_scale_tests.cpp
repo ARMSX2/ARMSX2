@@ -10,6 +10,7 @@
 #include "gs_hw_draw_harness.h"
 
 #include <set>
+#include <utility>
 
 using namespace GSHWDrawHarness;
 
@@ -24,6 +25,7 @@ namespace
 		void DoRenderHW(GSHWDrawConfig& config) override
 		{
 			m_drew_into_converted = m_converted.contains(config.rt);
+			m_sampled_converted = m_converted.contains(config.ps.tex_is_fb ? config.rt : config.tex);
 			CaptureDevice::DoRenderHW(config);
 		}
 
@@ -31,6 +33,7 @@ namespace
 
 		u32 m_conversions = 0;
 		bool m_drew_into_converted = false;
+		bool m_sampled_converted = false;
 
 	protected:
 		using CaptureDevice::DoStretchRect;
@@ -58,7 +61,9 @@ namespace
 		u32 ztst = ZTST_ALWAYS;
 		int height = 448;
 		bool alpha_test = false;
+		bool date = false;
 		u32 afail = AFAIL_KEEP;
+		bool sample_self = false; ///< the target is the texture as well
 	};
 
 	class GSTargetAlphaScale : public Fixture
@@ -111,6 +116,7 @@ namespace
 			r.TEST.ATST = ATST_GEQUAL;
 			r.TEST.AREF = 0x40;
 			r.TEST.AFAIL = d.afail;
+			r.TEST.DATE = d.date;
 			p.Reg(GIF_A_D_REG_TEST_1, r);
 
 			r.U64 = 0;
@@ -125,14 +131,29 @@ namespace
 			r.ALPHA.D = 1;
 			p.Reg(GIF_A_D_REG_ALPHA_1, r);
 
+			if (d.sample_self)
+			{
+				r.U64 = 0;
+				r.TEX0.TBP0 = kFBP << 5;
+				r.TEX0.TBW = 10;
+				r.TEX0.PSM = PSMCT32;
+				r.TEX0.TW = 10;
+				r.TEX0.TH = 9;
+				r.TEX0.TCC = 1;
+				r.TEX0.TFX = TFX_DECAL;
+				p.Reg(GIF_A_D_REG_TEX0_1, r);
+			}
+
 			// Four corners as two triangles: the alpha differs from corner to corner.
 			for (const GSVector2i& at : {GSVector2i(0, 0), GSVector2i(640, 0), GSVector2i(0, d.height), GSVector2i(640, 0),
 					 GSVector2i(0, d.height), GSVector2i(640, d.height)})
-				p.VertexRGBA(at.x * 16, at.y * 16, 1, 0, 0, 0x40, 0x60, 0x20, at.x ? 0x60 : 0x20);
+				p.VertexRGBA(at.x * 16, at.y * 16, 1, at.x * 16, at.y * 16, 0x40, 0x60, 0x20, at.x ? 0x60 : 0x20);
 
 			GIFRegPRIM prim = {};
 			prim.PRIM = GS_TRIANGLELIST;
 			prim.IIP = 1;
+			prim.TME = d.sample_self;
+			prim.FST = 1;
 			prim.ABE = d.blend || d.keep_colour;
 			const u32 before = m_device->m_draws;
 			p.Send(*m_gs, prim);
@@ -199,5 +220,25 @@ namespace
 		Send(d);
 		ExpectBlendReadsConvertedAlpha();
 		ExpectMarkIsTrue(t);
+	}
+
+	// A draw that samples its own target takes a copy of it first, and the copy holds the alpha as the target held it
+	// then.
+	TEST_F(GSTargetAlphaScale, ABlendThatSamplesItsOwnTargetReadsTheCopysAlphaAsItIs)
+	{
+		for (const int height : {448, 224})
+		{
+			SCOPED_TRACE(height);
+			ASSERT_NE(PlainTarget(), nullptr);
+			Device().m_conversions = 0;
+			Draw d;
+			d.blend = true;
+			d.sample_self = true;
+			d.height = height;
+			Send(d);
+			ExpectBlendReadsConvertedAlpha();
+			EXPECT_FALSE(Device().m_sampled_converted);
+			EXPECT_EQ(m_device->m_ps.rta_source_correction, 0u) << "the texture's alpha is halved";
+		}
 	}
 } // namespace
