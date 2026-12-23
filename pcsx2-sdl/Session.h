@@ -10,7 +10,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <optional>
 
 class SettingsInterface;
 struct VMBootParameters;
@@ -76,14 +75,25 @@ namespace SDLFrontend
 		/// A game that goes on writing for longer is stopped all the same: a firmware may end the program by force.
 		static constexpr std::chrono::seconds LIMIT{15};
 
+		enum class State
+		{
+			/// Nothing holds the stop back.
+			None,
+			/// The game runs and gets on with its save.
+			Saving,
+			/// The game is paused in the middle of its save. Update() does not return it.
+			Paused,
+		};
+
 		/// Asked at every frame once the game is to stop. `writing` is MemcardBusy::IsWriting(), not IsBusy(): a firmware gives
 		/// the program a few seconds to end, and the resume state is written after the wait. `running`: the game runs, so it
-		/// gets on with its save. A paused one does not, and nothing waits for it.
-		bool MustWait(bool writing, bool running, Clock::time_point now);
+		/// gets on with its save. A paused one does not, and nothing waits for it, whether or not `waits_for_resume`.
+		State Update(bool writing, bool running, bool waits_for_resume, Clock::time_point now);
 
-		bool IsWaiting() const { return m_since.has_value(); }
+		State GetState() const { return m_state; }
 
 	private:
-		std::optional<Clock::time_point> m_since;
+		State m_state = State::None;
+		Clock::time_point m_since; // when the wait began
 	};
 } // namespace SDLFrontend

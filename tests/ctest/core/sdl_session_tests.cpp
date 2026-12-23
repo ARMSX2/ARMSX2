@@ -18,7 +18,9 @@
 #include <chrono>
 #include <string>
 
+using namespace std::chrono_literals;
 using SDLFrontend::StartMode;
+using State = SDLFrontend::CardWait::State;
 
 TEST(SDLSession, ADiscOrTheBiosOnTheCommandLineBoots)
 {
@@ -89,27 +91,31 @@ TEST(SDLSession, AStopWaitsForTheMemoryCard)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
 	SDLFrontend::CardWait wait;
-	EXPECT_FALSE(wait.MustWait(false, true, start));
-	EXPECT_FALSE(wait.IsWaiting());
+	EXPECT_EQ(wait.Update(false, true, true, start), State::None);
 
-	EXPECT_TRUE(wait.MustWait(true, true, start));
-	EXPECT_TRUE(wait.IsWaiting());
-	EXPECT_TRUE(wait.MustWait(true, true, start + std::chrono::seconds(5)));
-	EXPECT_FALSE(wait.MustWait(false, true, start + std::chrono::seconds(6)));
-	EXPECT_FALSE(wait.IsWaiting());
+	EXPECT_EQ(wait.Update(true, true, true, start), State::Saving);
+	EXPECT_EQ(wait.GetState(), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, true, start + 5s), State::Saving);
+	EXPECT_EQ(wait.Update(false, true, true, start + 6s), State::None);
+	EXPECT_EQ(wait.GetState(), State::None);
 }
 
 TEST(SDLSession, AStopDoesNotWaitForever)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
 	SDLFrontend::CardWait wait;
-	EXPECT_TRUE(wait.MustWait(true, true, start));
-	EXPECT_FALSE(wait.MustWait(true, true, start + SDLFrontend::CardWait::LIMIT));
+	EXPECT_EQ(wait.Update(true, true, true, start), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, true, start + SDLFrontend::CardWait::LIMIT), State::None);
+}
 
-	// A paused game does not get on with its save.
-	EXPECT_FALSE(wait.MustWait(true, false, start));
-	EXPECT_TRUE(wait.MustWait(true, true, start));
-	EXPECT_FALSE(wait.MustWait(true, false, start + std::chrono::seconds(1)));
+// A signal from the system. A paused game does not get on with its save.
+TEST(SDLSession, AStopThatDoesNotWaitForAResumeEndsAPausedGame)
+{
+	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
+	SDLFrontend::CardWait wait;
+	EXPECT_EQ(wait.Update(true, false, false, start), State::None);
+	EXPECT_EQ(wait.Update(true, true, false, start), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, false, start + 1s), State::None);
 }
 
 // The firmware ends the program by force after a few seconds, and the resume state is written after the wait.
@@ -119,7 +125,7 @@ TEST(SDLSession, ASaveThatIsOverDoesNotHoldBackTheStop)
 	const auto frames_until_stop = [] {
 		SDLFrontend::CardWait wait;
 		u32 frames = 0;
-		while (wait.MustWait(MemcardBusy::IsWriting(), true, SDLFrontend::CardWait::Clock::time_point{}) && frames < 1000)
+		while (wait.Update(MemcardBusy::IsWriting(), true, true, SDLFrontend::CardWait::Clock::time_point{}) != State::None && frames < 1000)
 		{
 			MemcardBusy::Decrement();
 			frames++;

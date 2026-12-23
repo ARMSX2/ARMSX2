@@ -821,15 +821,16 @@ void Pcsx2SDL::DrainCPUThreadQueue()
 // Whether a stop by a signal or a hotkey, asked for now or before, waits for the game to finish its save. CPU thread.
 static bool StopWaitsForMemoryCard()
 {
-	const bool was_waiting = s_card_wait.IsWaiting();
+	using State = SDLFrontend::CardWait::State;
+	const State before = s_card_wait.GetState();
 	const bool running = (VMManager::GetState() == VMState::Running);
-	const bool must_wait = s_card_wait.MustWait(MemcardBusy::IsWriting(), running, SDLFrontend::CardWait::Clock::now());
-	if (must_wait && !was_waiting)
+	const State state = s_card_wait.Update(MemcardBusy::IsWriting(), running, false, SDLFrontend::CardWait::Clock::now());
+	if (state != before && state != State::None)
 	{
 		Host::AddIconOSDMessage("StopWaitsForMemoryCard", ICON_PF_MEMORY_CARD,
 			"The game is saving to the memory card. It closes when that is done.", Host::OSD_WARNING_DURATION);
 	}
-	return must_wait;
+	return state != State::None;
 }
 
 void Host::PumpMessagesOnCPUThread()
