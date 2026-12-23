@@ -7591,6 +7591,13 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 {
 	const GSLocalMemory::psm_t& psm = GSLocalMemory::m_psm[TEX0.PSM];
 	Source* src = new Source(TEX0, TEXA);
+	// Out without a source. Once src is the draw's temporary source, InvalidateTemporarySource would delete it again.
+	const auto fail = [&]() -> Source* {
+		if (m_temporary_source == src)
+			m_temporary_source = nullptr;
+		delete src;
+		return nullptr;
+	};
 
 	// For debugging, we have an option to force copies instead of sampling the target directly.
 	static constexpr bool force_target_copy = false;
@@ -7633,8 +7640,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 		// Do this first as we could be adding in alpha from an upgraded 24bit target. if the rect intersects a dirty area.
 		if (!dst->m_dirty.empty() && !read_rect.rintersect(dst->m_dirty.GetTotalRect(dst->m_TEX0, dst->m_unscaled_size)).rempty() && !dst->Update())
 		{
-			delete src;
-			return nullptr;
+			return fail();
 		}
 
 		// If we have a source larger than the target (from tex-in-rt), texelFetch() for target region will return black.
@@ -7648,8 +7654,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 			if (!dTex) [[unlikely]]
 			{
 				Console.Error("Failed to allocate %dx%d texture for offset source", w, h);
-				delete src;
-				return nullptr;
+				return fail();
 			}
 
 			m_target_memory_usage += dTex->GetMemUsage();
@@ -7788,8 +7793,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 		// Do this first as we could be adding in alpha from an upgraded 24bit target. if the rect intersects a dirty area.
 		if (!dst->m_dirty.empty() && !src_range->rintersect(dst->m_dirty.GetTotalRect(dst->m_TEX0, dst->m_unscaled_size)).rempty() && !dst->Update())
 		{
-			delete src;
-			return nullptr;
+			return fail();
 		}
 
 		src->m_valid_alpha_minmax = true;
@@ -7961,8 +7965,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 			if (!dTex) [[unlikely]]
 			{
 				Console.Error("Failed to allocate %dx%d texture for target copy to source", new_size.x, new_size.y);
-				delete src;
-				return nullptr;
+				return fail();
 			}
 
 			src->m_shared_texture = false;
@@ -7997,8 +8000,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 					{
 						if (!dst->UnscaleRTAlpha())
 						{
-							delete src;
-							return nullptr;
+							return fail();
 						}
 						sTex = dst->m_texture;
 					}
@@ -8167,8 +8169,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 			if (!src->m_texture) [[unlikely]]
 			{
 				Console.Error("Failed to allocate %dx%d paltex texture", tw, th);
-				delete src;
-				return nullptr;
+				return fail();
 			}
 
 			m_source_memory_usage += src->m_texture->GetMemUsage();
@@ -8183,8 +8184,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 			if (!src->m_texture) [[unlikely]]
 			{
 				Console.Error("Failed to allocate %dx%d source texture", tw, th);
-				delete src;
-				return nullptr;
+				return fail();
 			}
 
 			m_source_memory_usage += src->m_texture->GetMemUsage();
