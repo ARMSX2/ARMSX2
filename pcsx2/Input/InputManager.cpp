@@ -1555,6 +1555,8 @@ void InputManager::SetUSBVibrationIntensity(u32 port, float large_or_single_moto
 // on 0). NOT the libretro core, even on Android: it is linked without the JNI layer, so
 // there is no vibrator at this end of the call - it uses the frontend's interface below.
 #include "Input/AndroidNativeRumble.h"
+static RumbleRelay s_android_rumble;
+static_assert(RumbleRelay::NUM_PADS == Pad::NUM_CONTROLLER_PORTS);
 #endif
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
@@ -1573,12 +1575,9 @@ void InputManager::SetPadVibrationIntensity(u32 pad_index, float large_or_single
 #if defined(__ANDROID__) && !defined(ENABLE_LIBRETRO)
 	if (pad_index < Pad::NUM_CONTROLLER_PORTS)
 	{
-		static float s_android_last[Pad::NUM_CONTROLLER_PORTS][2] = {};
-		if (s_android_last[pad_index][0] != large_or_single_motor_intensity ||
-			s_android_last[pad_index][1] != small_motor_intensity)
+		if (s_android_rumble.Set(pad_index, large_or_single_motor_intensity, small_motor_intensity,
+				Common::Timer::ConvertValueToSeconds(Common::Timer::GetCurrentValue())))
 		{
-			s_android_last[pad_index][0] = large_or_single_motor_intensity;
-			s_android_last[pad_index][1] = small_motor_intensity;
 			Native::onPadRumble(static_cast<int>(pad_index),
 				static_cast<int>(large_or_single_motor_intensity * 255.0f + 0.5f),
 				static_cast<int>(small_motor_intensity * 255.0f + 0.5f));
@@ -1647,6 +1646,13 @@ void InputManager::PauseVibration()
 	// rumbling when you opened the menu keeps rumbling behind it.
 	for (u32 pad_index = 0; pad_index < Pad::NUM_CONTROLLER_PORTS; pad_index++)
 		ARMSX2_iOSUpdatePadVibration(pad_index, 0.0f, 0.0f);
+#endif
+#if defined(__ANDROID__) && !defined(ENABLE_LIBRETRO)
+	for (u32 pad_index = 0; pad_index < Pad::NUM_CONTROLLER_PORTS; pad_index++)
+	{
+		if (s_android_rumble.Stop(pad_index))
+			Native::onPadRumble(static_cast<int>(pad_index), 0, 0);
+	}
 #endif
 #ifdef ENABLE_LIBRETRO
 	// Same reason, and it matters more here: the frontend's rumble state is sticky -

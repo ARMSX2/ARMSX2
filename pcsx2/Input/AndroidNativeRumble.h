@@ -3,6 +3,43 @@
 
 #pragma once
 
+#include "common/Pcsx2Defs.h"
+
+#include <array>
+
+// Decides which of the motor levels a game sets go on to a frontend that is told only what is new.
+// The pads give their levels at every poll, a few times a frame.
+class RumbleRelay
+{
+public:
+	static constexpr u32 NUM_PADS = 8;
+
+	/// The pad's levels, 0..1, at `now` in seconds. True when they have to be sent.
+	bool Set(u32 pad, float large, float small, double now)
+	{
+		Level& last = m_last[pad];
+		if (last.large == large && last.small == small)
+			return false;
+		last = {large, small, now};
+		return true;
+	}
+
+	/// The game stops. True when the pad has to be told to stop its motors, which is never.
+	bool Stop(u32 pad)
+	{
+		return false;
+	}
+
+private:
+	struct Level
+	{
+		float large = 0.0f;
+		float small = 0.0f;
+		double sent = 0.0; // when, in seconds
+	};
+	std::array<Level, NUM_PADS> m_last;
+};
+
 #ifdef __ANDROID__
 
 // The one declaration of the JNI rumble bridge, so the core's caller and every
