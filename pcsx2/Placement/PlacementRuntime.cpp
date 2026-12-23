@@ -124,9 +124,7 @@ namespace Placement
 		std::string RecordPath()
 		{
 			const std::string serial = VMManager::GetSerialForGameSettings();
-			u32 crc = VMManager::GetDiscCRC();
-			if (crc == 0)
-				crc = VMManager::GetCurrentCRC();
+			const u32 crc = AutoTune::RunningGameFileCRC();
 			return (crc == 0 && serial.empty()) ? std::string() : RecordFilePath(serial, crc);
 		}
 

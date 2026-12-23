@@ -7022,9 +7022,7 @@ static bool AutoTuneResolveGame(const std::string& serial, std::string* out_seri
     if (VMManager::HasValidVM()) {
         const std::string disc_serial = VMManager::GetDiscSerial();
         if (serial.empty() || StringUtil::compareNoCase(serial, disc_serial)) {
-            u32 crc = VMManager::GetDiscCRC();
-            if (crc == 0)
-                crc = VMManager::GetCurrentCRC();
+            const u32 crc = AutoTune::RunningGameFileCRC();
             if (crc != 0) {
                 *out_serial = disc_serial;
                 *out_crc = crc;
