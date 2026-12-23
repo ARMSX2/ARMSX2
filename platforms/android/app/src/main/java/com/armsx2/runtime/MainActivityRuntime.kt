@@ -1290,6 +1290,9 @@ open class MainActivityRuntime : ComponentActivity() {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
                 return
             }
+            // A question still up was asked before this launch. Its answer, such as closing the game with its state
+            // not saved, must not reach the game that starts.
+            com.armsx2.ui.common.GlobalConfirm.dismiss()
             // Remember the game for a post-exit re-launch from the Save Manager (#374).
             if (info != null) contextGame.value = info
             println(
@@ -1718,8 +1721,8 @@ open class MainActivityRuntime : ComponentActivity() {
                         com.armsx2.i18n.I18n.get("exitsave.failed.card") + "\n\n" + lost else lost,
                     confirmLabel = com.armsx2.i18n.I18n.get(if (quit) "games.toolbar.exit" else "action.close"),
                     destructive = true,
-                    // The stop closed the menu, so the game goes on, unless the menu was opened again.
-                    onDismiss = { if (!WindowImpl.overlayVisible.value) resume() },
+                    // The stop closed the menu, so the game goes on, unless a menu or a screen of it was opened again.
+                    onDismiss = { if (!WindowImpl.screenCovers && !com.armsx2.ui.touch.TouchControls.editMode.value) resume() },
                 ) {
                     quitAfterStop = quit
                     stop(closeUnsaved = true)

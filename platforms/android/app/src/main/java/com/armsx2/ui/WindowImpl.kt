@@ -46,12 +46,16 @@ object WindowImpl {
      *  (see the focus-release effect in MainActivityRuntime).
      *  Read from composable/effect scopes so recomposition tracks the states. */
     val frontendCovers: Boolean
+        get() = screenCovers ||
+            // A modal (PadModal) can be raised over a running game with nothing else up, and
+            // it needs the D-pad the game surface would otherwise be holding.
+            com.armsx2.ui.common.PadModals.visible
+
+    /** [frontendCovers] without the modals: what a question over the game is asked on top of. */
+    val screenCovers: Boolean
         get() = overlayVisible.value ||
             inGameScreen.value != null ||
             showLibrary.value ||
-            // A modal (PadModal) can be raised over a running game with nothing else up, and
-            // it needs the D-pad the game surface would otherwise be holding.
-            com.armsx2.ui.common.PadModals.visible ||
             // The shader editor can be opened from the pause menu, which CLOSES as it
             // opens — without this the game would take focus back mid-edit and eat the
             // D-pad the editor runs on.
