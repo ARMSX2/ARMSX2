@@ -65,7 +65,9 @@ object LinuxUi {
         scene = CanvasLayersComposeScene(recomposer, density(), LayoutDirection.Ltr, IntSize(width, height), Platform, { changed() }, { changed() })
         scene.setContent {
             LinuxInput.focus = androidx.compose.ui.platform.LocalFocusManager.current
-            activity.Content()
+            // Compose would ask Swing for a browser. There is none, so the player gets the address to read.
+            val links = object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = Toasts.show(uri, 5000) }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) { activity.Content() }
         }
     }
 

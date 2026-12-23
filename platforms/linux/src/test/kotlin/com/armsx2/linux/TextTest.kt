@@ -36,6 +36,10 @@ class TextTest {
         host.onUi { UiNavigator.navigate(AppRoute.Achievements) }
         host.settle()
         host.picture("text-1-page")
+        // A web link: nothing here opens it, so its address is shown.
+        host.touch(640f, 631f)
+        host.picture("text-1b-link")
+        assertTrue("retroachievements.org" in host.onUi { Toasts.text.value }.orEmpty(), "the link showed nothing")
         host.touch(640f, 262f)
         assertTrue(host.onUi { LibraryKeyboard.visible.value }, "the field did not bring up the keyboard")
         host.picture("text-2-field")
