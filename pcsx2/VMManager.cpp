@@ -3214,8 +3214,9 @@ void VMManager::Reset()
 	// CPU to leave its execution, and reset once it has. A stop asked for meanwhile wins.
 	if (s_inside_execution)
 	{
-		s_after_execution.push_back([]() {
-			if (HasValidVM())
+		// The machine a broken state left does not need the reset any more once another state has loaded in full.
+		s_after_execution.push_back([for_broken_state = SaveState_IsPartlyLoaded()]() {
+			if (HasValidVM() && (!for_broken_state || SaveState_IsPartlyLoaded()))
 				Reset();
 		});
 		Cpu->ExitExecution();

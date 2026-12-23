@@ -250,7 +250,8 @@ namespace VMManager
 	bool HasSaveStateInSlot(const char* game_serial, u32 game_crc, s32 slot);
 
 	/// Loads state from the specified file. A state that is refused leaves the VM as it was.
-	/// One that turns out to be broken after its first parts were loaded resets the VM.
+	/// One that turns out to be broken after its first parts were loaded resets the VM, unless another state loads
+	/// in full before the reset.
 	bool LoadState(const char* filename, Error* error = nullptr);
 
 	/// Loads state from the specified slot.

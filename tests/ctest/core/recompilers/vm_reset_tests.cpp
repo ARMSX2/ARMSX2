@@ -19,6 +19,7 @@
 
 #include "Autosave.h"
 #include "CDVD/CDVDcommon.h"
+#include "COP0.h"
 #include "Config.h"
 #include "Counters.h"
 #include "DEV9/DEV9.h"
@@ -51,6 +52,7 @@
 #include "arm64/microVU_Persist-arm64.h"
 #include "arm64/vuaot/VuAotLive.h"
 #include "ps2/BiosTools.h"
+#include "vtlb.h"
 
 #include "common/Error.h"
 #include "common/FileSystem.h"
@@ -546,6 +548,51 @@ TEST_F(VMReset, AStateWithDamagedUsbDevicesLoads)
 			cpuRegs.pc = kGamePc + 0x100;
 			CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
 			CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The reset is for the machine that the broken state left. A whole one loaded before the reset is kept, with the memory
+// mappings of its own state and none of the game that ran before both.
+TEST_F(VMReset, AStateLoadedRightAfterABrokenOneIsKept)
+{
+	EXPECT_EXIT(
+		{
+			constexpr u32 state_pc = kGamePc + 0x100;
+			constexpr u32 mapped_address = 0x40000000;
+			PauseSavableGame();
+			EmuConfig.Savestate.CompressionType = SavestateCompressionMethod::Uncompressed;
+			const std::string whole = SlotPath(1);
+			const std::string broken = SlotPath(2);
+			cpuRegs.pc = state_pc;
+			CHECK_IN_CHILD(SaveTo(whole).empty());
+			CHECK_IN_CHILD(SaveTo(broken).empty());
+			DamagePart(broken, "eeMemory.bin", Damage::OneBit);
+
+			const auto mapping = [&]() { return vtlb_private::vtlbdata.vmap[mapped_address >> vtlb_private::VTLB_PAGE_BITS].raw(); };
+			const uptr unmapped = mapping();
+			cpuRegs.CP0.n.PageMask = 0;
+			cpuRegs.CP0.n.EntryHi = mapped_address;
+			cpuRegs.CP0.n.EntryLo0 = (0x00100000 >> 12 << 6) | 0x1f; // the page at 1 MB, cached, writable, valid, global
+			cpuRegs.CP0.n.EntryLo1 = 1;
+			WriteTLB(5);
+			CHECK_IN_CHILD(mapping() != unmapped);
+
+			RunFrame(VMState::Running, [&]() {
+				CHECK_IN_CHILD(!VMManager::LoadState(broken.c_str()));
+				CHECK_IN_CHILD(VMManager::LoadState(whole.c_str()));
+			});
+			CHECK_IN_CHILD(cpuRegs.pc == state_pc);
+			CHECK_IN_CHILD(VMManager::GetState() == VMState::Running);
+			CHECK_IN_CHILD(mapping() == unmapped);
+
+			// The other way round the machine is not whole, so it is reset.
+			RunFrame(VMState::Running, [&]() {
+				CHECK_IN_CHILD(VMManager::LoadState(whole.c_str()));
+				CHECK_IN_CHILD(!VMManager::LoadState(broken.c_str()));
+			});
+			CHECK_IN_CHILD(cpuRegs.pc == kResetPc);
 			PassAndDeleteStates();
 		},
 		::testing::ExitedWithCode(0), "");

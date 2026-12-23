@@ -58,6 +58,7 @@
 using namespace R5900;
 
 static tlbs s_tlb_backup[std::size(tlb)];
+static bool s_partly_loaded = false;
 
 static void PreLoadPrep()
 {
@@ -69,8 +70,10 @@ static void PreLoadPrep()
 	// The hard disk would write into the loaded memory otherwise.
 	DEV9reset();
 
-	// backup current TLBs, since we're going to overwrite them all
-	std::memcpy(s_tlb_backup, tlb, sizeof(s_tlb_backup));
+	// backup current TLBs, since we're going to overwrite them all. After a load that failed part way, the TLBs are the
+	// ones of that state, and the ones that are mapped are still in the backup.
+	if (!s_partly_loaded)
+		std::memcpy(s_tlb_backup, tlb, sizeof(s_tlb_backup));
 
 	// clear protected pages, since we don't want to fault loading EE memory
 	mmap_ResetBlockTracking();
@@ -906,8 +909,6 @@ static const std::unique_ptr<BaseSavestateEntry> SavestateEntries[] = {
 	std::unique_ptr<BaseSavestateEntry>(new SavestateEntry_GS),
 	std::unique_ptr<BaseSavestateEntry>(new SaveStateEntry_Achievements),
 };
-
-static bool s_partly_loaded = false;
 
 bool SaveState_IsPartlyLoaded()
 {
