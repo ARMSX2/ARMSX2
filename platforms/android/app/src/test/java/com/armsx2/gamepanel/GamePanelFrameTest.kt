@@ -41,6 +41,7 @@ class GamePanelFrameTest {
         assertEquals("4 * MEMBER_SIZE", header.substringAfter("FOES_AT = ").substringBefore(';'))
         assertEquals(4 * Member.SIZE, FoeKind.AT)
         assertEquals(FoeKind.PLACE_SIZE * 4, value("PLACE_NAME"))
+        assertEquals("${Relic.SIZE}", header.substringAfter("RELIC_SIZE = ").substringBefore(';'))
         assertEquals(
             listOf("RANK" to RaceText.RANK, "LAP" to RaceText.LAP, "CLOCK" to RaceText.CLOCK, "LAST" to RaceText.LAST, "BEST" to RaceText.BEST)
                 .map { (name, bit) -> "SHOWS_$name = $bit" },

@@ -39,6 +39,7 @@ namespace GamePanels
 		SpiderMan3,
 		RogueGalaxy,
 		DragonQuest8,
+		GodOfWar,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -128,6 +129,9 @@ namespace GamePanels
 		Night, // whether it is night
 		Room, // stands for the area he is in, where a map shows several
 		Height, // of his place, in the unit of East and North
+		Spell, // which of Weapons is the magic in hand, or -1
+		Keys, // the muse keys
+		Trident, // whether he has it
 		Points,
 	};
 
@@ -224,6 +228,12 @@ namespace GamePanels
 		Fizzled,
 		Cursed,
 	};
+
+	/// In the first God of War Points holds this many values for each of Weapons relics instead, in the order of the game's
+	/// power-up menu: the level (the first is 1, and 0 stands for one the player does not have), the red orbs still missing
+	/// for the next one, and what that costs altogether (both 0 at the last level).
+	inline constexpr u32 RELIC_SIZE = 3;
+	inline constexpr u32 RELIC_COUNT = 6;
 
 	/// Where an armored core carries a weapon, in the game's own numbers.
 	enum class Mount : s32

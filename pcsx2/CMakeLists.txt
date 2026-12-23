@@ -107,6 +107,7 @@ set(pcsx2Sources
 	GamePanels/GamePanels.cpp
 	GamePanels/GamePanelArt.cpp
 	GamePanels/GrandTheftAuto.cpp
+	GamePanels/GodOfWar.cpp
 	GamePanels/GodOfWar2.cpp
 	GamePanels/SnakeEater.cpp
 	GamePanels/ArmoredCore3.cpp

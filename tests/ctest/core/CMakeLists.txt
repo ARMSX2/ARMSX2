@@ -94,6 +94,7 @@ add_pcsx2_test(core_test
 	game_panels_tests.cpp
 	grand_theft_auto_tests.cpp
 	god_of_war_2_tests.cpp
+	god_of_war_tests.cpp
 	snake_eater_tests.cpp
 	armored_core_3_tests.cpp
 	katamari_tests.cpp

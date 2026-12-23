@@ -653,6 +653,9 @@
     <ClCompile Include="GamePanels\GrandTheftAuto.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\GodOfWar.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\GodOfWar2.cpp">
       <Filter>System</Filter>
     </ClCompile>

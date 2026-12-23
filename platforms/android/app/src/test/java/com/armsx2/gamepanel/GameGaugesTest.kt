@@ -93,6 +93,7 @@ class GameGaugesTest {
     @Test fun theOtherGamesLeaveOutTheirGauges() {
         val drawn = mapOf<PanelGame, Set<Item>>(
             PanelGame.GodOfWar2 to setOf(Item.Health, Item.Magic, Item.Rage, Item.Money),
+            PanelGame.GodOfWar to setOf(Item.Health, Item.Magic, Item.Rage, Item.Money),
             PanelGame.SnakeEater to setOf(Item.Health, Item.Stamina, Item.Camouflage),
             PanelGame.ArmoredCore3 to setOf(Item.Health, Item.Heat, Item.Energy, Item.Weapon, Item.Ammunition),
             PanelGame.Katamari to setOf(Item.Size, Item.Goal),

@@ -25,6 +25,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     SpiderMan3(::SpiderManGauges),
     RogueGalaxy(::RogueGalaxyGauges),
     DragonQuest8(::DragonQuestGauges),
+    GodOfWar(::GodOfWar1Gauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -41,7 +42,7 @@ internal enum class Field {
     DialEnd, Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted,
     GoldTime, SilverTime, BronzeTime, Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored,
     Healing, Adrenaline, HeroPoints, Progress, Indoors, InFight, Members, Foes, Bank, Night,
-    Room, Height, Points,
+    Room, Height, Spell, Keys, Trident, Points,
 }
 
 /** One sample of a game's own gauges. */
@@ -178,6 +179,25 @@ internal class FoeKind(v: GamePanelFrame, index: Int) {
 
         /** The name of the place is there instead while there is no fight. It takes this many values. */
         const val PLACE_SIZE = 13
+    }
+}
+
+/** One of the [Field.Weapons] of the first God of War, which its reader keeps in place of the positions. */
+internal class Relic(v: GamePanelFrame, index: Int) {
+    private val at = Field.Points.ordinal + index * SIZE
+
+    /** The first is 1, and 0 stands for one the player does not have. */
+    val level = v.values[at]
+
+    /** The red orbs still missing for the next level. */
+    val missing = v.values[at + 1]
+
+    /** What the next level costs altogether, or 0 at the last. */
+    val cost = v.values[at + 2]
+    val inHand = v[Field.Selected] == index || v[Field.Spell] == index
+
+    companion object {
+        const val SIZE = 3
     }
 }
 
