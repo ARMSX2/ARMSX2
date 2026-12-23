@@ -148,6 +148,12 @@ namespace
 		std::_Exit(0);
 	}
 
+	// A name for the files of this child, in the test's folder. It is short because a socket's path has to fit in 104 bytes.
+	std::string ChildFolder()
+	{
+		return ::testing::TempDir() + std::to_string(getpid());
+	}
+
 	enum class StateFile
 	{
 		NewerVersion, // refused by its version
@@ -158,7 +164,7 @@ namespace
 
 	bool LoadStateFile(StateFile kind)
 	{
-		const std::string path = ::testing::TempDir() + "vm_reset_test_" + std::to_string(getpid()) + ".p2s";
+		const std::string path = ChildFolder() + ".p2s";
 		int zip_error = 0;
 		zip_t* zip = zip_open(path.c_str(), ZIP_CREATE | ZIP_TRUNCATE, &zip_error);
 		CHECK_IN_CHILD(zip);
@@ -201,7 +207,7 @@ namespace
 		VMManager::Internal::SetCPUThreadForTests(true);
 		Pad::LoadConfig(MemorySettingsInterface());
 
-		EmuFolders::Savestates = ::testing::TempDir() + "vm_reset_test_" + std::to_string(getpid());
+		EmuFolders::Savestates = ChildFolder();
 		CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(EmuFolders::Savestates.c_str(), false));
 		BiosSerial = "TEST-00001";
 		CHECK_IN_CHILD(VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {}));
@@ -290,7 +296,7 @@ namespace
 		VMManager::Internal::SetStateForTests(VMState::Paused);
 		VMManager::Internal::SetCPUThreadForTests(true);
 
-		EmuFolders::DataRoot = ::testing::TempDir() + "vm_settings_test_" + std::to_string(getpid());
+		EmuFolders::DataRoot = ChildFolder();
 		CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(EmuFolders::DataRoot.c_str(), false));
 		VMManager::Internal::UpdateEmuFolders();
 
@@ -327,16 +333,56 @@ namespace
 		NextVblank(60000001);
 	}
 
-	class VMSettings : public ::testing::Test
+	// Its children have a temporary folder of their own. The test's process makes it, and deletes it when the test is over with
+	// what is left of a child that failed or was killed. If that process is killed, the child deletes the folder and ends.
+	class VMTest : public ::testing::Test
 	{
 	protected:
-		void SetUp() override { GTEST_FLAG_SET(death_test_style, "threadsafe"); }
+		void SetUp() override
+		{
+			GTEST_FLAG_SET(death_test_style, "threadsafe");
+			const char* const outer_folder = std::getenv(kTempDirVariable);
+			if (::testing::internal::InDeathTestChild())
+			{
+				std::thread([parent = getppid(), folder = std::string(outer_folder)]() {
+					while (getppid() == parent)
+						std::this_thread::sleep_for(std::chrono::milliseconds(200));
+					FileSystem::RecursiveDeleteDirectory(folder.c_str());
+					std::_Exit(1);
+				}).detach();
+				return;
+			}
+			if (outer_folder)
+				m_outer_folder = outer_folder;
+			std::string folder = ::testing::TempDir() + "vm_test_XXXXXX";
+			ASSERT_TRUE(mkdtemp(folder.data())) << folder;
+			m_folder = std::move(folder);
+			setenv(kTempDirVariable, m_folder.c_str(), 1);
+		}
+
+		void TearDown() override
+		{
+			if (m_folder.empty())
+				return;
+			if (m_outer_folder)
+				setenv(kTempDirVariable, m_outer_folder->c_str(), 1);
+			else
+				unsetenv(kTempDirVariable);
+			EXPECT_TRUE(FileSystem::RecursiveDeleteDirectory(m_folder.c_str())) << m_folder;
+		}
+
+	private:
+		static constexpr const char* kTempDirVariable = "TEST_TMPDIR"; // what TempDir() reads first
+		std::optional<std::string> m_outer_folder;
+		std::string m_folder;
 	};
 
-	class VMReset : public ::testing::Test
+	class VMSettings : public VMTest
 	{
-	protected:
-		void SetUp() override { GTEST_FLAG_SET(death_test_style, "threadsafe"); }
+	};
+
+	class VMReset : public VMTest
+	{
 	};
 } // namespace
 
