@@ -354,6 +354,11 @@ public:
 		{
 			return r + GSVector4i(z_pos.x - rt_pos.x, z_pos.y - rt_pos.y).xyxy();
 		}
+		/// A rectangle of the depth target, in the temporary buffer.
+		GSVector4i FromDepthTarget(const GSVector4i& r) const
+		{
+			return r - GSVector4i(z_pos.x - rt_pos.x, z_pos.y - rt_pos.y).xyxy();
+		}
 	};
 
 	struct TempZAddress
@@ -362,6 +367,9 @@ public:
 		int offset; ///< pages from the depth target's start to ZBUF
 		int rt_offset; ///< pages from the colour target's start to FRAME
 		TempZLayout layout; ///< of the draw it was made for
+		/// The part of the depth target the buffer stands in for: what was copied in, and what lay past the target's edge
+		/// then. The rest of the buffer never held the target's depth.
+		GSVector4i area;
 		GSVector4i rect_since;
 	};
 
@@ -1357,11 +1365,11 @@ public:
 	void SetTemporaryZ(GSTexture* temp_z);
 	GSTexture* GetTemporaryZ();
 	TempZAddress GetTemporaryZInfo();
-	void SetTemporaryZInfo(u32 address, int offset, int rt_offset, const TempZLayout& layout);
+	void SetTemporaryZInfo(u32 address, int offset, int rt_offset, const TempZLayout& layout, const GSVector4i& area);
 	void SetTemporaryZInfo(TempZAddress address_info);
 	/// Invalidates a temporary Z, a partial copy only created from the current DS for the current draw when Z is not offset but RT is.
 	void InvalidateTemporaryZ();
-	/// Copies the temporary depth buffer into the depth target it stands in for, over the target's valid area.
+	/// Copies the temporary depth buffer into the depth target, over the area it stands in for.
 	void CopyBackTemporaryZ(Target* ds, const TempZLayout& layout);
 
 	/// Injects a texture into the hash cache, by using GSTexture::Swap(), transitively applying to all sources. Ownership of tex is transferred.

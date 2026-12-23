@@ -5862,12 +5862,15 @@ void GSRendererHW::Draw()
 				const GSVector2i z_pos = page_position(page_offset, ds->m_TEX0.TBW, m_cached_ctx.ZBUF.PSM);
 				const GSVector2i rt_pos = page_position(rt_page_offset, rt->m_TEX0.TBW, m_cached_ctx.FRAME.PSM);
 				m_temp_z_layout = {z_pos, rt_pos};
+				const GSVector4i ds_draw_rect = m_temp_z_layout.ToDepthTarget(m_r);
 
 				if (g_texture_cache->GetTemporaryZ() != nullptr)
 				{
 					GSTextureCache::TempZAddress z_address_info = g_texture_cache->GetTemporaryZInfo();
 
-					if (ds->m_TEX0.TBP0 != z_address_info.ZBP || z_address_info.offset != page_offset || z_address_info.rt_offset != rt_page_offset)
+					// Made again where the draw reaches past what the buffer stands in for: its depth would be missing there.
+					if (ds->m_TEX0.TBP0 != z_address_info.ZBP || z_address_info.offset != page_offset || z_address_info.rt_offset != rt_page_offset ||
+						!z_address_info.area.rcontains(ds_draw_rect))
 					{
 						if (m_temp_z_full_copy && z_address_info.ZBP == ds->m_TEX0.TBP0)
 						{
@@ -5907,37 +5910,33 @@ void GSRendererHW::Draw()
 					const u32 horizontal_size = std::max(rt->m_unscaled_size.x, ds->m_unscaled_size.x);
 					const u32 vertical_size = std::max(rt->m_unscaled_size.y, ds->m_unscaled_size.y);
 
-					GSVector4i dRect = GSVector4i(rt_pos.x * ds->m_scale, rt_pos.y * ds->m_scale, (rt_pos.x + (ds->m_unscaled_size.x - z_pos.x)) * ds->m_scale, (rt_pos.y + (ds->m_unscaled_size.y - z_pos.y)) * ds->m_scale);
-
 					// Size here should match whichever is biggest, since that's probably what's going to happen with it further down.
-					const int new_height = std::min(2048, std::max(t_size.y, static_cast<int>(vertical_size))) * ds->m_scale;
-					const int new_width = std::min(2048, std::max(t_size.x, static_cast<int>(horizontal_size))) * ds->m_scale;
+					const GSVector2i new_size(std::min(2048, std::max(t_size.x, static_cast<int>(horizontal_size))),
+						std::min(2048, std::max(t_size.y, static_cast<int>(vertical_size))));
+					const int new_height = new_size.y * ds->m_scale;
+					const int new_width = new_size.x * ds->m_scale;
 
 					if (GSTexture* tex = g_gs_device->CreateDepthStencil(new_width, new_height, true))
 					{
-						GSVector4 sRect = GSVector4(static_cast<float>(z_pos.x) / static_cast<float>(ds->m_unscaled_size.x), static_cast<float>(z_pos.y) / static_cast<float>(ds->m_unscaled_size.y), 1.0f , 1.0f);
-
 						const bool restricted_copy = !(((next_ctx.ZBUF.ZBP == m_context->ZBUF.ZBP && next_ctx.FRAME.FBP == m_context->FRAME.FBP)) && !(IsPossibleChannelShuffle() && src && (!src->m_from_target || EmulateChannelShuffle(src->m_from_target, true)) && !IsPageCopy()));
 
+						GSVector4i area = m_temp_z_layout.ToDepthTarget(GSVector4i(rt_pos.x, rt_pos.y, new_size.x, new_size.y));
 						if (restricted_copy)
-						{
-							// m_r already has rt_pos applied
-							dRect = GSVector4i(m_r.x * ds->m_scale, m_r.y * ds->m_scale, ((1 + m_r.z) * ds->m_scale), ((1 + m_r.w) * ds->m_scale));
-							sRect = GSVector4(static_cast<float>((m_r.x - rt_pos.x) + z_pos.x) / static_cast<float>(ds->m_unscaled_size.x), static_cast<float>((m_r.y - rt_pos.y) + z_pos.y) / static_cast<float>(ds->m_unscaled_size.y), (static_cast<float>((m_r.z - rt_pos.x) + z_pos.x) + 1.0f) / static_cast<float>(ds->m_unscaled_size.x), (static_cast<float>((m_r.w - rt_pos.y) + z_pos.y) + 1.0f) / static_cast<float>(ds->m_unscaled_size.y));
-						}
-
+							area = area.rintersect(ds_draw_rect + GSVector4i(0, 0, 1, 1));
 						// No point in copying more width than the width of the draw, it's going to be wasted (could still be tall, though).
-						sRect.z = std::min(sRect.z, sRect.x + ((1.0f * ds->m_scale) + (static_cast<float>(m_cached_ctx.FRAME.FBW * 64)) / static_cast<float>(ds->m_unscaled_size.x)));
-						dRect.z = std::min(dRect.z, dRect.x + static_cast<int>(1 * ds->m_scale) + static_cast<int>(static_cast<float>(m_cached_ctx.FRAME.FBW * 64) * ds->m_scale));
+						area.z = std::min(area.z, std::max(z_pos.x + static_cast<int>(m_cached_ctx.FRAME.FBW * 64), ds_draw_rect.z) + 1);
 
 						GL_CACHE("HW: RT in RT Z copy on draw %lld z_vert_offset %d", s_n, page_offset);
 
-						if (m_cached_ctx.TEST.ZTST > ZTST_ALWAYS || !dRect.rintersect(GSVector4i(GSVector4(m_r) * ds->m_scale)).eq(dRect))
+						const GSVector4i copy = area.rintersect(ds->GetUnscaledRect());
+						if (!copy.rempty() && (restricted_copy || m_cached_ctx.TEST.ZTST > ZTST_ALWAYS || !ds_draw_rect.rcontains(copy)))
 						{
-							g_gs_device->StretchRectAuto(ds->m_texture, sRect, tex, GSVector4(dRect), Nearest);
+							const GSVector4i sRect(GSVector4(copy) * ds->m_scale);
+							const GSVector4i dRect(GSVector4(m_temp_z_layout.FromDepthTarget(copy)) * ds->m_scale);
+							g_gs_device->StretchRectAuto(ds->m_texture, GSVector4(sRect) / GSVector4(ds->m_texture->GetSize()).xyxy(), tex, GSVector4(dRect), Nearest);
 						}
 						g_texture_cache->SetTemporaryZ(tex);
-						g_texture_cache->SetTemporaryZInfo(ds->m_TEX0.TBP0, page_offset, rt_page_offset, m_temp_z_layout);
+						g_texture_cache->SetTemporaryZInfo(ds->m_TEX0.TBP0, page_offset, rt_page_offset, m_temp_z_layout, area);
 						t_size.y = std::max(static_cast<int>(new_height / ds->m_scale), t_size.y);
 					}
 					else

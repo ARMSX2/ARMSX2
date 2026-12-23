@@ -520,7 +520,8 @@ private:
 	bool m_downscale_source = false;
 
 	/// Where this draw's frame and depth buffer lie in their targets, for a draw that uses the temporary depth buffer
-	/// (m_using_temp_z). Worked out once, before anything the draw does can move or widen a target.
+	/// (m_using_temp_z). Worked out once: after finding the draw's targets, which can move and resize them, and before the
+	/// draw can change a target's buffer width.
 	GSTextureCache::TempZLayout m_temp_z_layout = {};
 
 	/// This draw samples the guest's own texels in place of a generated upscale

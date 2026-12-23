@@ -9,6 +9,9 @@
 
 #include "GS/Renderers/HW/GSTextureCache.h"
 
+#include <algorithm>
+#include <map>
+
 using namespace GSHWDrawHarness;
 
 namespace
@@ -17,7 +20,11 @@ namespace
 	constexpr u32 kZBP = 0x100;
 	constexpr u32 kNarrowFBP = 0x200;
 
-	/// Keeps the copies between two textures, in the pixels of each.
+	constexpr u32 kCleared = 0; // the farthest depth
+	constexpr u32 kDrawn = 0xffffffff;
+
+	/// Keeps the copies between two textures, in the pixels of each. A depth texture has pixels: the copies move them, and a
+	/// sprite that writes depth leaves kDrawn.
 	class CopyDevice final : public CaptureDevice
 	{
 	public:
@@ -29,6 +36,51 @@ namespace
 			GSVector4i to_rect;
 		};
 		std::vector<Copy> copies;
+		u32 drawn_over_cleared = 0; ///< pixels of draws that found a depth nothing was copied to
+
+		std::vector<u32>& Pixels(GSTexture* tex)
+		{
+			std::vector<u32>& pixels = m_pixels[tex];
+			const size_t size = static_cast<size_t>(tex->GetWidth()) * tex->GetHeight();
+			if (tex->GetState() == GSTexture::State::Cleared || pixels.size() != size)
+			{
+				pixels.assign(size, kCleared);
+				tex->SetState(GSTexture::State::Dirty);
+			}
+			return pixels;
+		}
+
+		void DoRenderHW(GSHWDrawConfig& config) override
+		{
+			if (config.ds && config.depth.zwe)
+			{
+				GSVector4i sprite(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
+				for (u32 i = 0; i < config.nverts; i++)
+					sprite = sprite.runion(GSVector4i(config.verts[i].XYZ.X, config.verts[i].XYZ.Y).xyxy());
+				const GSVector4i area = GSVector4i(GSVector4(sprite) * GSVector4(GSConfig.UpscaleMultiplier / 16.0f))
+											.rintersect(config.scissor)
+											.rintersect(config.ds->GetRect());
+				std::vector<u32>& pixels = Pixels(config.ds);
+				for (int y = area.y; y < area.w; y++)
+				{
+					for (int x = area.x; x < area.z; x++)
+					{
+						u32& pixel = pixels[y * config.ds->GetWidth() + x];
+						drawn_over_cleared += pixel == kCleared;
+						pixel = kDrawn;
+					}
+				}
+			}
+			CaptureDevice::DoRenderHW(config);
+		}
+
+		void DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY) override
+		{
+			const GSVector4i to = GSVector4i(destX, destY, destX + r.width(), destY + r.height());
+			copies.push_back({sTex, dTex, r, to});
+			MovePixels(sTex, GSVector4(r), dTex, to);
+			CaptureDevice::DoCopyRect(sTex, dTex, r, destX, destY);
+		}
 
 	protected:
 		using CaptureDevice::DoStretchRect;
@@ -36,9 +88,37 @@ namespace
 			ShaderConvertSelector shader, Filter filter) override
 		{
 			if (sTex)
-				copies.push_back({sTex, dTex, GSVector4i(sRect * GSVector4(sTex->GetSize()).xyxy() + GSVector4(0.5f)), GSVector4i(dRect)});
+			{
+				const GSVector4 from = sRect * GSVector4(sTex->GetSize()).xyxy();
+				copies.push_back({sTex, dTex, GSVector4i(from + GSVector4(0.5f)), GSVector4i(dRect)});
+				MovePixels(sTex, from, dTex, GSVector4i(dRect));
+			}
 			CaptureDevice::DoStretchRect(sTex, sRect, dTex, dRect, shader, filter);
 		}
+
+	private:
+		/// Nearest sampling, clamped to the source as the sampler does.
+		void MovePixels(GSTexture* sTex, const GSVector4& from, GSTexture* dTex, const GSVector4i& to)
+		{
+			if (!sTex->IsDepthStencil() || !dTex->IsDepthStencil())
+				return;
+			const std::vector<u32> source = Pixels(sTex);
+			std::vector<u32>& pixels = Pixels(dTex);
+			const GSVector4i area = to.rintersect(dTex->GetRect());
+			const double step_x = static_cast<double>(from.z - from.x) / to.width();
+			const double step_y = static_cast<double>(from.w - from.y) / to.height();
+			for (int y = area.y; y < area.w; y++)
+			{
+				const int sy = std::clamp(static_cast<int>(from.y + (y - to.y + 0.5) * step_y), 0, sTex->GetHeight() - 1);
+				for (int x = area.x; x < area.z; x++)
+				{
+					const int sx = std::clamp(static_cast<int>(from.x + (x - to.x + 0.5) * step_x), 0, sTex->GetWidth() - 1);
+					pixels[y * dTex->GetWidth() + x] = source[sy * sTex->GetWidth() + sx];
+				}
+			}
+		}
+
+		std::map<const GSTexture*, std::vector<u32>> m_pixels;
 	};
 
 	struct Draw
@@ -57,11 +137,12 @@ namespace
 		void SetUp() override
 		{
 			Fixture::SetUp();
-			GSConfig.UpscaleMultiplier = 1.0f;
+			GSConfig.UpscaleMultiplier = Scale();
 			GSConfig.UserHacks_TextureInsideRt = GSTextureInRtMode::InsideTargets;
 			BringUp();
 		}
 
+		virtual float Scale() const { return 1.0f; }
 		std::unique_ptr<CaptureDevice> NewDevice() override { return std::make_unique<CopyDevice>(); }
 		CopyDevice& Device() { return *static_cast<CopyDevice*>(m_device); }
 
@@ -69,6 +150,15 @@ namespace
 		void Queue(const Draw& d)
 		{
 			Packet p;
+			Registers(p, d);
+			p.Vertex(0, 0, 1, 0, 0);
+			p.Vertex(d.width * 16, d.height * 16, 1, 0, 0);
+			GIFRegPRIM prim = {};
+			prim.PRIM = GS_SPRITE;
+			p.Queue(*m_gs, prim);
+		}
+		static void Registers(Packet& p, const Draw& d)
+		{
 			Environment(p, d.fbp, PSMCT32);
 			GIFReg r = {};
 			r.FRAME.FBP = d.fbp;
@@ -86,12 +176,6 @@ namespace
 			r.TEST.ZTE = 1;
 			r.TEST.ZTST = d.write_z ? ZTST_GEQUAL : ZTST_ALWAYS;
 			p.Reg(GIF_A_D_REG_TEST_1, r);
-
-			p.Vertex(0, 0, 1, 0, 0);
-			p.Vertex(d.width * 16, d.height * 16, 1, 0, 0);
-			GIFRegPRIM prim = {};
-			prim.PRIM = GS_SPRITE;
-			p.Queue(*m_gs, prim);
 		}
 		void Send(const Draw& d)
 		{
@@ -115,6 +199,48 @@ namespace
 			EXPECT_EQ(c.to_rect.width(), c.from_rect.width());
 			EXPECT_EQ(c.to_rect.height(), c.from_rect.height());
 		}
+
+		/// Gives every pixel of the depth target a depth of its own.
+		void NumberTheDepths()
+		{
+			GSTexture* const tex = DepthTarget()->m_texture;
+			m_numbered = tex->GetSize();
+			std::vector<u32>& pixels = Device().Pixels(tex);
+			for (int y = 0; y < m_numbered.y; y++)
+				for (int x = 0; x < m_numbered.x; x++)
+					pixels[y * m_numbered.x + x] = Number(x, y);
+			Device().drawn_over_cleared = 0;
+		}
+
+		/// Every pixel NumberTheDepths gave a depth still has it, except those of `drawn`.
+		void ExpectOnlyDrawn(const GSVector4i& drawn)
+		{
+			GSTexture* const tex = DepthTarget()->m_texture;
+			ASSERT_GE(tex->GetWidth(), m_numbered.x);
+			ASSERT_GE(tex->GetHeight(), m_numbered.y);
+			const std::vector<u32>& pixels = Device().Pixels(tex);
+			const GSVector4i area(GSVector4(drawn) * GSVector4(Scale()));
+			u32 wrong = 0;
+			GSVector4i where(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
+			for (int y = 0; y < m_numbered.y; y++)
+			{
+				for (int x = 0; x < m_numbered.x; x++)
+				{
+					const bool inside = x >= area.x && x < area.z && y >= area.y && y < area.w;
+					if (pixels[y * tex->GetWidth() + x] == (inside ? kDrawn : Number(x, y)))
+						continue;
+					wrong++;
+					where = where.runion(GSVector4i(x, y, x + 1, y + 1));
+				}
+			}
+			EXPECT_EQ(wrong, 0u) << "pixels of the depth target are wrong, between " << where.x << "," << where.y << " and "
+								 << where.z << "," << where.w;
+			EXPECT_EQ(Device().drawn_over_cleared, 0u) << "a draw tested its depth against pixels nothing was copied to";
+		}
+
+	private:
+		static u32 Number(int x, int y) { return static_cast<u32>(y * 8192 + x + 1); }
+		GSVector2i m_numbered;
 	};
 
 	// 31 pages into a depth buffer ten pages wide: one page across and three rows of 32 pixels down.
@@ -208,5 +334,69 @@ namespace
 		ASSERT_EQ(g_texture_cache->GetTemporaryZ(), temporary);
 		ASSERT_EQ(Device().copies.size(), before + 1);
 		ExpectCopiedBack(temporary, m_frame_at, kDepthAt);
+	}
+
+	// The whole width of the frame was copied in for the first draw, though it covers half of it.
+	TEST_F(GSTemporaryDepthNarrowFrame, TheBufferServesEveryDrawInTheFrame)
+	{
+		Draw first = m_draw;
+		first.width = 32;
+		Send(first);
+		const GSTexture* const temporary = g_texture_cache->GetTemporaryZ();
+		ASSERT_NE(temporary, nullptr);
+		ASSERT_EQ(Device().copies.size(), 1u);
+		EXPECT_EQ(Device().copies[0].from_rect.width(), 65);
+		Send(m_draw);
+		EXPECT_EQ(g_texture_cache->GetTemporaryZ(), temporary);
+		EXPECT_EQ(Device().copies.size(), 1u);
+	}
+
+	/// The same at each scale: the copies in and back leave everything the draws did not touch as it was.
+	class GSTemporaryDepthKeepsTheRest : public GSTemporaryDepthNarrowFrame, public ::testing::WithParamInterface<float>
+	{
+	protected:
+		float Scale() const override { return GetParam(); }
+
+		GSVector4i DrawnBy(const Draw& d) const
+		{
+			return GSVector4i(kDepthAt.x, kDepthAt.y, kDepthAt.x + d.width, kDepthAt.y + d.height);
+		}
+	};
+	INSTANTIATE_TEST_SUITE_P(Scales, GSTemporaryDepthKeepsTheRest, ::testing::Values(1.0f, 2.0f));
+
+	TEST_P(GSTemporaryDepthKeepsTheRest, OneDraw)
+	{
+		NumberTheDepths();
+		Queue(m_draw);
+		Queue({});
+		ExpectOnlyDrawn(DrawnBy(m_draw));
+	}
+
+	TEST_P(GSTemporaryDepthKeepsTheRest, TwoDraws)
+	{
+		NumberTheDepths();
+		Send(m_draw);
+		Queue(m_draw);
+		Queue({});
+		ExpectOnlyDrawn(DrawnBy(m_draw));
+	}
+
+	// The next frame's registers were written before something other than them ended the first draw. Only the first draw's own
+	// area is copied in then, and the buffer is kept.
+	TEST_P(GSTemporaryDepthKeepsTheRest, ASecondDrawOutsideTheFirst)
+	{
+		NumberTheDepths();
+		Draw first = m_draw;
+		first.width = 32;
+		first.height = 16;
+		Queue(first);
+		Packet p;
+		Registers(p, {});
+		p.Queue(*m_gs, {});
+		m_gs->Flush(GSState::GSFlushReason::UPLOADDIRTYTEX);
+		ASSERT_NE(g_texture_cache->GetTemporaryZ(), nullptr);
+		Queue(m_draw);
+		Queue({});
+		ExpectOnlyDrawn(DrawnBy(m_draw));
 	}
 } // namespace
