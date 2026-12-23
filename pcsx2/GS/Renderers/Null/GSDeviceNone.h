@@ -117,6 +117,4 @@ protected:
 	bool DoCAS(GSTexture* sTex, GSTexture* dTex, bool sharpen_only, const std::array<u32, NUM_CAS_CONSTANTS>& constants) override;
 	void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
 		ShaderConvertSelector shader, Filter filter) override;
-	void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
-		PresentShader shader, Filter filter) override;
 };

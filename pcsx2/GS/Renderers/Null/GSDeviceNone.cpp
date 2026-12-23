@@ -305,8 +305,3 @@ void GSDeviceNone::DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSText
 	ShaderConvertSelector shader, Filter filter)
 {
 }
-
-void GSDeviceNone::DoStretchRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
-	PresentShader shader, Filter filter)
-{
-}

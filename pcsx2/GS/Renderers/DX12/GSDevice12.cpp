@@ -1864,13 +1864,6 @@ void GSDevice12::DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTextur
 		GetConvertPipeline(shader), filter, allow_discard);
 }
 
-void GSDevice12::DoStretchRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
-	PresentShader shader, Filter filter)
-{
-	DoStretchRect(static_cast<GSTexture12*>(sTex), sRect, nullptr, dRect,
-		m_present[static_cast<u32>(shader)].get(), filter, true);
-}
-
 void GSDevice12::PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
 	PresentShader shader, Filter filter)
 {
