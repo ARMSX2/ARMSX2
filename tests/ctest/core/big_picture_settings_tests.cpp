@@ -318,3 +318,38 @@ TEST_F(BigPictureSettings, APadSettingIsSavedWhereItIsReadInEveryLanguage)
 	EXPECT_EQ(Base().GetStringValue("Pad1", "InvertL"), "1");
 	EXPECT_FALSE(Base().ContainsValue("Pad1", "Links umkehren"));
 }
+
+// ------------------------------------------------------------------ macros
+
+TEST_F(BigPictureSettings, AMacrosButtonsCanBePickedInEveryLanguage)
+{
+	StubHost::SetTranslation("Pad", "D-Pad Up", "Steuerkreuz hoch"); // saved as Up
+	Base().SetStringValue("Pad1", "Macro1Binds", "Circle");
+
+	const Page page = &DrawControllerSettingsPage;
+	Press(page, 0, ICON_PF_EMPTY_KEYCAP " Macro Button 1");
+	const std::vector<ImGuiID> rows = Rows(page);
+	const auto heading = std::find(rows.begin(), rows.end(), IdIn(0, ICON_PF_EMPTY_KEYCAP " Macro Button 1"));
+	ASSERT_LT(heading + 2, rows.end());
+	PressId(page, heading[2]); // under the heading: Trigger, then Buttons
+
+	Pick(ICON_FA_SQUARE " Steuerkreuz hoch");
+	EXPECT_EQ(Base().GetStringValue("Pad1", "Macro1Binds"), "Circle & Up");
+	Pick(ICON_FA_SQUARE_CHECK " Circle");
+	EXPECT_EQ(Base().GetStringValue("Pad1", "Macro1Binds"), "Up");
+	Pick(ICON_FA_SQUARE_CHECK " Steuerkreuz hoch");
+	EXPECT_FALSE(Base().ContainsValue("Pad1", "Macro1Binds"));
+
+	Press(page, 0, ICON_PF_EMPTY_KEYCAP " Macro Button 1"); // the page remembers which are unfolded
+}
+
+TEST_F(BigPictureSettings, AMacroMadeForAnotherPadTypeCanBeShown)
+{
+	Base().SetStringValue("Pad1", "Type", "Guitar");
+	Base().SetStringValue("Pad1", "Macro2Binds", "Cross & Up"); // a guitar has no Cross
+
+	const Page page = &DrawControllerSettingsPage;
+	Press(page, 0, ICON_PF_EMPTY_KEYCAP " Macro Button 2");
+	Press(page, 0, ICON_PF_EMPTY_KEYCAP " Macro Button 2");
+	EXPECT_EQ(Base().GetStringValue("Pad1", "Macro2Binds"), "Cross & Up");
+}
