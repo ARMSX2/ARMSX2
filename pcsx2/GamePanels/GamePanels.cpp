@@ -72,6 +72,19 @@ namespace GamePanels
 		return frame;
 	}
 
+	std::vector<Switch> FixedSwitches(const Memory& m, std::span<const Switch> words)
+	{
+		std::vector<Switch> switches(words.begin(), words.end());
+		for (Switch& s : switches)
+		{
+			const u32 value = m.Read(s.address) & s.bits;
+			if (value != s.shown && value != s.hidden)
+				return {};
+			s.marked = value == s.hidden;
+		}
+		return switches;
+	}
+
 	bool OwnDisplay::Update(Game game, std::span<u8> memory, u32 items, bool hardcore)
 	{
 		if (hardcore)

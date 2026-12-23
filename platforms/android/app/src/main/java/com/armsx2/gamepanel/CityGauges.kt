@@ -46,6 +46,10 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
 
     override val mapColumns: Int get() = if (sanAndreas) 12 else 8
 
+    /** The game keeps its radar until the streets are on the panel. */
+    override fun draws(pictures: Pictures): Set<Item> = setOfNotNull(Item.Health, Item.Money, Item.Wanted, Item.Clock,
+        Item.Ammunition.takeIf { sanAndreas }, Item.Map.takeIf { pictures.hasStreets })
+
     // ---- The game's lettering ----------------------------------------------------------------
 
     /** The fonts become white shapes that take any colour. */

@@ -74,10 +74,32 @@ class GameGaugesTest {
         assertEquals(always + Item.Map, gauges.draws(Pictures(emptyMap(), hasStreets = true)))
     }
 
-    @Test fun noOtherGameLeavesAnythingOut() {
-        val leaving = listOf(PanelGame.GranTurismo4, PanelGame.Colossus, PanelGame.RatchetClank3, PanelGame.SpiderMan3)
-        for (game in PanelGame.entries - PanelGame.None - leaving)
-            assertEquals("$game", emptySet<Item>(), game.gauges!!().draws(Pictures(emptyMap(), track = Rect(), hasStreets = true)))
+    @Test fun aCityLeavesOutItsGaugesAndItsRadarWhenTheStreetsAreDrawn() {
+        for (game in CITIES) {
+            val gauges = game.gauges!!()
+            val always = mutableSetOf(Item.Health, Item.Money, Item.Wanted, Item.Clock)
+            if (game == PanelGame.SanAndreas || game == PanelGame.SanAndreas3) always += Item.Ammunition
+            assertEquals("$game", always, gauges.draws(Pictures(emptyMap())))
+            assertEquals("$game", always + Item.Map, gauges.draws(Pictures(emptyMap(), hasStreets = true)))
+        }
+    }
+
+    @Test fun theOtherGamesLeaveOutTheirGauges() {
+        val drawn = mapOf<PanelGame, Set<Item>>(
+            PanelGame.GodOfWar2 to emptySet(),
+            PanelGame.SnakeEater to emptySet(),
+            PanelGame.ArmoredCore3 to emptySet(),
+            PanelGame.Katamari to emptySet(),
+            PanelGame.Burnout3 to emptySet(),
+        )
+        for ((game, items) in drawn) assertEquals("$game", items, game.gauges!!().draws(Pictures(emptyMap())))
+    }
+
+    /** It stands for what no page has. */
+    @Test fun noGameLeavesOutTheOtherItem() {
+        for (game in PanelGame.entries - PanelGame.None) {
+            assertFalse("$game", Item.Other in game.gauges!!().draws(Pictures(emptyMap(), track = Rect(), hasStreets = true)))
+        }
     }
 
     // ---- Lettering ----
@@ -131,5 +153,9 @@ class GameGaugesTest {
         assertTrue("on the map", gauges.tap(frame, 341f, 400f, false))
         assertFalse("a hold", gauges.tap(frame, 341f, 400f, true))
         assertFalse("beside it", gauges.tap(frame, 900f, 400f, false))
+    }
+
+    private companion object {
+        val CITIES = listOf(PanelGame.LibertyCity, PanelGame.ViceCity, PanelGame.SanAndreas, PanelGame.SanAndreas3, PanelGame.LibertyStories)
     }
 }

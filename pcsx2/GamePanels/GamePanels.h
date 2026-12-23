@@ -220,6 +220,9 @@ namespace GamePanels
 		Money,
 		Adrenaline,
 		HeroPoints,
+		Wanted,
+		Clock,
+		Ammunition,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 

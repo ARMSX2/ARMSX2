@@ -63,6 +63,9 @@ namespace GamePanels
 		bool marked = false; // they say by themselves that they were hidden here, also in a state that was loaded
 	};
 
+	/// The switches of words that nothing but the panel writes, or none when one of them is neither hidden nor shown.
+	std::vector<Switch> FixedSwitches(const Memory& m, std::span<const Switch> words);
+
 	/// Where one game's values and pictures come from. The addresses are constants of the identified program. Where a game
 	/// loads its textures at a different address each time, the place goes through one of its pointers.
 	struct Panel

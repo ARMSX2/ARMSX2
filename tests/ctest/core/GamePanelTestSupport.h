@@ -30,6 +30,7 @@ namespace GamePanelTest
 		}
 
 		std::vector<u8>& Bytes() { return m_bytes; }
+		const std::vector<u8>& Bytes() const { return m_bytes; }
 		Frame Read(Game game) const { return Sample(game, m_bytes, false); }
 
 	private:
