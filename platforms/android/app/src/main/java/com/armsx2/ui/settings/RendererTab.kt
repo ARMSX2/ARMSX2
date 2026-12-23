@@ -891,9 +891,10 @@ private fun GsDumpCaptureRow() {
 }
 
 
-/** These settings with the preset just saved at [path] as the one in use. */
+/** These settings with the preset just saved at [path] as the one in use. The file holds its values: changes
+ *  these settings still have for a preset of that name are dropped, or they would hide the saved ones. */
 internal fun Settings.withSavedShaderPreset(path: String): Settings =
-    copy(graphics = graphics.copy(shaderChainPreset = path))
+    copy(graphics = graphics.copy(shaderChainPreset = path, shaderChainParams = graphics.shaderChainParams - path))
 
 @Composable
 internal fun ShaderTools(s: Settings, apply: (Settings) -> Unit, onPacksChanged: () -> Unit = {}) {

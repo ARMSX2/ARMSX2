@@ -180,6 +180,10 @@ object ShaderIndex {
      *  whole chain from another file and only overrides parameters. */
     private val REFERENCE_RE = Regex("""^\s*#reference\s+(.+?)\s*$""", RegexOption.IGNORE_CASE)
 
+    /** The preset [line] names as the one its file is built on, or null when it names none. */
+    internal fun referenceIn(line: String): String? =
+        REFERENCE_RE.find(line)?.let { it.groupValues[1].trim().trim('"', '\'') }
+
     /** What one `.slangp` says about its own cost: its pass count, the presets it inherits
      *  one from, or both. [resolvePasses] prefers a local count, which is the RetroArch rule. */
     private class PresetFacts(val shaders: Int?, val references: List<String>)
@@ -197,9 +201,7 @@ object ShaderIndex {
                         // answer — stop reading.
                         if (shaders != null) return@useLines
                     }
-                    REFERENCE_RE.find(line)?.let {
-                        references.add(it.groupValues[1].trim().trim('"', '\''))
-                    }
+                    referenceIn(line)?.let(references::add)
                 }
             }
         } catch (_: Exception) {
