@@ -1,0 +1,46 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+#include "Session.h"
+
+#include "pcsx2/Config.h"
+#include "pcsx2/VMManager.h"
+
+#include "common/SettingsInterface.h"
+
+void SDLFrontend::ApplyFrontendSettings(SettingsInterface& si)
+{
+	// These override anything the INI might have for fields that don't make sense without a desktop:
+	//  - Vulkan renderer (only one with VK_KHR_display direct-display path).
+	//  - Fullscreen always (no window manager to support windowed mode).
+	//  - SDL gamepad input (no Qt-coupled keyboard input layer).
+	si.SetBoolValue("InputSources", "SDL", true);
+	// Don't disable user-set values they may have customised — only fill
+	// in missing defaults for first-run.
+	if (!si.ContainsValue("EmuCore/GS", "Renderer"))
+		si.SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::VK));
+	if (!si.ContainsValue("EmuCore/GS", "FullscreenMode"))
+		si.SetBoolValue("EmuCore/GS", "FullscreenMode", true);
+}
+
+bool SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui)
+{
+	return false;
+}
+
+SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, bool big_picture)
+{
+	if (!params.filename.empty() || params.source_type.has_value())
+		return StartMode::Boot;
+
+	return big_picture ? StartMode::BigPicture : StartMode::Nothing;
+}
+
+void SDLFrontend::StopRequest::Ask(bool save_state)
+{
+}
+
+bool SDLFrontend::StopRequest::Take(bool by_default)
+{
+	return false;
+}

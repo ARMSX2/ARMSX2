@@ -64,6 +64,8 @@
 #include "common/StringUtil.h"
 #include "common/Threading.h"
 
+#include "Session.h"
+
 #include "pcsx2/PrecompiledHeader.h"
 
 #include "pcsx2/Achievements.h"
@@ -106,6 +108,9 @@ static std::unique_ptr<INISettingsInterface> s_secrets_settings;
 
 // Shutdown signal from SIGTERM/SIGINT or VM exit.
 static std::atomic<bool> s_shutdown_requested{false};
+
+// Whether the game that is stopping leaves a resume state.
+static SDLFrontend::StopRequest s_stop_request;
 
 // Display mode requested via --fullscreen-mode (0 = let the renderer pick the
 // display's preferred mode).
@@ -235,21 +240,9 @@ bool Pcsx2SDL::InitializeConfig()
 	if (FileSystem::FileExists(secrets_path.c_str()))
 		s_secrets_settings->Load();
 
-	// Apply handheld-frontend defaults. These override anything the INI
-	// might have for fields that don't make sense without a desktop:
-	//  - Vulkan renderer (only one with VK_KHR_display direct-display path).
-	//  - Fullscreen always (no window manager to support windowed mode).
-	//  - SDL gamepad input (no Qt-coupled keyboard input layer).
 	{
 		auto lock = Host::GetSettingsLock();
-		s_base_settings->SetBoolValue("InputSources", "SDL", true);
-		// Don't disable user-set values they may have customised — only fill
-		// in missing defaults for first-run.
-		if (!s_base_settings->ContainsValue("EmuCore/GS", "Renderer"))
-			s_base_settings->SetIntValue("EmuCore/GS", "Renderer",
-				static_cast<int>(GSRendererType::VK));
-		if (!s_base_settings->ContainsValue("EmuCore/GS", "FullscreenMode"))
-			s_base_settings->SetBoolValue("EmuCore/GS", "FullscreenMode", true);
+		SDLFrontend::ApplyFrontendSettings(*s_base_settings);
 	}
 
 	// Persist any first-run defaults so the user can hand-edit
@@ -636,8 +629,8 @@ void Host::CheckForSettingsChanges(const Pcsx2Config& old_config)
 
 bool Host::RequestResetSettings(bool folders, bool core, bool controllers, bool hotkeys, bool ui)
 {
-	// FullscreenUI will trigger this; no UI is wired to drive it yet.
-	return false;
+	auto lock = Host::GetSettingsLock();
+	return SDLFrontend::ResetSettings(*s_base_settings, folders, core, controllers, hotkeys, ui);
 }
 
 void Host::SetDefaultUISettings(SettingsInterface& si)
@@ -984,6 +977,7 @@ void Host::RequestExitBigPicture()
 
 void Host::RequestVMShutdown(bool allow_confirm, bool allow_save_state, bool default_save_state)
 {
+	s_stop_request.Ask(allow_save_state && default_save_state);
 	VMManager::SetState(VMState::Stopping);
 }
 
@@ -1170,7 +1164,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 				continue;
 
 			case VMState::Stopping:
-				VMManager::Shutdown(false);
+				VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown));
 				// After a clean shutdown, fall through to Shutdown / Paused.
 				continue;
 
@@ -1229,7 +1223,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	// directly it will still be open here.
 	// An exit request can leave the loop before its Stopping case runs.
 	if (VMManager::HasValidVM() || VMManager::GetState() == VMState::Stopping)
-		VMManager::Shutdown(false);
+		VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown));
 	if (MTGS::IsOpen())
 	{
 		MTGS::SetRunIdle(false);
@@ -1287,24 +1281,15 @@ int main(int argc, char* argv[])
 	if (!Pcsx2SDL::ParseCommandLineArgs(argc, argv, params))
 		return EXIT_FAILURE;
 
-	const bool have_boot_target = !params.filename.empty() || params.source_type.has_value();
-	bool start_in_fsui = false;
-	if (!have_boot_target)
+	const SDLFrontend::StartMode start = SDLFrontend::ChooseStart(
+		params, s_force_bigpicture || Host::GetBaseBoolSettingValue("UI", "StartBigPictureMode", true));
+	if (start == SDLFrontend::StartMode::Nothing)
 	{
-		// No ISO supplied and no --bios-only — only valid if the
-		// StartBigPictureMode flag is set, in which case the frontend starts
-		// in the FullscreenUI game-picker.
-		if (s_force_bigpicture || Host::GetBaseBoolSettingValue("UI", "StartBigPictureMode", true))
-		{
-			start_in_fsui = true;
-		}
-		else
-		{
-			std::fprintf(stderr, "No ISO path supplied. Use --bios-only to boot the BIOS, "
-								 "or set UI/StartBigPictureMode=true in PCSX2.ini for the game-picker.\n");
-			return EXIT_FAILURE;
-		}
+		std::fprintf(stderr, "No ISO path supplied. Use --bios-only to boot the BIOS, "
+							 "or set UI/StartBigPictureMode=true in PCSX2.ini for the game-picker.\n");
+		return EXIT_FAILURE;
 	}
+	const bool start_in_fsui = (start == SDLFrontend::StartMode::BigPicture);
 
 	if (s_headless)
 	{

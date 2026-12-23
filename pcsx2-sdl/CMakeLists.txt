@@ -13,6 +13,8 @@ endif()
 
 target_sources(pcsx2-sdl PRIVATE
 	Main.cpp
+	Session.cpp
+	Session.h
 )
 
 target_include_directories(pcsx2-sdl PRIVATE
