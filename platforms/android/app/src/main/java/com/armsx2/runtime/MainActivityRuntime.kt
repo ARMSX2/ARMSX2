@@ -1660,9 +1660,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // autosave state when the user has the toggle on, so the next boot can
             // auto-load it. An explicit Save-and-Exit still forces it via saveAutosave.
             // A stop tried again never saves: its first try did, from the game as it was.
-            val doAutosave = !repeat && !closeUnsaved && (saveAutosave ||
-                (!restartAfterStop &&
-                    runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false)))
+            val doAutosave = !repeat && !closeUnsaved && (saveAutosave || (!restartAfterStop && autoSaveOnExit()))
             // The game can run on for its autosave, and stay open if there is none.
             if (doAutosave && speedChanged) applySpeed()
             vmStopControl.execute {
@@ -1732,6 +1730,25 @@ open class MainActivityRuntime : ComponentActivity() {
                 }
             }
             return true
+        }
+
+        private fun autoSaveOnExit() = runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false)
+
+        /**
+         * Auto-save on exit for a game that is still open when the app itself ends, for example because it was
+         * swiped away. It runs behind whatever the stop thread is doing, a stop or an autosave, and this waits
+         * for it up to [FINISH_AUTOSAVE_WAIT_MS]. One try only: the game is held by now, so a memory card that is
+         * busy would stay busy. The game wrote it within the last seconds, so little is lost.
+         */
+        private fun autosaveBeforeFinish() {
+            if (!autoSaveOnExit() || !coreState().hasGame) return
+            val save = vmStopControl.submit {
+                // A stop that was under way can have closed the game.
+                if (coreState().hasGame && canAutosave())
+                    println("@@ANDROID_STOP_JAVA@@ finish autosave=${NativeApp.saveAutosaveState(autosaveKeep())}")
+            }
+            runCatching { save.get(FINISH_AUTOSAVE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                .onFailure { println("@@ANDROID_STOP_JAVA@@ finish autosave not done: $it") }
         }
 
         /** Whether what the core runs can have an autosave. */
@@ -2070,6 +2087,9 @@ open class MainActivityRuntime : ComponentActivity() {
          *  minute), so a freshly-lowered setting takes effect promptly without the job
          *  spinning. */
         private const val AUTOSAVE_POLL_MS = 15_000L
+
+        /** How long the end of the app waits for its autosave. The shutdown after it waits up to five seconds more. */
+        private const val FINISH_AUTOSAVE_WAIT_MS = 5_000L
 
         private var autosaveIntervalJob: kotlinx.coroutines.Job? = null
 
@@ -6653,6 +6673,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // Real finish only — a configuration recreate must NOT tear the second-display panel
         // down (it would flicker away and rebuild on every rotation/density change).
         runCatching { com.armsx2.SecondScreen.release(applicationContext) }
+        runCatching { autosaveBeforeFinish() }
         NativeApp.shutdown()
         // The game was stopped by the app's own exit. The VM thread's own clear races the kill
         // below, so do it here, where it is certain to run before the process goes.
