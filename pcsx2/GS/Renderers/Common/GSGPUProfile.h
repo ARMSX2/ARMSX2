@@ -457,7 +457,6 @@ class GpuProfileDetector
 public:
 	static GpuProfileOverride ParseOverride(std::string_view value);
 	static const char* OverrideToConfigString(GpuProfileOverride value);
-	static const char* OverrideToString(GpuProfileOverride value);
 	static const char* RuntimeProfileToString(RuntimeGpuProfile value);
 	static const char* ArchitectureToString(MobileGpuArchitecture value);
 

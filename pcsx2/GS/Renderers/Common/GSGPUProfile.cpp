@@ -215,24 +215,6 @@ const char* GpuProfileDetector::OverrideToConfigString(GpuProfileOverride value)
 	}
 }
 
-const char* GpuProfileDetector::OverrideToString(GpuProfileOverride value)
-{
-	switch (value)
-	{
-		case GpuProfileOverride::Mali:
-			return "Force Mali";
-		case GpuProfileOverride::Adreno:
-			return "Force Adreno";
-		case GpuProfileOverride::PowerVR:
-			return "Force PowerVR";
-		case GpuProfileOverride::Xclipse:
-			return "Force Xclipse";
-		case GpuProfileOverride::Auto:
-		default:
-			return "Auto";
-	}
-}
-
 const char* GpuProfileDetector::RuntimeProfileToString(RuntimeGpuProfile value)
 {
 	switch (value)
