@@ -807,6 +807,45 @@ TEST(CoverJob, AFolderThatCannotBeWrittenIsAFailureNotACrash)
 	const CoverJobSummary summary = rig.Run({Item("SLUS-10001")});
 	EXPECT_EQ(summary.downloaded, 0u);
 	EXPECT_EQ(summary.failed, 1u);
+	EXPECT_EQ(summary.end, CoverJobEnd::DiskError);
+}
+
+TEST(CoverJob, SeveralCoversInARowThatCannotBeSavedEndTheRunAndAreNotTheServersFault)
+{
+	Rig rig;
+	ASSERT_TRUE(FileSystem::WriteStringToFile(rig.dir.File("covers").c_str(), "x"));
+	std::vector<CoverWorkItem> items;
+	for (int i = 0; i < 6; i++)
+	{
+		const std::string serial = fmt::format("SLUS-{:05d}", 50000 + i);
+		rig.http.Ok(Ps2Jpg(serial), Jpeg(), "image/jpeg");
+		items.push_back(Item(serial));
+	}
+
+	const CoverJobSummary summary = rig.Run(items);
+	EXPECT_EQ(summary.end, CoverJobEnd::DiskError);
+	EXPECT_EQ(summary.failed, 3u);
+	EXPECT_EQ(summary.requests, 3u);
+}
+
+TEST(CoverJob, OneCoverThatCannotBeSavedDoesNotHideTheOthers)
+{
+	Rig rig;
+	ASSERT_TRUE(FileSystem::CreateDirectoryPath(rig.CoverFile("SLUS-10001.jpg").c_str(), true)); // a folder in its place
+	rig.http.Ok(Ps2Jpg("SLUS-10001"), Jpeg(), "image/jpeg");
+	rig.http.Ok(Ps2Jpg("SLUS-10002"), Jpeg(), "image/jpeg");
+
+	const CoverJobSummary summary = rig.Restyle({{"SLUS-10001", ""}, {"SLUS-10002", ""}}, CoverStyle::Flat2D);
+	EXPECT_EQ(summary.end, CoverJobEnd::Completed);
+	EXPECT_EQ(summary.downloaded, 1u);
+	EXPECT_EQ(summary.failed, 1u);
+}
+
+TEST(CoverJob, OneGameTheServerDoesNotAnswerForIsNoDiskError)
+{
+	Rig rig;
+	rig.http.Status(Ps2Jpg("SLUS-10001"), 503);
+	EXPECT_EQ(rig.Run({Item("SLUS-10001")}).end, CoverJobEnd::Completed);
 }
 
 TEST(CoverJob, ForcedRedownloadReplacesTheOldCoverAndIgnoresTheMissCache)
@@ -931,6 +970,7 @@ TEST(CoverJob, ForcedRedownloadKeepsACoverItCannotCopy)
 		const CoverJobSummary summary = rig.Restyle({{"SLUS-10001", cover}}, style);
 		EXPECT_EQ(ReadFile(cover), "drawn");
 		EXPECT_EQ(summary.failed, 1u);
+		EXPECT_EQ(summary.end, CoverJobEnd::DiskError);
 	}
 }
 

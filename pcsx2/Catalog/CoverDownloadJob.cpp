@@ -263,7 +263,8 @@ namespace Catalog
 			AlreadyHadCover, ///< Downloaded fine, but a cover (with `force`, one of the player's) appeared meanwhile; the download was dropped.
 			Miss, ///< The server has no usable image for this URL.
 			RateLimited,
-			Failed, ///< No usable answer from the server (transport error, 5xx, disk error).
+			Failed, ///< No usable answer from the server (transport error, 5xx).
+			DiskError, ///< The cover arrived and could not be written, or the one it replaces could not be copied.
 			Cancelled,
 		};
 
@@ -396,15 +397,15 @@ namespace Catalog
 			const std::string path = Path::Combine(m_options.covers_dir, item.serial + extension);
 			const bool delete_old = item.force && !item.replace_path.empty() && item.replace_path != path;
 			if (item.force && !CopyUnlessDownloaded(item.serial, path))
-				return Attempt::Failed;
+				return Attempt::DiskError;
 			if (delete_old && !CopyUnlessDownloaded(item.serial, item.replace_path))
-				return Attempt::Failed;
+				return Attempt::DiskError;
 
 			Error error;
 			if (!WriteFileAtomic(path, response.body, &error))
 			{
 				Console.WarningFmt("Covers: could not write {}: {}", path, error.GetDescription());
-				return Attempt::Failed;
+				return Attempt::DiskError;
 			}
 			m_record.SetDownloaded(path, response.body);
 
@@ -466,6 +467,7 @@ namespace Catalog
 
 			u32 done = 0;
 			u32 consecutive_failures = 0;
+			bool disk_error = false; // what the last failure was
 			for (CoverWorkItem& item : work)
 			{
 				if (m_options.cancel.IsCancelled())
@@ -536,9 +538,10 @@ namespace Catalog
 						}
 						continue; // the disc's own serial is next
 					}
-					else if (attempt == Attempt::Failed)
+					else if (attempt == Attempt::Failed || attempt == Attempt::DiskError)
 					{
 						failed = true;
+						disk_error = (attempt == Attempt::DiskError);
 						break;
 					}
 					else if (attempt == Attempt::RateLimited)
@@ -590,11 +593,15 @@ namespace Catalog
 
 				if (consecutive_failures >= m_options.max_consecutive_failures)
 				{
-					Console.WarningFmt("Covers: {} downloads in a row got no answer; giving up for now", consecutive_failures);
-					m_summary.end = CoverJobEnd::NetworkDown;
+					Console.WarningFmt("Covers: {} downloads in a row failed, the last one because {}; giving up for now", consecutive_failures,
+						disk_error ? "it could not be saved" : "the server did not answer");
+					m_summary.end = disk_error ? CoverJobEnd::DiskError : CoverJobEnd::NetworkDown;
 					break;
 				}
 			}
+
+			if (m_summary.end == CoverJobEnd::Completed && m_summary.downloaded == 0 && disk_error)
+				m_summary.end = CoverJobEnd::DiskError;
 
 			SaveMissCache();
 			Report(done, std::string());
