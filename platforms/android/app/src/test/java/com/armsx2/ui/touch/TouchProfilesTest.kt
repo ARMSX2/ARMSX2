@@ -11,6 +11,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -220,5 +221,13 @@ class TouchProfilesTest {
         TouchControls.syncFolder(root.root)
         assertEquals(listOf("Default"), read().map { it.name })
         assertEquals(1, files().size)
+    }
+
+    @Test fun aFileThatIsNotAProfileIsLeftAlone() {
+        File(root.root, "mine.touch.json").writeText("{\"name\": \"Mine\", \"layout\": {")
+        File(root.root, "pad.pad.json").writeText("{}")
+        TouchControls.syncFolder(root.root)
+        assertTrue(files().toString(), files().containsAll(listOf("mine.touch.json", "pad.pad.json")))
+        assertEquals(listOf("Default", "Racing"), read().map { it.name })
     }
 }

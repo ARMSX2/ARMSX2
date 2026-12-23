@@ -1423,15 +1423,21 @@ object TouchControls {
         return name.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + "-" + hash + PROFILE_FILE_SUFFIX
     }
 
+    /** The profile in [file], or null when it does not hold one. */
+    private fun readCopy(file: File): TouchProfile? =
+        runCatching { TouchProfile.fromJson(JSONObject(file.readText())) }.getOrNull()
+
     /** Mirror the in-memory profiles to the portable folder [dir]: write each one and
-     *  delete orphaned files (covers delete/rename). Best-effort. */
+     *  delete orphaned files (covers delete/rename). A file that cannot be read, such
+     *  as one with a slip in it from editing by hand, was never taken in, so it stays.
+     *  Best-effort. */
     internal fun syncFolder(dir: File) {
         runCatching {
             val want = HashMap<String, TouchProfile>()
             for (p in profiles) want[fileNameFor(p.name)] = p
             for ((fn, p) in want) File(dir, fn).writeText(p.toJson().toString())
             dir.listFiles { f -> f.name.endsWith(PROFILE_FILE_SUFFIX) }?.forEach { f ->
-                if (f.name !in want) runCatching { f.delete() }
+                if (f.name !in want && readCopy(f) != null) runCatching { f.delete() }
             }
         }
     }
@@ -1442,12 +1448,8 @@ object TouchControls {
             val have = list.map { it.name }.toHashSet()
             dir.listFiles { f -> f.name.endsWith(PROFILE_FILE_SUFFIX) }
                 ?.sortedBy { it.name }
-                ?.forEach { f ->
-                    runCatching {
-                        val prof = TouchProfile.fromJson(JSONObject(f.readText()))
-                        if (prof.name !in have) { list.add(prof); have.add(prof.name) }
-                    }
-                }
+                ?.mapNotNull(::readCopy)
+                ?.forEach { prof -> if (have.add(prof.name)) list.add(prof) }
         }
     }
 
