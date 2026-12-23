@@ -10,6 +10,7 @@
 #include "common/Error.h"
 #include "common/FileSystem.h"
 #include "common/Path.h"
+#include "common/SHA256.h"
 
 #include "fmt/format.h"
 
@@ -124,6 +125,88 @@ namespace Catalog
 	{
 		m_backoff_until = now + static_cast<std::time_t>(duration.count());
 		m_dirty = true;
+	}
+
+	static std::mutex s_cover_record_mutex;
+
+	CoverRecord::CoverRecord(std::string covers_dir)
+		: m_path(Path::Combine(covers_dir, FILE_NAME))
+	{
+	}
+
+	std::map<std::string, std::string> CoverRecord::Load() const
+	{
+		std::map<std::string, std::string> files;
+		const std::optional<std::string> text = FileSystem::ReadFileToString(m_path.c_str());
+		rapidjson::Document doc;
+		if (!text.has_value() || !ParseJson(*text, &doc) || !doc.IsObject())
+			return files;
+
+		if (const auto it = doc.FindMember("covers"); it != doc.MemberEnd() && it->value.IsObject())
+		{
+			for (const auto& member : it->value.GetObject())
+			{
+				if (member.value.IsString())
+					files.emplace(std::string(member.name.GetString(), member.name.GetStringLength()), member.value.GetString());
+			}
+		}
+		return files;
+	}
+
+	bool CoverRecord::Set(const std::string& path, std::string hash)
+	{
+		std::lock_guard lock(s_cover_record_mutex);
+		std::map<std::string, std::string> files = Load();
+		files[std::string(Path::GetFileName(path))] = std::move(hash);
+
+		rapidjson::Document doc;
+		doc.SetObject();
+		auto& alloc = doc.GetAllocator();
+		doc.AddMember("version", 1, alloc);
+		rapidjson::Value covers(rapidjson::kObjectType);
+		for (const auto& [name, file_hash] : files)
+		{
+			covers.AddMember(rapidjson::Value(name.c_str(), static_cast<rapidjson::SizeType>(name.size()), alloc),
+				rapidjson::Value(file_hash.c_str(), static_cast<rapidjson::SizeType>(file_hash.size()), alloc), alloc);
+		}
+		doc.AddMember("covers", covers, alloc);
+
+		Error error;
+		if (!WriteJsonFileAtomic(m_path, doc, &error))
+		{
+			Console.WarningFmt("Covers: could not save {}: {}", m_path, error.GetDescription());
+			return false;
+		}
+		return true;
+	}
+
+	bool CoverRecord::SetDownloaded(const std::string& path, std::string_view bytes)
+	{
+		return Set(path, SHA256Digest::HashHex(bytes));
+	}
+
+	bool CoverRecord::SetPlayers(const std::string& path)
+	{
+		return Set(path, {});
+	}
+
+	CoverOwner CoverRecord::OwnerOf(const std::string& serial, const std::string& path) const
+	{
+		const std::string name(Path::GetFileName(path));
+		if (name != serial + ".jpg" && name != serial + ".png" && name != serial + ".webp")
+			return CoverOwner::Player;
+
+		std::map<std::string, std::string> files;
+		{
+			std::lock_guard lock(s_cover_record_mutex);
+			files = Load();
+		}
+		const auto it = files.find(name);
+		if (it == files.end())
+			return CoverOwner::Unknown;
+
+		const std::optional<std::string> bytes = FileSystem::ReadFileToString(path.c_str());
+		return (bytes.has_value() && SHA256Digest::HashHex(*bytes) == it->second) ? CoverOwner::Downloader : CoverOwner::Player;
 	}
 
 	std::string ImageExtensionForBytes(const void* data, size_t size)
@@ -247,6 +330,7 @@ namespace Catalog
 				Console.WarningFmt("Covers: could not write {}: {}", path, error.GetDescription());
 				return Attempt::Failed;
 			}
+			CoverRecord(m_options.covers_dir).SetDownloaded(path, response.body);
 
 			if (item.force && !item.replace_path.empty() && item.replace_path != path)
 				FileSystem::DeleteFilePath(item.replace_path.c_str());

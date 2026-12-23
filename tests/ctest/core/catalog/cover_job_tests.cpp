@@ -54,6 +54,18 @@ namespace
 
 	bool Exists(const std::string& path) { return FileSystem::FileExists(path.c_str()); }
 
+	// The cover pictures in `dir` and below it.
+	size_t PicturesIn(const std::string& dir)
+	{
+		size_t count = 0;
+		for (const auto& entry : std::filesystem::recursive_directory_iterator(dir))
+		{
+			const std::string extension = entry.path().extension().string();
+			count += (extension == ".jpg" || extension == ".png");
+		}
+		return count;
+	}
+
 	constexpr std::time_t T0 = 1'800'000'000;
 
 	CoverWorkItem Item(const std::string& serial, CoverPlatform platform = CoverPlatform::PS2)
@@ -215,6 +227,48 @@ TEST(CoverMissCacheTest, AMemoryOnlyCacheKeepsWhatItHolds)
 	EXPECT_FALSE(cache.Load(T0));
 	EXPECT_TRUE(cache.IsMissed("https://x/a.jpg", T0));
 	EXPECT_TRUE(cache.Save());
+}
+
+TEST(CoverRecordTest, TellsADownloadedCoverFromThePlayersOwn)
+{
+	ScopedTempDir dir;
+	const auto put = [&dir](const std::string& name, const char* text) {
+		const std::string path = dir.File(name);
+		EXPECT_TRUE(FileSystem::WriteStringToFile(path.c_str(), text));
+		return path;
+	};
+	const std::string cover = put("SLUS-21007.jpg", "downloaded");
+	ASSERT_TRUE(CoverRecord(dir.Dir()).SetDownloaded(cover, "downloaded"));
+	EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Downloader);
+
+	// The player put another picture in its place.
+	put("SLUS-21007.jpg", "drawn");
+	EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Player);
+
+	// A name the downloader uses, and nothing says who made it, until the player chooses it.
+	const std::string other = put("SLUS-21007.png", "png");
+	EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", other), CoverOwner::Unknown);
+	ASSERT_TRUE(CoverRecord(dir.Dir()).SetPlayers(other));
+	EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", other), CoverOwner::Player);
+	EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Player); // the first entry is still there
+
+	// Names the downloader never uses for this game.
+	for (const char* name : {"Kuon.jpg", "SLUS-21007.jpeg", "SLES-50021.jpg", "SLUS-21007"})
+		EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", put(name, "x")), CoverOwner::Player) << name;
+}
+
+TEST(CoverRecordTest, ADamagedRecordKnowsNothing)
+{
+	ScopedTempDir dir;
+	const std::string cover = dir.File("SLUS-21007.jpg");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(cover.c_str(), "x"));
+	for (const char* damaged : {"", "{\"covers\":", "[]", R"({"covers":[]})", R"({"covers":{"SLUS-21007.jpg":1}})"})
+	{
+		ASSERT_TRUE(FileSystem::WriteStringToFile(dir.File(CoverRecord::FILE_NAME).c_str(), damaged));
+		EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Unknown) << damaged;
+	}
+	ASSERT_TRUE(CoverRecord(dir.Dir()).SetDownloaded(cover, "x"));
+	EXPECT_EQ(CoverRecord(dir.Dir()).OwnerOf("SLUS-21007", cover), CoverOwner::Downloader);
 }
 
 TEST(CoverJob, SavesEachCoverUnderItsSerialWithTheExtensionOfItsBytes)
@@ -551,13 +605,9 @@ TEST(CoverJob, CancellingBetweenGamesStopsTheRunCleanly)
 	EXPECT_EQ(rig.http.Requests().size(), 3u);
 
 	// Nothing half-written is left in the covers folder.
-	size_t files = 0;
 	for (const auto& entry : std::filesystem::directory_iterator(rig.CoversDir()))
-	{
 		EXPECT_NE(entry.path().extension(), ".tmp");
-		files++;
-	}
-	EXPECT_EQ(files, 3u);
+	EXPECT_EQ(PicturesIn(rig.CoversDir()), 3u);
 }
 
 TEST(CoverJob, ACancelAlreadyRaisedMeansNoRequests)
@@ -639,8 +689,9 @@ TEST(CoverJob, ForcedRedownloadReplacesTheOldCoverAndIgnoresTheMissCache)
 {
 	Rig rig;
 	std::filesystem::create_directories(rig.CoversDir());
-	const std::string old_cover = rig.CoverFile("Kuon.png");
+	const std::string old_cover = rig.CoverFile("SLUS-21007.png");
 	ASSERT_TRUE(FileSystem::WriteStringToFile(old_cover.c_str(), "old"));
+	ASSERT_TRUE(CoverRecord(rig.CoversDir()).SetDownloaded(old_cover, "old"));
 	rig.misses->RecordMiss(Ps2Jpg("SCAJ-20078"), rig.now);
 	ASSERT_TRUE(rig.misses->Save()); // a run starts by reading the file, so the miss has to be on disk
 	rig.http.Ok(Ps2Jpg("SCAJ-20078"), Jpeg(), "image/jpeg");
@@ -659,6 +710,7 @@ TEST(CoverJob, ForcedRedownloadReplacesTheOldCoverAndIgnoresTheMissCache)
 	EXPECT_EQ(ReadFile(rig.CoverFile("SLUS-21007.jpg")), Jpeg());
 	EXPECT_FALSE(Exists(old_cover));
 	EXPECT_FALSE(rig.misses->IsMissed(Ps2Jpg("SCAJ-20078"), rig.now)); // a hit clears the old miss
+	EXPECT_EQ(PicturesIn(rig.dir.Dir()), 1u); // a cover that can be downloaded again leaves no copy
 }
 
 TEST(CoverJob, ForcedRedownloadKeepsTheOldCoverWhenTheServerHasNothing)

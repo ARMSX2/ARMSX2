@@ -34,6 +34,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -76,6 +77,39 @@ namespace Catalog
 		std::map<std::string, std::time_t> m_misses;
 		std::time_t m_backoff_until = 0;
 		bool m_dirty = false;
+	};
+
+	enum class CoverOwner
+	{
+		Downloader, ///< The file is what the downloader wrote.
+		Player, ///< The player chose it: its name is one the downloader never uses, or its bytes are not the ones it wrote.
+		Unknown, ///< Named <serial>.<ext> with no record: the player's, or a download that was not recorded.
+	};
+
+	/// Which cover files the downloader wrote, kept beside them in <covers_dir>/downloaded.json as file
+	/// name -> SHA-256 of the bytes written, or "" for a cover the player chose. The UI writes it too
+	/// while a job runs, so every call reads the file again. Safe to use from any thread.
+	class CoverRecord
+	{
+	public:
+		static constexpr const char* FILE_NAME = "downloaded.json";
+
+		explicit CoverRecord(std::string covers_dir);
+
+		/// Whose the existing cover `path` of the game `serial` is. A file that cannot be read is the player's.
+		CoverOwner OwnerOf(const std::string& serial, const std::string& path) const;
+
+		/// Notes that the downloader wrote `bytes` to `path`, a file in the covers folder.
+		bool SetDownloaded(const std::string& path, std::string_view bytes);
+
+		/// Notes that the player chose the cover at `path`, a file in the covers folder.
+		bool SetPlayers(const std::string& path);
+
+	private:
+		std::map<std::string, std::string> Load() const;
+		bool Set(const std::string& path, std::string hash);
+
+		std::string m_path;
 	};
 
 	struct CoverWorkItem
@@ -127,6 +161,7 @@ namespace Catalog
 		u32 skipped_known_miss = 0; ///< Every URL was in the miss cache; no request made.
 		u32 missed = 0; ///< Asked, and every URL answered 404 or sent no image.
 		u32 failed = 0; ///< Transport or server errors; not remembered, retried next run.
+		u32 kept_own = 0; ///< Forced downloads not made because the player chose the game's cover.
 		u32 requests = 0;
 	};
 

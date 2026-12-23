@@ -3461,6 +3461,9 @@ void MainWindow::setGameListEntryCoverImage(const GameList::Entry& entry)
 		return;
 	}
 
+	// Downloading covers again leaves a cover the player chose alone.
+	Catalog::CoverRecord(EmuFolders::Covers).SetPlayers(new_filename.toStdString());
+
 	if (!old_filename.isEmpty() && old_filename != new_filename && !QFile::remove(old_filename))
 	{
 		QMessageBox::critical(this, tr("Copy Error"), tr("Failed to remove '%1'").arg(old_filename));
