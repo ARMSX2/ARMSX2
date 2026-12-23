@@ -734,8 +734,9 @@ free_bo(int fd, struct bo *bo)
 }
 
 /* An allocation of one page with the given flags; SAME_VA ones are
- * written and read back through the CPU mapping. */
-static void
+ * written and read back through the CPU mapping. Returns the kernel's errno,
+ * or 0 if it gave the memory. */
+static int
 check_alloc(struct probe *p, int fd, const char *name, uint64_t flags)
 {
    step_begin(p);
@@ -749,12 +750,13 @@ check_alloc(struct probe *p, int fd, const char *name, uint64_t flags)
       if (w[0] != 0x4d414c49u || w[1023] != 0x50524f42u) {
          free_bo(fd, &bo);
          step_end(p, name, -1, "CPU mapping does not read back what was written");
-         return;
+         return 0;
       }
    }
    if (!e)
       free_bo(fd, &bo);
    step_end(p, name, e, e ? what : NULL);
+   return e;
 }
 
 /* CS_QUEUE_GROUP_CREATE in the form the driver uses: the version says which
@@ -856,21 +858,24 @@ csf_checks(struct probe *p, int fd, unsigned uk_minor, struct csf_info *ci)
    step_end(p, "mem_jit_init", jit_err, NULL);
 
    /* The memory groups the malisx2 driver uses: 0, 6 for most memory and
-    * 9 for thread-local storage. A kernel whose memory group manager does
-    * not know a group refuses the allocation. */
+    * 9 for thread-local storage. A kernel may have no memory in a group
+    * (Google's Tensor kernels answer ENOMEM for 6 and 9); the driver uses
+    * group 0 there, and so do the checks below. */
    const uint64_t same_va = KB_MEM_PROT_ALL | KB_MEM_SAME_VA | KB_MEM_COHERENT_LOCAL;
    check_alloc(p, fd, "alloc_group0", same_va | KB_MEM_GROUP_ID(0));
-   check_alloc(p, fd, "alloc_group6", same_va | KB_MEM_GROUP_ID(6));
+   const uint64_t main_group =
+      check_alloc(p, fd, "alloc_group6", same_va | KB_MEM_GROUP_ID(6)) == ENOMEM
+         ? KB_MEM_GROUP_ID(0) : KB_MEM_GROUP_ID(6);
    check_alloc(p, fd, "alloc_tls_group9",
                KB_MEM_PROT_GPU_RD | KB_MEM_PROT_GPU_WR | KB_MEM_GROUP_ID(9));
    /* Shader code: not SAME_VA, so it lands in the executable zone. */
    check_alloc(p, fd, "alloc_exec",
                KB_MEM_PROT_CPU_RD | KB_MEM_PROT_CPU_WR | KB_MEM_PROT_GPU_RD |
-                  KB_MEM_PROT_GPU_EX | KB_MEM_GROUP_ID(6));
+                  KB_MEM_PROT_GPU_EX | main_group);
    /* Sync objects the firmware waits on. */
    check_alloc(p, fd, "alloc_csf_event",
                KB_MEM_PROT_ALL | KB_MEM_SAME_VA | KB_MEM_COHERENT_SYSTEM |
-                  KB_MEM_CSF_EVENT | KB_MEM_GROUP_ID(6));
+                  KB_MEM_CSF_EVENT | main_group);
 
    /* A queue group with three streams, as the driver creates, and one
     * queue registered and bound to it. Nothing is kicked. */
@@ -895,7 +900,7 @@ csf_checks(struct probe *p, int fd, unsigned uk_minor, struct csf_info *ci)
       step_begin(p);
       struct bo ring;
       const char *what = NULL;
-      e = alloc_bo(p, fd, same_va | KB_MEM_GROUP_ID(6), KB_PAGE_SIZE, &ring, &what);
+      e = alloc_bo(p, fd, same_va | main_group, KB_PAGE_SIZE, &ring, &what);
       if (!e) {
          struct kb_cs_queue_register qr = {
             .buffer_gpu_addr = ring.va,
@@ -941,7 +946,7 @@ csf_checks(struct probe *p, int fd, unsigned uk_minor, struct csf_info *ci)
       step_begin(p);
       struct bo desc;
       const char *what = NULL;
-      e = alloc_bo(p, fd, same_va | KB_MEM_GROUP_ID(6), KB_PAGE_SIZE, &desc, &what);
+      e = alloc_bo(p, fd, same_va | main_group, KB_PAGE_SIZE, &desc, &what);
       if (!e) {
          memset(desc.cpu, 0, desc.size);
          union kb_cs_tiler_heap_init hi;

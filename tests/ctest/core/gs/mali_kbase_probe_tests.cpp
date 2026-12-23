@@ -110,6 +110,20 @@ TEST(MaliKbaseProbe, AMediaTekKernelThatOnlyClaims118IsCheckedWithTheOldCalls)
 	EXPECT_TRUE(Has(json, "\"older_calls\":[\"MEM_ALLOC\",\"CS_QUEUE_GROUP_CREATE_1_6\",\"CS_TILER_HEAP_INIT_1_13\"]")) << json;
 }
 
+// Pixel phones: the kernel's memory group manager has nothing in the groups the driver prefers, and the
+// driver uses group 0 there.
+TEST(MaliKbaseProbe, AKernelWithNoMemoryInTheDriversGroupsIsCheckedWithGroup0)
+{
+	mali_kbase_fake kernel = CsfKernel(20, MEM_ALLOC_EX, GROUP_CREATE, HEAP_INIT);
+	kernel.empty_groups = (1u << 6) | (1u << 9);
+	const std::string json = Probe(&kernel);
+	EXPECT_EQ(Step(json, "alloc_group0"), "ok");
+	EXPECT_EQ(Step(json, "alloc_group6"), "MEM_ALLOC_EX: ENOMEM (12)");
+	EXPECT_EQ(Step(json, "alloc_tls_group9"), "MEM_ALLOC_EX: ENOMEM (12)");
+	for (const char* name : {"alloc_exec", "alloc_csf_event", "queue_register_bind", "tiler_heap_init"})
+		EXPECT_EQ(Step(json, name), "ok") << name;
+}
+
 TEST(MaliKbaseProbe, AJobManagerKernelIsSaidNotToHaveBeenChecked)
 {
 	mali_kbase_fake kernel = {};
