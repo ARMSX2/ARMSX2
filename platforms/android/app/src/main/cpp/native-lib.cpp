@@ -18,7 +18,6 @@
 #include "pcsx2/DebugTools/PineSession.h"
 #include "pcsx2/DebugTools/PineMachine.h"
 #include "pcsx2/AutoTune/AutoTuneApplier.h" // per-game auto-tune record: read, reset, write back
-#include "pcsx2/Catalog/CoverSources.h" // IsArcadeGameId
 #include "pcsx2/CDVD/CDVDcommon.h"
 #include "pcsx2/CDVD/IsoReader.h" // ISO extraction for host: quick-loading setups
 #include "pcsx2/CDVD/CDVD.h" // cdvdSaveNVRAM (flush BIOS NVM on background)
@@ -2738,6 +2737,11 @@ static std::vector<std::string> jStringArrayToVector(JNIEnv* env, jobjectArray a
 static std::string AndroidGameSettingsPathForSerial(const std::string& serial) {
     if (serial.empty())
         return {};
+    // An arcade game reads the file with CRC 0. One with another CRC may lie beside it, which nothing reads.
+    if (Arcade::IsGameId(serial)) {
+        const std::string path = VMManager::GetGameSettingsPath(serial, 0);
+        return FileSystem::FileExists(path.c_str()) ? path : std::string();
+    }
     FileSystem::FindResultsArray results;
     FileSystem::FindFiles(EmuFolders::GameSettings.c_str(),
         fmt::format("{}_*.ini", Path::SanitizeFileName(serial)).c_str(),
@@ -6689,10 +6693,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_gameIniBeginWrite(JNIEnv*, jclass) {
     // Disc games key per-game settings on the disc CRC; standalone ELF boots (no
     // disc) have no disc CRC, so fall back to the ELF's own CRC — matches the
     // load side in UpdateGameSettingsLayer so ELF overrides round-trip (#253).
-    u32 crc = VMManager::GetDiscCRC();
-    if (crc == 0)
-        crc = VMManager::GetCurrentCRC();
-    if (crc == 0)
+    // An arcade game's is 0.
+    const u32 crc = AutoTune::RunningGameFileCRC();
+    if (crc == 0 && !Arcade::IsActive())
         return JNI_FALSE;
     BeginGameIniExport(VMManager::GetGameSettingsPath(VMManager::GetDiscSerial(), crc));
     return s_export_game_ini ? JNI_TRUE : JNI_FALSE;
@@ -6958,16 +6961,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_gameIniBeginWriteForSerial(JNIEnv* env, jcl
     const char* serial_c = env->GetStringUTFChars(p_serial, nullptr);
     const std::string serial = serial_c ? serial_c : "";
     if (serial_c) env->ReleaseStringUTFChars(p_serial, serial_c);
-    if (serial.empty())
+    const std::string path = AndroidGameSettingsPathForSerial(serial);
+    if (path.empty())
         return JNI_FALSE;
-    FileSystem::FindResultsArray results;
-    FileSystem::FindFiles(EmuFolders::GameSettings.c_str(),
-        fmt::format("{}_*.ini", Path::SanitizeFileName(serial)).c_str(),
-        FILESYSTEM_FIND_FILES, &results);
-    if (results.empty())
-        return JNI_FALSE;
-    // A serial normally has exactly one CRC-keyed file; rewrite that one.
-    BeginGameIniExport(results.front().FileName);
+    BeginGameIniExport(path);
     return s_export_game_ini ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -7034,7 +7031,7 @@ static bool AutoTuneResolveGame(const std::string& serial, std::string* out_seri
     if (serial.empty())
         return false;
     // An arcade game's files have CRC 0.
-    if (Catalog::IsArcadeGameId(serial)) {
+    if (Arcade::IsGameId(serial)) {
         *out_serial = serial;
         *out_crc = 0;
         return true;
