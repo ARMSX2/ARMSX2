@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // What the SDL frontend decides without a window, a thread or a running game: its settings, what a start boots, and
-// whether a stop leaves a resume state. Main.cpp does the rest. The tests compile this file too.
+// whether a stop leaves a resume state or waits, and what it tells the player then. Main.cpp does the rest. The tests
+// compile this file too.
 
 #pragma once
 
@@ -114,4 +115,7 @@ namespace SDLFrontend
 		State m_state = State::None;
 		Clock::time_point m_since; // when the game last began to run in the Saving state
 	};
+
+	/// GS thread: tells the player what a stop waits for, once `state` is a new one other than None.
+	void ShowCardWait(CardWait::State state);
 } // namespace SDLFrontend

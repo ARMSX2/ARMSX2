@@ -4,10 +4,13 @@
 #include "Session.h"
 
 #include "pcsx2/Config.h"
+#include "pcsx2/Host.h"
 #include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/VMManager.h"
 
 #include "common/MemorySettingsInterface.h"
+
+#include "IconsPromptFont.h"
 
 void SDLFrontend::ApplyFrontendSettings(SettingsInterface& si)
 {
@@ -95,4 +98,13 @@ SDLFrontend::CardWait::State SDLFrontend::CardWait::Update(bool writing, bool ru
 	else
 		m_state = State::None;
 	return m_state;
+}
+
+void SDLFrontend::ShowCardWait(CardWait::State state)
+{
+	Host::AddIconOSDMessage("StopWaitsForMemoryCard", ICON_PF_MEMORY_CARD,
+		(state == CardWait::State::Saving) ?
+			"The game is saving to the memory card. It closes when that is done." :
+			"The game is paused while it saves to the memory card. It closes when you resume it and that is done.",
+		Host::OSD_WARNING_DURATION);
 }

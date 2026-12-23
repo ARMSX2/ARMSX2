@@ -52,7 +52,6 @@
 #include <unistd.h>
 #endif
 
-#include "IconsPromptFont.h"
 #include "fmt/format.h"
 
 #include "common/Assertions.h"
@@ -845,12 +844,7 @@ static bool StopWaitsForMemoryCard()
 	const State state = s_card_wait.Update(MemcardBusy::IsWriting(), running, !s_exit_while_paused.load(std::memory_order_acquire),
 		SDLFrontend::CardWait::Clock::now());
 	if (state != before && state != State::None)
-	{
-		Host::AddIconOSDMessage("StopWaitsForMemoryCard", ICON_PF_MEMORY_CARD,
-			(state == State::Saving) ? "The game is saving to the memory card. It closes when that is done." :
-									   "The game is paused while it saves to the memory card. It closes when you resume it and that is done.",
-			Host::OSD_WARNING_DURATION);
-	}
+		MTGS::RunOnGSThread([state]() { SDLFrontend::ShowCardWait(state); });
 	return state != State::None;
 }
 
