@@ -50,6 +50,7 @@ namespace
 	constexpr u32 SECTOR_DATA = 24;
 
 	Game s_game = Game::None; // emulator thread only
+	u32 s_program = 0; // the checksum of the program that runs, or 0 for none; emulator thread only
 	std::atomic<u32> s_generation{1};
 	std::atomic<bool> s_sample_wanted{false};
 	std::mutex s_frame_mutex;
@@ -107,9 +108,13 @@ namespace
 void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 disc_crc, u32 current_crc)
 {
 	const Game game = elf_override.empty() && current_crc == disc_crc ? Identify(disc_serial, disc_crc) : Game::None;
-	if (game != s_game)
-		s_own_display = {};
+	// With another disc in the drive, or none, the same program runs on without a panel. Otherwise there is a new program in
+	// memory, or the same one from its start.
+	if (game != s_game && current_crc != 0 && current_crc == s_program && eeMem)
+		s_own_display.PutBack(s_game, eeMem->Main);
+	s_own_display = {};
 	s_game = game;
+	s_program = current_crc;
 	s_generation++;
 }
 
@@ -132,13 +137,15 @@ void GamePanelHost::OnStateSaving()
 void GamePanelHost::OnVMDestroyed()
 {
 	s_game = Game::None;
+	s_program = 0;
 	s_generation++;
 	s_own_display = {};
 }
 
 void GamePanelHost::Update()
 {
-	if (s_game != Game::None && eeMem && VMManager::HasValidVM())
+	// While a program is loaded, what is in memory is no longer the last one and not yet the next.
+	if (s_game != Game::None && eeMem && VMManager::HasValidVM() && VMManager::Internal::HasBootedELF())
 		s_own_display.Update(s_game, eeMem->Main, s_drawn_items.load(), Achievements::IsHardcoreModeActive());
 
 	if (!s_sample_wanted.load(std::memory_order_relaxed))
