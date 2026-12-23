@@ -190,6 +190,17 @@ namespace Catalog
 		return Set(path, {});
 	}
 
+	bool CoverRecord::CopyPlayers(const std::string& source, const std::string& path)
+	{
+		if (FileSystem::FileExists(path.c_str()) && !FileSystem::DeleteFilePath(path.c_str()))
+			return false;
+		if (!FileSystem::CopyFilePath(source.c_str(), path.c_str(), false))
+			return false;
+
+		SetPlayers(path);
+		return true;
+	}
+
 	// True for the file names the downloader saves the cover of the game `serial` under.
 	static bool IsDownloadName(const std::string& serial, std::string_view name)
 	{

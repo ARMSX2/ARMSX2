@@ -108,6 +108,9 @@ namespace Catalog
 		/// Notes that the player chose the cover at `path`, a file in the covers folder.
 		bool SetPlayers(const std::string& path);
 
+		/// Copies the picture `source` to `path`, a file in the covers folder, and notes that the player chose it.
+		bool CopyPlayers(const std::string& source, const std::string& path);
+
 	private:
 		std::map<std::string, std::string> Load() const;
 		bool Set(const std::string& path, std::string hash);

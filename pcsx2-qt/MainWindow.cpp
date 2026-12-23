@@ -3449,20 +3449,12 @@ void MainWindow::setGameListEntryCoverImage(const GameList::Entry& entry)
 		}
 	}
 
-	if (QFile::exists(new_filename) && !QFile::remove(new_filename))
-	{
-		QMessageBox::critical(this, tr("Copy Error"), tr("Failed to remove existing cover '%1'").arg(new_filename));
-		return;
-	}
-
-	if (!QFile::copy(filename, new_filename))
+	// Downloading covers again leaves a cover the player chose alone.
+	if (!Catalog::CoverRecord(EmuFolders::Covers).CopyPlayers(filename.toStdString(), new_filename.toStdString()))
 	{
 		QMessageBox::critical(this, tr("Copy Error"), tr("Failed to copy '%1' to '%2'").arg(filename).arg(new_filename));
 		return;
 	}
-
-	// Downloading covers again leaves a cover the player chose alone.
-	Catalog::CoverRecord(EmuFolders::Covers).SetPlayers(new_filename.toStdString());
 
 	if (!old_filename.isEmpty() && old_filename != new_filename && !QFile::remove(old_filename))
 	{
