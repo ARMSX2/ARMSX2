@@ -3408,6 +3408,8 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 	PineDebug::Invalidate();
 	Host::OnSaveStateLoading(filename);
 
+	// The file may still be being written.
+	WaitForSaveStateFlush();
 	if (!SaveState_UnzipFromDisk(filename, error))
 		return false;
 
@@ -3601,6 +3603,9 @@ bool VMManager::LoadState(const char* filename, Error* error)
 
 bool VMManager::LoadStateFromSlot(s32 slot, bool backup, Error* error)
 {
+	// A slot that is being written has no file yet, or the one from before.
+	WaitForSaveStateFlush();
+
 	const std::string filename = GetCurrentSaveStateFileName(slot, backup);
 	if (filename.empty() || !FileSystem::FileExists(filename.c_str()))
 	{

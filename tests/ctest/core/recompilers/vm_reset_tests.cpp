@@ -10,10 +10,13 @@
 
 #include "harness/RecompilerTestEnvironment.h"
 
+#include "StubHostTasks.h"
+
 #include "CDVD/CDVDcommon.h"
 #include "Config.h"
 #include "DEV9/DEV9.h"
 #include "Host.h"
+#include "Input/InputManager.h"
 #include "MTGS.h"
 #include "Memory.h"
 #include "R5900.h"
@@ -385,6 +388,59 @@ TEST_F(VMReset, AStateWithDamagedMemoryResetsTheGame)
 				PassAndDeleteStates();
 			},
 			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// A state is packed and written on a thread of its own. A load asked for meanwhile gets the new state, not the one the
+// slot had before and not an empty slot.
+TEST_F(VMReset, ALoadWaitsForTheSaveBeforeIt)
+{
+	enum class LoadBy
+	{
+		File,
+		Slot,
+		Hotkey,
+	};
+	for (const LoadBy load_by : {LoadBy::File, LoadBy::Slot, LoadBy::Hotkey})
+	{
+		for (const bool keep_backup : {false, true})
+		{
+			EXPECT_EXIT(
+				{
+					constexpr u32 old_pc = kGamePc + 0x100;
+					constexpr u32 new_pc = kGamePc + 0x200;
+					PauseSavableGame();
+					EmuConfig.BackupSavestate = keep_backup;
+					cpuRegs.pc = old_pc;
+					CHECK_IN_CHILD(SaveTo(SlotPath(1)).empty());
+
+					cpuRegs.pc = new_pc;
+					VMManager::SaveStateToSlot(1, true, [](const std::string&) { CHECK_IN_CHILD(!"saved"); });
+					cpuRegs.pc = kGamePc;
+					if (load_by == LoadBy::File)
+					{
+						CHECK_IN_CHILD(VMManager::LoadState(SlotPath(1).c_str()));
+					}
+					else if (load_by == LoadBy::Slot)
+					{
+						CHECK_IN_CHILD(VMManager::LoadStateFromSlot(1));
+					}
+					else
+					{
+						const HotkeyInfo* hotkey = g_common_hotkeys;
+						while (hotkey->name && std::string_view(hotkey->name) != "LoadStateFromSlot1")
+							hotkey++;
+						CHECK_IN_CHILD(hotkey->name);
+						hotkey->handler(0);
+						for (const StubHost::CpuThreadTask& task : StubHost::TakeCpuThreadTasks())
+							task.function();
+					}
+					CHECK_IN_CHILD(cpuRegs.pc == new_pc);
+					VMManager::WaitForSaveStateFlush();
+					PassAndDeleteStates();
+				},
+				::testing::ExitedWithCode(0), "");
+		}
 	}
 }
 #endif

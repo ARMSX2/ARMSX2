@@ -114,6 +114,8 @@ static void HotkeyLoadStateSlot(s32 slot)
 {
 	// Can reapply settings and thus binds, therefore must be deferred.
 	Host::RunOnCPUThread([slot]() {
+		// A slot that is being written has no file yet.
+		VMManager::WaitForSaveStateFlush();
 		if (!VMManager::HasSaveStateInSlot(VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC(), slot))
 		{
 			Host::AddIconOSDMessage("LoadStateFromSlot", ICON_FA_TRIANGLE_EXCLAMATION,
