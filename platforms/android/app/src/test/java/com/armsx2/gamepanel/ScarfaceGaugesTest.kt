@@ -18,16 +18,16 @@ class ScarfaceGaugesTest {
 
     @Test fun aTapZoomsTheMapAndChangesTheUnitOfTheSpeed() {
         val onFoot = frame(Field.Shown to 127)
-        assertTrue(gauges.tap(onFoot, 300f, 400f, false))
-        assertFalse("on his values", gauges.tap(onFoot, 900f, 400f, false))
+        assertTrue(gauges.tapped(onFoot, 300f, 400f))
+        assertFalse("on his values", gauges.tapped(onFoot, 900f, 400f))
         val driving = frame(Field.Shown to 127, Field.Vehicle to 1)
         val before = GamePanel.miles
-        assertTrue(gauges.tap(driving, 900f, 400f, false))
+        assertTrue(gauges.tapped(driving, 900f, 400f))
         assertEquals(!before, GamePanel.miles)
-        assertTrue("on the map", gauges.tap(driving, 300f, 400f, false))
+        assertTrue("on the map", gauges.tapped(driving, 300f, 400f))
         assertEquals(!before, GamePanel.miles)
-        gauges.tap(driving, 900f, 400f, false)
-        assertFalse("without a map", gauges.tap(frame(Field.Shown to 6), 300f, 400f, false))
+        gauges.tapped(driving, 900f, 400f)
+        assertFalse("without a map", gauges.tapped(frame(Field.Shown to 6), 300f, 400f))
     }
 
     @Test fun theLastFloorStaysUntilTheNextIsThere() {
@@ -64,6 +64,36 @@ class ScarfaceGaugesTest {
         for ((i, look) in listOf(0x10f, 0x20f, 15).withIndex()) v.values[points + i * 2 + 1] = look
         assertEquals(listOf(1, -1, 0), (0..2).map { ScarfaceGauges.level(Marker(v, it)) })
         assertEquals(15, Marker(v, 0).icon)
+    }
+
+    /** The length on the page's scale, which says how far the map reaches. */
+    private fun scale(v: GamePanelFrame): String {
+        val pen = NotingPen(896f)
+        pen.page(gauges, v)
+        return pen.texts.single { it.text.endsWith(" m") }.text
+    }
+
+    @Test fun theMapReachesFartherWhileThePoliceLookForHimInAnArea() {
+        fun searched(radius: Int, scene: Int = 1) = frame(Field.Shown to 127, Field.Scene to scene, Field.Circles to 1)
+            .also { it.values[Field.Points.ordinal + 63] = radius }
+        val calm = frame(Field.Shown to 127, Field.Scene to 1)
+        assertFalse(gauges.sample(calm, 0))
+        assertEquals("71 m", scale(calm))
+        assertFalse("the circle around a policeman", gauges.sample(searched(750), 0))
+        assertFalse("on a floor", gauges.sample(searched(3608, 144), 0))
+
+        assertTrue(gauges.sample(searched(3608), 0))
+        assertFalse("only once", gauges.sample(searched(3608), 250))
+        assertEquals("166 m", scale(searched(3608)))
+        assertTrue("and back", gauges.sample(calm, 500))
+        assertEquals("71 m", scale(calm))
+
+        while (scale(calm) != "166 m") gauges.tapped(calm, 300f, 400f)
+        gauges.tapped(calm, 300f, 400f)
+        val chosen = scale(calm)
+        gauges.sample(searched(3608), 1000)
+        gauges.sample(calm, 1250)
+        assertEquals("what he had chosen himself", chosen, scale(calm))
     }
 
     @Test fun aLittleOfHisHealthIsNotNone() {
