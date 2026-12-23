@@ -1968,7 +1968,12 @@ bool FullscreenUI::InitializeSaveStateListEntry(
 	li->slot = slot;
 	li->timestamp = sd.ModificationTime;
 	li->path = std::move(filename);
+	LoadSaveStateListEntryThumbnail(li);
+	return true;
+}
 
+void FullscreenUI::LoadSaveStateListEntryThumbnail(SaveStateListEntry* li)
+{
 	// Creates or releases device textures, whose pool the GS back thread also uses.
 	GSDrainBackQueue();
 	li->preview_texture.reset();
@@ -1987,8 +1992,6 @@ bool FullscreenUI::InitializeSaveStateListEntry(
 				g_gs_device->Recycle(li->preview_texture.release());
 		}
 	}
-
-	return true;
 }
 
 void FullscreenUI::ClearSaveStateEntryList()

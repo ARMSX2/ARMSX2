@@ -337,6 +337,8 @@ namespace FullscreenUI
 	void InitializePlaceholderSaveStateListEntry(SaveStateListEntry* li, s32 slot);
 	bool InitializeSaveStateListEntry(
 		SaveStateListEntry* li, const std::string& title, const std::string& serial, u32 crc, s32 slot, bool backup = false);
+	/// Reads the picture in the state at li->path.
+	void LoadSaveStateListEntryThumbnail(SaveStateListEntry* li);
 	void ClearSaveStateEntryList();
 	u32 PopulateSaveStateListEntries(const std::string& title, const std::string& serial, u32 crc);
 	bool OpenLoadStateSelectorForGame(const std::string& game_path);
