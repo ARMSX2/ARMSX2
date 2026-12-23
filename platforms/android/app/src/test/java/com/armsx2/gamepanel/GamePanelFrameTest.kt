@@ -35,6 +35,8 @@ class GamePanelFrameTest {
         assertEquals(namesOf("enum class MarkerForm"), MarkerForm.entries.map { it.name })
         assertEquals(namesOf("enum class Mount"), Mount.entries.map { it.name })
         assertEquals("${Weapon.SIZE}", header.substringAfter("WEAPON_SIZE = ").substringBefore(';'))
+        assertEquals(namesOf("enum class RadarMark"), RadarMark.entries.map { it.name })
+        assertEquals(listOf(RadarReading.BORDERS, RadarReading.LOWEST), listOf(value("RADAR_BORDERS"), value("RADAR_LOWEST")))
         assertEquals("${Gun.SIZE}", header.substringAfter("GUN_SIZE = ").substringBefore(';'))
         assertEquals(namesOf("enum class Ailment"), Ailment.entries.map { it.name })
         assertEquals(listOf(Member.SIZE, FoeKind.SIZE), listOf(value("MEMBER_SIZE"), value("FOE_SIZE")))
@@ -87,6 +89,23 @@ class GamePanelFrameTest {
         assertEquals("TEST LAUNCHER", weapon.kind)
         assertEquals(true, weapon.inHand)
         assertEquals(false, Weapon(frame, 0).inHand)
+    }
+
+    @Test fun aRadarIsReadBackFromBehindTheWeapons() {
+        val frame = GamePanelFrame()
+        frame.values[Field.Weapons.ordinal] = 2
+        frame.values[Field.Nearby.ordinal] = 3
+        val at = Field.Points.ordinal + 2 * Weapon.SIZE
+        for (i in 0..3) frame.values[at + i] = (-400 - i shl 16) or (30000 - i)
+        frame.values[at + 4] = (-1000 shl 21) or (1000 shl 10) or (RadarMark.Friend.ordinal shl 8)
+        frame.values[at + 5] = (1000 shl 21) or (-1000 and 0x7ff shl 10) or (RadarMark.Missile.ordinal shl 8) or 127
+        frame.values[at + 6] = (-1 and 0x7ff shl 10) or (-127 and 0xff)
+        val radar = RadarReading(frame)
+        assertEquals(listOf(listOf(-400, 30000, -401, 29999), listOf(-402, 29998, -403, 29997)), radar.borders.map { it.toList() })
+        assertEquals(
+            listOf(listOf(-1000, 1000, RadarMark.Friend, 0f), listOf(1000, -1000, RadarMark.Missile, 1f), listOf(0, -1, RadarMark.Foe, -1f)),
+            radar.marks.map { listOf(it.right, it.ahead, it.kind, it.lower) },
+        )
     }
 
     @Test fun aMarkerIsReadBackFromItsValues() {

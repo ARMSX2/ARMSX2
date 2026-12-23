@@ -4,24 +4,49 @@
 package com.armsx2.gamepanel
 
 import android.graphics.Bitmap
+import android.graphics.Path
+import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.sin
+import kotlin.math.sqrt
 
-/** Armored Core 3: armour points, temperature, the generator's charge and the weapons the machine carries. */
+/** Armored Core 3: armour points, the radar, temperature, the generator's charge and the weapons the machine carries. */
 internal class ArmoredCoreGauges : GameGauges() {
-    private val energy = History()
-
-    override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> {
-        val cockpit = textures["cockpit"] ?: return emptyMap()
-        return mapOf(
-            "ap" to Bitmap.createBitmap(cockpit, 68, 167, 188, 34),
-            "bay" to Bitmap.createBitmap(cockpit, 69, 202, 187, 54),
-        )
+    override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
+        textures["cockpit"]?.let { cockpit ->
+            put("ap", Bitmap.createBitmap(cockpit, 68, 167, 188, 34))
+            put("bay", Bitmap.createBitmap(cockpit, 69, 202, 187, 54))
+            val frame = blank(FRAME_WIDTH, FRAME_HEIGHT)
+            lit(cockpit, 144, 0, FRAME_WIDTH, FRAME_WIDTH) { pixels, w, h -> frame.setPixels(pixels, 0, w, 0, 0, w, h) }
+            // Below it the picture also has a part of something else.
+            lit(cockpit, 208, 112, 48, 8) { pixels, w, h -> frame.setPixels(pixels, 0, w, 64, 112, w, h) }
+            put("frame", frame)
+        }
+        textures["dials"]?.let { dials ->
+            for (i in 0 until DIALS) {
+                val dial = blank(2 * DIAL_HALF, 2 * DIAL_HALF)
+                lit(dials, i * DIAL_HALF, 0, DIAL_HALF, 2 * DIAL_HALF) { pixels, w, h ->
+                    dial.setPixels(pixels, 0, w, 0, 0, w, h)
+                    dial.setPixels(IntArray(pixels.size) { pixels[it / w * w + w - 1 - it % w] }, 0, w, w, 0, w, h)
+                }
+                put("dial$i", dial)
+            }
+        }
     }
 
-    override fun sample(v: GamePanelFrame, now: Long): Boolean = energy.add(v[Field.Energy], now)
-
-    override fun reset() = energy.clear()
+    /** Hands [use] a part of a picture, in the colour that the cockpit gives to its grey pictures. */
+    private fun lit(from: Bitmap, x: Int, y: Int, width: Int, height: Int, use: (IntArray, Int, Int) -> Unit) {
+        val pixels = IntArray(width * height)
+        from.getPixels(pixels, 0, width, x, y, width, height)
+        for (i in pixels.indices) {
+            fun part(shift: Int) = ((pixels[i] ushr shift and 255) * (COCKPIT ushr shift and 255) / 128).coerceAtMost(255) shl shift
+            pixels[i] = pixels[i] and (255 shl 24) or part(16) or part(8) or part(0)
+        }
+        use(pixels, width, height)
+    }
 
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Heat, Item.Energy, Item.Weapon, Item.Ammunition)
 
@@ -42,9 +67,6 @@ internal class ArmoredCoreGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val charge = v[Field.Energy]
-        val charging = v[Field.Charging] != 0
-        val light = if (charging) RED else ACCENT
         label("CORE STATUS", 45f, 66f, 34f, ACCENT, bold = true)
         line(312f, 54f, 880f, 54f, EDGE, 3f)
         label("WEAPON SYSTEMS", 1230f, 66f, 34f, GREEN, RIGHT, bold = true)
@@ -53,17 +75,94 @@ internal class ArmoredCoreGauges : GameGauges() {
             label("AP", 75f, 197f, 58f, ACCENT, bold = true)
         }
         label(v[Field.Health].toString(), 629f, 211f, 107f, CREAM, RIGHT, bold = true)
-        line(44f, 272f, 661f, 272f, EDGE)
-        label("TEMPERATURE", 46f, 341f, 33f, ACCENT, bold = true)
-        label("${v[Field.Heat]} °C", 652f, 348f, 64f, CREAM, RIGHT, bold = true)
-        line(44f, 380f, 661f, 380f, EDGE)
-        label(if (charging) "RECHARGING" else "GENERATOR", 46f, 458f, 34f, light, bold = true)
-        label("$charge%", 652f, 466f, 66f, CREAM, RIGHT, bold = true)
-        for (i in 0 until 25) box(47f + i * 24.4f, 501f, 20f, 40f, if (i * 4 < charge) light else OFF, 2f)
-        graph(energy, 49f, 590f, 603f, 106f, 100, light)
-        label("ENERGY   /   LAST 30 S", 48f, 751f, 26f, ACCENT, bold = true)
+        radar(v)
+        generator(v)
         line(693f, 98f, 693f, 752f, EDGE)
         weapons(List(v[Field.Weapons]) { Weapon(v, it) })
+    }
+
+    /** Beside the radar: the temperature, and the generator's charge as a column like the one in the cockpit. */
+    private fun Pen.generator(v: GamePanelFrame) {
+        val charge = v[Field.Energy]
+        val charging = v[Field.Charging] != 0
+        val light = if (charging) RED else ACCENT
+        label("TEMPERATURE", SIDE, 290f, 23f, ACCENT, bold = true, width = SIDE_WIDTH)
+        label("${v[Field.Heat]} °C", SIDE + SIDE_WIDTH, 345f, 50f, CREAM, RIGHT, bold = true, width = SIDE_WIDTH)
+        line(SIDE, 370f, SIDE + SIDE_WIDTH, 370f, EDGE)
+        label(if (charging) "RECHARGING" else "GENERATOR", SIDE, 408f, 23f, light, bold = true, width = SIDE_WIDTH)
+        label("$charge%", SIDE + SIDE_WIDTH, 465f, 54f, CREAM, RIGHT, bold = true, width = SIDE_WIDTH)
+        for (i in 0 until 20) box(SIDE, BOTTOM - 9f - i * 13.7f, SIDE_WIDTH, 9f, if (i * 5 < charge) light else OFF, 2f)
+    }
+
+    /**
+     * The game's own radar, with everything but its two pictures drawn anew, because they are only 112 pixels wide. Up is
+     * where the machine is facing. Without a radar it is the empty dial, and while it is jammed there is nothing on it.
+     */
+    private fun Pen.radar(v: GamePanelFrame) {
+        if (!picture("frame", RADAR_LEFT, RADAR_TOP, FRAME_WIDTH * RADAR_PIXEL, FRAME_HEIGHT * RADAR_PIXEL)) {
+            box(RADAR_LEFT, RADAR_TOP, FRAME_WIDTH * RADAR_PIXEL, FRAME_WIDTH * RADAR_PIXEL, 0xff36271b.toInt())
+        }
+        dial(v[Field.Dial])
+        if (v[Field.Radar] != 0) {
+            val facing = v[Field.Facing] / 10f
+            val reading = RadarReading(v)
+            canvas.save()
+            path.rewind()
+            path.addCircle(CENTRE_X, CENTRE_Y, REACH, Path.Direction.CW)
+            canvas.clipPath(path)
+            canvas.rotate(-facing, CENTRE_X, CENTRE_Y)
+            reading.borders.forEachIndexed { i, (east, east2, north, north2) ->
+                val color = if (i == 0) INNER else OUTER
+                for (y in intArrayOf(north, north2)) line(across(east), along(y), across(east2), along(y), color, 4f)
+                for (x in intArrayOf(east, east2)) line(across(x), along(north), across(x), along(north2), color, 4f)
+            }
+            canvas.restore()
+            for (mark in reading.marks) mark(mark)
+            // The letters go round the dial and stay upright.
+            "NESW".forEachIndexed { i, letter ->
+                val angle = Math.toRadians(i * 90.0 - facing)
+                val x = CENTRE_X + LETTERS * sin(angle).toFloat()
+                val y = CENTRE_Y - LETTERS * cos(angle).toFloat() + 15f
+                label("$letter", x + 3f, y + 3f, 42f, SCREEN, CENTER, bold = true)
+                label("$letter", x, y, 42f, ACCENT, CENTER, bold = true)
+            }
+        }
+        disc(CENTRE_X, CENTRE_Y, 6f, CREAM)
+    }
+
+    /** Places on the radar, from thousandths of its range. */
+    private fun across(right: Int) = CENTRE_X + right * REACH / 1000
+    private fun along(ahead: Int) = CENTRE_Y - ahead * REACH / 1000
+
+    /** One of the game's four forms. The first one shows what is in the field of view. */
+    private fun Pen.dial(form: Int) {
+        if (!picture("dial$form", CENTRE_X - REACH, CENTRE_Y - REACH, 2 * REACH, 2 * REACH)) disc(CENTRE_X, CENTRE_Y, REACH, 0xff5a3218.toInt())
+        if (form != 0) return
+        val side = REACH * sqrt(.5f)
+        line(CENTRE_X, CENTRE_Y, CENTRE_X - side, CENTRE_Y - side, EDGE)
+        line(CENTRE_X, CENTRE_Y, CENTRE_X + side, CENTRE_Y - side, EDGE)
+    }
+
+    /** A triangle for a foe or a missile and a disc for a friend, as in the game. A foe's colour goes by its height. */
+    private fun Pen.mark(mark: RadarReading.Mark) {
+        val x = across(mark.right)
+        val y = along(mark.ahead)
+        if (mark.kind == RadarMark.Friend) {
+            disc(x, y, 12f, FRIEND)
+            return
+        }
+        fill(if (mark.kind == RadarMark.Missile) MISSILE else blend(LEVEL, if (mark.lower > 0) LOWER else HIGHER, abs(mark.lower)))
+        path.rewind()
+        path.moveTo(x, y - 12f)
+        path.lineTo(x + 14f, y + 11f)
+        path.lineTo(x - 14f, y + 11f)
+        path.close()
+        canvas.drawPath(path, paint)
+    }
+
+    private fun blend(from: Int, to: Int, part: Float): Int {
+        fun mix(shift: Int) = ((from ushr shift and 255) * (1 - part) + (to ushr shift and 255) * part).toInt() shl shift
+        return 255 shl 24 or mix(16) or mix(8) or mix(0)
     }
 
     /** The weapons share the height of the page. One that needs no rounds takes only a line, below the others. */
@@ -149,6 +248,36 @@ internal class ArmoredCoreGauges : GameGauges() {
         const val IDLE = 0xffb0bdaf.toInt()
         const val RED = 0xffff5a41.toInt()
         const val OFF = 0xff483423.toInt()
+
+        /** What the cockpit's grey pictures are multiplied with, where 128 leaves them as they are. */
+        const val COCKPIT = 0xa65c29
+
+        /** The radar's marks and borders in the game's own colours. */
+        const val LEVEL = 0xffff4040.toInt()
+        const val LOWER = 0xffffff40.toInt()
+        const val HIGHER = 0xff4040ff.toInt()
+        const val MISSILE = 0xffff40ff.toInt()
+        const val FRIEND = 0xff40ff40.toInt()
+        const val INNER = 0xc0ffff80.toInt()
+        const val OUTER = 0xc0ff8080.toInt()
+
+        /** The sizes of the radar's pictures in their own pixels, and how large one of these is on the page. */
+        const val FRAME_WIDTH = 112
+        const val FRAME_HEIGHT = 120
+        const val DIAL_HALF = 44
+        const val DIALS = 4
+        const val RADAR_PIXEL = 4f
+
+        const val RADAR_LEFT = 40f
+        const val RADAR_TOP = 262f
+        const val CENTRE_X = RADAR_LEFT + FRAME_WIDTH / 2 * RADAR_PIXEL
+        const val CENTRE_Y = RADAR_TOP + FRAME_WIDTH / 2 * RADAR_PIXEL
+        const val REACH = DIAL_HALF * RADAR_PIXEL
+        const val LETTERS = 50 * RADAR_PIXEL
+
+        /** The column between the radar and the weapons. */
+        const val SIDE = 508f
+        const val SIDE_WIDTH = 153f
 
         /** The column of weapons, the space between two of them, and the height of one without a count. */
         const val TOP = 98f

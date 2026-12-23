@@ -141,6 +141,7 @@ TEST(GamePanels, ArmoredCore3HasGaugesWithEveryCoreAndRadarAndInEveryStateOfPlay
 				mem.Put<u8>(0x4b8238, layout);
 				mem.Put<u8>(0x4b8239, dial);
 				mem.Put<u16>(0x4b823a, state);
+				expected[Dial] = dial;
 				EXPECT_EQ(mem.Read(Game::ArmoredCore3), expected) << int(layout) << " " << int(dial) << " " << state;
 			}
 		}
@@ -233,6 +234,167 @@ TEST(GamePanels, ArmoredCore3LeavesOutAWeaponThatDoesNotHoldTogether)
 
 namespace
 {
+	constexpr u32 MARKS = 0x6ebce0, MARK_COUNT = 0x6f1d60;
+
+	/// Adds a mark to the game's list, at a place that it has already turned: the game's numbers get larger to the left, down and
+	/// behind.
+	void PutMark(GuestMemory& mem, u32 kind, float left, float lower, float behind)
+	{
+		u32 count;
+		std::memcpy(&count, &mem.Bytes()[MARK_COUNT], sizeof(count));
+		const u32 at = MARKS + count * 0x30;
+		mem.Put<u32>(at + 0x10, kind);
+		mem.Put(at + 0x20, left);
+		mem.Put(at + 0x24, lower);
+		mem.Put(at + 0x28, behind);
+		mem.Put<u32>(MARK_COUNT, count + 1);
+	}
+
+	/// A radar that reaches 500, and a player who looks to the east.
+	GuestMemory ArmoredCore3WithRadar()
+	{
+		GuestMemory mem = ArmoredCore3Playing();
+		mem.Put<u8>(0x4b8239, 2);
+		mem.Put(0x4f5864, 600.0f);
+		mem.Put(0x4f5d48, 500.0f);
+		mem.Put(0x4f5104, 1.570796f);
+		mem.Put(0x4f50f0, 100.0f);
+		mem.Put(0x4f50f8, -50.0f);
+		const float corners[] = {300, 0, 200, 1, -300, 0, -20000, 1, 600, 0, 450, 1, -600, 0, -20000, 1};
+		for (u32 i = 0; i < std::size(corners); i++)
+			mem.Put(0x5b0970 + i * 4, corners[i]);
+		PutMark(mem, 2, 50, 0, -100);
+		PutMark(mem, 0, -250, 62.5f, 125);
+		PutMark(mem, 0, 0, -300, 500);
+		PutMark(mem, 1, 499, -12.5f, 0);
+		return mem;
+	}
+
+	struct ReadMark
+	{
+		s32 right, ahead;
+		RadarMark kind;
+		s32 lower;
+
+		bool operator==(const ReadMark&) const = default;
+	};
+
+	u32 BordersAt(const Frame& f) { return Points + f[Weapons] * WEAPON_SIZE; }
+
+	std::vector<ReadMark> MarksOf(const Frame& f)
+	{
+		std::vector<ReadMark> list;
+		for (s32 i = 0; i < f[Nearby]; i++)
+		{
+			const s32 bits = f[BordersAt(f) + RADAR_BORDERS + i];
+			list.push_back({bits >> 21, s32(u32(bits) << 11) >> 21, static_cast<RadarMark>(u32(bits) >> 8 & 3), s8(bits)});
+		}
+		return list;
+	}
+
+	void ExpectBorders(const Frame& f, std::array<s32, RADAR_BORDERS * 2> sides, const char* what)
+	{
+		for (u32 i = 0; i < RADAR_BORDERS; i++)
+		{
+			EXPECT_EQ(PointX(f[BordersAt(f) + i]), sides[i * 2]) << what << i;
+			EXPECT_EQ(PointY(f[BordersAt(f) + i]), sides[i * 2 + 1]) << what << i;
+		}
+	}
+} // namespace
+
+TEST(GamePanels, ArmoredCore3HasTheRadarOfItsCockpit)
+{
+	const GuestMemory mem = ArmoredCore3WithRadar();
+	const Frame f = mem.Read(Game::ArmoredCore3);
+	EXPECT_EQ(f[Valid], 1);
+	EXPECT_EQ(WeaponsOf(f).size(), 3u);
+	EXPECT_EQ(f[Dial], 2);
+	EXPECT_EQ(f[Radar], 1);
+	EXPECT_EQ(f[Facing], 900);
+	ExpectBorders(f, {-400, 800, -500, RADAR_FAR, -1000, 1400, -1000, RADAR_FAR}, "");
+	const std::vector<ReadMark> expected = {{-100, 200, RadarMark::Friend, 0}, {500, -250, RadarMark::Foe, 64},
+		{0, -1000, RadarMark::Foe, -127}, {-998, 0, RadarMark::Missile, -13}};
+	EXPECT_EQ(MarksOf(f), expected);
+
+	// It faces the other way round, also after more than one turn.
+	GuestMemory turned = mem;
+	turned.Put(0x4f5104, -0.5f);
+	EXPECT_EQ(turned.Read(Game::ArmoredCore3)[Facing], 3314);
+	turned.Put(0x4f5104, 0.0f);
+	EXPECT_EQ(turned.Read(Game::ArmoredCore3)[Facing], 0);
+}
+
+TEST(GamePanels, ArmoredCore3ShowsNoMoreThanItsOwnRadar)
+{
+	const GuestMemory good = ArmoredCore3WithRadar();
+	const auto read = [&](u32 address, auto value) {
+		GuestMemory mem = good;
+		mem.Put(address, value);
+		const Frame f = mem.Read(Game::ArmoredCore3);
+		EXPECT_EQ(f[Valid], 1) << std::hex << address;
+		EXPECT_EQ(f[Weapons], 3) << std::hex << address;
+		return f;
+	};
+	constexpr float huge = std::numeric_limits<float>::infinity();
+	for (const float none : {0.0f, -1.0f, NOT_A_NUMBER})
+	{
+		const Frame f = read(0x4f5864, none);
+		EXPECT_EQ(f[Radar], 0) << "no radar is fitted";
+		EXPECT_EQ(f[Nearby], 0);
+		EXPECT_EQ(f[Dial], 2) << "the empty dial stays";
+	}
+	for (const float heading : {huge, NOT_A_NUMBER, 1e9f})
+		EXPECT_EQ(read(0x4f5104, heading)[Radar], 0);
+	for (const float jammed : {0.0f, -0.0f, -500.0f, NOT_A_NUMBER})
+	{
+		const Frame f = read(0x4f5d48, jammed);
+		EXPECT_EQ(f[Radar], 1) << "the letters stay";
+		EXPECT_EQ(f[Nearby], 0) << jammed;
+	}
+	const Frame jammed = read(0x4f5d48, 0.0f);
+	ExpectBorders(jammed, {-RADAR_FAR, RADAR_FAR, -RADAR_FAR, RADAR_FAR, -RADAR_FAR, RADAR_FAR, -RADAR_FAR, RADAR_FAR}, "none in reach ");
+	const Frame nowhere = read(0x4f50f0, NOT_A_NUMBER);
+	EXPECT_EQ(nowhere[Nearby], 4) << "the marks do not go by his place";
+	ExpectBorders(nowhere, {RADAR_FAR, RADAR_FAR, -500, RADAR_FAR, RADAR_FAR, RADAR_FAR, -1000, RADAR_FAR}, "no place to the east ");
+
+	// One bad mark is left out, and a count that cannot be leaves out all of them.
+	EXPECT_EQ(read(MARK_COUNT, u32(2))[Nearby], 2);
+	EXPECT_EQ(read(MARK_COUNT, u32(0))[Nearby], 0);
+	EXPECT_EQ(read(MARK_COUNT, u32(128))[Nearby], 0);
+	EXPECT_EQ(read(MARK_COUNT, ~0u)[Nearby], 0);
+	const std::vector<ReadMark> all = MarksOf(good.Read(Game::ArmoredCore3));
+	const auto left_out = [&](u32 address, auto value) {
+		std::vector<ReadMark> rest = all;
+		rest.erase(rest.begin() + 1);
+		EXPECT_EQ(MarksOf(read(MARKS + 0x30 + address, value)), rest) << std::hex << address;
+	};
+	left_out(0x10, u32(3));
+	left_out(0x10, ~0u);
+	left_out(0x20, 490.0f); // and 125 behind him
+	for (const float bad : {NOT_A_NUMBER, huge, -huge, 1e30f})
+	{
+		left_out(0x20, bad);
+		left_out(0x24, bad);
+		left_out(0x28, bad);
+	}
+}
+
+TEST(GamePanels, ArmoredCore3LeavesOutTheFarthestMarksWhenThereAreTooMany)
+{
+	GuestMemory mem = ArmoredCore3WithRadar();
+	mem.Put<u32>(MARK_COUNT, 0);
+	for (u32 i = 0; i < 127; i++)
+		PutMark(mem, 0, 0, 0, i % 2 ? i * 2.0f : 500.0f - i);
+	const Frame f = mem.Read(Game::ArmoredCore3);
+	ASSERT_EQ(f[Weapons], 3);
+	ASSERT_EQ(u32(f[Nearby]), POINT_COUNT - 3 * WEAPON_SIZE - RADAR_BORDERS);
+	const std::vector<ReadMark> marks = MarksOf(f);
+	for (u32 i = 0; i < marks.size(); i++)
+		EXPECT_EQ(marks[i].ahead, -s32(i * 2 + 1) * 4) << "in the game's order";
+}
+
+namespace
+{
 	constexpr u32 HEALTH = Bit(Item::Health), HEAT = Bit(Item::Heat), ENERGY = Bit(Item::Energy), WEAPONS = Bit(Item::Weapon) | Bit(Item::Ammunition);
 
 	struct CockpitWord
@@ -254,7 +416,7 @@ namespace
 
 	GuestMemory ArmoredCore3Cockpit(u32 without)
 	{
-		GuestMemory mem = ArmoredCore3Playing();
+		GuestMemory mem = ArmoredCore3WithRadar();
 		mem.Put<u32>(0x5f2380, 1);
 		mem.Put<u32>(0x4b8180, 0x4b67d0);
 		mem.Put<u32>(0x4b8184, 0x4b6f40);

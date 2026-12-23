@@ -5,7 +5,9 @@
 
 #include "GamePanels/Panel.h"
 
+#include <algorithm>
 #include <cstring>
+#include <numbers>
 
 namespace GamePanels
 {
@@ -83,6 +85,65 @@ namespace GamePanels
 				AddWeapon(m, f, Mount::LeftArm, part, m.Read<u16>(gun_record + 0x18), most, false);
 		}
 
+		/// Fills in what the cockpit's radar shows now. The game itself works out which marks there are and where, by the radar
+		/// that is fitted, how often it looks, and what jams it, and this only reads the outcome.
+		void ReadArmoredCore3Radar(const Memory& m, Frame& f)
+		{
+			f[Dial] = m.Read<u8>(COCKPIT + 1);
+			const float most = m.Read<float>(CORE + 0x7c4), heading = m.Read<float>(CORE + 0x64);
+			if (!(most > 0) || !(std::abs(heading) < 10))
+				return;
+			f[Radar] = 1;
+			f[Facing] = (static_cast<s32>(std::lround(heading * 1800 / std::numbers::pi_v<float>)) % 3600 + 3600) % 3600;
+
+			// What it reaches now. It is 0 while the radar is jammed, grows again afterwards, and shrinks when a foe is close.
+			const float range = m.Read<float>(CORE + 0xca8);
+			const auto scaled = [range](float distance) {
+				const float part = distance / range * 1000;
+				if (!(std::abs(part) < RADAR_FAR))
+					return part < 0 ? -RADAR_FAR : RADAR_FAR;
+				return static_cast<s32>(std::lround(part));
+			};
+			const u32 borders = Points + f[Weapons] * WEAPON_SIZE, marks = borders + RADAR_BORDERS;
+			const float x = m.Read<float>(CORE + 0x50), z = m.Read<float>(CORE + 0x58);
+			// Two opposite corners of each. East and north are where the game's own numbers get smaller.
+			for (u32 i = 0; i < RADAR_BORDERS; i += 2)
+			{
+				const u32 corners = 0x5b0970 + i * 0x10;
+				f[borders + i] = scaled(x - m.Read<float>(corners)) << 16 | u16(scaled(x - m.Read<float>(corners + 0x10)));
+				f[borders + i + 1] = scaled(z - m.Read<float>(corners + 8)) << 16 | u16(scaled(z - m.Read<float>(corners + 0x18)));
+			}
+
+			// The game has room for this many marks.
+			constexpr u32 list = 0x6ebce0, mark_size = 0x30, room = 127;
+			const u32 count = m.Read(0x6f1d60);
+			if (!(range > 0) || count > room)
+				return;
+			struct Mark
+			{
+				s32 value;
+				float distance;
+			};
+			std::vector<Mark> found;
+			for (u32 at = list; at < list + count * mark_size; at += mark_size)
+			{
+				const u32 kind = m.Read(at + 0x10);
+				const float left = m.Read<float>(at + 0x20) / range, lower = m.Read<float>(at + 0x24) / 125;
+				const float behind = m.Read<float>(at + 0x28) / range, distance = std::hypot(left, behind);
+				if (kind > static_cast<u32>(RadarMark::Friend) || !(distance <= 1) || !(std::abs(lower) < 1000))
+					continue;
+				const s32 depth = std::lround(std::clamp(lower, -1.0f, 1.0f) * RADAR_LOWEST);
+				found.push_back({static_cast<s32>(u32(std::lround(-left * 1000)) << 21 | (u32(std::lround(-behind * 1000)) & 0x7ff) << 10 |
+												  kind << 8 | u8(depth)),
+					distance});
+			}
+			// The page can have fewer. Then the ones farthest away are left out.
+			while (found.size() > FRAME_SIZE - marks)
+				found.erase(std::ranges::max_element(found, {}, &Mark::distance));
+			for (const Mark& mark : found)
+				f[marks + f[Nearby]++] = mark.value;
+		}
+
 		bool ReadArmoredCore3(const Memory& m, Frame& f)
 		{
 			// The cockpit keeps the charge it shows; the generator's record has the capacity.
@@ -101,6 +162,7 @@ namespace GamePanels
 			f[Energy] = (charge * 100 + limit / 2) / limit;
 			f[Charging] = m.Read<float>(0x4b8264) < 0;
 			ReadArmoredCore3Weapons(m, f);
+			ReadArmoredCore3Radar(m, f);
 			return true;
 		}
 
@@ -167,6 +229,8 @@ namespace GamePanels
 		constexpr Texture ARMORED_CORE_3_TEXTURES[] = {
 			// In the file of the cockpit's pictures, which the game loads for each mission and keeps a pointer to.
 			{"cockpit", 256, 256, 8, Layout::Linear, {0x5bdfc4, 0xb0}, {0x5bdfc4, 0x100b0}, 0xeef693f5, 0x13dc19cc},
+			// The left halves of the radar's four dials, side by side, in the next picture of the same file.
+			{"dials", 176, 88, 8, Layout::Linear, {0x5bdfc4, 0x15cd0}, {0x5bdfc4, 0x204d0}, 0x5f0baf2f, 0x11889d00, 256},
 		};
 	} // namespace
 
