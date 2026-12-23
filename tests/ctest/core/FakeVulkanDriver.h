@@ -165,6 +165,9 @@ namespace FakeVulkan
 		/// How many sets each descriptor pool can still give, of how many. No set is given beyond that.
 		std::unordered_map<VkDescriptorPool, std::pair<u32, u32>> pools;
 		u32 pools_made = 0;
+		/// The pool each set is from, until the pool is reset, and how often a set was bound after that.
+		std::unordered_map<VkDescriptorSet, VkDescriptorPool> set_pools;
+		u32 freed_sets_bound = 0;
 
 		/// The window's surface and its swap chain.
 		VkSurfaceTransformFlagBitsKHR surface_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
@@ -537,6 +540,7 @@ namespace FakeVulkan
 			ENTRY(vkResetDescriptorPool,
 				[](VkDevice, VkDescriptorPool pool, VkDescriptorPoolResetFlags) {
 					state.pools.at(pool).first = state.pools.at(pool).second;
+					std::erase_if(state.set_pools, [pool](const auto& set) { return set.second == pool; });
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkFreeDescriptorSets,
@@ -556,7 +560,7 @@ namespace FakeVulkan
 						return VK_ERROR_OUT_OF_POOL_MEMORY;
 					room -= ai->descriptorSetCount;
 					for (u32 i = 0; i < ai->descriptorSetCount; i++)
-						out[i] = NewHandle<VkDescriptorSet>();
+						state.set_pools[out[i] = NewHandle<VkDescriptorSet>()] = ai->descriptorPool;
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkUpdateDescriptorSets,
@@ -606,6 +610,8 @@ namespace FakeVulkan
 					CommandBuffer& cb = state.command_buffers[cmd];
 					cb.set = sets[count - 1];
 					state.bound_sets[cmd].insert(sets, sets + count);
+					state.freed_sets_bound += std::count_if(sets, sets + count,
+						[](VkDescriptorSet set) { return !state.set_pools.contains(set); });
 					if (const auto it = state.set_textures.find(cb.set); it != state.set_textures.end())
 						cb.texture = it->second;
 				}),

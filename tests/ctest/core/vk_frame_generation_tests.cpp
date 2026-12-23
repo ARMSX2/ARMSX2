@@ -254,7 +254,7 @@ TEST_P(VkWindowPresent, OnlyATurnedWindowGetsANewChainWhenItIsSuboptimal)
 }
 
 // A window that is turned, on a GPU without push descriptors: every generated picture is drawn turned, with a descriptor
-// set of its own from the slot's pool. There is no overlay, which has sets from that pool too.
+// set of its own from the slot's pool. An overlay has sets from that pool too, but there is one only now and then.
 TEST_F(VkFrameGeneration, DrawsEveryGeneratedPictureTurned)
 {
 	FakeVulkan::Gpu gpu = Plain();
@@ -267,21 +267,28 @@ TEST_F(VkFrameGeneration, DrawsEveryGeneratedPictureTurned)
 	GSVector4 rects[3] = {};
 	g_gs_device->Merge(no_circuits, rects, rects, nullptr, GSVector2i(512, 448), GSRegPMODE{}, GSRegEXTBUF{}, 0);
 	ASSERT_TRUE(g_gs_device->GetCurrent());
-	const auto present = [] {
+	const auto present = [](bool overlay) {
 		ImGui::NewFrame();
+		if (overlay)
+			ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(10.0f, 10.0f), ImVec2(90.0f, 90.0f), IM_COL32_WHITE);
 		ASSERT_EQ(g_gs_device->BeginPresent(false), GSDevice::PresentResult::OK);
 		g_gs_device->NotePresentHasNewFrame();
 		g_gs_device->NotePresentGeometry(GSVector4i(0, 0, 512, 448), GSVector4(0.0f, 0.0f, 640.0f, 480.0f), true, true);
 		state.draws.clear();
+		state.indexed_draws.clear();
 		g_gs_device->EndPresent();
 	};
-	ASSERT_NO_FATAL_FAILURE(present());
-	// More presents than a pool has sets, for each of the slots.
-	for (size_t i = 0; i < 256 * state.swap_chain_images.size() + 10; i++)
+	ASSERT_NO_FATAL_FAILURE(present(false));
+	// More presents than a pool has sets, for each of the slots, and then some with an overlay on both pictures.
+	const size_t without_overlay = 256 * state.swap_chain_images.size() + 10;
+	for (size_t i = 0; i < without_overlay + 10; i++)
 	{
-		ASSERT_NO_FATAL_FAILURE(present());
+		const bool overlay = i >= without_overlay;
+		ASSERT_NO_FATAL_FAILURE(present(overlay));
 		ASSERT_EQ(state.draws.size(), 1u) << "present " << i;
+		ASSERT_EQ(state.indexed_draws.size(), overlay ? 2u : 0u) << "present " << i;
 	}
+	EXPECT_EQ(state.freed_sets_bound, 0u);
 }
 
 // The pictures are asked for a few refreshes ahead of now, so the period has to be the screen's present one.
