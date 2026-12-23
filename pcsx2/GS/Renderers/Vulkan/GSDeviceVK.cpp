@@ -4381,7 +4381,7 @@ void GSDeviceVK::NoteFrameGenerationCapability()
 			break;
 		default: break;
 	}
-	GSLsfg::NoteRendererCapability(true, gpu_supported,
+	GSLsfg::NoteRendererCapability(gpu_supported,
 		fmt::format("{} {}", m_device_properties.deviceName, m_device_driver_properties.driverInfo));
 #endif
 }

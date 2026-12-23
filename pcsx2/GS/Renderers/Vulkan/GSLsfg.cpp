@@ -53,7 +53,6 @@ namespace GSLsfg
 		// the settings screen asks why the row is greyed out. Atomic rather than mutex'd because
 		// the UI only needs a recent value, never a synchronised one.
 		std::atomic<bool> s_caps_known{false};
-		std::atomic<bool> s_is_vulkan{false};
 		std::atomic<bool> s_gpu_supported{false};
 
 		// Sticky for the device: a device that failed to initialise once will fail the same way
@@ -100,9 +99,8 @@ namespace GSLsfg
 		std::string LostDeviceFilePath() { return Path::Combine(EmuFolders::Cache, "lsfg_lost_device.txt"); }
 	} // namespace
 
-	void NoteRendererCapability(bool is_vulkan, bool gpu_supported, std::string device_id)
+	void NoteRendererCapability(bool gpu_supported, std::string device_id)
 	{
-		s_is_vulkan.store(is_vulkan, std::memory_order_relaxed);
 		s_gpu_supported.store(gpu_supported, std::memory_order_relaxed);
 		// A new device gets a fresh attempt: the last failure may have been the old driver's.
 		s_init_failed.store(false, std::memory_order_relaxed);
@@ -206,15 +204,17 @@ namespace GSLsfg
 #ifndef ARMSX2_HAS_LSFG
 		return Unavailable::NotCompiledIn;
 #else
-		// Before any renderer has come up there is nothing to ask, so the two hardware gates are
+		// The passes are Vulkan compute, so a game on another renderer has none. With no game running it
+		// is not known which renderer the next one gets.
+		const RenderAPI running = GSGetCurrentRenderAPI();
+		if (running != RenderAPI::None && running != RenderAPI::Vulkan)
+			return Unavailable::NotVulkan;
+
+		// Before any Vulkan device has come up there is nothing to ask, so the GPU gates are
 		// skipped rather than guessed. Reporting GpuUnsupported from a cold start would tell a
 		// perfectly capable device it is not supported, purely because no game had booted yet.
 		if (s_caps_known.load(std::memory_order_acquire))
 		{
-			// Vulkan only: the library shares images as AHardwareBuffers imported into its own
-			// VkDevice, and there is no equivalent path for the GLES backend.
-			if (!s_is_vulkan.load(std::memory_order_relaxed))
-				return Unavailable::NotVulkan;
 			// Adreno 7xx or newer, a 6xx on Turnip, or a Mali on malisx2; GSDeviceVK decides.
 			if (!s_gpu_supported.load(std::memory_order_relaxed))
 				return Unavailable::GpuUnsupported;

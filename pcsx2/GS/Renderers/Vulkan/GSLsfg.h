@@ -32,7 +32,7 @@ namespace GSLsfg
 	{
 		Available = 0,   ///< usable right now
 		NotCompiledIn,   ///< play flavour, or the library was not fetched
-		NotVulkan,       ///< the OpenGL backend has no AHardwareBuffer path
+		NotVulkan,       ///< the game that runs is on another renderer
 		GpuUnsupported,  ///< needs Adreno 7xx or newer, a 6xx on Turnip, or a Mali on malisx2
 		NoDll,           ///< the user has not supplied Lossless.dll
 		DllUnreadable,   ///< supplied, but not a PE we can read shaders out of
@@ -42,8 +42,8 @@ namespace GSLsfg
 
 	/// Why the feature cannot run, evaluated in the order above, except that DeviceLost is checked
 	/// right after GpuUnsupported (it is last so the ordinals the settings screen mirrors stay put).
-	/// Safe to call at any time and from any thread; it reads a cached capability verdict rather
-	/// than touching Vulkan.
+	/// Safe to call at any time and from any thread; it reads the API of the open device and a cached
+	/// capability verdict rather than touching Vulkan.
 	Unavailable GetUnavailableReason();
 
 	/// True only when GetUnavailableReason() == Available.
@@ -71,12 +71,12 @@ namespace GSLsfg
 	/// 0 before the first window closes and after Shutdown.
 	float GetDisplayFPS();
 
-	/// Record what the renderer that just came up can do. Called once from GSDeviceVK::Create so
+	/// Record what the Vulkan device that just came up can do. Called once from GSDeviceVK::Create so
 	/// the frontend can answer "is this supported" without a device, and so the verdict survives
 	/// into the settings screen after the game stops. `gpu_supported` is true for an Adreno 7xx or
 	/// newer, an Adreno 6xx on Turnip, and a Mali on malisx2. `device_id` names the GPU and the
 	/// driver build; NoteDeviceLost keeps its verdict against it.
-	void NoteRendererCapability(bool is_vulkan, bool gpu_supported, std::string device_id);
+	void NoteRendererCapability(bool gpu_supported, std::string device_id);
 
 	/// The GPU was lost while frame generation ran on it. Its compute passes are the likeliest
 	/// cause, so it stays off on this device id from now on, also after the app restarts: the id is

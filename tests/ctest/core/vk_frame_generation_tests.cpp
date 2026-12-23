@@ -326,6 +326,31 @@ TEST_F(VkFrameGeneration, ReadsTheRefreshPeriodAgainWhenTheScreensRateChanges)
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
+// It is switched on and could run, and the game runs on another renderer. With no game, the settings screen says nothing
+// about the renderer.
+TEST_F(VkFrameGeneration, SaysThatItCannotRunOnAnotherRenderer)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true));
+	const struct
+	{
+		RenderAPI running;
+		GSLsfg::Unavailable reason;
+		const char* text;
+	} cases[] = {
+		{RenderAPI::Vulkan, GSLsfg::Unavailable::Available, "LSFG: starting"},
+		{RenderAPI::OpenGL, GSLsfg::Unavailable::NotVulkan, "LSFG: unavailable"},
+		{RenderAPI::None, GSLsfg::Unavailable::Available, "LSFG: starting"},
+	};
+	for (const auto& [running, reason, text] : cases)
+	{
+		SCOPED_TRACE(static_cast<int>(running));
+		GSSetCurrentRenderAPIForTest(running);
+		EXPECT_EQ(GSLsfg::GetUnavailableReason(), reason);
+		EXPECT_EQ(GSLsfg::GetStatusText(), text);
+		EXPECT_EQ(GSLsfg::StatusIsProblem(), reason != GSLsfg::Unavailable::Available);
+	}
+}
+
 // Frame generation that runs has a FIFO chain, and the frame limiter does not follow the screen. Its switch stays on
 // where it cannot run. The chain is then the player's mailbox one again, and the limiter follows.
 TEST_F(VkFrameGeneration, PanelSyncStaysOutOnlyWhileFrameGenerationCanRun)
@@ -343,7 +368,7 @@ TEST_F(VkFrameGeneration, PanelSyncStaysOutOnlyWhileFrameGenerationCanRun)
 		PanelSync::record.present_mode = state.present_mode;
 		return PanelSync::Eligible();
 	};
-	const auto gpu = [](bool supported) { GSLsfg::NoteRendererCapability(true, supported, {}); };
+	const auto gpu = [](bool supported) { GSLsfg::NoteRendererCapability(supported, {}); };
 
 	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true));
 	gpu(true);
