@@ -59,6 +59,8 @@ internal class RatchetGauges : GameGauges() {
 
     override val bar = BarColours(GROUND, INK, ORANGE)
 
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Money, Item.Weapon)
+
     override fun Pen.ground() {
         canvas.drawColor(GROUND)
     }

@@ -62,8 +62,14 @@ class GameGaugesTest {
         assertEquals(setOf(Item.Health, Item.Stamina, Item.Weapon, Item.Foe), drawn)
     }
 
+    @Test fun ratchetAndClankLeavesOutItsGauges() {
+        val drawn = PanelGame.RatchetClank3.gauges!!().draws(Pictures(emptyMap()))
+        assertEquals(setOf(Item.Health, Item.Money, Item.Weapon), drawn)
+    }
+
     @Test fun noOtherGameLeavesAnythingOut() {
-        for (game in PanelGame.entries - PanelGame.None - PanelGame.GranTurismo4 - PanelGame.Colossus)
+        val others = PanelGame.entries - PanelGame.None - PanelGame.GranTurismo4 - PanelGame.Colossus - PanelGame.RatchetClank3
+        for (game in others)
             assertEquals("$game", emptySet<Item>(), game.gauges!!().draws(Pictures(emptyMap(), track = Rect())))
     }
 

@@ -199,6 +199,7 @@ namespace GamePanels
 		Stamina,
 		Weapon,
 		Foe, // the bar of the one he fights
+		Money,
 	};
 
 	constexpr u32 Bit(Item item) { return 1u << static_cast<u32>(item); }

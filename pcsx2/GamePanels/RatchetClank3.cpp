@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <bit>
 #include <numbers>
+#include <utility>
 
 namespace GamePanels
 {
@@ -30,6 +31,7 @@ namespace GamePanels
 		{
 			s32 number;
 			u32 map; // the game's description of the map, which follows the number of the part the player is in
+			u32 display; // a pointer to the game's own display
 			u32 shift = 0; // how much higher than in most levels the words from 0x1d64f4 to 0x1d6694 are
 			Scale parts[3] = {}; // of the map, as PartOf numbers them; none in a level without a map
 		};
@@ -39,37 +41,38 @@ namespace GamePanels
 		///
 		/// A row is checked before it is used. `map` has to lead to five words that only a map's description has: the start
 		/// of the map twice, the places of two pictures 4 KiB apart, and a 1. Without a map the first four are 0. `shift` has
-		/// to lead to the item table and to the words that say the level is being played (ReadRatchetClank3).
+		/// to lead to the item table and to the words that say the level is being played (ReadRatchetClank3), and `display` to
+		/// something that looks like the display in all its parts (RatchetClank3Switches).
 		constexpr Level LEVELS[] = {
-			{1, 0x1f4020, 0, {{1.5128f, -226.0f, -1.5521f, 642.1f}, {1.5393f, -238.6f, -1.5432f, 717.1f}}},
-			{2, 0x1f1660, 0, {{1.1753f, -417.7f, -1.1283f, 745.3f}, {1.5008f, 90.2f, -1.5586f, 748.4f}}},
-			{3, 0x1f2820, 0,
+			{1, 0x1f4020, 0x1e0358, 0, {{1.5128f, -226.0f, -1.5521f, 642.1f}, {1.5393f, -238.6f, -1.5432f, 717.1f}}},
+			{2, 0x1f1660, 0x1decd8, 0, {{1.1753f, -417.7f, -1.1283f, 745.3f}, {1.5008f, 90.2f, -1.5586f, 748.4f}}},
+			{3, 0x1f2820, 0x1dfcd8, 0,
 				{{3.0928f, -1527.1f, -5.3435f, 2049.4f}, {1.8902f, -583.8f, -1.8632f, 511.4f}, {1.6343f, 122.3f, -1.6286f, 649.6f}}},
-			{4, 0x1f2ba0, 0,
+			{4, 0x1f2ba0, 0x1e00d8, 0,
 				{{2.2058f, -681.2f, -2.1947f, 919.5f}, {1.5906f, -302.5f, -1.5619f, 504.4f}, {1.2677f, -203.6f, -1.2092f, 1122.1f}}},
-			{5, 0x1f3ce0, 0, {{1.3385f, -176.2f, -1.3711f, 672.3f}}},
-			{6, 0x1f19e0, 0, {{1.5473f, 139.0f, -1.7519f, 675.1f}}},
-			{7, 0x1f21a0, 0,
+			{5, 0x1f3ce0, 0x1dfed8, 0, {{1.3385f, -176.2f, -1.3711f, 672.3f}}},
+			{6, 0x1f19e0, 0x1df058, 0, {{1.5473f, 139.0f, -1.7519f, 675.1f}}},
+			{7, 0x1f21a0, 0x1df6d8, 0,
 				{{1.8901f, -713.9f, -1.8842f, 946.9f}, {1.8462f, 132.3f, -1.9898f, 714.7f}, {1.8929f, -481.9f, -1.9129f, 1723.1f}}},
-			{8, 0x1f2020, 0, {{1.0968f, -151.0f, -1.0984f, 572.9f}}},
-			{9, 0x1f2fa0, 0,
+			{8, 0x1f2020, 0x1df4d8, 0, {{1.0968f, -151.0f, -1.0984f, 572.9f}}},
+			{9, 0x1f2fa0, 0x1e03d8, 0,
 				{{1.0406f, -49.1f, -.94468f, 1260.4f}, {.54049f, 119.3f, -.48579f, 226.8f}, {1.0167f, -496.6f, -.99683f, 855.4f}}},
-			{10, 0x1f2120, 0, {{1.9511f, -190.0f, -1.8797f, 665.1f}, {1.7756f, 44.7f, -1.956f, 609.7f}}},
-			{11, 0x1f1a60},
-			{12, 0x1f3d60, 0x50, {{-1.7967f, 651.3f, 1.7565f, -212.0f}}},
-			{13, 0x1f24a0, 0, {{1.6292f, -308.8f, -1.7035f, 772.8f}}},
-			{14, 0x1f2e60, 0, {{1.6111f, -123.2f, -1.6173f, 879.0f}}},
-			{16, 0x1f35e0, 0, {{2.1244f, -590.8f, -2.1205f, 1118.8f}}},
-			{17, 0x1f1c60, 0, {{1.885f, -623.9f, -1.9015f, 1186.5f}}},
-			{18, 0x1f40a0, 0x50, {{.79184f, -86.9f, -.74848f, 431.5f}}},
-			{19, 0x1f23e0, 0x40, {{1.2373f, -230.0f, -1.2243f, 616.5f}, {1.3925f, -161.2f, -1.2533f, 353.1f}}},
-			{20, 0x1f3160, 0, {{1.0804f, 4.9f, -1.0947f, 614.5f}}},
-			{21, 0x1f1a60, 0, {{1.3602f, -112.0f, -1.3929f, 977.8f}, {1.8519f, -950.4f, -1.8004f, 1027.4f}}},
-			{22, 0x1f2de0, 0, {{2.1038f, -298.5f, -2.1111f, 1013.1f}}},
-			{24, 0x1f24e0},
-			{26, 0x1f3e20, 0x50, {{1.7939f, -1098.3f, -1.7632f, 853.1f}}},
-			{28, 0x1f1820, 0, {{.75429f, -146.8f, -.76343f, 594.4f}}},
-			{29, 0x1f3ae0, 0x50, {{1.6817f, -293.6f, -1.6445f, 852.9f}}},
+			{10, 0x1f2120, 0x1df5d8, 0, {{1.9511f, -190.0f, -1.8797f, 665.1f}, {1.7756f, 44.7f, -1.956f, 609.7f}}},
+			{11, 0x1f1a60, 0x1df0d8},
+			{12, 0x1f3d60, 0x1e0058, 0x50, {{-1.7967f, 651.3f, 1.7565f, -212.0f}}},
+			{13, 0x1f24a0, 0x1df8d8, 0, {{1.6292f, -308.8f, -1.7035f, 772.8f}}},
+			{14, 0x1f2e60, 0x1df9d8, 0, {{1.6111f, -123.2f, -1.6173f, 879.0f}}},
+			{16, 0x1f35e0, 0x1e0418, 0, {{2.1244f, -590.8f, -2.1205f, 1118.8f}}},
+			{17, 0x1f1c60, 0x1df358, 0, {{1.885f, -623.9f, -1.9015f, 1186.5f}}},
+			{18, 0x1f40a0, 0x1e03d8, 0x50, {{.79184f, -86.9f, -.74848f, 431.5f}}},
+			{19, 0x1f23e0, 0x1df9d8, 0x40, {{1.2373f, -230.0f, -1.2243f, 616.5f}, {1.3925f, -161.2f, -1.2533f, 353.1f}}},
+			{20, 0x1f3160, 0x1e0558, 0, {{1.0804f, 4.9f, -1.0947f, 614.5f}}},
+			{21, 0x1f1a60, 0x1df0d8, 0, {{1.3602f, -112.0f, -1.3929f, 977.8f}, {1.8519f, -950.4f, -1.8004f, 1027.4f}}},
+			{22, 0x1f2de0, 0x1e0058, 0, {{2.1038f, -298.5f, -2.1111f, 1013.1f}}},
+			{24, 0x1f24e0, 0x1df7d8},
+			{26, 0x1f3e20, 0x1e0158, 0x50, {{1.7939f, -1098.3f, -1.7632f, 853.1f}}},
+			{28, 0x1f1820, 0x1def58, 0, {{.75429f, -146.8f, -.76343f, 594.4f}}},
+			{29, 0x1f3ae0, 0x1dfdd8, 0x50, {{1.6817f, -293.6f, -1.6445f, 852.9f}}},
 		};
 
 		bool HasMap(const Level& level) { return level.parts[0].u != 0; }
@@ -237,6 +240,45 @@ namespace GamePanels
 			return ReadMap(m, *level, f);
 		}
 
+		/// The game's display is made of groups, and it can cut a group to a rectangle, which it never does to these three. A
+		/// rectangle below the screen takes the whole group away, also when it wants to come up.
+		std::vector<Switch> RatchetClank3Switches(const Memory& m)
+		{
+			constexpr struct
+			{
+				Item item;
+				u32 slot, elements;
+			} gauges[] = {{Item::Money, 5, 7}, {Item::Weapon, 6, 11}, {Item::Health, 7, 11}};
+			constexpr u32 HALF = std::bit_cast<u32>(0.5f), ONE = std::bit_cast<u32>(1.0f), BELOW = std::bit_cast<u32>(2.0f);
+			const auto are = [&m](u32 address, std::initializer_list<u32> words) {
+				return std::ranges::all_of(words, [&](u32 word) { return m.Read(std::exchange(address, address + 4)) == word; });
+			};
+
+			const Level* level = FindLevel(m);
+			const u32 display = level ? m.Object(level->display) : 0;
+			if (!display || !are(display, {0, 0, ONE, ONE}))
+				return {};
+			std::vector<Switch> switches;
+			u32 kind = 0; // the same word in all three
+			for (const auto& gauge : gauges)
+			{
+				const u32 group = m.Object(display + 0x50 + 4 * gauge.slot), elements = group + 100;
+				if (!group || m.Read(group + 0x2c) != elements || m.Read(group) != 1 || (kind && m.Read(group + 8) != kind) ||
+					(m.Read(group + 0xc) & ~1u) != 0x1e0c || m.Read(group + 0x10) != HALF || !are(group + 0x18, {ONE, ONE}) ||
+					m.Read(elements + 0x48) != gauge.elements || !are(elements + 0x50, {0, 0, ONE, ONE}))
+					return {};
+				kind = m.Read(group + 8);
+				// The middle of the rectangle, from the top of the screen, and whether the group is cut to it.
+				const u32 middle = m.Read(group + 0x14), cut = m.Read(elements + 0x4c);
+				const bool off = middle == BELOW && cut == 1;
+				if (!off && (middle != HALF || cut != 0))
+					return {};
+				switches.push_back({Bit(gauge.item), group + 0x14, ~0u, BELOW, HALF, off});
+				switches.push_back({Bit(gauge.item), elements + 0x4c, ~0u, 1, 0, off});
+			}
+			return switches;
+		}
+
 		bool GatherMap(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -330,5 +372,9 @@ namespace GamePanels
 		};
 	} // namespace
 
-	constexpr Panel RATCHET_CLANK_3_PANEL = {ReadRatchetClank3, RATCHET_CLANK_3_TEXTURES};
+	constexpr Panel RATCHET_CLANK_3_PANEL = {
+		.read = ReadRatchetClank3,
+		.memory = RATCHET_CLANK_3_TEXTURES,
+		.switches = RatchetClank3Switches,
+	};
 } // namespace GamePanels

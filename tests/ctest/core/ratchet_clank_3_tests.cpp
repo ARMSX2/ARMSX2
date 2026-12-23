@@ -6,6 +6,8 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
+#include <array>
+
 using namespace GamePanelTest;
 
 namespace
@@ -19,16 +21,36 @@ namespace
 	struct Row
 	{
 		s32 number;
-		u32 map, shift;
+		u32 map, display, shift;
 		bool has_map;
 	};
 	constexpr Row ROWS[] = {
-		{1, 0x1f4020, 0, true}, {2, 0x1f1660, 0, true}, {3, 0x1f2820, 0, true}, {4, 0x1f2ba0, 0, true}, {5, 0x1f3ce0, 0, true},
-		{6, 0x1f19e0, 0, true}, {7, 0x1f21a0, 0, true}, {8, 0x1f2020, 0, true}, {9, 0x1f2fa0, 0, true}, {10, 0x1f2120, 0, true},
-		{11, 0x1f1a60, 0, false}, {12, 0x1f3d60, 0x50, true}, {13, 0x1f24a0, 0, true}, {14, 0x1f2e60, 0, true},
-		{16, 0x1f35e0, 0, true}, {17, 0x1f1c60, 0, true}, {18, 0x1f40a0, 0x50, true}, {19, 0x1f23e0, 0x40, true},
-		{20, 0x1f3160, 0, true}, {21, 0x1f1a60, 0, true}, {22, 0x1f2de0, 0, true}, {24, 0x1f24e0, 0, false},
-		{26, 0x1f3e20, 0x50, true}, {28, 0x1f1820, 0, true}, {29, 0x1f3ae0, 0x50, true}};
+		{1, 0x1f4020, 0x1e0358, 0, true},
+		{2, 0x1f1660, 0x1decd8, 0, true},
+		{3, 0x1f2820, 0x1dfcd8, 0, true},
+		{4, 0x1f2ba0, 0x1e00d8, 0, true},
+		{5, 0x1f3ce0, 0x1dfed8, 0, true},
+		{6, 0x1f19e0, 0x1df058, 0, true},
+		{7, 0x1f21a0, 0x1df6d8, 0, true},
+		{8, 0x1f2020, 0x1df4d8, 0, true},
+		{9, 0x1f2fa0, 0x1e03d8, 0, true},
+		{10, 0x1f2120, 0x1df5d8, 0, true},
+		{11, 0x1f1a60, 0x1df0d8, 0, false},
+		{12, 0x1f3d60, 0x1e0058, 0x50, true},
+		{13, 0x1f24a0, 0x1df8d8, 0, true},
+		{14, 0x1f2e60, 0x1df9d8, 0, true},
+		{16, 0x1f35e0, 0x1e0418, 0, true},
+		{17, 0x1f1c60, 0x1df358, 0, true},
+		{18, 0x1f40a0, 0x1e03d8, 0x50, true},
+		{19, 0x1f23e0, 0x1df9d8, 0x40, true},
+		{20, 0x1f3160, 0x1e0558, 0, true},
+		{21, 0x1f1a60, 0x1df0d8, 0, true},
+		{22, 0x1f2de0, 0x1e0058, 0, true},
+		{24, 0x1f24e0, 0x1df7d8, 0, false},
+		{26, 0x1f3e20, 0x1e0158, 0x50, true},
+		{28, 0x1f1820, 0x1def58, 0, true},
+		{29, 0x1f3ae0, 0x1dfdd8, 0x50, true},
+	};
 
 	const Row& RowOf(s32 number)
 	{
@@ -68,6 +90,29 @@ namespace
 		for (u32 i = 0; i < 5; i++)
 			mem.Put<u32>(at + i * 4, row.has_map || i == 4 ? words[i] : 0);
 	}
+
+	constexpr u32 DISPLAY = 0x01c00000;
+	constexpr u32 Group(u32 slot) { return DISPLAY + 0x1000 + slot * 0x400; }
+
+	/// The three gauges among the groups of the game's own display: bolts, the weapon and nanotech.
+	void PutDisplay(GuestMemory& mem, u32 pointer)
+	{
+		mem.Put(pointer, DISPLAY);
+		const std::array<float, 4> whole = {0, 0, 1, 1};
+		mem.Put(DISPLAY, whole);
+		for (const auto& [slot, elements] : {std::pair(5u, 7u), {6u, 11u}, {7u, 11u}})
+		{
+			const u32 group = Group(slot);
+			mem.Put(DISPLAY + 0x50 + 4 * slot, group);
+			mem.Put<u32>(group, 1);
+			mem.Put<u32>(group + 8, 0x001c5d10);
+			mem.Put<u32>(group + 0xc, slot == 6 ? 0x1e0d : 0x1e0c); // the weapon is on the screen now
+			mem.Put(group + 0x10, std::array<float, 4>{0.5f, 0.5f, 1, 1});
+			mem.Put(group + 0x2c, group + 100);
+			mem.Put(group + 100 + 0x48, elements);
+			mem.Put(group + 100 + 0x50, whole);
+		}
+	}
 	void PutProgram(GuestMemory& mem, const Row& row, u32 shift)
 	{
 		mem.Put<u32>(0x1d64f4 + shift, TABLE - 0x80);
@@ -82,6 +127,7 @@ namespace
 		mem.Put<s32>(LEVEL, number);
 		PutDescription(mem, row, row.map);
 		PutProgram(mem, row, row.shift);
+		PutDisplay(mem, row.display);
 		mem.Put<u32>(0x1d4b48, 5);
 		mem.Put<s32>(0x1a7430, 7);
 		mem.Put<s32>(0x142668, 12);
@@ -481,6 +527,84 @@ TEST(GamePanels, RatchetClank3LeavesOutAWeaponThatDoesNotHoldTogether)
 	mem.Put<u16>(ItemAt(162) + 0x8a, 0);
 	const ReadGun endless = {21, 2, 0, 0, 25};
 	EXPECT_EQ(GunsOf(mem.Read(GAME))[1], endless);
+}
+
+TEST(GamePanels, RatchetClank3sGaugesLeaveTheScreenInEachLevel)
+{
+	for (const Row& row : ROWS)
+	{
+		SCOPED_TRACE(testing::Message() << "level " << row.number);
+		ExpectTheReaderDoesNotNotice(GAME, Playing(row.number).Bytes());
+		GuestMemory mem = Playing(row.number);
+		mem.Put<u32>(row.display, 0);
+		for (const s32 by : {-0x80, -4, 4, 0x80})
+			mem.Put(row.display + by, DISPLAY);
+		OwnDisplay display;
+		EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ~0u, false)) << "a pointer beside the place in the row";
+	}
+}
+
+TEST(GamePanels, RatchetClank3sGaugesHaveASwitchEach)
+{
+	for (const auto& [item, slot] : {std::pair(Item::Money, 5u), {Item::Weapon, 6u}, {Item::Health, 7u}})
+	{
+		GuestMemory mem = Playing(1), expected = Playing(1);
+		expected.Put(Group(slot) + 0x14, 2.0f);
+		expected.Put<u32>(Group(slot) + 100 + 0x4c, 1);
+		OwnDisplay display;
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), Bit(item), false));
+		EXPECT_EQ(mem.Bytes(), expected.Bytes()) << slot;
+	}
+}
+
+TEST(GamePanels, RatchetClank3sGaugesComeBackInAStateThatWasSavedWithoutThem)
+{
+	GuestMemory mem = Playing(1);
+	const std::vector<u8> before = mem.Bytes();
+	OwnDisplay display;
+	display.Update(GAME, mem.Bytes(), ~0u, false);
+	OwnDisplay other;
+	EXPECT_TRUE(other.Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), before);
+
+	// A new level has them again.
+	display.Update(GAME, mem.Bytes(), ~0u, false);
+	const std::vector<u8> without = mem.Bytes();
+	mem.Bytes() = before;
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~0u, false));
+	EXPECT_EQ(mem.Bytes(), without);
+}
+
+TEST(GamePanels, RatchetClank3sDisplayIsLeftAloneWhenItLooksDifferent)
+{
+	const GuestMemory good = Playing(1);
+	const auto expect_untouched = [&](u32 address, u32 value) {
+		GuestMemory mem = good;
+		mem.Put(address, value);
+		const std::vector<u8> before = mem.Bytes();
+		OwnDisplay display;
+		EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ~0u, false)) << std::hex << address << " " << value;
+		EXPECT_EQ(mem.Bytes(), before);
+	};
+	for (const u32 wild : {0u, 2u, 0x01fffffcu, 0xfffffffcu})
+	{
+		expect_untouched(RowOf(1).display, wild);
+		for (const u32 slot : {5u, 6u, 7u})
+		{
+			expect_untouched(DISPLAY + 0x50 + 4 * slot, wild);
+			expect_untouched(Group(slot) + 0x2c, wild);
+		}
+	}
+	for (u32 i = 0; i < 4; i++)
+		expect_untouched(DISPLAY + i * 4, 0x3e800000);
+	for (const u32 slot : {5u, 6u, 7u})
+	{
+		for (const u32 offset : {0x0u, 0x8u, 0x10u, 0x14u, 0x18u, 0x1cu, 100 + 0x48u, 100 + 0x4cu, 100 + 0x50u, 100 + 0x54u, 100 + 0x58u, 100 + 0x5cu})
+			expect_untouched(Group(slot) + offset, 0x3e800000);
+		expect_untouched(Group(slot) + 0xc, 0x1e0e);
+		expect_untouched(Group(slot) + 0x14, 0x40000000); // only one of the two words
+		expect_untouched(Group(slot) + 100 + 0x4c, 1);
+	}
 }
 
 TEST(GamePanelArt, UnpacksTheMapOfRatchetClank3)
