@@ -2973,6 +2973,12 @@ void GSDeviceMTL::DoRenderHW(GSHWDrawConfig& config)
 	GSTexture* rt_size = rt_bind ? rt_bind : ds_bind;
 	if (config.ps.HasColorROV() && rt_bind) PrepareROVTexture(&rt_bind);
 	if (config.ps.HasDepthROV() && ds_bind) PrepareROVTexture(&ds_bind);
+	// With neither framebuffer fetch nor a barrier, only a new pass lets a draw read what the earlier ones drew
+	if (!m_features.texture_barrier && !m_features.framebuffer_fetch && config.require_one_barrier)
+	{
+		FlushClears(rt_bind);
+		EndRenderPass();
+	}
 	if (!rt_bind && !ds_bind && !stencil)
 		BeginFullROV(@"RenderHWROV", rt_size->GetWidth(), rt_size->GetHeight());
 	else
