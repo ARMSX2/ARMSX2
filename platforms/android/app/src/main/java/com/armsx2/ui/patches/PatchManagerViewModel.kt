@@ -106,12 +106,6 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
 
     private fun stillSelected(game: GameInfo?): Boolean = selectedGame?.uri == game?.uri
 
-    private fun applicable(fileName: String, target: Target): Boolean {
-        val crc = target.crc ?: return false
-        val stem = fileName.substringBeforeLast('.').uppercase()
-        return stem.startsWith(crc) || (target.serial != null && stem.startsWith("${target.serial}_$crc"))
-    }
-
     private fun sourceKey(entry: PatchRepo.Entry): String = "${entry.source}:${entry.name}"
     fun isSelected(entry: PatchRepo.Entry): Boolean = sourceKey(entry) in state.value.onlineSelected
     fun toggleOnline(entry: PatchRepo.Entry) = toggleOnline(sourceKey(entry))
@@ -140,11 +134,12 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         val files = patchDirectories().flatMap { directory ->
             if (!directory.isDirectory) emptyList() else directory.walkTopDown().filter { it.isFile && it.extension.equals("pnach", true) }.toList()
         }.filter { f ->
-            if (game == null) true else if (crc != null) applicable(f.name, Target(serial, crc))
-            else serial != null && f.nameWithoutExtension.uppercase().startsWith("${serial}_")
+            game == null || PatchRepo.loadsFor(f, serial, crc) ||
+                (crc == null && serial != null && f.name.uppercase().startsWith("${serial}_"))
         }.distinctBy { it.absolutePath }.sortedBy { it.name.lowercase() }
         state.value = state.value.copy(settings = scopedSettings(), files = files)
-        loadBundled(serial, crc, files.isNotEmpty())
+        // Only a file in the patches folder replaces the bundled patches (Patch::EnumeratePnachFiles).
+        loadBundled(serial, crc, files.any { it.parentFile?.name == "patches" })
         // NOTHING IS ENABLED HERE. This used to call syncAllEnableLists(files), which walked every
         // .pnach on disk and persisted every uncommented group in it as "enabled" — so merely
         // OPENING this screen armed patches the user had never touched. Community pnach files ship
@@ -252,7 +247,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                 return@launch
             }
             val imported = withContext(Dispatchers.IO) { candidates.mapNotNull { importFile(it, target) } }
-            val matching = imported.filter { applicable(it.name, target) }
+            val matching = imported.filter { PatchRepo.loadsFor(it, target.serial, target.crc) }
             if (stillSelected(game) && matching.isNotEmpty() && targetFor(game) == target) {
                 matching.forEach { syncEnableListForFile(it, target.serial) }
                 reloadCore()

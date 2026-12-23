@@ -583,6 +583,14 @@ object PatchRepo {
         return added
     }
 
+    /** Whether the core loads [file] for the disc with this [serial] and [crc] (both upper case).
+     *  As in Patch::FindPatchFilesOnDisk: cheats of any version of the disc, patches only of this one. */
+    fun loadsFor(file: File, serial: String?, crc: String?): Boolean {
+        val stem = file.nameWithoutExtension.uppercase()
+        if (crc != null && (stem.startsWith(crc) || (serial != null && stem.startsWith("${serial}_$crc")))) return true
+        return serial != null && file.parentFile?.name == "cheats" && stem.startsWith("${serial}_")
+    }
+
     /** Build a `.pnach` (gametitle + the given entries' blocks) for writing. */
     fun buildPnach(gametitle: String, entries: List<Entry>): String = buildString {
         if (gametitle.isNotEmpty()) append("gametitle=").append(gametitle).append("\n\n")
