@@ -52,6 +52,17 @@ class SpiderManGaugesTest {
         assertArrayEquals(IntArray(64 * 64) { (63 - it / 64) * 64 + it % 64 }, pixels)
     }
 
+    @Test fun theIconsOfTheMarkersThatShowAreNeeded() {
+        val gauges = SpiderManGauges()
+        val frame = GamePanelFrame()
+        listOf(11, 28 or Marker.NEAR, 11, 60).forEachIndexed { i, look -> frame.values[Field.Points.ordinal + i * Marker.SIZE + 1] = look }
+        assertEquals(emptyList<String>(), gauges.needed(frame))
+        frame.values[Field.Nearby.ordinal] = 3
+        assertEquals(setOf("icon11", "icon28"), gauges.needed(frame).toSet())
+        frame.values[Field.Nearby.ordinal] = 40
+        assertEquals("no more than there can be", SpiderManGauges.MARKERS, gauges.needed(frame).size)
+    }
+
     @Test fun onlyTheMapZooms() {
         val gauges = SpiderManGauges()
         val frame = GamePanelFrame()

@@ -39,6 +39,8 @@ internal class SpiderManGauges : GameGauges() {
         return true
     }
 
+    override fun needed(v: GamePanelFrame): List<String> = List(min(v[Field.Nearby], MARKERS)) { iconNames[Marker(v, it).icon] }
+
     /** The game keeps its small map until the city is on the panel. */
     override fun draws(pictures: Pictures): Set<Item> =
         setOf(Item.Health, Item.Adrenaline, Item.HeroPoints) + if (pictures.hasStreets) setOf(Item.Map) else emptySet()

@@ -61,6 +61,9 @@ internal abstract class GameGauges {
     /** Stands for what the game has in the pictures of [changing] now, or 0 while it has nothing there. */
     open fun painted(v: GamePanelFrame): Int = 0
 
+    /** The names of the pictures that [draw] can only use now, because the game loads them when it first needs them itself. */
+    open fun needed(v: GamePanelFrame): List<String> = emptyList()
+
     /** Takes note of a new reading. Returns true when that changes the drawing beyond the reading's own values. */
     open fun sample(v: GamePanelFrame, now: Long): Boolean = false
 
@@ -154,6 +157,8 @@ internal class Pictures(
             FloatArray(pixels.size / 2) { Float.fromBits(pixels[2 * it] shl 16 or (pixels[2 * it + 1] and 0xffff)) }
         }
     }
+
+    operator fun contains(name: String): Boolean = name in images
 
     private fun spacing(sheet: Sheet, image: Bitmap): Spacing = spacings.getOrPut(sheet) {
         val pixels = IntArray(if (sheet.shaped) image.width * image.height else 0)

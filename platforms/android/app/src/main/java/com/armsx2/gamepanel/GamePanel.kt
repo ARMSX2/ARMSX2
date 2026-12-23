@@ -177,7 +177,7 @@ internal object GamePanel {
     private fun loadPictures(now: Long) {
         val drawing = gauges ?: return
         if (loading != null) return
-        val missing = search.due(now)
+        val missing = search.due(now, needed = !search.complete && drawing.needed(frame).any { it !in pictures })
         val changed = if (repainting.due(drawing.painted(frame), now)) drawing.changing else 0
         val wanted = missing or changed
         if (wanted == 0) return

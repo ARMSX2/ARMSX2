@@ -86,12 +86,17 @@ internal class PictureSearch {
         attempts = 0
     }
 
-    /** The parts to ask for now, or 0. */
-    fun due(now: Long): Int = when (attempts) {
-        0 -> wanted()
-        in 1..4 -> if (now - lastAttempt >= 1000L shl attempts) wanted() else 0
-        in 5..7 -> if (now - lastAttempt >= 30_000L) wanted() else 0
-        else -> 0
+    /** The parts to ask for now, or 0. While one is [needed] it is asked for every ten seconds, also after the last attempt. */
+    fun due(now: Long, needed: Boolean = false): Int {
+        val wait = when {
+            attempts == 0 -> return wanted()
+            attempts <= 3 -> 1000L shl attempts
+            needed -> 10_000L
+            attempts == 4 -> 16_000L
+            attempts <= 7 -> 30_000L
+            else -> return 0
+        }
+        return if (now - lastAttempt >= wait) wanted() else 0
     }
 
     fun begin() {

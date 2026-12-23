@@ -89,6 +89,30 @@ class GamePanelRulesTest {
         assertFalse(search.complete)
     }
 
+    @Test fun aPictureThatIsNeededNowIsAskedForEveryTenSeconds() {
+        val search = PictureSearch()
+        search.startOver()
+        search.waits(now, left = 6 or disc)
+        val ended = now + 600_000
+        assertEquals("the game has it now", 6, search.due(ended, needed = true))
+        search.begin()
+        search.end(6, 6, ended)
+        assertEquals(0, search.due(ended + 9_999, needed = true))
+        assertEquals("not without the need", 0, search.due(ended + 600_000))
+        assertEquals("as long as it is needed", 6, search.due(ended + 10_000, needed = true))
+        search.begin()
+        search.end(6, 2, ended + 10_000)
+        search.begin()
+        search.end(2, 0, ended + 20_000)
+        assertEquals("nothing is missing", 0, search.due(ended + 600_000, needed = true))
+
+        val early = PictureSearch()
+        early.startOver()
+        early.ask(now, left = 6)
+        assertEquals("the first attempts stay as they are", 0, early.due(now + 1_999, needed = true))
+        assertEquals(6, early.due(now + 2_000, needed = true))
+    }
+
     @Test fun picturesThatAreThereAreNotAskedForAgain() {
         val search = PictureSearch()
         search.startOver()
