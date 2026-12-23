@@ -121,6 +121,10 @@ static SDLFrontend::StopRequest s_stop_request;
 // How a stop waits for a game that writes its memory card. CPU thread.
 static SDLFrontend::CardWait s_card_wait;
 
+// The program ends although the player has paused the game during that wait: the system asks for it, or the player, who
+// was told that what is not saved is lost.
+static std::atomic<bool> s_exit_while_paused{false};
+
 // The Shut Down Virtual Machine hotkey was pressed while the game wrote its memory card: the stop follows the save.
 // The value is the answer for s_stop_request. CPU thread.
 static std::optional<bool> s_hotkey_stop;
@@ -362,6 +366,7 @@ static void HandleSignal(int)
 {
 	// The CPU thread handles the request at the next input poll or idle wakeup.
 	static_assert(std::atomic<bool>::is_always_lock_free);
+	s_exit_while_paused.store(true, std::memory_order_release);
 	s_shutdown_requested.store(true, std::memory_order_release);
 }
 
@@ -824,11 +829,14 @@ static bool StopWaitsForMemoryCard()
 	using State = SDLFrontend::CardWait::State;
 	const State before = s_card_wait.GetState();
 	const bool running = (VMManager::GetState() == VMState::Running);
-	const State state = s_card_wait.Update(MemcardBusy::IsWriting(), running, false, SDLFrontend::CardWait::Clock::now());
+	const State state = s_card_wait.Update(MemcardBusy::IsWriting(), running, !s_exit_while_paused.load(std::memory_order_acquire),
+		SDLFrontend::CardWait::Clock::now());
 	if (state != before && state != State::None)
 	{
 		Host::AddIconOSDMessage("StopWaitsForMemoryCard", ICON_PF_MEMORY_CARD,
-			"The game is saving to the memory card. It closes when that is done.", Host::OSD_WARNING_DURATION);
+			(state == State::Saving) ? "The game is saving to the memory card. It closes when that is done." :
+									   "The game is paused while it saves to the memory card. It closes when you resume it and that is done.",
+			Host::OSD_WARNING_DURATION);
 	}
 	return state != State::None;
 }
@@ -1004,6 +1012,8 @@ void Host::SetFullscreen(bool enabled)
 void Host::RequestExitApplication(bool allow_confirm)
 {
 	// PumpMessagesOnCPUThread() stops the game.
+	if (!allow_confirm)
+		s_exit_while_paused.store(true, std::memory_order_release);
 	s_shutdown_requested.store(true, std::memory_order_release);
 }
 

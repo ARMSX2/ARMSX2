@@ -81,19 +81,20 @@ namespace SDLFrontend
 			None,
 			/// The game runs and gets on with its save.
 			Saving,
-			/// The game is paused in the middle of its save. Update() does not return it.
+			/// The game was paused in the middle of its save. The stop follows once it has been resumed and has saved.
 			Paused,
 		};
 
 		/// Asked at every frame once the game is to stop. `writing` is MemcardBusy::IsWriting(), not IsBusy(): a firmware gives
-		/// the program a few seconds to end, and the resume state is written after the wait. `running`: the game runs, so it
-		/// gets on with its save. A paused one does not, and nothing waits for it, whether or not `waits_for_resume`.
+		/// the program a few seconds to end, and the resume state is written after the wait. `running`: the game runs, not
+		/// paused. `waits_for_resume`: a pause during the wait holds the stop until the player resumes the game. Without it,
+		/// and for a game that was paused before, nothing waits for a paused game: it does not get on with its save.
 		State Update(bool writing, bool running, bool waits_for_resume, Clock::time_point now);
 
 		State GetState() const { return m_state; }
 
 	private:
 		State m_state = State::None;
-		Clock::time_point m_since; // when the wait began
+		Clock::time_point m_since; // when the game last began to run in the Saving state
 	};
 } // namespace SDLFrontend

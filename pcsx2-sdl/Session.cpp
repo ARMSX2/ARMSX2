@@ -55,11 +55,16 @@ bool SDLFrontend::StopRequest::Take(bool by_default, bool has_game)
 	return has_game && ((answer == Answer::None) ? by_default : (answer == Answer::Save));
 }
 
-SDLFrontend::CardWait::State SDLFrontend::CardWait::Update(bool writing, bool running, bool, Clock::time_point now)
+SDLFrontend::CardWait::State SDLFrontend::CardWait::Update(bool writing, bool running, bool waits_for_resume, Clock::time_point now)
 {
-	if (m_state == State::None)
+	if (running && m_state != State::Saving)
 		m_since = now;
 
-	m_state = (writing && running && now - m_since < LIMIT) ? State::Saving : State::None;
+	if (writing && running && now - m_since < LIMIT)
+		m_state = State::Saving;
+	else if (writing && !running && waits_for_resume && m_state != State::None)
+		m_state = State::Paused;
+	else
+		m_state = State::None;
 	return m_state;
 }

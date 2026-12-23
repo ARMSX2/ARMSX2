@@ -108,6 +108,51 @@ TEST(SDLSession, AStopDoesNotWaitForever)
 	EXPECT_EQ(wait.Update(true, true, true, start + SDLFrontend::CardWait::LIMIT), State::None);
 }
 
+// The player opens the pause menu after the Shut Down hotkey. The game cannot finish its save until the menu is closed.
+TEST(SDLSession, APauseInTheMiddleOfASaveHoldsTheStopUntilTheGameIsResumed)
+{
+	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
+	SDLFrontend::CardWait wait;
+	EXPECT_EQ(wait.Update(true, true, true, start), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, true, start + 1s), State::Paused);
+	EXPECT_EQ(wait.GetState(), State::Paused);
+	EXPECT_EQ(wait.Update(true, false, true, start + 1h), State::Paused);
+
+	// The time in the menu does not count against the save.
+	EXPECT_EQ(wait.Update(true, true, true, start + 1h), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, true, start + 1h + 5s), State::Saving);
+	EXPECT_EQ(wait.Update(false, true, true, start + 1h + 6s), State::None);
+}
+
+TEST(SDLSession, AGameThatIsResumedIsNotWaitedForForever)
+{
+	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
+	SDLFrontend::CardWait wait;
+	EXPECT_EQ(wait.Update(true, true, true, start), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, true, start + 1s), State::Paused);
+	EXPECT_EQ(wait.Update(true, true, true, start + 2s), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, true, start + 2s + SDLFrontend::CardWait::LIMIT), State::None);
+}
+
+// A reset or another state from the pause menu ends the save.
+TEST(SDLSession, APausedGameThatNoLongerSavesIsStopped)
+{
+	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
+	SDLFrontend::CardWait wait;
+	EXPECT_EQ(wait.Update(true, true, true, start), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, true, start + 1s), State::Paused);
+	EXPECT_EQ(wait.Update(false, false, true, start + 2s), State::None);
+}
+
+TEST(SDLSession, ASignalStopsAGameThatWasPausedInTheMiddleOfItsSave)
+{
+	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
+	SDLFrontend::CardWait wait;
+	EXPECT_EQ(wait.Update(true, true, true, start), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, true, start + 1s), State::Paused);
+	EXPECT_EQ(wait.Update(true, false, false, start + 2s), State::None);
+}
+
 // A signal from the system. A paused game does not get on with its save.
 TEST(SDLSession, AStopThatDoesNotWaitForAResumeEndsAPausedGame)
 {
