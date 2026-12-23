@@ -4,7 +4,7 @@
 // A host disc read that is not done when the emulated drive wants the sector: the ISO layer says so instead of
 // blocking, the right sector arrives in the end, and the drive looks again later instead of stopping the emulation.
 // A host disc read that fails: the ISO layer says so however much of the sector it had, and the drive ends the game's
-// command with an error and tells the player.
+// command with an error and tells the player, and the search for a disc's second layer finds none.
 
 #include "CDVD/CDVD.h"
 #include "CDVD/CDVDcommon.h"
@@ -330,6 +330,102 @@ TEST_F(FailedRead, AShortLastSectorIsNotAnError)
 		EXPECT_EQ(data[UnevenReader::LAST_SECTOR_BYTES], 0) << "cache " << cache;
 	}
 	EXPECT_EQ(Read(SECTORS - 1), 0);
+}
+
+namespace
+{
+	// A disc of two layers in memory, with one sector that can be made to fail or to lie past the end of the image.
+	class TwoLayerReader final : public ThreadedFileReader
+	{
+	public:
+		static constexpr u32 LAYER1 = 1000;
+
+		~TwoLayerReader() override { Close(); }
+
+		u32 GetBlockCount() const override { return SECTORS; }
+
+		std::atomic<s64> bad_sector{-1};
+		std::atomic<s64> missing_sector{-1};
+
+	protected:
+		bool Open2(std::string, Error*) override { return true; }
+		void Close2() override {}
+
+		Chunk ChunkForOffset(u64 offset) override
+		{
+			const s64 lsn = static_cast<s64>(offset / 2048);
+			if (lsn >= SECTORS || lsn == missing_sector.load())
+				return {-1, 0, 0};
+			return {lsn, static_cast<u64>(lsn) * 2048, 2048};
+		}
+
+		int ReadChunk(void* dst, s64 lsn) override
+		{
+			if (lsn == bad_sector.load())
+				return 0;
+			u8* const sector = static_cast<u8*>(dst);
+			std::memset(sector, 0, 2048);
+			if (lsn == 16 || lsn == LAYER1)
+			{
+				std::memcpy(sector, "\1CD001", 6);
+				std::memcpy(sector + 80, &LAYER1, sizeof(LAYER1)); // the volume's sectors
+			}
+			return 2048;
+		}
+	};
+
+	class LayerSearch : public ::testing::Test
+	{
+	protected:
+		struct Disc
+		{
+			Disc()
+			{
+				auto owned = std::make_unique<TwoLayerReader>();
+				reader = owned.get();
+				EXPECT_TRUE(iso.Open(std::move(owned), "layers.iso", nullptr));
+			}
+			~Disc() { iso.Close(); }
+
+			InputIsoFile iso;
+			TwoLayerReader* reader;
+		};
+
+		// A search leaves the descriptors it read on the stack, where the next one puts its own.
+		s32 SearchAfterAGoodDisc()
+		{
+			const s32 good = SearchLayer1Start(m_good.iso);
+			const s32 found = SearchLayer1Start(m_disc.iso);
+			EXPECT_EQ(good, static_cast<s32>(TwoLayerReader::LAYER1));
+			return found;
+		}
+
+		Disc m_good;
+		Disc m_disc;
+	};
+} // namespace
+
+TEST_F(LayerSearch, TheSecondLayerIsFound)
+{
+	EXPECT_EQ(SearchAfterAGoodDisc(), static_cast<s32>(TwoLayerReader::LAYER1));
+}
+
+TEST_F(LayerSearch, ADiscWhoseFirstDescriptorCannotBeReadHasOneLayer)
+{
+	m_disc.reader->bad_sector = 16;
+	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
+	m_disc.reader->bad_sector = -1;
+	m_disc.reader->missing_sector = 16;
+	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
+}
+
+TEST_F(LayerSearch, ADiscWithNothingAfterItsFirstLayerHasOneLayer)
+{
+	m_disc.reader->missing_sector = TwoLayerReader::LAYER1;
+	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
+	m_disc.reader->missing_sector = -1;
+	m_disc.reader->bad_sector = TwoLayerReader::LAYER1;
+	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
 }
 
 namespace

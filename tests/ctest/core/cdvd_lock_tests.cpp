@@ -531,6 +531,39 @@ TEST_F(CdvdLock, ANeroImageHoldsTheSameDiscAsAPlainOne)
 	}
 }
 
+// A dual-layer disc has a second volume where its first one ends.
+TEST_F(CdvdLock, TheSecondLayerIsFoundInEveryFormOfTheImage)
+{
+	const std::vector<u8> one = MakeImage("SLUS_999.07", 0x700000);
+	std::vector<u8> two = one;
+	two.insert(two.end(), one.begin() + 16 * SECTOR, one.end());
+	for (const auto& [disc, layers] : {std::pair(one, 1), std::pair(two, 2)})
+	{
+		std::vector<u8> nero(150 * SECTOR);
+		nero.insert(nero.end(), disc.begin(), disc.end());
+		const std::string flat = Path::Combine(m_games, fmt::format("{} layers.iso", layers));
+		const std::string flat_nero = Path::Combine(m_games, fmt::format("{} layers Nero.iso", layers));
+		const std::string packed_nero = Path::Combine(m_games, fmt::format("{} layers Nero.gz", layers));
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(flat.c_str(), disc.data(), disc.size()));
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(flat_nero.c_str(), nero.data(), nero.size()));
+		WriteGzip(packed_nero, nero);
+		for (const std::string& path : {flat, flat_nero, packed_nero})
+		{
+			ASSERT_TRUE(cdvdLock());
+			CDVDsys_SetFile(CDVD_SourceType::Iso, path);
+			CDVDsys_ChangeSource(CDVD_SourceType::Iso);
+			EXPECT_TRUE(DoCDVDopen(nullptr)) << path;
+			s32 dual = -1;
+			u32 layer1 = 0;
+			EXPECT_EQ(CDVD->getDualInfo(&dual, &layer1), 0) << path;
+			EXPECT_EQ(dual, layers - 1) << path;
+			EXPECT_EQ(layer1, IMAGE_SECTORS) << path;
+			DoCDVDclose();
+			cdvdUnlock();
+		}
+	}
+}
+
 TEST_F(CdvdLock, ACdSectorReadFillsWhatItsModeAsksForAndNoMore)
 {
 	struct
