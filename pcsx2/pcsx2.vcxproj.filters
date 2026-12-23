@@ -662,6 +662,9 @@
     <ClCompile Include="GamePanels\SnakeEater.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\AceCombat5.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\ArmoredCore3.cpp">
       <Filter>System</Filter>
     </ClCompile>

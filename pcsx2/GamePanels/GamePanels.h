@@ -44,6 +44,7 @@ namespace GamePanels
 		GodHand,
 		Black,
 		FinalFantasyX,
+		AceCombat5,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -167,6 +168,23 @@ namespace GamePanels
 		SecondaryAll, // 0 when the difficulty has none
 		SecondaryWanted, // how many of them the mission asks for
 		Turned, // how far the game turns the map for its small one, in degrees clockwise
+		// Ace Combat 5. Clip is the rounds in the gun, or -1 when they never run out, Reserve the missiles and Selected whether
+		// the special weapon is chosen. East and North are in the game's own unit there, 2048 to 400 metres.
+		Special, // how many the special weapon has left
+		Altitude, // as the game shows it: in feet when Speed is in miles, or else in metres
+		Score,
+		TimeLeft, // in hundredths of a second
+		Arcade, // whether it is a stage of the arcade mode, which has no wingmen but a number of targets
+		Downed,
+		Targets,
+		Order, // what the wingmen have been told, a WingOrder, or 0 when the game does not show it
+		Warnings, // bits of SkyWarning
+		Reach, // how far the radar looks ahead, in the unit of East and North
+		MapSide, // how much of the world the map shows that the game has in the radar's place while a button is held, or 0
+		MapEast, // the middle of that map
+		MapNorth,
+		Jammed, // whether the game has noise on the radar
+		Rings, // how many circles the game has on the radar or on the map, for what the radar of the foes sees
 		Points,
 	};
 
@@ -493,6 +511,64 @@ namespace GamePanels
 		Fighter, // a human one
 	};
 
+	/// In Ace Combat 5 Points holds this first: the name of the special weapon, up to 8 characters in ASCII, four to a value with
+	/// the first lowest; how far each pylon of the chosen weapon is loaded, in percent, or SKY_NO_PYLON, a byte for each of up
+	/// to four, the first lowest; and the border of the mission's area, how far to the east of the radar's middle its sides
+	/// are (the western one high) and how far to the north (the southern one high).
+	inline constexpr u32 SKY_NAME = 0, SKY_NAME_SIZE = 2;
+	inline constexpr u32 SKY_PYLONS = SKY_NAME + SKY_NAME_SIZE;
+	inline constexpr u32 SKY_NO_PYLON = 0xff;
+	inline constexpr u32 SKY_BORDER = SKY_PYLONS + 1;
+
+	/// Then there are Nearby marks, a value each: how far it is to the right of the middle (from bit 21) and above it (from bit
+	/// 10), both signed numbers of 11 bits, its SkyMark (from bit 7), its direction in 16ths of a turn clockwise from up (from
+	/// bit 3; for a Frame and for one that is Beyond, its SkyMark), and a bit each for what stands on the ground, for the chosen target and for a target of
+	/// the mission. These places and those of the border are in tenths of a pixel of the game's own radar. The player is in the
+	/// middle and faces up, but the held map has north up, and MapEast and MapNorth in the middle.
+	/// After the marks there are Rings values, a circle each: its middle in the same bits as that of a mark, and its radius (from
+	/// bit 0, without a sign), all three in whole pixels. On the radar the game has another scale for them than for the marks:
+	/// there Reach is SKY_RINGS of these long, and to the side it squeezes them until that many reach its edge.
+	inline constexpr u32 SKY_MARKS = SKY_BORDER + 2;
+	inline constexpr s32 SKY_GROUND = 4, SKY_CHOSEN = 2, SKY_GOAL = 1;
+
+	/// The game's radar in these tenths: what Reach is long, how far it shows to each side, ahead and behind, and then half a
+	/// side of its map.
+	inline constexpr s32 SKY_REACH = 760, SKY_SIDE = 520, SKY_AHEAD = 800, SKY_BEHIND = 480, SKY_MAP = 870, SKY_RINGS = 640;
+
+	/// A border that is as far or farther.
+	inline constexpr s32 SKY_FAR = 30000;
+
+	enum class SkyMark : u32
+	{
+		Foe,
+		HurtFoe,
+		BrokenFoe, // with hardly anything left
+		Friend,
+		Wingman, // or somebody who takes no side
+		Frame, // around a machine that the game wants to be seen, or around a place to keep to
+		Missile,
+		Beyond, // on the rim, for a foe farther away
+	};
+
+	enum class WingOrder : s32
+	{
+		None,
+		Attack,
+		Cover,
+		Disperse,
+		SpecialWeapons = 4, // may be used, on top of the others
+	};
+
+	/// The game has a bit for each of its messages, and these are the warnings among them.
+	enum SkyWarning : s32
+	{
+		SKY_MISSILE = 1,
+		SKY_WARNING = 1 << 1,
+		SKY_CAUTION = 1 << 2,
+		SKY_STALL = 1 << 16,
+		SKY_PULL_UP = 1 << 20,
+	};
+
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);
 
@@ -529,6 +605,8 @@ namespace GamePanels
 		Party,
 		Compass,
 		Turns, // the order in which everyone in a fight acts
+		Altitude,
+		Score,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 

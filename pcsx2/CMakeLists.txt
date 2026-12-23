@@ -110,6 +110,7 @@ set(pcsx2Sources
 	GamePanels/GodOfWar.cpp
 	GamePanels/GodOfWar2.cpp
 	GamePanels/SnakeEater.cpp
+	GamePanels/AceCombat5.cpp
 	GamePanels/ArmoredCore3.cpp
 	GamePanels/Katamari.cpp
 	GamePanels/Burnout3.cpp

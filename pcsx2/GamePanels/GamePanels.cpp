@@ -41,6 +41,7 @@ namespace GamePanels
 			{"SLUS-21503", 0x6FB69282, Game::GodHand, GOD_HAND_PANEL},
 			{"SLUS-21376", 0x5C891FF1, Game::Black, BLACK_PANEL},
 			{"SLUS-20312", 0xBB3D833A, Game::FinalFantasyX, FINAL_FANTASY_X_PANEL},
+			{"SLUS-20851", 0x39B574F0, Game::AceCombat5, ACE_COMBAT_5_PANEL},
 		};
 	} // namespace
 
