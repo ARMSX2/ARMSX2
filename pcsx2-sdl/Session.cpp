@@ -36,6 +36,11 @@ SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, 
 	return big_picture ? StartMode::BigPicture : StartMode::Nothing;
 }
 
+bool SDLFrontend::AsksToResume(const VMBootParameters& params)
+{
+	return !params.filename.empty() && !params.source_type.has_value() && params.save_state.empty();
+}
+
 void SDLFrontend::StopRequest::Ask(bool save_state)
 {
 	Answer expected = Answer::None;

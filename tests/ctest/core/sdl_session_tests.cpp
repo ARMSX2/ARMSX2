@@ -71,3 +71,20 @@ TEST(SDLSession, TheFirstAnswerCountsAndLastsForOneStop)
 	EXPECT_FALSE(stop.Take(true));
 	EXPECT_TRUE(stop.Take(true));
 }
+
+// A firmware starts a game with its disc path. The state that "Exit And Save State" left is offered on the next start.
+TEST(SDLSession, OnlyADiscStartedWithoutAStateAsksToResume)
+{
+	VMBootParameters params;
+	EXPECT_FALSE(SDLFrontend::AsksToResume(params));
+
+	params.filename = "game.chd";
+	EXPECT_TRUE(SDLFrontend::AsksToResume(params));
+
+	params.save_state = "chosen.p2s";
+	EXPECT_FALSE(SDLFrontend::AsksToResume(params));
+
+	params.save_state.clear();
+	params.source_type = CDVD_SourceType::NoDisc;
+	EXPECT_FALSE(SDLFrontend::AsksToResume(params));
+}

@@ -354,6 +354,8 @@ namespace FullscreenUI
 	inline bool s_save_state_selector_open = false;
 	inline bool s_save_state_selector_loading = true;
 	inline bool s_save_state_selector_resuming = false;
+	inline bool s_save_state_selector_leave_on_cancel = false;
+	inline std::optional<bool> s_save_state_selector_fast_boot;
 
 	//////////////////////////////////////////////////////////////////////////
 	// Game List

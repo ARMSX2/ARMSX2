@@ -32,6 +32,10 @@ namespace SDLFrontend
 	/// What to do with the parsed command line. `big_picture`: Big Picture may open when there is nothing to boot.
 	StartMode ChooseStart(const VMBootParameters& params, bool big_picture);
 
+	/// Whether the player is asked about the game's resume state before `params` boots: only for a disc or program file
+	/// started without a state of its own.
+	bool AsksToResume(const VMBootParameters& params);
+
 	/// Whether the game that is being stopped leaves a resume state.
 	class StopRequest
 	{

@@ -2065,6 +2065,8 @@ void FullscreenUI::CloseSaveStateSelector()
 	s_save_state_selector_submenu_index = -1;
 	s_save_state_selector_loading = false;
 	s_save_state_selector_resuming = false;
+	s_save_state_selector_leave_on_cancel = false;
+	s_save_state_selector_fast_boot.reset();
 	s_save_state_selector_game_path = {};
 }
 
@@ -2410,6 +2412,20 @@ bool FullscreenUI::OpenLoadStateSelectorForGameResume(const GameList::Entry* ent
 	return true;
 }
 
+bool FullscreenUI::OpenResumePrompt(const std::string& path, const std::string& serial, u32 crc, std::optional<bool> fast_boot)
+{
+	GameList::Entry entry;
+	entry.path = path;
+	entry.serial = serial;
+	entry.crc = crc;
+	if (!IsInitialized() || !OpenLoadStateSelectorForGameResume(&entry))
+		return false;
+
+	s_save_state_selector_leave_on_cancel = true;
+	s_save_state_selector_fast_boot = fast_boot;
+	return true;
+}
+
 void FullscreenUI::DrawResumeStateSelector()
 {
 	ImGui::SetNextWindowSize(LayoutScale(800.0f, 600.0f));
@@ -2449,7 +2465,7 @@ void FullscreenUI::DrawResumeStateSelector()
 
 		if (ActiveButton(FSUI_ICONSTR(ICON_FA_COMPACT_DISC, "Default Boot"), false))
 		{
-			DoStartPath(s_save_state_selector_game_path);
+			DoStartPath(s_save_state_selector_game_path, std::nullopt, s_save_state_selector_fast_boot);
 			is_open = false;
 		}
 
@@ -2457,7 +2473,7 @@ void FullscreenUI::DrawResumeStateSelector()
 		{
 			if (FileSystem::DeleteFilePath(entry.path.c_str()))
 			{
-				DoStartPath(s_save_state_selector_game_path);
+				DoStartPath(s_save_state_selector_game_path, std::nullopt, s_save_state_selector_fast_boot);
 				is_open = false;
 			}
 			else
@@ -2470,6 +2486,8 @@ void FullscreenUI::DrawResumeStateSelector()
 		{
 			ImGui::CloseCurrentPopup();
 			is_open = false;
+			if (s_save_state_selector_leave_on_cancel)
+				DoDesktopMode();
 		}
 		EndMenuButtons();
 
@@ -2481,11 +2499,7 @@ void FullscreenUI::DrawResumeStateSelector()
 
 	if (!is_open)
 	{
-		ClearSaveStateEntryList();
-		s_save_state_selector_open = false;
-		s_save_state_selector_loading = false;
-		s_save_state_selector_resuming = false;
-		s_save_state_selector_game_path = {};
+		CloseSaveStateSelector();
 	}
 	else
 	{

@@ -100,6 +100,8 @@ namespace Pcsx2SDL
 	static void CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui, std::atomic<int>* ret);
 	static void DrainCPUThreadQueue();
 	static void ShutdownVM();
+	static bool OpenBigPicture();
+	static bool OpenResumePrompt(const VMBootParameters& params);
 	static void StopGameListRefreshThread();
 } // namespace Pcsx2SDL
 
@@ -1102,6 +1104,37 @@ void Pcsx2SDL::ShutdownVM()
 	VMManager::WaitForSaveStateFlush();
 }
 
+// Opens the display with Big Picture on it, with no game running.
+bool Pcsx2SDL::OpenBigPicture()
+{
+	ImGuiManager::InitializeFullscreenUI();
+	if (!MTGS::WaitForOpen())
+		return false;
+
+	MTGS::SetRunIdle(true);
+	return true;
+}
+
+// A disc on the command line whose game has a resume state: Big Picture asks whether to load it, then boots the game itself.
+// Returns false when there is nothing to ask or no way to, and the caller boots the disc.
+bool Pcsx2SDL::OpenResumePrompt(const VMBootParameters& params)
+{
+	std::string serial;
+	u32 crc = 0;
+	if (!SDLFrontend::AsksToResume(params) ||
+		!GameList::GetSerialAndCRCForFilename(params.filename.c_str(), &serial, &crc) ||
+		!VMManager::HasSaveStateInSlot(serial.c_str(), crc, -1) || !OpenBigPicture())
+	{
+		return false;
+	}
+
+	bool opened = false;
+	MTGS::RunOnGSThread(
+		[&]() { opened = FullscreenUI::OpenResumePrompt(params.filename, serial, crc, params.fast_boot); });
+	MTGS::WaitGS(false);
+	return opened;
+}
+
 void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui, std::atomic<int>* ret)
 {
 	ret->store(EXIT_FAILURE);
@@ -1132,26 +1165,27 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	// visible before the user selects a game.
 	if (start_in_fsui)
 	{
-		ImGuiManager::InitializeFullscreenUI();
-		if (!MTGS::WaitForOpen())
+		if (!OpenBigPicture())
 		{
 			Console.Error("Failed to open MTGS for FullscreenUI startup.");
 			VMManager::Internal::CPUThreadShutdown();
 			return;
 		}
-		MTGS::SetRunIdle(true);
 
 		// Scan once at startup, as the Qt frontend does: without it the game picker opens on an empty list until
 		// the user asks for a refresh. Incremental (the cache is kept), on the background thread.
 		Host::RefreshGameListAsync(false);
 	}
 
+	// Set while the player is asked about the resume state of the disc on the command line, until that game has ended.
+	bool resume_prompt = !start_in_fsui && OpenResumePrompt(initial_params);
+
 	// The "initial" boot is the ISO/state passed on the CLI. When launching
 	// straight into FullscreenUI instead, this stays empty and the user picks
 	// a game from the game-list page (which queues a VMManager::Initialize
-	// call back via Host::RunOnCPUThread).
+	// call back via Host::RunOnCPUThread). The answer to the resume prompt boots the same way.
 	std::optional<VMBootParameters> pending_boot;
-	if (!start_in_fsui)
+	if (!start_in_fsui && !resume_prompt)
 		pending_boot = std::move(initial_params);
 
 	bool clean_shutdown = true;
@@ -1178,6 +1212,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 
 			case VMState::Stopping:
 				Pcsx2SDL::ShutdownVM();
+				resume_prompt = false;
 				// After a clean shutdown, fall through to Shutdown / Paused.
 				continue;
 
@@ -1204,7 +1239,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 
 				// The game has ended and there is no game list to return to, so exit. A paused VM is not ended:
 				// the pause menu is up, and the poll below lets the gamepad drive it and resume.
-				if (state == VMState::Shutdown && !start_in_fsui)
+				if (state == VMState::Shutdown && !start_in_fsui && !resume_prompt)
 				{
 					s_shutdown_requested.store(true, std::memory_order_release);
 					break;
