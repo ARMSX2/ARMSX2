@@ -69,7 +69,7 @@ internal object Ps2Saves {
             copied.deleteRecursively()
             return@work Result.FAILED
         }
-        commit(context, to, dst, File(tmp, "out.ps2"), Result.NO_SPACE) { names -> folder in names }
+        commit(context, to, dst, File(tmp, "out.ps2"), folder, from)
     }
 
     /**
@@ -123,7 +123,7 @@ internal object Ps2Saves {
         val save = File(dir, folder).takeIf { it.isDirectory } ?: return@work Result.FAILED
         if (card.isDirectory && MemoryCardBackup.snapshot(context, card, MemoryCardBackup.Reason.MANUAL, null) == null) return@work Result.FAILED
         if (!save.deleteRecursively()) return@work Result.FAILED
-        commit(context, card, dir, File(tmp, "out.ps2"), Result.FAILED) { names -> folder !in names }
+        commit(context, card, dir, File(tmp, "out.ps2"), folder, null)
     }
 
     private inline fun work(context: Context, body: (File) -> Result): Result {
@@ -153,15 +153,21 @@ internal object Ps2Saves {
 
     /**
      * Puts the change into [card]: a folder card was changed in place; for a file card, [dir] is
-     * turned back into one at [out], read back to check [check] holds for its saves ([unlike] when
-     * it does not), the card is snapshotted, and the new card takes its place.
+     * turned back into one at [out], read back to [check] the change to save [folder], the card is
+     * snapshotted, and the new card takes its place.
      */
-    private fun commit(context: Context, card: File, dir: File, out: File, unlike: Result, check: (Set<String>) -> Boolean): Result {
+    private fun commit(context: Context, card: File, dir: File, out: File, folder: String, from: File?): Result {
         if (card.isDirectory) return Result.OK
         if (!NativeApp.memcardFolderToFile(dir.absolutePath, out.absolutePath) || out.length() != CARD_BYTES) return Result.FAILED
-        val names = Ps2MemoryCard.saveNames(out).toSet()
-        if (!check(names)) return unlike
-        return replace(context, card, out)
+        val result = check(card, out, folder, from)
+        return if (result == Result.OK) replace(context, card, out) else result
+    }
+
+    /** Whether file card [new] can take the place of [old]: save [folder] was copied to it from card [from],
+     *  or deleted from it when [from] is null. */
+    internal fun check(old: File, new: File, folder: String, from: File?): Result {
+        val there = folder in Ps2MemoryCard.saveNames(new)
+        return if (from == null) (if (there) Result.FAILED else Result.OK) else (if (there) Result.OK else Result.NO_SPACE)
     }
 
     /** [out] takes [card]'s place, the card kept first as a snapshot in its backups. */
