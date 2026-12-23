@@ -574,9 +574,12 @@ BIOSLoadResult LoadBIOS(std::string* path_out)
 
 	std::string path = EmuConfig.FullpathToBios();
 
-	if (Arcade::IsActive() && !path.empty() && FileSystem::FileExists(path.c_str()) && !IsArcadeBIOS(path.c_str()))
+	// An arcade game runs on an arcade board's BIOS (COH-H) and a console game on a console's. A configured BIOS
+	// of the other kind is passed over for one of the right kind.
+	if (!path.empty() && FileSystem::FileExists(path.c_str()) && IsArcadeBIOS(path.c_str()) != Arcade::IsActive())
 	{
-		Console.Warning("Arcade BIOS '%s' is not a COH-H BIOS, looking for one.", EmuConfig.BaseFilenames.Bios.c_str());
+		Console.Warning("Configured BIOS '%s' is not %s, looking for one.", EmuConfig.BaseFilenames.Bios.c_str(),
+			Arcade::IsActive() ? "an arcade (COH-H) BIOS" : "a console BIOS");
 		path.clear();
 	}
 
