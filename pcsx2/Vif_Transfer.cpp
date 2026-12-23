@@ -113,6 +113,9 @@ static void vif1TransferLoop(u32*& data_ref)
 		n -= ret;
 		if (vifX.vifstalled.enabled && !vif1ch.chcr.STR)
 			DevCon.Warning("Warning! VIF1 stalled during FIFO transfer!");
+		// Without a DMA a command that waits for VU1 or the GIF does not set vifstalled. It stays in the FIFO.
+		if (ret == 0 && !vif1ch.chcr.STR && (vifX.waitforvu || regs.stat.VGW))
+			break;
 	}
 	vifX.vifpacketsize = n;
 	data_ref = data;
