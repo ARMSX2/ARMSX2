@@ -949,6 +949,10 @@ void GSNoteDraw(const GIFRegFRAME& FRAME, const GSVector4i& r, bool textured, u3
 
 void GSNoteTransfer(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r)
 {
+	// The 8H, 4HL and 4HH formats store only into the alpha of 32-bit pixels, which is not shown.
+	if ((GSLocalMemory::m_psm[BITBLTBUF.DPSM].fmsk & 0x00FFFFFF) == 0)
+		return;
+
 	s_field_show.OnTransfer(GetPages(BITBLTBUF.DBP, BITBLTBUF.DBW, BITBLTBUF.DPSM, r));
 }
 

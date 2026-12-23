@@ -5,6 +5,7 @@
 // copies each picture into the one buffer on show. The rule by itself, then the GS parser feeding it.
 
 #include "gs_hw_draw_harness.h"
+#include "gs_write_stamp_drivers.h"
 
 #include "GS/GSFieldShow.h"
 
@@ -769,6 +770,28 @@ namespace
 			p.Queue(g_gs_front ? static_cast<GSState&>(*g_gs_front) : *g_gs_renderer, prim);
 		}
 
+		// Eight 16x16 blocks at line `y` of the 640 pixel wide buffer SHOWN, each with its own transfer, whole or in two
+		// slices. BITBLTBUF has the next buffer before the data comes: a transfer keeps the one it began with.
+		void UploadBlocks(int y, u32 psm, bool sliced)
+		{
+			GSState& gs = g_gs_front ? static_cast<GSState&>(*g_gs_front) : *g_gs_renderer;
+			const u32 qwords = static_cast<u32>(GSWriteStamps::Upload::Size(psm, 16, 16) / 16);
+			for (int i = 0; i < 8; i++)
+			{
+				GSWriteStamps::Upload upload(gs, SHOWN * GS_BLOCKS_PER_PAGE, 10, psm, i * 16, y, 16, 16);
+				Packet next;
+				GIFReg r = {};
+				r.BITBLTBUF.DBP = 0x3000;
+				r.BITBLTBUF.DBW = 10;
+				r.BITBLTBUF.DPSM = psm;
+				next.Reg(GIF_A_D_REG_BITBLTBUF, r);
+				next.Send(gs, GIFRegPRIM{});
+				if (sliced)
+					upload.Data(qwords / 2);
+				upload.Data(sliced ? qwords - qwords / 2 : qwords);
+			}
+		}
+
 		static constexpr u32 SHOWN = 0x00;
 		static constexpr u32 SPARE = 0x8C;
 		ShowRenderer* m_renderer = nullptr;
@@ -1267,4 +1290,32 @@ TEST_P(GSFieldShowStream, ACopyInTheVblankWithNothingChangedIsShownAtItsPacketEn
 	VblankEnd();
 	GSPacketEnd();
 	EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
+}
+
+// Textures kept in the alpha of the buffer on show, which is not seen: the field is a repeat, and is shown at its packet
+// as in any game that does not draw into the shown buffer.
+TEST_P(GSFieldShowStream, AnUploadIntoTheAlphaOfTheShownBufferIsNoNewPicture)
+{
+	for (const u32 psm : {PSMT8H, PSMT4HL, PSMT4HH})
+	{
+		for (const bool sliced : {true, false})
+		{
+			SCOPED_TRACE(psm);
+			SCOPED_TRACE(sliced ? "in slices" : "in one piece");
+			BringUpStream();
+			Vsync(0, SHOWN);
+			const auto& shows = m_renderer->m_shows;
+			for (u32 i = 1; i <= 4; i++)
+			{
+				const size_t before = shows.size();
+				UploadBlocks(32, psm, sliced);
+				Vsync(i & 1, SHOWN);
+				EXPECT_EQ(shows.size(), before + 1) << i;
+				EXPECT_EQ(shows.back().field, i & 1) << i;
+				EXPECT_FALSE(shows.back().new_picture) << i;
+			}
+			TearDown();
+			SetUp();
+		}
+	}
 }
