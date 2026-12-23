@@ -6,7 +6,10 @@ package com.armsx2.linux
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -19,6 +22,8 @@ import androidx.compose.ui.text.input.CommitTextCommand
 import androidx.compose.ui.text.input.DeleteSurroundingTextCommand
 import androidx.compose.ui.text.input.SetSelectionCommand
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.common.PadInput
+import com.armsx2.ui.common.PadModals
 
 /** Turns what the host sends into the events the app's own controller code and Compose expect. UI thread. */
 object LinuxInput {
@@ -58,7 +63,54 @@ object LinuxInput {
         MotionEvent.AXIS_HAT_X.toFloat(), if (p.hatX != 0f) p.hatX else p.axes[6], MotionEvent.AXIS_HAT_Y.toFloat(), if (p.hatY != 0f) p.hatY else p.axes[7],
     )
 
+    // ---- The setup pages ----
+
+    /** Setup is the one place of the app without rows for a controller. There Compose's own focus is moved instead. */
+    lateinit var focus: FocusManager
+    private val inSetup get() = (!MainActivityRuntime.setupComplete.value || MainActivityRuntime.setupEditorVisible.value) && !PadModals.visible
+    private var stick: FocusDirection? = null
+
+    /** The control in setup that a press would work, to draw a ring around, or null. */
+    fun setupFocus(): Rect? = if (inSetup && PadInput.active.value) LinuxUi.scene.focusManager.getFocusRect(afterLayout = false) else null
+
+    private fun moveFocus(d: FocusDirection) {
+        // The first press on a page only shows where the selection starts.
+        focus.moveFocus(if (LinuxUi.scene.focusManager.hasFocus) d else FocusDirection.Next)
+    }
+
+    /** True if setup took the button. */
+    private fun setupKey(e: KeyEvent): Boolean {
+        PadInput.onKey(e)
+        val down = e.action == KeyEvent.ACTION_DOWN
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> if (down) moveFocus(FocusDirection.Up)
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (down) moveFocus(FocusDirection.Down)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (down) moveFocus(FocusDirection.Left)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) moveFocus(FocusDirection.Right)
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER -> when {
+                LinuxUi.scene.focusManager.hasFocus -> toPage(KeyEvent(e.action, KeyEvent.KEYCODE_ENTER))
+                down -> moveFocus(FocusDirection.Next)
+            }
+            // The rest would work the library behind setup.
+            else -> return e.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+        }
+        return true
+    }
+
+    private fun setupStick(x: Float, y: Float) {
+        val d = when {
+            y < -0.6f -> FocusDirection.Up
+            y > 0.6f -> FocusDirection.Down
+            x < -0.6f -> FocusDirection.Left
+            x > 0.6f -> FocusDirection.Right
+            else -> null
+        }
+        if (d != null && d != stick) { PadInput.active.value = true; moveFocus(d) }
+        stick = d
+    }
+
     fun axes(id: Int, vararg v: Float) {
+        if (inSetup) { setupStick(if (v[6] != 0f) v[6] else v[0], if (v[7] != 0f) v[7] else v[1]); LinuxUi.inputArrived(); return }
         val p = pads.getOrPut(id, ::Pad)
         p.axes = v
         MainActivityRuntime.instance?.dispatchGenericMotionEvent(motion(id, p))
@@ -68,6 +120,7 @@ object LinuxInput {
     fun key(id: Int, source: Int, button: Int, scan: Int, isDown: Boolean, repeat: Int) {
         val activity = MainActivityRuntime.instance ?: return
         val code = if (swapConfirm) swapped(button) else button
+        if (inSetup && setupKey(KeyEvent(0, 0, if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, repeat, 0, id, scan, 0, source))) return LinuxUi.inputArrived()
         // The app repeats a held direction only when it comes as an axis, as handhelds send it on Android.
         if (source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD && code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
             if (repeat > 0) return
