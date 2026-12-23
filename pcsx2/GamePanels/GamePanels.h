@@ -223,6 +223,8 @@ namespace GamePanels
 		Wanted,
 		Clock,
 		Ammunition,
+		Heat,
+		Energy,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 

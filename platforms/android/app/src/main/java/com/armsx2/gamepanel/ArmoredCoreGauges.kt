@@ -23,6 +23,8 @@ internal class ArmoredCoreGauges : GameGauges() {
 
     override fun reset() = energy.clear()
 
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Heat, Item.Energy, Item.Ammunition)
+
     override val bar = BarColours(SCREEN, CREAM, ACCENT)
 
     override fun Pen.ground() {

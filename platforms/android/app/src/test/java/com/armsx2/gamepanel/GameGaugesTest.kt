@@ -88,7 +88,7 @@ class GameGaugesTest {
         val drawn = mapOf<PanelGame, Set<Item>>(
             PanelGame.GodOfWar2 to emptySet(),
             PanelGame.SnakeEater to emptySet(),
-            PanelGame.ArmoredCore3 to emptySet(),
+            PanelGame.ArmoredCore3 to setOf(Item.Health, Item.Heat, Item.Energy, Item.Ammunition),
             PanelGame.Katamari to emptySet(),
             PanelGame.Burnout3 to setOf(Item.Speed),
         )

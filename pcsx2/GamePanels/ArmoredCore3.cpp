@@ -96,11 +96,65 @@ namespace GamePanels
 			return true;
 		}
 
+		/// The cockpit is a list of commands, and there are two lists to choose from. An item's commands become ones of the same
+		/// length that draw nothing.
+		constexpr u32 PICTURE = 2, AMOUNT = 7, DEGREES = 11, CHARGE_BAR = 13, HEAT_BAR = 14, NOTHING = 15;
+		constexpr u32 COLOUR = 0x00640001; // the usual one, which the time takes from the number in front of it
+		constexpr Switch Command(Item item, u32 address, u32 command)
+		{
+			return {Bit(item), address, ~0u, command == AMOUNT || command == DEGREES ? COLOUR : NOTHING, command};
+		}
+		constexpr Switch ARMORED_CORE_3_SWITCHES[] = {
+			Command(Item::Health, 0x4b67e8, PICTURE),
+			Command(Item::Health, 0x4b67f8, PICTURE),
+			Command(Item::Health, 0x4b6f58, PICTURE),
+			Command(Item::Health, 0x4b6e30, AMOUNT),
+			Command(Item::Health, 0x4b7580, AMOUNT),
+			Command(Item::Heat, 0x4b6808, PICTURE),
+			Command(Item::Heat, 0x4b6818, PICTURE),
+			Command(Item::Heat, 0x4b6828, PICTURE),
+			Command(Item::Heat, 0x4b6838, PICTURE),
+			Command(Item::Heat, 0x4b6848, PICTURE),
+			Command(Item::Heat, 0x4b6f68, PICTURE),
+			Command(Item::Heat, 0x4b6f78, PICTURE),
+			Command(Item::Heat, 0x4b6f88, PICTURE),
+			Command(Item::Heat, 0x4b6f98, PICTURE),
+			Command(Item::Heat, 0x4b6e80, DEGREES),
+			Command(Item::Heat, 0x4b75d0, DEGREES),
+			Command(Item::Heat, 0x4b6e88, HEAT_BAR),
+			Command(Item::Heat, 0x4b75d8, HEAT_BAR),
+			Command(Item::Energy, 0x4b6858, PICTURE),
+			Command(Item::Energy, 0x4b6868, PICTURE),
+			Command(Item::Energy, 0x4b6fa8, PICTURE),
+			Command(Item::Energy, 0x4b6fb8, PICTURE),
+			Command(Item::Energy, 0x4b6fc8, PICTURE),
+			Command(Item::Energy, 0x4b6f28, CHARGE_BAR),
+			Command(Item::Energy, 0x4b7670, CHARGE_BAR),
+			// The first letters of the texts for the rounds and for the stroke between two weapons.
+			{Bit(Item::Ammunition), 0x5f0628, 0xff, 0, '%'},
+			{Bit(Item::Ammunition), 0x5f0630, 0xff, 0, ':'},
+		};
+
+		std::vector<Switch> ArmoredCore3Switches(const Memory& m)
+		{
+			if (m.Read(0x4b8180) != 0x4b67d0 || m.Read(0x4b8184) != 0x4b6f40 || m.Read(0x4b8188) != 0x4b7688)
+				return {};
+			std::vector<Switch> switches = FixedSwitches(m, ARMORED_CORE_3_SWITCHES);
+			// The third list is for two players on one screen. The panel has the first one's machine only.
+			for (Switch& s : switches)
+				s.items |= m.Read(0x5f2380) < 2 ? 0 : Bit(Item::Other);
+			return switches;
+		}
+
 		constexpr Texture ARMORED_CORE_3_TEXTURES[] = {
 			// In the file of the cockpit's pictures, which the game loads for each mission and keeps a pointer to.
 			{"cockpit", 256, 256, 8, Layout::Linear, {0x5bdfc4, 0xb0}, {0x5bdfc4, 0x100b0}, 0xeef693f5, 0x13dc19cc},
 		};
 	} // namespace
 
-	constexpr Panel ARMORED_CORE_3_PANEL = {ReadArmoredCore3, ARMORED_CORE_3_TEXTURES};
+	constexpr Panel ARMORED_CORE_3_PANEL = {
+		.read = ReadArmoredCore3,
+		.memory = ARMORED_CORE_3_TEXTURES,
+		.switches = ArmoredCore3Switches,
+	};
 } // namespace GamePanels
