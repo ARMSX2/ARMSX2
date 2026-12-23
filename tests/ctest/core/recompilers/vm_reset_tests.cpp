@@ -50,6 +50,7 @@
 #include "SPU2/regs.h"
 #include "SPU2/spu2.h"
 #include "SaveState.h"
+#include "Sif.h"
 #include "USB/USB.h"
 #include "VMManager.h"
 #include "VUmicro.h"
@@ -58,12 +59,15 @@
 #include "arm64/microVU_Persist-arm64.h"
 #include "arm64/vuaot/VuAotLive.h"
 #include "ps2/BiosTools.h"
+#include "ps2/HwInternal.h"
 #include "vtlb.h"
 
 #include "common/Error.h"
 #include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
+
+#include "fmt/format.h"
 
 #include <gtest/gtest.h>
 #include <zip.h>
@@ -1235,6 +1239,243 @@ TEST_F(VMReset, AStateFromMemoryLeavesNothingOfTheGameBefore)
 			CHECK_IN_CHILD(GSPace::HeldSignalsForTest() != 0);
 			CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
 			CHECK_IN_CHILD(GSPace::HeldSignalsForTest() == 0);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+namespace
+{
+	template <u32 addr>
+	void HwWrite(u32 value)
+	{
+		hwWrite32<(addr >> 12) & 0xf>(addr, value);
+	}
+
+	void SuspendDmac() { HwWrite<DMAC_ENABLEW>(0x00011201); }
+	void ResumeDmac() { HwWrite<DMAC_ENABLEW>(0x00001201); }
+
+	constexpr u32 kDmaData = 0x00100000;
+
+	struct DmaChannel
+	{
+		const char* name;
+		EE_EventType event;
+		DMACh& regs;
+		void (*start)(); // as the game does it, with a write to CHCR
+	};
+
+	const DmaChannel kDmaChannels[] = {
+		{"VIF0", DMAC_VIF0, vif0ch, []() { HwWrite<D0_CHCR>(0x101); }},
+		{"VIF1", DMAC_VIF1, vif1ch, []() { HwWrite<D1_CHCR>(0x101); }},
+		{"GIF", DMAC_GIF, gifch, []() { HwWrite<D2_CHCR>(0x101); }},
+		{"IPU0", DMAC_FROM_IPU, ipu0ch, []() { HwWrite<D3_CHCR>(0x100); }},
+		{"IPU1", DMAC_TO_IPU, ipu1ch, []() { HwWrite<D4_CHCR>(0x101); }},
+		{"SIF0", DMAC_SIF0, sif0ch, []() { HwWrite<D5_CHCR>(0x184); }},
+		{"SIF1", DMAC_SIF1, sif1ch, []() { HwWrite<D6_CHCR>(0x100); }},
+		{"SPR0", DMAC_FROM_SPR, spr0ch, []() { HwWrite<D8_CHCR>(0x100); }},
+		{"SPR1", DMAC_TO_SPR, spr1ch, []() { HwWrite<D9_CHCR>(0x100); }},
+	};
+
+	// A machine out of reset with the DMAC on, and a transfer of `qwc` quadwords of zeros set up on every channel.
+	void ResetForDma(u32 qwc)
+	{
+		VMManager::Reset();
+		std::memset(&eeMem->Main[kDmaData], 0, 0x10000);
+		HwWrite<DMAC_CTRL>(1);
+		for (const DmaChannel& ch : kDmaChannels)
+		{
+			ch.regs.madr = kDmaData;
+			ch.regs.qwc = (&ch.regs == &sif0ch) ? 0 : qwc;
+		}
+	}
+
+	// What can be seen of a channel from outside: its registers, and whether it has an event to come or waits.
+	std::string DmaState(const DmaChannel& ch)
+	{
+		return fmt::format("{} chcr {:x} madr {:x} qwc {:x} event {} at {}+{} waits {} sif {}{}", ch.name, ch.regs.chcr._u32, ch.regs.madr,
+			ch.regs.qwc, (cpuRegs.interrupt >> ch.event) & 1, cpuRegs.sCycle[ch.event], cpuRegs.eCycle[ch.event],
+			(cpuRegs.dmastall >> ch.event) & 1, sif0.ee.busy, sif1.ee.busy);
+	}
+
+	void CheckSame(const std::string& now, const std::string& expected)
+	{
+		if (now != expected)
+			std::fprintf(stderr, "now:      %s\nexpected: %s\n", now.c_str(), expected.c_str());
+		CHECK_IN_CHILD(now == expected);
+	}
+} // namespace
+
+// A game suspends the DMAC, starts a transfer and lets the DMAC go on. A state saved in between and loaded later, when the
+// transfer it holds has long been forgotten, still starts it.
+TEST_F(VMReset, ADmaThatWaitsForTheDmacStartsAfterALoad)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			for (const DmaChannel& ch : kDmaChannels)
+			{
+				ResetForDma(4);
+				SuspendDmac();
+				ch.start();
+				const std::string waiting = DmaState(ch);
+				std::vector<u8> state;
+				CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+				ResumeDmac();
+				const std::string started = DmaState(ch);
+				CHECK_IN_CHILD(started != waiting);
+
+				CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
+				CheckSame(DmaState(ch), waiting);
+				ResumeDmac();
+				CheckSame(DmaState(ch), started);
+			}
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+namespace
+{
+	// Takes the channel's events, as the event test does, until it has none and waits.
+	void RunVif1UntilItWaits()
+	{
+		constexpr u32 events = (1 << DMAC_VIF1) | (1 << DMAC_MFIFO_VIF);
+		for (int i = 0; i < 100 && (cpuRegs.interrupt & events); i++)
+		{
+			const bool mfifo = (cpuRegs.interrupt & (1 << DMAC_MFIFO_VIF)) != 0;
+			cpuClearInt(mfifo ? DMAC_MFIFO_VIF : DMAC_VIF1);
+			mfifo ? vifMFIFOInterrupt() : vif1Interrupt();
+		}
+		CHECK_IN_CHILD(!(cpuRegs.interrupt & events));
+	}
+
+	void EmptyMfifo(int drain)
+	{
+		dmacRegs.ctrl.MFD = drain;
+		dmacRegs.rbor.ADDR = kDmaData;
+		dmacRegs.rbsr._u32 = 0x3ff0;
+		spr0ch.madr = kDmaData;
+	}
+
+	struct BegunDma
+	{
+		const char* name;
+		const DmaChannel& channel;
+		void (*start)();
+	};
+
+	// Transfers that have begun and have no event to come, beside those of kDmaChannels.
+	const BegunDma kWaitingDmas[] = {
+		{"VIF0 stopped", kDmaChannels[0], []() {
+			 vif0Regs.stat.VSS = true;
+			 kDmaChannels[0].start();
+		 }},
+		{"VIF1 stopped", kDmaChannels[1], []() {
+			 vif1Regs.stat.VSS = true;
+			 kDmaChannels[1].start();
+		 }},
+		{"VIF1 with an empty MFIFO", kDmaChannels[1], []() {
+			 EmptyMfifo(MFD_VIF1);
+			 vif1ch.qwc = 0;
+			 vif1ch.tadr = kDmaData;
+			 HwWrite<D1_CHCR>(0x105);
+			 RunVif1UntilItWaits();
+		 }},
+		{"GIF with path 3 masked", kDmaChannels[2], []() {
+			 gifRegs.stat.M3R = true;
+			 kDmaChannels[2].start();
+			 CHECK_IN_CHILD(!(cpuRegs.interrupt & (1 << DMAC_GIF)));
+		 }},
+		{"GIF with an empty MFIFO", kDmaChannels[2], []() {
+			 EmptyMfifo(MFD_GIF);
+			 gifch.qwc = 0;
+			 gifch.tadr = kDmaData;
+			 HwWrite<D2_CHCR>(0x105);
+			 CHECK_IN_CHILD(!(cpuRegs.interrupt & ((1 << DMAC_GIF) | (1 << DMAC_MFIFO_GIF))));
+		 }},
+		{"SIF1 at the stall address", kDmaChannels[6], []() {
+			 dmacRegs.ctrl.STD = STD_SIF1;
+			 kDmaChannels[6].start();
+		 }},
+	};
+} // namespace
+
+// A transfer that had begun when the game suspended the DMAC goes on from where it was. Started again, it would lose or
+// repeat a part.
+TEST_F(VMReset, ADmaSuspendedHalfWayIsNotStartedAgainAfterALoad)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			std::vector<BegunDma> begun(std::begin(kWaitingDmas), std::end(kWaitingDmas));
+			for (const DmaChannel& ch : kDmaChannels)
+				begun.push_back({ch.name, ch, ch.start});
+			for (const BegunDma& dma : begun)
+			{
+				ResetForDma(0x800);
+				dma.start();
+				SuspendDmac();
+				if (!dma.channel.regs.chcr.STR || dmacQueuedForTest() != 0)
+					std::fprintf(stderr, "%s is not under way\n", dma.name);
+				CHECK_IN_CHILD(dma.channel.regs.chcr.STR && dmacQueuedForTest() == 0);
+				const std::string suspended = DmaState(dma.channel);
+				std::vector<u8> state;
+				CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+
+				VMManager::Reset();
+				CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
+				if (dmacQueuedForTest() != 0)
+					std::fprintf(stderr, "%s would start again: %x\n", dma.name, dmacQueuedForTest());
+				CHECK_IN_CHILD(dmacQueuedForTest() == 0);
+				CheckSame(DmaState(dma.channel), suspended);
+				ResumeDmac();
+				CheckSame(DmaState(dma.channel), suspended);
+			}
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The same with the whole DMAC switched off instead of suspended.
+TEST_F(VMReset, ADmaThatWaitsForTheDmacToBeSwitchedOnStartsAfterALoad)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			ResetForDma(4);
+			HwWrite<DMAC_CTRL>(0);
+			HwWrite<D9_CHCR>(0x100);
+			std::vector<u8> state;
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+			HwWrite<DMAC_CTRL>(1);
+			CHECK_IN_CHILD(spr1ch.qwc == 0);
+			CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
+			CHECK_IN_CHILD(spr1ch.qwc == 4);
+			HwWrite<DMAC_CTRL>(1);
+			CHECK_IN_CHILD(spr1ch.qwc == 0);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The machine after a reset knows nothing of a transfer that waited before it. Left over, it would run a step of the
+// channel's next transfer a second time.
+TEST_F(VMReset, AResetForgetsADmaThatWaitedForTheDmac)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			ResetForDma(4);
+			SuspendDmac();
+			HwWrite<D9_CHCR>(0x100);
+
+			ResetForDma(0x800);
+			HwWrite<D9_CHCR>(0x100);
+			CHECK_IN_CHILD(spr1ch.qwc == 0x400); // a step is as much as the scratchpad holds
+			SuspendDmac();
+			ResumeDmac();
+			CHECK_IN_CHILD(spr1ch.qwc == 0x400);
 			PassAndDeleteStates();
 		},
 		::testing::ExitedWithCode(0), "");

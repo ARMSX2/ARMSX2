@@ -82,7 +82,7 @@ static void PreLoadPrep()
 	VMManager::Internal::ClearCPUExecutionCaches();
 }
 
-static void PostLoadPrep()
+static void PostLoadPrep(bool legacy)
 {
 	resetCache();
 //	WriteCP0Status(cpuRegs.CP0.n.Status.val);
@@ -93,6 +93,12 @@ static void PostLoadPrep()
 	CBreakPoints::SetSkipFirst(BREAKPOINT_IOP, 0);
 
 	ResetVSyncRate();
+
+	// Not every AetherSX2 format holds what tells a transfer that waits from one that has begun.
+	if (legacy)
+		dmacReset();
+	else
+		dmacStateLoaded();
 
 	// The recent VI writes behind the VU branch hazard are not in the state.
 	std::memset(VU0.VIWrites, 0, sizeof(VU0.VIWrites));
@@ -1689,7 +1695,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf, const std::string& filename, Error
 		}
 	}
 
-	PostLoadPrep();
+	PostLoadPrep(legacy);
 	s_partly_loaded = false;
 
 	if (legacy)

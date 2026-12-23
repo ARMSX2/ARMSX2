@@ -41,6 +41,8 @@ void hwReset()
 	psHu32(DMAC_ENABLEW) = 0x1201;
 	psHu32(DMAC_ENABLER) = 0x1201;
 
+	dmacReset();
+
 	rcntInit();
 
 	// Sets SPU2 sample rate to PS2 standard (48KHz) whenever emulator is reset.

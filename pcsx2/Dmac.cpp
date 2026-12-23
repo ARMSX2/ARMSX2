@@ -219,6 +219,70 @@ static void StartQueuedDMA()
 	if (QueuedDMA.SPR1) { DMA_LOG("Resuming DMA for SPR1"); QueuedDMA.SPR1 = !QuickDmaExec(dmaSPR1, D9_CHCR); }
 }
 
+void dmacReset()
+{
+	QueuedDMA.reset();
+}
+
+// Whether the transfer of a channel with STR set has begun, told from what a save state holds. From its start to its end a
+// transfer has an event to come, or its dmastall bit set, or its SIF busy, or its VIF stopped, stalled or waiting. One that
+// was queued while the VIF was in such a state looks the same and is taken as begun: it then does not start after the load,
+// but a transfer that has begun must never start again.
+static bool DmaHasBegun(uint channel)
+{
+	u32 events = 1u << channel;
+	switch (channel)
+	{
+		case DMAC_VIF0:
+			if (vif0.waitforvu || vif0Regs.stat.test(VIF0_STAT_VSS | VIF0_STAT_VIS | VIF0_STAT_VFS))
+				return true;
+			break;
+		case DMAC_VIF1:
+			if (vif1.waitforvu || vif1Regs.stat.VGW || vif1Regs.stat.test(VIF1_STAT_VSS | VIF1_STAT_VIS | VIF1_STAT_VFS))
+				return true;
+			events |= 1u << DMAC_MFIFO_VIF;
+			break;
+		case DMAC_GIF:
+			events |= 1u << DMAC_MFIFO_GIF;
+			break;
+		case DMAC_SIF0:
+			if (sif0.ee.busy)
+				return true;
+			break;
+		case DMAC_SIF1:
+			if (sif1.ee.busy)
+				return true;
+			break;
+		default:
+			break;
+	}
+	return ((cpuRegs.interrupt | cpuRegs.dmastall) & events) != 0;
+}
+
+void dmacStateLoaded()
+{
+	QueuedDMA.reset();
+	if (dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER + 2))
+		return; // nothing waits for a DMAC that runs
+
+	// SIF2 is left out: a state does not hold whether it is busy.
+	static constexpr std::pair<uint, u32> channels[] = {{DMAC_VIF0, D0_CHCR}, {DMAC_VIF1, D1_CHCR}, {DMAC_GIF, D2_CHCR},
+		{DMAC_FROM_IPU, D3_CHCR}, {DMAC_TO_IPU, D4_CHCR}, {DMAC_SIF0, D5_CHCR}, {DMAC_SIF1, D6_CHCR}, {DMAC_FROM_SPR, D8_CHCR},
+		{DMAC_TO_SPR, D9_CHCR}};
+	for (const auto& [channel, chcr] : channels)
+	{
+		if (((DMACh&)psHu32(chcr)).chcr.STR && !DmaHasBegun(channel))
+			QueuedDMA._u16 |= 1 << channel;
+	}
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+u32 dmacQueuedForTest()
+{
+	return QueuedDMA._u16;
+}
+#endif
+
 static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 {
 	DMACh& reg = (DMACh&)psHu32(mem);

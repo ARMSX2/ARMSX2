@@ -556,6 +556,15 @@ extern void setDmacStat(u32 num);
 extern tDMA_TAG *SPRdmaGetAddr(u32 addr, bool write);
 extern tDMA_TAG *dmaGetAddr(u32 addr, bool write);
 
+/// Forgets the transfers that wait for the DMAC to be switched on or no longer suspended.
+extern void dmacReset();
+/// Finds those transfers again in the machine a save state brought: the state does not name them.
+extern void dmacStateLoaded();
+#ifdef PCSX2_RECOMPILER_TESTS
+/// Those transfers, one bit for each channel.
+extern u32 dmacQueuedForTest();
+#endif
+
 extern void hwIntcIrq(int n);
 extern void hwDmacIrq(int n);
 
