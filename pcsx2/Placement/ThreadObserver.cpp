@@ -253,8 +253,8 @@ namespace ThreadObserver
 				class_text += fmt::format("{{\"capacity\":{},\"cpus\":{}}}", class_capacity[c], Hex(classes[c].mask));
 			}
 
-			// Spin time of the five threads by wait group; the ungrouped sites (the EE's VU1 ring yield, the GS
-			// thread's Vulkan fence) are their own entry.
+			// Spin time of the five threads by wait group; the ungrouped sites (the EE's VU1 ring yield and its
+			// waits on the IOP, the GS thread's Vulkan fence) are their own entry.
 			std::string by_group;
 			for (size_t g = 0; g < Threading::kSpinGroups; g++)
 			{
