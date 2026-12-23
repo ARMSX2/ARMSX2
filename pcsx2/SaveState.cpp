@@ -1607,24 +1607,17 @@ bool SaveState_UnzipFromBuffer(const void* data, size_t size, Error* error)
 	return res;
 }
 
-static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, Error* error)
+static bool SaveState_UnzipFromZip(zip_t* zf, const std::string& filename, Error* error)
 {
-	// Wrap in the same interface the file path uses.
-	struct ZipRef
-	{
-		zip_t* p;
-		zip_t* get() const { return p; }
-	} zf{zf_raw};
-
 	// look for version and screenshot information in the zip stream:
 	u32 savever = 0;
-	if (!CheckVersion(filename, zf.get(), &savever, error))
+	if (!CheckVersion(filename, zf, &savever, error))
 		return false;
 
 	const bool legacy = SaveStateLegacy::IsSupportedVersion(savever);
 
 	// check that all parts are included
-	const s64 internal_index = CheckFileExistsInState(zf.get(), EntryFilename_InternalStructures, true);
+	const s64 internal_index = CheckFileExistsInState(zf, EntryFilename_InternalStructures, true);
 	s64 entryIndices[std::size(SavestateEntries)];
 
 	// Log any parts and pieces that are missing, and then generate an exception.
@@ -1635,7 +1628,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 		// required to be there, since it would be discarded either way.
 		const bool skipped = legacy && !SavestateEntries[i]->SupportsLegacy();
 		const bool required = SavestateEntries[i]->IsRequired() && !skipped;
-		entryIndices[i] = CheckFileExistsInState(zf.get(), SavestateEntries[i]->GetFilename(), required);
+		entryIndices[i] = CheckFileExistsInState(zf, SavestateEntries[i]->GetFilename(), required);
 		if (entryIndices[i] < 0 && required)
 		{
 			allPresent = false;
@@ -1653,9 +1646,9 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 	// from the flag in the internal structures, but by then the VM has to be reset.
 	if (!legacy)
 	{
-		const zip_int64_t ee_index = zip_name_locate(zf.get(), "eeMemory.bin", 0);
+		const zip_int64_t ee_index = zip_name_locate(zf, "eeMemory.bin", 0);
 		zip_stat_t zst = {};
-		if (ee_index >= 0 && zip_stat_index(zf.get(), ee_index, 0, &zst) == 0 && (zst.valid & ZIP_STAT_SIZE) &&
+		if (ee_index >= 0 && zip_stat_index(zf, ee_index, 0, &zst) == 0 && (zst.valid & ZIP_STAT_SIZE) &&
 			zst.size != Ps2MemSize::ExposedRam &&
 			(zst.size == Ps2MemSize::MainRam || zst.size == Ps2MemSize::TotalRam))
 		{
@@ -1672,7 +1665,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 	PreLoadPrep();
 
 	s_partly_loaded = true;
-	if (!LoadInternalStructuresState(zf.get(), internal_index, savever, error))
+	if (!LoadInternalStructuresState(zf, internal_index, savever, error))
 	{
 		// The error is optional (VMManager::LoadStateFromSlot's defaults to none).
 		if (!error || !error->IsValid())
@@ -1699,7 +1692,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 			continue;
 		}
 
-		auto zff = zip_fopen_index_managed(zf.get(), entryIndices[i], 0);
+		auto zff = zip_fopen_index_managed(zf, entryIndices[i], 0);
 		bool okay = false;
 		if (zff && !legacy)
 		{
@@ -1710,7 +1703,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 			// Legacy blocks are whatever size their era wrote, so they are read
 			// against the entry's own size rather than the component's.
 			zip_stat_t zst = {};
-			if (zip_stat_index(zf.get(), entryIndices[i], 0, &zst) == 0 && zst.size <= std::numeric_limits<u32>::max())
+			if (zip_stat_index(zf, entryIndices[i], 0, &zst) == 0 && zst.size <= std::numeric_limits<u32>::max())
 				okay = SavestateEntries[i]->FreezeInLegacy(zff.get(), static_cast<u32>(zst.size));
 		}
 
