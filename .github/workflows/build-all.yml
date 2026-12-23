@@ -136,6 +136,10 @@ jobs:
       - name: Install Rust Android target
         run: rustup target add aarch64-linux-android
 
+      # The plugin server is not always up. Without this a short outage costs the whole APK.
+      - name: Download the Gradle plugins
+        run: bash ../../.github/workflows/scripts/android/fetch-gradle-plugins.sh
+
       - name: Build release APK
         run: ./gradlew :app:assembleRelease --stacktrace
 
