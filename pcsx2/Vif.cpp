@@ -243,7 +243,7 @@ __fi void vif1FBRST(u32 value)
 			}
 
 			// VIF1 goes on with what its FIFO holds, also if D1 is off by now.
-			if (vif1FifoHoldsData())
+			if (vif1FifoWords() != 0)
 				CPU_INT(VIF_VU1_FINISH, 0);
 
 			//vif1ch.chcr.STR = true;

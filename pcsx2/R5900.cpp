@@ -324,7 +324,7 @@ static __fi bool _cpuTestInterrupts()
 		//Console.Write("DMAC Disabled or suspended");
 
 		// VIF1 takes what its FIFO holds without the DMAC. If D1 has been started its data follows, so that waits for the DMAC.
-		if (vif1FifoHoldsData() && !vif1ch.chcr.STR)
+		if (vif1FifoWords() != 0 && !vif1ch.chcr.STR)
 		{
 			TESTINT(VU_MTVU_BUSY, MTVUInterrupt);
 			TESTINT(VIF_VU1_FINISH, vif1VUFinish);

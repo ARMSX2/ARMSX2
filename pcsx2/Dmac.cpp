@@ -12,6 +12,8 @@
 #include "IPU/IPUdma.h"
 #include "ps2/HwInternal.h"
 
+#include <utility>
+
 bool DMACh::transfer(const char *s, tDMA_TAG* ptag)
 {
 	if (ptag == NULL)  					 // Is ptag empty?
@@ -386,6 +388,7 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 		if ((psHu32(mem & ~0xff) & 0x100) && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER + 2))
 		{
 			//DevCon.Warning("Gamefix: Write to DMA addr %x while STR is busy!", mem);
+			std::pair<u32, int> last_vif1_fifo = {};
 			while (psHu32(mem & ~0xff) & 0x100)
 			{
 				switch ((mem >> 8) & 0xFF)
@@ -395,6 +398,7 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 						cpuRegs.interrupt &= ~(1 << DMAC_VIF0);
 						break;
 					case 0x90: // VIF1
+					{
 						if (vif1Regs.stat.VEW)
 						{
 							vu1Finish(false);
@@ -403,7 +407,14 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 						else
 							vif1Interrupt();
 						cpuRegs.interrupt &= ~(1 << DMAC_VIF1);
+						// The DMA's data comes after what VIF1's FIFO holds. If a turn neither takes any of that nor raises
+						// an interrupt, VIF1 waits for an event or for the EE, and both come after this write, which is dropped.
+						const std::pair<u32, int> vif1_fifo = {vif1FifoWords(), vif1.irq};
+						if (vif1_fifo.first != 0 && vif1_fifo == last_vif1_fifo)
+							return false;
+						last_vif1_fifo = vif1_fifo;
 						break;
+					}
 					case 0xA0: // GIF
 						gifInterrupt();
 						cpuRegs.interrupt &= ~(1 << DMAC_GIF);

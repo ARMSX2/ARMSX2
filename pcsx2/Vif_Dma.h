@@ -124,8 +124,8 @@ extern void vif1Interrupt();
 extern void vif1VUFinish();
 extern void vif1Reset();
 
-// VIF1's FIFO holds what the EE stored to it while VIF1 waited for VU1 or the GIF (FiFo.cpp).
-extern bool vif1FifoHoldsData();
+// VIF1's FIFO holds what the EE stored to it while VIF1 waited for VU1 or the GIF (FiFo.cpp): this many words.
+extern u32 vif1FifoWords();
 extern void vif1FifoClear();
 // VIF1 takes what it can of it, which comes before what a DMA brings. Returns true if VIF1's channel has nothing more
 // to do for now: VIF1 still waits, and vif1VUFinish is scheduled to go on, or no DMA is running. If it returns false and

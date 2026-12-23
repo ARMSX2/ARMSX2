@@ -264,7 +264,7 @@ __fi void vif1VUFinish()
 	vif1Regs.stat.VEW = false;
 	VIF_LOG("VU1 finished");
 
-	const bool fifo_holds_data = vif1FifoHoldsData();
+	const bool fifo_holds_data = vif1FifoWords() != 0;
 	if (vif1.waitforvu || fifo_holds_data)
 	{
 		vif1.waitforvu = false;
@@ -387,7 +387,7 @@ __fi void vif1Interrupt()
 		}
 	}
 
-	if (vif1FifoHoldsData()) // it follows the command that interrupted, and comes before the DMA's data
+	if (vif1FifoWords() != 0) // it follows the command that interrupted, and comes before the DMA's data
 	{
 		CPU_INT(DMAC_VIF1, 4);
 		return;

@@ -342,7 +342,7 @@ void vifMFIFOInterrupt()
 		}
 	}
 
-	if (vif1FifoHoldsData()) // it follows the command that interrupted, and comes before the DMA's data
+	if (vif1FifoWords() != 0) // it follows the command that interrupted, and comes before the DMA's data
 	{
 		CPU_INT(DMAC_MFIFO_VIF, 4);
 		return;

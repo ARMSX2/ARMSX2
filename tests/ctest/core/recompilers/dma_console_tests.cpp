@@ -616,6 +616,7 @@ protected:
 		m_rec_vu1 = EmuConfig.Cpu.Recompiler.EnableVU1;
 		m_aot = EmuConfig.Cpu.Recompiler.EnableVUAot;
 		m_instant_dma = EmuConfig.Gamefixes.InstantDMAHack;
+		m_dma_busy = EmuConfig.Gamefixes.DMABusyHack;
 		m_fbrst = VU0.VI[REG_FBRST].UL;
 		m_vu1 = std::make_unique<u8[]>(sizeof(VURegs));
 		std::memcpy(m_vu1.get(), &VU1, sizeof(VURegs));
@@ -633,6 +634,7 @@ protected:
 		EmuConfig.Cpu.Recompiler.EnableVU1 = m_rec_vu1;
 		EmuConfig.Cpu.Recompiler.EnableVUAot = m_aot;
 		EmuConfig.Gamefixes.InstantDMAHack = m_instant_dma;
+		EmuConfig.Gamefixes.DMABusyHack = m_dma_busy;
 		VU0.VI[REG_FBRST].UL = m_fbrst;
 		std::memcpy(VU1.Micro, m_micro1.get(), VU1_PROGSIZE);
 		std::memcpy(&VU1, m_vu1.get(), sizeof(VURegs));
@@ -657,6 +659,7 @@ protected:
 		vuaot::live::SetTierUpRuns(who == Vu1::AheadOfTime ? 2 : vuaot::live::kTierUpRuns);
 		EmuConfig.Speedhacks.vuThread = who == Vu1::Thread;
 		EmuConfig.Gamefixes.InstantDMAHack = false;
+		EmuConfig.Gamefixes.DMABusyHack = false;
 		CpuVU1 = (who == Vu1::Interpreter) ? static_cast<BaseVUmicroCPU*>(&CpuIntVU1) : &CpuMicroVU1;
 		VU0.VI[REG_FBRST].UL = 0;
 
@@ -704,6 +707,7 @@ protected:
 			{
 				VU0.VI[REG_VPU_STAT].UL &= ~0xFF00u;
 				vif1.waitforvu = false;
+				vif1ch.chcr.STR = false;
 			} while (done.wait_for(std::chrono::microseconds(10)) != std::future_status::ready);
 			return true;
 		});
@@ -757,6 +761,7 @@ private:
 	bool m_rec_vu1 = true;
 	bool m_aot = false;
 	bool m_instant_dma = false;
+	bool m_dma_busy = false;
 	u32 m_fbrst = 0;
 	std::unique_ptr<u8[]> m_vu1, m_micro1;
 };
@@ -1444,6 +1449,82 @@ TEST_F(Vif1Fifo, TheFifoGoesOnWithTheDmacOff)
 			EXPECT_EQ(memRead32(VIF1_ITOPS), 0x155u);
 			EXPECT_EQ(Vi(3), 0x11u);
 		}
+	}
+}
+
+// The DMA busy fix ends a running DMA inside the EE's store to one of the channel's registers, so that the store
+// counts. With data in the FIFO that VIF1 cannot take in the meantime the DMA cannot end. The store ends and, as on the
+// console while STR is set, changes nothing.
+TEST_F(Vif1Fifo, AStoreToABusyD1EndsWhileVif1CannotGoOn)
+{
+	enum class Wait
+	{
+		None, // VU1 runs a program, which the fix ends too
+		Stopped,
+		Interrupt,
+		Gif,
+		Vu1Stop,
+	};
+	struct Case
+	{
+		const char* name;
+		Wait wait;
+	};
+	for (const Vu1 who : kEveryVu1)
+	for (const Case& c : {Case{"nothing", Wait::None}, Case{"FBRST.STC after STP", Wait::Stopped}, Case{"FBRST.STC after an i bit", Wait::Interrupt},
+			 Case{"the GIF", Wait::Gif}, Case{"a stopped VU1", Wait::Vu1Stop}})
+	{
+		if (who == Vu1::Thread && c.wait == Wait::Vu1Stop)
+			continue; // it does not stop on a T bit
+		// The VU1 thread's program is over for the EE only at an event.
+		const bool ends = c.wait == Wait::None && who != Vu1::Thread;
+		SCOPED_TRACE(testing::Message() << Name(who) << ", waits for " << c.name);
+		Begin(who);
+		EmuConfig.Gamefixes.DMABusyHack = true;
+		Qw(1)[0] = VifMark(4);
+		if (c.wait == Wait::Gif)
+		{
+			KickGifNormal(64, BuildGifPacket(64, 2048, true));
+			ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (memRead32(GIF_STAT) & (3u << 10)) == (3u << 10); }));
+		}
+		else if (c.wait == Wait::Vu1Stop)
+		{
+			VU0.VI[REG_FBRST].UL = 0x800; // a T bit stops VU1
+			ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, MsCal(kStop)}));
+			ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (VpuStat() & kVu1TStop) != 0; }));
+		}
+		else
+			ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, MsCal(kWork)}));
+		ASSERT_NO_FATAL_FAILURE(Store({VifMark(1), c.wait == Wait::Gif ? kFlushA : kFlushE,
+			(c.wait == Wait::Interrupt ? 0x80000000u : 0u) | VifItop(0x155), VifMark(2)}));
+		ASSERT_NO_FATAL_FAILURE(Store({0x80000000u | VifMark(3), kVifNop, kVifNop, VifItop(0x3C3)}));
+		if (c.wait == Wait::Stopped)
+		{
+			memWrite32(VIF1_FBRST, 4);
+			ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !(VpuStat() & kVu1Busy); }));
+		}
+		KickVifNormal(1, 1);
+
+		ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to D1_TADR", []() { memWrite32(D1_TADR, Addr(32)); }));
+		EXPECT_EQ(Str(memRead32(D1_CHCR)), !ends);
+		EXPECT_EQ(memRead32(D1_TADR), ends ? Addr(32) : 0u);
+		if (c.wait == Wait::Stopped)
+			memWrite32(VIF1_FBRST, 8);
+		else if (c.wait == Wait::Vu1Stop)
+			vu1ResetRegs(); // the EE writes RS1 to VU0's FBRST
+		else if (c.wait == Wait::Interrupt)
+		{
+			ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return (memRead32(INTC_STAT) & (1u << INTC_VIF1)) != 0; }));
+			EXPECT_EQ(memRead32(VIF1_MARK), 1u);
+			ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to D1_TADR", []() { memWrite32(D1_TADR, Addr(32)); }));
+			EXPECT_TRUE(Str(memRead32(D1_CHCR)));
+			memWrite32(VIF1_FBRST, 8);
+		}
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D1_CHCR)); }));
+		EXPECT_EQ(memRead32(VIF1_MARK), 4u);
+		EXPECT_EQ(memRead32(VIF1_ITOPS), 0x3C3u) << "the last word the FIFO held";
+		EXPECT_EQ(Fqc(), 0u);
+		EXPECT_EQ(memRead32(D1_MADR), Addr(2));
 	}
 }
 

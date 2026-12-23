@@ -130,9 +130,9 @@ static u32 vif1TakeFifoWords(u32* data, u32 words)
 	return left;
 }
 
-bool vif1FifoHoldsData()
+u32 vif1FifoWords()
 {
-	return s_vif1_fifo_words != 0;
+	return s_vif1_fifo_words;
 }
 
 void vif1FifoClear()
@@ -142,10 +142,10 @@ void vif1FifoClear()
 
 bool vif1FifoGoesFirst()
 {
-	if (!vif1FifoHoldsData())
+	const u32 words = s_vif1_fifo_words;
+	if (words == 0)
 		return false;
 
-	const u32 words = s_vif1_fifo_words;
 	const bool stopped = vif1Regs.stat.test(VIF1_STAT_VSS | VIF1_STAT_VIS | VIF1_STAT_VFS); // until FBRST.STC
 	u32 left = words;
 	if (!stopped && !vif1.waitforvu)
@@ -204,7 +204,7 @@ void WriteFIFO_VIF1(const mem128_t* value)
 		}
 	}
 
-	if (vif1FifoHoldsData())
+	if (s_vif1_fifo_words != 0)
 	{
 		if (s_vif1_fifo_words + 4 > VIF1_FIFO_MAX_WORDS)
 			return;
