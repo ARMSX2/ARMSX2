@@ -4,6 +4,7 @@
 // The Android app's screens as a Linux program. The app's own source is compiled where it lies, in ../android; this folder
 // adds what Android would have provided. README.md says how the pieces fit.
 
+import java.security.MessageDigest
 import java.util.TreeSet
 import org.gradle.process.ExecOperations
 
@@ -156,6 +157,26 @@ val checkLinks by tasks.registering {
 }
 tasks.check { dependsOn(checkLinks) }
 
+/** The fonts of the package: the program's own and those of fonts.txt. */
+val collectFonts by tasks.registering {
+    val own = listOf("Roboto-Regular.ttf", "RobotoMono-Medium.ttf", "Twemoji.Mozilla.ttf").map { file("../../bin/resources/fonts/$it") }
+    val out = layout.buildDirectory.dir("ui-fonts").get().asFile
+    inputs.files(own, "fonts.txt")
+    outputs.dir(out)
+    doLast {
+        out.deleteRecursively()
+        out.mkdirs()
+        own.forEach { it.copyTo(out.resolve(it.name)) }
+        file("fonts.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
+            val (name, sum, from) = line.split(" ")
+            val bytes = uri(from).toURL().openStream().use { it.readBytes() }
+            val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            check(got == sum) { "$from has SHA-256 $got, not $sum" }
+            out.resolve(name).writeBytes(bytes)
+        }
+    }
+}
+
 /** Everything the program needs on its class path, for package.sh. */
 val collectJars by tasks.registering(Sync::class) {
     dependsOn(checkLinks)
@@ -183,6 +204,7 @@ tasks.test {
     classpath = files(fakeNatives) + classpath + stubs
     systemProperty("test.pictures", layout.buildDirectory.dir("test-pictures").get().asFile.path)
     systemProperty("test.app", app.path)
-    systemProperty("test.fonts", file("../../bin/resources/fonts").path)
+    dependsOn(collectFonts)
+    systemProperty("test.fonts", layout.buildDirectory.dir("ui-fonts").get().asFile.path)
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

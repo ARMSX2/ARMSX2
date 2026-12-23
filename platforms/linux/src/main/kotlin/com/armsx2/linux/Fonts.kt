@@ -14,9 +14,13 @@ import java.lang.foreign.ValueLayout
  * takes; the system's stay behind them for the scripts ours lack.
  */
 internal object Fonts {
+    /** The system's configuration. The tests point it nowhere, so that a symbol our fonts lack shows as missing. */
+    var system = "/etc/fonts/fonts.conf"
+
     fun use(dir: File, cache: File) {
         if (!dir.isDirectory) return
         cache.mkdirs()
+        val order = listOf("Roboto", "Twemoji Mozilla", "Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Sans Math", "Noto Sans Arabic", "Noto Sans Thai", "Droid Sans Fallback", "NanumGothic")
         val conf = File(cache, "fonts.conf")
         conf.writeText(
             """
@@ -25,12 +29,12 @@ internal object Fonts {
             <fontconfig>
               <dir>${dir.path.xml()}</dir>
               <cachedir>${cache.path.xml()}</cachedir>
-              <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
-              <match target="pattern"><edit name="family" mode="prepend_first" binding="strong"><string>Roboto</string><string>Twemoji Mozilla</string><string>ARMSX2 Symbols</string></edit></match>
+              <include ignore_missing="yes">$system</include>
+              <match target="pattern"><edit name="family" mode="append" binding="strong">${order.joinToString("") { "<string>$it</string>" }}</edit></match>
             </fontconfig>
             """.trimIndent(),
         )
-        // Read by fontconfig when Skia first asks it for a font, in this process.
+        // Skia reads the variable whenever it makes a font manager, and it makes more than one, so it stays set.
         val linker = Linker.nativeLinker()
         val setenv = linker.downcallHandle(linker.defaultLookup().findOrThrow("setenv"), FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT))
         Arena.ofConfined().use { a -> setenv.invokeWithArguments(a.allocateFrom("FONTCONFIG_FILE"), a.allocateFrom(conf.path), 1) }

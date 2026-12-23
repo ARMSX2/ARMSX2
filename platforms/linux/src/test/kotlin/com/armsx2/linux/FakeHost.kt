@@ -34,6 +34,7 @@ class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boo
         link("res", File(app, "main/res"))
         link("assets", File(app, "main/assets"))
         link("fonts", File(System.getProperty("test.fonts")))
+        Fonts.system = "/none"
         FakeCore.onInvalidate = { synchronized(lock) { asked = true; lock.notifyAll() } }
         android.os.Looper.onFailure = java.util.function.Consumer { problems += it }
         thread("GS") { present() }
