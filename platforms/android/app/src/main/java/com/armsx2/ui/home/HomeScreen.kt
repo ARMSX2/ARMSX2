@@ -1151,7 +1151,8 @@ fun HomeScreen(
                 }
                 // Per-game BIOS: open the BIOS manager scoped to THIS game (no need to load it),
                 // since the BIOS manager isn't reachable from the in-game menu.
-                GameMenuAction("📀", str("bios.perGame.menu"), "game-menu.bios") {
+                // Not on Linux, where a launch leaves the core's BIOS setting as it is.
+                if (!com.armsx2.BuildConfig.LINUX) GameMenuAction("📀", str("bios.perGame.menu"), "game-menu.bios") {
                     menuGame = null
                     com.armsx2.navigation.UiNavigator.navigate(com.armsx2.navigation.AppRoute.BiosManager(game))
                 }

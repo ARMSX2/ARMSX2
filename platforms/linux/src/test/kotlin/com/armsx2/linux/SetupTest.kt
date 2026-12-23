@@ -36,6 +36,24 @@ class SetupTest {
         host.settle()
         host.picture("first-start")
         assertEquals<Map<String, List<String>>>(before, FakeCore.base, "the first start changed PCSX2.ini")
+
+        // A game's menu, opened with X. The core takes one BIOS for all games here, so a BIOS per game is not offered.
+        host.press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        host.press(android.view.KeyEvent.KEYCODE_BUTTON_X)
+        host.picture("game-menu")
+        val rows = LinkedHashSet<String?>()
+        repeat(20) {
+            rows += host.onUi { com.armsx2.ui.settings.SettingsControllerNav.currentSelectedId() }
+            host.press(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        }
+        assertTrue("game-menu.settings" in rows, "the menu has $rows")
+        assertTrue("game-menu.bios" !in rows, "a BIOS per game is offered: $rows")
+        val page = host.onUi {
+            MainActivityRuntime.currentGame.value = com.armsx2.GameInfo(uri = android.net.Uri.EMPTY, title = "X", serial = "SLUS-20312")
+            com.armsx2.ui.bios.BiosManagerViewModel(android.app.Activity.application).apply { refresh() }
+        }
+        host.waitFor("the BIOS list") { page.state.value.items.isNotEmpty() }
+        assertEquals(null, page.state.value.gameKey)
         host.exit()
     }
 }
