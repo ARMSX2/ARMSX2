@@ -1256,7 +1256,7 @@ void GSDevice::StretchRectAuto(GSTexture* sTex, const GSVector4& sRect, GSTextur
 	if (shader.SupportsBilinear() && filter == Biln)
 	{
 		// Bilinear is emulated in the shader.
-		shader.SetFilter(Biln);
+		shader = shader.SetFilter(Biln);
 		filter = Nearest;
 	}
 	StretchRect(sTex, sRect, dTex, dRect, shader, filter);

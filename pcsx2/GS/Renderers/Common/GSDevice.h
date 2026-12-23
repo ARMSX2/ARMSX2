@@ -390,33 +390,34 @@ public:
 		return ShaderEntryPoint(Shader());
 	}
 
-	constexpr ShaderConvertSelector SetShader(ShaderConvert shader = ShaderConvert::COPY)
+	// Each of these returns the changed selector and leaves this one as it is.
+	[[nodiscard]] constexpr ShaderConvertSelector SetShader(ShaderConvert shader = ShaderConvert::COPY) const
 	{
 		ShaderConvertSelector tmp = *this;
 		tmp.fields.shader = static_cast<u32>(shader);
 		return tmp;
 	}
 
-	constexpr ShaderConvertSelector SetMask(u8 mask = 0xf) const
+	[[nodiscard]] constexpr ShaderConvertSelector SetMask(u8 mask = 0xf) const
 	{
 		ShaderConvertSelector tmp = *this;
 		tmp.fields.mask = VariableWriteMask() ? (mask & 0xf) : DefaultMask();
 		return tmp;
 	}
 
-	constexpr ShaderConvertSelector SetMask(bool wr, bool wg, bool wb, bool wa) const
+	[[nodiscard]] constexpr ShaderConvertSelector SetMask(bool wr, bool wg, bool wb, bool wa) const
 	{
 		return SetMask((wr ? 1 : 0) | (wg ? 2 : 0) | (wb ? 4 : 0) | (wa ? 8 : 0));
 	}
 
-	constexpr ShaderConvertSelector SetDepthOutput(bool depth_out) const
+	[[nodiscard]] constexpr ShaderConvertSelector SetDepthOutput(bool depth_out) const
 	{
 		ShaderConvertSelector tmp = *this;
 		tmp.fields.depth_out = Float32Output() && depth_out;
 		return tmp;
 	}
 
-	constexpr ShaderConvertSelector SetFilter(Filter filter) const
+	[[nodiscard]] constexpr ShaderConvertSelector SetFilter(Filter filter) const
 	{
 		ShaderConvertSelector tmp = *this;
 		tmp.fields.filter = static_cast<u32>(SupportsBilinear() ? filter : Filter::Nearest);

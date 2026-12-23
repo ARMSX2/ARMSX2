@@ -90,6 +90,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_copy_run_tests.cpp
 	gs_deferred_scratch_copy_tests.cpp
 	gs_native_scaling_region_copy_tests.cpp
+	gs_stretch_rect_tests.cpp
 	gs_alpha_known_bits_tests.cpp
 	gs_alpha_known_rects_tests.cpp
 	gs_alpha_known_rects_draw_tests.cpp
