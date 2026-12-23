@@ -1545,9 +1545,11 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 		const u32 first_block = GSLocalMemory::FirstBlockNoWrap(bp, bw, psm, block_boundary_rect);
 		const u32 last_block = GSLocalMemory::LastBlockNoWrap(bp, bw, psm, block_boundary_rect);
 		auto& list = m_dst[RenderTarget];
-		for (auto i = list.begin(); i != list.end(); ++i)
+		for (auto i = list.begin(); i != list.end();)
 		{
-			Target* t = *i;
+			// Step on first: a target deleted below leaves i on the one behind it.
+			const auto j = i++;
+			Target* t = *j;
 			// Make sure it is page aligned, otherwise things get messy with the pixel order (Tomb Raider Legend).
 			if (t->m_used)
 			{
@@ -1602,7 +1604,7 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 					if (!can_use)
 					{
 						InvalidateSourcesFromTarget(t);
-						i = list.erase(i);
+						i = list.erase(j);
 						delete t;
 						continue;
 					}
@@ -1711,7 +1713,7 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 						if (!can_use)
 						{
 							InvalidateSourcesFromTarget(t);
-							i = list.erase(i);
+							i = list.erase(j);
 							delete t;
 							continue;
 						}
@@ -1806,7 +1808,7 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 						{
 							// Probably a bad overlapping target.
 							InvalidateSourcesFromTarget(t);
-							i = list.erase(i);
+							i = list.erase(j);
 							delete t;
 							continue;
 						}
@@ -3259,9 +3261,11 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 			// Depth stencil/RT can be an older RT/DS but only check recent RT/DS to avoid to pick
 			// some bad data.
 			auto& rev_list = m_dst[rev_type];
-			for (auto i = rev_list.begin(); i != rev_list.end(); ++i)
+			for (auto i = rev_list.begin(); i != rev_list.end();)
 			{
-				Target* t = *i;
+				// Step on first: a target deleted below leaves i on the one behind it.
+				const auto j = i++;
+				Target* t = *j;
 				// Don't pull in targets without valid lower 24 bits unless the Z is 32bits and the alpha is valid, it makes no sense to convert them otherwise.
 				// FIXME: Technically the difference in size is fine, but if the target gets reinterpreted, the hw renderer doesn't rearrange the target.
 				// This does cause some extra uploads in some games (like Burnout), but without this, bad data gets displayed in games like Transformers.
@@ -3277,7 +3281,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 				{
 					GL_CACHE("TC: Deleting Z draw %d", GSRendererHW::GetInstance()->s_n);
 					InvalidateSourcesFromTarget(t, src);
-					i = rev_list.erase(i);
+					i = rev_list.erase(j);
 					delete t;
 					continue;
 				}
@@ -3308,7 +3312,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 						// DT Racer hits this path and causes a crash when RT in RT is disabled: the draw's source keeps
 						// the target's texture.
 						InvalidateSourcesFromTarget(t, src);
-						i = rev_list.erase(i);
+						i = rev_list.erase(j);
 						delete t;
 						continue;
 					}
@@ -4556,9 +4560,11 @@ GSTextureCache::Target* GSTextureCache::LookupDisplayTarget(GIFRegTEX0 TEX0, con
 	auto* list = &m_dst[RenderTarget];
 
 	// Let's try to find a perfect frame that contains valid data
-	for (auto i = list->begin(); i != list->end(); ++i)
+	for (auto i = list->begin(); i != list->end();)
 	{
-		Target* t = *i;
+		// Step on first: a target deleted below leaves i on the one behind it.
+		const auto j = i++;
+		Target* t = *j;
 
 		// Only checks that the texure starts at the requested bp, size isn't considered.
 		if (bp == t->m_TEX0.TBP0 && t->EndBlock() >= bp)
@@ -4582,7 +4588,7 @@ GSTextureCache::Target* GSTextureCache::LookupDisplayTarget(GIFRegTEX0 TEX0, con
 					{
 						DevCon.Warning("Wanted %x psm %x bw %x, got %x psm %x bw %x, deleting", TEX0.TBP0, TEX0.PSM, TEX0.TBW, t->m_TEX0.TBP0, t->m_TEX0.PSM, t->m_TEX0.TBW);
 						InvalidateSourcesFromTarget(t);
-						i = list->erase(i);
+						i = list->erase(j);
 						delete t;
 						continue;
 					}
@@ -4600,9 +4606,10 @@ GSTextureCache::Target* GSTextureCache::LookupDisplayTarget(GIFRegTEX0 TEX0, con
 	// 2nd try ! Try to find a frame at the requested bp -> bp + size is inside of (or equal to)
 	if (!dst)
 	{
-		for (auto i = list->begin(); i != list->end(); ++i)
+		for (auto i = list->begin(); i != list->end();)
 		{
-			Target* t = *i;
+			const auto j = i++;
+			Target* t = *j;
 			const u32 end_block = GSLocalMemory::GetEndBlockAddress(bp, TEX0.TBW, TEX0.PSM, GSVector4i(0, size.y, size.x, size.y + 1));
 			const u32 bp_adj = (end_block < t->m_TEX0.TBP0 && t->UnwrappedEndBlock() > GS_MAX_BLOCKS) ? (bp + GS_MAX_BLOCKS) : bp;
 			const bool half_buffer_match = GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::InsideTargets && TEX0.TBW == t->m_TEX0.TBW && TEX0.PSM == t->m_TEX0.PSM &&
@@ -4620,7 +4627,7 @@ GSTextureCache::Target* GSTextureCache::LookupDisplayTarget(GIFRegTEX0 TEX0, con
 					{
 						DevCon.Warning("2 Wanted %x psm %x bw %x, got %x psm %x bw %x, deleting", TEX0.TBP0, TEX0.PSM, TEX0.TBW, t->m_TEX0.TBP0, t->m_TEX0.PSM, t->m_TEX0.TBW);
 						InvalidateSourcesFromTarget(t);
-						i = list->erase(i);
+						i = list->erase(j);
 						delete t;
 						continue;
 					}
