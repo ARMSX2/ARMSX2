@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // Pins the arithmetic of the stencil counter road (GS/Renderers/Common/GSStencilCounter.h): which
-// primitive colours count as a step of which sign, the mask a 16-bit target applies first, and that
-// a stencil kept with wrapping increments and decrements resolves to the same byte as the colour
-// wrap it replaces, whatever the order and depth of the steps.
+// primitive colours count as a step of which sign, and the mask a 16-bit target applies first.
 //
 // Rides gs_vertex_tests.
 
@@ -12,7 +10,6 @@
 
 #include <gtest/gtest.h>
 
-#include <random>
 #include <vector>
 
 using GSStencilCounter::Sign;
@@ -98,38 +95,6 @@ TEST(GSStencilCounter, HalfWayIsItsOwnNegative)
 	bool have = false;
 	EXPECT_EQ(Grey(128, 128, 128, 7, 0xFF, step, have), Sign::Plus);
 	EXPECT_EQ(Grey(128, 128, 128, 7, 0xFF, step, have), Sign::Plus);
-}
-
-TEST(GSStencilCounter, StencilResolveEqualsColourWrapAtAnyDepth)
-{
-	// The colour road adds every step to the channel mod 256; the stencil road keeps
-	// n_plus - n_minus mod 256 in a byte that wraps both ways, then adds step * k once.
-	std::mt19937 rng(20261106);
-	for (const u8 step : {u8{1}, u8{8}, u8{3}, u8{128}, u8{255}})
-	{
-		for (int trial = 0; trial < 200; trial++)
-		{
-			const u8 cd = static_cast<u8>(rng());
-			const int layers = static_cast<int>(rng() % 700); // past 256 both ways
-			u8 colour = cd;
-			u8 stencil = 0;
-			for (int i = 0; i < layers; i++)
-			{
-				if (rng() & 1)
-				{
-					colour = static_cast<u8>(colour + step);
-					stencil = static_cast<u8>(stencil + 1); // INCR_WRAP
-				}
-				else
-				{
-					colour = static_cast<u8>(colour + static_cast<u8>(256 - step));
-					stencil = static_cast<u8>(stencil - 1); // DECR_WRAP
-				}
-			}
-			ASSERT_EQ(GSStencilCounter::Resolve(cd, step, stencil), colour)
-				<< "step " << int(step) << " cd " << int(cd) << " layers " << layers;
-		}
-	}
 }
 
 TEST(GSStencilCounter, SixteenBitTargetMaskFollowsTheShader)

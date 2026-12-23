@@ -93,11 +93,4 @@ namespace GSStencilCounter
 			return Sign::Minus;
 		return Sign::NotACounter;
 	}
-
-	/// The value the resolve writes into one channel: the count k is the stencil, n_plus - n_minus
-	/// mod 256.
-	constexpr u8 Resolve(u8 cd, u8 step, u8 k)
-	{
-		return static_cast<u8>(cd + step * k);
-	}
 } // namespace GSStencilCounter
