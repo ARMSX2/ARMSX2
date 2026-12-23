@@ -9137,8 +9137,12 @@ void GSDeviceVK::ExecuteCommandBufferAndRestartPresent(bool wait_for_completion,
 	Console.Warning("VK: Executing command buffer due to '%s'", reason_str.c_str());
 
 	pxAssert(m_is_presenting);
+	// A draw interrupted here has bound its texture, and moving to the next command buffer resets it, as in
+	// ExecuteCommandBufferAndRestartRenderPass.
+	const GSTextureVK* const utility_texture = m_utility_texture;
 	vkCmdEndRenderPass(GetCurrentCommandBuffer());
 	ExecuteCommandBuffer(wait_for_completion);
+	m_utility_texture = utility_texture;
 
 	GSTextureVK* swap_chain_texture =
 		m_swap_chain ? m_swap_chain->GetCurrentTexture() : s_libretro_bb[s_libretro_bb_idx].get();
@@ -9157,12 +9161,14 @@ void GSDeviceVK::ExecuteCommandBufferAndRestartPresent(bool wait_for_completion,
 	// Dynamic viewport/scissor and push-constant state do not survive a command-buffer submission.
 	// DoBeginPresent() normally emits them; this rare restart path must do the same, or strict mobile
 	// Vulkan drivers present with undefined viewport/coordinates. Ported from sashkinbro/EmuCoreX.
-	const VkViewport present_vp{0.0f, 0.0f, static_cast<float>(swap_chain_texture->GetWidth()),
-		static_cast<float>(swap_chain_texture->GetHeight()), 0.0f, 1.0f};
-	const VkRect2D present_scissor{
-		{0, 0}, {static_cast<u32>(swap_chain_texture->GetWidth()), static_cast<u32>(swap_chain_texture->GetHeight())}};
-	vkCmdSetViewport(GetCurrentCommandBuffer(), 0, 1, &present_vp);
-	vkCmdSetScissor(GetCurrentCommandBuffer(), 0, 1, &present_scissor);
+	// They are recorded now, because DoStretchRect and RenderImGui clear the two dirty flags and count on
+	// it, and through the cache, so that the interrupted draw does not put the game's viewport back.
+	SetViewport({0.0f, 0.0f, static_cast<float>(swap_chain_texture->GetWidth()),
+		static_cast<float>(swap_chain_texture->GetHeight()), 0.0f, 1.0f});
+	SetScissor(GSVector4i::loadh(swap_chain_texture->GetSize()));
+	constexpr u32 present_flags = DIRTY_FLAG_VIEWPORT | DIRTY_FLAG_SCISSOR;
+	ApplyBaseState(present_flags, GetCurrentCommandBuffer());
+	m_dirty_flags &= ~present_flags;
 
 	if (m_utility_push_constants_size > 0)
 	{
