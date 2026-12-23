@@ -44,6 +44,22 @@ GameSummaryWidget::GameSummaryWidget(const GameList::Entry* entry, SettingsWindo
 	populateDiscPath(entry);
 	populateTrackList(entry);
 
+	connect(m_ui.title, &QLineEdit::editingFinished, this, [this]() {
+		if (m_ui.title->isModified())
+		{
+			setCustomTitle(m_ui.title->text().toStdString());
+			m_ui.title->setModified(false);
+		}
+	});
+	connect(m_ui.restoreTitle, &QAbstractButton::clicked, this, [this]() {
+		setCustomTitle("");
+	});
+	connect(m_ui.region, &QComboBox::currentIndexChanged, this, [this](int index) {
+		setCustomRegion(index);
+	});
+	connect(m_ui.restoreRegion, &QAbstractButton::clicked, this, [this]() {
+		setCustomRegion(-1);
+	});
 	connect(m_ui.inputProfile, &QComboBox::currentIndexChanged, this, &GameSummaryWidget::onInputProfileChanged);
 	connect(m_ui.verify, &QAbstractButton::clicked, this, &GameSummaryWidget::onVerifyClicked);
 	connect(m_ui.searchHash, &QAbstractButton::clicked, this, &GameSummaryWidget::onSearchHashClicked);
@@ -77,7 +93,11 @@ void GameSummaryWidget::populateDetails(const GameList::Entry* entry)
 	m_ui.serial->setText(QString::fromStdString(entry->serial));
 	m_ui.crc->setText(QString::fromStdString(fmt::format("{:08X}", entry->crc)));
 	m_ui.type->setCurrentIndex(static_cast<int>(entry->type));
-	m_ui.region->setCurrentIndex(static_cast<int>(entry->region));
+	{
+		// Only a region the player picks is a custom one.
+		QSignalBlocker sb(m_ui.region);
+		m_ui.region->setCurrentIndex(static_cast<int>(entry->region));
+	}
 	//: First arg is a GameList compat; second is a string with space followed by star rating OR empty if Unknown compat
 	m_ui.compatibility->setText(
 		tr("%0%1")
@@ -102,24 +122,6 @@ void GameSummaryWidget::populateDetails(const GameList::Entry* entry)
 		m_ui.inputProfile->setCurrentIndex(m_ui.inputProfile->findText(QString::fromStdString(profile.value())));
 	else
 		m_ui.inputProfile->setCurrentIndex(0);
-
-	connect(m_ui.title, &QLineEdit::editingFinished, this, [this]() {
-		if (m_ui.title->isModified())
-		{
-			setCustomTitle(m_ui.title->text().toStdString());
-			m_ui.title->setModified(false);
-		}
-	});
-	connect(m_ui.restoreTitle, &QAbstractButton::clicked, this, [this]() {
-		setCustomTitle("");
-	});
-
-	connect(m_ui.region, &QComboBox::currentIndexChanged, this, [this](int index) {
-		setCustomRegion(index);
-	});
-	connect(m_ui.restoreRegion, &QAbstractButton::clicked, this, [this]() {
-		setCustomRegion(-1);
-	});
 }
 
 void GameSummaryWidget::populateDiscPath(const GameList::Entry* entry)
