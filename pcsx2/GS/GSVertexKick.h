@@ -133,16 +133,6 @@ namespace GSVertexKernels
 		m0 = GSVector4i(vreinterpretq_s32_u32(v0));
 		m1 = GSVector4i(vreinterpretq_s32_u64(v1));
 	}
-
-	__forceinline_odr void ParsePackedSTQRGBAXYZF2_Neon(const GIFPackedReg* RESTRICT r, u32 uv, GSVector4i& m0, GSVector4i& m1)
-	{
-		ParsePackedSTQRGBAXYZF2_Neon(r, uv, MakePackedParseConsts(false), m0, m1);
-	}
-
-	__forceinline_odr void ParsePackedSTQRGBAXYZ2_Neon(const GIFPackedReg* RESTRICT r, u64 uvfog, GSVector4i& m0, GSVector4i& m1)
-	{
-		ParsePackedSTQRGBAXYZ2_Neon(r, uvfog, MakePackedParseConsts(false), m0, m1);
-	}
 #else
 	struct PackedParseConsts
 	{
