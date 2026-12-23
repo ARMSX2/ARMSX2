@@ -457,6 +457,49 @@ TEST_F(CdvdLock, ARescanOfOneGameReadsItsTitleFromTheSettingsFile)
 	EXPECT_EQ(Listed(m_other).title, "My Title");
 }
 
+TEST_F(CdvdLock, ACustomTitleAndRegionOutliveAFullRescanAndARestart)
+{
+	GameList::Refresh(true);
+	const GameList::Entry scanned = Listed(m_played);
+	GameList::SaveCustomTitleForPath(m_played, "My Title");
+	GameList::SaveCustomRegionForPath(m_played, static_cast<int>(GameList::Region::PAL_E));
+
+	GameList::Refresh(true);
+	EXPECT_EQ(Listed(m_played).title, "My Title");
+	EXPECT_EQ(Listed(m_played).region, GameList::Region::PAL_E);
+
+	// What the next start does: the list comes from the cache.
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_played).title, "My Title");
+	EXPECT_EQ(Listed(m_played).region, GameList::Region::PAL_E);
+	EXPECT_EQ(Listed(m_other).title, "Other");
+
+	GameList::SaveCustomTitleForPath(m_played, "");
+	GameList::SaveCustomRegionForPath(m_played, -1);
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_played).title, scanned.title);
+	EXPECT_EQ(Listed(m_played).region, scanned.region);
+}
+
+TEST_F(CdvdLock, ATitleChangedOrRemovedDuringAScanDoesNotComeBack)
+{
+	GameList::Refresh(true);
+	GameList::SaveCustomTitleForPath(m_played, "Old Title");
+	GameList::SaveCustomTitleForPath(m_other, "Old Title");
+
+	EditDuringScan progress([this] {
+		GameList::SaveCustomTitleForPath(m_played, "My Title");
+		GameList::SaveCustomTitleForPath(m_other, "");
+	});
+	GameList::Refresh(false, false, &progress);
+	EXPECT_EQ(Listed(m_played).title, "My Title");
+	EXPECT_EQ(Listed(m_other).title, "Other");
+
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_played).title, "My Title");
+	EXPECT_EQ(Listed(m_other).title, "Other");
+}
+
 TEST_F(CdvdLock, ARescanIsRefusedWhileAGameHasTheDiscReader)
 {
 	StartPlaying();

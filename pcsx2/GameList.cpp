@@ -835,6 +835,9 @@ bool GameList::AddFileFromCache(const std::string& path, std::time_t timestamp, 
 		entry.total_played_time = iter->second.total_played_time;
 	}
 
+	// The cached title and region can be the ones a scan found, not the player's.
+	ApplyCustomTitleAndRegion(&entry);
+
 	s_entries.push_back(std::move(entry));
 	return true;
 }
