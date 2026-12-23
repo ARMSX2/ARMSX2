@@ -42,7 +42,8 @@ data class BiosManagerUiState(
     val clash: BiosClash? = null,
 )
 
-data class BiosClash(val uri: Uri, val name: String)
+/** [canReplace]: not while the running game would write its own file back (BiosImporter.canReplace). */
+data class BiosClash(val uri: Uri, val name: String, val canReplace: Boolean)
 
 /** Stores [fileName] as the BIOS of the game [key]; a blank one is the global selection. False when it was not stored. */
 internal fun saveGameBios(key: String, fileName: String): Boolean {
@@ -130,7 +131,9 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }.also { if (stopped) MainActivityRuntime.endDataRootChange() }
             }.onSuccess {
-                if (it.taken) state.value = state.value.copy(clash = BiosClash(uri, it.file.name))
+                if (it.taken) state.value = state.value.copy(
+                    clash = BiosClash(uri, it.file.name, BiosImporter.canReplace(it.file.name, NativeApp.hasActiveVM())),
+                )
                 if (it.selectable) select(it.file) else refresh()
             }.onFailure {
                 state.value = state.value.copy(busy = false, error = it.message ?: "BIOS import failed.")

@@ -101,7 +101,7 @@ object BiosImporter {
     class Folder(val imported: List<Imported>, val ps1: Boolean)
 
     /** Import [source], or fail with a message for the player. [replace]: a companion may take the
-     *  place of the file that has its name. [gameRuns]: a game runs, on one of the BIOS files here. */
+     *  place of the file that has its name, where [canReplace] allows it. [gameRuns]: a game runs. */
     @Synchronized
     fun importFile(directory: File, source: BiosSource, replace: Boolean = false, gameRuns: Boolean = false): Imported {
         if (!isCompanion(source.name)) return importBios(directory, source)
@@ -109,8 +109,12 @@ object BiosImporter {
         // Its BIOS may still be to come: then it keeps its own name.
         val name = installedBiosNames(directory).firstNotNullOfOrNull { companionName(source.name, it, it) }
             ?: "${safeName(stem(source.name))}.${extension(source.name)}"
-        return importCompanion(directory, source, name, replace)
+        return importCompanion(directory, source, name, replace && canReplace(name, gameRuns))
     }
+
+    /** Whether a companion called [name] may be replaced while a game runs ([gameRuns]). Not an .nvm: the console
+     *  holds what was in it and writes that back when the game closes. It only reads the others, at its start. */
+    fun canReplace(name: String, gameRuns: Boolean): Boolean = !gameRuns || extension(name) != "nvm"
 
     /** Import every PS2 BIOS among [sources], the files of one folder, with its companions. A companion
      *  with no BIOS in the folder goes to the one in the BIOS folder it belongs to. */

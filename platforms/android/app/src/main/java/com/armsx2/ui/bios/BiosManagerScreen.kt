@@ -172,6 +172,15 @@ fun BiosManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Bio
 @Composable
 internal fun BiosClashPrompt(viewModel: BiosManagerViewModel) {
     val clash = viewModel.state.value.clash ?: return
+    if (!clash.canReplace) {
+        com.armsx2.ui.common.NotifyOverlay(
+            title = str("memcard.import.clash.title").format(clash.name),
+            message = str("bios.companion.inGame"),
+            onDismiss = viewModel::dismissClash,
+            idPrefix = "bios-replace",
+        )
+        return
+    }
     com.armsx2.ui.common.ConfirmOverlay(
         title = str("memcard.import.clash.title").format(clash.name),
         message = str("bios.companion.replaceBody"),

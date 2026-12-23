@@ -142,6 +142,16 @@ class BiosImporterTest {
         assertEquals("a backup", File(bios, "cn.nvm").readText())
     }
 
+    /** The console writes the clock and settings it holds to the .nvm when the game closes. */
+    @Test fun theSettingsFileOfARunningConsoleIsNotReplaced() {
+        import(Source("cn.bin", "console cn"), Source("cn.nvm", "clock"), Source("cn.rom2", "fonts"))
+        val nvm = BiosImporter.importFile(bios, Source("cn.NVM", "a backup"), replace = true, gameRuns = true)
+        assertTrue(nvm.taken)
+        assertEquals("clock", File(bios, "cn.nvm").readText())
+        assertFalse(BiosImporter.importFile(bios, Source("cn.rom2", "other fonts"), replace = true, gameRuns = true).taken)
+        assertEquals("other fonts", File(bios, "cn.rom2").readText())
+    }
+
     private fun installed() = bios.listFiles().orEmpty().filter { it.extension.lowercase() == "bin" }
 
     @Test fun aDeletedBiosTakesItsCompanionsAlongAndTheQuestionNamesThem() {

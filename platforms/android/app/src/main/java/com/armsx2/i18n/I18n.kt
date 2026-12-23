@@ -2236,6 +2236,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "setup.step.bios.title" to "BIOS Location",
     "bios.companion.kept" to "You already have these files, and the ones in that folder are different: %s. Yours were left as they are. To replace one, import it by itself in BIOS Location.",
     "bios.companion.replaceBody" to "A different file with this name is already there. An .nvm or .mec file holds the clock and settings the console saved.",
+    "bios.companion.inGame" to "A different file with this name is already there. Close the game to replace it: the console writes its own clock and settings back when the game closes.",
     "bios.delete.companions" to "The files that go with it are deleted too: %s. An .nvm or .mec file holds the clock and settings the console saved.",
     "bios.delete.inGame" to "Close the game before you delete a BIOS.",
     "bios.boot.title" to "Boot BIOS",
