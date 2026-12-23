@@ -67,10 +67,17 @@ class GameGaugesTest {
         assertEquals(setOf(Item.Health, Item.Money, Item.Weapon), drawn)
     }
 
+    @Test fun spiderManLeavesOutItsGaugesAndItsMapWhenTheCityIsDrawn() {
+        val gauges = PanelGame.SpiderMan3.gauges!!()
+        val always = setOf(Item.Health, Item.Adrenaline, Item.HeroPoints)
+        assertEquals(always, gauges.draws(Pictures(emptyMap())))
+        assertEquals(always + Item.Map, gauges.draws(Pictures(emptyMap(), hasStreets = true)))
+    }
+
     @Test fun noOtherGameLeavesAnythingOut() {
-        val others = PanelGame.entries - PanelGame.None - PanelGame.GranTurismo4 - PanelGame.Colossus - PanelGame.RatchetClank3
-        for (game in others)
-            assertEquals("$game", emptySet<Item>(), game.gauges!!().draws(Pictures(emptyMap(), track = Rect())))
+        val leaving = listOf(PanelGame.GranTurismo4, PanelGame.Colossus, PanelGame.RatchetClank3, PanelGame.SpiderMan3)
+        for (game in PanelGame.entries - PanelGame.None - leaving)
+            assertEquals("$game", emptySet<Item>(), game.gauges!!().draws(Pictures(emptyMap(), track = Rect(), hasStreets = true)))
     }
 
     // ---- Lettering ----

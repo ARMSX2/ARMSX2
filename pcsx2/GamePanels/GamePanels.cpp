@@ -4,6 +4,7 @@
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace GamePanels
@@ -83,6 +84,15 @@ namespace GamePanels
 		if (switches.empty())
 			return false;
 
+		std::optional<bool> readable;
+		const auto has_gauges = [&]() {
+			if (!readable)
+			{
+				Frame frame{};
+				readable = panel->read(m, frame);
+			}
+			return *readable;
+		};
 		// Words that are gone belonged to an object of the game that is gone as well.
 		std::vector<Word> taken;
 		bool wrote = false;
@@ -95,8 +105,7 @@ namespace GamePanels
 			if ((items & s.items) == s.items)
 			{
 				// Also when the game has written its own value again.
-				Frame frame{};
-				if (value != s.hidden && panel->read(m, frame))
+				if (value != s.hidden && has_gauges())
 				{
 					value = s.hidden;
 					off = true;

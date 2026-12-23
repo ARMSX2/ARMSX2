@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -30,6 +31,7 @@ namespace GamePanels
 			AdrenalineInfo = 0x52d1c0,
 			MappedEntity = 0x52f440,
 			MapStyle = 0x52f540,
+			MapLook = 0x52f660,
 			Mission = 0x52fa30,
 			Task = 0x531c20,
 			PlayerSystem = 0x533850,
@@ -44,6 +46,8 @@ namespace GamePanels
 			TextureInfo = 0x541520,
 			GuiInfo = 0x549000,
 			GuiMenu = 0x549060,
+			GuiText = 0x54a230,
+			GuiPicture = 0x54a290,
 			LocalizedText = 0x54e270,
 			Texture = 0x555870,
 		};
@@ -93,6 +97,20 @@ namespace GamePanels
 
 			u32 items = 0, count = 0;
 		};
+
+		u32 FindPlayer(const Memory& m)
+		{
+			const u32 players = FindSystem(m, System::Player, Class::PlayerSystem);
+			return players ? Object(m, players + 0x30, Class::Entity) : 0;
+		}
+
+		/// The game's own gauges, which are the first of the player's menus.
+		u32 FindGauges(const Memory& m, u32 player)
+		{
+			const u32 gui = player ? Object(m, player + 0x64, Class::GuiInfo) : 0;
+			const List menus(m, gui ? gui + 0xc : 0, 64);
+			return menus.count ? Object(m, menus.At(0), Class::GuiMenu) : 0;
+		}
 
 		struct Vector
 		{
@@ -226,8 +244,7 @@ namespace GamePanels
 
 		bool ReadSpiderMan3(const Memory& m, Frame& f)
 		{
-			const u32 players = FindSystem(m, System::Player, Class::PlayerSystem);
-			const u32 player = players ? Object(m, players + 0x30, Class::Entity) : 0;
+			const u32 player = FindPlayer(m);
 			const u32 map = FindSystem(m, System::Map, Class::MapSystem), flow = FindSystem(m, System::Flow, Class::FlowSystem);
 			const u32 movie = FindSystem(m, System::Movie, Class::MovieSystem);
 			const u32 loading = FindSystem(m, System::Loading, Class::LoadingSystem);
@@ -235,10 +252,8 @@ namespace GamePanels
 			if (!player || !map || !flow || !movie || !loading || !upgrades)
 				return false;
 
-			// The game's own gauges are the first of the player's menus: there, and not hidden, as they are in films.
-			const u32 gui = Object(m, player + 0x64, Class::GuiInfo);
-			const List menus(m, gui ? gui + 0xc : 0, 64);
-			const u32 gauges = menus.count ? Object(m, menus.At(0), Class::GuiMenu) : 0;
+			// The game's own gauges are there, and not hidden, as they are in films.
+			const u32 gauges = FindGauges(m, player);
 			if (!gauges || (m.Read(gauges + 0xc) & 9) != 1)
 				return false;
 			// The small map and the markers are off in the menus and in scenes, how often the game is paused, and whether a
@@ -310,6 +325,47 @@ namespace GamePanels
 			ReadMarkers(m, map, player, at, eye, f);
 			ReadGoal(m, f);
 			return true;
+		}
+
+		// ---- The game's own display ----
+
+		// The gauges have this many parts, and these are the ones of what the panel draws, the first part lowest. The others
+		// are the combo counter with what it says, an effect, and the timer of the black suit.
+		constexpr u32 PARTS = 53;
+		constexpr u64 DRAWN_PARTS = 0xd9e1ffffffd7f;
+
+		/// Every part has flags, of which the lowest says whether it is drawn. The small map has no such flag but a place on
+		/// the screen, which can be beside it.
+		std::vector<Switch> SpiderMan3Switches(const Memory& m)
+		{
+			const u32 gauges = FindGauges(m, FindPlayer(m)), map = FindSystem(m, System::Map, Class::MapSystem);
+			const u32 look = map ? Object(m, map + 0x38, Class::MapLook) : 0;
+			// Both have a number that stands for their name.
+			if (!gauges || m.Read(gauges + 8) != 0x5b99a683 || !look || m.Read(look + 8) != 0x5d6d6cc6)
+				return {};
+			const List parts(m, gauges + 0x14, PARTS);
+			if (parts.count != PARTS)
+				return {};
+			std::vector<Switch> switches;
+			switches.reserve(PARTS);
+			for (u32 i = 0; i < PARTS; i++)
+			{
+				if (!(DRAWN_PARTS >> i & 1))
+					continue;
+				const u32 part = m.Object(parts.At(i));
+				const Class kind = static_cast<Class>(part ? m.Read(part) : 0);
+				// Two other flags change while the menu comes in and goes.
+				if ((kind != Class::GuiPicture && kind != Class::GuiText) || m.Read(part + 0x3c) != gauges || m.Read(part + 0xc) & ~0x2041u)
+					return {};
+				switches.push_back({Bit(Item::Health) | Bit(Item::Adrenaline) | Bit(Item::HeroPoints), part + 0xc, 1, 0, 1});
+			}
+			constexpr float ON_SCREEN = 500, BESIDE_IT = 5000;
+			const Vector place = ReadVector(m, look + 0xa8);
+			if ((place.x != ON_SCREEN && place.x != BESIDE_IT) || place.y != 90 || place.z != 90)
+				return {};
+			switches.push_back({Bit(Item::Map), look + 0xa8, ~0u, std::bit_cast<u32>(BESIDE_IT), std::bit_cast<u32>(ON_SCREEN),
+				place.x == BESIDE_IT});
+			return switches;
 		}
 
 		// ---- The map ----
@@ -563,5 +619,9 @@ namespace GamePanels
 		};
 	} // namespace
 
-	constexpr Panel SPIDER_MAN_3_PANEL = {ReadSpiderMan3, SPIDER_MAN_3_TEXTURES};
+	constexpr Panel SPIDER_MAN_3_PANEL = {
+		.read = ReadSpiderMan3,
+		.memory = SPIDER_MAN_3_TEXTURES,
+		.switches = SpiderMan3Switches,
+	};
 } // namespace GamePanels

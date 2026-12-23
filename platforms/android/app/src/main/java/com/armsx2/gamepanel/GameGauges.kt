@@ -115,6 +115,7 @@ internal class Pictures(
     private val images: Map<String, Bitmap>,
     /** The part of the outline of a race track that has something in it. */
     val track: Rect? = images["outline"]?.let(::filled),
+    val hasStreets: Boolean = "map" in images,
 ) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val tints = SparseArray<PorterDuffColorFilter>()

@@ -39,6 +39,10 @@ internal class SpiderManGauges : GameGauges() {
         return true
     }
 
+    /** The game keeps its small map until the city is on the panel. */
+    override fun draws(pictures: Pictures): Set<Item> =
+        setOf(Item.Health, Item.Adrenaline, Item.HeroPoints) + if (pictures.hasStreets) setOf(Item.Map) else emptySet()
+
     override val bar = BarColours(NIGHT, Pen.INK, RED)
 
     private val night = Paint().apply {
