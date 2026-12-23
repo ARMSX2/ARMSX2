@@ -972,8 +972,11 @@ data class Settings(
         else NativeApp.setSetting(section, key, type, value)
     }
 
-    /** Push every field into emucore via NativeApp.setSetting + commit. */
-    fun applyTo() {
+    /** Push every field into emucore via NativeApp.setSetting + commit. The start of a game and every change
+     *  of a setting while it runs come through here, and all must put the same card in slot 1. */
+    fun applyTo() = withOwnCard().pushFields()
+
+    private fun pushFields() {
         // Speedhacks
         put("EmuCore/Speedhacks", "EECycleRate", "int", cpu.eeCycleRate.toString())
         put("EmuCore/Speedhacks", "EECycleSkip", "int", cpu.eeCycleSkip.toString())
@@ -1770,13 +1773,24 @@ data class Settings(
         }
     }
 
+    /** These settings with the started game's own memory card in slot 1, if it has one. Earlier versions had a
+     *  switch that gives each game a card named by its serial (the core makes and formats it at boot). No screen
+     *  shows it any more, but whoever turned it on has their saves on those cards. It counts only for a game still
+     *  on the factory-default card: one assigned by hand, for all games or for this one, must stay. */
+    internal fun withOwnCard(): Settings {
+        val serial = MainActivityRuntime.cardSerial?.takeIf { it.isNotBlank() } ?: return this
+        if (!MainActivityRuntime.prefs.getBoolean("memcard.perGame", false) ||
+            !system.memoryCardSlot1Filename.equals("mcd001.ps2", ignoreCase = true)) return this
+        return copy(system = system.copy(memoryCardSlot1Filename = "$serial.ps2", memoryCardSlot1Enabled = true))
+    }
+
     /** Every key [applyTo] persists, as "section/key" to value, without writing any of them. */
     internal fun emittedKeys(): LinkedHashMap<String, String> {
         val out = LinkedHashMap<String, String>()
         val outer = emitSink
         emitSink = { section, key, _, value -> out["$section/$key"] = value }
         try {
-            applyTo()
+            pushFields()
         } finally {
             emitSink = outer
         }

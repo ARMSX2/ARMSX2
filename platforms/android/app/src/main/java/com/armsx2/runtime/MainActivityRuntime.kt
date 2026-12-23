@@ -1114,35 +1114,23 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
-        /** The settings [game] boots with: per-game (∘ global), and the card of its own if it has one. */
-        private fun bootSettings(game: GameInfo?): com.armsx2.config.Settings {
-            // Resolve via settingsKey (serial for discs, filename stem for
-            // serial-less ELF/homebrew) so ELF per-game settings survive a reboot
-            // instead of falling back to global (issue #253).
-            val resolved = com.armsx2.config.ConfigStore.resolveForGame(game?.settingsKey)
-            // Per-game memory cards (NetherSX2-style): when the global toggle is
-            // on, point Slot 1 at a serial-named card (the core auto-creates +
-            // formats it at boot) — but ONLY for games still on the factory-default
-            // card. A user who assigned a real card (imported/created, globally OR
-            // per-game) has a non-default filename, so we must NOT clobber it with a
-            // blank serial card. (Bug: the old guard compared against the current
-            // global, which a global assignment always equals, so it wiped it.)
-            val serial = game?.serial?.takeIf { it.isNotBlank() } ?: return resolved
-            if (!prefs.getBoolean("memcard.perGame", false) ||
-                !resolved.system.memoryCardSlot1Filename.equals("mcd001.ps2", ignoreCase = true)) return resolved
-            return resolved.copy(
-                system = resolved.system.copy(
-                    memoryCardSlot1Filename = "$serial.ps2",
-                    memoryCardSlot1Enabled = true,
-                ),
-            )
-        }
+        /** The serial of the game that slot 1 got its card for, at its start. [currentGame] will not do: for a
+         *  game started from another app it can be filled in while the game already runs on the shared card. */
+        @Volatile internal var cardSerial: String? = null
+
+        /** The settings [game] boots with: per-game (∘ global). Resolved via settingsKey (serial for discs,
+         *  filename stem for serial-less ELF/homebrew) so ELF per-game settings survive a reboot
+         *  instead of falling back to global (issue #253). */
+        private fun bootSettings(game: GameInfo?): com.armsx2.config.Settings =
+            com.armsx2.config.ConfigStore.resolveForGame(game?.settingsKey)
 
         private fun applyRendererPrefs() {
             // Resolve per-game (∘ global) settings up front so the renderer backend
             // and internal resolution come from THIS title's tier, not a stale
             // global value. Sync the session state the Renderer UI reads, too.
-            val resolved = bootSettings(currentGame.value)
+            val game = currentGame.value
+            val resolved = bootSettings(game)
+            cardSerial = game?.serial
             com.armsx2.ui.emulation.DiscSwap.forget()
             // Build immutable input maps before the VM starts so the first ABXY
             // edge never pays SharedPreferences parsing on the UI thread.
@@ -1860,6 +1848,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 contextGame.value = game
                 m_szGamefile = disc.uri
                 val settings = bootSettings(game)
+                cardSerial = game.serial
                 InGameOverlay.loadRunningGame()
                 InGameOverlay.refreshFrameLimit()
                 usbKeyboardActive = settings.system.usbKeyboard
