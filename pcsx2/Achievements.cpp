@@ -52,6 +52,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #ifdef ENABLE_RAINTEGRATION
@@ -236,6 +237,9 @@ namespace Achievements
 	static rc_client_subset_list_t* s_subset_list;
 	static rc_client_leaderboard_list_t* s_leaderboard_list;
 	static std::vector<std::pair<const void*, std::string>> s_achievement_badge_paths;
+	// Badges of sets asked for since the page was opened or the game changed. One the server does not have
+	// stays missing, and the page looks for it every frame.
+	static std::unordered_set<std::string> s_requested_subset_badges;
 	static const rc_client_leaderboard_t* s_open_leaderboard = nullptr;
 	static const rc_client_subset_t* s_open_subset = nullptr;
 	static rc_client_async_handle_t* s_leaderboard_fetch_handle = nullptr;
@@ -1656,6 +1660,7 @@ void Achievements::ClearGameInfo()
 	s_active_leaderboard_trackers = {};
 	s_active_challenge_indicators = {};
 	s_active_progress_indicator.reset();
+	s_requested_subset_badges.clear();
 	s_game_id = 0;
 	s_game_title = {};
 	s_game_icon = {};
@@ -2946,6 +2951,7 @@ bool Achievements::PrepareAchievementsWindow()
 	auto lock = Achievements::GetLock();
 
 	s_achievement_badge_paths = {};
+	s_requested_subset_badges.clear();
 
 	if (s_subset_list)
 	{
@@ -3568,6 +3574,7 @@ bool Achievements::PrepareLeaderboardsWindow()
 	rc_client_t* const client = s_client;
 
 	s_achievement_badge_paths = {};
+	s_requested_subset_badges.clear();
 	CloseLeaderboard();
 
 	if (s_subset_list)
@@ -4301,7 +4308,7 @@ std::string Achievements::GetSubsetBadgePath(const rc_client_subset_t* subset)
 		return {};
 
 	std::string path = Path::Combine(s_image_directory, fmt::format("subset_{}.png", subset->badge_name));
-	if (!path.empty() && subset->badge_url && !FileSystem::FileExists(path.c_str()))
+	if (!path.empty() && subset->badge_url && !FileSystem::FileExists(path.c_str()) && s_requested_subset_badges.insert(path).second)
 		DownloadImage(subset->badge_url, path);
 
 	return path;
