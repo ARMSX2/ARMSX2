@@ -79,7 +79,7 @@ object FilePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
     }
 
     /** Where games are kept on handheld systems, the player's folder, and every drive mounted for him. */
-    private fun places(): List<File> {
+    internal fun places(): List<File> {
         val home = File(System.getProperty("user.home", "/"))
         val fixed = listOfNotNull(last, File("/storage/roms"), File("/userdata/roms"), File("/roms"), File("/roms2"), home, File(home, "Downloads"))
         val mounted = runCatching { File("/proc/mounts").readLines() }.getOrDefault(emptyList()).map { it.split(' ')[1].replace("\\040", " ") }
@@ -108,7 +108,7 @@ object FilePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
             var limit by remember { mutableIntStateOf(STEP) }
             val entries by produceState<List<File>?>(null, dir) {
                 value = withContext(Dispatchers.IO) {
-                    dir?.listFiles().orEmpty().filter { !it.name.startsWith(".") && (it.isDirectory || r.want != Want.FOLDER && fits(it, r.types)) }
+                    dir?.listFiles().orEmpty().filter { !it.name.startsWith(".") && (it.isDirectory || fits(it, r.types)) }
                         .sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
                 }
             }

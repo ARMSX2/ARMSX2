@@ -63,7 +63,10 @@ object LinuxUi {
         val failed = kotlinx.coroutines.CoroutineExceptionHandler { _, t -> main.post { rebuild(t) } }
         recomposer = FrameRecomposer(kotlinx.coroutines.Dispatchers.Main + failed) { invalidated() }
         scene = CanvasLayersComposeScene(recomposer, density(), LayoutDirection.Ltr, IntSize(width, height), Platform, { changed() }, { changed() })
-        scene.setContent { activity.Content() }
+        scene.setContent {
+            LinuxInput.focus = androidx.compose.ui.platform.LocalFocusManager.current
+            activity.Content()
+        }
     }
 
     fun stop() {
@@ -162,7 +165,9 @@ object LinuxUi {
             if (draw) {
                 stale = false
                 PictureRecorder().use { r ->
-                    scene.draw(r.beginRecording(Rect.makeWH(width.toFloat(), height.toFloat())).asComposeCanvas())
+                    val canvas = r.beginRecording(Rect.makeWH(width.toFloat(), height.toFloat()))
+                    scene.draw(canvas.asComposeCanvas())
+                    LinuxInput.setupFocus()?.let { ring(canvas, it) }
                     Picture.publish(r.finishRecordingAsPicture(), width, height)
                 }
                 waiting = true
@@ -180,6 +185,16 @@ object LinuxUi {
             running = false
         }
         if (dirty) { dirty = false; schedule() }
+    }
+
+    /** The ring the app draws around the control a controller has selected, for the pages that draw none. */
+    private fun ring(canvas: org.jetbrains.skia.Canvas, at: androidx.compose.ui.geometry.Rect) = org.jetbrains.skia.Paint().use { p ->
+        val d = density().density
+        p.mode = org.jetbrains.skia.PaintMode.STROKE
+        p.strokeWidth = 2.5f * d
+        p.color = 0xFF3DA5FF.toInt()
+        p.isAntiAlias = true
+        canvas.drawRRect(org.jetbrains.skia.RRect.makeLTRB(at.left - 2 * d, at.top - 2 * d, at.right + 2 * d, at.bottom + 2 * d, 15 * d), p)
     }
 
     private var rebuilt = 0L

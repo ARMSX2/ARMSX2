@@ -99,6 +99,11 @@ class SettingsTest {
         val put = FakeCore.calls.filter { it.startsWith("gameIniPut") }
         for (expected in listOf("EmuCore/GS,upscale_multiplier,3.0", "EmuCore/GS,MadeUpKey,7", "EmuCore/Speedhacks,EECycleRate,1", "SPU2/Output,StandardVolume,40"))
             assertTrue("gameIniPut($expected)" in put, "$expected is not among $put")
+        // So is a memory card picked for this game alone.
+        FakeCore.calls.clear()
+        host.onUi { MemoryCardViewModel(app).assignToGame("SLUS-20312", 1, MemoryCardItem(File(cards, "Other.ps2"), slot1 = false, slot2 = false, size = 0)) }
+        host.settle()
+        assertTrue("gameIniPut(MemoryCards,Slot1_Filename,Other.ps2)" in FakeCore.calls, "the card is not among ${FakeCore.calls.filter { it.startsWith("gameIniPut") }}")
         assertEquals<Map<String, List<String>>>(moved, base(), "a per-game setting changed PCSX2.ini")
         host.exit()
     }
