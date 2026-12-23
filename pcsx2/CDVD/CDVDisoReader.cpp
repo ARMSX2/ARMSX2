@@ -323,25 +323,20 @@ static s32 ISOreadSector(u8* tempbuffer, u32 lsn, int mode)
 	if (lsn >= iso.GetBlockCount())
 		return -1;
 
+	// A sector of the image may be larger than any mode gives out: 2448 bytes, with its subchannel. So it is read here.
 	// The image's last sector may be short: the rest of it reads as zero. A read that gives nothing has failed.
-	u8* const sector = (mode == CDVD_MODE_2352) ? tempbuffer : cdbuffer;
-	std::memset(sector, 0, 2352);
-	if (iso.ReadSync(sector, lsn) <= 0)
+	std::memset(cdbuffer, 0, sizeof(cdbuffer));
+	if (iso.ReadSync(cdbuffer, lsn) <= 0)
 		return -1;
-
-	if (mode == CDVD_MODE_2352)
-		return 0;
 
 	u8* pbuffer = cdbuffer;
 	int psize = 0;
 
 	switch (mode)
 	{
-			//case CDVD_MODE_2352:
-			// Unreachable due to shortcut above.
-			//	pxAssume(false);
-			//	break;
-
+		case CDVD_MODE_2352:
+			psize = 2352;
+			break;
 		case CDVD_MODE_2340:
 			pbuffer += 12;
 			psize = 2340;

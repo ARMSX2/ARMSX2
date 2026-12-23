@@ -9,6 +9,7 @@
 #include "Achievements.h"
 #include "CDVD/CDVDcommon.h"
 #include "CDVD/ChdWriter.h"
+#include "CDVD/IsoFileFormats.h"
 #include "CDVD/IsoHasher.h"
 #include "CDVD/IsoReader.h"
 #include "Config.h"
@@ -17,20 +18,26 @@
 #include "Host.h"
 #include "VMManager.h"
 
+#include "common/ByteSwap.h"
 #include "common/Error.h"
 #include "common/FileSystem.h"
+#include "common/MD5Digest.h"
 #include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
 #include "common/ProgressCallback.h"
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 #include <zlib.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <future>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -98,6 +105,50 @@ namespace
 
 		std::memcpy(&image[CNF_LSN * SECTOR], cnf.data(), cnf.size());
 		std::memcpy(&image[ELF_LSN * SECTOR], elf.data(), elf.size());
+		return image;
+	}
+
+	constexpr u32 RAW_SECTOR = 2352;
+	constexpr u32 RAW_DATA = 24; // where a raw sector's 2048 bytes of data start
+	constexpr u8 RAW_REST = 0x5a; // what a raw sector holds before and after them
+
+	// A CD image keeps some of each raw sector, with or without the 96 bytes of subchannel that follow it on the disc.
+	struct CdLayout
+	{
+		u32 first; // the first byte of the raw sector that the image has
+		u32 last; // one past the last one it has
+		u32 subchannel;
+	};
+	constexpr CdLayout CD_LAYOUTS[] = {{RAW_DATA, RAW_DATA + SECTOR, 0}, {16, RAW_SECTOR, 0}, {0, RAW_SECTOR, 0}, {0, RAW_SECTOR, 96}};
+
+	// The image's sectors as the disc reader gives them out in full: what the layout does not keep reads as zero.
+	std::vector<u8> MakeRawSectors(std::vector<u8> image, const CdLayout& layout)
+	{
+		// The disc is taken for a CD when the root directory's size is there in both byte orders.
+		const u32 root_size_be = ByteSwap(SECTOR);
+		std::memcpy(&image[16 * SECTOR + offsetof(IsoReader::ISOPrimaryVolumeDescriptor, root_directory_entry) +
+						   offsetof(IsoReader::ISODirectoryEntry, length_be)],
+			&root_size_be, sizeof(root_size_be));
+
+		const u32 sectors = static_cast<u32>(image.size() / SECTOR);
+		std::vector<u8> raw(sectors * RAW_SECTOR);
+		for (u32 lsn = 0; lsn < sectors; lsn++)
+		{
+			u8* const sector = &raw[lsn * RAW_SECTOR];
+			std::memset(sector + layout.first, RAW_REST, layout.last - layout.first);
+			std::memcpy(sector + RAW_DATA, &image[lsn * SECTOR], SECTOR);
+		}
+		return raw;
+	}
+
+	std::vector<u8> MakeCdImage(const std::vector<u8>& raw, const CdLayout& layout)
+	{
+		std::vector<u8> image;
+		for (size_t pos = 0; pos < raw.size(); pos += RAW_SECTOR)
+		{
+			image.insert(image.end(), &raw[pos] + layout.first, &raw[pos] + layout.last);
+			image.insert(image.end(), layout.subchannel, 0x77);
+		}
 		return image;
 	}
 
@@ -437,6 +488,18 @@ namespace
 		hasher.ComputeHashes(&progress);
 		return {hasher.GetTracks()[0].sectors, hasher.GetTracks()[0].hash, std::move(progress.errors)};
 	}
+
+	std::string Md5(const std::vector<u8>& data)
+	{
+		MD5Digest md5;
+		md5.Update(data.data(), static_cast<u32>(data.size()));
+		u8 digest[16];
+		md5.Final(digest);
+		std::string text;
+		for (const u8 byte : digest)
+			text += fmt::format("{:02x}", byte);
+		return text;
+	}
 } // namespace
 
 // Nero puts 150 sectors of its own before the disc's first.
@@ -465,6 +528,105 @@ TEST_F(CdvdLock, ANeroImageHoldsTheSameDiscAsAPlainOne)
 		EXPECT_TRUE(converted.ok) << path << ": " << converted.error;
 		if (converted.ok)
 			EXPECT_EQ(Verify(chd).hash, expected.hash) << path;
+	}
+}
+
+TEST_F(CdvdLock, ACdSectorReadFillsWhatItsModeAsksForAndNoMore)
+{
+	struct
+	{
+		int mode;
+		u32 first, length;
+	} constexpr READS[] = {
+		{CDVD_MODE_2352, 0, 2352}, {CDVD_MODE_2340, 12, 2340}, {CDVD_MODE_2328, 24, 2328}, {CDVD_MODE_2048, 24, 2048}};
+
+	const std::string path = Path::Combine(m_games, "Layout.bin");
+	for (const CdLayout& layout : CD_LAYOUTS)
+	{
+		const u32 kept = layout.last - layout.first + layout.subchannel;
+		const std::vector<u8> raw = MakeRawSectors(MakeImage("SLUS_999.06", 0x600000), layout);
+		const std::vector<u8> image = MakeCdImage(raw, layout);
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), image.data(), image.size()));
+
+		ASSERT_TRUE(cdvdLock());
+		CDVDsys_SetFile(CDVD_SourceType::Iso, path);
+		CDVDsys_ChangeSource(CDVD_SourceType::Iso);
+		EXPECT_TRUE(DoCDVDopen(nullptr)) << kept;
+		for (const auto& read : READS)
+		{
+			std::vector<u8> sector(CD_FRAMESIZE_RAW + 64, 0xee);
+			EXPECT_EQ(DoCDVDreadSector(sector.data(), ELF_LSN, read.mode), 0) << kept << " mode " << read.mode;
+			EXPECT_EQ(std::memcmp(sector.data(), &raw[ELF_LSN * RAW_SECTOR + read.first], read.length), 0)
+				<< kept << " mode " << read.mode;
+			EXPECT_TRUE(std::all_of(sector.begin() + read.length, sector.end(), [](u8 byte) { return byte == 0xee; }))
+				<< "written past the end: " << kept << " mode " << read.mode;
+		}
+		DoCDVDclose();
+		cdvdUnlock();
+	}
+}
+
+TEST_F(CdvdLock, TheImageVerifierHashesTheRawSectorsOfEveryCdLayout)
+{
+	const std::string path = Path::Combine(m_games, "Layout.bin");
+	for (const CdLayout& layout : CD_LAYOUTS)
+	{
+		const u32 kept = layout.last - layout.first + layout.subchannel;
+		const std::vector<u8> raw = MakeRawSectors(MakeImage("SLUS_999.06", 0x600000), layout);
+		const std::vector<u8> image = MakeCdImage(raw, layout);
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), image.data(), image.size()));
+
+		const Verified found = Verify(path);
+		EXPECT_EQ(found.sectors, IMAGE_SECTORS) << kept;
+		EXPECT_EQ(found.hash, Md5(raw)) << kept;
+		EXPECT_TRUE(found.errors.empty()) << kept;
+	}
+}
+
+// The dump of a CD has room for the subchannel, which the disc reader does not give out.
+TEST_F(CdvdLock, ABlockDumpHoldsTheRawSectorAndZeros)
+{
+	const std::string old_folder = std::exchange(EmuConfig.CurrentBlockdump, Path::Combine(m_root, "dumps"));
+	ASSERT_TRUE(FileSystem::CreateDirectoryPath(EmuConfig.CurrentBlockdump.c_str(), true));
+	EmuConfig.CdvdDumpBlocks = true;
+	const CdLayout& layout = CD_LAYOUTS[std::size(CD_LAYOUTS) - 1];
+	const std::vector<u8> raw = MakeRawSectors(MakeImage("SLUS_999.06", 0x600000), layout);
+	const std::vector<u8> image = MakeCdImage(raw, layout);
+	const std::string path = Path::Combine(m_games, "Layout.bin");
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), image.data(), image.size()));
+
+	ASSERT_TRUE(cdvdLock());
+	CDVDsys_SetFile(CDVD_SourceType::Iso, path);
+	CDVDsys_ChangeSource(CDVD_SourceType::Iso);
+	EXPECT_TRUE(DoCDVDopen(nullptr));
+	u8 sector[SECTOR];
+	EXPECT_EQ(DoCDVDreadSector(sector, CNF_LSN, CDVD_MODE_2048), 0);
+	EXPECT_EQ(DoCDVDreadTrack(ELF_LSN, CDVD_MODE_2048), 0);
+	s32 result;
+	while ((result = DoCDVDgetBuffer(sector)) == -2)
+		std::this_thread::sleep_for(1ms);
+	EXPECT_EQ(result, 0);
+	DoCDVDclose();
+	cdvdUnlock();
+	EmuConfig.CdvdDumpBlocks = false;
+	EmuConfig.CurrentBlockdump = old_folder;
+
+	FileSystem::FindResultsArray dumps;
+	ASSERT_TRUE(FileSystem::FindFiles(Path::Combine(m_root, "dumps").c_str(), "*.dump", FILESYSTEM_FIND_FILES, &dumps));
+	const std::optional<std::vector<u8>> dump = FileSystem::ReadBinaryFile(dumps[0].FileName.c_str());
+	ASSERT_TRUE(dump.has_value());
+	constexpr size_t HEADER = 16;
+	constexpr size_t ENTRY = sizeof(u32) + CD_FRAMESIZE_RAW; // the sector's number and the sector
+	ASSERT_EQ(dump->size(), HEADER + 2 * ENTRY);
+	for (const u32 lsn : {CNF_LSN, ELF_LSN})
+	{
+		const u8* const entry = &(*dump)[HEADER + (lsn - CNF_LSN) * ENTRY];
+		u32 number;
+		std::memcpy(&number, entry, sizeof(number));
+		EXPECT_EQ(number, lsn);
+		EXPECT_EQ(std::memcmp(entry + sizeof(u32), &raw[lsn * RAW_SECTOR], RAW_SECTOR), 0) << "sector " << lsn;
+		EXPECT_TRUE(std::all_of(entry + sizeof(u32) + RAW_SECTOR, entry + ENTRY, [](u8 byte) { return byte == 0; }))
+			<< "sector " << lsn;
 	}
 }
 

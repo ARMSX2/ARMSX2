@@ -451,7 +451,8 @@ s32 DoCDVDreadSector(u8* buffer, u32 lsn, int mode)
 	{
 		if (blockDumpFile.GetBlockSize() == CD_FRAMESIZE_RAW && mode != CDVD_MODE_2352)
 		{
-			u8 blockDumpBuffer[CD_FRAMESIZE_RAW];
+			// The dump keeps 2448 bytes a sector, and the disc reader gives 2352.
+			u8 blockDumpBuffer[CD_FRAMESIZE_RAW] = {};
 			if (CDVD->readSector(blockDumpBuffer, lsn, CDVD_MODE_2352) == 0)
 				blockDumpFile.WriteSector(blockDumpBuffer, lsn);
 		}
@@ -506,7 +507,8 @@ s32 DoCDVDgetBuffer(u8* buffer)
 
 		if (blockDumpFile.GetBlockSize() == CD_FRAMESIZE_RAW && lastReadSize != 2352)
 		{
-			u8 blockDumpBuffer[CD_FRAMESIZE_RAW];
+			// The dump keeps 2448 bytes a sector, and the disc reader gives 2352.
+			u8 blockDumpBuffer[CD_FRAMESIZE_RAW] = {};
 			if (CDVD->readSector(blockDumpBuffer, lastLSN, CDVD_MODE_2352) == 0)
 				blockDumpFile.WriteSector(blockDumpBuffer, lastLSN);
 		}
