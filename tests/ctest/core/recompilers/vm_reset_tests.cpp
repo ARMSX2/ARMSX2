@@ -1545,6 +1545,22 @@ TEST_F(VMReset, ASif1TransferThatStallsIsStillHeldAfterALoad)
 		::testing::ExitedWithCode(0), "");
 }
 
+// VU1's thread leaves a LABEL for the EE to take in. A reset drops one that was not taken: the next LABEL is merged with it.
+TEST_F(VMReset, ALabelOfTheVu1ThreadEndsWithTheMachine)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			vu1Thread.gsLabel = 0xffffffff'12345678;
+			vu1Thread.gsSignal = 0xffffffff'12345678;
+			VMManager::Reset();
+			CHECK_IN_CHILD(vu1Thread.gsLabel.load() == 0);
+			CHECK_IN_CHILD(vu1Thread.gsSignal.load() == 0);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
 // The warning that the game was not saved to a card for a long time comes with every state that the player saves or loads.
 // A frontend that rewinds takes one every frame.
 TEST_F(VMReset, AStateInMemoryShowsNoWarningAboutTheCard)

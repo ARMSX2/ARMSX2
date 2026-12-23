@@ -152,6 +152,8 @@ void VU_Thread::Reset()
 	for (size_t i = 0; i < 4; ++i)
 		vu1Thread.vuCycles[i] = 0;
 	vu1Thread.mtvuInterrupts = 0;
+	vu1Thread.gsSignal = 0;
+	vu1Thread.gsLabel = 0; // the next LABEL is merged with what is here
 	m_ato_ends = 0;
 	m_ends_seen = 0;
 }
