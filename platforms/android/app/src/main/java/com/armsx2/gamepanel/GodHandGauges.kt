@@ -12,6 +12,7 @@ import com.armsx2.gamepanel.Pen.Companion.RIGHT
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -78,43 +79,44 @@ internal class GodHandGauges : GameGauges() {
 
     override fun Pen.ground() {
         canvas.drawColor(GROUND)
-        if (picture("wall", -160f, -180f, 1600f, 1160f)) canvas.drawColor(0x99100b08.toInt())
+        if (picture("wall", -160f, pick(-180f, -200f), 1600f, pick(1160f, 1200f))) canvas.drawColor(0x99100b08.toInt())
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
         when (content(NAMES in pictures)) {
             Content.Nothing -> {}
             Content.All -> {
-                level(v)
-                gauges(v)
-                gold(v[Field.Money])
-                radar(v)
+                if (high) {
+                    // Here the gold has its place below the gauges.
+                    enlarged(1.35f, 20f, 10f, 14f, -100f) { level(v) }
+                    enlarged(1.3f, 212f, 22f, 268f, -98f) { gauges(v) }
+                    enlarged(1.1f, 1064f, 24f, 990f, 100f) { gold(v[Field.Money]) }
+                    enlarged(1.35f, 1266f, 0f, 1268f, -104f) { radar(v) }
+                } else {
+                    level(v)
+                    gauges(v)
+                    gold(v[Field.Money])
+                    radar(v)
+                }
                 moves(v)
                 wheel(v)
-                label("ORBS", FRAME_LEFT + 8f, 746f, 32f, COPPER, bold = true)
-                for (i in 0 until v[Field.OrbsCap].coerceAtMost(MOST_ORBS)) orb(FRAME_LEFT + 142f + i * 66f, 734f, 28f, i < v[Field.Orbs])
+                label("ORBS", FRAME_LEFT + 8f, pick(746f, 854f), pick(32f, 38f), COPPER, bold = true)
+                for (i in 0 until v[Field.OrbsCap].coerceAtMost(MOST_ORBS)) orb(FRAME_LEFT + 142f + i * 66f, pick(734f, 840f), pick(28f, 32f), i < v[Field.Orbs])
             }
             Content.Gauges -> {
-                large(20f, 10f, 50f, 40f, 2.05f) { level(v) }
-                large(1073f, 0f, 840f, 40f, 2.05f) { radar(v) }
-                large(212f, 0f, 60f, 500f, 1.5f) { gauges(v) }
-                large(960f, 24f, 640f, 70f, 1.4f) { gold(v[Field.Money]) }
-                label("ORBS", 640f, 236f, 36f, COPPER, CENTER, bold = true)
+                enlarged(pick(2.05f, 2.35f), 20f, 10f, 50f, pick(40f, -80f)) { level(v) }
+                enlarged(pick(2.05f, 2.3f), 1073f, 0f, pick(840f, 800f), pick(40f, -80f)) { radar(v) }
+                enlarged(pick(1.5f, 2.2f), 212f, 0f, 60f, pick(500f, 480f)) { gauges(v) }
+                enlarged(1.4f, 960f, 24f, 640f, pick(70f, -40f)) { gold(v[Field.Money]) }
+                val y = pick(306f, 230f)
+                label("ORBS", 640f, y - 70f, 36f, COPPER, CENTER, bold = true)
                 val places = v[Field.OrbsCap].coerceAtMost(MOST_ORBS)
                 for (i in 0 until places) {
                     val row = min(places - i / 3 * 3, 3)
-                    orb(640f + (i % 3 - (row - 1) / 2f) * 104f, 306f + i / 3 * 104f, 44f, i < v[Field.Orbs])
+                    orb(640f + (i % 3 - (row - 1) / 2f) * 104f, y + i / 3 * 104f, 44f, i < v[Field.Orbs])
                 }
             }
         }
-    }
-
-    /** Draws something [k] times as large, so that its place ([fromX], [fromY]) comes to ([x], [y]). */
-    private inline fun Pen.large(fromX: Float, fromY: Float, x: Float, y: Float, k: Float, draw: () -> Unit) {
-        canvas.save()
-        canvas.scale(k, k, (x - fromX * k) / (1 - k), (y - fromY * k) / (1 - k))
-        draw()
-        canvas.restore()
     }
 
     private fun Pen.gauges(v: GamePanelFrame) {
@@ -122,6 +124,12 @@ internal class GodHandGauges : GameGauges() {
         val out = v[Field.Unleashed] != 0
         val ready = v[Field.Tension] >= v[Field.TensionNeeded]
         val end = gauge("TENSION", 104f, v[Field.Tension], v[Field.TensionCap], if (out || ready) HOT else DULL, v[Field.TensionNeeded])
+        if (high) {
+            // Beside the caption, as there is no room beside a long meter.
+            if (ready && !out) button("r2", 398f, 98f, 30f)
+            if (out || ready) label("GOD HAND", if (out) 402f else 434f, 122f, 26f, if (out) HOT else GOLD, bold = true)
+            return
+        }
         if (out) label("GOD HAND", end + 16f, 157f, 28f, HOT, bold = true)
         if (ready && !out) {
             button("r2", end + 14f, 128f, 38f)
@@ -247,22 +255,27 @@ internal class GodHandGauges : GameGauges() {
     }
 
     private fun Pen.moves(v: GamePanelFrame) {
-        if (!picture("movestitle", 22f, 196f, 262f, 76f)) label("TECHNIQUES", 30f, 254f, 44f, COPPER, bold = true)
+        enlarged(pick(1f, 1.15f), 22f, 196f, pick(22f, 16f), pick(196f, 166f)) {
+            if (!picture("movestitle", 22f, 196f, 262f, 76f)) label("TECHNIQUES", 30f, 254f, 44f, COPPER, bold = true)
+        }
         val names = pictures.numbers(NAMES) ?: return
         val chain = (0 until CHAIN).map { v.values[Field.Points.ordinal + it] }.takeWhile { it >= 0 }
+        val first = pick(288f, 268f)
+        val row = pick(83f, 107f)
+        val half = rowHeight / 2
         for ((i, move) in chain.withIndex()) {
-            val y = ROW_TOP + i * ROW
-            button("square", 22f, y + 11f, 42f)
-            plate(74f, y, 292f, ROW_HEIGHT)
+            val y = first + i * row
+            button("square", 22f, y + half - 21f, 42f)
+            plate(74f, y, 292f, rowHeight)
             write(name(names, move), 90f, y, 262f)
-            if (i + 1 < chain.size) arrow(43f, y + ROW - 9f)
+            if (i + 1 < chain.size) arrow(43f, y + half + row / 2 + .5f)
         }
         for (i in 0 until BUTTONS.size) {
             val move = v.values[Field.Points.ordinal + CHAIN + i]
-            val y = ROW_TOP + i * ROW
-            if (i >= 2) back(384f, y + 32f)
-            button(BUTTONS[i], 424f, y + 11f, 42f)
-            plate(476f, y, 266f, ROW_HEIGHT)
+            val y = first + i * row
+            if (i >= 2) back(384f, y + half)
+            button(BUTTONS[i], 424f, y + half - 21f, 42f)
+            plate(476f, y, 266f, rowHeight)
             if (move >= 0) write(name(names, move), 490f, y, 240f)
         }
     }
@@ -291,12 +304,23 @@ internal class GodHandGauges : GameGauges() {
         box(x + 3f, y + 3f, w - 6f, h - 6f, PLATE, 5f)
     }
 
-    /** Text in the middle of a row that starts at [y], in the game's letters. */
+    /** Text in the middle of a row that starts at [y], in the game's letters. In a high page a long one has two lines. */
     private fun Pen.write(text: String, x: Float, y: Float, width: Float) {
         val natural = pictures.width(LETTERS, text)
-        val cell = if (natural > 0) min(42f, width * LETTERS.width / natural) else 0f
-        if (cell > 0 && pictures.text(canvas, LETTERS, text, x, y + ROW_HEIGHT / 2 - cell / 2 - 1f, cell, cell, INK)) return
-        label(text, x, y + 42f, 28f, INK, bold = true, width = width)
+        val middle = y + rowHeight / 2
+        if (high && natural * 46f / LETTERS.width > width) {
+            // Where the longer line is the shortest.
+            val cut = text.indices.filter { text[it] == ' ' }.minByOrNull { max(it, text.length - 1 - it) }
+            if (cut != null) {
+                val lines = listOf(text.take(cut), text.drop(cut + 1))
+                val cell = min(45f, width * LETTERS.width / lines.maxOf { pictures.width(LETTERS, it) })
+                lines.forEachIndexed { i, line -> pictures.text(canvas, LETTERS, line, x, middle - 1f + (i - 1) * cell * .92f, cell, cell, INK) }
+                return
+            }
+        }
+        val cell = if (natural > 0) min(pick(42f, 50f), width * LETTERS.width / natural) else 0f
+        if (cell > 0 && pictures.text(canvas, LETTERS, text, x, middle - cell / 2 - 1f, cell, cell, INK)) return
+        label(text, x, middle + 10f, pick(28f, 32f), INK, bold = true, width = width)
     }
 
     private fun Pen.button(name: String, x: Float, y: Float, size: Float) {
@@ -326,10 +350,11 @@ internal class GodHandGauges : GameGauges() {
     }
 
     private fun Pen.wheel(v: GamePanelFrame) {
-        if (!picture("wheeltitle", 752f, 196f, 290f, 78f)) label("ROULETTE", 768f, 254f, 44f, COPPER, bold = true)
-        picture("costs", 1062f, 204f, 200f, 80f)
-        if (!picture("frame", FRAME_LEFT, FRAME_TOP, FRAME_WIDTH, FRAME_HEIGHT)) {
-            for (i in 0 until PLACES) box(slotX(i), slotY(i), SLOT_WIDTH, SLOT_HEIGHT, PLATE, 6f)
+        // What the colours cost is easier to read when it is larger, and the title is so even when it is smaller.
+        if (!picture("wheeltitle", 752f, pick(196f, 180f), pick(290f, 246f), pick(78f, 66f))) label("ROULETTE", 768f, pick(254f, 236f), 44f, COPPER, bold = true)
+        picture("costs", pick(1062f, 1002f), pick(204f, 160f), pick(200f, 262f), pick(80f, 105f))
+        if (!picture("frame", FRAME_LEFT, frameTop, FRAME_WIDTH, 240 * frameScale)) {
+            for (i in 0 until PLACES) box(slotX(i), slotY(i), SLOT_WIDTH, slotHeight, PLATE, 6f)
         }
         val names = pictures.numbers(NAMES) ?: return
         val orbs = v[Field.Orbs]
@@ -343,14 +368,18 @@ internal class GodHandGauges : GameGauges() {
             val chosen = v[Field.Selected] == i
             // What he cannot pay for is grey, and shows how many orbs are missing.
             val short = cost > orbs
-            if (chosen && !picture("choice", x - 2f, y - 2f, SLOT_WIDTH + 4f, SLOT_HEIGHT + 4f))
-                box(x, y, SLOT_WIDTH, SLOT_HEIGHT, 0xff8a5a10.toInt(), 6f)
-            if (short) box(x + 3f, y + 3f, SLOT_WIDTH - 6f, SLOT_HEIGHT - 6f, 0xc00d0a09.toInt(), 6f)
+            if (chosen && !picture("choice", x - 2f, y - 2f, SLOT_WIDTH + 4f, slotHeight + 4f))
+                box(x, y, SLOT_WIDTH, slotHeight, 0xff8a5a10.toInt(), 6f)
+            if (short) box(x + 3f, y + 3f, SLOT_WIDTH - 6f, slotHeight - 6f, 0xc00d0a09.toInt(), 6f)
             val color = if (short) GREY else COSTS[(cost - 1).coerceIn(0, 2)]
-            if (!picture((if (chosen) "lit" else "wheel") + move, x + 2f, y + 9f, LABEL_ROOM, 44f, if (short) GREY else 0)) {
-                label(name(names, MOVES + move), x + 12f, y + 40f, 24f, color, bold = true, width = 156f)
+            // In a high page the orbs are below the name, which has all of the width then.
+            if (!picture((if (chosen) "lit" else "wheel") + move, x + pick(2f, 7f), y + pick(9f, 4f), pick(172f, 218f), pick(44f, 55f), if (short) GREY else 0)) {
+                label(name(names, MOVES + move), x + 12f, y + pick(40f, 44f), pick(24f, 30f), color, bold = true, width = pick(156f, 208f))
             }
-            for (k in 0 until cost) orb(x + SLOT_WIDTH - 17f - (cost - 1 - k) * 17f, y + SLOT_HEIGHT / 2, 8f, k < orbs)
+            for (k in 0 until cost) {
+                if (high) orb(x + SLOT_WIDTH / 2 + (k - (cost - 1) / 2f) * 24f, y + 69f, 10f, k < orbs)
+                else orb(x + SLOT_WIDTH - 17f - (cost - 1 - k) * 17f, y + slotHeight / 2, 8f, k < orbs)
+            }
         }
     }
 
@@ -362,7 +391,7 @@ internal class GodHandGauges : GameGauges() {
     }
 
     private fun slotX(i: Int) = FRAME_LEFT + (if (i < PLACES / 2) 8 else 166) * FRAME_SCALE
-    private fun slotY(i: Int) = FRAME_TOP + (7.5f + i % (PLACES / 2) * 46.5f) * FRAME_SCALE
+    private fun Pen.slotY(i: Int) = frameTop + (7.5f + i % (PLACES / 2) * 46.5f) * frameScale
 
     companion object {
         const val CHAIN = 6
@@ -381,17 +410,16 @@ internal class GodHandGauges : GameGauges() {
         private const val LABEL_HEIGHT = 32
         private const val ARC = 48
 
-        private const val ROW_TOP = 288f
-        private const val ROW = 83f
-        private const val ROW_HEIGHT = 64f
+        private val Pen.rowHeight get() = pick(64f, 92f)
+
+        /** The frame of the wheel, whose picture is 322 by 240 pixels, and how large one of them is across and down. */
         private const val FRAME_LEFT = 762f
-        private const val FRAME_TOP = 288f
+        private val Pen.frameTop get() = pick(288f, 268f)
         private const val FRAME_SCALE = 1.55f
+        private val Pen.frameScale get() = pick(FRAME_SCALE, 2.17f)
         private const val FRAME_WIDTH = 322 * FRAME_SCALE
-        private const val FRAME_HEIGHT = 240 * FRAME_SCALE
         private const val SLOT_WIDTH = 149 * FRAME_SCALE
-        private const val SLOT_HEIGHT = 39 * FRAME_SCALE
-        private const val LABEL_ROOM = 172f
+        private val Pen.slotHeight get() = 39 * frameScale
 
         private val BUTTONS = arrayOf("triangle", "cross", "square", "triangle", "cross")
 

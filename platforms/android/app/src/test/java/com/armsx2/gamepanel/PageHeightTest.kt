@@ -72,6 +72,12 @@ class PageHeightTest {
                 )
             }
         },
+        PanelGame.GodHand to listOf(
+            frame(
+                Field.Health to 2000, Field.Capacity to 2000, Field.Tension to 1000, Field.TensionCap to 1000, Field.TensionNeeded to 500, Field.Level to 4,
+                Field.Progress to 999, Field.Money to 9999999, Field.Orbs to 6, Field.OrbsCap to 6,
+            ),
+        ),
     ).flatMap { (game, frames) -> frames.map { game to it } }
 
     /**
