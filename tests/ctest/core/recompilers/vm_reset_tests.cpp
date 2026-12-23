@@ -220,6 +220,7 @@ namespace
 	enum class Damage
 	{
 		OneBit,     // everything unpacks, to the wrong bytes
+		LastBit,    // the same, with the wrong bit in the last byte
 		SecondHalf, // that half cannot be unpacked
 	};
 
@@ -241,9 +242,12 @@ namespace
 		CHECK_IN_CHILD(name - file->begin() >= static_cast<ptrdiff_t>(header_size));
 		u16 extra_size;
 		std::memcpy(&extra_size, &name[-2], sizeof(extra_size));
-		const auto middle = name + part.size() + extra_size + stat.comp_size / 2;
+		const auto start = name + part.size() + extra_size;
+		const auto middle = start + stat.comp_size / 2;
 		if (damage == Damage::OneBit)
 			*middle ^= 0x10;
+		else if (damage == Damage::LastBit)
+			start[stat.comp_size - 1] ^= 0x10;
 		else
 			std::fill(middle, middle + stat.comp_size / 2, 0xff);
 		CHECK_IN_CHILD(FileSystem::WriteBinaryFile(path.c_str(), file->data(), file->size()));
@@ -454,8 +458,8 @@ TEST_F(VMReset, ABrokenStateResetsTheGameOnceItHasStopped)
 }
 
 // Memory that cannot be unpacked is not memory that ends early: the machine would go on with the memory of the game
-// that ran, or with garbage, under the registers of the state.
-TEST_F(VMReset, AStateWithDamagedMemoryResetsTheGame)
+// that ran, or with garbage, under the registers of the state. The same goes for the sound, the pads and the GS.
+TEST_F(VMReset, AStateWithADamagedPartResetsTheGame)
 {
 	struct Case
 	{
@@ -465,9 +469,14 @@ TEST_F(VMReset, AStateWithDamagedMemoryResetsTheGame)
 	};
 	for (const Case& c : {Case{SavestateCompressionMethod::Uncompressed, "eeMemory.bin", Damage::OneBit},
 			 Case{SavestateCompressionMethod::Uncompressed, "vu1Memory.bin", Damage::OneBit},
+			 Case{SavestateCompressionMethod::Uncompressed, "SPU2.bin", Damage::OneBit},
+			 Case{SavestateCompressionMethod::Uncompressed, "SPU2VoiceBlocks.bin", Damage::OneBit},
+			 Case{SavestateCompressionMethod::Uncompressed, "PAD.bin", Damage::LastBit},
+			 Case{SavestateCompressionMethod::Uncompressed, "GS.bin", Damage::OneBit},
 			 Case{SavestateCompressionMethod::Deflate, "eeMemory.bin", Damage::SecondHalf},
 			 Case{SavestateCompressionMethod::Zstandard, "eeMemory.bin", Damage::SecondHalf}})
 	{
+		SCOPED_TRACE(c.part);
 		EXPECT_EXIT(
 			{
 				PauseSavableGame();
@@ -486,6 +495,60 @@ TEST_F(VMReset, AStateWithDamagedMemoryResetsTheGame)
 			},
 			::testing::ExitedWithCode(0), "");
 	}
+}
+
+// The registers are read before anything is overwritten, so the game goes on when they are damaged.
+TEST_F(VMReset, AStateWithDamagedRegistersLeavesTheGameAlone)
+{
+	struct Case
+	{
+		SavestateCompressionMethod compression;
+		Damage damage;
+	};
+	for (const Case& c : {Case{SavestateCompressionMethod::Uncompressed, Damage::OneBit},
+			 Case{SavestateCompressionMethod::Deflate, Damage::SecondHalf}})
+	{
+		EXPECT_EXIT(
+			{
+				constexpr u32 running_pc = kGamePc + 0x100;
+				PauseSavableGame();
+				EmuConfig.Savestate.CompressionType = c.compression;
+				const std::string path = SlotPath(1);
+				CHECK_IN_CHILD(SaveTo(path).empty());
+				DamagePart(path, "PCSX2 Internal Structures.dat", c.damage);
+
+				cpuRegs.pc = running_pc;
+				eeMem->Main[0] ^= 0xff;
+				const u8 running_byte = eeMem->Main[0];
+				Error error;
+				CHECK_IN_CHILD(!VMManager::LoadState(path.c_str(), &error));
+				CHECK_IN_CHILD(error.GetDescription().find("internal structures") != std::string::npos);
+				CHECK_IN_CHILD(cpuRegs.pc == running_pc);
+				CHECK_IN_CHILD(eeMem->Main[0] == running_byte);
+				CHECK_IN_CHILD(VMManager::GetState() == VMState::Paused);
+				CHECK_IN_CHILD(SaveTo(path).empty());
+				PassAndDeleteStates();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// The game can go on without the USB devices of a state: they are reset, as they are for a state that has none.
+TEST_F(VMReset, AStateWithDamagedUsbDevicesLoads)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			EmuConfig.Savestate.CompressionType = SavestateCompressionMethod::Uncompressed;
+			const std::string path = SlotPath(1);
+			CHECK_IN_CHILD(SaveTo(path).empty());
+			DamagePart(path, "USB.bin", Damage::OneBit);
+			cpuRegs.pc = kGamePc + 0x100;
+			CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
+			CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
 }
 
 // Until the reset the machine is part one game and part another. Nothing may be saved from it, whoever asks: the

@@ -385,6 +385,23 @@ static constexpr SysState_Component SPU2_{ "SPU2", SPU2freeze };
 static constexpr SysState_Component SPU2VoiceBlocks_{ "SPU2 voice blocks", SPU2freezeVoiceBlocks };
 static constexpr SysState_Component GS{ "GS", SysState_MTGSFreeze };
 
+// Whether what was read of an entry is what was saved. A read that meets damage part way returns the bytes before it, like
+// one that meets the end, and the checksum is only compared once the end is reached. The read after it fails for both.
+static bool EntryIsIntact(zip_file_t* zf)
+{
+	u8 next;
+	return zip_fread(zf, &next, sizeof(next)) >= 0;
+}
+
+// Reads an entry of any size. Returns nothing if it is damaged.
+static std::optional<std::vector<u8>> ReadWholeEntry(zip_file_t* zf)
+{
+	std::optional<std::vector<u8>> data(ReadBinaryFileInZip(zf));
+	if (data.has_value() && !EntryIsIntact(zf))
+		data.reset();
+	return data;
+}
+
 // `entry_size`, when non-zero, sizes the read from the state file's entry
 // rather than from the component. That is what a legacy block needs: it is
 // whatever size its era wrote, and the component's own version check is what
@@ -414,7 +431,7 @@ static bool SysState_ComponentFreezeIn(zip_file_t* zf, SysState_Component comp, 
 		data = std::make_unique<u8[]>(fP.size);
 		fP.data = data.get();
 
-		if (zip_fread(zf, data.get(), fP.size) != static_cast<zip_int64_t>(fP.size))
+		if (zip_fread(zf, data.get(), fP.size) != static_cast<zip_int64_t>(fP.size) || !EntryIsIntact(zf))
 		{
 			Console.Error(fmt::format("* {}: Failed to decompress save data", comp.name));
 			return false;
@@ -464,7 +481,7 @@ static bool SysState_ComponentFreezeInNew(zip_file_t* zf, const char* name, bool
 	std::vector<u8> data;
 	if (zf)
 	{
-		std::optional<std::vector<u8>> optdata(ReadBinaryFileInZip(zf));
+		std::optional<std::vector<u8>> optdata(ReadWholeEntry(zf));
 		if (optdata.has_value())
 			data = std::move(optdata.value());
 	}
@@ -546,11 +563,7 @@ protected:
 static bool ReadMemoryEntry(zip_file_t* zf, const char* filename, u8* data, u32 size)
 {
 	const s64 bytes_read = zip_fread(zf, data, size);
-
-	// A read that meets damage part way returns the bytes before it, like one that meets the end, and the checksum is
-	// only compared once the end is reached. The read after it fails for both.
-	u8 next;
-	if (bytes_read < 0 || zip_fread(zf, &next, sizeof(next)) < 0)
+	if (bytes_read < 0 || !EntryIsIntact(zf))
 	{
 		Console.Error("* %s: Failed to decompress save data", filename);
 		return false;
@@ -768,7 +781,7 @@ public:
 	// size that the mapper checks for itself.
 	bool FreezeInLegacy(zip_file_t* zf, u32 /*size*/) const override
 	{
-		const std::optional<std::vector<u8>> data(ReadBinaryFileInZip(zf));
+		const std::optional<std::vector<u8>> data(ReadWholeEntry(zf));
 		if (!data.has_value())
 			return false;
 
@@ -843,7 +856,7 @@ class SaveStateEntry_Achievements final : public BaseSavestateEntry
 
 		std::optional<std::vector<u8>> data;
 		if (zf)
-			data = ReadBinaryFileInZip(zf);
+			data = ReadWholeEntry(zf);
 
 		if (data.has_value())
 			Achievements::LoadState(data.value());
@@ -1398,21 +1411,23 @@ static zip_int64_t CheckFileExistsInState(zip_t* zf, const char* name, bool requ
 	return index;
 }
 
-static bool LoadInternalStructuresState(zip_t* zf, s64 index, u32 savever, Error* error)
+static bool ReadInternalStructures(zip_t* zf, s64 index, std::vector<u8>* buffer)
 {
 	zip_stat_t zst;
 	if (zip_stat_index(zf, index, 0, &zst) != 0 || zst.size > std::numeric_limits<int>::max())
 		return false;
 
-	// Load all the internal data
 	auto zff = zip_fopen_index_managed(zf, index, 0);
 	if (!zff)
 		return false;
 
-	std::vector<u8> buffer(zst.size);
-	if (zip_fread(zff.get(), buffer.data(), buffer.size()) != static_cast<zip_int64_t>(buffer.size()))
-		return false;
+	buffer->resize(zst.size);
+	return zip_fread(zff.get(), buffer->data(), buffer->size()) == static_cast<zip_int64_t>(buffer->size()) &&
+		   EntryIsIntact(zff.get());
+}
 
+static bool LoadInternalStructuresState(const std::vector<u8>& buffer, u32 savever, Error* error)
+{
 	memLoadingState state(buffer);
 	state.SetVersion(savever);
 
@@ -1665,6 +1680,14 @@ static bool SaveState_UnzipFromZip(zip_t* zf, const std::string& filename, Error
 		}
 	}
 
+	// Read before anything is overwritten too, so damaged registers leave the running game alone.
+	std::vector<u8> internals;
+	if (!ReadInternalStructures(zf, internal_index, &internals))
+	{
+		Error::SetString(error, "Save state corruption in internal structures.");
+		return false;
+	}
+
 	// Held from before the state starts overwriting anything until after PostLoadPrep has moved the
 	// IOP thread's clocks to the loaded ones.
 	IopThread::VmHold iop_hold;
@@ -1672,7 +1695,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf, const std::string& filename, Error
 	PreLoadPrep();
 
 	s_partly_loaded = true;
-	if (!LoadInternalStructuresState(zf, internal_index, savever, error))
+	if (!LoadInternalStructuresState(internals, savever, error))
 	{
 		// The error is optional (VMManager::LoadStateFromSlot's defaults to none).
 		if (!error || !error->IsValid())
