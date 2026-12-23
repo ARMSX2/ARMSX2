@@ -105,6 +105,7 @@ static void PostLoadPrep()
 SaveStateBase::SaveStateBase(VmStateBuffer& memblock)
 	: m_memory(memblock)
 	, m_version(g_SaveVersion)
+	, m_vu1_thread(THREAD_VU1)
 {
 }
 

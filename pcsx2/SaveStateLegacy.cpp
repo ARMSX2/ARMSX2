@@ -934,10 +934,9 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 	// freeze is unchanged since 0312e902 and handles the serialized host
 	// buffer pointer itself.
 	{
-		bool mtvuMode = false;
 		if (!FreezeTag("Gif Unit"))
 			return false;
-		Freeze(mtvuMode);
+		Freeze(m_vu1_thread);
 		Freeze(gifUnit.stat);
 		Freeze(gifUnit.gsSIGNAL);
 		u8 finishFired = 0; // layout per 0312e902:pcsx2/Gif_Unit.h GS_FINISH {bool}
@@ -947,7 +946,7 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 		Freeze(gifUnit.lastTranType);
 		if (!gifPathFreeze(GIF_PATH_1) || !gifPathFreeze(GIF_PATH_2) || !gifPathFreeze(GIF_PATH_3))
 			return false;
-		if (mtvuMode != THREAD_VU1)
+		if (m_vu1_thread != THREAD_VU1)
 			DevCon.Warning("gifUnit: MTVU Mode has switched between save/load state");
 	}
 

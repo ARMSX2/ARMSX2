@@ -83,7 +83,14 @@ bool SaveStateBase::mtvuFreeze()
 	Freeze(gsInterrupts);
 	if (!IsSaving())
 	{
-		if (gsInterrupts & VU_Thread::InterruptFlagVUEBit)
+		// A save waits for the VU1 thread, so VU1 is in no program in a state saved with the thread on: the program has
+		// ended, or stands at a T stop that gsInterrupts holds. VU1 is busy for the EE until the event VU_MTVU_BUSY.
+		// States of format 0x9A2C have no such event, and have VU1 busy in games that turn the T stop on.
+		if (m_vu1_thread && !(cpuRegs.interrupt & (1 << VU_MTVU_BUSY)))
+			VU0.VI[REG_VPU_STAT].UL &= ~0x0100;
+
+		// Saved with the thread off, the state may be from inside a program, and an end in gsInterrupts is an older one's.
+		if (m_vu1_thread && (gsInterrupts & VU_Thread::InterruptFlagVUEBit))
 			vu1Thread.m_ends_seen = vu1Thread.m_ato_ends.load() - 1;
 		vu1Thread.mtvuInterrupts.store(gsInterrupts & ~VU_Thread::InterruptFlagVUEBit);
 	}

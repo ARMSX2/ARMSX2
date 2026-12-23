@@ -88,6 +88,7 @@ protected:
 	VmStateBuffer& m_memory;
 
 	u32 m_version = 0;		// version of the savestate being loaded.
+	bool m_vu1_thread;		// the VU1 thread was on when the state was saved. A load reads it in the "Gif Unit" block.
 
 	int m_idx = 0;			// current read/write index of the allocation
 

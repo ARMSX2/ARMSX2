@@ -125,7 +125,7 @@ void vu1StateLoaded()
 	if (!THREAD_VU1)
 		vu1EndThreadProgram();
 	else if ((VU0.VI[REG_VPU_STAT].UL & 0x0100) && !(cpuRegs.interrupt & (1 << VU_MTVU_BUSY)))
-		vu1ExecMicro(-1); // saved without the thread, inside a program: the thread goes on with it
+		vu1ExecMicro(-1); // saved without the thread (see mtvuFreeze), inside a program: the thread goes on with it
 }
 
 void MTVUInterrupt()

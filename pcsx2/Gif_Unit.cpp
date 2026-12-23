@@ -276,13 +276,12 @@ bool SaveStateBase::gifPathFreeze(u32 path)
 
 bool SaveStateBase::gifFreeze()
 {
-	bool mtvuMode = THREAD_VU1;
 	pxAssert(vu1Thread.IsDone());
 	MTGS::WaitGS();
 	if (!FreezeTag("Gif Unit"))
 		return false;
 
-	Freeze(mtvuMode);
+	Freeze(m_vu1_thread);
 	Freeze(gifUnit.stat);
 	Freeze(gifUnit.gsSIGNAL);
 	Freeze(gifUnit.gsFINISH);
@@ -291,10 +290,10 @@ bool SaveStateBase::gifFreeze()
 		return false;
 	if (!IsSaving())
 	{
-		if (mtvuMode != THREAD_VU1)
+		if (m_vu1_thread != THREAD_VU1)
 		{
 			DevCon.Warning("gifUnit: MTVU Mode has switched between save/load state");
-			// ToDo: gifUnit.SwitchMTVU(mtvuMode);
+			// ToDo: gifUnit.SwitchMTVU(m_vu1_thread);
 		}
 	}
 

@@ -1079,6 +1079,7 @@ TEST_F(VMSettings, SwitchingTheVu1ThreadOffEndsTheBusyTime)
 					StartTheFourthRun();
 					Settings().SetBoolValue("EmuCore/CPU/Recompiler", "EnableVU1", !to_interpreter);
 					SetVu1Thread(false);
+					CHECK_IN_CHILD(vu1Thread.m_ends_seen == vu1Thread.m_ato_ends.load()); // none left for a later program
 					if (to_interpreter)
 						CpuVU1 = &CpuIntVU1; // as VMManager::Execute() does next
 					RunEe(50);
@@ -1149,6 +1150,8 @@ TEST_F(VMSettings, AStateSavedInAVu1ProgramLoadsWithTheVu1ThreadOnOrOff)
 						SetVu1Thread(loaded_with_thread);
 						CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
 						CHECK_IN_CHILD(vif1Regs.mark == 1);
+						CHECK_IN_CHILD(Vu1Busy() == (loaded_with_thread || !saved_with_thread));
+						CHECK_IN_CHILD(loaded_with_thread || vu1Thread.m_ends_seen == vu1Thread.m_ato_ends.load());
 						CHECK_IN_CHILD(RunEe(20000, []() { return vif1Regs.mark == 2 && !Vu1Busy(); }));
 						CHECK_IN_CHILD(Vi(2) == 4);
 						CHECK_IN_CHILD(Vi(3) == 0);
@@ -1157,6 +1160,110 @@ TEST_F(VMSettings, AStateSavedInAVu1ProgramLoadsWithTheVu1ThreadOnOrOff)
 						RunEe(20000);
 						CHECK_IN_CHILD(Vi(3) == 0);
 						CHECK_IN_CHILD(Vi(7) == 1);
+						PassAndDeleteData();
+					},
+					::testing::ExitedWithCode(0), "");
+			}
+		}
+	}
+}
+
+// A state can have VU1 busy after a program on the VU1 thread and no event that ends it: AetherSX2's older ones do, in
+// games that let VU1 stop on the T bit. The program is over all the same. VU1 runs nothing, and VIF1 goes on.
+TEST_F(VMSettings, AStateWithVu1BusyBehindTheThreadsProgramRunsNothing)
+{
+	for (const Vu1 compiler : kEveryVu1)
+	{
+		for (const bool loaded_with_thread : {false, true})
+		{
+			for (const bool instant : {false, true})
+			{
+				EXPECT_EXIT(
+					{
+						PauseGameWithVu1(compiler, true);
+						StartTheFourthRun();
+						StoreToVif1(VifMark(1), VifMscal(kNext), VifMark(2), 0);
+						CHECK_IN_CHILD(vif1Regs.mark == 1);
+						cpuClearInt(VU_MTVU_BUSY);
+						CHECK_IN_CHILD(vu1Thread.m_ends_seen != vu1Thread.m_ato_ends.load());
+						const std::string path = EmuFolders::DataRoot + "/state.p2s";
+						CHECK_IN_CHILD(SaveTo(path).empty());
+
+						Settings().SetBoolValue("EmuCore/Speedhacks", "vu1Instant", instant);
+						SetVu1Thread(loaded_with_thread);
+						CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
+						CHECK_IN_CHILD(vif1Regs.mark == 1);
+						CHECK_IN_CHILD(RunEe(20000, []() { return vif1Regs.mark == 2 && !Vu1Busy(); }));
+						RunEe(20000);
+						CHECK_IN_CHILD(Vi(2) == 4);
+						CHECK_IN_CHILD(Vi(3) == 0);
+						CHECK_IN_CHILD(Vi(7) == 1);
+						PassAndDeleteData();
+					},
+					::testing::ExitedWithCode(0), "");
+			}
+		}
+	}
+}
+
+// The same, with the program stopped on the T bit and the EE not told yet. VU1 stays where it stopped, the EE gets its
+// interrupt and VIF1 waits for the EE.
+TEST_F(VMSettings, AStateWithVu1BusyAtATStopOfTheThreadLeavesVu1Stopped)
+{
+	for (const bool instant : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithVu1(Vu1::MicroVu, true);
+				StartTheFourthRun();
+				StoreToVif1(VifMark(1), VifMscal(kNext), VifMark(2), 0);
+				cpuClearInt(VU_MTVU_BUSY);
+				vu1Thread.m_ends_seen = vu1Thread.m_ato_ends.load();
+				vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUTBit);
+				const std::string path = EmuFolders::DataRoot + "/state.p2s";
+				CHECK_IN_CHILD(SaveTo(path).empty());
+
+				Settings().SetBoolValue("EmuCore/Speedhacks", "vu1Instant", instant);
+				SetVu1Thread(true);
+				CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
+				psHu32(INTC_STAT) = 0;
+				RunEe(20000);
+				CHECK_IN_CHILD(Vi(3) == 0);
+				CHECK_IN_CHILD((VU0.VI[REG_VPU_STAT].UL & 0xFF00) == 0x400);
+				CHECK_IN_CHILD((psHu32(INTC_STAT) & (1u << INTC_VU1)) != 0);
+				CHECK_IN_CHILD(vif1Regs.mark == 1);
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// A state saved without the thread can hold the end of a program that the thread ran earlier. The program that VU1 is
+// in now is not over: it is run to its end.
+TEST_F(VMSettings, AStateSavedWithoutTheVu1ThreadIgnoresAnEndOfTheThread)
+{
+	for (const Vu1 compiler : kEveryVu1)
+	{
+		for (const bool loaded_with_thread : {false, true})
+		{
+			for (const bool instant : {false, true})
+			{
+				EXPECT_EXIT(
+					{
+						PauseGameWithVu1(compiler, false);
+						StartTheFourthRun();
+						vu1Thread.CountVU1End();
+						const std::string path = EmuFolders::DataRoot + "/state.p2s";
+						CHECK_IN_CHILD(SaveTo(path).empty());
+
+						CHECK_IN_CHILD(RunVu1ToItsEnd());
+						Settings().SetBoolValue("EmuCore/Speedhacks", "vu1Instant", instant);
+						SetVu1Thread(loaded_with_thread);
+						CHECK_IN_CHILD(VMManager::LoadState(path.c_str()));
+						CHECK_IN_CHILD(RunVu1ToItsEnd());
+						CHECK_IN_CHILD(Vi(2) == 4);
+						CHECK_IN_CHILD(Vi(3) == 0);
+						CHECK_IN_CHILD(Vi(6) == kTop);
 						PassAndDeleteData();
 					},
 					::testing::ExitedWithCode(0), "");
