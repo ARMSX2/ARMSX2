@@ -1,6 +1,7 @@
 # The RetroAchievements client (3rdparty/rcheevos) against a fake server that answers when the test says so.
 add_pcsx2_test(achievements_tests
 	late_unlock_answer_tests.cpp
+	late_leaderboard_answer_tests.cpp
 	leaderboard_entries_tests.cpp
 )
 

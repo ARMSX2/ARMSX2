@@ -5584,7 +5584,9 @@ static void rc_client_fetch_leaderboard_entries_callback(const rc_api_server_res
       char* user = (char*)((uint8_t*)list + list_size);
       const rc_api_lboard_info_entry_t* lbentry = lbinfo_response.entries;
       const rc_api_lboard_info_entry_t* stop = lbentry + lbinfo_response.num_entries;
-      const size_t logged_in_user_len = strlen(client->user.display_name) + 1;
+      /* the user may have logged out while waiting for the response */
+      const char* logged_in_user = client->user.display_name ? client->user.display_name : "";
+      const size_t logged_in_user_len = strlen(logged_in_user) + 1;
       info->destroy_func = NULL;
       list->user_index = -1;
 
@@ -5594,7 +5596,7 @@ static void rc_client_fetch_leaderboard_entries_callback(const rc_api_server_res
         memcpy(user, lbentry->username, len);
         user += len;
 
-        if (len == logged_in_user_len && memcmp(entry->user, client->user.display_name, len) == 0)
+        if (len == logged_in_user_len && memcmp(entry->user, logged_in_user, len) == 0)
           list->user_index = (int)(entry - list->entries);
 
         entry->index = lbentry->index;
