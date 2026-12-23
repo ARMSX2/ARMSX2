@@ -199,34 +199,6 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         state.value = state.value.copy(systemLocation = StorageLocation.Custom, selectedDir = path, error = null)
     }
 
-    fun importBios(uri: Uri) {
-        state.value = state.value.copy(busy = true, error = null)
-        val context = getApplication<Application>()
-        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        val imported = importBiosFile(context, uri)
-        state.value = if (imported != null) {
-            val (target, info) = imported
-            selectBios(context, target)
-            state.value.copy(
-                biosName = target.name,
-                biosInfo = info,
-                biosCount = 1,
-                biosOptions = listOf(BiosCandidate(target.name, target.absolutePath, info)),
-                selectedBiosPath = target.absolutePath,
-                busy = false,
-            )
-        } else {
-            state.value.copy(
-                busy = false,
-                error = if (isPs1Bios(context, uri)) {
-                    "This is a PlayStation 1 BIOS. $PS1_BIOS_ADVICE"
-                } else {
-                    "The selected file is not a valid PlayStation 2 BIOS."
-                },
-            )
-        }
-    }
-
     // Item 7: point at a folder and import every valid BIOS inside it (refresh
     // parity), instead of one file at a time. Runs off the main thread — copying
     // dozens of BIOS files would otherwise freeze setup for ~10s / risk an ANR.
