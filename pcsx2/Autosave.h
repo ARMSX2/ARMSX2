@@ -190,4 +190,8 @@ namespace Autosave
 
 	/// The autosaves of the running game. Empty when there is no VM or the game has no name.
 	std::vector<Entry> ListForRunningGame();
+
+	/// Puts back what List() puts back, for every game with autosaves in `folder`: for a host that
+	/// reads the folder itself.
+	void RecoverFolder(const std::string& folder);
 } // namespace Autosave

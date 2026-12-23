@@ -1348,6 +1348,8 @@ public class NativeApp {
 	public static native String getAutosavePathAt(int n);
 	public static native byte[] getAutosaveImageAt(int n);
 	public static native boolean loadAutosaveStateAt(int n);
+	/** Puts back the autosaves that a run which was cut short left under another name, for every game in `folder`. */
+	public static native void recoverAutosaves(String folder);
 	// Frames the GS has presented since it opened (host-side, not saved in the state). The
 	// auto-load-on-boot path waits until this is advancing before restoring, so the load happens
 	// once the renderer is actually presenting — otherwise the restored frame never reaches the

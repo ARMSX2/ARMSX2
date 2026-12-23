@@ -5251,6 +5251,21 @@ static std::string NewestAutosaveFileName()
         VMManager::SAVESTATE_SLOT_AUTOSAVE);
 }
 
+// Whether the running game has a newest autosave. One that a run which was cut short left under another
+// name is put back by the listing.
+static bool HasNewestAutosave()
+{
+    const std::vector<Autosave::Entry> autosaves = Autosave::ListForRunningGame();
+    return !autosaves.empty() && autosaves.front().index == 1;
+}
+
+// Puts such autosaves back for every game in [p_folder]. The Save Manager reads the folder itself.
+extern "C"
+JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_recoverAutosaves(JNIEnv *env, jclass clazz, jstring p_folder) {
+    Autosave::RecoverFolder(GetJavaString(env, p_folder));
+}
+
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz, jint p_keep) {
@@ -5292,11 +5307,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loadAutosaveState(JNIEnv *env, jclass clazz
     SetStateLoadError({});
     if (!VMManager::HasValidVM())
         return false;
-    const u32 _crc = VMManager::GetDiscCRC();
-    if (!SaveStatesHaveName())
-        return false;
-    if (!VMManager::HasSaveStateInSlot(VMManager::GetDiscSerial().c_str(), _crc,
-                                       VMManager::SAVESTATE_SLOT_AUTOSAVE))
+    if (!SaveStatesHaveName() || !HasNewestAutosave())
         return false;
     const ScopedVMPause pause_guard;
     if (!pause_guard.parked()) {
@@ -5340,13 +5351,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getPresentedFrameCount(JNIEnv *env, jclass 
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_hasAutosaveState(JNIEnv *env, jclass clazz) {
-    if (!VMManager::HasValidVM())
-        return false;
-    const u32 _crc = VMManager::GetDiscCRC();
-    if (!SaveStatesHaveName())
-        return false;
-    return VMManager::HasSaveStateInSlot(VMManager::GetDiscSerial().c_str(), _crc,
-                                         VMManager::SAVESTATE_SLOT_AUTOSAVE);
+    return VMManager::HasValidVM() && SaveStatesHaveName() && HasNewestAutosave();
 }
 
 extern "C"

@@ -437,4 +437,12 @@ namespace Autosave
 			return {};
 		return List(VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC());
 	}
+
+	void RecoverFolder(const std::string& folder)
+	{
+		FileSystem::FindResultsArray files;
+		FileSystem::FindFiles(folder.c_str(), "*.autosave*.p2s.*", FILESYSTEM_FIND_FILES, &files);
+		for (const FILESYSTEM_FIND_DATA& file : files)
+			List(file.FileName.substr(0, file.FileName.rfind(".autosave")) + ".autosave.p2s");
+	}
 } // namespace Autosave

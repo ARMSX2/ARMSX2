@@ -3,6 +3,7 @@ package com.armsx2.ui.saves
 import android.content.Context
 import com.armsx2.runtime.MainActivityRuntime
 import java.io.File
+import kr.co.iefriends.pcsx2.NativeApp
 
 enum class SaveKind { Slot, Autosave }
 
@@ -110,7 +111,8 @@ object SaveCatalog {
             .distinctBy { it.absoluteFile.normalize().path }
     }
 
-    fun scan(context: Context): List<SaveEntry> = scan(roots(context))
+    fun scan(context: Context): List<SaveEntry> =
+        scan(roots(context).onEach { root -> runCatching { NativeApp.recoverAutosaves(root.path) } })
 
     /** Every save state under [roots]. The same save found in two roots is listed once, the newer
      *  file winning, since that is the one the emulator wrote last. Backups are never merged. */

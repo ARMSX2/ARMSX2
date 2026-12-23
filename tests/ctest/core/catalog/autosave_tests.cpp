@@ -778,6 +778,23 @@ TEST(AutosaveList, LeavesTheFilesOfARotationThatIsRunningAlone)
 	ASSERT_EQ(Autosave::List(f.newest).size(), 1u);
 }
 
+TEST(AutosaveList, AFolderIsRecoveredForEveryGameInIt)
+{
+	ScopedTempDir dir;
+	const std::string one = dir.File("SLUS-12345 (ABCD1234).autosave.p2s");
+	const std::string other = dir.File("SLES-54321 (1234ABCD).autosave.p2s");
+	const std::string slot = dir.File("SLUS-12345 (ABCD1234).01.p2s.backup");
+	Write(one + ".drop", "one");
+	Write(Autosave::FileNameAt(other, 3) + ".drop", "other");
+	Write(slot, "a numbered slot's");
+
+	Autosave::RecoverFolder(dir.Dir());
+	EXPECT_EQ(Read(one), "one");
+	EXPECT_EQ(Read(Autosave::FileNameAt(other, 3)), "other");
+	EXPECT_EQ(Read(slot), "a numbered slot's");
+	EXPECT_EQ(Snapshot(dir.Dir()).size(), 3u);
+}
+
 TEST(AutosaveList, IsEmptyWithoutFilesOrAName)
 {
 	Fixture f;
