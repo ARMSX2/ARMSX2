@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 
 /** Android's short messages: at the bottom of the UI while it is on screen, else on the core's own display. */
 object Toasts {
-    private val text = mutableStateOf<String?>(null)
+    internal val text = mutableStateOf<String?>(null)
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val clear = Runnable { text.value = null }
 
