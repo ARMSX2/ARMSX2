@@ -28,35 +28,40 @@ internal class AutoClockLevel(
 
     /** The game the level is for, once its serial is known. */
     private var game: String? = null
-    private var running = false
+    private var inGame = false
 
-    /** The game is now in [state]. True when Auto starts over, for the caller to forget what it knows of the heat. */
+    /** The game is now in [state]. True when a new one starts, and Auto with it: a pause is still the same game. */
     fun onState(state: EmuState, onTv: Boolean): Boolean {
-        if (running == (state == EmuState.RUNNING)) return false
-        running = !running
-        game = serial()
-        level = if (onTv) 0 else game?.let { remembered(GAME + it, MAX) }?.takeIf { it >= 0 } ?: start
-        tvLearned = game?.let { remembered(TV_GAME + it, MAX_TV) } ?: -1
+        val before = inGame
+        inGame = state == EmuState.RUNNING || (inGame && state == EmuState.PAUSED)
+        if (!inGame || before) return false
+        game = null
+        level = if (onTv) 0 else start
+        tvLearned = -1
         return true
     }
 
     /**
-     * Asks for the game's serial until it comes: Auto starts with the game's window, before the game has loaded far
-     * enough to have one. True when that brought back a level for this screen, which is now [level].
+     * Asks which game runs, and takes up what is remembered for it. Asked again and again: Auto starts with the game's
+     * window, before the game has loaded far enough to have a serial, and another game can follow with no stop seen
+     * between. True when [level] is now the one remembered for the handheld's screen.
      */
     fun learn(onTv: Boolean): Boolean {
-        if (game != null) return false
         val key = serial() ?: return false
+        if (key == game) return false
         game = key
         tvLearned = remembered(TV_GAME + key, MAX_TV)
-        android.util.Log.w("ARMSX2", "Clocks: auto for $key${if (tvLearned >= 0) ", its TV level $tvLearned" else ""}")
-        return false
+        val learned = if (onTv) -1 else remembered(GAME + key, MAX)
+        if (learned >= 0) level = learned
+        android.util.Log.w("ARMSX2", "Clocks: auto for $key" + (if (tvLearned >= 0) ", its TV level $tvLearned" else "") +
+            (if (learned >= 0) ", its level $learned" else ""))
+        return learned >= 0
     }
 
     /** Auto moves to [next] on the handheld's screen, with the game [late] or on time at the level it leaves. */
     fun step(next: Int, late: Boolean) {
-        // The level that held full speed is the one remembered: after a step back up, this one.
-        if (late) game?.let { remember(GAME + it, next) }
+        // The level a late game was given back is the one remembered. A late game can also be stepped down, for heat.
+        if (late && next < level) game?.let { remember(GAME + it, next) }
         level = next
     }
 
