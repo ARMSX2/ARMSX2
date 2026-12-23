@@ -142,11 +142,15 @@ namespace GamePanels
 				if (t.layout != Layout::Linear)
 					p = Position(x, y, width, t.layout == Layout::High ? 32 : t.depth);
 				if (!sent.empty())
+				{
+					if (static_cast<size_t>(p / group) >= sent.size())
+						return false;
 					p = sent[p / group] * group + p % group;
-				const int index = t.layout == Layout::High ? pixels[p * 4 + 3] :
-								  t.depth == 4             ? (pixels[p / 2] >> (4 * (p & 1))) & 15 :
-															 pixels[p];
-				image[y * t.width + x] = table[index];
+				}
+				const size_t byte = t.layout == Layout::High ? p * 4 + 3 : p * t.depth / 8;
+				if (byte >= pixels.size())
+					return false;
+				image[y * t.width + x] = table[t.depth == 4 ? pixels[byte] >> (4 * (p & 1)) & 15 : pixels[byte]];
 			}
 		}
 		return publish(t.name, t.width, t.height, tile, image);

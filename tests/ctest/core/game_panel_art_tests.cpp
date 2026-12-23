@@ -102,6 +102,28 @@ TEST(GamePanelArt, DecodesFourBitsSentAsA32BitPicture)
 	EXPECT_TRUE(out.pictures.empty());
 }
 
+TEST(GamePanelArt, ASizeThatDoesNotFitItsTransferIsRefused)
+{
+	// The size can come out of a damaged file. Some of a picture's pixels are then in none of the pixels that were sent.
+	const auto decode = [](int width, int height, int depth, Layout layout) {
+		const Snapshot shot(Texture{"odd", width, height, depth, layout, 0, 0}, TEXTURE_PART);
+		return Decode(shot.texture, shot.pixels, shot.palette, Collector().Sink());
+	};
+	for (const auto& [width, height] : {std::pair(17, 4), {193, 64}, {252, 65}, {1, 1}, {130, 70}})
+		EXPECT_FALSE(decode(width, height, 8, Layout::Upload)) << width << "x" << height;
+	for (const Layout layout : {Layout::Linear, Layout::Upload, Layout::Pages, Layout::Local, Layout::High, Layout::Upload32})
+	{
+		for (const int depth : {4, 8})
+		{
+			for (int width = 1; width <= 270; width += width < 20 ? 1 : 25)
+			{
+				for (int height = 1; height <= 140; height += height < 20 ? 1 : 25)
+					decode(width, height, depth, layout); // whatever it says, it stays in its memory
+			}
+		}
+	}
+}
+
 TEST(GamePanelArt, DecodesWhatTheGameSendsAsAColumnOfPages)
 {
 	const auto mem = std::make_unique<GSLocalMemory>();
