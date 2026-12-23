@@ -19,6 +19,7 @@
 #include "ImGui/FullscreenUI.h"
 #include "ImGui/FullscreenUI_Internal.h"
 #include "ImGui/ImGuiFullscreen.h"
+#include "ImGui/ImGuiManager.h"
 #include "Patch.h"
 #include "StubHostTasks.h"
 #include "VMManager.h"
@@ -313,12 +314,16 @@ namespace
 			Clear(Secrets());
 			StubHost::BaseSettings().SetStringValue("Achievements", "Host", m_server.Url().c_str());
 			VMManager::Internal::SetStateForTests(VMState::Paused);
+			s_messages.clear();
+			ImGuiManager::SetOSDMessageHook([](std::string_view, std::string_view text, float) { s_messages.append(text).append("\n"); });
+			StubHost::TakeLoginRequests();
 		}
 
 		void TearDown() override
 		{
 			m_server.LetEverythingGo(); // a shutdown waits for the answers
 			Achievements::Shutdown(false);
+			ImGuiManager::SetOSDMessageHook(nullptr);
 			VMManager::Internal::SetStateForTests(VMState::Shutdown);
 			StubHost::TakeCpuThreadTasks();
 			Clear(StubHost::BaseSettings());
@@ -390,10 +395,14 @@ namespace
 			return name ? name : "";
 		}
 
+		// What the player was told on the screen. The thread that polls says it.
+		static const std::string& Messages() { return s_messages; }
+
 		Server m_server;
 		std::string m_dir;
 
 	private:
+		static inline std::string s_messages;
 		std::string m_old_cache;
 		Pcsx2Config::AchievementsOptions m_old_config;
 	};
@@ -453,6 +462,55 @@ TEST_F(AchievementsClient, ALogoutEndsALoginThatWaits)
 	PollFor(300ms);
 	EXPECT_EQ(LoggedInAs(), "");
 	EXPECT_EQ(m_server.Count("token"), 1);
+}
+
+// The server has yet to answer the login with the saved token. Its answer comes after the logout.
+TEST_F(AchievementsClient, ALogoutBeforeTheAnswerIsNotAFailedLogin)
+{
+	SaveLogin(Server::TOKEN);
+	m_server.Hold("token");
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("token") == 1; }));
+
+	Achievements::Logout();
+	m_server.LetGo("token");
+	PollFor(300ms);
+	EXPECT_EQ(LoggedInAs(), "");
+	EXPECT_EQ(Messages(), "");
+	EXPECT_EQ(StubHost::TakeLoginRequests(), 0) << "the player was told that the saved login is no longer valid";
+}
+
+TEST_F(AchievementsClient, APlayerCanLogInAgainBeforeTheAnswerToTheLoginBeforeTheLogout)
+{
+	SaveLogin("OldToken");
+	m_server.Hold("token");
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("token") == 1; }));
+
+	Achievements::Logout();
+	EXPECT_EQ(LogIn().get(), "logged in");
+	m_server.LetGo("token");
+	EXPECT_TRUE(PollUntil([] { return LoggedInAs() == "User"; }));
+	EXPECT_EQ(Messages(), "");
+	EXPECT_EQ(StubHost::TakeLoginRequests(), 0);
+}
+
+TEST_F(AchievementsClient, ASavedLoginThatHasExpiredAsksForANewOne)
+{
+	SaveLogin("OldToken");
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	int requests = 0;
+	EXPECT_TRUE(PollUntil([&requests] { return (requests += StubHost::TakeLoginRequests()) != 0; }));
+	EXPECT_EQ(requests, 1);
+	EXPECT_EQ(Messages(), "Achievements error: Login failed: The access token has expired.\n");
+}
+
+TEST_F(AchievementsClient, AGameThatDoesNotLoadIsReported)
+{
+	SaveLogin(Server::TOKEN);
+	m_server.Fail("achievementsets");
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	EXPECT_TRUE(PollUntil([] { return Messages().starts_with("Achievements error: Loading game failed: "); })) << Messages();
 }
 
 // A frontend that does not poll while no game runs calls this after a login.

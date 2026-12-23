@@ -1653,7 +1653,9 @@ void Achievements::ClientLoadGameCallback(int result, const char* error_message,
 	}
 	else if (result != RC_OK)
 	{
-		ReportFmtError("Loading game failed: {}", error_message);
+		// A logout ends the load that waits for the login, which is no fault.
+		if (result != RC_ABORTED)
+			ReportFmtError("Loading game failed: {}", error_message);
 		DisableHardcoreMode();
 		return;
 	}
@@ -2507,6 +2509,10 @@ void Achievements::ClientLoginWithTokenCallback(int result, const char* error_me
 		BeginTokenLogin(std::move(username), std::move(token));
 		return;
 	}
+
+	// The player has logged out since this one was sent.
+	if (result == RC_ABORTED)
+		return;
 
 	if (result != RC_OK)
 	{

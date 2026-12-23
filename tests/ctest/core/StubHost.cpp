@@ -338,8 +338,16 @@ std::string Host::TranslatePluralToString(const char* context, const char* msg, 
 	return Host::Internal::FormatPluralString(msg, count);
 }
 
+static std::atomic_int s_login_requests{0};
+
+int StubHost::TakeLoginRequests()
+{
+	return s_login_requests.exchange(0);
+}
+
 void Host::OnAchievementsLoginRequested(Achievements::LoginRequestReason reason)
 {
+	s_login_requests++;
 }
 
 void Host::OnAchievementsLoginSuccess(const char* username, u32 points, u32 sc_points, u32 unread_messages)
