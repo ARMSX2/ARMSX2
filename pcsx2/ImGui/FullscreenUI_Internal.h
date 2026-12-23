@@ -332,6 +332,7 @@ namespace FullscreenUI
 		std::unique_ptr<GSTexture> preview_texture;
 		time_t timestamp;
 		s32 slot;
+		bool backup = false; // the state a newer one in this slot replaced
 	};
 
 	void InitializePlaceholderSaveStateListEntry(SaveStateListEntry* li, s32 slot);

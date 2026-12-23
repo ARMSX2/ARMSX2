@@ -2202,7 +2202,7 @@ void FullscreenUI::DrawSaveStateSelector(bool is_loading)
 							false, is_loading ? !Achievements::IsHardcoreModeActive() : true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY))
 					{
 						if (is_loading)
-							DoLoadState(std::move(entry.path), entry.slot, false);
+							DoLoadState(std::move(entry.path), entry.slot, entry.backup);
 						else
 							DoSaveState(entry.slot);
 
@@ -2341,7 +2341,7 @@ void FullscreenUI::DrawSaveStateSelector(bool is_loading)
 				if (pressed)
 				{
 					if (is_loading)
-						DoLoadState(entry.path, entry.slot, false);
+						DoLoadState(entry.path, entry.slot, entry.backup);
 					else
 						DoSaveState(entry.slot);
 
