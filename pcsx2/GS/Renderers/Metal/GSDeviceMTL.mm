@@ -2005,13 +2005,6 @@ std::unique_ptr<GSDownloadTexture> GSDeviceMTL::CreateDownloadTexture(u32 width,
 	return GSDownloadTextureMTL::Create(this, width, height, format);
 }
 
-void GSDeviceMTL::ClearSamplerCache()
-{ @autoreleasepool {
-	std::fill(std::begin(m_sampler_hw), std::end(m_sampler_hw), nullptr);
-	m_sampler_hw[SamplerSelector::Linear().key] = CreateSampler(m_dev.dev, SamplerSelector::Linear());
-	m_sampler_hw[SamplerSelector::Point().key] = CreateSampler(m_dev.dev, SamplerSelector::Point());
-}}
-
 void GSDeviceMTL::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY)
 { @autoreleasepool {
 	// Empty rect, abort copy.

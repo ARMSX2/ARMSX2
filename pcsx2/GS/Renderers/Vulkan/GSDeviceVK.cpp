@@ -6494,12 +6494,6 @@ VkSampler GSDeviceVK::GetSampler(GSHWDrawConfig::SamplerSelector ss)
 	return sampler;
 }
 
-void GSDeviceVK::ClearSamplerCache()
-{
-	// Asked for when anisotropic filtering changes. No sampler here depends on it (GetSampler): the
-	// shader does the filtering, and its selector carries the setting.
-}
-
 static void AddMacro(std::stringstream& ss, const char* name, int value)
 {
 	ss << "#define " << name << " " << value << "\n";

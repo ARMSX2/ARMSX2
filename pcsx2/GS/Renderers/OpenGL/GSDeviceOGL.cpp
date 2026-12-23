@@ -3601,16 +3601,6 @@ void GSDeviceOGL::PSSetSamplerState(GLuint ss)
 	}
 }
 
-void GSDeviceOGL::ClearSamplerCache()
-{
-	glDeleteSamplers(std::size(m_ps_ss), m_ps_ss);
-
-	for (u32 key = 0; key < std::size(m_ps_ss); key++)
-	{
-		m_ps_ss[key] = CreateSampler(PSSamplerSelector(key));
-	}
-}
-
 bool GSDeviceOGL::CreateCASPrograms()
 {
 	std::optional<std::string> cas_source = ReadShaderSource("shaders/opengl/cas.glsl");

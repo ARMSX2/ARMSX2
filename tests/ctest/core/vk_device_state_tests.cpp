@@ -122,27 +122,6 @@ TEST_F(VkPresentRestart, AClipSetAgainAfterTheRestartIsRecorded)
 	EXPECT_EQ(cb.scissor->extent.height, 68u);
 }
 
-// GS.cpp clears the sampler cache when anisotropic filtering changes. A draw that then asks for the sampler the last
-// draw had must get it.
-TEST_F(VkDeviceState, ADrawKeepsItsSamplerWhenAnisotropicFilteringChanges)
-{
-	Open({.name = "Plain", .extensions = {"VK_KHR_push_descriptor"}});
-	ASSERT_TRUE(m_opened);
-	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
-	const auto sampler = [&]() {
-		dev->PSSetSampler(GSHWDrawConfig::SamplerSelector::Linear());
-		EXPECT_TRUE(dev->ApplyTFXState());
-		return state.command_buffers[dev->GetCurrentCommandBuffer()].texture.sampler;
-	};
-
-	ASSERT_TRUE(state.samplers.contains(sampler()));
-	ASSERT_EQ(state.samplers.at(sampler()).magFilter, VK_FILTER_LINEAR);
-	g_gs_device->ClearSamplerCache();
-	dev->InvalidateCachedState();
-	ASSERT_TRUE(state.samplers.contains(sampler()));
-	EXPECT_EQ(state.samplers.at(sampler()).magFilter, VK_FILTER_LINEAR);
-}
-
 namespace
 {
 	/// One draw counted in the stencil buffer (GSHWDrawConfig::stencil_counter). Returns how many resolve draws, the

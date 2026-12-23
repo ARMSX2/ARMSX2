@@ -1603,10 +1603,6 @@ void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 		g_gs_device->PurgePool();
 	}
 
-	// clear out the sampler cache when AF options change, since the anisotropy gets baked into them
-	if (GSConfig.MaxAnisotropy != old_config.MaxAnisotropy)
-		g_gs_device->ClearSamplerCache();
-
 	// texture dumping/replacement options
 	if (GSIsHardwareRenderer())
 		GSTextureReplacements::UpdateConfig(old_config);

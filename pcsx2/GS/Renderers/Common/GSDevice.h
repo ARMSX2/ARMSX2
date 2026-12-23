@@ -2411,8 +2411,6 @@ public:
 	}
 #endif
 
-	virtual void ClearSamplerCache() = 0;
-
 	void ClearCurrent();
 	void Merge(GSTexture* sTex[3], GSVector4* sRect, GSVector4* dRect, const MergeTopBand* top_band, const GSVector2i& fs, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c);
 	/// `top_pad` is the device rows of the merge target that were not drawn for this field, because

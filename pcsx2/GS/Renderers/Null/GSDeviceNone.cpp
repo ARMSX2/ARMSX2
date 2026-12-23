@@ -269,10 +269,6 @@ void GSDeviceNone::DoRenderHW(GSHWDrawConfig& config)
 	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
 }
 
-void GSDeviceNone::ClearSamplerCache()
-{
-}
-
 GSTexture* GSDeviceNone::CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format)
 {
 	return new GSTextureNone(usage, width, height, levels, format);

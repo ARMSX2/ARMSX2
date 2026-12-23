@@ -101,7 +101,6 @@ public:
 	void DoFilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor,
 		const GSVector2i& clamp_min, const GSVector4& dRect) override;
 	void DoRenderHW(GSHWDrawConfig& config) override;
-	void ClearSamplerCache() override;
 
 protected:
 	static inline GSNullDeviceProfile::Id s_feature_profile = GSNullDeviceProfile::kDefault;

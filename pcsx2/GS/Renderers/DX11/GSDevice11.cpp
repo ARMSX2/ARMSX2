@@ -2804,11 +2804,6 @@ void GSDevice11::PSSetSamplerState(ID3D11SamplerState* ss0)
 	m_state.ps_pending_ss[0] = ss0;
 }
 
-void GSDevice11::ClearSamplerCache()
-{
-	m_ps_ss.clear();
-}
-
 void GSDevice11::PSSetShader(ID3D11PixelShader* ps, ID3D11Buffer* ps_cb)
 {
 	if (m_state.ps != ps)

@@ -425,8 +425,6 @@ public:
 		const bool one_barrier, const bool full_barrier, GSVector2i rtsize);
 	void SetRenderHWShaderResources(const GSHWDrawConfig& config, GSTexture* primid_texture);
 
-	void ClearSamplerCache() override;
-
 	ID3D11Device1* operator->() { return m_dev.get(); }
 	operator ID3D11Device1*() { return m_dev.get(); }
 	operator ID3D11DeviceContext1*() { return m_ctx.get(); }

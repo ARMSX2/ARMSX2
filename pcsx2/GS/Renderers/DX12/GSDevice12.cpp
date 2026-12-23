@@ -2725,20 +2725,6 @@ bool GSDevice12::GetSampler(D3D12DescriptorHandle* cpu_handle, GSHWDrawConfig::S
 	return true;
 }
 
-void GSDevice12::ClearSamplerCache()
-{
-	ExecuteCommandList(false);
-	for (const auto& it : m_samplers)
-		m_sampler_heap_manager.Free(it.second.index);
-	m_samplers.clear();
-	InvalidateSamplerGroups();
-	InitializeSamplers();
-
-	m_utility_sampler_gpu = m_point_sampler_cpu;
-	m_tfx_samplers_handle_gpu.Clear();
-	m_dirty_flags |= DIRTY_FLAG_TFX_SAMPLERS;
-}
-
 bool GSDevice12::GetTextureGroupDescriptors(
 	D3D12DescriptorHandle* gpu_handle, const D3D12DescriptorHandle* cpu_handles, u32 count)
 {
