@@ -145,6 +145,21 @@ TEST(GamePanels, NothingIsWrittenWithoutAPanelUnlessAStateWasSavedWithOne)
 	EXPECT_EQ(memory, without);
 }
 
+TEST(GamePanels, NothingIsWrittenBehindTheMemory)
+{
+	// A film so close to the end that its entries would be behind it. What is read from there is 0, as in an entry that shows.
+	constexpr u32 film = MEMORY_SIZE - 0x1000 - 4;
+	GuestMemory mem = GodOfWar2WithAFilm();
+	mem.Bytes().resize(MEMORY_SIZE + 0x40000);
+	mem.Put<u32>(SCREEN + 0xc, film + 4);
+	for (const auto& [at, value] : {std::pair(4u, 0x1bu), {0x3c, 0x57c}, {0x40, 0x115}, {0x4c, 0x22c}, {0x54, 0x1dd}, {0x2c, COLOURS}})
+		mem.Put(film + at, value);
+	const std::vector<u8> before = mem.Bytes();
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(Game::GodOfWar2, mem.Bytes(), ~Bit(Item::Other), false));
+	EXPECT_EQ(mem.Bytes(), before);
+}
+
 TEST(GamePanels, GodOfWar2KeepsTheBladeForItsThirdBar)
 {
 	constexpr u32 bars = Bit(Item::Health) | Bit(Item::Magic);

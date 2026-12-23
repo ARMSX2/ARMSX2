@@ -118,6 +118,9 @@ namespace GamePanels
 		bool wrote = false;
 		for (const Switch& s : switches)
 		{
+			// What is read outside of the memory is 0, which can look like something that shows.
+			if (s.address % sizeof(u32) || s.address > MEMORY_SIZE - sizeof(u32))
+				continue;
 			const Word key{s.address, s.bits};
 			const u32 word = m.Read(s.address);
 			u32 value = word & s.bits;
