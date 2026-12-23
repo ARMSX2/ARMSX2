@@ -212,49 +212,42 @@ object RaLibrary {
         }
     }
 
-    /** Runs [sync], which returns the line to show the player, and notes in [prefs] when. */
-    internal fun finishSync(prefs: SharedPreferences, sync: () -> String): String {
-        val result = runCatching(sync).getOrElse { it.message ?: "sync failed" }
-        runCatching { prefs.edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis()).apply() }
-        return result
-    }
+    /** Runs [sync], which returns the line to show the player or throws it. One that finished is noted
+     *  in [prefs] as the day's; after one that did not, the next library load tries again. */
+    internal fun finishSync(prefs: SharedPreferences, sync: () -> String): String =
+        runCatching(sync)
+            .onSuccess { runCatching { prefs.edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis()).apply() } }
+            .getOrElse { it.message ?: "sync failed" }
 
     /**
      * Blocking full sync over [games] (path to serial). Safe to call with no VM running only —
-     * hashing repoints the global CDVD, and the native side refuses while a game is live.
-     * [onProgress] receives (done, total) so the UI can show movement on a large library.
+     * hashing repoints the global CDVD, and the native side refuses while a game is live. Throws, with
+     * nothing recorded, when RetroAchievements does not answer in full.
      */
-    fun sync(
-        context: Context,
-        games: List<Pair<String, String>>,
-        userName: String,
-        onProgress: (Int, Int) -> Unit = { _, _ -> },
-    ): String {
+    private fun sync(context: Context, games: List<Pair<String, String>>, userName: String): String {
         val key = webApiKey
-        if (key.isEmpty()) return "No RetroAchievements web API key set"
-        if (userName.isEmpty()) return "Not signed in to RetroAchievements"
+        if (key.isEmpty()) error("No RetroAchievements web API key set")
+        if (userName.isEmpty()) error("Not signed in to RetroAchievements")
 
         val catalog = loadOrFetchCatalog(context, userName, key)
-            ?: return "Could not fetch the RetroAchievements game list"
+            ?: error("Could not fetch the RetroAchievements game list")
         val progress = fetchUserProgress(userName, key)
-            ?: return "Could not fetch your RetroAchievements progress"
+            ?: error("Could not fetch your RetroAchievements progress")
 
         var matched = 0
-        games.forEachIndexed { index, (path, serial) ->
-            onProgress(index, games.size)
-            if (serial.isEmpty()) return@forEachIndexed
+        for ((path, serial) in games) {
+            if (serial.isEmpty()) continue
             // Hashing reads the disc, so remember it per serial — the image does not change.
-            val hash = cachedHash(serial) ?: hashAndCache(serial, path) ?: return@forEachIndexed
-            val gameId = catalog.hashToGame[hash] ?: return@forEachIndexed
+            val hash = cachedHash(serial) ?: hashAndCache(serial, path) ?: continue
+            val gameId = catalog.hashToGame[hash] ?: continue
             rememberGameId(serial, gameId)
-            val total = catalog.gameToTotal[gameId] ?: return@forEachIndexed
-            if (total <= 0) return@forEachIndexed
+            val total = catalog.gameToTotal[gameId] ?: continue
+            if (total <= 0) continue
             // Absent from the progress list simply means nothing earned yet: 0 of N, not "unknown".
             val earned = progress[gameId]
             PlayTime.recordAchievements(serial, earned?.first ?: 0, earned?.second ?: 0, total)
             matched++
         }
-        onProgress(games.size, games.size)
         return "$matched of ${games.size} games matched"
     }
 
@@ -311,14 +304,15 @@ object RaLibrary {
         }
 
     /** RA game id -> (softcore awarded, hardcore awarded), from the pages of the player's list. [fetchPage] returns
-     *  the page that starts at an offset, null when the request failed. */
+     *  the page that starts at an offset, null when the request failed. Null unless every page was read: a game
+     *  missing from the list has nothing earned. */
     internal fun readUserProgress(fetchPage: (offset: Int) -> String?): Map<Int, Pair<Int, Int>>? {
         val out = HashMap<Int, Pair<Int, Int>>()
         var offset = 0
         while (true) {
-            val body = fetchPage(offset) ?: return if (offset == 0) null else out
-            val page = runCatching { JSONObject(body) }.getOrNull() ?: return out
-            val results = page.optJSONArray("Results") ?: page.optJSONArray("results") ?: return out
+            val body = fetchPage(offset) ?: return null
+            val page = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val results = page.optJSONArray("Results") ?: page.optJSONArray("results") ?: return null
             for (i in 0 until results.length()) {
                 val r = results.optJSONObject(i) ?: continue
                 if (r.optInt("ConsoleID", r.optInt("consoleId", -1)) != PS2_CONSOLE_ID) continue
