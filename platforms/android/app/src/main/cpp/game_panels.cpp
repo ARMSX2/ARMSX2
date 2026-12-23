@@ -62,6 +62,7 @@ namespace
 	{
 		std::vector<Snapshot> shots;
 		std::string disc_path;
+		double held_up = 0; // how long the emulator thread took, in milliseconds
 		std::promise<bool> done;
 	};
 
@@ -75,7 +76,9 @@ namespace
 			return;
 		}
 		request->disc_path = VMManager::GetDiscPath();
+		const Common::Timer timer;
 		CaptureMain(request->shots, eeMem->Main);
+		request->held_up = timer.GetTimeMilliseconds();
 		if (!NeedsGraphicsMemory(request->shots))
 		{
 			request->done.set_value(true);
@@ -248,8 +251,8 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 	published |= PublishTextures(request->shots, publish);
 	if (published || (wanted & DISC_PART))
 	{
-		Console.WriteLn("Second screen: pictures %x of %x loaded for %d in %.0f ms", published, wanted, id,
-			timer.GetTimeMilliseconds());
+		Console.WriteLn("Second screen: pictures %x of %x loaded for %d in %.0f ms, %.2f ms of it on the emulator thread", published,
+			wanted, id, timer.GetTimeMilliseconds(), request->held_up);
 	}
 	return static_cast<jint>(wanted & ~published);
 }
