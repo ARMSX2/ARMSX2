@@ -1197,11 +1197,6 @@ GSTextureCache::Source* GSTextureCache::LookupDepthSource(const bool is_depth, c
 				}
 				else if (!t->m_valid_rgb || dst->m_unscaled_size != t->m_unscaled_size)
 				{
-					if (dst->m_unscaled_size != t->m_unscaled_size)
-					{
-						t->ResizeTexture(t->m_unscaled_size.x, t->m_unscaled_size.y);
-					}
-
 					if (!CopyRGBFromDepthToColor(t, dst))
 						return fail();
 				}
