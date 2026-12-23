@@ -129,4 +129,16 @@ class GamePanelFrameTest {
     private companion object {
         const val HEADER = "pcsx2/GamePanels/GamePanels.h"
     }
+
+    @Test fun aTextHasFourCharactersToAValue() {
+        fun frame(text: String) = GamePanelFrame().also {
+            text.forEachIndexed { i, c ->
+                val at = Field.Points.ordinal + 5 + i / 4
+                it.values[at] = it.values[at] or (c.code shl i % 4 * 8)
+            }
+        }
+        assertEquals("", GamePanelFrame().text(5, 3))
+        assertEquals("Rosa", frame("Rosa").text(5, 3))
+        assertEquals("up to its room", "Rosa: Salgin", frame("Rosa: Salgin and more").text(5, 3))
+    }
 }

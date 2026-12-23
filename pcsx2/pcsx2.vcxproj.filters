@@ -677,6 +677,9 @@
     <ClCompile Include="GamePanels\RatchetClank3.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\RogueGalaxy.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\SpiderMan3.cpp">
       <Filter>System</Filter>
     </ClCompile>

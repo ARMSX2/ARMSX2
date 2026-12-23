@@ -34,6 +34,7 @@ namespace GamePanels
 			{"SCUS-97472", 0xC19A374E, Game::Colossus, COLOSSUS_PANEL},
 			{"SCUS-97353", 0x45FE0CC4, Game::RatchetClank3, RATCHET_CLANK_3_PANEL},
 			{"SLUS-21552", 0x29873A0C, Game::SpiderMan3, SPIDER_MAN_3_PANEL},
+			{"SCUS-97490", 0x0643F90C, Game::RogueGalaxy, ROGUE_GALAXY_PANEL},
 		};
 	} // namespace
 

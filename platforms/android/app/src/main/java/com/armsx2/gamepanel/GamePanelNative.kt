@@ -23,6 +23,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Colossus(::ColossusGauges),
     RatchetClank3(::RatchetGauges),
     SpiderMan3(::SpiderManGauges),
+    RogueGalaxy(::RogueGalaxyGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -38,7 +39,7 @@ internal enum class Field {
     Energy, Charging, Selected, Weapons, Diameter, StartDiameter, GoalDiameter, Nearby, Scene, Miles, Gear, Revs, RedLine,
     DialEnd, Rank, Cars, Lap, Laps, LapTime, LastLap, BestLap, Shown, Throttle, Brake, Turbo, Boost, Fuel, Tank, Halted,
     GoldTime, SilverTime, BronzeTime, Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored,
-    Healing, Adrenaline, HeroPoints, Progress, Indoors, Points,
+    Healing, Adrenaline, HeroPoints, Progress, Indoors, InFight, Points,
 }
 
 /** One sample of a game's own gauges. */
@@ -50,6 +51,11 @@ internal class GamePanelFrame {
     /** The offset of one of the [Field.Nearby] positions around the player. */
     fun pointX(index: Int): Int = values[Field.Points.ordinal + index] shr 16
     fun pointY(index: Int): Int = values[Field.Points.ordinal + index].toShort().toInt()
+
+    /** The text in [size] of the values from [index] on, four characters to a value with the first lowest, up to a 0. */
+    fun text(index: Int, size: Int): String = String(
+        CharArray(size * 4) { (values[Field.Points.ordinal + index + it / 4] ushr it % 4 * 8 and 0xff).toChar() },
+    ).substringBefore('\u0000')
 
     companion object {
         const val POINT_COUNT = 64
