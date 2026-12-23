@@ -1347,13 +1347,8 @@ void GSDevice::DrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 	// While twins are held, only a base on their targets that reads neither, and that the backend draws in the open
 	// pass, goes ahead of them. Anything else records what is pending first: the open group, then the twins.
 	const bool base = GSRowEmitter::CanBeTwinBase(config);
-	if (rows.Held() != 0)
-	{
-		if (base && rows.MayGoAhead(config) && RowsMayGoAhead(config))
-			rows.NoteAhead();
-		else
-			FlushDeferredDraws();
-	}
+	if (rows.Held() != 0 && !(base && rows.MayGoAhead(config) && RowsMayGoAhead(config)))
+		FlushDeferredDraws();
 
 	if (RowsJoin(config, cache))
 	{

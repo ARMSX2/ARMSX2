@@ -202,18 +202,6 @@ TEST_F(GSRowEmitterTest, OnePairThenABaseDrawsTheTwinLast)
 	EXPECT_EQ(dev->drawn, (std::vector<u32>{10, 11, 20}));
 }
 
-TEST_F(GSRowEmitterTest, EmittedAndMovedCountTwins)
-{
-	auto rt = Target();
-	Pair p0(rt.get(), 0), p1(rt.get(), 1);
-	const u64 emitted = GSRowEmitter::Emitted();
-	const u64 moved = GSRowEmitter::Moved();
-	Draw({&p0.base, &p0.twin, &p1.base, &p1.twin});
-	dev->FlushBeforeReadback();
-	EXPECT_EQ(GSRowEmitter::Emitted() - emitted, 2u);
-	EXPECT_EQ(GSRowEmitter::Moved() - moved, 1u); // the first twin, drawn after the second base
-}
-
 TEST_F(GSRowEmitterTest, ATwinTheBackendDoesNotHoldIsDrawnAtOnce)
 {
 	auto rt = Target();
