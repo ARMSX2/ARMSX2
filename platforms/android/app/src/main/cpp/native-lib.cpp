@@ -4646,9 +4646,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_lsfgAvailability(JNIEnv *env, jclass clazz,
     // Lossless.dll yet" are the same greyed-out row otherwise, and only one of them is
     // something the user can do anything about.
     //
-    // The path is passed in rather than read from GSConfig because this is asked from the
-    // settings screen, where the pick may not have been committed yet — and on a device with
-    // no game running, where GSConfig holds whatever the last boot left behind.
+    // The path is passed in rather than read from GSConfig because the settings screen asks
+    // before the pick may have been committed, and with no game running, where GSConfig holds
+    // whatever the last boot left behind. RefreshRateVote.kt asks as well, during a game.
     const char *path = dll_path ? env->GetStringUTFChars(dll_path, nullptr) : nullptr;
     GSLsfg::SetDllPath(path ? std::string(path) : std::string());
     if (path)

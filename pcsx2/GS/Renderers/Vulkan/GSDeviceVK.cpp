@@ -4893,8 +4893,9 @@ void GSDeviceVK::LogResolvedFeatures(const GSSelfReadRoadDecision& road, bool de
 		m_optional_extensions.vk_ext_rasterization_order_attachment_access ? "yes" : "NO",
 		m_features.framebuffer_fetch ? "yes(in-tile)" : "NO(barrier-fallback)",
 		m_features.texture_barrier ? "on" : "off",
-		// The input-attachment descriptor path: barriers on and no feedback-loop layout (Mali), the
-		// path sashkinbro's stale-tile descriptor fix targets.
+		// Barriers on and no feedback-loop layout: the shader reads the target with subpassLoad, through
+		// an input-attachment descriptor on every GPU but Adreno (UseInputAttachmentDescriptors). The path
+		// sashkinbro's stale-tile descriptor fix targets.
 		(m_features.texture_barrier && !UseFeedbackLoopLayout()) ? "yes" : "NO",
 		m_features.dual_source_blend ? "yes" : "NO(sw-blend-fallback)",
 		m_features.broken_blend_constant ? "BROKEN(afix-via-src1)" : "ok",
