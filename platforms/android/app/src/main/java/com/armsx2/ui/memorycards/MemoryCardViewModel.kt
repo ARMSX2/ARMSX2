@@ -44,13 +44,19 @@ data class MemoryCardUiState(
 /**
  * Whether [file], from the memory cards folder, is listed as a card. Besides .ps2 only what the core reads
  * right, since a game may format a card it cannot read: a .mc2 or .bin holds its pages without their spare
- * bytes, so whole megabytes, and the core knows it by exactly that ending; a .mcr or .mcd is a PS1 card.
+ * bytes, and the core knows it by exactly that ending; a .mcr or .mcd is a PS1 card.
  */
 internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.equals("ps2", true) || when (file.extension) {
-    "mc2", "bin" -> file.length() > 0 && file.length() % (1L shl 20) == 0L
+    "mc2", "bin" -> hasNoSpareBytes(file.length())
     "mcr", "mcd" -> file.length() == 128L * 1024L
     else -> false
 }
+
+/**
+ * Whether a PS2 card file of [bytes] bytes holds its pages without their spare bytes: 512 bytes a page, so whole megabytes.
+ * With them a page is 528 bytes. A 32 or 64 MB card is then 33 or 66 MB, whole megabytes too, but a multiple of 528.
+ */
+private fun hasNoSpareBytes(bytes: Long): Boolean = bytes % (1L shl 20) == 0L && bytes % 528 != 0L
 
 /**
  * Why [card] cannot be copied now, or null when it can. The core plays a .mc2 or .bin from a file beside it, "<name>x",
@@ -66,8 +72,8 @@ private fun readWithoutSpareBytes(name: String): Boolean = name.endsWith(".mc2")
 
 /**
  * The name [card], the copy of a file picked as [picked], gets in the memory cards folder: one under which the core reads
- * it right. A whole number of megabytes is a card without spare bytes. A .ps2 of that size is one only if it counts as many
- * clusters as fill it: it has fewer when a game formatted it under that name, and its saves are read right only as a .ps2.
+ * it right. A .ps2 whose size says that it has no spare bytes is such a card only if it counts as many clusters as fill it:
+ * it has fewer when a game formatted it under that name, and its saves are read right only as a .ps2.
  */
 private fun importedName(picked: String, card: File): String {
     val ps2 = picked.endsWith(".ps2", true)
@@ -76,7 +82,7 @@ private fun importedName(picked: String, card: File): String {
     val kept = name.substringBeforeLast('.') + "." + ending
     val bytes = card.length()
     return when {
-        bytes % (1L shl 20) == 0L && (!ps2 || clusters(card) * 1024 == bytes) -> if (readWithoutSpareBytes(kept)) kept else "$name.bin"
+        hasNoSpareBytes(bytes) && (!ps2 || clusters(card) * 1024 == bytes) -> if (readWithoutSpareBytes(kept)) kept else "$name.bin"
         bytes == 128L * 1024 && !ps2 && (ending == "mcr" || ending == "mcd") -> kept
         else -> if (ps2) picked else "$picked.ps2"
     }

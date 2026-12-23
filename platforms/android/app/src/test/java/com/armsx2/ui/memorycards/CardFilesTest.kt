@@ -59,7 +59,7 @@ class CardFilesTest {
     fun aCardTheCoreWouldMisreadIsNotOffered() {
         file("CARD.MC2")
         file("CARD.BIN")
-        file("with spare bytes.bin", 16384L * 528)
+        for (mb in listOf(8, 16, 32, 64)) for (ending in listOf("bin", "mc2")) file("$mb.$ending", withSpareBytes(mb))
         file("ps1.bin", PS1_CARD)
         file("ps2.mcd")
         assertEquals(emptySet<String>(), listed())
@@ -80,6 +80,10 @@ class CardFilesTest {
         assertTrue(File(cards.root, "raw.binx").delete())
         assertNull(copyBlockReason(File(cards.root, "raw.bin")))
     }
+
+    /** The size of the file of a PS2 card of [mb] MB that has the 16 spare bytes of each page. For 32 and 64 MB it is a
+     *  whole number of megabytes too. */
+    private fun withSpareBytes(mb: Int): Long = (mb.toLong() shl 11) * 528
 
     /** A card file of [size] bytes that says it has [clusters] clusters. */
     private fun card(size: Long, clusters: Int = 8192): ByteArray =
@@ -115,9 +119,13 @@ class CardFilesTest {
     @Test
     fun everyOtherCardIsImportedAsAPs2OrAPs1Card() {
         val spare = mapOf(
-            "mcd001.ps2" to "mcd001.ps2", "Old.PS2" to "Old.PS2", "dump.bin" to "dump.bin.ps2", "dump.mc2" to "dump.mc2.ps2", "card" to "card.ps2",
+            "mcd001.ps2" to "mcd001.ps2", "Old.PS2" to "Old.PS2", "dump.bin" to "dump.bin.ps2", "dump.mc2" to "dump.mc2.ps2",
+            "opl.vmc" to "opl.vmc.ps2", "card" to "card.ps2",
         )
-        assertEquals(spare, spare.mapValues { (picked, _) -> nameOf(picked, card(16384L * 528)) })
+        for (mb in listOf(8, 16, 32, 64)) {
+            val card = card(withSpareBytes(mb), clusters = mb * 1024)
+            assertEquals("$mb MB", spare, spare.mapValues { (picked, _) -> nameOf(picked, card) })
+        }
         val ps1 = mapOf("one.mcr" to "one.mcr", "TWO.MCD" to "TWO.mcd", "ps1.bin" to "ps1.bin.ps2", "one.mcr.ps2" to "one.mcr.ps2")
         assertEquals(ps1, ps1.mapValues { (picked, _) -> nameOf(picked, card(PS1_CARD)) })
     }
