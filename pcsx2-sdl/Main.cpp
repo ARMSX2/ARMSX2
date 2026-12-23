@@ -1310,6 +1310,11 @@ int main(int argc, char* argv[])
 		}
 	}
 
+	// Before the settings are loaded, which also writes them: a mistyped option changes nothing.
+	VMBootParameters params;
+	if (!Pcsx2SDL::ParseCommandLineArgs(argc, argv, params))
+		return EXIT_FAILURE;
+
 	CrashHandler::Install();
 	Log::SetConsoleOutputLevel(LOGLEVEL_INFO);
 
@@ -1321,10 +1326,6 @@ int main(int argc, char* argv[])
 
 	// Selected GPU driver pack (Linux): must be in the environment before anything loads libvulkan.
 	DriverPacks::ApplyEnvironment();
-
-	VMBootParameters params;
-	if (!Pcsx2SDL::ParseCommandLineArgs(argc, argv, params))
-		return EXIT_FAILURE;
 
 	const SDLFrontend::StartMode start = SDLFrontend::ChooseStart(
 		params, s_force_bigpicture || Host::GetBaseBoolSettingValue("UI", "StartBigPictureMode", true));
