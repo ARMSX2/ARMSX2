@@ -967,19 +967,7 @@ s32 Host::Internal::GetTranslatedStringImpl(
 
 std::string Host::TranslatePluralToString(const char* context, const char* msg, const char* disambiguation, int count)
 {
-	TinyString count_str = TinyString::from_format("{}", count);
-
-	std::string ret(msg);
-	for (;;)
-	{
-		std::string::size_type pos = ret.find("%n");
-		if (pos == std::string::npos)
-			break;
-
-		ret.replace(pos, 2, count_str.view());
-	}
-
-	return ret;
+	return Host::Internal::FormatPluralString(msg, count);
 }
 
 static void PrintCommandLineVersion()
