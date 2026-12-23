@@ -1392,8 +1392,9 @@ static void recUnalignedLoadDouble(bool is_ldl)
 	// peeks it, pc is this load's fastmem-backpatch key, and pc < block-end
 	// confirms the partner is in-block (so the flag is consumed this block). Gated
 	// off faulting PCs (pc here, pc+4 = the partner) so the proven single-op
-	// backpatch path is taken whenever either previously faulted.
-	if (!g_recompilingDelaySlot && CHECK_FASTMEM && pc < recCurrentBlockEndPC() &&
+	// backpatch path is taken whenever either previously faulted. A pair that loads
+	// into its own base is left alone: its second half loads from the new base.
+	if (!g_recompilingDelaySlot && CHECK_FASTMEM && _Rt_ != _Rs_ && pc < recCurrentBlockEndPC() &&
 		!vtlb_IsFaultingPC(pc) && !vtlb_IsFaultingPC(pc + 4))
 	{
 		const u32 partner = memRead32(pc);

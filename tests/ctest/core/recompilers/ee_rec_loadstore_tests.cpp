@@ -509,6 +509,29 @@ TEST(EeRecLoadStore, LdlLdrFusionLdlFirst)
 	EXPECT_GT(g_eeUnalignedFuseCount, before) << "LDL+LDR pair should have fused";
 }
 
+TEST(EeRecLoadStore, LdlLdrIntoTheirBaseLoadTwice)
+{
+	// The first half replaces the base, so the second loads from where that
+	// points. No single load does both.
+	constexpr u32 kOther = kScratch + 0x100;
+	for (const bool ldr_first : {false, true})
+	{
+		SCOPED_TRACE(ldr_first);
+		EeRecTestHarness h;
+		h.WriteU64(kScratch, kOther);
+		h.WriteU64(kOther, 0x8877665544332211ull);
+		h.SetGpr64(reg::a0, kScratch);
+		vtlb_ClearLoadStoreInfo();
+		const u32 before = g_eeUnalignedFuseCount;
+		const u32 ldr = ee::LDR(reg::a0, 0, reg::a0);
+		const u32 ldl = ee::LDL(reg::a0, 7, reg::a0);
+		h.LoadProgram({ldr_first ? ldr : ldl, ldr_first ? ldl : ldr});
+		h.Run();
+		h.ExpectGpr64(reg::a0, 0x8877665544332211ull);
+		EXPECT_EQ(g_eeUnalignedFuseCount, before);
+	}
+}
+
 // ── Unaligned loads into PINNED guest regs, consumed in-block ────────────────
 //
 // Regression tests for the 2026-07-17 UYA corruption: the unaligned-load
