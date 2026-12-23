@@ -150,6 +150,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_depth_shuffle_tests.cpp
 	gs_sw_palette_block_copy_tests.cpp
 	gs_target_dirty_tests.cpp
+	gs_temporary_depth_tests.cpp
 	gs_lean_target_tests.cpp
 	gs_texture_memo_tests.cpp
 	gs_texture_memo_tripwire_tests.cpp

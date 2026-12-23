@@ -519,6 +519,10 @@ private:
 	bool m_process_texture = false;
 	bool m_downscale_source = false;
 
+	/// Where this draw's frame and depth buffer lie in their targets, for a draw that uses the temporary depth buffer
+	/// (m_using_temp_z). Worked out once, before anything the draw does can move or widen a target.
+	GSTextureCache::TempZLayout m_temp_z_layout = {};
+
 	/// This draw samples the guest's own texels in place of a generated upscale
 	/// (GSTextureCache::GetNativeTexture). Set by EmulateTextureSampler. The source is still a
 	/// replacement, but the texture bound is not, so alpha snapping for packs does not apply.

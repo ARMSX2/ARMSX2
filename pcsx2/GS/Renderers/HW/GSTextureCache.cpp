@@ -10287,11 +10287,12 @@ GSTextureCache::TempZAddress GSTextureCache::GetTemporaryZInfo()
 	return m_temporary_z_info;
 }
 
-void GSTextureCache::SetTemporaryZInfo(u32 address, u32 offset, u32 rt_offset)
+void GSTextureCache::SetTemporaryZInfo(u32 address, int offset, int rt_offset, const TempZLayout& layout)
 {
 	m_temporary_z_info.ZBP = address;
 	m_temporary_z_info.offset = offset;
 	m_temporary_z_info.rt_offset = rt_offset;
+	m_temporary_z_info.layout = layout;
 	m_temporary_z_info.rect_since = GSVector4i::zero();
 }
 void GSTextureCache::SetTemporaryZInfo(TempZAddress address_info)
@@ -10312,6 +10313,23 @@ GSTexture* GSTextureCache::GetTemporaryZ()
 	return m_temporary_z;
 }
 
+
+void GSTextureCache::CopyBackTemporaryZ(Target* ds, const TempZLayout& layout)
+{
+	const GSVector2i& z_pos = layout.z_pos;
+	const GSVector2i& rt_pos = layout.rt_pos;
+	const GSVector4i& valid = ds->m_valid;
+	const float scale = ds->m_scale;
+	const float width = static_cast<float>(m_temporary_z->GetWidth());
+	const float height = static_cast<float>(m_temporary_z->GetHeight());
+	const GSVector4i dRect((valid.x + z_pos.x) * scale, (valid.y + z_pos.y) * scale,
+		(valid.z + z_pos.x + (1.0f / scale)) * scale, (valid.w + z_pos.y + (1.0f / scale)) * scale);
+	const GSVector4 sRect((valid.x + rt_pos.x) * scale / width, (valid.y + rt_pos.y) * scale / height,
+		(valid.z + rt_pos.x + (1.0f / scale)) * scale / width, (valid.w + rt_pos.y + (1.0f / scale)) * scale / height);
+
+	GL_CACHE("TC: RT in RT Z copy back to 0x%x at %d,%d from %d,%d", ds->m_TEX0.TBP0, z_pos.x, z_pos.y, rt_pos.x, rt_pos.y);
+	g_gs_device->StretchRectAuto(m_temporary_z, sRect, ds->m_texture, GSVector4(dRect), Nearest);
+}
 
 void GSTextureCache::InvalidateTemporaryZ()
 {
