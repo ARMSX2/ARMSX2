@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.armsx2.GameInfo
 import com.armsx2.i18n.str
 import com.armsx2.ui.patches.PatchManagerViewModel
+import com.armsx2.ui.patches.patchGame
 import java.io.File
 
 /**
@@ -23,7 +24,8 @@ import java.io.File
  * what ARMSX2's own patches do to the game, and the .pnach editor as a page to paste into. It is the
  * Patches screen's own view model, so it does exactly what that screen does.
  *
- * Returns what opens it for [GameInfo] (null: every file, the global options).
+ * Returns what opens it for [GameInfo] (null: the global options, with the running game's files or, with
+ * no game running, every file).
  */
 @Composable
 internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
@@ -32,6 +34,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     val context = LocalContext.current
     val state = vm.state.value
     var game by remember { mutableStateOf<GameInfo?>(null) }
+    var globalOptions by remember { mutableStateOf(false) }
     LaunchedEffect(state.message, state.error) {
         val text = state.error ?: state.message ?: return@LaunchedEffect
         controller.tell(text, error = state.error != null)
@@ -107,7 +110,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
                 if (hardcore) hardcoreNotice else cheatsDesc, { e().enableCheats }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableCheats = v)) } },
             toggle("patches.widescreen", widescreen, widescreenDesc, { e().enableWideScreenPatches }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableWideScreenPatches = v)) } },
             toggle("patches.noInterlace", noInterlace, noInterlaceDesc, { e().enableNoInterlacingPatches }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableNoInterlacingPatches = v)) } },
-        ) + if (game == null) listOf(
+        ) + if (globalOptions) listOf(
             toggle("patches.hostFs", hostFs, hostFsDesc, { e().hostFs }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(hostFs = v)) } },
         ) else emptyList()
     }
@@ -297,7 +300,8 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     )
 
     return { g ->
-        game = g
+        game = patchGame(g)
+        globalOptions = g == null
         vm.openForGame(g)
         controller.open(
             Ps2Node.Folder(

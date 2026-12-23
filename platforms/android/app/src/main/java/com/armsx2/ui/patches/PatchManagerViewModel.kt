@@ -60,6 +60,14 @@ data class PatchManagerUiState(
     val error: String? = null,
 )
 
+/** The game that files, searches and single cheats are for on a screen opened for [game]. Opened for
+ *  none (the Global settings, the library's menu), that is the [running] game, if there is one. */
+internal fun patchGame(
+    game: GameInfo?,
+    running: GameInfo? = MainActivityRuntime.currentGame.value
+        ?.takeIf { MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED },
+): GameInfo? = game ?: running
+
 class PatchManagerViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Point the repository-tree cache at app storage. Until this runs the caches are
@@ -84,7 +92,12 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
             state.value = state.value.copy(onlineLoading = false, largeLoading = false)
     }
 
+    /** See [patchGame]. */
     private var selectedGame: GameInfo? = null
+
+    /** The game whose settings the options (cheats, widescreen, no-interlacing) show and change.
+     *  Null: the global ones, also while [selectedGame] is the running game. */
+    private var optionsGame: GameInfo? = null
 
     private data class Target(val serial: String?, val crc: String?)
 
@@ -167,7 +180,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
      * which is the reported "individual patch settings overwrite global and vice versa").
      */
     private fun managerScope(): Pair<SettingsScope, String?> {
-        val serial = selectedGame?.settingsKey
+        val serial = optionsGame?.settingsKey
         return when {
             serial == null -> SettingsScope.Global to null
             InGameOverlay.currentSerial.value == serial -> InGameOverlay.settingsScope.value to serial
@@ -177,17 +190,24 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
 
     private fun scopedSettings(): Settings {
         val (scope, serial) = managerScope()
-        return if (scope == SettingsScope.Game && serial != null)
-            ConfigStore.resolveForDisplay(serial)
-        else ConfigStore.loadGlobal()
+        return settingsIn(scope, serial)
     }
+
+    private fun settingsIn(scope: SettingsScope, serial: String?): Settings =
+        if (scope == SettingsScope.Game && serial != null) ConfigStore.resolveForDisplay(serial)
+        else ConfigStore.loadGlobal()
 
     fun update(transform: (Settings) -> Settings) {
         val (scope, serial) = managerScope()
+        updateIn(scope, serial, transform)
+        state.value = state.value.copy(settings = scopedSettings())
+    }
+
+    private fun updateIn(scope: SettingsScope, serial: String?, transform: (Settings) -> Settings) {
         val previousScope = InGameOverlay.settingsScope.value
         val previousSerial = InGameOverlay.currentSerial.value
         val previousSettings = InGameOverlay.settingsState.value
-        val before = scopedSettings()
+        val before = settingsIn(scope, serial)
         val updated = transform(before)
         val temporary = scope != previousScope || serial != previousSerial
         if (temporary) {
@@ -197,7 +217,6 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         }
         try {
             InGameOverlay.saveSettings(updated)
-            state.value = state.value.copy(settings = InGameOverlay.settingsState.value)
         } finally {
             if (temporary) {
                 InGameOverlay.settingsScope.value = previousScope
@@ -461,7 +480,10 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun openForGame(game: GameInfo?) {
+    /** Show [options]' settings, or the global ones for null, and the files of its [patchGame]. */
+    fun openForGame(options: GameInfo?) {
+        val game = patchGame(options)
+        optionsGame = options
         resetOnlineForGame(game)
         refresh()
         if (game != null) viewModelScope.launch {
@@ -500,7 +522,6 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         }
         val chosen = snapshot.onlineEntries.filter { sourceKey(it) in snapshot.onlineSelected }
         if (chosen.isEmpty()) return
-        val (scope, scopeSerial) = managerScope()
         state.value = snapshot.copy(installing = true)
         viewModelScope.launch {
             val target = targetFor(game)
@@ -531,10 +552,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                 runCatching { NativeApp.setEnabledPatches(cheats, names, names, target.serial) }
             }
             if (stillSelected(game) && targetFor(game) == target) {
-                if (scope == SettingsScope.Game && scopeSerial == game?.settingsKey &&
-                    managerScope() == (scope to scopeSerial) &&
-                    addedCheats)
-                    update { it.copy(emuCore = it.emuCore.copy(enableCheats = true)) }
+                if (addedCheats) switchCheatsOn(game)
                 if (installed > 0) reloadCore()
                 state.value = if (failed) state.value.copy(installing = false, error = I18n.get("patches.install.failed"))
                 else state.value.copy(installing = false, onlineSelected = emptySet(),
@@ -542,6 +560,14 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                 refresh()
             } else state.value = state.value.copy(installing = false)
         }
+    }
+
+    /** Installed cheats do nothing while the Cheats option is off for [game]. It goes on for that game
+     *  alone, also from the Global settings: the cheats are that game's. */
+    private fun switchCheatsOn(game: GameInfo?) {
+        val key = game?.settingsKey ?: return
+        if (!ConfigStore.resolveForGame(key).emuCore.enableCheats)
+            updateIn(SettingsScope.Game, key) { it.copy(emuCore = it.emuCore.copy(enableCheats = true)) }
     }
 
     // -- Local manager: expand an installed .pnach to reveal its individual cheats and

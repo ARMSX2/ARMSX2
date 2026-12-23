@@ -65,6 +65,7 @@ import java.io.File
 @Composable
 fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: PatchManagerViewModel = viewModel()) {
     val state = viewModel.state.value
+    val target = patchGame(game)
     // ★ Stop any online scan when this leaves the screen.
     //
     // The scan downloads and regex-scans four multi-megabyte repository trees. Left running it
@@ -75,10 +76,10 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.cancelOnlineSearch() }
     }
-    var addOpen by remember(game?.uri) { mutableStateOf(false) }
+    var addOpen by remember(target?.uri) { mutableStateOf(false) }
     // Keyed on the game (this screen shares one Activity-scoped VM with the settings tab), and
     // resets the online browser first so a previous game's fetched results don't linger here.
-    LaunchedEffect(game?.uri) { viewModel.openForGame(game) }
+    LaunchedEffect(game?.uri, target?.uri) { viewModel.openForGame(game) }
     LaunchedEffect(com.armsx2.ui.InGameOverlay.settingsScope.value) { viewModel.refresh() }
     // Options on the left, files on the right: the controller keeps to a column and crosses with
     // Left/Right.
@@ -97,7 +98,7 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
                 },
             )
             PatchDisclaimer()
-            OnlineBrowser(state, viewModel, game, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
+            OnlineBrowser(state, viewModel, target, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val compact = maxWidth < 820.dp
                 if (compact) {
@@ -118,7 +119,7 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
             }
         }
     }
-    PatchAddMenu(addOpen, game, state, viewModel) { addOpen = false }
+    PatchAddMenu(addOpen, target, state, viewModel) { addOpen = false }
     if (state.editorPath != null) {
         PnachEditor(state, viewModel)
     }
@@ -326,6 +327,7 @@ private fun PatchDisclaimer() {
 @Composable
 fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel = viewModel()) {
     val state = viewModel.state.value
+    val target = patchGame(game)
     // ★ Stop any online scan when this leaves the screen.
     //
     // The scan downloads and regex-scans four multi-megabyte repository trees. Left running it
@@ -336,13 +338,13 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.cancelOnlineSearch() }
     }
-    var addOpen by remember(game?.uri) { mutableStateOf(false) }
+    var addOpen by remember(target?.uri) { mutableStateOf(false) }
     // Keyed on the game, not Unit: the scope switch above hands this tab a different game
     // (the game, or null for Global), and refresh() is what re-reads the tier. Keyed on
     // Unit it read once and then showed the wrong tier's values for the rest of the visit.
     // resetOnlineForGame() first, so a previous game's fetched cheats/patches don't linger in
     // this game's browser (the fetch is manual, so nothing else clears them).
-    LaunchedEffect(game?.uri) { viewModel.openForGame(game) }
+    LaunchedEffect(game?.uri, target?.uri) { viewModel.openForGame(game) }
     LaunchedEffect(com.armsx2.ui.InGameOverlay.settingsScope.value) { viewModel.refresh() }
 
     Column(Modifier.fillMaxWidth()) {
@@ -354,7 +356,7 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
             RoundAction("↻", str("games.card.refresh"), viewModel::refresh, controllerId = "patches.top.refresh")
         }
         PatchDisclaimer()
-        OnlineBrowser(state, viewModel, game, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
+        OnlineBrowser(state, viewModel, target, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val compact = maxWidth < 820.dp
             if (compact) {
@@ -375,7 +377,7 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
         }
         HostFilesystemSection(com.armsx2.ui.InGameOverlay.settingsState)
     }
-    PatchAddMenu(addOpen, game, state, viewModel) { addOpen = false }
+    PatchAddMenu(addOpen, target, state, viewModel) { addOpen = false }
     if (state.editorPath != null) PnachEditor(state, viewModel)
     (state.error ?: state.message)?.let { message ->
         androidx.compose.runtime.DisposableEffect(Unit) {
