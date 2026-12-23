@@ -76,6 +76,8 @@ namespace
 			std::error_code ec;
 			std::filesystem::remove_all(m_dir, ec);
 			ASSERT_TRUE(FileSystem::CreateDirectoryPath(m_dir.c_str(), true));
+			// The file selector returns real paths, and the temporary folder is behind a symbolic link on macOS.
+			m_dir = Path::RealPath(m_dir);
 			m_old_data_root = std::exchange(EmuFolders::DataRoot, m_dir);
 			m_old_game_settings = std::exchange(EmuFolders::GameSettings, m_dir);
 			m_old_working_directory = FileSystem::GetWorkingDirectory();
