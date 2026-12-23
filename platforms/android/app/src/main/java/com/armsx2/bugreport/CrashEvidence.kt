@@ -50,6 +50,11 @@ object CrashEvidence {
     fun preserve(context: Context, dataRoot: File, marker: CrashMarker.Marker, record: ExitRecord?, closedBySystem: Boolean): Preserved? {
         val dir = File(ReportCollector.bundleRoot(context), "$FOLDER_PREFIX${marker.armedAt}")
         if (!dir.mkdirs() && !dir.isDirectory) return null
+        return preserveIn(dir, dataRoot, marker, record, closedBySystem)
+    }
+
+    /** [preserve], once the crash has its folder [dir]. */
+    internal fun preserveIn(dir: File, dataRoot: File, marker: CrashMarker.Marker, record: ExitRecord?, closedBySystem: Boolean): Preserved {
         File(dir, MARKER_FILE).writeText(marker.toJson().put(CLOSED_BY_SYSTEM, closedBySystem).toString())
         val emulog = File(dataRoot, "logs/emulog.txt")
         if (emulog.isFile) {

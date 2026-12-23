@@ -714,6 +714,12 @@ class ReportCollector(
             "collected",
             JSONArray().also { a -> for ((name, size) in collected) a.put(JSONObject().put("name", name).put("size", size)) },
         )
+        putProblems(report)
+        return report
+    }
+
+    /** Adds what could not be collected and what went wrong while making the report. */
+    internal fun putProblems(report: JSONObject) {
         report.put(
             "failed",
             JSONArray().also { a ->
@@ -723,7 +729,6 @@ class ReportCollector(
             },
         )
         report.put("errors", JSONArray(errors))
-        return report
     }
 
     /**
