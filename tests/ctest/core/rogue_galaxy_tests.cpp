@@ -575,9 +575,9 @@ TEST(GamePanels, RogueGalaxysDisplayLeavesTheScreen)
 		EXPECT_EQ(mem.Bytes(), Fighting(items).Bytes()) << items;
 	}
 	// Each says by itself that it was hidden here.
-	EXPECT_TRUE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), Fighting().Bytes());
-	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_FALSE(AfterLoading().Update(GAME, mem.Bytes(), 0, false));
 }
 
 TEST(GamePanels, RogueGalaxysDisplayComesBackInAMenuToo)
@@ -590,7 +590,7 @@ TEST(GamePanels, RogueGalaxysDisplayComesBackInAMenuToo)
 	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ALL, false)) << "there are no gauges";
 	mem = in_a_menu(Fighting(ALL));
 	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ALL, false));
-	EXPECT_TRUE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), in_a_menu(Fighting()).Bytes());
 }
 

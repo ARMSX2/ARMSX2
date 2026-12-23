@@ -135,11 +135,11 @@ TEST(GamePanels, SnakeEatersGaugesLeaveTheScreen)
 	EXPECT_EQ(mem.Read(game), frame);
 
 	// They come back with the bit that has them laid out again, which the game clears. A state can have been saved without them.
-	EXPECT_TRUE(OwnDisplay().Update(game, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(game, mem.Bytes(), 0, false));
 	expected.Put<u32>(LIFE_WORD, 0x12f00000);
 	expected.Put<u32>(INDEX_WORD, 0x12f00000);
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
-	EXPECT_FALSE(OwnDisplay().Update(game, mem.Bytes(), 0, false));
+	EXPECT_FALSE(AfterLoading().Update(game, mem.Bytes(), 0, false));
 }
 
 TEST(GamePanels, SnakeEatersGaugesAreFoundOnTheirOwn)

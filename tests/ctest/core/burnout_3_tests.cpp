@@ -114,7 +114,7 @@ TEST(GamePanels, Burnout3sSpeedometerLeavesTheScreen)
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
 
 	// A state that was saved without it says so by itself.
-	EXPECT_TRUE(OwnDisplay().Update(Game::Burnout3, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(Game::Burnout3, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), good.Bytes());
 }
 

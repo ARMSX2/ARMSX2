@@ -257,7 +257,7 @@ TEST(GamePanels, GodOfWarsDisplayLeavesTheScreen)
 	// It comes back in a menu too, and says by itself that it was hidden here.
 	mem = WithDisplay(all);
 	mem.Put<u32>(STATE, 12);
-	EXPECT_TRUE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(GAME, mem.Bytes(), 0, false));
 	mem.Put<u32>(STATE, 11);
 	EXPECT_EQ(mem.Bytes(), WithDisplay().Bytes());
 }
@@ -269,7 +269,7 @@ TEST(GamePanels, GodOfWarsDisplayIsLeftAloneOnADiscWithAnotherFilm)
 		mem.Put(address, value);
 		const std::vector<u8> before = mem.Bytes();
 		EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ~Bit(Item::Other), false)) << std::hex << address << " " << value;
-		EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false)) << std::hex << address << " " << value;
+		EXPECT_FALSE(AfterLoading().Update(GAME, mem.Bytes(), 0, false)) << std::hex << address << " " << value;
 		EXPECT_EQ(mem.Bytes(), before) << std::hex << address << " " << value;
 	};
 	// The right half alone is not enough, and neither is the number of the colour.

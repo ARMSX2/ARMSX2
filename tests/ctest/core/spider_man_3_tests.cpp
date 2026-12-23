@@ -436,8 +436,7 @@ TEST(GamePanels, SpiderMan3sMapHasASwitchOfItsOwn)
 	OwnDisplay display;
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), Bit(Item::Map), false));
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
-	OwnDisplay after_a_load;
-	EXPECT_TRUE(after_a_load.Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), before);
 }
 

@@ -93,6 +93,8 @@ namespace GamePanels
 	{
 		if (hardcore)
 			items = 0;
+		if (!items && m_taken.empty() && !m_look_for_marks)
+			return false;
 		const Panel* panel = FindPanel(game);
 		if (!panel || !panel->switches || memory.size() < MEMORY_SIZE)
 			return false;
@@ -100,6 +102,7 @@ namespace GamePanels
 		const std::vector<Switch> switches = panel->switches(m);
 		if (switches.empty())
 			return false;
+		m_look_for_marks = false;
 
 		std::optional<bool> readable;
 		const auto has_gauges = [&]() {

@@ -72,6 +72,14 @@ namespace GamePanelTest
 		EXPECT_EQ(memory, before);
 	}
 
+	/// As after loading a state that was saved with items off the screen.
+	inline OwnDisplay AfterLoading()
+	{
+		OwnDisplay display;
+		display.OnStateLoaded();
+		return display;
+	}
+
 	constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
 	constexpr u32 PLAYER = 0x00800000;
 

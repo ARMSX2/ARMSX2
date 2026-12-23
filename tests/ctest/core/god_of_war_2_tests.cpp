@@ -118,8 +118,31 @@ TEST(GamePanels, GodOfWar2sGaugesLeaveTheScreen)
 	mem = GodOfWar2WithAFilm();
 	EXPECT_TRUE(display.Update(game, mem.Bytes(), all, false));
 	EXPECT_EQ(mem.Bytes(), GodOfWar2WithAFilm(all).Bytes());
-	EXPECT_TRUE(OwnDisplay().Update(game, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(game, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), GodOfWar2WithAFilm().Bytes());
+}
+
+TEST(GamePanels, NothingIsWrittenWithoutAPanelUnlessAStateWasSavedWithOne)
+{
+	constexpr Game game = Game::GodOfWar2;
+	constexpr u32 all = Bit(Item::Health) | Bit(Item::Magic) | Bit(Item::Money) | Bit(Item::Rage);
+	const std::vector<u8> with = GodOfWar2WithAFilm().Bytes(), without = GodOfWar2WithAFilm(all).Bytes();
+	std::vector<u8> memory = without;
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(game, memory, 0, false));
+	EXPECT_FALSE(display.Update(game, memory, all, true));
+	EXPECT_EQ(memory, without);
+
+	// A state can be loaded where the game has no display. It is looked at once, when there is one.
+	display.OnStateLoaded();
+	std::memset(&memory[0x3bf004], 0, 4);
+	EXPECT_FALSE(display.Update(game, memory, 0, false));
+	memory = without;
+	EXPECT_TRUE(display.Update(game, memory, 0, false));
+	EXPECT_EQ(memory, with);
+	memory = without;
+	EXPECT_FALSE(display.Update(game, memory, 0, false));
+	EXPECT_EQ(memory, without);
 }
 
 TEST(GamePanels, GodOfWar2KeepsTheBladeForItsThirdBar)

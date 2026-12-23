@@ -188,7 +188,7 @@ TEST(GamePanels, KatamarisSizeLeavesTheScreen)
 		EXPECT_TRUE(display.Update(Game::Katamari, mem.Bytes(), items, false));
 		EXPECT_EQ(mem.Bytes(), KatamariWithItsGauge(items).Bytes()) << items;
 	}
-	EXPECT_TRUE(OwnDisplay().Update(Game::Katamari, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(Game::Katamari, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), KatamariWithItsGauge().Bytes());
 
 	// The panel has no size to reach where the level has none.

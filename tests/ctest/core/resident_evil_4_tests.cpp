@@ -385,7 +385,7 @@ TEST(ResidentEvil4, TakesOnlyItsLifeMeterOffTheScreen)
 
 	mem = Playing();
 	mem.Put<u32>(KIND, 0x02ff0002); // from a state that was saved with the gauges on
-	EXPECT_TRUE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(kind(), 0x02ff0001u);
 
 	mem = Playing();

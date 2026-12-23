@@ -563,8 +563,7 @@ TEST(GamePanels, RatchetClank3sGaugesComeBackInAStateThatWasSavedWithoutThem)
 	const std::vector<u8> before = mem.Bytes();
 	OwnDisplay display;
 	display.Update(GAME, mem.Bytes(), ~0u, false);
-	OwnDisplay other;
-	EXPECT_TRUE(other.Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), before);
 
 	// A new level has them again.

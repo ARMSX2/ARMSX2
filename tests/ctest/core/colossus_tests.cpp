@@ -286,7 +286,7 @@ TEST(GamePanels, ColossusStatesHaveTheGauges)
 	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
 	EXPECT_EQ(After(display, mem, 0), 0u);
 	mem.Put<u32>(REASONS, 0x101);
-	OwnDisplay other;
+	OwnDisplay other = AfterLoading();
 	EXPECT_EQ(After(other, mem, 0), 1u);
 }
 

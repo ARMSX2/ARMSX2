@@ -939,7 +939,7 @@ TEST(GamePanels, SanAndreasFadesItsStars)
 			EXPECT_FALSE(display.Update(city.game, mem.Bytes(), Bit(Item::Wanted), false));
 
 			// The state is as it is only with stars that go away here, which the count says, also in one that was loaded.
-			EXPECT_TRUE(OwnDisplay().Update(city.game, mem.Bytes(), 0, false));
+			EXPECT_TRUE(AfterLoading().Update(city.game, mem.Bytes(), 0, false));
 			expected.Put<u32>(state, 5);
 			expected.Put<u32>(count, 0x25642e00);
 			EXPECT_EQ(mem.Bytes(), expected.Bytes()) << step;
@@ -947,7 +947,7 @@ TEST(GamePanels, SanAndreasFadesItsStars)
 		// The game's own fade is not taken for the panel's.
 		GuestMemory mem = city.mem;
 		mem.Put<u32>(state, 2);
-		EXPECT_FALSE(OwnDisplay().Update(city.game, mem.Bytes(), 0, false));
+		EXPECT_FALSE(AfterLoading().Update(city.game, mem.Bytes(), 0, false));
 
 		// Without a display there is nothing to take away, and the count alone is put back.
 		mem.Put<u32>(state, 0);
@@ -985,7 +985,7 @@ TEST(GamePanels, AScriptThatWantsNoRadarIsLeftAlone)
 		EXPECT_TRUE(display.Update(city.game, mem.Bytes(), Bit(Item::Map), false));
 
 		// 2 is never the game's own, so it does not matter who remembers it.
-		EXPECT_TRUE(OwnDisplay().Update(city.game, mem.Bytes(), 0, false));
+		EXPECT_TRUE(AfterLoading().Update(city.game, mem.Bytes(), 0, false));
 		EXPECT_EQ(mem.Bytes(), Without(city, 0));
 	}
 }

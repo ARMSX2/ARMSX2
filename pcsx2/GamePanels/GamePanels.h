@@ -356,14 +356,19 @@ namespace GamePanels
 	public:
 		/// Once per field. Takes off those of `items` that are on the screen, but only while there are gauges to read, and
 		/// puts back what it has taken off and the panel no longer draws. In hardcore mode the game keeps everything.
-		/// Returns whether it wrote to memory, which it does only when something changes.
+		/// Returns whether it wrote to memory, which it does only when something changes. For a player without the panel it
+		/// does nothing at all.
 		bool Update(Game game, std::span<u8> memory, u32 items, bool hardcore);
 
 		/// Puts everything back, so that the state is the same as without the panel. The next Update takes it off again.
 		void OnStateSaving(Game game, std::span<u8> memory) { Update(game, memory, 0, false); }
 
-		/// What was taken off before belongs to another state of the game.
-		void OnStateLoaded() { m_taken.clear(); }
+		/// What was taken off before belongs to another state of the game. The new one can have been saved with items off.
+		void OnStateLoaded()
+		{
+			m_taken.clear();
+			m_look_for_marks = true;
+		}
 
 	private:
 		struct Word
@@ -372,5 +377,6 @@ namespace GamePanels
 			bool operator==(const Word&) const = default;
 		};
 		std::vector<Word> m_taken; // what was written to and still hides something
+		bool m_look_for_marks = false; // whether the marked words of a state that was loaded are still to be looked at
 	};
 } // namespace GamePanels
