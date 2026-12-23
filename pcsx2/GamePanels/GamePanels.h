@@ -48,6 +48,8 @@ namespace GamePanels
 		SonsOfLiberty,
 		Substance,
 		Scarface,
+		Underground2,
+		MostWanted,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -94,7 +96,7 @@ namespace GamePanels
 		Scene,
 		// A race. Times are in milliseconds, fractions and distances in hundredths.
 		Miles, // whether Speed, which is as the game shows it, is in miles
-		Gear, // 0 is reverse
+		Gear, // 0 is reverse, and NEUTRAL stands between it and the first
 		Revs,
 		RedLine,
 		DialEnd,
@@ -206,6 +208,25 @@ namespace GamePanels
 		Seen, // up to 1000 how much the police have noticed of him, and up to 2000 how much of the time to get away is over
 		Circles, // how many there are on the map, see CIRCLE_SIZE
 		Drugs, // in grams, that he carries
+		// Need for Speed. Money is -1 where the game has none, and Boost goes from -1000 to 1000 on the game's dial.
+		Nitrous, // in thousandths of a full bottle, up to two of them, or -1 without one
+		Covered, // how much of a race without laps lies behind him, in percent, or -1 when the game does not say
+		Board, // how many rows the table of the cars in the race has
+		Route, // how many points the route has that the game leads him on, from next to him on
+		SlowMotion, // what is left of it, in thousandths, or -1 without
+		Chase, // a RoadChase
+		ChaseTime, // since the police are after him, in milliseconds
+		Police, // how many of them there are
+		Wrecked, // how many he has put out of action
+		Damaged, // and how many he has damaged
+		Backup, // in how many milliseconds more of them come, or 0
+		Caught, // in thousandths: 1000 when they have him, -1000 when he has lost them
+		Hidden, // how much of the time is over that he has to stay out of their sight, in thousandths
+		Cost, // that he causes the state in the chase, in dollars
+		Bounty,
+		Milestones, // how many the game lists
+		Gate, // how many tollbooths he has passed, and of how many
+		Gates,
 		Points,
 	};
 
@@ -239,6 +260,8 @@ namespace GamePanels
 	inline constexpr u32 CIRCLE_COUNT = 12;
 	/// In place of a colour: whether what a marker of Scarface stands for is on a higher or on a lower level.
 	inline constexpr s32 MARKER_ABOVE = 0x100, MARKER_BELOW = 0x200;
+
+	inline constexpr s32 NEUTRAL = -1;
 
 	/// Stands for a time that has not been set yet, and for a distance there is no sense in giving.
 	inline constexpr s32 NO_TIME = -1;
@@ -665,6 +688,87 @@ namespace GamePanels
 		SKY_STALL = 1 << 16,
 		SKY_PULL_UP = 1 << 20,
 	};
+
+	/// In Need for Speed Points holds markers like those of a city, with one of these in the lowest bits instead of an icon
+	/// or a form. East, North and the places of the markers are in parts of the map's width from its middle there, of which
+	/// it has ROAD_MAP, whatever the size of its picture.
+	inline constexpr float ROAD_MAP = 51200;
+
+	enum class RoadMark : u32
+	{
+		Rival,
+		Showcase,
+		SafeHouse,
+		CarLot,
+		Paint,
+		Body,
+		Audio,
+		Performance,
+		Circuit,
+		Sprint,
+		Drag,
+		Drift,
+		StreetX,
+		League,
+		OffRoad,
+		Knockout,
+		Tollbooth,
+		SpeedTrap,
+		Blacklist, // a race against the one who is next on it
+		HidingPlace,
+		PursuitBreaker,
+		Camera,
+		Checkpoint,
+		Shop,
+		Police,
+		Helicopter,
+	};
+
+	/// From MILESTONE_AT on, while there is a chase in Most Wanted, it holds this many values for each of Milestones things to reach
+	/// in it: a RoadMilestone, with ROAD_DONE when it is reached; how far he is, or for Evasion what is left; and how far he has to
+	/// get. Times are in milliseconds.
+	inline constexpr u32 MILESTONE_SIZE = 3;
+	inline constexpr u32 MILESTONE_ROWS = 4;
+	inline constexpr u32 MILESTONE_AT = POINT_COUNT - MILESTONE_SIZE * MILESTONE_ROWS;
+
+	enum class RoadMilestone : u32
+	{
+		SpikeStrips,
+		Length,
+		Evasion,
+		Bounty,
+		CopsWrecked,
+		CostToState,
+		Roadblocks,
+		CopsDamaged,
+		Infractions,
+	};
+
+	enum RoadChase : s32
+	{
+		ROAD_NO_CHASE,
+		ROAD_CHASE,
+		ROAD_COOLDOWN, // they have lost sight of him
+	};
+
+	/// Set for the marker the game leads the player to, and for a race he has won.
+	inline constexpr u32 ROAD_GOAL = 0x40;
+	inline constexpr u32 ROAD_DONE = 0x20;
+
+	/// From BOARD_AT on it holds this many values for each of Board cars in a race, the first one first: the driver's name, up to
+	/// BOARD_NAME characters in ASCII, four to a value with the first lowest; how far he is behind the player,
+	/// less than 0 when ahead, or BOARD_NO_GAP; and whether he is the player. In Underground 2 the gap is in milliseconds, in Most
+	/// Wanted in the game's own units of length: metres, or feet with Miles.
+	inline constexpr u32 BOARD_AT = 28;
+	inline constexpr u32 BOARD_SIZE = 6;
+	inline constexpr s32 BOARD_ROWS = 6;
+	inline constexpr u32 BOARD_NAME = 16, BOARD_GAP = 4, BOARD_OWN = 5;
+	inline constexpr s32 BOARD_NO_GAP = INT32_MIN;
+	static_assert(BOARD_AT + BOARD_ROWS * BOARD_SIZE <= POINT_COUNT);
+
+	/// Outside of a race it holds the Route from ROUTE_AT on, a place in each value like those of the markers.
+	inline constexpr u32 ROUTE_AT = 36;
+	inline constexpr u32 ROUTE_COUNT = POINT_COUNT - ROUTE_AT;
 
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);

@@ -126,6 +126,7 @@ set(pcsx2Sources
 	GamePanels/SpiderMan3.cpp
 	GamePanels/DragonQuest8.cpp
 	GamePanels/Black.cpp
+	GamePanels/NeedForSpeed.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

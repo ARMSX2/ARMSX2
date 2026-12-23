@@ -45,6 +45,8 @@ namespace GamePanels
 			{"SLUS-20144", 0xBFBBB524, Game::SonsOfLiberty, SONS_OF_LIBERTY_PANEL},
 			{"SLUS-20554", 0xC539049D, Game::Substance, SUBSTANCE_PANEL},
 			{"SLUS-21111", 0x41F4A178, Game::Scarface, SCARFACE_PANEL},
+			{"SLUS-21065", 0xF5C7B45F, Game::Underground2, UNDERGROUND_2_PANEL},
+			{"SLUS-21267", 0x270F8C03, Game::MostWanted, MOST_WANTED_PANEL},
 		};
 	} // namespace
 
@@ -127,6 +129,14 @@ namespace GamePanels
 			std::memcpy(memory.data() + address, &changed, sizeof(changed));
 			wrote |= changed != word;
 		};
+		const auto turn = [&](const Switch& s, u32 value) {
+			write(s.address, s.bits, value);
+			for (const Nudge& n : s.nudges)
+			{
+				if (n.address && n.address % sizeof(u32) == 0 && n.address <= MEMORY_SIZE - sizeof(u32))
+					write(n.address, n.bits, n.value);
+			}
+		};
 		const auto is_same = [](const auto& a, const auto& b) { return a.address == b.address && a.bits == b.bits; };
 
 		std::vector<Taken> taken;
@@ -142,13 +152,13 @@ namespace GamePanels
 				// Also when the game has written its own value again.
 				if (value != s.hidden && has_gauges())
 				{
-					write(s.address, s.bits, s.hidden);
+					turn(s, s.hidden);
 					off = true;
 				}
 			}
 			else if (off)
 			{
-				write(s.address, s.bits, s.shown);
+				turn(s, s.shown);
 				off = false;
 			}
 			if (off)

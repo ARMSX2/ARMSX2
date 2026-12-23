@@ -9,6 +9,8 @@
 #include "GamePanels/GamePanelArt.h"
 #include "GamePanels/GuestMemory.h"
 
+#include <array>
+
 namespace GamePanels
 {
 	using Bytes = std::span<const u8>;
@@ -74,6 +76,12 @@ namespace GamePanels
 		Texture texture;
 	};
 
+	/// Bits that are written once, whenever a switch is turned.
+	struct Nudge
+	{
+		u32 address, bits, value;
+	};
+
 	/// A word that keeps items of the game's own display on its screen. Only the drawing goes by it: never one that means
 	/// something else to the game, such as its health, and never one that the panel's reader goes by.
 	struct Switch
@@ -89,6 +97,9 @@ namespace GamePanels
 		/// object's name. The items can be put back by it while the game's switches are not to be found. 0 is for the switch
 		/// itself: when all of its word is as it was left here.
 		u32 proof = 0;
+		/// For a game that looks at the switch only after something else has changed. These are words that it compares with what
+		/// they should be now, and then sets right by itself.
+		std::array<Nudge, 2> nudges{};
 	};
 
 	/// The switches of words that nothing but the panel writes, or none when one of them is neither hidden nor shown.
@@ -129,6 +140,7 @@ namespace GamePanels
 	extern const Panel ACE_COMBAT_5_PANEL;
 	extern const Panel SONS_OF_LIBERTY_PANEL, SUBSTANCE_PANEL;
 	extern const Panel SCARFACE_PANEL;
+	extern const Panel UNDERGROUND_2_PANEL, MOST_WANTED_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);
