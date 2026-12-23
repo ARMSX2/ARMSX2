@@ -53,21 +53,23 @@ object CrashEvidence {
         return preserveIn(dir, dataRoot, marker, record, closedBySystem)
     }
 
-    /** [preserve], once the crash has its folder [dir]. */
-    internal fun preserveIn(dir: File, dataRoot: File, marker: CrashMarker.Marker, record: ExitRecord?, closedBySystem: Boolean): Preserved {
+    /** [preserve], once the crash has its folder [dir]. [move] takes the log from its place to the one in the folder. */
+    internal fun preserveIn(
+        dir: File, dataRoot: File, marker: CrashMarker.Marker, record: ExitRecord?, closedBySystem: Boolean,
+        move: (from: File, to: File) -> Unit = ::moveLog,
+    ): Preserved {
         val markerFile = File(dir, MARKER_FILE)
         // An earlier launch that was cut short has been here: the crashed run's log is already in the
         // folder, and logs/emulog.txt is that launch's own.
         val logTaken = markerFile.isFile
         markerFile.writeText(marker.toJson().put(CLOSED_BY_SYSTEM, closedBySystem).toString())
         val emulog = File(dataRoot, "logs/emulog.txt")
-        if (!logTaken && emulog.isFile) {
-            val raw = File(dir, RAW_EMULOG)
-            if (!emulog.renameTo(raw)) {
-                runCatching { emulog.copyTo(raw, overwrite = true) }
-            }
-        }
+        if (!logTaken && emulog.isFile) move(emulog, File(dir, RAW_EMULOG))
         return Preserved(dir, marker, record, closedBySystem)
+    }
+
+    private fun moveLog(from: File, to: File) {
+        if (!from.renameTo(to)) runCatching { from.copyTo(to, overwrite = true) }
     }
 
     /** Reads back what [preserve] wrote to a crash folder: the marker, and whether Android ended the process. */
