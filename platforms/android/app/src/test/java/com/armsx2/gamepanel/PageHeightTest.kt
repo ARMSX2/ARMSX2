@@ -37,6 +37,14 @@ class PageHeightTest {
         Field.Health to 200, Field.Capacity to 200, Field.Magic to 200, Field.MagicCap to 200, Field.Rage to 100, Field.Money to 9999999,
         Field.Eyes to 17, Field.Feathers to 17,
     )
+    private val nitrous = arrayOf(
+        Field.Speed to 240, Field.Gear to 6, Field.Revs to 9000, Field.RedLine to 8500, Field.DialEnd to 10000, Field.Nitrous to 1000, Field.Turbo to 1,
+        Field.Boost to 900, Field.Rank to 12, Field.Cars to 12, Field.Lap to 10, Field.Laps to 12, Field.LapTime to 599999, Field.BestLap to 599999,
+    )
+    private val chase = arrayOf(
+        Field.Chase to 1, Field.ChaseTime to 599999, Field.Police to 30, Field.Wrecked to 120, Field.Damaged to 120, Field.Backup to 100000,
+        Field.Caught to 1000, Field.Cost to 999999, Field.Bounty to 999999, Field.Milestones to 4, Field.Heat to 5900, Field.SlowMotion to 1000,
+    )
     private val relics = arrayOf(*kratos, Field.Weapons to 6, Field.Keys to 1, Field.Trident to 1, Field.Spell to 1)
 
     /** Each page with the largest values it can have, and with others that change what is on it. */
@@ -113,6 +121,22 @@ class PageHeightTest {
                 ).put(0, "AKS-74U").put(3, 9999 shl 16 or 9999).put(4, "BODY ARMOR").put(8, "GRIP LV3").put(14, "METAL GEAR")
             }
         },
+        PanelGame.Underground2 to listOf(
+            frame(
+                Field.Speed to 240, Field.Gear to 6, Field.Revs to 9000, Field.RedLine to 8500, Field.DialEnd to 10000, Field.Money to 9999999,
+                Field.Nitrous to -1, Field.Scene to 4000, Field.Nearby to 8,
+            ).also { v -> for (i in 0 until 8) v.put(2 * i, 0, 0xffffff00.toInt() or i + 3) },
+            frame(*nitrous, Field.Shown to 23, Field.Scene to 4000, Field.Board to 6).also { v ->
+                for (i in 0 until 6) v.put(28 + 6 * i, "Kristian Westwood").put(32 + 6 * i, 123456, i and 1)
+            },
+            frame(*nitrous, Field.Shown to 5),
+        ),
+        PanelGame.MostWanted to listOf(
+            frame(*nitrous, Field.Shown to 0, Field.Money to -1, Field.Scene to 4000, *chase),
+            frame(*nitrous, Field.Shown to 7, Field.Scene to 4000, Field.Board to 4, Field.Heat to 5900).also { v ->
+                for (i in 0 until 4) v.put(28 + 6 * i, "VERSHININ").put(32 + 6 * i, 9999, i and 1)
+            },
+        ).onEach { v -> for (i in 0 until 4) v.put(52 + 3 * i, i, 99999, 240000) },
     ).flatMap { (game, frames) -> frames.map { game to it } }
 
     /**

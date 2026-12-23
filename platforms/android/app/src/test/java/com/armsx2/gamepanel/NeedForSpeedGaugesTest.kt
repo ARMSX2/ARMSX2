@@ -107,9 +107,9 @@ class NeedForSpeedGaugesTest {
     @Test fun aTapOnTheMapZooms() {
         for (gauges in listOf(underground, wanted)) {
             val withMap = frame(Field.Scene to 4000)
-            assertTrue(gauges.tap(withMap, 300f, 400f, false))
-            assertFalse("on the dial", gauges.tap(withMap, 1000f, 400f, false))
-            assertFalse("without a map", gauges.tap(frame(), 300f, 400f, false))
+            assertTrue(gauges.tapped(withMap, 300f, 400f))
+            assertFalse("on the dial", gauges.tapped(withMap, 1000f, 400f))
+            assertFalse("without a map", gauges.tapped(frame(), 300f, 400f))
         }
     }
 

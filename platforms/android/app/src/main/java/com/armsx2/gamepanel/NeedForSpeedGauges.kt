@@ -28,12 +28,6 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
     /** How much of the map's width is on the page. */
     private var zoom = 0
 
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (x > LEFT + MAP_WIDTH || v[Field.Scene] == 0) return false
-        zoom = (zoom + 1) % SPANS.size
-        return true
-    }
-
     override fun draws(pictures: Pictures): Set<Item> =
         setOfNotNull(Item.Map.takeIf { "city" in pictures }, Item.Speed, Item.Rank, Item.Lap, Item.Times) +
             if (wanted) setOf(Item.Heat, Item.Wanted) else setOf(Item.Money)
@@ -45,10 +39,11 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
     override fun Pen.draw(v: GamePanelFrame) {
         if (withoutMap(v)) return drag(v)
         map(v)
-        dial(v)
+        if (v[Field.Scene] != 0) onTap(left, top, LEFT + MAP_WIDTH - left, bottom - top) { zoom = (zoom + 1) % SPANS.size }
+        enlarged(pick(1f, 1.1f), DIAL_X, DIAL_Y, toY = pick(DIAL_Y, 144f)) { dial(v) }
         when {
             v[Field.Shown] != 0 -> race(v)
-            v[Field.Chase] != 0 -> chase(v, LOWER)
+            v[Field.Chase] != 0 -> chase(v, below)
             else -> city(v)
         }
     }
@@ -56,9 +51,9 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
     // ---- The map -----------------------------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame) {
-        box(LEFT, TOP, MAP_WIDTH, MAP_HEIGHT, if (v[Field.Scene] == 0) look.ground else look.sea, 24f)
+        box(LEFT, upper, MAP_WIDTH, mapHeight, if (v[Field.Scene] == 0) look.ground else look.sea, 24f)
         val middleX = LEFT + MAP_WIDTH / 2
-        val middleY = TOP + MAP_HEIGHT / 2
+        val middleY = upper + mapHeight / 2
         if (v[Field.Scene] == 0) {
             label("NO MAP HERE", middleX, middleY + 12f, 34f, DIM, CENTER, bold = true)
             heat(v, HEAT_X)
@@ -66,17 +61,17 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         }
         canvas.save()
         path.rewind()
-        path.moveTo(LEFT, TOP)
-        path.lineTo(LEFT + MAP_WIDTH, TOP)
-        path.lineTo(LEFT + MAP_WIDTH, TOP + MAP_HEIGHT)
-        path.lineTo(LEFT, TOP + MAP_HEIGHT)
+        path.moveTo(LEFT, upper)
+        path.lineTo(LEFT + MAP_WIDTH, upper)
+        path.lineTo(LEFT + MAP_WIDTH, upper + mapHeight)
+        path.lineTo(LEFT, upper + mapHeight)
         path.close()
         canvas.clipPath(path)
         // Units to a part of the map, and what of it is in the middle: the player, but nothing beyond the map's edges.
-        val size = MAP_HEIGHT / SPANS[zoom]
+        val size = mapHeight / SPANS[zoom]
         val k = size / RoadSign.MAP
         val roomX = (size - MAP_WIDTH) / 2 / k
-        val roomY = (size - MAP_HEIGHT) / 2 / k
+        val roomY = (size - mapHeight) / 2 / k
         val east = v[Field.East].toFloat().coerceIn(-roomX, roomX)
         val north = v[Field.North].toFloat().coerceIn(-roomY, roomY)
         val x = middleX - east * k
@@ -107,29 +102,34 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         // The first ones go on top, and the other cars over the player's own, whose arrow is larger than they are.
         for (sign in signs.asReversed().filter { !it.kind.car } + null + signs.filter { it.kind.car }) {
             if (sign == null) {
-                arrow(playerX, playerY, v[Field.Facing].toFloat())
+                enlarged(pick(1f, 1.2f), playerX, playerY) { arrow(playerX, playerY, v[Field.Facing].toFloat()) }
                 continue
             }
             // Underground 2 lets a mark wait at the edge of its map, in its direction, and Most Wanted only the goal.
             val dx = x + sign.east * k - middleX
             val dy = y - sign.north * k - middleY
-            val reach = if (wanted && !sign.goal) 1f else min(1f, min((MAP_WIDTH / 2 - 26f) / abs(dx).coerceAtLeast(1f), (MAP_HEIGHT / 2 - 26f) / abs(dy).coerceAtLeast(1f)))
-            sign(sign.kind, sign.done, sign.color, middleX + dx * reach, middleY + dy * reach,
-                if (sign.goal) 16f else if (sign.kind.car) 10f else 13f)
-            if (sign.goal) {
-                stroke(GOAL, 5f)
-                canvas.drawCircle(middleX + dx * reach, middleY + dy * reach, 26f, paint)
+            val room = min((MAP_WIDTH / 2 - 26f) / abs(dx).coerceAtLeast(1f), (mapHeight / 2 - 26f) / abs(dy).coerceAtLeast(1f))
+            val reach = if (wanted && !sign.goal) 1f else min(1f, room)
+            enlarged(pick(1f, 1.25f), middleX + dx * reach, middleY + dy * reach) {
+                sign(sign.kind, sign.done, sign.color, middleX + dx * reach, middleY + dy * reach,
+                    if (sign.goal) 16f else if (sign.kind.car) 10f else 13f)
+                if (sign.goal) {
+                    stroke(GOAL, 5f)
+                    canvas.drawCircle(middleX + dx * reach, middleY + dy * reach, 26f, paint)
+                }
             }
         }
         canvas.restore()
         signs.find { it.goal }?.let {
             val goal = "TO: " + it.kind.label
-            label(goal, LEFT + 34f, TOP + 53f, 30f, GOAL, bold = true) // to know its width
-            box(LEFT + 16f, TOP + 16f, paint.measureText(goal) + 36f, 54f, 0xd00d1210.toInt(), 14f)
-            label(goal, LEFT + 34f, TOP + 53f, 30f, GOAL, bold = true)
+            enlarged(pick(1f, 1.3f), LEFT + 16f, upper + 16f) {
+                label(goal, LEFT + 34f, upper + 53f, 30f, GOAL, bold = true) // to know its width
+                box(LEFT + 16f, upper + 16f, paint.measureText(goal) + 36f, 54f, 0xd00d1210.toInt(), 14f)
+                label(goal, LEFT + 34f, upper + 53f, 30f, GOAL, bold = true)
+            }
         }
         heat(v, HEAT_X)
-        label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 20f, TOP + MAP_HEIGHT - 20f, 24f, DIM, bold = true, width = 300f)
+        label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 20f, upper + mapHeight - 20f, pick(24f, 30f), DIM, bold = true, width = pick(300f, 400f))
     }
 
     /** A mark as the game draws it: a disc for a shop, a ring for a race, a cross for one that is won. */
@@ -231,73 +231,87 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
             label(unit, DIAL_X, DIAL_Y + 122f, 30f, DIM, CENTER, bold = true)
         }
 
+        // What is written below the ends of the scale. In a high page it is larger and as wide as the column.
+        val narrow = high && !alone
+        val ends = if (narrow) 230f else 252f
+        val under = DIAL_Y + if (narrow) 187f else 170f
         if (wanted && v[Field.SlowMotion] >= 0) {
             // As in the game, each has a side of the dial.
             arc(BOTTLE, 0f, .47f, look.face, 14f)
             arc(BOTTLE, 0f, .47f * v[Field.SlowMotion] / 1000f, ORANGE, 14f)
             arc(BOTTLE, .53f, 1f, look.face, 14f)
             if (v[Field.Nitrous] > 0) arc(BOTTLE, 1 - .47f * v[Field.Nitrous] / 1000f, 1f, GREEN, 14f)
-            label("SLOW", DIAL_X - 252f, DIAL_Y + 170f, 25f, ORANGE, bold = true)
-            label("N2O", DIAL_X + 252f, DIAL_Y + 170f, 25f, if (v[Field.Nitrous] > 0) GREEN else DIM, RIGHT, bold = true)
+            label("SLOW", DIAL_X - ends, under, pick(25f, 28f), ORANGE, bold = true)
+            label("N2O", DIAL_X + ends, under, pick(25f, 30f), if (v[Field.Nitrous] > 0) GREEN else DIM, RIGHT, bold = true)
         } else if (v[Field.Nitrous] >= 0) {
             // A second bottle fills the same arc again, in another colour.
             val full = v[Field.Nitrous] / 1000f
             arc(BOTTLE, 0f, 1f, look.face, 14f)
             arc(BOTTLE, 0f, min(full, 1f), GOAL, 14f)
             arc(BOTTLE, 0f, full - 1, GOLD, 14f)
-            label("N2O", DIAL_X + 252f, DIAL_Y + 170f, 25f, if (full > 0) GOAL else DIM, RIGHT, bold = true)
+            label("N2O", DIAL_X + ends, under, pick(25f, 30f), if (full > 0) GOAL else DIM, RIGHT, bold = true)
         }
         if (v[Field.Turbo] != 0) {
             val boost = (v[Field.Boost] / 1000f).coerceIn(-1f, 1f) * TURBO_WIDTH / 2
             box(DIAL_X - TURBO_WIDTH / 2, DIAL_Y + 154f, TURBO_WIDTH, 14f, look.face, 5f)
             box(DIAL_X + min(boost, 0f), DIAL_Y + 154f, abs(boost), 14f, if (boost < 0) DIM else GOLD, 3f)
             line(DIAL_X, DIAL_Y + 150f, DIAL_X, DIAL_Y + 172f, INK, 3f)
-            if (!wanted) label("TURBO", DIAL_X - 252f, DIAL_Y + 170f, 23f, DIM, bold = true)
+            if (!wanted) label("TURBO", DIAL_X - ends, under, pick(23f, 26f), DIM, bold = true)
         }
     }
 
     // ---- What is below it --------------------------------------------------------------------------------------------
 
     private fun Pen.city(v: GamePanelFrame) {
-        var top = LOWER
+        var top = below
         if (v[Field.Money] >= 0) {
-            box(INSTRUMENTS, top, WIDTH, 84f, look.face, 18f)
-            label("BANK", INSTRUMENTS + 24f, top + 55f, 34f, DIM, bold = true)
-            label(money(v[Field.Money]), INSTRUMENTS + WIDTH - 24f, top + 62f, 60f, GOLD, RIGHT, bold = true, width = 330f)
-            top += 104f
+            box(INSTRUMENTS, top, WIDTH, pick(84f, 110f), look.face, 18f)
+            label("BANK", INSTRUMENTS + 24f, top + pick(55f, 70f), pick(34f, 42f), DIM, bold = true)
+            label(money(v[Field.Money]), INSTRUMENTS + WIDTH - 24f, top + pick(62f, 82f), pick(60f, 78f), GOLD, RIGHT, bold = true, width = 330f)
+            top += pick(104f, 126f)
         }
         val kinds = List(v[Field.Nearby]) { RoadSign(v, it) }.distinctBy { it.kind }.sortedBy { it.kind }
         if (kinds.isEmpty()) return
-        val rows = (kinds.size + 1) / 2
-        val height = min((BOTTOM - top) / rows, 60f)
+        // In a high page there is the room for one column as long as there are not many.
+        val columns = if (high && kinds.size <= 8) 1 else 2
+        val rows = (kinds.size + columns - 1) / columns
+        val height = min((lower - top) / rows, pick(60f, 88f))
+        val size = if (columns == 1) min(height * .62f, 44f) else 26f
+        val room = WIDTH / columns - 56f
         kinds.forEachIndexed { i, sign ->
             val x = INSTRUMENTS + i / rows * (WIDTH / 2 + 6f)
             val y = top + i % rows * height + height / 2
-            sign(sign.kind, false, sign.color, x + 20f, y, 13f)
-            label(sign.kind.label, x + 46f, y + 9f, 26f, INK, bold = true, width = WIDTH / 2 - 56f)
+            enlarged(size / 26f, x + 20f, y) { sign(sign.kind, false, sign.color, x + 20f, y, 13f) }
+            val name = sign.kind.label
+            val left = x + 20f + size
+            val cut = if (columns == 2 && name.length > 14) name.lastIndexOf(' ') else -1
+            if (cut < 0) {
+                label(name, left, y + pick(9f, size * .35f), size, INK, bold = true, width = room)
+            } else {
+                label(name.take(cut), left, y - 3f, 23f, INK, bold = true, width = room)
+                label(name.drop(cut + 1), left, y + 20f, 23f, INK, bold = true, width = room)
+            }
         }
     }
 
     /** A drag: the dial in the middle, what the race says around it. */
     private fun Pen.drag(v: GamePanelFrame) {
-        canvas.save()
         // Larger about the point from which that also brings it to the middle.
-        val times = 1.6f
-        canvas.scale(times, times, (times * DIAL_X - MIDDLE) / (times - 1), (times * DIAL_Y - 412f) / (times - 1))
-        dial(v, alone = true)
-        canvas.restore()
+        val times = pick(1.6f, 2f)
+        enlarged(times, (times * DIAL_X - MIDDLE) / (times - 1), (times * DIAL_Y - pick(412f, 515f)) / (times - 1)) { dial(v, alone = true) }
 
-        var left = TOP
-        var right = TOP
+        var left = upper
+        var right = upper
+        val h = pick(124f, 152f)
         fun corner(name: String, value: String, of: String = "", onLeft: Boolean = true) {
             val x = if (onLeft) LEFT else 2 * MIDDLE - LEFT - CORNER
             val y = if (onLeft) left else right
-            box(x, y, CORNER, 124f, look.face, 18f)
-            label(name, x + 18f, y + 32f, 22f, DIM, bold = true)
-            label(of, x + CORNER - 18f, y + 104f, 40f, DIM, RIGHT, bold = true)
+            box(x, y, CORNER, h, look.face, 18f)
+            label(name, x + 18f, y + pick(32f, 40f), pick(22f, 30f), DIM, bold = true)
+            label(of, x + CORNER - 18f, y + h - 20f, pick(40f, 46f), DIM, RIGHT, bold = true)
             val used = 18f + if (of.isEmpty()) 0f else paint.measureText(of)
-            label(value, x + CORNER - used, y + 104f, 72f, INK, RIGHT, bold = true, width = CORNER - used - 14f)
-            if (onLeft) left += 140f else right += 140f
+            label(value, x + CORNER - used, y + h - 20f, pick(72f, 92f), INK, RIGHT, bold = true, width = CORNER - used - 14f)
+            if (onLeft) left += h + 16f else right += h + 16f
         }
         if (RaceText.shows(v, RaceText.RANK)) corner("POSITION", "${v[Field.Rank]}", " / ${v[Field.Cars]}")
         if (RaceText.shows(v, RaceText.LAP)) corner("LAP", "${v[Field.Lap]}", " / ${v[Field.Laps]}")
@@ -315,38 +329,46 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         if (RaceText.shows(v, RaceText.LAP)) large += Triple("LAP", "${v[Field.Lap]}", " / ${v[Field.Laps]}")
         else if (v[Field.Covered] >= 0) large += Triple("COMPLETED", "${v[Field.Covered]}", " %")
         val width = (WIDTH + 14f) / large.size
+        val h = pick(104f, 138f)
         large.forEachIndexed { i, (name, value, of) ->
             val x = INSTRUMENTS + i * width
-            box(x, LOWER, width - 14f, 104f, look.face, 18f)
-            label(name, x + 18f, LOWER + 30f, 22f, DIM, bold = true)
-            label(of, x + width - 32f, LOWER + 90f, 38f, DIM, RIGHT, bold = true)
+            box(x, below, width - 14f, h, look.face, 18f)
+            label(name, x + 18f, below + pick(30f, 38f), pick(22f, 28f), DIM, bold = true, width = width - 40f)
+            label(of, x + width - 32f, below + h - pick(14f, 18f), pick(38f, 44f), DIM, RIGHT, bold = true)
             val used = 34f + paint.measureText(of)
-            label(value, x + width - used, LOWER + 90f, 68f, INK, RIGHT, bold = true, width = width - used - 10f)
+            label(value, x + width - used, below + h - pick(14f, 18f), pick(68f, 90f), INK, RIGHT, bold = true, width = width - used - 10f)
         }
-        val times = LOWER + 154f
-        label("TIME", INSTRUMENTS + 4f, times, 28f, DIM, bold = true)
+        val times = below + pick(154f, 200f)
+        val size = pick(44f, 54f)
+        label("TIME", INSTRUMENTS + 4f, times, pick(28f, 32f), DIM, bold = true)
         if (RaceText.shows(v, RaceText.BEST)) {
-            label(time(v[Field.LapTime]), INSTRUMENTS + 240f, times + 4f, 44f, INK, RIGHT, bold = true, width = 150f)
-            label("BEST", INSTRUMENTS + 264f, times, 28f, DIM, bold = true)
-            label(time(v[Field.BestLap]), INSTRUMENTS + WIDTH - 4f, times + 4f, 44f, GOLD, RIGHT, bold = true, width = 150f)
+            label(time(v[Field.LapTime]), INSTRUMENTS + pick(240f, 246f), times + 4f, size, INK, RIGHT, bold = true, width = 150f)
+            label("BEST", INSTRUMENTS + 264f, times, pick(28f, 32f), DIM, bold = true)
+            label(time(v[Field.BestLap]), INSTRUMENTS + WIDTH - 4f, times + 4f, size, GOLD, RIGHT, bold = true, width = 150f)
         } else {
-            label(time(v[Field.LapTime]), INSTRUMENTS + WIDTH - 4f, times + 4f, 44f, INK, RIGHT, bold = true)
+            label(time(v[Field.LapTime]), INSTRUMENTS + WIDTH - 4f, times + 4f, size, INK, RIGHT, bold = true)
         }
-        val top = times + 24f
+        val top = times + pick(24f, 30f)
         if (v[Field.Chase] != 0) return chase(v, top)
+        if (v[Field.Board] > 0) board(v, top)
+    }
+
+    private fun Pen.board(v: GamePanelFrame, top: Float) {
         val rows = v[Field.Board]
-        if (rows == 0) return
-        val height = min((BOTTOM - top) / rows, 48f)
-        val size = min(height * .68f, 32f)
+        val height = min((lower - top) / rows, pick(48f, 74f))
+        val size = min(height * .68f, pick(32f, 44f))
         for (i in 0 until rows) {
             val racer = RoadRacer(v, i)
             val y = top + i * height
             if (racer.own) box(INSTRUMENTS, y + 2f, WIDTH, height - 4f, look.face, 10f)
             val color = if (racer.own) look.accent else INK
             label("${i + 1}", INSTRUMENTS + 28f, y + height / 2 + size * .36f, size, if (racer.own) look.accent else DIM, CENTER, bold = true)
-            label(if (racer.own) "YOU" else racer.name, INSTRUMENTS + 60f, y + height / 2 + size * .36f, size, color, bold = true, width = 260f)
+            label(if (racer.own) "YOU" else racer.name, INSTRUMENTS + pick(60f, 64f), y + height / 2 + size * .36f, size, color, bold = true, width = 260f)
             val gap = racer.gap ?: continue
-            if (!racer.own) label(if (wanted) distance(gap, v[Field.Miles] != 0) else gap(gap), INSTRUMENTS + WIDTH - 14f, y + height / 2 + size * .36f, size, if (gap < 0) ORANGE else DIM, RIGHT, bold = true)
+            if (!racer.own) {
+                val behind = if (wanted) distance(gap, v[Field.Miles] != 0) else gap(gap)
+                label(behind, INSTRUMENTS + WIDTH - 14f, y + height / 2 + size * .36f, size, if (gap < 0) ORANGE else DIM, RIGHT, bold = true)
+            }
         }
     }
 
@@ -354,52 +376,65 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
     private fun Pen.chase(v: GamePanelFrame, top: Float) {
         val cooldown = v[Field.Chase] == RoadChase.Cooldown.ordinal
         val middle = INSTRUMENTS + WIDTH / 2
-        val bar = top + 40f
-        box(INSTRUMENTS, bar, WIDTH, 26f, look.face, 8f)
+        val bar = top + pick(40f, 46f)
+        val thick = pick(26f, 32f)
+        val words = top + pick(28f, 32f)
+        val large = pick(30f, 33f)
+        box(INSTRUMENTS, bar, WIDTH, thick, look.face, 8f)
         if (cooldown) {
-            label("COOLDOWN", INSTRUMENTS, top + 28f, 30f, GOAL, bold = true)
-            box(INSTRUMENTS, bar, WIDTH * v[Field.Hidden] / 1000f, 26f, GOAL, 8f)
+            label("COOLDOWN", INSTRUMENTS, words, large, GOAL, bold = true)
+            box(INSTRUMENTS, bar, WIDTH * v[Field.Hidden] / 1000f, thick, GOAL, 8f)
         } else {
-            label("BUSTED", INSTRUMENTS, top + 28f, 30f, RED, bold = true)
-            label("EVADE", INSTRUMENTS + WIDTH, top + 28f, 30f, GREEN, RIGHT, bold = true)
+            label("BUSTED", INSTRUMENTS, words, large, RED, bold = true)
+            label("EVADE", INSTRUMENTS + WIDTH, words, large, GREEN, RIGHT, bold = true)
             val part = -v[Field.Caught] / 1000f * WIDTH / 2
-            box(middle + min(part, 0f), bar, abs(part), 26f, if (part < 0) RED else GREEN, 4f)
-            line(middle, bar - 5f, middle, bar + 31f, INK, 4f)
+            box(middle + min(part, 0f), bar, abs(part), thick, if (part < 0) RED else GREEN, 4f)
+            line(middle, bar - 5f, middle, bar + thick + 5f, INK, 4f)
         }
-        if (v[Field.Backup] > 0) label("BACKUP " + time(v[Field.Backup]), middle, top + 26f, 26f, INK, CENTER, bold = true, width = 200f)
+        if (v[Field.Backup] > 0) {
+            label("BACKUP " + time(v[Field.Backup]), middle + pick(0f, 10f), words - pick(2f, 0f), pick(26f, 32f), INK, CENTER, bold = true,
+                width = pick(200f, 262f))
+        }
         val values = listOf("TIME" to time(v[Field.ChaseTime]), "POLICE" to "${v[Field.Police]}", "WRECKED" to "${v[Field.Wrecked]}",
             "DAMAGED" to "${v[Field.Damaged]}", "COST" to money(v[Field.Cost]), "BOUNTY" to "%,d".format(Locale.US, v[Field.Bounty]))
-        val rows = 3 + v[Field.Milestones]
-        val height = min((BOTTOM - bar - 38f) / rows, 48f)
+        // In a high page a goal has two rows, because its text is larger there.
+        val each = pick(1f, 1.5f)
+        val height = min((lower - bar - 38f) / (3 + each * v[Field.Milestones]), pick(48f, 62f))
         val half = WIDTH / 2
+        val under = bar + pick(34f, 38f)
         values.forEachIndexed { i, (name, value) ->
             val x = INSTRUMENTS + i % 2 * (half + 10f)
-            val y = bar + 34f + (i / 2 + 1) * height - height * .26f
-            label(name, x + 4f, y, min(height * .56f, 24f), DIM, bold = true)
-            label(value, x + half - 14f, y + 2f, min(height * .8f, 36f), INK, RIGHT, bold = true, width = half - 120f)
+            val y = under + (i / 2 + 1) * height - height * .26f
+            label(name, x + 4f, y, min(height * pick(.56f, .64f), pick(24f, 27f)), DIM, bold = true)
+            val used = if (high) paint.measureText(name) + 22f else 120f
+            label(value, x + half - 14f, y + 2f, min(height * .8f, pick(36f, 46f)), INK, RIGHT, bold = true, width = half - used)
         }
         for (i in 0 until v[Field.Milestones]) {
             val goal = RoadGoal(v, i)
-            val y = bar + 38f + (3 + i) * height
-            box(INSTRUMENTS, y, WIDTH, height - 5f, look.face, 8f)
+            val y = bar + 38f + (3 + i * each) * height
+            val h = height * each
+            box(INSTRUMENTS, y, WIDTH, h - 5f, look.face, 8f)
             // The clock of an evasion runs down, all others up.
             val part = if (goal.done) 1f else goal.now.toFloat() / goal.goal.coerceAtLeast(1)
-            box(INSTRUMENTS, y, WIDTH * part.coerceIn(0f, 1f), height - 5f, if (goal.done) 0xff4c5a2a.toInt() else 0xff5a4220.toInt(), 8f)
-            val size = min(height * .56f, 24f)
-            label(goal.kind.label, INSTRUMENTS + 12f, y + height * .62f, size, if (goal.done) GREEN else INK, bold = true, width = 250f)
-            label(progress(goal), INSTRUMENTS + WIDTH - 12f, y + height * .62f, size, if (goal.done) GREEN else INK, RIGHT, bold = true, width = 230f)
+            box(INSTRUMENTS, y, WIDTH * part.coerceIn(0f, 1f), h - 5f, if (goal.done) 0xff4c5a2a.toInt() else 0xff5a4220.toInt(), 8f)
+            val size = if (high) min(h * .38f, 32f) else min(h * .56f, 24f)
+            label(goal.kind.label, INSTRUMENTS + 12f, y + h * pick(.62f, .4f), size, if (goal.done) GREEN else INK, bold = true, width = pick(250f, 480f))
+            label(progress(goal), INSTRUMENTS + WIDTH - 12f, y + h * pick(.62f, .84f), size * pick(1f, 1.15f), if (goal.done) GREEN else INK, RIGHT, bold = true,
+                width = pick(230f, 480f))
         }
     }
 
     /** How keen the police are on his car, with what is still missing for the next step. */
     private fun Pen.heat(v: GamePanelFrame, x: Float) {
         if (v[Field.Heat] == 0) return
-        val y = TOP + MAP_HEIGHT - 82f
-        box(x, y, 180f, 66f, 0xd00d1210.toInt(), 14f)
-        label("HEAT", x + 14f, y + 36f, 26f, DIM, bold = true)
-        label("x${v[Field.Heat] / 1000}", x + 166f, y + 40f, 38f, ORANGE, RIGHT, bold = true)
-        box(x + 14f, y + 49f, 152f, 8f, look.face, 4f)
-        box(x + 14f, y + 49f, 152f * (v[Field.Heat] % 1000) / 1000f, 8f, ORANGE, 4f)
+        val y = upper + mapHeight - 82f
+        enlarged(pick(1f, 1.3f), x + 180f, y + 66f) {
+            box(x, y, 180f, 66f, 0xd00d1210.toInt(), 14f)
+            label("HEAT", x + 14f, y + 36f, 26f, DIM, bold = true)
+            label("x${v[Field.Heat] / 1000}", x + 166f, y + 40f, 38f, ORANGE, RIGHT, bold = true)
+            box(x + 14f, y + 49f, 152f, 8f, look.face, 4f)
+            box(x + 14f, y + 49f, 152f * (v[Field.Heat] % 1000) / 1000f, 8f, ORANGE, 4f)
+        }
     }
 
     companion object {
@@ -445,10 +480,13 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         private const val DARK_RED = 0xff4d1a18.toInt()
 
         private const val LEFT = 24f
-        private const val TOP = 24f
         private const val MAP_WIDTH = 700f
-        private const val MAP_HEIGHT = 752f
-        private const val BOTTOM = TOP + MAP_HEIGHT
+        private val Pen.mapHeight get() = pick(752f, 1004f)
+
+        /** Where the page begins and ends, and where there is room below the dial. */
+        private val Pen.upper get() = pick(24f, -102f)
+        private val Pen.lower get() = upper + mapHeight
+        private val Pen.below get() = pick(436f, 368f)
 
         /** How much of the map's height is on the page, in steps. */
         private val SPANS = floatArrayOf(.24f, .5f, 1f)
@@ -465,6 +503,6 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         private const val SCALE = 190f
         private const val BOTTLE = 217f
         private const val TURBO_WIDTH = 220f
-        private const val LOWER = 436f
+
     }
 }
