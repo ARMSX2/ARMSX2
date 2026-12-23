@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
+import java.io.InputStream
 
 /**
  * What PS2 Mode's CD Player and DVD player play, and where it comes from: the music and videos
@@ -349,11 +350,16 @@ internal object Ps2Media {
     fun import(context: Context, kind: Kind, uri: Uri): Boolean = runCatching {
         val name = DocumentFile.fromSingleUri(context, uri)?.name ?: uri.lastPathSegment?.substringAfterLast('/') ?: return false
         if (!plays(kind, name)) return false
-        val out = File(dir(context, kind), name)
-        context.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return false
+        if (!addFile(dir(context, kind), name) { context.contentResolver.openInputStream(uri) }) return false
         changes.intValue++
         true
     }.getOrDefault(false)
+
+    /** Copies what [open] reads into [dir] as [name]; false when it could not be opened. */
+    internal fun addFile(dir: File, name: String, open: () -> InputStream?): Boolean {
+        open()?.use { input -> File(dir, name).outputStream().use { input.copyTo(it) } } ?: return false
+        return true
+    }
 
     /**
      * Delete: [items] gone from the [kind] folder, and a folder in it they leave holding nothing but
