@@ -945,6 +945,7 @@ object SecondScreen {
                 runCatching { trackAchievements() }
             } else {
                 raItems = emptyList()
+                raBase = emptyList()
             }
 
             // Read charge straight from BatteryManager rather than plumbing state over from the
