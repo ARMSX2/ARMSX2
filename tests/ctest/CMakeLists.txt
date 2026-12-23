@@ -25,3 +25,6 @@ endmacro()
 
 add_subdirectory(common)
 add_subdirectory(core)
+if(UNIX AND ENABLE_LIBRETRO)
+	add_subdirectory(libretro)
+endif()
