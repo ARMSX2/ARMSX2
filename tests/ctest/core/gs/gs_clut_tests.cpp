@@ -321,20 +321,6 @@ TEST_F(GSClutTest, CSM2With16BitPaletteStartsAtTheOriginAndDoesNotRepeat)
 }
 } // namespace
 
-// ---------------------------------------------------------------------------
-// The load's addressing mode, as an input to the expanded palette.
-// ---------------------------------------------------------------------------
-
-// The load's CSM, which Read32's four-bit 32-bit path consults (a CSM1 read after a CSM0 load
-// un-swizzles) and no read-side register carries.
-TEST_F(GSClutTest, GetCLUTCSMReportsTheLoadsAddressingMode)
-{
-	SeedPalette(PSMCT32, 0);
-	GIFRegTEX0 t = ClutTEX0(0, PSMCT32, 0, 1, PSMT8);
-	Load(t);
-	EXPECT_EQ(m_clut->GetCLUTCSM(), 0u);
-}
-
 // The read serial names the contents of the expanded palette: it moves whenever Read32 rebuilds the buffer, so a
 // reader that saw the same serial before sees the same entries. The burst memo fingerprints the palette once per
 // serial instead of once per draw.

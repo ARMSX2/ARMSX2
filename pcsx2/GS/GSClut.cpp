@@ -99,11 +99,6 @@ u32 GSClut::GetCLUTCPSM()
 	return m_write.TEX0.CPSM;
 }
 
-u32 GSClut::GetCLUTCSM()
-{
-	return m_write.TEX0.CSM;
-}
-
 void GSClut::SetNextCLUTTEX0(u64 TEX0)
 {
 	m_write.next_tex0 = TEX0;
@@ -734,171 +729,6 @@ __forceinline void GSClut::ReadCLUT_T32_I4(const u16* RESTRICT clut, u32* RESTRI
 	d[3] = v3;
 }
 
-#if 0
-__forceinline void GSClut::ReadCLUT_T32_I4(const u16* RESTRICT clut, u32* RESTRICT dst32, u64* RESTRICT dst64)
-{
-	GSVector4i* s = (GSVector4i*)clut;
-	GSVector4i* d32 = (GSVector4i*)dst32;
-	GSVector4i* d64 = (GSVector4i*)dst64;
-
-	GSVector4i s0 = s[0];
-	GSVector4i s1 = s[1];
-	GSVector4i s2 = s[32];
-	GSVector4i s3 = s[33];
-
-	GSVector4i::sw16(s0, s2, s1, s3);
-
-	d32[0] = s0;
-	d32[1] = s1;
-	d32[2] = s2;
-	d32[3] = s3;
-
-	ExpandCLUT64_T32(s0, s0, s1, s2, s3, &d64[0]);
-	ExpandCLUT64_T32(s1, s0, s1, s2, s3, &d64[32]);
-	ExpandCLUT64_T32(s2, s0, s1, s2, s3, &d64[64]);
-	ExpandCLUT64_T32(s3, s0, s1, s2, s3, &d64[96]);
-}
-#endif
-
-#if 0
-void GSClut::ReadCLUT_T16_I8(const u16* RESTRICT clut, u32* RESTRICT dst)
-{
-	for(int i = 0; i < 256; i += 16)
-	{
-		ReadCLUT_T16_I4(&clut[i], &dst[i]);
-	}
-}
-#endif
-
-#if 0
-__forceinline void GSClut::ReadCLUT_T16_I4(const u16* RESTRICT clut, u32* RESTRICT dst)
-{
-	GSVector4i* s = (GSVector4i*)clut;
-	GSVector4i* d = (GSVector4i*)dst;
-
-	GSVector4i v0 = s[0];
-	GSVector4i v1 = s[1];
-
-	d[0] = v0.upl16();
-	d[1] = v0.uph16();
-	d[2] = v1.upl16();
-	d[3] = v1.uph16();
-}
-#endif
-
-#if 0
-__forceinline void GSClut::ReadCLUT_T16_I4(const u16* RESTRICT clut, u32* RESTRICT dst32, u64* RESTRICT dst64)
-{
-	GSVector4i* s = (GSVector4i*)clut;
-	GSVector4i* d32 = (GSVector4i*)dst32;
-	GSVector4i* d64 = (GSVector4i*)dst64;
-
-	GSVector4i v0 = s[0];
-	GSVector4i v1 = s[1];
-
-	GSVector4i s0 = v0.upl16();
-	GSVector4i s1 = v0.uph16();
-	GSVector4i s2 = v1.upl16();
-	GSVector4i s3 = v1.uph16();
-
-	d32[0] = s0;
-	d32[1] = s1;
-	d32[2] = s2;
-	d32[3] = s3;
-
-	ExpandCLUT64_T16(s0, s0, s1, s2, s3, &d64[0]);
-	ExpandCLUT64_T16(s1, s0, s1, s2, s3, &d64[32]);
-	ExpandCLUT64_T16(s2, s0, s1, s2, s3, &d64[64]);
-	ExpandCLUT64_T16(s3, s0, s1, s2, s3, &d64[96]);
-}
-#endif
-
-void GSClut::ExpandCLUT64_T32_I8(const u32* RESTRICT src, u64* RESTRICT dst)
-{
-	GSVector4i* s = (GSVector4i*)src;
-	GSVector4i* d = (GSVector4i*)dst;
-
-	const GSVector4i s0 = s[0];
-	const GSVector4i s1 = s[1];
-	const GSVector4i s2 = s[2];
-	const GSVector4i s3 = s[3];
-
-	ExpandCLUT64_T32(s0, s0, s1, s2, s3, &d[0]);
-	ExpandCLUT64_T32(s1, s0, s1, s2, s3, &d[32]);
-	ExpandCLUT64_T32(s2, s0, s1, s2, s3, &d[64]);
-	ExpandCLUT64_T32(s3, s0, s1, s2, s3, &d[96]);
-}
-
-__forceinline void GSClut::ExpandCLUT64_T32(const GSVector4i& hi, const GSVector4i& lo0, const GSVector4i& lo1, const GSVector4i& lo2, const GSVector4i& lo3, GSVector4i* dst)
-{
-	ExpandCLUT64_T32(hi.xxxx(), lo0, &dst[0]);
-	ExpandCLUT64_T32(hi.xxxx(), lo1, &dst[2]);
-	ExpandCLUT64_T32(hi.xxxx(), lo2, &dst[4]);
-	ExpandCLUT64_T32(hi.xxxx(), lo3, &dst[6]);
-	ExpandCLUT64_T32(hi.yyyy(), lo0, &dst[8]);
-	ExpandCLUT64_T32(hi.yyyy(), lo1, &dst[10]);
-	ExpandCLUT64_T32(hi.yyyy(), lo2, &dst[12]);
-	ExpandCLUT64_T32(hi.yyyy(), lo3, &dst[14]);
-	ExpandCLUT64_T32(hi.zzzz(), lo0, &dst[16]);
-	ExpandCLUT64_T32(hi.zzzz(), lo1, &dst[18]);
-	ExpandCLUT64_T32(hi.zzzz(), lo2, &dst[20]);
-	ExpandCLUT64_T32(hi.zzzz(), lo3, &dst[22]);
-	ExpandCLUT64_T32(hi.wwww(), lo0, &dst[24]);
-	ExpandCLUT64_T32(hi.wwww(), lo1, &dst[26]);
-	ExpandCLUT64_T32(hi.wwww(), lo2, &dst[28]);
-	ExpandCLUT64_T32(hi.wwww(), lo3, &dst[30]);
-}
-
-__forceinline void GSClut::ExpandCLUT64_T32(const GSVector4i& hi, const GSVector4i& lo, GSVector4i* dst)
-{
-	dst[0] = lo.upl32(hi);
-	dst[1] = lo.uph32(hi);
-}
-
-#if 0
-void GSClut::ExpandCLUT64_T16_I8(const u32* RESTRICT src, u64* RESTRICT dst)
-{
-	GSVector4i* s = (GSVector4i*)src;
-	GSVector4i* d = (GSVector4i*)dst;
-
-	GSVector4i s0 = s[0];
-	GSVector4i s1 = s[1];
-	GSVector4i s2 = s[2];
-	GSVector4i s3 = s[3];
-
-	ExpandCLUT64_T16(s0, s0, s1, s2, s3, &d[0]);
-	ExpandCLUT64_T16(s1, s0, s1, s2, s3, &d[32]);
-	ExpandCLUT64_T16(s2, s0, s1, s2, s3, &d[64]);
-	ExpandCLUT64_T16(s3, s0, s1, s2, s3, &d[96]);
-}
-#endif
-
-__forceinline void GSClut::ExpandCLUT64_T16(const GSVector4i& hi, const GSVector4i& lo0, const GSVector4i& lo1, const GSVector4i& lo2, const GSVector4i& lo3, GSVector4i* dst)
-{
-	ExpandCLUT64_T16(hi.xxxx(), lo0, &dst[0]);
-	ExpandCLUT64_T16(hi.xxxx(), lo1, &dst[2]);
-	ExpandCLUT64_T16(hi.xxxx(), lo2, &dst[4]);
-	ExpandCLUT64_T16(hi.xxxx(), lo3, &dst[6]);
-	ExpandCLUT64_T16(hi.yyyy(), lo0, &dst[8]);
-	ExpandCLUT64_T16(hi.yyyy(), lo1, &dst[10]);
-	ExpandCLUT64_T16(hi.yyyy(), lo2, &dst[12]);
-	ExpandCLUT64_T16(hi.yyyy(), lo3, &dst[14]);
-	ExpandCLUT64_T16(hi.zzzz(), lo0, &dst[16]);
-	ExpandCLUT64_T16(hi.zzzz(), lo1, &dst[18]);
-	ExpandCLUT64_T16(hi.zzzz(), lo2, &dst[20]);
-	ExpandCLUT64_T16(hi.zzzz(), lo3, &dst[22]);
-	ExpandCLUT64_T16(hi.wwww(), lo0, &dst[24]);
-	ExpandCLUT64_T16(hi.wwww(), lo1, &dst[26]);
-	ExpandCLUT64_T16(hi.wwww(), lo2, &dst[28]);
-	ExpandCLUT64_T16(hi.wwww(), lo3, &dst[30]);
-}
-
-__forceinline void GSClut::ExpandCLUT64_T16(const GSVector4i& hi, const GSVector4i& lo, GSVector4i* dst)
-{
-	dst[0] = lo.upl16(hi);
-	dst[1] = lo.uph16(hi);
-}
-
 // TODO
 
 constinit const GSVector4i GSClut::m_bm = GSVector4i::cxpr(0x00007c00);
@@ -960,23 +790,6 @@ bool GSClut::WriteState::IsDirty(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TE
 	{
 		this->TEX0.U64 = TEX0.U64;
 		this->TEXCLUT.U64 = TEXCLUT.U64;
-	}
-
-	return is_dirty;
-}
-
-bool GSClut::ReadState::IsDirty(const GIFRegTEX0& TEX0)
-{
-	constexpr u64 mask = 0x1FFFFFE000000000ull; // CSA CSM CPSM CBP
-
-	bool is_dirty = dirty;
-
-	if (((this->TEX0.U64 ^ TEX0.U64) & mask) || (GSLocalMemory::m_psm[this->TEX0.PSM].pal != GSLocalMemory::m_psm[TEX0.PSM].pal))
-		is_dirty |= true;
-
-	if (!is_dirty)
-	{
-		this->TEX0.U64 = TEX0.U64;
 	}
 
 	return is_dirty;

@@ -194,7 +194,6 @@ struct TestData
 	alignas(64) u8 block[256];
 	alignas(64) u8 output[256 * (32 / 4)];
 	alignas(64) u32 clut32[256];
-	alignas(64) u64 clut64[256];
 
 	/// Get some input data with pixel values counting up from 0
 	static TestData Linear()
@@ -206,7 +205,6 @@ struct TestData
 			output.block[i] = i;
 			output.clut32[i] = i | (i << 16);
 		}
-		GSClut::ExpandCLUT64_T32_I8(output.clut32, output.clut64);
 		return output;
 	}
 
@@ -221,7 +219,6 @@ struct TestData
 			output.block[i] = rand();
 			output.clut32[i] = rand();
 		}
-		GSClut::ExpandCLUT64_T32_I8(output.clut32, output.clut64);
 		return output;
 	}
 
