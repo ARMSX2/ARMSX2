@@ -7,6 +7,7 @@
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -33,7 +34,7 @@ namespace GamePanels
 		constexpr u32 INSTRUMENTS = 0x14, PARTS = 0x58, CHOSEN = 0x5c;
 		constexpr u32 MAP_PART = 0x02, INSTRUMENTS_PART = 0x08, TIMES_PART = 0x10, LAP_PART = 0x20, RANK_PART = 0x40;
 		constexpr u32 KNOWN_PARTS = 0x7ff;
-		constexpr u32 RACE_DASHBOARD = 0x67e278; // what the object starts with. A licence test has another kind.
+		constexpr u32 RACE_DASHBOARD = 0x67e278, LICENCE_DASHBOARD = 0x680d00; // what the two kinds of object start with
 
 		struct Race
 		{
@@ -77,6 +78,22 @@ namespace GamePanels
 		{
 			const s32 ms = m.Read<s32>(address);
 			return ms >= 0 && ms < 359999999 ? ms : NO_TIME;
+		}
+
+		/// What a licence test takes for gold, silver and bronze. None where the game has something else to show there.
+		std::optional<std::array<s32, 3>> TimesToBeat(const Memory& m, u32 dashboard)
+		{
+			if (m.Read(dashboard) != LICENCE_DASHBOARD || m.Read(dashboard + 0x4380) != 1)
+				return std::nullopt;
+			std::array<s32, 3> times;
+			for (u32 i = 0; i < 3; i++)
+			{
+				const u32 item = dashboard + 0x3f30 + i * 0x70;
+				times[i] = Time(m, item + 0x6c);
+				if (!m.Read<u8>(item) || times[i] <= (i ? times[i - 1] : 0))
+					return std::nullopt;
+			}
+			return times;
 		}
 
 		s32 Hundredths(float value) { return static_cast<s32>(std::lround(value * 100)); }
@@ -175,6 +192,8 @@ namespace GamePanels
 		f[LapTime] = Time(m, d + 0x1664);
 		f[LastLap] = Time(m, d + 0x15f4);
 		f[BestLap] = Time(m, d + 0x1514);
+		if (const auto times = TimesToBeat(m, d))
+			std::copy(times->begin(), times->end(), &f[GoldTime]);
 		if (((f[Shown] & SHOWS_RANK) && (f[Rank] < 1 || f[Rank] > f[Cars])) ||
 			((f[Shown] & SHOWS_LAP) && (f[Lap] < 0 || f[Lap] > 9999 || f[Laps] < 0 || f[Laps] > 9999)))
 			return false;
@@ -284,10 +303,14 @@ namespace GamePanels
 		if ((m.Read(parts) | chosen) & ~KNOWN_PARTS)
 			return {};
 		const auto part = [&](Item item, u32 bit) { return Switch{Bit(item), parts, bit, 0, chosen & bit}; };
-		std::vector<Switch> switches = {part(Item::Map, MAP_PART), part(Item::Rank, RANK_PART), part(Item::Lap, LAP_PART)};
-		// In a licence test this part has the times to beat as well, which the panel does not show.
-		if (m.Read(race->dashboard) == RACE_DASHBOARD)
-			switches.push_back(part(Item::Times, TIMES_PART));
+		std::vector<Switch> switches = {part(Item::Map, MAP_PART), part(Item::Rank, RANK_PART), part(Item::Lap, LAP_PART),
+			part(Item::Times, TIMES_PART)};
+		// In a licence test the times to beat go with the others, and so does the number of cones that were knocked over, which
+		// is not on the panel.
+		const u32 cones = race->dashboard + 0x42c8;
+		if (m.Read(race->dashboard) != RACE_DASHBOARD &&
+			(!TimesToBeat(m, race->dashboard) || (m.Read<u8>(cones) && m.Read<s32>(cones + 0x6c) > 0)))
+			switches.back().items |= Bit(Item::Other);
 
 		// The message goes with the instruments. While there is one, they have to go by a switch of their own, which the game
 		// turns on again with every change of the view. It draws them once then before they are gone.

@@ -10,6 +10,7 @@
 #include "GamePanels/GamePanels.h"
 #include "GamePanelTestSupport.h"
 
+#include <array>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -30,6 +31,7 @@ namespace
 	constexpr u32 FILES = 0x1032000, TRACK = 0x1033000, OUTLINE = 0x1034000, PICTURE = 0x1035000, TRANSFERS = 0x1036000;
 	constexpr u32 COURSE = 0x1037000, PIXELS = 0x1040000, COLOURS = 0x1050000;
 	constexpr u32 PARTS = DASHBOARD + 0x58, CHOSEN = DASHBOARD + 0x5c, INSTRUMENTS = DASHBOARD + 0x108, MESSAGE = DASHBOARD + 0x228c;
+	constexpr u32 TO_BEAT = DASHBOARD + 0x3f30, CONES = DASHBOARD + 0x42c8;
 
 	constexpr u32 Car(u32 i) { return 0x1100000 + i * 0x10000; }
 	constexpr u32 Physics(u32 i) { return Car(i) + 0x4000; }
@@ -137,6 +139,19 @@ namespace
 			T value;
 			std::memcpy(&value, &bytes[address], sizeof(value));
 			return value;
+		}
+
+		/// Makes the race a licence test, with 17.5, 18 and 19.5 seconds to beat.
+		void PutLicenceTest()
+		{
+			Put(DASHBOARD, 0x680d00u);
+			Put(DASHBOARD + 0x4380, 1u);
+			Put(CONES, 0x01020301u);
+			for (u32 i = 0; i < 3; i++)
+			{
+				Put(TO_BEAT + i * 0x70, 0x01020301u);
+				Put(TO_BEAT + i * 0x70 + 0x6c, std::array{17500, 18000, 19500}[i]);
+			}
 		}
 
 		void Resize(u32 width, u32 height, u16 stride)
@@ -591,15 +606,60 @@ TEST(GranTurismo4Display, EachItemHasItsOwnSwitch)
 
 TEST(GranTurismo4Display, TheReaderDoesNotNotice) { GamePanelTest::ExpectTheReaderDoesNotNotice(GAME, RaceMemory().bytes); }
 
-TEST(GranTurismo4Display, ALicenceTestKeepsItsTimes)
+TEST(GranTurismo4, ALicenceTestHasTimesToBeat)
 {
 	RaceMemory memory;
-	memory.Put(DASHBOARD, 0x680d00u);
+	const Frame race = memory.Read();
+	memory.PutLicenceTest();
+	Frame expected = race;
+	expected[GoldTime] = 17500;
+	expected[SilverTime] = 18000;
+	expected[BronzeTime] = 19500;
+	EXPECT_EQ(memory.Read(), expected);
+
+	const std::tuple<u32, u32, const char*> wrong[] = {{DASHBOARD, 0x67e278, "a race"},
+		{DASHBOARD + 0x4380, 0, "something else to beat"}, {DASHBOARD + 0x4380, 2, "a word that is no answer"},
+		{TO_BEAT + 0x6c, 0, "no time for gold"}, {TO_BEAT + 0x6c, 359999999, "a time that stands for none"},
+		{TO_BEAT + 0x70 + 0x6c, 17500, "silver as fast as gold"}, {TO_BEAT + 0xe0 + 0x6c, 0xffffffff, "no time for bronze"},
+		{TO_BEAT + 0xe0, 0x01020300, "one that is not on the screen"}};
+	for (const auto& [address, value, what] : wrong)
+	{
+		RaceMemory bad;
+		bad.PutLicenceTest();
+		bad.Put(address, value);
+		EXPECT_EQ(bad.Read(), race) << what;
+	}
+}
+
+TEST(GranTurismo4Display, ALicenceTestKeepsWhatThePanelDoesNotHave)
+{
+	RaceMemory memory;
+	memory.PutLicenceTest();
+	GamePanelTest::ExpectTheReaderDoesNotNotice(GAME, memory.bytes);
 	OwnDisplay display;
 	display.Update(GAME, memory.bytes, ALL, false);
+	EXPECT_EQ(memory.Get(PARTS), 0x380u);
+
+	// The number of cones he has knocked over is on the game's screen only.
+	const std::tuple<u32, u32, u32> cones[] = {{CONES + 0x6c, 2, 0}, {CONES + 0x6c, 2, 0xffffffff}};
+	for (const auto& [address, some, none] : cones)
+	{
+		memory.Put(address, some);
+		EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false));
+		EXPECT_EQ(memory.Get(PARTS), 0x390u);
+		EXPECT_FALSE(display.Update(GAME, memory.bytes, ALL, false));
+		memory.Put(address, none);
+		EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false));
+		EXPECT_EQ(memory.Get(PARTS), 0x380u);
+	}
+	memory.Put(CONES, 0u);
+	memory.Put(CONES + 0x6c, 2u);
+	EXPECT_FALSE(display.Update(GAME, memory.bytes, ALL, false)) << "a number that is not drawn";
+
+	// And so is what there is to beat when it is not a time.
+	memory.Put(DASHBOARD + 0x4380, 0u);
+	EXPECT_TRUE(display.Update(GAME, memory.bytes, ALL, false));
 	EXPECT_EQ(memory.Get(PARTS), 0x390u);
-	EXPECT_EQ(memory.Get(INSTRUMENTS), 0xbe010200u);
-	EXPECT_FALSE(display.Update(GAME, memory.bytes, ALL, false));
 }
 
 TEST(GranTurismo4Display, OnlyWhatWasTakenOffAndTheGameStillWantsComesBack)

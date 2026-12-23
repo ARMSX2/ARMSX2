@@ -24,6 +24,17 @@ internal object RaceText {
     fun time(ms: Int): String =
         if (ms < 0) "-'--.---" else String.format(Locale.ROOT, "%d'%02d.%03d", ms / 60000, ms / 1000 % 60, ms % 1000)
 
+    /** The times to beat in a licence test, for gold, silver and bronze, or none. */
+    fun toBeat(v: GamePanelFrame): List<Int> =
+        listOf(v[Field.GoldTime], v[Field.SilverTime], v[Field.BronzeTime]).takeIf { it[0] > 0 }.orEmpty()
+
+    /**
+     * The first of the [times] that he can still beat, or as many as there are when it is too late for all of them. The
+     * clock starts again with every lap, so in a test of several laps it says nothing about them.
+     */
+    fun withinReach(v: GamePanelFrame, times: List<Int>): Int =
+        if (shows(v, LAP) && v[Field.Laps] != 1) 0 else times.count { it < v[Field.LapTime] }
+
     fun gear(gear: Int): String = if (gear == 0) "R" else gear.toString()
 
     /** A distance in hundredths of a metre, to the nearest metre and without its sign. */

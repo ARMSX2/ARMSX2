@@ -82,4 +82,24 @@ class RaceTextTest {
         assertTrue(RaceText.shows(v, RaceText.BEST))
         for (other in listOf(RaceText.RANK, RaceText.CLOCK, RaceText.LAST)) assertFalse(RaceText.shows(v, other))
     }
+
+    @Test fun theBestTimeStillWithinReachIsKnown() {
+        val v = GamePanelFrame()
+        fun put(field: Field, value: Int) { v.values[field.ordinal] = value }
+        assertEquals("a race", emptyList<Int>(), RaceText.toBeat(v))
+        put(Field.GoldTime, 17_500)
+        put(Field.SilverTime, 18_000)
+        put(Field.BronzeTime, 19_500)
+        val times = RaceText.toBeat(v)
+        assertEquals(listOf(17_500, 18_000, 19_500), times)
+        for ((clock, reach) in listOf(NO_TIME to 0, 0 to 0, 17_500 to 0, 17_501 to 1, 18_001 to 2, 19_501 to 3)) {
+            put(Field.LapTime, clock)
+            assertEquals("$clock", reach, RaceText.withinReach(v, times))
+        }
+        put(Field.Shown, RaceText.LAP)
+        put(Field.Laps, 1)
+        assertEquals("one lap is the whole test", 3, RaceText.withinReach(v, times))
+        put(Field.Laps, 2)
+        assertEquals(0, RaceText.withinReach(v, times))
+    }
 }

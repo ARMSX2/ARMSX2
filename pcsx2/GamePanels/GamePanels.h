@@ -101,6 +101,9 @@ namespace GamePanels
 		Fuel,
 		Tank, // 0 when the event uses no fuel
 		Halted, // whether the game's own pause menu is open
+		GoldTime, // the times to beat in a licence test, like the times above, or 0 where there are none
+		SilverTime,
+		BronzeTime,
 		Foe, // the number of the colossus to beat next, or 0 until the player has met it
 		FoeHealth,
 		FoeCapacity, // 0 while it is not there

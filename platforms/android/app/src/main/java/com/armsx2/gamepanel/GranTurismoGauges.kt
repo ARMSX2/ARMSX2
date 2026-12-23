@@ -143,11 +143,18 @@ internal class GranTurismoGauges : GameGauges() {
         val large = ArrayList<Triple<String, Int, Int>>()
         if (RaceText.shows(v, RaceText.RANK)) large += Triple("POSITION", v[Field.Rank], v[Field.Cars])
         if (RaceText.shows(v, RaceText.LAP)) large += Triple("LAP", v[Field.Lap], v[Field.Laps])
+        // In a licence test the times to beat take the place of the gaps.
+        val toBeat = RaceText.toBeat(v)
         val lines = ArrayList<Triple<String, String, Int>>()
         if (RaceText.shows(v, RaceText.CLOCK)) lines += Triple("TIME", RaceText.time(v[Field.LapTime]), TEXT)
         if (RaceText.shows(v, RaceText.LAST)) lines += Triple("LAST", RaceText.time(v[Field.LastLap]), TEXT)
-        if (RaceText.shows(v, RaceText.BEST)) lines += Triple("BEST", RaceText.time(v[Field.BestLap]), Pen.GOLD)
-        if (RaceText.shows(v, RaceText.RANK) && v[Field.Cars] > 1) {
+        val best = if (toBeat.isEmpty()) Pen.GOLD else TEXT
+        if (RaceText.shows(v, RaceText.BEST)) lines += Triple("BEST", RaceText.time(v[Field.BestLap]), best)
+        val reach = lines.size + RaceText.withinReach(v, toBeat)
+        toBeat.forEachIndexed { i, time ->
+            lines += Triple(MEDALS[i].first, RaceText.time(time), if (lines.size < reach) LOST else MEDALS[i].second)
+        }
+        if (toBeat.isEmpty() && RaceText.shows(v, RaceText.RANK) && v[Field.Cars] > 1) {
             lines += Triple("AHEAD", RaceText.gap(RaceText.ahead(v)), ACCENT)
             lines += Triple("BEHIND", RaceText.gap(RaceText.behind(v)), ACCENT)
         }
@@ -168,6 +175,7 @@ internal class GranTurismoGauges : GameGauges() {
         val size = min(height * .72f, 76f)
         lines.forEachIndexed { i, (name, value, color) ->
             val y = top + block + height * i
+            if (toBeat.isNotEmpty() && i == reach) box(INSTRUMENTS - 8, y + 3, 1252 - INSTRUMENTS, height - 6, Pen.SLATE, 10f)
             label(name, INSTRUMENTS + 4, y + height / 2 + 10, 28f, Pen.DIM, bold = true)
             label(value, 1240f, y + height / 2 + size * .36f, size, color, RIGHT, bold = true, width = 360f)
             if (i > 0) line(INSTRUMENTS, y, 1244f, y, Pen.RULE)
@@ -200,6 +208,10 @@ internal class GranTurismoGauges : GameGauges() {
         const val ACCENT = 0xff7cc4ff.toInt()
         const val RED = 0xffff4438.toInt()
         const val GREEN = 0xff63d984.toInt()
+
+        /** The times to beat, by the colour of their cups, and one that is out of reach. */
+        const val LOST = 0xff5d6f82.toInt()
+        val MEDALS = listOf("GOLD" to Pen.GOLD, "SILVER" to 0xffd3dae2.toInt(), "BRONZE" to 0xffd98b52.toInt())
 
         const val INSTRUMENTS = 740f
         const val REV_BARS = 36
