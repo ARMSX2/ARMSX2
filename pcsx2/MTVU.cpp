@@ -496,7 +496,9 @@ void VU_Thread::Apply_MTVUChanges(u32 interrupts)
 	if (interrupts & InterruptFlagVUTBit)
 	{
 		mtvuInterrupts.fetch_and(~InterruptFlagVUTBit, std::memory_order_relaxed);
-		// Ends counted so far come before the stop, so they do not clear it.
+		// Takes in every end counted so far, so that none of them clears the stop. One may be of a program that VIF1
+		// started behind the stopped one. The stop still holds: the game's interrupt handler runs after the next event
+		// test and reads it from VPU_STAT.
 		ReadVU1Ends();
 		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
 		VU0.VI[REG_VPU_STAT].UL |= 0x0400;
