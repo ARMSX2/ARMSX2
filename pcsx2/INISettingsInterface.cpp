@@ -395,6 +395,19 @@ bool INISettingsInterface::AddToStringList(const char* section, const char* key,
 	return true;
 }
 
+#ifdef ENABLE_KOTLIN_UI
+std::vector<std::string> INISettingsInterface::GetSectionNames() const
+{
+	std::list<CSimpleIniA::Entry> sections;
+	m_ini.GetAllSections(sections);
+
+	std::vector<std::string> names;
+	for (const CSimpleIniA::Entry& section : sections)
+		names.emplace_back(section.pItem);
+	return names;
+}
+#endif
+
 std::vector<std::pair<std::string, std::string>> INISettingsInterface::GetKeyValueList(const char* section) const
 {
 	using Entry = CSimpleIniA::Entry;

@@ -1815,7 +1815,7 @@ std::string VMManager::GetSerialForGameSettings()
 	return (s_elf_override.empty() || Arcade::IsActive()) ? std::string(s_disc_serial) : std::string();
 }
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(ENABLE_KOTLIN_UI)
 // Set by the Android frontend. Its per-game settings live in the app's own store, and the file
 // read below is a copy it writes -- which it cannot even name until the disc CRC is known, and
 // that is here. Called with the name just before the read, so the file the database consults
@@ -1831,7 +1831,7 @@ bool VMManager::UpdateGameSettingsLayer()
 	{
 		const std::string serial = GetSerialForGameSettings();
 		std::string filename(GetGameSettingsPath(serial, s_disc_crc));
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(ENABLE_KOTLIN_UI)
 		if (g_android_before_game_settings_load)
 			g_android_before_game_settings_load(serial, filename);
 #endif

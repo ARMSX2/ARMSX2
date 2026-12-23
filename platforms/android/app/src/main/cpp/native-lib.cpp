@@ -1,6 +1,8 @@
 #include <jni.h>
+#ifdef __ANDROID__
 #include <android/native_window_jni.h>
 #include <android/log.h>
+#endif
 #include <unistd.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -35,6 +37,7 @@
 #include "GS/GSPerfMon.h"
 #include "GS/PanelRecord.h"
 #include "GS/PanelSync.h"
+#include "GS/GSHostOverlay.h"
 #include "GS/GSUtil.h" // GSUtil::AndroidAutoPrefersVulkan (Auto renderer steering)
 #include "GS/Renderers/Common/GSDevice.h" // GSDevice::SetShaderChainParams (shader chain params)
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
@@ -55,8 +58,10 @@
 #include "Input/InputManager.h"
 #include "USB/USB.h"
 #include "USB/deviceproxy.h"
+#ifdef __ANDROID__
 #include "USB/usb-mic/audiodev-oboe.h" // Android microphone capture (Audio settings, Microphone)
 #include "USB/usb-eyetoy/cam-android.h" // Android EyeToy camera (Controls, USB Devices)
+#endif
 #include "DEV9/ACCardReader.h"
 #include "DEV9/ACJV.h"
 #include "DEV9/ACSRAM.h"
@@ -65,7 +70,11 @@
 #include "ImGui/ImGuiFullscreen.h"
 #include "Achievements.h"
 #include "common/Error.h"
+#ifdef __ANDROID__
 #include "common/HTTPDownloaderAndroid.h"
+#else
+#include "KotlinBridge.h" // the SDL program is the host there
+#endif
 #include "Host.h"
 #include "Host/AudioStream.h"
 #include "PerGameOverrides.h"
@@ -103,6 +112,7 @@
 #include <vector>
 
 
+#ifdef __ANDROID__
 // Redirect stdout/stderr to Android logcat so Vixl/libc abort messages are visible.
 static void* stdout_redirect_thread(void* fd_ptr)
 {
@@ -128,6 +138,7 @@ static void redirect_stdout_to_logcat()
     pthread_create(&t, nullptr, stdout_redirect_thread, (void*)(intptr_t)pfds[0]);
     pthread_detach(t);
 }
+#endif
 
 #include <atomic>
 
@@ -169,7 +180,9 @@ int s_window_height = 0;
 // Populated so high-refresh handhelds (90/120Hz) pace against the real panel
 // instead of being 60Hz-blind. Guarded by s_window_mutex.
 float s_window_refresh_rate = 0.0f;
+#ifdef __ANDROID__
 ANativeWindow* s_window = nullptr;
+#endif
 // Guards s_window against the UI-thread surfaceChanged/surfaceDestroyed
 // writers racing the GS thread's AcquireRenderWindow reader. Without it the
 // GS thread can read s_window an instant before the UI thread releases the
@@ -182,11 +195,14 @@ static std::mutex s_window_mutex;
 // the next acquire or via ReleaseRenderWindow. Keeps the window alive past
 // the UI thread dropping its reference; surface creation on an abandoned
 // (but live) window fails cleanly instead of crashing.
+#ifdef __ANDROID__
 static ANativeWindow* s_acquired_window = nullptr;
+#endif
 
 // File-backed base settings store. V7 used MemorySettingsInterface here, which
 // made UI writes such as memory card slots, OSD toggles, and DEV9 options vanish
 // after a cold restart unless Kotlin also happened to mirror them.
+// Both stores stay null on Linux, where the program owns PCSX2.ini and secrets.ini.
 static std::unique_ptr<INISettingsInterface> s_settings_interface;
 static std::string s_settings_interface_path;
 // File-backed RetroAchievements credentials store. Holds Token (written by
@@ -205,16 +221,25 @@ static JavaVM*    s_jvm              = nullptr;
 static jclass     s_NativeApp_class  = nullptr;  // GlobalRef
 static jmethodID  s_vmSetPaused_mid  = nullptr;
 static jmethodID  s_onDiscProgramStarted_mid = nullptr;
-static jmethodID  s_onPadRumble_mid  = nullptr;
-static jmethodID  s_playSound_mid    = nullptr;
 static jmethodID  s_onAutoTuneCommitted_mid = nullptr;
 static jmethodID  s_onAutoTuneDisplayScale_mid = nullptr;
 static jmethodID  s_onEyeToyCameraWanted_mid = nullptr;
+#ifdef __ANDROID__
+static jmethodID  s_onPadRumble_mid  = nullptr;
+static jmethodID  s_playSound_mid    = nullptr;
 // NativeApp's file helpers, which the native file system layer calls from any thread.
 static jmethodID  s_openContentUri_mid = nullptr;
 static jmethodID  s_createDirectoryPath_mid = nullptr;
 static jmethodID  s_createFilePath_mid = nullptr;
 static jmethodID  s_findSiblingChds_mid = nullptr;
+#endif
+
+// AttachCurrentThread's first argument, which the JDK's jni.h types differently.
+#ifdef __ANDROID__
+static JNIEnv** AttachArg(JNIEnv** env) { return env; }
+#else
+static void** AttachArg(JNIEnv** env) { return reinterpret_cast<void**>(env); }
+#endif
 
 // The output surface's "Display Resolution (HW scaler)" as auto-tune sees it (AutoTune::DisplayScaler). Kotlin pushes
 // the setting in effect, an auto-tune trial included, and the size it shrinks from (EmulationSurface.applyOutputScale,
@@ -222,6 +247,21 @@ static jmethodID  s_findSiblingChds_mid = nullptr;
 // thread a moment later and the trial is checked straight after it is started.
 static std::atomic<int> s_hw_scaler_effective{0};
 static std::atomic<int> s_hw_scaler_base_short_side{0};
+
+// The setters that change the running game (renderUpscalemultiplier, setAspectRatio, ...) also put the value in
+// the base settings layer, which the app fills at every launch. On Linux that layer is PCSX2.ini, which the app
+// only writes through HostBridge.setBaseSetting, so there they change the running game and nothing else.
+#ifdef __ANDROID__
+namespace LiveBase = Host;
+#else
+namespace LiveBase
+{
+    static void SetBaseBoolSettingValue(const char*, const char*, bool) {}
+    static void SetBaseIntSettingValue(const char*, const char*, int) {}
+    static void SetBaseFloatSettingValue(const char*, const char*, float) {}
+    static void SetBaseStringSettingValue(const char*, const char*, const char*) {}
+}
+#endif
 
 ////
 std::string GetJavaString(JNIEnv *env, jstring jstr) {
@@ -407,9 +447,11 @@ Java_kr_co_iefriends_pcsx2_NativeApp_writeSystemReport(JNIEnv* env, jclass, jstr
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setAdpfEnabled(JNIEnv*, jclass, jboolean enabled) {
+#ifdef __ANDROID__
     PerformanceMetrics::AdpfSetEnabled(enabled == JNI_TRUE);
     Console.WriteLnFmt("ADPF hint {} by user (session state logged separately when a game runs)",
         enabled == JNI_TRUE ? "requested" : "disabled");
+#endif
 }
 
 extern "C"
@@ -440,6 +482,7 @@ static int AndroidDisplayScalerGet();
 static int AndroidDisplayScalerBaseShortSide();
 static void AndroidDisplayScalerSet(int value);
 static void AndroidEyeToyCameraWanted();
+#ifdef __ANDROID__
 static const AutoTune::DisplayScaler s_android_display_scaler = {
     &AndroidDisplayScalerGet, &AndroidDisplayScalerBaseShortSide, &AndroidDisplayScalerSet};
 
@@ -685,6 +728,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
     // FindClass would fail there — these globals must be cached up front.
     HTTPDownloaderAndroid::BindFromJNI(env);
 }
+#endif
 
 // RetroAchievements hash for a disc image, computed WITHOUT booting it. This is what lets the
 // library show "0/40" for a game that has never been played: the core only knows about the game it
@@ -890,9 +934,13 @@ Java_kr_co_iefriends_pcsx2_NativeApp_logoutAchievements(JNIEnv *env, jclass claz
 // The lock is not recursive: never call Host::*Setting* or RunOnCPUThread while holding it.
 static void SaveBaseSettingsIfDirty()
 {
+#ifdef __ANDROID__
     auto lock = Host::GetSettingsLock();
     if (s_settings_interface && s_settings_interface->IsDirty())
         s_settings_interface->Save();
+#else
+    Host::CommitBaseSettingChanges();
+#endif
 }
 
 // Enable / disable RetroAchievements hardcore mode. Persists the hardcore
@@ -1132,11 +1180,13 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setCustomVulkanDriver(
     const std::string name  = GetJavaString(env, driverName);
     const std::string redir = GetJavaString(env, redirectDir);
     const std::string hook  = GetJavaString(env, hookLibDir);
+#ifdef __ANDROID__
     // required=false: the app keeps its existing behaviour of falling through to the
     // system loader when the pack will not open, so a bad pack cannot leave the user
     // with an emulator that refuses to boot.
     Vulkan::SetCustomDriverPath(
         dir.c_str(), name.c_str(), redir.c_str(), hook.c_str(), /*required=*/false);
+#endif
 }
 
 extern "C"
@@ -1180,10 +1230,12 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setThermals(JNIEnv*, jclass, jfloat cpu, jfloat gpu,
                                                  jfloat battery, jboolean show) {
+#ifdef __ANDROID__
     Armsx2Thermals::cpu.store(cpu, std::memory_order_relaxed);
     Armsx2Thermals::gpu.store(gpu, std::memory_order_relaxed);
     Armsx2Thermals::battery.store(battery, std::memory_order_relaxed);
     Armsx2Thermals::show.store(show == JNI_TRUE, std::memory_order_relaxed);
+#endif
 }
 
 extern "C"
@@ -1914,6 +1966,12 @@ static void ArcadeInputReset() {
 }
 
 static void applyPadButton(u32 port, jint p_key, jint p_range, jboolean p_keyPressed) {
+#ifndef __ANDROID__
+    // The game's pads are bound in the core. What comes through here is the app holding buttons itself (Auto
+    // Progressive Scan), or a button it was given for its menus, which the game must not get.
+    if (p_keyPressed && GSHostOverlay::IsVisible())
+        return;
+#endif
     PadDualshock2::Inputs _key;
     switch (p_key) {
         case 19: _key = PadDualshock2::Inputs::PAD_UP; break;
@@ -2021,7 +2079,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAspectRatio(JNIEnv *env, jclass clazz,
     if (!name)
         return;
 
-    Host::SetBaseStringSettingValue("EmuCore/GS", "AspectRatio", name);
+    LiveBase::SetBaseStringSettingValue("EmuCore/GS", "AspectRatio", name);
     // EmuConfig is the CPU thread's, and a commit queued before this may be reloading it there.
     Host::RunOnCPUThread([ratio]() {
         EmuConfig.GS.AspectRatio = static_cast<AspectRatioType>(ratio);
@@ -2044,7 +2102,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFmvAspectRatio(JNIEnv *env, jclass clazz
     if (!name)
         return;
 
-    Host::SetBaseStringSettingValue("EmuCore/GS", "FMVAspectRatioSwitch", name);
+    LiveBase::SetBaseStringSettingValue("EmuCore/GS", "FMVAspectRatioSwitch", name);
     // On the CPU thread, as in setAspectRatio.
     Host::RunOnCPUThread([ratio]() {
         EmuConfig.GS.FMVAspectRatioSwitch = static_cast<FMVAspectRatioSwitchType>(ratio);
@@ -2156,7 +2214,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setNominalSpeed(JNIEnv *env, jclass clazz,
         // Fast-forward (>1.0) stays allowed.
         if (Achievements::IsHardcoreModeActive() && scalar < 1.0f)
             scalar = 1.0f;
-        Host::SetBaseFloatSettingValue("Framerate", "NominalScalar", scalar);
+        LiveBase::SetBaseFloatSettingValue("Framerate", "NominalScalar", scalar);
         EmuConfig.EmulationSpeed.NominalScalar = scalar;
         if (VMManager::HasValidVM())
             VMManager::UpdateTargetSpeed();
@@ -2177,8 +2235,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFpsCap(JNIEnv *env, jclass clazz,
     //
     // No RetroAchievements guard needed: capping the present rate is not a
     // slowdown (game logic still advances in real time), so hardcore is fine.
+#ifdef __ANDROID__
     const u32 fps = (p_fps > 0) ? static_cast<u32>(std::min(p_fps, 1000)) : 0u;
     VMManager::SetAndroidFrameCap(fps);
+#endif
 }
 
 extern "C"
@@ -2239,7 +2299,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAudioVolume(JNIEnv *env, jclass clazz,
     // mirror into EmuConfig so a later ApplySettings diff doesn't fight it, and
     // push live to the open audio stream (no-op when none is open).
     const int vol = std::clamp(static_cast<int>(p_volume), 0, 200);
-    Host::SetBaseIntSettingValue("SPU2/Output", "StandardVolume", vol);
+    LiveBase::SetBaseIntSettingValue("SPU2/Output", "StandardVolume", vol);
     EmuConfig.SPU2.StandardVolume = vol;
     SPU2::SetOutputVolume(static_cast<u32>(vol));
 }
@@ -2252,7 +2312,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAudioMuted(JNIEnv *env, jclass clazz,
     // Update EmuConfig BEFORE SetOutputMuted: its unmute path refuses to unmute
     // while EmuConfig.SPU2.OutputMuted is still true.
     EmuConfig.SPU2.OutputMuted = muted;
-    Host::SetBaseBoolSettingValue("SPU2/Output", "OutputMuted", muted);
+    LiveBase::SetBaseBoolSettingValue("SPU2/Output", "OutputMuted", muted);
     SPU2::SetOutputMuted(muted);
 }
 
@@ -2263,7 +2323,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAudioSwapChannels(JNIEnv *env, jclass cl
     // Swap the final stereo output channels (L<->R). Persist to the base layer so it
     // survives cold starts, and push live to the running mixer (applied next sample).
     const bool swap = (p_swap == JNI_TRUE);
-    Host::SetBaseBoolSettingValue("SPU2/Output", "SwapChannels", swap);
+    LiveBase::SetBaseBoolSettingValue("SPU2/Output", "SwapChannels", swap);
     SPU2::SetSwapChannels(swap);
 }
 
@@ -2272,7 +2332,7 @@ JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_speedhackEecyclerate(JNIEnv *env, jclass clazz,
                                                           jint p_value) {
     const int value = std::clamp(static_cast<int>(p_value), -3, 3);
-    Host::SetBaseIntSettingValue("EmuCore/Speedhacks", "EECycleRate", value);
+    LiveBase::SetBaseIntSettingValue("EmuCore/Speedhacks", "EECycleRate", value);
     // EmuConfig belongs to the CPU thread, and ApplySettings (which resets the JIT caches) is
     // the CPU thread's to run -- see the assert at the top of VMManager::ApplySettings(). The
     // direct write only matters pre-VM; with a VM up, ApplySettings re-derives it from the base
@@ -2289,7 +2349,7 @@ JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_speedhackEecycleskip(JNIEnv *env, jclass clazz,
                                                           jint p_value) {
     const int value = std::clamp(static_cast<int>(p_value), 0, 3);
-    Host::SetBaseIntSettingValue("EmuCore/Speedhacks", "EECycleSkip", value);
+    LiveBase::SetBaseIntSettingValue("EmuCore/Speedhacks", "EECycleSkip", value);
     // See speedhackEecyclerate: EmuConfig write and ApplySettings both belong to the CPU thread.
     Host::RunOnCPUThread([value]() {
         EmuConfig.Speedhacks.EECycleSkip = value;
@@ -2302,7 +2362,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setInstantVU1(JNIEnv*, jclass, jboolean enabled) {
     const bool value = (enabled == JNI_TRUE);
-    Host::SetBaseBoolSettingValue("EmuCore/Speedhacks", "vu1Instant", value);
+    LiveBase::SetBaseBoolSettingValue("EmuCore/Speedhacks", "vu1Instant", value);
     // vu1Instant is a `bool : 1` in the Speedhacks BITFIELD32, so this assignment is a
     // read-modify-write of the storage unit it shares with fastCDVD / IntcStat / WaitLoop /
     // vuFlagHack / vuThread. Done from the UI thread it can write back a stale copy of those
@@ -2378,7 +2438,11 @@ static void RequestUserPause()
         s_android_pause.owns_pause = !PineDebug::OwnsPause();
     }
 #endif
-
+#ifndef __ANDROID__
+    // A hotkey can have paused the game before the menu opened. Closing the menu resumes it.
+    else if (VMManager::GetState() == VMState::Paused && !PineDebug::OwnsPause())
+        s_android_pause.owns_pause = true;
+#endif
 }
 
 static void ResumeAndroidVMIfFree()
@@ -2655,6 +2719,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_reloadTextureReplacements(JNIEnv *env, jcla
     return JNI_TRUE;
 }
 
+#ifdef __ANDROID__
 extern "C" JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_enablePad2(JNIEnv *env, jclass clazz) {
     // Local co-op: hot-plug a second DualShock2 into PS2 port 2 the moment a 2nd
@@ -2695,6 +2760,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_enablePad2(JNIEnv *env, jclass clazz) {
     }
     Console.WriteLn("@@ANDROID_COOP@@ Pad2 enabled (DualShock2)");
 }
+#endif
 
 // PS2 Multitap: enable/disable the 3 extra "tap" slots on one physical PS2 port so a
 // game can see up to 4 pads per port (8 total). Unified-slot layout (Sio.h): port 0 taps
@@ -2724,13 +2790,13 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setMultitap(JNIEnv *env, jclass clazz, jint
     // Into the BASE layer, as setSetting writes. Host::GetSettingsInterface() is the layered
     // view, and every setter on it is a pxFailRel, so writing through it aborted the app the
     // moment Multitap was switched with a game running. The SetBase* calls lock for themselves.
-    Host::SetBaseBoolSettingValue("Pad", flagKey, enabled);
+    LiveBase::SetBaseBoolSettingValue("Pad", flagKey, enabled);
     for (int k = 0; k < 3; k++) {
         const std::string section = Pad::GetConfigSection(taps[k]); // [Pad3..Pad8]
-        Host::SetBaseStringSettingValue(section.c_str(), "Type", enabled ? "DualShock2" : "None");
-        Host::SetBaseFloatSettingValue(section.c_str(), "Deadzone", 0.0f);       // app shapes the stick
-        Host::SetBaseFloatSettingValue(section.c_str(), "AxisScale", 1.33f);     // PCSX2 default
-        Host::SetBaseFloatSettingValue(section.c_str(), "ButtonDeadzone", 0.0f);
+        LiveBase::SetBaseStringSettingValue(section.c_str(), "Type", enabled ? "DualShock2" : "None");
+        LiveBase::SetBaseFloatSettingValue(section.c_str(), "Deadzone", 0.0f);       // app shapes the stick
+        LiveBase::SetBaseFloatSettingValue(section.c_str(), "AxisScale", 1.33f);     // PCSX2 default
+        LiveBase::SetBaseFloatSettingValue(section.c_str(), "ButtonDeadzone", 0.0f);
     }
     {
         std::lock_guard<std::mutex> lk(s_pad_mutex);
@@ -3018,6 +3084,7 @@ extern "C"
 JNIEXPORT jstring JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_eyeToyCameras(JNIEnv* env, jclass) {
     std::string out;
+#ifdef __ANDROID__
     for (const usb_eyetoy::android_api::CameraInfo& camera : usb_eyetoy::android_api::ListCameras())
     {
         out += camera.id;
@@ -3025,6 +3092,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_eyeToyCameras(JNIEnv* env, jclass) {
         out += std::to_string(camera.facing);
         out.push_back('\n');
     }
+#endif
     return env->NewStringUTF(out.c_str());
 }
 
@@ -3073,7 +3141,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbSetEyeToyCamera(JNIEnv* env, jclass, jin
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setCameraDisplayRotation(JNIEnv*, jclass, jint degrees) {
+#ifdef __ANDROID__
     usb_eyetoy::android_api::SetDisplayRotation(degrees);
+#endif
 }
 
 // A game started the EyeToy and the app does not hold the camera permission, so it asks for it
@@ -3087,7 +3157,7 @@ static void AndroidEyeToyCameraWanted()
     bool attached = false;
     const int status = s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
     if (status == JNI_EDETACHED) {
-        if (s_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK)
+        if (s_jvm->AttachCurrentThread(AttachArg(&env), nullptr) != JNI_OK)
             return;
         attached = true;
     } else if (status != JNI_OK) {
@@ -3108,6 +3178,7 @@ static void AndroidEyeToyCameraWanted()
 // line, where the name is what the settings store (MicDevices.kt). Android lists input devices to Java
 // only, and a device gets a new id each time it is plugged in, so the app sends the list again before
 // every game starts and whenever one comes or goes.
+#ifdef __ANDROID__
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setMicDevices(JNIEnv* env, jclass, jstring j_list) {
@@ -3217,6 +3288,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_micTestStop(JNIEnv*, jclass) {
     s_mic_test.reset();
     s_mic_test_level = 0.0f;
 }
+#endif
 
 extern "C"
 JNIEXPORT void JNICALL
@@ -3263,6 +3335,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbLightgunButton(JNIEnv*, jclass, jint por
         (pressed == JNI_TRUE) ? 1.0f : 0.0f);
 }
 
+#ifdef __ANDROID__
 // Where the frontend found the files an .acgame names (its ELF, media image and SRAM file); taken by
 // the next runVMThread. See VMBootParameters::arcade_*.
 static std::mutex s_arcade_launch_mutex;
@@ -3337,6 +3410,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getLastBootResult(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lock(s_last_boot_error_mutex);
     return static_cast<jint>(s_last_boot_result);
 }
+#endif
 
 /// The JVS_MODE a game ID's cabinet uses (0 generic, 1 light gun, 2 fighting, 3 racing, 4 drums,
 /// 5 touch panel, 6 standard, 7 twin levers), so the frontend can lay out controls before the game is up.
@@ -3794,7 +3868,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderUpscalemultiplier(JNIEnv *env, jclass
     // pre-launch gets clobbered. Push to the BASE layer so LoadCoreSettings
     // picks it up. Also update EmuConfig directly + nudge MTGS so a live
     // VM picks up the change without a settings file save round-trip.
-    Host::SetBaseFloatSettingValue("EmuCore/GS", "upscale_multiplier", p_value);
+    LiveBase::SetBaseFloatSettingValue("EmuCore/GS", "upscale_multiplier", p_value);
     ApplyLiveGSSettings("upscale", [p_value]() {
         EmuConfig.GS.UpscaleMultiplier = p_value;
     });
@@ -3805,7 +3879,7 @@ JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_renderMipmap(JNIEnv *env, jclass clazz,
                                                   jint p_value) {
     const bool enabled = (p_value != 0);
-    Host::SetBaseBoolSettingValue("EmuCore/GS", "hw_mipmap", enabled);
+    LiveBase::SetBaseBoolSettingValue("EmuCore/GS", "hw_mipmap", enabled);
     ApplyLiveGSSettings("hw_mipmap", [enabled]() {
         EmuConfig.GS.HWMipmap = enabled;
     });
@@ -3817,7 +3891,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderHalfpixeloffset(JNIEnv *env, jclass c
                                                            jint p_value) {
     const int value = std::clamp(static_cast<int>(p_value), 0,
         static_cast<int>(GSHalfPixelOffset::MaxCount) - 1);
-    Host::SetBaseIntSettingValue("EmuCore/GS", "UserHacks_HalfPixelOffset", value);
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "UserHacks_HalfPixelOffset", value);
     ApplyLiveGSSettings("half_pixel_offset", [value]() {
         EmuConfig.GS.UserHacks_HalfPixelOffset = static_cast<GSHalfPixelOffset>(value);
     });
@@ -3828,7 +3902,7 @@ JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_renderTvShader(JNIEnv *env, jclass clazz,
                                                     jint p_value) {
     const int value = std::clamp(static_cast<int>(p_value), 0, 7);
-    Host::SetBaseIntSettingValue("EmuCore/GS", "TVShader", value);
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "TVShader", value);
     ApplyLiveGSSettings("tv_shader", [value]() {
         EmuConfig.GS.TVShader = static_cast<u8>(value);
     });
@@ -3848,11 +3922,11 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderShadeBoost(JNIEnv *env, jclass clazz,
     const int saturation = std::clamp(static_cast<int>(p_saturation), 1, 100);
     const int gamma = std::clamp(static_cast<int>(p_gamma), 1, 100);
 
-    Host::SetBaseBoolSettingValue("EmuCore/GS", "ShadeBoost", enabled);
-    Host::SetBaseIntSettingValue("EmuCore/GS", "ShadeBoost_Brightness", brightness);
-    Host::SetBaseIntSettingValue("EmuCore/GS", "ShadeBoost_Contrast", contrast);
-    Host::SetBaseIntSettingValue("EmuCore/GS", "ShadeBoost_Saturation", saturation);
-    Host::SetBaseIntSettingValue("EmuCore/GS", "ShadeBoost_Gamma", gamma);
+    LiveBase::SetBaseBoolSettingValue("EmuCore/GS", "ShadeBoost", enabled);
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "ShadeBoost_Brightness", brightness);
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "ShadeBoost_Contrast", contrast);
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "ShadeBoost_Saturation", saturation);
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "ShadeBoost_Gamma", gamma);
 
     ApplyLiveGSSettings("shadeboost", [enabled, brightness, contrast, saturation, gamma]() {
         EmuConfig.GS.ShadeBoost = enabled;
@@ -3869,7 +3943,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderPreloading(JNIEnv *env, jclass clazz,
                                                       jint p_value) {
     const int value = std::clamp(static_cast<int>(p_value), 0,
         static_cast<int>(TexturePreloadingLevel::Full));
-    Host::SetBaseIntSettingValue("EmuCore/GS", "texture_preloading", value);
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "texture_preloading", value);
     ApplyLiveGSSettings("texture_preloading", [value]() {
         EmuConfig.GS.TexturePreloading = static_cast<TexturePreloadingLevel>(value);
     });
@@ -3893,7 +3967,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderSoftware(JNIEnv *env, jclass clazz) {
     // choice survives a cold boot — VMManager::ApplySettings reloads Renderer
     // from the base SettingsInterface at VM init, so without this a selected
     // "Software" would silently boot back into hardware.
-    Host::SetBaseIntSettingValue("EmuCore/GS", "Renderer",
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "Renderer",
         static_cast<int>(GSRendererType::SW));
     // EmuConfig belongs to the CPU thread and SetSoftwareRendering pushes to the MTGS ring, so
     // both halves marshal together — splitting them would let the EE observe a half-applied
@@ -3913,7 +3987,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderSoftware(JNIEnv *env, jclass clazz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_renderAuto(JNIEnv *env, jclass clazz) {
-    Host::SetBaseIntSettingValue("EmuCore/GS", "Renderer",
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "Renderer",
         static_cast<int>(GSRendererType::Auto));
     // See renderSoftware: EmuConfig write + ring push both belong to the CPU thread.
     Host::RunOnCPUThread([]() {
@@ -3926,7 +4000,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderAuto(JNIEnv *env, jclass clazz) {
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_renderOpenGL(JNIEnv *env, jclass clazz) {
-    Host::SetBaseIntSettingValue("EmuCore/GS", "Renderer",
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "Renderer",
         static_cast<int>(GSRendererType::OGL));
     // See renderSoftware: EmuConfig write + ring push both belong to the CPU thread.
     Host::RunOnCPUThread([]() {
@@ -3948,6 +4022,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderOpenGL(JNIEnv *env, jclass clazz) {
 // self-read must not be sent to OpenGL. Set before the GS starts; a plain global (no settings
 // interface), so it's safe to set at startup.
 extern bool g_gs_android_prefer_vk;
+#ifdef __ANDROID__
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setAutoRendererGpuStrings(
@@ -3959,6 +4034,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAutoRendererGpuStrings(
     // verdict and the strings behind it when the GS actually resolves Auto.
     g_gs_android_prefer_vk = GSUtil::AndroidAutoPrefersVulkan(vendor_str, renderer_str, version_str);
 }
+#endif
 
 extern "C"
 JNIEXPORT void JNICALL
@@ -3975,7 +4051,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_renderVulkan(JNIEnv *env, jclass clazz) {
     // Vulkan, (b) without it SW couldn't get the VK display backend, and
     // (c) the AccBlendLevel default in the wizard is Full and the in-game
     // overlay has the toggle if the user hits the regression.
-    Host::SetBaseIntSettingValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::VK));
+    LiveBase::SetBaseIntSettingValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::VK));
     // See renderSoftware: EmuConfig write + ring push both belong to the CPU thread.
     Host::RunOnCPUThread([]() {
         EmuConfig.GS.Renderer = GSRendererType::VK;
@@ -4019,6 +4095,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setOutputScaleState(JNIEnv *env, jclass cla
     s_hw_scaler_base_short_side.store(p_base_short_side, std::memory_order_relaxed);
 }
 
+#ifdef __ANDROID__
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_onNativeSurfaceChanged(JNIEnv *env, jclass clazz,
@@ -4196,6 +4273,7 @@ void Host::BeginPresentFrame() {
         std::atomic_thread_fence(std::memory_order_release);
     }
 }
+#endif
 
 // The Overlay settings' switch for the notice below (#453), pushed from Kotlin. On unless the
 // player turns it off.
@@ -4283,7 +4361,14 @@ static void PostMaliSX2NoticeIfDue() {
         MaliSX2NoticeText(notice, installed_pack), Host::OSD_WARNING_DURATION);
 }
 
-void Host::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
+// On Linux the program's own Host:: functions call these.
+#ifdef __ANDROID__
+namespace BridgeHost = Host;
+#else
+namespace BridgeHost = KotlinBridge;
+#endif
+
+void BridgeHost::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
                          const std::string& disc_serial, u32 disc_crc, u32 current_crc) {
     const bool game_loaded = current_crc != 0 || !disc_path.empty() || !title.empty();
 
@@ -4323,6 +4408,7 @@ void Host::OnGameChanged(const std::string& title, const std::string& elf_overri
     }
 }
 
+#ifdef __ANDROID__
 void Host::PumpMessagesOnCPUThread() {
     std::deque<std::function<void()>> queue;
     {
@@ -4469,6 +4555,7 @@ bool FileSystem::CreateFileViaJava(const char* path)
     // which is what makes NEW folder-card saves work on a custom data folder.
     return CallJavaFileBooleanMethod(s_createFilePath_mid, path);
 }
+#endif
 
 // A pause asked for while a game is still starting (the in-game menu opened the moment it boots, the
 // app sent to the background): there is no valid VM until Initialize() returns, so pause() dropped
@@ -4477,6 +4564,7 @@ bool FileSystem::CreateFileViaJava(const char* path)
 static std::atomic<bool> s_vm_booting{false};
 static std::atomic<bool> s_pause_after_boot{false};
 
+#ifdef __ANDROID__
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
@@ -4679,6 +4767,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
 
     return true;
 }
+#endif
 
 extern "C"
 JNIEXPORT void JNICALL
@@ -4866,6 +4955,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_flushShaderCache(JNIEnv *env, jclass clazz)
     });
 }
 
+#ifdef __ANDROID__
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_shutdown(JNIEnv *env, jclass clazz) {
@@ -4924,6 +5014,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_shutdown(JNIEnv *env, jclass clazz) {
         static_cast<int>(VMManager::GetState()),
         s_execute_exit.load(std::memory_order_acquire) ? 1 : 0);
 }
+#endif
 
 extern "C"
 JNIEXPORT jboolean JNICALL
@@ -4959,6 +5050,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getLastStateLoadError(JNIEnv *env, jclass c
     return env->NewStringUTF(s_state_load_error.c_str());
 }
 
+#ifdef __ANDROID__
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_saveStateToSlot(JNIEnv *env, jclass clazz, jint p_slot) {
@@ -5037,6 +5129,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveStateToSlot(JNIEnv *env, jclass clazz, 
     Console.WriteLn("@@ANDROID_SAVESTATE@@ slot=%d ok=1", p_slot);
     return JNI_TRUE;
 }
+#endif
 
 // A save state written to a file the caller names, for the problem report. It is a plain
 // VMManager::SaveState to that path: it never touches the numbered slots, the autosave or their
@@ -5096,6 +5189,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_isMemcardBusy(JNIEnv *env, jclass clazz) {
     return (VMManager::HasValidVM() && MemcardBusy::IsBusy()) ? JNI_TRUE : JNI_FALSE;
 }
 
+#ifdef __ANDROID__
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_loadStateFromSlot(JNIEnv *env, jclass clazz, jint p_slot) {
@@ -5145,6 +5239,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loadStateFromSlot(JNIEnv *env, jclass clazz
     }, /*block=*/true);
     return loaded;
 }
+#endif
 
 static bool SaveStatePathMatchesCurrentGame(std::string_view path) {
     const std::string_view name = Path::GetFileName(path);
@@ -5252,6 +5347,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_changeDisc(JNIEnv *env, jclass clazz, jstri
     return ok;
 }
 
+#ifdef __ANDROID__
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_getGamePathSlot(JNIEnv *env, jclass clazz, jint p_slot) {
@@ -5292,6 +5388,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getImageSlot(JNIEnv *env, jclass clazz, jin
 
     return retArr;
 }
+#endif
 
 extern "C"
 JNIEXPORT jbyteArray JNICALL
@@ -5631,6 +5728,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loadAutosaveStateAt(JNIEnv *env, jclass cla
 }
 
 
+#ifdef __ANDROID__
 void Host::CommitBaseSettingChanges()
 {
     // nothing to save, we're all in memory
@@ -5742,14 +5840,15 @@ void Host::SetMouseMode(bool relative_mode, bool hide_cursor)
 void Host::RequestResizeHostDisplay(s32 width, s32 height)
 {
 }
+#endif
 
-void Host::OnVMStarting()
+void BridgeHost::OnVMStarting()
 {
     ++s_vm_generation;
     s_android_pause = {};
 }
 
-void Host::OnVMStarted()
+void BridgeHost::OnVMStarted()
 {
 #ifdef ENABLE_PINE_DEBUGGER
     PineDebug::SetPauseHandoff([] {
@@ -5764,7 +5863,7 @@ void Host::OnVMStarted()
     PostMaliSX2NoticeIfDue();
 }
 
-void Host::OnVMDestroyed()
+void BridgeHost::OnVMDestroyed()
 {
 #ifdef ENABLE_PINE_DEBUGGER
     PineDebug::SetPauseHandoff(nullptr);
@@ -5775,18 +5874,19 @@ void Host::OnVMDestroyed()
     SPU2::SetOutputPauseSuppressed(false);
 }
 
-void Host::OnVMPaused()
+void BridgeHost::OnVMPaused()
 {
     s_android_pause.owns_pause = false;
     Native::vmSetPaused(true);
 }
 
-void Host::OnVMResumed()
+void BridgeHost::OnVMResumed()
 {
     s_android_pause.owns_pause = false;
     Native::vmSetPaused(false);
 }
 
+#ifdef __ANDROID__
 void Host::OnPerformanceMetricsUpdated()
 {
 }
@@ -5845,6 +5945,7 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false 
     std::unique_lock wait_lock(wait_mutex);
     wait_cv.wait(wait_lock, [&]() { return done; });
 }
+#endif
 
 // Post to the GS thread from anywhere. The MTGS ring is single-producer and s_WritePos belongs to
 // the CPU thread, so the call hops to the CPU thread first, which pushes the packet. Our JNI entry
@@ -5862,6 +5963,7 @@ void Host::RunOnGSThread(std::function<void()> function)
     });
 }
 
+#ifdef __ANDROID__
 void Host::RefreshGameListAsync(bool invalidate_cache)
 {
 }
@@ -5959,6 +6061,7 @@ void Host::OpenHostFileSelectorAsync(std::string_view title, bool select_directo
 {
     callback(std::string());
 }
+#endif
 
 // -------------------------------------------------------------------------
 // USB keyboard (#254) — host-keyboard code conversion.
@@ -6033,6 +6136,7 @@ namespace
     };
 }
 
+#ifdef __ANDROID__
 std::optional<u32> InputManager::ConvertHostKeyboardStringToCode(const std::string_view str)
 {
     for (const QKeyName& kn : s_qkey_names)
@@ -6057,6 +6161,7 @@ const char* InputManager::ConvertHostKeyboardCodeToIcon(u32 code)
 {
     return nullptr;
 }
+#endif
 
 // -------------------------------------------------------------------------
 // Android KeyEvent keyCode -> QKeyCode. Android AKEYCODE_* values are the same
@@ -6210,6 +6315,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbKeyboardKey(JNIEnv*, jclass, jint p_port
     return JNI_TRUE;
 }
 
+#ifdef __ANDROID__
 s32 Host::Internal::GetTranslatedStringImpl(
         const std::string_view context, const std::string_view msg, char* tbuf, size_t tbuf_space)
 {
@@ -6257,6 +6363,7 @@ int Host::LocaleSensitiveCompare(std::string_view lhs, std::string_view rhs)
 {
     return lhs.compare(rhs);
 }
+#endif
 
 // OSD toggle helpers. The perf-overlay renderer reads the LIVE GSConfig every
 // frame; the canonical sync (EmuConfig.GS -> GSConfig) only happens inside
@@ -6301,12 +6408,14 @@ static void applyOsdSetting(std::function<void()> mutate)
         // settings and could otherwise resurrect an OSD the user just turned off). Every OSD
         // setter (osdShow*, osdShowAll, osdApplyFlags) funnels through here, so this always
         // reflects the last explicit choice.
+#ifdef __ANDROID__
         ImGuiManager::SetAndroidOSDVisibility(
             EmuConfig.GS.OsdShowFPS, EmuConfig.GS.OsdShowVPS, EmuConfig.GS.OsdShowSpeed,
             EmuConfig.GS.OsdShowResolution, EmuConfig.GS.OsdShowCPU, EmuConfig.GS.OsdShowGPU,
             EmuConfig.GS.OsdShowGSStats, EmuConfig.GS.OsdShowFrameTimes, EmuConfig.GS.OsdShowHardwareInfo,
             EmuConfig.GS.OsdShowVersion, EmuConfig.GS.OsdShowGPUStats, EmuConfig.GS.OsdShowSettings,
             EmuConfig.GS.OsdShowInputs);
+#endif
         if (MTGS::IsOpen())
             MTGS::ApplySettings();
     });
@@ -6440,6 +6549,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_osdShowGpuStats(JNIEnv*, jclass, jboolean e
 // Writes BASE too so the state survives the next ApplySettings reload
 // (live EmuConfig writes get clobbered otherwise — see the EmuConfig vs
 // SettingsInterface gotcha note).
+#ifdef __ANDROID__
 extern "C" JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_osdShowAll(JNIEnv*, jclass, jboolean enabled) {
     const bool e = enabled;
@@ -6473,6 +6583,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_osdShowAll(JNIEnv*, jclass, jboolean enable
         EmuConfig.GS.OsdShowInputs = e;
     });
 }
+#endif
 
 // Live-only OSD flag apply — writes EmuConfig.GS.* (read per-frame by the OSD renderer) but does
 // NOT persist to the settings store. The OSD on/off hotkey uses this to hide/restore the on-screen
@@ -6988,6 +7099,14 @@ Java_kr_co_iefriends_pcsx2_NativeApp_gameIniCommitWrite(JNIEnv*, jclass) {
     const bool ok = CommitGameIniExport(*s_export_game_ini, s_export_claims, "commit");
     s_export_game_ini.reset();
     s_export_claims.clear();
+#ifndef __ANDROID__
+    // The app has changed the running game already, but not the base layer (LiveBase), so the next
+    // ApplySettings() would take the change back unless the game's layer has it.
+    Host::RunOnCPUThread([]() {
+        if (VMManager::HasValidVM())
+            VMManager::ReloadGameSettings();
+    });
+#endif
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -7718,7 +7837,7 @@ void Native::vmSetPaused(bool paused) {
     bool attached = false;
     const int status = s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
     if (status == JNI_EDETACHED) {
-        if (s_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        if (s_jvm->AttachCurrentThread(AttachArg(&env), nullptr) != JNI_OK) return;
         attached = true;
     } else if (status != JNI_OK) {
         return;
@@ -7729,6 +7848,7 @@ void Native::vmSetPaused(bool paused) {
     if (attached) s_jvm->DetachCurrentThread();
 }
 
+#ifdef __ANDROID__
 void Native::onPadRumble(int pad, int largeMotor, int smallMotor) {
     if (!s_jvm || !s_NativeApp_class || !s_onPadRumble_mid) return;
 
@@ -7748,6 +7868,7 @@ void Native::onPadRumble(int pad, int largeMotor, int smallMotor) {
 
     if (attached) s_jvm->DetachCurrentThread();
 }
+#endif
 
 // Auto-tune has moved one setting into this game's settings file. The app regenerates that file from its own
 // copy of the per-game settings (config.game.<key>), wiping the keys it owns, so a value that is only in the file
@@ -7761,7 +7882,7 @@ static void AndroidOnAutoTuneCommitted(const char* section, const char* key, std
     // so nothing is applied.
     if (std::strcmp(section, "EmuCore/GS") == 0 && std::strcmp(key, "upscale_multiplier") == 0) {
         if (const auto parsed = StringUtil::FromChars<float>(value); parsed.has_value())
-            Host::SetBaseFloatSettingValue(section, key, parsed.value());
+            LiveBase::SetBaseFloatSettingValue(section, key, parsed.value());
     }
 
     if (!s_jvm || !s_NativeApp_class || !s_onAutoTuneCommitted_mid)
@@ -7771,7 +7892,7 @@ static void AndroidOnAutoTuneCommitted(const char* section, const char* key, std
     bool attached = false;
     const int status = s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
     if (status == JNI_EDETACHED) {
-        if (s_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK)
+        if (s_jvm->AttachCurrentThread(AttachArg(&env), nullptr) != JNI_OK)
             return;
         attached = true;
     } else if (status != JNI_OK) {
@@ -7825,7 +7946,7 @@ static void AndroidDisplayScalerSet(int value)
     bool attached = false;
     const int status = s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
     if (status == JNI_EDETACHED) {
-        if (s_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK)
+        if (s_jvm->AttachCurrentThread(AttachArg(&env), nullptr) != JNI_OK)
             return;
         attached = true;
     } else if (status != JNI_OK) {
@@ -7842,6 +7963,7 @@ static void AndroidDisplayScalerSet(int value)
         s_jvm->DetachCurrentThread();
 }
 
+#ifdef __ANDROID__
 // Android implementation of the cross-platform sound helper. Used by the
 // RetroAchievements code to play unlock / info / leaderboard-submit .wav files
 // (LnxMisc.cpp's aplay/gstreamer path is a no-op on Android). Bridges to
@@ -7868,6 +7990,7 @@ bool Common::PlaySoundAsync(const char* path)
     if (attached) s_jvm->DetachCurrentThread();
     return true;
 }
+#endif
 
 // Reads the tweakable parameters a .slangp preset exposes, as JSON:
 //   [{"name":..,"description":..,"initial":f,"minimum":f,"maximum":f,"step":f}, ...]
@@ -8208,3 +8331,27 @@ Java_kr_co_iefriends_pcsx2_NativeApp_memcardFolderToFile(JNIEnv* env, jclass, js
     card.Close(false);
     return FileSystem::WriteBinaryFile(file.c_str(), out.data(), out.size()) ? JNI_TRUE : JNI_FALSE;
 }
+
+#ifndef __ANDROID__
+// What KotlinBridge.cpp needs of the state in here.
+void KotlinBridge::Bind(JNIEnv* env, jclass native_app)
+{
+    env->GetJavaVM(&s_jvm);
+    s_NativeApp_class = native_app;
+    s_vmSetPaused_mid = env->GetStaticMethodID(native_app, "vmSetPaused", "(Z)V");
+    s_onDiscProgramStarted_mid = env->GetStaticMethodID(native_app, "onDiscProgramStarted", "(Ljava/lang/String;)V");
+    s_onAutoTuneCommitted_mid = env->GetStaticMethodID(native_app, "onAutoTuneCommitted",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
+    g_android_before_game_settings_load = &AndroidWriteStagedGameIni;
+    AutoTune::g_on_committed = &AndroidOnAutoTuneCommitted;
+}
+
+void KotlinBridge::SetBooting(bool booting)
+{
+    s_vm_booting.store(booting, std::memory_order_release);
+    if (s_pause_after_boot.exchange(false, std::memory_order_acq_rel) && !booting)
+        RequestUserPause();
+}
+
+void KotlinBridge::SetStateLoadError(std::string reason) { ::SetStateLoadError(std::move(reason)); }
+#endif
