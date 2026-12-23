@@ -523,8 +523,6 @@ namespace PanelSync
 			return Reason::SyncedToHost;
 		if (VMManager::IsUsingVSyncForTiming())
 			return Reason::VSyncTiming;
-		if (gs.LsfgEnabled)
-			return Reason::FrameGeneration;
 		if (!(gs.VsyncQueueSize > 0))
 			return Reason::NoQueue;
 		if (const Reason chain = Chain(record.present_mode.load(std::memory_order_relaxed), GSIsHardwareRenderer()); chain != Reason::None)

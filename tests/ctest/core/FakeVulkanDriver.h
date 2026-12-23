@@ -146,6 +146,7 @@ namespace FakeVulkan
 		VkSurfaceTransformFlagBitsKHR surface_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 		std::vector<VkImage> swap_chain_images;
 		u32 swap_chains = 0; ///< how many were made
+		VkPresentModeKHR present_mode = VK_PRESENT_MODE_MAX_ENUM_KHR; ///< of the one made last
 		u32 acquires = 0;
 		std::vector<Present> presents;
 		VkResult present_result = VK_SUCCESS; ///< what every present answers
@@ -641,6 +642,7 @@ namespace FakeVulkan
 				[](VkDevice, const VkSwapchainCreateInfoKHR* ci, const VkAllocationCallbacks*, VkSwapchainKHR* out) {
 					*out = NewHandle<VkSwapchainKHR>();
 					state.swap_chains++;
+					state.present_mode = ci->presentMode;
 					state.swap_chain_images.resize(ci->minImageCount);
 					for (VkImage& image : state.swap_chain_images)
 						image = NewHandle<VkImage>();

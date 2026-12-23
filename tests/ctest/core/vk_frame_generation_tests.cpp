@@ -5,9 +5,11 @@
 // the fake one, and the interpolator is a stand-in that makes one picture between every two and draws nothing.
 
 #include "FakeVulkanDriver.h"
+#include "GS/PanelRecord.h"
 #include "GS/PanelSync.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
+#include "VMManager.h"
 
 #include "FrameGen.h"
 #include "LosslessDll.h"
@@ -275,3 +277,55 @@ TEST_F(VkFrameGeneration, ReadsTheRefreshPeriodAgainWhenTheScreensRateChanges)
 	EXPECT_LE(ahead().second, static_cast<s64>(3 * state.refresh_ns));
 	EXPECT_EQ(state.refresh_reads, 2u);
 }
+
+#ifdef PCSX2_RECOMPILER_TESTS
+// Frame generation that runs has a FIFO chain, and the frame limiter does not follow the screen. Its switch stays on
+// where it cannot run. The chain is then the player's mailbox one again, and the limiter follows.
+TEST_F(VkFrameGeneration, PanelSyncStaysOutOnlyWhileFrameGenerationCanRun)
+{
+	const Pcsx2Config::GSOptions options = EmuConfig.GS;
+	EmuConfig.GS.PanelSync = true;
+	EmuConfig.GS.LsfgEnabled = true;
+	PanelSync::display_rate = 60.0f;
+	VMManager::Internal::SetStateForTests(VMState::Running);
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+
+	const auto present = [this] {
+		Present();
+		// On Android the swap chain writes this itself.
+		PanelSync::record.present_mode = state.present_mode;
+		return PanelSync::Eligible();
+	};
+	const auto gpu = [](bool supported) { GSLsfg::NoteRendererCapability(true, supported, {}); };
+
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true));
+	gpu(true);
+	EXPECT_EQ(present(), PanelSync::Reason::PresentMode);
+	EXPECT_TRUE(GSLsfg::IsActive());
+
+	const struct
+	{
+		const char* name;
+		std::function<void()> stop, start;
+	} cases[] = {
+		{"no Lossless.dll", [] { GSConfig.LsfgDllPath = {}; }, [this] { GSConfig.LsfgDllPath = m_dll; }},
+		{"a GPU that is not supported", [&] { gpu(false); }, [&] { gpu(true); }},
+		{"a GPU that was lost while it ran", GSLsfg::NoteDeviceLost, GSLsfg::ForgetDeviceLost},
+	};
+	for (const auto& [name, stop, start] : cases)
+	{
+		SCOPED_TRACE(name);
+		stop();
+		EXPECT_EQ(present(), PanelSync::Reason::None);
+		EXPECT_FALSE(GSLsfg::IsActive());
+		start();
+		EXPECT_EQ(present(), PanelSync::Reason::PresentMode);
+		EXPECT_TRUE(GSLsfg::IsActive());
+	}
+
+	VMManager::Internal::SetStateForTests(VMState::Shutdown);
+	PanelSync::record.present_mode = -1;
+	PanelSync::display_rate = 0.0f;
+	EmuConfig.GS = options;
+}
+#endif
