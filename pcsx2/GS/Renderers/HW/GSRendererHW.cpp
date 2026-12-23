@@ -4735,7 +4735,7 @@ void GSRendererHW::Draw()
 		}
 	}
 
-	if (!m_channel_shuffle && m_cached_ctx.FRAME.Block() == m_cached_ctx.TEX0.TBP0 &&
+	if (!m_channel_shuffle && m_process_texture && m_cached_ctx.FRAME.Block() == m_cached_ctx.TEX0.TBP0 &&
 		IsPossibleChannelShuffle())
 	{
 		// Special post-processing effect
@@ -6092,7 +6092,9 @@ void GSRendererHW::Draw()
 			}
 		}
 
-		if ((src->m_target || (m_cached_ctx.FRAME.Block() == m_cached_ctx.TEX0.TBP0)) && IsPossibleChannelShuffle())
+		// A source from local memory at the frame's address is replaced by the frame's target, which a draw that writes only
+		// depth does not have.
+		if ((src->m_target || (rt && m_cached_ctx.FRAME.Block() == m_cached_ctx.TEX0.TBP0)) && IsPossibleChannelShuffle())
 		{
 			if (!src->m_target)
 			{
@@ -7113,7 +7115,8 @@ __ri void GSRendererHW::ApplyDrawEffect(GSTextureCache::Target* rt, GSTextureCac
 
 	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
 	{
-		const bool writeback_colclip_texture = g_gs_device->GetColorClipTexture() != nullptr;
+		// Without a colour target, the pending resolve is some earlier draw's.
+		const bool writeback_colclip_texture = rt && g_gs_device->GetColorClipTexture() != nullptr;
 		if (writeback_colclip_texture)
 		{
 			GSTexture* colclip_texture = g_gs_device->GetColorClipTexture();
@@ -9233,9 +9236,11 @@ __ri u32 GSRendererHW::EmulateChannelShuffle(GSTextureCache::Target* src, bool t
 	// the rendered size of the framebuffer
 
 	const GSLocalMemory::psm_t frame_psm = GSLocalMemory::m_psm[m_context->FRAME.PSM];
-	m_full_screen_shuffle = (m_r.height() > frame_psm.pgs.y) || (m_r.width() > frame_psm.pgs.x) || GSConfig.UserHacks_TextureInsideRt == GSTextureInRtMode::Disabled;
+	// A shuffle that writes only depth has no colour target to count pages in, so it always takes the whole screen.
+	const bool whole_screen = !rt || GSConfig.UserHacks_TextureInsideRt == GSTextureInRtMode::Disabled;
+	m_full_screen_shuffle = (m_r.height() > frame_psm.pgs.y) || (m_r.width() > frame_psm.pgs.x) || whole_screen;
 	m_channel_shuffle_src_valid = src->m_valid;
-	if (GSConfig.UserHacks_TextureInsideRt == GSTextureInRtMode::Disabled || ((src->m_TEX0.TBW == rt->m_TEX0.TBW) && (!m_in_target_draw && IsPageCopy())) || m_conf.ps.urban_chaos_hle || m_conf.ps.tales_of_abyss_hle)
+	if (whole_screen || ((src->m_TEX0.TBW == rt->m_TEX0.TBW) && (!m_in_target_draw && IsPageCopy())) || m_conf.ps.urban_chaos_hle || m_conf.ps.tales_of_abyss_hle)
 	{
 		GSVertex* s = &m_vertex->buff[0];
 		s[0].XYZ.X = static_cast<u16>(m_context->XYOFFSET.OFX + 0);
@@ -11524,7 +11529,7 @@ __ri void GSRendererHW::HandleTextureHazards(const GSTextureCache::Target* rt, c
 			if (!m_channel_shuffle)
 			{
 				const GSVector4i src_box_rect = GSVector4i(m_vt.m_min.t.x, m_vt.m_min.t.y, m_vt.m_max.t.x, m_vt.m_max.t.y);
-				const GSVector4i src_rect = src_box_rect + source_region.GetRect(rt->GetUnscaledSize().x, rt->GetUnscaledSize().y).xyxy();
+				const GSVector4i src_rect = src_box_rect + source_region.GetRect(ds->GetUnscaledSize().x, ds->GetUnscaledSize().y).xyxy();
 
 				// If the two don't overlap, there's no need to copy.
 				if (m_r.rintersect(src_rect).rempty())
@@ -11579,9 +11584,8 @@ __ri void GSRendererHW::HandleTextureHazards(const GSTextureCache::Target* rt, c
 	{
 		if (m_channel_shuffle)
 		{
-			// Just make it the size of the RT, since it will be making a new target every draw (most likely) it saves making 130 new targets and drown
-			copy_size.x = rt->m_unscaled_size.x;
-			copy_size.y = rt->m_unscaled_size.y;
+			// Just make it the size of the RT (or of the depth buffer, for a draw that writes only depth), since it will be making a new target every draw (most likely) it saves making 130 new targets and drown
+			copy_size = (rt ? rt : ds)->m_unscaled_size;
 			copy_range.x = copy_range.y = 0;
 			copy_range.z = std::min(m_r.width() + 1, copy_size.x);
 			copy_range.w = std::min(m_r.height() + 1, copy_size.y);
@@ -13397,7 +13401,7 @@ bool GSRendererHW::DeriveDrawState(GSTextureCache::Target* rt, GSTextureCache::T
 
 	if (m_conf.alpha_test == GSHWDrawConfig::AlphaTestMode::ABORT_DRAW)
 	{
-		GL_INS("HW: Aborting draw %s due to alpha test config.", s_n);
+		GL_INS("HW: Aborting draw %lld due to alpha test config.", s_n);
 		return false;
 	}
 
