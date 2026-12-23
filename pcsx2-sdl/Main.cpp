@@ -1089,7 +1089,16 @@ END_HOTKEY_LIST()
 
 void Pcsx2SDL::ShutdownVM()
 {
+	// When the program ends with the game, the display closes with it too. Big Picture would go back to its main menu,
+	// where nothing reads the pad any more.
+	const bool program_ends = s_shutdown_requested.load(std::memory_order_acquire);
+	if (program_ends)
+		MTGS::SetRunIdle(false);
+
 	VMManager::Shutdown(s_stop_request.Take(EmuConfig.SaveStateOnShutdown));
+
+	if (program_ends)
+		MTGS::WaitForClose();
 
 	// The resume state is written on a thread of its own. Input is read on this thread, so waiting here keeps the player
 	// from picking the game again before Big Picture can find the state.
@@ -1170,21 +1179,17 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 		Host::RefreshGameListAsync(false);
 	}
 
-	// Set while the player is asked about the resume state of the disc on the command line, until that game has ended.
-	bool resume_prompt = !start_in_fsui && OpenResumePrompt(initial_params);
-
 	// The "initial" boot is the ISO/state passed on the CLI. When launching
 	// straight into FullscreenUI instead, this stays empty and the user picks
 	// a game from the game-list page (which queues a VMManager::Initialize
 	// call back via Host::RunOnCPUThread). The answer to the resume prompt boots the same way.
 	std::optional<VMBootParameters> pending_boot;
-	if (!start_in_fsui && !resume_prompt)
+	if (!start_in_fsui && !OpenResumePrompt(initial_params))
 		pending_boot = std::move(initial_params);
 
 	bool clean_shutdown = true;
 
-	// Main CPU thread state-machine loop. Exits on shutdown_requested OR on
-	// VM shutdown when no FullscreenUI session is active to fall back to.
+	// Main CPU thread state-machine loop. Exits on shutdown_requested.
 	while (!s_shutdown_requested.load(std::memory_order_acquire))
 	{
 		// Drain RunOnCPUThread callbacks (also done inside Execute via
@@ -1204,9 +1209,10 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 				continue;
 
 			case VMState::Stopping:
+				// Only a start in Big Picture goes back to it. Any other start ends with its game.
+				if (!start_in_fsui)
+					s_shutdown_requested.store(true, std::memory_order_release);
 				Pcsx2SDL::ShutdownVM();
-				resume_prompt = false;
-				// After a clean shutdown, fall through to Shutdown / Paused.
 				continue;
 
 			case VMState::Paused:
@@ -1230,15 +1236,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 					continue;
 				}
 
-				// The game has ended and there is no game list to return to, so exit. A paused VM is not ended:
-				// the pause menu is up, and the poll below lets the gamepad drive it and resume.
-				if (state == VMState::Shutdown && !start_in_fsui && !resume_prompt)
-				{
-					s_shutdown_requested.store(true, std::memory_order_release);
-					break;
-				}
-
-				// Paused or in the game list: pump input so the gamepad can drive the menus.
+				// Paused or in Big Picture: pump input so the gamepad can drive the menus.
 				// Qt does this from a background QTimer; here it has to run
 				// inline. Do it *outside* s_cpu_queue_lock — FSUI menu
 				// callbacks can call Host::RunOnCPUThread, which takes the
@@ -1259,9 +1257,8 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 		}
 	}
 
-	// Tear down in reverse order of setup. MTGS may already have been closed
-	// by VMManager::Shutdown if VMManager opened it; if opened for FSUI
-	// directly it will still be open here.
+	// Tear down in reverse order of setup. MTGS is still open here when Big
+	// Picture was up with no game running.
 	// An exit request can leave the loop before its Stopping case runs.
 	if (VMManager::HasValidVM() || VMManager::GetState() == VMState::Stopping)
 		Pcsx2SDL::ShutdownVM();
