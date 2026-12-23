@@ -41,6 +41,29 @@ class RatchetGaugesTest {
         assertEquals(255, map[2] ushr 24)
     }
 
+    @Test fun theCardKeepsTheWeaponWhileHeHoldsSomethingElse() {
+        fun reading(held: Int, selected: Int) = frame(Field.Weapons to 2, Field.Held to held, Field.Selected to selected).also {
+            it.values[Field.Points.ordinal + 1] = 39 shl 16
+            it.values[Field.Points.ordinal + Gun.SIZE + 1] = 119 shl 16
+        }
+        fun card(held: Int, selected: Int = -1): List<Int?> {
+            val v = reading(held, selected)
+            gauges.sample(v, 0)
+            val card = (gauges as RatchetGauges).card(v, List(2) { Gun(v, it) })
+            return listOf(card.gun?.number, card.item)
+        }
+        assertEquals("the wrench alone", listOf(null, 9), card(9))
+        assertEquals("a gadget alone", listOf(null, 11), card(11))
+        assertEquals("something without a name", listOf(null, 9), card(25))
+        assertEquals("a weapon", listOf(119, null), card(119, 1))
+        assertEquals("the wrench after it", listOf(119, 9), card(9))
+        assertEquals("a gadget after it", listOf(119, 20), card(20))
+        assertEquals("something without a name after it", listOf(119, null), card(0))
+        assertEquals("another weapon", listOf(39, null), card(39, 0))
+        gauges.reset()
+        assertEquals("another place", listOf(null, 9), card(9))
+    }
+
     @Test fun iconsAreTwiceAsBright() {
         val icon = intArrayOf(0, 0xff404040.toInt(), 0x7f868686)
         gauges.recolour("39", icon)

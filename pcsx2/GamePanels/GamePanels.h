@@ -147,6 +147,7 @@ namespace GamePanels
 		Merchants, // a bit for each merchant's mark on the map that shows now
 		Dial, // which of the four forms the dial of an armored core's radar has
 		Radar, // whether the machine has a radar; without one there is only the dial
+		Held, // the number of the item in his hand, also of a wrench or a gadget, or 0
 		Points,
 	};
 

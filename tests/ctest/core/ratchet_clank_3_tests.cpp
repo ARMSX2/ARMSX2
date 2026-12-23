@@ -457,9 +457,14 @@ TEST(GamePanels, RatchetClank3ListsTheWeaponsInTheOrderOfTheMenu)
 	{
 		mem.Put<u32>(0x1a5e08, menu[i]);
 		EXPECT_EQ(mem.Read(GAME)[Selected], i);
+		EXPECT_EQ(mem.Read(GAME)[Held], menu[i]);
 	}
 	mem.Put<u32>(0x1a5e08, 9);
 	EXPECT_EQ(mem.Read(GAME)[Selected], -1) << "the wrench";
+	EXPECT_EQ(mem.Read(GAME)[Held], 9);
+	mem.Put<u32>(0x1a5e08, 198);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+	EXPECT_EQ(mem.Read(GAME)[Held], 0) << "no such item";
 }
 
 TEST(GamePanels, RatchetClank3GivesNoHintOfAWeaponHeDoesNotOwn)

@@ -171,6 +171,7 @@ namespace GamePanels
 			constexpr u8 menu[] = {39, 119, 47, 127, 55, 135, 71, 87, 111, 63, 103, 79, 95, 143, 151, 21, 17, 22, 19, 16};
 			static_assert(std::size(menu) * GUN_SIZE <= POINT_COUNT);
 			const u32 held = m.Read(0x1a5e08);
+			f[Held] = held < u32(Items::COUNT) ? held : 0;
 			f[Selected] = -1;
 			for (const u8 weapon : menu)
 			{

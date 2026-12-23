@@ -44,7 +44,7 @@ internal enum class Field {
     GoldTime, SilverTime, BronzeTime, Foe, FoeHealth, FoeCapacity, Beaten, HorseAway, Experience, ExperienceCap, Unexplored,
     Healing, Adrenaline, HeroPoints, Progress, Indoors, InFight, Members, Foes, Bank, Night,
     Room, Height, Spell, Keys, Trident, PartnerHealth, PartnerCapacity, Magazine, CaseColumns, CaseRows, RoomsShown, RoomsEntered,
-    RoomsSealed, Destination, Merchants, Dial, Radar, Points,
+    RoomsSealed, Destination, Merchants, Dial, Radar, Held, Points,
 }
 
 /** One sample of a game's own gauges. */

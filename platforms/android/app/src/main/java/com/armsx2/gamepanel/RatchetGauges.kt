@@ -9,14 +9,16 @@ import com.armsx2.gamepanel.Pen.Companion.RIGHT
 import com.armsx2.i18n.I18n
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Ratchet & Clank: Up Your Arsenal: nanotech, bolts, the area's map, and the weapons. The one in hand is drawn large. Below
  * it every weapon the player owns has a place, which stays the same while he switches and shoots, and is red when it runs low.
  */
 internal class RatchetGauges : GameGauges() {
-    /** The number of the weapon last held. It stays on the page while the wrench or a gadget is in his hand. */
+    /** The number of the weapon last held. It stays on the page while the wrench or a gadget is in his hand, for he draws it next. */
     private var last = 0
 
     /** Whether the map shows only what is near the player. */
@@ -69,8 +71,17 @@ internal class RatchetGauges : GameGauges() {
         health(v)
         map(v)
         val guns = List(v[Field.Weapons]) { Gun(v, it) }
-        hand(guns.find { it.inHand } ?: guns.find { it.number == last })
+        hand(card(v, guns), v[Field.Held])
         all(guns)
+    }
+
+    /** What the large card shows: a weapon, the number of something else that he has or holds, or both. */
+    internal class Card(val gun: Gun?, val item: Int?)
+
+    /** Without a weapon it is the wrench at least, which he always has. */
+    internal fun card(v: GamePanelFrame, guns: List<Gun>): Card {
+        val gun = guns.find { it.inHand } ?: guns.find { it.number == last }
+        return Card(gun, v[Field.Held].takeIf { it in OTHERS } ?: WRENCH.takeIf { gun == null })
     }
 
     private fun Pen.health(v: GamePanelFrame) {
@@ -137,20 +148,30 @@ internal class RatchetGauges : GameGauges() {
         canvas.restore()
     }
 
-    /** The weapon in his hand, or the one he will draw next. */
-    private fun Pen.hand(gun: Gun?) {
+    /**
+     * The weapon in his hand, or the one he will draw next. While he holds something else, that has a line of its own, so that
+     * nothing moves when he swings the wrench between two shots.
+     */
+    private fun Pen.hand(card: Card, held: Int) {
         box(RIGHT_LEFT, 30f, WIDTH, 262f, FRAME, 18f)
+        val right = RIGHT_LEFT + WIDTH - 22f
+        val gun = card.gun
+        val other = OTHERS[card.item]
         if (gun == null) {
-            label("NO WEAPON IN HAND", RIGHT_LEFT + WIDTH / 2, 174f, 40f, DIM, CENTER, bold = true)
+            label(other ?: "", RIGHT_LEFT + 22f, 78f, 40f, if (card.item == held) ORANGE else DIM, bold = true, width = WIDTH - 44f)
+            if (card.item == WRENCH) wrench(RIGHT_LEFT + 22f, 92f, 150f, INK)
             return
         }
         label(name(gun), RIGHT_LEFT + 22f, 78f, 40f, if (gun.inHand) ORANGE else DIM, bold = true, width = WIDTH - 44f)
         icon(gun, RIGHT_LEFT + 22f, 92f, 150f)
-        val color = colour(gun)
-        val right = RIGHT_LEFT + WIDTH - 22f
+        if (other != null) {
+            label(other, right, 106f, 26f, ORANGE, RIGHT, bold = true)
+            if (card.item == WRENCH) wrench(right - 232f, 80f, 30f, ORANGE)
+        }
+        val color = if (gun.inHand || runsLow(gun)) colour(gun) else DIM
         if (gun.most > 0) {
             label("/ ${gun.most}", right - 120f, 206f, 50f, DIM, bold = true, width = 120f)
-            label("${gun.left}", right - 132f, 206f, 136f, color, RIGHT, bold = true, width = 235f)
+            label("${gun.left}", right - 132f, 206f, 122f, color, RIGHT, bold = true, width = 235f)
             meter(RIGHT_LEFT + 190f, 224f, WIDTH - 212f, 20f, gun.left, gun.most, color)
         } else {
             label("NO AMMO NEEDED", right, 180f, 36f, DIM, RIGHT, bold = true, width = 330f)
@@ -187,6 +208,22 @@ internal class RatchetGauges : GameGauges() {
         }
     }
 
+    /** A plain drawing: the game shows no picture of the wrench. */
+    private fun Pen.wrench(x: Float, y: Float, side: Float, color: Int) {
+        val k = side / 100
+        line(x + 17 * k, y + 85 * k, x + 49 * k, y + 51 * k, color, 15 * k)
+        path.rewind()
+        // The jaws are open to the upper right.
+        for (i in 0..24) {
+            val angle = Math.toRadians(-5.0 + i * 280 / 24)
+            val px = x + (66 + 21 * cos(angle).toFloat()) * k
+            val py = y + (34 + 21 * sin(angle).toFloat()) * k
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        stroke(color, 15 * k)
+        canvas.drawPath(path, paint)
+    }
+
     private fun name(gun: Gun): String {
         val (first, fifth) = NAMES[gun.number] ?: return "WEAPON"
         return when (gun.version) {
@@ -202,6 +239,14 @@ internal class RatchetGauges : GameGauges() {
     private fun colour(gun: Gun) = if (runsLow(gun)) RED else INK
 
     private companion object {
+        const val WRENCH = 9
+
+        /** What the game calls the things he holds that are no weapons, by their numbers. */
+        val OTHERS = mapOf(
+            WRENCH to "OMNIWRENCH", 11 to "HYPERSHOT", 18 to "REFRACTOR", 20 to "THE HACKER", 26 to "THE HACKER",
+            30 to "TYHRRA-GUISE", 31 to "WARP PAD", 35 to "PDA",
+        )
+
         const val GROUND = 0xff1d1108.toInt()
         const val FRAME = 0xff38220f.toInt()
         const val OFF = 0xff553619.toInt()
