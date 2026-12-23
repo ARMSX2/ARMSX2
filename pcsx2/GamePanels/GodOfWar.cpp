@@ -24,7 +24,8 @@ namespace GamePanels
 		constexpr u32 ITEMS = 0x302d42, BLADES_LEVEL = 0x302d3d;
 		constexpr u32 TRIDENT = 0x100;
 
-		// In the order of the game's power-up menu, which also has the costs.
+		// In the order of the game's power-up menu. The game has the costs only as texts in the script of that menu, and not at
+		// the same places on all discs with this program.
 		constexpr Relic RELICS[RELIC_COUNT] = {
 			{0, BLADES_LEVEL, 0x302d34, {1500, 2250, 3750, 9000}}, // Blades of Chaos
 			{0x04, 0x302d38, 0x302d2a, {1650, 4500}}, // Poseidon's Rage
