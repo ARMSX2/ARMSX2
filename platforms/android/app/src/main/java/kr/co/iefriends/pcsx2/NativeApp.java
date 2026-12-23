@@ -1259,6 +1259,10 @@ public class NativeApp {
 
 	public static native void flushShaderCache();
 
+	/** Deletes every renderer's compiled shaders and pipelines from the disk; the next start of a renderer makes them
+	 *  again. Only with no game running. Returns how many files went. */
+	public static native int clearShaderCache();
+
 	/**
 	 * Probe a file descriptor for PS2 BIOS metadata. Used by the setup
 	 * wizard's directory-based BIOS selector to enumerate candidates and

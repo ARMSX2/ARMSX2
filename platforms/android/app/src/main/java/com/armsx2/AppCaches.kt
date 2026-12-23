@@ -5,19 +5,25 @@ package com.armsx2
 
 import java.io.File
 
-/** What Settings > App > "Clear cached data" deletes from the disk, besides the covers. */
+/** What Settings > App > "Clear cached data" deletes from the disk, besides the renderers' shaders and the covers. */
 internal object AppCaches {
     /**
-     * Empties [cacheDir], the data root's `cache/`, and [osCacheDir], the one Android gives the app. No game may run.
-     * Returns how many bytes went, or null when there was nothing to delete.
+     * Deletes the compiled VU programs in [cacheDir], the data root's `cache/`, and all of [osCacheDir], the folder
+     * Android gives the app for temporary files. No game may run. Returns how many bytes went.
+     *
+     * The rest of `cache/` stays. Some of it cannot be made again without playing: the thread layout measured for each
+     * game (`placement/`) and the list of games that read VU1's sticky flags, which its compiler leaves out for the
+     * others (`vu_jit/vuaot_tripped.txt`).
      */
-    fun clear(cacheDir: File, osCacheDir: File): Long? {
-        var removed = 0
-        var bytes = 0L
-        for (f in listOf(cacheDir, osCacheDir).flatMap { it.listFiles().orEmpty().asList() }) {
-            val size = if (f.isFile) f.length() else 0L
-            if (f.deleteRecursively()) { removed++; bytes += size }
+    fun clear(cacheDir: File, osCacheDir: File): Long {
+        val programs = File(cacheDir, "vu_jit").listFiles().orEmpty().filter(File::isDirectory)
+        return (programs + osCacheDir.listFiles().orEmpty()).sumOf { file ->
+            val before = bytesIn(file)
+            file.deleteRecursively()
+            before - bytesIn(file)
         }
-        return bytes.takeIf { removed > 0 }
     }
+
+    /** The size of a file, or of every file in a folder. 0 when it does not exist. */
+    fun bytesIn(file: File): Long = file.walkBottomUp().filter(File::isFile).sumOf(File::length)
 }

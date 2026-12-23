@@ -34,6 +34,7 @@
 #include "PerformanceMetrics.h"
 #include "GameList.h"
 #include "GameDatabase.h"
+#include "GS/GSCacheFile.h"
 #include "GS/GSPerfMon.h"
 #include "GS/PanelRecord.h"
 #include "GS/PanelSync.h"
@@ -4689,6 +4690,12 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_lsfgRetry(JNIEnv *env, jclass clazz) {
     GSLsfg::ForgetDeviceLost();
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_clearShaderCache(JNIEnv *env, jclass clazz) {
+    return EmuFolders::Cache.empty() ? 0 : static_cast<jint>(GSCacheFile::DeleteAll(EmuFolders::Cache));
 }
 
 extern "C"
