@@ -36,6 +36,27 @@ class BundledPatchesTest {
         assertEquals("BB3D833A", crc)
     }
 
+    // The same patch at different addresses, as real versions of one disc have it.
+    private val second = "SLUS-20312_00000001.pnach" to
+        "gametitle=Another revision\n[Widescreen 16:9]\npatch=1,EE,00000008,word,1\n"
+
+    @Test
+    fun aVersionGetsItsOwnPatchAndNotTheFirstVersions() {
+        val (title, entries, crc) = PatchRepo.patchesForVersion("SLUS-20312", "00000001", listOf(us, second))
+        assertEquals("Another revision", title)
+        assertEquals(listOf("Widescreen 16:9"), entries.map { it.name })
+        assertEquals(true, "00000008" in entries.single().body)
+        assertEquals(false, entries.single().otherVersion)
+        assertEquals("00000001", crc)
+    }
+
+    @Test
+    fun anUnknownVersionGetsTheOthersMarked() {
+        val (_, entries, _) = PatchRepo.patchesForVersion("SLUS-20312", "DEADBEEF", listOf(us, second))
+        assertEquals(listOf("Widescreen 16:9", "Disable Depth of Field"), entries.map { it.name })
+        assertEquals(listOf(true, true), entries.map { it.otherVersion })
+    }
+
     @Test
     fun noFilesGiveNothing() {
         assertEquals(Triple("", emptyList<PatchRepo.Entry>(), ""), PatchRepo.patchesFromFiles("SLUS-20312", emptyList()))

@@ -419,7 +419,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                 return@launch
             }
             if (!extend) {
-                val quick = withContext(Dispatchers.IO) { PatchRepo.bundledForSerial(serial) }
+                val quick = withContext(Dispatchers.IO) { PatchRepo.bundledForSerial(serial, target.crc) }
                 if (!stillSelected(game)) return@launch
                 if (quick.entries.isNotEmpty()) state.value = state.value.copy(
                     onlineTitle = quick.gametitle,

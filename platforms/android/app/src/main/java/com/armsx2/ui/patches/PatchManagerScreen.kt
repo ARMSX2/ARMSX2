@@ -591,6 +591,8 @@ private fun OnlineEntryRow(entry: PatchRepo.Entry, checked: Boolean, onToggle: (
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
                 Text(entry.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (entry.otherVersion)
+                    Text(str("patches.online.otherVersion"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (entry.description.isNotBlank()) {
                     Text(entry.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

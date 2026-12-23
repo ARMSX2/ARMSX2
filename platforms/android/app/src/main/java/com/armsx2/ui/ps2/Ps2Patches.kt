@@ -54,6 +54,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     val onlineTitle = str("patches.online.fetch")
     val fetch = str("patches.online.fetch")
     val loading = str("patches.online.loading")
+    val otherVersion = str("patches.online.otherVersion")
     val loadingHint = str("patches.online.loading.hint")
     val install = str("patches.online.install")
     val sourceTitle = str("patches.online.sources")
@@ -168,7 +169,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
                                     if (vm.isSelected(entry) != want) vm.toggleOnline(entry)
                                 },
                                 { if (vm.isSelected(entry)) on else off },
-                                description = listOf(entry.description, entry.source).filter { it.isNotBlank() }.joinToString("\n"),
+                                description = listOf(if (entry.otherVersion) otherVersion else "", entry.description, entry.source).filter { it.isNotBlank() }.joinToString("\n"),
                             )
                         }
                     })

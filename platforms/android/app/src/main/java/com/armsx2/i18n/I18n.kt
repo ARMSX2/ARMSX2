@@ -1443,6 +1443,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "patches.online.large.unreachable" to "Could not reach the large cheat database. Try again in a few minutes.",
     "patches.online.unreachable" to "Could not reach the online patch sources. Try again in a few minutes.",
     "patches.online.install" to "Install selected",
+    "patches.online.otherVersion" to "Not made for this version of the disc. It can freeze or crash the game.",
     "patches.section.patches" to "Patches",
     "patches.section.cheats" to "Cheats",
     "patches.noFilesInstalled" to "No patch or cheat files installed yet.",

@@ -164,6 +164,9 @@ object PatchRepo {
         val description: String,
         val body: String,
         val source: String,
+        /** Not written for this version of the disc, as far as the file's name says. Patches hold
+         *  memory addresses, so it can overwrite the wrong code here and freeze the game. */
+        val otherVersion: Boolean = false,
     )
 
     data class Result(
@@ -179,9 +182,9 @@ object PatchRepo {
 
     /** Fetch + parse this game's patches (PCSX2 DB) AND cheats (community DB),
      *  using the exact serial+CRC known while a game is booted. The patches the core carries
-     *  are read FIRST so patches resolve even when the booted CRC isn't a DB filename or the
-     *  network is rate-limited; the network below only supplements. Without them, the in-game
-     *  manager showed cheats but no patches. */
+     *  are read FIRST so patches resolve even when the network is rate-limited; the network
+     *  below only supplements. Without them, the in-game manager showed cheats but no patches.
+     *  Patches for another version of the disc are listed only when none is for this one. */
     /**
      * ★ SUSPEND, and it checks for cancellation between every network call.
      *
@@ -204,15 +207,12 @@ object PatchRepo {
         val entries = mutableListOf<Entry>()
 
         // Patches from the BUNDLED DB first (offline, complete — every <SERIAL>_<CRC>.pnach),
-        // deduped by name; the network lookups below only add anything fresher. This is why a
-        // booted game whose exact CRC differs from the DB's filenames still gets its patches.
-        if (!serial.isNullOrBlank()) {
-            bundledPatchesForSerial(serial.uppercase()).let { (gt, es, _) ->
-                if (es.isNotEmpty()) {
-                    if (gametitle.isEmpty()) gametitle = gt
-                    entries += es
-                }
-            }
+        // deduped by name; the network lookups below only add anything fresher.
+        val bundled = serial?.takeIf { it.isNotBlank() }?.let { bundledForVersion(it.uppercase(), c) }
+        val bundledFits = bundled != null && bundled.second.none { it.otherVersion }
+        if (bundled != null && bundledFits) {
+            gametitle = bundled.first
+            entries += bundled.second
         }
 
         // Patches (widescreen / fixes): prefer <serial>_<crc>, fall back to <crc>.
@@ -242,6 +242,13 @@ object PatchRepo {
             break
         }
 
+        // Nothing for this version. Another version's patches do fit some discs, such as a
+        // translation of the same release, so list them, marked.
+        if (entries.isEmpty() && bundled != null && !bundledFits) {
+            if (gametitle.isEmpty()) gametitle = bundled.first
+            entries += bundled.second
+        }
+
         // Cheats (community DBs).
         fetchCheats(serial, c)?.let { (gt, es) ->
             if (gametitle.isEmpty()) gametitle = gt
@@ -261,11 +268,11 @@ object PatchRepo {
     internal fun cheatKey(name: String) = name.trim().lowercase().replace(WS_RE, " ")
 
     /** Only the patches the app ships for [serial]: offline and instant, so the browser can show
-     *  them while the online sources are still loading. */
-    fun bundledForSerial(serial: String): Result {
+     *  them while the online sources are still loading. [crc] is the disc's version when known. */
+    fun bundledForSerial(serial: String, crc: String?): Result {
         val s = serial.trim().uppercase()
-        val (gt, es, crc) = bundledPatchesForSerial(s)
-        return Result(gt, es, null, s, crc)
+        val (gt, es, found) = if (crc != null) bundledForVersion(s, crc) else bundledPatchesForSerial(s)
+        return Result(gt, es, null, s, found)
     }
 
     /** Fetch + parse community cheats for a game across [sources]. Matches
@@ -295,7 +302,8 @@ object PatchRepo {
                 val text = get("${src.raw}/${rawPath(m)}") ?: continue
                 val (gt, es) = parse(text, "cheats")
                 if (gametitle.isEmpty()) gametitle = gt
-                for (e in es) if (seenNames.add(cheatKey(e.name))) entries += e
+                val other = haveCrc && !m.substringAfterLast('/').contains(c, ignoreCase = true)
+                for (e in es) if (seenNames.add(cheatKey(e.name))) entries += e.copy(otherVersion = other)
             }
         }
         return if (entries.isEmpty()) null else gametitle to entries
@@ -481,6 +489,22 @@ object PatchRepo {
      *  immune to the GitHub API's rate limit and tree truncation. */
     private fun bundledPatchesForSerial(serial: String) =
         patchesFromFiles(serial, bundledFiles("${serial}_"))
+
+    private fun bundledForVersion(serial: String, crc: String) =
+        patchesForVersion(serial, crc, bundledFiles("${serial}_"))
+
+    /** Like [patchesFromFiles], but only from the files for version [crc] of the disc. When there
+     *  is none, from the other versions' files, with every entry marked [Entry.otherVersion]. */
+    internal fun patchesForVersion(
+        serial: String,
+        crc: String,
+        files: List<Pair<String, String>>,
+    ): Triple<String, List<Entry>, String> {
+        val own = files.filter { (name, _) -> name.startsWith("${serial}_$crc", ignoreCase = true) }
+        if (own.isNotEmpty()) return patchesFromFiles(serial, own)
+        val (title, entries, found) = patchesFromFiles(serial, files)
+        return Triple(title, entries.map { it.copy(otherVersion = true) }, found)
+    }
 
     /** [files] are (name, text) of this serial's `<SERIAL>_<CRC>.pnach` files. Returns (gametitle,
      *  entries, crc): one entry per name, the first file's title and CRC. Empty for no files. */
