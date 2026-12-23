@@ -181,8 +181,7 @@ TEST(IopCop0Exception, TrapInAJumpsDelaySlotNamesTheJump)
 }
 
 // The word behind a branch is its delay slot whether or not the branch is
-// taken. The interpreter runs the one behind an untaken branch as a plain
-// instruction, so only the recompiler is checked here.
+// taken.
 TEST(IopCop0Exception, TrapInABranchsDelaySlotNamesTheBranchOnBothPaths)
 {
 	for (const u32 trap : {SYSCALL_(), BREAK})
@@ -191,14 +190,31 @@ TEST(IopCop0Exception, TrapInABranchsDelaySlotNamesTheBranchOnBothPaths)
 		for (const bool taken : {false, true})
 		{
 			SCOPED_TRACE(taken);
-			JitTestHarness h(JitTestHarness::Mode::JitOnly);
+			JitTestHarness h;
 			InstallIopSyscallVectorStub(h);
 			h.SetGpr(reg::a0, taken ? 7 : 8);
 			h.SetGpr(reg::a1, 7);
 			h.LoadProgramNoTerm({BEQ(reg::a0, reg::a1, 2), trap, NOP, JR(reg::ra), NOP});
 			h.Run();
-			EXPECT_NE(h.JitSnapshot().regs.CP0.n.Cause & 0x80000000u, 0u);
-			EXPECT_EQ(h.JitSnapshot().regs.CP0.n.EPC, RecompilerTestEnvironment::kProgramPc);
+			for (const IopSnapshot& after : {h.JitSnapshot(), h.InterpSnapshot()})
+			{
+				EXPECT_NE(after.regs.CP0.n.Cause & 0x80000000u, 0u);
+				EXPECT_EQ(after.regs.CP0.n.EPC, RecompilerTestEnvironment::kProgramPc);
+			}
 		}
+	}
+}
+
+// Only the word right behind the untaken branch is its delay slot.
+TEST(IopCop0Exception, TrapBehindAnUntakenBranchsDelaySlotNamesItself)
+{
+	JitTestHarness h;
+	InstallIopSyscallVectorStub(h);
+	h.LoadProgram({BNE(reg::zero, reg::zero, 2), NOP, SYSCALL_()});
+	h.Run();
+	for (const IopSnapshot& after : {h.JitSnapshot(), h.InterpSnapshot()})
+	{
+		EXPECT_EQ(after.regs.CP0.n.Cause & 0x80000000u, 0u);
+		EXPECT_EQ(after.regs.CP0.n.EPC, RecompilerTestEnvironment::kProgramPc + 8);
 	}
 }

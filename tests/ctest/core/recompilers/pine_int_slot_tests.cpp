@@ -365,6 +365,7 @@ namespace
 			ASSERT_TRUE(PineStep::Begin(BREAKPOINT_IOP, split));
 			const s32 remainder = psxInt.ExecuteBlock(16);
 			ASSERT_TRUE(PineStep::Pending(BREAKPOINT_IOP));
+			EXPECT_FALSE(iopIsDelaySlot); // it is set only while the slot runs
 			EXPECT_FALSE(PineStep::Get().exception);
 			ASSERT_TRUE(PineStep::Begin(BREAKPOINT_IOP, into));
 			psxInt.ExecuteBlock(remainder);
