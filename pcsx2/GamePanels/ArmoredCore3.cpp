@@ -104,6 +104,7 @@ namespace GamePanels
 		{
 			return {Bit(item), address, ~0u, command == AMOUNT || command == DEGREES ? COLOUR : NOTHING, command};
 		}
+		constexpr u32 WEAPONS = Bit(Item::Weapon) | Bit(Item::Ammunition); // one makes no sense without the other
 		constexpr Switch ARMORED_CORE_3_SWITCHES[] = {
 			Command(Item::Health, 0x4b67e8, PICTURE),
 			Command(Item::Health, 0x4b67f8, PICTURE),
@@ -130,9 +131,14 @@ namespace GamePanels
 			Command(Item::Energy, 0x4b6fc8, PICTURE),
 			Command(Item::Energy, 0x4b6f28, CHARGE_BAR),
 			Command(Item::Energy, 0x4b7670, CHARGE_BAR),
-			// The first letters of the texts for the rounds and for the stroke between two weapons.
-			{Bit(Item::Ammunition), 0x5f0628, 0xff, 0, '%'},
-			{Bit(Item::Ammunition), 0x5f0630, 0xff, 0, ':'},
+			// The weapons are text, in a font whose letters are whole names and pictures. These are the first letters of the texts
+			// for a weapon, for the left arm's, for the rounds and for the stroke between two weapons.
+			{WEAPONS, 0x5f0638, 0xff, 0, '%'},
+			{WEAPONS, 0x5f0620, 0xff, 0, '4'},
+			{WEAPONS, 0x5f0628, 0xff, 0, '%'},
+			{WEAPONS, 0x5f0630, 0xff, 0, ':'},
+			// How opaque the green is that the weapon in hand, its rounds and "NO LIMIT" have.
+			{WEAPONS, 0x5dad7c, ~0u, 0, 0x80},
 		};
 
 		std::vector<Switch> ArmoredCore3Switches(const Memory& m)
@@ -141,8 +147,12 @@ namespace GamePanels
 				return {};
 			std::vector<Switch> switches = FixedSwitches(m, ARMORED_CORE_3_SWITCHES);
 			// The third list is for two players on one screen. The panel has the first one's machine only.
+			const bool both = m.Read(0x5f2380) >= 2;
+			// In some of the game's modes the weapons of the machine he aims at are there too, written with the same texts.
+			const u8 mode = m.Read<u8>(0x5b56ac);
+			const bool others = mode >= 2 && mode <= 6;
 			for (Switch& s : switches)
-				s.items |= m.Read(0x5f2380) < 2 ? 0 : Bit(Item::Other);
+				s.items |= both || (others && s.items == WEAPONS) ? Bit(Item::Other) : 0;
 			return switches;
 		}
 

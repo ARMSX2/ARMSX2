@@ -211,21 +211,24 @@ TEST(GamePanels, ArmoredCore3LeavesOutAWeaponThatDoesNotHoldTogether)
 
 namespace
 {
+	constexpr u32 HEALTH = Bit(Item::Health), HEAT = Bit(Item::Heat), ENERGY = Bit(Item::Energy), WEAPONS = Bit(Item::Weapon) | Bit(Item::Ammunition);
+
 	struct CockpitWord
 	{
-		Item item;
+		u32 items;
 		u32 address, in_play, hidden;
 	};
 
 	/// Both layouts of the cockpit for one player. The commands are for a picture, a number, and a bar.
-	constexpr CockpitWord COCKPIT[] = {{Item::Health, 0x4b67e8, 2, 15}, {Item::Health, 0x4b67f8, 2, 15}, {Item::Health, 0x4b6f58, 2, 15},
-		{Item::Health, 0x4b6e30, 7, 0x640001}, {Item::Health, 0x4b7580, 7, 0x640001}, {Item::Heat, 0x4b6808, 2, 15},
-		{Item::Heat, 0x4b6818, 2, 15}, {Item::Heat, 0x4b6828, 2, 15}, {Item::Heat, 0x4b6838, 2, 15}, {Item::Heat, 0x4b6848, 2, 15},
-		{Item::Heat, 0x4b6f68, 2, 15}, {Item::Heat, 0x4b6f78, 2, 15}, {Item::Heat, 0x4b6f88, 2, 15}, {Item::Heat, 0x4b6f98, 2, 15},
-		{Item::Heat, 0x4b6e80, 11, 0x640001}, {Item::Heat, 0x4b75d0, 11, 0x640001}, {Item::Heat, 0x4b6e88, 14, 15},
-		{Item::Heat, 0x4b75d8, 14, 15}, {Item::Energy, 0x4b6858, 2, 15}, {Item::Energy, 0x4b6868, 2, 15}, {Item::Energy, 0x4b6fa8, 2, 15},
-		{Item::Energy, 0x4b6fb8, 2, 15}, {Item::Energy, 0x4b6fc8, 2, 15}, {Item::Energy, 0x4b6f28, 13, 15}, {Item::Energy, 0x4b7670, 13, 15},
-		{Item::Ammunition, 0x5f0628, 0x643425, 0x643400}, {Item::Ammunition, 0x5f0630, 0x3a, 0}};
+	constexpr CockpitWord COCKPIT[] = {{HEALTH, 0x4b67e8, 2, 15}, {HEALTH, 0x4b67f8, 2, 15}, {HEALTH, 0x4b6f58, 2, 15},
+		{HEALTH, 0x4b6e30, 7, 0x640001}, {HEALTH, 0x4b7580, 7, 0x640001}, {HEAT, 0x4b6808, 2, 15},
+		{HEAT, 0x4b6818, 2, 15}, {HEAT, 0x4b6828, 2, 15}, {HEAT, 0x4b6838, 2, 15}, {HEAT, 0x4b6848, 2, 15},
+		{HEAT, 0x4b6f68, 2, 15}, {HEAT, 0x4b6f78, 2, 15}, {HEAT, 0x4b6f88, 2, 15}, {HEAT, 0x4b6f98, 2, 15},
+		{HEAT, 0x4b6e80, 11, 0x640001}, {HEAT, 0x4b75d0, 11, 0x640001}, {HEAT, 0x4b6e88, 14, 15},
+		{HEAT, 0x4b75d8, 14, 15}, {ENERGY, 0x4b6858, 2, 15}, {ENERGY, 0x4b6868, 2, 15}, {ENERGY, 0x4b6fa8, 2, 15},
+		{ENERGY, 0x4b6fb8, 2, 15}, {ENERGY, 0x4b6fc8, 2, 15}, {ENERGY, 0x4b6f28, 13, 15}, {ENERGY, 0x4b7670, 13, 15},
+		{WEAPONS, 0x5f0628, 0x643425, 0x643400}, {WEAPONS, 0x5f0630, 0x3a, 0},
+		{WEAPONS, 0x5f0638, 0x643425, 0x643400}, {WEAPONS, 0x5f0620, 0x34, 0}, {WEAPONS, 0x5dad7c, 0x80, 0}};
 
 	GuestMemory ArmoredCore3Cockpit(u32 without)
 	{
@@ -235,7 +238,7 @@ namespace
 		mem.Put<u32>(0x4b8184, 0x4b6f40);
 		mem.Put<u32>(0x4b8188, 0x4b7688);
 		for (const CockpitWord& word : COCKPIT)
-			mem.Put(word.address, without & Bit(word.item) ? word.hidden : word.in_play);
+			mem.Put(word.address, without & word.items ? word.hidden : word.in_play);
 		return mem;
 	}
 } // namespace
@@ -243,11 +246,11 @@ namespace
 TEST(GamePanels, ArmoredCore3sGaugesLeaveTheCockpit)
 {
 	constexpr Game game = Game::ArmoredCore3;
-	constexpr u32 all = Bit(Item::Health) | Bit(Item::Heat) | Bit(Item::Energy) | Bit(Item::Ammunition);
+	constexpr u32 all = HEALTH | HEAT | ENERGY | WEAPONS;
 	GuestMemory mem = ArmoredCore3Cockpit(0);
 	ExpectTheReaderDoesNotNotice(game, mem.Bytes());
 	OwnDisplay display;
-	for (const u32 items : {Bit(Item::Health), Bit(Item::Heat), Bit(Item::Energy), Bit(Item::Ammunition), all})
+	for (const u32 items : {HEALTH, HEAT, ENERGY, WEAPONS, all})
 	{
 		EXPECT_TRUE(display.Update(game, mem.Bytes(), items, false));
 		EXPECT_EQ(mem.Bytes(), ArmoredCore3Cockpit(items).Bytes()) << items;
@@ -261,6 +264,25 @@ TEST(GamePanels, ArmoredCore3sGaugesLeaveTheCockpit)
 	expected.Put<u32>(0x5f2380, 2);
 	EXPECT_TRUE(OwnDisplay().Update(game, mem.Bytes(), all, false));
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
+}
+
+TEST(GamePanels, ArmoredCore3KeepsTheWeaponsWhereAnotherMachineHasThemToo)
+{
+	constexpr Game game = Game::ArmoredCore3;
+	constexpr u32 all = HEALTH | HEAT | ENERGY | WEAPONS;
+	for (u32 mode = 0; mode < 9; mode++)
+	{
+		GuestMemory mem = ArmoredCore3Cockpit(0), expected = ArmoredCore3Cockpit(mode >= 2 && mode <= 6 ? all & ~WEAPONS : all);
+		mem.Put<u32>(0x5b56ac, 0x0100 | mode);
+		expected.Put<u32>(0x5b56ac, 0x0100 | mode);
+		EXPECT_TRUE(OwnDisplay().Update(game, mem.Bytes(), all, false));
+		EXPECT_EQ(mem.Bytes(), expected.Bytes()) << mode;
+	}
+
+	// The names and the rounds go only together.
+	GuestMemory mem = ArmoredCore3Cockpit(0);
+	EXPECT_FALSE(OwnDisplay().Update(game, mem.Bytes(), Bit(Item::Ammunition), false));
+	EXPECT_FALSE(OwnDisplay().Update(game, mem.Bytes(), Bit(Item::Weapon), false));
 }
 
 TEST(GamePanels, ArmoredCore3sDisplayIsLeftAloneWhenItLooksDifferent)
