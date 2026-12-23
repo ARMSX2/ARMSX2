@@ -47,6 +47,12 @@ void vif1MtvuChanged(bool was_mtvu)
 		return;
 	if (THREAD_VU1)
 	{
+		// The VU1 thread only starts programs, so one the EE thread left part way is run to its end here.
+		if (VU0.VI[REG_VPU_STAT].UL & 0x100)
+		{
+			CpuVU1->Execute(vu1RunCycles);
+			VU0.VI[REG_VPU_STAT].UL &= ~0x100;
+		}
 		// Both masks may have changed while the worker was disabled.
 		vu1Thread.WriteRow(vif1);
 		vu1Thread.WriteCol(vif1);

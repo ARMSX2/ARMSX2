@@ -1188,7 +1188,7 @@ void mVUGenerateModelStubs(mV)
 }
 
 // Resets Rec Data
-void mVUreset(microVU& mVU, bool resetReserve, bool vu1Idle)
+void mVUreset(microVU& mVU, bool resetReserve)
 {
 	EECycleRate::NoteVuReset(mVU.index);
 
@@ -1223,25 +1223,6 @@ void mVUreset(microVU& mVU, bool resetReserve, bool vu1Idle)
 	// activation point when the user toggled the cache or vu-aot on — settings
 	// changes funnel through ClearCPUExecutionCaches → this reset.
 	mVUProgCache::Init(mVU);
-
-	if (THREAD_VU1 && !vu1Idle)
-	{
-		DevCon.Warning("mVU Reset");
-		// MTVU switched on during gameplay: finish the running VU1 program here.
-		// Only a microVU1 with a dispatcher can be running one. At VM init the
-		// busy bit can be left over from the previous VM (vuMemReset clears it
-		// later, in SysMemory::Reset), and after a CPU thread session ended
-		// microVU1's code memory is zeroes until VU1's own reset, which comes
-		// after VU0's: calling into it was the SIGILL at the region's start.
-		if (VU0.VI[REG_VPU_STAT].UL & 0x100)
-		{
-			if (CpuVU1 != &CpuMicroVU1 || microVU1.startFunct)
-				CpuVU1->Execute(vu1RunCycles);
-			else
-				DevCon.Warning("mVU Reset: VU1 marked busy with no microVU1 dispatcher, not run");
-		}
-		VU0.VI[REG_VPU_STAT].UL &= ~0x100;
-	}
 
 	// Set up the code cache for vixl emission. Capacity deliberately runs
 	// mVUcacheSafeZone past prog.x86end, i.e. to the PHYSICAL end of the rec

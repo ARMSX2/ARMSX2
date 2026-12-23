@@ -1397,9 +1397,7 @@ alignas(16) extern microVU microVU1;
 extern void DumpVUState(u32 n, u32 pc);
 
 extern void mVUclear(mV, u32, u32);
-// `vu1Idle`: the caller is the thread that runs VU1, between two runs, so there is no program to
-// finish first (the MTVU branch of mVUreset finishes a VU1 run in progress, for resets from the EE thread).
-extern void mVUreset(microVU& mVU, bool resetReserve, bool vu1Idle = false);
+extern void mVUreset(microVU& mVU, bool resetReserve);
 extern void* mVUblockFetch(microVU& mVU, u32 startPC, uptr pState);
 extern void* mVUcompile(microVU& mVU, u32 startPC, uptr pState);
 _mVUt extern void* mVUcompileJIT(u32 startPC, uptr ptr);
