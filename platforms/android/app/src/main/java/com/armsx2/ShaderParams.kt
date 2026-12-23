@@ -188,13 +188,13 @@ object ShaderParams {
      *  up as a real file, and a name is whatever the user typed. */
     private val UNSAFE_NAME = Regex("[^A-Za-z0-9 _.-]")
 
-    /** The file [savePreset] writes for [name], or null when nothing is left of the name. */
-    private fun presetFile(context: Context, name: String): File? =
-        name.trim().replace(UNSAFE_NAME, "_").ifEmpty { null }?.let { File(ShaderRepo.userPresetDir(context), "$it.slangp") }
+    /** The file [savePreset] writes for [name] under the shaders [root], or null when nothing is left of the name. */
+    private fun presetFile(root: File, name: String): File? =
+        name.trim().replace(UNSAFE_NAME, "_").ifEmpty { null }?.let { File(ShaderRepo.userPresetDir(root), "$it.slangp") }
 
     /** Whether saving under [name] would replace a preset saved before. */
     fun isPresetNameTaken(context: Context, name: String): Boolean =
-        runCatching { presetFile(context, name)?.exists() }.getOrNull() == true
+        runCatching { presetFile(ShaderRepo.shadersRoot(context), name)?.exists() }.getOrNull() == true
 
     /** Write [overrides] over [basePreset] as a new preset named [name], returning its
      *  path, or null if it couldn't be written. A preset of that name is replaced: ask first
@@ -219,12 +219,20 @@ object ShaderParams {
         name: String,
         basePreset: String,
         overrides: Map<String, Float>,
+    ): String? = savePreset(ShaderRepo.shadersRoot(context), name, basePreset, overrides)
+
+    /** [savePreset] under the shaders folder [root]. */
+    internal fun savePreset(
+        root: File,
+        name: String,
+        basePreset: String,
+        overrides: Map<String, Float>,
     ): String? {
         if (basePreset.isBlank()) return null
 
         return try {
-            val out = presetFile(context, name) ?: return null
-            val dir = ShaderRepo.userPresetDir(context)
+            val out = presetFile(root, name) ?: return null
+            val dir = ShaderRepo.userPresetDir(root)
             val base = File(basePreset)
 
             // Relative where possible so the pair survives the data folder moving (a
@@ -244,7 +252,7 @@ object ShaderParams {
                 }
             }
             // Through the index so the picker lists the new preset without a full rescan.
-            ShaderIndex.changeFiles(ShaderRepo.shadersRoot(context), listOf(out)) { out.writeText(text) }
+            ShaderIndex.changeFiles(root, listOf(out)) { out.writeText(text) }
             out.absolutePath
         } catch (t: Throwable) {
             Log.w(TAG, "could not save preset '$name'", t)
