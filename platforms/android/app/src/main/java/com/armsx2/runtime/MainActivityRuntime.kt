@@ -2264,7 +2264,7 @@ open class MainActivityRuntime : ComponentActivity() {
          * a game by path has done everything setup asks for, and an external launch waits for
          * setupComplete, so without this the game it was asked to start never boots.
          *
-         * Checked against the filesystem rather than any flag a caller could set: a PS2 BIOS the
+         * Checked against the filesystem rather than any flag a caller could set: a BIOS the
          * wizard itself would accept, in the folder the core boots from, plus a game, either a
          * ROMs folder already configured or the one this launch hands over. If placement failed,
          * setup runs and the user can fix it, which a skip flag would have hidden.
@@ -2276,12 +2276,12 @@ open class MainActivityRuntime : ComponentActivity() {
             if (setupComplete.value) return
             if (romsDirs.value.isEmpty() && !launchHasGame) return
 
-            val found = biosAtStart(context).prepared(bios.value)?.bios ?: return
+            val prepared = biosAtStart(context).prepared(bios.value) ?: return
 
             android.util.Log.i("ARMSX2", "setup: a BIOS and a game are already in place, skipping the wizard")
-            bios.value = found.absolutePath
+            prepared.bios?.let { bios.value = it.absolutePath }
             prefs.edit(commit = true) {
-                putString("bios", found.absolutePath)
+                prepared.bios?.let { putString("bios", it.absolutePath) }
                 putBoolean("setupComplete", true)
             }
             setupComplete.value = true

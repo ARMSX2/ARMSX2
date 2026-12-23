@@ -6,6 +6,7 @@ package com.armsx2.ui.bios
 import com.armsx2.BiosInfo
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -58,6 +59,12 @@ class BiosAtStartTest {
         assertEquals(first, start.prepared(null)?.bios)
         assertEquals(chosen, start.prepared(chosen.path)?.bios)
         assertEquals(first, start.prepared("/storage/card/bios/us.bin")?.bios)
+    }
+
+    @Test fun anArcadeBiosAlonePreparesAnInstallAndIsNotChosen() {
+        val arcade = file("a256.bin", "arcade")
+        assertNotNull(start.prepared(null))
+        assertNull(start.prepared(arcade.path)?.bios)
     }
 
     @Test fun anArcadeBiosIsPassedOverForAConsoles() {
