@@ -463,7 +463,7 @@ void IOPWriteFIFO()
 		const int was = SPD_DBUF_AVAIL_MAX * 512 - base;
 
 		std::memcpy(dev9.fifo + base, dev9.dma_iop_ptr + dev9.dma_iop_transfered, was);
-		std::memcpy(dev9.fifo + base, dev9.dma_iop_ptr + dev9.dma_iop_transfered + was, write - was);
+		std::memcpy(dev9.fifo, dev9.dma_iop_ptr + dev9.dma_iop_transfered + was, write - was);
 	}
 	else
 	{
