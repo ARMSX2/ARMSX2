@@ -164,6 +164,36 @@ class BiosImporterTest {
         assertEquals("other fonts", File(bios, "cn.rom2").readText())
     }
 
+    /** In the first session of a BIOS its .nvm is not on the storage yet. The console makes it when the game closes, over
+     *  one that was imported meanwhile. */
+    @Test fun aSettingsFileIsNotAddedWhileAGameRuns() {
+        import(Source("cn.bin", "console cn"))
+        val refused = runCatching { BiosImporter.importFile(bios, Source("cn.NVM", "a backup"), gameRuns = true) }
+        assertEquals(setOf("cn.bin"), folder().keys)
+        assertTrue(refused.exceptionOrNull()?.message.orEmpty(), "cn.nvm" in refused.exceptionOrNull()?.message.orEmpty())
+        // The console reads the others at its start only.
+        BiosImporter.importFile(bios, Source("cn.rom2", "fonts"), gameRuns = true)
+
+        val message = folderMessage(import(Source("cn.bin", "console cn"), Source("cn.nvm", "a backup"), Source("cn.rom1", "dvd"), gameRuns = true)).orEmpty()
+        assertEquals(setOf("cn.bin", "cn.rom1", "cn.rom2"), folder().keys)
+        assertTrue(message, "cn.nvm" in message)
+        assertFalse(message, "cn.rom1" in message)
+
+        val alone = folderMessage(import(Source("cn.nvm", "a backup"), Source("cn.erom", "dvd 2"), gameRuns = true)).orEmpty()
+        assertEquals(setOf("cn.bin", "cn.erom", "cn.rom1", "cn.rom2"), folder().keys)
+        assertTrue(alone, "cn.erom" in alone.substringBefore("\n\n") && "cn.nvm" in alone.substringAfter("\n\n"))
+
+        assertFalse(BiosImporter.importFile(bios, Source("cn.nvm", "a backup")).taken)
+        assertEquals("a backup", File(bios, "cn.nvm").readText())
+    }
+
+    /** The BIOS that runs was in the BIOS folder before. */
+    @Test fun aBiosThatIsNewBringsItsSettingsFileWhileAGameRuns() {
+        import(Source("cn.bin", "console cn"))
+        assertNull(folderMessage(import(Source("jp.bin", "console jp"), Source("jp.nvm", "clock jp"), gameRuns = true)))
+        assertEquals("clock jp", folder()["jp.nvm"])
+    }
+
     private fun installed() = bios.listFiles().orEmpty().filter { it.extension.lowercase() == "bin" }
 
     @Test fun aDeletedBiosTakesItsCompanionsAlongAndTheQuestionNamesThem() {

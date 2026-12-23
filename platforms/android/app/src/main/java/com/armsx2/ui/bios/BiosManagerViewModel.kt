@@ -42,7 +42,7 @@ data class BiosManagerUiState(
     val clash: BiosClash? = null,
 )
 
-/** [canReplace]: not while the running game would write its own file back (BiosImporter.canReplace). */
+/** [canReplace]: not while the running game would write its own file back (BiosImporter.canPlace). */
 data class BiosClash(val uri: Uri, val name: String, val canReplace: Boolean)
 
 /** Stores [fileName] as the BIOS of the game [key]; a blank one is the global selection. False when it was not stored. */
@@ -122,17 +122,21 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
             state.value = state.value.copy(busy = true, error = null, clash = null)
             val context = getApplication<Application>()
             withContext(Dispatchers.IO) {
-                // Held until the file is in place, so no game starts on one that is about to be replaced.
-                val stopped = replace && MainActivityRuntime.beginDataRootChange()
                 runCatching {
-                    BiosImporter.importFile(
-                        MainActivityRuntime.internalBiosDir(context), BiosDocument.single(context, uri), replace,
-                        gameRuns = replace && !stopped,
-                    )
-                }.also { if (stopped) MainActivityRuntime.endDataRootChange() }
+                    val source = BiosDocument.single(context, uri)
+                    // Held until the file is in place, so no game starts on one that is about to be replaced, or without
+                    // an .nvm that is about to come.
+                    val hold = replace || !BiosImporter.canPlace(source.name, gameRuns = true)
+                    val stopped = hold && MainActivityRuntime.beginDataRootChange()
+                    try {
+                        BiosImporter.importFile(MainActivityRuntime.internalBiosDir(context), source, replace, gameRuns = hold && !stopped)
+                    } finally {
+                        if (stopped) MainActivityRuntime.endDataRootChange()
+                    }
+                }
             }.onSuccess {
                 if (it.taken) state.value = state.value.copy(
-                    clash = BiosClash(uri, it.file.name, BiosImporter.canReplace(it.file.name, NativeApp.hasActiveVM())),
+                    clash = BiosClash(uri, it.file.name, BiosImporter.canPlace(it.file.name, NativeApp.hasActiveVM())),
                 )
                 if (it.selectable) select(it.file) else refresh(companionMessage(listOf(it)))
             }.onFailure {

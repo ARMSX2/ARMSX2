@@ -14,13 +14,14 @@ import java.io.InputStream
 import kr.co.iefriends.pcsx2.NativeApp
 
 /** What the player should know after a folder was imported: that it held nothing of use, which companions came without
- *  a BIOS, or which files were left as they are. Null when there is nothing to say. */
+ *  a BIOS, which files were left as they are, or which were refused. Null when there is nothing to say. */
 internal fun folderMessage(found: BiosImporter.Folder): String? {
     if (found.imported.isEmpty()) return I18n.get(if (found.ps1) "setup.bios.error.ps1Folder" else "setup.bios.error.noneFound")
     val kept = found.imported.filter { it.taken }.map { it.file.name }
     return listOfNotNull(
         companionMessage(found.imported),
         if (kept.isEmpty()) null else I18n.get("bios.companion.kept").format(kept.joinToString(", ")),
+        refusedMessage(found.imported),
     ).joinToString("\n\n").ifEmpty { null }
 }
 
@@ -28,8 +29,14 @@ internal fun folderMessage(found: BiosImporter.Folder): String? {
  *  nothing shows a companion. Null when there is nothing to say. */
 internal fun companionMessage(imported: List<BiosImporter.Imported>): String? {
     if (imported.any { it.info != null }) return null
-    val placed = imported.filterNot { it.taken }.ifEmpty { return null }
+    val placed = imported.filterNot { it.taken || it.refused }.ifEmpty { return null }
     return I18n.get("bios.companion.added").format(placed.joinToString(", ") { it.file.name })
+}
+
+/** Names the companions among [imported] that were refused. Null when there is none. */
+private fun refusedMessage(imported: List<BiosImporter.Imported>): String? {
+    val refused = imported.filter { it.refused }.ifEmpty { return null }
+    return I18n.get("bios.companion.refused").format(refused.joinToString(", ") { it.file.name })
 }
 
 /** A file offered for import. */
@@ -93,9 +100,10 @@ object BiosImporter {
 
     /**
      * [file] in the BIOS folder, with what the core reads in it, or null [info] for a companion.
-     * [taken]: a different file has that name, and it was left as it is.
+     * [taken]: a different file has that name, and it was left as it is. [refused]: there is no file, as it could not
+     * be put there while a game runs ([canPlace]).
      */
-    class Imported(val file: File, val info: BiosInfo?, val taken: Boolean = false) {
+    class Imported(val file: File, val info: BiosInfo?, val taken: Boolean = false, val refused: Boolean = false) {
         /** It may become the BIOS in use. An arcade board's BIOS cannot run console games: it is in use for
          *  arcade games instead. */
         val selectable: Boolean get() = info != null && !Arcade.isArcadeBios(info)
@@ -106,7 +114,7 @@ object BiosImporter {
     class Folder(val imported: List<Imported>, val ps1: Boolean)
 
     /** Import [source], or fail with a message for the player. [replace]: a companion may take the
-     *  place of the file that has its name, where [canReplace] allows it. [gameRuns]: a game runs. */
+     *  place of the file that has its name, where [canPlace] allows it. [gameRuns]: a game runs. */
     @Synchronized
     fun importFile(directory: File, source: BiosSource, replace: Boolean = false, gameRuns: Boolean = false): Imported {
         if (!isCompanion(source.name)) return importBios(directory, source)
@@ -114,17 +122,21 @@ object BiosImporter {
         // Its BIOS may still be to come: then it keeps its own name.
         val name = installedBiosNames(directory).firstNotNullOfOrNull { companionName(source.name, it, it) }
             ?: "${safeName(stem(source.name))}.${extension(source.name)}"
-        return importCompanion(directory, source, name, replace, gameRuns)
+        val companion = importCompanion(directory, source, name, replace, gameRuns)
+        refusedMessage(listOf(companion))?.let { error(it) }
+        return companion
     }
 
-    /** Whether a companion called [name] may be replaced while a game runs ([gameRuns]). Not an .nvm: the console
-     *  holds what was in it and writes that back when the game closes. It only reads the others, at its start. */
-    fun canReplace(name: String, gameRuns: Boolean): Boolean = !gameRuns || extension(name) != "nvm"
+    /** Whether a companion called [name] may be added or replaced while a game runs ([gameRuns]). Not an .nvm: the
+     *  console holds its own and writes that when the game closes. It only reads the others, at its start. */
+    fun canPlace(name: String, gameRuns: Boolean): Boolean = !gameRuns || extension(name) != "nvm"
 
     /** Import every PS2 BIOS among [sources], the files of one folder, with its companions. A companion
      *  with no BIOS in the folder goes to the one in the BIOS folder it belongs to. [gameRuns]: a game runs. */
     @Synchronized
     fun importFolder(directory: File, sources: List<BiosSource>, gameRuns: Boolean): Folder {
+        // The BIOS that runs is among these, so the companions of any other can come in.
+        val before = installedBiosNames(directory)
         val (companions, others) = sources.partition { isCompanion(it.name) }
         // By the name each has in the source folder, which its companions share.
         val found = others.mapNotNull { source ->
@@ -134,7 +146,10 @@ object BiosImporter {
             found.mapNotNull { (name, bios) -> companionName(source.name, name, bios.file.name) }
                 .ifEmpty { installedBiosNames(directory).mapNotNull { companionName(source.name, it, it) } }
                 .distinct()
-                .mapNotNull { runCatching { importCompanion(directory, source, it, replace = false, gameRuns) }.getOrNull() }
+                .mapNotNull { name ->
+                    val mayRun = gameRuns && before.any { companionName(name, it, it) != null }
+                    runCatching { importCompanion(directory, source, name, replace = false, mayRun) }.getOrNull()
+                }
         }
         val ps1 = found.isEmpty() && others.any { runCatching { it.isPs1() }.getOrDefault(false) }
         return Folder(found.map { it.second } + beside, ps1)
@@ -170,7 +185,9 @@ object BiosImporter {
     /** The companion [source] in the BIOS folder as [name], where a file of that name stays unless [replace]. */
     private fun importCompanion(directory: File, source: BiosSource, name: String, replace: Boolean, gameRuns: Boolean): Imported {
         val existing = existing(directory, name)
-        if (existing != null && !(replace && canReplace(name, gameRuns))) return Imported(existing, null, taken = !sameBytes(source, existing))
+        val allowed = canPlace(name, gameRuns)
+        if (existing != null && !(replace && allowed)) return Imported(existing, null, taken = !sameBytes(source, existing))
+        if (!allowed) return Imported(File(directory, name), null, refused = true)
         return Imported(copy(source, existing ?: File(directory, name)), null)
     }
 
