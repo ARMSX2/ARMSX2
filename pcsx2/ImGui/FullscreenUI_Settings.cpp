@@ -1683,13 +1683,23 @@ void FullscreenUI::SwitchToSettings()
 	s_settings_page = SettingsPage::Interface;
 }
 
+// What the game's file held when s_game_settings_interface was last brought level with it.
+static INISettingsInterface s_unedited_game_settings{std::string()};
+
+static void CopySettings(INISettingsInterface& to, const INISettingsInterface& from)
+{
+	to.Clear();
+	to.ApplyChanges(INISettingsInterface(std::string()), from);
+}
+
 void FullscreenUI::SwitchToGameSettings(const std::string_view serial, u32 crc)
 {
 	s_game_settings_entry.reset();
 	s_game_settings_serial = serial;
 	s_game_settings_crc = crc;
 	s_game_settings_interface = std::make_unique<INISettingsInterface>(VMManager::FindGameSettingsPath(serial, crc));
-	s_game_settings_interface->Load();
+	s_game_settings_interface->Reload(); // from here on its destructor does not write the file
+	CopySettings(s_unedited_game_settings, *s_game_settings_interface);
 	RefreshGameAutoTuneLines();
 	PopulatePatchesAndCheatsList(serial, crc);
 	s_current_main_window = MainWindowType::Settings;
@@ -1765,33 +1775,58 @@ void FullscreenUI::PopulatePatchesAndCheatsList(const std::string_view serial, u
 	s_enabled_game_cheat_cache = s_game_settings_interface->GetStringList(Patch::CHEATS_CONFIG_SECTION, Patch::PATCH_ENABLE_CONFIG_KEY);
 }
 
+void FullscreenUI::ReloadGameSettings()
+{
+	INISettingsInterface file(s_game_settings_interface->GetFileName());
+	if (!file.Reload())
+		return;
+
+	CopySettings(*s_game_settings_interface, file);
+	CopySettings(s_unedited_game_settings, file);
+}
+
 void FullscreenUI::SaveGameSettings()
 {
 	if (!s_game_settings_interface)
 		return;
 
 	Error error;
-	s_game_settings_interface->RemoveEmptySections();
-
-	if (s_game_settings_interface->IsEmpty())
+	INISettingsInterface file(s_game_settings_interface->GetFileName());
+	bool saved = file.Reload();
+	if (saved)
 	{
-		if (FileSystem::FileExists(s_game_settings_interface->GetFileName().c_str()) &&
-			!FileSystem::DeleteFilePath(s_game_settings_interface->GetFileName().c_str(), &error))
+		file.ApplyChanges(s_unedited_game_settings, *s_game_settings_interface);
+		file.RemoveEmptySections();
+		if (file.IsEmpty())
 		{
-			ImGuiFullscreen::OpenInfoMessageDialog(
-				FSUI_STR("Error"), fmt::format(FSUI_FSTR("An error occurred while deleting empty game settings:\n{}"),
-									   error.GetDescription()));
+			if (FileSystem::FileExists(file.GetFileName().c_str()) && !FileSystem::DeleteFilePath(file.GetFileName().c_str(), &error))
+			{
+				ImGuiFullscreen::OpenInfoMessageDialog(
+					FSUI_STR("Error"), fmt::format(FSUI_FSTR("An error occurred while deleting empty game settings:\n{}"),
+										   error.GetDescription()));
+				return;
+			}
+		}
+		else
+		{
+			saved = file.Save(&error);
 		}
 	}
 	else
 	{
-		if (!s_game_settings_interface->Save(&error))
-		{
-			ImGuiFullscreen::OpenInfoMessageDialog(
-				FSUI_STR("Error"),
-				fmt::format(FSUI_FSTR("An error occurred while saving game settings:\n{}"), error.GetDescription()));
-		}
+		Error::SetStringView(&error, "The file cannot be read.");
 	}
+
+	if (!saved)
+	{
+		ImGuiFullscreen::OpenInfoMessageDialog(
+			FSUI_STR("Error"),
+			fmt::format(FSUI_FSTR("An error occurred while saving game settings:\n{}"), error.GetDescription()));
+		return;
+	}
+
+	CopySettings(*s_game_settings_interface, file);
+	CopySettings(s_unedited_game_settings, file);
 
 	if (VMManager::HasValidVM())
 		Host::RunOnCPUThread([]() { VMManager::ReloadGameSettings(); });
@@ -1802,6 +1837,7 @@ void FullscreenUI::DoCopyGameSettings()
 	if (!s_game_settings_interface)
 		return;
 
+	ReloadGameSettings(); // so that what others stored since the page opened is replaced too
 	Pcsx2Config::CopyConfiguration(s_game_settings_interface.get(), *GetEditingSettingsInterface(false), s_game_settings_serial);
 	Pcsx2Config::ClearInvalidPerGameConfiguration(s_game_settings_interface.get());
 
@@ -1816,6 +1852,7 @@ void FullscreenUI::DoClearGameSettings()
 	if (!s_game_settings_interface)
 		return;
 
+	ReloadGameSettings(); // so that what others stored since the page opened is cleared too
 	Pcsx2Config::ClearConfiguration(s_game_settings_interface.get());
 	// The record of what auto-tune changed goes with the settings it describes.
 	s_game_settings_interface->RemoveSection(AutoTune::kStoreSection);
@@ -1837,13 +1874,11 @@ void FullscreenUI::DoResetGameAutoTune()
 	if (!s_game_settings_interface)
 		return;
 
-	// ResetForGame edits the game's file (and applies the change on the CPU thread when this game is running). This
-	// page holds its own copy of that file and would write the old values back on its next change, so read it again.
+	// ResetForGame edits the game's file (and applies the change on the CPU thread when this game is running).
 	const AutoTune::ResetResult result = AutoTune::ResetForGame(s_game_settings_serial, s_game_settings_crc);
 	{
 		auto lock = Host::GetSettingsLock();
-		s_game_settings_interface->Clear();
-		s_game_settings_interface->Load();
+		ReloadGameSettings();
 	}
 	RefreshGameAutoTuneLines();
 
@@ -2207,13 +2242,11 @@ void FullscreenUI::DrawSummarySettingsPage()
 				auto callback = [](const std::string& path) {
 					if (!path.empty())
 					{
+						if (s_game_settings_interface)
 						{
 							auto lock = Host::GetSettingsLock();
-							if (s_game_settings_interface)
-							{
-								s_game_settings_interface->SetStringValue("EmuCore", "DiscPath", path.c_str());
-								s_game_settings_interface->Save();
-							}
+							s_game_settings_interface->SetStringValue("EmuCore", "DiscPath", path.c_str());
+							SaveGameSettings(); // now, because the scan below reads the file
 						}
 
 						if (s_game_settings_entry)

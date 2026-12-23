@@ -190,6 +190,26 @@ bool INISettingsInterface::Save(Error* error)
 	return true;
 }
 
+void INISettingsInterface::ApplyChanges(const INISettingsInterface& before, const INISettingsInterface& after)
+{
+	for (const INISettingsInterface* side : {&before, &after})
+	{
+		std::list<CSimpleIniA::Entry> sections;
+		side->m_ini.GetAllSections(sections);
+		for (const CSimpleIniA::Entry& section : sections)
+		{
+			std::list<CSimpleIniA::Entry> keys;
+			side->m_ini.GetAllKeys(section.pItem, keys);
+			for (const CSimpleIniA::Entry& key : keys)
+			{
+				const std::vector<std::string> value = after.GetStringList(section.pItem, key.pItem);
+				if (value != before.GetStringList(section.pItem, key.pItem))
+					SetStringList(section.pItem, key.pItem, value); // no value deletes the key
+			}
+		}
+	}
+}
+
 void INISettingsInterface::Clear()
 {
 	m_ini.Reset();

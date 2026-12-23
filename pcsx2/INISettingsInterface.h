@@ -29,6 +29,9 @@ public:
 	bool Reload();
 	bool Save(Error* error = nullptr) override;
 
+	// Changes here what `after` has changed since `before`. A key that is alike in the two stays as it is here.
+	void ApplyChanges(const INISettingsInterface& before, const INISettingsInterface& after);
+
 	void Clear() override;
 	bool IsEmpty() override;
 

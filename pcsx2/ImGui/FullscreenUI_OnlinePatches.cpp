@@ -372,9 +372,7 @@ namespace
 			});
 	}
 
-	// PatchRepo::Install edited the game's settings file on disk. The settings interface this page
-	// holds open has its own copy of that file, and the next save would write the copy back over the
-	// names the install just added, so read it again and rebuild the lists the page shows.
+	// PatchRepo::Install edited the game's settings file on disk: read it again and rebuild the lists the page shows.
 	void ReloadEditedGameSettings()
 	{
 		if (!s_game_settings_interface || !s_game_settings_entry)
@@ -382,7 +380,7 @@ namespace
 
 		const GameList::Entry& entry = *s_game_settings_entry;
 		auto lock = Host::GetSettingsLock();
-		s_game_settings_interface->Load();
+		ReloadGameSettings();
 		PopulatePatchesAndCheatsList((entry.type != GameList::EntryType::ELF) ? std::string_view(entry.serial) : std::string_view(), entry.crc);
 	}
 

@@ -464,6 +464,187 @@ TEST_F(BigPictureSettings, AGamesOldSettingsFileIsTheOneThatIsEdited)
 	EXPECT_EQ(s_game_settings_interface->GetFileName(), VMManager::GetGameSettingsPath("NM00001", 0));
 }
 
+// Auto-tune, the thread placement and Qt's volume control write the same file while the page is open.
+class BigPictureOpenGameSettings : public BigPictureSettings
+{
+protected:
+	static constexpr const char* SERIAL = "SLUS-99901";
+	static constexpr u32 CRC = 0x1234abcd;
+	static constexpr const char* OVERFLOW_HACK = ICON_FA_WAVE_SQUARE " VU Overflow Hack";
+
+	void SetUp() override
+	{
+		BigPictureSettings::SetUp();
+		m_file = VMManager::GetGameSettingsPath(SERIAL, CRC);
+		ASSERT_TRUE(FileSystem::WriteStringToFile(m_file.c_str(),
+			"[EmuCore]\nEnableCheats = true\n[EmuCore/GS]\nupscale_multiplier = 3\n[Patches]\nEnable = 60 FPS\nEnable = Widescreen\n"));
+		SwitchToGameSettings(SERIAL, CRC);
+	}
+
+	void SomeoneElse(const std::function<void(INISettingsInterface&)>& edit)
+	{
+		INISettingsInterface file(m_file);
+		ASSERT_TRUE(file.Load());
+		edit(file);
+		ASSERT_TRUE(file.Save());
+	}
+
+	void AutoTuneStores()
+	{
+		SomeoneElse([](INISettingsInterface& file) {
+			file.SetFloatValue("EmuCore/GS", "upscale_multiplier", 2.0f);
+			file.SetStringValue("AutoTune", "Change.0", "resolution");
+		});
+	}
+
+	void ExpectWhatAutoTuneStored() const
+	{
+		INISettingsInterface file(m_file);
+		ASSERT_TRUE(file.Load());
+		EXPECT_EQ(file.GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f), 2.0f);
+		EXPECT_EQ(file.GetStringValue("AutoTune", "Change.0"), "resolution");
+	}
+
+	static void TakeOutEverySetting()
+	{
+		s_game_settings_interface->DeleteValue("EmuCore", "EnableCheats");
+		s_game_settings_interface->DeleteValue("EmuCore/GS", "upscale_multiplier");
+		s_game_settings_interface->DeleteValue("Patches", "Enable");
+		SetSettingsChanged(s_game_settings_interface.get());
+	}
+
+	// What happens at the end of a frame in which a row was pressed.
+	static void EndOfFrame()
+	{
+		ASSERT_TRUE(s_game_settings_changed.exchange(false));
+		SaveGameSettings();
+	}
+
+	std::string m_file;
+};
+
+TEST_F(BigPictureOpenGameSettings, AChangeKeepsWhatAutoTuneStoredMeanwhile)
+{
+	AutoTuneStores();
+	Press(&DrawGameFixesSettingsPage, OVERFLOW_HACK);
+	EndOfFrame();
+
+	ExpectWhatAutoTuneStored();
+	INISettingsInterface file(m_file);
+	ASSERT_TRUE(file.Load());
+	EXPECT_TRUE(file.ContainsValue("EmuCore/Gamefixes", "VUOverflowHack"));
+	EXPECT_TRUE(file.GetBoolValue("EmuCore", "EnableCheats", false));
+	EXPECT_EQ(file.GetStringList("Patches", "Enable"), (std::vector<std::string>{"60 FPS", "Widescreen"}));
+
+	// The page goes on from what the file holds, also for the changes after this one.
+	EXPECT_EQ(s_game_settings_interface->GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f), 2.0f);
+	SomeoneElse([](INISettingsInterface& other) { other.DeleteValue("AutoTune", "Change.0"); });
+	Press(&DrawGameFixesSettingsPage, OVERFLOW_HACK);
+	EndOfFrame();
+	ASSERT_TRUE(file.Reload());
+	EXPECT_FALSE(file.ContainsValue("AutoTune", "Change.0"));
+	EXPECT_EQ(file.GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f), 2.0f);
+}
+
+TEST_F(BigPictureOpenGameSettings, WhatThePlayerChoseWinsOverWhatAutoTuneStored)
+{
+	AutoTuneStores();
+	s_game_settings_interface->SetFloatValue("EmuCore/GS", "upscale_multiplier", 4.0f);
+	s_game_settings_interface->DeleteValue("EmuCore", "EnableCheats");
+	s_game_settings_interface->RemoveFromStringList("Patches", "Enable", "60 FPS");
+	SetSettingsChanged(s_game_settings_interface.get());
+	EndOfFrame();
+
+	INISettingsInterface file(m_file);
+	ASSERT_TRUE(file.Load());
+	EXPECT_EQ(file.GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f), 4.0f);
+	EXPECT_FALSE(file.ContainsValue("EmuCore", "EnableCheats"));
+	EXPECT_EQ(file.GetStringList("Patches", "Enable"), std::vector<std::string>{"Widescreen"});
+	EXPECT_EQ(file.GetStringValue("AutoTune", "Change.0"), "resolution");
+}
+
+TEST_F(BigPictureOpenGameSettings, TakingOutTheLastSettingKeepsWhatAutoTuneStoredMeanwhile)
+{
+	AutoTuneStores();
+	TakeOutEverySetting();
+	EndOfFrame();
+
+	INISettingsInterface file(m_file);
+	ASSERT_TRUE(file.Load());
+	EXPECT_EQ(file.GetStringValue("AutoTune", "Change.0"), "resolution");
+	EXPECT_FALSE(file.ContainsValue("EmuCore", "EnableCheats"));
+}
+
+TEST_F(BigPictureOpenGameSettings, ClosingThePageWritesNothing)
+{
+	TakeOutEverySetting();
+	EndOfFrame();
+	ASSERT_FALSE(FileSystem::FileExists(m_file.c_str())) << "no setting is left, so the file goes";
+
+	ASSERT_TRUE(FileSystem::WriteStringToFile(m_file.c_str(), "[EmuCore]\n"));
+	AutoTuneStores();
+	SwitchToSettings();
+	ExpectWhatAutoTuneStored();
+}
+
+TEST_F(BigPictureOpenGameSettings, ClearingTheSettingsTakesOutWhatAutoTuneStoredMeanwhile)
+{
+	AutoTuneStores();
+	DoClearGameSettings();
+	EndOfFrame();
+	INISettingsInterface file(m_file);
+	file.Load();
+	EXPECT_FALSE(file.ContainsValue("EmuCore/GS", "upscale_multiplier"));
+	EXPECT_FALSE(file.ContainsValue("AutoTune", "Change.0"));
+}
+
+TEST_F(BigPictureOpenGameSettings, CopyingTheGlobalSettingsReplacesWhatAutoTuneStoredMeanwhile)
+{
+	VMManager::SetDefaultSettings(Base(), false, true, false, false, false);
+	Base().SetFloatValue("EmuCore/GS", "upscale_multiplier", 3.0f); // what the page read, too
+	AutoTuneStores();
+	DoCopyGameSettings();
+	EndOfFrame();
+	INISettingsInterface file(m_file);
+	ASSERT_TRUE(file.Load());
+	EXPECT_EQ(file.GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f), 3.0f);
+}
+
+// Qt's volume control deletes the file when the volume was the last setting in it.
+TEST_F(BigPictureOpenGameSettings, SettingsOfAFileThatWasDeletedDoNotComeBack)
+{
+	ASSERT_TRUE(FileSystem::DeleteFilePath(m_file.c_str()));
+	Press(&DrawGameFixesSettingsPage, OVERFLOW_HACK);
+	EndOfFrame();
+
+	INISettingsInterface file(m_file);
+	ASSERT_TRUE(file.Load());
+	EXPECT_TRUE(file.ContainsValue("EmuCore/Gamefixes", "VUOverflowHack"));
+	EXPECT_FALSE(file.ContainsValue("EmuCore", "EnableCheats"));
+}
+
+TEST_F(BigPictureOpenGameSettings, AFileThatCannotBeReadIsNotReplaced)
+{
+	std::filesystem::permissions(m_file, std::filesystem::perms::none);
+	if (FileSystem::ReadFileToString(m_file.c_str()).has_value())
+		GTEST_SKIP() << "this user may read every file";
+
+	Press(&DrawGameFixesSettingsPage, OVERFLOW_HACK);
+	EndOfFrame();
+	std::filesystem::permissions(m_file, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+	INISettingsInterface file(m_file);
+	ASSERT_TRUE(file.Load());
+	EXPECT_FALSE(file.ContainsValue("EmuCore/Gamefixes", "VUOverflowHack"));
+
+	// The change is still on the page, and the next one saves both.
+	s_game_settings_interface->SetBoolValue("EmuCore", "EnableCheats", false);
+	SetSettingsChanged(s_game_settings_interface.get());
+	EndOfFrame();
+	ASSERT_TRUE(file.Reload());
+	EXPECT_TRUE(file.ContainsValue("EmuCore/Gamefixes", "VUOverflowHack"));
+	EXPECT_FALSE(file.GetBoolValue("EmuCore", "EnableCheats", true));
+}
+
 // ------------------------------------------------------------------ the disc of an ELF
 
 class BigPictureDiscPath : public BigPictureSettings
@@ -486,6 +667,8 @@ protected:
 		s_game_settings_entry->type = GameList::EntryType::ELF;
 		s_game_settings_entry->path = m_elf;
 
+		ASSERT_TRUE(FileSystem::WriteStringToFile(VMManager::GetGameSettingsPath({}, 0x1234abcd).c_str(), "[EmuCore]\nEnableCheats = true\n"));
+
 		// What a running game or a scan does.
 		std::promise<void> busy, done;
 		std::thread reader([&busy, wait = done.get_future()] {
@@ -505,6 +688,7 @@ protected:
 		INISettingsInterface saved(VMManager::GetGameSettingsPath({}, 0x1234abcd));
 		ASSERT_TRUE(saved.Load());
 		EXPECT_EQ(saved.GetStringValue("EmuCore", "DiscPath"), disc);
+		EXPECT_TRUE(saved.GetBoolValue("EmuCore", "EnableCheats", false)) << "written while the page was open";
 	}
 
 	static bool AMessageIsShown()
