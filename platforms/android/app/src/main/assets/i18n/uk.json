@@ -2095,7 +2095,7 @@
   "setup.restart.now": "Перезапустіть зараз",
   "setup.restart.title": "Потрібен перезапуск",
   "setup.secondScreen.detail": "Поки це ввімкнено, панель уже видно на другому екрані.",
-  "setup.secondScreen.laterHint": "Це можна змінити пізніше: у меню паузи, у розділі Features, і в налаштуваннях, у розділі «Додаток».",
+  "setup.secondScreen.laterHint": "Також у меню паузи (Features) і в налаштуваннях (Додаток).",
   "setup.status.biosSelected": "Вибрано BIOS",
   "setup.status.internalStorage": "Внутрішня пам'ять (основний пристрій)",
   "setup.status.notSelected": "Не вибрано",

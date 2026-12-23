@@ -2063,7 +2063,7 @@
  "setup.restart.now": "立即重启",
  "setup.restart.title": "需要重启",
  "setup.secondScreen.detail": "开启时，你现在就能在副屏上看到面板。",
- "setup.secondScreen.laterHint": "之后可以在暂停菜单的 Features 和设置的“应用”中更改。",
+ "setup.secondScreen.laterHint": "暂停菜单（Features）和设置（应用）中也有。",
  "setup.status.biosSelected": "已选择 BIOS",
  "setup.status.internalStorage": "内部存储（主设备）",
  "setup.status.notSelected": "未选择",

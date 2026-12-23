@@ -2058,7 +2058,7 @@
  "setup.restart.now": "Riavvia ora",
  "setup.restart.title": "Riavvio richiesto",
  "setup.secondScreen.detail": "Finché è attivo, puoi già vedere il pannello sul secondo schermo.",
- "setup.secondScreen.laterHint": "Puoi cambiarlo più tardi, nel menu di pausa in Features e nelle impostazioni in App.",
+ "setup.secondScreen.laterHint": "Anche nel menu di pausa (Features) e nelle impostazioni (App).",
  "setup.status.biosSelected": "BIOS selezionato",
  "setup.status.internalStorage": "Archiviazione interna (dispositivo principale)",
  "setup.status.notSelected": "Non selezionato",

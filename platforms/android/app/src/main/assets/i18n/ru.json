@@ -2095,7 +2095,7 @@
   "setup.restart.now": "Перезагрузить сейчас",
   "setup.restart.title": "Требуется перезагрузка",
   "setup.secondScreen.detail": "Пока это включено, панель уже видна на втором экране.",
-  "setup.secondScreen.laterHint": "Это можно изменить позже: в меню паузы, в разделе Features, и в настройках, в разделе «Приложение».",
+  "setup.secondScreen.laterHint": "Также в меню паузы (Features) и в настройках (Приложение).",
   "setup.status.biosSelected": "BIOS выбран",
   "setup.status.internalStorage": "Внутренняя память (основное устройство)",
   "setup.status.notSelected": "Не выбрано",

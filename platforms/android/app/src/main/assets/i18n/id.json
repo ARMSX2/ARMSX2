@@ -2063,7 +2063,7 @@
   "setup.restart.now": "Mulai ulang sekarang",
   "setup.restart.title": "Perlu mulai ulang",
   "setup.secondScreen.detail": "Selama ini aktif, Anda sudah bisa melihat panelnya di layar kedua.",
-  "setup.secondScreen.laterHint": "Anda bisa mengubahnya nanti, di menu jeda di bagian Features dan di pengaturan di bagian Aplikasi.",
+  "setup.secondScreen.laterHint": "Juga di menu jeda (Features) dan di pengaturan (Aplikasi).",
   "setup.status.biosSelected": "BIOS dipilih",
   "setup.status.internalStorage": "Penyimpanan internal (perangkat utama)",
   "setup.status.notSelected": "Belum dipilih",

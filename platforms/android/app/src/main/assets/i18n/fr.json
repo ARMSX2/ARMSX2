@@ -2058,7 +2058,7 @@
   "setup.restart.now": "Redémarrer maintenant",
   "setup.restart.title": "Redémarrage requis",
   "setup.secondScreen.detail": "Tant que cette option est activée, vous voyez déjà le panneau sur le second écran.",
-  "setup.secondScreen.laterHint": "Vous pourrez changer cela plus tard, dans le menu pause sous Features et dans les paramètres sous Appli.",
+  "setup.secondScreen.laterHint": "Aussi dans le menu pause (Features) et les paramètres (Appli).",
   "setup.status.biosSelected": "BIOS sélectionné",
   "setup.status.internalStorage": "Stockage interne (appareil principal)",
   "setup.status.notSelected": "Non sélectionné",

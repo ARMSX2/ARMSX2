@@ -2202,7 +2202,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "setup.page.secondScreen.title" to "Second screen",
     "setup.step.secondScreen.description" to "This device has a second display. ARMSX2 can use it while you play: some games get live gauges there, such as health, ammunition or a map. All others get buttons for save states, fast-forward and more.",
     "setup.secondScreen.detail" to "While this is on, you can already see the panel on the second display.",
-    "setup.secondScreen.laterHint" to "You can change this later, in the pause menu under Features and in the settings under App.",
+    "setup.secondScreen.laterHint" to "Also in the pause menu (Features) and the settings (App).",
     "setup.step.driver.description" to "ARMSX2 builds its own graphics driver for your GPU. It is the driver the emulator is tuned for.",
     "setup.driver.download" to "Download and install",
     "setup.driver.installing" to "Downloading and installing…",

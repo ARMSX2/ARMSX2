@@ -2063,7 +2063,7 @@
  "setup.restart.now": "지금 재시작",
  "setup.restart.title": "재시작 필요",
  "setup.secondScreen.detail": "켜져 있는 동안에는 지금 바로 두 번째 화면에서 패널을 볼 수 있습니다.",
- "setup.secondScreen.laterHint": "나중에 일시정지 메뉴의 Features와 설정의 앱에서 바꿀 수 있습니다.",
+ "setup.secondScreen.laterHint": "일시정지 메뉴(Features)와 설정(앱)에도 있습니다.",
  "setup.status.biosSelected": "BIOS 선택됨",
  "setup.status.internalStorage": "내부 저장소 (메인 기기)",
  "setup.status.notSelected": "선택 안 됨",

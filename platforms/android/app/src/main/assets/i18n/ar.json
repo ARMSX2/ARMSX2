@@ -2063,7 +2063,7 @@
  "setup.restart.now": "إعادة التشغيل الآن",
  "setup.restart.title": "إعادة التشغيل مطلوبة",
  "setup.secondScreen.detail": "ما دام هذا الخيار مفعّلًا، يمكنك رؤية اللوحة الآن على الشاشة الثانية.",
- "setup.secondScreen.laterHint": "يمكنك تغيير ذلك لاحقًا، في قائمة الإيقاف المؤقت ضمن Features وفي الإعدادات ضمن التطبيق.",
+ "setup.secondScreen.laterHint": "وأيضًا في قائمة الإيقاف المؤقت (Features) والإعدادات (التطبيق).",
  "setup.status.biosSelected": "تم اختيار BIOS",
  "setup.status.internalStorage": "التخزين الداخلي (الجهاز الرئيسي)",
  "setup.status.notSelected": "غير محدَّد",

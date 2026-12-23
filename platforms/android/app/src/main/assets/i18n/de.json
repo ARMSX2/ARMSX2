@@ -1996,7 +1996,7 @@
  "setup.restart.now": "Jetzt neu starten",
  "setup.restart.title": "Neustart erforderlich",
  "setup.secondScreen.detail": "Solange dies eingeschaltet ist, sehen Sie das Panel schon jetzt auf dem zweiten Bildschirm.",
- "setup.secondScreen.laterHint": "Sie können dies später ändern: im Pausenmenü unter Features und in den Einstellungen unter App.",
+ "setup.secondScreen.laterHint": "Auch im Pausenmenü (Features) und in den Einstellungen (App).",
  "setup.status.biosSelected": "BIOS ausgewählt",
  "setup.status.internalStorage": "Interner Speicher (Hauptgerät)",
  "setup.status.notSelected": "Nicht ausgewählt",

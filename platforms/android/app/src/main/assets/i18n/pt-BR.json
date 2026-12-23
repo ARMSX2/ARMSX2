@@ -1084,7 +1084,7 @@
  "setup.restart.now": "Reiniciar agora",
  "setup.restart.title": "Reinício necessário",
  "setup.secondScreen.detail": "Enquanto isto estiver ativado, você já pode ver o painel na segunda tela.",
- "setup.secondScreen.laterHint": "Você pode mudar isso depois, no menu de pausa, em Features, e nas configurações, em App.",
+ "setup.secondScreen.laterHint": "Também no menu de pausa (Features) e nas configurações (App).",
  "setup.status.biosSelected": "BIOS selecionada",
  "setup.status.internalStorage": "Armazenamento interno (aparelho principal)",
  "setup.status.notSelected": "Não selecionado",

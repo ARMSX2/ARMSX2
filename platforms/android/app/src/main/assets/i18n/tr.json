@@ -2063,7 +2063,7 @@
  "setup.restart.now": "Şimdi yeniden başlat",
  "setup.restart.title": "Yeniden başlatma gerekli",
  "setup.secondScreen.detail": "Bu açıkken paneli şimdiden ikinci ekranda görebilirsiniz.",
- "setup.secondScreen.laterHint": "Bunu daha sonra duraklatma menüsünde Features altında ve ayarlarda Uygulama altında değiştirebilirsiniz.",
+ "setup.secondScreen.laterHint": "Duraklatma menüsünde (Features) ve ayarlarda (Uygulama) da var.",
  "setup.status.biosSelected": "BIOS seçildi",
  "setup.status.internalStorage": "Dahili depolama (ana cihaz)",
  "setup.status.notSelected": "Seçilmedi",

@@ -2063,7 +2063,7 @@
   "setup.restart.now": "今すぐ再起動",
   "setup.restart.title": "再起動が必要です",
   "setup.secondScreen.detail": "オンの間は、パネルをいまセカンドスクリーンで確認できます。",
-  "setup.secondScreen.laterHint": "あとから変更できます。ポーズメニューの「Features」と、設定の「アプリ」にあります。",
+  "setup.secondScreen.laterHint": "ポーズメニュー（Features）と設定（アプリ）にもあります。",
   "setup.status.biosSelected": "BIOS選択済み",
   "setup.status.internalStorage": "内部ストレージ（メインデバイス）",
   "setup.status.notSelected": "未選択",

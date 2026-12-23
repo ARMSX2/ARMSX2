@@ -2096,7 +2096,7 @@
  "setup.restart.now": "اکنون دوباره راه اندازی کنید",
  "setup.restart.title": "راه اندازی مجدد لازم است",
  "setup.secondScreen.detail": "تا وقتی این روشن است، می‌توانید پنل را همین حالا روی صفحه دوم ببینید.",
- "setup.secondScreen.laterHint": "بعداً می‌توانید این را تغییر دهید: در منوی مکث زیر Features و در تنظیمات زیر برنامه.",
+ "setup.secondScreen.laterHint": "همچنین در منوی مکث (Features) و تنظیمات (برنامه).",
  "setup.status.biosSelected": "BIOS انتخاب شده است",
  "setup.status.internalStorage": "حافظه داخلی (دستگاه اصلی)",
  "setup.status.notSelected": "انتخاب نشده است",

@@ -2063,7 +2063,7 @@
   "setup.restart.now": "Khởi động lại ngay",
   "setup.restart.title": "Cần khởi động lại",
   "setup.secondScreen.detail": "Khi mục này đang bật, bạn có thể thấy ngay bảng điều khiển trên màn hình phụ.",
-  "setup.secondScreen.laterHint": "Bạn có thể đổi lại sau, trong menu tạm dừng ở mục Features và trong cài đặt ở mục Ứng dụng.",
+  "setup.secondScreen.laterHint": "Cũng có trong menu tạm dừng (Features) và cài đặt (Ứng dụng).",
   "setup.status.biosSelected": "Đã chọn BIOS",
   "setup.status.internalStorage": "Bộ nhớ trong (thiết bị chính)",
   "setup.status.notSelected": "Chưa chọn",

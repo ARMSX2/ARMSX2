@@ -2063,7 +2063,7 @@
  "setup.restart.now": "รีสตาร์ตตอนนี้",
  "setup.restart.title": "ต้องรีสตาร์ต",
  "setup.secondScreen.detail": "ขณะที่เปิดอยู่ คุณจะเห็นแผงบนหน้าจอที่สองได้ทันที",
- "setup.secondScreen.laterHint": "คุณเปลี่ยนได้ภายหลังในเมนูหยุดชั่วคราวใต้ Features และในตั้งค่าใต้ แอป",
+ "setup.secondScreen.laterHint": "มีในเมนูหยุดชั่วคราว (Features) และในตั้งค่า (แอป) ด้วย",
  "setup.status.biosSelected": "เลือก BIOS แล้ว",
  "setup.status.internalStorage": "ที่จัดเก็บภายใน (เครื่องหลัก)",
  "setup.status.notSelected": "ยังไม่ได้เลือก",

@@ -2063,7 +2063,7 @@
  "setup.restart.now": "立即重新啟動",
  "setup.restart.title": "需要重新啟動",
  "setup.secondScreen.detail": "開啟時，你現在就能在副螢幕上看到面板。",
- "setup.secondScreen.laterHint": "之後可以在暫停選單的 Features 和設定的「應用程式」中變更。",
+ "setup.secondScreen.laterHint": "暫停選單（Features）和設定（應用程式）中也有。",
  "setup.status.biosSelected": "已選擇 BIOS",
  "setup.status.internalStorage": "內部儲存空間 (主裝置)",
  "setup.status.notSelected": "未選擇",
