@@ -291,6 +291,10 @@ __ri void ImGuiManager::DrawPerformanceOverlay(float& position_y, float scale, f
 	// A Custom preset with nothing but Device Stats ticked is reachable, and it lands here.
 	enabled_lines |= static_cast<u32>(ARMSX2_iOSShouldShowDeviceStatsOverlay()) << 11;
 #endif
+#ifdef _WIN32
+	// Only this renderer has a debug line.
+	enabled_lines |= static_cast<u32>(GSConfig.OsdShowGPUDebug && g_gs_device->GetRenderAPI() == RenderAPI::D3D12) << 13;
+#endif
 	// Frame generation gets its OWN bit rather than riding on one of the toggles above, for two
 	// reasons: it is driven by the LSFG setting and not by any OsdShow* flag, and the shrink-to-fit
 	// below keys off this word changing — sharing a bit would leave the block sized for the wrong
