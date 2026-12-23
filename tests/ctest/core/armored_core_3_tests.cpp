@@ -116,13 +116,35 @@ TEST(GamePanels, ArmoredCore3)
 	EXPECT_EQ(f[Selected], 1);
 
 	const Game game = Game::ArmoredCore3;
-	ExpectRejected<u32>(good, game, 0x4b8238, 0, "no cockpit");
+	ExpectRejected<u8>(good, game, 0x4b8238, 2, "no such layout");
+	ExpectRejected<u8>(good, game, 0x4b8239, 4, "no such dial");
+	ExpectRejected<u16>(good, game, 0x4b823a, 0x4000, "the machine is out of play");
 	ExpectRejected<u32>(good, game, 0x4b823c, 0, "no armour left");
 	ExpectRejected<u32>(good, game, 0x4b823c, 100000, "armour too high");
 	ExpectRejected<u32>(good, game, 0x4b824c, 10000, "heat too high");
 	ExpectRejected<u32>(good, game, 0x4f5bf0, 0, "no generator");
 	ExpectRejected<u32>(good, game, 0x4f5bf0, 1000001, "generator too large");
 	ExpectRejected<u32>(good, game, 0x4b826c, 40001, "more charge than fits");
+}
+
+TEST(GamePanels, ArmoredCore3HasGaugesWithEveryCoreAndRadarAndInEveryStateOfPlay)
+{
+	GuestMemory mem = ArmoredCore3Playing();
+	Frame expected = mem.Read(Game::ArmoredCore3);
+	ASSERT_EQ(expected[Valid], 1);
+	for (const u8 layout : {0, 1})
+	{
+		for (u8 dial = 0; dial < 4; dial++)
+		{
+			for (const u16 state : {0x0000, 0x0004, 0x0008, 0x8000, 0xbfff})
+			{
+				mem.Put<u8>(0x4b8238, layout);
+				mem.Put<u8>(0x4b8239, dial);
+				mem.Put<u16>(0x4b823a, state);
+				EXPECT_EQ(mem.Read(Game::ArmoredCore3), expected) << int(layout) << " " << int(dial) << " " << state;
+			}
+		}
+	}
 }
 
 TEST(GamePanels, ArmoredCore3FindsAWeaponOnEveryMount)

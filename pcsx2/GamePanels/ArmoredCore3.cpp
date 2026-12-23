@@ -14,6 +14,9 @@ namespace GamePanels
 		/// Where Armored Core 3 keeps the player's machine, and in it the pointers to the parts it is fitted with.
 		constexpr u32 CORE = 0x4f50a0, FITTED = CORE + 0x778;
 
+		/// What the cockpit goes by: its layout, the form of the radar's dial, and the state of the machine.
+		constexpr u32 COCKPIT = 0x4b8238;
+
 		/// Adds the weapon that a fitted part is, if the part names its kind and a weapon's record has a possible count.
 		void AddWeapon(const Memory& m, Frame& f, Mount mount, u32 part, u32 left, u32 most, bool in_hand)
 		{
@@ -85,8 +88,13 @@ namespace GamePanels
 			// The cockpit keeps the charge it shows; the generator's record has the capacity.
 			const u32 armour = m.Read(0x4b823c), heat = m.Read(0x4b824c);
 			const u32 charge = m.Read(0x4b826c), limit = m.Read(0x4f5bf0);
-			if (m.Read(0x4b8238) != 1 || armour == 0 || armour > 99999 || heat > 9999 ||
-				limit == 0 || limit > 1000000 || charge > limit)
+			// The layout goes by the maker of the machine's core, and the dial by its radar. Of the machine's state, which the
+			// upper half holds, one bit says that the game has taken it out of the player's hands, as after a mission. The others
+			// are for what happens in play, such as too much heat.
+			const u8 layout = m.Read<u8>(COCKPIT), dial = m.Read<u8>(COCKPIT + 1);
+			constexpr u16 out_of_play = 0x4000;
+			if (layout > 1 || dial > 3 || (m.Read<u16>(COCKPIT + 2) & out_of_play) || armour == 0 || armour > 99999 ||
+				heat > 9999 || limit == 0 || limit > 1000000 || charge > limit)
 				return false;
 			f[Health] = armour;
 			f[Heat] = heat;
