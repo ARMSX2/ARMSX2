@@ -208,7 +208,12 @@ namespace Achievements
 	static void CloseLeaderboard();
 	static void CloseSubset();
 
+	static bool IsHardcoreModeWanted();
+
 	static bool s_hardcore_mode = false;
+
+	// Whether the client's server is on this device: see IsHardcoreModeWanted().
+	static bool s_server_is_local = false;
 
 #ifdef ENABLE_RAINTEGRATION
 	static bool s_using_raintegration = false;
@@ -965,6 +970,23 @@ const std::string& Achievements::GetGameIconURL()
 	return s_game_icon_url;
 }
 
+// Whether the server named by the Host setting is on this device.
+static bool IsLocalServer(std::string_view host)
+{
+	if (const size_t scheme = host.find("://"); scheme != std::string_view::npos)
+		host.remove_prefix(scheme + 3);
+	host = host.substr(0, host.find_first_of(":/"));
+	return host == "127.0.0.1" || StringUtil::compareNoCase(host, "localhost");
+}
+
+// Whether games are to run in hardcore mode. Not with a server on this device, whatever the setting says: that is a
+// proxy which keeps unlocks while the player is offline, and the unlocks it passes on are not accepted as hardcore
+// ones, so they would be lost without a message.
+bool Achievements::IsHardcoreModeWanted()
+{
+	return EmuConfig.Achievements.HardcoreMode && !s_server_is_local;
+}
+
 bool Achievements::Initialize()
 {
 	if (IsUsingRAIntegration())
@@ -1002,6 +1024,10 @@ bool Achievements::Initialize()
 	if (!CreateClient(&s_client, &s_http_downloader, custom_host))
 		return false;
 
+	s_server_is_local = IsLocalServer(custom_host);
+	if (s_server_is_local && EmuConfig.Achievements.HardcoreMode)
+		Console.WriteLn("Achievements: Hardcore mode stays off while the server is on this device.");
+
 	// Hardcore starts off. We enable it on first boot.
 	s_hardcore_mode = false;
 
@@ -1021,7 +1047,7 @@ bool Achievements::Initialize()
 		BeginTokenLogin(username, api_token);
 
 	// Hardcore mode isn't enabled when achievements first starts, if a game is already running.
-	if (VMManager::HasValidVM() && IsLoggedInOrLoggingIn() && EmuConfig.Achievements.HardcoreMode)
+	if (VMManager::HasValidVM() && IsLoggedInOrLoggingIn() && IsHardcoreModeWanted())
 		DisplayHardcoreDeferredMessage();
 
 	// Set initial notification position
@@ -1167,7 +1193,7 @@ void Achievements::UpdateSettings(const Pcsx2Config::AchievementsOptions& old_co
 		{
 			ResetHardcoreMode(false);
 		}
-		else if (!s_hardcore_mode && EmuConfig.Achievements.HardcoreMode)
+		else if (!s_hardcore_mode && IsHardcoreModeWanted())
 		{
 			if (HasActiveGame())
 				DisplayHardcoreDeferredMessage();
@@ -1780,7 +1806,7 @@ void Achievements::DisplayHardcoreDeferredMessage()
 		return;
 
 	MTGS::RunOnGSThread([]() {
-		if (VMManager::HasValidVM() && EmuConfig.Achievements.HardcoreMode && !s_hardcore_mode &&
+		if (VMManager::HasValidVM() && IsHardcoreModeWanted() && !s_hardcore_mode &&
 			ImGuiManager::InitializeFullscreenUI())
 		{
 			Host::AddIconOSDMessage(
@@ -2158,7 +2184,7 @@ bool Achievements::ResetHardcoreMode(bool is_booting)
 	// because the gameid can be cached, and identify immediately on GameChanged(),
 	// which gets called before ResetHardcoreMode().
 	const bool wanted_hardcore_mode = (IsLoggedInOrLoggingIn() || s_load_game_request) &&
-	                                  EmuConfig.Achievements.HardcoreMode;
+	                                  IsHardcoreModeWanted();
 	if (s_hardcore_mode == wanted_hardcore_mode)
 		return false;
 
