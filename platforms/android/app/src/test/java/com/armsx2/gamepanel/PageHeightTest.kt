@@ -3,6 +3,7 @@
 
 package com.armsx2.gamepanel
 
+import android.graphics.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +11,96 @@ import org.junit.Test
 
 /** The pages in the least height, and in the heights that the lower screens of a Retroid Pocket Duo and of an Ayn Thor have below the bar. */
 class PageHeightTest {
+    private fun frame(vararg values: Pair<Field, Int>) =
+        GamePanelFrame().also { for ((f, v) in values) it.values[f.ordinal] = v }
+
+    private val driving = arrayOf(
+        Field.Health to 176, Field.Armour to 150, Field.Money to 859176488, Field.Hour to 23, Field.Minute to 58, Field.Wanted to 6,
+        Field.Vehicle to 1, Field.Speed to 288, Field.Condition to 1000, Field.Clip to -1,
+    )
+    private val walking = arrayOf(Field.Health to 9, Field.Money to 7, Field.Clip to 500, Field.Reserve to 10876)
+
+    /** Each page with the largest values it can have, and with others that change what is on it. */
+    private val pages: List<Pair<PanelGame, GamePanelFrame>> = CITIES.flatMap { listOf(it to frame(*driving), it to frame(*walking), it to frame(Field.Clip to -1)) }
+
+    /** Draws every page in every height, and fails with all that [check] finds wrong. */
+    private fun everyPage(check: (NotingPen) -> List<Any>) {
+        val wrong = ArrayList<String>()
+        for ((game, v) in pages) for (height in HEIGHTS) {
+            val pen = NotingPen(height, Pictures(emptyMap(), track = Rect()))
+            pen.page(game.gauges!!(), v)
+            check(pen).mapTo(wrong) { "$game in $height: $it" }
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    @Test fun everythingIsInsideOfTheVisibleArea() = everyPage { pen ->
+        pen.texts.filter { it.left < pen.left || it.right > pen.right || it.top < pen.top || it.bottom > pen.bottom } +
+            pen.shapes.filter { it.left < pen.left || it.right > pen.right || it.top < pen.top || it.bottom > pen.bottom }
+    }
+
+    @Test fun allOfTheHeightIsUsed() = everyPage { pen ->
+        val first = minOf(pen.texts.minOf { it.top }, pen.shapes.minOf { it.top })
+        val last = maxOf(pen.texts.maxOf { it.bottom }, pen.shapes.maxOf { it.bottom })
+        if (first - pen.top < 60 && pen.bottom - last < 60) emptyList() else listOf("from $first to $last")
+    }
+
+    /** On an Ayn Thor 26 units are 1.5 mm. What has a digit is more than a caption. */
+    @Test fun aTextIsLargeEnoughToRead() = everyPage { pen ->
+        pen.texts.filter { it.size < if (it.text.any(Char::isDigit)) 31.9f else 25.9f }
+    }
+
+    @Test fun noTextLiesOnAnother() = everyPage { pen ->
+        pen.texts.flatMapIndexed { i, a ->
+            // A shadow has the same text.
+            pen.texts.drop(i + 1).filter { b ->
+                a.text != b.text && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+            }.map { "$a and $it" }
+        }
+    }
+
+    @Test fun aFingerFindsWhatCanBeTapped() = everyPage { pen ->
+        pen.places.filter { p ->
+            p.right - p.left < 100 || p.bottom - p.top < 100 ||
+                p.left < pen.left || p.right > pen.right || p.top < pen.top || p.bottom > pen.bottom ||
+                pen.places.any { it !== p && it.left < p.right && p.left < it.right && it.top < p.bottom && p.top < it.bottom }
+        }.map { "a tap from ${it.left}, ${it.top} to ${it.right}, ${it.bottom}" }
+    }
+
+    // ---- What a tap does, where it is drawn ----
+
+    @Test fun aCityZoomsAndTakesAPinOnItsMapAndChangesTheUnitBesideIt() {
+        for (height in HEIGHTS) {
+            val gauges = PanelGame.ViceCity.gauges!!()
+            val v = frame(*driving)
+            val pen = NotingPen(height)
+            pen.page(gauges, v)
+            assertTrue(pen.has("80 m"))
+            assertTrue(pen.tapOn("N"))
+            pen.page(gauges, v)
+            assertTrue("$height", pen.has("160 m"))
+            assertTrue(pen.tapOn("160 m"))
+            pen.page(gauges, v)
+            assertTrue("$height", pen.has("40 m"))
+
+            assertTrue(pen.tapOn("N", held = true))
+            v.values[Field.East.ordinal] = 1230
+            pen.page(gauges, v)
+            assertTrue("$height: how far it is to the pin", pen.has("123 m"))
+            assertTrue(pen.tapOn("N", held = true))
+            pen.page(gauges, v)
+            assertFalse(pen.has("123 m"))
+
+            val unit = if (pen.has("MPH")) "MPH" else "KM/H"
+            assertTrue(pen.tapOn(unit))
+            pen.page(gauges, v)
+            assertFalse("$height", pen.has(unit))
+            v.values[Field.Vehicle.ordinal] = 0
+            pen.page(gauges, v)
+            assertFalse("no unit on foot", pen.tapOn("ON FOOT"))
+        }
+    }
+
     // ---- The height ----
 
     @Test fun aPlaceIsAsFarDownThePageInEveryHeight() {
@@ -50,5 +141,6 @@ class PageHeightTest {
 
     private companion object {
         val HEIGHTS = listOf(800f, 896f, 1049f)
+        val CITIES = listOf(PanelGame.LibertyCity, PanelGame.ViceCity, PanelGame.SanAndreas, PanelGame.SanAndreas3, PanelGame.LibertyStories)
     }
 }
