@@ -314,9 +314,8 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         // change also move Global).
         //
         // Resolved from ConfigStore rather than InGameOverlay.settingsState on purpose:
-        // that state is only populated when the overlay OPENS, so at game-boot layout it
-        // still holds the previous game's (or global) values and the new game's override
-        // would not apply until you opened the menu.
+        // at game-boot layout that state can still hold the previous game's (or global) values,
+        // and a settings screen can load another scope's into it while the game runs.
         val effective = runCatching {
             com.armsx2.config.ConfigStore.resolveForGame(MainActivityRuntime.currentGame.value?.settingsKey)
         }.getOrElse { com.armsx2.ui.InGameOverlay.settingsState.value }

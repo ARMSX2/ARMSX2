@@ -1198,6 +1198,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 else -> NativeApp.renderAuto()
             }
             InGameOverlay.frameLimitOn.value = resolved.frameLimit.frameLimitEnable
+            instance?.runOnUiThread { InGameOverlay.loadStartedGame() }
             resolved.applyTo()
             // applyTo() pushed the per-stat OSD flags (= "Custom"); re-assert the stored OSD
             // mode on top so a Full / Min / Off choice from the menu or hotkey survives a
@@ -2146,6 +2147,7 @@ open class MainActivityRuntime : ComponentActivity() {
                         return
                     }
                     currentGame.value = gameFromDisc(path, serial) ?: return
+                    InGameOverlay.loadStartedGame()
                 }
             })
         }

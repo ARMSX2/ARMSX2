@@ -205,6 +205,12 @@ object InGameOverlay {
         settingsState.value = ConfigStore.resolveForDisplay(serial)
     }
 
+    /** [loadRunningGame] when a game has started, or has just been identified. A menu or settings screen
+     *  over it keeps the settings it edits: a restart leaves the screen it was asked for on up. */
+    internal fun loadStartedGame() {
+        if (!WindowImpl.overlayVisible.value && WindowImpl.inGameScreen.value == null) loadRunningGame()
+    }
+
     fun open() {
         if (WindowImpl.overlayVisible.value) return
         loadRunningGame()

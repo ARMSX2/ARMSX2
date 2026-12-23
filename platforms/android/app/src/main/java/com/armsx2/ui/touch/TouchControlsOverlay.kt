@@ -107,8 +107,7 @@ fun TouchControlsOverlay() {
     // known). Placed before the early-returns below so it fires regardless of
     // overlay visibility; keyed on the serial so it only re-applies on a change.
     // Prefer the launch-time serial (MainActivityRuntime.currentGame is set in launchGame BEFORE
-    // the VM starts) so the per-game profile applies from the first frame, not only
-    // after the pause overlay opens (which is what populated InGameOverlay.currentSerial).
+    // the VM starts) so the per-game profile applies from the first frame.
     // Re-key on eState so it re-applies on the STOPPED->RUNNING transition.
     val gameSerial = MainActivityRuntime.currentGame.value?.serial?.takeIf { it.isNotEmpty() }
         ?: InGameOverlay.currentSerial.value
