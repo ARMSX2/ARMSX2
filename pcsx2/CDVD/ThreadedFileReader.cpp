@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstring>
 #include <new>
+#include <optional>
 
 // Make sure buffer size is bigger than the cutoff where PCSX2 emulates a seek
 // If buffers are smaller than that, we can't keep up with linear reads
@@ -63,7 +64,7 @@ size_t ThreadedFileReader::CopyBlocks(void* dst, const void* src, size_t size) c
 void ThreadedFileReader::Loop()
 {
 	// The EE thread sleeps on a read this thread has not read ahead: it runs where the EE does, not with the helpers.
-	const Placement::ScopedFollower follow(Placement::Thread::EE);
+	std::optional<Placement::ScopedFollower> follow(std::in_place, Placement::Thread::EE);
 	Threading::SetNameOfCurrentThread("ISO Decompress");
 
 	std::unique_lock<std::mutex> lock(m_mtx);
@@ -75,6 +76,12 @@ void ThreadedFileReader::Loop()
 
 		if (m_quit)
 			return;
+
+		if (m_background && follow)
+		{
+			follow.reset();
+			Placement::PlaceCallingThreadAsHelper();
+		}
 
 		u64 requestOffset;
 		u32 requestSize;
@@ -361,6 +368,12 @@ std::unique_ptr<u8[]> CDVDPrecache::ReadFile(std::FILE* fp, u64 size, ProgressCa
 	Console.WriteLnFmt("CDVD: precached {} MB. Free memory {} MB before, {} MB at the lowest, {} MB after.",
 		size / _1mb, free_before / _1mb, free_lowest / _1mb, GetAvailablePhysicalMemory() / _1mb);
 	return buffer;
+}
+
+void ThreadedFileReader::RunInBackground()
+{
+	std::lock_guard<std::mutex> l(m_mtx);
+	m_background = true;
 }
 
 bool ThreadedFileReader::Open(std::string filename, Error* error)

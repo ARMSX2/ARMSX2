@@ -234,7 +234,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 		// A second reader of the image, because the emulated drive may be in the middle of a read with its own.
 		InputIsoFile image;
 		Error error;
-		if (!request->disc_path.empty() && image.Open(request->disc_path, &error))
+		if (!request->disc_path.empty() && image.Open(request->disc_path, &error, true))
 		{
 			const SectorReader read = [&](u32 sector, std::span<u8> dest) {
 				std::array<u8, CD_FRAMESIZE_RAW + SECTOR_DATA> buffer;

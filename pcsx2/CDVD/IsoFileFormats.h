@@ -71,7 +71,8 @@ public:
 		return m_filename;
 	}
 
-	bool Open(std::string srcfile, Error* error);
+	/// `background` is for a reader that nothing in the game waits for (ThreadedFileReader::RunInBackground).
+	bool Open(std::string srcfile, Error* error, bool background = false);
 	/// Opens `image` with the given reader instead of the one its extension names.
 	bool Open(std::unique_ptr<ThreadedFileReader> reader, std::string image, Error* error);
 	bool Precache(ProgressCallback* progress, Error* error);
