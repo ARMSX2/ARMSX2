@@ -9895,9 +9895,16 @@ bool GSTextureCache::Target::ResizeTexture(int new_unscaled_width, int new_unsca
 		g_texture_cache->m_target_memory_usage = (g_texture_cache->m_target_memory_usage - m_texture->GetMemUsage()) + tex->GetMemUsage();
 
 		if (recycle_old)
+		{
 			g_gs_device->Recycle(m_texture);
+		}
 		else
+		{
+			// Copying the old texture draws whatever the device holds back. Passing a clear on copies nothing, so a held
+			// draw may still sample the old texture.
+			g_gs_device->FlushDeferredDrawsFor(m_texture);
 			delete m_texture;
+		}
 	}
 	else
 		g_texture_cache->m_target_memory_usage += tex->GetMemUsage();

@@ -8,10 +8,16 @@
 // it later moves a wider block to the same address, the texture cache has to grow the target. It
 // used to grow it only in height, so a wider block made GSTextureCache::Move refuse. The renderer
 // then did the move on the CPU, which reads the source target back and waits for the GPU.
+//
+// Also pins that a target is not grown under a draw the render pass scheduler still holds back: the
+// old texture stays until that draw has sampled it.
 
 #include "gs_hw_draw_harness.h"
 
 #include "GS/Renderers/HW/GSTextureCache.h"
+
+#include <optional>
+#include <set>
 
 using namespace GSHWDrawHarness;
 
@@ -29,7 +35,10 @@ namespace
 	{
 	protected:
 		// One untextured sprite over the whole scene, so a target exists at kSceneBP.
-		void DrawScene()
+		void DrawScene() { DrawSprite(kSceneBP, kSceneBW, kSceneW, kSceneH); }
+
+		// A sprite over the top left w x h pixels of the 16-bit frame at bp: one colour, or the 64x32 texture at tbp.
+		void DrawSprite(u32 bp, u32 bw, int w, int h, std::optional<u32> tbp = std::nullopt)
 		{
 			Packet p;
 			GIFReg r = {};
@@ -38,13 +47,13 @@ namespace
 			p.Reg(GIF_A_D_REG_XYOFFSET_1, r);
 
 			r.U64 = 0;
-			r.SCISSOR.SCAX1 = kSceneW - 1;
-			r.SCISSOR.SCAY1 = kSceneH - 1;
+			r.SCISSOR.SCAX1 = w - 1;
+			r.SCISSOR.SCAY1 = h - 1;
 			p.Reg(GIF_A_D_REG_SCISSOR_1, r);
 
 			r.U64 = 0;
-			r.FRAME.FBP = kSceneBP / 32;
-			r.FRAME.FBW = kSceneBW;
+			r.FRAME.FBP = bp / 32;
+			r.FRAME.FBW = bw;
 			r.FRAME.PSM = PSMCT16;
 			p.Reg(GIF_A_D_REG_FRAME_1, r);
 
@@ -71,11 +80,26 @@ namespace
 			r.RGBAQ.Q = 1.0f;
 			p.Reg(GIF_A_D_REG_RGBAQ, r);
 
+			if (tbp)
+			{
+				r.U64 = 0;
+				r.TEX0.TBP0 = *tbp;
+				r.TEX0.TBW = 1;
+				r.TEX0.PSM = PSMCT16;
+				r.TEX0.TW = 6;
+				r.TEX0.TH = 5;
+				r.TEX0.TCC = 1;
+				r.TEX0.TFX = TFX_DECAL;
+				p.Reg(GIF_A_D_REG_TEX0_1, r);
+			}
+
 			p.Vertex(0, 0, 0, 0, 0);
-			p.Vertex(kSceneW << 4, kSceneH << 4, 0, 0, 0);
+			p.Vertex(w << 4, h << 4, 0, w << 4, h << 4);
 
 			GIFRegPRIM prim = {};
 			prim.PRIM = GS_SPRITE;
+			prim.TME = tbp.has_value();
+			prim.FST = 1;
 			p.Send(*m_gs, prim);
 		}
 
@@ -137,5 +161,125 @@ namespace
 		EXPECT_FALSE(MoveFromScene(1000, 100, 160, 34));
 		ASSERT_EQ(Scratch(), scratch);
 		EXPECT_EQ(scratch->m_texture->GetWidth(), width_before);
+	}
+
+	/// A texture that takes itself off the device's list of live ones when it is deleted.
+	class LiveTexture final : public GSTexture
+	{
+	public:
+		LiveTexture(Usage usage, int width, int height, int levels, Format format, std::set<const GSTexture*>& live)
+			: m_live(live)
+		{
+			m_usage = usage;
+			m_size = GSVector2i(width, height);
+			m_mipmap_levels = levels;
+			m_format = format;
+			m_live.insert(this);
+		}
+		~LiveTexture() override { m_live.erase(this); }
+
+		void* GetNativeHandle() const override { return nullptr; }
+		void Unmap() override {}
+		void GenerateMipmap() override {}
+#ifdef PCSX2_DEVBUILD
+		void SetDebugName(std::string_view) override {}
+#endif
+
+	protected:
+		bool DoUpdate(const GSVector4i&, const void*, int, int) override { return true; }
+		bool DoMap(GSMap&, const GSVector4i*, int) override { return false; }
+
+	private:
+		std::set<const GSTexture*>& m_live;
+	};
+
+	class LiveTextureDevice final : public CaptureDevice
+	{
+	public:
+		struct Drawn
+		{
+			const GSTexture* tex;
+			bool alive;
+		};
+		std::vector<Drawn> drawn;
+
+		void DoRenderHW(GSHWDrawConfig& config) override
+		{
+			drawn.push_back({config.tex, m_live.contains(config.tex)});
+			CaptureDevice::DoRenderHW(config);
+		}
+
+		bool IsLive(const GSTexture* tex) const { return m_live.contains(tex); }
+
+	protected:
+		GSTexture* CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format) override
+		{
+			return new LiveTexture(usage, width, height, levels, format, m_live);
+		}
+
+	private:
+		std::set<const GSTexture*> m_live;
+	};
+
+	class GSTextureCacheMoveHeldDraws : public GSTextureCacheMove
+	{
+	protected:
+		static constexpr u32 kSmallBP = 0x3000;
+		static constexpr u32 kFrameBP = 0x3400;
+
+		std::unique_ptr<CaptureDevice> NewDevice() override { return std::make_unique<LiveTextureDevice>(); }
+		LiveTextureDevice& Device() { return *static_cast<LiveTextureDevice*>(m_device); }
+
+		/// A target of one page at kSmallBP that a one-colour sprite has cleared.
+		GSTextureCache::Target* ClearedTarget()
+		{
+			DrawSprite(kSmallBP, 1, 64, 64);
+			GSTextureCache::Target* const t = g_texture_cache->GetExactTarget(kSmallBP, 1, GSTextureCache::RenderTarget, kSmallBP);
+			EXPECT_TRUE(t && t->m_texture->GetState() == GSTexture::State::Cleared);
+			return t;
+		}
+	};
+
+	// Growing a cleared target copies nothing, so no copy draws the queue before the old texture goes.
+	TEST_F(GSTextureCacheMoveHeldDraws, ADrawThatSamplesTheTargetIsDrawnBeforeItsTextureIsDeleted)
+	{
+		GSConfig.CoalesceRenderPasses = true;
+		BringUp();
+		DrawScene();
+		GSTextureCache::Target* const small = ClearedTarget();
+		ASSERT_NE(small, nullptr);
+		const GSTexture* const old_texture = small->m_texture;
+
+		g_gs_device->FlushDeferredDraws();
+		Device().drawn.clear();
+		DrawSprite(kFrameBP, 1, 64, 32, kSmallBP);
+		ASSERT_TRUE(Device().drawn.empty()) << "the draw was not held back";
+
+		ASSERT_TRUE(g_texture_cache->Move(kSceneBP, kSceneBW, PSMCT16, 0, 0, kSmallBP, 1, PSMCT16, 0, 0, 64, 300));
+		ASSERT_NE(small->m_texture, old_texture);
+		EXPECT_FALSE(Device().IsLive(old_texture));
+		g_gs_device->FlushDeferredDraws();
+		ASSERT_EQ(Device().drawn.size(), 1u);
+		EXPECT_EQ(Device().drawn[0].tex, old_texture);
+		EXPECT_TRUE(Device().drawn[0].alive) << "the held draw sampled a deleted texture";
+	}
+
+	// Draws that do not use the texture stay together in the queue.
+	TEST_F(GSTextureCacheMoveHeldDraws, ADrawThatDoesNotSampleTheTargetStaysHeld)
+	{
+		GSConfig.CoalesceRenderPasses = true;
+		BringUp();
+		GSTextureCache::Target* const small = ClearedTarget();
+		ASSERT_NE(small, nullptr);
+		const GSTexture* const old_texture = small->m_texture;
+
+		g_gs_device->FlushDeferredDraws();
+		Device().drawn.clear();
+		DrawSprite(kFrameBP, 1, 64, 32, 0x3800);
+		ASSERT_TRUE(Device().drawn.empty()) << "the draw was not held back";
+
+		ASSERT_TRUE(small->ResizeTexture(64, 320, false));
+		EXPECT_FALSE(Device().IsLive(old_texture));
+		EXPECT_TRUE(Device().drawn.empty());
 	}
 } // namespace
