@@ -14,6 +14,7 @@
 #include "common/Assertions.h"
 #include "common/Console.h"
 #include "common/FileSystem.h"
+#include "common/Path.h"
 
 #include "IconsFontAwesome.h"
 #include "fmt/format.h"
@@ -35,8 +36,8 @@ namespace Autosave
 
 	namespace
 	{
-		// While a rotation is open its files are mid-move, and a .drop with an empty slot is how a save in
-		// progress looks, not a crash. Begin() holds the mutex while it moves files, and List() recovers
+		// While a rotation is open its files are mid-move, and a .drop with an empty slot is how that
+		// looks, not a crash. Begin() holds the mutex while it moves files, and List() recovers
 		// only when no rotation is open, so neither sees the other half way.
 		std::mutex s_rotation_mutex;
 		int s_open_rotations = 0; // guarded by s_rotation_mutex
@@ -65,6 +66,16 @@ namespace Autosave
 					ops.Remove(drop);
 				}
 			}
+		}
+
+		// Deletes what libzip was building when an earlier run ended during an autosave.
+		void DeleteUnfinished(const std::string& newest, Catalog::FileOps& ops)
+		{
+			FileSystem::FindResultsArray unfinished;
+			FileSystem::FindFiles(std::string(Path::GetDirectory(newest)).c_str(),
+				fmt::format("{}.*.part", Path::GetFileName(newest)).c_str(), FILESYSTEM_FIND_FILES, &unfinished);
+			for (const FILESYSTEM_FIND_DATA& file : unfinished)
+				ops.Remove(file.FileName);
 		}
 	} // namespace
 
@@ -182,9 +193,9 @@ namespace Autosave
 
 	void Rotation::Undo(bool remove_new_newest)
 	{
-		// The file at the newest name after a failed save is the new one, possibly half written,
-		// and must go before the old newest can come back. After a failed Begin() it is still the
-		// original, unless it had already been moved.
+		// A file at the newest name after Begin() is the new one, and must go before the old newest
+		// can come back. After a failed Begin() it is still the original, unless it had already been
+		// moved.
 		bool newest_was_moved = false;
 		for (const Move& move : m_moves)
 			newest_was_moved = newest_was_moved || (move.from == m_newest);
@@ -206,22 +217,32 @@ namespace Autosave
 		if (newest.empty())
 			return SaveResult::NoGame;
 
-		Rotation rotation(newest, keep, ops);
-		if (!rotation.Begin())
+		// First what a run that was cut short left, as this save can fail too.
 		{
-			if (error)
-				*error = "The older autosaves could not be moved to make room.";
-			return SaveResult::RotationFailed;
+			std::lock_guard lock(s_rotation_mutex);
+			RecoverSetAside(newest, ops, true);
 		}
+		DeleteUnfinished(newest, ops);
 
+		// The program can be ended while this is written, so until it is complete the others stay.
+		const std::string written = newest + ".new";
 		std::string save_error;
-		const bool wrote = save(newest, &save_error) && ops.Exists(newest);
-		if (!wrote)
+		if (!save(written, &save_error) || !ops.Exists(written))
 		{
-			rotation.Rollback();
+			ops.Remove(written);
 			if (error)
 				*error = save_error.empty() ? std::string("The save state was not written.") : std::move(save_error);
 			return SaveResult::SaveFailed;
+		}
+
+		Rotation rotation(newest, keep, ops);
+		if (!rotation.Begin() || !ops.Rename(written, newest))
+		{
+			rotation.Rollback();
+			ops.Remove(written);
+			if (error)
+				*error = "The older autosaves could not be moved to make room.";
+			return SaveResult::RotationFailed;
 		}
 
 		rotation.Commit();
@@ -243,7 +264,7 @@ namespace Autosave
 		if (newest.empty())
 			return SaveResult::NoGame;
 
-		// VMManager::SaveState() refuses too, but by then the older autosaves would have moved.
+		// VMManager::SaveState() refuses too, but does not say that this is why.
 		if (MemcardBusy::IsBusy())
 		{
 			if (error)
@@ -255,8 +276,8 @@ namespace Autosave
 			newest, keep,
 			[](const std::string& path, std::string* save_error) {
 				std::string reason;
-				// Not SaveStateToSlot(): that shows "Saving state to slot -2..." and keeps a .backup
-				// of the file it replaces, and the rotation has already set the old one aside.
+				// Not SaveStateToSlot(): that shows "Saving state to slot -2...", writes to the slot's own
+				// file and keeps a .backup of the one it replaces.
 				VMManager::SaveState(path.c_str(), false, false, [&reason](const std::string& e) { reason = e; });
 				if (reason.empty())
 					return true;

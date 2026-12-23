@@ -256,7 +256,7 @@ TEST(AutosaveRotation, AStaleSetAsideFileFromAnInterruptedRunIsRemoved)
 
 TEST(AutosaveRotation, TheOnlyAutosaveSetAsideByACrashedRunComesBack)
 {
-	// keep 1: the run set the autosave aside as .drop and died before the new one was written. Nothing is at
+	// keep 1: the run set the autosave aside as .drop and died before the new one took its place. Nothing is at
 	// the newest name, so the .drop is the only autosave there is.
 	Fixture f;
 	Write(f.Drop(1), "the only autosave");
@@ -321,7 +321,7 @@ TEST(AutosaveRotation, RollbackPutsEverythingBackAndRemovesTheHalfWrittenFile)
 
 	Autosave::Rotation rotation(f.newest, 3);
 	ASSERT_TRUE(rotation.Begin());
-	Write(f.newest, "half a sta"); // the save died part-way
+	Write(f.newest, "half a sta");
 	rotation.Rollback();
 
 	EXPECT_EQ(Snapshot(f.dir.Dir()), before);
@@ -521,27 +521,71 @@ TEST(AutosaveSave, ASaveThatClaimsSuccessButWritesNothingIsAFailure)
 	EXPECT_EQ(Snapshot(f.dir.Dir()), before);
 }
 
-TEST(AutosaveSave, AFailedRotationDoesNotAttemptTheSave)
+// Fails each move in turn, the new autosave's own into its place included.
+TEST(AutosaveSave, AFailedMoveLosesNothingAndLeavesNoJunk)
+{
+	// keep 3: oldest->drop, 2->3, newest->2, the new one->newest.
+	for (int fail_at = 1; fail_at <= 4; fail_at++)
+	{
+		Fixture f;
+		f.Populate(3);
+		const auto before = Snapshot(f.dir.Dir());
+		FailingOps ops(fail_at);
+		std::string error;
+		const auto result = Autosave::RotatedSave(
+			f.newest, 3,
+			[](const std::string& path, std::string*) {
+				Write(path, "new");
+				return true;
+			},
+			&error, ops);
+
+		EXPECT_EQ(result, Autosave::SaveResult::RotationFailed) << fail_at;
+		EXPECT_FALSE(error.empty()) << fail_at;
+		EXPECT_EQ(Snapshot(f.dir.Dir()), before) << fail_at;
+	}
+}
+
+// The program can be ended while the save is written, which takes a second or more on a phone.
+TEST(AutosaveSave, TheOthersStayWhereTheyAreUntilTheNewOneIsWritten)
+{
+	for (const int keep : {1, 3})
+	{
+		Fixture f;
+		f.Populate(3);
+		const auto before = Snapshot(f.dir.Dir());
+		std::map<std::string, std::string> during;
+		const auto result = Autosave::RotatedSave(f.newest, keep, [&](const std::string& path, std::string*) {
+			Write(path, "new");
+			during = Snapshot(f.dir.Dir());
+			during.erase(fs::path(path).filename().string());
+			return true;
+		});
+
+		EXPECT_EQ(during, before) << "keep " << keep;
+		EXPECT_EQ(result, Autosave::SaveResult::Saved);
+		EXPECT_EQ(Read(f.newest), "new");
+		EXPECT_EQ(Snapshot(f.dir.Dir()).size(), static_cast<size_t>(keep));
+	}
+}
+
+TEST(AutosaveSave, DeletesTheUnfinishedFilesOfARunThatEndedDuringASave)
 {
 	Fixture f;
-	f.Populate(3);
-	const auto before = Snapshot(f.dir.Dir());
-	FailingOps ops(2);
-	int calls = 0;
-	std::string error;
-	const auto result = Autosave::RotatedSave(
-		f.newest, 3,
-		[&](const std::string& path, std::string*) {
-			calls++;
-			Write(path, "new");
-			return true;
-		},
-		&error, ops);
+	f.Populate(1);
+	Write(f.newest + ".a1b2c3.part", "half");
+	Write(f.newest + ".new.d4e5f6.part", "half");
+	const std::string slot = f.dir.File("SLUS-12345 (ABCD1234).01.p2s.a1b2c3.part");
+	Write(slot, "a numbered slot that may be being written");
 
-	EXPECT_EQ(result, Autosave::SaveResult::RotationFailed);
-	EXPECT_EQ(calls, 0);
-	EXPECT_FALSE(error.empty());
-	EXPECT_EQ(Snapshot(f.dir.Dir()), before);
+	ASSERT_EQ(Autosave::RotatedSave(f.newest, 3,
+				  [](const std::string& path, std::string*) {
+					  Write(path, "new");
+					  return true;
+				  }),
+		Autosave::SaveResult::Saved);
+	EXPECT_TRUE(f.Has(slot));
+	EXPECT_EQ(Snapshot(f.dir.Dir()).size(), 3u); // that one, the new autosave and the one before it
 }
 
 TEST(AutosaveSave, NoGameNameIsNoGame)
@@ -717,9 +761,9 @@ TEST(AutosaveList, ASetAsideAutosaveWhoseSlotIsEmptyIsPutBackAndListed)
 	EXPECT_TRUE(f.Has(f.Drop(2))); // a read-only listing never deletes
 }
 
-TEST(AutosaveList, LeavesTheFilesOfASaveThatIsRunningAlone)
+TEST(AutosaveList, LeavesTheFilesOfARotationThatIsRunningAlone)
 {
-	// During a save the oldest autosave sits at .drop with its slot empty, which is not a crash.
+	// While the autosaves move, one sits at .drop with its slot empty, which is not a crash.
 	Fixture f;
 	Write(f.newest, "previous");
 	Autosave::Rotation rotation(f.newest, 1);
