@@ -129,6 +129,9 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
         }
     }
 
+    // The buttons and the hotkeys stop waiting for a press when their list closes.
+    val endsCapture: @Composable () -> Unit = { DisposableEffect(Unit) { onDispose(vm::cancelCapture) } }
+
     fun toggle(key: String, label: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) = Ps2Node.Setting(
         key, label, Ps2Editor.Toggle(get, set), { if (get()) on else off }, description = desc,
     )
@@ -146,9 +149,9 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
                     description = playerDesc,
                 ),
             )
-            add(Ps2Node.Folder("controls.buttons", buttonsTitle, layout = Ps2Layout.ROWS, live = true) { listOf(Ps2Node.Line("controls.buttons.help", buttonsHelp, Ps2LineStyle.DIM)) + bindings() })
+            add(Ps2Node.Folder("controls.buttons", buttonsTitle, layout = Ps2Layout.ROWS, live = true, host = endsCapture) { listOf(Ps2Node.Line("controls.buttons.help", buttonsHelp, Ps2LineStyle.DIM)) + bindings() })
             add(Ps2Node.Folder("controls.profiles", profilesTitle, layout = Ps2Layout.ROWS, live = true) { profiles() })
-            add(Ps2Node.Folder("controls.hotkeys", hotkeysTitle, layout = Ps2Layout.ROWS, live = true) { hotkeys() })
+            add(Ps2Node.Folder("controls.hotkeys", hotkeysTitle, layout = Ps2Layout.ROWS, live = true, host = endsCapture) { hotkeys() })
             add(preview)
             add(toggle("controls.rumble", rumble, rumbleDesc, { vm.state.value.rumble }) { vm.setRumble(it) })
             add(toggle("controls.multitap", multitap, multitapDesc, { vm.state.value.multitap }) { vm.setMultitap(it) })

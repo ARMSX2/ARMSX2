@@ -117,9 +117,11 @@ class ControllerManagerViewModel(application: Application) : AndroidViewModel(ap
         return true
     }
 
+    /** Stop waiting for a button, whether for the pad or for a hotkey. */
     fun cancelCapture() {
         ControllerMappings.padCapturing.value = false
         ControllerMappings.capturePadAction.value = null
+        ControllerMappings.endHotkeyCapture()
         state.value = state.value.copy(capturingAction = null)
     }
 
