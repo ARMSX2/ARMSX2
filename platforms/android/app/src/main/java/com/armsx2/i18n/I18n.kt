@@ -2908,6 +2908,8 @@ private val PAUSE_EN = mapOf(
     "patches.import.noTarget" to "No game selected. Named files are saved for their matching games.",
     "patches.import.otherFiles" to "Other files were saved without enabling them for this game.",
     "patches.import.result" to "Imported files",
+    "patches.switch.noGame" to "ARMSX2 can't tell which game this file is for, or can't read its disc. Long-press the game, open its settings and, in the Patches tab, import the file or switch its cheats on there.",
+    "patches.switch.fileChanged" to "The file could not be changed. Its switches show what is in it now.",
     "patches.install.confirm" to "Install the selected items?",
     "patches.install.done" to "Installed items",
     "patches.install.failed" to "Could not install the selected patches and cheats.",

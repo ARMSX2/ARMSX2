@@ -17,6 +17,8 @@ import com.armsx2.ui.InGameOverlay
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kr.co.iefriends.pcsx2.NativeApp
 
@@ -101,6 +103,10 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
 
     private data class Target(val serial: String?, val crc: String?)
 
+    /** Held while a cheat file and the enable list are read or written, so that two switches flipped
+     *  quickly are stored in the order they were flipped. */
+    private val cheatFiles = Mutex()
+
     // The running VM is authoritative only for the actual image it is running.
     // Otherwise probe the selected image; a database filename is not proof of its CRC.
     private suspend fun targetFor(game: GameInfo?): Target = withContext(Dispatchers.IO) {
@@ -128,6 +134,10 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         /** A user can hand us a storage root by accident; an unbounded SAF walk of that is a hang. */
         const val MAX_IMPORT_DEPTH = 4
         const val MAX_IMPORT_FILES = 200
+        /** The patches the widescreen and no-interlacing options switch on by name (Patch.cpp). */
+        const val WIDESCREEN_PATCH = "Widescreen 16:9"
+        const val NO_INTERLACING_PATCH = "No-Interlacing"
+        val OPTION_PATCHES = setOf(WIDESCREEN_PATCH, NO_INTERLACING_PATCH)
     }
 
     var state = androidx.compose.runtime.mutableStateOf(PatchManagerUiState())
@@ -163,7 +173,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         // for. That is the "patches apply with all patch settings off, and won't turn off" bug
         // (KH2's bundled [60 FPS], and 16:9 appearing uninvited).
         //
-        // Import still registers its own file (see import's syncEnableListForFile call), which was
+        // Import still registers its own file (see importSelection's storeEnabled call), which was
         // the only legitimate reason this existed. Reading a screen must never persist state.
     }
 
@@ -201,6 +211,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         val (scope, serial) = managerScope()
         updateIn(scope, serial, transform)
         state.value = state.value.copy(settings = scopedSettings())
+        readExpanded() // The widescreen and no-interlacing options switch on the patches of that name.
     }
 
     private fun updateIn(scope: SettingsScope, serial: String?, transform: (Settings) -> Settings) {
@@ -227,11 +238,6 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun editingGame(): Boolean = managerScope().first == SettingsScope.Game
-
-    private fun bestSerial(): String? =
-        selectedGame?.serial?.trim()?.uppercase()?.takeIf { Regex("[A-Z]{4}-[0-9]{5}").matches(it) }
-            ?: state.value.onlineSerial.takeIf { selectedGame != null &&
-                state.value.onlineForGameKey == selectedGame?.uri.toString() && it.isNotBlank() }
 
     /**
      * Import every .pnach in a picked folder, recursively.
@@ -267,19 +273,23 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
             }
             val imported = withContext(Dispatchers.IO) { candidates.mapNotNull { importFile(it, target) } }
             val matching = imported.filter { PatchRepo.loadsFor(it, target.serial, target.crc) }
-            if (stillSelected(game) && matching.isNotEmpty() && targetFor(game) == target) {
-                matching.forEach { syncEnableListForFile(it, target.serial) }
-                reloadCore()
+            val on = if (!stillSelected(game) || targetFor(game) != target) emptyList() else cheatFiles.withLock {
+                // On where the file has its lines active, as it came.
+                withContext(Dispatchers.IO) { matching.filter { file ->
+                    val cheats = cheatsIn(file)
+                    storeEnabled(file, target, PatchRepo.sections(cheats), PatchRepo.sections(cheats.filter { it.enabled }))
+                } }
             }
+            if (on.isNotEmpty()) reloadCore()
             val summary = buildString {
                 append(I18n.get("patches.import.result"))
                 append(" ${imported.size}/${candidates.size}")
                 if (game != null) {
                     append("\n${game.title} · ${target.serial.orEmpty()} ${target.crc.orEmpty()}")
-                    append("\n${I18n.get("patches.import.applicable")} ${matching.size}")
+                    append("\n${I18n.get("patches.import.applicable")} ${on.size}")
                 } else append("\n${I18n.get("patches.import.noTarget")}")
                 if (imported.size == 1) append("\n${imported.single().name}")
-                if (matching.size < imported.size && game != null)
+                if (on.size < imported.size && game != null)
                     append("\n${I18n.get("patches.import.otherFiles")}")
                 append("\n${I18n.get("patches.restart.memory")}")
             }
@@ -346,27 +356,24 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
     }.getOrNull()
 
     fun delete(file: File) {
-        // Disarm before deleting. The enable list is a list of NAMES, not of files, so deleting the
-        // file left its names armed forever — and the core would then satisfy them from the
-        // identically-named bundled group, meaning "I deleted the patch and it still applies".
-        // Read the names off disk while the file still exists.
-        val names = runCatching {
-            PatchRepo.parseInstalled(file.readText(), file.parentFile?.name ?: "cheats").second
-                .mapNotNull { it.name.takeIf(String::isNotBlank) }.distinct()
-        }.getOrDefault(emptyList())
-        val success = runCatching { file.delete() }.getOrDefault(false)
-        state.value = if (success) state.value.copy(message = "Deleted ${file.name}.") else state.value.copy(error = "Unable to delete ${file.name}.")
-        if (success) {
-            if (names.isNotEmpty() && MainActivityRuntime.nativeReady.value) {
-                val cheatsSection = file.parentFile?.name == "cheats"
-                // all = the names to drop, enabled = nothing to re-add.
-                runCatching {
-                    NativeApp.setEnabledPatches(cheatsSection, names.toTypedArray(), emptyArray(), bestSerial())
+        val game = selectedGame
+        viewModelScope.launch {
+            val deleted = cheatFiles.withLock {
+                withContext(Dispatchers.IO) {
+                    // Disarm as well. The enable list is a list of NAMES, not of files, so deleting the file
+                    // left its names armed forever — and the core would then satisfy them from the
+                    // identically-named bundled group, meaning "I deleted the patch and it still applies".
+                    // The names are read while the file still exists.
+                    val sections = PatchRepo.sections(cheatsIn(file))
+                    val target = targetOf(file, game)
+                    runCatching { file.delete() }.getOrDefault(false).also { if (it) storeEnabled(file, target, sections, emptyList()) }
                 }
             }
-            reloadCore()
+            state.value = if (deleted) state.value.copy(message = "Deleted ${file.name}.")
+                else state.value.copy(error = "Unable to delete ${file.name}.")
+            if (deleted) reloadCore()
+            refresh()
         }
-        refresh()
     }
 
     // -- Online browser: fetch PNACH patch/cheat entries for the current game from
@@ -548,8 +555,9 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
                 if (added.isEmpty()) continue
                 installed += added.size
                 if (cheats) addedCheats = true
-                val names = added.map { it.name }.toTypedArray()
-                runCatching { NativeApp.setEnabledPatches(cheats, names, names, target.serial) }
+                val names = added.map { it.name }
+                if (!cheatFiles.withLock { withContext(Dispatchers.IO) { storeNames(dirs[if (cheats) 0 else 1], target, names, names) } })
+                    failed = true
             }
             if (stillSelected(game) && targetFor(game) == target) {
                 if (addedCheats) switchCheatsOn(game)
@@ -584,16 +592,22 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         }
         // Show the row immediately; fill in cheats once parsed.
         state.value = state.value.copy(localExpandedPath = file.absolutePath, localCheats = emptyList())
+        readExpanded()
+    }
+
+    /** Read the open file's cheats again, each with whether the core has it on. */
+    private fun readExpanded() {
+        val path = state.value.localExpandedPath ?: return
+        val game = selectedGame
         viewModelScope.launch {
-            val cheats = withContext(Dispatchers.IO) {
-                runCatching {
-                    val source = file.parentFile?.name ?: "cheats"
-                    PatchRepo.parseInstalled(file.readText(), source).second
-                }.getOrDefault(emptyList())
-            }
-            // Ignore if the user collapsed/switched files while we were parsing.
-            if (state.value.localExpandedPath == file.absolutePath) {
-                state.value = state.value.copy(localCheats = cheats)
+            cheatFiles.withLock {
+                val cheats = withContext(Dispatchers.IO) {
+                    val file = File(path)
+                    val parsed = cheatsIn(file)
+                    PatchRepo.asTheCoreRuns(parsed, namesOn(file, targetOf(file, game), game, parsed))
+                }
+                // Ignore if the user collapsed/switched files while we were parsing.
+                if (state.value.localExpandedPath == path) state.value = state.value.copy(localCheats = cheats)
             }
         }
     }
@@ -610,121 +624,54 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
      */
     fun setAllLocalCheats(enable: Boolean) {
         val path = state.value.localExpandedPath ?: return
-        val before = state.value.localCheats
-        if (before.isEmpty() || before.all { it.enabled == enable }) return
+        val cheats = state.value.localCheats
+        if (cheats.isEmpty() || cheats.all { it.enabled == enable }) return
 
-        // Optimistic, and carry each new body forward so a later single toggle still finds its
-        // block on disk — same reason toggleLocalCheat advances `body`.
-        val after = before.map { it.copy(enabled = enable, body = setBodyEnabled(it.body, enable)) }
-        state.value = state.value.copy(localCheats = after)
-
-        viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val file = File(path)
-                    // Normalise line endings first: the parser builds each body from
-                    // lines()+"\n", so a CRLF file never matches verbatim.
-                    var text = file.readText().replace("\r\n", "\n").replace("\r", "\n")
-                    var changed = 0
-                    before.forEachIndexed { i, cheat ->
-                        val newBody = after[i].body
-                        if (newBody == cheat.body) return@forEachIndexed
-                        val replaced = text.replaceFirst(cheat.body, newBody)
-                        if (replaced != text) { text = replaced; changed++ }
-                    }
-                    if (changed == 0) return@runCatching false
-                    file.writeText(text)
-                    true
-                }.getOrDefault(false)
-            }
-            if (ok) {
-                pushEnableList(path)
-                reloadCore()
-            } else {
-                // Nothing was rewritten — put the switches back rather than leave the UI lying.
-                state.value = state.value.copy(
-                    localCheats = before,
-                    error = "Couldn't update ${File(path).name} (unusual formatting). Edit it as text instead.",
-                )
-            }
-        }
+        storeSwitches(path, cheats.indices.toSet(), enable)
     }
 
-    fun toggleLocalCheat(name: String) {
+    /** Flip the switch of the open file's cheat number [index]. Names repeat, so they do not say which. */
+    fun toggleLocalCheat(index: Int) {
         val path = state.value.localExpandedPath ?: return
-        val target = state.value.localCheats.firstOrNull { it.name == name } ?: return
-        val nowEnabled = !target.enabled
-        val newBody = setBodyEnabled(target.body, nowEnabled)
-        // Optimistic UI — flip the switch AND advance the in-memory body so a second
-        // toggle of the same cheat still finds its (now-rewritten) block on disk.
-        state.value = state.value.copy(
-            localCheats = state.value.localCheats.map { if (it.name == name) it.copy(enabled = nowEnabled, body = newBody) else it },
-        )
-        // ★ The body being unchanged does NOT mean there is nothing to do.
-        //
-        // setBodyEnabled only comments or uncomments the patch= lines, and community pnach files
-        // ship UNCOMMENTED -- so enabling one of those produces an identical body. This used to
-        // return here, which skipped pushEnableList entirely. Patch.cpp applies a NAMED group only
-        // when its name is in the [Patches]/[Cheats] Enable list (unlabelled groups auto-enable),
-        // so the switch flipped on screen, the file was already correct, and the patch still never
-        // applied. That is "I enabled HostFS and it is still off" -- the enable list was never
-        // written, and the game INI ended up with no [Patches] section at all.
-        //
-        // The two writes are independent: rewrite the body only when it actually differs, but
-        // always push the enable list.
-        if (newBody == target.body) {
-            viewModelScope.launch {
-                pushEnableList(path)
-                reloadCore()
-            }
-            return
-        }
-        viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val file = File(path)
-                    // The parser builds each cheat's `body` from pnach.lines()+"\n" (always
-                    // LF), so a file saved with CRLF/CR line endings never matched verbatim —
-                    // that's the "unusual formatting" toggle failure. Normalize the file the
-                    // same way before locating the block, then write it back (PCSX2 reads LF).
-                    val original = file.readText().replace("\r\n", "\n").replace("\r", "\n")
-                    val updated = original.replaceFirst(target.body, newBody)
-                    if (updated == original) return@runCatching false // body genuinely not found
-                    file.writeText(updated)
-                    true
-                }.getOrDefault(false)
-            }
-            if (ok) {
-                // PCSX2 only applies a LABELLED patch group ([Name]) whose name is in the
-                // [Cheats]/[Patches] "Enable" list (Patch.cpp::EnablePatches auto-enables
-                // ONLY unlabelled groups). Uncommenting the patch= lines alone therefore
-                // does nothing for the common case of named community cheats. Mirror this
-                // file's per-cheat enabled state into that Enable list so labelled cheats
-                // actually take effect. This enable-list write was lost in the monorepo UI
-                // migration, which kept only the body-comment rewrite — the cause of the
-                // "cheats don't work" regression. setEnabledPatches drops only THIS file's
-                // names before re-adding the enabled subset, so other games' active cheats
-                // (different names) are preserved.
-                pushEnableList(path)
-                reloadCore()
-            } else {
-                // Revert both the flip and the body — the file wasn't rewritten.
-                state.value = state.value.copy(
-                    localCheats = state.value.localCheats.map { if (it.name == name) it.copy(enabled = target.enabled, body = target.body) else it },
-                    error = "Couldn't update ${File(path).name} (unusual formatting). Edit it as text instead.",
-                )
-            }
-        }
+        val cheat = state.value.localCheats.getOrNull(index) ?: return
+        storeSwitches(path, setOf(index), !cheat.enabled)
     }
 
-    /** Comment out (disable) or uncomment (enable) every `patch=` line in a cheat block. */
-    private fun setBodyEnabled(body: String, enable: Boolean): String =
-        body.lines().joinToString("\n") { line ->
-            if (!PatchRepo.isPatchCommand(line)) return@joinToString line
-            val lead = line.takeWhile { it == ' ' || it == '\t' }
-            val bare = line.substring(lead.length).trimStart('/').trimStart()
-            if (enable) lead + bare else "$lead//$bare"
+    /**
+     * Turn the open file's switches numbered [flipped] [on] or off: in its `patch=` lines and in the enable
+     * list, as [PatchRepo.withSwitches] says. The core needs both.
+     */
+    private fun storeSwitches(path: String, flipped: Set<Int>, on: Boolean) {
+        val shown = state.value.localCheats
+        // Flipped at once; readExpanded shows the others that changed along with them.
+        state.value = state.value.copy(localCheats = shown.mapIndexed { i, cheat -> if (i in flipped) cheat.copy(enabled = on) else cheat })
+        val file = File(path)
+        val game = selectedGame
+        viewModelScope.launch {
+            val error = cheatFiles.withLock {
+                withContext(Dispatchers.IO) {
+                    val text = runCatching { file.readText() }.getOrNull() ?: return@withContext "patches.switch.fileChanged"
+                    val cheats = PatchRepo.parseInstalled(text, "").second
+                    if (cheats.map { it.name to it.lines } != shown.map { it.name to it.lines })
+                        return@withContext "patches.switch.fileChanged"
+                    val target = targetOf(file, game)
+                    val (updated, sections) = PatchRepo.withSwitches(text, namesOn(file, target, game, cheats), flipped, on)
+                    val all = PatchRepo.sections(cheats)
+                    // What the core runs without its name in the list: it is not listed, and off takes a list too.
+                    val unlisted = if (PatchRepo.runsUnlisted(file)) all.toSet()
+                        else optionNames(file, target, game) - listedNames(PatchRepo.isCheat(file), target).orEmpty()
+                    val off = if (PatchRepo.isCheat(file)) emptyList()
+                        else all.filter { it !in sections && (PatchRepo.runsUnlisted(file) || it in OPTION_PATCHES) }
+                    if (all.isNotEmpty() && !storeNames(file.parentFile!!, target, all, sections - unlisted, off))
+                        return@withContext "patches.switch.noGame"
+                    if (updated != text && runCatching { file.writeText(updated) }.isFailure) "patches.switch.fileChanged"
+                    else null
+                }
+            }
+            if (error == null) reloadCore() else state.value = state.value.copy(error = I18n.get(error))
+            readExpanded()
         }
+    }
 
     fun dismissMessage() {
         state.value = state.value.copy(message = null, error = null)
@@ -922,6 +869,7 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
             if (result.isSuccess) {
                 reloadCore()
                 refresh()
+                readExpanded()
             }
         }
     }
@@ -947,36 +895,68 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    /** Mirror the currently-expanded file's per-cheat enabled state into the native
-     *  [Cheats]/[Patches] "Enable" list so LABELLED groups apply (Patch.cpp only
-     *  auto-enables unlabelled groups). Files in the cheats folder use the [Cheats]
-     *  section; patches/widescreen use [Patches]. Only this file's names are dropped
-     *  then re-added, so a different game's enabled cheats are left intact. */
-    private fun pushEnableList(path: String) {
-        if (!MainActivityRuntime.nativeReady.value) return
-        val cheatsSection = File(path).parentFile?.name == "cheats"
-        val all = state.value.localCheats.mapNotNull { it.name.takeIf(String::isNotBlank) }.distinct().toTypedArray()
-        if (all.isEmpty()) return
-        val enabled = state.value.localCheats.filter { it.enabled }
-            .mapNotNull { it.name.takeIf(String::isNotBlank) }.distinct().toTypedArray()
-        runCatching { NativeApp.setEnabledPatches(cheatsSection, all, enabled, bestSerial()) }
+    /** The cheats of [file], on where their lines are active. */
+    private fun cheatsIn(file: File): List<PatchRepo.LocalCheat> = runCatching {
+        PatchRepo.parseInstalled(file.readText(), file.parentFile?.name ?: "cheats").second
+    }.getOrDefault(emptyList())
+
+    /** The game whose enable list the cheats of [file] go in, on a screen that works on [game]. */
+    private suspend fun targetOf(file: File, game: GameInfo?): Target = targetFor(game)
+
+    /** Of [sections], all those of [file], put [on] in [target]'s enable list and take the others out. False
+     *  when it is not known which game's list that is. */
+    private fun storeEnabled(file: File, target: Target, sections: List<String>, on: List<String>): Boolean {
+        if (sections.isEmpty() || PatchRepo.runsUnlisted(file)) return true
+        return storeNames(file.parentFile ?: return false, target, sections, on)
     }
 
-    /** Reflect one file's on-disk body state into the native Enable list (parses it).
-     *  Cheats folder → [Cheats] section, else [Patches]. Only this file's names are
-     *  dropped then re-added, so other games' enabled cheats are preserved. Synchronous
-     *  so callers can sequence it before reloadPatches. */
-    private fun syncEnableListForFile(file: File, serial: String? = bestSerial()) {
-        if (!MainActivityRuntime.nativeReady.value) return
-        val cheatsSection = file.parentFile?.name == "cheats"
-        val parsed = runCatching {
-            PatchRepo.parseInstalled(file.readText(), file.parentFile?.name ?: "cheats").second
-        }.getOrDefault(emptyList())
-        val all = parsed.mapNotNull { it.name.takeIf(String::isNotBlank) }.distinct().toTypedArray()
-        if (all.isEmpty()) return
-        val enabled = parsed.filter { it.enabled }
-            .mapNotNull { it.name.takeIf(String::isNotBlank) }.distinct().toTypedArray()
-        runCatching { NativeApp.setEnabledPatches(cheatsSection, all, enabled, serial) }
+    /** Take [names] out of [target]'s enable and disable lists, then put [on] in the first and [off] in the
+     *  second: [Cheats] for the cheats folder, else [Patches]. The core lets the disable list win, and needs
+     *  it only for what runs without being in the enable list. */
+    private fun storeNames(folder: File, target: Target, names: List<String>, on: List<String>, off: List<String> = emptyList()): Boolean {
+        if (!MainActivityRuntime.nativeReady.value) return false
+        val cheats = folder.name == "cheats"
+        // What is on from the game's other files is written along: it may be in the global list, which the
+        // core does not read any more once the game has a list of its own.
+        val others = folder.listFiles().orEmpty()
+            .filter { it.extension.equals("pnach", true) && PatchRepo.loadsFor(it, target.serial, target.crc) }
+            .flatMapTo(HashSet()) { PatchRepo.sections(cheatsIn(it)) }
+        fun kept(disable: Boolean) = listedNames(cheats, target, disable).orEmpty().filter { it in others && it !in names }
+        val enable = on + kept(disable = false)
+        val disable = off + kept(disable = true)
+        // With nothing on, the core reads the global list again, so none of the game's names may be left there.
+        val out = (names + enable + disable + (if (enable.isEmpty()) others else emptyList())).distinct()
+        return runCatching {
+            Settings.holdingGameIni {
+                NativeApp.setEnabledPatches(cheats, out.toTypedArray(), enable.toTypedArray(), disable.toTypedArray(),
+                    target.serial, target.crc)
+            }
+        }.getOrDefault(false)
+    }
+
+    /** The names in the enable list for [target]'s [cheats] or patches, or in the [disable] list. Null when the
+     *  core cannot be asked. */
+    private fun listedNames(cheats: Boolean, target: Target, disable: Boolean = false): Set<String>? =
+        if (!MainActivityRuntime.nativeReady.value) null
+        else runCatching { NativeApp.getPatchNames(cheats, disable, target.serial, target.crc) }.getOrNull()?.toSet()
+
+    /** The names the widescreen and no-interlacing options add to it (Patch::ReloadEnabledLists). */
+    private fun optionNames(file: File, target: Target, game: GameInfo?): Set<String> {
+        if (PatchRepo.isCheat(file)) return emptySet()
+        val options = ConfigStore.resolveForGame(game?.settingsKey ?: target.serial).emuCore
+        return setOfNotNull(
+            WIDESCREEN_PATCH.takeIf { options.enableWideScreenPatches },
+            NO_INTERLACING_PATCH.takeIf { options.enableNoInterlacingPatches },
+        )
+    }
+
+    /** Which sections of [file] the core has on in [target]; all of them when it cannot be asked. */
+    private fun namesOn(file: File, target: Target, game: GameInfo?, cheats: List<PatchRepo.LocalCheat>): Collection<String> {
+        val all = PatchRepo.sections(cheats)
+        if (PatchRepo.isCheat(file)) return listedNames(cheats = true, target) ?: all
+        val on = if (PatchRepo.runsUnlisted(file)) all
+            else listedNames(cheats = false, target)?.plus(optionNames(file, target, game)) ?: all
+        return on - listedNames(cheats = false, target, disable = true).orEmpty()
     }
 
     // syncAllEnableLists() was removed deliberately — see the note in refresh(). Reflecting every

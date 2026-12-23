@@ -2309,6 +2309,9 @@ data class Settings(
          *  thread can be saving settings. */
         private val gameIniExportLock = Any()
 
+        /** Run [write], which loads and saves a game's settings file, while no export does the same. */
+        internal fun <T> holdingGameIni(write: () -> T): T = synchronized(gameIniExportLock) { write() }
+
         @JvmStatic
         internal var emitSink: ((String, String, String, String) -> Unit)?
             get() = emitSinkLocal.get()

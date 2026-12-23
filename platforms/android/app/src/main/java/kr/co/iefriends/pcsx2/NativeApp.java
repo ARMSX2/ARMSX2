@@ -250,8 +250,17 @@ public class NativeApp {
 	 * for that category plus the selected subset; persisted, then call
 	 * {@link #reloadPatches()} to apply. Writing the .pnach file alone is NOT
 	 * enough — a patch is inert unless its name is enabled here.
+	 * <p>
+	 * {@code disabledNames}, of allNames too, go in the "Disable" list. It holds off a patch that runs
+	 * without being enabled by name: by the widescreen or no-interlacing option, or for an arcade game.
+	 * <p>
+	 * {@code serial} and {@code crc} (hex digits) name the game, null for the running one. False, with
+	 * nothing switched on, when that does not say which game's list it is: the global list counts for
+	 * every game, so names are only ever taken out of it.
 	 */
-	public static native void setEnabledPatches(boolean cheats, String[] allNames, String[] enabledNames, String serial);
+	public static native boolean setEnabledPatches(boolean cheats, String[] allNames, String[] enabledNames, String[] disabledNames, String serial, String crc);
+	/** The names in a game's "Enable" or "Disable" list, as {@link #setEnabledPatches} stores them and the core reads them. */
+	public static native String[] getPatchNames(boolean cheats, boolean disabled, String serial, String crc);
 	/**
 	 * The pnach files compiled into the core whose names start with {@code prefix}, ignoring case:
 	 * name, text, name, text, and so on, each as the file's bytes. Needs no running game.

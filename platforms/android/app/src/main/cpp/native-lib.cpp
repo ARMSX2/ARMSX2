@@ -2743,13 +2743,8 @@ static std::vector<std::string> jStringArrayToVector(JNIEnv* env, jobjectArray a
 // ones (exact per-game state without disturbing other games), and Save so it
 // persists across reset/relaunch. Call reloadPatches() afterward to apply.
 
-// Per-game settings INI for the running game, or empty when there's no VM / no CRC
-// (Patch Manager opened from the library). Path computation is kept identical to
-// gameIniBeginWrite's so BOTH halves of the game layer — the EmuCore overrides and the
-// patch/cheat enable lists — land in the SAME file.
-// The game INI for a serial, without a running VM. Same glob as gameIniBeginWriteForSerial:
-// a serial normally has exactly one CRC-keyed file. Empty when there is none, which is the
-// signal to fall back to the base layer.
+// The game INI for a serial whose CRC is not known. Same glob as gameIniBeginWriteForSerial:
+// a serial normally has exactly one CRC-keyed file. Empty when there is none.
 static std::string AndroidGameSettingsPathForSerial(const std::string& serial) {
     if (serial.empty())
         return {};
@@ -2762,33 +2757,70 @@ static std::string AndroidGameSettingsPathForSerial(const std::string& serial) {
     return results.front().FileName;
 }
 
-static std::string AndroidGameSettingsPath() {
-    if (!VMManager::HasValidVM())
-        return {};
-    u32 crc = VMManager::GetDiscCRC();
-    if (crc == 0)
-        crc = VMManager::GetCurrentCRC();
-    if (crc == 0)
-        return {};
-    return VMManager::GetGameSettingsPath(VMManager::GetDiscSerial(), crc);
+// The file with a game's "Enable" lists: the running game's when it is the one named or none is, else the
+// named game's, which may not exist yet. Empty when the game or its CRC is not known. [running] says which
+// of the first two it is. The names are those VMManager::UpdateGameSettingsLayer reads.
+static std::string AndroidEnableListPath(const std::string& serial, const std::string& crc, bool* running) {
+    const std::string disc_serial = VMManager::GetDiscSerial();
+    const u32 disc_crc = VMManager::GetDiscCRC();
+    *running = VMManager::HasValidVM() && (serial.empty() || serial == disc_serial) &&
+        (disc_crc != 0 || (Arcade::IsActive() && !disc_serial.empty()));
+    if (*running)
+        return VMManager::FindGameSettingsPath(VMManager::GetSerialForGameSettings(), disc_crc);
+    // Every arcade game has CRC 0. On a disc it means that the CRC is not known.
+    const u32 game_crc = StringUtil::FromChars<u32>(crc, 16).value_or(0);
+    if (game_crc != 0 || Arcade::IsGameId(serial))
+        return VMManager::FindGameSettingsPath(serial, game_crc);
+    return AndroidGameSettingsPathForSerial(serial);
+}
+
+// The names in a game's "Enable" or "Disable" list, read as Patch::ReloadEnabledLists does: the game's own
+// list, else the base layer's.
+extern "C"
+JNIEXPORT jobjectArray JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getPatchNames(
+    JNIEnv* env, jclass, jboolean cheats, jboolean disabled, jstring p_serial, jstring p_crc) {
+    const char* section = (cheats == JNI_TRUE) ? "Cheats" : "Patches";
+    const char* key = (disabled == JNI_TRUE) ? "Disable" : "Enable";
+    std::vector<std::string> names;
+    {
+        bool running;
+        const std::string path = AndroidEnableListPath(GetJavaString(env, p_serial), GetJavaString(env, p_crc), &running);
+        auto lock = Host::GetSettingsLock();
+        if (!path.empty()) {
+            INISettingsInterface ini(path);
+            if (ini.Load())
+                names = ini.GetStringList(section, key);
+        }
+        if (names.empty()) {
+            if (SettingsInterface* base = Host::Internal::GetBaseSettingsLayer())
+                names = base->GetStringList(section, key);
+        }
+    }
+
+    const jclass string_class = env->FindClass("java/lang/String");
+    jobjectArray array = env->NewObjectArray(static_cast<jsize>(names.size()), string_class, nullptr);
+    if (!array)
+        return nullptr;
+    for (jsize i = 0; i < static_cast<jsize>(names.size()); i++) {
+        jstring name = env->NewStringUTF(names[i].c_str());
+        env->SetObjectArrayElement(array, i, name);
+        env->DeleteLocalRef(name);
+    }
+    return array;
 }
 
 extern "C"
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_setEnabledPatches(
     JNIEnv* env, jclass, jboolean cheats, jobjectArray allNames, jobjectArray enabledNames,
-    jstring p_serial) {
+    jobjectArray disabledNames, jstring p_serial, jstring p_crc) {
     const std::vector<std::string> all = jStringArrayToVector(env, allNames);
     const std::vector<std::string> enabled = jStringArrayToVector(env, enabledNames);
+    const std::vector<std::string> disabled = jStringArrayToVector(env, disabledNames);
     const char* section = (cheats == JNI_TRUE) ? "Cheats" : "Patches";
-
-    std::string serial;
-    if (p_serial) {
-        if (const char* sc = env->GetStringUTFChars(p_serial, nullptr)) {
-            serial = sc;
-            env->ReleaseStringUTFChars(p_serial, sc);
-        }
-    }
+    const std::string serial = GetJavaString(env, p_serial);
+    const std::string crc = GetJavaString(env, p_crc);
 
     auto lock = Host::GetSettingsLock();
 
@@ -2807,71 +2839,70 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setEnabledPatches(
     // patch loader never sees it. That is "I enabled HostFS and it is still off" (JustVibin247),
     // and it is why the mod's loader stayed disabled through several attempts to switch it on.
     //
-    // The serial comes from the caller because there is no VM to ask. When no INI exists for it
-    // yet the base layer is still the right target, which is what the fall-through below does.
-    std::string game_ini = AndroidGameSettingsPath();
-    if (game_ini.empty())
-        game_ini = AndroidGameSettingsPathForSerial(serial);
+    // The serial and CRC come from the caller because there is no VM to ask, or another game is
+    // running. The file is made if it does not exist, unless there is nothing to switch on.
+    bool running;
+    const std::string game_ini = AndroidEnableListPath(serial, crc, &running);
     if (!game_ini.empty()) {
         // Load-then-modify: this file ALSO carries the EmuCore per-game overrides written
         // by gameIniCommitWrite, so it must never be regenerated from scratch here.
         INISettingsInterface gsi_file(game_ini);
         if (!gsi_file.LoadForEdit()) {
             Console.ErrorFmt("@@ANDROID_PNACH@@ refusing to rewrite {}", game_ini);
-            return;
+            return JNI_FALSE;
         }
-        for (const auto& n : all)
-            gsi_file.RemoveFromStringList(section, "Enable", n.c_str());
-        for (const auto& n : enabled)
-            gsi_file.AddToStringList(section, "Enable", n.c_str());
+        const auto store = [&](SettingsInterface& si) {
+            for (const auto& n : all) {
+                si.RemoveFromStringList(section, "Enable", n.c_str());
+                si.RemoveFromStringList(section, "Disable", n.c_str());
+            }
+            for (const auto& n : enabled)
+                si.AddToStringList(section, "Enable", n.c_str());
+            for (const auto& n : disabled)
+                si.AddToStringList(section, "Disable", n.c_str());
+        };
+        store(gsi_file);
         Error error;
-        if (!gsi_file.Save(&error)) {
+        if ((!enabled.empty() || !disabled.empty() || FileSystem::FileExists(game_ini.c_str())) && !gsi_file.Save(&error)) {
             Console.ErrorFmt("@@ANDROID_PNACH@@ game ini save failed: {}", error.GetDescription());
-            return;
+            return JNI_FALSE;
         }
 
         // Mirror into the live in-memory game layer so the next ReloadEnabledLists sees the
         // change without re-reading the file. Null when the game booted without an INI —
-        // flag that so reloadPatches installs the layer.
-        if (SettingsInterface* gsi = Host::Internal::GetGameSettingsLayer()) {
-            for (const auto& n : all)
-                gsi->RemoveFromStringList(section, "Enable", n.c_str());
-            for (const auto& n : enabled)
-                gsi->AddToStringList(section, "Enable", n.c_str());
-        } else {
+        // flag that so reloadPatches installs the layer. Another game's names stay out of it.
+        if (SettingsInterface* gsi = running ? Host::Internal::GetGameSettingsLayer() : nullptr) {
+            store(*gsi);
+        } else if (running) {
             s_game_layer_needs_install.store(true, std::memory_order_release);
         }
 
-        // Migration + fall-through guard in one. GetStringList falls through to LAYER_BASE
-        // when the game layer's list is EMPTY, so a user who disables every cheat for game
-        // B would see game A's global names reappear. Dropping these names from the base
-        // list retires the legacy global state and closes that hole.
-        if (SettingsInterface* base = Host::Internal::GetBaseSettingsLayer()) {
+        // GetStringList falls through to LAYER_BASE when the game layer's list is EMPTY, so with every cheat
+        // of this game off, names from the base list would come back on. Otherwise that list is hidden, and
+        // its names may still be another game's.
+        SettingsInterface* base = gsi_file.GetStringList(section, "Enable").empty() ?
+            Host::Internal::GetBaseSettingsLayer() : nullptr;
+        if (base) {
             bool changed = false;
             for (const auto& n : all)
                 changed |= base->RemoveFromStringList(section, "Enable", n.c_str());
             if (changed)
                 base->Save();
         }
-        return;
+        return JNI_TRUE;
     }
 
-    // No VM / no CRC (Patch Manager opened from the library): base layer, which is what the
-    // pre-boot browser has always targeted.
-    //
-    // KNOWN LIMITATION: the base list is matched BY NAME against every game, so a name enabled
-    // here arms the identically-named group in any bundled pnach. Tolerable only because it now
-    // takes a deliberate toggle to get here — the bulk auto-sync that used to fill this list just
-    // by opening the Patch Manager is gone (see PatchManagerViewModel.refresh). Scoping this to
-    // the pnach's own serial+CRC is the real fix and wants a serial/CRC parameter.
+    // The base list is matched BY NAME against every game, so a name added here would arm the
+    // identically-named group in any of them. Names are only taken out.
+    if (!enabled.empty() || !disabled.empty())
+        return JNI_FALSE;
     SettingsInterface* si = Host::Internal::GetBaseSettingsLayer();
     if (!si)
-        return;
+        return JNI_FALSE;
     for (const auto& n : all)
         si->RemoveFromStringList(section, "Enable", n.c_str());
-    for (const auto& n : enabled)
-        si->AddToStringList(section, "Enable", n.c_str());
     si->Save();
+    return JNI_TRUE;
 }
 
 // ---- USB lightgun (GunCon 2) ---------------------------------------------------------------
@@ -3747,8 +3778,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getArcadeBiosNeed(JNIEnv* env, jclass, jstr
 //
 // ★ PER-GAME INIs MUST BE INCLUDED. The first version cleared only the base layer, on the
 // assumption that a per-game list could only come from an explicit toggle. That was wrong: the old
-// sync wrote to the GAME layer whenever a VM was running (see setEnabledPatches above, which takes
-// the game-ini path as soon as AndroidGameSettingsPath() is non-empty). And because
+// sync wrote to the GAME layer whenever a VM was running (see setEnabledPatches above). And because
 // LayeredSettingsInterface::GetStringList returns the FIRST NON-EMPTY layer with the game layer
 // ahead of base, a stale per-game entry SHADOWS the cleaned base list entirely — which is exactly
 // how "GOW2 reports 1 game patch active with every patch setting off" survived the base-only purge.

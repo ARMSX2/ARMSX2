@@ -801,7 +801,7 @@ private fun PatchFileRow(
     expanded: Boolean,
     cheats: List<PatchRepo.LocalCheat>,
     onExpand: () -> Unit,
-    onToggleCheat: (String) -> Unit,
+    onToggleCheat: (Int) -> Unit,
     onSetAllCheats: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -876,7 +876,7 @@ private fun PatchFileRow(
                                 ) { Text(str("patches.action.allOff")) }
                             }
                         }
-                        cheats.forEach { cheat -> LocalCheatRow(cheat) { onToggleCheat(cheat.name) } }
+                        cheats.forEachIndexed { i, cheat -> LocalCheatRow(i, cheat) { onToggleCheat(i) } }
                     }
                 }
             }
@@ -885,13 +885,13 @@ private fun PatchFileRow(
 }
 
 @Composable
-private fun LocalCheatRow(cheat: PatchRepo.LocalCheat, onToggle: () -> Unit) {
+private fun LocalCheatRow(index: Int, cheat: PatchRepo.LocalCheat, onToggle: () -> Unit) {
     Row(
         // Confirm (A) only — no onLeft/onRight. D-pad Right used to enable the cheat under the
         // cursor, so simply scrolling down a cheat list armed everything you passed. Enabling a
         // patch or cheat must always be a deliberate press.
         Modifier.fillMaxWidth().clickable(onClick = onToggle).controllerFocusable(
-            "patches.cheat.${cheat.name}",
+            "patches.cheat.$index.${cheat.name}",
             onConfirm = onToggle,
         ).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

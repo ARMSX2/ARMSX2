@@ -235,15 +235,13 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
             else {
                 add(Ps2Node.Action("patches.file.allOn", allOn) { vm.setAllLocalCheats(true) })
                 add(Ps2Node.Action("patches.file.allOff", allOff) { vm.setAllLocalCheats(false) })
-                cheatsHere.forEach { c ->
+                cheatsHere.forEachIndexed { i, c ->
+                    fun isOn() = vm.state.value.localCheats.getOrNull(i)?.enabled == true
                     add(
                         Ps2Node.Setting(
-                            "patches.cheat:${c.name}", c.name,
-                            Ps2Editor.Toggle({ vm.state.value.localCheats.firstOrNull { it.name == c.name }?.enabled == true }) { want ->
-                                val now = vm.state.value.localCheats.firstOrNull { it.name == c.name }?.enabled == true
-                                if (now != want) vm.toggleLocalCheat(c.name)
-                            },
-                            { if (vm.state.value.localCheats.firstOrNull { it.name == c.name }?.enabled == true) on else off },
+                            "patches.cheat:$i:${c.name}", c.name,
+                            Ps2Editor.Toggle({ isOn() }) { want -> if (isOn() != want) vm.toggleLocalCheat(i) },
+                            { if (isOn()) on else off },
                             description = c.description.ifBlank { null },
                         ),
                     )
