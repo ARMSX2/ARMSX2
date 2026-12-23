@@ -6,6 +6,8 @@
 #include "GamePanels/GamePanels.h"
 #include "GamePanelTestSupport.h"
 
+#include <tuple>
+
 using namespace GamePanelTest;
 
 namespace
@@ -74,4 +76,79 @@ TEST(GamePanels, Burnout3Rejects)
 	ExpectRejected(good, game, RACER + 0x54, 250.0f, "impossible speed");
 	ExpectRejected(good, game, RACER + 0x54, NOT_A_NUMBER, "speed is not a number");
 	ExpectRejected(good, game, 0x57bbac, 50.0f, "speed differs from the game's gauge");
+}
+
+namespace
+{
+	constexpr u32 SPEEDOMETER = 0x66ae10, GROUPS = 0x006672d0, GROUP = GROUPS + 2 * 16, FADE = 0x6683ec;
+
+	GuestMemory Burnout3WithASpeedometer()
+	{
+		GuestMemory mem = Burnout3Racing();
+		mem.Put<u32>(SPEEDOMETER, 0x4ddea0);
+		mem.Put<u32>(SPEEDOMETER + 4, 0x66a3d0);
+		mem.Put<s16>(SPEEDOMETER + 0x10, 2);
+		mem.Put<s16>(SPEEDOMETER + 0x12, 1);
+		mem.Put<u32>(0x66a410, GROUPS);
+		mem.Put<u32>(GROUP, 0x01234400); // other bits of the word
+		mem.Put<u32>(GROUP + 4, 0x66a3fc);
+		mem.Put(FADE, 1.0f);
+		return mem;
+	}
+} // namespace
+
+TEST(GamePanels, Burnout3sSpeedometerLeavesTheScreen)
+{
+	const GuestMemory good = Burnout3WithASpeedometer();
+	ExpectTheReaderDoesNotNotice(Game::Burnout3, good.Bytes());
+	GuestMemory mem = good, expected = good;
+	expected.Put<u32>(GROUP, 0x01234501);
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(Game::Burnout3, mem.Bytes(), ~Bit(Item::Speed), false));
+	EXPECT_TRUE(display.Update(Game::Burnout3, mem.Bytes(), Bit(Item::Speed), false));
+	EXPECT_EQ(mem.Bytes(), expected.Bytes());
+
+	// The game may turn its own bit at the end of a fade.
+	mem.Put<u32>(GROUP, 0x01234500);
+	EXPECT_TRUE(display.Update(Game::Burnout3, mem.Bytes(), Bit(Item::Speed), false));
+	EXPECT_EQ(mem.Bytes(), expected.Bytes());
+
+	// A state that was saved without it says so by itself.
+	EXPECT_TRUE(OwnDisplay().Update(Game::Burnout3, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), good.Bytes());
+}
+
+TEST(GamePanels, Burnout3KeepsItsSpeedometerHiddenWhenItWantsTo)
+{
+	// Before the start and after the finish.
+	GuestMemory gone = Burnout3WithASpeedometer();
+	gone.Put(FADE, 0.0f);
+	gone.Put<u32>(GROUP, 0x01234401);
+	GuestMemory mem = gone;
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(Game::Burnout3, mem.Bytes(), Bit(Item::Speed), false));
+	EXPECT_FALSE(display.Update(Game::Burnout3, mem.Bytes(), 0, false));
+
+	// It has to be so as well when the panel had it off before.
+	mem = Burnout3WithASpeedometer();
+	EXPECT_TRUE(display.Update(Game::Burnout3, mem.Bytes(), Bit(Item::Speed), false));
+	mem.Put(FADE, 0.0f);
+	EXPECT_TRUE(display.Update(Game::Burnout3, mem.Bytes(), Bit(Item::Speed), false));
+	EXPECT_EQ(mem.Bytes(), gone.Bytes());
+	EXPECT_FALSE(display.Update(Game::Burnout3, mem.Bytes(), 0, false));
+}
+
+TEST(GamePanels, Burnout3sDisplayIsLeftAloneWhenItLooksDifferent)
+{
+	const std::tuple<u32, u32> wrong[] = {{SPEEDOMETER, 0}, {SPEEDOMETER + 4, 0x66a3d4}, {SPEEDOMETER + 0x10, 2},
+		{SPEEDOMETER + 0x10, 0x00010003}, {SPEEDOMETER + 0x10, 0x0001ffff}, {0x66a410, 0}, {0x66a410, 0xfffffff0}, {0x66a410, GROUPS + 4},
+		{GROUP + 4, 0}};
+	for (const auto& [address, value] : wrong)
+	{
+		GuestMemory mem = Burnout3WithASpeedometer();
+		mem.Put(address, value);
+		const std::vector<u8> before = mem.Bytes();
+		EXPECT_FALSE(OwnDisplay().Update(Game::Burnout3, mem.Bytes(), Bit(Item::Speed), false)) << std::hex << address << " " << value;
+		EXPECT_EQ(mem.Bytes(), before);
+	}
 }

@@ -43,6 +43,21 @@ namespace GamePanels
 			return true;
 		}
 
+		/// The speedometer is a group of pictures with a word that says whether it is drawn.
+		std::vector<Switch> Burnout3Switches(const Memory& m)
+		{
+			constexpr u32 gauge = 0x66ae10, groups = 0x66a410;
+			constexpr u32 hidden = 1, panels_own = 0x100; // the game looks at the first bit only
+			const u32 group = m.Object(groups) + 16 * m.Read<s16>(gauge + 0x10);
+			if (m.Read(gauge) != 0x4ddea0 || m.Read(gauge + 4) != 0x66a3d0 || m.Read<s16>(gauge + 0x12) != 1 ||
+				m.Read(group + 4) != 0x66a3fc)
+				return {};
+			// How the game wants it: it fades the speedometer in and out, and turns the bit at the end of that.
+			const bool shown = m.Read<float>(0x6683ec) > 0;
+			return {{Bit(Item::Speed) | (shown ? 0 : Bit(Item::Other)), group, hidden | panels_own, hidden | panels_own,
+				shown ? 0 : hidden, (m.Read(group) & panels_own) != 0}};
+		}
+
 		// These move about in GS memory during a race, so they are read as the game keeps them for the transfer.
 		constexpr Texture BURNOUT_3_TEXTURES[] = {
 			{"speedo", 64, 32, 8, Layout::Upload, 0x742690, 0x742ee0, 0xb3b21645},
@@ -50,5 +65,5 @@ namespace GamePanels
 		};
 	} // namespace
 
-	constexpr Panel BURNOUT_3_PANEL = {ReadBurnout3, BURNOUT_3_TEXTURES};
+	constexpr Panel BURNOUT_3_PANEL = {.read = ReadBurnout3, .memory = BURNOUT_3_TEXTURES, .switches = Burnout3Switches};
 } // namespace GamePanels

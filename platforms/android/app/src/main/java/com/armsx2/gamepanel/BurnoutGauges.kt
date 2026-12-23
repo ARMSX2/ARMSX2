@@ -41,6 +41,8 @@ internal class BurnoutGauges : GameGauges() {
         return true
     }
 
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Speed)
+
     override val bar = BarColours(NIGHT, Pen.INK, BLUE)
 
     override fun Pen.ground() = canvas.drawColor(NIGHT)

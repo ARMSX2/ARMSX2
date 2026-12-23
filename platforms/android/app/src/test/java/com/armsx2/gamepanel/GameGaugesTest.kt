@@ -90,7 +90,7 @@ class GameGaugesTest {
             PanelGame.SnakeEater to emptySet(),
             PanelGame.ArmoredCore3 to emptySet(),
             PanelGame.Katamari to emptySet(),
-            PanelGame.Burnout3 to emptySet(),
+            PanelGame.Burnout3 to setOf(Item.Speed),
         )
         for ((game, items) in drawn) assertEquals("$game", items, game.gauges!!().draws(Pictures(emptyMap())))
     }
