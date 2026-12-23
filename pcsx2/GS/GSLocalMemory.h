@@ -445,16 +445,11 @@ class GSLocalMemory final : public GSAlignedClass<32>
 	MULTI_ISA_FRIEND(GSLocalMemoryFunctions)
 
 public:
-	typedef u32 (*pixelAddress)(int x, int y, u32 bp, u32 bw);
 	typedef void (GSLocalMemory::*writePixel)(int x, int y, u32 c, u32 bp, u32 bw);
-	typedef void (GSLocalMemory::*writeFrame)(int x, int y, u32 c, u32 bp, u32 bw);
 	typedef u32 (GSLocalMemory::*readPixel)(int x, int y, u32 bp, u32 bw) const;
 	typedef u32 (GSLocalMemory::*readTexel)(int x, int y, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA) const;
 	typedef void (GSLocalMemory::*writePixelAddr)(u32 addr, u32 c);
-	typedef void (GSLocalMemory::*writeFrameAddr)(u32 addr, u32 c);
-	typedef u32(GSLocalMemory::*PixelAddr)(int x, int y, u32 bp, u32 bw) const;
 	typedef u32 (GSLocalMemory::*readPixelAddr)(u32 addr) const;
-	typedef u32 (GSLocalMemory::*readTexelAddr)(u32 addr, const GIFRegTEXA& TEXA) const;
 	typedef void (*writeImage)(GSLocalMemory& mem, int& tx, int& ty, const u8* src, int len, GIFRegBITBLTBUF& BITBLTBUF, GIFRegTRXPOS& TRXPOS, GIFRegTRXREG& TRXREG);
 	typedef void (*readImage)(const GSLocalMemory& mem, int& tx, int& ty, u8* dst, int len, GIFRegBITBLTBUF& BITBLTBUF, GIFRegTRXPOS& TRXPOS, GIFRegTRXREG& TRXREG);
 	typedef void (*readTexture)(GSLocalMemory& mem, const GSOffset& off, const GSVector4i& r, u8* dst, int dstpitch, const GIFRegTEXA& TEXA);
@@ -478,14 +473,13 @@ public:
 		writePixel wp;
 		writePixelAddr wpa;
 		readTexel rt;
-		readTexelAddr rta;
-		writeFrameAddr wfa;
 		writeImage wi;
-		readImage ri;
 		readTexture rtx, rtxP;
 		readTextureBlock rtxb, rtxbP;
-		u16 bpp, trbpp, pal, fmt;
-		GSVector2i cs, bs, pgs;
+		/// The numbers draws read, from here to the end of the struct, share one cache line.
+		alignas(64) u16 bpp;
+		u16 trbpp, pal, fmt;
+		GSVector2i bs, pgs;
 		u8 msk, depth;
 		u32 fmsk;
 	};
@@ -854,18 +848,6 @@ public:
 		return (vm32()[addr] >> 28) & 0x0f;
 	}
 
-	__forceinline u32 ReadFrame24(u32 addr) const
-	{
-		return 0x80000000 | (vm32()[addr] & 0xffffff);
-	}
-
-	__forceinline u32 ReadFrame16(u32 addr) const
-	{
-		u32 c = (u32)vm16()[addr];
-
-		return ((c & 0x8000) << 16) | ((c & 0x7c00) << 9) | ((c & 0x03e0) << 6) | ((c & 0x001f) << 3);
-	}
-
 	__forceinline u32 ReadPixel32(int x, int y, u32 bp, u32 bw) const
 	{
 		return ReadPixel32(PixelAddress32(x, y, bp, bw));
@@ -931,36 +913,6 @@ public:
 		return ReadPixel16(PixelAddress16SZ(x, y, bp, bw));
 	}
 
-	__forceinline u32 ReadFrame24(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame24(PixelAddress32(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame16(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame16(PixelAddress16(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame16S(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame16(PixelAddress16S(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame24Z(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame24(PixelAddress32Z(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame16Z(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame16(PixelAddress16Z(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame16SZ(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame16(PixelAddress16SZ(x, y, bp, bw));
-	}
-
 	__forceinline void WritePixel32(u32 addr, u32 c)
 	{
 		vm32()[addr] = c;
@@ -1022,14 +974,6 @@ public:
 	__forceinline void WritePixel4HH(u32 addr, u32 c)
 	{
 		WritePixel4HH(vm32() + addr, c);
-	}
-
-	__forceinline void WriteFrame16(u32 addr, u32 c)
-	{
-		u32 rb = c & 0x00f800f8;
-		u32 ga = c & 0x8000f800;
-
-		WritePixel16(addr, (ga >> 16) | (rb >> 9) | (ga >> 6) | (rb >> 3));
 	}
 
 	__forceinline void WritePixel32(int x, int y, u32 c, u32 bp, u32 bw)
@@ -1095,26 +1039,6 @@ public:
 	__forceinline void WritePixel16SZ(int x, int y, u32 c, u32 bp, u32 bw)
 	{
 		WritePixel16(PixelAddress16SZ(x, y, bp, bw), c);
-	}
-
-	__forceinline void WriteFrame16(int x, int y, u32 c, u32 bp, u32 bw)
-	{
-		WriteFrame16(PixelAddress16(x, y, bp, bw), c);
-	}
-
-	__forceinline void WriteFrame16S(int x, int y, u32 c, u32 bp, u32 bw)
-	{
-		WriteFrame16(PixelAddress16S(x, y, bp, bw), c);
-	}
-
-	__forceinline void WriteFrame16Z(int x, int y, u32 c, u32 bp, u32 bw)
-	{
-		WriteFrame16(PixelAddress16Z(x, y, bp, bw), c);
-	}
-
-	__forceinline void WriteFrame16SZ(int x, int y, u32 c, u32 bp, u32 bw)
-	{
-		WriteFrame16(PixelAddress16SZ(x, y, bp, bw), c);
 	}
 
 	void WritePixel32(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)

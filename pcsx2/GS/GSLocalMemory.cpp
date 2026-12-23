@@ -83,11 +83,8 @@ void GSLocalMemory::BuildFormatTable()
 		psm.wp = &GSLocalMemory::WritePixel32;
 		psm.wpa = &GSLocalMemory::WritePixel32;
 		psm.rt = &GSLocalMemory::ReadTexel32;
-		psm.rta = &GSLocalMemory::ReadTexel32;
-		psm.wfa = &GSLocalMemory::WritePixel32;
 		psm.bpp = psm.trbpp = 32;
 		psm.pal = 0;
-		psm.cs = GSVector2i(8, 2);
 		psm.bs = GSVector2i(8, 8);
 		psm.pgs = GSVector2i(64, 32);
 		psm.msk = 0xff;
@@ -172,25 +169,6 @@ void GSLocalMemory::BuildFormatTable()
 	m_psm[PSMZ16].rt = &GSLocalMemory::ReadTexel16Z;
 	m_psm[PSMZ16S].rt = &GSLocalMemory::ReadTexel16SZ;
 
-	m_psm[PSMCT24].rta = &GSLocalMemory::ReadTexel24;
-	m_psm[PSMCT16].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMCT16S].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMT8].rta = &GSLocalMemory::ReadTexel8;
-	m_psm[PSMT4].rta = &GSLocalMemory::ReadTexel4;
-	m_psm[PSMT8H].rta = &GSLocalMemory::ReadTexel8H;
-	m_psm[PSMT4HL].rta = &GSLocalMemory::ReadTexel4HL;
-	m_psm[PSMT4HH].rta = &GSLocalMemory::ReadTexel4HH;
-	m_psm[PSMZ24].rta = &GSLocalMemory::ReadTexel24;
-	m_psm[PSMZ16].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMZ16S].rta = &GSLocalMemory::ReadTexel16;
-
-	m_psm[PSMCT24].wfa = &GSLocalMemory::WritePixel24;
-	m_psm[PSMCT16].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMCT16S].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMZ24].wfa = &GSLocalMemory::WritePixel24;
-	m_psm[PSMZ16].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMZ16S].wfa = &GSLocalMemory::WriteFrame16;
-
 	m_psm[PSGPU24].bpp = 16;
 	m_psm[PSMCT16].bpp = m_psm[PSMCT16S].bpp = 16;
 	m_psm[PSMT8].bpp = 8;
@@ -214,12 +192,6 @@ void GSLocalMemory::BuildFormatTable()
 	m_psm[PSMCT24].fmt = m_psm[PSMZ24].fmt = PSM_FMT_24;
 	m_psm[PSMCT16].fmt = m_psm[PSMZ16].fmt = PSM_FMT_16;
 	m_psm[PSMCT16S].fmt = m_psm[PSMZ16S].fmt = PSM_FMT_16;
-
-	m_psm[PSGPU24].cs = GSVector2i(16, 2);
-	m_psm[PSMCT16].cs = m_psm[PSMCT16S].bs = GSVector2i(16, 2);
-	m_psm[PSMT8].cs = GSVector2i(16, 4);
-	m_psm[PSMT4].cs = GSVector2i(32, 4);
-	m_psm[PSMZ16].cs = m_psm[PSMZ16S].bs = GSVector2i(16, 2);
 
 	m_psm[PSGPU24].bs = GSVector2i(16, 8);
 	m_psm[PSMCT16].bs = m_psm[PSMCT16S].bs = GSVector2i(16, 8);

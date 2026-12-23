@@ -98,7 +98,6 @@ void GSLocalMemoryFunctions::PopulateFunctions(GSLocalMemory& mem)
 	for (GSLocalMemory::psm_t& psm : mem.m_psm)
 	{
 		psm.wi = WriteImage<PSMCT32, 8, 8, 32>;
-		psm.ri = ReadImageX; // TODO
 		psm.rtx = ReadTexture32;
 		psm.rtxP = ReadTexture32;
 		psm.rtxb = ReadTextureBlock32;
