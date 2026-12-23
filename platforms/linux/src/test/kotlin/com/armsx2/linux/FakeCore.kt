@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.linux
+
+import kr.co.iefriends.pcsx2.NativeApp
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+
+/** Answers the native methods of NativeApp and HostBridge (tools/AndroidClasses.java, "fake"). It "runs" a game by waiting. */
+object FakeCore {
+    /** PCSX2.ini as the program holds it. */
+    val base = LinkedHashMap<String, List<String>>()
+    /** Every call, oldest first, as name(arguments). */
+    val calls = CopyOnWriteArrayList<String>()
+    @Volatile var visible = false
+    @Volatile var opaque = false
+    var onInvalidate: () -> Unit = {}
+    @Volatile private var game: CountDownLatch? = null
+
+    fun loadIni(f: File) {
+        var section = ""
+        f.forEachLine { raw ->
+            val l = raw.trim()
+            if (l.startsWith("[")) section = l.trim('[', ']')
+            else if ('=' in l && !l.startsWith(";")) base.merge(section + "/" + l.substringBefore('=').trim(), listOf(l.substringAfter('=').trim())) { a, b -> a + b }
+        }
+    }
+
+    @JvmStatic
+    fun call(name: String, returnType: String, a: Array<Any?>): Any? {
+        calls += name + a.joinToString(",", "(", ")")
+        val answer: Any? = when (name) {
+            "setVisible" -> { visible = a[0] as Boolean; opaque = a[1] as Boolean; null }
+            "invalidate" -> { onInvalidate(); null }
+            "setBaseSetting" -> synchronized(base) {
+                val v = a[3] as String?
+                val key = "${a[0]}/${a[1]}"
+                if (v == null) base.remove(key) else base[key] = if (a[2] == "list") v.split('\n') else listOf(v)
+                null
+            }
+            "getBaseSettings" -> synchronized(base) { base.flatMap { (k, vs) -> vs.flatMap { listOf(k.substringBeforeLast('/'), k.substringAfterLast('/'), it) } }.toTypedArray() }
+            // The serial is the first word of the file's name, if it looks like one.
+            "getGameSerialFromFd" -> Files.readSymbolicLink(File("/proc/self/fd/${a[0]}").toPath()).fileName.toString().substringBefore(' ').takeIf { it.matches(Regex("[A-Z]{4}-\\d{5}")) }
+            "getBiosInfoFromFd" -> com.armsx2.BiosInfo(0x0230, 1, "USA v02.30", "USA")
+            "runVMThread" -> {
+                val over = CountDownLatch(1)
+                game = over
+                NativeApp.vmSetPaused(false)
+                over.await()
+                game = null
+                true
+            }
+            "hasActiveVM" -> game != null
+            "pause" -> { NativeApp.vmSetPaused(true); null }
+            "resume" -> { NativeApp.vmSetPaused(false); null }
+            "shutdown" -> { game?.countDown(); null }
+            "isHardwareRenderer" -> true
+            else -> null
+        }
+        return answer ?: when (returnType) {
+            "Z" -> false; "I" -> 0; "J" -> 0L; "F" -> 0f; "D" -> 0.0; "B" -> 0.toByte(); "S" -> 0.toShort(); "C" -> ' '
+            else -> null
+        }
+    }
+}
