@@ -355,8 +355,9 @@ internal object Ps2Media {
         true
     }.getOrDefault(false)
 
-    /** The name a picked file gets: the [given] one, else the last part of its [path]. */
-    internal fun fileName(given: String?, path: String?): String? = given ?: path?.substringAfterLast('/')
+    /** The name a picked file gets: the last part of the [given] one, else of its [path]. The app it comes from gives
+     *  the name, and one with folders in it would put the copy outside ours. */
+    internal fun fileName(given: String?, path: String?): String? = (given ?: path)?.substringAfterLast('/')
 
     /** The copy being made: hidden from the lists, and written over by the next import if the app ends before it is whole. */
     private const val PART = ".import"
