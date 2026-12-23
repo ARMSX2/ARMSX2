@@ -227,6 +227,11 @@ void AutoCoversController::showFinished(const Catalog::CoverJobSummary& summary)
 				bar->showMessage(tr("Could not reach the cover server."), 8000);
 			break;
 
+		case Catalog::CoverJobEnd::DiskError:
+			if (requested)
+				bar->showMessage(tr("Could not save to the covers folder."), 8000);
+			break;
+
 		case Catalog::CoverJobEnd::Cancelled:
 			break;
 	}

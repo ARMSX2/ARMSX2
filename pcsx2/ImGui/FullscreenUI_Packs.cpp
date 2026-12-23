@@ -376,6 +376,13 @@ namespace
 						DismissCoverNotice();
 					break;
 
+				case Catalog::CoverJobEnd::DiskError:
+					if (requested)
+						ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("Could not save to the covers folder."), 8.0f);
+					else
+						DismissCoverNotice();
+					break;
+
 				case Catalog::CoverJobEnd::Cancelled:
 					DismissCoverNotice();
 					break;
@@ -701,6 +708,7 @@ TRANSLATE_NOOP("FullscreenUI", "Covers Paused");
 TRANSLATE_NOOP("FullscreenUI", "The cover server asked us to slow down. Downloads resume later.");
 TRANSLATE_NOOP("FullscreenUI", "The cover server is limiting requests. Try again later.");
 TRANSLATE_NOOP("FullscreenUI", "Could not reach the cover server.");
+TRANSLATE_NOOP("FullscreenUI", "Could not save to the covers folder.");
 TRANSLATE_NOOP("FullscreenUI", "Downloading Covers");
 TRANSLATE_NOOP("FullscreenUI", "A cover download is already running.");
 TRANSLATE_NOOP("FullscreenUI", "There are no games to download covers for.");

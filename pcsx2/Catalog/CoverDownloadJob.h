@@ -158,6 +158,7 @@ namespace Catalog
 		RateLimited, ///< A 403 or 429 arrived; a back-off was recorded.
 		BackedOff, ///< A back-off from an earlier run is still running; nothing was requested.
 		NetworkDown, ///< Too many transport errors or server errors in a row.
+		DiskError, ///< Covers arrived and could not be saved: too many in a row, or all that were to come.
 	};
 
 	struct CoverJobSummary
