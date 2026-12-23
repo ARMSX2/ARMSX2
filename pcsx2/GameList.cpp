@@ -1730,7 +1730,7 @@ void GameList::SaveCustomRegionForPath(const std::string& path, int custom_regio
 		UpdateCustomTitleAndRegion(path, std::move(names));
 }
 
-std::string GameList::GetCustomTitleForPath(const std::string& path)
+std::string GameList::GetCustomTitleForPath(const std::string& path, bool* is_custom)
 {
 	std::string ret;
 
@@ -1740,6 +1740,8 @@ std::string GameList::GetCustomTitleForPath(const std::string& path)
 	{
 		ret = entry->title;
 	}
+	if (is_custom)
+		*is_custom = entry && entry->title_is_custom;
 
 	return ret;
 }

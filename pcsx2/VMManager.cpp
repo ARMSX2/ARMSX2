@@ -2045,12 +2045,14 @@ void VMManager::UpdateDiscDetails(bool booting)
 
 		s_title_en_search.clear();
 		s_title_en_replace.clear();
-		std::string custom_title = GameList::GetCustomTitleForPath(CDVDsys_GetFile(CDVDsys_GetSourceType()));
+		bool title_is_custom = false;
+		std::string custom_title = GameList::GetCustomTitleForPath(CDVDsys_GetFile(CDVDsys_GetSourceType()), &title_is_custom);
 		if (serial_is_valid)
 		{
 			if (const GameDatabaseSchema::GameEntry* game = GameDatabase::findGame(s_disc_serial))
 			{
-				if (!game->name_en.empty())
+				// A title the player gave is shown as it is, as in the list.
+				if (!game->name_en.empty() && !title_is_custom)
 				{
 					s_title_en_search = game->name;
 					s_title_en_replace = game->name_en;

@@ -14,6 +14,7 @@
 #include "harness/RecompilerTestEnvironment.h"
 #include "harness/VuEncode.h"
 
+#include "DiscImageTestSupport.h"
 #include "HardDiskTestSupport.h"
 #include "StubHostTasks.h"
 
@@ -27,6 +28,7 @@
 #include "DebugTools/PineSession.h"
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
+#include "GameDatabase.h"
 #include "GameList.h"
 #include "GSPace.h"
 #include "Gif_Unit.h"
@@ -405,6 +407,46 @@ TEST_F(VMReset, AProgramFileHasTheSerialInTheListThatItRunsWith)
 			CHECK_IN_CHILD(crc != 0 && crc == VMManager::GetDiscCRC());
 			CHECK_IN_CHILD(serial == VMManager::GetDiscSerial());
 			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The snapshots folder and the window go by the title of the running game.
+TEST_F(VMSettings, AGameRunsUnderTheTitleItHasInTheList)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithSettings();
+			EmuFolders::Settings = EmuFolders::DataRoot;
+			const GameDatabaseSchema::GameEntry* const game = GameDatabase::findGame("SLPS-20001");
+			CHECK_IN_CHILD(game && !game->name_en.empty() && game->name != game->name_en);
+
+			const std::string games = EmuFolders::DataRoot + "/games";
+			const std::string disc = games + "/Game.iso";
+			const std::vector<u8> image = DiscImageTest::MakeImage("SLPS_200.01", 0x100000);
+			CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(games.c_str(), false));
+			CHECK_IN_CHILD(FileSystem::WriteBinaryFile(disc.c_str(), image.data(), image.size()));
+			Settings().SetStringList("GameList", "Paths", {games});
+			GameList::Refresh(true);
+
+			const auto runs_as = [&disc](const std::string& title, const std::string& title_en) {
+				const auto lock = GameList::GetLock();
+				const GameList::Entry* const entry = GameList::GetEntryForPath(disc.c_str());
+				CHECK_IN_CHILD(entry && entry->GetTitle(false) == title && entry->GetTitle(true) == title_en);
+				CHECK_IN_CHILD(VMManager::ChangeDisc(CDVD_SourceType::NoDisc, {}));
+				CHECK_IN_CHILD(VMManager::ChangeDisc(CDVD_SourceType::Iso, disc));
+				return VMManager::GetTitle(false) == title && VMManager::GetTitle(true) == title_en;
+			};
+			CHECK_IN_CHILD(runs_as(game->name, game->name_en));
+			// The player has given it a title, which may be the original one, or hold it.
+			for (const std::string& title : {std::string("My Title"), game->name, game->name + " (My Copy)"})
+			{
+				GameList::SaveCustomTitleForPath(disc, title);
+				CHECK_IN_CHILD(runs_as(title, title));
+			}
+			GameList::SaveCustomTitleForPath(disc, "");
+			CHECK_IN_CHILD(runs_as(game->name, game->name_en));
+			PassAndDeleteData();
 		},
 		::testing::ExitedWithCode(0), "");
 }
