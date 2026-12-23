@@ -39,8 +39,16 @@ data class MemoryCardUiState(
     val imported: ImportedCard? = null,
 )
 
-/** Whether [file], from the memory cards folder, is listed as a card. */
-internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.equals("ps2", true)
+/**
+ * Whether [file], from the memory cards folder, is listed as a card. Besides .ps2 only what the core reads
+ * right, since a game may format a card it cannot read: a .mc2 or .bin holds its pages without their spare
+ * bytes, so whole megabytes, and the core knows it by exactly that ending; a .mcr or .mcd is a PS1 card.
+ */
+internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.equals("ps2", true) || when (file.extension) {
+    "mc2", "bin" -> file.length() > 0 && file.length() % (1L shl 20) == 0L
+    "mcr", "mcd" -> file.length() == 128L * 1024L
+    else -> false
+}
 
 /** The serial that slot 1 of [game] goes by ([com.armsx2.config.Settings.hasOwnCard]): while it runs the one it
  *  started with, which is none when another app started it, else the one its next start has. */

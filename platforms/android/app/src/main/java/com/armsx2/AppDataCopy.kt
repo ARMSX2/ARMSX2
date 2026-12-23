@@ -113,7 +113,7 @@ internal object AppDataCopy {
     }
 
     /** A checked copy of the file or folder card, in [to] and where the card list will not show it
-     *  if the app dies first: the list takes every folder in memcards, but only .ps2 files. */
+     *  if the app dies first: the list takes every folder in memcards, but no .part file. */
     private fun copyToTemp(to: File, item: Pending, checkActive: () -> Unit): File {
         checkActive()
         val parent = item.target.parentFile!!
