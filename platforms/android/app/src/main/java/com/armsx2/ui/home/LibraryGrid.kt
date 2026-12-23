@@ -3,6 +3,7 @@
 
 package com.armsx2.ui.home
 
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import com.armsx2.GameInfo
 
 /** Something the library draws above its games, across the whole width. */
@@ -60,3 +61,6 @@ internal class LibraryGrid(
     fun gamesPerRow(gridColumns: Int): Int =
         if (layout == LibraryLayout.Shelf) perShelf else gridColumns.coerceAtLeast(1)
 }
+
+/** Whether the item at [index] is one of those the grid last laid out. */
+internal fun LazyGridLayoutInfo.shows(index: Int): Boolean = visibleItemsInfo.any { it.index == index }

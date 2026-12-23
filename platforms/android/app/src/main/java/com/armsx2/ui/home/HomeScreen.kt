@@ -461,12 +461,7 @@ fun HomeScreen(
                 val sel = state.selectedIndex
                 if (sel < 0 || state.visibleGames.isEmpty()) return@LaunchedEffect
                 val target = library.itemOfGame(sel)
-                val vis = gridState.layoutInfo.visibleItemsInfo
-                val first = vis.firstOrNull()?.index
-                val last = vis.lastOrNull()?.index
-                if (first == null || last == null || target < first || target > last) {
-                    gridState.animateScrollToItem(target)
-                }
+                if (!gridState.layoutInfo.shows(target)) gridState.animateScrollToItem(target)
             }
             // Entering a chrome zone (Toolbar / Search / Recents) scrolls the grid to the
             // very top so those rows are on-screen when focused.
