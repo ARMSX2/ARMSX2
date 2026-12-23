@@ -575,6 +575,23 @@ TEST_F(CdvdLockElf, ADiscChosenDuringAGameIsReadByTheNextScan)
 	EXPECT_EQ(Listed(m_elf).serial, "SLUS-99902");
 }
 
+// A start with -batch does not scan: its list is what the cache holds.
+TEST_F(CdvdLockElf, AGameThatWaitsForTheNextScanIsListedFromTheCacheUntilThen)
+{
+	StartPlaying();
+	SetDisc(m_other);
+	EXPECT_FALSE(OnAnotherThread([this] { return GameList::RescanPath(m_elf); }));
+	StopPlaying();
+
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_elf).serial, "SLUS-99901");
+
+	// The edit writes the listed games to the cache. The game still waits for its scan.
+	GameList::SaveCustomTitleForPath(m_played, "My Title");
+	GameList::Refresh(false);
+	EXPECT_EQ(Listed(m_elf).serial, "SLUS-99902");
+}
+
 TEST_F(CdvdLockElf, ADiscChosenDuringAScanIsReadByThatScan)
 {
 	EditDuringScan progress([this] {

@@ -49,6 +49,9 @@ namespace GameList
 		PLAYED_TIME_LINE_LENGTH = PLAYED_TIME_SERIAL_LENGTH + 1 + PLAYED_TIME_LAST_TIME_LENGTH + 1 + PLAYED_TIME_TOTAL_TIME_LENGTH,
 	};
 
+	// A scan takes a file from the cache only while its modification time is the one it was scanned with. No file has this one.
+	static constexpr std::time_t MARKED_FOR_NEXT_SCAN = -1;
+
 	struct PlayedTimeEntry
 	{
 		std::time_t last_played_time;
@@ -75,7 +78,7 @@ namespace GameList
 	static bool GetGameListEntryFromCache(const std::string& path, GameList::Entry* entry);
 	static void ScanDirectory(const char* path, bool recursive, bool only_cache, const std::vector<std::string>& excluded_paths,
 		const PlayedTimeMap& played_time_map, ProgressCallback* progress);
-	static bool AddFileFromCache(const std::string& path, std::time_t timestamp, const PlayedTimeMap& played_time_map);
+	static bool AddFileFromCache(const std::string& path, std::time_t timestamp, bool only_cache, const PlayedTimeMap& played_time_map);
 	static bool ScanFile(std::string path, std::time_t timestamp, std::unique_lock<std::recursive_mutex>& lock,
 		const PlayedTimeMap& played_time_map);
 
@@ -820,7 +823,8 @@ void GameList::ScanDirectory(const char* path, bool recursive, bool only_cache, 
 		}
 
 		std::unique_lock lock(s_mutex);
-		if (GetEntryForPath(ffd.FileName.c_str()) || AddFileFromCache(ffd.FileName, ffd.ModificationTime, played_time_map) || only_cache)
+		if (GetEntryForPath(ffd.FileName.c_str()) || AddFileFromCache(ffd.FileName, ffd.ModificationTime, only_cache, played_time_map) ||
+			only_cache)
 		{
 			continue;
 		}
@@ -835,10 +839,15 @@ void GameList::ScanDirectory(const char* path, bool recursive, bool only_cache, 
 	progress->PopState();
 }
 
-bool GameList::AddFileFromCache(const std::string& path, std::time_t timestamp, const PlayedTimeMap& played_time_map)
+bool GameList::AddFileFromCache(const std::string& path, std::time_t timestamp, bool only_cache, const PlayedTimeMap& played_time_map)
 {
 	Entry entry;
-	if (!GetGameListEntryFromCache(path, &entry) || entry.last_modified_time != timestamp)
+	if (!GetGameListEntryFromCache(path, &entry))
+		return false;
+
+	// A marked entry is out of date, but without a scan it is all there is. It stays marked.
+	const bool marked = (entry.last_modified_time == MARKED_FOR_NEXT_SCAN);
+	if (entry.last_modified_time != timestamp && !(only_cache && marked))
 		return false;
 
 	// Skip over invalid entries.
@@ -1036,8 +1045,7 @@ void GameList::MarkForNextScan(const std::string& path)
 	if (!entry)
 		return;
 
-	// A scan takes a file from the cache only while its modification time is the one it was scanned with. No file has this one.
-	entry->last_modified_time = -1;
+	entry->last_modified_time = MARKED_FOR_NEXT_SCAN;
 	RewriteCacheFile();
 }
 
