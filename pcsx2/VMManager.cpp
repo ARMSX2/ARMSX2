@@ -3727,6 +3727,17 @@ void VMManager::SaveStateToSlot(s32 slot, bool zip_on_thread, std::function<void
 		filename.c_str(), slot, zip_on_thread, EmuConfig.BackupSavestate, std::move(callback));
 }
 
+bool VMManager::SaveStateToBuffer(std::vector<u8>* state, Error* error)
+{
+	std::unique_ptr<ArchiveEntryList> elist = SaveState_DownloadState(error);
+	return elist && SaveState_ZipToBuffer(std::move(elist), SaveState_SaveScreenshot(), state, error);
+}
+
+bool VMManager::LoadStateFromBuffer(std::span<const u8> state, Error* error)
+{
+	return SaveState_UnzipFromBuffer(state.data(), state.size(), error);
+}
+
 LimiterModeType VMManager::GetLimiterMode()
 {
 	return s_limiter_mode;

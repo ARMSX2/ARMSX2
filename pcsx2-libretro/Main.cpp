@@ -31,6 +31,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -2680,15 +2681,9 @@ RETRO_API bool retro_serialize(void* data, size_t size)
 		if (!VMManager::HasValidVM())
 			return;
 		Error error;
-		std::unique_ptr<ArchiveEntryList> elist = SaveState_DownloadState(&error);
-		if (!elist)
-		{
-			Console.ErrorFmt("retro_serialize: DownloadState failed: {}", error.GetDescription());
-			return;
-		}
-		ok = SaveState_ZipToBuffer(std::move(elist), SaveState_SaveScreenshot(), &buffer, &error);
+		ok = VMManager::SaveStateToBuffer(&buffer, &error);
 		if (!ok)
-			Console.ErrorFmt("retro_serialize: ZipToBuffer failed: {}", error.GetDescription());
+			Console.ErrorFmt("retro_serialize failed: {}", error.GetDescription());
 	}, true);
 
 	SetFramePacing(true);
@@ -2722,12 +2717,12 @@ RETRO_API bool retro_unserialize(const void* data, size_t size)
 	SetFramePacing(false);
 
 	bool ok = false;
-	const u8* zip_data = static_cast<const u8*>(data) + sizeof(u64);
-	Host::RunOnCPUThread([zip_data, zip_size, &ok]() {
+	const std::span<const u8> state(static_cast<const u8*>(data) + sizeof(u64), static_cast<size_t>(zip_size));
+	Host::RunOnCPUThread([state, &ok]() {
 		if (!VMManager::HasValidVM())
 			return;
 		Error error;
-		ok = SaveState_UnzipFromBuffer(zip_data, static_cast<size_t>(zip_size), &error);
+		ok = VMManager::LoadStateFromBuffer(state, &error);
 		if (!ok)
 			Console.ErrorFmt("retro_unserialize failed: {}", error.GetDescription());
 	}, true);
