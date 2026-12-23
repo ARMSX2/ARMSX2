@@ -515,3 +515,24 @@ TEST_F(BigPictureSettings, TheFileSelectorListsAGameWhateverTheCaseOfItsName)
 		ImGuiFullscreen::CloseFileSelector();
 	}
 }
+
+// ------------------------------------------------------------------ the save states of a game
+
+TEST_F(BigPictureSettings, TheLoadListSaysWhichStatesAreBackups)
+{
+	const std::string old_savestates = std::exchange(EmuFolders::Savestates, m_dir);
+	for (const bool backup : {false, true})
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(VMManager::GetSaveStateFileName("SLUS-99901", 0x1234abcd, 3, backup).c_str(), "x", 1));
+
+	s_save_state_selector_loading = true;
+	EXPECT_EQ(PopulateSaveStateListEntries("Game", "SLUS-99901", 0x1234abcd), 2u);
+	for (const SaveStateListEntry& entry : s_save_state_selector_slots)
+	{
+		EXPECT_EQ(entry.slot, 3);
+		EXPECT_EQ(entry.backup, entry.path.ends_with(".backup")) << entry.path;
+	}
+
+	s_save_state_selector_loading = false;
+	ClearSaveStateEntryList();
+	EmuFolders::Savestates = old_savestates;
+}

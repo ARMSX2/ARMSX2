@@ -1949,6 +1949,7 @@ void FullscreenUI::InitializePlaceholderSaveStateListEntry(SaveStateListEntry* l
 	li->path = {};
 	li->timestamp = 0;
 	li->slot = slot;
+	li->backup = false;
 	li->preview_texture = {};
 }
 
@@ -1966,6 +1967,7 @@ bool FullscreenUI::InitializeSaveStateListEntry(
 	li->title = fmt::format("{}##game_slot_{}", TinyString::from_format(FSUI_FSTR("{0} Slot {1}"), backup ? "Backup Save" : "Save", slot), slot);
 	li->summary = fmt::format(FSUI_FSTR("Saved {}"), TimeToPrintableString(sd.ModificationTime));
 	li->slot = slot;
+	li->backup = backup;
 	li->timestamp = sd.ModificationTime;
 	li->path = std::move(filename);
 	LoadSaveStateListEntryThumbnail(li);
