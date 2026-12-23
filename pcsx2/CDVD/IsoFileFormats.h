@@ -96,6 +96,9 @@ protected:
 	void FindParts();
 };
 
+/// The sector where the second layer of a dual-layer disc starts, or -1 when none is found.
+s32 SearchLayer1Start(InputIsoFile& image);
+
 class OutputIsoFile final
 {
 	DeclareNoncopyableObject(OutputIsoFile);

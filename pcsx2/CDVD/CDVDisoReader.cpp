@@ -107,11 +107,48 @@ static s32 ISOgetTD(u8 Track, cdvdTD* Buffer)
 	return 0;
 }
 
-static bool testForPrimaryVolumeDescriptor(const std::array<u8, CD_FRAMESIZE_RAW>& buffer)
+static bool testForPrimaryVolumeDescriptor(const InputIsoFile& image, const std::array<u8, CD_FRAMESIZE_RAW>& buffer)
 {
 	const std::array<u8, 6> identifier = {1, 'C', 'D', '0', '0', '1'};
 
-	return std::equal(identifier.begin(), identifier.end(), buffer.begin() + iso.GetBlockOffset());
+	return std::equal(identifier.begin(), identifier.end(), buffer.begin() + image.GetBlockOffset());
+}
+
+s32 SearchLayer1Start(InputIsoFile& image)
+{
+	std::array<u8, CD_FRAMESIZE_RAW> buffer;
+
+	// The ISO9660 primary volume descriptor for layer 0 is located at sector 16
+	image.ReadSync(buffer.data(), 16);
+	if (!testForPrimaryVolumeDescriptor(image, buffer))
+	{
+		Console.Error("isoFile: Invalid layer0 Primary Volume Descriptor");
+		return -1;
+	}
+
+	// The volume space size (sector count) is located at bytes 80-87 - 80-83
+	// is the little endian size, 84-87 is the big endian size.
+	const int offset = image.GetBlockOffset();
+	uint blockresult = buffer[offset + 80] + (buffer[offset + 81] << 8) + (buffer[offset + 82] << 16) + (buffer[offset + 83] << 24);
+
+	// If the ISO sector count is larger than the volume size, then we should
+	// have a dual layer DVD. Layer 1 is on a different volume.
+	if (blockresult < image.GetBlockCount())
+	{
+		// The layer 1 start LSN contains the primary volume descriptor for layer 1.
+		// The check might be a bit unnecessary though.
+		if (image.ReadSync(buffer.data(), blockresult) == -1)
+			return -1;
+
+		if (!testForPrimaryVolumeDescriptor(image, buffer))
+		{
+			Console.Error("isoFile: Invalid layer1 Primary Volume Descriptor");
+			return -1;
+		}
+		Console.WriteLn(Color_Blue, "isoFile: second layer found at sector 0x%08x", blockresult);
+		return blockresult;
+	}
+	return -1;
 }
 
 static void FindLayer1Start()
@@ -120,39 +157,7 @@ static void FindLayer1Start()
 		return;
 
 	layer1searched = true;
-
-	std::array<u8, CD_FRAMESIZE_RAW> buffer;
-
-	// The ISO9660 primary volume descriptor for layer 0 is located at sector 16
-	iso.ReadSync(buffer.data(), 16);
-	if (!testForPrimaryVolumeDescriptor(buffer))
-	{
-		Console.Error("isoFile: Invalid layer0 Primary Volume Descriptor");
-		return;
-	}
-
-	// The volume space size (sector count) is located at bytes 80-87 - 80-83
-	// is the little endian size, 84-87 is the big endian size.
-	const int offset = iso.GetBlockOffset();
-	uint blockresult = buffer[offset + 80] + (buffer[offset + 81] << 8) + (buffer[offset + 82] << 16) + (buffer[offset + 83] << 24);
-
-	// If the ISO sector count is larger than the volume size, then we should
-	// have a dual layer DVD. Layer 1 is on a different volume.
-	if (blockresult < iso.GetBlockCount())
-	{
-		// The layer 1 start LSN contains the primary volume descriptor for layer 1.
-		// The check might be a bit unnecessary though.
-		if (iso.ReadSync(buffer.data(), blockresult) == -1)
-			return;
-
-		if (!testForPrimaryVolumeDescriptor(buffer))
-		{
-			Console.Error("isoFile: Invalid layer1 Primary Volume Descriptor");
-			return;
-		}
-		layer1start = blockresult;
-		Console.WriteLn(Color_Blue, "isoFile: second layer found at sector 0x%08x", layer1start);
-	}
+	layer1start = SearchLayer1Start(iso);
 }
 
 // Should return 0 if no error occurred, or -1 if layer detection FAILED.
