@@ -29,16 +29,16 @@ internal class ColossusGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        land(v)
+        // In a high page the map is larger, and the colossi that he has beaten are in one row below it.
+        val k = pick(1f, 1.2f)
+        val x = pick(CX, 396f)
+        val y = pick(CY, 318f)
+        enlarged(k, CX, CY, x, y) { land(v) }
+        val radius = RADIUS * k
+        onTap(x - radius, y - radius, 2 * radius, 2 * radius, holds = false) { reach = if (reach == NEAR) FAR else NEAR }
         colossus(v)
         body(v)
         beaten(v)
-    }
-
-    override fun tap(v: GamePanelFrame, x: Float, y: Float, held: Boolean): Boolean {
-        if (held || hypot(x - CX, y - CY) > RADIUS) return false
-        reach = if (reach == NEAR) FAR else NEAR
-        return true
     }
 
     // ---- The land ----
@@ -82,7 +82,7 @@ internal class ColossusGauges : GameGauges() {
         }
         label("AGRO", 42f, 755f, 27f, FADED, bold = true)
         label(agro, 134f, 755f, 34f, PAPER, bold = true)
-        label("${reach / 10} m   /   " + I18n.get("secondScreen.gauges.tapZoom"), 640f, 755f, 25f, FADED, Pen.RIGHT, bold = true, width = 330f)
+        label("${reach / 10} m   /   " + I18n.get("secondScreen.gauges.tapZoom"), 640f, 755f, pick(25f, 27f), FADED, Pen.RIGHT, bold = true, width = 330f)
     }
 
     private fun Pen.arrow() {
@@ -111,11 +111,21 @@ internal class ColossusGauges : GameGauges() {
         val number = v[Field.Foe]
         if (number !in 1..COLOSSI) return
         val most = v[Field.FoeCapacity]
+        val left = v[Field.FoeHealth]
+        val color = if (most > 0) PAPER else FADED
+        if (high) {
+            box(COLUMN, -98f, 128f, 128f, LAND, 16f)
+            face(number - 1, COLUMN + 64f, -34f, 118f)
+            label("COLOSSUS $number", COLUMN + 148f, -44f, 46f, color, bold = true, width = 296f)
+            if (most <= 0) return
+            label("${percent(left, most)} %", COLUMN + 148f, 22f, 56f, WOUND, bold = true)
+            gauge(COLUMN, 48f, HIGH_RIGHT - COLUMN, 44f, left, most, WOUND)
+            return
+        }
         box(700f, 40f, 104f, 104f, LAND, 14f)
         face(number - 1, 752f, 92f, 96f)
-        label("COLOSSUS $number", 822f, 82f, 40f, if (most > 0) PAPER else FADED, bold = true)
+        label("COLOSSUS $number", 822f, 82f, 40f, color, bold = true)
         if (most <= 0) return
-        val left = v[Field.FoeHealth]
         label("${percent(left, most)} %", RIGHT, 82f, 40f, WOUND, Pen.RIGHT, bold = true)
         gauge(822f, 102f, RIGHT - 822f, 34f, left, most, WOUND)
     }
@@ -133,47 +143,69 @@ internal class ColossusGauges : GameGauges() {
     // ---- The player ----
 
     private fun Pen.body(v: GamePanelFrame) {
-        label("HEALTH", 700f, 232f, 30f, FADED, bold = true)
-        label("${v[Field.Health]} / ${v[Field.Capacity]}", RIGHT, 232f, 36f, PAPER, Pen.RIGHT, bold = true)
-        gauge(700f, 248f, RIGHT - 700, 52f, v[Field.Health], v[Field.Capacity], BLOOD)
+        val x = pick(700f, COLUMN)
+        val right = pick(RIGHT, HIGH_RIGHT)
+        // The place of a colossus above it is empty for a long time.
+        val y = pick(248f, if (v[Field.Foe] in 1..COLOSSI) 212f else 120f)
+        label("HEALTH", x, y - 16, pick(30f, 38f), FADED, bold = true)
+        label("${v[Field.Health]} / ${v[Field.Capacity]}", right, y - 16, pick(36f, 48f), PAPER, Pen.RIGHT, bold = true)
+        gauge(x, y, right - x, pick(52f, 64f), v[Field.Health], v[Field.Capacity], BLOOD)
 
         // The grip is a disc that shrinks, as in the game.
         val most = max(1, v[Field.StaminaCap])
         val grip = v[Field.Stamina].coerceIn(0, most)
-        disc(GRIP_X, GRIP_Y, 94f, PAPER)
-        disc(GRIP_X, GRIP_Y, 89f, NIGHT)
-        if (grip > 0) disc(GRIP_X, GRIP_Y, 84f * grip / most, FLESH)
-        label("GRIP", GRIP_X, 547f, 30f, FADED, Pen.CENTER, bold = true)
-        label("$grip / ${v[Field.StaminaCap]}", GRIP_X, 583f, 30f, PAPER, Pen.CENTER, bold = true)
-
-        box(976f, GRIP_Y - 94, 188f, 188f, PAPER, 22f)
-        box(980f, GRIP_Y - 90, 180f, 180f, NIGHT, 18f)
         val weapon = v[Field.Selected]
-        // The picture has a wide margin.
-        picture("weapon$weapon", 930f, GRIP_Y - 140, 280f, 280f)
-        label(WEAPONS.getOrElse(weapon - 1) { "" }, 1070f, 547f, 30f, FADED, Pen.CENTER, bold = true, width = 320f)
+        val gripX = pick(806f, COLUMN + 104)
+        val middle = y + pick(172f, 212f)
+        val k = pick(1f, 1.1f)
+        enlarged(k, gripX, middle) {
+            disc(gripX, middle, 94f, PAPER)
+            disc(gripX, middle, 89f, NIGHT)
+            if (grip > 0) disc(gripX, middle, 84f * grip / most, FLESH)
+        }
+        val weaponX = pick(1070f, HIGH_RIGHT - 104)
+        enlarged(k, weaponX, middle) {
+            box(weaponX - 94, middle - 94, 188f, 188f, PAPER, 22f)
+            box(weaponX - 90, middle - 90, 180f, 180f, NIGHT, 18f)
+            // The picture has a wide margin.
+            picture("weapon$weapon", weaponX - 140, middle - 140, 280f, 280f)
+        }
+        val names = middle + pick(127f, 146f)
+        val size = pick(30f, 34f)
+        label("GRIP", gripX, names, size, FADED, Pen.CENTER, bold = true)
+        label("$grip / ${v[Field.StaminaCap]}", gripX, names + pick(36f, 44f), pick(30f, 40f), PAPER, Pen.CENTER, bold = true)
+        val name = WEAPONS.getOrElse(weapon - 1) { "" }
+        // In a high page there is less room beside the grip, and more below.
+        val cut = if (high && name.length > 10) name.lastIndexOf(' ', 9) else -1
+        if (cut > 0) label(name.take(cut), weaponX, names, size, FADED, Pen.CENTER, bold = true, width = 212f)
+        label(name.drop(cut + 1), weaponX, names + if (cut > 0) 40f else 0f, size, FADED, Pen.CENTER, bold = true, width = pick(320f, 212f))
     }
 
     private fun Pen.beaten(v: GamePanelFrame) {
+        val columns = if (high) COLOSSI else 8
         for (i in 0 until COLOSSI) {
-            val x = 730f + i % 8 * 68
-            val y = 650f + i / 8 * 74
+            val x = pick(730f, 62f) + i % columns * 68
+            val y = pick(650f, 852f) + i / columns * 74
             if (v[Field.Beaten] shr i and 1 == 1) {
                 box(x - 30, y - 32, 60f, 64f, LAND, 10f)
                 face(i, x, y, 56f)
             } else disc(x, y, 7f, NIGHT)
         }
-        label("${Integer.bitCount(v[Field.Beaten])} / $COLOSSI", RIGHT, 783f, 27f, FADED, Pen.RIGHT, bold = true)
+        label("${Integer.bitCount(v[Field.Beaten])} / $COLOSSI", pick(RIGHT, HIGH_RIGHT), pick(783f, 866f), pick(27f, 40f), FADED, Pen.RIGHT, bold = true)
     }
 
     private companion object {
         const val COLOSSI = 16
+
+        /** The middle of the map and its radius, before it is enlarged. */
         const val CX = 341f
         const val CY = 397f
         const val RADIUS = 300f
         const val RIGHT = 1238f
-        const val GRIP_X = 806f
-        const val GRIP_Y = 420f
+
+        /** Where what is beside the map begins and ends in a high page. */
+        const val COLUMN = 800f
+        const val HIGH_RIGHT = 1246f
         const val NEAR = 5000
         const val FAR = 10000
 

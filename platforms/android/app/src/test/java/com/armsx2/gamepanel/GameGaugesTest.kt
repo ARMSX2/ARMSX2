@@ -165,9 +165,9 @@ class GameGaugesTest {
     @Test fun aTapOnTheLandZoomsShadowOfTheColossus() {
         val gauges = PanelGame.Colossus.gauges!!()
         val frame = GamePanelFrame()
-        assertTrue("on the map", gauges.tap(frame, 341f, 400f, false))
-        assertFalse("a hold", gauges.tap(frame, 341f, 400f, true))
-        assertFalse("beside it", gauges.tap(frame, 900f, 400f, false))
+        assertTrue("on the map", gauges.tapped(frame, 341f, 400f))
+        assertFalse("a hold", gauges.tapped(frame, 341f, 400f, true))
+        assertFalse("beside it", gauges.tapped(frame, 900f, 400f))
     }
 
     private companion object {
