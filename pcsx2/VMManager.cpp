@@ -5220,7 +5220,11 @@ void VMManager::ReloadPatches(bool reload_files, bool reload_enabled_list, bool 
 
 	// Might change widescreen mode.
 	if (Patch::ReloadPatchAffectingOptions())
+	{
 		ApplyCoreSettings();
+		// The patch's deinterlace mode was in EmuConfig before that, so it saw no change to send to the GS thread.
+		MTGS::ApplySettings();
+	}
 }
 
 bool VMManager::IsEmulationOnlyMode()

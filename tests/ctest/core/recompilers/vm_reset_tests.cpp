@@ -5,7 +5,7 @@
 // code on the CPU thread's stack, so the reset has to wait until that code has returned, and it has to be done by the
 // time VMManager::Execute() returns.
 //
-// And what a change of settings does to a game that plays a video.
+// And what a change of settings or patches does to a game: the shape of a video and the patch's deinterlacing.
 //
 // The "guest" is a function that VMManager::Execute() runs as the EE. The reset is the real one, of the whole machine,
 // with the null renderer. Each test runs in a child process, because the reset clears what the other tests set up.
@@ -19,6 +19,7 @@
 #include "Config.h"
 #include "Counters.h"
 #include "DEV9/DEV9.h"
+#include "GS/GS.h"
 #include "Host.h"
 #include "IPU/IPU.h"
 #include "Input/InputManager.h"
@@ -655,5 +656,32 @@ TEST_F(VMSettings, AVideoEndsWithTheMachine)
 			},
 			::testing::ExitedWithCode(0), "");
 	}
+}
+
+// The deinterlacing a patch asks for is what the picture is made with, on the GS thread, as soon as the patch is on.
+TEST_F(VMSettings, APatchSwitchedOnOrOffChangesTheDeinterlacing)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithSettings();
+			const std::string patch = "[Weave]\ngsinterlacemode=2\npatch=0,EE,00100000,word,00000000\n";
+			CHECK_IN_CHILD(FileSystem::WriteStringToFile((EmuFolders::Patches + "/00000000.pnach").c_str(), patch));
+			MTGS::WaitGS(false);
+			CHECK_IN_CHILD(GSConfig.InterlaceMode == GSInterlaceMode::Automatic);
+
+			Settings().SetStringList("Patches", "Enable", {"Weave"});
+			VMManager::ReloadPatches(true, true, false, false);
+			MTGS::WaitGS(false);
+			CHECK_IN_CHILD(EmuConfig.GS.InterlaceMode == GSInterlaceMode::WeaveTFF);
+			CHECK_IN_CHILD(GSConfig.InterlaceMode == GSInterlaceMode::WeaveTFF);
+
+			Settings().SetStringList("Patches", "Enable", {});
+			VMManager::ReloadPatches(false, true, false, false);
+			MTGS::WaitGS(false);
+			CHECK_IN_CHILD(EmuConfig.GS.InterlaceMode == GSInterlaceMode::Automatic);
+			CHECK_IN_CHILD(GSConfig.InterlaceMode == GSInterlaceMode::Automatic);
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
 }
 #endif
