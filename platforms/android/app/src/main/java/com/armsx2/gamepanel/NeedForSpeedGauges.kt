@@ -129,7 +129,12 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
             }
         }
         heat(v, HEAT_X)
-        label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 20f, upper + mapHeight - 20f, pick(24f, 30f), DIM, bold = true, width = pick(300f, 400f))
+        // On a plate, as the streets below it can be as bright as the letters.
+        val hint = I18n.get("secondScreen.gauges.tapZoom")
+        fun hint() = label(hint, LEFT + 28f, upper + mapHeight - 28f, pick(24f, 30f), DIM, bold = true, width = pick(300f, 400f))
+        hint() // to know its width
+        box(LEFT + 16f, upper + mapHeight - pick(60f, 66f), paint.measureText(hint) + 24f, pick(44f, 50f), 0xd00d1210.toInt(), 14f)
+        hint()
     }
 
     /** A mark as the game draws it: a disc for a shop, a ring for a race, a cross for one that is won. */
