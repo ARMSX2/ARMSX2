@@ -192,8 +192,8 @@ class SaveManagerViewModel(application: Application) : AndroidViewModel(applicat
         val free = (0 until SLOT_COUNT).firstOrNull { it !in taken } ?: return SS_IMPORT_SLOTS_FULL
         val anchor = (group.set.slots + group.set.autosaves).firstOrNull() ?: return SS_IMPORT_FAILED
         // "<serial> (<CRC>)" is everything before the first ")." of an existing save's name.
-        val stem = anchor.file.name.substringBefore(").")
-        val dest = File(anchor.file.parentFile, "$stem).%02d.p2s".format(free))
+        val stem = anchor.file.name.substringBefore(").") + ")"
+        val dest = File(anchor.file.parentFile, SaveFileName.ofSlot(stem, free))
         return runCatching {
             val copied = getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
                 dest.outputStream().use { output -> input.copyTo(output) }
