@@ -948,6 +948,7 @@
  "exitsave.waiting": "게임이 아직 메모리 카드에 쓰고 있습니다. 상태가 저장되면 닫힙니다.",
  "exitsave.failed.title": "상태가 저장되지 않았습니다. 그대로 닫을까요?",
  "exitsave.failed.card": "게임이 메모리 카드에 계속 쓰고 있었습니다.",
+ "autosave.failed": "자동 저장에 실패했습니다.",
  "hotkeys.header": "컨트롤러 단축키",
  "hotkeys.help": "물리 버튼(백 패들도 가능)을 게임 내 동작에 지정하세요. 동작을 탭한 다음 버튼을 누르세요.",
  "hotkeys.notSet": "미설정",

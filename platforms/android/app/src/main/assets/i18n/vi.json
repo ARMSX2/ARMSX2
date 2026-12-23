@@ -948,6 +948,7 @@
   "exitsave.waiting": "Game vẫn đang ghi vào memory card. Game sẽ đóng ngay khi trạng thái được lưu.",
   "exitsave.failed.title": "Trạng thái chưa được lưu. Vẫn đóng?",
   "exitsave.failed.card": "Game vẫn tiếp tục ghi vào memory card.",
+  "autosave.failed": "Tự động lưu không thành công.",
   "hotkeys.header": "Phím tắt tay cầm",
   "hotkeys.help": "Gán nút vật lý (paddle sau lưng cũng được) cho hành động trong game. Chạm một hành động, rồi nhấn nút.",
   "hotkeys.notSet": "Chưa đặt",

@@ -1535,6 +1535,7 @@ open class MainActivityRuntime : ComponentActivity() {
         private val vmStopControl = Executors.newSingleThreadExecutor { r ->
             Thread(r, "VMStop")
         }
+        private val vmStopDispatcher = vmStopControl.asCoroutineDispatcher()
 
         fun pause() {
             cancelFastForwardHold()
@@ -1733,12 +1734,15 @@ open class MainActivityRuntime : ComponentActivity() {
             return true
         }
 
+        /** Whether what the core runs can have an autosave. */
+        private fun canAutosave(): Boolean = ExitAutosave.canSave(
+            NativeApp.getPauseGameSerial(), NativeApp.isArcadeSession(), NativeApp.isReplayingDump())
+
         private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean) {
             println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
             // Auto-save on exit has nothing to do in the BIOS, which has no save states. Save State &
             // Exit still says that it could not save.
-            if (doAutosave && (saveAutosave || ExitAutosave.canSave(
-                    NativeApp.getPauseGameSerial(), NativeApp.isArcadeSession(), NativeApp.isReplayingDump()))) {
+            if (doAutosave && (saveAutosave || canAutosave())) {
                 waitsForCard = NativeApp.isMemcardBusy()
                 if (waitsForCard) showExitWait()
                 val outcome = ExitAutosave.run(
@@ -2070,6 +2074,15 @@ open class MainActivityRuntime : ComponentActivity() {
         private var autosaveIntervalJob: kotlinx.coroutines.Job? = null
 
         /**
+         * The game is held for an interval autosave. [eState] goes on saying RUNNING for that second or two
+         * (NativeApp.vmSetPaused), so the controller stays with the game and does not work the menus behind it.
+         */
+        @Volatile private var autosaveHoldsGame = false
+
+        @JvmStatic
+        fun isAutosaveHoldingGame(): Boolean = autosaveHoldsGame
+
+        /**
          * Interval autosave: while a game is actually RUNNING, write the autosave slot
          * every N minutes so a crash or a flat battery costs at most that much progress.
          *
@@ -2091,14 +2104,28 @@ open class MainActivityRuntime : ComponentActivity() {
                 while (true) {
                     kotlinx.coroutines.delay(AUTOSAVE_POLL_MS)
                     val minutes = runCatching { prefs.getInt(KEY_AUTOSAVE_INTERVAL_MIN, 0) }.getOrDefault(0)
-                    val playing = eState.value == EmuState.RUNNING && !WindowImpl.frontendCovers && !vmStopInProgress
+                    val playing = eState.value == EmuState.RUNNING && !WindowImpl.frontendCovers &&
+                        !vmStopInProgress && canAutosave()
                     if (!autosave.due(SystemClock.elapsedRealtime(), minutes, playing)) continue
-                    val result = com.armsx2.bugreport.SavestateAttempt.once(
-                        save = { runCatching { NativeApp.saveAutosaveState(autosaveKeep()) }.getOrDefault(false) },
-                        memcardBusy = { NativeApp.isMemcardBusy() },
-                    )
+                    // On the stop thread: the game stops for the save, the app does not, and a stop asked for
+                    // meanwhile waits, as two autosaves at once would mix up the older ones.
+                    autosaveHoldsGame = true
+                    val result = try {
+                        withContext(vmStopDispatcher) {
+                            if (vmStopInProgress) null
+                            else com.armsx2.bugreport.SavestateAttempt.once(
+                                save = { runCatching { NativeApp.saveAutosaveState(autosaveKeep()) }.getOrDefault(false) },
+                                memcardBusy = { NativeApp.isMemcardBusy() },
+                            )
+                        }
+                    } finally {
+                        autosaveHoldsGame = false
+                        // The menu was opened meanwhile: the game stays held after the save.
+                        if (!vmStopInProgress && coreState() == CoreState.PAUSED) eState.value = EmuState.PAUSED
+                    } ?: continue
                     val texts = autosave.done(result, SystemClock.elapsedRealtime())
-                    if (texts.isNotEmpty())
+                    // A game that ended meanwhile was not saved because of that.
+                    if (texts.isNotEmpty() && !vmStopInProgress && eState.value != EmuState.STOPPED)
                         com.armsx2.ui.WelcomeBanner.show(texts.joinToString(" ") { com.armsx2.i18n.I18n.get(it) })
                 }
             }

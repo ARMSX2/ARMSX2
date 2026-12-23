@@ -1376,6 +1376,10 @@ public class NativeApp {
 			// Compose state back to RUNNING while the native VM is unwinding.
 			if (MainActivityRuntime.isVmStopInProgress())
 				return;
+			// Held for an autosave, or going on after it. If the game is still held then for another
+			// reason, startAutosaveIntervalJob says so.
+			if (MainActivityRuntime.isAutosaveHoldingGame())
+				return;
 			if (!paused && MainActivityRuntime.eState.getValue() == EmuState.STOPPED)
 				return;
 			if (paused) {

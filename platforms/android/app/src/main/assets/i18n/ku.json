@@ -1006,6 +1006,7 @@
   "exitsave.waiting": "Lîstik hîn li karta bîranînê dinivîse. Piştî ku rewşa wê were tomarkirin wê were girtin.",
   "exitsave.failed.title": "Rewş ne hat tomarkirin. Dîsa jî bigire?",
   "exitsave.failed.card": "Lîstik li karta bîranînê nivîsandina xwe domand.",
+  "autosave.failed": "Tomarkirina bixweber bi ser neket.",
   "hotkeys.header": "Bişkojkên germ ên kontrolker",
   "hotkeys.help": "Bişkojkên laşî ve girêbidin (paçikên paşîn jî dixebitin) bi çalakiyên di lîstikê de. Çalakiyek bikirtînin, dûv re bişkojkê bikirtînin.",
   "hotkeys.notSet": "Not set",

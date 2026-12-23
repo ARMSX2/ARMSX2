@@ -803,6 +803,7 @@
  "exitsave.waiting": "Das Spiel schreibt noch auf die Memory Card. Es wird geschlossen, sobald der Savestate gespeichert ist.",
  "exitsave.failed.title": "Der Savestate wurde nicht gespeichert. Trotzdem schließen?",
  "exitsave.failed.card": "Das Spiel hat weiter auf die Memory Card geschrieben.",
+ "autosave.failed": "Das automatische Speichern ist fehlgeschlagen.",
  "hotkeys.header": "Controller-Hotkeys",
  "hotkeys.help": "Physische Tasten (auch Rückseiten-Paddles) mit Aktionen im Spiel belegen: Aktion antippen und dann die gewünschte Taste drücken.",
  "hotkeys.notSet": "Nicht belegt",

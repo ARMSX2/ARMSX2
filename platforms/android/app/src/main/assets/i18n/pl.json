@@ -948,6 +948,7 @@
  "exitsave.waiting": "Gra wciąż zapisuje na kartę pamięci. Zamknie się, gdy tylko jej stan zostanie zapisany.",
  "exitsave.failed.title": "Stan nie został zapisany. Zamknąć mimo to?",
  "exitsave.failed.card": "Gra wciąż zapisywała na kartę pamięci.",
+ "autosave.failed": "Automatyczny zapis się nie powiódł.",
  "hotkeys.header": "Skróty kontrolera",
  "hotkeys.help": "Przypisz fizyczne przyciski (tylne paddle też działają) do akcji w grze. Dotknij akcji, następnie naciśnij przycisk.",
  "hotkeys.notSet": "Nie ustawiono",

@@ -948,6 +948,7 @@
   "exitsave.waiting": "Game masih menulis ke memory card. Game akan ditutup setelah state-nya disimpan.",
   "exitsave.failed.title": "State tidak disimpan. Tetap tutup?",
   "exitsave.failed.card": "Game terus menulis ke memory card.",
+  "autosave.failed": "Auto-save gagal.",
   "hotkeys.header": "Hotkey controller",
   "hotkeys.help": "Ikat tombol fisik (paddle belakang juga bisa) ke aksi dalam game. Ketuk sebuah aksi, lalu tekan tombolnya.",
   "hotkeys.notSet": "Belum diatur",

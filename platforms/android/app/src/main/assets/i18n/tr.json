@@ -948,6 +948,7 @@
  "exitsave.waiting": "Oyun hâlâ hafıza kartına yazıyor. Durumu kaydedilir kaydedilmez kapanacak.",
  "exitsave.failed.title": "Durum kaydedilmedi. Yine de kapatılsın mı?",
  "exitsave.failed.card": "Oyun hafıza kartına yazmayı sürdürdü.",
+ "autosave.failed": "Otomatik kayıt başarısız oldu.",
  "hotkeys.header": "Kumanda kısayol tuşları",
  "hotkeys.help": "Fiziksel düğmeleri (arka paletler de olur) oyun içi eylemlere atayın. Bir eyleme dokunun, ardından düğmeye basın.",
  "hotkeys.notSet": "Ayarlanmadı",

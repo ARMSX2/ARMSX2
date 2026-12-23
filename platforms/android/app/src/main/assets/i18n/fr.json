@@ -943,6 +943,7 @@
   "exitsave.waiting": "Le jeu écrit encore sur la carte mémoire. Il se fermera dès que son état sera sauvegardé.",
   "exitsave.failed.title": "L'état n'a pas été sauvegardé. Fermer quand même ?",
   "exitsave.failed.card": "Le jeu a continué d'écrire sur la carte mémoire.",
+  "autosave.failed": "La sauvegarde automatique a échoué.",
   "hotkeys.header": "Raccourcis manette",
   "hotkeys.help": "Liez des boutons physiques (les palettes arrière fonctionnent aussi) à des actions en jeu. Touchez une action, puis appuyez sur le bouton.",
   "hotkeys.notSet": "Non défini",

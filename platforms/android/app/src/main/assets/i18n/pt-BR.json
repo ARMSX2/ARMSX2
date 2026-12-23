@@ -424,6 +424,7 @@
  "exitsave.waiting": "O jogo ainda está gravando no memory card. Ele fecha assim que o estado for salvo.",
  "exitsave.failed.title": "O estado não foi salvo. Fechar mesmo assim?",
  "exitsave.failed.card": "O jogo continuou gravando no memory card.",
+ "autosave.failed": "O salvamento automático falhou.",
  "hotkeys.header": "Atalhos do controle",
  "hotkeys.help": "Mapeie botões físicos (as back paddles também funcionam) para ações no jogo. Toque uma ação, depois pressione o botão.",
  "hotkeys.notSet": "Não definido",
