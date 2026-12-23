@@ -11,6 +11,13 @@ class RunningGameKeyTest {
         assertEquals("SLUS-21621", InGameOverlay.gameKey("SLUS-21621 (A422BB13)", arcade = false))
     }
 
+    /** A program's name is its file's, and the library uses the whole of it. */
+    @Test
+    fun aProgramsKeyIsItsFileNameBracketsIncluded() {
+        assertEquals("Foo (USA)", InGameOverlay.gameKey("Foo (USA) (A422BB13)", arcade = false))
+        assertEquals("Foo", InGameOverlay.gameKey("Foo (A422BB13)", arcade = false))
+    }
+
     @Test
     fun nothingInTheDriveHasNoKey() {
         assertNull(InGameOverlay.gameKey(" (00000000)", arcade = false))
