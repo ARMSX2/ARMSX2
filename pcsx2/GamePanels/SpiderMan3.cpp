@@ -340,8 +340,9 @@ namespace GamePanels
 		{
 			const u32 gauges = FindGauges(m, FindPlayer(m)), map = FindSystem(m, System::Map, Class::MapSystem);
 			const u32 look = map ? Object(m, map + 0x38, Class::MapLook) : 0;
-			// Both have a number that stands for their name.
-			if (!gauges || m.Read(gauges + 8) != 0x5b99a683 || !look || m.Read(look + 8) != 0x5d6d6cc6)
+			// The menu, each of its parts and the look of the map have a number that stands for their name.
+			constexpr u32 NAME = 8;
+			if (!gauges || m.Read(gauges + NAME) != 0x5b99a683 || !look || m.Read(look + NAME) != 0x5d6d6cc6)
 				return {};
 			const List parts(m, gauges + 0x14, PARTS);
 			if (parts.count != PARTS)
@@ -357,7 +358,7 @@ namespace GamePanels
 				// Two other flags change while the menu comes in and goes.
 				if ((kind != Class::GuiPicture && kind != Class::GuiText) || m.Read(part + 0x3c) != gauges || m.Read(part + 0xc) & ~0x2041u)
 					return {};
-				switches.push_back({Bit(Item::Health) | Bit(Item::Adrenaline) | Bit(Item::HeroPoints), part + 0xc, 1, 0, 1});
+				switches.push_back({Bit(Item::Health) | Bit(Item::Adrenaline) | Bit(Item::HeroPoints), part + 0xc, 1, 0, 1, false, part + NAME});
 			}
 			constexpr float ON_SCREEN = 500, BESIDE_IT = 5000;
 			const Vector place = ReadVector(m, look + 0xa8);

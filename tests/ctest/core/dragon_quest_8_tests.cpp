@@ -665,6 +665,11 @@ TEST(DragonQuest8, TheGamesWindowGoesInAFightOnly)
 	EXPECT_FALSE(OwnDisplay().Update(GAME, memory, party, false));
 }
 
+TEST(DragonQuest8, TheGamesWindowComesBackWithoutItsList)
+{
+	ExpectItemsComeBackWithout(GAME, Fighting().Bytes(), 0x44ee04, 0);
+}
+
 // ---- The maps on the disc ----
 
 namespace

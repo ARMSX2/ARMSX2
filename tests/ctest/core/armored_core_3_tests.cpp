@@ -285,6 +285,11 @@ TEST(GamePanels, ArmoredCore3KeepsTheWeaponsWhereAnotherMachineHasThemToo)
 	EXPECT_FALSE(OwnDisplay().Update(game, mem.Bytes(), Bit(Item::Weapon), false));
 }
 
+TEST(GamePanels, ArmoredCore3sGaugesComeBackWithoutTheirList)
+{
+	ExpectItemsComeBackWithout(Game::ArmoredCore3, ArmoredCore3Cockpit(0).Bytes(), 0x4b8180, 0);
+}
+
 TEST(GamePanels, ArmoredCore3sDisplayIsLeftAloneWhenItLooksDifferent)
 {
 	const auto expect_untouched = [](u32 address, u32 value) {

@@ -262,6 +262,11 @@ TEST(GamePanels, GodOfWarsDisplayLeavesTheScreen)
 	EXPECT_EQ(mem.Bytes(), WithDisplay().Bytes());
 }
 
+TEST(GamePanels, GodOfWarsDisplayComesBackWithoutItsList)
+{
+	ExpectItemsComeBackWithout(GAME, WithDisplay().Bytes(), 0x29cc6c, 0);
+}
+
 TEST(GamePanels, GodOfWarsDisplayIsLeftAloneOnADiscWithAnotherFilm)
 {
 	const auto expect_untouched = [](u32 address, u32 value) {

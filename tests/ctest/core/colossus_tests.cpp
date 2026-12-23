@@ -277,7 +277,7 @@ TEST(GamePanels, ColossusStatesHaveTheGauges)
 	const std::vector<u8> before = mem.Bytes();
 	OwnDisplay display;
 	After(display, mem, GAUGES);
-	display.OnStateSaving(GAME, mem.Bytes());
+	display.PutBack(GAME, mem.Bytes());
 	EXPECT_EQ(mem.Bytes(), before);
 	EXPECT_EQ(After(display, mem, GAUGES), 0x100u);
 

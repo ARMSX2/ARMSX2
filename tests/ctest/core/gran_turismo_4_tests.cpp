@@ -814,22 +814,19 @@ TEST(GranTurismo4Display, ANewRaceIsWrittenToOnceMore)
 	constexpr u32 other = DASHBOARD + 0x8000;
 	std::memcpy(&memory.bytes[other], &memory.bytes[DASHBOARD], 0x2000);
 	memory.Put(RACE + 0xe420, other);
-	const std::vector<u8> before = memory.bytes;
+	std::vector<u8> expected = memory.bytes;
 	EXPECT_FALSE(display.Update(GAME, memory.bytes, MAP, false));
-	EXPECT_FALSE(display.Update(GAME, memory.bytes, 0, false));
-	EXPECT_EQ(memory.bytes, before);
+	EXPECT_EQ(memory.bytes, expected);
+	EXPECT_TRUE(display.Update(GAME, memory.bytes, 0, false));
+	expected[PARTS] = 0xfa;
+	EXPECT_EQ(memory.bytes, expected) << "what is left of the old one is as the game left it";
 }
 
-TEST(GranTurismo4Display, WaitsWhenTheRaceCannotBeFound)
+TEST(GranTurismo4Display, ItemsComeBackWhenTheRaceCannotBeFound)
 {
-	RaceMemory memory;
-	OwnDisplay display;
-	display.Update(GAME, memory.bytes, MAP, false);
-	memory.Put(DATA + 0x84, 0u);
-	EXPECT_FALSE(display.Update(GAME, memory.bytes, 0, false));
-	memory.Put(DATA + 0x84, RACE);
-	EXPECT_TRUE(display.Update(GAME, memory.bytes, 0, false));
-	EXPECT_EQ(memory.Get(PARTS), 0x3fau);
+	GamePanelTest::ExpectItemsComeBackWithout(GAME, RaceMemory().bytes, DATA + 0x84, 0);
+	// The view has other instruments by then, or something else is where the dashboard was.
+	GamePanelTest::ExpectNothingIsWrittenTo(GAME, RaceMemory().bytes, DATA + 0x84, {DASHBOARD, DASHBOARD + 0x14});
 }
 
 TEST(GranTurismo4Display, ASavedStateIsLikeOneWithoutThePanel)
@@ -840,7 +837,7 @@ TEST(GranTurismo4Display, ASavedStateIsLikeOneWithoutThePanel)
 	display.Update(GAME, memory.bytes, ALL, false);
 	EXPECT_NE(memory.bytes, before);
 	const std::vector<u8> during = memory.bytes;
-	display.OnStateSaving(GAME, memory.bytes);
+	display.PutBack(GAME, memory.bytes);
 	EXPECT_EQ(memory.bytes, before);
 
 	// The game goes on without them.

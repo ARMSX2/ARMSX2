@@ -138,6 +138,13 @@ TEST(GamePanels, Burnout3KeepsItsSpeedometerHiddenWhenItWantsTo)
 	EXPECT_FALSE(display.Update(Game::Burnout3, mem.Bytes(), 0, false));
 }
 
+TEST(GamePanels, Burnout3sSpeedometerComesBackWithoutItsList)
+{
+	const std::vector<u8> memory = Burnout3WithASpeedometer().Bytes();
+	ExpectItemsComeBackWithout(Game::Burnout3, memory, SPEEDOMETER, 0);
+	ExpectNothingIsWrittenTo(Game::Burnout3, memory, SPEEDOMETER, {GROUP + 4});
+}
+
 TEST(GamePanels, Burnout3sDisplayIsLeftAloneWhenItLooksDifferent)
 {
 	const std::tuple<u32, u32> wrong[] = {{SPEEDOMETER, 0}, {SPEEDOMETER + 4, 0x66a3d4}, {SPEEDOMETER + 0x10, 2},

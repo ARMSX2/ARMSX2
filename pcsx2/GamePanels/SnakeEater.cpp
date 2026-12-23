@@ -83,6 +83,7 @@ namespace GamePanels
 						.bits = visible,
 						.hidden = 0,
 						.shown = visible | changed,
+						.proof = element + 0xc,
 					});
 					break;
 				}

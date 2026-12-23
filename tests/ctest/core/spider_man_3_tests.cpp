@@ -425,7 +425,22 @@ TEST(GamePanels, SpiderMan3sGaugesGoAgainInANewMenu)
 	EXPECT_EQ(mem.Bytes()[moved + 0xc], 0);
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_TRUE(std::equal(fresh.begin() + HUD_PART, fresh.begin() + HUD_PART + 53 * 0x100, mem.Bytes().begin() + moved));
-	EXPECT_NE(PartsOff(mem), 0u) << "the old menu is no longer the game's";
+	EXPECT_EQ(PartsOff(mem), 0u) << "what is left of the old menu is as the game left it";
+}
+
+TEST(GamePanels, SpiderMan3sGaugesComeBackWithoutTheirList)
+{
+	ExpectItemsComeBackWithout(GAME, Playing().Bytes(), HUD + 8, 1);
+	ExpectItemsComeBackWithout(GAME, Playing().Bytes(), MAP_LOOK + 0xac, 0);
+
+	// Another part, where one of the parts was.
+	GuestMemory mem = Playing();
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), GAUGES, false));
+	mem.Put<u32>(HUD + 8, 1);
+	mem.Put<u32>(HUD_PART + 8, 0x12345678);
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_EQ(PartsOff(mem), 1u);
 }
 
 TEST(GamePanels, SpiderMan3sMapHasASwitchOfItsOwn)

@@ -55,7 +55,7 @@ namespace GamePanels
 			// How the game wants it: it fades the speedometer in and out, and turns the bit at the end of that.
 			const bool shown = m.Read<float>(0x6683ec) > 0;
 			return {{Bit(Item::Speed) | (shown ? 0 : Bit(Item::Other)), group, hidden | panels_own, hidden | panels_own,
-				shown ? 0 : hidden, (m.Read(group) & panels_own) != 0}};
+				shown ? 0 : hidden, (m.Read(group) & panels_own) != 0, group + 4}};
 		}
 
 		// These move about in GS memory during a race, so they are read as the game keeps them for the transfer.

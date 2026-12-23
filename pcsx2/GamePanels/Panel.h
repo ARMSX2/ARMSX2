@@ -82,6 +82,10 @@ namespace GamePanels
 		/// They say by themselves that they were hidden here, also in a state that was loaded. Never for a value that the game
 		/// can have there as well.
 		bool marked = false;
+		/// The address of a word that stays the same as long as the switch belongs to the same object of the game, such as the
+		/// object's name. The items can be put back by it while the game's switches are not to be found. 0 is for the switch
+		/// itself: when all of its word is as it was left here.
+		u32 proof = 0;
 	};
 
 	/// The switches of words that nothing but the panel writes, or none when one of them is neither hidden nor shown.

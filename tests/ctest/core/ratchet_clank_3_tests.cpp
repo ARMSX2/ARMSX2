@@ -574,6 +574,12 @@ TEST(GamePanels, RatchetClank3sGaugesComeBackInAStateThatWasSavedWithoutThem)
 	EXPECT_EQ(mem.Bytes(), without);
 }
 
+TEST(GamePanels, RatchetClank3sGaugesComeBackWithoutTheirList)
+{
+	ExpectItemsComeBackWithout(GAME, Playing(1).Bytes(), DISPLAY + 8, 0);
+	ExpectNothingIsWrittenTo(GAME, Playing(1).Bytes(), DISPLAY + 8, {Group(5) + 0x2c, Group(6) + 0x2c, Group(7) + 0x2c});
+}
+
 TEST(GamePanels, RatchetClank3sDisplayIsLeftAloneWhenItLooksDifferent)
 {
 	const GuestMemory good = Playing(1);

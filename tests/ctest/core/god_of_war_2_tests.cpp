@@ -160,6 +160,11 @@ TEST(GamePanels, NothingIsWrittenBehindTheMemory)
 	EXPECT_EQ(mem.Bytes(), before);
 }
 
+TEST(GamePanels, GodOfWar2sGaugesComeBackWithoutTheirList)
+{
+	ExpectItemsComeBackWithout(Game::GodOfWar2, GodOfWar2WithAFilm().Bytes(), 0x3bf004, 0);
+}
+
 TEST(GamePanels, GodOfWar2KeepsTheBladeForItsThirdBar)
 {
 	constexpr u32 bars = Bit(Item::Health) | Bit(Item::Magic);

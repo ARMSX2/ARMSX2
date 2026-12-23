@@ -609,6 +609,12 @@ TEST(GamePanels, RogueGalaxysMapAndCompassStayWhereThePanelHasNoMap)
 	EXPECT_EQ(mem.Bytes(), before);
 }
 
+TEST(GamePanels, RogueGalaxysDisplayComesBackWithoutItsList)
+{
+	ExpectItemsComeBackWithout(GAME, Fighting().Bytes(), DRAW_MAP, 0x50600026);
+	ExpectItemsComeBackWithout(GAME, Fighting().Bytes(), FIGHT, 0);
+}
+
 TEST(GamePanels, RogueGalaxysDisplayIsLeftAloneWhenItLooksDifferent)
 {
 	const auto expect_kept = [](u32 address, auto value, u32 items) {

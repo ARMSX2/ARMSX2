@@ -199,6 +199,11 @@ TEST(GamePanels, KatamarisSizeLeavesTheScreen)
 	EXPECT_EQ(endless.Bytes(), expected.Bytes());
 }
 
+TEST(GamePanels, KatamarisDisplayComesBackWhenOneWordLooksDifferent)
+{
+	ExpectItemsComeBackWithout(Game::Katamari, KatamariWithItsGauge().Bytes(), BALL, 0x3f800000);
+}
+
 TEST(GamePanels, KatamarisDisplayIsLeftAloneWhenItLooksDifferent)
 {
 	std::vector<u32> words = {BALL, ARROW[0], ARROW[1]};

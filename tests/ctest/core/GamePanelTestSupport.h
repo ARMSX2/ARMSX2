@@ -80,6 +80,37 @@ namespace GamePanelTest
 		return display;
 	}
 
+	/// Changes a word that the game's items are found by, while they are off its screen. They have to come back all the same,
+	/// and with them a state that is saved then.
+	inline void ExpectItemsComeBackWithout(Game game, std::vector<u8> memory, u32 address, u32 value)
+	{
+		SCOPED_TRACE(testing::Message() << "game " << static_cast<int>(game) << std::hex << " " << address);
+		std::vector<u8> expected = memory;
+		std::memcpy(&expected[address], &value, sizeof(value));
+		OwnDisplay display;
+		ASSERT_TRUE(display.Update(game, memory, ~Bit(Item::Other), false));
+		std::memcpy(&memory[address], &value, sizeof(value));
+		EXPECT_FALSE(display.Update(game, memory, ~Bit(Item::Other), false)) << "the panel still draws them";
+		EXPECT_TRUE(display.Update(game, memory, 0, false));
+		EXPECT_EQ(memory, expected);
+		EXPECT_FALSE(display.Update(game, memory, 0, false));
+	}
+
+	/// What is off the screen belongs to an object of the game. Changes the word that shows which one it is, together with the
+	/// one that all are found by, and expects that nothing is written to the memory any more.
+	inline void ExpectNothingIsWrittenTo(Game game, std::vector<u8> memory, u32 list, std::initializer_list<u32> objects)
+	{
+		SCOPED_TRACE(static_cast<int>(game));
+		OwnDisplay display;
+		ASSERT_TRUE(display.Update(game, memory, ~Bit(Item::Other), false));
+		std::memset(&memory[list], 0, 4);
+		for (const u32 object : objects)
+			memory[object] ^= 0x55;
+		const std::vector<u8> before = memory;
+		EXPECT_FALSE(display.Update(game, memory, 0, false));
+		EXPECT_EQ(memory, before);
+	}
+
 	constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
 	constexpr u32 PLAYER = 0x00800000;
 

@@ -359,6 +359,11 @@ TEST(ResidentEvil4, FindsTheAreaOfRoomsThatAreOnMoreThanOneMap)
 	EXPECT_EQ(mem.Read(GAME)[RoomsEntered], 0b110000) << "0x30f is the same place";
 }
 
+TEST(ResidentEvil4, ItsLifeMeterComesBackWithoutItsList)
+{
+	ExpectItemsComeBackWithout(GAME, Playing().Bytes(), 0x425a78, 0);
+}
+
 TEST(ResidentEvil4, TakesOnlyItsLifeMeterOffTheScreen)
 {
 	GuestMemory mem = Playing();

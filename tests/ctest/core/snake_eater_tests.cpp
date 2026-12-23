@@ -163,6 +163,19 @@ TEST(GamePanels, SnakeEaterKeepsHiddenWhatItHidesItself)
 	}
 }
 
+TEST(GamePanels, SnakeEatersGaugesComeBackWithoutTheirList)
+{
+	const std::vector<u8> memory = SnakeEaterWithItsGauges().Bytes();
+	OwnDisplay display;
+	std::vector<u8> without_ring = memory;
+	ASSERT_TRUE(display.Update(Game::SnakeEater, without_ring, ~0u, false));
+	std::memset(&without_ring[SNAKE_RING + 0x10], 0, 4);
+	EXPECT_TRUE(display.Update(Game::SnakeEater, without_ring, 0, false));
+	for (const u32 word : {LIFE_WORD, INDEX_WORD})
+		EXPECT_EQ(without_ring[word + 2] & 0xc0, 0xc0) << "visible, and laid out again";
+	ExpectNothingIsWrittenTo(Game::SnakeEater, memory, SNAKE_RING + 0x10, {LIFE_WORD - 4, INDEX_WORD - 4});
+}
+
 TEST(GamePanels, SnakeEatersGaugesAreFoundOnTheirOwn)
 {
 	constexpr Game game = Game::SnakeEater;

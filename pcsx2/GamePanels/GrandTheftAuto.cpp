@@ -509,7 +509,10 @@ namespace GamePanels
 			const u32 state = m.Read(stars);
 			if (state > there)
 				return {};
-			switches.push_back({Bit(Item::Wanted) | (state ? 0 : Bit(Item::Other)), count, below_zero, below_zero, 0, stopped});
+			// The count and the radar's byte share their words with numbers that change, so these say nothing about them. The
+			// addresses are the program's own, and it is the same one as long as its first instruction is.
+			constexpr u32 program = 0x100000;
+			switches.push_back({Bit(Item::Wanted) | (state ? 0 : Bit(Item::Other)), count, below_zero, below_zero, 0, stopped, program});
 			if (state)
 				switches.push_back({Bit(Item::Wanted), stars, ~0u, coming, there, stopped});
 
@@ -521,7 +524,7 @@ namespace GamePanels
 			// The player's statistics, which show while the button is held, and the offer to skip a trip go with the map.
 			const bool kept = m.Read<u16>(button) || trip == 1 || trip == 4;
 			if (map != 1)
-				switches.push_back({Bit(Item::Map) | (kept ? Bit(Item::Other) : 0), 0x66bca8 + by, 0xff, no_map, 0, map == no_map});
+				switches.push_back({Bit(Item::Map) | (kept ? Bit(Item::Other) : 0), 0x66bca8 + by, 0xff, no_map, 0, map == no_map, program});
 			return switches;
 		}
 

@@ -302,7 +302,7 @@ namespace GamePanels
 		const u32 parts = race->dashboard + PARTS, chosen = m.Read(race->dashboard + CHOSEN);
 		if ((m.Read(parts) | chosen) & ~KNOWN_PARTS)
 			return {};
-		const auto part = [&](Item item, u32 bit) { return Switch{Bit(item), parts, bit, 0, chosen & bit}; };
+		const auto part = [&](Item item, u32 bit) { return Switch{Bit(item), parts, bit, 0, chosen & bit, false, race->dashboard}; };
 		std::vector<Switch> switches = {part(Item::Map, MAP_PART), part(Item::Rank, RANK_PART), part(Item::Lap, LAP_PART),
 			part(Item::Times, TIMES_PART)};
 		// In a licence test the times to beat go with the others, and so does the number of cones that were knocked over, which
@@ -319,7 +319,7 @@ namespace GamePanels
 			switches.back().items |= Bit(Item::Other);
 		const u32 instruments = m.Read(race->dashboard + INSTRUMENTS);
 		if ((instruments == race->dashboard + 0x108 || instruments == race->dashboard + 0xd58) && m.Read<u8>(instruments) <= 1)
-			switches.push_back({Bit(Item::Speed), instruments, 0xff, 0, 1});
+			switches.push_back({Bit(Item::Speed), instruments, 0xff, 0, 1, false, race->dashboard + INSTRUMENTS});
 		return switches;
 	}
 

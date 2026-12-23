@@ -273,8 +273,8 @@ namespace GamePanels
 				const bool off = middle == BELOW && cut == 1;
 				if (!off && (middle != HALF || cut != 0))
 					return {};
-				switches.push_back({Bit(gauge.item), group + 0x14, ~0u, BELOW, HALF, off});
-				switches.push_back({Bit(gauge.item), elements + 0x4c, ~0u, 1, 0, off});
+				switches.push_back({Bit(gauge.item), group + 0x14, ~0u, BELOW, HALF, off, group + 0x2c});
+				switches.push_back({Bit(gauge.item), elements + 0x4c, ~0u, 1, 0, off, group + 0x2c});
 			}
 			return switches;
 		}

@@ -360,8 +360,9 @@ namespace GamePanels
 		/// does nothing at all.
 		bool Update(Game game, std::span<u8> memory, u32 items, bool hardcore);
 
-		/// Puts everything back, so that the state is the same as without the panel. The next Update takes it off again.
-		void OnStateSaving(Game game, std::span<u8> memory) { Update(game, memory, 0, false); }
+		/// Puts everything back, for a state that has to be the same as without the panel, or because the game goes on without
+		/// one. The next Update takes it off again.
+		void PutBack(Game game, std::span<u8> memory) { Update(game, memory, 0, false); }
 
 		/// What was taken off before belongs to another state of the game. The new one can have been saved with items off.
 		void OnStateLoaded()
@@ -371,12 +372,13 @@ namespace GamePanels
 		}
 
 	private:
-		struct Word
+		/// A word that was written to and still hides something, with what it takes to put it back when the game cannot be asked.
+		struct Taken
 		{
-			u32 address, bits;
-			bool operator==(const Word&) const = default;
+			u32 items, address, bits, hidden, shown;
+			u32 proof, proven; // see Switch
 		};
-		std::vector<Word> m_taken; // what was written to and still hides something
+		std::vector<Taken> m_taken;
 		bool m_look_for_marks = false; // whether the marked words of a state that was loaded are still to be looked at
 	};
 } // namespace GamePanels

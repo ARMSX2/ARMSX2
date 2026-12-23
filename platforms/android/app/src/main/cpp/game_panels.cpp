@@ -126,7 +126,7 @@ void GamePanelHost::OnStateLoaded()
 void GamePanelHost::OnStateSaving()
 {
 	if (eeMem)
-		s_own_display.OnStateSaving(s_game, eeMem->Main);
+		s_own_display.PutBack(s_game, eeMem->Main);
 }
 
 void GamePanelHost::OnVMDestroyed()

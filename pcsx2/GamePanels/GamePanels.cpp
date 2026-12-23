@@ -100,9 +100,8 @@ namespace GamePanels
 			return false;
 		const Memory m{memory.first(MEMORY_SIZE)};
 		const std::vector<Switch> switches = panel->switches(m);
-		if (switches.empty())
-			return false;
-		m_look_for_marks = false;
+		if (!switches.empty())
+			m_look_for_marks = false;
 
 		std::optional<bool> readable;
 		const auto has_gauges = [&]() {
@@ -113,39 +112,52 @@ namespace GamePanels
 			}
 			return *readable;
 		};
-		// Words that are gone belonged to an object of the game that is gone as well.
-		std::vector<Word> taken;
 		bool wrote = false;
+		const auto write = [&](u32 address, u32 bits, u32 value) {
+			const u32 word = m.Read(address), changed = (word & ~bits) | value;
+			std::memcpy(memory.data() + address, &changed, sizeof(changed));
+			wrote |= changed != word;
+		};
+		const auto is_same = [](const auto& a, const auto& b) { return a.address == b.address && a.bits == b.bits; };
+
+		std::vector<Taken> taken;
 		for (const Switch& s : switches)
 		{
 			// What is read outside of the memory is 0, which can look like something that shows.
 			if (s.address % sizeof(u32) || s.address > MEMORY_SIZE - sizeof(u32))
 				continue;
-			const Word key{s.address, s.bits};
-			const u32 word = m.Read(s.address);
-			u32 value = word & s.bits;
-			bool off = s.marked || (value == s.hidden && std::ranges::find(m_taken, key) != m_taken.end());
+			const u32 value = m.Read(s.address) & s.bits;
+			bool off = s.marked || (value == s.hidden && std::ranges::any_of(m_taken, [&](const Taken& t) { return is_same(t, s); }));
 			if ((items & s.items) == s.items)
 			{
 				// Also when the game has written its own value again.
 				if (value != s.hidden && has_gauges())
 				{
-					value = s.hidden;
+					write(s.address, s.bits, s.hidden);
 					off = true;
 				}
 			}
 			else if (off)
 			{
-				value = s.shown;
+				write(s.address, s.bits, s.shown);
 				off = false;
 			}
 			if (off)
-				taken.push_back(key);
-			if (value == (word & s.bits))
+			{
+				const u32 proof = s.proof ? s.proof : s.address;
+				taken.push_back({s.items, s.address, s.bits, s.hidden, s.shown, proof, m.Read(proof)});
+			}
+		}
+		// The game can be without a switch that it had before: while it loads something, or because the object is gone.
+		for (const Taken& t : m_taken)
+		{
+			if (std::ranges::any_of(switches, [&](const Switch& s) { return is_same(t, s); }) ||
+				(m.Read(t.address) & t.bits) != t.hidden || m.Read(t.proof) != t.proven)
 				continue;
-			const u32 changed = (word & ~s.bits) | value;
-			std::memcpy(memory.data() + s.address, &changed, sizeof(changed));
-			wrote = true;
+			if ((items & t.items) == t.items)
+				taken.push_back(t);
+			else
+				write(t.address, t.bits, t.shown);
 		}
 		m_taken = std::move(taken);
 		return wrote;

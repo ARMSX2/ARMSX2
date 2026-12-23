@@ -878,6 +878,18 @@ TEST(GamePanels, ACitysGaugesComeBackWithoutAPlayerToo)
 	}
 }
 
+TEST(GamePanels, ACitysGaugesComeBackWhenOneLooksDifferent)
+{
+	for (const City& city : CitiesInPlay())
+	{
+		for (const Gauge& word : city.words)
+		{
+			if (word.address != STAR_COUNT + Later(city.game)) // any number can be there
+				ExpectItemsComeBackWithout(city.game, city.mem.Bytes(), word.address, word.in_play ^ 0x10);
+		}
+	}
+}
+
 TEST(GamePanels, ACitysClockIsTheGamesUntilItIsSetUp)
 {
 	for (const City& city : CitiesInPlay())
