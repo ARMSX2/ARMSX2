@@ -5275,6 +5275,15 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 	EndMenuButtons();
 }
 
+// Has the host reset the settings, on the CPU thread because it may read the controllers. Shows `message` when it has.
+static void HaveHostResetSettings(bool core, bool controllers, std::string message)
+{
+	Host::RunOnCPUThread([core, controllers, message = std::move(message)]() mutable {
+		if (Host::RequestResetSettings(false, core, controllers, controllers, false))
+			MTGS::RunOnGSThread([message = std::move(message)]() mutable { ShowToast(ICON_FA_CIRCLE_CHECK, std::move(message)); });
+	});
+}
+
 void FullscreenUI::ResetControllerSettings()
 {
 	OpenConfirmMessageDialog(FSUI_ICONSTR(u8"🔥", "Reset Controller Settings"),
@@ -5283,16 +5292,7 @@ void FullscreenUI::ResetControllerSettings()
 				 "You cannot undo this action."),
 		[](bool result) {
 			if (result)
-			{
-				auto lock = Host::GetSettingsLock();
-				SettingsInterface* dsi = GetEditingSettingsInterface();
-
-				Pad::SetDefaultControllerConfig(*dsi);
-				Pad::SetDefaultHotkeyConfig(*dsi);
-				USB::SetDefaultConfiguration(dsi);
-				SetSettingsChanged(dsi);
-				ShowToast(ICON_FA_CIRCLE_CHECK, FSUI_STR("Controller settings reset to default."));
-			}
+				HaveHostResetSettings(false, true, FSUI_STR("Controller settings reset to default."));
 		});
 }
 
@@ -5386,10 +5386,7 @@ void FullscreenUI::DoResetSettings()
 	OpenConfirmMessageDialog(FSUI_ICONSTR(u8"🔥", "Reset Settings"),
 		FSUI_STR("Are you sure you want to restore the default settings? Any preferences will be lost."), [](bool result) {
 			if (result)
-			{
-				Host::RunOnCPUThread([]() { Host::RequestResetSettings(false, true, false, false, false); });
-				ShowToast(ICON_FA_CIRCLE_CHECK, FSUI_STR("Settings reset to defaults."));
-			}
+				HaveHostResetSettings(true, false, FSUI_STR("Settings reset to defaults."));
 		});
 }
 

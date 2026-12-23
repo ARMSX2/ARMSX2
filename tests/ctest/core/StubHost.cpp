@@ -41,9 +41,17 @@ void Host::CheckForSettingsChanges(const Pcsx2Config& old_config)
 {
 }
 
+bool StubHost::resets_settings = false;
+
 bool Host::RequestResetSettings(bool folders, bool core, bool controllers, bool hotkeys, bool ui)
 {
-	return false;
+	if (!StubHost::resets_settings)
+		return false;
+
+	SettingsInterface& base = StubHost::BaseSettings();
+	auto lock = Host::GetSettingsLock();
+	VMManager::SetDefaultSettings(base, folders, core, controllers, hotkeys, ui);
+	return true;
 }
 
 void Host::SetDefaultUISettings(SettingsInterface& si)

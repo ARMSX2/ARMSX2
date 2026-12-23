@@ -33,6 +33,9 @@ namespace StubHost
 		bool block;
 	};
 
+	// Whether Host::RequestResetSettings resets the base settings, as Qt and the SDL frontend do, or refuses, as the phones do.
+	extern bool resets_settings;
+
 	// The tasks posted since the last call, oldest first.
 	std::vector<CpuThreadTask> TakeCpuThreadTasks();
 

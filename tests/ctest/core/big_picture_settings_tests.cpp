@@ -224,6 +224,26 @@ namespace
 
 		static bool SettingsWereChanged() { return s_settings_changed.exchange(false); }
 
+		// Runs what a press posted for the CPU thread, and says whether that sent something on to the thread that draws.
+		static bool RunTheHostsTaskAndSeeAMessage()
+		{
+			std::vector<StubHost::CpuThreadTask> tasks = StubHost::TakeCpuThreadTasks();
+			EXPECT_EQ(tasks.size(), 1u);
+			// From a thread that is not the CPU thread, the call for the GS thread is posted, where it can be seen.
+			VMManager::Internal::SetCPUThreadForTests(true);
+			for (StubHost::CpuThreadTask& task : tasks)
+				std::async(std::launch::async, task.function).get();
+			VMManager::Internal::SetCPUThreadForTests(false);
+			return StubHost::TakeCpuThreadTasks().size() == 1;
+		}
+
+		static bool AMessageIsShown()
+		{
+			std::this_thread::sleep_for(100ms); // it fades in
+			Frame();
+			return !ImGui::GetForegroundDrawList()->VtxBuffer.empty();
+		}
+
 		std::string m_dir;
 
 	private:
@@ -366,16 +386,40 @@ TEST_F(BigPictureSettings, AMacroMadeForAnotherPadTypeCanBeShown)
 
 // ------------------------------------------------------------------ dialogs that change the settings
 
-TEST_F(BigPictureSettings, ResettingTheControllersIsAppliedAndKept)
+// The host does it, on the thread that reads the controllers, and saves and applies the result.
+TEST_F(BigPictureSettings, TheHostResetsTheSettings)
 {
-	Base().SetStringValue("Pad1", "Cross", "Keyboard/Q");
+	StubHost::resets_settings = true;
+	const ScopedGuard restore = [] { StubHost::resets_settings = false; };
+	const float default_scale = Pcsx2Config::GSOptions().UpscaleMultiplier;
 
-	ResetControllerSettings();
-	Choose(ICON_FA_CHECK " Yes");
-	EXPECT_TRUE(TheDialogWaitsForTheSettings());
+	for (const bool controllers : {false, true})
+	{
+		SCOPED_TRACE(controllers);
+		Base().SetStringValue("Pad1", "Cross", "Keyboard/Q");
+		Base().SetStringValue("Hotkeys", "OpenPauseMenu", "Keyboard/Q");
+		Base().SetFloatValue("EmuCore/GS", "upscale_multiplier", 4.0f);
+		controllers ? ResetControllerSettings() : DoResetSettings();
+		Pick(ICON_FA_CHECK " Yes");
+		EXPECT_TRUE(RunTheHostsTaskAndSeeAMessage());
 
-	EXPECT_NE(Base().GetStringValue("Pad1", "Cross"), "Keyboard/Q");
-	EXPECT_TRUE(SettingsWereChanged());
+		EXPECT_EQ(Base().GetStringValue("Pad1", "Cross") != "Keyboard/Q", controllers);
+		EXPECT_EQ(Base().GetStringValue("Hotkeys", "OpenPauseMenu") != "Keyboard/Q", controllers);
+		EXPECT_EQ(Base().GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f), controllers ? 4.0f : default_scale);
+	}
+}
+
+TEST_F(BigPictureSettings, NoMessageSaysThatAHostThatRefusesHasResetTheSettings)
+{
+	for (const bool controllers : {false, true})
+	{
+		SCOPED_TRACE(controllers);
+		controllers ? ResetControllerSettings() : DoResetSettings();
+		Pick(ICON_FA_CHECK " Yes");
+		EXPECT_FALSE(AMessageIsShown());
+		EXPECT_FALSE(RunTheHostsTaskAndSeeAMessage());
+		ImGuiFullscreen::ClearToast();
+	}
 }
 
 TEST_F(BigPictureSettings, AnAchievementSoundIsPickedAndPutBackUnderTheSettingsLock)
@@ -689,13 +733,6 @@ protected:
 		ASSERT_TRUE(saved.Load());
 		EXPECT_EQ(saved.GetStringValue("EmuCore", "DiscPath"), disc);
 		EXPECT_TRUE(saved.GetBoolValue("EmuCore", "EnableCheats", false)) << "written while the page was open";
-	}
-
-	static bool AMessageIsShown()
-	{
-		std::this_thread::sleep_for(100ms); // it fades in
-		Frame();
-		return !ImGui::GetForegroundDrawList()->VtxBuffer.empty();
 	}
 
 	std::string m_elf;

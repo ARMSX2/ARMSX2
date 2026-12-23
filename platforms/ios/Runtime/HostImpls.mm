@@ -253,7 +253,7 @@ namespace Host
     bool LocaleCircleConfirm() { return false; }
 
     void RefreshGameListAsync(bool) {}
-    bool RequestResetSettings(bool, bool, bool, bool, bool) { return true; }
+    bool RequestResetSettings(bool, bool, bool, bool, bool) { return false; }
     void CancelGameListRefresh() {}
     void RequestVMShutdown(bool, bool, bool) {}
     void RequestExitBigPicture() {}

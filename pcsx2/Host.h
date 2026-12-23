@@ -79,6 +79,7 @@ namespace Host
 	std::string GetTextFromClipboard();
 
 	/// Requests settings reset. Can be called from any thread, will call back and apply on the CPU thread.
+	/// Returns false when this host does not reset them.
 	bool RequestResetSettings(bool folders, bool core, bool controllers, bool hotkeys, bool ui);
 
 	/// Requests a specific display window size.
