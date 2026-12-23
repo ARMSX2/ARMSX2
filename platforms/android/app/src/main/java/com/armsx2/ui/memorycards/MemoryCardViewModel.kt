@@ -11,6 +11,7 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.config.ConfigStore
 import com.armsx2.i18n.I18n
 import java.io.File
+import java.io.InputStream
 import kr.co.iefriends.pcsx2.NativeApp
 
 data class MemoryCardItem(
@@ -58,6 +59,45 @@ internal fun copyBlockReason(card: File): String? =
     if ((card.extension == "mc2" || card.extension == "bin") && File(card.path + "x").isFile)
         I18n.get("memcard.notWritten").format(card.name)
     else null
+
+/** The name a card file picked as [picked] gets in the memory cards folder. */
+internal fun importedName(picked: String): String = if (picked.endsWith(".ps2", true)) picked else "$picked.ps2"
+
+/** An imported card's [name], and the [file] it is in. [taken]: that is another card of its name, and the import was left out. */
+internal class PlacedCard(val name: String, val file: File, val taken: Boolean)
+
+/**
+ * Copies the card in [input], picked as [picked], into [directory]. A card of its name stays as it is: the import is left
+ * out, or gets a new name with [keepBoth]. It has a name of no card until all of it is there.
+ */
+internal fun placeCard(directory: File, picked: String, input: InputStream, keepBoth: Boolean): PlacedCard {
+    directory.mkdirs()
+    val copy = File(directory, ".import.part")
+    try {
+        copy.outputStream().use(input::copyTo)
+        val name = importedName(picked)
+        val existing = directory.listFiles().orEmpty().firstOrNull { it.isFile && it.name.equals(name, true) }
+        if (existing != null && !keepBoth) return PlacedCard(name, existing, taken = true)
+        val target = uniqueFile(directory, name)
+        check(copy.length() > 0L && copy.renameTo(target)) { "Unable to import $picked." }
+        return PlacedCard(name, target, taken = false)
+    } finally {
+        copy.delete()
+    }
+}
+
+/** [name] in [directory], or "name-2", "name-3"... when it is taken. Compared ignoring case, as the
+ *  shared storage compares names, so an import never sits beside a card differing only in case. */
+private fun uniqueFile(directory: File, name: String): File {
+    directory.mkdirs()
+    val taken = directory.list().orEmpty().map { it.lowercase(java.util.Locale.ROOT) }.toSet()
+    val base = name.substringBeforeLast('.', name)
+    val extension = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+    var target = File(directory, name)
+    var index = 2
+    while (target.name.lowercase(java.util.Locale.ROOT) in taken) target = File(directory, "$base-$index$extension").also { index++ }
+    return target
+}
 
 /** The serial that slot 1 of [game] goes by ([com.armsx2.config.Settings.hasOwnCard]): while it runs the one it
  *  started with, which is none when another app started it, else the one its next start has. */
@@ -172,32 +212,27 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
-        val requested = if (name.endsWith(".ps2", true)) name else "$name.ps2"
-        val existing = cardDirectory().listFiles().orEmpty().firstOrNull { it.isFile && it.name.equals(requested, true) }
-        if (existing != null) {
-            state.value = state.value.copy(clash = ImportClash(uri, requested, existing, canReplace = !NativeApp.hasActiveVM()))
-            return
-        }
-        importAs(uri, requested)
+        importCard(uri, name, keepBoth = false)
     }
 
-    private fun importAs(uri: Uri, requested: String) {
-        val context = getApplication<Application>()
-        val target = uniqueFile(cardDirectory(), requested)
-        val success = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
-                ?: error("Unable to read the selected file.")
-            target.length() > 0L && NativeApp.isMemoryCard(target.name)
-        }.getOrDefault(false)
-        if (!success) target.delete()
-        state.value = if (success) state.value.copy(imported = ImportedCard(target, replaced = false)) else state.value.copy(error = "Memory card import failed.")
+    private fun importCard(uri: Uri, name: String, keepBoth: Boolean) {
+        val placed = runCatching {
+            getApplication<Application>().contentResolver.openInputStream(uri)?.use { placeCard(cardDirectory(), name, it, keepBoth) }
+        }.getOrNull()
+        if (placed != null && placed.taken) {
+            state.value = state.value.copy(clash = ImportClash(uri, placed.name, placed.file, canReplace = !NativeApp.hasActiveVM()))
+            return
+        }
+        val card = placed?.file?.takeIf { runCatching { NativeApp.isMemoryCard(it.name) }.getOrDefault(false) }
+        if (card == null) placed?.file?.delete()
+        state.value = if (card != null) state.value.copy(imported = ImportedCard(card, replaced = false)) else state.value.copy(error = "Memory card import failed.")
         refresh()
     }
 
     /** [clash]'s card beside the one of its name, under a new name. */
     fun keepBoth(clash: ImportClash) {
         state.value = state.value.copy(clash = null)
-        importAs(clash.uri, clash.name)
+        importCard(clash.uri, clash.name, keepBoth = true)
     }
 
     fun dismissClash() {
@@ -566,19 +601,6 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun cardDirectory(): File = File(MainActivityRuntime.assetCopyRoot(getApplication()), "memcards")
-
-    /** [name] in [directory], or "name-2", "name-3"... when it is taken. Compared ignoring case, as the
-     *  shared storage compares names, so an import never sits beside a card differing only in case. */
-    private fun uniqueFile(directory: File, name: String): File {
-        directory.mkdirs()
-        val taken = directory.list().orEmpty().map { it.lowercase(java.util.Locale.ROOT) }.toSet()
-        val base = name.substringBeforeLast('.', name)
-        val extension = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
-        var target = File(directory, name)
-        var index = 2
-        while (target.name.lowercase(java.util.Locale.ROOT) in taken) target = File(directory, "$base-$index$extension").also { index++ }
-        return target
-    }
 
     private fun directorySize(directory: File): Long = directory.walkTopDown().filter(File::isFile).sumOf(File::length)
 }
