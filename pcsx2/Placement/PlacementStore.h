@@ -94,6 +94,10 @@ namespace Placement
 	};
 
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes);
+	/// The record's plan that applies while `limits` hold; empty when it has none, or none they allow (PlanAllowedBy).
+	std::optional<Plan> StoredPlanFor(const StoredRecord& record, const Limits& limits, const std::vector<ProcessorClass>& classes);
+	/// Writes the record's kept plan, and the IOP's work kept with it.
+	void WriteKeptPlans(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const StoredRecord& record);
 	/// With `iop_work`, the PlacementIopWork line too.
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan,
 		std::optional<double> iop_work = {});

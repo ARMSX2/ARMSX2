@@ -55,6 +55,8 @@ namespace GameDatabaseSchema
 
 namespace Placement
 {
+	struct StoredRecord;
+
 	/// Who decided one of the three threads.
 	enum class ChoiceSource : u8
 	{
@@ -109,6 +111,10 @@ namespace Placement
 	/// masks are the standing ones of the structure stored (StandingMasks) and a thread it leaves out has its waits
 	/// spinning.
 	Plan PlanToStore(const Plan& kept, const Limits& limits, const Plan& earlier, const std::vector<ProcessorClass>& classes);
+
+	/// Takes `plan`, kept while `limits` held, into the record as PlanToStore gives it. `auto_start` is the structure Auto
+	/// starts from.
+	void RememberKept(StoredRecord& record, const Plan& plan, const Limits& limits, const Plan& auto_start, const std::vector<ProcessorClass>& classes);
 
 	/// What a game's database entry says: mtvu and iopThread, either way (an entry that turns a thread off forces it; one
 	/// that turns it on is Auto's start). backThread is not read: the controller turns the split on by measurement. Empty

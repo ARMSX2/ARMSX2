@@ -423,6 +423,17 @@ namespace Placement
 		return record;
 	}
 
+	std::optional<Plan> StoredPlanFor(const StoredRecord& record, const Limits& limits, const std::vector<ProcessorClass>& classes)
+	{
+		return (record.kept && PlanAllowedBy(*record.kept, limits, classes)) ? record.kept : std::nullopt;
+	}
+
+	void WriteKeptPlans(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const StoredRecord& record)
+	{
+		if (record.kept)
+			WriteKeptPlan(si, signature, classes, *record.kept, record.iop_work);
+	}
+
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan,
 		std::optional<double> iop_work)
 	{
