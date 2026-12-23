@@ -263,15 +263,11 @@ void SettingsWindow::changeEvent(QEvent* event)
 {
 	QWidget::changeEvent(event);
 
-	// Auto-tune can save into the game's settings file while this window is open, and every change here saves the whole
-	// in-memory copy over it. Changes are saved as made, so the copy has nothing unsaved: re-read it on activation.
+	// Auto-tune can save into the game's settings file while this window is open. Changes made here are saved at once, so
+	// the in-memory copy has nothing unsaved: re-read it on activation.
 	if (m_sif && event->type() == QEvent::ActivationChange && isActiveWindow())
 	{
-		if (FileSystem::FileExists(m_sif->GetFileName().c_str()))
-		{
-			m_sif->Clear();
-			m_sif->Load();
-		}
+		QtHost::RereadGameSettings(m_sif.get());
 		if (m_emulation_settings)
 			m_emulation_settings->updateAutoTuneSummary();
 	}

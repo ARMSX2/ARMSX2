@@ -262,8 +262,8 @@ void EmulationSettingsWidget::onResetAutoTuneClicked()
 		return;
 	}
 
-	// The file is edited here (and applied on the emulation thread when this game is running). The dialog holds its own copy of
-	// the file, which would write the old values back on its next change, so it is reopened from the file afterwards.
+	// The file is edited here (and applied on the emulation thread when this game is running). The dialog is reopened from the
+	// file afterwards, because its widgets still show the old values.
 	const AutoTune::ResetResult result = AutoTune::ResetForGame(dialog()->getSerial(), dialog()->getDiscCRC());
 
 	QString message;
