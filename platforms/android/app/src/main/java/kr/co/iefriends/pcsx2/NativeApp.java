@@ -579,9 +579,10 @@ public class NativeApp {
 	public static native String getHostfsDir();
 
 	/** Copy an ISO's files into hostfs/&lt;subdir&gt;/ so a host:-loading ELF can read them.
-	 *  Android cannot mount an ISO, so the app has to do this itself. Returns the file
-	 *  count, or -1 on failure. Must not be called while a game is running. */
-	public static native int extractIsoToHostfs(String isoPath, String subdir);
+	 *  Android cannot mount an ISO, so the app has to do this itself. Returns how many files
+	 *  were written and how many could not be, or null when the disc could not be read at
+	 *  all. Must not be called while a game is running. */
+	public static native int[] extractIsoToHostfs(String isoPath, String subdir);
 
 	/** Pair a boot ELF with the disc it needs -- desktop's "Properties -> Disc Path".
 	 *  Without it VMManager boots the ELF with NoDisc and a game that reads from the disc

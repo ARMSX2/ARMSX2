@@ -6729,37 +6729,39 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getHostfsDir(JNIEnv* env, jclass) {
  * reads through the global CDVD rather than taking a handle. REFUSES to run while a VM is alive:
  * that would yank the disc out from under a running game.
  *
- * Returns the number of files written, or -1 on failure. Flat copy of the root directory, which
- * is the layout the method wants -- these discs keep their data files at the top level.
+ * Returns the number of files written and the number that could not be, or null when the disc could
+ * not be read at all. A directory that could not be listed counts as one missing file.
  */
-extern "C" JNIEXPORT jint JNICALL
+extern "C" JNIEXPORT jintArray JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jstring p_iso, jstring p_subdir) {
     if (!p_iso || !p_subdir)
-        return -1;
+        return nullptr;
     if (VMManager::HasValidVM()) {
         Console.Error("extractIsoToHostfs: refusing while a VM is running");
-        return -1;
+        return nullptr;
     }
     const std::string iso_path = GetJavaString(env, p_iso);
     const std::string subdir = GetJavaString(env, p_subdir);
     if (iso_path.empty() || subdir.empty())
-        return -1;
+        return nullptr;
 
     const std::string dest = Path::Combine(Path::Combine(EmuFolders::DataRoot, "hostfs"), subdir);
     if (!FileSystem::CreateDirectoryPath(dest.c_str(), true)) {
         Console.Error("extractIsoToHostfs: cannot create '%s'", dest.c_str());
-        return -1;
+        return nullptr;
     }
 
     Error error;
     if (!cdvdLock(&error, CDVD_LOCK_WAIT)) {
         Console.Error("extractIsoToHostfs: cdvdLock failed");
-        return -1;
+        return nullptr;
     }
     CDVDsys_SetFile(CDVD_SourceType::Iso, iso_path);
     CDVDsys_ChangeSource(CDVD_SourceType::Iso);
 
-    int written = -1;
+    bool readable = false;
+    jint written = 0;
+    jint missing = 0;
     if (!DoCDVDopen(&error)) {
         Console.Error("extractIsoToHostfs: cannot open '%s'", iso_path.c_str());
     } else {
@@ -6767,7 +6769,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
         if (!iso.Open(&error)) {
             Console.Error("extractIsoToHostfs: not a readable ISO filesystem");
         } else {
-            written = 0;
+            readable = true;
             // Recursive: GetFilesInDirectory returns subdirectories alongside files, and a PS2
             // disc keeps plenty below the root (Outbreak has /PROG and /NTGUI2). A flat copy of
             // the root silently produced a folder missing most of the game.
@@ -6792,12 +6794,14 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
                     const std::optional<IsoReader::ISODirectoryEntry> de = iso.LocateFile(name, &error);
                     if (!de.has_value()) {
                         Console.Error("extractIsoToHostfs: cannot locate '%s'", name.c_str());
+                        missing++;
                         continue;
                     }
 
                     auto fp = FileSystem::OpenManagedCFile(out.c_str(), "wb", &error);
                     if (!fp) {
                         Console.Error("extractIsoToHostfs: failed opening '%s'", out.c_str());
+                        missing++;
                         continue;
                     }
 
@@ -6843,15 +6847,18 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
                     fp.reset();
                     if (!ok) {
                         FileSystem::DeleteFilePath(out.c_str());
+                        missing++;
                         continue;
                     }
                     written++;
                 }
-                if (list_error.IsValid())
+                if (list_error.IsValid()) {
                     Console.ErrorFmt("extractIsoToHostfs: files of directory '{}' are missing: {}", dir, list_error.GetDescription());
+                    missing++;
+                }
             };
             copy_dir(std::string());
-            Console.WriteLnFmt("extractIsoToHostfs: wrote {} file(s) to {}", written, dest);
+            Console.WriteLnFmt("extractIsoToHostfs: wrote {} file(s) to {}, {} missing", written, dest, missing);
         }
         DoCDVDclose();
     }
@@ -6859,7 +6866,14 @@ Java_kr_co_iefriends_pcsx2_NativeApp_extractIsoToHostfs(JNIEnv* env, jclass, jst
     // unlock: a boot that waits for the lock opens its own disc as soon as it is free.
     CDVDsys_ChangeSource(CDVD_SourceType::NoDisc);
     cdvdUnlock();
-    return written;
+    if (!readable)
+        return nullptr;
+
+    const jint counts[] = {written, missing};
+    const jintArray ret = env->NewIntArray(2);
+    if (ret)
+        env->SetIntArrayRegion(ret, 0, 2, counts);
+    return ret;
 }
 
 /**
