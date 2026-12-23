@@ -192,12 +192,17 @@ internal class Pictures(
         return true
     }
 
-    /** Fills a circle with the street map around a position in decimetres. [k] is the drawing's units to a decimetre. */
-    fun streets(canvas: Canvas, x: Float, y: Float, radius: Float, east: Int, north: Int, k: Float): Boolean {
+    /**
+     * Fills a circle with the map around a position in decimetres. [k] is the drawing's units to a decimetre, and [pixel]
+     * the decimetres to one of the map's pixels: 128 of them are 500 metres in a Grand Theft Auto game.
+     */
+    fun streets(
+        canvas: Canvas, x: Float, y: Float, radius: Float, east: Int, north: Int, k: Float, pixel: Float = 5000f / 128,
+    ): Boolean {
         val tile = map ?: return false
         val shader = streets ?: return false
-        // North is up, the world's origin is in the middle, and 128 pixels are 500 metres.
-        val scale = k * 5000 / 128
+        // North is up, and the world's origin is in the middle.
+        val scale = k * pixel
         matrix.setScale(scale, scale)
         matrix.postTranslate(x - east * k - tile.width * scale / 2, y + north * k - tile.height * scale / 2)
         shader.setLocalMatrix(matrix)
