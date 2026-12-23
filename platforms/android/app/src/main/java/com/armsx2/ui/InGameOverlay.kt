@@ -187,7 +187,7 @@ object InGameOverlay {
         return if (serial == currentSerial.value) settingsState.value else ConfigStore.resolveForDisplay(serial)
     }
 
-    /** Changes the running game's settings from outside a settings screen (the second screen).
+    /** Changes the running game's settings from outside a settings screen (a hotkey, the second screen).
      *  [change] gets them as they are stored: [settingsState] can hold the global settings or another
      *  game's, whichever a settings screen loaded last. */
     fun changeRunningGame(change: (Settings) -> Settings) {
@@ -196,23 +196,19 @@ object InGameOverlay {
         save(scopeOf(serial), serial, stored, change(stored))
     }
 
-    /** Step the internal resolution multiplier up/down (1x..8x), apply it live, and persist it to the
-     *  running game's tier, per-game when it has a serial. Returns the multiplier in force. */
+    /** Steps the running game's resolution up or down, 1x to 8x, and returns the multiplier in force. */
     fun stepResolution(dir: Int): Int {
-        val next = (MainActivityRuntime.upscale.value.toInt() + dir).coerceIn(1, 8)
-        val nf = next.toFloat()
-        MainActivityRuntime.upscale.value = nf
-        runCatching { NativeApp.renderUpscalemultiplier(nf) }
-        runCatching {
-            val serial = MainActivityRuntime.currentGame.value?.serial?.takeIf { it.isNotBlank() }
-            val resolved = ConfigStore.resolveForGame(serial)
-            ConfigStore.save(
-                if (serial != null) SettingsScope.Game else SettingsScope.Global,
-                serial,
-                resolved.copy(output = resolved.output.copy(upscaleFloat = nf)),
-            )
+        val current = MainActivityRuntime.upscale.value
+        val next = (current.toInt() + dir).coerceIn(1, 8).toFloat()
+        // At an end of the scale there can be nothing to change, and a save makes the core load every setting.
+        if (next != current || next != ConfigStore.resolveForGame(runningGameKey()).output.upscaleFloat) {
+            // The save only sends the resolution when the stored one changes, and the core can run at another.
+            // Sent first: the settings load after it turns the fixes for upscaling on above 1x and off at 1x.
+            MainActivityRuntime.upscale.value = next
+            runCatching { NativeApp.renderUpscalemultiplier(next) }
+            changeRunningGame { it.copy(output = it.output.copy(upscaleFloat = next)) }
         }
-        return next
+        return next.toInt()
     }
 
     /** Points the menu's settings at the game that runs: when it opens, and when Swap Disc's game
