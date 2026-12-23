@@ -1828,6 +1828,8 @@ struct Pcsx2Config
 	// Fall back aspect ratio for games that have patches (when AspectRatioType::RAuto4_3_3_2) is active.
 	float CurrentCustomAspectRatio = 0.f;
 	bool IsPortableMode = false;
+	// VMManager::ToggleTextureDumping()'s choice, while the stored one differs from it.
+	std::optional<bool> TextureDumpingChoice;
 
 	// Where the resolved EE cycle rate came from; the resolved integer cannot say. The same
 	// -1 can be the global default, a game database entry, or a key the player wrote for

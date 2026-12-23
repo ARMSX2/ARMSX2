@@ -660,6 +660,76 @@ TEST_F(VMSettings, AVideoEndsWithTheMachine)
 	}
 }
 
+// The hotkey's choice is not stored. It outlasts a change of another setting, and ends when the stored choice changes.
+TEST_F(VMSettings, AChangeKeepsTextureDumpingAsTheHotkeySetIt)
+{
+	for (const bool stored : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithSettings();
+				const auto store = [](bool dumping) {
+					Settings().SetBoolValue("EmuCore/GS", "DumpReplaceableTextures", dumping);
+					VMManager::ApplySettings();
+				};
+				const auto dumps = []() {
+					MTGS::WaitGS(false);
+					CHECK_IN_CHILD(GSConfig.DumpReplaceableTextures == EmuConfig.GS.DumpReplaceableTextures);
+					return GSConfig.DumpReplaceableTextures;
+				};
+				store(stored);
+				CHECK_IN_CHILD(VMManager::ToggleTextureDumping() == !stored);
+				CHECK_IN_CHILD(dumps() == !stored);
+
+				for (const int scale : {2, 3})
+				{
+					Settings().SetFloatValue("EmuCore/GS", "upscale_multiplier", static_cast<float>(scale));
+					VMManager::ApplySettings();
+					CHECK_IN_CHILD(EmuConfig.GS.UpscaleMultiplier == static_cast<float>(scale));
+					CHECK_IN_CHILD(dumps() == !stored);
+				}
+
+				// Pressed again it is back at the stored choice, and a change of that counts at once.
+				CHECK_IN_CHILD(VMManager::ToggleTextureDumping() == stored);
+				store(!stored);
+				CHECK_IN_CHILD(dumps() == !stored);
+				store(stored);
+				CHECK_IN_CHILD(dumps() == stored);
+
+				// So does one made while the hotkey's choice stands.
+				CHECK_IN_CHILD(VMManager::ToggleTextureDumping() == !stored);
+				store(!stored);
+				CHECK_IN_CHILD(dumps() == !stored);
+				store(stored);
+				CHECK_IN_CHILD(dumps() == stored);
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// The next game starts with the stored choice.
+TEST_F(VMSettings, TextureDumpingFromTheHotkeyEndsWithTheGame)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithSettings();
+			Settings().SetBoolValue("EmuCore/GS", "DumpReplaceableTextures", false);
+			CHECK_IN_CHILD(VMManager::ToggleTextureDumping());
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(EmuConfig.GS.DumpReplaceableTextures);
+
+			VMManager::Shutdown(false);
+			CHECK_IN_CHILD(!EmuConfig.GS.DumpReplaceableTextures);
+			CHECK_IN_CHILD(!VMManager::ToggleTextureDumping());
+			VMManager::Internal::SetStateForTests(VMState::Paused);
+			VMManager::ApplySettings();
+			CHECK_IN_CHILD(!EmuConfig.GS.DumpReplaceableTextures);
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
 // The deinterlacing a patch asks for is what the picture is made with, on the GS thread, as soon as the patch is on.
 TEST_F(VMSettings, APatchSwitchedOnOrOffChangesTheDeinterlacing)
 {

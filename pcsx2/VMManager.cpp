@@ -1280,6 +1280,10 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 {
 	SettingsLoadWrapper slw(si);
 	EmuConfig.LoadSave(slw);
+	if (!HasValidVM() || EmuConfig.TextureDumpingChoice == EmuConfig.GS.DumpReplaceableTextures)
+		EmuConfig.TextureDumpingChoice.reset();
+	else if (EmuConfig.TextureDumpingChoice.has_value())
+		EmuConfig.GS.DumpReplaceableTextures = *EmuConfig.TextureDumpingChoice;
 	UpdateCurrentAspectRatio();
 #if defined(__ANDROID__)
 	// Both full settings loads and ELF changes resolve the two INI layers here.
@@ -1640,10 +1644,13 @@ bool VMManager::ToggleTextureDumping()
 	if (!HasValidVM())
 		return false;
 
-	EmuConfig.GS.DumpReplaceableTextures = !EmuConfig.GS.DumpReplaceableTextures;
+	const bool dumping = !EmuConfig.GS.DumpReplaceableTextures;
+	EmuConfig.GS.DumpReplaceableTextures = dumping;
+	// A second press is back at the stored choice.
+	EmuConfig.TextureDumpingChoice = EmuConfig.TextureDumpingChoice.has_value() ? std::nullopt : std::optional<bool>(dumping);
 	if (MTGS::IsOpen())
 		MTGS::ApplySettings();
-	return EmuConfig.GS.DumpReplaceableTextures;
+	return dumping;
 }
 
 bool VMManager::ReloadGameSettings()

@@ -205,8 +205,9 @@ namespace VMManager
 	/// without reapplying unrelated settings or changing the speed limiter.
 	void ApplyDynamicPacing();
 
-	/// CPU thread only. Turns texture dumping on or off for the running game, without storing it.
-	/// Returns whether it is on now, false without a game.
+	/// CPU thread only. Turns texture dumping on or off for the running game, without storing it: it
+	/// stays that way until the stored choice changes or the game ends. Returns whether it is on now,
+	/// false without a game.
 	bool ToggleTextureDumping();
 
 	/// Reloads game patches.

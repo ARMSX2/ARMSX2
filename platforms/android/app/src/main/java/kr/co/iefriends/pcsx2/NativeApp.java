@@ -1170,8 +1170,8 @@ public class NativeApp {
 
 	public static native void renderPreloading(int value);
 
-	/** Flip texture dumping on/off live (PCSX2's ToggleTextureDumping hotkey).
-	 *  Returns the new state. Runtime-only; no-op (returns false) with no VM. */
+	/** Flip texture dumping on/off live, without storing it: it stays that way until the stored setting
+	 *  changes or the game ends. Returns the new state; no-op (returns false) with no VM. */
 	public static native boolean toggleTextureDumping();
 
 	/** Create a memory card in the memcards folder. type: 1=File, 2=Folder.
