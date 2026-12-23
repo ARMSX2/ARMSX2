@@ -893,6 +893,92 @@ TEST_F(CdvdLock, TheSecondLayerIsFoundInEveryFormOfTheImage)
 	}
 }
 
+// A mounted disc of two layers whose file changes while it is open.
+class SecondLayer : public CdvdLock
+{
+protected:
+	// Far enough from the start that it is not read ahead when the image is opened.
+	static constexpr u32 LAYER1 = 1024;
+
+	void SetUp() override
+	{
+		CdvdLock::SetUp();
+		m_image = MakeImage("SLUS_999.07", 0x700000);
+		std::memcpy(&m_image[16 * SECTOR + offsetof(IsoReader::ISOPrimaryVolumeDescriptor, total_sectors_le)], &LAYER1, sizeof(LAYER1));
+		m_image.resize(2 * LAYER1 * SECTOR);
+		std::memcpy(&m_image[LAYER1 * SECTOR], &m_image[16 * SECTOR], SECTOR);
+		m_path = Path::Combine(m_games, "2 layers.iso");
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(m_path.c_str(), m_image.data(), m_image.size()));
+		ASSERT_TRUE(cdvdLock());
+		CDVDsys_ChangeSource(CDVD_SourceType::Iso);
+		ASSERT_TRUE(CDVD->open(m_path, nullptr));
+	}
+
+	void TearDown() override
+	{
+		DoCDVDclose();
+		cdvdUnlock();
+		CdvdLock::TearDown();
+	}
+
+	// The first sectors of the image are what the file holds from now on.
+	void WriteFile(u32 sectors)
+	{
+		{
+			const auto file = FileSystem::OpenManagedCFile(m_path.c_str(), "r+b");
+			ASSERT_NE(file, nullptr);
+			ASSERT_EQ(std::fwrite(m_image.data(), SECTOR, sectors, file.get()), sectors);
+		}
+		std::filesystem::resize_file(m_path, sectors * SECTOR);
+
+		// The reader's cache is small: these sectors take the place of all that it has.
+		u8 sector[SECTOR];
+		for (u32 lsn = 17; lsn < LAYER1; lsn += 32)
+			EXPECT_EQ(DoCDVDreadSector(sector, lsn, CDVD_MODE_2048), 0);
+	}
+
+	static int Layers()
+	{
+		s32 dual = -1;
+		u32 layer1 = 0;
+		EXPECT_EQ(CDVD->getDualInfo(&dual, &layer1), 0);
+		EXPECT_EQ(layer1, (dual == 1) ? LAYER1 : (2 * LAYER1));
+		return dual + 1;
+	}
+
+	std::vector<u8> m_image;
+	std::string m_path;
+};
+
+TEST_F(SecondLayer, IsLookedForAgainWhenItCouldNotBeRead)
+{
+	WriteFile(LAYER1);
+	EXPECT_EQ(Layers(), 1);
+	EXPECT_EQ(Layers(), 1);
+	WriteFile(2 * LAYER1);
+	EXPECT_EQ(Layers(), 2);
+}
+
+// The drive asks at every seek.
+TEST_F(SecondLayer, IsNotLookedForAgainWhenItWasFound)
+{
+	EXPECT_EQ(Layers(), 2);
+	WriteFile(LAYER1);
+	EXPECT_EQ(Layers(), 2);
+}
+
+TEST_F(SecondLayer, IsNotLookedForAgainWhenThereWasNone)
+{
+	std::vector<u8> descriptor(SECTOR);
+	std::swap_ranges(descriptor.begin(), descriptor.end(), &m_image[LAYER1 * SECTOR]);
+	WriteFile(2 * LAYER1);
+	EXPECT_EQ(Layers(), 1);
+
+	std::swap_ranges(descriptor.begin(), descriptor.end(), &m_image[LAYER1 * SECTOR]);
+	WriteFile(2 * LAYER1);
+	EXPECT_EQ(Layers(), 1);
+}
+
 TEST_F(CdvdLock, ACdSectorReadFillsWhatItsModeAsksForAndNoMore)
 {
 	struct

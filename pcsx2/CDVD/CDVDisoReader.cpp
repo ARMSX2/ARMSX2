@@ -116,10 +116,13 @@ static bool testForPrimaryVolumeDescriptor(const InputIsoFile& image, const std:
 
 s32 SearchLayer1Start(InputIsoFile& image)
 {
-	std::array<u8, CD_FRAMESIZE_RAW> buffer;
+	// A read past the end of the image succeeds and leaves the buffer as it was.
+	std::array<u8, CD_FRAMESIZE_RAW> buffer = {};
 
 	// The ISO9660 primary volume descriptor for layer 0 is located at sector 16
-	if (image.ReadSync(buffer.data(), 16) <= 0 || !testForPrimaryVolumeDescriptor(image, buffer))
+	if (image.ReadSync(buffer.data(), 16) < 0)
+		return -2;
+	if (!testForPrimaryVolumeDescriptor(image, buffer))
 	{
 		Console.Error("isoFile: Invalid layer0 Primary Volume Descriptor");
 		return -1;
@@ -136,8 +139,9 @@ s32 SearchLayer1Start(InputIsoFile& image)
 	{
 		// The layer 1 start LSN contains the primary volume descriptor for layer 1.
 		// The check might be a bit unnecessary though.
-		if (image.ReadSync(buffer.data(), blockresult) <= 0)
-			return -1;
+		buffer = {};
+		if (image.ReadSync(buffer.data(), blockresult) < 0)
+			return -2;
 
 		if (!testForPrimaryVolumeDescriptor(image, buffer))
 		{
@@ -155,8 +159,8 @@ static void FindLayer1Start()
 	if (layer1searched)
 		return;
 
-	layer1searched = true;
 	layer1start = SearchLayer1Start(iso);
+	layer1searched = (layer1start != -2);
 }
 
 // Should return 0 if no error occurred, or -1 if layer detection FAILED.

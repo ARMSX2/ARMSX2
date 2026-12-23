@@ -96,7 +96,8 @@ protected:
 	void FindParts();
 };
 
-/// The sector where the second layer of a dual-layer disc starts, or -1 when none is found.
+/// The sector where the second layer of a dual-layer disc starts. -1 when there is none, -2 when a sector that would tell
+/// cannot be read.
 s32 SearchLayer1Start(InputIsoFile& image);
 
 class OutputIsoFile final

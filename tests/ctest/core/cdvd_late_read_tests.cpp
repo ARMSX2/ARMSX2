@@ -4,7 +4,7 @@
 // A host disc read that is not done when the emulated drive wants the sector: the ISO layer says so instead of
 // blocking, the right sector arrives in the end, and the drive looks again later instead of stopping the emulation.
 // A host disc read that fails: the ISO layer says so however much of the sector it had, and the drive ends the game's
-// command with an error and tells the player, and the search for a disc's second layer finds none.
+// command with an error and tells the player, and the search for a disc's second layer says that it could not tell.
 
 #include "CDVD/CDVD.h"
 #include "CDVD/CDVDcommon.h"
@@ -410,22 +410,22 @@ TEST_F(LayerSearch, TheSecondLayerIsFound)
 	EXPECT_EQ(SearchAfterAGoodDisc(), static_cast<s32>(TwoLayerReader::LAYER1));
 }
 
-TEST_F(LayerSearch, ADiscWhoseFirstDescriptorCannotBeReadHasOneLayer)
+TEST_F(LayerSearch, ADiscWithoutOneOfTheDescriptorsHasOneLayer)
 {
-	m_disc.reader->bad_sector = 16;
-	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
-	m_disc.reader->bad_sector = -1;
-	m_disc.reader->missing_sector = 16;
-	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
+	for (const u32 sector : {16u, TwoLayerReader::LAYER1})
+	{
+		m_disc.reader->missing_sector = sector;
+		EXPECT_EQ(SearchAfterAGoodDisc(), -1) << "sector " << sector;
+	}
 }
 
-TEST_F(LayerSearch, ADiscWithNothingAfterItsFirstLayerHasOneLayer)
+TEST_F(LayerSearch, ADescriptorThatCannotBeReadLeavesTheAnswerOpen)
 {
-	m_disc.reader->missing_sector = TwoLayerReader::LAYER1;
-	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
-	m_disc.reader->missing_sector = -1;
-	m_disc.reader->bad_sector = TwoLayerReader::LAYER1;
-	EXPECT_EQ(SearchAfterAGoodDisc(), -1);
+	for (const u32 sector : {16u, TwoLayerReader::LAYER1})
+	{
+		m_disc.reader->bad_sector = sector;
+		EXPECT_EQ(SearchAfterAGoodDisc(), -2) << "sector " << sector;
+	}
 }
 
 // The search for the type of an image reads the first descriptor, too.
