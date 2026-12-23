@@ -676,7 +676,8 @@ namespace GamePanels
 				Lay(map, static_cast<int>(x), static_cast<int>(y), icons, icon->left, icon->top, icon->width, icon->height);
 		}
 
-		/// One statement of a map's description: a word, and what follows it up to a semicolon, separated by commas.
+		/// One statement of a map's description: a word, and what follows it up to a semicolon, separated by commas. The game's
+		/// longest description has 57 of them, and none has more than 7 values.
 		struct Statement
 		{
 			std::string word;
@@ -686,8 +687,10 @@ namespace GamePanels
 			float Number(size_t i) const { return i < values.size() ? std::strtof(values[i].c_str(), nullptr) : 0; }
 		};
 
+		/// Reads a description up to the first thing that is too long for one.
 		std::vector<Statement> Statements(Bytes description)
 		{
+			constexpr size_t most_statements = 256, most_values = 16;
 			std::vector<Statement> all;
 			Statement current;
 			const std::string_view text = TextIn(description, 0, description.size());
@@ -716,6 +719,8 @@ namespace GamePanels
 						current.values.emplace_back();
 					current.values.back() += c;
 				}
+				if (all.size() == most_statements || current.values.size() == most_values)
+					break;
 			}
 			return all;
 		}

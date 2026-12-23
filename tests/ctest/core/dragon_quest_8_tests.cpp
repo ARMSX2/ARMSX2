@@ -941,6 +941,12 @@ TEST(DragonQuest8, ABrokenDiscGivesNoMap)
 	refuses(TownDisc("CAMPOS 0,1,1; CAMREF 0,0,0;"), "no angle");
 	refuses(TownDisc("CAMPROJ 40; CAMPOS 0,1,0; CAMREF 0,0,0;"), "straight down");
 	refuses(TownDisc("/*"), "no description");
+	const auto after = [](std::string text) { return TownDisc(text.append(TOWN_TEXT)); };
+	Collector town;
+	EXPECT_TRUE(PublishDisc(GAME, after(std::string(200, ';')).Reader(), town.Sink(), scene));
+	EXPECT_TRUE(PublishDisc(GAME, after("MARK " + std::string(15, ',') + ";").Reader(), town.Sink(), scene));
+	refuses(after(std::string(256, ';')), "more statements than any map has");
+	refuses(after("MARK " + std::string(16, ',') + ";"), "more values than any statement has");
 	refuses(TownDisc(TOWN_TEXT, 256), "another size");
 	Bytes cut = Package({{"m01_navi.img", Pictures({{"m01_navi0", 512, 448}})}});
 	cut.resize(cut.size() - 80 - 512);
