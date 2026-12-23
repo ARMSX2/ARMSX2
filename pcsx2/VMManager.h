@@ -264,10 +264,11 @@ namespace VMManager
 	/// Saves state to the specified slot.
 	void SaveStateToSlot(s32 slot, bool zip_on_thread, std::function<void(const std::string&)> error_callback);
 
-	/// Saves a state to memory.
+	/// Saves a state to memory, under the same conditions as SaveState(). `state` is left alone if it is refused.
+	/// For a frontend that keeps the states itself. It may take one every frame to rewind, so this shows no messages.
 	bool SaveStateToBuffer(std::vector<u8>* state, Error* error);
 
-	/// Loads a state that SaveStateToBuffer() saved.
+	/// Loads a state that SaveStateToBuffer() saved, under the same conditions and with the same result as LoadState().
 	bool LoadStateFromBuffer(std::span<const u8> state, Error* error);
 
 	/// Waits until all compressing save states have finished saving to disk.

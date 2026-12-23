@@ -3388,7 +3388,6 @@ static void FinishStateLoad(const char* filename)
 		MTGS::PresentCurrentFrame();
 	}
 
-	MemcardBusy::CheckSaveStateDependency();
 	AutoTune::OnSceneChanged();
 	Placement::OnSceneChanged();
 
@@ -3420,11 +3419,13 @@ bool PineDebug::Checkpoint::Reload(Error* error)
 		return false;
 	}
 	FinishStateLoad(label);
+	MemcardBusy::CheckSaveStateDependency();
 	return true;
 }
 #endif
 
-bool VMManager::DoLoadState(const char* filename, Error* error)
+// Whether a state may be loaded now. If so, what refers to the machine as it is now ends here.
+static bool BeginStateLoad(const char* filename, Error* error)
 {
 	if (!PineDebug::Checkpoint::Input().empty())
 	{
@@ -3447,6 +3448,13 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 	}
 	PineDebug::Invalidate();
 	Host::OnSaveStateLoading(filename);
+	return true;
+}
+
+bool VMManager::DoLoadState(const char* filename, Error* error)
+{
+	if (!BeginStateLoad(filename, error))
+		return false;
 
 	// The file may still be being written.
 	WaitForSaveStateFlush();
@@ -3454,27 +3462,32 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 		return false;
 
 	FinishStateLoad(filename);
+	MemcardBusy::CheckSaveStateDependency();
 	return true;
+}
+
+// The machine as it is now, for a save state.
+static std::unique_ptr<ArchiveEntryList> DownloadState(Error* error)
+{
+	if (GSDumpReplayer::IsReplayingDump())
+	{
+		Error::SetString(error, TRANSLATE_STR("VMManager", "Cannot save state while replaying a GS dump."));
+		return nullptr;
+	}
+	if (PineDebug::Dirty())
+	{
+		Error::SetStringView(error, "Cannot save an edited debugger session.");
+		return nullptr;
+	}
+
+	IopThread::VmHold iop_hold;
+	return SaveState_DownloadState(error);
 }
 
 void VMManager::DoSaveState(const char* filename, s32 slot_for_message, bool zip_on_thread, bool backup_old_state, std::function<void(const std::string&)> error_callback)
 {
-	if (GSDumpReplayer::IsReplayingDump())
-	{
-		error_callback(TRANSLATE_STR("VMManager", "Cannot save state while replaying a GS dump."));
-		return;
-	}
-	if (PineDebug::Dirty())
-	{
-		if (error_callback)
-			error_callback("Cannot save an edited debugger session.");
-		return;
-	}
-
-	IopThread::VmHold iop_hold;
-
 	Error error;
-	std::unique_ptr<ArchiveEntryList> elist = SaveState_DownloadState(&error);
+	std::unique_ptr<ArchiveEntryList> elist = DownloadState(&error);
 	if (!elist)
 	{
 		error_callback(error.GetDescription());
@@ -3611,7 +3624,7 @@ u32 VMManager::DeleteSaveStates(const char* game_serial, u32 game_crc, bool also
 	return deleted;
 }
 
-bool VMManager::LoadState(const char* filename, Error* error)
+static bool CanLoadState(Error* error)
 {
 	if (Achievements::IsHardcoreModeActive())
 	{
@@ -3627,7 +3640,12 @@ bool VMManager::LoadState(const char* filename, Error* error)
 		return false;
 	}
 
-	return DoLoadState(filename, error);
+	return true;
+}
+
+bool VMManager::LoadState(const char* filename, Error* error)
+{
+	return CanLoadState(error) && DoLoadState(filename, error);
 }
 
 bool VMManager::LoadStateFromSlot(s32 slot, bool backup, Error* error)
@@ -3642,22 +3660,7 @@ bool VMManager::LoadStateFromSlot(s32 slot, bool backup, Error* error)
 		return false;
 	}
 
-	if (Achievements::IsHardcoreModeActive())
-	{
-		Error::SetString(error,
-			TRANSLATE_STR("VMManager", "Cannot load state while RetroAchievements Hardcore Mode is active."));
-		return false;
-	}
-
-	if (MemcardBusy::IsBusy())
-	{
-		Error::SetString(error,
-			TRANSLATE_STR("VMManager",
-				"The memory card is busy, so the state load operation has been cancelled to prevent data loss."));
-		return false;
-	}
-
-	if (!DoLoadState(filename.c_str(), error))
+	if (!LoadState(filename.c_str(), error))
 		return false;
 
 #ifdef __ANDROID__
@@ -3729,13 +3732,25 @@ void VMManager::SaveStateToSlot(s32 slot, bool zip_on_thread, std::function<void
 
 bool VMManager::SaveStateToBuffer(std::vector<u8>* state, Error* error)
 {
-	std::unique_ptr<ArchiveEntryList> elist = SaveState_DownloadState(error);
+	if (MemcardBusy::IsBusy())
+	{
+		Error::SetString(error, TRANSLATE_STR("VMManager",
+			"The memory card is busy, so the state save operation has been cancelled to prevent data loss."));
+		return false;
+	}
+
+	std::unique_ptr<ArchiveEntryList> elist = DownloadState(error);
 	return elist && SaveState_ZipToBuffer(std::move(elist), SaveState_SaveScreenshot(), state, error);
 }
 
 bool VMManager::LoadStateFromBuffer(std::span<const u8> state, Error* error)
 {
-	return SaveState_UnzipFromBuffer(state.data(), state.size(), error);
+	constexpr const char* label = "<memory>";
+	if (!CanLoadState(error) || !BeginStateLoad(label, error) || !SaveState_UnzipFromBuffer(state.data(), state.size(), error))
+		return false;
+
+	FinishStateLoad(label);
+	return true;
 }
 
 LimiterModeType VMManager::GetLimiterMode()

@@ -17,6 +17,7 @@
 #include "HardDiskTestSupport.h"
 #include "StubHostTasks.h"
 
+#include "Achievements.h"
 #include "Autosave.h"
 #include "CDVD/CDVDcommon.h"
 #include "COP0.h"
@@ -25,6 +26,7 @@
 #include "DEV9/DEV9.h"
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
+#include "GSPace.h"
 #include "Gif_Unit.h"
 #include "Host.h"
 #include "INISettingsInterface.h"
@@ -32,6 +34,7 @@
 #include "ImGui/ImGuiManager.h"
 #include "Input/InputManager.h"
 #include "IopMem.h"
+#include "IopThread/IopThreadVm.h"
 #include "MTGS.h"
 #include "MTVU.h"
 #include "Memory.h"
@@ -64,6 +67,7 @@
 #include <zip.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -1150,6 +1154,148 @@ TEST_F(VMReset, ARecordingKeepsTheOlderStateThatIsBeingWritten)
 			CHECK_IN_CHILD(cpuRegs.pc == old_pc);
 			CHECK_IN_CHILD(VMManager::LoadState(state.c_str()));
 			CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The IOP thread runs beside the EE. It has to stand still while a state reads what it owns.
+TEST_F(VMReset, TheIopStandsStillWhileAStateIsSaved)
+{
+	for (const bool in_memory : {false, true})
+	{
+		SCOPED_TRACE(in_memory);
+		EXPECT_EXIT(
+			{
+				PauseSavableGame();
+				// The state asks the GS thread for its part. That thread is busy here until it has seen the hold.
+				static std::atomic<bool> held = false;
+				MTGS::RunOnGSThread([]() {
+					for (int i = 0; i < 200 && !held; i++)
+					{
+						held = IopThread::g_thread.HoldDepth() > 0;
+						std::this_thread::sleep_for(std::chrono::milliseconds(10));
+					}
+				});
+				std::vector<u8> state;
+				if (in_memory)
+					CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+				else
+					CHECK_IN_CHILD(SaveTo(SlotPath(1)).empty());
+				CHECK_IN_CHILD(held);
+				CHECK_IN_CHILD(IopThread::g_thread.HoldDepth() == 0);
+				PassAndDeleteStates();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
+// A card that is being written would be left half written by a load, and a state saved then would write to it again later.
+TEST_F(VMReset, AStateInMemoryWaitsForTheMemoryCard)
+{
+	EXPECT_EXIT(
+		{
+			constexpr u32 running_pc = kGamePc + 0x100;
+			PauseSavableGame();
+			std::vector<u8> state;
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+			const std::vector<u8> saved = state;
+
+			cpuRegs.pc = running_pc;
+			MemcardBusy::SetBusy();
+			Error save_error;
+			CHECK_IN_CHILD(!VMManager::SaveStateToBuffer(&state, &save_error));
+			CHECK_IN_CHILD(save_error.GetDescription().find("memory card is busy") != std::string::npos);
+			CHECK_IN_CHILD(state == saved);
+			Error load_error;
+			CHECK_IN_CHILD(!VMManager::LoadStateFromBuffer(state, &load_error));
+			CHECK_IN_CHILD(load_error.GetDescription().find("memory card is busy") != std::string::npos);
+			CHECK_IN_CHILD(cpuRegs.pc == running_pc);
+
+			MemcardBusy::ClearBusy();
+			CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
+			CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// What the pacing holds back belongs to the game that ran before the load.
+TEST_F(VMReset, AStateFromMemoryLeavesNothingOfTheGameBefore)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			std::vector<u8> state;
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+			GSPace::SeedHoldsForTest();
+			CHECK_IN_CHILD(GSPace::HeldSignalsForTest() != 0);
+			CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
+			CHECK_IN_CHILD(GSPace::HeldSignalsForTest() == 0);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The warning that the game was not saved to a card for a long time comes with every state that the player saves or loads.
+// A frontend that rewinds takes one every frame.
+TEST_F(VMReset, AStateInMemoryShowsNoWarningAboutTheCard)
+{
+	EXPECT_EXIT(
+		{
+			static int warnings = 0;
+			PauseSavableGame();
+			g_FrameCount = NUM_FRAMES_BEFORE_SAVESTATE_DEPENDENCY_WARNING + 1;
+			ImGuiManager::SetOSDMessageHook([](std::string_view key, std::string_view, float) { warnings += (key == "MemcardBusy"); });
+			CHECK_IN_CHILD(SaveTo(SlotPath(1)).empty());
+			CHECK_IN_CHILD(warnings == 1);
+			CHECK_IN_CHILD(VMManager::LoadState(SlotPath(1).c_str()));
+			CHECK_IN_CHILD(warnings == 2);
+
+			std::vector<u8> state;
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+			CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
+			CHECK_IN_CHILD(warnings == 2);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+namespace
+{
+	// Hardcore mode, on. The login it needs is one that never succeeds: no server has a name that ends in .invalid.
+	void StartHardcoreMode()
+	{
+		static MemorySettingsInterface secrets;
+		Host::Internal::SetSecretsSettingsLayer(&secrets);
+		secrets.SetStringValue("Achievements", "Token", "token");
+		Settings().SetStringValue("Achievements", "Username", "player");
+		Settings().SetStringValue("Achievements", "Host", "http://achievements.invalid");
+		Settings().SetBoolValue("Achievements", "Enabled", true);
+		Settings().SetBoolValue("Achievements", "ChallengeMode", true);
+		EmuFolders::Cache = ::testing::TempDir();
+		EmuConfig.Achievements.Enabled = true;
+		EmuConfig.Achievements.HardcoreMode = true;
+		CHECK_IN_CHILD(Achievements::Initialize());
+		CHECK_IN_CHILD(Achievements::ResetHardcoreMode(true));
+		CHECK_IN_CHILD(Achievements::IsHardcoreModeActive());
+	}
+} // namespace
+
+TEST_F(VMReset, AStateFromMemoryIsRefusedInHardcoreMode)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			std::vector<u8> state;
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+			cpuRegs.pc = kGamePc + 0x100;
+			StartHardcoreMode();
+			CHECK_IN_CHILD(VMManager::SaveStateToBuffer(&state, nullptr));
+			CHECK_IN_CHILD(!VMManager::LoadStateFromBuffer(state, nullptr));
+			Achievements::DisableHardcoreMode();
+			CHECK_IN_CHILD(VMManager::LoadStateFromBuffer(state, nullptr));
 			PassAndDeleteStates();
 		},
 		::testing::ExitedWithCode(0), "");
