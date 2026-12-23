@@ -68,6 +68,11 @@ namespace Achievements
 	/// Called when the system changes game, or is booting.
 	void GameChanged(u32 disc_crc, u32 crc);
 
+#ifdef PCSX2_RECOMPILER_TESTS
+	/// Tests only: makes `hash` the running game's, as if its disc had been read. Its set loads now, or with the next login.
+	void SetGameHashForTests(std::string hash);
+#endif
+
 	/// Play achievement related sounds effects
 	void PlayAchievementSound(bool is_specific_sound_enabled, const std::string& custom_sound_name, const std::string& default_sound_name);
 

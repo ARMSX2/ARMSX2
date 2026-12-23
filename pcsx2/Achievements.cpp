@@ -1502,6 +1502,16 @@ void Achievements::GameChanged(u32 disc_crc, u32 crc)
 	IdentifyGame(disc_crc, crc);
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+void Achievements::SetGameHashForTests(std::string hash)
+{
+	const auto lock = GetLock();
+	s_game_hash = std::move(hash);
+	if (IsLoggedInOrLoggingIn())
+		BeginLoadGame();
+}
+#endif
+
 void Achievements::IdentifyGame(u32 disc_crc, u32 crc)
 {
 	// If we're currently loading the ELF, assume that we're going to load the default ELF.
