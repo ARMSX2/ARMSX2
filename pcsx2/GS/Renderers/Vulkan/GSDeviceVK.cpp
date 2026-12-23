@@ -10214,6 +10214,7 @@ bool GSDeviceVK::DrawStencilCounter(GSHWDrawConfig& config)
 
 	VkCommandBuffer cmdbuf = GetCurrentCommandBuffer();
 	Vulkan::DescriptorSetUpdateBuilder dsub;
+	bool textures_bound = true;
 	if (m_use_push_descriptors)
 	{
 		dsub.AddCombinedImageSamplerDescriptorWrite(VK_NULL_HANDLE, 0, cd->GetView(), m_point_sampler, cd->GetVkLayout());
@@ -10231,7 +10232,11 @@ bool GSDeviceVK::DrawStencilCounter(GSHWDrawConfig& config)
 			set = AllocateDescriptorSetFromFramePool(m_stencil_counter_ds_layout);
 		}
 		if (set == VK_NULL_HANDLE)
+		{
+			// The resolve is left out, and the target keeps its RGB without this draw's count.
 			Console.Error("VK: Failed to allocate the stencil counter resolve's descriptor set");
+			textures_bound = false;
+		}
 		else
 		{
 			dsub.AddCombinedImageSamplerDescriptorWrite(set, 0, cd->GetView(), m_point_sampler, cd->GetVkLayout());
@@ -10242,15 +10247,18 @@ bool GSDeviceVK::DrawStencilCounter(GSHWDrawConfig& config)
 		}
 	}
 
-	const VkViewport viewport = {0.0f, 0.0f, static_cast<float>(rtsize.x), static_cast<float>(rtsize.y), 0.0f, 1.0f};
-	const VkRect2D scissor = {{area.left, area.top}, {static_cast<u32>(area.width()), static_cast<u32>(area.height())}};
-	const u32 step[4] = {config.stencil_counter.step[0], config.stencil_counter.step[1], config.stencil_counter.step[2], 0};
-	vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, GetStencilCounterResolvePipeline(rgb_mask));
-	vkCmdSetViewport(cmdbuf, 0, 1, &viewport);
-	vkCmdSetScissor(cmdbuf, 0, 1, &scissor);
-	vkCmdPushConstants(cmdbuf, m_stencil_counter_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(step), step);
-	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
-	vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+	if (textures_bound)
+	{
+		const VkViewport viewport = {0.0f, 0.0f, static_cast<float>(rtsize.x), static_cast<float>(rtsize.y), 0.0f, 1.0f};
+		const VkRect2D scissor = {{area.left, area.top}, {static_cast<u32>(area.width()), static_cast<u32>(area.height())}};
+		const u32 step[4] = {config.stencil_counter.step[0], config.stencil_counter.step[1], config.stencil_counter.step[2], 0};
+		vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, GetStencilCounterResolvePipeline(rgb_mask));
+		vkCmdSetViewport(cmdbuf, 0, 1, &viewport);
+		vkCmdSetScissor(cmdbuf, 0, 1, &scissor);
+		vkCmdPushConstants(cmdbuf, m_stencil_counter_pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(step), step);
+		g_perfmon.Put(GSPerfMon::DrawCalls, 1);
+		vkCmdDraw(cmdbuf, 3, 1, 0, 0);
+	}
 
 	// Everything bound above went around the state cache, so the next draw binds its own again.
 	m_current_pipeline_layout = PipelineLayout::Undefined;

@@ -142,3 +142,44 @@ TEST_F(VkDeviceState, ADrawKeepsItsSamplerWhenAnisotropicFilteringChanges)
 	ASSERT_TRUE(state.samplers.contains(sampler()));
 	EXPECT_EQ(state.samplers.at(sampler()).magFilter, VK_FILTER_LINEAR);
 }
+
+namespace
+{
+	/// One draw counted in the stencil buffer (GSHWDrawConfig::stencil_counter). Returns how many resolve draws, the
+	/// only ones without indices, were recorded.
+	size_t DrawStencilCounter()
+	{
+		GSTexture* const rt = g_gs_device->CreateRenderTarget(256, 256, GSTexture::Format::Color);
+		GSVertex vertices[6] = {};
+		const u16 indices[6] = {0, 1, 2, 3, 4, 5};
+		GSHWDrawConfig config = {};
+		config.rt = rt;
+		config.verts = vertices;
+		config.indices = indices;
+		config.nverts = 6;
+		config.nindices = 6;
+		config.indices_per_prim = 3;
+		config.topology = GSHWDrawConfig::Topology::Triangle;
+		config.drawarea = GSVector4i(0, 0, 256, 256);
+		config.scissor = config.drawarea;
+		config.colormask.wrgba = 0x7;
+		config.stencil_counter = {.minus_start = 3, .step = {8, 8, 8}, .enable = true};
+		state.draws.clear();
+		g_gs_device->RenderHW(config);
+		g_gs_device->Recycle(rt);
+		return state.draws.size();
+	}
+} // namespace
+
+TEST_F(VkDeviceState, TheStencilCountersResolveIsNotDrawnWithoutItsTextures)
+{
+	// No push descriptors: the resolve's two textures come from a set of the frame's pool.
+	Open({.name = "Plain", .extensions = {"VK_KHR_driver_properties"}});
+	ASSERT_TRUE(m_opened);
+	ASSERT_EQ(DrawStencilCounter(), 1u);
+	EXPECT_NE(state.draws[0].state.set, VkDescriptorSet(VK_NULL_HANDLE));
+
+	state.refused_layout_bindings = 2;
+	EXPECT_EQ(DrawStencilCounter(), 0u);
+	EXPECT_EQ(state.refusals, 2u);
+}
