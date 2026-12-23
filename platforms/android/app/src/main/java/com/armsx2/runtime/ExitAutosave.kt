@@ -30,9 +30,10 @@ internal enum class ExitAutosave {
     companion object {
         /**
          * How long the game may run to finish with its memory card. The card counts as busy for 300
-         * frames after the last write, six seconds of a 50 Hz game at full speed.
+         * frames after the last write, six seconds of a 50 Hz game at full speed and thirty at a fifth
+         * of it.
          */
-        private const val CARD_WAIT_MS = 10_000L
+        private const val CARD_WAIT_MS = 30_000L
 
         /**
          * Whether what the core runs as [coreName] ("SLUS-21621 (A422BB13)", its serial and CRC) can have save states,

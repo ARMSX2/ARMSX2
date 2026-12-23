@@ -73,12 +73,20 @@ class ExitAutosaveTest {
     }
 
     @Test
+    fun aGameFarBelowFullSpeedIsWaitedForAsWell() {
+        // 300 frames of a 50 Hz game at a quarter of its speed.
+        val game = Game(paused = true, busyMs = 24_000)
+        assertEquals(ExitAutosave.CLOSE, close(game))
+        assertTrue(game.saved)
+    }
+
+    @Test
     fun aGameThatNeverStopsWritingItsCardStaysOpenAndIsHeld() {
         val game = Game(paused = true, busyMs = FOREVER)
         assertEquals(ExitAutosave.CARD_BUSY, close(game))
         assertFalse(game.saved)
         assertTrue(game.paused)
-        assertTrue("waited $clock ms", clock in 6_000L..11_000L)
+        assertTrue("waited $clock ms", clock in 30_000L..31_000L)
     }
 
     @Test

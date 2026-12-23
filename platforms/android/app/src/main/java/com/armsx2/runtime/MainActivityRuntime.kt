@@ -1656,6 +1656,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 if (repeat) {
                     // The stop under way returns to the library (or restarts) when it is done.
                     println("@@ANDROID_STOP_JAVA@@ repeat dropped: a stop is under way")
+                    if (waitsForCard && !restartAfterStop) showExitWait()
                     return
                 }
                 // Nothing left to stop (the VM self-terminated). Still reconcile the library
@@ -1699,6 +1700,9 @@ open class MainActivityRuntime : ComponentActivity() {
         }
 
         private fun coreState(): CoreState = CoreState.entries[NativeApp.getVMState()]
+
+        /** A stop lets the game run until it is done with its memory card. */
+        @Volatile private var waitsForCard = false
 
         /** The menu has closed and the game runs again: says what it is waiting for. */
         private fun showExitWait() {
@@ -1748,7 +1752,8 @@ open class MainActivityRuntime : ComponentActivity() {
             // Exit still says that it could not save.
             if (doAutosave && (saveAutosave || ExitAutosave.canSave(
                     NativeApp.getPauseGameSerial(), NativeApp.isArcadeSession(), NativeApp.isReplayingDump()))) {
-                if (NativeApp.isMemcardBusy()) showExitWait()
+                waitsForCard = NativeApp.isMemcardBusy()
+                if (waitsForCard) showExitWait()
                 val outcome = ExitAutosave.run(
                     save = { NativeApp.saveAutosaveState(autosaveKeep()) },
                     memcardBusy = { NativeApp.isMemcardBusy() },
@@ -1756,6 +1761,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     restarting = { vmRestartAfterStop },
                     core = ::coreState,
                 )
+                waitsForCard = false
                 println("@@ANDROID_STOP_JAVA@@ autosave=$outcome")
                 if (outcome != ExitAutosave.CLOSE && stayOpen(outcome)) return
             }
