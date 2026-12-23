@@ -29,8 +29,7 @@ namespace GSTextureReplacements
 		};
 		std::vector<MipData> mips;
 
-		/// Produced by the texture upscaler rather than loaded from a pack. Its mip chain is
-		/// complete, so the GPU must not regenerate it from the base level.
+		/// Produced by the texture upscaler rather than loaded from a pack.
 		bool generated = false;
 	};
 

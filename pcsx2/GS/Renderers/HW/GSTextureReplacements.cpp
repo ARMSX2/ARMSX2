@@ -1145,12 +1145,11 @@ GSTexture* GSTextureReplacements::CreateReplacementTexture(const ReplacementText
 				return nullptr;
 			}
 		}
-	}
 
-	// The upscaler builds every level it wants, so there is nothing for the GPU to generate. The
-	// native path clears the flag the same way after it uploads guest mips.
-	if (rtex.generated)
+		// These are the levels to draw with, so there is nothing for the GPU to generate. The native
+		// path clears the flag the same way after it uploads guest mips.
 		tex->ClearMipmapGenerationFlag();
+	}
 
 	return tex;
 }
