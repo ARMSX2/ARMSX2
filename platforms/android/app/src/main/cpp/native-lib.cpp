@@ -811,11 +811,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loginAchievements(JNIEnv *env, jclass clazz
         return env->NewStringUTF(msg.empty() ? "Login failed." : msg.c_str());
     }
 
-    // Login wrote Username to BASE (in-memory, lost on restart) and Token
-    // to SECRETS (file-backed via INISettingsInterface — persists). Mirror
-    // Username INTO secrets.ini too so the next app launch can re-push it
-    // to BASE before Achievements::Initialize runs. Without this the user
-    // re-logs in every launch even though the token survives.
+    // Login wrote Username to BASE and Token to SECRETS, two files. Resetting
+    // the app's settings deletes BASE's only, so Username goes into SECRETS
+    // too: the next launch copies it back to BASE before
+    // Achievements::Initialize runs, and the player is still signed in.
     if (s_secrets_settings_interface)
     {
         // The CPU thread reads the secrets with the other settings, and saves the score there when it has logged in.
@@ -5511,7 +5510,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loadAutosaveStateAt(JNIEnv *env, jclass cla
 
 void Host::CommitBaseSettingChanges()
 {
-    // nothing to save, we're all in memory
+    SaveBaseSettingsIfDirty();
 }
 
 void Host::LoadSettings(SettingsInterface& si, std::unique_lock<std::mutex>& lock)
