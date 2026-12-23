@@ -1250,8 +1250,11 @@ namespace usb_mic
 		if (!sw.DoMarker("SINGSTARMICState"))
 			return false;
 
+		// The mode says which host microphones are open, so the one in a state is that of the machine it was saved on.
+		MicMode saved_mode = s->f.mode;
+
 		sw.Do(&s->f.intf);
-		sw.Do(&s->f.mode);
+		sw.Do(&saved_mode);
 		sw.Do(&s->f.altset);
 		sw.Do(&s->f.mute);
 		sw.DoPODArray(&s->f.vol, std::size(s->f.vol));
