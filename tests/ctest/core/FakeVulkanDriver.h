@@ -40,6 +40,8 @@ namespace FakeVulkan
 		std::set<std::string> features;
 		/// Feature structs the driver does not know and leaves as the caller filled them.
 		std::set<VkStructureType> unknown_structs;
+		/// It has vkCmdDrawRunARMSX2, the run entry of our own drivers.
+		bool run_entry = false;
 	};
 
 	struct CommandBuffer
@@ -58,6 +60,51 @@ namespace FakeVulkan
 		CommandBuffer state;
 	};
 
+	/// A draw with an index buffer: a call of its own, or one group of a call of the run entry.
+	struct IndexedDraw
+	{
+		u32 first_index;
+		u32 indices;
+		u32 run; ///< which call of the run entry it came in, from 1; 0 for a call of its own
+		CommandBuffer state;
+	};
+
+	/// What vkCmdDrawRunARMSX2 takes, as the drivers declare it.
+	struct Run
+	{
+		struct State
+		{
+			VkPipeline pipeline;
+			u32 tex_mask;
+			u32 reserved;
+		};
+		struct Group
+		{
+			u32 state;
+			u32 tex_first;
+			u32 first_index;
+			u32 index_count;
+			s32 vertex_offset;
+			u32 dyn_offset[2];
+			float blend_constant;
+			VkRect2D scissor;
+		};
+		struct Texture
+		{
+			VkImageView view;
+			VkSampler sampler;
+		};
+		u32 size;
+		u32 abi;
+		u32 group_count;
+		u32 reserved;
+		VkPipelineLayout layout;
+		VkDescriptorSet set0;
+		const State* states;
+		const Group* groups;
+		const Texture* textures;
+	};
+
 	struct State
 	{
 		Gpu gpu;
@@ -72,6 +119,8 @@ namespace FakeVulkan
 
 		std::unordered_map<VkCommandBuffer, CommandBuffer> command_buffers;
 		std::vector<Draw> draws;
+		std::vector<IndexedDraw> indexed_draws;
+		u32 runs = 0; ///< calls of the run entry
 		u32 submits = 0;
 
 		std::unordered_map<VkSampler, VkSamplerCreateInfo> samplers;
@@ -429,11 +478,16 @@ namespace FakeVulkan
 					u32, const u32*) {
 					CommandBuffer& cb = state.command_buffers[cmd];
 					cb.set = sets[count - 1];
-					cb.texture = state.set_textures[cb.set];
+					if (const auto it = state.set_textures.find(cb.set); it != state.set_textures.end())
+						cb.texture = it->second;
 				}),
 			ENTRY(vkCmdDraw,
 				[](VkCommandBuffer cmd, u32 vertices, u32, u32, u32) {
 					state.draws.push_back({vertices, state.command_buffers[cmd]});
+				}),
+			ENTRY(vkCmdDrawIndexed,
+				[](VkCommandBuffer cmd, u32 indices, u32, u32 first_index, s32, u32) {
+					state.indexed_draws.push_back({first_index, indices, 0, state.command_buffers[cmd]});
 				}),
 			ENTRY(vkQueueSubmit,
 				[](VkQueue, u32, const VkSubmitInfo*, VkFence) {
@@ -445,8 +499,34 @@ namespace FakeVulkan
 		return table;
 	}
 
+	/// The run entry: each group's binds and its draw, in order. The last group's pipeline and scissor stay bound, and
+	/// nothing is known of the texture set after it.
+	inline VKAPI_ATTR void VKAPI_CALL DrawRun(VkCommandBuffer cmd, const Run* run)
+	{
+		ASSERT_EQ(run->size, sizeof(Run));
+		CommandBuffer& cb = state.command_buffers[cmd];
+		state.runs++;
+		for (u32 i = 0; i < run->group_count; i++)
+		{
+			const Run::Group& g = run->groups[i];
+			const Run::State& s = run->states[g.state];
+			cb.pipeline = s.pipeline;
+			cb.scissor = g.scissor;
+			cb.texture = {};
+			if (s.tex_mask & 1)
+			{
+				const Run::Texture& t = run->textures[g.tex_first];
+				cb.texture = {t.sampler, t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+			}
+			state.indexed_draws.push_back({g.first_index, g.index_count, state.runs, cb});
+		}
+		cb.texture = {};
+	}
+
 	inline PFN_vkVoidFunction Find(const char* name)
 	{
+		if (state.gpu.run_entry && std::string_view(name) == "vkCmdDrawRunARMSX2")
+			return reinterpret_cast<PFN_vkVoidFunction>(&DrawRun);
 		if (const auto it = Overrides().find(name); it != Overrides().end())
 			return it->second;
 

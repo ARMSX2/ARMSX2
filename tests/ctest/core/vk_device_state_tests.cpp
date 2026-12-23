@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // What GSDeviceVK records after something interrupts it: a command buffer submitted in the middle of a present, a
-// descriptor set the driver cannot give, a changed setting. Each draw has to be recorded with the state it was
-// asked for with.
+// descriptor set the driver cannot give, a changed setting, draws held until later ones are recorded. Each draw has to
+// be recorded with the state it was asked for with.
 
 #include "FakeVulkanDriver.h"
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
@@ -161,4 +161,102 @@ TEST_F(VkDeviceState, TheStencilCountersResolveIsNotDrawnWithoutItsTextures)
 	state.refused_layout_bindings = 2;
 	EXPECT_EQ(DrawStencilCounter(), 0u);
 	EXPECT_EQ(state.refusals, 2u);
+}
+
+namespace
+{
+	/// Draws with second draws of the same triangles, or sprites, which wait for the draws after them (GSRowEmitter.h),
+	/// on a driver that takes a run of draws in one call. A first draw samples m_first, a second one m_second.
+	class VkHeldTwins : public VkDeviceState
+	{
+	protected:
+		void OpenTargets()
+		{
+			Open({.name = "Plain", .extensions = {"VK_KHR_push_descriptor"}, .run_entry = true});
+			ASSERT_TRUE(m_opened);
+			m_rt = g_gs_device->CreateRenderTarget(256, 256, GSTexture::Format::Color);
+			m_ds = g_gs_device->CreateDepthStencil(256, 256);
+			for (GSTexture*& tex : {std::ref(m_first), std::ref(m_second)})
+			{
+				tex = g_gs_device->CreateTexture(16, 16, 1, GSTexture::Format::Color);
+				const std::vector<u32> texels(16 * 16);
+				ASSERT_TRUE(tex && tex->Update(GSVector4i(0, 0, 16, 16), texels.data(), 16 * sizeof(u32)));
+			}
+			ASSERT_TRUE(m_rt && m_ds);
+		}
+
+		/// `clip` is the width of the pair's scissor, which tells the pairs apart.
+		void DrawPair(int clip, GSHWDrawConfig::VSExpand expand = GSHWDrawConfig::VSExpand::None)
+		{
+			GSVertex vertices[3] = {};
+			vertices[0].XYZ.X = static_cast<u16>(clip);
+			const u16 indices[3] = {0, 1, 2};
+			for (const bool second : {false, true})
+			{
+				GSHWDrawConfig config = {};
+				config.rt = m_rt;
+				config.ds = m_ds;
+				config.tex = second ? m_second : m_first;
+				config.verts = vertices;
+				config.indices = indices;
+				config.nverts = 3;
+				config.nindices = 3;
+				config.indices_per_prim = 3;
+				config.topology = GSHWDrawConfig::Topology::Triangle;
+				config.vs.expand = expand;
+				config.drawarea = GSVector4i(0, 0, 256, 256);
+				config.scissor = GSVector4i(0, 0, clip, 256);
+				config.colormask.wrgba = 0xF;
+				config.depth.ztst = second ? ZTST_GEQUAL : ZTST_GREATER;
+				config.depth.zwe = !second;
+				GSRowDeviceCache cache = {};
+				g_gs_device->DrawRow(config, cache);
+			}
+		}
+
+		void ExpectDraw(size_t i, GSTexture* tex, u32 clip)
+		{
+			ASSERT_LT(i, state.indexed_draws.size());
+			const FakeVulkan::CommandBuffer& cb = state.indexed_draws[i].state;
+			EXPECT_EQ(cb.texture.imageView, static_cast<GSTextureVK*>(tex)->GetView()) << "draw " << i;
+			ASSERT_TRUE(cb.scissor) << "draw " << i;
+			EXPECT_EQ(cb.scissor->extent.width, clip) << "draw " << i;
+		}
+
+		void TearDown() override
+		{
+			for (GSTexture* tex : {m_rt, m_ds, m_first, m_second})
+			{
+				if (g_gs_device && tex)
+					g_gs_device->Recycle(tex);
+			}
+			DeviceTest::TearDown();
+		}
+
+		GSTexture* m_rt = nullptr;
+		GSTexture* m_ds = nullptr;
+		GSTexture* m_first = nullptr;
+		GSTexture* m_second = nullptr;
+	};
+} // namespace
+
+// The run entry does not take sprites the vertex program expands. One held after draws that did go in a run binds its
+// texture again, although it is the one those draws sampled.
+TEST_F(VkHeldTwins, ASecondDrawWithItsOwnCallsAfterARunBindsItsTexture)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenTargets());
+	ASSERT_TRUE(g_gs_device->Features().vs_expand);
+	DrawPair(16);
+	DrawPair(17);
+	DrawPair(18, GSHWDrawConfig::VSExpand::Sprite);
+	GSDeviceVK::GetInstance()->EndRenderPass();
+
+	ASSERT_EQ(state.indexed_draws.size(), 6u);
+	for (u32 i = 0; i < 3; i++)
+	{
+		ExpectDraw(i, m_first, 16 + i);
+		ExpectDraw(3 + i, m_second, 16 + i);
+	}
+	EXPECT_NE(state.indexed_draws[4].run, 0u);
+	EXPECT_EQ(state.indexed_draws[5].run, 0u);
 }
