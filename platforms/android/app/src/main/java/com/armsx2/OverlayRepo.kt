@@ -92,8 +92,7 @@ object OverlayRepo {
         val state = MainActivityRuntime.eState.value
         if (state != EmuState.RUNNING && state != EmuState.PAUSED) return null
         if (!MainActivityRuntime.nativeReady.value) return null
-        return runCatching { kr.co.iefriends.pcsx2.NativeApp.getPauseGameSerial() }.getOrNull()
-            ?.substringBefore(" (")?.trim()?.takeIf(String::isNotBlank)
+        return com.armsx2.ui.InGameOverlay.runningGameKey()
     }
 
     /** Draws what [s] picks. */

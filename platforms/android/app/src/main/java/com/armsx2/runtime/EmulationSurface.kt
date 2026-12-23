@@ -281,9 +281,8 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
             !NativeApp.isHardwareRenderer()
         ) return false
 
-        val settingsKey = MainActivityRuntime.currentGame.value?.settingsKey
-            ?: NativeApp.getGameSerial().takeIf { it.isNotBlank() }
-        return RefreshRateVote.settingsAllow(ConfigStore.resolveForGame(settingsKey), guestHz)
+        val settings = ConfigStore.resolveForGame(com.armsx2.ui.InGameOverlay.runningGameKey())
+        return RefreshRateVote.settingsAllow(settings, guestHz)
     }
 
     private fun reportActualDisplayRefreshRate() {

@@ -165,18 +165,15 @@ object InGameOverlay {
         }
     }
 
-    /** The key the running game's settings are stored under, or null when only the global ones apply
-     *  (the BIOS). */
-    private fun runningGameKey(): String? =
-        // getPauseGameSerial() formats as "SLUS-21621 (A422BB13)", but GameInfo.settingsKey — what
-        // every other reader and writer keys on — is the BARE serial. Used raw, this stored
-        // settings under "SLUS-21621 (A422BB13)" while boot looked up "SLUS-21621", so per-game
-        // settings silently never applied on any launch without a GameInfo (Boot Disc, Swap Disc,
-        // BIOS). A BIOS boot is worse still: CRC 0 yields " (00000000)", which is not blank, so it
-        // forced Game scope onto a phantom key. Strip to the serial and drop what's left if empty.
+    /** The key the running game's settings are stored under, or null when the core names no game. */
+    internal fun runningGameKey(): String? =
         MainActivityRuntime.currentGame.value?.settingsKey
-            ?: runCatching { NativeApp.getPauseGameSerial() }.getOrNull()
-                ?.substringBefore(" (")?.trim()?.takeIf(String::isNotBlank)
+            ?: runCatching { gameKey(NativeApp.getPauseGameSerial()) }.getOrNull()
+
+    /** The key of a game started without a library entry (Boot Disc), from [coreName], the core's name for
+     *  what runs: "SLUS-21621 (A422BB13)". A start from the library looks its settings up by the bare serial. */
+    internal fun gameKey(coreName: String): String? =
+        coreName.substringBefore(" (").trim().takeIf(String::isNotBlank)
 
     private fun scopeOf(serial: String?) = if (serial == null) SettingsScope.Global else SettingsScope.Game
 

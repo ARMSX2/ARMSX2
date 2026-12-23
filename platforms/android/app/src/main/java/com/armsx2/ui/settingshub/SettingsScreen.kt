@@ -106,8 +106,7 @@ fun SettingsScreen(
     val initialNativeSerial = remember(initialCategory, game?.uri) {
         if (inGameHub) {
             com.armsx2.ui.InGameOverlay.currentSerial.value?.takeIf(String::isNotBlank)
-                ?: runCatching { kr.co.iefriends.pcsx2.NativeApp.getPauseGameSerial() }.getOrNull()
-                    ?.substringBefore(" (")?.trim()?.takeIf(String::isNotBlank)
+                ?: com.armsx2.ui.InGameOverlay.runningGameKey()
         } else null
     }
     val serialContext = scopeContext?.settingsKey ?: initialNativeSerial
