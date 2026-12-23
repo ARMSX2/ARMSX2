@@ -5981,6 +5981,8 @@ void GSDeviceVK::DestroyShaderChain()
 #ifdef ARMSX2_HAS_LIBRASHADER
 	if (m_shader_chain)
 	{
+		// The frames submitted last may still be running, and they use the chain's pipelines and images.
+		WaitForGPUIdle();
 		libra_vk_filter_chain_t chain = static_cast<libra_vk_filter_chain_t>(m_shader_chain);
 		libra_vk_filter_chain_free(&chain);
 		m_shader_chain = nullptr;
@@ -6118,24 +6120,18 @@ bool GSDeviceVK::DoApplyShaderChain(GSTexture* sTex, GSTexture* dTex)
 	dst->TransitionToLayout(GSTextureVK::Layout::ShaderReadOnly);
 	dst->SetState(GSTexture::State::Dirty);
 
-	// librashader recycles its per-frame objects (VkImageView / VkFramebuffer / descriptor
-	// sets) on its OWN internal frame counter, over a `frames_in_flight`-deep ring
-	// (default 3): frame N destroys what frame N-3 recorded. That is only safe if every
-	// frame() call is followed by a submit, so the fence for N-3 has been waited by the
-	// time N recycles its slot.
+	// Submit after every chain frame. librashader destroys the objects a frame() call made (VkImageView,
+	// VkFramebuffer, descriptor sets) frames_in_flight calls later. It counts calls, not submits, so by then
+	// the command buffer the call was recorded into has to be submitted and done.
 	//
-	// PCSX2 violates that. GSRenderer::VSync calls Merge() -- and therefore the chain --
-	// BEFORE it decides whether to present, and a skipped present (SkipDuplicateFrames,
-	// which is default-on, or the FIFO present throttle) returns early from DoBeginPresent
-	// and never reaches EndPresent, so it never submits. MAX_SKIPPED_DUPLICATE_FRAMES is
-	// 3 -- exactly the ring depth -- so three skipped frames in a row let librashader
-	// destroy views that are still bound to the command buffer we are STILL recording.
-	// Validation names it: VUID-vkDestroyImageView-imageView-01026, followed by the
-	// buffer going invalid and the Adreno driver segfaulting as it walks it at submit.
+	// The present does not see to that. GSRenderer::VSync calls Merge() -- and therefore the chain -- before
+	// it decides whether to present, and a skipped present (SkipDuplicateFrames, the FIFO present throttle,
+	// frame skip) returns early from DoBeginPresent and submits nothing. The throttle can skip any number of
+	// presents in a row, so no frames_in_flight is deep enough by itself: librashader would destroy views
+	// still bound to the command buffer being recorded (VUID-vkDestroyImageView-imageView-01026), and the
+	// Adreno driver crashes on that buffer at submit.
 	//
-	// Kicking the buffer here keeps exactly one submit per chain frame, so librashader's
-	// ring and our NUM_COMMAND_BUFFERS ring advance together. The GL backend is immune
-	// because it executes immediately and has no recorded buffer to go stale.
+	// The GL backend needs none of this: it executes immediately and has no recorded buffer to go stale.
 	ExecuteCommandBuffer(false);
 	return true;
 #endif
