@@ -12,8 +12,8 @@ import com.armsx2.ui.InGameOverlay
 internal enum class CoreState {
     SHUTDOWN, INITIALIZING, RUNNING, PAUSED, STOPPING;
 
-    /** There is a game to save and to ask the player about. */
-    val hasGame: Boolean get() = this in RUNNING..STOPPING
+    /** There is a game to save and to ask the player about, and it is not ending. */
+    val hasGame: Boolean get() = this == RUNNING || this == PAUSED
 }
 
 /** What a stop does after trying the autosave that goes before it. */

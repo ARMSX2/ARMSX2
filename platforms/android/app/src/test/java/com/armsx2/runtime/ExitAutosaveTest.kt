@@ -119,6 +119,20 @@ class ExitAutosaveTest {
         assertFalse(ExitAutosave.canSave("SLUS-21621 (A422BB13)", arcade = false, dump = true))
     }
 
+    @Test
+    fun aGameThatPowersOffDuringTheWaitIsClosed() {
+        val game = Game(paused = true, busyMs = FOREVER)
+        assertEquals(ExitAutosave.CLOSE, close(game, core = { if (clock < 1_000) CoreState.RUNNING else CoreState.STOPPING }))
+        assertTrue("waited $clock ms", clock in 1_000L..1_100L)
+        assertFalse(game.saved)
+    }
+
+    @Test
+    fun aHeldGameIsNotOneThatEnds() {
+        val game = Game(paused = true, busyMs = FOREVER)
+        assertEquals(ExitAutosave.CARD_BUSY, close(game, core = { if (game.paused) CoreState.PAUSED else CoreState.RUNNING }))
+    }
+
     /** A homebrew disc whose program is not named like a serial. */
     @Test
     fun aDiscWithoutASerialHasNoSaveStates() {
@@ -132,6 +146,7 @@ class ExitAutosaveTest {
         assertFalse(ExitAutosave.canAsk(stopping = true, app = EmuState.RUNNING, core = CoreState.RUNNING))
         assertFalse(ExitAutosave.canAsk(stopping = false, app = EmuState.STOPPED, core = CoreState.SHUTDOWN))
         assertFalse(ExitAutosave.canAsk(stopping = false, app = EmuState.RUNNING, core = CoreState.SHUTDOWN))
+        assertFalse(ExitAutosave.canAsk(stopping = false, app = EmuState.RUNNING, core = CoreState.STOPPING))
     }
 
     private companion object {

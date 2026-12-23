@@ -4863,7 +4863,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_shutdown(JNIEnv *env, jclass clazz) {
     Console.WriteLn("@@STOP_LATCH_SET@@ val=%d",
         s_stop_requested.load(std::memory_order_acquire) ? 1 : 0);
 
-    if (VMManager::GetState() != VMState::Stopping)
+    // Not for a VM that is ending by itself: it can have finished since the check above.
+    if (VMManager::HasValidVM())
         VMManager::SetState(VMState::Stopping);
     if (!s_execute_exit.load(std::memory_order_acquire) && Cpu)
         Cpu->ExitExecution();
