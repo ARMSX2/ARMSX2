@@ -900,6 +900,10 @@ private:
 	/// One per variant: plain and edge-direction. Still one pass each.
 	std::array<VkPipeline, NUM_SGSR_PIPELINES> m_sgsr_pipelines = {};
 	VkPipeline m_imgui_pipeline = VK_NULL_HANDLE;
+#ifdef ENABLE_KOTLIN_UI
+	/// For the host overlay (GSHostOverlay). Made the first time it is drawn.
+	VkPipeline m_imgui_premultiplied_pipeline = VK_NULL_HANDLE;
+#endif
 
 	GSHWDrawConfig::VSConstantBuffer m_vs_cb_cache;
 	GSHWDrawConfig::PSConstantBuffer m_ps_cb_cache;
@@ -1019,7 +1023,7 @@ private:
 	bool CompileFSR1Pipelines();
 	bool CompileSGSRPipeline();
 
-	bool CompileImGuiPipeline();
+	VkPipeline CompileImGuiPipeline(VkBlendFactor src_factor, VkBlendFactor dst_alpha_factor);
 	void RenderImGui();
 	void RenderBlankFrame();
 

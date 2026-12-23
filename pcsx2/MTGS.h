@@ -110,6 +110,10 @@ namespace MTGS
 	bool SaveMemorySnapshot(u32 window_width, u32 window_height, bool apply_aspect, bool crop_borders,
 		u32* width, u32* height, std::vector<u32>* pixels);
 	void SetRunIdle(bool enabled);
+#ifdef ENABLE_KOTLIN_UI
+	/// Has the idle GS thread ask GSHostOverlay::TakeIdlePresent() again. Any thread.
+	void WakeForIdlePresent();
+#endif
 
 	// Size of the ringbuffer as a power of 2 -- size is a multiple of simd128s.
 	// (actual size is 1<<m_RingBufferSizeFactor simd vectors [128-bit values])

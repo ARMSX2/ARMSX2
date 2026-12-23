@@ -97,6 +97,26 @@
                 "X11_API": "OFF",
                 "WAYLAND_API": "ON"
             }
+        },
+        {
+            "name": "clang-devel-kotlin-ui",
+            "displayName": "Clang Devel + Kotlin UI (SDL3)",
+            "description": "Devel build of the SDL3 frontend that can run the Android app's Kotlin UI. No Qt. Set KOTLIN_UI_JDK or JAVA_HOME to a JDK for its jni.h.",
+            "inherits": "clang-devel",
+            "cacheVariables": {
+                "ENABLE_QT_UI": "OFF",
+                "ENABLE_SDL_FRONTEND": "ON",
+                "ENABLE_KOTLIN_UI": "ON"
+            }
+        },
+        {
+            "name": "clang-handheld-kotlin-ui",
+            "displayName": "Clang Handheld + Kotlin UI (SDL3)",
+            "description": "clang-handheld with the Android app's Kotlin UI. Set KOTLIN_UI_JDK or JAVA_HOME to a JDK for its jni.h.",
+            "inherits": "clang-handheld",
+            "cacheVariables": {
+                "ENABLE_KOTLIN_UI": "ON"
+            }
         }
     ]
 }

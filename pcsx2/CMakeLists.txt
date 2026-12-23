@@ -739,6 +739,7 @@ set(pcsx2GSHeaders
 	GS/PanelSync.h
 	GS/PanelWorkClock.h
 	GS/GSGL.h
+	GS/GSHostOverlay.h
 	GS/GSRegs.h
 	GS/GS.h
 	GS/GSJobQueue.h
@@ -918,6 +919,12 @@ if(USE_OPENGL)
 			target_include_directories(PCSX2_FLAGS INTERFACE ${Wayland_INCLUDE_DIRS})
 		endif()
 	endif()
+endif()
+
+if(ENABLE_KOTLIN_UI)
+	list(APPEND pcsx2GSSources
+		GS/GSHostOverlay.cpp
+	)
 endif()
 
 if(USE_VULKAN)

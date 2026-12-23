@@ -10,6 +10,7 @@
 #include "GS/GSExtra.h"
 #include "GS/GSFieldShow.h"
 #include "GS/GSGL.h"
+#include "GS/GSHostOverlay.h"
 #include "GS/GSLzma.h"
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
@@ -236,6 +237,7 @@ static void CloseGSDevice(bool clear_state)
 	if (!g_gs_device)
 		return;
 
+	GSHostOverlay::DeviceClosing();
 	ImGuiManager::Shutdown(clear_state);
 	g_gs_device->Destroy();
 	g_gs_device.reset();

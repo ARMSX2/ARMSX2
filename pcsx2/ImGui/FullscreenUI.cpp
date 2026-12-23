@@ -4,6 +4,7 @@
 #include "BuildVersion.h"
 #include "CDVD/CDVDcommon.h"
 #include "GS/GS.h"
+#include "GS/GSHostOverlay.h"
 #include "GS/Renderers/Common/GSDevice.h"
 #include "GS/Renderers/Common/GSTexture.h"
 #include "Achievements.h"
@@ -366,7 +367,8 @@ bool FullscreenUI::Initialize()
 
 	s_initialized = true;
 	s_hotkey_list_cache = InputManager::GetHotkeyList();
-	MTGS::SetRunIdle(true);
+	if (!GSHostOverlay::IsRegistered())
+		MTGS::SetRunIdle(true);
 	RegisterMemcardRestorePrompt();
 
 	LoadCustomBackground();
@@ -376,7 +378,7 @@ bool FullscreenUI::Initialize()
 		UpdateGameDetails(VMManager::GetDiscPath(), VMManager::GetDiscSerial(), VMManager::GetTitle(s_prefer_english_titles), VMManager::GetDiscCRC(),
 			VMManager::GetCurrentCRC());
 	}
-	else
+	else if (!GSHostOverlay::IsRegistered())
 	{
 		const bool open_main_window = s_current_main_window == MainWindowType::None;
 		if (open_main_window)
@@ -545,6 +547,9 @@ void FullscreenUI::OpenPauseMenu()
 		SaveStateSelectorUI::Close();
 		return;
 	}
+
+	if (GSHostOverlay::OpenPauseMenu())
+		return;
 
 	MTGS::RunOnGSThread([]() {
 		if (!ImGuiManager::InitializeFullscreenUI() || s_current_main_window != MainWindowType::None)
@@ -804,7 +809,8 @@ void FullscreenUI::ReturnToMainWindow()
 {
 	ClosePauseMenu();
 
-	if (VMManager::HasValidVM())
+	// The host's overlay has the game list.
+	if (VMManager::HasValidVM() || GSHostOverlay::IsRegistered())
 	{
 		s_current_main_window = MainWindowType::None;
 		return;

@@ -15,6 +15,7 @@
 #include "GS/GSDump.h"
 #include "GS/GSDumpBundle.h"
 #include "GS/GSGL.h"
+#include "GS/GSHostOverlay.h"
 #include "GS/GSPerfMon.h"
 #include "GS/GSRemotePlay.h"
 #include "GS/GSUtil.h"
@@ -966,7 +967,12 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 {
 	Host::BeginPresentFrame();
 
+	if (GSHostOverlay::IsVisible() && !frame_skip)
+		GSHostOverlay::BeginFrame();
+
 	const GSDevice::PresentResult res = g_gs_device->BeginPresent(frame_skip);
+	if (res != GSDevice::PresentResult::OK && GSHostOverlay::InFrame())
+		GSHostOverlay::CancelFrame();
 	if (res == GSDevice::PresentResult::FrameSkipped)
 	{
 		// If we're skipping a frame, we need to reset imgui's state, since
@@ -1019,6 +1025,8 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 	}
 	s_last_gpu_reset_time = current_time;
 
+	GSHostOverlay::DeviceLost();
+
 	// Device lost, something went really bad.
 	// Let's just toss out everything, and try to hobble on.
 	if (!GSreopen(true, false, GSGetCurrentRenderer(), std::nullopt))
@@ -1042,9 +1050,15 @@ void GSRenderer::EndPresentFrame()
 	if (GSDumpReplayer::IsReplayingDump())
 		GSDumpReplayer::RenderUI();
 
+	const bool host_overlay = GSHostOverlay::InFrame();
+	if (host_overlay)
+		GSHostOverlay::DrawToImGui();
+
 	FullscreenUI::Render();
 	ImGuiManager::RenderOSD();
 	g_gs_device->EndPresent();
+	if (host_overlay)
+		GSHostOverlay::EndFrame();
 	ImGuiManager::NewFrame();
 }
 
