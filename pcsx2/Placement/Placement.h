@@ -157,6 +157,8 @@ namespace Placement
 		Choice iop_thread = Choice::Free;
 		Choice gs_split = Choice::Free;
 		Choice vu1_thread = Choice::Free;
+
+		bool operator==(const Limits&) const = default;
 	};
 
 	struct Plan

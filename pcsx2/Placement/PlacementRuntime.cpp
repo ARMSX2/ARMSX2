@@ -82,10 +82,10 @@ namespace Placement
 			/// The controller's (or the stored plan's) structure; empty: leave the configuration as the settings made it.
 			std::optional<Structure> structure;
 			Limits allowed;
+			/// `allowed` changed under the running game since the last vsync that looked.
+			bool allowed_changed = false;
 			/// DescribeDecisions of the last settings load, logged when it changes.
 			std::string decisions;
-			/// The stored plan was set aside because a forced thread disagrees with it.
-			bool stored_set_aside = false;
 			/// The structure Auto starts from with nothing stored (RememberKept).
 			Plan auto_start;
 
@@ -166,13 +166,33 @@ namespace Placement
 		void PublishJson(const Runtime& rt)
 		{
 			std::string stored = "null";
-			if (auto it = rt.records.find(rt.signature); it != rt.records.end() && it->second.kept)
-				stored = fmt::format("\"{}\"", EncodePlan(*it->second.kept, rt.classes));
+			if (auto it = rt.records.find(rt.signature); it != rt.records.end())
+			{
+				const std::optional<Plan> applies = StoredPlanFor(it->second, rt.allowed, rt.classes);
+				if (const std::optional<Plan>& p = applies ? applies : it->second.kept)
+					stored = fmt::format("\"{}\"", EncodePlan(*p, rt.classes));
+			}
 			const std::string json = fmt::format("{{\"active\":{},\"held\":{},\"layout\":\"{}\",\"in_effect\":\"{}\",\"stored\":{},\"controller\":{}}}",
 				rt.active ? "true" : "false", s_debug_hold.load(std::memory_order_relaxed) ? "true" : "false", rt.signature,
 				ActivePlanText(), stored, rt.controller.DescribeJson());
 			std::unique_lock lock(s_json_mutex);
 			s_json = json;
+		}
+
+		// The structure and the desired plan become the stored plan's, where one applies to what is allowed now, and the
+		// settings' and the planner's where none does.
+		void UseStoredPlan(Runtime& rt)
+		{
+			const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
+			const std::optional<Plan> stored = StoredPlanFor(record, rt.allowed, rt.classes);
+			rt.structure = stored ? std::optional<Structure>(StructureOf(*stored)) : std::nullopt;
+			SetDesiredPlan(stored);
+			if (stored)
+				Console.WriteLn("Placement: the stored plan for processors %s applies: %s", rt.signature.c_str(), EncodePlan(*stored, rt.classes).c_str());
+			else if (record.kept)
+				Console.WriteLn("Placement: the stored plan is kept but not applied while a thread is forced against it or its GS split "
+								"does not fit these processors (%s).",
+					rt.decisions.c_str());
 		}
 
 		// Queued for the sampler thread (FlushRecordWrites): `edit` holds copies.
@@ -316,7 +336,7 @@ namespace Placement
 			PerformanceMetrics::TakeLongestFrameTime(PerformanceMetrics::LongestFrameReader::Placement);
 			TakeOversleep(OversleepReader::Controller);
 			rt.last_compile_stall_ns = GSCompileStats::Get(GSCompileStats::GSThreadStallNs);
-			rt.pending_scene = rt.pending_settings = false;
+			rt.pending_scene = rt.pending_settings = rt.allowed_changed = false;
 			rt.had_turn = false;
 			rt.active = true;
 			Console.WriteLn("Placement: controller watching on processors %s; %zu plan(s) known not to help; sleeping waits: %s", rt.signature.c_str(),
@@ -445,6 +465,9 @@ namespace Placement
 	void RememberKept(StoredRecord& record, const Plan& plan, const Limits& limits, const Plan& auto_start, const std::vector<ProcessorClass>& classes)
 	{
 		record.kept = PlanToStore(plan, limits, record.kept.value_or(auto_start), classes);
+		std::erase_if(record.kept_forced, [&](const ForcedPlan& f) { return f.limits == limits; });
+		if (limits != Limits{})
+			record.kept_forced.push_back({limits, StandingMasks(plan, classes)});
 	}
 
 	GameDbStructure ReadGameDbStructure(const GameDatabaseSchema::GameEntry* game)
@@ -560,6 +583,7 @@ namespace Placement
 		allowed.iop_thread = d.iop.limit;
 		allowed.gs_split = d.split.limit;
 		allowed.vu1_thread = d.vu1.limit;
+		const bool allowed_changed = allowed != rt.allowed;
 		rt.allowed = allowed;
 
 		// A new game (or a boot): its stored plan for this layout, if any, is the start. Its masks go to the applier,
@@ -582,46 +606,27 @@ namespace Placement
 			rt.warned_unsaved = false;
 			rt.signature = signature;
 			rt.classes = DeriveClasses(host);
-			rt.stored_set_aside = false;
-			const StoredRecord& record = RecordFor(rt, signature, rt.classes);
-			rt.structure = record.kept ? std::optional<Structure>(StructureOf(*record.kept)) : std::nullopt;
-			const std::optional<Plan> stored = StoredPlanFor(record, allowed, rt.classes);
-			SetDesiredPlan(stored);
-			if (stored)
-				Console.WriteLn("Placement: the stored plan for processors %s applies: %s", signature.c_str(), EncodePlan(*stored, rt.classes).c_str());
+			UseStoredPlan(rt);
 			rt.active = false; // the controller starts over on the new record
 		}
-
-		// A structure the player or the database forces against is set aside whole: a mix of the forced thread and the
-		// rest of the plan was never measured. So is one whose GS split Auto does not run on these processors
-		// (PlanAllowedBy). The record stays, and the plan applies again once it is allowed.
-		if (rt.structure)
+		else if (allowed_changed)
+		{
+			// Neither a plan the new choice rules out nor one that only the old choice led to stays: back on Auto, a thread
+			// that was forced is as Auto has it.
+			UseStoredPlan(rt);
+			rt.allowed_changed = true;
+		}
+		else if (rt.structure)
 		{
 			Plan as_plan;
 			as_plan.iop_thread = rt.structure->iop;
 			as_plan.gs_split = rt.structure->split;
 			as_plan.vu1_thread = rt.structure->vu1;
-			const bool agrees = PlanAllowedBy(as_plan, allowed, rt.classes);
-			if (!agrees && !rt.stored_set_aside)
-			{
-				Console.WriteLn("Placement: the stored plan is kept but not applied while a thread is forced against it or its GS split "
-								"does not fit these processors (%s).",
-					text.c_str());
-				SetDesiredPlan(std::nullopt);
-			}
-			else if (agrees && rt.stored_set_aside)
-			{
-				const StoredRecord& record = RecordFor(rt, rt.signature, rt.classes);
-				if (record.kept && StructureOf(*record.kept) == *rt.structure)
-				{
-					Console.WriteLn("Placement: nothing forces against the stored plan now; it applies again.");
-					SetDesiredPlan(record.kept);
-				}
-			}
-			rt.stored_set_aside = !agrees;
+			if (!PlanAllowedBy(as_plan, allowed, rt.classes)) // a GS split that Auto does not run on the processors of now
+				UseStoredPlan(rt);
 		}
 
-		const std::optional<Structure> s = rt.stored_set_aside ? std::nullopt : rt.structure;
+		const std::optional<Structure>& s = rt.structure;
 		config.Speedhacks.iopThread = Decide(allowed.iop_thread, s ? std::optional<bool>(s->iop) : std::nullopt, config.Speedhacks.iopThread);
 		config.Speedhacks.vuThread = Decide(allowed.vu1_thread, s ? std::optional<bool>(s->vu1) : std::nullopt, config.Speedhacks.vuThread);
 		config.GS.BackThread = Decide(allowed.gs_split, s ? std::optional<bool>(s->split) : std::nullopt, config.GS.BackThread);
@@ -687,7 +692,6 @@ namespace Placement
 		rt.record_file.Clear();
 		rt.records.clear();
 		rt.structure.reset();
-		rt.stored_set_aside = false;
 		SetDesiredPlan(std::nullopt);
 		rt.active = false;
 	}
@@ -749,18 +753,26 @@ namespace Placement
 			return;
 		}
 
+		const auto disturb = [&rt](Disturbance kind) {
+			std::optional<ControllerAction> a = rt.controller.OnDisturbance(kind);
+			if (!a)
+				return;
+			// The settings load that changed what is allowed put the stored plan for it in place. The one from before a
+			// trial it cut short is not put back over that.
+			if (rt.allowed_changed)
+				a->kind = ControllerAction::Kind::None;
+			Execute(rt, *a);
+		};
 		if (rt.pending_scene)
 		{
-			if (std::optional<ControllerAction> a = rt.controller.OnDisturbance(Disturbance::SceneBreak))
-				Execute(rt, *a);
+			disturb(Disturbance::SceneBreak);
 			rt.sampler.ResetLive();
 		}
 		else if (rt.pending_settings)
 		{
-			if (std::optional<ControllerAction> a = rt.controller.OnDisturbance(Disturbance::SettingsChange))
-				Execute(rt, *a);
+			disturb(Disturbance::SettingsChange);
 		}
-		rt.pending_scene = rt.pending_settings = false;
+		rt.pending_scene = rt.pending_settings = rt.allowed_changed = false;
 		// An undo plans again with the cpuset of now: one that moved meanwhile is the next window's to take up.
 		view = PlanOnHostInEffect();
 		if (!view || LayoutSignature(view->host) != rt.signature)

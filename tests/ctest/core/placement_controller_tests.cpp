@@ -3275,6 +3275,88 @@ TEST(PlacementChoice, AKeepStoresOnlyTheThreadsAutoChooses)
 	EXPECT_EQ(PlanToStore(kept, {}, earlier, classes), StandingMasks(kept, classes));
 }
 
+namespace
+{
+	/// The record as the next start of the game reads it from the file.
+	StoredRecord NextStart(const StoredRecord& record, const HostView& host)
+	{
+		const std::vector<ProcessorClass> classes = DeriveClasses(host);
+		MemorySettingsInterface file;
+		WriteKeptPlans(file, LayoutSignature(host), classes, record);
+		return ReadStoredRecord(file, LayoutSignature(host), classes);
+	}
+
+	/// The three threads a stored plan starts the game with, "iop split vu1"; "none" where none applies.
+	std::string StartsWith(const StoredRecord& record, const Limits& limits, const HostView& host)
+	{
+		const std::optional<Plan> p = StoredPlanFor(record, limits, DeriveClasses(host));
+		return p ? fmt::format("{:d}{:d}{:d}", p->iop_thread, p->gs_split, p->vu1_thread) : "none";
+	}
+} // namespace
+
+TEST(PlacementChoice, APlanKeptWhileAThreadIsForcedAppliesAtTheNextStartWithTheSameChoice)
+{
+	// The player turned the VU1 thread off. The controller tries the split, which wins, and keeps it.
+	Rig rig;
+	rig.limits = {Choice::Free, Choice::Free, Choice::Off};
+	rig.fps_of = [](const Plan& p) { return p.gs_split ? 48.0 : 36.0; };
+	rig.Begin(StandingLayout(rig.host, rig.limits));
+	const ControllerAction keep = rig.FeedUntilVerdict(180.0);
+	ASSERT_EQ(keep.kind, Kind::Keep) << keep.reason;
+	ASSERT_TRUE(keep.plan.gs_split);
+	ASSERT_FALSE(keep.plan.vu1_thread);
+
+	const std::vector<ProcessorClass> classes = DeriveClasses(rig.host);
+	Plan auto_start;
+	auto_start.vu1_thread = true;
+	StoredRecord record;
+	RememberKept(record, keep.plan, rig.limits, auto_start, classes);
+	EXPECT_EQ(StoredPlanFor(record, rig.limits, classes), StandingMasks(keep.plan, classes)) << "in the same session";
+
+	record = NextStart(record, rig.host);
+	EXPECT_EQ(StoredPlanFor(record, rig.limits, classes), StandingMasks(keep.plan, classes)) << "at the next start";
+
+	// The forced thread stays out of every other choice's plan.
+	EXPECT_EQ(StartsWith(record, {}, rig.host), "011") << "Auto: the split, with the VU1 thread as Auto starts it";
+	EXPECT_EQ(StartsWith(record, {Choice::Free, Choice::Free, Choice::On}, rig.host), "011");
+	EXPECT_EQ(StartsWith(record, {Choice::Free, Choice::Off, Choice::Off}, rig.host), "none") << "the split is off as well";
+}
+
+TEST(PlacementChoice, EachSetOfForcedThreadsKeepsAPlanOfItsOwn)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const Limits none, vu1_off{Choice::Free, Choice::Free, Choice::Off}, iop_on{Choice::On, Choice::Free, Choice::Free},
+		both{Choice::On, Choice::Free, Choice::Off};
+	Plan auto_start;
+	auto_start.vu1_thread = true;
+	StoredRecord record;
+	const auto keep = [&](const Limits& limits, bool iop, bool split, bool vu1) {
+		RememberKept(record, StandingLayout(host, Fixed(iop, split, vu1)), limits, auto_start, classes);
+		EXPECT_EQ(StartsWith(record, limits, host), fmt::format("{:d}{:d}{:d}", iop, split, vu1)) << "in the same session";
+		record = NextStart(record, host);
+	};
+	keep(vu1_off, false, true, false);
+	keep(iop_on, true, false, true);
+	keep(both, true, true, false);
+	EXPECT_EQ(StartsWith(record, vu1_off, host), "010");
+	EXPECT_EQ(StartsWith(record, iop_on, host), "101");
+	EXPECT_EQ(StartsWith(record, both, host), "110");
+	EXPECT_EQ(StartsWith(record, none, host), "011") << "the split as last kept, the forced threads as Auto starts them";
+
+	// Kept again under one of them: that one is replaced, and Auto's own plan changes no other.
+	keep(vu1_off, true, false, false);
+	keep(none, false, false, true);
+	EXPECT_EQ(StartsWith(record, vu1_off, host), "100");
+	EXPECT_EQ(StartsWith(record, iop_on, host), "101");
+	EXPECT_EQ(StartsWith(record, both, host), "110");
+	EXPECT_EQ(StartsWith(record, none, host), "001");
+
+	// A choice nothing was kept under starts from Auto's plan where that has the thread as forced.
+	EXPECT_EQ(StartsWith(record, {Choice::Off, Choice::Free, Choice::Free}, host), "001");
+	EXPECT_EQ(StartsWith(record, {Choice::Free, Choice::On, Choice::Free}, host), "none");
+}
+
 // --- the prime processor ---
 
 namespace
