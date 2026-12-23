@@ -39,6 +39,9 @@ data class MemoryCardUiState(
     val imported: ImportedCard? = null,
 )
 
+/** Whether [file], from the memory cards folder, is listed as a card. */
+internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.equals("ps2", true)
+
 /** The card in [slot] of [game], or null when that slot is empty. */
 internal fun cardInSlot(game: GameInfo, slot: Int): String? {
     val system = runCatching { ConfigStore.resolveForGame(game.settingsKey) }.getOrNull()?.system ?: return null
@@ -62,7 +65,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         val cards = cardDirectory().apply { mkdirs() }
             .listFiles()
             .orEmpty()
-            .filter { it.isDirectory || it.extension.equals("ps2", true) }
+            .filter(::isCard)
             .map { file ->
                 MemoryCardItem(
                     file = file,
