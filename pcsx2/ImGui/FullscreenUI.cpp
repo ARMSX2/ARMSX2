@@ -2030,6 +2030,9 @@ u32 FullscreenUI::PopulateSaveStateListEntries(const std::string& title, const s
 
 bool FullscreenUI::OpenLoadStateSelectorForGame(const std::string& game_path)
 {
+	// The game that was closed last may still be being saved.
+	VMManager::WaitForSaveStateFlush();
+
 	auto lock = GameList::GetLock();
 	const GameList::Entry* entry = GameList::GetEntryForPath(game_path.c_str());
 	if (entry)
@@ -2404,6 +2407,9 @@ void FullscreenUI::DrawSaveStateSelector(bool is_loading)
 
 bool FullscreenUI::OpenLoadStateSelectorForGameResume(const GameList::Entry* entry)
 {
+	// The game that was closed last may still be being saved.
+	VMManager::WaitForSaveStateFlush();
+
 	SaveStateListEntry slentry;
 	if (!InitializeSaveStateListEntry(&slentry, entry->title, entry->serial, entry->crc, -1))
 		return false;

@@ -3662,6 +3662,9 @@ void MainWindow::populateLoadStateMenu(QMenu* menu, const QString& filename, con
 	FILESYSTEM_STAT_DATA sd;
 	if (is_right_click_menu)
 	{
+		// The game that was closed last may still be being saved.
+		VMManager::WaitForSaveStateFlush();
+
 		state_filename = VMManager::GetSaveStateFileName(game_serial_utf8.constData(), crc, -1);
 		if (FileSystem::StatFile(state_filename.c_str(), &sd))
 		{

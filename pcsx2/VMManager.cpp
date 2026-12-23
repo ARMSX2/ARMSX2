@@ -3362,8 +3362,13 @@ std::string VMManager::GetSaveStateFileName(const char* filename, s32 slot, bool
 
 bool VMManager::HasSaveStateInSlot(const char* game_serial, u32 game_crc, s32 slot)
 {
-	std::string filename(GetSaveStateFileName(game_serial, game_crc, slot));
-	return (!filename.empty() && FileSystem::FileExists(filename.c_str()));
+	const std::string filename(GetSaveStateFileName(game_serial, game_crc, slot));
+	if (filename.empty())
+		return false;
+
+	std::unique_lock lock(s_pending_saves_mutex);
+	return std::find(s_pending_saves.begin(), s_pending_saves.end(), filename) != s_pending_saves.end() ||
+		   FileSystem::FileExists(filename.c_str());
 }
 
 std::string VMManager::GetCurrentSaveStateFileName(s32 slot, bool backup)

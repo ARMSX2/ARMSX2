@@ -37,6 +37,7 @@
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
+#include "Recording/InputRecording.h"
 #include "SIO/Memcard/MemoryCardFile.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Sio.h"
@@ -1076,6 +1077,79 @@ TEST_F(VMReset, EveryWaitForASaveLastsUntilItIsWritten)
 				[&why](const std::string& error) { why = error; });
 			VMManager::WaitForSaveStateFlush();
 			CHECK_IN_CHILD(!why.empty());
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// A menu that asks while the state is still being written offers the slot. Loading it waits for the file.
+TEST_F(VMReset, ASlotThatIsBeingWrittenHasAState)
+{
+	EXPECT_EXIT(
+		{
+			const auto has_state = [](s32 slot) {
+				return VMManager::HasSaveStateInSlot(VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC(), slot);
+			};
+			PauseSavableGame();
+			CHECK_IN_CHILD(!has_state(1));
+			VMManager::SaveStateToSlot(1, true, [](const std::string&) { CHECK_IN_CHILD(!"saved"); });
+			CHECK_IN_CHILD(has_state(1));
+			CHECK_IN_CHILD(!FileSystem::FileExists(SlotPath(1).c_str()));
+			CHECK_IN_CHILD(!has_state(2));
+			VMManager::WaitForSaveStateFlush();
+			CHECK_IN_CHILD(has_state(1));
+			CHECK_IN_CHILD(FileSystem::DeleteFilePath(SlotPath(1).c_str()));
+			CHECK_IN_CHILD(!has_state(1));
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// A recording that starts from a state can be played as soon as it has been made.
+TEST_F(VMReset, ARecordingPlaysFromTheStateThatIsBeingWritten)
+{
+	EXPECT_EXIT(
+		{
+			constexpr u32 state_pc = kGamePc + 0x100;
+			PauseSavableGame();
+			const std::string path = EmuFolders::Savestates + "/recording.p2m2";
+			const std::string state = path + "_SaveState.p2s";
+			cpuRegs.pc = state_pc;
+			CHECK_IN_CHILD(g_InputRecording.create(path, true, "author"));
+			g_InputRecording.stop();
+			CHECK_IN_CHILD(!g_InputRecording.isActive());
+			CHECK_IN_CHILD(!FileSystem::FileExists(state.c_str()));
+
+			cpuRegs.pc = kGamePc;
+			CHECK_IN_CHILD(g_InputRecording.play(path));
+			CHECK_IN_CHILD(cpuRegs.pc == state_pc);
+			g_InputRecording.stop();
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// A new recording with the name of an older one keeps a copy of the older one's state.
+TEST_F(VMReset, ARecordingKeepsTheOlderStateThatIsBeingWritten)
+{
+	EXPECT_EXIT(
+		{
+			constexpr u32 old_pc = kGamePc + 0x100;
+			PauseSavableGame();
+			const std::string path = EmuFolders::Savestates + "/recording.p2m2";
+			const std::string state = path + "_SaveState.p2s";
+			cpuRegs.pc = old_pc;
+			CHECK_IN_CHILD(g_InputRecording.create(path, true, "author"));
+			g_InputRecording.stop();
+			CHECK_IN_CHILD(!FileSystem::FileExists(state.c_str()));
+
+			cpuRegs.pc = kGamePc;
+			CHECK_IN_CHILD(g_InputRecording.create(path, true, "author"));
+			g_InputRecording.stop();
+			CHECK_IN_CHILD(VMManager::LoadState((state + ".bak").c_str()));
+			CHECK_IN_CHILD(cpuRegs.pc == old_pc);
+			CHECK_IN_CHILD(VMManager::LoadState(state.c_str()));
+			CHECK_IN_CHILD(cpuRegs.pc == kGamePc);
 			PassAndDeleteStates();
 		},
 		::testing::ExitedWithCode(0), "");
