@@ -73,6 +73,25 @@ namespace
 		GSTexture* m_picture = nullptr;
 		GSTexture* m_target = nullptr;
 	};
+
+	/// A device that times the GPU, and enough command buffers on it to use each one's queries again.
+	class VkGpuTimer : public VkDeviceState
+	{
+	protected:
+		void TimeCommandBuffers(FakeVulkan::Gpu gpu)
+		{
+			gpu.timestamps = true;
+			Open(std::move(gpu));
+			ASSERT_TRUE(m_opened);
+			ASSERT_TRUE(g_gs_device->SetGPUTimingEnabled(true));
+			// The one that is open now has no timestamp at its start.
+			constexpr u32 TIMED = 32;
+			for (u32 i = 0; i <= TIMED; i++)
+				GSDeviceVK::GetInstance()->ExecuteCommandBuffer(true, "test");
+			EXPECT_EQ(state.unreset_timestamps, 0u);
+			EXPECT_NEAR(g_gs_device->GetAndResetAccumulatedGPUTime(), TIMED * 0.001f, 0.0001f);
+		}
+	};
 } // namespace
 
 // The upload of the draw's own vertices finds the ring full and submits what is recorded, after the draw has bound
@@ -279,4 +298,11 @@ TEST_F(VkHeldTwins, ASecondDrawWithItsOwnCallsAfterARunBindsItsTexture)
 	}
 	EXPECT_NE(state.indexed_draws[4].run, 0u);
 	EXPECT_EQ(state.indexed_draws[5].run, 0u);
+}
+
+TEST_F(VkGpuTimer, TheCommandBufferResetsItsQueries)
+{
+	ASSERT_NO_FATAL_FAILURE(TimeCommandBuffers({.name = "Plain", .extensions = {"VK_KHR_push_descriptor"}}));
+	EXPECT_GT(state.command_query_resets, 0u);
+	EXPECT_EQ(state.host_query_resets, 0u);
 }

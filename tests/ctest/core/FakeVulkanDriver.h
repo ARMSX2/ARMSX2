@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdlib>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -42,6 +43,8 @@ namespace FakeVulkan
 		std::set<VkStructureType> unknown_structs;
 		/// It has vkCmdDrawRunARMSX2, the run entry of our own drivers.
 		bool run_entry = false;
+		/// It times the GPU: each timestamp is a microsecond after the one before it.
+		bool timestamps = false;
 	};
 
 	struct CommandBuffer
@@ -122,6 +125,13 @@ namespace FakeVulkan
 		std::vector<IndexedDraw> indexed_draws;
 		u32 runs = 0; ///< calls of the run entry
 		u32 submits = 0;
+
+		/// The timestamp of each query written since its last reset, and 0 for one that is reset and not written.
+		std::map<std::pair<VkQueryPool, u32>, u64> queries;
+		u64 last_timestamp = 0;
+		u32 command_query_resets = 0; ///< calls of vkCmdResetQueryPool
+		u32 host_query_resets = 0; ///< calls of vkResetQueryPoolEXT
+		u32 unreset_timestamps = 0; ///< timestamps written into a query that was not reset for them
 
 		std::unordered_map<VkSampler, VkSamplerCreateInfo> samplers;
 		std::unordered_map<VkBuffer, VkDeviceSize> buffers;
@@ -222,6 +232,12 @@ namespace FakeVulkan
 
 	inline PFN_vkVoidFunction Find(const char* name);
 
+	inline void ResetQueries(VkQueryPool pool, u32 first, u32 count)
+	{
+		for (u32 i = 0; i < count; i++)
+			state.queries[{pool, first + i}] = 0;
+	}
+
 	inline VKAPI_ATTR VkResult VKAPI_CALL GiveTimeDomains(VkPhysicalDevice, u32* count, VkTimeDomainKHR* out)
 	{
 		static constexpr VkTimeDomainKHR domains[] = {VK_TIME_DOMAIN_DEVICE_KHR, VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
@@ -285,6 +301,8 @@ namespace FakeVulkan
 					props->limits.maxMemoryAllocationCount = 4096;
 					props->limits.bufferImageGranularity = 1;
 					props->limits.nonCoherentAtomSize = 64;
+					props->limits.timestampComputeAndGraphics = state.gpu.timestamps;
+					props->limits.timestampPeriod = state.gpu.timestamps ? 1.0f : 0.0f;
 				}),
 			ENTRY(vkGetPhysicalDeviceProperties2,
 				[](VkPhysicalDevice device, VkPhysicalDeviceProperties2* props) {
@@ -318,7 +336,8 @@ namespace FakeVulkan
 				[](VkPhysicalDevice, u32* count, VkQueueFamilyProperties* props) {
 					*count = 1;
 					if (props)
-						*props = {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1, 0, {1, 1, 1}};
+						*props = {VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT, 1,
+							state.gpu.timestamps ? 64u : 0u, {1, 1, 1}};
 				}),
 			ENTRY(vkGetPhysicalDeviceMemoryProperties,
 				[](VkPhysicalDevice, VkPhysicalDeviceMemoryProperties* props) {
@@ -488,6 +507,35 @@ namespace FakeVulkan
 			ENTRY(vkCmdDrawIndexed,
 				[](VkCommandBuffer cmd, u32 indices, u32, u32 first_index, s32, u32) {
 					state.indexed_draws.push_back({first_index, indices, 0, state.command_buffers[cmd]});
+				}),
+			ENTRY(vkCmdResetQueryPool,
+				[](VkCommandBuffer, VkQueryPool pool, u32 first, u32 count) {
+					state.command_query_resets++;
+					ResetQueries(pool, first, count);
+				}),
+			ENTRY(vkResetQueryPoolEXT,
+				[](VkDevice, VkQueryPool pool, u32 first, u32 count) {
+					state.host_query_resets++;
+					ResetQueries(pool, first, count);
+				}),
+			ENTRY(vkCmdWriteTimestamp,
+				[](VkCommandBuffer, VkPipelineStageFlagBits, VkQueryPool pool, u32 query) {
+					const auto it = state.queries.find({pool, query});
+					if (it == state.queries.end() || it->second != 0)
+						state.unreset_timestamps++;
+					state.queries[{pool, query}] = state.last_timestamp += 1000;
+				}),
+			ENTRY(vkGetQueryPoolResults,
+				[](VkDevice, VkQueryPool pool, u32 first, u32 count, size_t, void* out, VkDeviceSize stride,
+					VkQueryResultFlags) {
+					for (u32 i = 0; i < count; i++)
+					{
+						const auto it = state.queries.find({pool, first + i});
+						if (it == state.queries.end() || it->second == 0)
+							return VK_NOT_READY;
+						*reinterpret_cast<u64*>(static_cast<u8*>(out) + i * stride) = it->second;
+					}
+					return VK_SUCCESS;
 				}),
 			ENTRY(vkQueueSubmit,
 				[](VkQueue, u32, const VkSubmitInfo*, VkFence) {
