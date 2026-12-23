@@ -1215,7 +1215,14 @@ static void rpsxSPECIAL() { rpsxSPC[_Funct_](); }
 static void rpsxREGIMM() { rpsxREG[_Rt_](); }
 static void rpsxCOP0() { rpsxCP0[_Rs_](); }
 static void rpsxCOP2() { rpsxCP2[_Funct_](); }
-static void rpsxBASIC() { rpsxCP2BSC[_Rs_](); }
+static void rpsxBASIC()
+{
+	rpsxCP2BSC[_Rs_]();
+
+	// MFC2 and CFC2 write rt in C, so a constant known for it no longer holds.
+	if (_Rt_ && (_Rs_ == 0 || _Rs_ == 2))
+		PSX_DEL_CONST(_Rt_);
+}
 
 static void rpsxNULL()
 {
