@@ -496,17 +496,9 @@ public class NativeApp {
 	/** RetroAchievements logout. Idempotent. */
 	public static native void logoutAchievements();
 
-	/** Toggle RetroAchievements hardcore mode. Writes
-	 *  EmuConfig.Achievements.HardcoreMode and triggers ApplySettings —
-	 *  enabling hardcore on a running VM resets it on the next frame
-	 *  (per upstream's design). Save states / cheats / runahead are
-	 *  blocked by Achievements.cpp gates while active. */
-	public static native void setHardcoreMode(boolean enabled);
-
 	/** True iff the rcheevos hardcore flag is currently set. The Kotlin
 	 *  achievements panel polls this for the badge / button colour. */
 	public static native boolean isHardcoreMode();
-	public static native boolean isHardcorePersisted();
 
 	/** Toggle a RetroAchievements presentation option. {@code key} is one of
 	 *  "notifications", "leaderboardNotifications", "overlays", "lbOverlays",
@@ -522,13 +514,13 @@ public class NativeApp {
 	public static native void setAchievementsUnlockSound(String path);
 
 	/** Repoint the RetroAchievements client at a loopback proxy. Persists
-	 *  the [Achievements] Host setting (read by CreateClient), forces
-	 *  hardcore off while active — saving the prior choice — and rebuilds
-	 *  the client so a running session picks up the new host. */
+	 *  the [Achievements] Host setting (read by CreateClient) and rebuilds
+	 *  the client so a running session picks up the new host. The core
+	 *  keeps hardcore off while it is set. */
 	public static native void setAchievementsHostOverride(String host);
 
-	/** Drop the host override set by {@link #setAchievementsHostOverride},
-	 *  restoring the saved hardcore choice and rebuilding the client. */
+	/** Drop the host override set by {@link #setAchievementsHostOverride}
+	 *  and rebuild the client. */
 	public static native void clearAchievementsHostOverride();
 
 	/** True iff the GS is currently in a HW renderer (OGL/VK), false for

@@ -864,37 +864,6 @@ static void SaveBaseSettingsIfDirty()
         s_settings_interface->Save();
 }
 
-// Enable / disable RetroAchievements hardcore mode. Persists the hardcore
-// flag and applies it via VMManager::ApplySettings — the settings-diff path
-// in Achievements::UpdateSettings() applies a turn-OFF live (DisableHardcoreMode),
-// but a turn-ON on a running game is DEFERRED until the next system reset
-// (upstream design: hardcore can only engage from a clean boot). The Kotlin
-// side therefore resets the VM after calling this with `true`.
-//
-// CRITICAL: the INI key for hardcore is "ChallengeMode", NOT "HardcoreMode" —
-// Pcsx2Config maps the field via SettingsWrapBitBoolEx(HardcoreMode,
-// "ChallengeMode") and upstream FullscreenUI reads/writes "ChallengeMode".
-// Writing the wrong key meant ApplySettings never saw the change (the toggle
-// silently did nothing). We also Save() so the choice survives a process kill.
-extern "C"
-JNIEXPORT void JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_setHardcoreMode(JNIEnv *env, jclass clazz, jboolean enabled) {
-    Host::SetBaseBoolSettingValue("Achievements", "ChallengeMode", enabled == JNI_TRUE);
-    // This is the user driving the toggle, so it outranks whatever
-    // setAchievementsHostOverride stashed: drop the saved value so clearing the
-    // override later restores nothing and leaves this choice standing. Keeps
-    // hardcore under the user's own control while an override is active — the
-    // override only supplies the default.
-    Host::RemoveBaseSettingValue("Achievements", "HostOverrideSavedHardcore");
-    SaveBaseSettingsIfDirty();
-    // ApplySettings owns EmuConfig and resets the JIT caches, so it is the CPU thread's to run;
-    // see the assert at the top of VMManager::ApplySettings().
-    Host::RunOnCPUThread([]() {
-        if (VMManager::HasValidVM())
-            VMManager::ApplySettings();
-    });
-}
-
 // Returns the live hardcore-mode flag (rcheevos s_hardcore_mode), not the
 // persisted EmuConfig setting — they can transiently differ while a
 // hardcore-enable is waiting for the next boot.
@@ -902,16 +871,6 @@ extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_isHardcoreMode(JNIEnv *env, jclass clazz) {
     return Achievements::IsHardcoreModeActive() ? JNI_TRUE : JNI_FALSE;
-}
-
-// Returns the PERSISTED hardcore setting (Achievements/ChallengeMode) — what will take
-// effect on the next game boot. Unlike isHardcoreMode() this is valid with NO game
-// running, so the global (home-screen) toggle can show and drive the setting directly
-// instead of reflecting the live rcheevos flag (which is always off with no game).
-extern "C"
-JNIEXPORT jboolean JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_isHardcorePersisted(JNIEnv *env, jclass clazz) {
-    return Host::GetBaseBoolSettingValue("Achievements", "ChallengeMode", false) ? JNI_TRUE : JNI_FALSE;
 }
 
 // Toggle one of the RetroAchievements presentation options (notifications,
@@ -1025,15 +984,10 @@ static void PersistAndApplyAchievementsHostChange() {
 // [Achievements] Host setting CreateClient reads, so the override survives a
 // cold start. An empty host is ignored (use the clear path instead).
 //
-// Hardcore is forced off for the duration. The receiver only accepts loopback
-// hosts, and what listens there in practice is an offline RA proxy, which
-// cannot honour a hardcore award: the unlock is rejected server-side and
-// rcheevos surfaces nothing, so the user loses achievements silently. The
-// user's own setting is stashed in HostOverrideSavedHardcore and put back by
-// clearAchievementsHostOverride, so this borrows the setting rather than
-// overwriting it. Turning hardcore back on by hand while the override is
-// active still works and still wins (see setHardcoreMode) — the dev-proxy
-// case keeps working, it just is not the default any more.
+// The core keeps hardcore off while the client talks to such a proxy (see
+// Achievements::IsHardcoreModeWanted) and the player's hardcore setting is
+// left alone. Once the override is cleared, a hardcore setting that is on
+// engages on the next boot, same as any other hardcore enable.
 //
 // Hardcore handling contributed by misantronic (PR #617).
 extern "C"
@@ -1044,18 +998,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setAchievementsHostOverride(JNIEnv *env, jc
         return;
 
     Host::SetBaseStringSettingValue("Achievements", "Host", host.c_str());
-
-    // Only stash on the first set: a re-broadcast of the same override (the
-    // pending-replay path in RetroAchievementsHostOverrideReceiver fires one on
-    // every cold start) must not overwrite the saved value with the forced-off
-    // one and lose the user's setting.
-    if (!Host::ContainsBaseSettingValue("Achievements", "HostOverrideSavedHardcore")) {
-        const bool hardcore = Host::GetBaseBoolSettingValue("Achievements", "ChallengeMode", false);
-        Host::SetBaseBoolSettingValue("Achievements", "HostOverrideSavedHardcore", hardcore);
-        if (hardcore)
-            Host::SetBaseBoolSettingValue("Achievements", "ChallengeMode", false);
-    }
-
     PersistAndApplyAchievementsHostChange();
 }
 
@@ -1063,18 +1005,6 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_clearAchievementsHostOverride(JNIEnv *env, jclass clazz) {
     Host::RemoveBaseSettingValue("Achievements", "Host");
-
-    // Give the user's hardcore setting back. Absent key = nothing was borrowed
-    // (no override was active, or the user set hardcore by hand while it was),
-    // in which case ChallengeMode is already what they want and must be left
-    // alone. A restored ON only engages on the next boot, same as any other
-    // hardcore enable.
-    if (Host::ContainsBaseSettingValue("Achievements", "HostOverrideSavedHardcore")) {
-        const bool saved = Host::GetBaseBoolSettingValue("Achievements", "HostOverrideSavedHardcore", false);
-        Host::RemoveBaseSettingValue("Achievements", "HostOverrideSavedHardcore");
-        Host::SetBaseBoolSettingValue("Achievements", "ChallengeMode", saved);
-    }
-
     PersistAndApplyAchievementsHostChange();
 }
 

@@ -1121,7 +1121,7 @@ object SecondScreen {
          */
         private fun achievementSummary(): String {
             if (raBase.isEmpty()) return I18n.get("secondScreen.tile.achievements") + "\n—"
-            val hardcore = runCatching { NativeApp.isHardcorePersisted() }.getOrDefault(false)
+            val hardcore = runCatching { NativeApp.isHardcoreMode() }.getOrDefault(false)
             val mode = if (hardcore) "🏆 " + I18n.get("secondScreen.ra.hardcore")
             else "🎖 " + I18n.get("secondScreen.ra.casual")
             return mode + "\n" + raBase.count { it.unlocked } + "/" + raBase.size

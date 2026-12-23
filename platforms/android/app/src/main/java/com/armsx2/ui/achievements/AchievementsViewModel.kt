@@ -184,8 +184,8 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
         // "Enable & restart" actually restarts — but ONLY when a game is actually running.
         // This screen is the GLOBAL (library) RA tab too, where there's no VM; restart()
         // would fall into start() and boot the BIOS. With no game, the persisted
-        // ChallengeMode simply engages on the next game boot (what isHardcorePersisted
-        // drives). Disabling needs no reboot (casual mode applies live).
+        // ChallengeMode simply engages on the next game boot. Disabling needs no reboot
+        // (casual mode applies live).
         if (target && com.armsx2.runtime.MainActivityRuntime.eState.value != com.armsx2.EmuState.STOPPED) {
             com.armsx2.runtime.MainActivityRuntime.restart()
             com.armsx2.ui.WindowImpl.dismissInGameScreen()
@@ -323,7 +323,7 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
             // Reflect the PERSISTED ChallengeMode (what takes effect on the next boot), not
             // the live rcheevos flag from the JSON — that's always off with no game running,
             // which would make the library RA tab's Hardcore toggle snap back off after you
-            // enable it. isHardcorePersisted() is valid with or without a running game.
+            // enable it.
             hardcore = cfg.emuCore.achievements.hardcore,
             score = root.optLong("score").coerceAtLeast(0),
             softcoreScore = root.optLong("softcoreScore").coerceAtLeast(0),
