@@ -16,15 +16,23 @@ import kr.co.iefriends.pcsx2.NativeApp
 private const val PS1_BIOS_ADVICE = "PS1 BIOS files don't work for the PlayStation 2: use a BIOS dumped from a PlayStation 2."
 private const val PS1_BIOS_FOLDER_ERROR = "Those are PlayStation 1 BIOS files. $PS1_BIOS_ADVICE"
 
-/** What the player should know after a folder was imported: that it held nothing of use, or which files were
- *  left as they are. Null when there is nothing to say. */
+/** What the player should know after a folder was imported: that it held nothing of use, which companions came without
+ *  a BIOS, or which files were left as they are. Null when there is nothing to say. */
 internal fun folderMessage(found: BiosImporter.Folder): String? {
+    if (found.imported.isEmpty()) return if (found.ps1) PS1_BIOS_FOLDER_ERROR else I18n.get("setup.bios.error.noneFound")
     val kept = found.imported.filter { it.taken }.map { it.file.name }
-    return when {
-        found.imported.isEmpty() -> if (found.ps1) PS1_BIOS_FOLDER_ERROR else I18n.get("setup.bios.error.noneFound")
-        kept.isNotEmpty() -> I18n.get("bios.companion.kept").format(kept.joinToString(", "))
-        else -> null
-    }
+    return listOfNotNull(
+        companionMessage(found.imported),
+        if (kept.isEmpty()) null else I18n.get("bios.companion.kept").format(kept.joinToString(", ")),
+    ).joinToString("\n\n").ifEmpty { null }
+}
+
+/** Names the companions among [imported] that are in place, when no BIOS came with them: the list shows a BIOS, and
+ *  nothing shows a companion. Null when there is nothing to say. */
+internal fun companionMessage(imported: List<BiosImporter.Imported>): String? {
+    if (imported.any { it.info != null }) return null
+    val placed = imported.filterNot { it.taken }.ifEmpty { return null }
+    return I18n.get("bios.companion.added").format(placed.joinToString(", ") { it.file.name })
 }
 
 /** A file offered for import. */

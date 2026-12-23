@@ -65,6 +65,20 @@ class OnboardingBiosTest {
         }
     }
 
+    @Test fun aFolderOfCompanionsForTheChosenBiosIsNotCalledEmpty() {
+        val state = games.after(console("cn.bin")).after(companion("cn.rom2"))
+        assertEquals("cn.bin", state.biosName)
+        assertTrue(state.error.orEmpty(), "cn.rom2" in state.error.orEmpty())
+        assertFalse(state.error.orEmpty(), "No valid PS2 BIOS" in state.error.orEmpty())
+        assertSetup(finishes = true, state)
+    }
+
+    @Test fun aFolderOfCompanionsStillAsksForABiosWhenNoneIsChosen() {
+        val state = games.after(companion("cn.rom2"))
+        assertTrue(state.error.orEmpty(), "No valid PS2 BIOS" in state.error.orEmpty())
+        assertSetup(finishes = false, state)
+    }
+
     @Test fun aFileThatWasLeftAloneIsNamed() {
         val state = games.after(console("cn.bin"), companion("cn.nvm", taken = true), companion("cn.rom2"))
         assertEquals("cn.bin", state.biosName)

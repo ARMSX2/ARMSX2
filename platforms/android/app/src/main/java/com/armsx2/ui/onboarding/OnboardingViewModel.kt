@@ -96,7 +96,12 @@ data class OnboardingUiState(
         val arcade = found.imported.any { it.info != null && !it.selectable }
         val next = copy(busy = false, arcadeBios = arcadeBios || arcade, error = folderMessage(found))
         val chosen = options.firstOrNull() ?: return next.copy(
-            error = next.error ?: I18n.get(if (arcade) "setup.bios.onlyArcade" else "setup.bios.error.noneFound"),
+            error = when {
+                arcade -> next.error ?: I18n.get("setup.bios.onlyArcade")
+                next.hasBios || found.imported.isEmpty() -> next.error
+                // Companions alone do not let a player without a BIOS go on.
+                else -> listOfNotNull(next.error, I18n.get("setup.bios.error.noneFound")).joinToString("\n\n")
+            },
         )
         return next.copy(
             biosName = chosen.name,

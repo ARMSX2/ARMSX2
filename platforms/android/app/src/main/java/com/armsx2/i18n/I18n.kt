@@ -2234,6 +2234,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "setup.copy.failed" to "Couldn’t switch folders. Check storage access and free space, then try again. Your original data is still in use.",
     "setup.step.bios.description" to "Pick a folder of PS2 BIOS files to start playing. Every BIOS inside is added, along with any matching .mec and .nvm files.",
     "setup.step.bios.title" to "BIOS Location",
+    "bios.companion.added" to "In place for the BIOS with the same name: %s.",
     "bios.companion.kept" to "You already have these files, and the ones in that folder are different: %s. Yours were left as they are. To replace one, import it by itself in BIOS Location.",
     "bios.companion.replaceBody" to "A different file with this name is already there. An .nvm or .mec file holds the clock and settings the console saved.",
     "bios.companion.inGame" to "A different file with this name is already there. Close the game to replace it: the console writes its own clock and settings back when the game closes.",

@@ -115,8 +115,20 @@ class BiosImporterTest {
         val files = arrayOf(Source("cn.bin", "console cn"), Source("cn.nvm", "clock"), Source("cn.rom2", "fonts"))
         assertNull(folderMessage(import(*files)))
         assertNull(folderMessage(import(*files)))
-        assertNull(folderMessage(import(Source("cn.nvm", "clock"), Source("cn.rom2", "fonts"))))
         assertEquals("No valid PS2 BIOS files found in that folder.", folderMessage(import(Source("readme.txt", "hello"))))
+    }
+
+    /** Companions have no row on the BIOS screen, so a message is the only sign of them. */
+    @Test fun companionsWithoutABiosAreNamed() {
+        import(Source("cn.bin", "console cn"))
+        val picked = folderMessage(BiosImporter.Folder(listOf(BiosImporter.importFile(bios, Source("cn.rom2", "fonts"))), ps1 = false)).orEmpty()
+        assertTrue(picked, "cn.rom2" in picked)
+        assertEquals(picked, folderMessage(import(Source("cn.rom2", "fonts"))))
+        File(bios, "cn.nvm").writeText("clock the player set")
+        val message = folderMessage(import(Source("cn.rom1", "dvd"), Source("cn.erom", "dvd 2"), Source("cn.nvm", "clock as dumped"))).orEmpty()
+        assertTrue(message, "cn.rom1, cn.erom" in message)
+        assertFalse(message, "cn.nvm" in message.substringBefore("\n\n"))
+        assertTrue(message, "cn.nvm. Yours were left as they are" in message)
     }
 
     @Test fun aNameInAnotherCaseIsTheSameName() {

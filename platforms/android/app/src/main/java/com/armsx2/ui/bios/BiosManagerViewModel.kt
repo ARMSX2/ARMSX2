@@ -134,7 +134,7 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
                 if (it.taken) state.value = state.value.copy(
                     clash = BiosClash(uri, it.file.name, BiosImporter.canReplace(it.file.name, NativeApp.hasActiveVM())),
                 )
-                if (it.selectable) select(it.file) else refresh()
+                if (it.selectable) select(it.file) else refresh(companionMessage(listOf(it)))
             }.onFailure {
                 state.value = state.value.copy(busy = false, error = it.message ?: "BIOS import failed.")
             }
