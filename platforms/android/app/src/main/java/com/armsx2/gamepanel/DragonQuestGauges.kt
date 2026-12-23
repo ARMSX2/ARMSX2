@@ -59,36 +59,38 @@ internal class DragonQuestGauges : GameGauges() {
         val party = List(v[Field.Members]) { Member(v, it) }
         when {
             v[Field.Foes] >= 0 -> {
-                column(party, TOP, BOTTOM - TOP) { member, y, h -> fighter(member, LEFT, y, 820f, h) }
-                foes(v, 876f, TOP, RIGHT_EDGE - 876f, BOTTOM - TOP)
+                column(party, first, last - first) { member, y, h -> fighter(member, LEFT, y, 820f, h) }
+                foes(v, 876f, first, RIGHT_EDGE - 876f, last - first)
             }
             v[Field.Scene] != 0 && (waiting || pictures.hasStreets || pictures.numbers("floors") != null) -> {
-                window(LEFT, TOP, 640f, BOTTOM - TOP)
-                place(v, LEFT + 24f, TOP + 54f, 592f)
-                map(v, LEFT + 12f, TOP + 76f, 616f, 532f)
-                money(v, LEFT + 24f, BOTTOM - 26f, 592f)
-                column(party, TOP, BOTTOM - TOP) { member, y, h -> card(member, 696f, y, RIGHT_EDGE - 696f, h) }
+                val width = pick(640f, 744f)
+                window(LEFT, first, width, last - first)
+                place(v, LEFT + 24f, first + pick(54f, 62f), width - 48f)
+                map(v, LEFT + 12f, first + pick(76f, 88f), width - 24f, pick(532f, 660f))
+                if (high) moneyInRows(v, LEFT + 24f, first + 748f, width - 48f, last - first - 748f) else money(v, LEFT + 24f, last - 26f, width - 48f)
+                val x = LEFT + width + pick(20f, 14f)
+                column(party, first, last - first) { member, y, h -> card(member, x, y, RIGHT_EDGE - x, h) }
             }
             else -> {
                 val width = RIGHT_EDGE - LEFT
-                window(LEFT, TOP, width, 130f)
-                place(v, LEFT + 30f, TOP + 80f, 610f)
-                money(v, LEFT + 680f, TOP + 94f, width - 710f)
-                val top = TOP + 130f + GAP
+                window(LEFT, first, width, 130f)
+                place(v, LEFT + 30f, first + 80f, 610f)
+                money(v, LEFT + 680f, first + 94f, width - 710f)
+                val top = first + 130f + GAP
                 if (party.size <= 2) {
-                    column(party, top, BOTTOM - top) { member, y, h -> card(member, LEFT, y, width, h) }
+                    column(party, top, last - top, pick(367f, 850f)) { member, y, h -> card(member, LEFT, y, width, h) }
                 } else {
                     val half = (width - GAP) / 2
-                    val h = (BOTTOM - top - GAP) / 2
+                    val h = (last - top - GAP) / 2
                     party.forEachIndexed { i, member -> card(member, LEFT + i % 2 * (half + GAP), top + i / 2 * (h + GAP), half, h) }
                 }
             }
         }
     }
 
-    /** Hands each of the party its share of a column's height. */
-    private inline fun column(party: List<Member>, y: Float, h: Float, draw: (Member, Float, Float) -> Unit) {
-        val each = min((h + GAP) / party.size.coerceAtLeast(1) - GAP, 367f)
+    /** Hands each of the party its share of a column's height, but not more than [most]. */
+    private inline fun Pen.column(party: List<Member>, y: Float, h: Float, most: Float = pick(367f, 493f), draw: (Member, Float, Float) -> Unit) {
+        val each = min((h + GAP) / party.size.coerceAtLeast(1) - GAP, most)
         party.forEachIndexed { i, member -> draw(member, y + i * (each + GAP), each) }
     }
 
@@ -116,6 +118,8 @@ internal class DragonQuestGauges : GameGauges() {
 
     /** One of the party while it walks about. */
     private fun Pen.card(member: Member, x: Float, y: Float, w: Float, h: Float) {
+        // One that is high for its width has each bar below its value.
+        if (high && h > w * .6f) return highCard(member, x, y, w, h)
         window(x, y, w, h)
         val down = h / 178f
         val s = min(down, w / 440f)
@@ -133,34 +137,56 @@ internal class DragonQuestGauges : GameGauges() {
         // What is wrong with him needs the room of the next level when it is much.
         val troubles = troubles(member).joinToString("  ")
         val room = w - 48f
-        val alone = troubles.length > 16
+        val alone = troubles.length > 16 || (high && troubles.isNotEmpty())
         if (!alone) {
             val next = if (member.toNext > 0) "NEXT LEVEL ${"%,d".format(Locale.US, member.toNext)}" else "HIGHEST LEVEL"
-            label(next, left, y + 163f * down, 25f * s, DIM, bold = true, width = if (troubles.isEmpty()) room else room * .5f)
+            label(next, left, y + 163f * down, pick(25f, 31f) * s, DIM, bold = true, width = if (troubles.isEmpty()) room else room * .5f)
         }
-        label(troubles, right, y + 163f * down, 27f * s, if (member.health == 0) RED else SICK, RIGHT, bold = true, width = if (alone) room else room * .47f)
+        label(troubles, right, y + 163f * down, pick(27f, 31f) * s, if (member.health == 0) RED else SICK, RIGHT, bold = true,
+            width = if (alone) room else room * .47f)
+    }
+
+    private fun Pen.highCard(member: Member, x: Float, y: Float, w: Float, h: Float) {
+        window(x, y, w, h)
+        val left = x + 26f
+        val right = x + w - 26f
+        val s = min(h / 325f, w / 350f)
+        label(member.name, left, y + h * .16f, 46f * s, if (member.health == 0) RED else INK, bold = true, width = w * .58f)
+        label("Lv ${member.level}", right, y + h * .16f, 40f * s, GOLD, RIGHT, bold = true, width = w * .3f)
+        fun row(caption: String, baseline: Float, value: Int, most: Int, text: Int, color: Int) {
+            label(caption, left, baseline, 36f * s, DIM, bold = true)
+            label("$value / $most", right, baseline, 52f * s, text, RIGHT, bold = true, width = w - 60f - 60f * s)
+            meter(left, baseline + 14f * s, right - left, 20f * s, value, most, color)
+        }
+        row("HP", y + h * .4f, member.health, member.mostHealth, colour(member.health, member.mostHealth), HEALTH)
+        row("MP", y + h * .66f, member.magic, member.mostMagic, INK, MAGIC)
+        val troubles = troubles(member).joinToString("  ")
+        val next = if (member.toNext > 0) "NEXT LEVEL ${"%,d".format(Locale.US, member.toNext)}" else "HIGHEST LEVEL"
+        // There is no room for both.
+        if (troubles.isEmpty()) label(next, left, y + h * .91f, 34f * s, DIM, bold = true, width = right - left)
+        else label(troubles, left, y + h * .91f, 34f * s, if (member.health == 0) RED else SICK, bold = true, width = right - left)
     }
 
     /** One of the party in a fight. */
     private fun Pen.fighter(member: Member, x: Float, y: Float, w: Float, h: Float) {
         window(x, y, w, h)
         val down = h / 178f
-        val s = min(down, 1.3f)
+        val s = min(down, pick(1.3f, 1.55f))
         label(member.name, x + 24f, y + 54f * down, 44f * s, if (member.health == 0) RED else INK, bold = true, width = 232f)
         label("Lv ${member.level}", x + 24f, y + 92f * down, 30f * s, GOLD, bold = true)
         val troubles = troubles(member)
         val lines = troubles.chunked(if (troubles.size > 2) 2 else 1)
         lines.forEachIndexed { i, line ->
             val baseline = y + (if (lines.size > 1) 128f + i * 30f else 145f) * down
-            label(line.joinToString("  "), x + 24f, baseline, 27f * s, if (member.health == 0) RED else SICK, bold = true, width = 240f)
+            label(line.joinToString("  "), x + 24f, baseline, 27f * s, if (member.health == 0) RED else SICK, bold = true, width = pick(240f, 250f))
         }
 
         val from = x + 286f
         val until = x + 616f
         fun row(caption: String, baseline: Float, size: Float, value: Int, most: Int, text: Int) {
             label(caption, from, baseline, 30f * s, DIM, bold = true)
-            label("/ $most", until, baseline, size * .5f, DIM, RIGHT, bold = true, width = 96f)
-            label("$value", until - 104f, baseline, size, text, RIGHT, bold = true, width = 170f)
+            label("/ $most", until, baseline, size * pick(.5f, .56f), DIM, RIGHT, bold = true, width = 96f)
+            label("$value", until - 104f, baseline, size, text, RIGHT, bold = true, width = pick(170f, 156f))
         }
         row("HP", y + 76f * down, 74f * s, member.health, member.mostHealth, colour(member.health, member.mostHealth))
         meter(from, y + 88f * down, until - from, 14f * s, member.health, member.mostHealth, HEALTH)
@@ -170,7 +196,7 @@ internal class DragonQuestGauges : GameGauges() {
         val middle = x + 716f
         val color = if (member.tension == 100) GOLD else if (member.tension > 0) TENSION else OFF
         label("TENSION", middle, y + 42f * down, 25f * s, if (member.tension > 0) INK else DIM, CENTER, bold = true)
-        label("${member.tension}", middle, y + 116f * down, 76f * s, color, CENTER, bold = true)
+        label("${member.tension}", middle, y + 116f * down, 76f * s, color, CENTER, bold = true, width = 188f)
         val step = Member.TENSION.indexOf(member.tension)
         for (i in 0..3) box(middle - 78f + i * 40f, y + 138f * down, 34f, 16f * s, if (i < step) color else OFF, 6f)
     }
@@ -179,16 +205,18 @@ internal class DragonQuestGauges : GameGauges() {
 
     private fun Pen.foes(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         window(x, y, w, h)
-        label("ENEMIES", x + 24f, y + 54f, 32f, DIM, bold = true)
+        label("ENEMIES", x + 24f, y + pick(54f, 62f), pick(32f, 38f), DIM, bold = true)
         for (i in 0 until v[Field.Foes]) {
             val foe = FoeKind(v, i)
-            val top = y + 84f + i * 162f
+            val top = y + pick(84f, 96f) + i * pick(162f, 222f)
             line(x + 24f, top, x + w - 24f, top, OFF, 3f)
-            label("\u00d7 ${foe.count}", x + w - 24f, top + 140f, 54f, GOLD, RIGHT, bold = true)
+            label("\u00d7 ${foe.count}", x + w - 24f, top + pick(140f, 190f), pick(54f, 72f), GOLD, RIGHT, bold = true)
             // A long name goes on two lines.
             val cut = if (foe.name.length > 14) foe.name.lastIndexOf(' ', 14) else -1
             val lines = if (cut > 0) listOf(foe.name.take(cut), foe.name.substring(cut + 1)) else listOf(foe.name)
-            lines.forEachIndexed { n, line -> label(line, x + 24f, top + 50f + n * 42f, 40f, bold = true, width = w - 48f) }
+            lines.forEachIndexed { n, line ->
+                label(line, x + 24f, top + pick(50f, 60f) + n * pick(42f, 54f), pick(40f, 50f), bold = true, width = w - 48f)
+            }
         }
     }
 
@@ -203,13 +231,23 @@ internal class DragonQuestGauges : GameGauges() {
         val cx = right - 122f
         disc(cx, baseline - 13f, 17f, if (night) MOON else GOLD)
         if (night) disc(cx + 9f, baseline - 18f, 14f, WINDOW)
-        label(if (night) "NIGHT" else "DAY", right, baseline, 30f, if (night) MOON else GOLD, RIGHT, bold = true)
-        label(name, x, baseline, 40f, bold = true, width = w - 156f)
+        label(if (night) "NIGHT" else "DAY", right, baseline, pick(30f, 32f), if (night) MOON else GOLD, RIGHT, bold = true)
+        label(name, x, baseline, pick(40f, 46f), bold = true, width = w - 156f)
+    }
+
+    /** The money in rows of their own, which share the height [h] below the map of a high page. */
+    private fun Pen.moneyInRows(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val sums = listOf("GOLD" to v[Field.Money], "IN THE BANK" to v[Field.Bank]).filter { it.first == "GOLD" || it.second > 0 }
+        sums.forEachIndexed { i, (caption, value) ->
+            val baseline = y + h * (i + .5f) / sums.size + 26f
+            label(caption, x, baseline, 38f, DIM, bold = true)
+            label("%,d".format(Locale.US, value), x + w, baseline, 76f, GOLD, RIGHT, bold = true, width = w - 280f)
+        }
     }
 
     private fun Pen.money(v: GamePanelFrame, x: Float, baseline: Float, w: Float) {
         fun sum(caption: String, value: Int, at: Float, align: android.graphics.Paint.Align) {
-            label(caption, at, baseline - 52f, 25f, DIM, align, bold = true)
+            label(caption, at, baseline - 52f, pick(25f, 27f), DIM, align, bold = true)
             label("%,d".format(Locale.US, value), at, baseline, 48f, GOLD, align, bold = true, width = w * .48f)
         }
         sum("GOLD", v[Field.Money], x, android.graphics.Paint.Align.LEFT)
@@ -256,7 +294,7 @@ internal class DragonQuestGauges : GameGauges() {
         if (at == null) return
         val px = (left + at.x * k).coerceIn(x + 12f, x + w - 12f)
         val py = (top + at.y * k).coerceIn(y + 12f, y + h - 12f)
-        if (faces != null) arrow(px, py, faces) else spot(px, py)
+        enlarged(pick(1f, 1.2f), px, py) { if (faces != null) arrow(px, py, faces) else spot(px, py) }
     }
 
     /** In a building of a town he is somewhere inside, so there is no direction. */
@@ -349,10 +387,12 @@ internal class DragonQuestGauges : GameGauges() {
         private const val EDGE = 27f
 
         private const val LEFT = 36f
-        private const val TOP = 28f
         private const val RIGHT_EDGE = 1244f
-        private const val BOTTOM = 772f
         private const val GAP = 10f
+
+        /** Where the windows begin and end. */
+        private val Pen.first get() = pick(28f, -98f)
+        private val Pen.last get() = pick(772f, 898f)
 
         private const val GROUND = 0xff0c1526.toInt()
         private const val WINDOW = 0xff14253f.toInt()

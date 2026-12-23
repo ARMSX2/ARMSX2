@@ -117,6 +117,16 @@ class PageHeightTest {
                 Field.Weapons to count, Field.Selected to 0, Field.Unexplored to count - 2,
             ).also { v -> for (i in 0 until count) v.put(i * 2, 200 shl 16 or 200, i + 10 shl 16 or (5 shl 8) or 50) }
         },
+        PanelGame.DragonQuest8 to listOf(1, 2, 3, 4).flatMap { count ->
+            listOf(-1 to 0, 4 to 0, -1 to 5).map { (foes, scene) ->
+                frame(Field.Members to count, Field.Foes to foes, Field.Scene to scene, Field.Money to 99999999, Field.Bank to 99999000).also { v ->
+                    for (i in 0 until count) {
+                        v.put(7 * i, "JESSICAANGE").put(7 * i + 3, 999 shl 16 or 999, 999 shl 16 or 999, 9999999, (if (i == 3) 0x36 shl 16 else 0) or (4 shl 8) or 99)
+                    }
+                    if (foes < 0) v.put(28, "Farebury: Church") else for (i in 0 until foes) v.put(28 + 7 * i, "Hammerhood brownie boss").put(34 + 7 * i, 9)
+                }
+            }
+        },
         PanelGame.ArmoredCore3 to listOf(0, 1, 2, 3, 4, 5).map { count ->
             frame(
                 Field.Health to 9999, Field.Heat to 1999, Field.Energy to 100, Field.Weapons to count, Field.Selected to 0,
