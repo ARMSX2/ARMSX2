@@ -621,6 +621,21 @@ namespace
 
 		std::vector<u8> m_data;
 	};
+
+	// Stops a scan as soon as it has listed so many games.
+	class CancelScan final : public QuietProgress
+	{
+	public:
+		explicit CancelScan(u32 games)
+			: m_games(games)
+		{
+		}
+
+		bool IsCancelled() const override { return GameList::GetEntryCount() >= m_games; }
+
+	private:
+		u32 m_games;
+	};
 } // namespace
 
 TEST_F(CdvdLock, ACustomTitleIsShownAlsoWhereEnglishTitlesArePreferred)
@@ -650,6 +665,53 @@ TEST_F(CdvdLock, ACustomTitleIsShownAlsoWhereEnglishTitlesArePreferred)
 	EXPECT_EQ(Listed(m_played).GetTitle(true), "English");
 	GameList::Refresh(false, true);
 	EXPECT_EQ(Listed(m_played).GetTitle(true), "English");
+}
+
+TEST_F(CdvdLock, AnEditAfterACancelledScanLosesNoGameFromTheCache)
+{
+	GameList::Refresh(true);
+	CancelScan cancel(1);
+	GameList::Refresh(false, false, &cancel);
+	ASSERT_EQ(GameList::GetEntryCount(), 1u);
+	GameList::SaveCustomTitleForPath(GameList::GetEntryByIndex(0)->path, "My Title");
+
+	// From the cache alone.
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_played).serial, "SLUS-99901");
+	EXPECT_EQ(Listed(m_other).serial, "SLUS-99902");
+}
+
+TEST_F(CdvdLock, ATitleRemovedAfterACancelledScanDoesNotComeBack)
+{
+	GameList::Refresh(true);
+	GameList::SaveCustomTitleForPath(m_played, "Old Title");
+	CancelScan cancel(0);
+	GameList::Refresh(false, false, &cancel);
+	ASSERT_EQ(GameList::GetEntryCount(), 0u);
+	GameList::SaveCustomTitleForPath(m_played, "");
+
+	GameList::Refresh(false, true);
+	EXPECT_EQ(Listed(m_played).title, "Played");
+}
+
+TEST_F(CdvdLock, WhatACancelledScanLeftIsNotTakenForAFileThatIsReadAgain)
+{
+	for (const bool one_game : {true, false})
+	{
+		CacheFile cache;
+		cache.AddGame(m_other, "SLUS-00000", "Outdated", "");
+		cache.Write();
+		CancelScan cancel(0);
+		GameList::Refresh(false, false, &cancel);
+
+		if (one_game)
+			EXPECT_TRUE(GameList::RescanPath(m_other));
+		else
+			GameList::Refresh(true);
+		EXPECT_EQ(Listed(m_other).serial, "SLUS-99902") << one_game;
+		GameList::Refresh(false, true);
+		EXPECT_EQ(Listed(m_other).serial, "SLUS-99902") << one_game;
+	}
 }
 
 TEST_F(CdvdLock, ARescanIsRefusedWhileAGameHasTheDiscReader)

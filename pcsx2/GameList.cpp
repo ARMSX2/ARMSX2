@@ -105,7 +105,7 @@ namespace GameList
 
 static std::vector<GameList::Entry> s_entries;
 static std::recursive_mutex s_mutex; // guards everything here
-static GameList::CacheMap s_cache_map; // during a scan, the cached entries it has not come to yet
+static GameList::CacheMap s_cache_map; // the cached entries a scan has not come to yet, or never came to because it was cancelled
 static std::FILE* s_cache_write_stream = nullptr;
 static std::unique_ptr<INISettingsInterface> s_custom_attributes_ini; // the player's titles and regions: read when a scan starts, replaced by every edit
 
@@ -884,6 +884,8 @@ bool GameList::ScanFile(std::string path, std::time_t timestamp, std::unique_loc
 
 	lock.lock();
 
+	s_cache_map.erase(entry.path); // out of date now
+
 	if (s_cache_write_stream || OpenCacheForWriting())
 	{
 		if (!WriteEntryToCache(&entry))
@@ -982,6 +984,7 @@ void GameList::Refresh(bool invalidate_cache, bool only_cache, ProgressCallback*
 	std::vector<Entry> old_entries;
 	{
 		std::unique_lock lock(s_mutex);
+		s_cache_map.clear();
 		if (invalidate_cache)
 			DeleteCacheFile();
 		else
@@ -1021,10 +1024,12 @@ void GameList::Refresh(bool invalidate_cache, bool only_cache, ProgressCallback*
 		}
 	}
 
-	// don't need unused cache entries
+	// don't need unused cache entries, except those of the games a cancelled scan did not reach: an edit writes the cache
+	// anew from the list and these
 	std::unique_lock lock(s_mutex);
 	CloseCacheFileStream();
-	s_cache_map.clear();
+	if (!progress->IsCancelled())
+		s_cache_map.clear();
 }
 
 GameList::Entry* GameList::FindListedOrCachedEntry(const std::string& path)
