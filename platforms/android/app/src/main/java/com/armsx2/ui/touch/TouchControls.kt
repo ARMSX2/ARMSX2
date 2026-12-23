@@ -920,6 +920,11 @@ object TouchControls {
         load()
     }
 
+    /** Put [profile]'s layout for the orientation on screen on the controls. */
+    private fun showLayoutOf(profile: TouchProfile) {
+        activeLayout.value = profile.layoutFor(portrait.value).copy()
+    }
+
     private fun load() {
         val raw = MainActivityRuntime.prefs.getString(KEY_PROFILES, null)
         val list = mutableListOf<TouchProfile>()
@@ -945,7 +950,7 @@ object TouchControls {
         val active = MainActivityRuntime.prefs.getString(KEY_ACTIVE, list.first().name) ?: list.first().name
         activeProfileName.value = active
         val match = list.firstOrNull { it.name == active } ?: list.first()
-        activeLayout.value = match.layoutFor(portrait.value).copy()
+        showLayoutOf(match)
         opacity.floatValue = MainActivityRuntime.prefs.getFloat(KEY_OPACITY, 0.55f).coerceIn(0.0f, 1.0f)
         pressurePercent.intValue = MainActivityRuntime.prefs.getInt(KEY_PRESSURE_PERCENT, 50).coerceIn(5, 95)
         stickTravelPercent.intValue = MainActivityRuntime.prefs.getInt(KEY_STICK_TRAVEL, 100)
@@ -1150,7 +1155,7 @@ object TouchControls {
      *  the screen opened, and rotating showed the wrong one. */
     fun applyActiveProfileForOrientation() {
         val match = profiles.firstOrNull { it.name == activeProfileName.value } ?: return
-        activeLayout.value = match.layoutFor(portrait.value).copy()
+        showLayoutOf(match)
         selectedButton.value = null
     }
 
@@ -1245,7 +1250,7 @@ object TouchControls {
     fun switchProfile(name: String) {
         val match = profiles.firstOrNull { it.name == name } ?: return
         activeProfileName.value = name
-        activeLayout.value = match.layout.copy()
+        showLayoutOf(match)
         // When a game is running, remember this profile FOR that game so it
         // auto-applies on the next boot (per-game tier). With no game (library),
         // it's just the global default, persisted via KEY_ACTIVE in persist().
@@ -1265,7 +1270,7 @@ object TouchControls {
         if (activeProfileName.value == name) {
             val fallback = profiles.first()
             activeProfileName.value = fallback.name
-            activeLayout.value = fallback.layout.copy()
+            showLayoutOf(fallback)
         }
         // Drop any per-game overrides that pointed at the deleted profile.
         clearGameOverridesFor(name)
@@ -1352,7 +1357,7 @@ object TouchControls {
             val match = profiles.firstOrNull { it.name == name }
             if (match != null) {
                 activeProfileName.value = name
-                activeLayout.value = match.layout.copy()
+                showLayoutOf(match)
                 return
             }
         }
@@ -1362,10 +1367,10 @@ object TouchControls {
         val def = profiles.firstOrNull { it.name == "Default" } ?: profiles.firstOrNull()
         if (def != null) {
             activeProfileName.value = def.name
-            activeLayout.value = def.layout.copy()
+            showLayoutOf(def)
         } else {
             activeProfileName.value = "Default"
-            activeLayout.value = TouchLayout.default()
+            activeLayout.value = TouchLayout.defaultFor(portrait.value)
         }
     }
 
