@@ -86,6 +86,7 @@ add_pcsx2_test(core_test
 	namco_ic_card_tests.cpp
 	sanwa_crp_tests.cpp
 	card_file_tests.cpp
+	usb_transfer_tests.cpp
 	MockMemoryInterface.h
 	StubHost.cpp
 )
