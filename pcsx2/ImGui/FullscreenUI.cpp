@@ -602,6 +602,7 @@ void FullscreenUI::Shutdown(bool clear_state)
 		s_enabled_game_patch_cache = {};
 		s_game_patch_list = {};
 		s_graphics_adapter_list_cache = {};
+		s_graphics_adapter_list_renderer.reset();
 		s_current_game_title = {};
 		s_current_game_subtitle = {};
 		s_current_disc_serial = {};

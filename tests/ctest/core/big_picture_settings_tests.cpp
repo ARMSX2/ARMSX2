@@ -46,6 +46,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -540,6 +541,45 @@ TEST_F(BigPictureSettings, AGamesOldThreadSettingsAreShownInTheirRows)
 	INISettingsInterface file(path);
 	ASSERT_TRUE(file.Load());
 	expect(file, "in the file");
+}
+
+// Each renderer has its own adapters, and the highest resolution on offer is the chosen adapter's.
+TEST_F(BigPictureSettings, TheGraphicsPageListsTheAdaptersOfTheChosenRenderer)
+{
+	const auto names = [](const std::vector<GSAdapterInfo>& adapters) {
+		std::vector<std::string> ret;
+		for (const GSAdapterInfo& adapter : adapters)
+			ret.push_back(adapter.name);
+		return ret;
+	};
+	GSRendererType chosen = GSRendererType::VK;
+	std::vector<std::string> expected = names(GSGetAdapterInfo(chosen));
+	if (expected.empty())
+	{
+		chosen = GSRendererType::OGL;
+		expected = names(GSGetAdapterInfo(chosen));
+	}
+	if (expected.empty())
+		GTEST_SKIP() << "neither Vulkan nor OpenGL here";
+
+	const GSRendererType old_renderer = std::exchange(GSConfig.Renderer, GSRendererType::SW); // the one that runs
+	const ScopedGuard restore = [old_renderer] { GSConfig.Renderer = old_renderer; };
+	Base().SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(chosen));
+	const Page page = [] { DrawGraphicsSettingsPage(GetEditingSettingsInterface(), false); };
+	for (const char* when : {"at first", "opened again"})
+	{
+		SwitchToSettings();
+		Frame(page);
+		EXPECT_EQ(names(s_graphics_adapter_list_cache), expected) << when;
+	}
+
+	// The settings of a game open without those of the emulator.
+	const auto fonts = std::tuple(ImGuiFullscreen::g_standard_font, g_medium_font, g_large_font);
+	FullscreenUI::Shutdown(true);
+	std::tie(ImGuiFullscreen::g_standard_font, g_medium_font, g_large_font) = fonts;
+	SwitchToGameSettings("SLUS-99901", 0x1234abcd);
+	Frame(page);
+	EXPECT_EQ(names(s_graphics_adapter_list_cache), expected) << "after Big Picture was closed";
 }
 
 // Auto-tune, the thread placement and Qt's volume control write the same file while the page is open.

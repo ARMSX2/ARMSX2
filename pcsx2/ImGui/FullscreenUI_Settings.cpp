@@ -1746,6 +1746,7 @@ void FullscreenUI::SwitchToGameSettings(const GameList::Entry* entry)
 void FullscreenUI::PopulateGraphicsAdapterList()
 {
 	s_graphics_adapter_list_cache = GSGetAdapterInfo(GSConfig.Renderer);
+	s_graphics_adapter_list_renderer = GSConfig.Renderer;
 }
 
 void FullscreenUI::PopulateGameListDirectoryCache(SettingsInterface* si)
@@ -3181,11 +3182,10 @@ void FullscreenUI::DrawGraphicsSettingsPage(SettingsInterface* bsi, bool show_ad
 							  renderer == GSRendererType::OGL || renderer == GSRendererType::VK || renderer == GSRendererType::Metal);
 	//const bool is_software = (renderer == GSRendererType::SW);
 
-	static std::optional<GSRendererType> s_last_adapter_list_renderer;
-	if (!s_last_adapter_list_renderer.has_value() || s_last_adapter_list_renderer.value() != effective_renderer)
+	if (s_graphics_adapter_list_renderer != effective_renderer)
 	{
 		s_graphics_adapter_list_cache = GSGetAdapterInfo(effective_renderer);
-		s_last_adapter_list_renderer = effective_renderer;
+		s_graphics_adapter_list_renderer = effective_renderer;
 	}
 
 	u32 max_upscale_multiplier = 12;

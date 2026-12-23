@@ -548,6 +548,7 @@ namespace FullscreenUI
 	inline std::vector<std::string> s_game_autotune_lines;
 	inline std::vector<std::pair<std::string, bool>> s_game_list_directories_cache;
 	inline std::vector<GSAdapterInfo> s_graphics_adapter_list_cache;
+	inline std::optional<GSRendererType> s_graphics_adapter_list_renderer; // whose adapters the list has
 	inline std::vector<Patch::PatchInfo> s_game_patch_list;
 	inline std::vector<std::string> s_enabled_game_patch_cache;
 	inline std::vector<Patch::PatchInfo> s_game_cheats_list;
