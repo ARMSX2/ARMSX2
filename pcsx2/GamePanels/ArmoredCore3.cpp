@@ -6,6 +6,7 @@
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <numbers>
 
@@ -174,6 +175,10 @@ namespace GamePanels
 		{
 			return {Bit(item), address, ~0u, command == AMOUNT || command == DEGREES ? COLOUR : NOTHING, command};
 		}
+		constexpr Switch Number(Item item, u32 address, float shown, float hidden)
+		{
+			return {Bit(item), address, ~0u, std::bit_cast<u32>(hidden), std::bit_cast<u32>(shown)};
+		}
 		constexpr u32 WEAPONS = Bit(Item::Weapon) | Bit(Item::Ammunition); // one makes no sense without the other
 		constexpr Switch ARMORED_CORE_3_SWITCHES[] = {
 			Command(Item::Health, 0x4b67e8, PICTURE),
@@ -209,6 +214,34 @@ namespace GamePanels
 			{WEAPONS, 0x5f0630, 0xff, 0, ':'},
 			// How opaque the green is that the weapon in hand, its rounds and "NO LIMIT" have.
 			{WEAPONS, 0x5dad7c, ~0u, 0, 0x80},
+			// The radar's frame. In the first layout its picture also has the right ends of the frames of the two lights beside
+			// it. Those stay: only the size of the picture changes, from 136 by 108 to 40 by 90.
+			{Bit(Item::Map), 0x4b6884, ~0u, 90 << 16 | 40, 108 << 16 | 136},
+			Command(Item::Map, 0x4b6fe8, PICTURE),
+			Command(Item::Map, 0x4b6ff8, PICTURE),
+			// A function of its own draws the rest. For each of the four dials, the right and the lower edge of its picture: the
+			// same as the left and the upper one, that is an empty corner, stretched over all of the dial.
+			Number(Item::Map, 0x5db498, 43.5f, 0.5f),
+			Number(Item::Map, 0x5db49c, 175.5f, 89.5f),
+			Number(Item::Map, 0x5db4a8, 87.5f, 44.5f),
+			Number(Item::Map, 0x5db4ac, 175.5f, 89.5f),
+			Number(Item::Map, 0x5db4b8, 131.5f, 88.5f),
+			Number(Item::Map, 0x5db4bc, 175.5f, 89.5f),
+			Number(Item::Map, 0x5db4c8, 175.5f, 132.5f),
+			Number(Item::Map, 0x5db4cc, 175.5f, 89.5f),
+			// How far from the middle the letters N, W, S and E are: beyond the edge of the screen in every direction.
+			Number(Item::Map, 0x5db518, 50, 1000),
+			Number(Item::Map, 0x5db520, -50, -1000),
+			Number(Item::Map, 0x5db538, -50, -1000),
+			Number(Item::Map, 0x5db540, 50, 1000),
+			// How opaque the colours of the marks are.
+			Number(Item::Map, 0x4b840c, 128, 0),
+			Number(Item::Map, 0x4b841c, 128, 0),
+			Number(Item::Map, 0x4b842c, 128, 0),
+			Number(Item::Map, 0x4b843c, 128, 0),
+			Number(Item::Map, 0x4b844c, 128, 0),
+			// What is added to the ends of the lines before they are rounded: enough to be off the screen.
+			Number(Item::Map, 0x5edfdc, 0.1f, 1000),
 		};
 
 		std::vector<Switch> ArmoredCore3Switches(const Memory& m)

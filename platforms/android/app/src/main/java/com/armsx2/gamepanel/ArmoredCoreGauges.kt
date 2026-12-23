@@ -48,7 +48,8 @@ internal class ArmoredCoreGauges : GameGauges() {
         use(pixels, width, height)
     }
 
-    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Heat, Item.Energy, Item.Weapon, Item.Ammunition)
+    override fun draws(pictures: Pictures): Set<Item> =
+        setOf(Item.Health, Item.Heat, Item.Energy, Item.Weapon, Item.Ammunition, Item.Map)
 
     override val bar = BarColours(SCREEN, CREAM, ACCENT)
 

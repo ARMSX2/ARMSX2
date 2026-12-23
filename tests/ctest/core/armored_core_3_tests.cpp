@@ -6,6 +6,7 @@
 #include "GamePanels/GamePanels.h"
 #include "GamePanelTestSupport.h"
 
+#include <bit>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -395,13 +396,19 @@ TEST(GamePanels, ArmoredCore3LeavesOutTheFarthestMarksWhenThereAreTooMany)
 
 namespace
 {
-	constexpr u32 HEALTH = Bit(Item::Health), HEAT = Bit(Item::Heat), ENERGY = Bit(Item::Energy), WEAPONS = Bit(Item::Weapon) | Bit(Item::Ammunition);
+	constexpr u32 HEALTH = Bit(Item::Health), HEAT = Bit(Item::Heat), ENERGY = Bit(Item::Energy), WEAPONS = Bit(Item::Weapon) | Bit(Item::Ammunition),
+				  MAP = Bit(Item::Map);
 
 	struct CockpitWord
 	{
 		u32 items;
 		u32 address, in_play, hidden;
 	};
+
+	constexpr CockpitWord RadarWord(u32 address, float in_play, float hidden)
+	{
+		return {MAP, address, std::bit_cast<u32>(in_play), std::bit_cast<u32>(hidden)};
+	}
 
 	/// Both layouts of the cockpit for one player. The commands are for a picture, a number, and a bar.
 	constexpr CockpitWord COCKPIT[] = {{HEALTH, 0x4b67e8, 2, 15}, {HEALTH, 0x4b67f8, 2, 15}, {HEALTH, 0x4b6f58, 2, 15},
@@ -412,7 +419,13 @@ namespace
 		{HEAT, 0x4b75d8, 14, 15}, {ENERGY, 0x4b6858, 2, 15}, {ENERGY, 0x4b6868, 2, 15}, {ENERGY, 0x4b6fa8, 2, 15},
 		{ENERGY, 0x4b6fb8, 2, 15}, {ENERGY, 0x4b6fc8, 2, 15}, {ENERGY, 0x4b6f28, 13, 15}, {ENERGY, 0x4b7670, 13, 15},
 		{WEAPONS, 0x5f0628, 0x643425, 0x643400}, {WEAPONS, 0x5f0630, 0x3a, 0},
-		{WEAPONS, 0x5f0638, 0x643425, 0x643400}, {WEAPONS, 0x5f0620, 0x34, 0}, {WEAPONS, 0x5dad7c, 0x80, 0}};
+		{WEAPONS, 0x5f0638, 0x643425, 0x643400}, {WEAPONS, 0x5f0620, 0x34, 0}, {WEAPONS, 0x5dad7c, 0x80, 0},
+		{MAP, 0x4b6884, 0x6c0088, 0x5a0028}, {MAP, 0x4b6fe8, 2, 15}, {MAP, 0x4b6ff8, 2, 15}, RadarWord(0x5db498, 43.5f, 0.5f),
+		RadarWord(0x5db49c, 175.5f, 89.5f), RadarWord(0x5db4a8, 87.5f, 44.5f), RadarWord(0x5db4ac, 175.5f, 89.5f),
+		RadarWord(0x5db4b8, 131.5f, 88.5f), RadarWord(0x5db4bc, 175.5f, 89.5f), RadarWord(0x5db4c8, 175.5f, 132.5f),
+		RadarWord(0x5db4cc, 175.5f, 89.5f), RadarWord(0x5db518, 50, 1000), RadarWord(0x5db520, -50, -1000),
+		RadarWord(0x5db538, -50, -1000), RadarWord(0x5db540, 50, 1000), RadarWord(0x4b840c, 128, 0), RadarWord(0x4b841c, 128, 0),
+		RadarWord(0x4b842c, 128, 0), RadarWord(0x4b843c, 128, 0), RadarWord(0x4b844c, 128, 0), RadarWord(0x5edfdc, 0.1f, 1000)};
 
 	GuestMemory ArmoredCore3Cockpit(u32 without)
 	{
@@ -430,11 +443,11 @@ namespace
 TEST(GamePanels, ArmoredCore3sGaugesLeaveTheCockpit)
 {
 	constexpr Game game = Game::ArmoredCore3;
-	constexpr u32 all = HEALTH | HEAT | ENERGY | WEAPONS;
+	constexpr u32 all = HEALTH | HEAT | ENERGY | WEAPONS | MAP;
 	GuestMemory mem = ArmoredCore3Cockpit(0);
 	ExpectTheReaderDoesNotNotice(game, mem.Bytes());
 	OwnDisplay display;
-	for (const u32 items : {HEALTH, HEAT, ENERGY, WEAPONS, all})
+	for (const u32 items : {HEALTH, HEAT, ENERGY, WEAPONS, MAP, all})
 	{
 		EXPECT_TRUE(display.Update(game, mem.Bytes(), items, false));
 		EXPECT_EQ(mem.Bytes(), ArmoredCore3Cockpit(items).Bytes()) << items;
@@ -453,7 +466,7 @@ TEST(GamePanels, ArmoredCore3sGaugesLeaveTheCockpit)
 TEST(GamePanels, ArmoredCore3KeepsTheWeaponsWhereAnotherMachineHasThemToo)
 {
 	constexpr Game game = Game::ArmoredCore3;
-	constexpr u32 all = HEALTH | HEAT | ENERGY | WEAPONS;
+	constexpr u32 all = HEALTH | HEAT | ENERGY | WEAPONS | MAP;
 	for (u32 mode = 0; mode < 9; mode++)
 	{
 		GuestMemory mem = ArmoredCore3Cockpit(0), expected = ArmoredCore3Cockpit(mode >= 2 && mode <= 6 ? all & ~WEAPONS : all);
