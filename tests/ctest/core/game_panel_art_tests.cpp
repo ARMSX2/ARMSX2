@@ -354,6 +354,50 @@ TEST(GamePanelArt, FollowsSeveralPointers)
 	EXPECT_FALSE(captured());
 }
 
+TEST(GamePanelArt, APictureCanBeDrawnFromWhatTheGameKnows)
+{
+	// Two squares of one pixel, from the two bytes after a mark that says they are there.
+	static constexpr Drawing drawing = {
+		[](std::span<const u8> memory, std::vector<u8>& data) {
+			if (memory.size() < 3 || memory[0] != 0xaa)
+				return false;
+			data.assign(memory.begin() + 1, memory.begin() + 3);
+			return true;
+		},
+		[](std::span<const u8> data, const Publish& publish) {
+			return data[0] && publish("drawn", 1, 1, 0, {0xff000000u | data[0]}) && publish("drawn", 1, 1, 1, {0xff000000u | data[1]});
+		},
+	};
+	Texture texture{"drawn", 0, 0, 4, Layout::Linear, 0, 0};
+	texture.drawing = &drawing;
+	std::vector<Snapshot> shots(1, Snapshot(texture, TEXTURE_PART));
+	EXPECT_FALSE(NeedsGraphicsMemory(shots));
+
+	CaptureMain(shots, std::vector<u8>{0, 5, 6});
+	Collector none;
+	EXPECT_EQ(PublishTextures(shots, none.Sink()), 0u);
+	EXPECT_TRUE(none.pictures.empty());
+
+	CaptureMain(shots, std::vector<u8>{0xaa, 5, 6});
+	Collector both;
+	EXPECT_EQ(PublishTextures(shots, both.Sink()), TEXTURE_PART);
+	ASSERT_EQ(both.pictures.size(), 2u);
+	EXPECT_EQ(both.pictures[1].tile, 1);
+	EXPECT_EQ(both.pictures[1].pixels, std::vector<u32>{0xff000006});
+
+	// Stopped after the first square, it is still missing.
+	Collector one;
+	one.limit = 1;
+	EXPECT_EQ(PublishTextures(shots, one.Sink()), 0u);
+	EXPECT_EQ(one.pictures.size(), 1u);
+
+	// One that does not hold together does not keep the next one out.
+	shots.push_back(shots[0]);
+	shots[1].part = TEXTURE_PART << 1;
+	shots[0].pixels[0] = 0;
+	EXPECT_EQ(PublishTextures(shots, Collector().Sink()), TEXTURE_PART << 1);
+}
+
 TEST(GamePanelArt, EveryGameHasASource)
 {
 	for (s32 id = 1; id <= static_cast<s32>(Game::GranTurismo4) || AllParts(static_cast<Game>(id)); id++)
@@ -374,7 +418,7 @@ TEST(GamePanelArt, EveryGameHasASource)
 		for (const Snapshot& shot : shots)
 		{
 			const Texture& t = shot.texture;
-			EXPECT_EQ(shot.captured, !t.pixels.pointer && !t.palette.pointer && !t.find) << t.name;
+			EXPECT_EQ(shot.captured, !t.pixels.pointer && !t.palette.pointer && !t.find && !t.drawing) << t.name;
 		}
 		Collector out;
 		EXPECT_EQ(PublishTextures(shots, out.Sink()), 0u);

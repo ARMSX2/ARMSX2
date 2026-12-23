@@ -222,6 +222,11 @@ namespace GamePanels
 	{
 		for (Snapshot& shot : shots)
 		{
+			if (shot.texture.drawing)
+			{
+				shot.captured = shot.texture.drawing->gather(memory, shot.pixels);
+				continue;
+			}
 			if (shot.texture.find)
 			{
 				shot.captured = shot.texture.find(memory, shot.texture);
@@ -257,6 +262,12 @@ namespace GamePanels
 			bool matches = false;
 			if (!shot.captured)
 				continue;
+			if (t.drawing)
+			{
+				if (t.drawing->draw(shot.pixels, publish))
+					published |= shot.part;
+				continue;
+			}
 			if (t.find)
 				matches = true;
 			else if (IsUpload(t))

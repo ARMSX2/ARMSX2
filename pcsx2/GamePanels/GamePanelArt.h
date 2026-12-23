@@ -51,6 +51,8 @@ namespace GamePanels
 		int steps = 0; // how many pointers to follow
 	};
 
+	struct Drawing;
+
 	struct Texture
 	{
 		const char* name;
@@ -66,11 +68,24 @@ namespace GamePanels
 		bool (*find)(std::span<const u8> memory, Texture& texture) = nullptr;
 
 		int tile = -1; // which square of a picture made of squares this is, or -1 for a picture of its own
+
+		const Drawing* drawing = nullptr; // for a picture the game does not have; then only the name counts of all this
 	};
 
 	/// Receives one picture, as 0xAARRGGBB. A tile of 0 or more is that square of the street map or of the radar's icons,
 	/// -1 a picture of its own. Returning false stops the loading.
 	using Publish = std::function<bool(const char* name, int width, int height, int tile, const std::vector<u32>& pixels)>;
+
+	/// A picture made here, from what the game knows about its world or from a form of the game's own.
+	struct Drawing
+	{
+		/// Copies what the picture needs, on the thread that owns main memory. False when the game does not have it now.
+		bool (*gather)(std::span<const u8> memory, std::vector<u8>& data);
+
+		/// Draws and publishes it, on the thread that loads pictures. False when it was not published, for instance because
+		/// the data does not hold together.
+		bool (*draw)(std::span<const u8> data, const Publish& publish);
+	};
 
 	/// Fills dest with user data (2048 bytes a sector) from this sector on.
 	using SectorReader = std::function<bool(u32 sector, std::span<u8> dest)>;
