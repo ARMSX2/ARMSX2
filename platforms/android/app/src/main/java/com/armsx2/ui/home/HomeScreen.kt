@@ -381,6 +381,9 @@ fun HomeScreen(
                 // List and Shelf are full-width rows.
                 GridCells.Fixed(1)
             }
+            // Shelf view: a cover's width, and how many covers stand on one shelf.
+            val shelfCoverWidth = ((if (compact) 84f else 100f) * coverScale).dp
+            val perShelf = (maxWidth.value / (shelfCoverWidth.value + 20f)).toInt().coerceIn(3, 8)
             // Column count feeds HomeInputController's Up/Down step. Shelf view lays
             // covers out in rows of `perShelf`, so it must report that count (not 1) —
             // otherwise Up/Down move one cover at a time (feeling like Left/Right) and
@@ -390,8 +393,7 @@ fun HomeScreen(
                 // estimate and the real column count diverge, controller navigation skips rows.
                 LibraryLayout.Grid ->
                     (maxWidth.value / ((if (compact) 112f else 128f) * coverScale)).toInt().coerceAtLeast(1)
-                LibraryLayout.Shelf ->
-                    (maxWidth.value / (((if (compact) 84f else 100f) * coverScale) + 20f)).toInt().coerceIn(3, 8)
+                LibraryLayout.Shelf -> perShelf
                 LibraryLayout.List -> 1
             }
             LaunchedEffect(estimatedColumns) { HomeInputController.setColumnCount(estimatedColumns) }
@@ -799,21 +801,12 @@ fun HomeScreen(
                                 GameShelf(
                                     games = shownRecents,
                                     shelfRes = R.drawable.shelf_frosted,
-                                    coverWidth = ((if (compact) 84f else 100f) * coverScale).dp,
+                                    coverWidth = shelfCoverWidth,
                                     scroll = true,
                                     selectedIndex = recentSel,
                                     onLaunch = { viewModel.launch(it) },
                                     onDetails = { menuGame = it },
-                                    modifier = Modifier.layout { measurable, constraints ->
-                                        val edge = 8.dp.roundToPx()
-                                        val placeable = measurable.measure(
-                                            constraints.copy(
-                                                minWidth = constraints.maxWidth + edge * 2,
-                                                maxWidth = constraints.maxWidth + edge * 2,
-                                            ),
-                                        )
-                                        layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(-edge, 0) }
-                                    },
+                                    modifier = Modifier.pastGridPadding(),
                                 )
                             } else {
                                 val recentsRowState = rememberLazyListState()
@@ -822,20 +815,7 @@ fun HomeScreen(
                                 }
                                 LazyRow(
                                     state = recentsRowState,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .layout { measurable, constraints ->
-                                            val edge = 8.dp.roundToPx()
-                                            val placeable = measurable.measure(
-                                                constraints.copy(
-                                                    minWidth = constraints.minWidth + edge * 2,
-                                                    maxWidth = constraints.maxWidth + edge * 2,
-                                                ),
-                                            )
-                                            layout(constraints.maxWidth, placeable.height) {
-                                                placeable.placeRelative(-edge, 0)
-                                            }
-                                        },
+                                    modifier = Modifier.pastGridPadding(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp),
                                 ) {
@@ -887,23 +867,12 @@ fun HomeScreen(
                                     GameShelf(
                                         games = categoryGames,
                                         shelfRes = R.drawable.shelf_frosted,
-                                        coverWidth = ((if (compact) 84f else 100f) * coverScale).dp,
+                                        coverWidth = shelfCoverWidth,
                                         scroll = true,
                                         selectedIndex = -1,
                                         onLaunch = { viewModel.launch(it) },
                                         onDetails = { menuGame = it },
-                                        modifier = Modifier.layout { measurable, constraints ->
-                                            val edge = 8.dp.roundToPx()
-                                            val placeable = measurable.measure(
-                                                constraints.copy(
-                                                    minWidth = constraints.maxWidth + edge * 2,
-                                                    maxWidth = constraints.maxWidth + edge * 2,
-                                                ),
-                                            )
-                                            layout(constraints.maxWidth, placeable.height) {
-                                                placeable.placeRelative(-edge, 0)
-                                            }
-                                        },
+                                        modifier = Modifier.pastGridPadding(),
                                     )
                                 } else {
                                     LazyRow(
@@ -961,8 +930,6 @@ fun HomeScreen(
                     }
                 } else if (state.layout == LibraryLayout.Shelf) {
                     // Fill each plank: chunk by how many covers fit the shelf width.
-                    val shelfCoverW = ((if (compact) 84f else 100f) * coverScale).dp
-                    val perShelf = (maxWidth.value / (shelfCoverW.value + 20f)).toInt().coerceIn(3, 8)
                     val shelfRows = state.visibleGames.chunked(perShelf)
                     items(
                         shelfRows.size,
@@ -972,7 +939,7 @@ fun HomeScreen(
                         GameShelf(
                             games = shelfRows[rowIndex],
                             shelfRes = R.drawable.shelf_frosted,
-                            coverWidth = shelfCoverW,
+                            coverWidth = shelfCoverWidth,
                             scroll = false,
                             // Every row lays out on the same perShelf-slot grid, so a
                             // short last row keeps its covers packed left in sequence.
@@ -981,18 +948,7 @@ fun HomeScreen(
                             startIndex = rowIndex * perShelf,
                             onLaunch = { viewModel.launch(it) },
                             onDetails = { menuGame = it },
-                            // Bleed past the grid's 8dp side padding so the glass shelf
-                            // reaches both screen edges instead of floating inset.
-                            modifier = Modifier.layout { measurable, constraints ->
-                                val edge = 8.dp.roundToPx()
-                                val placeable = measurable.measure(
-                                    constraints.copy(
-                                        minWidth = constraints.maxWidth + edge * 2,
-                                        maxWidth = constraints.maxWidth + edge * 2,
-                                    ),
-                                )
-                                layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(-edge, 0) }
-                            },
+                            modifier = Modifier.pastGridPadding(),
                         )
                     }
                 } else {
@@ -2658,6 +2614,15 @@ object HomeInputController {
         viewModel.setSort(next)
         return true
     }
+}
+
+/** Widens a row by the grid's 8dp padding on both sides, so it reaches the screen's edges, or the display
+ *  cutout. */
+private fun Modifier.pastGridPadding(): Modifier = layout { measurable, constraints ->
+    val edge = 8.dp.roundToPx()
+    val width = constraints.maxWidth + edge * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(-edge, 0) }
 }
 
 // -- vivi's shelf library layout — covers standing on vivi's plank PNGs (frosted
