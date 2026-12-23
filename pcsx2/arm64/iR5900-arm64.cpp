@@ -6248,6 +6248,9 @@ StartRecomp:
 			if (memcmp(&recRAMCopy[oldBlock->startpc], PSM(oldBlock->startpc), cmplen))
 			{
 				recClear(startpc, (pc - startpc) / 4);
+				// Clearing a block that starts below this one and reaches into it resets this
+				// block's LUT entry too.
+				s_pCurBlock->SetFnptr(block_fnptr);
 				s_pCurBlockEx = recBlocks.Get(HWADDR(startpc));
 				pxAssert(s_pCurBlockEx && s_pCurBlockEx->startpc == HWADDR(startpc));
 				break;

@@ -23,6 +23,7 @@ using namespace mips;
 
 extern bool recEeBlockHostInfo(u32 pc_query, uptr* fnptr, u32* host_size, uptr* lut_fnptr);
 extern u32 recEeBlockGuestSize(u32 pc_query);
+extern bool recEeArenaExtent(bool cold, uptr* base, u32* used);
 
 namespace {
 constexpr u32 kProgramPc = RecompilerTestEnvironment::kProgramPc;
@@ -297,9 +298,13 @@ TEST(EeRecSmc, MidCompileOverlapClearKeepsLutAndLinkerCoherent)
 	//    the overlap walk sees stale A → recClear(V, ...) → A removed, and
 	//    the ClearRecLUT tail over A's extent [S, S+0x14) wipes LUT[V].
 	//    v0 = 0x40 + 2 = 0x42.
+	uptr arena = 0;
+	u32 used_before = 0, used_after = 0;
+	ASSERT_TRUE(recEeArenaExtent(false, &arena, &used_before));
 	h.SetGpr64(reg::t1, kV);
 	h.Run(EeRecTestHarness::RunMode::PreserveCache);
 	h.ExpectGpr64(reg::v0, 0x42);
+	ASSERT_TRUE(recEeArenaExtent(false, &arena, &used_after));
 
 	// Inertness guard: prove the mid-compile overlap walk actually fired.
 	// Everything below only means something if recClear ran and removed A;
@@ -319,6 +324,9 @@ TEST(EeRecSmc, MidCompileOverlapClearKeepsLutAndLinkerCoherent)
 	u32 sz1 = 0;
 	ASSERT_TRUE(recEeBlockHostInfo(kV, &fn1, &sz1, &lut1));
 	EXPECT_EQ(lut1, fn1) << "LUT and BASEBLOCKEX disagree after mid-compile recClear";
+	// A wiped entry sends the dispatch that asked for this block back to the
+	// compiler, which emits a second body and puts the two in step again.
+	EXPECT_LT(used_after - used_before, 2 * sz1) << "the victim was compiled twice in one run";
 
 	// 4. Re-dispatch V. On the broken baseline this recompiles into the
 	//    surviving entry: a duplicate adjacent body, stale fnptr, x86size
