@@ -1464,6 +1464,8 @@ open class MainActivityRuntime : ComponentActivity() {
          * once BIOS finishes booting.
          */
         fun startBios() {
+            // Like a game from the library, on the settings alone.
+            com.armsx2.LaunchExtras.clear()
             currentGame.value = null
             m_szGamefile = ""
             val shouldStart = synchronized(vmLifecycleLock) {

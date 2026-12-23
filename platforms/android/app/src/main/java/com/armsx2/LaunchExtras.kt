@@ -21,7 +21,9 @@ import java.io.File
  *       --es armsx2.driver_import <path on the device to a driver .zip>
  *
  * `armsx2.driver_import` installs the pack (the install is kept, as an import from the driver manager is) and runs the
- * launch on it; `armsx2.driver` is then not needed. The log line "launch extras:" says what was taken, and
+ * launch on it; `armsx2.driver` is then not needed. Any app can send a launch intent, and a driver is code that runs as
+ * this app, so the pack has to be in this app's own folder, Android/data/<package>/files on the internal storage, on
+ * Android 11 or later. The log line "launch extras:" says what was taken, and
  * "launch driver:" which driver the launch resolved to.
  */
 object LaunchExtras {
@@ -67,14 +69,18 @@ object LaunchExtras {
     fun resolveDriver(context: Context, installed: List<CustomDriver.InstalledDriver>): Pair<Boolean, CustomDriver.InstalledDriver?> {
         driverImport?.let { path ->
             driverImport = null
-            val pack = importablePack(path, context.getExternalFilesDir(null), Build.VERSION.SDK_INT)
+            val appFiles = context.getExternalFilesDir(null)
+            val pack = importablePack(path, appFiles, Build.VERSION.SDK_INT)
             val imported = pack?.let { CustomDriver.installFromUri(context, Uri.fromFile(it)) }
             if (imported != null) {
                 driver = imported.id
                 Log.i(TAG, "launch driver: imported '$path' as ${imported.id}")
                 return true to imported
             }
-            Log.w(TAG, "launch driver: could not import '$path'; the settings decide")
+            if (pack == null)
+                Log.w(TAG, "launch driver: refused '$path': a pack must be in $appFiles, on Android 11 or later; the settings decide")
+            else
+                Log.w(TAG, "launch driver: could not import '$path'; the settings decide")
         }
         val wanted = driver ?: return false to null
         if (wanted.equals(SYSTEM_DRIVER, ignoreCase = true)) {
@@ -92,9 +98,12 @@ object LaunchExtras {
         return true to match
     }
 
-    /** The driver pack at [path] when a launch may import it, else null. [appFiles] is the app's own folder on shared
-     *  storage and [sdk] the device's Android version. */
-    internal fun importablePack(path: String, appFiles: File?, sdk: Int): File? = File(path)
+    /** The driver pack at [path], links resolved, when it is inside [appFiles], the app's own folder on shared storage;
+     *  else null. Before Android 11 ([sdk] 30) an app with the storage permission can write there too, so no path will do. */
+    internal fun importablePack(path: String, appFiles: File?, sdk: Int): File? {
+        if (appFiles == null || sdk < Build.VERSION_CODES.R) return null
+        return runCatching { File(path).canonicalFile.takeIf { it.startsWith(appFiles.canonicalFile) } }.getOrNull()
+    }
 
     // `am start --ez` sends a boolean, `--es` a string, `--ei` an int; take any of them.
     @Suppress("DEPRECATION")
