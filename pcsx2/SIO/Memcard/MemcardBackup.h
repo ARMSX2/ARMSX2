@@ -289,6 +289,10 @@ namespace MemcardBackup
 	/// with the settings lock held.
 	bool IsAutoBackupEnabled();
 
+	/// Waits until a restore or a backup that is running has finished. FileMcd_Reopen calls this before it looks at
+	/// the cards. While the VM exists, no UI starts another: RestoreSnapshot() and BackUpCardNow() refuse.
+	void WaitForRestore();
+
 	/// Called by FileMcd_Reopen with the cards closed. While the VM is starting, snapshots the slot 1
 	/// and 2 cards (see above) and offers to restore an unreadable one; at any other time it does
 	/// nothing (see "When snapshots are taken").

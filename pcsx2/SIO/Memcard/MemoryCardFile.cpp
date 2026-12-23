@@ -993,6 +993,7 @@ void FileMcd_Reopen(std::string new_serial)
 	IOP_SIDE_ASSERT();
 	Console.WriteLn("Reopening memory cards...");
 	FileMcd_EmuClose();
+	MemcardBackup::WaitForRestore(); // a restore may still be swapping a card when a game boots
 	FileMcd_SetType();
 	sioSetGameSerial(new_serial);
 	MemcardBackup::OnCardsReopening(); // snapshot while no card is open
