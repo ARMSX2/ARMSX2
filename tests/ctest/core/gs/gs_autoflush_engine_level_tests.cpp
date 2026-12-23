@@ -9,10 +9,10 @@
 // incoming primitive textures from the area the batch has already drawn, and the next
 // primitive re-reads the source.
 //
-// Which draws get split is a property of the engine consuming them. GSRendererSW::
-// GetAutoFlushLevel answers Enabled or Disabled from the SW key; a hardware renderer
-// answers the hardware key, which has a third value, SpritesOnly, narrowing the split to
-// sprites. ResetHandlers already arms the parse handlers from that virtual. IsAutoFlushDraw
+// Which draws get split is a property of the engine consuming them. On the software
+// renderer GetAutoFlushLevel answers Enabled or Disabled from the SW key; on a hardware
+// renderer it answers the hardware key, which has a third value, SpritesOnly, narrowing
+// the split to sprites. ResetHandlers already arms the parse handlers from that virtual. IsAutoFlushDraw
 // did not: it read the hardware key directly, so a title whose GameDB entry asks for
 // SpritesOnly refused the split for every non-sprite primitive on the SOFTWARE renderer as
 // well, where SpritesOnly is not a level that engine has.
@@ -120,8 +120,7 @@ namespace
 			m_indices.push_back(m_index->tail);
 		}
 
-		// Stands in for GSRendererSW's override -- the engine's rule, whatever the
-		// process renderer type is.
+		// The engine's rule as the test names it, whatever the process renderer type is.
 		GSHWAutoFlushLevel GetAutoFlushLevel() const override { return m_engine_level; }
 
 		// The base asserts "not implemented"; the kick reaches it for AA1 prims.

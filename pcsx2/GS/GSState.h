@@ -599,13 +599,10 @@ protected:
 	/// True when the renderer resolves this draw's S, T and Q itself and the front
 	/// end's texel rounding (GSState.cpp) must leave the GIF's words alone.
 	virtual bool SkipsTexelRounding() { return BuildsConsolePlane(); }
-	// Which auto-flush rule ResetHandlers arms. The decision belongs to the renderer's DRAW
-	// ENGINE, not the process's renderer type: a renderer can run the SW engine as a fallback
-	// floor under a hardware GSCurrentRenderer, and the two flush shapes produce different
-	// pixels on self-texturing draws. ⚠️ ResetHandlers runs from the GSState constructor,
-	// where this virtual resolves to the base — an override is inert until the derived
-	// constructor calls ResetHandlers() again (GSRendererSW does). A future front parser
-	// (GSFrontState) fronting a SW-engine renderer needs the same override.
+	// Which auto-flush rule ResetHandlers arms: the software renderer's setting, which is on or off, or the
+	// hardware renderers', which can also narrow the split to sprites. Virtual so that a test can name the level.
+	// ResetHandlers runs from the GSState constructor, where this is the base's answer, so a class that overrides
+	// it calls ResetHandlers() again in its own constructor.
 	virtual GSHWAutoFlushLevel GetAutoFlushLevel() const;
 	// GV7-1d-ii: back-half of the split front's kick-time coverage-alpha query
 	// (HW only): cached-ctx/alpha-minmax from this object's last executed draw,

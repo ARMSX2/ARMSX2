@@ -97,7 +97,6 @@ protected:
 	/// for this draw, so its huge coordinates reach the per-pixel field (GSStqExtremes.h).
 	bool m_stq_force_plane = false;
 	GSVertexKernels::CullGrid EngineCullGrid() const override { return GSVertexKernels::MakeCullGrid(4, 4); }
-	GSHWAutoFlushLevel GetAutoFlushLevel() const override;
 public:
 	GSRendererSW(int threads);
 	~GSRendererSW() override;

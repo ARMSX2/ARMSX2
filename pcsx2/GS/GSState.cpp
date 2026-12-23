@@ -38,19 +38,6 @@
 
 GSHWAutoFlushLevel GSState::GetAutoFlushLevel() const
 {
-	// Default follows the process renderer type, matching the historical global gate; the SW
-	// renderer overrides with the SW rule.
-	//
-	// The override is the point of making this virtual, and it is a deliberate behaviour
-	// change: the old gate asked GSIsHardwareRenderer(), which is a property of the process,
-	// so a hardware renderer running the SW engine as its fallback floor took the hardware
-	// key and the floor stopped matching the renderer above it on self-texturing draws.
-	// The level has to follow the engine that consumes the draws.
-	//
-	// The SW override never returns SpritesOnly, so a software run with the hardware key at
-	// SpritesOnly now arms the full auto-flush handlers where it used to arm the narrowed
-	// ones. That costs the staged vertex on non-sprite prims and nothing else:
-	// IsAutoFlushDraw still early-outs on those prims, so the draws are the same.
 	return GSIsHardwareRenderer() ?
 			   GSConfig.UserHacks_AutoFlush :
 			   (GSConfig.AutoFlushSW ? GSHWAutoFlushLevel::Enabled : GSHWAutoFlushLevel::Disabled);
@@ -7437,12 +7424,9 @@ __forceinline bool GSState::IsAutoFlushDraw(u32 prim, int& tex_layer)
 template <bool check_shuffle>
 __forceinline bool GSState::IsAutoFlushDrawImpl(u32 prim, int& tex_layer)
 {
-	// The engine's level, not the hardware key. A software run whose GameDB entry asks
-	// for SpritesOnly used to refuse the split for every non-sprite primitive here, while
-	// ResetHandlers had already armed the full handlers from the SW rule -- so Jak 3's
-	// shadow volume, one triangle fan texturing from the frame buffer it writes, called
-	// this 5,973 times in a frame and was refused every time. The console re-reads the
-	// buffer per primitive on that draw; see GetAutoFlushLevel.
+	// The level ResetHandlers armed the handlers from, and not the hardware setting: the software renderer splits
+	// every primitive that needs it, whatever that setting says. Jak 3's shadow volume is a triangle fan that
+	// textures from the frame buffer it writes, and the console reads the buffer again for each triangle.
 	if (!PRIM->TME || (m_autoflush_level == GSHWAutoFlushLevel::SpritesOnly && prim != GS_SPRITE))
 		return false;
 

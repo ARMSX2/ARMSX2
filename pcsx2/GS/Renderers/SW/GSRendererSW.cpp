@@ -44,9 +44,7 @@ GSRendererSW::GSRendererSW(int threads)
 	std::fill(std::begin(m_fzb_pages), std::end(m_fzb_pages), 0);
 	std::fill(std::begin(m_tex_pages), std::end(m_tex_pages), 0);
 
-	// The GSState constructor armed the parse handlers with the base GetAutoFlushLevel
-	// (virtual calls in a base constructor resolve to the base). Re-arm now that the
-	// override is live. Matters when this engine is a hardware renderer's fallback.
+	// The GSState constructor armed the parse handlers before m_keep_gif_q was set.
 	ResetHandlers();
 }
 
@@ -1619,14 +1617,6 @@ bool GSRendererSW::BuildsConsolePlane()
 #else
 	return false;
 #endif
-}
-
-// The SW engine's flush rule, even when it runs as a hardware renderer's fallback: the
-// parse-time flush decision must follow the engine that consumes the draws, or
-// self-texturing draws diverge. SpritesOnly is a hardware notion; SW is all-or-nothing.
-GSHWAutoFlushLevel GSRendererSW::GetAutoFlushLevel() const
-{
-	return GSConfig.AutoFlushSW ? GSHWAutoFlushLevel::Enabled : GSHWAutoFlushLevel::Disabled;
 }
 
 GSRendererSW::SharedData::SharedData()
