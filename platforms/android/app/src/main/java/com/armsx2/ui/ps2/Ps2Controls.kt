@@ -51,6 +51,8 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
     val notSet = str("hotkeys.notSet")
     val resetWord = str("action.reset")
     val deleteWord = str("action.delete")
+    val replaceWord = str("memcard.import.replace")
+    val replaceAsk = str("memcard.import.clash.title") + "\n" + str("controls.replaceProfileBody")
 
     // A button being bound takes the next key pressed, before PS2 Mode's menus see it.
     val capturing = vm.state.value.capturingAction
@@ -102,7 +104,11 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
         }
         if (s.profiles.isEmpty()) add(Ps2Node.Line("controls.profiles.none", none, Ps2LineStyle.DIM))
         add(Ps2Node.Action("controls.profile.save", saveAs) {
-            controller.type(namePlaceholder) { typed -> if (typed.isNotBlank()) vm.saveProfile(typed.trim()) }
+            controller.type(namePlaceholder) { typed ->
+                val name = typed.trim()
+                if (ControllerMappings.isProfileNameTaken(name)) controller.ask(replaceAsk.format(name), yes = replaceWord) { vm.saveProfile(name) }
+                else vm.saveProfile(name)
+            }
         })
     }
 

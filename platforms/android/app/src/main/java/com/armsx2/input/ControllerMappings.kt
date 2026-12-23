@@ -860,9 +860,12 @@ object ControllerMappings {
         return store.keys().asSequence().toList().sortedBy { it.lowercase() }
     }
 
+    /** Whether saving under [name] would replace a profile saved before. */
+    fun isProfileNameTaken(name: String): Boolean = name.trim() in listProfiles()
+
     /** Snapshot [player]'s mapping at [serial]'s tier under [name], overwriting a
-     *  same-named profile. Returns false if the name is blank — the caller reports
-     *  that rather than silently doing nothing. */
+     *  same-named profile: ask first when [isProfileNameTaken]. Returns false if the
+     *  name is blank — the caller reports that rather than silently doing nothing. */
     fun saveProfile(name: String, player: Int, serial: String?): Boolean {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return false

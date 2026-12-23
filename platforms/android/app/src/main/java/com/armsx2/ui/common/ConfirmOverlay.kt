@@ -112,6 +112,18 @@ fun ConfirmOverlay(
     }
 }
 
+/** Asks before the touch or controller profile saved as [name] is replaced by the one being saved. */
+@Composable
+fun ReplaceProfileOverlay(name: String, idPrefix: String, onConfirm: () -> Unit, onDismiss: () -> Unit) = ConfirmOverlay(
+    title = str("memcard.import.clash.title").format(name),
+    message = str("controls.replaceProfileBody"),
+    confirmLabel = str("memcard.import.replace"),
+    destructive = true,
+    idPrefix = idPrefix,
+    onConfirm = onConfirm,
+    onDismiss = onDismiss,
+)
+
 /**
  * A one-button acknowledgement — an error, a result, an explanation. The other half of the pair
  * with [ConfirmOverlay]: same card, no choice to make.

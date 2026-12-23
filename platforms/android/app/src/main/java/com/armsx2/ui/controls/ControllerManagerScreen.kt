@@ -42,6 +42,7 @@ import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsBackdrop
 import com.armsx2.ui.common.ArmsTopBar
 import com.armsx2.ui.common.GlassPanel
+import com.armsx2.ui.common.ReplaceProfileOverlay
 import com.armsx2.ui.common.RoundAction
 import com.armsx2.ui.common.SectionTitle
 import com.armsx2.ui.common.SettingSwitchRow
@@ -282,6 +283,17 @@ private fun ProfilePanel(state: ControllerManagerUiState, viewModel: ControllerM
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val newName = remember { mutableStateOf("") }
+        val replaceRequested = remember { mutableStateOf<String?>(null) }
+        fun save(name: String) {
+            if (viewModel.saveProfile(name)) newName.value = ""
+        }
+        replaceRequested.value?.let { name ->
+            ReplaceProfileOverlay(
+                name, "controls-profile-replace",
+                onConfirm = { replaceRequested.value = null; save(name) },
+                onDismiss = { replaceRequested.value = null },
+            )
+        }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -295,11 +307,14 @@ private fun ProfilePanel(state: ControllerManagerUiState, viewModel: ControllerM
                 placeholder = { Text(str("pad.padProfiles.namePlaceholder")) },
                 modifier = Modifier.weight(1f),
             )
-            val save = { if (viewModel.saveProfile(newName.value)) newName.value = "" }
+            val saveOrAsk: () -> Unit = {
+                val name = newName.value.trim()
+                if (ControllerMappings.isProfileNameTaken(name)) replaceRequested.value = name else save(name)
+            }
             OutlinedButton(
-                onClick = save,
+                onClick = saveOrAsk,
                 enabled = newName.value.isNotBlank(),
-                modifier = Modifier.controllerFocusable("controls.profile.save", onConfirm = save),
+                modifier = Modifier.controllerFocusable("controls.profile.save", onConfirm = saveOrAsk),
             ) { Text(str("pad.padProfiles.saveAs")) }
         }
     }

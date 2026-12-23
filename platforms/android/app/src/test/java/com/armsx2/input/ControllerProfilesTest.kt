@@ -57,6 +57,16 @@ class ControllerProfilesTest {
         assertEquals(listOf(200, 201, 202), names.map(::keyOf))
     }
 
+    @Test fun aNameIsTakenByASavedProfileAndByACopyInTheFolder() {
+        assertEquals(false, ControllerMappings.isProfileNameTaken("Racing"))
+        save("Racing", 200)
+        for (prefs in listOf(MainActivityRuntime.prefs, FakeSharedPreferences())) {
+            MainActivityRuntime.prefs = prefs
+            val taken = listOf("Racing", " Racing ", "racing", "Race", "").filter(ControllerMappings::isProfileNameTaken)
+            assertEquals(listOf("Racing", " Racing "), taken)
+        }
+    }
+
     @Test fun profilesWhoseNamesDifferOnlyInCaseHaveACopyEach() {
         // A phone's shared storage and an SD card take the two names for one file.
         save("GT", 200)

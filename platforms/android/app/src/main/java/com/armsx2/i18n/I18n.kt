@@ -2929,6 +2929,7 @@ private val PAUSE_EN = mapOf(
     "savestate.quick.older" to "Earlier rotating quick save",
     "savestate.settings.advanced" to "Save states",
     "controls.deleteProfileConfirm" to "Delete the profile %s?",
+    "controls.replaceProfileBody" to "You already saved a profile with this name. It will be replaced.",
     "controls.immediateHotkeyWarning" to "Use a deliberate two-button chord. This action can lose unsaved progress.",
     "controls.loadSlot" to "Load state from slot %d",
     "controls.resetCabinetConfirm" to "Restore the default button assignments for this arcade cabinet?",
