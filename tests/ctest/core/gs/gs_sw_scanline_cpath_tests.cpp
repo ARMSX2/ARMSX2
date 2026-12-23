@@ -469,7 +469,7 @@ protected:
 		sel.ztest = span.ztst != ZTST_ALWAYS;
 		sel.zequal = span.dz == 0.0;
 		sel.zclamp = highest > z_max;
-		sel.notest = !sel.ztest && (span.left & 3) == 0 && (span.pixels & 3) == 0;
+		sel.notest = sel.prim == GS_SPRITE_CLASS && !sel.ztest && (span.left & 3) == 0 && (span.pixels & 3) == 0;
 
 		SetupPrimPtr setup = &isa_native::GSDrawScanline::CSetupPrim;
 		DrawScanlinePtr draw = static_cast<DrawScanlinePtr>(&isa_native::GSDrawScanline::CDrawScanline);
