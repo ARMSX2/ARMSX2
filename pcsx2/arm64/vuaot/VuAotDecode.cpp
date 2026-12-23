@@ -258,7 +258,7 @@ namespace vuaot
 		// same words many times: a small direct-mapped memo per thread.
 		//
 		// The table is heap storage the thread owns, reached through a thread_local
-		// pointer. A thread_local array of 4096 entries (two tables, about 262 KB)
+		// pointer. A thread_local array of 4096 entries (two tables, about 295 KB)
 		// would grow the static TLS block, and glibc carves static TLS out of the stack
 		// of every thread it creates, so threads with small stacks can fail in
 		// pthread_create. The pointer is constant-initialised (nullptr), so the lookup
@@ -269,7 +269,7 @@ namespace vuaot
 		{
 			struct Entry
 			{
-				u32 key; // code + 1 (0: empty)
+				u64 key; // code + 1 (0: empty), too wide for any code to wrap to 0
 				alignas(T) unsigned char value[sizeof(T)];
 			};
 			static thread_local Entry* t_table = nullptr;
@@ -290,10 +290,10 @@ namespace vuaot
 			}
 			Entry& e = table[(code ^ (code >> 12) ^ (code >> 24)) & 4095];
 			T* v = reinterpret_cast<T*>(e.value);
-			if (e.key != code + 1)
+			if (e.key != u64{code} + 1)
 			{
 				*v = Decode(code);
-				e.key = code + 1;
+				e.key = u64{code} + 1;
 			}
 			return *v;
 		}

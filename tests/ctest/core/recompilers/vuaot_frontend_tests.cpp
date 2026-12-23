@@ -285,6 +285,32 @@ TEST(VuAotDecode, MemoIsPerThreadAndConsistent)
 	}
 }
 
+// Every word decodes, also on a thread that has decoded nothing yet. 0xFFFFFFFF is a legal I
+// immediate.
+TEST(VuAotDecode, FirstWordOfAThreadDecodes)
+{
+	for (const u32 w : {0xFFFFFFFFu, 0xFFFFFFFEu, 0u, 1u})
+	{
+		std::thread th([w] {
+			for (int pass = 0; pass < 2; pass++)
+			{
+				const vuaot::UpperInst& u = vuaot::DecodeUpperRef(w);
+				EXPECT_EQ(u.word, w);
+				EXPECT_EQ(u.iBit, (w >> 31) != 0);
+				EXPECT_EQ(u.ft, (w >> 16) & 0x1f);
+				const vuaot::LowerInst& l = vuaot::DecodeLowerRef(w);
+				EXPECT_EQ(l.word, w);
+				if (w <= 1)
+				{
+					EXPECT_EQ(u.op, vuaot::UOp::ADDbc);
+					EXPECT_EQ(l.op, vuaot::LOp::LQ);
+				}
+			}
+		});
+		th.join();
+	}
+}
+
 #if defined(__linux__)
 // glibc carves a program's static TLS out of the stack of every thread it creates, and cubeb's ALSA
 // thread asks for 256 KiB: a program with 265 KB of static TLS could not start that thread on the
