@@ -173,15 +173,6 @@ static constexpr VkClearValue s_present_clear_color = {{{0.0f, 0.0f, 0.0f, 1.0f}
 // We need to synchronize instance creation because of adapter enumeration from the UI thread.
 static std::mutex s_instance_mutex;
 
-// Device extensions that are required for PCSX2.
-// No hard-required device extensions beyond the swapchain (handled separately).
-// VK_KHR_push_descriptor used to be required, but it's now OPTIONAL: some Mali
-// drivers (e.g. Mali-G52) don't expose it at all, and we have a full
-// non-push-descriptor binding fallback — so requiring it needlessly rejected
-// otherwise-capable GPUs ("No physical devices found"). Kept as a (currently
-// empty) list so the existing required-extension scan loops stay valid.
-static constexpr std::array<const char*, 0> s_required_device_extensions = {};
-
 static std::vector<std::string> s_enabled_instance_extensions;
 
 GSDeviceVK::GSDeviceVK()
@@ -394,37 +385,6 @@ GSDeviceVK::GPUList GSDeviceVK::EnumerateGPUs(VkInstance instance)
 			continue;
 		}
 
-		// Query the extension list to ensure that we don't include GPUs that are missing the extensions we require.
-		u32 extension_count = 0;
-		res = vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, nullptr);
-		if (res != VK_SUCCESS)
-		{
-			Console.Warning(fmt::format("VK: Ignoring GPU '{}' because vkEnumerateInstanceExtensionProperties() failed: ",
-				props.deviceName, Vulkan::VkResultToString(res)));
-			continue;
-		}
-
-		std::vector<VkExtensionProperties> available_extension_list(extension_count);
-		if (extension_count > 0)
-		{
-			res = vkEnumerateDeviceExtensionProperties(device, nullptr, &extension_count, available_extension_list.data());
-			pxAssert(res == VK_SUCCESS);
-		}
-		bool has_missing_extension = false;
-		for (const char* required_extension_name : s_required_device_extensions)
-		{
-			if (std::find_if(available_extension_list.begin(), available_extension_list.end(), [required_extension_name](const VkExtensionProperties& ext) {
-					return (std::strcmp(required_extension_name, ext.extensionName) == 0);
-				}) == available_extension_list.end())
-			{
-				Console.Warning(fmt::format("VK: Ignoring GPU '{}' because is is missing required extension {}",
-					props.deviceName, required_extension_name));
-				has_missing_extension = true;
-			}
-		}
-		if (has_missing_extension)
-			continue;
-
 		GSAdapterInfo ai;
 		ai.name = props.deviceName;
 		ai.max_texture_size = std::min(props.limits.maxFramebufferWidth, props.limits.maxImageDimension2D);
@@ -539,15 +499,8 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list)
 			return false;
 	}
 
-	// Required extensions.
-	for (const char* extension_name : s_required_device_extensions)
-	{
-		if (!SupportsExtension(extension_name, true))
-			return false;
-	}
-
-	// Optional now (was required). Enabled when present; CreateDevice decides
-	// whether to actually use it (never on Mali — driver bug) or fall back.
+	// Optional: some Mali drivers (Mali-G52's) do not have it. ProcessDeviceExtensions decides whether to
+	// use it (m_use_push_descriptors) or to bind textures through descriptor sets.
 	m_optional_extensions.vk_khr_push_descriptor = SupportsExtension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, false);
 	m_optional_extensions.vk_ext_provoking_vertex = SupportsExtension(VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME, false);
 	m_optional_extensions.vk_ext_memory_budget = SupportsExtension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME, false);
@@ -685,7 +638,7 @@ bool GSDeviceVK::SelectDeviceFeatures()
 	return true;
 }
 
-bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer)
+bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface)
 {
 	u32 queue_family_count;
 	vkGetPhysicalDeviceQueueFamilyProperties(m_physical_device, &queue_family_count, nullptr);
@@ -835,14 +788,6 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 		return false;
 
 	device_info.pEnabledFeatures = &m_device_features;
-
-	// Enable debug layer on debug builds
-	if (enable_validation_layer)
-	{
-		static const char* layer_names[] = {"VK_LAYER_LUNARG_standard_validation"};
-		device_info.enabledLayerCount = 1;
-		device_info.ppEnabledLayerNames = layer_names;
-	}
 
 	// provoking vertex
 	VkPhysicalDeviceProvokingVertexFeaturesEXT provoking_vertex_feature = {
@@ -4337,7 +4282,7 @@ bool GSDeviceVK::CreateDeviceAndSwapChain()
 	}
 
 	// Attempt to create the device.
-	if (!CreateDevice(surface, enable_validation_layer))
+	if (!CreateDevice(surface))
 		return false;
 	NoteFrameGenerationCapability();
 

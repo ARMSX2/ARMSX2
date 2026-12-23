@@ -425,7 +425,7 @@ private:
 		bool enable_debug_utils);
 	bool SelectDeviceExtensions(ExtensionList* extension_list);
 	bool SelectDeviceFeatures();
-	bool CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer);
+	bool CreateDevice(VkSurfaceKHR surface);
 	bool ProcessDeviceExtensions();
 	void ResolveDeviceIdentity(u32 max_push_descriptors);
 
