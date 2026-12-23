@@ -12,6 +12,7 @@ import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.zip.CRC32
 import androidx.core.content.edit
 
 /**
@@ -1414,8 +1415,13 @@ object TouchControls {
      *  which mirror into the same folder under a different suffix. */
     private fun profilesDir(): File? = MainActivityRuntime.inputProfilesDir()
 
-    private fun fileNameFor(name: String): String =
-        name.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + PROFILE_FILE_SUFFIX
+    /** The file name of a profile's copy: its name, with an underscore for every letter a file system might
+     *  not take, and a hash of the whole name. Names alike but for such letters, or for upper and lower case,
+     *  get a file each. */
+    private fun fileNameFor(name: String): String {
+        val hash = CRC32().apply { update(name.toByteArray()) }.value.toString(16)
+        return name.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + "-" + hash + PROFILE_FILE_SUFFIX
+    }
 
     /** Mirror the in-memory profiles to the portable folder [dir]: write each one and
      *  delete orphaned files (covers delete/rename). Best-effort. */

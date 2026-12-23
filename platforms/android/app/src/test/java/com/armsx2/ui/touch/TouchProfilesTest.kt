@@ -6,15 +6,20 @@ package com.armsx2.ui.touch
 import com.armsx2.EmuState
 import com.armsx2.config.FakeSharedPreferences
 import com.armsx2.runtime.MainActivityRuntime
+import java.io.File
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
-/** A touch profile holds a landscape and a portrait layout: which one is shown and saved. */
+/** A touch profile holds a landscape and a portrait layout: which one is shown and saved, and the copies in the data folder. */
 class TouchProfilesTest {
+    @get:Rule val root = TemporaryFolder()
+
     /** The default layout with the cross button at [x]; [cross] tells which layout one is. */
     private fun layout(x: Float) =
         TouchLayout(TouchLayout.default().buttons.map { if (it.id == TouchButtonId.CROSS) it.copy(xFrac = x) else it })
@@ -177,5 +182,43 @@ class TouchProfilesTest {
         edit()
         TouchControls.saveLiveLayoutToActive()
         assertEquals(listOf(wide, edited), saved("Default"))
+    }
+
+    // ---- The copies in the data folder ----
+
+    private fun files() = root.root.list()!!.sorted()
+    private fun read() = mutableListOf<TouchProfile>().also { TouchControls.importFolderProfilesInto(root.root, it) }.sortedBy { it.name }
+
+    @Test fun profilesWhoseNamesDifferOnlyInOtherLettersHaveACopyEach() {
+        val list = listOf(profile("سباق", wide, tall), profile("قتال", raceWide), profile("レース", edited))
+        profiles(*list.toTypedArray())
+        TouchControls.syncFolder(root.root)
+        assertEquals(list.map { it.name }.sorted(), read().map { it.name })
+        assertEquals(list.sortedBy { it.name }, read())
+    }
+
+    @Test fun profilesWhoseNamesDifferOnlyInCaseHaveACopyEach() {
+        // A phone's shared storage and an SD card take the two names for one file.
+        profiles(profile("GT", wide), profile("gt", raceWide))
+        TouchControls.syncFolder(root.root)
+        assertEquals(2, files().map { it.lowercase() }.distinct().size)
+    }
+
+    @Test fun aCopyUnderItsNameAloneIsReadAndReplaced() {
+        val old = profile("Racing", raceWide, raceTall)
+        File(root.root, "Racing.touch.json").writeText(old.toJson().toString())
+        assertEquals(listOf(old), read())
+        profiles(old)
+        TouchControls.syncFolder(root.root)
+        assertEquals(1, files().size)
+        assertEquals(listOf(old), read())
+    }
+
+    @Test fun aDeletedProfilesCopyGoes() {
+        TouchControls.syncFolder(root.root)
+        TouchControls.deleteProfile("Racing")
+        TouchControls.syncFolder(root.root)
+        assertEquals(listOf("Default"), read().map { it.name })
+        assertEquals(1, files().size)
     }
 }
