@@ -4,17 +4,17 @@
 // FPU "Full" / DOUBLE-precision mode coverage (CHECK_FPU_FULL, GameDB
 // eeClampMode:3 — FFX, Max Payne, Dark Cloud 2, Klonoa 2, ~150 serials).
 //
-// These are JIT-ONLY tests. The shared interpreter (FPU.cpp `fpuDouble`) is
-// single-precision and has no double path, so it cannot be the oracle: for the
-// inputs that exercise the DOUBLE path the JIT legitimately diverges from the
-// interp. Each test therefore uses RunJitNoDiff() and asserts GetFprBitsJit()
-// against an independently hand-computed PS2 double-mode result.
+// The JIT is not diffed against the interpreter here: the interpreter (FPU.cpp)
+// has one path for every clamp mode, and mode 3 rounds some results differently
+// by design. A test uses RunJitNoDiff() and asserts GetFprBitsJit() against a
+// PS2 result worked out by hand, and one that wants the interpreter's answer
+// runs it on its own with RunInterpOnly().
 //
-// CAUTION for future test authors: RunJitNoDiff() sets interp_snapshot_ =
-// jit_snapshot_ (the interp is not a valid oracle here). So in THIS file the
-// interp-side accessors mirror the JIT — an EXPECT against InterpSnapshot() or
-// a both-sides h.ExpectFpr() would pass tautologically. Assert only via the
-// *Jit() accessors (GetFprBitsJit / GetAccBitsJit / JitSnapshot).
+// CAUTION for future test authors: RunJitNoDiff() does not run the interpreter
+// and sets interp_snapshot_ = jit_snapshot_. After it the interp-side accessors
+// mirror the JIT — an EXPECT against InterpSnapshot() or a both-sides
+// h.ExpectFpr() would pass tautologically. Assert only via the *Jit()
+// accessors (GetFprBitsJit / GetAccBitsJit / JitSnapshot).
 //
 // The discriminator between full and fast mode is a PS2 "pseudo-infinity"
 // operand (exp field 0xff, e.g. 0x7f800000 = a finite 2^128-scale number):
@@ -492,9 +492,8 @@ TEST(EeRecFpuFull, MinClearsOUFlags)
 //
 // The heavy widen->op->narrow ports (x86 iFPUd.cpp recDIVhelper1 /
 // recSQRT_S_xmm / recRSQRThelper1). Discriminators: pseudo-inf operands run
-// exactly in double (the fast bodies clamp them; the RSQRT interp fallback
-// zeroes them), and the RSQRT divide-by-zero result takes the DIVIDEND's
-// sign (the interp fallback keys it off the divisor).
+// exactly in double, and the RSQRT divide-by-zero result takes the DIVIDEND's
+// sign.
 
 TEST(EeRecFpuFull, DivPseudoInfByTwoExact)
 {
@@ -621,8 +620,7 @@ TEST(EeRecFpuFull, SqrtStaysInsideTheNarrowingBand)
 
 TEST(EeRecFpuFull, RsqrtPseudoInfExact)
 {
-	// 1.0 / sqrt(2^128) = 2^-64 = 0x1f800000 exactly. The current interp
-	// fallback reads 0x7f800000 as IEEE +Inf and returns 0.
+	// 1.0 / sqrt(2^128) = 2^-64 = 0x1f800000 exactly.
 	EeRecTestHarness h;
 	h.EnableCop1();
 	h.EnableFpuFullMode();
@@ -635,9 +633,9 @@ TEST(EeRecFpuFull, RsqrtPseudoInfExact)
 
 TEST(EeRecFpuFull, RsqrtDivByZeroSignedMaxFromDividend)
 {
-	// ft == 0: D|SD and result = FS | 0x7fffffff (x86 DOUBLE keys the sign off
-	// the DIVIDEND; the interp fallback keys it off the divisor — x86-JIT is
-	// the FULL-mode oracle). Same SetMaxValue constant as DIV above.
+	// ft == 0: D|SD and result = FS | 0x7fffffff. The sign is the DIVIDEND's, as
+	// on the console (ee_fpu_zero_divisor_console_tests.cpp has the captured
+	// rows). Same SetMaxValue constant as DIV above.
 	EeRecTestHarness h;
 	h.EnableCop1();
 	h.EnableFpuFullMode();
@@ -741,9 +739,9 @@ TEST(EeRecFpuFull, DivKeepsTopBinadeResultsBelowTheEeMaximum)
 // the FPU path never flushes the EE GPR allocator, so under the residency flip a
 // guest scalar live in x2/x3 would otherwise be clobbered. This keeps a wide band
 // of dirty guest scalars live across an ADD.S (FPU_ADD_SUB) and a MAX.S
-// (recMINMAX) and asserts they survive. FPU-full is JIT-only (the shared interp
-// has no double path), so the bystanders are checked via GetGpr64Jit — their
-// values are ordinary EE ALU results, independent of the double FPR result. Green
+// (recMINMAX) and asserts they survive. The interpreter does not run here, so the
+// bystanders are checked via GetGpr64Jit — their values are ordinary EE ALU
+// results, independent of the double FPR result. Green
 // on the pre-flip baseline (nothing resident); red under the flip if w2/w3
 // scratch ever returned.
 TEST(EeRecFpuFull, DoubleModeScratchPreservesLiveGuestScalars)

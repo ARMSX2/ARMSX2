@@ -119,8 +119,7 @@ namespace mVUPersist
 	// Process-wide determinism kill switch for the offline tools (pcsx2-vurunner
 	// --no-progcache). When set, both the on-disk program cache and emit-time
 	// recording are forced off for the whole process, so a JIT-vs-interp diff run
-	// is byte-reproducible. Replaces the former PCSX2_VU_PROGCACHE_DISABLE env var
-	// — no env gate in production code. Default false = no effect.
+	// is byte-reproducible. Default false = no effect.
 	static bool s_processDisabled = false;
 
 	//------------------------------------------------------------------
@@ -1248,7 +1247,7 @@ namespace mVUPersist
 		u32 blockCount;
 		u32 chunkCount;
 		u64 payloadHash; // XXH3-64 of the whole image with this field zeroed —
-		                 // guards the on-disk .vuprog against bit rot / partial
+		                 // guards an image read from a pack against bit rot / partial
 		                 // writes the structural checks can't see (a flipped
 		                 // CODE byte is valid structure but wrong code)
 		u64 buildTag;    // BuildTag() of the recording build

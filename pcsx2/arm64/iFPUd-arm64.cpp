@@ -15,9 +15,8 @@
 //
 // The algorithm is translated from the x86 semantics; the codegen follows the
 // iFPU-arm64.cpp idioms (scalar Fcvt, GPR bit-twiddle via Fmov, the
-// armLoadEERegPtr fprc[31]/ACCflag accessors). The shared interpreter
-// (FPU.cpp fpuDouble) has no double path, so this codegen has no interpreter
-// counterpart.
+// armLoadEERegPtr fprc[31]/ACCflag accessors). The interpreter (FPU.cpp) works
+// in double too, with one path for every clamp mode.
 
 #include "arm64/iR5900-arm64.h"
 #include "arm64/EeFpuModelCall-arm64.h"
@@ -1183,10 +1182,10 @@ void recSQRT_S_xmm(int info)
 		SlotToDouble(treg, EEREC_T);
 
 	ClearIDFlags();
-	// x86 DOUBLE tests the raw sign bit (unlike the fast body's exp-field
-	// gate): sqrt(-0) sets I|SI too, then |t| makes the operand positive.
-	// x86-JIT is the FULL-mode oracle for this corner. The slot carries that
-	// bit at 63, so the test needs no word.
+	// The sign bit alone decides, as on the console: sqrt(-0) sets I|SI too
+	// (EeRecFpu.SqrtSInvalidFlagFollowsTheSignBitAlone has the captured rows).
+	// Then |t| makes the operand positive. The slot carries that bit at 63, so
+	// the test needs no word.
 	armAsm->Fmov(RXARG1, armDRegister(EEREC_T));
 	a64::Label tPositive;
 	armAsm->Tbz(RXARG1, 63, &tPositive);
@@ -1225,9 +1224,8 @@ void recSQRT_S_xmm(int info)
 
 // x86 recRSQRThelper1: negative-divisor I|SI + |t|, zero-divisor flag pair
 // with SetMaxValue keyed off the DIVIDEND's sign, else fs / sqrt(ft) — through
-// the recurrence under mode 4 and in double below it. (The interp keys the
-// zero-divisor sign off the DIVISOR — x86-JIT wins that disagreement under
-// FULL.)
+// the recurrence under mode 4 and in double below it. The dividend's sign is
+// the console's rule (ee_fpu_zero_divisor_console_tests.cpp).
 void recRSQRT_S_xmm(int info)
 {
 	const bool swapFpcr = EmuConfig.Cpu.FPUFPCR.bitmask != EmuConfig.Cpu.FPUDivFPCR.bitmask;

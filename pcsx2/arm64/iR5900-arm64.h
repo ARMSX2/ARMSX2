@@ -436,9 +436,8 @@ void armMergeEEResidentIntoQuad(const vixl::aarch64::VRegister& q, int gpr);
 
 static __fi void armLoadEERegPtrRaw(const vixl::aarch64::CPURegister& reg, const void* field)
 {
-	// Pinned guest GPR: serve the read from the mirror register. Write-through
-	// keeps mirror == memory; lazy-dirty keeps the mirror NEWEST — either way
-	// the mirror is authoritative for the lower 64 bits.
+	// Pinned guest GPR: serve the read from the pin. It is authoritative for the
+	// lower 64 bits; memory can be older.
 	int off;
 	if (const EEPinnedGPR* pin = armEEPinForPtr(field, &off); pin && reg.IsRegister())
 	{

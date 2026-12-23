@@ -522,11 +522,9 @@ void _flushConstReg(int reg)
 	if (GPR_IS_CONST1(reg) && !(g_cpuFlushedConstReg & (1 << reg)))
 	{
 		// Materialize the constant into its destination directly. When reg is
-		// pinned, that destination IS the pin mirror: armStoreEERegPtr then
-		// recognizes the pin as its own store source and emits only the
-		// canonical STR (write-through) or nothing (lazy-dirty), collapsing
-		// the old Mov-scratch / STR / Mov-pin triad to Mov-pin / STR. Unpinned
-		// regs keep routing through RXSCRATCH.
+		// pinned, that destination IS the pin: armStoreEERegPtr then recognizes
+		// the pin as its own store source and emits nothing. Unpinned regs go
+		// through RXSCRATCH.
 		const vixl::aarch64::Register* pin = armEEPinForGPR(reg);
 		const vixl::aarch64::Register& dst = pin ? *pin : RXSCRATCH;
 		armAsm->Mov(dst, static_cast<s64>(g_cpuConstRegs[reg].SD[0]));

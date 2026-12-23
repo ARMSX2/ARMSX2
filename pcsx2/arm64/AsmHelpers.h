@@ -180,7 +180,7 @@ bool armIsCalleeSavedRegister(int reg);
 // kEEPinTable in iR5900-arm64.h). Out-of-line bridges for emission contexts
 // that can't include the EE rec header — currently only mVU macro-mode emit
 // bodies that emit C calls inline into EE blocks (mVUaddrFix's waitMTVU).
-// The flush is a lazy-dirty-mode no-op (EE_PIN_LAZY_DIRTY).
+// The flush is needed because a pin can be newer than memory.
 void armEmitEEClobberedPinFlushForCOP2();
 void armEmitEEClobberedPinReloadForCOP2();
 

@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 yaps2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
-// Write-through pinned read-cache coverage ($sp → x22, $ra → x23; see
-// REEPIN_* in arm64/iR5900-arm64.h). The pins mirror GPR.r[29/31].UD[0]
-// while memory stays canonical, so a broken write-through path does NOT
-// corrupt memory — it strands the mirror. These tests make that observable
-// by writing a pinned reg through each write path and then READING IT BACK
-// inside the same block: a stale mirror feeds the read-back a wrong value
+// Guest GPRs pinned to host registers ($sp → x22, $ra → x23 and the rest of
+// kEEPinTable; see REEPIN_* in arm64/iR5900-arm64.h). A pin holds the newest
+// lower 64 bits; guest writes go to the pin alone, and memory gets them when
+// the pins are flushed. A write path that misses the pin leaves the old value
+// in it. These tests write a pinned reg through each write path and then READ
+// IT BACK inside the same block: a stale pin feeds the read-back a wrong value
 // and the JIT-vs-interp diff goes red.
 //
 // The harness parks the machine via a trailing JR $ra (SeedEntryState sets
@@ -83,8 +83,8 @@ TEST(EeRecPinnedGpr, ScalarReadsOfPinnedRegs)
 	EXPECT_EQ(h.GetGpr64Interp(reg::t4), 0xFFFFFFFF81F01234ull);
 }
 
-// Scalar write-through: writes to $sp/$ra go through the memStore helpers'
-// armStoreEERegPtr, which must refresh the mirror the read-backs consume.
+// Scalar writes: writes to $sp/$ra go through the memStore helpers'
+// armStoreEERegPtr, which must update the pin the read-backs consume.
 TEST(EeRecPinnedGpr, ScalarWriteThroughThenReadBack)
 {
 	EeRecTestHarness h;
@@ -106,7 +106,7 @@ TEST(EeRecPinnedGpr, ScalarWriteThroughThenReadBack)
 	EXPECT_EQ(h.GetGpr64Interp(reg::t4), 0x0000000000010210ull);
 }
 
-// 128-bit write-through: PADDW allocates $sp as a NEON dest; the scalar
+// 128-bit write: PADDW allocates $sp as a NEON dest; the scalar
 // read-back forces the NEON→memory writeback (armStoreEEGPRQuad), whose
 // lane-0 UMOV must refresh the mirror.
 TEST(EeRecPinnedGpr, MmiQuadWriteThroughThenReadBack)
@@ -122,7 +122,7 @@ TEST(EeRecPinnedGpr, MmiQuadWriteThroughThenReadBack)
 	EXPECT_EQ(h.GetGpr64Interp(reg::t2), 0x1111111422222226ull);
 }
 
-// vtlb-load write-through: LW/LD land in the guest reg via
+// vtlb loads: LW/LD land in the guest reg via
 // recStoreLoadResult's armStoreEERegPtr; the read-back consumes the mirror.
 // (LD $ra, off($sp) is the ubiquitous epilogue stack-restore idiom.)
 TEST(EeRecPinnedGpr, LoadIntoPinnedThenReadBack)
@@ -171,7 +171,7 @@ TEST(EeRecPinnedGpr, Mfc0PerfCounterIntoPinnedThenReadBack)
 	h.ExpectGpr64(reg::t1, 0x0000000000C0FFEEull);
 }
 
-// 32-bit-half write-through (Bfi path): CFC2 writes UL[0] and UL[1] of the
+// 32-bit-half writes (Bfi path): CFC2 writes UL[0] and UL[1] of the
 // pinned reg separately; the read-back consumes the mirror.
 TEST(EeRecPinnedGpr, HalfWordWriteThroughViaCfc2)
 {
@@ -286,7 +286,7 @@ TEST(EeRecPinnedGpr, V0HalfWordWriteThroughViaCfc2)
 
 // S1b pinned-dest fast paths: the scalar templates compute their FINAL
 // result directly into the pin (Add/Sxtw/Cset/Csel/Ldr with an x22/x23/x29
-// dest) and the write-through then emits just the canonical STR. Exercises
+// dest) and the store of the result then emits nothing. Exercises
 // every emitter shape S1b rewrote with a pinned destination: 3-op ALU whose
 // dest AND both sources are pins, Cset (SLTU), MTLO from a pinned source
 // (plain STR of the mirror), MFLO into a pinned dest (Ldr straight into the
@@ -492,9 +492,10 @@ TEST(EeRecPinnedGpr, RungThreeScalarReadsAndWriteThrough)
 // the dynamic path taken — the INTC read path happens not to touch them in
 // current clang builds, so this test alone cannot prove the annotation.
 // (Mutation-verified 2026-07-09: skipping x11-x13 in the GENERIC clobber
-// reload also stays green in-harness — under write-through a clobber reload
-// only matters when the callee physically trashes the register, and no
-// harness-reachable callee does so deterministically.) The proof is
+// reload also stays green in-harness — with the pins flushed before the call
+// a clobber reload only matters when the callee physically trashes the
+// register, and no harness-reachable callee does so deterministically.) The
+// proof is
 // object-level (every vtlb_memRead/Write prologue opens with the
 // unconditional str x15 / stp x14,x13 / stp x12,x11 / stp x10,x9 save —
 // re-verified at Arm D) plus the stepdiff/corpus gates, where real games
@@ -592,11 +593,8 @@ TEST(EeRecPinnedGpr, TierTwoQuadWriteThroughThenReadBack)
 
 // ---- Arm E (lazy-dirty pins) seam coverage ----
 //
-// The four tests below pin the seam contracts that only BITE when the build
-// is compiled with -DEE_PIN_LAZY_DIRTY=1 (pins newest, memory stale between
-// seams). They must stay green in BOTH modes — write-through satisfies every
-// contract trivially (memory always canonical), so run them under the lazy
-// build (build-lazy/) to exercise the real assertions.
+// The four tests below pin what the seams must do because a pin is newer than
+// memory between them.
 
 // Interpreter-funnel round trip with dirty pins: recCall's
 // iFlushCall(FLUSH_INTERPRETER) must flush ALL pins before the C call,

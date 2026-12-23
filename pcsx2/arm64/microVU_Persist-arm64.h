@@ -77,8 +77,8 @@ namespace mVUPersist
 	//
 	// Changing it changes emitted code forms (fixed-shape MOVZ/MOVK runs for
 	// recorded addresses), so it is mixed into the mVU options sentinel: a state
-	// flip invalidates both VUs' sentinels, re-keying program identity and
-	// the ProgCache VERSION handshake. SetProcessDisable(true) (the
+	// flip invalidates both VUs' sentinels, and with them program identity and
+	// the pack file the program cache uses. SetProcessDisable(true) (the
 	// offline-tooling determinism gate) overrides any enable request.
 	void SetRecordingEnabled(bool enabled);
 	bool IsRecordingEnabled();
@@ -86,8 +86,7 @@ namespace mVUPersist
 	// Process-wide determinism kill switch for the offline tools. When set,
 	// both the on-disk program cache and emit-time recording are forced off
 	// for the whole process, making a JIT-vs-interp diff run byte-reproducible.
-	// Driven by pcsx2-vurunner --no-progcache. Replaces the former
-	// PCSX2_VU_PROGCACHE_DISABLE env var — no env gate in production code.
+	// Driven by pcsx2-vurunner --no-progcache.
 	void SetProcessDisable(bool disable);
 	bool IsProcessDisabled();
 

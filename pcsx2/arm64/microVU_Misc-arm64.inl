@@ -360,9 +360,9 @@ __fi void mVUaddrFix(mV, const a64::Register& gprReg)
 			// COP2 macro mode emits this inline into an EE block where the
 			// caller-saved EE pins (x11/x12/x13 since Arm D) are live across
 			// the call — waitMTVU is plain AAPCS, not preserve_most, so the
-			// full clobber reload applies; micro mode runs behind a C
-			// boundary whose call site reloads instead. Flush-before is a
-			// lazy-dirty no-op in write-through mode.
+			// full clobber reload applies, and the pins, which can be newer
+			// than memory, are flushed before it; micro mode runs behind a C
+			// boundary whose call site takes care of them.
 			if (mVU.cop2)
 				armEmitEEClobberedPinFlushForCOP2();
 			// Need to wait for VU1 thread (and to tell the vu-aot tier if this is the STATUS quadword)

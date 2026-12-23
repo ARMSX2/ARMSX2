@@ -92,7 +92,7 @@ void eeRecompileCodeRC0_MEM(R5900FNPTR constcode, R5900FNPTR_INFO constscode, R5
 		// Free any 128-bit NEON home first, writing back the untouched upper 64
 		// (scalar MIPS ops only write UD[0]); a stale NEON copy would otherwise
 		// shadow the new GPR home. A pinned dest keeps its pin home — the
-		// memDestD/memStoreD leaves route through it (write-through/lazy-dirty).
+		// memDestD/memStoreD leaves write to it.
 		_deleteGPRtoNEONreg(_Rd_, DELETE_REG_FREE);
 		if (!armEEPinForGPR(_Rd_))
 		{

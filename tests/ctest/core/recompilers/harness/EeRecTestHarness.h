@@ -62,9 +62,9 @@ public:
 	void SetStatusBits(u32 mask);
 
 	// Enables the PS2 "Full" FPU clamp mode (CHECK_FPU_FULL / GameDB eeClampMode:3)
-	// for the JIT recompile. The shared interpreter has no double-precision path,
-	// so full-mode tests must use RunJitNoDiff() and assert GetFprBitsJit() against
-	// a hand-computed double-mode value rather than the auto-diffing Run(). Restored
+	// for the JIT recompile. Its results differ from the interpreter's in places by
+	// design, so full-mode tests use RunJitNoDiff() and assert GetFprBitsJit()
+	// against a hand-computed value rather than the auto-diffing Run(). Restored
 	// to its previous value in the dtor.
 	void EnableFpuFullMode();
 
@@ -75,10 +75,9 @@ public:
 
 	// Turns ON the (default-OFF) fpuExtraOverflow Recompiler option — GameDB
 	// eeClampMode >= 2, CHECK_FPU_EXTRA_OVERFLOW — so the JIT clamps each fpr
-	// SOURCE operand to ±fMax before the op, the way the interpreter's
-	// fpuDouble always does. The interpreter has no equivalent switch, so this
-	// is the clamp mode in which the two engines see the same operands.
-	// Restored to its previous value in the dtor.
+	// SOURCE operand to ±fMax before the op. The interpreter has no equivalent
+	// switch and never clamps an operand. Restored to its previous value in the
+	// dtor.
 	void EnableFpuExtraOverflow();
 
 	// Turns OFF the (default-ON) fpuOverflow Recompiler option — GameDB
@@ -160,9 +159,9 @@ public:
 	void Run(RunMode mode = RunMode::FreshCache);
 
 	// JIT-only execution with no interp run and no JIT-vs-interp diff. For tests
-	// whose JIT path legitimately diverges from the single-precision interpreter
-	// (the FPU full-mode DOUBLE path) — assert GetFprBitsJit()/GetAccBitsJit()
-	// against an independently-computed expected value.
+	// whose JIT path legitimately diverges from the interpreter (the FPU clamp
+	// modes) — assert GetFprBitsJit()/GetAccBitsJit() against an
+	// independently-computed expected value.
 	void RunJitNoDiff(RunMode mode = RunMode::FreshCache);
 
 	// Authoring mode — one-sided execution, useful when drafting a new

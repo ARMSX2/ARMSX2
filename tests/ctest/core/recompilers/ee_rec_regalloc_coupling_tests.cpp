@@ -28,11 +28,11 @@
 // and each arm re-derives the delay slot's state from the flushed base.
 // Today's branch machinery is structurally immune to this class because
 // it surrenders all register residency at branches. The EE-SRA pins keep
-// values resident ACROSS branches — bypassing that safety net — which is
-// why the campaign's write-through contract (pin == memory, always) must
-// hold at every fork; these tests are the behavioral net for that. The
-// pin-mirror observability of this suite's read-backs was RED-verified
-// via the MFC0 rd=25 staleness bug (see ee_rec_pinned_gpr_tests.cpp).
+// values resident ACROSS branches — bypassing that safety net — so every
+// fork must leave the newest value in the pin on both arms; these tests are
+// the behavioral net for that. The pin-mirror observability of this suite's
+// read-backs was RED-verified via the MFC0 rd=25 staleness bug (see
+// ee_rec_pinned_gpr_tests.cpp).
 
 #include "harness/EeRecTestHarness.h"
 
@@ -106,7 +106,7 @@ TEST(EeRecRegallocCoupling, LikelyDelayConstForksTaken)    { RunLikelyDelayConst
 
 // ---------------------------------------------------------------------
 // Const materialized into a PINNED reg ($sp) inside the delay slot: the
-// const flush must route through the write-through pin store on BOTH arm
+// const flush must put the value into the pin on BOTH arm
 // compiles, and both arms' read-backs consume the mirror. This is the
 // exact surface the EE-SRA rungs widen (const-prop → pin table around
 // branch state).
@@ -232,8 +232,8 @@ TEST(EeRecRegallocCoupling, CrossBlockConstNotLeaked)
 // live. This is the exact seam Arm A rewrites: _flushConstReg materializes
 // the immediate straight into the pin (Mov pin,#imm) instead of routing it
 // through the scratch triad — a wrong value or a stranded mirror reddens
-// the read-back. The trailing ExpectGpr64 on $v0/$v1 also pins the
-// write-through STR (memory must stay canonical).
+// the read-back. The trailing ExpectGpr64 on $v0/$v1 also pins the flush
+// that brings memory up to date when the program leaves the JIT.
 // ---------------------------------------------------------------------
 TEST(EeRecRegallocCoupling, ConstChainMaterializedIntoPinnedCrossBlock)
 {
@@ -258,7 +258,7 @@ TEST(EeRecRegallocCoupling, ConstChainMaterializedIntoPinnedCrossBlock)
 	h.Run();
 	h.ExpectGpr64(reg::t0, 0x0000000012345678ull);
 	h.ExpectGpr64(reg::t1, 0xFFFFFFFFFFFF8001ull);
-	h.ExpectGpr64(reg::v0, 0x0000000012345678ull); // write-through STR kept memory canonical
+	h.ExpectGpr64(reg::v0, 0x0000000012345678ull); // the pin was flushed to memory
 	h.ExpectGpr64(reg::v1, 0xFFFFFFFFFFFF8001ull);
 	h.ExpectBlockLinked(kBlockAPc + 16, kBlockBPc); // J is the 5th insn
 }
@@ -270,7 +270,7 @@ TEST(EeRecRegallocCoupling, ConstChainMaterializedIntoPinnedCrossBlock)
 // Mov-imm — after which the JAL target block reads it back through the pin.
 // This is the "every JAL $ra link" triad the arm collapses; a broken
 // materialization strands the return address that any real callee's JR $ra
-// would then fault on. ExpectGpr64($ra) also holds the write-through STR.
+// would then fault on. ExpectGpr64($ra) also holds the pin's flush to memory.
 // ---------------------------------------------------------------------
 TEST(EeRecRegallocCoupling, JalRaLinkMaterializedIntoPinCrossBlock)
 {
@@ -287,6 +287,6 @@ TEST(EeRecRegallocCoupling, JalRaLinkMaterializedIntoPinCrossBlock)
 	h.WriteU32(kBlockBPc + 8, NOP);
 	h.Run();
 	h.ExpectGpr64(reg::t0, static_cast<u64>(kBlockAPc + 8)); // link = JAL_pc + 8
-	h.ExpectGpr64(reg::ra, static_cast<u64>(kBlockAPc + 8)); // write-through STR kept memory canonical
+	h.ExpectGpr64(reg::ra, static_cast<u64>(kBlockAPc + 8)); // the pin was flushed to memory
 	h.ExpectBlockLinked(kBlockAPc, kBlockBPc); // JAL is the 1st insn
 }

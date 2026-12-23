@@ -801,8 +801,8 @@ static const void* _DynGen_EnterRecompiledCode()
 	// calls that touch cycle/nextEventCycle.
 	armReloadCycleDelta();
 
-	// Load the write-through pin mirrors for every kEEPinTable entry
-	// (see the REEPIN_* doc in iR5900-arm64.h).
+	// Load the pin of every kEEPinTable entry from memory (see the REEPIN_*
+	// doc in iR5900-arm64.h).
 	armReloadEEGPRPins();
 
 	// Load &VU0 into RVU0. Same idea as RSTATE: VU0 is a static reference
@@ -1042,7 +1042,7 @@ void iFlushCall(int flushtype)
 		g_cpuFlushedCode = true;
 	}
 
-	// Lazy-dirty pin seam (EE-SRA 2 WS-B; no-op in write-through mode).
+	// Lazy-dirty pin seam.
 	// Flush ALL pins only before GPR-READING callees — the exact
 	// FLUSH_INTERPRETER mode (recCall/recBranchCall interpreter fallbacks).
 	// FLUSH_KEEP_PINS opts out for callees with a known read set and no GPR
@@ -1073,7 +1073,7 @@ static u32 interpCallFlushPcBias()
 
 // Bridges for mVU macro-mode emit bodies (can't see kEEPinTable): emit the
 // caller-saved pin flush-before / reload-after around a C call emitted inline
-// into an EE block. The flush is a lazy-dirty-mode no-op in write-through.
+// into an EE block. The flush is needed because a pin can be newer than memory.
 void armEmitEEClobberedPinFlushForCOP2()
 {
 	armFlushEEClobberedPins();
