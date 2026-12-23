@@ -906,8 +906,8 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun patchDirectories(): List<File> {
-        val root = File(MainActivityRuntime.assetCopyRoot(getApplication()))
-        return listOf(File(root, "cheats"), File(root, "patches"), File(root, "cheats_ws"))
+        val root = MainActivityRuntime.assetCopyRoot(getApplication())
+        return listOf(MainActivityRuntime.dataFolder(root, "cheats"), MainActivityRuntime.dataFolder(root, "patches"), File(root, "cheats_ws"))
     }
 
     private fun uniqueFile(directory: File, requested: String): File {

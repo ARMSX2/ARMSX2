@@ -51,6 +51,7 @@ fun RendererBackendSection(state: MutableState<Settings>) {
             idPrefix = "renderer.backend",
         )
     }
+    if (com.armsx2.BuildConfig.LINUX) return // The system's driver, or the one it was started with.
     if (settings.output.renderer in listOf("auto", "vulkan")) {
         SettingsDivider()
         var pendingDriver by remember { mutableStateOf<String?>(null) }

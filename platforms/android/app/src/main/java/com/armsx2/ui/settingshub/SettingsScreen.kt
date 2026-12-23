@@ -519,7 +519,9 @@ private fun settingsSections(gameSpecific: Boolean, gameMetadataAvailable: Boole
 ).filterNot {
     (gameSpecific && it.category == SettingsCategory.General) ||
         (!gameSpecific && it.category == SettingsCategory.Info) ||
-        (gameSpecific && !gameMetadataAvailable && it.category in listOf(SettingsCategory.Info, SettingsCategory.Patches))
+        (gameSpecific && !gameMetadataAvailable && it.category in listOf(SettingsCategory.Info, SettingsCategory.Patches)) ||
+        // On Linux the core reads the controllers itself, by the bindings in its own settings.
+        (com.armsx2.BuildConfig.LINUX && it.category in listOf(SettingsCategory.Controls, SettingsCategory.Hotkeys, SettingsCategory.Skins))
 }
 
 @Composable

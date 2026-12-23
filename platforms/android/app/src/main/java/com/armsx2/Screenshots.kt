@@ -22,7 +22,7 @@ object Screenshots {
 
     /** Fire-and-forget: queues the capture on the GS thread, then publishes it once it lands. */
     fun capture(context: Context) {
-        val dir = File(MainActivityRuntime.assetCopyRoot(context), "snaps")
+        val dir = MainActivityRuntime.dataFolder(MainActivityRuntime.assetCopyRoot(context), "snaps")
         dir.mkdirs()
         // Filename must be unique and must end in .png for the core to accept it as a full path.
         val name = "ARMSX2_${System.currentTimeMillis()}.png"

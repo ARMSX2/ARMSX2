@@ -105,7 +105,7 @@ object SaveCatalog {
             runCatching { context.getExternalFilesDir(null)?.absolutePath }.getOrNull()?.let(::add)
         }.distinct()
         return bases
-            .flatMap { base -> listOf("sstates", "savestates").map { File(base, it) } }
+            .flatMap { base -> listOf(MainActivityRuntime.dataFolder(base, "sstates"), File(base, "savestates")) }
             .filter { it.isDirectory }
             .distinctBy { it.absoluteFile.normalize().path }
     }

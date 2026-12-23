@@ -507,7 +507,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         state.value = state.value.copy(error = null, message = null)
     }
 
-    private fun cardDirectory(): File = File(MainActivityRuntime.assetCopyRoot(getApplication()), "memcards")
+    private fun cardDirectory(): File = MainActivityRuntime.dataFolder(MainActivityRuntime.assetCopyRoot(getApplication()), "memcards")
 
     /** [name] in [directory], or "name-2", "name-3"... when it is taken. Compared ignoring case, as the
      *  shared storage compares names, so an import never sits beside a card differing only in case. */

@@ -166,7 +166,7 @@ object TexturePackInstaller {
             archive.delete()
 
             onProgress(Progress.Installing)
-            val dest = File(File(root, "textures"), serial.uppercase())
+            val dest = File(com.armsx2.runtime.MainActivityRuntime.dataFolder(root.toString(), "textures"), serial.uppercase())
             if (!commit(extracted, File(dest, "replacements"))) {
                 return Outcome(false, "Could not write to the textures folder")
             }
@@ -296,7 +296,7 @@ object TexturePackInstaller {
             }
 
             onProgress(Progress.Installing)
-            val dest = File(File(File(root, "textures"), serial.uppercase()), "replacements")
+            val dest = File(File(com.armsx2.runtime.MainActivityRuntime.dataFolder(root.toString(), "textures"), serial.uppercase()), "replacements")
             if (!mergeInto(extracted, dest)) {
                 return Outcome(false, "Could not write to the textures folder")
             }

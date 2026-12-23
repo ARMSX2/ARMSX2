@@ -252,7 +252,7 @@ fun RendererTab(state: MutableState<Settings>) {
             // Emulation Screen Orientation — Android activity orientation, now scope-aware
             // (global ∘ per-game) like the rest of this tab. applyEmulationOrientation resolves
             // the running game's value at boot and reverts to global on exit-to-library.
-            SegmentedRow(
+            if (!com.armsx2.BuildConfig.LINUX) SegmentedRow(
                 label = str("renderer.orientation.label"),
                 options = listOf(
                     str("renderer.orientation.device"),
@@ -268,11 +268,11 @@ fun RendererTab(state: MutableState<Settings>) {
                 },
                 field = "orientation",
             )
-            SettingsDivider()
+            AndroidOnly { SettingsDivider() }
             // GitHub #375: where the render sits in a PORTRAIT window. Top (default) frees the
             // bottom half for touch controls; Center keeps the old vertical-centered behavior.
             // Live via NativeApp.setPortraitRenderTop (through applyTo); only affects portrait.
-            SegmentedRow(
+            if (!com.armsx2.BuildConfig.LINUX) SegmentedRow(
                 label = str("renderer.portraitPosition.label"),
                 options = listOf(str("renderer.portraitPosition.top"), str("renderer.portraitPosition.center")),
                 selectedIndex = if (s.output.portraitRenderTop) 0 else 1,
@@ -280,7 +280,7 @@ fun RendererTab(state: MutableState<Settings>) {
                 onChange = { apply(s.copy(output = s.output.copy(portraitRenderTop = it == 0))) },
                 field = "portraitRenderTop",
             )
-            SettingsDivider()
+            AndroidOnly { SettingsDivider() }
             // Where the render sits in a LANDSCAPE window. Center is the default; Top suits
             // foldables and clamshell controllers, whose screens open downward so a centred
             // image reads as sitting too low. Live via NativeApp.setLandscapeRenderTop.
