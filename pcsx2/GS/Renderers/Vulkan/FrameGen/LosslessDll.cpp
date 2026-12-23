@@ -27,6 +27,8 @@
 #include "LosslessDll.h"
 #include "LsfgTranslate.h"
 
+#include "fmt/format.h"
+
 namespace VideoCore::FrameGen {
 
 namespace {
