@@ -182,6 +182,58 @@ TEST(SDLSession, AResetOfTheControllersKeepsSdlInput)
 	EXPECT_TRUE(si.GetBoolValue("InputSources", "SDL", false));
 }
 
+namespace
+{
+	// What InputManager::GetGenericBindingMapping("SDL-0") starts with for a pad that SDL knows.
+	const InputManager::GenericInputBindingMapping kPad = {
+		{GenericInputBinding::Cross, "SDL-0/FaceSouth"}, {GenericInputBinding::Start, "SDL-0/Start"}};
+
+	// A handheld as its firmware sets it up.
+	void SetUpHandheld(SettingsInterface& si)
+	{
+		VMManager::SetDefaultSettings(si, true, true, true, true, true);
+		si.SetStringValue("Pad1", "Cross", "SDL-0/JoyButton1");
+		si.SetStringValue("Pad1", "Macro1", "SDL-0/Back");
+		si.SetFloatValue("Pad1", "Deadzone", 0.5f);
+		si.SetStringValue("Hotkeys", "OpenPauseMenu", "SDL-0/Guide");
+	}
+} // namespace
+
+// The default buttons are keys, and there is no keyboard here.
+TEST(SDLSession, AfterAResetOfTheControllersThePadPlaysTheGame)
+{
+	MemorySettingsInterface si;
+	SetUpHandheld(si);
+	SDLFrontend::ResetSettings(si, false, false, true, true, false, kPad);
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
+	EXPECT_EQ(si.GetStringValue("Pad1", "Start", ""), "SDL-0/Start");
+	EXPECT_FALSE(si.ContainsValue("Pad1", "Macro1"));
+	EXPECT_NE(si.GetFloatValue("Pad1", "Deadzone", 0.5f), 0.5f);
+}
+
+// SDL does not know the layout of every controller, or none is connected.
+TEST(SDLSession, WithoutAKnownControllerAResetKeepsTheButtons)
+{
+	MemorySettingsInterface si;
+	SetUpHandheld(si);
+	SDLFrontend::ResetSettings(si, false, false, true, true, false);
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/JoyButton1");
+	EXPECT_EQ(si.GetStringValue("Pad1", "Macro1", ""), "SDL-0/Back");
+	EXPECT_NE(si.GetFloatValue("Pad1", "Deadzone", 0.5f), 0.5f);
+}
+
+// Without its button nothing opens the pause menu, where a game is left.
+TEST(SDLSession, AResetOfTheControllersKeepsTheHotkeys)
+{
+	for (const auto& controller : {kPad, InputManager::GenericInputBindingMapping()})
+	{
+		MemorySettingsInterface si;
+		SetUpHandheld(si);
+		SDLFrontend::ResetSettings(si, false, false, true, true, false, controller);
+		EXPECT_EQ(si.GetStringValue("Hotkeys", "OpenPauseMenu", ""), "SDL-0/Guide");
+	}
+}
+
 // A state holds no disc, so it cannot start a game alone. Opening Big Picture would drop the state without a word.
 TEST(SDLSession, AStateFileWithoutADiscStartsNothing)
 {

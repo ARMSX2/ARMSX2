@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "pcsx2/Input/InputManager.h"
+
 #include <atomic>
 #include <chrono>
 #include <optional>
@@ -18,8 +20,11 @@ namespace SDLFrontend
 	/// Writes the settings this frontend needs over the ones in `si`.
 	void ApplyFrontendSettings(SettingsInterface& si);
 
-	/// Puts the chosen groups of settings back to this frontend's defaults.
-	void ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui);
+	/// Puts the chosen groups of settings back to this frontend's defaults. The defaults of the controllers and hotkeys are
+	/// keys of a keyboard, which nothing here reads. So the first pad gets the buttons of `controller` (GetGenericBindingMapping)
+	/// or keeps the ones it has when that is empty, and the hotkeys stay.
+	void ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui,
+		const InputManager::GenericInputBindingMapping& controller = {});
 
 	enum class StartMode
 	{

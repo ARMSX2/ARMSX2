@@ -4,9 +4,10 @@
 #include "Session.h"
 
 #include "pcsx2/Config.h"
+#include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/VMManager.h"
 
-#include "common/SettingsInterface.h"
+#include "common/MemorySettingsInterface.h"
 
 void SDLFrontend::ApplyFrontendSettings(SettingsInterface& si)
 {
@@ -14,9 +15,17 @@ void SDLFrontend::ApplyFrontendSettings(SettingsInterface& si)
 	si.SetBoolValue("InputSources", "SDL", true);
 }
 
-void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui)
+void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui,
+	const InputManager::GenericInputBindingMapping& controller)
 {
+	MemorySettingsInterface old;
+	Pad::CopyConfiguration(&old, si, false, true, true);
+
 	VMManager::SetDefaultSettings(si, folders, core, controllers, hotkeys, ui);
+
+	if (controllers && !Pad::MapController(si, 0, controller))
+		Pad::CopyConfiguration(&si, old, false, true, false);
+	Pad::CopyConfiguration(&si, old, false, false, true);
 }
 
 SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, bool big_picture)

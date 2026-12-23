@@ -619,11 +619,27 @@ void Host::CheckForSettingsChanges(const Pcsx2Config& old_config)
 {
 }
 
+// The buttons of the first connected controller whose layout SDL knows, as Big Picture's Automatic Mapping finds them. Empty
+// without one. CPU thread, which reads the controllers.
+static InputManager::GenericInputBindingMapping MapFirstController()
+{
+	for (const auto& [device, name] : InputManager::EnumerateDevices())
+	{
+		if (!device.starts_with("SDL-"))
+			continue; // the keyboard and the mouse are listed too, though this frontend has neither
+		if (InputManager::GenericInputBindingMapping mapping = InputManager::GetGenericBindingMapping(device); !mapping.empty())
+			return mapping;
+	}
+	return {};
+}
+
 bool Host::RequestResetSettings(bool folders, bool core, bool controllers, bool hotkeys, bool ui)
 {
+	const InputManager::GenericInputBindingMapping controller =
+		controllers ? MapFirstController() : InputManager::GenericInputBindingMapping();
 	{
 		auto lock = Host::GetSettingsLock();
-		SDLFrontend::ResetSettings(*s_base_settings, folders, core, controllers, hotkeys, ui);
+		SDLFrontend::ResetSettings(*s_base_settings, folders, core, controllers, hotkeys, ui, controller);
 	}
 	Host::CommitBaseSettingChanges();
 
