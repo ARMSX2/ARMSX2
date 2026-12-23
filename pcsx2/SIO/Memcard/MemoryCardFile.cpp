@@ -21,6 +21,7 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <utility>
 
 #include "Config.h"
 #include "Host.h"
@@ -167,15 +168,12 @@ static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
 	return true;
 }
 
-static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out, s64 expected_size)
+// Reads the raw card through the stream it is played from. On an SMB share, no other descriptor can read a file
+// that is locked.
+static bool ConvertRAWtoNoECC(std::FILE* raw, const char* file_out, s64 expected_size)
 {
-	// Shared, because OpenRawCard() holds the raw card open for writing during this.
-	auto fin = FileSystem::OpenManagedSharedCFile(file_in, "rb", FileSystem::FileShareMode::DenyNone);
-	if (!fin)
-		return false;
-
-	const s64 size = FileSystem::FSize64(fin.get());
-	if (size != expected_size || size <= 0 || size % 528 != 0)
+	const s64 size = FileSystem::FSize64(raw);
+	if (size != expected_size || size <= 0 || size % 528 != 0 || FileSystem::FSeek64(raw, 0, SEEK_SET) != 0)
 		return false;
 
 	// A .part file that is already there is from a conversion that did not finish. The raw card it was
@@ -196,9 +194,9 @@ static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out, s64 exp
 
 	for (s64 i = 0; i < (size / 528); i++)
 	{
-		if (std::fread(buffer, sizeof(buffer), 1, fin.get()) != 1 ||
+		if (std::fread(buffer, sizeof(buffer), 1, raw) != 1 ||
 			std::fwrite(buffer, sizeof(buffer), 1, fout.get()) != 1 ||
-			std::fread(checksum, sizeof(checksum), 1, fin.get()) != 1)
+			std::fread(checksum, sizeof(checksum), 1, raw) != 1)
 		{
 			return false;
 		}
@@ -221,13 +219,45 @@ static FileSystem::ManagedCFilePtr OpenRawCardFile(const std::string& raw)
 	// A stream of the host's own file system has no descriptor, and some file systems have no locks.
 	if (const int fd = file ? fileno(file.get()) : -1; fd >= 0)
 	{
-		if (flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK)
+		// An SMB share says EACCES when another machine has the lock.
+		if (flock(fd, LOCK_EX | LOCK_NB) != 0 && (errno == EWOULDBLOCK || errno == EACCES))
+			return {};
+		// The emulator that had the lock may have deleted the file after it was opened here, and even made the next one.
+		struct stat opened, named;
+		if (fstat(fd, &opened) != 0 || stat(raw.c_str(), &named) != 0 || opened.st_dev != named.st_dev || opened.st_ino != named.st_ino)
 			return {};
 		// A program started from here must not keep the lock after the emulator is gone.
 		fcntl(fd, F_SETFD, FD_CLOEXEC);
 	}
 #endif
 	return file;
+}
+
+// Whether everything written to a raw card has reached its file. A network share may report a failed write only when a
+// descriptor is closed, so a copy of the descriptor is closed here. The file stays open and locked.
+static bool FlushRawCard(std::FILE* raw)
+{
+	if (std::fflush(raw) != 0)
+		return false;
+#ifndef _WIN32
+	if (const int fd = fileno(raw); fd >= 0)
+	{
+		const int copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+		return copy >= 0 && close(copy) == 0;
+	}
+#endif
+	return true;
+}
+
+// Deletes a raw card before it lets go of the lock, so that another emulator cannot start to play from it in between.
+// Windows and some network shares do not delete a file that is open. There the file is closed first, and the second
+// try fails if another emulator has opened it since.
+static bool DeleteRawCard(FileSystem::ManagedCFilePtr file, const std::string& raw)
+{
+	if (FileSystem::DeleteFilePath(raw.c_str()))
+		return true;
+	file.reset();
+	return FileSystem::DeleteFilePath(raw.c_str());
 }
 
 // Whether every page a raw card holds is the same as in its card. The raw card may stop early, as it
@@ -495,7 +525,7 @@ std::FILE* FileMemoryCard::OpenRawCard(int slot, const std::string& card)
 			(FileMcd_IsMemoryCardFormatted(file.get()) || !FileMcd_IsMemoryCardFormatted(card)))
 		{
 			// The raw card stays until Close(), so nothing is lost if this fails at any point.
-			m_back_up_first[slot] = !BackUpCard(card) || !ConvertRAWtoNoECC(raw.c_str(), card.c_str(), raw_size);
+			m_back_up_first[slot] = !BackUpCard(card) || !ConvertRAWtoNoECC(file.get(), card.c_str(), raw_size);
 			if (m_back_up_first[slot])
 			{
 				Console.Error("Memory card %s was not closed. Using its raw card %s, which could not be written back", card.c_str(), raw.c_str());
@@ -517,14 +547,14 @@ std::FILE* FileMemoryCard::OpenRawCard(int slot, const std::string& card)
 			return file.release();
 		}
 
-		file.reset();
 		if (matches)
 		{
-			if (!FileSystem::DeleteFilePath(raw.c_str()))
+			if (!DeleteRawCard(std::move(file), raw))
 				return nullptr;
 		}
 		else
 		{
+			file.reset();
 			// Named as a card of its own, so that it can be chosen in the memory card settings.
 			std::string aside;
 			for (int n = 1; aside.empty() || FileSystem::FileExists(aside.c_str()); n++)
@@ -582,15 +612,14 @@ void FileMemoryCard::Close()
 				std::fwrite(&m_chksum[slot], sizeof(m_chksum[slot]), 1, m_file[slot]) == 1);
 
 		const bool write_ok = checksum_ok && !std::ferror(m_file[slot]);
-		const bool close_ok = std::fclose(m_file[slot]) == 0;
-		m_file[slot] = nullptr;
+		FileSystem::ManagedCFilePtr file(std::exchange(m_file[slot], nullptr));
 
 		if (m_filenames[slot].ends_with(".bin") || m_filenames[slot].ends_with(".mc2"))
 		{
 			const std::string name_in(m_filenames[slot] + 'x');
-			if (write_ok && close_ok && (!m_back_up_first[slot] || BackUpCard(m_filenames[slot])) &&
-				ConvertRAWtoNoECC(name_in.c_str(), m_filenames[slot].c_str(), m_fileSize[slot]))
-				FileSystem::DeleteFilePath(name_in.c_str());
+			if (write_ok && FlushRawCard(file.get()) && (!m_back_up_first[slot] || BackUpCard(m_filenames[slot])) &&
+				ConvertRAWtoNoECC(file.get(), m_filenames[slot].c_str(), m_fileSize[slot]))
+				DeleteRawCard(std::move(file), name_in);
 			else
 				Console.Error("Could not update memory card %s. Kept raw card %s", m_filenames[slot].c_str(), name_in.c_str());
 		}

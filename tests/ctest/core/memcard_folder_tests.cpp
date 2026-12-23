@@ -30,6 +30,47 @@
 #include <sys/resource.h>
 #endif
 
+#ifdef __linux__
+#include <cerrno>
+#include <fcntl.h>
+#include <functional>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+// Each takes the place of the next flock(), close() or unlink() in this program: for what another emulator does just
+// before one, and for the answers of a network share.
+static std::function<int(int fd, int operation)> s_next_flock;
+static std::function<int(int fd)> s_next_close;
+static std::function<int(const char* path)> s_next_unlink;
+
+static int RealFlock(int fd, int operation)
+{
+	return static_cast<int>(syscall(SYS_flock, fd, operation));
+}
+
+static int RealUnlink(const char* path)
+{
+	return static_cast<int>(syscall(SYS_unlinkat, AT_FDCWD, path, 0));
+}
+
+// The three below are called in place of the C library's.
+extern "C" int flock(int fd, int operation) noexcept
+{
+	return s_next_flock ? std::exchange(s_next_flock, nullptr)(fd, operation) : RealFlock(fd, operation);
+}
+
+extern "C" int close(int fd)
+{
+	const int result = static_cast<int>(syscall(SYS_close, fd));
+	return s_next_close ? std::exchange(s_next_close, nullptr)(fd) : result;
+}
+
+extern "C" int unlink(const char* path) noexcept
+{
+	return s_next_unlink ? std::exchange(s_next_unlink, nullptr)(path) : RealUnlink(path);
+}
+#endif
+
 namespace
 {
 	namespace fs = std::filesystem;
@@ -590,6 +631,11 @@ protected:
 
 	void TearDown() override
 	{
+#ifdef __linux__
+		s_next_flock = nullptr;
+		s_next_close = nullptr;
+		s_next_unlink = nullptr;
+#endif
 		FileMcd_EmuClose();
 		EmuFolders::MemoryCards = previousDirectory;
 		EmuFolders::DataRoot = previousDataRoot;
@@ -892,6 +938,160 @@ TEST_F(FileCardConversion, RawCardAnotherEmulatorHasOpenIsLeftAlone)
 	EXPECT_TRUE(FileMcd_IsPresent(0, 0));
 	EXPECT_EQ(FirstPageOfTheMountedCard(), std::string(512, 'S'));
 }
+
+#ifdef __linux__
+// An emulator that gets hold of the raw card before it is written back and deleted plays on from it, and what is saved
+// there is lost with it.
+TEST_F(FileCardConversion, RawCardStaysLockedUntilItIsWrittenBackAndDeleted)
+{
+	const std::string page(512, 'S');
+	std::FILE* other = nullptr;
+	std::string card_when_deleted;
+	const auto try_to_lock = [&](const char* path) {
+		EXPECT_EQ(path, raw.string());
+		EXPECT_NE(RealFlock(fileno(other), LOCK_EX | LOCK_NB), 0);
+		card_when_deleted = ReadHostFile(card);
+		return RealUnlink(path);
+	};
+
+	WriteHostFile(card, std::string(1024, '\xff'));
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512));
+	ASSERT_NE(other = std::fopen(raw.c_str(), "r+b"), nullptr);
+	s_next_unlink = try_to_lock;
+	FileMcd_EmuClose();
+	std::fclose(other);
+	EXPECT_FALSE(s_next_unlink);
+	EXPECT_EQ(card_when_deleted, page + std::string(512, '\xff'));
+	EXPECT_FALSE(fs::exists(raw));
+
+	// One that was cut short while it was made is deleted before the next is made.
+	WriteHostFile(raw, page);
+	ASSERT_NE(other = std::fopen(raw.c_str(), "r+b"), nullptr);
+	s_next_unlink = try_to_lock;
+	FileMcd_EmuOpen();
+	std::fclose(other);
+	EXPECT_FALSE(s_next_unlink);
+	EXPECT_TRUE(FileMcd_IsPresent(0, 0));
+}
+
+// Some network shares do not delete a file that is open.
+TEST_F(FileCardConversion, RawCardThatCannotBeDeletedWhileOpenIsDeletedAfter)
+{
+	WriteHostFile(card, std::string(1024, '\xff'));
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	const std::string page(512, 'S');
+	ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512));
+	s_next_unlink = [](const char*) {
+		errno = EBUSY;
+		return -1;
+	};
+	FileMcd_EmuClose();
+	EXPECT_FALSE(s_next_unlink);
+	EXPECT_EQ(ReadHostFile(card), page + std::string(512, '\xff'));
+	EXPECT_FALSE(fs::exists(raw));
+}
+
+// The emulator that closes the card may delete the raw card, and even make the next one, between the open and the lock
+// of this one. The file that is open here then has no name, and what is saved to it is lost.
+TEST_F(FileCardConversion, RawCardDeletedBeforeItCouldBeLockedIsNotPlayedFrom)
+{
+	for (const bool next_one_is_there : {false, true})
+	{
+		SCOPED_TRACE(next_one_is_there);
+		WriteHostFile(card, std::string(1024, '\xff'));
+		SaveThenKill('S');
+		WriteHostFile(card, std::string(512, 'S') + std::string(512, '\xff')); // written back already
+		const std::string next = ReadHostFile(raw);
+		s_next_flock = [&](int fd, int operation) {
+			fs::remove(raw);
+			if (next_one_is_there)
+				WriteHostFile(raw, next);
+			return RealFlock(fd, operation);
+		};
+		FileMcd_EmuOpen();
+		EXPECT_FALSE(s_next_flock);
+		EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+		FileMcd_EmuClose();
+		EXPECT_EQ(fs::exists(raw), next_one_is_there);
+		if (next_one_is_there)
+			EXPECT_EQ(ReadHostFile(raw), next);
+
+		// Nothing is in the way of the next try.
+		FileMcd_EmuOpen();
+		EXPECT_TRUE(FileMcd_IsPresent(0, 0));
+		FileMcd_EmuClose();
+	}
+}
+
+// On an SMB share only the descriptor that holds the lock can read the file. Here the raw card can no longer be opened
+// once it is locked, which comes to the same.
+TEST_F(FileCardConversion, LockedRawCardIsReadOnlyThroughTheDescriptorThatHoldsTheLock)
+{
+	WriteHostFile(card, std::string(1024, '\xff'));
+	SaveThenKill('S');
+	s_next_flock = [&](int fd, int operation) {
+		fs::permissions(raw, fs::perms::none);
+		return RealFlock(fd, operation);
+	};
+	FileMcd_EmuOpen();
+	EXPECT_FALSE(s_next_flock);
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	if (std::FILE* const other = std::fopen(raw.c_str(), "rb"))
+	{
+		std::fclose(other);
+		GTEST_SKIP() << "file permissions are not enforced for this user";
+	}
+	EXPECT_EQ(ReadHostFile(card), std::string(512, 'S') + std::string(512, '\xff'));
+
+	const std::string page(512, 'C');
+	ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), page + std::string(512, '\xff'));
+	EXPECT_FALSE(fs::exists(raw));
+}
+
+// An SMB share answers EACCES, not EWOULDBLOCK, when another machine holds the lock.
+TEST_F(FileCardConversion, RawCardLockedOverTheNetworkIsLeftAlone)
+{
+	const std::string before(1024, '\xff');
+	WriteHostFile(card, before);
+	SaveThenKill('S');
+	const std::string left = ReadHostFile(raw);
+	s_next_flock = [](int, int) {
+		errno = EACCES;
+		return -1;
+	};
+	FileMcd_EmuOpen();
+	EXPECT_FALSE(s_next_flock);
+	EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), before);
+	EXPECT_EQ(ReadHostFile(raw), left);
+	EXPECT_TRUE(KeptAside().empty());
+}
+
+// A network share may say only on close that a write did not get there. The raw card then stays, and so does the card.
+TEST_F(FileCardConversion, RawCardWithAWriteThatFailedLateIsNotWrittenBack)
+{
+	const std::string before(1024, '\xff');
+	WriteHostFile(card, before);
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	const std::string page(512, 'S');
+	ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512));
+	s_next_close = [](int) {
+		errno = EIO;
+		return -1;
+	};
+	FileMcd_EmuClose();
+	EXPECT_FALSE(s_next_close);
+	EXPECT_EQ(ReadHostFile(card), before);
+	EXPECT_TRUE(fs::exists(raw));
+}
+#endif
 
 TEST_F(FileCardConversion, WritebackThatStopsHalfWayLosesNothing)
 {
