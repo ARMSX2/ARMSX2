@@ -2087,26 +2087,19 @@ open class MainActivityRuntime : ComponentActivity() {
         private fun startAutosaveIntervalJob() {
             autosaveIntervalJob?.cancel()
             autosaveIntervalJob = instance?.lifecycleScope?.launch {
-                var lastSaveAt = 0L
+                val autosave = IntervalAutosave()
                 while (true) {
                     kotlinx.coroutines.delay(AUTOSAVE_POLL_MS)
                     val minutes = runCatching { prefs.getInt(KEY_AUTOSAVE_INTERVAL_MIN, 0) }.getOrDefault(0)
-                    if (minutes <= 0 || eState.value != EmuState.RUNNING || WindowImpl.frontendCovers || vmStopInProgress) {
-                        // Reset the clock while it can't fire, so re-entering a game doesn't
-                        // immediately dump a save from time that accrued in a menu.
-                        lastSaveAt = 0L
-                        continue
-                    }
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (lastSaveAt == 0L) {
-                        lastSaveAt = now
-                        continue
-                    }
-                    if (now - lastSaveAt < minutes * 60_000L) continue
-                    runCatching { NativeApp.saveAutosaveState(autosaveKeep()) }
-                    // Stamped AFTER the write: a savestate takes real time, and starting
-                    // the next interval from before it would make saves creep earlier.
-                    lastSaveAt = android.os.SystemClock.elapsedRealtime()
+                    val playing = eState.value == EmuState.RUNNING && !WindowImpl.frontendCovers && !vmStopInProgress
+                    if (!autosave.due(SystemClock.elapsedRealtime(), minutes, playing)) continue
+                    val result = com.armsx2.bugreport.SavestateAttempt.once(
+                        save = { runCatching { NativeApp.saveAutosaveState(autosaveKeep()) }.getOrDefault(false) },
+                        memcardBusy = { NativeApp.isMemcardBusy() },
+                    )
+                    val texts = autosave.done(result, SystemClock.elapsedRealtime())
+                    if (texts.isNotEmpty())
+                        com.armsx2.ui.WelcomeBanner.show(texts.joinToString(" ") { com.armsx2.i18n.I18n.get(it) })
                 }
             }
         }
