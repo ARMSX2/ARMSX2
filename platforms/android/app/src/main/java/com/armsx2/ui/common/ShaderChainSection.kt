@@ -142,6 +142,7 @@ fun ShaderChainSection(
     params: Map<String, Map<String, Float>>,
     onEnabledChange: (Boolean) -> Unit,
     onPresetChange: (String) -> Unit,
+    onPresetSaved: (String) -> Unit,
     onParamsChange: (Map<String, Map<String, Float>>) -> Unit,
     scale: Int,
     onScaleChange: (Int) -> Unit,
@@ -167,7 +168,7 @@ fun ShaderChainSection(
             SettingsDivider()
             ShaderScaleRow(scale, onScaleChange)
             SettingsDivider()
-            ShaderParamPicker(preset, params, onParamsChange, onPresetChange)
+            ShaderParamPicker(preset, params, onParamsChange, onPresetSaved)
         }
     }
 }
@@ -212,7 +213,7 @@ private fun ShaderParamPicker(
     preset: String,
     allParams: Map<String, Map<String, Float>>,
     onParamsChange: (Map<String, Map<String, Float>>) -> Unit,
-    onPresetChange: (String) -> Unit,
+    onPresetSaved: (String) -> Unit,
 ) {
     val overrides = allParams[preset].orEmpty()
 
@@ -222,7 +223,7 @@ private fun ShaderParamPicker(
         onParamsChange(if (next.isEmpty()) allParams - preset else allParams + (preset to next))
     }
 
-    val open: () -> Unit = { ShaderParamsEditor.open(preset, overrides, ::persist, onPresetChange) }
+    val open: () -> Unit = { ShaderParamsEditor.open(preset, overrides, ::persist, onPresetSaved) }
 
     // PS2 Mode: an item that opens the parameters as its own list (Ps2ShaderParams).
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->

@@ -891,6 +891,10 @@ private fun GsDumpCaptureRow() {
 }
 
 
+/** These settings with the preset just saved at [path] as the one in use. */
+internal fun Settings.withSavedShaderPreset(path: String): Settings =
+    copy(graphics = graphics.copy(shaderChainPreset = path))
+
 @Composable
 internal fun ShaderTools(s: Settings, apply: (Settings) -> Unit, onPacksChanged: () -> Unit = {}) {
     com.armsx2.ui.common.ShaderChainSection(
@@ -900,6 +904,7 @@ internal fun ShaderTools(s: Settings, apply: (Settings) -> Unit, onPacksChanged:
         params = s.graphics.shaderChainParams,
         onEnabledChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainEnabled = it))) },
         onPresetChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainPreset = it))) },
+        onPresetSaved = { apply(s.withSavedShaderPreset(it)) },
         onParamsChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainParams = it))) },
         scale = s.graphics.shaderChainScale,
         onScaleChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainScale = it))) },
