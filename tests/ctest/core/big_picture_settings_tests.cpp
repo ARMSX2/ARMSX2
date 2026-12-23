@@ -9,6 +9,7 @@
 #include "Achievements.h"
 #include "CDVD/CDVDcommon.h"
 #include "Catalog/CoverAutoDownload.h"
+#include "Catalog/Fetch.h"
 #include "Config.h"
 #include "GS/GS.h"
 #include "GS/Renderers/Common/GSDevice.h"
@@ -34,8 +35,11 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -44,6 +48,10 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 using namespace std::chrono_literals;
 using namespace FullscreenUI;
@@ -902,3 +910,140 @@ TEST_F(BigPictureSettings, CoversWaitForBigPictureWhenItClosedMeanwhile)
 	PollAutoCovers();
 	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 1u);
 }
+
+namespace
+{
+	// Says that it has no cover, but not before it is told to answer.
+	class WaitingServer final : public Catalog::Fetcher
+	{
+	public:
+		Catalog::FetchResponse Get(const std::string& url, size_t max_body_bytes, const Catalog::FetchOptions& options) override
+		{
+			while (!answer && !options.cancel.IsCancelled())
+				std::this_thread::sleep_for(1ms);
+			Catalog::FetchResponse response;
+			response.result = options.cancel.IsCancelled() ? Catalog::FetchResult::Cancelled : Catalog::FetchResult::Ok;
+			response.status = 404;
+			return response;
+		}
+		Catalog::FetchResponse GetToFile(const std::string& url, const std::string& path, const Catalog::FetchOptions& options) override { return {}; }
+		Catalog::FetchResponse Post(const std::string& url, std::string_view body, std::string_view content_type, const Catalog::FetchOptions& options) override { return {}; }
+
+		std::atomic_bool answer{false};
+	};
+} // namespace
+
+// Covers for one game. Qt and Big Picture share the one cover download, and each stops only its own when it closes.
+class BigPictureCoverRun : public BigPictureSettings
+{
+protected:
+	void SetUp() override
+	{
+		BigPictureSettings::SetUp();
+		m_game = Path::Combine(m_dir, "Tekken 4.acgame");
+		ASSERT_TRUE(FileSystem::WriteStringToFile(m_game.c_str(), "[game]\nname=Tekken 4\ngameid=NM00004\n"));
+		for (std::string* folder : {&EmuFolders::Cache, &EmuFolders::Settings, &EmuFolders::Covers})
+			m_old_folders.push_back(std::exchange(*folder, m_dir));
+		m_misses = Path::Combine(m_dir, "covers/misses.json");
+		ASSERT_TRUE(FileSystem::CreateDirectoryPath(Path::Combine(m_dir, "covers").c_str(), true));
+
+		Base().SetStringList("GameList", "Paths", {m_dir});
+		GameList::Refresh(true);
+		ASSERT_EQ(GameList::GetEntryCount(), 1u);
+		s_initialized = true;
+		VMManager::Internal::SetCPUThreadForTests(true); // so that what the run has for the thread that draws is posted
+	}
+
+	void TearDown() override
+	{
+		ShutdownAutoCovers();
+		Catalog::AutoCovers::Shutdown();
+		VMManager::Internal::SetCPUThreadForTests(false);
+		s_initialized = false;
+		Base().SetStringList("GameList", "Paths", {});
+		GameList::Refresh(true);
+		for (std::string* folder : {&EmuFolders::Covers, &EmuFolders::Settings, &EmuFolders::Cache})
+		{
+			*folder = m_old_folders.back();
+			m_old_folders.pop_back();
+		}
+		BigPictureSettings::TearDown();
+	}
+
+	// What Big Picture does after a scan of the game list.
+	static void StartFromBigPicture()
+	{
+		OnGameListRefreshed();
+		PollAutoCovers();
+		std::vector<StubHost::CpuThreadTask> tasks = StubHost::TakeCpuThreadTasks();
+		ASSERT_EQ(tasks.size(), 1u);
+		tasks[0].function();
+	}
+
+	void ExpectThatClosingBigPictureLeavesARunOfQts()
+	{
+		WaitingServer server;
+		std::promise<Catalog::CoverJobSummary> finished;
+		Catalog::AutoCovers::Callbacks qt;
+		qt.on_finished = [&finished](const Catalog::CoverJobSummary& summary) { finished.set_value(summary); };
+		ASSERT_TRUE(Catalog::AutoCovers::StartRedownload({m_game}, std::move(qt), &server));
+
+		ShutdownAutoCovers();
+		server.answer = true;
+		const Catalog::CoverJobSummary summary = finished.get_future().get();
+		EXPECT_EQ(summary.end, Catalog::CoverJobEnd::Completed);
+		EXPECT_EQ(summary.missed, 1u);
+	}
+
+	std::string m_game, m_misses;
+
+private:
+	std::vector<std::string> m_old_folders;
+};
+
+TEST_F(BigPictureCoverRun, ClosingBigPictureLeavesARunThatQtStartedAfterItsOwn)
+{
+	// The server asked for a pause a moment ago, so a run ends at once and asks for nothing.
+	ASSERT_TRUE(FileSystem::WriteStringToFile(m_misses.c_str(), fmt::format("{{\"backoffUntil\": {}}}", std::time(nullptr) + 600)));
+	StartFromBigPicture();
+	while (Catalog::AutoCovers::IsRunning())
+		std::this_thread::sleep_for(1ms);
+	ASSERT_EQ(StubHost::TakeCpuThreadTasks().size(), 1u) << "the run ended, and the thread that draws has yet to hear of it";
+	ASSERT_TRUE(FileSystem::DeleteFilePath(m_misses.c_str()));
+
+	ExpectThatClosingBigPictureLeavesARunOfQts();
+}
+
+TEST_F(BigPictureCoverRun, ClosingBigPictureLeavesARunThatQtStartedWhenItsOwnHadNothingToDo)
+{
+	const std::string cover = Path::Combine(m_dir, "Tekken 4.jpg");
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(cover.c_str(), "x", 1));
+	StartFromBigPicture();
+	ASSERT_FALSE(Catalog::AutoCovers::IsRunning());
+	ASSERT_TRUE(FileSystem::DeleteFilePath(cover.c_str()));
+
+	ExpectThatClosingBigPictureLeavesARunOfQts();
+}
+
+#ifndef _WIN32
+TEST_F(BigPictureCoverRun, ClosingBigPictureStopsItsOwnRunAndWaitsForIt)
+{
+	// The run waits as it reads this file, until somebody opens it for writing.
+	ASSERT_EQ(mkfifo(m_misses.c_str(), 0600), 0);
+	StartFromBigPicture();
+	ASSERT_TRUE(Catalog::AutoCovers::IsRunning());
+
+	std::future<void> closed = std::async(std::launch::async, [] { ShutdownAutoCovers(); });
+	EXPECT_EQ(closed.wait_for(100ms), std::future_status::timeout);
+
+	Catalog::AutoCovers::Cancel(); // whatever closing did, the network is not asked
+	std::fclose(std::fopen(m_misses.c_str(), "wb"));
+	closed.get();
+	EXPECT_FALSE(Catalog::AutoCovers::IsRunning());
+
+	// The rest is looked for when Big Picture is back.
+	StubHost::TakeCpuThreadTasks();
+	PollAutoCovers();
+	EXPECT_EQ(StubHost::TakeCpuThreadTasks().size(), 1u);
+}
+#endif
