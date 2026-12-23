@@ -1592,8 +1592,7 @@ void InputManager::SetPadVibrationIntensity(u32 pad_index, float large_or_single
 #ifdef ENABLE_LIBRETRO
 	// Pads only. The USB entry point above maps its ports past NUM_CONTROLLER_PORTS,
 	// and a libretro port number means a controller - there is nothing for a trance
-	// vibrator to be. (Its intensities are also raw 0..255, not the 0..1 everything
-	// else passes, which would come out of the scale below as a solid 65535.)
+	// vibrator to be.
 	if (pad_index < Pad::NUM_CONTROLLER_PORTS)
 		Host::SetPadVibration(pad_index, large_or_single_motor_intensity, small_motor_intensity);
 #endif
