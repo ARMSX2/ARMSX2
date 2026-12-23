@@ -292,3 +292,29 @@ TEST_F(BigPictureSettings, AnAddressIsSavedUnderTheNameTheRowHadWhenItWasPressed
 	EXPECT_EQ(Base().GetStringValue("DEV9/Eth", "PS2IP"), "192.168.1.7");
 	EXPECT_TRUE(SettingsWereChanged());
 }
+
+// ------------------------------------------------------------------ names in the settings file are not translated
+
+TEST_F(BigPictureSettings, TheTextureFolderIsSavedWhereItIsReadInEveryLanguage)
+{
+	StubHost::SetTranslation("FullscreenUI", "Folders", "Ordner");
+	// A hardware renderer without a list of adapters to ask for on this system.
+	Base().SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(GSRendererType::DX12));
+
+	Press([] { DrawGraphicsSettingsPage(&Base(), false); }, ICON_FA_FOLDER_OPEN " Search Directory");
+	Pick(ICON_FA_FOLDER_PLUS " <Use This Directory>");
+
+	EXPECT_TRUE(Base().ContainsValue("Folders", "Textures"));
+	EXPECT_FALSE(Base().ContainsValue("Ordner", "Textures"));
+}
+
+TEST_F(BigPictureSettings, APadSettingIsSavedWhereItIsReadInEveryLanguage)
+{
+	StubHost::SetTranslation("Pad", "InvertL", "Links umkehren");
+
+	Press(&DrawControllerSettingsPage, 0, ICON_FA_GEAR " Invert Left Stick");
+	Pick("Invert Left/Right");
+
+	EXPECT_EQ(Base().GetStringValue("Pad1", "InvertL"), "1");
+	EXPECT_FALSE(Base().ContainsValue("Pad1", "Links umkehren"));
+}
