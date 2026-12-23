@@ -17,7 +17,6 @@
 #include "GS/Renderers/HW/GSTextureCache.h"
 
 #include <optional>
-#include <set>
 
 using namespace GSHWDrawHarness;
 
@@ -163,64 +162,6 @@ namespace
 		EXPECT_EQ(scratch->m_texture->GetWidth(), width_before);
 	}
 
-	/// A texture that takes itself off the device's list of live ones when it is deleted.
-	class LiveTexture final : public GSTexture
-	{
-	public:
-		LiveTexture(Usage usage, int width, int height, int levels, Format format, std::set<const GSTexture*>& live)
-			: m_live(live)
-		{
-			m_usage = usage;
-			m_size = GSVector2i(width, height);
-			m_mipmap_levels = levels;
-			m_format = format;
-			m_live.insert(this);
-		}
-		~LiveTexture() override { m_live.erase(this); }
-
-		void* GetNativeHandle() const override { return nullptr; }
-		void Unmap() override {}
-		void GenerateMipmap() override {}
-#ifdef PCSX2_DEVBUILD
-		void SetDebugName(std::string_view) override {}
-#endif
-
-	protected:
-		bool DoUpdate(const GSVector4i&, const void*, int, int) override { return true; }
-		bool DoMap(GSMap&, const GSVector4i*, int) override { return false; }
-
-	private:
-		std::set<const GSTexture*>& m_live;
-	};
-
-	class LiveTextureDevice final : public CaptureDevice
-	{
-	public:
-		struct Drawn
-		{
-			const GSTexture* tex;
-			bool alive;
-		};
-		std::vector<Drawn> drawn;
-
-		void DoRenderHW(GSHWDrawConfig& config) override
-		{
-			drawn.push_back({config.tex, m_live.contains(config.tex)});
-			CaptureDevice::DoRenderHW(config);
-		}
-
-		bool IsLive(const GSTexture* tex) const { return m_live.contains(tex); }
-
-	protected:
-		GSTexture* CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format) override
-		{
-			return new LiveTexture(usage, width, height, levels, format, m_live);
-		}
-
-	private:
-		std::set<const GSTexture*> m_live;
-	};
-
 	class GSTextureCacheMoveHeldDraws : public GSTextureCacheMove
 	{
 	protected:
@@ -261,7 +202,7 @@ namespace
 		g_gs_device->FlushDeferredDraws();
 		ASSERT_EQ(Device().drawn.size(), 1u);
 		EXPECT_EQ(Device().drawn[0].tex, old_texture);
-		EXPECT_TRUE(Device().drawn[0].alive) << "the held draw sampled a deleted texture";
+		EXPECT_TRUE(Device().drawn[0].tex_alive) << "the held draw sampled a deleted texture";
 	}
 
 	// Draws that do not use the texture stay together in the queue.

@@ -21,6 +21,7 @@
 
 #include <cstring>
 #include <memory>
+#include <set>
 #include <vector>
 
 namespace GSHWDrawHarness
@@ -195,6 +196,68 @@ namespace GSHWDrawHarness
 		GSHWDrawConfig::AlphaTestMode m_alpha_test = GSHWDrawConfig::AlphaTestMode::NONE;
 		u32 m_logic_op_split = 0;
 		u8 m_date_copy = 0;
+	};
+
+	/// A texture that takes itself off the device's list of live ones when it is deleted.
+	class LiveTexture final : public GSTexture
+	{
+	public:
+		LiveTexture(Usage usage, int width, int height, int levels, Format format, std::set<const GSTexture*>& live)
+			: m_live(live)
+		{
+			m_usage = usage;
+			m_size = GSVector2i(width, height);
+			m_mipmap_levels = levels;
+			m_format = format;
+			m_live.insert(this);
+		}
+		~LiveTexture() override { m_live.erase(this); }
+
+		void* GetNativeHandle() const override { return nullptr; }
+		void Unmap() override {}
+		void GenerateMipmap() override {}
+#ifdef PCSX2_DEVBUILD
+		void SetDebugName(std::string_view) override {}
+#endif
+
+	protected:
+		bool DoUpdate(const GSVector4i&, const void*, int, int) override { return true; }
+		bool DoMap(GSMap&, const GSVector4i*, int) override { return false; }
+
+	private:
+		std::set<const GSTexture*>& m_live;
+	};
+
+	/// Keeps, for every draw it is handed, its textures and whether they were still alive then. For a draw that was
+	/// held back (GSConfig.CoalesceRenderPasses) that is when it is let go.
+	class LiveTextureDevice final : public CaptureDevice
+	{
+	public:
+		struct Drawn
+		{
+			const GSTexture* tex;
+			const GSTexture* pal;
+			bool tex_alive;
+			bool pal_alive;
+		};
+		std::vector<Drawn> drawn;
+
+		void DoRenderHW(GSHWDrawConfig& config) override
+		{
+			drawn.push_back({config.tex, config.pal, m_live.contains(config.tex), m_live.contains(config.pal)});
+			CaptureDevice::DoRenderHW(config);
+		}
+
+		bool IsLive(const GSTexture* tex) const { return m_live.contains(tex); }
+
+	protected:
+		GSTexture* CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format) override
+		{
+			return new LiveTexture(usage, width, height, levels, format, m_live);
+		}
+
+	private:
+		std::set<const GSTexture*> m_live;
 	};
 
 	class Renderer final : public GSRendererHW
