@@ -336,7 +336,7 @@ static void GSResolveBackThreadMode(Pcsx2Config::GSOptions& config, GSRendererTy
 		Console.WriteLn("GS: back thread %s (%s).", decision.on ? "pipelined" : "off", GSBackThreadReasonText(decision.reason));
 }
 
-// GV7-1d-ii: the front parser object of the two-object split (GSState.h).
+// The front parser object of the two-object split (GSState.h).
 // Non-null only when GS multi-threading engaged; all GIF-parse entry
 // points below route to it, while draw/present/TC stay on g_gs_renderer.
 std::unique_ptr<GSFrontState> g_gs_front;
@@ -400,10 +400,9 @@ static bool OpenGSRenderer(GSRendererType renderer, u8* basemem)
 			g_gs_device->SetGameIdentity(std::string(), 0);
 	}
 
-	// GV7-1d-ii: instantiate the front parser only when the back thread really
-	// engaged. GSResolveBackThreadMode has already turned a pipelined request into
-	// Off where it cannot pipeline (an OpenGL HW device, Unsynchronized
-	// downloads); the check below is what remains of the original refusal.
+	// Instantiate the front parser only when the back thread really engaged.
+	// GSResolveBackThreadMode has already turned the split off where it cannot
+	// run (an OpenGL HW device, Unsynchronized downloads).
 	if (GSConfig.BackThreadResolved && g_gs_renderer->IsBackThreadRunning())
 	{
 		// Which thread performs the readback is the wrong question here; what it reads is the
@@ -463,7 +462,7 @@ static void CloseGSRenderer()
 	}
 }
 
-// GV7-2, same hazard GSUpdateConfig documents: the back thread executes draws
+// Same hazard GSUpdateConfig documents: the back thread executes draws
 // against g_gs_device, so mutating that device from the MTGS thread — swapchain
 // resize, window recreate, vsync change — races it. Drain first. The front only
 // parses on this thread, so one drain up front quiesces the back thread for the
@@ -1686,7 +1685,7 @@ void* GSAllocateWrappedMemory(size_t size, size_t repeat)
 {
 	// No static handle: the mapped views keep the section alive, so the handle
 	// closes before returning and multiple wrapped allocations can coexist
-	// (the GV7 two-object split runs two GSStates, each with a wrapped vm).
+	// (the two-object split runs two GSStates, each with a wrapped vm).
 	const HANDLE fh = CreateFileMapping(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size, nullptr);
 	if (fh == NULL)
 	{
@@ -1754,7 +1753,7 @@ void* GSAllocateWrappedMemory(size_t size, size_t repeat)
 {
 	// No static fd: the mappings keep the shm object alive, so the descriptor
 	// closes before returning and multiple wrapped allocations can coexist
-	// (the GV7 two-object split runs two GSStates, each with a wrapped vm).
+	// (the two-object split runs two GSStates, each with a wrapped vm).
 	// Creation routes through HostSys::CreateSharedMemory so iOS gets the
 	// file-backed fallback (the bare shm_open the prior implementation used
 	// is rejected by the iOS sandbox); the helper unlinks the name (or uses

@@ -35,15 +35,15 @@ class GSState : public GSAlignedClass<32>
 	// GSVertexTrace::Update consumes the per-buffer fused FindMinMax accumulator
 	// (m_vertex->fmm_*) directly.
 	friend class GSVertexTrace;
-	// GV7-1d-ii: the front parser object delegates protected queries/seams to
+	// The front parser object delegates protected queries/seams to
 	// the back renderer through a GSState*.
 	friend class GSFrontState;
 
 public:
-	// GV7-1d-ii: shared_chan aims this object at another GSState's channel — the
-	// front parser object of the two-object split passes the back object's
-	// channel so its records land in the consumed ring. Default (nullptr) uses
-	// this object's own channel storage, exactly as before.
+	/// shared_chan aims this object at another GSState's channel — the front
+	/// parser object of the two-object split passes the back object's channel so
+	/// its records land in the consumed ring. Default (nullptr) uses this
+	/// object's own channel storage.
 	/// `is_front_parser` suppresses the asynchronous-readback shadow allocation: the front
 	/// object of the pipelined split reaches the back's shadow through m_mem_target, so its
 	/// own copy would be written once and never read. It cannot be inferred here — the
@@ -51,12 +51,12 @@ public:
 	GSState(GSBackQueue::Channel* shared_chan = nullptr, bool is_front_parser = false);
 	virtual ~GSState();
 
-	// GV7-1d-ii: channel/back-thread visibility for the front-object lifecycle
+	// Channel/back-thread visibility for the front-object lifecycle
 	// in GS.cpp (create the front only when the back thread actually engaged).
 	GSBackQueue::Channel* GetBackChannel() { return m_chan; }
 	bool IsBackThreadRunning() const { return m_chan->consumer_running; }
 
-	// GV7-2: external sync points (settings apply, screenshot-to-memory) that
+	// External sync points (settings apply, screenshot-to-memory) that
 	// touch renderer/device state from the MTGS thread must drain queued records
 	// first — the back thread may otherwise be mid-draw on the same GSDevice.
 	void DrainBackQueue();
@@ -204,12 +204,12 @@ protected:
 		(this->*m_fpGIFPackedRegHandlers[reg & 0xF])(r);
 	}
 
-	// Unpublishes the stage-3c fused handlers, so Transfer replays their tags a
-	// qword at a time -- which is what the binary before the stage does. The
-	// differential suite drives one GIF packet through Transfer twice, once with
-	// them and once without, and that is the only way to compare SetTag, the
-	// dispatch and the handler as one thing. Nothing in the emulator calls this
-	// either; UpdateVertexKick publishes them again on the next prim change.
+	// Unpublishes the fused handlers of the layouts beyond the two contiguous
+	// triples, so Transfer replays their tags a qword at a time. The differential
+	// suite drives one GIF packet through Transfer twice, once with them and once
+	// without, and that is the only way to compare SetTag, the dispatch and the
+	// handler as one thing. Nothing in the emulator calls this either;
+	// UpdateVertexKick publishes them again on the next prim change.
 	void UnpublishLayoutHandlers()
 	{
 		for (GIFPackedRegHandlerC& e : m_fpGIFPackedRegHandlersLayoutC)
@@ -455,9 +455,9 @@ protected:
 	// batch shapes through a GSState-derived probe and compares the results.
 	template<u32 prim, bool auto_flush> void GIFPackedRegHandlerSTQRGBAXYZF2(const GIFPackedReg* RESTRICT r, u32 size);
 	template<u32 prim, bool auto_flush> void GIFPackedRegHandlerSTQRGBAXYZ2(const GIFPackedReg* RESTRICT r, u32 size);
-	// The layouts stage 3c added, all through one handler: they differ only in
-	// where the record's descriptors sit and which of them it omits, and that is
-	// a template parameter of the parse.
+	// Every fused layout but the two contiguous triples above goes through one
+	// handler: they differ only in where the record's descriptors sit and which of
+	// them it omits, and that is a template parameter of the parse.
 	template<u32 prim, GSVertexKernels::PackedLayout layout, bool auto_flush>
 	void GIFPackedRegHandlerLayout(const GIFPackedReg* RESTRICT r, u32 size);
 	template<u32 prim, GSVertexKernels::PackedLayout layout> void KickPackedBatchLegacy(const GIFPackedReg* RESTRICT r, u32 count);
@@ -468,7 +468,7 @@ protected:
 	void SnapshotDrawEnvironmentForChunk();
 	template<u32 prim, GSVertexKernels::PackedLayout layout> void KickPackedOneLegacy(const GIFPackedReg* RESTRICT rv, u64 uvfog, GSLimit24BitDepth depth_clamp);
 	template<u32 prim> bool KickKernelApplies();
-	// Which (prim, layout) pairs stage 3c instantiates a fused handler for.
+	// Which (prim, layout) pairs have a fused handler.
 	//
 	// NOT every pair that could exist. A pair costs its handler, its staged loop,
 	// its per-vertex batch and -- if it takes the kernel -- RunChunk, the driver and
@@ -604,7 +604,7 @@ protected:
 	// ResetHandlers runs from the GSState constructor, where this is the base's answer, so a class that overrides
 	// it calls ResetHandlers() again in its own constructor.
 	virtual GSHWAutoFlushLevel GetAutoFlushLevel() const;
-	// GV7-1d-ii: back-half of the split front's kick-time coverage-alpha query
+	// Back half of the split front's kick-time coverage-alpha query
 	// (HW only): cached-ctx/alpha-minmax from this object's last executed draw,
 	// the caller's live ALPHA passed in.
 	virtual bool IsRTWrittenLive(const GIFRegALPHA& ALPHA);
@@ -745,10 +745,10 @@ public:
 	GSVector4i m_r = {};
 	GSVector4i m_r_no_scissor = {};
 
-	// GV7-1d-ii-c: per-object serial counters (were process statics). The
-	// front assigns draw/transfer order and carries serials in records; the
-	// back installs them at execution, so its TC/heuristic reads see the
-	// executing draw's serial, not the front's runahead position.
+	// Per-object serial counters. With the split on, the front assigns
+	// draw/transfer order and carries serials in records; the back installs them
+	// at execution, so its TC/heuristic reads see the executing draw's serial, not
+	// the front's runahead position.
 	u64 s_n = 0;
 	u64 s_last_transfer_draw_n = 0;
 	u64 s_transfer_n = 0;
@@ -912,9 +912,9 @@ public:
 	virtual void Move();
 
 	// The front/back seam: the front builds a self-contained
-	// record, the Exec*Record executor consumes it — inline today, on the back
-	// thread once GV7-1 lands. The executor owns the HOST->LOCAL write cursor
-	// across transfer slices.
+	// record, the Exec*Record executor consumes it — inline, or on the back
+	// thread when the split is on. The executor owns the HOST->LOCAL write
+	// cursor across transfer slices.
 	void ExecTransferRecord(const GSBackQueue::TransferRecord& rec);
 	void SubmitMove();
 	void ExecMoveRecord(const GSBackQueue::MoveRecord& rec);
@@ -934,7 +934,7 @@ public:
 	// True until the first flush, so nothing is assumed about draws the back ran before the front existed.
 	bool m_last_flush_line = true;
 
-	// GV7-1d-ii: the front<->back channel (record ring + wake semaphore + pool
+	// The front<->back channel (record ring + wake semaphore + pool
 	// arenas/free rings, GSBackQueue.h). The back renderer object owns it; the
 	// front parser object's m_chan points at the back object's channel. The destructor frees
 	// m_chan_storage's pooled arrays — only ever this object's own storage, so
@@ -942,14 +942,14 @@ public:
 	GSBackQueue::Channel m_chan_storage;
 	GSBackQueue::Channel* m_chan = &m_chan_storage;
 
-	// GV7-1d-ii: the object owning local memory, the CLUT palette, and the
-	// texture cache for this session. Single-object modes: this. On the front
+	// The object owning local memory, the CLUT palette, and the
+	// texture cache for this session. Without the split: this. On the front
 	// parser object it points at the back renderer, so the drained seams
 	// (readbacks, savestates) reach the authoritative m_mem/TC while every
 	// register decision stays front-side. Only ever dereferenced after a drain.
 	GSState* m_mem_target = this;
 
-	// GV7-1d-ii: set on the back renderer when a front parser object exists.
+	// Set on the back renderer when a front parser object exists.
 	// The draw executor then aims m_draw_env/PRIM/m_context around the tail
 	// itself (on a single object FlushDraw owns that aiming, and the front's
 	// carry-over rebuild depends on FlushDraw's restore happening after).
@@ -961,15 +961,14 @@ public:
 	// needs the state a savestate would record — the GS dump's initial freeze.
 	GSState* m_parse_target = this;
 
-	// GV7-1c: draw-node pool. Acquire is front-side (free ring first, then arena
-	// growth up to the ring capacity, then backpressure); Release is the consume
-	// site (inline modes: FlushPrim right after the executor returns; pipelined:
-	// the back thread after DrawRecordTail).
+	// Draw-node pool. Acquire is front-side (free ring first, then arena growth
+	// up to the ring capacity, then backpressure); Release runs on the back
+	// thread after DrawRecordTail.
 	GSBackQueue::DrawNode* AcquireDrawNode();
 	void ReleaseDrawNode(GSBackQueue::DrawNode* node);
 
-	// GV7-1c: transfer payload pool (record modes only; mode 0 keeps
-	// GSTransferBuffer's own allocation untouched). m_tr.buff aliases the
+	// Transfer payload pool (split only; otherwise GSTransferBuffer keeps its
+	// own allocation). m_tr.buff aliases the
 	// current node's 4MB buffer; RotateTransferPayload runs at transfer Init and
 	// swaps to a fresh node once records reference the current one.
 	// AdoptTransferBuffer (run by the staging object at construction) hands
@@ -1094,7 +1093,7 @@ public:
 	// one's stores and pass two's loads reach them off a register base instead of
 	// the frame.
 	//
-	// The stage-3c layouts' fused handlers, indexed by
+	// The fused handlers of the layouts beyond the two contiguous triples, indexed by
 	// (GIFPath::type - GIFPath::TYPE_NOPSTQRGBAXYZF2). A null entry means the
 	// layout is recognised but nothing fuses it for the live prim, and Transfer
 	// replays its descriptors one qword at a time -- which is exact, and is what

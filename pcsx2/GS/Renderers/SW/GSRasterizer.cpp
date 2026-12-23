@@ -832,7 +832,7 @@ void GSRasterizer::DrawTriangle(const GSVertexSW* vertex, const u16* index)
 		dedge.tc = dedge.tc.blend32<0xf8>(trunc_e);
 	}
 
-	// Stage 3, as in the scalar path: the gradient pushed down onto a grid a
+	// As in the scalar path: the gradient pushed down onto a grid a
 	// thousandth of the grain. Only the low half of tc (s, t, q, fog) is touched.
 	if (takes_grain)
 	{
@@ -1121,7 +1121,7 @@ __noinline static bool SetupTriangle(const GSVertexSW* vertex, const u16* index,
 		dedge.t = dedge.t.blend32<8>(GSColourWalkTruncUnit(dedge.t));
 	}
 
-	// Stage 3: the gradient pushed down onto a grid a thousandth of the grain --
+	// The s and t gradient pushed down onto a grid a thousandth of the grain --
 	// strictly below where twice the area is not a power of two, plain floor where
 	// it is. Done here so the scanline seed and both SetupPrim backends read one value.
 	if (grain)

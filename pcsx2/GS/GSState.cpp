@@ -238,8 +238,6 @@ GSVertexKernels::CullGrid GSState::ConfigCullGrid()
 GSState::GSState(GSBackQueue::Channel* shared_chan, bool is_front_parser)
 	: m_vt(this)
 {
-	// m_nativeres seems to be a hack. Unfortunately it impacts draw call number which make debug painful in the replayer.
-	// Let's keep it disabled to ease debug.
 	m_nativeres = GSConfig.UpscaleMultiplier == 1.0f;
 	SetCullGrid(ConfigCullGrid());
 	m_mipmap = GSConfig.Mipmap;
@@ -308,7 +306,7 @@ GSState::~GSState()
 	if (m_draw_index.buff)
 		_aligned_free(m_draw_index.buff);
 
-	// GV7-1c: every mode drains before teardown, so all pool nodes hold their
+	// The back thread is drained and stopped before teardown, so all pool nodes hold their
 	// own arrays here (records in flight would alias them otherwise). Only this
 	// object's own channel storage is freed — a front object pointing at the
 	// back's channel has empty arenas of its own.
@@ -548,8 +546,8 @@ void GSState::SetPrimHandlers()
 	m_fpGIFPackedRegHandlerSTQRGBAXYZF2[P] = &GSState::GIFPackedRegHandlerSTQRGBAXYZF2<P, auto_flush>; \
 	m_fpGIFPackedRegHandlerSTQRGBAXYZ2[P] = &GSState::GIFPackedRegHandlerSTQRGBAXYZ2<P, auto_flush>;
 
-// The stage-3c layouts, for the three prims the kernel carries. Everything else
-// keeps a null here and goes through Transfer's per-qword replay.
+// The layouts beyond the two contiguous triples, for the three prims the kernel
+// carries. Everything else keeps a null here and goes through Transfer's per-qword replay.
 #define SetHandlerLayout(P, auto_flush) \
 	m_fpGIFPackedRegHandlerLayout[GIF_REG_NOPSTQRGBAXYZF2 - 2][P] = \
 		LayoutHandlerOrNull<P, GSVertexKernels::PackedLayout::NopTripleXYZF2, auto_flush>(); \
@@ -2283,8 +2281,8 @@ constexpr GSState::GIFPackedRegHandlerC GSState::LayoutHandlerOrNull()
 }
 
 // Whether the auto_flush instantiation of this prim's fused handler routes its
-// chunks between the kernel and the staged loop (stage 3b), or stays on the
-// staged loop outright. Every prim the kernel carries routes. For the triangle
+// chunks between the kernel and the staged loop, or stays on the staged loop
+// outright. Every prim the kernel carries routes. For the triangle
 // classes EarlyDetectShuffle is a constant false and the predicate is invariant
 // across a chunk. For sprites EarlyDetectShuffle reads the incoming vertex out
 // of m_v, so the routing asks the predicate without it (IsAutoFlushDrawImpl).
@@ -2348,8 +2346,7 @@ __noinline void GSState::KickPackedOneLegacy(const GIFPackedReg* RESTRICT rv, u6
 // The staged single kick, and a run of them. HandleAutoFlush reads the incoming
 // vertex out of m_v, so the auto_flush instantiations cannot use the direct kick:
 // they write m_v first and go through VertexKick. This is the arm the routing
-// falls back to -- the code that ran before stage 3b, in the order it ran -- and
-// it is what a chunk whose IsAutoFlushDraw is true runs, unchanged.
+// falls back to: it is what a chunk whose IsAutoFlushDraw is true runs.
 template <u32 prim, GSVertexKernels::PackedLayout layout>
 __fi void GSState::KickPackedOneStaged(const GIFPackedReg* RESTRICT rv)
 {
@@ -2599,7 +2596,7 @@ void GSState::KickPackedBatchKernel(const GIFPackedReg* RESTRICT r, u32 count)
 			snapshot_done = true;
 		}
 
-		// The routing decision, once per chunk (stage 3b).
+		// The routing decision, once per chunk.
 		//
 		// HandleAutoFlush performs no store and no flush when IsAutoFlushDraw is
 		// false: every Flush(AUTOFLUSH) it can reach is inside that predicate's
@@ -2707,9 +2704,8 @@ void GSState::GIFPackedRegHandlerSTQRGBAXYZF2(const GIFPackedReg* RESTRICT r, u3
 	if constexpr (auto_flush && !KickRoutesAutoFlush<prim>())
 	{
 		// HandleAutoFlush reads the incoming vertex out of m_v, so the autoflush
-		// instantiations keep the staged-m_v path. Sprites and the prim types the
-		// kernel does not carry keep this loop verbatim: stage 3b routes only the
-		// triangle classes, and this arm must cost exactly what it cost before.
+		// instantiations keep the staged-m_v path for the prim types the kernel does
+		// not carry (KickRoutesAutoFlush).
 		const GIFPackedReg* RESTRICT r_end = r + size;
 		while (r < r_end)
 		{
@@ -3015,19 +3011,16 @@ void GSState::GIFPackedRegHandlerLayout(const GIFPackedReg* RESTRICT r, u32 size
 
 		if constexpr (auto_flush && !KickRoutesAutoFlush<prim>())
 		{
-			// Sprites, at either autoflush level: HandleAutoFlush reads the
-			// incoming vertex out of m_v and its EarlyDetectShuffle is per-prim
-			// state, so the run stays on the staged loop. It still loses the
-			// per-qword dispatch and the two indirect handler calls a vertex,
-			// which is what stage 3c option (a) is.
+			// HandleAutoFlush reads the incoming vertex out of m_v, so a prim the
+			// kernel does not carry stays on the staged loop. It still loses the
+			// per-qword dispatch and the two indirect handler calls a vertex.
 			KickPackedStagedRun<prim, layout>(rest, n);
 		}
 		else
 		{
 			// The kernel only for the pairs the corpus enters it on. For the
 			// rest `kicked` is a compile-time false and this folds away to the
-			// per-vertex loop stage 3c found them on, which is what they run
-			// today anyway -- sprites never reach the kernel at all.
+			// per-vertex loop.
 			bool kicked = false;
 			if constexpr (LayoutUsesKernel<prim, layout>())
 			{
@@ -4246,8 +4239,8 @@ void GSState::FlushPrim()
 		PineDraw::FinishDraw();
 
 	// Front side: reset the buffer and rebuild the carry-over window. Inline this
-	// must run after the executor (Draw reads the buffer); with the pool handoff
-	// (GV7-1) it targets the fresh front buffer instead.
+	// must run after the executor (Draw reads the buffer); with the split on it
+	// targets the fresh front buffer the draw node was exchanged for.
 	m_index->tail = 0;
 	m_vertex->head = 0;
 
@@ -4293,8 +4286,8 @@ void GSState::ExecDrawRecord(const GSBackQueue::DrawRecord& rec)
 	// Install the record's state. Inline this re-writes exactly what FlushPrim
 	// captured moments ago (and FlushDraw keeps PRIM/m_draw_env/m_context aimed
 	// at m_prev_env around this call, so no re-aim is needed); on the back
-	// object (GV7-1) this becomes the real staging install, which also aims the
-	// draw pointers the way FlushDraw does today.
+	// object this is the real install, which also aims the draw pointers the way
+	// FlushDraw does.
 	//
 	// What the back thread reads from a draw record, and when: everything, here, before DrawRecordTail runs; nothing
 	// after (the slot is retired when this returns, and only rec.node outlives it, released after the tail). The two
@@ -4901,7 +4894,7 @@ void GSState::ExecMoveRecord(const GSBackQueue::MoveRecord& rec)
 {
 	// Install the record's registers and run the virtual Move chain (HW hack ->
 	// TC move -> software blit) unchanged. Inline this is a self-assignment; on
-	// the back object (GV7-1) it is the real record install.
+	// the back object it is the real record install.
 	m_env.BITBLTBUF = rec.blit;
 	m_env.TRXPOS = rec.pos;
 	m_env.TRXREG = rec.reg;
@@ -5000,7 +4993,7 @@ void GSState::SubmitPcrtcSync()
 void GSState::ExecPcrtcSyncRecord(const GSBackQueue::PcrtcSyncRecord& rec)
 {
 	// Inline this re-writes the digest it was captured from; on the back object
-	// (GV7-1) it refreshes the copy read by the Draw() heuristics and the Merge
+	// it refreshes the copy read by the Draw() heuristics and the Merge
 	// circuit. Merge's scanmask decrement stays back-side; the front mirrors it
 	// at enqueue once the copies are distinct.
 	std::memcpy(&PCRTCDisplays, &rec.displays, sizeof(PCRTCDisplays));
@@ -5087,7 +5080,7 @@ void GSState::ReadLocalMemoryUnsync(u8* mem, int qwc, GIFRegBITBLTBUF BITBLTBUF,
 {
 	// Deliberately does NOT drain the back queue. This runs on the EE thread, and
 	// the queue's empty-wait admits exactly one waiter — the MTGS thread, which is
-	// already using it (the lockstep tail of PushRecord, and InitReadFIFO servicing
+	// already using it (DrainBackQueue, for one in the InitReadFIFO that services
 	// the very AsyncReadFIFO packet this function queues). Two waiters and one of
 	// them never wakes: a hard hang in Release, where the assert inside
 	// WaitForEmpty is compiled out.
@@ -5314,14 +5307,14 @@ void GSState::Transfer(const u8* mem, u32 size)
 						// EVERY packed tag, which is 16,427 a frame on xenosaga
 						// and 12,205 on rcuya-effects.
 						// Both titles regressed about 3% on the SD865 for it,
-						// and neither runs a single stage-3c layout.
+						// and neither runs a single one of the layouts beyond the first two.
 						//
 						// So the two types that carry essentially all of every
-						// title's traffic keep the shape they had before stage
-						// 3c: one compare, and the handler pointer loaded at an
-						// immediate offset from `this`. The stage-3c layouts sit
-						// behind a `type >= TYPE_NOPSTQRGBAXYZF2` test the
-						// common path never takes.
+						// title's traffic take one compare each, and the handler
+						// pointer is loaded at an immediate offset from `this`.
+						// The other layouts sit behind a
+						// `type >= TYPE_NOPSTQRGBAXYZF2` test the common path
+						// never takes.
 						if (path.type == GIFPath::TYPE_STQRGBAXYZF2) // majority of the vertices are formatted like this
 						{
 							(this->*m_fpGIFPackedRegHandlersC[GIF_REG_STQRGBAXYZF2])((GIFPackedReg*)mem, total);
@@ -5345,7 +5338,7 @@ void GSState::Transfer(const u8* mem, u32 size)
 						}
 						else
 						{
-							// Cold: TYPE_UNKNOWN, and the stage-3c layouts. A
+							// Cold: TYPE_UNKNOWN, and the other fused layouts. A
 							// null entry means SetTag recognised the layout but
 							// nothing fuses it for this prim, and the per-qword
 							// replay below is exact for it -- it is what the tag

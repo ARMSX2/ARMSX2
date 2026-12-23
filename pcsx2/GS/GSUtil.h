@@ -54,8 +54,8 @@ public:
 		std::string_view gl_version, std::string_view platform_hints = std::string_view());
 
 	/// Auto runs Vulkan on Mali Valhall v9 (G57/G68/G77/G78), v10 (G310/G510/G610/G710) and v11
-	/// (G615/G715), on Arm's driver and on ours alike; Bifrost stays on OpenGL. Takes the number
-	/// from GpuProfileDetector::MaliValhallArch.
+	/// (G615/G715), on Arm's driver and on ours alike. Takes the number from
+	/// GpuProfileDetector::MaliValhallArch.
 	static bool MaliValhallArchPrefersVulkan(u32 valhall_arch);
 
 	/// Auto runs Vulkan on the Bifrost parts of arch 7 (G31, G51, G52, G76), the owner's choice of

@@ -6,10 +6,7 @@
 // Each kernel is checked against an independent scalar model of the documented
 // GIF/GS semantics, over directed edge cases plus large randomized sweeps. The
 // scalar models are deliberately written in plain integer C — no GSVector — so
-// the vector kernels and the models can only agree by both being right. (During
-// the GV campaign the optimized kernels were also held to the legacy ones over
-// live replays via GS_VERTEX_CROSSCHECK builds — stripped at GV-CLOSE, recover
-// from git history if needed.)
+// the vector kernels and the models can only agree by both being right.
 
 #include <gtest/gtest.h>
 
@@ -622,8 +619,6 @@ TEST(GsVertexCull, PointSweep)
 // {m0, m1} vector pairs — the property under test is that the fused
 // reformulation reproduces the legacy walk bit-exactly whenever FmmFinish
 // accepts, and that it accepts on the benign (real-game) configurations.
-// (End-to-end integration was additionally verified during the campaign by
-// GS_VERTEX_CROSSCHECK replay over the full dump corpus.)
 // ---------------------------------------------------------------------------
 
 namespace

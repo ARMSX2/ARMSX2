@@ -80,7 +80,7 @@ double VertexGradient(const Arm& a)
 	return (OnGrain(a, a.u1) - OnGrain(a, a.u0)) / a.width;
 }
 
-// That gradient after stage 3.
+// That gradient on the grid of grain/1024 (GSCoordinateGradientOnGrain).
 double Walked(const Arm& a)
 {
 	const GSVector4 d(static_cast<float>(VertexGradient(a)), 0.0f, 0.0f, 0.0f);
@@ -179,7 +179,8 @@ TEST(GsSwCoordinateGrain, AGradientOnAGridPointFallsOneStepOnANonPowerOfTwoArea)
 // area is 2^25. Their quotients are exactly 208, an exact grid multiple on both, and
 // the console keeps them: there the setup's divide is exact and there is no hair to
 // lose. The magnitude term is still fully present on those arms -- 712 and 3,784
-// units of seed residue -- which is what separates stage 2 from stage 3.
+// units of seed residue -- which is what tells the grain of the vertices apart from
+// the grid of the gradient.
 TEST(GsSwCoordinateGrain, AGradientOnAGridPointHoldsOnAPowerOfTwoArea)
 {
 	EXPECT_EQ(VertexGradient(kB15), 208.0);

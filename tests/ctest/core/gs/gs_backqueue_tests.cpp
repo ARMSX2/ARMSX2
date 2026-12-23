@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 yaps2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
-// Unit suite for the GV-7 front->back SPSC ring (GS/GSBackQueue.h): capacity /
+// Unit suite for the front->back SPSC ring (GS/GSBackQueue.h): capacity /
 // FIFO / wraparound behavior single-threaded, tag round-trips through the
 // tagged record slots, a two-thread producer/consumer stress that checks
 // every value crosses in order exactly once, and the same with the producer

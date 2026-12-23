@@ -56,7 +56,7 @@ namespace
 		float s, t, q;
 		u32 fog;
 		bool adc;
-		// Only the stage-3c layouts carry a UV descriptor. Raw, not masked: the
+		// Only some of the fused layouts carry a UV descriptor. Raw, not masked: the
 		// 14-bit mask GIFPackedRegHandlerUV applies is part of what is compared.
 		u32 uv_u = 0, uv_v = 0;
 	};
@@ -118,7 +118,7 @@ namespace
 		// built from; `autoflush_hit` points TEX0 at FRAME's block so
 		// IsAutoFlushDraw can answer true, and clearing it points TEX0 somewhere
 		// else so the predicate runs to the end and answers false -- which is the
-		// case stage 3b routes into the kernel.
+		// case the fused handlers route into the kernel.
 		GSHWAutoFlushLevel autoflush = GSHWAutoFlushLevel::Disabled;
 		bool autoflush_hit = false;
 	};
@@ -313,8 +313,8 @@ namespace
 				GIFPackedRegHandlerSTQRGBAXYZ2<prim, false>(r, size);
 		}
 
-		// The auto_flush = true instantiation of the same handler -- the one stage
-		// 3b routes into the kernel when the predicate is inert.
+		// The auto_flush = true instantiation of the same handler, which routes into
+		// the kernel when the predicate is inert.
 		template <u32 prim>
 		void KickCallAF(const GIFPackedReg* r, u32 size, bool xyzf2)
 		{
@@ -350,8 +350,7 @@ namespace
 			}
 		}
 
-		// ------------------------------------------------------- stage 3c ---
-		// The per-qword replay: the arm every stage-3c layout is compared
+		// The per-qword replay: the arm every fused layout is compared
 		// against. It is what Transfer's TYPE_UNKNOWN path does, driven off the
 		// same descriptor list SetTag classified, through the same prim-specific
 		// handler table the fused arm's kick uses.
@@ -562,8 +561,7 @@ namespace
 			sizeof(GSVertex) * a.m_vertex->tail));
 		// The decode surface is max(tail, next) vertices, which reaches one slot
 		// past tail whenever a flush left a partial prim there. That slot is where
-		// the corpus byte-diff caught stage 3c's flush-point divergence, so it is
-		// compared here too.
+		// a flush at the wrong point shows, so it is compared here too.
 		EXPECT_TRUE(SameBytes("vertex buffer [0, max(tail,next))", a.m_vertex->buff, b.m_vertex->buff,
 			sizeof(GSVertex) * std::max(a.m_vertex->tail, a.m_vertex->next)));
 		EXPECT_TRUE(SameBytes("index buffer [0, itail)", a.m_index->buff, b.m_index->buff,
@@ -1481,7 +1479,7 @@ TEST(GsKickKernel, EnvironmentMovingUnderTheRunIsPickedUp)
 }
 
 // ---------------------------------------------------------------------------
-// Stage 3b: the auto_flush = true instantiations.
+// The auto_flush = true instantiations.
 //
 // The whole autoflush test is a no-op for a run of vertices whenever
 // IsAutoFlushDraw is false -- every store and every flush HandleAutoFlush can
@@ -1499,7 +1497,7 @@ namespace
 {
 	// A setup whose IsAutoFlushDraw answers false with the whole predicate having
 	// run: autoflush enabled, texture mapping on, and TEX0 pointing at a block
-	// that is neither FRAME's nor ZBUF's. This is the case 3b routes.
+	// that is neither FRAME's nor ZBUF's. This is the case the kernel takes.
 	KickSetup AutoFlushInertSetup()
 	{
 		KickSetup s;
@@ -1612,11 +1610,12 @@ TEST(GsKickKernel, AutoFlushLiveStaysStaged)
 	}
 }
 
-// Sprites are not routed at all in 3b: EarlyDetectShuffle reads the incoming
-// vertex out of m_v, so the predicate is per-prim state for the sprite class and
-// not chunk-invariant. Drive the sprite handler in both predicate states with a
-// texture-mapped 16-bit FRAME and TEX0, which is the shape EarlyDetectShuffle
-// actually inspects, so a routing decision that ignored the prim class would show.
+// EarlyDetectShuffle reads the incoming vertex out of m_v, so for the sprite class
+// the predicate is per-prim state and not chunk-invariant, and the routing asks it
+// without that test (IsAutoFlushDrawImpl). Drive the sprite handler in both
+// predicate states with a texture-mapped 16-bit FRAME and TEX0, which is the shape
+// EarlyDetectShuffle actually inspects, so a routing decision that ignored the prim
+// class would show.
 TEST(GsKickKernel, AutoFlushSpritesStayStagedUnderShuffleShapedState)
 {
 	for (bool hit : {false, true})
@@ -1852,7 +1851,7 @@ TEST(GsKickKernel, SmallCountsMatchOnBothArms)
 }
 
 // ---------------------------------------------------------------------------
-// GIFPath::SetTag, stage 3c: the layouts it now recognises.
+// GIFPath::SetTag: the layouts it recognises.
 //
 // Every layout string below is one a census of packed tags actually observed in
 // the 24-dump corpus, including the ones that must stay TYPE_UNKNOWN. A reinterpretation that changes nreg must leave
@@ -2094,9 +2093,8 @@ TEST(GifSetTag, NopPaddedPairs)
 
 TEST(GifSetTag, LayoutsThatMustStayUnknown)
 {
-	// Every remaining unfused layout in the census. These are the ones 3c
-	// declared out of scope, and a classifier that reaches one of them by
-	// accident would be parsing a stream it cannot reproduce.
+	// Every remaining unfused layout in the census. A classifier that reaches one
+	// of them by accident would be parsing a stream it cannot reproduce.
 	const std::vector<std::vector<u8>> unknown = {
 		{2, 1, 4, 2, 0xF, 4},                        // mgs3: two vertices, unlike members
 		{1, 3, 4},                                   // mgs3: {RGBAQ, UV, XYZF2}
@@ -2121,14 +2119,14 @@ TEST(GifSetTag, LayoutsThatMustStayUnknown)
 }
 
 // ---------------------------------------------------------------------------
-// Stage 3c: the NOP-padded triple and the three two-register layouts, against
+// The NOP-padded triple and the three two-register layouts, against
 // the per-qword path they replace.
 //
 // The comparison is not "kernel against per-vertex batch" as the rest of this
 // file's is. It is "one fused handler call against the same qwords dispatched
 // one at a time through GIFPackedRegHandlerSTQ / RGBA / UV / XYZ2", which is
-// what Transfer did with these tags before the stage and what it still does for
-// every prim the fused handler is not instantiated for. Everything the kick
+// what Transfer does with these tags for every prim the fused handler is not
+// instantiated for. Everything the kick
 // leaves behind is compared, m_v and the latched Q included -- and those two are
 // the whole point here, because a layout that omits a register is only exact if
 // the omitted field keeps the value the previous write left in m_v.
@@ -2203,7 +2201,7 @@ namespace
 	}
 
 	// m_v starts zeroed on a fresh probe, which would make "the omitted field is
-	// carried" trivially true. This puts something in every field a stage-3c
+	// carried" trivially true. This puts something in every field a fused
 	// layout can omit -- ST, the colour, the latched Q, UV and FOG -- through the
 	// piecemeal handlers, on both arms, before the tag under test runs.
 	void SeedLatchedState(KickProbe& p)
@@ -2273,7 +2271,7 @@ namespace
 		return piecemeal->m_draws;
 	}
 
-	// Every layout stage 3c fuses, with the descriptor arrangement the census
+	// Every layout with a fused handler, with the descriptor arrangement the census
 	// found it in.
 	const LayoutCase kNopTriple40 = {"4:2,f,1,4", {2, 0xF, 1, 4}, {4, 0, 2, 3}, GSVertexKernels::PackedLayout::NopTripleXYZF2};
 	const LayoutCase kNopTriple41 = {"4:f,2,1,4", {0xF, 2, 1, 4}, {4, 1, 2, 3}, GSVertexKernels::PackedLayout::NopTripleXYZF2};
@@ -2377,8 +2375,8 @@ TEST(GsKickKernel, LayoutsMatchAcrossCallSplits)
 	}
 }
 
-// The autoflush instantiations. Sprites are the case stage 3c is aimed at, and
-// they stay on the staged loop at both levels; the triangle classes route.
+// The autoflush instantiations: a triangle strip and a sprite, with a predicate
+// that answers true and one that answers false.
 TEST(GsKickKernel, LayoutsMatchOnTheAutoFlushArm)
 {
 	u32 seed = 8700;
@@ -2466,7 +2464,7 @@ TEST(GsKickKernel, LayoutsPickUpAnEnvironmentMovingUnderTheRun)
 // a NaN to GSVector4::m_max before latching it, and a layout that carries an ST
 // descriptor has to leave the same value behind.
 //
-// The vertex's own Q lane takes both fix-ups too on the layouts stage 3c added,
+// The vertex's own Q lane takes both fix-ups too on the layouts tested here,
 // because the per-qword path they replace copies the fixed-up latch into the
 // vertex on the next RGBAQ write. So NaN is driven through the full comparison
 // here, not excluded from it.
@@ -2580,9 +2578,8 @@ TEST(GsKickKernel, LayoutHarnessControlIsNotVacuous)
 // vertex tags -- which are what leave m_dirty_gs_regs set, and therefore what
 // decides where the per-qword path's per-vertex CheckFlushes lands.
 //
-// Arm A is Transfer with the stage-3c handlers unpublished, which is exactly
-// what the binary before the stage does with these tags. Arm B is Transfer with
-// them published.
+// Arm A is Transfer with the handlers of these layouts unpublished, so that it
+// replays the tags a qword at a time. Arm B is Transfer with them published.
 // ---------------------------------------------------------------------------
 namespace
 {
@@ -2833,7 +2830,7 @@ TEST(GsKickKernel, RepeatedPairThroughTransferMatchesTheReplay)
 	}
 }
 
-// The shape that caught stage 3c: draw buffering on, register writes between
+// The shape a fused handler can get wrong: draw buffering on, register writes between
 // vertex tags, so m_dirty_gs_regs is live when a tag starts.
 //
 // CheckFlushes is not a tag-level operation in the path the fused handlers

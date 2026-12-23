@@ -2734,7 +2734,7 @@ bool GSRendererHW::IsRTWritten()
 	return IsRTWrittenLive(m_context->ALPHA);
 }
 
-// GV7-1d-ii: ALPHA is a parameter so the split front object can evaluate the
+// ALPHA is a parameter so the split front object can evaluate the
 // kick-time coverage-alpha query with ITS live blending regs while the cached
 // ctx / alpha min-max stay this (the back) object's last-executed-draw state —
 // exactly the mixed live/stale read a single object performs.
