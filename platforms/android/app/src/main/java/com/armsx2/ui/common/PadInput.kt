@@ -57,8 +57,10 @@ object PadInput {
     /** [onMotion] for a pad whose axes are at [value] and whose left stick is on [leftStick]. */
     internal fun onAxes(leftStick: Pair<Int, Int>, value: (Int) -> Float) {
         justActivated = false
-        // Past the deadzone only: a resting stick reports small values all the time.
-        if (AXES.any { abs(value(it)) > 0.5f }) activate()
+        // Past the deadzone only: a resting stick reports small values all the time. The left stick
+        // counts from where it moves the selection, so that it never moves one that is not shown.
+        val (x, y) = leftStick
+        if (stickPushed(value(x), value(y)) || AXES.any { abs(value(it)) > 0.5f }) activate()
     }
 
     /** The way the left stick at [x], [y] moves a selection, as dx to dy: along the axis it is pushed
