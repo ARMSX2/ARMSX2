@@ -84,7 +84,11 @@ GameListModel::GameListModel(const float cover_scale, const bool show_cover_titl
 	setCoverScale(cover_scale);
 	setColumnDisplayNames();
 }
-GameListModel::~GameListModel() = default;
+GameListModel::~GameListModel()
+{
+	// The cover jobs still queued have nothing left to do.
+	m_cover_scale_counter->fetch_add(1, std::memory_order_release);
+}
 
 void GameListModel::reloadThemeSpecificImages()
 {
@@ -99,7 +103,7 @@ void GameListModel::setCoverScale(float scale)
 
 	m_cover_pixmap_cache.Clear();
 	m_cover_scale = scale;
-	m_cover_scale_counter.fetch_add(1, std::memory_order_release);
+	m_cover_scale_counter->fetch_add(1, std::memory_order_release);
 	m_loading_pixmap = QPixmap(getCoverArtWidth(), getCoverArtHeight());
 	m_loading_pixmap.fill(QColor(0, 0, 0, 0));
 
@@ -131,6 +135,7 @@ void GameListModel::updateCacheSize(int width, int height)
 void GameListModel::setDevicePixelRatio(qreal dpr)
 {
 	m_dpr = dpr;
+	m_cover_scale_counter->fetch_add(1, std::memory_order_release); // covers being made have the old ratio
 	loadCommonImages();
 	refreshCovers();
 }
@@ -139,13 +144,16 @@ void GameListModel::loadOrGenerateCover(const GameList::Entry* ge)
 {
 	// Why this counter: Every time we change the cover scale, we increment the counter variable. This way if the scale is changed
 	// while there's outstanding jobs, the old jobs won't proceed (at the wrong size), or get added into the grid.
-	const u32 counter = m_cover_scale_counter.load(std::memory_order_acquire);
+	const u32 counter = m_cover_scale_counter->load(std::memory_order_acquire);
 
-	QFuture<QPixmap> future = QtConcurrent::run([this, entry = *ge, counter]() -> QPixmap {
+	// The job has copies of all it needs, because the model may be destroyed while it runs.
+	QFuture<QPixmap> future = QtConcurrent::run([scale_counter = m_cover_scale_counter, counter, entry = *ge, placeholder = m_placeholder_pixmap,
+													width = getCoverArtWidth(), height = getCoverArtHeight(), scale = m_cover_scale, dpr = m_dpr,
+													prefer_english_titles = m_prefer_english_titles]() -> QPixmap {
 		QPixmap image;
 
 		// Initial check that the scale is unchanged before we run costly image generation.
-		if (m_cover_scale_counter.load(std::memory_order_acquire) == counter)
+		if (scale_counter->load(std::memory_order_acquire) == counter)
 		{
 			const std::string cover_path(GameList::GetCoverImagePathForEntry(&entry));
 			if (!cover_path.empty())
@@ -154,24 +162,24 @@ void GameListModel::loadOrGenerateCover(const GameList::Entry* ge)
 			// Create placeholder image if no user-provided cover exists.
 			if (image.isNull())
 			{
-				const std::string& title = entry.GetTitle(m_prefer_english_titles);
-				image = createPlaceholderImage(m_placeholder_pixmap, getCoverArtWidth(), getCoverArtHeight(), m_cover_scale, m_dpr, title);
+				const std::string& title = entry.GetTitle(prefer_english_titles);
+				image = createPlaceholderImage(placeholder, width, height, scale, dpr, title);
 			}
 			// Create resized image from user-provided cover.
 			else
 			{
-				image.setDevicePixelRatio(m_dpr);
-				QtUtils::resizeAndScalePixmap(&image, getCoverArtWidth(), getCoverArtHeight(), m_dpr, QtUtils::ScalingMode::Fit, 100);
+				image.setDevicePixelRatio(dpr);
+				QtUtils::resizeAndScalePixmap(&image, width, height, dpr, QtUtils::ScalingMode::Fit, 100);
 			}
 		}
 
 		// Final check that scale is unchanged before we send out the produced image.
-		return m_cover_scale_counter.load(std::memory_order_acquire) == counter ? image : QPixmap();
+		return scale_counter->load(std::memory_order_acquire) == counter ? image : QPixmap();
 	});
 
 	// Context must be 'this' so we run on the UI thread.
 	future.then(this, [this, path = ge->path, counter](QPixmap pm) {
-		if (m_cover_scale_counter.load(std::memory_order_acquire) != counter)
+		if (m_cover_scale_counter->load(std::memory_order_acquire) != counter)
 			return;
 
 		m_cover_pixmap_cache.Insert(std::move(path), std::move(pm));
