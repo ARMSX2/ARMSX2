@@ -1,0 +1,294 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Big Picture's settings rows (ImGui/FullscreenUI_Settings.cpp) in a real ImGui context with no renderer: a test
+// presses a row, picks an answer in the dialog it opens, and looks at what the settings hold afterwards.
+
+#include <gtest/gtest.h>
+
+#include "Achievements.h"
+#include "Config.h"
+#include "GS/GS.h"
+#include "GS/Renderers/Common/GSDevice.h"
+#include "GS/Renderers/Common/GSTexture.h"
+#include "GameList.h"
+#include "Host.h"
+#include "INISettingsInterface.h"
+#include "ImGui/FullscreenUI_Internal.h"
+#include "ImGui/ImGuiFullscreen.h"
+#include "Patch.h"
+#include "StubHostTasks.h"
+#include "VMManager.h"
+
+#include "common/FileSystem.h"
+#include "common/Path.h"
+
+#include "IconsFontAwesome.h"
+#include "IconsPromptFont.h"
+#include "imgui.h"
+#include "imgui_internal.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <functional>
+#include <future>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace std::chrono_literals;
+using namespace FullscreenUI;
+
+namespace
+{
+	using Page = std::function<void()>;
+
+	class BigPictureSettings : public ::testing::Test
+	{
+	protected:
+		void SetUp() override
+		{
+			m_context = ImGui::CreateContext();
+			ImGuiIO& io = ImGui::GetIO();
+			io.IniFilename = nullptr;
+			io.DisplaySize = ImVec2(1280.0f, 8000.0f); // room for every row of the longest page
+			io.DeltaTime = 1.0f / 60.0f;
+			io.BackendFlags |= ImGuiBackendFlags_HasGamepad | ImGuiBackendFlags_RendererHasTextures;
+
+			ImFont* font = io.Fonts->AddFontDefault();
+			ImGuiFullscreen::g_standard_font = {font, 14.0f};
+			g_medium_font = {font, 14.0f};
+			g_large_font = {font, 22.0f};
+			ImGuiFullscreen::SetTheme("Dark");
+			ImGuiFullscreen::UpdateLayoutScale();
+
+			m_dir = Path::Combine(testing::TempDir(),
+				std::string("big_picture_settings_") + testing::UnitTest::GetInstance()->current_test_info()->name());
+			std::error_code ec;
+			std::filesystem::remove_all(m_dir, ec);
+			ASSERT_TRUE(FileSystem::CreateDirectoryPath(m_dir.c_str(), true));
+			m_old_data_root = std::exchange(EmuFolders::DataRoot, m_dir);
+			m_old_game_settings = std::exchange(EmuFolders::GameSettings, m_dir);
+			m_old_working_directory = FileSystem::GetWorkingDirectory();
+			ASSERT_TRUE(FileSystem::SetWorkingDirectory(m_dir.c_str())); // where the file selector opens
+
+			Base().Clear();
+			s_settings_changed = false;
+		}
+
+		void TearDown() override
+		{
+			ImGuiFullscreen::Shutdown(true);
+			ImGuiFullscreen::ClearToast();
+			ImGui::DestroyContext(m_context);
+			ImGuiFullscreen::g_standard_font = {};
+			g_medium_font = {};
+			g_large_font = {};
+
+			s_game_settings_interface.reset();
+			s_game_settings_serial.clear();
+			s_game_settings_crc = 0;
+			s_game_settings_changed = false;
+			s_settings_changed = false;
+			s_current_main_window = MainWindowType::None;
+			StubHost::TakeCpuThreadTasks();
+			StubHost::ClearTranslations();
+			Base().Clear();
+
+			FileSystem::SetWorkingDirectory(m_old_working_directory.c_str());
+			EmuFolders::DataRoot = m_old_data_root;
+			EmuFolders::GameSettings = m_old_game_settings;
+			std::error_code ec;
+			std::filesystem::remove_all(m_dir, ec);
+		}
+
+		static SettingsInterface& Base() { return StubHost::BaseSettings(); }
+
+		// One frame of Big Picture: `page`, drawn with the settings lock held as DrawSettingsWindow holds it, then the
+		// open dialog, drawn without.
+		static void Frame(const Page& page = {})
+		{
+			ImGui::NewFrame();
+			ImGuiFullscreen::BeginLayout();
+			if (page)
+			{
+				ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+				ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+				ImGui::Begin("page", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+				auto lock = Host::GetSettingsLock();
+				page();
+				lock.unlock();
+				ImGui::End();
+			}
+			ImGuiFullscreen::EndLayout();
+			ImGui::EndFrame();
+			ImGuiFullscreen::ResetCloseMenuIfNeeded();
+
+			// There is no renderer to upload the font to; say it has been.
+			for (ImTextureData* texture : ImGui::GetPlatformIO().Textures)
+			{
+				if (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_WantUpdates)
+				{
+					texture->SetTexID(static_cast<ImTextureID>(1));
+					texture->SetStatus(ImTextureStatus_OK);
+				}
+			}
+		}
+
+		static ImGuiWindow* PageWindow() { return ImGui::FindWindowByName("page"); }
+
+		static void PressId(const Page& page, ImGuiID id)
+		{
+			ImGui::ActivateItemByID(id);
+			Frame(page);
+			Frame(page);
+		}
+
+		// Presses the row of `page` with this title, icon included.
+		static void Press(const Page& page, const char* title)
+		{
+			Frame(page);
+			PressId(page, PageWindow()->GetID(title));
+		}
+
+		// The same for a row drawn inside ImGui::PushID(scope).
+		static void Press(const Page& page, int scope, const char* title)
+		{
+			Frame(page);
+			PressId(page, IdIn(scope, title));
+		}
+
+		static ImGuiID IdIn(int scope, const char* title) { return ImHashStr(title, 0, PageWindow()->GetID(scope)); }
+
+		// The rows of `page` that can be pressed, from the top down, as the mouse finds them.
+		static std::vector<ImGuiID> Rows(const Page& page)
+		{
+			std::vector<ImGuiID> rows;
+			ImGuiIO& io = ImGui::GetIO();
+			for (float y = 8.0f; y < io.DisplaySize.y; y += 16.0f)
+			{
+				io.AddMousePosEvent(io.DisplaySize.x * 0.5f, y);
+				Frame(page);
+				const ImGuiID id = ImGui::GetCurrentContext()->HoveredId;
+				if (id != 0 && (rows.empty() || rows.back() != id))
+					rows.push_back(id);
+			}
+			io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+			Frame(page);
+			return rows;
+		}
+
+		static ImGuiWindow* DialogWindow()
+		{
+			const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+			return popups.empty() ? nullptr : popups.back().Window;
+		}
+
+		// Asks for this answer of the open dialog. The next frame takes it.
+		static void Choose(const char* answer)
+		{
+			Frame();
+			Frame();
+			ASSERT_NE(DialogWindow(), nullptr) << "no dialog to answer " << answer;
+			ImGui::ActivateItemByID(DialogWindow()->GetID(answer));
+		}
+
+		static void Pick(const char* answer)
+		{
+			Choose(answer);
+			Frame();
+		}
+
+		// Draws the next frame while another thread has the settings, and says whether the dialog waited for them.
+		static bool TheDialogWaitsForTheSettings()
+		{
+			std::unique_lock settings = Host::GetSettingsLock();
+			std::future<void> frame = std::async(std::launch::async, [] { Frame(); });
+			const bool waited = (frame.wait_for(100ms) == std::future_status::timeout);
+			settings.unlock();
+			frame.get();
+			return waited;
+		}
+
+		static bool SettingsWereChanged() { return s_settings_changed.exchange(false); }
+
+		std::string m_dir;
+
+	private:
+		ImGuiContext* m_context = nullptr;
+		std::string m_old_data_root, m_old_game_settings, m_old_working_directory;
+	};
+
+	std::vector<std::pair<std::string, std::string>> Devices()
+	{
+		return {{"mic0", "First Microphone"}, {"mic1", "Second Microphone"}};
+	}
+
+	constexpr const char* kNames[] = {"One", "Two"};
+	constexpr const char* kValues[] = {"one", "two"};
+	constexpr float kFloats[] = {1.0f, 2.0f};
+} // namespace
+
+// ------------------------------------------------------------------ a dialog outlives the frame that opened it
+
+// A USB device's rows are drawn with a section and a key made for that frame.
+TEST_F(BigPictureSettings, AChoiceIsSavedUnderTheNameTheRowHadWhenItWasPressed)
+{
+	struct Widget
+	{
+		const char* what;
+		const char* answer;
+		const char* saved;
+		std::function<void(const char* section, const char* key)> draw;
+	};
+	const Widget widgets[] = {
+		{"int list", "Two", "1",
+			[](const char* section, const char* key) {
+				DrawIntListSetting(&Base(), "Row", nullptr, section, key, 0, kNames, std::size(kNames), true);
+			}},
+		{"string list", "Two", "two",
+			[](const char* section, const char* key) {
+				DrawStringListSetting(&Base(), "Row", nullptr, section, key, "one", kNames, kValues, std::size(kNames), true);
+			}},
+		{"device list", "Second Microphone", "mic1",
+			[](const char* section, const char* key) { DrawStringListSetting(&Base(), "Row", nullptr, section, key, "", &Devices); }},
+		{"float list", "Two", "2.000000",
+			[](const char* section, const char* key) {
+				DrawFloatListSetting(&Base(), "Row", nullptr, section, key, 1.0f, kNames, kFloats, std::size(kNames), true);
+			}},
+	};
+
+	for (const Widget& widget : widgets)
+	{
+		SCOPED_TRACE(widget.what);
+		Base().Clear();
+		char section[] = "USB1";
+		char key[] = "headset_input_device_name";
+		Press([&] { widget.draw(section, key); }, "Row");
+		std::memset(section, 'x', std::strlen(section));
+		std::memset(key, 'x', std::strlen(key));
+		Pick(widget.answer);
+
+		EXPECT_EQ(Base().GetStringValue("USB1", "headset_input_device_name"), widget.saved);
+		EXPECT_FALSE(Base().ContainsValue("xxxx", "xxxxxxxxxxxxxxxxxxxxxxxxx"));
+		EXPECT_TRUE(SettingsWereChanged());
+	}
+}
+
+TEST_F(BigPictureSettings, AnAddressIsSavedUnderTheNameTheRowHadWhenItWasPressed)
+{
+	char section[] = "DEV9/Eth";
+	char key[] = "PS2IP";
+	Press([&] { DrawIPAddressSetting(&Base(), "Row", nullptr, section, key, "192.168.1.7"); }, "Row");
+	std::memset(section, 'x', std::strlen(section));
+	std::memset(key, 'x', std::strlen(key));
+	Frame();
+	Frame();
+
+	ImGui::GetIO().AddKeyAnalogEvent(ImGuiKey_GamepadStart, true, 1.0f); // OK
+	EXPECT_TRUE(TheDialogWaitsForTheSettings());
+	EXPECT_EQ(Base().GetStringValue("DEV9/Eth", "PS2IP"), "192.168.1.7");
+	EXPECT_TRUE(SettingsWereChanged());
+}

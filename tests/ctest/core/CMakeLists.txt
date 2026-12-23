@@ -76,6 +76,7 @@ add_pcsx2_test(core_test
 	headless_shot_tests.cpp
 	onscreen_keyboard_tests.cpp
 	onscreen_keyboard_ui_tests.cpp
+	big_picture_settings_tests.cpp
 	texture_upscale_setting_tests.cpp
 	ee_cycle_rate_controller_tests.cpp
 	ee_cycle_rate_eligibility_tests.cpp
