@@ -1089,16 +1089,6 @@ GSTexture* GSDevice::CreateFeedbackTarget(const GSVector2i& size, GSTexture::For
 	return FetchSurface(GSTexture::FeedbackTarget, size.x, size.y, 1, format, clear, prefer_reuse);
 }
 
-GSTexture* GSDevice::CreateShaderWriteTarget(int w, int h, GSTexture::Format format, bool clear, bool prefer_reuse)
-{
-	return FetchSurface(GSTexture::ShaderWriteTarget, w, h, 1, format, clear, prefer_reuse);
-}
-
-GSTexture* GSDevice::CreateShaderWriteTarget(const GSVector2i& size, GSTexture::Format format, bool clear, bool prefer_reuse)
-{
-	return FetchSurface(GSTexture::ShaderWriteTarget, size.x, size.y, 1, format, clear, prefer_reuse);
-}
-
 GSTexture::Usage GSDevice::GetDepthStencilUsage() const
 {
 	GSTexture::Usage usage = m_features.depth_feedback ? GSTexture::FeedbackDepth : GSTexture::DepthStencil;

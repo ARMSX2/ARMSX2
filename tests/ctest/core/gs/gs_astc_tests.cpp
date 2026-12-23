@@ -255,11 +255,6 @@ TEST(GSTextureBlockGeometry, FormatClassificationHelpers)
 	EXPECT_TRUE(GSTexture::IsASTCFormat(GSTexture::Format::ASTC12x12));
 	EXPECT_FALSE(GSTexture::IsASTCFormat(GSTexture::Format::BC7));
 	EXPECT_FALSE(GSTexture::IsASTCFormat(GSTexture::Format::Color));
-
-	EXPECT_TRUE(GSTexture::IsBlockCompressedFormat(GSTexture::Format::BC1));
-	EXPECT_TRUE(GSTexture::IsBlockCompressedFormat(GSTexture::Format::ASTC6x5));
-	EXPECT_FALSE(GSTexture::IsBlockCompressedFormat(GSTexture::Format::Color));
-	EXPECT_FALSE(GSTexture::IsBlockCompressedFormat(GSTexture::Format::Invalid));
 }
 
 TEST(GSTextureBlockGeometry, UploadGeometryPinnedForBCAndAstc)

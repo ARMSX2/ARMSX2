@@ -2059,20 +2059,15 @@ public:
 	__fi void SetRuntimeGPUProfile(RuntimeGpuProfile p) { m_runtime_gpu_profile = p; }
 	__fi void SetMobileGPUIdentity(const MobileGpuIdentity& identity) { m_mobile_gpu_identity = identity; }
 	__fi void SetMobileGSTuning(const MobileGsTuning& tuning) { m_mobile_gs_tuning = tuning; }
-	__fi const MobileGpuIdentity& GetMobileGPUIdentity() const { return m_mobile_gpu_identity; }
 	__fi const MobileGsTuning& GetMobileGSTuning() const { return m_mobile_gs_tuning; }
 	__fi void SetMobileDriverProfile(const MobileDriverProfile& profile) { m_mobile_driver_profile = profile; }
 	__fi const MobileDriverProfile& GetMobileDriverProfile() const { return m_mobile_driver_profile; }
-	/// The driver is *known* to have this defect. Diagnostics only — never gate rendering on it,
-	/// because a recorded bug whose mitigation is not integrated yet still has no workaround bit.
-	__fi bool HasMobileDriverBug(DriverBug bug) const { return m_mobile_driver_profile.HasBug(bug); }
-	/// The one call sites should use: "is this mitigation active for this driver". False for every
-	/// device the database has no rule for, so untouched hardware keeps its existing behaviour.
+	/// Whether this mitigation is active for this driver. False for every device the database has no
+	/// rule for, so untouched hardware keeps its existing behaviour.
 	__fi bool UsesMobileDriverWorkaround(DriverWorkaround workaround) const
 	{
 		return m_mobile_driver_profile.UsesWorkaround(workaround);
 	}
-	__fi bool IsConstrainedMobileGPUProfile() const { return m_mobile_gs_tuning.constrained; }
 	__fi RuntimeGpuProfile GetRuntimeGPUProfile() const { return m_runtime_gpu_profile; }
 	__fi bool IsMaliGPUProfile() const { return (m_runtime_gpu_profile == RuntimeGpuProfile::Mali); }
 	__fi bool IsAdrenoGPUProfile() const { return (m_runtime_gpu_profile == RuntimeGpuProfile::Adreno); }
@@ -2090,8 +2085,6 @@ public:
 	// ImGui DisplaySize). Other callers (GS Resize, viewport setup) want the
 	// raw physical dims and should keep using GetWindowWidth/Height.
 	GSVector2i GetPresentationSize() const;
-	__fi s32 GetPresentationWidth() const { return GetPresentationSize().x; }
-	__fi s32 GetPresentationHeight() const { return GetPresentationSize().y; }
 
 	/// Rotation the swap chain images were created with because the surface asked for it (see
 	/// VKSwapChain::GetPreRotation). Invisible to layout: the window size stays in the window's
@@ -2103,7 +2096,6 @@ public:
 	DisplayRotation GetPresentRotation() const;
 	__fi float GetWindowScale() const { return m_window_info.surface_scale; }
 	__fi GSVSyncMode GetVSyncMode() const { return m_vsync_mode; }
-	__fi bool IsPresentThrottleAllowed() const { return m_allow_present_throttle; }
 
 	__fi GSTexture* GetCurrent() const { return m_current; }
 	/// See m_chain_source. tex is null when the chain did not run on this vsync's frame.
@@ -2273,8 +2265,6 @@ public:
 	GSTexture* CreateRenderTarget(const GSVector2i& size, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
 	GSTexture* CreateFeedbackTarget(int w, int h, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
 	GSTexture* CreateFeedbackTarget(const GSVector2i& size, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
-	GSTexture* CreateShaderWriteTarget(int w, int h, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
-	GSTexture* CreateShaderWriteTarget(const GSVector2i& size, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
 	/// stencil: the caller draws with stencil on it (see FeatureSupport::stencil_on_request).
 	GSTexture* CreateDepthStencil(int w, int h, bool clear = true, bool prefer_reuse = true, bool stencil = false);
 	GSTexture* CreateDepthStencil(const GSVector2i& size, bool clear = true, bool prefer_reuse = true, bool stencil = false);

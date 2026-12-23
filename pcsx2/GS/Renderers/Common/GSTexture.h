@@ -35,7 +35,6 @@ public:
 	// Flags that shouldn't be used alone
 	static constexpr Usage ShaderWrite = Usage::ShaderWrite;
 	static constexpr Usage Feedback = Usage::Feedback;
-	static constexpr Usage FeedbackOrShaderWrite = Usage::Feedback | Usage::ShaderWrite;
 
 	// All valid combinations
 	static constexpr Usage Texture = Usage::Texture;
@@ -185,14 +184,12 @@ public:
 	__fi GSVector4i GetRect() const { return GSVector4i::loadh(m_size); }
 
 	__fi int GetMipmapLevels() const { return m_mipmap_levels; }
-	__fi bool IsMipmap() const { return m_mipmap_levels > 1; }
 
 	__fi Usage GetUsage() const { return m_usage; }
 	__fi Format GetFormat() const { return m_format; }
 	__fi bool IsCompressedFormat() const { return IsCompressedFormat(m_format); }
 
 	static const char* GetFormatName(Format format);
-	static bool IsBlockCompressedFormat(Format format);
 	static bool IsASTCFormat(Format format);
 	static u32 GetCompressedBytesPerBlock(Format format);
 	static u32 GetCompressedBlockSize(Format format);
@@ -240,11 +237,6 @@ public:
 	{
 		return (usage & ShaderWrite);
 	}
-	static __fi bool IsFeedbackOrShaderWrite(Usage usage)
-	{
-		return IsFeedback(usage) || IsShaderWrite(usage);
-	}
-
 
 	__fi bool IsRenderTargetOrDepthStencil() const
 	{
@@ -277,10 +269,6 @@ public:
 	__fi bool IsShaderWrite() const
 	{
 		return IsShaderWrite(m_usage);
-	}
-	__fi bool IsFeedbackOrShaderWrite() const
-	{
-		return IsFeedbackOrShaderWrite(m_usage);
 	}
 
 	virtual bool IsShaderWriteMode() const
@@ -410,7 +398,6 @@ public:
 	__fi u32 GetWidth() const { return m_width; }
 	__fi u32 GetHeight() const { return m_height; }
 	__fi GSTexture::Format GetFormat() const { return m_format; }
-	__fi bool NeedsFlush() const { return m_needs_flush; }
 	__fi bool IsMapped() const { return (m_map_pointer != nullptr); }
 	__fi const u8* GetMapPointer() const { return m_map_pointer; }
 	__fi u32 GetMapPitch() const { return m_current_pitch; }

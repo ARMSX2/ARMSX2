@@ -198,12 +198,6 @@ bool GSTexture::IsASTCFormat(Format format)
 	return format >= Format::ASTC4x4 && format <= Format::ASTC12x12;
 }
 
-bool GSTexture::IsBlockCompressedFormat(Format format)
-{
-	const BlockInfo bi = GetBlockInfo(format);
-	return bi.width != 1 || bi.height != 1;
-}
-
 u32 GSTexture::GetCompressedBytesPerBlock() const
 {
 	return GetCompressedBytesPerBlock(m_format);
