@@ -26,6 +26,7 @@ namespace
 		{
 			m_drew_into_converted = m_converted.contains(config.rt);
 			m_sampled_converted = m_converted.contains(config.ps.tex_is_fb ? config.rt : config.tex);
+			m_sampled_target = config.tex == config.rt;
 			CaptureDevice::DoRenderHW(config);
 		}
 
@@ -34,6 +35,7 @@ namespace
 		u32 m_conversions = 0;
 		bool m_drew_into_converted = false;
 		bool m_sampled_converted = false;
+		bool m_sampled_target = false;
 
 	protected:
 		using CaptureDevice::DoStretchRect;
@@ -64,6 +66,7 @@ namespace
 		bool date = false;
 		u32 afail = AFAIL_KEEP;
 		bool sample_self = false; ///< the target is the texture as well
+		int sample_below = 0; ///< from so many rows below the pixel
 	};
 
 	class GSTargetAlphaScale : public Fixture
@@ -147,7 +150,7 @@ namespace
 			// Four corners as two triangles: the alpha differs from corner to corner.
 			for (const GSVector2i& at : {GSVector2i(0, 0), GSVector2i(640, 0), GSVector2i(0, d.height), GSVector2i(640, 0),
 					 GSVector2i(0, d.height), GSVector2i(640, d.height)})
-				p.VertexRGBA(at.x * 16, at.y * 16, 1, at.x * 16, at.y * 16, 0x40, 0x60, 0x20, at.x ? 0x60 : 0x20);
+				p.VertexRGBA(at.x * 16, at.y * 16, 1, at.x * 16, (at.y + d.sample_below) * 16, 0x40, 0x60, 0x20, at.x ? 0x60 : 0x20);
 
 			GIFRegPRIM prim = {};
 			prim.PRIM = GS_TRIANGLELIST;
@@ -240,6 +243,29 @@ namespace
 			EXPECT_FALSE(Device().m_sampled_converted);
 			EXPECT_EQ(m_device->m_ps.rta_source_correction, 0u) << "the texture's alpha is halved";
 		}
+	}
+
+	// The upper half drawn from the lower half needs no copy: the target itself is the texture. When the blend converts it,
+	// the converted one is.
+	TEST_F(GSTargetAlphaScale, ABlendThatSamplesItsOwnTargetInPlaceReadsTheConvertedTarget)
+	{
+		GSTextureCache::Target* const t = PlainTarget();
+		ASSERT_NE(t, nullptr);
+		Draw d;
+		d.blend = true;
+		d.sample_self = true;
+		d.height = 224;
+		d.sample_below = 224;
+		Send(d);
+		ExpectBlendReadsConvertedAlpha();
+		EXPECT_TRUE(Device().m_sampled_target) << "the draw samples a texture that was given back";
+		EXPECT_EQ(m_device->m_ps.rta_source_correction, 1u) << "the texture's alpha is doubled";
+
+		// Converted already: the same draw again finds nothing to convert.
+		Send(d);
+		EXPECT_EQ(Device().m_conversions, 1u);
+		EXPECT_TRUE(Device().m_sampled_target);
+		EXPECT_EQ(m_device->m_ps.rta_source_correction, 1u);
 	}
 
 	// A draw that writes every pixel's alpha writes it converted, and the target needs no conversion.

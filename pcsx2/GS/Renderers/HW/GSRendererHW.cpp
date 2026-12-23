@@ -13208,6 +13208,8 @@ bool GSRendererHW::DeriveDrawState(GSTextureCache::Target* rt, GSTextureCache::T
 	// Whether the texture bound above holds its alpha scaled. The blend can convert the target it came from, and leaves
 	// a copy of that target as it is.
 	const bool tex_alpha_scaled = tex && tex->m_from_target && tex->m_target_direct && tex->m_from_target->m_rt_alpha_scale;
+	// The draw samples its own target without a copy. Converting the target gives it another texture.
+	const bool tex_is_target = rt && m_conf.tex == rt->m_texture;
 
 	// Initialize to default assumption that we do not use dual source blend.
 	// Other stages may set this to false (enable dual source blend).
@@ -13280,7 +13282,10 @@ bool GSRendererHW::DeriveDrawState(GSTextureCache::Target* rt, GSTextureCache::T
 		return false;
 	}
 
-	if (m_conf.ps.tex_is_fb ? (rt && rt->m_rt_alpha_scale) : tex_alpha_scaled)
+	if (tex_is_target)
+		m_conf.tex = rt->m_texture;
+
+	if ((m_conf.ps.tex_is_fb || tex_is_target) ? (rt && rt->m_rt_alpha_scale) : tex_alpha_scaled)
 		m_conf.ps.rta_source_correction = 1;
 
 	if (req_src_update && tex->m_texture != rt->m_texture)
