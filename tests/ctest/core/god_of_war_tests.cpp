@@ -214,6 +214,80 @@ TEST(GamePanels, GodOfWarsRelicsHaveTheirOwnLevelsAndCosts)
 	EXPECT_EQ(RelicOf(mem.Read(GAME), 0), (Three{3, 0, 3750})) << "never below 0";
 }
 
+namespace
+{
+	constexpr u32 SCREEN = 0x00780000, FILM_AT = 0x01ef02c0, COLOURS = 0x01f600f8;
+	constexpr u32 METER = FILM_AT + 0x3e9bc, HELMET = FILM_AT + 0x3e9f8;
+	constexpr u32 IN_THE_METER = Bit(Item::Health) | Bit(Item::Magic) | Bit(Item::Money);
+
+	GuestMemory WithDisplay(u32 without = 0)
+	{
+		GuestMemory mem = Playing();
+		mem.Put(0x29cc6c, SCREEN);
+		mem.Put<u32>(SCREEN, 0xc0de1111);
+		mem.Put(SCREEN + 0x18, FILM_AT - 0xc);
+		mem.Put<u32>(FILM_AT, 0x21);
+		mem.Put<u32>(FILM_AT + 4, 0x1e000004);
+		mem.Put<u32>(FILM_AT + 8, 0x25803200);
+		mem.Put<u32>(FILM_AT + 0xc, 0x3a8);
+		mem.Put(FILM_AT + 0x54, COLOURS);
+		mem.Put<u32>(COLOURS + 22 * 8, 0x01000100);
+		mem.Put<u32>(COLOURS + 22 * 8 + 4, 0x00000100);
+		mem.Put<u32>(METER, (without & IN_THE_METER) == IN_THE_METER ? 0x0016194c : 0x0000194c);
+		mem.Put<u32>(HELMET, without & Bit(Item::Rage) ? 0x0016194f : 0x0000194f);
+		return mem;
+	}
+} // namespace
+
+TEST(GamePanels, GodOfWarsDisplayLeavesTheScreen)
+{
+	constexpr u32 all = IN_THE_METER | Bit(Item::Rage);
+	ExpectTheReaderDoesNotNotice(GAME, WithDisplay().Bytes());
+	GuestMemory mem = WithDisplay();
+	OwnDisplay display;
+	for (const u32 items : {IN_THE_METER, u32(Bit(Item::Rage)), all})
+	{
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), items, false));
+		EXPECT_EQ(mem.Bytes(), WithDisplay(items).Bytes()) << items;
+	}
+	// One picture holds health, magic and orbs, so it goes only with all of them.
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), all & ~Bit(Item::Money), false));
+	EXPECT_EQ(mem.Bytes(), WithDisplay(Bit(Item::Rage)).Bytes());
+
+	// It comes back in a menu too, and says by itself that it was hidden here.
+	mem = WithDisplay(all);
+	mem.Put<u32>(STATE, 12);
+	EXPECT_TRUE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	mem.Put<u32>(STATE, 11);
+	EXPECT_EQ(mem.Bytes(), WithDisplay().Bytes());
+}
+
+TEST(GamePanels, GodOfWarsDisplayIsLeftAloneOnADiscWithAnotherFilm)
+{
+	const auto expect_untouched = [](u32 address, u32 value) {
+		GuestMemory mem = WithDisplay();
+		mem.Put(address, value);
+		const std::vector<u8> before = mem.Bytes();
+		EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ~Bit(Item::Other), false)) << std::hex << address << " " << value;
+		EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false)) << std::hex << address << " " << value;
+		EXPECT_EQ(mem.Bytes(), before) << std::hex << address << " " << value;
+	};
+	// The right half alone is not enough, and neither is the number of the colour.
+	for (const u32 word : {METER, HELMET})
+	{
+		for (const u32 value : {0u, 0x00000001u, 0x0000ffffu, 0xffff0000u, 0x00160000u, 0x0016ffffu, 0x01ef3b08u})
+			expect_untouched(word, value);
+	}
+	expect_untouched(METER, 0x0001194c);
+	expect_untouched(HELMET, 0x0017194f);
+	for (const u32 address : {0x29cc6cu, SCREEN, SCREEN + 0x18, FILM_AT, FILM_AT + 4, FILM_AT + 8, FILM_AT + 0xc, FILM_AT + 0x54,
+			 COLOURS + 22 * 8, COLOURS + 22 * 8 + 4})
+	{
+		for (const u32 value : {0u, 0x01fffff0u, 0x7ffffff0u})
+			expect_untouched(address, value);
+	}
+}
+
 TEST(GamePanelArt, ReadsTwoPicturesFromTheDiscForGodOfWar)
 {
 	Disc disc;

@@ -105,6 +105,25 @@ namespace GamePanels
 			return true;
 		}
 
+		/// The game's display is a film of small pictures. An entry of the film has the number of a picture's place, and above it
+		/// the number of a colour that the picture is multiplied with. There are discs with the same program and another film,
+		/// which has something else at these places.
+		std::vector<Switch> GodOfWarSwitches(const Memory& m)
+		{
+			constexpr u32 no_colour = 22; // the number of one that lets nothing through
+			const u32 screen = m.Object(0x29cc6c), film = m.Object(screen + 0x18) + 0xc, colours = m.Object(film + 0x54);
+			if (m.Read(screen) != 0xc0de1111 || m.Read(film) != 0x21 || m.Read(film + 4) != 0x1e000004 || m.Read(film + 8) != 0x25803200 ||
+				m.Read(film + 0xc) != 0x3a8 || m.Read<u64>(colours + no_colour * 8) != 0x0000010001000100)
+				return {};
+			constexpr u32 meter = 0x194c, helmet = 0x194f; // their places
+			const Switch entries[] = {
+				// The blade with both bars, the magic in hand and the orbs.
+				{Bit(Item::Health) | Bit(Item::Magic) | Bit(Item::Money), film + 0x3e9bc, ~0u, no_colour << 16 | meter, meter},
+				{Bit(Item::Rage), film + 0x3e9f8, ~0u, no_colour << 16 | helmet, helmet},
+			};
+			return FixedSwitches(m, entries);
+		}
+
 		// The game reuses the palettes' places in GS memory, so the originals are read from main memory. The pictures of the
 		// gauges stay in GS memory all the time, and those of the menus in main memory.
 		constexpr Texture GOD_OF_WAR_TEXTURES[] = {
@@ -132,5 +151,6 @@ namespace GamePanels
 		.read = ReadGodOfWar,
 		.memory = GOD_OF_WAR_TEXTURES,
 		.pictures = GOD_OF_WAR_PICTURES,
+		.switches = GodOfWarSwitches,
 	};
 } // namespace GamePanels
