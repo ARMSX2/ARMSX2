@@ -137,8 +137,9 @@ namespace GameList
 	/// If only_cache is set, no new files will be scanned, only those present in the cache.
 	void Refresh(bool invalidate_cache, bool only_cache = false, ProgressCallback* progress = nullptr);
 
-	/// Re-scans a single entry in the game list. Fails while something else reads a disc: a running game, or a scan. The next
-	/// scan then reads the file again, though it has not changed.
+	/// Re-scans a single entry in the game list. Returns false while something else reads a disc: a running game, or a scan.
+	/// The next scan then reads the file again, though it has not changed. A file that is gone or excluded has nothing to scan,
+	/// which is no failure.
 	bool RescanPath(const std::string& path);
 
 	/// Looks up the serial and CRC for a game in the most efficient manner possible (i.e. cache or scan).

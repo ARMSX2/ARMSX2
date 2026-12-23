@@ -464,40 +464,76 @@ TEST_F(BigPictureSettings, AGamesOldSettingsFileIsTheOneThatIsEdited)
 
 // ------------------------------------------------------------------ the disc of an ELF
 
-TEST_F(BigPictureSettings, ADiscPathSetWhileTheDiscReaderIsBusyIsSavedAndSaysTheListIsBehind)
+class BigPictureDiscPath : public BigPictureSettings
 {
-	const std::string elf = Path::Combine(m_dir, "Homebrew.elf");
-	const std::string disc = Path::Combine(m_dir, "Disc.iso");
-	ASSERT_TRUE(FileSystem::WriteBinaryFile(elf.c_str(), "ELF", 3));
-	ASSERT_TRUE(FileSystem::WriteBinaryFile(disc.c_str(), "ISO", 3));
-	SwitchToGameSettings({}, 0x1234abcd);
-	s_game_settings_entry = std::make_unique<GameList::Entry>();
-	s_game_settings_entry->type = GameList::EntryType::ELF;
-	s_game_settings_entry->path = elf;
+protected:
+	void SetUp() override
+	{
+		BigPictureSettings::SetUp();
+		m_elf = Path::Combine(m_dir, "Homebrew.elf");
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(m_elf.c_str(), "ELF", 3));
+	}
 
-	// What a running game or a scan does.
-	std::promise<void> busy, done;
-	std::thread reader([&busy, wait = done.get_future()] {
-		const bool locked = cdvdLock();
-		busy.set_value();
-		wait.wait();
-		if (locked)
-			cdvdUnlock();
-	});
-	busy.get_future().wait();
+	// Opens the settings of an ELF, picks a disc for it while something else reads one, and checks that it is saved.
+	void PickADisc()
+	{
+		const std::string disc = Path::Combine(m_dir, "Disc.iso");
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(disc.c_str(), "ISO", 3));
+		SwitchToGameSettings({}, 0x1234abcd);
+		s_game_settings_entry = std::make_unique<GameList::Entry>();
+		s_game_settings_entry->type = GameList::EntryType::ELF;
+		s_game_settings_entry->path = m_elf;
 
-	Press(&DrawSummarySettingsPage, ICON_FA_COMPACT_DISC " Disc Path");
-	Pick(ICON_FA_FILE " Disc.iso");
-	done.set_value();
-	reader.join();
+		// What a running game or a scan does.
+		std::promise<void> busy, done;
+		std::thread reader([&busy, wait = done.get_future()] {
+			const bool locked = cdvdLock();
+			busy.set_value();
+			wait.wait();
+			if (locked)
+				cdvdUnlock();
+		});
+		busy.get_future().wait();
 
-	INISettingsInterface saved(VMManager::GetGameSettingsPath({}, 0x1234abcd));
-	ASSERT_TRUE(saved.Load());
-	EXPECT_EQ(saved.GetStringValue("EmuCore", "DiscPath"), disc);
+		Press(&DrawSummarySettingsPage, ICON_FA_COMPACT_DISC " Disc Path");
+		Pick(ICON_FA_FILE " Disc.iso");
+		done.set_value();
+		reader.join();
 
-	std::this_thread::sleep_for(100ms); // the message fades in
-	Frame();
-	EXPECT_FALSE(ImGui::GetForegroundDrawList()->VtxBuffer.empty()) << "no message on the screen";
+		INISettingsInterface saved(VMManager::GetGameSettingsPath({}, 0x1234abcd));
+		ASSERT_TRUE(saved.Load());
+		EXPECT_EQ(saved.GetStringValue("EmuCore", "DiscPath"), disc);
+	}
+
+	static bool AMessageIsShown()
+	{
+		std::this_thread::sleep_for(100ms); // it fades in
+		Frame();
+		return !ImGui::GetForegroundDrawList()->VtxBuffer.empty();
+	}
+
+	std::string m_elf;
+};
+
+TEST_F(BigPictureDiscPath, ItIsSavedWhileTheDiscReaderIsBusyAndAMessageSaysTheListIsBehind)
+{
+	PickADisc();
+	EXPECT_TRUE(AMessageIsShown());
+}
+
+// No scan lists these again, so nothing promises the serial after the next one.
+TEST_F(BigPictureDiscPath, NoMessageForAFileThatIsGone)
+{
+	ASSERT_TRUE(FileSystem::DeleteFilePath(m_elf.c_str()));
+	PickADisc();
+	EXPECT_FALSE(AMessageIsShown());
+}
+
+TEST_F(BigPictureDiscPath, NoMessageForAFileInAnExcludedFolder)
+{
+	Base().SetStringList("GameList", "ExcludedPaths", {m_dir});
+	PickADisc();
+	EXPECT_FALSE(AMessageIsShown());
 }
 
 // ------------------------------------------------------------------ the file selector

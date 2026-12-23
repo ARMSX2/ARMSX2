@@ -1052,8 +1052,8 @@ void GameList::MarkForNextScan(const std::string& path)
 bool GameList::RescanPath(const std::string& path)
 {
 	FILESYSTEM_STAT_DATA sd;
-	if (!FileSystem::StatFile(path.c_str(), &sd))
-		return false;
+	if (!FileSystem::StatFile(path.c_str(), &sd) || IsPathExcluded(Host::GetBaseStringListSetting("GameList", "ExcludedPaths"), path))
+		return true;
 
 	// No wait: this runs on the thread that draws the menus.
 	Error error;
@@ -1069,13 +1069,6 @@ bool GameList::RescanPath(const std::string& path)
 
 	const PlayedTimeMap played_time(LoadPlayedTimeMap(GetPlayedTimeFile()));
 	s_custom_attributes_ini = LoadCustomProperties();
-
-	{
-		// cancel if excluded
-		const std::vector<std::string> excluded_paths(Host::GetBaseStringListSetting("GameList", "ExcludedPaths"));
-		if (IsPathExcluded(excluded_paths, path))
-			return false;
-	}
 
 	// re-scan!
 	if (!ScanFile(path, sd.ModificationTime, lock, played_time))
