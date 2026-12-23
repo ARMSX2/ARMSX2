@@ -153,7 +153,7 @@ object LibraryKeyboard {
      */
     fun open(
         initial: String,
-        onChange: (String) -> Unit,
+        onChange: (String) -> Unit = {},
         placeholder: String = "Search games…",
         punctuation: Boolean = false,
         systemKeyboard: Boolean = false,
@@ -191,6 +191,9 @@ object LibraryKeyboard {
             refreshUseSystemIme()
         }
     }
+
+    /** The system keyboard's own way to finish: its action key, or A on a controller. */
+    fun submit() = close()
 
     fun move(dx: Int, dy: Int) {
         val br = row.intValue; val bc = col.intValue
@@ -339,7 +342,7 @@ object LibraryKeyboard {
             placeholder = { Text(placeholder.value) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { ime?.hide(); close() }),
+            keyboardActions = KeyboardActions(onSearch = { ime?.hide(); submit() }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         // Summon the IME with the field, and make sure it goes away with the overlay — otherwise a

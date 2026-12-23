@@ -3804,7 +3804,8 @@ open class MainActivityRuntime : ComponentActivity() {
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             when (kc) {
-                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER ->
+                    com.armsx2.ui.home.LibraryKeyboard.submit()
                 KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK ->
                     com.armsx2.ui.home.LibraryKeyboard.close()
                 KeyEvent.KEYCODE_BUTTON_X -> com.armsx2.ui.home.LibraryKeyboard.backspace()

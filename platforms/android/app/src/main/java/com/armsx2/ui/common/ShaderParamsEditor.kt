@@ -115,6 +115,10 @@ object ShaderParamsEditor {
     /** True while the keyboard is up FOR US, so its close means "save with this name". */
     internal val saving = mutableStateOf(false)
 
+    /** The name to save the preset under: what was typed, once the keyboard has closed. */
+    internal val nameToSave: String?
+        get() = if (saving.value && !LibraryKeyboard.visible.value) LibraryKeyboard.text.value.trim().ifEmpty { null } else null
+
     /** Indices the cursor may land on — captions are skipped. Derived once per [lines]. */
     private val stops: List<Int> get() = lines.value.indices.filter { lines.value[it] !is ParamLine.Caption }
 
@@ -265,9 +269,9 @@ fun ShaderParamsEditorHost() {
     // The keyboard closing is the "done" signal for a save — it has no callback of its own.
     LaunchedEffect(LibraryKeyboard.visible.value) {
         if (ShaderParamsEditor.saving.value && !LibraryKeyboard.visible.value) {
+            val name = ShaderParamsEditor.nameToSave
             ShaderParamsEditor.saving.value = false
-            val name = LibraryKeyboard.text.value.trim()
-            if (name.isNotEmpty()) {
+            if (name != null) {
                 val path = withContext(Dispatchers.IO) {
                     ShaderParams.savePreset(context, name, req.preset, ShaderParamsEditor.overrides.value)
                 }
