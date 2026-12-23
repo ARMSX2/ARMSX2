@@ -191,7 +191,6 @@ public:
 
 	static const char* GetFormatName(Format format);
 	static bool IsASTCFormat(Format format);
-	static u32 GetCompressedBytesPerBlock(Format format);
 	static u32 GetCompressedBlockSize(Format format);
 	static u32 CalcUploadPitch(Format format, u32 width);
 	static u32 CalcUploadRowLengthFromPitch(Format format, u32 pitch);
@@ -199,7 +198,6 @@ public:
 	static bool IsFeedbackFormat(Format format);
 	static bool IsShaderWriteFormat(Format format);
 
-	u32 GetCompressedBytesPerBlock() const;
 	u32 GetCompressedBlockSize() const;
 	u32 CalcUploadPitch(u32 width) const;
 	u32 CalcUploadRowLengthFromPitch(u32 pitch) const;
