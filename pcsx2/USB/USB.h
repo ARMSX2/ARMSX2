@@ -37,6 +37,9 @@ namespace USB
 	float GetDeviceBindValue(u32 port, u32 bind_index);
 	void SetDeviceBindValue(u32 port, u32 bind_index, float value);
 
+	/// Works whatever the device plugged into the port has on this controller button. Nothing happens if it has nothing on it.
+	void SetDeviceButtonValue(u32 port, GenericInputBinding button, float value);
+
 	/// Called when a new input device is connected.
 	void InputDeviceConnected(const std::string_view identifier);
 

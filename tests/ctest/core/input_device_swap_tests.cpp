@@ -124,6 +124,10 @@ namespace
 			};
 			return dev;
 		}
+		std::span<const InputBindingInfo> Bindings(u32 subtype) const override
+		{
+			return (subtype < bindings.size()) ? bindings[subtype] : std::span<const InputBindingInfo>();
+		}
 		void SetBindingValue(USBDevice* dev, u32 bind, float value) const override
 		{
 			if (stop)
@@ -131,6 +135,7 @@ namespace
 			pressed.push_back(bind);
 		}
 
+		std::vector<std::span<const InputBindingInfo>> bindings; // by subtype
 		mutable std::vector<u32> pressed;
 		Stop* stop = nullptr;
 		static inline void (*free_device)(USBDevice*) = nullptr;
@@ -162,10 +167,11 @@ namespace
 			EmuConfig.USB = saved;
 		}
 
-		void Plug(DeviceType type)
+		void Plug(DeviceType type, u32 subtype = 0)
 		{
 			const Pcsx2Config old_config(EmuConfig);
 			EmuConfig.USB.Ports[0].DeviceType = type;
+			EmuConfig.USB.Ports[0].DeviceSubtype = subtype;
 			USB::CheckForConfigChanges(old_config);
 		}
 
@@ -194,4 +200,45 @@ TEST_F(UsbSwap, ClosingTheDevicesWaitsForAPress)
 	ExpectSwapWaitsForInput(stop, [] { USB::SetDeviceBindValue(0, 7, 1.0f); }, USBclose);
 	USB::SetDeviceBindValue(0, 8, 1.0f); // finds no device
 	EXPECT_EQ(gun->pressed, std::vector<u32>{7});
+}
+
+TEST_F(UsbSwap, AControllerButtonWorksWhatThePluggedInDeviceHasOnIt)
+{
+	static constexpr InputBindingInfo gun_binds[] = {
+		{"Aim", "Aim", nullptr, InputBindingInfo::Type::Pointer, 2, GenericInputBinding::Cross},
+		{"Trigger", "Trigger", nullptr, InputBindingInfo::Type::Button, 13, GenericInputBinding::Cross},
+		{"Up", "Up", nullptr, InputBindingInfo::Type::HalfAxis, 4, GenericInputBinding::DPadUp},
+	};
+	static constexpr InputBindingInfo other_gun_binds[] = {
+		{"Trigger", "Trigger", nullptr, InputBindingInfo::Type::Button, 9, GenericInputBinding::Cross},
+	};
+	gun->bindings = {gun_binds, other_gun_binds};
+
+	USB::SetDeviceButtonValue(0, GenericInputBinding::Cross, 1.0f);
+	USB::SetDeviceButtonValue(0, GenericInputBinding::DPadUp, 1.0f);
+	USB::SetDeviceButtonValue(0, GenericInputBinding::Circle, 1.0f);
+	USB::SetDeviceButtonValue(1, GenericInputBinding::Cross, 1.0f); // an empty port
+	EXPECT_EQ(gun->pressed, (std::vector<u32>{13, 4}));
+
+	Plug(DEVTYPE_GUNCON2, 1);
+	USB::SetDeviceButtonValue(0, GenericInputBinding::Cross, 1.0f);
+	EXPECT_EQ(gun->pressed, (std::vector<u32>{13, 4, 9}));
+
+	// The keyboard has nothing on a controller button, and does not get the gun's.
+	Plug(DEVTYPE_HIDKEYBOARD);
+	USB::SetDeviceButtonValue(0, GenericInputBinding::Cross, 1.0f);
+	EXPECT_TRUE(keyboard->pressed.empty());
+	EXPECT_EQ(gun->pressed.size(), 3u);
+}
+
+TEST_F(UsbSwap, ASwapWaitsForAControllerButtonToo)
+{
+	static constexpr InputBindingInfo binds[] = {
+		{"Trigger", "Trigger", nullptr, InputBindingInfo::Type::Button, 13, GenericInputBinding::Cross},
+	};
+	gun->bindings = {binds};
+	gun->stop = &stop;
+	ExpectSwapWaitsForInput(
+		stop, [] { USB::SetDeviceButtonValue(0, GenericInputBinding::Cross, 1.0f); }, [this] { Plug(DEVTYPE_NONE); });
+	EXPECT_EQ(gun->pressed, std::vector<u32>{13});
 }

@@ -42,9 +42,10 @@ namespace USB
 static OHCIState* s_qemu_ohci = nullptr;
 static USBDevice* s_usb_device[USB::NUM_PORTS] = {};
 static const DeviceProxy* s_usb_device_proxy[USB::NUM_PORTS] = {};
+static u32 s_usb_device_subtype[USB::NUM_PORTS] = {};
 
-// Held to plug a device into s_usb_device or take it out, and while SetDeviceBindValue is inside one, because
-// Android's input comes in on the UI thread.
+// Held to plug a device into s_usb_device or take it out, and while SetDeviceBindValue or SetDeviceButtonValue is
+// inside one, because Android's input comes in on the UI thread.
 static std::mutex s_usb_device_mutex;
 
 static s64 s_usb_clocks = 0;
@@ -95,6 +96,7 @@ bool USB::CreateDevice(u32 port)
 	std::lock_guard lock(s_usb_device_mutex);
 	s_usb_device[port] = dev;
 	s_usb_device_proxy[port] = proxy;
+	s_usb_device_subtype[port] = portcfg.DeviceSubtype;
 	return true;
 }
 
@@ -643,6 +645,25 @@ void USB::SetDeviceBindValue(u32 port, u32 bind_index, float value)
 		return;
 
 	s_usb_device_proxy[port]->SetBindingValue(s_usb_device[port], bind_index, value);
+}
+
+void USB::SetDeviceButtonValue(u32 port, GenericInputBinding button, float value)
+{
+	pxAssert(port < NUM_PORTS);
+	std::lock_guard lock(s_usb_device_mutex);
+	if (!s_usb_device[port])
+		return;
+
+	for (const InputBindingInfo& bi : s_usb_device_proxy[port]->Bindings(s_usb_device_subtype[port]))
+	{
+		// A pointer or a motor is not something a button press works.
+		if (bi.generic_mapping == button &&
+			(bi.bind_type == InputBindingInfo::Type::Button || bi.bind_type == InputBindingInfo::Type::HalfAxis))
+		{
+			s_usb_device_proxy[port]->SetBindingValue(s_usb_device[port], bi.bind_index, value);
+			return;
+		}
+	}
 }
 
 void USB::InputDeviceConnected(const std::string_view identifier)

@@ -1403,50 +1403,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setPadVibration(JNIEnv *env, jclass clazz,
 // (all input is serial on the UI thread) except for the brief enablePad2 window.
 static std::mutex s_pad_mutex;
 
-// ---- USB device <- pad bridge -----------------------------------------------------------------
-//
-// Every emulated USB device (Buzz, Rock Band kit, Keyboardmania, BeatMania, GunCon 2, ...) takes its
-// buttons through InputManager BINDINGS, which on desktop are mapped to a keyboard or pad in the
-// bindings UI. Android has no such UI and no InputManager sources, so an attached device would sit
-// there inert.
-//
-// Bridge it instead of building a second binding editor: every InputBindingInfo carries a
-// generic_mapping (Cross, DPadUp, L1, ...), so on attach we build GenericInputBinding -> bind_index
-// for the device and forward each pad press to the matching bind. The player's existing controls —
-// physical pad, on-screen buttons, macros, everything that funnels through applyPadButton — drive
-// the USB device with no extra setup. A device whose binding has no generic mapping (Gametrak axes,
-// the printer) simply gets nothing, which is correct: there is no sensible pad button for it.
-static s32 s_usb_generic_binds[2][static_cast<size_t>(GenericInputBinding::Count)];
-
-static void RebuildUsbGenericBinds(u32 port) {
-    if (port > 1)
-        return;
-    for (size_t i = 0; i < static_cast<size_t>(GenericInputBinding::Count); i++)
-        s_usb_generic_binds[port][i] = -1;
-
-    auto lock = Host::GetSettingsLock();
-    SettingsInterface* si = Host::Internal::GetBaseSettingsLayer();
-    if (!si)
-        return;
-    const std::string dev = USB::GetConfigDevice(*si, port);
-    if (dev.empty() || dev == "None")
-        return;
-    const u32 subtype = USB::GetConfigSubType(*si, port, dev);
-    for (const InputBindingInfo& bi : USB::GetDeviceBindings(dev, subtype))
-    {
-        if (bi.generic_mapping == GenericInputBinding::Unknown)
-            continue;
-        // Buttons and half-axes only: a Pointer/Motor bind is not a pad button press.
-        if (bi.bind_type != InputBindingInfo::Type::Button &&
-            bi.bind_type != InputBindingInfo::Type::HalfAxis)
-        {
-            continue;
-        }
-        s_usb_generic_binds[port][static_cast<size_t>(bi.generic_mapping)] = static_cast<s32>(bi.bind_index);
-    }
-    Console.WriteLnFmt("@@ANDROID_USB@@ bridged '{}' subtype={} on port {}", dev, subtype, port + 1);
-}
-
 // Plug the devices the settings name for both ports into a running game, and unplug what they no
 // longer name, the way desktop's ApplySettings does when a port changes (USB::CheckForConfigChanges).
 //
@@ -1929,17 +1885,15 @@ static void applyPadButton(u32 port, jint p_key, jint p_range, jboolean p_keyPre
     // Held for the USB mirror too, not only the pad: a settings change can swap the USB device
     // out from under it (ApplyUsbPortsToRunningVM).
     std::lock_guard<std::mutex> lk(s_pad_mutex);
-    // Mirror to an attached USB device when this button has a generic equivalent (see
-    // RebuildUsbGenericBinds). Harmless when nothing is attached — the table is all -1.
+    // Work an attached USB device (Buzz, Rock Band kit, GunCon 2, ...) with the button too. Desktop maps the
+    // device's own controls to a keyboard or pad in its bindings UI. Android has no such UI, but the core knows
+    // which controller button each control stands for, so the player's pad, touch buttons and macros drive the
+    // device with no extra setup.
     if (port <= 1)
     {
         const GenericInputBinding generic = PadKeyToGeneric(p_key);
         if (generic != GenericInputBinding::Unknown)
-        {
-            const s32 bind = s_usb_generic_binds[port][static_cast<size_t>(generic)];
-            if (bind >= 0)
-                USB::SetDeviceBindValue(port, static_cast<u32>(bind), state);
-        }
+            USB::SetDeviceButtonValue(port, generic, state);
     }
 
     // An arcade board's controls (see ArcadePadEvent). A cabinet's players are on its JVS board and
@@ -2949,7 +2903,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbSetDeviceType(JNIEnv* env, jclass, jint 
     Console.WriteLnFmt("@@ANDROID_USB@@ port={} type={} index={}", port + 1, type,
         USB::DeviceTypeNameToIndex(type));
     lock.unlock();
-    RebuildUsbGenericBinds(static_cast<u32>(port));
     // Into a running game now. Restart is still recommended, since many games only look for USB
     // devices at boot, but a game that watches the port sees the plug go in.
     ApplyUsbPortsToRunningVM();
@@ -3000,7 +2953,6 @@ Java_kr_co_iefriends_pcsx2_NativeApp_usbSetDeviceSubtype(JNIEnv* env, jclass, ji
     USB::SetConfigSubType(*si, static_cast<u32>(port), dev, static_cast<u32>(subtype));
     si->Save();
     lock.unlock();
-    RebuildUsbGenericBinds(static_cast<u32>(port));
     ApplyUsbPortsToRunningVM();
 }
 
