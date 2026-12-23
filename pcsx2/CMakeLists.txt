@@ -114,6 +114,7 @@ set(pcsx2Sources
 	GamePanels/SonsOfLiberty.cpp
 	GamePanels/ArmoredCore3.cpp
 	GamePanels/Katamari.cpp
+	GamePanels/Sly3.cpp
 	GamePanels/Burnout3.cpp
 	GamePanels/GranTurismo4.cpp
 	GamePanels/Colossus.cpp

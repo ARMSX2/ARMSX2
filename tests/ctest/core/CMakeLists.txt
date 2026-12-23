@@ -100,6 +100,7 @@ add_pcsx2_test(core_test
 	sons_of_liberty_tests.cpp
 	armored_core_3_tests.cpp
 	katamari_tests.cpp
+	sly_3_tests.cpp
 	burnout_3_tests.cpp
 	gran_turismo_4_tests.cpp
 	colossus_tests.cpp

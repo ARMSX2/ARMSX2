@@ -49,6 +49,7 @@ namespace GamePanels
 			{"SLUS-21267", 0x270F8C03, Game::MostWanted, MOST_WANTED_PANEL},
 			{"SLUS-21087", 0x455DD546, Game::ShaolinMonks, SHAOLIN_MONKS_PANEL},
 			{"SLUS-20964", 0x0BED0AF9, Game::DevilMayCry3, DEVIL_MAY_CRY_3_PANEL},
+			{"SCUS-97464", 0x8BC95883, Game::Sly3, SLY_3_PANEL},
 		};
 	} // namespace
 

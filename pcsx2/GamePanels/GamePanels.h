@@ -52,6 +52,7 @@ namespace GamePanels
 		MostWanted,
 		ShaolinMonks,
 		DevilMayCry3,
+		Sly3,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -240,6 +241,12 @@ namespace GamePanels
 		Controls, // the button of each DevilControl, four bits each with the first lowest: which bit it has in the pad's own word
 		Moves, // how many moves he has with the weapon in hand
 		StyleMoves, // and in his style with that weapon and with the gun in hand
+		// Sly 3. Scene is the number of the area with a map, or 0. East and North are in the game's own unit, about a centimetre.
+		Thief, // who is played: a SlyThief
+		GadgetL1, // the gadget on this button: its number in the game (the lowest 8 bits), what it costs in gadget power (the next
+		GadgetL2, // 8), and whether it costs that for as long as it is held (bit 16). 0 for a button without one
+		GadgetR2,
+		Goals, // how many lines about the job there are in Points
 		Points,
 	};
 
@@ -848,6 +855,38 @@ namespace GamePanels
 	/// Outside of a race it holds the Route from ROUTE_AT on, a place in each value like those of the markers.
 	inline constexpr u32 ROUTE_AT = 36;
 	inline constexpr u32 ROUTE_COUNT = POINT_COUNT - ROUTE_AT;
+
+	/// Who is played in Sly 3.
+	enum class SlyThief : s32
+	{
+		Sly,
+		Bentley,
+		Murray,
+		Guru,
+		PandaKing,
+	};
+
+	/// In Sly 3 Points holds Nearby marks instead, at most this many, two values each: the place in the game's own unit (east
+	/// high, north low), and its SlyMark. From SLY_JOB on it holds the name of the job he is on, or nothing. Then come Goals lines
+	/// of SLY_LINE_SIZE values: what he has to do now, or without a job the names of the ones he can start, in the order of
+	/// their marks. From SLY_GADGETS on it holds the names of the gadgets on L1, L2 and R2. All texts are in ASCII, four characters
+	/// to a value with the first lowest, up to a 0 or to the end.
+	inline constexpr u32 SLY_MARK_COUNT = 6;
+	inline constexpr u32 SLY_JOB = 2 * SLY_MARK_COUNT;
+	inline constexpr u32 SLY_JOB_SIZE = 6;
+	inline constexpr u32 SLY_LINES = SLY_JOB + SLY_JOB_SIZE;
+	inline constexpr u32 SLY_LINE_SIZE = 9;
+	inline constexpr u32 SLY_LINE_COUNT = 3;
+	inline constexpr u32 SLY_GADGETS = SLY_LINES + SLY_LINE_COUNT * SLY_LINE_SIZE;
+	inline constexpr u32 SLY_GADGET_SIZE = 6;
+
+	/// What a waypoint of Sly 3 stands for.
+	enum class SlyMark : u32
+	{
+		Safehouse,
+		Job, // where one begins
+		Goal, // where the job goes on
+	};
 
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);

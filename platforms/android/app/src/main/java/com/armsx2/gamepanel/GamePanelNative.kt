@@ -39,6 +39,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     MostWanted({ NeedForSpeedGauges(MostWanted) }),
     ShaolinMonks(::ShaolinMonksGauges),
     DevilMayCry3(::DevilMayCryGauges),
+    Sly3(::SlyGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -61,7 +62,8 @@ internal enum class Field {
     Score, TimeLeft, Arcade, Downed, Targets, Order, Warnings, Reach, MapSide, MapEast, MapNorth, Jammed, Rings, Equipped,
     Breath, BreathCap, Others, Phase, Alarm, Doors, Weak, Balls, Raging, CopHeat, GangHeat, Seen, Circles, Drugs, Nitrous,
     Covered, Board, Route, SlowMotion, Chase, ChaseTime, Police, Wrecked, Damaged, Backup, Caught, Hidden, Cost, Bounty,
-    Milestones, Gate, Gates, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Points,
+    Milestones, Gate, Gates, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
+    GadgetL1, GadgetL2, GadgetR2, Goals, Points,
 }
 
 /** One sample of a game's own gauges. */
