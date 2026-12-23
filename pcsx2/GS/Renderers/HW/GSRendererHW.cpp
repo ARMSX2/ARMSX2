@@ -6673,9 +6673,8 @@ void GSRendererHW::Draw()
 					GSTexture* new_tex = rt->m_texture;
 					rt->m_texture = src->m_texture;
 					rt->m_unscaled_size = old_unscaled;
-					src->m_target_direct = false;
-					src->m_shared_texture = false;
 					GSTextureCache::SetSourceTexture(src, new_tex, new_size, m_cached_ctx.TEX0.PSM);
+					GSTextureCache::GiveTextureToSource(src);
 				}
 			}
 		}

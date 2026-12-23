@@ -677,10 +677,11 @@ namespace
 				src.m_region.SetY(8, 32);
 			if (!direct)
 			{
-				// Model a converted source with its own texture and matching cache charge.
+				// Model a converted source: its texture is its own and is counted with the sources'.
 				auto* copy = input(512, 0);
 				ASSERT_NE(copy, nullptr);
 				src.m_texture = copy->m_texture;
+				ASSERT_TRUE(GSTextureCache::SourceTakesTargetTexture(&src, copy));
 				copy->m_texture = nullptr;
 				g_texture_cache->RemoveTarget(copy);
 			}

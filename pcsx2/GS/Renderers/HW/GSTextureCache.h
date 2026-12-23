@@ -671,7 +671,7 @@ public:
 protected:
 	PaletteMap m_palette_map;
 	SourceMap m_src;
-	u64 m_source_memory_usage = 0;
+	u64 m_source_memory_usage = 0; ///< The textures the sources own, copies of a target's included, and the palettes.
 	HashCacheMap m_hash_cache;
 	u64 m_hash_cache_memory_usage = 0;
 	u64 m_hash_cache_replacement_memory_usage = 0;
@@ -712,7 +712,7 @@ protected:
 
 	TargetList m_dst[2];
 	FastList<TargetHeightElem> m_target_heights;
-	u64 m_target_memory_usage = 0;
+	u64 m_target_memory_usage = 0; ///< The textures the targets own.
 
 	/// True from a renderer reset until a display lookup first finds a target to present. While
 	/// it holds, nothing the hardware renderer has drawn has reached the screen yet, so a display
@@ -1275,6 +1275,9 @@ public:
 	/// When `src` shares `t`'s texture, it takes the texture for its own (no longer direct or shared), and the caller
 	/// must not recycle it with `t`. A source with a texture of its own keeps it. Returns whether the texture was taken.
 	static bool SourceTakesTargetTexture(Source* src, const Target* t);
+	/// Makes the texture `src` shares, which a target owned, the source's own (no longer direct or shared), and moves
+	/// its bytes from the targets' count to the sources'.
+	static void GiveTextureToSource(Source* src);
 
 	/// True when s is the draw-scoped temporary source that InvalidateTemporarySource() will delete.
 	bool IsTemporarySource(const Source* s) const { return s && s == m_temporary_source; }

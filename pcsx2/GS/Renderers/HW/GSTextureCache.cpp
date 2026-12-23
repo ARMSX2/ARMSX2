@@ -3566,6 +3566,7 @@ GSTextureCache::Target* GSTextureCache::ProcessTargetAfterLookup(RescaleHelper& 
 		if (!tex)
 			return nullptr;
 		g_gs_device->StretchRectAuto(dst->m_texture, FullSrcRect, tex, rescaler.m_dRect, Nearest, 32, 24);
+		m_target_memory_usage = (m_target_memory_usage - dst->m_texture->GetMemUsage()) + tex->GetMemUsage();
 		g_gs_device->Recycle(dst->m_texture);
 
 		dst->m_texture = tex;
@@ -3647,10 +3648,7 @@ GSTextureCache::Target* GSTextureCache::ProcessTargetAfterLookup(RescaleHelper& 
 				dst->m_unscaled_size = rescaler.m_new_size;
 			}
 			if (keep_old)
-			{
-				src->m_target_direct = false;
-				src->m_shared_texture = false;
-			}
+				GiveTextureToSource(src);
 		}
 		dst->m_valid = valid;
 
@@ -4528,7 +4526,11 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 									g_gs_device->CopyRect(old_dst->m_texture, tex, GSVector4i(0, ScaleNativeToDevice(height_adjust, old_dst->m_scale), old_dst->m_texture->GetWidth(), old_dst->m_texture->GetHeight()), 0, 0);
 									// The draw's source keeps the old texture when it shares it.
 									if (!source_reads(old_dst) || !SourceTakesTargetTexture(src, old_dst))
+									{
+										m_target_memory_usage -= old_dst->m_texture->GetMemUsage();
 										g_gs_device->Recycle(old_dst->m_texture);
+									}
+									m_target_memory_usage += tex->GetMemUsage();
 									old_dst->m_texture = tex;
 								}
 							}
@@ -7447,9 +7449,17 @@ bool GSTextureCache::SourceTakesTargetTexture(Source* src, const Target* t)
 {
 	if (!SourceSharesTargetTexture(src, t))
 		return false;
+	GiveTextureToSource(src);
+	return true;
+}
+
+void GSTextureCache::GiveTextureToSource(Source* src)
+{
+	const u64 bytes = src->m_texture->GetMemUsage();
+	g_texture_cache->m_target_memory_usage -= bytes;
+	g_texture_cache->m_source_memory_usage += bytes;
 	src->m_target_direct = false;
 	src->m_shared_texture = false;
-	return true;
 }
 
 void GSTextureCache::InvalidateSourcesFromTarget(Target* t, Source* keep)
@@ -7657,7 +7667,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 				return fail();
 			}
 
-			m_target_memory_usage += dTex->GetMemUsage();
+			m_source_memory_usage += dTex->GetMemUsage();
 
 			// copy the rt in
 			const GSVector4i area(GSVector4i(x, y, x + w, y + h).rintersect(GSVector4i(sTex->GetSize()).zwxy()));
@@ -7970,7 +7980,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 
 			src->m_shared_texture = false;
 			src->m_target_direct = false;
-			m_target_memory_usage += dTex->GetMemUsage();
+			m_source_memory_usage += dTex->GetMemUsage();
 			src->m_texture = dTex;
 
 			if (use_texture)
@@ -9457,10 +9467,7 @@ GSTextureCache::Source::~Source()
 	// to recycle.
 	if (!m_shared_texture && !m_from_hash_cache && m_texture)
 	{
-		if (m_from_target)
-			g_texture_cache->m_target_memory_usage -= m_texture->GetMemUsage();
-		else
-			g_texture_cache->m_source_memory_usage -= m_texture->GetMemUsage();
+		g_texture_cache->m_source_memory_usage -= m_texture->GetMemUsage();
 		g_gs_device->Recycle(m_texture);
 	}
 }
