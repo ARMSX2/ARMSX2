@@ -449,7 +449,8 @@ namespace GSLsfg
 			Vulkan::vk::Buffer overlay_indices;
 			VkDeviceSize overlay_vertex_bytes = 0;
 			VkDeviceSize overlay_index_bytes = 0;
-			/// Descriptor sets for the overlay's textures, when the device does not push them.
+			/// Descriptor sets for the overlay's textures and for DrawTurned, when the device does not push
+			/// them. Reset once the GPU is done with the slot's last frame.
 			VkDescriptorPool overlay_pool = VK_NULL_HANDLE;
 			/// A generated frame on a turned present: the part shown, copied here to be drawn turned
 			/// (DrawTurned), and the quad it is drawn with.
@@ -760,8 +761,6 @@ namespace GSLsfg
 
 			GSDeviceVK* const dev = GSDeviceVK::GetInstance();
 			const bool push = dev->UsesPushDescriptors();
-			if (!push)
-				vkResetDescriptorPool(s_vk_device, slot.overlay_pool, 0);
 
 			float probe_x, probe_y;
 			const bool rotated = dev->OverlayPixelToSwapChain(0.0f, 0.0f, probe_x, probe_y);
@@ -1561,6 +1560,8 @@ namespace GSLsfg
 				return false;
 			}
 		}
+		if (slot.overlay_pool != VK_NULL_HANDLE)
+			vkResetDescriptorPool(s_vk_device, slot.overlay_pool, 0);
 		if (slot.timed)
 		{
 			u64 ticks[2] = {};

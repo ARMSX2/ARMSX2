@@ -253,6 +253,37 @@ TEST_P(VkWindowPresent, OnlyATurnedWindowGetsANewChainWhenItIsSuboptimal)
 	EXPECT_EQ(state.swap_chains, chains + 1);
 }
 
+// A window that is turned, on a GPU without push descriptors: every generated picture is drawn turned, with a descriptor
+// set of its own from the slot's pool. There is no overlay, which has sets from that pool too.
+TEST_F(VkFrameGeneration, DrawsEveryGeneratedPictureTurned)
+{
+	FakeVulkan::Gpu gpu = Plain();
+	gpu.extensions.erase("VK_KHR_push_descriptor");
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true, 2, gpu));
+	state.surface_transform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+	g_gs_device->ResizeWindow(0, 0, 1.0f);
+
+	GSTexture* no_circuits[3] = {};
+	GSVector4 rects[3] = {};
+	g_gs_device->Merge(no_circuits, rects, rects, nullptr, GSVector2i(512, 448), GSRegPMODE{}, GSRegEXTBUF{}, 0);
+	ASSERT_TRUE(g_gs_device->GetCurrent());
+	const auto present = [] {
+		ImGui::NewFrame();
+		ASSERT_EQ(g_gs_device->BeginPresent(false), GSDevice::PresentResult::OK);
+		g_gs_device->NotePresentHasNewFrame();
+		g_gs_device->NotePresentGeometry(GSVector4i(0, 0, 512, 448), GSVector4(0.0f, 0.0f, 640.0f, 480.0f), true, true);
+		state.draws.clear();
+		g_gs_device->EndPresent();
+	};
+	ASSERT_NO_FATAL_FAILURE(present());
+	// More presents than a pool has sets, for each of the slots.
+	for (size_t i = 0; i < 256 * state.swap_chain_images.size() + 10; i++)
+	{
+		ASSERT_NO_FATAL_FAILURE(present());
+		ASSERT_EQ(state.draws.size(), 1u) << "present " << i;
+	}
+}
+
 // The pictures are asked for a few refreshes ahead of now, so the period has to be the screen's present one.
 TEST_F(VkFrameGeneration, ReadsTheRefreshPeriodAgainWhenTheScreensRateChanges)
 {
