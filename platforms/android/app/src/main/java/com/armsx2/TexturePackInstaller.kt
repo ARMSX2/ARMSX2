@@ -166,20 +166,27 @@ object TexturePackInstaller {
             archive.delete()
 
             onProgress(Progress.Installing)
+            val contents = contentsOf(extracted)
             val dest = File(File(root, "textures"), serial.uppercase())
-            if (!commit(extracted, File(dest, "replacements"))) {
+            val placed = putInPlace(
+                extracted, File(dest, "replacements"), TexturePackInstallState.contentsFor(serial),
+            )
+            if (!placed.ok) {
                 return Outcome(false, "Could not write to the textures folder")
             }
 
             TexturePackInstallState.record(
-                packId = pack.id,
-                serial = serial.uppercase(),
-                version = pack.version,
-                name = pack.name,
-                format = pack.format.wireName,
-                schema = if (pack.format == TextureCatalog.ArchiveFormat.TAR_ZSTD) 2 else 1,
-                archiveRevision = pack.archiveRevision,
-                sha256 = pack.sha256,
+                TexturePackInstallState.Installed(
+                    packId = pack.id,
+                    serial = serial.uppercase(),
+                    version = pack.version,
+                    name = pack.name,
+                    format = pack.format.wireName,
+                    schema = if (pack.format == TextureCatalog.ArchiveFormat.TAR_ZSTD) 2 else 1,
+                    archiveRevision = pack.archiveRevision,
+                    sha256 = pack.sha256,
+                    contents = contents,
+                ),
             )
             return Outcome(true)
         } catch (e: Exception) {
@@ -540,26 +547,44 @@ object TexturePackInstaller {
     // ---- commit -------------------------------------------------------------------------------
 
     /**
-     * Swaps [staged] into [target], keeping the previous contents until the new ones are in place.
-     * A failed rename mid-way would otherwise leave the user with no textures at all.
+     * The names, sizes and times of the files under [dir], as one digest: another one once a file is
+     * added, removed or replaced. Times count in steps of two seconds, all that a FAT card keeps.
      */
-    private fun commit(staged: File, target: File): Boolean {
+    internal fun contentsOf(dir: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        dir.walkTopDown().filter(File::isFile)
+            .map { "${it.relativeTo(dir).path}\t${it.length()}\t${it.lastModified() / 2000}\n" }
+            .sorted()
+            .forEach { digest.update(it.toByteArray()) }
+        return hex(digest.digest())
+    }
+
+    /** What [putInPlace] did: whether the pack is in place, and the folder that now holds the textures
+     *  the game had before, if they were kept. */
+    internal data class Placed(val ok: Boolean, val kept: File? = null)
+
+    /**
+     * Swaps [staged] into [target], keeping the previous contents until the new ones are in place.
+     * A failed rename mid-way would otherwise leave the user with no textures at all. [recorded] is
+     * what the install records say the game's folder should hold ([contentsOf]).
+     */
+    internal fun putInPlace(staged: File, target: File, recorded: Set<String>): Placed {
         val backup = File(target.parentFile, "${target.name}.old")
         backup.deleteRecursively()
         target.parentFile?.mkdirs()
         val hadPrevious = target.exists()
         if (hadPrevious && !target.renameTo(backup)) {
             Log.w(TAG, "could not move existing replacements aside")
-            return false
+            return Placed(false)
         }
         if (!staged.renameTo(target)) {
             // Put the old pack back rather than leaving the game with nothing.
             if (hadPrevious) backup.renameTo(target)
             Log.w(TAG, "could not move staged pack into place")
-            return false
+            return Placed(false)
         }
         backup.deleteRecursively()
-        return true
+        return Placed(true)
     }
 
     /**

@@ -38,6 +38,21 @@ class TexturePackInstallStateTest {
     private fun b2(revision: Long = 1L, sha256: String = digest) =
         installed(schema = 2, format = "tar+zstd", revision = revision, sha256 = sha256)
 
+    // ---- the stored record ------------------------------------------------------------------------
+
+    @Test
+    fun aRecordReadsBackAsItWasWritten() {
+        val written = b2(revision = 7).copy(contents = "C".repeat(64))
+        val stored = org.json.JSONObject(written.toJson().toString())
+        assertEquals(written, TexturePackInstallState.Installed.fromJson(written.packId, stored))
+    }
+
+    @Test
+    fun aRecordFromBeforeTheContentsWereKeptHasNone() {
+        val stored = org.json.JSONObject("""{"serial":"SCUS-00000","version":"v1","name":"Pack"}""")
+        assertEquals(installed(), TexturePackInstallState.Installed.fromJson("pack-1", stored))
+    }
+
     // ---- nothing installed ----------------------------------------------------------------------
 
     @Test

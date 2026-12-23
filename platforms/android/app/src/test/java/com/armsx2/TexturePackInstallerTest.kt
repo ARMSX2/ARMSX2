@@ -3,6 +3,7 @@ package com.armsx2
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
@@ -41,6 +42,33 @@ class TexturePackInstallerTest {
         assertTrue(a == b)
         // Locale-independent: Turkish "I" must not dot itself, regardless of device locale.
         assertTrue(TextureArchivePath.collisionKey("FILE.KTX") == TextureArchivePath.collisionKey("file.ktx"))
+    }
+
+    // ---- What a folder holds ----
+
+    @Test
+    fun contentsChangeWithEveryFileAndNotWithTheFoldersName() {
+        val pack = File(gameFolder(), "replacements")
+        val before = TexturePackInstaller.contentsOf(pack)
+        val moved = File(pack.parentFile, "elsewhere")
+        assertTrue(pack.renameTo(moved))
+        assertEquals(before, TexturePackInstaller.contentsOf(moved))
+
+        val added = File(moved, "sub/mine.png")
+        added.writeText("mine")
+        assertNotEquals(before, TexturePackInstaller.contentsOf(moved))
+        assertTrue(added.delete())
+        assertEquals(before, TexturePackInstaller.contentsOf(moved))
+
+        // Another texture of the same size under the same name, as two DXT textures of one size are.
+        val replaced = File(moved, "a.ktx")
+        val time = replaced.lastModified()
+        replaced.writeText("b")
+        assertTrue(replaced.setLastModified(time + 60_000))
+        assertNotEquals(before, TexturePackInstaller.contentsOf(moved))
+        assertTrue(replaced.setLastModified(time))
+        assertTrue(File(moved, "sub/b.ktx").delete())
+        assertNotEquals(before, TexturePackInstaller.contentsOf(moved))
     }
 
     // ---- Removing a pack ----
