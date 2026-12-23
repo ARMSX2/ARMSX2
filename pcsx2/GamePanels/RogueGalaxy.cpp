@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -396,6 +397,57 @@ namespace GamePanels
 
 		constexpr Drawing MAP = {GatherMap, DrawMap};
 
+		std::vector<Switch> RogueGalaxySwitches(const Memory& m)
+		{
+			std::vector<Switch> switches;
+			const u32 kept = CurrentMap(m) ? 0 : Bit(Item::Other);
+			constexpr float far_away = 2000; // the screen is 448 high
+
+			// The height of the small map. The game writes it when the large one opens, and again when that closes.
+			if (const u32 planet = m.Object(0x4bb460))
+			{
+				constexpr u32 height = 302;
+				const Switch map[] = {{Bit(Item::Map) | kept, planet + 0x10c, 0xffff0000, static_cast<u32>(far_away) << 16, height << 16}};
+				switches = FixedSwitches(m, map);
+			}
+
+			// The step that draws the compass. The flags of a step have a bit for now and more bits for later: for a menu or a film
+			// the game moves them up by one, and down again afterwards. They are the same as those of the step that turns the
+			// compass, and with none of them it does not come back by itself.
+			constexpr u32 drawing = 0x4d8820, turning = 0x4d8350;
+			const u32 name = m.Object(drawing), other_name = m.Object(turning);
+			if (name && m.Text(name, "Draw Compass") && other_name && m.Text(other_name, "Step Compass"))
+			{
+				const u32 flags = m.Read<u16>(turning + 12);
+				const bool gone = flags && !m.Read<u16>(drawing + 12);
+				switches.push_back({Bit(Item::Compass) | kept, drawing + 12, 0xffff, 0, flags, gone});
+			}
+
+			// The display of a fight has a list of parts, which start with their number and their group. The boxes of the party
+			// slide in from the side, and nothing but this changes their height: where they are and where they come to rest.
+			if (!m.Object(0x527020))
+				return switches; // it is not loaded, and there is something else in its place
+			struct Part
+			{
+				u32 address, kind;
+				float height;
+			};
+			constexpr Part parts[] = {{0x6a833c, 0x10002, 376}, // the line behind the boxes
+				{0x6a83d0, 0x10003, 367}, {0x6a8464, 0x10004, 367}, {0x6a84f8, 0x10005, 367}, // the action gauges
+				{0x6a858c, 6, 380}, {0x6a8998, 13, 380}, {0x6a8da4, 20, 380}};
+			std::vector<Switch> boxes;
+			for (const Part& part : parts)
+			{
+				if (m.Read(part.address) != part.kind)
+					return switches;
+				for (const u32 height : {0x18u, 0x64u})
+					boxes.push_back({Bit(Item::Party), part.address + height, ~0u, std::bit_cast<u32>(far_away), std::bit_cast<u32>(part.height)});
+			}
+			boxes = FixedSwitches(m, boxes);
+			switches.insert(switches.end(), boxes.begin(), boxes.end());
+			return switches;
+		}
+
 		constexpr Texture ROGUE_GALAXY_TEXTURES[] = {
 			{.name = "map", .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &MAP},
 			{"faces", 256, 128, 8, Layout::Upload, 0x993690, 0x99b690, 0xc14d3bff},
@@ -406,5 +458,6 @@ namespace GamePanels
 	constexpr Panel ROGUE_GALAXY_PANEL = {
 		.read = ReadRogueGalaxy,
 		.memory = ROGUE_GALAXY_TEXTURES,
+		.switches = RogueGalaxySwitches,
 	};
 } // namespace GamePanels

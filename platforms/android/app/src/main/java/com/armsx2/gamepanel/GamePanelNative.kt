@@ -29,7 +29,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
 internal enum class Item {
     Map, Speed, Rank, Lap, Times, Health, Stamina, Weapon, Foe, Money, Adrenaline, HeroPoints, Wanted, Clock,
-    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Camouflage, Other,
+    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Camouflage, Party, Compass, Other,
 }
 
 /** The values of a [GamePanelFrame]: GamePanels::Field, in its order. */

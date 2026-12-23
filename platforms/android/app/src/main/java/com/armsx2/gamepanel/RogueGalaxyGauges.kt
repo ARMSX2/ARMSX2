@@ -17,6 +17,10 @@ internal class RogueGalaxyGauges : GameGauges() {
     /** How many cells of the map there are from the player to the rim. */
     private var reach = NEAR
 
+    /** North is up on the page's map, so with the map the compass can go too. */
+    override fun draws(pictures: Pictures): Set<Item> =
+        setOf(Item.Party) + if (pictures.hasStreets) setOf(Item.Map, Item.Compass) else emptySet()
+
     override val bar = BarColours(NIGHT, PAPER, CYAN)
 
     /** The map, which is the first of the game's pictures in memory. */

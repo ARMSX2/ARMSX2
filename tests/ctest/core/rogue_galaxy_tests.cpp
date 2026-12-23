@@ -7,7 +7,9 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
+#include <iterator>
 #include <string>
+#include <utility>
 
 using namespace GamePanelTest;
 
@@ -526,4 +528,126 @@ TEST(GamePanelArt, RogueGalaxyFindsTheMarksOfTheMap)
 	EXPECT_EQ(out.pictures[0].height, 64);
 	mem.Put<u16>(SYMBOLS + 0x100 + 0x24, 32);
 	EXPECT_TRUE(Pictures(mem).pictures.empty());
+}
+
+namespace
+{
+	constexpr u32 MAP_HEIGHT = PLANET + 0x10e, COMPASS = 0x4d8820, STEP_COMPASS = 0x4d8350, FIGHT = 0x527020;
+	constexpr std::pair<u32, float> BOXES[] = {{0x6a833c, 376}, {0x6a83d0, 367}, {0x6a8464, 367}, {0x6a84f8, 367}, {0x6a858c, 380},
+		{0x6a8998, 380}, {0x6a8da4, 380}};
+	constexpr u32 ALL = ~Bit(Item::Other), MAP_AND_COMPASS = Bit(Item::Map) | Bit(Item::Compass);
+
+	/// A fight on an area with a map.
+	GuestMemory Fighting(u32 without = 0)
+	{
+		GuestMemory mem = Walking();
+		mem.Put<u16>(MAP_HEIGHT, without & Bit(Item::Map) ? 2000 : 302);
+		PutStep(mem, COMPASS, 0x460400, "Draw Compass");
+		PutStep(mem, STEP_COMPASS, 0x460480, "Step Compass");
+		if (without & Bit(Item::Compass))
+			mem.Put<u16>(COMPASS + 12, 0);
+		mem.Put<u32>(FIGHT, 0x01f50a00);
+		const u32 kinds[] = {0x10002, 0x10003, 0x10004, 0x10005, 6, 13, 20};
+		for (u32 i = 0; i < std::size(BOXES); i++)
+		{
+			const auto& [part, height] = BOXES[i];
+			mem.Put(part, kinds[i]);
+			mem.Put(part + 0x14, 135.0f);
+			mem.Put(part + 0x18, without & Bit(Item::Party) ? 2000.0f : height);
+			mem.Put(part + 0x64, without & Bit(Item::Party) ? 2000.0f : height);
+		}
+		return mem;
+	}
+
+	template <typename T>
+	T Value(const GuestMemory& mem, u32 address)
+	{
+		T value;
+		std::memcpy(&value, &mem.Bytes()[address], sizeof(value));
+		return value;
+	}
+} // namespace
+
+TEST(GamePanels, RogueGalaxysDisplayLeavesTheScreen)
+{
+	ExpectTheReaderDoesNotNotice(GAME, Fighting().Bytes());
+	GuestMemory mem = Fighting();
+	OwnDisplay display;
+	for (const u32 items : {Bit(Item::Map), Bit(Item::Compass), Bit(Item::Party), MAP_AND_COMPASS, ALL})
+	{
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), items, false));
+		EXPECT_EQ(mem.Bytes(), Fighting(items).Bytes()) << items;
+	}
+	// Each says by itself that it was hidden here.
+	EXPECT_TRUE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), Fighting().Bytes());
+	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+}
+
+TEST(GamePanels, RogueGalaxysLargeMapIsLeftAlone)
+{
+	GuestMemory mem = Fighting();
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ALL, false));
+	mem.Put<u16>(MAP_HEIGHT, 16);
+	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ALL, false));
+	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ALL & ~Bit(Item::Map), false));
+	mem.Put<u16>(MAP_HEIGHT, 302);
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ALL, false));
+	EXPECT_EQ(mem.Bytes(), Fighting(ALL).Bytes());
+}
+
+TEST(GamePanels, RogueGalaxysCompassComesBackInAMenuToo)
+{
+	// The game moves the flags of both steps up when the menu opens, and the lowest bit is off meanwhile.
+	GuestMemory mem = Fighting();
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ALL, false));
+	mem.Put<u16>(STEP_COMPASS + 12, 10);
+	mem.Put<u16>(MINIMAP + 12, 10);
+	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ALL, false));
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_EQ(Value<u16>(mem, COMPASS + 12), 10);
+
+	// A compass that the game has turned off now and for later is not the panel's.
+	mem = Fighting();
+	mem.Put<u16>(COMPASS + 12, 0);
+	mem.Put<u16>(STEP_COMPASS + 12, 0);
+	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), 0, false));
+}
+
+TEST(GamePanels, RogueGalaxysMapAndCompassStayWhereThePanelHasNoMap)
+{
+	GuestMemory mem = Fighting();
+	mem.Put<u32>(PART + 0x18, 0);
+	const std::vector<u8> before = mem.Bytes();
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), MAP_AND_COMPASS, false));
+
+	// They come back when the map goes.
+	mem = Fighting(MAP_AND_COMPASS);
+	mem.Put<u32>(PART + 0x18, 0);
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), MAP_AND_COMPASS, false));
+	EXPECT_EQ(mem.Bytes(), before);
+}
+
+TEST(GamePanels, RogueGalaxysDisplayIsLeftAloneWhenItLooksDifferent)
+{
+	const auto expect_kept = [](u32 address, auto value, u32 items) {
+		GuestMemory mem = Fighting(), expected = Fighting(ALL & ~items);
+		mem.Put(address, value);
+		expected.Put(address, value);
+		OwnDisplay().Update(GAME, mem.Bytes(), ALL, false);
+		EXPECT_EQ(mem.Bytes(), expected.Bytes()) << std::hex << address << " " << value;
+	};
+	expect_kept(MAP_HEIGHT, u16(303), Bit(Item::Map));
+	expect_kept(COMPASS, STATUS, Bit(Item::Compass));
+	expect_kept(STEP_COMPASS, STATUS, Bit(Item::Compass));
+	expect_kept(FIGHT, 0u, Bit(Item::Party));
+	for (const auto& [part, height] : BOXES)
+	{
+		expect_kept(part, 0x20002u, Bit(Item::Party));
+		expect_kept(part + 0x18, 0x43000000u, Bit(Item::Party));
+		expect_kept(part + 0x64, 0x43000000u, Bit(Item::Party));
+	}
 }

@@ -84,6 +84,12 @@ class GameGaugesTest {
         }
     }
 
+    @Test fun rogueGalaxyLeavesOutThePartyAndItsMapWhenThatIsDrawn() {
+        val gauges = PanelGame.RogueGalaxy.gauges!!()
+        assertEquals(setOf(Item.Party), gauges.draws(Pictures(emptyMap())))
+        assertEquals(setOf(Item.Party, Item.Map, Item.Compass), gauges.draws(Pictures(emptyMap(), hasStreets = true)))
+    }
+
     @Test fun theOtherGamesLeaveOutTheirGauges() {
         val drawn = mapOf<PanelGame, Set<Item>>(
             PanelGame.GodOfWar2 to setOf(Item.Health, Item.Magic, Item.Rage, Item.Money),

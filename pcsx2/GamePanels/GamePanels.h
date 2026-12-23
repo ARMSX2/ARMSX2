@@ -271,6 +271,8 @@ namespace GamePanels
 		Size,
 		Goal,
 		Camouflage,
+		Party,
+		Compass,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 
