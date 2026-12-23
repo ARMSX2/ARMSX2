@@ -657,6 +657,39 @@ bool Achievements::HasAchievements()
 	return s_has_achievements;
 }
 
+// Calls fn(bucket, achievement) for every achievement of the running game, in the order the menus show them. Returns false
+// when rc_client has no list. The caller holds the lock.
+template <typename F>
+static bool ForEachAchievement(const F& fn)
+{
+	// Grouped by lock state, a bucket has the ID of its set. Grouped by progress, some achievements land in set 0.
+	rc_client_achievement_list_t* list = rc_client_create_achievement_list(Achievements::s_client,
+		RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
+	if (!list)
+		return false;
+
+	for (const u32 bucket_type : {RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE, RC_CLIENT_ACHIEVEMENT_BUCKET_RECENTLY_UNLOCKED,
+			 RC_CLIENT_ACHIEVEMENT_BUCKET_UNLOCKED, RC_CLIENT_ACHIEVEMENT_BUCKET_ALMOST_THERE, RC_CLIENT_ACHIEVEMENT_BUCKET_LOCKED,
+			 RC_CLIENT_ACHIEVEMENT_BUCKET_UNOFFICIAL, RC_CLIENT_ACHIEVEMENT_BUCKET_UNSUPPORTED})
+	{
+		for (u32 b = 0; b < list->num_buckets; b++)
+		{
+			const rc_client_achievement_bucket_t& bucket = list->buckets[b];
+			if (bucket.bucket_type != bucket_type)
+				continue;
+
+			for (u32 a = 0; a < bucket.num_achievements; a++)
+			{
+				if (const rc_client_achievement_t* ach = bucket.achievements[a])
+					fn(bucket, *ach);
+			}
+		}
+	}
+
+	rc_client_destroy_achievement_list(list);
+	return true;
+}
+
 std::string Achievements::GetAchievementsAsJSON()
 {
 	const auto append_json_string = AppendJsonString;
@@ -781,109 +814,74 @@ std::string Achievements::GetAchievementsAsJSON()
 
 	if (active && s_client)
 	{
-		// Build a fresh list — don't reuse s_achievement_list, that one's
-		// owned by the ImGui pause-menu Achievements window and we don't
-		// want to step on its lifecycle.
-		rc_client_achievement_list_t* list = rc_client_create_achievement_list(
-			s_client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL,
-			RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE); // per-subset LOCKED/UNLOCKED buckets carry real subset_id (PROGRESS misfiles in-progress to subset 0)
-
-		if (list)
-		{
-			// Same display order the ImGui window uses.
-			static constexpr u32 bucket_order[] = {
-				RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_RECENTLY_UNLOCKED,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_UNLOCKED,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_ALMOST_THERE,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_LOCKED,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_UNOFFICIAL,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_UNSUPPORTED,
-			};
-
-			bool first = true;
-			for (u32 bucket_type : bucket_order)
+		bool first = true;
+		ForEachAchievement([&](const rc_client_achievement_bucket_t& bucket, const rc_client_achievement_t& ach) {
+			if (!first)
+				out += ',';
+			first = false;
+			out += "{\"id\":";
+			out += std::to_string(ach.id);
+			out += ",\"title\":";
+			append_json_string(out, ach.title);
+			out += ",\"description\":";
+			append_json_string(out, ach.description);
+			out += ",\"points\":";
+			out += std::to_string(ach.points);
+			out += ",\"unlocked\":";
+			out += (ach.state == RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED) ? "true" : "false";
+			// ACTIVE CHALLENGE = RA "primed" (a can-do-right-now challenge = the
+			// on-screen challenge indicator). Per-achievement ach.bucket is refreshed
+			// every rebuild regardless of list grouping; the outer bucket.bucket_type
+			// can't carry it under LOCK_STATE grouping. The UI floats these to the top.
+			out += ",\"primed\":";
+			out += (ach.bucket == RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE) ? "true" : "false";
+			out += ",\"bucket\":";
+			out += std::to_string(static_cast<int>(bucket.bucket_type));
+			// Subset this achievement belongs to (0 = base/shared set). Lets the
+			// Android UI split base-game vs bonus-subset achievements into tabs.
+			out += ",\"subsetId\":";
+			out += std::to_string(bucket.subset_id);
+			out += ",\"rarity\":";
 			{
-				for (u32 b = 0; b < list->num_buckets; b++)
-				{
-					const rc_client_achievement_bucket_t& bucket = list->buckets[b];
-					if (bucket.bucket_type != bucket_type)
-						continue;
-					for (u32 a = 0; a < bucket.num_achievements; a++)
-					{
-						const rc_client_achievement_t* ach = bucket.achievements[a];
-						if (!ach)
-							continue;
-						if (!first)
-							out += ',';
-						first = false;
-						out += "{\"id\":";
-						out += std::to_string(ach->id);
-						out += ",\"title\":";
-						append_json_string(out, ach->title);
-						out += ",\"description\":";
-						append_json_string(out, ach->description);
-						out += ",\"points\":";
-						out += std::to_string(ach->points);
-						out += ",\"unlocked\":";
-						out += (ach->state == RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED) ? "true" : "false";
-						// ACTIVE CHALLENGE = RA "primed" (a can-do-right-now challenge = the
-						// on-screen challenge indicator). Per-achievement ach->bucket is refreshed
-						// every rebuild regardless of list grouping; the outer bucket.bucket_type
-						// can't carry it under LOCK_STATE grouping. The UI floats these to the top.
-						out += ",\"primed\":";
-						out += (ach->bucket == RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE) ? "true" : "false";
-						out += ",\"bucket\":";
-						out += std::to_string(static_cast<int>(bucket.bucket_type));
-						// Subset this achievement belongs to (0 = base/shared set). Lets the
-						// Android UI split base-game vs bonus-subset achievements into tabs.
-						out += ",\"subsetId\":";
-						out += std::to_string(bucket.subset_id);
-						out += ",\"rarity\":";
-						{
-							char buf[32];
-							std::snprintf(buf, sizeof(buf), "%.1f", ach->rarity);
-							out += buf;
-						}
-						out += ",\"measuredProgress\":";
-						append_json_string(out, ach->measured_progress);
-						out += ",\"measuredPercent\":";
-						{
-							char buf[32];
-							std::snprintf(buf, sizeof(buf), "%.1f", ach->measured_percent);
-							out += buf;
-						}
-						// Type lets the UI tag MISSABLE / PROGRESSION / WIN
-						// achievements (STANDARD = 0 → no tag). Unlocked is
-						// the SOFTCORE/HARDCORE bitmask — distinguishes how
-						// the user earned it for the HC indicator. unlockTime
-						// is unix-seconds (0 if locked) so the panel can
-						// render a relative timestamp.
-						out += ",\"type\":";
-						out += std::to_string(static_cast<int>(ach->type));
-						out += ",\"unlockedMask\":";
-						out += std::to_string(static_cast<int>(ach->unlocked));
-						out += ",\"unlockTime\":";
-						out += std::to_string(static_cast<long long>(ach->unlock_time));
-						// Badge image URL for the achievement's current state
-						// (unlocked variant vs `_lock` greyscale). Java side
-						// fetches via Coil into the persistent cover_cache —
-						// RA badge URLs are immutable per badge_name so they
-						// cache forever. Empty string on failure → panel
-						// falls back to the glyph placeholder.
-						{
-							char url_buf[256];
-							const int rc = rc_client_achievement_get_image_url(
-								ach, ach->state, url_buf, std::size(url_buf));
-							out += ",\"iconUrl\":";
-							append_json_string(out, rc == RC_OK ? url_buf : "");
-						}
-						out += '}';
-					}
-				}
+				char buf[32];
+				std::snprintf(buf, sizeof(buf), "%.1f", ach.rarity);
+				out += buf;
 			}
-			rc_client_destroy_achievement_list(list);
-		}
+			out += ",\"measuredProgress\":";
+			append_json_string(out, ach.measured_progress);
+			out += ",\"measuredPercent\":";
+			{
+				char buf[32];
+				std::snprintf(buf, sizeof(buf), "%.1f", ach.measured_percent);
+				out += buf;
+			}
+			// Type lets the UI tag MISSABLE / PROGRESSION / WIN
+			// achievements (STANDARD = 0 → no tag). Unlocked is
+			// the SOFTCORE/HARDCORE bitmask — distinguishes how
+			// the user earned it for the HC indicator. unlockTime
+			// is unix-seconds (0 if locked) so the panel can
+			// render a relative timestamp.
+			out += ",\"type\":";
+			out += std::to_string(static_cast<int>(ach.type));
+			out += ",\"unlockedMask\":";
+			out += std::to_string(static_cast<int>(ach.unlocked));
+			out += ",\"unlockTime\":";
+			out += std::to_string(static_cast<long long>(ach.unlock_time));
+			// Badge image URL for the achievement's current state
+			// (unlocked variant vs `_lock` greyscale). Java side
+			// fetches via Coil into the persistent cover_cache —
+			// RA badge URLs are immutable per badge_name so they
+			// cache forever. Empty string on failure → panel
+			// falls back to the glyph placeholder.
+			{
+				char url_buf[256];
+				const int rc = rc_client_achievement_get_image_url(
+					&ach, ach.state, url_buf, std::size(url_buf));
+				out += ",\"iconUrl\":";
+				append_json_string(out, rc == RC_OK ? url_buf : "");
+			}
+			out += '}';
+		});
 	}
 
 	out += "]";
@@ -4588,62 +4586,29 @@ bool Achievements::GetCurrentAchievementList(std::vector<AchievementInfo>* achie
 	if (!s_client || !achievements)
 		return false;
 
-	rc_client_achievement_list_t* list = rc_client_create_achievement_list(
-		s_client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL,
-		RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
-	if (!list)
-		return false;
-
-	static constexpr u32 bucket_order[] = {
-		RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE,
-		RC_CLIENT_ACHIEVEMENT_BUCKET_RECENTLY_UNLOCKED,
-		RC_CLIENT_ACHIEVEMENT_BUCKET_UNLOCKED,
-		RC_CLIENT_ACHIEVEMENT_BUCKET_ALMOST_THERE,
-		RC_CLIENT_ACHIEVEMENT_BUCKET_LOCKED,
-		RC_CLIENT_ACHIEVEMENT_BUCKET_UNOFFICIAL,
-		RC_CLIENT_ACHIEVEMENT_BUCKET_UNSUPPORTED,
-	};
-
 	achievements->clear();
-	for (u32 bucket_type : bucket_order)
-	{
-		for (u32 b = 0; b < list->num_buckets; b++)
-		{
-			const rc_client_achievement_bucket_t& bucket = list->buckets[b];
-			if (bucket.bucket_type != bucket_type)
-				continue;
-			for (u32 a = 0; a < bucket.num_achievements; a++)
-			{
-				const rc_client_achievement_t* ach = bucket.achievements[a];
-				if (!ach)
-					continue;
-
-				AchievementInfo info;
-				info.id = ach->id;
-				info.title = ach->title ? ach->title : "";
-				info.description = ach->description ? ach->description : "";
-				info.badge_path = GetAchievementBadgePath(ach, ach->state);
-				if (ach->measured_progress[0])
-					info.measured_progress = ach->measured_progress;
-				info.points = ach->points;
-				info.unlock_time = static_cast<u32>(ach->unlock_time);
-				info.state = ach->state;
-				info.category = ach->category;
-				// The lock-state list folds active challenges and almost-there into locked.
-				info.bucket = ach->bucket;
-				info.subset_id = bucket.subset_id;
-				info.type = ach->type;
-				info.unlocked = ach->unlocked;
-				info.measured_percent = ach->measured_percent;
-				info.rarity = ach->rarity;
-				info.rarity_hardcore = ach->rarity_hardcore;
-				achievements->push_back(std::move(info));
-			}
-		}
-	}
-
-	rc_client_destroy_achievement_list(list);
-	return true;
+	return ForEachAchievement([achievements](const rc_client_achievement_bucket_t& bucket, const rc_client_achievement_t& ach) {
+		AchievementInfo info;
+		info.id = ach.id;
+		info.title = ach.title ? ach.title : "";
+		info.description = ach.description ? ach.description : "";
+		info.badge_path = GetAchievementBadgePath(&ach, ach.state);
+		if (ach.measured_progress[0])
+			info.measured_progress = ach.measured_progress;
+		info.points = ach.points;
+		info.unlock_time = static_cast<u32>(ach.unlock_time);
+		info.state = ach.state;
+		info.category = ach.category;
+		// The lock-state list folds active challenges and almost-there into locked.
+		info.bucket = ach.bucket;
+		info.subset_id = bucket.subset_id;
+		info.type = ach.type;
+		info.unlocked = ach.unlocked;
+		info.measured_percent = ach.measured_percent;
+		info.rarity = ach.rarity;
+		info.rarity_hardcore = ach.rarity_hardcore;
+		achievements->push_back(std::move(info));
+	});
 }
 
 bool Achievements::GetCurrentSubsets(std::vector<SubsetInfo>* subsets)
