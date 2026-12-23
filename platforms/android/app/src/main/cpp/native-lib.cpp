@@ -18,6 +18,7 @@
 #include "pcsx2/DebugTools/PineSession.h"
 #include "pcsx2/DebugTools/PineMachine.h"
 #include "pcsx2/AutoTune/AutoTuneApplier.h" // per-game auto-tune record: read, reset, write back
+#include "pcsx2/Catalog/CoverSources.h" // IsArcadeGameId
 #include "pcsx2/CDVD/CDVDcommon.h"
 #include "pcsx2/CDVD/IsoReader.h" // ISO extraction for host: quick-loading setups
 #include "pcsx2/CDVD/CDVD.h" // cdvdSaveNVRAM (flush BIOS NVM on background)
@@ -7023,7 +7024,7 @@ static bool AutoTuneResolveGame(const std::string& serial, std::string* out_seri
         const std::string disc_serial = VMManager::GetDiscSerial();
         if (serial.empty() || StringUtil::compareNoCase(serial, disc_serial)) {
             const u32 crc = AutoTune::RunningGameFileCRC();
-            if (crc != 0) {
+            if (crc != 0 || Arcade::IsActive()) {
                 *out_serial = disc_serial;
                 *out_crc = crc;
                 return true;
@@ -7032,6 +7033,12 @@ static bool AutoTuneResolveGame(const std::string& serial, std::string* out_seri
     }
     if (serial.empty())
         return false;
+    // An arcade game's files have CRC 0.
+    if (Catalog::IsArcadeGameId(serial)) {
+        *out_serial = serial;
+        *out_crc = 0;
+        return true;
+    }
     // <serial>_<CRC>.ini: the CRC is the hex after the last underscore.
     const std::string path = AndroidGameSettingsPathForSerial(serial);
     if (path.empty())

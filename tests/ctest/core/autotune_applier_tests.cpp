@@ -1097,3 +1097,23 @@ TEST(AutoTuneGameFile, AGameWhoseSettingsLiveInTheOldCrcFileIsFoundThere)
 	EXPECT_EQ(AutoTune::DescribeForGame(kSerial, kCrc).size(), 1u);
 	EXPECT_TRUE(AutoTune::ResetForGame(kSerial, kCrc).had_record);
 }
+
+// An arcade game runs with CRC 0, whatever program its board starts.
+TEST(AutoTuneGameFile, AutoTuneWritesTheFileTheGameReads)
+{
+	GameSettingsDir dir;
+	constexpr u32 elf_crc = 0x5678abcd;
+	EXPECT_EQ(AutoTune::GameFileCRC(0, elf_crc, true), 0u);
+	EXPECT_EQ(AutoTune::GameFileCRC(0, 0, true), 0u);
+	EXPECT_EQ(AutoTune::GameFileCRC(kCrc, elf_crc, false), kCrc);
+	EXPECT_EQ(AutoTune::GameFileCRC(0, elf_crc, false), elf_crc);
+
+	// So what was tuned is found again under the CRC the game list has for the game.
+	{
+		INISettingsInterface ini(VMManager::FindGameSettingsPath("NM00004", AutoTune::GameFileCRC(0, elf_crc, true)));
+		AutoTune::Commit(ini, AutoTuneLever::EeGovernor, 1.0, 0.18);
+		ASSERT_TRUE(ini.Save());
+	}
+	EXPECT_EQ(AutoTune::DescribeForGame("NM00004", 0).size(), 1u);
+	EXPECT_TRUE(AutoTune::ResetForGame("NM00004", 0).had_record);
+}

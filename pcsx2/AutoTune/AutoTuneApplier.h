@@ -228,7 +228,7 @@ namespace AutoTune
 	uint32_t Diagnoses();
 
 	/// The CRC in the names of a game's own files: the disc's or, for a disc that has none, that of the program that runs
-	/// (`elf_crc`).
+	/// (`elf_crc`). An arcade game's is 0.
 	u32 GameFileCRC(u32 disc_crc, u32 elf_crc, bool arcade);
 	/// GameFileCRC() of the game in the VM.
 	u32 RunningGameFileCRC();
