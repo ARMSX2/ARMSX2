@@ -7325,6 +7325,7 @@ void GSTextureCache::IncAge()
 					GL_CACHE("TC: Remove Target(%s): (0x%x) due to age", to_string(type),
 						t->m_TEX0.TBP0);
 
+					InvalidateSourcesFromTarget(t);
 					delete t;
 				}
 				else

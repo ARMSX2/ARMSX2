@@ -189,4 +189,20 @@ namespace
 		EXPECT_EQ(depth->m_TEX0.TBP0, kBlock);
 		EXPECT_EQ(Targets(), std::vector<GSTextureCache::Target*>{wanted});
 	}
+
+	// The end of a frame deletes a target nothing has used for a second when its contents are out of date. A texture made
+	// from it goes with it.
+	TEST_F(GSStaleTargetWalk, ATextureGoesWithTheTargetDeletedForItsAge)
+	{
+		BringUp();
+		GSTextureCache::Target* const stale = MakeTarget(kBlock, 10, PSMCT32, 640, 448);
+		ASSERT_EQ(TextureTarget(kBlock, 10, 512, 448), stale);
+		ASSERT_EQ(g_texture_cache->GetSources().size(), 1u);
+		MarkDirty(stale, stale->m_valid);
+		stale->m_age = 60;
+
+		g_texture_cache->IncAge();
+		EXPECT_TRUE(Targets().empty());
+		EXPECT_TRUE(g_texture_cache->GetSources().empty());
+	}
 } // namespace
