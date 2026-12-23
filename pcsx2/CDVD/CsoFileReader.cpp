@@ -288,7 +288,7 @@ int CsoFileReader::ReadChunk(void* dst, s64 chunkID)
 			char* dst_buf = static_cast<char*>(dst);
 			
 			const int res = LZ4_decompress_safe_partial(src_buf, dst_buf, src_size, dst_size, dst_size);
-			success = (res > 0);
+			success = (res == dst_size);
 		}
 		else
 		{

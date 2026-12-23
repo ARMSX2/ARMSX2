@@ -1166,6 +1166,25 @@ TEST_F(CdvdLock, AWrongIndexEntryLosesOnlyTheFrameThatStartsThere)
 	}
 }
 
+TEST_F(CdvdLock, AZsoFrameThatHoldsLessThanItsSectorsIsAnError)
+{
+	std::vector<u8> image = MakeImage("SLUS_999.09", 0x900000);
+	AddNoise(image, IMAGE_SECTORS);
+	const u32 last = static_cast<u32>(image.size() / SECTOR) - 1;
+	for (const u32 missing : {1u, SECTOR / 2})
+	{
+		const std::string path = Path::Combine(m_games, fmt::format("Short by {}.zso", missing));
+		std::vector<u8> zso = MakeCso(image, {Codec::LZ4});
+		ReplaceLastFrame(zso, last + 1, 0, Compress({&image[last * SECTOR], &image[last * SECTOR] + SECTOR - missing}, Codec::LZ4));
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), zso.data(), zso.size()));
+
+		const Verified found = Verify(path);
+		EXPECT_EQ(found.hash, "") << missing;
+		EXPECT_EQ(found.errors, std::vector<std::string>{fmt::format("Read error at LSN {}", last)}) << missing;
+		EXPECT_FALSE(ChdWriter::ConvertImage(path, path + ".chd", {}, nullptr).ok) << missing;
+	}
+}
+
 TEST_F(CdvdLock, AnImageWhoseExecutableCannotBeReadIsListedWithoutACRC)
 {
 	const std::string damaged = Path::Combine(m_games, "Damaged.cso");
