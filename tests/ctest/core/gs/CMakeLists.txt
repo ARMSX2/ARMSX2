@@ -172,6 +172,13 @@ add_pcsx2_test(gs_vertex_tests
 	gs_block_id_tests.cpp
 )
 
+# The Mali kernel probe is built on Linux and Android only. The fake compiles it a second time with its
+# system calls replaced.
+if(UNIX AND NOT APPLE)
+	target_sources(gs_vertex_tests PRIVATE mali_kbase_fake.c mali_kbase_probe_tests.cpp)
+	set_source_files_properties(mali_kbase_fake.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS "-std=c11")
+endif()
+
 target_include_directories(gs_vertex_tests PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/../../../../pcsx2
 )
