@@ -1634,6 +1634,18 @@ void VMManager::ApplyDynamicPacing()
 		GSPace::OnSettingsChanged();
 }
 
+bool VMManager::ToggleTextureDumping()
+{
+	pxAssert(Internal::IsOnCPUThread());
+	if (!HasValidVM())
+		return false;
+
+	EmuConfig.GS.DumpReplaceableTextures = !EmuConfig.GS.DumpReplaceableTextures;
+	if (MTGS::IsOpen())
+		MTGS::ApplySettings();
+	return EmuConfig.GS.DumpReplaceableTextures;
+}
+
 bool VMManager::ReloadGameSettings()
 {
 	if (!UpdateGameSettingsLayer())

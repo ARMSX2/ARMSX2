@@ -2068,11 +2068,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_speedhackLimitermode(JNIEnv *env, jclass cl
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_toggleTextureDumping(JNIEnv *env, jclass clazz) {
-    // Runtime toggle of texture dumping — mirrors PCSX2's built-in
-    // "ToggleTextureDumping" hotkey (GS.cpp). Lets users flip dumping off during
-    // FMVs so prerendered cutscenes don't spew thousands of dumped frames.
-    // Runtime-only (not persisted), matching the upstream hotkey. Returns the
-    // new state so the UI can show ON/OFF.
+    // The texture dumping hotkey. Lets users flip dumping off during FMVs so prerendered cutscenes
+    // don't spew thousands of dumped frames. Returns the new state so the UI can show ON/OFF.
     if (!VMManager::HasValidVM())
         return JNI_FALSE;
     // Read-modify-write of EmuConfig plus a ring push: has to happen as one step on the CPU
@@ -2080,12 +2077,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_toggleTextureDumping(JNIEnv *env, jclass cl
     // here — the CPU thread drains its queue every vsync while running and every 16 ms while
     // paused — and this is a deliberate button press, not an ANR-deadline callback.
     bool newval = false;
-    Host::RunOnCPUThread([&newval]() {
-        newval = !EmuConfig.GS.DumpReplaceableTextures;
-        EmuConfig.GS.DumpReplaceableTextures = newval;
-        if (MTGS::IsOpen())
-            MTGS::ApplySettings();
-    }, /*block=*/true);
+    Host::RunOnCPUThread([&newval]() { newval = VMManager::ToggleTextureDumping(); }, /*block=*/true);
     return newval ? JNI_TRUE : JNI_FALSE;
 }
 
