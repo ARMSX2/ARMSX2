@@ -129,6 +129,25 @@ class TouchProfilesTest {
         assertEquals(raceWide, shown())
     }
 
+    @Test fun aDiscWithoutASerialTurnsTheProfileInUseWithTheScreen() {
+        MainActivityRuntime.eState.value = EmuState.RUNNING
+        TouchControls.switchProfile("Racing")
+        for ((portrait, expected) in listOf(true to raceTall, false to raceWide)) {
+            TouchControls.portrait.value = portrait
+            TouchControls.applyForSerial(null)
+            assertEquals(expected, shown())
+            assertEquals("Racing", TouchControls.activeProfileName.value)
+        }
+    }
+
+    @Test fun aDiscWithoutASerialKeepsTheLayoutOnScreenWhilePlayGoesOn() {
+        // An edit there has no game to be saved for, and lasts as long as the game does.
+        MainActivityRuntime.eState.value = EmuState.PAUSED
+        edit()
+        TouchControls.applyForSerial(null)
+        assertEquals(edited, shown())
+    }
+
     @Test fun aGamesOwnLayoutComesBeforeTheProfiles() {
         MainActivityRuntime.prefs.edit().putString("touch.layout.game.SLUS-20001", layout(edited).toJson().toString()).apply()
         TouchControls.portrait.value = true

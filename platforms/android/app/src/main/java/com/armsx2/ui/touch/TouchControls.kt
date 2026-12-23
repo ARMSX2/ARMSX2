@@ -924,10 +924,16 @@ object TouchControls {
         load()
     }
 
-    /** Put [profile]'s layout for the orientation on screen on the controls. */
-    private fun showLayoutOf(profile: TouchProfile) {
-        activeLayout.value = profile.layoutFor(portrait.value).copy()
+    /** The orientation [activeLayout] was put on screen for. */
+    private var shownPortrait = false
+
+    private fun show(layout: TouchLayout) {
+        activeLayout.value = layout
+        shownPortrait = portrait.value
     }
+
+    /** Put [profile]'s layout for the orientation on screen on the controls. */
+    private fun showLayoutOf(profile: TouchProfile) = show(profile.layoutFor(portrait.value).copy())
 
     /** Key of the running game's own layouts (see [gameLayoutKey]), which come before the profile in use.
      *  Null for no such game, and once the player has picked a profile over them. */
@@ -1285,7 +1291,7 @@ object TouchControls {
         resetBothPending = true
         // Per-orientation: resetting in portrait must not hand back the landscape arrangement,
         // whose fractions put the sticks and face buttons over the picture.
-        activeLayout.value = TouchLayout.defaultFor(portrait.value)
+        show(TouchLayout.defaultFor(portrait.value))
     }
 
     /** True when a VM is up (RUNNING or PAUSED) — i.e. an in-game edit, where we
@@ -1332,6 +1338,7 @@ object TouchControls {
      *   3. No binding at all -> reset to the "Default" profile so an un-customized
      *      game shows the default layout, NOT whatever named profile is globally
      *      active (otherwise a "GT4" profile bleeds into every other game).
+     *  A disc without a serial and without a layout under its CRC keeps the profile in use.
      *  Does NOT persist (auto-apply must not overwrite the global selection). */
     fun applyForSerial(serial: String?) {
         // Fall back to the authoritative core serial when the caller's serial is
@@ -1344,11 +1351,17 @@ object TouchControls {
         if (rawLayout != null) {
             runCatching { TouchLayout.fromJson(JSONObject(rawLayout)) }.getOrNull()?.let {
                 activeProfileName.value = "Default"
-                activeLayout.value = it
+                show(it)
                 return
             }
         }
-        if (effSerial == null) return
+        if (effSerial == null) {
+            // No layout of its own and no serial to look for a profile by. What is on screen stays: an edit
+            // that has no CRC to be saved under lasts that long. Only when the screen has turned is the
+            // profile in use read again, for its layout that way round.
+            if (shownPortrait != portrait.value) applyActiveProfileForOrientation()
+            return
+        }
         // (2) Legacy per-game profile-name binding (Profiles dialog).
         val name = MainActivityRuntime.prefs.getString(KEY_ACTIVE_GAME_PREFIX + effSerial, null)
         if (name != null) {
@@ -1368,7 +1381,7 @@ object TouchControls {
             showLayoutOf(def)
         } else {
             activeProfileName.value = "Default"
-            activeLayout.value = TouchLayout.defaultFor(portrait.value)
+            show(TouchLayout.defaultFor(portrait.value))
         }
     }
 
