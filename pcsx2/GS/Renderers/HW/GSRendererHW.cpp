@@ -5009,18 +5009,13 @@ void GSRendererHW::Draw()
 				}
 				else
 				{
-					// On GS lod is a fixed float number 7:4 (4 bit for the frac part)
-#if 0
-					m_lod.x = std::max<int>(static_cast<int>(round(m_vt.m_lod.x + 0.0625)), 0);
-#else
-					// Same as above with a bigger margin on rounding
-					// The goal is to avoid 1 undrawn pixels around the edge which trigger the load of the big
-					// layer.
+					// On GS lod is a fixed float number 7:4 (4 bit for the frac part). The rounding adds one such step, and
+					// a bit more when the draw goes past the next level, so that one undrawn pixel at the edge does not
+					// trigger the load of the big layer.
 					if (ceil(m_vt.m_lod.x) < m_vt.m_lod.y)
 						m_lod.x = std::max<int>(static_cast<int>(round(m_vt.m_lod.x + 0.0625 + 0.01)), 0);
 					else
 						m_lod.x = std::max<int>(static_cast<int>(round(m_vt.m_lod.x + 0.0625)), 0);
-#endif
 				}
 
 				m_lod.y = std::max<int>(static_cast<int>(ceil(m_vt.m_lod.y)), 0);
@@ -7220,7 +7215,7 @@ void GSRendererHW::HandleFlatShadedVertices()
 	if (!maybe_fix_vertices || dont_fix_vertices)
 		return;
 
-	const int n = GSUtil::GetClassVertexCount(m_vt.m_primclass);
+	const u32 n = GSUtil::GetClassVertexCount(m_vt.m_primclass);
 
 	// If all vertices of each prim have the same color there is nothing to do.
 	bool prims_flat = true;
