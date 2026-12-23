@@ -29,7 +29,7 @@ namespace
 				GTEST_SKIP() << error.GetDescription();
 
 			StubHost::TakeErrorReports();
-			StubHost::allow_surfaceless_window = true;
+			StubHost::render_window = WindowInfo{};
 			layer_counts.clear();
 			lookups = 0;
 			vkEnumerateInstanceExtensionProperties = [](const char*, u32* count, VkExtensionProperties* props) {
@@ -54,7 +54,7 @@ namespace
 				return;
 			GSConfig.UseDebugDevice = old_debug;
 			GSConfig.DebugLabels = old_labels;
-			StubHost::allow_surfaceless_window = false;
+			StubHost::render_window.reset();
 			Vulkan::UnloadVulkanLibrary();
 		}
 

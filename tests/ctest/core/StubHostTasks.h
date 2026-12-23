@@ -7,7 +7,10 @@
 
 #pragma once
 
+#include "common/WindowInfo.h"
+
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,7 +39,8 @@ namespace StubHost
 	// From now on a posted task runs at once, as on a phone when the CPU thread itself posts it.
 	void SetRunCpuThreadTasksAtOnce(bool at_once);
 
-	extern thread_local bool allow_surfaceless_window;
+	// The window Host::AcquireRenderWindow gives. Without one the renderer cannot open.
+	extern thread_local std::optional<WindowInfo> render_window;
 
 	struct ErrorReport
 	{

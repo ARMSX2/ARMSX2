@@ -4,8 +4,9 @@
 // A Vulkan driver that draws nothing, for tests of GSDeviceVK. It replaces every entry point the device loads,
 // answers the capability queries from a FakeVulkan::Gpu, refuses a vkCreateDevice that asks for a feature the Gpu
 // does not have, as the specification requires, and keeps what each draw was recorded with. Memory is host memory
-// and every fence is signalled at once. The Vulkan loader library has to be there, because VKLoader opens it, but
-// no driver behind it is called.
+// and every fence is signalled at once, unless a test has the GPU fall behind. A device opened on a window presents
+// to a swap chain. The Vulkan loader library has to be there, because VKLoader opens it, but no driver behind it is
+// called.
 
 #pragma once
 
@@ -17,7 +18,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -110,6 +113,13 @@ namespace FakeVulkan
 		const Texture* textures;
 	};
 
+	/// One vkQueuePresentKHR.
+	struct Present
+	{
+		u32 image;
+		std::optional<VkPresentTimeGOOGLE> time;
+	};
+
 	struct State
 	{
 		Gpu gpu;
@@ -127,6 +137,23 @@ namespace FakeVulkan
 		std::vector<IndexedDraw> indexed_draws;
 		u32 runs = 0; ///< calls of the run entry
 		u32 submits = 0;
+
+		/// While this is off, a submission is unfinished until something waits for it or for a later one.
+		bool gpu_finishes = true;
+		std::vector<VkFence> unfinished; ///< the fences of those submissions, oldest first
+
+		/// The window's surface and its swap chain.
+		VkSurfaceTransformFlagBitsKHR surface_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+		std::vector<VkImage> swap_chain_images;
+		u32 swap_chains = 0; ///< how many were made
+		u32 acquires = 0;
+		std::vector<Present> presents;
+		VkResult present_result = VK_SUCCESS; ///< what every present answers
+		std::function<void()> on_present; ///< called at each present
+
+		/// The screen's refresh period, and how often it was asked for.
+		u64 refresh_ns = 16'666'667;
+		u32 refresh_reads = 0;
 
 		/// The timestamp of each query written since its last reset, and 0 for one that is reset and not written.
 		std::map<std::pair<VkQueryPool, u32>, u64> queries;
@@ -242,6 +269,23 @@ namespace FakeVulkan
 			state.queries[{pool, first + i}] = 0;
 	}
 
+	/// The GPU finishes its submissions in order.
+	inline void FinishSubmission(VkFence fence)
+	{
+		if (const auto it = std::find(state.unfinished.begin(), state.unfinished.end(), fence); it != state.unfinished.end())
+			state.unfinished.erase(state.unfinished.begin(), it + 1);
+	}
+
+	/// Answers a Vulkan call that lists `items`: their number, and the items where there is room for them.
+	template <typename T>
+	VkResult GiveList(const std::vector<T>& items, u32* count, T* out)
+	{
+		*count = static_cast<u32>(items.size());
+		if (out)
+			std::copy(items.begin(), items.end(), out);
+		return VK_SUCCESS;
+	}
+
 	inline VKAPI_ATTR VkResult VKAPI_CALL GiveTimeDomains(VkPhysicalDevice, u32* count, VkTimeDomainKHR* out)
 	{
 		static constexpr VkTimeDomainKHR domains[] = {VK_TIME_DOMAIN_DEVICE_KHR, VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
@@ -266,10 +310,9 @@ namespace FakeVulkan
 				}),
 			ENTRY(vkEnumerateInstanceExtensionProperties,
 				[](const char*, u32* count, VkExtensionProperties* props) {
-					*count = 1;
-					if (props)
-						*props = {VK_EXT_DEBUG_UTILS_EXTENSION_NAME, 1};
-					return VK_SUCCESS;
+					return GiveList<VkExtensionProperties>(
+						{{VK_EXT_DEBUG_UTILS_EXTENSION_NAME, 1}, {VK_KHR_SURFACE_EXTENSION_NAME, 1}, {"VK_KHR_wayland_surface", 1}},
+						count, props);
 				}),
 			ENTRY(vkEnumeratePhysicalDevices,
 				[](VkInstance, u32* count, VkPhysicalDevice* devices) {
@@ -542,8 +585,95 @@ namespace FakeVulkan
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkQueueSubmit,
-				[](VkQueue, u32, const VkSubmitInfo*, VkFence) {
+				[](VkQueue, u32, const VkSubmitInfo*, VkFence fence) {
 					state.submits++;
+					if (!state.gpu_finishes && fence != VK_NULL_HANDLE)
+						state.unfinished.push_back(fence);
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkGetFenceStatus,
+				[](VkDevice, VkFence fence) {
+					const auto it = std::find(state.unfinished.begin(), state.unfinished.end(), fence);
+					return it == state.unfinished.end() ? VK_SUCCESS : VK_NOT_READY;
+				}),
+			ENTRY(vkWaitForFences,
+				[](VkDevice, u32 count, const VkFence* fences, VkBool32, u64) {
+					for (u32 i = 0; i < count; i++)
+						FinishSubmission(fences[i]);
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkDeviceWaitIdle,
+				[](VkDevice) {
+					state.unfinished.clear();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkGetPhysicalDeviceSurfaceSupportKHR,
+				[](VkPhysicalDevice, u32, VkSurfaceKHR, VkBool32* supported) {
+					*supported = VK_TRUE;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkGetPhysicalDeviceSurfaceFormatsKHR,
+				[](VkPhysicalDevice, VkSurfaceKHR, u32* count, VkSurfaceFormatKHR* formats) {
+					return GiveList<VkSurfaceFormatKHR>(
+						{{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}}, count, formats);
+				}),
+			// As on Android: a present either queues or replaces the one that waits.
+			ENTRY(vkGetPhysicalDeviceSurfacePresentModesKHR,
+				[](VkPhysicalDevice, VkSurfaceKHR, u32* count, VkPresentModeKHR* modes) {
+					return GiveList<VkPresentModeKHR>(
+						{VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR}, count, modes);
+				}),
+			ENTRY(vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
+				[](VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabilitiesKHR* caps) {
+					*caps = {};
+					caps->minImageCount = 2;
+					caps->currentExtent = {640, 480};
+					caps->minImageExtent = {1, 1};
+					caps->maxImageExtent = {16384, 16384};
+					caps->maxImageArrayLayers = 1;
+					caps->supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+					caps->currentTransform = state.surface_transform;
+					caps->supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+					caps->supportedUsageFlags = ~0u;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCreateSwapchainKHR,
+				[](VkDevice, const VkSwapchainCreateInfoKHR* ci, const VkAllocationCallbacks*, VkSwapchainKHR* out) {
+					*out = NewHandle<VkSwapchainKHR>();
+					state.swap_chains++;
+					state.swap_chain_images.resize(ci->minImageCount);
+					for (VkImage& image : state.swap_chain_images)
+						image = NewHandle<VkImage>();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkGetSwapchainImagesKHR,
+				[](VkDevice, VkSwapchainKHR, u32* count, VkImage* images) {
+					return GiveList(state.swap_chain_images, count, images);
+				}),
+			ENTRY(vkAcquireNextImageKHR,
+				[](VkDevice, VkSwapchainKHR, u64, VkSemaphore, VkFence, u32* image) {
+					*image = state.acquires++ % static_cast<u32>(state.swap_chain_images.size());
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkQueuePresentKHR,
+				[](VkQueue, const VkPresentInfoKHR* info) {
+					Present present = {info->pImageIndices[0], std::nullopt};
+					if (const auto* times = static_cast<const VkPresentTimesInfoGOOGLE*>(info->pNext))
+						present.time = times->pTimes[0];
+					state.presents.push_back(present);
+					if (state.on_present)
+						state.on_present();
+					return state.present_result;
+				}),
+			ENTRY(vkGetRefreshCycleDurationGOOGLE,
+				[](VkDevice, VkSwapchainKHR, VkRefreshCycleDurationGOOGLE* out) {
+					state.refresh_reads++;
+					out->refreshDuration = state.refresh_ns;
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkGetPastPresentationTimingGOOGLE,
+				[](VkDevice, VkSwapchainKHR, u32* count, VkPastPresentationTimingGOOGLE*) {
+					*count = 0;
 					return VK_SUCCESS;
 				}),
 		};
@@ -598,8 +728,8 @@ namespace FakeVulkan
 		return it != stubs.end() ? it->second : nullptr;
 	}
 
-	/// Opens a GSDeviceVK on this driver as g_gs_device, with no window, and closes it after the test. The tests
-	/// are skipped where there is no Vulkan loader library.
+	/// Opens a GSDeviceVK on this driver as g_gs_device, with no window unless it is given one, and closes it after
+	/// the test. The tests are skipped where there is no Vulkan loader library.
 	class DeviceTest : public ::testing::Test
 	{
 	protected:
@@ -613,7 +743,7 @@ namespace FakeVulkan
 
 		/// Sets m_opened. Compiling the renderer's own shaders is nearly all of the time this takes. With `resources`
 		/// empty the device finds no shader source and gives up before that, after its features are settled.
-		void Open(Gpu gpu, const char* resources = ARMSX2_SOURCE_RESOURCES)
+		void Open(Gpu gpu, const char* resources = ARMSX2_SOURCE_RESOURCES, const WindowInfo& window = {})
 		{
 			ASSERT_FALSE(g_gs_device);
 			ASSERT_TRUE(Vulkan::LoadVulkanLibrary(nullptr));
@@ -623,7 +753,7 @@ namespace FakeVulkan
 #include "GS/Renderers/Vulkan/VKEntryPoints.inl"
 #undef VULKAN_MODULE_ENTRY_POINT
 
-			StubHost::allow_surfaceless_window = true;
+			StubHost::render_window = window;
 			EmuFolders::Resources = resources;
 			GSConfig.DisableShaderCache = true;
 			g_gs_device = std::make_unique<GSDeviceVK>();
@@ -638,7 +768,7 @@ namespace FakeVulkan
 				g_gs_device->Destroy();
 				g_gs_device.reset();
 			}
-			StubHost::allow_surfaceless_window = false;
+			StubHost::render_window.reset();
 			EmuFolders::Resources = m_resources;
 			GSConfig.DisableShaderCache = m_disable_shader_cache;
 		}
