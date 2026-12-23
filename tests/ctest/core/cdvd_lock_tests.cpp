@@ -28,6 +28,7 @@
 
 #include <fmt/format.h>
 #include <gtest/gtest.h>
+#include <lz4.h>
 #include <zlib.h>
 
 #include <algorithm>
@@ -152,27 +153,82 @@ namespace
 		return image;
 	}
 
+	enum class Codec
+	{
+		Stored,
+		Deflate, // CSO
+		LZ4, // ZSO
+	};
+
+	struct CsoForm
+	{
+		Codec codec = Codec::Stored;
+		u32 frame_size = SECTOR;
+		u8 index_shift = 0;
+		bool fill_last = false; // the last frame is filled up to a whole one
+	};
+
+	std::vector<u8> Compress(const std::vector<u8>& data, Codec codec)
+	{
+		std::vector<u8> out(data.size() * 2 + 64);
+		if (codec == Codec::LZ4)
+		{
+			out.resize(LZ4_compress_default(reinterpret_cast<const char*>(data.data()), reinterpret_cast<char*>(out.data()),
+				static_cast<int>(data.size()), static_cast<int>(out.size())));
+			return out;
+		}
+		z_stream stream = {};
+		EXPECT_EQ(deflateInit2(&stream, Z_BEST_SPEED, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY), Z_OK);
+		stream.next_in = const_cast<u8*>(data.data());
+		stream.avail_in = static_cast<uInt>(data.size());
+		stream.next_out = out.data();
+		stream.avail_out = static_cast<uInt>(out.size());
+		EXPECT_EQ(deflate(&stream, Z_FINISH), Z_STREAM_END);
+		out.resize(stream.total_out);
+		deflateEnd(&stream);
+		return out;
+	}
+
+	constexpr u32 CSO_HEADER_SIZE = 24;
+	constexpr u32 CSO_STORED = 0x80000000; // in an index entry: the frame is not compressed
+
+	std::vector<u8> MakeCso(const std::vector<u8>& image, const CsoForm& form)
+	{
+		const u64 total_bytes = image.size();
+		const u32 frames = static_cast<u32>((total_bytes + form.frame_size - 1) / form.frame_size);
+		std::vector<u8> cso(CSO_HEADER_SIZE + (frames + 1) * sizeof(u32));
+		std::memcpy(&cso[0], (form.codec == Codec::LZ4) ? "ZISO" : "CISO", 4);
+		std::memcpy(&cso[4], &CSO_HEADER_SIZE, sizeof(CSO_HEADER_SIZE));
+		std::memcpy(&cso[8], &total_bytes, sizeof(total_bytes));
+		std::memcpy(&cso[16], &form.frame_size, sizeof(form.frame_size));
+		cso[20] = 1; // version
+		cso[21] = form.index_shift;
+		for (u32 i = 0; i <= frames; i++)
+		{
+			const size_t alignment = size_t{1} << form.index_shift;
+			cso.resize((cso.size() + alignment - 1) / alignment * alignment, 0x99);
+			const u32 entry = static_cast<u32>(cso.size() >> form.index_shift) | (form.codec == Codec::Stored ? CSO_STORED : 0);
+			std::memcpy(&cso[CSO_HEADER_SIZE + i * sizeof(entry)], &entry, sizeof(entry));
+			if (i == frames)
+				break;
+
+			const size_t start = static_cast<size_t>(i) * form.frame_size;
+			std::vector<u8> frame(image.begin() + start, image.begin() + std::min(image.size(), start + form.frame_size));
+			if (form.fill_last)
+				frame.resize(form.frame_size, 0xcc);
+			if (form.codec != Codec::Stored)
+				frame = Compress(frame, form.codec);
+			cso.insert(cso.end(), frame.begin(), frame.end());
+		}
+		return cso;
+	}
+
 	// The image as a CSO in which one sector cannot be read: its data claims to be compressed and is not.
 	std::vector<u8> MakeCsoWithABadSector(std::vector<u8> image, u32 bad_sector)
 	{
 		std::memset(&image[bad_sector * SECTOR], 0xff, SECTOR);
-		const u32 sectors = static_cast<u32>(image.size() / SECTOR);
-		const u32 data_start = 24 + (sectors + 1) * sizeof(u32);
-		std::vector<u8> cso(data_start);
-		const u32 header_size = 24;
-		const u64 total_bytes = image.size();
-		const u32 frame_size = SECTOR;
-		std::memcpy(&cso[0], "CISO", 4);
-		std::memcpy(&cso[4], &header_size, sizeof(header_size));
-		std::memcpy(&cso[8], &total_bytes, sizeof(total_bytes));
-		std::memcpy(&cso[16], &frame_size, sizeof(frame_size));
-		cso[20] = 1; // version
-		for (u32 i = 0; i <= sectors; i++)
-		{
-			const u32 entry = (data_start + i * SECTOR) | (i == bad_sector ? 0u : 0x80000000u); // the top bit: not compressed
-			std::memcpy(&cso[24 + i * sizeof(entry)], &entry, sizeof(entry));
-		}
-		cso.insert(cso.end(), image.begin(), image.end());
+		std::vector<u8> cso = MakeCso(image, {});
+		cso[CSO_HEADER_SIZE + bad_sector * sizeof(u32) + 3] &= 0x7f; // CSO_STORED
 		return cso;
 	}
 
@@ -683,6 +739,78 @@ TEST_F(CdvdLock, ASectorThatCannotBeReadIsAnErrorInEveryMode)
 	}
 	DoCDVDclose();
 	cdvdUnlock();
+}
+
+// A CSO or ZSO is made of frames, and the disc need not end where one does: a CD image with raw sectors hardly ever
+// does. The last frame may then be stored short or filled up to a whole one.
+TEST_F(CdvdLock, ACompressedImageIsReadToItsEndWhateverItsLastFrameHolds)
+{
+	// Long enough that the last sector is not read ahead while the image is opened.
+	constexpr u32 SECTORS = 403;
+	std::vector<u8> disc = MakeImage("SLUS_999.08", 0x800000);
+	for (u32 i = static_cast<u32>(disc.size()); i < SECTORS * SECTOR; i++)
+		disc.push_back(static_cast<u8>((i / SECTOR) * 7 + (i % 64)));
+	const CdLayout& raw = CD_LAYOUTS[2];
+
+	for (const auto& [image, sector_size] : {std::pair(disc, SECTOR), std::pair(MakeCdImage(MakeRawSectors(disc, raw), raw), RAW_SECTOR)})
+	for (const Codec codec : {Codec::Stored, Codec::Deflate, Codec::LZ4})
+	for (const u32 frame_size : {2048u, 16384u})
+	for (const u8 index_shift : {0, 5})
+	for (const bool fill_last : {false, true})
+	for (const bool precache : {false, true})
+	{
+		SCOPED_TRACE(fmt::format("sectors of {}, codec {}, frames of {}, index shift {}, last frame {}, {}", sector_size,
+			static_cast<int>(codec), frame_size, index_shift, fill_last ? "filled up" : "short", precache ? "from memory" : "from the file"));
+		const std::string path = Path::Combine(m_games, (codec == Codec::LZ4) ? "Frames.zso" : "Frames.cso");
+		const std::vector<u8> packed = MakeCso(image, {codec, frame_size, index_shift, fill_last});
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), packed.data(), packed.size()));
+
+		InputIsoFile iso;
+		Error error;
+		ASSERT_TRUE(iso.Open(path, &error)) << error.GetDescription();
+		ASSERT_EQ(iso.GetBlockCount(), SECTORS);
+		ASSERT_EQ(iso.GetBlockSize(), sector_size);
+		QuietProgress progress;
+		if (precache)
+			ASSERT_TRUE(iso.Precache(&progress, &error)) << error.GetDescription();
+
+		// The last sector first, before anything near it is in the reader's cache, and then all of them.
+		std::vector<u32> bad, overrun;
+		for (u32 i = 0; i <= SECTORS; i++)
+		{
+			const u32 lsn = (i == 0) ? (SECTORS - 1) : (i - 1);
+			std::vector<u8> buffer(iso.GetBlockOffset() + sector_size + 16384, 0xee);
+			u8* const sector = &buffer[iso.GetBlockOffset()];
+			if (iso.ReadSync(buffer.data(), lsn) != static_cast<int>(sector_size) ||
+				std::memcmp(sector, &image[static_cast<size_t>(lsn) * sector_size], sector_size) != 0)
+				bad.push_back(lsn);
+			if (!std::all_of(sector + sector_size, buffer.data() + buffer.size(), [](u8 byte) { return byte == 0xee; }))
+				overrun.push_back(lsn);
+		}
+		EXPECT_EQ(bad, std::vector<u32>()) << "not read";
+		EXPECT_EQ(overrun, std::vector<u32>()) << "written past the end";
+	}
+}
+
+TEST_F(CdvdLock, ACompressedImageWithAShortLastFrameVerifiesAndConverts)
+{
+	std::vector<u8> image = MakeImage("SLUS_999.08", 0x800000);
+	image.resize(image.size() + 3 * SECTOR, 0x44);
+	const std::string plain = Path::Combine(m_games, "Frames.iso");
+	const std::string packed = Path::Combine(m_games, "Frames.cso");
+	const std::vector<u8> cso = MakeCso(image, {Codec::Deflate, 16384});
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(plain.c_str(), image.data(), image.size()));
+	ASSERT_TRUE(FileSystem::WriteBinaryFile(packed.c_str(), cso.data(), cso.size()));
+
+	const Verified found = Verify(packed);
+	EXPECT_EQ(found.sectors, IMAGE_SECTORS + 3);
+	EXPECT_EQ(found.hash, Verify(plain).hash);
+	EXPECT_EQ(found.errors, std::vector<std::string>());
+
+	const std::string chd = Path::Combine(m_games, "Frames.chd");
+	const ChdWriter::Result converted = ChdWriter::ConvertImage(packed, chd, {}, nullptr);
+	ASSERT_TRUE(converted.ok) << converted.error;
+	EXPECT_EQ(Verify(chd).hash, Verify(plain).hash);
 }
 
 TEST_F(CdvdLock, AnImageWhoseExecutableCannotBeReadIsListedWithoutACRC)

@@ -31,6 +31,8 @@ private:
 	static bool ValidateHeader(const CsoHeader& hdr, Error* error);
 	bool ReadFileHeader(Error* error);
 	bool InitializeBuffers(Error* error);
+	/// The bytes of the image that a frame holds: fewer than a whole frame only in the last one.
+	u32 GetFrameLength(u64 frame) const;
 	int ReadFromFrame(u8* dest, u64 pos, int maxBytes);
 	bool DecompressFrame(Bytef* dst, u32 frame, u32 readBufferSize);
 	bool DecompressFrame(u32 frame, u32 readBufferSize);
