@@ -96,17 +96,18 @@ namespace
 		mem.Put<u32>(WORLD, 1);
 		mem.Put<u32>(ROOM, 1);
 		mem.Put<u32>(AREAS + 0x10 + 8, AREA_TEXTS - AREAS);
+		mem.Put<u32>(AREAS + 0x10 + 18 * 8, AREA_TEXTS - AREAS); // after the last world
 		mem.Put<u32>(AREA_TEXTS, 3);
-		mem.Put<std::array<u32, 5>>(AREA_TEXTS + 0x10, {0x100, 0, 0x140, 0, 0x180});
+		mem.Put<std::array<u32, 7>>(AREA_TEXTS + 0x10, {0x100, 0, 0x140, 0, 0x180, 0, 0x140}); // the last one is none of the three
 		PutWide(mem, AREA_TEXTS + 0x100, "=");
 		PutWide(mem, AREA_TEXTS + 0x140, "Ship: Cabin 2");
 		PutWide(mem, AREA_TEXTS + 0x180, "The Queen's Castle and all around it");
 
 		PutBytes(mem, SAVED + 0x1703, {0x80, 0x01});
-		mem.Put<u8>(SAVED + 0x1703 + 12, 0xff); // the last three of the 99, and what follows them
-		mem.Put<u8>(SAVED + 0x1c1b, 0b00101);
+		mem.Put<u8>(SAVED + 0x1703 + 12, 0x9f); // the 97th, and what follows the last of the 99
+		mem.Put<u8>(SAVED + 0x1c1b, 0b10111);
 		mem.Put<u16>(SAVED + 0x1c66, 14);
-		PutBytes(mem, SAVED + 0x1c68, {5, 200, 0, 0});
+		PutBytes(mem, SAVED + 0x1c68, {5, 200, 3, 0});
 		return mem;
 	}
 
@@ -136,12 +137,12 @@ namespace
 		return it == out.pictures.end() ? nullptr : &*it;
 	}
 
-	/// Sets the first four bytes so that the whole has this CRC-32, for a file that is read from its end. What each of the 32
-	/// bits changes in the sum is always the same, so they come out of 32 equations.
-	void ForceChecksumAtTheStart(std::span<u8> data, u32 wanted)
+	/// Sets four bytes near the start so that the whole has this CRC-32, for a file that is read from its end. What each of the
+	/// 32 bits changes in the sum is always the same, so they come out of 32 equations.
+	void ForceChecksumAtTheStart(std::span<u8> data, u32 wanted, u32 at = 0)
 	{
 		const auto with = [&](u32 bits) {
-			std::memcpy(data.data(), &bits, 4);
+			std::memcpy(&data[at], &bits, 4);
 			return Checksum(data);
 		};
 		const u32 none = with(0);
@@ -264,9 +265,15 @@ TEST(KingdomHearts, KnowsThePlace)
 	GuestMemory mem = Playing();
 	EXPECT_EQ(PlaceName(mem.Read(GAME)), "Ship: Cabin 2");
 	mem.Put<u32>(ROOM, 2);
+	mem.Put<u8>(SHORTCUTS, 0xff);
 	EXPECT_EQ(PlaceName(mem.Read(GAME)), "The Queen's Castle and a");
+	EXPECT_EQ(Value(mem.Read(GAME), HEARTS_SHORTCUTS_AT), 0) << "the rest of the name is nowhere";
 	mem.Put<u32>(ROOM, 0);
 	EXPECT_EQ(PlaceName(mem.Read(GAME)), "") << "a room without a name";
+	mem.Put<u32>(AREA_TEXTS, ~0u);
+	mem.Put<u32>(ROOM, 64);
+	mem.Put<u32>(AREA_TEXTS + 0x10 + 64 * 8, 0x140);
+	EXPECT_EQ(PlaceName(mem.Read(GAME)), "") << "no world has so many rooms";
 	for (const auto& [address, value] : {std::pair<u32, u32>{ROOM, 3}, {ROOM, ~0u}, {WORLD, 18}, {WORLD, ~0u}, {AREAS + 0x18, 0x7fffffff},
 			 {AREA_TEXTS + 0x18, 0x7fffffff}, {AREA_TEXTS + 0x18, ~0u}})
 	{
@@ -317,9 +324,9 @@ TEST(KingdomHearts, KnowsWhichShortcutsHeCanCast)
 TEST(KingdomHearts, CountsWhatTheJournalCounts)
 {
 	const Frame f = Playing().Read(GAME);
-	EXPECT_EQ(f[Secrets], 5);
+	EXPECT_EQ(f[Secrets], 3);
 	EXPECT_EQ(f[SecretsCap], 99);
-	const s32 expected[] = {14 << 16 | 17, 0, 9 << 16 | 9, 0, 0};
+	const s32 expected[] = {14 << 16 | 17, 5 << 16 | 6, 9 << 16 | 9, 0, 10};
 	for (u32 i = 0; i < HEARTS_TRINITIES; i++)
 		EXPECT_EQ(Value(f, HEARTS_TRINITIES_AT + i), expected[i]) << i;
 }
@@ -363,6 +370,7 @@ TEST(KingdomHearts, IsThereAsLongAsTheGamesGauges)
 	ExpectRejected<u32>(good, GAME, Stats(0) + 0xc8, Person(10), "nobody");
 	ExpectRejected<u32>(good, GAME, Stats(0) + 0xc8, Person(1) + 4, "between two");
 	ExpectRejected<s32>(good, GAME, Stats(0) + 0x40, 0, "no capacity");
+	ExpectRejected<std::array<s32, 2>>(good, GAME, Stats(0) + 0x3c, {0, 0}, "nothing at all");
 	ExpectRejected<s32>(good, GAME, Stats(0) + 0x40, 256, "too much capacity");
 	ExpectRejected<s32>(good, GAME, Stats(0) + 0x3c, 64, "more than he can have");
 	ExpectRejected<s32>(good, GAME, Stats(0) + 0x3c, -1, "less than nothing");
@@ -504,6 +512,10 @@ TEST(KingdomHearts, TakesTheNameOfTheWorld)
 		bad.Put(address, value);
 		EXPECT_FALSE(Find(Pictures(bad), "title")) << std::hex << address;
 	}
+	constexpr u32 last = MEMORY_SIZE - 0x1000;
+	std::copy_n(mem.Bytes().begin() + TITLE_FILE, 0x1000, mem.Bytes().begin() + last);
+	mem.Put<u32>(TITLE, last);
+	EXPECT_FALSE(Find(Pictures(mem), "title")) << "it would end after the memory";
 }
 
 TEST(KingdomHearts, TakesTheSignsOfTheMenus)
@@ -572,6 +584,25 @@ TEST(KingdomHearts, StaysInsideOfADamagedFile)
 	Collector out;
 	PublishDisc(GAME, other.Reader(), out.Sink());
 	EXPECT_FALSE(Find(out, "letters")) << "another disc";
+}
+
+TEST(KingdomHearts, EndsWhereAPackedFileEnds)
+{
+	// Each says that there is far more in it, so all of it is read. It begins with the mark, or with the mark and how far.
+	for (const std::array<u8, 2>& first : {std::array<u8, 2>{0xa5, 0x11}, {5, 0xa5}, {0x11, 0x11}})
+	{
+		Disc disc = MadeUpDisc();
+		const std::span<u8> file = std::span(disc.At(LETTERS)).first(16794);
+		std::fill(file.begin(), file.end(), 0x11);
+		std::copy(first.begin(), first.end(), file.begin());
+		file[16794 - 4] = 0xff;
+		file[16794 - 1] = 0xa5;
+		ForceChecksumAtTheStart(file, 0x77bfa47c, 8);
+		ASSERT_EQ(std::count(file.begin() + 2, file.end(), 0xa5), 1) << "only as the mark";
+		Collector out;
+		PublishDisc(GAME, disc.Reader(), out.Sink());
+		EXPECT_FALSE(Find(out, "letters"));
+	}
 }
 
 TEST(KingdomHearts, StaysInsideOfTheMemory)
