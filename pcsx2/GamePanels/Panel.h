@@ -166,6 +166,7 @@ namespace GamePanels
 	extern const Panel CARBON_PANEL;
 	extern const Panel UNDERCOVER_PANEL;
 	extern const Panel ULTIMATE_ALLIANCE_PANEL;
+	extern const Panel MODERN_COMBAT_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

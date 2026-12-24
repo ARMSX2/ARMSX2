@@ -54,6 +54,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Carbon(::CarbonGauges),
     Undercover(::UndercoverGauges),
     UltimateAlliance(::AllianceGauges),
+    ModernCombat(::CombatGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -81,7 +82,8 @@ internal enum class Field {
     Factor, Aim, Medal, AimCount, Eliminated,
     StoryStep, Materia, MateriaLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Tasks,
     Chapter, Lives, Charms, Bottles, BottlesCap, PersonaPlace, Day, TimeOfDay, Weather, PersonaLevel, Missing, Mapped,
-    HealthPotions, ManaPotions, Burden, BurdenCap, Learning, View, Uncovered, Area, Quests, Words, Points,
+    HealthPotions, ManaPotions, Burden, BurdenCap, Learning, View, Uncovered, Area, Quests, Words, Kit, Pose, Seats, Played,
+    Effort, Points,
 }
 
 /** One sample of a game's own gauges. */
