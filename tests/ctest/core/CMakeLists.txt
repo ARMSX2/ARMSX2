@@ -116,6 +116,7 @@ add_pcsx2_test(core_test
 	devil_may_cry_3_tests.cpp
 	dirge_of_cerberus_tests.cpp
 	kingdom_hearts_tests.cpp
+	okami_tests.cpp
 	persona_4_tests.cpp
 	champions_of_norrath_tests.cpp
 	dark_alliance_tests.cpp
