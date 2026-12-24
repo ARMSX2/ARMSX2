@@ -221,8 +221,8 @@ namespace
 		return out;
 	}
 
-	/// Squares of 16 pixels in 15 colours, with stripes at their left edges so that the compression finds something that comes again.
-	int Squares(int x, int y, int) { return x % 16 < 3 ? (x + y) % 4 + 1 : (x / 16 + y / 16 * 3) % 15 + 1; }
+	/// Squares of 16 pixels in 15 colours: long runs for the compression, and in every other row of them also stripes, which come again.
+	int Squares(int x, int y, int) { return y / 16 % 2 && x % 16 < 3 ? (x + y) % 4 + 1 : (x / 16 + y / 16 * 3) % 15 + 1; }
 
 	void PutPicture(GuestMemory& mem, u32 at, u32 pixels, u32 palette, u16 size, u8 form, u32 bytes, bool squeezed)
 	{
