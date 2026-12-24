@@ -176,6 +176,7 @@ namespace GamePanels
 	extern const Panel DEVIL_MAY_CRY_PANEL, DEVIL_MAY_CRY_2_PANEL;
 	extern const Panel MIDNIGHT_CLUB_3_PANEL, MIDNIGHT_CLUB_3_LATER_PANEL;
 	extern const Panel FLATOUT_2_PANEL;
+	extern const Panel OUTRUN_2006_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

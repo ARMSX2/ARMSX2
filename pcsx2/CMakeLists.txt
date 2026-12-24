@@ -142,6 +142,7 @@ set(pcsx2Sources
 	GamePanels/DirgeOfCerberus.cpp
 	GamePanels/KingdomHearts.cpp
 	GamePanels/Okami.cpp
+	GamePanels/OutRun2006.cpp
 	GamePanels/Persona4.cpp
 	GamePanels/Snowblind.cpp
 	GamePanels/ChampionsOfNorrath.cpp
