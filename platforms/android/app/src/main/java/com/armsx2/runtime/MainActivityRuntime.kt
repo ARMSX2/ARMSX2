@@ -1368,7 +1368,7 @@ open class MainActivityRuntime : ComponentActivity() {
             return true
         }
 
-        /** Says on the screen, with the text [message], why [launchGame] does not start [uri]. */
+        /** Says on the screen, with the text [message], why [launchGame] or [startBios] does not start [uri]. */
         private fun refuseLaunch(uri: String, reason: String, message: String): Boolean {
             println("@@ANDROID_LAUNCH_REJECT@@ reason=$reason uri=${uri.take(200)}")
             instance?.let { act ->
@@ -1495,6 +1495,10 @@ open class MainActivityRuntime : ComponentActivity() {
          * once BIOS finishes booting.
          */
         fun startBios() {
+            if (synchronized(vmLifecycleLock) { changingDataRoot }) {
+                refuseLaunch("<bios>", "data_folder_busy", "games.toast.filesBusy")
+                return
+            }
             // Like a game from the library, on the settings alone.
             com.armsx2.LaunchExtras.use(com.armsx2.LaunchExtras.Extras())
             currentGame.value = null

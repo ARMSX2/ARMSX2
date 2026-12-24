@@ -81,6 +81,23 @@ class RefusedLaunchTest {
         assertEquals(28002, LaunchExtras.pineSlot)
     }
 
+    /** Boot BIOS is refused then too, and says so like a game does. */
+    @Test fun theBiosIsNotStartedWhileTheDataFolderIsWorkedOn() {
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        assertTrue(MainActivityRuntime.beginDataRootChange())
+        val log = java.io.ByteArrayOutputStream()
+        val out = System.out
+        System.setOut(java.io.PrintStream(log))
+        try {
+            MainActivityRuntime.startBios()
+        } finally {
+            System.setOut(out)
+            MainActivityRuntime.endDataRootChange()
+        }
+        assertEquals(unchanged, known())
+        assertTrue("$log", "@@ANDROID_LAUNCH_REJECT@@ reason=data_folder_busy" in "$log")
+    }
+
     @Test fun aStartThatWaitsForTheCoreChangesNothingYet() {
         MainActivityRuntime.nativeReady.value = false
         MainActivityRuntime.launchFromIntent(accepted, otherExtras)
