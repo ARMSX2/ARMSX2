@@ -172,6 +172,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_texture_replacement_loader_tests.cpp
 	gs_texture_replacement_worker_tests.cpp
 	gs_texture_replacement_mipmap_tests.cpp
+	gs_texture_replacement_levels_tests.cpp
 	gs_texture_name_pin_tests.cpp
 	gs_block_id_tests.cpp
 )

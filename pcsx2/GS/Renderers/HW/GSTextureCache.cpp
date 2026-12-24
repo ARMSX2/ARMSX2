@@ -8254,6 +8254,23 @@ GSTextureCache::Source* GSTextureCache::CreateMergedSource(GIFRegTEX0 TEX0, GIFR
 // This really needs a better home...
 extern bool FMVstarted;
 
+// A texture's name covers the levels its draw can reach: the first alone up close, all of them once a part is far
+// enough away for the second, only the small ones in the distance. This is another name a pack may have it under.
+std::optional<GSTextureCache::HashCacheKey> GSTextureCache::GetKeyOverOtherLevels(const GIFRegTEXA& TEXA, const u32* clut,
+	const GSVector2i& lod, SourceRegion region)
+{
+	const GIFRegTEX1& TEX1 = g_gs_renderer->m_context->TEX1;
+	const int last = std::min<int>(static_cast<int>(TEX1.MXL), 6);
+	if (last == 0 || TEX1.MMIN < 2 || TEX1.MMIN > 5 || (lod.x != 0 && region.HasEither()))
+		return std::nullopt;
+
+	// Not the first level alone for the small ones: its memory may hold another texture by then.
+	const GIFRegTEX0 TEX0 = g_gs_renderer->GetTex0Layer(0);
+	const GSVector2i other(0, (lod.x == 0 && lod.y != 0) ? 0 : last);
+	MaterialiseHeldTexture(TEX0, &other);
+	return HashCacheKey::Create(TEX0, TEXA, clut, &other, region, false);
+}
+
 GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, bool& paltex, const u32* clut, const GSVector2i* lod, SourceRegion region)
 {
 	const int tw = region.HasX() ? region.GetWidth() : (1 << TEX0.TW);
@@ -8326,8 +8343,13 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 
 	// check for a replacement texture with the full clut key
 	bool replacement_texture_pending = false;
+	u8 replacement_first_level = 0;
 	if (replace)
 	{
+		const std::optional<HashCacheKey> other = lod ? GetKeyOverOtherLevels(TEXA, clut, *lod, region) : std::nullopt;
+		if (other && GSTextureReplacements::ShareReplacementTexture(key, *other, static_cast<u8>(lod->x)))
+			replacement_first_level = static_cast<u8>(lod->x);
+
 		std::pair<u8, u8> alpha_minmax;
 		GSTexture* replacement_tex = GSTextureReplacements::LookupReplacementTexture(key, lod != nullptr,
 			&replacement_texture_pending, &alpha_minmax);
@@ -8335,7 +8357,7 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 		{
 			// found a replacement texture! insert it into the hash cache, and clear paltex (since it's not indexed)
 			paltex = false;
-			const HashCacheEntry entry{replacement_tex, 1u, 0u, alpha_minmax, true, true};
+			const HashCacheEntry entry{replacement_tex, 1u, 0u, alpha_minmax, true, true, false, replacement_first_level};
 			m_hash_cache_replacement_memory_usage += entry.texture->GetMemUsage();
 			return &m_hash_cache.emplace(key, entry).first->second;
 		}
@@ -8346,7 +8368,8 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 			// palettes, if we don't replace all of them, the first one to get loaded in will prevent any of the
 			// others from getting tested for replacement. So, disable paltex for the textures when any of the
 			// palette variants have replacements.
-			(paltex && GSTextureReplacements::HasReplacementTextureWithOtherPalette(key)))
+			(paltex && (GSTextureReplacements::HasReplacementTextureWithOtherPalette(key) ||
+						   (other && GSTextureReplacements::HasReplacementTextureWithOtherPalette(*other)))))
 		{
 			// We didn't have a texture immediately, but there is a replacement available (and being loaded).
 			// so clear paltex, since when it gets injected back, it's not going to be indexed.
@@ -8460,7 +8483,8 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 		key.RemoveCLUTHash();
 
 	// insert into the cache cache, and we're done
-	const HashCacheEntry entry{tex, 1u, 0u, alpha_minmax, compute_alpha_minmax, false};
+	const HashCacheEntry entry{tex, 1u, 0u, alpha_minmax, compute_alpha_minmax, false, false,
+		replacement_texture_pending ? replacement_first_level : u8(0)};
 	m_hash_cache_memory_usage += tex->GetMemUsage();
 	return &m_hash_cache.emplace(key, entry).first->second;
 }
@@ -10473,7 +10497,8 @@ void GSTextureCache::InvalidateTemporaryZ()
 	m_temporary_z = nullptr;
 }
 
-void GSTextureCache::InjectHashCacheTexture(const HashCacheKey& key, GSTexture* tex, const std::pair<u8, u8>& alpha_minmax, bool generated)
+void GSTextureCache::InjectHashCacheTexture(const HashCacheKey& key, GSTexture* tex, const std::pair<u8, u8>& alpha_minmax, bool generated,
+	u8 first_level)
 {
 	// When we insert we update memory usage. Old texture gets removed below.
 	m_hash_cache_replacement_memory_usage += tex->GetMemUsage();
@@ -10484,7 +10509,7 @@ void GSTextureCache::InjectHashCacheTexture(const HashCacheKey& key, GSTexture* 
 		// We must've got evicted before we finished loading. No matter, add it in there anyway;
 		// if it's not used again, it'll get tossed out later. No source holds it, so it starts
 		// unreferenced: AgeHashCache never ages an entry with a reference.
-		const HashCacheEntry entry{tex, 0u, 0u, alpha_minmax, true, true, generated};
+		const HashCacheEntry entry{tex, 0u, 0u, alpha_minmax, true, true, generated, first_level};
 		m_hash_cache.emplace(key, entry);
 		return;
 	}

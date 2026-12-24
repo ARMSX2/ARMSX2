@@ -19,6 +19,7 @@
 #endif
 #endif
 
+#include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "pcsx2/PerformanceMetrics.h"
 #include "pcsx2/VMManager.h"
 
@@ -31,6 +32,7 @@ namespace
     uint64_t s_startNs = 0;
     uint64_t s_prevNs = 0;
     uint64_t s_prevFrames = 0;
+    uint64_t s_trimNs = 0;
     dispatch_source_t s_timer = nil;
     dispatch_source_t s_memory = nil;
 
@@ -67,6 +69,16 @@ namespace
         }
     }
 
+    // Every caller runs on the diagnostics queue.
+    void TrimTextureCache()
+    {
+        const uint64_t ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        if (ns - s_trimNs < 60 * NSEC_PER_SEC)
+            return;
+        s_trimNs = ns;
+        GSTextureReplacements::TrimReplacementCache();
+    }
+
     void Tick()
     {
         const uint64_t ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
@@ -74,12 +86,16 @@ namespace
         // The counter restarts at 0 on every new game.
         const uint64_t delta = frames >= s_prevFrames ? frames - s_prevFrames : frames;
         const double dt = static_cast<double>(ns - s_prevNs) / 1e9;
+        const long long headroom = HeadroomMiB();
         fprintf(stderr, "@@DIAG_PERF@@ t=%.1f fps=%.1f state=%d bg=%d headroom_mib=%lld mem_mib=%u thermal=%s\n",
             static_cast<double>(ns - s_startNs) / 1e9, dt > 0 ? static_cast<double>(delta) / dt : 0.0,
             static_cast<int>(VMManager::GetState()), s_background.load() ? 1 : 0,
-            HeadroomMiB(), FootprintMiB(), ThermalName());
+            headroom, FootprintMiB(), ThermalName());
         s_prevFrames = frames;
         s_prevNs = ns;
+        // The memory pressure source is about the whole device; iOS also closes an app at its own limit.
+        if (headroom > 0 && headroom < 350)
+            TrimTextureCache();
     }
 
     void ObserveAppPhase(NSNotificationName name, bool background)
@@ -158,6 +174,8 @@ void ARMSX2SessionDiagnosticsStart()
     dispatch_source_set_event_handler(s_memory, ^{
         const bool critical = dispatch_source_get_data(s_memory) & DISPATCH_MEMORYPRESSURE_CRITICAL;
         fprintf(stderr, "@@DIAG_MEM@@ t=%.1f level=%s\n", ElapsedSeconds(), critical ? "critical" : "warn");
+        if (critical)
+            TrimTextureCache();
     });
     dispatch_resume(s_memory);
 
