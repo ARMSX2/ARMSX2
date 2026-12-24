@@ -452,12 +452,6 @@ namespace
 	constexpr u32 MAP_FILE = 596, GAUGES = 7, LETTERS = 9;
 	constexpr u32 FIRST_ROOM = 0xc0, ROOM_SIZE = 0x1900, PIECES = 0x12cc0, AREAS_OF_MAP = 0x130b0;
 
-	template <typename T>
-	void Set(std::vector<u8>& bytes, size_t at, T value)
-	{
-		std::memcpy(&bytes[at], &value, sizeof(value));
-	}
-
 	/// The form of a map with two rooms: a triangle for area 0x205, and a square with one line for 0x201. One piece belongs to the first
 	/// room, and one to both.
 	std::vector<u8> MapForm()
@@ -482,21 +476,6 @@ namespace
 		Set(form, PIECES + 18, std::array<s16, 9>{0x205, 11, 12, 13, 14, 15, 16, 0, 1});
 		Set(form, AREAS_OF_MAP, std::array<u16, 12>{0x205, 0x201});
 		return form;
-	}
-
-	/// A disc whose archive has these files, and nothing for the others.
-	Disc TheDisc(const std::vector<std::pair<u32, std::vector<u8>>>& files)
-	{
-		std::vector<size_t> sizes((FILES_SIZE - 12) / 8);
-		for (const auto& [number, file] : files)
-			sizes[number] = file.size();
-		std::vector<u8> list = OnimushaList(sizes);
-		list.resize(FILES_SIZE);
-		ForceChecksum(list, FILES_CRC);
-		Disc disc;
-		for (const auto& [number, file] : files)
-			OnimushaPut(disc, FILES, list, number, file);
-		return disc;
 	}
 
 	std::vector<u8> Ground()
@@ -541,26 +520,8 @@ namespace
 	Collector FromDisc(const Files& files, s32 scene = 1, size_t limit = SIZE_MAX)
 	{
 		Collector out{.limit = limit};
-		PublishDisc(GAME, TheDisc({files.begin(), files.end()}).Reader(), out.Sink(), scene);
+		PublishDisc(GAME, OnimushaDisc(FILES, FILES_SIZE, FILES_CRC, {files.begin(), files.end()}).Reader(), out.Sink(), scene);
 		return out;
-	}
-	std::string NamesOf(const Collector& out)
-	{
-		std::string names;
-		for (const Picture& p : out.pictures)
-			names += p.name + " ";
-		return names;
-	}
-	const Picture& Named(const Collector& out, std::string_view name)
-	{
-		return *std::ranges::find(out.pictures, name, &Picture::name);
-	}
-	std::vector<float> NumbersOf(const Picture& picture)
-	{
-		std::vector<float> values;
-		for (size_t i = 0; i + 1 < picture.pixels.size(); i += 2)
-			values.push_back(std::bit_cast<float>(picture.pixels[i] << 16 | (picture.pixels[i + 1] & 0xffff)));
-		return values;
 	}
 	void ExpectNear(const std::vector<float>& a, const std::vector<float>& b)
 	{

@@ -120,6 +120,7 @@ add_pcsx2_test(core_test
 	kingdom_hearts_tests.cpp
 	okami_tests.cpp
 	onimusha_3_tests.cpp
+	onimusha_dawn_tests.cpp
 	onimusha_files_tests.cpp
 	out_run_2006_tests.cpp
 	persona_4_tests.cpp

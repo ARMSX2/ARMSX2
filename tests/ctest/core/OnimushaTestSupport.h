@@ -8,7 +8,10 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanels/Panel.h"
 
+#include <algorithm>
 #include <bit>
+#include <cstring>
+#include <string>
 #include <utility>
 
 namespace GamePanelTest
@@ -161,5 +164,46 @@ namespace GamePanelTest
 		std::memcpy(&at, &list[8 + number * 8], sizeof(at));
 		std::vector<u8>& placed = disc.Add(sector + at / 2048, (file.size() + 2047) / 2048 * 2048);
 		std::copy(file.begin(), file.end(), placed.begin());
+	}
+
+	/// A disc whose archive has these files, and nothing for the others.
+	inline Disc OnimushaDisc(u32 sector, u32 list_size, u32 list_checksum, const std::vector<std::pair<u32, std::vector<u8>>>& files)
+	{
+		std::vector<size_t> sizes((list_size - 12) / 8);
+		for (const auto& [number, file] : files)
+			sizes[number] = file.size();
+		std::vector<u8> list = OnimushaList(sizes);
+		list.resize(list_size);
+		ForceChecksum(list, list_checksum);
+		Disc disc;
+		for (const auto& [number, file] : files)
+			OnimushaPut(disc, sector, list, number, file);
+		return disc;
+	}
+
+	template <typename T>
+	void Set(std::vector<u8>& bytes, size_t at, T value)
+	{
+		std::memcpy(&bytes[at], &value, sizeof(value));
+	}
+
+	/// What a disc has published.
+	inline std::string NamesOf(const Collector& out)
+	{
+		std::string names;
+		for (const Picture& p : out.pictures)
+			names += p.name + " ";
+		return names;
+	}
+	inline const Picture& Named(const Collector& out, std::string_view name)
+	{
+		return *std::ranges::find(out.pictures, name, &Picture::name);
+	}
+	inline std::vector<float> NumbersOf(const Picture& picture)
+	{
+		std::vector<float> values;
+		for (size_t i = 0; i + 1 < picture.pixels.size(); i += 2)
+			values.push_back(std::bit_cast<float>(picture.pixels[i] << 16 | (picture.pixels[i + 1] & 0xffff)));
+		return values;
 	}
 } // namespace GamePanelTest
