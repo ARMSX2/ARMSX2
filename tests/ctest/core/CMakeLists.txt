@@ -112,6 +112,7 @@ add_pcsx2_test(core_test
 	ratchet_clank_3_tests.cpp
 	resident_evil_4_tests.cpp
 	god_hand_tests.cpp
+	godfather_tests.cpp
 	final_fantasy_x_tests.cpp
 	shaolin_monks_tests.cpp
 	devil_may_cry_2_tests.cpp

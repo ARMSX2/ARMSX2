@@ -291,6 +291,13 @@ class PageHeightTest {
             ).put(0, *IntArray(32) { if (much) -1 else 0 }).put(32, *IntArray(12) { listOf(4000 shl 16 or 3000, 3000 shl 16 or 3000, if (much) 2000 shl 16 else 0, 0x0a64, 0x700640b5, 348250)[it % 6] })
                 .put(44, *IntArray(20) { if (much) (0x6301 + 2 * it shl 16) or (0x6300 + 2 * it) else 0 })
         },
+        PanelGame.Godfather to listOf(true, false).map { much ->
+            frame(
+                Field.Shown to if (much) 3 else 2, Field.Health to 4000, Field.Capacity to 4000, Field.Healing to 4000, Field.Money to 99999999, Field.Rank to 6,
+                Field.Level to 50, Field.Progress to 1000, Field.East to 16384, Field.North to 11520, Field.Room to if (much) 6 else -1, Field.Heat to 5,
+                Field.Chase to if (much) 1000 else -1, Field.Held to 26, Field.Clip to 75, Field.Reserve to 999, Field.Selected to if (much) 3 else -1,
+            ).put(0, *IntArray(5) { 4 or (1 shl 8) }).put(5, *IntArray(11) { if (much) (it + 1) or (999 shl 8) or (3 shl 24) else 0 })
+        },
         PanelGame.GodHand to listOf(
             frame(
                 Field.Health to 2000, Field.Capacity to 2000, Field.Tension to 1000, Field.TensionCap to 1000, Field.TensionNeeded to 500, Field.Level to 4,
