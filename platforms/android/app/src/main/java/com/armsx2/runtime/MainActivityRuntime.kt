@@ -1706,8 +1706,9 @@ open class MainActivityRuntime : ComponentActivity() {
             // Auto-save-on-exit: any normal close (not a reset/restart) writes the
             // autosave state when the user has the toggle on, so the next boot can
             // auto-load it. An explicit Save-and-Exit still forces it via saveAutosave.
+            // Not while that load is still to come.
             // A stop tried again never saves: its first try did, from the game as it was.
-            val doAutosave = !repeat && !closeUnsaved && (saveAutosave || (!restartAfterStop && autoSaveOnExit()))
+            val doAutosave = !repeat && !closeUnsaved && (saveAutosave || (!restartAfterStop && autoSaveOnExit() && !isStateToBeLoaded()))
             // The game can run on for its autosave, and stay open if there is none.
             if (doAutosave && speedChanged) applySpeed()
             vmStopControl.execute {
@@ -1781,6 +1782,11 @@ open class MainActivityRuntime : ComponentActivity() {
 
         private fun autoSaveOnExit() = runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false)
 
+        /** The state asked for with the launch is still to be loaded. The game is in its opening then, and an autosave of
+         *  that would be the one the next start loads, in place of the player's. */
+        private fun isStateToBeLoaded() =
+            loadsOnBoot || pendingAutoLoadOnBoot || pendingSlotLoadOnBoot != null || pendingFileLoadOnBoot != null
+
         /** The app is out of sight, from onStop to onStart. */
         @Volatile private var outOfSight = false
 
@@ -1795,7 +1801,7 @@ open class MainActivityRuntime : ComponentActivity() {
          */
         private fun autosaveOutOfSight() {
             if (!autoSaveOnExit() || !coreState().hasGame) return
-            val toBeLoaded = loadsOnBoot || pendingAutoLoadOnBoot || pendingSlotLoadOnBoot != null || pendingFileLoadOnBoot != null
+            val toBeLoaded = isStateToBeLoaded()
             vmStopControl.execute {
                 if (ExitAutosave.saveOutOfSight(!outOfSight, coreState(), NativeApp.isHardcoreMode(), toBeLoaded) && canAutosave())
                     println("@@ANDROID_STOP_JAVA@@ out of sight autosave=${NativeApp.saveAutosaveState(autosaveKeep(), true)}")
@@ -1810,7 +1816,7 @@ open class MainActivityRuntime : ComponentActivity() {
          * busy would stay busy. The game wrote it within the last seconds, so little is lost.
          */
         private fun autosaveBeforeFinish() {
-            if (!autoSaveOnExit() || !coreState().hasGame) return
+            if (!autoSaveOnExit() || isStateToBeLoaded() || !coreState().hasGame) return
             val save = vmStopControl.submit {
                 // A stop that was under way can have closed the game.
                 if (coreState().hasGame && canAutosave())
@@ -2038,9 +2044,9 @@ open class MainActivityRuntime : ComponentActivity() {
         @Volatile
         var pendingAutoLoadOnBoot = false
 
-        /** The load asked for with the launch waits until the game shows a picture (onVmRunning). Main thread only.
-         *  Set to false, it ends the wait. */
-        private var loadsOnBoot = false
+        /** The load asked for with the launch waits until the game shows a picture (onVmRunning). Changed on the main thread
+         *  only. Set to false, it ends the wait. */
+        @Volatile private var loadsOnBoot = false
 
         @Volatile
         private var pendingSlotLoadOnBoot: Int? = null

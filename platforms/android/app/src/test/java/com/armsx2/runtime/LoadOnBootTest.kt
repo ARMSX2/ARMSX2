@@ -5,8 +5,13 @@ package com.armsx2.runtime
 
 import android.os.Handler
 import com.armsx2.EmuState
+import com.armsx2.config.FakeSharedPreferences
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutorService
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -88,6 +93,43 @@ class LoadOnBootTest {
         look(1)
         assertFalse(stillToBeLoaded())
         assertTrue(waiting.isEmpty())
+    }
+
+    /** What a stop says that it does about the autosave. */
+    private fun stop(saveAutosave: Boolean): String {
+        MainActivityRuntime.prefs = FakeSharedPreferences().apply { edit().putBoolean("autoSaveOnExit", true).apply() }
+        val log = ByteArrayOutputStream()
+        val out = System.out
+        System.setOut(PrintStream(log))
+        try {
+            MainActivityRuntime.stop(saveAutosave)
+            // Without the core the stop ends after its first words.
+            (field("vmStopControl").get(null) as ExecutorService).submit {}.get()
+        } finally {
+            System.setOut(out)
+            field("vmStopInProgress").setBoolean(null, false)
+        }
+        return "$log".lineSequence().single { "begin saveAutosave=" in it }.substringAfter("begin ").substringBefore(" restart")
+    }
+
+    /** It would be the newest autosave, in place of the one the player left. */
+    @Test fun theOpeningIsNotAutosavedWhenTheGameIsClosed() {
+        assertEquals("saveAutosave=false forced=false", stop(saveAutosave = false))
+        // Save State & Exit is the player's own wish.
+        assertEquals("saveAutosave=true forced=true", stop(saveAutosave = true))
+        look(60)
+        assertFalse(stillToBeLoaded())
+        assertEquals("saveAutosave=true forced=false", stop(saveAutosave = false))
+    }
+
+    /** With a game to save, it asks the core, which a JVM test does not have. */
+    @Test fun theOpeningIsNotAutosavedWhenTheAppEnds() {
+        MainActivityRuntime.prefs = FakeSharedPreferences().apply { edit().putBoolean("autoSaveOnExit", true).apply() }
+        val save = MainActivityRuntime.Companion::class.java.getDeclaredMethod("autosaveBeforeFinish").apply { isAccessible = true }
+        fun asksTheCore() = runCatching { save.invoke(MainActivityRuntime) }.isFailure
+        assertFalse(asksTheCore())
+        look(60)
+        assertTrue(asksTheCore())
     }
 
     @Test fun aGameThatIsClosedWhileThePlayerIsAwayIsGivenUp() {
