@@ -1435,7 +1435,12 @@ void FullscreenUI::SwitchToGameSettings(const std::string_view serial, u32 crc)
 	s_game_settings_serial = serial;
 	s_game_settings_crc = crc;
 	s_game_settings_interface = std::make_unique<INISettingsInterface>(VMManager::FindGameSettingsPath(serial, crc));
-	s_game_settings_interface->Reload(); // from here on its destructor does not write the file
+	if (!s_game_settings_interface->Reload()) // from here on its destructor does not write the file
+	{
+		ImGuiFullscreen::OpenInfoMessageDialog(FSUI_STR("Error"),
+			FSUI_STR("The settings file of this game cannot be read, so these pages do not show what is set for it. "
+					 "The file stays as it is. If it is on a card or drive that was taken out, put that back."));
+	}
 	CopySettings(s_unedited_game_settings, *s_game_settings_interface);
 	if (VMManager::Internal::MigrateGameSettings(*s_game_settings_interface))
 		SaveGameSettings();
@@ -1515,14 +1520,22 @@ void FullscreenUI::PopulatePatchesAndCheatsList(const std::string_view serial, u
 	s_enabled_game_cheat_cache = s_game_settings_interface->GetStringList(Patch::CHEATS_CONFIG_SECTION, Patch::PATCH_ENABLE_CONFIG_KEY);
 }
 
-void FullscreenUI::ReloadGameSettings()
+// Looked up each time: a file with the name of older versions is not found while its card is out.
+static INISettingsInterface GameSettingsFile()
 {
-	INISettingsInterface file(s_game_settings_interface->GetFileName());
+	return INISettingsInterface(VMManager::FindGameSettingsPath(FullscreenUI::s_game_settings_serial, FullscreenUI::s_game_settings_crc));
+}
+
+// False when the file cannot be read. The pages stay as they are.
+bool FullscreenUI::ReloadGameSettings()
+{
+	INISettingsInterface file = GameSettingsFile();
 	if (!file.Reload())
-		return;
+		return false;
 
 	CopySettings(*s_game_settings_interface, file);
 	CopySettings(s_unedited_game_settings, file);
+	return true;
 }
 
 void FullscreenUI::SaveGameSettings()
@@ -1531,33 +1544,10 @@ void FullscreenUI::SaveGameSettings()
 		return;
 
 	Error error;
-	INISettingsInterface file(s_game_settings_interface->GetFileName());
-	bool saved = file.Reload();
-	if (saved)
-	{
-		file.ApplyChanges(s_unedited_game_settings, *s_game_settings_interface);
-		file.RemoveEmptySections();
-		if (file.IsEmpty())
-		{
-			if (FileSystem::FileExists(file.GetFileName().c_str()) && !FileSystem::DeleteFilePath(file.GetFileName().c_str(), &error))
-			{
-				ImGuiFullscreen::OpenInfoMessageDialog(
-					FSUI_STR("Error"), fmt::format(FSUI_FSTR("An error occurred while deleting empty game settings:\n{}"),
-										   error.GetDescription()));
-				return;
-			}
-		}
-		else
-		{
-			saved = file.Save(&error);
-		}
-	}
-	else
-	{
-		Error::SetStringView(&error, "The file cannot be read.");
-	}
-
-	if (!saved)
+	INISettingsInterface file = GameSettingsFile();
+	file.Reload(); // when the file cannot be read, it is not written either
+	file.ApplyChanges(s_unedited_game_settings, *s_game_settings_interface);
+	if (!file.SaveOrDelete(&error))
 	{
 		ImGuiFullscreen::OpenInfoMessageDialog(
 			FSUI_STR("Error"),
@@ -1577,7 +1567,11 @@ void FullscreenUI::DoCopyGameSettings()
 	if (!s_game_settings_interface)
 		return;
 
-	ReloadGameSettings(); // so that what others stored since the page opened is replaced too
+	if (!ReloadGameSettings()) // so that what others stored since the page opened is replaced too
+	{
+		ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, FSUI_STR("The settings file of this game cannot be read. Nothing was changed."));
+		return;
+	}
 	Pcsx2Config::CopyConfiguration(s_game_settings_interface.get(), *GetEditingSettingsInterface(false), s_game_settings_serial);
 	Pcsx2Config::ClearInvalidPerGameConfiguration(s_game_settings_interface.get());
 
@@ -1592,7 +1586,11 @@ void FullscreenUI::DoClearGameSettings()
 	if (!s_game_settings_interface)
 		return;
 
-	ReloadGameSettings(); // so that what others stored since the page opened is cleared too
+	if (!ReloadGameSettings()) // so that what others stored since the page opened is cleared too
+	{
+		ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, FSUI_STR("The settings file of this game cannot be read. Nothing was changed."));
+		return;
+	}
 	Pcsx2Config::ClearConfiguration(s_game_settings_interface.get());
 	// The record of what auto-tune changed goes with the settings it describes.
 	s_game_settings_interface->RemoveSection(AutoTune::kStoreSection);
@@ -1616,12 +1614,18 @@ void FullscreenUI::DoResetGameAutoTune()
 
 	// ResetForGame edits the game's file (and applies the change on the CPU thread when this game is running).
 	const AutoTune::ResetResult result = AutoTune::ResetForGame(s_game_settings_serial, s_game_settings_crc);
+	bool readable;
 	{
 		auto lock = Host::GetSettingsLock();
-		ReloadGameSettings();
+		readable = ReloadGameSettings();
 	}
 	RefreshGameAutoTuneLines();
 
+	if (!readable)
+	{
+		ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, FSUI_STR("The settings file of this game cannot be read. Nothing was changed."));
+		return;
+	}
 	if (!result.had_record)
 	{
 		ShowToast(ICON_FA_WAND_MAGIC, FSUI_STR("Auto-tune had not changed anything for this game."));
@@ -5881,6 +5885,8 @@ void FullscreenUI::DrawGameFixesSettingsPage()
 // TRANSLATION-STRING-AREA-BEGIN
 TRANSLATE_NOOP("FullscreenUI", "Use Global Setting");
 TRANSLATE_NOOP("FullscreenUI", "Automatic binding failed, no devices are available.");
+TRANSLATE_NOOP("FullscreenUI", "The settings file of this game cannot be read, so these pages do not show what is set for it. The file stays as it is. If it is on a card or drive that was taken out, put that back.");
+TRANSLATE_NOOP("FullscreenUI", "The settings file of this game cannot be read. Nothing was changed.");
 TRANSLATE_NOOP("FullscreenUI", "Auto-tune had not changed anything for this game.");
 TRANSLATE_NOOP("FullscreenUI", "Game title copied to clipboard.");
 TRANSLATE_NOOP("FullscreenUI", "Game serial copied to clipboard.");
@@ -6317,7 +6323,6 @@ TRANSLATE_NOOP("FullscreenUI", "{0}/{1}/{2}/{3}");
 TRANSLATE_NOOP("FullscreenUI", "Automatic mapping completed for {}.");
 TRANSLATE_NOOP("FullscreenUI", "Automatic mapping failed for {}.");
 TRANSLATE_NOOP("FullscreenUI", "Error");
-TRANSLATE_NOOP("FullscreenUI", "An error occurred while deleting empty game settings:\n{}");
 TRANSLATE_NOOP("FullscreenUI", "An error occurred while saving game settings:\n{}");
 TRANSLATE_NOOP("FullscreenUI", "Game settings initialized with global settings for '{}'.");
 TRANSLATE_NOOP("FullscreenUI", "Game settings have been cleared for '{}'.");

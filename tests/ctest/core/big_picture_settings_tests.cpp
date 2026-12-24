@@ -23,6 +23,7 @@
 #include "Patch.h"
 #include "StubHostTasks.h"
 #include "VMManager.h"
+#include "storage_out.h"
 
 #include "common/FileSystem.h"
 #include "common/Path.h"
@@ -681,6 +682,14 @@ protected:
 		SetSettingsChanged(s_game_settings_interface.get());
 	}
 
+	// The data folder is the card, and the settings of the games are in a folder on it, as they are for the player.
+	void UseAFolderOnACard()
+	{
+		EmuFolders::GameSettings = Path::Combine(EmuFolders::DataRoot, "gamesettings");
+		ASSERT_TRUE(FileSystem::CreateDirectoryPath(EmuFolders::GameSettings.c_str(), false));
+		m_file = VMManager::GetGameSettingsPath(SERIAL, CRC);
+	}
+
 	// What happens at the end of a frame in which a row was pressed.
 	static void EndOfFrame()
 	{
@@ -811,6 +820,66 @@ TEST_F(BigPictureOpenGameSettings, AFileThatCannotBeReadIsNotReplaced)
 	ASSERT_TRUE(file.Reload());
 	EXPECT_TRUE(file.ContainsValue("EmuCore/Gamefixes", "VUOverflowHack"));
 	EXPECT_FALSE(file.GetBoolValue("EmuCore", "EnableCheats", true));
+}
+
+TEST_F(BigPictureOpenGameSettings, ACardThatIsTakenOutAndPutBackLosesNothing)
+{
+	const std::string content = FileSystem::ReadFileToString(m_file.c_str()).value();
+	UseAFolderOnACard();
+	for (const StorageOut how : TakenOut::Ways())
+	{
+		for (const bool open_meanwhile : {false, true})
+		{
+			SCOPED_TRACE(testing::Message() << StorageOutName(how) << (open_meanwhile ? ", opened meanwhile" : ""));
+			ASSERT_TRUE(FileSystem::WriteStringToFile(m_file.c_str(), content));
+			SwitchToGameSettings(SERIAL, CRC);
+			{
+				TakenOut out(EmuFolders::DataRoot, how);
+				if (open_meanwhile)
+					SwitchToGameSettings(SERIAL, CRC);
+				Press(&DrawGameFixesSettingsPage, OVERFLOW_HACK);
+				EndOfFrame();
+				EXPECT_FALSE(out.SomethingWasMade());
+
+				// These would take out settings that nobody has seen.
+				DoClearGameSettings();
+				DoCopyGameSettings();
+				EXPECT_FALSE(s_game_settings_changed);
+			}
+			EXPECT_EQ(FileSystem::ReadFileToString(m_file.c_str()), content);
+
+			s_game_settings_interface->SetBoolValue("EmuCore", "EnableWideScreenPatches", true);
+			SetSettingsChanged(s_game_settings_interface.get());
+			EndOfFrame();
+			INISettingsInterface file(m_file);
+			ASSERT_TRUE(file.Load());
+			EXPECT_TRUE(file.GetBoolValue("EmuCore", "EnableWideScreenPatches", false));
+			EXPECT_TRUE(file.ContainsValue("EmuCore/Gamefixes", "VUOverflowHack")) << "still on the page from before";
+			EXPECT_TRUE(file.GetBoolValue("EmuCore", "EnableCheats", false));
+			EXPECT_EQ(file.GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f), 3.0f);
+			EXPECT_EQ(file.GetStringList("Patches", "Enable"), (std::vector<std::string>{"60 FPS", "Widescreen"}));
+			EXPECT_TRUE(s_game_settings_interface->GetBoolValue("EmuCore", "EnableCheats", false)) << "the page shows them again";
+		}
+	}
+}
+
+// The file has the name of older versions, which cannot be found while the card is out. A new file would hide it.
+TEST_F(BigPictureOpenGameSettings, SettingsOfTheOldNameAreFoundAgainWhenTheCardIsBack)
+{
+	UseAFolderOnACard();
+	const std::string old_file = VMManager::GetGameSettingsPath({}, CRC);
+	ASSERT_TRUE(FileSystem::WriteStringToFile(old_file.c_str(), "[EmuCore]\nEnableCheats = true\n"));
+	{
+		TakenOut out(EmuFolders::DataRoot, StorageOut::Nothing);
+		SwitchToGameSettings(SERIAL, CRC);
+	}
+	Press(&DrawGameFixesSettingsPage, OVERFLOW_HACK);
+	EndOfFrame();
+	EXPECT_FALSE(FileSystem::FileExists(m_file.c_str()));
+	INISettingsInterface file(old_file);
+	ASSERT_TRUE(file.Load());
+	EXPECT_TRUE(file.ContainsValue("EmuCore/Gamefixes", "VUOverflowHack"));
+	EXPECT_TRUE(file.GetBoolValue("EmuCore", "EnableCheats", false));
 }
 
 // ------------------------------------------------------------------ rows that hold a number

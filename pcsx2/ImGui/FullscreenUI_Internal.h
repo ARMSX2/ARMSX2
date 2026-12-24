@@ -453,8 +453,8 @@ namespace FullscreenUI
 	/// Writes what was changed on this game's settings pages to its file, or deletes the file when no setting is left in it,
 	/// and has a running game read it. The pages then show what the file holds.
 	void SaveGameSettings();
-	/// Has the pages show what the game's file holds now, after something else wrote it.
-	void ReloadGameSettings();
+	/// Has the pages show what the game's file holds now, after something else wrote it. False when it cannot be read.
+	bool ReloadGameSettings();
 	void DoCopyGameSettings();
 	void DoClearGameSettings();
 	void RefreshGameAutoTuneLines();
