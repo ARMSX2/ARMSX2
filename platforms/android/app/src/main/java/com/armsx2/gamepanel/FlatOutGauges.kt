@@ -210,6 +210,7 @@ internal class FlatOutGauges : GameGauges() {
         }
         if (me != null) enlarged(size, x0 + me.east * k, y0 + me.south * k) { arrow(x0 + me.east * k, y0 + me.south * k, v[Field.Facing].toFloat()) }
         canvas.restore()
+        if (near) box(LEFT + 4f, y + h - 56f, 258f, 52f, PLATE, 0f) // the road can be there
         write(TEXTS, I18n.get("secondScreen.gauges.tapZoom"), LEFT + 26f, y + h - 18f, 30f, DIM)
         onTap(LEFT, y, MAP_WIDTH, h) { near = !near }
     }
