@@ -1036,7 +1036,7 @@ void GSState::FlushBuffers(bool flush_base_only, bool use_flush_reason, GSFlushR
 
 		const GIFRegSCANMSK scanmsk = m_prev_env.SCANMSK;
 
-		FlushDraw(use_flush_reason ? flush_reason : GSFlushReason::CONTEXTCHANGE);
+		FlushDraw(use_flush_reason ? flush_reason : GSFlushReason::CONTEXTCHANGE, m_env.PRIM.PRIM);
 
 		m_index = &m_index_buffers[0];
 		m_vertex = &m_vertex_buffers[0];
@@ -1045,6 +1045,7 @@ void GSState::FlushBuffers(bool flush_base_only, bool use_flush_reason, GSFlushR
 	}
 
 	const int current_idx = m_current_buffer_idx;
+	const u32 sent_prim = m_env.PRIM.PRIM; // the loop puts other environments into m_env
 	bool restore_env = false;
 
 	if (m_used_buffers_idx > 0)
@@ -1091,10 +1092,12 @@ void GSState::FlushBuffers(bool flush_base_only, bool use_flush_reason, GSFlushR
 			else if (restore_env)
 				memcpy(&m_env, &m_temp_env, sizeof(m_env));
 
+			// The other buffers handed theirs over when they were switched away from.
+			const u32 unused_prim = (i == current_idx) ? sent_prim : static_cast<u32>(GS_INVALID);
 			if (use_flush_reason && (i == current_idx || flush_reason == VSYNC))
-				FlushDraw(flush_reason);
+				FlushDraw(flush_reason, unused_prim);
 			else
-				FlushDraw(GSFlushReason::CONTEXTCHANGE);
+				FlushDraw(GSFlushReason::CONTEXTCHANGE, unused_prim);
 		}
 	}
 
@@ -3866,7 +3869,7 @@ void GSState::Flush(GSFlushReason reason)
 	ResetDrawBufferIdx();
 }
 
-void GSState::FlushDraw(GSFlushReason reason)
+void GSState::FlushDraw(GSFlushReason reason, u32 unused_prim)
 {
 	FlushWrite();
 
@@ -3915,7 +3918,7 @@ void GSState::FlushDraw(GSFlushReason reason)
 		PRIM = &m_prev_env.PRIM;
 		UpdateContext();
 
-		FlushPrim();
+		FlushPrim(unused_prim);
 
 		m_draw_env = &m_env;
 		PRIM = &m_env.PRIM;
@@ -4148,7 +4151,9 @@ u32 GSState::CalcMask(int exp, int max_exp)
 	return (1 << std::min(amount, 23)) - 1;
 }
 
-void GSState::FlushPrim()
+// unused_prim is the type of the vertices after the last primitive of the draw. They are of the primitive that is being sent,
+// and the draw can have begun with another type of its class. GS_INVALID if there are none.
+void GSState::FlushPrim(u32 unused_prim)
 {
 	if (m_index->tail == 0)
 		return;
@@ -4170,7 +4175,7 @@ void GSState::FlushPrim()
 
 	if (tail > head)
 	{
-		switch (PRIM->PRIM)
+		switch (unused_prim)
 		{
 			case GS_POINTLIST:
 				pxAssert(0);
@@ -4201,7 +4206,7 @@ void GSState::FlushPrim()
 				ASSUME(0);
 		}
 
-		pxAssert((int)unused < GSUtil::GetVertexCount(PRIM->PRIM));
+		pxAssert(unused == 0 || (int)unused < GSUtil::GetVertexCount(unused_prim));
 	}
 
 	// Front side: draw serials are front-assigned — the front decides draw order.
@@ -4325,7 +4330,7 @@ void GSState::FlushPrim()
 		memcpy(m_vertex->buff, buff, sizeof(GSVertex) * unused);
 		if (PinePacket::Sources()) [[unlikely]]
 		{
-			PinePacket::MoveVertices(0, PRIM->PRIM == GS_TRIANGLEFAN ? head : tail - unused, 1);
+			PinePacket::MoveVertices(0, unused_prim == GS_TRIANGLEFAN ? head : tail - unused, 1);
 			if (unused == 2)
 				PinePacket::MoveVertices(1, tail - 1, 1);
 		}
@@ -4335,7 +4340,7 @@ void GSState::FlushPrim()
 
 		// If it's a Triangle fan the XY buffer needs to be updated to point to the correct head vert
 		// Jak 3 shadows get spikey (with autoflush) if you don't.
-		if (PRIM->PRIM == GS_TRIANGLEFAN)
+		if (unused_prim == GS_TRIANGLEFAN)
 		{
 			for (u32 i = 0; i < unused; i++)
 			{

@@ -877,12 +877,12 @@ public:
 	void SetDrawBuffDirty();
 	bool CanBufferNewDraw();
 	void Flush(GSFlushReason reason);
-	void FlushDraw(GSFlushReason reason);
+	void FlushDraw(GSFlushReason reason, u32 unused_prim);
 	u32 CalcMask(int exp, int max_exp);
 	/// Tells the field's show where the draw in the vertex buffer goes (GSNoteDraw).
 	void NotePendingDraw();
 	bool HasPendingDraw() const { return m_index->tail > 0; }
-	void FlushPrim();
+	void FlushPrim(u32 unused_prim);
 	bool TestDrawChanged();
 	__fi void FlushWrite()
 	{

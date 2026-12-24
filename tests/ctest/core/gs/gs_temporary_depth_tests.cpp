@@ -193,7 +193,7 @@ namespace
 		void Send(const Draw& d)
 		{
 			Queue(d);
-			m_gs->FlushPrim();
+			m_gs->FlushPrim(GS_INVALID);
 		}
 
 		GSTextureCache::Target* DepthTarget() { return g_texture_cache->GetExactTarget(kZBP << 5, 10, GSTextureCache::DepthStencil, kZBP << 5); }

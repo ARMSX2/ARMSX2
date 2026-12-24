@@ -91,7 +91,7 @@ namespace GSHWDrawHarness
 		void Send(GSState& gs, const GIFRegPRIM& prim)
 		{
 			Queue(gs, prim);
-			gs.FlushPrim();
+			gs.FlushPrim(GS_INVALID);
 		}
 
 		/// Leaves the draw in the vertex buffer, as a GIF packet does: the next draw flushes it.

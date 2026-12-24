@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
+// What ends the draw that waits in the vertex buffer, and what is left there after it.
+//
 // A point that is not drawn, because it is off screen or its skip bit is set, does not end the pending draw. The next
 // primitive that is drawn goes on with the draw if it has its state. What reads or writes GS memory in between still
 // comes after the draw, and a draw that reads its own target is split at the point.
@@ -59,7 +61,7 @@ namespace
 	GIFReg DepthTest(u64 ztst) { return Value(1 << 16 | ztst << 17); }
 	GIFReg Scissor(u64 x0, u64 x1) { return Value(x0 | x1 << 16 | u64(415) << 48); }
 
-	class PointProbe final : public GSState
+	class DrawProbe final : public GSState
 	{
 	public:
 		struct DrawSeen
@@ -69,7 +71,7 @@ namespace
 			GSFlushReason reason;
 		};
 
-		explicit PointProbe(GSHWAutoFlushLevel level = GSHWAutoFlushLevel::SpritesOnly)
+		explicit DrawProbe(GSHWAutoFlushLevel level = GSHWAutoFlushLevel::SpritesOnly)
 			: m_level(level)
 			, m_regs_storage(std::make_unique<GSPrivRegSet>())
 		{
@@ -151,6 +153,11 @@ namespace
 		void Shape(u32 prim, const std::vector<Pos>& verts, bool texture = false)
 		{
 			Prim(prim, texture);
+			Vertices(verts);
+		}
+
+		void Vertices(const std::vector<Pos>& verts)
+		{
 			for (const Pos& p : verts)
 			{
 				GIFReg r = {};
@@ -294,7 +301,7 @@ namespace
 	using GsUndrawnPointRoads = ::testing::TestWithParam<std::tuple<Road, bool, u32>>;
 
 	// The transfer code writes debug messages to the device.
-	class GsUndrawnPoint : public ::testing::Test
+	class GsPendingDraw : public ::testing::Test
 	{
 	protected:
 		void SetUp() override { g_gs_device = std::make_unique<GSDeviceNone>(); }
@@ -309,7 +316,7 @@ namespace
 TEST_P(GsUndrawnPointRoads, TheDrawGoesOnWhenTheStateIsBack)
 {
 	const auto [road, skip_bit, prim] = GetParam();
-	PointProbe p;
+	DrawProbe p;
 
 	p.Shape(prim, kFirst);
 	p.Prim(GS_POINTLIST);
@@ -333,7 +340,7 @@ TEST_P(GsUndrawnPointRoads, TheDrawGoesOnWhenTheStateIsBack)
 TEST_P(GsUndrawnPointRoads, AnotherStateOrADrawnPointEndsTheDraw)
 {
 	const auto [road, skip_bit, prim] = GetParam();
-	PointProbe p;
+	DrawProbe p;
 
 	p.Shape(prim, kFirst);
 	p.UndrawnPoints(road, skip_bit);
@@ -361,7 +368,7 @@ INSTANTIATE_TEST_SUITE_P(Roads, GsUndrawnPointRoads,
 		::testing::Values(u32(GS_TRIANGLELIST), u32(GS_TRIANGLESTRIP), u32(GS_TRIANGLEFAN))));
 
 // The point's own offset and scissor say whether it is drawn, not those of the pending draw.
-TEST_F(GsUndrawnPoint, APointInTheOtherContext)
+TEST_F(GsPendingDraw, APointInTheOtherContext)
 {
 	struct Case
 	{
@@ -381,7 +388,7 @@ TEST_F(GsUndrawnPoint, APointInTheOtherContext)
 	for (const Case& c : cases)
 	{
 		SCOPED_TRACE(c.name);
-		PointProbe p;
+		DrawProbe p;
 		p.Reg(GIF_A_D_REG_XYOFFSET_2, Value(c.offset << 4));
 		p.Reg(GIF_A_D_REG_SCISSOR_2, c.scissor);
 		p.Shape(GS_TRIANGLESTRIP, kFirst);
@@ -394,7 +401,7 @@ TEST_F(GsUndrawnPoint, APointInTheOtherContext)
 
 // The triangles after the point read what the ones before it wrote, whatever the engine's auto-flush level says and
 // wherever a TEXFLUSH comes.
-TEST_F(GsUndrawnPoint, ADrawThatReadsItsOwnTargetIsSplit)
+TEST_F(GsPendingDraw, ADrawThatReadsItsOwnTargetIsSplit)
 {
 	struct Case
 	{
@@ -423,7 +430,7 @@ TEST_F(GsUndrawnPoint, ADrawThatReadsItsOwnTargetIsSplit)
 			for (const char* const texflush : {"none", "before the point", "after the point"})
 			{
 				SCOPED_TRACE(std::string(c.name) + ", TEXFLUSH " + texflush + ", level " + std::to_string(static_cast<int>(level)));
-				PointProbe p(level);
+				DrawProbe p(level);
 				p.Texture(c.texture, c.mip, c.clamp);
 				p.Shape(GS_TRIANGLELIST, {kFirst[0], kFirst[1], kFirst[2]}, true);
 				if (texflush[0] == 'b')
@@ -442,23 +449,23 @@ TEST_F(GsUndrawnPoint, ADrawThatReadsItsOwnTargetIsSplit)
 
 // Right after the point, and after a primitive has gone on with the draw. The draw ends as the point used to end it: for a
 // change of the registers.
-TEST_F(GsUndrawnPoint, AnAccessComesAfterTheDraw)
+TEST_F(GsPendingDraw, AnAccessComesAfterTheDraw)
 {
 	alignas(16) u8 out[64];
 	struct Case
 	{
 		const char* order;
-		std::function<void(PointProbe&)> access;
+		std::function<void(DrawProbe&)> access;
 	};
 	const Case cases[] = {
-		{"draw palette ", [](PointProbe& p) { p.LoadPalette(kFrameBlock); }},
-		{"draw upload ", [](PointProbe& p) { p.StartTransfer(0); p.Send(4, GIF_FLG_IMAGE, 0, 0, std::vector<GIFPackedReg>(4)); }},
-		{"draw read ", [&out](PointProbe& p) { p.StartTransfer(1); p.InitReadFIFO(out, sizeof(out)); }},
-		{"draw move ", [](PointProbe& p) { p.StartTransfer(2); }},
+		{"draw palette ", [](DrawProbe& p) { p.LoadPalette(kFrameBlock); }},
+		{"draw upload ", [](DrawProbe& p) { p.StartTransfer(0); p.Send(4, GIF_FLG_IMAGE, 0, 0, std::vector<GIFPackedReg>(4)); }},
+		{"draw read ", [&out](DrawProbe& p) { p.StartTransfer(1); p.InitReadFIFO(out, sizeof(out)); }},
+		{"draw move ", [](DrawProbe& p) { p.StartTransfer(2); }},
 		// A vsync leaves a draw pending when no display shows its target. The point ended this one.
-		{"draw ", [](PointProbe& p) { p.Flush(GSState::VSYNC); }},
+		{"draw ", [](DrawProbe& p) { p.Flush(GSState::VSYNC); }},
 		// A saved state holds GS memory with the draw in it.
-		{"draw ", [](PointProbe& p) {
+		{"draw ", [](DrawProbe& p) {
 			 freezeData fd = {};
 			 ASSERT_EQ(p.Freeze(&fd, true), 0);
 			 std::vector<u8> bytes(fd.size);
@@ -472,7 +479,7 @@ TEST_F(GsUndrawnPoint, AnAccessComesAfterTheDraw)
 		for (const Case& c : cases)
 		{
 			SCOPED_TRACE(std::to_string(&c - cases) + c.order + (went_on ? "after the draw went on" : "after the point"));
-			PointProbe p;
+			DrawProbe p;
 			p.LoadPalette(kPaletteBlock);
 			p.m_order.clear();
 			p.Shape(GS_TRIANGLESTRIP, kFirst);
@@ -491,20 +498,104 @@ TEST_F(GsUndrawnPoint, AnAccessComesAfterTheDraw)
 }
 
 // Draw buffering looks for an earlier draw with the state of the new one, and reorders. It never looked past a point.
-TEST_F(GsUndrawnPoint, DrawBufferingKeepsItsRule)
+TEST_F(GsPendingDraw, DrawBufferingKeepsItsRule)
 {
 	GSConfig.UserHacks_DrawBuffering = true;
-	PointProbe after_triangles;
+	DrawProbe after_triangles;
 	after_triangles.Shape(GS_TRIANGLESTRIP, kFirst);
 	after_triangles.UndrawnPoints();
 	EXPECT_EQ(after_triangles.m_order, "draw ");
 
 	// A point with its skip bit set does not end a draw of points.
-	PointProbe after_points;
+	DrawProbe after_points;
 	after_points.Points(Road::PackedXYZ2, kOnScreen, false);
 	after_points.Reg(GIF_A_D_REG_TEST_1, DepthTest(ZTST_ALWAYS));
 	after_points.UndrawnPoints(Road::PackedXYZ2, true);
 	EXPECT_EQ(after_points.m_order, "");
 	after_points.UndrawnPoints();
 	EXPECT_EQ(after_points.m_order, "draw ");
+}
+
+// A strip and a fan of one state are one draw. When it ends inside the fan, the fan goes on from its own first vertex.
+TEST_F(GsPendingDraw, AFanGoesOnAfterADrawThatBeganWithAnotherType)
+{
+	for (const u32 first : {GS_TRIANGLELIST, GS_TRIANGLESTRIP, GS_TRIANGLEFAN})
+	{
+		SCOPED_TRACE(first);
+		DrawProbe p;
+		p.Shape(first, kFirst);
+		p.Shape(GS_TRIANGLEFAN, {kSecond[0], kSecond[1], kSecond[2]});
+		p.Reg(GIF_A_D_REG_TEST_1, DepthTest(ZTST_ALWAYS));
+		p.Vertices({kSecond[3]});
+		p.FinishDraw();
+
+		std::vector<Pos> before = Corners(first, kFirst);
+		before.insert(before.end(), kSecond.begin(), kSecond.begin() + 3);
+		ASSERT_EQ(p.m_draws.size(), 2u);
+		EXPECT_EQ(p.m_draws[0].corners, before);
+		EXPECT_EQ(p.m_draws[1].corners, (std::vector<Pos>{kSecond[0], kSecond[2], kSecond[3]}));
+	}
+}
+
+// With draw buffering two draws can wait, and the one that is sent can be the older. The vertices of a primitive that is not
+// complete are of the type that is sent, and belong to that draw alone.
+TEST_F(GsPendingDraw, TheWaitingVerticesOfABufferedDraw)
+{
+	GSConfig.UserHacks_DrawBuffering = true;
+	const GIFReg first_state = Value(0 | 2 << 2 | 0 << 4 | 1 << 6); // Cs * As + Cd
+	const GIFReg second_state = Value(0 | 1 << 2 | 0 << 4 | 1 << 6); // (Cs - Cd) * As + Cd
+	const std::vector<Pos> third = {{410, 310}, {460, 310}, {410, 360}, {460, 360}};
+	const auto blended = [](DrawProbe& p, u32 prim) {
+		GIFReg r = {};
+		r.PRIM.PRIM = prim;
+		r.PRIM.ABE = 1;
+		p.Reg(GIF_A_D_REG_PRIM, r);
+	};
+	const auto two_draws = [&](DrawProbe& p) {
+		p.Reg(GIF_A_D_REG_ALPHA_1, first_state);
+		blended(p, GS_TRIANGLESTRIP);
+		p.Vertices(kFirst);
+		p.Reg(GIF_A_D_REG_ALPHA_1, second_state);
+		blended(p, GS_TRIANGLESTRIP);
+		p.Vertices(kSecond);
+		p.Reg(GIF_A_D_REG_ALPHA_1, first_state);
+		blended(p, GS_TRIANGLESTRIP);
+	};
+	std::vector<Pos> with_third = Corners(GS_TRIANGLESTRIP, kFirst);
+	with_third.insert(with_third.end(), third.begin(), third.begin() + 3);
+
+	{
+		// The first two vertices do not ask whether the state is another, so they still go to the second draw.
+		SCOPED_TRACE("a point after a strip that began with skipped vertices");
+		DrawProbe p;
+		two_draws(p);
+		for (const Pos& v : {third[0], third[1]})
+			p.Reg(GIF_A_D_REG_XYZ3, Value(v.x << 4 | v.y << 20));
+		p.Vertices({third[2]});
+		EXPECT_TRUE(p.m_draws.empty());
+		blended(p, GS_POINTLIST);
+		p.Vertices({kOnScreen});
+		p.FinishDraw();
+		ASSERT_EQ(p.m_draws.size(), 3u);
+		EXPECT_EQ(p.m_draws[0].corners, with_third);
+		EXPECT_EQ(p.m_draws[1].corners, Corners(GS_TRIANGLESTRIP, kSecond));
+		EXPECT_EQ(p.m_draws[2].corners, std::vector<Pos>{kOnScreen});
+	}
+	{
+		SCOPED_TRACE("a fan that goes on after the older draw");
+		DrawProbe p;
+		two_draws(p);
+		p.Vertices({third[0], third[1], third[2]});
+		blended(p, GS_TRIANGLEFAN);
+		p.Vertices({third[0], third[1], third[2]});
+		EXPECT_TRUE(p.m_draws.empty());
+		p.Reg(GIF_A_D_REG_TEST_1, DepthTest(ZTST_ALWAYS));
+		p.Vertices({third[3]});
+		p.FinishDraw();
+		with_third.insert(with_third.end(), third.begin(), third.begin() + 3);
+		ASSERT_EQ(p.m_draws.size(), 3u);
+		EXPECT_EQ(p.m_draws[0].corners, with_third);
+		EXPECT_EQ(p.m_draws[1].corners, Corners(GS_TRIANGLESTRIP, kSecond));
+		EXPECT_EQ(p.m_draws[2].corners, (std::vector<Pos>{third[0], third[2], third[3]}));
+	}
 }
