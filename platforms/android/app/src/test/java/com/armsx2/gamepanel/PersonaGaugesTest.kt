@@ -115,6 +115,12 @@ class PersonaGaugesTest {
         assertEquals(emptySet<Item>(), gauges.draws(pictures))
     }
 
+    @Test fun theBarAboveThePageHasNoStripesBehindItsText() {
+        fun stripes(from: Float, to: Float) = NotingPen(896f).apply { top = from; bottom = to }.also { with(gauges) { it.ground() } }.shapes.size
+        assertTrue(stripes(-48f, 848f) > 5)
+        assertEquals(0, stripes(-128f, -48f))
+    }
+
     @Test fun onlyThePersonaAndTheFloorAreLoadedAgain() {
         assertEquals(listOf("persona", "cells"), listOf("persona", "cells", "personas", "letters", "card1", "face2").filterNot(gauges::stays))
         assertEquals(GamePanelNative.DISC_PART, gauges.ofScene)

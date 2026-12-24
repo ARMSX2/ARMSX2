@@ -115,7 +115,8 @@ internal class PersonaGauges : GameGauges() {
 
     override fun Pen.ground() {
         canvas.drawColor(YELLOW)
-        // The game's menu has a band of stripes in many colours on it. Not behind the text of the bar.
+        if (bottom <= 0f) return // the bar above the page: its text would stand on the stripes
+        // The game's menu has a band of stripes in many colours on it.
         var x = BAND
         for ((width, color) in STRIPES) {
             box(x, top, width, bottom - top, color, 0f)
