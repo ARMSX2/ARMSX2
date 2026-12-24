@@ -1388,6 +1388,8 @@ SCAJ-20015:
   name-sort: "しんめがみてんせい3 のくたーん"
   name-en: "Shin Megami Tensei III - Nocturne"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -23389,6 +23391,8 @@ SLES-53363:
   name: "Shin Megami Tensei - Lucifer's Call"
   region: "PAL-M3"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Fixes commands not being visible.
   gsHWFixes:
@@ -31805,6 +31809,8 @@ SLKA-25076:
   name: "진・여신전생３ ＮＯＣＴＵＲＮＥ"
   name-en: "Jin Yeosin Jeonsaeng 3 - Nocturne"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -32192,6 +32198,8 @@ SLKA-25160:
   name: "진・여신전생Ⅲ－ＮＯＣＴＵＲＮＥ 매니악스"
   name-en: "Jin Yeosin Jeonsaeng III - Nocturne Maniax"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -43182,6 +43190,8 @@ SLPM-65241:
   name-sort: "しんめがみてんせい3 - NOCTURNE [でらっくすぱっく]"
   name-en: "Shin Megami Tensei III - Nocturne [Limited Edition]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -43191,6 +43201,8 @@ SLPM-65242:
   name-sort: "しんめがみてんせい3 - NOCTURNE"
   name-en: "Shin Megami Tensei III - Nocturne"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -43300,6 +43312,8 @@ SLPM-65259:
   name-sort: "しんめがみてんせい3 - NOCTURNE [TSUTAYAおりじなるばーじょん]"
   name-en: "Shin Megami Tensei III - Nocturne [TSUTAYA Original Version]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -44483,6 +44497,8 @@ SLPM-65462:
   name-en: "Shin Megami Tensei III - Nocturne Maniax"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -52098,6 +52114,8 @@ SLPM-66681:
   name-en: "Shin Megami Tensei III - Nocturne Maniax Chronicle Edition"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -54674,6 +54692,8 @@ SLPM-74205:
   name-sort: "しんめがみてんせい3 - NOCTURNE [PlayStation2 the Best]"
   name-en: "Shin Megami Tensei III - Nocturne [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
@@ -69934,6 +69954,8 @@ SLUS-20911:
   name: "Shin Megami Tensei - Nocturne"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   roundModes:
     eeRoundMode: 0 # Ladder glitch in "Assembly of Nihilo B11" level.
   gsHWFixes:
