@@ -60,10 +60,9 @@ namespace GamePanels
 		/// The texts of the game are in groups of 1024. Each group has the number of its texts, and then where they are.
 		constexpr u32 TEXTS = 0x1fe0020, TEXT_GROUPS = 0x1fe0028;
 
-		/// The one who is played: where he stands, and which way he looks.
-		constexpr u32 PLAYER = 0x46d490, PLAYER_LOOK = 0x4040, PLAYER_PLACE = 0x4050;
+		/// The one who is played, and the figure of him that is drawn: what is behind him, and where he stands.
+		constexpr u32 PLAYER = 0x46d490, PLAYER_FIGURE = 0x50, FIGURE_BACK = 0x30, FIGURE_PLACE = 0x40;
 		constexpr float LONGEST_WAY = 1e6f;
-
 		/// The names of all items: how many kinds there are, and for each how many items, the upper half of their numbers and
 		/// where a list of places with their texts starts. A text for the help comes after each name.
 		constexpr u32 NAMES = 0x1fe0024, NAMES_SIZE = 0x10000, KINDS_COUNT = 40, KIND_SIZE = 8, ITEMS_COUNT = 1024;
@@ -147,7 +146,6 @@ namespace GamePanels
 			float x = 0, z = 0, size = 0; // the middle, and how wide and high it is
 			std::array<Mark, DIRGE_MARKS> marks;
 			u32 count = 0;
-			float at_x = 0, at_z = 0; // where the map has the player instead of his own place, unless both are 0
 			std::string place, goal; // the names of their texts
 		};
 
@@ -334,12 +332,6 @@ namespace GamePanels
 				{
 					map.goal = Text(static_cast<u32>(Pop()));
 				}
-				else if (name == "setPlayerPosition")
-				{
-					map.at_z = Pop();
-					Pop();
-					map.at_x = Pop();
-				}
 				else if (name == "addMapMarker")
 				{
 					const float z = Pop(), x = Pop();
@@ -392,23 +384,18 @@ namespace GamePanels
 		void ReadMap(const Memory& m, Frame& f)
 		{
 			AreaMap map;
-			const u32 area = Area(m), player = m.Object(PLAYER);
-			if (!area || !player || !FindMap(m, area, map))
+			const u32 area = Area(m), player = m.Object(PLAYER), figure = player ? m.Object(player + PLAYER_FIGURE) : 0;
+			if (!area || !figure || !FindMap(m, area, map))
 				return;
-			float x = m.Read<float>(player + PLAYER_PLACE), z = m.Read<float>(player + PLAYER_PLACE + 8);
-			const float look_x = m.Read<float>(player + PLAYER_LOOK), look_z = m.Read<float>(player + PLAYER_LOOK + 8);
-			if (!(std::abs(x) < LONGEST_WAY && std::abs(z) < LONGEST_WAY && std::abs(look_x) < 2 && std::abs(look_z) < 2))
+			const float x = m.Read<float>(figure + FIGURE_PLACE), z = m.Read<float>(figure + FIGURE_PLACE + 8);
+			const float back_x = m.Read<float>(figure + FIGURE_BACK), back_z = m.Read<float>(figure + FIGURE_BACK + 8);
+			if (!(std::abs(x) < LONGEST_WAY && std::abs(z) < LONGEST_WAY && std::abs(back_x) < 2 && std::abs(back_z) < 2))
 				return;
-			if (map.at_x != 0 || map.at_z != 0)
-			{
-				x = map.at_x;
-				z = map.at_z;
-			}
 			f[Scene] = static_cast<s32>(m.Read(area) * DIRGE_MAPS + map.number + 1);
 			f[StoryStep] = Step(m, area) + 1;
 			f[East] = InPicture(x - map.x, map.size);
 			f[North] = InPicture(z - map.z, map.size);
-			f[Facing] = static_cast<s32>(std::lround(std::atan2(look_x, look_z) * 180 / std::numbers::pi_v<float> + 360)) % 360;
+			f[Facing] = static_cast<s32>(std::lround(std::atan2(-back_x, -back_z) * 180 / std::numbers::pi_v<float> + 360)) % 360;
 			f[Nearby] = static_cast<s32>(map.count);
 			for (u32 i = 0; i < map.count; i++)
 			{
