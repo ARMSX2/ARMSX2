@@ -509,7 +509,7 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 						// A DMA that is over and only has its end held back for the GS ends now.
 						if (vifDmaState(1) == before && !(GSPace::PacingOn() && GSPace::OnHeldChannelWrite(DMAC_VIF1, true)))
 							return false;
-						cpuRegs.interrupt &= ~(1 << DMAC_VIF1);
+						cpuRegs.interrupt &= ~((1 << DMAC_VIF1) | (1 << DMAC_MFIFO_VIF));
 						break;
 					}
 					case 0xA0: // GIF

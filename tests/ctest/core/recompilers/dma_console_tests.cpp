@@ -1613,6 +1613,33 @@ TEST_F(Vif1Fifo, AStoreToABusyD1EndsWhileTheDmaWaitsForTheStallAddress)
 	EXPECT_EQ(memRead32(VIF1_MARK), 6u);
 }
 
+// With the MFIFO on, VIF1's DMA has an event of its own. The store that ends the DMA takes that one back too, so that the
+// end of the DMA interrupts once.
+TEST_F(Vif1Fifo, ABusyD1InTheMfifoInterruptsOnce)
+{
+	Begin(Vu1::MicroVu);
+	EmuConfig.Gamefixes.DMABusyHack = true;
+	Qw(0)[0] = TagLo(1, kTagCnt);
+	Qw(1)[0] = VifMark(1);
+	Qw(2)[0] = TagLo(1, kTagEnd);
+	Qw(3)[0] = VifMark(2);
+	memWrite32(DMAC_CTRL, 1 | (MFD_VIF1 << 2));
+	memWrite32(DMAC_RBOR, Addr(0));
+	memWrite32(DMAC_RBSR, 0xFF0);
+	memWrite32(D8_MADR, Addr(4)); // where the scratchpad's DMA has written to
+	KickVifChain(0);
+	ASSERT_TRUE(Str(memRead32(D1_CHCR)));
+	ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to D1_TADR", []() { memWrite32(D1_TADR, Addr(32)); }));
+	EXPECT_FALSE(Str(memRead32(D1_CHCR)));
+	EXPECT_EQ(memRead32(D1_TADR), Addr(32));
+	EXPECT_EQ(memRead32(VIF1_MARK), 2u);
+	EXPECT_NE(memRead32(DMAC_STAT) & (1u << DMAC_VIF1), 0u);
+	memWrite32(DMAC_STAT, 1u << DMAC_VIF1); // the EE has seen it
+	for (u32 i = 0; i < 1000; i++)
+		Step();
+	EXPECT_EQ(memRead32(DMAC_STAT) & (1u << DMAC_VIF1), 0u) << "the end of the DMA interrupted again";
+}
+
 // What the GIF or its DMA waits for.
 enum class D2Wait
 {
