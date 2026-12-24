@@ -32,7 +32,10 @@ class CardFilesTest {
         file("big.mc2", 64L shl 20)
         for (name in listOf("one.mcr", "two.mcd")) file(name, PS1_CARD)
         cards.newFolder("folder card")
-        assertEquals(setOf("mcd001.ps2", "Old.PS2", "sd2psx.mc2", "raw.bin", "big.mc2", "one.mcr", "two.mcd", "folder card"), listed())
+        val spare = listOf(8, 16, 32, 64).flatMap { mb -> listOf("bin", "mc2").map { "$mb.$it" to withSpareBytes(mb) } }.toMap()
+        spare.forEach(::file)
+        val others = setOf("mcd001.ps2", "Old.PS2", "sd2psx.mc2", "raw.bin", "big.mc2", "one.mcr", "two.mcd", "folder card")
+        assertEquals(others + spare.keys, listed())
     }
 
     @Test
@@ -59,7 +62,6 @@ class CardFilesTest {
     fun aCardTheCoreWouldMisreadIsNotOffered() {
         file("CARD.MC2")
         file("CARD.BIN")
-        for (mb in listOf(8, 16, 32, 64)) for (ending in listOf("bin", "mc2")) file("$mb.$ending", withSpareBytes(mb))
         file("ps1.bin", PS1_CARD)
         file("ps2.mcd")
         assertEquals(emptySet<String>(), listed())
@@ -69,7 +71,7 @@ class CardFilesTest {
      *  what was saved. */
     @Test
     fun aCardWhoseSavesAreStillBesideItIsNotCopied() {
-        val used = listOf("sd2psx.mc2", "raw.bin")
+        val used = listOf("sd2psx.mc2", "raw.bin", "plain.ps2")
         for (name in used + listOf("other.mc2", "mcd001.ps2")) file(name)
         for (name in used) {
             assertNull(name, copyBlockReason(File(cards.root, name)))
@@ -102,7 +104,7 @@ class CardFilesTest {
         return placed.file.name
     }
 
-    /** The core reads only a .mc2 or .bin as a card without spare bytes. */
+    /** The core reads one that is not formatted as a card without spare bytes only if it is a .mc2 or .bin. */
     @Test
     fun aCardWithoutSpareBytesGetsAnEndingThatSaysSo() {
         val names = mapOf(

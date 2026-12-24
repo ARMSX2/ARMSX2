@@ -42,12 +42,11 @@ data class MemoryCardUiState(
 )
 
 /**
- * Whether [file], from the memory cards folder, is listed as a card. Besides .ps2 only what the core reads
- * right, since a game may format a card it cannot read: a .mc2 or .bin holds its pages without their spare
- * bytes, and the core knows it by exactly that ending; a .mcr or .mcd is a PS1 card.
+ * Whether [file], from the memory cards folder, is listed as a card. Besides .ps2 that is a .mc2 or .bin of the size of a
+ * PS2 card, with the spare bytes of its pages or without them, and a .mcr or .mcd of the size of a PS1 card.
  */
 internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.equals("ps2", true) || when (file.extension) {
-    "mc2", "bin" -> hasNoSpareBytes(file.length())
+    "mc2", "bin" -> file.length() > 0 && (file.length() % (1L shl 20) == 0L || file.length() % (528L shl 11) == 0L)
     "mcr", "mcd" -> file.length() == 128L * 1024L
     else -> false
 }
@@ -59,21 +58,23 @@ internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.eq
 private fun hasNoSpareBytes(bytes: Long): Boolean = bytes % (1L shl 20) == 0L && bytes % 528 != 0L
 
 /**
- * Why [card] cannot be copied now, or null when it can. The core plays a .mc2 or .bin from a file beside it, "<name>x",
- * and writes the card itself when it closes it. After a session that was cut short that file stays until the next start.
+ * Why [card] cannot be copied now, or null when it can. The core plays a card without spare bytes from a file beside it,
+ * "<name>x", and writes the card itself when it closes it. After a session that was cut short that file stays until the
+ * next start.
  */
 internal fun copyBlockReason(card: File): String? =
-    if (readWithoutSpareBytes(card.name) && File(card.path + "x").isFile)
+    if (File(card.path + "x").isFile)
         I18n.get("memcard.notWritten").format(card.name)
     else null
 
-/** Whether the core reads the card file [name] as pages without their spare bytes. It reads every other one as pages with them. */
+/** Whether the core reads the card file [name] as pages without their spare bytes while the card is not formatted. It reads
+ *  every other one as pages with them. A formatted card tells the core by itself. */
 private fun readWithoutSpareBytes(name: String): Boolean = name.endsWith(".mc2") || name.endsWith(".bin")
 
 /**
  * The name [card], the copy of a file picked as [picked], gets in the memory cards folder: one under which the core reads
  * it right. A .ps2 whose size says that it has no spare bytes is such a card only if it counts as many clusters as fill it:
- * it has fewer when a game formatted it under that name, and its saves are read right only as a .ps2.
+ * it has fewer when a game formatted it under that name, and then its pages have their spare bytes.
  */
 private fun importedName(picked: String, card: File): String {
     val ps2 = picked.endsWith(".ps2", true)
