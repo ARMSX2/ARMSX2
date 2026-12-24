@@ -260,7 +260,8 @@ namespace GamePanels
 		Powers, // a bit for each that eco gives him: the dark Jak, then what he can do, and in Jak 3 from bit 6 on the same of the light one
 		Changed, // 1 while he is the dark Jak, 2 while he is the light one
 		// WipEout Fusion. Health and Capacity are the shield's, Held is the weapon, from 1, with Clip rounds where the game counts them,
-		// and DialEnd is the speed at the end of the gauge. Best is of this race, and Laps is 0 where there is no last one.
+		// and DialEnd is the speed at the end of the gauge. Cars are the ships that still fly. Best is of this race, and Laps is 0 where
+		// there is no last one.
 		Event, // a WipeoutEvent
 		Pilot, // two for each of the eight teams, in the game's order
 		LapRecord, // the best lap there has been on this course, in a time trial

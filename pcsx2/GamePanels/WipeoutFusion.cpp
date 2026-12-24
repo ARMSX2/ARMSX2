@@ -25,7 +25,7 @@ namespace GamePanels
 		constexpr u32 WEAPON = 0xce4, FLIGHT_POINTER = 0xd80, WHO = 0xda0, STATE = 0xda4, LAP = 0xda8, LAP_BEGAN = 0xdb0;
 		constexpr u32 LAST_LAP = 0xdb4, BEST_LAP = 0xdb8, LAP_LESS = 0xdc0, PAUSED_AT = 0xdc4, LAP_TIMES = 0xdc8, RANK = 0xde8;
 		constexpr u32 ROUNDS = 0xdf8;
-		constexpr u32 OUT_OF_RACE = 0x20000; // in STATE
+		constexpr u32 RACING = 2, NOT_COUNTED = 0x20, WITHOUT_SHIELD = 0x2000; // in STATE
 
 		constexpr u32 RACE = 0x3624c8; // bytes: the place, the course there, and from the sixth on the ships and the laps
 		constexpr u32 PLACES = 8, COURSES = 6;
@@ -123,10 +123,15 @@ namespace GamePanels
 			f[Event] = event;
 			f[Pilot] = PilotOf(m, SHIPS);
 			f[Scene] = SceneOf(place, course, f[Pilot]);
-			f[Cars] = ships;
+			// As the game counts them for its display.
+			for (u32 i = 0; i < ships; i++)
+			{
+				const u32 state = m.Read(SHIPS + i * SHIP_SIZE + STATE);
+				f[Cars] += state & RACING && (event == static_cast<s32>(WipeoutEvent::Challenge) || !(state & NOT_COUNTED));
+			}
 			f[Rank] = m.Read<s32>(SHOWN_RANK);
-			if (f[Rank] < 1 || f[Rank] > f[Cars])
-				f[Rank] = std::clamp(m.Read<s32>(SHIPS + RANK), 1, f[Cars]);
+			if (f[Rank] < 1 || f[Rank] > static_cast<s32>(ships))
+				f[Rank] = std::clamp(m.Read<s32>(SHIPS + RANK), 1, static_cast<s32>(ships));
 			f[Lap] = m.Read<u8>(SHIPS + LAP);
 			f[Laps] = laps == NO_LAPS ? 0 : laps;
 			f[Shown] = (ships > 1 ? SHOWS_RANK : 0) | (f[Laps] ? SHOWS_LAP : 0) | (zone ? 0 : SHOWS_CLOCK | SHOWS_BEST);
@@ -166,8 +171,10 @@ namespace GamePanels
 				const u32 at = Points + f[Nearby]++ * WIPEOUT_SHIP_SIZE;
 				f[at + WIPEOUT_EAST] = std::lround(x * 10);
 				f[at + WIPEOUT_NORTH] = std::lround(z * 10);
-				f[at + WIPEOUT_WHO] = std::clamp(m.Read<s32>(ship + RANK), 0, 99) | PilotOf(m, ship) << 8 |
-				                      ((m.Read(ship + STATE) & OUT_OF_RACE) ? WIPEOUT_OUT : 0);
+				const u32 state = m.Read(ship + STATE);
+				// A ship without a shield slows down and burns, and is out of the race some seconds later.
+				const bool out = !(state & RACING) || state & WITHOUT_SHIELD;
+				f[at + WIPEOUT_WHO] = std::clamp(m.Read<s32>(ship + RANK), 0, 99) | PilotOf(m, ship) << 8 | (out ? WIPEOUT_OUT : 0);
 			}
 			f[East] = f[Points + u32(WIPEOUT_EAST)];
 			f[North] = f[Points + u32(WIPEOUT_NORTH)];
