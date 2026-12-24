@@ -16298,7 +16298,6 @@ SLES-50731:
   region: "PAL-M6"
   compat: 5
   speedHacks:
-    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -19463,8 +19462,6 @@ SLES-51967:
   name: "Need for Speed - Underground"
   region: "PAL-M4"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -21547,8 +21544,6 @@ SLES-52725:
   name: "Need for Speed - Underground 2"
   region: "PAL-M8"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -28912,8 +28907,6 @@ SLES-55001:
 SLES-55002:
   name: "Need for Speed - ProStreet"
   region: "PAL-E"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28940,8 +28933,6 @@ SLES-55002:
 SLES-55003:
   name: "Need for Speed - ProStreet"
   region: "PAL-F-G"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28968,8 +28959,6 @@ SLES-55003:
 SLES-55004:
   name: "Need for Speed - ProStreet"
   region: "PAL-I-S"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -28996,8 +28985,6 @@ SLES-55004:
 SLES-55005:
   name: "Need for Speed - ProStreet"
   region: "PAL-M8"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -29024,8 +29011,6 @@ SLES-55005:
 SLES-55006:
   name: "Need for Speed - ProStreet"
   region: "PAL-R"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -30017,8 +30002,6 @@ SLES-55348:
 SLES-55349:
   name: "Need for Speed - Undercover"
   region: "PAL-E"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -30042,8 +30025,6 @@ SLES-55349:
 SLES-55350:
   name: "Need for Speed - Undercover"
   region: "PAL-F-G"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -30067,8 +30048,6 @@ SLES-55350:
 SLES-55351:
   name: "Need for Speed - Undercover"
   region: "PAL-I-S"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -30093,8 +30072,6 @@ SLES-55352:
   name: "Need for Speed - Undercover"
   region: "PAL-SC"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -30118,8 +30095,6 @@ SLES-55352:
 SLES-55353:
   name: "Need for Speed - Undercover"
   region: "PAL-M6"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -32101,8 +32076,6 @@ SLKA-25136:
   name: "니드포스피드 언더그라운드"
   name-en: "Need for Speed - Underground"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -32376,8 +32349,6 @@ SLKA-25192:
   name: "니드포스피드 언더그라운드"
   name-en: "Need for Speed - Underground"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Fixes broken textures.
   gsHWFixes:
@@ -32686,8 +32657,6 @@ SLKA-25241:
   name: "니드 포 스피드 - 언더그라운드 2"
   name-en: "Need for Speed - Underground 2"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -33663,8 +33632,6 @@ SLKA-25411:
   name: "니드 포 스피드: 프로스트리트" # Undumped on ReDump as of 2025-08-28
   name-en: "Need for Speed - ProStreet"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -33826,8 +33793,6 @@ SLKA-25446:
   name: "니드 포 스피드 - 언더커버"
   name-en: "Need for Speed - Undercover"
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -34110,8 +34075,6 @@ SLKA-90502:
 SLKA-90503:
   name: "Need for Speed - Underground" # No listed Korean name on ReDump
   region: "NTSC-K"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -34875,8 +34838,6 @@ SLPM-55127:
   name-sort: "にーど・ふぉー・すぴーど あんだーかばー"
   name-en: "Need for Speed - Undercover"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -35032,8 +34993,6 @@ SLPM-55151:
   name-sort: "にーど・ふぉー・すぴーど ぷろすとりーと [EA:SY! 1980]"
   name-en: "Need for Speed - ProStreet [EA:SY! 1980]"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -35531,8 +35490,6 @@ SLPM-55244:
   name-sort: "にーど・ふぉー・すぴーど あんだーかばー [EA:SY! 1980]"
   name-en: "Need for Speed - Undercover [EA:SY! 1980]"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
@@ -42826,8 +42783,6 @@ SLPM-65180:
 SLPM-65181:
   name: "Need for Speed - Hot Pursuit 2"
   region: "NTSC-C"
-  speedHacks:
-    dynamicPacing: 1
   clampModes:
     vuClampMode: 2 # White textures.
   gsHWFixes:
@@ -44581,8 +44536,6 @@ SLPM-65471:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど"
   name-en: "Need for Speed - Underground"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -45393,8 +45346,6 @@ SLPM-65614:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど [EA BEST HITS]"
   name-en: "Need for Speed - Underground [EA Best Hits]"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -46330,8 +46281,6 @@ SLPM-65766:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2"
   name-en: "Need for Speed - Underground 2"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -48010,8 +47959,6 @@ SLPM-66051:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2 しゃどう [EA BEST HITS]"
   name-en: "Need for Speed Underground 2 - SHA_DO [EA Best Hits]"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -53647,8 +53594,6 @@ SLPM-66932:
   name-sort: "にーど・ふぉー・すぴーど ぷろすとりーと"
   name-en: "Need for Speed - ProStreet"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -53799,8 +53744,6 @@ SLPM-66960:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2 しゃどう [EA:SY! 1980]"
   name-en: "Need for Speed - Underground 2 [EA:SY! 1980]"
   region: "NTSC-J"
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -54313,7 +54256,6 @@ SLPM-67527:
   region: "NTSC-K"
   compat: 5
   speedHacks:
-    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -66963,7 +66905,6 @@ SLUS-20362:
   region: "NTSC-U"
   compat: 5
   speedHacks:
-    dynamicPacing: 1
     eeCycleRate: 3 # Fixes intro audio desync.
   clampModes:
     vuClampMode: 2 # White textures.
@@ -69423,8 +69364,6 @@ SLUS-20811:
   name: "Need for Speed - Underground"
   region: "NTSC-U"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gameFixes:
     - EETimingHack # Broken textures.
   gsHWFixes:
@@ -70993,8 +70932,6 @@ SLUS-21065:
   name: "Need for Speed - Underground 2"
   region: "NTSC-U"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -74705,8 +74642,6 @@ SLUS-21658:
   name: "Need for Speed - ProStreet"
   region: "NTSC-U"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 2 # Fixes depth line.
   memcardFilters:
@@ -75502,8 +75437,6 @@ SLUS-21801:
   name: "Need for Speed - Undercover"
   region: "NTSC-U"
   compat: 5
-  speedHacks:
-    dynamicPacing: 1
   gsHWFixes:
     recommendedBlendingLevel: 3 # Improves car reflections.
     textureInsideRT: 1 # Fixes sun glare.
