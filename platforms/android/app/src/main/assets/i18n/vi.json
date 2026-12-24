@@ -910,6 +910,7 @@
   "games.toast.backgroundReset": "Đã đặt lại hình nền thư viện",
   "games.toast.chooseFolderFirst": "Hãy chọn thư mục game trước",
   "games.toast.couldntLoadElf": "Không thể tải ELF",
+  "games.toast.filesBusy": "ARMSX2 vẫn đang xử lý các tệp của bạn. Hãy khởi động game khi xong.",
   "games.toast.playlistUnreachable": "Không truy cập được các đĩa của danh sách phát này. Hãy thêm thư mục của nó vào các thư mục trò chơi của bạn.",
   "games.toast.scanAlreadyRunning": "Quét thư viện đang chạy",
   "games.toast.scanningLibrary": "Đang quét thư viện...",

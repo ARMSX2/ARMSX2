@@ -9,6 +9,7 @@ import com.armsx2.config.FakeSharedPreferences
 import com.armsx2.ui.gameWithSerial
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -61,6 +62,23 @@ class RefusedLaunchTest {
         assertEquals(unchanged, known())
         assertEquals(false, MainActivityRuntime.launchGame("", other))
         assertEquals(unchanged, known())
+    }
+
+    /** No game starts during a backup, a restore or the import of a memory card. */
+    @Test fun aStartWhileTheDataFolderIsWorkedOnChangesNothing() {
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        assertTrue(MainActivityRuntime.beginDataRootChange())
+        try {
+            accept { MainActivityRuntime.launchFromIntent(accepted, otherExtras) }
+            assertEquals(unchanged, known())
+            // The Save Manager takes back the save to load when it hears that the start is refused.
+            assertEquals(false, runCatching { MainActivityRuntime.launchGame(accepted, other) }.getOrNull())
+            assertEquals(unchanged, known())
+        } finally {
+            MainActivityRuntime.endDataRootChange()
+        }
+        accept { MainActivityRuntime.launchFromIntent(accepted, otherExtras) }
+        assertEquals(28002, LaunchExtras.pineSlot)
     }
 
     @Test fun aStartThatWaitsForTheCoreChangesNothingYet() {

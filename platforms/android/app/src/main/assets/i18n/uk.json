@@ -966,6 +966,7 @@
   "games.toast.backgroundReset": "Скидання фону бібліотеки",
   "games.toast.chooseFolderFirst": "Спочатку виберіть папку з грою",
   "games.toast.couldntLoadElf": "Не вдалося завантажити ELF",
+  "games.toast.filesBusy": "ARMSX2 ще працює з вашими файлами. Запустіть гру, коли він закінчить.",
   "games.toast.playlistUnreachable": "Диски цього плейлиста недоступні. Додайте його теку до ваших тек з іграми.",
   "games.toast.scanAlreadyRunning": "Сканування бібліотеки вже запущено",
   "games.toast.scanningLibrary": "Сканування бібліотеки...",

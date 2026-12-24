@@ -1331,17 +1331,13 @@ open class MainActivityRuntime : ComponentActivity() {
                 pendingLaunch.value = uri to info
                 return true
             }
-            // A playlist boots its first disc, and stays the current game for Swap Disc.
-            val (bootPath, game) = playlistLaunch(uri, info) ?: run {
-                // Its discs cannot be reached: say how to reach them, rather than boot the playlist itself.
-                println("@@ANDROID_LAUNCH_REJECT@@ reason=playlist_unreachable uri=${uri.take(200)}")
-                instance?.let { act ->
-                    act.runOnUiThread {
-                        com.armsx2.ui.ps2.ps2Toast(act, com.armsx2.i18n.I18n.get("games.toast.playlistUnreachable"), long = true)
-                    }
-                }
-                return false
-            }
+            // No game starts while the app works on the data folder, as for a backup or the import of a memory card.
+            if (synchronized(vmLifecycleLock) { changingDataRoot })
+                return refuseLaunch(uri, "data_folder_busy", "games.toast.filesBusy")
+            // A playlist boots its first disc, and stays the current game for Swap Disc. When its discs cannot be
+            // reached, say how to reach them, rather than boot the playlist itself.
+            val (bootPath, game) = playlistLaunch(uri, info)
+                ?: return refuseLaunch(uri, "playlist_unreachable", "games.toast.playlistUnreachable")
             // A question still up was asked before this launch. Its answer, such as closing the game with its state
             // not saved, must not reach the game that starts.
             com.armsx2.ui.common.GlobalConfirm.dismiss()
@@ -1369,6 +1365,15 @@ open class MainActivityRuntime : ComponentActivity() {
             else
                 stop(restartAfterStop = true)
             return true
+        }
+
+        /** Says on the screen, with the text [message], why [launchGame] does not start [uri]. */
+        private fun refuseLaunch(uri: String, reason: String, message: String): Boolean {
+            println("@@ANDROID_LAUNCH_REJECT@@ reason=$reason uri=${uri.take(200)}")
+            instance?.let { act ->
+                act.runOnUiThread { com.armsx2.ui.ps2.ps2Toast(act, com.armsx2.i18n.I18n.get(message), long = true) }
+            }
+            return false
         }
 
         /**

@@ -765,6 +765,7 @@
  "games.toast.backgroundReset": "Bibliothekshintergrund zurückgesetzt",
  "games.toast.chooseFolderFirst": "Zuerst einen Spielordner wählen",
  "games.toast.couldntLoadElf": "ELF konnte nicht geladen werden",
+ "games.toast.filesBusy": "ARMSX2 arbeitet noch an deinen Dateien. Starte das Spiel, wenn es fertig ist.",
  "games.toast.playlistUnreachable": "Die Discs dieser Playlist sind nicht erreichbar. Füge ihren Ordner zu deinen Spieleordnern hinzu.",
  "games.toast.scanAlreadyRunning": "Bibliotheksscan läuft bereits",
  "games.toast.scanningLibrary": "Bibliothek wird gescannt...",

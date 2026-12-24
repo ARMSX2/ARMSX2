@@ -910,6 +910,7 @@
   "games.toast.backgroundReset": "ライブラリ背景をリセットしました",
   "games.toast.chooseFolderFirst": "先にゲームフォルダを選択してください",
   "games.toast.couldntLoadElf": "ELFを読み込めませんでした",
+  "games.toast.filesBusy": "ARMSX2はまだファイルを処理しています。完了してからゲームを起動してください。",
   "games.toast.playlistUnreachable": "このプレイリストのディスクにアクセスできません。そのフォルダーをゲームフォルダーに追加してください。",
   "games.toast.scanAlreadyRunning": "ライブラリスキャンは既に実行中です",
   "games.toast.scanningLibrary": "ライブラリをスキャン中...",
