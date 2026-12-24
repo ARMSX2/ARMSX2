@@ -773,6 +773,9 @@
     <ClCompile Include="GamePanels\ValkyrieProfile2.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\TalesOfTheAbyss.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>

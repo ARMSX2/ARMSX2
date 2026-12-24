@@ -803,6 +803,7 @@
     <ClCompile Include="GamePanels\ModernCombat.cpp" />
     <ClCompile Include="GamePanels\CallOfDuty3.cpp" />
     <ClCompile Include="GamePanels\ValkyrieProfile2.cpp" />
+    <ClCompile Include="GamePanels\TalesOfTheAbyss.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

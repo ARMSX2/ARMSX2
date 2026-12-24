@@ -147,6 +147,7 @@ set(pcsx2Sources
 	GamePanels/ModernCombat.cpp
 	GamePanels/CallOfDuty3.cpp
 	GamePanels/ValkyrieProfile2.cpp
+	GamePanels/TalesOfTheAbyss.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp
