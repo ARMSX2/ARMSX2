@@ -22621,6 +22621,7 @@ SLES-53044:
   compat: 5
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.
@@ -22947,6 +22948,7 @@ SLES-53151:
   region: "PAL-I"
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.
@@ -49544,6 +49546,7 @@ SLPM-66277:
   region: "NTSC-J"
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.
@@ -76954,6 +76957,7 @@ SLUS-29147:
   region: "NTSC-U"
   speedHacks:
     instantVU1: 0 # Significantly improves game speed.
+    dynamicPacing: 1
   gsHWFixes:
     preloadFrameData: 1 # Fixes overbrightness.
     cpuSpriteRenderBW: 1 # Fixes broken window and shadow rendering.
