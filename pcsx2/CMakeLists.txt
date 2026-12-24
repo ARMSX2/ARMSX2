@@ -134,6 +134,7 @@ set(pcsx2Sources
 	GamePanels/NeedForSpeed.cpp
 	GamePanels/DevilMayCry3.cpp
 	GamePanels/DirgeOfCerberus.cpp
+	GamePanels/KingdomHearts.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

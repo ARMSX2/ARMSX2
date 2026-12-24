@@ -45,6 +45,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     WipeoutFusion(::WipeoutGauges),
     DirgeOfCerberus(::DirgeGauges),
     SlyCooper(::ThiefGauges),
+    KingdomHearts(::HeartsGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
