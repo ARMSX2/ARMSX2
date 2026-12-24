@@ -1096,6 +1096,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "memcard.import.backedUp" to "The card it replaced is backed up in %s.",
     "memcard.import.useSlot" to "Games only use the cards in %1\$s and %2\$s. Put this one in a slot to play with its saves.",
     "memcard.import.inSlot" to "It's in a slot, so games use it now.",
+    "memcard.import.refused" to "That file isn't a memory card ARMSX2 can read, so it wasn't imported.",
     "memcard.import.notCard" to "That file isn't a memory card ARMSX2 can read, so nothing was replaced.",
     "memcard.import.cantReplace" to "The card here couldn't be replaced, so it's unchanged.",
     "network.addHost" to "Add host",

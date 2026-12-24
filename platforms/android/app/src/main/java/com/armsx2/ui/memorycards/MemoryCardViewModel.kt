@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
+import com.armsx2.AppDataCopy
 import com.armsx2.EmuState
 import com.armsx2.GameInfo
 import com.armsx2.MemoryCardBackup
@@ -95,18 +96,23 @@ private fun clusters(card: File): Long = DataInputStream(card.inputStream()).use
     Integer.reverseBytes(it.readInt()).toLong()
 }
 
+/** The file picked for an import is no memory card. */
+internal class NotACard : java.io.IOException()
+
 /** An imported card's [name], and the [file] it is in. [taken]: that is another card of its name, and the import was left out. */
 internal class PlacedCard(val name: String, val file: File, val taken: Boolean)
 
 /**
  * Copies the card in [input], picked as [picked], into [directory]. A card of its name stays as it is: the import is left
- * out, or gets a new name with [keepBoth]. It has a name of no card until all of it is there.
+ * out, or gets a new name with [keepBoth]. It has a name of no card until all of it is there. Any other file is refused
+ * with [NotACard]: a game would take it for a card that is not formatted. A card that was never formatted is one too.
  */
 internal fun placeCard(directory: File, picked: String, input: InputStream, keepBoth: Boolean): PlacedCard {
     directory.mkdirs()
     val copy = File(directory, ".import.part")
     try {
         copy.outputStream().use(input::copyTo)
+        if (MemoryCardBackup.verify(copy) != MemoryCardBackup.Health.GOOD && !AppDataCopy.isBlankCard(copy)) throw NotACard()
         val name = importedName(picked, copy)
         // Replacing a card keeps its name, so one the core reads another way (CARD.MC2) is not a card to replace.
         val existing = directory.listFiles().orEmpty().firstOrNull {
@@ -114,7 +120,7 @@ internal fun placeCard(directory: File, picked: String, input: InputStream, keep
         }
         if (existing != null && !keepBoth) return PlacedCard(name, existing, taken = true)
         val target = uniqueFile(directory, name)
-        check(copy.length() > 0L && copy.renameTo(target)) { "Unable to import $picked." }
+        check(copy.renameTo(target)) { "Unable to import $picked." }
         return PlacedCard(name, target, taken = false)
     } finally {
         copy.delete()
@@ -251,16 +257,21 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun importCard(uri: Uri, name: String, keepBoth: Boolean) {
-        val placed = runCatching {
+        val import = runCatching {
             getApplication<Application>().contentResolver.openInputStream(uri)?.use { placeCard(cardDirectory(), name, it, keepBoth) }
-        }.getOrNull()
+        }
+        val placed = import.getOrNull()
         if (placed != null && placed.taken) {
             state.value = state.value.copy(clash = ImportClash(uri, placed.name, placed.file, canReplace = !NativeApp.hasActiveVM()))
             return
         }
         val card = placed?.file?.takeIf { runCatching { NativeApp.isMemoryCard(it.name) }.getOrDefault(false) }
         if (card == null) placed?.file?.delete()
-        state.value = if (card != null) state.value.copy(imported = ImportedCard(card, replaced = false)) else state.value.copy(error = "Memory card import failed.")
+        state.value = when {
+            card != null -> state.value.copy(imported = ImportedCard(card, replaced = false))
+            import.exceptionOrNull() is NotACard -> state.value.copy(error = I18n.get("memcard.import.refused"))
+            else -> state.value.copy(error = "Memory card import failed.")
+        }
         refresh()
     }
 

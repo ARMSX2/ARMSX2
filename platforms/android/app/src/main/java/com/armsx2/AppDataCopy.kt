@@ -163,7 +163,7 @@ internal object AppDataCopy {
 
     /** A card native created at boot and nothing has formatted: all 0xFF
      *  (FileMemoryCard::Create). Copying it over a card with saves would only hide them. */
-    private fun isBlankCard(file: File): Boolean {
+    internal fun isBlankCard(file: File): Boolean {
         if (file.length() == 0L) return false
         val buffer = ByteArray(128 * 1024)
         file.inputStream().use { input ->

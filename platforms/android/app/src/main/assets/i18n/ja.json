@@ -2440,6 +2440,7 @@
   "memcard.import.backedUp": "置き換えられたカードは「%s」に保存されています。",
   "memcard.import.useSlot": "ゲームが使うのは %1$s と %2$s のカードだけです。セーブデータで遊ぶには、このカードをスロットに入れてください。",
   "memcard.import.inSlot": "スロットに入っているので、ゲームはこのカードを使います。",
+  "memcard.import.refused": "このファイルは ARMSX2 で読めるメモリーカードではないため、インポートしませんでした。",
   "memcard.import.notCard": "このファイルは ARMSX2 で読めるメモリーカードではないため、何も置き換えていません。",
   "memcard.import.cantReplace": "既存のカードを置き換えられなかったため、そのままです。",
   "touch.editor.stickTapOff": "スティックタップで L3/R3 オフ",

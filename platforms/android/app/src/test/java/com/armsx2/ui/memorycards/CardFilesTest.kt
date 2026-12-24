@@ -87,9 +87,14 @@ class CardFilesTest {
      *  whole number of megabytes too. */
     private fun withSpareBytes(mb: Int): Long = (mb.toLong() shl 11) * 528
 
-    /** A card file of [size] bytes that says it has [clusters] clusters. */
-    private fun card(size: Long, clusters: Int = 8192): ByteArray =
-        ByteArray(size.toInt()).also { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt(0x30, clusters) }
+    /** A formatted card file of [size] bytes that says it has [clusters] clusters. */
+    private fun card(size: Long, clusters: Int = 8192): ByteArray = ByteArray(size.toInt()).also {
+        val format = if (size == PS1_CARD) "MC" else "Sony PS2 Memory Card Format 1.2.0.0"
+        ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putInt(0x30, clusters).put(format.toByteArray())
+    }
+
+    /** A card file of [size] bytes that was never formatted. */
+    private fun newCard(size: Long): ByteArray = ByteArray(size.toInt()) { -1 }
 
     private fun import(picked: String, card: ByteArray, keepBoth: Boolean = false) = placeCard(cards.root, picked, card.inputStream(), keepBoth)
 
@@ -113,8 +118,8 @@ class CardFilesTest {
         )
         assertEquals(names, names.mapValues { (picked, _) -> nameOf(picked, card(8L shl 20)) })
         assertEquals("big.mc2", nameOf("big.mc2", card(64L shl 20, clusters = 65536)))
-        // Not formatted yet, and one whose own count is wrong.
-        assertEquals("new.mc2", nameOf("new.mc2", card(8L shl 20, clusters = -1)))
+        assertEquals("new.mc2", nameOf("new.mc2", newCard(8L shl 20)))
+        // Its own count is wrong.
         assertEquals("small.bin", nameOf("small.bin", card(16L shl 20, clusters = 8192)))
     }
 
@@ -128,6 +133,8 @@ class CardFilesTest {
             val card = card(withSpareBytes(mb), clusters = mb * 1024)
             assertEquals("$mb MB", spare, spare.mapValues { (picked, _) -> nameOf(picked, card) })
         }
+        assertEquals("new.ps2", nameOf("new.ps2", newCard(withSpareBytes(8))))
+        assertEquals("new.mcr", nameOf("new.mcr", newCard(PS1_CARD)))
         val ps1 = mapOf("one.mcr" to "one.mcr", "TWO.MCD" to "TWO.mcd", "ps1.bin" to "ps1.bin.ps2", "one.mcr.ps2" to "one.mcr.ps2")
         assertEquals(ps1, ps1.mapValues { (picked, _) -> nameOf(picked, card(PS1_CARD)) })
     }
@@ -137,6 +144,19 @@ class CardFilesTest {
     @Test
     fun aCardThatAGameFormattedAsAPs2StaysOne() {
         for (name in listOf("sd2psx.mc2.ps2", "plain.ps2")) assertEquals(name, nameOf(name, card(8L shl 20, clusters = 7936)))
+    }
+
+    /** A game would take it for a card that is not formatted, and offer to format it. */
+    @Test
+    fun aFileThatIsNoCardIsNotImported() {
+        file("mcd001.ps2")
+        val bios = ByteArray(4 shl 20) { (it * 7 + it / 512).toByte() }
+        val erasedAtFirst = ByteArray(8 shl 20) { if (it < 1024) -1 else 0 }
+        val files = mapOf("SCPH-30001.bin" to bios, "mcd002.ps2" to bios, "rom" to erasedAtFirst, "save.psu" to card(PS1_CARD).copyOf(4096), "empty.mc2" to ByteArray(0))
+        for ((name, file) in files) for (keepBoth in listOf(false, true)) {
+            assertTrue(name, runCatching { import(name, file, keepBoth) }.isFailure)
+            assertEquals(name, setOf("mcd001.ps2"), cards.root.list()!!.toSet())
+        }
     }
 
     @Test
@@ -172,7 +192,6 @@ class CardFilesTest {
             override fun read(): Int = if (left-- > 0) 0 else throw IOException("the card was pulled out")
         }
         assertTrue(runCatching { placeCard(cards.root, "sd2psx.mc2", broken, keepBoth = false) }.isFailure)
-        assertTrue(runCatching { import("empty.mc2", ByteArray(0)) }.isFailure)
         assertEquals(setOf("mcd001.ps2"), cards.root.list()!!.toSet())
     }
 
