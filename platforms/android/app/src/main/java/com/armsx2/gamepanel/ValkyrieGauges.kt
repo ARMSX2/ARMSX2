@@ -23,7 +23,7 @@ internal class ValkyrieGauges : GameGauges() {
     override val changing: Int get() = (GamePanelNative.DISC_PART shl 1) or (GamePanelNative.DISC_PART shl 2) or (GamePanelNative.DISC_PART shl 3)
     override fun painted(v: GamePanelFrame): Int = v[Field.Mapped] * 31 + v[Field.Outfit]
 
-    override val bar = BarColours(GOLD, NIGHT, NIGHT)
+    override val bar = BarColours(NIGHT, WHITE, GOLD)
 
     private var place = 0
     private var mapped = 0
