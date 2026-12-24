@@ -47,7 +47,7 @@ namespace Achievements
 	bool Shutdown(bool allow_cancel);
 
 	/// Gives the unlocks and scores that Shutdown() left on their way up to `timeout_seconds` to be answered, and drops the
-	/// rest. Call before the program ends.
+	/// rest. Call before the program ends. An app that can still go on calls FlushPendingRequests(), which drops nothing.
 	void WaitForSubmissions(float timeout_seconds);
 
 	/// Called when the system is being paused and resumed.
@@ -347,7 +347,8 @@ namespace Achievements
 	bool FetchLeaderboardEntries(u32 leaderboard_id, u32 first, u32 count, std::vector<LeaderboardEntry>* entries,
 		u32* total_entries, Error* error);
 
-	/// Keeps sending unlocks and scores still in flight or waiting to retry, for up to `timeout_seconds`.
+	/// Keeps sending unlocks and scores still in flight or waiting to retry, for up to `timeout_seconds`. Also waits for
+	/// those that Shutdown() left on their way.
 	/// Returns true once nothing is left. Blocks; never call it from the CPU thread.
 	bool FlushPendingRequests(float timeout_seconds);
 } // namespace Achievements

@@ -157,6 +157,7 @@ namespace Achievements
 	static void DestroyClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http);
 	static bool IsSubmission(const HTTPDownloader::Request& request);
 	static void FinishSubmissions(rc_client_t* client, std::unique_ptr<HTTPDownloader> http);
+	static bool HasEnded(const std::future<void>& thread);
 	static void RestoreProgress(std::span<const u8> data);
 	static void ClientMessageCallback(const char* message, const rc_client_t* client);
 	static uint32_t ClientReadMemory(uint32_t address, uint8_t* buffer, uint32_t num_bytes, rc_client_t* client);
@@ -1146,6 +1147,11 @@ void Achievements::FinishSubmissions(rc_client_t* client, std::unique_ptr<HTTPDo
 	DestroyClient(&client, &http);
 }
 
+bool Achievements::HasEnded(const std::future<void>& thread)
+{
+	return thread.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+
 void Achievements::WaitForSubmissions(float timeout_seconds)
 {
 	std::vector<std::future<void>> threads;
@@ -1330,9 +1336,7 @@ bool Achievements::Shutdown(bool allow_cancel)
 		return true;
 	}
 
-	std::erase_if(s_submission_threads, [](const std::future<void>& thread) {
-		return thread.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-	});
+	std::erase_if(s_submission_threads, &HasEnded);
 	s_submission_threads.push_back(std::async(
 		std::launch::async, &FinishSubmissions, std::exchange(s_client, nullptr), std::move(s_http_downloader)));
 	return true;
@@ -4978,15 +4982,19 @@ bool Achievements::FlushPendingRequests(float timeout_seconds)
 	{
 		{
 			auto lock = GetLock();
-			if (!s_client || !s_http_downloader)
-				return true;
-			// Completing a game load here would run its callback off the CPU thread.
-			if (!s_load_game_request)
+			// What an earlier client has left is sent on threads of its own.
+			bool done = std::all_of(s_submission_threads.begin(), s_submission_threads.end(), &HasEnded);
+			if (s_client && s_http_downloader)
 			{
-				s_http_downloader->PollRequests();
-				rc_client_idle(s_client);
+				// Completing a game load here would run its callback off the CPU thread.
+				if (!s_load_game_request)
+				{
+					s_http_downloader->PollRequests();
+					rc_client_idle(s_client);
+				}
+				done = done && !s_http_downloader->HasAnyRequests() && !s_server_disconnected && !has_unsynced();
 			}
-			if (!s_http_downloader->HasAnyRequests() && !s_server_disconnected && !has_unsynced())
+			if (done)
 				return true;
 		}
 		if (timer.GetTimeSeconds() >= timeout_seconds)

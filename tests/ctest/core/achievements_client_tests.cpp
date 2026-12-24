@@ -900,6 +900,25 @@ TEST_F(AchievementsState, TheEndOfTheProgramWaitsALittleForAnUnlock)
 	EXPECT_EQ(m_server.Count("awardachievement"), 1);
 }
 
+// An app that lives on after a game waits with a flush before it ends or sleeps.
+TEST_F(AchievementsState, AFlushWaitsForAnUnlockThatOutlivesAShutdown)
+{
+	m_server.Hold("awardachievement");
+	Frames(1);
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("awardachievement") == 1; }));
+	EXPECT_TRUE(Returns([] { Achievements::Shutdown(false); }));
+	EXPECT_FALSE(Achievements::FlushPendingRequests(0.2f)) << "no game is open, and the unlock was forgotten";
+
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+	EXPECT_FALSE(Achievements::FlushPendingRequests(0.2f)) << "the next game is open, and the unlock was forgotten";
+
+	// The server could not take it, and gets it again. No flush has dropped it.
+	m_server.Fail("awardachievement");
+	m_server.LetGo("awardachievement");
+	EXPECT_TRUE(m_server.WaitFor("awardachievement", 2)) << "the unlock was lost";
+	EXPECT_TRUE(Achievements::FlushPendingRequests(10.0f)) << "nothing is left, and it waited";
+}
+
 TEST_F(AchievementsState, AScoreOnItsWayOutlivesAShutdown)
 {
 	// Hardcore mode stays off with a server at 127.0.0.1. This is the same one under another name.
