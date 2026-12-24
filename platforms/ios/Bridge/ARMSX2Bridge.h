@@ -5,6 +5,15 @@
 #import <UIKit/UIKit.h>
 #import "ARMSX2BridgeKeys.h"
 
+/// Input held for a random time between the two. Bit n is ARMSX2PadButton n, up to R3.
+typedef struct {
+    uint32_t buttons;
+    /// X and Y of the left stick, then the right one, a byte each. 0x7f7f7f7f leaves both to the player.
+    uint32_t sticks;
+    double minMS;
+    double maxMS;
+} ARMSX2PadMacroPhase;
+
 typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
     ARMSX2PadButtonUp = 0,
     ARMSX2PadButtonDown,
@@ -88,6 +97,19 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // Pad input
 + (void)setPadButton:(ARMSX2PadButton)button pressed:(BOOL)pressed;
+/// Plays the phases on the first pad in game time, 0 `repeats` until stopped. One started in a paused game waits for it.
+/// Pausing stops it, and Hardcore refuses it.
++ (BOOL)startPadMacro:(nonnull NSString *)name phases:(nonnull const ARMSX2PadMacroPhase *)phases
+                count:(NSUInteger)count repeats:(NSUInteger)repeats NS_SWIFT_NAME(startPadMacro(_:phases:count:repeats:));
++ (void)stopPadMacro:(nonnull NSString *)name NS_SWIFT_NAME(stopPadMacro(_:));
+/// Milliseconds since it started, negative when it doesn't play.
++ (double)padMacroTime:(nonnull NSString *)name NS_SWIFT_NAME(padMacroTime(_:));
+/// Records the first pad while the game runs, whatever holds the buttons.
++ (void)startPadRecordingWithLimit:(double)milliseconds steps:(NSUInteger)steps NS_SWIFT_NAME(startPadRecording(limit:steps:));
+/// Milliseconds recorded so far, negative when it doesn't record or is full.
++ (double)padRecordingTime;
+/// The recording as an array of ARMSX2PadMacroPhase.
++ (nonnull NSData *)stopPadRecording;
 + (void)setLeftStickX:(float)x Y:(float)y;
 + (void)setRightStickX:(float)x Y:(float)y;
 + (void)configureControllerMacroInputMask:(uint32_t)inputMask
@@ -239,6 +261,7 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // BIOS management
 + (nonnull NSString *)biosDirectory;
++ (BOOL)isBIOSAtPath:(nonnull NSString *)path NS_SWIFT_NAME(isBIOS(atPath:));
 + (nonnull NSArray<ARMSX2BIOSInfo *> *)availableBIOSInfos;
 + (nonnull NSString *)defaultBIOSName;
 + (void)setDefaultBIOS:(nonnull NSString *)biosName;
@@ -418,7 +441,11 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
               keepingUndo:(BOOL)keepingUndo
                completion:(nullable void (^)(BOOL loaded, NSString *_Nullable undoPath))completion
     NS_SWIFT_NAME(loadState(fromSlot:expectedModified:keepingUndo:completion:));
+/// Saves this moment for `undoLoadState`, and gives nil if that fails.
++ (void)saveTemporaryState:(nonnull void (^)(NSString *_Nullable path))completion NS_SWIFT_NAME(saveTemporaryState(completion:));
 + (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable ARMSX2SaveStateCompletion)completion NS_SWIFT_NAME(undoLoadState(fromPath:completion:));
+/// Plays on just until a paused game has drawn a state that was just loaded: many games draw every second or third frame.
++ (void)stepFrames;
 + (void)discardUndoLoadStateAtPath:(nonnull NSString *)path NS_SWIFT_NAME(discardUndoLoadState(atPath:));
 /// Delete holds the state beside the slot until `finishDeletingSaveStateInSlot`, so it can be undone.
 + (void)deleteSaveStateInSlot:(NSInteger)slot completion:(nullable ARMSX2SaveStateCompletion)completion NS_SWIFT_NAME(deleteSaveState(inSlot:completion:));

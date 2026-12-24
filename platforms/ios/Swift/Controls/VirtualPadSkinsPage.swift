@@ -267,7 +267,7 @@ struct VirtualPadSkinsPage: View {
 
     private func exportLayout(_ preset: PadLayoutPreset) {
         do {
-            let data = try PadLayoutImportExport.exportData(for: preset)
+            let data = try PadLayoutImportExport.exportData(for: preset, macros: PadMacroLibrary.shared.macros)
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent(PadLayoutImportExport.exportedFileName(for: preset.displayName))
             try data.write(to: url, options: .atomic)

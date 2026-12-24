@@ -12,7 +12,7 @@ import SwiftUI
         "pressure": "Pressure Modifier",
         "dpad": "D-Pad", "action": "Face Buttons",
     ]
-    return SettingsStore.shared.localized(names[id] ?? id)
+    return SettingsStore.shared.localized(names[id] ?? PadShortcut(rawValue: id)?.title ?? id)
 }
 
 struct PadPiecePanel: View {
@@ -24,6 +24,7 @@ struct PadPiecePanel: View {
     /// The room it docks in; taller content, as at the larger text sizes, scrolls.
     var maxHeight: CGFloat = .infinity
     var onLeave: () -> Void = {}
+    var onEdit: (PadCustomButton) -> Void = { _ in }
     private let settings = SettingsStore.shared
     @Environment(\.uiAccentColour) private var accent
     @Environment(\.uiCriticalTextColour) private var critical
@@ -52,7 +53,7 @@ struct PadPiecePanel: View {
         let others = hidden ? [] : editor.overlapping(id)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(padPieceName(id))
+                Text(editor.name(of: id))
                     .font(.headline)
                     .foregroundStyle(OverlayTheme.textPrimary)
                     .lineLimit(1)
@@ -82,7 +83,7 @@ struct PadPiecePanel: View {
             }
             if let first = others.first {
                 note(others.count == 1
-                    ? String(format: settings.localized("Its touch area overlaps %@."), padPieceName(first))
+                    ? String(format: settings.localized("Its touch area overlaps %@."), editor.name(of: first))
                     : String(format: settings.localized("Its touch area overlaps %d other buttons."), others.count),
                      warning: true)
             }
@@ -116,11 +117,14 @@ struct PadPiecePanel: View {
                 caption("Touch Area")
                 pair(wide, sizeStepper("Width", spoken: "Touch area width", p.hitScaleX, .hit, .x),
                      sizeStepper("Height", spoken: "Touch area height", p.hitScaleY, .hit, .y))
+                // With Edit there are too many tiles for half the width.
+                let edits = editor.draft.customButtons.contains { $0.id == id }
                 if wide {
                     GridRow {
                         opacityStepper(p.opacity)
-                        tiles(hidden: hidden)
+                        if !edits { tiles(hidden: hidden) }
                     }
+                    if edits { GridRow { tiles(hidden: hidden).gridCellColumns(2) } }
                 } else {
                     GridRow { opacityStepper(p.opacity) }
                 }
@@ -223,7 +227,12 @@ struct PadPiecePanel: View {
                 }
                 .accessibilityValue(Text(settings.localized(floating ? "On" : "Off")))
             }
-            if hidden {
+            if let button = editor.draft.customButtons.first(where: { $0.id == id }) {
+                tile("Edit", spoken: "Edit", "pencil") { onEdit(button) }
+            }
+            if PadLayoutStore.isExtra(id) {
+                tile("Remove", spoken: "Remove", "minus.circle") { editor.toggleHidden(id) }
+            } else if hidden {
                 tile("Show", spoken: "Show", "eye.slash", on: true) { editor.toggleHidden(id) }
                     .accessibilityValue(Text(settings.localized("Off")))
             } else {

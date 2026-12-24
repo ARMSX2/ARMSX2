@@ -47,7 +47,7 @@ struct PadDefaultLayout {
                 let button = padEditorBaseSize(for: PadLayoutStore.clusterMembers[id]?.first ?? id, isLandscape: landscape, analogStickScale: 1)
                 let inset = (margin + x * u) / size.width
                 positions[id] = PadGroupPosition(
-                    x: ["dpad", "l1", "l2", "l3", "lstick", "select"].contains(id) ? inset : 1 - inset,
+                    x: ["dpad", "l1", "l2", "l3", "lstick", "select"].contains(id) || PadShortcut(rawValue: id) != nil ? inset : 1 - inset,
                     y: (foot - y * u) / size.height,
                     scaleX: drawn.width * u / base.width,
                     scaleY: drawn.height * u / base.height,
@@ -92,19 +92,37 @@ struct PadDefaultLayout {
             ? [("l3", 183, 82), ("r3", 183, 82), ("pressure", 183, 138)]
             : [("l3", middle, 162), ("r3", middle, 106), ("pressure", middle, 50)]
         for extra in extras { put(extra.id, x: extra.x, y: extra.y, square(36), touch: square(55)) }
+
+        // Shortcut buttons go in a row between the shoulders, on a narrow pad three there and three up the middle.
+        // In landscape the row stays under the editor's bar.
+        let gap = 2 * (middle - shoulders - 60)
+        let row = landscape || gap >= 240 ? PadShortcut.allCases.count : 3
+        let cell = min(46, gap / CGFloat(row))
+        for (index, shortcut) in PadShortcut.allCases.enumerated() {
+            if index < row {
+                put(shortcut.id, x: middle + (CGFloat(index) - CGFloat(row - 1) / 2) * cell, y: landscape ? (foot - 138) / u : (l1 + l2 + 75) / 2,
+                    square(min(36, cell)), touch: CGSize(width: cell, height: landscape ? 44 : l2 - l1 - 20))
+            } else {
+                put(shortcut.id, x: middle, y: 50 + 56 * CGFloat(index - row), square(36), touch: square(55))
+            }
+        }
     }
 }
 
 extension PadLayoutSnapshot {
-    /// True while the orientation has no rows, so it plays the built-in pad for the area it is drawn in.
+    /// True while the orientation has no rows but those of extra buttons, so it plays the built-in pad for the area it is drawn in.
     func isDefault(landscape isLandscape: Bool) -> Bool {
-        isLandscape ? landscape.isEmpty && perButtonLandscape.isEmpty : portrait.isEmpty && perButtonPortrait.isEmpty
+        (isLandscape ? landscape : portrait).keys.allSatisfy(PadLayoutStore.isExtra) && (isLandscape ? perButtonLandscape : perButtonPortrait).isEmpty
     }
 
     func filled(_ rows: [String: PadGroupPosition], landscape isLandscape: Bool) -> PadLayoutSnapshot {
         guard isDefault(landscape: isLandscape) else { return self }
         var s = self
-        if isLandscape { s.landscape = rows } else { s.portrait = rows }
+        if isLandscape {
+            s.landscape = rows.merging(landscape) { _, own in own }
+        } else {
+            s.portrait = rows.merging(portrait) { _, own in own }
+        }
         return s
     }
 
@@ -112,19 +130,27 @@ extension PadLayoutSnapshot {
     func upgraded() -> PadLayoutSnapshot {
         let portraitRows = PadLayoutStore.oldPortrait, landscapeRows = PadLayoutStore.oldLandscape
         func untouched(_ rows: [String: PadGroupPosition]?, _ old: [String: PadGroupPosition]) -> Bool {
-            (rows ?? [:]).allSatisfy { row in old[row.key].map(row.value.isNear) ?? false }
+            (rows ?? [:]).allSatisfy { row in PadLayoutStore.isExtra(row.key) || old[row.key].map(row.value.isNear) ?? false }
+        }
+        func extras(_ rows: [String: PadGroupPosition], _ old: [String: PadGroupPosition]) -> [String: PadGroupPosition] {
+            rows.filter { PadLayoutStore.isExtra($0.key) && !(old[$0.key].map($0.value.isNear) ?? false) }
         }
         if untouched(portrait, portraitRows), untouched(landscape, landscapeRows), untouched(book, landscapeRows),
            perButtonPortrait.isEmpty, perButtonLandscape.isEmpty, perButtonBook?.isEmpty ?? true,
-           (PadLayoutStore.perButtonIDs + PadLayoutStore.groupIDs).allSatisfy({ isControlVisible($0) != PadLayoutStore.hiddenByDefault.contains($0) }) {
-            return PadLayoutSnapshot(
-                portrait: [:], landscape: [:], perButtonPortrait: [:], perButtonLandscape: [:], controlVisibility: controlVisibility
-            )
+           (PadLayoutStore.perButtonIDs + PadLayoutStore.groupIDs).allSatisfy({
+               PadLayoutStore.isExtra($0) || isControlVisible($0) != PadLayoutStore.hiddenByDefault.contains($0)
+           }) {
+            var s = self
+            s.portrait = extras(portrait, portraitRows)
+            s.landscape = extras(landscape, landscapeRows)
+            s.book = book.map { extras($0, landscapeRows) }.flatMap { $0.isEmpty ? nil : $0 }
+            s.perButtonBook = nil
+            return s
         }
         var s = self
         if !isDefault(landscape: false) { s.portrait.merge(portraitRows) { row, _ in row } }
         if !isDefault(landscape: true) { s.landscape.merge(landscapeRows) { row, _ in row } }
-        if !(book ?? [:]).isEmpty || !(perButtonBook ?? [:]).isEmpty { s.book = (book ?? landscape).merging(landscapeRows) { row, _ in row } }
+        if !(book ?? [:]).keys.allSatisfy(PadLayoutStore.isExtra) || !(perButtonBook ?? [:]).isEmpty { s.book = (book ?? landscape).merging(landscapeRows) { row, _ in row } }
         return s
     }
 }

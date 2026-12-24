@@ -34,6 +34,7 @@
 }
 
 + (void)requestVMStop {
+    ARMSX2StopPadMacros();
     s_requestVMStop.store(true);
     NSLog(@"[ARMSX2Bridge] VM stop requested");
 }
@@ -46,6 +47,8 @@
         if (!VMManager::HasValidVM())
             return;
 
+        if (paused)
+            ARMSX2StopPadMacros();
         const VMState state = VMManager::GetState();
         if (paused && state == VMState::Running) {
             VMManager::SetPaused(true);

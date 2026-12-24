@@ -359,6 +359,8 @@ final class SaveStateAutoSave {
     private var saving = false
     private var wasLowBattery = false
     private var playedSinceAutoSave = false
+    /// While the game is not where the player left it.
+    var isPaused = false
 
     /// A boot or a load starts both clocks again.
     func restart() {
@@ -392,6 +394,7 @@ final class SaveStateAutoSave {
 
     /// Reports false without writing while an undo is pending or the game has only just started.
     func save(leaving: Bool, completion: @escaping @MainActor (Bool) -> Void) {
+        guard !isPaused else { return completion(false) }
         guard !saving, sinceLoad >= Self.settleSeconds, SaveStateUndoModel.shared.item == nil else {
             if leaving {
                 ARMSX2Bridge.logAutoSaveSkipped(saving ? "another auto-save was still running"

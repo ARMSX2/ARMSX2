@@ -17,7 +17,7 @@ extension PadEditor {
             let cluster = PadLayoutStore.groupID(for: id)
             guard cluster != id, joined.contains(cluster) else { return id }
             return PadLayoutStore.clusterMembers[cluster]?.first == id ? cluster : nil
-        }
+        } + draft.customButtons.map(\.id)
     }
 
     func mirrored(_ id: String) -> String? {
