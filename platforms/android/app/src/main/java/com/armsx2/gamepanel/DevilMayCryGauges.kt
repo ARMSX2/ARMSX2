@@ -8,7 +8,6 @@ import android.graphics.Paint
 import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.INK
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
-import java.util.Locale
 import kotlin.math.min
 
 /**
@@ -302,11 +301,11 @@ internal class DevilMayCryGauges : GameGauges() {
             val control = CONTROLS[c]
             when {
                 control != null -> button(control, v, x, y - k / 2, k)
-                c == 'F' -> stick(x + w / 2, y, k, 0f, -1f)
-                c == 'B' -> stick(x + w / 2, y, k, 0f, 1f)
-                c == 'l' -> stick(x + w / 2, y, k, -1f, 0f)
-                c == 'r' -> stick(x + w / 2, y, k, 1f, 0f)
-                c == 'D' -> stick(x + w / 2, y, k, 0f, 0f)
+                c == 'F' -> padStick(x + w / 2, y, k, 0f, -1f)
+                c == 'B' -> padStick(x + w / 2, y, k, 0f, 1f)
+                c == 'l' -> padStick(x + w / 2, y, k, -1f, 0f)
+                c == 'r' -> padStick(x + w / 2, y, k, 1f, 0f)
+                c == 'D' -> padStick(x + w / 2, y, k, 0f, 0f)
                 c == '+' -> {
                     line(x + w * .2f, y, x + w * .8f, y, FAINT, 4f)
                     line(x + w * .5f, y - w * .3f, x + w * .5f, y + w * .3f, FAINT, 4f)
@@ -319,82 +318,16 @@ internal class DevilMayCryGauges : GameGauges() {
     }
 
     /** How much room a part of an input takes, in heights of a button. A word has its own. */
-    private fun heights(c: Char, v: GamePanelFrame): Float = CONTROLS[c]?.let { if (isShoulder(it.bit(v))) 1.5f else 1.04f } ?: when (c) {
+    private fun heights(c: Char, v: GamePanelFrame): Float = CONTROLS[c]?.let { if (isShoulder(BUTTONS[it.bit(v)])) 1.5f else 1.04f } ?: when (c) {
         '+' -> .5f
         '-' -> .66f
         'F', 'B', 'l', 'r', 'D' -> .92f
         else -> 0f
     }
 
-    /** The left stick, pushed to where [dx] and [dy] point, or to any side. */
-    private fun Pen.stick(x: Float, y: Float, size: Float, dx: Float, dy: Float) {
-        val r = size * .4f
-        stroke(FAINT, 3f)
-        canvas.drawCircle(x, y, r, paint)
-        if (dx == 0f && dy == 0f) {
-            for ((ax, ay) in SIDES) arrow(x + ax * r * .56f, y + ay * r * .56f, r * .34f, ax, ay)
-            return
-        }
-        line(x - dx * r * .5f, y - dy * r * .5f, x + dx * r * .2f, y + dy * r * .2f, INK, 5f)
-        arrow(x + dx * r * .36f, y + dy * r * .36f, r * .6f, dx, dy)
-    }
-
-    private fun Pen.arrow(x: Float, y: Float, size: Float, dx: Float, dy: Float) {
-        path.rewind()
-        path.moveTo(x + dx * size * .8f, y + dy * size * .8f)
-        path.lineTo(x - dx * size * .4f - dy * size, y - dy * size * .4f - dx * size)
-        path.lineTo(x - dx * size * .4f + dy * size, y - dy * size * .4f + dx * size)
-        path.close()
-        fill(INK)
-        canvas.drawPath(path, paint)
-    }
-
-    private fun isShoulder(bit: Int) = bit < 4 || bit in 8..11
-
     /** The button that the player has for something now, [size] high. */
-    private fun Pen.button(control: DevilControl, v: GamePanelFrame, x: Float, y: Float, size: Float) {
-        val bit = control.bit(v)
-        val name = BUTTONS[bit]
-        val wide = if (isShoulder(bit)) size * 1.46f else size
-        if (picture(name, x, y, wide, size)) return
-        val r = size / 2
-        if (isShoulder(bit)) {
-            box(x, y + 2f, wide, size - 4f, 0xff5b5b5b.toInt(), 6f)
-            label(name.uppercase(Locale.US), x + wide / 2, y + r + size * .24f, size * .66f, INK, CENTER, bold = true, width = wide - 6f)
-            return
-        }
-        disc(x + r, y + r, r, 0xff5b5b5b.toInt())
-        disc(x + r, y + r, r * .9f, 0xff242126.toInt())
-        val s = r * .5f
-        val width = size * .09f
-        when (name) {
-            "square" -> {
-                stroke(0xffd070c8.toInt(), width)
-                canvas.drawRoundRect(x + r - s, y + r - s, x + r + s, y + r + s, 1f, 1f, paint)
-            }
-            "circle" -> {
-                stroke(0xfff0605c.toInt(), width)
-                canvas.drawCircle(x + r, y + r, s * 1.1f, paint)
-            }
-            "triangle" -> {
-                path.rewind()
-                path.moveTo(x + r, y + r - s * 1.2f)
-                path.lineTo(x + r + s * 1.15f, y + r + s * .8f)
-                path.lineTo(x + r - s * 1.15f, y + r + s * .8f)
-                path.close()
-                stroke(0xff4fe39b.toInt(), width)
-                canvas.drawPath(path, paint)
-            }
-            "cross" -> {
-                line(x + r - s, y + r - s, x + r + s, y + r + s, 0xff7ea6ff.toInt(), width)
-                line(x + r - s, y + r + s, x + r + s, y + r - s, 0xff7ea6ff.toInt(), width)
-            }
-            "up" -> arrow(x + r, y + r, s, 0f, -1f)
-            "down" -> arrow(x + r, y + r, s, 0f, 1f)
-            "right" -> arrow(x + r, y + r, s, 1f, 0f)
-            "left" -> arrow(x + r, y + r, s, -1f, 0f)
-        }
-    }
+    private fun Pen.button(control: DevilControl, v: GamePanelFrame, x: Float, y: Float, size: Float) =
+        padButton(BUTTONS[control.bit(v)], x, y, size)
 
     /** The things he can use, always at the same places. */
     private fun Pen.items(v: GamePanelFrame, y: Float, h: Float) {
@@ -472,7 +405,6 @@ internal class DevilMayCryGauges : GameGauges() {
         )
         /** With the room they take. */
         private val WORDS = mapOf('a' to ("AIR" to 62f), 'h' to ("HOLD" to 92f), 'm' to ("MASH" to 94f), 'w' to ("WALL" to 90f))
-        private val SIDES = listOf(0f to -1f, 0f to 1f, 1f to 0f, -1f to 0f)
 
         private val GROUND = 0xff120809.toInt()
         private val SILVER = 0xffe2ddd8.toInt()
