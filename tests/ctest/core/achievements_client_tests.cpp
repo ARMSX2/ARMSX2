@@ -760,6 +760,22 @@ TEST_F(AchievementsState, ALoginThatFailsEndsItsProgress)
 	EXPECT_FALSE(IsUnlocked()) << "a later login got the progress of the state";
 }
 
+TEST_F(AchievementsState, ASetThatDoesNotLoadEndsItsProgress)
+{
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	m_server.Fail("achievementsets");
+	m_server.LetGo("achievementsets");
+	ASSERT_TRUE(PollUntil([] { return Messages().starts_with("Achievements error: Loading game failed: "); })) << Messages();
+
+	// A login loads the set again.
+	m_server.Fail("achievementsets", false);
+	ASSERT_EQ(LogIn().get(), "logged in");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	Frames(1);
+	EXPECT_FALSE(IsUnlocked()) << "a set that was loaded later got the progress of the state";
+}
+
 // The player has unlocked the achievement since the state was saved.
 TEST_F(AchievementsState, DoesNotUnlockAgainWhatThePlayerHas)
 {
