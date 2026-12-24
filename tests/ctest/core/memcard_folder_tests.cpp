@@ -807,6 +807,44 @@ TEST_F(FileCardConversion, SavesOfAKilledSessionComeBack)
 	EXPECT_EQ(ReadHostFile(card), before);
 }
 
+// Soul Calibur II's Conquest card has a header of its own, and the game can leave the raw card without one.
+TEST_F(FileCardConversion, ADamagedRawCardDoesNotReplaceAConquestCard)
+{
+	std::string conquest = "Memory Card for SoulCalibur";
+	conquest.resize(1024, '\xff');
+	WriteHostFile(card, conquest);
+	EXPECT_TRUE(FileMcd_IsMemoryCardFormatted(card.string()));
+	SaveThenKill('S');
+
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), conquest);
+}
+
+TEST_F(FileCardConversion, SavesOfAKilledSessionComeBackOnAConquestCard)
+{
+	std::string conquest = "Memory Card for SoulCalibur";
+	conquest.resize(1024, '\xff');
+	WriteHostFile(card, conquest);
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	const std::string page(512, 'S');
+	ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 528, 512));
+	const std::string left = ReadHostFile(raw);
+	FileMcd_EmuClose();
+	const std::string saved = ReadHostFile(card);
+	ASSERT_NE(saved, conquest);
+	WriteHostFile(card, conquest);
+	WriteHostFile(raw, left);
+	SetAgeInHours(card, 1);
+
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	FileMcd_EmuClose();
+	EXPECT_EQ(ReadHostFile(card), saved);
+}
+
 TEST_F(FileCardConversion, SessionsKilledOneAfterTheOtherLoseNothing)
 {
 	WriteHostFile(card, std::string(1024, '\xff'));

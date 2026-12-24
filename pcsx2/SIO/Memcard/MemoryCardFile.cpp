@@ -345,12 +345,13 @@ static bool BackUpCard(const std::string& card)
 // player data after ALL CLEAR in the test menu, the game writes each page straight over the old one,
 // with no erase command first, then reads it back. A card that ANDs writes into unerased flash gave
 // back something else, so the game wrote the same pages over and over and never finished.
+static constexpr char s_conquest_header[] = "Memory Card for SoulCalibur";
+
 static bool IsConquestCard(std::FILE* fp)
 {
-	static constexpr char header[] = "Memory Card for SoulCalibur";
-	char head[sizeof(header) - 1];
+	char head[sizeof(s_conquest_header) - 1];
 	return FileSystem::FSeek64(fp, 0, SEEK_SET) == 0 && std::fread(head, sizeof(head), 1, fp) == 1 &&
-		std::memcmp(head, header, sizeof(head)) == 0;
+		std::memcmp(head, s_conquest_header, sizeof(head)) == 0;
 }
 
 // --------------------------------------------------------------------------------------
@@ -1350,6 +1351,7 @@ bool FileMcd_IsMemoryCardFormatted(std::FILE* fp)
 	static const char formatted_psx[] = "MC";
 	static const char formatted_string[] = "Sony PS2 Memory Card Format";
 	static constexpr size_t read_length = sizeof(formatted_string) - 1;
+	static_assert(sizeof(s_conquest_header) == sizeof(formatted_string));
 
 	const s64 pos = FileSystem::FTell64(fp);
 
@@ -1360,7 +1362,8 @@ bool FileMcd_IsMemoryCardFormatted(std::FILE* fp)
 		return false;
 
 	return (std::memcmp(data, formatted_string, sizeof(formatted_string) - 1) == 0 ||
-			std::memcmp(data, formatted_psx, sizeof(formatted_psx) - 1) == 0);
+			std::memcmp(data, formatted_psx, sizeof(formatted_psx) - 1) == 0 ||
+			std::memcmp(data, s_conquest_header, sizeof(s_conquest_header) - 1) == 0);
 }
 
 std::vector<AvailableMcdInfo> FileMcd_GetAvailableCards(bool include_in_use_cards)

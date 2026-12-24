@@ -28,10 +28,6 @@
 #include <mutex>
 #include <set>
 
-#ifdef __APPLE__
-#include <TargetConditionals.h>
-#endif
-
 namespace MemcardBackup
 {
 	namespace
@@ -228,6 +224,11 @@ namespace MemcardBackup
 					return r;
 			}
 			return Reason::Manual;
+		}
+
+		bool IsSnapshotFile(std::string_view path)
+		{
+			return path.ends_with(".zip") || path.ends_with(".mcbak");
 		}
 
 		// Reads a snapshot's manifest. A zip that cannot be read is still returned, unhealthy, so the
@@ -583,17 +584,25 @@ namespace MemcardBackup
 
 	std::vector<std::string> Store::CardsWithBackups() const
 	{
-		std::vector<std::string> names;
-		FileSystem::FindResultsArray found;
-		FileSystem::FindFiles(m_backups_dir.c_str(), "*", FILESYSTEM_FIND_FOLDERS, &found);
-		for (const FILESYSTEM_FIND_DATA& fd : found)
+		std::set<std::string> names;
+		FileSystem::FindResultsArray folders;
+		FileSystem::FindFiles(m_backups_dir.c_str(), "*", FILESYSTEM_FIND_FOLDERS, &folders);
+		for (const FILESYSTEM_FIND_DATA& folder : folders)
 		{
-			const std::string name(Path::GetFileName(fd.FileName));
-			if (!name.empty() && name.front() != '.')
-				names.push_back(name);
+			const std::string name(Path::GetFileName(folder.FileName));
+			if (name.empty() || name.front() == '.')
+				continue;
+
+			// The folder's name is sanitised, so the card's own name comes from its snapshots.
+			FileSystem::FindResultsArray found;
+			FileSystem::FindFiles(folder.FileName.c_str(), "*", FILESYSTEM_FIND_FILES, &found);
+			for (const FILESYSTEM_FIND_DATA& fd : found)
+			{
+				if (IsSnapshotFile(fd.FileName))
+					names.insert(ReadSnapshot(fd.FileName, name).card);
+			}
 		}
-		std::sort(names.begin(), names.end());
-		return names;
+		return std::vector<std::string>(names.begin(), names.end());
 	}
 
 	std::vector<Snapshot> Store::List(const std::string& card) const
@@ -603,7 +612,7 @@ namespace MemcardBackup
 		FileSystem::FindFiles(BackupDirFor(card).c_str(), "*", FILESYSTEM_FIND_FILES, &found);
 		for (const FILESYSTEM_FIND_DATA& fd : found)
 		{
-			if (!fd.FileName.ends_with(".zip") && !fd.FileName.ends_with(".mcbak"))
+			if (!IsSnapshotFile(fd.FileName))
 				continue;
 			Snapshot snap = ReadSnapshot(fd.FileName, card);
 			// Two card names can share a folder after sanitising; list only this card's.
@@ -815,6 +824,19 @@ namespace MemcardBackup
 			recent_days.insert(DayKey(all[i].taken_at_ms));
 		}
 
+		// The newest few whose contents no older snapshot has. Trying one backup after another adds
+		// copies of those backups, which must not push out the card the player had.
+		size_t originals = 0;
+		for (size_t i = 0; i < all.size() && originals < KEEP_RECENT; i++)
+		{
+			if (!all[i].hash.empty() && std::any_of(all.begin() + i + 1, all.end(),
+					[&](const Snapshot& older) { return older.hash == all[i].hash; }))
+				continue;
+			originals++;
+			keep.insert(all[i].path);
+			recent_days.insert(DayKey(all[i].taken_at_ms));
+		}
+
 		// The newest of each of the next few days. Three copies from one afternoon protect against one
 		// afternoon; corruption that goes unnoticed for days needs a history that spans days.
 		std::set<int> seen_days;
@@ -860,7 +882,6 @@ namespace MemcardBackup
 
 		const std::string live = CardPath(snap.card);
 		const std::string staging = live + ".restoring";
-		const std::string previous = live + ".previous";
 
 		// Unpack and check before touching the live card, so a backup that cannot be read changes
 		// nothing.
@@ -886,12 +907,26 @@ namespace MemcardBackup
 			}
 		}
 
+		return ReplaceLocked(snap.card, staging);
+	}
+
+	Outcome Store::Replace(const std::string& card, const std::string& staging, const std::function<bool()>& in_use)
+	{
+		std::lock_guard lock(s_store_mutex);
+		return ReplaceLocked(card, staging, in_use);
+	}
+
+	Outcome Store::ReplaceLocked(const std::string& card, const std::string& staging, const std::function<bool()>& in_use)
+	{
+		const std::string live = CardPath(card);
+		const std::string previous = live + ".previous";
+
 		// The card as it is now, broken or not, so restoring the wrong copy cannot destroy it.
 		if (m_ops->Exists(live))
 		{
 			const bool live_is_good = (Verify(live) == Health::Good);
 			std::string pre_error;
-			if (!WriteSnapshot(snap.card, Reason::PreRestore, std::string(), live_is_good, std::string(), &pre_error) &&
+			if (!WriteSnapshot(card, Reason::PreRestore, std::string(), live_is_good, std::string(), &pre_error) &&
 				live_is_good)
 			{
 				m_ops->Remove(staging);
@@ -902,7 +937,7 @@ namespace MemcardBackup
 		// Swap through a sidelined copy rather than deleting first, so a failure part-way leaves the
 		// original recoverable instead of leaving no card at all.
 		m_ops->Remove(previous);
-		if (m_ops->Exists(live) && !m_ops->Rename(live, previous))
+		if (m_ops->Exists(live) && ((in_use && in_use()) || !m_ops->Rename(live, previous)))
 		{
 			m_ops->Remove(staging);
 			return Fail("The current card is in use and could not be replaced.");
@@ -917,7 +952,7 @@ namespace MemcardBackup
 		}
 		m_ops->Remove(previous);
 
-		return Outcome{true, fmt::format("Restored {}.", snap.card)};
+		return Outcome{true, fmt::format("Restored {}.", card)};
 	}
 
 	void SetRestorePromptHandler(RestorePromptHandler handler)
@@ -956,12 +991,7 @@ namespace MemcardBackup
 #else
 		constexpr bool libretro = false;
 #endif
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-		constexpr bool ios = true;
-#else
-		constexpr bool ios = false;
-#endif
-		return AutoBackupDefaultFor(android, libretro, ios);
+		return AutoBackupDefaultFor(android, libretro);
 	}
 
 	bool IsAutoBackupEnabled()
