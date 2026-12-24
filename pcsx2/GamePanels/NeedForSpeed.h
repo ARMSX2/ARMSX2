@@ -114,4 +114,38 @@ namespace GamePanels::NeedForSpeed
 		}
 		return 0;
 	}
+
+	/// One of a game's own fonts, for a picture of cells with one of these characters in each, in their order.
+	struct Font
+	{
+		u32 list; // the game's ring of the fonts it has loaded
+		std::string_view name;
+		const char* picture; // what the panel calls it
+		std::string_view characters;
+		int columns;
+		int width, height; // of a cell, in the pixels of the font
+		int top; // the first line of the font that is in the cell
+		int larger; // how many times as large the picture is as the font, which is too small for a whole screen
+	};
+
+	/// What the panel writes in the games' letters, and with those that have digits only.
+	inline constexpr std::string_view FONT_CHARACTERS =
+		"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,:;/+-%&'!?()$#";
+	inline constexpr std::string_view DIGIT_CHARACTERS = "0123456789NR";
+
+	/// Copies the font's table and its texture, and draws the picture of them.
+	bool GatherLetters(const Font& font, Bytes memory, Buffer& data);
+	bool DrawLetters(const Font& font, Bytes data, const Publish& publish);
+
+	template <const Font& font>
+	inline constexpr Drawing LETTERS = {
+		[](Bytes memory, Buffer& data) { return GatherLetters(font, memory, data); },
+		[](Bytes data, const Publish& publish) { return DrawLetters(font, data, publish); },
+	};
+
+	/// A picture that is made of the game's data.
+	constexpr Texture Drawn(const char* name, const Drawing& drawing)
+	{
+		return {name, 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &drawing};
+	}
 } // namespace GamePanels::NeedForSpeed

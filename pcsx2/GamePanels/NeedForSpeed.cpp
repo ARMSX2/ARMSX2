@@ -19,6 +19,107 @@ namespace GamePanels
 {
 	using namespace NeedForSpeed;
 
+	namespace NeedForSpeed
+	{
+		// In the font's table: 16 bytes for each character. Its code, its size, its place in the texture, and how far it is
+		// moved from the pen's place and from the top of the line.
+		static constexpr u32 LETTER_SIZE = 16, LETTER_TABLE = 0x80, MOST_LETTERS = 400;
+
+		bool GatherLetters(const Font& font, Bytes memory, Buffer& data)
+		{
+			const Memory m{memory};
+			u32 at = m.Object(font.list);
+			for (int i = 0; i < 20 && at && at != font.list && !m.Text(m.Object(at + 0x1c), font.name); i++)
+				at = m.Object(at);
+			if (!at || !m.Text(m.Object(at + 0x1c), font.name))
+				return false;
+			const u32 texture = m.Object(at + 8), table = m.Object(at + 12), count = table ? m.Read<u16>(table + 10) : 0;
+			const u32 pixels = texture ? m.Object(texture + 0x70) : 0, palette = texture ? m.Object(texture + 0x74) : 0;
+			const u32 width = m.Read<u16>(texture + 0x44), height = m.Read<u16>(texture + 0x46), depth = m.Read<u8>(texture + 0x4a);
+			const u32 size = width * height * depth / 8;
+			constexpr u32 table_name = 0x53544e46;
+			if (!pixels || !palette || m.Read(table) != table_name || count > MOST_LETTERS || (depth != 4 && depth != 8) ||
+				(width != 128 && width != 256 && width != 512) || height < 64 || height > 512 || height % 64 || memory.size() - pixels < size)
+				return false;
+
+			const auto add = [&](u32 from, u32 bytes) { data.insert(data.end(), memory.begin() + from, memory.begin() + from + bytes); };
+			add(texture + 0x44, 8); // its size and its depth
+			for (const char character : font.characters)
+			{
+				u32 letter = table + LETTER_TABLE;
+				const u32 end = letter + count * LETTER_SIZE;
+				while (letter < end && m.Read<u16>(letter) != static_cast<u8>(character))
+					letter += LETTER_SIZE;
+				if (letter < end)
+					add(letter, LETTER_SIZE);
+				else
+					data.insert(data.end(), LETTER_SIZE, 0); // the font does not have it
+			}
+			add(pixels, size);
+			add(palette, 4 << depth);
+			return true;
+		}
+
+		bool DrawLetters(const Font& font, Bytes data, const Publish& publish)
+		{
+			const u32 letters = static_cast<u32>(font.characters.size()), head = 8 + letters * LETTER_SIZE;
+			const u32 size = data.size() < head ? 0 : Word(&data[0]), depth = size ? data[6] : 0, width = size & 0xffff, height = size >> 16;
+			const u32 bytes = width * height * depth / 8;
+			if (!size || data.size() != head + bytes + (4 << depth))
+				return false;
+			// How much of each pixel is letter. An outline is black.
+			std::vector<float> ink;
+			const Texture texture = {"font", static_cast<int>(width), static_cast<int>(height), static_cast<int>(depth), Layout::Upload, 0, 0};
+			const auto keep = [&](const char*, int, int, int, const std::vector<u32>& pixels) {
+				for (const u32 pixel : pixels)
+					ink.push_back(static_cast<float>(pixel >> 24) * static_cast<float>(pixel >> 8 & 0xff) / (255.0f * 255));
+				return true;
+			};
+			if (!Decode(texture, data.subspan(head, bytes), data.subspan(head + bytes), keep))
+				return false;
+
+			const s32 k = font.larger, across = font.columns * font.width * k;
+			const s32 down = (static_cast<s32>(letters) + font.columns - 1) / font.columns * font.height * k;
+			std::vector<u32> sheet(across * down, 0x00ffffff);
+			for (u32 i = 0; i < letters; i++)
+			{
+				const u8* letter = &data[8 + i * LETTER_SIZE];
+				const s32 w = letter[2], h = letter[3], left = letter[4] | letter[5] << 8, top = letter[6] | letter[7] << 8;
+				const s32 move = std::max<s32>(static_cast<s8>(letter[9]), 0), lower = static_cast<s8>(letter[10]) - font.top;
+				if (left + w > static_cast<s32>(width) || top + h > static_cast<s32>(height))
+					continue;
+				const auto of_letter = [&](s32 x, s32 y) { return x < 0 || y < 0 || x >= w || y >= h ? 0 : ink[(top + y) * width + left + x]; };
+				u32* cell = &sheet[i / font.columns * font.height * k * across + i % font.columns * font.width * k];
+				for (s32 y = 0; y < font.height * k; y++)
+				{
+					for (s32 x = 0; x < font.width * k; x++)
+					{
+						// Between the pixels of the font along smooth curves, with the letter's edge where they are half covered. That
+						// keeps the edges sharp in the larger size.
+						const float across_at = (x + 0.5f) / k - 0.5f - move, down_at = (y + 0.5f) / k - 0.5f - lower;
+						const s32 x0 = static_cast<s32>(std::floor(across_at)), y0 = static_cast<s32>(std::floor(down_at));
+						if (x0 < -2 || y0 < -2 || x0 > w || y0 > h)
+							continue;
+						const auto weights = [](float t) {
+							return std::array{(1 - t) * (1 - t) * (1 - t) / 6, (3 * t * t * t - 6 * t * t + 4) / 6,
+								(-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6, t * t * t / 6};
+						};
+						const auto by_x = weights(across_at - x0), by_y = weights(down_at - y0);
+						float covered = 0;
+						for (s32 j = 0; j < 4; j++)
+						{
+							for (s32 l = 0; l < 4; l++)
+								covered += by_y[j] * by_x[l] * of_letter(x0 - 1 + l, y0 - 1 + j);
+						}
+						const float edge = k == 1 ? covered : std::clamp((covered - 0.42f) * k * 1.4f + 0.5f, 0.0f, 1.0f);
+						cell[y * across + x] |= static_cast<u32>(std::lround(edge * 255)) << 24;
+					}
+				}
+			}
+			return publish(font.picture, across, down, -1, sheet);
+		}
+	} // namespace NeedForSpeed
+
 	namespace
 	{
 		// ---- Underground 2 ------------------------------------------------------------------------------------------------
