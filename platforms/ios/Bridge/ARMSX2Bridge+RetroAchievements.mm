@@ -64,9 +64,7 @@ extern "C" void ARMSX2_PostRetroAchievementsIndicatorsChanged(void)
 
 extern "C" void ARMSX2_FlushRetroAchievementsInBackground(void)
 {
-    if (!Achievements::IsActive())
-        return;
-
+    // Also without a client: unlocks of an earlier one can still be on their way. With nothing left the flush returns at once.
     __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
     void (^end)(void) = ^{
         if (task == UIBackgroundTaskInvalid)
