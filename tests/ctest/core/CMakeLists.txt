@@ -104,6 +104,7 @@ add_pcsx2_test(core_test
 	katamari_tests.cpp
 	sly_3_tests.cpp
 	sly_cooper_tests.cpp
+	ultimate_alliance_tests.cpp
 	burnout_3_tests.cpp
 	gran_turismo_4_tests.cpp
 	colossus_tests.cpp
