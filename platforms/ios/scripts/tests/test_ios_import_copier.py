@@ -59,6 +59,12 @@ try! ImportFileCopier.copy(from: picked, to: library)
 expect(library, "picked", "picked file")
 expect(picked, nil, "the picker's copy")
 
+let pack = put("tmp/app-Inbox/Pack.zip", "read")
+ImportFileCopier.discardCopy(pack)
+ImportFileCopier.discardCopy(usb)
+expect(pack, nil, "a picker's copy that was only read")
+expect(usb, "new", "a file opened in place")
+
 // What the panel shows, and its Cancel.
 let big = put("usb/Big.iso", "")
 let bytes: Int64 = 256 << 20

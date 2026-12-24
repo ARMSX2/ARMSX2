@@ -61,6 +61,11 @@ enum ImportFileCopier {
         lhs.resolvingSymlinksInPath().path == rhs.resolvingSymlinksInPath().path
     }
 
+    /// For a delivered file that was only read, not moved into the library.
+    static func discardCopy(_ url: URL) {
+        if isDeliveredCopy(url) { try? FileManager.default.removeItem(at: url) }
+    }
+
     /// The document picker and AirDrop leave a copy of their own that nothing else removes.
     private static func isDeliveredCopy(_ url: URL) -> Bool {
         let path = url.resolvingSymlinksInPath().path

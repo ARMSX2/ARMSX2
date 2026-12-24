@@ -69,7 +69,7 @@ struct ImportFolderGroup: View {
                            id: "settings.storage.select-folder", icon: "folder.badge.plus",
                            line: "Imports BIOS files, games, skins and presets.",
                            info: "Looks in the BIOS, GAMES, PRESETS and SKINS folders. PRESETS/logo.png becomes the Games logo and PRESETS/audiopack.zip the menu sounds. New games get covers. A skin ZIP that starts with 1 becomes the default skin. Existing files are not overwritten.") {
-                isPickingFolder = true
+                ControllerPrompt.shared.askInPlace("Select ARMSX2 Folder") { isPickingFolder = true }
             }
             .sheet(isPresented: $isPickingFolder) { ARMSX2FolderPicker(onComplete: handleFolderPickerResult) }
             if folderAccess.hasSelectedFolder {

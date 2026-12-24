@@ -226423,6 +226423,71 @@
         }
       }
     },
+    "iOS won't open folders or external games for this copy of ARMSX2. It was signed for the app ID %1$@, but its bundle ID is %2$@. Sign it again so the two match, or copy your games into the iso folder of ARMSX2 in the Files app." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لن يفتح iOS المجلدات أو الألعاب الخارجية لهذه النسخة من ARMSX2. فقد وُقّعت لمعرّف التطبيق %1$@، لكن معرّف الحزمة (bundle ID) الخاص بها هو %2$@. وقّعها مرة أخرى بحيث يتطابق الاثنان، أو انسخ ألعابك إلى مجلد iso الخاص بـ ARMSX2 في تطبيق الملفات."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS بوخچە یان یاریی دەرەکی بۆ ئەم وەشانەی ARMSX2 ناکاتەوە. بۆ ناسنامەی ئەپی %1$@ واژوو کراوە، بەڵام bundle ID ـەکەی %2$@ ـە. دووبارە واژووی بکە بە جۆرێک هەردووکیان یەک بگرنەوە، یان یارییەکانت لە ئەپی Files کۆپی بکە بۆ بوخچەی iso ـی ARMSX2."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS öffnet für diese Kopie von ARMSX2 keine Ordner oder externen Spiele. Sie wurde für die App-ID %1$@ signiert, ihre Bundle-ID ist aber %2$@. Signiere sie neu, sodass beide übereinstimmen, oder kopiere deine Spiele in der App „Dateien“ in den Ordner „iso“ von ARMSX2."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS no abre carpetas ni juegos externos para esta copia de ARMSX2. Se firmó para el ID de app %1$@, pero su bundle ID es %2$@. Vuelve a firmarla para que coincidan, o copia tus juegos en la carpeta iso de ARMSX2 en la app Archivos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS n’ouvre ni dossiers ni jeux externes pour cette copie d’ARMSX2. Elle a été signée pour l’identifiant d’app %1$@, mais son bundle ID est %2$@. Signez-la à nouveau pour que les deux correspondent, ou copiez vos jeux dans le dossier iso d’ARMSX2 dans l’app Fichiers."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS non apre cartelle o giochi esterni per questa copia di ARMSX2. È stata firmata per l’ID app %1$@, ma il suo bundle ID è %2$@. Firmala di nuovo in modo che coincidano, oppure copia i giochi nella cartella iso di ARMSX2 nell’app File."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この ARMSX2 では、iOS がフォルダや外部ゲームを開きません。App ID %1$@ 用に署名されていますが、Bundle ID は %2$@ です。両方が一致するように署名し直すか、「ファイル」アプリで ARMSX2 の iso フォルダにゲームをコピーしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 ARMSX2에서는 iOS가 폴더나 외부 게임을 열지 않습니다. 앱 ID %1$@용으로 서명되었지만 번들 ID는 %2$@입니다. 둘이 일치하도록 다시 서명하거나, 파일 앱에서 ARMSX2의 iso 폴더로 게임을 복사하세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iOS não abre pastas nem jogos externos para esta cópia do ARMSX2. Ela foi assinada para o ID de app %1$@, mas seu bundle ID é %2$@. Assine-a novamente para que os dois coincidam ou copie seus jogos para a pasta iso do ARMSX2 no app Arquivos."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 不会为此 ARMSX2 副本打开文件夹或外部游戏。它是为 App ID %1$@ 签名的，但其 Bundle ID 是 %2$@。请重新签名使两者一致，或在“文件”App 中将游戏拷贝到 ARMSX2 的 iso 文件夹。"
+          }
+        }
+      }
+    },
     "mVU Flag Hack is not enabled, this may reduce performance." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -227069,6 +227134,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "کرتە لە ڕیزێک بکە، پاشان دوگمەیەک یان پەلەپیتکەیەک لەسەر دەسگیرەکەت دابگرە بۆ دانانی. تەنها L2 و R2 بەپێی ڕادەی ڕاکێشانی پەلەپیتکە کار دەکەن. هەر جۆرێک لە دەسگیرە دانانی دوگمەکانی خۆی هەیە."
+          }
+        }
+      }
+    },
+    "Try Anyway" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المحاولة على أي حال"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەر هەوڵ بدە"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem versuchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intentar de todos modos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayer quand même"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prova comunque"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "それでも試す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그래도 시도"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tentar mesmo assim"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍然尝试"
           }
         }
       }

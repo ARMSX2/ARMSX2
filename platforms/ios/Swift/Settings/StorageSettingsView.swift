@@ -365,11 +365,11 @@ struct StorageSettingsView: View {
                 ) {
                     SettingsButton("Add External Game File", id: "settings.storage.add-file", icon: "doc.badge.plus",
                                    info: "USB/SSD folders can be scanned and played directly. Removing an entry only removes ARMSX2's bookmark and does not delete the game.") {
-                        showExternalGameFilePicker = true
+                        ControllerPrompt.shared.askInPlace("Add External Game File") { showExternalGameFilePicker = true }
                     }
 
                     SettingsButton("Add External Game Folder", id: "settings.storage.add-folder", icon: "externaldrive.badge.plus") {
-                        showExternalFolderPicker = true
+                        ControllerPrompt.shared.askInPlace("Add External Game Folder") { showExternalFolderPicker = true }
                     }
 
                     if externalLibrary.directories.isEmpty {
@@ -519,7 +519,7 @@ struct StorageSettingsView: View {
             ImportDocumentPicker(
                 allowedContentTypes: [.item, .data, .content],
                 allowsMultipleSelection: false,
-                asCopy: false
+                neverCopies: true
             ) { result in
                 showExternalGameFilePicker = false
                 switch result {
@@ -540,7 +540,7 @@ struct StorageSettingsView: View {
             ImportDocumentPicker(
                 allowedContentTypes: [.folder, .directory],
                 allowsMultipleSelection: false,
-                asCopy: false
+                neverCopies: true
             ) { result in
                 showExternalFolderPicker = false
                 switch result {
