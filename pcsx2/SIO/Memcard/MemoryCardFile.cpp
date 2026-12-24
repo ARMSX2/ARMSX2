@@ -121,6 +121,48 @@ static FileSystem::ManagedCFilePtr OpenNewCardFile(const char* path)
 	return FileSystem::OpenManagedCFile(path, "wbx");
 }
 
+// How the file of a card holds its pages.
+enum class CardPages
+{
+	WithSpare, // the 512 bytes of data and the 16 spare bytes of each page, as the console reads them
+	DataOnly, // 512 bytes a page
+	Unsure,
+};
+
+// The header of a formatted card counts the clusters, so with the size of the file it tells. It counts fewer when a game
+// formatted the card after its file was taken for the other kind. Then the first page tells, whose spare bytes have the
+// ECC of its data. The ECC flag in the header does not: it is about the card, and is set in files of both kinds.
+// A card that is not formatted looks that way to a game in both cases, so its name decides.
+static CardPages GetCardPages(const std::string& card)
+{
+	const CardPages by_name = (card.ends_with(".bin") || card.ends_with(".mc2")) ? CardPages::DataOnly : CardPages::WithSpare;
+
+	auto fp = FileSystem::OpenManagedSharedCFile(card.c_str(), "rb", FileSystem::FileShareMode::DenyNone);
+	static constexpr char magic[] = "Sony PS2 Memory Card Format";
+	u8 page[528];
+	superblock header;
+	if (!fp || std::fread(page, sizeof(page), 1, fp.get()) != 1 || std::memcmp(page, magic, sizeof(magic) - 1) != 0)
+		return by_name;
+	std::memcpy(&header, page, sizeof(header));
+
+	const s64 size = FileSystem::FSize64(fp.get());
+	const s64 pages = static_cast<s64>(header.clusters_per_card) * header.pages_per_cluster;
+	if (size == pages * 528)
+		return CardPages::WithSpare;
+	if (size == pages * 512)
+		return CardPages::DataOnly;
+
+	// One part that fits is enough, as a card can have damaged bits.
+	for (int i = 0; i < 4; i++)
+	{
+		const u32 ecc = CalculateECC(&page[i * 128]);
+		if (std::memcmp(&page[512 + i * 3], &ecc, 3) == 0)
+			return CardPages::WithSpare;
+	}
+	// Without ECC the name is right if it says so. If it says spare bytes, the size has to fit pages that have them.
+	return (by_name == CardPages::DataOnly || size % 528 == 0) ? by_name : CardPages::Unsure;
+}
+
 static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
 {
 	auto fin = FileSystem::OpenManagedCFile(file_in, "rb");
@@ -324,6 +366,9 @@ protected:
 	// Calibur II's arcade Conquest card (IsConquestCard), whose pages the game writes over unerased.
 	// At m_chkaddr our checksum would land in that card's own pages.
 	bool m_overwrite[8] = {};
+	// The card's file has no spare bytes. m_file is the raw card that is played from in its place, and
+	// Close() writes that back.
+	bool m_data_only[8] = {};
 	// The mounted raw card is from an earlier session and could not be written back into its card when
 	// it was opened. Close() backs that card up before it tries again.
 	bool m_back_up_first[8] = {};
@@ -459,7 +504,21 @@ void FileMemoryCard::Open()
 			}
 		}
 
-		if (fname.ends_with(".bin") || fname.ends_with(".mc2"))
+		const CardPages pages = GetCardPages(fname);
+		if (pages == CardPages::Unsure)
+		{
+			// Read the wrong way, the card would look damaged to the game, which then offers to format it.
+			Console.ErrorFmt("McdSlot {} [File]: {} is left out. Its size fits neither its header nor pages with spare bytes, and it has no ECC", slot, fname);
+			Host::AddIconOSDMessage(fmt::format("MemoryCardUnsure{}", slot), ICON_PF_MEMORY_CARD,
+				fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card '{}' is not in use, so that nothing is written to it. "
+													   "Its file is damaged, or of a format that is not known."),
+					Path::GetFileName(fname)),
+				Host::OSD_CRITICAL_ERROR_DURATION);
+			continue;
+		}
+
+		m_data_only[slot] = pages == CardPages::DataOnly;
+		if (m_data_only[slot] || FileSystem::FileExists((fname + 'x').c_str()))
 		{
 			m_file[slot] = OpenRawCard(slot, fname);
 		}
@@ -500,9 +559,11 @@ void FileMemoryCard::Open()
 	}
 }
 
-// Opens the raw card that is played from in place of a .bin or .mc2 card. It is made from the card,
-// except when the last session was killed before Close(): then its raw card is still there, and may be
-// the only place that session's saves are.
+// Opens the raw card that is played from in place of a card without spare bytes. It is made from the
+// card, except when the last session was killed before Close(): then its raw card is still there, and may
+// be the only place that session's saves are.
+// A card with spare bytes is opened itself. A raw card beside it was made while the file was taken for one without them, or
+// from another card of its name, and may have saves too.
 std::FILE* FileMemoryCard::OpenRawCard(int slot, const std::string& card)
 {
 	m_back_up_first[slot] = false;
@@ -510,7 +571,7 @@ std::FILE* FileMemoryCard::OpenRawCard(int slot, const std::string& card)
 	const std::string raw(card + 'x');
 	const std::string name(Path::GetFileName(card));
 	const s64 card_size = FileSystem::GetPathFileSize(card.c_str());
-	if (card_size <= 0 || card_size % 512 != 0)
+	if (m_data_only[slot] && (card_size <= 0 || card_size % 512 != 0))
 	{
 		Console.Error("Could not convert memory card %s: it is %lld bytes long", card.c_str(), static_cast<long long>(card_size));
 		return nullptr;
@@ -523,7 +584,7 @@ std::FILE* FileMemoryCard::OpenRawCard(int slot, const std::string& card)
 			return nullptr;
 
 		const s64 raw_size = FileSystem::FSize64(file.get());
-		const bool whole = raw_size == card_size / 512 * 528;
+		const bool whole = m_data_only[slot] && raw_size == card_size / 512 * 528;
 		const bool matches = RawCardMatches(file.get(), card);
 		if (whole && matches)
 			return file.release();
@@ -579,6 +640,9 @@ std::FILE* FileMemoryCard::OpenRawCard(int slot, const std::string& card)
 		}
 	}
 
+	if (!m_data_only[slot])
+		return FileSystem::OpenSharedCFile(card.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite);
+
 	if (!ConvertNoECCtoRAW(card.c_str(), raw.c_str()))
 	{
 		Console.Error("Could not convert memory card %s to %s", card.c_str(), raw.c_str());
@@ -623,7 +687,7 @@ void FileMemoryCard::Close()
 		const bool write_ok = checksum_ok && !std::ferror(m_file[slot]);
 		FileSystem::ManagedCFilePtr file(std::exchange(m_file[slot], nullptr));
 
-		if (m_filenames[slot].ends_with(".bin") || m_filenames[slot].ends_with(".mc2"))
+		if (m_data_only[slot])
 		{
 			const std::string name_in(m_filenames[slot] + 'x');
 			if (write_ok && FlushRawCard(file.get()) && (!m_back_up_first[slot] || BackUpCard(m_filenames[slot])) &&

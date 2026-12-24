@@ -14,6 +14,8 @@
 #include "common/FileSystem.h"
 #include "common/HostVFS.h"
 
+#include "fmt/format.h"
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -1146,6 +1148,178 @@ TEST_F(FileCardConversion, RejectsPartialRawPageWithoutReplacingSource)
 	FileMcd_EmuClose();
 	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin").size(), data.size());
 	EXPECT_TRUE(fs::exists(dir.Path() / "card.binx"));
+}
+
+// A card's file holds each page either with its 16 spare bytes or without them. Its name does not tell which.
+class FileCardKind : public FileCardConversion
+{
+protected:
+	static constexpr u32 PAGES = 16384; // of an 8 MB card
+
+	// A card of `pages` pages whose header counts `clusters` clusters. Page n is full of the letter LetterOf(n).
+	static std::string Card(bool spare, u32 pages, u32 clusters)
+	{
+		std::string image;
+		image.reserve(pages * 528ull);
+		for (u32 n = 0; n < pages; n++)
+		{
+			std::string page(512, LetterOf(n));
+			if (n == 0)
+			{
+				page = FormattedSuperblock().substr(0, 512);
+				std::memcpy(page.data() + offsetof(superblock, clusters_per_card), &clusters, sizeof(clusters));
+			}
+			if (spare)
+			{
+				page.resize(528, '\0');
+				for (int part = 0; part < 4; part++)
+				{
+					FolderMemoryCard::CalculateECC(reinterpret_cast<u8*>(&page[512 + part * 3]),
+						reinterpret_cast<const u8*>(&page[part * 128]));
+				}
+			}
+			image += page;
+		}
+		return image;
+	}
+
+	static char LetterOf(u32 page) { return static_cast<char>('a' + page % 23); }
+
+	void Insert(const std::string& name, const std::string& contents)
+	{
+		FileMcd_EmuClose();
+		EmuConfig.Mcd[0] = {name, true, MemoryCardType::File};
+		WriteHostFile(dir.Path() / name, contents);
+		FileMcd_EmuOpen();
+	}
+
+	static u32 PagesOfTheMountedCard()
+	{
+		McdSizeInfo info = {};
+		FileMcd_GetSizeInfo(0, 0, &info);
+		return info.McdSizeInSectors;
+	}
+
+	static std::string DataOfPage(u32 n)
+	{
+		u8 page[512] = {};
+		EXPECT_TRUE(FileMcd_Read(0, 0, page, n * 528, sizeof(page)));
+		return PageString(page);
+	}
+};
+
+TEST_F(FileCardKind, IsToldByTheHeaderAndNotByTheName)
+{
+	for (const bool spare : {true, false})
+	{
+		const std::string contents = Card(spare, PAGES, PAGES / 2);
+		for (const char* const name : {"card.ps2", "card.mcd", "card.bin", "card.mc2"})
+		{
+			SCOPED_TRACE(fmt::format("{} {} spare bytes", name, spare ? "with" : "without"));
+			Insert(name, contents);
+			ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+			EXPECT_EQ(PagesOfTheMountedCard(), PAGES);
+			for (const u32 page : {2u, 3u, PAGES - 1})
+				EXPECT_EQ(DataOfPage(page), std::string(512, LetterOf(page))) << page;
+
+			// What the game writes goes into the same page of the file, and the rest of the file stays.
+			const std::string zeros(512, '\0');
+			ASSERT_TRUE(FileMcd_Save(0, 0, reinterpret_cast<const u8*>(zeros.data()), 5 * 528, 512));
+			FileMcd_EmuClose();
+			std::string expected = contents;
+			const size_t stride = spare ? 528 : 512;
+			expected.replace(5 * stride, 512, zeros);
+			std::string after = ReadHostFile(dir.Path() / name);
+			ASSERT_EQ(after.size(), expected.size());
+			// The card keeps a checksum of what was written at the start of its second page.
+			after.replace(stride, 8, 8, '\0');
+			expected.replace(stride, 8, 8, '\0');
+			EXPECT_TRUE(after == expected);
+			EXPECT_FALSE(fs::exists(dir.Path() / (std::string(name) + "x")));
+		}
+	}
+}
+
+// Such cards exist: a game formatted them for the number of pages that the name made of the file's size.
+TEST_F(FileCardKind, ACardFormattedForAnotherSizeStaysAsItIs)
+{
+	std::string contents = Card(true, PAGES, 7936).substr(0, 8 * 1024 * 1024);
+	for (const bool damaged : {false, true})
+	{
+		if (damaged)
+			contents[300] ^= 1;
+		Insert("card.ps2", contents);
+		ASSERT_TRUE(FileMcd_IsPresent(0, 0)) << damaged;
+		EXPECT_EQ(PagesOfTheMountedCard(), 15887u);
+		EXPECT_EQ(DataOfPage(3), std::string(512, LetterOf(3)));
+	}
+
+	for (const u32 clusters : {8448u, 8192u + 1})
+	{
+		Insert("card.bin", Card(false, 16896, clusters));
+		ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+		EXPECT_EQ(PagesOfTheMountedCard(), 16896u);
+		EXPECT_EQ(DataOfPage(3), std::string(512, LetterOf(3)));
+	}
+
+	// Of the header only the name of the format is left, and the size says the same as the name of the file.
+	contents = Card(true, PAGES, ~0u);
+	contents.replace(512, 16, 16, '\0');
+	Insert("card.ps2", contents);
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_EQ(PagesOfTheMountedCard(), PAGES);
+	EXPECT_EQ(DataOfPage(3), std::string(512, LetterOf(3)));
+}
+
+TEST_F(FileCardKind, ACardThatIsNotFormattedGoesByItsName)
+{
+	constexpr size_t MB = 1024 * 1024;
+	const std::pair<const char*, std::pair<size_t, u32>> cards[] = {
+		{"card.ps2", {8 * MB, 15887}},
+		{"card.ps2", {PAGES * 528, PAGES}},
+		{"card.bin", {8 * MB, PAGES}},
+		{"card.bin", {PAGES * 528, 16896}},
+	};
+	for (const auto& [name, card] : cards)
+	{
+		SCOPED_TRACE(fmt::format("{} {}", name, card.first));
+		Insert(name, std::string(card.first, '\xff'));
+		ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+		EXPECT_EQ(PagesOfTheMountedCard(), card.second);
+	}
+	Insert("card.mcr", std::string(128 * 1024, '\xff'));
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_TRUE(FileMcd_IsPSX(0, 0));
+}
+
+// The name says spare bytes. The size fits no number of pages with them, and there is no ECC.
+TEST_F(FileCardKind, ACardOfNoKnownKindIsNotUsed)
+{
+	const std::string contents = Card(false, PAGES + 1, PAGES / 2);
+	Insert("card.ps2", contents);
+	EXPECT_FALSE(FileMcd_IsPresent(0, 0));
+	const std::string page(512, '\0');
+	FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 5 * 528, 512);
+	FileMcd_EraseBlock(0, 0, 0);
+	FileMcd_EmuClose();
+	EXPECT_TRUE(ReadHostFile(dir.Path() / "card.ps2") == contents);
+	EXPECT_FALSE(fs::exists(dir.Path() / "card.ps2x"));
+}
+
+// A raw card beside a card that needs none has saves of a session that was cut short, unless it is a plain copy.
+TEST_F(FileCardKind, RawCardOfACardWithSpareBytesIsKeptAside)
+{
+	const std::string contents = Card(true, PAGES, PAGES / 2);
+	const std::string saved = Card(true, 16896, 8448);
+	WriteHostFile(raw, saved);
+	Insert("card.bin", contents);
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+	EXPECT_EQ(PagesOfTheMountedCard(), PAGES);
+	FileMcd_EmuClose();
+	EXPECT_FALSE(fs::exists(raw));
+	ASSERT_EQ(KeptAside().size(), 1u);
+	EXPECT_TRUE(KeptAside()[0] == saved);
+	EXPECT_EQ(ReadHostFile(card).size(), contents.size());
 }
 
 // The card on the file system of the host application, as in RetroArch: its files are streams with no descriptor.

@@ -40,7 +40,7 @@ namespace
 {
 	namespace fs = std::filesystem;
 
-	constexpr size_t CARD_SIZE = 256 * 1024; // above the 128 KiB floor, small enough to be quick
+	constexpr size_t CARD_SIZE = 512 * 528; // 512 pages with their spare bytes: above the 128 KiB floor, small enough to be quick
 
 	void WriteFile(const fs::path& path, const std::string& content)
 	{
