@@ -248,6 +248,23 @@ namespace GamePanels
 			}
 		}
 
+		/// The score as the game shows it: without the bonuses that it still shows on their way there, and with a last digit that
+		/// counts on while he drives on the road.
+		s32 ShownScore(const Memory& m)
+		{
+			constexpr u32 driven = 0x5a3d24, bonuses = 0x5a3d40, bonus_size = 0x24, bonus_time = 4;
+			constexpr s32 most = 99999999;
+			const float digits = m.Read<float>(driven);
+			s32 score = std::clamp(m.Read<s32>(SCORE), 0, most) + (digits >= 0 && digits < 1000000 ? static_cast<s32>(digits) % 10 : 0);
+			for (u32 at = bonuses; at < bonuses + 10 * bonus_size; at += bonus_size)
+			{
+				if (m.Read<s32>(at + bonus_time) > 0)
+					score -= std::clamp(m.Read<s32>(at), 0, most);
+				score = std::max(score, 0);
+			}
+			return score;
+		}
+
 		bool Read(const Memory& m, Frame& f)
 		{
 			// The others are races between consoles, and kinds that nobody has seen here.
@@ -282,7 +299,7 @@ namespace GamePanels
 				const s32 points = std::clamp(m.Read<s32>(at), 0, 99999999);
 				return f[Aim] == OUTRUN_FOR_HEARTS ? (points + 5) / 6 : points;
 			};
-			f[Score] = mode == OUTRUN_SCORE ? m.Read<s32>(SCORE) : counts ? count(RACE_SCORE) : -1;
+			f[Score] = mode == OUTRUN_SCORE ? ShownScore(m) : counts ? count(RACE_SCORE) : -1;
 			f[AimCount] = rival && counts ? count(rival + RIVAL_SCORE) : -1;
 			ReadResults(m, mode, f);
 			// How far he and the one to beat are on the whole way, which the game shows in a race.

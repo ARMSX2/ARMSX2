@@ -330,6 +330,42 @@ TEST(GamePanels, OutRun2006ReadsTheDrive)
 	EXPECT_EQ(mem.Read(GAME)[LapTime], 304567);
 }
 
+TEST(OutRun2006, TheScoreIsTheOneThatTheGameShows)
+{
+	constexpr u32 DRIVEN = 0x5a3d24, BONUSES = 0x5a3d40, BONUS_SIZE = 0x24;
+	GuestMemory mem = Driving();
+	mem.Put(DRIVEN, 5.9f);
+	EXPECT_EQ(mem.Read(GAME)[Score], 23025);
+	mem.Put(DRIVEN, 38.2f);
+	EXPECT_EQ(mem.Read(GAME)[Score], 23028) << "only the last digit";
+	mem.Put<s32>(BONUSES, 1500);
+	EXPECT_EQ(mem.Read(GAME)[Score], 23028) << "one that has arrived";
+	mem.Put<s32>(BONUSES + 4, 1);
+	EXPECT_EQ(mem.Read(GAME)[Score], 21528) << "one that is on its way";
+	mem.Put<s32>(BONUSES + 9 * BONUS_SIZE, 7500);
+	mem.Put<s32>(BONUSES + 9 * BONUS_SIZE + 4, 30);
+	mem.Put<s32>(BONUSES + 10 * BONUS_SIZE, 100);
+	mem.Put<s32>(BONUSES + 10 * BONUS_SIZE + 4, 30);
+	EXPECT_EQ(mem.Read(GAME)[Score], 14028) << "there are ten of them";
+	for (u32 i = 0; i < 10; i++)
+	{
+		mem.Put<s32>(BONUSES + i * BONUS_SIZE, 0x7fffffff);
+		mem.Put<s32>(BONUSES + i * BONUS_SIZE + 4, 1);
+	}
+	EXPECT_EQ(mem.Read(GAME)[Score], 0);
+	mem = Driving();
+	for (const u32 wild : {0x7fc00000u, 0x7f800000u, 0xc0f00000u, 0x7fffffffu})
+	{
+		mem.Put(DRIVEN, wild);
+		EXPECT_EQ(mem.Read(GAME)[Score], 23020) << std::hex << wild;
+	}
+	mem.Put<s32>(0x5a3a18, -5);
+	EXPECT_EQ(mem.Read(GAME)[Score], 0) << "-1 would say that there is none";
+	mem.Put<s32>(0x5a3a18, 0x7fffffff);
+	mem.Put(DRIVEN, 5.9f);
+	EXPECT_EQ(mem.Read(GAME)[Score], 100000004);
+}
+
 TEST(GamePanels, OutRun2006ReadsTheTimesOfATrial)
 {
 	GuestMemory mem = Driving(OUTRUN_TRIAL);
