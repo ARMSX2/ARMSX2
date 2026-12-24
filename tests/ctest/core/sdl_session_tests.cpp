@@ -518,6 +518,34 @@ TEST(SDLSession, WithoutAKnownControllerAResetKeepsTheButtons)
 	EXPECT_NE(si.GetFloatValue("Pad1", "Deadzone", 0.5f), 0.5f);
 }
 
+// Two sticks that SDL does not know. The buttons of a port belong to its type, and by default only the first port has one.
+TEST(SDLSession, WithoutAKnownControllerAResetKeepsTheButtonsOfEveryPort)
+{
+	MemorySettingsInterface si;
+	SetUpHandheld(si);
+	si.SetStringValue("Pad1", "Type", "Guitar");
+	si.SetStringValue("Pad1", "Green", "SDL-0/JoyButton2");
+	si.SetStringValue("Pad2", "Type", "DualShock2");
+	si.SetStringValue("Pad2", "Cross", "SDL-1/JoyButton1");
+	si.SetStringValue("Pad2", "Macro1", "SDL-1/JoyButton5");
+	si.SetFloatValue("Pad2", "Deadzone", 0.5f);
+
+	SDLFrontend::ResetSettings(si, false, false, true, true, false);
+	EXPECT_EQ(si.GetStringValue("Pad1", "Type", ""), "Guitar");
+	EXPECT_EQ(si.GetStringValue("Pad1", "Green", ""), "SDL-0/JoyButton2");
+	EXPECT_EQ(si.GetStringValue("Pad2", "Type", ""), "DualShock2");
+	EXPECT_EQ(si.GetStringValue("Pad2", "Cross", ""), "SDL-1/JoyButton1");
+	EXPECT_EQ(si.GetStringValue("Pad2", "Macro1", ""), "SDL-1/JoyButton5");
+	EXPECT_NE(si.GetFloatValue("Pad2", "Deadzone", 0.0f), 0.5f);
+
+	// A known one plays on the first port, and the others are empty.
+	SDLFrontend::ResetSettings(si, false, false, true, true, false, kPad);
+	EXPECT_EQ(si.GetStringValue("Pad1", "Type", ""), "DualShock2");
+	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
+	EXPECT_EQ(si.GetStringValue("Pad2", "Type", ""), "None");
+	EXPECT_FALSE(si.ContainsValue("Pad2", "Cross"));
+}
+
 // Without its button nothing opens the pause menu, where a game is left.
 TEST(SDLSession, AResetOfTheControllersKeepsTheHotkeys)
 {

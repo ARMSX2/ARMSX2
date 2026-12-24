@@ -30,13 +30,18 @@ void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, 
 	const InputManager::GenericInputBindingMapping& controller)
 {
 	MemorySettingsInterface old;
-	Pad::CopyConfiguration(&old, si, false, true, true);
+	Pad::CopyConfiguration(&old, si, true, true, true);
 
 	VMManager::SetDefaultSettings(si, folders, core, controllers, hotkeys, ui);
 
 	Pad::CopyConfiguration(&si, old, false, false, true);
 	if (controllers && !Pad::MapControllerWithPauseMenu(si, 0, controller))
+	{
+		// The type of a port says which buttons it has. By default only the first port has any.
+		for (u32 port = 0; port < Pad::NUM_CONTROLLER_PORTS; port++)
+			si.CopyStringValue(old, Pad::GetConfigSection(port).c_str(), "Type");
 		Pad::CopyConfiguration(&si, old, false, true, false);
+	}
 }
 
 // In [UI]. A reset of the controllers clears the sections of the pads.

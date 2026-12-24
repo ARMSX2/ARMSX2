@@ -21,9 +21,9 @@ namespace SDLFrontend
 	void ApplyFrontendSettings(SettingsInterface& si);
 
 	/// Puts the chosen groups of settings back to this frontend's defaults. The defaults of the controllers and hotkeys are
-	/// keys of a keyboard, which nothing here reads. So the first pad gets the buttons of `controller` (GetGenericBindingMapping)
-	/// or keeps the ones it has when that is empty, and the hotkeys stay. The controller opens the pause menu then
-	/// (Pad::MapControllerWithPauseMenu).
+	/// keys of a keyboard, which nothing here reads. So the hotkeys stay, and the first pad gets the buttons of `controller`
+	/// (GetGenericBindingMapping), which opens the pause menu then (Pad::MapControllerWithPauseMenu). When `controller` is
+	/// empty, every pad keeps its type and buttons.
 	void ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui,
 		const InputManager::GenericInputBindingMapping& controller = {});
 
