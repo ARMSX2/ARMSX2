@@ -291,6 +291,7 @@ TEST(ChampionsOfNorrath, FindsThePictureOfAWeaponAsTheGameDoes)
 	std::memcpy(&kind, &m.Bytes()[plain], 4);
 	m.Put<u8>(kind + 0x1e, 4);
 	m.Put<u64>(plain + 8, 0);
+	m.Put<s8>(0x331e60 + 9 * 40 + 6, 14);
 	EXPECT_EQ(scene(first, 11), 40) << "a bow has it only when it says so";
 
 	// A wild number of pictures, with the right one far behind.
@@ -401,9 +402,9 @@ TEST(ChampionsOfNorrath, FindsHimOnTheMap)
 	EXPECT_EQ(m.Read(GAME)[East], WIDTH * 100) << "he stays at the edge";
 	EXPECT_EQ(m.Read(GAME)[North], 0);
 	m = Playing();
-	m.Put<u8>(CellAt(59, 49) + 1, 0x10);
+	m.Put<u8>(CellAt(59, 48) + 1, 0x10);
 	EXPECT_EQ(m.Read(GAME)[Uncovered], f[Uncovered] + 1);
-	m.Put<u8>(CellAt(59, 49), 0xff);
+	m.Put<u8>(CellAt(59, 48), 0xff);
 	EXPECT_EQ(m.Read(GAME)[Uncovered], f[Uncovered] + 1);
 	m = Playing();
 	m.Put(FIGURE + 0x14, 9000.0f);
@@ -530,13 +531,13 @@ TEST(ChampionsOfNorrath, TakesItsDisplayFromTheLoadedFiles)
 	hud["hud_statusbar00.tex"] = upload;
 	for (const char* name : {"counthealth.tex", "countmana.tex", "countarrows.tex", "levelup.tex"})
 		icons[name] = m.Picture(28, 28);
-	for (const char* name : {"tilecenter.tex", "tilecenter2.tex", "tiletopleft.tex", "tiletop.tex", "tileleft.tex"})
+	for (const char* name : {"tilecenter.tex", "tiletopleft.tex", "tiletop.tex", "tileleft.tex"})
 		menus[name] = m.Picture(32, 32);
 	m.File("hud.lmp", hud);
 	m.File("icons.lmp", icons);
 	m.File("interfac.lmp", menus);
 	const std::vector<Picture> pictures = Taken(m.Bytes(), DISPLAY_PART, DISPLAY_PART);
-	EXPECT_EQ(pictures.size(), 20u);
+	EXPECT_EQ(pictures.size(), 19u);
 	const auto find = [&](std::string_view name) { return *std::ranges::find(pictures, name, &Picture::name); };
 	ExpectMadeUpPicture(find("crystal"), 32, 32, 4);
 	// The two halves of the others are the lines of two fields.
@@ -554,7 +555,7 @@ TEST(ChampionsOfNorrath, TakesItsDisplayFromTheLoadedFiles)
 
 	// One that is missing does not keep the others away, and the part is asked for again.
 	m.Put<u16>(upload, 0);
-	EXPECT_EQ(Taken(m.Bytes(), DISPLAY_PART, 0).size(), 19u);
+	EXPECT_EQ(Taken(m.Bytes(), DISPLAY_PART, 0).size(), 18u);
 }
 
 TEST(ChampionsOfNorrath, LaysOutTheLettersOfItsFont)

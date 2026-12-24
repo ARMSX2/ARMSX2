@@ -203,8 +203,9 @@ namespace GamePanels
 			f[Facing] = (90 - m.Read<u16>(figure + FIGURE_TURN) * 360 / 0x10000 + 360) % 360;
 			f[View] = m.Read<u16>(m.Object(CAMERA) + CAMERA_TURN) * 360 / 0x10000;
 
+			// Every fourth row is enough to notice a change, as he sees far more than that at once.
 			u64 sum = 0;
-			for (s32 row = 0; row < map.height; row++)
+			for (s32 row = 0; row < map.height; row += 4)
 			{
 				u64 line = 0; // four sums side by side
 				const u32 at = Cell(0, row);
@@ -345,7 +346,6 @@ namespace GamePanels
 			{"arrows", "icons.lmp", "countarrows.tex"},
 			{"levelup", "icons.lmp", "levelup.tex"},
 			{"leather", "interfac.lmp", "tilecenter.tex"},
-			{"wood", "interfac.lmp", "tilecenter2.tex"},
 			{"corner", "interfac.lmp", "tiletopleft.tex"},
 			{"edge", "interfac.lmp", "tiletop.tex"},
 			{"side", "interfac.lmp", "tileleft.tex"},

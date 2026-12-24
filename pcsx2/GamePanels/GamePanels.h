@@ -316,7 +316,7 @@ namespace GamePanels
 		BurdenCap,
 		Learning, // whether he has reached a new level and not yet chosen what to learn
 		View, // where the camera looks, like Facing
-		Uncovered, // how much of the map, in the game's own steps, or 0 without a map
+		Uncovered, // goes up with what is uncovered of the map, and is 0 without a map
 		Area, // stands for the area he is in
 		Quests,
 		Words, // stands for everything in the picture "words"
