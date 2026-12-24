@@ -273,8 +273,7 @@ struct CheatsPatchesManagerView: View {
     }
 
     private var displayGameTitle: String {
-        let source = gameTitle.isEmpty ? (isoName as NSString).lastPathComponent : gameTitle
-        return (source as NSString).deletingPathExtension
+        gameTitle.isEmpty ? GameDisplayNameStore.shared.displayName(for: isoName) : gameTitle
     }
 
     private var capabilityMessage: String? {

@@ -154,7 +154,7 @@ enum ARMSX2DeepLinkHandler {
         ]
     }
 
-    private nonisolated static func listedGames() -> [(name: String, bootName: String, path: String)] {
+    private nonisolated static func listedGames() -> [(name: String, bootName: String, path: String, discs: [String])] {
         var seen = Set<String>()
         return ARMSX2Bridge.availableISOEntries().compactMap { entry in
             // First entry per name wins: the iso folder, then Documents, then external folders.
@@ -163,7 +163,7 @@ enum ARMSX2DeepLinkHandler {
                 return nil
             }
             let external = (entry[.external] as? NSNumber)?.boolValue == true
-            return (name: name, bootName: external ? path : name, path: path)
+            return (name: name, bootName: external ? path : name, path: path, discs: entry[.discs] as? [String] ?? [])
         }
     }
 
@@ -195,7 +195,9 @@ enum ARMSX2DeepLinkHandler {
     }
 
     private nonisolated static func bootName(forListedName name: String) -> String? {
-        listedGames().first { $0.name == name }?.bootName
+        let games = listedGames()
+        // The link can be older than the playlist that lists its disc.
+        return (games.first { $0.name == name } ?? games.first { $0.discs.contains { $0.hasSuffix("/" + name) } })?.bootName
     }
 
     private static func callbackURL(base: String, payload: String) -> URL? {
@@ -242,6 +244,30 @@ enum ARMSX2DeepLinkHandler {
         Task { @MainActor in
             let files = urls.filter { !DiscordPresence.shared.handles($0) && !ARMSX2DeepLinkHandler.handle($0) }
             if !files.isEmpty { FileImportHandler.shared.openFiles(files) }
+        }
+    }
+
+    /// Holding the app icon offers the game played last, as long as it is there.
+    @MainActor @objc static func updateLastGameShortcut() {
+        let game = SettingsStore._lastGameConfig.load()
+        UIApplication.shared.shortcutItems = game.isEmpty || !ARMSX2Bridge.canResolveISO(game) ? [] : [
+            UIApplicationShortcutItem(
+                type: "last-game",
+                localizedTitle: SettingsStore.shared.localized("Continue"),
+                localizedSubtitle: GameDisplayNameStore.shared.displayName(for: game),
+                icon: UIApplicationShortcutIcon(type: .play),
+                userInfo: ["game": game as NSString]
+            )
+        ]
+    }
+
+    @MainActor @objc static func open(_ shortcut: UIApplicationShortcutItem) {
+        guard let game = shortcut.userInfo?["game"] as? String else { return }
+        let session = GameSession.shared
+        if session.runningGameName != game {
+            session.bootGame(isoName: game, continuesAtOnce: true)
+        } else if AppState.shared.currentScreen == .menu {
+            session.returnToGame()
         }
     }
 }

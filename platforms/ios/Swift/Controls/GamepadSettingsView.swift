@@ -19,6 +19,8 @@ private let ps2Buttons: [PS2Button] = [
     PS2Button(id: 7,  name: "Triangle"),
     PS2Button(id: 8,  name: "L1"),
     PS2Button(id: 9,  name: "R1"),
+    PS2Button(id: 10, name: "L2"),
+    PS2Button(id: 11, name: "R2"),
     PS2Button(id: 12, name: "Start"),
     PS2Button(id: 13, name: "Select"),
     PS2Button(id: 14, name: "L3"),
@@ -26,7 +28,23 @@ private let ps2Buttons: [PS2Button] = [
     PS2Button(id: 16, name: "Pressure Modifier"),
 ]
 
-private let multitapModes: [(id: Int, title: String)] = [
+// s_keyboardMap in ARMSX2Bridge+Input.mm
+private let keyboardKeys: [(keys: String, name: String)] = [
+    ("↑ ↓ ← →", "D-Pad"),
+    ("W A S D", "Left Stick"),
+    ("T F G H", "Right Stick"),
+    ("I", "Triangle"),
+    ("J", "Square"),
+    ("K", "Cross"),
+    ("L", "Circle"),
+    ("Q 1 2", "L1 L2 L3"),
+    ("E 3 4", "R1 R2 R3"),
+    ("↩", "Start"),
+    ("⌫", "Select"),
+    ("Esc", "Pause Menu"),
+]
+
+let multitapModes: [(id: Int, title: String)] = [
     (0, "Auto (3+ Controllers)"),
     (1, "Disabled"),
     (2, "Port 1 Multitap"),
@@ -38,8 +56,8 @@ private func multitapModeTitle(_ id: Int) -> String {
     multitapModes.first(where: { $0.id == id })?.title ?? "Auto"
 }
 
-// SDL_GamepadButton → display name (matches SDL3 enum order)
-private func sdlButtonName(_ idx: Int) -> String {
+// SDL_GamepadButton → display name (matches SDL3 enum order), then the triggers of GamepadTrigger.h
+func sdlButtonName(_ idx: Int) -> String {
     switch idx {
     case -1: return "None"
     case 0:  return "A / Cross"
@@ -59,6 +77,8 @@ private func sdlButtonName(_ idx: Int) -> String {
     case 14: return "D-Pad Right"
     case 15: return "Misc / Share"
     case 20: return "Touchpad"
+    case 100: return "LT / L2"
+    case 101: return "RT / R2"
     default: return "Button \(idx)"
     }
 }
@@ -145,6 +165,7 @@ struct GamepadSettingsView: View {
                               value: multitapModeTitle(settings.controller.controllerMultitapMode))
             }
 
+            keyboardSection
             mappingSection
         }
         .navigationTitle(settings.localized("Game Controller"))
@@ -226,10 +247,26 @@ struct GamepadSettingsView: View {
         }
     }
 
+    private var keyboardSection: some View {
+        SettingsGroup("Keyboard") {
+            VStack(spacing: 8) {
+                ForEach(keyboardKeys, id: \.keys) { row in
+                    HStack {
+                        Text(row.keys)
+                        Spacer()
+                        Text(settings.localized(row.name))
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
     private var mappingSection: some View {
         SettingsGroup("Button Mapping") {
             SettingsLabel("Tap a row, then press a button.",
-                          info: "Tap a row, then press a button on your controller to assign it. L2/R2 are analog triggers (not remappable).")
+                          info: "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled.")
             ForEach(ps2Buttons) { btn in
                 mappingRow(btn)
             }

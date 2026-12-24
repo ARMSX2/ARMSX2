@@ -50,7 +50,7 @@ struct RuntimeControllerSkinPicker: View {
     var body: some View {
         SkinPickerPanel(
             controllerInput: controllerInput,
-            gameName: gameName.map { ($0 as NSString).deletingPathExtension } ?? settings.localized("Current Game"),
+            gameName: gameName ?? settings.localized("Current Game"),
             proposals: runtimeControllerSkinProposals,
             selection: $runtimeControllerSkinSelectionIndex,
             setsLayout: $runtimeControllerSkinSetsLayout,

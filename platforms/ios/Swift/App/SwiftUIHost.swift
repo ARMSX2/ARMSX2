@@ -156,9 +156,16 @@ final class ControllerEventDeliveryCoordinator {
     private(set) var rightStickScrolling = false
     private var menuActive = false
     private var heldArrows: Set<MenuControllerCommand> = []
-    private var consumedConfirmKeys: Set<UIKeyboardHIDUsage> = []
+    private var consumedKeys: Set<UIKeyboardHIDUsage> = []
 
-    private init() {}
+    private init() {
+        // None of these is sure to send the key-up.
+        for name in [UIApplication.willResignActiveNotification, UIWindow.didResignKeyNotification, .GCKeyboardDidDisconnect] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                ARMSX2Bridge.releaseKeyboardKeys()
+            }
+        }
+    }
 
     var shouldConsumeDirectionalPresses: Bool {
         menuActive
@@ -168,8 +175,8 @@ final class ControllerEventDeliveryCoordinator {
     /// focused NavigationLink takes a duplicate direction as activation on iPad.
     /// Keyboard arrows are bridged here, for Simulator and hardware keyboards.
     func handleMenuPressesEvent(_ presses: Set<UIPress>) -> Bool {
-        let confirmed = handleConfirmPresses(presses)
-        guard menuActive else { return confirmed }
+        let consumed = handleKeyPresses(presses)
+        guard menuActive else { return consumed }
         let keyboardPresses = presses.compactMap { press in
             press.key?.keyCode.menuControllerCommand.map { (press.phase, $0) }
         }
@@ -191,25 +198,47 @@ final class ControllerEventDeliveryCoordinator {
         // moved native focus and selected a SwiftUI NavigationLink while the
         // custom Settings graph was switching tabs. Profile-driven screens own
         // every such keyless controller press, so UIKit must not see the copy.
-        return confirmed || presses.contains(where: { $0.key == nil })
+        return consumed || presses.contains(where: { $0.key == nil })
     }
 
     /// A key-up goes where its key-down went, so UIKit never sees half a press.
-    private func handleConfirmPresses(_ presses: Set<UIPress>) -> Bool {
+    private func handleKeyPresses(_ presses: Set<UIPress>) -> Bool {
         var consumed = false
         for press in presses {
-            guard let key = press.key?.keyCode, key.isConfirmKey else { continue }
+            guard let key = press.key else { continue }
             switch press.phase {
             case .began:
-                guard router?.handleKeyboardActivate() == true else { continue }
-                consumedConfirmKeys.insert(key)
-                consumed = true
+                if menuActive ? menuKey(key) : playKey(key) {
+                    consumedKeys.insert(key.keyCode)
+                    consumed = true
+                } else {
+                    consumedKeys.remove(key.keyCode)
+                }
             case .ended, .cancelled:
-                if consumedConfirmKeys.remove(key) != nil { consumed = true }
+                ARMSX2Bridge.setKeyboardKey(key.keyCode.rawValue, down: false)
+                if consumedKeys.remove(key.keyCode) != nil { consumed = true }
             default: break
             }
         }
         return consumed
+    }
+
+    private func menuKey(_ key: UIKey) -> Bool {
+        // The pause menu closes with the key that opened it, unless an alert is on top.
+        if key.keyCode == .keyboardEscape, router?.frontmostManualNavigationCapture == nil {
+            router?.publishControllerMacro(.quickMenu)
+        }
+        return key.keyCode.isConfirmKey && router?.handleKeyboardActivate() == true
+    }
+
+    private func playKey(_ key: UIKey) -> Bool {
+        guard ARMSX2Bridge.isVMRunning() else { return false }
+        if key.keyCode == .keyboardEscape {
+            router?.publishControllerMacro(.quickMenu)
+            return true
+        }
+        return !key.modifierFlags.contains(.command)
+            && ARMSX2Bridge.setKeyboardKey(key.keyCode.rawValue, down: true)
     }
 
     func install(router: MenuControllerInputRouter) {
@@ -218,7 +247,9 @@ final class ControllerEventDeliveryCoordinator {
 
     func setMenuActive(_ active: Bool) {
         menuActive = active
-        if !active {
+        if active {
+            ARMSX2Bridge.releaseKeyboardKeys()
+        } else {
             rightStickScrolling = false
             heldArrows.removeAll()
         }

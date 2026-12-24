@@ -106,6 +106,7 @@ struct RootLifecycleModifier: ViewModifier {
             )
         ) { _ in
             MenuAudioPackManager.shared.setApplicationActive(true)
+            if menuScreenActive { SaveStateAutoSave.shared.appReturns() }
             menuControllerInput.applicationDidBecomeActive()
             settings.appearance.restoreDefaultAppearanceAfterAutomaticNoJITIfNeeded(
                 jitAvailable: ARMSX2Bridge.isJITAvailable()
@@ -134,6 +135,8 @@ struct RootLifecycleModifier: ViewModifier {
             )
         ) { _ in
             MenuAudioPackManager.shared.setApplicationActive(false)
+            // The game screen does this itself, but it is gone while a game waits behind the library.
+            if menuScreenActive, session.runningGameName != nil { SaveStateAutoSave.shared.appLeaves {} }
         }
         .onReceive(
             NotificationCenter.default.publisher(

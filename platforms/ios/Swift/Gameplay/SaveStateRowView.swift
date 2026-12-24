@@ -196,7 +196,7 @@ struct SaveStateRowView: View {
                 format: settings.localized(settings.autoSaveOnLeave ? "Every %d min and when you exit" : "Every %d min"),
                 settings.autoSaveIntervalMinutes
             )
-        case .quick, .manual, .older: nil
+        case .olderAuto, .quick, .manual, .older: nil
         }
     }
 

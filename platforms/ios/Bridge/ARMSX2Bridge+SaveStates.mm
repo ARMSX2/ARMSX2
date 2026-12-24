@@ -27,6 +27,16 @@ static NSString* const kMemoryCardBusy = @"The game is still using the memory ca
 static NSString* const kNoFreeSpace = @"Check that the device has free space, then try again.";
 static NSString* const kUnusableState = @"This saved state is damaged or from another version of ARMSX2.";
 
+// The Auto-save before the newest: the core keeps it as that one's .backup.
+static constexpr s32 kOlderAutoSaveSlot = VMManager::SAVESTATE_SLOT_AUTOSAVE - 1;
+
+static std::string ARMSX2SaveStatePath(const std::string& serial, u32 crc, s32 slot)
+{
+    if (slot == kOlderAutoSaveSlot)
+        return VMManager::GetSaveStateFileName(serial.c_str(), crc, VMManager::SAVESTATE_SLOT_AUTOSAVE) + ".backup";
+    return VMManager::GetSaveStateFileName(serial.c_str(), crc, slot);
+}
+
 // A queued task can outlive the game that asked for it and must not touch another game's slots.
 static bool ARMSX2SaveStateIdentityMatches(const std::string& serial, u32 crc)
 {
@@ -346,15 +356,15 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
     if (!ARMSX2GetCurrentSaveStateIdentity(&serial, &crc))
         return @[];
 
-    NSMutableArray<ARMSX2SaveStateSlotInfo *> *slots = [NSMutableArray arrayWithCapacity:VMManager::NUM_SAVE_STATE_SLOTS + 2];
+    NSMutableArray<ARMSX2SaveStateSlotInfo *> *slots = [NSMutableArray arrayWithCapacity:VMManager::NUM_SAVE_STATE_SLOTS + 3];
     NSFileManager *fm = [NSFileManager defaultManager];
 
     // -2 is the core's Auto-save file and 0 is Quick Save. Neither was ever a numbered slot on
     // iOS, so neither can hold an older manual save that an automatic write would replace.
-    for (s32 slot = VMManager::SAVESTATE_SLOT_AUTOSAVE; slot <= VMManager::NUM_SAVE_STATE_SLOTS; slot++) {
+    for (s32 slot = kOlderAutoSaveSlot; slot <= VMManager::NUM_SAVE_STATE_SLOTS; slot++) {
         if (slot == -1)
             continue;
-        const std::string path = VMManager::GetSaveStateFileName(serial.c_str(), crc, slot);
+        const std::string path = ARMSX2SaveStatePath(serial, crc, slot);
         const BOOL occupied = !path.empty() && FileSystem::FileExists(path.c_str());
         NSString *nsPath = ARMSX2NSStringFromStdString(path);
 
@@ -532,7 +542,7 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
     void (^callback)(BOOL, NSString*, NSString*) = [completion copy];
     std::string serial;
     u32 crc = 0;
-    if (nativeSlot < VMManager::SAVESTATE_SLOT_AUTOSAVE || nativeSlot == -1 ||
+    if (nativeSlot < kOlderAutoSaveSlot || nativeSlot == -1 ||
         nativeSlot > VMManager::NUM_SAVE_STATE_SLOTS || !ARMSX2GetCurrentSaveStateIdentity(&serial, &crc)) {
         NSLog(@"[ARMSX2 iOS SaveState] load rejected slot=%d validGame=0", nativeSlot);
         if (callback)
@@ -540,7 +550,7 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
         return;
     }
 
-    const std::string targetPath = VMManager::GetSaveStateFileName(serial.c_str(), crc, nativeSlot);
+    const std::string targetPath = ARMSX2SaveStatePath(serial, crc, nativeSlot);
     NSString* undoPath = keepingUndo ? ARMSX2TemporaryStatePath() : nil;
 
     dispatch_async(ARMSX2SaveStateQueue(), ^{
@@ -586,7 +596,7 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
 
         bool result = false;
         NSString* problem = nil;
-        Host::RunOnCPUThread([nativeSlot, serial, crc, flushResult, undoPath, &result, &problem]() {
+        Host::RunOnCPUThread([nativeSlot, serial, crc, flushResult, undoPath, &targetPath, &result, &problem]() {
             if (!flushResult || !ARMSX2SaveStateIdentityMatches(serial, crc) || MemcardBusy::IsBusy()) {
                 problem = MemcardBusy::IsBusy() ? kMemoryCardBusy : nil;
                 NSLog(@"[ARMSX2 iOS SaveState] CPU load rejected slot=%d", nativeSlot);
@@ -599,7 +609,8 @@ static bool ARMSX2SaveTemporaryState(NSString* path)
                 return;
             }
             Error error;
-            result = VMManager::LoadStateFromSlot(nativeSlot, false, &error);
+            result = nativeSlot == kOlderAutoSaveSlot ? VMManager::LoadState(targetPath.c_str(), &error) :
+                                                        VMManager::LoadStateFromSlot(nativeSlot, false, &error);
             if (result) {
                 s_saveStateLoadedSinceBoot = true;
             } else {

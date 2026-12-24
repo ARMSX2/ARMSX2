@@ -130,13 +130,9 @@ final class GameLibraryModel {
     }
 
     func renameGame(_ game: ISOEntry, to proposedName: String) {
-        let fallbackName = URL(fileURLWithPath: game.name)
-            .deletingPathExtension()
-            .lastPathComponent
         GameDisplayNameStore.shared.setDisplayName(
             proposedName,
-            for: game.bootName,
-            fallback: fallbackName
+            for: game.bootName
         )
         loadGames()
     }
@@ -177,6 +173,16 @@ final class GameLibraryModel {
                     }
                 )
             }.value
+            let homeRegion: String? = switch settings.appLanguage.resolved {
+            case .japanese: "NTSC-J"
+            case .korean: "NTSC-K"
+            case .simplifiedChinese: "NTSC-C"
+            default: nil
+            }
+            GameDisplayNameStore.shared.setTitles(Dictionary(scannedRecords.compactMap { record in
+                ISOEntry.databaseName(record.metadata, fileName: record.name, homeRegion: homeRegion)
+                    .map { (record.external ? record.path : record.name, $0) }
+            }, uniquingKeysWith: { first, _ in first }))
             var loadedGames: [ISOEntry] = []
             loadedGames.reserveCapacity(scannedRecords.count)
             for record in scannedRecords {
@@ -195,13 +201,9 @@ final class GameLibraryModel {
                 let coverSignature = CoverThumbnailCache.signature(
                     for: resolvedCoverURL
                 ) ?? existingCover?.signature
-                let fallbackDisplayName = fileURL
-                    .deletingPathExtension()
-                    .lastPathComponent
                 // Keyed like favorites: the absolute path moves on a reinstall.
                 let displayName = GameDisplayNameStore.shared.displayName(
-                    for: record.external ? record.path : record.name,
-                    fallback: fallbackDisplayName
+                    for: record.external ? record.path : record.name
                 )
                 loadedGames.append(
                     ISOEntry(
@@ -216,7 +218,8 @@ final class GameLibraryModel {
                         isExternal: record.external,
                         sourceName: record.source,
                         hasOwnSettings: record.hasOwnSettings,
-                        displayNameOverride: displayName
+                        discs: record.discs,
+                        displayName: displayName
                     )
                 )
             }
@@ -398,18 +401,20 @@ final class GameLibraryModel {
 
     func deleteGame(_ game: ISOEntry, deleteData: Bool) -> (title: String, message: String?) {
         // Change Disc can put another game's disc in the drive.
-        if isRunning(game) || game.bootName == ARMSX2Bridge.discInDriveName() {
+        if isRunning(game) || game.discs.contains(ARMSX2Bridge.discInDriveName() ?? "") {
             return ("Delete Game", settings.localized("Stop this game before deleting it."))
         }
         if deleteData, let discReadBlockedMessage {
             return ("Delete Game", discReadBlockedMessage)
         }
 
-        let success = ARMSX2Bridge.deleteISO(game.bootName, deleteGameData: deleteData)
-        if success {
-            coverStore.removeManagedCovers(forGameNamed: game.name)
-            loadGames()
+        // A playlist's discs go with it, except one in another playlist or outside the app's folder.
+        let files = [game.bootName] + game.discs.filter { disc in
+            disc != game.bootName && !disc.hasPrefix("/") && !games.contains { $0.id != game.id && $0.discs.contains(disc) }
         }
+        let success = files.allSatisfy { ARMSX2Bridge.deleteISO($0, deleteGameData: deleteData && $0 == game.bootName) }
+        if success { files.forEach { coverStore.removeManagedCovers(forGameNamed: $0) } }
+        loadGames()
         return ("Delete Game", success ? settings.localized("Game deleted.") : settings.localized("Could not delete this game file."))
     }
 
@@ -417,8 +422,8 @@ final class GameLibraryModel {
         _ urls: [URL],
         preferredDestination: FileImportHandler.ImportDestination = .game,
         allowReplacingExistingFiles: Bool
-    ) -> [FileImportHandler.ImportedGame] {
-        let importedGames = fileImporter.importURLs(
+    ) async -> [FileImportHandler.ImportedGame] {
+        let importedGames = await fileImporter.handleURLs(
             urls,
             preferredDestination: preferredDestination,
             allowReplacingExistingFiles: allowReplacingExistingFiles

@@ -15,6 +15,7 @@
 #include "pcsx2/INISettingsInterface.h"
 
 #include "GamepadCapture.h"
+#include "GamepadTrigger.h"
 
 // Forward declarations to keep this header light.
 struct SDL_Window;
@@ -135,6 +136,9 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, struct SDL_Gamepad* 
 PadMacroInput ARMSX2PollPadMacros(PadBase* pad);
 void ARMSX2PressPadMacros(PadBase* pad, const PadMacroInput& input);
 void ARMSX2StopPadMacros();
+// After the gamepads, which let go of every button nothing else holds.
+void ARMSX2ApplyKeyboard(PadBase* pad);
+bool ARMSX2KeyOrMacroHolds(u32 ps2_button);
 void ARMSX2InstallNativeGamepadDpadObserversOnMain();
 void ARMSX2ConfigureControllerMacroInput(u32 input_mask, u32 modifier_mask);
 void ARMSX2ConsumeControllerMacroInput(u32 input_mask);

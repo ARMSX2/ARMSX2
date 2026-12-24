@@ -174,12 +174,8 @@ private enum StorageCleaner {
         let textureDumpBytes = textureDumpDirectories(in: paths.textureRootURL).reduce(Int64(0)) { partial, url in
             partial + directorySize(url)
         }
-        // Games can also lie beside the iso folder, straight in Documents.
-        let looseGames = ((try? FileManager.default.contentsOfDirectory(at: paths.documentsURL, includingPropertiesForKeys: nil)) ?? [])
-            .filter { FileImportHandler.gameExtensions.contains($0.pathExtension.lowercased()) }
-        let gameURLs = ["iso", "hostfs"].map { paths.documentsURL.appendingPathComponent($0) } + looseGames
         return StorageReport(
-            gameBytes: gameURLs.reduce(0) { $0 + directorySize($1) },
+            gameBytes: FileImportHandler.gameLocations(in: paths.documentsURL).reduce(0) { $0 + directorySize($1) },
             saveStateBytes: directorySize(paths.documentsURL.appendingPathComponent("sstates")),
             texturePackBytes: directorySize(paths.textureRootURL) - textureDumpBytes,
             freeBytes: ChdConverter.freeBytes(at: paths.documentsURL),
@@ -304,6 +300,7 @@ struct StorageSettingsView: View {
     @State private var showExternalGameFilePicker = false
     @State private var showExternalFolderPicker = false
     @State private var externalActionMessage: String?
+    @AppStorage(FileImportHandler.gamesInBackupKey) private var gamesInBackup = true
     @Environment(\.menuControllerInputRouter) private var controllerInput
 
     private var controllerTargetOrder: [String] {
@@ -313,7 +310,7 @@ struct StorageSettingsView: View {
                 "settings.storage.clear-logs",
                 "settings.storage.clear-all",
             ]
-        return ["settings.storage.compress-games"]
+        return ["settings.storage.compress-games", "settings.storage.games-in-backup"]
             + (isWorking ? [] : ["settings.storage.refresh"])
             + ["settings.storage.add-file", "settings.storage.add-folder"]
             + externalLibrary.directories.map { "settings.storage.remove.\($0.id)" }
@@ -327,6 +324,10 @@ struct StorageSettingsView: View {
                 SettingsGroup {
                     SettingsLink(.compressGames, id: "settings.storage.compress-games",
                                  line: "Convert games to CHD to free space")
+                    SettingsToggle("Include games in iPhone backup", id: "settings.storage.games-in-backup", isOn: $gamesInBackup,
+                                   info: "Off, backups are much smaller and saves are still in them. On a new iPhone you then import your games again.",
+                                   default: true)
+                        .onChange(of: gamesInBackup) { FileImportHandler.applyGamesInBackup() }
                 }
 
                 SettingsGroup("Usage") {

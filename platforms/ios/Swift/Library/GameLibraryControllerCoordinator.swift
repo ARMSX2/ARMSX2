@@ -128,16 +128,11 @@ final class GameLibraryControllerCoordinator {
         departingRunningGameName == nil ? 1 : nowRunningStatusOpacity
     }
 
-    /// Clean display title for the running game, preferring the library entry over the raw path.
     func displayTitle(forRunningName name: String) -> String {
         if name == "BIOS" {
             return settings.localized("Boot BIOS")
         }
-        if let entry = library.games.first(where: { $0.bootName == name || $0.name == name }) {
-            let title = entry.metadata[.title]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return title.isEmpty ? GameListView.cleanGameFileName(entry.name) : title
-        }
-        return GameListView.cleanGameFileName(name)
+        return GameDisplayNameStore.shared.displayName(for: name)
     }
 
     func runningLibraryEntry(for name: String) -> ISOEntry? {

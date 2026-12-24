@@ -82,6 +82,7 @@ private final class RootAlertWindowAnchor: UIView {
 
 private enum RootControllerAlertKind: Equatable {
     case fileImport
+    case copying
     case bios
     case restartVM
     case jitInitial
@@ -334,6 +335,8 @@ struct RootView: View {
             switch kind {
             case .fileImport, .bios, .restartVM, .libraryExport:
                 MenuAudioPackManager.shared.playEvent(.uiToast)
+            case .copying:
+                break
             case .jitInitial, .jitFinal:
                 break
             case .navigationMode, .prompt:
@@ -405,6 +408,7 @@ struct RootView: View {
             ControllerNavigationAlert(
                 title: controllerAlertTitle(for: kind),
                 stacksActions: ControllerPrompt.shared.request?.stacked == true,
+                progress: kind == .copying ? fileImporter.copying : nil,
                 message: controllerAlertMessage(for: kind),
                 actions: controllerAlertActions(for: kind),
                 selectedIndex: rootControllerAlertSelection,
@@ -437,7 +441,10 @@ struct RootView: View {
             return showNoJITFinalConfirmation ? .jitFinal : .jitInitial
         }
         if session.pendingRestartGame != nil { return .restartVM }
-        if fileImporter.showImportAlert { return .fileImport }
+        if menuPresentationActive {
+            if fileImporter.showImportAlert { return .fileImport }
+            if fileImporter.copying != nil { return .copying }
+        }
         if session.bootDisclaimerMessage != nil { return .bios }
         if appState.pendingLibraryExport != nil { return .libraryExport }
         return nil
@@ -498,6 +505,7 @@ struct RootView: View {
     ) -> String {
         switch kind {
         case .fileImport: settings.localized("File Import")
+        case .copying: settings.localized("Copying…")
         case .bios: settings.localized(session.bootDisclaimerTitle)
         case .restartVM: settings.localized("Restart game?")
         case .jitInitial, .jitFinal:
@@ -519,10 +527,12 @@ struct RootView: View {
         switch kind {
         case .fileImport:
             settings.localized(fileImporter.lastImportMessage ?? "")
+        case .copying:
+            ""
         case .bios:
             session.bootDisclaimerMessage ?? ""
         case .restartVM:
-            "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(((session.pendingRestartGame ?? "") as NSString).lastPathComponent)?"
+            "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(GameDisplayNameStore.shared.displayName(for: session.pendingRestartGame ?? ""))?"
         case .jitInitial:
             settings.localized(
                 "JIT access is not available. Match the StikDebug script to the JIT Script setting in Emulator settings."
@@ -571,6 +581,8 @@ struct RootView: View {
             ]
         case .fileImport, .bios:
             [.init(id: "ok", title: settings.localized("OK"))]
+        case .copying:
+            [.init(id: "cancel", title: settings.localized("Cancel"))]
         case .restartVM:
             [
                 .init(id: "cancel", title: settings.localized("Cancel")),
@@ -666,6 +678,9 @@ struct RootView: View {
                 selectedMenuTab = 1
                 restoreControllerFocusAfterModeHandoff()
             }
+        case .copying:
+            fileImporter.copying?.cancel()
+            menuControllerInput.playFeedback(.back)
         case .restartVM:
             if index == 0 {
                 session.pendingRestartGame = nil
@@ -749,6 +764,9 @@ struct RootView: View {
         switch kind {
         case .fileImport, .bios, .restartVM, .libraryExport:
             closeControllerAlert(kind, feedback: .back)
+        // Only its button stops a copy, not a tap beside the panel.
+        case .copying:
+            menuControllerInput.playFeedback(.boundary)
         case .jitInitial, .jitFinal:
             showNoJITFinalConfirmation = false
             session.cancelPendingJITGameBoot()
@@ -770,6 +788,8 @@ struct RootView: View {
         switch kind {
         case .fileImport:
             fileImporter.showImportAlert = false
+        case .copying:
+            break
         case .bios:
             session.bootDisclaimerMessage = nil
         case .restartVM:

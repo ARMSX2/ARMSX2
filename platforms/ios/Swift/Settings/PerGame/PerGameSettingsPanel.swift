@@ -297,7 +297,7 @@ struct PerGameSettingsPanel: View {
         .fullScreenCover(isPresented: $showCheatsManager) {
             CheatsPatchesManagerView(
                 isoName: game.bootName,
-                gameTitle: game.name,
+                gameTitle: game.displayName,
                 launchContext: draft.savesToRunningGame ? .inGame : .library,
                 controllerInput: controllerInput
             )

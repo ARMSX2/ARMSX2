@@ -17,9 +17,9 @@ var saved: (@Sendable (Bool) -> Void)?
 typealias UIBackgroundTaskIdentifier = Int
 extension Int { static let invalid = 0 }
 @MainActor final class UIApplication {
-    enum State { case active }
+    enum State { case active, inactive, background }
     static let shared = UIApplication()
-    let applicationState = State.active
+    var applicationState = State.active
     var held: Set<Int> = [], last = 0
     func beginBackgroundTask(withName: String?, expirationHandler: (@MainActor @Sendable () -> Void)?) -> Int {
         last += 1
@@ -42,6 +42,7 @@ extension Int { static let invalid = 0 }
     static let shared = SaveStateMetadataStore()
     func recordSave(of: SaveStateFile, playedSeconds: Double, fresh: Bool) {}
 }
+@MainActor final class GameSession { static let shared = GameSession(); func didAutoSave() { events.append("unfinished") } }
 struct SaveStateFile { let slot: Int; static func current() async -> [SaveStateFile] { [] } }
 enum SaveStateSlot { static let autoSlot = -2 }
 @MainActor enum ARMSX2Bridge {
@@ -66,7 +67,7 @@ enum SaveStateSlot { static let autoSlot = -2 }
     if events != want { print(what, events) }
     events = []
 }
-@MainActor func wait() async { try? await Task.sleep(for: .milliseconds(250)) }
+@MainActor func settle() async { try? await Task.sleep(for: .milliseconds(250)) }
 
 let auto = SaveStateAutoSave.shared
 @MainActor func leave() { auto.appLeaves { events.append("pause") } }
@@ -78,7 +79,8 @@ leave()
 expect(["pause", "save"], "after some play")
 if UIApplication.shared.held.isEmpty { print("nothing keeps the save alive") }
 saved?(true)
-await wait()
+await settle()
+expect(["unfinished"], "saved")
 auto.tick(30)
 leave()
 expect(["pause"], "again within a minute")
@@ -91,28 +93,44 @@ ARMSX2Bridge.writing = true
 leave()
 expect([], "writing a memory card")
 auto.appReturns()
-await wait()
+await settle()
 expect([], "back before the card was done")
 leave()
 ARMSX2Bridge.writing = false
-await wait()
+await settle()
 expect(["pause"], "card done")
 
 (ARMSX2Bridge.writing, ARMSX2Bridge.paused) = (true, true)
 leave()
-await wait()
+await settle()
 expect(["resumed"], "paused with a half-written card")
 ARMSX2Bridge.writing = false
-await wait()
+await settle()
 expect(["pause", "paused again"], "card done under the pause menu")
 ARMSX2Bridge.writing = true
 leave()
-await wait()
+await settle()
 auto.appReturns()
-await wait()
+await settle()
 expect(["resumed", "paused again"], "back at the pause menu before the card was done")
 auto.appReturns()
 expect([], "back once more")
+
+SettingsStore.shared.autoSaveOnLeave = true
+UIApplication.shared.applicationState = .background
+leave()
+ARMSX2Bridge.writing = false
+await settle()
+expect(["pause"], "card done in the background, where a state can't be made")
+ARMSX2Bridge.writing = true
+UIApplication.shared.applicationState = .inactive
+leave()
+ARMSX2Bridge.writing = false
+await settle()
+expect(["pause", "save"], "card done in the app switcher")
+saved?(true)
+await settle()
+expect(["unfinished"], "saved from the app switcher")
 if !UIApplication.shared.held.isEmpty { print("a background task was never ended") }
 """
 
@@ -135,6 +153,11 @@ class LeavingTheApp(unittest.TestCase):
         game = read(swift("GameScreenView.swift"))
         back = game[game.index("UIApplication.didBecomeActiveNotification"):]
         self.assertLess(back.index("overlay.overlayRoute = .paused"), back.index("overlay.appIsAway = false"))
+
+    def test_the_clock_runs_without_an_undo_message(self):
+        game = read(swift("GameScreenView.swift"))
+        overlay = game[game.index("var saveStateUndoOverlay"):game.index("SaveStateAutoSave.shared.runClock")]
+        self.assertIn("\n        ZStack {\n", overlay)
 
 
 if __name__ == "__main__":

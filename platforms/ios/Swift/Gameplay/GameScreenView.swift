@@ -271,6 +271,7 @@ struct GameScreenView: View {
             feedback.consumePendingRetroAchievementsToast()
             // A start that had to wait can get here after the app was left.
             overlay.appIsAway = UIApplication.shared.applicationState != .active
+            offerToContinue()
             enterEmulationOnlyModeIfReady()
         }
         .onDisappear {
@@ -305,6 +306,11 @@ struct GameScreenView: View {
         .onChange(of: controllerInput?.latestQuickPauseRequest) { _, request in
             // On a controller, the way to stop a recording.
             if request != nil, overlay.macroSession.isActive { return overlay.macroSession.finish() }
+            // Escape closes the card too, or only the question on it. A controller only sends this during play.
+            if request != nil, overlay.overlayRoute == .paused, overlay.pauseCaptureSharing == nil {
+                guard !overlay.showStopConfirmation else { return overlay.showStopConfirmation = false }
+                return overlay.resumeGameplayAfterControllerRelease(controllerInput: nil)
+            }
             guard request != nil,
                   overlay.overlayRoute == .hidden,
                   !shortcuts.operationActive else { return }
@@ -370,6 +376,7 @@ struct GameScreenView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .ARMSX2iOSRuntimeMenuStateChanged)) { _ in
             refreshRuntimeMenuState()
+            offerToContinue()
         }
         .onReceive(
             NotificationCenter.default.publisher(
@@ -700,7 +707,72 @@ struct GameScreenView: View {
     }
 
     private func updateRuntimeControllerMenuOwnership() {
-        controllerInput?.setMenuActive(overlay.overlayRoute != .hidden)
+        controllerInput?.setMenuActive(overlay.overlayRoute != .hidden || overlay.continueOfferOpen)
+    }
+
+    /// The game waits for the answer, and Emulation-Only Mode with it.
+    private func offerToContinue() {
+        let asks = !settings.automaticLoadLastSaveState && !ARMSX2Bridge.isRetroAchievementsHardcoreActive()
+        // Automatic loading is done once the game runs.
+        guard session.continueOfferPending, asks ? ARMSX2Bridge.hasValidSaveStateGame() : ARMSX2Bridge.isVMRunning() else { return }
+        session.continueOfferPending = false
+        guard asks else {
+            if !ARMSX2Bridge.saveStateLoadedSinceBoot() { session.startFirstDisc() }
+            return
+        }
+        overlay.continueOfferOpen = true
+        updateRuntimeControllerMenuOwnership()
+        Task { @MainActor in
+            let rows = SaveStateSlot.rows(from: await SaveStateFile.current()) { _ in nil }
+            let latest = SaveStateSlot.latest(in: rows)
+            if session.continuesAtOnce, let newest = rows.first(where: { $0.slot == latest }) { return continueFrom(newest) }
+            guard latest == SaveStateSlot.autoSlot,
+                  let auto = rows.first(where: { $0.kind == .auto }), let savedAt = auto.modifiedDate else {
+                closeContinueOffer()
+                return session.startFirstDisc()
+            }
+            ControllerPrompt.shared.ask(
+                settings.localized("Continue where you left off?"),
+                message: "\(auto.title(settings)) · \(SaveStateFormat.savedAt(savedAt, settings: settings))",
+                actions: [
+                    .init(title: settings.localized("Continue")) { continueFrom(auto) },
+                    .init(title: settings.localized("Start from the beginning"), isCancel: true) {
+                        overlay.overlayRoute = .hidden
+                        closeContinueOffer()
+                        session.startFirstDisc()
+                    },
+                ],
+                stacked: true
+            )
+        }
+    }
+
+    private func continueFrom(_ state: SaveStateSlot) {
+        overlay.overlayRoute = .hidden
+        session.autoProgressiveScanTask?.cancel()
+        ARMSX2Bridge.loadState(
+            fromSlot: state.slot, expectedModified: state.modifiedDate, keepingUndo: false
+        ) { success, _, problem in
+            Task { @MainActor in
+                if success {
+                    SaveStateAutoSave.shared.restart()
+                } else {
+                    feedback.presentImportantStatusMessage(
+                        String(format: settings.localized("Could not load %@."), state.title(settings))
+                            + (problem.map { " " + settings.localized($0) } ?? "")
+                    )
+                    // The next Auto-save replaces the older one, which may still be fine.
+                    if appState.currentScreen == .playing { overlay.overlayRoute = .pausedPresenting(.saveStates) }
+                }
+                closeContinueOffer()
+            }
+        }
+    }
+
+    private func closeContinueOffer() {
+        overlay.continueOfferOpen = false
+        // The game can be stopped while its state is still loading.
+        if appState.currentScreen == .playing { updateRuntimeControllerMenuOwnership() }
     }
 
     private func refreshRuntimeMenuState() {
@@ -743,7 +815,7 @@ struct GameScreenView: View {
     private func finishRuntimePadLayoutEditing() {
         guard overlay.overlayRoute == .pausedPresenting(.padLayout) else { return }
         touchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
         padRebuildToken &+= 1
         overlay.overlayRoute = .paused
     }

@@ -31,6 +31,7 @@
 
 #include "IconsFontAwesome.h"
 #include "IOSRuntime.h"
+#import "ARMSX2BridgeInternal.h"
 #import "ARMSX2BridgeKeys.h"
 #import "GamepadInternal.h"
 #import "SceneDelegateInternal.h"
@@ -405,12 +406,15 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                         Console.WriteLn("ISO found in Documents/ root: %s", isoPath.c_str());
                     }
                 }
+                @autoreleasepool {
+                    isoPath = ARMSX2DiscsAtPath(ARMSX2NSStringFromStdString(isoPath)).firstObject.UTF8String ?: "";
+                }
                 // Resolve fast boot from the per-game override if present, otherwise the
                 // configured global value. Global settings are not mutated here.
                 const bool fastBoot = ARMSX2ResolveFastBootForISO(isoPath);
                 const bool isoExists = !isoFilename.empty() && FileSystem::FileExists(isoPath.c_str());
                 if (isoExists) {
-                    bootGameName = isoFilename;
+                    bootGameName = Host::GetBaseStringSettingValue("GameISO", "BootGame", isoFilename.c_str());
                     std::string suffix = isoFilename.size() >= 4 ? isoFilename.substr(isoFilename.size() - 4) : "";
                     std::transform(suffix.begin(), suffix.end(), suffix.begin(), ::tolower);
                     bool isElf = (suffix == ".elf");

@@ -206,6 +206,9 @@ final class ChdConverter {
             notice = localized("Stop the game first, then delete the original.")
             return
         }
+        // A playlist lists its discs by their file names.
+        let key = jobs[index].oldKey
+        guard !GameLibraryModel.shared.games.contains(where: { $0.bootName != key && $0.discs.contains(key) }) else { return keepOriginal(id) }
         // The CHD could have been deleted from the library since it was checked.
         guard Self.fileSize(chdPath) == chdBytes else {
             notice = localized("The CHD is gone or has changed, so the original was kept.")
@@ -347,6 +350,7 @@ final class ChdConverter {
         case .success(let chdPath):
             update(job.id, .finished(chdPath: chdPath, chdBytes: Self.fileSize(chdPath) ?? estimate))
             savePendingChoices()
+            FileImportHandler.applyGamesInBackup()
             NotificationCenter.default.post(name: Self.didChangeLibraryNotification, object: nil)
         case .failure(let error) where error.domain == ARMSX2ChdErrorDomain && error.code == ARMSX2ChdError.cancelled.rawValue:
             jobs.removeAll { $0.id == job.id }

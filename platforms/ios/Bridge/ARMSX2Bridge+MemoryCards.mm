@@ -13,6 +13,7 @@
 #include "common/ZipHelpers.h"
 
 #include "IOSRuntime.h"
+#include "SavesArchive.h"
 
 static NSString* ARMSX2SanitizedMemoryCardName(NSString* name)
 {
@@ -345,6 +346,134 @@ static NSString* ARMSX2ExtractFolderCard(zip_t* archive, zip_int64_t count, cons
 
     NSLog(@"[ARMSX2Bridge] MemoryCard delete name=%@ result=%d", name, ok ? 1 : 0);
     return ok ? YES : NO;
+}
+
+#pragma mark - Backups
+
++ (BOOL)areMemoryCardsClosed {
+    return VMManager::GetState() == VMState::Shutdown;
+}
+
++ (nonnull NSArray<ARMSX2MemoryCardBackup *> *)memoryCardBackupsForCardNamed:(nonnull NSString *)name {
+    NSMutableArray<ARMSX2MemoryCardBackup *>* found = [NSMutableArray array];
+    for (const MemcardBackup::Snapshot& snapshot : MemcardBackup::Store::ForDataRoot().List(name.UTF8String ?: "")) {
+        ARMSX2MemoryCardBackup* backup = [ARMSX2MemoryCardBackup new];
+        backup.path = ARMSX2NSStringFromStdString(snapshot.path);
+        backup.takenAt = [NSDate dateWithTimeIntervalSince1970:static_cast<double>(snapshot.taken_at_ms) / 1000.0];
+        backup.sizeBytes = snapshot.size_bytes;
+        backup.byteCount = FileSystem::GetPathFileSize(snapshot.path.c_str());
+        backup.healthy = snapshot.healthy;
+        backup.beforeRestore = snapshot.reason == MemcardBackup::Reason::PreRestore;
+        backup.game = ARMSX2NSStringFromStdString(snapshot.game);
+        [found addObject:backup];
+    }
+    return found;
+}
+
+#pragma mark - Memory card backups
+
+/// The likely refusals of the core in words that are translated.
+static NSString *ARMSX2MemoryCardBackupProblem(const MemcardBackup::Outcome& outcome)
+{
+    if (outcome.ok)
+        return nil;
+    if (VMManager::GetState() != VMState::Shutdown)
+        return @"Close the game first, then try again.";
+    for (const char* full : {"could not be backed up first", "disk full", "Writing the backup failed"}) {
+        if (outcome.detail.find(full) != std::string::npos)
+            return @"Check that the device has free space, then try again.";
+    }
+    return ARMSX2NSStringFromStdString(outcome.detail);
+}
+
++ (nonnull NSArray<NSString *> *)memoryCardsWithBackups {
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (const std::string& name : MemcardBackup::Store::ForDataRoot().CardsWithBackups())
+        [names addObject:ARMSX2NSStringFromStdString(name)];
+    return names;
+}
+
++ (nullable NSString *)backUpMemoryCard:(nonnull NSString *)name {
+    const MemcardBackup::Store store = MemcardBackup::Store::ForDataRoot();
+    const std::vector<MemcardBackup::Snapshot> backups = store.List(name.UTF8String);
+    std::string hash;
+    if (!backups.empty() && backups.front().healthy &&
+        MemcardBackup::HashCard(store.CardPath(name.UTF8String), &hash) && hash == backups.front().hash)
+        return nil;
+    return ARMSX2MemoryCardBackupProblem(MemcardBackup::BackUpCardNow(name.UTF8String));
+}
+
++ (nullable NSString *)restoreMemoryCardBackup:(nonnull NSString *)path ofCard:(nonnull NSString *)name {
+    // A backup that is gone keeps only its path, and the core reports that.
+    MemcardBackup::Snapshot chosen{.path = path.UTF8String, .card = name.UTF8String};
+    for (const MemcardBackup::Snapshot& snapshot : MemcardBackup::Store::ForDataRoot().List(chosen.card)) {
+        if (snapshot.path == chosen.path)
+            chosen = snapshot;
+    }
+    return ARMSX2MemoryCardBackupProblem(MemcardBackup::RestoreSnapshot(chosen));
+}
+
+#pragma mark - All saves in one file
+
+static SavesArchive::Watcher ARMSX2WatchSaves(NSProgress *progress)
+{
+    progress.kind = NSProgressKindFile;
+    return {[progress](u64 done, u64 total) {
+                progress.totalUnitCount = total;
+                progress.completedUnitCount = done;
+            },
+        [progress] { return progress.cancelled || VMManager::GetState() != VMState::Shutdown; }};
+}
+
+static NSString *ARMSX2SavesProblem(SavesArchive::Status status)
+{
+    switch (status) {
+        case SavesArchive::Status::Stopped:
+            return VMManager::GetState() != VMState::Shutdown ? @"Close the game first, then try again." : nil;
+        case SavesArchive::Status::Empty:
+            return @"There are no saves to back up yet.";
+        case SavesArchive::Status::NotABackup:
+            return @"This is not an ARMSX2 backup, or the file is damaged.";
+        case SavesArchive::Status::NoSpace:
+            return @"Check that the device has free space, then try again.";
+        case SavesArchive::Status::WriteFailed:
+            return @"The backup could not be made. Try again.";
+        default:
+            return nil;
+    }
+}
+
+static ARMSX2SavesResult *ARMSX2MakeSavesResult(const SavesArchive::Result& result)
+{
+    NSLog(@"[ARMSX2Bridge] saves status=%d cards=%d states=%d damaged=%d failed=%d withoutSlot=%d", static_cast<int>(result.status),
+          result.cards, result.states, result.damaged, result.failed, result.no_slot);
+
+    ARMSX2SavesResult *made = [[ARMSX2SavesResult alloc] init];
+    made.problem = ARMSX2SavesProblem(result.status);
+    made.cards = result.cards;
+    made.states = result.states;
+    made.damaged = result.damaged;
+    made.failed = result.failed;
+    made.withoutSlot = result.no_slot;
+    return made;
+}
+
++ (nonnull ARMSX2SavesResult *)writeSavesToPath:(nonnull NSString *)path card:(nullable NSString *)card freeBytes:(int64_t)freeBytes progress:(nonnull NSProgress *)progress {
+    VMManager::WaitForSaveStateFlush();
+    std::vector<std::string> cards;
+    for (NSString *name in card ? @[card] : [self availableMemoryCards])
+        cards.push_back(name.UTF8String);
+    return ARMSX2MakeSavesResult(SavesArchive::Write(path.fileSystemRepresentation, MemcardBackup::Store::ForDataRoot(), cards,
+        card ? std::string() : EmuFolders::Savestates, freeBytes, ARMSX2WatchSaves(progress)));
+}
+
++ (nonnull ARMSX2SavesResult *)restoreSavesFromPath:(nonnull NSString *)path staging:(nonnull NSString *)staging freeBytes:(int64_t)freeBytes progress:(nonnull NSProgress *)progress {
+    VMManager::WaitForSaveStateFlush();
+    [self memoryCardDirectory];
+    FileSystem::CreateDirectoryPath(EmuFolders::Savestates.c_str(), false);
+    MemcardBackup::Store store = MemcardBackup::Store::ForDataRoot();
+    return ARMSX2MakeSavesResult(SavesArchive::Restore(path.fileSystemRepresentation, store, EmuFolders::Savestates,
+        staging.fileSystemRepresentation, freeBytes, ARMSX2WatchSaves(progress)));
 }
 
 @end

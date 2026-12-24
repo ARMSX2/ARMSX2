@@ -16,6 +16,7 @@
 #import "GamepadInternal.h"
 
 static std::atomic<u32> s_loggedNativeGamepadDpadApplyEvents{0};
+static GamepadTrigger s_gamepadTriggers[ARMSX2_MAX_IOS_GAMEPADS][2];
 
 #pragma mark - SDL gamepad refresh
 void ARMSX2RefreshIOSGamepads()
@@ -41,6 +42,7 @@ void ARMSX2RefreshIOSGamepads()
             s_appliedGamepadRumbleValid[slot] = false;
             s_controllerMacroConsumedMask[slot].store(0, std::memory_order_relaxed);
             s_controllerMacroInputGateStates[slot] = {};
+            s_gamepadTriggers[slot][0] = s_gamepadTriggers[slot][1] = {};
             s_nativeGamepadDpadMask[slot].store(0, std::memory_order_relaxed);
             s_nativeGamepadDpadLatchedMask[slot].store(0, std::memory_order_relaxed);
             ARMSX2RecomputeNativeGamepadAnyDpadMask();
@@ -116,9 +118,12 @@ void ARMSX2RefreshIOSGamepads()
     SDL_free(ids);
 }
 
-static bool ARMSX2ShouldPreserveTouchState(u32 ps2_button, bool preserve_touch)
+/// The core takes a release and a press between two reads for a new press, so letting go of a button that
+/// touch, a key or a macro holds would make it rapid fire.
+static bool ARMSX2HeldElsewhere(u32 ps2_button, bool preserve_touch)
 {
-    return preserve_touch && ps2_button < (sizeof(g_touchPadState) / sizeof(g_touchPadState[0])) && g_touchPadState[ps2_button];
+    return preserve_touch && ((ps2_button < std::size(g_touchPadState) && g_touchPadState[ps2_button]) ||
+                                 ARMSX2KeyOrMacroHolds(ps2_button));
 }
 
 struct ARMSX2ControllerStickSettings
@@ -207,7 +212,11 @@ void ARMSX2PollGamepadCapture(SDL_Gamepad* gamepad, u32 source)
     int button = 0;
     while (button < SDL_GAMEPAD_BUTTON_COUNT && !SDL_GetGamepadButton(gamepad, static_cast<SDL_GamepadButton>(button)))
         button++;
-    s_gamepadCapture.Poll(source, button < SDL_GAMEPAD_BUTTON_COUNT ? button : -1);
+    if (button == SDL_GAMEPAD_BUTTON_COUNT) {
+        button = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384 ? GAMEPAD_LEFT_TRIGGER
+            : SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384 ? GAMEPAD_RIGHT_TRIGGER : -1;
+    }
+    s_gamepadCapture.Poll(source, button);
 }
 
 void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad, PadBase* pad, bool preserve_touch)
@@ -240,13 +249,36 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
     const u32 replay_macro_input_mask =
         ARMSX2ControllerMacroCurrentReplayMask(gamepad_index);
 
+    GamepadTrigger (&triggers)[2] = s_gamepadTriggers[gamepad_index];
+    auto update_trigger = [&](GamepadTrigger& trigger, SDL_GamepadAxis trigger_axis, u32 macro_bit) {
+        float pull = SDL_GetGamepadAxis(gamepad, trigger_axis) / 32767.0f;
+        if (replay_macro_input_mask & macro_bit)
+            pull = 1.0f;
+        else if (raw_macro_input_mask & ~gameplay_macro_input_mask & macro_bit)
+            pull = 0.0f;
+        trigger.Update(pull);
+    };
+    update_trigger(triggers[0], SDL_GAMEPAD_AXIS_LEFT_TRIGGER, ARMSX2_MACRO_INPUT_L2);
+    update_trigger(triggers[1], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, ARMSX2_MACRO_INPUT_R2);
+
+    auto mapped_value = [&](int source, bool analog) -> float {
+        if (source == GAMEPAD_LEFT_TRIGGER || source == GAMEPAD_RIGHT_TRIGGER)
+            return triggers[source - GAMEPAD_LEFT_TRIGGER].Value(analog);
+
+        const SDL_GamepadButton sdl_button = static_cast<SDL_GamepadButton>(source);
+        const u32 macro_bit = ARMSX2ControllerMacroBitForSDLButton(sdl_button);
+        const bool pressed = macro_bit != 0 ? (gameplay_macro_input_mask & macro_bit) != 0
+                                            : SDL_GetGamepadButton(gamepad, sdl_button);
+        return pressed ? 1.0f : 0.0f;
+    };
+
     static const u32 ps2Buttons[] = {
         PadDualshock2::Inputs::PAD_UP, PadDualshock2::Inputs::PAD_DOWN,
         PadDualshock2::Inputs::PAD_LEFT, PadDualshock2::Inputs::PAD_RIGHT,
         PadDualshock2::Inputs::PAD_CROSS, PadDualshock2::Inputs::PAD_CIRCLE,
         PadDualshock2::Inputs::PAD_SQUARE, PadDualshock2::Inputs::PAD_TRIANGLE,
         PadDualshock2::Inputs::PAD_L1, PadDualshock2::Inputs::PAD_R1,
-        0, 0, // L2/R2 handled as analog
+        PadDualshock2::Inputs::PAD_L2, PadDualshock2::Inputs::PAD_R2,
         PadDualshock2::Inputs::PAD_START, PadDualshock2::Inputs::PAD_SELECT,
         PadDualshock2::Inputs::PAD_L3, PadDualshock2::Inputs::PAD_R3,
         PadDualshock2::Inputs::PAD_PRESSURE,
@@ -259,27 +291,19 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
             continue;
 
         const u32 ps2Button = ps2Buttons[i];
-        if (ps2Button == 0)
-            continue;
-
         if (ARMSX2NativeDpadBitForPS2Button(ps2Button) != 0)
             continue;
 
-        const SDL_GamepadButton sdl_button = static_cast<SDL_GamepadButton>(sdlBtn);
-        bool pressed = SDL_GetGamepadButton(gamepad, sdl_button);
-        const u32 macro_bit = ARMSX2ControllerMacroBitForSDLButton(sdl_button);
-        if (macro_bit != 0)
-            pressed = (gameplay_macro_input_mask & macro_bit) != 0;
+        const float value = mapped_value(sdlBtn,
+            ps2Button == PadDualshock2::Inputs::PAD_L2 || ps2Button == PadDualshock2::Inputs::PAD_R2);
 
         // Every Set of the modifier rescales all held buttons in the core.
         if (ps2Button == PadDualshock2::Inputs::PAD_PRESSURE &&
-            (pad->GetRawInput(ps2Button) != 0) == pressed)
+            (pad->GetRawInput(ps2Button) != 0) == (value > 0.0f))
             continue;
 
-        if (pressed)
-            pad->Set(ps2Button, 1.0f);
-        else if (!ARMSX2ShouldPreserveTouchState(ps2Button, preserve_touch))
-            pad->Set(ps2Button, 0.0f);
+        if (value > 0.0f || !ARMSX2HeldElsewhere(ps2Button, preserve_touch))
+            pad->Set(ps2Button, value);
     }
 
     struct DpadBinding
@@ -296,19 +320,8 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
     };
 
     for (const DpadBinding& binding : dpad_bindings) {
-        bool pressed = false;
         const int sdlBtn = s_buttonMap[binding.map_index];
-        if (sdlBtn >= 0) {
-            const SDL_GamepadButton sdl_button = static_cast<SDL_GamepadButton>(sdlBtn);
-            const bool raw_mapped_pressed = SDL_GetGamepadButton(gamepad, sdl_button);
-            pressed = raw_mapped_pressed;
-            const u32 mapped_macro_bit = ARMSX2ControllerMacroBitForSDLButton(sdl_button);
-            if (mapped_macro_bit != 0) {
-                pressed = (raw_mapped_pressed
-                              && (gameplay_macro_input_mask & mapped_macro_bit) != 0)
-                    || (replay_macro_input_mask & mapped_macro_bit) != 0;
-            }
-        }
+        bool pressed = sdlBtn >= 0 && mapped_value(sdlBtn, false) > 0.0f;
 
         const bool raw_native_pressed = (native_dpad_mask & binding.native_bit) != 0;
         const bool native_pressed = (raw_native_pressed
@@ -330,28 +343,9 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
 
         if (pressed)
             pad->Set(binding.ps2_button, 1.0f);
-        else if (!ARMSX2ShouldPreserveTouchState(binding.ps2_button, preserve_touch))
+        else if (!ARMSX2HeldElsewhere(binding.ps2_button, preserve_touch))
             pad->Set(binding.ps2_button, 0.0f);
     }
-
-    float l2 = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) / 32767.0f;
-    float r2 = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) / 32767.0f;
-    if (replay_macro_input_mask & ARMSX2_MACRO_INPUT_L2) {
-        l2 = 1.0f;
-    } else if ((raw_macro_input_mask & ARMSX2_MACRO_INPUT_L2)
-        && !(gameplay_macro_input_mask & ARMSX2_MACRO_INPUT_L2)) {
-        l2 = 0.0f;
-    }
-    if (replay_macro_input_mask & ARMSX2_MACRO_INPUT_R2) {
-        r2 = 1.0f;
-    } else if ((raw_macro_input_mask & ARMSX2_MACRO_INPUT_R2)
-        && !(gameplay_macro_input_mask & ARMSX2_MACRO_INPUT_R2)) {
-        r2 = 0.0f;
-    }
-    if (l2 > 0.1f || !ARMSX2ShouldPreserveTouchState(PadDualshock2::Inputs::PAD_L2, preserve_touch))
-        pad->Set(PadDualshock2::Inputs::PAD_L2, l2 > 0.1f ? l2 : 0.0f);
-    if (r2 > 0.1f || !ARMSX2ShouldPreserveTouchState(PadDualshock2::Inputs::PAD_R2, preserve_touch))
-        pad->Set(PadDualshock2::Inputs::PAD_R2, r2 > 0.1f ? r2 : 0.0f);
 
     auto axis = [&](SDL_GamepadAxis a) -> float {
         const float v = SDL_GetGamepadAxis(gamepad, a) / 32767.0f;
@@ -379,7 +373,7 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
         ry = -ry;
 
     auto set_axis = [&](u32 input, float value) {
-        if (value > 0.0f || !ARMSX2ShouldPreserveTouchState(input, preserve_touch))
+        if (value > 0.0f || !ARMSX2HeldElsewhere(input, preserve_touch))
             pad->Set(input, value);
     };
     set_axis(PadDualshock2::Inputs::PAD_L_RIGHT, lx > 0 ? lx : 0.0f);

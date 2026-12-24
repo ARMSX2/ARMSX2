@@ -19,6 +19,7 @@ final class GameplayOverlayModel {
     var overlayRoute: OverlayRoute = .hidden {
         // The sheet binding's setter never runs for a teardown, so the request goes with the route.
         didSet {
+            if overlayRoute == .paused { showStopConfirmation = false }
             if overlayRoute != .pausedPresenting(.reportProblem) { reportRequest = nil }
             if overlayRoute == .hidden {
                 discardPauseCapture()
@@ -26,6 +27,8 @@ final class GameplayOverlayModel {
             }
         }
     }
+    /// The pause card asks whether to stop the game.
+    var showStopConfirmation = false
     // The pause menu child last opened. Its row takes focus when the card returns.
     var pauseMenuChild: QuickMenuDestination?
     var pauseCardFoldMemory: QuickMenuFoldMemory?
@@ -50,6 +53,8 @@ final class GameplayOverlayModel {
     private(set) var runtimeOverlayPauseActive = false
     /// The app is not in front: a call, Control Center, another app.
     var appIsAway = false { didSet { updateRuntimeOverlayPause() } }
+    /// From the question whether to go on from the Auto-save until its answer is carried out.
+    var continueOfferOpen = false { didSet { updateRuntimeOverlayPause() } }
     /// Runs the game for a graphics capture; the pause rule below lets it.
     let gsCapture = GSCaptureController()
     /// The pause menu's capture, until reported, kept or the menu closes.
@@ -93,10 +98,13 @@ final class GameplayOverlayModel {
             && runtimePerGameLivePreviewPresentation.runsGame
         let shouldPause = (overlayRoute != .hidden && !previewRunsGame && !gsCapture.runsGame)
             || (appIsAway && !macroSession.isActive) || shortcuts.operationActive || macroSession.holdsGame
+            || continueOfferOpen
         guard runtimeOverlayPauseActive != shouldPause else { return }
 
         runtimeOverlayPauseActive = shouldPause
         updateIdleTimer()
+        // A quick save or load only stops the game for a moment.
+        if shouldPause, !shortcuts.operationActive { EmulatorBridge.shared.releaseHeldButtons() }
         ARMSX2Bridge.setVMPaused(shouldPause)
     }
 
@@ -247,9 +255,13 @@ final class GameplayOverlayModel {
     /// Read off the main thread, once per visit: an external drive can sleep.
     func readDiscSwapNames() async {
         discSwapNames = nil
-        discSwapNames = await Task.detached(priority: .userInitiated) {
+        let (own, others) = await Task.detached(priority: .userInitiated) {
             GameSession.readDiscSwapNames()
         }.value
+        discSwapNames = own + others.sorted {
+            GameDisplayNameStore.shared.displayName(for: $0)
+                .localizedCaseInsensitiveCompare(GameDisplayNameStore.shared.displayName(for: $1)) == .orderedAscending
+        }
     }
 
     private func openRuntimeControllerSkinPicker() {
@@ -327,6 +339,7 @@ final class GameplayOverlayModel {
         }
         // Use the VM-safe bridge path to avoid a disc-image scan while the game is running.
         guard let gameName = session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+              let gameTitle = session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
               let info = ARMSX2Bridge.gameSettingsForCurrentGame() else {
             runtimePerGameSettingsEntry = nil
             runtimePerGameSettings = nil
@@ -346,7 +359,8 @@ final class GameplayOverlayModel {
             coverSignature: nil,
             metadata: [.serial: serial, .crc: (info[.crc] as? String) ?? ""].filter { !$0.value.isEmpty },
             size: 0,
-            isFavorite: false
+            isFavorite: false,
+            displayName: gameTitle
         )
         runtimePerGameSettings = info
         withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
@@ -386,7 +400,8 @@ final class GameplayOverlayModel {
         ARMSX2Bridge.changeDisc(toISO: discName) { [self] success in
             Task { @MainActor in
                 if success {
-                    feedback.presentStatusMessage(String(format: settings.localized("%@ inserted. Use the game's disc-swap prompt if needed."), discName))
+                    session.discs.append(discName)
+                    feedback.presentStatusMessage(String(format: settings.localized("%@ inserted. Use the game's disc-swap prompt if needed."), GameDisplayNameStore.shared.displayName(for: discName)))
                 } else {
                     feedback.presentImportantStatusMessage(settings.localized("Could not change discs. Open the game's disc-swap prompt first, or restart with the target disc."))
                 }
@@ -397,7 +412,7 @@ final class GameplayOverlayModel {
     func restartWithDisc(_ discName: String) {
         // Leave the overlay first, so the pause state cannot fight the teardown.
         overlayRoute = .hidden
-        feedback.presentStatusMessage(String(format: settings.localized("Restarting with %@..."), (discName as NSString).lastPathComponent))
+        feedback.presentStatusMessage(String(format: settings.localized("Restarting with %@..."), GameDisplayNameStore.shared.displayName(for: discName)))
         session.shutdownAndBoot(isoName: discName)
     }
 

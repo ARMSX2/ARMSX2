@@ -137,10 +137,18 @@ MainActor.assumeIsolated {
     var custom = old
     custom.customButtons = [fire, combo]
     custom.portrait[fire.id] = PadGroupPosition(x: 0.5, y: 0.5, scale: 1)
+    custom.tapToHold = ["cross", "r2"]
     store.apply(snapshot: custom)
     store.save()
     let loaded = PadLayoutStore().snapshot()
     report(loaded.customButtons == [fire, combo] && loaded.portrait[fire.id]?.x == 0.5, "the player's own buttons in the INI got lost")
+    let exported = try! PadLayoutImportExport.exportData(displayName: "Racing", snapshot: custom)
+    report(loaded.tapToHold == custom.tapToHold, "the INI lost which buttons stay pressed")
+    report(try! PadLayoutImportExport.decodeSnapshot(from: exported).tapToHold == custom.tapToHold, "an exported layout lost which buttons stay pressed")
+    var file = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(custom)) as! [String: Any]
+    file["tapToHold"] = nil
+    let earlier = try! JSONDecoder().decode(PadLayoutSnapshot.self, from: JSONSerialization.data(withJSONObject: file))
+    report(earlier.tapToHold.isEmpty && earlier.customButtons == [fire, combo], "a layout from before tap to hold did not load")
     report(loaded.isDefault(landscape: false) && loaded.isDefault(landscape: true), "a button of the player's own froze the default pad")
     store.resetAll()
     store.save()

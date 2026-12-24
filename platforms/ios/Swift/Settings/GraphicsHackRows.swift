@@ -67,7 +67,7 @@ struct GraphicsHackNote: View {
             guard let game = session.runningGameName else {
                 return "The game database is setting this for this game."
             }
-            return String(format: settings.localized("The game database is setting this for %@."), game)
+            return String(format: settings.localized("The game database is setting this for %@."), GameDisplayNameStore.shared.displayName(for: game))
         case .needsManualHacks:
             return "The automatic graphics fixes are in charge of this one."
         case .perGame:

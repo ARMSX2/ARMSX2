@@ -193,6 +193,7 @@ final class PadLayoutStore {
     // Absent key means visible (default). Stored globally, not per-orientation.
     var controlVisibility: [String: Bool] = [:]
     var customButtons: [PadCustomButton] = []
+    var tapToHold: Set<String> = []
 
     // MARK: - The default before `PadDefaultLayout`
     // Saved layouts fill their missing rows from it, and skins that place the buttons themselves were drawn for it.
@@ -297,6 +298,7 @@ final class PadLayoutStore {
         if let json = try? JSONEncoder().encode(customButtons) {
             ARMSX2Bridge.setINIString("ARMSX2iOS/PadLayout", key: "CustomButtons", value: String(decoding: json, as: UTF8.self))
         }
+        ARMSX2Bridge.setINIString("ARMSX2iOS/PadLayout", key: "TapToHold", value: tapToHold.sorted().joined(separator: ","))
         for id in snapshot.groupIDs {
             writePosition(portrait[id], section: "ARMSX2iOS/PadLayout/Portrait", id: id)
             writePosition(landscape[id], section: "ARMSX2iOS/PadLayout/Landscape", id: id)
@@ -411,6 +413,8 @@ final class PadLayoutStore {
     func load() {
         let json = ARMSX2Bridge.getINIString("ARMSX2iOS/PadLayout", key: "CustomButtons", defaultValue: "")
         customButtons = PadCustomButton.cleaned((try? JSONDecoder().decode([PadCustomButton].self, from: Data(json.utf8))) ?? [])
+        let held = ARMSX2Bridge.getINIString("ARMSX2iOS/PadLayout", key: "TapToHold", defaultValue: "")
+        tapToHold = Set(held.split(separator: ",").map(String.init))
         let groupIDs = snapshot().groupIDs
         for id in groupIDs {
             // Portrait
@@ -511,6 +515,7 @@ final class PadLayoutStore {
         perButtonLandscape.removeAll()
         book = nil
         perButtonBook = nil
+        tapToHold = []
         // Note: controlVisibility is intentionally NOT reset here.
         // Use resetControlVisibility() for that. It takes the custom buttons off the pad and keeps them to add again.
     }
@@ -524,7 +529,8 @@ final class PadLayoutStore {
             controlVisibility: controlVisibility,
             book: book,
             perButtonBook: perButtonBook,
-            customButtons: customButtons
+            customButtons: customButtons,
+            tapToHold: tapToHold
         )
     }
 
@@ -537,5 +543,6 @@ final class PadLayoutStore {
         book = snapshot.book
         perButtonBook = snapshot.perButtonBook
         customButtons = snapshot.customButtons
+        tapToHold = snapshot.tapToHold
     }
 }

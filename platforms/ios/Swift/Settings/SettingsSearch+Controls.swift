@@ -96,7 +96,7 @@ extension SettingsSearch {
         .init("Local Multiplayer", .gameController, row: "settings.game-controller.local-multiplayer",
               words: "multitap, two players, friends"),
         .init("Button Mapping", .gameController, row: "settings.game-controller.mapping.0",
-              words: "remap, swap buttons, controls"),
+              words: "remap, swap buttons, controls, keyboard"),
         .init("Pressure Modifier Strength", .gameController, row: "settings.game-controller.pressure-modifier",
               words: "half press, soft press"),
         .init("Multitap Mode", .localMultiplayer, row: "settings.local-multiplayer.multitap-mode",

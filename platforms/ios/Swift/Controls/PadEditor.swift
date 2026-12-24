@@ -20,6 +20,7 @@ struct PadSlotSlice: Equatable {
     var visibility: [String: Bool?]? = nil
     /// The player's own buttons, where a step changed or deleted one.
     var buttons: [PadCustomButton]? = nil
+    var tapToHold: Set<String>? = nil
 }
 
 /// The pad area the editor draws in, which the engine measures every piece against.
@@ -238,6 +239,7 @@ final class PadEditor {
     private func current(like step: PadSlotSlice) -> PadSlotSlice {
         var now = slice
         if step.buttons != nil { now.buttons = draft.customButtons }
+        if step.tapToHold != nil { now.tapToHold = draft.tapToHold }
         now.visibility = step.visibility.map { Dictionary(uniqueKeysWithValues: $0.keys.map { ($0, draft.controlVisibility[$0]) }) }
         return now
     }
@@ -256,6 +258,7 @@ final class PadEditor {
         }
         for (id, visible) in newValue.visibility ?? [:] { draft.controlVisibility[id] = visible }
         if let buttons = newValue.buttons { draft.customButtons = buttons }
+        if let held = newValue.tapToHold { draft.tapToHold = held }
     }
 
     /// Call before a change that is its own undo step.
@@ -563,6 +566,18 @@ final class PadEditor {
         if PadLayoutStore.isExtra(id) { selection = nil }
     }
 
+    /// True where a tap presses and the next tap lets go. A cluster counts as soon as one of its buttons does.
+    func holds(_ id: String) -> Bool {
+        !draft.tapToHold.isDisjoint(with: PadLayoutStore.clusterMembers[id] ?? [id])
+    }
+
+    func toggleHold(_ id: String) {
+        var step = slice
+        step.tapToHold = draft.tapToHold
+        push(step, to: slot)
+        if holds(id) { draft.tapToHold.subtract(PadLayoutStore.clusterMembers[id] ?? [id]) } else { draft.tapToHold.insert(id) }
+    }
+
     func name(of id: String) -> String {
         draft.customButtons.first { $0.id == id }?.name ?? padPieceName(id)
     }
@@ -646,8 +661,10 @@ final class PadEditor {
     /// L3 and R3 start hidden, so only a hide the player made counts here.
     var hasHidden: Bool { Self.pieceIDs.contains { isHidden($0) && !PadLayoutStore.hiddenByDefault.contains($0) } }
 
-    private var visibilityChanged: Bool {
+    /// Hidden and held buttons are one set for every orientation.
+    private var sharedChanged: Bool {
         Self.pieceIDs.contains { isHidden($0) != PadLayoutStore.hiddenByDefault.contains($0) } || draft.customButtons.contains { !isHidden($0.id) }
+            || !draft.tapToHold.isEmpty
     }
 
     func showHidden() {
@@ -673,7 +690,7 @@ final class PadEditor {
 
     func isDefault(_ s: PadEditorSlot) -> Bool { slice(of: s) == defaultSlice(s) }
 
-    var isAllDefault: Bool { PadEditorSlot.allCases.allSatisfy(isDefault) && !visibilityChanged }
+    var isAllDefault: Bool { PadEditorSlot.allCases.allSatisfy(isDefault) && !sharedChanged }
 
     /// Hidden pieces are not per orientation, so they stay as they are.
     func resetSlot() {
@@ -685,14 +702,17 @@ final class PadEditor {
 
     /// Every orientation and every hidden piece, with an undo step in each orientation that changed.
     func resetAll() {
-        let shown = visibilityChanged ? visibilityChange {
+        let shown = sharedChanged ? visibilityChange {
             var visibility = shownAll
             for id in PadLayoutStore.hiddenByDefault + draft.customButtons.map(\.id) { visibility[id] = nil }
             draft.controlVisibility = visibility
         } : nil
+        let held = draft.tapToHold
+        draft.tapToHold = []
         for s in PadEditorSlot.allCases where shown != nil || !isDefault(s) {
             var step = slice(of: s)
             step.visibility = shown
+            step.tapToHold = held
             push(step, to: s)
             setSlice(defaultSlice(s), for: s)
         }

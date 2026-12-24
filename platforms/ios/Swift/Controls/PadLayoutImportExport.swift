@@ -128,6 +128,7 @@ private struct PadLayoutExportPayload: Codable {
     var book: [String: PadGroupPosition]?
     var perButtonBook: [String: PadGroupPosition]?
     var customButtons: [PadCustomButton]?
+    var tapToHold: Set<String>?
     var macros: [PadMacro]?
     var classSnapshots: [String: PadLayoutSnapshot]?
 
@@ -140,7 +141,8 @@ private struct PadLayoutExportPayload: Codable {
             controlVisibility: controlVisibility,
             book: book,
             perButtonBook: perButtonBook,
-            customButtons: customButtons ?? []
+            customButtons: customButtons ?? [],
+            tapToHold: tapToHold ?? []
         )
     }
 
@@ -156,5 +158,6 @@ private struct PadLayoutExportPayload: Codable {
         self.book = snapshot.book
         self.perButtonBook = snapshot.perButtonBook
         self.customButtons = snapshot.customButtons
+        self.tapToHold = snapshot.tapToHold
     }
 }

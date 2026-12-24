@@ -261,6 +261,71 @@
         }
       }
     },
+    "%@ was not fully copied because ARMSX2 was closed. Import it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يُنسخ %@ بالكامل لأن ARMSX2 أُغلق. استورده مرة أخرى."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏%@ بە تەواوی کۆپی نەکرا، چونکە ARMSX2 داخرا. دووبارە هاوردەی بکە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wurde nicht vollständig kopiert, weil ARMSX2 beendet wurde. Importiere die Datei erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no se copió por completo porque ARMSX2 se cerró. Vuelve a importarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’a pas été entièrement copié, car ARMSX2 a été fermé. Importez-le à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ non è stato copiato del tutto perché ARMSX2 è stato chiuso. Importalo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2が終了したため、%@ のコピーが完了しませんでした。もう一度インポートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2가 종료되어 %@ 파일이 끝까지 복사되지 않았습니다. 다시 가져오세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não foi copiado por completo porque o ARMSX2 foi fechado. Importe-o de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由于 ARMSX2 已关闭，%@ 未能完整复制。请重新导入。"
+          }
+        }
+      }
+    },
     "A crash report from iOS is included." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28569,6 +28634,71 @@
         }
       }
     },
+    "Copying…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ النسخ…"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کۆپی دەکرێت…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird kopiert…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiando…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia in corso…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピー中…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사 중…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiando…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在复制…"
+          }
+        }
+      }
+    },
     "Downloads matching patches from every configured source" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40278,6 +40408,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "确定"
+          }
+        }
+      }
+    },
+    "Older Auto-save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حفظ تلقائي أقدم"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پاشەکەوتی خۆکاری کۆنتر"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ältere automatische Sicherung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoguardado anterior"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sauvegarde auto plus ancienne"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvataggio automatico più vecchio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "古いオートセーブ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 자동 저장"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvamento automático anterior"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "较早的自动存档"
           }
         }
       }
@@ -52025,67 +52220,67 @@
         }
       }
     },
-    "Tap a row, then press a button on your controller to assign it. L2/R2 are analog triggers (not remappable)." : {
+    "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tippe auf eine Zeile und drücke dann eine Taste auf deinem Controller, um sie zuzuweisen. L2/R2 sind analoge Trigger (nicht neu belegbar)."
+            "value" : "Tippe auf eine Zeile und drücke dann eine Taste oder einen Trigger auf deinem Controller, um sie zuzuweisen. Nur L2 und R2 folgen dem Weg eines Triggers."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca una fila y pulsa un botón del mando para asignarlo. L2/R2 son gatillos analógicos y no se pueden reasignar."
+            "value" : "Toca una fila y pulsa un botón o un gatillo del mando para asignarlo. Solo L2 y R2 siguen el recorrido de un gatillo."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tocca una riga, poi premi un pulsante sul controller per assegnarlo. L2/R2 sono trigger analogici (non rimappabili)."
+            "value" : "Tocca una riga, poi premi un pulsante o un trigger sul controller per assegnarlo. Solo L2 e R2 seguono la corsa di un trigger."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toque em uma linha e pressione um botão no controle para atribuir. L2/R2 são gatilhos analógicos e não podem ser remapeados."
+            "value" : "Toque em uma linha e pressione um botão ou um gatilho no controle para atribuir. Só L2 e R2 seguem o quanto um gatilho é puxado."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点击一行，然后按下手柄按键进行绑定。L2/R2 是模拟扳机，不能重映射。"
+            "value" : "点击一行，然后按下手柄按键或扳机进行绑定。只有 L2 和 R2 会跟随扳机按下的深度。"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Touchez une ligne, puis appuyez sur un bouton de votre manette pour l’attribuer. L2/R2 sont des gâchettes analogiques (non réassignables)."
+            "value" : "Touchez une ligne, puis appuyez sur un bouton ou une gâchette de votre manette pour l’attribuer. Seuls L2 et R2 suivent la course d’une gâchette."
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المس صفًا ثم اضغط زرًا في يد التحكم لتعيينه. L2/R2 مشغلان تناظريان (لا يمكن إعادة تعيينهما)."
+            "value" : "المس صفًا ثم اضغط زرًا أو مشغلًا في يد التحكم لتعيينه. فقط L2 وR2 يتبعان مدى الضغط على المشغل."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "行をタップしてからコントローラーのボタンを押すと割り当てられます。L2/R2はアナログトリガーのため変更できません。"
+            "value" : "行をタップしてからコントローラーのボタンまたはトリガーを押すと割り当てられます。トリガーを引いた深さに応じるのはL2とR2だけです。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "행을 탭한 다음 컨트롤러의 버튼을 눌러 지정하세요. L2/R2는 아날로그 트리거라 다시 지정할 수 없습니다."
+            "value" : "행을 탭한 다음 컨트롤러의 버튼이나 트리거를 눌러 지정하세요. 트리거를 당긴 정도는 L2와 R2에만 반영됩니다."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "کرتە لە ڕیزێک بکە، پاشان دوگمەیەک لەسەر دەسگیرەکەت دابگرە بۆ دانانی. L2/R2 پەلەپیتکەی ئەنالۆگن (ناتوانرێن بگۆڕدرێن)."
+            "value" : "کرتە لە ڕیزێک بکە، پاشان دوگمەیەک یان پەلەپیتکەیەک لەسەر دەسگیرەکەت دابگرە بۆ دانانی. تەنها L2 و R2 بەپێی ڕادەی ڕاکێشانی پەلەپیتکە کار دەکەن."
           }
         }
       }
@@ -62039,67 +62234,67 @@
         }
       }
     },
-    "remap, swap buttons, controls" : {
+    "remap, swap buttons, controls, keyboard" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إعادة تعيين، تبديل الأزرار، التحكم"
+            "value" : "إعادة تعيين، تبديل الأزرار، التحكم، لوحة المفاتيح"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "گۆڕینی دوگمەکان، ئاڵوگۆڕی دوگمەکان، کۆنترۆڵەکان"
+            "value" : "گۆڕینی دوگمەکان، ئاڵوگۆڕی دوگمەکان، کۆنترۆڵەکان، تەختەکلیل"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "neu belegen, Tasten tauschen, Steuerung"
+            "value" : "neu belegen, Tasten tauschen, Steuerung, Tastatur"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "reasignar, cambiar botones, controles"
+            "value" : "reasignar, cambiar botones, controles, teclado"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "réassigner, échanger boutons, commandes"
+            "value" : "réassigner, échanger boutons, commandes, clavier"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "riassegnare, scambiare pulsanti, comandi"
+            "value" : "riassegnare, scambiare pulsanti, comandi, tastiera"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キー割り当て、ボタン入れ替え、操作"
+            "value" : "キー割り当て、ボタン入れ替え、操作、キーボード"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "키 변경, 버튼 바꾸기, 조작"
+            "value" : "키 변경, 버튼 바꾸기, 조작, 키보드"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "remapear, trocar botões, controles"
+            "value" : "remapear, trocar botões, controles, teclado"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "改键、交换按键、控制"
+            "value" : "改键、交换按键、控制、键盘"
           }
         }
       }
@@ -132304,6 +132499,201 @@
         }
       }
     },
+    "Backups" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النسخ الاحتياطية"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پاڵپشتەکان"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copias de seguridad"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sauvegardes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックアップ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "백업"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备份"
+          }
+        }
+      }
+    },
+    "A card in a slot is copied when a game starts, if it has changed. The newest 3 copies stay, and one from each of 4 earlier days." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Karte in einem Slot wird beim Start eines Spiels kopiert, wenn sie sich geändert hat. Die 3 neuesten Kopien bleiben, dazu je eine von 4 früheren Tagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une carte dans un emplacement est copiée au démarrage d’un jeu si elle a changé. Les 3 copies les plus récentes restent, plus une pour chacun de 4 jours précédents."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una memory card in uno slot viene copiata all’avvio di un gioco, se è cambiata. Restano le 3 copie più recenti e una per ciascuno di 4 giorni precedenti."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tarjeta de una ranura se copia al iniciar un juego, si ha cambiado. Se guardan las 3 copias más recientes y una de cada uno de 4 días anteriores."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O cartão em um slot é copiado quando um jogo começa, se tiver mudado. Ficam as 3 cópias mais recentes e uma de cada um de 4 dias anteriores."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启动游戏时，如果插槽中的记忆卡有变化，就会备份一份。保留最新的 3 份，以及之前 4 天每天各一份。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُنسخ البطاقة الموجودة في فتحة عند بدء لعبة إذا تغيّرت. تبقى أحدث 3 نسخ، ونسخة من كل يوم من 4 أيام سابقة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スロットのカードは、変更があればゲームの起動時にコピーされます。最新の3つと、それより前の4日分が1日1つずつ残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "슬롯에 있는 카드가 바뀌었으면 게임을 시작할 때 복사합니다. 최신 복사본 3개와 그 이전 4일의 복사본이 하루에 하나씩 남습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئەگەر کارتی ناو شوێنێک گۆڕابێت، لە دەستپێکی یارییەکدا لەبەر دەگیرێتەوە. نوێترین ٣ کۆپی دەمێننەوە، لەگەڵ یەک کۆپی بۆ هەر یەکێک لە ٤ ڕۆژی پێشتر."
+          }
+        }
+      }
+    },
+    "No backups yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Backups."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune sauvegarde pour l’instant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancora nessun backup."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay copias de seguridad."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda não há backups."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有备份。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد نسخ احتياطية بعد."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックアップはまだありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 백업이 없습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هێشتا هیچ یەدەگێک نییە."
+          }
+        }
+      }
+    },
     "Back Up Now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -132430,6 +132820,331 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复"
+          }
+        }
+      }
+    },
+    "Damaged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beschädigt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endommagée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danneggiato"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dañada"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danificado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已损坏"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تالفة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "破損"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "손상됨"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تێکچوو"
+          }
+        }
+      }
+    },
+    "Restore This Backup?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Backup wiederherstellen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurer cette sauvegarde ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristinare questo backup?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Restaurar esta copia?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurar este backup?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要恢复此备份吗？"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد استعادة هذه النسخة؟"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバックアップを復元しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 백업을 복원할까요?"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئەم یەدەگە بگەڕێنرێتەوە؟"
+          }
+        }
+      }
+    },
+    "“%1$@” goes back to how it was on %2$@, so newer saves are gone from it. The card as it is now is added to this list first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ wird auf den Stand vom %2$@ zurückgesetzt, neuere Spielstände sind dann nicht mehr darauf. Die jetzige Karte kommt vorher in diese Liste."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » revient à son état du %2$@ ; les parties plus récentes n’y seront plus. La carte actuelle est d’abord ajoutée à cette liste."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” torna com’era il %2$@, quindi i salvataggi più recenti non ci saranno più. Prima, la memory card attuale viene aggiunta a questo elenco."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” vuelve a como estaba el %2$@, así que ya no tendrá las partidas más recientes. Antes, la tarjeta actual se añade a esta lista."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” volta a como estava em %2$@, então os saves mais recentes somem dele. Antes, o cartão atual é adicionado a esta lista."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” 将恢复到 %2$@ 的状态，之后的存档将不在卡上。当前的记忆卡会先加入此列表。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعود “%1$@” إلى حالتها في %2$@، فلن تبقى عليها عمليات الحفظ الأحدث. تُضاف البطاقة الحالية إلى هذه القائمة أولًا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」は %2$@ の状態に戻り、それより新しいセーブはなくなります。現在のカードは先にこの一覧へ追加されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” 카드가 %2$@ 상태로 돌아가며, 그 뒤의 저장 데이터는 카드에서 사라집니다. 현재 카드는 먼저 이 목록에 추가됩니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏“%1$@” دەگەڕێتەوە بۆ دۆخی %2$@، بۆیە پاشەکەوتە نوێترەکانی تێدا نامێنن. پێشتر، کارتەکە بەو شێوەیەی ئێستا هەیە زیاد دەکرێت بۆ ئەم لیستە."
+          }
+        }
+      }
+    },
+    "Memory card restored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicherkarte wiederhergestellt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte mémoire restaurée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory card ripristinata."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarjeta de memoria restaurada."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cartão de memória restaurado."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆卡已恢复。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تمت استعادة بطاقة الذاكرة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモリーカードを復元しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메모리 카드를 복원했습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کارتی بیرگە گەڕێنرایەوە."
+          }
+        }
+      }
+    },
+    "Close the game first, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beende zuerst das Spiel und versuche es dann erneut."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermez d’abord le jeu, puis réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiudi prima il gioco, poi riprova."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cierra primero el juego y vuelve a intentarlo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feche o jogo primeiro e tente de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先关闭游戏，然后重试。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أغلق اللعبة أولًا ثم حاول مرة أخرى."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先にゲームを終了してから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 게임을 닫은 다음 다시 시도하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سەرەتا یارییەکە دابخە، پاشان دووبارە هەوڵ بدەوە."
           }
         }
       }
@@ -194119,6 +194834,136 @@
         }
       }
     },
+    "Continue where you left off?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد المتابعة من حيث توقفت؟"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لەو شوێنەوە بەردەوام دەبیت کە لێی وەستایت؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dort weitermachen, wo du aufgehört hast?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Continuar donde lo dejaste?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre là où vous en étiez ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprendere da dove avevi lasciato?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の続きから再開しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중단한 곳부터 계속할까요?"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar de onde você parou?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从上次中断的地方继续？"
+          }
+        }
+      }
+    },
+    "Start from the beginning" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البدء من البداية"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لە سەرەتاوە دەست پێ بکە"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von vorne beginnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar desde el principio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commencer depuis le début"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inizia da capo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初から始める"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "처음부터 시작"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Começar do início"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从头开始"
+          }
+        }
+      }
+    },
     "Do Not Ask Again" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -200160,6 +201005,136 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "تەقە دەکات تا دووبارە لێی دەدەیت یان یارییەکە ڕادەگریت."
+          }
+        }
+      }
+    },
+    "Keep Pressed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يبقى مضغوطًا"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "گوشراو دەمێنێتەوە"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bleibt gedrückt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejar pulsado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reste enfoncé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resta premuto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "押した状態を維持"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "누른 상태 유지"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fica pressionado"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保持按下"
+          }
+        }
+      }
+    },
+    "Tap Split to use Keep Pressed on one of these buttons." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المس «فصل» لاستخدام «يبقى مضغوطًا» مع أحد هذه الأزرار."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«جیاکردنەوە» دابگرە بۆ بەکارهێنانی «گوشراو دەمێنێتەوە» لەسەر یەکێک لەم دوگمانە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe auf „Teilen“, um „Bleibt gedrückt“ für eine dieser Tasten zu nutzen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca Separar para usar Dejar pulsado en uno de estos botones."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez Séparer pour utiliser Reste enfoncé sur l’un de ces boutons."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca Dividi per usare Resta premuto su uno di questi pulsanti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「分割」をタップすると、これらのボタンの1つで「押した状態を維持」を使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘나누기’를 탭하면 이 버튼 중 하나에 ‘누른 상태 유지’를 사용할 수 있습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque em Separar para usar Fica pressionado em um destes botões."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按“拆分”，即可对其中一个按键使用“保持按下”。"
           }
         }
       }
@@ -211080,6 +212055,1176 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "خوارەوەی ڕاست"
+          }
+        }
+      }
+    },
+    "The card is backed up." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Karte ist gesichert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La carte est sauvegardée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il backup della memory card è stato eseguito."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copia de la tarjeta está hecha."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O backup do cartão está feito."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆卡已备份。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم نسخ البطاقة احتياطيًا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カードはバックアップされています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드가 백업되었습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یەدەگی کارتەکە گیراوە."
+          }
+        }
+      }
+    },
+    "Memory card restored. To use it, choose it in Slot 1 or Slot 2." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speicherkarte wiederhergestellt. Wähle sie in Slot 1 oder Slot 2 aus, um sie zu benutzen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte mémoire restaurée. Pour l’utiliser, choisissez-la dans l’emplacement 1 ou 2."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory card ripristinata. Per usarla, sceglila nello Slot 1 o nello Slot 2."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarjeta de memoria restaurada. Para usarla, elígela en la Ranura 1 o la Ranura 2."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cartão de memória restaurado. Para usá-lo, escolha-o no Slot 1 ou no Slot 2."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆卡已恢复。要使用它，请在插槽 1 或插槽 2 中选择它。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تمت استعادة بطاقة الذاكرة. لاستخدامها، اخترها في الفتحة 1 أو الفتحة 2."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモリーカードを復元しました。使うには、スロット 1 またはスロット 2 で選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메모리 카드를 복원했습니다. 사용하려면 슬롯 1 또는 슬롯 2에서 선택하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کارتی بیرگە گەڕێنرایەوە. بۆ بەکارهێنانی، لە خانەی 1 یان خانەی 2 هەڵیبژێرە."
+          }
+        }
+      }
+    },
+    "Before a restore" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vor einer Wiederherstellung"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avant une restauration"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prima di un ripristino"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antes de restaurar"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antes de restaurar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复前"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قبل الاستعادة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復元前"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복원 전"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پێش گەڕاندنەوە"
+          }
+        }
+      }
+    },
+    "All Saves" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Spielstände"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les sauvegardes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutti i salvataggi"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas las partidas"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos os saves"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有存档"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كل عمليات الحفظ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのセーブ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 세이브"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەموو پاشەکەوتەکان"
+          }
+        }
+      }
+    },
+    "Puts all your memory cards and save states in one file. Keep it in iCloud Drive and you can restore it on another device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legt alle deine Speicherkarten und Save States in eine Datei. Bewahre sie in iCloud Drive auf, dann kannst du sie auf einem anderen Gerät wiederherstellen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Met toutes vos cartes mémoire et tous vos états sauvegardés dans un seul fichier. Gardez-le dans iCloud Drive pour pouvoir le restaurer sur un autre appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mette tutte le memory card e gli stati salvati in un solo file. Tienilo in iCloud Drive e potrai ripristinarlo su un altro dispositivo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pone todas tus tarjetas de memoria y estados guardados en un solo archivo. Guárdalo en iCloud Drive y podrás restaurarlo en otro dispositivo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coloca todos os seus cartões de memória e estados salvos em um só arquivo. Guarde-o no iCloud Drive e você poderá restaurá-lo em outro dispositivo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将所有记忆卡和即时存档放入一个文件。把它保存在 iCloud 云盘中，就可以在其他设备上恢复。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يضع كل بطاقات الذاكرة وحالات الحفظ في ملف واحد. احتفظ به في iCloud Drive لتتمكن من استعادته على جهاز آخر."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのメモリーカードとステートセーブを1つのファイルにまとめます。iCloud Drive に保存しておけば、別のデバイスで復元できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 메모리 카드와 세이브 스테이트를 파일 하나에 담습니다. iCloud Drive에 보관하면 다른 기기에서 복원할 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەموو کارتەکانی بیرگە و دۆخە پاشەکەوتکراوەکانت دەخاتە یەک فایلەوە. لە iCloud Drive هەڵیبگرە بۆ ئەوەی بتوانیت لە ئامێرێکی تر بیگەڕێنیتەوە."
+          }
+        }
+      }
+    },
+    "Back Up All Saves" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Spielstände sichern"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout sauvegarder"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esegui backup di tutti i salvataggi"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hacer copia de todas las partidas"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fazer backup de todos os saves"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "备份所有存档"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نسخ كل عمليات الحفظ احتياطيًا"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのセーブをバックアップ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 세이브 백업"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یەدەگی هەموو پاشەکەوتەکان بگرە"
+          }
+        }
+      }
+    },
+    "Restore Saves" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spielstände wiederherstellen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurer les sauvegardes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina salvataggi"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurar partidas"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurar saves"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复存档"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استعادة عمليات الحفظ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "セーブを復元"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세이브 복원"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "گەڕاندنەوەی پاشەکەوتەکان"
+          }
+        }
+      }
+    },
+    "Takes a file from Back Up All Saves, or a folder card you exported." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimmt eine Datei von „Alle Spielstände sichern“ oder eine Ordner-Speicherkarte, die du exportiert hast."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accepte un fichier créé avec « Tout sauvegarder » ou une carte mémoire dossier que vous avez exportée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accetta un file creato con “Esegui backup di tutti i salvataggi” o una memory card cartella che hai esportato."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acepta un archivo de “Hacer copia de todas las partidas” o una tarjeta de memoria en carpeta que hayas exportado."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceita um arquivo de “Fazer backup de todos os saves” ou um cartão de memória em pasta que você exportou."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可使用“备份所有存档”生成的文件，或您导出的文件夹记忆卡。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يقبل ملفًا من “نسخ كل عمليات الحفظ احتياطيًا” أو بطاقة ذاكرة مجلد صدّرتها."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「すべてのセーブをバックアップ」で作ったファイル、または書き出したフォルダーメモリーカードを使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“모든 세이브 백업”으로 만든 파일이나 내보낸 폴더 메모리 카드를 사용할 수 있습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فایلێک لە “یەدەگی هەموو پاشەکەوتەکان بگرە” وەردەگرێت، یان کارتی بیرگەی بوخچەیی کە هەناردەت کردووە."
+          }
+        }
+      }
+    },
+    "A card in the file replaces yours if the name is the same. Yours is added to Backups first. Your save states all stay. If a slot is taken, the one from the file goes to a free slot." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Karte aus der Datei ersetzt deine, wenn der Name gleich ist. Deine kommt vorher zu den Backups. Deine Save States bleiben alle. Ist ein Slot belegt, kommt der Save State aus der Datei in einen freien Slot."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une carte du fichier remplace la vôtre si elle porte le même nom. La vôtre est d’abord ajoutée aux Sauvegardes. Tous vos états sauvegardés restent. Si un emplacement est pris, l’état du fichier va dans un emplacement libre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una memory card del file sostituisce la tua se il nome è uguale. Prima, la tua viene aggiunta ai Backup. I tuoi stati salvati restano tutti. Se uno slot è occupato, lo stato del file va in uno slot libero."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una tarjeta del archivo reemplaza la tuya si tiene el mismo nombre. Antes, la tuya se añade a Copias de seguridad. Todos tus estados guardados se quedan. Si una ranura está ocupada, el estado del archivo va a una ranura libre."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um cartão do arquivo substitui o seu se o nome for igual. Antes, o seu é adicionado aos Backups. Todos os seus estados salvos ficam. Se um slot estiver ocupado, o estado do arquivo vai para um slot livre."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果名称相同，文件中的记忆卡会替换您的记忆卡，您的记忆卡会先加入“备份”。您的即时存档全部保留。如果槽位已被占用，文件中的即时存档会放入空槽位。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحل بطاقة من الملف محل بطاقتك إذا كان الاسم نفسه. تُضاف بطاقتك إلى النسخ الاحتياطية أولًا. تبقى كل حالات الحفظ لديك. إذا كانت الفتحة مشغولة، تذهب الحالة من الملف إلى فتحة فارغة."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前が同じ場合、ファイル内のカードが今のカードと入れ替わります。今のカードは先に「バックアップ」へ追加されます。今あるステートセーブはすべて残ります。スロットが使用中なら、ファイルのステートセーブは空いているスロットに入ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름이 같으면 파일의 카드가 현재 카드를 바꿉니다. 현재 카드는 먼저 백업에 추가됩니다. 현재 세이브 스테이트는 모두 그대로 남습니다. 슬롯이 사용 중이면 파일의 세이브 스테이트는 빈 슬롯에 들어갑니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئەگەر ناوەکە هەمان ناو بێت، کارتێکی ناو فایلەکە شوێنی کارتەکەت دەگرێتەوە. پێشتر کارتەکەی خۆت زیاد دەکرێت بۆ یەدەگەکان. هەموو دۆخە پاشەکەوتکراوەکانت دەمێننەوە. ئەگەر خانەیەک گیرابێت، ئەوەی ناو فایلەکە دەچێتە خانەیەکی بەتاڵ."
+          }
+        }
+      }
+    },
+    "There are no saves to back up yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es gibt noch keine Spielstände zum Sichern."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’y a encore rien à sauvegarder."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ci sono ancora salvataggi di cui fare il backup."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay partidas que copiar."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda não há saves para fazer backup."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有可备份的存档。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد عمليات حفظ لنسخها بعد."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックアップするセーブはまだありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 백업할 세이브가 없습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هێشتا هیچ پاشەکەوتێک نییە بۆ یەدەگگرتن."
+          }
+        }
+      }
+    },
+    "This is not an ARMSX2 backup, or the file is damaged." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist kein ARMSX2-Backup, oder die Datei ist beschädigt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce n’est pas une sauvegarde ARMSX2, ou le fichier est endommagé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo non è un backup di ARMSX2 oppure il file è danneggiato."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto no es una copia de ARMSX2 o el archivo está dañado."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isto não é um backup do ARMSX2 ou o arquivo está danificado."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这不是 ARMSX2 备份，或文件已损坏。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذه ليست نسخة احتياطية من ARMSX2، أو أن الملف تالف."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 のバックアップではないか、ファイルが破損しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ARMSX2 백업이 아니거나 파일이 손상되었습니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئەمە یەدەگی ARMSX2 نییە، یان فایلەکە تێکچووە."
+          }
+        }
+      }
+    },
+    "Memory cards restored: %1$d. Save states restored: %2$d. To use a card, choose it in Slot 1 or Slot 2." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederhergestellte Speicherkarten: %1$d. Wiederhergestellte Save States: %2$d. Wähle eine Karte in Slot 1 oder Slot 2 aus, um sie zu benutzen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cartes mémoire restaurées : %1$d. États sauvegardés restaurés : %2$d. Pour utiliser une carte, choisissez-la dans l’emplacement 1 ou 2."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory card ripristinate: %1$d. Stati salvati ripristinati: %2$d. Per usare una memory card, sceglila nello Slot 1 o nello Slot 2."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarjetas de memoria restauradas: %1$d. Estados guardados restaurados: %2$d. Para usar una tarjeta, elígela en la Ranura 1 o la Ranura 2."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cartões de memória restaurados: %1$d. Estados salvos restaurados: %2$d. Para usar um cartão, escolha-o no Slot 1 ou no Slot 2."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已恢复的记忆卡：%1$d。已恢复的即时存档：%2$d。要使用记忆卡，请在插槽 1 或插槽 2 中选择它。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بطاقات الذاكرة المستعادة: %1$d. حالات الحفظ المستعادة: %2$d. لاستخدام بطاقة، اخترها في الفتحة 1 أو الفتحة 2."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復元したメモリーカード：%1$d。復元したステートセーブ：%2$d。カードを使うには、スロット 1 またはスロット 2 で選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복원한 메모리 카드: %1$d. 복원한 세이브 스테이트: %2$d. 카드를 사용하려면 슬롯 1 또는 슬롯 2에서 선택하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کارتی بیرگەی گەڕێنراوە: %1$d. دۆخی پاشەکەوتکراوی گەڕێنراوە: %2$d. بۆ بەکارهێنانی کارتێک، لە خانەی 1 یان خانەی 2 هەڵیبژێرە."
+          }
+        }
+      }
+    },
+    "Left out because they are empty or damaged: %d." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgelassen, weil leer oder beschädigt: %d."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éléments laissés de côté, car vides ou endommagés : %d."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elementi esclusi perché vuoti o danneggiati: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elementos omitidos porque están vacíos o dañados: %d."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Itens deixados de fora porque estão vazios ou danificados: %d."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "因为空白或已损坏而跳过：%d。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عناصر تُركت لأنها فارغة أو تالفة: %d."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空または破損しているため除外したもの：%d。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비어 있거나 손상되어 제외됨: %d."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لابران چونکە بەتاڵن یان تێکچوون: %d."
+          }
+        }
+      }
+    },
+    "Could not be saved on this device: %d. Try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konnte nicht auf diesem Gerät gespeichert werden: %d. Versuche es erneut."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éléments non enregistrés sur cet appareil : %d. Réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elementi non salvati su questo dispositivo: %d. Riprova."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elementos que no se pudieron guardar en este dispositivo: %d. Inténtalo de nuevo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Itens que não puderam ser salvos neste dispositivo: %d. Tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存到此设备：%d。请重试。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر حفظ عناصر على هذا الجهاز: %d. حاول مرة أخرى."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイスに保存できなかったもの：%d。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에 저장하지 못함: %d. 다시 시도하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نەتوانرا لەم ئامێرە پاشەکەوت بکرێت: %d. دووبارە هەوڵ بدەوە."
+          }
+        }
+      }
+    },
+    "The backup could not be made. Try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Backup konnte nicht erstellt werden. Versuche es erneut."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sauvegarde n’a pas pu être créée. Réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile creare il backup. Riprova."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo crear la copia. Inténtalo de nuevo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível criar o backup. Tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法创建备份。请重试。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر إنشاء النسخة الاحتياطية. حاول مرة أخرى."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バックアップを作成できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "백업을 만들 수 없습니다. 다시 시도하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نەتوانرا یەدەگەکە دروست بکرێت. دووبارە هەوڵ بدەوە."
+          }
+        }
+      }
+    },
+    "Save states not restored because all slots of their game are full: %d." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht wiederhergestellte Save States, weil alle Slots des Spiels voll sind: %d."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "États non restaurés, car tous les emplacements de leur jeu sont pleins : %d."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stati non ripristinati perché tutti gli slot del loro gioco sono pieni: %d."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estados no restaurados porque todas las ranuras de su juego están llenas: %d."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estados não restaurados porque todos os slots do jogo estão cheios: %d."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "因游戏的所有槽位已满而未恢复的即时存档：%d。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حالات حفظ لم تُستعد لأن كل فتحات لعبتها ممتلئة: %d."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームのスロットがすべて埋まっているため復元できなかったステートセーブ：%d。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임의 모든 슬롯이 차서 복원하지 못한 세이브 스테이트: %d."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئەو دۆخانەی نەگەڕێنرانەوە چونکە هەموو خانەکانی یارییەکەیان پڕن: %d."
+          }
+        }
+      }
+    },
+    "Include games in iPhone backup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spiele im iPhone-Backup sichern"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inclure les jeux dans la sauvegarde de l’iPhone"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includi i giochi nel backup dell’iPhone"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluir los juegos en la copia del iPhone"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluir jogos no backup do iPhone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 备份中包含游戏"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تضمين الألعاب في النسخ الاحتياطي للـ iPhone"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームを iPhone のバックアップに含める"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 백업에 게임 포함"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یارییەکان لە یەدەگی iPhone دابنێ"
+          }
+        }
+      }
+    },
+    "Off, backups are much smaller and saves are still in them. On a new iPhone you then import your games again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus: Backups sind viel kleiner und enthalten deine Spielstände weiterhin. Auf einem neuen iPhone importierst du deine Spiele dann erneut."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé, les sauvegardes sont bien plus petites et contiennent toujours vos parties. Sur un nouvel iPhone, vous devrez réimporter vos jeux."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se disattivato, i backup sono molto più piccoli e contengono ancora i salvataggi. Su un nuovo iPhone dovrai importare di nuovo i giochi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si está desactivado, las copias ocupan mucho menos y siguen incluyendo tus partidas. En un iPhone nuevo tendrás que importar los juegos otra vez."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desativado, os backups ficam bem menores e ainda incluem os saves. Em um iPhone novo, você importa os jogos de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭后，备份会小很多，并且仍包含存档。换新 iPhone 后需要重新导入游戏。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند الإيقاف تصبح النسخ الاحتياطية أصغر بكثير وتبقى عمليات الحفظ فيها. على iPhone جديد عليك استيراد ألعابك من جديد."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフにするとバックアップがかなり小さくなり、セーブは引き続き含まれます。新しい iPhone ではゲームをもう一度読み込んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끄면 백업이 훨씬 작아지고 세이브는 그대로 포함됩니다. 새 iPhone에서는 게임을 다시 가져와야 합니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کاتێک ناچالاکە، یەدەگەکان زۆر بچووکترن و پاشەکەوتەکان هێشتا تێیاندان. لە iPhone ـێکی نوێدا یارییەکانت دووبارە هاوردە بکە."
           }
         }
       }

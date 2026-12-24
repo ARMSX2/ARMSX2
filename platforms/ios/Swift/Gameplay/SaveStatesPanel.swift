@@ -286,7 +286,7 @@ struct SaveStatesPanel: View {
                 card(
                     title: settings.localized("Auto and quick"),
                     detail: nil,
-                    rows: current.filter { $0.kind == .auto || $0.kind == .quick },
+                    rows: current.filter { [.auto, .olderAuto, .quick].contains($0.kind) },
                     latest: latest
                 )
             }
@@ -543,6 +543,8 @@ struct SaveStatesPanel: View {
                     autoSaveOpen = true
                 },
             ] + (row.occupied ? [deleteItem(for: row)] : [])
+        case .olderAuto:
+            []
         }
     }
 

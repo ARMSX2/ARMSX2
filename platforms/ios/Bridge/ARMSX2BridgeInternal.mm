@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #import "ARMSX2BridgeInternal.h"
+#import <GameController/GameController.h>
+#import <MetalKit/MetalKit.h>
+#import "ARMSX2iOS-Swift.h"
 
 #include "Config.h"
 #include "CDVD/IsoFileFormats.h"
@@ -308,7 +311,7 @@ BOOL ARMSX2IsSupportedGameImageAtPath(NSString* path)
     NSString* ext = path.pathExtension.lowercaseString;
     if ([ext isEqualToString:@"iso"] || [ext isEqualToString:@"img"] || [ext isEqualToString:@"chd"] ||
         [ext isEqualToString:@"cso"] || [ext isEqualToString:@"zso"] || [ext isEqualToString:@"gz"] ||
-        [ext isEqualToString:@"mdf"] || [ext isEqualToString:@"elf"])
+        [ext isEqualToString:@"mdf"] || [ext isEqualToString:@"elf"] || [ext isEqualToString:@"m3u"])
         return YES;
 
     if ([ext isEqualToString:@"bin"]) {
@@ -364,6 +367,14 @@ NSString* ARMSX2ResolveISOPath(NSString* isoName)
     return nil;
 }
 
+// The discs of a .m3u playlist in its order, or the file itself.
+NSArray<NSString*>* ARMSX2DiscsAtPath(NSString* path)
+{
+    if (path.length == 0)
+        return @[];
+    return [path.pathExtension.lowercaseString isEqualToString:@"m3u"] ? [M3uPlaylist discsAtPath:path] : @[path];
+}
+
 // The running VM and every metadata scan share one InputIsoFile, so scanning the disc a
 // game plays from closes it under the game and later reads return zero blocks.
 // GameList.h says PopulateEntryFromPath must not be called while the system is running.
@@ -373,7 +384,7 @@ bool ARMSX2PathIsRunningDisc(NSString* resolvedPath)
         return false;
 
     const std::string running = VMManager::GetDiscPath();
-    return !running.empty() && running == resolvedPath.UTF8String;
+    return !running.empty() && [ARMSX2DiscsAtPath(resolvedPath) containsObject:ARMSX2NSStringFromStdString(running)];
 }
 
 static void ARMSX2NoteRunningDiscScan(NSString* path)
@@ -389,7 +400,7 @@ static void ARMSX2NoteRunningDiscScan(NSString* path)
 
 BOOL ARMSX2PopulateGameListEntryForISO(NSString* isoName, GameList::Entry* entry, NSString** resolvedPath)
 {
-    NSString* path = ARMSX2ResolveISOPath(isoName);
+    NSString* path = ARMSX2DiscsAtPath(ARMSX2ResolveISOPath(isoName)).firstObject;
     if (resolvedPath)
         *resolvedPath = path;
 

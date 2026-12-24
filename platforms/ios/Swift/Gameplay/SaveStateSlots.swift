@@ -119,9 +119,12 @@ struct SaveStateSlot: Identifiable {
         /// A manual save in slot 9 or 10 from before those rows became Auto-save and Quick Save.
         case older
         case auto
+        /// The Auto-save before that one.
+        case olderAuto
         case quick
     }
 
+    static let olderAutoSlot = -3
     static let autoSlot = -2
     static let quickSlot = 0
 
@@ -138,6 +141,7 @@ struct SaveStateSlot: Identifiable {
     var symbol: String? {
         switch kind {
         case .auto: "cloud.fill"
+        case .olderAuto: "cloud"
         case .quick: "bolt.fill"
         case .manual, .older: nil
         }
@@ -157,15 +161,16 @@ struct SaveStateSlot: Identifiable {
         case .manual: String(format: settings.localized("Slot %d"), slot)
         case .older: String(format: settings.localized("Older Slot %d"), slot)
         case .auto: settings.localized("Auto-save")
+        case .olderAuto: settings.localized("Older Auto-save")
         case .quick: settings.localized("Quick Save")
         }
     }
 
     var isNameable: Bool { kind == .manual || kind == .older }
     var isLocked: Bool { isNameable && occupied && metadata?.locked == true }
-    var hasSave: Bool { kind != .auto }
-    /// Auto-save keeps its "..." while empty: its settings live there.
-    var hasMore: Bool { occupied || kind == .auto }
+    var hasSave: Bool { kind != .auto && kind != .olderAuto }
+    /// Auto-save keeps its "..." while empty: its settings live there. Its Delete takes the older one too.
+    var hasMore: Bool { kind == .auto || occupied && kind != .olderAuto }
 
     static let nameLimit = 32
 
@@ -176,7 +181,7 @@ struct SaveStateSlot: Identifiable {
         return String(line.prefix(nameLimit))
     }
 
-    /// Rows 1–8 always, Older 9 and 10 only while they hold a state, then Auto-save and Quick Save.
+    /// Rows 1–8 always, Older 9 and 10 only while they hold a state, then the Auto-saves and Quick Save.
     static func rows(
         from files: [SaveStateFile],
         metadata: (SaveStateFile) -> SaveStateMetadata?
@@ -188,6 +193,7 @@ struct SaveStateSlot: Identifiable {
         var rows = (1...8).compactMap { bySlot[$0].map { row($0, .manual) } }
         rows += [9, 10].compactMap { bySlot[$0].flatMap { $0.occupied ? row($0, .older) : nil } }
         if let auto = bySlot[autoSlot] { rows.append(row(auto, .auto)) }
+        if let auto = bySlot[olderAutoSlot], auto.occupied { rows.append(row(auto, .olderAuto)) }
         if let quick = bySlot[quickSlot] { rows.append(row(quick, .quick)) }
         return rows
     }
@@ -393,12 +399,15 @@ final class SaveStateAutoSave {
             app.endBackgroundTask(background)
             background = .invalid
         }
+        func saveIfDue() {
+            let settings = SettingsStore.shared
+            guard settings.autoSaveEnabled, settings.autoSaveOnLeave, sinceWrite >= 60 else { return end() }
+            save(leaving: true) { _ in end() }
+        }
         background = app.beginBackgroundTask(withName: "Auto-save") { end() }
         guard ARMSX2Bridge.isWritingMemoryCard() else {
             pause()
-            let settings = SettingsStore.shared
-            guard settings.autoSaveEnabled, settings.autoSaveOnLeave, sinceWrite >= 60 else { return end() }
-            return save(leaving: true) { _ in end() }
+            return saveIfDue()
         }
         cardWait = Task {
             while ARMSX2Bridge.isWritingMemoryCard(), !Task.isCancelled {
@@ -408,11 +417,11 @@ final class SaveStateAutoSave {
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            if !Task.isCancelled {
-                pause()
-                restorePause()
-            }
-            end()
+            guard !Task.isCancelled else { return end() }
+            pause()
+            restorePause()
+            // The app switcher and Control Center leave the app its GPU.
+            if app.applicationState == .background { end() } else { saveIfDue() }
         }
     }
 
@@ -466,6 +475,7 @@ final class SaveStateAutoSave {
                 let played = ARMSX2Bridge.currentGamePlayedSeconds()
                 self.saving = false
                 if ok {
+                    GameSession.shared.didAutoSave()
                     self.sinceWrite = 0
                     self.playedSinceAutoSave = false
                     if let file = await SaveStateFile.current().first(where: { $0.slot == SaveStateSlot.autoSlot }) {

@@ -46,6 +46,7 @@ struct GameListView: View {
     @State private var appearance = GameLibraryAppearance.shared
     @State private var library = GameLibraryModel.shared
     @State private var controller = GameLibraryControllerCoordinator()
+    @AppStorage("ARMSX2iOSGameMenuHintShown") private var menuHintShown = false
     // SettingsStore owns background configuration; the shared container renders it.
     private var hasCustomBackground: Bool { settings.hasCustomBackground }
 
@@ -223,6 +224,37 @@ struct GameListView: View {
         }
     }
 
+    /// Waits for what covers the library, such as the result of the first import.
+    private var showsMenuHint: Bool {
+        !menuHintShown && menuTabIsActive && !library.games.isEmpty
+            && sharedMenuControllerInput?.hasConnectedController != true
+            && !fileImporter.showImportAlert && fileImporter.copying == nil
+            && GameSession.shared.pendingJITGameBoot == nil && GameSession.shared.bootDisclaimerMessage == nil
+            && ControllerPrompt.shared.request == nil
+            && library.arrangement.openFolder == nil && !library.arrangement.isEditing
+            && !controller.controllerNavigationPresentationActive
+    }
+
+    private var menuHint: some View {
+        Text(settings.localized("Hold a game in the library to open its menu, with its settings, cover, saves and cheats."))
+            .font(.subheadline)
+            .foregroundStyle(OverlayTheme.textPrimary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(OverlayFrostBackground().clipShape(.rect(cornerRadius: 14, style: .continuous)))
+            .frame(maxWidth: 360)
+            .padding(.horizontal, 16)
+            .padding(.bottom, tabBarMargin + 8)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+            .task {
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { menuHintShown = true }
+            }
+    }
+
     private var isShort: Bool { verticalSizeClass == .compact }
 
     var body: some View {
@@ -274,6 +306,12 @@ struct GameListView: View {
                                 .frame(maxWidth: isShort ? (controller.libraryContainerSize.width - 320) / 2 : nil, alignment: .leading)
                                 .padding(.bottom, isShort ? 0 : tabBarMargin)
                         }
+                    }
+                    .overlay(alignment: .bottom) {
+                        ZStack {
+                            if showsMenuHint { menuHint }
+                        }
+                        .animation(.easeOut(duration: 0.3), value: showsMenuHint)
                     }
                     .overlay(alignment: .leading) {
                         if library.arrangement.openFolder != nil {
@@ -429,7 +467,8 @@ struct GameListView: View {
                 .sheet(isPresented: $controller.showGameImporter) {
                     ImportDocumentPicker(
                         allowedContentTypes: [.item, .data, .content],
-                        allowsMultipleSelection: true
+                        allowsMultipleSelection: true,
+                        asCopy: false
                     ) { result in
                     controller.showGameImporter = false
                     switch result {
@@ -668,7 +707,7 @@ struct GameListView: View {
                 ) {
                     CheatsPatchesManagerView(
                         isoName: game.bootName,
-                        gameTitle: game.name,
+                        gameTitle: game.displayName,
                         launchContext: .library,
                         controllerInput: controllerInput
                     )
@@ -698,6 +737,7 @@ struct GameListView: View {
             controller.handleNavigationZoneChange(zone)
         }
         .onChange(of: controller.controllerContextMenuState.gameID) { _, gameID in
+            if gameID != nil { menuHintShown = true }
             pushControllerContext()
             controller.handleContextMenuGameChange(gameID)
         }
@@ -766,13 +806,4 @@ struct GameListView: View {
         controller.layoutDirection = layoutDirection
         controller.sharedMenuControllerInput = sharedMenuControllerInput
     }
-
-    /// Last path component with its disc extension (`.iso`, `.bin`, `.cue`, …) removed,
-    /// used when no matching library entry is available.
-    static func cleanGameFileName(_ value: String) -> String {
-        let fileName = (value as NSString).lastPathComponent
-        guard !fileName.isEmpty else { return value }
-        return (fileName as NSString).deletingPathExtension
-    }
-
 }

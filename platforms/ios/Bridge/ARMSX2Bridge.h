@@ -43,6 +43,20 @@ typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
 @property (nonatomic, strong, nullable) NSData *previewPNGData;
 @end
 
+@interface ARMSX2MemoryCardBackup : NSObject
+@property (nonatomic, copy, nonnull) NSString *path;
+@property (nonatomic, strong, nonnull) NSDate *takenAt;
+/// Of the card's contents, not of the kept file.
+@property (nonatomic, assign) unsigned long long sizeBytes;
+/// The space the kept file takes.
+@property (nonatomic, assign) int64_t byteCount;
+/// NO for a damaged card that was kept before a restore.
+@property (nonatomic, assign, getter=isHealthy) BOOL healthy;
+@property (nonatomic, assign) BOOL beforeRestore;
+/// The serial of the game that was starting, or empty.
+@property (nonatomic, copy, nonnull) NSString *game;
+@end
+
 @interface ARMSX2BIOSInfo : NSObject
 @property (nonatomic, copy, nonnull) NSString *fileName;
 @property (nonatomic, copy, nonnull) NSString *filePath;
@@ -59,6 +73,19 @@ typedef NS_ENUM(NSInteger, ARMSX2PadButton) {
 @property (nonatomic, assign) NSTimeInterval duration;
 @end
 
+@interface ARMSX2SavesResult : NSObject
+/// What went wrong. Nil after a cancel, too.
+@property (nonatomic, copy, nullable) NSString *problem;
+@property (nonatomic, assign) NSInteger cards;
+@property (nonatomic, assign) NSInteger states;
+/// Empty or damaged, so left out.
+@property (nonatomic, assign) NSInteger damaged;
+/// Could not be written, though there is space.
+@property (nonatomic, assign) NSInteger failed;
+/// Save states left out because their game has no free slot.
+@property (nonatomic, assign) NSInteger withoutSlot;
+@end
+
 typedef void (^ARMSX2SaveStateCompletion)(BOOL success);
 typedef void (^ARMSX2TemporaryStateCreationCompletion)(NSString * _Nullable token);
 typedef void (^ARMSX2RetroAchievementsCompletion)(BOOL success, NSString * _Nonnull message);
@@ -70,12 +97,15 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (nullable NSString *)currentISOPath;
 + (nullable NSString *)currentGameISOName;
 + (nullable NSString *)discInDriveName;
++ (nonnull NSString *)libraryNameForPath:(nonnull NSString *)path NS_SWIFT_NAME(libraryName(forPath:));
++ (nonnull NSArray<NSString *> *)discNamesForGame:(nonnull NSString *)isoName NS_SWIFT_NAME(discNames(forGame:));
 + (nonnull NSString *)isoDirectory;
 + (nonnull NSString *)documentsDirectory;
 + (nonnull NSArray<NSDictionary<ARMSX2GameLibraryKey, id> *> *)availableISOEntries;
 // True for a file the library lists, so an import can't report one that never appears.
 + (BOOL)isGameImageAtPath:(nonnull NSString *)path NS_SWIFT_NAME(isGameImage(atPath:));
 + (nonnull NSDictionary<ARMSX2GameLibraryKey, NSString *> *)gameMetadataForISO:(nonnull NSString *)isoName;
++ (nullable NSString *)englishTitleForSerial:(nonnull NSString *)serial NS_SWIFT_NAME(englishTitle(forSerial:));
 + (nullable NSString *)linkedDiscPathForELF:(nonnull NSString *)elfName NS_SWIFT_NAME(linkedDiscPath(forELF:));
 + (void)setLinkedDiscPath:(nullable NSString *)discPath forELF:(nonnull NSString *)elfName NS_SWIFT_NAME(setLinkedDiscPath(_:forELF:));
 + (nonnull NSString *)clearCacheForISO:(nonnull NSString *)isoName NS_SWIFT_NAME(clearCache(forISO:));
@@ -86,7 +116,8 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // ISO boot
 + (BOOL)canResolveISO:(nonnull NSString *)isoName NS_SWIFT_NAME(canResolveISO(_:));
-+ (void)bootISO:(nonnull NSString *)isoName;
+/// The game is a playlist, or the disc itself.
++ (void)bootISO:(nonnull NSString *)isoName ofGame:(nonnull NSString *)game NS_SWIFT_NAME(bootISO(_:ofGame:));
 
 // Favorites
 + (BOOL)isFavorite:(nonnull NSString *)isoName;
@@ -98,6 +129,9 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // Pad input
 + (void)setPadButton:(ARMSX2PadButton)button pressed:(BOOL)pressed;
+/// `key` is a USB HID usage. NO for a key the game has no use for.
++ (BOOL)setKeyboardKey:(NSInteger)key down:(BOOL)down;
++ (void)releaseKeyboardKeys;
 /// Plays the phases on the first pad in game time, 0 `repeats` until stopped. One started in a paused game waits for it.
 /// Pausing stops it, and Hardcore refuses it.
 + (BOOL)startPadMacro:(nonnull NSString *)name phases:(nonnull const ARMSX2PadMacroPhase *)phases
@@ -128,7 +162,7 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (void)startButtonCapture;
 + (void)stopButtonCapture;
 + (void)pollGamepadForCapture;  // call from main thread when VM is not running
-+ (int)capturedButton;  // returns SDL_GamepadButton or -1
++ (int)capturedButton;  // returns SDL_GamepadButton, GAMEPAD_LEFT_TRIGGER, GAMEPAD_RIGHT_TRIGGER or -1
 + (void)setButtonMapping:(int)ps2Index toSDLButton:(int)sdlButton;
 + (int)getButtonMapping:(int)ps2Index;
 + (void)resetButtonMappings;
@@ -481,6 +515,23 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 + (void)setMemoryCardName:(nonnull NSString *)name forSlot:(NSInteger)slot enabled:(BOOL)enabled NS_SWIFT_NAME(setMemoryCard(name:forSlot:enabled:));
 + (BOOL)createMemoryCardNamed:(nonnull NSString *)name sizeMB:(NSInteger)sizeMB folder:(BOOL)folder NS_SWIFT_NAME(createMemoryCard(named:sizeMB:folder:));
 + (BOOL)deleteMemoryCardNamed:(nonnull NSString *)name NS_SWIFT_NAME(deleteMemoryCard(named:));
+
+/// No game is running, starting or stopping, so nothing holds a card open. Any thread.
++ (BOOL)areMemoryCardsClosed;
+/// Newest first.
++ (nonnull NSArray<ARMSX2MemoryCardBackup *> *)memoryCardBackupsForCardNamed:(nonnull NSString *)name NS_SWIFT_NAME(memoryCardBackups(forCard:));
+// The core makes backups when a game starts.
++ (nonnull NSArray<NSString *> *)memoryCardsWithBackups;
+/// These two return what went wrong, and refuse while a game is open. They block, so never from the main thread.
+/// Makes no second copy when the newest backup already matches the card.
++ (nullable NSString *)backUpMemoryCard:(nonnull NSString *)name NS_SWIFT_NAME(backUpMemoryCard(_:));
++ (nullable NSString *)restoreMemoryCardBackup:(nonnull NSString *)path ofCard:(nonnull NSString *)name NS_SWIFT_NAME(restoreMemoryCardBackup(_:of:));
+
+// One zip of every memory card and save state, or of one card. These block and refuse while a game is open too.
+/// After a problem or a cancel there is no file.
++ (nonnull ARMSX2SavesResult *)writeSavesToPath:(nonnull NSString *)path card:(nullable NSString *)card freeBytes:(int64_t)freeBytes progress:(nonnull NSProgress *)progress NS_SWIFT_NAME(writeSaves(toPath:card:freeBytes:progress:));
+/// `staging` is a new folder on the same volume for the files that are not checked yet.
++ (nonnull ARMSX2SavesResult *)restoreSavesFromPath:(nonnull NSString *)path staging:(nonnull NSString *)staging freeBytes:(int64_t)freeBytes progress:(nonnull NSProgress *)progress NS_SWIFT_NAME(restoreSaves(fromPath:staging:freeBytes:progress:));
 
 @end
 
