@@ -1271,6 +1271,50 @@ TEST_F(FileCardKind, ACardFormattedForAnotherSizeStaysAsItIs)
 	EXPECT_EQ(DataOfPage(3), std::string(512, LetterOf(3)));
 }
 
+// An 8 MB card with spare bytes that has lost its last 256 KB is as long as one without them. Its ECC tells, also with
+// damage in two of the four parts of its first page.
+TEST_F(FileCardKind, ACutCardWithSpareBytesIsReadWithThem)
+{
+	std::string contents = Card(true, PAGES, PAGES / 2).substr(0, PAGES * 512);
+	for (const bool damaged : {false, true})
+	{
+		if (damaged)
+		{
+			contents[300] ^= 1;
+			contents[400] ^= 1;
+		}
+		for (const char* const name : {"card.ps2", "card.bin"})
+		{
+			SCOPED_TRACE(fmt::format("{} {}", name, damaged ? "damaged" : "whole"));
+			Insert(name, contents);
+			ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+			EXPECT_EQ(PagesOfTheMountedCard(), 15887u);
+			EXPECT_EQ(DataOfPage(3), std::string(512, LetterOf(3)));
+
+			FileMcd_EmuClose();
+			std::string after = ReadHostFile(dir.Path() / name);
+			after.replace(528, 8, contents, 528, 8); // the checksum of what was written
+			EXPECT_TRUE(after == contents);
+		}
+	}
+}
+
+// Without spare bytes the second page stands where the ECC would be. It starts with a checksum of eight bytes, in which any
+// of the first parts of an ECC can turn up.
+TEST_F(FileCardKind, OnePartThatLooksLikeEccDoesNotMakeSpareBytes)
+{
+	for (const int part : {0, 1})
+	{
+		SCOPED_TRACE(part);
+		std::string contents = Card(false, PAGES, PAGES / 2);
+		FolderMemoryCard::CalculateECC(reinterpret_cast<u8*>(&contents[512 + part * 3]), reinterpret_cast<const u8*>(&contents[part * 128]));
+		Insert("card.ps2", contents);
+		ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+		EXPECT_EQ(PagesOfTheMountedCard(), PAGES);
+		EXPECT_EQ(DataOfPage(3), std::string(512, LetterOf(3)));
+	}
+}
+
 TEST_F(FileCardKind, ACardThatIsNotFormattedGoesByItsName)
 {
 	constexpr size_t MB = 1024 * 1024;

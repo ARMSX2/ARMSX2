@@ -129,9 +129,9 @@ enum class CardPages
 	Unsure,
 };
 
-// The header of a formatted card counts the clusters, so with the size of the file it tells. It counts fewer when a game
-// formatted the card after its file was taken for the other kind. Then the first page tells, whose spare bytes have the
-// ECC of its data. The ECC flag in the header does not: it is about the card, and is set in files of both kinds.
+// The first page of a formatted card tells: its spare bytes have the ECC of its data. Its header, which counts the clusters,
+// tells with the size of the file, except when the file was cut short, or when a game formatted the card after its file was
+// taken for the other kind. The ECC flag in the header does not: it is about the card, and is set in files of both kinds.
 // A card that is not formatted looks that way to a game in both cases, so its name decides.
 static CardPages GetCardPages(const std::string& card)
 {
@@ -149,16 +149,21 @@ static CardPages GetCardPages(const std::string& card)
 	const s64 pages = static_cast<s64>(header.clusters_per_card) * header.pages_per_cluster;
 	if (size == pages * 528)
 		return CardPages::WithSpare;
-	if (size == pages * 512)
-		return CardPages::DataOnly;
 
-	// One part that fits is enough, as a card can have damaged bits.
+	// Two of the four parts have to fit, not all, as a card can have damaged bits. One can fit by chance in a file without
+	// spare bytes, where the second page follows at once: it starts with the checksum that Close() writes.
+	int parts = 0;
 	for (int i = 0; i < 4; i++)
 	{
 		const u32 ecc = CalculateECC(&page[i * 128]);
-		if (std::memcmp(&page[512 + i * 3], &ecc, 3) == 0)
-			return CardPages::WithSpare;
+		parts += std::memcmp(&page[512 + i * 3], &ecc, 3) == 0;
 	}
+	if (parts >= 2)
+		return CardPages::WithSpare;
+
+	// Only now, as a card with spare bytes that was cut short can have this size.
+	if (size == pages * 512)
+		return CardPages::DataOnly;
 	// Without ECC the name is right if it says so. If it says spare bytes, the size has to fit pages that have them.
 	return (by_name == CardPages::DataOnly || size % 528 == 0) ? by_name : CardPages::Unsure;
 }
