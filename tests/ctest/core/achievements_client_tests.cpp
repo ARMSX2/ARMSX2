@@ -538,6 +538,16 @@ TEST_F(AchievementsClient, APlayerCanLogInAgainBeforeTheAnswerToTheLoginBeforeTh
 	EXPECT_EQ(StubHost::TakeLoginRequests(), 0);
 }
 
+// Android keeps the name with the token too, and puts it back at the next start.
+TEST_F(AchievementsClient, ALogoutForgetsTheNameKeptWithTheToken)
+{
+	SaveLogin(Server::TOKEN);
+	Secrets().SetStringValue("Achievements", "Username", "User");
+	Achievements::Logout();
+	EXPECT_FALSE(Secrets().ContainsValue("Achievements", "Token"));
+	EXPECT_FALSE(Secrets().ContainsValue("Achievements", "Username"));
+}
+
 TEST_F(AchievementsClient, ASavedLoginThatHasExpiredAsksForANewOne)
 {
 	SaveLogin("OldToken");

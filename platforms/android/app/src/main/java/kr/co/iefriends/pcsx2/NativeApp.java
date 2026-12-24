@@ -493,7 +493,8 @@ public class NativeApp {
 	 *  loggedIn=true; no separate callback wiring needed. */
 	public static native String loginAchievements(String username, String password);
 
-	/** RetroAchievements logout. Idempotent. */
+	/** RetroAchievements logout. Idempotent. Waits for the CPU thread, which can be busy for
+	 *  seconds: callers MUST dispatch off the Main thread. */
 	public static native void logoutAchievements();
 
 	/** True iff the rcheevos hardcore flag is currently set. The Kotlin

@@ -2694,9 +2694,13 @@ void Achievements::Logout()
 	Host::RemoveBaseSettingValue("Achievements", "LoginTimestamp");
 	Host::CommitBaseSettingChanges();
 
-	auto secretsLock = Host::GetSecretsSettingsLock();
+	// Other threads read the secrets as one of the settings layers, under the settings lock.
+	const auto secrets_lock = Host::GetSecretsSettingsLock();
+	const auto settings_lock = Host::GetSettingsLock();
 	SettingsInterface* secretsInterface = Host::Internal::GetSecretsSettingsLayer();
 	secretsInterface->DeleteValue("Achievements", "Token");
+	// Android keeps the name here as well, and copies it to the base settings at every start.
+	secretsInterface->DeleteValue("Achievements", "Username");
 	secretsInterface->Save();
 }
 

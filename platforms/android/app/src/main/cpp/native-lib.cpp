@@ -839,18 +839,11 @@ Java_kr_co_iefriends_pcsx2_NativeApp_loginAchievements(JNIEnv *env, jclass clazz
     return nullptr;
 }
 
+// Waits for the CPU thread, which can be busy for seconds. Call it off the UI thread.
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_logoutAchievements(JNIEnv *env, jclass clazz) {
     Host::RunOnCPUThread([]() { Achievements::Logout(); }, /*block=*/true);
-    // Achievements::Logout clears Token from SECRETS but leaves the
-    // Username we co-stored there. Drop it too so a fresh launch doesn't
-    // re-mirror a stale username back to BASE.
-    if (s_secrets_settings_interface)
-    {
-        s_secrets_settings_interface->DeleteValue("Achievements", "Username");
-        s_secrets_settings_interface->Save();
-    }
 }
 
 // Persist the base layer if anything changed. Under the settings lock because the base layer is

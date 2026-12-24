@@ -165,8 +165,11 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun logout() {
-        NativeApp.logoutAchievements()
-        state.value = AchievementsUiState()
+        scope.launch {
+            // The CPU thread logs out. It can be busy for seconds, with a game that starts or ends.
+            withContext(Dispatchers.IO) { NativeApp.logoutAchievements() }
+            state.value = AchievementsUiState()
+        }
     }
 
     // Hardcore toggle is gated behind a confirm dialog (both directions): enabling
