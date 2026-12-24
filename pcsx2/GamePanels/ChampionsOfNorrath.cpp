@@ -435,9 +435,14 @@ namespace GamePanels
 		{
 			const Memory m{memory};
 			data.clear();
+			bool any = false;
 			for (const char* icon : SKILL_ICONS)
-				CopyPicture(m, Find(m, ENGINE, "icons.lmp", std::string("ic") + icon + ".tex"), data);
-			return true;
+			{
+				const u32 at = Find(m, ENGINE, "icons.lmp", std::string("ic") + icon + ".tex");
+				CopyPicture(m, at, data);
+				any |= at != 0;
+			}
+			return any;
 		}
 
 		/// All of them in one picture, SNOW_SKILL_COLUMNS in a row.
@@ -559,6 +564,8 @@ namespace GamePanels
 		bool GatherWords(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
+			if (!m.Object(WORLD))
+				return false;
 			std::vector<Line> lines(SNOW_LINES);
 			const auto write = [&](u32 line, std::string_view text) { text.copy(lines[line].text, sizeof(lines[line].text) - 1); };
 			write(0, NameAt(m, PLAYER, NAME_SIZE));

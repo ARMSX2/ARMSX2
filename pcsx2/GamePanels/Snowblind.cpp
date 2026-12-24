@@ -304,9 +304,14 @@ namespace GamePanels::Snowblind
 	bool GatherPictures(const Memory& m, const Engine& engine, std::span<const FilePicture> wanted, Buffer& data)
 	{
 		data.clear();
+		bool any = false;
 		for (const FilePicture& picture : wanted)
-			CopyPicture(m, Find(m, engine, picture.file, picture.part), data);
-		return true;
+		{
+			const u32 at = Find(m, engine, picture.file, picture.part);
+			CopyPicture(m, at, data);
+			any |= at != 0;
+		}
+		return any;
 	}
 
 	bool DrawPictures(Bytes data, std::span<const FilePicture> wanted, const Publish& publish)

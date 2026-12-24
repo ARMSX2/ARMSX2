@@ -263,6 +263,7 @@ TEST(Snowblind, DrawsPicturesOfItsFiles)
 	m.File("hud.lmp", {{"bar.tex", at}, {"map.tex", at}});
 	constexpr FilePicture WANTED[] = {{"bar", "hud.lmp", "bar.tex"}, {"none", "hud.lmp", "none.tex"}, {"map", "hud.lmp", "map.tex", false}};
 	Buffer data;
+	EXPECT_FALSE(GatherPictures(Of(GuestMemory()), NAMES, WANTED, data)) << "none of them";
 	ASSERT_TRUE(GatherPictures(Of(m), NAMES, WANTED, data));
 	Collector collector;
 	EXPECT_FALSE(DrawPictures(data, WANTED, collector.Sink())) << "one of them is not there yet";

@@ -79,6 +79,7 @@ namespace GamePanels::Snowblind
 		bool fields = true; // see Woven
 	};
 
+	/// Returns whether any of them is there.
 	bool GatherPictures(const Memory& m, const Engine& engine, std::span<const FilePicture> wanted, Buffer& data);
 	bool DrawPictures(Bytes data, std::span<const FilePicture> wanted, const Publish& publish);
 
