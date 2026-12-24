@@ -795,6 +795,7 @@
     <ClCompile Include="GamePanels\DevilMayCry3.cpp" />
     <ClCompile Include="GamePanels\DirgeOfCerberus.cpp" />
     <ClCompile Include="GamePanels\KingdomHearts.cpp" />
+    <ClCompile Include="GamePanels\Okami.cpp" />
     <ClCompile Include="GamePanels\Persona4.cpp" />
     <ClCompile Include="GamePanels\Snowblind.cpp" />
     <ClCompile Include="GamePanels\ChampionsOfNorrath.cpp" />

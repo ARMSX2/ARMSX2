@@ -749,6 +749,9 @@
     <ClCompile Include="GamePanels\KingdomHearts.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\Okami.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\Persona4.cpp">
       <Filter>System</Filter>
     </ClCompile>
