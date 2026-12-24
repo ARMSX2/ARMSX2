@@ -70,6 +70,7 @@
 
 #include "common/Error.h"
 #include "common/FileSystem.h"
+#include "common/HostVFS.h"
 #include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
 
@@ -81,6 +82,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -89,6 +91,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -232,6 +235,18 @@ namespace
 	std::string SlotPath(s32 slot)
 	{
 		return VMManager::GetSaveStateFileName(VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC(), slot);
+	}
+
+	// The names of the files in the folder of the save slots.
+	std::vector<std::string> StateFiles()
+	{
+		FileSystem::FindResultsArray files;
+		FileSystem::FindFiles(EmuFolders::Savestates.c_str(), "*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
+		std::vector<std::string> names;
+		for (const FILESYSTEM_FIND_DATA& file : files)
+			names.emplace_back(Path::GetFileName(file.FileName));
+		std::sort(names.begin(), names.end());
+		return names;
 	}
 
 	// Writes the machine to `path`. Returns why it could not, or an empty string.
@@ -1214,6 +1229,106 @@ TEST_F(VMReset, EveryWaitForASaveLastsUntilItIsWritten)
 			PassAndDeleteStates();
 		},
 		::testing::ExitedWithCode(0), "");
+}
+
+// Each save keeps the one before it as the backup of the slot, also when both were asked for before either was written.
+TEST_F(VMReset, TheBackupOfASlotIsTheSaveBeforeTheLast)
+{
+	EXPECT_EXIT(
+		{
+			constexpr u32 first_pc = kGamePc + 0x100;
+			constexpr u32 second_pc = kGamePc + 0x200;
+			constexpr u32 third_pc = kGamePc + 0x300;
+			const auto failed = [](const std::string&) { CHECK_IN_CHILD(!"saved"); };
+			PauseSavableGame();
+			EmuConfig.BackupSavestate = true;
+			cpuRegs.pc = first_pc;
+			VMManager::SaveStateToSlot(1, false, failed);
+
+			VMManager::Internal::HoldSavesForTests(true);
+			cpuRegs.pc = second_pc;
+			VMManager::SaveStateToSlot(1, true, failed);
+			cpuRegs.pc = third_pc;
+			VMManager::SaveStateToSlot(1, true, failed);
+			// If the program ended here, the slot would still have its state.
+			CHECK_IN_CHILD(FileSystem::FileExists(SlotPath(1).c_str()));
+			VMManager::Internal::HoldSavesForTests(false);
+
+			CHECK_IN_CHILD(VMManager::LoadStateFromSlot(1));
+			CHECK_IN_CHILD(cpuRegs.pc == third_pc);
+			CHECK_IN_CHILD(VMManager::LoadStateFromSlot(1, true));
+			CHECK_IN_CHILD(cpuRegs.pc == second_pc);
+			CHECK_IN_CHILD(StateFiles().size() == 2);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// A save that fails leaves the slot and its backup as they were, and nothing beside them.
+TEST_F(VMReset, ASaveThatFailsChangesNoState)
+{
+	enum class Failure
+	{
+		StorageFull,
+		BackupInTheWay, // a folder has the name of the backup
+		SlotInTheWay,   // a folder has the name of the slot
+		NewStateStays,  // the new state cannot be moved into the slot after the older one was moved out
+	};
+	for (const Failure failure : {Failure::StorageFull, Failure::BackupInTheWay, Failure::SlotInTheWay, Failure::NewStateStays})
+	{
+		SCOPED_TRACE(static_cast<int>(failure));
+		EXPECT_EXIT(
+			{
+				constexpr u32 older_pc = kGamePc + 0x100;
+				constexpr u32 newer_pc = kGamePc + 0x200;
+				PauseSavableGame();
+				EmuConfig.BackupSavestate = true;
+				const std::string slot = SlotPath(1);
+				const std::string backup = slot + ".backup";
+				const bool has_newer = failure != Failure::SlotInTheWay;
+				const bool has_older = failure == Failure::StorageFull || failure == Failure::SlotInTheWay;
+				cpuRegs.pc = older_pc;
+				CHECK_IN_CHILD(!has_older || SaveTo(backup).empty());
+				cpuRegs.pc = newer_pc;
+				CHECK_IN_CHILD(!has_newer || SaveTo(slot).empty());
+				CHECK_IN_CHILD(failure != Failure::BackupInTheWay || FileSystem::CreateDirectoryPath((backup + "/folder").c_str(), true));
+				CHECK_IN_CHILD(has_newer || FileSystem::CreateDirectoryPath((slot + "/folder").c_str(), true));
+				const std::vector<std::string> before = StateFiles();
+				CHECK_IN_CHILD(before.size() == static_cast<size_t>(has_older) + static_cast<size_t>(has_newer));
+
+				if (failure == Failure::StorageFull)
+				{
+					// No file can grow past a part of a state.
+					std::signal(SIGXFSZ, SIG_IGN);
+					rlimit limit;
+					CHECK_IN_CHILD(getrlimit(RLIMIT_FSIZE, &limit) == 0);
+					limit.rlim_cur = 64 * 1024;
+					CHECK_IN_CHILD(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+				}
+				if (failure == Failure::NewStateStays)
+				{
+					HostVFS::Ops ops = {};
+					ops.open = [](const char* path, unsigned, unsigned) -> void* { return std::fopen(path, "rb"); };
+					ops.close = [](void* file) { return std::fclose(static_cast<std::FILE*>(file)); };
+					ops.read = [](void* file, void* buffer, u64 size) -> s64 { return std::fread(buffer, 1, size, static_cast<std::FILE*>(file)); };
+					ops.rename = [](const char* from, const char* to) {
+						return std::string_view(from).ends_with(".new") ? -1 : std::rename(from, to);
+					};
+					HostVFS::Install(ops);
+				}
+				cpuRegs.pc = kGamePc;
+				std::string why;
+				VMManager::SaveStateToSlot(1, true, [&why](const std::string& error) { why = error; });
+				VMManager::WaitForSaveStateFlush();
+				HostVFS::Install({});
+				CHECK_IN_CHILD(!why.empty());
+				CHECK_IN_CHILD(StateFiles() == before);
+				CHECK_IN_CHILD(!has_newer || (VMManager::LoadStateFromSlot(1) && cpuRegs.pc == newer_pc));
+				CHECK_IN_CHILD(!has_older || (VMManager::LoadStateFromSlot(1, true) && cpuRegs.pc == older_pc));
+				PassAndDeleteStates();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
 }
 
 // A menu that asks while the state is still being written offers the slot. Loading it waits for the file.

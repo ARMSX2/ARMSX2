@@ -54,8 +54,8 @@ static bool ARMSX2RestoreHeldSaveState(const std::string& path)
     return restored;
 }
 
-// The core moves the old state to .backup before it writes, so a failed write leaves the slot
-// empty. RENAME_EXCL never replaces a file that is there after all.
+// The core moves the old state to .backup right before the new one takes its place, so the slot is
+// empty only if the app ended between the two. RENAME_EXCL never replaces a file that is there after all.
 static void ARMSX2RestoreSaveStateBackup(const std::string& path)
 {
     const std::string backup = path + ".backup";
@@ -260,8 +260,8 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
     if (!ARMSX2GetCurrentSaveStateIdentity(&serial, &crc))
         return;
 
-    // A save cut off mid-write (the app was killed) left only its .backup. Nothing writes
-    // before the first Execute(), so this is the one safe point to put it back.
+    // A slot whose newer state did not get into its place (the app was killed) has only its .backup.
+    // Nothing writes before the first Execute(), so this is the one safe point to put it back.
     VMManager::WaitForSaveStateFlush();
     for (s32 slot = VMManager::SAVESTATE_SLOT_AUTOSAVE; slot <= VMManager::NUM_SAVE_STATE_SLOTS; ++slot)
     {
