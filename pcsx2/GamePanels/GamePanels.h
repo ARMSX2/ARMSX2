@@ -61,6 +61,8 @@ namespace GamePanels
 		KingdomHearts,
 		Persona4,
 		ChampionsOfNorrath,
+		DarkAlliance,
+		DarkAlliance2,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -308,8 +310,9 @@ namespace GamePanels
 		PersonaLevel, // of the persona that the hero has now
 		Missing, // how many points of experience it needs for the next level
 		Mapped, // which map it is, as the picture "cells" says too, or 0 without one
-		// Champions of Norrath. Reserve is the arrows, or -1 without any, East and North are in hundredths of the map's cells, from its
-		// western and southern edge, and Points has the skills and the marks.
+		// Champions of Norrath and both parts of Dark Alliance. Reserve is the arrows, or -1 without any, East and North are in
+		// hundredths of the map's cells, from its western and southern edge, and Points has the skills and the marks. Face is the
+		// number of the frame with his face in Dark Alliance, and Selected the spell that he casts in the first part, or -1.
 		HealthPotions,
 		ManaPotions,
 		Burden, // what he carries weighs, in tenths
@@ -1029,6 +1032,25 @@ namespace GamePanels
 	/// SNOW_QUEST_LINE on two for each quest, its name and what there is to do.
 	inline constexpr u32 SNOW_QUEST_LINE = 4;
 	inline constexpr u32 SNOW_LINES = SNOW_QUEST_LINE + 2 * 4;
+
+	/// In Dark Alliance Points holds the spells first, ALLIANCE_SPELLS_EACH to a value: the number of its cell in the picture "skills",
+	/// from 1, or 0. The first part has a list of them, and the second one those on the four buttons: triangle, square, circle and
+	/// cross. The picture "words" has a row more, for the name of the spell that he casts.
+	inline constexpr u32 ALLIANCE_SPELLS_EACH = 4;
+	inline constexpr u32 ALLIANCE_SPELL_BITS = 8;
+	inline constexpr u32 ALLIANCE_SPELL_LINE = SNOW_LINES;
+
+	/// The marks on its map. All but the first three are arrows to a side of it.
+	enum class AllianceMark : u32
+	{
+		Crystal, // where he can save
+		Up,
+		Down,
+		North,
+		South,
+		West,
+		East,
+	};
 
 	/// Who is played in Sly 3.
 	enum class SlyThief : s32

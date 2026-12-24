@@ -31,21 +31,7 @@ internal class NorrathGauges : SnowblindGauges() {
         val gap = grow(8f, 14f)
         val low = bottom - gap
         val from = top + gap
-        val left = SPLIT - EDGE
-        if (v[Field.Uncovered] != 0) {
-            val quest = quest(0, left)
-            // Before the first quest the map has all of the height.
-            val mapLow = if (quest == null) low else low - quest.height - gap
-            box(EDGE + 6f, from + 6f, left - 12f, mapLow - from - 12f, 0xe60d0b07.toInt(), 18f)
-            map(v, EDGE + 10f, from + 10f, left - 20f, mapLow - from - 20f, 52f)
-            title(EDGE + left / 2, from + 2f, 420f)
-            rim(EDGE, from, left, mapLow - from)
-            if (quest != null) quests(listOf(quest), EDGE, mapLow + gap, left, quest.height)
-        } else {
-            // An area without a map leaves its room to the quests.
-            title(EDGE + left / 2, from + 2f, 420f)
-            quests(List(QUESTS) { quest(it, left) }.filterNotNull(), EDGE, from + 78f, left, low - from - 78f)
-        }
+        mapAndQuests(v, from, low, SPLIT - EDGE, gap)
 
         val x = SPLIT + 12f
         val w = WIDTH - EDGE - x
@@ -57,13 +43,6 @@ internal class NorrathGauges : SnowblindGauges() {
         val purseTop = low - held.size * hands - purse - 2f
         purse(v, x, purseTop, w, purse)
         wheel(v, x, status, w, purseTop - status)
-    }
-
-    private fun Pen.title(x: Float, y: Float, w: Float) {
-        val name = word(1)
-        if (name.isEmpty()) return
-        if (!picture("plate", x - w / 2, y, w, 66f)) box(x - w / 2, y, w, 60f, 0xff33290f.toInt(), 12f)
-        write(name, x, y + 33f, 42f, YELLOW, CENTER, w - 70f)
     }
 
     // ---- The gauges ----
@@ -105,19 +84,12 @@ internal class NorrathGauges : SnowblindGauges() {
         val first = from + 57f * k + size * .2f
         write("${v[Field.Health]}/${v[Field.Capacity]}", x + w * .25f, first, size, EMBER, CENTER, w * .46f)
         write("${v[Field.Magic]}/${v[Field.MagicCap]}", x + w * .74f, first, size, SKY, CENTER, w * .46f)
-        if (v[Field.ExperienceCap] > 0) {
-            val left = v[Field.ExperienceCap] - v[Field.Experience]
-            write("${grouped(left)} to next level", x + w / 2, first + size * .94f, size * .97f, LEAF, CENTER, w)
-        }
+        toNext(v, x, w, first + size * .94f, size * .97f)
 
+        // The place of the experience is left free on the last level, so that nothing moves.
         val row = first + size * 1.42f
         val icon = grow(62f, 72f)
-        val counts = listOf("health" to v[Field.HealthPotions], "mana" to v[Field.ManaPotions], "arrows" to v[Field.Reserve]).filter { it.second >= 0 }
-        for ((i, count) in counts.withIndex()) {
-            val at = x + w * i / counts.size
-            if (!picture(count.first, at, row, icon, icon)) disc(at + icon / 2, row + icon / 2, icon * .3f, COUNT_COLOURS[i])
-            write("${count.second}", at + icon + 2f, row + icon * .54f, 47f, if (count.second == 0) EMBER else PALE, room = w / counts.size - icon - 6f)
-        }
+        counts(v, x, row, w, icon)
         return row + icon
     }
 
@@ -183,10 +155,6 @@ internal class NorrathGauges : SnowblindGauges() {
     }
 
     private companion object {
-        const val WIDTH = GamePanelFit.WIDTH
-        const val EDGE = 14f
-        const val SPLIT = 846f
-
         const val SLOTS = 8
         const val COLUMNS = 8
         const val BUTTONS_AT = 2
@@ -198,6 +166,5 @@ internal class NorrathGauges : SnowblindGauges() {
             "crystal" to 0f, "portal" to 0f, "stairs" to 0f, "stairs" to 180f, "stairs" to 270f, "stairs" to 90f, "ladder" to 0f, "ladder" to 180f,
         )
 
-        val COUNT_COLOURS = listOf(EMBER, SKY, BRONZE)
     }
 }

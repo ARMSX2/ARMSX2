@@ -69,6 +69,13 @@ class PageHeightTest {
         text.forEachIndexed { i, c -> it.values[Field.Points.ordinal + at + i / 4] += c.code shl i % 4 * 8 }
     }
 
+    /** The largest values in both parts of Dark Alliance. */
+    private fun alliance(map: Int, arrows: Int) = frame(
+        Field.Health to 9999, Field.Capacity to 9999, Field.Magic to 9999, Field.MagicCap to 9999, Field.Level to 99, Field.Learning to map,
+        Field.Experience to 0, Field.ExperienceCap to 9999999, Field.Money to 99999999, Field.Burden to 9999, Field.BurdenCap to 999,
+        Field.HealthPotions to 999, Field.ManaPotions to 999, Field.Reserve to arrows, Field.Uncovered to map, Field.Quests to 64,
+    )
+
     /** The same for the pages that have a second arrangement for a high page. */
     private val arranged: List<Pair<PanelGame, GamePanelFrame>> = listOf(
         PanelGame.Scarface to listOf(511, 127).flatMap { shown ->
@@ -198,6 +205,13 @@ class PageHeightTest {
                 Field.Experience to 0, Field.ExperienceCap to 9999999, Field.Money to 99999999, Field.Burden to 9999, Field.BurdenCap to 999,
                 Field.HealthPotions to 999, Field.ManaPotions to 999, Field.Reserve to arrows, Field.Uncovered to map, Field.Quests to 64,
             ).put(0, 0x01020304, 0x05060708, 0x0b020901)
+        },
+        PanelGame.DarkAlliance to listOf(0, 1).flatMap { map -> listOf(-1, 999).map { arrows -> map to arrows } }.map { (map, arrows) ->
+            // All of the spells, or none.
+            alliance(map, arrows).also { v -> if (map == 1) v.put(0, 0x04030201, 0x08070605, 0x0c0b0a09, 0x000f0e0d) }
+        },
+        PanelGame.DarkAlliance2 to listOf(0, 1).flatMap { map -> listOf(-1, 999).map { arrows -> map to arrows } }.map { (map, arrows) ->
+            alliance(map, arrows).put(0, 0x56040302)
         },
         PanelGame.GodHand to listOf(
             frame(

@@ -138,6 +138,7 @@ set(pcsx2Sources
 	GamePanels/Persona4.cpp
 	GamePanels/Snowblind.cpp
 	GamePanels/ChampionsOfNorrath.cpp
+	GamePanels/DarkAlliance.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

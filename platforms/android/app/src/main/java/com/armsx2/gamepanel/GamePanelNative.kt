@@ -48,6 +48,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     KingdomHearts(::HeartsGauges),
     Persona4(::PersonaGauges),
     ChampionsOfNorrath(::NorrathGauges),
+    DarkAlliance({ DarkAllianceGauges(second = false) }),
+    DarkAlliance2({ DarkAllianceGauges(second = true) }),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

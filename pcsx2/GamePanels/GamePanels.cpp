@@ -61,6 +61,8 @@ namespace GamePanels
 			{"SLUS-21782", 0xDE61647A, Game::Persona4, PERSONA_4_PANEL},
 			{"SLUS-20565", 0x90E66BC5, Game::ChampionsOfNorrath, CHAMPIONS_OF_NORRATH_PANEL},
 			{"SLUS-20565", 0xB0C64BE5, Game::ChampionsOfNorrath, CHAMPIONS_OF_NORRATH_PANEL}, // with other texts
+			{"SLUS-20035", 0x773A8DAB, Game::DarkAlliance, DARK_ALLIANCE_PANEL},
+			{"SLUS-20675", 0xB0859096, Game::DarkAlliance2, DARK_ALLIANCE_2_PANEL},
 		};
 	} // namespace
 

@@ -794,6 +794,7 @@
     <ClCompile Include="GamePanels\Persona4.cpp" />
     <ClCompile Include="GamePanels\Snowblind.cpp" />
     <ClCompile Include="GamePanels\ChampionsOfNorrath.cpp" />
+    <ClCompile Include="GamePanels\DarkAlliance.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

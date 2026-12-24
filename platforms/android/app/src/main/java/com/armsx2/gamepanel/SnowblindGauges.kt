@@ -70,6 +70,30 @@ internal abstract class SnowblindGauges : GameGauges() {
     /** Breaks a text into lines, and ends it in the last of [most] when there is more. */
     protected fun Pen.wrapped(text: String, size: Float, room: Float, most: Int): List<String> = wrap(text, most) { wide(it, size) <= room }
 
+    /** The left side of a page: the map with the last quest below it, or all of the quests in an area without a map. */
+    protected fun Pen.mapAndQuests(v: GamePanelFrame, from: Float, low: Float, w: Float, gap: Float) {
+        if (v[Field.Uncovered] != 0) {
+            val quest = quest(0, w)
+            // Before the first quest the map has all of the height.
+            val mapLow = if (quest == null) low else low - quest.height - gap
+            box(EDGE + 6f, from + 6f, w - 12f, mapLow - from - 12f, 0xe60d0b07.toInt(), 18f)
+            map(v, EDGE + 10f, from + 10f, w - 20f, mapLow - from - 20f, 52f)
+            title(EDGE + w / 2, from + 2f, 420f)
+            rim(EDGE, from, w, mapLow - from)
+            if (quest != null) quests(listOf(quest), EDGE, mapLow + gap, w, quest.height)
+        } else {
+            title(EDGE + w / 2, from + 2f, 420f)
+            quests(List(QUESTS) { quest(it, w) }.filterNotNull(), EDGE, from + 78f, w, low - from - 78f)
+        }
+    }
+
+    private fun Pen.title(x: Float, y: Float, w: Float) {
+        val name = word(1)
+        if (name.isEmpty()) return
+        if (!picture("plate", x - w / 2, y, w, 66f)) box(x - w / 2, y, w, 60f, 0xff33290f.toInt(), 12f)
+        write(name, x, y + 33f, 42f, YELLOW, CENTER, w - 70f)
+    }
+
     // ---- The quests ----
 
     protected class Quest(val name: String, val text: List<String>, val size: Float) {
@@ -212,10 +236,27 @@ internal abstract class SnowblindGauges : GameGauges() {
         canvas.restore()
     }
 
+    // ---- Numbers ----
+
+    /** What is missing to the next level, in the middle of a line, or nothing on the last one. */
+    protected fun Pen.toNext(v: GamePanelFrame, x: Float, w: Float, y: Float, size: Float) {
+        if (v[Field.ExperienceCap] > 0) write("${grouped(v[Field.ExperienceCap] - v[Field.Experience])} to next level", x + w / 2, y, size, LEAF, CENTER, w)
+    }
+
+    /** The potions of both kinds, and the arrows of one who has a quiver. */
+    protected fun Pen.counts(v: GamePanelFrame, x: Float, y: Float, w: Float, icon: Float) {
+        val counts = listOf("health" to v[Field.HealthPotions], "mana" to v[Field.ManaPotions], "arrows" to v[Field.Reserve]).filter { it.second >= 0 }
+        for ((i, count) in counts.withIndex()) {
+            val at = x + w * i / counts.size
+            if (!picture(count.first, at, y, icon, icon)) disc(at + icon / 2, y + icon / 2, icon * .3f, COUNT_COLOURS[i])
+            write("${count.second}", at + icon + 2f, y + icon * .54f, 47f, if (count.second == 0) EMBER else PALE, room = w / counts.size - icon - 6f)
+        }
+    }
+
     /** The gold, and what everything that he carries weighs. */
     protected fun Pen.purse(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         val middle = y + h / 2
-        picture("gold", x, middle - h * .62f, h * .86f, h)
+        pictures.fitted(canvas, "gold", x, middle - h * .58f, h * .86f, h * .96f)
         write(grouped(v[Field.Money]), x + h * .9f, middle, h * .84f, YELLOW, room = w * .6f - h * .9f)
         val heavy = v[Field.Burden] > v[Field.BurdenCap] * 10
         write("${tenths(v[Field.Burden])}/${v[Field.BurdenCap]}", x + w, middle, h * .84f, if (heavy) EMBER else PALE, RIGHT, w * .42f)
@@ -229,6 +270,12 @@ internal abstract class SnowblindGauges : GameGauges() {
     protected fun tenths(value: Int): String = "${value / 10}.${value % 10}"
 
     companion object {
+        const val WIDTH = GamePanelFit.WIDTH
+        const val EDGE = 14f
+
+        /** Where the right side of a page begins. */
+        const val SPLIT = 846f
+
         /** How many cells of the map the near view is wide. */
         private const val NEAR_CELLS = 34f
 
@@ -248,6 +295,7 @@ internal abstract class SnowblindGauges : GameGauges() {
         const val EMBER = 0xfff07a48.toInt()
         const val SKY = 0xff8cc4e8.toInt()
         const val LEAF = 0xff8ed060.toInt()
+        private val COUNT_COLOURS = listOf(EMBER, SKY, BRONZE)
 
         /** Breaks a text at its blanks into lines that [fits] says there is room for. A text with more than [most] ends with dots. */
         fun wrap(text: String, most: Int, fits: (String) -> Boolean): List<String> {
