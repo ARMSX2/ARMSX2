@@ -598,12 +598,20 @@ namespace FullscreenUI
 				return si.GetOptionalIntValue(section, key, default_value);
 		}
 
-		// Stores the number that the player picked, or with none the built-in default.
+		// The number that is in use: a game without one of its own has the global one.
+		template <typename T>
+		T GetEffectiveNumber(const SettingsInterface& si, const char* section, const char* key, T default_value)
+		{
+			return GetNumber<T>(si, section, key, GetNumber<T>(*Host::Internal::GetBaseSettingsLayer(), section, key, default_value)).value();
+		}
+
+		// Stores the number that the player picked, whatever the built-in default is. With none a game goes back to the global
+		// number, and the global setting to the built-in default.
 		template <typename T>
 		void StoreNumber(SettingsInterface* bsi, const char* section, const char* key, std::optional<T> picked, T default_value, T min_value, T max_value)
 		{
 			const T value = std::clamp(picked.value_or(default_value), min_value, max_value);
-			if (IsEditingGameSettings(bsi) && value == default_value)
+			if (IsEditingGameSettings(bsi) && !picked.has_value())
 				bsi->DeleteValue(section, key);
 			else if constexpr (std::is_same_v<T, float>)
 				bsi->SetFloatValue(section, key, value);
@@ -771,16 +779,26 @@ namespace FullscreenUI
 				typing = false;
 			}
 
-			if (!BeginNumberWindow(title, 500.0f, 192.0f))
+			// A number box has a button that takes the number out. For a slider there is a line below it.
+			const bool global_line = game_settings && !step.has_value();
+			constexpr float LINE_HEIGHT = LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING * 2.0f;
+			if (!BeginNumberWindow(title, 500.0f, 192.0f + (global_line ? LINE_HEIGHT : 0.0f)))
 				return;
 
-			std::optional<T> number = value.value_or(default_value) * multiplier;
+			std::optional<T> number = GetEffectiveNumber<T>(*bsi, section, key, default_value) * multiplier;
 			if (step.has_value() ? DrawNumberBox<T>(nullptr, &number, step.value() * multiplier, format, &typing) :
 								   DrawNumberSlider<T>(&number.value(), min_value * multiplier, max_value * multiplier, format))
 			{
 				if (number.has_value())
 					number = number.value() / multiplier;
 				StoreNumber(bsi, section, key, number, default_value, min_value, max_value);
+			}
+
+			if (global_line && MenuButtonWithoutSummary(FSUI_CSTR("Use Global Setting"), value.has_value(), LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY,
+								   g_large_font, ImVec2(0.5f, 0.0f)))
+			{
+				StoreNumber<T>(bsi, section, key, std::nullopt, default_value, min_value, max_value);
+				ImGui::CloseCurrentPopup();
 			}
 
 			EndNumberWindow();
@@ -857,7 +875,7 @@ void FullscreenUI::DrawIntRectSetting(SettingsInterface* bsi, const char* title,
 	{
 		ImGui::PushID(i);
 
-		std::optional<int> number = values[i].value_or(defaults[i]);
+		std::optional<int> number = GetEffectiveNumber<int>(*bsi, section, keys[i], defaults[i]);
 		if (DrawNumberBox(Host::TranslateToCString(TR_CONTEXT, labels[i]), &number, step_value, format, &typing))
 			StoreNumber(bsi, section, keys[i], number, defaults[i], min_value, max_value);
 

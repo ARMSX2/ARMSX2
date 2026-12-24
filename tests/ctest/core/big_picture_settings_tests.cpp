@@ -955,6 +955,80 @@ TEST_F(BigPictureNumbers, AMacroGetsTheFrequencyThatIsPicked)
 	Press(page, 0, ICON_PF_EMPTY_KEYCAP " Macro Button 1"); // the page remembers which are unfolded
 }
 
+TEST_F(BigPictureNumbers, AGameKeepsTheNumberThatIsPickedAlsoWhenItIsTheBuiltInDefault)
+{
+	for (const Row& row : ROWS)
+	{
+		SCOPED_TRACE(row.key);
+		const Page page = PageOf(Game(), row);
+		Base().SetIntValue("Test", row.key, 3);
+		Game().SetIntValue("Test", row.key, 4);
+		Press(page, "Row");
+		if (row.IsSlider())
+			ClickTheMiddle(page);
+		else
+			PressInWindow(page, row, ICON_FA_CHEVRON_UP);
+		EXPECT_EQ(Stored(Game(), row), 5.0f);
+		EXPECT_EQ(Stored(Base(), row), 3.0f);
+		PressOk(page);
+		EndOfFrame();
+
+		INISettingsInterface file(m_file);
+		ASSERT_TRUE(file.Load());
+		EXPECT_EQ(Stored(file, row), 5.0f);
+	}
+}
+
+TEST_F(BigPictureNumbers, AGameWithoutANumberOfItsOwnStartsFromTheGlobalOne)
+{
+	for (const Row& row : ROWS)
+	{
+		SCOPED_TRACE(row.key);
+		const Page page = PageOf(Game(), row);
+		Base().SetIntValue("Test", row.key, 3);
+		Press(page, "Row");
+		if (row.IsSlider())
+		{
+			// The slider was not at the built-in default before, so a click there is a change.
+			ClickTheMiddle(page);
+			EXPECT_EQ(Stored(Game(), row), 5.0f);
+		}
+		else
+		{
+			PressInWindow(page, row, ICON_FA_CHEVRON_UP);
+			EXPECT_EQ(Stored(Game(), row), 4.0f);
+		}
+		PressOk(page);
+	}
+}
+
+TEST_F(BigPictureNumbers, AGameCanGoBackToTheGlobalNumber)
+{
+	for (const Row& row : ROWS)
+	{
+		SCOPED_TRACE(row.key);
+		const Page page = PageOf(Game(), row);
+		Base().SetIntValue("Test", row.key, 3);
+		for (const int own : {5, 7})
+		{
+			Game().SetIntValue("Test", row.key, own);
+			Press(page, "Row");
+			PressInWindow(page, row, row.IsSlider() ? "Use Global Setting" : ICON_FA_TRASH);
+			EXPECT_FALSE(Game().ContainsValue("Test", row.key)) << own;
+			EXPECT_TRUE(s_game_settings_changed.exchange(false)) << own;
+			if (row.IsSlider())
+			{
+				EXPECT_EQ(DialogWindow(), nullptr);
+				continue;
+			}
+			PressInWindow(page, row, ICON_FA_CHEVRON_UP);
+			EXPECT_EQ(Stored(Game(), row), 4.0f) << own;
+			PressOk(page);
+		}
+		EXPECT_EQ(Stored(Base(), row), 3.0f);
+	}
+}
+
 TEST_F(BigPictureNumbers, LookingAtANumberOfAGameStoresNothing)
 {
 	for (const Row& row : ROWS)
@@ -968,6 +1042,8 @@ TEST_F(BigPictureNumbers, LookingAtANumberOfAGameStoresNothing)
 		Press(page, "Row");
 		if (!row.IsSlider())
 			PressInWindow(page, row, ICON_FA_KEYBOARD);
+		else if (own < 0)
+			PressInWindow(page, row, "Use Global Setting"); // it does already
 		Frame(page);
 		PressOk(page);
 		EXPECT_EQ(Stored(Game(), row), static_cast<float>(own));
