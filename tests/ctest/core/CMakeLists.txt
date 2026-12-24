@@ -121,6 +121,7 @@ add_pcsx2_test(core_test
 	dark_alliance_tests.cpp
 	snowblind_tests.cpp
 	modern_combat_tests.cpp
+	call_of_duty_3_tests.cpp
 	rogue_galaxy_tests.cpp
 	scarface_tests.cpp
 	spider_man_3_tests.cpp
