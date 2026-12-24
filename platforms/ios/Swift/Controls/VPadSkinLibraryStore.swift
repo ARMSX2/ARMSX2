@@ -97,6 +97,7 @@ final class VPadSkinLibraryStore {
                 displayName: skin.label,
                 source: .builtIn,
                 storageFolderName: skin.bundledDirectoryName,
+                manifestVersion: skin == .pearlFrost ? 2 : nil,
                 builtInSkinRawValue: skin.rawValue
             )
         }
@@ -120,11 +121,12 @@ final class VPadSkinLibraryStore {
         selectedSkinID = validSkinID(id)
     }
 
-    func importedAssetsDirectory(for descriptor: VPadSkinDescriptor) -> URL? {
-        guard descriptor.source == .imported,
-              let folder = descriptor.storageFolderName,
-              !folder.isEmpty else {
-            return nil
+    /// The folder of an imported skin, or of a built-in one that has a manifest.
+    func assetsDirectory(for descriptor: VPadSkinDescriptor) -> URL? {
+        guard let folder = descriptor.storageFolderName, !folder.isEmpty else { return nil }
+        if descriptor.source == .builtIn {
+            guard descriptor.manifestVersion == 2 else { return nil }
+            return Bundle.main.url(forResource: folder, withExtension: nil, subdirectory: "controller_skins")
         }
         return assetsRootURL.appendingPathComponent(folder, isDirectory: true)
     }
@@ -133,7 +135,7 @@ final class VPadSkinLibraryStore {
         guard let descriptor = selectedImportedSkinDescriptor else {
             return nil
         }
-        return importedAssetsDirectory(for: descriptor)
+        return assetsDirectory(for: descriptor)
     }
 
     func adoptLegacySelection(_ skin: VirtualPadSkin) {
@@ -542,7 +544,7 @@ final class VPadSkinLibraryStore {
             selectedSkinID = Self.defaultDescriptor.id
         }
         layoutPresets.clearSkinAssignments(forSkinID: id)
-        if let directory = importedAssetsDirectory(for: descriptor) {
+        if let directory = assetsDirectory(for: descriptor) {
             try? FileManager.default.removeItem(at: directory)
         }
         persist()
