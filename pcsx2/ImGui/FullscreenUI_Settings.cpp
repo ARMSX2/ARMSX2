@@ -5007,12 +5007,15 @@ static void HaveHostResetSettings(bool core, bool controllers, std::string messa
 
 void FullscreenUI::ResetControllerSettings()
 {
-	// The default hotkeys are keys of a keyboard. A host that has none keeps the player's.
-	const bool keeps_hotkeys = !HostHasKeyboard();
+	// The default bindings are keys of a keyboard. A host that has none keeps the player's hotkeys, and maps the first
+	// controller that it knows or keeps the buttons.
+	const bool maps_controller = !HostHasKeyboard();
 	OpenConfirmMessageDialog(FSUI_ICONSTR(u8"🔥", "Reset Controller Settings"),
-		keeps_hotkeys ?
+		maps_controller ?
 			FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"
-					 "All shared bindings and configuration will be lost, but your hotkeys and input profiles will remain.\n\n"
+					 "All shared bindings and configuration will be lost, but your hotkeys and input profiles will remain. "
+					 "The first connected controller with a known layout is mapped to port 1.\n\n"
+					 "If there is none, every controller port keeps its type and buttons.\n\n"
 					 "You cannot undo this action.") :
 			FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"
 					 "All shared bindings and configuration will be lost, but your input profiles will remain.\n\n"
@@ -5900,7 +5903,7 @@ TRANSLATE_NOOP("FullscreenUI", "Achievement tracking is not currently enabled. Y
 TRANSLATE_NOOP("FullscreenUI", "No file selected.");
 TRANSLATE_NOOP("FullscreenUI", "Sound reset to default.");
 TRANSLATE_NOOP("FullscreenUI", "Sound is already using default.");
-TRANSLATE_NOOP("FullscreenUI", "Are you sure you want to restore the default controller configuration?\n\nAll shared bindings and configuration will be lost, but your hotkeys and input profiles will remain.\n\nYou cannot undo this action.");
+TRANSLATE_NOOP("FullscreenUI", "Are you sure you want to restore the default controller configuration?\n\nAll shared bindings and configuration will be lost, but your hotkeys and input profiles will remain. The first connected controller with a known layout is mapped to port 1.\n\nIf there is none, every controller port keeps its type and buttons.\n\nYou cannot undo this action.");
 TRANSLATE_NOOP("FullscreenUI", "Are you sure you want to restore the default controller configuration?\n\nAll shared bindings and configuration will be lost, but your input profiles will remain.\n\nYou cannot undo this action.");
 TRANSLATE_NOOP("FullscreenUI", "Controller settings reset to default.");
 TRANSLATE_NOOP("FullscreenUI", "No input profiles available.");

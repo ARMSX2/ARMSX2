@@ -433,7 +433,8 @@ TEST_F(BigPictureSettings, TheHostResetsTheSettings)
 	}
 }
 
-// The default hotkeys are keys of a keyboard. The SDL frontend has none and keeps the player's hotkeys.
+// The default bindings are keys of a keyboard. The SDL frontend has none: it keeps the player's hotkeys, and maps the first
+// controller it knows or keeps the buttons.
 TEST_F(BigPictureSettings, TheQuestionBeforeAControllerResetSaysWhatIsLost)
 {
 	const ScopedGuard restore = [] { StubHost::has_keyboard = false; };
@@ -445,6 +446,8 @@ TEST_F(BigPictureSettings, TheQuestionBeforeAControllerResetSaysWhatIsLost)
 		const std::string text = DialogText();
 		EXPECT_NE(text.find("All shared bindings and configuration will be lost"), std::string::npos) << text;
 		EXPECT_EQ(text.find("your hotkeys and input profiles will remain") != std::string::npos, !keyboard) << text;
+		EXPECT_EQ(text.find("controller with a known layout is mapped to port 1") != std::string::npos, !keyboard) << text;
+		EXPECT_EQ(text.find("If there is none, every controller port keeps its type and buttons") != std::string::npos, !keyboard) << text;
 		EXPECT_EQ(text.find("your input profiles will remain") != std::string::npos, keyboard) << text;
 		Pick(ICON_FA_XMARK " No");
 		EXPECT_TRUE(StubHost::TakeCpuThreadTasks().empty());
