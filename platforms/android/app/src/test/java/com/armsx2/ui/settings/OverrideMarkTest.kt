@@ -42,18 +42,15 @@ class OverrideMarkTest {
 
     // The JVM has no native game database. Supply the two answers the app caches from it.
     private fun withDatabaseEntry(serial: String, entry: GameDbOverrides.Entry, test: () -> Unit) {
-        fun field(name: String) = GameDbOverrides.javaClass.getDeclaredField(name).apply { isAccessible = true }
-        val keys = field("claimingKeyCache")
-        val previous = keys.get(GameDbOverrides)
-        @Suppress("UNCHECKED_CAST")
-        val entries = field("entryCache").get(GameDbOverrides) as MutableMap<String, List<GameDbOverrides.Entry>>
+        val previous = GameDbOverrides.claimingKeyCache
+        val entries = GameDbOverrides.entryCache
         try {
-            keys.set(GameDbOverrides, entry.keys.toSet())
+            GameDbOverrides.claimingKeyCache = entry.keys.toSet()
             entries[serial] = listOf(entry)
             test()
         } finally {
             entries.remove(serial)
-            keys.set(GameDbOverrides, previous)
+            GameDbOverrides.claimingKeyCache = previous
         }
     }
 
