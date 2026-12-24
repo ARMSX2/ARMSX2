@@ -167,6 +167,7 @@ namespace GamePanels::NeedForSpeed
 	/// Which kind of race it is, in the games' own numbers.
 	enum Kind : s32
 	{
+		UNKNOWN_RACE = -2, // there is one, but not as it is known here: the game keeps what it shows of it
 		NO_RACE = -1,
 		TOLLBOOTH = 4,
 		SPEED_TRAPS = 5,
@@ -210,7 +211,10 @@ namespace GamePanels::NeedForSpeed
 		Race found;
 		const u32 status = m.Object(at.status), race = status ? m.Object(status + at.state.race) : 0, own = race ? m.Object(race) : 0;
 		const s32 cars = m.Read<s32>(status + at.state.cars), kind = own ? m.Read<s8>(own + at.settings.kind) : -1;
-		if (!own || m.Read(status + at.state.on) != 1 || cars < 1 || cars > MOST_DRIVERS || kind < 0 || kind > at.kinds.last)
+		if (!status || m.Read(status + at.state.on) != 1)
+			return found;
+		found.kind = UNKNOWN_RACE;
+		if (!own || cars < 1 || cars > MOST_DRIVERS || kind < 0 || kind > at.kinds.last)
 			return found;
 		const s32 laps = kind == at.kinds.knockout ? cars - 1 : kind == at.kinds.pursuit_knockout ? cars + 1 : m.Read<u8>(own + at.settings.laps);
 		const u32 all = m.Object(at.cars), count = std::min(m.Read(at.cars + 8), 40u);
@@ -478,7 +482,7 @@ namespace GamePanels::NeedForSpeed
 			AddRow(data, {0, 0, -1, 0});
 		}
 		const u32 first = m.Object(at.roads), first_point = m.Object(at.road_points), count = std::min(m.Read(at.road_count), 20000u);
-		for (u32 i = 0; i < count && first && first_point && race.kind != NO_RACE; i++)
+		for (u32 i = 0; i < count && first && first_point && race.kind >= 0; i++)
 		{
 			const u32 road = first + i * road_size;
 			if ((m.Read<u16>(road + 10) & (in_course | at.road_left_out)) != in_course)

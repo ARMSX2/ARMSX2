@@ -145,7 +145,7 @@ namespace GamePanels
 		void ReadRace(const Memory& m, const Records& r, const Race& race, Frame& f)
 		{
 			f[Covered] = -1;
-			if (race.kind == NO_RACE || race.kind == CHALLENGE)
+			if (race.kind < 0 || race.kind == CHALLENGE)
 				return;
 			// In some of them the game takes away what else he could use, and has its bars dark.
 			if (race.kind >= DRIFT && race.kind <= CANYON)
@@ -235,7 +235,7 @@ namespace GamePanels
 			if (f[Chase])
 				cars(POLICE, RoadMark::Police, 0x4f7dff);
 			cars(ROADBLOCKS, RoadMark::Roadblock, 0xffffff);
-			if (race.kind == NO_RACE)
+			if (race.kind < 0)
 				return;
 			MarkCheckpoints(AT, m, square, f);
 			cars(RIVALS, RoadMark::Rival, 0xf29000);
@@ -272,10 +272,11 @@ namespace GamePanels
 			const std::optional<Records> records = FindPlayer(AT, m);
 			if (!records)
 				return {};
-			constexpr u32 dial = Bit(Item::Speed);
+			constexpr u32 dial = Bit(Item::Speed), never = ~0u;
+			const bool known = FindRace(AT, m, *records).kind != UNKNOWN_RACE;
 			return SwitchesOf(m, records->display, {{dial, DIAL}, {dial, BOTTLE}, {dial, SLOW}, {Bit(Item::Heat), HEAT}, {Bit(Item::Crew), CREW},
-				{Bit(Item::Rank) | Bit(Item::Lap) | Bit(Item::Times), RACE_DATA}, {Bit(Item::Rank), TABLE}, {Bit(Item::Wanted), CHASE},
-				{Bit(Item::Map), SMALL_MAP}});
+				{known ? Bit(Item::Rank) | Bit(Item::Lap) | Bit(Item::Times) : never, RACE_DATA}, {known ? Bit(Item::Rank) : never, TABLE},
+				{Bit(Item::Wanted), CHASE}, {Bit(Item::Map), SMALL_MAP}});
 		}
 
 		// ---- Pictures ------------------------------------------------------------------------------------------------------
@@ -323,7 +324,7 @@ namespace GamePanels
 		std::optional<Car> FindFinish(const Memory& m, const Race& race)
 		{
 			constexpr u32 places = 0x10150, place_kind = 0x596410;
-			const std::optional<u32> number = race.kind == NO_RACE ? std::nullopt : FinishOf(m, race);
+			const std::optional<u32> number = race.kind < 0 ? std::nullopt : FinishOf(m, race);
 			const u32 game = m.Object(GAME);
 			u32 place = number && game ? m.Object(game + places + 0x1c) : 0;
 			for (int i = 0; i < 1000 && place; i++, place = m.Object(place + 0x1c))

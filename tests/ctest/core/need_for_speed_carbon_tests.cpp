@@ -757,8 +757,10 @@ TEST(GamePanels, CarbonsGaugesLeaveTheScreenAndComeBack)
 
 TEST(GamePanels, CarbonsGaugesGoWithTheirItems)
 {
-	const auto gone = [](u32 items) {
+	const auto gone = [](u32 items, u8 kind = 1, u32 cars = 4) {
 		GuestMemory mem = WithAllGauges();
+		mem.Put(EVENT + 0x2b, kind);
+		mem.Put(STATUS + 0xf00, cars);
 		Screen game(mem, WITH_ALL);
 		OwnDisplay display;
 		display.Update(GAME, mem.Bytes(), items, false);
@@ -770,6 +772,8 @@ TEST(GamePanels, CarbonsGaugesGoWithTheirItems)
 	using Places = std::vector<u32>;
 	EXPECT_EQ(gone(Bit(Item::Speed)), (Places{0x314, 0x320, 0x324}));
 	EXPECT_EQ(gone(Bit(Item::Rank)), Places{0x34c});
+	EXPECT_EQ(gone(Bit(Item::Rank), 17), Places{}) << "nothing is known of such a race";
+	EXPECT_EQ(gone(Bit(Item::Rank), 1, 9), Places{});
 	EXPECT_EQ(gone(Bit(Item::Rank) | Bit(Item::Lap) | Bit(Item::Times)), (Places{0x340, 0x34c}));
 	EXPECT_EQ(gone(Bit(Item::Lap)), Places{}) << "the time is with it";
 	EXPECT_EQ(gone(Bit(Item::Map)), Places{0x35c});
