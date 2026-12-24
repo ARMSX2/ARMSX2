@@ -278,6 +278,17 @@ class TouchProfilesTest {
         assertEquals(listOf(edited, 0.6f), saved("New"))
     }
 
+    @Test fun aResetOutsideAGameIsOverOnceItIsSavedAsAProfile() {
+        // "Old" has no portrait layout: it shows the landscape one until portrait is saved.
+        profiles(profile("Default", wide, tall), profile("Old", raceWide))
+        hold(portrait = false)
+        TouchControls.resetActiveToDefault()
+        TouchControls.saveAsNewProfile("New")
+        TouchControls.saveAsNewProfile("Old")
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(defaultWide, null), saved("Old"))
+    }
+
     @Test fun saveAfterResetAndSaveAsReplacesBothLayoutsOfTheGame() {
         for ((portrait, expected) in listOf(false to listOf(edited, defaultTall), true to listOf(defaultWide, edited))) {
             twoProfiles()
@@ -374,6 +385,122 @@ class TouchProfilesTest {
         edit()
         TouchControls.saveLiveLayoutToActive()
         assertEquals(listOf(edited, 0.7f), savedForGame("SLUS-20002"))
+    }
+
+    /** The screen of the running game is turned. */
+    private fun turn(serial: String? = SERIAL) {
+        TouchControls.portrait.value = !TouchControls.portrait.value
+        TouchControls.applyForSerial(serial)
+    }
+
+    @Test fun aTurnAfterResetInAGameShowsTheDefaultAndSaveStoresBoth() {
+        for (portrait in listOf(false, true)) {
+            twoProfiles()
+            TouchControls.portrait.value = portrait
+            pausedGame(landscape = 0.6f, portrait = 0.7f)
+            TouchControls.resetActiveToDefault()
+            turn()
+            assertEquals(if (portrait) defaultWide else defaultTall, shown())
+            TouchControls.saveLiveLayoutToActive()
+            assertEquals(listOf(defaultWide, defaultTall), savedForGame())
+        }
+    }
+
+    @Test fun aTurnAfterResetOutsideAGameShowsTheDefaultAndSaveStoresBoth() {
+        for (portrait in listOf(false, true)) {
+            twoProfiles()
+            hold(portrait)
+            TouchControls.resetActiveToDefault()
+            hold(!portrait)
+            assertEquals(if (portrait) defaultWide else defaultTall, shown())
+            TouchControls.saveLiveLayoutToActive()
+            assertEquals(listOf(defaultWide, defaultTall), saved("Default"))
+        }
+    }
+
+    @Test fun aTurnAfterResetInAGameWithoutASerialShowsTheDefault() {
+        MainActivityRuntime.eState.value = EmuState.PAUSED
+        hold(portrait = false)
+        TouchControls.resetActiveToDefault()
+        turn(serial = null)
+        assertEquals(defaultTall, shown())
+    }
+
+    @Test fun aTurnAfterSaveAsOfAResetShowsTheProfileSaved() {
+        TouchControls.portrait.value = false
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        TouchControls.resetActiveToDefault()
+        edit()
+        TouchControls.saveAsNewProfile("New")
+        turn()
+        assertEquals(defaultTall, shown())
+        turn()
+        assertEquals(edited, shown())
+        assertEquals("New", TouchControls.activeProfileName.value)
+    }
+
+    @Test fun aTapOnTheProfileAResetWasSavedAsDoesNotEndIt() {
+        for (turned in listOf(false, true)) {
+            twoProfiles()
+            TouchControls.portrait.value = false
+            pausedGame(landscape = 0.6f, portrait = 0.7f)
+            TouchControls.resetActiveToDefault()
+            edit()
+            TouchControls.saveAsNewProfile("New")
+            if (turned) turn()
+            TouchControls.switchProfile("New")
+            TouchControls.saveLiveLayoutToActive()
+            assertEquals(listOf(edited, defaultTall), savedForGame())
+        }
+    }
+
+    @Test fun aResetIsNotForTheNextGame() {
+        TouchControls.portrait.value = false
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        TouchControls.resetActiveToDefault()
+        pausedGame(landscape = 0.6f, portrait = 0.7f, serial = "SLUS-20002")
+        assertEquals(0.6f, shown())
+        edit()
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(edited, 0.7f), savedForGame("SLUS-20002"))
+        assertEquals(listOf(0.6f, 0.7f), savedForGame())
+    }
+
+    @Test fun aResetInAGameIsNotForTheProfilesOnceItHasEnded() {
+        TouchControls.portrait.value = false
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        TouchControls.resetActiveToDefault()
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        hold(portrait = false)
+        assertEquals(wide, shown())
+        edit()
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(edited, tall), saved("Default"))
+        // Nor for the same game when it is started again.
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        assertEquals(0.6f, shown())
+    }
+
+    @Test fun aResetOfAProfileIsNotForAGameStartedMeanwhile() {
+        hold(portrait = false)
+        TouchControls.resetActiveToDefault()
+        pausedGame(landscape = 0.6f, portrait = 0.7f)
+        assertEquals(0.6f, shown())
+        edit()
+        TouchControls.saveLiveLayoutToActive()
+        assertEquals(listOf(edited, 0.7f), savedForGame())
+    }
+
+    @Test fun aResetThatIsSavedOrDiscardedIsOver() {
+        for (end in listOf(TouchControls::saveLiveLayoutToActive, TouchControls::discardEdits, TouchControls::exitEditMode)) {
+            twoProfiles()
+            hold(portrait = false)
+            TouchControls.resetActiveToDefault()
+            end()
+            profiles(profile("Default", wide, tall))
+            hold(portrait = true)
+            assertEquals(tall, shown())
+        }
     }
 
     @Test fun aResetEndsWithThePickOfAProfileInAGame() {

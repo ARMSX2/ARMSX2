@@ -109,20 +109,18 @@ object TouchControls {
      *  row. */
     val editMode = mutableStateOf(false)
 
-    /** Reset was pressed for the layout on screen: its Save also puts the other orientation back to its default. */
-    private var resetBothPending = false
+    /** A Reset that is not saved yet: the layouts of [target] (see [editTarget]) for both orientations are to be the
+     *  defaults, or, once Save As has put them into a profile, those of [savedAs]. */
+    private class Reset(val target: String?, val savedAs: TouchProfile? = null) {
+        fun layoutFor(portrait: Boolean) = savedAs?.layoutFor(portrait) ?: TouchLayout.defaultFor(portrait)
+    }
 
-    /** A reset that Save As has put into a profile: the key of the running game's own layouts (see [gameLayoutKey]),
-     *  which are still the old ones, and that profile. The game's next Save takes the orientation not on screen
-     *  from it. */
-    private var resetSavedAs: Pair<String, TouchProfile>? = null
+    private var reset: Reset? = null
 
-    /** The profile of [resetSavedAs], when it is for the game with its own layouts under [gameKey]. */
-    private fun profileOfReset(gameKey: String?) = resetSavedAs?.takeIf { it.first == gameKey }?.second
-
-    private fun endReset() {
-        resetBothPending = false
-        resetSavedAs = null
+    /** The [reset] of what is edited now. One of anything else is over: that game has ended, or another has started. */
+    private fun currentReset(): Reset? {
+        if (reset?.target != editTarget()) reset = null
+        return reset
     }
 
     /** Leave layout-edit mode and resume the game. Edit mode is entered from
@@ -133,7 +131,7 @@ object TouchControls {
      *  No-op if the VM isn't paused. */
     fun exitEditMode() {
         editMode.value = false
-        endReset()
+        reset = null
         // Next time the editor opens it should have its controls, not the collapsed grip the
         // user happened to leave behind.
         editorCollapsed.value = false
@@ -954,11 +952,12 @@ object TouchControls {
      *  Null for no such game, and once the player has picked a profile over them. */
     private var ownLayoutsKey: String? = null
 
-    /** Make [profile] the one in use and show it. This ends a reset not saved yet: it was for the layout shown before. */
+    /** Make [profile] the one in use and show it. This ends a reset, which was for the layout shown before, unless it
+     *  is saved as this profile. */
     private fun useProfile(profile: TouchProfile) {
         activeProfileName.value = profile.name
         showLayoutOf(profile)
-        endReset()
+        if (reset?.savedAs != profile) reset = null
         ownLayoutsKey = null
     }
 
@@ -1180,62 +1179,58 @@ object TouchControls {
         noteTouchInteraction()
     }
 
-    /** Re-read the active PROFILE for the current orientation.
+    /** Re-read the active PROFILE, or what a [reset] makes of it, for the current orientation.
      *
      *  The in-game path re-applies on rotate via applyForSerial, but that only runs while a VM is
      *  up — so a global-scope edit kept whichever orientation's layout happened to be loaded when
      *  the screen opened, and rotating showed the wrong one. */
     fun applyActiveProfileForOrientation() {
-        val match = profiles.firstOrNull { it.name == activeProfileName.value } ?: return
-        showLayoutOf(match)
+        val layout = currentReset()?.layoutFor(portrait.value)
+            ?: profiles.firstOrNull { it.name == activeProfileName.value }?.layoutFor(portrait.value) ?: return
+        show(layout.copy())
         selectedButton.value = null
     }
 
-    /** [profile] with the live layout as its layout for the orientation on screen. The other one stays,
-     *  or becomes its default with [resetBoth]. */
-    private fun withLiveLayout(profile: TouchProfile, resetBoth: Boolean): TouchProfile {
-        val other = !portrait.value
-        val kept = if (resetBoth) profile.withLayoutFor(other, TouchLayout.defaultFor(other)) else profile
-        return kept.withLayoutFor(portrait.value, activeLayout.value.copy())
+    /** [profile] with the live layout as its layout for the orientation on screen, and [other], unless null, as
+     *  the one for the other orientation. */
+    private fun withLiveLayout(profile: TouchProfile, other: TouchLayout?): TouchProfile {
+        val edited = profile.withLayoutFor(portrait.value, activeLayout.value.copy())
+        return if (other != null) edited.withLayoutFor(!portrait.value, other) else edited
     }
+
+    /** What an edit now is saved to: the key of the running game's own layouts (see [gameLayoutKey]), null for a game
+     *  that has none, and [KEY_PROFILES], for the profile in use, when no game runs. Whether one runs is asked first:
+     *  after Close Game, [runningSerial] can still name the last one. */
+    private fun editTarget(): String? = if (gameIsRunning()) gameLayoutKey(runningSerial()) else KEY_PROFILES
 
     /** Commit the live edit. When a game is running, store the edited layout as
      *  that game's OWN per-serial layout (touch.layout.game.<serial>) so it is
      *  isolated from every other game and from the shared profiles — this is what
      *  stops one game's edit from bleeding into the next. When no game is running
      *  (library/global edit), fall back to overwriting the active profile so the
-     *  global Default still reflects the edit. */
+     *  global Default still reflects the edit. After a [reset] the layout for the
+     *  other orientation is stored with it. */
     fun saveLiveLayoutToActive() {
-        // gameIsRunning() is the OUTER gate. The per-serial/CRC isolation paths
-        // must only run when a VM is actually up — keying off a merely-non-null
-        // serial was wrong because MainActivityRuntime.currentGame (hence runningSerial()) stays
-        // stale after Close Game, so a Global-Default edit from the main menu
-        // would silently write into the LAST-PLAYED game's per-serial key.
-        if (gameIsRunning()) {
-            val key = gameLayoutKey(runningSerial())
-            if (key != null) {
-                // Isolated per-game layout. Never touches any shared profile.
-                val other = !portrait.value
-                val otherAfterReset =
-                    if (resetBothPending) TouchLayout.defaultFor(other) else profileOfReset(key)?.layoutFor(other)
-                MainActivityRuntime.prefs.edit {
-                    if (otherAfterReset != null) putString(orient(key, other), otherAfterReset.toJson().toString())
-                    putString(orient(key), activeLayout.value.toJson().toString())
-                }
-            } else {
-                // No-op with a warning rather than corrupting Default.
-                println(
-                    "@@ARMSX2_TOUCH@@ refusing to save in-game layout to global " +
-                        "Default: no serial/CRC resolved for running game"
-                )
+        val target = editTarget()
+        val other = !portrait.value
+        val otherAfterReset = currentReset()?.layoutFor(other)
+        when (target) {
+            KEY_PROFILES -> {
+                val idx = profiles.indexOfFirst { it.name == activeProfileName.value }
+                if (idx >= 0) persist { profiles[idx] = withLiveLayout(profiles[idx], otherAfterReset) }
             }
-        } else {
-            // No game running (library / Global Default edit) -> overwrite the
-            // active profile.
-            val idx = profiles.indexOfFirst { it.name == activeProfileName.value }
-            if (idx >= 0) persist { profiles[idx] = withLiveLayout(profiles[idx], resetBothPending) }
+            // No-op with a warning rather than corrupting Default.
+            null -> println(
+                "@@ARMSX2_TOUCH@@ refusing to save in-game layout to global " +
+                    "Default: no serial/CRC resolved for running game"
+            )
+            // Isolated per-game layout. Never touches any shared profile.
+            else -> MainActivityRuntime.prefs.edit {
+                if (otherAfterReset != null) putString(orient(target, other), otherAfterReset.toJson().toString())
+                putString(orient(target), activeLayout.value.toJson().toString())
+            }
         }
-        endReset()
+        reset = null
         selectedButton.value = null
     }
 
@@ -1266,13 +1261,12 @@ object TouchControls {
         val trimmed = name.trim().ifEmpty { return }
         takeInFolder()
         val existing = profiles.indexOfFirst { it.name == trimmed }
-        val gameKey = if (gameIsRunning()) gameLayoutKey(runningSerial()) else null
-        val savedAs = profileOfReset(gameKey)
-        val base = profiles.getOrNull(existing) ?: savedAs?.copy(name = trimmed) ?: layoutsInUse(trimmed)
-        val newProf = withLiveLayout(base, resetBothPending)
-        val wasReset = resetBothPending || savedAs != null
+        val pending = currentReset()
+        val base = profiles.getOrNull(existing) ?: pending?.savedAs?.copy(name = trimmed) ?: layoutsInUse(trimmed)
+        val newProf = withLiveLayout(base, pending?.takeIf { it.savedAs == null }?.layoutFor(!portrait.value))
         useProfile(newProf)
-        if (wasReset && gameKey != null) resetSavedAs = gameKey to newProf
+        // The game's own layouts are still the old ones, and come before a profile.
+        if (pending != null && gameIsRunning()) reset = Reset(pending.target, newProf)
         // Bind the new profile to the game currently running so it only applies
         // to THAT game (otherwise it becomes the globally-active profile and
         // bleeds into every other game's boot). No game running -> global only.
@@ -1310,7 +1304,7 @@ object TouchControls {
     }
 
     fun resetActiveToDefault() {
-        resetBothPending = true
+        reset = Reset(editTarget())
         // Per-orientation: resetting in portrait must not hand back the landscape arrangement,
         // whose fractions put the sticks and face buttons over the picture.
         show(TouchLayout.defaultFor(portrait.value))
@@ -1352,7 +1346,8 @@ object TouchControls {
 
     // ---- Per-game tier + portable inputprofiles/ folder ----
 
-    /** Apply this game's touch layout on boot. Precedence:
+    /** Apply this game's touch layout on boot, and when the screen turns. A [reset] of it that is not saved yet
+     *  comes first. Precedence of the rest:
      *   1. A CUSTOM layout saved by the drag-and-Save editor (see [gameLayoutKey]) —
      *      fully isolated per game.
      *   2. A legacy per-game profile-NAME binding (touch.active.game.<serial>),
@@ -1367,8 +1362,12 @@ object TouchControls {
         // null/empty (filename had no serial token) so a per-serial layout still
         // re-applies regardless of launch path.
         val effSerial = serial?.takeIf { it.isNotEmpty() } ?: coreSerial()
-        // (1) The game's custom layout.
         ownLayoutsKey = gameLayoutKey(effSerial)
+        currentReset()?.let {
+            show(it.layoutFor(portrait.value).copy())
+            return
+        }
+        // (1) The game's custom layout.
         val rawLayout = ownLayoutsKey?.let(::readGameLayoutJson)
         if (rawLayout != null) {
             runCatching { TouchLayout.fromJson(JSONObject(rawLayout)) }.getOrNull()?.let {
@@ -1462,7 +1461,7 @@ object TouchControls {
     /** Reload the live layout from the saved active profile, discarding
      *  any unsaved edits. */
     fun discardEdits() {
-        endReset()
+        reset = null
         if (gameIsRunning()) applyForSerial(runningSerial())
         else applyActiveProfileForOrientation()
         selectedButton.value = null
