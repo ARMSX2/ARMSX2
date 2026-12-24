@@ -22,12 +22,13 @@ namespace SDLFrontend
 
 	/// Puts the chosen groups of settings back to this frontend's defaults. The defaults of the controllers and hotkeys are
 	/// keys of a keyboard, which nothing here reads. So the first pad gets the buttons of `controller` (GetGenericBindingMapping)
-	/// or keeps the ones it has when that is empty, and the hotkeys stay.
+	/// or keeps the ones it has when that is empty, and the hotkeys stay. The controller opens the pause menu then
+	/// (Pad::MapControllerWithPauseMenu).
 	void ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui,
 		const InputManager::GenericInputBindingMapping& controller = {});
 
 	/// The buttons of the first pad on a start that made the settings, because there was no usable file. The default ones are
-	/// keys of a keyboard, which nothing here reads, so the first controller gives it its own.
+	/// keys of a keyboard, which nothing here reads, so the first controller gives it its own and opens the pause menu.
 	class FirstPad
 	{
 	public:

@@ -31,9 +31,9 @@ void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, 
 
 	VMManager::SetDefaultSettings(si, folders, core, controllers, hotkeys, ui);
 
-	if (controllers && !Pad::MapController(si, 0, controller))
-		Pad::CopyConfiguration(&si, old, false, true, false);
 	Pad::CopyConfiguration(&si, old, false, false, true);
+	if (controllers && !Pad::MapControllerWithPauseMenu(si, 0, controller))
+		Pad::CopyConfiguration(&si, old, false, true, false);
 }
 
 // Whether a button of the first pad is on a controller. The default ones are keys.
@@ -61,7 +61,7 @@ bool SDLFrontend::FirstPad::ControllerConnected(SettingsInterface& si, const Inp
 		return false;
 
 	m_waits_for_controller = false;
-	return !FirstPadHasControllerButtons(si) && Pad::MapController(si, 0, buttons);
+	return !FirstPadHasControllerButtons(si) && Pad::MapControllerWithPauseMenu(si, 0, buttons);
 }
 
 SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, bool big_picture)

@@ -131,8 +131,8 @@ target_sources(core_test PRIVATE ${CMAKE_SOURCE_DIR}/pcsx2-gsrunner/ReplaySettin
 # The same for what the SDL frontend decides about its settings, a start and a stop.
 target_sources(core_test PRIVATE ${CMAKE_SOURCE_DIR}/pcsx2-sdl/Session.cpp)
 
-# The path-1 tests open the GS thread with the null renderer, which loads its fonts from the source tree.
-set_source_files_properties(mtvu_path1_tests.cpp vsync_packet_tests.cpp PROPERTIES COMPILE_DEFINITIONS
+# These tests open the GS thread with the null renderer, which loads its fonts from the source tree.
+set_source_files_properties(mtvu_path1_tests.cpp vsync_packet_tests.cpp sdl_session_tests.cpp PROPERTIES COMPILE_DEFINITIONS
 	"ARMSX2_SOURCE_RESOURCES=\"${CMAKE_SOURCE_DIR}/bin/resources\"")
 
 # The embedded-resources test compares the renderer's shader text with the file in the source tree.

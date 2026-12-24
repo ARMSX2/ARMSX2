@@ -1277,6 +1277,12 @@ void FullscreenUI::DrawIPAddressSetting(SettingsInterface* bsi, const char* titl
 	}
 }
 
+// The SDL frontend has none.
+static bool HostHasKeyboard()
+{
+	return InputManager::ConvertHostKeyboardStringToCode("Escape").has_value();
+}
+
 void FullscreenUI::StartAutomaticBinding(u32 port)
 {
 	// messy because the enumeration has to happen on the input thread
@@ -1310,7 +1316,9 @@ void FullscreenUI::StartAutomaticBinding(u32 port)
 					Host::RunOnCPUThread([port, name = std::move(names[index])]() {
 						auto lock = Host::GetSettingsLock();
 						SettingsInterface* bsi = GetEditingSettingsInterface();
-						const bool result = Pad::MapController(*bsi, port, InputManager::GetGenericBindingMapping(name));
+						const InputManager::GenericInputBindingMapping mapping = InputManager::GetGenericBindingMapping(name);
+						const bool result = HostHasKeyboard() ? Pad::MapController(*bsi, port, mapping) :
+						                                        Pad::MapControllerWithPauseMenu(*bsi, port, mapping);
 						SetSettingsChanged(bsi);
 
 
@@ -5000,7 +5008,7 @@ static void HaveHostResetSettings(bool core, bool controllers, std::string messa
 void FullscreenUI::ResetControllerSettings()
 {
 	// The default hotkeys are keys of a keyboard. A host that has none keeps the player's.
-	const bool keeps_hotkeys = !InputManager::ConvertHostKeyboardStringToCode("Escape").has_value();
+	const bool keeps_hotkeys = !HostHasKeyboard();
 	OpenConfirmMessageDialog(FSUI_ICONSTR(u8"🔥", "Reset Controller Settings"),
 		keeps_hotkeys ?
 			FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"

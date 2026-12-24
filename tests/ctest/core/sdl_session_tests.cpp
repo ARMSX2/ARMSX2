@@ -18,8 +18,10 @@
 #include "ImGui/FullscreenUI_Internal.h"
 #include "ImGui/ImGuiFullscreen.h"
 #include "ImGui/ImGuiManager.h"
+#include "LayeredSettingsInterface.h"
 #include "MTGS.h"
 #include "SIO/Pad/Pad.h"
+#include "SIO/Pad/PadDualshock2.h"
 #include "SIO/Sio.h"
 #include "StubHostTasks.h"
 #include "VMManager.h"
@@ -28,11 +30,18 @@
 #include "common/ScopedGuard.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 
+#include <SDL3/SDL.h>
+
+#include <algorithm>
 #include <chrono>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using namespace std::chrono_literals;
 using SDLFrontend::StartMode;
@@ -488,6 +497,350 @@ TEST(SDLSession, AResetOfTheControllersKeepsTheHotkeys)
 		EXPECT_EQ(si.GetStringValue("Hotkeys", "OpenPauseMenu", ""), "SDL-0/Guide");
 	}
 }
+
+namespace
+{
+	using Strings = std::vector<std::string>;
+
+	// The buttons of a pad that SDL knows, as far as the pause menu needs them.
+	const InputManager::GenericInputBindingMapping kPadWithGuide = {{GenericInputBinding::Cross, "SDL-0/FaceSouth"},
+		{GenericInputBinding::Triangle, "SDL-0/FaceNorth"}, {GenericInputBinding::Select, "SDL-0/Back"},
+		{GenericInputBinding::System, "SDL-0/Guide"}};
+
+	const std::string kGuideAndTriangle = "SDL-0/Guide & SDL-0/FaceNorth";
+	const std::string kSelectAndTriangle = "SDL-0/Back & SDL-0/FaceNorth";
+
+	InputManager::GenericInputBindingMapping Without(InputManager::GenericInputBindingMapping pad, GenericInputBinding button)
+	{
+		std::erase_if(pad, [button](const auto& binding) { return binding.first == button; });
+		return pad;
+	}
+
+	bool OpensThePauseMenu(const SettingsInterface& si, const std::string& buttons)
+	{
+		const Strings bound = si.GetStringList("Hotkeys", "OpenPauseMenu");
+		return std::find(bound.begin(), bound.end(), buttons) != bound.end();
+	}
+} // namespace
+
+// The default button for the pause menu, where a game is left, is a key.
+TEST(SDLSession, OnNewSettingsTheFirstControllerOpensThePauseMenu)
+{
+	MemorySettingsInterface si;
+	VMManager::SetDefaultSettings(si, true, true, true, true, true);
+	SDLFrontend::FirstPad pad;
+	pad.SettingsMade();
+	ASSERT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
+	EXPECT_TRUE(OpensThePauseMenu(si, kGuideAndTriangle));
+	EXPECT_TRUE(OpensThePauseMenu(si, kSelectAndTriangle));
+	EXPECT_EQ(si.GetStringValue("Pad1", "Triangle", ""), "SDL-0/FaceNorth");
+	EXPECT_EQ(si.GetStringValue("Pad1", "Select", ""), "SDL-0/Back");
+	EXPECT_FALSE(si.ContainsValue("Pad1", "Analog")) << "Guide alone does nothing";
+}
+
+TEST(SDLSession, AfterAResetOfTheControllersThePadOpensThePauseMenu)
+{
+	INISettingsInterface si{std::string()}; // it keeps the order
+	SetUpHandheld(si);
+	si.SetStringValue("Pad1", "Analog", "SDL-0/Guide");
+	si.SetStringValue("Hotkeys", "HoldTurbo", "SDL-0/RightShoulder");
+	for (int resets = 0; resets < 2; resets++)
+	{
+		SDLFrontend::ResetSettings(si, false, false, true, true, false, kPadWithGuide);
+		EXPECT_EQ(si.GetStringList("Hotkeys", "OpenPauseMenu"), (Strings{kGuideAndTriangle, kSelectAndTriangle, "SDL-0/Guide"}))
+			<< "the player's own button stays";
+		EXPECT_EQ(si.GetStringValue("Hotkeys", "HoldTurbo", ""), "SDL-0/RightShoulder");
+		EXPECT_FALSE(si.ContainsValue("Pad1", "Analog"));
+	}
+}
+
+TEST(SDLSession, ThePauseMenuGetsOnlyButtonsThatTheControllerHas)
+{
+	for (const GenericInputBinding missing : {GenericInputBinding::System, GenericInputBinding::Select, GenericInputBinding::Triangle})
+	{
+		SCOPED_TRACE(static_cast<int>(missing));
+		INISettingsInterface si{std::string()};
+		SetUpHandheld(si);
+		SDLFrontend::ResetSettings(si, false, false, true, true, false, Without(kPadWithGuide, missing));
+		Strings expected;
+		if (missing == GenericInputBinding::Select)
+			expected.push_back(kGuideAndTriangle);
+		if (missing == GenericInputBinding::System)
+			expected.push_back(kSelectAndTriangle);
+		expected.push_back("SDL-0/Guide"); // the player's own
+		EXPECT_EQ(si.GetStringList("Hotkeys", "OpenPauseMenu"), expected);
+	}
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+namespace
+{
+	// A game runs, and a controller that SDL makes up has just been given to new settings. Its buttons go the whole way: SDL,
+	// the bindings, the emulated pad, and the pause menu on the real GS thread with the null renderer.
+	class SDLControllerInAGame : public ::testing::Test
+	{
+	protected:
+		void SetUp() override
+		{
+			m_renderer = std::exchange(EmuConfig.GS.Renderer, GSRendererType::Null);
+			m_synchronous = EmuConfig.GS.SynchronousMTGS;
+			EmuConfig.GS.SynchronousMTGS = false;
+			m_resources = std::exchange(EmuFolders::Resources, std::string(ARMSX2_SOURCE_RESOURCES));
+			m_pad_type = std::exchange(EmuConfig.Pad.Ports[0].Type, Pad::ControllerType::DualShock2);
+
+			Base().Clear();
+			VMManager::SetDefaultSettings(Base(), true, true, true, true, true);
+			SDLFrontend::ApplyFrontendSettings(Base());
+			m_settings.SetLayer(LayeredSettingsInterface::LAYER_BASE, &Base());
+			std::mutex mutex;
+			std::unique_lock lock(mutex);
+			InputManager::ReloadSources(Base(), lock);
+			if (!SDL_WasInit(SDL_INIT_GAMEPAD))
+				GTEST_SKIP() << "SDL has no controllers here: " << SDL_GetError();
+
+			SDL_VirtualJoystickDesc desc;
+			SDL_INIT_INTERFACE(&desc);
+			desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+			desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+			desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+			desc.name = "Made Up Controller";
+			m_id = SDL_AttachVirtualJoystick(&desc);
+			if (m_id == 0)
+				GTEST_SKIP() << "SDL makes up no controllers here: " << SDL_GetError();
+			InputManager::PollSources();
+			for (const SDL_GamepadAxis trigger : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER})
+				SDL_SetJoystickVirtualAxis(SDL_GetJoystickFromID(m_id), trigger, SDL_JOYSTICK_AXIS_MIN); // let go
+			InputManager::PollSources();
+			for (const auto& [device, name] : InputManager::EnumerateDevices())
+			{
+				if (name.find(desc.name) != std::string::npos)
+				{
+					m_device = device;
+					m_device_title = device + ": " + name;
+				}
+			}
+
+			SDLFrontend::FirstPad pad;
+			pad.SettingsMade();
+			ASSERT_TRUE(pad.ControllerConnected(Base(), InputManager::GetGenericBindingMapping(m_device)));
+
+			ASSERT_TRUE(MTGS::WaitForOpen());
+			StubHost::TakeCpuThreadTasks();
+			VMManager::Internal::SetCPUThreadForTests(true);
+			VMManager::Internal::SetStateForTests(VMState::Running);
+			Pad::LoadConfig(m_settings);
+			InputManager::ReloadBindings(m_settings, m_settings, m_settings, false, false);
+			m_analog = Pad::GetPad(0)->IsAnalogLightEnabled();
+		}
+
+		void TearDown() override
+		{
+			VMManager::Internal::SetStateForTests(VMState::Shutdown);
+			if (MTGS::IsOpen())
+				MTGS::WaitForClose();
+			MTGS::ShutdownThread();
+			MTGS::SetRunIdle(false); // Big Picture turns it on
+			VMManager::Internal::SetCPUThreadForTests(false);
+			StubHost::TakeCpuThreadTasks();
+
+			if (m_id != 0)
+				SDL_DetachVirtualJoystick(m_id);
+			MemorySettingsInterface empty;
+			LayeredSettingsInterface none;
+			none.SetLayer(LayeredSettingsInterface::LAYER_BASE, &empty);
+			InputManager::ReloadBindings(none, none, none, false, false);
+			InputManager::CloseSources();
+			Pad::Shutdown();
+			Base().Clear();
+
+			EmuConfig.Pad.Ports[0].Type = m_pad_type;
+			EmuFolders::Resources = m_resources;
+			EmuConfig.GS.SynchronousMTGS = m_synchronous;
+			EmuConfig.GS.Renderer = m_renderer;
+		}
+
+		static SettingsInterface& Base() { return StubHost::BaseSettings(); }
+
+		void Push(SDL_GamepadButton button, bool down)
+		{
+			ASSERT_TRUE(SDL_SetJoystickVirtualButton(SDL_GetJoystickFromID(m_id), button, down)) << SDL_GetError();
+			if (button == SDL_GAMEPAD_BUTTON_GUIDE && !down)
+				std::this_thread::sleep_for(300ms); // SDL holds this back until 250 ms after the press
+			InputManager::PollSources();
+			MTGS::WaitGS(false);
+		}
+
+		// Runs `function` on the GS thread, which draws the menus.
+		template <typename T>
+		static auto OnGSThread(T function)
+		{
+			decltype(function()) result = {};
+			MTGS::RunOnGSThread([&]() { result = function(); });
+			MTGS::WaitGS(false);
+			return result;
+		}
+
+		static bool MenuIsOpen()
+		{
+			return OnGSThread([]() { return FullscreenUI::s_current_main_window == FullscreenUI::MainWindowType::PauseMenu; });
+		}
+
+		static void CloseMenu()
+		{
+			OnGSThread([]() { return FullscreenUI::s_current_main_window = FullscreenUI::MainWindowType::None; });
+		}
+
+		static bool TheGameSees(PadDualshock2::Inputs button) { return Pad::GetPad(0)->GetEffectiveInput(button) != 0.0f; }
+
+		// The numbers of the buttons that are down, for the game and for the menus.
+		static std::vector<u32> HeldInTheGame()
+		{
+			std::vector<u32> held;
+			for (u32 button = 0; button < PadDualshock2::Inputs::LENGTH; button++)
+			{
+				if (!PadDualshock2::IsAnalogKey(button) && Pad::GetPad(0)->GetEffectiveInput(button) != 0.0f)
+					held.push_back(button);
+			}
+			return held;
+		}
+
+		static std::vector<int> HeldInTheMenu()
+		{
+			return OnGSThread([]() {
+				for (int frame = 0; frame < 5; frame++) // one change of a button is taken in at each
+				{
+					ImGui::EndFrame();
+					ImGuiManager::NewFrame();
+				}
+				std::vector<int> held;
+				for (int key = ImGuiKey_GamepadStart; key <= ImGuiKey_GamepadRStickDown; key++)
+				{
+					if (ImGui::IsKeyDown(static_cast<ImGuiKey>(key)))
+						held.push_back(key);
+				}
+				return held;
+			});
+		}
+
+		bool AnalogModeWasSwitched() const { return Pad::GetPad(0)->IsAnalogLightEnabled() != m_analog; }
+
+		static void RunCpuThreadTasks()
+		{
+			for (const StubHost::CpuThreadTask& task : StubHost::TakeCpuThreadTasks())
+				task.function();
+			MTGS::WaitGS(false);
+		}
+
+		// Big Picture's Automatic Mapping of the first pad to this controller.
+		void MapInBigPicture()
+		{
+			FullscreenUI::StartAutomaticBinding(0);
+			RunCpuThreadTasks(); // it lists the devices and opens the dialog
+			OnGSThread([this]() {
+				for (int frame = 0; frame < 4; frame++)
+				{
+					const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+					if (frame == 2 && !popups.empty() && popups.back().Window)
+						ImGui::ActivateItemByID(popups.back().Window->GetID(m_device_title.c_str()));
+					ImGui::EndFrame();
+					ImGuiManager::NewFrame();
+					ImGuiFullscreen::BeginLayout();
+					ImGuiFullscreen::EndLayout();
+				}
+				return true;
+			});
+			RunCpuThreadTasks(); // it maps the pad
+		}
+
+		std::string m_device;
+
+	private:
+		std::string m_device_title;
+		LayeredSettingsInterface m_settings;
+		SDL_JoystickID m_id = 0;
+		bool m_analog = false;
+		GSRendererType m_renderer;
+		bool m_synchronous;
+		std::string m_resources;
+		Pad::ControllerType m_pad_type;
+	};
+} // namespace
+
+TEST_F(SDLControllerInAGame, GuideOrSelectWithTriangleOpensThePauseMenuOnce)
+{
+	for (const SDL_GamepadButton with : {SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_BACK})
+	{
+		for (const bool triangle_first : {true, false})
+		{
+			SCOPED_TRACE(testing::Message() << SDL_GetGamepadStringForButton(with) << ", released first: " << !triangle_first);
+			Push(with, true);
+			Push(SDL_GAMEPAD_BUTTON_NORTH, true);
+			EXPECT_TRUE(TheGameSees(PadDualshock2::Inputs::PAD_TRIANGLE)) << "the game sees the buttons too";
+			EXPECT_EQ(TheGameSees(PadDualshock2::Inputs::PAD_SELECT), with == SDL_GAMEPAD_BUTTON_BACK);
+
+			Push(triangle_first ? SDL_GAMEPAD_BUTTON_NORTH : with, false);
+			EXPECT_TRUE(MenuIsOpen());
+			CloseMenu();
+			Push(triangle_first ? with : SDL_GAMEPAD_BUTTON_NORTH, false);
+			EXPECT_FALSE(MenuIsOpen()) << "it opened again for the second button";
+			EXPECT_EQ(HeldInTheGame(), std::vector<u32>());
+			EXPECT_EQ(HeldInTheMenu(), std::vector<int>());
+			EXPECT_FALSE(AnalogModeWasSwitched());
+		}
+	}
+}
+
+// The second button is let go when the menu is already there, and the player tries the buttons again in it.
+TEST_F(SDLControllerInAGame, NothingStaysHeldWhileThePauseMenuIsOpen)
+{
+	for (const SDL_GamepadButton with : {SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_BACK})
+	{
+		SCOPED_TRACE(SDL_GetGamepadStringForButton(with));
+		for (int presses = 0; presses < 2; presses++)
+		{
+			Push(with, true);
+			Push(SDL_GAMEPAD_BUTTON_NORTH, true);
+			Push(SDL_GAMEPAD_BUTTON_NORTH, false);
+			ASSERT_TRUE(MenuIsOpen());
+			Push(with, false);
+			EXPECT_TRUE(MenuIsOpen());
+			EXPECT_EQ(HeldInTheGame(), std::vector<u32>());
+			EXPECT_EQ(HeldInTheMenu(), std::vector<int>());
+			EXPECT_FALSE(AnalogModeWasSwitched());
+		}
+		CloseMenu();
+	}
+}
+
+TEST_F(SDLControllerInAGame, AutomaticMappingInBigPictureKeepsThePauseMenuInReach)
+{
+	const ScopedGuard restore = [] { StubHost::has_keyboard = false; };
+	for (const bool keyboard : {false, true})
+	{
+		SCOPED_TRACE(keyboard);
+		StubHost::has_keyboard = keyboard;
+		VMManager::SetDefaultSettings(Base(), false, false, true, true, false);
+		MapInBigPicture();
+		EXPECT_EQ(Base().GetStringValue("Pad1", "Cross", ""), m_device + "/FaceSouth");
+		EXPECT_EQ(OpensThePauseMenu(Base(), m_device + "/Guide & " + m_device + "/FaceNorth"), !keyboard);
+		EXPECT_EQ(OpensThePauseMenu(Base(), m_device + "/Back & " + m_device + "/FaceNorth"), !keyboard);
+		EXPECT_EQ(Base().ContainsValue("Pad1", "Analog"), keyboard);
+		EXPECT_TRUE(OpensThePauseMenu(Base(), "Keyboard/Escape"));
+	}
+}
+
+TEST_F(SDLControllerInAGame, GuideAloneAndTriangleAloneOpenNothing)
+{
+	for (const SDL_GamepadButton button : {SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_NORTH})
+	{
+		SCOPED_TRACE(SDL_GetGamepadStringForButton(button));
+		Push(button, true);
+		Push(button, false);
+		EXPECT_FALSE(MenuIsOpen());
+		EXPECT_FALSE(AnalogModeWasSwitched());
+	}
+}
+#endif
 
 // The first start without a settings file. A controller that is there already is reported as connected too.
 TEST(SDLSession, OnNewSettingsTheFirstControllerPlaysTheGame)

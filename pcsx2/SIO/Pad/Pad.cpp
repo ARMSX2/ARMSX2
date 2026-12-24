@@ -499,6 +499,35 @@ bool Pad::MapController(SettingsInterface& si, u32 controller,
 	return (num_mappings > 0);
 }
 
+bool Pad::MapControllerWithPauseMenu(SettingsInterface& si, u32 controller, InputManager::GenericInputBindingMapping mapping)
+{
+	const auto button = [&mapping](GenericInputBinding name) {
+		const auto it = std::find_if(mapping.begin(), mapping.end(), [name](const auto& binding) { return binding.first == name; });
+		return (it != mapping.end()) ? it->second : std::string();
+	};
+
+	std::vector<std::string> pause_menu;
+	const std::string triangle = button(GenericInputBinding::Triangle);
+	for (const std::string& held : {button(GenericInputBinding::System), button(GenericInputBinding::Select)})
+	{
+		if (!held.empty() && !triangle.empty())
+			pause_menu.push_back(fmt::format("{} & {}", held, triangle));
+	}
+
+	std::erase_if(mapping, [](const auto& binding) { return binding.first == GenericInputBinding::System; });
+	if (!MapController(si, controller, mapping))
+		return false;
+
+	// The first one is shown as the button that opens the menu.
+	for (std::string& bound : si.GetStringList("Hotkeys", "OpenPauseMenu"))
+	{
+		if (std::find(pause_menu.begin(), pause_menu.end(), bound) == pause_menu.end())
+			pause_menu.push_back(std::move(bound));
+	}
+	si.SetStringList("Hotkeys", "OpenPauseMenu", pause_menu);
+	return true;
+}
+
 std::vector<std::string> Pad::GetInputProfileNames()
 {
 	FileSystem::FindResultsArray results;
