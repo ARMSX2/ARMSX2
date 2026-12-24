@@ -11,8 +11,9 @@ import android.graphics.Paint
  */
 internal class RoadLettering(
     name: String, characters: String, columns: Int, width: Int, height: Int, val top: Int, val base: Int, gap: Int = 0, space: Int = width / 3,
+    loose: Boolean = false,
 ) {
-    val sheet = Sheet(name, characters, columns, width, height, shaped = true, gap = gap, space = space)
+    val sheet = Sheet(name, characters, columns, width, height, shaped = true, gap = gap, space = space, loose = loose)
 
     companion object {
         // GamePanels::NeedForSpeed::FONT_CHARACTERS and DIGIT_CHARACTERS

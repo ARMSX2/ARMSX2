@@ -120,13 +120,13 @@ class GameGaugesTest {
     // ---- Lettering ----
 
     /** One row of cells 8 wide and 2 high. Each string has the inked columns of its character. */
-    private fun spacing(characters: String, vararg cells: String, shaped: Boolean = true): Spacing {
+    private fun spacing(characters: String, vararg cells: String, shaped: Boolean = true, loose: Boolean = false): Spacing {
         val width = cells.size * 8
         val pixels = IntArray(width * 2)
         cells.forEachIndexed { i, cell ->
             cell.forEachIndexed { x, c -> if (c == '#') pixels[(x and 1) * width + i * 8 + x] = 0x01ffffff }
         }
-        return Spacing(Sheet("sheet", characters, cells.size, 8, 2, shaped = shaped, gap = 1, space = 3), pixels, width)
+        return Spacing(Sheet("sheet", characters, cells.size, 8, 2, shaped = shaped, gap = 1, space = 3, loose = loose), pixels, width)
     }
 
     @Test fun aLetterTakesTheRoomOfItsShape() {
@@ -142,6 +142,12 @@ class GameGaugesTest {
         assertEquals(spacing.width("000"), spacing.width("111"))
         assertEquals(spacing.width("123"), spacing.width("320"))
         assertEquals(6, spacing.width("1"))
+    }
+
+    @Test fun theDigitsOfALooseSheetHaveTheirOwnWidths() {
+        val spacing = spacing("01", " #####", "  ##", loose = true)
+        assertEquals(5 + 1 + 2, spacing.width("01"))
+        assertEquals(2 + 1 + 2, spacing.width("11"))
     }
 
     @Test fun aSheetWithoutShapesIsSetCellByCell() {

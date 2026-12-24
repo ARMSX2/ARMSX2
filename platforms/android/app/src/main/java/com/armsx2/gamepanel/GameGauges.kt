@@ -293,15 +293,17 @@ internal class Pictures(
 
 /**
  * A picture of characters in rows: their order, the size of their cells, and where the first row starts. A [shaped] one
- * sets each character by the width of its own shape, [gap] apart, and the others cell by cell. All in pixels.
+ * sets each character by the width of its own shape, [gap] apart, and the others cell by cell. All in pixels. The digits of a
+ * shaped one share a width, except in one that is [loose].
  */
 internal class Sheet(
     val name: String, val characters: String, val columns: Int, val width: Int, val height: Int,
     val rowHeight: Int = height, val top: Int = 0, val shaped: Boolean = false, val gap: Int = 0, val space: Int = width,
+    val loose: Boolean = false,
 )
 
 /**
- * The columns of its cell each character of a [sheet] is drawn from, and so how much room it takes. The digits share
+ * The columns of its cell each character of a [sheet] is drawn from, and so how much room it takes. The digits mostly share
  * theirs, so that a number stays in place while it changes.
  */
 internal class Spacing(private val sheet: Sheet, pixels: IntArray, imageWidth: Int) {
@@ -320,7 +322,7 @@ internal class Spacing(private val sheet: Sheet, pixels: IntArray, imageWidth: I
                 until[i] = (inked.lastOrNull() ?: -1) + 1
             }
             val digits = from.indices.filter { sheet.characters[it].isDigit() && until[it] > 0 }
-            if (digits.isNotEmpty()) {
+            if (digits.isNotEmpty() && !sheet.loose) {
                 val first = digits.minOf { from[it] }
                 val last = digits.maxOf { until[it] }
                 for (i in digits) {

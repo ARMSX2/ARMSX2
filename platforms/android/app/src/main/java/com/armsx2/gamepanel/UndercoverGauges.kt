@@ -302,7 +302,9 @@ internal class UndercoverGauges : GameGauges() {
     companion object {
         // The fonts, as NeedForSpeedUndercover.cpp makes pictures of them.
         val TEXTS = RoadLettering("letters", RoadLettering.CHARACTERS, 12, 96, 104, top = 16, base = 76, gap = 6, space = 24)
-        val TITLES = RoadLettering("titles", RoadLettering.CHARACTERS, 12, 96, 84, top = 12, base = 66, gap = 6, space = 24)
+
+        /** Its 1 is half as wide as the other digits, and the game sets it as close to them as they are to each other. */
+        val TITLES = RoadLettering("titles", RoadLettering.CHARACTERS, 12, 96, 84, top = 12, base = 66, gap = 6, space = 24, loose = true)
 
         // The signs, in the order of its list.
         private const val CELL = 96
