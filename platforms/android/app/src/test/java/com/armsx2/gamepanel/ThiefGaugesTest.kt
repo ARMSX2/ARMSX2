@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class ThiefGaugesTest {
+    private val hideout = 6
+    private val open = 0x100
+    private val everything = 0xe0 // what a level has to get: a key, a vault and a sprint
+
+    /** In the first level of the second world, which has two more that are open. */
+    private fun playing(vararg values: Pair<Field, Int>) = GamePanelFrame().also { v ->
+        for ((field, value) in listOf(
+            Field.Scene to 2, Field.Room to 0, Field.Lives to 12, Field.Charms to 1, Field.Money to 87, Field.Bottles to 25, Field.BottlesCap to 40,
+            Field.Progress to 34, Field.Powers to 0b1000101, Field.Selected to 2, *values,
+        )) v.values[field.ordinal] = value
+        v.level(2, 0, 0xf or everything or open or (734 shl 16))
+        v.level(2, 1, 1 or open)
+        v.level(2, 2, everything or open)
+        v.level(2, 3, everything)
+        v.world(2, 1 or (4 shl 8) or (3 shl 16) or (1 shl 24))
+        v.world(4, 1 or (6 shl 8))
+        v.level(4, 0, 0x21 or open)
+    }
+
+    private fun GamePanelFrame.level(world: Int, level: Int, bits: Int) { values[Field.Points.ordinal + (world - 1) * 9 + level] = bits }
+    private fun GamePanelFrame.world(world: Int, bits: Int) { values[Field.Points.ordinal + 45 + world - 1] = bits }
+
+    private fun drawn(v: GamePanelFrame, gauges: ThiefGauges = ThiefGauges(), height: Float = 896f) = NotingPen(height).also { it.page(gauges, v) }
+
+    // They cross from C++ as bare numbers.
+    @Test fun theEmulatorPutsItsValuesWhereThePageLooks() {
+        val path = "pcsx2/GamePanels/GamePanels.h"
+        val header = File(generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }, path).readText()
+        fun names(declaration: String) = header.substringAfter(declaration).substringAfter('{').substringBefore('}').lines()
+            .map { it.substringBefore("//").trim().trimEnd(',') }.filter { it.isNotEmpty() }
+        fun value(name: String) = header.substringAfter(" $name = ").substringBefore(';').substringBefore(',')
+        assertEquals(listOf("5", "9", "THIEF_WORLDS + 1", "7", "24", "THIEF_LEVELS + 2"),
+            listOf("THIEF_WORLDS", "THIEF_LEVELS", "THIEF_HIDEOUT", "THIEF_MOVES", "THIEF_NAME", "THIEF_PARTS").map(::value))
+        assertEquals(
+            listOf("THIEF_VISITED = 1", "THIEF_KEY = 2", "THIEF_VAULT = 4", "THIEF_SPRINT = 8", "THIEF_HAS = 16", "THIEF_OPEN = 256", "THIEF_BEST = 0x10000"),
+            names("enum ThiefLevel : u32"),
+        )
+        assertEquals(listOf("THIEF_KNOWN = 1", "THIEF_GATE = 2"), names("enum ThiefWorld : u32"))
+    }
+
+    @Test fun aWorldHasItsCountersAndItsLevels() {
+        for (height in listOf(800f, 896f, 1016f)) {
+            val pen = drawn(playing(), height = height)
+            for (text in listOf("WORLD 2", "87", "12", "25", "/40", "34%", "LEVEL 1", "LEVEL 2", "LEVEL 3")) assertTrue("$height: $text", pen.has(text))
+            assertFalse("the game does not have it on its map yet", pen.has("LEVEL 4"))
+            assertFalse("this level has clues", drawn(playing(Field.BottlesCap to 0, Field.Bottles to 0), height = height).has("CLUES"))
+        }
+    }
+
+    @Test fun aWorldCountsWhatThereIsToGet() {
+        val pen = drawn(playing())
+        for (text in listOf("4", "3", "1")) assertTrue(text, pen.has(text))
+        assertEquals("a key, a vault and a sprint in three levels", 3, pen.texts.count { it.text == "/3" })
+        val keys = drawn(playing(Field.Scene to 4))
+        assertTrue(keys.has("6") && keys.has("/1"))
+        assertEquals("nothing else there", 1, keys.texts.count { it.text.startsWith("/") && it.text != "/40" })
+    }
+
+    @Test fun theBestTimeIsThereWhileThereIsRoom() {
+        assertTrue(drawn(playing()).has("1:13"))
+        val v = playing()
+        v.level(2, 0, 0x7 or everything or open or (734 shl 16))
+        assertFalse("without the sprint it is none", drawn(v).has("1:13"))
+        val many = playing()
+        for (level in 2..6) many.level(2, level, everything or open)
+        assertFalse(drawn(many).has("1:13"))
+    }
+
+    @Test fun theMovesAreThoseHeHas() {
+        val pen = drawn(playing())
+        for (move in listOf("Dive", "Slow", "Stun", "L2", "R2")) assertTrue(move, pen.has(move))
+        for (move in listOf("Roll", "Mine", "Fast", "Decoy")) assertFalse(move, pen.has(move))
+        assertEquals("beside the button too", 2, pen.texts.count { it.text == "Slow" })
+        assertEquals(1, drawn(playing(Field.Selected to -1)).texts.count { it.text == "Slow" })
+        val none = drawn(playing(Field.Powers to 0, Field.Selected to -1))
+        assertFalse(none.has("L2") || none.has("Dive"))
+    }
+
+    @Test fun aTapOnTheMapMakesItLarge() {
+        val gauges = ThiefGauges()
+        val v = playing()
+        val pen = drawn(v, gauges)
+        assertTrue(pen.tap(300f, 300f, false))
+        pen.page(gauges, v)
+        assertFalse("the list is gone", pen.has("LEVEL 3"))
+        assertTrue(pen.tap(300f, 300f, false))
+        pen.page(gauges, v)
+        assertTrue(pen.has("LEVEL 3"))
+        assertFalse("beside the map", pen.tap(1000f, 300f, false))
+    }
+
+    @Test fun theHideoutHasTheWorldsHeKnows() {
+        val gauges = ThiefGauges()
+        val v = playing(Field.Scene to hideout, Field.Room to 4, Field.BottlesCap to 0, Field.Bottles to 0)
+        val pen = drawn(v, gauges)
+        for (text in listOf("THE HIDEOUT", "WORLD 2", "WORLD 4", "87", "12", "34%")) assertTrue(text, pen.has(text))
+        for (world in listOf(1, 3, 5)) assertFalse("$world", pen.has("WORLD $world"))
+        assertEquals("only what he knows can be tapped", 2, pen.places.size)
+
+        assertTrue(pen.tapOn("WORLD 4"))
+        pen.page(gauges, v)
+        assertTrue(pen.has("LEVEL 1"))
+        assertFalse(pen.has("WORLD 2") || pen.has("LEVEL 2"))
+        assertTrue("back to all of them", pen.tap(300f, 300f, false))
+        pen.page(gauges, v)
+        assertTrue(pen.has("THE HIDEOUT"))
+
+        assertTrue(pen.tapOn("WORLD 4"))
+        gauges.reset()
+        pen.page(gauges, v)
+        assertTrue("another scene", pen.has("THE HIDEOUT"))
+    }
+
+    @Test fun parisHasTheCountersOnly() {
+        val pen = drawn(playing(Field.Scene to 0, Field.Room to 3, Field.BottlesCap to 0, Field.Bottles to 0, Field.Progress to 0))
+        for (text in listOf("PARIS", "87", "12", "0%")) assertTrue(text, pen.has(text))
+        assertFalse(pen.has("CLUES") || pen.has("LEVEL 1"))
+        assertTrue(pen.places.isEmpty())
+    }
+
+    @Test fun thePageTakesTheColourOfItsWorld() {
+        val gauges = ThiefGauges()
+        assertTrue(gauges.sample(playing(), 0))
+        assertFalse("still there", gauges.sample(playing(), 100))
+        assertTrue(gauges.sample(playing(Field.Scene to 4), 200))
+        assertTrue(gauges.sample(playing(Field.Scene to hideout), 300))
+        assertFalse("the one of Paris", gauges.sample(playing(Field.Scene to 0), 400))
+    }
+
+    @Test fun whatEachWorldHasOfItsOwnIsLoadedAgain() {
+        val gauges = ThiefGauges()
+        assertEquals(2 or 4, gauges.ofScene)
+        for (name in listOf("world2", "part2_10", "places2", "coin")) assertFalse(name, gauges.stays(name))
+        for (name in listOf("letters", "digits", "gold", "sly", "mask", "names", "vault")) assertTrue(name, gauges.stays(name))
+    }
+
+    @Test fun allOfTheCountersLeaveTheGamesScreen() {
+        assertEquals(setOf(Item.Health, Item.Goal, Item.Score, Item.Money), ThiefGauges().draws(Pictures(emptyMap())))
+    }
+}

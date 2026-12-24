@@ -223,6 +223,16 @@ class PageHeightTest {
                 Field.Pilot to 7, Field.Held to 5, Field.Clip to 99, *event,
             ).put(48, 599999, 599999, 599999)
         },
+        PanelGame.SlyCooper to listOf(2 to 127, 2 to 0, 5 to 127, 6 to 0, 0 to 0).flatMap { (scene, moves) -> listOf(3, 9).map { Triple(scene, moves, it) } }
+            .map { (scene, moves, levels) ->
+                frame(
+                    Field.Scene to scene, Field.Room to 2, Field.Lives to 99, Field.Charms to 2, Field.Money to 99, Field.Bottles to 40,
+                    Field.BottlesCap to 40, Field.Progress to 100, Field.Powers to moves, Field.Selected to if (moves == 0) -1 else 5,
+                ).also { v ->
+                    for (i in 0 until 45) if (i % 9 < levels) v.put(i, 0x1ef or (5990 shl 16))
+                    for (i in 0 until 5) v.put(45 + i, 3 or (9 shl 8) or (9 shl 16) or (9 shl 24))
+                }
+            },
     ).flatMap { (game, frames) -> frames.map { game to it } }
 
     /**
