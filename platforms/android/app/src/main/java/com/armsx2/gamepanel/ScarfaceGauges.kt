@@ -254,7 +254,7 @@ internal class ScarfaceGauges : GameGauges() {
         write(speed, x + w - 118, y + pick(88f, 94f), pick(118f, 130f), INK, RIGHT, width = w - pick(311f, 118f))
         write(if (miles) "MPH" else "KM/H", x + w, y + 46, 40f, RED, RIGHT)
         val room = pick(104f, w - 210)
-        if (high && hint.length <= 12) {
+        if (high && hint.length <= 11) { // a longer one would be too small to read in one row
             label(hint, x + w, row + 64, 24f, DIM, RIGHT, bold = true, width = room)
         } else {
             // In two rows, as there is little room. In some languages it is long.

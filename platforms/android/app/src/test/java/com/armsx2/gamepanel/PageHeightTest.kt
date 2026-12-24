@@ -488,8 +488,17 @@ class PageHeightTest {
      * Draws every page in every height, and fails with all that [check] finds wrong. Without [usual] it leaves out the usual one
      * of two arrangements, which is laid out for 800 units and has smaller captions.
      */
+    /** With both units of speed, whatever a test before this one has left. */
     private fun everyPage(usual: Boolean = true, check: (NotingPen) -> List<Any>) {
         val wrong = ArrayList<String>()
+        for (unit in 0..1) {
+            GamePanel.toggleMiles()
+            everyPage(usual, check, wrong)
+        }
+        assertTrue(wrong.distinct().joinToString("\n"), wrong.isEmpty())
+    }
+
+    private fun everyPage(usual: Boolean, check: (NotingPen) -> List<Any>, wrong: MutableList<String>) {
         for ((game, v) in pages + arranged) for (height in HEIGHTS) {
             val pen = NotingPen(height, Pictures(emptyMap(), track = Rect()))
             if (!usual && !pen.high && arranged.any { it.second === v }) continue
@@ -499,7 +508,6 @@ class PageHeightTest {
             pen.page(gauges, v)
             check(pen).mapTo(wrong) { "$game in $height: $it" }
         }
-        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 
     @Test fun everythingIsInsideOfTheVisibleArea() = everyPage { pen ->
