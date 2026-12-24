@@ -30,7 +30,7 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         override fun waits(sign: RoadSign) = !wanted || sign.goal
     }
 
-    /** How much of the map's width is on the page. */
+    /** How much of the map's width is on the page, in the city and in a race whose map has no course. */
     private var zoom = 0
 
     override fun draws(pictures: Pictures): Set<Item> =
@@ -44,7 +44,7 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
     override fun Pen.draw(v: GamePanelFrame) {
         if (withoutMap(v)) return drag(v)
         map(v)
-        if (v[Field.Scene] != 0) onTap(left, top, LEFT + MAP_WIDTH - left, bottom - top) { zoom = (zoom + 1) % SPANS.size }
+        if (v[Field.Scene] != 0) onTap(left, top, LEFT + MAP_WIDTH - left, bottom - top) { if (roads.hasCourse) roads.turn() else zoom = (zoom + 1) % SPANS.size }
         enlarged(pick(1f, 1.1f), DIAL_X, DIAL_Y, toY = pick(DIAL_Y, 144f)) { dial(v) }
         when {
             v[Field.Shown] != 0 -> race(v)
@@ -65,7 +65,11 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
             return
         }
         val signs = List(v[Field.Nearby]) { RoadSign(v, it) }
-        with(roads) { map(v, signs, LEFT, upper, MAP_WIDTH, mapHeight, mapHeight / SPANS[zoom], pick(1f, 1.25f), pick(1f, 1.2f)) }
+        with(roads) {
+            findCourse(pictures)
+            if (hasCourse) views(v, signs, LEFT, upper, MAP_WIDTH, mapHeight, mapHeight / SPANS[0])
+            else map(v, signs, LEFT, upper, MAP_WIDTH, mapHeight, mapHeight / SPANS[zoom], pick(1f, 1.25f), pick(1f, 1.2f))
+        }
         signs.find { it.goal }?.let {
             val goal = "TO: " + it.kind.label
             enlarged(pick(1f, 1.3f), LEFT + 16f, upper + 16f) {

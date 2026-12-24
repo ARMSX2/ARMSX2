@@ -6,18 +6,86 @@ package com.armsx2.gamepanel
 import android.graphics.Paint
 import com.armsx2.gamepanel.Pen.Companion.INK
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
-/** The map of a Need for Speed game, with the player, the way to his goal and what the game marks on its own. */
-internal open class RoadMap(private val accent: Int) {
+/** The part of the map that the course of a race takes, in the map's own parts from its middle. */
+internal data class RoadCourse(val west: Float, val south: Float, val east: Float, val north: Float) {
+    /** How large the whole map is when the course fills a box, but for a margin that the marks and the hint below have room in. */
+    fun size(w: Float, h: Float) =
+        RoadSign.MAP * min((w - 2 * MARGIN) / (east - west).coerceAtLeast(1f), (h - 2 * MARGIN) / (north - south).coerceAtLeast(1f))
+
+    companion object {
+        private const val MARGIN = 60f
+
+        /** From the numbers "course": a row for the finish, and then one for each road with its two ends. Null without a road. */
+        fun of(rows: FloatArray?): RoadCourse? {
+            if (rows == null || rows.size < 8) return null
+            val east = (4 until rows.size step 2).map { rows[it] }
+            val north = (5 until rows.size step 2).map { rows[it] }
+            return RoadCourse(east.min(), north.min(), east.max(), north.max())
+        }
+    }
+}
+
+/**
+ * The map of a Need for Speed game, with the player, the way to his goal and what the game marks on its own. In a race with a course
+ * [veil] lies over the city, so that its streets are faint behind it.
+ */
+internal open class RoadMap(private val accent: Int, private val veil: Int = 0) {
+    /** What suits the moment: in a race the whole course, in a chase what is near him, and otherwise the whole city. */
+    private enum class First { City, Course, Near }
+
+    private var first = First.City
+
+    /** The first views that a tap has changed for the other one. Each stays changed until he taps in it again. */
+    private val changed = HashSet<First>()
+
+    private var known: FloatArray? = null
+    private var course: RoadCourse? = null
+    val hasCourse get() = course != null
+
+    /**
+     * Looks for the course of the race he is in among the pictures, in the numbers "course". It is whole as soon as they have the
+     * finish. That one goes when he is past it, but the map must not jump then, so the course stays for as long as its roads do.
+     */
+    fun findCourse(pictures: Pictures) {
+        val rows = pictures.numbers("course")
+        if (rows === known) return
+        val now = RoadCourse.of(rows)
+        course = if (now == course || rows != null && rows[3] > 0) now else null
+        known = rows
+    }
+
+    /** Goes on to the other view: from the whole course or city to what is near him, or from that to the whole city, and back. */
+    fun turn() {
+        if (!changed.remove(first)) changed += first
+    }
+
+    /** The map in the view that suits the moment or in the other one. The whole map has the size [near] where only a part around him is shown. */
+    fun Pen.views(v: GamePanelFrame, signs: List<RoadSign>, left: Float, top: Float, w: Float, h: Float, near: Float) {
+        findCourse(pictures)
+        val course = course
+        first = if (course != null) First.Course else if (v[Field.Chase] != 0) First.Near else First.City
+        val whole = course?.size(w, h)?.coerceAtLeast(w) ?: w
+        when {
+            (first == First.Near) != (first in changed) -> map(v, signs, left, top, w, h, if (course != null) max(near, whole * 2) else near, 1.45f, 1.35f)
+            course != null -> map(v, signs, left, top, w, h, whole, 1.2f, around = course)
+            else -> map(v, signs, left, top, w, h, whole, 1f)
+        }
+    }
+
     /** Whether a mark beyond the map waits at its edge, in its direction. */
     protected open fun waits(sign: RoadSign): Boolean = true
 
     /**
-     * Draws the part of it around the player that fits into a box, but nothing beyond the map's own edges. [size] is that of the
-     * whole map, and [larger] how much larger than usual the marks are.
+     * Draws the part of it around the player that fits into a box, but nothing beyond the map's own edges, or the part with the course
+     * [around] in its middle. [size] is that of the whole map, and [larger] how much larger than usual the marks are.
      */
-    fun Pen.map(v: GamePanelFrame, signs: List<RoadSign>, left: Float, top: Float, w: Float, h: Float, size: Float, larger: Float, arrow: Float = larger) {
+    fun Pen.map(
+        v: GamePanelFrame, signs: List<RoadSign>, left: Float, top: Float, w: Float, h: Float, size: Float, larger: Float, arrow: Float = larger,
+        around: RoadCourse? = null,
+    ) {
         canvas.save()
         path.rewind()
         path.moveTo(left, top)
@@ -31,8 +99,8 @@ internal open class RoadMap(private val accent: Int) {
         val k = size / RoadSign.MAP
         val roomX = ((size - w) / 2 / k).coerceAtLeast(0f)
         val roomY = ((size - h) / 2 / k).coerceAtLeast(0f)
-        val east = v[Field.East].toFloat().coerceIn(-roomX, roomX)
-        val north = v[Field.North].toFloat().coerceIn(-roomY, roomY)
+        val east = around?.run { (west + east) / 2 } ?: v[Field.East].toFloat().coerceIn(-roomX, roomX)
+        val north = around?.run { (south + north) / 2 } ?: v[Field.North].toFloat().coerceIn(-roomY, roomY)
         val x = middleX - east * k
         val y = middleY + north * k
         if (!picture("city", x - size / 2, y - size / 2, size, size)) {
@@ -40,6 +108,10 @@ internal open class RoadMap(private val accent: Int) {
                 line(x + i * size / 16, y - size / 2, x + i * size / 16, y + size / 2, RULE)
                 line(x - size / 2, y + i * size / 16, x + size / 2, y + i * size / 16, RULE)
             }
+        }
+        if (course != null && veil != 0) {
+            fill(veil)
+            canvas.drawRect(left, top, left + w, top + h, paint)
         }
         under(x, y, k, larger)
         val route = v[Field.Route]
@@ -56,8 +128,10 @@ internal open class RoadMap(private val accent: Int) {
                 canvas.drawPath(path, paint)
             }
         }
-        val playerX = x + v[Field.East] * k
-        val playerY = y - v[Field.North] * k
+        // Beyond the view of the course he waits at its edge.
+        val edge = if (around != null) 40f else -size
+        val playerX = (x + v[Field.East] * k).coerceIn(left + edge, left + w - edge)
+        val playerY = (y - v[Field.North] * k).coerceIn(top + edge, top + h - edge)
         // The first ones go on top, and the other cars over the player's own, whose arrow is larger than they are.
         for (sign in signs.asReversed().filter { !it.kind.car } + null + signs.filter { it.kind.car }) {
             if (sign == null) {

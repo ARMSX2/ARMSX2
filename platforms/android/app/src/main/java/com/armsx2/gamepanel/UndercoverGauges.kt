@@ -16,17 +16,21 @@ import kotlin.math.sin
  * its display in the same shapes: slanted grey bands with orange titles, the bar of a pursuit, and the round dial with its needle.
  */
 internal class UndercoverGauges : GameGauges() {
-    private val roads = object : RoadMap(BLUE) {
+    private val roads = object : RoadMap(BLUE, FAINT) {
         override fun waits(sign: RoadSign) = false
 
         override fun Pen.under(x: Float, y: Float, k: Float, larger: Float) {
+            pictures.numbers("course")?.let { course(it, x, y, k, larger) }
             val places = pictures.numbers("places")
             for (i in 0 until (places?.size ?: 0) / 4) {
                 val number = places!![i * 4 + 2].toInt()
                 val color = places[i * 4 + 3].toInt() or (255 shl 24)
                 if (number >= 0) sign(number, x + places[i * 4] * k, y - places[i * 4 + 1] * k, 30f * larger, color)
             }
-            val course = pictures.numbers("course") ?: return
+        }
+
+        /** The roads of a course and, once it is known, its finish, which the first row is for. */
+        private fun Pen.course(course: FloatArray, x: Float, y: Float, k: Float, larger: Float) {
             path.rewind()
             for (i in 1 until course.size / 4) {
                 path.moveTo(x + course[i * 4] * k, y - course[i * 4 + 1] * k)
@@ -37,7 +41,6 @@ internal class UndercoverGauges : GameGauges() {
                 paint.strokeCap = Paint.Cap.ROUND
                 canvas.drawPath(path, paint)
             }
-            // The first row is for the finish.
             if (course[3] > 0) {
                 val finishX = x + course[0] * k
                 val finishY = y - course[1] * k
@@ -63,9 +66,6 @@ internal class UndercoverGauges : GameGauges() {
             turned(x, y, degrees.toInt()) { sign(CAR, x, y, 56f, color) }
         }
     }
-
-    /** Whether the map shows what is near the player and not all of it. */
-    private var near = false
 
     override val changing get() = 3 * GamePanelNative.DISC_PART shl 1
 
@@ -140,9 +140,9 @@ internal class UndercoverGauges : GameGauges() {
             return
         }
         val signs = List(v[Field.Nearby]) { RoadSign(v, it) }
-        with(roads) { map(v, signs, LEFT, y, MAP_WIDTH, h, if (near) MAP_WIDTH * 3.6f else MAP_WIDTH, if (near) 1.45f else 1f, if (near) 1.35f else 1f) }
+        with(roads) { views(v, signs, LEFT, y, MAP_WIDTH, h, MAP_WIDTH * 3.6f) }
+        onTap(LEFT, y, MAP_WIDTH, h) { roads.turn() }
         write(TEXTS, I18n.get("secondScreen.gauges.tapZoom"), LEFT + 14f, y + h - 18f, 34f, DIM)
-        onTap(LEFT, y, MAP_WIDTH, h) { near = !near }
     }
 
     /** What he has just done well and the points for it. The game writes it beside its dial, for a second or two. */
@@ -319,6 +319,7 @@ internal class UndercoverGauges : GameGauges() {
         private const val WRECKED = 17
 
         private const val GROUND = 0xff080f16.toInt()
+        private const val FAINT = 0x90080f16.toInt()
         private const val TEXT = 0xffe8ecf0.toInt()
         private const val DIM = 0xffa0b0bc.toInt()
         private const val GREY = 0xff36454f.toInt()

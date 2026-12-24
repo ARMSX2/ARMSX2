@@ -5,6 +5,7 @@
 
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
+#include "NeedForSpeedTestSupport.h"
 
 #include <cmath>
 
@@ -781,8 +782,6 @@ namespace
 	constexpr u32 PACK = 0x900000, OTHER_PACK = 0x901000, HEADER = 0x902000, TABLE = 0x903000, ENTRY = 0x904000;
 	constexpr u32 PIXELS = 0x910000, PALETTE = 0x960000;
 
-	void PutText(GuestMemory& mem, u32 address, const char* text) { std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[address]), text); }
-
 	/// The map is in the second pack of the list.
 	GuestMemory WithTheMap(GSLocalMemory& gs)
 	{
@@ -844,6 +843,25 @@ TEST(GamePanelArt, FindsTheMapOfUnderground2ByItsName)
 	without(ENTRY + 0x4a, u8(4), "another depth");
 	without(ENTRY + 0x70, u32(MEMORY_SIZE - 512 * 512 + 16), "a picture beyond the memory");
 	without(ENTRY + 0x74, u32(MEMORY_SIZE - 512), "a palette beyond the memory");
+}
+
+// The map of a race has the course in white. Where that is goes to the page as well.
+TEST(GamePanelArt, FindsTheCourseOnAMapOfUnderground2)
+{
+	GSLocalMemory gs;
+	GuestMemory mem = WithTheMap(gs);
+	const std::vector<u8> pixels = UploadPixels(gs, 512, 512, 8, [](int x, int y, int) { return int(x >= 100 && x < 200 && y >= 300 && y < 450); });
+	std::copy(pixels.begin(), pixels.end(), mem.Bytes().begin() + PIXELS);
+	const auto pictures = [&](u32 around, u32 course) {
+		mem.Put(PALETTE, around);
+		mem.Put(PALETTE + 4, course);
+		return PicturesOf(GAME, mem);
+	};
+	const std::map<std::string, Picture> found = pictures(0xffffef, 0xf0f0f0);
+	ASSERT_TRUE(found.contains("city") && found.contains("course"));
+	EXPECT_EQ(Numbers(found.at("course")), (std::vector<std::array<float, 4>>{{0, 0, 0, 1}, {-15600, -19400, -5600, -4400}}));
+	EXPECT_EQ(pictures(0xffffef, 0xffefff).size(), 1u) << "a map without a course";
+	EXPECT_EQ(pictures(0xffffef, 0xefffff).size(), 1u);
 }
 
 // ---- Most Wanted ----------------------------------------------------------------------------------------------------------
@@ -1727,7 +1745,9 @@ TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
 		PutPiece(mem, i, PackCopies(piece(i == 3 * 8 + 2 ? 0x22 : inside ? 0x11 : 0)));
 	}
 	const std::vector<Picture> found = Pictures(mem);
-	ASSERT_EQ(found.size(), 1u);
+	ASSERT_EQ(found.size(), 2u);
+	EXPECT_EQ(found[1].name, "course");
+	EXPECT_EQ(Numbers(found[1]), (std::vector<std::array<float, 4>>{{0, 0, 0, 1}, {-12800, 0, -6400, 6400}})) << "the white piece";
 	const auto at = [&](int x, int y) { return found[0].pixels[y * 1024 + x]; };
 	constexpr u32 ground = 0xff204060;
 	EXPECT_EQ(at(0, 0), ground);
@@ -1738,7 +1758,7 @@ TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
 	// With something at the cut that is not ground.
 	PutPiece(mem, 2 * 8 + 2, PackCopies(piece(0x22)));
 	const std::vector<Picture> cut = Pictures(mem);
-	ASSERT_EQ(cut.size(), 1u);
+	ASSERT_EQ(cut.size(), 2u);
 	const auto red = [&](int y) { return cut[0].pixels[y * 1024 + 2 * 128 + 64] >> 16 & 255; };
 	EXPECT_EQ(red(250), 0x20u);
 	EXPECT_EQ(red(256), 0x20u);

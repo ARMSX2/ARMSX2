@@ -16,17 +16,21 @@ import kotlin.math.sin
  * own display in its shapes: bars and rows that end in an arrow, and the dial that is a part of a circle around the speed.
  */
 internal class CarbonGauges : GameGauges() {
-    private val roads = object : RoadMap(TEAL) {
+    private val roads = object : RoadMap(TEAL, FAINT) {
         override fun waits(sign: RoadSign) = false
 
         override fun Pen.under(x: Float, y: Float, k: Float, larger: Float) {
+            pictures.numbers("course")?.let { course(it, x, y, k, larger) }
             val places = pictures.numbers("places")
             for (i in 0 until (places?.size ?: 0) / 4) {
                 val number = places!![i * 4 + 2].toInt()
                 val color = places[i * 4 + 3].toInt() or (255 shl 24)
                 if (number >= 0) sign(number, x + places[i * 4] * k, y - places[i * 4 + 1] * k, 30f * larger, color)
             }
-            val course = pictures.numbers("course") ?: return
+        }
+
+        /** The roads of a course and, once it is known, its finish, which the first row is for. */
+        private fun Pen.course(course: FloatArray, x: Float, y: Float, k: Float, larger: Float) {
             path.rewind()
             for (i in 1 until course.size / 4) {
                 path.moveTo(x + course[i * 4] * k, y - course[i * 4 + 1] * k)
@@ -37,7 +41,6 @@ internal class CarbonGauges : GameGauges() {
                 paint.strokeCap = Paint.Cap.ROUND
                 canvas.drawPath(path, paint)
             }
-            // The first row is for the finish.
             if (course[3] > 0) {
                 val finishX = x + course[0] * k
                 val finishY = y - course[1] * k
@@ -63,9 +66,6 @@ internal class CarbonGauges : GameGauges() {
             turned(x, y, degrees.toInt()) { sign(CAR, x, y, 56f, color) }
         }
     }
-
-    /** Whether the map shows what is near the player and not all of it. */
-    private var near = false
 
     override val changing get() = 3 * GamePanelNative.DISC_PART shl 1
 
@@ -164,7 +164,7 @@ internal class CarbonGauges : GameGauges() {
             return
         }
         val signs = List(v[Field.Nearby]) { RoadSign(v, it) }
-        with(roads) { map(v, signs, LEFT, y, MAP_WIDTH, h, if (near) MAP_WIDTH * 2.6f else MAP_WIDTH, if (near) 1.45f else 1f, if (near) 1.35f else 1f) }
+        with(roads) { views(v, signs, LEFT, y, MAP_WIDTH, h, MAP_WIDTH * 2.6f) }
         // The dots that the game has around its own.
         fill(DARK_TEAL)
         var x = LEFT + 5f
@@ -173,8 +173,8 @@ internal class CarbonGauges : GameGauges() {
             canvas.drawRect(x, y + h - 4f, x + 7f, y + h, paint)
             x += 14f
         }
+        onTap(LEFT, y, MAP_WIDTH, h) { roads.turn() }
         write(TEXTS, I18n.get("secondScreen.gauges.tapZoom"), LEFT + 14f, y + h - 18f, 32f, DIM)
-        onTap(LEFT, y, MAP_WIDTH, h) { near = !near }
     }
 
     // ---- The race and the police -------------------------------------------------------------------------------------
@@ -441,6 +441,7 @@ internal class CarbonGauges : GameGauges() {
         )
 
         private const val GROUND = 0xff061418.toInt()
+        private const val FAINT = 0x90061418.toInt()
         private const val TEXT = 0xffe6f0ee.toInt()
         private const val DIM = 0xff8fa5a5.toInt()
         private const val GREY = 0xff8a9494.toInt()

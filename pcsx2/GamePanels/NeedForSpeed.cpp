@@ -403,6 +403,31 @@ namespace GamePanels
 
 	namespace
 	{
+		/// The map of a race has the course in white, and nothing else that is as bright. The box around it goes to the page in the
+		/// form that a course of the later games has: a row for the finish, which stands for a course that is whole, and one for a
+		/// road, here from one corner to the other. Nothing for a map without a course.
+		bool PublishCourse(const Publish& publish, const std::vector<u32>& city, s32 width)
+		{
+			constexpr u32 white = 240;
+			s32 left = width, top = width, right = -1, bottom = -1;
+			for (s32 y = 0; y < width; y++)
+			{
+				for (s32 x = 0; x < width; x++)
+				{
+					const u32 pixel = city[y * width + x];
+					if (std::min({pixel & 255, pixel >> 8 & 255, pixel >> 16 & 255}) < white)
+						continue;
+					left = std::min(left, x);
+					right = std::max(right, x);
+					top = std::min(top, y);
+					bottom = std::max(bottom, y);
+				}
+			}
+			const auto part = [&](s32 pixel) { return (static_cast<float>(pixel) / width - 0.5f) * ROAD_MAP; };
+			const std::vector<std::array<float, 4>> rows = {{0, 0, 0, 1}, {part(left), -part(bottom + 1), part(right + 1), -part(top)}};
+			return right < left || PublishNumbers(publish, "course", rows);
+		}
+
 		// ---- Underground 2 ------------------------------------------------------------------------------------------------
 
 		namespace Underground2
@@ -824,7 +849,7 @@ namespace GamePanels
 					[&](const char* name, int width, int height, int tile, std::vector<u32> pixels) {
 						for (u32& pixel : pixels)
 							pixel |= 0xff000000;
-						return publish(name, width, height, tile, pixels);
+						return publish(name, width, height, tile, pixels) && PublishCourse(publish, pixels, width);
 					});
 			}
 
@@ -1391,7 +1416,7 @@ namespace GamePanels
 						return false;
 				}
 				FillAround(city, width);
-				return publish("city", width, width, -1, city);
+				return publish("city", width, width, -1, city) && PublishCourse(publish, city, width);
 			}
 
 			constexpr Drawing MAP = {GatherMap, DrawMap};
