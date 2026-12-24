@@ -135,6 +135,7 @@ add_pcsx2_test(core_test
 	black_tests.cpp
 	need_for_speed_tests.cpp
 	need_for_speed_carbon_tests.cpp
+	midnight_club_3_tests.cpp
 	need_for_speed_undercover_tests.cpp
 	need_for_speed_underground_tests.cpp
 	wipeout_fusion_tests.cpp
