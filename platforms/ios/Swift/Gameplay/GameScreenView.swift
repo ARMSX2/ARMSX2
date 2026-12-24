@@ -93,7 +93,8 @@ struct GameScreenView: View {
                                 skinDescriptor: effectivePadSkinDescriptor,
                                 touchActionSession: touchActionSession,
                                 largeLayout: usesLargeLayout(windowSize: screen),
-                                fitScale: pad.scale
+                                fitScale: pad.scale,
+                                onShortcut: runPadShortcut
                             )
                             .padding(padInsets)
                             .id(padRebuildToken)
@@ -153,7 +154,8 @@ struct GameScreenView: View {
                                     skinDescriptor: effectivePadSkinDescriptor,
                                     touchActionSession: touchActionSession,
                                     largeLayout: usesLargeLayout(windowSize: screen),
-                                    fitScale: pad.scale
+                                    fitScale: pad.scale,
+                                    onShortcut: runPadShortcut
                                 )
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
@@ -163,7 +165,7 @@ struct GameScreenView: View {
                         }
                     }
                     .overlay(alignment: .topTrailing) {
-                        if !menuButtonHidden || menuButtonRevealed {
+                        if showsMenuButton {
                             menuButtonCluster()
                                 .padding(.top, 8)
                                 .padding(.trailing, 4)
@@ -220,7 +222,7 @@ struct GameScreenView: View {
                 finishRuntimePadLayoutEditing: finishRuntimePadLayoutEditing
             )
         }
-        .overlay(alignment: .top) { saveStateUndoOverlay }
+        .overlay(alignment: .top) { topOverlay }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
         .onAppear {
             let nativeEmulationOnlyMode = ARMSX2Bridge.isEmulationOnlyModeActive()
@@ -266,6 +268,8 @@ struct GameScreenView: View {
             updateRuntimeControllerMenuOwnership()
         }
         .onChange(of: controllerInput?.latestQuickPauseRequest) { _, request in
+            // On a controller, the way to stop a recording.
+            if request != nil, overlay.macroSession.isActive { return overlay.macroSession.finish() }
             guard request != nil,
                   overlay.overlayRoute == .hidden,
                   !shortcuts.operationActive else { return }
@@ -276,7 +280,7 @@ struct GameScreenView: View {
             overlay.overlayRoute = .paused
         }
         .onChange(of: controllerInput?.latestEmulationShortcutRequest) { _, request in
-            guard let request, overlay.overlayRoute == .hidden else { return }
+            guard let request, overlay.overlayRoute == .hidden, !overlay.macroSession.isActive else { return }
             shortcuts.handleEmulationControllerShortcut(request.shortcut)
         }
         // Not scenePhase: this view lives in SDL's UIKit scene, where it stays .background.
@@ -286,7 +290,9 @@ struct GameScreenView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             syncFullscreenStateFromWindow()
             // Back from the background, open the pause menu so resuming is deliberate.
-            if wasBackgrounded && overlay.overlayRoute == .hidden {
+            if wasBackgrounded, overlay.macroSession.isActive {
+                overlay.macroSession.finish()
+            } else if wasBackgrounded && overlay.overlayRoute == .hidden {
                 refreshRuntimeMenuState()
                 overlay.overlayRoute = .paused
             }
@@ -347,9 +353,12 @@ struct GameScreenView: View {
         .persistentSystemOverlays(.hidden)
     }
 
+    private var runPadShortcut: ((PadShortcut) -> Void)? { overlay.macroSession.isActive ? nil : { shortcuts.run($0) } }
+    private var showsMenuButton: Bool { (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive }
+
     @ViewBuilder
     private func menuButtonOverlay(noJITBelow: Bool) -> some View {
-        if !menuButtonHidden || menuButtonRevealed {
+        if showsMenuButton {
             VStack {
                 HStack {
                     Spacer()
@@ -616,9 +625,15 @@ struct GameScreenView: View {
 
     /// Over gameplay the toast sits at the top; inside Save States, at the bottom of the panel.
     @ViewBuilder
+    private var topOverlay: some View {
+        saveStateUndoOverlay
+        if overlay.macroSession.isActive { PadMacroSessionPanel(session: overlay.macroSession) }
+    }
+
+    @ViewBuilder
     private var saveStateUndoOverlay: some View {
         Group {
-            if saveStateUndo.item != nil, overlay.overlayRoute != .pausedPresenting(.saveStates) {
+            if saveStateUndo.item != nil, !overlay.macroSession.isActive, overlay.overlayRoute != .pausedPresenting(.saveStates) {
                 SaveStateUndoToast(
                     undo: saveStateUndo,
                     settings: settings,

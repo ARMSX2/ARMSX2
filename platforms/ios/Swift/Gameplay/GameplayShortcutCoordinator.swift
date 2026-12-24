@@ -1,4 +1,4 @@
-// GameplayShortcutCoordinator.swift — the controller's quick save, load, undo and speed shortcuts
+// GameplayShortcutCoordinator.swift — the quick save, load, undo and speed shortcuts of a controller and the touch pad
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
@@ -53,6 +53,47 @@ final class GameplayShortcutCoordinator {
         case .undoSaveState:
             undoSaveStateAction()
         }
+    }
+
+    func run(_ shortcut: PadShortcut) {
+        guard !saveStateShortcutOperationActive, ARMSX2Bridge.isVMRunning() else { return }
+        switch shortcut {
+        case .fastForward:
+            let on = ARMSX2Bridge.limiterMode() != 1
+            settings.setRuntimeFastForwardEnabled(on)
+            feedback.presentStatusMessage("\(settings.localized("Fast Forward")): \(settings.localized(on ? "On" : "Off"))")
+        case .saveState:
+            requestSaveToLastState()
+        case .loadState:
+            requestLoadFromLastState(byTouch: true)
+        case .undo:
+            if saveStateUndo.item == nil { feedback.presentStatusMessage(settings.localized("Nothing to undo.")) }
+            undoSaveStateAction()
+        case .screenshot:
+            Task {
+                let status = await GameScreenshot.save()
+                feedback.presentStatusMessage("\(settings.localized("Screenshot")): \(settings.localized(status))")
+            }
+        case .performance:
+            cycleOsdPreset()
+        }
+    }
+
+    func cycleOsdPreset() {
+        let allPresets: [OsdPreset] = OsdPreset.allCases
+        guard let currentIndex = allPresets.firstIndex(of: settings.osdPreset) else {
+            return
+        }
+        let nextIndex = (currentIndex + 1) % allPresets.count
+        let nextPreset = allPresets[nextIndex]
+
+        settings.osdPreset = nextPreset
+        ARMSX2Bridge.setPerformanceOverlayVisible(nextPreset != .off)
+
+        let label = nextPreset != .off
+            ? settings.localized(nextPreset.label)
+            : settings.localized("OFF")
+        feedback.presentStatusMessage("OSD: \(label)")
     }
 
     @discardableResult
@@ -142,7 +183,7 @@ final class GameplayShortcutCoordinator {
     }
 
     /// Loads Quick Save at once, keeping the moment before it one Undo away.
-    private func requestLoadFromLastState() {
+    private func requestLoadFromLastState(byTouch: Bool = false) {
         guard !ARMSX2Bridge.isRetroAchievementsHardcoreActive() else {
             feedback.presentRetroAchievementsToast(
                 title: settings.localized("Save State Unavailable"),
@@ -159,8 +200,8 @@ final class GameplayShortcutCoordinator {
               quick.occupied else {
             feedback.presentRetroAchievementsToast(
                 title: settings.localized("No Quick Save yet"),
-                message: settings.localized("Create one by pressing")
-                    + " \(settings.controller.controllerMacroSaveGameState.title).",
+                message: byTouch ? settings.localized("Save the game state first.")
+                    : settings.localized("Create one by pressing") + " \(settings.controller.controllerMacroSaveGameState.title).",
                 badgePath: "",
                 duration: nil
             )

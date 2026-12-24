@@ -49,7 +49,7 @@ struct PadEditorDropCard<Content: View>: View {
         PadEditorHeightCap(cap: maxHeight) {
             ViewThatFits(in: .vertical) {
                 stack
-                ScrollView { stack }
+                ScrollView { stack }.scrollIndicatorsFlash(onAppear: true)
             }
         }
         .modifier(PadEditorSurface())
@@ -115,6 +115,7 @@ struct PadEditorMoreCard: View {
     @Binding var mirror: Bool
     /// Per session, off when the editor opens.
     @Binding var touchAreas: Bool
+    let onAdd: () -> Void
     let onLayouts: () -> Void
     let onReset: () -> Void
     let onTry: () -> Void
@@ -143,12 +144,55 @@ struct PadEditorMoreCard: View {
                 OverlayToggleRow(label: settings.localized("Show Touch Areas"), systemImage: "square.dashed", isOn: $touchAreas)
             }
             OverlaySectionCard {
+                OverlayActionRow(label: settings.localized("Add Button…"), systemImage: "plus.circle", action: onAdd)
                 OverlayActionRow(label: settings.localized("Show Hidden Buttons"), systemImage: "eye") { editor.showHidden() }
                     .disabled(!editor.hasHidden)
             }
             OverlaySectionCard {
                 OverlayActionRow(label: settings.localized("Layouts…"), systemImage: "list.bullet", action: onLayouts)
                 OverlayActionRow(label: settings.localized("Reset…"), systemImage: "arrow.counterclockwise", action: onReset)
+            }
+        }
+    }
+}
+
+/// The extra buttons that are not on the pad yet, and new ones to make.
+struct PadEditorAddCard: View {
+    let editor: PadEditor
+    let maxHeight: CGFloat
+    let onNew: (PadCustomButton) -> Void
+    let onClose: () -> Void
+    private let settings = SettingsStore.shared
+
+    var body: some View {
+        PadEditorDropCard(maxHeight: maxHeight) {
+            let shortcuts = PadShortcut.allCases.filter { editor.isHidden($0.id) }
+            if !shortcuts.isEmpty {
+                OverlaySectionCard {
+                    ForEach(shortcuts) { shortcut in
+                        OverlayActionRow(label: settings.localized(shortcut.title), systemImage: shortcut.symbol) {
+                            editor.add(shortcut.id)
+                            onClose()
+                        }
+                    }
+                }
+            }
+            OverlaySectionCard(title: settings.localized("Your Own Buttons")) {
+                ForEach(editor.draft.customButtons.filter { editor.isHidden($0.id) }) { button in
+                    OverlayActionRow(controllerNavigationID: button.id, label: button.name, systemImage: button.symbol) {
+                        editor.add(button.id)
+                        onClose()
+                    }
+                }
+                Group {
+                    OverlayActionRow(label: settings.localized("New Rapid Fire Button…"), systemImage: "plus") {
+                        onNew(PadCustomButton(name: settings.localized("Rapid Fire"), action: .rapidFire(PadRapidFire())))
+                    }
+                    OverlayActionRow(label: settings.localized("New Macro Button…"), systemImage: "plus") {
+                        onNew(PadCustomButton(name: settings.localized("Macro"), symbol: "play.fill", action: .macros(PadMacroTrigger())))
+                    }
+                }
+                .disabled(editor.draft.customButtons.count >= PadCustomButton.limit)
             }
         }
     }
@@ -237,7 +281,7 @@ struct PadEditorResetCard: View {
             OverlaySectionCard {
                 if let id = editor.selection {
                     OverlayActionRow(
-                        label: String(format: settings.localized("Reset %@"), padPieceName(id)),
+                        label: String(format: settings.localized("Reset %@"), editor.name(of: id)),
                         systemImage: "arrow.counterclockwise"
                     ) { editor.resetPiece(id) }
                         .disabled(editor.isDefault(id))

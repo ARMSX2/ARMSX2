@@ -24,6 +24,8 @@ struct VirtualControllerView: View {
     /// The scale of a layout sized for its area, which keeps skins and touch areas inside a portrait deck.
     /// Sticks get it through their layout scale, the L3/R3 badge from here.
     var fitScale: CGFloat? = nil
+    /// Runs a shortcut button. Nil leaves those buttons out.
+    var onShortcut: ((PadShortcut) -> Void)? = nil
 
     @State private var v2Layout: SkinManifestRuntimeLayout? = nil
 
@@ -100,7 +102,22 @@ struct VirtualControllerView: View {
                     .environment(\.padSkinDescriptor, descriptor)
                     .environment(\.padUsesFullSkin, usesFullSkin)
                 }
-
+                Group {
+                    if let onShortcut {
+                        ForEach(PadShortcut.allCases.filter { isVisible($0.id) }) { shortcut in
+                            let p = pos(shortcut.id, landscape: isLandscape)
+                            PadShortcutButton(shortcut: shortcut, position: p, run: onShortcut)
+                                .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
+                        }
+                    }
+                    ForEach(layoutSnapshot.customButtons.filter { isVisible($0.id) }) { button in
+                        let p = pos(button.id, landscape: isLandscape)
+                        PadCustomButtonView(button: button, position: p)
+                            .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
+                    }
+                }
+                .environment(\.padOpacity, Double(settings.controller.padOpacity))
+                .environment(\.padSkinDescriptor, descriptor)
             }
         }
         // A DualShock does not mirror in Arabic or Kurdish, and layouts and touch areas are in left-to-right points.

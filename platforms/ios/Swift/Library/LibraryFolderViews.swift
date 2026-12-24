@@ -324,14 +324,14 @@ struct LibraryFolderStylePanel: View {
                 Section {
                     TextField(settings.localized("Folder Name"), text: $folder.name)
                         .submitLabel(.done)
-                    swatches(Self.symbols, isSelected: { $0 == folder.symbol }) { symbol in
+                    SwatchGrid(values: Self.symbols, isSelected: { $0 == folder.symbol }) { symbol in
                         folder.symbol = symbol
                     } label: { symbol in
                         Image(systemName: symbol).font(.title3)
                     }
                 }
                 Section(settings.localized("Colour")) {
-                    swatches(colors, isSelected: { $0.color == folder.color }) { swatch in
+                    SwatchGrid(values: colors, isSelected: { $0.color == folder.color }) { swatch in
                         folder.color = swatch.color
                     } label: { swatch in
                         Circle().fill(swatch.color?.color ?? accentColour).padding(7)
@@ -395,30 +395,6 @@ struct LibraryFolderStylePanel: View {
         }
         .glassSurface(clear: false, cornerRadius: 26)
         .task(id: pickedPhoto) { await usePickedPhoto() }
-    }
-
-    private func swatches<Value: Hashable>(
-        _ values: [Value],
-        isSelected: @escaping (Value) -> Bool,
-        select: @escaping (Value) -> Void,
-        @ViewBuilder label: @escaping (Value) -> some View
-    ) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))]) {
-            ForEach(values, id: \.self) { value in
-                Button {
-                    select(value)
-                } label: {
-                    label(value)
-                        .frame(width: 44, height: 44)
-                        .overlay {
-                            if isSelected(value) { Circle().strokeBorder(.primary, lineWidth: 2) }
-                        }
-                        .contentShape(.circle)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected(value) ? .isSelected : [])
-            }
-        }
     }
 
     private func usePickedPhoto() async {

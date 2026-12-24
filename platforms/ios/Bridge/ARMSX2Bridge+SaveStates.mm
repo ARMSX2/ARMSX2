@@ -460,6 +460,38 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
     });
 }
 
+static NSString* ARMSX2TemporaryStatePath()
+{
+    // No serial in the name: Clear Cache removes temporary files that carry one.
+    return [NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"ARMSX2-undo-load-%@.p2s", [[NSUUID UUID] UUIDString]]];
+}
+
+/// CPU thread only.
+static bool ARMSX2SaveTemporaryState(NSString* path)
+{
+    std::string failure;
+    VMManager::SaveState(path.fileSystemRepresentation, false, false,
+        [&failure](const std::string& error) { failure = error; });
+    return failure.empty() && FileSystem::FileExists(path.fileSystemRepresentation);
+}
+
++ (void)saveTemporaryState:(nonnull void (^)(NSString *_Nullable path))completion {
+    void (^callback)(NSString*) = [completion copy];
+    dispatch_async(ARMSX2SaveStateQueue(), ^{
+        NSString* path = ARMSX2TemporaryStatePath();
+        bool saved = false;
+        VMManager::WaitForSaveStateFlush();
+        Host::RunOnCPUThread([path, &saved]() {
+            saved = VMManager::HasValidVM() && !MemcardBusy::IsBusy() &&
+                ARMSX2FlushNVRAMAndMemoryCards("pre-temporary-state") && ARMSX2SaveTemporaryState(path);
+        }, true);
+        if (!saved)
+            [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{ callback(saved ? path : nil); });
+    });
+}
+
 + (void)loadStateFromSlot:(NSInteger)slot
          expectedModified:(nullable NSDate *)expectedModified
               keepingUndo:(BOOL)keepingUndo
@@ -477,9 +509,7 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
     }
 
     const std::string targetPath = VMManager::GetSaveStateFileName(serial.c_str(), crc, nativeSlot);
-    // No serial in the name: Clear Cache removes temporary files that carry one.
-    NSString* undoPath = keepingUndo ? [NSTemporaryDirectory() stringByAppendingPathComponent:
-        [NSString stringWithFormat:@"ARMSX2-undo-load-%@.p2s", [[NSUUID UUID] UUIDString]]] : nil;
+    NSString* undoPath = keepingUndo ? ARMSX2TemporaryStatePath() : nil;
 
     dispatch_async(ARMSX2SaveStateQueue(), ^{
         // By value: the main-queue block below outlives this one.
@@ -524,14 +554,9 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
                 NSLog(@"[ARMSX2 iOS SaveState] CPU load rejected slot=%d", nativeSlot);
                 return;
             }
-            if (undoPath) {
-                std::string undoError;
-                VMManager::SaveState(undoPath.fileSystemRepresentation, false, false,
-                    [&undoError](const std::string& error) { undoError = error; });
-                if (!undoError.empty() || !FileSystem::FileExists(undoPath.fileSystemRepresentation)) {
-                    NSLog(@"[ARMSX2 iOS SaveState] CPU load cancelled slot=%d reason=undo-state-failed", nativeSlot);
-                    return;
-                }
+            if (undoPath && !ARMSX2SaveTemporaryState(undoPath)) {
+                NSLog(@"[ARMSX2 iOS SaveState] CPU load cancelled slot=%d reason=undo-state-failed", nativeSlot);
+                return;
             }
             result = VMManager::LoadStateFromSlot(nativeSlot);
             if (result)
@@ -544,17 +569,24 @@ static void ARMSX2WriteSaveState(s32 nativeSlot, bool automatic, bool leaving, v
     });
 }
 
++ (void)stepFrames {
+    Host::RunOnCPUThread([]() {
+        if (VMManager::GetState() == VMState::Paused)
+            VMManager::FrameAdvance(3);
+    });
+}
 + (void)undoLoadStateFromPath:(nonnull NSString *)path completion:(nullable ARMSX2SaveStateCompletion)completion {
     ARMSX2SaveStateCompletion callback = [completion copy];
-    std::string serial;
-    u32 crc = 0;
-    const bool validGame = ARMSX2GetCurrentSaveStateIdentity(&serial, &crc);
+    // Not the save state identity: a disc without a checksum has none, and Macro Studio goes back in it too.
+    const std::string serial = VMManager::GetDiscSerial();
+    const u32 crc = VMManager::GetDiscCRC();
     dispatch_async(ARMSX2SaveStateQueue(), ^{
         bool result = false;
-        if (validGame && FileSystem::FileExists(path.fileSystemRepresentation)) {
+        VMManager::WaitForSaveStateFlush();
+        if (FileSystem::FileExists(path.fileSystemRepresentation)) {
             // No memory card backup here: undoing a load doubled them and pruned older ones away.
             Host::RunOnCPUThread([serial, crc, path, &result]() {
-                if (!ARMSX2SaveStateIdentityMatches(serial, crc) || MemcardBusy::IsBusy() ||
+                if (!VMManager::HasValidVM() || VMManager::GetDiscSerial() != serial || VMManager::GetDiscCRC() != crc || MemcardBusy::IsBusy() ||
                     !FileSystem::FileExists(path.fileSystemRepresentation))
                     return;
                 Error error;

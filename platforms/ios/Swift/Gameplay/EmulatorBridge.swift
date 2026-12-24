@@ -96,6 +96,11 @@ final class EmulatorBridge {
         ARMSX2Bridge.setPadButton(button, pressed: pressed)
     }
 
+    /// False where the game does not take it, as in Hardcore mode. 0 `repeats` plays until stopped.
+    func startMacro(_ name: String, phases: [ARMSX2PadMacroPhase], repeats: Int) -> Bool {
+        !muted && ARMSX2Bridge.startPadMacro(name, phases: phases, count: UInt(phases.count), repeats: UInt(repeats))
+    }
+
     func setLeftStick(x: Float, y: Float) {
         guard !muted else { return }
         let dynamicSettings = SettingsStore.shared.dynamicThumbsticks

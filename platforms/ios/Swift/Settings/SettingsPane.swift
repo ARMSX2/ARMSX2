@@ -39,6 +39,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case virtualPadSkins
     case virtualPadButtons
     case virtualPadDynamic
+    case macroStudio
     case menuSounds
     case appearanceBackground
     case appearanceThemes
@@ -68,7 +69,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return .emulator
         case .graphicsScreen, .graphicsQuality, .upscalingHacks, .hardwareFixes:
             return .graphics
-        case .virtualPadSkins, .virtualPadButtons, .virtualPadDynamic:
+        case .virtualPadSkins, .virtualPadButtons, .virtualPadDynamic, .macroStudio:
             return .virtualPad
         case .skinBrowser:
             return .virtualPadSkins
@@ -162,6 +163,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "Buttons and Sticks"
         case .virtualPadDynamic:
             return "Dynamic Controls"
+        case .macroStudio:
+            return "Macro Studio"
         case .menuSounds:
             return "Menu Sounds"
         case .appearanceBackground:
@@ -253,6 +256,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "dpad"
         case .virtualPadDynamic:
             return "hand.draw"
+        case .macroStudio:
+            return "record.circle"
         case .menuSounds:
             return "music.note"
         case .appearanceBackground:

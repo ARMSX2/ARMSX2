@@ -77,6 +77,8 @@ extension SettingsSearch {
               words: "tilt speed"),
         .init("Restore Dynamic Control Defaults", .virtualPadDynamic, row: "settings.virtual-pad.restore-dynamic-defaults",
               words: "reset"),
+        .init("Macro Studio", .macroStudio, row: "macro-studio.new",
+              words: "record buttons, combo, sequence, auto play"),
         .init("Controller Macros", .gameController, row: "settings.game-controller.controller-macros",
               words: "hotkey, shortcut, save state button"),
         .init("Invert Right Vertical (Camera)", .gameController, row: "settings.game-controller.invert-right-vertical",

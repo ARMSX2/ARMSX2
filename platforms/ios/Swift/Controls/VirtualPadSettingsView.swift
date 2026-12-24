@@ -30,6 +30,7 @@ struct VirtualPadSettingsView: View {
         "settings.virtual-pad.skins",
         "settings.virtual-pad.buttons",
         "settings.virtual-pad.dynamic",
+        "settings.virtual-pad.macro-studio",
     ]
 
     var body: some View {
@@ -91,6 +92,7 @@ struct VirtualPadSettingsView: View {
                 SettingsLink(.virtualPadSkins, id: "settings.virtual-pad.skins")
                 SettingsLink(.virtualPadButtons, id: "settings.virtual-pad.buttons")
                 SettingsLink(.virtualPadDynamic, id: "settings.virtual-pad.dynamic")
+                SettingsLink(.macroStudio, id: "settings.virtual-pad.macro-studio")
             }
         }
         .navigationTitle(settings.localized("Virtual Pad"))

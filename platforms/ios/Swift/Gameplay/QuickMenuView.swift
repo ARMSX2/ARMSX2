@@ -220,6 +220,7 @@ struct QuickMenuView: View {
         case .cheats: ControllerTargetID.cheats
         case .retroAchievements: ControllerTargetID.retroAchievements
         case .padLayout: ControllerTargetID.editPadLayout
+        case .macroStudio: ControllerTargetID.macroStudio
         case .resetROM: ControllerTargetID.resetROM
         case .clearCache: ControllerTargetID.clearCache
         case .changeDisc: ControllerTargetID.changeDisc
@@ -292,6 +293,8 @@ struct QuickMenuView: View {
             onOpen(.controllerSkin)
         } else if matches("Edit Virtual Pad Layout") {
             onOpen(.padLayout)
+        } else if matches("Macro Studio") {
+            onOpen(.macroStudio)
         } else if matches("Save / Load States") {
             onOpen(.saveStates)
         } else if matches("Change Disc") {
@@ -675,6 +678,15 @@ struct QuickMenuView: View {
                 trailingValue: activePadLayoutName
             ) {
                 onOpen(.padLayout)
+            }
+        }
+        if vmMenuAvailable {
+            OverlayActionRow(
+                controllerNavigationID: ControllerTargetID.macroStudio,
+                label: settings.localized("Macro Studio"),
+                systemImage: "record.circle"
+            ) {
+                onOpen(.macroStudio)
             }
         }
     }

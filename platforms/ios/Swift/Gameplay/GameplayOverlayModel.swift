@@ -57,8 +57,11 @@ final class GameplayOverlayModel {
     /// Handed to the next Report a Problem sheet.
     var reportCaptureFiles: GSCaptureFiles?
 
+    /// Macro Studio's work in the game; the pause rule below follows it.
+    let macroSession = PadMacroSession()
+
     private let feedback: GameplayFeedback
-    private let shortcuts: GameplayShortcutCoordinator
+    let shortcuts: GameplayShortcutCoordinator
     private let session = GameSession.shared
     private let settings = SettingsStore.shared
     private let appState = AppState.shared
@@ -67,6 +70,8 @@ final class GameplayOverlayModel {
         self.feedback = feedback
         self.shortcuts = shortcuts
         gsCapture.onRunsGameChange = { [weak self] in self?.updateRuntimeOverlayPause() }
+        macroSession.onPhaseChange = { [weak self] in self?.updateRuntimeOverlayPause() }
+        macroSession.showStudio = { [weak self] in self?.overlayRoute = $0 ? .pausedPresenting(.macroStudio) : .hidden }
     }
 
     func updateRuntimeOverlayPause() {
@@ -82,7 +87,7 @@ final class GameplayOverlayModel {
         let previewRunsGame = perGameEditorIsVisible
             && runtimePerGameLivePreviewPresentation.runsGame
         let shouldPause = (overlayRoute != .hidden && !previewRunsGame && !gsCapture.runsGame)
-            || shortcuts.operationActive
+            || shortcuts.operationActive || macroSession.holdsGame
         guard runtimeOverlayPauseActive != shouldPause else { return }
 
         runtimeOverlayPauseActive = shouldPause
@@ -220,7 +225,7 @@ final class GameplayOverlayModel {
                 reportRequest = ReportSheetRequest(sessionID: id, pausedFramePNG: png, capture: reportCaptureFiles)
                 reportCaptureFiles = nil
             }
-        case .speed, .saveStates, .retroAchievements, .padLayout, .resetROM,
+        case .speed, .macroStudio, .saveStates, .retroAchievements, .padLayout, .resetROM,
              .clearCache, .changeDisc:
             overlayRoute = .pausedPresenting(destination)
         }

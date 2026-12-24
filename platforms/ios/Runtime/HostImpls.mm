@@ -40,6 +40,7 @@
 #import <UIKit/UIKit.h>
 
 #include "IOSRuntime.h"
+#include "PadMacroPlayer.h"
 
 #pragma mark - namespace Host
 namespace Host
@@ -323,6 +324,8 @@ namespace Host
         }
 #endif // TARGET_OS_SIMULATOR — keyboard mapping
 
+        const PadMacroInput macro_input = ARMSX2PollPadMacros(pad);
+
         // MFi / External gamepad support via SDL3
         {
             ARMSX2RefreshIOSGamepads();
@@ -348,6 +351,7 @@ namespace Host
                 ARMSX2ApplyIOSGamepadInput(gamepad_index, gamepad, gamepad_pad, gamepad_index == 0);
             }
         }
+        ARMSX2PressPadMacros(pad, macro_input);
     }
     std::string TranslatePluralToString(const char*, const char* msg, const char*, int count)
     {

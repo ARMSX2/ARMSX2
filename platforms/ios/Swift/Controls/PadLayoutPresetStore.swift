@@ -279,6 +279,7 @@ final class PadLayoutPresetStore {
     @discardableResult
     func importLayout(data: Data, fallbackName: String?) throws -> PadLayoutPreset {
         let imported = try PadLayoutImportExport.decodeImport(from: data, fallbackName: fallbackName)
+        PadMacroLibrary.shared.add(imported.macros)
         return createPreset(
             named: uniqueDisplayName(imported.displayName ?? "Imported Layout"),
             snapshot: imported.snapshot,
