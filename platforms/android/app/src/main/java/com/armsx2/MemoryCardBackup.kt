@@ -1,6 +1,7 @@
 package com.armsx2
 
 import android.content.Context
+import com.armsx2.arcade.ArcadeFiles
 import com.armsx2.config.ConfigStore
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
@@ -89,7 +90,8 @@ object MemoryCardBackup {
     private const val KEEP_DAYS = 4
 
     /** The signature the console stamps at the head of a formatted card. Same test the core
-     *  trusts in FileMcd_IsMemoryCardFormatted, so a card we call good is one it will mount. */
+     *  trusts in FileMcd_IsMemoryCardFormatted, so a card we call good is one it will mount.
+     *  The core also plays Soul Calibur II's Conquest card, which has a header of its own. */
     private val PS2_MAGIC = "Sony PS2 Memory Card Format".toByteArray(Charsets.US_ASCII)
     private val PSX_MAGIC = "MC".toByteArray(Charsets.US_ASCII)
 
@@ -166,11 +168,12 @@ object MemoryCardBackup {
         card.isDirectory -> if (File(card, SUPERBLOCK).exists()) Health.GOOD else Health.UNREADABLE
         card.length() < MIN_CARD_BYTES -> Health.UNREADABLE
         else -> runCatching {
-            val head = ByteArray(PS2_MAGIC.size)
+            val head = ByteArray(maxOf(PS2_MAGIC.size, ArcadeFiles.CONQUEST_HEADER_BYTES))
             val read = card.inputStream().use { it.read(head) }
             when {
-                read >= PS2_MAGIC.size && head.contentEquals(PS2_MAGIC) -> Health.GOOD
+                read >= PS2_MAGIC.size && head.copyOf(PS2_MAGIC.size).contentEquals(PS2_MAGIC) -> Health.GOOD
                 read >= PSX_MAGIC.size && head.copyOf(PSX_MAGIC.size).contentEquals(PSX_MAGIC) -> Health.GOOD
+                ArcadeFiles.isConquestCard(head) -> Health.GOOD
                 else -> Health.UNREADABLE
             }
         }.getOrDefault(Health.UNREADABLE)

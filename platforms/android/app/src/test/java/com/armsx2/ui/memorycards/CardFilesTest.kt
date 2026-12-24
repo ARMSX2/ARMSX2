@@ -3,6 +3,7 @@
 
 package com.armsx2.ui.memorycards
 
+import com.armsx2.MemoryCardBackup
 import com.armsx2.memcard.MemcardCovers
 import java.io.File
 import java.io.IOException
@@ -162,6 +163,17 @@ class CardFilesTest {
     @Test
     fun aCardThatAGameFormattedAsAPs2StaysOne() {
         for (name in listOf("sd2psx.mc2.ps2", "plain.ps2")) assertEquals(name, nameOf(name, card(8L shl 20, clusters = 7936)))
+    }
+
+    /** The arcade game Soul Calibur II plays from a card with a header of its own. Its import can also replace one, and that is
+     *  backed up first: both go by [MemoryCardBackup.verify]. */
+    @Test
+    fun aConquestCardIsImported() {
+        val conquest = newCard(withSpareBytes(8))
+        "Memory Card for SoulCaliburII (C)1995 1998 2002 NAMCO LTD.".toByteArray().copyInto(conquest)
+        val card = File(cards.root, "sc2.ps2").apply { writeBytes(conquest) }
+        assertEquals(MemoryCardBackup.Health.GOOD, MemoryCardBackup.verify(card))
+        assertEquals("sc2.ps2", nameOf("sc2.ps2", conquest))
     }
 
     /** A game would take it for a card that is not formatted, and offer to format it. */
