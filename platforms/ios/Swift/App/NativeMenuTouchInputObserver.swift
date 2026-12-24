@@ -370,11 +370,19 @@ struct NativeMenuTouchInputObserver: UIViewRepresentable {
             _ touches: Set<UITouch>,
             with event: UIEvent
         ) {
-            onTouchDown()
             // In controller mode, consume only the first touch that presents
             // the handoff prompt. Once the prompt exists this returns to pure
             // observation so its buttons remain directly tappable.
-            state = blocksUnderlyingTouches ? .ended : .failed
+            let blocks = blocksUnderlyingTouches
+            onTouchDown()
+            state = blocks ? .ended : .failed
+            guard blocks else { return }
+            // SwiftUI buttons act from their own recognizers, which cancelsTouchesInView leaves alone.
+            for recognizer in touches.flatMap({ $0.gestureRecognizers ?? [] })
+            where recognizer !== self && recognizer.isEnabled {
+                recognizer.isEnabled = false
+                recognizer.isEnabled = true
+            }
         }
     }
 

@@ -117,14 +117,15 @@ struct PadPiecePanel: View {
                 caption("Touch Area")
                 pair(wide, sizeStepper("Width", spoken: "Touch area width", p.hitScaleX, .hit, .x),
                      sizeStepper("Height", spoken: "Touch area height", p.hitScaleY, .hit, .y))
-                // With Edit there are too many tiles for half the width.
-                let edits = editor.draft.customButtons.contains { $0.id == id }
+                // With Edit, Split or Join there are too many tiles for half the width.
+                let ownRow = editor.draft.customButtons.contains { $0.id == id }
+                    || PadLayoutStore.clusterMembers[id] != nil || PadLayoutStore.groupID(for: id) != id
                 if wide {
                     GridRow {
                         opacityStepper(p.opacity)
-                        if !edits { tiles(hidden: hidden) }
+                        if !ownRow { tiles(hidden: hidden) }
                     }
-                    if edits { GridRow { tiles(hidden: hidden).gridCellColumns(2) } }
+                    if ownRow { GridRow { tiles(hidden: hidden).gridCellColumns(2) } }
                 } else {
                     GridRow { opacityStepper(p.opacity) }
                 }

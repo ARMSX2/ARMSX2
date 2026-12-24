@@ -216,6 +216,8 @@ extension SettingsStore {
         appearance.backgroundFitMode = .fill
         appearance.backgroundLandscapeFitMode = .fill
         appearance.backgroundVideoMuted = true
+        appearance.backgroundTilts = false
+        appearance.backgroundTiltStrength = 0.5
         appearance.backgroundDim = 0
         appearance.backgroundEnabledInBIOS = true
         appearance.backgroundEnabledInHelp = true

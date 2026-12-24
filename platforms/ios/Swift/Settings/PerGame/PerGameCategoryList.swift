@@ -78,7 +78,7 @@ struct PerGameCategoryList: View {
                             )
                             Spacer(minLength: 8)
                             PerGameChangeCount(count: controller.draft.changedCount(on: category))
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.forward")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(accentColour)
                         }

@@ -35,6 +35,11 @@ enum RegionFlag {
     }
 }
 
+extension String {
+    /// A line of a wrapped title doesn't start with its dash.
+    var keepingDashes: String { replacingOccurrences(of: " - ", with: "\u{00A0}- ") }
+}
+
 struct ISOEntry: Identifiable, Equatable, Sendable {
     var id: String { bootPath ?? fileURL?.path ?? name }
     let name: String

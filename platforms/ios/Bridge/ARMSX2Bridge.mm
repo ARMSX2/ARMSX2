@@ -386,7 +386,7 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     }
 
     GameList::Entry entry;
-    if (GameList::PopulateEntryFromPath(path.UTF8String, &entry)) {
+    if (ARMSX2PopulateGameListEntryForISO(isoName, &entry, nil)) {
         NSString *title = ARMSX2NSStringFromStdString(entry.GetTitle(false));
         NSString *serial = ARMSX2NSStringFromStdString(entry.serial);
         const char *regionText = GameList::RegionToString(entry.region, false);

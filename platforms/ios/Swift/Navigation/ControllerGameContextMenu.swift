@@ -11,6 +11,7 @@ enum GameLibraryControllerMenuSection: Equatable {
 }
 
 enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
+    case back
     case playOrStop
     case gameInfo
     case perGameSettings
@@ -19,6 +20,7 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case editTouchLayout
     case discPath
     case cheatsAndPatches
+    case ps2Saves
     case texturePacks
     case covers
     case gameData
@@ -197,7 +199,7 @@ struct ControllerGameContextMenu: View {
                         .foregroundStyle(secondaryTextColour)
                         .textCase(.uppercase)
                 }
-                Text(game.displayName)
+                Text(game.displayName.keepingDashes)
                     .font(
                         isCompact
                             ? .headline.weight(.bold)
@@ -304,9 +306,11 @@ struct ControllerGameContextMenu: View {
             && item.action == selectedAction
 
         return Button {
-            feedbackInput?.playFeedback(
-                item.showsDisclosure ? .destination : .activate
-            )
+            if item.action != .back {
+                feedbackInput?.playFeedback(
+                    item.showsDisclosure ? .destination : .activate
+                )
+            }
             onSelect(item.action)
         } label: {
             HStack(spacing: isCompact ? 9 : 12) {
@@ -319,7 +323,7 @@ struct ControllerGameContextMenu: View {
                     .font((isCompact ? Font.callout : .body).weight(isSelected ? .semibold : .regular))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if item.showsDisclosure {
-                        Image(systemName: "chevron.right")
+                        Image(systemName: "chevron.forward")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(accentColour)
                         .accessibilityHidden(true)

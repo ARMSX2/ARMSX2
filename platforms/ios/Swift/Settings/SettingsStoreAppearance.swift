@@ -425,6 +425,12 @@ extension SettingsStore {
         var backgroundVideoMuted: Bool {
             didSet { UserDefaults.standard.set(backgroundVideoMuted, forKey: "ARMSX2iOSBackgroundVideoMuted") }
         }
+        var backgroundTilts: Bool {
+            didSet { UserDefaults.standard.set(backgroundTilts, forKey: "ARMSX2iOSBackgroundTilts") }
+        }
+        var backgroundTiltStrength: Double {
+            didSet { UserDefaults.standard.set(backgroundTiltStrength, forKey: "ARMSX2iOSBackgroundTiltStrength") }
+        }
         var backgroundDim: Double {
             didSet {
                 let clamped = Self.clampedBackgroundDim(backgroundDim)
@@ -661,6 +667,8 @@ extension SettingsStore {
             backgroundFitMode = BackgroundFitMode(rawValue: UserDefaults.standard.string(forKey: "ARMSX2iOSBackgroundFitMode") ?? "") ?? .fill
             backgroundLandscapeFitMode = BackgroundFitMode(rawValue: UserDefaults.standard.string(forKey: "ARMSX2iOSBackgroundLandscapeFitMode") ?? "") ?? .fill
             backgroundVideoMuted = UserDefaults.standard.object(forKey: "ARMSX2iOSBackgroundVideoMuted") as? Bool ?? true
+            backgroundTilts = UserDefaults.standard.bool(forKey: "ARMSX2iOSBackgroundTilts")
+            backgroundTiltStrength = UserDefaults.standard.object(forKey: "ARMSX2iOSBackgroundTiltStrength") as? Double ?? 0.5
             backgroundEnabledInBIOS = UserDefaults.standard.object(forKey: "ARMSX2iOSBackgroundEnabledInBIOS") as? Bool ?? true
             backgroundEnabledInHelp = UserDefaults.standard.object(forKey: "ARMSX2iOSBackgroundEnabledInHelp") as? Bool ?? true
             backgroundEnabledInSettings = UserDefaults.standard.object(forKey: "ARMSX2iOSBackgroundEnabledInSettings") as? Bool ?? true

@@ -125,6 +125,10 @@ extension NumberSetting {
         detents: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1],
         default: 0, icon: "circle.lefthalf.filled")
 
+    static let backgroundTiltStrength = NumberSetting(
+        "Tilt Strength", in: 0.1...1, format: .unitPercent,
+        detents: [0.1, 0.25, 0.5, 0.75, 1], default: 0.5)
+
     static let padOpacity = NumberSetting(
         "Opacity", in: 0.1...1, format: .unitPercent,
         detents: [0.1, 0.25, 0.4, 0.6, 0.8, 1], default: 0.6)

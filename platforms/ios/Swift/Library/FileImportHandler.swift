@@ -297,7 +297,7 @@ final class FileImportHandler {
     }
 
     static func failedPNACHPickerMessage(errorDescription: String) -> String {
-        "PNACH import failed. Try importing a text patch for the selected game.\n\(errorDescription)"
+        PatchStore.text("PNACH import failed. Try importing a text patch for the selected game.\n%@", errorDescription)
     }
 
     private static func contentTypes(for extensions: [String]) -> [UTType] {

@@ -181,6 +181,8 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 
 // Game render view (for UIViewRepresentable)
 + (nonnull UIView *)gameRenderView;
+/// Keeps the performance overlay under the pause button.
++ (void)setOverlayTopInset:(CGFloat)inset;
 + (void)prepareGameRenderViewForCurrentRenderer;
 
 // VM control
@@ -458,6 +460,10 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 @end
 
 @interface ARMSX2Bridge (MemoryCards)
+
+// The first PSV, PSU, PS2 or MC2 file in a ZIP.
++ (nullable NSData *)saveFileInArchive:(nonnull NSURL *)archiveURL
+    NS_SWIFT_NAME(saveFile(inArchive:));
 
 // Extracts the first .ps2 file from a ZIP into the memory-card directory.
 + (nullable NSString *)extractMemoryCardArchiveAtURL:(nonnull NSURL *)archiveURL

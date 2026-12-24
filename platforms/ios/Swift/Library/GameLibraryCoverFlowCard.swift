@@ -102,7 +102,7 @@ struct GameLibraryCoverFlowCard: View {
                         )
 
                         if !style.hideGameName {
-                            Text(game.displayName)
+                            Text(game.displayName.keepingDashes)
                                 .font(
                                     .system(
                                         size: (metrics.isCompact ? 15 : 17)

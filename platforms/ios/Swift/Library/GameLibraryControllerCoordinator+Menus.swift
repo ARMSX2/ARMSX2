@@ -69,6 +69,7 @@ extension GameLibraryControllerCoordinator {
     ) {
         switch command {
         case .activate:
+            guard library.hasLoaded else { return }
             openGameImporter()
             controllerInput?.playFeedback(.destination)
         case .up, .upLeft, .upRight, .back:

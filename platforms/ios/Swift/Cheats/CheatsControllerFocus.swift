@@ -10,12 +10,14 @@ struct CheatsControllerFocusModifier: ViewModifier {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
         content
             .focusEffectDisabled()
             .padding(.horizontal, 7)
-            .foregroundStyle(isFocused ? accentColour : Color.primary)
+            // A Form row ignores opacity here, so a disabled one needs its own colour.
+            .foregroundStyle(isFocused ? accentColour : isEnabled ? Color.primary : Color.secondary)
             .background {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(isFocused ? Color.black.opacity(0.2) : .clear)

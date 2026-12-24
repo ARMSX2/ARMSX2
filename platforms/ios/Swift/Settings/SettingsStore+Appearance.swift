@@ -395,6 +395,20 @@ extension SettingsStore.Appearance {
         controllerUIThemePreset = preset
     }
 
+    /// White text needs a light picture darker. A value the player picked stays.
+    func matchDimToPictures() {
+        let pictures = dynamicBackgroundsEnabled ? [] : [backgroundPrimaryAsset, backgroundLandscapeAsset].compactMap { $0 }
+        let light = pictures.contains(where: BackgroundStorage.isLight)
+        let addedKey = "ARMSX2iOSBackgroundDimAdded"
+        if light, backgroundDim == 0 {
+            backgroundDim = 0.5
+            UserDefaults.standard.set(true, forKey: addedKey)
+        } else if !light, backgroundDim == 0.5, UserDefaults.standard.bool(forKey: addedKey) {
+            backgroundDim = 0
+            UserDefaults.standard.removeObject(forKey: addedKey)
+        }
+    }
+
     static func clampedBackgroundDim(_ value: Double) -> Double {
         guard value.isFinite else { return 0.0 }
         return min(max(value, 0.0), 1.0)

@@ -146,7 +146,7 @@ struct FluidGameplayLaunchCard: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 if transition.showsGameName {
-                    Text(transition.title)
+                    Text(transition.title.keepingDashes)
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(transition.usesSingleLineGameName ? 1 : 2)
@@ -160,7 +160,7 @@ struct FluidGameplayLaunchCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Image(systemName: "chevron.right")
+            Image(systemName: "chevron.forward")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -175,7 +175,7 @@ struct FluidGameplayLaunchCard: View {
             if transition.showsGameName || transition.showsGameInfo {
                 VStack(spacing: 4) {
                     if transition.showsGameName {
-                        Text(transition.title)
+                        Text(transition.title.keepingDashes)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .multilineTextAlignment(.center)

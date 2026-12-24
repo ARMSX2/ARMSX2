@@ -361,13 +361,13 @@ final class GameplayOverlayModel {
     }
 
     func changeDisc(to discName: String) {
-        feedback.presentStatusMessage("Changing disc...")
+        feedback.presentStatusMessage(settings.localized("Changing disc..."))
         ARMSX2Bridge.changeDisc(toISO: discName) { [self] success in
             Task { @MainActor in
                 if success {
-                    feedback.presentStatusMessage("\(discName) inserted. Use the game's disc-swap prompt if needed.")
+                    feedback.presentStatusMessage(String(format: settings.localized("%@ inserted. Use the game's disc-swap prompt if needed."), discName))
                 } else {
-                    feedback.presentImportantStatusMessage("Could not change discs. Open the game's disc-swap prompt first, or restart with the target disc.")
+                    feedback.presentImportantStatusMessage(settings.localized("Could not change discs. Open the game's disc-swap prompt first, or restart with the target disc."))
                 }
             }
         }
@@ -376,18 +376,18 @@ final class GameplayOverlayModel {
     func restartWithDisc(_ discName: String) {
         // Leave the overlay first, so the pause state cannot fight the teardown.
         overlayRoute = .hidden
-        feedback.presentStatusMessage("Restarting with \(discName)...")
+        feedback.presentStatusMessage(String(format: settings.localized("Restarting with %@..."), discName))
         session.shutdownAndBoot(isoName: discName)
     }
 
     func ejectDisc() {
-        feedback.presentStatusMessage("Ejecting disc...")
+        feedback.presentStatusMessage(settings.localized("Ejecting disc..."))
         ARMSX2Bridge.ejectDisc { [self] success in
             Task { @MainActor in
                 if success {
-                    feedback.presentStatusMessage("Disc ejected")
+                    feedback.presentStatusMessage(settings.localized("Disc ejected"))
                 } else {
-                    feedback.presentImportantStatusMessage("Could not eject the disc. Try again after the game has finished loading.")
+                    feedback.presentImportantStatusMessage(settings.localized("Could not eject the disc. Try again after the game has finished loading."))
                 }
             }
         }

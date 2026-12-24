@@ -38,8 +38,12 @@ final class PerGameLivePreviewToastState {
 struct GameScreenStatusToastOverlay: View {
     let livePreview: PerGameLivePreviewToastState?
     @ObservedObject var fallback: TransientBannerController<String>
-    let bottomPadding: CGFloat
-    let horizontalPadding: CGFloat
+    let edge: Edge
+
+    private var horizontalPadding: CGFloat {
+        let insets = UIApplication.shared.appWindowScene?.windows.first?.safeAreaInsets ?? .zero
+        return max(insets.left, insets.right, 14)
+    }
 
     var body: some View {
         if let message = livePreview?.status?.value ?? fallback.content {
@@ -57,9 +61,10 @@ struct GameScreenStatusToastOverlay: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(.black.opacity(0.72), in: Capsule())
-                .padding(.bottom, bottomPadding)
+                .padding(edge == .top ? .top : .bottom, edge == .top ? 14 : 24)
                 .padding(.horizontal, horizontalPadding)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .allowsHitTesting(false)
+                .transition(.opacity.combined(with: .move(edge: edge)))
         }
     }
 }

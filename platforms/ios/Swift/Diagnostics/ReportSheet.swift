@@ -212,6 +212,7 @@ struct ReportSheet: View {
                 title: settings.localized(field == .what ? "Describe it in your own words" : "Level or scene (optional)"),
                 initialText: field == .what ? form.whatHappened : form.scene,
                 startsInNormalKeyboard: true,
+                isMultiline: field == .what,
                 onCommit: { text in
                     if field == .what { form.whatHappened = text } else { form.scene = text }
                     keyboardField = nil

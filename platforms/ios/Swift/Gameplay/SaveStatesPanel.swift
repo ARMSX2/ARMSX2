@@ -107,7 +107,7 @@ struct SaveStatesPanel: View {
                             title: settings.localized("Save States"),
                             showsStopButton: false,
                             resumeTitle: settings.localized("Back"),
-                            resumeImage: "chevron.left",
+                            resumeImage: "chevron.backward",
                             hint: squareHint
                         )
                         content
@@ -133,7 +133,7 @@ struct SaveStatesPanel: View {
                             onResume: onClose,
                             showsStopButton: false,
                             resumeTitle: settings.localized("Back"),
-                            resumeImage: "chevron.left",
+                            resumeImage: "chevron.backward",
                             hint: squareHint
                         )
                     }

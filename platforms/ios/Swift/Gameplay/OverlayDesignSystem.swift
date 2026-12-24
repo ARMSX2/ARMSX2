@@ -273,12 +273,18 @@ struct OverlayHeader: View {
 
 // MARK: - Rows
 
+extension EnvironmentValues {
+    /// How many lines a row's label may take.
+    @Entry var overlayRowLines = 1
+}
+
 /// A fixed-min-height overlay action row that GUARANTEES the main label wins over a trailing
 /// value: the label gets `layoutPriority(1)` and the trailing value `layoutPriority(-1)` with tail
 /// truncation, so on a narrow width the trailing value elides first while the label stays intact.
 /// `keepsTrailingValue` reverses that for a short status such as "In drive".
 /// The label is never blue (`textPrimary`); red is used only when `isDestructive`.
 struct OverlayActionRow: View {
+    @Environment(\.overlayRowLines) private var labelLines
     private let controllerNavigationID: String?
     private let label: String
     private let systemImage: String?
@@ -328,7 +334,7 @@ struct OverlayActionRow: View {
                                 ?? OverlayTheme.textPrimary),
                         allowsFocusedBlue: !isDestructive
                     )
-                    .lineLimit(1)
+                    .lineLimit(labelLines)
                     .layoutPriority(keepsTrailingValue ? 0 : 1)
                 Spacer(minLength: 0)
                 if let trailingValue {
@@ -359,6 +365,7 @@ struct OverlayActionRow: View {
 /// A toggle row on the graphite card: graphite label + accent switch (accent comes from the
 /// scaffold's local `.tint`). Matches `OverlayActionRow` height so toggles and actions align.
 struct OverlayToggleRow: View {
+    @Environment(\.overlayRowLines) private var labelLines
     private let controllerNavigationID: String?
     private let label: String
     private let systemImage: String
@@ -389,7 +396,7 @@ struct OverlayToggleRow: View {
                         normal: textAppearance.normalColor
                             ?? OverlayTheme.textPrimary
                     )
-                    .lineLimit(1)
+                    .lineLimit(labelLines)
                     .layoutPriority(1)
             }
         }

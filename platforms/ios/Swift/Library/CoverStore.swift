@@ -215,7 +215,9 @@ final class CoverStore {
 
         if showResult {
             let summary = "Downloaded \(downloaded) cover(s). Skipped \(skipped) existing. Failed \(failed)."
-            lastCoverMessage = failed > 0
+            lastCoverMessage = games.count == 1 && downloaded == 1
+                ? SettingsStore.shared.localized("Cover added.")
+                : failed > 0
                 ? "\(summary)\nCheck your connection and Cover Source, or choose a local cover."
                 : summary
             showCoverAlert = true
@@ -269,8 +271,9 @@ final class CoverStore {
 
         var lines: [String] = []
         if !imported.isEmpty {
-            let prefix = gameName == nil ? "Imported cover" : "Assigned cover"
-            lines.append(imported.count == 1 ? "\(prefix): \(imported[0])" : "\(prefix)s: \(imported.count)")
+            lines.append(gameName != nil && urls.count == 1
+                ? SettingsStore.shared.localized("Cover added.")
+                : imported.count == 1 ? "Imported cover: \(imported[0])" : "Imported covers: \(imported.count)")
         }
         if !rejected.isEmpty {
             lines.append("Unsupported image: \(rejected.joined(separator: ", "))")
@@ -302,7 +305,7 @@ final class CoverStore {
             try replaceCover(at: destination) {
                 try data.write(to: destination, options: .atomic)
             }
-            message = "Assigned cover from Photos."
+            message = SettingsStore.shared.localized("Cover added.")
             NSLog("[ARMSX2 iOS Covers] imported photo -> %@", destination.path)
         } catch {
             message = "Cover import failed: \(error.localizedDescription)"

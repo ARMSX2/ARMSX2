@@ -218,7 +218,7 @@ struct TextureBrowserView: View {
             Button {
                 creator = nil
             } label: {
-                Label(settings.localized("All Creators"), systemImage: "chevron.left")
+                Label(settings.localized("All Creators"), systemImage: "chevron.backward")
             }
             .controllerAccessibilityActionTarget(id: "texture-browser.creators", label: settings.localized("All Creators")) {
                 creator = nil

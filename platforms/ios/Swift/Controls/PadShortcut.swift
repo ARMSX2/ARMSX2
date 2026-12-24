@@ -11,8 +11,8 @@ enum PadShortcut: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .fastForward: "Fast Forward"
-        case .saveState: "Save Game State"
-        case .loadState: "Load Game State"
+        case .saveState: "Quick Save"
+        case .loadState: "Quick Load"
         case .undo: "Undo Save State"
         case .screenshot: "Save Screenshot"
         case .performance: "Performance Overlay"

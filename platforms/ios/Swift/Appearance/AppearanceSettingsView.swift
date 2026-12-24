@@ -224,6 +224,8 @@ extension AppearanceSettingsView {
         "settings.appearance.portrait-fit-mode",
         "settings.appearance.landscape-fit-mode",
         "settings.appearance.mute-video",
+        "settings.appearance.background-tilt",
+        "settings.appearance.background-tilt-strength",
         "settings.appearance.show-in-bios",
         "settings.appearance.show-in-settings",
         "settings.appearance.original-full-quality-live-wallpapers",

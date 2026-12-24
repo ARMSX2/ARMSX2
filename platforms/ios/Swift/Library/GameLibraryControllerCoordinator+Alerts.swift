@@ -240,6 +240,8 @@ extension GameLibraryControllerCoordinator {
             discLinkTarget = nil
         } else if compressGamesTarget != nil {
             compressGamesTarget = nil
+        } else if savesTarget != nil {
+            savesTarget = nil
         } else if library.arrangement.styledFolder != nil {
             library.arrangement.styledFolder = nil
         } else if cheatsManagerTarget != nil {

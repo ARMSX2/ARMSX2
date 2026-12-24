@@ -37,6 +37,18 @@
     self.layer.contentsScale = scale;
     ((CAMetalLayer*)self.layer).contentsScale = scale;
 }
+- (void)setOverlayTopInset:(CGFloat)inset {
+    _overlayTopInset = inset;
+    [self armsx2ApplyOverlayInsets];
+}
+// Keep corner-anchored OSD out of the notch, the Dynamic Island and the home indicator, using
+// UIKit's safe area: no flat inset fits both square corners and a cut-out.
+- (void)armsx2ApplyOverlayInsets {
+    const CGFloat scale = self.contentScaleFactor;
+    const UIEdgeInsets safe = self.safeAreaInsets;
+    ImGuiManager::SetOSDSafeAreaInsets((float)(safe.left * scale), (float)((safe.top + _overlayTopInset) * scale),
+                                       (float)(safe.right * scale), (float)(safe.bottom * scale));
+}
 - (void)layoutSubviews {
     [super layoutSubviews];
     [self armsx2ApplyNativeContentScale];
@@ -51,11 +63,7 @@
     int h = std::max(1, (int)(self.bounds.size.height * scale + 0.5));
     float s = (float)scale;
 
-    // Keep corner-anchored OSD out of the notch, the Dynamic Island and the home indicator, using
-    // UIKit's safe area: no flat inset fits both square corners and a cut-out.
-    const UIEdgeInsets safe = self.safeAreaInsets;
-    ImGuiManager::SetOSDSafeAreaInsets((float)(safe.left * scale), (float)(safe.top * scale),
-                                       (float)(safe.right * scale), (float)(safe.bottom * scale));
+    [self armsx2ApplyOverlayInsets];
 
     // Runs on the main thread, but the MTGS ring's one producer is the CPU thread, so hop through
     // Host::RunOnGSThread. The insets go direct: that hop drops work while the GS thread is closed.
