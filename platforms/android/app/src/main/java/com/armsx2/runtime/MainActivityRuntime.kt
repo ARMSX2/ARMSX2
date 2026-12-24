@@ -654,7 +654,8 @@ open class MainActivityRuntime : ComponentActivity() {
         }
 
         /** Ends the app and with it the process (onDestroy). An achievement that is still on its way to the
-         *  server gets [FINISH_ACHIEVEMENTS_WAIT_S] to arrive first. A game that is started in that time stays open. */
+         *  server gets [FINISH_ACHIEVEMENTS_WAIT_S] to arrive first. The app can be used in that time: with a game that is
+         *  started then, or a backup, a restore or the like that is still under way, it stays open ([canFinish]). */
         private fun finishApp() {
             auxScope.launch(Dispatchers.IO) {
                 NativeApp.flushAchievements(FINISH_ACHIEVEMENTS_WAIT_S)
@@ -662,9 +663,9 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
-        /** Whether the end of the app would cut nothing off: no game runs. */
+        /** Whether the end of the app would cut nothing off: no game runs, and nothing works on the data folder. */
         internal fun canFinish(): Boolean = synchronized(vmLifecycleLock) {
-            eState.value == EmuState.STOPPED && !vmRunLoopActive
+            eState.value == EmuState.STOPPED && !vmRunLoopActive && !changingDataRoot
         }
 
         /** Close the running game the way the user asked for. When the game came from an
