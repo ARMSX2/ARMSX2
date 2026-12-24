@@ -398,11 +398,11 @@ namespace GamePanels
 			return static_cast<s32>(std::lround(std::clamp(way / size * PICTURE * PART, -8000.0f, 8000.0f)));
 		}
 
-		void ReadMap(const Memory& m, Frame& f)
+		void ReadMap(const Memory& m, u32 player, u32 figure, Frame& f)
 		{
 			AreaMap map;
-			const u32 area = Area(m), player = m.Object(PLAYER), figure = player ? m.Object(player + PLAYER_FIGURE) : 0;
-			if (!area || !figure || ((m.Read(player + FORBIDDEN[0]) | m.Read(player + FORBIDDEN[1])) & NO_MAP) || !FindMap(m, area, map))
+			const u32 area = Area(m);
+			if (!area || ((m.Read(player + FORBIDDEN[0]) | m.Read(player + FORBIDDEN[1])) & NO_MAP) || !FindMap(m, area, map))
 				return;
 			const float x = m.Read<float>(figure + FIGURE_PLACE), z = m.Read<float>(figure + FIGURE_PLACE + 8);
 			const float back_x = m.Read<float>(figure + FIGURE_BACK), back_z = m.Read<float>(figure + FIGURE_BACK + 8);
@@ -494,6 +494,10 @@ namespace GamePanels
 			const u32 way = gauges ? m.Read<u8>(gauges + GROUP_WAY) : 0;
 			if (way < SLIDING_IN || way > SLIDING_OUT)
 				return false;
+			// After a restart the display is there before the player, and slides out while the game is still loading.
+			const u32 player = m.Object(PLAYER), figure = player ? m.Object(player + PLAYER_FIGURE) : 0;
+			if (!figure)
+				return false;
 			const u32 person = m.Object(persons + 12 + m.Read(persons) * 4);
 			const u32 bag = person ? m.Object(person + BAG) : 0, guns = person ? m.Object(person + GUNS) : 0;
 			const u32 places = bag ? m.Object(bag + BAG_PLACES) : 0, first_gun = guns ? m.Object(guns + FIRST_GUN) : 0;
@@ -519,7 +523,7 @@ namespace GamePanels
 			if (stage && (m.Read<u64>(stage + STAGE_KIND) >> KIND_SHIFT & KIND_BITS) == KIND_ONLY_MAP)
 			{
 				f[Selected] = -1;
-				ReadMap(m, f);
+				ReadMap(m, player, figure, f);
 				return true;
 			}
 
@@ -578,7 +582,7 @@ namespace GamePanels
 				if (const s32 task = counter(name); task > 0 && task < static_cast<s32>(TASK_COUNT))
 					f[Points + DIRGE_TASKS_AT + f[Tasks]++] = task << 24 | std::clamp(counter(now), 0, 0xfff) << 12 | std::clamp(counter(most), 0, 0xfff);
 			}
-			ReadMap(m, f);
+			ReadMap(m, player, figure, f);
 			return true;
 		}
 

@@ -555,6 +555,9 @@ TEST(DirgeOfCerberus, IsThereAsLongAsTheGamesGauges)
 	ExpectRejected<u32>(Playing(), GAME, GAUGES + 0x48, 0x500, "they were never shown");
 	ExpectRejected<u32>(Playing(), GAME, GAUGES + 0x48, 0x504, "they are outside of the screen");
 	ExpectRejected<u32>(Playing(), GAME, DISPLAY + 0x4c, 0, "there are none");
+	mem.Put<u32>(GAUGES + 0x48, 0x503);
+	ExpectRejected<u32>(mem, GAME, 0x46d490, 0, "they slide out while the game loads after a restart");
+	ExpectRejected<u32>(Playing(), GAME, FIGURED + 0x50, 0, "he is not drawn yet");
 	ExpectInvalid(GuestMemory(), GAME, "nothing is loaded");
 }
 
@@ -578,7 +581,8 @@ TEST(DirgeOfCerberus, RefusesWhatDoesNotHoldTogether)
 	ExpectRejected<s16>(good, GAME, FIRST_GUN + 0x30, 10000, "too many rounds");
 	ExpectRejected<s32>(good, GAME, PLACES + 3 * 12 + 4, 10000, "too many of a thing");
 	ExpectRejected<s32>(good, GAME, PLACES + 3 * 12 + 4, -1, "less than none");
-	for (const u32 address : {0x470570u, 0x46d400u, PERSONS + 20, PERSON + 0x80, PERSON + 0x84, BAG + 0x34, GUNS + 0x10, 0x46d448u, 0x46d428u})
+	for (const u32 address : {0x470570u, 0x46d400u, PERSONS + 20, PERSON + 0x80, PERSON + 0x84, BAG + 0x34, GUNS + 0x10, 0x46d448u, 0x46d428u,
+			 0x46d490u, FIGURED + 0x50})
 	{
 		for (const u32 value : {0u, 0x02000000u, 0xffffffffu})
 			ExpectRejected(good, GAME, address, value, "a pointer to nothing");
@@ -697,7 +701,7 @@ TEST(DirgeOfCerberus, HasNoMapWhereTheGameHasNone)
 	expect_none(AREA + 0xa0, 0, "no room for a program");
 	expect_none(AREA + 0xa0, 0x20, "too little");
 	expect_none(AREA + 0xa0, 0x4008, "more than a program");
-	for (const u32 address : {0x46d490u, FIGURED + 0x50, 0x47cc70u, AREA + 0x9c})
+	for (const u32 address : {0x47cc70u, AREA + 0x9c})
 	{
 		for (const u32 value : {0u, 0x02000000u, 0xffffffffu, 0x01fffff0u})
 			expect_none(address, value, "a pointer to nothing");
