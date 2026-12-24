@@ -57,11 +57,7 @@ namespace GamePanels
 		}
 
 		/// Which of the 16 pilots flies a ship: two for each of the teams, in the game's order.
-		s32 PilotOf(const Memory& m, u32 ship)
-		{
-			const u32 who = m.Read(ship + WHO);
-			return (who >> 3 & 7) * 2 + (who >> 2 & 1);
-		}
+		s32 PilotOf(const Memory& m, u32 ship) { return m.Read(ship + WHO) >> 2 & 15; }
 
 		s32 LapTimeOr(s32 ms) { return ms > 0 && ms < 36000000 ? ms : NO_TIME; }
 
@@ -144,7 +140,7 @@ namespace GamePanels
 			if (trial)
 			{
 				const s32 record = m.Read<s32>(RECORDS + place * RECORD_PLACE + course * RECORD_COURSE), renewed = m.Read<s32>(NEW_RECORD);
-				f[LapRecord] = LapTimeOr(renewed != -1 && u32(renewed) < u32(record) ? renewed : record);
+				f[LapRecord] = LapTimeOr(u32(renewed) < u32(record) ? renewed : record);
 				const u32 medals = MEDALS + (place * COURSES + course) * MEDALS_COURSE;
 				constexpr Field fields[] = {BronzeTime, SilverTime, GoldTime};
 				for (u32 i = 0; i < std::size(fields); i++)
@@ -173,8 +169,8 @@ namespace GamePanels
 				f[at + WIPEOUT_WHO] = std::clamp(m.Read<s32>(ship + RANK), 0, 99) | PilotOf(m, ship) << 8 |
 				                      ((m.Read(ship + STATE) & OUT_OF_RACE) ? WIPEOUT_OUT : 0);
 			}
-			f[East] = f[Points + WIPEOUT_EAST];
-			f[North] = f[Points + WIPEOUT_NORTH];
+			f[East] = f[Points + u32(WIPEOUT_EAST)];
+			f[North] = f[Points + u32(WIPEOUT_NORTH)];
 			const float ahead_x = m.Read<float>(SHIPS + 0x20), ahead_z = m.Read<float>(SHIPS + 0x28);
 			if (!(std::abs(ahead_x) <= 2 && std::abs(ahead_z) <= 2))
 				return false;
@@ -211,7 +207,7 @@ namespace GamePanels
 		};
 
 		using Corner = std::array<float, 4>;
-		using Face = std::array<u16, 4>; // three corners and the surface
+		using Face = std::array<u16, FACE_SIZE / 2>; // three corners and the surface, then what the map does not need
 
 		template <typename T>
 		void Append(Buffer& data, const T& value)
@@ -220,6 +216,7 @@ namespace GamePanels
 			data.insert(data.end(), bytes, bytes + sizeof(value));
 		}
 
+		/// Copies the lists of points and faces as they are, as the game waits for this. DrawCourse has the time to look at each.
 		bool GatherCourse(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -251,9 +248,9 @@ namespace GamePanels
 			data.reserve(sizeof(head) + head.points * sizeof(Corner) + head.faces * sizeof(Face) + head.pads * sizeof(Pad));
 			Append(data, head);
 			const Bytes points = memory.subspan(c->points, head.points * sizeof(Corner));
+			const Bytes faces = memory.subspan(c->faces, head.faces * sizeof(Face));
 			data.insert(data.end(), points.begin(), points.end());
-			for (u32 i = 0; i < head.faces; i++)
-				Append(data, m.Read<Face>(c->faces + i * FACE_SIZE));
+			data.insert(data.end(), faces.begin(), faces.end());
 			for (const Pad& pad : pads)
 				Append(data, pad);
 			return true;
@@ -392,7 +389,7 @@ namespace GamePanels
 			// A pad has at least a size at which it shows on the whole course.
 			for (const Pad& pad : pads)
 			{
-				if (!(std::abs(pad.x) < 50000 && std::abs(pad.z) < 50000 && std::abs(pad.ahead_x) <= 2 && std::abs(pad.ahead_z) <= 2))
+				if (!(std::abs(pad.ahead_x) <= 2 && std::abs(pad.ahead_z) <= 2))
 					continue;
 				const float x = (pad.x - west) / unit, y = (north - pad.z) / unit;
 				const float across = std::max(9 / unit, 4.0f), along = std::max((pad.weapon ? 9 : 12) / unit, 4.0f);
@@ -502,7 +499,7 @@ namespace GamePanels
 				for (u32 k = 0; piece && k < WEAPON_PIECES[i]; k++)
 				{
 					const u32 size = m.Read(piece);
-					if (!GatherPiece(m, piece, WIPEOUT_ICONS + i, k, data) || size < 0x20 || size > 0x2000 || size & 3 || piece + size > MEMORY_SIZE - 0x1000)
+					if (!GatherPiece(m, piece, WIPEOUT_ICONS + i, k, data) || size < 0x20)
 						return false;
 					piece += size;
 				}
