@@ -102,7 +102,7 @@ SDLFrontend::CardWait::State SDLFrontend::CardWait::Update(bool writing, bool ru
 
 	if (writing && running && now - m_since < LIMIT)
 		m_state = State::Saving;
-	else if (writing && !running && waits_for_resume && m_state != State::None)
+	else if (writing && !running && waits_for_resume)
 		m_state = State::Paused;
 	else
 		m_state = State::None;
@@ -124,15 +124,18 @@ void SDLFrontend::ShowCardWait(CardWait::State state)
 		return;
 	}
 
-	const char* const message = (state == CardWait::State::Saving) ?
+	const bool saving = (state == CardWait::State::Saving);
+	const char* const message = saving ?
 		"The game is saving to the memory card. It closes when that is done." :
-		"The game is paused while it saves to the memory card. It closes when you resume it and that is done.";
-	Host::AddIconOSDMessage(KEY, ICON_PF_MEMORY_CARD, message, Host::OSD_WARNING_DURATION);
+		"The game is paused while it saves to the memory card. Resume it, and it closes when that is done.";
+	// A paused game waits for the player, however long he takes. The next state takes the message back.
+	const float duration = saving ? Host::OSD_WARNING_DURATION : 24.0f * 3600.0f;
+	Host::AddIconOSDMessage(KEY, ICON_PF_MEMORY_CARD, message, duration);
 
 	// Big Picture draws toasts over its open windows, but no messages.
 	if (FullscreenUI::HasActiveWindow())
 	{
-		ImGuiFullscreen::ShowToast(ICON_PF_MEMORY_CARD, message, Host::OSD_WARNING_DURATION);
+		ImGuiFullscreen::ShowToast(ICON_PF_MEMORY_CARD, message, duration);
 		s_card_wait_toast = true;
 	}
 

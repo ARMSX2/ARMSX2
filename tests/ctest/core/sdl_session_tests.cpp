@@ -151,6 +151,21 @@ TEST(SDLSession, APauseInTheMiddleOfASaveHoldsTheStopUntilTheGameIsResumed)
 	EXPECT_EQ(wait.Update(false, true, true, start + 1h + 6s), State::None);
 }
 
+// Pause first and Shut Down then is no different.
+TEST(SDLSession, AStopOfAGameThatIsPausedInTheMiddleOfASaveWaitsForItToo)
+{
+	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
+	SDLFrontend::CardWait wait;
+	EXPECT_EQ(wait.Update(true, false, true, start), State::Paused);
+	EXPECT_EQ(wait.Update(true, false, true, start + 1h), State::Paused);
+	EXPECT_EQ(wait.Update(true, true, true, start + 1h), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, true, start + 1h + 5s), State::Saving);
+	EXPECT_EQ(wait.Update(false, true, true, start + 1h + 6s), State::None);
+
+	// A game that is paused at any other time closes at once.
+	EXPECT_EQ(SDLFrontend::CardWait().Update(false, false, true, start), State::None);
+}
+
 TEST(SDLSession, AGameThatIsResumedIsNotWaitedForForever)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
@@ -214,7 +229,10 @@ namespace
 			FullscreenUI::s_initialized = true;
 
 			s_message.clear();
-			ImGuiManager::SetOSDMessageHook([](std::string_view, std::string_view text, float) { s_message = text; });
+			ImGuiManager::SetOSDMessageHook([](std::string_view, std::string_view text, float duration) {
+				s_message = text;
+				s_duration = duration;
+			});
 		}
 
 		void TearDown() override
@@ -272,6 +290,7 @@ namespace
 		static bool MessageHas(std::string_view text) { return s_message.find(text) != std::string::npos; }
 
 		static inline std::string s_message;
+		static inline float s_duration = 0.0f;
 
 	private:
 		ImGuiContext* m_context = nullptr;
@@ -302,8 +321,19 @@ TEST_F(SDLCardWaitMessage, IsNoToastOverTheGame)
 	EXPECT_FALSE(ToastIsDrawn());
 
 	SDLFrontend::ShowCardWait(State::Paused);
-	EXPECT_TRUE(MessageHas("It closes when you resume it")) << s_message;
+	EXPECT_TRUE(MessageHas("paused")) << s_message;
 	EXPECT_FALSE(ToastIsDrawn());
+}
+
+// The stop waits for the player for as long as he takes.
+TEST_F(SDLCardWaitMessage, SaysWhatToDoUntilTheGameIsResumed)
+{
+	SDLFrontend::ShowCardWait(State::Paused);
+	EXPECT_TRUE(MessageHas("Resume it")) << s_message;
+	EXPECT_GE(s_duration, 3600.0f);
+
+	SDLFrontend::ShowCardWait(State::Saving);
+	EXPECT_LT(s_duration, 60.0f);
 }
 
 // The toast would stay for seconds, over the game and then over the main menu.
