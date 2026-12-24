@@ -98,7 +98,10 @@ namespace GamePanels
 	{
 		constexpr int PAGE_WIDTH = 64; // of 32-bit pixels
 
-		bool IsHigh(const Texture& t) { return t.layout == Layout::High || t.layout == Layout::HighHalf; }
+		bool IsHigh(const Texture& t)
+		{
+			return t.layout == Layout::High || t.layout == Layout::HighHalf || t.layout == Layout::HighTop;
+		}
 		bool IsUpload(const Texture& t) { return t.layout == Layout::Upload || t.layout == Layout::Upload32; }
 
 		/// The indices from one row to the next. The transfer that carries an Upload texture is at least one block of GS
@@ -188,7 +191,7 @@ namespace GamePanels
 				const size_t byte = IsHigh(t) ? p * 4 + 3 : p * t.depth / 8;
 				if (byte >= pixels.size())
 					return false;
-				const int half = IsHigh(t) ? 0 : p & 1;
+				const int half = IsHigh(t) ? t.layout == Layout::HighTop : p & 1;
 				image[y * t.width + x] = table[t.depth == 4 ? pixels[byte] >> (4 * half) & 15 : pixels[byte]];
 			}
 		}
@@ -327,10 +330,11 @@ namespace GamePanels
 				matches = Checksum(shot.palette, Checksum(shot.pixels)) == t.pixel_crc;
 			else if (IsHigh(t))
 			{
-				// Only the top byte, or its lower half, is this texture's. The game keeps other pictures in the rest.
+				// Only the top byte, or half of it, is this texture's. The game keeps other pictures in the rest.
 				Buffer plane(shot.pixels.size() / 4);
+				const u8 bits = t.layout == Layout::High ? 0xff : t.layout == Layout::HighTop ? 0xf0 : 0xf;
 				for (size_t i = 0; i < plane.size(); i++)
-					plane[i] = shot.pixels[4 * i + 3] & (t.layout == Layout::High ? 0xff : 0xf);
+					plane[i] = shot.pixels[4 * i + 3] & bits;
 				matches = Checksum(plane) == t.pixel_crc && Checksum(shot.palette) == t.palette_crc;
 			}
 			else
