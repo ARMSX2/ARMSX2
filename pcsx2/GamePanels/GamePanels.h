@@ -80,6 +80,7 @@ namespace GamePanels
 		FlatOut2,
 		OutRun2006,
 		DigitalDevilSaga2,
+		Driver3,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -398,6 +399,12 @@ namespace GamePanels
 		SagaPlace, // a Dds2Place
 		SolarNoise, // from 0, which is the least, to 8 and down again to 15
 		TurnIcons, // in a fight: two bits for each icon that is left, 1 for a half one and 2 for a whole one, and DDS2_ENEMIES_TURN
+		// Driv3r. Health, Heat (his felony) and Condition (of the car) are in thousandths, Shown has the bits of DriverDisplay, and
+		// Scene is the city, from 1, or 0 without a map. Held is the weapon, from 1, Reserve is -1 when it never runs out, and TimeLeft
+		// can be below 0. Chase is 1 while the police are after him.
+		DriverMeters, // how many the game has in the middle at the top, up to two
+		DriverFirst, // the first of them: a DriverMeter (from bit 16) and its level in thousandths
+		DriverSecond, // the second one
 		Points,
 	};
 
@@ -1860,6 +1867,38 @@ namespace GamePanels
 	inline constexpr u32 OUTRUN_WON = OUTRUN_CARS + OUTRUN_CARS_SHOWN, OUTRUN_WAY = 5;
 	inline constexpr s32 OUTRUN_UNKNOWN = -1000000;
 	inline constexpr u32 OUTRUN_NAMES = 30, OUTRUN_NOTHING = 15; // no name, and no stage
+
+	/// What Driv3r has on its own display.
+	enum DriverDisplay : s32
+	{
+		DRIVER_HEALTH = 1,
+		DRIVER_FELONY = 2,
+		DRIVER_DAMAGE = 4,
+		DRIVER_CLOCK = 8,
+		DRIVER_MAP = 16,
+	};
+
+	/// The gauge that a mission of Driv3r can have beside the player's own.
+	enum class DriverMeter : s32
+	{
+		None,
+		Health, // of somebody else
+		Damage, // of another car
+		Level, // green at 0 and red at 1000
+		Middle, // green in the middle and red at both ends
+	};
+
+	/// Points of Driv3r has MARKER_SIZE values for each of Nearby marks: the place on the map in decimetres (east high, north low),
+	/// and a DriverMark (from bit 16) with the way it looks, in degrees clockwise from north. At its
+	/// end are the names below the gauges in the middle, in ASCII, four characters to a value with the first lowest.
+	enum class DriverMark : u32
+	{
+		Goal,
+		Police,
+		Chasing, // the police, while they are after him
+	};
+	inline constexpr u32 DRIVER_MARKS = 16;
+	inline constexpr u32 DRIVER_METERS = 2, DRIVER_NAME_SIZE = 6, DRIVER_NAMES_AT = POINT_COUNT - DRIVER_METERS * DRIVER_NAME_SIZE;
 
 	/// The items of a game's own display that the panel can draw in their place. A set of them has a bit for each.
 	enum class Item : u32

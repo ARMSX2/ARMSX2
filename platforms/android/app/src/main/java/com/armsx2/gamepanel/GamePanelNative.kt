@@ -67,6 +67,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     FlatOut2(::FlatOutGauges),
     OutRun2006(::OutRunGauges),
     DigitalDevilSaga2(::DevilSagaGauges),
+    Driver3(::DriverGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -96,7 +97,7 @@ internal enum class Field {
     Chapter, Lives, Charms, Bottles, BottlesCap, PersonaPlace, Day, TimeOfDay, Weather, PersonaLevel, Missing, Mapped,
     HealthPotions, ManaPotions, Burden, BurdenCap, Learning, View, Uncovered, Area, Quests, Words, Kit, Pose, Seats, Played,
     Effort, ValkyriePlace, Crystals, Outfit, Treasures, Explored, ActionPoints, HeatLeft, Leading, AbyssPlace, AbyssDiary,
-    Storey, Tally, InMenu, SagaPlace, SolarNoise, TurnIcons, Points,
+    Storey, Tally, InMenu, SagaPlace, SolarNoise, TurnIcons, DriverMeters, DriverFirst, DriverSecond, Points,
 }
 
 /** One sample of a game's own gauges. */

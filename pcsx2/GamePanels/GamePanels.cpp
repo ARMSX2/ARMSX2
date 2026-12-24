@@ -81,6 +81,7 @@ namespace GamePanels
 			{"SLUS-21251", 0x45DEB7AC, Game::FlatOut2, FLATOUT_2_PANEL},
 			{"SLES-53998", 0x03F8D7E0, Game::OutRun2006, OUTRUN_2006_PANEL},
 			{"SLUS-21152", 0xD382C164, Game::DigitalDevilSaga2, DIGITAL_DEVIL_SAGA_2_PANEL},
+			{"SLUS-20587", 0x7566BFB0, Game::Driver3, DRIVER_3_PANEL},
 		};
 	} // namespace
 

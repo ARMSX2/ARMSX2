@@ -155,6 +155,7 @@ set(pcsx2Sources
 	GamePanels/DevilMayCry2.cpp
 	GamePanels/FlatOut2.cpp
 	GamePanels/DigitalDevilSaga2.cpp
+	GamePanels/Driver3.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp
