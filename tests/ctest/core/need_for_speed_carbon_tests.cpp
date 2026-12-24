@@ -423,6 +423,12 @@ TEST(GamePanels, CarbonAddsTheSpeedsAtItsTraps)
 	EXPECT_EQ(Table(f)[2], (Row{"PLAYER", 92, 1}));
 	mem.Put<u32>(PROFILE + 0x24218, 1);
 	EXPECT_EQ(Table(mem.Read(GAME))[0].beside, 232);
+	for (const float wrong : {-1.0f, NOT_A_NUMBER, 1e9f})
+	{
+		GuestMemory other = mem;
+		other.Put(Driver(0) + 0x15c, wrong);
+		EXPECT_EQ(Table(other.Read(GAME))[2], (Row{"PLAYER", 0, 1})) << wrong;
+	}
 	mem.Put<u32>(Driver(2) + 0x44, 1);
 	EXPECT_EQ(Table(mem.Read(GAME))[0].beside, BOARD_NO_GAP) << "out of the race";
 }
