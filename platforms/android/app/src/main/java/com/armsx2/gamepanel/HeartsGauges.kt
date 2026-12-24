@@ -192,17 +192,19 @@ internal class HeartsGauges : GameGauges() {
         write(place.substringBefore('\u0000').trim(), EDGE + 38f, middle, h * .38f, ORANGE, room = 560f)
         val title = h * .92f
         picture("title", WIDTH - EDGE - title * TITLE_WIDE, y + h * .04f, title * TITLE_WIDE, title)
-        if (v[Field.FoeCapacity] > 0) foe(v[Field.FoeHealth], v[Field.FoeCapacity], SPLIT - 96f, middle, h * .46f)
+        val until = WIDTH - EDGE - title * TITLE_WIDE - 20f
+        if (v[Field.FoeCapacity] > 0) foe(v[Field.FoeHealth], v[Field.FoeCapacity], SPLIT - 96f, until, middle, h * .46f)
     }
 
     /**
      * The bar that the game has for the one he is after: 300 points long at most, and what is more lies over it in other colours.
      * Like the game's it has no number.
      */
-    private fun Pen.foe(health: Int, capacity: Int, x: Float, y: Float, h: Float) {
+    private fun Pen.foe(health: Int, capacity: Int, x: Float, until: Float, y: Float, h: Float) {
         val tag = h * 1.9f
         val rim = h * .14f
-        val length = min(capacity, FOE_LAYER) * FOE_LONG / FOE_LAYER
+        val point = (until - x - tag - rim * 5) / FOE_LAYER
+        val length = min(capacity, FOE_LAYER) * point
         box(x - rim, y - h / 2 - rim, tag + rim * 2, h + rim * 2, 0xff34343e.toInt(), 0f)
         box(x, y - h / 2, tag, h, 0xff020203.toInt(), 0f)
         write("HP", x + tag / 2, y, h * .62f, GREEN, CENTER, stretch = 1.25f)
@@ -214,7 +216,7 @@ internal class HeartsGauges : GameGauges() {
             if (part <= 0) break
             fill(0xffffffff.toInt())
             paint.shader = LinearGradient(0f, y - h * .34f, 0f, y + h * .34f, colours.first, colours.second, Shader.TileMode.CLAMP)
-            canvas.drawRect(from + rim * 2, y - h * .34f, from + rim * 2 + max(3f, part * FOE_LONG / FOE_LAYER), y + h * .34f, paint)
+            canvas.drawRect(from + rim * 2, y - h * .34f, from + rim * 2 + max(3f, part * point), y + h * .34f, paint)
             paint.shader = null
         }
     }
@@ -232,7 +234,7 @@ internal class HeartsGauges : GameGauges() {
         line(left, y, right, y, GLOW, 4f)
         val middle = y + h / 2 + 2f
         if (!sign(MUNNY, EDGE + 46f, middle + 2f, 22f, RUST)) write("munny", EDGE + 4f, middle, 20f, RUST)
-        digits("${v[Field.Money]}", EDGE + 312f, middle, 31f)
+        digits("${v[Field.Money]}", EDGE + 312f, middle, 30f)
 
         val found = List(TRINITIES.size) {
             val value = v.values[Field.Points.ordinal + TRINITIES_AT + it]
@@ -317,7 +319,7 @@ internal class HeartsGauges : GameGauges() {
         val own = m.place == 0
         val inner = if (own) 48f else 52f
         val within = if (own) 46f else 51f
-        val hole = if (own) 33.5f else 38f
+        val hole = if (own) HOLE else 38f
         val healthStep = min((if (own) 5.2f else 5.8f) * u, room / max(1f, m.capacity - RING / HEALTH_ANGLE))
         val magicStep = min(28f * u, room / max(1f, m.magicCap - RING / MAGIC_ANGLE))
         fun tail(points: Float, angle: Float, step: Float) = max(0f, points - RING / angle) * step
@@ -386,9 +388,10 @@ internal class HeartsGauges : GameGauges() {
         gauge(m, cx, cy, r, cx - x - 26f)
         val from = x + 22f
         val until = cx - r - 26f
-        val row = min(h * .74f, 440f) / 4
         // The straight end of a long gauge passes below the numbers.
-        val first = cy - row * 2 + row * (if (h > 500f) .5f else .32f)
+        val below = cy + r * HOLE / RIM - 8f
+        val row = min((below - y - 12f) / 4, 88f)
+        val first = below - row * 3.5f
         val size = min(row * .6f, 56f)
         val level = write("${m.level}", until, first, size * .9f, YELLOW, RIGHT, stretch = 1.1f)
         val tag = write("LV", until - level - 8f, first + size * .1f, size * .5f, YELLOW, RIGHT, stretch = 1.25f)
@@ -445,10 +448,10 @@ internal class HeartsGauges : GameGauges() {
         val heads = if (whole) 2 else 3
         val space = h - heads * head - (heads - 1) * 10f
         val lines = if (whole) 0 else SHORTCUTS
-        val most = (space / if (whole) 44f else grow(48f, 54f)).toInt()
-        // What he wears has the last row for his strength, and what he carries gets what the others leave.
-        val wornRows = min(worn.size + 1, most - lines - 1)
-        val itemRows = min(max(items.size, 1), most - lines - wornRows)
+        val most = (space / if (whole) 42f else grow(48f, 54f)).toInt()
+        // What he wears has the last row for his strength. When there is too much of both, what he carries keeps three rows.
+        val itemRows = min(max(items.size, 1), max(most - lines - worn.size - 1, 3))
+        val wornRows = min(worn.size + 1, most - lines - itemRows)
         val count = lines + wornRows + itemRows
         val row = min(space / count, grow(62f, 76f))
         val gap = min((h - heads * head - count * row) / (heads - 1), 30f)
@@ -576,6 +579,7 @@ internal class HeartsGauges : GameGauges() {
         // How the game's gauges run.
         private const val RING = 270f
         private const val RIM = 63f
+        private const val HOLE = 33.5f
         private const val HEALTH_ANGLE = 5f
         private const val MAGIC_ANGLE = 30f
 
@@ -600,7 +604,7 @@ internal class HeartsGauges : GameGauges() {
 
         /** The lettering of the menus. The first cell is a square, and the signs have the order of the game's own codes. */
         private val LETTERS = Sheet(
-            "letters", "\u0000" + "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!?&%+-x/*.,\u0000:;\u0000", 14, 18, 12,
+            "letters", "\u0000" + "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!?&%+-x/*.,\u0000:;\u0000\u0000\u0000\u0000'", 14, 18, 12,
             shaped = true, gap = 2, space = 9,
         )
         private const val SLIM = .8f
@@ -633,7 +637,6 @@ internal class HeartsGauges : GameGauges() {
 
         /** The layers of the foe's bar, each with its upper and its lower colour. */
         private const val FOE_LAYER = 300
-        private const val FOE_LONG = 300f
         private val FOE_COLOURS = listOf(
             0xff3ea615.toInt() to 0xff001f00.toInt(), 0xffa6a600.toInt() to 0xff151500.toInt(), 0xffb17d00.toInt() to 0xff2a1500.toInt(),
             0xffd8688b.toInt() to 0xff400924.toInt(), 0xffa064b5.toInt() to 0xff341942.toInt(),
