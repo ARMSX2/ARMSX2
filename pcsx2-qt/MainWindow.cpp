@@ -345,7 +345,6 @@ void MainWindow::setupStatusBarWidgets()
 	});
 
 	connect(m_status_volume_per_game_action, &QAction::triggered, this, [this](bool checked) {
-		m_status_volume_slider_applied = true;
 		applyStatusBarVolumeChanges(std::nullopt, false, checked);
 	});
 
@@ -353,7 +352,6 @@ void MainWindow::setupStatusBarWidgets()
 	m_status_volume_toggle_mute_action->setIcon(QIcon::fromTheme(QStringLiteral("volume-mute-line")));
 
 	connect(m_status_volume_toggle_mute_action, &QAction::triggered, this, [this]() {
-		m_status_volume_slider_applied = true;
 		applyStatusBarVolumeChanges(std::nullopt, true, std::nullopt);
 	});
 
@@ -366,6 +364,7 @@ void MainWindow::setupStatusBarWidgets()
 	m_status_volume_slider->setFixedWidth(120);
 	m_status_volume_slider->setValue(Host::GetIntSettingValue("SPU2/Output", "StandardVolume", 100));
 	connect(m_status_volume_slider, &QSlider::valueChanged, this, [this](int value) {
+		m_status_volume_slider_moved = true;
 		Host::RunOnCPUThread([value]() {
 			if (!VMManager::HasValidVM())
 				return;
@@ -378,13 +377,13 @@ void MainWindow::setupStatusBarWidgets()
 			setStatusVolumeText(m_status_volume_muted ? tr("Volume: Muted") : tr("Volume: %1%").arg(value), value, m_status_volume_muted);
 	});
 	connect(m_status_volume_slider, &QSlider::sliderReleased, this, [this]() {
-		m_status_volume_slider_applied = true;
+		m_status_volume_slider_moved = false;
 		applyStatusBarVolumeChanges(m_status_volume_slider->value(), false);
 	});
 	connect(m_status_volume_menu, &QMenu::aboutToHide, this, [this]() {
-		if (!m_status_volume_slider_applied)
+		// The wheel and the keys move it without a release.
+		if (std::exchange(m_status_volume_slider_moved, false))
 			applyStatusBarVolumeChanges(m_status_volume_slider->value(), false);
-		m_status_volume_slider_applied = false;
 	});
 
 	QWidget* container = new QWidget(m_status_volume_menu);
