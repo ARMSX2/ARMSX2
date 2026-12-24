@@ -1361,6 +1361,9 @@ TEST_F(VMReset, ASaveThatFailsChangesNoState)
 				VMManager::WaitForSaveStateFlush();
 				HostVFS::Install({});
 				CHECK_IN_CHILD(!why.empty());
+				// The player knows the file of the slot, and not the one that was to take its place.
+				CHECK_IN_CHILD(why.find(".new") == std::string::npos);
+				CHECK_IN_CHILD(failure != Failure::StorageFull || why.find(slot) != std::string::npos);
 				CHECK_IN_CHILD(StateFiles() == before);
 				CHECK_IN_CHILD(!has_newer || (VMManager::LoadStateFromSlot(1) && cpuRegs.pc == newer_pc));
 				CHECK_IN_CHILD(!has_older || (VMManager::LoadStateFromSlot(1, true) && cpuRegs.pc == older_pc));

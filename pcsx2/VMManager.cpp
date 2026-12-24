@@ -3599,7 +3599,8 @@ void VMManager::ZipSaveState(std::unique_ptr<ArchiveEntryList> elist,
 	}
 	if (!saved)
 	{
-		error_callback(error.GetDescription());
+		// The player knows the state by the name it was to have.
+		error_callback(StringUtil::ReplaceAll(error.GetDescription(), written, filename));
 		return;
 	}
 
