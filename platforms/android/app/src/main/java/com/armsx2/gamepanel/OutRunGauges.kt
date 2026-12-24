@@ -169,7 +169,7 @@ internal class OutRunGauges : GameGauges() {
             val place = v.values[Field.Points.ordinal + STAGES + i]
             if (place == -1) continue
             disc(x0 + east(place) * k, y0 + south(place) * k, 19f, EDGE_COLOR)
-            disc(x0 + east(place) * k, y0 + south(place) * k, 14f, GOLD)
+            disc(x0 + east(place) * k, y0 + south(place) * k, 14f, RED)
         }
         arrow(x0 + east(me) * k, y0 + south(me) * k, v[Field.Facing].toFloat())
         canvas.restore()
@@ -189,7 +189,7 @@ internal class OutRunGauges : GameGauges() {
         stroke(EDGE_COLOR, 12f)
         paint.strokeJoin = Paint.Join.ROUND
         canvas.drawPath(path, paint)
-        fill(RED)
+        fill(GOLD)
         canvas.drawPath(path, paint)
         canvas.restore()
     }
@@ -335,7 +335,7 @@ internal class OutRunGauges : GameGauges() {
 
     private fun clock(time: Int) = time.coerceIn(0, 5999999).let { "%d'%02d\"%03d".format(Locale.ROOT, it / 60000, it / 1000 % 60, it % 1000) }
 
-    /** The way from the start to the goal with a mark for each stage, the player above it and the one to beat below. */
+    /** The way from the start to the goal with a mark for each stage, as in the game: the player in gold below it, the one to beat in red above. */
     private fun Pen.way(v: GamePanelFrame, stages: List<OutRunStage>, y: Float, end: Float) {
         val left = COLUMN + 50f
         val long = WIDTH - 100f
@@ -355,8 +355,8 @@ internal class OutRunGauges : GameGauges() {
             canvas.drawPath(path, paint)
             return x.coerceIn(left + 22f, left + long - 22f)
         }
-        word(Word.You, mark(v[Field.Covered], -1f, RED), middle - 96f, 52f, CENTER)
-        if (v[Field.Foe] >= 0) word(Word.Rival, mark(v[Field.Foe], 1f, GOLD), middle + 44f, 56f, CENTER)
+        if (v[Field.Foe] >= 0) word(Word.Rival, mark(v[Field.Foe], -1f, RED), middle - 100f, 56f, CENTER)
+        word(Word.You, mark(v[Field.Covered], 1f, GOLD), middle + 46f, 52f, CENTER)
     }
 
     // ---- The dial ----------------------------------------------------------------------------------------------------
