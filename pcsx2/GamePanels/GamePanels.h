@@ -338,7 +338,8 @@ namespace GamePanels
 		Quests,
 		Words, // stands for everything in the picture "words"
 		// Battlefield 2: Modern Combat. Health is in thousandths, and Condition the same of the Vehicle he is in, whose picture's name
-		// that stands for, or 0 on foot. Held is the picture of its weapon, or -1. East and North are in sixteenths of the map's
+		// that stands for, or 0 on foot and at a fixed gun. Held is the picture of the weapon of either, or -1 on foot and in a seat
+		// without one. While he uses one of them he has no Weapons of his own. East and North are in sixteenths of the map's
 		// pixels, from its upper left corner, and Radar is how far the game's radar reaches in them, or 0 while there is none. Boost
 		// has 1000 for each of its five levels, Factor is 0 while the points count once, and Goals stands for the texts of the goals.
 		Kit, // the kind of soldier, from 1

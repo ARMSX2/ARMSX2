@@ -167,7 +167,11 @@ internal class CombatGauges : GameGauges() {
         val gun = from + soldier + GAP
         val room = high - gun - row - if (row > 0) GAP else 0f
         plate(x, gun, w, room)
-        carried.getOrNull(v[Field.Selected])?.let { hand(it.picture, it.loaded, it.spare, x, gun, w, room) }
+        if (v[Field.Held] >= 0) {
+            hand(v[Field.Held], v[Field.Clip], -1, x, gun, w, room) // of a fixed gun, at which he has none of his own
+        } else {
+            carried.getOrNull(v[Field.Selected])?.let { hand(it.picture, it.loaded, it.spare, x, gun, w, room) }
+        }
         if (row > 0) others(others, x, high - row, w, row)
     }
 
@@ -334,7 +338,7 @@ internal class CombatGauges : GameGauges() {
     /** The weapon in hand, or the vehicle's. */
     private fun Pen.hand(picture: Int, loaded: Int, spare: Int, x: Float, y: Float, w: Float, h: Float) {
         val numbers = if (loaded < 0) 0f else min(h * .4f, 112f)
-        val k = min((w - 40f) / GUN_WIDTH, (h - numbers * .85f - 30f) / GUN_HEIGHT)
+        val k = min(w * .84f / GUN_WIDTH, (h - numbers * .85f - 30f) / GUN_HEIGHT)
         gun(picture, x + w * .46f, y + 16f + GUN_HEIGHT * k / 2, k)
         if (loaded < 0) return
         val line = y + h - 24f

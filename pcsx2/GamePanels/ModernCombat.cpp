@@ -186,7 +186,6 @@ namespace GamePanels
 		{
 			const u32 first = m.Object(soldier + SOLDIER_WEAPONS), end = m.Object(soldier + SOLDIER_WEAPONS + 4);
 			const u32 in_hand = m.Read(m.Object(soldier + SOLDIER_WEAPON) + 4);
-			f[Selected] = -1;
 			for (u32 i = 0; first && i < COMBAT_WEAPON_MOST && first + i * 4 < end; i++)
 			{
 				const u32 weapon = m.Object(first + i * 4), rounds = weapon ? m.Object(weapon + 0xc) : 0, kind = rounds ? m.Object(rounds + 0xc) : 0;
@@ -230,24 +229,27 @@ namespace GamePanels
 			return m.bytes.subspan(first, end - first);
 		}
 
-		/// The vehicle he is in, with who sits in it. The display has a list with the same, but that is full only for a part of every
-		/// frame. Only the weapon is the display's, which looks it up in every frame. Until it has done that it says that he is in no
-		/// vehicle: then there is nothing to read, and this returns false.
+		/// The vehicle or the fixed gun that he uses, with who sits in it. The display has a list with the same, but that is full only for
+		/// a part of every frame. Only the weapon is the display's, which looks it up in every frame. Until it has done that it says that he
+		/// is in no vehicle: then there is nothing to read, and this returns false.
 		bool ReadRide(const Memory& m, u32 ride, u32 display, Frame& f)
 		{
 			const u32 kind = Kind(m, m.Object(ride + 0x15c), VEHICLE_KINDS);
 			if (!kind || m.Read<s32>(display + CAR) < 0)
 				return false;
-			const Bytes name = Text(m, kind + 0xc);
-			const float health = m.Read<float>(ride + 0xc0);
-			if (name.empty() || !(health >= 0 && health <= 100))
-				return true;
-			f[Vehicle] = NameNumber(name);
-			f[Condition] = static_cast<s32>(std::lround(health * 10));
 			const s32 weapon = m.Read<s32>(display + CAR_WEAPON), rounds = m.Read<s32>(display + CAR_ROUNDS);
 			f[Held] = weapon >= 0 && weapon < static_cast<s32>(COMBAT_PICTURES) ? weapon : -1;
 			f[Clip] = f[Held] >= 0 && rounds >= 0 && rounds <= 9999 ? rounds : -1;
 			f[Reserve] = -1;
+			// A fixed gun has no name, and the game shows no picture, seats or damage of it.
+			const Bytes name = Text(m, kind + 0xc);
+			if (name.empty())
+				return true;
+			const float health = m.Read<float>(ride + 0xc0);
+			if (!(health >= 0 && health <= 100))
+				return false;
+			f[Vehicle] = NameNumber(name);
+			f[Condition] = static_cast<s32>(std::lround(health * 10));
 			const u32 seats = m.Object(ride + 0xf0), end = m.Object(ride + 0xf4);
 			for (u32 i = 0; seats && i < COMBAT_SEATS && seats + i * 4 < end; i++)
 			{
@@ -324,11 +326,11 @@ namespace GamePanels
 			f[Kit] = static_cast<s32>(kit);
 			const u32 pose = m.Read(m.Object(m.Object(soldier + SOLDIER_POSE) + 0x24) + 0x20);
 			f[Pose] = pose < 4 ? static_cast<s32>(pose == 3 ? 2 : pose) : 0;
-			f[Held] = -1;
-			if (!ReadWeapons(m, soldier, f))
-				return false;
+			f[Held] = f[Selected] = -1;
+			// While he uses a vehicle or a fixed gun, the game shows that one's weapon and none of his own.
 			const u32 ride = m.Object(player + RIDES);
-			if (ride && m.Read(ride + VEHICLE_FLAGS) & VEHICLE_LISTED && !ReadRide(m, ride, display, f))
+			const bool rides = ride && m.Read(ride + VEHICLE_FLAGS) & VEHICLE_LISTED;
+			if (!(rides ? ReadRide(m, ride, display, f) : ReadWeapons(m, soldier, f)))
 				return false;
 
 			// The mission is there before the page with its orders goes, but its time does not run.

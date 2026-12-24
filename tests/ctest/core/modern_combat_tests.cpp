@@ -358,6 +358,8 @@ TEST(ModernCombat, WaitsWhileTheGameLooksUpTheVehiclesWeapon)
 	PutRide(mem);
 	ExpectRejected<s32>(mem, GAME, SHOWN + 0x630, -1, "the display has not found his vehicle yet");
 	ExpectRejected<u16>(mem, GAME, Car(8) + 0x904, 0xffff, "no such kind");
+	for (const float health : {-1.0f, 101.0f, NOT_A_NUMBER})
+		ExpectRejected(mem, GAME, Car(8) + 0xc0, health, "no such health");
 
 	// The display leaves some out, and is in none for as long as he is in one of them.
 	mem.Put<s32>(SHOWN + 0x630, -1);
@@ -369,6 +371,24 @@ TEST(ModernCombat, WaitsWhileTheGameLooksUpTheVehiclesWeapon)
 	mem.Put<u32>(Person(0) + 0x34, 0);
 	mem.Put<u32>(0x90, 1 << 4);
 	EXPECT_EQ(mem.Read(GAME), Playing().Read(GAME));
+}
+
+TEST(ModernCombat, ReadsAFixedGun)
+{
+	GuestMemory mem = Playing();
+	PutRide(mem);
+	mem.Put<u32>(KINDS + 0x3000 + 0x10, TEXTS + 0x500); // the only kind without a name
+	const Frame f = mem.Read(GAME);
+	ASSERT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Vehicle], 0);
+	EXPECT_EQ(f[Condition], 0);
+	EXPECT_EQ(f[Seats], 0);
+	EXPECT_EQ(f[Held], 8);
+	EXPECT_EQ(f[Clip], 184);
+	EXPECT_EQ(f[Reserve], -1);
+	EXPECT_EQ(f[Weapons], 0) << "the game shows none of his own";
+	EXPECT_EQ(f[Selected], -1);
+	EXPECT_EQ(f[Health], 500);
 }
 
 TEST(ModernCombat, PutsOnTheMapWhatTheRadarShows)

@@ -46,6 +46,12 @@ class CombatGaugesTest {
         assertFalse("a seat without one", drawn(frame(Field.Vehicle to 5, Field.Clip to 184), pictures()).has("184"))
     }
 
+    @Test fun atAFixedGunItHasThatOnesRounds() {
+        val pen = drawn(frame(Field.Held to 28, Field.Clip to 1500, Field.Weapons to 0, Field.Selected to -1), pictures())
+        assertTrue(pen.has("1500"))
+        assertFalse("his own are away", pen.has("30|150"))
+    }
+
     @Test fun whatIsCountedDownStandsAboveTheClock() {
         val pen = drawn(frame(Field.TimeLeft to 6150), pictures())
         assertTrue(pen.has("01:01") && pen.has("02:17"))
