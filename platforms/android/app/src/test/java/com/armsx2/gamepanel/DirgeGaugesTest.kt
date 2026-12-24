@@ -15,7 +15,7 @@ class DirgeGaugesTest {
     /** He has the first of his guns in hand and stands on a map. */
     private fun playing(vararg values: Pair<Field, Int>) = GamePanelFrame().also { v ->
         for ((field, value) in listOf(
-            Field.Health to 536, Field.Capacity to 780, Field.Magic to 34, Field.MagicCap to 100, Field.LimitLevel to 1, Field.Level to 12,
+            Field.Health to 536, Field.Capacity to 780, Field.Magic to 34, Field.MagicCap to 100, Field.Level to 12,
             Field.Money to 300, Field.Killchains to 14, Field.Accuracy to 66, Field.Criticals to 6, Field.Scene to 2051, Field.StoryStep to 2,
             Field.BagCap to 50, Field.Bagged to 7, *values,
         )) v.values[field.ordinal] = value
@@ -84,9 +84,9 @@ class DirgeGaugesTest {
         assertTrue(without.places.isEmpty())
     }
 
-    @Test fun theLevelOfTheOtherFormIsThereWithIt() {
-        assertFalse(drawn(playing(Field.LimitLevel to 3)).has("Lv.3"))
-        assertTrue(drawn(playing(Field.LimitLevel to 3, Field.LimitForm to 1)).has("Lv.3"))
+    @Test fun theLevelOfTheMateriaIsThereWithIt() {
+        assertFalse(drawn(playing()).texts.any { it.text.startsWith("Lv.") })
+        for (kind in 1..6) assertTrue("$kind", drawn(playing(Field.Materia to kind, Field.MateriaLevel to 3)).has("Lv.3"))
     }
 
     @Test fun theChainIsThereWhileItLasts() {

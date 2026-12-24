@@ -166,7 +166,7 @@ class PageHeightTest {
         PanelGame.DirgeOfCerberus to listOf(4 to 128 * 16 + 1, 3 to 1, 1 to 0, 0 to 1).flatMap { listOf(1 to it, 3 to it) }.map { (gun, page) ->
             val (tasks, scene) = page
             frame(
-                Field.Health to 9999, Field.Capacity to 9999, Field.Magic to 100, Field.MagicCap to 100, Field.LimitForm to 1, Field.LimitLevel to 9,
+                Field.Health to 9999, Field.Capacity to 9999, Field.Magic to 100, Field.MagicCap to 100, Field.Materia to 1, Field.MateriaLevel to 3,
                 Field.Ailments to 0x1e, Field.Level to 99, Field.Experience to 9999999, Field.ExperienceCap to 9999999, Field.Money to 9999999,
                 Field.Chain to 99, Field.Selected to gun, Field.Killchains to 9999, Field.Accuracy to 100, Field.Criticals to 9999, Field.Tasks to tasks,
                 Field.BagRows to 36, Field.Bagged to 50, Field.BagCap to 50, Field.Scene to scene, Field.East to 8000, Field.North to -8000,

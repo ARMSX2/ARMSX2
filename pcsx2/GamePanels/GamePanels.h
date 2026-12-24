@@ -274,8 +274,8 @@ namespace GamePanels
 		// Dirge of Cerberus. Scene is the number of a map, from 1, or 0 where there is none. East and North are in sixteenths of
 		// its picture's pixels, from the middle. Selected is the gun in hand, and Points has the rest of what he carries.
 		StoryStep, // how far the story is in this area, from 1. What there is to do and the marks go by it
-		LimitForm, // the form that a limit break has given him, or 0
-		LimitLevel, // and its level, from 1
+		Materia, // the kind of the materia that the gun in hand has, from 1, or 0
+		MateriaLevel, // and its level, from 1
 		Ailments, // a bit for each abnormal state he is in, by the game's own numbers, of which 1 to 4 have an icon
 		Chain, // how many he has beaten in a row, or 0
 		Chosen, // which row of the bag is the item that he can use now, or -1

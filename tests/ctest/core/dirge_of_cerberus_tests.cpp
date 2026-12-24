@@ -385,26 +385,28 @@ TEST(DirgeOfCerberus, ReadsWhatHeHas)
 	EXPECT_EQ(f[Chapter], 42) << "after the 40 rows of the tasks";
 	EXPECT_EQ(f[Tasks], 1);
 	EXPECT_EQ(f[Points + DIRGE_TASKS_AT], 7 << 24 | 5 << 12 | 25);
-	EXPECT_EQ(f[LimitForm], 0);
-	EXPECT_EQ(f[LimitLevel], 1);
+	EXPECT_EQ(f[Materia], 0);
+	EXPECT_EQ(f[MateriaLevel], 0);
 	EXPECT_EQ(f[Ailments], 0);
 }
 
-TEST(DirgeOfCerberus, KnowsHisOtherForm)
+TEST(DirgeOfCerberus, KnowsTheMateriaAndAilments)
 {
 	GuestMemory mem = Playing();
-	mem.Put<u8>(DISPLAY + 0x2c8, 1);
-	mem.Put<u8>(DISPLAY + 0x2c9, 3);
+	mem.Put<u8>(DISPLAY + 0x2c8, 6);
+	mem.Put<u8>(DISPLAY + 0x2c9, 1);
 	mem.Put<u32>(PERSON + 0x64, 0x12);
 	Frame f = mem.Read(GAME);
-	EXPECT_EQ(f[LimitForm], 1);
-	EXPECT_EQ(f[LimitLevel], 4);
+	EXPECT_EQ(f[Materia], 6);
+	EXPECT_EQ(f[MateriaLevel], 2);
 	EXPECT_EQ(f[Ailments], 0x12);
 	mem.Put<u8>(DISPLAY + 0x2c9, 200);
 	mem.Put<s32>(DISPLAY + 0xbb8, 1000);
 	f = mem.Read(GAME);
-	EXPECT_EQ(f[LimitLevel], 9);
+	EXPECT_EQ(f[MateriaLevel], 3);
 	EXPECT_EQ(f[Chain], 99);
+	mem.Put<u8>(DISPLAY + 0x2c8, 7);
+	EXPECT_EQ(mem.Read(GAME)[Materia], 0) << "no such kind";
 }
 
 TEST(DirgeOfCerberus, ReadsTheThreeGuns)

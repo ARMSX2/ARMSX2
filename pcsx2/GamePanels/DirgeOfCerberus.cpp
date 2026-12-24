@@ -20,7 +20,8 @@ namespace GamePanels
 	{
 		/// The object with the game's own display. It is there from the start of a chapter to its end.
 		constexpr u32 DISPLAY = 0x470570, DISPLAY_CLASS = 0x4a43e8;
-		constexpr u32 LIMIT_FORM = 0x2c8, LIMIT_LEVEL = 0x2c9, CHAIN = 0xbb8;
+		constexpr u32 MATERIA = 0x2c8, MATERIA_LEVEL = 0x2c9, CHAIN = 0xbb8;
+		constexpr s32 MATERIA_KINDS = 6, MATERIA_LEVELS = 3;
 		constexpr s32 MOST_CHAIN = 99;
 
 		/// What the display is made of are the parts of some groups, and the bits of a group have its number and HIDDEN.
@@ -507,8 +508,11 @@ namespace GamePanels
 				f[MagicCap] > MOST || f[Magic] < 0 || f[Magic] > f[MagicCap])
 				return false;
 			f[Ailments] = m.Read<u8>(person + AILMENTS);
-			f[LimitForm] = m.Read<u8>(display + LIMIT_FORM);
-			f[LimitLevel] = std::min<s32>(m.Read<u8>(display + LIMIT_LEVEL) + 1, 9);
+			if (const s32 materia = m.Read<u8>(display + MATERIA); materia > 0 && materia <= MATERIA_KINDS)
+			{
+				f[Materia] = materia;
+				f[MateriaLevel] = std::min<s32>(m.Read<u8>(display + MATERIA_LEVEL) + 1, MATERIA_LEVELS);
+			}
 			f[Chain] = std::clamp(m.Read<s32>(display + CHAIN), 0, MOST_CHAIN);
 
 			const u32 stage = m.Object(STAGE);

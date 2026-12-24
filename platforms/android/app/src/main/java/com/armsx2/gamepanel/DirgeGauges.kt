@@ -30,7 +30,7 @@ internal class DirgeGauges : GameGauges() {
         for ((name, cut) in CUTS) textures[cut.from]?.let { put(name, Bitmap.createBitmap(it, cut.x, cut.y, cut.w, cut.h)) }
         // Its light is on black, which is only added to what is there in the game.
         this["glow"]?.let { put("glow", light(it)) }
-        this["orb"]?.let { put("orb", dyed(it, 0xe05858)) }
+        this["orb"]?.let { orb -> MATERIA.forEachIndexed { i, materia -> put("orb${i + 1}", dyed(orb, materia.orb)) } }
         for ((_, state) in AILMENTS) this[state]?.let { put(state, dyed(it, 0xc88888)) }
         for ((i, mark) in MARK_PICTURES.withIndex()) this[mark]?.let { put("mark$i", dyed(it, MARK_COLOURS[i])) }
         val letters = textures["letters"]
@@ -255,16 +255,17 @@ internal class DirgeGauges : GameGauges() {
         fun y(at: Float) = from + (at - 14f) * ky
         fun part(name: String, px: Float, py: Float, w: Float, h: Float, color: Int = 0) = picture(name, x(px), y(py), w * kx, h * ky, color)
 
-        val limit = v[Field.LimitForm] > 0
+        // The materia of the gun gives the blade's jewel its colour.
+        val materia = MATERIA.getOrNull(v[Field.Materia] - 1)
         val low = v[Field.Health] < v[Field.Capacity] / 4
         box(x(69f), y(24f), 159f * kx, 4f * ky, 0x99000000.toInt(), 0f)
         box(x(66f), y(30f), 128f * kx, 6f * ky, 0x99000000.toInt(), 0f)
         slanted(x(66f), y(29.6f), 124f * kx * v[Field.Health] / v[Field.Capacity].coerceAtLeast(1), 6.4f * ky, 4f * kx,
             if (low) 0xffff5046.toInt() else 0xffe79a9c.toInt(), if (low) 0xffa01818.toInt() else 0xffa8565c.toInt())
         slanted(x(103f), y(23.8f), 124f * kx * v[Field.Magic] / v[Field.MagicCap].coerceAtLeast(1), 4.4f * ky, 3f * kx, 0xff9fb2ea.toInt(), 0xff5566a4.toInt())
-        if (limit) {
-            part("glow", 9f, 2f, 66f, 66f, 0xffff8a3c.toInt())
-            part("glow", 17f, 10f, 50f, 50f, 0xfffff0c8.toInt())
+        if (materia != null) {
+            part("glow", 9f, 2f, 66f, 66f, materia.outer or OPAQUE)
+            part("glow", 17f, 10f, 50f, 50f, materia.inner or OPAQUE)
         }
         val drawn = part("blade", 17f, 17f, 177f, 23f)
         part("emblem", 17f, 40f, 70f, 14f)
@@ -275,12 +276,12 @@ internal class DirgeGauges : GameGauges() {
             disc(x(41f), y(37f), 13f * ky, STEEL)
             disc(x(41f), y(37f), 9f * ky, Pen.BLACK)
         }
-        if (limit) {
-            if (!part("orb", 32f, 28f, 18f, 18f)) disc(x(41f), y(37f), 8f * ky, 0xffef6a6a.toInt())
+        if (materia != null) {
+            if (!part("orb${v[Field.Materia]}", 32f, 28f, 18f, 18f)) disc(x(41f), y(37f), 8f * ky, materia.outer or OPAQUE)
             part("pinleft", 30f, 40f, 8f, 8f)
             part("pinright", 46f, 40f, 8f, 8f)
             part("pintop", 40f, 24f, 2f, 8f)
-            write("Lv.${v[Field.LimitLevel]}", x(80f), y(23.6f), 6.8f * ky, INK_SOFT, CENTER, 34f * kx, wide = true)
+            write("Lv.${v[Field.MateriaLevel]}", x(80f), y(23.6f), 6.8f * ky, INK_SOFT, CENTER, 34f * kx, wide = true)
         }
         if (!part("hp", 64f, 46f, 23f, 8f, if (low) 0xffff5046.toInt() else ROSE)) label("HP", x(64f), y(54f), 34f, ROSE, bold = true)
         // It is what counts most, so it is larger than in the game.
@@ -699,6 +700,17 @@ internal class DirgeGauges : GameGauges() {
             "state4" to Cut("hud", 166, 97, 15, 15), "number0" to Cut("frame", 10, 80, 8, 11), "number1" to Cut("frame", 20, 80, 10, 11), "number2" to Cut("frame", 30, 80, 10, 11),
             "fitted" to Cut("frame", 27, 70, 10, 9), "ring" to Cut("frame", 58, 96, 14, 14), "rings" to Cut("frame", 77, 59, 16, 16), "dot" to Cut("frame", 104, 9, 11, 11),
         ) + FRAMES.mapIndexed { i, cut -> "frame${i + 1}" to cut } + BARRELS.mapIndexed { i, cut -> "barrel${i + 1}" to cut }
+
+        private const val OPAQUE = 0xff shl 24
+
+        /** The colours of a kind of materia: of the jewel, and of its light further out and further in. */
+        private class Colours(val orb: Int, val outer: Int, val inner: Int)
+
+        /** Fire, thunder, blizzard, cure, and two more that are white. */
+        private val MATERIA = listOf(
+            Colours(0xe06060, 0xff8a3c, 0xfff0c8), Colours(0xe0e060, 0xffe060, 0xfffff0), Colours(0x6060e0, 0x6a8cff, 0xe0ecff),
+            Colours(0x60e0a0, 0x4cf0a0, 0xe0ffe8), Colours(0x808080, 0x9a9aff, 0xf0f0ff), Colours(0x808080, 0x9a9aff, 0xf0f0ff),
+        )
 
         /** The abnormal states that the game has an icon for, in the order of its list. */
         private val AILMENTS = listOf(1 to "state1", 4 to "state4", 2 to "state2", 3 to "state3")
