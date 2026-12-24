@@ -3,7 +3,7 @@
 
 // Need for Speed: Underground 2 and Need for Speed: Most Wanted, the US discs.
 
-#include "GamePanels/Panel.h"
+#include "GamePanels/NeedForSpeed.h"
 
 #include <algorithm>
 #include <array>
@@ -17,97 +17,10 @@
 
 namespace GamePanels
 {
+	using namespace NeedForSpeed;
+
 	namespace
 	{
-		constexpr s32 TICKS = 4; // of the game's clock in a millisecond
-		constexpr float METRES_TO_MILES = 2.237f, METRES_TO_KILOMETRES = 3.6f; // for a second, as the game has them
-
-		/// The square of the world that a map shows, in metres.
-		struct Square
-		{
-			float west = 0, north = 0, size = 0;
-
-			bool IsSane() const { return std::abs(west) < 100000 && std::abs(north) < 100000 && size > 100 && size < 100000; }
-
-			/// Places beyond the map stay at its edge.
-			s32 East(float east) const { return Part((east - west) / size); }
-			s32 North(float to_north) const { return -Part((north - to_north) / size); }
-			s32 Pack(float east, float to_north) const { return static_cast<s32>(u32(u16(East(east))) << 16 | u16(North(to_north))); }
-
-		private:
-			static s32 Part(float part) { return static_cast<s32>(std::lround((std::clamp(part, 0.0f, 1.0f) - 0.5f) * ROAD_MAP)); }
-		};
-
-		bool IsPlace(float east, float north) { return std::abs(east) < 100000 && std::abs(north) < 100000; }
-
-		struct Place
-		{
-			float east = 0, north = 0;
-
-			float Distance(const Place& to) const { return std::hypot(to.east - east, to.north - north); }
-
-			/// The place next to it on the straight way between these two.
-			static Place Nearest(const Place& to, const Place& from, const Place& end)
-			{
-				const float x = end.east - from.east, y = end.north - from.north, length = x * x + y * y;
-				const float at = length > 0 ? std::clamp(((to.east - from.east) * x + (to.north - from.north) * y) / length, 0.0f, 1.0f) : 0;
-				return {from.east + x * at, from.north + y * at};
-			}
-		};
-
-		/// The same way with this many points at most, and as true to it as that allows.
-		std::vector<Place> Thin(const std::vector<Place>& way, size_t most)
-		{
-			for (float off = 2;; off *= 1.5f)
-			{
-				std::vector<Place> thin = {way[0]};
-				for (size_t from = 0, to; from + 1 < way.size(); from = to)
-				{
-					// The furthest point with nothing between that is too far from the straight way to it.
-					for (to = from + 1; to + 1 < way.size(); to++)
-					{
-						const auto strays = [&](const Place& p) { return p.Distance(Place::Nearest(p, way[from], way[to + 1])) > off; };
-						if (std::any_of(way.begin() + from + 1, way.begin() + to + 1, strays))
-							break;
-					}
-					thin.push_back(way[to]);
-				}
-				if (thin.size() <= most)
-					return thin;
-			}
-		}
-
-		/// Adds a mark while there is room. What marks the player's goal goes on top.
-		void AddMark(Frame& f, s32 most, const Square& map, float east, float north, RoadMark kind, u32 colour, u32 flags)
-		{
-			if (f[Nearby] >= most || !IsPlace(east, north))
-				return;
-			const u32 at = Points + f[Nearby]++ * MARKER_SIZE;
-			f[at] = map.Pack(east, north);
-			f[at + 1] = static_cast<s32>((colour & 0xffffff) << 8 | flags | static_cast<u32>(kind));
-			if (flags & ROAD_GOAL)
-			{
-				std::swap(f[at], f[Points]);
-				std::swap(f[at + 1], f[Points + 1]);
-			}
-		}
-
-		/// The game's description of one of the textures it has loaded, by name, or 0. They come in packs, in a list that has the
-		/// ones used last in front. A pack starts with its name, which for a map is that of its only texture.
-		u32 FindPackedTexture(const Memory& m, u32 list, std::string_view name)
-		{
-			u32 pack = m.Object(list);
-			for (int i = 0; i < 100 && pack && pack != list; i++, pack = m.Object(pack))
-			{
-				if (!m.Text(pack + 8, name))
-					continue;
-				const u32 header = m.Object(pack + 0x70), table = header ? m.Object(header + 0x74) : 0;
-				const u32 entry = table && m.Read(header + 0x70) == pack ? m.Object(table + 4) : 0;
-				return entry && m.Text(entry + 0xc, name) ? entry : 0;
-			}
-			return 0;
-		}
-
 		// ---- Underground 2 ------------------------------------------------------------------------------------------------
 
 		namespace Underground2
@@ -257,13 +170,7 @@ namespace GamePanels
 					if (index >= 6 || m.Read<s32>(row) != i + 1)
 						break;
 					s32* to = &f[Points + BOARD_AT + f[Board]++ * BOARD_SIZE];
-					for (u32 c = 0; c < BOARD_NAME; c++)
-					{
-						const u8 letter = m.Read<u8>(row + 12 + c);
-						if (letter < 0x20 || letter > 0x7e)
-							break;
-						to[c / 4] |= s32(letter) << c % 4 * 8;
-					}
+					CopyName(m, row + 12, to);
 					// It has no time for one who is out, nor in the races that are about something else.
 					const u32 racer = m.Object(race + 0xbd0 + i * 4);
 					to[BOARD_GAP] = IsPointsRace(m) || !racer || m.Read<u16>(racer + 0x10) ? BOARD_NO_GAP : m.Read<s32>(row + 8) / TICKS;
@@ -296,7 +203,7 @@ namespace GamePanels
 			/// some of them a turning leads to a point of another road, each for one direction. The game keeps the first and the
 			/// last point, and of what is between them only the turnings it comes by, with a bit on those to take. Empty when the
 			/// points do not lead there.
-			std::vector<Place> FollowRoute(const Memory& m)
+			std::vector<Spot> FollowRoute(const Memory& m)
 			{
 				constexpr u32 route = 0x4ae460, roads = 0x52e0dc, point_size = 0x38, turning_size = 0x20;
 				struct Point
@@ -333,7 +240,7 @@ namespace GamePanels
 				// The direction it starts in is not kept.
 				for (const bool forward : {false, true})
 				{
-					std::vector<Place> way;
+					std::vector<Spot> way;
 					Point at = start;
 					bool with = forward;
 					s32 next = 0;
@@ -377,14 +284,14 @@ namespace GamePanels
 			/// The part of it that is still ahead of the player, with as many points as there is room for.
 			void ReadRoute(const Memory& m, const Square& map, float east, float north, Frame& f)
 			{
-				std::vector<Place> way = FollowRoute(m);
-				if (way.size() < 2 || !std::ranges::all_of(way, [](const Place& p) { return IsPlace(p.east, p.north); }))
+				std::vector<Spot> way = FollowRoute(m);
+				if (way.size() < 2 || !std::ranges::all_of(way, [](const Spot& p) { return IsPlace(p.east, p.north); }))
 					return;
 				size_t nearest = 0;
-				Place place = way[0];
+				Spot place = way[0];
 				for (size_t i = 0; i + 1 < way.size(); i++)
 				{
-					const Place on = Place::Nearest({east, north}, way[i], way[i + 1]);
+					const Spot on = Spot::Nearest({east, north}, way[i], way[i + 1]);
 					if (on.Distance({east, north}) < place.Distance({east, north}))
 					{
 						nearest = i;
@@ -393,7 +300,7 @@ namespace GamePanels
 				}
 				way.erase(way.begin(), way.begin() + nearest);
 				way[0] = place;
-				const std::vector<Place> thin = Thin(way, ROUTE_COUNT);
+				const std::vector<Spot> thin = Thin(way, ROUTE_COUNT);
 				f[Route] = static_cast<s32>(thin.size());
 				for (size_t i = 0; i < thin.size(); i++)
 					f[Points + ROUTE_AT + i] = map.Pack(thin[i].east, thin[i].north);
@@ -764,13 +671,7 @@ namespace GamePanels
 				for (s32 i = 0; i < rows; i++)
 				{
 					s32* to = &f[Points + BOARD_AT + f[Board]++ * BOARD_SIZE];
-					for (u32 c = 0; c < BOARD_NAME; c++)
-					{
-						const u8 letter = m.Read<u8>(row(i) + c);
-						if (letter < 0x20 || letter > 0x7e)
-							break;
-						to[c / 4] |= s32(letter) << c % 4 * 8;
-					}
+					CopyName(m, row(i), to);
 					// The game has other words for one who is out, and speeds in the race of the speed traps.
 					const float gap = (m.Read<float>(row(own) + 0x10) - m.Read<float>(row(i) + 0x10)) * length / 100;
 					const bool out = m.Read(row(i) + 0x78) || m.Read(row(i) + 0x7c);
