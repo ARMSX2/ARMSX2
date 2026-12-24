@@ -507,6 +507,14 @@ TEST_F(BigPictureSettings, TheOutputLatencyIsOfferedOnlyWhereItIsUsed)
 	EXPECT_NE(DialogWindow(), nullptr);
 }
 
+TEST_F(BigPictureSettings, ANumberBoxStartsFromADefaultThatIsNotWhole)
+{
+	const Page page = [] { DrawFloatSpinBoxSetting(&Base(), "Row", "", "Test", "Scale", 1.33f, 0.01f, 2.0f, 0.01f, 100.0f, "%.0f%%"); };
+	Press(page, "Row");
+	PressId(page, DialogWindow()->GetID(ICON_FA_CHEVRON_UP));
+	EXPECT_FLOAT_EQ(Base().GetFloatValue("Test", "Scale", 0.0f), 1.34f);
+}
+
 TEST_F(BigPictureSettings, TheTextureStatusRowStartsFromTheEmulatorsDefault)
 {
 	Press(&DrawOSDSettingsPage, ICON_FA_IMAGES " Show Texture Replacement Status");
