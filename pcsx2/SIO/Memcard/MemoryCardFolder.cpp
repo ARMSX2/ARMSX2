@@ -2371,7 +2371,8 @@ void FileAccessHelper::FlushAll()
 {
 	for (auto it = m_files.begin(); it != m_files.end(); ++it)
 	{
-		std::fflush(it->second.fileHandle);
+		if (it->second.writable && std::fflush(it->second.fileHandle) != 0)
+			ReportFailure(it->second.hostFilePath, true);
 	}
 }
 
