@@ -1,12 +1,19 @@
 package com.armsx2
 
+import com.armsx2.config.FakeSharedPreferences
+import com.armsx2.runtime.MainActivityRuntime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class CustomDriverSourceTest {
+    @Before fun freshPreferences() {
+        MainActivityRuntime.prefs = FakeSharedPreferences()
+    }
+
     // Every Mali of arch 7, 9, 10, 11 and 12 that malisx2 accepts whatever its product id. v9: G57, G68, G77, G78
     // (G78AE included). v10: G310, G510, G610, G710. v11: G615, G715 (Immortalis-G715 included).
     // v12: G720 (Immortalis-G720 included). Bifrost v7: G31, G51, G52, G76. Each part is listed bare, with MC<n>, and with MP<n> where
@@ -176,7 +183,7 @@ class CustomDriverSourceTest {
                 {"name":"malisx2-$it-aarch64.tar.gz","browser_download_url":"https://example.com/$it.tar.gz"}]}"""
         }
         fun listed(renderer: String) =
-            CustomDriver.parseReleases(CustomDriver.MALISX2_SOURCE, renderer, json).map { it.tagName }
+            CustomDriver.parseReleases(CustomDriver.MALISX2_SOURCE, renderer, json).orEmpty().map { it.tagName }
         for (r in fifthGenV12)
             assertEquals(r, listOf("v0.10.0", "v0.7.4"), listed(r))
         for (r in valhallV9 + valhallV10 + valhallV11 + bifrostV7)

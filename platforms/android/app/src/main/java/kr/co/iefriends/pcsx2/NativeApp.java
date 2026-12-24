@@ -1167,7 +1167,7 @@ public class NativeApp {
 	 *  ("the dot product instructions", ...), or null if it has them all. Callable before the core
 	 *  is initialized; the app must not start the core when it is non-null. */
 	public static native String missingCpuFeature();
-	/** Whether the driver list offers malisx2 for this device's GPU (CustomDriver.offersMaliSX2).
+	/** Whether there is a malisx2 release for this device's GPU (CustomDriver.hasMaliSX2Release).
 	 *  Pushed once at startup. The core pairs it with the driver the open Vulkan device is on and
 	 *  posts the "get malisx2" OSD notice at game start when that driver is not malisx2. */
 	public static native void setMaliSX2Offered(boolean offered);

@@ -2802,12 +2802,12 @@ open class MainActivityRuntime : ComponentActivity() {
             val gl = com.armsx2.GpuInfo.glStrings()
             kr.co.iefriends.pcsx2.NativeApp.setAutoRendererGpuStrings(gl.vendor, gl.renderer, gl.version)
         }
-        // Whether the driver list offers malisx2 for this GPU. The core pairs it with the driver the
+        // Whether there is a malisx2 to get for this GPU. The core pairs it with the driver the
         // open Vulkan device is on and posts the "get malisx2" OSD notice at game start. Same GL
         // probe as above, and re-asserted each launch like it.
         runCatching {
             kr.co.iefriends.pcsx2.NativeApp.setMaliSX2Offered(
-                com.armsx2.CustomDriver.offersMaliSX2(com.armsx2.GpuInfo.rendererName()),
+                com.armsx2.CustomDriver.hasMaliSX2Release(com.armsx2.GpuInfo.rendererName()),
             )
         }
 

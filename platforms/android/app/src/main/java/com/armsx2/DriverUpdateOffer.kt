@@ -20,8 +20,9 @@ import kotlinx.coroutines.withContext
  *
  * The release list is read only on the first launch of a new version, never in the background:
  * the newest driver then is the one this app version was released beside, so the offer cannot
- * run ahead of the emulator. A fresh install is asked by the setup wizard's driver page instead,
- * and finishing setup counts as the answer for that version.
+ * run ahead of the emulator. While no release is for this GPU yet, every launch looks for the first
+ * one. A fresh install is asked by the setup wizard's driver page instead, and finishing setup counts
+ * as the answer for that version.
  */
 object DriverUpdateOffer {
     /** The versionCode the offer was last settled for: answered, or nothing to offer. */
@@ -80,8 +81,8 @@ object DriverUpdateOffer {
             settle()
             return null
         }
-        // Null here is an unreachable release list, not "no driver": leave it unsettled.
-        val newest = CustomDriver.fetchSetupPacks(renderer).firstOrNull() ?: return null
+        // The release list cannot be reached, or has nothing for this GPU yet: leave it unsettled.
+        val newest = CustomDriver.fetchSetupPacks(renderer)?.firstOrNull() ?: return null
         val globalId = runCatching { ConfigStore.loadGlobal().output.customDriverId }.getOrNull() ?: return null
         if (!offers(globalId, newest)) {
             settle()

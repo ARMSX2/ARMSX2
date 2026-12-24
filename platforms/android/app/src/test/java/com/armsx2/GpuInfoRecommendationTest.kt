@@ -1,12 +1,19 @@
 package com.armsx2
 
+import com.armsx2.config.FakeSharedPreferences
+import com.armsx2.runtime.MainActivityRuntime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class GpuInfoRecommendationTest {
+    @Before fun noReleaseListWasRead() {
+        MainActivityRuntime.prefs = FakeSharedPreferences()
+    }
+
     // The driver settings page recommends our Turnip on every Adreno 6xx and 7xx and on the 8xx parts its device table
     // lists (810, 825, 829, 830, 840, 845, 850), the range the first-run setup offers it on (CustomDriver.isArmsx2TurnipPart), so a
     // player is told the same thing in both places.
@@ -61,9 +68,31 @@ class GpuInfoRecommendationTest {
     fun supportedMaliIsRecommendedMaliSX2() {
         for (r in listOf(
             "Mali-G57 MC2", "Mali-G78AE MC20", "Mali-G310 MC1", "Mali-G510 MC2", "Mali-G610 MC4", "Mali-G710 MC10",
-            "Mali-G615 MC6", "Mali-G715-Immortalis MC11", "Mali-G720 MC7", "Mali-G31 MP2", "Mali-G51 MP4", "Mali-G52 MC2", "Mali-G76 MC4",
+            "Mali-G615 MC6", "Mali-G715-Immortalis MC11", "Mali-G31 MP2", "Mali-G51 MP4", "Mali-G52 MC2", "Mali-G76 MC4",
         ))
             assertEquals(r, "ARMSX2 · MaliSX2", GpuInfo.recommendation(r)?.sourceLabel)
+    }
+
+    /** The driver list as it is with the malisx2 [releases], newest first, read on the GPU [renderer]. */
+    private fun readList(renderer: String, vararg releases: String) = CustomDriver.parseReleases(
+        CustomDriver.MALISX2_SOURCE, renderer,
+        releases.joinToString(",", "[", "]") { """{"tag_name":"v$it","assets":[{"name":"m.zip","browser_download_url":"https://example.com/$it.zip"}]}""" },
+    )
+
+    // malisx2 0.7.4 is the first one for the G720. Until it is out the list has nothing to download there.
+    @Test
+    fun aG720IsRecommendedMaliSX2OnceThereIsAReleaseForIt() {
+        for (r in listOf("Mali-G720 MC7", "Mali-G720-Immortalis MC12")) {
+            assertNull(r, GpuInfo.recommendation(r))
+            readList(r, "0.7.3", "0.7.2")
+            assertNull(r, GpuInfo.recommendation(r))
+            readList(r, "0.7.4", "0.7.3")
+            assertEquals(r, "ARMSX2 · MaliSX2", GpuInfo.recommendation(r)?.sourceLabel)
+            // It stays known when the list is empty the next time.
+            readList(r)
+            assertEquals(r, "ARMSX2 · MaliSX2", GpuInfo.recommendation(r)?.sourceLabel)
+            noReleaseListWasRead()
+        }
     }
 
     @Test

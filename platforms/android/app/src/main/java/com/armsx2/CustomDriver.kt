@@ -115,10 +115,18 @@ object CustomDriver {
         supports = ::isMaliSX2Supported,
     )
 
-    /** Whether the driver list offers malisx2 for [renderer] (GL_RENDERER). The wrong-driver
-     *  notice (pushed to native by NativeApp.setMaliSX2Offered) keys on this, so a GPU gets the
-     *  notice exactly when it is offered the download. */
+    /** Whether the driver list offers malisx2 for [renderer] (GL_RENDERER). For a GPU with a first release
+     *  of its own the list can still be empty: see [hasMaliSX2Release]. */
     fun offersMaliSX2(renderer: String?): Boolean = MALISX2_SOURCE.supports(renderer)
+
+    /** The tag of the newest malisx2 release that a release list had for this device's GPU. */
+    private const val KEY_MALISX2_RELEASE = "driver.malisx2Release"
+
+    /** Whether the player of [renderer] can be told to get malisx2: there is a release for that GPU, as far as
+     *  the app knows. The recommended driver and the notice at the start of a game (NativeApp.setMaliSX2Offered)
+     *  ask this. They read no release list, so for a GPU with a first release of its own one must have been read. */
+    fun hasMaliSX2Release(renderer: String?): Boolean = offersMaliSX2(renderer) &&
+        !isMaliSX2TooOld(MainActivityRuntime.prefs.getString(KEY_MALISX2_RELEASE, null).orEmpty(), renderer)
 
     /** Whether an installed pack is a malisx2 pack, from the directory it was installed in (its id)
      *  and the library it loads. Same rule as GSDriverReport::IsMaliSX2Pack in the core, which
@@ -259,10 +267,10 @@ object CustomDriver {
      *  page before it asks the network anything. */
     fun setupOfferLabel(renderer: String?): String? = setupSource(renderer)?.label
 
-    /** The packs of the source [setupOfferLabel] names, of which the setup offers the first, or none when
-     *  the release list can't be read. Blocks on the network: call it from Dispatchers.IO. GitHub lists
-     *  releases newest first, and a source's list order is kept. */
-    fun fetchSetupPacks(renderer: String?): List<RemoteDriver> {
+    /** The packs of the source [setupOfferLabel] names, of which the setup offers the first: none while no
+     *  release is for [renderer], and null when the release list can't be read. Blocks on the network: call it
+     *  from Dispatchers.IO. GitHub lists releases newest first, and a source's list order is kept. */
+    fun fetchSetupPacks(renderer: String?): List<RemoteDriver>? {
         val src = setupSource(renderer) ?: return emptyList()
         return fetchSource(src, renderer, "ARMSX2/" + runCatching { NativeApp.getBuildVersion() }.getOrNull().orEmpty().ifEmpty { "dev" })
     }
@@ -470,32 +478,32 @@ object CustomDriver {
         // never blanks the others. Dedup by id guards the LazyVerticalGrid key set.
         for (src in DRIVER_SOURCES) {
             if (!src.supports(renderer)) continue
-            for (rd in fetchSource(src, renderer, userAgent)) {
+            for (rd in fetchSource(src, renderer, userAgent).orEmpty()) {
                 if (seen.add(rd.id)) out += rd
             }
         }
         return out
     }
 
-    /** Fetch one source's releases for [parseReleases]. Empty on any network/parse
-     *  error so a single failing source can't blank the whole list. */
-    private fun fetchSource(src: DriverSource, renderer: String?, userAgent: String): List<RemoteDriver> {
+    /** Fetch one source's releases for [parseReleases]. Null on any network/parse error. */
+    private fun fetchSource(src: DriverSource, renderer: String?, userAgent: String): List<RemoteDriver>? {
         val resp = runCatching {
             HttpClient.doRequest(src.releasesUrl, "GET", null, userAgent, 15000)
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull() ?: return null
         if (resp.statusCode != 200 || resp.data.isEmpty()) {
             Log.w(TAG, "fetchRemote(${src.label}): status=${resp.statusCode}, size=${resp.data.size}")
-            return emptyList()
+            return null
         }
 
-        val text = runCatching { String(resp.data, Charsets.UTF_8) }.getOrNull() ?: return emptyList()
+        val text = runCatching { String(resp.data, Charsets.UTF_8) }.getOrNull() ?: return null
         return parseReleases(src, renderer, text)
     }
 
     /** Flatten [json], the GitHub release list of [src], into one RemoteDriver per .zip asset,
-     *  without the malisx2 releases that are too old for [renderer]. Empty when it is not a list. */
-    internal fun parseReleases(src: DriverSource, renderer: String?, json: String): List<RemoteDriver> {
-        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+     *  without the malisx2 releases that are too old for [renderer]. The newest of the others is kept in
+     *  mind for [hasMaliSX2Release]. Null when [json] is not a list. */
+    internal fun parseReleases(src: DriverSource, renderer: String?, json: String): List<RemoteDriver>? {
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return null
 
         val out = mutableListOf<RemoteDriver>()
         for (i in 0 until arr.length()) {
@@ -531,6 +539,9 @@ object CustomDriver {
                     title = if (zips > 1) zipTitle(assetName) else releaseName,
                 )
             }
+        }
+        if (src === MALISX2_SOURCE) out.firstOrNull()?.let {
+            MainActivityRuntime.prefs.edit().putString(KEY_MALISX2_RELEASE, it.tagName).apply()
         }
         return out
     }
