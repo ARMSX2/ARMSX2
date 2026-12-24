@@ -139,13 +139,17 @@ namespace GamePanels
 
 		/// The program is Java bytecode in a file of the game's own form. All that it does is to take the step of the story and
 		/// call some functions of the game for it. Only the blocks that are read are unscrambled.
+		/// When the player opens the map for the first time in an area, the game unscrambles the file where it is. From then on it
+		/// has addresses in place of the offsets in it.
 		class AreaProgram
 		{
 		public:
-			AreaProgram(Bytes file, const u8* table)
+			AreaProgram(Bytes file, u32 address, const u8* table)
 				: m_file(file)
 				, m_blocks(table, BigEndian(file.data()))
-				, m_constants(Read32(0x18))
+				, m_open(std::memcmp(file.data(), "SSSS", 4) == 0)
+				, m_start(m_open ? address : 0)
+				, m_constants(Place(0x18))
 				, m_constant_count(Read16(8))
 			{
 			}
@@ -154,15 +158,15 @@ namespace GamePanels
 			bool Run(s32 step, AreaMap& map)
 			{
 				u32 code = 0, size = 0;
-				const u32 methods = Read32(0x30), count = std::min<u32>(Read16(0x10), 8);
+				const u32 methods = Place(0x30), count = std::min<u32>(Read16(0x10), 8);
 				for (u32 i = 0; i < count; i++)
 				{
 					const u32 method = methods + i * 0x18;
 					if (Text(Read16(method + 2)) != "gmap_exec")
 						continue;
-					const u32 body = Read32(method + 0x14);
+					const u32 body = Place(method + 0x14);
 					size = Read32(body + 8);
-					code = Read32(body + 12);
+					code = Place(body + 12);
 				}
 				if (!size || size > m_file.size() || code > m_file.size() - size)
 					return false;
@@ -243,6 +247,8 @@ namespace GamePanels
 			{
 				if (at < 8 || at >= (m_file.size() & ~7u))
 					return 0;
+				if (m_open)
+					return m_file[at];
 				if (const u32 block = at & ~7u; block != m_block)
 				{
 					const u64 value = m_blocks.Block(m_file.data() + block, block - 8);
@@ -253,6 +259,7 @@ namespace GamePanels
 			}
 			u32 Read16(u32 at) { return Read8(at) | Read8(at + 1) << 8; }
 			u32 Read32(u32 at) { return Read16(at) | Read16(at + 2) << 16; }
+			u32 Place(u32 at) { return Read32(at) - m_start; }
 			u32 Big(u32 at, int bytes)
 			{
 				u32 value = 0;
@@ -264,7 +271,7 @@ namespace GamePanels
 			u32 Constant(u32 number) const { return m_constants + std::min(number, m_constant_count) * 16; }
 			std::string Text(u32 number)
 			{
-				const u32 constant = Constant(number), length = std::min<u32>(Read16(constant + 8), 32), from = Read32(constant + 12);
+				const u32 constant = Constant(number), length = std::min<u32>(Read16(constant + 8), 32), from = Place(constant + 12);
 				std::string text;
 				for (u32 i = 0; i < length; i++)
 					text += static_cast<char>(Read8(from + i));
@@ -336,7 +343,8 @@ namespace GamePanels
 			Scrambled m_blocks;
 			u32 m_block = 0;
 			u8 m_bytes[8] = {};
-			u32 m_constants, m_constant_count;
+			bool m_open;
+			u32 m_start, m_constants, m_constant_count;
 			std::array<float, 8> m_stack;
 			u32 m_used = 0;
 		};
@@ -358,7 +366,7 @@ namespace GamePanels
 			const u32 program = m.Object(area + AREA_PROGRAM), size = m.Read(area + AREA_PROGRAM_SIZE);
 			if (!program || size < PROGRAM_LEAST || size > PROGRAM_MOST || size > m.bytes.size() - program)
 				return false;
-			return AreaProgram(m.bytes.subspan(program, size), m.bytes.data() + MIXING_TABLE).Run(Step(m, area), map) &&
+			return AreaProgram(m.bytes.subspan(program, size), program, m.bytes.data() + MIXING_TABLE).Run(Step(m, area), map) &&
 				   map.number < DIRGE_MAPS;
 		}
 
