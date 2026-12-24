@@ -327,6 +327,16 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
     if (!ARMSX2IOSRetroAchievementsHardcoreAvailable) {
         EmuConfig.Achievements.HardcoreMode = false;
     }
+    // Both slots off with no card ever made is what the Memory Cards page left behind when it opened before the first game.
+    if (!Host::GetBaseBoolSettingValue("ARMSX2iOS/Migrations", "MemoryCardSlotsV1", false)) {
+        Host::SetBaseBoolSettingValue("ARMSX2iOS/Migrations", "MemoryCardSlotsV1", true);
+        if (!Host::GetBaseBoolSettingValue("MemoryCards", "Slot1_Enable", true) &&
+            !Host::GetBaseBoolSettingValue("MemoryCards", "Slot2_Enable", true) &&
+            FileSystem::DirectoryIsEmpty(EmuFolders::MemoryCards.c_str())) {
+            for (const char* key : {"Slot1_Enable", "Slot1_Filename", "Slot2_Enable", "Slot2_Filename"})
+                Host::RemoveBaseSettingValue("MemoryCards", key);
+        }
+    }
     ARMSX2SanitizeFrameLimiterConfig("after-startup-settings");
     ARMSX2ApplyIOSOsdPresetFromConfig("after-startup-settings");
     {

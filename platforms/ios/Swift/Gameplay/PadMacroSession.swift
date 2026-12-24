@@ -90,7 +90,7 @@ final class PadMacroSession {
     private func startingPoint() async -> String? {
         await withCheckedContinuation { reply in
             if let slot {
-                ARMSX2Bridge.loadState(fromSlot: slot, expectedModified: nil, keepingUndo: true) { _, path in
+                ARMSX2Bridge.loadState(fromSlot: slot, expectedModified: nil, keepingUndo: true) { _, path, _ in
                     if path != nil { ARMSX2Bridge.stepFrames() }
                     reply.resume(returning: path)
                 }
@@ -127,7 +127,7 @@ final class PadMacroSession {
             for _ in 0..<5 {
                 guard gameIsHere else { return leave() }
                 let isBack = await withCheckedContinuation { reply in
-                    ARMSX2Bridge.undoLoadState(fromPath: returnPath) { reply.resume(returning: $0) }
+                    ARMSX2Bridge.undoLoadState(fromPath: returnPath) { isBack, _ in reply.resume(returning: isBack) }
                 }
                 if isBack {
                     ARMSX2Bridge.stepFrames()
