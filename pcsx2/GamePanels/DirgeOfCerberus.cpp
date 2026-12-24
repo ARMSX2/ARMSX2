@@ -41,10 +41,12 @@ namespace GamePanels
 		constexpr u32 NOTHING = 0xffffffff, FITTED = 2;
 		constexpr u32 KIND_TO_USE = 0x6930;
 
-		/// The number of the gun in hand, and a pointer to the three guns. Each has six slots with an item and its place in the bag.
-		constexpr u32 FIRST_GUN = 0x10, GUN_SIZE = 0xcc, SLOT_SIZE = 8;
+		/// The number of the gun in hand, and a pointer to the guns: his three, and two for those that he has for a while only.
+		/// Each has six slots with an item and its place in the bag.
+		constexpr u32 GUN_PLACES = 5, FIRST_GUN = 0x10, GUN_SIZE = 0xcc, SLOT_SIZE = 8;
 		constexpr u32 ROUNDS = 0x30, GUN_FLAGS = 0x50, GUN_FORM = 0x60, GUN_HOLDS = 0x94;
 		constexpr u32 AMMUNITION = DIRGE_SLOTS - 1;
+		/// A gun with one of these is not made of a frame and a barrel, and the display has a form of its own for each.
 		constexpr u32 ENDLESS = 0x20000, ONLY_OWN_ROUNDS = 0x10000;
 
 		constexpr u32 RECORD = 0x46d448, COUNTERS = 0x46d428;
@@ -74,7 +76,7 @@ namespace GamePanels
 
 		/// The names of all items: how many kinds there are, and for each how many items, the upper half of their numbers and
 		/// where a list of places with their texts starts. A text for the help comes after each name.
-		constexpr u32 NAMES = 0x1fe0024, NAMES_SIZE = 0x10000, KINDS_COUNT = 40, KIND_SIZE = 8, ITEMS_COUNT = 1024;
+		constexpr u32 NAMES = 0x1fe0024, NAMES_SIZE = 0x10000, KINDS_COUNT = 40, KIND_SIZE = 8, ITEMS_COUNT = 1023;
 
 		/// The part of the game that is loaded. It has a program that says which map there is, and the texts for it.
 		constexpr u32 AREA = 0x47cc70, AREA_FLAGS = 0x38, AREA_PROGRAM = 0x9c, AREA_PROGRAM_SIZE = 0xa0, AREA_TEXTS = 0xa4;
@@ -446,35 +448,38 @@ namespace GamePanels
 			u32 state;
 		};
 
-		bool ReadGuns(const Memory& m, u32 guns, std::span<const Carried> bag, Frame& f)
+		bool ReadGuns(const Memory& m, u32 guns, u32 in_hand, std::span<const Carried> bag, Frame& f)
 		{
 			std::array<u32, DIRGE_GUNS> kind{};
 			std::array<s32, DIRGE_GUNS> rounds{};
-			for (u32 g = 0; g < DIRGE_GUNS; g++)
+			const u32 count = in_hand < DIRGE_OWN_GUNS ? DIRGE_OWN_GUNS : DIRGE_GUNS;
+			const auto place = [&](u32 g) { return guns + (g < DIRGE_OWN_GUNS ? g : in_hand) * GUN_SIZE; };
+			for (u32 g = 0; g < count; g++)
 			{
-				const u32 gun = guns + g * GUN_SIZE;
+				const u32 gun = place(g);
 				kind[g] = m.Read(gun + AMMUNITION * SLOT_SIZE);
 				rounds[g] = m.Read<s16>(gun + ROUNDS);
 				if (rounds[g] < -1 || rounds[g] > MOST)
 					return false;
 			}
-			for (u32 g = 0; g < DIRGE_GUNS; g++)
+			for (u32 g = 0; g < count; g++)
 			{
-				const u32 gun = guns + g * GUN_SIZE, at = Points + g * DIRGE_GUN_SIZE;
+				const u32 gun = place(g), at = Points + g * DIRGE_GUN_SIZE;
 				for (u32 slot = 0; slot < DIRGE_SLOTS; slot++)
-					f[at + slot / 2] |= ItemNumber(m, m.Read(gun + slot * SLOT_SIZE)) << (slot % 2 * 16);
+					f[at + slot / 3] |= ItemNumber(m, m.Read(gun + slot * SLOT_SIZE)) << (slot % 3 * 10);
 				const s16 holds = m.Read<s16>(gun + GUN_HOLDS);
-				f[at + 3] = static_cast<s32>(u32(u16(rounds[g])) << 16 | u16(holds));
+				f[at + 2] = static_cast<s32>(u32(u16(rounds[g])) << 16 | u16(holds));
 
 				// What is left for a gun is what he carries without the rounds that are in his guns.
 				const u32 flags = m.Read(gun + GUN_FLAGS), form = m.Read(gun + GUN_FORM);
 				s32 left = 0;
 				for (const Carried& carried : bag)
 					left += carried.item == kind[g] ? carried.count : 0;
-				for (u32 other = 0; other < DIRGE_GUNS; other++)
+				for (u32 other = 0; other < count; other++)
 					left -= (flags & ONLY_OWN_ROUNDS ? other == g : kind[other] == kind[g]) ? std::max(rounds[other], 0) : 0;
 				left = flags & ENDLESS ? -1 : std::clamp(left, 0, MOST);
-				f[at + 4] = static_cast<s32>(u32(u16(left)) << 16 | (form >> 5 & 3) << 4 | (form >> 2 & 7));
+				const u32 shape = flags & ONLY_OWN_ROUNDS ? 4 : flags & ENDLESS ? 5 : (form >> 5 & 3) << 4 | (form >> 2 & 7);
+				f[at + 3] = static_cast<s32>(u32(u16(left)) << 16 | shape);
 			}
 			return true;
 		}
@@ -523,9 +528,10 @@ namespace GamePanels
 				else if (carried[i].count < 0 || carried[i].count > MOST)
 					return false;
 			}
-			f[Selected] = static_cast<s32>(m.Read(guns) << 28) >> 28;
-			if (f[Selected] < 0 || f[Selected] >= static_cast<s32>(DIRGE_GUNS) || !ReadGuns(m, first_gun, carried, f))
+			const u32 in_hand = m.Read(guns) & 0xf;
+			if (in_hand >= GUN_PLACES || !ReadGuns(m, first_gun, in_hand, carried, f))
 				return false;
+			f[Selected] = static_cast<s32>(std::min(in_hand, DIRGE_OWN_GUNS));
 
 			// What he can use comes first, as in the game's own list.
 			const s32 chosen = m.Read<s16>(bag);

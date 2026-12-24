@@ -936,13 +936,15 @@ namespace GamePanels
 	inline constexpr u32 ROUTE_AT = 36;
 	inline constexpr u32 ROUTE_COUNT = POINT_COUNT - ROUTE_AT;
 
-	/// In Dirge of Cerberus Points holds DIRGE_GUN_SIZE values for each of the three guns first. An item is the number of its row
-	/// in the picture "items", from 1, or 0 for none. The first three values have the items in the gun's slots, two each with the
-	/// first low: the frame, the barrel, the scope, the option, the accessory and the ammunition. Then there are the rounds in
-	/// the gun (high) and how many it holds (low), and what is left for it (high, or -1 when that never ends) with the form of its barrel
-	/// (from bit 4) and of its frame (from bit 0) on the game's display.
-	inline constexpr u32 DIRGE_GUNS = 3;
-	inline constexpr u32 DIRGE_GUN_SIZE = 5;
+	/// In Dirge of Cerberus Points holds DIRGE_GUN_SIZE values for each gun first. After his own three there is one that he only
+	/// has for a while, like that of a turret, and it is empty unless Selected says that it is in his hands. An item is the number
+	/// of its row in the picture "items", from 1, or 0 for none. The first two values have the items in the gun's slots, three each
+	/// of 10 bits with the first low: the frame, the barrel, the scope, the option, the accessory and the ammunition. Then there
+	/// are the rounds in the gun (high, or -1 when nobody counts them) and how many it holds (low), and what is left for it (high,
+	/// or -1 when that never ends) with the form of its barrel (from bit 4) and of its frame (from bit 0) on the game's display.
+	inline constexpr u32 DIRGE_OWN_GUNS = 3;
+	inline constexpr u32 DIRGE_GUNS = DIRGE_OWN_GUNS + 1;
+	inline constexpr u32 DIRGE_GUN_SIZE = 4;
 	inline constexpr u32 DIRGE_SLOTS = 6;
 
 	/// Then come Nearby marks of the map: what kind the game has them as (from bit 28), and the place (east from bit 14, north from

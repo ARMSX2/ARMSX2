@@ -439,20 +439,23 @@ internal class DirgeGauges : GameGauges() {
 
     // ---- The gun and the bag ----
 
-    /** One of the three guns, as GamePanels::DIRGE_GUN_SIZE describes it. */
-    private class Gun(v: GamePanelFrame, index: Int) {
-        private val at = Field.Points.ordinal + index * 5
+    /** One of the guns, as GamePanels::DIRGE_GUN_SIZE describes it. The one after his own three he has for a while only. */
+    internal class Gun(v: GamePanelFrame, index: Int) {
+        private val at = Field.Points.ordinal + index * GUN_SIZE
         private val values = v.values
-        fun slot(number: Int): Int = values[at + number / 2] ushr number % 2 * 16 and 0xffff
-        val rounds = values[at + 3] shr 16
-        val holds = values[at + 3].toShort().toInt()
-        val left = values[at + 4] shr 16
-        val frame = values[at + 4] and 7
-        val barrel = values[at + 4] ushr 4 and 3
+        fun slot(number: Int): Int = values[at + number / 3] ushr number % 3 * 10 and 0x3ff
+        val rounds = values[at + 2] shr 16
+        val holds = values[at + 2].toShort().toInt()
+        val left = values[at + 3] shr 16
+        val frame = values[at + 3] and 7
+        val barrel = values[at + 3] ushr 4 and 3
+
+        /** What the game shows for it, which has two lines for each number that nobody counts. */
+        val load: String get() = if (rounds < 0) "--/--" else "$rounds/$holds"
     }
 
     private fun Pen.gun(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val number = v[Field.Selected].coerceIn(0, GUNS - 1)
+        val number = v[Field.Selected].coerceIn(0, GUNS)
         val gun = Gun(v, number)
         val upper = h * .44f
         box(x, y, w, h, 0x80000000.toInt(), 0f)
@@ -467,7 +470,7 @@ internal class DirgeGauges : GameGauges() {
         silhouette(gun, x + 14f, y + 62f, w * .46f, upper - 72f)
 
         val end = x + w - 14f
-        write(if (gun.rounds < 0) "-" else "${gun.rounds}/${gun.holds}", end, y + upper * .3f, upper * .27f, if (gun.rounds == 0) 0xffff5046.toInt() else Pen.INK, RIGHT, w * .5f, wide = true)
+        write(gun.load, end, y + upper * .3f, upper * .27f, if (gun.rounds == 0) 0xffff5046.toInt() else Pen.INK, RIGHT, w * .5f, wide = true)
         val middle = y + upper * .73f
         if (gun.left < 0) picture("endless", end - 70f, middle - 25f, 70f, 50f, PALE)
         else {
@@ -479,6 +482,13 @@ internal class DirgeGauges : GameGauges() {
 
         // The names begin a little below the line, and the two others beside them.
         val under = y + upper + 26f
+        val others = (0 until GUNS).filter { it != number }
+        if (number == GUNS) {
+            // It has no parts, and his own three are in their place.
+            val wide = (w - 28f) / GUNS
+            for (i in others) other(v, i, x + 14f + i * wide, under, wide - 8f, min(y + h - 12f - under, 96f))
+            return
+        }
         val row = (y + h - 4f - under) / PARTS
         for (i in 0 until PARTS) {
             val part = item(gun.slot(i))
@@ -488,17 +498,18 @@ internal class DirgeGauges : GameGauges() {
             else line(x + 62f, line, x + 106f, line, 0x66b07a78, 3f)
         }
 
-        // The other two, with what is in them.
-        val left = x + w - OTHERS + 6f
-        val high = (y + h - under) / (GUNS - 1)
-        for ((n, i) in (0 until GUNS).filter { it != number }.withIndex()) {
-            val other = Gun(v, i)
-            val from = under + n * high
-            box(left, from, OTHERS - 16f, high - 8f, 0x66401818, 4f)
-            if (!picture("number$i", left + 8f, from + 8f, 22f, 28f, FAINT)) label("${i + 1}", left + 19f, from + 34f, 32f, FAINT, CENTER, bold = true)
-            silhouette(other, left + 40f, from + 6f, OTHERS - 66f, high * .40f, 0xff9a5a5c.toInt())
-            write(if (other.rounds < 0) "-" else "${other.rounds}/${other.holds}", left + OTHERS - 26f, from + high * .68f, 23.5f, PALE, RIGHT, OTHERS - 36f, wide = true)
-        }
+        val high = (y + h - under) / others.size
+        for ((n, i) in others.withIndex()) other(v, i, x + w - OTHERS + 6f, under + n * high, OTHERS - 16f, high - 8f)
+    }
+
+    /** One of his guns that is not in hand, with what is in it. */
+    private fun Pen.other(v: GamePanelFrame, index: Int, x: Float, y: Float, w: Float, h: Float) {
+        val gun = Gun(v, index)
+        box(x, y, w, h, 0x66401818, 4f)
+        if (!picture("number$index", x + 8f, y + 8f, 22f, 28f, FAINT)) label("${index + 1}", x + 19f, y + 34f, 32f, FAINT, CENTER, bold = true)
+        val high = min(h + 8f, 110f)
+        silhouette(gun, x + 40f, y + 6f, w - 50f, high * .40f, 0xff9a5a5c.toInt())
+        write(gun.load, x + w - 10f, y + high * .68f, 23.5f, PALE, RIGHT, w - 20f, wide = true)
     }
 
     /** The gun's own form on the game's display, of a barrel and a frame. */
@@ -641,7 +652,9 @@ internal class DirgeGauges : GameGauges() {
         /** Where the level and the gil begin. */
         private const val RECORD = 966f
 
+        /** His own guns, and how many values each has. */
         private const val GUNS = 3
+        private const val GUN_SIZE = 4
 
         /** How wide the column with the other guns is. */
         private const val OTHERS = 176f
@@ -649,7 +662,7 @@ internal class DirgeGauges : GameGauges() {
         private const val PARTS = 5
         private const val PARTS_OF_GUNS = 0x703
         private const val MARKS = 8
-        private const val MARKS_AT = 15
+        private const val MARKS_AT = (GUNS + 1) * GUN_SIZE
         private const val TASKS_AT = MARKS_AT + MARKS
         private const val ROWS_AT = TASKS_AT + 4
         private const val ROWS = GamePanelFrame.POINT_COUNT - ROWS_AT
