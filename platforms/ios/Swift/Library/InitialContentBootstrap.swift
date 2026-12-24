@@ -248,6 +248,13 @@ final class InitialContentBootstrap {
         if gameImport.failed > 0 {
             summary.append("Games that could not be imported: \(gameImport.failed).")
         }
+        if gameImport.missingBytes > 0 {
+            let missing = ByteCountFormatter.string(fromByteCount: gameImport.missingBytes, countStyle: .file)
+            summary.append(String(format: SettingsStore.shared.localized("Needs %@ more free space."), missing))
+        }
+        if preparation.hasPackedFiles {
+            summary.append(SettingsStore.shared.localized(FileImportHandler.packedFileMessage))
+        }
         if skinImport.failed > 0 {
             summary.append("Skins that could not be imported: \(skinImport.failed).")
         }
@@ -410,6 +417,9 @@ final class InitialContentBootstrap {
         guard !importedGameFiles.isEmpty else {
             return CoverDownloadSummary(downloaded: 0)
         }
+        if GameSession.shared.holdsDiscReader {
+            GameLibraryModel.shared.importsDuringGame.formUnion(importedGameFiles.map(\.lastPathComponent))
+        }
 
         let coverStore = CoverStore.shared
         let targets = importedGameFiles.map { fileURL in
@@ -447,6 +457,7 @@ private struct InitialContentPreparation: Sendable {
     let biosCandidates: Int
     let biosCopied: Int
     let gameFiles: [URL]
+    let hasPackedFiles: Bool
     let presetNames: Set<String>
     let skinArchives: [URL]
     let logoImage: URL?
@@ -469,6 +480,7 @@ private struct InitialGameImportResult: Sendable {
     var imported = 0
     var skipped = 0
     var failed = 0
+    var missingBytes: Int64 = 0
     var importedGameFiles: [URL] = []
 }
 
@@ -481,9 +493,6 @@ private struct InitialSkinImportResult {
 
 private enum InitialContentFileInstaller {
     private static let biosMaximumSize: UInt64 = 50 * 1024 * 1024
-    private static let supportedGameExtensions = Set([
-        "iso", "chd", "img", "bin", "cue", "mdf", "cso", "zso", "gz", "elf"
-    ])
 
     static func prepare(
         rootDirectory: URL,
@@ -570,7 +579,7 @@ private enum InitialContentFileInstaller {
         var seenGamePaths = Set<String>()
         for inputDirectory in gameInputDirectories {
             for source in regularFiles(in: inputDirectory, fileManager: fileManager)
-            where isSupportedGame(source, fileManager: fileManager) {
+            where ARMSX2Bridge.isGameImage(atPath: source.path) {
                 let sourceKey = source.standardizedFileURL.path
                 if seenGamePaths.insert(sourceKey).inserted {
                     gameFiles.append(source)
@@ -607,6 +616,11 @@ private enum InitialContentFileInstaller {
             biosCandidates: biosCandidates,
             biosCopied: biosCopied,
             gameFiles: gameFiles,
+            hasPackedFiles: (biosInputDirectories + gameInputDirectories).contains { directory in
+                regularFiles(in: directory, fileManager: fileManager).contains {
+                    FileImportHandler.packedExtensions.contains($0.pathExtension.lowercased())
+                }
+            },
             presetNames: presetNames,
             skinArchives: skinArchives,
             logoImage: logoImage,
@@ -626,6 +640,14 @@ private enum InitialContentFileInstaller {
                 result.skipped += 1
                 continue
             }
+            // A copy on the same volume shares its blocks and needs no room.
+            let size = Int64(fileSize(of: source, fileManager: fileManager))
+            if volume(of: source) != volume(of: destinationDirectory),
+               let free = ChdConverter.freeBytes(at: destinationDirectory), free < size {
+                result.failed += 1
+                result.missingBytes += size
+                continue
+            }
 
             do {
                 try ImportFileCopier.copy(from: source, to: destination)
@@ -639,6 +661,9 @@ private enum InitialContentFileInstaller {
                     error.localizedDescription
                 )
             }
+        }
+        if result.missingBytes > 0 {
+            result.missingBytes -= ChdConverter.freeBytes(at: destinationDirectory) ?? 0
         }
         return result
     }
@@ -708,13 +733,8 @@ private enum InitialContentFileInstaller {
         return files
     }
 
-    private static func isSupportedGame(_ url: URL, fileManager: FileManager) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        guard supportedGameExtensions.contains(ext) else { return false }
-        if ext == "bin" {
-            return fileSize(of: url, fileManager: fileManager) > biosMaximumSize
-        }
-        return true
+    private static func volume(of url: URL) -> NSObject? {
+        (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
     }
 
     private static func fileSize(of url: URL, fileManager: FileManager) -> UInt64 {

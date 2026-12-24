@@ -133,6 +133,7 @@ std::atomic<bool> s_requestVMBoot{false};     // signal VM thread to boot
 std::mutex s_vmMutex;
 std::condition_variable s_vmCV;
 bool s_vmThreadCreated = false;               // guarded by s_vmMutex
+std::mutex s_discReadMutex;
 
 std::thread::id s_cpuThreadId;
 std::atomic<unsigned long long> s_cpuTaskNextId{1};

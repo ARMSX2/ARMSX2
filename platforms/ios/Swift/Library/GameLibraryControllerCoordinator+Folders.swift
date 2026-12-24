@@ -13,11 +13,36 @@ extension GameLibraryControllerCoordinator {
     }
 
     func closeFolder() {
-        let folder = library.arrangement.openFolderID
+        // A search has no tile to go back to, so the game stays selected.
+        let folder = library.arrangement.searchResults == nil ? library.arrangement.openFolderID : controllerSelectedGameID
         library.arrangement.open(nil)
         if controllerNavigationActive { controllerSelectedGameID = folder }
         MenuAudioPackManager.shared.playEvent(.return)
         sharedMenuControllerInput?.playTouchHaptics(.back)
+    }
+
+    /// Touch gets the system keyboard, which has every language. A controller can't type on it.
+    func openSearch() {
+        searchDraft = library.arrangement.searchResults?.name ?? ""
+        if controllerInput?.isControllerNavigationEnabled == true {
+            showsSearchKeyboard = true
+        } else {
+            showsSearchField = true
+        }
+    }
+
+    func search(_ text: String) {
+        showsSearchKeyboard = false
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
+            if library.arrangement.searchResults != nil { closeFolder() }
+        } else if !library.arrangement.search(text) {
+            gameActionTitle = "Search Games"
+            gameActionMessage = settings.localized("Nothing here matches that search.")
+        } else if controllerInput != nil {
+            controllerInput?.setNavigationZone(.library)
+            _ = selectInitialControllerGame(preferLast: false)
+        }
     }
 
     func toggleNewFolderGame(_ game: ISOEntry) {

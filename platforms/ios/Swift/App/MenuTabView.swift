@@ -571,6 +571,11 @@ struct MenuTabView: View {
         .onChange(of: settings.appearance.dynamicBackgroundsEnabled) { _, _ in
             backgroundHost.setMenuBackgroundAvailable(settings.hasCustomBackground)
         }
+        .onChange(of: selectedTab) { _, tab in
+            // RootView can open a tab too, without selectTab.
+            titleMorphSelection = tab
+            controllerTabFocusState.focusedIndex = tab
+        }
         .onChange(of: selectedTabShowsBackground) { _, showsBackground in
             backgroundHost.setPresentationVisible(showsBackground)
         }

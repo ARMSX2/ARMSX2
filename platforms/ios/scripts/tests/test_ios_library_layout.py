@@ -49,21 +49,66 @@ expect(layout.keys(in: nil, games: games), [made.id, "b", "c"], "emptied")
 layout.dissolve(made.id)
 expect(layout.keys(in: nil, games: games), ["d", "a", "b", "c"], "dissolved")
 
+// A CHD takes the place of its ISO, loose or in a folder, and is not listed twice.
+layout.move("e", beside: "b", after: true, in: nil, games: games + ["e"])
+layout.rename("a", to: "e")
+expect(layout.keys(in: nil, games: ["b", "c", "d", "e"]), ["d", "e", "b", "c"], "renamed")
+let filed = LibraryLayout.Folder(name: "H", coverGame: "b", members: ["b", "c"])
+layout.insert(filed)
+layout.rename("b", to: "e")
+expect(layout.keys(in: filed.id, games: ["c", "d", "e"]), ["e", "c"], "renamed in the folder")
+expect(layout.keys(in: nil, games: ["c", "d", "e"]), ["d", filed.id], "renamed out of the list")
+expect([layout.folders[0].coverGame ?? ""], ["e"], "folder cover")
+
 let copy = try! JSONDecoder().decode(LibraryLayout.self, from: JSONEncoder().encode(layout))
 if copy != layout { print("saved and read back differ") }
 """
 
 
+ENTRY_DRIVER = """
+import Foundation
+
+struct ARMSX2GameLibraryKey: Hashable, Sendable {
+    let name: String
+    static let title = Self(name: "title"), serial = Self(name: "serial"), region = Self(name: "region")
+}
+struct CoverGameInfo { let name: String, fileURL: URL?, metadata: [ARMSX2GameLibraryKey: String], hasCover: Bool }
+
+let apps = "/var/mobile/Containers/Data/Application/", old = "0A1B2C3D-0000-4000-8000-00000000000A"
+for (path, key) in [
+    (apps + old + "/Documents/iso/Ico.iso", "local:Ico.iso"),
+    (apps + old + "/Documents/iso/Action/Ico.elf", "local:Action/Ico.elf"),
+    (apps + old + "/Documents/Ico.iso", "local:Ico.iso"),
+    (apps + old + "/Documents/hostfs/Ico.elf", "local:hostfs/Ico.elf"),
+    ("/var/mobile/Library/USB/iso/Ico.iso", "external:/var/mobile/Library/USB/iso/Ico.iso"),
+] {
+    let made = ISOEntry.libraryKey(forPath: path, documents: apps + "FFFFFFFF-0000-4000-8000-00000000000B/Documents")
+    if made != key { print("old key", path, made) }
+}
+
+let game = ISOEntry(name: "Action/SCES_501.33.iso", fileURL: nil, bootPath: nil, coverURL: nil, coverSignature: nil,
+                    metadata: [.title: "Pokémon War II", .serial: "SCES-50133"], size: 0, isFavorite: false)
+for text in ["pokemon", "war poke", "war\u3000poke", "sces-501", "action"] where !game.matches(text) { print("missed", text) }
+for text in ["war III", "racing war"] where game.matches(text) { print("wrong", text) }
+"""
+
+
 class LibraryLayoutTests(unittest.TestCase):
-    def test_folders_and_order(self):
+    def run_driver(self, source, driver):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp)
-            (build / "main.swift").write_text(DRIVER, encoding="utf-8")
+            (build / "main.swift").write_text(driver, encoding="utf-8")
             exe = build / "driver"
-            subprocess.run(["xcrun", "swiftc", str(swift("LibraryLayout.swift")), str(build / "main.swift"),
+            subprocess.run(["xcrun", "swiftc", str(swift(source)), str(build / "main.swift"),
                             "-o", str(exe)], check=True)
             out = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
             self.assertEqual(out.stdout, "")
+
+    def test_folders_and_order(self):
+        self.run_driver("LibraryLayout.swift", DRIVER)
+
+    def test_saved_key_and_search(self):
+        self.run_driver("ISOEntry.swift", ENTRY_DRIVER)
 
 
 if __name__ == "__main__":

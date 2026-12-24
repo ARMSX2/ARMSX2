@@ -137,6 +137,11 @@ extension GameLibraryControllerCoordinator {
     var controllerMoreMenuActions: [ControllerNavigationAlertAction] {
         var actions = [
             ControllerNavigationAlertAction(
+                id: "search-games",
+                title: settings.localized("Search Games"),
+                systemImage: "magnifyingglass"
+            ),
+            ControllerNavigationAlertAction(
                 id: "edit-library",
                 title: settings.localized("Edit Library"),
                 systemImage: "rectangle.3.group"
@@ -154,7 +159,7 @@ extension GameLibraryControllerCoordinator {
                     title: settings.localized("New Folder"),
                     systemImage: "folder.badge.plus"
                 ),
-                at: 0
+                at: 1
             )
         }
         if !coverStore.isDownloadingCovers && !library.games.isEmpty {
@@ -251,6 +256,9 @@ extension GameLibraryControllerCoordinator {
         guard actions.indices.contains(index) else { return }
         dismissControllerMoreMenu(playsFeedback: false)
         switch actions[index].id {
+        case "search-games":
+            openSearch()
+            controllerInput?.playFeedback(.destination)
         case "new-folder":
             library.arrangement.styledFolder = LibraryLayout.Folder()
             controllerInput?.playFeedback(.destination)

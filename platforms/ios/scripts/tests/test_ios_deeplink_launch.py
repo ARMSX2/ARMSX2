@@ -36,7 +36,7 @@ def body(source, name):
 class DeepLinkLaunch(unittest.TestCase):
     def setUp(self):
         self.assertTrue(HANDLER.is_file(), "missing %s" % HANDLER)
-        self.source = HANDLER.read_text(encoding="utf-8")
+        self.source = HANDLER.read_text(encoding="utf-8").replace("private nonisolated static", "private static")
 
     def test_the_filename_is_not_decoded_a_second_time(self):
         launch = body(self.source, "launchGame")
@@ -96,7 +96,7 @@ class DeepLinkLaunch(unittest.TestCase):
         """Links and the export both read listedGames, which covers external folders."""
         launch = body(self.source, "launchGame")
         self.assertIsNotNone(launch, "launchGame disappeared")
-        self.assertIn("bootName(forListedName:", launch, "launchGame no longer resolves the name")
+        self.assertRegex(launch, r"Task\.detached.*bootName\(forListedName:", "an external drive is read on the main thread")
 
         listed = body(self.source, "listedGames")
         self.assertIsNotNone(listed, "listedGames disappeared")
@@ -147,7 +147,7 @@ class DeepLinkLaunch(unittest.TestCase):
         through DeepLinkBridge, which has to pass anything that is not a link to the importer."""
         bridge = self.source[self.source.find("class DeepLinkBridge"):]
         self.assertIn(
-            "FileImportHandler.shared.handleURL(url)", bridge,
+            "FileImportHandler.shared.openFiles(files)", bridge,
             "DeepLinkBridge does not pass URLs that are not armsx2 links to FileImportHandler")
         self.assertNotIn(
             ".onOpenURL",

@@ -29,8 +29,6 @@ extension SettingsSearch {
         .init("EE Cycle Rate", .speedhacks, row: "settings.emulator.ee-cycle-rate", words: "slow, lag, speed, stutter"),
         .init("EE Cycle Skip", .speedhacks, row: "settings.emulator.ee-cycle-skip", words: "slow, lag, speed, stutter"),
         .init("VU1 Thread", .speedhacks, row: "settings.emulator.vu1-thread", words: "MTVU, slow, threads"),
-        .init("IOP Thread", .speedhacks, row: "settings.emulator.iop-thread", words: "slow, threads"),
-        .init("IOP Thread Lag", .speedhacks, row: "settings.emulator.iop-thread-lag", words: "slow, threads"),
         .init("VU1 Instant", .speedhacks, row: "settings.emulator.vu1-instant", words: "slow, lag, speed, stutter"),
         .init("VU Flag Hack", .speedhacks, row: "settings.emulator.vu-flag-hack", words: "slow, lag, speed, stutter"),
         .init("Wait Loop Detection", .speedhacks, row: "settings.emulator.wait-loop-detection",

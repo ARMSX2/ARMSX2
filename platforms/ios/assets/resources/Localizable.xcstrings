@@ -196,6 +196,71 @@
         }
       }
     },
+    "A .cue file does not hold the game. Import the .bin file that belongs to it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف ‎.cue لا يحتوي على اللعبة. استورد ملف ‎.bin الخاص به."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فایلی .cue یارییەکەی تێدا نییە. ئەو فایلە .bin هاوردە بکە کە هی ئەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine .cue-Datei enthält das Spiel nicht. Importiere die zugehörige .bin-Datei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un archivo .cue no contiene el juego. Importa el archivo .bin que le corresponde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un fichier .cue ne contient pas le jeu. Importez le fichier .bin correspondant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un file .cue non contiene il gioco. Importa il file .bin corrispondente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".cue ファイルにはゲーム本体が入っていません。対応する .bin ファイルをインポートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".cue 파일에는 게임이 들어 있지 않습니다. 짝이 되는 .bin 파일을 가져오세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um arquivo .cue não contém o jogo. Importe o arquivo .bin correspondente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".cue 文件不包含游戏本身。请导入与它配套的 .bin 文件。"
+          }
+        }
+      }
+    },
     "A crash report from iOS is included." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1232,6 +1297,266 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "启动失败"
+          }
+        }
+      }
+    },
+    "Close ARMSX2 in the app switcher, then open it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أغلق ARMSX2 من مبدّل التطبيقات، ثم افتحه مرة أخرى."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏ARMSX2 لە گۆڕەری ئەپەکان دابخە، پاشان دووبارە بیکەرەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließe ARMSX2 im App-Umschalter und öffne es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cierra ARMSX2 en el selector de apps y vuelve a abrirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermez ARMSX2 dans le sélecteur d’apps, puis rouvrez-le."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiudi ARMSX2 dal selettore delle app, poi riaprilo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AppスイッチャーでARMSX2を終了してから、もう一度開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 전환기에서 ARMSX2를 종료한 다음 다시 여세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feche o ARMSX2 no seletor de apps e abra-o de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 App 切换器中关闭 ARMSX2，然后重新打开。"
+          }
+        }
+      }
+    },
+    "The chosen BIOS is damaged or not from a PS2. Choose another one or import it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف BIOS المختار تالف أو ليس من جهاز PS2. اختر ملفًا آخر أو استورده مرة أخرى."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‏BIOSی هەڵبژێردراو تێکچووە یان هی PS2 نییە. یەکێکی تر هەڵبژێرە یان دووبارە هاوردەی بکە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das gewählte BIOS ist beschädigt oder stammt nicht von einer PS2. Wähle ein anderes oder importiere es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El BIOS elegido está dañado o no es de una PS2. Elige otro o vuelve a importarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le BIOS choisi est endommagé ou ne vient pas d’une PS2. Choisissez-en un autre ou importez-le à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il BIOS scelto è danneggiato o non proviene da una PS2. Scegline un altro o importalo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したBIOSが破損しているか、PS2のものではありません。別のBIOSを選ぶか、もう一度インポートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "선택한 BIOS가 손상되었거나 PS2의 BIOS가 아닙니다. 다른 BIOS를 선택하거나 다시 가져오세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O BIOS escolhido está corrompido ou não é de um PS2. Escolha outro ou importe-o de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所选的 BIOS 已损坏，或不是来自 PS2。请选择其他 BIOS 或重新导入。"
+          }
+        }
+      }
+    },
+    "The game file is damaged or not a PS1 or PS2 disc. Copy it to your device again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف اللعبة تالف أو ليس قرص PS1 أو PS2. انسخه إلى جهازك مرة أخرى."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فایلی یارییەکە تێکچووە یان دیسکی PS1 یان PS2 نییە. دووبارە کۆپی بکە بۆ ئامێرەکەت."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Spieldatei ist beschädigt oder keine PS1- oder PS2-Disc. Kopiere sie erneut auf dein Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo del juego está dañado o no es un disco de PS1 o PS2. Vuelve a copiarlo a tu dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier du jeu est endommagé ou n’est pas un disque PS1 ou PS2. Copiez-le à nouveau sur votre appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il file di gioco è danneggiato o non è un disco PS1 o PS2. Copialo di nuovo sul dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームファイルが破損しているか、PS1またはPS2のディスクではありません。もう一度デバイスにコピーしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임 파일이 손상되었거나 PS1 또는 PS2 디스크가 아닙니다. 기기에 다시 복사하세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O arquivo do jogo está corrompido ou não é um disco de PS1 ou PS2. Copie-o de novo para o seu dispositivo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "游戏文件已损坏，或不是 PS1 或 PS2 光盘。请重新将其复制到你的设备。"
+          }
+        }
+      }
+    },
+    "The last game did not close" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تُغلق اللعبة الأخيرة"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دوایین یاری دانەخرا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das letzte Spiel wurde nicht beendet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El último juego no se cerró"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le dernier jeu ne s’est pas fermé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ultimo gioco non si è chiuso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回のゲームが終了していません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 게임이 종료되지 않았습니다"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O último jogo não fechou"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一个游戏没有关闭"
           }
         }
       }
@@ -4811,6 +5136,71 @@
         }
       }
     },
+    "Free Space" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المساحة الحرة"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بۆشایی بەتاڵ"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freier Speicher"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espacio libre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espace libre"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spazio libero"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空き容量"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여유 공간"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espaço livre"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可用空间"
+          }
+        }
+      }
+    },
     "Freeze" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5717,71 +6107,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "游戏启动时按住三角和叉，有些游戏需要这样才会提供更清晰的 480p 画面。其他游戏会忽略。载入即时存档时不使用。"
-          }
-        }
-      }
-    },
-    "How far the game may run ahead of the IOP thread before it waits. Larger waits less often but answers later. Leave it at one frame unless you are testing." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المدى الذي يمكن أن تسبق به اللعبة خيط IOP قبل أن تنتظر. الأكبر ينتظر أقل لكنه يستجيب لاحقًا. اتركه على إطار واحد إلا إذا كنت تختبر."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "یارییەکە چەند دەتوانێت پێش دەزووی IOP بکەوێت پێش ئەوەی چاوەڕێ بکات. گەورەتر کەمتر چاوەڕێ دەکات بەڵام درەنگتر وەڵام دەداتەوە. لەسەر یەک فرەیم بیهێڵە مەگەر تاقی بکەیتەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wie weit das Spiel dem IOP-Thread vorauslaufen darf, bevor es wartet. Größer wartet seltener, reagiert aber später. Lass es auf einem Bild, außer du testest."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cuánto puede adelantarse el juego al hilo de IOP antes de esperar. Más grande espera menos a menudo pero responde más tarde. Déjalo en un fotograma salvo que estés probando."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De combien le jeu peut devancer le thread IOP avant d'attendre. Plus grand attend moins souvent mais répond plus tard. Laissez une image sauf pour des tests."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Di quanto il gioco può anticipare il thread IOP prima di attendere. Più grande attende meno spesso ma risponde più tardi. Lascialo a un fotogramma se non stai facendo test."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ゲームが待つ前にIOPスレッドよりどれだけ先に進めるか。大きいほど待つ回数は減りますが応答が遅れます。テスト以外は1フレームのままにしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게임이 기다리기 전에 IOP 스레드보다 얼마나 앞서 갈 수 있는지입니다. 클수록 덜 기다리지만 응답이 늦어집니다. 테스트가 아니면 한 프레임으로 두세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quanto o jogo pode se adiantar à thread do IOP antes de esperar. Maior espera menos vezes, mas responde depois. Deixe em um quadro, a menos que esteja testando."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "游戏在等待前最多可领先 IOP 线程多少。越大等待越少，但响应越慢。除非在测试，否则保持为一帧。"
           }
         }
       }
@@ -6757,136 +7082,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已安装。新纹理现已生效。"
-          }
-        }
-      }
-    },
-    "IOP Thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "خيط IOP"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دەزووی IOP"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP-Thread"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hilo de IOP"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thread IOP"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thread IOP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOPスレッド"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP 스레드"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thread do IOP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP 线程"
-          }
-        }
-      }
-    },
-    "IOP Thread Lag" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تأخر خيط IOP"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "دواکەوتنی دەزووی IOP"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP-Thread-Vorlauf"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retraso del hilo de IOP"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avance du thread IOP"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ritardo thread IOP"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOPスレッドの遅延"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP 스레드 지연"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atraso da thread do IOP"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IOP 线程延迟"
           }
         }
       }
@@ -11177,71 +11372,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在单独的线程上处理声音、光盘和手柄。"
-          }
-        }
-      }
-    },
-    "Runs the PS2's input and output processor, which handles sound, discs, pads and memory cards, on its own thread. Auto lets the emulator decide for each game and device. Restart the game to apply." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يشغّل معالج الإدخال والإخراج في PS2، المسؤول عن الصوت والأقراص ووحدات التحكم وبطاقات الذاكرة، في خيط خاص. التلقائي يترك المحاكي يقرر لكل لعبة وجهاز. أعد تشغيل اللعبة للتطبيق."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "پرۆسێسەری هاتنەژوورەوە و چوونەدەرەوەی PS2، کە دەنگ، دیسک، دەسکی یاری و کارتی بیرگە بەڕێوە دەبات، لەسەر دەزووی خۆی کار پێدەکات. خۆکار ڕێگە بە ئیمولەیتەر دەدات بۆ هەر یاری و ئامێرێک بڕیار بدات. بۆ جێبەجێکردن یارییەکە دەست پێبکەرەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lässt den Ein-/Ausgabeprozessor der PS2, der Ton, Discs, Controller und Speicherkarten steuert, in einem eigenen Thread laufen. Auto lässt den Emulator je nach Spiel und Gerät entscheiden. Starte das Spiel neu, damit es gilt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ejecuta el procesador de entrada y salida de la PS2, que gestiona el sonido, los discos, los mandos y las tarjetas de memoria, en su propio hilo. Auto deja que el emulador decida para cada juego y dispositivo. Reinicia el juego para aplicar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fait tourner le processeur d'entrées-sorties de la PS2, qui gère le son, les disques, les manettes et les cartes mémoire, dans son propre thread. Auto laisse l'émulateur choisir selon le jeu et l'appareil. Redémarrez le jeu pour appliquer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esegue il processore di input e output della PS2, che gestisce audio, dischi, controller e memory card, in un thread a parte. Auto lascia decidere all'emulatore per ogni gioco e dispositivo. Riavvia il gioco per applicare."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音声・ディスク・コントローラー・メモリーカードを扱うPS2の入出力プロセッサーを専用スレッドで動かします。自動ではゲームと端末ごとにエミュレーターが決めます。反映するにはゲームを再起動してください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "소리, 디스크, 패드, 메모리 카드를 처리하는 PS2의 입출력 프로세서를 별도 스레드에서 실행합니다. 자동은 게임과 기기마다 에뮬레이터가 정합니다. 적용하려면 게임을 재시작하세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Roda o processador de entrada e saída do PS2, que cuida do som, discos, controles e cartões de memória, em uma thread própria. Auto deixa o emulador decidir para cada jogo e aparelho. Reinicie o jogo para aplicar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在单独的线程上运行 PS2 的输入输出处理器，它负责声音、光盘、手柄和记忆卡。自动则由模拟器按游戏和设备决定。重启游戏后生效。"
           }
         }
       }
@@ -47538,6 +47668,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "扫描线滤镜"
+          }
+        }
+      }
+    },
+    "Search Games" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البحث في الألعاب"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "گەڕان لە یارییەکان"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spiele suchen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar juegos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher des jeux"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca giochi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームを検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임 검색"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar jogos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索游戏"
           }
         }
       }
@@ -178389,71 +178584,6 @@
         }
       }
     },
-    "BIOS not yet imported." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم يتم استيراد BIOS بعد."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOS هێشتا هاوردە نەکراوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch kein BIOS importiert."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no se ha importado ninguna BIOS."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun BIOS importé pour l’instant."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOS non ancora importato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "BIOSがまだインポートされていません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "아직 BIOS를 가져오지 않았습니다."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nenhuma BIOS importada ainda."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未导入 BIOS。"
-          }
-        }
-      }
-    },
     "Bands and travel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -186839,6 +186969,71 @@
         }
       }
     },
+    "ZIP, 7z and RAR files must be unpacked first. Tap the file in the Files app (7z and RAR may need another app), then import the game or BIOS file inside." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يجب فك ضغط ملفات ZIP و7z وRAR أولاً. اضغط على الملف في تطبيق الملفات (قد يحتاج 7z وRAR إلى تطبيق آخر)، ثم استورد ملف اللعبة أو BIOS الموجود بداخله."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فایلەکانی ZIP و 7z و RAR دەبێت سەرەتا بکرێنەوە. لە ئەپی Files دەست لە فایلەکە بدە (7z و RAR لەوانەیە ئەپێکی تریان پێویست بێت)، پاشان فایلی یاری یان BIOS ـی ناوی هاوردە بکە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP-, 7z- und RAR-Dateien müssen zuerst entpackt werden. Tippe in der App „Dateien“ auf die Datei (7z und RAR brauchen eventuell eine andere App) und importiere dann die Spiel- oder BIOS-Datei darin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los archivos ZIP, 7z y RAR deben descomprimirse primero. Toca el archivo en la app Archivos (7z y RAR pueden necesitar otra app) y luego importa el juego o la BIOS que contiene."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fichiers ZIP, 7z et RAR doivent d’abord être décompressés. Touchez le fichier dans l’app Fichiers (7z et RAR peuvent nécessiter une autre app), puis importez le jeu ou le BIOS qu’il contient."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I file ZIP, 7z e RAR vanno prima decompressi. Tocca il file nell’app File (7z e RAR possono richiedere un’altra app), poi importa il gioco o il BIOS che contiene."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP、7z、RAR ファイルは先に展開する必要があります。「ファイル」アプリでファイルをタップし（7z と RAR は別のアプリが必要な場合があります）、中のゲームまたは BIOS ファイルをインポートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP, 7z, RAR 파일은 먼저 압축을 풀어야 합니다. 파일 앱에서 파일을 탭한 다음(7z와 RAR는 다른 앱이 필요할 수 있음) 안에 있는 게임 또는 BIOS 파일을 가져오세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arquivos ZIP, 7z e RAR precisam ser descompactados primeiro. Toque no arquivo no app Arquivos (7z e RAR podem precisar de outro app) e depois importe o jogo ou a BIOS que está dentro."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ZIP、7z 和 RAR 文件必须先解压。在“文件”App 中轻点该文件（7z 和 RAR 可能需要其他 App），然后导入里面的游戏或 BIOS 文件。"
+          }
+        }
+      }
+    },
     "Zone" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -188915,6 +189110,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请先停止游戏，再删除原文件。"
+          }
+        }
+      }
+    },
+    "Stop the running game first, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أوقف اللعبة قيد التشغيل أولًا، ثم أعد المحاولة."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سەرەتا یارییە کارپێکراوەکە ڕابگرە، پاشان دووبارە هەوڵ بدەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beende zuerst das laufende Spiel und versuche es dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detén primero el juego en ejecución y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêtez d’abord le jeu en cours, puis réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prima ferma il gioco in esecuzione, poi riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に実行中のゲームを停止してから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 실행 중인 게임을 중지한 다음 다시 시도하세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pare primeiro o jogo em execução e tente de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先停止正在运行的游戏，然后重试。"
           }
         }
       }

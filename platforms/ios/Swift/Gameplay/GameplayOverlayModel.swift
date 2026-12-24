@@ -31,6 +31,8 @@ final class GameplayOverlayModel {
     var reportRequest: ReportSheetRequest?
     private var reportCapture: Task<Void, Never>?
     var cheatsSession = CheatsPatchesSession()
+    /// nil while the folders are being read.
+    private(set) var discSwapNames: [String]?
     var runtimePerGameSettingsEntry: ISOEntry?
     var runtimePerGameSettings: [ARMSX2PerGameKey: Any]?
     var runtimePerGameStartsInGameController = false
@@ -225,10 +227,21 @@ final class GameplayOverlayModel {
                 reportRequest = ReportSheetRequest(sessionID: id, pausedFramePNG: png, capture: reportCaptureFiles)
                 reportCaptureFiles = nil
             }
+        case .changeDisc:
+            overlayRoute = .pausedPresenting(destination)
+            Task { await readDiscSwapNames() }
         case .speed, .macroStudio, .saveStates, .retroAchievements, .padLayout, .resetROM,
-             .clearCache, .changeDisc:
+             .clearCache:
             overlayRoute = .pausedPresenting(destination)
         }
+    }
+
+    /// Read off the main thread, once per visit: an external drive can sleep.
+    func readDiscSwapNames() async {
+        discSwapNames = nil
+        discSwapNames = await Task.detached(priority: .userInitiated) {
+            GameSession.readDiscSwapNames()
+        }.value
     }
 
     private func openRuntimeControllerSkinPicker() {
@@ -376,7 +389,7 @@ final class GameplayOverlayModel {
     func restartWithDisc(_ discName: String) {
         // Leave the overlay first, so the pause state cannot fight the teardown.
         overlayRoute = .hidden
-        feedback.presentStatusMessage(String(format: settings.localized("Restarting with %@..."), discName))
+        feedback.presentStatusMessage(String(format: settings.localized("Restarting with %@..."), (discName as NSString).lastPathComponent))
         session.shutdownAndBoot(isoName: discName)
     }
 

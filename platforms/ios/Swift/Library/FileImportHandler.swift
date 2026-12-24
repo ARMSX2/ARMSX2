@@ -27,12 +27,11 @@ final class FileImportHandler {
     var showImportAlert = false
 
     private static let biosExtensionList = ["bin", "rom"]
-    private static let gameExtensionList = ["iso", "chd", "img", "bin", "cue", "mdf", "cso", "zso", "gz", "elf"]
+    private nonisolated static let gameExtensionList = ["iso", "chd", "img", "bin", "mdf", "cso", "zso", "gz", "elf"]
     private static let pnachExtensionList = ["pnach"]
     private static let biosExtensions = Set(biosExtensionList)
-    private static let gameExtensions = Set(gameExtensionList)
+    nonisolated static let gameExtensions = Set(gameExtensionList)
     private static let pnachExtensions = Set(pnachExtensionList)
-    // .bin files > 50MB are treated as game images, not BIOS
     private static let biosSizeThreshold: UInt64 = 50 * 1024 * 1024
 
     // BIOS dumps use loose/non-standard UTTypes on iOS. Keep the picker permissive
@@ -41,12 +40,38 @@ final class FileImportHandler {
     static let pnachContentTypes: [UTType] = Array(Set([.item, .data, .content, .text, .plainText] + contentTypes(for: pnachExtensionList + ["txt", "patch"])))
     static let pnachImportNeedsGameMessage = "PNACH patches need to be imported for a specific game. Boot a game first or long-press a game in your library, then import the patch."
     static let pnachCheatBlockedByHardcoreMessage = "PNACH cheat import is blocked while RetroAchievements Hardcore Mode is enabled."
+    nonisolated static let packedExtensions: Set<String> = ["zip", "7z", "rar"]
+    static let packedFileMessage = "ZIP, 7z and RAR files must be unpacked first. Tap the file in the Files app (7z and RAR may need another app), then import the game or BIOS file inside."
+    private static let cueFileMessage = "A .cue file does not hold the game. Import the .bin file that belongs to it."
 
     private init() {}
 
-    @discardableResult
-    func handleURL(_ url: URL) -> [ImportedGame] {
-        handleURLs([url], preferredDestination: .automatic)
+    /// Files opened from Files or AirDrop, all in one go so the player gets one question and one result.
+    func openFiles(_ urls: [URL]) {
+        let existing = existingFileNames(for: urls, preferredDestination: .automatic)
+        guard !existing.isEmpty else { return importOpened(urls) }
+        let settings = SettingsStore.shared
+        ControllerPrompt.shared.ask(
+            settings.localized("Replace existing files?"),
+            message: Self.replacementConfirmationMessage(for: existing),
+            actions: [
+                .init(title: settings.localized("Cancel"), isCancel: true) {
+                    self.importOpened(urls.filter { !existing.contains($0.lastPathComponent) })
+                },
+                .init(title: settings.localized("Replace"), isDestructive: true) { self.importOpened(urls) },
+            ]
+        )
+    }
+
+    private func importOpened(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let unread = showImportAlert ? lastImportMessage : nil
+        _ = GameLibraryModel.shared.importGames(
+            urls,
+            preferredDestination: .automatic,
+            allowReplacingExistingFiles: true
+        )
+        if let unread, let result = lastImportMessage { lastImportMessage = "\(unread)\n\(result)" }
     }
 
     @discardableResult
@@ -91,6 +116,11 @@ final class FileImportHandler {
             }
         }
 
+        // The .cue of a game that came along is not a failure.
+        rejected.removeAll { file in
+            file.lowercased().hasSuffix(".cue") && importedGames.contains { $0.name.hasPrefix((file as NSString).deletingPathExtension) }
+        }
+
         var lines: [String] = []
         if !imported.isEmpty {
             lines.append(imported.count == 1 ? imported[0] : "Imported \(imported.count) files.")
@@ -107,28 +137,14 @@ final class FileImportHandler {
     }
 
     func existingFileNames(for urls: [URL], preferredDestination: ImportDestination) -> [String] {
-        let directoryName: String
-        let supportedExtensions: Set<String>
-        switch preferredDestination {
-        case .game:
-            directoryName = "iso"
-            supportedExtensions = Self.gameExtensions
-        case .bios:
-            directoryName = "bios"
-            supportedExtensions = Self.biosExtensions
-        default:
-            return []
-        }
-
-        let docsPath = URL.documentsDirectory.path
-        let destinationDirectory = (docsPath as NSString).appendingPathComponent(directoryName)
         var existingFileNames: [String] = []
         var seenFileNames = Set<String>()
 
-        for url in urls where supportedExtensions.contains(url.pathExtension.lowercased()) {
+        for url in urls {
+            guard let destination = target(for: url, preferredDestination: preferredDestination)?.url else { continue }
             let fileName = url.lastPathComponent
-            let destinationPath = (destinationDirectory as NSString).appendingPathComponent(fileName)
-            if FileManager.default.fileExists(atPath: destinationPath),
+            if FileManager.default.fileExists(atPath: destination.path),
+               !ImportFileCopier.isSameFile(url, destination),
                seenFileNames.insert(fileName).inserted {
                 existingFileNames.append(fileName)
             }
@@ -162,6 +178,25 @@ final class FileImportHandler {
         case failure(String)
     }
 
+    /// Where a file goes, or nil when it is neither a game nor a BIOS.
+    private func target(for url: URL, preferredDestination: ImportDestination) -> (url: URL, category: String)? {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+        let ext = url.pathExtension.lowercased()
+        let documents = URL.documentsDirectory
+        let game = (documents.appendingPathComponent("iso/\(url.lastPathComponent)"), "Game")
+        let bios = (documents.appendingPathComponent("bios/\(url.lastPathComponent)"), "BIOS")
+        if preferredDestination == .bios {
+            return Self.biosExtensions.contains(ext) ? bios : nil
+        }
+        // A .bin is a CD game, a BIOS or just a part of something.
+        if Self.gameExtensions.contains(ext), ext != "bin" || ARMSX2Bridge.isGameImage(atPath: url.path) {
+            return game
+        }
+        return Self.biosExtensions.contains(ext) && ARMSX2Bridge.isBIOS(atPath: url.path) ? bios : nil
+    }
+
     private func importFile(
         _ url: URL,
         preferredDestination: ImportDestination,
@@ -177,72 +212,40 @@ final class FileImportHandler {
             return importPNACHFile(url, asCheat: true)
         }
 
-        let docsPath = URL.documentsDirectory.path
+        guard let (destination, category) = target(for: url, preferredDestination: preferredDestination) else {
+            NSLog("[ARMSX2 iOS Import] unsupported file: %@", fileName)
+            return .unsupported
+        }
 
-        // Determine destination
-        let destDir: String
-        let category: String
-
-        if preferredDestination == .game {
-            guard Self.gameExtensions.contains(ext) else {
-                NSLog("[ARMSX2 iOS Import] unsupported game file: %@", fileName)
-                return .unsupported
-            }
-            destDir = (docsPath as NSString).appendingPathComponent("iso")
-            category = "Game"
-        } else if preferredDestination == .bios {
-            guard Self.biosExtensions.contains(ext) else {
-                NSLog("[ARMSX2 iOS Import] unsupported BIOS file: %@", fileName)
-                return .unsupported
-            }
-
+        if preferredDestination == .bios {
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             let size = attrs?[.size] as? UInt64 ?? 0
             if size > 0 && size > Self.biosSizeThreshold {
                 NSLog("[ARMSX2 iOS Import] rejecting oversized BIOS candidate: %@ size=%llu", fileName, size)
                 return .failure(Self.oversizedBIOSImportMessage(for: fileName))
             }
-
-            destDir = (docsPath as NSString).appendingPathComponent("bios")
-            category = "BIOS"
-        } else if Self.gameExtensions.subtracting(Self.biosExtensions).contains(ext) {
-            destDir = (docsPath as NSString).appendingPathComponent("iso")
-            category = "Game"
-        } else if Self.biosExtensions.contains(ext) {
-            // Check file size to distinguish BIOS (.bin ~4MB) from game (.bin ~700MB)
-            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-            let size = attrs?[.size] as? UInt64 ?? 0
-            if ext == "bin" && size > Self.biosSizeThreshold {
-                destDir = (docsPath as NSString).appendingPathComponent("iso")
-                category = "Game"
-            } else {
-                destDir = (docsPath as NSString).appendingPathComponent("bios")
-                category = "BIOS"
-            }
-        } else {
-            NSLog("[ARMSX2 iOS Import] unsupported file: %@", fileName)
-            return .unsupported
         }
 
         // Create directory if needed
-        try? FileManager.default.createDirectory(atPath: destDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-        let destPath = (destDir as NSString).appendingPathComponent(fileName)
+        guard allowReplacingExistingFiles || !FileManager.default.fileExists(atPath: destination.path) else {
+            return .failure("\(fileName) already exists. Import it again and choose Replace to overwrite the current copy.")
+        }
 
         // Copy file
         do {
-            if FileManager.default.fileExists(atPath: destPath) {
-                guard allowReplacingExistingFiles else {
-                    return .failure("\(fileName) already exists. Import it again and choose Replace to overwrite the current copy.")
-                }
-                try FileManager.default.removeItem(atPath: destPath)
+            try ImportFileCopier.copy(from: url, to: destination)
+            if category == "BIOS" {
+                BIOSLibraryState.shared.refresh()
+                // The question that sent the player to Files has its answer.
+                if GameSession.shared.bootDisclaimerOffersBIOS { GameSession.shared.bootDisclaimerMessage = nil }
             }
-            try ImportFileCopier.copy(from: url, to: URL(fileURLWithPath: destPath))
-            NSLog("[ARMSX2 iOS Import] %@ imported: %@ -> %@", category, fileName, destPath)
-            let importedGame = category == "Game" ? ImportedGame(name: fileName, fileURL: URL(fileURLWithPath: destPath)) : nil
+            NSLog("[ARMSX2 iOS Import] %@ imported: %@ -> %@", category, fileName, destination.path)
+            let importedGame = category == "Game" ? ImportedGame(name: fileName, fileURL: destination) : nil
             return .success("\(category) imported: \(fileName)", importedGame: importedGame)
         } catch {
-            NSLog("[ARMSX2 iOS Import] failed: %@ -> %@ error=%@", fileName, destPath, error.localizedDescription)
+            NSLog("[ARMSX2 iOS Import] failed: %@ -> %@ error=%@", fileName, destination.path, error.localizedDescription)
             return .failure("\(fileName): \(error.localizedDescription)")
         }
     }
@@ -272,7 +275,7 @@ final class FileImportHandler {
         switch outcome {
         case .success:
             NSLog("[ARMSX2 iOS Import] PNACH imported: %@", fileName)
-            return .success("PNACH imported for \(name)")
+            return .success("PNACH imported for \((name as NSString).lastPathComponent)")
         case .invalid(let reason):
             return .failure(Self.failedPNACHImportMessage(for: fileName, errorDescription: reason))
         case .blockedByHardcore:
@@ -312,10 +315,17 @@ final class FileImportHandler {
 
     private static func unsupportedImportMessage(for fileNames: [String], destination: ImportDestination) -> String {
         let localized = SettingsStore.shared.localized
-        let reason = switch destination {
-        case .game: String(format: localized("Not a supported game image. Try a PS2 game file such as %@:"), formatList(gameExtensionList))
-        case .bios: String(format: localized("Not a PS2 BIOS file. Try a BIOS dump such as %@:"), formatList(biosExtensionList))
-        case .automatic, .pnachCheat: localized("Could not import. Try the matching Games, BIOS, or PNACH patch option:")
+        let extensions = Set(fileNames.map { ($0 as NSString).pathExtension.lowercased() })
+        let reason = if !extensions.isDisjoint(with: packedExtensions) {
+            localized(packedFileMessage)
+        } else if extensions == ["cue"] {
+            localized(cueFileMessage)
+        } else {
+            switch destination {
+            case .game: String(format: localized("Not a supported game image. Try a PS2 game file such as %@:"), formatList(gameExtensionList))
+            case .bios: String(format: localized("Not a PS2 BIOS file. Try a BIOS dump such as %@:"), formatList(biosExtensionList))
+            case .automatic, .pnachCheat: localized("Could not import. Try the matching Games, BIOS, or PNACH patch option:")
+            }
         }
         return ([reason] + fileNames.map { "• \($0)" }).joined(separator: "\n")
     }

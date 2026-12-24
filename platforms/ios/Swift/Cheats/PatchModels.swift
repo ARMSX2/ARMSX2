@@ -11,6 +11,7 @@ enum CheatsPatchesLaunchContext: Equatable {
 enum PatchIdentityState: Equatable {
     case known(crc: String)
     case libraryAwaitingFirstLaunch
+    case libraryDuringGame
     case inGameLoading
     case inGameUnavailable
 
@@ -25,6 +26,8 @@ enum PatchIdentityState: Equatable {
             return nil
         case .libraryAwaitingFirstLaunch:
             return "Boot this game once so ARMSX2 can identify it, then return to manage patches."
+        case .libraryDuringGame:
+            return "Stop the running game first, then try again."
         case .inGameLoading:
             return "Game information is still loading. Try again in a moment."
         case .inGameUnavailable:

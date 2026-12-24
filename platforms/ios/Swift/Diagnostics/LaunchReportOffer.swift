@@ -17,7 +17,7 @@ struct LaunchReportOffer: ViewModifier {
 
     private static let scanned = OSAllocatedUnfairLock(initialState: false)
 
-    // The sources RootView.activeControllerAlertKind reads: ControllerPrompt has one slot and shows over gameplay too.
+    // The sources RootView.activeControllerAlertKind reads: ControllerPrompt asks one at a time and shows over gameplay too.
     private var gateOpen: Bool {
         menuScreenActive && !showBootSplash && !session.automaticGameStartupPending
             && session.pendingJITGameBoot == nil && session.pendingRestartGame == nil

@@ -194,10 +194,8 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
     NSSet<UIOpenURLContext *> *launchURLContexts = connectionOptions.URLContexts;
     if (launchURLContexts.count > 0) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            for (UIOpenURLContext *ctx in launchURLContexts) {
-                NSLog(@"[ARMSX2 iOS DeepLink] cold-launch host=%@", ctx.URL.host);
-                [DeepLinkBridge handle:ctx.URL];
-            }
+            NSLog(@"[ARMSX2 iOS DeepLink] cold-launch hosts=%@", [launchURLContexts.allObjects valueForKeyPath:@"URL.host"]);
+            [DeepLinkBridge handle:[launchURLContexts.allObjects valueForKey:@"URL"]];
         });
     }
 }
@@ -394,10 +392,7 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
 
 #pragma mark - Deep-link handling
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts {
-    for (UIOpenURLContext *context in URLContexts) {
-        NSURL *url = context.URL;
-        [DeepLinkBridge handle:url];
-    }
+    [DeepLinkBridge handle:[URLContexts.allObjects valueForKey:@"URL"]];
 }
 
 #pragma mark - BIOS discovery
@@ -434,14 +429,14 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
     }
 
     // 1b. Auto-move BIOS files from Documents/ root to bios/ subfolder.
-    // availableISOs treats a .bin over 50 MB as a game image, so the size range
-    // keeps a game left in Documents from being moved out of the library.
+    // The size range and the disc check keep a game left in Documents from being
+    // moved out of the library.
     for (NSString *file in [fm contentsOfDirectoryAtPath:docs error:nil]) {
         NSString *ext = file.pathExtension.lowercaseString;
         if ([ext isEqualToString:@"bin"] || [ext isEqualToString:@"rom"]) {
             NSString *src = [docs stringByAppendingPathComponent:file];
             const unsigned long long size = [[fm attributesOfItemAtPath:src error:nil] fileSize];
-            if (size < 1024 * 1024 || size > 50 * 1024 * 1024)
+            if (size < 1024 * 1024 || size > 50 * 1024 * 1024 || [ARMSX2Bridge isGameImageAtPath:src])
                 continue;
             NSString *dst = [biosDir stringByAppendingPathComponent:file];
             if (![fm fileExistsAtPath:dst]) {

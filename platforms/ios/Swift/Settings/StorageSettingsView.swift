@@ -6,6 +6,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private struct StorageReport: Sendable, Equatable {
+    var gameBytes: Int64 = 0
+    var saveStateBytes: Int64 = 0
+    var texturePackBytes: Int64 = 0
+    var freeBytes: Int64?
     var appCacheBytes: Int64 = 0
     var textureDumpBytes: Int64 = 0
     var diagnosticLogBytes: Int64 = 0
@@ -24,6 +28,7 @@ private struct StorageClearResult: Sendable {
 }
 
 private struct StoragePaths: Sendable {
+    let documentsURL: URL
     let emulatorCacheURL: URL
     let systemCachesURL: URL?
     let temporaryURL: URL
@@ -40,6 +45,7 @@ private struct StoragePaths: Sendable {
         let documentsURL = URL.documentsDirectory
         let systemCachesURL = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
         return StoragePaths(
+            documentsURL: documentsURL,
             emulatorCacheURL: documentsURL.appendingPathComponent("cache", isDirectory: true),
             systemCachesURL: systemCachesURL,
             temporaryURL: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true),
@@ -165,11 +171,20 @@ private enum StorageCleaner {
     }
 
     private static func awaitableReport(paths: StoragePaths) -> StorageReport {
-        StorageReport(
+        let textureDumpBytes = textureDumpDirectories(in: paths.textureRootURL).reduce(Int64(0)) { partial, url in
+            partial + directorySize(url)
+        }
+        // Games can also lie beside the iso folder, straight in Documents.
+        let looseGames = ((try? FileManager.default.contentsOfDirectory(at: paths.documentsURL, includingPropertiesForKeys: nil)) ?? [])
+            .filter { FileImportHandler.gameExtensions.contains($0.pathExtension.lowercased()) }
+        let gameURLs = ["iso", "hostfs"].map { paths.documentsURL.appendingPathComponent($0) } + looseGames
+        return StorageReport(
+            gameBytes: gameURLs.reduce(0) { $0 + directorySize($1) },
+            saveStateBytes: directorySize(paths.documentsURL.appendingPathComponent("sstates")),
+            texturePackBytes: directorySize(paths.textureRootURL) - textureDumpBytes,
+            freeBytes: ChdConverter.freeBytes(at: paths.documentsURL),
             appCacheBytes: directorySize(paths.emulatorCacheURL) + directorySize(paths.systemCachesURL) + directorySize(paths.temporaryURL),
-            textureDumpBytes: textureDumpDirectories(in: paths.textureRootURL).reduce(Int64(0)) { partial, url in
-                partial + directorySize(url)
-            },
+            textureDumpBytes: textureDumpBytes,
             diagnosticLogBytes: directorySize(paths.logsURL) + directorySize(paths.reportsURL) + directorySize(paths.liveLogURL),
             stateSafetyBackupBytes: directorySize(paths.stateSafetyBackupsURL),
             graphicsCaptureBytes: directorySize(paths.graphicsCapturesURL)
@@ -315,6 +330,9 @@ struct StorageSettingsView: View {
                 }
 
                 SettingsGroup("Usage") {
+                    LabeledContent(settings.localized("Games"), value: formatBytes(report.gameBytes))
+                    LabeledContent(settings.localized("Save States"), value: formatBytes(report.saveStateBytes))
+                    LabeledContent(settings.localized("Texture Packs"), value: formatBytes(report.texturePackBytes))
                     LabeledContent(settings.localized("App Cache"), value: formatBytes(report.appCacheBytes))
                     LabeledContent(settings.localized("Texture Dumps"), value: formatBytes(report.textureDumpBytes))
                     LabeledContent(settings.localized("Diagnostic Logs"), value: formatBytes(report.diagnosticLogBytes))
@@ -322,6 +340,9 @@ struct StorageSettingsView: View {
                     LabeledContent(settings.localized("Generated Total"), value: formatBytes(report.totalGeneratedBytes))
                     if report.graphicsCaptureBytes > 0 {
                         LabeledContent(settings.localized("Graphics Captures"), value: formatBytes(report.graphicsCaptureBytes))
+                    }
+                    if let free = report.freeBytes {
+                        LabeledContent(settings.localized("Free Space"), value: formatBytes(free))
                     }
 
                     SettingsButton("Refresh Storage Usage", id: "settings.storage.refresh", icon: "arrow.clockwise") {

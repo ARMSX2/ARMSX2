@@ -216,10 +216,14 @@ final class ChdConverter {
         notice = nil
         do {
             try ARMSX2Bridge.deleteGameFile(atPath: id)
-            // Favourite and custom name follow the game once the CHD is the only copy.
+            // Favourite, custom name and place follow the game once the CHD is the only copy.
             let newKey = Self.libraryKey(jobs[index], chdPath: chdPath)
             ARMSX2Bridge.moveGameKey(from: jobs[index].oldKey, to: newKey)
             GameDisplayNameStore.shared.moveDisplayName(from: jobs[index].oldKey, to: newKey)
+            GameLibraryModel.shared.arrangement.rename(
+                ISOEntry.libraryKey(jobs[index].oldKey, isExternal: jobs[index].isExternal),
+                to: ISOEntry.libraryKey(newKey, isExternal: jobs[index].isExternal)
+            )
             jobs[index].status = .deletedOriginal(savedBytes: max(0, jobs[index].sourceBytes - chdBytes))
             estimates[id] = nil
             savePendingChoices()
@@ -241,9 +245,10 @@ final class ChdConverter {
         NotificationCenter.default.post(name: Self.didChangeLibraryNotification, object: nil)
     }
 
-    /// Internal games are keyed by file name, external ones by full path.
+    /// Internal games are keyed by their name inside iso, external ones by full path.
     private static func libraryKey(_ job: Job, chdPath: String) -> String {
-        job.isExternal ? chdPath : URL(fileURLWithPath: chdPath).lastPathComponent
+        job.isExternal ? chdPath : ((job.oldKey as NSString).deletingLastPathComponent as NSString)
+            .appendingPathComponent((chdPath as NSString).lastPathComponent)
     }
 
     private static func fileSize(_ path: String) -> Int64? {
@@ -414,7 +419,7 @@ final class ChdConverter {
         }
     }
 
-    private static func freeBytes(at folder: URL) -> Int64? {
+    nonisolated static func freeBytes(at folder: URL) -> Int64? {
         let values = try? folder.resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
         ])
