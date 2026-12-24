@@ -31,8 +31,8 @@
 //     only when a set changes it, so a pass whose first reader declares what the previous pass
 //     ended on is never untiled, and its reads sample stale memory (Beyond Good & Evil on the
 //     Adreno 740: a draw-shaped patch of the previous frame). The create flag is re-read at every
-//     pass begin and does not have this. GSLoopEnableWritesForDraw makes the first reader of each
-//     pass write zero first.
+//     pass begin and does not have this. So a pass that ends with a loop declared sets none first
+//     (GSDeviceVK::EndRenderPass), and every pass starts from none.
 //   * the primitive mode follows `dyn.feedback_loops | pipeline_feedback_loops`, so with the
 //     pipeline half zero it changes draw by draw.
 //   * the pipeline half is zero: vk_graphics_state.c derives feedback_loop_not_input_only from
@@ -44,9 +44,12 @@
 // attachment in VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT, which it always is on this
 // road, so the layout is what makes the read legal, not either spelling.
 //
-// ⚠️ Mesa resets the dynamic feedback-loop value to zero when filling a pipeline's static state
-// and copies it on every bind, so on any Mesa driver it must be re-set after binding the pipeline
-// and before each draw. It cannot be set once per pass.
+// ⚠️ The value belongs to the command buffer, not to the pipeline. Binding a pipeline that has the
+// dynamic state leaves the value alone, and draws that read alternate with draws that do not, so each
+// of them sets its own after the bind. Binding a pipeline without the dynamic state should put "none"
+// in place, and Turnip does not do it on the Adreno 6xx. A loop still declared there after its pass
+// makes the GPU finish all earlier draws before each later one, and keeps draws out of the driver's
+// run entry, until something sets none.
 //
 // The spelling changes nothing visible: the declared draws, the passes opened and the attachment
 // layout are unchanged, so the pass collapse the carry buys is preserved.
@@ -111,24 +114,6 @@ constexpr bool GSLoopSpellingFallsBackToCreateFlag(const GSDynamicFeedbackLoopIn
 {
 	return in.spelling == GSLoopDeclarationSpelling::DynamicPerDraw && in.device_measured && in.layout_road_live &&
 	       !in.dynamic_state_available;
-}
-
-/// The values one draw hands vkCmdSetAttachmentFeedbackLoopEnableEXT, in order.
-struct GSLoopEnableWrites
-{
-	u32 count;
-	u32 values[2];
-};
-
-/// What to write for a draw declaring `aspects`, given whether an earlier draw in the same render
-/// pass already declared a loop. The first reader of a pass writes zero before its aspects so the
-/// value always changes: the runtime marks the state dirty only on a change, and it keeps the value
-/// across passes, so a pass opening on the aspects the previous pass ended on would stay tiled.
-constexpr GSLoopEnableWrites GSLoopEnableWritesForDraw(u32 aspects, bool declared_in_pass)
-{
-	if (aspects != 0 && !declared_in_pass)
-		return {2, {0, aspects}};
-	return {1, {aspects, 0}};
 }
 
 // These pin the default. One failing means the shipped road changed spelling by accident.

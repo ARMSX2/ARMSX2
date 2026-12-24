@@ -9512,7 +9512,6 @@ void GSDeviceVK::BeginRenderPass(VkRenderPass rp, const GSVector4i& rect)
 		EndRenderPass();
 
 	m_current_render_pass = rp;
-	m_loop_declared_in_pass = false;
 	m_current_render_pass_area = rect;
 	CountRenderPassArea(rect);
 
@@ -9540,7 +9539,6 @@ void GSDeviceVK::BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, c
 		EndRenderPass();
 
 	m_current_render_pass = rp;
-	m_loop_declared_in_pass = false;
 	m_current_render_pass_area = rect;
 	CountRenderPassArea(rect);
 
@@ -9591,6 +9589,10 @@ void GSDeviceVK::EndRenderPass()
 	m_render_passes_since_submit++;
 	m_render_pass_serial++;
 
+	// A loop the last draw declared would stay declared for the draws of the passes after this one, whose pipelines need
+	// not have the dynamic state (GSDynamicFeedbackLoopPolicy.h). The pipeline that declared it is still bound here.
+	if (m_declared_loop != 0)
+		DeclareFeedbackLoop(0);
 	vkCmdEndRenderPass(GetCurrentCommandBuffer());
 }
 
@@ -11897,7 +11899,9 @@ void GSDeviceVK::DeclareDrawFeedbackLoop(const GSHWDrawConfig& config, const Pip
 	// only they may be SET: calling a dynamic-state setter for state the bound pipeline specified
 	// statically is itself illegal (VUID-vkCmdDraw*-None-08608, which the Khronos layer raises on
 	// every ordinary draw if this early-out is missing). A pipeline without the dynamic state has
-	// no loop to declare anyway -- its static value is "none", which is what those draws want.
+	// no loop to declare: its own value is "none". Turnip on the Adreno 6xx keeps the value set last
+	// instead, and that is "none" too: EndRenderPass sees to it, and a pass with a declared loop
+	// holds no such pipeline after its first reader.
 	if (!pipe.IsRTFeedbackLoop() && !pipe.IsTestingAndSamplingDepth())
 		return;
 
@@ -11916,15 +11920,11 @@ void GSDeviceVK::DeclareDrawFeedbackLoop(const GSHWDrawConfig& config, const Pip
 
 void GSDeviceVK::DeclareFeedbackLoop(VkImageAspectFlags aspects)
 {
-	// ⚠️ Issued after the pipeline bind, every draw, deliberately. The Mesa runtime resets this
-	// value while filling a bound pipeline's static state, so a value set once per pass would be
-	// gone by the second draw. VK_IMAGE_ASPECT_NONE is the legal way to say "no loop". The first
-	// reader of a pass writes it twice; see GSLoopEnableWritesForDraw.
-	const GSLoopEnableWrites writes = GSLoopEnableWritesForDraw(aspects, m_loop_declared_in_pass);
-	for (u32 i = 0; i < writes.count; i++)
-		vkCmdSetAttachmentFeedbackLoopEnableEXT(GetCurrentCommandBuffer(), writes.values[i]);
-	if (aspects != 0)
-		m_loop_declared_in_pass = true;
+	// ⚠️ Issued after the pipeline bind, every draw, deliberately: the value stays until it is set
+	// again, and a draw that reads nothing must not have the one of a reader before it.
+	// VK_IMAGE_ASPECT_NONE is the legal way to say "no loop".
+	vkCmdSetAttachmentFeedbackLoopEnableEXT(GetCurrentCommandBuffer(), aspects);
+	m_declared_loop = aspects;
 }
 
 void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, GSTextureVK* draw_ds,

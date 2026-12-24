@@ -63,6 +63,13 @@ namespace FakeVulkan
 		VkDescriptorImageInfo texture = {};
 		VkDescriptorSet set = VK_NULL_HANDLE;
 		VkPipeline pipeline = VK_NULL_HANDLE;
+		/// The aspects vkCmdSetAttachmentFeedbackLoopEnableEXT set last. Binding a pipeline without that dynamic state
+		/// leaves them, as our Turnip does on the Adreno 6xx.
+		VkImageAspectFlags loop = 0;
+		bool loop_changed = false; ///< since the last draw
+		bool loop_set = false; ///< since the last pipeline was bound
+		/// A draw in this render pass found a loop that had changed, which is when Turnip stops tiling the pass.
+		bool untiled = false;
 	};
 
 	struct Draw
@@ -139,6 +146,11 @@ namespace FakeVulkan
 		std::vector<Draw> draws;
 		std::vector<IndexedDraw> indexed_draws;
 		u32 runs = 0; ///< calls of the run entry
+		/// The pipelines that have the feedback loop as dynamic state, how often it was set, and the draws it was set for
+		/// with another pipeline bound, which the specification forbids.
+		std::set<VkPipeline> loop_pipelines;
+		u32 loop_sets = 0;
+		u32 loop_sets_forbidden = 0;
 		u32 submits = 0;
 
 		/// While this is off, a submission is unfinished until something waits for it or for a later one.
@@ -296,6 +308,14 @@ namespace FakeVulkan
 	};
 
 	inline PFN_vkVoidFunction Find(const char* name);
+
+	/// What a draw does with the feedback loop its command buffer has set.
+	inline void UseLoop(CommandBuffer& cb)
+	{
+		state.loop_sets_forbidden += cb.loop_set && !state.loop_pipelines.contains(cb.pipeline);
+		cb.untiled |= cb.loop_changed && cb.loop != 0;
+		cb.loop_changed = false;
+	}
 
 	inline void ResetQueries(VkQueryPool pool, u32 first, u32 count)
 	{
@@ -502,10 +522,16 @@ namespace FakeVulkan
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkCreateGraphicsPipelines,
-				[](VkDevice, VkPipelineCache, u32 count, const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*,
-					VkPipeline* out) {
+				[](VkDevice, VkPipelineCache, u32 count, const VkGraphicsPipelineCreateInfo* infos,
+					const VkAllocationCallbacks*, VkPipeline* out) {
 					for (u32 i = 0; i < count; i++)
+					{
 						out[i] = NewHandle<VkPipeline>();
+						const VkPipelineDynamicStateCreateInfo* const dynamic = infos[i].pDynamicState;
+						const std::span states(dynamic ? dynamic->pDynamicStates : nullptr, dynamic ? dynamic->dynamicStateCount : 0);
+						if (std::ranges::find(states, VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT) != states.end())
+							state.loop_pipelines.insert(out[i]);
+					}
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkCreateComputePipelines,
@@ -594,6 +620,19 @@ namespace FakeVulkan
 			ENTRY(vkCmdBindPipeline,
 				[](VkCommandBuffer cmd, VkPipelineBindPoint, VkPipeline pipeline) {
 					state.command_buffers[cmd].pipeline = pipeline;
+					state.command_buffers[cmd].loop_set = false;
+				}),
+			ENTRY(vkCmdBeginRenderPass,
+				[](VkCommandBuffer cmd, const VkRenderPassBeginInfo*, VkSubpassContents) {
+					state.command_buffers[cmd].untiled = false;
+				}),
+			ENTRY(vkCmdSetAttachmentFeedbackLoopEnableEXT,
+				[](VkCommandBuffer cmd, VkImageAspectFlags aspects) {
+					CommandBuffer& cb = state.command_buffers[cmd];
+					cb.loop_changed |= cb.loop != aspects;
+					cb.loop = aspects;
+					cb.loop_set = true;
+					state.loop_sets++;
 				}),
 			ENTRY(vkCmdPushDescriptorSetKHR,
 				[](VkCommandBuffer cmd, VkPipelineBindPoint, VkPipelineLayout, u32, u32 count,
@@ -617,10 +656,12 @@ namespace FakeVulkan
 				}),
 			ENTRY(vkCmdDraw,
 				[](VkCommandBuffer cmd, u32 vertices, u32, u32, u32) {
+					UseLoop(state.command_buffers[cmd]);
 					state.draws.push_back({vertices, state.command_buffers[cmd]});
 				}),
 			ENTRY(vkCmdDrawIndexed,
 				[](VkCommandBuffer cmd, u32 indices, u32, u32 first_index, s32, u32) {
+					UseLoop(state.command_buffers[cmd]);
 					state.indexed_draws.push_back({first_index, indices, 0, state.command_buffers[cmd]});
 				}),
 			ENTRY(vkCmdResetQueryPool,
@@ -821,6 +862,7 @@ namespace FakeVulkan
 			const Run::Group& g = run->groups[i];
 			const Run::State& s = run->states[g.state];
 			cb.pipeline = s.pipeline;
+			cb.loop_set = false;
 			cb.scissor = g.scissor;
 			cb.texture = {};
 			if (s.tex_mask & 1)
@@ -828,6 +870,7 @@ namespace FakeVulkan
 				const Run::Texture& t = run->textures[g.tex_first];
 				cb.texture = {t.sampler, t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 			}
+			UseLoop(cb);
 			state.indexed_draws.push_back({g.first_index, g.index_count, state.runs, cb});
 		}
 		cb.texture = {};

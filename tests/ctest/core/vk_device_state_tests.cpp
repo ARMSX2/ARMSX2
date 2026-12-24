@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // What GSDeviceVK records after something interrupts it: a command buffer submitted in the middle of a present, a
-// descriptor set the driver cannot give, a changed setting, draws held until later ones are recorded. Each draw has to
-// be recorded with the state it was asked for with.
+// descriptor set the driver cannot give, a changed setting, draws held until later ones are recorded, a render pass that
+// ends on a draw that reads its target. Each draw has to be recorded with the state it was asked for with.
 
 #include "FakeVulkanDriver.h"
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
@@ -298,6 +298,157 @@ TEST_F(VkHeldTwins, ASecondDrawWithItsOwnCallsAfterARunBindsItsTexture)
 	}
 	EXPECT_NE(state.indexed_draws[4].run, 0u);
 	EXPECT_EQ(state.indexed_draws[5].run, 0u);
+}
+
+namespace
+{
+	/// Draws that read their target in the render pass, on a driver that is told so before each of them.
+	class VkDeclaredLoop : public VkDeviceState
+	{
+	protected:
+		static FakeVulkan::Gpu Turnip()
+		{
+			return {.name = "Turnip Adreno (TM) 650",
+				.vendor_id = GpuVendorID::Qualcomm,
+				.driver_id = VK_DRIVER_ID_MESA_TURNIP,
+				.driver_info = "Mesa 27.0.0-devel (git-axfl3-001)",
+				.extensions = {"VK_KHR_push_descriptor", "VK_KHR_driver_properties",
+					"VK_EXT_attachment_feedback_loop_layout", "VK_EXT_attachment_feedback_loop_dynamic_state"},
+				.features = {"attachmentFeedbackLoopLayout", "attachmentFeedbackLoopDynamicState"},
+				.run_entry = true};
+		}
+
+		void OpenTargets(FakeVulkan::Gpu gpu)
+		{
+			Open(std::move(gpu));
+			ASSERT_TRUE(m_opened);
+			for (GSTexture*& rt : m_targets)
+				ASSERT_TRUE(rt = g_gs_device->CreateRenderTarget(256, 256, GSTexture::Format::Color));
+		}
+
+		/// A draw into the first or the second target. One that does not read keeps the open pass on its target.
+		void Draw(u32 target, bool reads)
+		{
+			GSVertex vertices[3] = {};
+			const u16 indices[3] = {0, 1, 2};
+			GSHWDrawConfig config = {};
+			config.rt = m_targets[target];
+			config.verts = vertices;
+			config.indices = indices;
+			config.nverts = 3;
+			config.nindices = 3;
+			config.indices_per_prim = 3;
+			config.topology = GSHWDrawConfig::Topology::Triangle;
+			config.drawarea = GSVector4i(0, 0, 256, 256);
+			config.scissor = config.drawarea;
+			config.colormask.wrgba = 0xF;
+			config.ps.fbmask = reads;
+			config.road.rt_loop = reads;
+			config.road.carry_rt = true;
+			g_gs_device->RenderHW(config);
+		}
+
+		const FakeVulkan::CommandBuffer& Recorded(size_t i) const { return state.indexed_draws.at(i).state; }
+
+		void TearDown() override
+		{
+			for (GSTexture* rt : m_targets)
+			{
+				if (g_gs_device && rt)
+					g_gs_device->Recycle(rt);
+			}
+			DeviceTest::TearDown();
+		}
+
+		std::array<GSTexture*, 2> m_targets = {};
+	};
+} // namespace
+
+// The driver makes a draw wait for the GPU while a loop is declared, and its run entry takes none. The draws of a pass
+// whose pipelines have no loop to declare do not write the value, so the pass before has to leave none.
+TEST_F(VkDeclaredLoop, APassAfterAReaderHasNoLoopDeclared)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenTargets(Turnip()));
+	Draw(0, true);
+	for (u32 i = 0; i < 4; i++)
+		Draw(1, false);
+	GSDeviceVK::GetInstance()->EndRenderPass();
+
+	ASSERT_EQ(state.indexed_draws.size(), 5u);
+	EXPECT_EQ(Recorded(0).loop, VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT));
+	for (u32 i = 1; i < 5; i++)
+	{
+		EXPECT_EQ(Recorded(i).loop, 0u) << "draw " << i;
+		EXPECT_FALSE(Recorded(i).untiled) << "draw " << i;
+		EXPECT_NE(state.indexed_draws[i].run, 0u) << "draw " << i;
+	}
+	EXPECT_EQ(state.loop_sets_forbidden, 0u);
+}
+
+// The driver stops tiling a pass only where a draw finds a loop that changed. Told the value it already has, it would
+// tile the pass, and the draws would read old memory. So a pass cannot open on the value the last one ended on.
+TEST_F(VkDeclaredLoop, EveryPassWithAReaderIsUntiled)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenTargets(Turnip()));
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	for (u32 pass = 0; pass < 4; pass++)
+	{
+		Draw(pass & 1, true);
+		Draw(pass & 1, true);
+	}
+	// A submit in the middle of the pass, which goes on in the next command buffer.
+	dev->ExecuteCommandBufferAndRestartRenderPass(false, nullptr);
+	Draw(1, true);
+	Draw(0, false);
+	dev->EndRenderPass();
+
+	ASSERT_EQ(state.indexed_draws.size(), 10u);
+	for (u32 i = 0; i < 9; i++)
+	{
+		EXPECT_EQ(Recorded(i).loop, VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT)) << "draw " << i;
+		EXPECT_TRUE(Recorded(i).untiled) << "draw " << i;
+	}
+	EXPECT_EQ(Recorded(9).loop, 0u);
+	EXPECT_FALSE(Recorded(9).untiled);
+	EXPECT_EQ(state.loop_sets_forbidden, 0u);
+}
+
+// One write for each draw whose pipeline has the loop, and one more only where a pass ends on a reader.
+TEST_F(VkDeclaredLoop, OnlyAPassThatEndsOnAReaderWritesAtItsEnd)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenTargets(Turnip()));
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	Draw(0, false);
+	dev->EndRenderPass();
+	EXPECT_EQ(state.loop_sets, 0u);
+
+	Draw(0, true);
+	Draw(0, false);
+	dev->EndRenderPass();
+	EXPECT_EQ(state.loop_sets, 2u);
+
+	Draw(0, true);
+	dev->EndRenderPass();
+	EXPECT_EQ(state.loop_sets, 4u);
+
+	Draw(0, false);
+	dev->EndRenderPass();
+	EXPECT_EQ(state.loop_sets, 4u);
+}
+
+// Without the dynamic state the pipelines declare the loop, and the driver has no function to set it with.
+TEST_F(VkDeclaredLoop, WithoutTheDynamicStateNothingIsSet)
+{
+	FakeVulkan::Gpu gpu = Turnip();
+	gpu.extensions.erase("VK_EXT_attachment_feedback_loop_dynamic_state");
+	gpu.features.erase("attachmentFeedbackLoopDynamicState");
+	gpu.missing_functions = {"vkCmdSetAttachmentFeedbackLoopEnableEXT"};
+	ASSERT_NO_FATAL_FAILURE(OpenTargets(std::move(gpu)));
+	Draw(0, true);
+	Draw(1, false);
+	GSDeviceVK::GetInstance()->EndRenderPass();
+	ASSERT_EQ(state.indexed_draws.size(), 2u);
+	EXPECT_EQ(state.loop_sets, 0u);
 }
 
 TEST_F(VkGpuTimer, TheCommandBufferResetsItsQueries)

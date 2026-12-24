@@ -238,8 +238,8 @@ public:
 	// exists -- a pipeline's dynamic-state list cannot be changed afterwards -- and read in
 	// CreateTFXPipeline and per draw in DoRenderHW.
 	bool m_declare_loop_per_draw = false;
-	// A draw in the current render pass has declared a feedback loop (GSLoopEnableWritesForDraw).
-	bool m_loop_declared_in_pass = false;
+	// The aspects the last vkCmdSetAttachmentFeedbackLoopEnableEXT set. None between render passes.
+	VkImageAspectFlags m_declared_loop = 0;
 
 	// Take the attachment-feedback-loop spelling even on a device that advertises
 	// rasterization-order attachment access. Decided by GSSelfReadRoadPolicy.h, written once in
@@ -1289,9 +1289,9 @@ public:
 
 	/// The per-draw half of the dynamic feedback-loop spelling. Declares this draw's loop (or its
 	/// absence) with vkCmdSetAttachmentFeedbackLoopEnableEXT. A no-op
-	/// unless m_declare_loop_per_draw. Must be called AFTER the pipeline bind and before the
-	/// draw: the Mesa runtime resets the dynamic value on every bind, so it cannot be set once
-	/// per pass. See GSDynamicFeedbackLoopPolicy.h.
+	/// unless m_declare_loop_per_draw. Must be called for every draw, AFTER the pipeline bind and
+	/// before the draw: the value of the draw before stays set otherwise. See
+	/// GSDynamicFeedbackLoopPolicy.h.
 	void DeclareDrawFeedbackLoop(const GSHWDrawConfig& config, const PipelineSelector& pipe);
 	/// Writes `aspects` as the bound pipeline's feedback loop (the per-draw spelling only), after its bind.
 	void DeclareFeedbackLoop(VkImageAspectFlags aspects);
