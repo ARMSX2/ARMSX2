@@ -396,7 +396,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             ConfigStore.saveSetupChoices(autoTune = state.value.autoTune)
         }
         // The driver page was this version's driver offer, so the library does not make it again.
-        if (SetupStep.Driver in state.value.steps) com.armsx2.DriverUpdateOffer.settle()
+        if (com.armsx2.DriverUpdateOffer.setupSettles(GpuInfo.rendererName())) com.armsx2.DriverUpdateOffer.settle()
         val previousRoot = MainActivityRuntime.currentInitDataRoot()
         MainActivityRuntime.finishSetup()
         // No folder chosen means app-private storage, which is what the pin holds in that case;
