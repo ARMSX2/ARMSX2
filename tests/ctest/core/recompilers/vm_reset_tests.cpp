@@ -19,6 +19,7 @@
 #include "StubHostTasks.h"
 
 #include "Achievements.h"
+#include "AutoTune/AutoTuneApplier.h"
 #include "Autosave.h"
 #include "CDVD/CDVDcommon.h"
 #include "COP0.h"
@@ -2529,6 +2530,44 @@ TEST_F(VMSettings, CardsOfAGameWhoseSettingsCannotBeReadAreNotSwapped)
 			CHECK_IN_CHILD(file.Load());
 			CHECK_IN_CHILD(file.GetStringValue("MemoryCards", kCardKeys[0]) == "game.ps2");
 			CHECK_IN_CHILD(!file.ContainsValue("MemoryCards", kCardKeys[1]));
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// Auto-tune stores what it has learned beside what the player chose for the game.
+TEST_F(VMSettings, AutoTuneDoesNotReplaceAGamesSettingsThatCannotBeRead)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithSettings();
+			const std::string disc = EmuFolders::DataRoot + "/Game.iso";
+			const std::vector<u8> image = DiscImageTest::MakeImage("SLUS_999.12", 0xc00000);
+			CHECK_IN_CHILD(FileSystem::WriteBinaryFile(disc.c_str(), image.data(), image.size()));
+			CHECK_IN_CHILD(VMManager::ChangeDisc(CDVD_SourceType::Iso, disc));
+			INISettingsInterface file(VMManager::GetGameSettingsPath("SLUS-99912", VMManager::GetDiscCRC()));
+			const auto auto_tune_stores = [](float resolution) {
+				return AutoTune::EditRunningGameFile(
+					[resolution](SettingsInterface& ini) { ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", resolution); });
+			};
+
+			// A game that has no file yet gets one.
+			CHECK_IN_CHILD(auto_tune_stores(4.0f));
+			CHECK_IN_CHILD(file.Load() && file.GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f) == 4.0f);
+			file.SetBoolValue("EmuCore", "EnableCheats", true);
+			CHECK_IN_CHILD(file.Save());
+
+			CHECK_IN_CHILD(chmod(file.GetFileName().c_str(), 0) == 0);
+			if (FileSystem::ReadFileToString(file.GetFileName().c_str()).has_value())
+				PassAndDeleteData(); // this user may read every file
+			CHECK_IN_CHILD(!auto_tune_stores(3.0f));
+			CHECK_IN_CHILD(chmod(file.GetFileName().c_str(), 0600) == 0);
+			CHECK_IN_CHILD(file.Reload() && file.GetBoolValue("EmuCore", "EnableCheats", false));
+			CHECK_IN_CHILD(file.GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f) == 4.0f);
+
+			CHECK_IN_CHILD(auto_tune_stores(2.0f));
+			CHECK_IN_CHILD(file.Reload() && file.GetBoolValue("EmuCore", "EnableCheats", false));
+			CHECK_IN_CHILD(file.GetFloatValue("EmuCore/GS", "upscale_multiplier", 0.0f) == 2.0f);
 			PassAndDeleteData();
 		},
 		::testing::ExitedWithCode(0), "");

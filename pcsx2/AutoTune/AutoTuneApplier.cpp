@@ -883,7 +883,11 @@ bool AutoTune::EditRunningGameFile(const std::function<void(SettingsInterface&)>
 
 	std::lock_guard lock(s_file_mutex);
 	INISettingsInterface ini(path);
-	ini.Load(); // a game with no file yet starts from an empty one
+	if (!ini.Reload()) // true for a game with no file yet, which gets one
+	{
+		Console.Warning("AutoTune: cannot read '%s'; it stays as it is.", path.c_str());
+		return false;
+	}
 	edit(ini);
 	return ini.Save();
 }

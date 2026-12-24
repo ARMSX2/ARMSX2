@@ -234,7 +234,7 @@ namespace AutoTune
 	u32 RunningGameFileCRC();
 
 	/// Loads the running game's settings file, lets `edit` change it and saves it; false when the game has no file
-	/// name (no CRC) or it could not be saved. CPU thread.
+	/// name (no CRC), or the file could not be read, which leaves it alone, or not be saved. CPU thread.
 	bool EditRunningGameFile(const std::function<void(SettingsInterface&)>& edit);
 
 	// The per-game record: any thread, no VM needed.
