@@ -159,7 +159,7 @@ internal class Pictures(
         }
     }
 
-    operator fun contains(name: String): Boolean = name in images
+    operator fun contains(name: String): Boolean = name in images || numbers[name] != null
 
     private fun spacing(sheet: Sheet, image: Bitmap): Spacing = spacings.getOrPut(sheet) {
         val pixels = IntArray(if (sheet.shaped) image.width * image.height else 0)

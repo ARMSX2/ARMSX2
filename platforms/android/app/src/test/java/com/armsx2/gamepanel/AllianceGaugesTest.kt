@@ -3,7 +3,6 @@
 
 package com.armsx2.gamepanel
 
-import android.graphics.Bitmap
 import com.armsx2.i18n.I18n
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,11 +35,8 @@ class AllianceGaugesTest {
     private fun GamePanelFrame.mark(index: Int, kind: Int, east: Int, north: Int) =
         put(marks + index, (kind shl 28) or ((east / 4 and 0x3fff) shl 14) or (north / 4 and 0x3fff))
 
-    /** A picture that stands for numbers, as [Pictures.numbers] takes it. */
-    private fun numbers(vararg values: Int): Bitmap {
-        val pixels = values.flatMap { listOf(it ushr 16, it and 0xffff) }.map { it or (255 shl 24) }.toIntArray()
-        return Bitmap.createBitmap(pixels, pixels.size, 1, Bitmap.Config.ARGB_8888)
-    }
+    /** What [Pictures.numbers] gives for a picture that stands for these. */
+    private fun numbers(vararg values: Int) = FloatArray(values.size) { Float.fromBits(values[it]) }
 
     private fun texts(size: Int, vararg texts: String) = numbers(
         *texts.flatMap { text -> text.padEnd(size, '\u0000').chunked(4).map { four -> four.foldIndexed(0) { i, sum, c -> sum or (c.code shl 8 * i) } } }.toIntArray(),
@@ -48,7 +44,7 @@ class AllianceGaugesTest {
 
     /** A map of 400 pixels each way, with its upper left corner at -200 and 1000. */
     private fun mapOf(perPixel: Float) = mapOf(
-        "map" to Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888),
+        "map" to FloatArray(0),
         "mapat" to numbers(*listOf(-200f, 1000f, perPixel, 400f, 400f).map { it.toRawBits() }.toIntArray()),
     )
 
@@ -62,8 +58,8 @@ class AllianceGaugesTest {
     private fun isMark(shape: NotingPen.Shape) = abs(shape.right - shape.left - 46f * .64f) < .01f
 
     private fun drawn(
-        v: GamePanelFrame, images: Map<String, Bitmap> = names, gauges: AllianceGauges = AllianceGauges(), height: Float = 896f,
-    ) = NotingPen(height, Pictures(images)).also { it.page(gauges, v) }
+        v: GamePanelFrame, images: Map<String, FloatArray> = names, gauges: AllianceGauges = AllianceGauges(), height: Float = 896f,
+    ) = NotingPen(height, Pictures(emptyMap(), known = images)).also { it.page(gauges, v) }
 
     // They cross from C++ as bare numbers.
     @Test fun theEmulatorPutsItsValuesWhereThePageLooks() {
@@ -146,11 +142,11 @@ class AllianceGaugesTest {
         assertTrue(pen.tapOn("ALL 2"))
         pen.page(gauges, v)
         for (text in listOf("To Battle a God", "Find it", "2 of 5 found", "2/5", "MAP")) assertTrue(text, pen.has(text))
-        assertEquals("the map is not on the page", setOf(Item.Party, Item.Magic, Item.Money), gauges.draws(Pictures(images)))
+        assertEquals("the map is not on the page", setOf(Item.Party, Item.Magic, Item.Money), gauges.draws(Pictures(emptyMap(), known = images)))
         assertTrue(pen.tapOn("MAP"))
         pen.page(gauges, v)
         assertFalse(pen.has("Find it"))
-        assertEquals(setOf(Item.Party, Item.Magic, Item.Money, Item.Map), gauges.draws(Pictures(images)))
+        assertEquals(setOf(Item.Party, Item.Magic, Item.Money, Item.Map), gauges.draws(Pictures(emptyMap(), known = images)))
 
         assertTrue(pen.tapOn("ALL 2"))
         gauges.reset()
@@ -215,7 +211,7 @@ class AllianceGaugesTest {
 
     @Test fun theGamesOwnStaysUntilThePageHasItsPictures() {
         assertEquals("the faces are there only after the game has drawn them", setOf(Item.Money), AllianceGauges().draws(Pictures(emptyMap())))
-        assertEquals(setOf(Item.Party, Item.Magic, Item.Money), AllianceGauges().draws(Pictures(names)))
-        assertEquals(setOf(Item.Party, Item.Magic, Item.Money, Item.Map), AllianceGauges().draws(Pictures(names + mapOf(5f))))
+        assertEquals(setOf(Item.Party, Item.Magic, Item.Money), AllianceGauges().draws(Pictures(emptyMap(), known = names)))
+        assertEquals(setOf(Item.Party, Item.Magic, Item.Money, Item.Map), AllianceGauges().draws(Pictures(emptyMap(), known = names + mapOf(5f))))
     }
 }
