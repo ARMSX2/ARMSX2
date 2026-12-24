@@ -9,6 +9,7 @@
 #include "Achievements.h"
 #include "CDVD/CDVDcommon.h"
 #include "Catalog/CoverAutoDownload.h"
+#include "Catalog/DriverPacks.h"
 #include "Catalog/Fetch.h"
 #include "Config.h"
 #include "GS/GS.h"
@@ -38,6 +39,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -1121,6 +1123,52 @@ TEST_F(BigPictureDiscPath, NoMessageForAFileInAnExcludedFolder)
 	PickADisc();
 	EXPECT_FALSE(AMessageIsShown());
 }
+
+// ------------------------------------------------------------------ the driver pack in use
+
+#ifdef __linux__
+// malisx2 drives the Mali-G720 from 0.5.1 on. The page names the release, and offers a restart for one that would be used.
+TEST_F(BigPictureSettings, ADriverPackThatIsTooOldForTheGpuSaysWhichReleaseIsNeeded)
+{
+	if (std::getenv("VK_DRIVER_FILES") || std::getenv("VK_ICD_FILENAMES"))
+		GTEST_SKIP() << "a launcher has set the driver";
+
+	const auto write = [this](const std::string& name, const std::string& text) {
+		const std::string path = Path::Combine(m_dir, name);
+		ASSERT_TRUE(FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), true));
+		ASSERT_TRUE(FileSystem::WriteStringToFile(path.c_str(), text));
+	};
+	write("dev/mali0", "");
+	write("sys/class/misc/mali0/device/gpuinfo", "Mali-G720 7 cores r0p0 0xC870\n");
+	for (const std::string version : {"0.5.0", "0.5.1"})
+	{
+		write("drivers/malisx2-" + version + "/icd.json", "{}");
+		write("drivers/malisx2-" + version + "/lib.so", "");
+		write("drivers/malisx2-" + version + "/meta.json",
+			fmt::format(R"({{"name":"malisx2 {0}","buildTag":"{0}","manifest":"icd.json","library":"lib.so","gpu":"mali-kbase"}})", version));
+	}
+
+	const Page page = [] { DrawDriversSettingsPage(&Base()); };
+	const auto offers_a_restart = [&page](const char* selected) {
+		Base().SetStringValue(DriverPacks::SETTING_SECTION, DriverPacks::SETTING_KEY, selected);
+		Frame(page);
+		const std::vector<ImGuiID> rows = Rows(page);
+		return std::find(rows.begin(), rows.end(), PageWindow()->GetID(ICON_FA_ARROWS_ROTATE " Restart Now")) != rows.end();
+	};
+	Base().SetStringValue(DriverPacks::SETTING_SECTION, DriverPacks::SETTING_KEY, "malisx2-0.5.0");
+	DriverPacks::ApplyEnvironment(DriverPacks::DriversDirectory(), "malisx2-0.5.0", Path::Combine(m_dir, "sys"), Path::Combine(m_dir, "dev"));
+	EXPECT_FALSE(offers_a_restart("malisx2-0.5.0"));
+	EXPECT_TRUE(offers_a_restart("malisx2-0.5.1"));
+	EXPECT_FALSE(offers_a_restart("")) << "the system driver is in use already";
+
+	Base().SetStringValue(DriverPacks::SETTING_SECTION, DriverPacks::SETTING_KEY, "malisx2-0.5.0");
+	Press(page, ICON_FA_MICROCHIP " Driver In Use");
+	EXPECT_NE(DialogText().find("malisx2 0.5.1 or later"), std::string::npos) << DialogText();
+
+	DriverPacks::ApplyEnvironment(DriverPacks::DriversDirectory(), "");
+	ShutdownDriversPage();
+}
+#endif
 
 // ------------------------------------------------------------------ the file selector
 

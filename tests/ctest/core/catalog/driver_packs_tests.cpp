@@ -2042,19 +2042,29 @@ TEST(DriverPacksApply, AMalisx2PackTooOldForAMaliG720IsNotApplied)
 	EnvGuard env;
 	Rig g720(false);
 	g720.AddKbaseMali("Mali-G720 7 cores r0p0 0xC870\n");
-	const auto apply = [&g720](const char* version) {
+	Rig other_g620(false); // malisx2 does not know this one
+	other_g620.AddKbaseMali("Mali-G620 4 cores r0p0 0xC801\n");
+	const auto apply = [&g720](const char* version, const Rig& machine) {
 		const std::string file = g720.dir.File(fmt::format("malisx2-{}.tar.gz", version));
 		const std::string manifest = fmt::format(R"({{"build_tag":"{}","platforms":"display,headless","gpu":"mali-kbase"}})", version);
 		EXPECT_TRUE(CatalogTest::WriteBytes(file, MakeMalisx2TarGz("lib", manifest)));
 		const InstallResult installed = g720.manager->InstallFromFile(file, {}, {});
 		EXPECT_TRUE(installed.Ok()) << installed.message;
-		return ApplyEnvironment(g720.config.drivers_dir, installed.id, g720.config.sysfs_root, g720.config.dev_root);
+		return ApplyEnvironment(g720.config.drivers_dir, installed.id, machine.config.sysfs_root, machine.config.dev_root);
 	};
 
-	ApplyResult result = apply("0.5.0");
-	EXPECT_EQ(result.outcome, ApplyOutcome::GpuNotSupported) << result.message;
+	ApplyResult result = apply("0.5.0", g720);
+	EXPECT_EQ(result.outcome, ApplyOutcome::PackTooOld) << result.message;
+	EXPECT_EQ(result.gpu, GpuFamily::MaliKbase);
+	EXPECT_NE(result.message.find("0.5.1"), std::string::npos) << result.message;
 	EXPECT_EQ(Env("VK_DRIVER_FILES"), "<unset>");
-	result = apply("0.5.1");
+	for (const char* version : {"0.5.0", "0.5.1"})
+	{
+		result = apply(version, other_g620);
+		EXPECT_EQ(result.outcome, ApplyOutcome::GpuNotSupported) << result.message;
+		EXPECT_EQ(Env("VK_DRIVER_FILES"), "<unset>");
+	}
+	result = apply("0.5.1", g720);
 	EXPECT_EQ(result.outcome, ApplyOutcome::Applied) << result.message;
 	EXPECT_NE(Env("VK_DRIVER_FILES"), "<unset>");
 }

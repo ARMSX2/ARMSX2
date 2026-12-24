@@ -1602,8 +1602,9 @@ namespace DriverPacks
 		}
 		if (IsPackTooOldForGpu(installed->gpu, installed->build_tag, sysfs_root))
 		{
-			result.outcome = ApplyOutcome::GpuNotSupported;
-			result.message = fmt::format("DriverPacks: driver pack '{}' is selected but this machine's Mali GPU needs a newer malisx2; using the system driver.", pack_id);
+			result.outcome = ApplyOutcome::PackTooOld;
+			result.message = fmt::format("DriverPacks: driver pack '{}' is selected but this machine's Mali GPU needs malisx2 {} or later; using the system driver.",
+				pack_id, FIRST_MALISX2_FOR_ARCH_12);
 			Console.WarningFmt("{}", result.message);
 			return RecordApply(result);
 		}
