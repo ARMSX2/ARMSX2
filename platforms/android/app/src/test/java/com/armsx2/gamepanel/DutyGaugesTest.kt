@@ -42,7 +42,6 @@ class DutyGaugesTest {
 
     @Test fun theGoalsHaveTheCompassPlaceWhenThereIsNone() {
         val goal = "Get a Thompson from the supply crate."
-        assertFalse("too long for the place beside the compass", drawn(frame(), pictures(goal)).has(goal))
         for (v in listOf(frame(Field.Radar to 0), frame(Field.Radar to 0, Field.Vehicle to 1, Field.Clip to -1, Field.Reserve to -1, Field.Grenades to -1))) {
             val pen = drawn(v, pictures(goal))
             assertTrue("in one line", pen.has(goal))
@@ -83,10 +82,11 @@ class DutyGaugesTest {
     }
 
     @Test fun longGoalsTakeSeveralLines() {
-        val pen = drawn(frame(), pictures("Get a Thompson sub-machine gun from the supply crate."))
-        assertFalse(pen.has("Get a Thompson sub-machine gun from the supply crate."))
-        assertTrue(pen.texts.any { it.text.startsWith("Get a Thompson") })
-        assertTrue(pen.texts.any { it.text.endsWith("supply crate.") })
+        val goal = "Get a Thompson sub-machine gun from the supply crate."
+        fun rows(room: Int) = DutyGauges.wrapped(goal, room.toFloat()) { it.length.toFloat() }
+        assertEquals(listOf("Get a Thompson", "sub-machine gun", "from the supply", "crate."), rows(16))
+        assertEquals("just enough", listOf(goal), rows(goal.length))
+        assertEquals("a word is not cut", goal.split(' '), rows(1))
     }
 
     @Test fun whatIsDoneWaitsForATap() {

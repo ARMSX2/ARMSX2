@@ -118,22 +118,6 @@ internal class DutyGauges : GameGauges() {
         return paint.measureText(text)
     }
 
-    /** A text in as many lines as it needs. */
-    private fun Pen.wrapped(text: String, h: Float, room: Float): List<String> {
-        val rows = ArrayList<String>()
-        var row = ""
-        for (word in text.split(' ')) {
-            val longer = if (row.isEmpty()) word else "$row $word"
-            if (row.isNotEmpty() && measure(longer, h) > room) {
-                rows += row
-                row = word
-            } else {
-                row = longer
-            }
-        }
-        return rows + row
-    }
-
     /** A dark field between two gold rules, like the game's menus. */
     private fun Pen.field(x: Float, y: Float, w: Float, h: Float) {
         box(x, y, w, h, 0x90000000.toInt(), 0f)
@@ -326,7 +310,7 @@ internal class DutyGauges : GameGauges() {
         val area = h - 88f
         var size = if (w > 800f) 32f else 25f
         fun high(row: Pair<Int, List<String>>) = row.second.size * size * 1.6f + size * .5f
-        fun rows(of: List<Int>) = of.map { i -> i to wrapped(all[i].trimStart('\t'), size, w - 84f - inset(i)) }
+        fun rows(of: List<Int>) = of.map { i -> i to wrapped(all[i].trimStart('\t'), w - 84f - inset(i)) { measure(it, size) } }
         fun fits(rows: List<Pair<Int, List<String>>>) = rows.sumOf { high(it).toDouble() } <= area
         var shown = rows(all.indices.toList())
         val waits = !listed && !fits(shown)
@@ -399,7 +383,23 @@ internal class DutyGauges : GameGauges() {
         }
     }
 
-    private companion object {
+    companion object {
+        /** A text in as many lines as it needs, with [measure] for how wide a text is. A word is never cut. */
+        fun wrapped(text: String, room: Float, measure: (String) -> Float): List<String> {
+            val rows = ArrayList<String>()
+            var row = ""
+            for (word in text.split(' ')) {
+                val longer = if (row.isEmpty()) word else "$row $word"
+                if (row.isNotEmpty() && measure(longer) > room) {
+                    rows += row
+                    row = word
+                } else {
+                    row = longer
+                }
+            }
+            return rows + row
+        }
+
         const val WIDTH = 1280f
 
         const val BY_MAP = 2 // of Radar
