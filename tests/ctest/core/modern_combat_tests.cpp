@@ -366,11 +366,12 @@ TEST(ModernCombat, WaitsWhileTheGameLooksUpTheVehiclesWeapon)
 	mem.Put<u32>(Car(8) + 0x90, ~(1u << 4));
 	EXPECT_EQ(mem.Read(GAME), Playing().Read(GAME));
 
-	// He has got out, and the display has not looked since.
 	PutRide(mem);
 	mem.Put<u32>(Person(0) + 0x34, 0);
 	mem.Put<u32>(0x90, 1 << 4);
-	EXPECT_EQ(mem.Read(GAME), Playing().Read(GAME));
+	EXPECT_EQ(mem.Read(GAME)[Valid], 0) << "he has just got up, and may sit down on another seat";
+	mem.Put<s32>(SHOWN + 0x630, -1);
+	EXPECT_EQ(mem.Read(GAME), Playing().Read(GAME)) << "he has got out";
 }
 
 TEST(ModernCombat, ReadsAFixedGun)

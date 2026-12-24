@@ -230,12 +230,11 @@ namespace GamePanels
 		}
 
 		/// The vehicle or the fixed gun that he uses, with who sits in it. The display has a list with the same, but that is full only for
-		/// a part of every frame. Only the weapon is the display's, which looks it up in every frame. Until it has done that it says that he
-		/// is in no vehicle: then there is nothing to read, and this returns false.
+		/// a part of every frame. Only the weapon is the display's.
 		bool ReadRide(const Memory& m, u32 ride, u32 display, Frame& f)
 		{
 			const u32 kind = Kind(m, m.Object(ride + 0x15c), VEHICLE_KINDS);
-			if (!kind || m.Read<s32>(display + CAR) < 0)
+			if (!kind)
 				return false;
 			const s32 weapon = m.Read<s32>(display + CAR_WEAPON), rounds = m.Read<s32>(display + CAR_ROUNDS);
 			f[Held] = weapon >= 0 && weapon < static_cast<s32>(COMBAT_PICTURES) ? weapon : -1;
@@ -330,6 +329,10 @@ namespace GamePanels
 			// While he uses a vehicle or a fixed gun, the game shows that one's weapon and none of his own.
 			const u32 ride = m.Object(player + RIDES);
 			const bool rides = ride && m.Read(ride + VEHICLE_FLAGS) & VEHICLE_LISTED;
+			// The display looks up in every frame what he is in, and says "none" until it has found it. When he changes his seat he is in
+			// none for a moment, and the display does not know it yet. In both cases the next reading is soon enough.
+			if (rides != (m.Read<s32>(display + CAR) >= 0))
+				return false;
 			if (!(rides ? ReadRide(m, ride, display, f) : ReadWeapons(m, soldier, f)))
 				return false;
 
