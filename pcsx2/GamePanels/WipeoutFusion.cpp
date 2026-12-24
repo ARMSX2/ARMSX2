@@ -441,8 +441,11 @@ namespace GamePanels
 		// ---- The shapes of the game's display ----
 
 		// The game draws its display from flat shapes: a strip or a fan of points, with the pieces of a shape one after the other.
-		constexpr u32 SPEED_SHAPE = 0x285280, SHIELD_SHAPE = 0x285268, WEAPON_SHAPES = 0x358cb8;
-		constexpr u32 MOST_PIECES = 16, MOST_SHAPE_POINTS = 256;
+		// The display's file ends with the shapes of the two gauges and the disc behind the weapon's icon, which has a pointer that the
+		// panel leaves alone. So the gauges are found from there, also while the panel has taken them off the game's screen.
+		constexpr u32 DISC_SHAPE = 0x285278, GAUGE_SIZE = 0x1000, WEAPON_SHAPES = 0x358cb8;
+		constexpr u8 WEAPON_PIECES[WEAPONS] = {3, 4, 3, 4, 5, 1, 2, 7, 3, 5, 5, 8, 1, 2, 3, 3, 6, 2, 6, 3, 0, 5, 3, 3, 4, 4, 1, 0};
+		constexpr u32 MOST_SHAPE_POINTS = 256;
 		constexpr u32 GAUGE_POINTS = 2 * WIPEOUT_GAUGE;
 
 		/// A corner of a piece as it goes around it, or for the two gauges one end of a line across: there one end follows the other.
@@ -450,6 +453,18 @@ namespace GamePanels
 		{
 			float shape, piece, x, y;
 		};
+
+		/// Where the shape of the gauge for the speed is, with that for the shield after it, or 0.
+		u32 FindGauges(const Memory& m)
+		{
+			const u32 disc = m.Object(DISC_SHAPE + 4), gauges = disc > 2 * GAUGE_SIZE ? disc - 2 * GAUGE_SIZE : 0;
+			for (const u32 gauge : {gauges, gauges + GAUGE_SIZE})
+			{
+				if (!gauges || m.Read(gauge) != GAUGE_SIZE - 0x10 || m.Read(gauge + 4) != GAUGE_POINTS)
+					return 0;
+			}
+			return gauges;
+		}
 
 		bool GatherPiece(const Memory& m, u32 piece, float shape, float number, Buffer& data)
 		{
@@ -461,7 +476,8 @@ namespace GamePanels
 			{
 				// Around a strip it goes up on one side and back on the other.
 				const u32 half = (count + 1) / 2, back = 2 * (count - 1 - i) + 1;
-				const u32 at = points + 16 * (fan || gauge ? i : i < half ? 2 * i : back);
+				const u32 at = points + 16 * (fan || gauge ? i : i < half ? 2 * i :
+																			back);
 				const ShapePoint p = {shape, number, m.Read<float>(at), m.Read<float>(at + 4)};
 				if (!(std::abs(p.x) < 1000 && std::abs(p.y) < 1000))
 					return false;
@@ -476,14 +492,14 @@ namespace GamePanels
 			data.clear();
 			if (!HasDisplay(m))
 				return false;
-			const u32 speed = m.Object(SPEED_SHAPE), shield = m.Object(SHIELD_SHAPE);
-			if (!speed || !shield || !GatherPiece(m, speed, WIPEOUT_SPEED_SHAPE, 0, data) || !GatherPiece(m, shield, WIPEOUT_SHIELD_SHAPE, 0, data))
+			const u32 gauges = FindGauges(m);
+			if (!gauges || !GatherPiece(m, gauges, WIPEOUT_SPEED_SHAPE, 0, data) ||
+				!GatherPiece(m, gauges + GAUGE_SIZE, WIPEOUT_SHIELD_SHAPE, 0, data))
 				return false;
 			for (u32 i = 0; i < WEAPONS; i++)
 			{
-				const u32 pieces = m.Read(WEAPON_SHAPES + i * 8);
 				u32 piece = m.Object(WEAPON_SHAPES + i * 8 + 4);
-				for (u32 k = 0; piece && k < std::min(pieces, MOST_PIECES); k++)
+				for (u32 k = 0; piece && k < WEAPON_PIECES[i]; k++)
 				{
 					const u32 size = m.Read(piece);
 					if (!GatherPiece(m, piece, WIPEOUT_ICONS + i, k, data) || size < 0x20 || size > 0x2000 || size & 3 || piece + size > MEMORY_SIZE - 0x1000)
@@ -501,6 +517,88 @@ namespace GamePanels
 				return false;
 			std::memcpy(points.data(), data.data(), points.size() * sizeof(ShapePoint));
 			return PublishNumbers(publish, "shapes", points);
+		}
+
+		// ---- The game's own display ----
+
+		/// All of the display lies on the same glass, so it goes as a whole. What stays is the warning of a critical shield, which is a
+		/// text of its own, and in a challenge everything, as the game writes there what it takes to win.
+		std::vector<Switch> WipeoutSwitches(const Memory& m)
+		{
+			const u32 gauges = FindGauges(m), event = m.Read(EVENT), texts = m.Object(0x29d050);
+			const bool known = event == u32(WipeoutEvent::Arcade) || event == u32(WipeoutEvent::League) || event == u32(WipeoutEvent::TimeTrial) ||
+			                   event == u32(WipeoutEvent::Zone);
+			if (!gauges || !known || !texts)
+				return {};
+			constexpr u32 all = 0xffffffff;
+			// The page stays for a moment after a race. The results have the same letters, so without the display all of it goes with an
+			// item that no page draws, which gives it back at once.
+			const u32 items = Bit(Item::Speed) | Bit(Item::Rank) | Bit(Item::Lap) | Bit(Item::Times) | Bit(Item::Health) | Bit(Item::Weapon) |
+			                  (HasDisplay(m) ? 0 : Bit(Item::Other));
+			std::vector<Switch> words;
+			const auto add = [&](u32 address, u32 bits, u32 hidden, u32 shown) { words.push_back({items, address, bits, hidden, shown}); };
+			// The numbers of panes and of their edges. The game draws none when it is below 0.
+			constexpr u32 sign = 0x80000000;
+			add(0x285258, sign, sign, 0);
+			add(0x2852a0, sign, sign, 0);
+			// It leaves out a gauge without a shape.
+			add(0x285280, all, 0, gauges);
+			add(0x285268, all, 0, gauges + GAUGE_SIZE);
+			// The weapon: the disc, the icons, and their names, which the first of the game's empty texts takes the place of.
+			constexpr u32 empty_text = 374;
+			constexpr u16 names[] = {575, 576, 567, 572, 566, 573, 574, 578, 579, 582, 584, 583, 585, 569, 570, 580, 568, 581, 571, 565, 1119, 588,
+				587, 590, 589, 577, 586};
+			add(DISC_SHAPE, all, 0, 1);
+			for (u32 i = 0; i < WEAPONS; i++)
+			{
+				if (WEAPON_PIECES[i])
+					add(WEAPON_SHAPES + i * 8, all, 0, WEAPON_PIECES[i]);
+			}
+			for (u32 i = 0; i < std::size(names); i++)
+				add(0x248268 + i * 4, all, empty_text, names[i]);
+			// Five fonts have only numbers. Each is a list of signs by their codes. With a later start all the numbers fall on signs that
+			// the font does not have. In the first one there are none such in a row, so it gets those of the next font.
+			constexpr u32 later = 0x500, zero = 0x300;
+			for (u32 i = 0; i < 5; i++)
+			{
+				const u32 pointer = 0x282e4c + i * 4, font = m.Object(pointer), moved = i ? later : 0x1240 + later;
+				if (!font)
+					return {};
+				const u32 own = m.Read<u16>(font + zero) == 1 ? font : font - moved;
+				if (own > MEMORY_SIZE - moved - 0x1000 || m.Read<u16>(own + zero) != 1)
+					return {};
+				add(pointer, all, own + moved, own);
+			}
+			// Small numbers and times are in the font of the small letters, which has the place of each sign. The first place is empty.
+			struct Sign
+			{
+				char sign;
+				u8 place;
+			};
+			constexpr Sign signs[] = {{'0', 74}, {'1', 20}, {'2', 125}, {'3', 159}, {'4', 8}, {'5', 149}, {'6', 98}, {'7', 97}, {'8', 142},
+				{'9', 48}, {':', 175}, {'.', 73}, {'-', 58}};
+			const u32 letters = m.Object(0x285214);
+			if (!letters)
+				return {};
+			for (const Sign& sign : signs)
+				add(letters + sign.sign * 4, all, 0, sign.place);
+			add(0x282f48, all, 0, 'x'); // before the factor of the zone
+			// The captions: where each starts in the game's texts, and how long it is. They then start at their end.
+			struct Caption
+			{
+				u16 number, start, length;
+			};
+			constexpr Caption captions[] = {
+				{104, 5674, 4}, // laps
+				{287, 7965, 5}, // level
+				{496, 11881, 8}, // position
+				{1087, 21976, 7}, // records
+				{1088, 21984, 6}, // record
+				{1089, 21991, 7}, // session
+			};
+			for (const Caption& c : captions)
+				add(texts + c.number * 4, all, c.start + c.length, c.start);
+			return FixedSwitches(m, words);
 		}
 
 		// ---- The other pictures ----
@@ -550,5 +648,6 @@ namespace GamePanels
 		.read = ReadWipeoutFusion,
 		.memory = WIPEOUT_FUSION_TEXTURES,
 		.disc = PublishPilot,
+		.switches = WipeoutSwitches,
 	};
 } // namespace GamePanels

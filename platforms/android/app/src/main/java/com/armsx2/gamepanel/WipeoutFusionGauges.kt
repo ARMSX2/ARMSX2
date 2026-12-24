@@ -82,6 +82,10 @@ internal class WipeoutGauges : GameGauges() {
     /** Whether the player has changed the view already and knows how. */
     private var tapped = false
 
+    /** All that the game's own display has. It goes as a whole, and only once its shapes are here. */
+    override fun draws(pictures: Pictures): Set<Item> =
+        if ("shapes" in pictures) setOf(Item.Speed, Item.Rank, Item.Lap, Item.Times, Item.Health, Item.Weapon) else emptySet()
+
     override val bar = BarColours(NIGHT, GLASS, YELLOW)
 
     /** The game's menus: nearly black, with thin lines and a broken ring. */
@@ -239,7 +243,8 @@ internal class WipeoutGauges : GameGauges() {
 
         line(x + 24, foot, x2 - 24, foot, EDGE_LINE, 3f)
         val scene = max(0, v[Field.Scene] - 1) % (COURSES.size * RUNS)
-        say(COURSES[scene / RUNS], x + 28, y2 - 17, 24f, Pen.INK)
+        val wide = say(COURSES[scene / RUNS], x + 28, y2 - 17, 24f, Pen.INK)
+        say("course ${scene % RUNS % 3 + 1}", x + 48 + wide, y2 - 17, 20f, GLASS)
         if (tapped) return
         label(I18n.get("secondScreen.gauges.tapZoom"), x2 - 28, y2 - 17, 27f, GLASS, Paint.Align.RIGHT, width = 300f)
     }
