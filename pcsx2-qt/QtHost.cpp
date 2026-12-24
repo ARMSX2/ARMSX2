@@ -1386,12 +1386,11 @@ bool QtHost::InitializeConfig()
 
 	// Layer secrets ini on top
 	const std::string secrets_path = Path::Combine(EmuFolders::Settings, "secrets.ini");
-	const bool secrets_settings_exists = FileSystem::FileExists(secrets_path.c_str());
 	Console.WriteLnFmt("Loading secrets from {}.", secrets_path);
 
 	s_secrets_settings_interface = std::make_unique<INISettingsInterface>(std::move(secrets_path));
 	Host::Internal::SetSecretsSettingsLayer(s_secrets_settings_interface.get());
-	if (!secrets_settings_exists || !s_secrets_settings_interface->Load())
+	if (!s_secrets_settings_interface->Load())
 	{
 		if (!s_base_settings_interface->Save(&error))
 		{
@@ -1437,12 +1436,26 @@ void QtHost::SaveSettings()
 {
 	pxAssertRel(!g_emu_thread->isOnEmuThread(), "Saving should happen on the UI thread.");
 
+	// Told once, and again after they could be saved in between. The settings are all in memory.
+	static bool told = false;
+	Error error;
+	bool saved;
 	{
-		Error error;
 		auto lock = Host::GetSettingsLock();
-		if (!s_base_settings_interface->Save(&error))
-			Console.ErrorFmt("Failed to save settings: {}", error.GetDescription());
+		saved = s_base_settings_interface->Save(&error);
 	}
+	if (!saved)
+	{
+		Console.ErrorFmt("Failed to save settings: {}", error.GetDescription());
+		if (!told)
+		{
+			Host::ReportErrorAsync(TRANSLATE_SV("QtHost", "Error"),
+				fmt::format(TRANSLATE_FS("QtHost", "The global settings could not be saved:\n{}\n\nThey stay as you set them until "
+												   "ARMSX2 is closed, and are saved with the next change that can be saved."),
+					error.GetDescription()));
+		}
+	}
+	told = !saved;
 
 	if (s_settings_save_timer)
 	{

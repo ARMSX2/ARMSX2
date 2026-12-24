@@ -52,6 +52,7 @@
 #include <unistd.h>
 #endif
 
+#include "IconsFontAwesome.h"
 #include "fmt/format.h"
 
 #include "common/Assertions.h"
@@ -254,8 +255,7 @@ bool Pcsx2SDL::InitializeConfig()
 	const std::string secrets_path = Path::Combine(EmuFolders::Settings, "secrets.ini");
 	s_secrets_settings = std::make_unique<INISettingsInterface>(secrets_path);
 	Host::Internal::SetSecretsSettingsLayer(s_secrets_settings.get());
-	if (FileSystem::FileExists(secrets_path.c_str()))
-		s_secrets_settings->Load();
+	s_secrets_settings->Load();
 
 	{
 		auto lock = Host::GetSettingsLock();
@@ -610,8 +610,32 @@ void Host::CommitBaseSettingChanges()
 		return;
 	auto lock = Host::GetSettingsLock();
 	Error err;
-	if (!s_base_settings->Save(&err))
-		Console.ErrorFmt("Failed to save settings: {}", err.GetDescription());
+	const bool saved = s_base_settings->Save(&err);
+	const bool unread = s_base_settings->IsFileUnread(); // since the start, the only time that it is read
+	lock.unlock();
+	if (saved)
+	{
+		Host::RemoveKeyedOSDMessage("SettingsNotSaved");
+		return;
+	}
+	Console.ErrorFmt("Failed to save settings: {}", err.GetDescription());
+	std::string message =
+		unread ? TRANSLATE_STR("SDLHost", "The settings file could not be read when ARMSX2 started, so the default settings are in "
+										  "use.\nThe file stays as it is, and what you change now is lost when ARMSX2 is closed.") :
+				 // The settings are all in memory.
+				 fmt::format(TRANSLATE_FS("SDLHost", "The global settings could not be saved: {}\nThey stay as you set them until ARMSX2 "
+													 "is closed, and are saved with the next change that can be saved."),
+					 err.GetDescription());
+	Host::AddIconOSDMessage("SettingsNotSaved", ICON_FA_TRIANGLE_EXCLAMATION, message, Host::OSD_WARNING_DURATION);
+
+	// Big Picture draws toasts over its open windows, but no messages.
+	if (MTGS::IsOpen())
+	{
+		MTGS::RunOnGSThread([message = std::move(message)]() mutable {
+			if (FullscreenUI::HasActiveWindow())
+				ImGuiFullscreen::ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, std::move(message), Host::OSD_WARNING_DURATION);
+		});
+	}
 }
 
 void Host::LoadSettings(SettingsInterface& si, std::unique_lock<std::mutex>& lock)

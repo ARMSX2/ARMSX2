@@ -281,8 +281,7 @@ bool LibretroCore::InitializeConfig()
 	const std::string secrets_path = Path::Combine(EmuFolders::Settings, "secrets.ini");
 	s_secrets_settings = std::make_unique<INISettingsInterface>(secrets_path);
 	Host::Internal::SetSecretsSettingsLayer(s_secrets_settings.get());
-	if (FileSystem::FileExists(secrets_path.c_str()))
-		s_secrets_settings->Load();
+	s_secrets_settings->Load();
 
 	// Libretro-core overrides: the shared-context Vulkan renderer, and SDL
 	// input/audio replaced by the libretro paths.
