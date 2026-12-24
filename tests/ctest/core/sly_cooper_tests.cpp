@@ -14,12 +14,12 @@ namespace
 	constexpr u32 SCREEN = 0x275bc4, LEAVING = 0x275f84, STOPPED = 0x262c6c, LEVEL_POINTER = 0x275710, PROGRESS_POINTER = 0x2623c0;
 	constexpr u32 LEVEL = 0x880000, SAVED = 0x27c220, TABLE = 0x247af0, TEXTS = 0x890000, SELECTED = 0x274f74;
 	constexpr u32 DRAW = 0x1ab198, NOTHING = 0x1aa8a8;
-	constexpr u32 DRAWS[] = {0x217e54, 0x217ea4, 0x217ef4, 0x217f44}; // lives, clues, keys, coins
+	constexpr u32 DRAWS[] = {0x217e54, 0x217ea4, 0x217ef4, 0x217f44, 0x218214}; // lives, clues, keys, coins, percent
 	constexpr u32 CLOCK_DRAWS = 0x218534, BOSS_DRAWS = 0x218304, CLOCK = 0x26e760, BOSS = 0x26e248;
 
 	/// What only some levels count: an object, and the table of its functions.
-	constexpr std::pair<u32, u32> EXTRAS[] = {{0x26d348, 0x217fc0}, {0x26d5c8, 0x2180b0}, {0x26d848, 0x218010}, {0x26dac8, 0x218060},
-		{0x26dd48, 0x218100}, {0x26e4e0, 0x2181a0}, {0x272430, 0x218240}, {0x2726b0, 0x218290}};
+	constexpr std::pair<u32, u32> EXTRAS[] = {{0x26d0c8, 0x217f70}, {0x26d348, 0x217fc0}, {0x26d5c8, 0x2180b0}, {0x26d848, 0x218010}, {0x26dac8, 0x218060},
+		{0x26dd48, 0x218100}, {0x26dfc8, 0x218150}, {0x26e4e0, 0x2181a0}, {0x272430, 0x218240}, {0x2726b0, 0x218290}};
 
 	constexpr u32 WorldAt(u32 world) { return SAVED + 0x10 + world * 0x44c; }
 	constexpr u32 LevelAt(u32 world, u32 level) { return WorldAt(world) + level * 0x78; }
@@ -87,7 +87,7 @@ namespace
 		mem.Put<u32>(LevelAt(2, 0), 0xf);
 		mem.Put(LevelAt(2, 0) + 8, 73.46f);
 		mem.Put<u32>(LevelAt(2, 1), 1);
-		mem.Put<u32>(LevelAt(2, 3), 1 | 2 | 0x100);
+		mem.Put<u32>(LevelAt(2, 3), 1 | 2 | 0x200);
 		mem.Put<u32>(LevelAt(2, 3) + 0x64, 25);
 		mem.Put(LevelAt(2, 3) + 8, 60.0f); // without having done it
 		mem.Put<u32>(WorldAt(2) + 0x438, 2);
@@ -164,11 +164,13 @@ TEST(GamePanels, SlyCooperReadsWhatALevelCountsOfItsOwn)
 		mem.Put(object + 0x268, most);
 		return mem;
 	};
+	EXPECT_EQ(Extras(counting(0x26d0c8, 2)), (Three{{'V', 7, 50}}));
 	EXPECT_EQ(Extras(counting(0x26d348, 2)), (Three{{'N', 7, 50}}));
 	EXPECT_EQ(Extras(counting(0x26d5c8, 1)), (Three{{'F', 7, 50}}));
 	EXPECT_EQ(Extras(counting(0x26d848, 1)), (Three{{'N', 7, 0}}));
 	EXPECT_EQ(Extras(counting(0x26dac8, 1)), (Three{{'V', 7, 50}}));
 	EXPECT_EQ(Extras(counting(0x26dd48, 1)), (Three{{'d', 7, 50}}));
+	EXPECT_EQ(Extras(counting(0x26dfc8, 2)), (Three{{THIEF_HEALTH, 7, 5}}));
 	EXPECT_EQ(Extras(counting(0x26e4e0, 3)), (Three{{'F', 7, 5}}));
 	EXPECT_EQ(Extras(counting(0x272430, 2)), (Three{{'V', 7, 60}}));
 	EXPECT_EQ(Extras(counting(0x2726b0, 2)), (Three{{'N', 7, 60}}));
@@ -292,6 +294,13 @@ TEST(GamePanels, SlyCooperShowsTheLevelsThatTheGameHasOnItsMap)
 		mem.Put<u32>(LevelAt(world, 8), 1);
 		EXPECT_TRUE(Open(mem, world, 8));
 	}
+	// The middle level says nothing about the one that leads to it.
+	{
+		GuestMemory mem = Playing();
+		mem.Put<u32>(LevelAt(2, 0), 0);
+		EXPECT_FALSE(Open(mem, 2, 0));
+		EXPECT_TRUE(Open(mem, 2, 4));
+	}
 	// In the last world one level follows the other.
 	GuestMemory mem = Playing();
 	mem.Put<u32>(LevelAt(5, 1), 1);
@@ -333,6 +342,20 @@ TEST(GamePanels, SlyCooperCountsHowMuchIsDone)
 	EXPECT_EQ(mem.Read(GAME)[Progress], 1) << "never 0 once there is something";
 }
 
+TEST(GamePanels, SlyCooperLeavesOutALevelThatIsNone)
+{
+	const auto read = [](u32 number) {
+		GuestMemory mem = Playing();
+		mem.Put(TABLE + 3 * 0x2c + 0x20, number);
+		return mem.Read(GAME);
+	};
+	const Frame without = read(0xffffffff);
+	EXPECT_EQ(LevelIn(without, 1, 0), 0);
+	EXPECT_EQ(LevelIn(without, 2, 0), LevelIn(Playing().Read(GAME), 2, 0));
+	for (const u32 number : {0u, 0x109u, 0x409u, 0x509u, 0x600u})
+		EXPECT_EQ(read(number), without) << number;
+}
+
 TEST(GamePanels, SlyCooperReadsNoTimeThatCannotBeOne)
 {
 	GuestMemory mem = Playing();
@@ -359,7 +382,8 @@ TEST(GamePanels, SlyCooperKnowsTheHideoutAndParis)
 
 TEST(GamePanels, SlyCooperRejects)
 {
-	const GuestMemory good = Playing();
+	GuestMemory good = Playing();
+	good.Put<u32>(LevelAt(2, 3) + 0x64, 0);
 	for (const u32 pointer : {LEVEL_POINTER, PROGRESS_POINTER})
 	{
 		for (const u32 wild : {0u, 2u, MEMORY_SIZE - 4, 0xffffffffu})
@@ -367,6 +391,7 @@ TEST(GamePanels, SlyCooperRejects)
 	}
 	for (const u32 screen : {0u, 1u, 2u, 8u, 100u})
 		ExpectRejected(good, GAME, SCREEN, screen, "the title or no screen of the game");
+	good.Put<u32>(LevelAt(2, 3) + 0x64, 25);
 	ExpectRejected<u32>(good, GAME, LEAVING, 1, "on the way to another level");
 	ExpectRejected<u32>(good, GAME, STOPPED, 3, "a film");
 	ExpectRejected<u32>(good, GAME, SAVED + 0x19d8, 6, "a world that is none");
@@ -407,6 +432,7 @@ TEST(GamePanels, SlyCoopersCountersLeaveTheScreen)
 		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), Bit(items[i]), false));
 		for (u32 k = 0; k < 4; k++)
 			EXPECT_EQ(Word(mem, DRAWS[k]), k == i ? NOTHING : DRAW) << i << " " << k;
+		EXPECT_EQ(Word(mem, DRAWS[4]), items[i] == Item::Score ? NOTHING : DRAW) << i;
 		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
 		EXPECT_EQ(mem.Bytes(), before.Bytes());
 	}
@@ -566,6 +592,15 @@ namespace
 		return collector.pictures;
 	}
 
+	/// How many of the three kinds are done: the maps, the letters and the names.
+	int Done(const GuestMemory& mem)
+	{
+		std::vector<Snapshot> shots = TexturesInMemory(GAME, AllParts(GAME));
+		CaptureMain(shots, mem.Bytes());
+		Collector collector;
+		return std::popcount(PublishTextures(shots, collector.Sink()));
+	}
+
 	const Picture* Find(const std::vector<Picture>& pictures, const std::string& name)
 	{
 		const auto found = std::ranges::find(pictures, name, &Picture::name);
@@ -659,6 +694,15 @@ TEST(GamePanelArt, HasNoMapOfSlyCooperThatDoesNotHoldTogether)
 	EXPECT_FALSE(world(whole + 0x510, -6000.0f));
 	EXPECT_FALSE(world(PICTURES, u16(0)));
 	EXPECT_FALSE(world(PICTURES, u16(65535)));
+	for (const auto& [width, height] : {std::pair(1024, 16), std::pair(16, 1024)})
+	{
+		GuestMemory large = WithPictures();
+		large.Put(PICTURES, u16(width));
+		large.Put(PICTURES + 2, u16(height));
+		large.Put(PICTURES + 0xc, 8192u);
+		EXPECT_FALSE(Find(Pictures(large), "world2")) << width;
+	}
+	EXPECT_FALSE(world(PICTURES + 0x28, MEMORY_SIZE - 0x20)) << "a palette past the end of memory";
 	EXPECT_FALSE(world(PICTURES + 0xc, 1000u)) << "neither 4 nor 8 bits";
 	EXPECT_FALSE(world(PICTURES + 0x10, MEMORY_SIZE - 0x1000)) << "past the end of memory";
 }
@@ -681,6 +725,16 @@ TEST(GamePanelArt, LeavesOutAPartOfSlyCoopersMapThatDoesNotHoldTogether)
 	EXPECT_TRUE(left_out(part + 0x144, 1e30f));
 	EXPECT_TRUE(left_out(part + 0x660, 2u));
 	EXPECT_FALSE(left_out(part + 0x10, 1u));
+	{
+		// Nothing at all is no picture either.
+		GuestMemory bad = WithPictures();
+		bad.Put(part + 0x660, PICTURES + 0x3f0000);
+		bad.Put(PICTURES + 0x3f0010, PICTURES);
+		const std::vector<Picture> found = Pictures(bad);
+		EXPECT_FALSE(Find(found, "part2_1"));
+		ASSERT_TRUE(Find(found, "places2"));
+		EXPECT_EQ(Numbers(*Find(found, "places2"))[8], 0);
+	}
 	// Without its mark it is still there.
 	for (const u32 address : {slot + 0x14, mark})
 	{
@@ -707,6 +761,7 @@ TEST(GamePanelArt, TakesSlyCoopersLetters)
 	EXPECT_EQ(pixel(8, 19), ColourAt(21, 20, 64, 4));
 	EXPECT_EQ(pixel(9, 0), 0u) << "past the letter";
 	EXPECT_EQ(sheet->pixels[36], 0u) << "there is no B";
+	EXPECT_EQ(sheet->pixels[8], ColourAt(1 + 8, 1, 64, 4)) << "the wide A, not the one of another style";
 
 	const Picture* digits = Find(pictures, "digits");
 	ASSERT_TRUE(digits);
@@ -764,7 +819,14 @@ TEST(GamePanelArt, HasNoLettersOfSlyCooperThatDoNotHoldTogether)
 	for (const u16 x : {u16(250), u16(300), u16(65535)})
 		EXPECT_TRUE(found(font + 0x10a, x, "letters")) << x;
 	EXPECT_TRUE(found(font + 0x10c, u16(60000), "letters"));
-	EXPECT_TRUE(found(font + 0x10e, u16(60000), "letters"));
+	{
+		GuestMemory wide = WithPictures();
+		wide.Put(font + 0x10e, u16(60000));
+		const std::vector<Picture> pictures = Pictures(wide);
+		ASSERT_TRUE(Find(pictures, "letters"));
+		EXPECT_NE(Find(pictures, "letters")->pixels[35], 0u);
+		EXPECT_EQ(Find(pictures, "letters")->pixels[36], 0u) << "a letter stays in its place";
+	}
 	constexpr u32 coin = font + 0x3110;
 	EXPECT_FALSE(found(coin + 6, u16(60000), "coin"));
 	EXPECT_FALSE(found(coin + 6, u16(0), "coin"));
@@ -800,6 +862,21 @@ TEST(GamePanelArt, TakesTheNamesOfSlyCoopersLevels)
 	EXPECT_EQ(name(51), "The Hideout");
 	mem.Put<u32>(0x274430 + 4, 0);
 	EXPECT_FALSE(Find(Pictures(mem), "names")) << "the program is not there yet";
+}
+
+TEST(GamePanelArt, SaysWhatIsStillToComeOfSlyCooper)
+{
+	const GuestMemory good = WithPictures();
+	EXPECT_EQ(Done(good), 3);
+	const auto done = [&](u32 address) {
+		GuestMemory mem = good;
+		mem.Put(address, 0u);
+		return Done(mem);
+	};
+	EXPECT_EQ(done(MAPS + 8), 2) << "no map";
+	EXPECT_EQ(done(FONTS), 2) << "no letters";
+	EXPECT_EQ(done(FONTS + 12), 2) << "not all of them";
+	EXPECT_EQ(done(0x274434), 2) << "no names";
 }
 
 TEST(GamePanelArt, StopsWhenNobodyWantsMoreOfSlyCooper)

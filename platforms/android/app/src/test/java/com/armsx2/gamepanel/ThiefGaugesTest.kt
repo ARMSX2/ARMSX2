@@ -43,8 +43,8 @@ class ThiefGaugesTest {
         fun value(name: String) = header.substringAfter(" $name = ").substringBefore(';').substringBefore(',')
         assertEquals(listOf("5", "9", "THIEF_WORLDS + 1", "7", "24", "THIEF_LEVELS + 2"),
             listOf("THIEF_WORLDS", "THIEF_LEVELS", "THIEF_HIDEOUT", "THIEF_MOVES", "THIEF_NAME", "THIEF_PARTS").map(::value))
-        assertEquals(listOf("THIEF_WORLDS_AT + THIEF_WORLDS", "4", "3", "'T'", "'z'"),
-            listOf("THIEF_EXTRAS_AT", "THIEF_EXTRAS", "THIEF_EXTRA_SIZE", "THIEF_CLOCK", "THIEF_BOSS").map(::value))
+        assertEquals(listOf("THIEF_WORLDS_AT + THIEF_WORLDS", "4", "3", "'T'", "'z'", "'s'"),
+            listOf("THIEF_EXTRAS_AT", "THIEF_EXTRAS", "THIEF_EXTRA_SIZE", "THIEF_CLOCK", "THIEF_BOSS", "THIEF_HEALTH").map(::value))
         assertEquals(
             listOf("THIEF_VISITED = 1", "THIEF_KEY = 2", "THIEF_VAULT = 4", "THIEF_SPRINT = 8", "THIEF_HAS = 16", "THIEF_OPEN = 256", "THIEF_BEST = 0x10000"),
             names("enum ThiefLevel : u32"),
@@ -85,6 +85,12 @@ class ThiefGaugesTest {
         }
         assertEquals(1f, red(100), .001f)
         assertEquals(.35f, red(35), .001f)
+    }
+
+    @Test fun healthIsABarOfParts() {
+        fun boxes(left: Int) = drawn(playing().extras('s'.code, left, 5)).shapes.size
+        assertEquals(boxes(5), boxes(0))
+        assertEquals("one for each part", 5, boxes(3) - drawn(playing()).shapes.size)
     }
 
     @Test fun aWorldCountsWhatThereIsToGet() {
