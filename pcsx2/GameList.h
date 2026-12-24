@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
+class Error;
 class ProgressCallback;
 
 struct VMBootParameters;
@@ -178,8 +179,9 @@ namespace GameList
 	// Custom properties support. Saving one changes the listed game and the cache, and reads no disc. During a full rescan
 	// neither has a game that the scan has yet to come to; the scan lists that game with what was saved.
 	void CheckCustomAttributesForPath(const std::string& path, bool& has_custom_title, bool& has_custom_region);
-	void SaveCustomTitleForPath(const std::string& path, const std::string& custom_title);
-	void SaveCustomRegionForPath(const std::string& path, int custom_region);
+	/// False when the edit could not be saved. The game keeps the title and region it had.
+	bool SaveCustomTitleForPath(const std::string& path, const std::string& custom_title, Error* error = nullptr);
+	bool SaveCustomRegionForPath(const std::string& path, int custom_region, Error* error = nullptr);
 	/// The game's title in the list, or nothing when it is not listed. `is_custom` says whether the player gave it.
 	std::string GetCustomTitleForPath(const std::string& path, bool* is_custom = nullptr);
 } // namespace GameList

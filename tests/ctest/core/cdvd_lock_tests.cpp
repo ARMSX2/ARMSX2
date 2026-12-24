@@ -22,6 +22,7 @@
 #include "INISettingsInterface.h"
 #include "StubHostTasks.h"
 #include "VMManager.h"
+#include "storage_out.h"
 
 #include "common/ByteSwap.h"
 #include "common/Error.h"
@@ -459,6 +460,56 @@ TEST_F(CdvdLock, ARescanOfOneGameReadsItsTitleFromTheSettingsFile)
 
 	EXPECT_TRUE(GameList::RescanPath(m_other));
 	EXPECT_EQ(Listed(m_other).title, "My Title");
+}
+
+TEST_F(CdvdLock, ATitleOrRegionEditDoesNotReplaceATitlesFileThatCannotBeRead)
+{
+	GameList::Refresh(true);
+	GameList::SaveCustomTitleForPath(m_other, "My Other Title");
+	const std::string titles = Path::Combine(EmuFolders::Settings, "custom_properties.ini");
+
+	std::filesystem::permissions(titles, std::filesystem::perms::none);
+	if (FileSystem::ReadFileToString(titles.c_str()).has_value())
+		GTEST_SKIP() << "this user may read every file";
+	Error title_error, region_error;
+	EXPECT_FALSE(GameList::SaveCustomTitleForPath(m_played, "My Title", &title_error));
+	EXPECT_FALSE(GameList::SaveCustomRegionForPath(m_played, static_cast<int>(GameList::Region::PAL_E), &region_error));
+	EXPECT_FALSE(title_error.GetDescription().empty()) << "what the player is told";
+	EXPECT_FALSE(region_error.GetDescription().empty()) << "what the player is told";
+	EXPECT_EQ(Listed(m_played).title, "Played") << "shown as if it had been saved";
+	std::filesystem::permissions(titles, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+
+	GameList::Refresh(true);
+	EXPECT_EQ(Listed(m_other).title, "My Other Title");
+	EXPECT_TRUE(GameList::SaveCustomTitleForPath(m_played, "My Title"));
+	EXPECT_EQ(Listed(m_played).title, "My Title");
+}
+
+TEST_F(CdvdLock, TitlesAndRegionsOnACardThatIsTakenOutAreNotLost)
+{
+	const std::string card = Path::Combine(m_root, "card");
+	EmuFolders::Settings = Path::Combine(card, "settings");
+	ASSERT_TRUE(FileSystem::CreateDirectoryPath(EmuFolders::Settings.c_str(), true));
+	GameList::Refresh(true);
+	ASSERT_TRUE(GameList::SaveCustomTitleForPath(m_other, "My Other Title"));
+	for (const StorageOut how : TakenOut::Ways())
+	{
+		SCOPED_TRACE(StorageOutName(how));
+		{
+			TakenOut out(card, how);
+			Error error;
+			EXPECT_FALSE(GameList::SaveCustomTitleForPath(m_played, "My Title", &error));
+			EXPECT_TRUE(error.IsValid()) << "what the player is told";
+			GameList::Refresh(true);
+			EXPECT_EQ(Listed(m_other).title, "My Other Title") << "the games are on another card";
+			EXPECT_FALSE(out.SomethingWasMade());
+		}
+		EXPECT_TRUE(GameList::SaveCustomTitleForPath(m_played, "My Title"));
+		GameList::Refresh(true);
+		EXPECT_EQ(Listed(m_other).title, "My Other Title");
+		EXPECT_EQ(Listed(m_played).title, "My Title");
+		EXPECT_TRUE(GameList::SaveCustomTitleForPath(m_played, ""));
+	}
 }
 
 TEST_F(CdvdLock, ACustomTitleAndRegionOutliveAFullRescanAndARestart)

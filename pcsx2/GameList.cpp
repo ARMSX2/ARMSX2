@@ -98,7 +98,8 @@ namespace GameList
 		const std::string& path, const std::string& serial, std::time_t last_time, std::time_t add_time);
 
 	static std::string GetCustomPropertiesFile();
-	static std::unique_ptr<INISettingsInterface> LoadCustomProperties();
+	static std::unique_ptr<INISettingsInterface> LoadCustomProperties(bool* readable = nullptr);
+	static void ReadCustomProperties();
 
 	static std::string EncodeIniKey(const std::string_view& input);
 } // namespace GameList
@@ -990,7 +991,7 @@ void GameList::Refresh(bool invalidate_cache, bool only_cache, ProgressCallback*
 		else
 			LoadCache();
 
-		s_custom_attributes_ini = LoadCustomProperties();
+		ReadCustomProperties();
 		old_entries.swap(s_entries);
 	}
 
@@ -1073,7 +1074,7 @@ bool GameList::RescanPath(const std::string& path)
 	std::unique_lock lock(s_mutex);
 
 	const PlayedTimeMap played_time(LoadPlayedTimeMap(GetPlayedTimeFile()));
-	s_custom_attributes_ini = LoadCustomProperties();
+	ReadCustomProperties();
 
 	// re-scan!
 	if (!ScanFile(path, sd.ModificationTime, lock, played_time))
@@ -1627,11 +1628,22 @@ std::string GameList::GetCustomPropertiesFile()
 	return Path::Combine(EmuFolders::Settings, "custom_properties.ini");
 }
 
-std::unique_ptr<INISettingsInterface> GameList::LoadCustomProperties()
+std::unique_ptr<INISettingsInterface> GameList::LoadCustomProperties(bool* readable)
 {
 	auto ini = std::make_unique<INISettingsInterface>(GetCustomPropertiesFile());
-	ini->Load();
+	const bool loaded = ini->Reload(); // when the file cannot be read, a save leaves it alone
+	if (readable)
+		*readable = loaded;
 	return ini;
+}
+
+// For a scan. The games keep the titles and regions they have while the file cannot be read.
+void GameList::ReadCustomProperties()
+{
+	bool readable;
+	std::unique_ptr<INISettingsInterface> ini = LoadCustomProperties(&readable);
+	if (readable || !s_custom_attributes_ini)
+		s_custom_attributes_ini = std::move(ini);
 }
 
 void GameList::CheckCustomAttributesForPath(const std::string& path, bool& has_custom_title, bool& has_custom_region)
@@ -1696,7 +1708,7 @@ void GameList::UpdateCustomTitleAndRegion(const std::string& path, std::unique_p
 	RewriteCacheFile();
 }
 
-void GameList::SaveCustomTitleForPath(const std::string& path, const std::string& custom_title)
+bool GameList::SaveCustomTitleForPath(const std::string& path, const std::string& custom_title, Error* error)
 {
 	std::unique_ptr<INISettingsInterface> names = LoadCustomProperties();
 
@@ -1709,11 +1721,14 @@ void GameList::SaveCustomTitleForPath(const std::string& path, const std::string
 		names->DeleteValue(EncodeIniKey(path).c_str(), "Title");
 	}
 
-	if (names->Save())
-		UpdateCustomTitleAndRegion(path, std::move(names));
+	if (!names->Save(error))
+		return false;
+
+	UpdateCustomTitleAndRegion(path, std::move(names));
+	return true;
 }
 
-void GameList::SaveCustomRegionForPath(const std::string& path, int custom_region)
+bool GameList::SaveCustomRegionForPath(const std::string& path, int custom_region, Error* error)
 {
 	std::unique_ptr<INISettingsInterface> names = LoadCustomProperties();
 
@@ -1726,8 +1741,11 @@ void GameList::SaveCustomRegionForPath(const std::string& path, int custom_regio
 		names->DeleteValue(EncodeIniKey(path).c_str(), "Region");
 	}
 
-	if (names->Save())
-		UpdateCustomTitleAndRegion(path, std::move(names));
+	if (!names->Save(error))
+		return false;
+
+	UpdateCustomTitleAndRegion(path, std::move(names));
+	return true;
 }
 
 std::string GameList::GetCustomTitleForPath(const std::string& path, bool* is_custom)

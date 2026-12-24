@@ -410,19 +410,29 @@ void GameSummaryWidget::repopulateCurrentDetails()
 	}
 }
 
+static void reportEditNotSaved(const Error& error)
+{
+	Host::ReportErrorAsync(TRANSLATE_SV("GameSummaryWidget", "Error"),
+		fmt::format(TRANSLATE_FS("GameSummaryWidget", "The title and region of the game stay as they were:\n{}"), error.GetDescription()));
+}
+
 void GameSummaryWidget::setCustomTitle(const std::string& text)
 {
-	m_ui.restoreTitle->setEnabled(!text.empty());
-
-	GameList::SaveCustomTitleForPath(m_entry_path, text);
+	Error error;
+	if (GameList::SaveCustomTitleForPath(m_entry_path, text, &error))
+		m_ui.restoreTitle->setEnabled(!text.empty());
+	else
+		reportEditNotSaved(error);
 	repopulateCurrentDetails();
 }
 
 void GameSummaryWidget::setCustomRegion(int region)
 {
-	m_ui.restoreRegion->setEnabled(region >= 0);
-
-	GameList::SaveCustomRegionForPath(m_entry_path, region);
+	Error error;
+	if (GameList::SaveCustomRegionForPath(m_entry_path, region, &error))
+		m_ui.restoreRegion->setEnabled(region >= 0);
+	else
+		reportEditNotSaved(error);
 	repopulateCurrentDetails();
 }
 
