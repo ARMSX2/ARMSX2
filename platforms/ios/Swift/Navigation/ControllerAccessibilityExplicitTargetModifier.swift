@@ -211,6 +211,7 @@ private struct ControllerAccessibilityExplicitTargetModifier: ViewModifier {
     @Environment(\.controllerAccessibilityTargetsSuppressed) private var isSuppressed
     @Environment(\.controllerAccessibilityInheritedTargetID) private var inheritedID
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controllerFocusOutset) private var outset
     @State private var registrationID = UUID()
     @State private var focusState = ControllerAccessibilityTargetFocusState()
 
@@ -280,8 +281,22 @@ private struct ControllerAccessibilityExplicitTargetModifier: ViewModifier {
                     onDecrement: onDecrement
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, -outset.width)
+                .padding(.vertical, -outset.height)
             }
         }
+    }
+}
+
+private struct ControllerFocusOutsetKey: EnvironmentKey {
+    static let defaultValue = CGSize.zero
+}
+
+extension EnvironmentValues {
+    /// How far a target's row reaches past its content, so the ring fits the row.
+    var controllerFocusOutset: CGSize {
+        get { self[ControllerFocusOutsetKey.self] }
+        set { self[ControllerFocusOutsetKey.self] = newValue }
     }
 }
 
@@ -349,22 +364,6 @@ extension View {
                 focusedNeonCornerRadius: focusedNeonCornerRadius,
                 activationFeedback: activationFeedback,
                 onActivate: action,
-                onIncrement: nil,
-                onDecrement: nil
-            )
-        )
-    }
-
-    func controllerAccessibilityMenuTarget(id: String, label: String) -> some View {
-        modifier(
-            ControllerAccessibilityExplicitTargetModifier(
-                navigationID: id,
-                label: label,
-                value: nil,
-                focusedColor: nil,
-                focusedNeonCornerRadius: nil,
-                activationFeedback: .activate,
-                onActivate: nil,
                 onIncrement: nil,
                 onDecrement: nil
             )

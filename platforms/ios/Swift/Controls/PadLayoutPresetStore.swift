@@ -27,9 +27,9 @@ struct PadLayoutPreset: Codable, Equatable, Identifiable {
             ?? snapshot
     }
 
-    /// The layout kept from before there were presets was saved under a fixed name.
+    /// The layout kept from before there were presets was saved under the name that now means having none.
     @MainActor var title: String {
-        displayName == "Current Layout" ? SettingsStore.shared.localized(displayName) : displayName
+        displayName == "Current Layout" ? SettingsStore.shared.localized("My Layout") : displayName
     }
 }
 

@@ -117,7 +117,7 @@ private enum LibraryViewPage: String, CaseIterable, Identifiable {
                   value: library.activeHideGameNameBinding(isLandscape: landscape)),
             .init(id: "hide-info", title: "Hide Game Info",
                   value: library.activeHideGameInfoBinding(isLandscape: landscape)),
-            .init(id: "hide-favorite", title: "Hide Favorite Button",
+            .init(id: "hide-favorite", title: "Hide Favourite Button",
                   value: library.activeHideFavoriteButtonBinding(isLandscape: landscape)),
             .init(id: "hide-region", title: "Hide Region Flag",
                   value: library.activeHideRegionFlagBinding(isLandscape: landscape)),
@@ -289,8 +289,8 @@ struct LibraryViewOptionsPanel: View {
                 arrangement.styledFolder = LibraryLayout.Folder()
             }
         }
-        if arrangement.hasOwnOrder {
-            action("Sort by Name", symbol: "arrow.up.arrow.down", run: arrangement.sortByName)
+        if arrangement.sort != .name {
+            action("Sort by Name", symbol: "arrow.up.arrow.down") { arrangement.sort(by: .name) }
         }
         action("Reset", symbol: "arrow.counterclockwise") {
             appearance.resetActiveGameLibraryViewOptions(isLandscape: landscape)

@@ -163,8 +163,9 @@ class BrowserReachability(unittest.TestCase):
             "the Shaders section no longer closes the preset sheet on a pick")
         browser = read(swift("ShaderPresetBrowserView.swift"))
         select = block(browser, "private func select(")
-        self.assertLess(at(select, "onSelect(", "the pick"), at(select, "onClose()", "the close"),
+        self.assertLess(at(select, "onSelect(", "the pick"), at(select, "close()", "the close"),
                         "select() does not close the sheet through onClose after the pick")
+        self.assertIn("{ onClose() }", block(browser, "private func close("), "close() skips the host")
         self.assertIn("onClose: onClose", browser, "an inner folder does not receive onClose")
 
 

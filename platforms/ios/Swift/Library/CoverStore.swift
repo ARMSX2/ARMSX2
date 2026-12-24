@@ -58,6 +58,8 @@ final class CoverStore {
         }
     }
     var isDownloadingCovers = false
+    /// Only while the player's own download of several covers runs.
+    private(set) var downloadProgress: (done: Int, total: Int)?
 
     private init() {}
 
@@ -65,14 +67,14 @@ final class CoverStore {
     func importCoverPhoto(_ photoItem: PhotosPickerItem, forGameNamed gameName: String) async -> Bool {
         do {
             guard let data = try await photoItem.loadTransferable(type: Data.self) else {
-                lastCoverMessage = "The selected photo could not be loaded."
+                lastCoverMessage = SettingsStore.shared.localized("This picture could not be opened.")
                 showCoverAlert = true
                 return false
             }
             importCoverData(data, forGameNamed: gameName)
             return true
         } catch {
-            lastCoverMessage = "Cover import failed: \(error.localizedDescription)"
+            lastCoverMessage = SettingsStore.shared.localized("The cover could not be saved.") + "\n" + error.localizedDescription
             showCoverAlert = true
             return false
         }
@@ -82,14 +84,14 @@ final class CoverStore {
     func saveCoverURLTemplate(_ draft: String, libraryIsEmpty: Bool) -> Bool {
         coverURLTemplate = draft
         guard libraryIsEmpty else { return true }
-        lastCoverMessage = "Cover URL template saved."
+        lastCoverMessage = SettingsStore.shared.localized("Cover Source saved.")
         showCoverAlert = true
         return false
     }
 
     func resetCoverURLTemplate() {
         coverURLTemplate = Self.defaultCoverURLTemplate
-        lastCoverMessage = "Cover URL template reset to the default."
+        lastCoverMessage = SettingsStore.shared.localized("Cover Source is back to the default.")
         showCoverAlert = true
     }
 
@@ -162,11 +164,11 @@ final class CoverStore {
         return nil
     }
 
-    func downloadMissingCovers(for games: [CoverGameInfo], showResult: Bool = true) async -> CoverDownloadSummary {
+    func downloadMissingCovers(for games: [CoverGameInfo], showResult: Bool = true, replaces: Bool = false) async -> CoverDownloadSummary {
         let template = coverURLTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !template.isEmpty else {
             if showResult {
-                lastCoverMessage = "Set a cover URL template first."
+                lastCoverMessage = SettingsStore.shared.localized("Enter a Cover Source first.")
                 showCoverAlert = true
             } else {
                 NSLog("[ARMSX2 iOS Covers] auto-download skipped: cover URL template is empty")
@@ -176,7 +178,7 @@ final class CoverStore {
 
         guard !isDownloadingCovers else {
             if showResult {
-                lastCoverMessage = "Cover download already in progress."
+                lastCoverMessage = SettingsStore.shared.localized("Covers are already being downloaded.")
                 showCoverAlert = true
             } else {
                 NSLog("[ARMSX2 iOS Covers] auto-download skipped: cover download already in progress")
@@ -185,16 +187,21 @@ final class CoverStore {
         }
 
         isDownloadingCovers = true
-        defer { isDownloadingCovers = false }
+        defer {
+            isDownloadingCovers = false
+            downloadProgress = nil
+        }
 
         var downloaded = 0
         var skipped = 0
         var failed = 0
         var attempted = Set<String>()
 
-        for game in games {
+        for (index, game) in games.enumerated() {
             guard !Task.isCancelled else { break }
-            if game.hasCover || coverURL(forGameName: game.name, gamePath: game.fileURL, metadata: game.metadata) != nil {
+            if showResult, games.count > 1 { downloadProgress = (index, games.count) }
+            let current = coverURL(forGameName: game.name, gamePath: game.fileURL, metadata: game.metadata)
+            if !replaces, game.hasCover || current != nil {
                 skipped += 1
                 continue
             }
@@ -204,7 +211,7 @@ final class CoverStore {
             var didDownload = false
             for url in candidates where attempted.insert(url.absoluteString).inserted {
                 guard !Task.isCancelled else { break }
-                if await downloadCover(from: url, forGameName: game.name, metadata: game.metadata) {
+                if await downloadCover(from: url, forGameName: game.name, metadata: game.metadata, replacing: current) {
                     downloaded += 1
                     didDownload = true
                     break
@@ -215,12 +222,16 @@ final class CoverStore {
             }
         }
 
+        if Task.isCancelled {
+            return CoverDownloadSummary(downloaded: downloaded)
+        }
         if showResult {
-            let summary = "Downloaded \(downloaded) cover(s). Skipped \(skipped) existing. Failed \(failed)."
+            let settings = SettingsStore.shared
+            let summary = settings.localized(format: "Covers added: %d. Already there: %d. Not found: %d.", downloaded, skipped, failed)
             lastCoverMessage = games.count == 1 && downloaded == 1
-                ? SettingsStore.shared.localized("Cover added.")
+                ? settings.localized("Cover added.")
                 : failed > 0
-                ? "\(summary)\nCheck your connection and Cover Source, or choose a local cover."
+                ? summary + "\n" + settings.localized("Check your internet connection and Cover Source, or use a picture of your own.")
                 : summary
             showCoverAlert = true
         } else {
@@ -235,22 +246,20 @@ final class CoverStore {
         var rejected: [String] = []
         var failed: [String] = []
 
-        if let gameName, urls.count == 1 {
-            removeManagedCovers(forGameNamed: gameName)
-        }
-
         for (index, sourceURL) in urls.enumerated() {
             let accessing = sourceURL.startAccessingSecurityScopedResource()
             defer { if accessing { sourceURL.stopAccessingSecurityScopedResource() } }
 
             let ext = normalizedImageExtension(for: sourceURL)
-            guard Self.imageExtensions.contains(ext) else {
+            guard Self.imageExtensions.contains(ext),
+                  let picture = CGImageSourceCreateWithURL(sourceURL as CFURL, nil), CGImageSourceGetCount(picture) > 0 else {
                 rejected.append(sourceURL.lastPathComponent)
                 continue
             }
 
             let baseName: String
-            if let gameName, urls.count == 1 {
+            let replacedGame = urls.count == 1 ? gameName : nil
+            if let gameName = replacedGame {
                 baseName = preferredManagedCoverBaseName(forGameName: gameName)
             } else {
                 let sourceBase = sourceURL.deletingPathExtension().lastPathComponent
@@ -261,7 +270,9 @@ final class CoverStore {
             let destination = primaryCoverDirectory.appendingPathComponent(baseName).appendingPathExtension(ext)
             do {
                 try replaceCover(at: destination) {
-                    try fileManager.copyItem(at: sourceURL, to: destination)
+                    try fileManager.copyItem(at: sourceURL, to: $0)
+                } removingOld: {
+                    if let replacedGame { removeManagedCovers(forGameNamed: replacedGame) }
                 }
                 imported.append(sourceURL.lastPathComponent)
                 NSLog("[ARMSX2 iOS Covers] imported %@ -> %@", sourceURL.lastPathComponent, destination.path)
@@ -271,20 +282,19 @@ final class CoverStore {
             }
         }
 
+        let settings = SettingsStore.shared
         var lines: [String] = []
         if !imported.isEmpty {
-            lines.append(gameName != nil && urls.count == 1
-                ? SettingsStore.shared.localized("Cover added.")
-                : imported.count == 1 ? "Imported cover: \(imported[0])" : "Imported covers: \(imported.count)")
+            lines.append(imported.count == 1 ? settings.localized("Cover added.") : settings.localized(format: "Covers added: %d", imported.count))
         }
         if !rejected.isEmpty {
-            lines.append("Unsupported image: \(rejected.joined(separator: ", "))")
+            lines.append(settings.localized(format: "Not a picture: %@", rejected.joined(separator: ", ")))
         }
         if !failed.isEmpty {
             lines.append(failed.joined(separator: "\n"))
         }
 
-        let message = lines.isEmpty ? "No covers imported." : lines.joined(separator: "\n")
+        let message = lines.isEmpty ? settings.localized("No covers added.") : lines.joined(separator: "\n")
         lastCoverMessage = message
         showCoverAlert = true
         return message
@@ -293,24 +303,25 @@ final class CoverStore {
     @discardableResult
     func importCoverData(_ data: Data, forGameNamed gameName: String) -> String {
         guard let ext = imageExtension(for: data) else {
-            let message = "The selected photo is not a supported image."
+            let message = SettingsStore.shared.localized("This picture could not be opened.")
             lastCoverMessage = message
             showCoverAlert = true
             return message
         }
 
-        removeManagedCovers(forGameNamed: gameName)
         let baseName = preferredManagedCoverBaseName(forGameName: gameName)
         let destination = primaryCoverDirectory.appendingPathComponent(baseName).appendingPathExtension(ext)
         let message: String
         do {
             try replaceCover(at: destination) {
-                try data.write(to: destination, options: .atomic)
+                try data.write(to: $0)
+            } removingOld: {
+                removeManagedCovers(forGameNamed: gameName)
             }
             message = SettingsStore.shared.localized("Cover added.")
             NSLog("[ARMSX2 iOS Covers] imported photo -> %@", destination.path)
         } catch {
-            message = "Cover import failed: \(error.localizedDescription)"
+            message = SettingsStore.shared.localized("The cover could not be saved.") + "\n" + error.localizedDescription
             NSLog("[ARMSX2 iOS Covers] photo import failed -> %@ error=%@", destination.path, error.localizedDescription)
         }
 
@@ -342,12 +353,6 @@ final class CoverStore {
             }
         }
 
-        if removed > 0 {
-            lastCoverMessage = "Removed cover for \(displayName(forGameName: gameName))."
-        } else {
-            lastCoverMessage = "No managed cover found for \(displayName(forGameName: gameName))."
-        }
-        showCoverAlert = true
         return removed
     }
 
@@ -414,7 +419,7 @@ final class CoverStore {
         }
     }
 
-    nonisolated private func managedCoverDirectories() -> [URL] {
+    nonisolated func managedCoverDirectories() -> [URL] {
         let docs = URL.documentsDirectory
         let primary = primaryCoverDirectory
         let legacy = docs.appendingPathComponent("covers", isDirectory: true)
@@ -529,31 +534,31 @@ final class CoverStore {
         return result
     }
 
-    private func downloadCover(from remoteURL: URL, forGameName gameName: String, metadata: [ARMSX2GameLibraryKey: String]) async -> Bool {
+    private func downloadCover(from remoteURL: URL, forGameName gameName: String, metadata: [ARMSX2GameLibraryKey: String], replacing old: URL?) async -> Bool {
         do {
             var request = URLRequest(url: remoteURL)
             request.timeoutInterval = 8
             request.cachePolicy = .reloadIgnoringLocalCacheData
 
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty else {
+            // A login page also answers with 200.
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let ext = imageExtension(for: data) else {
                 NSLog("[ARMSX2 iOS Covers] HTTP miss %@", remoteURL.absoluteString)
                 return false
             }
 
-            let ext = imageExtension(from: remoteURL, response: http)
             let baseName = preferredDownloadedCoverBaseName(forGameName: gameName, metadata: metadata)
             let target = primaryCoverDirectory.appendingPathComponent(baseName).appendingPathExtension(ext)
-            let temp = primaryCoverDirectory.appendingPathComponent("\(baseName).download").appendingPathExtension(ext)
-
-            if fileManager.fileExists(atPath: target.path) {
-                try fileManager.removeItem(at: target)
+            try replaceCover(at: target) {
+                try data.write(to: $0)
+            } removingOld: {
+                if let old, managedCoverDirectories().contains(where: {
+                    $0.standardizedFileURL.path == old.deletingLastPathComponent().standardizedFileURL.path
+                }) {
+                    removeManagedCovers(forGameNamed: gameName)
+                    try? fileManager.removeItem(at: old)
+                }
             }
-            if fileManager.fileExists(atPath: temp.path) {
-                try fileManager.removeItem(at: temp)
-            }
-            try data.write(to: temp, options: .atomic)
-            try fileManager.moveItem(at: temp, to: target)
             return true
         } catch {
             NSLog("[ARMSX2 iOS Covers] download failed %@ error=%@", remoteURL.absoluteString, error.localizedDescription)
@@ -588,22 +593,6 @@ final class CoverStore {
         value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
     }
 
-    private func imageExtension(from url: URL, response: HTTPURLResponse) -> String {
-        if let contentType = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() {
-            if contentType.contains("png") { return "png" }
-            if contentType.contains("webp") { return "webp" }
-            if contentType.contains("heic") { return "heic" }
-            if contentType.contains("heif") { return "heif" }
-            if contentType.contains("jpeg") || contentType.contains("jpg") { return "jpg" }
-        }
-
-        let ext = url.pathExtension.lowercased()
-        if Self.imageExtensions.contains(ext) {
-            return ext == "jpeg" ? "jpg" : ext
-        }
-        return "jpg"
-    }
-
     private func imageExtension(for data: Data) -> String? {
         guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
               let typeIdentifier = CGImageSourceGetType(imageSource),
@@ -615,11 +604,17 @@ final class CoverStore {
         return Self.imageExtensions.contains(normalized) ? normalized : nil
     }
 
-    private func replaceCover(at destination: URL, write: () throws -> Void) throws {
+    /// The old cover goes only once the new one is written.
+    private func replaceCover(at destination: URL, write: (URL) throws -> Void, removingOld: () -> Void) throws {
+        let new = destination.appendingPathExtension("new")
+        try? fileManager.removeItem(at: new)
+        defer { try? fileManager.removeItem(at: new) }
+        try write(new)
+        removingOld()
         if fileManager.fileExists(atPath: destination.path) {
             try fileManager.removeItem(at: destination)
         }
-        try write()
+        try fileManager.moveItem(at: new, to: destination)
     }
 
     private func preferredManagedCoverBaseName(forGameName gameName: String) -> String {

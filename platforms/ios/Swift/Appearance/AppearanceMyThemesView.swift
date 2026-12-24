@@ -13,10 +13,9 @@ struct AppearanceMyThemesView: View {
     @State private var showsThemeImporter = false
     @State private var themeTransferMessage = ""
     @State private var showsThemeTransferResult = false
-    @State private var pickedTheme: SavedAppearanceTheme?
 
     var body: some View {
-        SettingsForm(order: AppearanceSettingsView.themesOrder + themeGallery.themes.map(rowID)) {
+        SettingsForm(order: AppearanceSettingsView.themesOrder + themeGallery.themes.flatMap { [rowID($0), SettingsChoiceRow.menuID(rowID($0))] }) {
             SettingsGroup {
                 SettingsButton("Save Custom Theme", id: "settings.appearance.save-custom-theme", icon: "plus",
                                info: "Saves your current colours and background as a theme you can pick later.") {
@@ -35,7 +34,14 @@ struct AppearanceMyThemesView: View {
             if !themeGallery.themes.isEmpty {
                 SettingsGroup("Saved") {
                     ForEach(themeGallery.themes) { theme in
-                        SettingsButton(theme.name, id: rowID(theme), icon: "paintpalette") { pickedTheme = theme }
+                        let selection = AppearanceThemeSelection.saved(theme.id)
+                        SettingsChoiceRow(
+                            title: theme.name, id: rowID(theme), icon: "paintpalette",
+                            isChosen: themeGallery.currentSelection(for: settings.appearance) == selection,
+                            more: [.init(title: settings.localized("Delete"), isDestructive: true) { themeGallery.remove(theme.id) }]
+                        ) {
+                            themeGallery.apply(selection, to: settings.appearance)
+                        }
                     }
                 }
             }
@@ -63,15 +69,6 @@ struct AppearanceMyThemesView: View {
                 importTheme(result)
             }
         }
-        .controllerPrompt(
-            pickedTheme?.name ?? "",
-            isPresented: Binding(get: { pickedTheme != nil }, set: { if !$0 { pickedTheme = nil } }),
-            actions: [.init(title: settings.localized("Use This Theme")) {
-                if let pickedTheme { themeGallery.apply(.saved(pickedTheme.id), to: settings.appearance) }
-            }, .init(title: settings.localized("Delete"), isDestructive: true) {
-                if let pickedTheme { themeGallery.remove(pickedTheme.id) }
-            }, .cancel]
-        )
         .controllerPrompt(
             settings.localized("Theme Preset"),
             isPresented: $showsThemeTransferResult,

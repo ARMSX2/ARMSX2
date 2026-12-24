@@ -56,6 +56,8 @@ struct GameScreenView: View {
     @State private var screenIsLandscape = true
     /// The skin's own pause button takes the place of the menu button.
     @State private var skinHasPauseButton = false
+    /// How far the pad's buttons reach into the performance overlay's corner, held sideways.
+    @State private var cornerButtonReach: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -119,6 +121,10 @@ struct GameScreenView: View {
                             .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                     }
                     .onChange(of: hidesDefaultMenuButton, initial: true) { _, hides in skinHasPauseButton = hides }
+                    .onChange(of: screenRect == nil ? buttonReach(pad: pad, activeV2: activeV2, canvas: canvasSize) + padInsets.trailing
+                        - max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing) : 0, initial: true) { _, reach in
+                        cornerButtonReach = max(0, reach)
+                    }
                     .ignoresSafeArea()
                 } else {
                     // Portrait: game below the Dynamic Island; deck ignores the bottom inset to the foot of the window.
@@ -250,8 +256,10 @@ struct GameScreenView: View {
                 edge: messageAtTop ? .top : .bottom
             )
         }
-        .onChange(of: overlayTopInset, initial: true) { _, inset in ARMSX2Bridge.setOverlayTopInset(inset) }
-        .onDisappear { ARMSX2Bridge.setOverlayTopInset(0) }
+        .onChange(of: CGSize(width: overlaySideInset, height: overlayTopInset), initial: true) { _, inset in
+            ARMSX2Bridge.setOverlayTopInset(inset.height, sideInset: inset.width)
+        }
+        .onDisappear { ARMSX2Bridge.setOverlayTopInset(0, sideInset: 0) }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
         .onAppear {
             let nativeEmulationOnlyMode = ARMSX2Bridge.isEmulationOnlyModeActive()
@@ -410,13 +418,34 @@ struct GameScreenView: View {
     }
 
     private var runPadShortcut: ((PadShortcut) -> Void)? { overlay.macroSession.isActive ? nil : { shortcuts.run($0) } }
-    private var showsMenuButton: Bool { (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive }
+    private var showsMenuButton: Bool {
+        (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive
+            // It would stick out from behind the editor's bar.
+            && overlay.overlayRoute != .pausedPresenting(.padLayout)
+    }
 
     /// The performance overlay can sit in the menu button's corner: position 1 is top left, 3 is top right.
     private var overlayTopInset: CGFloat {
         let corner = layoutDirection == .rightToLeft && !screenIsLandscape ? 1 : 3
         return showsMenuButton && !skinHasPauseButton && settings.osdPreset != .off && settings.osdPerformancePosition == corner
             && !appState.externalDisplayConnected ? 46 : 0
+    }
+
+    /// Upright, a menu's panel stops 16 points from the edge, so the text behind it does too.
+    private var overlaySideInset: CGFloat {
+        guard !appState.externalDisplayConnected else { return 0 }
+        if screenIsLandscape { return cornerButtonReach }
+        return overlay.overlayRoute != .hidden && !overlay.runtimePerGameLivePreviewPresentation.hidesSettingsUI ? 16 : 0
+    }
+
+    private func buttonReach(pad: PadPlacement?, activeV2: SkinManifestRuntimeLayout?, canvas: CGSize) -> CGFloat {
+        let position = settings.osdPerformancePosition
+        guard let pad, settings.osdPreset != .off, position == 1 || position == 3 else { return 0 }
+        let frames = activeV2?.controlFrames(in: canvas) ?? pad.layout.controlGeometries(
+            size: canvas, landscape: true, analogStickScale: CGFloat(settings.controller.analogStickScale)
+        ).map(\.visibleFrame)
+        return frames.filter { $0.minY < 110 }.map { position == 3 ? canvas.width - $0.minX : $0.maxX }
+            .filter { $0 < canvas.width / 3 }.max() ?? 0
     }
 
     private var gameSurface: some View {

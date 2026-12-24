@@ -209,6 +209,7 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
             )
             .settingsRow(
                 "settings.appearance.focus-box-animation-speed",
+                line: settings.appearance.controllerFocusBoxStyle.isAnimated ? nil : "This focus box doesn't move.",
                 info: "How fast the focus frame's animation runs."
             )
             .disabled(!settings.appearance.controllerFocusBoxStyle.isAnimated)
@@ -369,14 +370,13 @@ struct AppearanceColourSections: View, AppearanceSettingsEditing {
                 selection.wrappedValue = value
             }
         )
-        return AppearanceColourPickerRow(
+        return AppearanceStepPickerRow(
             title: settings.localized(title), id: "settings.appearance.\(id)",
             selection: binding, options: options.map { (id: $0.id, title: settings.localized($0.title)) }, preview: preview,
             addCustom: custom.map { target in
                 { presentedControllerColour = target }
             }
         )
-        .settingsRow("settings.appearance.\(id)")
     }
 
     private func paletteBinding(

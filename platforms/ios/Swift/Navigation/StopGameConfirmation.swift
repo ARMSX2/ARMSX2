@@ -95,8 +95,6 @@ struct StopGameConfirmation: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric private var regularWidth: CGFloat = 328
 
-    private static let stopRed = Color(red: 0.820, green: 0.204, blue: 0.220)
-
     private var usesGlass: Bool {
         if #available(iOS 26, *) { return true }
         return false
@@ -218,14 +216,14 @@ struct StopGameConfirmation: View {
         } label: {
             if usesGlass {
                 label.glassSurface(
-                    tint: isStop ? Self.stopRed : nil,
+                    tint: isStop ? OverlayTheme.stopRed : nil,
                     interactive: true,
                     clear: true,
                     cornerRadius: radius
                 )
             } else {
                 label.background(
-                    isStop ? Self.stopRed : Color.white.opacity(0.12),
+                    isStop ? OverlayTheme.stopRed : Color.white.opacity(0.12),
                     in: RoundedRectangle(cornerRadius: radius, style: .continuous)
                 )
             }

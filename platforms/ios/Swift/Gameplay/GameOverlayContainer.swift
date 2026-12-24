@@ -61,6 +61,13 @@ struct OverlayMetrics {
     /// users while remaining light enough for the paused game to show through glass.
     let scrimOpacity: Double
 
+    /// A phone held sideways has no height to spare for the shortcut bar, so the card's top row shows it.
+    /// Very large text leaves no room there either.
+    @MainActor var showsHintsInTopRow: Bool {
+        variant == .phoneLandscape && cardMaxWidth >= 600
+            && !UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
+    }
+
     /// `size` is already the safe region, insets removed. Do not take them off again.
     init(size: CGSize, isIPad: Bool, reduceTransparency: Bool, ipadPortraitHeightCap: CGFloat = 640) {
         let isLandscape = size.width > size.height
@@ -175,7 +182,7 @@ struct GameOverlayContainer<Content: View>: View {
                 // What the bottom margin lacks, measured from the screen edge; the top margin stays.
                 let barBase = geo.safeAreaInsets.bottom
                     - GameplayControllerShortcutHelpOverlay.homeIndicatorSink(geo.safeAreaInsets.bottom)
-                let lift = bottomReserve > 0 && !(AppState.shared.hingePresent && large)
+                let lift = bottomReserve > 0 && !(AppState.shared.hingePresent && large) && !metrics.showsHintsInTopRow
                     ? max(0, bottomReserve + barBase - cardMargin) : 0
 
                 ZStack {

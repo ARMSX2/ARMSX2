@@ -349,6 +349,7 @@ final class PerGameSettingsControllerCoordinator {
 
     private var graphicsRowOrder: [String] {
         var order = ["per-game.graphics.internal-resolution"]
+        if draft.showsCustomResolution { order.append("per-game.graphics.custom-resolution") }
         if settings.isMetalFXAvailable {
             order.append("per-game.graphics.spatial-upscaler")
         }
@@ -361,6 +362,9 @@ final class PerGameSettingsControllerCoordinator {
         order += [
             "per-game.graphics.aspect-ratio",
             "per-game.graphics.fmv-aspect-ratio",
+        ]
+        if draft.showsCustomAspectRatio { order.append("per-game.graphics.custom-aspect-ratio") }
+        order += [
             "per-game.graphics.texture-filtering",
             "per-game.graphics.fxaa",
         ]

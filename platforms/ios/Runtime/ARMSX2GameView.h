@@ -2,6 +2,6 @@
 #import <UIKit/UIKit.h>
 
 @interface ARMSX2GameView : UIView
-/// Points the text over the game keeps free at the top, for the pause button.
-@property (nonatomic) CGFloat overlayTopInset;
+/// Points the text over the game keeps free at both sides and at the top.
+@property (nonatomic) UIOffset overlayInset;
 @end

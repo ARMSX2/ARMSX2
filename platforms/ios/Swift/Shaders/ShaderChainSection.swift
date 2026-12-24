@@ -346,7 +346,6 @@ struct ShaderChainSection: View {
                     params.resetAll()
                     onLivePreviewChange?(localized("Defaults"))
                 }
-                .uiCriticalForegroundStyle()
             }
 
             if let failure = params.errorText {

@@ -111,7 +111,7 @@ enum SettingsHelp {
         "VU1 Round Mode": roundMode,
         "EE Clamp Mode": clampMode,
         "VU Clamp Mode": clampMode,
-        "EE Cycle Rate": "How fast the PS2's main CPU runs. Below 0 is lighter on your device but can slow a game down. Above 0 can fix slowdown inside a game, but costs speed.",
+        "EE Cycle Rate": "How much power the PS2's main CPU gets. -1 is about 75%, -2 about 60%, -3 about 50%.\nBelow 0, your device has less to do. A game with power to spare can run faster. A game that needs it all gets choppy or slows down, even when the speed shows 100%. Sound or timing can also go wrong, mostly at -2 and -3.\nAbove 0 can fix slowdown inside a game, but costs speed.\nPicture quality and saves stay the same.",
         "EE Cycle Skip": "Skips main CPU work. Faster in some games, but it can break their timing, and each step is riskier.",
         "GS Multi-threading": "Draws on a second CPU thread. Can be faster on iPads with M chips, slower on iPhones. Auto keeps it off.",
         "VU1 Thread": "Auto lets the emulator choose for each game. On and Off always apply.",

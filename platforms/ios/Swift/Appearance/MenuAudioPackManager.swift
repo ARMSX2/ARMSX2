@@ -8,16 +8,16 @@ import Observation
 enum MenuAudioPackImportError: LocalizedError, Sendable {
     case notZip
     case incompletePack
-    case unplayableFile(String)
+    case unplayableFile
 
     var errorDescription: String? {
         switch self {
         case .notZip:
-            return "Choose a ZIP archive containing all required UI audio files."
+            return "Choose a ZIP with all the menu sounds."
         case .incompletePack:
-            return "The archive did not contain one playable MP3 or WAV for every required sound."
-        case .unplayableFile(let name):
-            return "\(name) is not a playable MP3 or WAV file."
+            return "The ZIP needs an MP3 or WAV for every sound."
+        case .unplayableFile:
+            return "One of the files is not an MP3 or WAV that can be played."
         }
     }
 }
@@ -702,7 +702,7 @@ final class MenuAudioPackManager {
                     sound == .background || sound == .pauseMusic ? -1 : 0
                 player.volume = configuredVolume(for: sound)
                 guard player.prepareToPlay() else {
-                    throw MenuAudioPackImportError.unplayableFile(url.lastPathComponent)
+                    throw MenuAudioPackImportError.unplayableFile
                 }
                 loadedData[sound] = data
 

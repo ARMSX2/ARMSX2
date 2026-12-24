@@ -379,8 +379,18 @@ namespace Host
 #pragma mark - namespace Host::Internal
 namespace Host::Internal
 {
-    s32 GetTranslatedStringImpl(const std::string_view, const std::string_view msg, char* tbuf, size_t tbuf_space)
+    // The app keeps its language bundles for the whole run.
+    static __unsafe_unretained NSBundle* s_overlay_texts;
+
+    s32 GetTranslatedStringImpl(const std::string_view context, std::string_view msg, char* tbuf, size_t tbuf_space)
     {
+        // Other contexts can share a word with the app's texts and end up in files.
+        if (context == "VMManager" && s_overlay_texts)
+        {
+            NSString* key = [[NSString alloc] initWithBytes:msg.data() length:msg.size() encoding:NSUTF8StringEncoding];
+            msg = [s_overlay_texts localizedStringForKey:key value:key table:nil].UTF8String;
+        }
+
         if (msg.size() > tbuf_space)
             return -1;
 
@@ -389,6 +399,12 @@ namespace Host::Internal
 
         return static_cast<s32>(msg.size());
     }
+}
+
+void ARMSX2_SetOverlayLanguage(NSBundle* texts)
+{
+    Host::Internal::s_overlay_texts = texts;
+    Host::ClearTranslationCache();
 }
 
 #pragma mark - SDL fullscreen hooks

@@ -62,7 +62,6 @@ struct AudioSettingsView: View {
                     settings.resetAudioDefaults()
                     audioPack.resetAudioSettingsToDefaults()
                 }
-                .uiCriticalForegroundStyle()
             }
         }
         .navigationTitle(settings.localized("Audio"))

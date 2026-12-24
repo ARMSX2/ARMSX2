@@ -62,7 +62,6 @@ struct MenuThemePresetShortcutOverlay: View {
                 ControllerNavigationAlert(
                     title: settings.localized("Change Theme?"),
                     usesClearGlass: false,
-                    showsActionButtonBackgrounds: true,
                     dimsBackground: false,
                     message: String(
                         format: settings.localized("Change to %@?"),

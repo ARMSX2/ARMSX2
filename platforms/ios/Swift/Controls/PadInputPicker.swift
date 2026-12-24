@@ -111,7 +111,7 @@ struct PadStickPicker: View {
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
-            .accessibilityValue(Text(Self.arrow(value) ?? SettingsStore.shared.localized("Centered")))
+            .accessibilityValue(Text(Self.arrow(value) ?? SettingsStore.shared.localized("Centred")))
             .accessibilityAdjustableAction { turn($0 == .increment ? 1 : -1) }
     }
 

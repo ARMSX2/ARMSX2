@@ -50,7 +50,7 @@ struct PadEditorView: View {
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @State private var controllerSession = UUID()
     @State private var panelFocused = false
-    // With a controller connected a name is typed in OrbitKeys; the alert's field takes no pad input.
+    // With a controller in use a name is typed in OrbitKeys; the alert's field takes no pad input.
     @State private var keyboardRequest: PadEditorNameRequest?
     @State private var typedName: PadEditorNameRequest.Purpose?
     // The Duo portrait split, held so a drop at a deck edge does not refit the pad under the finger.
@@ -252,14 +252,14 @@ struct PadEditorView: View {
         let l = { settings.localized($0) }
         if editor.trying { return [.init(.circle, l("Stop"))] }
         guard editor.selection != nil else {
-            return [.init(.dpadUp, l("Select")), .init(.triangle, l("Done")), .init(.square, l("More")), .init(.circle, l("Cancel"))]
+            return [.init(.dpadUp, l("Choose")), .init(.triangle, l("Done")), .init(.square, l("More")), .init(.circle, l("Cancel"))]
         }
         return [.init(.dpadUp, l("Move")), .init(.l1, l("Previous")), .init(.r1, l("Next")),
                 .init(.cross, l("Options")), .init(.circle, l("Deselect"))]
     }
 
     private func askName(_ request: PadEditorNameRequest) {
-        if controllerInput?.hasConnectedController == true { keyboardRequest = request } else { nameRequest = request }
+        if controllerInput?.typesOnPad == true { keyboardRequest = request } else { nameRequest = request }
     }
 
     // MARK: Canvas
@@ -358,7 +358,12 @@ struct PadEditorView: View {
                 .allowsHitTesting(editor.trying)
                 .accessibilityHidden(!editor.trying)
                 PadEditorMarks(editor: editor, showGrid: preferences.grid && !editor.trying, showTouchAreas: touchAreas || editor.trying)
-                if !editor.trying { PadEditorPieces(editor: editor).accessibilityHidden(drop != nil) }
+                if !editor.trying {
+                    PadEditorPieces(editor: editor)
+                        // Without it, a button added while a menu hides the pieces gets the whole pad as its VoiceOver area.
+                        .accessibilityElement(children: .contain)
+                        .accessibilityHidden(drop != nil)
+                }
             }
             // Pieces and marks share the pad's left-to-right points.
             .environment(\.layoutDirection, .leftToRight)

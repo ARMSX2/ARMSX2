@@ -271,7 +271,7 @@ struct ThemePaletteEditor: View {
                 )
                 .id("colours-editor-top")
 
-                Picker("Color target", selection: $target) {
+                Picker("Colour target", selection: $target) {
                     ForEach(ThemePaletteTarget.allCases) { target in
                         Text(SettingsStore.shared.localized(target.title)).tag(target)
                     }

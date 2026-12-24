@@ -25,6 +25,8 @@ struct QuickMenuView: View {
     let shaderChainAvailable: Bool
     let gameTitle: String?
     let variant: PauseLayoutVariant
+    /// The card's top row shows the controller shortcuts instead of a bar under the card.
+    var showsHintsInTopRow = false
     /// The child just closed, whose row gets focus back instead of Resume.
     let returningFrom: QuickMenuDestination?
     /// The last focus scope and size class, held by GameScreenView so a fold keeps the row.
@@ -318,7 +320,7 @@ struct QuickMenuView: View {
             onCapture(.keep)
         } else if matches("Share") {
             onCapture(.share)
-        } else if matches("Reset ROM") {
+        } else if matches("Restart Game") {
             onOpen(.resetROM)
         } else if matches("Clear Current Game Cache") {
             onOpen(.clearCache)
@@ -390,12 +392,14 @@ struct QuickMenuView: View {
                     resumeControllerNavigationID: ControllerTargetID.resume,
                     onStop: { showStopConfirmation = true },
                     onResume: onResume,
-                    iconOnly: width < 380
+                    iconOnly: width < 380,
+                    showsShortcuts: showsHintsInTopRow
                 )
                 ScrollView {
                     quickMenuRightStickTarget
                     cardsContent(twoColumns: twoColumns)
                 }
+                .scrollIndicatorsFlash(onAppear: true)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -760,7 +764,7 @@ struct QuickMenuView: View {
         if vmMenuAvailable {
             OverlayActionRow(
                 controllerNavigationID: ControllerTargetID.resetROM,
-                label: settings.localized("Reset ROM"),
+                label: settings.localized("Restart Game"),
                 systemImage: "arrow.counterclockwise.circle",
                 isDestructive: true
             ) {

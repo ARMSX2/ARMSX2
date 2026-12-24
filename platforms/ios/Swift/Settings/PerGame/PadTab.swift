@@ -47,8 +47,8 @@ struct PadTab: View {
                       selection: Binding(get: { layoutPresets.presetID(for: identity) },
                                          set: { layoutPresets.setPreset($0, for: identity) }),
                       same: nil, global: nil,
-                      globalTitle: layoutPresets.effectivePreset(for: nil)?.displayName ?? "Current Layout",
-                      options: layoutPresets.presets.map { (id: Optional($0.id), title: $0.displayName) },
+                      globalTitle: layoutPresets.effectivePreset(for: nil)?.title ?? "Current Layout",
+                      options: layoutPresets.presets.map { (id: Optional($0.id), title: $0.title) },
                       info: "The on-screen button layout this game uses. Same follows the default layout.")
         PerGamePicker("Skin", id: "per-game.pad.skin",
                       selection: Binding(get: { skinID(identity) }, set: { setSkin($0, identity) }),
@@ -78,7 +78,6 @@ struct PadTab: View {
             for key in SettingsStore.Controller.stickInversionKeys { setInversion(key, -1) }
             setPressure(-1)
         }
-        .uiCriticalForegroundStyle()
     }
 
     private func inversion(_ title: String, _ key: String, _ global: Bool) -> some View {

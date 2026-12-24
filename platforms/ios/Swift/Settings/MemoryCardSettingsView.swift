@@ -8,6 +8,7 @@ import UIKit
 struct MemoryCardSettingsView: View {
     @State private var settings = SettingsStore.shared
     @State private var availableCards: [String] = []
+    @State private var cardLines: [String: String] = [:]
     @State private var slot1Card = ""
     @State private var slot2Card = ""
     @State private var newCardName = "Mcd003"
@@ -19,19 +20,19 @@ struct MemoryCardSettingsView: View {
     @State private var exportFile: ExportFile?
     @State private var backups: [(card: String, line: String)] = []
     @State private var openBackups: ExportableCard?
-    @State private var showZipImportPicker = false
+    @State private var showImportPicker = false
     @State private var showRestorePicker = false
     @State private var isBusy = false
 
     private let cardSizes = [8, 16, 32, 64]
     private let pathLikeCharacters: [Character] = ["/", "\\", ":", "*", "?", "\"", "<", ">", "|"]
 
-    private static func exportID(_ card: String) -> String { "settings.memory-cards.export.\(card)" }
-    private static func deleteID(_ card: String) -> String { "settings.memory-cards.delete.\(card)" }
+    private static func cardID(_ card: String) -> String { "settings.memory-cards.card.\(card)" }
+    private static func menuID(_ card: String) -> String { "settings.memory-cards.menu.\(card)" }
     private static func backupsID(_ card: String) -> String { "settings.memory-cards.backups.\(card)" }
 
     private var controllerTargetOrder: [String] {
-        let cards = availableCards.flatMap { [Self.exportID($0), Self.deleteID($0)] }
+        let cards = availableCards.flatMap { [Self.cardID($0), Self.menuID($0)] }
             + backups.map { Self.backupsID($0.card) }
         return ["settings.memory-cards.slot1", "settings.memory-cards.slot2", "settings.memory-cards.folder"]
             + (createFolderCard ? [] : ["settings.memory-cards.size"])
@@ -62,7 +63,7 @@ struct MemoryCardSettingsView: View {
 
                 SettingsToggle("Folder Memory Card", id: "settings.memory-cards.folder", isOn: $createFolderCard,
                                line: "Handy for one game's saves.",
-                               info: "File cards support 8 MB, 16 MB, 32 MB, and 64 MB. Folder cards match the ARMSX2/PCSX2 folder-card behavior and are useful for game-specific saves.")
+                               info: "File cards support 8 MB, 16 MB, 32 MB, and 64 MB. Folder cards match the ARMSX2/PCSX2 folder-card behaviour and are useful for game-specific saves.")
 
                 if !createFolderCard {
                     SettingsPicker("Size", id: "settings.memory-cards.size", selection: $newCardSizeMB,
@@ -74,54 +75,21 @@ struct MemoryCardSettingsView: View {
                                id: "settings.memory-cards.create", icon: "memorychip", action: createCard)
             }
 
-            SettingsGroup("Available Cards") {
+            SettingsGroup("Available Cards", note: "Tap a card to put it in Slot 1.") {
                 if availableCards.isEmpty {
                     Text(settings.localized("No cards found."))
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(availableCards, id: \.self) { card in
-                        HStack {
-                            Image(systemName: (slot1Card == card || slot2Card == card) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle((slot1Card == card || slot2Card == card) ? .green : .secondary)
-                            Text(card)
-                            Spacer()
-                            Button {
-                                exportCard(card)
-                            } label: {
-                                Image(systemName: "square.and.arrow.up")
-                            }
-                            .buttonStyle(.borderless)
-                            .controllerAccessibilityActionTarget(
-                                id: Self.exportID(card),
-                                label: settings.localized("Export") + " " + card
-                            ) {
-                                exportCard(card)
-                            }
-                            Button {
-                                pendingDeleteCard = card
-                            } label: {
-                                Image(systemName: "trash")
-                                    .uiCriticalForegroundStyle()
-                            }
-                            .buttonStyle(.borderless)
-                            .controllerAccessibilityActionTarget(
-                                id: Self.deleteID(card),
-                                label: settings.localized("Delete") + " " + card
-                            ) {
-                                pendingDeleteCard = card
-                            }
-                        }
-                    }
+                    ForEach(availableCards, id: \.self, content: cardRow)
                 }
             }
 
             if !backups.isEmpty { backupsGroup }
 
             SettingsGroup("Import") {
-                SettingsButton("Import Card from ZIP", id: "settings.memory-cards.import", icon: "doc.zipper",
-                               line: "Takes the first .ps2 file in the archive.",
-                               info: "Adds a memory card from a ZIP, such as a downloaded save. The first .ps2 file inside is used.") {
-                    showZipImportPicker = true
+                SettingsButton("Import Card", id: "settings.memory-cards.import", icon: "square.and.arrow.down",
+                               info: "A .ps2 file, or a ZIP with one inside.") {
+                    showImportPicker = true
                 }
             }
 
@@ -147,14 +115,12 @@ struct MemoryCardSettingsView: View {
             actions: [.ok]
         )
         .controllerPrompt(
-            settings.localized("Delete Memory Card?"),
+            String(format: settings.localized("Delete %@?"), pendingDeleteCard ?? ""),
             isPresented: Binding(
                 get: { pendingDeleteCard != nil },
                 set: { if !$0 { pendingDeleteCard = nil } }
             ),
-            message: pendingDeleteCard.map {
-                settings.localized("Delete \"\($0)\"? Saves on it will be lost, and it will be removed from any slot it is assigned to.")
-            } ?? "",
+            message: settings.localized("All saves on this memory card will be lost."),
             actions: [
                 .cancel,
                 .init(title: settings.localized("Delete"), isDestructive: true) {
@@ -177,20 +143,19 @@ struct MemoryCardSettingsView: View {
                 if case .success(let urls) = result, let url = urls.first { restoreSaves(from: url) }
             }
         }
-        .sheet(isPresented: $showZipImportPicker) {
+        .sheet(isPresented: $showImportPicker) {
             ImportDocumentPicker(
-                allowedContentTypes: [.zip, UTType("com.pkware.zip-archive"), .archive].compactMap { $0 },
+                allowedContentTypes: [.zip, UTType("com.pkware.zip-archive"), .archive, UTType(filenameExtension: "ps2")].compactMap { $0 },
                 allowsMultipleSelection: false,
                 asCopy: true
             ) { result in
-                showZipImportPicker = false
+                showImportPicker = false
                 switch result {
                 case .success(let urls):
-                    importMemcardZip(urls)
+                    if let url = urls.first { importCard(url) }
                 case .failure(let error):
                     if !FileImportHandler.isUserCancelledPickerError(error) {
-                        resultMessage = "Could not import the ZIP archive.\n\(error.localizedDescription)"
-                        showResult = true
+                        show(error.localizedDescription)
                     }
                 }
             }
@@ -206,11 +171,74 @@ struct MemoryCardSettingsView: View {
 
     private func refresh() {
         availableCards = ARMSX2Bridge.availableMemoryCards()
+        cardLines = Dictionary(availableCards.map { ($0, Self.sizeAndDate($0)) }, uniquingKeysWith: { $1 })
         slot1Card = ARMSX2Bridge.memoryCardName(forSlot: 1) ?? ""
         slot2Card = ARMSX2Bridge.memoryCardName(forSlot: 2) ?? ""
         // A deleted card stays listed while it has backups.
         let deleted = ARMSX2Bridge.memoryCardsWithBackups().filter { !availableCards.contains($0) && backupLine($0) != nil }
         backups = (availableCards + deleted).map { (card: $0, line: backupLine($0) ?? "No backups yet.") }
+    }
+
+    private func cardRow(_ card: String) -> some View {
+        let slots = [slot1Card == card ? "Slot 1" : nil, slot2Card == card ? "Slot 2" : nil]
+        return HStack(spacing: 10) {
+            SettingsButton(
+                card, id: Self.cardID(card),
+                icon: slots.contains { $0 != nil } ? "checkmark.circle.fill" : "memorychip",
+                line: (slots.compactMap { $0.map(settings.localized) } + [cardLines[card] ?? ""]).joined(separator: " · ")
+            ) {
+                put(card, in: $slot1Card, other: $slot2Card)
+            }
+            Menu {
+                Toggle(settings.localized("Slot 1"), isOn: isIn($slot1Card, other: $slot2Card, card))
+                Toggle(settings.localized("Slot 2"), isOn: isIn($slot2Card, other: $slot1Card, card))
+                Divider()
+                Button(settings.localized("Export"), systemImage: "square.and.arrow.up") { exportCard(card) }
+                Button(settings.localized("Delete"), systemImage: "trash", role: .destructive) { pendingDeleteCard = card }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(settings.localized("More") + ", " + card)
+            .controllerAccessibilityActionTarget(id: Self.menuID(card), label: settings.localized("More") + ", " + card) {
+                askWhatToDo(with: card)
+            }
+        }
+    }
+
+    /// One card can't be in both slots, so the slots swap.
+    private func put(_ card: String, in slot: Binding<String>, other: Binding<String>) {
+        if other.wrappedValue == card { other.wrappedValue = slot.wrappedValue }
+        slot.wrappedValue = card
+    }
+
+    private func isIn(_ slot: Binding<String>, other: Binding<String>, _ card: String) -> Binding<Bool> {
+        Binding(
+            get: { slot.wrappedValue == card },
+            set: { $0 ? put(card, in: slot, other: other) : (slot.wrappedValue = "") }
+        )
+    }
+
+    /// The menu for a controller, which can't move through one of the system.
+    private func askWhatToDo(with card: String) {
+        ControllerPrompt.shared.ask(card, message: "", actions: [
+            .cancel,
+            .init(title: settings.localized("Slot 1")) { put(card, in: $slot1Card, other: $slot2Card) },
+            .init(title: settings.localized("Slot 2")) { put(card, in: $slot2Card, other: $slot1Card) },
+            .init(title: settings.localized("Export")) { exportCard(card) },
+            .init(title: settings.localized("Delete"), isDestructive: true) { pendingDeleteCard = card },
+        ], stacked: true)
+    }
+
+    private static func sizeAndDate(_ card: String) -> String {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let url = URL(filePath: ARMSX2Bridge.memoryCardDirectory()).appending(path: card)
+        let contents = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys))?.compactMap { $0 as? URL }
+        let values = ([url] + (contents ?? [])).compactMap { try? $0.resourceValues(forKeys: keys) }
+        return [
+            values.reduce(0) { $0 + ($1.fileSize ?? 0) }.formatted(.byteCount(style: .file)),
+            values.compactMap(\.contentModificationDate).max()?.formatted(date: .abbreviated, time: .omitted),
+        ].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func createCard() {
@@ -349,22 +377,32 @@ struct MemoryCardSettingsView: View {
         showResult = true
     }
 
-    private func importMemcardZip(_ urls: [URL]) {
-        guard let url = urls.first else {
-            resultMessage = "No archive was selected."
-            showResult = true
-            return
-        }
-        let accessing = url.startAccessingSecurityScopedResource()
-        let extractedName = ARMSX2Bridge.extractMemoryCardArchive(at: url)
-        if accessing { url.stopAccessingSecurityScopedResource() }
+    private func importCard(_ url: URL) {
+        let isCard = url.pathExtension.lowercased() == "ps2"
+        let name = isCard ? copyCard(url) : ARMSX2Bridge.extractMemoryCardArchive(at: url)
         refresh()
-        if let extractedName {
-            resultMessage = "Imported memory card \"\(extractedName)\" from the archive."
+        if let name {
+            show(String(format: settings.localized("Imported \"%@\". Tap it in the list to use it."), name))
         } else {
-            resultMessage = "No .ps2 memory card was found in the archive, or it could not be read."
+            show("No memory card was found in that file, or it could not be read.")
         }
-        showResult = true
+    }
+
+    private func copyCard(_ url: URL) -> String? {
+        let folder = URL(filePath: ARMSX2Bridge.memoryCardDirectory())
+        let base = url.deletingPathExtension().lastPathComponent
+        var copy = folder.appending(path: base + ".ps2")
+        var number = 2
+        while FileManager.default.fileExists(atPath: copy.path) {
+            copy = folder.appending(path: "\(base) \(number).ps2")
+            number += 1
+        }
+        guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else { return nil }
+        guard ARMSX2Bridge.availableMemoryCards().contains(copy.lastPathComponent) else {
+            try? FileManager.default.removeItem(at: copy)
+            return nil
+        }
+        return copy.lastPathComponent
     }
 }
 

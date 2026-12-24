@@ -92,7 +92,7 @@ struct TexturePackPage: View {
                     openURL(ReportSheet.contact)
                 }
                 SettingsButton("Hide This Pack", id: "texture-pack.hide", icon: "eye.slash",
-                               info: "Takes it out of the catalog on this device. Show Hidden Packs brings it back.") {
+                               info: "Takes it out of the catalogue on this device. Show Hidden Packs brings it back.") {
                     model.hide(pack)
                     dismiss()
                 }

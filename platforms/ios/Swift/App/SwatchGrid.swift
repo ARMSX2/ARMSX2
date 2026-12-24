@@ -29,3 +29,22 @@ struct SwatchGrid<Value: Hashable, Label: View>: View {
         }
     }
 }
+
+/// An icon to choose. VoiceOver would read the symbol's own name, such as "Love" for a heart.
+struct SwatchIcon: View {
+    let symbol: String
+
+    private static let names = [
+        "folder.fill": "Folder", "gamecontroller.fill": "Gamepad", "star.fill": "Star", "heart.fill": "Heart",
+        "bolt.fill": "Lightning", "flame.fill": "Flame", "trophy.fill": "Trophy", "flag.checkered": "Finish Flag",
+        "car.fill": "Car", "moon.stars.fill": "Moon", "play.fill": "Play", "scope": "Crosshair", "target": "Target",
+        "burst.fill": "Burst", "shield.fill": "Shield", "flag.fill": "Flag", "figure.run": "Runner",
+        "hare.fill": "Rabbit", "wand.and.stars": "Magic Wand", "repeat": "Repeat",
+    ]
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.title3)
+            .accessibilityLabel(SettingsStore.shared.localized(Self.names[symbol] ?? symbol))
+    }
+}

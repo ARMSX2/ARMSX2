@@ -172,6 +172,9 @@ struct PatchEntry: Identifiable, Hashable {
         source.displayName(detail: sourceDetail)
     }
 
+    /// Has its own place in the file, so it can be switched or removed alone.
+    var isNamed: Bool { !isLegacy && !name.isEmpty }
+
     var displayTitle: String {
         if name.isEmpty { return isCheat ? "Untitled Cheat" : "Untitled Patch" }
         return name

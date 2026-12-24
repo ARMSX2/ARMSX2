@@ -523,7 +523,7 @@ struct SaveStatesPanel: View {
             [
                 .init(
                     id: "save-state.menu.macros",
-                    title: settings.localized("Controller Macros"),
+                    title: settings.localized("Controller Shortcuts"),
                     systemImage: "gamecontroller"
                 ) {
                     menuSlot = nil

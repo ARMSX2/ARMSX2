@@ -47,6 +47,8 @@ final class PerGameSettingsDraft {
     let settings = SettingsStore.shared
 
     var upscaleMultiplier: Float
+    /// "Custom" was chosen, whatever the number is now.
+    var customResolutionPicked = false
     var aspectRatio: String
     var perGameCustomAspectRatio: Float
     /// "" is the same as all games, like aspectRatio.

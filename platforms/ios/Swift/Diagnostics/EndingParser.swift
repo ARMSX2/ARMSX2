@@ -22,6 +22,7 @@ enum Ending: String {
     case fatal = "fatal"
     case bootFailed = "boot_failed"
     case cleanStop = "clean_stop"
+    case crashedStopping = "crashed_stopping"
     case jetsam = "jetsam"
     case freeze = "freeze"
     case leftBoot = "left_boot"
@@ -35,6 +36,7 @@ enum Ending: String {
         case .fatal: "Fatal error (crash)"
         case .bootFailed: "Boot failed"
         case .cleanStop: "Stopped normally"
+        case .crashedStopping: "Crashed while stopping"
         case .jetsam: "Likely out of memory"
         case .freeze: "Froze"
         case .leftBoot: "Closed during boot"
@@ -83,6 +85,7 @@ enum EndingParser {
         var last: (state: Int, background: Bool)?
         var hasGame = false
         var stopped = false
+        var stopping = false
         var bootFailed = false
         var criticalTimes: [Double] = []
         var backgrounded = false
@@ -138,6 +141,9 @@ enum EndingParser {
                     currentCRC: fields["cur_crc"] ?? "", format: fields["fmt"] ?? "", title: fields["title"] ?? "")
                 segment.hasGame = true
                 segment.stopped = false
+                segment.stopping = false
+            case "DIAG_STOP_REQUEST":
+                segment.stopping = segment.hasGame
             case "DIAG_STOP":
                 segment.stopped = segment.hasGame
             case "DIAG_MEM":
@@ -192,6 +198,7 @@ enum EndingParser {
         if lowHeadroom || criticalLate { return building ? .killedRunning : .jetsam }
         let rendered = segment.rendered >= EndingThresholds.renderMinSamples
         if segment.tailDead && rendered { return .freeze }
+        if segment.stopping && !segment.backgrounded { return .crashedStopping }
         if !rendered && facts.lastT - segment.startT < EndingThresholds.stuckBootSeconds { return .leftBoot }
         if !rendered && (segment.tailDead || segment.tail.isEmpty) { return .stuckBoot }
         if let last = segment.last, last.state == 3 || last.background { return .endedPaused }

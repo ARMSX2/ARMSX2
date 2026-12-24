@@ -9,6 +9,7 @@ private struct StorageReport: Sendable, Equatable {
     var gameBytes: Int64 = 0
     var saveStateBytes: Int64 = 0
     var texturePackBytes: Int64 = 0
+    var coverBytes: Int64 = 0
     var freeBytes: Int64?
     var appCacheBytes: Int64 = 0
     var textureDumpBytes: Int64 = 0
@@ -38,6 +39,7 @@ private struct StoragePaths: Sendable {
     let reportsURL: URL
     let liveLogURL: URL
     let graphicsCapturesURL: URL
+    let coverURLs: [URL]
 
     @MainActor
     static func current() -> StoragePaths {
@@ -54,7 +56,8 @@ private struct StoragePaths: Sendable {
             stateSafetyBackupsURL: documentsURL.appendingPathComponent("memcard-state-backups", isDirectory: true),
             reportsURL: documentsURL.appendingPathComponent("Reports", isDirectory: true),
             liveLogURL: documentsURL.appendingPathComponent("pcsx2_log.txt", isDirectory: false),
-            graphicsCapturesURL: GameplayOverlayModel.graphicsCapturesFolder
+            graphicsCapturesURL: GameplayOverlayModel.graphicsCapturesFolder,
+            coverURLs: CoverStore.shared.managedCoverDirectories()
         )
     }
 }
@@ -178,6 +181,7 @@ private enum StorageCleaner {
             gameBytes: FileImportHandler.gameLocations(in: paths.documentsURL).reduce(0) { $0 + directorySize($1) },
             saveStateBytes: directorySize(paths.documentsURL.appendingPathComponent("sstates")),
             texturePackBytes: directorySize(paths.textureRootURL) - textureDumpBytes,
+            coverBytes: paths.coverURLs.reduce(0) { $0 + directorySize($1) },
             freeBytes: ChdConverter.freeBytes(at: paths.documentsURL),
             appCacheBytes: directorySize(paths.emulatorCacheURL) + directorySize(paths.systemCachesURL) + directorySize(paths.temporaryURL),
             textureDumpBytes: textureDumpBytes,
@@ -293,6 +297,7 @@ struct StorageSettingsView: View {
     @State private var settings = SettingsStore.shared
     @State private var externalLibrary = ExternalGameLibrary.shared
     @State private var report = StorageReport()
+    @State private var hasReport = false
     @State private var isWorking = false
     @State private var pendingAction: StorageClearAction?
     @State private var resultMessage: String?
@@ -314,6 +319,7 @@ struct StorageSettingsView: View {
             + (isWorking ? [] : ["settings.storage.refresh"])
             + ["settings.storage.add-file", "settings.storage.add-folder"]
             + externalLibrary.directories.map { "settings.storage.remove.\($0.id)" }
+            + ImportFolderGroup.order
             + (isWorking ? [] : cleanupActions)
             + (isWorking || report.graphicsCaptureBytes == 0 ? [] : ["settings.storage.clear-captures"])
     }
@@ -331,19 +337,20 @@ struct StorageSettingsView: View {
                 }
 
                 SettingsGroup("Usage") {
-                    LabeledContent(settings.localized("Games"), value: formatBytes(report.gameBytes))
-                    LabeledContent(settings.localized("Save States"), value: formatBytes(report.saveStateBytes))
-                    LabeledContent(settings.localized("Texture Packs"), value: formatBytes(report.texturePackBytes))
-                    LabeledContent(settings.localized("App Cache"), value: formatBytes(report.appCacheBytes))
-                    LabeledContent(settings.localized("Texture Dumps"), value: formatBytes(report.textureDumpBytes))
-                    LabeledContent(settings.localized("Diagnostic Logs"), value: formatBytes(report.diagnosticLogBytes))
-                    LabeledContent(settings.localized("State Safety Backups"), value: formatBytes(report.stateSafetyBackupBytes))
-                    LabeledContent(settings.localized("Generated Total"), value: formatBytes(report.totalGeneratedBytes))
+                    usage("Games", report.gameBytes)
+                    usage("Save States", report.saveStateBytes)
+                    usage("Texture Packs", report.texturePackBytes)
+                    usage("Covers", report.coverBytes)
+                    usage("App Cache", report.appCacheBytes)
+                    usage("Texture Dumps", report.textureDumpBytes)
+                    usage("Diagnostic Logs", report.diagnosticLogBytes)
+                    usage("State Safety Backups", report.stateSafetyBackupBytes)
+                    usage("Generated Total", report.totalGeneratedBytes)
                     if report.graphicsCaptureBytes > 0 {
-                        LabeledContent(settings.localized("Graphics Captures"), value: formatBytes(report.graphicsCaptureBytes))
+                        usage("Graphics Captures", report.graphicsCaptureBytes)
                     }
                     if let free = report.freeBytes {
-                        LabeledContent(settings.localized("Free Space"), value: formatBytes(free))
+                        usage("Free Space", free)
                     }
 
                     SettingsButton("Refresh Storage Usage", id: "settings.storage.refresh", icon: "arrow.clockwise") {
@@ -408,6 +415,8 @@ struct StorageSettingsView: View {
                         }
                     }
                 }
+
+                ImportFolderGroup(onImported: refreshReport)
 
                 SettingsGroup("Cleanup") {
                     SettingsButton("Clear App Cache", id: "settings.storage.clear-cache", icon: "trash",
@@ -522,7 +531,7 @@ struct StorageSettingsView: View {
                     externalActionMessage = externalLibrary.addLocation(url)
                 case .failure(let error):
                     if !FileImportHandler.isUserCancelledPickerError(error) {
-                        externalActionMessage = "External game could not be added.\n\(error.localizedDescription)"
+                        externalActionMessage = settings.localized("This could not be added.") + "\n" + error.localizedDescription
                     }
                 }
             }
@@ -543,7 +552,7 @@ struct StorageSettingsView: View {
                     externalActionMessage = externalLibrary.addLocation(url)
                 case .failure(let error):
                     if !FileImportHandler.isUserCancelledPickerError(error) {
-                        externalActionMessage = "External folder could not be added.\n\(error.localizedDescription)"
+                        externalActionMessage = settings.localized("This could not be added.") + "\n" + error.localizedDescription
                     }
                 }
             }
@@ -591,6 +600,11 @@ struct StorageSettingsView: View {
     private var showsExternalGamesControllerAlert: Bool {
         externalActionMessage != nil
             && controllerInput?.hasConnectedController == true
+    }
+
+    private func usage(_ title: String, _ bytes: Int64) -> some View {
+        let size = !hasReport ? "…" : bytes == 0 ? settings.localized("Empty") : formatBytes(bytes)
+        return LabeledContent(settings.localized(title), value: size)
     }
 
     @MainActor
@@ -647,6 +661,7 @@ struct StorageSettingsView: View {
     private func refreshReport() async {
         let paths = StoragePaths.current()
         report = await StorageCleaner.report(paths: paths)
+        hasReport = true
     }
 
     @MainActor
@@ -662,7 +677,8 @@ struct StorageSettingsView: View {
         report = await StorageCleaner.report(paths: paths)
         isWorking = false
 
-        var message = String(format: settings.localized("Removed about %@ of generated data."), formatBytes(result.bytesRemoved))
+        var message = result.bytesRemoved == 0 ? settings.localized("There was nothing to remove.")
+            : String(format: settings.localized("Removed about %@ of generated data."), formatBytes(result.bytesRemoved))
         if !result.failures.isEmpty {
             message += "\n\n\(settings.localized("Some files could not be removed:"))\n\(result.failures.prefix(5).joined(separator: "\n"))"
         }

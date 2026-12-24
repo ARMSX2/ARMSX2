@@ -17,7 +17,6 @@ struct GameLibraryTouchRow: View {
 
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCardTitleColour) private var contentTextColour
-    @Environment(\.uiCardSubtitleColour) private var secondaryTextColour
 
     var body: some View {
         return Button {
@@ -47,7 +46,7 @@ struct GameLibraryTouchRow: View {
                                     )
                                 )
                                 .foregroundStyle(contentTextColour)
-                                .lineLimit(style.gameNameLineLimit)
+                                .lineLimit(style.rowNameLineLimit)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .layoutPriority(1)
@@ -62,29 +61,7 @@ struct GameLibraryTouchRow: View {
                             }
                         }
                     }
-                    if !style.hideGameInfo {
-                        HStack(spacing: 8) {
-                            Text(game.sizeLabel)
-                            Text(game.name.pathExtensionLabel)
-                            if game.isExternal {
-                                Label(
-                                    style.externalLabel,
-                                    systemImage: "externaldrive"
-                                )
-                            }
-                            GameOwnSettingsMark(game: game)
-                            if !style.hideRegionFlag, let flag = game.regionFlag {
-                                Text(flag).accessibilityLabel(
-                                    style.regionLabel
-                                )
-                            }
-                        }
-                        .font(
-                            .system(size: 12 * style.resolvedGameInfoTextScale)
-                        )
-                        .foregroundStyle(secondaryTextColour)
-                        .lineLimit(1)
-                    }
+                    if !style.hideGameInfo { GameLibraryRowInfo(game: game, style: style) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)
@@ -100,18 +77,20 @@ struct GameLibraryTouchRow: View {
                     )
                 }
 
-                Image(
-                    systemName: running && !style.hideRunningIndicator
-                        ? "play.fill"
-                        : "chevron.forward"
-                )
-                    .foregroundStyle(
-                        running && !style.hideRunningIndicator
-                            ? accentColour
-                            : .secondary
+                if !style.isVeryLargeText {
+                    Image(
+                        systemName: running && !style.hideRunningIndicator
+                            ? "play.fill"
+                            : "chevron.forward"
                     )
-                    .font(.caption)
-                    .accessibilityHidden(true)
+                        .foregroundStyle(
+                            running && !style.hideRunningIndicator
+                                ? accentColour
+                                : .secondary
+                        )
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                }
             }
         }
         .buttonStyle(.plain)
@@ -138,7 +117,6 @@ struct GameLibraryControllerRow: View {
 
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCardTitleColour) private var contentTextColour
-    @Environment(\.uiCardSubtitleColour) private var secondaryTextColour
 
     var body: some View {
         return Button {
@@ -187,7 +165,7 @@ struct GameLibraryControllerRow: View {
                                     ControllerFocusVisualAnimation.textFade,
                                     value: controllerFocused
                                 )
-                                .lineLimit(style.gameNameLineLimit)
+                                .lineLimit(style.rowNameLineLimit)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .layoutPriority(1)
@@ -200,24 +178,7 @@ struct GameLibraryControllerRow: View {
                             }
                         }
                     }
-                    if !style.hideGameInfo {
-                        HStack(spacing: 8) {
-                            Text(game.sizeLabel)
-                            Text(game.name.pathExtensionLabel)
-                            if game.isExternal {
-                                Label(style.externalLabel, systemImage: "externaldrive")
-                            }
-                            GameOwnSettingsMark(game: game)
-                            if !style.hideRegionFlag, let flag = game.regionFlag {
-                                Text(flag).accessibilityLabel(style.regionLabel)
-                            }
-                        }
-                        .font(
-                            .system(size: 12 * style.resolvedGameInfoTextScale)
-                        )
-                        .foregroundStyle(secondaryTextColour)
-                        .lineLimit(1)
-                    }
+                    if !style.hideGameInfo { GameLibraryRowInfo(game: game, style: style) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)
@@ -235,18 +196,20 @@ struct GameLibraryControllerRow: View {
                     )
                 }
 
-                Image(
-                    systemName: running && !style.hideRunningIndicator
-                        ? "play.fill"
-                        : "chevron.forward"
-                )
-                    .foregroundStyle(
-                        running && !style.hideRunningIndicator
-                            ? accentColour
-                            : (controllerFocused ? accentColour : Color.secondary)
+                if !style.isVeryLargeText {
+                    Image(
+                        systemName: running && !style.hideRunningIndicator
+                            ? "play.fill"
+                            : "chevron.forward"
                     )
-                    .font(.caption)
-                    .accessibilityHidden(true)
+                        .foregroundStyle(
+                            running && !style.hideRunningIndicator
+                                ? accentColour
+                                : (controllerFocused ? accentColour : Color.secondary)
+                        )
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                }
             }
             .padding(
                 .horizontal,
@@ -261,5 +224,32 @@ struct GameLibraryControllerRow: View {
             in: registry,
             isEnabled: visualEffectsEnabled
         )
+    }
+}
+
+private struct GameLibraryRowInfo: View {
+    let game: ISOEntry
+    let style: GameLibraryCardStyle
+
+    @Environment(\.uiCardSubtitleColour) private var colour
+
+    var body: some View {
+        let layout = style.isVeryLargeText
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            Text(game.sizeLabel)
+            Text(game.name.pathExtensionLabel)
+            if game.isExternal {
+                Label(style.externalLabel, systemImage: "externaldrive")
+            }
+            GameOwnSettingsMark(game: game)
+            if !style.hideRegionFlag, let flag = game.regionFlag {
+                Text(flag).accessibilityLabel(style.regionLabel)
+            }
+        }
+        .font(.system(size: 12 * style.resolvedGameInfoTextScale))
+        .foregroundStyle(colour)
+        .lineLimit(1)
     }
 }

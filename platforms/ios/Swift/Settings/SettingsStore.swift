@@ -522,7 +522,12 @@ final class SettingsStore {
     }}
 
     let controller: Controller
-    var appLanguage: AppLanguage = .system { didSet { commit(Self._appLanguageConfig, appLanguage) } }
+    var appLanguage: AppLanguage = .system {
+        didSet {
+            commit(Self._appLanguageConfig, appLanguage)
+            appLanguage.applyToOverlay()
+        }
+    }
 
     var autoOpenStikDebug: Bool = false { didSet { commit(Self._autoOpenStikDebugConfig, autoOpenStikDebug) } }
     var jitScriptProtocol = JITScriptProtocol.defaultValue {
@@ -772,6 +777,7 @@ final class SettingsStore {
         appearance = Appearance()
         network.normalizeDEV9Settings()
         VPadSkinLibraryStore.shared.adoptLegacySelection(controller.virtualPadSkin)
+        appLanguage.applyToOverlay()
         Self._aspectRatioConfig.write(aspectRatio)
         // The saved per-item flags are the source of truth, so applying the preset here
         // would rewrite every one of them. Seed the Custom snapshot once instead, or

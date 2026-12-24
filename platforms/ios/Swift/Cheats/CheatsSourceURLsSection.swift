@@ -9,9 +9,10 @@ struct CheatsSourceURLsSection: View {
     @Binding var showAdvanced: Bool
     @Binding var patchSourcesDraft: [String]
     @Binding var cheatSourcesDraft: [String]
+    let isSaved: Bool
+    let onSave: () -> Void
 
     @State private var settings = SettingsStore.shared
-    @State private var store = PatchStore.shared
 
     private typealias ControllerTarget = CheatsPatchesManagerView.ControllerTarget
 
@@ -65,13 +66,7 @@ struct CheatsSourceURLsSection: View {
                 .buttonStyle(.borderless)
                 .id(ControllerTarget.addCheatSource)
 
-                Button(settings.localized("Save Source URLs")) {
-                    store.patchDatabaseURLTemplates = patchSourcesDraft
-                    store.cheatDatabaseURLTemplates = cheatSourcesDraft
-                    patchSourcesDraft = store.patchDatabaseURLTemplates
-                    cheatSourcesDraft = store.cheatDatabaseURLTemplates
-                    store.applyFeedback(settings.localized("Source URLs saved."), kind: .success)
-                }
+                Button(settings.localized(isSaved ? "Source URLs saved." : "Save Source URLs"), action: onSave)
                 .buttonStyle(.borderless)
                 .padding(.top, 8)
                 .modifier(controllerFocus(.saveSources))
@@ -103,7 +98,7 @@ struct CheatsSourceURLsSection: View {
         onRemove: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 8) {
-            TextField(placeholder, text: text, axis: .vertical)
+            TextField(placeholder, text: text, prompt: Text(placeholder).foregroundStyle(Color.secondary), axis: .vertical)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.caption.monospaced())

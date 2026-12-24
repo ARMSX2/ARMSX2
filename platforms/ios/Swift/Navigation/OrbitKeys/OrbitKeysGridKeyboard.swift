@@ -290,8 +290,8 @@ private struct OrbitKeysCellView: View {
             )
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(position.spokenName) symbol group")
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityLabel(SettingsStore.shared.localized(position.spokenName))
+        .accessibilityValue(isSelected ? SettingsStore.shared.localized("Selected") : "")
     }
 
     private func directionalKey(_ face: OrbitKeysFaceButton, diameter: CGFloat) -> some View {
@@ -354,7 +354,6 @@ private struct OrbitKeysCellView: View {
         .buttonStyle(.plain)
         .buttonRepeatBehavior(isSelected ? .enabled : .disabled)
         .accessibilityLabel("\(face.rawValue), \(key.label)")
-        .accessibilityHint("Selects \(key.label) in the \(position.spokenName) group")
     }
 
     @ViewBuilder

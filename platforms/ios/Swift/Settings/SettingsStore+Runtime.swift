@@ -177,6 +177,9 @@ extension SettingsStore {
         guard preset != .custom else { return }
         ARMSX2Bridge.applyOsdPreset(Int32(preset.rawValue))
         if preset == .off {
+            if osdPerformancePosition != 0 {
+                ARMSX2Bridge.setINIInt("ARMSX2iOS/UI", key: "OsdLastPosition", value: Int32(osdPerformancePosition))
+            }
             osdPerformancePosition = 0
         } else {
             revealOsdPerformancePositionIfHidden()
@@ -202,11 +205,12 @@ extension SettingsStore {
         osdShowDeviceStats = isSimple || isDetail || isFull
     }
 
-    /// If the perf overlay is at the hidden position (None/0), restore it to the default
+    /// If the perf overlay is at the hidden position (None/0), put it back where Off took it from
     /// so newly-enabled perf stats become visible. Shared by applyOsdPreset + restoreCustomOsd.
     func revealOsdPerformancePositionIfHidden() {
         if osdPerformancePosition == 0 {
-            osdPerformancePosition = Self.defaultOsdPerformancePosition
+            osdPerformancePosition = Self.normalizedOsdPerformancePosition(Int(ARMSX2Bridge.getINIInt(
+                "ARMSX2iOS/UI", key: "OsdLastPosition", defaultValue: Int32(Self.defaultOsdPerformancePosition))))
         }
     }
 
@@ -245,6 +249,7 @@ extension SettingsStore {
     func markOsdCustom() {
         guard !suppressINIWrites, !isProgrammaticOsdFlagChange else { return }
         isAutoMarkingCustom = true
+        if osdPreset == .off { revealOsdPerformancePositionIfHidden() }
         if osdPreset != .custom {
             osdPreset = .custom
         }

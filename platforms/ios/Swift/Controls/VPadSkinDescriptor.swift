@@ -68,14 +68,23 @@ struct VPadSkinImportResult {
         descriptor.linkedLayoutPresetID != nil
     }
 
-    var message: String {
-        var lines = ["Imported '\(descriptor.displayName)'."]
+    @MainActor var message: String {
+        let settings = SettingsStore.shared
+        var lines = [String(format: settings.localized("Imported %@."), descriptor.displayName)]
         if includesLinkedLayout {
-            lines.append("This skin includes a recommended layout.")
+            lines.append(settings.localized("It has its own layout, which comes along."))
         }
         lines.append(contentsOf: warnings)
         return lines.joined(separator: "\n")
     }
+}
+
+/// What went wrong, in the app's language. Only the details for a skin's maker stay in English.
+@MainActor
+func skinErrorText(_ error: Error) -> String {
+    let settings = SettingsStore.shared
+    guard case SkinImportError.invalidManifest(let details) = error else { return settings.localized(error.localizedDescription) }
+    return settings.localized("This skin has a mistake in its files and can't be used.") + "\n" + details
 }
 
 enum VPadSkinLibraryStoreError: LocalizedError {

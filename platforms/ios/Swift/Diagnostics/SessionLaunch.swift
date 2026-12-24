@@ -17,9 +17,9 @@ import Foundation
         SessionStore.writeSessionJSON(id: id, documents: documents)
         SessionStore.writeCurrentPointer(id, documents: documents)
         SessionStore.publish(id)
-        SessionStore.prune(current: id, documents: documents)
         Task.detached(priority: .utility) {
             if let previous { SessionStore.finalize(id: previous, documents: documents) }
+            SessionStore.prune(current: id, documents: documents)
             SessionStore.sweepStaleTemporaries(launchedAt: launchedAt, documents: documents)
         }
         CrashDiagnostics.shared.start()

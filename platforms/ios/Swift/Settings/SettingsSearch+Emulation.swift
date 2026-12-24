@@ -144,9 +144,9 @@ extension SettingsSearch {
         .init("Max Anisotropy", .graphicsQuality, row: "settings.graphics.anisotropy",
               words: "blurry, sharp, pixelated, jagged edges, smooth"),
         .init("Texture Upscaling", .graphicsQuality, row: "settings.graphics.texture-upscaling", words: "super resolution, blurry, sharp, pixelated, jagged edges, smooth"),
-        .init("Software Threads", .graphicsQuality, row: "settings.graphics.sw-threads", words: "slow, threads"),
-        .init("Thread Tile Height", .graphicsQuality, row: "settings.graphics.sw-thread-height", words: "slow, threads"),
-        .init("Software Auto Flush", .graphicsQuality, row: "settings.graphics.sw-auto-flush", words: "shadows, missing textures, glitch"),
+        .init("Software Threads", .graphicsQuality, row: "settings.graphics.renderer", words: "slow, threads"),
+        .init("Thread Tile Height", .graphicsQuality, row: "settings.graphics.renderer", words: "slow, threads"),
+        .init("Software Auto Flush", .graphicsQuality, row: "settings.graphics.renderer", words: "shadows, missing textures, glitch"),
         .init("Trilinear Filtering", .upscalingHacks, row: "settings.graphics.trilinear",
               words: "blurry, sharp, pixelated, jagged edges, smooth"),
         .init("Half-pixel Offset", .upscalingHacks, row: "settings.graphics.hack.UserHacks_HalfPixelOffset",
@@ -223,7 +223,7 @@ extension SettingsSearch {
               words: "default, factory, start over"),
         .init("Export Current Preset", .settingsPresets, row: "settings.presets.export", words: "ini, share, backup"),
         .init("Import Preset", .settingsPresets, row: "settings.presets.import", words: "ini, share, backup"),
-        .init("Select ARMSX2 Folder", .settingsPresets, row: "settings.presets.select-folder",
+        .init("Select ARMSX2 Folder", .storage, row: "settings.storage.select-folder",
               words: "bios, games, skins, import"),
     ]
 

@@ -31,9 +31,17 @@ struct SettingsSearchField: View {
                 TextField(
                     settings.localized("Search Settings"),
                     text: $query,
-                    prompt: Text(settings.localized("Search Settings"))
-                        .foregroundStyle(textColour.opacity(SettingsCardBackground.quietText))
+                    prompt: Text(verbatim: "")
                 )
+                // The field's own prompt stays at the left in Arabic.
+                .overlay(alignment: .leading) {
+                    if query.isEmpty {
+                        Text(settings.localized("Search Settings"))
+                            .foregroundStyle(textColour.opacity(SettingsCardBackground.quietText))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)

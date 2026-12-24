@@ -40,14 +40,6 @@ extension ShaderWorkspaceTargetIDs {
         "shader-workspace.layer.remove." + layer.id
     }
 
-    func passSaveTargetID(_ pass: ShaderPassDescriptor) -> String {
-        "shader-workspace.save." + pass.id
-    }
-
-    func passResetTargetID(_ pass: ShaderPassDescriptor) -> String {
-        "shader-workspace.reset." + pass.id
-    }
-
     func parameterTargetID(
         _ param: ShaderParam,
         pass: ShaderPassDescriptor

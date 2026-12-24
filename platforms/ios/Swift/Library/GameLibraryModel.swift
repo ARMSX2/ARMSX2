@@ -299,11 +299,17 @@ final class GameLibraryModel {
         }
     }
 
+    /// The covers that came in so far stay.
+    func stopCoverDownload() {
+        coverWorkTask?.cancel()
+        loadGames()
+    }
+
     func downloadCover(for game: ISOEntry) {
         AutomaticCustomSkinManager.shared.enqueueMatches(for: [game.coverInfo])
         coverWorkTask?.cancel()
         coverWorkTask = Task { @MainActor in
-            _ = await coverStore.downloadMissingCovers(for: [game.coverInfo])
+            _ = await coverStore.downloadMissingCovers(for: [game.coverInfo], replaces: true)
             guard !Task.isCancelled else { return }
             loadGames()
         }
@@ -392,11 +398,14 @@ final class GameLibraryModel {
     }
 
     func clearGameCache(_ game: ISOEntry) -> (title: String, message: String?) {
-        ("Clear Game Cache", discReadBlockedMessage ?? ARMSX2Bridge.clearCache(forISO: game.bootName))
+        ("Clear Game Cache", discReadBlockedMessage ?? settings.localized(ARMSX2Bridge.clearCache(forISO: game.bootName)
+            ? "The cache of this game is empty now." : "This game could not be recognized, so nothing was deleted."))
     }
 
     func deleteGameData(_ game: ISOEntry) -> (title: String, message: String?) {
-        ("Delete Game Data", discReadBlockedMessage ?? ARMSX2Bridge.deleteGameData(forISO: game.bootName))
+        ("Delete Game Data", discReadBlockedMessage ?? (ARMSX2Bridge.deleteGameData(forISO: game.bootName)
+            ? settings.localized(format: "The save states, cheats and settings of %@ are deleted. Its saves on memory cards are still there.", game.displayName)
+            : settings.localized("This game could not be recognized, so nothing was deleted.")))
     }
 
     func deleteGame(_ game: ISOEntry, deleteData: Bool) -> (title: String, message: String?) {
@@ -439,7 +448,9 @@ final class GameLibraryModel {
     }
 
     func removeCover(for game: ISOEntry) {
-        coverStore.removeManagedCovers(forGameNamed: game.name)
+        let removed = coverStore.removeManagedCovers(forGameNamed: game.name) > 0
+        coverStore.lastCoverMessage = settings.localized(removed ? "Cover removed." : "This game has no cover that can be removed.")
+        coverStore.showCoverAlert = true
         loadGames()
     }
 

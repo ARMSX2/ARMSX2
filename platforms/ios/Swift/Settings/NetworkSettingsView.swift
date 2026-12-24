@@ -141,6 +141,7 @@ struct NetworkSettingsView: View {
                        default: "Auto")
         ipRow(label + " " + settings.localized("Address"), address)
             .disabled(mode.wrappedValue != "Manual")
+            .opacity(mode.wrappedValue == "Manual" ? 1 : 0.5)
     }
 
     private func hostBinding(_ host: DEV9Host) -> Binding<DEV9Host> {

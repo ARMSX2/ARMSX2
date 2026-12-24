@@ -14,6 +14,7 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case back
     case playOrStop
     case gameInfo
+    case toggleFavorite
     case perGameSettings
     case perGameShaders
     case perGameCustomSkin
@@ -148,7 +149,7 @@ struct ControllerGameContextMenu: View {
         .preferredColorScheme(.dark)
         .environment(\.clearLiquidGlassUIEnabled, false)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Context Menu for \(game.displayName)")
+        .accessibilityLabel(game.displayName)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) {
             feedbackInput?.playFeedback(.back)
@@ -290,7 +291,8 @@ struct ControllerGameContextMenu: View {
             .onChange(of: selectedAction) { _, action in
                 guard let action else { return }
                 withAnimation(.snappy(duration: 0.22)) {
-                    proxy.scrollTo(action, anchor: .center)
+                    // By touch the list stays where it is, unless the row is out of view.
+                    proxy.scrollTo(action, anchor: controllerInput?.hasConnectedController == true ? .center : nil)
                 }
             }
         }

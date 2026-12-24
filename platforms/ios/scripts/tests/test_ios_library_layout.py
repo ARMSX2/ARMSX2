@@ -60,6 +60,18 @@ expect(layout.keys(in: filed.id, games: ["c", "d", "e"]), ["e", "c"], "renamed i
 expect(layout.keys(in: nil, games: ["c", "d", "e"]), ["d", filed.id], "renamed out of the list")
 expect([layout.folders[0].coverGame ?? ""], ["e"], "folder cover")
 
+// By last played a folder counts as its latest game, and games never played keep their order at the end.
+var sorted = LibraryLayout(folders: [folder], sort: .lastPlayed, order: ["d", "a", "F"])
+let played = ["c": 3.0, "d": 2, "b": 1]
+expect(sorted.keys(in: nil, games: games, played: played), ["F", "d", "a"], "last played")
+sorted.sort = .name
+expect(sorted.keys(in: nil, games: games, played: played), ["F", "a", "d"], "by name")
+sorted.sort = nil
+expect(sorted.keys(in: nil, games: games, played: played), ["d", "a", "F"], "own order is still there")
+sorted.sort = .lastPlayed
+sorted.move("a", beside: "d", after: false, in: nil, games: games, played: played)
+expect(sorted.keys(in: nil, games: games, played: played), ["F", "a", "d"], "a move starts from what is shown")
+
 let copy = try! JSONDecoder().decode(LibraryLayout.self, from: JSONEncoder().encode(layout))
 if copy != layout { print("saved and read back differ") }
 """

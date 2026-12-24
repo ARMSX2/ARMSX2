@@ -621,7 +621,7 @@ struct DynamicSettingsResetButton: View {
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.white.opacity(0.7))
-        .accessibilityLabel("Reset \(title)")
+        .accessibilityLabel(SettingsStore.shared.localized("Reset") + ", " + title)
     }
 }
 

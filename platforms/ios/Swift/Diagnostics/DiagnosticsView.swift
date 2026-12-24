@@ -16,7 +16,7 @@ struct DiagnosticsView: View {
 
     var body: some View {
         SettingsForm(order: controllerTargetOrder) {
-            SettingsGroup("Sessions", note: "Tap a session to report it. The last 10 launches are kept.") {
+            SettingsGroup("Sessions", note: "Tap a session to report it. The last 10 with a game are kept.") {
                 if rows.isEmpty {
                     SettingsNote("No sessions yet.")
                 }

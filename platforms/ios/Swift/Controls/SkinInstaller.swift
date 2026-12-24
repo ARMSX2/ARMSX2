@@ -11,11 +11,11 @@ enum SkinInstallError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unusableLink:
-            return "This skin's download link is not usable."
+            return "This skin's download link doesn't work."
         case .tooLarge:
             return "This skin is too large to install."
         case .emptyArchive:
-            return "The download did not contain any usable skin files."
+            return "The download has no skin files in it."
         }
     }
 }
@@ -48,7 +48,7 @@ final class SkinInstaller: ObservableObject {
             try VPadSkinLibraryStore.shared.deleteImportedSkin(id: descriptor.id)
             syncSelectedSkin()
         } catch {
-            errors[skin.file] = error.localizedDescription
+            errors[skin.file] = skinErrorText(error)
         }
     }
 
@@ -66,7 +66,7 @@ final class SkinInstaller: ObservableObject {
             }
             syncSelectedSkin()
         } catch {
-            errors[skin.file] = error.localizedDescription
+            errors[skin.file] = skinErrorText(error)
         }
         installing.remove(skin.file)
     }

@@ -24,7 +24,7 @@ enum ARMSX2DeepLinkHandler {
             return true
         }
 
-        showMessage("Unsupported ARMSX2 link: \(url.absoluteString)")
+        showMessage(SettingsStore.shared.localized(format: "This link does not work in ARMSX2: %@", url.absoluteString))
         NSLog("[ARMSX2 iOS DeepLink] unsupported url=%@", url.absoluteString)
         return true
     }
@@ -83,7 +83,7 @@ enum ARMSX2DeepLinkHandler {
 
     private static func exportLibrary(from url: URL) {
         guard let callback = queryValue(["callback", "callback_url", "return", "return_url", "x-success"], in: url) else {
-            showMessage("Library export requested, but no callback URL was provided.")
+            showMessage(SettingsStore.shared.localized("The game list could not be sent."))
             NSLog("[ARMSX2 iOS DeepLink] library export missing callback url=%@", url.absoluteString)
             return
         }
@@ -100,7 +100,7 @@ enum ARMSX2DeepLinkHandler {
             let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
             let encoded = base64URLEncoded(data)
             guard let callbackURL = callbackURL(base: callback, payload: encoded) else {
-                showMessage("The library callback URL was invalid.")
+                showMessage(SettingsStore.shared.localized("The game list could not be sent."))
                 NSLog("[ARMSX2 iOS DeepLink] library export callback invalid")
                 return
             }
@@ -109,12 +109,12 @@ enum ARMSX2DeepLinkHandler {
                 NSLog("[ARMSX2 iOS DeepLink] library export games=%ld callback open result=%ld", gameCount, didOpen ? 1 : 0)
                 if !didOpen {
                     Task { @MainActor in
-                        showMessage("The library callback could not be opened.")
+                        showMessage(SettingsStore.shared.localized("The game list could not be sent."))
                     }
                 }
             }
         } catch {
-            showMessage("Library export failed: \(error.localizedDescription)")
+            showMessage(SettingsStore.shared.localized("The game list could not be sent.") + "\n" + error.localizedDescription)
             NSLog("[ARMSX2 iOS DeepLink] library export failed: %@", error.localizedDescription)
         }
     }
@@ -176,7 +176,7 @@ enum ARMSX2DeepLinkHandler {
 
     private static func launchGame(from url: URL) {
         guard let game = queryValue(["game", "iso", "file", "name"], in: url) else {
-            showMessage("ARMSX2 launch link is missing a game filename.")
+            showMessage(SettingsStore.shared.localized("The link does not say which game to start."))
             NSLog("[ARMSX2 iOS DeepLink] launch missing game url=%@", url.absoluteString)
             return
         }
@@ -184,7 +184,7 @@ enum ARMSX2DeepLinkHandler {
         Task {
             let found = await Task.detached(priority: .userInitiated) { bootName(forListedName: game) }.value
             guard let bootName = found else {
-                showMessage("ARMSX2 could not find \(game).")
+                showMessage(SettingsStore.shared.localized(format: "%@ is not in your library.", game))
                 NSLog("[ARMSX2 iOS DeepLink] launch missing game=%@", game)
                 return
             }

@@ -85,6 +85,7 @@ struct RetroAchievementsLeaderboardsView: View {
             }
         }
         .navigationTitle(settings.localized("Leaderboards"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

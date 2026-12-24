@@ -12,7 +12,6 @@ struct AppearanceOwnPictureRow: View {
             BackgroundAssetRow(
                 title: settings.localized("Own Picture"),
                 asset: settings.appearance.backgroundPrimaryAsset,
-                glyph: "rectangle.portrait",
                 caption: settings.localized("Your picture or video.")
             ) { showPrimaryPicker = true }
             SettingsInfoButton(
@@ -44,7 +43,6 @@ struct AppearanceBackgroundSections: View, AppearanceSettingsEditing {
             BackgroundAssetRow(
                 title: settings.localized("Landscape Background"),
                 asset: settings.appearance.backgroundLandscapeAsset,
-                glyph: "rectangle",
                 caption: settings.localized("Only used in landscape.")
             ) { showLandscapePicker = true }
             .modifier(BackgroundSourcePicker(isPresented: $showLandscapePicker, role: .landscape, existingAsset: { settings.appearance.backgroundLandscapeAsset }) { updateLandscape($0) })
