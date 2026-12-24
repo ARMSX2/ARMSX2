@@ -4,6 +4,7 @@
 package com.armsx2.gamepanel
 
 import android.graphics.Bitmap
+import com.armsx2.i18n.I18n
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -172,7 +173,10 @@ class AllianceGaugesTest {
         val images = names + mapOf(20f)
         fun door(): NotingPen.Shape = drawn(v, images, gauges).shapes.first { isMark(it) }
         val before = door()
+        val hint = I18n.get("secondScreen.gauges.tapZoom")
+        assertTrue(drawn(v, images, gauges).has(hint))
         assertTrue(drawn(v, images, gauges).tap(300f, 300f, false))
+        assertFalse("it would lie on the walls", drawn(v, images, gauges).has(hint))
         val after = door()
         val middle = 16 + 650 / 2f
         assertTrue("it is farther from the middle", (after.left + after.right) / 2 - middle > ((before.left + before.right) / 2 - middle) + 20)

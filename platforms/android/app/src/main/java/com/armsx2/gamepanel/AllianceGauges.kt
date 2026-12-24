@@ -173,7 +173,8 @@ internal class AllianceGauges : GameGauges() {
         canvas.restore()
         frame(x, y, w, h)
         if (close > whole) {
-            words(I18n.get("secondScreen.gauges.tapZoom"), x + PAD, y + h - HINT - 8, HINT, FAINT, w / 2)
+            if (!isNear) // there the walls would be behind it
+                words(I18n.get("secondScreen.gauges.tapZoom"), x + PAD, y + h - HINT - 8, HINT, FAINT, w / 2)
             onTap(x, y, w, h, holds = false) { near = !near }
         }
     }
