@@ -131,6 +131,7 @@ add_pcsx2_test(core_test
 	driver_3_tests.cpp
 	true_crime_tests.cpp
 	fatal_frame_3_tests.cpp
+	xenosaga_tests.cpp
 	champions_of_norrath_tests.cpp
 	dark_alliance_tests.cpp
 	snowblind_tests.cpp
