@@ -61,15 +61,24 @@ internal object Ps2Saves {
         if (clusters(dst) - freed + clusters(save) > CARD_CLUSTERS) return@work Result.NO_SPACE
         // A folder card is changed in place: it is kept as it was first.
         if (to.isDirectory && MemoryCardBackup.snapshot(context, to, MemoryCardBackup.Reason.MANUAL, null) == null) return@work Result.FAILED
-        if (old.exists() && !old.deleteRecursively()) return@work Result.FAILED
+        if (!put(from, src, dst, folder)) return@work Result.FAILED
+        commit(context, to, dst, File(tmp, "out.ps2"), folder, from)
+    }
+
+    /**
+     * Puts save [folder] of card [from] on the folder card [to], in place of a save of that name. [src] is [from],
+     * or the folder card made from it. False when it could not.
+     */
+    internal fun put(from: File, src: File, to: File, folder: String): Boolean {
+        val copied = File(to, folder)
+        if (copied.exists() && !copied.deleteRecursively()) return false
         // A copy that stops partway (the storage full) leaves nothing of the save behind: half a save
         // in a folder card is a broken save to its game, and the next try would find it there.
-        val copied = File(dst, folder)
-        if (!runCatching { save.copyRecursively(copied, overwrite = false) }.getOrDefault(false)) {
+        if (!runCatching { File(src, folder).copyRecursively(copied, overwrite = false) }.getOrDefault(false)) {
             copied.deleteRecursively()
-            return@work Result.FAILED
+            return false
         }
-        commit(context, to, dst, File(tmp, "out.ps2"), folder, from)
+        return true
     }
 
     /**
