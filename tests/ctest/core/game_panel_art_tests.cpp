@@ -40,6 +40,53 @@ TEST(GamePanelArt, DecodesRowsOfMainMemory)
 	}
 }
 
+TEST(GamePanelArt, ReadsAPictureInSonysFormat)
+{
+	struct Head
+	{
+		u32 all, palette, pixels;
+		u16 header, colours;
+		u8 format, levels, palette_type, type;
+		u16 width, height;
+	};
+	static_assert(sizeof(Head) == 24);
+	// The heads of the file and of the picture are both longer in one of two ways of laying it out.
+	for (const auto& [depth, line] : {std::pair<int, u32>{4, 0x10}, {8, 0x10}, {4, 0x80}, {8, 0x80}})
+	{
+		const std::vector<u8> pixels = LinearPixels(48, 20, depth), palette = LinearPalette(depth);
+		const u32 header = line == 0x10 ? 0x30 : line;
+		std::vector<u8> file(line + header);
+		std::memcpy(file.data(), "TIM2\x04", 5);
+		file[5] = line == 0x80;
+		const Head head = {0, u32(palette.size()), u32(pixels.size()), u16(header), u16(1 << depth), 0, 1, 3, u8(depth == 8 ? 5 : 4), 48, 20};
+		std::memcpy(&file[line], &head, sizeof(head));
+		file.insert(file.end(), pixels.begin(), pixels.end());
+		file.insert(file.end(), palette.begin(), palette.end());
+
+		Collector out;
+		ASSERT_TRUE(PublishTim2(file, "made up", out.Sink()));
+		ASSERT_EQ(out.pictures.size(), 1u);
+		EXPECT_EQ(out.pictures[0].name, "made up");
+		ExpectMadeUpPicture(out.pictures[0], 48, 20, depth);
+
+		// Whatever is wrong with it, or how short it is, there is no picture.
+		for (const size_t size : {size_t(0), size_t(4), size_t(0x11), size_t(line + 0x2f), size_t(line + header), file.size() - palette.size() - 1, file.size() - 1})
+			EXPECT_FALSE(PublishTim2(std::vector<u8>(file.begin(), file.begin() + size), "short", out.Sink())) << size;
+		const auto with = [&](u32 at, auto value) {
+			std::vector<u8> other = file;
+			std::memcpy(&other[at], &value, sizeof(value));
+			return PublishTim2(other, "wrong", out.Sink());
+		};
+		EXPECT_FALSE(with(0, u32(0)));
+		EXPECT_FALSE(with(line + 8, 0xffffffffu));
+		EXPECT_FALSE(with(line + 12, u16(0xffff)));
+		EXPECT_FALSE(with(line + 20, u16(1025)));
+		EXPECT_FALSE(with(line + 22, u16(1025)));
+		EXPECT_FALSE(with(line + 20, 0xffffffffu));
+		EXPECT_EQ(out.pictures.size(), 1u);
+	}
+}
+
 TEST(GamePanelArt, FullAlphaStaysOpaque)
 {
 	// The GS's 128 is opaque; games also store 255.

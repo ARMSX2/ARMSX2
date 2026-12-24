@@ -240,6 +240,14 @@ class PageHeightTest {
             for (i in 0 until v[Field.Members]) v.put(4 * i, 9999 shl 16 or 9999, 999 shl 16 or 999, 72893, (if (v[Field.AbyssPlace] == 3) 0xfff else 0x3f) or (i + 1 shl 12) or (200 shl 16) or (100 shl 24))
             v.put(28, *IntArray(6) { 0x10101010 })
         },
+        PanelGame.DevilMayCry to listOf(0, 1000).flatMap { foe -> listOf(10, 0).map { foe to it } }.map { (foe, keys) ->
+            frame(
+                Field.Health to 1000, Field.Capacity to 2000, Field.Magic to 1100, Field.MagicCap to 1200, Field.Money to 999999999, Field.Held to 1,
+                Field.Equipped to 3, Field.Weapons to if (keys > 0) 0x3ff else 0x88, Field.FoeHealth to foe, Field.FoeCapacity to foe, Field.Foe to 11,
+                Field.Style to 5, Field.TimeLeft to if (keys > 0) 599999 else -1, Field.Tally to if (keys > 0) 999 else -1, Field.Scene to 0xa0219,
+                Field.Room to if (keys > 0) 0x204 else -1,
+            ).put(0, 99, 99, 99, 999, 999, 3, 0, 0, -100).put(11, *IntArray(keys) { 4 shl 8 or it })
+        },
         PanelGame.GodHand to listOf(
             frame(
                 Field.Health to 2000, Field.Capacity to 2000, Field.Tension to 1000, Field.TensionCap to 1000, Field.TensionNeeded to 500, Field.Level to 4,
