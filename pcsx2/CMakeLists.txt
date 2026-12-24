@@ -137,6 +137,7 @@ set(pcsx2Sources
 	GamePanels/KingdomHearts.cpp
 	GamePanels/Persona4.cpp
 	GamePanels/Snowblind.cpp
+	GamePanels/ChampionsOfNorrath.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

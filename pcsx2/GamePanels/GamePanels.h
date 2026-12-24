@@ -60,6 +60,7 @@ namespace GamePanels
 		SlyCooper,
 		KingdomHearts,
 		Persona4,
+		ChampionsOfNorrath,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -307,6 +308,18 @@ namespace GamePanels
 		PersonaLevel, // of the persona that the hero has now
 		Missing, // how many points of experience it needs for the next level
 		Mapped, // which map it is, as the picture "cells" says too, or 0 without one
+		// Champions of Norrath. Reserve is the arrows, or -1 without any, East and North are in hundredths of the map's cells, from its
+		// western and southern edge, and Points has the skills and the marks.
+		HealthPotions,
+		ManaPotions,
+		Burden, // what he carries weighs, in tenths
+		BurdenCap,
+		Learning, // whether he has reached a new level and not yet chosen what to learn
+		View, // where the camera looks, like Facing
+		Uncovered, // how much of the map, in the game's own steps, or 0 without a map
+		Area, // stands for the area he is in
+		Quests,
+		Words, // stands for everything in the picture "words"
 		Points,
 	};
 

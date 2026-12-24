@@ -47,6 +47,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     SlyCooper(::ThiefGauges),
     KingdomHearts(::HeartsGauges),
     Persona4(::PersonaGauges),
+    ChampionsOfNorrath(::NorrathGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -74,7 +75,7 @@ internal enum class Field {
     Factor, Aim, Medal, AimCount, Eliminated,
     StoryStep, Materia, MateriaLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Tasks,
     Chapter, Lives, Charms, Bottles, BottlesCap, PersonaPlace, Day, TimeOfDay, Weather, PersonaLevel, Missing, Mapped,
-    Points,
+    HealthPotions, ManaPotions, Burden, BurdenCap, Learning, View, Uncovered, Area, Quests, Words, Points,
 }
 
 /** One sample of a game's own gauges. */

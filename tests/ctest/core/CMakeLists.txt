@@ -115,6 +115,7 @@ add_pcsx2_test(core_test
 	dirge_of_cerberus_tests.cpp
 	kingdom_hearts_tests.cpp
 	persona_4_tests.cpp
+	champions_of_norrath_tests.cpp
 	snowblind_tests.cpp
 	rogue_galaxy_tests.cpp
 	scarface_tests.cpp
