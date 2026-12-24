@@ -1277,6 +1277,13 @@ s64 FileSystem::FTell64(std::FILE* fp)
 
 s64 FileSystem::FSize64(std::FILE* fp)
 {
+#ifndef _WIN32
+	// A folder can be opened too, and its end lies wherever the file system likes: on ext4 at the largest offset there is.
+	struct stat st;
+	if (fstat(fileno(fp), &st) == 0 && S_ISDIR(st.st_mode))
+		return -1;
+#endif
+
 	const s64 pos = FTell64(fp);
 	if (pos >= 0)
 	{

@@ -87,6 +87,20 @@ TEST(FileSystem, ResolvePathIgnoringCaseFindsHostFiles)
 	fs::remove_all(dir);
 }
 
+// Linux opens a folder for reading, and then names a size that depends on the file system: on ext4 the largest there is.
+TEST(FileSystem, AFolderIsNotReadAsAFile)
+{
+	const std::string folder = Path::Combine(testing::TempDir(), "armsx2_folder_read_as_file");
+	ASSERT_TRUE(FileSystem::EnsureDirectoryExists(folder.c_str(), false));
+
+	if (const auto fp = FileSystem::OpenManagedCFile(folder.c_str(), "rb"))
+		ASSERT_LT(FileSystem::FSize64(fp.get()), 0);
+	EXPECT_FALSE(FileSystem::ReadFileToString(folder.c_str()).has_value());
+	EXPECT_FALSE(FileSystem::ReadBinaryFile(folder.c_str()).has_value());
+
+	EXPECT_TRUE(FileSystem::DeleteDirectory(folder.c_str()));
+}
+
 // A card that is taken out leaves no folder, or an empty one. Its files are not there then, but were not deleted.
 TEST(FileSystem, AFileIsOnlyAbsentFromAFolderThatCanBeRead)
 {
