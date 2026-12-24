@@ -380,7 +380,10 @@ void Pad::CopyConfiguration(SettingsInterface* dest_si, const SettingsInterface&
 		if (copy_pad_bindings)
 		{
 			for (const InputBindingInfo& bi : info->bindings)
-				dest_si->CopyStringListValue(src_si, section.c_str(), bi.name);
+			{
+				if (bi.name) // a NeGcon and a Jogcon have places without one
+					dest_si->CopyStringListValue(src_si, section.c_str(), bi.name);
+			}
 
 			for (u32 i = 0; i < NUM_MACRO_BUTTONS_PER_CONTROLLER; i++)
 			{

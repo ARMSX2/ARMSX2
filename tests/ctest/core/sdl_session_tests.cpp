@@ -546,6 +546,23 @@ TEST(SDLSession, WithoutAKnownControllerAResetKeepsTheButtonsOfEveryPort)
 	EXPECT_FALSE(si.ContainsValue("Pad2", "Cross"));
 }
 
+// Their lists of buttons have places without a name.
+TEST(SDLSession, AResetKeepsTheButtonsOfANeGconAndAJogcon)
+{
+	const std::pair<const char*, const char*> pads[] = {{"NeGcon", "TwistLeft"}, {"Jogcon", "DialLeft"}};
+	for (const auto& [type, button] : pads)
+	{
+		SCOPED_TRACE(type);
+		INISettingsInterface si{std::string()};
+		SetUpHandheld(si);
+		si.SetStringValue("Pad2", "Type", type);
+		si.SetStringValue("Pad2", button, "SDL-1/JoyButton1");
+		SDLFrontend::ResetSettings(si, false, false, true, true, false);
+		EXPECT_EQ(si.GetStringValue("Pad2", "Type", ""), type);
+		EXPECT_EQ(si.GetStringValue("Pad2", button, ""), "SDL-1/JoyButton1");
+	}
+}
+
 // Without its button nothing opens the pause menu, where a game is left.
 TEST(SDLSession, AResetOfTheControllersKeepsTheHotkeys)
 {
