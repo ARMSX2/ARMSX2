@@ -63,6 +63,12 @@ namespace GamePanels
 		/// The one who is played, and the figure of him that is drawn: what is behind him, and where he stands.
 		constexpr u32 PLAYER = 0x46d490, PLAYER_FIGURE = 0x50, FIGURE_BACK = 0x30, FIGURE_PLACE = 0x40;
 		constexpr float LONGEST_WAY = 1e6f;
+		/// What he may not do now, in two words with a bit for each. With NO_MAP the entry of the map in the menu is grey.
+		constexpr u32 FORBIDDEN[] = {0x10, 0x18}, NO_MAP = 1 << 20;
+
+		/// Where Cait Sith is played there is no gun and no bag, and the menu has nothing but the map.
+		constexpr u32 STAGE = 0x46ea40, STAGE_KIND = 0x1558, KIND_SHIFT = 47, KIND_BITS = 3, KIND_ONLY_MAP = 1;
+
 		/// The names of all items: how many kinds there are, and for each how many items, the upper half of their numbers and
 		/// where a list of places with their texts starts. A text for the help comes after each name.
 		constexpr u32 NAMES = 0x1fe0024, NAMES_SIZE = 0x10000, KINDS_COUNT = 40, KIND_SIZE = 8, ITEMS_COUNT = 1024;
@@ -385,7 +391,7 @@ namespace GamePanels
 		{
 			AreaMap map;
 			const u32 area = Area(m), player = m.Object(PLAYER), figure = player ? m.Object(player + PLAYER_FIGURE) : 0;
-			if (!area || !figure || !FindMap(m, area, map))
+			if (!area || !figure || ((m.Read(player + FORBIDDEN[0]) | m.Read(player + FORBIDDEN[1])) & NO_MAP) || !FindMap(m, area, map))
 				return;
 			const float x = m.Read<float>(figure + FIGURE_PLACE), z = m.Read<float>(figure + FIGURE_PLACE + 8);
 			const float back_x = m.Read<float>(figure + FIGURE_BACK), back_z = m.Read<float>(figure + FIGURE_BACK + 8);
@@ -491,6 +497,14 @@ namespace GamePanels
 			f[LimitForm] = m.Read<u8>(display + LIMIT_FORM);
 			f[LimitLevel] = std::min<s32>(m.Read<u8>(display + LIMIT_LEVEL) + 1, 9);
 			f[Chain] = std::clamp(m.Read<s32>(display + CHAIN), 0, MOST_CHAIN);
+
+			const u32 stage = m.Object(STAGE);
+			if (stage && (m.Read<u64>(stage + STAGE_KIND) >> KIND_SHIFT & KIND_BITS) == KIND_ONLY_MAP)
+			{
+				f[Selected] = -1;
+				ReadMap(m, f);
+				return true;
+			}
 
 			std::array<Carried, PLACE_COUNT> carried;
 			for (u32 i = 0; i < PLACE_COUNT; i++)

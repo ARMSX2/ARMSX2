@@ -133,6 +133,13 @@ internal class DirgeGauges : GameGauges() {
         read(pictures)
         val head = grow(158f, 190f)
         gauges(v, top + grow(0f, 8f), head)
+        if (v[Field.Selected] < 0) {
+            // There is no gun and no bag, and the game's menu has only the map.
+            val goalTop = bottom - grow(60f, 72f)
+            goal(v, goalTop, bottom - 4f - goalTop)
+            if (v[Field.Scene] > 0) map(v, EDGE, top + head, WIDTH - 2 * EDGE, goalTop - 8f - top - head)
+            return
+        }
         record(v, 966f, top + grow(6f, 14f), head - 14f)
 
         val goalTop = bottom - grow(60f, 72f)
@@ -326,7 +333,7 @@ internal class DirgeGauges : GameGauges() {
         val inY = y + BORDER_Y * rim + 6f
         val inW = w - BORDER_X * rim
         val inH = h - BORDER_Y * rim - 12f
-        val k = if (whole) min(inW, inH) / SIDE else NEAR
+        val k = if (whole) min(inW, inH) / SIDE else maxOf(NEAR, inW / (SIDE - 2 * BORDER_X))
         fun edge(at: Float, room: Float, border: Float): Float {
             val seen = room / k
             val most = SIDE - border - seen
