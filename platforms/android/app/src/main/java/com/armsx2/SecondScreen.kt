@@ -1300,7 +1300,7 @@ object SecondScreen {
          *  Uses the block glyphs rather than an emoji so it renders in the same weight as the
          *  surrounding text on every device, and a bolt while charging. */
         private fun batteryIcon(pct: Int, charging: Boolean): String = when {
-            charging -> "⚡"
+            charging -> "⚡\uFE0E" // as a letter in the text's colour: the yellow picture is lost on a yellow bar
             pct >= 80 -> "▰▰▰▰"
             pct >= 60 -> "▰▰▰▱"
             pct >= 40 -> "▰▰▱▱"
