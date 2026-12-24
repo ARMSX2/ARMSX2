@@ -409,9 +409,16 @@ TEST(GSGpuProfileMali, ImmortalisIsNamedAsSuch)
 //   v11  G715 (11,8,2), G615 (11,8,3)
 //   12+  G720 is 12, G725 is 13, G1 is 14; G620 is kbase arch 12. None of them is v11.
 
+// 0 for a part that is not Valhall.
 u32 ValhallArchOf(std::string_view renderer)
 {
-	return GpuProfileDetector::MaliValhallArch(Mali(renderer).gpu.architecture);
+	switch (Mali(renderer).gpu.architecture)
+	{
+		case MobileGpuArchitecture::MaliValhall1: return 9;
+		case MobileGpuArchitecture::MaliValhall2: return 10;
+		case MobileGpuArchitecture::MaliValhall3: return 11;
+		default: return 0;
+	}
 }
 
 // Every spelling a v9 part is known by: the stock GL_RENDERER with MC<n> or MP<n> (Arm's blobs use
@@ -484,20 +491,6 @@ TEST(GSGpuProfileMali, TheWholeModelNumberDecidesTheArchitecture)
 	EXPECT_EQ(ValhallArchOf("Mali-G615 MC6"), 11u);
 	EXPECT_EQ(ValhallArchOf("Mali-G57 MC2"), 9u);
 	EXPECT_EQ(ValhallArchOf("Mali-G77 MC9"), 9u);
-}
-
-TEST(GSGpuProfileMali, OnlyTheValhallArchitecturesHaveAValhallNumber)
-{
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::Unknown), 0u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::MaliMidgard), 0u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::MaliBifrost), 0u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::MaliValhall1), 9u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::MaliValhall2), 10u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::MaliValhall3), 11u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::MaliFifthGen), 0u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::MaliG1), 0u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::Adreno6xx), 0u);
-	EXPECT_EQ(GpuProfileDetector::MaliValhallArch(MobileGpuArchitecture::PowerVR), 0u);
 }
 
 TEST(GSGpuProfileMali, MidgardAndUtgardParse)

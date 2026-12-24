@@ -71,7 +71,7 @@ object CustomDriver {
      *  MC11". No \b after the number so "G78AE" matches; (?!\d) keeps a longer model number from
      *  matching on its prefix (G31 against G310, G51 against G510). Older releases drive fewer of
      *  these: 0.3.1 to 0.4.1 the G52, G76, arch 9 and arch 11 only, 0.5.0 all but arch 12
-     *  ([isMaliSX2TooOld]). */
+     *  ([isMaliSX2TooOld]). The core has the same list, by which Auto picks Vulkan (GSUtil::IsMalisx2Model). */
     private val MALISX2_SUPPORTED_MALI =
         Regex("""\bG(?:31|51|52|57|68|76|77|78|310|510|610|615|620|710|715|720)(?!\d)""", RegexOption.IGNORE_CASE)
     internal fun isMaliSX2Supported(renderer: String?): Boolean =

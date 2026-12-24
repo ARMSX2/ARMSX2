@@ -309,19 +309,20 @@ const char* GSUtil::AndroidAutoRendererReason()
 	return s_android_auto_reason;
 }
 
-bool GSUtil::MaliValhallArchPrefersVulkan(u32 valhall_arch)
+bool GSUtil::IsMalisx2Model(u16 model_number)
 {
-	// Every Valhall arch runs Vulkan by default: v9, v10 and v11. Bifrost is decided per part by
-	// MaliBifrostModelPrefersVulkan.
-	return valhall_arch == 9 || valhall_arch == 10 || valhall_arch == 11;
-}
-
-bool GSUtil::MaliBifrostModelPrefersVulkan(u16 model_number)
-{
-	// The owner's choice (2026-11-12): the arch 7 parts, the Bifrost parts malisx2 drives, run
-	// Vulkan by default. The arch 6 parts (G71, G72) keep OpenGL, whose framebuffer fetch is their
-	// fast path.
-	return model_number == 31 || model_number == 51 || model_number == 52 || model_number == 76;
+	// The app offers the driver by a list of its own: MALISX2_SUPPORTED_MALI in CustomDriver.kt.
+	switch (model_number)
+	{
+		case 31: case 51: case 52: case 76: // Bifrost, arch 7. Its arch 6 parts are the G71 and G72.
+		case 57: case 68: case 77: case 78: // Valhall, arch 9
+		case 310: case 510: case 610: case 710: // arch 10
+		case 615: case 715: // arch 11
+		case 620: case 720: // arch 12
+			return true;
+		default:
+			return false;
+	}
 }
 
 bool GSUtil::AndroidAutoPrefersVulkan(std::string_view gl_vendor, std::string_view gl_renderer,
@@ -380,28 +381,16 @@ bool GSUtil::AndroidAutoPrefersVulkan(std::string_view gl_vendor, std::string_vi
 		return true;
 	}
 
-	// Mali Valhall v9, v10 and v11 by architecture, whichever Vulkan driver is installed. Nothing here
-	// looks at the Vulkan driver: Auto is decided from the system GL strings before a Vulkan device
-	// exists, and those are Arm's whether the user loads our malisx2 pack or not. Placed after the
+	// Every Mali that malisx2 drives, whether it is installed or not: Auto is decided from the system's
+	// GL strings before a Vulkan device exists, and those are Arm's in both cases. Placed after the
 	// rules above so a device they already decide keeps the reason they report.
-	if (selection.runtime_profile == RuntimeGpuProfile::Mali)
+	if (selection.runtime_profile == RuntimeGpuProfile::Mali &&
+		selection.gpu.architecture != MobileGpuArchitecture::MaliMidgard && IsMalisx2Model(selection.gpu.model_number))
 	{
-		const u32 valhall_arch = GpuProfileDetector::MaliValhallArch(selection.gpu.architecture);
-		if (MaliValhallArchPrefersVulkan(valhall_arch))
-		{
-			s_android_auto_reason_text = StringUtil::StdStringFromFormat(
-				"%s is Valhall v%u, which Auto runs on Vulkan", selection.gpu.name.c_str(), valhall_arch);
-			s_android_auto_reason = s_android_auto_reason_text.c_str();
-			return true;
-		}
-		if (selection.gpu.architecture == MobileGpuArchitecture::MaliBifrost &&
-			MaliBifrostModelPrefersVulkan(selection.gpu.model_number))
-		{
-			s_android_auto_reason_text = StringUtil::StdStringFromFormat(
-				"%s is Bifrost arch 7, which Auto runs on Vulkan", selection.gpu.name.c_str());
-			s_android_auto_reason = s_android_auto_reason_text.c_str();
-			return true;
-		}
+		s_android_auto_reason_text = StringUtil::StdStringFromFormat(
+			"Auto runs Vulkan on the %s, which malisx2 drives", selection.gpu.name.c_str());
+		s_android_auto_reason = s_android_auto_reason_text.c_str();
+		return true;
 	}
 
 	return false;
@@ -425,11 +414,9 @@ GSRendererType GSUtil::GetPreferredRenderer()
 #elif defined(__ANDROID__)
 		// Android: Auto resolves to Vulkan HW on Adreno (the tile-memory framebuffer-fetch fast
 		// path), on any device whose GL driver cannot read the render target in-tile, and on every
-		// Mali of arch 7 (Bifrost G31/G51/G52/G76), 9, 10 and 11 (Valhall), the parts malisx2
-		// drives besides the arch 12 ones (G620, G720). OpenGL HW elsewhere (the arch 6 Bifrost
-		// parts and Midgard run GL_ARM_shader_framebuffer_fetch, which is the fast path there; that
-		// was the reason Bifrost stayed on OpenGL until the owner chose Vulkan for arch 7 on
-		// 2026-11-12; Xclipse has no working VK fbfetch). The app sets g_gs_android_prefer_vk from AndroidAutoPrefersVulkan before the
+		// Mali that malisx2 drives (IsMalisx2Model). OpenGL HW elsewhere: the other Mali parts run
+		// GL_ARM_shader_framebuffer_fetch, which is the fast path there, and Xclipse has no working
+		// VK fbfetch. The app sets g_gs_android_prefer_vk from AndroidAutoPrefersVulkan before the
 		// GS starts. This only steers Auto — an explicit Vulkan/OpenGL/SW pick still wins.
 #if defined(ENABLE_VULKAN) && defined(ENABLE_OPENGL)
 		preferred_renderer = g_gs_android_prefer_vk ? GSRendererType::VK : GSRendererType::OGL;
