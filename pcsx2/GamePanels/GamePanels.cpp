@@ -91,6 +91,7 @@ namespace GamePanels
 			{"SLUS-21244", 0x2ADBA7BC, Game::FatalFrame3, FATAL_FRAME_3_PANEL},
 			{"SLUS-20469", 0x6D1276AB, Game::Xenosaga, XENOSAGA_PANEL},
 			{"SLUS-20250", 0x76CBC428, Game::Stuntman, STUNTMAN_PANEL},
+			{"SLUS-21221", 0xC0AC5781, Game::MagnaCarta, MAGNA_CARTA_PANEL},
 		};
 	} // namespace
 

@@ -165,6 +165,7 @@ set(pcsx2Sources
 	GamePanels/FatalFrame3.cpp
 	GamePanels/Xenosaga.cpp
 	GamePanels/Stuntman.cpp
+	GamePanels/MagnaCarta.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

@@ -821,6 +821,7 @@
     <ClCompile Include="GamePanels\FatalFrame3.cpp" />
     <ClCompile Include="GamePanels\Xenosaga.cpp" />
     <ClCompile Include="GamePanels\Stuntman.cpp" />
+    <ClCompile Include="GamePanels\MagnaCarta.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

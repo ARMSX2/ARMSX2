@@ -76,6 +76,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     FatalFrame3(::TormentedGauges),
     Xenosaga(::XenosagaGauges),
     Stuntman(::StuntmanGauges),
+    MagnaCarta(::MagnaGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -108,7 +109,8 @@ internal enum class Field {
     Storey, Tally, InMenu, SagaPlace, SolarNoise, TurnIcons, DriverMeters, DriverFirst, DriverSecond, TrueCrimeLeft,
     TrueCrimeLeftClip, TrueCrimeLeftRoom, TrueCrimeStance, TrueCrimeSides, TrueCrimeGood, TrueCrimeBad, TrueCrimeSouth,
     TrueCrimeNorth, TormentedLenses, TormentedOrbs, TormentedSpirit, TormentedCandle, TormentedFlash, TormentedStone,
-    StuntmanStunts, StuntmanNeeded, StuntmanSign, StuntmanPenalty, StuntmanLap, Points,
+    StuntmanStunts, StuntmanNeeded, StuntmanSign, StuntmanPenalty, StuntmanLap, MagnaTurn, MagnaChi, MagnaLead,
+    MagnaLeadCost, MagnaFoeLead, MagnaFoeLeadCost, Points,
 }
 
 /** One sample of a game's own gauges. */
