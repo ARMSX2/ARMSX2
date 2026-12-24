@@ -171,6 +171,20 @@ TEST_F(IopThreadGameDb, GodOfWarIIKeepsItsUpstreamMvuFlag)
 	}
 }
 
+TEST_F(IopThreadGameDb, GodOfWarHasDynamicPacingOn)
+{
+	// Set in the overlay: a speedHacks list there replaces the one in GameIndex.yaml.
+	for (const auto* list : {&kGodOfWar, &kGodOfWarII})
+	{
+		for (const char* serial : *list)
+		{
+			const GameDatabaseSchema::GameEntry* entry = Entry(serial);
+			ASSERT_NE(entry, nullptr) << serial;
+			EXPECT_EQ(SpeedHackValue(*entry, SpeedHack::DynamicPacing), std::optional<int>(1)) << serial;
+		}
+	}
+}
+
 TEST_F(IopThreadGameDb, TheKoreanBigHitReleaseKeepsItsUpstreamGraphicsFixes)
 {
 	// SCKA-20106's overlay entry names only speedHacks, so upstream's gsHWFixes for it stay.
