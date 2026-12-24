@@ -1341,50 +1341,59 @@ namespace GamePanels
 				return pieces != 0;
 			}
 
-			/// The map of a race is a part cut out of the city's, with nothing around it. That gets the colour that is most common along
-			/// the cut, and the last stretch before it runs into that.
+			/// The map of a race is a part cut out of the city's, with steps in its rim and nothing around it. That gets the colour that
+			/// is most common along the cut, and the last stretch before it runs into that.
 			void FillAround(std::vector<u32>& city, s32 width)
 			{
-				const auto drawn = [&](s32 x, s32 y) { return (city[y * width + x] & 0xf8f8f8) != 0; };
-				s32 left = width, top = width, right = -1, bottom = -1;
-				for (s32 y = 0; y < width; y++)
+				// The dark rims of the roads are nothing as well, but they are narrow.
+				constexpr s32 narrow = 32, stretch = 24;
+				std::vector<u8> inside(city.size(), 0); // how far it is to the part around, up to the stretch and one more
+				for (const auto& [step, line] : {std::pair(1, width), std::pair(width, 1)})
 				{
-					for (s32 x = 0; x < width; x++)
+					for (s32 i = 0; i < width; i++)
 					{
-						if (!drawn(x, y))
-							continue;
-						left = std::min(left, x);
-						right = std::max(right, x);
-						top = std::min(top, y);
-						bottom = std::max(bottom, y);
+						for (s32 at = 0, end = 0; at < width; at = end + 1)
+						{
+							const auto pixel = [&](s32 n) { return i * line + n * step; };
+							for (end = at; end < width && !(city[pixel(end)] & 0xf8f8f8); end++)
+								;
+							for (s32 n = at; n < end && end - at < narrow; n++)
+								inside[pixel(n)] = stretch + 1;
+							if (end < width)
+								inside[pixel(end)] = stretch + 1;
+						}
 					}
 				}
-				if (right < left)
-					return;
+				// Down the map and up again, each pixel from the three before it. No cut is so short that one would need those beside it.
+				for (const s32 way : {1, -1})
+				{
+					for (s32 row = 1; row < width; row++)
+					{
+						const s32 y = way > 0 ? row : width - 1 - row;
+						for (s32 x = 0; x < width; x++)
+						{
+							u8& own = inside[y * width + x];
+							for (s32 from = std::max(x - 1, 0); from <= std::min(x + 1, width - 1); from++)
+								own = std::min<u8>(own, inside[(y - way) * width + from] + 1);
+						}
+					}
+				}
 				std::map<u32, u32> colours;
-				for (s32 y = top; y <= bottom; y++)
+				for (size_t i = 0; i < city.size(); i++)
 				{
-					for (s32 x = left; x <= right; x += y == top || y == bottom || x == right ? 1 : std::max(right - left, 1))
-						colours[city[y * width + x]]++;
+					if (inside[i] == 1)
+						colours[city[i]]++;
 				}
+				if (colours.empty())
+					return;
 				const u32 ground = std::ranges::max_element(colours, {}, [](const auto& c) { return c.second; })->first;
-				constexpr s32 stretch = 24;
-				for (s32 y = 0; y < width; y++)
+				for (size_t i = 0; i < city.size(); i++)
 				{
-					for (s32 x = 0; x < width; x++)
-					{
-						// How far it is from the cut. The edges of the whole map are none.
-						const auto inside = [&](s32 at, s32 first, s32 last) {
-							return std::min(first > 0 ? at - first : stretch, last < width - 1 ? last - at : stretch);
-						};
-						const s32 part = std::clamp(std::min(inside(x, left, right), inside(y, top, bottom)), 0, stretch);
-						u32& pixel = city[y * width + x];
-						u32 mixed = 0xff000000;
-						for (int c = 0; c < 24 && part < stretch; c += 8)
-							mixed |= ((pixel >> c & 255) * part + (ground >> c & 255) * (stretch - part)) / stretch << c;
-						if (part < stretch)
-							pixel = mixed;
-					}
+					const s32 part = std::max(inside[i] - 1, 0);
+					u32 mixed = 0xff000000;
+					for (int c = 0; c < 24; c += 8)
+						mixed |= ((city[i] >> c & 255) * part + (ground >> c & 255) * (stretch - part)) / stretch << c;
+					city[i] = mixed;
 				}
 			}
 

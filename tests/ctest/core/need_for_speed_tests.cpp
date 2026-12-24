@@ -1744,6 +1744,10 @@ TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
 		const bool inside = i / 8 >= 2 && i / 8 < 5 && i % 8 >= 1 && i % 8 < 4;
 		PutPiece(mem, i, PackCopies(piece(i == 3 * 8 + 2 ? 0x22 : inside ? 0x11 : 0)));
 	}
+	// Eight dark pixels, as at the rims of the roads.
+	std::vector<u8> dark = piece(0x11);
+	std::fill_n(dark.begin() + 0x380 + 4000, 4, 0);
+	PutPiece(mem, 3 * 8 + 3, PackCopies(dark));
 	const std::vector<Picture> found = Pictures(mem);
 	ASSERT_EQ(found.size(), 2u);
 	EXPECT_EQ(found[1].name, "course");
@@ -1754,17 +1758,32 @@ TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
 	EXPECT_EQ(at(1023, 1023), ground);
 	EXPECT_EQ(at(130, 260), ground);
 	EXPECT_EQ(at(2 * 128 + 64, 3 * 128 + 64), 0xffffffff) << "the middle is as it was";
+	EXPECT_EQ(std::ranges::count(found[0].pixels, 0xff000000), 8) << "and so are dark places in it";
 
-	// With something at the cut that is not ground.
-	PutPiece(mem, 2 * 8 + 2, PackCopies(piece(0x22)));
+	// A step in the cut: without its corner the map has the ground there too, and none of the black.
+	PutPiece(mem, 2 * 8 + 1, PackCopies(piece(0)));
+	const std::vector<Picture> step = Pictures(mem);
+	ASSERT_EQ(step.size(), 2u);
+	EXPECT_EQ(std::ranges::count(step[0].pixels, 0xff000000), 8);
+	EXPECT_EQ(step[0].pixels[(2 * 128 + 64) * 1024 + 128 + 64], ground);
+	PutPiece(mem, 2 * 8 + 1, PackCopies(piece(0x11)));
+
+	// With something at the cut that is not ground, on each of its sides.
+	for (const u32 number : {2 * 8 + 2, 4 * 8 + 2, 3 * 8 + 1, 3 * 8 + 3})
+		PutPiece(mem, number, PackCopies(piece(0x22)));
 	const std::vector<Picture> cut = Pictures(mem);
 	ASSERT_EQ(cut.size(), 2u);
-	const auto red = [&](int y) { return cut[0].pixels[y * 1024 + 2 * 128 + 64] >> 16 & 255; };
-	EXPECT_EQ(red(250), 0x20u);
-	EXPECT_EQ(red(256), 0x20u);
-	EXPECT_GT(red(268), 0x60u);
-	EXPECT_LT(red(268), 0xb0u);
-	EXPECT_EQ(red(280), 0xffu);
+	const auto red = [&](int x, int y) { return cut[0].pixels[y * 1024 + x] >> 16 & 255; };
+	constexpr int middle_x = 2 * 128 + 64, middle_y = 3 * 128 + 64, left = 128, right = 4 * 128 - 1, top = 2 * 128, bottom = 5 * 128 - 1;
+	EXPECT_EQ(red(middle_x, top - 6), 0x20u);
+	EXPECT_EQ(red(middle_x, top), 0x20u);
+	EXPECT_EQ(red(middle_x, top + 24), 0xffu);
+	const u32 between = red(middle_x, top + 12);
+	EXPECT_GT(between, 0x60u);
+	EXPECT_LT(between, 0xb0u);
+	EXPECT_EQ(red(middle_x, bottom - 12), between);
+	EXPECT_EQ(red(left + 12, middle_y), between);
+	EXPECT_EQ(red(right - 12, middle_y), between);
 }
 
 // Whatever is in a piece, nothing may be read or written outside of it. The sanitizers look on.
