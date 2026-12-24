@@ -15160,3 +15160,8 @@ bool GSRendererHW::IsCoverageAlphaSupported()
 	return IsCoverageAlpha() && IsRTWritten() &&
 		   (g_gs_device->Features().aa1 || AA1LineCoverageFromPixelRuns());
 }
+
+bool GSRendererHW::LineCoverageIsVertexAlpha() const
+{
+	return !g_gs_device->Features().aa1;
+}
