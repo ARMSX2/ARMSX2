@@ -161,10 +161,8 @@ internal class TormentedGauges : GameGauges() {
 
     override fun Pen.ground() {
         canvas.drawColor(GROUND)
-        // The wall behind the game's menus, as high as the page and as wide as that makes it.
-        val k = (bottom - top) / WALL.h
-        val w = min(WALL.w, ((right - left) / k).toInt())
-        pictures.part(canvas, WALL.from, WALL.x, WALL.y, WALL.x + w, WALL.y + WALL.h, left, top, w * k, WALL.h * k)
+        // The wall behind the game's menus, from above the panel's bar to below the page, so that it goes on from one to the other.
+        pictures.part(canvas, WALL.from, WALL.x, WALL.y, WALL.x + WALL.w, WALL.y + WALL.h, -160f, -200f, 1200f * WALL.w / WALL.h, 1200f)
         box(left, top, right - left, bottom - top, VEIL, 0f)
     }
 
