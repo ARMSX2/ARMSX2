@@ -219,12 +219,12 @@ namespace Placement
 				continue;
 			}
 			std::lock_guard lock(s_file_mutex);
+			// The first record makes this folder, but not the one it is in: without that the card is out.
+			FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), false);
 			INISettingsInterface ini(path);
-			if (FileSystem::FileExists(path.c_str()))
-				ini.Load();
+			ini.Reload(); // when the file cannot be read, Save() leaves it alone
 			for (; i < writes.size() && writes[i].edit && writes[i].path == path; i++)
 				writes[i].edit(ini);
-			FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), true);
 			if (!ini.Save())
 				Console.Warning("Placement: could not save %s; the plan holds for this session only.", path.c_str());
 		}
