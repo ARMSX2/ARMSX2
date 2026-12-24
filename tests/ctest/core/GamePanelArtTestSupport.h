@@ -34,8 +34,8 @@ namespace GamePanelTest
 	struct Collector
 	{
 		std::vector<Picture> pictures;
-		std::vector<std::string> gone; // lists that have nothing in them
 		size_t limit = SIZE_MAX;
+		std::vector<std::string> gone; // lists that have nothing in them
 
 		Publish Sink()
 		{
