@@ -4079,7 +4079,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFreeSoftwareNotice(JNIEnv*, jclass, jboo
     s_show_free_software_notice.store(show == JNI_TRUE, std::memory_order_relaxed);
 }
 
-// Whether the app's driver list offers malisx2 for this device's GPU (CustomDriver.offersMaliSX2,
+// Whether there is a malisx2 release for this device's GPU (CustomDriver.hasMaliSX2Release,
 // keyed on the GL_RENDERER the app probes at startup). The app pushes it once at startup, like the GL
 // strings for the Auto renderer (setAutoRendererGpuStrings). The notice below pairs it with the driver
 // the open Vulkan device is on, which only native can read.
