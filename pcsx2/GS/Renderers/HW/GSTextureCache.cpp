@@ -10432,9 +10432,7 @@ void GSTextureCache::CopyBackTemporaryZ(Target* ds, const TempZLayout& layout, c
 	if (area.rempty())
 		return;
 
-	// Both in whole pixels of their texture, so the copy is one to one at a fractional scale too.
-	const GSVector4i dRect(GSVector4(area) * ds->m_scale);
-	const GSVector4i sRect(GSVector4(layout.FromDepthTarget(area)) * ds->m_scale);
+	const auto [dRect, sRect] = layout.ToPixels(area, ds->m_scale);
 
 	GL_CACHE("TC: RT in RT Z copy back to 0x%x at %d,%d from %d,%d", ds->m_TEX0.TBP0, dRect.x, dRect.y, sRect.x, sRect.y);
 	g_gs_device->StretchRectAuto(m_temporary_z, GSVector4(sRect) / GSVector4(m_temporary_z->GetSize()).xyxy(), ds->m_texture,

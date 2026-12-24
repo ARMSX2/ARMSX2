@@ -5930,10 +5930,8 @@ void GSRendererHW::Draw()
 					// Size here should match whichever is biggest, since that's probably what's going to happen with it further down.
 					const GSVector2i new_size(std::min(2048, std::max(t_size.x, static_cast<int>(horizontal_size))),
 						std::min(2048, std::max(t_size.y, static_cast<int>(vertical_size))));
-					const int new_height = new_size.y * ds->m_scale;
-					const int new_width = new_size.x * ds->m_scale;
 
-					if (GSTexture* tex = g_gs_device->CreateDepthStencil(new_width, new_height, true))
+					if (GSTexture* tex = g_gs_device->CreateDepthStencil(GSTextureCache::ScaleRenderTargetSize(new_size, ds->m_scale), true))
 					{
 						const bool restricted_copy = !(((next_ctx.ZBUF.ZBP == m_context->ZBUF.ZBP && next_ctx.FRAME.FBP == m_context->FRAME.FBP)) && !(IsPossibleChannelShuffle() && src && (!src->m_from_target || EmulateChannelShuffle(src->m_from_target, true)) && !IsPageCopy()));
 
@@ -5948,13 +5946,12 @@ void GSRendererHW::Draw()
 						const GSVector4i copy = area.rintersect(ds->GetUnscaledRect());
 						if (!copy.rempty() && (restricted_copy || m_cached_ctx.TEST.ZTST > ZTST_ALWAYS || !ds_draw_rect.rcontains(copy)))
 						{
-							const GSVector4i sRect(GSVector4(copy) * ds->m_scale);
-							const GSVector4i dRect(GSVector4(m_temp_z_layout.FromDepthTarget(copy)) * ds->m_scale);
+							const auto [sRect, dRect] = m_temp_z_layout.ToPixels(copy, ds->m_scale);
 							g_gs_device->StretchRectAuto(ds->m_texture, GSVector4(sRect) / GSVector4(ds->m_texture->GetSize()).xyxy(), tex, GSVector4(dRect), Nearest);
 						}
 						g_texture_cache->SetTemporaryZ(tex);
 						g_texture_cache->SetTemporaryZInfo(ds->m_TEX0.TBP0, page_offset, rt_page_offset, new_size, m_temp_z_layout, area);
-						t_size.y = std::max(static_cast<int>(new_height / ds->m_scale), t_size.y);
+						t_size.y = std::max(new_size.y, t_size.y);
 					}
 					else
 					{

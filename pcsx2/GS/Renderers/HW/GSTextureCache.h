@@ -354,10 +354,18 @@ public:
 		{
 			return r + GSVector4i(z_pos.x - rt_pos.x, z_pos.y - rt_pos.y).xyxy();
 		}
-		/// A rectangle of the depth target, in the temporary buffer.
-		GSVector4i FromDepthTarget(const GSVector4i& r) const
+		/// The device pixels of a rectangle of the depth target, in both textures. Pixels it covers only in part are included.
+		/// The two rectangles have the same size, so a copy between them does not stretch.
+		struct Pixels
 		{
-			return r - GSVector4i(z_pos.x - rt_pos.x, z_pos.y - rt_pos.y).xyxy();
+			GSVector4i depth_target;
+			GSVector4i temporary;
+		};
+		Pixels ToPixels(const GSVector4i& r, float scale) const
+		{
+			const GSVector4 scaled = GSVector4(r) * scale;
+			const GSVector4i pixels(scaled.blend32<0xc>(scaled.ceil()));
+			return {pixels, pixels - GSVector4i(GSVector4(ToDepthTarget(GSVector4i::zero())) * scale)};
 		}
 	};
 
