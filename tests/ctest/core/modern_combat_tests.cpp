@@ -208,17 +208,22 @@ namespace
 		return static_cast<s32>(picture | loaded << COMBAT_ROUNDS_SHIFT | spare << COMBAT_SPARE_SHIFT);
 	}
 
-	/// Puts him into a vehicle as the gauges show it: the second one of three.
+	/// Puts him into the second one of three seats of a vehicle.
 	void PutRide(GuestMemory& mem)
 	{
-		mem.Put<std::array<u32, 2>>(SHOWN + 0x364, {RIDES, RIDES + 3 * 0xd0});
-		mem.Put<std::array<s32, 4>>(SHOWN + 0x630, {1, 8, 184, 0});
-		const u32 car = RIDES + 0xd0;
-		mem.Put(car + 0x94, 75.5f);
+		constexpr u32 KIND = KINDS + 0x3000;
+		mem.Put<u32>(Person(0) + 0x34, Car(8));
+		mem.Put<u32>(Car(8) + 0x90, 1 << 4);
+		mem.Put(Car(8) + 0xc0, 75.5f);
+		mem.Put<u32>(Car(8) + 0x15c, Car(8) + 0x900);
+		mem.Put<u16>(Car(8) + 0x904, 5);
+		PutKind(mem, 0x646668, KINDS + 0x1000, 5, KIND);
 		PutText(mem, TEXTS + 0x500, "vehicles/truck");
-		mem.Put<std::array<u32, 2>>(car + 0x9c, {TEXTS + 0x500, TEXTS + 0x500 + 14});
-		mem.Put<std::array<u32, 2>>(car + 0xac, {RIDES + 0x800, RIDES + 0x800 + 3 * 8});
-		mem.Put<std::array<u32, 6>>(RIDES + 0x800, {1, Person(0), 1, 0, 1, Person(1)});
+		mem.Put<std::array<u32, 2>>(KIND + 0xc, {TEXTS + 0x500, TEXTS + 0x500 + 14});
+		for (const u32 seat : {1u, 2u, 0u})
+			PutSeat(mem, 8, seat, 3, seat == 1 ? 0 : 1);
+		mem.Put<u32>(SEAT + 8 * 0x400 + 0x100 + 0x148, 0); // nobody drives
+		mem.Put<std::array<s32, 4>>(SHOWN + 0x630, {1, 8, 184, 0});
 	}
 } // namespace
 
@@ -323,32 +328,47 @@ TEST(ModernCombat, ReadsTheVehicle)
 {
 	GuestMemory mem = Playing();
 	PutRide(mem);
-	Frame f = mem.Read(GAME);
+	const Frame f = mem.Read(GAME);
 	ASSERT_EQ(f[Valid], 1);
 	EXPECT_NE(f[Vehicle], 0);
 	EXPECT_EQ(f[Condition], 755);
 	EXPECT_EQ(f[Held], 8);
 	EXPECT_EQ(f[Clip], 184);
 	EXPECT_EQ(f[Reserve], -1);
-	EXPECT_EQ(f[Seats], 2 | 1 << 2 | 2 << 4);
+	EXPECT_EQ(f[Seats], 1 | 2 << 2 | 2 << 4);
 	EXPECT_EQ(f[Health], 500);
+
+	// The display has a list of the vehicles, which the game fills and empties in every frame. It does not matter.
+	GuestMemory filled = mem;
+	filled.Put<std::array<u32, 2>>(SHOWN + 0x364, {RIDES, RIDES + 3 * 0xd0});
+	EXPECT_EQ(filled.Read(GAME), f);
 
 	for (const s32 weapon : {-1, 64})
 	{
 		mem.Put<s32>(SHOWN + 0x634, weapon);
 		EXPECT_EQ(mem.Read(GAME)[Held], -1) << "a seat without a weapon";
 	}
-	mem.Put(RIDES + 3 * 0xd0 + 0x94, 50.0f);
-	mem.Put<std::array<u32, 2>>(RIDES + 3 * 0xd0 + 0x9c, {TEXTS + 0x500, TEXTS + 0x500 + 14}); // behind the last
-	mem.Put<u32>(RIDES + 0xd0 + 0xb0, RIDES + 0x4000);
-	EXPECT_EQ(static_cast<u32>(mem.Read(GAME)[Seats]) >> 16, 0u) << "no more than eight";
-	for (const u32 number : {3u, 0x7fffffffu, ~0u})
-	{
-		mem.Put<u32>(SHOWN + 0x630, number);
-		f = mem.Read(GAME);
-		EXPECT_EQ(f[Valid], 1);
-		EXPECT_EQ(f[Vehicle], 0) << number;
-	}
+	mem.Put<u32>(Car(8) + 0xf4, SEAT + 8 * 0x400 + 20 * 4);
+	EXPECT_EQ(mem.Read(GAME)[Seats], 0x5569) << "no more than eight";
+}
+
+TEST(ModernCombat, WaitsWhileTheGameLooksUpTheVehiclesWeapon)
+{
+	GuestMemory mem = Playing();
+	PutRide(mem);
+	ExpectRejected<s32>(mem, GAME, SHOWN + 0x630, -1, "the display has not found his vehicle yet");
+	ExpectRejected<u16>(mem, GAME, Car(8) + 0x904, 0xffff, "no such kind");
+
+	// The display leaves some out, and is in none for as long as he is in one of them.
+	mem.Put<s32>(SHOWN + 0x630, -1);
+	mem.Put<u32>(Car(8) + 0x90, ~(1u << 4));
+	EXPECT_EQ(mem.Read(GAME), Playing().Read(GAME));
+
+	// He has got out, and the display has not looked since.
+	PutRide(mem);
+	mem.Put<u32>(Person(0) + 0x34, 0);
+	mem.Put<u32>(0x90, 1 << 4);
+	EXPECT_EQ(mem.Read(GAME), Playing().Read(GAME));
 }
 
 TEST(ModernCombat, PutsOnTheMapWhatTheRadarShows)

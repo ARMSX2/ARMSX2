@@ -28,8 +28,7 @@ namespace GamePanels
 		constexpr u32 DISPLAY_GAUGES = 0x60c, DISPLAY_ON = 0x5c0, DISPLAY_OPEN = 0x608; // a bit for each gauge that shows
 		constexpr u32 OPEN_MAP = 0x40;
 		constexpr u32 DISPLAY_MENU = 0x4ec, DISPLAY_PAUSED = 0x318; // both are 1 in the menu of the pause, which has no gauges
-		// The vehicles as the gauges show them, and which of them he is in.
-		constexpr u32 CARS = 0x364, CAR_SIZE = 0xd0, CAR = 0x630, CAR_WEAPON = 0x634, CAR_ROUNDS = 0x638;
+		constexpr u32 CAR = 0x630, CAR_WEAPON = 0x634, CAR_ROUNDS = 0x638; // which vehicle of the display's list he is in, and its weapon
 
 		// Of the game's radar.
 		constexpr u32 RADAR = 0x40, RADAR_CLASS = 0x669ab8;
@@ -44,6 +43,8 @@ namespace GamePanels
 		constexpr u32 SOLDIER_KIND = 0x1d8, SOLDIER_POSE = 0x1e0, SOLDIER_HEALTH = 0x110, SOLDIER_CAPACITY = 0x4e0;
 		constexpr u32 SOLDIER_WEAPON = 0x208, SOLDIER_WEAPONS = 0x218, SOLDIER_STATE = 0x458;
 		constexpr u32 STATE_DEAD = 42, STATE_ON_RADAR = 60; // bits
+
+		constexpr u32 VEHICLE_FLAGS = 0x90, VEHICLE_LISTED = 1 << 4; // the display has only those with this bit
 
 		// How far a list is followed at most. The largest battles have about half as many.
 		constexpr u32 MOST_LISTED = 64;
@@ -229,26 +230,31 @@ namespace GamePanels
 			return m.bytes.subspan(first, end - first);
 		}
 
-		/// The vehicle he is in, with who sits in it. The game fills this for its own gauges.
-		void ReadRide(const Memory& m, u32 display, Frame& f)
+		/// The vehicle he is in, with who sits in it. The display has a list with the same, but that is full only for a part of every
+		/// frame. Only the weapon is the display's, which looks it up in every frame. Until it has done that it says that he is in no
+		/// vehicle: then there is nothing to read, and this returns false.
+		bool ReadRide(const Memory& m, u32 ride, u32 display, Frame& f)
 		{
-			const u32 first = m.Object(display + CARS), end = m.Object(display + CARS + 4), number = m.Read(display + CAR);
-			if (!first || end <= first || number >= std::min((end - first) / CAR_SIZE, MOST_LISTED))
-				return;
-			const u32 car = first + number * CAR_SIZE;
-			const Bytes name = Text(m, car + 0x9c);
-			const float health = m.Read<float>(car + 0x94);
+			const u32 kind = Kind(m, m.Object(ride + 0x15c), VEHICLE_KINDS);
+			if (!kind || m.Read<s32>(display + CAR) < 0)
+				return false;
+			const Bytes name = Text(m, kind + 0xc);
+			const float health = m.Read<float>(ride + 0xc0);
 			if (name.empty() || !(health >= 0 && health <= 100))
-				return;
+				return true;
 			f[Vehicle] = NameNumber(name);
 			f[Condition] = static_cast<s32>(std::lround(health * 10));
 			const s32 weapon = m.Read<s32>(display + CAR_WEAPON), rounds = m.Read<s32>(display + CAR_ROUNDS);
 			f[Held] = weapon >= 0 && weapon < static_cast<s32>(COMBAT_PICTURES) ? weapon : -1;
 			f[Clip] = f[Held] >= 0 && rounds >= 0 && rounds <= 9999 ? rounds : -1;
 			f[Reserve] = -1;
-			const u32 seats = m.Object(car + 0xac), seats_end = m.Object(car + 0xb0);
-			for (u32 i = 0; seats && i < COMBAT_SEATS && seats + i * 8 < seats_end; i++)
-				f[Seats] |= (m.Read(seats + i * 8 + 4) ? 2 : 1) << i * 2;
+			const u32 seats = m.Object(ride + 0xf0), end = m.Object(ride + 0xf4);
+			for (u32 i = 0; seats && i < COMBAT_SEATS && seats + i * 4 < end; i++)
+			{
+				const u32 seat = m.Object(seats + i * 4);
+				f[Seats] |= (seat && m.Read(seat + 0x148) ? 2 : 1) << i * 2;
+			}
+			return true;
 		}
 
 		/// Stands for his rank and name, the goals and the areas that the radar shows, which are pictures for the page.
@@ -321,7 +327,9 @@ namespace GamePanels
 			f[Held] = -1;
 			if (!ReadWeapons(m, soldier, f))
 				return false;
-			ReadRide(m, display, f);
+			const u32 ride = m.Object(player + RIDES);
+			if (ride && m.Read(ride + VEHICLE_FLAGS) & VEHICLE_LISTED && !ReadRide(m, ride, display, f))
+				return false;
 
 			// The mission is there before the page with its orders goes, but its time does not run.
 			const float played = m.Read<float>(player + PLAYED);
