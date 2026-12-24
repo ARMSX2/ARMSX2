@@ -788,6 +788,9 @@
     <ClCompile Include="GamePanels\DevilMayCry2.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\FlatOut2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>

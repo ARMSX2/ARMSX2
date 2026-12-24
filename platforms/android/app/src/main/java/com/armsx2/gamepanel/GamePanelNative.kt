@@ -64,6 +64,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     DevilMayCry2(::HunterGauges),
     MidnightClub3(::MidnightClubGauges),
     MidnightClub3Later(::MidnightClubGauges),
+    FlatOut2(::FlatOutGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

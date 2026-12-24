@@ -152,6 +152,7 @@ set(pcsx2Sources
 	GamePanels/TalesOfTheAbyss.cpp
 	GamePanels/DevilMayCry.cpp
 	GamePanels/DevilMayCry2.cpp
+	GamePanels/FlatOut2.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

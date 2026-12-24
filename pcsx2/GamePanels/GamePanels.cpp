@@ -78,6 +78,7 @@ namespace GamePanels
 			{"SLUS-20627", 0x08995DEE, Game::DevilMayCry2, DEVIL_MAY_CRY_2_PANEL}, // Lucia's disc
 			{"SLUS-21029", 0x4A0E5B3A, Game::MidnightClub3, MIDNIGHT_CLUB_3_PANEL},
 			{"SLUS-21029", 0x0DD3417A, Game::MidnightClub3Later, MIDNIGHT_CLUB_3_LATER_PANEL},
+			{"SLUS-21251", 0x45DEB7AC, Game::FlatOut2, FLATOUT_2_PANEL},
 		};
 	} // namespace
 
