@@ -29,12 +29,15 @@ struct AppearanceOwnPictureRow: View {
         if asset == nil { BackgroundStorage.remove(settings.appearance.backgroundPrimaryAsset) }
         if asset != nil { settings.appearance.dynamicBackgroundsEnabled = false }
         settings.appearance.backgroundPrimaryAsset = asset
+        settings.appearance.matchDimToPictures()
     }
 }
 
 struct AppearanceBackgroundSections: View, AppearanceSettingsEditing {
     @State private var settings = SettingsStore.shared
     @State private var showLandscapePicker = false
+    private var primary: BackgroundAsset? { settings.appearance.backgroundPrimaryAsset }
+    private var landscape: BackgroundAsset? { settings.appearance.backgroundLandscapeAsset }
 
     var body: some View {
         SettingsGroup("Pictures") {
@@ -47,18 +50,35 @@ struct AppearanceBackgroundSections: View, AppearanceSettingsEditing {
             .modifier(BackgroundSourcePicker(isPresented: $showLandscapePicker, role: .landscape, existingAsset: { settings.appearance.backgroundLandscapeAsset }) { updateLandscape($0) })
             .settingsRow("settings.appearance.landscape-background")
 
-            SettingsPicker("Portrait Fit Mode", id: "settings.appearance.portrait-fit-mode",
-                           selection: manualBinding(for: \.appearance.backgroundFitMode), options: fitOptions,
-                           info: "Fill covers the screen and may crop. Fit shows everything, with bars. Stretch fills and distorts.",
-                           default: .fill)
-            SettingsPicker("Landscape Fit Mode", id: "settings.appearance.landscape-fit-mode",
-                           selection: manualBinding(for: \.appearance.backgroundLandscapeFitMode), options: fitOptions,
-                           info: "Fill covers the screen and may crop. Fit shows everything, with bars. Stretch fills and distorts.",
-                           default: .fill)
-            SettingsToggle("Mute Video", id: "settings.appearance.mute-video",
-                           isOn: manualBinding(for: \.appearance.backgroundVideoMuted),
-                           info: "Silences a video background. Menu sounds still play.",
-                           default: true)
+            if primary != nil {
+                SettingsPicker("Portrait Fit Mode", id: "settings.appearance.portrait-fit-mode",
+                               selection: manualBinding(for: \.appearance.backgroundFitMode), options: fitOptions,
+                               info: "Fill covers the screen and may crop. Fit shows everything, with bars. Stretch fills and distorts.",
+                               default: .fill)
+            }
+            if primary != nil || landscape != nil {
+                SettingsPicker("Landscape Fit Mode", id: "settings.appearance.landscape-fit-mode",
+                               selection: manualBinding(for: \.appearance.backgroundLandscapeFitMode), options: fitOptions,
+                               info: "Fill covers the screen and may crop. Fit shows everything, with bars. Stretch fills and distorts.",
+                               default: .fill)
+            }
+            if primary?.kind == .video || landscape?.kind == .video {
+                SettingsToggle("Mute Video", id: "settings.appearance.mute-video",
+                               isOn: manualBinding(for: \.appearance.backgroundVideoMuted),
+                               info: "Silences a video background. Menu sounds still play.",
+                               default: true)
+            }
+        }
+
+        SettingsGroup {
+            SettingsToggle("Tilt With the Device", id: "settings.appearance.background-tilt",
+                           isOn: Bindable(settings.appearance).backgroundTilts,
+                           info: "Moves the background a little as you tilt the device, which gives it depth. Reduce Motion and Low Power Mode turn it off.",
+                           default: false)
+            if settings.appearance.backgroundTilts {
+                NumberRow(.backgroundTiltStrength, value: Bindable(settings.appearance).backgroundTiltStrength, settings: settings)
+                    .settingsRow("settings.appearance.background-tilt-strength", info: "How far the background moves.")
+            }
         }
 
         SettingsGroup("Show Background In") {
@@ -87,5 +107,6 @@ struct AppearanceBackgroundSections: View, AppearanceSettingsEditing {
         if asset == nil { BackgroundStorage.remove(settings.appearance.backgroundLandscapeAsset) }
         if asset != nil { settings.appearance.dynamicBackgroundsEnabled = false }
         settings.appearance.backgroundLandscapeAsset = asset
+        settings.appearance.matchDimToPictures()
     }
 }

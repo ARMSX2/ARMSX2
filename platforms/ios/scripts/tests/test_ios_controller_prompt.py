@@ -9,7 +9,7 @@ from ios_source import SWIFT, block, read, swift, without_comments
 NATIVE = {
     "PerGameSettingsPanel.swift", "CheatsPatchesManagerView.swift", "GameListView.swift",
     "BIOSListView.swift", "StorageSettingsView.swift", "VirtualPadSkinsPage.swift",
-    "PadEditorView.swift",
+    "PadEditorView.swift", "ThemeNamePrompt.swift",
 }
 
 

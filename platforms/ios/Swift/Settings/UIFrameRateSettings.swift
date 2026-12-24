@@ -319,16 +319,6 @@ final class UIFrameRateSettings {
         return max(30, UIApplication.shared.appScreen.maximumFramesPerSecond)
     }
 
-    func wallpaperResolutionTitle(
-        _ resolution: DynamicWallpaperResolution
-    ) -> String {
-        _ = AppState.shared.sizeTransitions
-        let nativeSize = UIApplication.shared.appScreen.nativeBounds.size
-        let width = max(1, Int((nativeSize.width * resolution.renderScale).rounded()))
-        let height = max(1, Int((nativeSize.height * resolution.renderScale).rounded()))
-        return "\(resolution.title) · \(width) × \(height) px"
-    }
-
     var configuration: UIFrameRateConfiguration {
         configuration(usingLightweightLiveWallpaperQuality: false)
     }
@@ -380,8 +370,6 @@ final class UIFrameRateSettings {
         dynamicFaceButtonAmount = 0.75
         usesOriginalFullQualityLiveWallpapers = true
         usesLightweightQualityOnHotTemperature = true
-        asksBeforeControllerNavigation = true
-        asksBeforeTouchNavigation = true
         changesThemeWithTriggers = false
     }
 

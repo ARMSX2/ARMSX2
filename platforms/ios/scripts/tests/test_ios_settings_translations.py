@@ -40,7 +40,7 @@ ROW_KINDS_WITHOUT_INFO = {
 # names of themes, skins and palettes, which stay English.
 SAME_IN_EVERY_LANGUAGE = {
     "60 FPS", "AA1", "ARM64 JIT", "BIOS", "CPU", "DNS", "DNS1", "DNS2", "FPS", "FXAA", "IOP", "JIT",
-    "OK", "OSD", "PS2", "PS2 HDD", "VU0", "VU1", "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF", "P½",
+    "OK", "PS2", "PS2 HDD", "VU0", "VU1", "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF", "P½",
     "Fastmem", "Skipdraw", "Multitap", "Smoothstep", "MetalFX Spatial", "Discord",
     "Bob (BFF)", "Bob (TFF)", "Weave (BFF)", "Weave (TFF)",
     "SEL", "START", "Select", "Start", "Guide / PS",
@@ -55,7 +55,7 @@ SAME_IN_EVERY_LANGUAGE = {
 SAME_IN_SOME_LANGUAGES = {
     "Auto": "de es fr it pt", "Auto 4:3/3:2": "de es fr it pt", "Bloom": "de es fr it pt", "Cyan": "de fr", "Orange": "de fr",
     "Extra": "de es fr it pt", "Hack": "de es fr it pt", "Plasma": "de es fr it pt", "Sakura": "de es fr it pt",
-    "Skin": "de es fr it pt", "%d min": "es fr it pt", "App": "de es it pt", "Audio": "de es fr it",
+    "Save States": "de", "Skin": "de es fr it pt", "%d min": "es fr it pt", "App": "de es it pt", "Audio": "de es fr it",
     "Aurora": "de es it pt", "Chevron": "es fr it pt", "Logo": "de fr it pt", "Normal": "de es fr pt",
     "Online / Ethernet": "de es it pt", "Skins": "de es fr pt", "Software": "de es it pt",
     "%1$@ · Slot %2$d": "de it pt", "Dithering": "de it pt", "Gameplay": "de fr it", "Layout": "de it pt",

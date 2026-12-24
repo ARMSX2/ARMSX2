@@ -54,6 +54,7 @@ struct PadEditorDropCard<Content: View>: View {
         }
         .modifier(PadEditorSurface())
         .frame(width: sizeClass == .regular ? 320 : 300)
+        .environment(\.overlayRowLines, 2)
     }
 
     private var stack: some View {
@@ -217,7 +218,7 @@ struct PadEditorLayoutsCard: View {
     var body: some View {
         let current = settings.localized("Current Layout")
         // An older version saved the layout as a preset with this same name, so the INI one says where it lives.
-        let clash = presets.contains { $0.displayName.localizedCaseInsensitiveCompare(current) == .orderedSame }
+        let clash = presets.contains { $0.title.localizedCaseInsensitiveCompare(current) == .orderedSame }
         let trailing = [clash ? settings.localized("Settings File") : nil, openID == nil ? "✓" : nil].compactMap { $0 }
         PadEditorDropCard(maxHeight: maxHeight) {
             OverlaySectionCard {
@@ -230,7 +231,7 @@ struct PadEditorLayoutsCard: View {
                     // By id: two layouts can share a name.
                     OverlayActionRow(
                         controllerNavigationID: preset.id,
-                        label: preset.displayName,
+                        label: preset.title,
                         trailingValue: openID == preset.id ? "✓" : nil,
                         keepsTrailingValue: true
                     ) {
@@ -331,7 +332,7 @@ struct PadEditorResetCard: View {
         ControllerPrompt.shared.ask(title, message: message, actions: [
             .init(title: settings.localized(confirm), isDestructive: destructive, run: run),
             .cancel,
-        ])
+        ], stacked: true)
     }
 }
 

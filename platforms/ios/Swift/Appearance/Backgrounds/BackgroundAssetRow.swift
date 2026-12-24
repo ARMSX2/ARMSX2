@@ -28,12 +28,9 @@ struct BackgroundAssetRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.2), lineWidth: 1))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Image(systemName: glyph).font(.caption).foregroundStyle(.secondary)
-                        Text(title)
-                            .font(.body)
-                            .controllerFocusedTextColor()
-                    }
+                    Text(title)
+                        .font(.body)
+                        .controllerFocusedTextColor()
                     if asset == nil, !displayedCaption.isEmpty {
                         Text(displayedCaption).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
@@ -44,7 +41,7 @@ struct BackgroundAssetRow: View {
                 .multilineTextAlignment(.leading)
 
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.caption)
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary).font(.caption)
             }
             .frame(minHeight: 56, alignment: .leading)
             .contentShape(Rectangle())

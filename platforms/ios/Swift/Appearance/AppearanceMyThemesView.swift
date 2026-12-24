@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct AppearanceMyThemesView: View {
     @State private var settings = SettingsStore.shared
     @State private var themeGallery = ThemeGalleryStore.shared
-    @State private var showsThemeNameKeyboard = false
+    @State private var asksThemeName = false
     @State private var themeSaveError = false
     @State private var themeShareItem: ShareSheetItem?
     @State private var showsThemeImporter = false
@@ -20,7 +20,7 @@ struct AppearanceMyThemesView: View {
             SettingsGroup {
                 SettingsButton("Save Custom Theme", id: "settings.appearance.save-custom-theme", icon: "plus",
                                info: "Saves your current colours and background as a theme you can pick later.") {
-                    showsThemeNameKeyboard = true
+                    asksThemeName = true
                 }
                 SettingsButton("Share Theme Preset", id: "settings.appearance.share-theme",
                                icon: "square.and.arrow.up",
@@ -42,18 +42,9 @@ struct AppearanceMyThemesView: View {
         }
         .navigationTitle(settings.localized("My Themes"))
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $showsThemeNameKeyboard) {
-            OrbitKeysKeyboardView(
-                title: settings.localized("Save Custom Theme"), initialText: "",
-                startsInNormalKeyboard: true,
-                onCommit: { name in
-                    themeSaveError = !ThemeGalleryStore.shared.save(name: name, settings: settings.appearance)
-                    showsThemeNameKeyboard = false
-                },
-                onCancel: { showsThemeNameKeyboard = false }
-            )
-            .presentationBackground(.clear)
-            .appStatusBarHidden()
+        .themeNamePrompt(isPresented: $asksThemeName) { name in
+            themeSaveError = !ThemeGalleryStore.shared.save(name: name, settings: settings.appearance)
+            asksThemeName = false
         }
         .controllerPrompt(
             settings.localized("Theme Not Saved"),

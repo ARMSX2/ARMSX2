@@ -56,6 +56,7 @@ struct GameScreenView: View {
     @State private var screenIsLandscape = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         GeometryReader { geo in
@@ -193,7 +194,7 @@ struct GameScreenView: View {
             }
         }
         .overlay {
-            GameplayToastOverlays(feedback: feedback, livePreviewToast: overlay.runtimePerGameLivePreviewToast)
+            GameplayToastOverlays(feedback: feedback)
         }
         .overlay {
             if showsGameplayControllerShortcutHelp, overlay.overlayRoute == .hidden {
@@ -223,6 +224,16 @@ struct GameScreenView: View {
             )
         }
         .overlay(alignment: .top) { topOverlay }
+        // Over the pause menu, where a new skin is confirmed.
+        .overlay(alignment: messageAtTop ? .top : .bottom) {
+            GameScreenStatusToastOverlay(
+                livePreview: overlay.runtimePerGameLivePreviewToast,
+                fallback: feedback.statusBanner,
+                edge: messageAtTop ? .top : .bottom
+            )
+        }
+        .onChange(of: overlayTopInset, initial: true) { _, inset in ARMSX2Bridge.setOverlayTopInset(inset) }
+        .onDisappear { ARMSX2Bridge.setOverlayTopInset(0) }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
         .onAppear {
             let nativeEmulationOnlyMode = ARMSX2Bridge.isEmulationOnlyModeActive()
@@ -353,8 +364,22 @@ struct GameScreenView: View {
         .persistentSystemOverlays(.hidden)
     }
 
+    /// Leaves Resume and the controller shortcut bar at the bottom free.
+    private var messageAtTop: Bool {
+        overlay.overlayRoute == .hidden
+            ? showsGameplayControllerShortcutHelp
+            : !overlay.runtimePerGameLivePreviewPresentation.hidesSettingsUI
+    }
+
     private var runPadShortcut: ((PadShortcut) -> Void)? { overlay.macroSession.isActive ? nil : { shortcuts.run($0) } }
     private var showsMenuButton: Bool { (!menuButtonHidden || menuButtonRevealed) && !overlay.macroSession.isActive }
+
+    /// The performance overlay can sit in the menu button's corner: position 1 is top left, 3 is top right.
+    private var overlayTopInset: CGFloat {
+        let corner = layoutDirection == .rightToLeft && !screenIsLandscape ? 1 : 3
+        return showsMenuButton && settings.osdPreset != .off && settings.osdPerformancePosition == corner
+            && !appState.externalDisplayConnected ? 46 : 0
+    }
 
     @ViewBuilder
     private func menuButtonOverlay(noJITBelow: Bool) -> some View {
@@ -550,9 +575,9 @@ struct GameScreenView: View {
     }
 
     private func updateGameplayStatusBar(forFullscreen isFullscreen: Bool) {
-        let shouldHide = settings.appearance.hideGameplayStatusBar
-            && isFullscreen
-            && session.gameplayLaunchTransition == nil
+        let shouldHide = session.gameplayLaunchTransition == nil
+            ? settings.appearance.hideGameplayStatusBar && isFullscreen
+            : settings.appearance.hideMenuStatusBar
         if appState.hideStatusBar != shouldHide {
             appState.hideStatusBar = shouldHide
         }
@@ -632,7 +657,8 @@ struct GameScreenView: View {
 
     @ViewBuilder
     private var saveStateUndoOverlay: some View {
-        Group {
+        // Not a Group: an empty one never runs the Auto-save clock below.
+        ZStack {
             if saveStateUndo.item != nil, !overlay.macroSession.isActive, overlay.overlayRoute != .pausedPresenting(.saveStates) {
                 SaveStateUndoToast(
                     undo: saveStateUndo,
@@ -687,7 +713,7 @@ struct GameScreenView: View {
             for: overlay.runtimePadLayoutIdentity ?? session.gameplayPadIdentity,
             fallbackSerial: session.gameplayPadSerial
         ) {
-            return preset.displayName
+            return preset.title
         }
         return settings.localized("Current Layout")
     }

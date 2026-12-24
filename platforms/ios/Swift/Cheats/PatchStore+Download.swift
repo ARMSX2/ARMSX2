@@ -7,18 +7,58 @@ extension PatchStore {
     // MARK: - Database download
 
     func downloadFromDatabase(forISO iso: String, asCheat: Bool) async {
+        await queryDatabase(forISO: iso, asCheat: asCheat) { text, source in
+            writePatch(text: text, forISO: iso, asCheat: asCheat, autoEnable: false, source: .database, sourceDetail: source)
+        } finish: { sources in
+            // Refresh so newly installed entries show up without reopening the manager.
+            loadInstalled(forISO: iso, launchContext: launchContext)
+            let list = sources.joined(separator: ", ")
+            applyFeedback(Self.text(asCheat ? "Cheat downloaded from %@. Enable the entries you want." : "Patch downloaded from %@. Enable the entries you want.", list), kind: .success)
+        }
+    }
+
+    func findOffers(forISO iso: String, asCheat: Bool) async {
+        var found: [PatchOffer] = []
+        await queryDatabase(forISO: iso, asCheat: asCheat) { text, source in
+            found += PnachParser.offers(text, source: source, isCheat: asCheat)
+            return .success
+        } finish: { _ in
+            var seen = Set<String>()
+            offers = found.filter { seen.insert($0.id).inserted }
+            if offers.isEmpty {
+                applyFeedback(Self.text("The database has no separate entries for this game. Download the whole file instead."), kind: .information)
+            }
+        }
+    }
+
+    /// Adds one entry to the game's file and switches it on.
+    func install(_ offer: PatchOffer) {
+        let outcome = writePatch(text: offer.text, forISO: isoName, asCheat: offer.isCheat, autoEnable: true,
+                                 source: .database, sourceDetail: offer.source)
+        guard outcome.isSuccess else { return applyFeedback(outcome.message, kind: .error) }
+        loadInstalled(forISO: isoName, launchContext: launchContext)
+        let settings = SettingsStore.shared
+        let isOn = installed.contains { offer.matches($0) && $0.enabled }
+        applyFeedback(String(format: settings.localized(isOn ? "%@ is on. Some changes apply after you restart the game." : "%@ was added. Hardcore Mode keeps it off."), offer.name),
+                      kind: .success)
+    }
+
+    /// Calls `use` for every database that has a file for this game, then `finish` with the ones it worked for.
+    private func queryDatabase(forISO iso: String, asCheat: Bool, use: (_ text: String, _ source: String) -> InstallOutcome,
+                               finish: (_ sources: [String]) -> Void) async {
         let requestGeneration = presentationGeneration
         let crc = iso == isoName ? currentCRC : Self.formattedCRC(ARMSX2Bridge.gameSettings(forISO: iso)[.crc] as? String)
         guard !crc.isEmpty else {
-            applyFeedback(identityState.guidance ?? "Database matching is unavailable for this game.", kind: .information)
+            applyFeedback(Self.text(identityState.guidance ?? "Database matching is unavailable for this game."), kind: .information)
             return
         }
 
         let templates = (asCheat ? cheatDatabaseURLTemplates : patchDatabaseURLTemplates)
             .filter { Self.isConfiguredDatabaseTemplate($0) }
         guard !templates.isEmpty else {
-            let kind = asCheat ? "cheat" : "patch"
-            applyFeedback("No \(kind) database source is configured. Add a trusted URL in Advanced.", kind: .information)
+            applyFeedback(Self.text(asCheat
+                ? "No cheat database source is configured. Add a trusted URL in Advanced."
+                : "No patch database source is configured. Add a trusted URL in Advanced."), kind: .information)
             return
         }
 
@@ -50,7 +90,7 @@ extension PatchStore {
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard !Task.isCancelled, requestGeneration == presentationGeneration else { return }
                 guard let http = response as? HTTPURLResponse else {
-                    if firstError == nil { firstError = "Could not download from \(sourceName)." }
+                    if firstError == nil { firstError = Self.text("Could not download from %@.", sourceName) }
                     continue
                 }
                 if http.statusCode == 404 {
@@ -58,30 +98,23 @@ extension PatchStore {
                     continue
                 }
                 guard http.statusCode == 200 else {
-                    if firstError == nil { firstError = "\(sourceName) returned status \(http.statusCode)." }
+                    if firstError == nil { firstError = Self.text("%@ returned status %d.", sourceName, http.statusCode) }
                     continue
                 }
                 guard data.count <= Self.maxPatchDownloadBytes else {
-                    if firstError == nil { firstError = "The file from \(sourceName) is too large to be a valid patch." }
+                    if firstError == nil { firstError = Self.text("The file from %@ is too large to be a valid patch.", sourceName) }
                     continue
                 }
                 guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
-                    if firstError == nil { firstError = "The file from \(sourceName) was not a valid patch." }
+                    if firstError == nil { firstError = Self.text("The file from %@ was not a valid patch.", sourceName) }
                     continue
                 }
                 guard case .valid = PnachParser.parse(text) else {
-                    if firstError == nil { firstError = "The file from \(sourceName) was not a valid patch." }
+                    if firstError == nil { firstError = Self.text("The file from %@ was not a valid patch.", sourceName) }
                     continue
                 }
                 guard !Task.isCancelled, requestGeneration == presentationGeneration else { return }
-                let outcome = writePatch(
-                    text: text,
-                    forISO: iso,
-                    asCheat: asCheat,
-                    autoEnable: false,
-                    source: .database,
-                    sourceDetail: sourceName
-                )
+                let outcome = use(text, sourceName)
                 if outcome.isSuccess {
                     succeededSources.append(sourceName)
                 } else {
@@ -89,29 +122,25 @@ extension PatchStore {
                 }
             } catch {
                 guard !Task.isCancelled, requestGeneration == presentationGeneration else { return }
-                if firstError == nil { firstError = "Could not reach \(sourceName). Check your connection or URL." }
+                if firstError == nil { firstError = Self.text("Could not reach %@. Check your connection or URL.", sourceName) }
             }
         }
 
         guard !Task.isCancelled, requestGeneration == presentationGeneration else { return }
 
-        let kindWord = asCheat ? "Cheat" : "Patch"
         if !succeededSources.isEmpty {
-            // Refresh so newly installed entries show up without reopening the manager.
-            loadInstalled(forISO: iso, launchContext: launchContext)
-            let list = succeededSources.joined(separator: ", ")
-            applyFeedback("\(kindWord) downloaded from \(list). Enable the entries you want.", kind: .success)
+            finish(succeededSources)
         } else if notFoundCount == templates.count {
             applyFeedback(
-                asCheat
+                Self.text(asCheat
                     ? "No cheat found in any configured database."
-                    : "No patch found in any configured database.",
+                    : "No patch found in any configured database."),
                 kind: .information
             )
         } else if let firstError {
             applyFeedback(firstError, kind: .error)
         } else {
-            applyFeedback("Could not download from any configured database.", kind: .error)
+            applyFeedback(Self.text("Could not download from any configured database."), kind: .error)
         }
     }
 

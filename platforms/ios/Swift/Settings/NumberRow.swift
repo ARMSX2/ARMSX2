@@ -321,10 +321,19 @@ struct NumberRow: View {
     @ViewBuilder
     private var track: some View {
         if range.lowerBound < range.upperBound {
+            // The slider's own element says the name twice and reads the raw number.
             slider
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(localizedTitle)
                 .accessibilityValue(displayText)
                 .modifier(OptionalHint(text: hint.map { settings.localized($0) }))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: controllerAdjust(by: 1)
+                    case .decrement: controllerAdjust(by: -1)
+                    @unknown default: break
+                    }
+                }
         }
     }
 

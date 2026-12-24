@@ -213,9 +213,7 @@ struct SettingsRootView: View {
             for: .navigationBar
         )
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .top) {
-            Color.clear.frame(height: 6)
-        }
+        .modifier(TopSpacer())
         .navigationDestination(for: SettingsPane.self) { pane in
             presentedSettingsDetail(for: pane)
                 // The safe area spacer already clears the tab bar.
@@ -469,5 +467,19 @@ struct SettingsRootView: View {
             navigationPath.append(pane)
         }
 #endif
+    }
+}
+
+/// Room above the list. On iOS 26 it also blurs what scrolls under the status bar, as the sub pages do.
+private struct TopSpacer: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            // With the clock hidden, a bar without text blurs nothing.
+            content.safeAreaBar(edge: .top, spacing: 8) {
+                Text(verbatim: " ").font(.system(size: 1)).frame(height: 6).accessibilityHidden(true)
+            }
+        } else {
+            content.safeAreaInset(edge: .top) { Color.clear.frame(height: 6) }
+        }
     }
 }

@@ -42,7 +42,7 @@ struct MenuThemePresetShortcutOverlay: View {
     @State private var presentation: Presentation?
     @State private var pendingChange: PendingChange?
     @State private var selectedActionIndex = 0
-    @State private var showsThemeNameKeyboard = false
+    @State private var asksThemeName = false
     @State private var themeSaveError = false
     @AppStorage("ARMSX2iOSSkipThemeShortcutConfirmation")
     private var skipsThemeShortcutConfirmation = false
@@ -154,7 +154,7 @@ struct MenuThemePresetShortcutOverlay: View {
                   event.captureOwner
                     == MenuControllerNavigationCaptureOwner.themePresetShortcut,
                   pendingChange != nil,
-                  !showsThemeNameKeyboard else { return }
+                  !asksThemeName else { return }
             handleControllerCommand(event.command)
         }
         .task(id: presentation?.sequence) {
@@ -170,19 +170,7 @@ struct MenuThemePresetShortcutOverlay: View {
                 cancelPendingChange(playsFeedback: false)
             }
         }
-        .fullScreenCover(isPresented: $showsThemeNameKeyboard) {
-            OrbitKeysKeyboardView(
-                title: "Save Custom Theme",
-                initialText: "",
-                startsInNormalKeyboard: true,
-                onCommit: saveCustomTheme,
-                onCancel: {
-                    showsThemeNameKeyboard = false
-                }
-            )
-            .presentationBackground(.clear)
-            .appStatusBarHidden()
-        }
+        .themeNamePrompt(isPresented: $asksThemeName, onSave: saveCustomTheme)
         .controllerPrompt(
             settings.localized("Theme Not Saved"),
             isPresented: $themeSaveError,
@@ -240,7 +228,7 @@ struct MenuThemePresetShortcutOverlay: View {
             skipsThemeShortcutConfirmation = true
             applyPendingChange()
         case "save-custom-theme":
-            showsThemeNameKeyboard = true
+            asksThemeName = true
         default:
             cancelPendingChange()
         }
@@ -276,7 +264,7 @@ struct MenuThemePresetShortcutOverlay: View {
         guard pendingChange != nil else { return }
         pendingChange = nil
         selectedActionIndex = 0
-        showsThemeNameKeyboard = false
+        asksThemeName = false
         controllerInput.setNavigationCaptured(
             false,
             owner: MenuControllerNavigationCaptureOwner.themePresetShortcut,
@@ -289,14 +277,14 @@ struct MenuThemePresetShortcutOverlay: View {
 
     private func saveCustomTheme(_ name: String) {
         guard pendingChange != nil else {
-            showsThemeNameKeyboard = false
+            asksThemeName = false
             return
         }
         guard ThemeGalleryStore.shared.save(name: name, settings: settings.appearance) else {
             themeSaveError = true
             return
         }
-        showsThemeNameKeyboard = false
+        asksThemeName = false
         applyPendingChange()
     }
 

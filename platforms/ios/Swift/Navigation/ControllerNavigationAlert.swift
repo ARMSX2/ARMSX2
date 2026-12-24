@@ -21,6 +21,7 @@ struct ControllerNavigationAlert: View {
     var usesClearGlass = false
     var showsActionButtonBackgrounds = false
     var dimsBackground = true
+    var stacksActions = false
     let message: String
     let actions: [ControllerNavigationAlertAction]
     let selectedIndex: Int
@@ -113,7 +114,7 @@ struct ControllerNavigationAlert: View {
                     .foregroundStyle(contentColour.opacity(0.84))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if actions.count == 2 {
+            if actions.count == 2, !stacksActions {
                 HStack(spacing: 6) { alertActionButtons(isCompact: isCompact) }
             } else {
                 VStack(spacing: isCompact ? 3 : 6) { alertActionButtons(isCompact: isCompact) }

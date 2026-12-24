@@ -21,6 +21,8 @@ extension SettingsSearch {
               words: "fps, hz, 120, smooth, battery"),
         .init("Reset Appearance to Defaults", .appearance, row: "settings.appearance.reset",
               words: "default, restore"),
+        .init("Tilt With the Device", .appearanceBackground, row: "settings.appearance.background-tilt",
+              words: "parallax, gyro, motion, depth, wallpaper"),
         .init("Landscape Background", .appearanceBackground, row: "settings.appearance.landscape-background",
               words: "wallpaper, sideways"),
         .init("Portrait Fit Mode", .appearanceBackground, row: "settings.appearance.portrait-fit-mode",

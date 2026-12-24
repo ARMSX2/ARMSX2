@@ -72,6 +72,11 @@ extension GameLibraryControllerCoordinator {
                         systemImage: "square.grid.2x2"
                     ),
                     GameLibraryControllerMenuItem(
+                        action: .ps2Saves,
+                        title: settings.localized("PS2 Saves"),
+                        systemImage: "memorychip"
+                    ),
+                    GameLibraryControllerMenuItem(
                         action: .covers,
                         title: settings.localized("Covers"),
                         systemImage: "photo.stack",
@@ -102,7 +107,13 @@ extension GameLibraryControllerCoordinator {
             return items
 
         case .covers:
-            var items: [GameLibraryControllerMenuItem] = []
+            var items = [
+                GameLibraryControllerMenuItem(
+                    action: .back,
+                    title: settings.localized("Back"),
+                    systemImage: "chevron.backward"
+                ),
+            ]
             if !coverStore.isDownloadingCovers {
                 items.append(
                     GameLibraryControllerMenuItem(
@@ -140,6 +151,11 @@ extension GameLibraryControllerCoordinator {
 
         case .gameData:
             var items = [
+                GameLibraryControllerMenuItem(
+                    action: .back,
+                    title: settings.localized("Back"),
+                    systemImage: "chevron.backward"
+                ),
                 GameLibraryControllerMenuItem(
                     action: .clearGameCache,
                     title: settings.localized("Clear Game Cache"),
@@ -382,7 +398,7 @@ extension GameLibraryControllerCoordinator {
             controllerContextMenuState.section == .covers ? .covers : .gameData
         controllerContextMenuState.section = .root
         controllerContextMenuState.selectedAction = parentAction
-        controllerInput?.playFeedback(.back)
+        (controllerInput ?? sharedMenuControllerInput)?.playFeedback(.back)
     }
 
     private func selectFirstControllerContextMenuItem(
@@ -391,7 +407,7 @@ extension GameLibraryControllerCoordinator {
     ) {
         controllerContextMenuState.selectedAction = controllerContextMenuItems(
             for: game
-        ).first?.action
+        ).first { $0.action != .back }?.action
         if playsFeedback {
             controllerInput?.playFeedback(.move(.down))
         }
@@ -402,6 +418,9 @@ extension GameLibraryControllerCoordinator {
         for game: ISOEntry
     ) {
         switch action {
+        case .back:
+            navigateBackFromControllerContextMenu()
+
         case .playOrStop:
             deferControllerContextMenuSelection(action, for: game)
 
@@ -433,7 +452,7 @@ extension GameLibraryControllerCoordinator {
         case .discPath:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .cheatsAndPatches, .texturePacks:
+        case .cheatsAndPatches, .texturePacks, .ps2Saves:
             deferControllerContextMenuSelection(action, for: game)
 
         case .downloadCover:
@@ -538,6 +557,10 @@ extension GameLibraryControllerCoordinator {
             cheatsManagerTarget = game
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
+        case .ps2Saves:
+            savesTarget = game
+            MenuAudioPackManager.shared.playEvent(.uiToast)
+            controllerInput?.playFeedback(.destination)
         case .texturePacks:
             texturePacks = TextureCatalogModel(serial: game.metadata[.serial] ?? "", title: displayTitle(forRunningName: game.name))
             MenuAudioPackManager.shared.playEvent(.uiToast)
@@ -574,7 +597,7 @@ extension GameLibraryControllerCoordinator {
         case .editLibrary:
             library.arrangement.beginEditing(showingViewOptions: controllerInput != nil)
             controllerInput?.playFeedback(.destination)
-        case .covers, .gameData:
+        case .covers, .gameData, .back:
             break
         }
 

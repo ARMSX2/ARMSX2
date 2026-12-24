@@ -29,6 +29,10 @@
     return g_gameRenderView;
 }
 
++ (void)setOverlayTopInset:(CGFloat)inset {
+    g_gameRenderView.overlayTopInset = inset;
+}
+
 + (void)prepareGameRenderViewForCurrentRenderer {
     ARMSX2_PrepareGameRenderViewForCurrentRenderer("swift_preboot");
 }

@@ -26,6 +26,11 @@ struct PadLayoutPreset: Codable, Equatable, Identifiable {
             ?? (deviceClass == .duo ? classSnapshots?[PadDeviceClass.phone.rawValue] : nil)
             ?? snapshot
     }
+
+    /// The layout kept from before there were presets was saved under a fixed name.
+    @MainActor var title: String {
+        displayName == "Current Layout" ? SettingsStore.shared.localized(displayName) : displayName
+    }
 }
 
 extension PadLayoutPreset {

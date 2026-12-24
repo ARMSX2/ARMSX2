@@ -166,8 +166,12 @@ bool ARMSX2ResolveFastBootForISO(const std::string& isoPath)
     if (isoPath.empty())
         return globalFastBoot;
 
+    // The library may still be reading a disc, and there is only one disc reader.
+    std::unique_lock<std::mutex> bootLock(s_vmMutex);
     GameList::Entry entry;
-    if (!GameList::PopulateEntryFromPath(isoPath, &entry) || entry.crc == 0)
+    const bool found = GameList::PopulateEntryFromPath(isoPath, &entry);
+    bootLock.unlock();
+    if (!found || entry.crc == 0)
         return globalFastBoot;
 
     const std::string serial = (entry.type == GameList::EntryType::ELF) ? std::string() : entry.serial;

@@ -62,6 +62,11 @@ struct RootLifecycleModifier: ViewModifier {
         .task {
             session.startAutomaticGameIfNeeded()
         }
+        .onChange(of: settings.localizedLayoutDirection, initial: true) { _, direction in
+            // RootView's own setting stops at sheets and alerts.
+            UIApplication.shared.appWindowScene?.traitOverrides.layoutDirection =
+                direction == .rightToLeft ? .rightToLeft : .leftToRight
+        }
         .onChange(of: session.automaticGameStartupPending) { _, pending in
             // Update the destination before releasing the startup music gate;
             // controller-owned JIT prompts are not an emulation Quick Menu.

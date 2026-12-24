@@ -56,7 +56,7 @@ struct GameLibraryNowRunningSection: View {
                             Text(controller.settings.localized("Resume"))
                                 .font(.subheadline)
                                 .fontWeight(.medium)
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.forward")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
                         }
@@ -366,7 +366,7 @@ private struct RunningStatusText: View {
                 Text(runningLabel)
                     .font(.caption)
                     .foregroundStyle(statusColor)
-                Text(gameTitle)
+                Text(gameTitle.keepingDashes)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(titleColor)
                     .lineLimit(centered ? 2 : 1)

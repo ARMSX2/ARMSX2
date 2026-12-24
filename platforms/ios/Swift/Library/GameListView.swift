@@ -623,6 +623,25 @@ struct GameListView: View {
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
             }
+            .fullScreenCover(item: $controller.savesTarget) { game in
+                GameLibraryForegroundPanel(
+                    maximumWidth: 620,
+                    maximumHeight: 700,
+                    onDismiss: { controller.savesTarget = nil }
+                ) {
+                    NavigationStack {
+                        PS2SavesView(game: game)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button(settings.localized("Done")) { controller.savesTarget = nil }
+                                }
+                            }
+                    }
+                    .glassSurface(clear: false, cornerRadius: 26)
+                }
+                .presentationBackground(.clear)
+                .appStatusBarHidden()
+            }
             .fullScreenCover(item: $controller.cheatsManagerTarget) { game in
                 GameLibraryForegroundPanel(
                     maximumWidth: 980,
@@ -635,6 +654,7 @@ struct GameListView: View {
                         launchContext: .library,
                         controllerInput: controllerInput
                     )
+                    .glassSurface(clear: false, cornerRadius: 26)
                 }
                 .presentationBackground(.clear)
                 .appStatusBarHidden()

@@ -44,15 +44,9 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                             }
                         }
 
-                        Image(systemName: "chevron.right")
+                        Image(systemName: model.expandedLayerIDs.contains(layer.id) ? "chevron.down" : "chevron.forward")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(panelSecondaryTextColour)
-                            .rotationEffect(
-                                .degrees(
-                                    model.expandedLayerIDs.contains(layer.id)
-                                        ? 90 : 0
-                                )
-                            )
                     }
                     .contentShape(Rectangle())
                 }
@@ -155,7 +149,7 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                             .foregroundStyle(panelSecondaryTextColour)
                     }
                     Image(systemName: model.expandedPassIDs.contains(pass.id)
-                        ? "chevron.down" : "chevron.right")
+                        ? "chevron.down" : "chevron.forward")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }

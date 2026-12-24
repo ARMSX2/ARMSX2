@@ -39,7 +39,7 @@ struct GameLibraryTouchRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if !style.hideGameName {
                         HStack(spacing: 6) {
-                            Text(game.displayName)
+                            Text(game.displayName.keepingDashes)
                                 .font(
                                     .system(
                                         size: 17 * style.resolvedGameNameTextScale,
@@ -103,7 +103,7 @@ struct GameLibraryTouchRow: View {
                 Image(
                     systemName: running && !style.hideRunningIndicator
                         ? "play.fill"
-                        : "chevron.right"
+                        : "chevron.forward"
                 )
                     .foregroundStyle(
                         running && !style.hideRunningIndicator
@@ -172,7 +172,7 @@ struct GameLibraryControllerRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if !style.hideGameName {
                         HStack(spacing: 6) {
-                            Text(game.displayName)
+                            Text(game.displayName.keepingDashes)
                                 .font(
                                     .system(
                                         size: 17 * style.resolvedGameNameTextScale,
@@ -239,7 +239,7 @@ struct GameLibraryControllerRow: View {
                 Image(
                     systemName: running && !style.hideRunningIndicator
                         ? "play.fill"
-                        : "chevron.right"
+                        : "chevron.forward"
                 )
                     .foregroundStyle(
                         running && !style.hideRunningIndicator

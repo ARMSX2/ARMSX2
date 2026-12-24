@@ -142,7 +142,7 @@ struct ChangeDiscPanel: View {
                     title: settings.localized("Change Disc"),
                     ejects: true,
                     resumeTitle: settings.localized("Back"),
-                    resumeImage: "chevron.left"
+                    resumeImage: "chevron.backward"
                 )
                 scrollingCards(twoColumns: twoColumns)
             }
@@ -170,7 +170,7 @@ struct ChangeDiscPanel: View {
                     onResume: onClose,
                     ejects: true,
                     resumeTitle: settings.localized("Back"),
-                    resumeImage: "chevron.left"
+                    resumeImage: "chevron.backward"
                 )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

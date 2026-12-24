@@ -22,6 +22,8 @@ struct CheatsPatchesManagerView: View {
         case removeInstalled
         case downloadPatches
         case downloadCheats
+        case choose(asCheat: Bool)
+        case offer(String)
         case importType
         case importFile
         case advanced
@@ -223,8 +225,6 @@ struct CheatsPatchesManagerView: View {
             }
             .accessibilityHidden(controllerConfirmationActive)
         }
-        .background(Color.clear)
-        .glassSurface(clear: false, cornerRadius: 26)
         .controllerNavigationOrbOverlay(controllerInput: controllerInput)
         .overlay {
             if controllerConfirmationActive {
@@ -383,7 +383,13 @@ struct CheatsPatchesManagerView: View {
         CheatsAvailableSection(
             controllerInput: controllerInput,
             controllerTarget: controllerTarget,
-            onDownload: { asCheat in startDatabaseDownload(asCheat: asCheat) }
+            onDownload: { asCheat in startDatabaseDownload(asCheat: asCheat) },
+            onChoose: chooseSingle,
+            onInstall: { offer in
+                store.install(offer)
+                // Scrolls back to it: the message and the installed row push the list down.
+                controllerTarget = .offer(offer.id)
+            }
         )
         importSection
         CheatsSourceURLsSection(
@@ -461,6 +467,16 @@ struct CheatsPatchesManagerView: View {
         downloadTask = Task {
             await store.downloadFromDatabase(forISO: isoName, asCheat: asCheat)
         }
+    }
+
+    /// A second tap closes the list.
+    private func chooseSingle(asCheat: Bool) {
+        store.dismissMessage()
+        let closes = store.offers.first?.isCheat == asCheat
+        store.offers = []
+        guard !closes else { return }
+        downloadTask?.cancel()
+        downloadTask = Task { await store.findOffers(forISO: isoName, asCheat: asCheat) }
     }
 
     // MARK: - Import
@@ -584,10 +600,10 @@ struct CheatsPatchesManagerView: View {
             targets.append(.removeInstalled)
         }
         if store.hasConfiguredPatchDatabase {
-            targets.append(.downloadPatches)
+            targets += [.downloadPatches, .choose(asCheat: false)] + store.offers.filter { !$0.isCheat }.map { .offer($0.id) }
         }
         if store.hasConfiguredCheatDatabase {
-            targets.append(.downloadCheats)
+            targets += [.downloadCheats, .choose(asCheat: true)] + store.offers.filter(\.isCheat).map { .offer($0.id) }
         }
         targets.append(contentsOf: [.importType, .importFile, .advanced])
         if showAdvanced {
@@ -720,6 +736,18 @@ struct CheatsPatchesManagerView: View {
             }
             store.dismissMessage()
             startDatabaseDownload(asCheat: true)
+        case .choose(let asCheat):
+            guard store.identityState.canUseDatabase, store.canManageInstalledFiles, !store.isDownloading else {
+                controllerInput?.playFeedback(.boundary)
+                return
+            }
+            chooseSingle(asCheat: asCheat)
+        case .offer(let id):
+            guard let offer = store.offers.first(where: { $0.id == id }), !store.installed.contains(where: offer.matches) else {
+                controllerInput?.playFeedback(.boundary)
+                return
+            }
+            store.install(offer)
         case .importType:
             importAsCheat.toggle()
         case .importFile:
@@ -739,7 +767,7 @@ struct CheatsPatchesManagerView: View {
             store.cheatDatabaseURLTemplates = cheatSourcesDraft
             patchSourcesDraft = store.patchDatabaseURLTemplates
             cheatSourcesDraft = store.cheatDatabaseURLTemplates
-            store.applyFeedback("Source URLs saved.", kind: .success)
+            store.applyFeedback(settings.localized("Source URLs saved."), kind: .success)
         }
         controllerInput?.playFeedback(.activate)
     }

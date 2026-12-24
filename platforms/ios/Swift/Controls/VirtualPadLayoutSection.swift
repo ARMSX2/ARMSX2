@@ -27,13 +27,13 @@ struct VirtualPadLayoutSection: View {
             if !layoutPresets.presets.isEmpty {
                 ForEach(layoutPresets.presets) { preset in
                     HStack {
-                        Text(preset.displayName)
+                        Text(preset.title)
                             .lineLimit(1)
                         Spacer()
                         Menu {
                             Button {
                                 layoutPendingRename = preset
-                                layoutRenameDraft = preset.displayName
+                                layoutRenameDraft = preset.title
                             } label: {
                                 Label(
                                     settings.localized("Rename Layout"),
@@ -60,9 +60,9 @@ struct VirtualPadLayoutSection: View {
                             Image(systemName: "ellipsis.circle")
                         }
                         .accessibilityLabel(
-                            settings.localized("Layout Options") + " \(preset.displayName)"
+                            settings.localized("Layout Options") + " \(preset.title)"
                         )
-                        .controllerAccessibilityMenuTarget(id: "vpad.layout.\(preset.id)", label: preset.displayName)
+                        .controllerAccessibilityMenuTarget(id: "vpad.layout.\(preset.id)", label: preset.title)
                     }
                 }
             }

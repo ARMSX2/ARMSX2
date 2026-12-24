@@ -44,6 +44,7 @@ struct PadEditorView: View {
     private var preferences = PadEditorPreferences()
     @AppStorage("ARMSX2iOSPadEditorHintShown") private var hintShown = false
     @State private var hintHeight: CGFloat = 0
+    @State private var controllerHintHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.menuControllerInputRouter) private var controllerInput
@@ -96,7 +97,7 @@ struct PadEditorView: View {
     private var openID: String? { context.presetID ?? context.effectivePresetID }
 
     private var layoutName: String {
-        store.preset(id: openID)?.displayName ?? settings.localized("Current Layout")
+        store.preset(id: openID)?.title ?? settings.localized("Current Layout")
     }
 
     var body: some View {
@@ -128,6 +129,7 @@ struct PadEditorView: View {
                 barStack(size: geo.size, windowSlot: windowSlot)
                 if controllerInput?.hasConnectedController == true, drop == nil, !panelFocused {
                     PadEditorControllerHint(parts: hintParts)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controllerHintHeight = $0 }
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, 8)
                         .allowsHitTesting(false)
@@ -356,7 +358,7 @@ struct PadEditorView: View {
                 .allowsHitTesting(editor.trying)
                 .accessibilityHidden(!editor.trying)
                 PadEditorMarks(editor: editor, showGrid: preferences.grid && !editor.trying, showTouchAreas: touchAreas || editor.trying)
-                if !editor.trying { PadEditorPieces(editor: editor) }
+                if !editor.trying { PadEditorPieces(editor: editor).accessibilityHidden(drop != nil) }
             }
             // Pieces and marks share the pad's left-to-right points.
             .environment(\.layoutDirection, .leftToRight)
@@ -400,11 +402,16 @@ struct PadEditorView: View {
         return CGRect(x: padFrame.minX + f.minX * s, y: padFrame.minY + f.minY * s, width: f.width * s, height: f.height * s)
     }
 
+    /// Kept while the hint is away, so the panel stays where it is.
+    private var controllerHintRoom: CGFloat {
+        controllerInput?.hasConnectedController == true ? controllerHintHeight + 8 : 0
+    }
+
     /// The panel's height under the bar. With no room to either side of the selected piece it takes the taller
     /// gap above or below it and scrolls, since a panel that fits neither is put on the pad's centre, over the piece.
     /// A card can't cross a tabletop fold, so the room ends at the fold on the piece's side of it.
     private func dockRoom(_ id: String, width: CGFloat, _ geo: GeometryProxy) -> CGFloat {
-        var top = barFrame.maxY, bottom = geo.size.height
+        var top = barFrame.maxY, bottom = geo.size.height - controllerHintRoom
         guard let s = editor.geometries().first(where: { $0.id == id }).map({ onScreen($0.visibleFrame) }) else {
             return max(160, bottom - top - 16)
         }
@@ -423,7 +430,7 @@ struct PadEditorView: View {
         return PadPiecePanel.dock(
             size,
             top: barFrame.maxY + 8,
-            bounds: geo.size,
+            bounds: CGSize(width: geo.size.width, height: geo.size.height - controllerHintRoom),
             selected: selected,
             others: frames.filter { $0.0 != id }.map(\.1),
             fold: geo.activeFold(),
@@ -633,7 +640,7 @@ struct PadEditorView: View {
                 ? settings.localized("Update Current Layout")
                 : String(format: settings.localized("Update “%@”"), layoutName),
             hasGame: context.gameIdentity != nil,
-            globalName: store.preset(id: store.globalPresetID)?.displayName ?? settings.localized("Current Layout"),
+            globalName: store.preset(id: store.globalPresetID)?.title ?? settings.localized("Current Layout"),
             readOnly: store.readOnly && (saveAsNew || !editsCurrentLayout),
             maxHeight: maxHeight,
             saveAsNew: $saveAsNew,
@@ -698,7 +705,7 @@ struct PadEditorView: View {
             return
         }
         ControllerPrompt.shared.ask(
-            String(format: settings.localized("Switch to “%@”?"), preset?.displayName ?? settings.localized("Current Layout")),
+            String(format: settings.localized("Switch to “%@”?"), preset?.title ?? settings.localized("Current Layout")),
             message: String(format: settings.localized("Your changes to “%@” aren't saved."), layoutName),
             actions: [
                 .init(title: settings.localized("Discard and Switch"), isDestructive: true, run: open),

@@ -6,13 +6,11 @@ import UIKit
 
 struct GameplayToastOverlays: View {
     let feedback: GameplayFeedback
-    let runtimePerGameLivePreviewToast: PerGameLivePreviewToastState?
     @ObservedObject private var statusBanner: TransientBannerController<String>
     @ObservedObject private var achievementsBanner: TransientBannerController<RetroAchievementsToast>
 
-    init(feedback: GameplayFeedback, livePreviewToast: PerGameLivePreviewToastState?) {
+    init(feedback: GameplayFeedback) {
         self.feedback = feedback
-        runtimePerGameLivePreviewToast = livePreviewToast
         statusBanner = feedback.statusBanner
         achievementsBanner = feedback.achievementsBanner
     }
@@ -26,9 +24,6 @@ struct GameplayToastOverlays: View {
             .overlay {
                 RetroAchievementsIndicatorOverlay(safeAreaInsets: displaySafeAreaInsets)
             }
-            .overlay(alignment: .bottom) {
-                statusToastOverlay
-            }
             .overlay(alignment: .top) {
                 retroAchievementsToastOverlay
             }
@@ -40,22 +35,6 @@ struct GameplayToastOverlays: View {
                 guard newGeneration > oldGeneration else { return }
                 MenuAudioPackManager.shared.playEvent(.achievementToast)
             }
-    }
-
-    @ViewBuilder
-    private var statusToastOverlay: some View {
-        GameScreenStatusToastOverlay(
-            livePreview: runtimePerGameLivePreviewToast,
-            fallback: statusBanner,
-            bottomPadding: 24,
-            horizontalPadding: max(
-                max(
-                    displaySafeAreaInsets.left,
-                    displaySafeAreaInsets.right
-                ),
-                14
-            )
-        )
     }
 
     @ViewBuilder

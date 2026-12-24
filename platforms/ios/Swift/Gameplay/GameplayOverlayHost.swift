@@ -310,6 +310,7 @@ struct GameplayOverlayHost: View {
                         onClose: { overlay.overlayRoute = .paused },
                         session: overlay.cheatsSession
                     )
+                    .glassSurface(clear: false, cornerRadius: 26)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityAction(.escape) { overlay.overlayRoute = .paused }

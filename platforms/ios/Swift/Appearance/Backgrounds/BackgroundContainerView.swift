@@ -63,23 +63,27 @@ struct BackgroundContainerView: View {
                     )
                 } else if let asset = activeAsset {
                     let url = BackgroundStorage.fileURL(for: asset)
-                    switch asset.kind {
-                    case .image:
-                        StaticLibraryBackgroundImageView(
-                            url: url,
-                            fitMode: effectiveFitMode,
-                            size: size
-                        )
-                    case .animatedImage:
-                        animated(url)
-                    case .video:
-                        if reduceMotion {
-                            backgroundImage(videoPoster)
-                                .task(id: url.path) { await generateVideoPoster(from: url) }
-                        } else {
-                            video(url)
+                    Group {
+                        switch asset.kind {
+                        case .image:
+                            StaticLibraryBackgroundImageView(
+                                url: url,
+                                fitMode: effectiveFitMode,
+                                size: size
+                            )
+                        case .animatedImage:
+                            animated(url)
+                        case .video:
+                            if reduceMotion {
+                                backgroundImage(videoPoster)
+                                    .task(id: url.path) { await generateVideoPoster(from: url) }
+                            } else {
+                                video(url)
+                            }
                         }
                     }
+                    // A replaced picture keeps its file name, so the address alone does not show the change.
+                    .id(asset.id)
                 }
             }
             Color.black.opacity(effectiveDim)

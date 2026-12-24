@@ -273,7 +273,7 @@ struct QuickMenuView: View {
             showStopConfirmation = true
         } else if label == ControllerTargetID.resume || matches("Resume") {
             onResume()
-        } else if matches("OSD") {
+        } else if matches("Performance Overlay") {
             onCycleOSD()
         } else if matches("Virtual Pad") {
             padVisible.toggle()
@@ -591,7 +591,7 @@ struct QuickMenuView: View {
     @ViewBuilder private var quickActionsRows: some View {
         OverlayActionRow(
             controllerNavigationID: ControllerTargetID.osd,
-            label: settings.localized("OSD"),
+            label: settings.localized("Performance Overlay"),
             systemImage: "speedometer",
             trailingValue: settings.localized(settings.osdPreset.label),
             action: onCycleOSD

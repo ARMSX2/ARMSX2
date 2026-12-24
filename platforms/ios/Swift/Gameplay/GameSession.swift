@@ -138,6 +138,8 @@ final class GameSession {
                 self?.gameplayPadIdentity = nil
                 self?.restoreMenuSystemChrome()
                 self?.currentScreen = .menu
+                // It read no discs while the game closed.
+                GameLibraryModel.shared.loadGames()
             }
         } }
 

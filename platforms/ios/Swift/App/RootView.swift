@@ -309,7 +309,7 @@ struct RootView: View {
         .statusBarHidden(
             showBootSplash
                 ? settings.appearance.hideIntroStatusBar
-                : (menuScreenActive && settings.appearance.hideMenuStatusBar)
+                : ((menuScreenActive || session.gameplayLaunchTransition != nil) && settings.appearance.hideMenuStatusBar)
         )
     }
 
@@ -404,6 +404,7 @@ struct RootView: View {
         return AnyView(
             ControllerNavigationAlert(
                 title: controllerAlertTitle(for: kind),
+                stacksActions: ControllerPrompt.shared.request?.stacked == true,
                 message: controllerAlertMessage(for: kind),
                 actions: controllerAlertActions(for: kind),
                 selectedIndex: rootControllerAlertSelection,

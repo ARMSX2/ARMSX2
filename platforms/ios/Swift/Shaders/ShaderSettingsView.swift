@@ -36,7 +36,7 @@ struct ShaderSettingsView: View {
                     } label: {
                         Label(
                             settings.localized("Back"),
-                            systemImage: "chevron.left"
+                            systemImage: "chevron.backward"
                         )
                     }
                     .controllerAccessibilityActionTarget(

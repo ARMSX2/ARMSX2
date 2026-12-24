@@ -83,7 +83,7 @@ struct VirtualPadSkinsPage: View {
         ) {
             TextField(settings.localized("Name"), text: $layoutRenameDraft)
             Button(settings.localized("Rename")) {
-                if let preset = layoutPendingRename {
+                if let preset = layoutPendingRename, layoutRenameDraft != preset.title {
                     do {
                         try layoutPresets.renamePreset(
                             id: preset.id,

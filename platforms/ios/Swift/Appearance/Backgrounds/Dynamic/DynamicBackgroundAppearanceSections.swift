@@ -20,6 +20,7 @@ struct DynamicBackgroundAppearanceSections: View {
                 set: { enabled in
                     settings.appearance.beginCustomThemeEditing()
                     settings.appearance.dynamicBackgroundsEnabled = enabled
+                    settings.appearance.matchDimToPictures()
                 }
             ), line: "Moving background.",
                            info: "An animated background drawn live. Uses a little more battery than a picture. When off, your theme stays as a still picture.",
@@ -56,6 +57,7 @@ struct DynamicBackgroundAppearanceSections: View {
                     selectNext: { moveStyle(by: 1) }
                 )
             }
+            .padding(.vertical, 6)
             .controllerAccessibilityOptionsPickerTarget(
                 id: nil,
                 label: settings.localized("Background Style"),
@@ -227,7 +229,7 @@ struct DynamicBackgroundQualitySections: View {
 
     private var resolutionOptions: [(id: DynamicWallpaperResolution, title: String)] {
         DynamicWallpaperResolution.allCases.map {
-            (id: $0, title: frameRates.wallpaperResolutionTitle($0))
+            (id: $0, title: $0.title)
         }
     }
 }

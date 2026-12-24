@@ -498,57 +498,64 @@ struct GameLibraryEmptyState: View {
             && !controller.controllerFocusReleased
             && controllerInput?.navigationZone == .library
 
-        return VStack(spacing: 16) {
-            Image(systemName: "opticaldisc")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(controller.settings.localized("No Games Found"))
-                .font(.title2)
-                .fontWeight(.semibold)
-            Text(controller.settings.localized("Import PS2 disc images to add them here."))
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button {
-                controller.openGameImporter()
-            } label: {
-                MenuImportActionLabel(
-                    title: controller.settings.localized("Import Games"),
-                    explicitlyFocused: controllerFocused
+        if !controller.library.hasLoaded {
+            ProgressView(controller.settings.localized("Loading"))
+                .controlSize(.large)
+                .frame(maxWidth: .infinity, minHeight: 240)
+                .centredInLeadingPaneOnFold()
+        } else {
+            VStack(spacing: 16) {
+                Image(systemName: "opticaldisc")
+                    .font(.system(size: 48))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(controller.settings.localized("No Games Found"))
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                Text(controller.settings.localized("Import PS2 disc images to add them here."))
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button {
+                    controller.openGameImporter()
+                } label: {
+                    MenuImportActionLabel(
+                        title: controller.settings.localized("Import Games"),
+                        explicitlyFocused: controllerFocused
+                    )
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityAddTraits(controllerFocused ? .isSelected : [])
+                .modifier(
+                    GameLibraryControllerFocusModifier(
+                        isFocused: controllerFocused,
+                        cornerRadius: 12,
+                        isEnabled: controllerInput != nil,
+                        performanceOptimized: true,
+                        focusedScale: 1
+                    )
                 )
+                .controllerNavigationOrbTarget(
+                    id: "library.import-library.games",
+                    isActive: controllerFocused,
+                    palette: .blue,
+                    inset: 2,
+                    orbScale: 0.9,
+                    priority: 10
+                )
+                Label(controller.settings.localized("External Games are in Settings > Storage"), systemImage: "externaldrive")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("\(controller.settings.localized("Supported Formats")): ISO, CHD, BIN, CSO, ZSO, GZ, ELF")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .accessibilityAddTraits(controllerFocused ? .isSelected : [])
-            .modifier(
-                GameLibraryControllerFocusModifier(
-                    isFocused: controllerFocused,
-                    cornerRadius: 12,
-                    isEnabled: controllerInput != nil,
-                    performanceOptimized: true,
-                    focusedScale: 1
-                )
-            )
-            .controllerNavigationOrbTarget(
-                id: "library.import-library.games",
-                isActive: controllerFocused,
-                palette: .blue,
-                inset: 2,
-                orbScale: 0.9,
-                priority: 10
-            )
-            Label(controller.settings.localized("External Games are in Settings > Storage"), systemImage: "externaldrive")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text("\(controller.settings.localized("Supported Formats")): ISO, CHD, BIN, CSO, ZSO, GZ, ELF")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            .padding()
+            .frame(maxWidth: .infinity, minHeight: 240)
+            .centredInLeadingPaneOnFold()
         }
-        .padding()
-        .frame(maxWidth: .infinity, minHeight: 240)
-        .centredInLeadingPaneOnFold()
     }
 }
 

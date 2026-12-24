@@ -66,7 +66,7 @@ struct GameLibraryTouchGridCard: View {
                         ) {
                             if !style.hideGameName {
                                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                    Text(game.displayName)
+                                    Text(game.displayName.keepingDashes)
                                         .font(
                                             .system(
                                                 size: 15 * style.resolvedGameNameTextScale,
@@ -243,7 +243,7 @@ struct GameLibraryControllerGridCard: View {
                             )
 
                             if !style.hideGameName {
-                            Text(game.displayName)
+                            Text(game.displayName.keepingDashes)
                                     .font(
                                         .system(
                                             size: 15 * style.resolvedGameNameTextScale,
