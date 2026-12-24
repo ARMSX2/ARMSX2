@@ -73,7 +73,7 @@ struct TextureCatalogCard: View {
     private func strip(_ packs: [TextureCatalogPack]) -> some View {
         let day = Int((Date().timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT())) / 86400)
         let context = model.context
-        let order = TextureCatalog.stripOrder(packs, day: day) { pack in
+        let order = TextureCatalog.stripOrder(packs.filter { !model.hidden.contains($0.id) }, day: day) { pack in
             model.isPerGame ? pack.serials.contains { $0 == context } : model.isMine(pack)
         }
         return Button(action: open) {

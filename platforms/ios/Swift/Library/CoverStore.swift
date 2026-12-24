@@ -89,7 +89,7 @@ final class CoverStore {
 
     func resetCoverURLTemplate() {
         coverURLTemplate = Self.defaultCoverURLTemplate
-        lastCoverMessage = "Cover URL template reset to the ARMSX2 Android default."
+        lastCoverMessage = "Cover URL template reset to the default."
         showCoverAlert = true
     }
 

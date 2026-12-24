@@ -41,6 +41,9 @@ final class TextureCatalogModel: Identifiable {
     private(set) var finished: String?
     private(set) var removing = false
     private(set) var finishedLive = false
+    // Packs the player hid from the catalogue on this device.
+    private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: TextureCatalogModel.hiddenKey) ?? [])
+    private static let hiddenKey = "TextureCatalogHiddenPacks"
     private var loading = false
     private var job: Task<Void, Never>?
     private var settings: SettingsStore { .shared }
@@ -52,6 +55,16 @@ final class TextureCatalogModel: Identifiable {
 
     func isMine(_ pack: TextureCatalogPack) -> Bool {
         pack.serials.contains { $0 == context || library.contains($0) }
+    }
+
+    func hide(_ pack: TextureCatalogPack) {
+        hidden.insert(pack.id)
+        UserDefaults.standard.set(hidden.sorted(), forKey: Self.hiddenKey)
+    }
+
+    func showHidden() {
+        hidden = []
+        UserDefaults.standard.removeObject(forKey: Self.hiddenKey)
     }
 
     func action(for pack: TextureCatalogPack) -> TextureInstallAction {

@@ -174,6 +174,13 @@ struct TextureBrowserView: View {
         Text(counts)
             .font(.caption)
             .foregroundStyle(.secondary)
+        if !model.hidden.isEmpty {
+            Button(settings.localized("Show Hidden Packs")) { model.showHidden() }
+                .font(.caption)
+                .controllerAccessibilityActionTarget(id: "texture-browser.hidden", label: settings.localized("Show Hidden Packs")) {
+                    model.showHidden()
+                }
+        }
         if let group {
             creatorHeader(group)
         }
@@ -306,6 +313,10 @@ struct TextureBrowserView: View {
         if let socials = pack.lead?.socials {
             Button { openURL(socials) } label: { Label(settings.localized("Socials ↗"), systemImage: "person.2") }
         }
+        Button { openURL(ReportSheet.contact) } label: {
+            Label(settings.localized("Report This Pack"), systemImage: "exclamationmark.bubble")
+        }
+        Button { model.hide(pack) } label: { Label(settings.localized("Hide This Pack"), systemImage: "eye.slash") }
     }
 
     private func creatorCell(_ group: TextureCreatorGroup, width: CGFloat) -> some View {
@@ -369,7 +380,8 @@ struct TextureBrowserView: View {
     /// What the grid shows, and the creator it is narrowed to, if any.
     private var items: (items: [Item], group: TextureCreatorGroup?) {
         let filtered = (model.packs ?? []).filter { pack in
-            guard TextureCatalog.matches(pack, query: query) else { return false }
+            guard TextureCatalog.matches(pack, query: query),
+                  filter == .installed || !model.hidden.contains(pack.id) else { return false }
             switch filter {
             case .all: return true
             case .mine: return model.isMine(pack)
@@ -395,7 +407,8 @@ struct TextureBrowserView: View {
     private func headerTargets(inCreator: Bool, toolbar: Bool) -> [String] {
         (toolbar ? ["texture-browser.done", "texture-browser.sort"] : [])
             + (usesController ? ["texture-browser.search"] : []) + ["texture-browser.filter"]
-            + (filter == .all ? ["texture-browser.shuffle"] : []) + (inCreator ? ["texture-browser.creators"] : [])
+            + (filter == .all ? ["texture-browser.shuffle"] : []) + (model.hidden.isEmpty ? [] : ["texture-browser.hidden"])
+            + (inCreator ? ["texture-browser.creators"] : [])
     }
 
     /// Down and Up move by a whole row; Up from the top row goes back to the controls above the grid.

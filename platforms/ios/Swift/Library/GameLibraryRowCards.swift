@@ -258,11 +258,6 @@ struct GameLibraryControllerRow: View {
         .foregroundStyle(.primary)
         .accessibilityLabel(game.displayName)
         .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
-        .observeGameLibraryCardLongPress(
-            onTouchBegan: actions.suppressThemeShortcutForGameCardTouch
-        ) {
-            actions.handleGameContextMenuLongPress(for: game)
-        }
         .registerGameplayLaunchCard(
             for: game.id,
             in: registry,

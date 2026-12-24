@@ -33,8 +33,8 @@ SAME_IN_EVERY_LANGUAGE = {
     "SEL", "START", "Select", "Start", "Guide / PS",
     "Xbox", "MGS 3", "RetroArch Slang Shaders", "Lottes CRT", "UltraWidescreen / NaturalVision",
     "ARMSX2 Refresh Legacy", "Aqua Web", "Black DS", "Black Noir", "Blood Dragon", "Bubblegum Tech", "DORFic",
-    "Dark Aero", "Dark Aero Orbit", "Ender Pearl-Pul", "Frutiger Aero", "Frutiger Eco", "Frutiger Metro",
-    "Heny Blue", "Liquid Glass", "Metro Night", "Skeuomorphic Aqua", "Spatial Retro", "Spatial Retro Grid",
+    "Dark Aero", "Dark Aero Orbit", "Frutiger Aero", "Frutiger Eco", "Frutiger Metro",
+    "Heny Blue", "Liquid Glass", "Metro Night", "Pearl Pulse", "Skeuomorphic Aqua", "Spatial Retro", "Spatial Retro Grid",
     "Synthwave", "Technozen", "Vector Bloom", "Vectorbloom", "White DS", "Y2K Chrome",
 }
 

@@ -11,6 +11,7 @@ final class GameLibraryActivityState {
     var isLoading = false
     private var scheduledReloadTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
+    private var nextLoad: (@MainActor () async -> Void)?
     private var cachedRunningName: String?
     private var cachedRunningIdentifiers: Set<String> = []
 
@@ -39,10 +40,16 @@ final class GameLibraryActivityState {
     func startLoad(
         _ operation: @escaping @MainActor () async -> Void
     ) {
+        // A request during a scan runs once more after it, so a file added meanwhile isn't missed.
+        nextLoad = operation
         guard loadTask == nil else { return }
         isLoading = true
         loadTask = Task { @MainActor [weak self] in
-            await operation()
+            while let load = self?.nextLoad {
+                self?.nextLoad = nil
+                await load()
+                guard !Task.isCancelled else { return }
+            }
             guard let self else { return }
             isLoading = false
             loadTask = nil
@@ -50,6 +57,7 @@ final class GameLibraryActivityState {
     }
 
     func cancelLoad() {
+        nextLoad = nil
         loadTask?.cancel()
         loadTask = nil
         isLoading = false

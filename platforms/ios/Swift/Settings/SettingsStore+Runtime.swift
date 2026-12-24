@@ -288,11 +288,8 @@ extension SettingsStore {
 }
 
 extension SettingsStore {
-    var hasCustomBackground: Bool {
-        appearance.dynamicBackgroundsEnabled
-            || appearance.backgroundPrimaryAsset != nil
-            || appearance.backgroundLandscapeAsset != nil
-    }
+    // Always there: a picture, a video, or the theme, moving or still.
+    var hasCustomBackground: Bool { true }
 }
 
 extension SettingsStore {

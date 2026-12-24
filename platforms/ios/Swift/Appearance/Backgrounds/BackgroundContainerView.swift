@@ -49,11 +49,12 @@ struct BackgroundContainerView: View {
     var body: some View {
         ZStack {
             if isRenderingEnabled && isPresentationActive {
-                if settings.appearance.dynamicBackgroundsEnabled {
+                if settings.appearance.dynamicBackgroundsEnabled || activeAsset == nil {
                     DynamicBackgroundRendererView(
                         preferences: effectiveDynamicAppearancePreferences,
                         allowsMainMenuThermalFallback: true
                     )
+                    .environment(\.dynamicBackgroundPaused, !settings.appearance.dynamicBackgroundsEnabled)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
                     .animation(

@@ -731,7 +731,7 @@ enum ThemePaletteTarget: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .shared:
-            return "Shared Themes"
+            return "Dynamic Palettes"
         case .ribbons:
             return "Ribbons"
         case .particles:

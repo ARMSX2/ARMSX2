@@ -81,7 +81,7 @@ private let helpData: [HelpSection] = [
     HelpSection(title: "Overlay", icon: "speedometer", items: [
         HelpItem(
             question: "Overlay presets",
-            answer: "Settings > Overlay (OSD). OFF hides the overlay. Simple shows FPS, speed, CPU, and indicators. Detail adds VPS, GPU, and resolution. Full enables the Android-style diagnostic set including GS stats, settings, inputs, frame times, version, and hardware info."
+            answer: "Settings > Overlay (OSD). OFF hides the overlay. Simple shows FPS, speed, CPU, and indicators. Detail adds VPS, GPU, and resolution. Full also shows GS stats, settings, inputs, frame times, version, and hardware info."
         ),
         HelpItem(
             question: "In-game toggle",

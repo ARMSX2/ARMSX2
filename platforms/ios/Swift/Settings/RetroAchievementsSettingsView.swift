@@ -112,7 +112,7 @@ struct RetroAchievementsSettingsView: View {
                         refreshSoon()
                     }
                 ), line: "Trophies for PS2 games, with a free account.",
-                   info: achievementsSupported ? "Uses the same achievements core as ARMSX2 Android. Login tokens are stored in ARMSX2's local config; passwords are not stored by this screen." : nil,
+                   info: achievementsSupported ? "Login tokens are stored in ARMSX2's local config; passwords are not stored by this screen." : nil,
                    default: false)
 
                 statusRow("Client", value: bool(.active) ? "Active" : "Inactive")

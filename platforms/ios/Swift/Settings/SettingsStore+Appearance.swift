@@ -307,12 +307,15 @@ extension SettingsStore.Appearance {
             return
         }
         if preservingCustomTheme { ThemeGalleryStore.shared.preserveCustomTheme(self) }
+        // A theme picked while motion is off stays still.
+        let staysStill = !dynamicBackgroundsEnabled && backgroundPrimaryAsset == nil && backgroundLandscapeAsset == nil
         ThemeGalleryStore.shared.clearActiveSavedTheme()
         if (preset == .purpleMilk || preset == .enderPearlPul),
            ThemeGalleryStore.shared.applyBundledPreset(
                preset,
                to: self
            ) {
+            if staysStill { dynamicBackgroundsEnabled = false }
             backgroundDim = 0
             return
         }
@@ -387,7 +390,7 @@ extension SettingsStore.Appearance {
             // Default -> themed transitions otherwise mount the previous
             // background first and replace it again during the same input edge.
             dynamicAppearancePreferences = preferences
-            dynamicBackgroundsEnabled = true
+            dynamicBackgroundsEnabled = !staysStill
         }
         controllerUIThemePreset = preset
     }

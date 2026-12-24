@@ -181,7 +181,7 @@ struct RootView: View {
                     selectedTab: $selectedMenuTab,
                     settingsNavigationPath: $settingsMenuNavigationPath
                 )
-                    .opacity(menuScreenActive && !ThemeGalleryStore.shared.isPreviewing ? 1 : 0)
+                    .opacity(menuScreenActive ? 1 : 0)
                     .animation(
                         .easeOut(duration: 0.34),
                         value: menuScreenActive

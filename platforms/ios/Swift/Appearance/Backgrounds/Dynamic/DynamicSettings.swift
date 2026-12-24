@@ -437,7 +437,7 @@ enum PlayStation3XMBGradientPreset: String, CaseIterable, Identifiable, Codable 
     var title: String {
         switch self {
         case .theme:
-            return "Shared Themes + Ribbons"
+            return "Dynamic Palettes + Ribbons"
         case .original:
             return "Original (RGB Sliders)"
         case .januaryDay: return "01 (Day)"
