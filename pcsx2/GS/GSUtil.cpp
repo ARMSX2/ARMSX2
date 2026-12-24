@@ -426,10 +426,10 @@ GSRendererType GSUtil::GetPreferredRenderer()
 		// Android: Auto resolves to Vulkan HW on Adreno (the tile-memory framebuffer-fetch fast
 		// path), on any device whose GL driver cannot read the render target in-tile, and on every
 		// Mali of arch 7 (Bifrost G31/G51/G52/G76), 9, 10 and 11 (Valhall), the parts malisx2
-		// drives. OpenGL HW elsewhere (the arch 6 Bifrost parts and Midgard run
-		// GL_ARM_shader_framebuffer_fetch, which is the fast path there; that was the reason Bifrost
-		// stayed on OpenGL until the owner chose Vulkan for arch 7 on 2026-11-12; Xclipse has no
-		// working VK fbfetch). The app sets g_gs_android_prefer_vk from AndroidAutoPrefersVulkan before the
+		// drives besides the arch 12 ones (G620, G720). OpenGL HW elsewhere (the arch 6 Bifrost
+		// parts and Midgard run GL_ARM_shader_framebuffer_fetch, which is the fast path there; that
+		// was the reason Bifrost stayed on OpenGL until the owner chose Vulkan for arch 7 on
+		// 2026-11-12; Xclipse has no working VK fbfetch). The app sets g_gs_android_prefer_vk from AndroidAutoPrefersVulkan before the
 		// GS starts. This only steers Auto — an explicit Vulkan/OpenGL/SW pick still wins.
 #if defined(ENABLE_VULKAN) && defined(ENABLE_OPENGL)
 		preferred_renderer = g_gs_android_prefer_vk ? GSRendererType::VK : GSRendererType::OGL;

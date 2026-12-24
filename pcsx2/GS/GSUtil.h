@@ -59,8 +59,8 @@ public:
 	static bool MaliValhallArchPrefersVulkan(u32 valhall_arch);
 
 	/// Auto runs Vulkan on the Bifrost parts of arch 7 (G31, G51, G52, G76), the owner's choice of
-	/// 2026-11-12: with Valhall, every Mali that malisx2 drives. The arch 6 Bifrost parts (G71, G72)
-	/// stay on OpenGL. Takes the model number from MobileGpuIdentity::model_number of a part the
+	/// 2026-11-12: with Valhall, every Mali that malisx2 drives but the arch 12 ones. The arch 6
+	/// Bifrost parts (G71, G72) stay on OpenGL. Takes the model number from MobileGpuIdentity::model_number of a part the
 	/// model table puts in Bifrost, which holds both arches.
 	static bool MaliBifrostModelPrefersVulkan(u16 model_number);
 

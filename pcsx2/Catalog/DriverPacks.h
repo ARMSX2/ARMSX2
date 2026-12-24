@@ -97,9 +97,9 @@ namespace DriverPacks
 	KbaseFrontend KbaseFrontendFromSysfs(const std::string& sysfs_root = "/sys");
 
 	/// malisx2's rule (mali_device_name and the frontend check at physical-device creation): every
-	/// GPU of arch 7 or 9 on a job-manager kbase, and of arch 10 or 11 on a command-stream kbase.
-	/// With KbaseFrontend::Unknown the arch alone decides. Arch 6 (G71, G72), Midgard and arch 12
-	/// and later are not malisx2's.
+	/// GPU of arch 7 or 9 on a job-manager kbase, and of arch 10, 11 or 12 on a command-stream kbase.
+	/// With KbaseFrontend::Unknown the arch alone decides. Arch 6 (G71, G72), Midgard and arch 13
+	/// and later are not malisx2's. Older releases drive fewer arches: IsPackTooOldForGpu.
 	bool IsMalisx2Arch(unsigned arch_major, KbaseFrontend frontend = KbaseFrontend::Unknown);
 
 	/// IsMalisx2Arch on the product id's arch major (its top four bits).
@@ -130,6 +130,12 @@ namespace DriverPacks
 	/// The inverse of GpuFamilyKey (case-insensitive); an empty string is Adreno, since packs and
 	/// metadata written before families existed are Turnip. Anything else unrecognised is Unknown.
 	GpuFamily ParseGpuFamily(std::string_view key);
+
+	/// Whether a pack of `family` is a malisx2 release from before this machine's Mali was supported: arch 12
+	/// (Mali-G620, G720) came with 0.5.1. An older one finds no GPU there. `version` is "0.5.1" or "v0.5.1", and
+	/// one that is not a number counts as old. The first release for Linux, 0.5.0, drives arches 7 to 11.
+	bool IsPackTooOldForGpu(GpuFamily family, std::string_view version, const std::string& sysfs_root = "/sys");
+
 	/// For messages: "Qualcomm Adreno GPU", "Arm Mali GPU that malisx2 supports", "GPU this version of
 	/// ARMSX2 does not know".
 	const char* GpuFamilyDescription(GpuFamily family);
