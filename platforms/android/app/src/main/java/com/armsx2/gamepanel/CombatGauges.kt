@@ -334,8 +334,8 @@ internal class CombatGauges : GameGauges() {
     /** The weapon in hand, or the vehicle's. */
     private fun Pen.hand(picture: Int, loaded: Int, spare: Int, x: Float, y: Float, w: Float, h: Float) {
         val numbers = if (loaded < 0) 0f else min(h * .4f, 112f)
-        val k = min((w - 40f) / GUN_WIDTH, (h - numbers * .6f - 30f) / GUN_HEIGHT)
-        gun(picture, x + w / 2, y + 16f + GUN_HEIGHT * k / 2, k)
+        val k = min((w - 40f) / GUN_WIDTH, (h - numbers * .85f - 30f) / GUN_HEIGHT)
+        gun(picture, x + w * .46f, y + 16f + GUN_HEIGHT * k / 2, k)
         if (loaded < 0) return
         val line = y + h - 24f
         val color = if (loaded == 0) FOE else INK
