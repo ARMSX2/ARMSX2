@@ -82,6 +82,7 @@ namespace GamePanels
 		DigitalDevilSaga2,
 		Driver3,
 		TrueCrime,
+		Onimusha3,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -418,6 +419,13 @@ namespace GamePanels
 		TrueCrimeBad,
 		TrueCrimeSouth, // how much crime there is in the first ten of the precincts, from 0 to 3, two bits for each and the first one lowest
 		TrueCrimeNorth, // in the others
+		// Onimusha 3. Scene is the number of the map in the lowest 8 bits, or SAMURAI_NO_MAP, and then the hero. East and North are his place in
+		// his room in the game's own unit, to the right and down, and Facing goes from the upper edge. Health and Capacity are in tenths of the
+		// pixels that the game's gauge has, as are Magic and MagicCap, which belong to the weapon in hand. Held is what the game calls that
+		// weapon and Orbs the purple souls. Level is how many thousands of red souls he has, and Experience what is left of them. Special is the
+		// kind of arrows that he shoots, from 1, or SAMURAI_GRENADES, or 0 for a hero without either, and Clip how many are left, or -1 when they
+		// never run out. TimeLeft is -1 without a clock. While he is changed, Triggered is 1, and Tension of TensionCap is the time that he stays
+		// so.
 		Points,
 	};
 
@@ -1920,6 +1928,18 @@ namespace GamePanels
 	inline constexpr u32 TRUE_CRIME_MARKS = 20, TRUE_CRIME_TASK = TRUE_CRIME_MARKS * MARKER_SIZE, TRUE_CRIME_TASK_SIZE = 16;
 	inline constexpr u32 TRUE_CRIME_WEAPON = TRUE_CRIME_TASK + TRUE_CRIME_TASK_SIZE, TRUE_CRIME_WEAPON_SIZE = 5;
 	static_assert(TRUE_CRIME_WEAPON + TRUE_CRIME_WEAPON_SIZE <= POINT_COUNT);
+
+	/// In Onimusha 3 Points holds two bits for each room of the map first, in the order of the game's numbers for them: 0 for one that the
+	/// map does not show, 1 for one that he has not been in, 2 for one that he has, and 3 where he is. Then it has the weapons of all heroes in
+	/// the game's order, 0 for one that this hero does not have, else bit 0, how far it has got from bit 1 on, and the magic in it from bit 4
+	/// on. After them there is how many arrows of each kind he has, and grenades as the last kind. At last there are the things that he
+	/// carries: the game's number (high half) and how many.
+	inline constexpr u32 SAMURAI_STATES = 0, SAMURAI_ROOMS = 16, SAMURAI_ARM = 1, SAMURAI_ARMS = 21;
+	inline constexpr u32 SAMURAI_SHOT = SAMURAI_ARM + SAMURAI_ARMS, SAMURAI_GRENADES = 6;
+	inline constexpr u32 SAMURAI_THING = SAMURAI_SHOT + SAMURAI_GRENADES, SAMURAI_THINGS = 36;
+	inline constexpr s32 SAMURAI_SOULS = 5; // as many purple ones change him
+	inline constexpr s32 SAMURAI_NO_MAP = 16, SAMURAI_HERO_SHIFT = 8; // in Scene
+	static_assert(SAMURAI_THING + SAMURAI_THINGS <= POINT_COUNT);
 
 	/// The items of a game's own display that the panel can draw in their place. A set of them has a bit for each.
 	enum class Item : u32

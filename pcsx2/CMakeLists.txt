@@ -143,6 +143,7 @@ set(pcsx2Sources
 	GamePanels/KingdomHearts.cpp
 	GamePanels/Okami.cpp
 	GamePanels/OutRun2006.cpp
+	GamePanels/Onimusha3.cpp
 	GamePanels/OnimushaFiles.cpp
 	GamePanels/Persona4.cpp
 	GamePanels/Snowblind.cpp

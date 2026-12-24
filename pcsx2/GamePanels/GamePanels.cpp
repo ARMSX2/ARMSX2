@@ -83,6 +83,7 @@ namespace GamePanels
 			{"SLUS-21152", 0xD382C164, Game::DigitalDevilSaga2, DIGITAL_DEVIL_SAGA_2_PANEL},
 			{"SLUS-20587", 0x7566BFB0, Game::Driver3, DRIVER_3_PANEL},
 			{"SLUS-21106", 0x1118ACD0, Game::TrueCrime, TRUE_CRIME_PANEL},
+			{"SLUS-20694", 0x6BF11378, Game::Onimusha3, ONIMUSHA_3_PANEL},
 		};
 	} // namespace
 
