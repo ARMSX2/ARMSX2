@@ -9344,8 +9344,22 @@ bool GSRendererHW::IsOpaqueDerived()
 	return ALPHA.IsOpaque(amin, amax);
 }
 
+bool GSRendererHW::IsBlackPaletteSource(const GSTextureCache::Source* tex)
+{
+	// HIGHLIGHT adds the vertex alpha to the colour, and a replacement texture has colours of its own.
+	if (!tex || !PRIM->TME || GSLocalMemory::m_psm[m_cached_ctx.TEX0.PSM].pal == 0 ||
+		(m_cached_ctx.TEX0.TFX != TFX_MODULATE && m_cached_ctx.TEX0.TFX != TFX_DECAL) ||
+		m_channel_shuffle || m_texture_shuffle || m_mem.m_clut.GetGPUTexture() ||
+		(tex->m_from_hash_cache && tex->m_from_hash_cache->is_replacement))
+	{
+		return false;
+	}
+	m_row_acted = true; // the palette's colours are not in the keys
+	return m_mem.m_clut.IsBlack32();
+}
+
 void GSRendererHW::EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEOptions& date_options,
-	GSTextureCache::Target* rt, bool can_scale_rt_alpha, bool& new_rt_alpha_scale)
+	GSTextureCache::Target* rt, const GSTextureCache::Source* tex, bool can_scale_rt_alpha, bool& new_rt_alpha_scale)
 {
 	const GSDrawRows::AlphaRange draw = DrawAlpha();
 	const GIFRegALPHA& ALPHA = m_context->ALPHA;
@@ -9385,12 +9399,20 @@ void GSRendererHW::EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEO
 	GL_INS("HW: Draw AlphaMinMax: %d-%d, RT AlphaMinMax: %d-%d, AFIX: %u", m_vt.m_alpha.min, m_vt.m_alpha.max, rt_alpha.min.ForLog(), rt_alpha.max.ForLog(), AFIX);
 #endif
 
+	// A texture with an all-black palette is black whatever the vertices say. Kingdom Hearts' pool of darkness is
+	// one, in see-through layers over each other with As above 1: with Cs left in, a device without barriers blends
+	// each layer against one copy taken before the draw, and the pool is full of holes. Asked only where As passes
+	// 1; below it the blend unit is right as it is.
+	const bool black_palette = ALPHA.A == 0 && ALPHA.B == 1 && ALPHA.C == 0 && ALPHA.D == 1 &&
+	                           (!PRIM->FGE || m_draw_env->FOGCOL.U32[0] == 0) && draw.max > 128 && IsBlackPaletteSource(tex);
+
 	// If the colour is modulated to zero or we're not using a texture and the color is zero, we can replace any Cs with 0
-	if ((!PRIM->TME || m_cached_ctx.TEX0.TFX != TFX_DECAL) && (!PRIM->FGE || m_draw_env->FOGCOL.U32[0] == 0) &&
-		((m_vt.m_max.c == GSVector4i::zero()).mask() & 0xfff) == 0xfff)
+	if (black_palette ||
+		((!PRIM->TME || m_cached_ctx.TEX0.TFX != TFX_DECAL) && (!PRIM->FGE || m_draw_env->FOGCOL.U32[0] == 0) &&
+			((m_vt.m_max.c == GSVector4i::zero()).mask() & 0xfff) == 0xfff))
 	{
 		// If using modulate or is HIGHLIGHT by the vertex alpha is zero, we should be safe to kill it.
-		if (!PRIM->TME || m_cached_ctx.TEX0.TFX == TFX_MODULATE || m_vt.m_max.c.a == 0)
+		if (black_palette || !PRIM->TME || m_cached_ctx.TEX0.TFX == TFX_MODULATE || m_vt.m_max.c.a == 0)
 		{
 			if (m_conf.ps.blend_a == 0)
 				m_conf.ps.blend_a = 2;
@@ -13221,7 +13243,7 @@ bool GSRendererHW::DeriveDrawState(GSTextureCache::Target* rt, GSTextureCache::T
 	{
 		const GSDrawRows::AlphaRange blend_range{{blend_alpha_min, GSDrawRows::BLEND_MIN, &m_alpha_asked},
 			{blend_alpha_max, GSDrawRows::BLEND_MAX, &m_alpha_asked}};
-		EmulateBlending(blend_range, date_options, rt, can_scale_rt_alpha, new_scale_rt_alpha);
+		EmulateBlending(blend_range, date_options, rt, tex, can_scale_rt_alpha, new_scale_rt_alpha);
 	}
 	else
 	{
