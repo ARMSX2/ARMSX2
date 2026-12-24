@@ -90,6 +90,53 @@ namespace GamePanelTest
 		return file;
 	}
 
+	/// Writes a picture as the console's film decoder takes it.
+	class OnimushaStill
+	{
+	public:
+		OnimushaStill(u32 width, u32 height, u32 flags = 0)
+		{
+			for (const u32 word : {0x6d757069u, 0u, width | height << 16, 1u})
+				Append(m_bytes, word);
+			Bits(flags, 8);
+		}
+
+		OnimushaStill& Bits(u32 value, u32 count)
+		{
+			for (u32 i = count; i-- > 0;)
+			{
+				if (m_free == 0)
+				{
+					m_bytes.push_back(0);
+					m_free = 8;
+				}
+				m_bytes.back() |= (value >> i & 1) << --m_free;
+			}
+			return *this;
+		}
+
+		/// A block that only has its first number, as the difference to the one before: -1, 0 or 1 for each of the two kinds.
+		OnimushaStill& Light(int difference) { return difference ? Bits(0, 2).Bits(difference > 0, 1) : Bits(4, 3); }
+		OnimushaStill& Colour(int difference) { return difference ? Bits(1, 2).Bits(difference > 0, 1) : Bits(0, 2); }
+		OnimushaStill& End() { return Bits(2, 2); }
+
+		/// All blocks of one square without a change.
+		OnimushaStill& Same()
+		{
+			for (int i = 0; i < 4; i++)
+				Light(0).End();
+			for (int i = 0; i < 2; i++)
+				Colour(0).End();
+			return *this;
+		}
+
+		const std::vector<u8>& Bytes() const { return m_bytes; }
+
+	private:
+		std::vector<u8> m_bytes;
+		u32 m_free = 0;
+	};
+
 	/// The list of an archive with files of these sizes, one behind the other from the sector after it on.
 	inline std::vector<u8> OnimushaList(const std::vector<size_t>& sizes)
 	{

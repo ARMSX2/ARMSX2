@@ -16,53 +16,6 @@ namespace
 {
 	Buffer Text(std::string_view text) { return {text.begin(), text.end()}; }
 
-	/// Writes a picture as the console's film decoder takes it.
-	class Still
-	{
-	public:
-		Still(u32 width, u32 height, u32 flags = 0)
-		{
-			for (const u32 word : {0x6d757069u, 0u, width | height << 16, 1u})
-				Append(m_bytes, word);
-			Bits(flags, 8);
-		}
-
-		Still& Bits(u32 value, u32 count)
-		{
-			for (u32 i = count; i-- > 0;)
-			{
-				if (m_free == 0)
-				{
-					m_bytes.push_back(0);
-					m_free = 8;
-				}
-				m_bytes.back() |= (value >> i & 1) << --m_free;
-			}
-			return *this;
-		}
-
-		/// A block that only has its first number, as the difference to the one before: -1, 0 or 1 for each of the two kinds.
-		Still& Light(int difference) { return difference ? Bits(0, 2).Bits(difference > 0, 1) : Bits(4, 3); }
-		Still& Colour(int difference) { return difference ? Bits(1, 2).Bits(difference > 0, 1) : Bits(0, 2); }
-		Still& End() { return Bits(2, 2); }
-
-		/// All blocks of one square without a change.
-		Still& Same()
-		{
-			for (int i = 0; i < 4; i++)
-				Light(0).End();
-			for (int i = 0; i < 2; i++)
-				Colour(0).End();
-			return *this;
-		}
-
-		const Buffer& Bytes() const { return m_bytes; }
-
-	private:
-		Buffer m_bytes;
-		u32 m_free = 0;
-	};
-
 	u32 Grey(float light)
 	{
 		const u32 value = static_cast<u32>(1.164f * (light - 16) + .5f);
@@ -198,7 +151,7 @@ TEST(OnimushaFiles, HasNoPictureInADamagedFile)
 TEST(OnimushaFiles, DecodesAPlainStill)
 {
 	// Two squares side by side and one row. The first number starts at 128 and goes on from block to block.
-	Still still(32, 16);
+	OnimushaStill still(32, 16);
 	still.Bits(1, 1);
 	for (const int difference : {1, 0, 1, 0})
 		still.Light(difference).End();
@@ -222,7 +175,7 @@ TEST(OnimushaFiles, DecodesAPlainStill)
 TEST(OnimushaFiles, DecodesTheColoursOfAStill)
 {
 	const auto colours = [](int blue, int red) {
-		Still still(16, 16);
+		OnimushaStill still(16, 16);
 		still.Bits(1, 1);
 		for (int i = 0; i < 4; i++)
 			still.Light(0).End();
@@ -247,7 +200,7 @@ TEST(OnimushaFiles, DecodesTheOtherNumbersOfABlock)
 	// One number in the first block: how many it skips, its value, and which wave of the block it is. The scale is 2 until a square says
 	// another one, and each wave has a divisor of its own.
 	const auto check = [](u32 flags, u32 scale, auto&& write, int column, int row, float number) {
-		Still still(16, 16, flags);
+		OnimushaStill still(16, 16, flags);
 		if (scale)
 			still.Bits(1, 2).Bits(scale, 5);
 		else
@@ -281,23 +234,23 @@ TEST(OnimushaFiles, DecodesTheOtherNumbersOfABlock)
 		EXPECT_EQ(pictures[0].pixels[8], Grey(128));
 	};
 	// The shortest code, 11 and a bit for the sign, has a 1 that skips none.
-	check(0, 0, [](Still& s) { s.Bits(6, 3); }, 1, 0, 2 * 16 / 16);
-	check(0, 20, [](Still& s) { s.Bits(6, 3); }, 1, 0, 40 * 16 / 16);
-	check(0, 20, [](Still& s) { s.Bits(7, 3); }, 1, 0, -40 * 16 / 16);
-	check(0x20, 20, [](Still& s) { s.Bits(4, 3); }, 1, 0, 40 * 16 / 16);
+	check(0, 0, [](OnimushaStill& s) { s.Bits(6, 3); }, 1, 0, 2 * 16 / 16);
+	check(0, 20, [](OnimushaStill& s) { s.Bits(6, 3); }, 1, 0, 40 * 16 / 16);
+	check(0, 20, [](OnimushaStill& s) { s.Bits(7, 3); }, 1, 0, -40 * 16 / 16);
+	check(0x20, 20, [](OnimushaStill& s) { s.Bits(4, 3); }, 1, 0, 40 * 16 / 16);
 	// 011 skips one.
-	check(0, 20, [](Still& s) { s.Bits(6, 4); }, 0, 1, 40 * 16 / 16);
+	check(0, 20, [](OnimushaStill& s) { s.Bits(6, 4); }, 0, 1, 40 * 16 / 16);
 	// Six bits for how many to skip and twelve for the value stand behind 000001. The last wave has the largest divisor.
-	check(0, 1, [](Still& s) { s.Bits(1, 6).Bits(62, 6).Bits(20, 12); }, 7, 7, 2 * 20 * 83 / 16);
-	check(0, 1, [](Still& s) { s.Bits(1, 6).Bits(2, 6).Bits(4096 - 100, 12); }, 0, 2, -2 * 100 * 19 / 16);
-	check(0, 1, [](Still& s) { s.Bits(1, 6).Bits(3, 6).Bits(100, 12); }, 1, 1, 2 * 100 * 16 / 16);
+	check(0, 1, [](OnimushaStill& s) { s.Bits(1, 6).Bits(62, 6).Bits(20, 12); }, 7, 7, 2 * 20 * 83 / 16);
+	check(0, 1, [](OnimushaStill& s) { s.Bits(1, 6).Bits(2, 6).Bits(4096 - 100, 12); }, 0, 2, -2 * 100 * 19 / 16);
+	check(0, 1, [](OnimushaStill& s) { s.Bits(1, 6).Bits(3, 6).Bits(100, 12); }, 1, 1, 2 * 100 * 16 / 16);
 	// And one after the other.
-	check(0, 1, [](Still& s) { s.Bits(1, 6).Bits(1, 6).Bits(0, 12).Bits(1, 6).Bits(2, 6).Bits(100, 12); }, 2, 0, 2 * 100 * 19 / 16);
+	check(0, 1, [](OnimushaStill& s) { s.Bits(1, 6).Bits(1, 6).Bits(0, 12).Bits(1, 6).Bits(2, 6).Bits(100, 12); }, 2, 0, 2 * 100 * 19 / 16);
 }
 
 TEST(OnimushaFiles, HasNoStillInADamagedFile)
 {
-	Still still(16, 16);
+	OnimushaStill still(16, 16);
 	still.Bits(1, 1).Same();
 	const Buffer good = still.Bytes();
 	ASSERT_EQ(StillOf(good).size(), 1u);
@@ -319,9 +272,9 @@ TEST(OnimushaFiles, HasNoStillInADamagedFile)
 	for (size_t size = 0; size < good.size(); size++)
 		EXPECT_TRUE(StillOf(Buffer(good.begin(), good.begin() + size)).empty()) << size;
 	// A square has to begin with a 1, a code has to be one of the table, and a block has no more than 64 numbers.
-	EXPECT_TRUE(StillOf(Still(32, 16).Bits(1, 1).Same().Bits(0, 1).Bits(1, 1).Same().Bytes()).empty());
-	EXPECT_TRUE(StillOf(Still(16, 16).Bits(1, 1).Light(0).Bits(0, 16).End().Bytes()).empty());
-	EXPECT_TRUE(StillOf(Still(16, 16).Bits(1, 1).Light(0).Bits(1, 6).Bits(63, 6).Bits(1, 12).End().Bytes()).empty());
+	EXPECT_TRUE(StillOf(OnimushaStill(32, 16).Bits(1, 1).Same().Bits(0, 1).Bits(1, 1).Same().Bytes()).empty());
+	EXPECT_TRUE(StillOf(OnimushaStill(16, 16).Bits(1, 1).Light(0).Bits(0, 16).End().Bytes()).empty());
+	EXPECT_TRUE(StillOf(OnimushaStill(16, 16).Bits(1, 1).Light(0).Bits(1, 6).Bits(63, 6).Bits(1, 12).End().Bytes()).empty());
 }
 
 TEST(OnimushaFiles, ReadsAFileOfTheArchive)
