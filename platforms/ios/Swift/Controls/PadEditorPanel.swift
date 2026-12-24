@@ -42,6 +42,14 @@ struct PadPiecePanel: View {
             ViewThatFits(in: .vertical) {
                 PadPanelPart { stack }
                 ScrollView { PadPanelPart { stack } }
+                    .scrollIndicatorsFlash(onAppear: true)
+                    // A cut row fades out, so its words don't stand on the edge.
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                        }
+                    }
             }
         }
         .buttonStyle(.plain)

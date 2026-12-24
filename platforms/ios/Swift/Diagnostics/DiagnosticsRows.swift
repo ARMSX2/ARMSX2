@@ -37,7 +37,7 @@ enum DiagnosticsRows {
 extension Ending {
     var needsAttention: Bool {
         switch self {
-        case .fatal, .jetsam, .freeze, .bootFailed, .stuckBoot: true
+        case .fatal, .crashedStopping, .jetsam, .freeze, .bootFailed, .stuckBoot: true
         case .noGame, .cleanStop, .leftBoot, .endedPaused, .killedRunning: false
         }
     }

@@ -38,8 +38,8 @@
     self.layer.contentsScale = scale;
     ((CAMetalLayer*)self.layer).contentsScale = scale;
 }
-- (void)setOverlayTopInset:(CGFloat)inset {
-    _overlayTopInset = inset;
+- (void)setOverlayInset:(UIOffset)inset {
+    _overlayInset = inset;
     [self armsx2ApplyOverlayInsets];
 }
 // Keep corner-anchored OSD out of the notch, the Dynamic Island and the home indicator, using
@@ -47,8 +47,9 @@
 - (void)armsx2ApplyOverlayInsets {
     const CGFloat scale = self.contentScaleFactor;
     const UIEdgeInsets safe = self.safeAreaInsets;
-    ImGuiManager::SetOSDSafeAreaInsets((float)(safe.left * scale), (float)((safe.top + _overlayTopInset) * scale),
-                                       (float)(safe.right * scale), (float)(safe.bottom * scale));
+    ImGuiManager::SetOSDSafeAreaInsets((float)((safe.left + _overlayInset.horizontal) * scale),
+                                       (float)((safe.top + _overlayInset.vertical) * scale),
+                                       (float)((safe.right + _overlayInset.horizontal) * scale), (float)(safe.bottom * scale));
 }
 - (void)layoutSubviews {
     [super layoutSubviews];

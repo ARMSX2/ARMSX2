@@ -74,6 +74,8 @@ final class PatchStore {
     private(set) var lastMessage: String?
     private(set) var lastMessageKind: PatchFeedbackKind = .information
     private(set) var showMessage = false
+    /// A download's message shows beside its button: true for cheats, false for patches, nil at the top.
+    private(set) var messageBesideCheats: Bool?
     var isDownloading = false
     /// What the database has for this game, while the player picks from it.
     var offers: [PatchOffer] = []
@@ -740,9 +742,10 @@ final class PatchStore {
         lastMessage = nil
     }
 
-    func applyFeedback(_ message: String, kind: PatchFeedbackKind = .information) {
+    func applyFeedback(_ message: String, kind: PatchFeedbackKind = .information, beside cheats: Bool? = nil) {
         lastMessage = message
         lastMessageKind = kind
+        messageBesideCheats = cheats
         showMessage = true
     }
 }

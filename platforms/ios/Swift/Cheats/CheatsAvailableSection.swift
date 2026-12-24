@@ -81,6 +81,10 @@ struct CheatsAvailableSection: View {
         .disabled(!canDownload)
         .id(ControllerTarget.choose(asCheat: asCheat))
 
+        if store.showMessage, store.messageBesideCheats == asCheat {
+            CheatsFeedbackRow(controllerInput: controllerInput, controllerTarget: controllerTarget)
+        }
+
         ForEach(store.offers.filter { $0.isCheat == asCheat }) { offer in
             let isInstalled = store.installed.contains(where: offer.matches)
             Button { onInstall(offer) } label: {

@@ -291,34 +291,6 @@ final class GameplayOverlayModel {
         overlayRoute = .paused
     }
 
-    /// Presents a child sheet from the route. Dismissal returns to `.paused` unless a teardown already left it.
-    func childPresentedBinding(_ child: QuickMenuDestination) -> Binding<Bool> {
-        // Half open, runtimeQuickMenuOverlay hosts the child instead and a fold keeps the route.
-        Binding(
-            get: { [self] in overlayRoute == .pausedPresenting(child) && !appState.hingePartiallyOpen },
-            set: { [self] isPresented in
-                guard !isPresented, !appState.hingePartiallyOpen else { return }
-                if case .pausedPresenting(let active) = overlayRoute, active == child {
-                    overlayRoute = .paused
-                }
-            }
-        )
-    }
-
-    /// Same hand-off as childPresentedBinding, but the sheet's content is the request.
-    var reportRequestBinding: Binding<ReportSheetRequest?> {
-        Binding(
-            get: { [self] in
-                overlayRoute == .pausedPresenting(.reportProblem) && !appState.hingePartiallyOpen ? reportRequest : nil
-            },
-            set: { [self] request in
-                guard request == nil, !appState.hingePartiallyOpen else { return }
-                reportRequest = nil
-                if overlayRoute == .pausedPresenting(.reportProblem) { overlayRoute = .paused }
-            }
-        )
-    }
-
     private func openPerGameSettingsForCurrentGame(
         gameMenuAvailable: Bool,
         initiallySelectingGameController: Bool = false,
@@ -382,7 +354,7 @@ final class GameplayOverlayModel {
         // Leave the overlay first, so the pause state cannot re-pause a resetting VM.
         overlayRoute = .hidden
         session.resetCurrentVM()
-        feedback.presentStatusMessage(settings.localized("Restarting ROM..."))
+        feedback.presentStatusMessage(settings.localized("Restarting game..."))
     }
 
     func clearCurrentGameCache(gameMenuAvailable: Bool) {
@@ -391,8 +363,8 @@ final class GameplayOverlayModel {
             return
         }
 
-        let message = ARMSX2Bridge.clearCache(forISO: gameName)
-        feedback.presentStatusMessage(message)
+        feedback.presentStatusMessage(settings.localized(ARMSX2Bridge.clearCache(forISO: gameName)
+            ? "The cache of this game is empty now." : "This game could not be recognized, so nothing was deleted."))
     }
 
     func changeDisc(to discName: String) {

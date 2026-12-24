@@ -44,6 +44,8 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                             }
                         }
 
+                        Spacer(minLength: 4)
+
                         Image(systemName: model.expandedLayerIDs.contains(layer.id) ? "chevron.down" : "chevron.forward")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(panelSecondaryTextColour)
@@ -58,8 +60,9 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                     model.toggleLayerExpansion(layer)
                 }
 
-                Spacer(minLength: 4)
+            }
 
+            HStack(spacing: 0) {
                 shaderActionButton(
                     systemImage: model.isLayerHidden(layer)
                         ? "eye.slash.fill" : "eye.fill",
@@ -81,6 +84,8 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                     onShare(layer)
                 }
 
+                Spacer(minLength: 0)
+
                 ShaderPassReorderButton(
                     canMoveUp: model.canMove(layer, offset: -1),
                     canMoveDown: model.canMove(layer, offset: 1),
@@ -91,13 +96,15 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                     onMoveDown: { model.move(layer, offset: 1, host: host) }
                 )
 
+                Spacer(minLength: 0)
+
                 shaderActionButton(
                     systemImage: "minus.circle.fill",
                     color: .red,
                     label: settings.localized("Remove Shader Layer"),
                     id: layerRemoveTargetID(layer)
                 ) {
-                    model.removeLayer(layer, host: host)
+                    askToRemove()
                 }
             }
 
@@ -118,6 +125,13 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func askToRemove() {
+        ControllerPrompt.shared.ask(String(format: settings.localized("Remove %@?"), layer.name), message: "", actions: [
+            .cancel,
+            .init(title: settings.localized("Remove"), isDestructive: true) { model.removeLayer(layer, host: host) },
+        ])
     }
 
     private func shaderPassRow(_ pass: ShaderPassDescriptor) -> some View {
@@ -212,7 +226,7 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
         } label: {
             Image(systemName: systemImage)
                 .foregroundStyle(color)
-                .frame(width: 32, height: 32)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)

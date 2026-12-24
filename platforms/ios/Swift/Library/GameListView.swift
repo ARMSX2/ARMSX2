@@ -38,6 +38,7 @@ struct GameListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Card text uses fixed point sizes, so this carries Larger Text into them.
     @ScaledMetric(relativeTo: .body) private var dynamicTypeTextScale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.menuTabBarContentMargin) private var tabBarMargin
@@ -73,13 +74,13 @@ struct GameListView: View {
     private var resolvedGameNameTextScale: CGFloat {
         CGFloat(
             min(max(appearance.activeGameNameTextScaleBinding(isLandscape: controller.usesLandscapeGameCardScale).wrappedValue, 0.75), 1.5)
-        ) * dynamicTypeTextScale
+        ) * min(dynamicTypeTextScale, 2.35)
     }
 
     private var resolvedGameInfoTextScale: CGFloat {
         CGFloat(
             min(max(appearance.activeGameInfoTextScaleBinding(isLandscape: controller.usesLandscapeGameCardScale).wrappedValue, 0.75), 1.5)
-        ) * dynamicTypeTextScale
+        ) * min(dynamicTypeTextScale, 2.35)
     }
 
     private var resolvedGameCoverCornerRadius: CGFloat {
@@ -130,12 +131,13 @@ struct GameListView: View {
             hideRegionFlag: controller.hideRegionFlag,
             hideRunningIndicator: controller.hideRunningIndicator,
             singleLineGameNames: controller.singleLineGameNames,
+            isVeryLargeText: dynamicTypeSize.isAccessibilitySize,
             runningLabel: settings.localized("Running"),
             externalLabel: settings.localized("External"),
             ownSettingsLabel: settings.localized("Has its own settings"),
             regionLabel: settings.localized("Region"),
-            addToFavoritesLabel: settings.localized("Add to favorites"),
-            removeFromFavoritesLabel: settings.localized("Remove from favorites"),
+            addToFavoritesLabel: settings.localized("Add to Favourites"),
+            removeFromFavoritesLabel: settings.localized("Remove from Favourites"),
             contextMenuLabel: settings.localized("Menu"),
             cardFocusedColor: settings.appearance.controllerCardFocusedColor,
             favoriteGlowEnabled: settings.appearance.favoriteGlowingEffectEnabled,
@@ -193,7 +195,7 @@ struct GameListView: View {
                 displayedRunningGameName: folder == nil ? controller.displayedRunningGameName : nil,
                 hasCustomBackground: hasCustomBackground
             )
-        } else if appearance.libraryLayout == "grid" {
+        } else if appearance.libraryLayout == "grid" || controller.usesTwoColumnList {
             GameLibraryGridLayout(
                 library: library,
                 items: library.arrangement.items,
@@ -204,7 +206,8 @@ struct GameListView: View {
                 displayedRunningGameName: folder == nil ? controller.displayedRunningGameName : nil,
                 showsPageOwnedLargeTitle: showsPageOwnedLargeTitle && folder == nil,
                 useGamesLogo: useGamesLogo,
-                hasCustomBackground: hasCustomBackground
+                hasCustomBackground: hasCustomBackground,
+                rows: controller.usesTwoColumnList
             )
         } else {
             GameLibraryListLayout(
@@ -278,7 +281,9 @@ struct GameListView: View {
                                 .environment(\.uiAccentColour, folder?.color?.color ?? accentColour)
                                 // A stable identity per page, so rotation never reuses the old scroll offset.
                                 .id(libraryPresentationIdentity(for: geo.size) + (folder?.id ?? ""))
-                                .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+                                // A list that scales is back at its top once the animation ends.
+                                .transition(reduceMotion || appearance.libraryLayout != "grid"
+                                    ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
                         }
                         .animation(.smooth(duration: reduceMotion ? 0.15 : 0.3), value: folder?.id)
                         // A game let go between two tiles goes where the tiles already made room.
@@ -307,12 +312,6 @@ struct GameListView: View {
                                 .padding(.bottom, isShort ? 0 : tabBarMargin)
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        ZStack {
-                            if showsMenuHint { menuHint }
-                        }
-                        .animation(.easeOut(duration: 0.3), value: showsMenuHint)
-                    }
                     .overlay(alignment: .leading) {
                         if library.arrangement.openFolder != nil {
                             LibraryFolderSwipeBack(controller: controller)
@@ -320,6 +319,19 @@ struct GameListView: View {
                     }
                     // One persistent glass sampling group for the cards, outside the orb field.
                     .stableMenuContentGlassContainer()
+                    // Outside the group: the cards' glass draws over anything inside it.
+                    .overlay(alignment: .bottom) {
+                        ZStack {
+                            if let progress = coverStore.downloadProgress, !library.arrangement.isEditing {
+                                CoverDownloadBar(progress: progress, stop: library.stopCoverDownload)
+                                    .padding(.bottom, tabBarMargin + (library.arrangement.openFolder == nil || isShort ? 8 : 60))
+                            } else if showsMenuHint {
+                                menuHint
+                            }
+                        }
+                        .animation(.easeOut(duration: 0.3), value: showsMenuHint)
+                        .animation(.easeOut(duration: 0.3), value: coverStore.downloadProgress == nil)
+                    }
                     .overlay {
                         if library.arrangement.isEditing {
                             LibraryViewOptionsPanel(
@@ -456,13 +468,21 @@ struct GameListView: View {
                     }
                 }
             } message: {
-                Text("Use ${serial}, ${title}, or ${filetitle}. Default: \(CoverStore.defaultCoverURLTemplate)")
+                Text(settings.localized("The web address covers are downloaded from. ${serial} stands for the game's serial, ${title} for its name and ${filetitle} for its file name. Leave it empty for the built-in source."))
             }
             .alert(settings.localized("Search Games"), isPresented: $controller.showsSearchField) {
                 TextField(settings.localized("Search Games"), text: $controller.searchDraft)
                     .autocorrectionDisabled()
                 Button(settings.localized("Cancel"), role: .cancel) {}
                 Button(settings.localized("OK")) { controller.search(controller.searchDraft) }
+            }
+            .alert(settings.localized("Rename"), isPresented: Binding(
+                get: { controller.touchRenameTarget != nil },
+                set: { if !$0 { controller.touchRenameTarget = nil } }
+            ), presenting: controller.touchRenameTarget) { game in
+                TextField(settings.localized("Name"), text: $controller.renameDraft)
+                Button(settings.localized("Cancel"), role: .cancel) {}
+                Button(settings.localized("Save")) { library.renameGame(game, to: controller.renameDraft) }
             }
                 .sheet(isPresented: $controller.showGameImporter) {
                     ImportDocumentPicker(
@@ -494,7 +514,7 @@ struct GameListView: View {
                         library.loadGames()
                     case .failure(let error):
                         if !FileImportHandler.isUserCancelledPickerError(error) {
-                            coverStore.lastCoverMessage = "Cover import failed: \(error.localizedDescription)"
+                            coverStore.lastCoverMessage = settings.localized("The cover could not be saved.") + "\n" + error.localizedDescription
                             coverStore.showCoverAlert = true
                         }
                         controller.pendingCoverGameName = nil
@@ -641,7 +661,7 @@ struct GameListView: View {
                 ) {
                     DiscLinkPicker(
                         discs: library.games.filter { !$0.isELF && $0.id != game.id },
-                        hasLinkedDisc: ARMSX2Bridge.linkedDiscPath(forELF: game.bootName)?.isEmpty == false
+                        linkedPath: ARMSX2Bridge.linkedDiscPath(forELF: game.bootName)
                     ) { selected in
                         library.setLinkedDisc(selected, for: game)
                     }
@@ -805,5 +825,43 @@ struct GameListView: View {
         controller.reduceMotion = reduceMotion
         controller.layoutDirection = layoutDirection
         controller.sharedMenuControllerInput = sharedMenuControllerInput
+    }
+}
+
+private struct CoverDownloadBar: View {
+    let progress: (done: Int, total: Int)
+    let stop: () -> Void
+
+    @State private var settings = SettingsStore.shared
+    @Environment(\.uiAccentColour) private var accentColour
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(settings.localized("Downloading Covers"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(OverlayTheme.textPrimary)
+                ProgressView(value: Double(progress.done), total: Double(progress.total)) {
+                    Text(String(format: settings.localized("%d of %d"), progress.done, progress.total))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(OverlayTheme.textSecondary)
+                }
+                .tint(accentColour)
+            }
+            .accessibilityElement(children: .combine)
+            Button(settings.localized("Stop"), action: stop)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(accentColour)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+                .buttonStyle(.plain)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .padding(.vertical, 6)
+        .background(OverlayFrostBackground().clipShape(.rect(cornerRadius: 14, style: .continuous)))
+        .frame(maxWidth: 360)
+        .padding(.horizontal, 16)
+        .transition(.opacity)
     }
 }

@@ -288,7 +288,7 @@ extension GameLibraryControllerCoordinator {
         let usesCoverFlow = usesLandscapeCoverFlow
         let nextIndex: Int
 
-        if appearance.libraryLayout != "grid" {
+        if appearance.libraryLayout != "grid" && !usesTwoColumnList {
             switch direction.verticalComponent {
             case .up:
                 if currentIndex == 0, canFocusNowRunning {
@@ -315,12 +315,7 @@ extension GameLibraryControllerCoordinator {
                 return false
             }
         } else {
-            let columnCount = GameLibraryGridLayout.gameGridColumnCount(
-                for: libraryContainerSize.width,
-                cardScale: resolvedGameCardScale,
-                widthScale: resolvedGameCardWidthScale,
-                gapScale: resolvedGameCardGapScale
-            )
+            let columnCount = gridColumnCount
             let rowStart = (currentIndex / columnCount) * columnCount
             let rowEnd = min(library.arrangement.items.count - 1, rowStart + columnCount - 1)
             switch direction {
@@ -386,13 +381,8 @@ extension GameLibraryControllerCoordinator {
             )
         }
         let staysInGridRow: Bool
-        if !usesCoverFlow, appearance.libraryLayout == "grid" {
-            let columnCount = GameLibraryGridLayout.gameGridColumnCount(
-                for: libraryContainerSize.width,
-                cardScale: resolvedGameCardScale,
-                widthScale: resolvedGameCardWidthScale,
-                gapScale: resolvedGameCardGapScale
-            )
+        if !usesCoverFlow, appearance.libraryLayout == "grid" || usesTwoColumnList {
+            let columnCount = gridColumnCount
             staysInGridRow = currentIndex / columnCount
                 == nextIndex / columnCount
         } else {
@@ -421,7 +411,7 @@ extension GameLibraryControllerCoordinator {
         direction: MenuControllerCommand
     ) -> Bool {
         // List mode renders Resume and Stop as separate vertical rows.
-        if appearance.libraryLayout != "grid" {
+        if appearance.libraryLayout != "grid" && !usesTwoColumnList {
             if action == .resume, direction.verticalComponent == .down {
                 focusNowRunning(.stop)
                 return true

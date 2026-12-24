@@ -658,8 +658,12 @@ final class PadEditor {
         slice = defaultSlice(slot)
     }
 
-    /// L3 and R3 start hidden, so only a hide the player made counts here.
-    var hasHidden: Bool { Self.pieceIDs.contains { isHidden($0) && !PadLayoutStore.hiddenByDefault.contains($0) } }
+    /// Buttons drawn faded here. Extra buttons are off the pad instead.
+    var hasHidden: Bool { Self.pieceIDs.contains { isHidden($0) && !PadLayoutStore.isExtra($0) } }
+
+    private var addedIDs: [String] {
+        (Self.pieceIDs.filter(PadLayoutStore.isExtra) + draft.customButtons.map(\.id)).filter { !isHidden($0) }
+    }
 
     /// Hidden and held buttons are one set for every orientation.
     private var sharedChanged: Bool {
@@ -675,7 +679,7 @@ final class PadEditor {
     // Every piece shows on its own key, so the old editor's group keys can go.
     private var shownAll: [String: Bool] {
         var visibility = draft.controlVisibility
-        for id in Self.pieceIDs where isHidden(id) && !PadLayoutStore.hiddenByDefault.contains(id) { visibility[id] = true }
+        for id in Self.pieceIDs where isHidden(id) && !PadLayoutStore.isExtra(id) { visibility[id] = true }
         visibility["dpad"] = nil
         visibility["action"] = nil
         return visibility
@@ -692,10 +696,14 @@ final class PadEditor {
 
     var isAllDefault: Bool { PadEditorSlot.allCases.allSatisfy(isDefault) && !sharedChanged }
 
-    /// Hidden pieces are not per orientation, so they stay as they are.
+    var canResetSlot: Bool { !isDefault(slot) || !addedIDs.isEmpty }
+
+    /// Hidden pieces are not per orientation, so they stay as they are. Added buttons go, everywhere.
     func resetSlot() {
-        guard !isDefault(slot) else { return }
-        record()
+        guard canResetSlot else { return }
+        recordingVisibility {
+            for id in addedIDs { draft.controlVisibility[id] = nil }
+        }
         slice = defaultSlice(slot)
         restarted()
     }

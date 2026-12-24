@@ -109,14 +109,14 @@ struct OrbitKeysEditorPanel: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(title), \(subtitle) mode")
-        .accessibilityValue(isActive ? "On" : "Off")
+        .accessibilityLabel("\(title), \(subtitle)")
+        .accessibilityValue(SettingsStore.shared.localized(isActive ? "On" : "Off"))
     }
 
     private var holdBackspaceButton: some View {
         controlLabel(
             title: "L1",
-            subtitle: "Delete",
+            subtitle: SettingsStore.shared.localized("Delete"),
             color: themeAccent,
             isActive: model.isLeftShoulderHeld
         )
@@ -131,14 +131,14 @@ struct OrbitKeysEditorPanel: View {
                 }
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("L1, Delete")
-        .accessibilityHint("Press and hold to repeatedly delete")
+        .accessibilityLabel("L1, " + SettingsStore.shared.localized("Delete"))
+        .accessibilityHint(SettingsStore.shared.localized("Hold to keep deleting."))
     }
 
     private var holdSpaceButton: some View {
         controlLabel(
             title: "R1",
-            subtitle: "Space",
+            subtitle: SettingsStore.shared.localized("Space"),
             color: themeAccent,
             isActive: model.isRightShoulderHeld
         )
@@ -153,7 +153,7 @@ struct OrbitKeysEditorPanel: View {
                 }
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("R1, Space")
+        .accessibilityLabel("R1, " + SettingsStore.shared.localized("Space"))
     }
 
     private func controlLabel(
@@ -172,6 +172,8 @@ struct OrbitKeysEditorPanel: View {
                     )
                 )
             Text(subtitle)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .font(
                     .system(
                         size: usesExpandedMetrics ? 12 : 8.5,
@@ -207,12 +209,7 @@ struct OrbitKeysEditorPanel: View {
                     )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(model.showsKeyboardSwitchAction ? keyboardSwitchLabel : "Send text")
-            .accessibilityHint(
-                model.showsKeyboardSwitchAction
-                    ? "Switches between OrbitKeys and the normal keyboard"
-                    : "Inserts the text and closes the keyboard"
-            )
+            .accessibilityLabel(model.showsKeyboardSwitchAction ? keyboardSwitchLabel : SettingsStore.shared.localized("Done"))
 
             settingsButton
 
@@ -232,14 +229,13 @@ struct OrbitKeysEditorPanel: View {
                     )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Close keyboard")
-            .accessibilityHint("Closes the keyboard without changing the saved text")
+            .accessibilityLabel(SettingsStore.shared.localized("Cancel"))
         }
         .fixedSize()
     }
 
     private var keyboardSwitchLabel: String {
-        model.usesFullQwerty ? "Switch to OrbitKeys" : "Switch to normal keyboard"
+        SettingsStore.shared.localized(model.usesFullQwerty ? "Switch to OrbitKeys" : "Switch to the normal keyboard")
     }
 
     private var editorControlHeight: CGFloat {
@@ -269,8 +265,7 @@ struct OrbitKeysEditorPanel: View {
                 )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Keyboard settings")
-        .accessibilityHint("Configure L3 layout, R3 icons, and orbit effects")
+        .accessibilityLabel(SettingsStore.shared.localized("Keyboard Settings"))
     }
 }
 
@@ -337,8 +332,8 @@ struct OrbitKeysTextField: View {
             cornerRadius: 16
         )
         .accessibilityLabel(
-            model.text.isEmpty ? "Text field, empty"
-                : model.masksText ? "Secure text field, \(model.characters.count) characters" : "Text field, \(model.text)"
+            model.text.isEmpty ? SettingsStore.shared.localized("Empty text field")
+                : model.masksText ? SettingsStore.shared.localized(format: "Password, %d characters", model.characters.count) : model.text
         )
     }
 }

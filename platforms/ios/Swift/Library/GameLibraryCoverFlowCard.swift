@@ -121,6 +121,7 @@ struct GameLibraryCoverFlowCard: View {
                                 )
                                 .multilineTextAlignment(.center)
                                 .lineLimit(style.gameNameLineLimit)
+                                .minimumScaleFactor(style.gameNameMinimumScale)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(
                                     width: metrics.textWidth,

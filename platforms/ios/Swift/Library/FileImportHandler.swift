@@ -42,8 +42,8 @@ final class FileImportHandler {
     // but include explicit .bin/.rom types so sideloaded Files providers expose them.
     static let biosContentTypes: [UTType] = broaderContentTypes(for: biosExtensionList)
     static let pnachContentTypes: [UTType] = Array(Set([.item, .data, .content, .text, .plainText] + contentTypes(for: pnachExtensionList + ["txt", "patch"])))
-    static let pnachImportNeedsGameMessage = "PNACH patches need to be imported for a specific game. Boot a game first or long-press a game in your library, then import the patch."
-    static let pnachCheatBlockedByHardcoreMessage = "PNACH cheat import is blocked while RetroAchievements Hardcore Mode is enabled."
+    static let pnachImportNeedsGameMessage = "A PNACH file belongs to one game. Start that game first, or hold it in your library, then import the file."
+    static let pnachCheatBlockedByHardcoreMessage = "Cheats can't be imported while RetroAchievements Hardcore Mode is on."
     nonisolated static let packedExtensions: Set<String> = ["zip", "7z", "rar"]
     static let packedFileMessage = "ZIP, 7z and RAR files must be unpacked first. Tap the file in the Files app (7z and RAR may need another app), then import the game or BIOS file inside."
     private static let cueFileMessage = "A .cue file does not hold the game. Import the .bin file that belongs to it."
@@ -191,9 +191,10 @@ final class FileImportHandler {
             file.lowercased().hasSuffix(".cue") && importedGames.contains { $0.name.hasPrefix((file as NSString).deletingPathExtension) }
         }
 
+        let settings = SettingsStore.shared
         var lines: [String] = []
         if !imported.isEmpty {
-            lines.append(imported.count == 1 ? imported[0] : "Imported \(imported.count) files.")
+            lines.append(imported.count == 1 ? imported[0] : settings.localized(format: "Files imported: %d", imported.count))
         }
         if !rejected.isEmpty {
             lines.append(Self.unsupportedImportMessage(for: rejected, destination: preferredDestination))
@@ -202,7 +203,7 @@ final class FileImportHandler {
             lines.append(failed.joined(separator: "\n"))
         }
 
-        if lines.isEmpty { lines = ["No files imported."] }
+        if lines.isEmpty { lines = [settings.localized("No files imported.")] }
         if showImportAlert, let unread = lastImportMessage { lines.insert(unread, at: 0) }
         presentImportResult(lines.joined(separator: "\n"))
         return importedGames
@@ -221,14 +222,11 @@ final class FileImportHandler {
 
     static func replacementConfirmationMessage(for fileNames: [String]) -> String {
         let visibleFileNames = fileNames.prefix(3)
-        var lines = [
-            "Some selected files already exist. Replacing them will overwrite the current copies.",
-            "",
-            fileNames.count == 1 ? "Existing file:" : "Existing files:"
-        ]
+        let settings = SettingsStore.shared
+        var lines = [settings.localized("These files are already there. Replace overwrites them:"), ""]
         lines.append(contentsOf: visibleFileNames)
         if fileNames.count > visibleFileNames.count {
-            lines.append("...and \(fileNames.count - visibleFileNames.count) more.")
+            lines.append(settings.localized(format: "…and %d more.", fileNames.count - visibleFileNames.count))
         }
         return lines.joined(separator: "\n")
     }
@@ -310,7 +308,7 @@ final class FileImportHandler {
 
         guard allowReplacingExistingFiles || ImportFileCopier.isSameFile(url, destination)
             || !FileManager.default.fileExists(atPath: destination.path) else {
-            return .failure("\(fileName) already exists. Import it again and choose Replace to overwrite the current copy.")
+            return .failure(SettingsStore.shared.localized(format: "%@ is already there. Import it again and choose Replace to overwrite it.", fileName))
         }
 
         // Copy file
@@ -325,7 +323,8 @@ final class FileImportHandler {
             }
             NSLog("[ARMSX2 iOS Import] %@ imported: %@ -> %@", category, fileName, destination.path)
             let importedGame = category == "Game" ? ImportedGame(name: fileName, fileURL: destination) : nil
-            return .success("\(category) imported: \(fileName)", importedGame: importedGame)
+            return .success(SettingsStore.shared.localized(format: category == "Game" ? "Game imported: %@" : "BIOS imported: %@", fileName),
+                            importedGame: importedGame)
         } catch let error as ImportFileCopier.NoSpace {
             let missing = ByteCountFormatter.string(fromByteCount: error.missing, countStyle: .file)
             return .failure("\(fileName): " + String(format: SettingsStore.shared.localized("Needs %@ more free space."), missing))
@@ -360,7 +359,7 @@ final class FileImportHandler {
         switch outcome {
         case .success:
             NSLog("[ARMSX2 iOS Import] PNACH imported: %@", fileName)
-            return .success("PNACH imported for \((name as NSString).lastPathComponent)")
+            return .success(PatchStore.text("PNACH file imported for %@.", (name as NSString).lastPathComponent))
         case .invalid(let reason):
             return .failure(Self.failedPNACHImportMessage(for: fileName, errorDescription: reason))
         case .blockedByHardcore:
@@ -377,11 +376,11 @@ final class FileImportHandler {
     }
 
     static func failedGamePickerMessage(errorDescription: String) -> String {
-        "Game import failed. Try importing a supported PS2 game image.\n\(errorDescription)"
+        SettingsStore.shared.localized("The games could not be imported.") + "\n" + errorDescription
     }
 
     static func failedBIOSPickerMessage(errorDescription: String) -> String {
-        "BIOS import failed. Try importing a PS2 BIOS dump.\n\(errorDescription)"
+        SettingsStore.shared.localized("The BIOS could not be imported.") + "\n" + errorDescription
     }
 
     static func failedPNACHPickerMessage(errorDescription: String) -> String {
@@ -416,15 +415,15 @@ final class FileImportHandler {
     }
 
     private static func oversizedBIOSImportMessage(for fileName: String) -> String {
-        "This file is too large to be a normal PS2 BIOS dump: \(fileName). Try importing a BIOS dump between 1 MB and 50 MB, usually \(formatList(biosExtensionList))."
+        SettingsStore.shared.localized(format: "%@ is too big for a PS2 BIOS. A BIOS is between 1 MB and 50 MB.", fileName)
     }
 
     private static func unreadablePNACHImportMessage(for fileName: String) -> String {
-        "\(fileName) is not a readable PNACH patch. PNACH patches need to be UTF-8 or ASCII text."
+        PatchStore.text("%@ is not a readable PNACH file.", fileName)
     }
 
     private static func failedPNACHImportMessage(for fileName: String, errorDescription: String) -> String {
-        "PNACH import failed for \(fileName). Check that this is a text patch for the selected game.\n\(errorDescription)"
+        PatchStore.text("%@ could not be imported. Check that it is a PNACH file for this game.", fileName) + "\n" + PatchStore.text(errorDescription)
     }
 
     private static func formatList(_ extensions: [String]) -> String {

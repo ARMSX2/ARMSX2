@@ -10,7 +10,7 @@ struct HardwareFixesSettingsView: View {
     var body: some View {
         SettingsForm(order: order) {
             SettingsGroup {
-                SettingsNote("Most games should use Automatic or Default.", warning: true)
+                SettingsNote("Change these only when a game looks wrong.", warning: true)
                 SettingsToggle("Accurate Alpha Test", id: "settings.graphics.accurate-alpha-test",
                                isOn: $settings.hwAccurateAlphaTest,
                                line: "Better shadows and decals in some games.", default: false)

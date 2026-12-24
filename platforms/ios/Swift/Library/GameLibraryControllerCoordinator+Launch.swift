@@ -217,6 +217,11 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
+    func openBIOSImporter() {
+        MenuAudioPackManager.shared.playEvent(.contextMenu)
+        BIOSLibraryState.shared.wantsImport = true
+    }
+
     func openGameImporter() {
         MenuAudioPackManager.shared.playEvent(.contextMenu)
         showGameImporter = true

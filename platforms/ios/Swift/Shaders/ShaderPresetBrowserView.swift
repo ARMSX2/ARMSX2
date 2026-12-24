@@ -56,12 +56,12 @@ struct ShaderPresetBrowserView: View {
                     Button {
                         selectedFolder = child
                     } label: {
-                        Label(child.name, systemImage: "folder")
+                        Label(localized(child.name), systemImage: "folder")
                     }
                     .buttonStyle(.plain)
                     .controllerAccessibilityActionTarget(
                         id: folderTargetID(child),
-                        label: child.name
+                        label: localized(child.name)
                     ) {
                         selectedFolder = child
                     }
@@ -111,9 +111,14 @@ struct ShaderPresetBrowserView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(localized("Done"), action: close)
+            }
+        }
         .navigationDestination(item: $selectedFolder) { child in
             ShaderPresetBrowserView(
-                title: child.name,
+                title: localized(child.name),
                 folder: child,
                 selectedToken: selectedToken,
                 localized: localized,
@@ -184,7 +189,7 @@ struct ShaderPresetBrowserView: View {
         if !searchText.isEmpty {
             return localized("Nothing here matches that search.")
         }
-        return localized("Nothing saved yet. Presets you save under Parameters show up here.")
+        return localized("Nothing saved yet. Presets you save show up here.")
     }
 
     private var controllerTargetOrder: [String] {
@@ -227,11 +232,11 @@ struct ShaderPresetBrowserView: View {
 
     private func select(_ preset: ShaderPresetFile) {
         onSelect(preset.token)
-        if let onClose {
-            onClose()
-        } else {
-            dismiss()
-        }
+        close()
+    }
+
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
     }
 
     @ViewBuilder
@@ -438,7 +443,7 @@ private struct ShaderDownloadManagerView: View {
                 get: { deletionFailure != nil },
                 set: { if !$0 { deletionFailure = nil } }
             ),
-            message: deletionFailure?.message ?? "",
+            message: localized(deletionFailure?.message ?? ""),
             actions: [.ok]
         )
     }

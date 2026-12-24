@@ -63,6 +63,9 @@ struct LibraryTileEditing: ViewModifier {
             .listRowBackground(row ? Color.clear : nil)
     }
 
+    /// Two columns have their neighbours at the sides, as the grid has.
+    private var stacked: Bool { row && !controller.usesTwoColumnList }
+
     private func outline(_ opacity: Double, fill: Double) -> some View {
         RoundedRectangle(cornerRadius: row ? 16 : style.resolvedGameCardCornerRadius)
             .fill(accentColour.opacity(fill))
@@ -108,15 +111,15 @@ struct LibraryTileEditing: ViewModifier {
                     let x = location.x / proxy.size.width, y = location.y / proxy.size.height
                     arrangement.hover(
                         over: item.key,
-                        middle: (row || abs(x - 0.5) < 0.28) && abs(y - 0.5) < 0.3,
-                        after: row ? y > 0.5 : (x > 0.5) != (layoutDirection == .rightToLeft)
+                        middle: (stacked || abs(x - 0.5) < 0.28) && abs(y - 0.5) < 0.3,
+                        after: stacked ? y > 0.5 : (x > 0.5) != (layoutDirection == .rightToLeft)
                     )
                 } dropped: {
                     controller.dropLibraryItem()
                 })
         }
         .overlay(alignment: .topLeading) {
-            LibraryTileMenu(item: item, arrangement: arrangement, row: row)
+            LibraryTileMenu(item: item, arrangement: arrangement, stacked: stacked)
         }
         .overlay(alignment: .bottomTrailing) {
             // On the corner, clear of a long title.
@@ -150,15 +153,15 @@ struct LibraryTileEditing: ViewModifier {
 private struct LibraryTileMenu: View {
     let item: LibraryItem
     let arrangement: LibraryArrangement
-    let row: Bool
+    let stacked: Bool
 
     @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         let settings = SettingsStore.shared
         let keys = arrangement.items.map(\.key)
-        let forward = row ? "Move Down" : layoutDirection == .rightToLeft ? "Move Left" : "Move Right"
-        let backward = row ? "Move Up" : layoutDirection == .rightToLeft ? "Move Right" : "Move Left"
+        let forward = stacked ? "Move Down" : layoutDirection == .rightToLeft ? "Move Left" : "Move Right"
+        let backward = stacked ? "Move Up" : layoutDirection == .rightToLeft ? "Move Right" : "Move Left"
         Menu {
             if case .folder(let folder, _) = item {
                 Button(settings.localized("Customize Folder"), systemImage: "paintpalette") {

@@ -13,11 +13,11 @@ enum ARMSX2LogoStoreError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notPNG:
-            return "Select a PNG image named logo.png."
+            return "Choose a picture named logo.png."
         case .invalidImage:
-            return "The selected file is not a readable PNG image."
+            return "This is not a PNG picture."
         case .imageTooLarge:
-            return "The logo image is too large. Choose a PNG smaller than 16 MB and 8192 pixels per side."
+            return "The picture is too big. It can be up to 16 MB, and up to 8192 pixels wide and high."
         }
     }
 }

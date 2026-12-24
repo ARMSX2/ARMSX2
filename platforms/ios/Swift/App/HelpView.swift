@@ -32,73 +32,98 @@ private enum HelpTopic: Hashable, Identifiable {
 }
 
 private let helpData: [HelpSection] = [
-    HelpSection(title: "Settings Guide", icon: "gearshape", items: [
+    HelpSection(title: "First Steps", icon: "flag", items: [
         HelpItem(
-            question: "EE / IOP / VU0 / VU1 (JIT vs Interpreter)",
-            answer: "Settings > Emulator > CPU. JIT (Recompiler) is much faster. Interpreter is slower but more stable. If a game crashes or behaves incorrectly, try switching single parts to Interpreter. Restart the game to apply."
+            question: "What do I need?",
+            answer: "A PS2 BIOS and your games. Make both from your own PS2 and your own discs. The app comes without them."
         ),
         HelpItem(
-            question: "Fast Boot",
-            answer: "Settings > Emulator. Skips the PS2 BIOS intro and boots the game directly. Some games require this OFF to initialize correctly (e.g. missing 3D graphics)."
+            question: "How do I add the BIOS?",
+            answer: "Open the BIOS tab, tap Import BIOS and choose the file you made from your PS2. BIN and ROM files work."
         ),
         HelpItem(
-            question: "Fastmem",
-            answer: "Settings > Emulator > CPU. Speeds up EE memory access via direct mapping. Turn it off if 3D graphics are broken. Restart the game to apply."
+            question: "How do I add games?",
+            answer: "Tap + in Games and choose Import Games. ISO, CHD, BIN, IMG, MDF, CSO, ZSO, GZ and ELF files work. Games on a drive or in another folder can stay where they are: add them in Settings > Storage with Add External Game Folder."
         ),
         HelpItem(
-            question: "VU1 Thread",
-            answer: "Settings > Emulator > Speedhacks. Runs VU1, the PS2's vector unit, on its own thread. Auto lets the emulator choose for each game; On and Off always apply."
+            question: "How do I get covers?",
+            answer: "Open the … menu in Games and choose Download Missing Covers. For a picture of your own, hold a game and choose Covers."
         ),
         HelpItem(
-            question: "Internal Resolution",
-            answer: "Settings > Graphics. 0.25x, 0.5x, and 0.75x are performance modes for heavy games. 1x is native PS2 resolution. 2x and higher look sharper but significantly increase GPU load."
+            question: "What can I do with a game?",
+            answer: "Tap it to play. Hold it for its own settings, covers, saves, cheats and texture packs."
+        ),
+        HelpItem(
+            question: "How do I pause or stop?",
+            answer: "Tap the menu button at the top right. There you can save, change the disc, speed up, restart or go back to your games."
+        ),
+    ]),
+    HelpSection(title: "Controls", icon: "gamecontroller", items: [
+        HelpItem(
+            question: "How do I use a controller?",
+            answer: "Connect it in the Bluetooth settings of your iPhone or iPad. It works right away and the buttons on the screen disappear. Change its buttons in Settings > Game Controller."
+        ),
+        HelpItem(
+            question: "How do I open the menu with a controller?",
+            answer: "Press two buttons together. Settings > Game Controller > Controller Shortcuts shows which ones, also for saving, loading and speeding up."
+        ),
+        HelpItem(
+            question: "How do I change the buttons on the screen?",
+            answer: "Move and resize them in the pause menu with Edit Virtual Pad Layout. Choose another look in Settings > Virtual Pad."
+        ),
+    ]),
+    HelpSection(title: "Saves", icon: "memorychip", items: [
+        HelpItem(
+            question: "What is the difference between a save and a save state?",
+            answer: "A save is made in the game itself and goes on a memory card, as on a PS2. A save state keeps the exact moment you are in: pause and choose Save / Load States. Save in the game too, because an app update can make old save states stop working."
+        ),
+        HelpItem(
+            question: "Does the app save by itself?",
+            answer: "Yes. Every 10 minutes and when you leave a game, it makes a save state in a slot of its own. Change this in Settings > Emulator."
+        ),
+        HelpItem(
+            question: "How do I keep my saves safe?",
+            answer: "Settings > Memory Cards > Back Up All Saves puts your memory cards and save states in one file. Restore Saves brings them back, also on another device."
+        ),
+        HelpItem(
+            question: "Can I use a save from somewhere else?",
+            answer: "Yes. Hold the game and choose PS2 Saves to import a save file. A whole memory card goes in with Settings > Memory Cards > Import Card."
+        ),
+    ]),
+    HelpSection(title: "When Something Is Wrong", icon: "exclamationmark.bubble", items: [
+        HelpItem(
+            question: "My game is slow",
+            answer: "Set Internal Resolution to 1x in Settings > Graphics and turn off shaders. Turn off Low Power Mode and let your device cool down. Some games are too heavy for older devices."
+        ),
+        HelpItem(
+            question: "My game does not start or looks wrong",
+            answer: "Hold the game, open Per-Game Settings and turn off Fast Boot. If you changed other settings there, use Reset All. Still wrong? Send a report."
+        ),
+        HelpItem(
+            question: "How do I report a problem?",
+            answer: "Pause and choose Report a Problem, or go to Settings > Diagnostics and tap the time you played. The app makes a file with the details that you can send."
+        ),
+    ]),
+    HelpSection(title: "Settings", icon: "gearshape", items: [
+        HelpItem(
+            question: "What does this setting do?",
+            answer: "Tap the ⓘ next to it. Looking for one? Type its name in the search field at the top of Settings."
+        ),
+        HelpItem(
+            question: "Cheats and widescreen",
+            answer: "Turn them on in Settings > Emulator, then restart the game. Your own cheat files go in through Cheats & Patches: hold the game or open the pause menu."
+        ),
+        HelpItem(
+            question: "Achievements",
+            answer: "Make a free account at RetroAchievements and log in under Settings > RetroAchievements. Hardcore Mode turns off cheats and loading save states."
         ),
         HelpItem(
             question: "Texture packs",
-            answer: "Settings > Texture Packs downloads packs from the shared catalog or imports a zip or tar.zst. They go to Documents/textures/[Game Serial]/replacements/. The same page can dump the textures a game uses to Documents/textures/[Game Serial]/dumps/. Dumping is for creators and can slow games down, so leave it off unless you are building a pack."
+            answer: "Settings > Texture Packs downloads packs with sharper pictures for some games. You can also import a pack there."
         ),
         HelpItem(
-            question: "Frame Limiter",
-            answer: "Settings > Frame Pacing. Limits display presentation to the selected FPS target while CPU, audio, and game timing remain at 100%. Turning it off presents every available frame and can increase heat and battery use."
-        ),
-        HelpItem(
-            question: "Patches and cheats",
-            answer: "GameDB fixes for single games are under Settings > Emulator > Game Fixes. The patch and cheat switches are under Settings > Emulator. PNACH cheats can be imported from the in-game quick menu; ARMSX2 iOS renames them to the current game's Serial_CRC.pnach and keeps // comments compatible with the core parser."
-        ),
-        HelpItem(
-            question: "Per-Game Settings",
-            answer: "Hold a game in the library to open its menu, with its settings, cover, saves and cheats."
-        ),
-        HelpItem(
-            question: "Memory cards",
-            answer: "The Memory Cards settings page can create 8 MB, 16 MB, 32 MB, 64 MB, or folder memory cards, then assign them to Slot 1 or Slot 2. Restart the game to apply."
-        ),
-        HelpItem(
-            question: "RetroAchievements",
-            answer: "Enable RetroAchievements from Settings, then log in with your RetroAchievements account. The status panel shows whether the client is active, which game is being tracked, achievement progress, points, leaderboards, and rich presence. Hardcore mode is core-enforced and can restrict cheats, save states, and other non-hardcore features."
-        ),
-        HelpItem(
-            question: "Queue Size",
-            answer: "Settings > Frame Pacing. Number of pre-rendered frames. Higher values reduce frame drops but increase input latency. Default: 4."
-        ),
-    ]),
-    HelpSection(title: "Overlay", icon: "speedometer", items: [
-        HelpItem(
-            question: "Overlay presets",
-            answer: "Settings > Overlay (OSD). OFF hides the overlay. Simple shows FPS, speed, CPU, and indicators. Detail adds VPS, GPU, and resolution. Full also shows GS stats, settings, inputs, frame times, version, and hardware info."
-        ),
-        HelpItem(
-            question: "In-game toggle",
-            answer: "Tap the menu button (top-right) during gameplay and select Show/Hide Overlay. This toggles visibility without changing your preset."
-        ),
-    ]),
-    HelpSection(title: "Supported Formats", icon: "doc.circle", items: [
-        HelpItem(question: "Game formats", answer: "ISO, CHD, IMG, BIN, CSO, ZSO, GZ, ELF"),
-        HelpItem(question: "BIOS formats", answer: "BIN, ROM (dumped from your own PS2)"),
-        HelpItem(question: "Disc swapping", answer: "During gameplay, open the quick menu and choose Change Disc. ARMSX2 iOS can eject the current disc or switch to any imported ISO/CHD/IMG/BIN/CSO/ZSO/GZ disc image."),
-        HelpItem(
-            question: "Game covers",
-            answer: "Games default to a cover grid, with a toolbar button to switch back to list view. Open the Covers menu in Games to import local images, download missing covers, or edit the online Cover Source template. Templates support ${serial}, ${title}, and ${filetitle}; the default example is https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/${serial}.jpg. ARMSX2 iOS scans Documents/armsx2_covers, Documents/covers, the game folder, and Documents for JPG, PNG, WebP, HEIC, or HEIF images named after the game file, file stem, game title, or serial-like names such as SLUS-20312. This also works for CHD games when metadata can be resolved."
+            question: "Speed and frame rate on the screen",
+            answer: "Choose what you want to see in Settings > Overlay (OSD)."
         ),
     ]),
 ]

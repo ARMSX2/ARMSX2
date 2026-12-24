@@ -36,6 +36,20 @@ extension QuickMenuView {
 
     func saveScreenshot() {
         guard screenshotStatus != "Saving…" else { return }
+        // Asked once by iOS. After a no, only its Settings can turn it back on.
+        guard PHPhotoLibrary.authorizationStatus(for: .addOnly) != .denied else {
+            screenshotStatus = "No Photos access"
+            return ControllerPrompt.shared.ask(
+                settings.localized("No Photos access"),
+                message: settings.localized("Turn on Photos for ARMSX2 in the iOS Settings. iOS can close ARMSX2 when you change it, so save your game first."),
+                actions: [
+                    .cancel,
+                    .init(title: settings.localized("Open Settings")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    },
+                ]
+            )
+        }
         screenshotStatus = "Saving…"
         Task { screenshotStatus = await GameScreenshot.save() }
     }

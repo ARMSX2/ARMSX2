@@ -28,6 +28,7 @@ struct GameLibraryCardStyle: Equatable {
     let hideRegionFlag: Bool
     let hideRunningIndicator: Bool
     let singleLineGameNames: Bool
+    let isVeryLargeText: Bool
     let runningLabel: String
     let externalLabel: String
     let ownSettingsLabel: String
@@ -41,7 +42,16 @@ struct GameLibraryCardStyle: Equatable {
     let glowSecondaryColor: Color
 
     var gameNameLineLimit: Int {
-        singleLineGameNames ? 1 : 2
+        singleLineGameNames ? 1 : isVeryLargeText ? 3 : 2
+    }
+
+    /// A list row can grow, so very large text gets all the lines it needs there.
+    var rowNameLineLimit: Int? {
+        isVeryLargeText && !singleLineGameNames ? nil : gameNameLineLimit
+    }
+
+    var gameNameMinimumScale: CGFloat {
+        isVeryLargeText ? 0.5 : 1
     }
 }
 

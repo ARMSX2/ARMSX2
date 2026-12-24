@@ -222,13 +222,13 @@ struct DiscLinkPicker: View {
     @State private var settings = SettingsStore.shared
 
     let discs: [ISOEntry]
-    let hasLinkedDisc: Bool
+    let linkedPath: String?
     let onSelect: (ISOEntry?) -> Void
 
     var body: some View {
         NavigationStack {
             List {
-                if hasLinkedDisc {
+                if linkedPath != nil {
                     Button(settings.localized("Remove Disc Link"), role: .destructive) {
                         onSelect(nil)
                         dismiss()
@@ -243,9 +243,24 @@ struct DiscLinkPicker: View {
                             onSelect(disc)
                             dismiss()
                         } label: {
-                            Text(disc.displayName).lineLimit(1)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(disc.displayName)
+                                    if disc.displayName != disc.name {
+                                        Text(disc.name)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                if isLinked(disc) {
+                                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isLinked(disc) ? .isSelected : [])
                     }
                 }
             }
@@ -260,5 +275,13 @@ struct DiscLinkPicker: View {
         }
         .clipShape(.rect(cornerRadius: 26, style: .continuous))
         .glassSurface(clear: false, cornerRadius: 26)
+    }
+
+    /// Linking a playlist stores its first disc.
+    private func isLinked(_ disc: ISOEntry) -> Bool {
+        guard let linkedPath else { return false }
+        let linked = URL(fileURLWithPath: linkedPath).standardizedFileURL
+        return disc.fileURL?.standardizedFileURL == linked
+            || disc.discs.count > 1 && (disc.discs[0] as NSString).lastPathComponent == linked.lastPathComponent
     }
 }

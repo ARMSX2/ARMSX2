@@ -28,7 +28,7 @@ extension AppIconOption {
         AppIconOption(id: "appicon-christmas", displayName: "Christmas", previewName: "appicon-christmas"),
         AppIconOption(id: "appicon-dark", displayName: "Dark", previewName: "appicon-dark"),
         AppIconOption(id: "appicon-frosted", displayName: "Frosted", previewName: "appicon-frosted"),
-        AppIconOption(id: "appicon-gray", displayName: "Gray", previewName: "appicon-gray"),
+        AppIconOption(id: "appicon-gray", displayName: "Grey", previewName: "appicon-gray"),
         AppIconOption(id: "appicon-light", displayName: "Light", previewName: "appicon-light"),
         AppIconOption(id: "appicon-mystic", displayName: "Mystic Purple", previewName: "appicon-mystic"),
         AppIconOption(id: "appicon-purple", displayName: "Purple", previewName: "appicon-purple"),
@@ -131,7 +131,7 @@ struct AppIconSettingsView: View {
                 get: { logoImportError != nil },
                 set: { if !$0 { logoImportError = nil } }
             ),
-            message: logoImportError ?? "",
+            message: settings.localized(logoImportError ?? ""),
             actions: [.ok]
         )
     }
@@ -161,7 +161,7 @@ struct AppIconSettingsView: View {
                                 .padding(6)
                         }
 
-                    Text(settings.localized("logo.png"))
+                    Text(settings.localized("Your Logo"))
                         .controllerFocusedTextColor()
 
                     Spacer()
@@ -172,35 +172,22 @@ struct AppIconSettingsView: View {
                 .accessibilityElement(children: .combine)
             }
 
-            Button {
-                MenuAudioPackManager.shared.playEvent(.contextMenu)
-                showLogoImporter = true
-            } label: {
-                Label(
-                    settings.localized(logoStore.hasLogo ? "Replace Logo" : "Import Logo"),
-                    systemImage: "photo.badge.plus"
-                )
-            }
-            .controllerAccessibilityActionTarget(
-                label: settings.localized(logoStore.hasLogo ? "Replace Logo" : "Import Logo")
-            ) {
+            SettingsButton(logoStore.hasLogo ? "Replace Logo" : "Import Logo", id: "settings.app-icon.import-logo", icon: "photo.badge.plus") {
                 MenuAudioPackManager.shared.playEvent(.contextMenu)
                 showLogoImporter = true
             }
-            .settingsRow("settings.app-icon.import-logo")
 
             if logoStore.hasLogo {
-                Button(role: .destructive) {
-                    deleteLogo()
-                } label: {
-                    Label(settings.localized("Delete Logo"), systemImage: "trash")
+                SettingsButton("Delete Logo", id: "settings.app-icon.delete-logo", icon: "trash", role: .destructive) {
+                    ControllerPrompt.shared.ask(
+                        settings.localized("Delete Logo?"),
+                        message: settings.localized("Boot BIOS comes back in its place."),
+                        actions: [
+                            .cancel,
+                            .init(title: settings.localized("Delete"), isDestructive: true, run: deleteLogo),
+                        ]
+                    )
                 }
-                .controllerAccessibilityActionTarget(
-                    label: settings.localized("Delete Logo")
-                ) {
-                    deleteLogo()
-                }
-                .settingsRow("settings.app-icon.delete-logo")
             }
         }
     }
@@ -286,7 +273,7 @@ struct AppIconSettingsView: View {
     }
 
     private func rowTitle(_ option: AppIconOption) -> String {
-        option.isDefault ? settings.localized("Default") : option.displayName
+        settings.localized(option.displayName)
     }
 
     private func rowTapped(_ option: AppIconOption) {

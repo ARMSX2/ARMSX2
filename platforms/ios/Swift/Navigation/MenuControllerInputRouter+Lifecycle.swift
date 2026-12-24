@@ -226,6 +226,11 @@ extension MenuControllerInputRouter {
         }
     }
 
+    /// A finger gets the system keyboard. A controller can't reach that one.
+    var typesOnPad: Bool {
+        return isControllerNavigationEnabled
+    }
+
     func prepareControllerNavigationForInput() -> Bool {
         if isControllerNavigationEnabled { return true }
         guard pendingNavigationModeSwitchRequest == nil else { return false }

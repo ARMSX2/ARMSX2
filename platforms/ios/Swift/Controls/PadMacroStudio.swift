@@ -115,8 +115,7 @@ struct PadMacroStudio: View {
 /// The Studio over the paused game.
 struct PadMacroStudioPanel: View {
     let session: PadMacroSession
-    var onClose: (() -> Void)?
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @Environment(\.menuControllerInputRouter) private var controllerInput
 
     var body: some View {
@@ -139,6 +138,6 @@ struct PadMacroStudioPanel: View {
     }
 
     private func close() {
-        if let onClose { onClose() } else { dismiss() }
+        onClose()
     }
 }

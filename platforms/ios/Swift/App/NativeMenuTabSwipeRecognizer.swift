@@ -33,6 +33,9 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
         var onSwipe: (CGFloat) -> Void = { _ in }
         private var recognizesTabSwipes = true
         private weak var gestureHost: UIView?
+        /// A row with a swipe button keeps its own swipe, both to open and to close it.
+        private weak var touchedRow: UICollectionViewCell?
+        private var rowWasOpen = false
         private lazy var panGesture: UIPanGestureRecognizer = {
             let gesture = UIPanGestureRecognizer(
                 target: self,
@@ -71,7 +74,8 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
 
         @objc
         private func handlePan(_ gesture: UIPanGestureRecognizer) {
-            guard gesture.state == .ended, let gestureHost else { return }
+            guard gesture.state == .ended, let gestureHost,
+                  !rowWasOpen, touchedRow?.configurationState.isSwiped != true else { return }
             let translation = gesture.translation(in: gestureHost)
             let velocity = gesture.velocity(in: gestureHost)
             let projectedTranslation = translation.x + velocity.x * 0.12
@@ -113,6 +117,9 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
                 return false
             }
 
+            // An open row isn't in the touched views, so ask the row of the touch before this one.
+            rowWasOpen = touchedRow?.configurationState.isSwiped == true
+            touchedRow = nil
             var touchedView: UIView? = touchView
             while let view = touchedView, view !== gestureHost {
                 if view is UIControl || view is UITabBar {
@@ -126,6 +133,7 @@ struct NativeMenuTabSwipeRecognizer: UIViewRepresentable {
                    ) {
                     return false
                 }
+                if let row = view as? UICollectionViewCell { touchedRow = row }
                 touchedView = view.superview
             }
             return true

@@ -96,13 +96,20 @@ enum SessionStore {
         }
     }
 
-    static func prune(keeping: Int = 10, current: String, documents: URL = .documentsDirectory) {
-        var remaining = list(documents: documents).count
-        for id in list(documents: documents) where remaining > keeping && id != current {
+    // Launches that never got past the menu are counted apart, so they can't push out a game's log.
+    static func prune(keeping: Int = 10, keepingMenus: Int = 3, current: String, documents: URL = .documentsDirectory) {
+        let past = list(documents: documents).filter { $0 != current }
+        let menus = Set(past.filter { info(of: $0, documents: documents)["menu"] as? Bool == true })
+        for id in past.filter({ !menus.contains($0) }).dropLast(keeping) + past.filter(menus.contains).dropLast(keepingMenus) {
             guard let folder = url(for: id, documents: documents) else { continue }
             try? FileManager.default.removeItem(at: folder)
-            remaining -= 1
         }
+    }
+
+    private static func info(of id: String, documents: URL) -> [String: Any] {
+        url(for: id, documents: documents)
+            .flatMap { try? Data(contentsOf: $0.appendingPathComponent("session.json")) }
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
     }
 
     // The first launch after an upgrade has a log and no pointer; its folder takes the file's own time.
@@ -156,27 +163,18 @@ enum SessionStore {
     // Reads the whole session log once, off the launch path, for what the folder list should show.
     static func finalize(id: String, documents: URL = .documentsDirectory) {
         guard let folder = url(for: id, documents: documents) else { return }
-        var game: [String: String]?
-        var booted = false
-        try? SessionLogScanner.markerLines(of: folder.appendingPathComponent("pcsx2_log.txt")) { line in
-            guard let marker = MarkerLine.parse(line) else { return }
-            if marker.tag == "DIAG_GAME" {
-                let empty = marker.fields["serial"] == "-" && (Int(marker.fields["crc"] ?? "", radix: 16) ?? 0) == 0
-                    && (marker.fields["title"] ?? "").isEmpty
-                if !empty { game = marker.fields }
-            } else if marker.tag == "BOOT_VM_INIT", marker.fields["success"] == "1" {
-                booted = true
+        let verdict = EndingParser.verdict(of: id, documents: documents)
+        var info = info(of: id, documents: documents)
+        info["schema"] = info["schema"] ?? 1
+        info["booted"] = verdict.facts.booted
+        info["menu"] = verdict.ending == .noGame
+        if let game = verdict.facts.game {
+            for (key, value) in ["serial": game.serial, "crc": game.crc, "title": game.title] where !value.isEmpty && value != "-" {
+                info[key] = value
             }
         }
-        let file = folder.appendingPathComponent("session.json")
-        var info = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        info["schema"] = info["schema"] ?? 1
-        info["booted"] = booted
-        for key in ["serial", "crc", "title"] {
-            if let value = game?[key], !value.isEmpty, value != "-" { info[key] = value }
-        }
         guard let data = try? JSONSerialization.data(withJSONObject: info, options: [.sortedKeys]) else { return }
-        try? data.write(to: file, options: .atomic)
+        try? data.write(to: folder.appendingPathComponent("session.json"), options: .atomic)
     }
 
     // Only entries older than this launch go, so a report this very process is building stays.

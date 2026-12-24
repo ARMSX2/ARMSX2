@@ -105,7 +105,8 @@ struct LibraryFolderTile: View {
                 Label(folder.name, systemImage: folder.symbol)
                     .font(.system(size: (row ? 17 : 15) * style.resolvedGameNameTextScale, weight: .semibold))
                     .foregroundStyle(focused ? accentColour : titleColour)
-                    .lineLimit(style.gameNameLineLimit)
+                    .lineLimit(row ? style.rowNameLineLimit : style.gameNameLineLimit)
+                    .minimumScaleFactor(style.gameNameMinimumScale)
                     .multilineTextAlignment(row ? .leading : .center)
             }
             if !style.hideGameInfo {
@@ -328,7 +329,7 @@ struct LibraryFolderStylePanel: View {
                     SwatchGrid(values: Self.symbols, isSelected: { $0 == folder.symbol }) { symbol in
                         folder.symbol = symbol
                     } label: { symbol in
-                        Image(systemName: symbol).font(.title3)
+                        SwatchIcon(symbol: symbol)
                     }
                 }
                 Section(settings.localized("Colour")) {

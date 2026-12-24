@@ -525,7 +525,7 @@ struct OrbitKeysKeyboardView: View {
 
     private func toast(_ message: String, safeAreaTop: CGFloat) -> some View {
         Label(
-            message,
+            SettingsStore.shared.localized(message),
             systemImage: message == "Text inserted"
                 ? "checkmark.circle.fill"
                 : "sparkles"

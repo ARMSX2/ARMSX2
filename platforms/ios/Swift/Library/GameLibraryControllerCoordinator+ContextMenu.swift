@@ -35,6 +35,11 @@ extension GameLibraryControllerCoordinator {
                     systemImage: "info.circle"
                 ),
                 GameLibraryControllerMenuItem(
+                    action: .toggleFavorite,
+                    title: settings.localized(game.isFavorite ? "Remove from Favourites" : "Add to Favourites"),
+                    systemImage: game.isFavorite ? "star.slash" : "star"
+                ),
+                GameLibraryControllerMenuItem(
                     action: .perGameSettings,
                     title: settings.localized("Per-Game Settings"),
                     systemImage: "slider.horizontal.3"
@@ -118,7 +123,7 @@ extension GameLibraryControllerCoordinator {
                 items.append(
                     GameLibraryControllerMenuItem(
                         action: .downloadCover,
-                        title: settings.localized("Download Cover"),
+                        title: settings.localized(game.coverURL == nil ? "Download Cover" : "Replace Cover"),
                         systemImage: "icloud.and.arrow.down"
                     )
                 )
@@ -258,7 +263,12 @@ extension GameLibraryControllerCoordinator {
         controllerNavigationActive = false
         controllerContextMenuState.section = .root
         controllerContextMenuState.selectedAction = nil
-        renameTarget = game
+        if controllerInput?.typesOnPad == true {
+            renameTarget = game
+        } else {
+            renameDraft = GameDisplayNameStore.shared.givenName(for: game.bootName) ?? game.displayName
+            touchRenameTarget = game
+        }
 
         // Replace the context surface instead of stacking a keyboard above it.
         // Keeping the capture continuous also prevents the selection press
@@ -434,7 +444,7 @@ extension GameLibraryControllerCoordinator {
             selectInitialControllerContextMenuItemIfNeeded(for: game)
             controllerInput?.playFeedback(.submenu)
 
-        case .gameInfo:
+        case .gameInfo, .toggleFavorite:
             deferControllerContextMenuSelection(action, for: game)
 
         case .perGameSettings:
@@ -531,6 +541,8 @@ extension GameLibraryControllerCoordinator {
         case .gameInfo:
             gameInfoTarget = game
             controllerInput?.playFeedback(.destination)
+        case .toggleFavorite:
+            _ = toggleFavorite(game)
         case .perGameSettings:
             prepareGameSettings(for: game)
             gameSettingsStartsInShaders = false

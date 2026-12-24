@@ -13,7 +13,7 @@ extension PatchStore {
             // Refresh so newly installed entries show up without reopening the manager.
             loadInstalled(forISO: iso, launchContext: launchContext)
             let list = sources.joined(separator: ", ")
-            applyFeedback(Self.text(asCheat ? "Cheat downloaded from %@. Enable the entries you want." : "Patch downloaded from %@. Enable the entries you want.", list), kind: .success)
+            applyFeedback(Self.text(asCheat ? "Cheat downloaded from %@. Enable the entries you want." : "Patch downloaded from %@. Enable the entries you want.", list), kind: .success, beside: asCheat)
         }
     }
 
@@ -26,7 +26,7 @@ extension PatchStore {
             var seen = Set<String>()
             offers = found.filter { seen.insert($0.id).inserted }
             if offers.isEmpty {
-                applyFeedback(Self.text("The database has no separate entries for this game. Download the whole file instead."), kind: .information)
+                applyFeedback(Self.text("The database has no separate entries for this game. Download the whole file instead."), kind: .information, beside: asCheat)
             }
         }
     }
@@ -35,12 +35,12 @@ extension PatchStore {
     func install(_ offer: PatchOffer) {
         let outcome = writePatch(text: offer.text, forISO: isoName, asCheat: offer.isCheat, autoEnable: true,
                                  source: .database, sourceDetail: offer.source)
-        guard outcome.isSuccess else { return applyFeedback(outcome.message, kind: .error) }
+        guard outcome.isSuccess else { return applyFeedback(outcome.message, kind: .error, beside: offer.isCheat) }
         loadInstalled(forISO: isoName, launchContext: launchContext)
         let settings = SettingsStore.shared
         let isOn = installed.contains { offer.matches($0) && $0.enabled }
         applyFeedback(String(format: settings.localized(isOn ? "%@ is on. Some changes apply after you restart the game." : "%@ was added. Hardcore Mode keeps it off."), offer.name),
-                      kind: .success)
+                      kind: .success, beside: offer.isCheat)
     }
 
     /// Calls `use` for every database that has a file for this game, then `finish` with the ones it worked for.
@@ -49,7 +49,7 @@ extension PatchStore {
         let requestGeneration = presentationGeneration
         let crc = iso == isoName ? currentCRC : Self.formattedCRC(ARMSX2Bridge.gameSettings(forISO: iso)[.crc] as? String)
         guard !crc.isEmpty else {
-            applyFeedback(Self.text(identityState.guidance ?? "Database matching is unavailable for this game."), kind: .information)
+            applyFeedback(Self.text(identityState.guidance ?? "Database matching is unavailable for this game."), kind: .information, beside: asCheat)
             return
         }
 
@@ -58,7 +58,7 @@ extension PatchStore {
         guard !templates.isEmpty else {
             applyFeedback(Self.text(asCheat
                 ? "No cheat database source is configured. Add a trusted URL in Advanced."
-                : "No patch database source is configured. Add a trusted URL in Advanced."), kind: .information)
+                : "No patch database source is configured. Add a trusted URL in Advanced."), kind: .information, beside: asCheat)
             return
         }
 
@@ -135,12 +135,12 @@ extension PatchStore {
                 Self.text(asCheat
                     ? "No cheat found in any configured database."
                     : "No patch found in any configured database."),
-                kind: .information
+                kind: .information, beside: asCheat
             )
         } else if let firstError {
-            applyFeedback(firstError, kind: .error)
+            applyFeedback(firstError, kind: .error, beside: asCheat)
         } else {
-            applyFeedback(Self.text("Could not download from any configured database."), kind: .error)
+            applyFeedback(Self.text("Could not download from any configured database."), kind: .error, beside: asCheat)
         }
     }
 

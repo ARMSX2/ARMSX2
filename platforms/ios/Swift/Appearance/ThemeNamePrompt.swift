@@ -17,7 +17,7 @@ private struct ThemeNamePrompt: ViewModifier {
         content
             .onChange(of: isPresented, initial: true) { _, shown in
                 name = ""
-                usesControllerKeyboard = shown ? controllerInput?.isControllerNavigationEnabled == true : nil
+                usesControllerKeyboard = shown ? controllerInput?.typesOnPad == true : nil
             }
             .alert(settings.localized("Save Custom Theme"), isPresented: shows(controllerKeyboard: false)) {
                 TextField(settings.localized("Name"), text: $name)

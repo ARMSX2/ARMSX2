@@ -6,14 +6,8 @@ import SwiftUI
 struct BackgroundAssetRow: View {
     let title: String
     let asset: BackgroundAsset?
-    let glyph: String
-    let caption: String?
+    let caption: String
     let action: () -> Void
-
-    private var displayedCaption: String {
-        if let asset { return asset.filename }
-        return caption ?? ""
-    }
 
     var body: some View {
         Button(action: action) {
@@ -31,12 +25,7 @@ struct BackgroundAssetRow: View {
                     Text(title)
                         .font(.body)
                         .controllerFocusedTextColor()
-                    if asset == nil, !displayedCaption.isEmpty {
-                        Text(displayedCaption).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let asset {
-                        Text(metaLine(for: asset)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    }
+                    SettingsRowLine(asset.map(metaLine) ?? caption)
                 }
                 .multilineTextAlignment(.leading)
 
@@ -71,7 +60,7 @@ struct BackgroundAssetRow: View {
     private var placeholder: some View {
         ZStack {
             Color.secondary.opacity(0.15)
-            Image(systemName: glyph).foregroundStyle(.secondary)
+            Image(systemName: "photo.badge.plus").foregroundStyle(.secondary)
         }
     }
 

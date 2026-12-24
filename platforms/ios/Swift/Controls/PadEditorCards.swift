@@ -215,16 +215,12 @@ struct PadEditorLayoutsCard: View {
     private let settings = SettingsStore.shared
 
     var body: some View {
-        let current = settings.localized("Current Layout")
-        // An older version saved the layout as a preset with this same name, so the INI one says where it lives.
-        let clash = presets.contains { $0.title.localizedCaseInsensitiveCompare(current) == .orderedSame }
-        let trailing = [clash ? settings.localized("Settings File") : nil, openID == nil ? "✓" : nil].compactMap { $0 }
         PadEditorDropCard(maxHeight: maxHeight) {
             OverlaySectionCard {
                 OverlayActionRow(
-                    label: current,
-                    trailingValue: trailing.isEmpty ? nil : trailing.joined(separator: " "),
-                    keepsTrailingValue: !clash
+                    label: settings.localized("Current Layout"),
+                    trailingValue: openID == nil ? "✓" : nil,
+                    keepsTrailingValue: true
                 ) { onPick(nil) }
                 ForEach(presets) { preset in
                     // By id: two layouts can share a name.
@@ -293,11 +289,11 @@ struct PadEditorResetCard: View {
                 ) {
                     ask(
                         String(format: settings.localized("Reset the %@ layout?"), slot.title),
-                        String(format: settings.localized("Every button in %@ goes back to its default place and size. Undo brings it back."), slot.title),
+                        String(format: settings.localized("Every button in %@ goes back to its default place and size. Buttons you added come off the pad in every orientation. Undo brings it all back."), slot.title),
                         confirm: "Reset Layout", destructive: true
                     ) { editor.resetSlot() }
                 }
-                .disabled(editor.isDefault(slot))
+                .disabled(!editor.canResetSlot)
                 OverlayActionRow(
                     label: settings.localized("Reset All Orientations"),
                     systemImage: "arrow.counterclockwise",

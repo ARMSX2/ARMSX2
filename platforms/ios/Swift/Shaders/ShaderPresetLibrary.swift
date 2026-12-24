@@ -57,7 +57,7 @@ enum ShaderManagedDownloadError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .protectedLocation:
-            return "Only downloaded shader packs and presets can be deleted."
+            return "Only shaders and presets you downloaded can be deleted."
         }
     }
 }

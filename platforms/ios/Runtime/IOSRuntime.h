@@ -95,6 +95,7 @@ extern "C" void ARMSX2_ApplyEffectivePresentFPSCap(void);
 // the GameDB have had their say. CPU thread only, since it reads EmuConfig.
 extern "C" void ARMSX2_CaptureGraphicsHackState(void);
 extern "C" void ARMSX2_SetSDLFullscreen(bool enabled);
+void ARMSX2_SetOverlayLanguage(NSBundle* texts);
 extern "C" bool ARMSX2_IsSDLFullscreen();
 extern "C" void ARMSX2_iOSCopyDeviceStats(int* outBatteryPercent, int* outThermalState,
                                           double* outRamGB, bool* outLowPower);

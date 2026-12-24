@@ -190,8 +190,10 @@ struct ReportSheet: View {
         }
         .interactiveDismissDisabled(working || capturing)
         .task {
-            if form.isEmpty, let draft = ReportDraft.restore(session: request.sessionID) {
-                form = draft
+            if form.whatHappened.isEmpty, form.scene.isEmpty, let draft = ReportDraft.restore(session: request.sessionID) {
+                // A capture brings Graphics glitch along.
+                form = ReportForm(kinds: draft.kinds + form.kinds.filter { !draft.kinds.contains($0) }, place: draft.place,
+                                  whatHappened: draft.whatHappened, scene: draft.scene)
                 capture?.kindsChanged(form.kinds)
             }
             guard let capture else { return }
@@ -201,8 +203,8 @@ struct ReportSheet: View {
             if request.capture == nil { capture.kindsChanged(form.kinds) }
         }
         .onDisappear {
-            // The draft is only for a crash; a closed sheet drops it.
-            ReportDraft.clear()
+            ReportDraft.clear(session: request.sessionID)
+            if lastReportSize == nil { ReportDraft.save(form, session: request.sessionID) }
             capture?.discard()
         }
         .presentationDetents([.medium, .large])
@@ -334,7 +336,7 @@ struct ReportSheet: View {
                         lastReportHadState = false
                     }
                     lastReportSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-                    ReportDraft.clear()
+                    ReportDraft.clear(session: request.sessionID)
                     sharing = ShareSheetItem(url: url)
                 case .copy:
                     UIPasteboard.general.string = try await Task.detached {

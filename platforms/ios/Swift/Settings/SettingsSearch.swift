@@ -20,7 +20,10 @@ struct SettingsSearchEntry {
 
 @MainActor
 enum SettingsSearch {
-    static var all: [SettingsSearchEntry] { rootPages + emulation + controls + look + pages }
+    static var all: [SettingsSearchEntry] {
+        (rootPages + emulation + controls + look + pages)
+            .filter { $0.pane != .discord || SettingsPane.rootCases.contains(.discord) }
+    }
 
     private static let rootPages = SettingsPane.rootCases.map {
         SettingsSearchEntry($0.title, $0, row: "")

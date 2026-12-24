@@ -9,6 +9,10 @@ extension SettingsStore {
         appLanguage.localized(key)
     }
 
+    func localized(format key: String, _ values: CVarArg...) -> String {
+        String(format: localized(key), arguments: values)
+    }
+
     var localizedLayoutDirection: LayoutDirection {
         appLanguage.layoutDirection
     }

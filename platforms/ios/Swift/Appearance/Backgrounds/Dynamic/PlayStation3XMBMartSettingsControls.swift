@@ -47,21 +47,21 @@ struct PlayStation3XMBMartSettingsControls: View {
                 }
 
                 particleSlider(
-                    "Color red",
+                    "Colour red",
                     value: $settings.colorR,
                     range: 0...255,
                     step: 1,
                     formattedValue: String(format: "%.0f", settings.colorR)
                 )
                 particleSlider(
-                    "Color green",
+                    "Colour green",
                     value: $settings.colorG,
                     range: 0...255,
                     step: 1,
                     formattedValue: String(format: "%.0f", settings.colorG)
                 )
                 particleSlider(
-                    "Color blue",
+                    "Colour blue",
                     value: $settings.colorB,
                     range: 0...255,
                     step: 1,
@@ -542,9 +542,9 @@ struct PlayStation3XMBMartSettingsControls: View {
 
     private func defaultValue(for title: String) -> Double? {
         switch title {
-        case "Color red": return defaults.colorR
-        case "Color green": return defaults.colorG
-        case "Color blue": return defaults.colorB
+        case "Colour red": return defaults.colorR
+        case "Colour green": return defaults.colorG
+        case "Colour blue": return defaults.colorB
         case "Gradient top multiplier": return defaults.gradientTopMul
         case "Gradient bottom multiplier": return defaults.gradientBotMul
         case "Count": return defaults.particleCount

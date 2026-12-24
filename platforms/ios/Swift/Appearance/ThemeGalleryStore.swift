@@ -325,11 +325,11 @@ private enum AppearanceThemeTransferError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidDocument:
-            return "This JSON file is not an ARMSX2 theme preset."
-        case .unsupportedVersion(let version):
-            return "This theme preset uses unsupported format version \(version)."
+            return "This is not an ARMSX2 theme."
+        case .unsupportedVersion:
+            return "This theme was made with a newer version of the app."
         case .couldNotSave:
-            return "The imported theme preset could not be saved."
+            return "The theme could not be saved."
         }
     }
 }
@@ -671,7 +671,7 @@ final class ThemeGalleryStore {
         )
         let imported = SavedAppearanceTheme(
             id: UUID(),
-            name: String((name.isEmpty ? "Imported Theme" : name).prefix(80)),
+            name: String((name.isEmpty ? SettingsStore.shared.localized("Imported Theme") : name).prefix(80)),
             snapshot: document.snapshot
         )
         let updated = themes + [imported]

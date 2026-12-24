@@ -231,24 +231,6 @@ enum SkinManifestImporter {
         message.contains("reserved and ignored") || message.contains("parsed but ignored")
     }
 
-    /// Concise, skin-maker-friendly lines for a successful v2 import.
-    static func successLines(repaired: Bool, reservedWarnings: [String], author: String?, version: String?) -> [String] {
-        var lines: [String] = []
-        if repaired {
-            lines.append("The skin was nested inside a folder; it was imported from there.")
-        }
-        if !reservedWarnings.isEmpty {
-            lines.append("Some advanced fields are reserved for a later version and were ignored.")
-        }
-        let trimmedAuthor = author?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let trimmedVersion = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let parts = [trimmedAuthor.isEmpty ? nil : "by \(trimmedAuthor)", trimmedVersion.isEmpty ? nil : "v\(trimmedVersion)"].compactMap { $0 }
-        if !parts.isEmpty {
-            lines.append("Manifest " + parts.joined(separator: " ") + ".")
-        }
-        return lines
-    }
-
     /// Truncates a list of validation errors for a readable alert, appending an
     /// "and N more" summary when there are additional problems.
     static func summarizeErrors(_ errors: [String], limit: Int = 3) -> String {
@@ -360,7 +342,7 @@ enum SkinImportError: LocalizedError {
         case .invalidManifest(let message):
             return "The advanced skin manifest is invalid:\n" + message
         case .storageFailed(let message):
-            return "The advanced skin could not be stored: " + message
+            return message
         }
     }
 }

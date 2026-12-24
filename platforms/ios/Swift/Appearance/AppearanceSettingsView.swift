@@ -72,13 +72,12 @@ struct AppearanceSettingsView: View {
                 ConfirmedSettingsResetButton(
                     settings.localized("Reset Appearance to Defaults"),
                     confirmationTitle: settings.localized("Reset Appearance?"),
-                    confirmationMessage: settings.localized("This restores the stock background, theme, colours, focus effects, and interface presentation. Saved themes are kept."),
-                    completionMessage: settings.localized("Defaults Restored")
+                    confirmationMessage: settings.localized("The background, theme, colours and menu look go back to how they came. Saved themes stay."),
+                    completionMessage: settings.localized("Defaults Restored"),
+                    controllerTargetID: "settings.appearance.reset"
                 ) {
                     resetAppearance()
                 }
-                .uiCriticalForegroundStyle()
-                .settingsRow("settings.appearance.reset")
             }
         }
         .background {
@@ -109,42 +108,13 @@ struct AppearanceSettingsView: View {
     }
 
     private var themePresetRow: some View {
-        HStack(spacing: 8) {
-            Picker(selection: themeSelectionBinding) {
-                ForEach(themeSelections) { selection in
-                    Text(settings.localized(themeGallery.title(for: selection)))
-                        .tag(selection)
-                }
-            } label: {
-                Text(settings.localized("Theme Presets"))
-            }
-            .pickerStyle(.menu)
-            .settingsMenuTint()
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            SettingsValueStepButtons(
-                previousAccessibilityLabel: settings.localized("Previous Theme"),
-                nextAccessibilityLabel: settings.localized("Next Theme"),
-                canSelectPrevious: canSelectPreviousTheme,
-                canSelectNext: canSelectNextTheme,
-                selectPrevious: { moveTheme(by: -1) },
-                selectNext: { moveTheme(by: 1) }
-            )
-        }
-        .controllerAccessibilityOptionsPickerTarget(
-            id: nil,
-            label: settings.localized("Theme Presets"),
+        AppearanceStepPickerRow(
+            title: settings.localized("Theme Presets"), id: "settings.appearance.ui-theme-preset",
             selection: themeSelectionBinding,
-            options: themeSelections.map {
+            options: themeGallery.orderedSelections.map {
                 (id: $0, title: settings.localized(themeGallery.title(for: $0)))
             }
         )
-        .settingsRow("settings.appearance.ui-theme-preset")
-    }
-
-    private var themeSelections: [AppearanceThemeSelection] {
-        themeGallery.orderedSelections
     }
 
     private var themeSelectionBinding: Binding<AppearanceThemeSelection> {
@@ -160,35 +130,6 @@ struct AppearanceSettingsView: View {
                 }
             }
         )
-    }
-
-    private var selectedThemeIndex: Int? {
-        themeSelections.firstIndex(of: themeSelectionBinding.wrappedValue)
-    }
-
-    private var canSelectPreviousTheme: Bool {
-        guard let selectedThemeIndex else { return false }
-        return selectedThemeIndex > themeSelections.startIndex
-    }
-
-    private var canSelectNextTheme: Bool {
-        guard let selectedThemeIndex else { return false }
-        return selectedThemeIndex
-            < themeSelections.index(
-                before: themeSelections.endIndex
-            )
-    }
-
-    private func moveTheme(by offset: Int) {
-        guard let selectedThemeIndex else { return }
-        let themes = themeSelections
-        let nextIndex = min(
-            max(selectedThemeIndex + offset, themes.startIndex),
-            themes.index(before: themes.endIndex)
-        )
-        guard nextIndex != selectedThemeIndex else { return }
-        themeSelectionBinding.wrappedValue = themes[nextIndex]
-        UISelectionFeedbackGenerator().selectionChanged()
     }
 
     private func resetAppearance() {

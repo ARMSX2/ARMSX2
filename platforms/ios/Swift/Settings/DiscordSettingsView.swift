@@ -12,8 +12,8 @@ struct DiscordSettingsView: View {
 
     private var controllerTargetOrder: [String] {
         switch discord.link {
-        case .unavailable: return []
-        case .signedOut, .signingIn: return ["settings.discord.sign-in"]
+        case .signingIn: return ["settings.discord.cancel"]
+        case .unavailable, .signedOut: return ["settings.discord.sign-in"]
         case .connecting, .connected: return ["settings.discord.sign-out", "settings.discord.show-game"]
         }
     }
@@ -29,12 +29,19 @@ struct DiscordSettingsView: View {
 
     var body: some View {
         SettingsForm(order: controllerTargetOrder) {
-            if discord.link == .unavailable {
+            if discord.link == .signingIn {
                 SettingsGroup {
-                    SettingsNote("This copy of ARMSX2 was built without Discord's SDK, so it can't show your game on Discord.")
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text(settings.localized("Waiting for Discord..."))
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .settingsRowBackground()
+                    SettingsButton("Cancel", id: "settings.discord.cancel") { discord.cancelSignIn() }
                 }
             } else if !signedIn {
-                SettingsGroup(note: discord.link == .signingIn ? "Waiting for Discord..." : noticeMessage) {
+                SettingsGroup(note: noticeMessage) {
                     SettingsButton("Sign In with Discord",
                                    id: "settings.discord.sign-in",
                                    line: "Show your Discord friends what you're playing.",

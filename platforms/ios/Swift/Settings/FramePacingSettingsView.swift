@@ -58,7 +58,6 @@ struct FramePacingSettingsView: View {
                     settings.framePacingPreset = .optimal
                     settings.frameSkip = 0
                 }
-                .uiCriticalForegroundStyle()
             }
         }
         .navigationTitle(settings.localized("Frame Pacing"))

@@ -145,7 +145,7 @@ enum ThemePalette: String, CaseIterable, Identifiable, Equatable, Codable {
         case .noir:
             return "Black Noir"
         case .multicolor:
-            return "Multicolor"
+            return "Multicolour"
         case .deepTeal:
             return "Deep Teal"
         case .neonGreen:
@@ -501,6 +501,11 @@ extension ThemePalette {
         default:
             return paletteColors.first ?? .blue
         }
+    }
+
+    var brightestColor: Color {
+        guard let brightest = resolvedRGBColors.max(by: { $0.luminance < $1.luminance }) else { return semanticAccentColor }
+        return Color(red: brightest.red, green: brightest.green, blue: brightest.blue)
     }
 
     /// Text palettes use a high-contrast stop instead of their brightest accent.

@@ -29,8 +29,8 @@
     return g_gameRenderView;
 }
 
-+ (void)setOverlayTopInset:(CGFloat)inset {
-    g_gameRenderView.overlayTopInset = inset;
++ (void)setOverlayTopInset:(CGFloat)top sideInset:(CGFloat)side {
+    g_gameRenderView.overlayInset = UIOffsetMake(side, top);
 }
 
 + (void)prepareGameRenderViewForCurrentRenderer {
@@ -40,7 +40,7 @@
 + (void)requestVMStop {
     ARMSX2StopPadMacros();
     s_requestVMStop.store(true);
-    NSLog(@"[ARMSX2Bridge] VM stop requested");
+    fprintf(stderr, "@@DIAG_STOP_REQUEST@@\n");
 }
 
 + (void)setVMPaused:(BOOL)paused {
@@ -71,6 +71,10 @@
 
 + (BOOL)isSDLFullscreen {
     return ARMSX2_IsSDLFullscreen() ? YES : NO;
+}
+
++ (void)setOverlayTexts:(nullable NSBundle *)texts {
+    ARMSX2_SetOverlayLanguage(texts);
 }
 
 + (nonnull NSString *)buildVersion {
@@ -123,9 +127,9 @@
     ARMSX2_iOSCopyDeviceStats(&battery, &severity, &ramGB, &lowPower);
     NSString* thermal;
     switch (severity) {
-        case 2:  thermal = @"Serious"; break;
-        case 1:  thermal = @"Fair"; break;
-        default: thermal = @"Nominal"; break;
+        case 2:  thermal = @"Hot"; break;
+        case 1:  thermal = @"Warm"; break;
+        default: thermal = @"Normal"; break;
     }
     return @{
         @"battery": @(battery),

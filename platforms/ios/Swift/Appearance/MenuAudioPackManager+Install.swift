@@ -292,15 +292,15 @@ extension MenuAudioPackManager {
             do {
                 let player = try AVAudioPlayer(contentsOf: url)
                 guard player.duration.isFinite, player.duration > 0 else {
-                    throw MenuAudioPackImportError.unplayableFile(url.lastPathComponent)
+                    throw MenuAudioPackImportError.unplayableFile
                 }
                 guard player.prepareToPlay() else {
-                    throw MenuAudioPackImportError.unplayableFile(url.lastPathComponent)
+                    throw MenuAudioPackImportError.unplayableFile
                 }
             } catch let error as MenuAudioPackImportError {
                 throw error
             } catch {
-                throw MenuAudioPackImportError.unplayableFile(url.lastPathComponent)
+                throw MenuAudioPackImportError.unplayableFile
             }
         }
 
@@ -339,7 +339,7 @@ extension MenuAudioPackManager {
     ) throws {
         let pathExtension = sourceURL.pathExtension.lowercased()
         guard pathExtension == "mp3" || pathExtension == "wav" else {
-            throw MenuAudioPackImportError.unplayableFile(sourceURL.lastPathComponent)
+            throw MenuAudioPackImportError.unplayableFile
         }
 
         let manager = FileManager.default
@@ -369,14 +369,12 @@ extension MenuAudioPackManager {
             guard player.duration.isFinite,
                   player.duration > 0,
                   player.prepareToPlay() else {
-                throw MenuAudioPackImportError.unplayableFile(
-                    sourceURL.lastPathComponent
-                )
+                throw MenuAudioPackImportError.unplayableFile
             }
         } catch let error as MenuAudioPackImportError {
             throw error
         } catch {
-            throw MenuAudioPackImportError.unplayableFile(sourceURL.lastPathComponent)
+            throw MenuAudioPackImportError.unplayableFile
         }
 
         let destinationURL = customDirectoryURL

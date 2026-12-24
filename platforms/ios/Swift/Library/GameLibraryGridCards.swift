@@ -75,6 +75,7 @@ struct GameLibraryTouchGridCard: View {
                                         )
                                         .foregroundStyle(contentTextColour)
                                         .lineLimit(style.gameNameLineLimit)
+                                        .minimumScaleFactor(style.gameNameMinimumScale)
                                         .multilineTextAlignment(.center)
                                         .fixedSize(
                                             horizontal: false,
@@ -259,6 +260,7 @@ struct GameLibraryControllerGridCard: View {
                                         value: controllerFocused
                                     )
                                     .lineLimit(style.gameNameLineLimit)
+                                    .minimumScaleFactor(style.gameNameMinimumScale)
                                     .multilineTextAlignment(.center)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(

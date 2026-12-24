@@ -27,6 +27,8 @@ final class InitialContentBootstrap {
         UserDefaults.standard.data(forKey: Self.bookmarkKey) != nil
     }
 
+    private var settings: SettingsStore { .shared }
+
     private init() {
         selectedFolderName = UserDefaults.standard.string(forKey: Self.displayNameKey)
     }
@@ -36,7 +38,7 @@ final class InitialContentBootstrap {
     /// PRESETS/logo.png and PRESETS/audiopack.zip.
     func selectARMSX2Folder(_ url: URL) async -> FolderScanResult {
         guard !isRunning else {
-            return FolderScanResult(message: "The selected ARMSX2 folder is already being scanned.")
+            return FolderScanResult(message: settings.localized("The folder is still being scanned."))
         }
         isRunning = true
         defer { isRunning = false }
@@ -77,17 +79,17 @@ final class InitialContentBootstrap {
                 accessing ? 1 : 0,
                 error.localizedDescription
             )
-            return FolderScanResult(message: "ARMSX2 folder access failed: \(error.localizedDescription)")
+            return FolderScanResult(message: settings.localized("The folder could not be opened. Choose it again.") + "\n" + settings.localized(error.localizedDescription))
         }
     }
 
     /// Resolves the saved bookmark and scans while its security scope is active.
     func scanSelectedFolder() async -> FolderScanResult {
         guard !isRunning else {
-            return FolderScanResult(message: "The selected ARMSX2 folder is already being scanned.")
+            return FolderScanResult(message: settings.localized("The folder is still being scanned."))
         }
         guard let bookmarkData = UserDefaults.standard.data(forKey: Self.bookmarkKey) else {
-            return FolderScanResult(message: "Select the ARMSX2 folder first.")
+            return FolderScanResult(message: settings.localized("Choose the ARMSX2 folder first."))
         }
 
         isRunning = true
@@ -129,7 +131,7 @@ final class InitialContentBootstrap {
             return await importContents(from: rootURL, importsLogoAndAudioPack: false)
         } catch {
             NSLog("[ARMSX2 iOS Folder] bookmark scan failed error=%@", error.localizedDescription)
-            return FolderScanResult(message: "The saved ARMSX2 folder could not be opened. Select it again to renew access.\n\(error.localizedDescription)")
+            return FolderScanResult(message: settings.localized("The folder could not be opened. Choose it again.") + "\n" + settings.localized(error.localizedDescription))
         }
     }
 
@@ -242,40 +244,40 @@ final class InitialContentBootstrap {
         )
 
         var summary = [
-            "ARMSX2 folder scan complete.",
-            "BIOS: \(preparation.biosCopied) imported, \(preparation.biosCandidates) found.",
-            "Games: \(gameImport.imported) imported, \(gameImport.skipped) already present.",
-            "Covers: \(coverDownload.downloaded) downloaded for newly imported games.",
-            "Skins: \(skinImport.imported) imported, \(skinImport.skipped) already present."
+            settings.localized("The folder is scanned."),
+            settings.localized(format: "BIOS: %d imported, %d found.", preparation.biosCopied, preparation.biosCandidates),
+            settings.localized(format: "Games: %d imported, %d already there.", gameImport.imported, gameImport.skipped),
+            settings.localized(format: "Covers added: %d", coverDownload.downloaded),
+            settings.localized(format: "Skins: %d imported, %d already there.", skinImport.imported, skinImport.skipped)
         ]
         if gameImport.failed > 0 {
-            summary.append("Games that could not be imported: \(gameImport.failed).")
+            summary.append(settings.localized(format: "Games that could not be imported: %d", gameImport.failed))
         }
         if gameImport.missingBytes > 0 {
             let missing = ByteCountFormatter.string(fromByteCount: gameImport.missingBytes, countStyle: .file)
-            summary.append(String(format: SettingsStore.shared.localized("Needs %@ more free space."), missing))
+            summary.append(String(format: settings.localized("Needs %@ more free space."), missing))
         }
         if preparation.hasPackedFiles {
-            summary.append(SettingsStore.shared.localized(FileImportHandler.packedFileMessage))
+            summary.append(settings.localized(FileImportHandler.packedFileMessage))
         }
         if skinImport.failed > 0 {
-            summary.append("Skins that could not be imported: \(skinImport.failed).")
+            summary.append(settings.localized(format: "Skins that could not be imported: %d", skinImport.failed))
         }
         if let selectedDefaultName = skinImport.selectedDefaultName {
-            summary.append("Default skin and layout: \(selectedDefaultName).")
+            summary.append(settings.localized(format: "Skin for all games: %@", selectedDefaultName))
         }
         guard importsLogoAndAudioPack else {
             return FolderScanResult(message: summary.joined(separator: "\n"), presets: presets)
         }
         if logoImport.imported {
-            summary.append("Logo: PRESETS/logo.png imported.")
+            summary.append(settings.localized("Logo imported."))
         } else if let errorDescription = logoImport.errorDescription {
-            summary.append("Logo could not be imported: \(errorDescription)")
+            summary.append(settings.localized("The logo could not be imported.") + " " + settings.localized(errorDescription))
         }
         if audioPackImport.imported {
-            summary.append("Audio pack: PRESETS/audiopack.zip imported.")
+            summary.append(settings.localized("Menu sounds imported."))
         } else if let errorDescription = audioPackImport.errorDescription {
-            summary.append("Audio pack could not be imported: \(errorDescription)")
+            summary.append(settings.localized("The menu sounds could not be imported.") + " " + settings.localized(errorDescription))
         }
         return FolderScanResult(message: summary.joined(separator: "\n"), presets: presets)
     }
@@ -451,7 +453,7 @@ private enum InitialContentAccessError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notDirectory:
-            return "The selected item is not a folder."
+            return "This is not a folder."
         }
     }
 }

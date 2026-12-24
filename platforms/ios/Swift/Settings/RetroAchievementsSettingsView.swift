@@ -12,10 +12,8 @@ struct RetroAchievementsSettingsView: View {
     @State private var notificationsEnabled = true
     @State private var leaderboardNotificationsEnabled = true
     @State private var overlaysEnabled = true
-    @State private var username = ""
-    @State private var password = ""
     @State private var showingLogin = false
-    @State private var loggingIn = false
+    @State private var showingLogoutConfirm = false
     @State private var messageTitle = ""
     @State private var messageBody = ""
     @State private var showingMessage = false
@@ -54,10 +52,10 @@ struct RetroAchievementsSettingsView: View {
         if achievementsSupported {
             if hasStoredAccount {
                 ids.append("settings.achievements.logout")
-                if !bool(.loggedIn) && achievementsEnabled && !loggingIn {
+                if !bool(.loggedIn) && achievementsEnabled {
                     ids.append("settings.achievements.login-again")
                 }
-            } else if achievementsEnabled && !loggingIn {
+            } else if achievementsEnabled {
                 ids.append("settings.achievements.login")
             }
             if hardcoreSupported {
@@ -115,8 +113,10 @@ struct RetroAchievementsSettingsView: View {
                    info: achievementsSupported ? "Login tokens are stored in ARMSX2's local config; passwords are not stored by this screen." : nil,
                    default: false)
 
-                statusRow("Client", value: bool(.active) ? "Active" : "Inactive")
-                statusRow("Account", value: accountSummary, localizeValue: !hasStoredAccount)
+                if achievementsEnabled {
+                    statusRow("Client", value: bool(.active) ? "Active" : "Inactive")
+                    statusRow("Account", value: accountSummary, localizeValue: !hasStoredAccount)
+                }
             }
 
             if achievementsSupported {
@@ -124,9 +124,11 @@ struct RetroAchievementsSettingsView: View {
                     if hasStoredAccount {
                         statusRow("User", value: displayName, localizeValue: false)
                         if bool(.loggedIn) {
-                            statusRow("Points", value: hardcoreSupported ?
-                                "\(int(.points)) hard / \(int(.softcorePoints)) soft" :
-                                "\(int(.softcorePoints))", localizeValue: false)
+                            if hardcoreSupported {
+                                statusRow("Hardcore Points", value: int(.points).formatted(), localizeValue: false)
+                            }
+                            statusRow(hardcoreSupported ? "Casual Points" : "Points",
+                                      value: int(.softcorePoints).formatted(), localizeValue: false)
                             if int(.unreadMessages) > 0 {
                                 statusRow("Messages", value: "\(int(.unreadMessages)) \(settings.localized("unread"))", localizeValue: false)
                             }
@@ -137,19 +139,31 @@ struct RetroAchievementsSettingsView: View {
                         }
 
                         SettingsButton("Log Out", id: "settings.achievements.logout", role: .destructive) {
-                            ARMSX2Bridge.logoutRetroAchievements()
-                            refreshSoon()
+                            showingLogoutConfirm = true
                         }
+                        .controllerPrompt(
+                            settings.localized("Log out of RetroAchievements?"),
+                            isPresented: $showingLogoutConfirm,
+                            message: settings.localized("Achievements you unlocked stay on your account."),
+                            actions: [
+                                .cancel,
+                                .init(title: settings.localized("Log Out"), isDestructive: true) {
+                                    ARMSX2Bridge.logoutRetroAchievements()
+                                    refreshSoon()
+                                },
+                            ]
+                        )
 
                         if !bool(.loggedIn) {
-                            SettingsButton(loggingIn ? "Logging In..." : "Log In Again",
-                                           id: "settings.achievements.login-again", action: openLogin)
-                                .disabled(!achievementsEnabled || loggingIn)
+                            SettingsButton("Log In Again", id: "settings.achievements.login-again", action: openLogin)
+                                .disabled(!achievementsEnabled)
                         }
                     } else {
-                        SettingsButton(loggingIn ? "Logging In..." : "Log In",
-                                       id: "settings.achievements.login", action: openLogin)
-                            .disabled(!achievementsEnabled || loggingIn)
+                        SettingsButton("Log In", id: "settings.achievements.login", action: openLogin)
+                            .disabled(!achievementsEnabled)
+                    }
+                    if !achievementsEnabled && !bool(.loggedIn) {
+                        SettingsNote("Turn on RetroAchievements to log in.")
                     }
                 }
 
@@ -178,7 +192,7 @@ struct RetroAchievementsSettingsView: View {
                             ]
                         )
 
-                        statusRow("Hardcore Status", value: hardcoreStatus)
+                        if achievementsEnabled { statusRow("Hardcore Status", value: hardcoreStatus) }
                     }
 
                     SettingsToggle("Achievement Notifications", id: "settings.achievements.notifications", isOn: Binding(
@@ -279,22 +293,11 @@ struct RetroAchievementsSettingsView: View {
             refresh()
         }
         .sheet(isPresented: $showingLogin) {
-            RetroAchievementsLoginSheet(
-                username: username,
-                password: password,
-                loggingIn: loggingIn,
-                controllerInput: controllerInput,
-                onLogin: { enteredUsername, enteredPassword in
-                    username = enteredUsername
-                    password = enteredPassword
-                    beginLogin()
-                },
-                onCancel: {
-                    guard !loggingIn else { return }
-                    password = ""
-                    showingLogin = false
-                }
-            )
+            RetroAchievementsLoginSheet(username: string(.username), controllerInput: controllerInput) {
+                showingLogin = false
+                refresh()
+                showMessage(title: "Logged In", body: string(.username))
+            }
         }
         .controllerPrompt(
             settings.localized(messageTitle),
@@ -335,7 +338,6 @@ struct RetroAchievementsSettingsView: View {
     }
 
     private var hardcoreStatus: String {
-        guard achievementsEnabled else { return "Disabled" }
         if hardcoreEnabled && !bool(.hasActiveGame) { return "Ready" }
         if bool(.hardcoreActive) { return "Active" }
         if hardcoreEnabled { return "Pending Reset" }
@@ -398,34 +400,8 @@ struct RetroAchievementsSettingsView: View {
     }
 
     private func openLogin() {
-        username = string(.username)
-        password = ""
-        // Each sign-in starts at a field, not on the Log In it last ended on.
-        let field = username.isEmpty ? "achievements.login.username" : "achievements.login.password"
-        controllerInput?.rememberNavigationFocusKey(
-            ControllerAccessibilityNavigationSession.explicitKey(field),
-            forScope: "settings.achievements.login"
-        )
+        RetroAchievementsLoginSheet.startAtField(username: string(.username), controllerInput: controllerInput)
         showingLogin = true
-    }
-
-    private func beginLogin() {
-        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedUsername.isEmpty, !password.isEmpty else {
-            showMessage(title: "Missing Login", body: settings.localized("Enter both your RetroAchievements username and password."))
-            return
-        }
-
-        loggingIn = true
-        ARMSX2Bridge.loginRetroAchievements(username: trimmedUsername, password: password) { success, message in
-            Task { @MainActor in
-                loggingIn = false
-                password = ""
-                showingLogin = false
-                refresh()
-                showMessage(title: success ? "Logged In" : "Login Failed", body: settings.localized(message))
-            }
-        }
     }
 
     private func showMessage(title: String, body: String) {
@@ -453,123 +429,5 @@ struct RetroAchievementsSettingsView: View {
             return fallback
         }
         return value
-    }
-}
-
-private struct RetroAchievementsLoginSheet: View {
-    @State private var settings = SettingsStore.shared
-    // Sheet-local state: keystrokes must not invalidate the presenting parent's
-    // body, which would rebuild the sheet, re-snap the presentation detent, and
-    // dismiss the keyboard.
-    @State var username: String
-    @State var password: String
-    let loggingIn: Bool
-    let controllerInput: MenuControllerInputRouter?
-    let onLogin: (String, String) -> Void
-    let onCancel: () -> Void
-    // A controller can't type into the fields, so it types on OrbitKeys.
-    @State private var keyboardField: LoginField?
-
-    private enum LoginField: String, Identifiable {
-        case username, password
-        var id: String { rawValue }
-    }
-
-    private var canSubmit: Bool {
-        !loggingIn &&
-        !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !password.isEmpty
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField(settings.localized("Username"), text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .textContentType(.username)
-                        .submitLabel(.next)
-                        .controllerAccessibilityActionTarget(
-                            id: "achievements.login.username",
-                            label: settings.localized("Username")
-                        ) { keyboardField = .username }
-
-                    SecureField(settings.localized("Password"), text: $password)
-                        .textContentType(.password)
-                        .submitLabel(.go)
-                        .onSubmit {
-                            if canSubmit {
-                                onLogin(username, password)
-                            }
-                        }
-                        .controllerAccessibilityActionTarget(
-                            id: "achievements.login.password",
-                            label: settings.localized("Password")
-                        ) { keyboardField = .password }
-                } footer: {
-                    Text(settings.localized("Use your RetroAchievements account credentials."))
-                }
-
-                if loggingIn {
-                    Section {
-                        HStack {
-                            ProgressView()
-                            Text(settings.localized("Logging In..."))
-                        }
-                    }
-                }
-            }
-            .navigationTitle(settings.localized("RetroAchievements Login"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(settings.localized("Cancel"), action: onCancel)
-                        .disabled(loggingIn)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(settings.localized("Log In")) { onLogin(username, password) }
-                        .disabled(!canSubmit)
-                        .controllerAccessibilityActionTarget(
-                            id: "achievements.login.submit",
-                            label: settings.localized("Log In")
-                        ) { if canSubmit { onLogin(username, password) } }
-                }
-            }
-        }
-        .controllerAccessibilityNavigation(
-            controllerInput: controllerInput,
-            isActive: keyboardField == nil && !loggingIn,
-            scopeKey: "settings.achievements.login",
-            priority: 600,
-            onBack: {
-                onCancel()
-                return true
-            },
-            usesExplicitTargetGeometryOnly: true,
-            preferredInitialFocusLabel: username.isEmpty ? "achievements.login.username" : "achievements.login.password",
-            declaredTargetOrder: ["achievements.login.username", "achievements.login.password", "achievements.login.submit"]
-        )
-        .fullScreenCover(item: $keyboardField) { field in
-            OrbitKeysKeyboardView(
-                title: settings.localized(field == .username ? "Username" : "Password"),
-                initialText: field == .username ? username : password,
-                startsInNormalKeyboard: true,
-                masksText: field == .password,
-                onCommit: { text in
-                    if field == .username {
-                        username = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    } else {
-                        password = text
-                    }
-                    keyboardField = nil
-                },
-                onCancel: { keyboardField = nil }
-            )
-            .presentationBackground(.clear)
-            .appStatusBarHidden()
-        }
-        .interactiveDismissDisabled(loggingIn)
-        .presentationDetents([.medium])
     }
 }

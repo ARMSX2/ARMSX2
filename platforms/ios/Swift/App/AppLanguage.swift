@@ -37,6 +37,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         }
     }
 
+    static var options: [(id: AppLanguage, title: String)] { allCases.map { ($0, $0.label) } }
+
     static func resolvedSystemLanguage() -> AppLanguage {
         let code = Locale.current.language.languageCode?.identifier.lowercased() ?? "en"
         switch code {
@@ -126,6 +128,12 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
     func localized(_ key: String) -> String {
         bundle.localizedString(forKey: key, value: key, table: nil)
+    }
+
+    /// The overlay's font only has Latin letters.
+    func applyToOverlay() {
+        let hasLetters = [.german, .french, .italian, .spanish, .portuguese].contains(resolved)
+        ARMSX2Bridge.setOverlayTexts(hasLetters ? bundle : nil)
     }
 
 }

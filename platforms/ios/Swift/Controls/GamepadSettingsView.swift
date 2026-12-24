@@ -1,6 +1,8 @@
 // GamepadSettingsView.swift — controller mapping, macros and local multiplayer
 // SPDX-License-Identifier: GPL-3.0+
 
+import Combine
+import GameController
 import SwiftUI
 
 private struct PS2Button: Identifiable {
@@ -57,6 +59,7 @@ private func multitapModeTitle(_ id: Int) -> String {
 }
 
 // SDL_GamepadButton → display name (matches SDL3 enum order), then the triggers of GamepadTrigger.h
+@MainActor
 func sdlButtonName(_ idx: Int) -> String {
     switch idx {
     case -1: return "None"
@@ -79,7 +82,7 @@ func sdlButtonName(_ idx: Int) -> String {
     case 20: return "Touchpad"
     case 100: return "LT / L2"
     case 101: return "RT / R2"
-    default: return "Button \(idx)"
+    default: return SettingsStore.shared.localized(format: "Button %d", idx)
     }
 }
 
@@ -88,8 +91,11 @@ struct GamepadSettingsView: View {
         leftInstantDeadzoneEnabled: Bool,
         rightInstantDeadzoneEnabled: Bool
     ) -> [String] {
-        var order = [
+        var order = ps2Buttons.map { "settings.game-controller.mapping.\($0.id)" } + [
+            "settings.game-controller.pressure-modifier",
+            "settings.game-controller.reset",
             "settings.game-controller.controller-macros",
+            "settings.game-controller.local-multiplayer",
             "settings.game-controller.invert-left-horizontal",
             "settings.game-controller.invert-left-vertical",
             "settings.game-controller.invert-right-horizontal",
@@ -108,12 +114,6 @@ struct GamepadSettingsView: View {
             "settings.game-controller.game-rumble-strength",
             "settings.game-controller.ui-rumble-strength",
             "settings.game-controller.test-rumble",
-            "settings.game-controller.local-multiplayer",
-        ]
-        order += ps2Buttons.map { "settings.game-controller.mapping.\($0.id)" }
-        order += [
-            "settings.game-controller.pressure-modifier",
-            "settings.game-controller.reset",
         ]
         return order
     }
@@ -127,6 +127,11 @@ struct GamepadSettingsView: View {
     @State private var pollTimer: Timer? = nil
     @State private var statusMessage: String?
     @State private var presentedPane: SettingsPane?
+    @State private var connectedController = Self.connectedControllerName
+
+    private static var connectedControllerName: String? {
+        (GCController.current ?? GCController.controllers().first).map { $0.vendorName ?? $0.productCategory }
+    }
 
     init(
         presentsLinkedPanesModally: Bool = false,
@@ -151,27 +156,39 @@ struct GamepadSettingsView: View {
                 if presentsLinkedPanesModally {
                     SettingsNote("For all games. Changes apply at once.", warning: true)
                 }
-                linkedPaneRow(.controllerMacros, id: "settings.game-controller.controller-macros",
-                              line: "Two-button shortcuts.")
+                Label(
+                    connectedController ?? settings.localized("No controller connected"),
+                    systemImage: "gamecontroller"
+                )
+                .foregroundStyle(connectedController == nil ? .secondary : .primary)
             }
 
-            inversionSection
-            deadZoneSection
-            rumbleSection
+            mappingSection
 
             SettingsGroup {
+                linkedPaneRow(.controllerMacros, id: "settings.game-controller.controller-macros",
+                              line: "Two-button shortcuts.")
                 linkedPaneRow(.localMultiplayer, id: "settings.game-controller.local-multiplayer",
                               line: "3 or 4 players.",
                               value: multitapModeTitle(settings.controller.controllerMultitapMode))
             }
 
+            inversionSection
+            deadZoneSection
+            rumbleSection
             keyboardSection
-            mappingSection
         }
         .navigationTitle(settings.localized("Game Controller"))
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear {
             stopCapture()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: .GCControllerDidConnect)
+                .merge(with: NotificationCenter.default.publisher(for: .GCControllerDidDisconnect))
+        ) { _ in
+            connectedController = Self.connectedControllerName
+            if connectedController == nil { stopCapture() }
         }
         .sheet(item: $presentedPane) { pane in
             GamepadLinkedSettingsSheet(pane: pane)
@@ -237,10 +254,12 @@ struct GamepadSettingsView: View {
                              info: "How strongly the controller rumbles in the menus.")
             SettingsButton("Test Controller Rumble", id: "settings.game-controller.test-rumble",
                            icon: "waveform.path",
+                           line: connectedController == nil ? "Connect a controller first." : nil,
                            info: "Makes the connected controller rumble for a moment, to check that rumble works.") {
                 ARMSX2Bridge.testControllerRumble()
                 statusMessage = settings.localized("Controller rumble test sent.")
             }
+            .disabled(connectedController == nil)
             if let statusMessage {
                 SettingsNote(statusMessage)
             }
@@ -264,11 +283,14 @@ struct GamepadSettingsView: View {
     }
 
     private var mappingSection: some View {
-        SettingsGroup("Button Mapping") {
-            SettingsLabel("Tap a row, then press a button.",
+        let mapping = Dictionary(uniqueKeysWithValues: ps2Buttons.map {
+            ($0.id, Int(ARMSX2Bridge.getButtonMapping(Int32($0.id))))
+        })
+        return SettingsGroup("Button Mapping") {
+            SettingsLabel(connectedController == nil ? "Connect a controller first." : "Tap a row, then press a button.",
                           info: "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled.")
             ForEach(ps2Buttons) { btn in
-                mappingRow(btn)
+                mappingRow(btn, mapping: mapping)
             }
             NumberRow(.pressureModifier, value: Bindable(settings.controller).pressureModifier,
                       settings: settings)
@@ -283,7 +305,6 @@ struct GamepadSettingsView: View {
                 ARMSX2Bridge.resetButtonMappings()
                 mappingVersion += 1
             }
-            .uiCriticalForegroundStyle()
         }
     }
 
@@ -309,9 +330,12 @@ struct GamepadSettingsView: View {
     }
 
     @ViewBuilder
-    private func mappingRow(_ btn: PS2Button) -> some View {
+    private func mappingRow(_ btn: PS2Button, mapping: [Int: Int]) -> some View {
         let isCapturing = capturingIndex == btn.id
-        let currentSDL = Int(ARMSX2Bridge.getButtonMapping(Int32(btn.id)))
+        let currentSDL = mapping[btn.id] ?? -1
+        let shared = currentSDL < 0 ? [] : ps2Buttons
+            .filter { $0.id != btn.id && mapping[$0.id] == currentSDL }
+            .map { settings.localized($0.name) }
 
         Button {
             toggleCapture(for: btn.id)
@@ -324,9 +348,16 @@ struct GamepadSettingsView: View {
                         .fontWeight(.medium)
                         .foregroundStyle(.orange)
                 } else {
-                    Text(settings.localized(sdlButtonName(currentSDL)))
-                        .font(.body)
-                        .controllerFocusedTextColor()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(settings.localized(sdlButtonName(currentSDL)))
+                            .font(.body)
+                            .controllerFocusedTextColor()
+                        if !shared.isEmpty {
+                            Text(String(format: settings.localized("Also set for %@"), shared.joined(separator: ", ")))
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                    }
                 }
                 Spacer()
                 // Right: PS2 function name (secondary)
@@ -345,6 +376,8 @@ struct GamepadSettingsView: View {
         .settingsRowBackground(
             rowID: "settings.game-controller.mapping.\(btn.id)", isCapturing: isCapturing
         )
+        .disabled(connectedController == nil)
+        .opacity(connectedController == nil ? 0.5 : 1)
     }
 
     private func toggleCapture(for ps2Index: Int) {
@@ -498,29 +531,22 @@ struct ControllerMacrosSettingsView: View {
                                    options: ControllerMacroButton.allCases.map { ($0, $0.title) },
                                    info: "The second button of the shortcut. Press it together with the first.",
                                    default: action.defaultBinding.second)
-                    HStack {
-                        Text(settings.localized("Current Shortcut"))
-                        Spacer()
-                        Text(settings.controller.controllerMacroBinding(for: action).title)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
 
             SettingsGroup {
                 ConfirmedSettingsResetButton(
-                    settings.localized("Reset Controller Macros"),
-                    confirmationTitle: settings.localized("Reset Controller Macros?"),
+                    settings.localized("Reset Controller Shortcuts"),
+                    confirmationTitle: settings.localized("Reset Controller Shortcuts?"),
                     confirmationMessage: settings.localized("This restores all controller shortcuts to their default button combinations."),
                     completionMessage: settings.localized("Defaults Restored"),
                     controllerTargetID: "controller.macros.reset"
                 ) {
                     settings.controller.resetControllerMacros()
                 }
-                .uiCriticalForegroundStyle()
             }
         }
-        .navigationTitle(settings.localized("Controller Macros"))
+        .navigationTitle(settings.localized("Controller Shortcuts"))
         .navigationBarTitleDisplayMode(.inline)
     }
 

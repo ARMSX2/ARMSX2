@@ -43,6 +43,8 @@ enum Screen { case menu, playing }
     static let shared = GameLibraryModel()
     var gameLibraryActivity: GameLibraryModel { self }
     func cancelLoad() -> Task<Void, Never>? { nil }
+    var arrangement: GameLibraryModel { self }
+    func recordStart(of: String) {}
 }
 @MainActor enum PerGameShaderSelection { static func repair(forISO: String) {} }
 enum StikDebugLauncher { static func autoOpenIfNeeded(reason: String) {} }

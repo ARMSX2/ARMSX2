@@ -344,7 +344,12 @@ struct GameLibraryScrollObserver: View {
             .accessibilityHidden(true)
             .onAppear {
                 guard let folder = restoreState.takeClosedFolder() else { return }
-                DispatchQueue.main.async { proxy.scrollTo(folder.id, anchor: folder.anchor) }
+                Task { @MainActor in
+                    proxy.scrollTo(folder.id, anchor: folder.anchor)
+                    // A list has no rows to scroll to yet at that moment.
+                    try? await Task.sleep(for: .milliseconds(100))
+                    proxy.scrollTo(folder.id, anchor: folder.anchor)
+                }
             }
             .onChange(
                 of: restoreState.topRequestSequence,

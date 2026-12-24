@@ -302,14 +302,16 @@ final class VPadSkinLibraryStore {
             )
         }.value
 
-        var warnings = decoded.warnings
-        switch manifestRead {
-        case .read(_, repaired: true):
-            warnings.append("The skin's manifest had a formatting error and was repaired on import.")
-        case .unreadable:
-            warnings.append("The skin's manifest could not be read, so the name and layout were worked out from the files instead.")
-        case .read, .absent:
-            break
+        let settings = SettingsStore.shared
+        var warnings: [String] = []
+        if !decoded.skipped.isEmpty {
+            warnings.append(String(format: settings.localized("Not used from this skin: %@"), decoded.skipped.joined(separator: ", ")))
+        }
+        if decoded.isTooLarge {
+            warnings.append(settings.localized("Some pictures were left out because the skin is too large."))
+        }
+        if case .unreadable = manifestRead {
+            warnings.append(settings.localized("The skin's name and layout were worked out from its files."))
         }
         for asset in decoded.assets {
             try writeSkinAsset(asset.data, to: destination.appendingPathComponent(asset.name))
@@ -350,9 +352,9 @@ final class VPadSkinLibraryStore {
             if candidates.count == 1 {
                 layoutURL = candidates[0]
             } else if candidates.count > 1 {
-                warnings.append("Several layouts were found in this skin; none was applied automatically.")
+                warnings.append(settings.localized("Several layouts were found in this skin, so none was applied."))
             } else if namedLayoutMissing {
-                warnings.append("Skipped missing recommended layout.")
+                warnings.append(settings.localized("The layout that belongs to this skin is missing or broken."))
             }
         }
 
@@ -368,7 +370,7 @@ final class VPadSkinLibraryStore {
                 )
                 descriptor.linkedLayoutPresetID = preset.id
             } catch {
-                warnings.append("Skipped invalid recommended layout.")
+                warnings.append(settings.localized("The layout that belongs to this skin is missing or broken."))
             }
         }
 
@@ -499,15 +501,10 @@ final class VPadSkinLibraryStore {
                 importedDescriptors.append(descriptor)
                 persist()
 
-                let reservedWarnings = validation.warnings.filter { SkinManifestImporter.isReservedFieldWarning($0) }
-                let otherWarnings = validation.warnings.filter { !SkinManifestImporter.isReservedFieldWarning($0) }
-                var warnings = SkinManifestImporter.successLines(
-                    repaired: repairedParentFolder,
-                    reservedWarnings: reservedWarnings,
-                    author: manifest.author,
-                    version: manifest.version
-                )
-                warnings.append(contentsOf: otherWarnings)
+                var warnings = validation.warnings.filter { !SkinManifestImporter.isReservedFieldWarning($0) }
+                if !warnings.isEmpty {
+                    warnings.insert(SettingsStore.shared.localized("Notes for the maker of this skin:"), at: 0)
+                }
 
                 let outcome = SkinManifestImporter.V2ImportOutcome(
                     descriptor: descriptor,
@@ -516,7 +513,9 @@ final class VPadSkinLibraryStore {
                 return .imported(outcome)
             } catch {
                 try? FileManager.default.removeItem(at: destination)
-                return .failed(.storageFailed(message: error.localizedDescription))
+                return .failed(.storageFailed(
+                    message: SettingsStore.shared.localized("The skin could not be saved.") + "\n" + error.localizedDescription
+                ))
             }
         }
     }
@@ -706,9 +705,9 @@ final class VPadSkinLibraryStore {
         from files: [URL],
         maxImageBytes: Int64,
         maxImportedImages: Int
-    ) -> (assets: [(name: String, data: Data)], warnings: [String]) {
+    ) -> (assets: [(name: String, data: Data)], skipped: [String], isTooLarge: Bool) {
         var assets: [(name: String, data: Data)] = []
-        var warnings: [String] = []
+        var skipped: [String] = []
         // The caller writes these out afterwards, so the whole batch sits in
         // memory at once. A real skin is a couple of MB; the per-image cap alone
         // would let a hand-made package run to a gigabyte.
@@ -716,35 +715,30 @@ final class VPadSkinLibraryStore {
         var totalBytes = 0
 
         for fileURL in files where isSupportedImageFile(fileURL) {
-            if assets.count >= maxImportedImages {
-                warnings.append("Skipped remaining images; the import limit was reached.")
-                break
-            }
-            if totalBytes >= maxTotalBytes {
-                warnings.append("Skipped remaining images; the skin is too large.")
-                break
+            if assets.count >= maxImportedImages || totalBytes >= maxTotalBytes {
+                return (assets, skipped, true)
             }
             guard let destinationName = destinationSkinFileName(for: fileURL) else {
-                warnings.append("Skipped \(fileURL.lastPathComponent).")
+                skipped.append(fileURL.lastPathComponent)
                 continue
             }
 
             let fileSize = ((try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
             if fileSize > maxImageBytes {
-                warnings.append("Skipped large image \(fileURL.lastPathComponent).")
+                skipped.append(fileURL.lastPathComponent)
                 continue
             }
 
             guard let image = UIImage(contentsOfFile: fileURL.path),
                   let pngData = image.pngData() else {
-                warnings.append("Skipped invalid image \(fileURL.lastPathComponent).")
+                skipped.append(fileURL.lastPathComponent)
                 continue
             }
 
             assets.append((name: destinationName, data: pngData))
             totalBytes += pngData.count
         }
-        return (assets, warnings)
+        return (assets, skipped, false)
     }
 
     private nonisolated static func destinationSkinFileName(for url: URL) -> String? {

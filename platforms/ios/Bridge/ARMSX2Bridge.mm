@@ -442,12 +442,12 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     si.Save();
 }
 
-+ (nonnull NSString *)clearCacheForISO:(nonnull NSString *)isoName {
++ (BOOL)clearCacheForISO:(nonnull NSString *)isoName {
     GameList::Entry entry;
     NSString* resolvedPath = nil;
     if (!ARMSX2PopulateGameListEntryForISO(isoName, &entry, &resolvedPath) || entry.crc == 0) {
         NSLog(@"[ARMSX2Bridge] Clear cache unavailable for %@ path=%@", isoName, resolvedPath ?: @"");
-        return @"Cache not cleared: game identity was not found.";
+        return NO;
     }
 
     NSArray<NSString*>* tokens = ARMSX2GameDataTokensForEntry(isoName, entry);
@@ -457,11 +457,10 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
 
     NSLog(@"[ARMSX2Bridge] Clear cache iso=%@ serial=%@ crc=%08X removed=%ld",
           isoName, ARMSX2NSStringFromStdString(entry.serial), entry.crc, (long)removed);
-    return [NSString stringWithFormat:@"Cleared %ld generated cache item%@ for %@.",
-            (long)removed, removed == 1 ? @"" : @"s", isoName.stringByDeletingPathExtension ?: isoName];
+    return YES;
 }
 
-+ (nonnull NSString *)deleteGameDataForISO:(nonnull NSString *)isoName {
++ (BOOL)deleteGameDataForISO:(nonnull NSString *)isoName {
     NSInteger removed = 0;
     BOOL found = NO;
     auto removePath = [&removed](const std::string& path) {
@@ -495,10 +494,7 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     }
 
     NSLog(@"[ARMSX2Bridge] Delete game data iso=%@ found=%d removed=%ld", isoName, found ? 1 : 0, (long)removed);
-    if (!found)
-        return @"Game data was not deleted: game identity was not found.";
-    return [NSString stringWithFormat:@"Deleted %ld game-data item%@ for %@. Memory card contents were left intact.",
-            (long)removed, removed == 1 ? @"" : @"s", isoName.stringByDeletingPathExtension ?: isoName];
+    return found;
 }
 
 + (BOOL)deleteISO:(nonnull NSString *)isoName deleteGameData:(BOOL)deleteGameData {

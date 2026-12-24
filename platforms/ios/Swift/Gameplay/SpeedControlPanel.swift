@@ -5,12 +5,11 @@ import SwiftUI
 
 struct SpeedControlPanel: View {
     @Bindable var settings: SettingsStore
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @State private var hardcoreActive = false
     /// Set while a shortcut's speed runs instead of the player's own.
     @State private var shortcutPercent: Int?
-    var onClose: (() -> Void)? = nil
+    let onClose: () -> Void
 
     // Done sits in the toolbar above the rows, so it comes first.
     private static let controllerTargetOrder = [
@@ -52,23 +51,14 @@ struct SpeedControlPanel: View {
                     }
                 }
 
-                Section(settings.localized("How It Works")) {
-                    Text(settings.localized("The FPS Target changes display presentation without slowing CPU, audio, or game timing. Fast Forward remains a separate emulation-speed control."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    HStack {
-                        Text(settings.localized("Normal Speed"))
-                        Spacer()
-                        Text(Self.formatPercent(SettingsStore.normalSpeedScalar(
-                            frameLimiterEnabled: settings.frameLimiterEnabled)))
-                            .foregroundStyle(.secondary)
-                            .font(.callout.monospacedDigit())
-                    }
+                Section {
+                    LabeledContent(settings.localized("Normal Speed"), value: Self.formatPercent(
+                        SettingsStore.normalSpeedScalar(frameLimiterEnabled: settings.frameLimiterEnabled)))
                 }
             }
-            .scrollContentBackground(onClose == nil ? .automatic : .hidden)
+            .scrollContentBackground(.hidden)
             .navigationTitle(settings.localized("Speed / Fast Forward"))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(settings.localized("Done")) {
@@ -109,7 +99,7 @@ struct SpeedControlPanel: View {
     }
 
     private func close() {
-        if let onClose { onClose() } else { dismiss() }
+        onClose()
     }
 
     private var fastForwardEnabledBinding: Binding<Bool> {

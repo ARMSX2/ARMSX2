@@ -64,7 +64,7 @@ struct LicenseView: View {
                 }
             }
         }
-        .navigationTitle("Licenses")
+        .navigationTitle(SettingsStore.shared.localized("Licences & Credits"))
         .navigationBarTitleDisplayMode(.inline)
     }
 

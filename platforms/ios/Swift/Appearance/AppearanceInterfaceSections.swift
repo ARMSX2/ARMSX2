@@ -15,7 +15,7 @@ struct AppearanceInterfaceSections: View, AppearanceSettingsEditing {
                            isOn: manualBinding(for: \.appearance.gameCardZoomAnimationEnabled),
                            info: "Game covers grow a little when you select or press them.",
                            default: true)
-            SettingsToggle("Favorite Glowing Effect", id: "settings.appearance.favorite-glowing-effect",
+            SettingsToggle("Favourite Glowing Effect", id: "settings.appearance.favorite-glowing-effect",
                            isOn: manualBinding(for: \.appearance.favoriteGlowingEffectEnabled),
                            info: "Favourite games glow in the library.",
                            default: false)

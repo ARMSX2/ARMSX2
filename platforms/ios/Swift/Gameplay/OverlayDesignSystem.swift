@@ -40,6 +40,7 @@ enum OverlayTheme {
     // MARK: Accents — used sparingly
 
     /// Status / warning ONLY (e.g. "Start this game once before saving").
+    static let stopRed = Color(red: 0.820, green: 0.204, blue: 0.220)       // #D13438, white text on it
     static let warm = Color(red: 0.941, green: 0.627, blue: 0.125)           // #F0A020
 
     // MARK: Text
@@ -339,9 +340,7 @@ struct OverlayActionRow: View {
                     HStack(spacing: OverlayTheme.rowIconSpacing) {
                         title
                         Spacer(minLength: 0)
-                        value
-                            .lineLimit(1)
-                            .layoutPriority(1)
+                        value.fixedSize()
                     }
                     if !keepsTrailingValue {
                         VStack(alignment: .leading, spacing: 4) {

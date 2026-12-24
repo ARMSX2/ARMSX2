@@ -30,7 +30,7 @@ enum DynamicWallpaperResolution: String, CaseIterable, Identifiable, Hashable, S
     var title: String {
         switch self {
         case .minimum: return "Minimum (12.5%)"
-        case .sixth: return "Ultra Performance (16.7%)"
+        case .sixth: return "Extra Low (16.7%)"
         case .quarter: return "Very Low (25%)"
         case .third: return "Low (33.3%)"
         case .performance: return "Performance (50%)"
