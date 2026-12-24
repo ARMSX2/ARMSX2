@@ -13,6 +13,16 @@ import kotlin.math.abs
 class OutRunGaugesTest {
     private val points = Field.Points.ordinal
 
+    @Test fun theNextStageHasADialToo() {
+        // The parts of the emulator's side in its order: the road is the first of them, the passenger the eighth and the dial the ninth.
+        val gauges = OutRunGauges()
+        for ((name, part) in listOf("road" to 1, "passengers" to 8, "dial" to 9)) {
+            assertFalse(name, gauges.stays(name))
+            assertTrue(name, gauges.ofScene and (1 shl part) != 0)
+        }
+        assertTrue(gauges.stays("words"))
+    }
+
     /** A drive for points in the first of five stages. */
     private fun frame(vararg values: Pair<Field, Int>) = GamePanelFrame().also { v ->
         val drive = arrayOf(

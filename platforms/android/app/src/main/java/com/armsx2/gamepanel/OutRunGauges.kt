@@ -35,7 +35,8 @@ internal class OutRunGauges : GameGauges() {
     override fun draws(pictures: Pictures): Set<Item> =
         setOf(Item.Map, Item.Speed, Item.Rank, Item.Clock, Item.Times, Item.Score, Item.Crew)
 
-    override val ofScene: Int get() = 1 shl 1
+    /** The road, and the passenger and the dial, which can be others in the next drive. In the order of the emulator's side. */
+    override val ofScene: Int get() = (1 shl 1) or (1 shl 8) or (1 shl 9)
     override fun stays(name: String): Boolean = name != "road" && name != "dial" && name != "passengers"
 
     override val bar = BarColours(GROUND, TEXT, GOLD)
