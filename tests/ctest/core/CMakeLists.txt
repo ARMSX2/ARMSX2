@@ -124,6 +124,7 @@ add_pcsx2_test(core_test
 	dragon_quest_8_tests.cpp
 	black_tests.cpp
 	need_for_speed_tests.cpp
+	need_for_speed_carbon_tests.cpp
 	need_for_speed_underground_tests.cpp
 	wipeout_fusion_tests.cpp
 	namco_ic_card_tests.cpp

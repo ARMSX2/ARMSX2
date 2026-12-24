@@ -47,7 +47,8 @@ class GamePanelFrameTest {
         assertEquals("JAK_TEXT + JAK_TEXT_SIZE", header.substringAfter("JAK_MARKS = ").substringBefore(';'))
         assertEquals("${Relic.SIZE}", header.substringAfter("RELIC_SIZE = ").substringBefore(';'))
         assertEquals(
-            listOf("RANK" to RaceText.RANK, "LAP" to RaceText.LAP, "CLOCK" to RaceText.CLOCK, "LAST" to RaceText.LAST, "BEST" to RaceText.BEST, "POINTS" to RaceText.POINTS)
+            listOf("RANK" to RaceText.RANK, "LAP" to RaceText.LAP, "CLOCK" to RaceText.CLOCK, "LAST" to RaceText.LAST, "BEST" to RaceText.BEST, "POINTS" to RaceText.POINTS,
+                "SPEEDS" to RaceText.SPEEDS)
                 .map { (name, bit) -> "SHOWS_$name = $bit" },
             namesOf("enum RaceDisplay"),
         )
