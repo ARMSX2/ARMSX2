@@ -17,6 +17,7 @@ import com.armsx2.ui.memorycards.MemoryCardItem
 import com.armsx2.ui.memorycards.MemoryCardViewModel
 import com.armsx2.ui.memorycards.cardInSlot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,6 +45,16 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
         val text = state.error ?: state.message ?: return@LaunchedEffect
         controller.tell(text, error = state.error != null)
         vm.dismissMessage()
+    }
+    val importWord = str("action.import")
+    LaunchedEffect(state.importing) {
+        if (!state.importing) return@LaunchedEffect
+        val p = controller.startProgress(importWord)
+        try {
+            awaitCancellation()
+        } finally {
+            controller.finish(p)
+        }
     }
     val title = str("memcard.title")
     val slot1 = str("memcard.slot1")

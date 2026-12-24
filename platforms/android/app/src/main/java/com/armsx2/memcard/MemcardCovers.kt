@@ -268,8 +268,7 @@ object MemcardCovers {
     /** The cards in [folder] whose saves can be shown. */
     internal fun cardFiles(folder: File): List<File> =
         (folder.listFiles() ?: emptyArray()).filter { f ->
-            (f.isFile && isCard(f)) ||
-                (f.isDirectory && File(f, "_pcsx2_superblock").exists())
+            isCard(f) && (f.isFile || File(f, "_pcsx2_superblock").exists())
         }
 
     fun setEnabled(context: Context, on: Boolean) {

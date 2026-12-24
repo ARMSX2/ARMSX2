@@ -213,6 +213,62 @@ class CardFilesTest {
         assertEquals(setOf("mcd001.ps2"), cards.root.list()!!.toSet())
     }
 
+    private fun superblock(card: File) = File(card, "_pcsx2_superblock").writeBytes(ByteArray(8192))
+
+    /** Zipped folder cards and picked folders are put together where neither the lists nor a slot can take half a card. */
+    @Test
+    fun aFolderCardIsACardOnceAllOfItIsThere() {
+        fun place(): File = placeFolderCard(cards.root, "saves") { card ->
+            superblock(card)
+            assertTrue(File(card, "BASLUS-20776").mkdir())
+            assertFalse(card.name in listed())
+            assertFalse(card in MemcardCovers.cardFiles(cards.root))
+        }
+        assertEquals("saves", place().name)
+        assertEquals("saves-2", place().name)
+        assertEquals(setOf("saves", "saves-2"), cards.root.list()!!.toSet())
+        assertEquals(setOf("BASLUS-20776", "_pcsx2_superblock"), File(cards.root, "saves").list()!!.toSet())
+        assertEquals(listed(), MemcardCovers.cardFiles(cards.root).map { it.name }.toSet())
+    }
+
+    @Test
+    fun aFolderCardImportThatFailsLeavesNothing() {
+        val noCard = runCatching { placeFolderCard(cards.root, "photos") { File(it, "a.jpg").createNewFile() } }
+        assertTrue(noCard.exceptionOrNull() is NotACard)
+        val broken = runCatching { placeFolderCard(cards.root, "saves") { superblock(it); throw IOException("the storage is full") } }
+        assertEquals("the storage is full", broken.exceptionOrNull()?.message)
+        assertEquals(emptySet<String>(), cards.root.list()!!.toSet())
+    }
+
+    /** An app that was ended during an import left a part of the card, or of a folder card. */
+    @Test
+    fun theStartOfTheAppTakesAwayWhatAKilledImportLeft() {
+        file("mcd001.ps2")
+        file(".import.part")
+        assertEquals(setOf("mcd001.ps2"), listed())
+        removeUnfinishedImport(cards.root)
+        assertEquals(setOf("mcd001.ps2"), cards.root.list()!!.toSet())
+
+        superblock(cards.newFolder(".import.part"))
+        assertEquals(setOf("mcd001.ps2"), listed())
+        removeUnfinishedImport(cards.root)
+        assertEquals(setOf("mcd001.ps2"), cards.root.list()!!.toSet())
+
+        // The next import does not need the start of the app for it.
+        superblock(cards.newFolder(".import.part"))
+        assertEquals("sd2psx.mc2", import("sd2psx.mc2", card(8L shl 20)).file.name)
+    }
+
+    /** The app starts anew when the system had taken its screen away behind the file picker. */
+    @Test
+    fun theStartOfTheAppLeavesAnImportAloneThatIsUnderWay() {
+        placeFolderCard(cards.root, "saves") {
+            superblock(it)
+            Thread { removeUnfinishedImport(cards.root) }.apply { start() }.join()
+        }
+        assertEquals(setOf("saves"), cards.root.list()!!.toSet())
+    }
+
     private companion object {
         const val PS1_CARD = 128L * 1024
     }

@@ -2539,6 +2539,7 @@ open class MainActivityRuntime : ComponentActivity() {
             val root = assetCopyRoot(applicationContext)
 
             copyAssetAll(applicationContext, "resources")
+            runCatching { com.armsx2.ui.memorycards.removeUnfinishedImport(File(root, "memcards")) }
 
             // The pictures in resources/ (the fullscreen UI's icons and backgrounds) are the core's,
             // not the player's: a .nomedia keeps them out of the phone's gallery. Only that folder:
