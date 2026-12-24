@@ -183,6 +183,13 @@ class ThiefGaugesTest {
     }
 
     @Test fun allOfTheCountersLeaveTheGamesScreen() {
-        assertEquals(setOf(Item.Health, Item.Goal, Item.Score, Item.Money, Item.Clock, Item.Foe), ThiefGauges().draws(Pictures(emptyMap())))
+        val gauges = ThiefGauges()
+        val all = setOf(Item.Health, Item.Goal, Item.Score, Item.Money, Item.Clock, Item.Foe)
+        assertEquals(all, gauges.draws(Pictures(emptyMap())))
+        val pen = drawn(playing(), gauges)
+        assertTrue(pen.tap(300f, 300f, false))
+        assertEquals("they are not on the large map", emptySet<Item>(), gauges.draws(Pictures(emptyMap())))
+        gauges.reset()
+        assertEquals(all, gauges.draws(Pictures(emptyMap())))
     }
 }

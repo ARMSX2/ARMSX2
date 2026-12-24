@@ -46,7 +46,9 @@ internal class ThiefGauges : GameGauges() {
     /** The world that the page is about, or 0 in Paris and for all worlds. */
     private fun shown(v: GamePanelFrame): Int = if (v[Field.Scene] == HIDEOUT) chosen else v[Field.Scene].coerceIn(0, WORLDS)
 
-    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Goal, Item.Score, Item.Money, Item.Clock, Item.Foe)
+    /** The large map has no room for the counters, so the game shows them again. */
+    override fun draws(pictures: Pictures): Set<Item> =
+        if (large) emptySet() else setOf(Item.Health, Item.Goal, Item.Score, Item.Money, Item.Clock, Item.Foe)
 
     override val bar = BarColours(NIGHT, LIGHT, YELLOW)
 
