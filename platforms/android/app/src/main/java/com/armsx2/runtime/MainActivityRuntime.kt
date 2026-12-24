@@ -1358,7 +1358,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // Arm a one-shot auto-load of the autosave state for this boot (fired by
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.
-            pendingAutoLoadOnBoot = prefs.getBoolean("autoLoadOnBoot", false)
+            pendingAutoLoadOnBoot = if (game != null) AutoLoadOnBoot.appliesTo(game.settingsKey) else AutoLoadOnBoot.mayApply()
             // The core opens paths and documents, not file:// links, which another app may send.
             m_szGamefile = com.armsx2.DiscIdentity.nativePath(bootPath.toUri())
             synchronized(vmLifecycleLock) {
@@ -2363,6 +2363,14 @@ open class MainActivityRuntime : ComponentActivity() {
                         if (status == 0 && ++attempts < 60) again()
                         else requestedFile.onResult(status == 1)
                         return
+                    }
+                    // A game that another app started is known by now, and may have a choice of its own.
+                    if (requestedSlot == null) {
+                        val key = InGameOverlay.runningGameKey()
+                        if (!AutoLoadOnBoot.appliesTo(key)) {
+                            if (key == null && ++attempts < 60) again()
+                            return
+                        }
                     }
                     val loaded = runCatching {
                         if (requestedSlot != null) NativeApp.loadStateFromSlot(requestedSlot)

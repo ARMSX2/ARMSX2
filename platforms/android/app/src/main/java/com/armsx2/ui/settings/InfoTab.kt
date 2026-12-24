@@ -16,7 +16,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipboardManager
@@ -31,6 +33,7 @@ import com.armsx2.PlayTime
 import com.armsx2.config.ConfigStore
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
+import com.armsx2.runtime.AutoLoadOnBoot
 import com.armsx2.ui.common.EmptyState
 import com.armsx2.ui.common.GlassPanel
 import com.armsx2.ui.common.SectionTitle
@@ -110,6 +113,8 @@ fun InfoTab(game: GameInfo?) {
             InfoRow(str("info.path"), game.uri.toString(), clipboard)
             if (settingsKey != null) {
                 Spacer(Modifier.height(14.dp))
+                AutoLoadRow(settingsKey)
+                Spacer(Modifier.height(14.dp))
                 GameSettingsTransferRows(gameKey = settingsKey)
 
             }
@@ -170,6 +175,22 @@ fun InfoTab(game: GameInfo?) {
                 }
             }
         }
+    }
+}
+
+/** Whether this game starts from its last autosave, or goes by the switch for all games. */
+@Composable
+private fun AutoLoadRow(gameKey: String) {
+    var own by remember(gameKey) { mutableStateOf(AutoLoadOnBoot.ofGame(gameKey)) }
+    val on = str("common.on")
+    val off = str("common.off")
+    SegmentedRow(
+        label = str("savestate.autoLoadOnBoot"),
+        options = listOf("${str("memcard.useGlobal")} (${if (AutoLoadOnBoot.global()) on else off})", on, off),
+        selectedIndex = AutoLoadOnBoot.CHOICES.indexOf(own),
+    ) { index ->
+        own = AutoLoadOnBoot.CHOICES[index]
+        AutoLoadOnBoot.setOfGame(gameKey, own)
     }
 }
 

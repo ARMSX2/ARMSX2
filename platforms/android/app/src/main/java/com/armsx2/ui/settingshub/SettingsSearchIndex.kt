@@ -318,6 +318,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
         listOf("savestate.settings.advanced")),
     SettingsSearchEntry("savestate.autoLoadOnBoot", true, SettingsCategory.General,
         listOf("savestate.settings.advanced"), focusId = "save.opt.autoLoad"),
+    SettingsSearchEntry("savestate.autoLoadOnBoot", true, SettingsCategory.Info, gameOnly = true),
     SettingsSearchEntry("savestate.autosaveKeep.label", true, SettingsCategory.General,
         listOf("savestate.settings.advanced")),
 )

@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.armsx2.i18n.str
+import com.armsx2.runtime.AutoLoadOnBoot
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.InGameScreen
 import com.armsx2.ui.WindowImpl
 import com.armsx2.ui.saves.formatSlotStamp
@@ -29,6 +31,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kr.co.iefriends.pcsx2.NativeApp
 import java.io.File
+
+/** The running game's own choice for auto-load on boot. Its Info tab has the same one. */
+@Composable
+private fun AutoLoadChoice() {
+    val key = remember(MainActivityRuntime.currentGame.value) { InGameOverlay.runningGameKey() } ?: return
+    var own by remember(key) { mutableStateOf(AutoLoadOnBoot.ofGame(key)) }
+    val on = str("common.on")
+    val off = str("common.off")
+    val value = when (own) {
+        null -> "${str("memcard.useGlobal")} (${if (AutoLoadOnBoot.global()) on else off})"
+        true -> on
+        false -> off
+    }
+    MenuCycleRow(str("savestate.autoLoadOnBoot"), value) { by ->
+        own = AutoLoadOnBoot.step(own, by)
+        AutoLoadOnBoot.setOfGame(key, own)
+    }
+}
 
 @Composable
 internal fun QuickStates(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
@@ -107,6 +127,7 @@ internal fun QuickStates(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         }
         if (state.hardcore) Text(str("savestate.error.hardcore"))
         AutoOptions(Modifier.fillMaxWidth(), advanced = false)
+        AutoLoadChoice()
     }
     if (selecting) {
         PadModal(
