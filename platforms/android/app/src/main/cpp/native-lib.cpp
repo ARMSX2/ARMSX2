@@ -2768,6 +2768,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setEnabledPatches(
         return JNI_TRUE;
     }
 
+    // No file was found for the game. With its card out that says nothing.
+    if (!serial.empty() && !FileSystem::DirectoryIsReadable(EmuFolders::GameSettings.c_str()))
+        return JNI_FALSE;
+
     // The base list is matched BY NAME against every game, so a name added here would arm the
     // identically-named group in any of them. Names are only taken out.
     if (!enabled.empty() || !disabled.empty())
@@ -6445,9 +6449,6 @@ static void FillGameIniClaims(INISettingsInterface& ini, const GameIniClaims& cl
 // Finish a per-game write: claims filled in, empty sections dropped, and the file deleted when
 // nothing is left in it (FullscreenUI parity). [what] only labels the log line.
 static bool CommitGameIniExport(INISettingsInterface& ini, const GameIniClaims& claims, const char* what) {
-    Error error;
-    bool ok = true;
-
     FillGameIniClaims(ini, claims);
 
     // The [Patches]/[Cheats] enable lists are preserved by loading the file instead of starting
@@ -6458,14 +6459,9 @@ static bool CommitGameIniExport(INISettingsInterface& ini, const GameIniClaims& 
 
     ini.RemoveEmptySections();
     const bool empty = ini.IsEmpty();
-    if (empty) {
-        // No per-game overrides — remove the file entirely (FullscreenUI parity).
-        const std::string fn = ini.GetFileName();
-        if (FileSystem::FileExists(fn.c_str()))
-            ok = FileSystem::DeleteFilePath(fn.c_str(), &error);
-    } else {
-        ok = ini.Save(&error);
-    }
+    // With no per-game overrides the file goes entirely (FullscreenUI parity).
+    Error error;
+    const bool ok = ini.SaveOrDelete(&error);
     Console.WriteLnFmt("@@ANDROID_GAMEINI@@ {} {} patches={} cheats={} claims={}",
         what, empty ? "removed" : "saved", kept_patches, kept_cheats, claims.size());
     if (!ok)
