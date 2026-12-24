@@ -86,7 +86,7 @@ namespace GamePanels
 		void ReadCrew(const Memory& m, const Records& r, Frame& f)
 		{
 			f[Crew] = -1;
-			const u32 wingman = m.Read(r.display + LAST) & CREW.bits ? FindWingman(m, r) : 0, mind = wingman ? Part(m, wingman, MIND) : 0;
+			const u32 wingman = FindWingman(m, r), mind = wingman ? Part(m, wingman, MIND) : 0;
 			const float ready = mind ? m.Read<float>(mind + 0x84) : -1;
 			const u32 kind = m.Read(mind + 0x90);
 			if (ready >= 0 && ready <= 1 && kind >= 2 && kind <= 4) // the game has a sign for these
@@ -145,7 +145,7 @@ namespace GamePanels
 			}
 		}
 
-		void ReadRace(const Memory& m, const Records& r, const Race& race, Frame& f)
+		void ReadRace(const Memory& m, const Race& race, Frame& f)
 		{
 			f[Covered] = -1;
 			if (race.kind < 0 || race.kind == CHALLENGE)
@@ -164,7 +164,7 @@ namespace GamePanels
 				f[Score] = static_cast<s32>(sum);
 			}
 			const s32 rank = m.Read<s32>(race.own + 0x34);
-			const bool has_table = race.cars > 1 && !(f[Shown] & SHOWS_POINTS) && m.Read(r.display + LAST) & TABLE.bits;
+			const bool has_table = race.cars > 1 && !(f[Shown] & SHOWS_POINTS);
 			if (has_table && rank >= 1 && rank <= race.cars)
 			{
 				f[Shown] |= SHOWS_RANK;
@@ -260,7 +260,7 @@ namespace GamePanels
 			if (!records || !(m.Read(records->display + LAST) & always) || !ReadCar(m, *records, f))
 				return false;
 			const Race race = FindRace(AT, m, *records);
-			ReadRace(m, *records, race, f);
+			ReadRace(m, race, f);
 			if (m.Read(records->display + LAST) & SHOWS_CHASE)
 				ReadChase(AT, m, *records, race.kind == PURSUIT_TAG ? 3 : 5, f);
 			ReadCrew(m, *records, f);

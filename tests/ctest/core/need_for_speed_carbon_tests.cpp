@@ -292,12 +292,9 @@ TEST(GamePanels, CarbonHasTheGamesUnitsAndGears)
 	EXPECT_EQ(f[Speed], 36);
 }
 
-TEST(GamePanels, CarbonShowsTheCrewWhileTheGameDoes)
+TEST(GamePanels, CarbonShowsTheCrewWhileOneOfItIsThere)
 {
 	GuestMemory mem = InARace();
-	mem.Put<u32>(LAST, ALWAYS | DIAL | IN_RACE);
-	EXPECT_EQ(mem.Read(GAME)[Crew], -1);
-	mem = InARace();
 	mem.Put<u32>(Part(1, MIND) + 0x90, 5);
 	EXPECT_EQ(mem.Read(GAME)[Crew], -1) << "no such kind";
 	mem = InARace();
@@ -673,7 +670,6 @@ TEST(GamePanels, CarbonDrivesOnWithoutAMapOrARace)
 	EXPECT_EQ(without(CAR_NUMBERS + 4, Car(1))[Shown], 0) << "none of the drivers is he";
 	EXPECT_EQ(without(EVENT + 0x2b, u8(200))[Shown], 0);
 	EXPECT_EQ(without(EVENT + 0x2b, u8(17))[Shown], 0);
-	EXPECT_EQ(without(LAST, ALWAYS | DIAL | 0x4000000)[Board], 0);
 	EXPECT_EQ(without(Driver(0) + 0x34, u32(0))[Shown], SHOWS_LAP | SHOWS_CLOCK);
 	EXPECT_EQ(without(Driver(0) + 0x19c, NOT_A_NUMBER)[Shown], SHOWS_RANK | SHOWS_LAP);
 	EXPECT_EQ(without(LISTS + 3 * 0x38, u32(0))[Nearby], 0);
@@ -754,6 +750,7 @@ TEST(GamePanels, CarbonsGaugesLeaveTheScreenAndComeBack)
 
 	OwnDisplay display;
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false));
+	EXPECT_EQ(mem.Read(GAME), frame) << "the page goes on, also before the game has told its gauges";
 	EXPECT_EQ(game.Run(), std::vector<u32>{});
 	EXPECT_EQ(mem.Read(GAME), frame);
 	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false)) << "once is enough";
