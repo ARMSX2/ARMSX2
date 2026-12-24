@@ -127,17 +127,26 @@ TEST(Snowblind, TakesPicturesOutOfTheirListOfTransfers)
 			ASSERT_EQ(small.pixels[y * 21 + x], ArgbColour(IndexAt(x, y, 4))) << x << "," << y;
 	}
 
+	// With an odd width every second row begins in the middle of a byte.
+	std::vector<u8> odd((21 * 9 + 1) / 2);
+	for (int i = 0; i < 21 * 9; i++)
+		odd[i / 2] |= IndexAt(i % 21, i / 21, 4) << i % 2 * 4;
+	const Image narrow = Take(m, m.Picture(21, 9, 4, false, odd, 21, 9));
+	ASSERT_EQ(narrow.width, 21);
+	EXPECT_EQ(narrow.pixels, small.pixels);
+
 	// Sent as a picture of 32 bits, in whole pages, and in two parts because it is large.
 	for (const int depth : {4, 8})
 	{
 		const std::vector<u8> pixels = SentPixels(256, depth == 4 ? 256 : 128, depth);
-		const u32 at = m.Picture(200, 100, depth, true, pixels, 128, 64);
-		const u32 split = m.Picture(200, 100, depth, true, pixels, 128, 64, 4096);
+		const int height = depth == 4 ? 200 : 100;
+		const u32 at = m.Picture(200, height, depth, true, pixels, 128, 64);
+		const u32 split = m.Picture(200, height, depth, true, pixels, 128, 64, 4096);
 		for (const Image& image : {Take(m, at), Take(m, split)})
 		{
 			ASSERT_EQ(image.width, 200);
-			ASSERT_EQ(image.height, 100);
-			for (int y = 0; y < 100; y++)
+			ASSERT_EQ(image.height, height);
+			for (int y = 0; y < height; y++)
 			{
 				for (int x = 0; x < 200; x++)
 					ASSERT_EQ(image.pixels[y * 200 + x], ArgbColour(IndexAt(x, y, depth))) << depth << ": " << x << "," << y;
@@ -239,7 +248,31 @@ TEST(Snowblind, LaysTheLettersOutInCells)
 		m.Put<u16>(font, count);
 		EXPECT_FALSE(GatherLetters(Of(m), font, data));
 	}
-	m.Put<u16>(font, 3);
-	m.Put<u32>(font + 8, 0x1fffff0);
+	// A list that ends with the memory, and one that goes on.
+	m.Put<u32>(font + 8, GamePanels::MEMORY_SIZE - 0x1000);
+	m.Put<u16>(font, 256);
+	EXPECT_TRUE(GatherLetters(Of(m), font, data));
+	m.Put<u16>(font, 257);
 	EXPECT_FALSE(GatherLetters(Of(m), font, data));
+}
+
+TEST(Snowblind, DrawsPicturesOfItsFiles)
+{
+	SnowblindMemory m(NAMES);
+	const u32 at = m.Picture(16, 8, 8);
+	m.File("hud.lmp", {{"bar.tex", at}, {"map.tex", at}});
+	constexpr FilePicture WANTED[] = {{"bar", "hud.lmp", "bar.tex"}, {"none", "hud.lmp", "none.tex"}, {"map", "hud.lmp", "map.tex", false}};
+	Buffer data;
+	ASSERT_TRUE(GatherPictures(Of(m), NAMES, WANTED, data));
+	Collector collector;
+	EXPECT_FALSE(DrawPictures(data, WANTED, collector.Sink())) << "one of them is not there yet";
+	ASSERT_EQ(collector.pictures.size(), 2u);
+	const Picture &bar = collector.pictures[0], &map = collector.pictures[1];
+	EXPECT_EQ(bar.name, "bar");
+	EXPECT_EQ(map.name, "map");
+	for (int y = 0; y < 8; y++)
+	{
+		EXPECT_EQ(map.pixels[y * 16 + 3], ArgbColour(IndexAt(3, y, 8))) << y;
+		EXPECT_EQ(bar.pixels[y * 16 + 3], ArgbColour(IndexAt(3, y % 2 * 4 + y / 2, 8))) << "its lines are in two fields: " << y;
+	}
 }

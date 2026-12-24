@@ -185,7 +185,7 @@ namespace GamePanels::Snowblind
 								break;
 							copied.sent_width = static_cast<u16>(w);
 							copied.sent_height = static_cast<u16>(h);
-							missing = copied.bytes = w * h * (copied.packed ? 32 : copied.depth) / 8;
+							missing = copied.bytes = (w * h * (copied.packed ? 32 : copied.depth) + 7) / 8;
 						}
 						const u32 here = std::min(missing, count * 16);
 						if (!here || at + here > m.bytes.size())
@@ -266,6 +266,19 @@ namespace GamePanels::Snowblind
 			texture.width = across * 2;
 			texture.height = down * 16 / copied.depth;
 			texture.layout = Layout::Upload32;
+		}
+		else if (copied.depth == 4 && copied.sent_width & 1)
+		{
+			// Every second row begins in the middle of a byte, and Decode wants each at the start of one.
+			const size_t across = copied.sent_width + 1u;
+			pages.resize(across * copied.sent_height / 2);
+			for (size_t y = 0, at = 0; y < copied.sent_height; y++)
+			{
+				for (size_t x = 0; x < copied.sent_width; x++, at++)
+					pages[(y * across + x) / 2] |= (pixels[at / 2] >> at % 2 * 4 & 15) << x % 2 * 4;
+			}
+			pixels = pages;
+			texture.width = static_cast<int>(across);
 		}
 		Image image(copied.width, copied.height);
 		const auto keep = [&](const char*, int width, int height, int, const std::vector<u32>& all) {
