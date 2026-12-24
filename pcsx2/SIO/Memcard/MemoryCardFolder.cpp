@@ -490,6 +490,9 @@ bool FolderMemoryCard::AddFolder(MemoryCardFileEntry* const dirEntry, const std:
 			}
 		}
 
+		if (parent != nullptr)
+			FileAccessHelper::CleanHostFileNames(dirPath);
+
 		int entryNumber = 2; // include . and ..
 		for (const auto& file : GetOrderedFiles(dirPath))
 		{
@@ -497,6 +500,12 @@ bool FolderMemoryCard::AddFolder(MemoryCardFileEntry* const dirEntry, const std:
 			{
 				// don't load files in the root dir if we're filtering; no official software stores files there
 				if (parent == nullptr)
+				{
+					continue;
+				}
+				// CleanHostFileNames() left it: the game has saved this file since, under its cleaned name
+				std::string cleanName(file.m_fileName);
+				if (FileAccessHelper::CleanMemcardFilename(cleanName.data()) && FileSystem::FileExists(Path::Combine(dirPath, cleanName).c_str()))
 				{
 					continue;
 				}
@@ -2405,6 +2414,37 @@ bool FileAccessHelper::CleanMemcardFilename(char* name)
 	cleaned |= CleanMemcardFilenameEndDotOrSpace(name, filenameLength);
 
 	return cleaned;
+}
+
+void FileAccessHelper::CleanHostFileNames(const std::string& dirPath)
+{
+	FileSystem::FindResultsArray files;
+	FileSystem::FindFiles(dirPath.c_str(), "*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_RELATIVE_PATHS | FILESYSTEM_FIND_HIDDEN_FILES, &files);
+	for (const FILESYSTEM_FIND_DATA& fd : files)
+	{
+		MemoryCardFileEntry entry = {};
+		std::string cleanName(fd.FileName);
+		if (fd.FileName.starts_with("_pcsx2_") || fd.FileName.length() >= sizeof(entry.entry.data.name) || !CleanMemcardFilename(cleanName.data()))
+			continue;
+
+		// An empty one is what opening the card left there when it did not find the file. Anything else is a newer save.
+		const std::string cleanPath(Path::Combine(dirPath, cleanName));
+		if (FileSystem::GetPathFileSize(cleanPath.c_str()) > 0)
+			continue;
+
+		// The name on the card goes into the metadata, before the file loses it.
+		entry.entry.data.mode = MemoryCardFileEntry::DefaultFileMode;
+		entry.entry.data.timeCreated = MemoryCardFileEntryDateTime::FromTime(fd.CreationTime);
+		entry.entry.data.timeModified = MemoryCardFileEntryDateTime::FromTime(fd.ModificationTime);
+		StringUtil::Strlcpy(reinterpret_cast<char*>(entry.entry.data.name), fd.FileName, sizeof(entry.entry.data.name));
+		const std::string metaDirName(Path::Combine(dirPath, "_pcsx2_meta"));
+		if (!FileSystem::EnsureDirectoryExists(metaDirName.c_str(), false) ||
+			!FileSystem::WriteBinaryFile(Path::Combine(metaDirName, cleanName).c_str(), entry.entry.raw, sizeof(entry.entry.raw)) ||
+			!FileSystem::RenamePath(Path::Combine(dirPath, fd.FileName).c_str(), cleanPath.c_str()))
+		{
+			Console.ErrorFmt("FolderMcd: Cannot rename '{}' in '{}'. The game will not see its contents.", fd.FileName, dirPath);
+		}
+	}
 }
 
 bool FileAccessHelper::CleanMemcardFilenameEndDotOrSpace(char* name, size_t length)
