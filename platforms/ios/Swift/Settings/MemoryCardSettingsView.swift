@@ -176,31 +176,17 @@ struct MemoryCardSettingsView: View {
         }
     }
 
+    /// A card is only made when a game starts, so a slot can name one that is not in the list yet.
     private var cardPickerOptions: [(id: String, title: String)] {
-        [(id: "", title: "Unplugged")]
-            + availableCards.map { (id: $0, title: $0) }
+        let missing = Set([slot1Card, slot2Card]).subtracting(availableCards + [""]).sorted()
+        return [(id: "", title: "Unplugged")]
+            + (missing + availableCards).map { (id: $0, title: $0) }
     }
 
     private func refresh() {
-        let cards = ARMSX2Bridge.availableMemoryCards()
-        availableCards = cards
-        let s1 = ARMSX2Bridge.memoryCardName(forSlot: 1) ?? ""
-        let s2 = ARMSX2Bridge.memoryCardName(forSlot: 2) ?? ""
-        // Self-heal: a slot may still point at a card that was removed out-of-app
-        // (e.g. via the Files app). Clear it so the slot does not reference a stale
-        // filename, which previously made the other slot's card mislabel at boot.
-        if !s1.isEmpty && !cards.contains(s1) {
-            ARMSX2Bridge.setMemoryCard(name: "", forSlot: 1, enabled: false)
-            slot1Card = ""
-        } else {
-            slot1Card = s1
-        }
-        if !s2.isEmpty && !cards.contains(s2) {
-            ARMSX2Bridge.setMemoryCard(name: "", forSlot: 2, enabled: false)
-            slot2Card = ""
-        } else {
-            slot2Card = s2
-        }
+        availableCards = ARMSX2Bridge.availableMemoryCards()
+        slot1Card = ARMSX2Bridge.memoryCardName(forSlot: 1) ?? ""
+        slot2Card = ARMSX2Bridge.memoryCardName(forSlot: 2) ?? ""
     }
 
     private func createCard() {

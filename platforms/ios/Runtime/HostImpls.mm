@@ -39,6 +39,7 @@
 
 #import <UIKit/UIKit.h>
 
+#include "IconsFontAwesome.h"
 #include "IOSRuntime.h"
 #include "PadMacroPlayer.h"
 
@@ -246,6 +247,10 @@ namespace Host
     void ReportInfoAsync(std::string_view, std::string_view) {}
     void ReportErrorAsync(std::string_view title, std::string_view msg) {
         Console.Error("Host::ReportErrorAsync: %s - %s", std::string(title).c_str(), std::string(msg).c_str());
+        // Only the title: the core's text talks about PCSX2 windows and restarting the computer.
+        if (title.starts_with("Memory Card") && VMManager::GetState() == VMState::Initializing)
+            AddIconOSDMessage("MemoryCardError", ICON_FA_SD_CARD,
+                std::string(title) + ". The game may not be able to save.", OSD_ERROR_DURATION);
     }
     void OnSaveStateSaved(std::string_view) { ARMSX2_PostRuntimeMenuStateChanged(); }
     void OnSaveStateLoaded(std::string_view, bool) { ARMSX2_PostRuntimeMenuStateChanged(); }

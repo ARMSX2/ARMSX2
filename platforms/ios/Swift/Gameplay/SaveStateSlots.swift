@@ -309,20 +309,20 @@ final class SaveStateUndoModel {
         if self.slot == slot { finish() }
     }
 
-    func undo(completion: @escaping @MainActor (Bool) -> Void) {
+    func undo(completion: @escaping @MainActor (Bool, String?) -> Void) {
         timer?.cancel()
         timer = nil
-        guard let current = item else { return completion(false) }
+        guard let current = item else { return completion(false, nil) }
         item = nil
-        let done: @Sendable (Bool) -> Void = { ok in
+        let done: @Sendable (Bool, String?) -> Void = { ok, problem in
             Task { @MainActor in
                 NotificationCenter.default.post(name: .ARMSX2iOSRuntimeMenuStateChanged, object: nil)
-                completion(ok)
+                completion(ok, problem)
             }
         }
         switch current.action {
         case .load(let path):
-            ARMSX2Bridge.undoLoadState(fromPath: path) { ok in
+            ARMSX2Bridge.undoLoadState(fromPath: path) { ok, problem in
                 Task { @MainActor in
                     if ok {
                         SaveStateAutoSave.shared.restart()
@@ -331,16 +331,16 @@ final class SaveStateUndoModel {
                     } else {
                         ARMSX2Bridge.discardUndoLoadState(atPath: path)
                     }
-                    done(ok)
+                    done(ok, problem)
                 }
             }
         case .delete(let slot, _):
-            ARMSX2Bridge.restoreDeletedSaveState(inSlot: slot, completion: done)
+            ARMSX2Bridge.restoreDeletedSaveState(inSlot: slot) { done($0, nil) }
         case .overwrite(let slot, let token, let fileName, let previous):
             ARMSX2Bridge.undoSaveOver(inSlot: slot, backupToken: token) { ok in
                 Task { @MainActor in
                     if ok { SaveStateMetadataStore.shared.set(previous, forFileNamed: fileName) }
-                    done(ok)
+                    done(ok, nil)
                 }
             }
         }

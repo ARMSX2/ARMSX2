@@ -423,8 +423,9 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                                 boot_params.filename = discPath;
                                 boot_params.source_type = CDVD_SourceType::Iso;
                             } else {
-                                Host::ReportErrorAsync("Linked disc not found",
-                                    "This ELF has a linked disc, but the disc file is missing. Booting without it. Re-link it in the game's Disc Path menu.");
+                                Host::AddIconOSDMessage("LinkedDisc", ICON_FA_TRIANGLE_EXCLAMATION,
+                                    "This ELF has a linked disc, but the disc file is missing. Booting without it. Re-link it in the game's Disc Path menu.",
+                                    Host::OSD_ERROR_DURATION);
                             }
                         }
                         std::fprintf(stderr, "@@ISO_BOOT@@ path=%s fast_boot=1 mode=ELF INI=\"%s\"\n",

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ios_source import swift
+from ios_source import ROOT, block, bridge_text, read, swift, without_comments
 
 
 DRIVER = """
@@ -73,6 +73,12 @@ class PS2SaveTests(unittest.TestCase):
                 self.assertEqual((cards / name / "_pcsx2_superblock").stat().st_size, 8192)
                 saved = {file.name.encode(): file.read_bytes() for file in (cards / name / FOLDER.decode()).iterdir()}
                 self.assertEqual(saved, FILES)
+
+    def test_a_running_game_keeps_its_cards(self):
+        bridge = without_comments(bridge_text())
+        self.assertNotIn("EmuConfig", block(bridge, "+ (void)setMemoryCardName:"))
+        changes = block(read(ROOT / "pcsx2/VMManager.cpp"), "void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)\n{")
+        self.assertLess(changes.index("std::begin(EmuConfig.Mcd)"), changes.index("CheckForMemoryCardConfigChanges(old_config)"))
 
 
 if __name__ == "__main__":

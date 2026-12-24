@@ -206209,6 +206209,136 @@
         }
       }
     },
+    "The game is still using the memory card. Play on for a few seconds and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Spiel benutzt noch die Speicherkarte. Spiele ein paar Sekunden weiter und versuche es noch einmal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le jeu utilise encore la carte mémoire. Jouez encore quelques secondes et réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il gioco sta ancora usando la memory card. Gioca ancora qualche secondo e riprova."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El juego sigue usando la tarjeta de memoria. Juega unos segundos más e inténtalo de nuevo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O jogo ainda está usando o cartão de memória. Jogue mais alguns segundos e tente de novo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "游戏仍在使用记忆卡。请继续玩几秒后再试。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا تزال اللعبة تستخدم بطاقة الذاكرة. واصل اللعب لبضع ثوانٍ ثم حاول مرة أخرى."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームがまだメモリーカードを使っています。数秒プレイしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "게임이 아직 메모리 카드를 사용 중입니다. 몇 초 더 플레이한 뒤 다시 시도하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "یارییەکە هێشتا کارتی بیرگە بەکاردەهێنێت. چەند چرکەیەکی تر یاری بکە و دووبارە هەوڵ بدەوە."
+          }
+        }
+      }
+    },
+    "This saved state is damaged or from another version of ARMSX2." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser gespeicherte State ist beschädigt oder stammt aus einer anderen Version von ARMSX2."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet état sauvegardé est endommagé ou vient d’une autre version d’ARMSX2."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo stato salvato è danneggiato o proviene da un’altra versione di ARMSX2."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este estado guardado está dañado o es de otra versión de ARMSX2."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este estado salvo está corrompido ou é de outra versão do ARMSX2."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此即时存档已损坏，或来自其他版本的 ARMSX2。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذه الحالة المحفوظة تالفة أو من إصدار آخر من ARMSX2."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このセーブステートは破損しているか、別のバージョンのARMSX2で作られたものです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세이브 스테이트는 손상되었거나 다른 버전의 ARMSX2에서 만든 것입니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئەم دۆخە پاشەکەوتکراوە تێکچووە یان هی وەشانێکی تری ARMSX2 ـە."
+          }
+        }
+      }
+    },
     "Paste" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -209000,6 +209130,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "یاری بکە"
+          }
+        }
+      }
+    },
+    "Memory Card" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بطاقة الذاكرة"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کارتی بیرگە"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory Card"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarjeta de memoria"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carte mémoire"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory card"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモリーカード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메모리 카드"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cartão de memória"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆卡"
           }
         }
       }

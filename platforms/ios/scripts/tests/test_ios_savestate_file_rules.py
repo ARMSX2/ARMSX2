@@ -48,6 +48,17 @@ class SaveStateFileRules(unittest.TestCase):
         self.assertIn("FileMcd_IsAutoEjecting()", cpu)
         self.assertIn("MemcardBusy::IsBusy()", cpu)
 
+    def test_a_damaged_state_is_refused_before_the_game_is_touched(self):
+        load = block(without_comments(bridge_text()), "+ (void)loadStateFromSlot:")
+        self.assertLess(load.index("if (!ARMSX2SaveStateIsIntact(targetPath))"), load.index("Host::RunOnCPUThread("))
+
+    def test_a_load_that_reset_the_game_goes_back_before_the_undo_is_deleted(self):
+        load = block(without_comments(bridge_text()), "+ (void)loadStateFromSlot:")
+        failed = load[load.index("VMManager::LoadStateFromSlot("):]
+        # At once it would run before the reset, which waits until the game has left Execute().
+        again = block(failed, "VMManager::RunAtExecutionBoundary(")
+        self.assertLess(again.index("VMManager::LoadState(undoPath"), again.index("removeItemAtPath:undoPath"))
+
 
 if __name__ == "__main__":
     unittest.main()
