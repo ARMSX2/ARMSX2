@@ -105,8 +105,8 @@ TEST(Snowblind, FindsTextsByTheSumOfTheirNames)
 	EXPECT_EQ(Text(Of(m), POINTERS, "name12"), "");
 	EXPECT_EQ(Text(Of(m), POINTERS, "name"), "");
 	EXPECT_EQ(Text(Of(m), POINTERS, ""), "");
-	m.Say("caf\xe9", u"\u201cCaf\u00e9\u201d \u2019 \u4e00");
-	EXPECT_EQ(Text(Of(m), POINTERS, "caf\xe9"), "\"Caf\xe9\" '  ");
+	m.Say("caf\xe9", u"\u201cCaf\u00e9\u201d \u2019 \u4e00\uf834\uf84f\uf800\uc02d\uc045\uc001\uf860");
+	EXPECT_EQ(Text(Of(m), POINTERS, "caf\xe9"), "\"Caf\xe9\" '  To Me! ");
 	m.Say("long", std::u16string(5000, u'x'));
 	EXPECT_EQ(Text(Of(m), POINTERS, "long").size(), 1000u);
 	// All places are taken now, and none of them has it.

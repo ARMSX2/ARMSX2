@@ -110,9 +110,15 @@ namespace GamePanels::Snowblind
 			// The text follows the name, in UTF-16.
 			for (u32 c = (at + static_cast<u32>(name.size()) + 2) & ~1u; text.size() < TEXT_MOST; c += 2)
 			{
-				const u16 letter = m.Read<u16>(c);
+				u16 letter = m.Read<u16>(c);
 				if (!letter)
 					break;
+				// Some texts of both Dark Alliances have their letters counted from the space on, from one of these two numbers.
+				for (const u32 space : {0xc000u, 0xf800u})
+				{
+					if (letter - space < 0x60)
+						letter = static_cast<u16>(letter - space + ' ');
+				}
 				if (letter < 0x100)
 					text += static_cast<char>(letter);
 				else
