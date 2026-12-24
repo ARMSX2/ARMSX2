@@ -17,7 +17,7 @@ final class ExternalGameLibrary {
     static let didChangeNotification = Notification.Name("ARMSX2iOSExternalGameLibraryDidChange")
 
     private(set) var directories: [ExternalGameDirectory] = []
-    private static let gameExtensions = Set(["iso", "chd", "img", "bin", "cue", "mdf", "cso", "zso", "gz", "elf"])
+    private static let gameExtensions = Set(["iso", "chd", "img", "bin", "mdf", "cso", "zso", "gz", "elf"])
 
     private init() {
         reload()
@@ -53,6 +53,9 @@ final class ExternalGameLibrary {
             let scanDisabled = isDirectory && cloudProvider
             guard isDirectory || isGameFile else {
                 NSLog("[ARMSX2 iOS External Games] rejected unsupported location path=%@", standardizedURL.path)
+                if FileImportHandler.packedExtensions.contains(standardizedURL.pathExtension.lowercased()) {
+                    return SettingsStore.shared.localized(FileImportHandler.packedFileMessage)
+                }
                 return "External location could not be added. Select a folder or a supported PS2 image."
             }
             if cloudProvider {

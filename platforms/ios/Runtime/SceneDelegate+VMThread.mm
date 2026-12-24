@@ -122,6 +122,15 @@ static void ARMSX2StartJITKeepalive()
     NSLog(@"@@JIT_KEEPALIVE@@ timer_started interval=12s");
 }
 
+// The reason names the text GameSession shows when a game did not start.
+static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detail = nil)
+{
+    NSDictionary* info = bootFailure ? @{@"bootFailure": bootFailure, @"detail": detail ?: @""} : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:ARMSX2iOSVMDidShutdown object:nil userInfo:info];
+    });
+}
+
 @implementation PCSX2SceneDelegate (VMThread)
 
 #pragma mark - JIT gate & VM launch
@@ -289,29 +298,25 @@ static void ARMSX2StartJITKeepalive()
                     return;
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
+            // Checked under the lock the boot loop takes: the game either starts or is reported.
+            std::lock_guard<std::mutex> lk(s_vmMutex);
             if (!s_vmInitComplete.load(std::memory_order_acquire))
             {
                 std::fprintf(stderr, "@@BOOT_FAIL@@ reason=vm_init_timeout stage=cpu_thread_initialize\n");
                 std::fflush(stderr);
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    Host::ReportErrorAsync("JIT Init Timeout",
-                        "JIT memory setup took too long. This is a known issue with the Universal TXM "
-                        "protocol on iOS 26. Try Settings → Emulator → JIT Script → Legacy, or relaunch "
-                        "via StikDebug.");
-                    [[NSNotificationCenter defaultCenter] postNotificationName:ARMSX2iOSReturnToMenu object:nil];
-                });
                 ARMSX2ResolveIdleVMPrewarm();
-                std::lock_guard<std::mutex> lk(s_vmMutex);
                 s_vmThreadCreated = false;
+                if (s_requestVMBoot.exchange(false))
+                    ARMSX2PostVMDidShutdown(@"core",
+                        @"JIT memory setup took too long. This is a known issue with the Universal TXM "
+                        @"protocol on iOS 26. Try Settings → Emulator → JIT Script → Legacy, or relaunch "
+                        @"via StikDebug.");
             }
         });
         watchdog.detach();
         const bool cpuInitOk = VMManager::Internal::CPUThreadInitialize();
         s_vmInitComplete.store(true, std::memory_order_release);
         ARMSX2ResolveIdleVMPrewarm();
-        // Benign race: a watchdog firing between init finishing and here has already reset
-        // s_vmThreadCreated and shown "JIT Init Timeout". The cost is one extra dialog, and
-        // the thread still blocks on its wait predicate.
         if (!cpuInitOk) {
             std::fprintf(stderr, "@@BOOT_THREAD_INIT@@ ok=0\n");
             std::fflush(stderr);
@@ -320,12 +325,17 @@ static void ARMSX2StartJITKeepalive()
             s_vmThreadCreated = false;
             s_vmThreadUsesJIT = false;
             s_vmCV.notify_all();
+            // Idle preparation fails without a game to report on.
+            if (s_requestVMBoot.exchange(false))
+                ARMSX2PostVMDidShutdown(@"memory");
             return;
         }
         std::fprintf(stderr, "@@BOOT_THREAD_INIT@@ ok=1\n");
         std::fflush(stderr);
         {
             std::lock_guard<std::mutex> lk(s_vmMutex);
+            // Again after a watchdog timeout, or the next game would set up a second thread.
+            s_vmThreadCreated = true;
             s_vmThreadUsesJIT = !DarwinMisc::iPSX2_FORCE_EE_INTERP;
         }
         ARMSX2StartJITKeepalive(); // JIT acquired — start idle-period validation
@@ -360,22 +370,26 @@ static void ARMSX2StartJITKeepalive()
                         break; // exit the while(true) loop — thread ends
                     }
                 }
+                // Active before the request clears, so no library read in between finds the disc reader free.
+                ARMSX2DiscardCPUThreadTasks();
+                s_vmThreadActive.store(true, std::memory_order_release);
                 s_requestVMBoot.store(false);
             }
 
             std::fprintf(stderr, "@@BOOT_THREAD_SIGNAL@@ received=1\n");
             std::fflush(stderr);
-            // Block new canaries, cancel periodic validation, then wait for a
+            // Active blocks new canaries. Cancel periodic validation, then wait for a
             // callback which already passed the busy check. JIT execution may
             // begin only after that callback has restored the probed code byte.
-            ARMSX2DiscardCPUThreadTasks();
-            s_vmThreadActive.store(true, std::memory_order_release);
             ARMSX2StopJITKeepalive();
             DarwinMisc::WaitForJITValidation();
+            // A library read that began before active was set finishes first. Later ones see it and give up.
+            { const std::lock_guard<std::mutex> readLock(s_discReadMutex); }
 
             VMBootParameters boot_params;
             const bool loadLastSaveState = s_loadLastSaveStateOnBoot.exchange(false);
             std::string bootGameName;
+            bool gameMissing = false;
             boot_params.fast_boot = false;
             {
                 std::string isoDir = EmuFolders::DataRoot + "/iso";
@@ -425,6 +439,7 @@ static void ARMSX2StartJITKeepalive()
                         std::fflush(stderr);
                     }
                 } else {
+                    gameMissing = !isoFilename.empty();
                     std::fprintf(stderr, "@@ISO_BOOT_MISSING@@ ini_iso=\"%s\" attempted=\"%s\"\n",
                         isoFilename.c_str(), isoPath.c_str());
                     std::fflush(stderr);
@@ -453,11 +468,12 @@ static void ARMSX2StartJITKeepalive()
                 std::fprintf(stderr, "@@BOOT_BIOS_FAIL@@ action=abort_to_menu\n");
                 std::fflush(stderr);
                 Console.Error("CRITICAL: BIOS verification failed inside VM thread.");
-                Host::ReportErrorAsync("BIOS Error", "Validation failed.");
+            }
+            // Without its game file the PS2 would start into its own menu.
+            gameMissing = gameMissing && boot_params.elf_override.empty();
+            if (!biosExists || gameMissing) {
                 s_vmThreadActive.store(false);
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [[NSNotificationCenter defaultCenter] postNotificationName:ARMSX2iOSVMDidShutdown object:nil];
-                });
+                ARMSX2PostVMDidShutdown(biosExists ? @"gameMissing" : @"biosMissing");
                 continue; // back to wait loop
             }
 
@@ -512,7 +528,23 @@ static void ARMSX2StartJITKeepalive()
                 static_cast<int>(bootResult), bootResult == VMBootResult::StartupSuccess ? 1 : 0,
                 bootErrorText.c_str());
             std::fflush(stderr);
-            if (bootResult == VMBootResult::StartupSuccess) {
+            NSString* bootFailure = nil;
+            // This is the type the PS2 itself reads. A reader without a disc gives the same one, but has no sectors.
+            cdvdTD disc = {};
+            const bool illegalDisc = bootResult == VMBootResult::StartupSuccess && !boot_params.filename.empty() &&
+                boot_params.elf_override.empty() && DoCDVDdetectDiskType() == CDVD_TYPE_ILLEGAL &&
+                CDVD->getTD(0, &disc) == 0 && disc.lsn > 0;
+            // Without fast boot the PS2 menu opens, where a launcher on a memory card can still use the disc.
+            if (illegalDisc && boot_params.fast_boot == true) {
+                std::fprintf(stderr, "@@BOOT_FAIL@@ reason=illegal_disc\n");
+                std::fflush(stderr);
+                VMManager::Shutdown(false);
+                bootFailure = @"disc";
+            } else if (bootResult == VMBootResult::StartupSuccess) {
+                if (illegalDisc)
+                    Host::AddIconOSDMessage("IllegalDisc", ICON_FA_TRIANGLE_EXCLAMATION,
+                        "The game file is damaged or not a PS1 or PS2 disc, so the PS2 menu opens. Try copying it to your device again.",
+                        Host::OSD_ERROR_DURATION);
                 // Identity and per-game settings are now valid, but the CPU has
                 // not executed any game or BIOS frames. No UI polling is needed.
                 if (!getenv("ARMSX2_BOOT_ELF")) {
@@ -549,7 +581,12 @@ static void ARMSX2StartJITKeepalive()
                 VMManager::Shutdown(false);
             } else {
                 Console.Error("VM Thread: VMManager::Initialize failed!");
-                Host::ReportErrorAsync("Startup Error", "VM Initialization Failed.");
+                if (bootResult == VMBootResult::BIOSNotFound)
+                    bootFailure = @"biosMissing";
+                else if (bootResult == VMBootResult::BIOSNotUsable)
+                    bootFailure = @"biosUnusable";
+                else
+                    bootFailure = bootErrorText.starts_with("Failed to open CDVD") ? @"disc" : @"core";
             }
 
             s_vmThreadActive.store(false);
@@ -557,9 +594,7 @@ static void ARMSX2StartJITKeepalive()
             ARMSX2StartJITKeepalive(); // VM stopped — JIT idle, restart monitoring
             s_requestVMStop.store(false);
             Console.WriteLn("[VM] VM Thread: shutdown complete, posting notification");
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [[NSNotificationCenter defaultCenter] postNotificationName:ARMSX2iOSVMDidShutdown object:nil];
-            });
+            ARMSX2PostVMDidShutdown(bootFailure, [NSString stringWithUTF8String:bootErrorText.c_str()]);
         } // end while(true) boot loop
     });
     vmThread.detach();

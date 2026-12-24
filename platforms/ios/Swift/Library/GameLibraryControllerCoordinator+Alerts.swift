@@ -263,6 +263,8 @@ extension GameLibraryControllerCoordinator {
             coverStore.showCoverAlert = false
         } else if showCoverTemplateEditor {
             showCoverTemplateEditor = false
+        } else if showsSearchField {
+            showsSearchField = false
         } else if showGameReplacementAlert {
             showGameReplacementAlert = false
             clearPendingGameImport()

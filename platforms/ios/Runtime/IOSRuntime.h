@@ -59,6 +59,7 @@ extern std::atomic<bool> s_requestVMStop;           // signal VM to stop from UI
 extern std::mutex s_vmMutex;
 extern std::condition_variable s_vmCV;
 extern bool s_vmThreadCreated;                       // guarded by s_vmMutex
+extern std::mutex s_discReadMutex;                   // held while a library image is read
 
 // ---------------------------------------------------------------------------
 // CPU task queue

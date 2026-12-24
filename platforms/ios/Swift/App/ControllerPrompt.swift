@@ -27,10 +27,17 @@ final class ControllerPrompt {
 
     static let shared = ControllerPrompt()
     private(set) var request: Request?
+    @ObservationIgnored private var waiting: [Request] = []
 
+    /// Shown once every question before it has its answer.
     /// `stacked` puts two long actions under each other instead of side by side.
     func ask(_ title: String, message: String, actions: [Action], stacked: Bool = false) {
-        request = Request(title: title, message: message, actions: actions, stacked: stacked)
+        waiting.append(Request(title: title, message: message, actions: actions, stacked: stacked))
+        showNext()
+    }
+
+    private func showNext() {
+        if request == nil, !waiting.isEmpty { request = waiting.removeFirst() }
     }
 
     /// Runs the chosen action, or the cancel action for nil (Circle, or a tap outside).
@@ -39,6 +46,7 @@ final class ControllerPrompt {
         self.request = nil
         let chosen = index.flatMap { request.actions.indices.contains($0) ? request.actions[$0] : nil }
         (chosen ?? request.actions.first(where: \.isCancel))?.run()
+        showNext()
     }
 }
 

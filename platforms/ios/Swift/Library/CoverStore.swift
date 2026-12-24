@@ -33,7 +33,7 @@ final class CoverStore {
 
     static let defaultCoverURLTemplate = "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/${serial}.jpg"
 
-    static let imageExtensions: [String] = ["jpg", "jpeg", "png", "webp", "heic", "heif"]
+    nonisolated static let imageExtensions: [String] = ["jpg", "jpeg", "png", "webp", "heic", "heif"]
     static let coverContentTypes: [UTType] = {
         var types: [UTType] = [.item, .data, .content, .image]
         for ext in imageExtensions {
@@ -93,24 +93,25 @@ final class CoverStore {
         showCoverAlert = true
     }
 
-    var primaryCoverDirectory: URL {
+    nonisolated var primaryCoverDirectory: URL {
         let docs = URL.documentsDirectory
         let dir = docs.appendingPathComponent("armsx2_covers", isDirectory: true)
-        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
     func coverURL(forGameName gameName: String, gamePath: URL?, metadata: [ARMSX2GameLibraryKey: String]) -> URL? {
-        let candidates = coverBaseCandidates(forGameName: gameName, metadata: metadata)
+        let candidates = coverCandidates(forGameName: gameName, gamePath: gamePath, metadata: metadata)
         for dir in coverSearchDirectories(gamePath: gamePath) {
-            if let url = findCover(in: dir, matching: candidates) {
+            if let url = findCover(in: dir, matching: candidates(dir)) {
                 return url
             }
         }
         return nil
     }
 
-    func makeLibraryCoverLookupIndex(gamePaths: [URL]) -> CoverLibraryLookupIndex {
+    /// Lists the folder of every game, so off the main thread: an external drive can sleep.
+    nonisolated func makeLibraryCoverLookupIndex(gamePaths: [URL]) -> CoverLibraryLookupIndex {
         let managedDirectories = managedCoverDirectories()
         let docs = URL.documentsDirectory
         let iso = URL(fileURLWithPath: ARMSX2Bridge.isoDirectory(), isDirectory: true)
@@ -140,8 +141,9 @@ final class CoverStore {
         metadata: [ARMSX2GameLibraryKey: String],
         using index: CoverLibraryLookupIndex
     ) -> URL? {
-        let candidates = coverBaseCandidates(
+        let candidates = coverCandidates(
             forGameName: gameName,
+            gamePath: gamePath,
             metadata: metadata
         )
         var directories = index.managedDirectories
@@ -153,7 +155,7 @@ final class CoverStore {
         for directory in uniqueURLs(directories) {
             let key = directory.standardizedFileURL.path
             guard let lookup = index.filesByDirectory[key] else { continue }
-            if let url = findCover(in: lookup, matching: candidates) {
+            if let url = findCover(in: lookup, matching: candidates(directory)) {
                 return url
             }
         }
@@ -412,11 +414,11 @@ final class CoverStore {
         }
     }
 
-    private func managedCoverDirectories() -> [URL] {
+    nonisolated private func managedCoverDirectories() -> [URL] {
         let docs = URL.documentsDirectory
         let primary = primaryCoverDirectory
         let legacy = docs.appendingPathComponent("covers", isDirectory: true)
-        try? fileManager.createDirectory(at: legacy, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
         return uniqueURLs([primary, legacy])
     }
 
@@ -436,8 +438,8 @@ final class CoverStore {
         findCover(in: coverFileLookup(in: directory), matching: candidates)
     }
 
-    private func coverFileLookup(in directory: URL) -> [String: URL] {
-        guard let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else {
+    nonisolated private func coverFileLookup(in directory: URL) -> [String: URL] {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else {
             return [:]
         }
 
@@ -467,7 +469,28 @@ final class CoverStore {
         return nil
     }
 
+    /// Two folders can both hold a "disc.iso", so their covers carry the folder's name. ELFs keep the plain name.
+    private func goesByFolder(_ gameName: String) -> Bool {
+        gameName.contains("/") && !gameName.lowercased().hasSuffix(".elf")
+    }
+
+    /// The names to look for in a directory. Beside the game its file name is enough.
+    private func coverCandidates(
+        forGameName gameName: String, gamePath: URL?, metadata: [ARMSX2GameLibraryKey: String]
+    ) -> (URL) -> [String] {
+        let candidates = coverBaseCandidates(forGameName: gameName, metadata: metadata)
+        guard goesByFolder(gameName), let folder = gamePath?.deletingLastPathComponent() else { return { _ in candidates } }
+        let besideGame = coverBaseCandidates(forGameName: displayName(forGameName: gameName), metadata: metadata)
+        return { $0 == folder ? besideGame : candidates }
+    }
+
     private func coverBaseCandidates(forGameName gameName: String, metadata: [ARMSX2GameLibraryKey: String]) -> [String] {
+        if goesByFolder(gameName) {
+            // A game that the database doesn't know has its file name for a title.
+            let names = [metadata[.serial], metadata[.title]].compactMap(\.self).filter { $0 != displayName(forGameName: gameName) }
+            return ([preferredManagedCoverBaseName(forGameName: gameName)] + names + names.map(sanitizedCoverComponent))
+                .filter { !$0.isEmpty }
+        }
         let fileName = URL(fileURLWithPath: gameName).lastPathComponent
         let stem = URL(fileURLWithPath: fileName).deletingPathExtension().lastPathComponent
         let nestedStem = nestedDiscStem(from: stem)
@@ -545,7 +568,7 @@ final class CoverStore {
                 return sanitized
             }
         }
-        if let title = metadata[.title], !title.isEmpty {
+        if let title = metadata[.title], !title.isEmpty, title != displayName(forGameName: gameName) {
             let sanitized = sanitizedCoverComponent(title)
             if !sanitized.isEmpty {
                 return sanitized
@@ -600,6 +623,9 @@ final class CoverStore {
     }
 
     private func preferredManagedCoverBaseName(forGameName gameName: String) -> String {
+        if goesByFolder(gameName) {
+            return (gameName as NSString).deletingPathExtension.replacingOccurrences(of: "/", with: "~")
+        }
         let stem = URL(fileURLWithPath: gameName).deletingPathExtension().lastPathComponent
         let sanitized = sanitizedCoverComponent(stem)
         return sanitized.isEmpty ? "cover" : sanitized
@@ -680,7 +706,7 @@ final class CoverStore {
         return ext == "jpeg" ? "jpg" : ext
     }
 
-    private func uniqueURLs(_ urls: [URL]) -> [URL] {
+    nonisolated private func uniqueURLs(_ urls: [URL]) -> [URL] {
         var seen = Set<String>()
         var result: [URL] = []
         for url in urls {

@@ -116,39 +116,52 @@ struct GameplayOverlayHost: View {
                     onOpen: { destination in
                         overlay.openPauseMenuChild(destination, gameMenuAvailable: gameMenuAvailable)
                     },
-                    onBackToMenu: {
-                        session.returnToMenu()
-                        // The game stays open behind the menu, and the app can be closed from there.
-                        if settings.autoSaveEnabled, settings.autoSaveOnLeave {
-                            SaveStateAutoSave.shared.save(leaving: true) { _ in }
-                        }
-                    },
-                    onStop: {
-                        MenuAudioPackManager.shared
-                            .playStoppingGameOnMainInterface()
-                        if settings.controller.hapticFeedback { GameEventHaptics.shared.medium.impactOccurred() }
-                        overlay.overlayRoute = .hidden
-                        // Leave now, so nobody watches gameplay through the card while NVRAM flushes.
-                        session.returnToMenu()
-                        session.stopGame()
-                    },
+                    onBackToMenu: returnToMenu,
+                    onStop: stopGame,
                     onResume: {
                         if settings.controller.hapticFeedback { GameEventHaptics.shared.light.impactOccurred() }
                         overlay.resumeGameplayAfterControllerRelease(controllerInput: controllerInput)
                     },
-                    onCapture: { action in
-                        overlay.pauseCaptureAction(action) { [controllerInput] in controllerInput?.anyButtonPressed == true }
-                        if action == .report {
-                            overlay.openPauseMenuChild(.reportProblem, gameMenuAvailable: gameMenuAvailable)
-                        }
-                    }
+                    onCapture: capture
                 )
-                .sheet(item: Bindable(overlay).pauseCaptureSharing) { item in
-                    ActivityShareSheet(activityItems: (try? FileManager.default.contentsOfDirectory(
-                        at: item.url, includingPropertiesForKeys: nil)) ?? [item.url])
-                }
+                .sheet(item: Bindable(overlay).pauseCaptureSharing, content: captureSharing)
             }
         }
+    }
+
+    private func capture(_ action: PauseCaptureAction) {
+        overlay.pauseCaptureAction(action) { [controllerInput] in controllerInput?.anyButtonPressed == true }
+        if action == .report {
+            overlay.openPauseMenuChild(.reportProblem, gameMenuAvailable: gameMenuAvailable)
+        }
+    }
+
+    private func captureSharing(_ item: ShareSheetItem) -> some View {
+        ActivityShareSheet(activityItems: (try? FileManager.default.contentsOfDirectory(
+            at: item.url, includingPropertiesForKeys: nil)) ?? [item.url])
+    }
+
+    private var pauseCard: some View {
+        // Keyed on rotation, so its GeometryReader drops stale landscape metrics.
+        pauseMenuOverlay.id(screenIsLandscape)
+    }
+
+    private func returnToMenu() {
+        session.returnToMenu()
+        // The game stays open behind the menu, and the app can be closed from there.
+        if settings.autoSaveEnabled, settings.autoSaveOnLeave {
+            SaveStateAutoSave.shared.save(leaving: true) { _ in }
+        }
+    }
+
+    private func stopGame() {
+        MenuAudioPackManager.shared
+            .playStoppingGameOnMainInterface()
+        if settings.controller.hapticFeedback { GameEventHaptics.shared.medium.impactOccurred() }
+        overlay.overlayRoute = .hidden
+        // Leave now, so nobody watches gameplay through the card while NVRAM flushes.
+        session.returnToMenu()
+        session.stopGame()
     }
 
     /// One host for the whole Quick Menu tree. In gameplay it is EmptyView, so none of it is mounted.
@@ -158,8 +171,7 @@ struct GameplayOverlayHost: View {
         case .hidden:
             EmptyView()
         case .paused:
-            // Keyed on rotation, so its GeometryReader drops stale landscape metrics.
-            pauseMenuOverlay.id(screenIsLandscape)
+            pauseCard
         case .pausedPresenting(let destination):
             switch destination {
             case .padLayout:
@@ -243,7 +255,8 @@ struct GameplayOverlayHost: View {
                     ChangeDiscPanel(
                         settings: settings,
                         variant: metrics.variant,
-                        discs: session.availableDiscSwapNames,
+                        discs: overlay.discSwapNames ?? [],
+                        isLoading: overlay.discSwapNames == nil,
                         driveDisc: ARMSX2Bridge.discInDriveName(),
                         onEject: {
                             overlay.ejectDisc()

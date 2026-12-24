@@ -419,6 +419,12 @@ struct GameListView: View {
             } message: {
                 Text("Use ${serial}, ${title}, or ${filetitle}. Default: \(CoverStore.defaultCoverURLTemplate)")
             }
+            .alert(settings.localized("Search Games"), isPresented: $controller.showsSearchField) {
+                TextField(settings.localized("Search Games"), text: $controller.searchDraft)
+                    .autocorrectionDisabled()
+                Button(settings.localized("Cancel"), role: .cancel) {}
+                Button(settings.localized("OK")) { controller.search(controller.searchDraft) }
+            }
                 .sheet(isPresented: $controller.showGameImporter) {
                     ImportDocumentPicker(
                         allowedContentTypes: [.item, .data, .content],
@@ -572,6 +578,17 @@ struct GameListView: View {
                     onCancel: {
                         controller.renameTarget = nil
                     }
+                )
+                .presentationBackground(.clear)
+                .appStatusBarHidden()
+            }
+            .fullScreenCover(isPresented: $controller.showsSearchKeyboard) {
+                OrbitKeysKeyboardView(
+                    title: settings.localized("Search Games"),
+                    initialText: controller.searchDraft,
+                    startsInNormalKeyboard: true,
+                    onCommit: { controller.search($0) },
+                    onCancel: { controller.showsSearchKeyboard = false }
                 )
                 .presentationBackground(.clear)
                 .appStatusBarHidden()

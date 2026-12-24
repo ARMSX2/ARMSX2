@@ -217,7 +217,7 @@ final class PatchStore {
             guard let runtimeInfo = ARMSX2Bridge.gameSettingsForCurrentGame() else {
                 currentSerial = ""
                 currentCRC = ""
-                currentTitle = iso
+                currentTitle = (iso as NSString).lastPathComponent
                 hasGameIdentity = false
                 canManageInstalledFiles = hasManagedPath(forISO: iso)
                 identityState = .inGameLoading
@@ -234,11 +234,12 @@ final class PatchStore {
             ? ARMSX2Bridge.gameMetadata(forISO: iso)[.title]
             : nil
         currentTitle = (metadataTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if currentTitle.isEmpty { currentTitle = iso }
+        if currentTitle.isEmpty { currentTitle = (iso as NSString).lastPathComponent }
         hasGameIdentity = !currentCRC.isEmpty
         identityState = hasGameIdentity
             ? .known(crc: currentCRC)
-            : (self.launchContext == .library ? .libraryAwaitingFirstLaunch : .inGameUnavailable)
+            : self.launchContext == .inGame ? .inGameUnavailable
+            : GameSession.shared.holdsDiscReader ? .libraryDuringGame : .libraryAwaitingFirstLaunch
         canManageInstalledFiles = hasManagedPath(forISO: iso)
         installed = canManageInstalledFiles ? readInstalledEntries(forISO: iso) : []
     }

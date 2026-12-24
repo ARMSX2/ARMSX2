@@ -11,6 +11,7 @@ struct ChangeDiscPanel: View {
     let settings: SettingsStore
     let variant: PauseLayoutVariant
     let discs: [String]
+    let isLoading: Bool
     let driveDisc: String?
     let onEject: () -> Void
     let onInsert: (String) -> Void
@@ -22,9 +23,7 @@ struct ChangeDiscPanel: View {
     private static func insert(_ index: Int) -> String { "runtime.disc.insert.\(index)" }
     private static func restart(_ index: Int) -> String { "runtime.disc.restart.\(index)" }
 
-    private func isInDrive(_ disc: String) -> Bool {
-        (disc as NSString).lastPathComponent == driveDisc
-    }
+    private func isInDrive(_ disc: String) -> Bool { disc == driveDisc }
 
     // Inserting the disc that is already in the drive does nothing, so its row is left out.
     private var insertIDs: [String] {
@@ -33,7 +32,7 @@ struct ChangeDiscPanel: View {
 
     private var restartIDs: [String] { discs.indices.map(Self.restart) }
 
-    private var driveTitle: String { driveDisc ?? settings.localized("No disc") }
+    private var driveTitle: String { driveDisc.map { ($0 as NSString).lastPathComponent } ?? settings.localized("No disc") }
 
     var body: some View {
         GeometryReader { geo in
@@ -42,7 +41,7 @@ struct ChangeDiscPanel: View {
                 && variant.supportsTwoColumns(width: geo.size.width, height: geo.size.height)
             let rows = insertIDs + restartIDs
             let order = landscape ? [Self.eject, Self.close] + rows : rows + [Self.eject, Self.close]
-            let scopeKey = "runtime.change-disc.\(landscape ? "landscape" : "portrait").\(twoColumns ? 2 : 1)"
+            let scopeKey = "runtime.change-disc.\(isLoading ? "loading." : "")\(landscape ? "landscape" : "portrait").\(twoColumns ? 2 : 1)"
             Group {
                 if landscape {
                     landscapeBody(width: geo.size.width, twoColumns: twoColumns)
@@ -187,7 +186,11 @@ struct ChangeDiscPanel: View {
             )
             .frame(height: 0)
             Group {
-                if discs.isEmpty {
+                if isLoading {
+                    ProgressView()
+                        .tint(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                } else if discs.isEmpty {
                     OverlaySectionCard {
                         Text(settings.localized("No disc images found"))
                             .foregroundStyle(

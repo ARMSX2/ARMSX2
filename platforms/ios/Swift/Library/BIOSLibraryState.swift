@@ -67,7 +67,7 @@ final class BIOSLibraryState {
             defaultBIOS = loadedDefault
             hasLoaded = true
             refreshTask = nil
-            if defaultBIOS.isEmpty,
+            if !loadedEntries.contains(where: { $0.valid && $0.fileName == loadedDefault }),
                let firstValid = loadedEntries.first(where: \.valid) {
                 select(firstValid)
             }

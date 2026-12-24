@@ -11,6 +11,7 @@ final class GameLibraryActivityState {
     var isLoading = false
     private var scheduledReloadTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
+    private var endingLoad: Task<Void, Never>?
     private var nextLoad: (@MainActor () async -> Void)?
     private var cachedRunningName: String?
     private var cachedRunningIdentifiers: Set<String> = []
@@ -44,23 +45,32 @@ final class GameLibraryActivityState {
         nextLoad = operation
         guard loadTask == nil else { return }
         isLoading = true
-        loadTask = Task { @MainActor [weak self] in
-            while let load = self?.nextLoad {
+        loadTask = Task { @MainActor [weak self, endingLoad] in
+            // One scan at a time, so waiting for the last one covers any before it.
+            await endingLoad?.value
+            while !Task.isCancelled, let load = self?.nextLoad {
                 self?.nextLoad = nil
                 await load()
-                guard !Task.isCancelled else { return }
             }
             guard let self else { return }
+            guard !Task.isCancelled else {
+                self.endingLoad = nil
+                return
+            }
             isLoading = false
             loadTask = nil
         }
     }
 
-    func cancelLoad() {
+    /// Returns the cancelled load until it ends, once the image it is reading is done.
+    @discardableResult
+    func cancelLoad() -> Task<Void, Never>? {
+        endingLoad = loadTask ?? endingLoad
         nextLoad = nil
         loadTask?.cancel()
         loadTask = nil
         isLoading = false
+        return endingLoad
     }
 
     func runningIdentifiers(for gameName: String?) -> Set<String> {
@@ -92,6 +102,8 @@ final class GameLibraryModel {
     private(set) var hasLoaded = false
     @ObservationIgnored var externalCoverAutoDownloadAttemptedIDs = Set<String>()
     @ObservationIgnored var coverWorkTask: Task<Void, Never>?
+    /// Names of games imported while a game held the disc reader. Covers go by the serial, so they wait.
+    @ObservationIgnored var importsDuringGame = Set<String>()
     let gameLibraryActivity = GameLibraryActivityState()
     private var session: GameSession { .shared }
     private var settings: SettingsStore { .shared }
@@ -133,45 +145,43 @@ final class GameLibraryModel {
         autoDownloadExternalCovers: Bool = false,
         forceMetadataRefresh: Bool = false
     ) {
-        // A closing game still uses the disc reader.
-        let allowFullMetadata = session.runningGameName == nil && !session.vmShutdownPending
+        let allowFullMetadata = !session.holdsDiscReader
         let existingGames = GameLibrarySnapshot.shared.existingEntries(
             merging: games
         )
         let existingMetadata = existingGames.mapValues(\.metadata)
         externalLibrary.reload()
-        gameLibraryActivity.startLoad { [self] in
+        func load(listOnly: Bool) async {
             await GameLibrarySnapshot.shared.loadMetadataCacheIfNeeded()
             guard !Task.isCancelled else { return }
             let cachedMetadata = GameLibrarySnapshot.shared.metadataSnapshot()
-            let scannedRecords = await Task.detached(priority: .userInitiated) {
-                GameLibraryBackgroundScanner.scan(
+            let scan = Task.detached(priority: .userInitiated) {
+                await GameLibraryBackgroundScanner.scan(
                     forceMetadataRefresh: forceMetadataRefresh,
-                    allowFullMetadata: allowFullMetadata,
+                    allowFullMetadata: allowFullMetadata && !listOnly,
                     existingMetadata: existingMetadata,
                     cachedMetadata: cachedMetadata
                 )
-            }.value
+            }
+            let scannedRecords = await withTaskCancellationHandler {
+                await scan.value
+            } onCancel: {
+                scan.cancel()
+            }
             guard !Task.isCancelled else { return }
 
-            let coverLookupIndex = coverStore.makeLibraryCoverLookupIndex(
-                gamePaths: scannedRecords.map {
-                    URL(fileURLWithPath: $0.path)
-                }
-            )
+            let coverLookupIndex = await Task.detached(priority: .userInitiated) { [coverStore] in
+                coverStore.makeLibraryCoverLookupIndex(
+                    gamePaths: scannedRecords.map {
+                        URL(fileURLWithPath: $0.path)
+                    }
+                )
+            }.value
             var loadedGames: [ISOEntry] = []
             loadedGames.reserveCapacity(scannedRecords.count)
             for record in scannedRecords {
                 guard !Task.isCancelled else { return }
                 let fileURL = URL(fileURLWithPath: record.path)
-                if record.shouldStoreMetadata {
-                    GameLibrarySnapshot.shared.storeMetadata(
-                        record.metadata,
-                        modificationDate: record.modificationDate,
-                        size: record.size,
-                        for: record.id
-                    )
-                }
                 let coverURL = coverStore.coverURL(
                     forGameName: record.name,
                     gamePath: fileURL,
@@ -223,6 +233,7 @@ final class GameLibraryModel {
                 games = loadedGames
             }
             hasLoaded = true
+            if listOnly { return }
             // Also repair/retry serial matches created by older builds. This is
             // asynchronous and the manager coalesces serials, so it never blocks
             // library rendering or rescans the game files.
@@ -230,14 +241,20 @@ final class GameLibraryModel {
                 for: loadedGames.map(\.coverInfo)
             )
             GameLibrarySnapshot.shared.purgeMetadata(
-                keeping: Set(loadedGames.lazy.map(\.id))
+                keeping: Set(loadedGames.lazy.map(\.libraryKey))
             )
             GameLibrarySnapshot.shared.update(loadedGames)
             GameLibrarySnapshot.shared.markLibraryRefreshCompleted()
             GameLibrarySnapshot.shared.persistMetadataCache()
-            if autoDownloadExternalCovers {
+            if autoDownloadExternalCovers && allowFullMetadata {
                 autoDownloadExternalCoversIfNeeded()
             }
+        }
+        gameLibraryActivity.startLoad { [self] in
+            // Reading new discs can take minutes, so an empty library first shows what is there.
+            if games.isEmpty { await load(listOnly: true) }
+            guard !Task.isCancelled else { return }
+            await load(listOnly: false)
         }
     }
 
@@ -291,6 +308,7 @@ final class GameLibraryModel {
 
     private func autoDownloadCovers(for importedGames: [FileImportHandler.ImportedGame]) {
         guard !importedGames.isEmpty else { return }
+        if session.holdsDiscReader { importsDuringGame.formUnion(importedGames.map(\.name)) }
 
         let targets = importedGames.map { game in
             let metadata = ARMSX2Bridge.gameMetadata(forISO: game.name)
@@ -310,13 +328,14 @@ final class GameLibraryModel {
     }
 
     private func autoDownloadExternalCoversIfNeeded() {
-        guard session.runningGameName == nil else { return }
+        guard !session.holdsDiscReader else { return }
 
         let targets = games.filter { game in
-            game.isExternal &&
+            (game.isExternal || importsDuringGame.contains(game.name)) &&
             game.coverURL == nil &&
             !externalCoverAutoDownloadAttemptedIDs.contains(game.id)
         }
+        importsDuringGame.removeAll()
         guard !targets.isEmpty else { return }
 
         for game in targets {
@@ -364,17 +383,26 @@ final class GameLibraryModel {
         return updatedValue
     }
 
+    /// A game's files are found by the serial and CRC on its disc.
+    private var discReadBlockedMessage: String? {
+        session.holdsDiscReader ? settings.localized("Stop the running game first, then try again.") : nil
+    }
+
     func clearGameCache(_ game: ISOEntry) -> (title: String, message: String?) {
-        ("Clear Game Cache", ARMSX2Bridge.clearCache(forISO: game.bootName))
+        ("Clear Game Cache", discReadBlockedMessage ?? ARMSX2Bridge.clearCache(forISO: game.bootName))
     }
 
     func deleteGameData(_ game: ISOEntry) -> (title: String, message: String?) {
-        ("Delete Game Data", ARMSX2Bridge.deleteGameData(forISO: game.bootName))
+        ("Delete Game Data", discReadBlockedMessage ?? ARMSX2Bridge.deleteGameData(forISO: game.bootName))
     }
 
     func deleteGame(_ game: ISOEntry, deleteData: Bool) -> (title: String, message: String?) {
-        if isRunning(game) {
+        // Change Disc can put another game's disc in the drive.
+        if isRunning(game) || game.bootName == ARMSX2Bridge.discInDriveName() {
             return ("Delete Game", settings.localized("Stop this game before deleting it."))
+        }
+        if deleteData, let discReadBlockedMessage {
+            return ("Delete Game", discReadBlockedMessage)
         }
 
         let success = ARMSX2Bridge.deleteISO(game.bootName, deleteGameData: deleteData)
@@ -385,10 +413,14 @@ final class GameLibraryModel {
         return ("Delete Game", success ? settings.localized("Game deleted.") : settings.localized("Could not delete this game file."))
     }
 
-    func importGames(_ urls: [URL], allowReplacingExistingFiles: Bool) -> [FileImportHandler.ImportedGame] {
+    func importGames(
+        _ urls: [URL],
+        preferredDestination: FileImportHandler.ImportDestination = .game,
+        allowReplacingExistingFiles: Bool
+    ) -> [FileImportHandler.ImportedGame] {
         let importedGames = fileImporter.importURLs(
             urls,
-            preferredDestination: .game,
+            preferredDestination: preferredDestination,
             allowReplacingExistingFiles: allowReplacingExistingFiles
         )
         loadGames()

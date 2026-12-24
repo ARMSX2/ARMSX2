@@ -80,6 +80,18 @@ struct LibraryLayout: Codable, Equatable {
         }
     }
 
+    /// The game's file has a new name, such as a CHD that took the place of its ISO.
+    mutating func rename(_ key: String, to newKey: String) {
+        guard !folders.contains(where: { $0.members.contains(newKey) }) else { return }
+        // The new file was listed on its own until now.
+        order?.removeAll { $0 == newKey }
+        order = order?.map { $0 == key ? newKey : $0 }
+        for index in folders.indices {
+            folders[index].members = folders[index].members.map { $0 == key ? newKey : $0 }
+            if folders[index].coverGame == key { folders[index].coverGame = newKey }
+        }
+    }
+
     private mutating func keepOrder(games: [String]) {
         let known = Set(order ?? [])
         order = (order ?? []) + keys(in: nil, games: games).filter { !known.contains($0) }

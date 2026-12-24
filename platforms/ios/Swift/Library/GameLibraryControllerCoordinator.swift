@@ -35,6 +35,9 @@ final class GameLibraryControllerCoordinator {
     var preparedGameSettingsID: String?
     var preparedGameSettings: [ARMSX2PerGameKey: Any]?
     var renameTarget: ISOEntry?
+    var showsSearchKeyboard = false
+    var showsSearchField = false
+    var searchDraft = ""
     var discLinkTarget: ISOEntry?
     var compressGamesTarget: ISOEntry?
     var cheatsManagerTarget: ISOEntry?
@@ -356,6 +359,8 @@ final class GameLibraryControllerCoordinator {
             || gameSettingsTarget != nil
             || padLayoutEditorTarget != nil
             || renameTarget != nil
+            || showsSearchKeyboard
+            || showsSearchField
             || discLinkTarget != nil
             || compressGamesTarget != nil
             || savesTarget != nil
@@ -453,7 +458,7 @@ final class GameLibraryControllerCoordinator {
         // OrbitKeys reads the controller profile directly to keep both sticks,
         // triggers, shoulders, L3/R3 and all four face buttons. The library
         // capture stays mounted only to keep the cards and toolbar passive.
-        if renameTarget != nil {
+        if renameTarget != nil || showsSearchKeyboard {
             return
         }
 

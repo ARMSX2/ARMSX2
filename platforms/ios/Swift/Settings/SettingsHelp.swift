@@ -239,8 +239,6 @@ enum SettingsHelp {
         "Frame Skip": "Shows only some frames to save power on a struggling device. The game itself still runs every frame, so it stays at full speed but looks less smooth.",
         "Lightweight Audio": "Skips the reverb and echo effects, which saves CPU on slower devices. Most games sound a little drier.",
         "NEON Reverb": "Works out reverb with the CPU's vector instructions, which is faster. Restart the game to apply.",
-        "IOP Thread": "Runs the PS2's input and output processor, which handles sound, discs, pads and memory cards, on its own thread. Auto lets the emulator decide for each game and device. Restart the game to apply.",
-        "IOP Thread Lag": "How far the game may run ahead of the IOP thread before it waits. Larger waits less often but answers later. Leave it at one frame unless you are testing.",
         "Overlay Size": "How large the performance overlay and on-screen messages are.",
         "Overlay Colour": "The colour of the performance overlay text.",
         "Achievement Popup Time": "How long an achievement popup stays on screen.",

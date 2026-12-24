@@ -18,8 +18,8 @@ struct CompositeDPadFaceInfo {
 }
 
 // Resolves a composite D-pad touch against each arrow's actual hitbox. A touch in
-// one arrow resolves to that direction; the overlap of two neighbours resolves to
-// both (an intentional diagonal); the central deadzone stays neutral. A touch in the
+// one arrow resolves to that direction; the overlap of two neighbours, or any touch
+// near a diagonal, resolves to both; the central deadzone stays neutral. A touch in the
 // gap between arrows resolves to the nearest arrow by center distance.
 private func compositeDPadResolve(
     offset: CGPoint,
@@ -45,17 +45,28 @@ private func compositeDPadResolve(
         }
     }
 
-    if hits.isEmpty {
+    if hits.count < 2 {
         // Gap between arrows: resolve to the nearest arrow by center distance so a D-pad
         // press always registers a direction once past the deadzone, keeping slides fluid.
-        guard let nearest = faces.min(by: {
+        guard let button = hits.first?.face.button ?? faces.min(by: {
             hypot($0.center.x - point.x, $0.center.y - point.y) <
             hypot($1.center.x - point.x, $1.center.y - point.y)
-        }) else { return [] }
-        return [nearest.button]
-    }
-    if hits.count == 1 {
-        return [hits[0].face.button]
+        })?.button else { return [] }
+
+        // Within about 16 degrees of a diagonal both arrows press, the same rule as Android.
+        let pull = faces.map { face -> (button: ARMSX2PadButton, x: CGFloat, y: CGFloat, amount: CGFloat) in
+            let x = face.center.x - centroid.x
+            let y = face.center.y - centroid.y
+            let length = max(hypot(x, y), 1)
+            return (face.button, x / length, y / length, (x * offset.x + y * offset.y) / length)
+        }.sorted { $0.amount > $1.amount }.prefix(2)
+        guard let first = pull.first, let second = pull.last, second.amount >= first.amount * 0.55,
+              first.button == button || second.button == button else { return [button] }
+        // Arrows a player moved close together, or opposite ones, never pair up.
+        let pair: Set<ARMSX2PadButton> = [first.button, second.button]
+        guard first.x * second.x + first.y * second.y < 0.55,
+              pair != [.up, .down], pair != [.left, .right] else { return [button] }
+        return pair
     }
 
     // Two or more hitboxes overlap here: press the two nearest neighbours (a diagonal),

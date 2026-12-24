@@ -24,7 +24,7 @@ enum LibraryItem: Identifiable, Equatable {
 }
 
 extension ISOEntry {
-    var libraryKey: String { (isExternal ? "external:" : "local:") + bootName }
+    var libraryKey: String { Self.libraryKey(bootName, isExternal: isExternal) }
 }
 
 enum LibraryFolderPhotos {
@@ -67,6 +67,8 @@ final class LibraryArrangement {
     private(set) var layout: LibraryLayout
     private(set) var items: [LibraryItem] = []
     private(set) var openFolderID: String?
+    /// What a search found, shown as an open folder that is never saved.
+    private(set) var searchResults: LibraryLayout.Folder?
     private(set) var isEditing = false
     var showsViewOptions = false
     /// The folder in the style panel, and the new folder whose games are being ticked.
@@ -99,7 +101,7 @@ final class LibraryArrangement {
         if stored != nil { LibraryFolderPhotos.removeAll(except: Set(layout.folders.compactMap(\.photo))) }
     }
 
-    var openFolder: LibraryLayout.Folder? { layout.folders.first { $0.id == openFolderID } }
+    var openFolder: LibraryLayout.Folder? { searchResults ?? layout.folders.first { $0.id == openFolderID } }
     var hasOwnOrder: Bool { layout.order != nil }
     var sortsByName: Bool { layout.order == nil && openFolderID == nil }
     var hasLooseGames: Bool {
@@ -118,13 +120,29 @@ final class LibraryArrangement {
     }
 
     func open(_ folder: String?) {
+        searchResults = nil
         openFolderID = folder
         rebuild()
     }
 
+    /// Returns false, and leaves the page as it is, when nothing matches.
+    func search(_ text: String) -> Bool {
+        let found = gameKeys.filter { games[$0]?.matches(text) == true }
+        guard !found.isEmpty else { return false }
+        let results = LibraryLayout.Folder(name: text, symbol: "magnifyingglass", members: found)
+        searchResults = results
+        openFolderID = results.id
+        rebuild()
+        return true
+    }
+
     private func rebuild() {
-        let layout = preview ?? layout
-        if openFolderID != nil, layout.keys(in: openFolderID, games: gameKeys).isEmpty { openFolderID = nil }
+        var layout = preview ?? layout
+        if let searchResults { layout.folders.append(searchResults) }
+        if openFolderID != nil, layout.keys(in: openFolderID, games: gameKeys).isEmpty {
+            openFolderID = nil
+            searchResults = nil
+        }
         let updated: [LibraryItem] = layout.keys(in: openFolderID, games: gameKeys).compactMap { key in
             if let game = games[key] { return .game(game) }
             guard let folder = layout.folders.first(where: { $0.id == key }) else { return nil }
@@ -188,6 +206,12 @@ final class LibraryArrangement {
         styledFolder = created
     }
 
+    func rename(_ key: String, to newKey: String) {
+        var next = layout
+        next.rename(key, to: newKey)
+        change(next)
+    }
+
     func move(_ key: String, beside target: String, after: Bool) {
         var next = layout
         next.move(key, beside: target, after: after, in: openFolderID, games: gameKeys)
@@ -199,6 +223,7 @@ final class LibraryArrangement {
     func beginEditing(showingViewOptions: Bool = false) {
         undoSteps.removeAll()
         redoSteps.removeAll()
+        if searchResults != nil { open(nil) }
         restore(snapshot())
         showsViewOptions = showingViewOptions
         isEditing = true

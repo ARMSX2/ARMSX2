@@ -101,11 +101,6 @@ enum SettingsOptions {
         (5, "Show 1 of 6")
     ]
 
-    // EE cycles. The last is one NTSC frame, IopThread::kDefaultSettingLag; the rest are Android's choices.
-    static let iopThreadLag: [(id: Int, title: String)] = [
-        (4096, "4096"), (6144, "6144"), (12288, "12288"), (24576, "24576"), (4_915_200, "One Frame (Default)")
-    ]
-
     // RGB as the core's OsdColor; 0 means unset, which draws white.
     static let osdColor: [(id: Int, title: String)] = [
         (0x000000, "White (Default)"), (0x66FF66, "Green"), (0x66E0FF, "Cyan"), (0xFFE066, "Yellow"),

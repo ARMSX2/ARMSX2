@@ -198,20 +198,21 @@ struct LibraryFolderBar: View {
 
     var body: some View {
         let arrangement = controller.library.arrangement
+        let isSearch = arrangement.searchResults != nil
         HStack(spacing: isShort ? 0 : 12) {
             Button {
                 controller.closeFolder()
             } label: {
                 HStack {
                     Image(systemName: "chevron.backward")
-                    if !isShort { Text(controller.settings.localized("Games")) }
+                    if !isShort { Text(controller.settings.localized("Games")).fixedSize() }
                 }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(.rect)
             }
             .accessibilityLabel(controller.settings.localized("Games"))
             Button {
-                arrangement.styledFolder = folder
+                if isSearch { controller.openSearch() } else { arrangement.styledFolder = folder }
             } label: {
                 // The width is rounded down for some names, which cut "Racing" to "Raci...".
                 Label(folder.name, systemImage: folder.symbol)
@@ -219,7 +220,7 @@ struct LibraryFolderBar: View {
                     .minimumScaleFactor(0.9)
                     .frame(minHeight: 44)
             }
-            .accessibilityHint(controller.settings.localized("Customize Folder"))
+            .accessibilityHint(controller.settings.localized(isSearch ? "Search Games" : "Customize Folder"))
         }
         .buttonStyle(.plain)
         .font(.subheadline.bold())
