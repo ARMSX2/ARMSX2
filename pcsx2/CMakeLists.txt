@@ -163,6 +163,7 @@ set(pcsx2Sources
 	GamePanels/Godfather.cpp
 	GamePanels/BeyondGoodAndEvil.cpp
 	GamePanels/FatalFrame3.cpp
+	GamePanels/Xenosaga.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

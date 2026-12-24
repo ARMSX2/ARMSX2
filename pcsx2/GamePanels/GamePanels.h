@@ -87,6 +87,7 @@ namespace GamePanels
 		Godfather,
 		BeyondGoodAndEvil,
 		FatalFrame3,
+		Xenosaga,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -2016,6 +2017,55 @@ namespace GamePanels
 	/// That has 21 of them in a row. "things" has the pictures of the things.
 	inline constexpr u32 TORMENTED_PLACES = 19, TORMENTED_NAME_PARTS = 10;
 	inline constexpr int TORMENTED_LETTER = 72, TORMENTED_THING = 96, TORMENTED_THING_COLUMNS = 12;
+
+	/// Xenosaga Episode I. Area is the number of the place in "places", and Selected the one of Members whose turn it is, or -1. Points has XENO_MEMBER_SIZE
+	/// values for each of Members, those who fight first, and then what a fight has from XENO_REST on, or what they have learned.
+	enum XenoMember : u32
+	{
+		XENO_WHO, // the face, from 1, and the level, a byte each, then the AP and how often he can boost, four bits each, his XENO_NAME and XENO_FRONT
+		XENO_HEALTH, // left (low half) and at most (high half), like the next
+		XENO_ETHER,
+		XENO_NEXT, // what is missing to the next level
+		XENO_EXPERIENCE,
+		XENO_POINTS, // for techs (low half) and for ether
+		XENO_SKILLS, // the points for skills, and from bit 16 how full the boost gauge is, in percent
+		XENO_STATE, // what the game says is the matter with him now: the row of its name in "names", and from bit 16 the place of its icon from 1, or 0
+		XENO_MEMBER_SIZE,
+	};
+	inline constexpr u32 XENO_PARTY = 6, XENO_REST = XENO_PARTY * XENO_MEMBER_SIZE;
+	inline constexpr u32 XENO_NAME = 24; // six bits from here on have the place of the name among the XENO_PEOPLE
+	inline constexpr u32 XENO_FRONT = 1u << 31; // one of those who fight
+
+	/// In a fight: whose face is at each of the five places for the next turns, a byte each: 1 to XENO_FACES, one of the three kinds of enemies after
+	/// them, or 0. The last place is for the one who boosts or has asked for it. The byte after them is the event slot (1 nothing, 2 critical
+	/// hits, 3 boost, 4 points), and the half after that has the XENO_KINDS.
+	inline constexpr u32 XENO_TURNS = XENO_REST, XENO_TURN_PLACES = 5, XENO_FACES = 12;
+	/// The target: the row of its name and from bit 16 its kind from 1, or 0 for one of the party, and then its health, or -1 where the game has question marks.
+	inline constexpr u32 XENO_TARGET = XENO_TURNS + 2;
+	/// Everyone who still stands on the game's small map: the place in its dots (a byte each to the right and down), then a bit for an enemy, two for
+	/// the colour, one for the target and one that is set.
+	inline constexpr u32 XENO_MARKS = XENO_TARGET + 2, XENO_MARK_COUNT = 8;
+	/// The attacks of the one whose turn it is: six with one or two buttons and then six techs, by their rows in "names", a byte each.
+	inline constexpr u32 XENO_ATTACKS = XENO_MARKS + XENO_MARK_COUNT, XENO_ATTACK_COUNT = 12;
+	/// The weapon that some of them have for one button: the row of its name, and from bit 16 its rounds and one more, or 0 when it needs none. It is
+	/// XENO_MACHINE for somebody in a machine: then the three values of the attacks are three such weapons, for the square, the triangle and the circle.
+	inline constexpr u32 XENO_WEAPON = XENO_ATTACKS + XENO_ATTACK_COUNT / 4;
+	inline constexpr s32 XENO_MACHINE = -1;
+	static_assert(XENO_WEAPON < POINT_COUNT);
+
+	/// Outside a fight: the six techs of each of Members in the same way, and in the half after them the XENO_KINDS. The other six attacks are those that he
+	/// has from the beginning, which the names have one after the other in the order of the people, when XENO_USUAL is set.
+	inline constexpr u32 XENO_TECHS = XENO_REST, XENO_TECHS_SIZE = 2;
+	inline constexpr u32 XENO_KINDS = 16; // from this bit on one for each attack, set for those that the game has in its second colour
+	inline constexpr u32 XENO_USUAL = 1u << 28;
+
+	/// "names" has rows with three letters to a number, by their places in the picture "letters", which has 25 of them in a row: the attacks by the
+	/// game's numbers, then everyone who can fight, the enemies, the states and the weapons. In "places" a number of the game's comes before two such names.
+	inline constexpr u32 XENO_NAME_PARTS = 6, XENO_PLACE_PARTS = 4;
+	inline constexpr u32 XENO_ATTACK_NAMES = 98, XENO_PEOPLE_AT = XENO_ATTACK_NAMES, XENO_PEOPLE = 33, XENO_FOES_AT = XENO_PEOPLE_AT + XENO_PEOPLE;
+	inline constexpr u32 XENO_FIRST_FOE = 33, XENO_FOES = 134, XENO_STATES_AT = XENO_FOES_AT + XENO_FOES, XENO_STATES = 65;
+	inline constexpr u32 XENO_WEAPONS_AT = XENO_STATES_AT + XENO_STATES, XENO_WEAPONS = 292;
+	inline constexpr int XENO_LARGER = 3; // how much larger than the game's its pictures are here
 
 	/// The items of a game's own display that the panel can draw in their place. A set of them has a bit for each.
 	enum class Item : u32

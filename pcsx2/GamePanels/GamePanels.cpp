@@ -89,6 +89,7 @@ namespace GamePanels
 			{"SLUS-21385", 0xD850707E, Game::Godfather, GODFATHER_PANEL},
 			{"SLUS-20763", 0x36802E57, Game::BeyondGoodAndEvil, BEYOND_GOOD_AND_EVIL_PANEL},
 			{"SLUS-21244", 0x2ADBA7BC, Game::FatalFrame3, FATAL_FRAME_3_PANEL},
+			{"SLUS-20469", 0x6D1276AB, Game::Xenosaga, XENOSAGA_PANEL},
 		};
 	} // namespace
 
