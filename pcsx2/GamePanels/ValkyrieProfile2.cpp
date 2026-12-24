@@ -78,13 +78,34 @@ namespace GamePanels
 		/// Strength, constitution, intelligence, agility and dexterity: three values for each, and the last one is as it is now.
 		constexpr std::array<u16, 5> ABILITY_KEYS = {0x5c95, 0x553e, 0x1bac, 0x0b37, 0x3fe7};
 
+		/// Three attacks, four bits for each, and a bit for each that he has. The first of them are in use, as many as the weapon allows.
+		/// Each kind of fighter has 16 names for them: those of the story each their own, and the others by what they fight with.
+		constexpr u32 PERSON_ATTACKS = 0x60, ATTACKS_KEY = 0xe6c5, PERSON_HAS = 0x12f, HAS_KEY = 0xb6, ATTACK_COUNT = 3, KIND_ATTACKS = 16, OTHERS_ATTACKS = 15;
+		/// Those without any have a spell in their place: its number and 1 more.
+		constexpr u32 PERSON_SPELL = 0x64, SPELL_KEY = 0x39;
+		/// The skills that are in use, a byte for each: the number of the skill and 1 more.
+		constexpr u32 PERSON_USES = 0x126, USES_COUNT = 8, USES_KEY = 0xba, USES_KEY_STEP = 7, SKILL_IN_USE = 2000;
+		/// The table of all items, and for a thing to wear which one it is there.
+		constexpr u32 ITEMS_TABLE = 0x35ec08, ITEM_SIZE = 56, ITEM_ATTACKS = 0x2b, ITEM_ATTACKS_SHIFT = 6, WORN_TABLE = 0x35ec18, WORN_SIZE = 4;
+
+		/// How many attacks somebody's weapon allows.
+		u8 AttacksInUse(const Memory& m, u32 person)
+		{
+			const u32 weapon = m.Read<u16>(person + PERSON_WEARS) ^ WORN_KEY;
+			if (!weapon)
+				return 1;
+			const u32 item = m.Read<u16>(m.Object(WORN_TABLE) + (weapon - 1) * WORN_SIZE);
+			return static_cast<u8>(std::max(m.Read<u8>(m.Object(ITEMS_TABLE) + item * ITEM_SIZE + ITEM_ATTACKS) >> ITEM_ATTACKS_SHIFT, 1));
+		}
+
 		/// A row of the picture "outfits". The first has only a number: the one that OutfitStamp gives.
 		struct OutfitRow
 		{
 			float button;
 			float abilities[ABILITY_KEYS.size()];
 			float worn[WORN_COUNT]; // the numbers of the items, 0 for none
-			float skills[VP2_SKILLS]; // how far each skill is learned, of 1000
+			float skills[VP2_SKILLS]; // how far each skill is learned, of 1000, and SKILL_IN_USE more when he uses it
+			float attacks[ATTACK_COUNT]; // the numbers of the attacks in use or that of the spell, and 1 more, 0 for none
 		};
 
 		/// Never 0.
@@ -96,6 +117,10 @@ namespace GamePanels
 				const Bytes person = party.subspan(i * PERSON_SIZE, PERSON_SIZE);
 				stamp = Checksum(person.subspan(PERSON_ABILITIES, ABILITY_KEYS.size() * 6), stamp);
 				stamp = Checksum(person.subspan(PERSON_WEARS, PERSON_SKILLS + VP2_SKILLS * 2 - PERSON_WEARS), stamp);
+				stamp = Checksum(person.subspan(PERSON_ATTACKS, 2), stamp);
+				stamp = Checksum(person.subspan(PERSON_SPELL, 1), stamp);
+				stamp = Checksum(person.subspan(PERSON_USES, USES_COUNT), stamp);
+				stamp = Checksum(person.subspan(PERSON_HAS, 1), stamp);
 				stamp = Checksum(person.first(2), stamp);
 			}
 			return static_cast<s32>(stamp & 0xffffff) | 1;
@@ -136,12 +161,16 @@ namespace GamePanels
 			return true;
 		}
 
+		/// The party's records, and behind them how many attacks each one's weapon allows.
 		bool GatherOutfits(Bytes memory, Buffer& data)
 		{
-			const u32 people = BlockOf(Memory{memory}, PEOPLE);
+			const Memory m{memory};
+			const u32 people = BlockOf(m, PEOPLE);
 			if (!people)
 				return false;
 			data.assign(memory.begin() + people, memory.begin() + people + VP2_PARTY * PERSON_SIZE);
+			for (u32 i = 0; i < VP2_PARTY; i++)
+				data.push_back(AttacksInUse(m, people + i * PERSON_SIZE));
 			return true;
 		}
 
@@ -150,6 +179,7 @@ namespace GamePanels
 			const auto half = [&](u32 at) { return static_cast<u32>(data[at] | data[at + 1] << 8); };
 			std::vector<OutfitRow> rows(1 + VP2_PARTY);
 			rows[0].button = static_cast<float>(OutfitStamp(data));
+			const u8* allowed = &data[VP2_PARTY * PERSON_SIZE];
 			for (u32 i = 0; i < VP2_PARTY; i++)
 			{
 				const u32 person = i * PERSON_SIZE;
@@ -164,6 +194,24 @@ namespace GamePanels
 				}
 				for (u32 k = 0; k < VP2_SKILLS; k++)
 					row.skills[k] = static_cast<float>((half(person + PERSON_SKILLS + k * 2) ^ (SKILLS_KEY - k * SKILLS_KEY_STEP)) & SKILL_MASK);
+				for (u32 k = 0; k < USES_COUNT; k++)
+				{
+					const u32 skill = data[person + PERSON_USES + k] ^ (USES_KEY - k * USES_KEY_STEP);
+					if (skill && skill <= VP2_SKILLS)
+						row.skills[skill - 1] += SKILL_IN_USE;
+				}
+				const u32 kind = half(person + PERSON_KIND) ^ (half(person + PERSON_SEED) & SEED_MASK) ^ KIND_KEY;
+				const u32 fighter = kind < FIRST_EINHERJAR ? kind - 1 : OTHERS_ATTACKS + (kind - FIRST_EINHERJAR) / 10;
+				const u32 attacks = half(person + PERSON_ATTACKS) ^ ATTACKS_KEY, has = data[person + PERSON_HAS] ^ HAS_KEY;
+				for (u32 k = 0; k < std::min<u32>(allowed[i], ATTACK_COUNT); k++)
+				{
+					const u32 attack = fighter * KIND_ATTACKS + (attacks >> k * 4 & 15);
+					if (has >> k & 1 && attack < VP2_ATTACKS)
+						row.attacks[k] = static_cast<float>(attack + 1);
+				}
+				const u32 spell = data[person + PERSON_SPELL] ^ SPELL_KEY;
+				if (!(has & ((1 << ATTACK_COUNT) - 1)) && spell && spell <= VP2_SPELLS)
+					row.attacks[0] = static_cast<float>(VP2_ATTACKS + spell);
 			}
 			return PublishNumbers(publish, "outfits", rows);
 		}
@@ -489,8 +537,8 @@ namespace GamePanels
 
 		/// The game finds its files by sector. They are made of packed parts, each of which says where the next one starts.
 		constexpr Extent LETTERS{273037, 34816, 0xa69b7921}, PORTRAITS{1137976, 645120, 0xf7784bdb}, MENU{1138296, 675840, 0x90cdd50b},
-			STONES{1263460, 303104, 0xc7426634}, SKILLS{1138711, 24576, 0x1b246e68};
-		constexpr u32 PART_HEAD = 16, LETTERS_AT = 23184, ROCK_AT = 549648, SKILLS_AT = 18960;
+			STONES{1263460, 303104, 0xc7426634}, SKILLS{1138711, 24576, 0x1b246e68}, ATTACKS{1138723, 47104, 0x6bbe4658};
+		constexpr u32 PART_HEAD = 16, LETTERS_AT = 23184, ROCK_AT = 549648, SKILLS_AT = 18960, ATTACKS_AT = 24464;
 
 		/// Some parts are encrypted before they are unpacked, by this key and by the place of the byte.
 		constexpr std::array<u8, 16> KEY = {0x66, 0x66, 0x54, 0x42, 0xb3, 0x79, 0xf0, 0xc7, 0xe7, 0xd5, 0x1e, 0x4b, 0x7b, 0xa4, 0x1c, 0x7d};
@@ -700,16 +748,19 @@ namespace GamePanels
 		bool PublishPictures(const SectorReader& read, s32, const Publish& publish)
 		{
 			// The numbers of the texts for the first of each kind.
-			constexpr u32 PEOPLE = 0x50, EFFECTS = 0x10d, PLACES = 0x173, ITEMS = 0x61, SKILL_NAMES = 0x1b;
+			constexpr u32 PEOPLE = 0x50, EFFECTS = 0x10d, PLACES = 0x173, ITEMS = 0x61, SKILL_NAMES = 0x1b, ATTACK_NAMES = 0x30d, SPELL_NAMES = 0x584;
 			constexpr u32 ITEM_TEXTS = 0, PLATE = 1, FIRST_FACE = 3, FACES = 53, STONE_TEXTS = 1, WORLD = 3, MENU_TEXTS = 16;
 			const Buffer letters = Read(read, LETTERS), portraits = Read(read, PORTRAITS), menu = Read(read, MENU), stones = Read(read, STONES),
-						 skills = Read(read, SKILLS);
-			if (letters.empty() || portraits.empty() || menu.empty() || stones.empty() || skills.empty())
+						 skills = Read(read, SKILLS), attacks = Read(read, ATTACKS);
+			if (letters.empty() || portraits.empty() || menu.empty() || stones.empty() || skills.empty() || attacks.empty())
 				return false;
 			const std::vector<size_t> faces = PartsOf(portraits), signs = PartsOf(stones);
 			if (faces.size() < FIRST_FACE + FACES || signs.size() <= WORLD)
 				return false;
-			const Buffer people = Unpack(menu, MENU_TEXTS), texts = Unpack(stones, signs[STONE_TEXTS]);
+			const Buffer people = Unpack(menu, MENU_TEXTS), texts = Unpack(stones, signs[STONE_TEXTS]), names = Unpack(attacks, ATTACKS_AT);
+			std::vector<Line> moves = Lines(names, ATTACK_NAMES, VP2_ATTACKS);
+			const std::vector<Line> spells = Lines(names, SPELL_NAMES, VP2_SPELLS);
+			moves.insert(moves.end(), spells.begin(), spells.end());
 			return PublishLetters(Unpack(letters, LETTERS_AT), publish) && PublishPicture(Unpack(portraits, faces[PLATE]), publish, "plate") &&
 			       PublishPicture(Unpack(menu, ROCK_AT), publish, "rock") && PublishPicture(Unpack(stones, signs[WORLD]), publish, "world") &&
 			       PublishFaces(portraits, std::span(faces).subspan(FIRST_FACE, FACES), publish) &&
@@ -717,7 +768,8 @@ namespace GamePanels
 			       PublishNumbers(publish, "effects", Lines(texts, EFFECTS, VP2_EFFECTS)) &&
 			       PublishNumbers(publish, "places", Lines(texts, PLACES, VP2_ROOMS)) &&
 			       PublishNumbers(publish, "items", Lines(Unpack(portraits, faces[ITEM_TEXTS]), ITEMS, VP2_ITEMS)) &&
-			       PublishNumbers(publish, "skills", Lines(Unpack(skills, SKILLS_AT), SKILL_NAMES, VP2_SKILLS));
+			       PublishNumbers(publish, "skills", Lines(Unpack(skills, SKILLS_AT), SKILL_NAMES, VP2_SKILLS)) &&
+			       PublishNumbers(publish, "attacks", moves);
 		}
 
 		// ---- The map in memory ----

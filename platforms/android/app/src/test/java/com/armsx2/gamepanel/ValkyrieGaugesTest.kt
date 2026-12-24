@@ -28,12 +28,13 @@ class ValkyrieGaugesTest {
         floatArrayOf(72f, 0f, 8f, 0f, 16f, 8f, 0f, 0f, 90000f, 90000f, 9000f, 0f)
     private val exits = floatArrayOf(0f, 790f, 500f, 1f, 1f, 10f, -20f, 1f, 10f, -20f, 0f, 0f, 790f, 500f, 1f, 700f, -20f, 5f, -1f, 0f, 0f)
 
-    private fun outfit(button: Int, items: IntArray, skills: Map<Int, Int>) =
-        FloatArray(66).also { row ->
+    private fun outfit(button: Int, items: IntArray, skills: Map<Int, Int>, vararg attacks: Int) =
+        FloatArray(69).also { row ->
             row[0] = button.toFloat()
             for (i in 0 until 5) row[1 + i] = (11 * (i + 1)).toFloat()
             for ((i, item) in items.withIndex()) row[6 + i] = item.toFloat()
             for ((skill, progress) in skills) row[15 + skill] = progress.toFloat()
+            for ((i, attack) in attacks.withIndex()) row[66 + i] = attack.toFloat()
         }
 
     private val tables = mapOf(
@@ -45,7 +46,8 @@ class ValkyrieGaugesTest {
         "foes" to texts("Troll", "Ice Troll"),
         "rooms" to rooms,
         "exits" to exits,
-        "outfits" to FloatArray(66).also { it[0] = 9f } + outfit(0, intArrayOf(1, 0, 2, 0, 0, 3), mapOf(0 to 625, 1 to 1000, 2 to 30)) +
+        "attacks" to texts("Bash", "Stab", "Double Swing"),
+        "outfits" to FloatArray(69).also { it[0] = 9f } + outfit(0, intArrayOf(1, 0, 2, 0, 0, 3), mapOf(0 to 2625, 1 to 3000, 2 to 30), 3, 0, 1) +
             outfit(1, IntArray(9), (0 until 51).associateWith { 1000 }) + outfit(2, IntArray(9), emptyMap()) + outfit(3, IntArray(9), emptyMap()),
         "field" to floatArrayOf(8f, 50f, 10f, 200f, 250f),
     )
@@ -146,6 +148,10 @@ class ValkyrieGaugesTest {
         val page = page(fight)
         for (text in listOf("AP", "64", "Heat", "81", "Silmeria", "298", "Rufus", "979", "Troll", "Ice Troll")) assertTrue("$text: ${page.texts}", page.has(text))
         assertFalse("not in a fight", page.has("LV 23"))
+        for (text in listOf("Double Swing", "Bash")) assertTrue("$text: ${page.texts}", page.has(text))
+        assertFalse(page.has("Stab"))
+        fight.values[Field.Outfit.ordinal] = 10
+        assertFalse("the attacks from before", page(fight).has("Bash"))
         assertTrue(page.places.isEmpty())
     }
 

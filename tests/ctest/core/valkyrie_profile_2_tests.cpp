@@ -903,7 +903,7 @@ TEST(ValkyrieProfile2, HasWhatThePartyWearsAndHasLearned)
 		for (u32 i = 0; i < 51; i++)
 			EXPECT_EQ(NumberAt(outfits, 1 + who, 15 + i), i == 50 ? 1000 : i * 10 + who);
 	}
-	for (const u32 at : {PEOPLE, PEOPLE + 0x3c, PEOPLE + 0x92, PEOPLE + 0xa6 + 100, PEOPLE + 3 * 0x140 + 0x92})
+	for (const u32 at : {PEOPLE, PEOPLE + 0x3c, PEOPLE + 0x60, PEOPLE + 0x64, PEOPLE + 0x92, PEOPLE + 0xa6 + 100, PEOPLE + 0x127, PEOPLE + 0x12f, PEOPLE + 3 * 0x140 + 0x92})
 	{
 		GuestMemory other = mem;
 		other.Bytes()[at] ^= 1;
@@ -915,6 +915,63 @@ TEST(ValkyrieProfile2, HasWhatThePartyWearsAndHasLearned)
 
 	mem.Put<u32>(PointerTo(mem, PEOPLE), 0);
 	EXPECT_TRUE(FromMemory(mem, OUTFIT_PART).pictures.empty());
+}
+
+TEST(ValkyrieProfile2, HasTheAttacksAndTheSkillsInUse)
+{
+	GuestMemory mem = InTown();
+	constexpr u32 ITEMS = 0x663000, WORN = 0x664000;
+	mem.Put<u32>(0x35ec08, ITEMS);
+	mem.Put<u32>(0x35ec18, WORN);
+	const auto put = [&](u32 who, u32 weapon, u32 item, u32 allowed, u32 attacks, u32 has) {
+		const u32 person = PEOPLE + who * 0x140;
+		mem.Put<u16>(person + 0x92, static_cast<u16>(weapon ^ 0x59c6));
+		mem.Put<u16>(WORN + (weapon - 1) * 4, static_cast<u16>(item));
+		mem.Put<u8>(ITEMS + item * 56 + 0x2b, static_cast<u8>(allowed << 6 | 0x3f));
+		mem.Put<u16>(person + 0x60, static_cast<u16>(attacks ^ 0xe6c5));
+		mem.Put<u8>(person + 0x12f, static_cast<u8>(has ^ 0xb6));
+		for (u32 i = 0; i < 8; i++)
+			mem.Put<u8>(person + 0x126 + i, static_cast<u8>(0xba - 7 * i));
+	};
+	const auto attacks = [&](u32 who) {
+		const Collector out = FromMemory(mem, OUTFIT_PART);
+		const std::vector<float> row = RowOf(out.pictures.at(0), 1 + who);
+		return std::vector<float>(row.end() - 3, row.end());
+	};
+	// Those of the story have names of their own, and the others those of all who fight with the same.
+	put(0, 38, 5, 3, 0xf821, 0xa7);
+	EXPECT_EQ(attacks(0), (std::vector<float>{5 * 16 + 2, 5 * 16 + 3, 5 * 16 + 9}));
+	put(1, 16, 6, 2, 0x1d0, 7);
+	EXPECT_EQ(attacks(1), (std::vector<float>{15 * 16 + 1, 15 * 16 + 14, 0})) << "the weapon allows two";
+	put(0, 38, 5, 0, 0xf821, 7);
+	EXPECT_EQ(attacks(0), (std::vector<float>{5 * 16 + 2, 0, 0})) << "always one";
+	put(0, 38, 5, 3, 0xf821, 5);
+	EXPECT_EQ(attacks(0), (std::vector<float>{5 * 16 + 2, 0, 5 * 16 + 9})) << "there is no second one";
+	put(3, 16, 7, 3, 0, 0);
+	mem.Put<u8>(PEOPLE + 3 * 0x140 + 0x64, 0x39);
+	EXPECT_EQ(attacks(3), (std::vector<float>(3))) << "nothing at all";
+	mem.Put<u8>(PEOPLE + 3 * 0x140 + 0x64, 0x39 ^ 24);
+	EXPECT_EQ(attacks(3), (std::vector<float>{304 + 24, 0, 0})) << "a sorcerer";
+	mem.Put<u8>(PEOPLE + 3 * 0x140 + 0x64, 0x39 ^ 25);
+	EXPECT_EQ(attacks(3), (std::vector<float>(3))) << "there is no such spell";
+	mem.Put<u8>(PEOPLE + 0x64, 0x39 ^ 1);
+	EXPECT_EQ(attacks(0), (std::vector<float>{5 * 16 + 2, 0, 5 * 16 + 9})) << "whoever has attacks makes them";
+	EXPECT_EQ(attacks(2), (std::vector<float>(3))) << "nobody";
+	put(0, 38, 5, 3, 0xf821, 7);
+	mem.Put<u16>(PEOPLE + 0x92, 0x59c6);
+	mem.Put<u16>(WORN - 4, 5);
+	EXPECT_EQ(attacks(0), (std::vector<float>{5 * 16 + 2, 0, 0})) << "without a weapon";
+	PutSomeone(mem, PEOPLE + 0x140, {70, 5, 1, 1, 1});
+	EXPECT_EQ(attacks(1), (std::vector<float>(3))) << "there are no names for him";
+
+	const auto skill = [&](u32 number) { return NumberAt(FromMemory(mem, OUTFIT_PART).pictures.at(0), 1, 15 + number); };
+	for (u32 i = 0; i < 51; i++)
+		mem.Put<u16>(PEOPLE + 0xa6 + i * 2, static_cast<u16>(1000 ^ (0x5be - i * 0x13)));
+	mem.Put<u8>(PEOPLE + 0x127, 0xb3 ^ 3);
+	mem.Put<u8>(PEOPLE + 0x12d, 0x89 ^ 51);
+	mem.Put<u8>(PEOPLE + 0x128, 0xac ^ 52);
+	for (u32 i = 0; i < 51; i++)
+		EXPECT_EQ(skill(i), i == 2 || i == 50 ? 3000 : 1000) << i;
 }
 
 TEST(ValkyrieProfile2, HasTheBattlefieldAndTheSigns)
@@ -979,7 +1036,7 @@ TEST(ValkyrieProfile2, HasTheBattlefieldAndTheSigns)
 
 namespace
 {
-	constexpr u32 PORTRAITS = 1137976, LETTERS = 273037, MENU = 1138296, STONE_FILE = 1263460, SKILLS = 1138711;
+	constexpr u32 PORTRAITS = 1137976, LETTERS = 273037, MENU = 1138296, STONE_FILE = 1263460, SKILLS = 1138711, ATTACKS = 1138723;
 
 	/// Packed without repeating anything: a byte that says so before every eight, or two before every sixteen pairs.
 	std::vector<u8> Packed(std::vector<u8> bytes, u8 form = 1, char kind = 'Z')
@@ -1033,7 +1090,7 @@ namespace
 
 	using Files = std::map<u32, std::vector<u8>>;
 	constexpr std::pair<u32, u32> CHECKSUMS[] = {{LETTERS, 0xa69b7921}, {PORTRAITS, 0xf7784bdb}, {MENU, 0x90cdd50b}, {STONE_FILE, 0xc7426634},
-		{SKILLS, 0x1b246e68}};
+		{SKILLS, 0x1b246e68}, {ATTACKS, 0x6bbe4658}};
 
 	const Files& GameFiles()
 	{
@@ -1094,6 +1151,10 @@ namespace
 			skills.At(18960, Packed(TextFile({{0x1b, "First"}, {0x1b + 50, "Unholy Purifier"}})));
 			all[SKILLS] = skills.file;
 
+			Parts attacks(47104);
+			attacks.At(24464, Packed(TextFile({{0x30d, "Dual Tusks"}, {0x35e, "Double Swing"}, {0x30d + 303, "The last one"}, {0x584, "Fire Storm"}, {0x59b, "Nothing"}})));
+			all[ATTACKS] = attacks.file;
+
 			return all;
 		}();
 		return files;
@@ -1116,9 +1177,9 @@ TEST(ValkyrieProfile2, FindsItsPicturesOnTheDisc)
 {
 	Collector out;
 	EXPECT_TRUE(Publishes(GameFiles(), out));
-	for (const char* name : {"letters", "plate", "rock", "world", "faces", "people", "effects", "places", "items", "skills"})
+	for (const char* name : {"letters", "plate", "rock", "world", "faces", "people", "effects", "places", "items", "skills", "attacks"})
 		EXPECT_TRUE(Find(out, name)) << name;
-	EXPECT_EQ(out.pictures.size(), 10u);
+	EXPECT_EQ(out.pictures.size(), 11u);
 	ExpectMadeUpPicture(*Find(out, "plate"), 64, 16, 8);
 	ExpectMadeUpPicture(*Find(out, "rock"), 128, 64, 8);
 	ExpectMadeUpPicture(*Find(out, "world"), 64, 64, 8);
@@ -1159,6 +1220,12 @@ TEST(ValkyrieProfile2, TakesTheNamesOutOfTheGamesTexts)
 	EXPECT_EQ(text("items", 703), "The last one");
 	EXPECT_EQ(text("skills", 0), "First");
 	EXPECT_EQ(text("skills", 50), "Unholy Purifier");
+	EXPECT_EQ(text("attacks", 0), "Dual Tusks");
+	EXPECT_EQ(text("attacks", 0x51), "Double Swing");
+	EXPECT_EQ(text("attacks", 303), "The last one");
+	EXPECT_EQ(text("attacks", 304), "Fire Storm");
+	EXPECT_EQ(text("attacks", 327), "Nothing");
+	EXPECT_EQ(Find(out, "attacks")->height, 328);
 }
 
 TEST(ValkyrieProfile2, HasTheLetteringWithoutItsShadow)

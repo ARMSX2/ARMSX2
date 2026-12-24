@@ -312,10 +312,13 @@ internal class ValkyrieGauges : GameGauges() {
         write("%,d".format(Locale.US, member.next), until, y + h * .82f, DIGITS, align = RIGHT, room = until - x - 104f)
     }
 
+    /** The table of what everybody has, or null as long as it is the one from before a change. */
+    private fun Pen.outfits(v: GamePanelFrame): FloatArray? = pictures.numbers("outfits")?.takeIf { it.isNotEmpty() && it[0].toInt() == v[Field.Outfit] }
+
     /** What somebody can do, wears and has learned, as the game's menu has it on several pages. */
     private fun Pen.outfit(v: GamePanelFrame, member: Member, x: Float, y: Float, w: Float, h: Float) {
         window(x, y, w, h)
-        val outfits = pictures.numbers("outfits")?.takeIf { it.isNotEmpty() && it[0].toInt() == v[Field.Outfit] }
+        val outfits = outfits(v)
         val row = (1 + member.button) * OUTFIT
         write(text(pictures, "people", member.name), x + 24f, y + 34f, 25f, GOLD)
         val high = min(42f, (h * .52f - 60f) / 5)
@@ -357,10 +360,10 @@ internal class ValkyrieGauges : GameGauges() {
         if (!skills(skills, x, from + 14f, w, y + h - 12f, 3)) onTap(x, worn + 5 * high, w, y + h - worn - 5 * high, holds = false) { allSkills = true }
     }
 
-    /** First the skills that somebody is still learning, each with how far, then the others in [columns]. Returns whether all of them fit. */
+    /** First the skills that somebody is still learning, each with how far, then the others in [columns]. Those in use are golden. Returns whether all fit. */
     private fun Pen.skills(skills: List<Pair<Int, Int>>, x: Float, y: Float, w: Float, until: Float, columns: Int): Boolean {
-        val learning = skills.filter { it.second < 1000 }.sortedByDescending { it.second }
-        val learned = skills.filter { it.second >= 1000 }
+        val learning = skills.filter { it.second % IN_USE < 1000 }.sortedByDescending { it.second }
+        val learned = skills.filter { it.second % IN_USE >= 1000 }.sortedByDescending { it.second >= IN_USE }
         val wide = (w - 48f) / 2
         val row = 40f
         val lines = max(1, ((until - y - (if (learned.isEmpty()) 0f else 33f)) / row).toInt())
@@ -368,10 +371,10 @@ internal class ValkyrieGauges : GameGauges() {
         for ((i, skill) in shown.withIndex()) {
             val left = x + 24f + i % 2 * wide
             val at = y + i / 2 * row
-            write(text(pictures, "skills", skill.first), left, at + 14f, 20f, GOLD, room = wide - 110f)
-            write("${skill.second / 10}%", left + wide - 24f, at + 14f, DIGITS, WHITE, RIGHT)
+            write(text(pictures, "skills", skill.first), left, at + 14f, 20f, if (skill.second >= IN_USE) GOLD else WHITE, room = wide - 110f)
+            write("${skill.second % IN_USE / 10}%", left + wide - 24f, at + 14f, DIGITS, WHITE, RIGHT)
             box(left, at + 29f, wide - 24f, 6f, 0xff0c0b0a.toInt(), 3f)
-            box(left, at + 29f, (wide - 24f) * skill.second / 1000, 6f, GOLD, 3f)
+            box(left, at + 29f, (wide - 24f) * (skill.second % IN_USE) / 1000, 6f, GOLD, 3f)
         }
         val from = y + (shown.size + 1) / 2 * row
         val room = max(0, ((until - from) / 33f).toInt()) * columns
@@ -379,7 +382,7 @@ internal class ValkyrieGauges : GameGauges() {
         for ((i, skill) in learned.take(room).withIndex()) {
             val more = i == room - 1 && learned.size > room
             val name = if (more) "+${learned.size - room + 1}" else text(pictures, "skills", skill.first)
-            write(name, x + 24f + i % columns * each, from + i / columns * 33f + 16f, if (more) DIGITS else CAPTION, if (more) SKY else SOFT, room = each - 14f)
+            write(name, x + 24f + i % columns * each, from + i / columns * 33f + 16f, if (more) DIGITS else CAPTION, if (more) SKY else if (skill.second >= IN_USE) GOLD else DIM, room = each - 14f)
         }
         return shown.size == learning.size && learned.size <= room
     }
@@ -549,12 +552,12 @@ internal class ValkyrieGauges : GameGauges() {
         val head = from + 62f
         val gauges = 112f
         points(v, x, head, w, gauges)
-        val each = grow(150f, 172f)
+        val each = grow(176f, 192f)
         val half = (w - 8f) / 2
         for (member in members) {
             // As the buttons lie to each other in the game's list: two and two.
             val at = head + gauges + 10f + member.button / 2 * (each + 8f)
-            fighter(member, x + member.button % 2 * (half + 8f), at, half, each, member === members.getOrNull(v[Field.Leading]))
+            fighter(v, member, x + member.button % 2 * (half + 8f), at, half, each, member === members.getOrNull(v[Field.Leading]))
         }
         foes(v, x, head + gauges + 10f + 2 * (each + 8f), w, until - (head + gauges + 10f + 2 * (each + 8f)))
     }
@@ -588,19 +591,28 @@ internal class ValkyrieGauges : GameGauges() {
         write("$heat", x + w - 24f, y + low, DIGITS, 0xfff0a050.toInt(), RIGHT)
     }
 
-    private fun Pen.fighter(member: Member, x: Float, y: Float, w: Float, h: Float, leads: Boolean) {
+    /** Somebody with the attacks that the button makes, one after the other. */
+    private fun Pen.fighter(v: GamePanelFrame, member: Member, x: Float, y: Float, w: Float, h: Float, leads: Boolean) {
         plate(x, y, w, h)
         val fallen = member.health == 0
         val size = min(h - 8f, 118f)
         face(member, x + w - size - 8f, y + h - size - 3f, size, fallen)
         val sign = member.button * 26 + 2
-        if (!pictures.part(canvas, "signs", sign, 2, sign + 24, 26, x + 10f, y + h * .2f - 20f, 40f, 40f)) button(member.button, x + 30f, y + h * .2f, 17f)
-        write(text(pictures, "people", member.name), x + 56f, y + h * .2f, 23f, if (leads) GOLD else WHITE, room = w - 74f)
+        if (!pictures.part(canvas, "signs", sign, 2, sign + 24, 26, x + 10f, y + 6f, 40f, 40f)) button(member.button, x + 30f, y + 26f, 17f)
+        write(text(pictures, "people", member.name), x + 56f, y + 26f, 23f, if (leads) GOLD else WHITE, room = w - 74f)
         val low = member.health * 4 < member.most
         // The bar says how much that is of all he can have, as in the game.
-        write("${member.health}", x + 20f, y + h * .47f, 32f, if (low) ALARM else WHITE, room = w - size - 26f)
-        gauge(x + 20f, y + h * .64f, w - size - 34f, 15f, member.health, member.most, low)
-        if (!fallen) ills(member, x + 20f, y + h - 37f, 30f, 36f)
+        write("${member.health}", x + 20f, y + 64f, 30f, if (low) ALARM else WHITE, room = w - size - 26f)
+        gauge(x + 20f, y + 84f, w - size - 34f, 13f, member.health, member.most, low)
+        val outfits = outfits(v)
+        val row = (1 + member.button) * OUTFIT + ATTACKS
+        if (outfits != null && row + 3 <= outfits.size) {
+            for (i in 0 until 3) {
+                val attack = outfits[row + i].toInt()
+                if (attack > 0) write(text(pictures, "attacks", attack - 1), x + 20f, y + 112f + i * 24f, CAPTION, if (fallen) DIM else SOFT, room = w - size - 18f)
+            }
+        }
+        if (!fallen) ills(member, x + w - 42f, y + h - 38f, 30f, -33f)
         if (leads) {
             stroke(GOLD, 3f)
             canvas.drawRoundRect(x + 1f, y + 1f, x + w - 1f, y + h - 1f, 8f, 8f, paint)
@@ -794,9 +806,14 @@ internal class ValkyrieGauges : GameGauges() {
         const val ROOM = 12
         const val EXIT = 7
 
-        /** The numbers of somebody's outfit: the button, five abilities, nine items, and how far each skill is learned, of 1000. */
+        /**
+         * The numbers of somebody's outfit: the button, five abilities, nine items, how far each skill is learned, of 1000 and with IN_USE
+         * more when it is, and up to three attacks in use, each with the number of its name and 1 more.
+         */
         const val SKILLS = 51
-        const val OUTFIT = 1 + 5 + 9 + SKILLS
+        const val IN_USE = 2000
+        const val ATTACKS = 1 + 5 + 9 + SKILLS
+        const val OUTFIT = ATTACKS + 3
 
         /** How far a layer of the whole map is above the one before it, the most units of the page to the map's, and the same for one room. */
         const val LAYER = 1500f

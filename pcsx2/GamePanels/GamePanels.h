@@ -1477,9 +1477,9 @@ namespace GamePanels
 		VP2_FIGHT,
 	};
 
-	/// How many lines the pictures "people", "effects", "places", "items", "skills" and "foes" of Valkyrie Profile 2 have, which hold
-	/// the game's names by its own numbers: three numbers and then a text, three characters to a number with the first lowest.
-	inline constexpr u32 VP2_PEOPLE = 57, VP2_EFFECTS = 88, VP2_ROOMS = 469, VP2_ITEMS = 704, VP2_SKILLS = 51, VP2_FOE_NAMES = 640;
+	/// How many lines the pictures "people", "effects", "places", "items", "skills", "attacks" and "foes" of Valkyrie Profile 2 have, which hold
+	/// the game's names by its own numbers, and behind the attacks the spells: three numbers and then a text, three characters to a number with the first lowest.
+	inline constexpr u32 VP2_PEOPLE = 57, VP2_EFFECTS = 88, VP2_ROOMS = 469, VP2_ITEMS = 704, VP2_SKILLS = 51, VP2_ATTACKS = 304, VP2_SPELLS = 24, VP2_FOE_NAMES = 640;
 
 	/// In Valkyrie Profile 2 Points starts with this for each of Members, in the order of their buttons.
 	enum Vp2Member : u32
