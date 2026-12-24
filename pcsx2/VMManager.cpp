@@ -1771,10 +1771,21 @@ void VMManager::Internal::UpdateEmuFolders()
 	const std::string old_patches_directory(EmuFolders::Patches);
 	const std::string old_memcards_directory(EmuFolders::MemoryCards);
 	const std::string old_textures_directory(EmuFolders::Textures);
+	const std::string old_game_settings_directory(EmuFolders::GameSettings);
+	const std::string old_input_profiles_directory(EmuFolders::InputProfiles);
 
 	auto lock = Host::GetSettingsLock();
 	EmuFolders::LoadConfig(*Host::Internal::GetBaseSettingsLayer());
-	EmuFolders::EnsureFoldersExist();
+
+	// These folders were made at the start. When one is gone, and no other was chosen for it, its card was taken out. A new
+	// one in its place would pass for the one on the card, with nothing in it.
+	const auto gone = [](const std::string& folder) { return !folder.empty() && !FileSystem::DirectoryExists(folder.c_str()); };
+	if (!gone(EmuFolders::Settings) &&
+		!(EmuFolders::GameSettings == old_game_settings_directory && gone(EmuFolders::GameSettings)) &&
+		!(EmuFolders::InputProfiles == old_input_profiles_directory && gone(EmuFolders::InputProfiles)))
+	{
+		EmuFolders::EnsureFoldersExist();
+	}
 
 	if (VMManager::HasValidVM())
 	{

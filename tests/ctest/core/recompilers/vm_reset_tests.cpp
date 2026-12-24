@@ -2734,6 +2734,10 @@ TEST_F(VMSettings, AGameKeepsItsSettingsWhileTheirCardIsOut)
 							[](SettingsInterface& ini) { ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", 3.0f); }));
 						VMManager::ReloadGameSettings();
 						CHECK_IN_CHILD(resolution() == 4.0f && binding() == "first");
+
+						// The folders are looked at again when one is changed.
+						VMManager::Internal::UpdateEmuFolders();
+						CHECK_IN_CHILD(!out.SomethingWasMade());
 					}
 					VMManager::ReloadGameSettings();
 					CHECK_IN_CHILD(resolution() == 4.0f && binding() == "first");
@@ -2754,6 +2758,38 @@ TEST_F(VMSettings, AGameKeepsItsSettingsWhileTheirCardIsOut)
 				::testing::ExitedWithCode(0), "")
 				<< StorageOutName(how) << (old_name ? ", settings file of the old name" : "");
 		}
+	}
+}
+
+// Only this folder is on a card.
+TEST_F(VMSettings, TheFolderOfTheGameSettingsIsNotMadeAgainInPlaceOfItsCard)
+{
+	for (const StorageOut how : TakenOut::Ways())
+	{
+		EXPECT_EXIT(
+			{
+				PauseGameWithSettings();
+				EmuFolders::Settings = EmuFolders::DataRoot + "/inis";
+				const std::string card = EmuFolders::DataRoot + "/card";
+				CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(card.c_str(), false));
+				Settings().SetStringValue("Folders", "GameSettings", "card/gamesettings");
+				CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(EmuFolders::Settings.c_str(), true));
+				VMManager::Internal::UpdateEmuFolders();
+				CHECK_IN_CHILD(FileSystem::DirectoryExists((card + "/gamesettings").c_str()));
+				{
+					TakenOut out(card, how);
+					VMManager::Internal::UpdateEmuFolders();
+					CHECK_IN_CHILD(!out.SomethingWasMade());
+
+					// Another one is, when it was chosen.
+					Settings().SetStringValue("Folders", "GameSettings", "chosen");
+					VMManager::Internal::UpdateEmuFolders();
+					CHECK_IN_CHILD(FileSystem::DirectoryExists((EmuFolders::DataRoot + "/chosen").c_str()));
+				}
+				PassAndDeleteData();
+			},
+			::testing::ExitedWithCode(0), "")
+			<< StorageOutName(how);
 	}
 }
 
