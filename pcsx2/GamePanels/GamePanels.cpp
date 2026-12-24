@@ -76,6 +76,8 @@ namespace GamePanels
 			{"SLUS-20216", 0x79B8A95F, Game::DevilMayCry, DEVIL_MAY_CRY_PANEL},
 			{"SLUS-20484", 0x08995DEE, Game::DevilMayCry2, DEVIL_MAY_CRY_2_PANEL}, // Dante's disc
 			{"SLUS-20627", 0x08995DEE, Game::DevilMayCry2, DEVIL_MAY_CRY_2_PANEL}, // Lucia's disc
+			{"SLUS-21029", 0x4A0E5B3A, Game::MidnightClub3, MIDNIGHT_CLUB_3_PANEL},
+			{"SLUS-21029", 0x0DD3417A, Game::MidnightClub3Later, MIDNIGHT_CLUB_3_LATER_PANEL},
 		};
 	} // namespace
 

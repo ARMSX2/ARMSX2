@@ -689,6 +689,9 @@
     <ClCompile Include="GamePanels\UltimateAlliance.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\MidnightClub3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\Burnout3.cpp">
       <Filter>System</Filter>
     </ClCompile>

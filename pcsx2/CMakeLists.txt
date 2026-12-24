@@ -119,6 +119,7 @@ set(pcsx2Sources
 	GamePanels/Sly3.cpp
 	GamePanels/SlyCooper.cpp
 	GamePanels/UltimateAlliance.cpp
+	GamePanels/MidnightClub3.cpp
 	GamePanels/Burnout3.cpp
 	GamePanels/GranTurismo4.cpp
 	GamePanels/Colossus.cpp

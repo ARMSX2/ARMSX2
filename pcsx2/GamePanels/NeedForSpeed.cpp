@@ -61,18 +61,7 @@ namespace GamePanels
 			return true;
 		}
 
-		/// A part of a picture, in rows.
-		template <typename T>
-		struct Area
-		{
-			T* first;
-			s32 stride, width, height;
-		};
-
-		/// Adds a shape to one that is k times as large, which begins this far to the left of it and above it, in pixels of the smaller
-		/// one. Between those it goes along smooth curves, with the shape's edge where they are half covered: that keeps the edges
-		/// sharp in the larger size.
-		static void Enlarge(const Area<const float>& ink, s32 k, s32 move, s32 lower, const Area<u32>& to)
+		void Enlarge(const Area<const float>& ink, s32 k, s32 move, s32 lower, const Area<u32>& to)
 		{
 			const auto of_shape = [&](s32 x, s32 y) { return x < 0 || y < 0 || x >= ink.width || y >= ink.height ? 0 : ink.first[y * ink.stride + x]; };
 			for (s32 y = 0; y < to.height; y++)

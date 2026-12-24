@@ -165,6 +165,19 @@ namespace GamePanels::NeedForSpeed
 		"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,:;/+-%&'!?()$#";
 	inline constexpr std::string_view DIGIT_CHARACTERS = "0123456789NR";
 
+	/// A part of a picture, in rows.
+	template <typename T>
+	struct Area
+	{
+		T* first;
+		s32 stride, width, height;
+	};
+
+	/// Adds a shape to one that is k times as large, which begins this far to the left of it and above it, in pixels of the smaller
+	/// one. Between those it goes along smooth curves, with the shape's edge where they are half covered: that keeps the edges
+	/// sharp in the larger size.
+	void Enlarge(const Area<const float>& ink, s32 k, s32 move, s32 lower, const Area<u32>& to);
+
 	/// Copies the font's table and its texture, and draws the picture of them.
 	bool GatherLetters(const Font& font, Bytes memory, Buffer& data);
 	bool DrawLetters(const Font& font, Bytes data, const Publish& publish);

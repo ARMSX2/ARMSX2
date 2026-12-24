@@ -775,6 +775,7 @@
     <ClCompile Include="GamePanels\Sly3.cpp" />
     <ClCompile Include="GamePanels\SlyCooper.cpp" />
     <ClCompile Include="GamePanels\UltimateAlliance.cpp" />
+    <ClCompile Include="GamePanels\MidnightClub3.cpp" />
     <ClCompile Include="GamePanels\Burnout3.cpp" />
     <ClCompile Include="GamePanels\GranTurismo4.cpp" />
     <ClCompile Include="GamePanels\Colossus.cpp" />
