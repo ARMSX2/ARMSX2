@@ -2667,6 +2667,8 @@ SCAJ-30001:
   name-sort: "Xenosaga Episode 1 - Der Wille zur Macht [PlayStation2 the Best]"
   region: "NTSC-Unk"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 2 # Fixes shadows in cutscenes.
     halfPixelOffset: 2 # Removes puppet lines shadows.
@@ -10925,6 +10927,8 @@ SCPS-55901:
   name-sort: "ぜのさーが えぴそーど1 ちからへのいし [Asiaばん]"
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht [Asia Version]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -64231,6 +64235,8 @@ SLPS-29001:
   name-sort: "ぜのさーが えぴそーど1 ちからへのいし [ぷれみあむぼっくす]"
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht [Premium Box]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -64257,6 +64263,8 @@ SLPS-29002:
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht"
   region: "NTSC-J"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -64303,6 +64311,8 @@ SLPS-29005:
   name-sort: "ぜのさーが えぴそーど1 りろーでぃっど [ちからへのいし]"
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht [Reloaded]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -65307,6 +65317,8 @@ SLPS-73901:
   name-sort: "ぜのさーが えぴそーど1 ちからへのいし [PlayStation2 the Best]"
   name-en: "Xenosaga Episode 1 - Der Wille zur Macht [PlayStation2 the Best]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 1 # Fixes shadows in cutscenes.
     halfPixelOffset: 4 # Removes puppet lines shadows.
@@ -67513,6 +67525,8 @@ SLUS-20469:
   name-sort: "Xenosaga Episode 1 - Der Wille zur Macht"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     autoFlush: 2 # Fixes shadows in cutscenes.
     halfPixelOffset: 2 # Removes puppet lines shadows.
