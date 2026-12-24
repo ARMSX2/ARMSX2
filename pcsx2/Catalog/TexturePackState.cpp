@@ -97,6 +97,18 @@ namespace Catalog
 			return {};
 		}
 
+		// For a change, which would drop every record that is not read. False when neither file can be read and one can be
+		// there, on a card that was taken out. A damaged one is replaced.
+		bool ReadForChangeLocked(const std::string& path, std::map<std::string, TexturePackRecord>* records)
+		{
+			*records = ReadAllLocked(path);
+			if (!records->empty() || FileSystem::FileIsAbsent(path.c_str()) || FileSystem::ReadFileToString(path.c_str()).has_value())
+				return true;
+
+			Console.Error("Texture packs: %s cannot be read; it stays as it is", path.c_str());
+			return false;
+		}
+
 		bool WriteAllLocked(const std::string& path, const std::map<std::string, TexturePackRecord>& records)
 		{
 			rapidjson::Document document;
@@ -180,7 +192,9 @@ namespace Catalog
 	bool TexturePackState::Record(const TexturePackRecord& record)
 	{
 		std::lock_guard lock(s_file_mutex);
-		auto records = ReadAllLocked(m_path);
+		std::map<std::string, TexturePackRecord> records;
+		if (!ReadForChangeLocked(m_path, &records))
+			return false;
 		for (auto it = records.begin(); it != records.end();)
 		{
 			if (it->first != record.pack_id && EqualsIgnoreCase(it->second.serial, record.serial))
@@ -197,7 +211,9 @@ namespace Catalog
 	bool TexturePackState::ForgetSerial(std::string_view serial)
 	{
 		std::lock_guard lock(s_file_mutex);
-		auto records = ReadAllLocked(m_path);
+		std::map<std::string, TexturePackRecord> records;
+		if (!ReadForChangeLocked(m_path, &records))
+			return false;
 		bool changed = false;
 		for (auto it = records.begin(); it != records.end();)
 		{

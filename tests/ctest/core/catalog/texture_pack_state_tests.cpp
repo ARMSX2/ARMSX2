@@ -12,6 +12,7 @@
 
 #include "fmt/format.h"
 
+#include <filesystem>
 #include <thread>
 
 using namespace Catalog;
@@ -177,6 +178,24 @@ TEST(TexturePackState, AnUnreadableFileFallsBackToTheLastGoodCopy)
 	ASSERT_TRUE(FileSystem::WriteStringToFile(temp.File("texture-packs.json").c_str(), "not json"));
 	ASSERT_TRUE(FileSystem::WriteStringToFile(temp.File("texture-packs.json.bak").c_str(), "[1,2]"));
 	EXPECT_TRUE(state.All().empty());
+}
+
+TEST(TexturePackState, AFileThatCannotBeReadIsNotReplaced)
+{
+	ScopedTempDir temp;
+	const std::string path = temp.File("texture-packs.json");
+	TexturePackState state(path);
+	ASSERT_TRUE(state.Record(Record("a", "SLUS-21410")));
+	std::filesystem::permissions(path, std::filesystem::perms::none);
+	if (FileSystem::ReadFileToString(path.c_str()).has_value())
+		GTEST_SKIP() << "this user may read every file";
+
+	EXPECT_FALSE(state.Record(Record("b", "SLUS-20062")));
+	EXPECT_FALSE(state.ForgetSerial("SLUS-20062"));
+	std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+	EXPECT_EQ(state.All().size(), 1u);
+	EXPECT_TRUE(state.Record(Record("b", "SLUS-20062")));
+	EXPECT_EQ(state.All().size(), 2u);
 }
 
 TEST(TexturePackState, ReportsAFailedWrite)
