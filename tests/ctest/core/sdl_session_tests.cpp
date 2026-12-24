@@ -529,7 +529,7 @@ TEST(SDLSession, OnNewSettingsTheFirstControllerOpensThePauseMenu)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	SDLFrontend::FirstPad pad;
-	pad.SettingsMade();
+	pad.SettingsMade(si);
 	ASSERT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 	EXPECT_TRUE(OpensThePauseMenu(si, kGuideAndTriangle));
 	EXPECT_TRUE(OpensThePauseMenu(si, kSelectAndTriangle));
@@ -621,7 +621,7 @@ namespace
 			}
 
 			SDLFrontend::FirstPad pad;
-			pad.SettingsMade();
+			pad.SettingsMade(Base());
 			ASSERT_TRUE(pad.ControllerConnected(Base(), InputManager::GetGenericBindingMapping(m_device)));
 
 			ASSERT_TRUE(MTGS::WaitForOpen());
@@ -848,7 +848,7 @@ TEST(SDLSession, OnNewSettingsTheFirstControllerPlaysTheGame)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	SDLFrontend::FirstPad pad;
-	pad.SettingsMade();
+	pad.SettingsMade(si);
 	EXPECT_TRUE(pad.ControllerConnected(si, kPad));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
 	EXPECT_EQ(si.GetStringValue("Pad1", "Start", ""), "SDL-0/Start");
@@ -870,7 +870,7 @@ TEST(SDLSession, AControllerOfUnknownLayoutLeavesNewSettingsToTheNextOne)
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	const std::string key = si.GetStringValue("Pad1", "Cross", "");
 	SDLFrontend::FirstPad pad;
-	pad.SettingsMade();
+	pad.SettingsMade(si);
 	EXPECT_FALSE(pad.ControllerConnected(si, {}));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), key);
 
@@ -900,7 +900,7 @@ TEST(SDLSession, AControllerLeavesButtonsAloneThatWereBoundBeforeIt)
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	const std::string key = si.GetStringValue("Pad1", "Cross", "");
 	SDLFrontend::FirstPad pad;
-	pad.SettingsMade();
+	pad.SettingsMade(si);
 	si.SetStringValue("Pad1", "Triangle", "SDL-0/JoyButton3 & SDL-0/Back");
 	EXPECT_FALSE(pad.ControllerConnected(si, kPad));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Triangle", ""), "SDL-0/JoyButton3 & SDL-0/Back");

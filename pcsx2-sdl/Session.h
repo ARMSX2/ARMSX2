@@ -32,8 +32,8 @@ namespace SDLFrontend
 	class FirstPad
 	{
 	public:
-		/// Before the CPU thread runs. Without it no controller changes the settings.
-		void SettingsMade() { m_waits_for_controller = true; }
+		/// Before the CPU thread runs: `si` holds the defaults. Without it no controller changes the settings.
+		void SettingsMade(SettingsInterface& si) { m_waits_for_controller = true; }
 
 		/// CPU thread, holding the settings lock: a controller was connected, and `buttons` is its GetGenericBindingMapping, empty
 		/// when SDL does not know its layout. The first one with a known layout is mapped, unless the pad has buttons of a

@@ -245,7 +245,7 @@ bool Pcsx2SDL::InitializeConfig()
 	{
 		Console.WriteLnFmt("Initialising fresh config at {}.", ini_path);
 		VMManager::SetDefaultSettings(*s_base_settings, true, true, true, true, true);
-		s_first_pad.SettingsMade();
+		s_first_pad.SettingsMade(*s_base_settings);
 	}
 
 	// A file from before a default changed is moved to the new default once; the Save below writes it. A file just
