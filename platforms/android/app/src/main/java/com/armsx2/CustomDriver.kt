@@ -63,34 +63,44 @@ object CustomDriver {
         val supports: (renderer: String?) -> Boolean,
     )
 
-    /** The GPUs our MaliSX2 packs drive: every Mali of arch 7 (Bifrost G31, G51, G52, G76), arch 9
-     *  (Valhall G57, G68, G77, G78 — G78AE included), arch 10 (G310, G510, G610, G710), arch 11
-     *  (G615, G715 — Immortalis-G715 included) and arch 12 (G720 — Immortalis-G720 included).
-     *  Not the arch 6 Bifrost parts (G71, G72), not Midgard (T-series), not the later 5th-gen parts
-     *  (G625, G725, G925, G1). Nor the G620: two chips have that name, malisx2 drives one of them, and
-     *  with a pack that finds no GPU no game starts. GL_RENDERER reads like "Mali-G57 MC2" or "Mali-G715-Immortalis
-     *  MC11". No \b after the number so "G78AE" matches; (?!\d) keeps a longer model number from
-     *  matching on its prefix (G31 against G310, G51 against G510). Older releases drive fewer of
-     *  these: 0.3.1 to 0.4.1 the G52, G76, arch 9 and arch 11 only, 0.5.0 all but arch 12
-     *  ([isMaliSX2TooOld]). The core has the same list, by which Auto picks Vulkan (GSUtil::IsMalisx2Model). */
-    private val MALISX2_SUPPORTED_MALI =
-        Regex("""\bG(?:31|51|52|57|68|76|77|78|310|510|610|615|710|715|720)(?!\d)""", RegexOption.IGNORE_CASE)
-    internal fun isMaliSX2Supported(renderer: String?): Boolean =
-        renderer != null &&
-            (renderer.contains("Mali", ignoreCase = true) || renderer.contains("Immortalis", ignoreCase = true)) &&
-            MALISX2_SUPPORTED_MALI.containsMatchIn(renderer)
+    /** Every malisx2 release is offered. (0.3.1 to 0.4.1 drive the G52, the G76, arch 9 and arch 11 only.) */
+    private const val ANY = ""
 
-    private val MALISX2_ARCH12_MALI = Regex("""\bG720(?!\d)""", RegexOption.IGNORE_CASE)
+    /** The Mali GPUs our MaliSX2 packs drive, by the number in the name, each with the first release to use
+     *  there. An older one is not offered on it ([isMaliSX2TooOld]). Not in it are the arch 6 Bifrost parts
+     *  (G71, G72), Midgard (T-series) and the later 5th-gen parts (G625, G725, G925, G1). Nor is the G620: two
+     *  chips have that name, malisx2 drives one of them, and with a pack that finds no GPU no game starts.
+     *
+     *  To add a GPU, add it here, to GSUtil::IsMalisx2Model, by which Auto picks Vulkan, and to the rules for the
+     *  Linux packs in DriverPacks.cpp. A core test reads this table and compares the three. */
+    private val MALISX2_FIRST_RELEASE = mapOf(
+        31 to ANY, 51 to ANY, 52 to ANY, 76 to ANY, // Bifrost, arch 7
+        57 to ANY, 68 to ANY, 77 to ANY, 78 to ANY, // Valhall, arch 9
+        310 to ANY, 510 to ANY, 610 to ANY, 710 to ANY, // arch 10
+        615 to ANY, 715 to ANY, // arch 11
+        720 to "0.7.4", // arch 12: 0.5.1 to 0.7.3 let the GPU write past the end of a table
+    )
+
+    /** The number of a Mali in GL_RENDERER, which reads like "Mali-G57 MC2", "Mali-G78AE MC20" or
+     *  "Mali-G715-Immortalis MC11". */
+    private val MALI_MODEL = Regex("""\bG(\d+)""", RegexOption.IGNORE_CASE)
     private val RELEASE_NUMBER = Regex("""(\d+)\.(\d+)\.(\d+)""")
 
-    /** Whether the malisx2 release named [release] ("v0.5.1", "malisx2 0.5.1 (308fe121c7)") came out
-     *  before the GPU [renderer] names was supported, so that it finds no GPU there: the
-     *  G720 came with 0.5.1. A name without a release number counts as old. The core applies the
-     *  same rule to the Linux packs (DriverPacks::IsPackTooOldForGpu). */
+    /** The first malisx2 release to use on [renderer], [ANY], or null when malisx2 does not drive it. */
+    private fun firstMaliSX2(renderer: String?): String? {
+        if (renderer == null || !(renderer.contains("Mali", ignoreCase = true) || renderer.contains("Immortalis", ignoreCase = true)))
+            return null
+        return MALISX2_FIRST_RELEASE[MALI_MODEL.find(renderer)?.groupValues?.get(1)?.toIntOrNull()]
+    }
+
+    internal fun isMaliSX2Supported(renderer: String?): Boolean = firstMaliSX2(renderer) != null
+
+    /** Whether the malisx2 release named [release] ("v0.7.4", "malisx2 0.7.4 (308fe121c7)") is older than the
+     *  first one to use on the GPU [renderer] names. A name without a release number counts as old, unless every
+     *  release is offered. The core applies the same rule to the Linux packs (DriverPacks::IsPackTooOldForGpu). */
     internal fun isMaliSX2TooOld(release: String, renderer: String?): Boolean {
-        if (renderer == null || !MALISX2_ARCH12_MALI.containsMatchIn(renderer)) return false
-        val number = RELEASE_NUMBER.find(release)?.value.orEmpty()
-        return compareVersions(numbersIn(number), listOf(0, 5, 1)) < 0
+        val first = firstMaliSX2(renderer) ?: return false
+        return compareVersions(numbersIn(RELEASE_NUMBER.find(release)?.value.orEmpty()), numbersIn(first)) < 0
     }
 
     // Our own Vulkan driver for Mali, replacing Arm's on the kbase kernel driver. One

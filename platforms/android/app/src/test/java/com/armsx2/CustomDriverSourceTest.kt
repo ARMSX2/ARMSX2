@@ -167,10 +167,10 @@ class CustomDriverSourceTest {
             assertEquals(r, emptyList<String>(), CustomDriver.sourceLabelsFor(r))
     }
 
-    // malisx2 drives the G720 from 0.5.1 on. An older pack finds no GPU there.
+    // malisx2 up to 0.5.0 finds no G720, and 0.5.1 to 0.7.3 let it write past the end of a table.
     @Test
-    fun aG720IsListedOnlyTheReleasesThatDriveIt() {
-        val json = listOf("0.10.0", "0.5.1", "0.5.0", "0.4.1").joinToString(",", "[", "]") {
+    fun aG720IsListedOnlyTheReleasesThatDriveItWell() {
+        val json = listOf("0.10.0", "0.7.4", "0.7.3", "0.5.0", "0.4.1").joinToString(",", "[", "]") {
             """{"tag_name":"v$it","name":"malisx2 $it","assets":[
                 {"name":"malisx2-$it-0123abcdef.zip","browser_download_url":"https://example.com/$it.zip"},
                 {"name":"malisx2-$it-aarch64.tar.gz","browser_download_url":"https://example.com/$it.tar.gz"}]}"""
@@ -178,9 +178,9 @@ class CustomDriverSourceTest {
         fun listed(renderer: String) =
             CustomDriver.parseReleases(CustomDriver.MALISX2_SOURCE, renderer, json).map { it.tagName }
         for (r in fifthGenV12)
-            assertEquals(r, listOf("v0.10.0", "v0.5.1"), listed(r))
+            assertEquals(r, listOf("v0.10.0", "v0.7.4"), listed(r))
         for (r in valhallV9 + valhallV10 + valhallV11 + bifrostV7)
-            assertEquals(r, listOf("v0.10.0", "v0.5.1", "v0.5.0", "v0.4.1"), listed(r))
+            assertEquals(r, listOf("v0.10.0", "v0.7.4", "v0.7.3", "v0.5.0", "v0.4.1"), listed(r))
     }
 
     @Test

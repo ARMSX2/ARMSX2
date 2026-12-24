@@ -399,9 +399,26 @@ namespace DriverPacks
 		return gpuinfo.has_value() && IsMalisx2GpuInfo(*gpuinfo, KbaseFrontendFromSysfs(sysfs_root));
 	}
 
+	/// The first malisx2 release to use on a GPU of this arch. The first one for Linux, 0.5.0, drives arches 7 to 11.
+	static const char* FirstMalisx2ForArch(unsigned arch_major)
+	{
+		switch (arch_major)
+		{
+			case 12: // 0.5.1 to 0.7.3 drive it too, but let the GPU write past the end of an image's CRC table.
+				return "0.7.4";
+			default:
+				return "";
+		}
+	}
+
+	std::string FirstMalisx2ForGpu(const std::string& sysfs_root)
+	{
+		return FirstMalisx2ForArch(KbaseArchFromGpuInfo(ReadKbaseGpuInfo(sysfs_root).value_or(std::string())));
+	}
+
 	bool IsPackTooOldForGpu(GpuFamily family, std::string_view version, const std::string& sysfs_root)
 	{
-		if (family != GpuFamily::MaliKbase || KbaseArchFromGpuInfo(ReadKbaseGpuInfo(sysfs_root).value_or(std::string())) != 12)
+		if (family != GpuFamily::MaliKbase)
 			return false;
 		if (version.starts_with('v'))
 			version.remove_prefix(1);
@@ -410,7 +427,7 @@ namespace DriverPacks
 			std::sscanf(text.c_str(), "%d.%d.%d", &parts[0], &parts[1], &parts[2]);
 			return parts;
 		};
-		return number(std::string(version)) < number(FIRST_MALISX2_FOR_ARCH_12);
+		return number(std::string(version)) < number(FirstMalisx2ForGpu(sysfs_root));
 	}
 
 	const char* GpuFamilyKey(GpuFamily family)
@@ -1604,8 +1621,9 @@ namespace DriverPacks
 		if (IsPackTooOldForGpu(installed->gpu, installed->build_tag, sysfs_root))
 		{
 			result.outcome = ApplyOutcome::PackTooOld;
+			result.needed_release = FirstMalisx2ForGpu(sysfs_root);
 			result.message = fmt::format("DriverPacks: driver pack '{}' is selected but this machine's Mali GPU needs malisx2 {} or later; using the system driver.",
-				pack_id, FIRST_MALISX2_FOR_ARCH_12);
+				pack_id, result.needed_release);
 			Console.WarningFmt("{}", result.message);
 			return RecordApply(result);
 		}

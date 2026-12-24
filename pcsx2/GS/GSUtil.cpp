@@ -311,7 +311,7 @@ const char* GSUtil::AndroidAutoRendererReason()
 
 bool GSUtil::IsMalisx2Model(u16 model_number)
 {
-	// The app offers the driver by a list of its own: MALISX2_SUPPORTED_MALI in CustomDriver.kt.
+	// The app offers the driver by a list of its own, MALISX2_FIRST_RELEASE in CustomDriver.kt, which a test compares with this one.
 	// The G620 is in neither: two chips have that name, and malisx2 drives one of them.
 	switch (model_number)
 	{

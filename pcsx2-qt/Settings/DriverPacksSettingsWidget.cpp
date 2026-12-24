@@ -250,7 +250,7 @@ void DriverPacksSettingsWidget::refreshCurrent()
 			if (DriverPacks::GetSelectedPack() == applied.pack_id)
 			{
 				note = tr("The driver pack %1 is too old for this device's Mali GPU, which needs malisx2 %2 or later, so it is not used.")
-				           .arg(QString::fromStdString(applied.pack_id), DriverPacks::FIRST_MALISX2_FOR_ARCH_12);
+				           .arg(QString::fromStdString(applied.pack_id), QString::fromStdString(applied.needed_release));
 			}
 			break;
 

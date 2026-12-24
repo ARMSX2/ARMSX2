@@ -25,6 +25,10 @@ target_compile_definitions(catalog_tests PRIVATE
 	CATALOG_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
 )
 
+# The driver pack tests compare the core's list of the GPUs that malisx2 drives with the Android app's.
+set_source_files_properties(driver_packs_tests.cpp PROPERTIES COMPILE_DEFINITIONS
+	"ANDROID_CUSTOM_DRIVER_KT=\"${CMAKE_SOURCE_DIR}/platforms/android/app/src/main/java/com/armsx2/CustomDriver.kt\"")
+
 target_link_libraries(catalog_tests PUBLIC
 	PCSX2_FLAGS
 	PCSX2

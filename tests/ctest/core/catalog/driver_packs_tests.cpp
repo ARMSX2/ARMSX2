@@ -8,6 +8,7 @@
 
 #include "Catalog/DriverPacks.h"
 #include "Catalog/Json.h"
+#include "GS/GSUtil.h"
 
 #include "Host.h"
 
@@ -24,11 +25,14 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <future>
+#include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1094,15 +1098,15 @@ TEST(DriverPacksListing, OnlyTheFeedForThisMachinesGpuIsRead)
 	EXPECT_TRUE(g72.http.Requests().empty());
 }
 
-// malisx2 drives the Mali-G620 and G720 from 0.5.1 on. An older pack finds no GPU there.
-TEST(DriverPacksListing, AMaliG720IsOfferedOnlyTheReleasesThatDriveIt)
+// malisx2 up to 0.5.0 finds no GPU on a Mali-G720, and 0.5.1 to 0.7.3 let it write past the end of a table.
+TEST(DriverPacksListing, AMaliG720IsOfferedOnlyTheReleasesThatDriveItWell)
 {
 	const auto release = [](const char* version) {
 		return fmt::format(R"({{"tag_name":"v{0}","assets":[{{"name":"malisx2-{0}-aarch64.tar.gz","size":8,)"
 						   R"("browser_download_url":"https://github.com/bmdhacks/malisx2/releases/download/v{0}/malisx2-{0}-aarch64.tar.gz"}}]}})",
 			version);
 	};
-	const std::string json = fmt::format("[{},{},{},{}]", release("1.0.0"), release("0.10.0"), release("0.5.1"), release("0.5.0"));
+	const std::string json = fmt::format("[{},{},{},{},{}]", release("1.0.0"), release("0.10.0"), release("0.7.4"), release("0.7.3"), release("0.5.0"));
 	const auto tags_on = [&json](const char* gpuinfo) {
 		Rig mali(false);
 		mali.AddKbaseMali(gpuinfo);
@@ -1113,12 +1117,58 @@ TEST(DriverPacksListing, AMaliG720IsOfferedOnlyTheReleasesThatDriveIt)
 		return tags;
 	};
 
-	const std::vector<std::string> since_051 = {"v1.0.0", "v0.10.0", "v0.5.1"};
-	EXPECT_EQ(tags_on("Mali-G720 7 cores r0p0 0xC870\n"), since_051);
-	EXPECT_EQ(tags_on("Mali-G620 4 cores r0p0 0xC870\n"), since_051);
-	const std::vector<std::string> all = {"v1.0.0", "v0.10.0", "v0.5.1", "v0.5.0"};
+	const std::vector<std::string> since_074 = {"v1.0.0", "v0.10.0", "v0.7.4"};
+	EXPECT_EQ(tags_on("Mali-G720 7 cores r0p0 0xC870\n"), since_074);
+	EXPECT_EQ(tags_on("Mali-G620 4 cores r0p0 0xC870\n"), since_074);
+	const std::vector<std::string> all = {"v1.0.0", "v0.10.0", "v0.7.4", "v0.7.3", "v0.5.0"};
 	EXPECT_EQ(tags_on("Mali-G615 6 cores r1p3 0xB8A3\n"), all);
 	EXPECT_EQ(tags_on(RK3562_GPUINFO.c_str()), all);
+}
+
+// The Android app has a list of its own of the GPUs it offers malisx2 for, each with the first release to use there.
+TEST(DriverPacksListing, TheAndroidAppHasTheSameMalisx2GpusAndFirstReleases)
+{
+	const std::string kotlin = FileSystem::ReadFileToString(ANDROID_CUSTOM_DRIVER_KT).value_or(std::string());
+	const std::string start = "MALISX2_FIRST_RELEASE = mapOf(";
+	const size_t from = kotlin.find(start), to = kotlin.find("\n    )", from);
+	ASSERT_NE(from, std::string::npos) << ANDROID_CUSTOM_DRIVER_KT;
+	ASSERT_NE(to, std::string::npos);
+
+	// `720 to "0.7.4",`, or `57 to ANY,` where every release will do.
+	std::map<int, std::string> app;
+	std::istringstream table(kotlin.substr(from + start.size(), to - from - start.size()));
+	for (std::string line; std::getline(table, line);)
+	{
+		std::istringstream entries(line.substr(0, line.find("//")));
+		int model;
+		std::string separator, first;
+		while (entries >> model >> separator >> first)
+			app[model] = (first == "ANY,") ? std::string() : first.substr(1, first.size() - 3);
+	}
+	ASSERT_FALSE(app.empty());
+
+	for (int model = 0; model < 1000; model++)
+	{
+		// kbase has some of them only as "Mali-G715-Immortalis".
+		std::string name = fmt::format("Mali-G{}", model);
+		if (!IsMalisx2GpuInfo(name))
+			name += "-Immortalis";
+		const auto offered = app.find(model);
+		EXPECT_EQ(GSUtil::IsMalisx2Model(static_cast<u16>(model)), offered != app.end()) << name;
+		EXPECT_EQ(IsMalisx2GpuInfo(name), offered != app.end()) << name;
+		if (offered == app.end())
+			continue;
+
+		ScopedTempDir sysfs;
+		MakeFakeKbase(sysfs.Dir(), sysfs.Dir(), name);
+		const auto too_old = [&sysfs](const std::string& release) { return IsPackTooOldForGpu(GpuFamily::MaliKbase, release, sysfs.Dir()); };
+		EXPECT_FALSE(too_old(offered->second)) << name;
+		if (offered->second.empty())
+			continue;
+		int major = 0, minor = 0, patch = 0;
+		ASSERT_EQ(std::sscanf(offered->second.c_str(), "%d.%d.%d", &major, &minor, &patch), 3) << name << ": " << offered->second;
+		EXPECT_TRUE(too_old(fmt::format("{}.{}.{}", major, minor, patch - 1))) << name;
+	}
 }
 
 TEST(DriverPacksListing, OnlyFeedsForThisPlatformAreRead)
@@ -2053,18 +2103,22 @@ TEST(DriverPacksApply, AMalisx2PackTooOldForAMaliG720IsNotApplied)
 		return ApplyEnvironment(g720.config.drivers_dir, installed.id, machine.config.sysfs_root, machine.config.dev_root);
 	};
 
-	ApplyResult result = apply("0.5.0", g720);
-	EXPECT_EQ(result.outcome, ApplyOutcome::PackTooOld) << result.message;
-	EXPECT_EQ(result.gpu, GpuFamily::MaliKbase);
-	EXPECT_NE(result.message.find("0.5.1"), std::string::npos) << result.message;
-	EXPECT_EQ(Env("VK_DRIVER_FILES"), "<unset>");
-	for (const char* version : {"0.5.0", "0.5.1"})
+	ApplyResult result;
+	for (const char* version : {"0.5.0", "0.7.3"})
+	{
+		result = apply(version, g720);
+		EXPECT_EQ(result.outcome, ApplyOutcome::PackTooOld) << result.message;
+		EXPECT_EQ(result.gpu, GpuFamily::MaliKbase);
+		EXPECT_NE(result.message.find("0.7.4"), std::string::npos) << result.message;
+		EXPECT_EQ(Env("VK_DRIVER_FILES"), "<unset>");
+	}
+	for (const char* version : {"0.7.3", "0.7.4"})
 	{
 		result = apply(version, other_g620);
 		EXPECT_EQ(result.outcome, ApplyOutcome::GpuNotSupported) << result.message;
 		EXPECT_EQ(Env("VK_DRIVER_FILES"), "<unset>");
 	}
-	result = apply("0.5.1", g720);
+	result = apply("0.7.4", g720);
 	EXPECT_EQ(result.outcome, ApplyOutcome::Applied) << result.message;
 	EXPECT_NE(Env("VK_DRIVER_FILES"), "<unset>");
 }

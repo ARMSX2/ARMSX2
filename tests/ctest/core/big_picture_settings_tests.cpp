@@ -1199,7 +1199,7 @@ TEST_F(BigPictureDiscPath, NoMessageForAFileInAnExcludedFolder)
 // ------------------------------------------------------------------ the driver pack in use
 
 #ifdef __linux__
-// malisx2 drives the Mali-G720 from 0.5.1 on. The page names the release, and offers a restart for one that would be used.
+// A Mali-G720 needs malisx2 0.7.4. The page names the release, and offers a restart for one that would be used.
 TEST_F(BigPictureSettings, ADriverPackThatIsTooOldForTheGpuSaysWhichReleaseIsNeeded)
 {
 	if (std::getenv("VK_DRIVER_FILES") || std::getenv("VK_ICD_FILENAMES"))
@@ -1212,7 +1212,7 @@ TEST_F(BigPictureSettings, ADriverPackThatIsTooOldForTheGpuSaysWhichReleaseIsNee
 	};
 	write("dev/mali0", "");
 	write("sys/class/misc/mali0/device/gpuinfo", "Mali-G720 7 cores r0p0 0xC870\n");
-	for (const std::string version : {"0.5.0", "0.5.1"})
+	for (const std::string version : {"0.7.3", "0.7.4"})
 	{
 		write("drivers/malisx2-" + version + "/icd.json", "{}");
 		write("drivers/malisx2-" + version + "/lib.so", "");
@@ -1227,15 +1227,15 @@ TEST_F(BigPictureSettings, ADriverPackThatIsTooOldForTheGpuSaysWhichReleaseIsNee
 		const std::vector<ImGuiID> rows = Rows(page);
 		return std::find(rows.begin(), rows.end(), PageWindow()->GetID(ICON_FA_ARROWS_ROTATE " Restart Now")) != rows.end();
 	};
-	Base().SetStringValue(DriverPacks::SETTING_SECTION, DriverPacks::SETTING_KEY, "malisx2-0.5.0");
-	DriverPacks::ApplyEnvironment(DriverPacks::DriversDirectory(), "malisx2-0.5.0", Path::Combine(m_dir, "sys"), Path::Combine(m_dir, "dev"));
-	EXPECT_FALSE(offers_a_restart("malisx2-0.5.0"));
-	EXPECT_TRUE(offers_a_restart("malisx2-0.5.1"));
+	Base().SetStringValue(DriverPacks::SETTING_SECTION, DriverPacks::SETTING_KEY, "malisx2-0.7.3");
+	DriverPacks::ApplyEnvironment(DriverPacks::DriversDirectory(), "malisx2-0.7.3", Path::Combine(m_dir, "sys"), Path::Combine(m_dir, "dev"));
+	EXPECT_FALSE(offers_a_restart("malisx2-0.7.3"));
+	EXPECT_TRUE(offers_a_restart("malisx2-0.7.4"));
 	EXPECT_FALSE(offers_a_restart("")) << "the system driver is in use already";
 
-	Base().SetStringValue(DriverPacks::SETTING_SECTION, DriverPacks::SETTING_KEY, "malisx2-0.5.0");
+	Base().SetStringValue(DriverPacks::SETTING_SECTION, DriverPacks::SETTING_KEY, "malisx2-0.7.3");
 	Press(page, ICON_FA_MICROCHIP " Driver In Use");
-	EXPECT_NE(DialogText().find("malisx2 0.5.1 or later"), std::string::npos) << DialogText();
+	EXPECT_NE(DialogText().find("malisx2 0.7.4 or later"), std::string::npos) << DialogText();
 
 	DriverPacks::ApplyEnvironment(DriverPacks::DriversDirectory(), "");
 	ShutdownDriversPage();

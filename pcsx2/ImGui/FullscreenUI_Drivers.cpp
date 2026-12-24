@@ -327,7 +327,7 @@ namespace
 				return FSUI_STR("A driver pack is selected, but this device has no Adreno GPU. The system driver is in use.");
 			case Status::Kind::TooOld:
 				return fmt::format(FSUI_FSTR("The driver pack \"{}\" is too old for this device's Mali GPU, which needs malisx2 {} or later. The system driver is in use."),
-					PackLabel(apply.pack_id), DP::FIRST_MALISX2_FOR_ARCH_12);
+					PackLabel(apply.pack_id), apply.needed_release);
 			case Status::Kind::System:
 				break;
 		}

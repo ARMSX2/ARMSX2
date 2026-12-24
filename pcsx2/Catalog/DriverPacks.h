@@ -132,12 +132,11 @@ namespace DriverPacks
 	/// metadata written before families existed are Turnip. Anything else unrecognised is Unknown.
 	GpuFamily ParseGpuFamily(std::string_view key);
 
-	/// The first malisx2 release that drives arch 12 (Mali-G620, G720).
-	inline constexpr char FIRST_MALISX2_FOR_ARCH_12[] = "0.5.1";
+	/// The first malisx2 release to use on this machine's Mali, "0.7.4", or empty when every one will do.
+	std::string FirstMalisx2ForGpu(const std::string& sysfs_root = "/sys");
 
-	/// Whether a pack of `family` is a malisx2 release from before this machine's Mali was supported:
-	/// FIRST_MALISX2_FOR_ARCH_12. An older one finds no GPU there. `version` is "0.5.1" or "v0.5.1", and
-	/// one that is not a number counts as old. The first release for Linux, 0.5.0, drives arches 7 to 11.
+	/// Whether a pack of `family` is a malisx2 release from before FirstMalisx2ForGpu. `version` is "0.7.4" or
+	/// "v0.7.4", and one that is not a number counts as old, unless every release will do.
 	bool IsPackTooOldForGpu(GpuFamily family, std::string_view version, const std::string& sysfs_root = "/sys");
 
 	/// For messages: "Qualcomm Adreno GPU", "Arm Mali GPU that malisx2 supports", "GPU this version of
@@ -414,6 +413,7 @@ namespace DriverPacks
 		std::string message; ///< one log line, empty for SystemDriver / Unsupported
 		/// The selected pack's GPU family, once its metadata was read (Applied, GpuNotSupported, PackTooOld).
 		GpuFamily gpu = GpuFamily::Unknown;
+		std::string needed_release; ///< the first malisx2 release this machine's GPU can use (PackTooOld)
 	};
 
 	/// Call from main() right after the base settings are loaded and before anything can load
