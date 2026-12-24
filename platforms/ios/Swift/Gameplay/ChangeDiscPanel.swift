@@ -32,7 +32,7 @@ struct ChangeDiscPanel: View {
 
     private var restartIDs: [String] { discs.indices.map(Self.restart) }
 
-    private var driveTitle: String { driveDisc.map { ($0 as NSString).lastPathComponent } ?? settings.localized("No disc") }
+    private var driveTitle: String { driveDisc.map { GameDisplayNameStore.shared.displayName(for: $0) } ?? settings.localized("No disc") }
 
     var body: some View {
         GeometryReader { geo in
@@ -222,7 +222,7 @@ struct ChangeDiscPanel: View {
                 let inDrive = isInDrive(disc)
                 OverlayActionRow(
                     controllerNavigationID: Self.insert(index),
-                    label: GameListView.cleanGameFileName(disc),
+                    label: GameDisplayNameStore.shared.displayName(for: disc),
                     systemImage: "opticaldisc",
                     trailingValue: inDrive ? settings.localized("In drive") : nil
                 ) {
@@ -238,7 +238,7 @@ struct ChangeDiscPanel: View {
             ForEach(Array(discs.enumerated()), id: \.offset) { index, disc in
                 OverlayActionRow(
                     controllerNavigationID: Self.restart(index),
-                    label: GameListView.cleanGameFileName(disc),
+                    label: GameDisplayNameStore.shared.displayName(for: disc),
                     systemImage: "arrow.clockwise"
                 ) {
                     onRestart(disc)

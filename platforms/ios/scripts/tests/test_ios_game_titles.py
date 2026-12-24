@@ -21,7 +21,7 @@ class CustomTitleKey(unittest.TestCase):
     def test_the_lookup_uses_the_same_key(self):
         self.assertRegex(self.library,
                          r"GameDisplayNameStore\.shared\.displayName\(\s*"
-                         r"for: record\.external \? record\.path : record\.name,",
+                         r"for: record\.external \? record\.path : record\.name\s*\)",
                          "the library looks titles up under a different key than rename")
 
 

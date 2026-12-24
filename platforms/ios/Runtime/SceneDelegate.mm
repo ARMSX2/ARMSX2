@@ -144,7 +144,7 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
         if (rootVC) {
             rootVC.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
 
-            if (connectionOptions.URLContexts.count > 0 || getenv("ARMSX2_BOOT_ELF") ||
+            if (connectionOptions.URLContexts.count > 0 || connectionOptions.shortcutItem || getenv("ARMSX2_BOOT_ELF") ||
                 getenv("ARMSX2_AUTO_BOOT")) {
                 [SwiftUIHost suppressAutomaticGameStartup];
             }
@@ -197,6 +197,9 @@ std::atomic<bool> s_loadLastSaveStateOnBoot{false};
             NSLog(@"[ARMSX2 iOS DeepLink] cold-launch hosts=%@", [launchURLContexts.allObjects valueForKeyPath:@"URL.host"]);
             [DeepLinkBridge handle:[launchURLContexts.allObjects valueForKey:@"URL"]];
         });
+    }
+    if (UIApplicationShortcutItem *shortcut = connectionOptions.shortcutItem) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [DeepLinkBridge open:shortcut]; });
     }
 }
 
@@ -405,6 +408,11 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
     [DeepLinkBridge handle:[URLContexts.allObjects valueForKey:@"URL"]];
 }
 
+- (void)windowScene:(UIWindowScene *)windowScene performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem completionHandler:(void (^)(BOOL))completionHandler {
+    [DeepLinkBridge open:shortcutItem];
+    completionHandler(YES);
+}
+
 #pragma mark - BIOS discovery
 - (void)checkAndConfigureBIOS {
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -562,6 +570,8 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
         dispatch_group_async(settled, ARMSX2SaveStateQueue(), ^{ Host::RunOnCPUThread([]() {}, true); });
         dispatch_group_wait(settled, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
     }
+    // Last, because a sleeping drive can hold this up.
+    [DeepLinkBridge updateLastGameShortcut];
 }
 
 @end

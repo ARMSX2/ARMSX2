@@ -62,7 +62,7 @@ class PadFaceCombos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp)
             for name in SOURCES:
-                (build / name).write_text(read(swift(name)).replace("import SwiftUI", "import Foundation\nimport Observation"), encoding="utf-8")
+                (build / name).write_text(read(swift(name)).replace("import SwiftUI", "import Foundation\nimport Observation\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif"), encoding="utf-8")
             (build / "stubs.swift").write_text(STUBS + BUTTONS, encoding="utf-8")
             (build / "main.swift").write_text("\n".join(["import Foundation", *[block(source, s) for s in RESOLVER], DRIVER]), encoding="utf-8")
             exe = build / "driver"

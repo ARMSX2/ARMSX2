@@ -8,6 +8,7 @@
 #include "VMManager.h"
 #include "Patch.h"
 #include "GameList.h"
+#include "GameDatabase.h"
 #include "Elfheader.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
@@ -27,6 +28,9 @@
 @end
 
 @implementation ARMSX2RetroAchievementsToastInfo
+@end
+
+@implementation ARMSX2SavesResult
 @end
 
 static NSString* ARMSX2RegionFallbackForSerial(const std::string& serial)
@@ -230,14 +234,24 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
 + (nullable NSString *)discInDriveName {
     if (!VMManager::HasValidVM())
         return nil;
-    NSString *path = ARMSX2NSStringFromStdString(VMManager::GetDiscPath()).stringByStandardizingPath;
-    if (path.length == 0)
-        return nil;
+    NSString *path = ARMSX2NSStringFromStdString(VMManager::GetDiscPath());
+    return path.length > 0 ? [self libraryNameForPath:path] : nil;
+}
+
++ (nonnull NSString *)libraryNameForPath:(nonnull NSString *)path {
+    path = path.stringByStandardizingPath;
     NSString *docs = [[self documentsDirectory].stringByStandardizingPath stringByAppendingString:@"/"];
     if (![path hasPrefix:docs])
         return path;
     NSString *name = [path substringFromIndex:docs.length];
     return [name hasPrefix:@"iso/"] ? [name substringFromIndex:4] : name;
+}
+
++ (nonnull NSArray<NSString *> *)discNamesForGame:(nonnull NSString *)isoName {
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSString *disc in ARMSX2DiscsAtPath(ARMSX2ResolveISOPath(isoName)))
+        [names addObject:[self libraryNameForPath:disc]];
+    return names;
 }
 
 + (nonnull NSString *)isoDirectory {
@@ -254,6 +268,7 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
 + (nonnull NSArray<NSDictionary<ARMSX2GameLibraryKey, id> *> *)availableISOEntries {
     NSFileManager* fm = [NSFileManager defaultManager];
     NSMutableSet<NSString*>* seenPaths = [NSMutableSet set];
+    NSMutableSet<NSString*>* listedDiscs = [NSMutableSet set];
     NSMutableArray<NSDictionary<ARMSX2GameLibraryKey, id>*>* entries = [NSMutableArray array];
 
     void (^addPathWithName)(NSString*, NSString*, BOOL, NSString*, BOOL) = ^(NSString* path, NSString* displayName, BOOL external, NSString* source, BOOL forceGameFile) {
@@ -266,12 +281,19 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
         if ([seenPaths containsObject:key])
             return;
 
+        NSArray<NSString*>* discs = ARMSX2DiscsAtPath(normalizedPath);
+        if (discs.count == 0)
+            return;
+        if (![discs.firstObject isEqualToString:normalizedPath])
+            [listedDiscs addObjectsFromArray:discs];
+
         [seenPaths addObject:key];
         [entries addObject:@{
             ARMSX2GameLibraryKeyName: entryName ?: @"",
             ARMSX2GameLibraryKeyPath: normalizedPath,
             ARMSX2GameLibraryKeyExternal: @(external),
             ARMSX2GameLibraryKeySource: source ?: (external ? @"External" : @"On My iPhone"),
+            ARMSX2GameLibraryKeyDiscs: discs,
         }];
     };
 
@@ -318,6 +340,10 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
             [directoryURL stopAccessingSecurityScopedResource];
     }
 
+    // The playlist is the game, so its discs are not listed again.
+    [entries filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary* entry, NSDictionary* bindings) {
+        return ![listedDiscs containsObject:entry[ARMSX2GameLibraryKeyPath]];
+    }]];
     return entries;
 }
 
@@ -375,6 +401,10 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     return metadata;
 }
 
++ (nullable NSString *)englishTitleForSerial:(nonnull NSString *)serial {
+    const GameDatabaseSchema::GameEntry *game = GameDatabase::findGame(serial.UTF8String);
+    return game && !game->name_en.empty() ? ARMSX2NSStringFromStdString(game->name_en) : nil;
+}
 
 + (nullable NSString *)linkedDiscPathForELF:(nonnull NSString *)elfName {
     NSString* resolvedPath = ARMSX2ResolveISOPath(elfName);
@@ -396,7 +426,7 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     INISettingsInterface si(VMManager::GetGameSettingsPath(std::string_view(), elf.GetCRC()));
     si.Load();
 
-    NSString* trimmed = [discPath stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString* trimmed = [ARMSX2DiscsAtPath(discPath).firstObject stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (trimmed.length > 0)
     {
         NSString* root = [ARMSX2NSStringFromStdString(EmuFolders::DataRoot).stringByStandardizingPath stringByAppendingString:@"/"];
@@ -432,14 +462,8 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
 }
 
 + (nonnull NSString *)deleteGameDataForISO:(nonnull NSString *)isoName {
-    GameList::Entry entry;
-    NSString* resolvedPath = nil;
-    if (!ARMSX2PopulateGameListEntryForISO(isoName, &entry, &resolvedPath) || entry.crc == 0) {
-        NSLog(@"[ARMSX2Bridge] Delete game data unavailable for %@ path=%@", isoName, resolvedPath ?: @"");
-        return @"Game data was not deleted: game identity was not found.";
-    }
-
     NSInteger removed = 0;
+    BOOL found = NO;
     auto removePath = [&removed](const std::string& path) {
         if (path.empty() || !FileSystem::FileExists(path.c_str()))
             return;
@@ -447,24 +471,32 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
             removed++;
     };
 
-    for (s32 slot = VMManager::SAVESTATE_SLOT_AUTOSAVE; slot <= VMManager::NUM_SAVE_STATE_SLOTS; slot++) {
-        const std::string path = VMManager::GetSaveStateFileName(entry.serial.c_str(), entry.crc, slot);
-        removePath(path);
-        removePath(path + ".backup");
-        removePath(ARMSX2HeldPath(path));
-        removePath(ARMSX2HeldPath(path + ".backup"));
+    for (NSString* disc in ARMSX2DiscsAtPath(ARMSX2ResolveISOPath(isoName))) {
+        GameList::Entry entry;
+        if (!ARMSX2PopulateGameListEntryForISO(disc, &entry, nil) || entry.crc == 0)
+            continue;
+        found = YES;
+
+        for (s32 slot = VMManager::SAVESTATE_SLOT_AUTOSAVE; slot <= VMManager::NUM_SAVE_STATE_SLOTS; slot++) {
+            const std::string path = VMManager::GetSaveStateFileName(entry.serial.c_str(), entry.crc, slot);
+            removePath(path);
+            removePath(path + ".backup");
+            removePath(ARMSX2HeldPath(path));
+            removePath(ARMSX2HeldPath(path + ".backup"));
+        }
+
+        removePath(Patch::GetPnachFilename(entry.serial, entry.crc, true));
+        removePath(Patch::GetPnachFilename(entry.serial, entry.crc, false));
+        removePath(ARMSX2PerGameSettingsPath(entry.serial, entry.crc));
+
+        NSArray<NSString*>* tokens = ARMSX2GameDataTokensForEntry([self libraryNameForPath:disc], entry);
+        removed += ARMSX2RemoveMatchingGeneratedFiles(ARMSX2NSStringFromStdString(EmuFolders::Cache), tokens);
+        removed += ARMSX2RemoveMatchingGeneratedFiles(NSTemporaryDirectory(), tokens);
     }
 
-    removePath(Patch::GetPnachFilename(entry.serial, entry.crc, true));
-    removePath(Patch::GetPnachFilename(entry.serial, entry.crc, false));
-    removePath(ARMSX2PerGameSettingsPath(entry.serial, entry.crc));
-
-    NSArray<NSString*>* tokens = ARMSX2GameDataTokensForEntry(isoName, entry);
-    removed += ARMSX2RemoveMatchingGeneratedFiles(ARMSX2NSStringFromStdString(EmuFolders::Cache), tokens);
-    removed += ARMSX2RemoveMatchingGeneratedFiles(NSTemporaryDirectory(), tokens);
-
-    NSLog(@"[ARMSX2Bridge] Delete game data iso=%@ serial=%@ crc=%08X removed=%ld",
-          isoName, ARMSX2NSStringFromStdString(entry.serial), entry.crc, (long)removed);
+    NSLog(@"[ARMSX2Bridge] Delete game data iso=%@ found=%d removed=%ld", isoName, found ? 1 : 0, (long)removed);
+    if (!found)
+        return @"Game data was not deleted: game identity was not found.";
     return [NSString stringWithFormat:@"Deleted %ld game-data item%@ for %@. Memory card contents were left intact.",
             (long)removed, removed == 1 ? @"" : @"s", isoName.stringByDeletingPathExtension ?: isoName];
 }
@@ -552,7 +584,7 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     return ARMSX2ResolveISOPath(isoName).length > 0 ? YES : NO;
 }
 
-+ (void)bootISO:(nonnull NSString *)isoName {
++ (void)bootISO:(nonnull NSString *)isoName ofGame:(nonnull NSString *)game {
     if (!ARMSX2HasBaseSettings()) {
         std::fprintf(stderr, "@@BOOT_SET_ISO@@ status=no_settings input=\"%s\"\n", isoName ? isoName.UTF8String : "");
         std::fflush(stderr);
@@ -572,6 +604,7 @@ static NSInteger ARMSX2RemoveMatchingGeneratedFiles(NSString* directory, NSArray
     bool fastBoot = false;
     ARMSX2EditBaseSettings([&](SettingsInterface& si) {
         si.SetStringValue("GameISO", "BootISO", bootValue.UTF8String);
+        si.SetStringValue("GameISO", "BootGame", game.UTF8String);
         fastBoot = si.GetBoolValue("GameISO", "FastBoot", si.GetBoolValue("EmuCore", "EnableFastBoot", false));
         si.SetBoolValue("GameISO", "FastBoot", fastBoot);
         si.SetBoolValue("EmuCore", "EnableFastBoot", fastBoot);

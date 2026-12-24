@@ -3,32 +3,58 @@
 import Foundation
 
 enum ImportFileCopier {
-    private static let streamBufferSize = 1024 * 1024
+    struct NoSpace: Error { let missing: Int64 }
+
+    private static let streamBufferSize = 4 << 20
+    private static let unfinishedKey = "ARMSX2iOSUnfinishedImport"
 
     /// Emptied once per launch, so a copy cut off by iOS doesn't keep its space.
-    private static let stagingFolder: URL = {
+    static let stagingFolder: URL = {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Import", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         return folder
     }()
 
+    /// The file an earlier launch was copying when it ended. Answers once, and frees what any copy left.
+    static func takeUnfinished() -> String? {
+        _ = stagingFolder
+        guard let name = UserDefaults.standard.string(forKey: unfinishedKey) else { return nil }
+        UserDefaults.standard.removeObject(forKey: unfinishedKey)
+        return name
+    }
+
     /// The destination changes only once the whole file is there, so a failed copy never costs the old one.
-    static func copy(from sourceURL: URL, to destinationURL: URL) throws {
+    static func copy(from sourceURL: URL, to destinationURL: URL, progress: Progress = Progress(totalUnitCount: -1)) throws {
         guard !isSameFile(sourceURL, destinationURL) else { return }
         if isDeliveredCopy(sourceURL) {
             return try replace(destinationURL, with: sourceURL)
         }
+        UserDefaults.standard.set(sourceURL.lastPathComponent, forKey: unfinishedKey)
+        defer { UserDefaults.standard.removeObject(forKey: unfinishedKey) }
+        try download(sourceURL, progress: progress)
         try FileManager.default.createDirectory(at: stagingFolder, withIntermediateDirectories: true)
         let stagedURL = stagingFolder.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: stagedURL) }
-        do {
-            try FileManager.default.copyItem(at: sourceURL, to: stagedURL)
-        } catch let error where (error as? CocoaError)?.code != .fileWriteOutOfSpace {
-            NSLog("[ARMSX2 iOS Import] copyItem failed for %@, retrying with streaming copy: %@",
-                  sourceURL.lastPathComponent, error.localizedDescription)
-            try copyByStreaming(from: sourceURL, to: stagedURL)
+        if !clone(sourceURL, to: stagedURL) {
+            try stream(from: sourceURL, to: stagedURL, progress: progress)
         }
         try replace(destinationURL, with: stagedURL)
+    }
+
+    /// Waits for a file that is still in iCloud. There is no size to count yet, so the progress only names it.
+    static func download(_ url: URL, progress: Progress) throws {
+        progress.kind = nil
+        progress.totalUnitCount = -1
+        progress.completedUnitCount = 0
+#if canImport(Darwin)
+        progress.localizedDescription = url.lastPathComponent
+        nonisolated(unsafe) let coordinator = NSFileCoordinator()
+        progress.cancellationHandler = { coordinator.cancel() }
+        defer { progress.cancellationHandler = nil }
+        var error: NSError?
+        coordinator.coordinate(readingItemAt: url, error: &error) { _ in }
+        if let error { throw error }
+#endif
     }
 
     static func isSameFile(_ lhs: URL, _ rhs: URL) -> Bool {
@@ -49,16 +75,38 @@ enum ImportFileCopier {
         }
     }
 
-    private static func copyByStreaming(from sourceURL: URL, to destinationURL: URL) throws {
+    /// Instant and without extra space, but only within the phone's own storage.
+    private static func clone(_ sourceURL: URL, to destinationURL: URL) -> Bool {
+#if canImport(Darwin)
+        copyfile(sourceURL.path, destinationURL.path, nil, copyfile_flags_t(COPYFILE_CLONE_FORCE)) == 0
+#else
+        false
+#endif
+    }
+
+    static func stream(from sourceURL: URL, to destinationURL: URL, progress: Progress) throws {
         let source = try FileHandle(forReadingFrom: sourceURL)
         defer { try? source.close() }
+        let size = Int64(try source.seekToEnd())
+        try source.seek(toOffset: 0)
+        if let free = ChdConverter.freeBytes(at: destinationURL.deletingLastPathComponent()), free < size {
+            throw NoSpace(missing: size - free)
+        }
         guard FileManager.default.createFile(atPath: destinationURL.path, contents: nil) else {
             throw temporaryFileCreationError(at: destinationURL)
         }
         let destination = try FileHandle(forWritingTo: destinationURL)
         defer { try? destination.close() }
-        while let chunk = try source.read(upToCount: streamBufferSize), !chunk.isEmpty {
-            try destination.write(contentsOf: chunk)
+        progress.kind = .file
+        progress.totalUnitCount = size
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: streamBufferSize, alignment: 16)
+        defer { buffer.deallocate() }
+        while progress.completedUnitCount < size {
+            guard !progress.isCancelled else { throw CancellationError() }
+            let count = read(source.fileDescriptor, buffer, streamBufferSize)
+            guard count > 0 else { throw POSIXError(count < 0 ? POSIXErrorCode(rawValue: errno) ?? .EIO : .EIO) }
+            try destination.write(contentsOf: Data(bytesNoCopy: buffer, count: count, deallocator: .none))
+            progress.completedUnitCount += Int64(count)
         }
     }
 

@@ -562,7 +562,7 @@ extension GameLibraryControllerCoordinator {
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
         case .texturePacks:
-            texturePacks = TextureCatalogModel(serial: game.metadata[.serial] ?? "", title: displayTitle(forRunningName: game.name))
+            texturePacks = TextureCatalogModel(serial: game.metadata[.serial] ?? "", title: game.metadata[.title] ?? game.displayName)
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
         case .downloadCover:

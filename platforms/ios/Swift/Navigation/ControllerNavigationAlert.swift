@@ -22,6 +22,7 @@ struct ControllerNavigationAlert: View {
     var showsActionButtonBackgrounds = false
     var dimsBackground = true
     var stacksActions = false
+    var progress: Progress? = nil
     let message: String
     let actions: [ControllerNavigationAlertAction]
     let selectedIndex: Int
@@ -113,6 +114,11 @@ struct ControllerNavigationAlert: View {
                     .font(isCompact ? .caption : .callout)
                     .foregroundStyle(contentColour.opacity(0.84))
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let progress {
+                ProgressView(progress)
+                    .foregroundStyle(contentColour)
+                    .tint(accentColour)
             }
             if actions.count == 2, !stacksActions {
                 HStack(spacing: 6) { alertActionButtons(isCompact: isCompact) }

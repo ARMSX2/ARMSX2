@@ -713,11 +713,17 @@ struct BIOSListView: View {
     }
 
     private func importBIOSFiles(_ urls: [URL], allowReplacingExistingFiles: Bool) {
-        fileImporter.handleURLs(
-            urls,
-            preferredDestination: .bios,
-            allowReplacingExistingFiles: allowReplacingExistingFiles
-        )
+        Task {
+            await fileImporter.handleURLs(
+                urls,
+                preferredDestination: .bios,
+                allowReplacingExistingFiles: allowReplacingExistingFiles
+            )
+            finishBIOSImport(urls)
+        }
+    }
+
+    private func finishBIOSImport(_ urls: [URL]) {
         let importMessage = fileImporter.lastImportMessage
         loadBIOSes { refreshedEntries in
             if let guidance = nonBootableImportGuidance(for: urls) {

@@ -37,6 +37,7 @@ struct PendingJITGameBoot {
     let launchTransition: GameplayLaunchTransition?
     let requiresShutdown: Bool
     var automaticallyLoadLastState = true
+    var continuesAtOnce = false
 }
 
 struct EmulationOnlyPresentation: Equatable {
@@ -95,14 +96,28 @@ final class GameSession {
             userVirtualPadVisible = true
             runtimeShortcutSpeedPercent = nil
             SaveStateAutoSave.shared.restart()
+            discs = []
+            continueOfferPending = false
+            continuesAtOnce = false
             // The library left the last game paused. A restart keeps the pause its menu may hold.
             if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
             deviceSlowdownNoted = false
         }
     }
+    /// The game that just booted can offer to go on from its Auto-save, when that is its newest state.
+    @ObservationIgnored var continueOfferPending = false
+    /// The player chose Continue before the game started, so it goes on without asking.
+    @ObservationIgnored var continuesAtOnce = false
+    /// Boot names: the discs of the game that was started, then each one that was in the drive. Auto-saves carry the last one's serial.
+    @ObservationIgnored var discs: [String] = []
+    /// The later discs to start a playlist with, as its newest state was saved there.
+    private var laterDiscs: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "ARMSX2iOSLaterDiscs") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "ARMSX2iOSLaterDiscs") }
+    }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
     var userVirtualPadVisible = true
-    @ObservationIgnored private var autoProgressiveScanTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var autoProgressiveScanTask: Task<Void, Never>?
     var runtimeShortcutSpeedPercent: Int?
     @ObservationIgnored var deviceSlowdownNoted = false
     var isEmulationOnlyMode: Bool = false
@@ -265,7 +280,8 @@ final class GameSession {
     @discardableResult
     func bootGame(
         isoName: String,
-        launchTransition: GameplayLaunchTransition? = nil
+        launchTransition: GameplayLaunchTransition? = nil,
+        continuesAtOnce: Bool = false
     ) -> Bool {
         // Booting under a live VM rewrites its settings and breaks its disc reads.
         if runningGameName != nil {
@@ -279,14 +295,16 @@ final class GameSession {
             pendingJITGameBoot = PendingJITGameBoot(
                 isoName: isoName,
                 launchTransition: launchTransition,
-                requiresShutdown: false
+                requiresShutdown: false,
+                continuesAtOnce: continuesAtOnce
             )
             return false
         }
 
         return performBootGame(
             isoName: isoName,
-            launchTransition: launchTransition
+            launchTransition: launchTransition,
+            continuesAtOnce: continuesAtOnce
         )
     }
 
@@ -294,7 +312,8 @@ final class GameSession {
     private func performBootGame(
         isoName: String,
         launchTransition: GameplayLaunchTransition?,
-        automaticallyLoadLastState: Bool = true
+        automaticallyLoadLastState: Bool = true,
+        continuesAtOnce: Bool = false
     ) -> Bool {
         // The library may reappear before the CPU finishes closing its disc.
         // Queue the whole preparation (including shader metadata), not merely
@@ -303,7 +322,8 @@ final class GameSession {
             _ = performBootGame(
                 isoName: isoName,
                 launchTransition: launchTransition,
-                automaticallyLoadLastState: automaticallyLoadLastState
+                automaticallyLoadLastState: automaticallyLoadLastState,
+                continuesAtOnce: continuesAtOnce
             )
         }
         if vmShutdownPending {
@@ -357,10 +377,19 @@ final class GameSession {
         }
         // Before bootISO, which reads the per-game file and its absolute preset path.
         PerGameShaderSelection.repair(forISO: isoName)
-        ARMSX2Bridge.bootISO(isoName)
+        // Restart Game is a wish to begin again, unless states load by themselves.
+        let restarts = runningGameName.map { $0 == isoName || discs.contains(isoName) } ?? false
+        let goesOn = automaticallyLoadLastState && (!restarts || settings.automaticLoadLastSaveState)
+        // A later disc of a playlist only starts to load its state.
+        let playlist = ARMSX2Bridge.discNames(forGame: isoName)
+        let disc = (goesOn ? playlist.first(where: laterDiscs.contains) : nil) ?? playlist.first ?? isoName
+        ARMSX2Bridge.bootISO(disc, ofGame: isoName)
         ARMSX2Bridge.prepareGameRenderViewForCurrentRenderer()
         runningGameName = isoName
         emulationSessionID = UUID()
+        discs = playlist + [disc]
+        continueOfferPending = goesOn
+        self.continuesAtOnce = continuesAtOnce
         currentScreen = .playing
         automaticGameStartupPending = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -470,6 +499,8 @@ final class GameSession {
             // Make the hosting surface transparent before revealing Metal output.
             NotificationCenter.default.post(name: .ARMSX2iOSEnterGameScreen, object: nil)
             currentScreen = .playing
+            // The icon's shortcut comes before the app is active, while a game that finishes its card is still to be paused again.
+            SaveStateAutoSave.shared.appReturns()
             ARMSX2Bridge.setVMPaused(false)
         }
     }
@@ -514,7 +545,8 @@ final class GameSession {
             performBootGame(
                 isoName: request.isoName,
                 launchTransition: request.launchTransition,
-                automaticallyLoadLastState: request.automaticallyLoadLastState
+                automaticallyLoadLastState: request.automaticallyLoadLastState,
+                continuesAtOnce: request.continuesAtOnce
             )
         }
     }
@@ -547,6 +579,22 @@ final class GameSession {
         requestShutdownIfNeeded()
     }
 
+    func didAutoSave() {
+        guard !vmShutdownPending, runningGameName != nil else { return }
+        goOn(with: discs.last)
+    }
+
+    private func goOn(with disc: String?) {
+        laterDiscs = laterDiscs.filter { !discs.contains($0) } + [disc == discs.first ? nil : disc].compactMap(\.self)
+    }
+
+    /// When the state of a playlist's later disc is not loaded after all.
+    func startFirstDisc() {
+        guard let runningGameName, !vmShutdownPending, discs.last != discs.first else { return }
+        performShutdownAndBoot(isoName: runningGameName, launchTransition: nil, automaticallyLoadLastState: false)
+        goOn(with: nil)
+    }
+
     private func requestShutdownIfNeeded() {
         if let bootAfterScan {
             // The last game is gone and the next one waits for the scan, so no VM is left to answer a stop.
@@ -557,6 +605,7 @@ final class GameSession {
         }
         guard !vmShutdownPending else { return }
         vmShutdownPending = true
+        goOn(with: settings.automaticLoadLastSaveState || settings.autoSaveEnabled && settings.autoSaveOnLeave ? discs.last : nil)
         watchStop()
         Task { @MainActor in
             // Undo can't reach a closed game, so a deleted state goes for good now.
@@ -854,6 +903,15 @@ final class GameSession {
     }
 
     func currentRuntimeGameName(gameMenuAvailable: Bool) -> String? {
+        currentRuntimeBootName(gameMenuAvailable: gameMenuAvailable).map { ($0 as NSString).lastPathComponent }
+    }
+
+    /// The name the library shows.
+    func currentRuntimeGameTitle(gameMenuAvailable: Bool) -> String? {
+        currentRuntimeBootName(gameMenuAvailable: gameMenuAvailable).map { GameDisplayNameStore.shared.displayName(for: $0) }
+    }
+
+    private func currentRuntimeBootName(gameMenuAvailable: Bool) -> String? {
         if let gameName = normalizedRuntimeGameName(runningGameName) {
             return gameName
         }
@@ -888,15 +946,19 @@ final class GameSession {
             return nil
         }
 
-        return fileName
+        return value
     }
 
     /// Boot names, as in the library: a local disc's file name, an external disc's path.
-    nonisolated static func readDiscSwapNames() -> [String] {
-        ARMSX2Bridge.availableISOEntries().compactMap { entry in
-            guard let name = entry[.name] as? String, let path = entry[.path] as? String,
-                  !path.lowercased().hasSuffix(".elf") else { return nil }
-            return (entry[.external] as? NSNumber)?.boolValue == true ? path : name
+    /// `own` are the discs of the running game's playlist, in its order.
+    nonisolated static func readDiscSwapNames() -> (own: [String], others: Set<String>) {
+        let current = ARMSX2Bridge.currentGameISOName() ?? ""
+        var own: [String] = [], others: Set<String> = []
+        for entry in ARMSX2Bridge.availableISOEntries() {
+            guard let path = entry[.path] as? String, !path.lowercased().hasSuffix(".elf") else { continue }
+            let discs = (entry[.discs] as? [String] ?? [path]).map(ARMSX2Bridge.libraryName(forPath:))
+            if own.isEmpty, discs.count > 1, discs.contains(current) { own = discs } else { others.formUnion(discs) }
         }
+        return (own, others.subtracting(own))
     }
 }

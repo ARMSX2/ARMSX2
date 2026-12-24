@@ -176,6 +176,7 @@ struct GameLibraryScannedRecord: Sendable {
     let favorite: Bool
     let hasOwnSettings: Bool
     let metadata: [ARMSX2GameLibraryKey: String]
+    let discs: [String]
 
     var id: String { path }
 }
@@ -202,7 +203,9 @@ enum GameLibraryBackgroundScanner {
                 ?? (rawEntry[.external] as? Bool ?? false)
             let source = rawEntry[.source] as? String
             let bootName = external ? path : name
-            let attributes = try? fileManager.attributesOfItem(atPath: path)
+            // A playlist goes by its first disc, which can arrive after it.
+            let discs = rawEntry[.discs] as? [String] ?? [path]
+            let attributes = try? fileManager.attributesOfItem(atPath: discs.first ?? path)
             let size = attributes?[.size] as? UInt64 ?? 0
             let modificationDate = attributes?[.modificationDate] as? Date
             let libraryKey = ISOEntry.libraryKey(bootName, isExternal: external)
@@ -213,7 +216,7 @@ enum GameLibraryBackgroundScanner {
                 size: size
             )
 
-            let metadata: [ARMSX2GameLibraryKey: String]
+            var metadata: [ARMSX2GameLibraryKey: String]
             if allowFullMetadata, forceMetadataRefresh || cached == nil {
                 // ISO metadata parsing can open every image in a large library,
                 // so it stays off the main actor.
@@ -234,6 +237,9 @@ enum GameLibraryBackgroundScanner {
                     .fileTitle: (name as NSString).deletingPathExtension
                 ]
             }
+            if let title = metadata[.title], ISOEntry.isEastAsian(title), let serial = metadata[.serial] {
+                metadata[.englishTitle] = ARMSX2Bridge.englishTitle(forSerial: serial)
+            }
 
             result.append(
                 GameLibraryScannedRecord(
@@ -247,7 +253,8 @@ enum GameLibraryBackgroundScanner {
                     hasOwnSettings: ARMSX2Bridge.hasOwnSettings(
                         forSerial: metadata[.serial] ?? "", crc: metadata[.crc] ?? ""
                     ),
-                    metadata: metadata
+                    metadata: metadata,
+                    discs: discs.map(ARMSX2Bridge.libraryName(forPath:))
                 )
             )
         }

@@ -243,7 +243,7 @@ struct DiscLinkPicker: View {
                             onSelect(disc)
                             dismiss()
                         } label: {
-                            Text(disc.name).lineLimit(1)
+                            Text(disc.displayName).lineLimit(1)
                         }
                         .buttonStyle(.plain)
                     }

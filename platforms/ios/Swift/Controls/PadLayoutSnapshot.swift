@@ -13,6 +13,8 @@ struct PadLayoutSnapshot: Codable, Equatable {
     var book: [String: PadGroupPosition]? = nil
     var perButtonBook: [String: PadGroupPosition]? = nil
     var customButtons: [PadCustomButton] = []
+    /// Buttons that a tap presses and the next tap lets go, in every orientation.
+    var tapToHold: Set<String> = []
 
     var groupIDs: [String] { PadLayoutStore.groupIDs + customButtons.map(\.id) }
 
@@ -166,6 +168,7 @@ extension PadLayoutSnapshot {
         book = try? c.decodeIfPresent([String: PadGroupPosition].self, forKey: .book)
         perButtonBook = try? c.decodeIfPresent([String: PadGroupPosition].self, forKey: .perButtonBook)
         customButtons = PadCustomButton.cleaned((try? c.decodeIfPresent([PadCustomButton].self, forKey: .customButtons)) ?? [])
+        tapToHold = (try? c.decodeIfPresent(Set<String>.self, forKey: .tapToHold)) ?? []
         self = upgraded()
     }
 }

@@ -70,7 +70,8 @@ import Foundation
 
 struct ARMSX2GameLibraryKey: Hashable, Sendable {
     let name: String
-    static let title = Self(name: "title"), serial = Self(name: "serial"), region = Self(name: "region")
+    static let title = Self(name: "title"), serial = Self(name: "serial"), region = Self(name: "region"),
+               englishTitle = Self(name: "englishTitle")
 }
 struct CoverGameInfo { let name: String, fileURL: URL?, metadata: [ARMSX2GameLibraryKey: String], hasCover: Bool }
 
@@ -87,9 +88,50 @@ for (path, key) in [
 }
 
 let game = ISOEntry(name: "Action/SCES_501.33.iso", fileURL: nil, bootPath: nil, coverURL: nil, coverSignature: nil,
-                    metadata: [.title: "Pokémon War II", .serial: "SCES-50133"], size: 0, isFavorite: false)
+                    metadata: [.title: "Pokémon War II", .serial: "SCES-50133"], size: 0, isFavorite: false, displayName: "SCES_501.33")
 for text in ["pokemon", "war poke", "war\u3000poke", "sces-501", "action"] where !game.matches(text) { print("missed", text) }
 for text in ["war III", "racing war"] where game.matches(text) { print("wrong", text) }
+
+let tales = [.title: "テイルズ オブ デスティニー2", .englishTitle: "Tales of Destiny 2", .region: "NTSC-J"] as [ARMSX2GameLibraryKey: String]
+let xeno = [.title: "Xenosaga [Disc 1 of 2]", .region: "NTSC-U"] as [ARMSX2GameLibraryKey: String]
+let nexus = [.title: "Armored Core - Nexus", .region: "PAL-E"] as [ARMSX2GameLibraryKey: String]
+for (metadata, file, home, want) in [
+    (tales, "SLPS_251.72.iso", nil, "Tales of Destiny 2"),
+    (tales, "SLPS_251.72.iso", "NTSC-J", "テイルズ オブ デスティニー2"),
+    (tales, "SLPS_251.72.iso", "NTSC-K", "Tales of Destiny 2"),
+    ([.title: "自作", .region: "Other"], "自作.iso", nil, nil),
+    ([:], "Ico.iso", nil, nil),
+    (xeno, "Xenosaga (USA) (Disc 1).iso", nil, "Xenosaga [Disc 1 of 2]"),
+    (nexus, "Armored Core - Nexus (Europe) (Disc 2).chd", nil, "Armored Core - Nexus (Disc 2)"),
+    (xeno, "Xenosaga (Disc 1).m3u", nil, "Xenosaga"),
+    (nexus, "NEXUS_DISC2.iso", nil, "Armored Core - Nexus (Disc 2)"),
+] as [([ARMSX2GameLibraryKey: String], String, String?, String?)] {
+    let got = ISOEntry.databaseName(metadata, fileName: file, homeRegion: home)
+    if got != want { print("database name", file, got ?? "nil") }
+}
+"""
+
+NAMES_DRIVER = """
+import Foundation
+
+MainActor.assumeIsolated {
+    let store = GameDisplayNameStore.shared
+    @MainActor func expect(_ game: String, _ want: String) { if store.displayName(for: game) != want { print(game, store.displayName(for: game)) } }
+
+    store.setTitles(["SCUS_973.99.iso": "God of War", "GoW 2 (USA).iso": "God of War II", "GoW 2 (Europe).iso": "God of War II"])
+    expect("SCUS_973.99.iso", "God of War")
+    expect("GoW 2 (USA).iso", "GoW 2 (USA)")
+    expect("/USB/Homebrew.v1.elf", "Homebrew.v1")
+    expect("", "")
+
+    store.setDisplayName("Kratos", for: "SCUS_973.99.iso")
+    expect("SCUS_973.99.iso", "Kratos")
+    store.setDisplayName("SCUS_973.99", for: "SCUS_973.99.iso")
+    expect("SCUS_973.99.iso", "SCUS_973.99")
+    store.setDisplayName("God of War", for: "SCUS_973.99.iso")
+    store.setTitles(["SCUS_973.99.iso": "God of War [Greatest Hits]"])
+    expect("SCUS_973.99.iso", "God of War [Greatest Hits]")
+}
 """
 
 
@@ -109,6 +151,9 @@ class LibraryLayoutTests(unittest.TestCase):
 
     def test_saved_key_and_search(self):
         self.run_driver("ISOEntry.swift", ENTRY_DRIVER)
+
+    def test_shown_name(self):
+        self.run_driver("GameDisplayNameStore.swift", NAMES_DRIVER)
 
 
 if __name__ == "__main__":

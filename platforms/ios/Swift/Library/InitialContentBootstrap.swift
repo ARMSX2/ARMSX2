@@ -205,12 +205,15 @@ final class InitialContentBootstrap {
         let skinImport = await importSkinArchives(preparation.skinArchives)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
 
-        let gameImport = await Task.detached(priority: .utility) {
-            InitialContentFileInstaller.importGames(
-                preparation.gameFiles,
-                into: gameDirectory
-            )
-        }.value
+        let gameImport = await FileImportHandler.shared.withCopyPanel { progress in
+            await Task.detached(priority: .utility) {
+                InitialContentFileInstaller.importGames(
+                    preparation.gameFiles,
+                    into: gameDirectory,
+                    progress: progress
+                )
+            }.value
+        }
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
         let coverDownload = await downloadMissingCovers(for: gameImport.importedGameFiles)
         if coverDownload.downloaded > 0 {
@@ -628,31 +631,26 @@ private enum InitialContentFileInstaller {
         )
     }
 
-    static func importGames(_ sources: [URL], into destinationDirectory: URL) -> InitialGameImportResult {
+    static func importGames(_ sources: [URL], into destinationDirectory: URL, progress: Progress) -> InitialGameImportResult {
         let fileManager = FileManager.default
         var result = InitialGameImportResult()
         try? fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
-        for source in sources {
+        for source in sources where !progress.isCancelled {
             let destination = destinationDirectory.appendingPathComponent(source.lastPathComponent)
             if source.standardizedFileURL == destination.standardizedFileURL ||
                 fileManager.fileExists(atPath: destination.path) {
                 result.skipped += 1
                 continue
             }
-            // A copy on the same volume shares its blocks and needs no room.
-            let size = Int64(fileSize(of: source, fileManager: fileManager))
-            if volume(of: source) != volume(of: destinationDirectory),
-               let free = ChdConverter.freeBytes(at: destinationDirectory), free < size {
-                result.failed += 1
-                result.missingBytes += size
-                continue
-            }
-
             do {
-                try ImportFileCopier.copy(from: source, to: destination)
+                try ImportFileCopier.copy(from: source, to: destination, progress: progress)
                 result.imported += 1
                 result.importedGameFiles.append(destination)
+            } catch is ImportFileCopier.NoSpace {
+                result.failed += 1
+                result.missingBytes += Int64(fileSize(of: source, fileManager: fileManager))
+            } catch where progress.isCancelled {
             } catch {
                 result.failed += 1
                 NSLog(
@@ -731,10 +729,6 @@ private enum InitialContentFileInstaller {
             }
         }
         return files
-    }
-
-    private static func volume(of url: URL) -> NSObject? {
-        (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
     }
 
     private static func fileSize(of url: URL, fileManager: FileManager) -> UInt64 {

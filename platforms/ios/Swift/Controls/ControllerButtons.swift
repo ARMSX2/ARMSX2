@@ -45,11 +45,14 @@ struct PSBtn: View {
     var visibleScaleY: CGFloat = 1.0
     var hitScaleX: CGFloat = 1.0
     var hitScaleY: CGFloat = 1.0
-    @State private var on = false
+    var holds = false
+    @State private var touched = false
     @Environment(\.padOpacity) private var padOpacity
     @Environment(\.padSkin) private var padSkin
     @Environment(\.padSkinDescriptor) private var padSkinDescriptor
     @Environment(\.padUsesFullSkin) private var padUsesFullSkin
+
+    private var on: Bool { holds ? EmulatorBridge.shared.heldButtons.contains(btn) : touched }
 
     private var accessibilityName: String {
         switch btn {
@@ -105,7 +108,7 @@ struct PSBtn: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityName)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(holds && on ? [.isButton, .isSelected] : .isButton)
     }
 
     private var centeredButtonFace: some View {
@@ -149,12 +152,12 @@ struct PSBtn: View {
     }
 
     private func updatePressed(_ pressed: Bool) {
-        guard on != pressed else {
+        guard touched != pressed else {
             return
         }
 
-        on = pressed
-        EmulatorBridge.shared.setPadButton(btn, pressed: pressed)
+        touched = pressed
+        EmulatorBridge.shared.touchPadButton(btn, down: pressed, holds: holds)
         if pressed && SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
         }
@@ -244,9 +247,12 @@ struct PadBtn: View {
     var visibleScaleY: CGFloat = 1.0
     var hitScaleX: CGFloat = 1.0
     var hitScaleY: CGFloat = 1.0
-    @State private var on = false
+    var holds = false
+    @State private var touched = false
     @Environment(\.padOpacity) private var padOpacity
     @Environment(\.padUsesFullSkin) private var padUsesFullSkin
+
+    private var on: Bool { holds ? EmulatorBridge.shared.heldButtons.contains(btn) : touched }
 
     private var accessibilityName: String {
         switch btn {
@@ -311,16 +317,16 @@ struct PadBtn: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityName)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(holds && on ? [.isButton, .isSelected] : .isButton)
     }
 
     private func updatePressed(_ pressed: Bool) {
-        guard on != pressed else {
+        guard touched != pressed else {
             return
         }
 
-        on = pressed
-        EmulatorBridge.shared.setPadButton(btn, pressed: pressed)
+        touched = pressed
+        EmulatorBridge.shared.touchPadButton(btn, down: pressed, holds: holds)
         if pressed && SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
         }

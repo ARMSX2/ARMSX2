@@ -21,7 +21,7 @@ struct LaunchReportOffer: ViewModifier {
     private var gateOpen: Bool {
         menuScreenActive && !showBootSplash && !session.automaticGameStartupPending
             && session.pendingJITGameBoot == nil && session.pendingRestartGame == nil
-            && !fileImporter.showImportAlert && session.bootDisclaimerMessage == nil
+            && !fileImporter.showImportAlert && fileImporter.copying == nil && session.bootDisclaimerMessage == nil
             && appState.pendingLibraryExport == nil
             && menuControllerInput.pendingNavigationModeSwitchRequest == nil
             && ControllerPrompt.shared.request == nil

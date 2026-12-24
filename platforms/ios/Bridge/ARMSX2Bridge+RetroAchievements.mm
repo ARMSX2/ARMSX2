@@ -358,6 +358,7 @@ static NSURL* ARMSX2RALibraryCacheURL(NSString* name)
 
 static NSString* ARMSX2RADiscHash(NSString* path)
 {
+    path = ARMSX2DiscsAtPath(path).firstObject ?: path;
     NSDictionary* attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
     if (!attributes)
         return nil;

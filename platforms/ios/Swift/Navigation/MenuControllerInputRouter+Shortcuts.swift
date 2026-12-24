@@ -160,7 +160,7 @@ extension MenuControllerInputRouter {
         return !active.isEmpty
     }
 
-    private func publishControllerMacro(_ action: ControllerMacroAction) {
+    func publishControllerMacro(_ action: ControllerMacroAction) {
         if action == .quickMenu {
             sequence &+= 1
             latestQuickPauseRequest = MenuControllerQuickPauseRequest(

@@ -33,15 +33,18 @@ extension GameLibraryControllerCoordinator {
         switch kind {
         case .restart:
             let target = pendingGameName.isEmpty
-                ? "Boot BIOS"
-                : (pendingGameName as NSString).lastPathComponent
-            return "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(settings.localized(target))?"
+                ? settings.localized("Boot BIOS")
+                : GameDisplayNameStore.shared.displayName(for: pendingGameName)
+            return "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(target)?"
         case .stop:
             return settings.localized("This will shut down the running game. All unsaved progress will be lost.")
         case .deleteGameData:
             return settings.localized("This clears save states, PNACH files, per-game settings, compatibility overrides, and generated cache for this game. Memory card contents are not deleted.")
         case .deleteGame:
-            return settings.localized("Delete the selected game file? You can also remove its generated game data at the same time.")
+            let question = settings.localized("Delete the selected game file? You can also remove its generated game data at the same time.")
+            // A playlist takes its discs with it.
+            guard let discs = pendingDeleteGame?.discs, discs.count > 1 else { return question }
+            return ([question, ""] + discs).joined(separator: "\n")
         case .gameAction:
             return gameActionMessage ?? ""
         case .coverResult:

@@ -190,6 +190,7 @@ struct VirtualControllerView: View {
         }
         // A fold moves the pad to the other screen and its touches never end.
         .onChange(of: largeLayout) { resetDynamicInputs() }
+        .onChange(of: layoutSnapshot) { EmulatorBridge.shared.releaseHeldButtons() }
 
     }
 
@@ -203,6 +204,11 @@ struct VirtualControllerView: View {
 
     private func isVisible(_ id: String) -> Bool {
         layoutSnapshot.isControlVisible(id)
+    }
+
+    /// A button that stays pressed needs its own taps, so its cluster gives up the shared surface.
+    private func sharesTouches(_ cluster: String) -> Bool {
+        PadLayoutStore.clusterMembers[cluster]?.allSatisfy { isVisible($0) && !layoutSnapshot.tapToHold.contains($0) } ?? false
     }
 
     /// The widest circle around `center` that stays below a fitted portrait deck's top edge, which borders the game.
@@ -224,7 +230,7 @@ struct VirtualControllerView: View {
         perButton: Bool = false
     ) -> some View {
         let p = perButton ? perButtonPos(id, landscape: landscape, w: areaW, h: areaH) : pos(id, landscape: landscape)
-        PadBtn(label: label, w: w, h: h, btn: btn, visibleScaleX: p.scaleX, visibleScaleY: p.scaleY, hitScaleX: p.hitScaleX, hitScaleY: p.hitScaleY)
+        PadBtn(label: label, w: w, h: h, btn: btn, visibleScaleX: p.scaleX, visibleScaleY: p.scaleY, hitScaleX: p.hitScaleX, hitScaleY: p.hitScaleY, holds: layoutSnapshot.tapToHold.contains(id))
             .position(x: p.x * areaW, y: p.y * areaH)
             .opacity(p.opacity)
     }
@@ -234,7 +240,7 @@ struct VirtualControllerView: View {
     @ViewBuilder
     private func placedDPad(landscape: Bool, areaW: CGFloat, areaH: CGFloat) -> some View {
         let dpadW = VirtualPadButtonOffset.dpadButtonWidth(isLandscape: landscape)
-        if settings.controller.dpadDiagonalsEnabled && isVisible("up") && isVisible("down") && isVisible("left") && isVisible("right") {
+        if settings.controller.dpadDiagonalsEnabled && sharesTouches("dpad") {
             placedCompositeDPad(landscape: landscape, areaW: areaW, areaH: areaH)
         } else {
             if isVisible("up") {
@@ -358,7 +364,7 @@ struct VirtualControllerView: View {
         areaH: CGFloat
     ) -> some View {
         let p = perButtonPos(id, landscape: landscape, w: areaW, h: areaH)
-        PSBtn(sym: sym, clr: clr, sz: sz, btn: btn, visibleScaleX: p.scaleX, visibleScaleY: p.scaleY, hitScaleX: p.hitScaleX, hitScaleY: p.hitScaleY)
+        PSBtn(sym: sym, clr: clr, sz: sz, btn: btn, visibleScaleX: p.scaleX, visibleScaleY: p.scaleY, hitScaleX: p.hitScaleX, hitScaleY: p.hitScaleY, holds: layoutSnapshot.tapToHold.contains(id))
             .position(x: p.x * areaW, y: p.y * areaH)
             .opacity(p.opacity)
     }
@@ -571,12 +577,12 @@ struct VirtualControllerView: View {
         swipeInput.onCameraMotion = nil
         gyroscopeInput.onCameraMotion = nil
         activeTouchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
     }
 
     private func resetDynamicInputs() {
         activeTouchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
         inputSessionGeneration &+= 1
     }
 
@@ -606,7 +612,7 @@ struct VirtualControllerView: View {
 
             // The combo surface needs all four face buttons visible; otherwise each button stands alone.
             if settings.controller.faceComboZonesEnabled,
-               isVisible("triangle") && isVisible("cross") && isVisible("square") && isVisible("circle") {
+               sharesTouches("action") {
                 placedCompositeFaceButtons(landscape: true, areaW: w, areaH: h)
             } else {
                 let actionSz = VirtualPadButtonOffset.actionButtonSize
@@ -706,7 +712,7 @@ struct VirtualControllerView: View {
 
                 // The combo surface needs all four face buttons visible; otherwise each button stands alone.
                 if settings.controller.faceComboZonesEnabled,
-                   isVisible("triangle") && isVisible("cross") && isVisible("square") && isVisible("circle") {
+                   sharesTouches("action") {
                     placedCompositeFaceButtons(landscape: false, areaW: cW, areaH: cH)
                 } else {
                     let actionSz = VirtualPadButtonOffset.actionButtonSize

@@ -297,38 +297,6 @@ namespace Host
         PadBase* pad = Pad::GetPad(0, 0);
         if (!pad) return;
 
-#if TARGET_OS_SIMULATOR
-        const bool* keys = SDL_GetKeyboardState(nullptr);
-        if (!keys) return;
-
-        static const struct { SDL_Scancode sc; u32 idx; } mapping[] = {
-            { SDL_SCANCODE_UP,     PadDualshock2::Inputs::PAD_UP },
-            { SDL_SCANCODE_DOWN,   PadDualshock2::Inputs::PAD_DOWN },
-            { SDL_SCANCODE_LEFT,   PadDualshock2::Inputs::PAD_LEFT },
-            { SDL_SCANCODE_RIGHT,  PadDualshock2::Inputs::PAD_RIGHT },
-            { SDL_SCANCODE_Z,      PadDualshock2::Inputs::PAD_CIRCLE },
-            { SDL_SCANCODE_X,      PadDualshock2::Inputs::PAD_CROSS },
-            { SDL_SCANCODE_A,      PadDualshock2::Inputs::PAD_SQUARE },
-            { SDL_SCANCODE_S,      PadDualshock2::Inputs::PAD_TRIANGLE },
-            { SDL_SCANCODE_Q,      PadDualshock2::Inputs::PAD_L1 },
-            { SDL_SCANCODE_W,      PadDualshock2::Inputs::PAD_R1 },
-            { SDL_SCANCODE_1,      PadDualshock2::Inputs::PAD_L2 },
-            { SDL_SCANCODE_2,      PadDualshock2::Inputs::PAD_R2 },
-            { SDL_SCANCODE_RETURN, PadDualshock2::Inputs::PAD_START },
-            { SDL_SCANCODE_SPACE,  PadDualshock2::Inputs::PAD_SELECT },
-        };
-
-        // Merge keyboard + touch input: only override with keyboard if
-        // touch is not currently pressing the same button.
-        for (const auto& m : mapping) {
-            if (keys[m.sc])
-                pad->Set(m.idx, 1.0f);
-            else if (!g_touchPadState[m.idx])
-                pad->Set(m.idx, 0.0f);
-            // If touch is holding the button (g_touchPadState), don't reset it
-        }
-#endif // TARGET_OS_SIMULATOR — keyboard mapping
-
         const PadMacroInput macro_input = ARMSX2PollPadMacros(pad);
 
         // MFi / External gamepad support via SDL3
@@ -356,6 +324,7 @@ namespace Host
                 ARMSX2ApplyIOSGamepadInput(gamepad_index, gamepad, gamepad_pad, gamepad_index == 0);
             }
         }
+        ARMSX2ApplyKeyboard(pad);
         ARMSX2PressPadMacros(pad, macro_input);
     }
     std::string TranslatePluralToString(const char*, const char* msg, const char*, int count)

@@ -25,11 +25,15 @@ final class FileImportHandler {
 
     var lastImportMessage: String?
     var showImportAlert = false
+    /// The running import, once it takes longer than a moment.
+    private(set) var copying: Progress?
+    @ObservationIgnored private var lastImport: Task<Void, Never>?
+    @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
-    private static let biosExtensionList = ["bin", "rom"]
-    private nonisolated static let gameExtensionList = ["iso", "chd", "img", "bin", "mdf", "cso", "zso", "gz", "elf"]
+    private nonisolated static let biosExtensionList = ["bin", "rom"]
+    private nonisolated static let gameExtensionList = ["iso", "chd", "img", "bin", "mdf", "cso", "zso", "gz", "elf", "m3u"]
     private static let pnachExtensionList = ["pnach"]
-    private static let biosExtensions = Set(biosExtensionList)
+    private nonisolated static let biosExtensions = Set(biosExtensionList)
     nonisolated static let gameExtensions = Set(gameExtensionList)
     private static let pnachExtensions = Set(pnachExtensionList)
     private static let biosSizeThreshold: UInt64 = 50 * 1024 * 1024
@@ -44,65 +48,126 @@ final class FileImportHandler {
     static let packedFileMessage = "ZIP, 7z and RAR files must be unpacked first. Tap the file in the Files app (7z and RAR may need another app), then import the game or BIOS file inside."
     private static let cueFileMessage = "A .cue file does not hold the game. Import the .bin file that belongs to it."
 
-    private init() {}
+    nonisolated static let gamesInBackupKey = "ARMSX2iOSGamesInBackup"
+
+    private init() {
+        Self.applyGamesInBackup()
+        guard let name = ImportFileCopier.takeUnfinished() else { return }
+        lastImportMessage = String(format: SettingsStore.shared.localized("%@ was not fully copied because ARMSX2 was closed. Import it again."), name)
+        showImportAlert = true
+    }
+
+    /// Where the library's own games lie: two folders, and straight in Documents.
+    nonisolated static func gameLocations(in documents: URL = .documentsDirectory) -> [URL] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: documents, includingPropertiesForKeys: nil)) ?? []
+        return ["iso", "hostfs"].map { documents.appendingPathComponent($0, isDirectory: true) }
+            + files.filter { ARMSX2Bridge.isGameImage(atPath: $0.path) }
+    }
+
+    /// The mark on a folder covers every game in it, but a folder that is made again starts without one.
+    nonisolated static func applyGamesInBackup() {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = UserDefaults.standard.object(forKey: gamesInBackupKey) as? Bool == false
+        for var url in gameLocations() { try? url.setResourceValues(values) }
+    }
+
+    /// Runs one import at a time. A slow one shows the panel, keeps the screen on and asks iOS for time after the player leaves.
+    func withCopyPanel<T: Sendable>(_ work: @escaping @MainActor (Progress) async -> T) async -> T {
+        let previous = lastImport
+        let running = Task {
+            await previous?.value
+            let progress = Progress(totalUnitCount: -1)
+            let panel = Task {
+                while (try? await Task.sleep(for: .milliseconds(500))) != nil, !Task.isCancelled {
+                    // Leaving a game turns the screen lock back on.
+                    UIApplication.shared.isIdleTimerDisabled = true
+                    if copying == nil { copying = progress }
+                    guard backgroundTask == .invalid, UIApplication.shared.applicationState == .active else { continue }
+                    backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Import") { [weak self] in
+                        self?.endBackgroundTask()
+                    }
+                }
+            }
+            let result = await work(progress)
+            panel.cancel()
+            if copying != nil {
+                copying = nil
+                UIApplication.shared.isIdleTimerDisabled = (AppState.shared.currentScreen == .playing && !ARMSX2Bridge.isVMPaused()) || ChdConverter.shared.isWorking
+                endBackgroundTask()
+            }
+            return result
+        }
+        lastImport = Task { _ = await running.value }
+        return await running.value
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
 
     /// Files opened from Files or AirDrop, all in one go so the player gets one question and one result.
     func openFiles(_ urls: [URL]) {
         let existing = existingFileNames(for: urls, preferredDestination: .automatic)
-        guard !existing.isEmpty else { return importOpened(urls) }
+        guard !existing.isEmpty else { return importOpened(urls, replacing: false) }
         let settings = SettingsStore.shared
         ControllerPrompt.shared.ask(
             settings.localized("Replace existing files?"),
             message: Self.replacementConfirmationMessage(for: existing),
             actions: [
                 .init(title: settings.localized("Cancel"), isCancel: true) {
-                    self.importOpened(urls.filter { !existing.contains($0.lastPathComponent) })
+                    self.importOpened(urls.filter { !existing.contains($0.lastPathComponent) }, replacing: false)
                 },
-                .init(title: settings.localized("Replace"), isDestructive: true) { self.importOpened(urls) },
+                .init(title: settings.localized("Replace"), isDestructive: true) { self.importOpened(urls, replacing: true) },
             ]
         )
     }
 
-    private func importOpened(_ urls: [URL]) {
+    private func importOpened(_ urls: [URL], replacing: Bool) {
         guard !urls.isEmpty else { return }
-        let unread = showImportAlert ? lastImportMessage : nil
-        _ = GameLibraryModel.shared.importGames(
-            urls,
-            preferredDestination: .automatic,
-            allowReplacingExistingFiles: true
-        )
-        if let unread, let result = lastImportMessage { lastImportMessage = "\(unread)\n\(result)" }
+        Task {
+            _ = await GameLibraryModel.shared.importGames(
+                urls,
+                preferredDestination: .automatic,
+                allowReplacingExistingFiles: replacing
+            )
+        }
     }
 
     @discardableResult
     func handleURLs(
         _ urls: [URL],
-        preferredDestination: ImportDestination = .automatic,
-        allowReplacingExistingFiles: Bool = true
-    ) -> [ImportedGame] {
-        importURLs(
-            urls,
-            preferredDestination: preferredDestination,
-            allowReplacingExistingFiles: allowReplacingExistingFiles
-        )
+        preferredDestination: ImportDestination,
+        allowReplacingExistingFiles: Bool
+    ) async -> [ImportedGame] {
+        await withCopyPanel { progress in
+            await self.importURLs(
+                urls,
+                preferredDestination: preferredDestination,
+                allowReplacingExistingFiles: allowReplacingExistingFiles,
+                progress: progress
+            )
+        }
     }
 
-    @discardableResult
-    func importURLs(
+    private func importURLs(
         _ urls: [URL],
-        preferredDestination: ImportDestination = .automatic,
-        allowReplacingExistingFiles: Bool = true
-    ) -> [ImportedGame] {
+        preferredDestination: ImportDestination,
+        allowReplacingExistingFiles: Bool,
+        progress: Progress
+    ) async -> [ImportedGame] {
         var imported: [String] = []
         var importedGames: [ImportedGame] = []
         var rejected: [String] = []
         var failed: [String] = []
 
-        for url in urls {
-            switch importFile(
+        for url in urls where !progress.isCancelled {
+            switch await importFile(
                 url,
                 preferredDestination: preferredDestination,
-                allowReplacingExistingFiles: allowReplacingExistingFiles
+                allowReplacingExistingFiles: allowReplacingExistingFiles,
+                progress: progress
             ) {
             case .success(let message, let importedGame):
                 imported.append(message)
@@ -112,8 +177,13 @@ final class FileImportHandler {
             case .unsupported:
                 rejected.append(url.lastPathComponent)
             case .failure(let message):
-                failed.append(message)
+                if !progress.isCancelled { failed.append(message) }
             }
+        }
+
+        for game in importedGames where game.name.lowercased().hasSuffix(".m3u") && M3uPlaylist.discs(atPath: game.fileURL.path).isEmpty {
+            let missing = M3uPlaylist.lines(atPath: game.fileURL.path).first ?? game.name
+            failed.append("\(game.name): " + String(format: SettingsStore.shared.localized("It can't load because %@ is missing or broken."), missing))
         }
 
         // The .cue of a game that came along is not a failure.
@@ -132,24 +202,21 @@ final class FileImportHandler {
             lines.append(failed.joined(separator: "\n"))
         }
 
-        presentImportResult(lines.isEmpty ? "No files imported." : lines.joined(separator: "\n"))
+        if lines.isEmpty { lines = ["No files imported."] }
+        if showImportAlert, let unread = lastImportMessage { lines.insert(unread, at: 0) }
+        presentImportResult(lines.joined(separator: "\n"))
         return importedGames
     }
 
     func existingFileNames(for urls: [URL], preferredDestination: ImportDestination) -> [String] {
-        var existingFileNames: [String] = []
-        var seenFileNames = Set<String>()
-
-        for url in urls {
-            guard let destination = target(for: url, preferredDestination: preferredDestination)?.url else { continue }
-            let fileName = url.lastPathComponent
-            if FileManager.default.fileExists(atPath: destination.path),
-               !ImportFileCopier.isSameFile(url, destination),
-               seenFileNames.insert(fileName).inserted {
-                existingFileNames.append(fileName)
+        // Both folders: telling a BIOS from a game means reading a file that may still be in iCloud.
+        let folders = preferredDestination == .bios ? ["bios"] : ["iso", "bios"]
+        return urls.filter { url in
+            folders.contains {
+                let destination = URL.documentsDirectory.appendingPathComponent("\($0)/\(url.lastPathComponent)")
+                return FileManager.default.fileExists(atPath: destination.path) && !ImportFileCopier.isSameFile(url, destination)
             }
-        }
-        return existingFileNames
+        }.map(\.lastPathComponent)
     }
 
     static func replacementConfirmationMessage(for fileNames: [String]) -> String {
@@ -179,10 +246,11 @@ final class FileImportHandler {
     }
 
     /// Where a file goes, or nil when it is neither a game nor a BIOS.
-    private func target(for url: URL, preferredDestination: ImportDestination) -> (url: URL, category: String)? {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-
+    private nonisolated static func target(
+        for url: URL,
+        preferredDestination: ImportDestination,
+        progress: Progress
+    ) throws -> (url: URL, category: String)? {
         let ext = url.pathExtension.lowercased()
         let documents = URL.documentsDirectory
         let game = (documents.appendingPathComponent("iso/\(url.lastPathComponent)"), "Game")
@@ -191,6 +259,7 @@ final class FileImportHandler {
             return Self.biosExtensions.contains(ext) ? bios : nil
         }
         // A .bin is a CD game, a BIOS or just a part of something.
+        if ext == "bin" { try ImportFileCopier.download(url, progress: progress) }
         if Self.gameExtensions.contains(ext), ext != "bin" || ARMSX2Bridge.isGameImage(atPath: url.path) {
             return game
         }
@@ -200,8 +269,9 @@ final class FileImportHandler {
     private func importFile(
         _ url: URL,
         preferredDestination: ImportDestination,
-        allowReplacingExistingFiles: Bool
-    ) -> ImportResult {
+        allowReplacingExistingFiles: Bool,
+        progress: Progress
+    ) async -> ImportResult {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
@@ -212,7 +282,15 @@ final class FileImportHandler {
             return importPNACHFile(url, asCheat: true)
         }
 
-        guard let (destination, category) = target(for: url, preferredDestination: preferredDestination) else {
+        let target: (url: URL, category: String)?
+        do {
+            target = try await Task.detached {
+                try Self.target(for: url, preferredDestination: preferredDestination, progress: progress)
+            }.value
+        } catch {
+            return .failure("\(fileName): \(error.localizedDescription)")
+        }
+        guard let (destination, category) = target else {
             NSLog("[ARMSX2 iOS Import] unsupported file: %@", fileName)
             return .unsupported
         }
@@ -228,14 +306,18 @@ final class FileImportHandler {
 
         // Create directory if needed
         try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if category == "Game" { Self.applyGamesInBackup() }
 
-        guard allowReplacingExistingFiles || !FileManager.default.fileExists(atPath: destination.path) else {
+        guard allowReplacingExistingFiles || ImportFileCopier.isSameFile(url, destination)
+            || !FileManager.default.fileExists(atPath: destination.path) else {
             return .failure("\(fileName) already exists. Import it again and choose Replace to overwrite the current copy.")
         }
 
         // Copy file
         do {
-            try ImportFileCopier.copy(from: url, to: destination)
+            try await Task.detached {
+                try ImportFileCopier.copy(from: url, to: destination, progress: progress)
+            }.value
             if category == "BIOS" {
                 BIOSLibraryState.shared.refresh()
                 // The question that sent the player to Files has its answer.
@@ -244,6 +326,9 @@ final class FileImportHandler {
             NSLog("[ARMSX2 iOS Import] %@ imported: %@ -> %@", category, fileName, destination.path)
             let importedGame = category == "Game" ? ImportedGame(name: fileName, fileURL: destination) : nil
             return .success("\(category) imported: \(fileName)", importedGame: importedGame)
+        } catch let error as ImportFileCopier.NoSpace {
+            let missing = ByteCountFormatter.string(fromByteCount: error.missing, countStyle: .file)
+            return .failure("\(fileName): " + String(format: SettingsStore.shared.localized("Needs %@ more free space."), missing))
         } catch {
             NSLog("[ARMSX2 iOS Import] failed: %@ -> %@ error=%@", fileName, destination.path, error.localizedDescription)
             return .failure("\(fileName): \(error.localizedDescription)")

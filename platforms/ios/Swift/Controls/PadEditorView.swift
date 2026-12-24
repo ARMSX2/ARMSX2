@@ -596,7 +596,7 @@ struct PadEditorView: View {
     private func endTrying() {
         editor.trying = false
         EmulatorBridge.shared.muted = false
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
     }
 
     private func close() {

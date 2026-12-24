@@ -46,6 +46,7 @@ NSURL* ARMSX2ResolveExternalGameDirectoryRecord(NSDictionary* record);
 BOOL ARMSX2StartExternalGameDirectoryAccessForPathSafe(NSString* path);
 BOOL ARMSX2IsSupportedGameImageAtPath(NSString* path);
 NSString* ARMSX2ResolveISOPath(NSString* isoName);
+NSArray<NSString*>* ARMSX2DiscsAtPath(NSString* path);
 bool ARMSX2PathIsRunningDisc(NSString* resolvedPath);
 BOOL ARMSX2PopulateGameListEntryForISO(NSString* isoName, GameList::Entry* entry, NSString** resolvedPath);
 dispatch_queue_t ARMSX2SaveStateQueue();

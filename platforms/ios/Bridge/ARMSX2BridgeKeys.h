@@ -178,6 +178,7 @@ extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyExternal;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeySource;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyFileTitle;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyTitle;
+extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyEnglishTitle;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeySerial;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyRegion;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyCrc;
@@ -187,6 +188,7 @@ extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyDisplayName;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyBookmarkData;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyId;
 extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyScanDisabled;
+extern ARMSX2GameLibraryKey const ARMSX2GameLibraryKeyDiscs;
 
 typedef NSString *ARMSX2UISound NS_TYPED_ENUM;
 extern ARMSX2UISound const ARMSX2UISoundStartup;

@@ -8,7 +8,6 @@ import SwiftUI
 /// panels, child screens and confirmations stay its own. Two columns when the card is wide
 /// enough, one otherwise, with Resume pinned in the panel footer so it never hides rows.
 struct QuickMenuView: View {
-    @State private var showStopConfirmation = false
     @State private var stopConfirmationAnchor: StopConfirmationAnchor?
     @State var screenshotStatus: String?
     @Environment(\.menuControllerInputRouter) private var controllerInput
@@ -36,6 +35,8 @@ struct QuickMenuView: View {
     let capture: PauseCaptureState?
     /// Resume was refused while the capture ran.
     var captureFinishing = false
+
+    @Binding var showStopConfirmation: Bool
 
     let onCycleOSD: () -> Void
     let onOpen: (QuickMenuDestination) -> Void
@@ -100,7 +101,7 @@ struct QuickMenuView: View {
 
                 if showStopConfirmation {
                     StopGameConfirmation(
-                        gameTitle: GameListView.cleanGameFileName(gameTitle ?? ""),
+                        gameTitle: gameTitle ?? "",
                         anchor: stopConfirmationAnchor,
                         selectedIndex: 0,
                         stopFeedback: .silent,
@@ -609,6 +610,7 @@ struct QuickMenuView: View {
         if virtualPadHiddenByController {
             Text(settings.localized("Hidden while controller is connected"))
                 .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(
                     settings.appearance.controllerQuickMenuTextAppearance.secondaryColor
                         ?? OverlayTheme.textSecondary

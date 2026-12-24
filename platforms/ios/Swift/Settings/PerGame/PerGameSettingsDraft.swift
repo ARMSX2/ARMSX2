@@ -422,7 +422,7 @@ final class PerGameSettingsDraft {
     }
 
     var displayName: String {
-        let name = ((game.name as NSString).deletingPathExtension as String).trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = game.displayName
         let serial = game.metadata[.serial]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         if name.isEmpty {
