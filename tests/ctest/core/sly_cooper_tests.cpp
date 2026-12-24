@@ -11,7 +11,7 @@ using namespace GamePanelTest;
 namespace
 {
 	constexpr Game GAME = Game::SlyCooper;
-	constexpr u32 SCREEN = 0x275bc4, LEAVING = 0x275f84, STOPPED = 0x262c6c, LEVEL_POINTER = 0x275710, PROGRESS_POINTER = 0x2623c0;
+	constexpr u32 SCREEN = 0x275bc4, LEAVING = 0x275f84, STOPPED = 0x262c6c, PLACE = 0x275bf0, LEVEL_POINTER = 0x275710, PROGRESS_POINTER = 0x2623c0;
 	constexpr u32 LEVEL = 0x880000, SAVED = 0x27c220, TABLE = 0x247af0, TEXTS = 0x890000, SELECTED = 0x274f74;
 	constexpr u32 DRAW = 0x1ab198, NOTHING = 0x1aa8a8;
 	constexpr u32 DRAWS[] = {0x217e54, 0x217ea4, 0x217ef4, 0x217f44, 0x218214}; // lives, clues, keys, coins, percent
@@ -65,6 +65,7 @@ namespace
 	{
 		GuestMemory mem;
 		mem.Put<u32>(SCREEN, 3);
+		mem.Put<s32>(PLACE, -1);
 		mem.Put<u32>(LEVEL_POINTER, LEVEL);
 		mem.Put<u32>(PROGRESS_POINTER, SAVED);
 		mem.Put<u32>(LEVEL + 0x2300, 40);
@@ -375,6 +376,7 @@ TEST(GamePanels, SlyCooperKnowsTheHideoutAndParis)
 	mem.Put<u32>(SAVED + 0x19d8, 0);
 	EXPECT_EQ(mem.Read(GAME)[Scene], 0);
 	mem.Put<u32>(SAVED + 0x19dc, 4);
+	mem.Put<u32>(PLACE, 2);
 	EXPECT_EQ(mem.Read(GAME)[Scene], THIEF_HIDEOUT);
 	mem.Put<u32>(SAVED + 0x19d8, 5);
 	EXPECT_EQ(mem.Read(GAME)[Scene], 5);
@@ -412,11 +414,11 @@ TEST(GamePanels, SlyCooperStaysInThePauseMenuAndOnTheMap)
 	GuestMemory mem = Playing();
 	mem.Put<u32>(STOPPED, 1);
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
-	mem.Put<u32>(STOPPED, 3); // they stop the game too
 	for (const u32 screen : {4u, 5u, 6u, 7u})
 	{
 		mem.Put(SCREEN, screen);
 		EXPECT_EQ(mem.Read(GAME)[Valid], 1) << screen;
+		ExpectRejected<u32>(mem, GAME, PLACE, 1, "the options of the title");
 	}
 }
 

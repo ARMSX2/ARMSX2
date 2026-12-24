@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <string>
 
 namespace GamePanels
@@ -17,8 +18,10 @@ namespace GamePanels
 		constexpr u32 SCREEN = 0x275bc4; // which of its screens the game is on
 		constexpr u32 PLAYING = 3, MAP_OPEN = 7; // between them are the pause menu, and its opening and closing
 		constexpr u32 LEAVING = 0x275f84; // not 0 from the wish to go to another level until that begins
-		constexpr u32 STOPPED = 0x262c6c; // bits for what the player cannot do now
-		constexpr u32 IN_FILM = 2; // open the pause menu
+		constexpr u32 STOPPED = 0x262c6c; // bits for why the player cannot play now
+		constexpr u32 IN_FILM = 2;
+		constexpr u32 PLACE = 0x275bf0; // -1 in a level, 2 in the hideout, and ON_TITLE, where the options look like the pause menu
+		constexpr u32 ON_TITLE = 1;
 		constexpr u32 LEVEL = 0x275710; // the running level
 		constexpr u32 PROGRESS = 0x2623c0; // what the game saves
 		constexpr u32 WORLD_MAPS = 0x26fa6c; // a pointer for each world, the one of Paris first
@@ -162,9 +165,8 @@ namespace GamePanels
 		bool ReadSlyCooper(const Memory& m, Frame& f)
 		{
 			const u32 level = m.Object(LEVEL), saved = m.Object(PROGRESS), screen = m.Read(SCREEN);
-			if (!level || !saved || m.Read(LEAVING) != 0 || screen < PLAYING || screen > MAP_OPEN)
-				return false;
-			if (screen == PLAYING && m.Read(STOPPED) & IN_FILM)
+			if (!level || !saved || m.Read(LEAVING) != 0 || screen < PLAYING || screen > MAP_OPEN || m.Read(STOPPED) & IN_FILM ||
+				m.Read(PLACE) == ON_TITLE)
 				return false;
 
 			const u32 world = m.Read(saved + 0x19d8), room = m.Read(saved + 0x19dc);
@@ -466,23 +468,34 @@ namespace GamePanels
 			}
 		}
 
+		/// A letter that is a picture, and the name that it gets as one.
+		struct Icon
+		{
+			char letter;
+			const char* name;
+		};
+
 		struct FontUse
 		{
-			const char* sheet; // the name of a picture with letters side by side, or null
-			const char* characters;
-			int width; // of each letter's place in it
-			std::array<std::pair<char, const char*>, 12> icons; // letters that are pictures of their own
+			std::span<const Icon> icons;
+			const char* sheet = nullptr; // the name of a picture with letters side by side
+			const char* characters = "";
+			int width = 0; // of each letter's place in it
 			const char* gold = nullptr; // the name of the sheet in the colour that the game gives to the second number of two
 		};
 
 		constexpr int LETTERS_IN_ROW = 16;
+		constexpr Icon BUTTONS[] = {{'l', "l2"}, {'r', "r2"}, {'T', "triangle"}, {'a', "mask"}};
+		constexpr Icon COUNTERS[] = {{'L', "sly"}, {'?', "bottle"}, {'h', "sprint"}, {'i', "nosprint"}, {'T', "own_T"}};
+		constexpr Icon THINGS_TO_GET[] = {{'C', "coin"}, {'K', "keys"}, {'k', "key"}, {'l', "nokey"}, {'v', "vault"}, {'w', "novault"}};
+		constexpr Icon OWN_THINGS[] = {{'N', "own_N"}, {'F', "own_F"}, {'V', "own_V"}, {'d', "own_d"}, {'s', "own_s"}, {'b', "own_b"},
+			{'m', "own_m"}, {'r', "boss0"}, {'s', "boss1"}, {'t', "boss2"}, {'u', "boss3"}, {'v', "boss4"}};
 		constexpr FontUse FONT_USES[FONT_COUNT] = {
-			{"letters", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?'.,:-/%", 36, {}},
-			{nullptr, "", 0, {{{'l', "l2"}, {'r', "r2"}, {'T', "triangle"}, {'a', "mask"}}}},
-			{"digits", "0123456789/%:.", 38, {{{'L', "sly"}, {'?', "bottle"}, {'h', "sprint"}, {'i', "nosprint"}, {'T', "own_T"}}}, "gold"},
-			{nullptr, "", 0, {{{'C', "coin"}, {'K', "keys"}, {'k', "key"}, {'l', "nokey"}, {'v', "vault"}, {'w', "novault"}}}},
-			{nullptr, "", 0, {{{'N', "own_N"}, {'F', "own_F"}, {'V', "own_V"}, {'d', "own_d"}, {'s', "own_s"},
-									 {'b', "own_b"}, {'m', "own_m"}, {'r', "boss0"}, {'s', "boss1"}, {'t', "boss2"}, {'u', "boss3"}, {'v', "boss4"}}}},
+			{{}, "letters", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?'.,:-/%", 36},
+			{BUTTONS},
+			{COUNTERS, "digits", "0123456789/%:.", 38, "gold"},
+			{THINGS_TO_GET},
+			{OWN_THINGS},
 		};
 
 		bool DrawFonts(Bytes data, const Publish& publish)
@@ -525,8 +538,6 @@ namespace GamePanels
 				}
 				for (const auto& [character, name] : use.icons)
 				{
-					if (!name)
-						break;
 					const Letter letter = find(character);
 					if (letter.width > font.width)
 						continue;
