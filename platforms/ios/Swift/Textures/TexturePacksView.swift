@@ -210,7 +210,10 @@ struct TexturePacksView<Options: View>: View {
         // Read in place: a pack can be gigabytes, and a picker copy would need that space twice.
         let result = await Task.detached(priority: .userInitiated) { () -> Result<String, Error> in
             let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                ImportFileCopier.discardCopy(url)
+            }
             return Result { try ARMSX2Bridge.installTexturePack(at: url, serial: serial ?? "", fallbackSerial: running) }
         }.value
         importing = false

@@ -344,7 +344,10 @@ struct MemoryCardSettingsView: View {
         Task {
             let lines = await FileImportHandler.shared.withCopyPanel { progress in
                 let accessing = url.startAccessingSecurityScopedResource()
-                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                defer {
+                    if accessing { url.stopAccessingSecurityScopedResource() }
+                    ImportFileCopier.discardCopy(url)
+                }
                 do {
                     let (problem, counts) = try await Task.detached {
                         try ImportFileCopier.download(url, progress: progress)

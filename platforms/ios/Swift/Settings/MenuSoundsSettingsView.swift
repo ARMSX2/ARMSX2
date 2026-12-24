@@ -32,12 +32,7 @@ struct MenuSoundsSettingsView: View {
         }
         .navigationTitle(settings.localized("Menu Sounds"))
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(
-            isPresented: $isAudioFilePickerPresented,
-            allowedContentTypes: audioFilePickerContentTypes,
-            allowsMultipleSelection: false,
-            onCompletion: handleAudioFileSelection
-        )
+        .filePicker(isPresented: $isAudioFilePickerPresented, types: audioFilePickerContentTypes, onComplete: handleAudioFileSelection)
         .controllerPrompt(
             settings.localized("Remove Audio Pack?"),
             isPresented: $isRemoveConfirmationPresented,

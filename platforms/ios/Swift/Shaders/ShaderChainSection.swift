@@ -252,7 +252,7 @@ struct ShaderChainSection: View {
                         pickerSource = ShaderPackPickerSource(isFolder: false)
                     },
                     onFolder: {
-                        pickerSource = ShaderPackPickerSource(isFolder: true)
+                        ControllerPrompt.shared.askInPlace("From a Folder") { pickerSource = ShaderPackPickerSource(isFolder: true) }
                     },
                     onBasePack: getBasePack
                 )
@@ -508,7 +508,7 @@ struct ShaderChainSection: View {
             ImportDocumentPicker(
                 allowedContentTypes: [.folder, .directory],
                 allowsMultipleSelection: false,
-                asCopy: false
+                neverCopies: true
             ) { result in
                 install(result, isFolder: true)
             }

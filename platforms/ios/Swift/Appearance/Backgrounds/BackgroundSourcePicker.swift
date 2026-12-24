@@ -35,7 +35,7 @@ struct BackgroundSourcePicker: ViewModifier {
                 selectedPhotoItem = nil
                 Task { @MainActor in await importPhotoItem(item) }
             }
-            .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.image, .audiovisualContent], allowsMultipleSelection: false) { handleFileImport($0) }
+            .filePicker(isPresented: $showFilePicker, types: [.image, .audiovisualContent], onComplete: handleFileImport)
             .controllerPrompt(
                 settings.localized("Large Background File"),
                 isPresented: $showLargeFileWarning,
