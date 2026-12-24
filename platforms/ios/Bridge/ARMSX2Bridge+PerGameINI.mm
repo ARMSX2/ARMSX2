@@ -214,9 +214,10 @@ static void ARMSX2MutatePerGameINI(NSString* isoName, NSString* section, NSStrin
         return;
 
     Host::RunOnCPUThread([serial, crc]() {
-        Patch::ReloadPatches(serial, crc, true, true, true, true);
-        Patch::UpdateActivePatches(true, true, true, true);
+        Patch::ReloadPatches(serial, crc, true, false, false, false);
     }, false);
+    // The names that are on are in the game's settings file, which the core reads only with this.
+    ARMSX2RequestPerGameSettingsReload();
 }
 
 + (NSArray<NSString *> *)patchEnableListForISO:(nullable NSString *)isoName section:(NSString *)section key:(NSString *)key {

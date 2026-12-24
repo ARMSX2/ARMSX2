@@ -14,6 +14,7 @@ class INISettingsInterface;
 namespace GameList { struct Entry; }
 
 static constexpr int ARMSX2DefaultAudioVolumePercent = 100;
+static constexpr int ARMSX2MaxAudioVolumePercent = 150; // SettingsStore.emulatorVolumeRange
 
 extern ARMSX2RetroAchievementsToastInfo* s_pendingRetroAchievementsNotification;
 extern std::atomic<uint64_t> s_ARMSX2PerGameSettingsReloadGeneration;

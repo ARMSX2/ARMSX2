@@ -7,6 +7,7 @@
 #include "VMManager.h"
 #include "GameDatabase.h"
 #include "pcsx2/MTGS.h"
+#include "pcsx2/SPU2/spu2.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
 
@@ -373,6 +374,7 @@ extern "C" void ARMSX2_CaptureGraphicsHackState(void)
     // setPerformanceOverlayVisible pre-write EmuConfig.GS, so the reload may skip its own push.
     Host::RunOnCPUThread([]() {
         VMManager::ApplySettings();
+        SPU2::SetSwapChannels(Host::GetBaseBoolSettingValue("SPU2/Output", "SwapChannels", false)); // not in EmuConfig
         if (MTGS::IsOpen())
             MTGS::ApplySettings();
         ARMSX2_CaptureGraphicsHackState();

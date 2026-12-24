@@ -60,7 +60,7 @@ static NSMutableDictionary<NSString*, id>* ARMSX2BuildGlobalGameSettingsResult()
         globalVolumePercent = ARMSX2ClampInt(
             si.GetIntValue("SPU2/Output", "StandardVolume", ARMSX2DefaultAudioVolumePercent),
             0,
-            ARMSX2DefaultAudioVolumePercent);
+            ARMSX2MaxAudioVolumePercent);
     });
     return [@{
         ARMSX2PerGameKeyPath: @"",
@@ -236,7 +236,7 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
         si.GetIntValue("SPU2/Output", "StandardVolume", inheritedVolumePercent) :
         inheritedVolumePercent;
     result[ARMSX2PerGameKeyHasVolumeOverride] = @(hasVolumeOverride);
-    result[ARMSX2PerGameKeyVolumePercent] = @(ARMSX2ClampInt(volumePercent, 0, ARMSX2DefaultAudioVolumePercent));
+    result[ARMSX2PerGameKeyVolumePercent] = @(ARMSX2ClampInt(volumePercent, 0, ARMSX2MaxAudioVolumePercent));
     NSString* currentAspect = [result[ARMSX2PerGameKeyAspectRatio] isKindOfClass:NSString.class] ? result[ARMSX2PerGameKeyAspectRatio] : @"Auto 4:3/3:2";
     result[ARMSX2PerGameKeyHasUpscaleMultiplierOverride] = @(si.ContainsValue("EmuCore/GS", "upscale_multiplier"));
     result[ARMSX2PerGameKeyUpscaleMultiplier] = @(si.GetFloatValue("EmuCore/GS", "upscale_multiplier", [result[ARMSX2PerGameKeyUpscaleMultiplier] floatValue]));
