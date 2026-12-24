@@ -187,6 +187,7 @@ namespace GamePanels
 	extern const Panel BEYOND_GOOD_AND_EVIL_PANEL;
 	extern const Panel FATAL_FRAME_3_PANEL;
 	extern const Panel XENOSAGA_PANEL;
+	extern const Panel STUNTMAN_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);
