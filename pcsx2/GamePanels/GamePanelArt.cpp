@@ -230,7 +230,7 @@ namespace GamePanels
 		if (!panel)
 			return 0;
 		const Parts textures = ((1u << (panel->memory.size() + (panel->icons ? 1 : 0))) - 1) * (DISC_PART << 1);
-		return textures | (panel->disc || !panel->pictures.empty() ? DISC_PART : 0);
+		return textures | (panel->disc || !panel->pictures.empty() ? DISC_PART : 0) | (panel->lasting ? LASTING_PART : 0);
 	}
 
 	Snapshot::Snapshot(const Texture& texture, Parts part)
@@ -365,21 +365,24 @@ namespace GamePanels
 		return published;
 	}
 
-	bool PublishDisc(Game game, const SectorReader& read, const Publish& publish, s32 scene)
+	bool PublishDisc(Game game, const SectorReader& read, const Publish& publish, s32 scene, Parts parts)
 	{
 		const Panel* panel = FindPanel(game);
-		if (!panel || (!panel->disc && panel->pictures.empty()))
+		if (!panel || !(AllParts(game) & parts))
 			return false;
-		if (panel->disc && !panel->disc(read, scene, publish))
-			return false;
-		for (const DiscPicture& picture : panel->pictures)
+		if (parts & DISC_PART)
 		{
-			const Buffer data = Read(read, picture.extent);
-			const Texture& t = picture.texture;
-			if (data.empty() ||
-				!Decode(t, Bytes(data).subspan(t.pixels.address), Bytes(data).subspan(t.palette.address), publish))
+			if (panel->disc && !panel->disc(read, scene, publish))
 				return false;
+			for (const DiscPicture& picture : panel->pictures)
+			{
+				const Buffer data = Read(read, picture.extent);
+				const Texture& t = picture.texture;
+				if (data.empty() ||
+					!Decode(t, Bytes(data).subspan(t.pixels.address), Bytes(data).subspan(t.palette.address), publish))
+					return false;
+			}
 		}
-		return true;
+		return !(parts & LASTING_PART) || !panel->lasting || panel->lasting(read, publish);
 	}
 } // namespace GamePanels

@@ -266,6 +266,8 @@ namespace GamePanels
 
 		constexpr Extent FILES = {1187680, 9888, 0x57483db1};
 		constexpr u32 GAUGE_FILE = 7, LETTER_FILE = 9;
+		/// All gauges are in one picture, which has other colours for each of its parts. The frame has some for each hero.
+		constexpr u32 GAUGES = 0xe80, FRAME_COLOURS[] = {6, 0, 7, 7};
 		constexpr u16 MAP_FILES[MAPS] = {805, 596, 347, 177, 669, 558, 212, 734, 938, 388, 895, 1093, 49, 250, 232, 1094};
 
 		/// Of the weapons of each hero, in the order of ARMS_OF, and of the arrows and grenades after them. A weapon that can get better has a
@@ -403,19 +405,17 @@ namespace GamePanels
 					!PublishOnimushaPicture(sheets, 2, "sheet2", publish))
 					return false;
 			}
-			// All gauges are in one picture, which has other colours for each of its parts.
-			constexpr struct
-			{
-				const char* name;
-				u32 colours;
-			} gauges[] = {{"frame", 0}, {"frame", 6}, {"frame", 7}, {"stones", 8}, {"signs", 3}, {"bars", 2}};
-			const Buffer gauge = PartOfOnimusha(files.File(GAUGE_FILE), 0xe80);
-			const u32 frame = hero == 0 ? 1 : hero == 1 ? 0 : 2;
-			for (u32 i = 0; i < std::size(gauges); i++)
-			{
-				if ((i > 2 || i == frame) && !PublishOnimushaPicture(gauge, 0, gauges[i].name, publish, gauges[i].colours))
-					return false;
-			}
+			return PublishOnimushaPicture(PartOfOnimusha(files.File(GAUGE_FILE), GAUGES), 0, "frame", publish, FRAME_COLOURS[hero]) &&
+				   PublishOnimushaIcons(files, ARM_ICONS[hero], "arms", publish);
+		}
+
+		/// What is the same on every map and for each hero. The icons of the things lie all over the archive.
+		bool PublishSamuraiThings(const SectorReader& read, const Publish& publish)
+		{
+			const OnimushaArchive files(read, FILES);
+			if (!files)
+				return false;
+			const Buffer gauge = PartOfOnimusha(files.File(GAUGE_FILE), GAUGES);
 			std::vector<u16> things;
 			std::vector<std::array<float, 1>> numbers;
 			for (const auto& icon : THING_ICONS)
@@ -423,9 +423,10 @@ namespace GamePanels
 				things.push_back(icon.file);
 				numbers.push_back({float(icon.thing)});
 			}
-			return PublishOnimushaPicture(PartOfOnimusha(files.File(LETTER_FILE), 0x20a80), 0, "letters", publish) &&
-				   PublishOnimushaIcons(files, ARM_ICONS[hero], "arms", publish) && PublishNumbers(publish, "thingnumbers", numbers) &&
-				   PublishOnimushaIcons(files, things, "things", publish);
+			return PublishOnimushaPicture(gauge, 0, "stones", publish, 8) && PublishOnimushaPicture(gauge, 0, "signs", publish, 3) &&
+				   PublishOnimushaPicture(gauge, 0, "bars", publish, 2) &&
+				   PublishOnimushaPicture(PartOfOnimusha(files.File(LETTER_FILE), 0x20a80), 0, "letters", publish) &&
+				   PublishNumbers(publish, "thingnumbers", numbers) && PublishOnimushaIcons(files, things, "things", publish);
 		}
 	} // namespace
 
@@ -434,5 +435,6 @@ namespace GamePanels
 		.memory = {},
 		.disc = PublishSamurai,
 		.switches = Onimusha3Switches,
+		.lasting = PublishSamuraiThings,
 	};
 } // namespace GamePanels

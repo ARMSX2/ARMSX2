@@ -530,7 +530,7 @@ namespace
 			EXPECT_NEAR(a[i], b[i], .001f) << i;
 	}
 	constexpr const char* OF_THE_MAP = "rooms outlines floors pieces ground sheet0 sheet1 sheet2 ";
-	constexpr const char* OF_ALL = "frame stones signs bars letters arms thingnumbers things ";
+	constexpr const char* LASTING = "stones signs bars letters thingnumbers things ", *OF_ALL = "frame arms stones signs bars letters thingnumbers things ";
 } // namespace
 
 TEST(Onimusha3, HasThePicturesOfTheMapAndTheHero)
@@ -567,6 +567,25 @@ TEST(Onimusha3, HasThePicturesOfTheMapAndTheHero)
 	EXPECT_TRUE(FromDisc(files, 2).pictures.empty()) << "the file of this map is empty";
 	for (size_t limit = 1; limit < 16; limit++)
 		EXPECT_EQ(FromDisc(files, 1, limit).pictures.size(), limit) << "it stops with the first one that nobody takes";
+}
+
+TEST(Onimusha3, LoadsWhatEverySceneHasOnItsOwnAndInTheOrderOfTheDisc)
+{
+	const Files files = AllFiles();
+	Disc disc = OnimushaDisc(FILES, FILES_SIZE, FILES_CRC, {files.begin(), files.end()});
+	const SectorReader read = disc.Reader();
+	Collector scene, lasting;
+	std::vector<u32> sectors;
+	EXPECT_EQ(AllParts(GAME), DISC_PART | LASTING_PART);
+	ASSERT_TRUE(PublishDisc(GAME, read, scene.Sink(), 1, DISC_PART));
+	EXPECT_EQ(NamesOf(scene), std::string(OF_THE_MAP) + "frame arms ");
+	ASSERT_TRUE(PublishDisc(GAME, [&](u32 sector, std::span<u8> dest) { return sectors.push_back(sector), read(sector, dest); }, lasting.Sink(), 1, LASTING_PART));
+	EXPECT_EQ(NamesOf(lasting), LASTING);
+	EXPECT_EQ(Named(lasting, "things").pixels, Named(FromDisc(files), "things").pixels);
+	// The list, the gauges, the letters, and then the things.
+	ASSERT_EQ(sectors.size(), 3 + std::size(THINGS_OF_ALL));
+	EXPECT_TRUE(std::ranges::is_sorted(sectors.begin() + 3, sectors.end()));
+	EXPECT_FALSE(PublishDisc(Game::GranTurismo4, read, lasting.Sink(), 1, LASTING_PART)) << "a game without such a part";
 }
 
 TEST(Onimusha3, HasTheFormOfTheMap)

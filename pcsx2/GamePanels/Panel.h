@@ -131,6 +131,8 @@ namespace GamePanels
 		/// The scenes lie side by side in the game's world. Then the frame starts out with the scene of the last one, for the
 		/// reader to stay in it close to a border.
 		bool side_by_side = false;
+		/// For what of the disc every scene has the same, when loading it takes long: with this it is loaded once and not for each scene.
+		bool (*lasting)(const SectorReader& read, const Publish& publish) = nullptr;
 	};
 
 	// Each is in the file of its game.

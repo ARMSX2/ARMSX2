@@ -546,7 +546,7 @@ TEST(GamePanelArt, EveryGameHasASource)
 		Parts textures = 0;
 		for (const Snapshot& shot : shots)
 			textures |= shot.part;
-		EXPECT_EQ(textures, all & ~DISC_PART);
+		EXPECT_EQ(textures, all & ~(DISC_PART | LASTING_PART));
 
 		// Every fixed place lies inside the memory it is read from, and nothing is found in cleared memory.
 		CaptureMain(shots, std::vector<u8>(32 * 1024 * 1024));

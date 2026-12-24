@@ -115,10 +115,11 @@ namespace GamePanels
 	inline constexpr int MAP_FLOOR_SIZE = 22;
 	inline constexpr int MAP_HOUSE_SIZE = 4;
 
-	/// The parts a game's pictures come in, one bit each: the disc's all together, and every texture in memory. A game
+	/// The parts a game's pictures come in, one bit each: the disc's all together, apart from those that every scene has the same,
+	/// which are only loaded once if the game has a part for them, and every texture in memory. A game
 	/// does not have all of its textures in memory at all times, so each part can be asked for again on its own.
 	using Parts = u32;
-	inline constexpr Parts DISC_PART = 1;
+	inline constexpr Parts DISC_PART = 1, LASTING_PART = 1u << 30;
 	Parts AllParts(Game game);
 
 	/// A copy of one texture as the game has it in memory.
@@ -148,6 +149,6 @@ namespace GamePanels
 	/// Returns the parts published.
 	Parts PublishTextures(const std::vector<Snapshot>& shots, const Publish& publish);
 
-	/// Reads the disc's part for a Scene. False when some of it is unreadable or not what it should be.
-	bool PublishDisc(Game game, const SectorReader& read, const Publish& publish, s32 scene = 0);
+	/// Reads the disc's parts for a Scene, or one of them. False when some of it is unreadable or not what it should be.
+	bool PublishDisc(Game game, const SectorReader& read, const Publish& publish, s32 scene = 0, Parts parts = DISC_PART | LASTING_PART);
 } // namespace GamePanels

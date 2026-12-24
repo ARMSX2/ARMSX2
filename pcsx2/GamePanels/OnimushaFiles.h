@@ -34,6 +34,10 @@ namespace GamePanels
 		/// The file with this number, unpacked, or nothing.
 		Buffer File(u32 number) const;
 
+		/// Where that file begins, to read several in the order in which they lie on the disc. An image of a disc can be packed in
+		/// blocks of a megabyte, and then going back and forth unpacks each of them many times.
+		u32 Place(u32 number) const;
+
 	private:
 		const SectorReader& m_read;
 		u32 m_sector;

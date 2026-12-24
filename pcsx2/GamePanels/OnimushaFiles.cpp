@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 
 namespace GamePanels
 {
@@ -292,12 +293,21 @@ namespace GamePanels
 		return m_read(m_sector + at / SECTOR, file) ? UnpackOnimusha(file) : Buffer();
 	}
 
+	u32 OnimushaArchive::Place(u32 number) const
+	{
+		const size_t entry = 8 + size_t(number) * 8;
+		return entry + 8 > m_list.size() ? 0 : Word(&m_list[entry]);
+	}
+
 	bool PublishOnimushaIcons(const OnimushaArchive& archive, std::span<const u16> files, const char* name, const Publish& publish)
 	{
 		constexpr int width = ONIMUSHA_ICON_COLUMNS * ONIMUSHA_ICON_WIDTH;
 		const int rows = (static_cast<int>(files.size()) + ONIMUSHA_ICON_COLUMNS - 1) / ONIMUSHA_ICON_COLUMNS;
 		std::vector<u32> sheet(static_cast<size_t>(width) * rows * ONIMUSHA_ICON_HEIGHT);
-		for (size_t i = 0; i < files.size(); i++)
+		std::vector<size_t> order(files.size());
+		std::iota(order.begin(), order.end(), size_t(0));
+		std::ranges::sort(order, {}, [&](size_t i) { return archive.Place(files[i]); });
+		for (const size_t i : order)
 		{
 			const size_t left = i % ONIMUSHA_ICON_COLUMNS * ONIMUSHA_ICON_WIDTH, top = i / ONIMUSHA_ICON_COLUMNS * ONIMUSHA_ICON_HEIGHT;
 			const Publish keep = [&](const char*, int wide, int high, int, const std::vector<u32>& pixels) {

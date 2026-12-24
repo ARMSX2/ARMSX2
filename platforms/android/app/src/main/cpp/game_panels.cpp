@@ -245,7 +245,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 
 	Parts published = 0;
 	// Opening a .gz image can mean reading all of it to make its index, and nothing can stop that.
-	if ((wanted & DISC_PART) && !StringUtil::EndsWithNoCase(request->disc_path, ".gz"))
+	if ((wanted & (DISC_PART | LASTING_PART)) && !StringUtil::EndsWithNoCase(request->disc_path, ".gz"))
 	{
 		// A second reader of the image, because the emulated drive may be in the middle of a read with its own.
 		InputIsoFile image;
@@ -265,12 +265,15 @@ extern "C" JNIEXPORT jint JNICALL Java_com_armsx2_gamepanel_GamePanelNative_load
 				}
 				return true;
 			};
-			if (PublishDisc(game, read, publish, scene))
-				published |= DISC_PART;
+			for (const Parts part : {DISC_PART, LASTING_PART})
+			{
+				if ((wanted & part) && PublishDisc(game, read, publish, scene, part))
+					published |= part;
+			}
 		}
 	}
 	published |= PublishTextures(request->shots, publish);
-	if (published || (wanted & DISC_PART))
+	if (published || (wanted & (DISC_PART | LASTING_PART)))
 	{
 		Console.WriteLn("Second screen: pictures %x of %x loaded for %d in %.0f ms, %.2f ms of it on the emulator thread", published,
 			wanted, id, timer.GetTimeMilliseconds(), request->held_up);

@@ -62,6 +62,7 @@ class GamePanelRulesTest {
     // ---- When to ask for missing pictures ----
 
     private val disc = GamePanelNative.DISC_PART
+    private val lasting = GamePanelNative.LASTING_PART
 
     /** Asks at [now] and leaves some parts missing. Returns what was asked for. */
     private fun PictureSearch.ask(now: Long, left: Int): Int {
@@ -136,12 +137,26 @@ class GamePanelRulesTest {
     }
 
     @Test fun theDiscIsReadAtMostThreeTimes() {
+        for (part in listOf(disc, lasting)) {
+            val search = PictureSearch()
+            search.startOver()
+            val asked = (0 until 1200).map { search.ask(now + it * 500L, left = part or 6) }.filter { it != 0 }
+            assertEquals(listOf(-1, part or 6, part or 6, 6, 6, 6, 6, 6), asked)
+            assertFalse(search.discToCome)
+            search.again()
+            assertEquals("nor in another scene", 6, search.due(now + 600_000))
+        }
+    }
+
+    @Test fun whatEverySceneHasIsLoadedOnce() {
         val search = PictureSearch()
         search.startOver()
-        val asked = (0 until 1200).map { search.ask(now + it * 500L, left = disc or 6) }.filter { it != 0 }
-        assertEquals(listOf(-1, disc or 6, disc or 6, 6, 6, 6, 6, 6), asked)
-        search.again()
-        assertEquals("nor in another scene", 6, search.due(now + 600_000))
+        search.ask(now, left = lasting)
+        assertTrue("the first load was broken off", search.discToCome)
+        search.startOver(disc)
+        assertEquals(disc or lasting, search.ask(now + 1, left = 0))
+        search.startOver(disc)
+        assertEquals(disc, search.due(now + 2))
     }
 
     @Test fun aNewSceneAsksForItsOwnPartsAndForWhatIsStillMissing() {

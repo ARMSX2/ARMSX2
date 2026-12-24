@@ -72,7 +72,7 @@ internal class PictureSearch {
     val complete: Boolean get() = missing == 0
 
     /** Whether the disc's pictures are missing and an attempt may still bring them, the one that is running included. */
-    val discToCome: Boolean get() = missing and GamePanelNative.DISC_PART != 0 && (asking || attempts < 3)
+    val discToCome: Boolean get() = missing and DISC != 0 && (asking || attempts < 3)
 
     /** For another set of pictures, or only of these [parts] of them. */
     fun startOver(parts: Int = -1) {
@@ -112,7 +112,11 @@ internal class PictureSearch {
     }
 
     /** A disc that did not match will not match later, so it gets three attempts. */
-    private fun wanted(): Int = if (attempts < 3) missing else missing and GamePanelNative.DISC_PART.inv()
+    private fun wanted(): Int = if (attempts < 3) missing else missing and DISC.inv()
+
+    private companion object {
+        const val DISC = GamePanelNative.DISC_PART or GamePanelNative.LASTING_PART
+    }
 }
 
 /** Says when pictures that the game goes on painting have to be loaded again: after a change, and at most every two seconds. */

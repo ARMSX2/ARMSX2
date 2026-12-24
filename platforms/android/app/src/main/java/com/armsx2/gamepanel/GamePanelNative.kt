@@ -815,6 +815,9 @@ internal object GamePanelNative {
     /** The bit of the disc's part in what [load] takes and returns. The other parts are textures in memory. */
     const val DISC_PART = 1
 
+    /** The bit of those pictures on the disc that every scene has the same, for a game that has a part of its own for them. */
+    const val LASTING_PART = 1 shl 30
+
     /** Copies the last sample into [output] and asks for another. All zero without one. */
     external fun read(output: IntArray)
 
