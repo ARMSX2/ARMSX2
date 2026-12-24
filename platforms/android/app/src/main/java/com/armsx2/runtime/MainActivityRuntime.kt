@@ -667,9 +667,10 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
 
-        /** Whether the end of the app would cut nothing off: no game runs, and nothing works on the data folder. */
+        /** Whether the end of the app would cut nothing off: no game runs, and nothing works on the data folder, also not
+         *  the import of a memory card that began during a game and so did not reserve the folder. */
         internal fun canFinish(): Boolean = synchronized(vmLifecycleLock) {
-            eState.value == EmuState.STOPPED && !vmRunLoopActive && !changingDataRoot
+            eState.value == EmuState.STOPPED && !vmRunLoopActive && !changingDataRoot && !com.armsx2.ui.memorycards.importRuns()
         }
 
         /** Close the running game the way the user asked for. When the game came from an

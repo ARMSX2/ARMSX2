@@ -103,13 +103,16 @@ internal class NotACard : java.io.IOException()
 /** The name an import has in the memory cards folder until all of it is there. No card has it. */
 private const val UNFINISHED_IMPORT = ".import.part"
 
-/** Held by the import that is under way. */
+/** Held by the import that is under way, from the reading of what was picked. */
 private val importLock = ReentrantLock()
+
+/** Whether an import is under way: the app does not end then ([MainActivityRuntime.canFinish]). */
+internal fun importRuns(): Boolean = importLock.isLocked
 
 /**
  * Runs [place] with the file or folder to put an import into [directory] with. What is left of that goes after it. Without
- * a game, the import keeps the data folder from being changed and the app from ending until it is done. An import that
- * begins while a game runs does not: the game does, and only until it is closed.
+ * a game, the import keeps the data folder from being changed until it is done. An import that begins while a game runs
+ * does not: the game does, and only until it is closed.
  */
 private inline fun <T> withUnfinishedImport(directory: File, place: (File) -> T): T = importLock.withLock {
     val stopped = MainActivityRuntime.eState.value == EmuState.STOPPED
@@ -291,7 +294,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         importing.value = true
         viewModelScope.launch {
             val done = withContext(Dispatchers.IO) {
-                runCatching(work).getOrElse { MemoryCardUiState(error = I18n.get(if (it is NotACard) notACard else "memcard.import.failed")) }
+                runCatching { importLock.withLock(work) }.getOrElse { MemoryCardUiState(error = I18n.get(if (it is NotACard) notACard else "memcard.import.failed")) }
             }
             importing.value = false
             state.value = state.value.copy(error = done.error ?: state.value.error, clash = done.clash, imported = done.imported)
