@@ -40,9 +40,9 @@ struct GameListView: View {
     @ScaledMetric(relativeTo: .body) private var dynamicTypeTextScale: CGFloat = 1
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.menuTabBarContentMargin) private var tabBarMargin
     @Environment(\.uiAccentColour) private var accentColour
     @State private var stopConfirmationAnchor: StopConfirmationAnchor?
-    @State private var tabBar = MenuTabBarAppearance.shared
     @State private var appearance = GameLibraryAppearance.shared
     @State private var library = GameLibraryModel.shared
     @State private var controller = GameLibraryControllerCoordinator()
@@ -169,6 +169,61 @@ struct GameListView: View {
         return "grid-\(orientation)"
     }
 
+    @ViewBuilder
+    private func libraryPage(folder: LibraryLayout.Folder?, size: CGSize) -> some View {
+        if library.games.isEmpty && controller.displayedRunningGameName == nil {
+            GameLibraryEmptyLayout(
+                controller: controller,
+                containerSize: size,
+                controllerInput: controllerInput,
+                showsPageOwnedLargeTitle: showsPageOwnedLargeTitle && folder == nil,
+                useGamesLogo: useGamesLogo,
+                hasCustomBackground: hasCustomBackground
+            )
+        } else if appearance.libraryLayout == "grid" && size.width > size.height && appearance.landscapeCoverFlowEnabled {
+            GameLibraryCoverFlowLayout(
+                library: library,
+                items: library.arrangement.items,
+                controller: controller,
+                style: cardStyle,
+                containerSize: size,
+                controllerInput: controllerInput,
+                displayedRunningGameName: folder == nil ? controller.displayedRunningGameName : nil,
+                hasCustomBackground: hasCustomBackground
+            )
+        } else if appearance.libraryLayout == "grid" {
+            GameLibraryGridLayout(
+                library: library,
+                items: library.arrangement.items,
+                controller: controller,
+                style: cardStyle,
+                containerSize: size,
+                controllerInput: controllerInput,
+                displayedRunningGameName: folder == nil ? controller.displayedRunningGameName : nil,
+                showsPageOwnedLargeTitle: showsPageOwnedLargeTitle && folder == nil,
+                useGamesLogo: useGamesLogo,
+                hasCustomBackground: hasCustomBackground
+            )
+        } else {
+            GameLibraryListLayout(
+                library: library,
+                items: library.arrangement.items,
+                controller: controller,
+                style: cardStyle,
+                controllerInput: controllerInput,
+                displayedRunningGameName: folder == nil ? controller.displayedRunningGameName : nil,
+                showsPageOwnedLargeTitle: showsPageOwnedLargeTitle && folder == nil,
+                useGamesLogo: useGamesLogo,
+                hasCustomBackground: hasCustomBackground
+            )
+#if targetEnvironment(macCatalyst)
+            .listStyle(.inset)
+#endif
+        }
+    }
+
+    private var isShort: Bool { verticalSizeClass == .compact }
+
     var body: some View {
         // A concrete type before the modifier chain keeps the Release type-check in budget.
         let presentation = OptionalMenuNavigationStack(
@@ -184,56 +239,21 @@ struct GameListView: View {
                     GeometryReader { geo in
                         // Before the card settings below read the orientation; onChange runs a pass late.
                         let _ = controller.seedLibraryContainerSize(geo.size)
-                        Group {
-                            if library.games.isEmpty && controller.displayedRunningGameName == nil {
-                                GameLibraryEmptyLayout(
-                                    controller: controller,
-                                    containerSize: geo.size,
-                                    controllerInput: controllerInput,
-                                    showsPageOwnedLargeTitle: showsPageOwnedLargeTitle,
-                                    useGamesLogo: useGamesLogo,
-                                    hasCustomBackground: hasCustomBackground
-                                )
-                            } else if appearance.libraryLayout == "grid" && geo.size.width > geo.size.height && appearance.landscapeCoverFlowEnabled {
-                                GameLibraryCoverFlowLayout(
-                                    library: library,
-                                    controller: controller,
-                                    style: cardStyle,
-                                    containerSize: geo.size,
-                                    controllerInput: controllerInput,
-                                    displayedRunningGameName: controller.displayedRunningGameName,
-                                    hasCustomBackground: hasCustomBackground
-                                )
-                            } else if appearance.libraryLayout == "grid" {
-                                GameLibraryGridLayout(
-                                    library: library,
-                                    controller: controller,
-                                    style: cardStyle,
-                                    containerSize: geo.size,
-                                    controllerInput: controllerInput,
-                                    displayedRunningGameName: controller.displayedRunningGameName,
-                                    showsPageOwnedLargeTitle: showsPageOwnedLargeTitle,
-                                    useGamesLogo: useGamesLogo,
-                                    hasCustomBackground: hasCustomBackground
-                                )
-                            } else {
-                                GameLibraryListLayout(
-                                    library: library,
-                                    controller: controller,
-                                    style: cardStyle,
-                                    controllerInput: controllerInput,
-                                    displayedRunningGameName: controller.displayedRunningGameName,
-                                    showsPageOwnedLargeTitle: showsPageOwnedLargeTitle,
-                                    useGamesLogo: useGamesLogo,
-                                    hasCustomBackground: hasCustomBackground
-                                )
-#if targetEnvironment(macCatalyst)
-                                .listStyle(.inset)
-#endif
-                            }
+                        let folder = library.arrangement.openFolder
+                        ZStack {
+                            libraryPage(folder: folder, size: geo.size)
+                                .environment(\.uiAccentColour, folder?.color?.color ?? accentColour)
+                                // A stable identity per page, so rotation never reuses the old scroll offset.
+                                .id(libraryPresentationIdentity(for: geo.size) + (folder?.id ?? ""))
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
                         }
-                        // A stable identity per layout, so rotation never reuses the old scroll offset.
-                        .id(libraryPresentationIdentity(for: geo.size))
+                        .animation(.smooth(duration: reduceMotion ? 0.15 : 0.3), value: folder?.id)
+                        // A game let go between two tiles goes where the tiles already made room.
+                        .onDrop(of: [.data], delegate: LibraryDrop(
+                            arrangement: library.arrangement,
+                            dropped: { controller.dropLibraryItem() }
+                        ))
+                        .background { LibraryDragWatcher(arrangement: library.arrangement) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .onAppear {
                             pushControllerContext()
@@ -246,8 +266,30 @@ struct GameListView: View {
                     }
                     // Otherwise the Cover Source keyboard shortens the library and portrait switches to cover flow.
                     .ignoresSafeArea(.keyboard)
+                    // A phone in landscape has room beside the tab bar, and none above it.
+                    .overlay(alignment: isShort ? .bottomLeading : .bottom) {
+                        if let folder = library.arrangement.openFolder {
+                            LibraryFolderBar(folder: folder, controller: controller, isShort: isShort)
+                                .frame(maxWidth: isShort ? (controller.libraryContainerSize.width - 320) / 2 : nil, alignment: .leading)
+                                .padding(.bottom, isShort ? 0 : tabBarMargin)
+                        }
+                    }
+                    .overlay(alignment: .leading) {
+                        if library.arrangement.openFolder != nil {
+                            LibraryFolderSwipeBack(controller: controller)
+                        }
+                    }
                     // One persistent glass sampling group for the cards, outside the orb field.
                     .stableMenuContentGlassContainer()
+                    .overlay {
+                        if library.arrangement.isEditing {
+                            LibraryViewOptionsPanel(
+                                controller: controller, controllerInput: controllerInput, logoAvailable: logoStore.hasLogo
+                            )
+                            .padding(.bottom, tabBarMargin + (library.arrangement.openFolder == nil || isShort ? 0 : 52))
+                            .transition(.opacity)
+                        }
+                    }
                     .zIndex(10)
                 }
 
@@ -274,8 +316,6 @@ struct GameListView: View {
                         title: settings.localized("More"),
                         titleColour: settings.appearance.controllerContextMenuColor,
                         contentColour: settings.appearance.controllerContextMenuColor,
-                        secondaryContentColour:
-                            settings.appearance.controllerContextMenuSecondaryColor,
                         usesClearGlass: false,
                         showsActionButtonBackgrounds: true,
                         dimsBackground: false,
@@ -300,26 +340,10 @@ struct GameListView: View {
                         onSelect: { controller.performControllerAlertAction($0, for: .stop) },
                         onDismiss: { controller.dismissControllerAlert(.stop) }
                     )
-                } else if let kind = controller.activeControllerAlertKind,
-                   kind != .automaticCustomSkin {
+                } else if let kind = controller.activeControllerAlertKind {
                     ControllerNavigationAlert(
                         title: controller.controllerAlertTitle(for: kind),
-                        titleColour:
-                            kind == .restart || kind == .automaticCustomSkin
-                                ? .white
-                                : nil,
-                        contentColour:
-                            kind == .automaticCustomSkin ? .white : nil,
-                        previewImageURL:
-                            controller.controllerAlertPreviewImageURL(for: kind),
-                        previewSkinDescriptor:
-                            controller.controllerAlertPreviewSkinDescriptor(for: kind),
-                        previewAccessibilityLabel:
-                            controller.controllerAlertPreviewAccessibilityLabel(for: kind),
-                        details: controller.controllerAlertDetails(for: kind),
-                        emphasizesPreview: kind == .automaticCustomSkin,
-                        prefersTopPlacement:
-                            kind == .automaticCustomSkin,
+                        titleColour: kind == .restart ? .white : nil,
                         dimsBackground: false,
                         message: controller.controllerAlertMessage(for: kind),
                         actions: controller.controllerAlertActions(for: kind),
@@ -328,13 +352,7 @@ struct GameListView: View {
                             controller.performControllerAlertAction(index, for: kind)
                         },
                         onDismiss: {
-                            if kind == .automaticCustomSkin {
-                                controller.cancelAutomaticCustomSkinLaunch(
-                                    playsReturnSound: true
-                                )
-                            } else {
-                                controller.dismissControllerAlert(kind)
-                            }
+                            controller.dismissControllerAlert(kind)
                         }
                     )
                     .zIndex(20_000)
@@ -364,19 +382,23 @@ struct GameListView: View {
             )
             .toolbar {
                 if !embeddedInMenuNavigation || ownsEmbeddedMenuToolbar {
-                    GameLibraryToolbar(
-                        coordinator: controller,
-                        library: library,
-                        appearance: appearance,
-                        coverStore: coverStore,
-                        settings: settings,
-                        logoStore: logoStore,
-                        useGamesLogo: useGamesLogo,
-                        libraryIsEmpty: library.games.isEmpty,
-                        accentColour: accentColour,
-                        controllerInput: controllerInput,
-                        menuTabIsActive: menuTabIsActive
-                    )
+                    if library.arrangement.isEditing || library.arrangement.newFolder != nil {
+                        LibraryEditingToolbar(arrangement: library.arrangement)
+                    } else {
+                        GameLibraryToolbar(
+                            coordinator: controller,
+                            library: library,
+                            appearance: appearance,
+                            coverStore: coverStore,
+                            settings: settings,
+                            logoStore: logoStore,
+                            useGamesLogo: useGamesLogo,
+                            libraryIsEmpty: library.games.isEmpty,
+                            accentColour: accentColour,
+                            controllerInput: controllerInput,
+                            menuTabIsActive: menuTabIsActive
+                        )
+                    }
                 }
             }
             // Tints UIKit's compact overflow ellipsis like the drawn toolbar symbols.
@@ -455,17 +477,8 @@ struct GameListView: View {
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
             }
-            .fullScreenCover(isPresented: $controller.gameLibraryViewOptionsPresented) {
-                GameLibraryViewOptionsCover(
-                    controller: controller,
-                    appearance: appearance,
-                    tabBar: tabBar,
-                    settings: settings,
-                    logoStore: logoStore,
-                    controllerInput: controllerInput
-                )
-                .presentationBackground(.clear)
-                .appStatusBarHidden()
+            .sheet(item: $controller.texturePacks) { model in
+                TextureBrowserView(model: model, controllerInput: controllerInput, search: model.context ?? model.title ?? "")
             }
             // Scene level, since a page overlay cannot outrank the navigation chrome or tab bar.
             .fullScreenCover(
@@ -500,16 +513,9 @@ struct GameListView: View {
                     }
                 )
             ) {
-                if let kind = controller.activeControllerAlertKind,
-                   kind == .automaticCustomSkin {
-                    GameLibraryAutomaticSkinCover(
-                        controller: controller,
-                        settings: settings,
-                        kind: kind
-                    )
+                GameLibrarySkinPickerCover(controller: controller, controllerInput: controllerInput)
                     .presentationBackground(.clear)
                     .appStatusBarHidden()
-                }
             }
             .fullScreenCover(
                 item: $controller.gameSettingsTarget,
@@ -582,6 +588,17 @@ struct GameListView: View {
                     ) { selected in
                         library.setLinkedDisc(selected, for: game)
                     }
+                }
+                .presentationBackground(.clear)
+                .appStatusBarHidden()
+            }
+            .fullScreenCover(item: Bindable(library.arrangement).styledFolder) { folder in
+                GameLibraryForegroundPanel(
+                    maximumWidth: 620,
+                    maximumHeight: 700,
+                    onDismiss: { library.arrangement.styledFolder = nil }
+                ) {
+                    LibraryFolderStylePanel(arrangement: library.arrangement, style: cardStyle, folder: folder)
                 }
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
@@ -667,7 +684,7 @@ struct GameListView: View {
         }
 
         return libraryObservers
-        .onChange(of: library.games) { _, updatedGames in
+        .onChange(of: library.arrangement.items) { _, updatedGames in
             pushControllerContext()
             controller.handleGamesChange(updatedGames)
         }

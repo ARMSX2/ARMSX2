@@ -85,7 +85,10 @@ final class GameLibraryActivityState {
 final class GameLibraryModel {
     static let shared = GameLibraryModel()
 
-    var games: [ISOEntry] = []
+    var games: [ISOEntry] = [] {
+        didSet { arrangement.update(games) }
+    }
+    let arrangement = LibraryArrangement()
     @ObservationIgnored var externalCoverAutoDownloadAttemptedIDs = Set<String>()
     @ObservationIgnored var coverWorkTask: Task<Void, Never>?
     let gameLibraryActivity = GameLibraryActivityState()

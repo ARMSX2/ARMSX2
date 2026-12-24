@@ -5,6 +5,7 @@ import SwiftUI
 
 struct GameLibraryListLayout: View {
     let library: GameLibraryModel
+    let items: [LibraryItem]
     let controller: GameLibraryControllerCoordinator
     let style: GameLibraryCardStyle
     let controllerInput: MenuControllerInputRouter?
@@ -58,57 +59,75 @@ struct GameLibraryListLayout: View {
                         hasCustomBackground: hasCustomBackground
                     )
                     .id(gameLibraryNowRunningFocusID)
-                    .offset(y: style.resolvedGameLibraryVerticalPosition)
                 }
-                ForEach(library.games) { game in
+                ForEach(items) { item in
                     GameLibraryControllerFocusScope(
                         focusState: controller.controllerFocusState,
-                        gameID: game.id,
+                        gameID: item.id,
                         isEnabled: controllerInput != nil
                     ) { controllerFocused in
-                        gameRow(
-                            game,
-                            controllerFocused: controllerFocused,
-                            visualEffectsEnabled: true
-                        )
-                        .gameCardTintMenuBackgroundListRow(
-                            true,
-                            contentPaddingScale:
-                                style.resolvedGameCardContentPaddingScale,
-                            verticalPaddingScale:
-                                style.resolvedGameCardVerticalPaddingScale
-                        )
-                        // Outside the row's glass, which has no scroll view above it.
-                        .observeGameLibraryCardLongPress(
-                            onTouchBegan: controller.suppressThemeShortcutForGameCardTouch
-                        ) {
-                            controller.handleGameContextMenuLongPress(for: game)
-                        }
-                        .modifier(
-                            GameLibraryControllerFocusModifier(
-                                isFocused: controllerFocused,
-                                cornerRadius: 16,
-                                isFavorite: game.isFavorite,
-                                favoriteGlowEnabled:
-                                    style.favoriteGlowEnabled,
-                                isEnabled: controllerInput != nil
-                                    || (game.isFavorite
-                                        && style
-                                            .favoriteGlowEnabled)
+                        switch item {
+                        case .game(let game):
+                            gameRow(
+                                game,
+                                controllerFocused: controllerFocused,
+                                visualEffectsEnabled: true
                             )
-                        )
+                            .gameCardTintMenuBackgroundListRow(
+                                true,
+                                contentPaddingScale:
+                                    style.resolvedGameCardContentPaddingScale,
+                                verticalPaddingScale:
+                                    style.resolvedGameCardVerticalPaddingScale
+                            )
+                            // Outside the row's glass, which has no scroll view above it.
+                            .observeGameLibraryCardLongPress(
+                                onTouchBegan: controller.suppressThemeShortcutForGameCardTouch
+                            ) {
+                                controller.handleGameContextMenuLongPress(for: game)
+                            }
+                            .modifier(
+                                GameLibraryControllerFocusModifier(
+                                    isFocused: controllerFocused,
+                                    cornerRadius: 16,
+                                    isFavorite: game.isFavorite,
+                                    favoriteGlowEnabled:
+                                        style.favoriteGlowEnabled,
+                                    isEnabled: controllerInput != nil
+                                        || (game.isFavorite
+                                            && style
+                                                .favoriteGlowEnabled)
+                                )
+                            )
+                        case .folder(let folder, let games):
+                            LibraryFolderButton(
+                                folder: folder,
+                                games: games,
+                                controller: controller,
+                                style: style,
+                                focused: controllerFocused,
+                                row: true
+                            )
+                        }
                     }
-                        .id(game.id)
-                        .offset(y: style.resolvedGameLibraryVerticalPosition)
+                        .modifier(LibraryTileEditing(item: item, controller: controller, style: style, row: true))
+                        .id(item.id)
                         .registerGameLibraryFocusScrollTarget(
-                            for: game.id,
+                            for: item.id,
                             in: controller.focusScrollCoordinator,
                             isEnabled: controllerInput != nil
                         )
                 }
+                // A list takes every drop itself, so the tiles' own drop targets never hear of one here.
+                .onMove(perform: library.arrangement.isEditing ? { rows, place in
+                    guard let row = rows.first, place != row, place != row + 1 else { return }
+                    let down = place > row
+                    library.arrangement.move(items[row].key, beside: items[down ? place - 1 : place].key, after: down)
+                } : nil)
             }
             .environment(\.defaultMinListRowHeight, 0)
-            .contentMargins(.top, 0, for: .scrollContent)
+            // Not an offset on each row: a row's cell cuts off what sticks out of it.
+            .contentMargins(.top, style.resolvedGameLibraryVerticalPosition, for: .scrollContent)
             .scrollIndicators(.hidden)
             .modifier(GameLibraryListTopEdgeEffectModifier())
             .scrollContentBackground(.hidden)
@@ -185,6 +204,7 @@ struct GameLibraryListLayout: View {
 
 struct GameLibraryGridLayout: View {
     let library: GameLibraryModel
+    let items: [LibraryItem]
     let controller: GameLibraryControllerCoordinator
     let style: GameLibraryCardStyle
     let containerSize: CGSize
@@ -236,22 +256,35 @@ struct GameLibraryGridLayout: View {
                         columns: gameGridColumns(for: containerSize.width),
                         spacing: 18 * style.resolvedGameCardGapScale
                     ) {
-                        ForEach(library.games) { game in
+                        ForEach(items) { item in
                             GameLibraryControllerFocusScope(
                                 focusState: controller.controllerFocusState,
-                                gameID: game.id,
+                                gameID: item.id,
                                 isEnabled: controllerInput != nil
                             ) { controllerFocused in
-                                gameGridCard(
-                                    game,
-                                    controllerFocused: controllerFocused,
-                                    visualEffectsEnabled: true
-                                )
+                                switch item {
+                                case .game(let game):
+                                    gameGridCard(
+                                        game,
+                                        controllerFocused: controllerFocused,
+                                        visualEffectsEnabled: true
+                                    )
+                                case .folder(let folder, let games):
+                                    LibraryFolderButton(
+                                        folder: folder,
+                                        games: games,
+                                        controller: controller,
+                                        style: style,
+                                        focused: controllerFocused,
+                                        height: style.gameGridCardHeight(controllerOptimized: controllerInput != nil)
+                                    )
+                                }
                             }
-                                .id(game.id)
+                                .modifier(LibraryTileEditing(item: item, controller: controller, style: style))
+                                .id(item.id)
                                 .offset(y: style.resolvedGameLibraryVerticalPosition)
                                 .registerGameLibraryFocusScrollTarget(
-                                    for: game.id,
+                                    for: item.id,
                                     in: controller.focusScrollCoordinator,
                                     isEnabled: controllerInput != nil
                                 )

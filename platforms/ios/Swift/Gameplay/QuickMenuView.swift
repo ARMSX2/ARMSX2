@@ -10,6 +10,7 @@ import SwiftUI
 struct QuickMenuView: View {
     @State private var showStopConfirmation = false
     @State private var stopConfirmationAnchor: StopConfirmationAnchor?
+    @State var screenshotStatus: String?
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @Environment(\.overlayFoldSplit) private var foldSplit
     @Environment(\.layoutDirection) private var layoutDirection
@@ -301,6 +302,8 @@ struct QuickMenuView: View {
             onOpen(.retroAchievements)
         } else if matches("Cheats & Patches") {
             onOpen(.cheats)
+        } else if matches("Save Screenshot") {
+            saveScreenshot()
         } else if matches("Report a Problem") {
             onOpen(.reportProblem)
         } else if matches("Graphics Capture") {
@@ -734,6 +737,7 @@ struct QuickMenuView: View {
                 onOpen(.shaders)
             }
         }
+        screenshotRow
         reportProblemRow
         graphicsCaptureRows
     }

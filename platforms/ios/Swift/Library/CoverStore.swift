@@ -198,11 +198,7 @@ final class CoverStore {
             }
 
             let candidates = buildCoverCandidateURLs(forGameName: game.name, metadata: game.metadata, template: template)
-            guard !candidates.isEmpty else {
-                failed += 1
-                continue
-            }
-
+                + libretroCoverURLs(forGameName: game.name, metadata: game.metadata)
             var didDownload = false
             for url in candidates where attempted.insert(url.absoluteString).inserted {
                 guard !Task.isCancelled else { break }
@@ -394,6 +390,23 @@ final class CoverStore {
         return uniqueStrings(rawURLs)
             .filter { !$0.contains("${") }
             .compactMap(URL.init(string:))
+    }
+
+    /// libretro names a box "Title (Region).png", and has some that the serial-based source misses.
+    private func libretroCoverURLs(forGameName gameName: String, metadata: [ARMSX2GameLibraryKey: String]) -> [URL] {
+        var names = [displayName(forGameName: gameName)]
+        if let title = metadata[.title], !title.isEmpty, let serial = metadata[.serial] {
+            switch serial.prefix(4) {
+            case "SLUS", "SCUS": names.append("\(title) (USA)")
+            case "SLES", "SCES": names.append("\(title) (Europe)")
+            case "SLPS", "SLPM", "SCPS": names.append("\(title) (Japan)")
+            default: break
+            }
+        }
+        return uniqueStrings(names).compactMap { name in
+            let file = name.replacingOccurrences(of: "[&*/:`<>?\\\\|\"]", with: "_", options: .regularExpression)
+            return URL(string: "https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation_2/master/Named_Boxarts/\(urlComponent(file)).png")
+        }
     }
 
     private func managedCoverDirectories() -> [URL] {

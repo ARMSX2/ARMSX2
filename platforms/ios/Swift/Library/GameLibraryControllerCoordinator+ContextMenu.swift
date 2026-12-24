@@ -67,6 +67,11 @@ extension GameLibraryControllerCoordinator {
                         systemImage: "rectangle.stack.badge.plus"
                     ),
                     GameLibraryControllerMenuItem(
+                        action: .texturePacks,
+                        title: settings.localized("Texture Packs"),
+                        systemImage: "square.grid.2x2"
+                    ),
+                    GameLibraryControllerMenuItem(
                         action: .covers,
                         title: settings.localized("Covers"),
                         systemImage: "photo.stack",
@@ -78,11 +83,6 @@ extension GameLibraryControllerCoordinator {
                         systemImage: "externaldrive",
                         showsDisclosure: true
                     ),
-                    GameLibraryControllerMenuItem(
-                        action: .copyLaunchLink,
-                        title: settings.localized("Copy Launch Link"),
-                        systemImage: "doc.on.doc"
-                    ),
                 ]
             )
             items.append(
@@ -90,6 +90,13 @@ extension GameLibraryControllerCoordinator {
                     action: .rename,
                     title: settings.localized("Rename"),
                     systemImage: "pencil"
+                )
+            )
+            items.append(
+                GameLibraryControllerMenuItem(
+                    action: .editLibrary,
+                    title: settings.localized("Edit Library"),
+                    systemImage: "rectangle.3.group"
                 )
             )
             return items
@@ -169,6 +176,7 @@ extension GameLibraryControllerCoordinator {
     }
 
     func handleGameContextMenuLongPress(for game: ISOEntry) {
+        guard !library.arrangement.isEditing, library.arrangement.newFolder == nil else { return }
         // Claim the stationary hold before RootView's empty-space recognizer
         // can interpret it as an L2/R2 theme shortcut.
         sharedMenuControllerInput?.suppressTouchThemePresetShortcut()
@@ -425,10 +433,7 @@ extension GameLibraryControllerCoordinator {
         case .discPath:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .cheatsAndPatches:
-            deferControllerContextMenuSelection(action, for: game)
-
-        case .copyLaunchLink:
+        case .cheatsAndPatches, .texturePacks:
             deferControllerContextMenuSelection(action, for: game)
 
         case .downloadCover:
@@ -455,7 +460,7 @@ extension GameLibraryControllerCoordinator {
         case .deleteGame:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .rename:
+        case .rename, .editLibrary:
             deferControllerContextMenuSelection(action, for: game)
         }
     }
@@ -533,9 +538,10 @@ extension GameLibraryControllerCoordinator {
             cheatsManagerTarget = game
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
-        case .copyLaunchLink:
-            copyLaunchLink(game)
-            controllerInput?.playFeedback(.activate)
+        case .texturePacks:
+            texturePacks = TextureCatalogModel(serial: game.metadata[.serial] ?? "", title: displayTitle(forRunningName: game.name))
+            MenuAudioPackManager.shared.playEvent(.uiToast)
+            controllerInput?.playFeedback(.destination)
         case .downloadCover:
             library.downloadCover(for: game)
             controllerInput?.playFeedback(.activate)
@@ -564,6 +570,9 @@ extension GameLibraryControllerCoordinator {
             controllerInput?.playFeedback(.destination)
         case .rename:
             beginRenaming(game)
+            controllerInput?.playFeedback(.destination)
+        case .editLibrary:
+            library.arrangement.beginEditing(showingViewOptions: controllerInput != nil)
             controllerInput?.playFeedback(.destination)
         case .covers, .gameData:
             break

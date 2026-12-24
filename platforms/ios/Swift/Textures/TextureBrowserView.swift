@@ -23,7 +23,7 @@ struct TextureBrowserView: View {
     @State private var settings = SettingsStore.shared
     @State private var sort = TextureSort.game
     @State private var filter: TextureFilter
-    @State private var query = ""
+    @State private var query: String
     @State private var creator: String?
     @State private var shuffles = false
     @State private var seed: UInt64 = 0
@@ -31,10 +31,11 @@ struct TextureBrowserView: View {
     @State private var openPack: TextureCatalogPack?
     @State private var showsSearchKeyboard = false
 
-    init(model: TextureCatalogModel, controllerInput: MenuControllerInputRouter?) {
+    init(model: TextureCatalogModel, controllerInput: MenuControllerInputRouter?, search: String? = nil) {
         self.model = model
         self.controllerInput = controllerInput
-        _filter = State(initialValue: model.context == nil ? .all : .mine)
+        _filter = State(initialValue: model.context == nil || search != nil ? .all : .mine)
+        _query = State(initialValue: search ?? "")
     }
 
     private var usesController: Bool { controllerInput?.isControllerNavigationEnabled == true }
@@ -46,8 +47,13 @@ struct TextureBrowserView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header(shown.group)
-                    if shown.items.isEmpty {
-                        Text(settings.localized("No packs match."))
+                    if model.packs == nil && !model.failed {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    } else if shown.items.isEmpty {
+                        Text(settings.localized(model.failed
+                            ? "Could not reach the texture catalog. Check your connection and try again." : "No packs match."))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 40)
@@ -91,6 +97,12 @@ struct TextureBrowserView: View {
             preferredInitialFocusLabel: shown.items.first?.id ?? "texture-browser.filter",
             declaredTargetOrder: headerTargets(inCreator: shown.group != nil, toolbar: true) + shown.items.map(\.id)
         )
+        .task {
+            guard model.packs == nil else { return }
+            await model.refreshInstalled()
+            await model.load()
+            if let title = model.title, query == model.context, items.items.isEmpty { query = title }
+        }
         // Closing mid-install would hide the only place that shows the install and can cancel it.
         .interactiveDismissDisabled(model.active != nil)
         .modifier(PageSizedOnPad())

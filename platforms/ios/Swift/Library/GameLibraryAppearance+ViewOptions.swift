@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-struct GameLibraryViewOptionsValues {
+struct GameLibraryViewOptionsValues: Equatable {
     let cardScale: Double
     let cardWidthScale: Double
     let cardHeightScale: Double

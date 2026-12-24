@@ -112,14 +112,14 @@ class DeepLinkLaunch(unittest.TestCase):
                 "%s no longer reads listedGames, so links and the export can disagree about which "
                 "games exist" % reader)
 
-    def test_the_game_menu_copies_the_handlers_link(self):
-        launch = swift("GameLibraryControllerCoordinator+Launch.swift").read_text(encoding="utf-8")
+    def test_game_info_copies_the_handlers_link(self):
+        panels = swift("GameLibraryPanels.swift").read_text(encoding="utf-8")
         self.assertIn(
-            "ARMSX2DeepLinkHandler.launchURL(forISO:", launch,
+            "ARMSX2DeepLinkHandler.launchURL(forISO:", panels,
             "Copy Launch Link no longer asks the handler for the link")
         library = "".join(
             swift("GameLibraryControllerCoordinator%s.swift" % part).read_text(encoding="utf-8")
-            for part in COORDINATOR) + GAME_LIST.read_text(encoding="utf-8")
+            for part in COORDINATOR) + panels + GAME_LIST.read_text(encoding="utf-8")
         self.assertNotIn(
             '"armsx2://', library,
             "the game list builds a launch link by hand, which can drift from what the "

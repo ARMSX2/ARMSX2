@@ -306,6 +306,14 @@ struct GameLibraryControllerRightStickTarget: View {
 final class GameLibraryScrollRestoreState {
     var topRequestSequence: UInt64 = 0
     @ObservationIgnored private var consumedTopRequestSequence: UInt64 = 0
+    /// Where the open folder's tile was, so closing it shows the library as it was left.
+    @ObservationIgnored var openedFolder: (id: String, anchor: UnitPoint)?
+
+    func takeClosedFolder() -> (id: String, anchor: UnitPoint)? {
+        guard GameLibraryModel.shared.arrangement.openFolderID == nil else { return nil }
+        defer { openedFolder = nil }
+        return openedFolder
+    }
 
     func requestTopRestore() {
         topRequestSequence &+= 1
@@ -327,7 +335,7 @@ struct GameLibraryControllerFocusScope<Content: View>: View {
     let focusState: GameLibraryControllerFocusState
     let gameID: String
     let isEnabled: Bool
-    let content: (Bool) -> Content
+    @ViewBuilder let content: (Bool) -> Content
 
     var body: some View {
         // Touch-only library browsing does not need one observable focus object
@@ -448,7 +456,6 @@ final class GameLibraryControllerToolbarFocusState {
 }
 
 enum GameLibraryControllerAlertKind: String, Equatable {
-    case automaticCustomSkin
     case restart
     case stop
     case deleteGameData
