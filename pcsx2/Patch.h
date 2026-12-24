@@ -20,6 +20,7 @@
 #include "common/MemoryInterface.h"
 #include "common/SmallString.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -220,6 +221,9 @@ namespace Patch
 	extern u32 GetAllActivePatchesCount();
 
 	extern bool IsGloballyToggleablePatch(const PatchInfo& patch_info);
+
+	// The width over the height of a gsaspectratio value such as "16:9" or "19.5:9".
+	extern std::optional<float> ParseAspectRatio(std::string_view ratio);
 
 	extern const char* PlaceToString(std::optional<patch_place_type> place);
 } // namespace Patch
