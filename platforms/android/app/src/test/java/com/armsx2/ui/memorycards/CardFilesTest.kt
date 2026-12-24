@@ -5,6 +5,7 @@ package com.armsx2.ui.memorycards
 
 import com.armsx2.MemoryCardBackup
 import com.armsx2.memcard.MemcardCovers
+import com.armsx2.memcard.newerSaves
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -99,6 +100,27 @@ class CardFilesTest {
             // The core takes the file beside the card when both are of the same second.
             assertTrue(at(1_700_000_000_000, 1_700_000_000_000))
             assertTrue(name, name in copyBlockReason(card).orEmpty())
+        }
+    }
+
+    /** A power cut can leave the file beside the card at its full size with nothing in it. The core then plays the card. */
+    @Test
+    fun aCardIsReadItselfWhenTheFileBesideItIsDamaged() {
+        val mc2 = File(cards.root, "sd2psx.mc2")
+        val played = File(mc2.path + "x")
+        mc2.writeBytes(card(8L shl 20))
+        for (damaged in listOf(ByteArray(withSpareBytes(8).toInt()), newCard(withSpareBytes(8)))) {
+            played.writeBytes(damaged)
+            assertNull(newerSaves(mc2))
+            assertNull(copyBlockReason(mc2))
+        }
+        played.writeBytes(card(withSpareBytes(8)))
+        assertEquals(played, newerSaves(mc2))
+        // A new card, that a game has formatted or not.
+        mc2.writeBytes(newCard(8L shl 20))
+        for (used in listOf(card(withSpareBytes(8)), newCard(withSpareBytes(8)))) {
+            played.writeBytes(used)
+            assertEquals(played, newerSaves(mc2))
         }
     }
 

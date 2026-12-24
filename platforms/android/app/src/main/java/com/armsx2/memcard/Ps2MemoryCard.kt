@@ -1,5 +1,6 @@
 package com.armsx2.memcard
 
+import com.armsx2.MemoryCardBackup
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
@@ -42,10 +43,12 @@ class Ps2Save internal constructor(
  * The file beside [card] that has saves [card] lacks, or null. A card without the 16 spare bytes of each page is played from
  * a file that has them, "<name>x", and the core writes the card itself when it closes it. After a session that was cut short
  * that file stays until the next start. The core plays it on if it is whole and the card was not changed since, as by a
- * restored backup. It compares the times by the second.
+ * restored backup. It compares the times by the second. If the card is formatted and that file is not, the file is damaged,
+ * and the core plays the card.
  */
 internal fun newerSaves(card: File): File? = File(card.path + "x").takeIf {
-    it.isFile && it.length() == card.length() / 512 * 528 && card.lastModified() / 1000 <= it.lastModified() / 1000
+    it.isFile && it.length() == card.length() / 512 * 528 && card.lastModified() / 1000 <= it.lastModified() / 1000 &&
+        (MemoryCardBackup.verify(it) == MemoryCardBackup.Health.GOOD || MemoryCardBackup.verify(card) != MemoryCardBackup.Health.GOOD)
 }
 
 /**
