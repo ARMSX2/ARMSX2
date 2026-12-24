@@ -509,8 +509,13 @@ bool Pad::MapControllerWithPauseMenu(SettingsInterface& si, u32 controller, Inpu
 		return (it != mapping.end()) ? it->second : std::string();
 	};
 
+	// On a DualShock 3 this is the axis that says how hard Triangle is pressed, and a finger leaves it in steps. The menu
+	// opens when the combination is let go, which only the button says.
+	std::string triangle = button(GenericInputBinding::Triangle);
+	if (const size_t axis = triangle.find("/FullJoyAxis"); axis != std::string::npos)
+		triangle.replace(axis, std::string::npos, "/FaceNorth");
+
 	std::vector<std::string> pause_menu;
-	const std::string triangle = button(GenericInputBinding::Triangle);
 	for (const std::string& held : {button(GenericInputBinding::System), button(GenericInputBinding::Select)})
 	{
 		if (!held.empty() && !triangle.empty())

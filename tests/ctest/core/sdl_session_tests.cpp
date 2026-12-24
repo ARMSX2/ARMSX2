@@ -708,12 +708,13 @@ namespace
 			desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
 			desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
 			desc.name = "Made Up Controller";
+			Describe(desc);
 			m_id = SDL_AttachVirtualJoystick(&desc);
 			if (m_id == 0)
 				GTEST_SKIP() << "SDL makes up no controllers here: " << SDL_GetError();
 			InputManager::PollSources();
-			for (const SDL_GamepadAxis trigger : {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER})
-				SDL_SetJoystickVirtualAxis(SDL_GetJoystickFromID(m_id), trigger, SDL_JOYSTICK_AXIS_MIN); // let go
+			for (int axis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER; axis < desc.naxes; axis++) // the triggers, and buttons that feel pressure
+				SDL_SetJoystickVirtualAxis(SDL_GetJoystickFromID(m_id), axis, SDL_JOYSTICK_AXIS_MIN); // let go
 			InputManager::PollSources();
 			for (const auto& [device, name] : InputManager::EnumerateDevices())
 			{
@@ -762,6 +763,8 @@ namespace
 			EmuConfig.GS.SynchronousMTGS = m_synchronous;
 			EmuConfig.GS.Renderer = m_renderer;
 		}
+
+		virtual void Describe(SDL_VirtualJoystickDesc& desc) {}
 
 		static SettingsInterface& Base() { return StubHost::BaseSettings(); }
 
@@ -857,18 +860,56 @@ namespace
 		}
 
 		std::string m_device;
+		SDL_JoystickID m_id = 0;
 
 	private:
 		std::string m_device_title;
 		LayeredSettingsInterface m_settings;
-		SDL_JoystickID m_id = 0;
 		bool m_analog = false;
 		GSRendererType m_renderer;
 		bool m_synchronous;
 		std::string m_resources;
 		Pad::ControllerType m_pad_type;
 	};
+
+	// The pad gets its Triangle as an axis, which says how hard it is pressed. It is a button too.
+	class SDLDualShock3InAGame : public SDLControllerInAGame
+	{
+	protected:
+		void Describe(SDL_VirtualJoystickDesc& desc) override
+		{
+			desc.vendor_id = 0x054c;
+			desc.product_id = 0x0268;
+			desc.naxes = 16;
+			desc.nbuttons = 11;
+		}
+
+		void SqueezeTriangle(s16 pressure)
+		{
+			ASSERT_TRUE(SDL_SetJoystickVirtualAxis(SDL_GetJoystickFromID(m_id), 9, pressure)) << SDL_GetError();
+			Push(SDL_GAMEPAD_BUTTON_NORTH, pressure != SDL_JOYSTICK_AXIS_MIN);
+		}
+	};
 } // namespace
+
+TEST_F(SDLDualShock3InAGame, LettingGoOfTriangleOpensThePauseMenu)
+{
+	ASSERT_EQ(Base().GetStringValue("Pad1", "Triangle", ""), m_device + "/FullJoyAxis9") << "it is not taken for a DualShock 3";
+	for (const SDL_GamepadButton with : {SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_BACK})
+	{
+		SCOPED_TRACE(SDL_GetGamepadStringForButton(with));
+		Push(with, true);
+		for (const s16 pressure : {-10000, 20000, SDL_JOYSTICK_AXIS_MAX})
+			SqueezeTriangle(pressure);
+		EXPECT_TRUE(TheGameSees(PadDualshock2::Inputs::PAD_TRIANGLE));
+		for (const s16 pressure : {20000, -10000, SDL_JOYSTICK_AXIS_MIN}) // a finger does not leave it at once
+			SqueezeTriangle(pressure);
+		EXPECT_TRUE(MenuIsOpen());
+		CloseMenu();
+		Push(with, false);
+		EXPECT_FALSE(MenuIsOpen()) << "it opened again for the second button";
+	}
+}
 
 TEST_F(SDLControllerInAGame, GuideOrSelectWithTriangleOpensThePauseMenuOnce)
 {
