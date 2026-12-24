@@ -231,6 +231,16 @@ namespace
 	};
 } // namespace
 
+TEST(PatchAspectRatio, AcceptsTheRatiosTheAppOffers)
+{
+	EXPECT_FLOAT_EQ(Patch::ParseAspectRatio("16:9").value_or(0.f), 16.f / 9.f);
+	EXPECT_FLOAT_EQ(Patch::ParseAspectRatio("19.5:9").value_or(0.f), 19.5f / 9.f);
+	EXPECT_FLOAT_EQ(Patch::ParseAspectRatio(" 20 : 9 ").value_or(0.f), 20.f / 9.f);
+	EXPECT_FALSE(Patch::ParseAspectRatio("Stretch").has_value());
+	EXPECT_FALSE(Patch::ParseAspectRatio("16:0").has_value());
+	EXPECT_FALSE(Patch::ParseAspectRatio("16:").has_value());
+}
+
 TEST(PatchRepoMatching, CheatFilesMatchByCrcInTheFileNameOnly)
 {
 	const std::vector<std::string> tree = {

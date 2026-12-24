@@ -1172,21 +1172,21 @@ void Patch::PatchFunc::patch(PatchGroup* group, const std::string_view cmd, cons
 #undef PATCH_ERROR
 }
 
+std::optional<float> Patch::ParseAspectRatio(std::string_view ratio)
+{
+	const std::string_view::size_type colon = ratio.find(':');
+	if (colon == std::string_view::npos)
+		return std::nullopt;
+	const std::optional<float> width = StringUtil::FromChars<float>(StringUtil::StripWhitespace(ratio.substr(0, colon)));
+	const std::optional<float> height = StringUtil::FromChars<float>(StringUtil::StripWhitespace(ratio.substr(colon + 1)));
+	if (!width || !height || !(*width > 0.f) || !(*height > 0.f))
+		return std::nullopt;
+	return *width / *height;
+}
+
 void Patch::PatchFunc::gsaspectratio(PatchGroup* group, const std::string_view cmd, const std::string_view param)
 {
-	std::string str(param);
-	std::istringstream ss(str);
-	uint dividend, divisor;
-	char delimiter;
-	float aspect_ratio = 0.f;
-
-	ss >> dividend >> delimiter >> divisor;
-	if (!ss.fail() && delimiter == ':' && divisor != 0)
-	{
-		aspect_ratio = static_cast<float>(dividend) / static_cast<float>(divisor);
-	}
-
-	if (aspect_ratio > 0.f)
+	if (const std::optional<float> aspect_ratio = ParseAspectRatio(param); aspect_ratio.value_or(0.f) > 0.f)
 	{
 		group->override_aspect_ratio = aspect_ratio;
 		return;
