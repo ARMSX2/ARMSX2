@@ -797,7 +797,7 @@ namespace Catalog
 		// the install instead of being half applied.
 		result.settings_file = VMManager::FindGameSettingsPath(serial, request.crc);
 		INISettingsInterface settings(result.settings_file);
-		if (FileSystem::FileExists(result.settings_file.c_str()) && !settings.Load())
+		if (!settings.Reload())
 			return fail(fmt::format("Could not read the game settings file {}.", result.settings_file));
 
 		for (const PatchKind kind : {PatchKind::Patch, PatchKind::Cheat})
@@ -870,7 +870,6 @@ namespace Catalog
 
 		if (settings.IsDirty())
 		{
-			FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(result.settings_file)).c_str(), true);
 			Error error;
 			if (!settings.Save(&error))
 				return fail(fmt::format("Could not save {}: {}", result.settings_file, error.GetDescription()));
