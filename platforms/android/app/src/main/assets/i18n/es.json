@@ -943,6 +943,7 @@
  "exitsave.waiting": "El juego sigue escribiendo en la memory card. Se cerrará en cuanto se guarde su estado.",
  "exitsave.failed.title": "El estado no se guardó. ¿Cerrar de todos modos?",
  "exitsave.failed.card": "El juego siguió escribiendo en la memory card.",
+ "exit.achievements.waiting": "ARMSX2 sigue enviando datos a RetroAchievements. Se cerrará en unos segundos.",
  "autosave.failed": "El autoguardado ha fallado.",
  "hotkeys.header": "Atajos del mando",
  "hotkeys.help": "Asigna botones físicos (las palancas traseras también valen) a acciones dentro del juego. Toca una acción y luego pulsa el botón.",

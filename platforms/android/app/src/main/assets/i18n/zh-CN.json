@@ -949,6 +949,7 @@
  "exitsave.waiting": "游戏仍在写入记忆卡。即时存档保存后将自动关闭。",
  "exitsave.failed.title": "即时存档未能保存。仍然关闭？",
  "exitsave.failed.card": "游戏一直在写入记忆卡。",
+ "exit.achievements.waiting": "ARMSX2 仍在向 RetroAchievements 发送数据，几秒后将自动关闭。",
  "autosave.failed": "自动保存失败。",
  "hotkeys.header": "手柄热键",
  "hotkeys.help": "将物理按键（背键也可）绑定到游戏内动作。点击一个动作，然后按下要绑定的按键。",

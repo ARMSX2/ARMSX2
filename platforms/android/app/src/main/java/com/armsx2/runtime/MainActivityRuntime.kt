@@ -658,7 +658,11 @@ open class MainActivityRuntime : ComponentActivity() {
          *  started then, or a backup, a restore or the like that is still under way, it stays open ([canFinish]). */
         private fun finishApp() {
             auxScope.launch(Dispatchers.IO) {
-                NativeApp.flushAchievements(FINISH_ACHIEVEMENTS_WAIT_S)
+                // A server that answers soon is not worth a message.
+                if (!NativeApp.flushAchievements(0.5f)) {
+                    instance?.runOnUiThread { com.armsx2.ui.WelcomeBanner.show(com.armsx2.i18n.I18n.get("exit.achievements.waiting")) }
+                    NativeApp.flushAchievements(FINISH_ACHIEVEMENTS_WAIT_S)
+                }
                 instance?.runOnUiThread { if (canFinish()) instance?.finishAndRemoveTask() }
             }
         }

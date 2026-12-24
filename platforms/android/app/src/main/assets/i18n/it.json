@@ -943,6 +943,7 @@
  "exitsave.waiting": "Il gioco sta ancora scrivendo sulla memory card. Si chiuderà appena lo stato sarà salvato.",
  "exitsave.failed.title": "Lo stato non è stato salvato. Chiudere comunque?",
  "exitsave.failed.card": "Il gioco ha continuato a scrivere sulla memory card.",
+ "exit.achievements.waiting": "ARMSX2 sta ancora inviando dati a RetroAchievements. Si chiuderà tra qualche secondo.",
  "autosave.failed": "Il salvataggio automatico non è riuscito.",
  "hotkeys.header": "Scorciatoie controller",
  "hotkeys.help": "Assegna pulsanti fisici (funzionano anche le back paddle) alle azioni in gioco. Tocca un'azione, poi premi il pulsante.",

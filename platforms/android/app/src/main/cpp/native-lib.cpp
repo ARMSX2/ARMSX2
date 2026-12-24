@@ -848,9 +848,9 @@ Java_kr_co_iefriends_pcsx2_NativeApp_logoutAchievements(JNIEnv *env, jclass claz
 
 // Waits for the server, for up to that many seconds. Call it off the UI thread.
 extern "C"
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_flushAchievements(JNIEnv *env, jclass clazz, jfloat seconds) {
-    Achievements::FlushPendingRequests(seconds);
+    return Achievements::FlushPendingRequests(seconds) ? JNI_TRUE : JNI_FALSE;
 }
 
 // Persist the base layer if anything changed. Under the settings lock because the base layer is
