@@ -107,9 +107,9 @@ private const val UNFINISHED_IMPORT = ".import.part"
 private val importLock = ReentrantLock()
 
 /**
- * Runs [place] with the file or folder to put an import into [directory] with. What is left of that goes after it. The data
- * folder [directory] is in is not changed meanwhile, nor does the app end: a game that runs prevents both, and without one
- * the import does.
+ * Runs [place] with the file or folder to put an import into [directory] with. What is left of that goes after it. Without
+ * a game, the import keeps the data folder from being changed and the app from ending until it is done. An import that
+ * begins while a game runs does not: the game does, and only until it is closed.
  */
 private inline fun <T> withUnfinishedImport(directory: File, place: (File) -> T): T = importLock.withLock {
     val stopped = MainActivityRuntime.eState.value == EmuState.STOPPED
