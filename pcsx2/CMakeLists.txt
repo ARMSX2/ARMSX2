@@ -282,6 +282,7 @@ set(pcsx2Headers
 	GameList.h
 	GamePanels/GamePanels.h
 	GamePanels/GamePanelArt.h
+	GamePanels/Enlarge.h
 	GamePanels/GuestMemory.h
 	GamePanels/ModelPicture.h
 	GamePanels/Snowblind.h

@@ -1397,6 +1397,7 @@
     <ClInclude Include="IopThread\IopLagRules.h" />
     <ClInclude Include="GamePanels\GamePanels.h" />
     <ClInclude Include="GamePanels\GamePanelArt.h" />
+    <ClInclude Include="GamePanels\Enlarge.h" />
     <ClInclude Include="GamePanels\GuestMemory.h" />
     <ClInclude Include="GamePanels\ModelPicture.h" />
     <ClInclude Include="GamePanels\Snowblind.h" />

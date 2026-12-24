@@ -2093,6 +2093,9 @@
     <ClInclude Include="GamePanels\GamePanelArt.h">
       <Filter>System</Filter>
     </ClInclude>
+    <ClInclude Include="GamePanels\Enlarge.h">
+      <Filter>System</Filter>
+    </ClInclude>
     <ClInclude Include="GamePanels\GuestMemory.h">
       <Filter>System</Filter>
     </ClInclude>

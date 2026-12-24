@@ -4,6 +4,7 @@
 // FlatOut 2, the US disc. The race, its drivers and the display are found through a few fixed pointers. The game loads all
 // of its pictures by the names of their files, and keeps a list of them.
 
+#include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -16,6 +17,10 @@
 
 namespace GamePanels
 {
+	using Enlarge::Edge;
+	using Enlarge::Image;
+	using Enlarge::Pixel;
+
 	namespace
 	{
 		constexpr u32 GAME = 0x49dde4, RACE = 0x49f29c, DRIVERS = 0x41e028, TRACK = 0x4a264c;
@@ -322,63 +327,19 @@ namespace GamePanels
 			data.insert(data.end(), memory.begin() + s.palette, memory.begin() + s.palette + s.PaletteSize());
 		}
 
-		/// A picture as four numbers from 0 to 1 for each pixel: red, green and blue as far as they cover, and how much that is.
-		struct Image
-		{
-			s32 width = 0, height = 0;
-			std::vector<std::array<float, 4>> pixels;
-
-			/// Between the pixels it goes along smooth curves. Beyond the part from left, top to right, bottom is nothing.
-			std::array<float, 4> At(float x, float y, s32 left, s32 top, s32 right, s32 bottom) const
-			{
-				const s32 x0 = static_cast<s32>(std::floor(x)), y0 = static_cast<s32>(std::floor(y));
-				const auto weights = [](float t) {
-					return std::array{(1 - t) * (1 - t) * (1 - t) / 6, (3 * t * t * t - 6 * t * t + 4) / 6, (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6,
-						t * t * t / 6};
-				};
-				const auto by_x = weights(x - x0), by_y = weights(y - y0);
-				std::array<float, 4> sum{};
-				for (s32 j = 0; j < 4; j++)
-				{
-					for (s32 i = 0; i < 4; i++)
-					{
-						const s32 from_x = x0 - 1 + i, from_y = y0 - 1 + j;
-						if (from_x < left || from_y < top || from_x >= right || from_y >= bottom)
-							continue;
-						for (s32 c = 0; c < 4; c++)
-							sum[c] += by_x[i] * by_y[j] * pixels[from_y * width + from_x][c];
-					}
-				}
-				return sum;
-			}
-		};
-
 		/// The picture that AddPicture has put there.
 		std::optional<Image> Unpack(const Source& s, Bytes data)
 		{
 			if (data.size() != s.Size() + s.PaletteSize())
 				return {};
-			Image image{s.width, s.height, {}};
-			const auto keep = [&](const char*, int, int, int, const std::vector<u32>& pixels) {
-				for (const u32 p : pixels)
-				{
-					const float covers = (p >> 24) / 255.0f, part = covers / 255;
-					image.pixels.push_back({(p >> 16 & 0xff) * part, (p >> 8 & 0xff) * part, (p & 0xff) * part, covers});
-				}
+			Image image;
+			const auto keep = [&](const char*, int width, int height, int, const std::vector<u32>& pixels) {
+				image = Image(width, height, pixels);
 				return true;
 			};
 			if (!Decode({"", s.width, s.height, s.depth, s.Form(), 0, 0}, data.first(s.Size()), data.subspan(s.Size()), keep))
 				return {};
 			return image;
-		}
-
-		/// The edge of something that is enlarged so many times, sharp again.
-		float Edge(float covers, float larger) { return std::clamp((covers - 0.42f) * larger * 1.4f + 0.5f, 0.0f, 1.0f); }
-
-		u32 Pixel(float red, float green, float blue, float covers)
-		{
-			const auto part = [](float value) { return static_cast<u32>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255)); };
-			return part(covers) << 24 | part(red) << 16 | part(green) << 8 | part(blue);
 		}
 
 		// ---- The map ----
