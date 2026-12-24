@@ -1,12 +1,12 @@
 // SkinManifestRuntimeLayout.swift — Runtime layout for advanced (manifest v2) skins
 // SPDX-License-Identifier: GPL-3.0+
 
-// Converts a stored manifest-v2.json for an imported skin into a runtime layout
+// Converts a stored manifest-v2.json for a skin into a runtime layout
 // that VirtualControllerView can render: a background asset plus absolutely
 // positioned controls (single buttons, a composite D-pad, thumbsticks).
 
 // When a layout cannot be produced the caller falls back to the legacy
-// controller rendering, so built-in and legacy imported skins are unaffected.
+// controller rendering, so skins without a v2 manifest are unaffected.
 
 // Function action `pauseResume` maps to `.action(.pauseResume)`; other
 // function actions remain `.inert`. Sound, animation, haptic, and
@@ -135,9 +135,8 @@ struct SkinManifestRuntimeLayout {
         screenClass: SkinScreenClass,
         skinLibrary: VPadSkinLibraryStore = .shared
     ) -> SkinManifestRuntimeLayout? {
-        guard descriptor.source == .imported,
-              descriptor.manifestVersion == 2,
-              let directory = skinLibrary.importedAssetsDirectory(for: descriptor) else {
+        guard descriptor.manifestVersion == 2,
+              let directory = skinLibrary.assetsDirectory(for: descriptor) else {
             return nil
         }
 
@@ -176,7 +175,7 @@ struct SkinManifestRuntimeLayout {
         return built
     }
 
-    /// Builds a runtime layout for `descriptor` if it is an imported manifest v2
+    /// Builds a runtime layout for `descriptor` if it is a manifest v2
     /// skin with a valid representation for the supplied device/orientation.
     /// Returns nil for any non-v2 descriptor or parse failure (legacy fallback).
     /// Pure: device/screen-class detection is done by the caller so this stays
@@ -188,9 +187,8 @@ struct SkinManifestRuntimeLayout {
         screenClass: SkinScreenClass,
         skinLibrary: VPadSkinLibraryStore = .shared
     ) -> SkinManifestRuntimeLayout? {
-        guard descriptor.source == .imported,
-              descriptor.manifestVersion == 2,
-              let directory = skinLibrary.importedAssetsDirectory(for: descriptor) else {
+        guard descriptor.manifestVersion == 2,
+              let directory = skinLibrary.assetsDirectory(for: descriptor) else {
             return nil
         }
 

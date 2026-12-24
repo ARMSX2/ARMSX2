@@ -48,8 +48,8 @@ struct VirtualControllerView: View {
 
     private var v2AssetsDirectory: URL? {
         let descriptor = effectiveSkinDescriptor
-        guard descriptor.source == .imported, descriptor.manifestVersion == 2 else { return nil }
-        return skinLibrary.importedAssetsDirectory(for: descriptor)
+        guard descriptor.manifestVersion == 2 else { return nil }
+        return skinLibrary.assetsDirectory(for: descriptor)
     }
 
     private var resolvedV2Layout: SkinManifestRuntimeLayout? {

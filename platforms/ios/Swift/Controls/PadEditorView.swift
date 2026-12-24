@@ -87,10 +87,10 @@ struct PadEditorView: View {
         return editsCurrentLayout || store.preset(id: context.presetID).map { $0.source != .builtIn } ?? false
     }
 
-    /// An imported V2 skin plays its own layout, so the editor draws the built-in look under a banner.
+    /// A V2 skin plays its own layout, so the editor draws the built-in look under a banner.
     private var overridingSkin: VPadSkinDescriptor? {
         let skin = context.skinDescriptor ?? VPadSkinLibraryStore.shared.selectedDescriptor
-        return skin.source == .imported && skin.manifestVersion == 2 ? skin : nil
+        return skin.manifestVersion == 2 ? skin : nil
     }
 
     /// The layout on screen. A game on the default layout opens that preset with presetID nil, so Update stays off.
@@ -469,7 +469,7 @@ struct PadEditorView: View {
                 card(open, room: room, windowSlot: windowSlot).padEditorDropScope(controllerInput) { drop = nil }
             } else if let skin = overridingSkin, !editor.dragging, !editor.trying {
                 PadEditorSkinBanner(name: skin.displayName) { askDefaultSkin(skin) }
-                    .frame(width: barFrame.width > 0 ? barFrame.width : nil)
+                    .frame(maxWidth: barFrame.width > 0 ? barFrame.width : nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: side < 0 ? .leading : side > 0 ? .trailing : .center)

@@ -440,7 +440,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		set_source_files_properties(${IOS_CONTROLLER_ICON_FILES} PROPERTIES
 			MACOSX_PACKAGE_LOCATION Resources)
 
-		file(GLOB_RECURSE IOS_CONTROLLER_SKIN_FILES "${CMAKE_SOURCE_DIR}/assets/controller_skins/*.png")
+		file(GLOB_RECURSE IOS_CONTROLLER_SKIN_FILES
+			"${CMAKE_SOURCE_DIR}/assets/controller_skins/*.png"
+			"${CMAKE_SOURCE_DIR}/assets/controller_skins/*.webp"
+			"${CMAKE_SOURCE_DIR}/assets/controller_skins/*.json")
 		armsx2_require_files(IOS_CONTROLLER_SKIN_FILES)
 		foreach(IOS_CONTROLLER_SKIN_FILE IN LISTS IOS_CONTROLLER_SKIN_FILES)
 			file(RELATIVE_PATH IOS_CONTROLLER_SKIN_RELATIVE_FILE

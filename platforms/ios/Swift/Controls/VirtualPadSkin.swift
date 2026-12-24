@@ -5,6 +5,7 @@ import Foundation
 
 enum VirtualPadSkin: Int, CaseIterable, Identifiable {
     case armsx2Refresh = 0
+    case pearlFrost = 13
     case legacyRefresh = 3
     case fullWhite = 4
     case whiteDS = 5
@@ -37,6 +38,8 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
         switch self {
         case .armsx2Refresh:
             return "White Coloured"
+        case .pearlFrost:
+            return "Pearl Frost"
         case .crispVector:
             return "Crisp Vector"
         case .custom:
@@ -68,6 +71,8 @@ enum VirtualPadSkin: Int, CaseIterable, Identifiable {
         switch self {
         case .armsx2Refresh, .crispVector, .custom:
             return nil
+        case .pearlFrost:
+            return "pearl_frost"
         case .legacyRefresh:
             return "legacy_refresh"
         case .fullWhite:
