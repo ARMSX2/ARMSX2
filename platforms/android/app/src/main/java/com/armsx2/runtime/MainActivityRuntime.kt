@@ -1300,12 +1300,13 @@ open class MainActivityRuntime : ComponentActivity() {
          * which runs on the settings alone.
          *
          * A launch can be refused, and a running game then goes on: nothing the app knows about
-         * that one changes before the launch is accepted.
+         * that one changes before the launch is accepted. Returns whether it is, which it also is
+         * when it has to wait for the core.
          */
-        fun launchGame(uri: String, info: GameInfo? = null, extras: com.armsx2.LaunchExtras.Extras? = null) {
+        fun launchGame(uri: String, info: GameInfo? = null, extras: com.armsx2.LaunchExtras.Extras? = null): Boolean {
             if (uri.isBlank()) {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
-                return
+                return false
             }
             println(
                 "@@ANDROID_LAUNCH_GAME@@ title=${info?.title ?: "<direct>"} " +
@@ -1320,7 +1321,7 @@ open class MainActivityRuntime : ComponentActivity() {
             if (!nativeReady.value) {
                 println("@@ANDROID_LAUNCH_DEFER@@ nativeReady=false — queuing '${info?.title ?: uri.take(80)}'")
                 pendingLaunch.value = uri to info
-                return
+                return true
             }
             // A playlist boots its first disc, and stays the current game for Swap Disc.
             val (bootPath, game) = playlistLaunch(uri, info) ?: run {
@@ -1331,7 +1332,7 @@ open class MainActivityRuntime : ComponentActivity() {
                         com.armsx2.ui.ps2.ps2Toast(act, com.armsx2.i18n.I18n.get("games.toast.playlistUnreachable"), long = true)
                     }
                 }
-                return
+                return false
             }
             // A question still up was asked before this launch. Its answer, such as closing the game with its state
             // not saved, must not reach the game that starts.
@@ -1359,6 +1360,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 start()
             else
                 stop(restartAfterStop = true)
+            return true
         }
 
         /**
@@ -2075,8 +2077,10 @@ open class MainActivityRuntime : ComponentActivity() {
             pendingFileLoadOnBoot = pending
             pendingSlotLoadOnBoot = null
             pendingAutoLoadOnBoot = false
-            launchGame(launchPath, game)
-            return true
+            if (launchGame(launchPath, game)) return true
+            // The game that runs goes on, and must not take this load for its own.
+            pendingFileLoadOnBoot = null
+            return false
         }
 
         /**

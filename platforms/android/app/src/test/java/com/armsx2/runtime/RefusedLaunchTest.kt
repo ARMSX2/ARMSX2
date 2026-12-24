@@ -57,9 +57,9 @@ class RefusedLaunchTest {
     }
 
     @Test fun aPlaylistFromTheAppThatIsRefusedChangesNothing() {
-        MainActivityRuntime.launchGame(refused, other)
+        assertEquals(false, MainActivityRuntime.launchGame(refused, other))
         assertEquals(unchanged, known())
-        MainActivityRuntime.launchGame("", other)
+        assertEquals(false, MainActivityRuntime.launchGame("", other))
         assertEquals(unchanged, known())
     }
 
