@@ -152,6 +152,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_sw_palette_block_copy_tests.cpp
 	gs_target_dirty_tests.cpp
 	gs_temporary_depth_tests.cpp
+	gs_sonic_unleashed_copy_tests.cpp
 	gs_depth_rescale_tests.cpp
 	gs_lean_target_tests.cpp
 	gs_texture_memo_tests.cpp
