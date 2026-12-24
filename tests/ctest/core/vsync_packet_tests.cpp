@@ -178,6 +178,30 @@ TEST_F(VsyncPacket, AnAsynchronousDownloadReadsTheCopyOfGsMemory)
 	EmuConfig.GS = saved;
 }
 
+// GS multi-threading is off only where the EE reads the memory that the back thread writes. The software renderer never does
+// that: its downloads wait for the GS thread, also when the settings name a hardware renderer.
+TEST_F(VsyncPacket, TheSplitIsOffOnlyWhereTheEEReadsLiveGsMemory)
+{
+	const auto saved = EmuConfig.GS;
+	EmuConfig.GS.BackThread = true;
+	const auto split_with = [](GSRendererType settings, GSHardwareDownloadMode mode, bool switch_to_software) {
+		EmuConfig.GS.Renderer = settings;
+		EmuConfig.GS.HWDownloadMode = mode;
+		MTGS::WaitForClose();
+		EXPECT_TRUE(MTGS::WaitForOpen());
+		if (switch_to_software)
+			MTGS::SetSoftwareRendering(true, EmuConfig.GS.InterlaceMode, false);
+		MTGS::WaitGS(false);
+		EXPECT_EQ(GSIsHardwareRenderer(), !switch_to_software);
+		return static_cast<bool>(g_gs_front);
+	};
+	EXPECT_TRUE(split_with(GSRendererType::NullHW, GSHardwareDownloadMode::Asynchronous, true));
+	EXPECT_TRUE(split_with(GSRendererType::NullHW, GSHardwareDownloadMode::Unsynchronized, true));
+	EXPECT_TRUE(split_with(GSRendererType::Null, GSHardwareDownloadMode::Asynchronous, false));
+	EXPECT_FALSE(split_with(GSRendererType::Null, GSHardwareDownloadMode::Unsynchronized, false));
+	EmuConfig.GS = saved;
+}
+
 #ifdef PCSX2_RECOMPILER_TESTS
 TEST_F(VsyncPacket, FastForwardRestoresLiveSettingsWithoutLosingThePendingSwap)
 {

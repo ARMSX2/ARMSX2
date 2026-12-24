@@ -425,14 +425,18 @@ static bool OpenGSRenderer(GSRendererType renderer, u8* basemem)
 		// back to live local memory, which is exactly the Unsynchronized hazard, now against a
 		// concurrently drawing back thread. The renderer is already constructed at this point,
 		// so its shadow state is the thing to ask. (Its constructor allocates the shadow and
-		// marks it ready, so this is a guard, not a road: Unsynchronized itself never reaches
-		// here.)
+		// marks it ready, so this is a guard, not a road. Of the renderers with one, only Null
+		// gets here with Unsynchronized: GSResolveBackThreadMode turns the split off for the rest.)
+		//
+		// The software renderer has no shadow and needs none: MTGS::InitAndReadFIFO waits for
+		// the GS thread. So the open renderer is asked, as there, and not GSConfig.Renderer,
+		// which still names the hardware renderer after a switch to software in the game.
 		const bool ee_thread_reads_live_memory =
 			GSConfig.HWDownloadMode == GSHardwareDownloadMode::Unsynchronized ||
 			(GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous &&
 				!g_gs_renderer->IsAsyncReadbackReady());
 
-		if (ee_thread_reads_live_memory && GSConfig.UseHardwareRenderer())
+		if (ee_thread_reads_live_memory && GSIsHardwareRenderer())
 		{
 			// Without a front object nothing produces records, so the renderer parses and draws on
 			// this thread exactly as with multi-threading off.
