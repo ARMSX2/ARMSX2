@@ -159,9 +159,10 @@ extension SettingsStore {
         enabled ? 1.0 : 10.0
     }
 
-    func setRuntimeFastForwardEnabled(_ enabled: Bool) {
+    /// `percent` runs at another speed than the player's own, which stays stored.
+    func setRuntimeFastForwardEnabled(_ enabled: Bool, percent: Int? = nil) {
         fastForwardRuntimeEnabled = enabled
-        let speedPercent = Int32((fastForwardScalar * 100).rounded())
+        let speedPercent = Int32(percent ?? Int((fastForwardScalar * 100).rounded()))
         ARMSX2Bridge.setRuntimeFastForward(
             enabled: enabled,
             speedPercent: speedPercent

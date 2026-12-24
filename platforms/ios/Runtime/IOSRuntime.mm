@@ -130,6 +130,7 @@ bool g_touchPadState[64] = {};
 std::atomic<bool> s_vmThreadActive{false};   // true while VM is executing
 std::atomic<bool> s_requestVMStop{false};     // signal VM to stop from UI (extern for ARMSX2Bridge)
 std::atomic<bool> s_requestVMBoot{false};     // signal VM thread to boot
+std::atomic<bool> s_vmPauseWanted{false};     // what the UI last asked for, also before the VM can pause
 std::mutex s_vmMutex;
 std::condition_variable s_vmCV;
 bool s_vmThreadCreated = false;               // guarded by s_vmMutex
@@ -207,8 +208,7 @@ extern "C" void ARMSX2_PostEmulationOnlyStartupReady(void)
 }
 
 // Gamepad button mapping — PS2 buttons → SDL_GamepadButton
-std::atomic<bool> s_captureMode{false};
-std::atomic<int>  s_capturedButton{-1};
+GamepadCapture s_gamepadCapture;
 
 // Default mapping: PS2 index → SDL_GamepadButton
 int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {

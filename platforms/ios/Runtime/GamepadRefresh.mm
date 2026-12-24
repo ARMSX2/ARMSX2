@@ -54,12 +54,13 @@ void ARMSX2RefreshIOSGamepads()
                     ARMSX2ResetNativeGamepadRumbleOnMain();
                 });
             }
-            // A modifier still held here would keep every later press on this pad soft.
+            // Nothing else lets go of what the controller held.
             const u32 pad_slot = ARMSX2PadSlotForGamepadIndex(slot);
-            const u32 pressure = PadDualshock2::Inputs::PAD_PRESSURE;
-            if (PadBase* pad = pad_slot < Pad::NUM_CONTROLLER_PORTS ? Pad::GetPad(static_cast<u8>(pad_slot)) : nullptr;
-                pad && pad->GetRawInput(pressure) != 0 && !(pad_slot == 0 && g_touchPadState[pressure]))
-                pad->Set(pressure, 0.0f);
+            PadBase* pad = pad_slot < Pad::NUM_CONTROLLER_PORTS ? Pad::GetPad(static_cast<u8>(pad_slot)) : nullptr;
+            for (u32 input = 0; pad && input < PadDualshock2::Inputs::LENGTH; input++) {
+                if (pad->GetRawInput(input) != 0 && !(pad_slot == 0 && g_touchPadState[input]))
+                    pad->Set(input, 0.0f);
+            }
             SDL_CloseGamepad(gamepad);
             s_gamepads[slot] = nullptr;
         }
@@ -198,29 +199,36 @@ static void ARMSX2ApplyControllerStickResponse(
     y = std::clamp(y * scale, -1.0f, 1.0f);
 }
 
+void ARMSX2PollGamepadCapture(SDL_Gamepad* gamepad, u32 source)
+{
+    if (!s_gamepadCapture.IsActive())
+        return;
+
+    int button = 0;
+    while (button < SDL_GAMEPAD_BUTTON_COUNT && !SDL_GetGamepadButton(gamepad, static_cast<SDL_GamepadButton>(button)))
+        button++;
+    s_gamepadCapture.Poll(source, button < SDL_GAMEPAD_BUTTON_COUNT ? button : -1);
+}
+
 void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad, PadBase* pad, bool preserve_touch)
 {
     if (!gamepad || !pad)
         return;
 
-    if (s_captureMode.load()) {
-        for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
-            if (SDL_GetGamepadButton(gamepad, static_cast<SDL_GamepadButton>(b))) {
-                s_capturedButton.store(b);
-                break;
-            }
-        }
-    }
+    ARMSX2PollGamepadCapture(gamepad, gamepad_index);
 
     u8 native_dpad_mask = 0;
     u8 slot_latched_mask = 0;
     u8 any_latched_mask = 0;
     if (gamepad_index < ARMSX2_MAX_IOS_GAMEPADS) {
         slot_latched_mask = s_nativeGamepadDpadLatchedMask[gamepad_index].exchange(0, std::memory_order_relaxed);
-        native_dpad_mask = s_nativeGamepadDpadMask[gamepad_index].load(std::memory_order_relaxed) | slot_latched_mask;
-        if (gamepad_index == 0 && ARMSX2ConnectedGamepadCount() <= 1) {
-            any_latched_mask = s_nativeGamepadAnyDpadLatchedMask.exchange(0, std::memory_order_relaxed);
-            native_dpad_mask |= s_nativeGamepadAnyDpadMask.load(std::memory_order_relaxed) | any_latched_mask;
+        // These masks follow Apple's list of controllers, whose order can differ from our slots.
+        if (ARMSX2ConnectedGamepadCount() <= 1) {
+            native_dpad_mask = s_nativeGamepadDpadMask[gamepad_index].load(std::memory_order_relaxed) | slot_latched_mask;
+            if (gamepad_index == 0) {
+                any_latched_mask = s_nativeGamepadAnyDpadLatchedMask.exchange(0, std::memory_order_relaxed);
+                native_dpad_mask |= s_nativeGamepadAnyDpadMask.load(std::memory_order_relaxed) | any_latched_mask;
+            }
         }
         ARMSX2RecomputeNativeGamepadAnyDpadLatchedMask();
     }

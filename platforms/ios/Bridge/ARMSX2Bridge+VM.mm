@@ -44,6 +44,7 @@
 }
 
 + (void)setVMPaused:(BOOL)paused {
+    s_vmPauseWanted.store(paused);
     if (!VMManager::HasValidVM())
         return;
 
@@ -252,6 +253,11 @@
             appliedMode == LimiterModeType::Turbo && GSGetMaxPresentInterval() != 0);
         VMManager::UpdateTargetSpeed();
     }, false);
+}
+
++ (int)runtimeFastForwardPercent
+{
+    return static_cast<int>(std::lround(EmuConfig.EmulationSpeed.TurboScalar * 100.0f));
 }
 
 + (void)setRuntimeEmulationSpeedPercent:(int)percent

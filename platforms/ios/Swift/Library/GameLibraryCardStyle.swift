@@ -34,6 +34,7 @@ struct GameLibraryCardStyle: Equatable {
     let regionLabel: String
     let addToFavoritesLabel: String
     let removeFromFavoritesLabel: String
+    let contextMenuLabel: String
     let cardFocusedColor: Color
     let favoriteGlowEnabled: Bool
     let glowPrimaryColor: Color
@@ -53,6 +54,25 @@ struct GameOwnSettingsMark: View {
             Image(systemName: "slider.horizontal.3")
                 .accessibilityHidden(true)
         }
+    }
+}
+
+extension View {
+    /// What VoiceOver reads on a game, and its way to the menu that a touch opens by holding.
+    func gameCardAccessibility(
+        _ game: ISOEntry,
+        running: Bool,
+        style: GameLibraryCardStyle,
+        actions: GameLibraryControllerCoordinator
+    ) -> some View {
+        accessibilityLabel(game.displayName)
+            .accessibilityValue(
+                [running ? style.runningLabel : nil, game.hasOwnSettings ? style.ownSettingsLabel : nil]
+                    .compactMap { $0 }.joined(separator: ", ")
+            )
+            .accessibilityAction(named: style.contextMenuLabel) {
+                actions.handleGameContextMenuLongPress(for: game)
+            }
     }
 }
 

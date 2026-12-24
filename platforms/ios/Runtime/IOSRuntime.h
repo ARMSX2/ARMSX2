@@ -14,6 +14,8 @@
 
 #include "pcsx2/INISettingsInterface.h"
 
+#include "GamepadCapture.h"
+
 // Forward declarations to keep this header light.
 struct SDL_Window;
 
@@ -56,6 +58,7 @@ extern ARMSX2GameView* g_gameRenderView;
 extern std::atomic<bool> s_vmThreadActive;          // true while VM is executing
 extern std::atomic<bool> s_requestVMBoot;           // signal VM thread to boot
 extern std::atomic<bool> s_requestVMStop;           // signal VM to stop from UI
+extern std::atomic<bool> s_vmPauseWanted;           // what the UI last asked for, also before the VM can pause
 extern std::mutex s_vmMutex;
 extern std::condition_variable s_vmCV;
 extern bool s_vmThreadCreated;                       // guarded by s_vmMutex
@@ -115,8 +118,7 @@ struct SDL_Gamepad;
 extern SDL_Gamepad* s_gamepads[ARMSX2_MAX_IOS_GAMEPADS];
 
 extern bool g_touchPadState[64];
-extern std::atomic<bool> s_captureMode;
-extern std::atomic<int>  s_capturedButton;
+extern GamepadCapture s_gamepadCapture;
 extern int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT];
 extern const int s_defaultMap[ARMSX2_GAMEPAD_MAPPING_COUNT];
 
@@ -124,6 +126,7 @@ extern const int s_defaultMap[ARMSX2_GAMEPAD_MAPPING_COUNT];
 void ARMSX2RefreshIOSGamepads();
 unsigned int ARMSX2PadSlotForGamepadIndex(unsigned int gamepad_index);
 void ARMSX2ApplyPendingGamepadRumble(unsigned int gamepad_index);
+void ARMSX2PollGamepadCapture(struct SDL_Gamepad* gamepad, u32 source);
 struct PadBase;
 struct PadMacroInput;
 void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, struct SDL_Gamepad* gamepad,

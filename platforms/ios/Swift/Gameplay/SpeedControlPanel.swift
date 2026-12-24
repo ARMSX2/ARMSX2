@@ -8,6 +8,8 @@ struct SpeedControlPanel: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @State private var hardcoreActive = false
+    /// Set while a shortcut's speed runs instead of the player's own.
+    @State private var shortcutPercent: Int?
     var onClose: (() -> Void)? = nil
 
     // Done sits in the toolbar above the rows, so it comes first.
@@ -36,6 +38,10 @@ struct SpeedControlPanel: View {
                         .controllerAccessibilityTargetID(
                             "runtime.speed.scalar"
                         )
+                        .onChange(of: settings.fastForwardScalar) { shortcutPercent = nil }
+                    if let shortcutPercent {
+                        LabeledContent(settings.localized("Emulation Speed"), value: "\(shortcutPercent)%")
+                    }
                 }
 
                 if hardcoreActive {
@@ -111,12 +117,16 @@ struct SpeedControlPanel: View {
             get: { settings.fastForwardRuntimeEnabled },
             set: { enabled in
                 settings.setRuntimeFastForwardEnabled(enabled)
+                shortcutPercent = nil
             }
         )
     }
 
     private func refreshRuntimeState() {
         settings.fastForwardRuntimeEnabled = ARMSX2Bridge.limiterMode() == 1
+        let percent = Int(ARMSX2Bridge.runtimeFastForwardPercent())
+        let isOwn = percent == Int((settings.fastForwardScalar * 100).rounded())
+        shortcutPercent = settings.fastForwardRuntimeEnabled && !isOwn ? percent : nil
         hardcoreActive = ARMSX2Bridge.isRetroAchievementsHardcoreActive()
     }
 

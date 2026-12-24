@@ -142,6 +142,25 @@ struct ControllerMacroBinding: RawRepresentable, Hashable, Sendable {
     }
 }
 
+/// When each button of one controller went down, so a shortcut knows which one was held first.
+struct ControllerMacroPressOrder {
+    private var presses: [ControllerMacroButton: Int] = [:]
+    private var reading = 0
+
+    mutating func update(from gamepad: GCExtendedGamepad) {
+        reading += 1
+        for button in ControllerMacroButton.allCases {
+            presses[button] = button.isPressed(on: gamepad) ? presses[button] ?? reading : nil
+        }
+    }
+
+    /// Start pressed while the other button is already in use, like L2 for aiming, belongs to the game.
+    func completes(_ binding: ControllerMacroBinding) -> Bool {
+        guard let first = presses[binding.first], let second = presses[binding.second] else { return false }
+        return first <= second || binding.first != .start
+    }
+}
+
 enum ControllerMacroAction: String, CaseIterable, Identifiable, Sendable {
     case quickMenu
     case saveGameState

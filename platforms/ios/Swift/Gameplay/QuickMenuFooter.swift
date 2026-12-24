@@ -211,9 +211,9 @@ private struct QuickMenuStopButton: View {
                 .foregroundStyle(.white)
                 .frame(width: diameter, height: diameter)
                 .background(ejects ? OverlayTheme.separator : Color.red, in: Circle())
+                .contentShape(Circle().inset(by: min(0, (diameter - 44) / 2)))
         }
         .buttonStyle(.plain)
-        .contentShape(Circle())
         .stopConfirmationSource()
         .accessibilityLabel(accessibilityLabel)
         .controllerAccessibilityActionTarget(

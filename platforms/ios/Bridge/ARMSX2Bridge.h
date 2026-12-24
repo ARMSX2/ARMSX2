@@ -218,6 +218,7 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (int)limiterMode;
 + (void)setRuntimeFastForwardEnabled:(BOOL)enabled speedPercent:(int)percent
     NS_SWIFT_NAME(setRuntimeFastForward(enabled:speedPercent:));
++ (int)runtimeFastForwardPercent;
 + (void)setRuntimeEmulationSpeedPercent:(int)percent
     NS_SWIFT_NAME(setRuntimeEmulationSpeedPercent(_:));
 + (void)setPresentFPSCap:(float)fps NS_SWIFT_NAME(setPresentFPSCap(_:));
@@ -427,6 +428,8 @@ extern NSString *_Nonnull const ARMSX2ChdErrorDomain;
 
 // Save states
 + (BOOL)hasValidSaveStateGame;
+/// Stays YES while the game is paused: the countdown after a write only runs while the game does.
++ (BOOL)isWritingMemoryCard;
 + (nonnull NSArray<ARMSX2SaveStateSlotInfo *> *)saveStateSlots;
 /// `backupToken` names the older state the save moved to .backup, or is nil when the slot was empty.
 /// `problem`, here and in the load and undo below, is the text for the player when the reason is known.

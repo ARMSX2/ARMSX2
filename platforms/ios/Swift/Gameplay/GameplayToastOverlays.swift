@@ -30,10 +30,15 @@ struct GameplayToastOverlays: View {
             .onChange(of: statusBanner.generation) { oldGeneration, newGeneration in
                 guard newGeneration > oldGeneration else { return }
                 MenuAudioPackManager.shared.playEvent(.uiToast)
+                AccessibilityNotification.Announcement(statusBanner.content ?? "").post()
             }
             .onChange(of: achievementsBanner.generation) { oldGeneration, newGeneration in
                 guard newGeneration > oldGeneration else { return }
                 MenuAudioPackManager.shared.playEvent(.achievementToast)
+                guard let toast = achievementsBanner.content else { return }
+                AccessibilityNotification.Announcement(
+                    [toast.categoryTitle, toast.title, toast.message].filter { !$0.isEmpty }.joined(separator: ", ")
+                ).post()
             }
     }
 

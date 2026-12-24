@@ -200,3 +200,20 @@ struct UIKitPadPressSurface<Content: View>: UIViewRepresentable {
         }
     }
 }
+
+/// A drag that also reports its end when it is cancelled, by a second finger or a system gesture. `onEnded` alone does not.
+struct PadDrag<Drag: Gesture>: ViewModifier {
+    let drag: Drag
+    /// Also runs after `onEnded`.
+    let released: () -> Void
+    @GestureState private var isDown = false
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(drag.updating($isDown) { _, isDown, _ in isDown = true })
+            .onChange(of: isDown) {
+                // The state can reset before `onEnded` runs.
+                if !isDown { Task { if !isDown { released() } } }
+            }
+    }
+}

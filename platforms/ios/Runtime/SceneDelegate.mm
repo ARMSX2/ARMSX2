@@ -56,7 +56,7 @@
 #import "ARMSX2GameView.h"
 #import "PCSX2SceneDelegate.h"
 #import "SceneDelegateInternal.h"
-#import "ARMSX2Bridge.h"
+#import "ARMSX2BridgeInternal.h"
 
 std::atomic<bool> s_loadLastSaveStateOnBoot{false};
 
@@ -556,6 +556,12 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
         }, false);
     }
     ARMSX2_FlushRetroAchievementsInBackground();
+    // The pause and an Auto-save may still need the GPU, which iOS takes once this returns.
+    if (VMManager::HasValidVM()) {
+        dispatch_group_t settled = dispatch_group_create();
+        dispatch_group_async(settled, ARMSX2SaveStateQueue(), ^{ Host::RunOnCPUThread([]() {}, true); });
+        dispatch_group_wait(settled, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
+    }
 }
 
 @end

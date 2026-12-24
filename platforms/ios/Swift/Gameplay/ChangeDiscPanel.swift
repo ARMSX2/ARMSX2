@@ -224,8 +224,7 @@ struct ChangeDiscPanel: View {
                     controllerNavigationID: Self.insert(index),
                     label: GameListView.cleanGameFileName(disc),
                     systemImage: "opticaldisc",
-                    trailingValue: inDrive ? settings.localized("In drive") : nil,
-                    keepsTrailingValue: true
+                    trailingValue: inDrive ? settings.localized("In drive") : nil
                 ) {
                     onInsert(disc)
                 }

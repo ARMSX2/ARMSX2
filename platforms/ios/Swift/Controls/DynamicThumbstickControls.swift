@@ -160,7 +160,7 @@ struct DynamicThumbstickView: View {
                     .allowsHitTesting(false)
                 }
             }
-            .gesture(dragGesture)
+            .modifier(PadDrag(drag: dragGesture, released: reset))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isLeft ? Text("Dynamic left thumbstick area") : Text("Dynamic right thumbstick area"))
@@ -377,7 +377,7 @@ struct VirtualPadCameraSwipeView: View {
                     .allowsHitTesting(false)
                 }
             }
-            .gesture(swipeGesture)
+            .modifier(PadDrag(drag: swipeGesture, released: endInteractionIfNeeded))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Camera swipe area"))

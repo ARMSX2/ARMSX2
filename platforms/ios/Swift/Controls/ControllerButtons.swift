@@ -95,9 +95,9 @@ struct PSBtn: View {
                 .contentShape(Rectangle())
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
                 .animation(.easeOut(duration: 0.06), value: on)
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .modifier(PadDrag(drag: DragGesture(minimumDistance: 0)
                     .onChanged { _ in updatePressed(true) }
-                    .onEnded { _ in updatePressed(false) })
+                    .onEnded { _ in updatePressed(false) }) { updatePressed(false) })
             }
         }
         .onDisappear {
@@ -301,9 +301,9 @@ struct PadBtn: View {
                 .contentShape(Rectangle())
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
                 .animation(.easeOut(duration: 0.06), value: on)
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .modifier(PadDrag(drag: DragGesture(minimumDistance: 0)
                     .onChanged { _ in updatePressed(true) }
-                    .onEnded { _ in updatePressed(false) })
+                    .onEnded { _ in updatePressed(false) }) { updatePressed(false) })
             }
         }
         .onDisappear {
@@ -357,6 +357,7 @@ struct StickView: View {
     }
 
     @State private var off: CGSize = .zero
+    @State private var start: CGPoint?
     @State private var isDragging = false
     @Environment(\.padOpacity) private var padOpacity
     @Environment(\.padSkin) private var padSkin
@@ -433,41 +434,50 @@ struct StickView: View {
         }
         .frame(width: effectiveCapture, height: effectiveCapture)
         .contentShape(Circle())
+        // Not a DragGesture, which a second finger or a system gesture cancels without an end.
+        .overlay {
+            CompositeDPadTouchSurface(
+                onBegan: { start = nil },
+                onLocation: { point in
+                    let from = start ?? point
+                    start = from
+                    let maxR = (sz - knob) / 2
+                    let dist = hypot(point.x - from.x, point.y - from.y)
+                    // Once it moves, it follows the thumb back to the centre too.
+                    if isDragging || dist > 4 {
+                        isDragging = true
+                        let d = min(dist, maxR)
+                        let a = atan2(point.y - from.y, point.x - from.x)
+                        off = CGSize(width: cos(a) * d, height: sin(a) * d)
+                        let nx = Float(cos(a) * d / maxR); let ny = Float(sin(a) * d / maxR)
+                        isLeft ? EmulatorBridge.shared.setLeftStick(x: nx, y: ny)
+                               : EmulatorBridge.shared.setRightStick(x: nx, y: ny)
+                    }
+                },
+                onEnded: { cancelled in
+                    if !isDragging {
+                        guard !cancelled else { return }
+                        // Tap (no significant drag) → L3/R3 press
+                        let btn: ARMSX2PadButton = isLeft ? .L3 : .R3
+                        EmulatorBridge.shared.setPadButton(btn, pressed: true)
+                        if SettingsStore.shared.controller.hapticFeedback {
+                            GameEventHaptics.shared.light.impactOccurred()
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            EmulatorBridge.shared.setPadButton(btn, pressed: false)
+                        }
+                    } else {
+                        // Drag ended → reset stick
+                        withAnimation(.spring(duration: 0.12)) { off = .zero }
+                        isLeft ? EmulatorBridge.shared.setLeftStick(x: 0, y: 0)
+                               : EmulatorBridge.shared.setRightStick(x: 0, y: 0)
+                    }
+                    isDragging = false
+                }
+            )
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isLeft ? Text("Left stick") : Text("Right stick"))
         .accessibilityAddTraits(.isButton)
-        .simultaneousGesture(DragGesture(minimumDistance: 0)
-            .onChanged { v in
-                let maxR = (sz - knob) / 2
-                let dist = hypot(v.translation.width, v.translation.height)
-                if dist > 4 {
-                    isDragging = true
-                    let d = min(dist, maxR)
-                    let a = atan2(v.translation.height, v.translation.width)
-                    off = CGSize(width: cos(a) * d, height: sin(a) * d)
-                    let nx = Float(cos(a) * d / maxR); let ny = Float(sin(a) * d / maxR)
-                    isLeft ? EmulatorBridge.shared.setLeftStick(x: nx, y: ny)
-                           : EmulatorBridge.shared.setRightStick(x: nx, y: ny)
-                }
-            }
-            .onEnded { _ in
-                if !isDragging {
-                    // Tap (no significant drag) → L3/R3 press
-                    let btn: ARMSX2PadButton = isLeft ? .L3 : .R3
-                    EmulatorBridge.shared.setPadButton(btn, pressed: true)
-                    if SettingsStore.shared.controller.hapticFeedback {
-                        GameEventHaptics.shared.light.impactOccurred()
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        EmulatorBridge.shared.setPadButton(btn, pressed: false)
-                    }
-                } else {
-                    // Drag ended → reset stick
-                    withAnimation(.spring(duration: 0.12)) { off = .zero }
-                    isLeft ? EmulatorBridge.shared.setLeftStick(x: 0, y: 0)
-                           : EmulatorBridge.shared.setRightStick(x: 0, y: 0)
-                }
-                isDragging = false
-            })
     }
 }

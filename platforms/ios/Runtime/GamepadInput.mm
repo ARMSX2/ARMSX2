@@ -25,6 +25,8 @@
 // a controller can be closed without a queued block finding freed memory.
 SDL_Gamepad* s_gamepads[ARMSX2_MAX_IOS_GAMEPADS] = {};
 std::atomic<u32> s_pendingGamepadRumble[ARMSX2_MAX_IOS_GAMEPADS];
+// The game sent its rumble since the motor last got it.
+std::atomic<bool> s_gamepadRumbleAsked[ARMSX2_MAX_IOS_GAMEPADS];
 // SDL_GetTicks value after which the slot gets a stop, or 0 for nothing pending.
 std::atomic<u64> s_gamepadRumbleStopDeadlineMs[ARMSX2_MAX_IOS_GAMEPADS];
 // Worked out once when the pad is opened, so the name lookup does not have to
@@ -651,4 +653,5 @@ extern "C" void ARMSX2_iOSUpdatePadVibration(u32 pad_index, float large_intensit
     }
 
     s_pendingGamepadRumble[gamepad_index].store(packed, std::memory_order_relaxed);
+    s_gamepadRumbleAsked[gamepad_index].store(true, std::memory_order_relaxed);
 }

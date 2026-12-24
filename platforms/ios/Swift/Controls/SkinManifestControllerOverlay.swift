@@ -255,11 +255,9 @@ private struct SkinManifestButtonView: View {
             Color.clear
                 .frame(width: hitRect.width, height: hitRect.height)
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { _ in setPressed(true) }
-                        .onEnded { _ in setPressed(false) }
-                )
+                .modifier(PadDrag(drag: DragGesture(minimumDistance: 0)
+                    .onChanged { _ in setPressed(true) }
+                    .onEnded { _ in setPressed(false) }) { setPressed(false) })
                 .position(x: hitRect.midX, y: hitRect.midY)
 
             visualFace

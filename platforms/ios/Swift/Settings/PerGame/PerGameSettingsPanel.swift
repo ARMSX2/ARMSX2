@@ -450,7 +450,7 @@ struct PerGameSettingsPanel: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
-        .padding(.bottom, 3)
+        .padding(.bottom, 5)
     }
 
     private var perGameDetailBackButton: some View {
@@ -461,7 +461,7 @@ struct PerGameSettingsPanel: View {
                 .font(.callout.weight(.semibold))
                 .padding(.horizontal, 10)
                 .frame(minHeight: 34)
-                .contentShape(Capsule())
+                .contentShape(Capsule().inset(by: -5))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(settings.localized("Back"))

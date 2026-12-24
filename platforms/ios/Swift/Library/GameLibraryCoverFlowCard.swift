@@ -218,8 +218,7 @@ struct GameLibraryCoverFlowCard: View {
         ) {
             actions.handleGameContextMenuLongPress(for: game)
         }
-        .accessibilityLabel(game.displayName)
-        .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
+        .gameCardAccessibility(game, running: running, style: style, actions: actions)
         .registerGameplayLaunchCard(
             for: game.id,
             in: registry,

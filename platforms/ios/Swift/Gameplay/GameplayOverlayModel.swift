@@ -1,6 +1,7 @@
 // GameplayOverlayModel.swift — The game screen's pause card route and child panel state
 // SPDX-License-Identifier: GPL-3.0+
 
+import GameController
 import SwiftUI
 
 /// `.hidden` is gameplay, `.paused` the pause card, `.pausedPresenting` a child screen over it.
@@ -47,7 +48,9 @@ final class GameplayOverlayModel {
     private var quickMenuResourceReleaseTask: Task<Void, Never>?
     var runtimePadLayoutIdentity: PadLayoutGameIdentity?
     private(set) var runtimeOverlayPauseActive = false
-    /// Runs the game for graphics captures.
+    /// The app is not in front: a call, Control Center, another app.
+    var appIsAway = false { didSet { updateRuntimeOverlayPause() } }
+    /// Runs the game for a graphics capture; the pause rule below lets it.
     let gsCapture = GSCaptureController()
     /// The pause menu's capture, until reported, kept or the menu closes.
     var pauseCapture: PauseCaptureState? {
@@ -89,13 +92,18 @@ final class GameplayOverlayModel {
         let previewRunsGame = perGameEditorIsVisible
             && runtimePerGameLivePreviewPresentation.runsGame
         let shouldPause = (overlayRoute != .hidden && !previewRunsGame && !gsCapture.runsGame)
-            || shortcuts.operationActive || macroSession.holdsGame
+            || (appIsAway && !macroSession.isActive) || shortcuts.operationActive || macroSession.holdsGame
         guard runtimeOverlayPauseActive != shouldPause else { return }
 
         runtimeOverlayPauseActive = shouldPause
-        if ARMSX2Bridge.isVMRunning() {
-            ARMSX2Bridge.setVMPaused(shouldPause)
-        }
+        updateIdleTimer()
+        ARMSX2Bridge.setVMPaused(shouldPause)
+    }
+
+    /// A paused game lets the screen sleep, but not under a controller: iOS only counts touches as use.
+    func updateIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = appState.currentScreen == .playing
+            && (!runtimeOverlayPauseActive || !GCController.controllers().isEmpty)
     }
 
     /// Drops a closed destination's data once its removal animation ends, so none of it stays while the VM runs.
