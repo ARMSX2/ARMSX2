@@ -74,6 +74,8 @@ namespace GamePanels
 			{"SLUS-21386", 0x14FE77F7, Game::TalesOfTheAbyss, TALES_OF_THE_ABYSS_PANEL},
 			{"SCUS-97429", 0x3091E6FB, Game::JakX, JAK_X_PANEL},
 			{"SLUS-20216", 0x79B8A95F, Game::DevilMayCry, DEVIL_MAY_CRY_PANEL},
+			{"SLUS-20484", 0x08995DEE, Game::DevilMayCry2, DEVIL_MAY_CRY_2_PANEL}, // Dante's disc
+			{"SLUS-20627", 0x08995DEE, Game::DevilMayCry2, DEVIL_MAY_CRY_2_PANEL}, // Lucia's disc
 		};
 	} // namespace
 

@@ -150,6 +150,7 @@ set(pcsx2Sources
 	GamePanels/ValkyrieProfile2.cpp
 	GamePanels/TalesOfTheAbyss.cpp
 	GamePanels/DevilMayCry.cpp
+	GamePanels/DevilMayCry2.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

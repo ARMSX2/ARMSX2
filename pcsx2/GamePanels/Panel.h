@@ -172,7 +172,7 @@ namespace GamePanels
 	extern const Panel VALKYRIE_PROFILE_2_PANEL;
 	extern const Panel TALES_OF_THE_ABYSS_PANEL;
 	extern const Panel JAK_X_PANEL;
-	extern const Panel DEVIL_MAY_CRY_PANEL;
+	extern const Panel DEVIL_MAY_CRY_PANEL, DEVIL_MAY_CRY_2_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

@@ -806,6 +806,7 @@
     <ClCompile Include="GamePanels\ValkyrieProfile2.cpp" />
     <ClCompile Include="GamePanels\TalesOfTheAbyss.cpp" />
     <ClCompile Include="GamePanels\DevilMayCry.cpp" />
+    <ClCompile Include="GamePanels\DevilMayCry2.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

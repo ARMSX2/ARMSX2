@@ -74,6 +74,7 @@ namespace GamePanels
 		TalesOfTheAbyss,
 		JakX,
 		DevilMayCry,
+		DevilMayCry2,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -378,6 +379,10 @@ namespace GamePanels
 		// gun, Weapons a bit for each he owns, as the game numbers them in his bag, and Powers a bit for each move he has learned.
 		// Style is the word for his fighting, from 1, or 0 while it does not show, and TimeLeft is -1 without a clock. Foe is which
 		// name in the game's files belongs to the one with a bar, from 1, or 0 while the game has not told it.
+		// Devil May Cry 2. Scene is the number of the map in the lowest 8 bits, which are the missions of the one and from 20 on those of
+		// the other, then whom one plays and then which swords. Room is the view of the map, or -1 without a map. Held is the sword,
+		// Equipped the gun, and Weapons a bit for each of four guns and then of four swords. Triggered is 2 for the greater change. Foe
+		// is the game's number of its name, from 1, and Style the word for the fighting, from 1 for the best one, or 0 while none shows.
 		Storey, // the floor of the map that he is on, 0 for the first one
 		Tally, // what the game counts beside its clock in some secret missions, or -1
 		InMenu, // whether the game shows its own menu, with gauges of its own
@@ -1628,6 +1633,13 @@ namespace GamePanels
 	inline constexpr s32 DANTE_NO_GOAL = -100;
 	inline constexpr u32 DANTE_STAGE_SHIFT = 8, DANTE_MISSION_SHIFT = 16; // of the part of the game and of the mission in Scene
 	inline constexpr u32 DANTE_OTHER_OUTLINE = 8; // a bit of the part: a room of the garden has another outline then
+
+	/// In Devil May Cry 2 Points holds how many there are of each thing, by the game's own numbers, then which heart is in each place
+	/// of the amulet, from 1, or 0, how far the four guns and the four swords have got, and two bits for each part of the map, which are
+	/// 2 where one is, 1 where one has been, or 0.
+	inline constexpr u32 HUNTER_THINGS = 48, HUNTER_HEART = HUNTER_THINGS, HUNTER_HEARTS = 3, HUNTER_LEVEL = HUNTER_HEART + HUNTER_HEARTS;
+	inline constexpr u32 HUNTER_LEVELS = 8, HUNTER_AREA = HUNTER_LEVEL + HUNTER_LEVELS, HUNTER_AREAS = 10;
+	inline constexpr u32 HUNTER_PERSON_SHIFT = 8, HUNTER_SWORDS_SHIFT = 12; // in Scene
 
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);
