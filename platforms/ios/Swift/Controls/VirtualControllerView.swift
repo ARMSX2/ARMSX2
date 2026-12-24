@@ -26,8 +26,11 @@ struct VirtualControllerView: View {
     var fitScale: CGFloat? = nil
     /// Runs a shortcut button. Nil leaves those buttons out.
     var onShortcut: ((PadShortcut) -> Void)? = nil
-
-    @State private var v2Layout: SkinManifestRuntimeLayout? = nil
+    var onPauseMenu: (() -> Void)? = nil
+    var preloadedV2Layout: SkinManifestRuntimeLayout? = nil
+    var usesParentV2Layout: Bool = false
+    /// Where the deck starts when a skin also covers the game above it. Extra buttons keep to the deck.
+    var deckTop: CGFloat = 0
 
     private var activeTouchActionSession: VirtualPadTouchActionSession {
         touchActionSession ?? ownedTouchActionSession
@@ -49,8 +52,17 @@ struct VirtualControllerView: View {
         return skinLibrary.importedAssetsDirectory(for: descriptor)
     }
 
-    private var v2CacheKey: String {
-        "\(effectiveSkinDescriptor.id)|\(isLandscape ? "l" : "p")|\(largeLayout ? "L" : "c")"
+    private var resolvedV2Layout: SkinManifestRuntimeLayout? {
+        if usesParentV2Layout {
+            return preloadedV2Layout
+        }
+        return SkinManifestRuntimeLayout.cached(
+            for: effectiveSkinDescriptor,
+            isLandscape: isLandscape,
+            device: largeLayout ? .ipad : .iphone,
+            screenClass: SkinManifestRuntimeLayout.currentScreenClass(),
+            skinLibrary: skinLibrary
+        )
     }
 
     private func v2ControllerOverlay(layout: SkinManifestRuntimeLayout, assetsDirectory: URL, descriptor: VPadSkinDescriptor, w: CGFloat, h: CGFloat) -> some View {
@@ -65,6 +77,7 @@ struct VirtualControllerView: View {
             legacyThumbsticks: dynamicSettings.legacyThumbsticks,
             swipeCamera: dynamicSettings.swipeCamera,
             inputSessionGeneration: inputSessionGeneration,
+            onPauseMenu: onPauseMenu,
             inputZones: dynamicInputZones(w: w, h: h, usesLayoutZones: false)
         )
     }
@@ -75,11 +88,12 @@ struct VirtualControllerView: View {
             let skin = descriptor.virtualPadSkin
             let usesFullSkin = ControllerAsset.gameplayFullSkinImage(descriptor: descriptor, isLandscape: isLandscape) != nil
             let v2Assets = v2AssetsDirectory
+            let activeV2 = resolvedV2Layout
 
             ZStack {
                 if isLandscape {
                     Group {
-                        if let v2 = v2Layout, let assets = v2Assets {
+                        if let v2 = activeV2, let assets = v2Assets {
                             v2ControllerOverlay(layout: v2, assetsDirectory: assets, descriptor: descriptor, w: geo.size.width, h: geo.size.height)
                         } else {
                             landscapeLayout(w: geo.size.width, h: geo.size.height)
@@ -91,7 +105,7 @@ struct VirtualControllerView: View {
                     .environment(\.padUsesFullSkin, usesFullSkin)
                 } else {
                     Group {
-                        if let v2 = v2Layout, let assets = v2Assets {
+                        if let v2 = activeV2, let assets = v2Assets {
                             v2ControllerOverlay(layout: v2, assetsDirectory: assets, descriptor: descriptor, w: geo.size.width, h: geo.size.height)
                         } else {
                             portraitLayout(w: geo.size.width, h: geo.size.height)
@@ -102,18 +116,19 @@ struct VirtualControllerView: View {
                     .environment(\.padSkinDescriptor, descriptor)
                     .environment(\.padUsesFullSkin, usesFullSkin)
                 }
+                let deckHeight = geo.size.height - deckTop
                 Group {
                     if let onShortcut {
                         ForEach(PadShortcut.allCases.filter { isVisible($0.id) }) { shortcut in
                             let p = pos(shortcut.id, landscape: isLandscape)
                             PadShortcutButton(shortcut: shortcut, position: p, run: onShortcut)
-                                .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
+                                .position(x: p.x * geo.size.width, y: deckTop + p.y * deckHeight)
                         }
                     }
                     ForEach(layoutSnapshot.customButtons.filter { isVisible($0.id) }) { button in
                         let p = pos(button.id, landscape: isLandscape)
                         PadCustomButtonView(button: button, position: p)
-                            .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
+                            .position(x: p.x * geo.size.width, y: deckTop + p.y * deckHeight)
                     }
                 }
                 .environment(\.padOpacity, Double(settings.controller.padOpacity))
@@ -172,14 +187,6 @@ struct VirtualControllerView: View {
         }
         .onDisappear {
             stopAuxiliaryInputs()
-        }
-        .task(id: v2CacheKey) {
-            v2Layout = SkinManifestRuntimeLayout.make(
-                for: effectiveSkinDescriptor,
-                isLandscape: isLandscape,
-                device: largeLayout ? .ipad : .iphone,
-                screenClass: SkinManifestRuntimeLayout.currentScreenClass()
-            )
         }
         // A fold moves the pad to the other screen and its touches never end.
         .onChange(of: largeLayout) { resetDynamicInputs() }

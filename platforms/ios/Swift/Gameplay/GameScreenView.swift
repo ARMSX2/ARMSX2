@@ -54,6 +54,8 @@ struct GameScreenView: View {
     @State private var menuRevealTask: Task<Void, Never>?
     // Only the pause menu is keyed on this. The per-game panel holds unsaved edits.
     @State private var screenIsLandscape = true
+    /// The skin's own pause button takes the place of the menu button.
+    @State private var skinHasPauseButton = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -77,102 +79,118 @@ struct GameScreenView: View {
                         skin: effectivePadSkinDescriptor,
                         analogStickScale: settings.controller.analogStickScale
                     ) : nil
+                    let canvasSize = CGSize(width: max(0, screen.width - padInsets.leading - padInsets.trailing), height: screen.height)
+                    let activeV2 = activeV2Layout(descriptor: effectivePadSkinDescriptor, isLandscape: true, screen: screen)
+                    let screenRect = pad != nil ? activeV2?.resolvedScreenRect(in: canvasSize, fitsDeck: false) : nil
+                    let hidesDefaultMenuButton = pad != nil && activeV2?.showsPauseButton(in: canvasSize, fitsDeck: false) == true
                     // Landscape: full-screen layout so pad coordinates match the layout editor.
                     ZStack {
-                        PhoneGameSurface()
-                            .onTapGesture { revealMenuButtonBriefly() }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Text("Game display"))
-                            .accessibilityAddTraits(.isImage)
-                            .accessibilityHint(Text("VoiceOver image recognition can read on-screen text."))
-                            .overlay { menuRevealTapCatcher }
-                        AccessibilityHUDMirror()
-                        if let pad {
-                            VirtualControllerView(
-                                isLandscape: true,
-                                layoutSnapshot: pad.layout,
-                                skinDescriptor: effectivePadSkinDescriptor,
-                                touchActionSession: touchActionSession,
-                                largeLayout: usesLargeLayout(windowSize: screen),
-                                fitScale: pad.scale,
-                                onShortcut: runPadShortcut
-                            )
+                        if let screenRect, let pad {
+                            Color.black
+                            ZStack {
+                                framedGameSurface(screenRect: screenRect)
+                                virtualPadView(pad: pad, isLandscape: true, screen: screen, activeV2: activeV2)
+                                    .id(padRebuildToken)
+                                    .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                            }
+                            .frame(width: canvasSize.width, height: canvasSize.height)
                             .padding(padInsets)
-                            .id(padRebuildToken)
-                            .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                        } else {
+                            gameSurface.overlay { menuRevealTapCatcher }
+                            AccessibilityHUDMirror()
+                            if let pad {
+                                virtualPadView(pad: pad, isLandscape: true, screen: screen, activeV2: activeV2)
+                                    .padding(padInsets)
+                                    .id(padRebuildToken)
+                                    .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                            }
+                            dynamicCrosshairOverlay
                         }
-                        dynamicCrosshairOverlay
-                        menuButtonOverlay(noJITBelow: pad?.layout.reachesNoJITLabel(
-                            size: CGSize(width: screen.width - padInsets.leading - padInsets.trailing, height: screen.height),
-                            analogStickScale: CGFloat(settings.controller.analogStickScale)
-                        ) == true)
+                        menuButtonOverlay(
+                            noJITBelow: pad?.layout.reachesNoJITLabel(
+                                size: canvasSize,
+                                analogStickScale: CGFloat(settings.controller.analogStickScale)
+                            ) == true,
+                            hideMenuButton: hidesDefaultMenuButton
+                        )
                             // The pad leaves the top right free for this, in every language.
                             .environment(\.layoutDirection, .leftToRight)
                             .padding(padInsets)
                             .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                     }
+                    .onChange(of: hidesDefaultMenuButton, initial: true) { _, hides in skinHasPauseButton = hides }
                     .ignoresSafeArea()
                 } else {
-                    // Portrait: the game below the Dynamic Island, the pad deck down to the home indicator.
-                    VStack(spacing: 0) {
-                        // The deck ignores the bottom inset, so it runs to the foot of the window.
-                        let deckHeight = screen.height - geo.safeAreaInsets.top
-                        // Tabletop only: a fold running down a portrait window leaves the layout alone.
-                        let fold = geo.activeFold(book: false)
-                        let (gameHeight, pad, _) = portraitGameSplit(
-                            width: geo.size.width,
-                            deckHeight: deckHeight,
-                            bottomInset: geo.safeAreaInsets.bottom,
-                            fold: fold,
-                            layout: effectiveVirtualPadVisible ? effectivePadLayoutSnapshot ?? PadLayoutStore.shared.snapshot() : nil,
-                            skin: effectivePadSkinDescriptor,
-                            analogStickScale: settings.controller.analogStickScale
-                        )
-                        PhoneGameSurface()
-                            .frame(height: gameHeight)
-                            .clipped()
-                            .onTapGesture { revealMenuButtonBriefly() }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Text("Game display"))
-                            .accessibilityAddTraits(.isImage)
-                            .accessibilityHint(Text("VoiceOver image recognition can read on-screen text."))
-                            .overlay {
-                                ZStack {
-                                    menuRevealTapCatcher
-                                    AccessibilityHUDMirror()
-                                    dynamicCrosshairOverlay
-                                }
-                            }
-                        if let fold {
-                            Color.black.frame(height: fold.height)
-                        }
+                    // Portrait: game below the Dynamic Island; deck ignores the bottom inset to the foot of the window.
+                    let deckHeight = screen.height - geo.safeAreaInsets.top
+                    // Tabletop only: a fold running down a portrait window leaves the layout alone.
+                    let fold = geo.activeFold(book: false)
+                    let (gameHeight, pad, _) = portraitGameSplit(
+                        width: geo.size.width,
+                        deckHeight: deckHeight,
+                        bottomInset: geo.safeAreaInsets.bottom,
+                        fold: fold,
+                        layout: effectiveVirtualPadVisible ? effectivePadLayoutSnapshot ?? PadLayoutStore.shared.snapshot() : nil,
+                        skin: effectivePadSkinDescriptor,
+                        analogStickScale: settings.controller.analogStickScale
+                    )
+                    let activeV2 = activeV2Layout(descriptor: effectivePadSkinDescriptor, isLandscape: false, screen: screen)
+                    let portraitCanvasSize = CGSize(width: geo.size.width, height: deckHeight)
+                    let screenRect = pad != nil ? activeV2?.resolvedScreenRect(in: portraitCanvasSize, fitsDeck: false) : nil
+                    let padCanvasSize = screenRect != nil ? portraitCanvasSize
+                        : CGSize(width: geo.size.width, height: deckHeight - gameHeight - (fold?.height ?? 0))
+                    let hidesDefaultMenuButton = activeV2?.showsPauseButton(in: padCanvasSize, fitsDeck: pad?.scale != nil) == true && pad != nil
 
-                        if let pad {
+                    Group {
+                        if let screenRect, let pad {
                             ZStack {
                                 Color.black
-                                VirtualControllerView(
-                                    layoutSnapshot: pad.layout,
-                                    skinDescriptor: effectivePadSkinDescriptor,
-                                    touchActionSession: touchActionSession,
-                                    largeLayout: usesLargeLayout(windowSize: screen),
-                                    fitScale: pad.scale,
-                                    onShortcut: runPadShortcut
-                                )
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                framedGameSurface(screenRect: screenRect)
+                                virtualPadView(pad: pad, isLandscape: false, screen: screen, activeV2: activeV2, deckTop: gameHeight)
+                                    .frame(width: geo.size.width, height: deckHeight)
+                                    .id(padRebuildToken)
+                                    .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                             }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .id(padRebuildToken)
+                            .frame(width: geo.size.width, height: deckHeight)
+                        } else {
+                            VStack(spacing: 0) {
+                                gameSurface
+                                    .frame(height: gameHeight)
+                                    .clipped()
+                                    .overlay { gameOverlays }
+                                if let fold {
+                                    Color.black.frame(height: fold.height)
+                                }
+
+                                if let pad {
+                                    ZStack {
+                                        Color.black
+                                        virtualPadView(pad: pad, isLandscape: false, screen: screen, activeV2: activeV2)
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                            .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                    }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .id(padRebuildToken)
+                                }
+                            }
                         }
                     }
                     .overlay(alignment: .topTrailing) {
-                        if showsMenuButton {
+                        if hidesDefaultMenuButton {
+                            if noJITFallbackActive {
+                                noJITLabel
+                                    .padding(.top, 8)
+                                    .padding(.trailing, 4)
+                                    .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                            }
+                        } else if showsMenuButton {
                             menuButtonCluster()
                                 .padding(.top, 8)
                                 .padding(.trailing, 4)
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
                         }
                     }
+                    .onChange(of: hidesDefaultMenuButton, initial: true) { _, hides in skinHasPauseButton = hides }
                     .ignoresSafeArea(.container, edges: .bottom)
                     // Black fills the top safe area the game stays out of. The root is black only after a boot.
                     .background(Color.black.ignoresSafeArea())
@@ -377,13 +395,84 @@ struct GameScreenView: View {
     /// The performance overlay can sit in the menu button's corner: position 1 is top left, 3 is top right.
     private var overlayTopInset: CGFloat {
         let corner = layoutDirection == .rightToLeft && !screenIsLandscape ? 1 : 3
-        return showsMenuButton && settings.osdPreset != .off && settings.osdPerformancePosition == corner
+        return showsMenuButton && !skinHasPauseButton && settings.osdPreset != .off && settings.osdPerformancePosition == corner
             && !appState.externalDisplayConnected ? 46 : 0
     }
 
+    private var gameSurface: some View {
+        PhoneGameSurface()
+            .onTapGesture { revealMenuButtonBriefly() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Game display"))
+            .accessibilityAddTraits(.isImage)
+            .accessibilityHint(Text("VoiceOver image recognition can read on-screen text."))
+    }
+
+    private var gameOverlays: some View {
+        ZStack {
+            menuRevealTapCatcher
+            AccessibilityHUDMirror()
+            dynamicCrosshairOverlay
+        }
+    }
+
+    private func framedGameSurface(screenRect: CGRect) -> some View {
+        gameSurface
+            .overlay { gameOverlays }
+            .frame(width: screenRect.width, height: screenRect.height)
+            .clipped()
+            .position(x: screenRect.midX, y: screenRect.midY)
+    }
+
+    private func virtualPadView(pad: PadPlacement, isLandscape: Bool, screen: CGSize, activeV2: SkinManifestRuntimeLayout?, deckTop: CGFloat = 0) -> some View {
+        VirtualControllerView(
+            isLandscape: isLandscape,
+            layoutSnapshot: pad.layout,
+            skinDescriptor: effectivePadSkinDescriptor,
+            touchActionSession: touchActionSession,
+            largeLayout: usesLargeLayout(windowSize: screen),
+            fitScale: pad.scale,
+            onShortcut: runPadShortcut,
+            onPauseMenu: openPauseMenu,
+            preloadedV2Layout: activeV2,
+            usesParentV2Layout: true,
+            deckTop: deckTop
+        )
+    }
+
+    private func activeV2Layout(descriptor: VPadSkinDescriptor, isLandscape: Bool, screen: CGSize) -> SkinManifestRuntimeLayout? {
+        SkinManifestRuntimeLayout.cached(
+            for: descriptor,
+            isLandscape: isLandscape,
+            device: usesLargeLayout(windowSize: screen) ? .ipad : .iphone,
+            screenClass: SkinManifestRuntimeLayout.currentScreenClass(),
+            skinLibrary: skinLibrary
+        )
+    }
+
+    private func openPauseMenu() {
+        guard overlay.overlayRoute == .hidden, !shortcuts.operationActive, !overlay.macroSession.isActive else { return }
+        controllerInput?.setMenuActive(true)
+        MenuAudioPackManager.shared.playEvent(.tabTransition)
+        if settings.controller.hapticFeedback { GameEventHaptics.shared.light.impactOccurred() }
+        refreshRuntimeMenuState()
+        overlay.overlayRoute = .paused
+    }
+
     @ViewBuilder
-    private func menuButtonOverlay(noJITBelow: Bool) -> some View {
-        if showsMenuButton {
+    private func menuButtonOverlay(noJITBelow: Bool, hideMenuButton: Bool = false) -> some View {
+        if hideMenuButton {
+            if noJITFallbackActive {
+                VStack {
+                    HStack {
+                        Spacer()
+                        noJITLabel
+                    }
+                    .padding([.top, .trailing], 8)
+                    Spacer()
+                }
+            }
+        } else if showsMenuButton {
             VStack {
                 HStack {
                     Spacer()
@@ -404,11 +493,7 @@ struct GameScreenView: View {
 
     private func menuButton() -> some View {
         Button {
-            controllerInput?.setMenuActive(true)
-            MenuAudioPackManager.shared.playEvent(.tabTransition)
-            if settings.controller.hapticFeedback { GameEventHaptics.shared.light.impactOccurred() }
-            refreshRuntimeMenuState()
-            overlay.overlayRoute = .paused
+            openPauseMenu()
         } label: {
             menuButtonLabel
         }
