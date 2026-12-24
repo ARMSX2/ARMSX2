@@ -69,8 +69,8 @@ internal enum class Field {
     Milestones, Gate, Gates, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
     GadgetL1, GadgetL2, GadgetR2, Goals, Gems, DarkEco, LightEco, Guns, Powers, Changed, Event, Pilot, LapRecord,
     Factor, Aim, Medal, AimCount, Eliminated,
-    StoryStep, LimitForm, LimitLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Rescued,
-    Civilians, Points,
+    StoryStep, LimitForm, LimitLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Tasks,
+    Points,
 }
 
 /** One sample of a game's own gauges. */

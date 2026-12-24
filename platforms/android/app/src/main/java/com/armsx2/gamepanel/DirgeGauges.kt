@@ -26,7 +26,7 @@ internal class DirgeGauges : GameGauges() {
     override fun stays(name: String): Boolean = name != "map" && name != "goal"
 
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
-        for (name in listOf("map", "goal", "items")) textures[name]?.let { put(name, it) }
+        for (name in listOf("map", "goal", "items", "tasks")) textures[name]?.let { put(name, it) }
         for ((name, cut) in CUTS) textures[cut.from]?.let { put(name, Bitmap.createBitmap(it, cut.x, cut.y, cut.w, cut.h)) }
         // Its light is on black, which is only added to what is there in the game.
         this["glow"]?.let { put("glow", light(it)) }
@@ -84,6 +84,8 @@ internal class DirgeGauges : GameGauges() {
 
     private var from: FloatArray? = null
     private var rows = emptyList<ItemRow>()
+    private var tasksFrom: FloatArray? = null
+    private var tasks = emptyList<String>()
     private var goalFrom: FloatArray? = null
     private var goal = listOf("", "")
 
@@ -98,6 +100,11 @@ internal class DirgeGauges : GameGauges() {
         if (items !== from) {
             from = items
             rows = List((items?.size ?: 0) / 8) { ItemRow(items!![it * 8].toRawBits(), text(items, it * 8 + 1, 7)) }
+        }
+        val names = pictures.numbers("tasks")
+        if (names !== tasksFrom) {
+            tasksFrom = names
+            tasks = List((names?.size ?: 0) / 8) { text(names!!, it * 8, 8) }
         }
         val texts = pictures.numbers("goal")
         if (texts !== goalFrom) {
@@ -129,19 +136,29 @@ internal class DirgeGauges : GameGauges() {
         record(v, 966f, top + grow(6f, 14f), head - 14f)
 
         val goalTop = bottom - grow(60f, 72f)
-        val countTop = goalTop - grow(48f, 60f)
+        // With one task there is a row for all that is counted, and with more they have a row of their own.
+        val perRow = if (v[Field.Tasks] > 1) listOf(3, v[Field.Tasks]) else listOf(3 + v[Field.Tasks])
+        val countHeight = grow(48f, 60f)
+        val countTop = goalTop - countHeight * perRow.size
         val from = top + head
         goal(goalTop, bottom - 4f - goalTop)
-        counters(v, countTop, goalTop - countTop - 6f)
+        counters(v, countTop, countHeight, perRow)
         val height = countTop - 8f - from
-        if (open) {
+        if (open && v[Field.Scene] > 0) {
             bag(v, EDGE, from, WIDTH - 2 * EDGE, height)
+            return
+        }
+        val side = WIDTH - EDGE - SPLIT - 18f
+        if (v[Field.Scene] == 0) {
+            // Where there is no map the bag has its room.
+            bag(v, EDGE, from, SPLIT - EDGE, height)
+            gun(v, SPLIT + 18f, from, side, height)
             return
         }
         map(v, EDGE, from, SPLIT - EDGE, height)
         val gunHeight = grow(322f, 430f)
-        gun(v, SPLIT + 18f, from, WIDTH - EDGE - SPLIT - 18f, gunHeight)
-        bag(v, SPLIT + 18f, from + gunHeight + 10f, WIDTH - EDGE - SPLIT - 18f, height - gunHeight - 10f)
+        gun(v, SPLIT + 18f, from, side, gunHeight)
+        bag(v, SPLIT + 18f, from + gunHeight + 10f, side, height - gunHeight - 10f)
     }
 
     // ---- The lettering ----
@@ -241,7 +258,7 @@ internal class DirgeGauges : GameGauges() {
         part("emblem", 17f, 40f, 70f, 14f)
         part("tip", 194f, 22f, 56f, 14f)
         if (!drawn) {
-            line(x(60f), y(22f), x(232f), y(22f), SILVER, 4f)
+            line(x(103f), y(22f), x(232f), y(22f), SILVER, 4f)
             line(x(60f), y(37f), x(192f), y(37f), SILVER, 4f)
             disc(x(41f), y(37f), 13f * ky, STEEL)
             disc(x(41f), y(37f), 9f * ky, Pen.BLACK)
@@ -291,8 +308,7 @@ internal class DirgeGauges : GameGauges() {
         val from = y + title
         val high = h - title
         box(x, from, w, high, Pen.BLACK, 0f)
-        if ("map" in pictures && v[Field.Scene] > 0) sheet(v, x, from, w, high)
-        else write(if (discToCome) "" else "No map", x + w / 2, from + high / 2, 24f, ROSE, CENTER)
+        if (!discToCome || "map" in pictures) sheet(v, x, from, w, high)
         edge(x, from, w)
         edge(x, from + high, w, down = false)
         onTap(x, y, w, h) { whole = !whole }
@@ -320,7 +336,13 @@ internal class DirgeGauges : GameGauges() {
 
         canvas.save()
         canvas.clipRect(inX, inY, inX + inW, inY + inH)
-        picture("map", inX - window.left * k, inY - window.top * k, SIDE * k, SIDE * k)
+        if (!picture("map", inX - window.left * k, inY - window.top * k, SIDE * k, SIDE * k)) {
+            // At least the squares of the game's grid.
+            for (i in 0..16) {
+                line(inX + (i * 32f - window.left) * k, inY, inX + (i * 32f - window.left) * k, inY + inH, 0x66b07a78, 2f)
+                line(inX, inY + (i * 32f - window.top) * k, inX + inW, inY + (i * 32f - window.top) * k, 0x66b07a78, 2f)
+            }
+        }
         for (i in 0 until v[Field.Nearby].coerceIn(0, MARKS)) mark(v, i, window, inX, inY, inW, inH)
         player(v, inX + (px - window.left) * k, inY + (py - window.top) * k)
         canvas.restore()
@@ -444,19 +466,30 @@ internal class DirgeGauges : GameGauges() {
             val part = item(gun.slot(i))
             val line = y + upper + 38f + (i + .5f) * row
             icon(SLOT_ICONS[i], x + 14f, line, min(row, 40f), if (part == null) 0x66 else 0xff)
-            if (part != null) write(part.name, x + 64f, line, min(row * .62f, 23f), Pen.INK, room = w - 78f)
-            else line(x + 66f, line, x + 110f, line, 0x66b07a78, 3f)
+            if (part != null) write(part.name, x + 60f, line, min(row * .62f, 22f), Pen.INK, room = w - 72f - OTHERS)
+            else line(x + 62f, line, x + 106f, line, 0x66b07a78, 3f)
+        }
+
+        // The other two, with what is in them.
+        val left = x + w - OTHERS + 6f
+        val high = (h - upper - 24f) / (GUNS - 1)
+        for ((n, i) in (0 until GUNS).filter { it != number }.withIndex()) {
+            val other = Gun(v, i)
+            val from = y + upper + 18f + n * high
+            box(left, from, OTHERS - 16f, high - 8f, 0x66401818, 4f)
+            if (!picture("number$i", left + 8f, from + 8f, 22f, 28f, FAINT)) label("${i + 1}", left + 19f, from + 32f, 30f, FAINT, CENTER, bold = true)
+            silhouette(other, left + 40f, from + 6f, OTHERS - 66f, high * .46f, 0xff9a5a5c.toInt())
+            write(if (other.rounds < 0) "-" else "${other.rounds}/${other.holds}", left + OTHERS - 28f, from + high * .7f, 19f, PALE, RIGHT, OTHERS - 40f, wide = true)
         }
     }
 
     /** The gun's own form on the game's display, of a barrel and a frame. */
-    private fun Pen.silhouette(gun: Gun, x: Float, y: Float, w: Float, h: Float) {
+    private fun Pen.silhouette(gun: Gun, x: Float, y: Float, w: Float, h: Float, color: Int = 0xffc4686c.toInt()) {
         val frame = FRAMES.getOrNull(gun.frame - 1) ?: return
         val barrel = BARRELS.getOrNull(gun.barrel - 1)?.takeIf { gun.frame <= 3 }
         val wide = frame.w + (barrel?.w ?: 0)
         val k = min(w / (wide * 1.17f), h / 28f)
         val base = y + h
-        val color = 0xffc4686c.toInt()
         picture("frame${gun.frame}", x, base - frame.h * k, frame.w * k * 1.17f, frame.h * k, color)
         if (barrel != null) picture("barrel${gun.barrel}", x + frame.w * k * 1.17f, base - (frame.h + 1) * k, barrel.w * k * 1.17f, barrel.h * k, color)
     }
@@ -481,23 +514,27 @@ internal class DirgeGauges : GameGauges() {
     private fun Pen.bag(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         val title = grow(42f, 48f)
         plate("Item", x, y, 170f, title - 4f)
-        sign(x + w - title + 4f, y, title - 4f, plus = !open)
+        // Where all of it shows already a tap has nothing to do.
+        val small = !open && v[Field.Scene] > 0
+        if (v[Field.Scene] > 0) {
+            sign(x + w - title + 4f, y, title - 4f, plus = small)
+            onTap(x, y, w, h) { open = !open }
+        }
         write("${v[Field.Bagged]}/${v[Field.BagCap]}", x + w - title - 10f, y + title / 2 - 2f, title * .42f, PALE, RIGHT, wide = true)
         val from = y + title
         box(x, from, w, h - title, 0x80000000.toInt(), 0f)
         edge(x, from, w)
-        onTap(x, y, w, h) { open = !open }
         // The parts of the gun in hand are above the small list, and it leaves out what he has none of.
         val rows = List(v[Field.BagRows].coerceIn(0, ROWS)) { Row(v, it) }
-        val shown = if (open) rows else rows.filter { it.count > 0 && !it.fitted }
-        val columns = if (open) 3 else 1
+        val shown = if (!small) rows else rows.filter { it.count > 0 && !it.fitted }
+        val columns = (w / 360f).toInt()
         val wide = w / columns
         val space = h - title - 16f
-        val high = if (open) space / ((ROWS + columns - 1) / columns) else space / (space / grow(38f, 46f)).toInt().coerceAtLeast(1)
+        val high = if (!small) min(grow(44f, 50f), space / ((shown.size + columns - 1) / columns).coerceAtLeast(1)) else space / (space / grow(38f, 46f)).toInt().coerceAtLeast(1)
         val room = (space / high + .5f).toInt() * columns
-        val fits = if (shown.size > room) shown.take(room - 1) else shown
-        for ((n, row) in fits.withIndex()) row(row, row.index == v[Field.Chosen], x + n / (room / columns) * wide, from + 12f + n % (room / columns) * high, wide, high)
-        if (fits.size < shown.size) write("+${shown.size - fits.size}", x + w - 14f, from + 12f + space - high / 2, 22f, ROSE, RIGHT, wide = true)
+        // Where not all of them fit, the one that he can use now is always there.
+        val first = (shown.indexOfFirst { it.index == v[Field.Chosen] } - room / 2).coerceIn(0, maxOf(0, shown.size - room))
+        for ((n, row) in shown.drop(first).take(room).withIndex()) row(row, row.index == v[Field.Chosen], x + n / (room / columns) * wide, from + 12f + n % (room / columns) * high, wide, high)
     }
 
     /** One of the [Field.BagRows], as GamePanels::DIRGE_ROWS describes it. */
@@ -520,25 +557,38 @@ internal class DirgeGauges : GameGauges() {
         val color = if (chosen) Pen.INK else if (row.count > 0) PALE else FAINT
         icon(KIND_ICONS[thing.kind], x + 14f, middle, 34f)
         if (row.fitted) picture("fitted", x + 32f, middle, 18f, 17f)
-        val count = write("${row.count}", x + w - 14f, middle, 23f, color, RIGHT, wide = true)
+        // The game gives no number for the parts of guns, of which there is one each.
+        val count = if (thing.kind ushr 4 == PARTS_OF_GUNS && row.count < 2) 0f else write("${row.count}", x + w - 14f, middle, 23f, color, RIGHT, wide = true)
         write(thing.name, x + 60f, middle, 22f, color, room = w - 90f - count)
     }
 
     // ---- Below ----
 
-    private fun Pen.counters(v: GamePanelFrame, y: Float, h: Float) {
-        val all = listOfNotNull(
-            "Killchains" to "${v[Field.Killchains]}", "Accuracy" to "${v[Field.Accuracy]}%", "Critical Hits" to "${v[Field.Criticals]}",
-            // Not every part of the game has some.
-            ("Civilians" to "${v[Field.Rescued]}/${v[Field.Civilians]}").takeIf { v[Field.Civilians] > 0 },
-        )
-        val w = (WIDTH - 2 * EDGE + 10f) / all.size
-        for ((i, pair) in all.withIndex()) {
-            val x = EDGE + i * w
-            box(x, y, w - 10f, h, 0x66000000, 0f)
-            line(x, y + h, x + w - 10f, y + h, 0xff8f4644.toInt(), 3f)
-            val value = write(pair.second, x + w - 22f, y + h / 2, h * .5f, Pen.INK, RIGHT, wide = true)
-            write(pair.first, x + 12f, y + h / 2, h * .48f, ROSE, room = w - 50f - value)
+    private fun Pen.counters(v: GamePanelFrame, y: Float, height: Float, perRow: List<Int>) {
+        val all = listOf("Killchains" to "${v[Field.Killchains]}", "Accuracy" to "${v[Field.Accuracy]}%", "Critical Hits" to "${v[Field.Criticals]}") +
+            List(v[Field.Tasks]) {
+                val bits = v.values[Field.Points.ordinal + TASKS_AT + it]
+                tasks.getOrElse(bits ushr 24) { "" } to "${bits ushr 12 and 0xfff}/${bits and 0xfff}"
+            }
+        val h = height - 6f
+        val name = h * .48f
+        val number = h * .5f
+        for ((row, count) in perRow.withIndex()) {
+            val cells = if (row == 0) all.take(count) else all.takeLast(count)
+            // Each has the room that it needs, and an equal part of the rest.
+            val needed = cells.map { (pictures.width(PLAIN, it.first) * name + pictures.width(WIDE, it.second) * number) / 11f * STRETCH + 44f }
+            val room = WIDTH - 2 * EDGE - (count - 1) * 10f
+            val rest = (room - needed.sum()) / count
+            var x = EDGE
+            val top = y + row * height
+            for ((i, cell) in cells.withIndex()) {
+                val w = if (rest >= 0) needed[i] + rest else needed[i] * room / needed.sum()
+                box(x, top, w, h, 0x66000000, 0f)
+                line(x, top + h, x + w, top + h, 0xff8f4644.toInt(), 3f)
+                val value = write(cell.second, x + w - 12f, top + h / 2, number, Pen.INK, RIGHT, wide = true)
+                write(cell.first, x + 12f, top + h / 2, name, ROSE, room = w - 38f - value)
+                x += w + 10f
+            }
         }
     }
 
@@ -559,13 +609,19 @@ internal class DirgeGauges : GameGauges() {
         private const val SPLIT = 744f
 
         /** The bit of the picture "goal" among the parts, which is the last of the textures in memory. */
-        private const val GOAL_PART = 1 shl 7
+        private const val GOAL_PART = 1 shl 8
 
         private const val GUNS = 3
+
+        /** How wide the column with the other guns is. */
+        private const val OTHERS = 176f
+
         private const val PARTS = 5
+        private const val PARTS_OF_GUNS = 0x703
         private const val MARKS = 8
         private const val MARKS_AT = 15
-        private const val ROWS_AT = MARKS_AT + MARKS
+        private const val TASKS_AT = MARKS_AT + MARKS
+        private const val ROWS_AT = TASKS_AT + 4
         private const val ROWS = GamePanelFrame.POINT_COUNT - ROWS_AT
         private const val FITTED = 0x8000
 

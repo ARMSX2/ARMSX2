@@ -285,8 +285,7 @@ namespace GamePanels
 		Killchains, // since the start of the chapter, like the next ones
 		Accuracy, // in percent
 		Criticals,
-		Rescued, // of the Civilians
-		Civilians,
+		Tasks, // what else the game counts in this chapter, such as civilians that he has saved
 		Points,
 	};
 
@@ -950,8 +949,13 @@ namespace GamePanels
 	inline constexpr u32 DIRGE_MARKS_AT = DIRGE_GUNS * DIRGE_GUN_SIZE;
 	inline constexpr u32 DIRGE_MARKS = 8;
 
+	/// Tasks things that the game counts, a value each: the number of its row in the picture "tasks" (from bit 24), how many there
+	/// are (from bit 12) and how many there can be (from bit 0).
+	inline constexpr u32 DIRGE_TASKS_AT = DIRGE_MARKS_AT + DIRGE_MARKS;
+	inline constexpr u32 DIRGE_TASKS = 4;
+
 	/// The rest is BagRows rows of the bag: how many he has (high), whether the thing is fitted to a gun, and the item.
-	inline constexpr u32 DIRGE_ROWS_AT = DIRGE_MARKS_AT + DIRGE_MARKS;
+	inline constexpr u32 DIRGE_ROWS_AT = DIRGE_TASKS_AT + DIRGE_TASKS;
 	inline constexpr u32 DIRGE_ROWS = POINT_COUNT - DIRGE_ROWS_AT;
 	inline constexpr s32 DIRGE_FITTED = 0x8000;
 

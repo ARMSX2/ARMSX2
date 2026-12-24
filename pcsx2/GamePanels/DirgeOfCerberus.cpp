@@ -46,6 +46,18 @@ namespace GamePanels
 
 		constexpr u32 RECORD = 0x46d448, COUNTERS = 0x46d428;
 
+		/// The game has a number for each of the counters. A task of the chapter has three: which one it is, or 0 without one, how
+		/// far he is and how far he can get. TASK_NAMES has the number of the text for each task.
+		constexpr u32 FIRST_COUNTER = 0x10, CRITICALS = 3, ACCURACY = 10, KILLCHAINS = 52;
+		constexpr struct
+		{
+			u32 name, now, most;
+		} TASKS[DIRGE_TASKS] = {{42, 16, 17}, {43, 33, 34}, {44, 35, 36}, {45, 37, 38}};
+		constexpr u32 TASK_NAMES = 0x479558, TASK_COUNT = 40;
+
+		/// The texts of the game are in groups of 1024. Each group has the number of its texts, and then where they are.
+		constexpr u32 TEXTS = 0x1fe0020, TEXT_GROUPS = 0x1fe0028;
+
 		/// The one who is played: where he stands, and which way he looks.
 		constexpr u32 PLAYER = 0x46d490, PLAYER_LOOK = 0x4040, PLAYER_PLACE = 0x4050;
 		constexpr float LONGEST_WAY = 1e6f;
@@ -532,11 +544,15 @@ namespace GamePanels
 			f[Level] = m.Read<u16>(record + 0xe);
 			f[Experience] = m.Read<s32>(record + 0x10);
 			f[ExperienceCap] = m.Read<s32>(record + 0x40);
-			f[Killchains] = m.Read<s32>(counters + 0x3c);
-			f[Accuracy] = m.Read<s32>(counters + 0x38);
-			f[Criticals] = m.Read<s32>(counters + 0x1c);
-			f[Rescued] = m.Read<s32>(counters + 0x50);
-			f[Civilians] = m.Read<s32>(counters + 0x54);
+			const auto counter = [&](u32 number) { return m.Read<s32>(counters + FIRST_COUNTER + number * 4); };
+			f[Killchains] = counter(KILLCHAINS);
+			f[Accuracy] = counter(ACCURACY);
+			f[Criticals] = counter(CRITICALS);
+			for (const auto& [name, now, most] : TASKS)
+			{
+				if (const s32 task = counter(name); task > 0 && task < static_cast<s32>(TASK_COUNT))
+					f[Points + DIRGE_TASKS_AT + f[Tasks]++] = task << 24 | std::clamp(counter(now), 0, 0xfff) << 12 | std::clamp(counter(most), 0, 0xfff);
+			}
 			ReadMap(m, f);
 			return true;
 		}
@@ -632,6 +648,37 @@ namespace GamePanels
 		}
 
 		constexpr Drawing ITEM_NAMES{GatherNames, DrawNames};
+
+		struct TaskName
+		{
+			char name[32];
+		};
+
+		bool GatherTasks(Bytes memory, Buffer& data)
+		{
+			const Memory m{memory};
+			std::vector<TaskName> tasks(TASK_COUNT);
+			for (u32 i = 1; i < TASK_COUNT; i++)
+			{
+				const u32 number = m.Read(TASK_NAMES + i * 4), group = number < m.Read(TEXTS) ? m.Object(TEXT_GROUPS + (number >> 10) * 4) : 0;
+				if (!group || (number & 0x3ff) >= m.Read<u16>(group))
+					return false;
+				const u8* text = memory.data() + group + m.Read<u16>(group + 2 + (number & 0x3ff) * 2);
+				Letters(text, memory.data() + memory.size()).copy(tasks[i].name, sizeof(tasks[i].name) - 1);
+			}
+			const u8* first = reinterpret_cast<const u8*>(tasks.data());
+			data.assign(first, first + tasks.size() * sizeof(TaskName));
+			return true;
+		}
+
+		bool DrawTasks(Bytes data, const Publish& publish)
+		{
+			std::vector<TaskName> tasks(data.size() / sizeof(TaskName));
+			std::memcpy(tasks.data(), data.data(), tasks.size() * sizeof(TaskName));
+			return !tasks.empty() && PublishNumbers(publish, "tasks", tasks);
+		}
+
+		constexpr Drawing TASK_LIST{GatherTasks, DrawTasks};
 
 		/// What GatherGoal keeps in front of the file with the texts.
 		struct GoalNames
@@ -801,6 +848,7 @@ namespace GamePanels
 			{"letters", 512, 256, 4, Layout::HighTop, 0x30000, 0x47c3a0, 0x3898b7a3, 0x508b87f1},
 			{"more", 512, 256, 4, Layout::HighTop, 0x30000, 0x47c360, 0x3898b7a3, 0x4074330e},
 			{.name = "items", .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &ITEM_NAMES},
+			{.name = "tasks", .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &TASK_LIST},
 			{.name = "goal", .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &GOAL},
 		};
 	} // namespace
