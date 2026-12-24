@@ -393,8 +393,7 @@ tasks.named("clean") {
 // cannot. Use PadModal instead (ui/common/PadModal.kt), which is authored at the call site and
 // drawn by one host above every surface.
 //
-// A check rather than a test because CI runs an assemble and never runs tests, so a unit test here
-// would need a workflow change and would still be skippable locally.
+// A check rather than a test because every build runs it, and a unit test runs only when asked for.
 //
 // Escape hatch, if a genuine exception ever turns up: add the file's path to `allowed` below, with
 // a comment saying why the pad does not need to reach it.
