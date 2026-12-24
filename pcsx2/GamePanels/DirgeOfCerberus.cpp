@@ -48,7 +48,7 @@ namespace GamePanels
 
 		/// The game has a number for each of the counters. A task of the chapter has three: which one it is, or 0 without one, how
 		/// far he is and how far he can get. TASK_NAMES has the number of the text for each task.
-		constexpr u32 FIRST_COUNTER = 0x10, CRITICALS = 3, ACCURACY = 10, CHAPTER = 14, KILLCHAINS = 52;
+		constexpr u32 FIRST_COUNTER = 0x10, SHOTS = 1, HITS = 2, CRITICALS = 3, CHAPTER = 14, KILLCHAINS = 52;
 		constexpr struct
 		{
 			u32 name, now, most;
@@ -548,7 +548,9 @@ namespace GamePanels
 			f[ExperienceCap] = m.Read<s32>(record + 0x40);
 			const auto counter = [&](u32 number) { return m.Read<s32>(counters + FIRST_COUNTER + number * 4); };
 			f[Killchains] = counter(KILLCHAINS);
-			f[Accuracy] = counter(ACCURACY);
+			// The game works it out when its page opens and keeps that one, which is old by the next shot.
+			const s64 shots = counter(SHOTS), hits = counter(HITS);
+			f[Accuracy] = shots <= 0 || hits <= 0 ? 0 : hits >= shots ? 100 : static_cast<s32>(std::clamp<s64>(hits * 100 / shots, 1, 99));
 			f[Criticals] = counter(CRITICALS);
 			if (const s32 chapter = counter(CHAPTER); chapter > 0 && chapter < static_cast<s32>(CHAPTER_COUNT))
 				f[Chapter] = static_cast<s32>(TASK_COUNT) + chapter;
