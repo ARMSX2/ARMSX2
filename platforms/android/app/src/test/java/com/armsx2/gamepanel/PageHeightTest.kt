@@ -259,6 +259,16 @@ class PageHeightTest {
             for (i in 0 until 4) v.put(3 * i, 999 shl 16 or 999, 999 shl 16 or 999, (i + 1 shl 21) or (99 shl 25) or if (i == 2) 0x100040 else 0)
             v.put(16, *IntArray(12) { 99 shl 9 or it + 1 }).put(28, "Shopping District, North")
         },
+        PanelGame.Underground to listOf(
+            frame(*nitrous, Field.Shown to 23, Field.Scene to 1003, Field.Nearby to 7, Field.Board to 6),
+            frame(*nitrous, Field.Shown to 35, Field.Scene to 1301, Field.Nearby to 1, Field.Board to 6, Field.Score to 99999999),
+            frame(*nitrous, Field.Shown to 22, Field.Laps to 0, Field.Lap to 99, Field.Scene to 1003),
+            frame(*nitrous, Field.Shown to 0, Field.Scene to 1003),
+            frame(*nitrous, Field.Shown to 7),
+        ).onEach { v ->
+            v.put(RoadSign.COURSE_AT, "A course with a long name 12")
+            for (i in 0 until 6) v.put(28 + 6 * i, "Player 12345").put(32 + 6 * i, if (i == 3) 599999 else -599999, i / 5)
+        },
         PanelGame.WipeoutFusion to listOf(
             arrayOf(Field.Event to 4),
             arrayOf(Field.Event to 4, Field.Lap to 0),

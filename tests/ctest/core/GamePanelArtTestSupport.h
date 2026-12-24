@@ -104,7 +104,7 @@ namespace GamePanelTest
 
 	/// The bytes a game keeps in main memory for a texture it sends as a half-size picture: fill GS memory with the
 	/// texture as it will be read, then take it out again in the format it is sent in.
-	inline std::vector<u8> UploadPixels(GSLocalMemory& mem, int width, int height, int depth)
+	inline std::vector<u8> UploadPixels(GSLocalMemory& mem, int width, int height, int depth, int (*index)(int x, int y, int depth) = IndexAt)
 	{
 		const int sent_width = std::max(128 / depth, width);
 		const u32 buffer = std::max(1, sent_width / 64), sent_buffer = std::max(1, sent_width / 2 / 64);
@@ -113,9 +113,9 @@ namespace GamePanelTest
 			for (int x = 0; x < width; x++)
 			{
 				if (depth == 4)
-					mem.WritePixel4(x, y, IndexAt(x, y, 4), 0, buffer);
+					mem.WritePixel4(x, y, index(x, y, 4), 0, buffer);
 				else
-					mem.WritePixel8(x, y, IndexAt(x, y, 8), 0, buffer);
+					mem.WritePixel8(x, y, index(x, y, 8), 0, buffer);
 			}
 		}
 		std::vector<u8> bytes;

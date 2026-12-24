@@ -39,6 +39,9 @@ class NeedForSpeedGaugesTest {
         assertEquals("0x40", value("ROAD_GOAL"))
         assertEquals("0x20", value("ROAD_DONE"))
         assertEquals("INT32_MIN", value("BOARD_NO_GAP"))
+        assertEquals("${RoadSign.HEADING_AT}", value("HEADING_AT"))
+        assertEquals("a number for each mark, then the name", RoadSign.COURSE_AT, RoadSign.HEADING_AT + RoadSign.HEADING_AT / 2)
+        assertEquals(RoadRacer.AT, RoadSign.COURSE_AT + RoadSign.COURSE_SIZE)
     }
 
     @Test fun aMarkHasItsPlaceItsColourAndItsKind() {
