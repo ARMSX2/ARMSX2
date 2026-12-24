@@ -38,6 +38,22 @@ namespace GamePanels
 		return bytes;
 	}
 
+	bool PublishTim2(std::span<const u8> data, const char* name, const Publish& publish)
+	{
+		// The file's header can take up as much as a line of the cache, and so can that of the picture.
+		constexpr u32 magic = 0x324d4954;
+		const u32 start = data.size() > 0x10 && data[5] ? 0x80 : 0x10;
+		if (data.size() < start + 0x30 || Word(data.data()) != magic)
+			return false;
+		const u8* const p = data.data() + start;
+		const u32 pixels = Word(p + 8), header = Word(p + 12) & 0xffff, at = start + header;
+		const int width = Word(p + 20) & 0xffff, height = Word(p + 20) >> 16;
+		if (width > 1024 || height > 1024 || at > data.size() || pixels > data.size() - at)
+			return false;
+		const Texture texture = {name, width, height, p[19] == 5 ? 8 : 4, Layout::Linear, 0, 0};
+		return Decode(texture, data.subspan(at, pixels), data.subspan(at + pixels), publish);
+	}
+
 	DiscFile FindFile(const SectorReader& read, std::string_view path)
 	{
 		// ISO 9660. The volume's description has the entry of the root directory in it.

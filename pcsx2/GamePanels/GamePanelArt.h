@@ -98,6 +98,9 @@ namespace GamePanels
 	bool Decode(const Texture& texture, std::span<const u8> pixels, std::span<const u8> palette, const Publish& publish,
 		int tile = -1);
 
+	/// Decodes and publishes a picture in Sony's own format, TIM2, with 16 or 256 colours. False when the data is none.
+	bool PublishTim2(std::span<const u8> data, const char* name, const Publish& publish);
+
 	/// Graphics memory after a transfer of 32-bit pixels to its start, with this many in a row.
 	std::vector<u8> InGraphics(std::span<const u8> sent, int width);
 

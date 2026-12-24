@@ -73,6 +73,7 @@ namespace GamePanels
 		ValkyrieProfile2,
 		TalesOfTheAbyss,
 		JakX,
+		DevilMayCry,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -370,6 +371,16 @@ namespace GamePanels
 		// are the party in its order, or the ones in a fight, where Selected is the one that the player moves, or -1.
 		AbyssPlace, // an AbyssWhere
 		AbyssDiary, // stands for the newest page of the synopsis, or 0 without any
+		// Devil May Cry. Scene is the number of the mission's picture in the lowest 8 bits, then the part of the game that he is in and
+		// then the mission as the game's map counts them. Room is his room there with its part of the game above the lowest 8 bits, or
+		// -1 where the game has no map, East and North his place in tenths of the map's units, and Facing goes from its upper edge.
+		// 120 of Magic are one of the game's runes. Held is the place of the devil arm in the game's menu, Equipped the number of the
+		// gun, Weapons a bit for each he owns, as the game numbers them in his bag, and Powers a bit for each move he has learned.
+		// Style is the word for his fighting, from 1, or 0 while it does not show, and TimeLeft is -1 without a clock. Foe is which
+		// name in the game's files belongs to the one with a bar, from 1, or 0 while the game has not told it.
+		Storey, // the floor of the map that he is on, 0 for the first one
+		Tally, // what the game counts beside its clock in some secret missions, or -1
+		InMenu, // whether the game shows its own menu, with gauges of its own
 		Points,
 	};
 
@@ -1607,6 +1618,16 @@ namespace GamePanels
 		ABYSS_FOE_SIZE,
 	};
 	inline constexpr u32 ABYSS_ELEMENTS = 6; // earth, water, fire, wind, light and dark
+
+	/// In Devil May Cry Points holds how many he has of the DANTE_ITEMS, which are vital stars, devil stars, untouchables, holy water,
+	/// yellow orbs and fragments of a blue orb, then the goal's place on the map in its units and its floor, or DANTE_NO_GOAL, the
+	/// flags of the doors that can be locked, 32 to a value with the highest bit first, and up to DANTE_KEYS_MOST other things in
+	/// his bag, with the game's group in the second byte and the number in the first. 0 ends that list.
+	inline constexpr u32 DANTE_ITEMS = 6, DANTE_GOAL = DANTE_ITEMS, DANTE_LOCKS = DANTE_GOAL + 3, DANTE_LOCK_WORDS = 2;
+	inline constexpr u32 DANTE_KEYS = DANTE_LOCKS + DANTE_LOCK_WORDS, DANTE_KEYS_MOST = 16;
+	inline constexpr s32 DANTE_NO_GOAL = -100;
+	inline constexpr u32 DANTE_STAGE_SHIFT = 8, DANTE_MISSION_SHIFT = 16; // of the part of the game and of the mission in Scene
+	inline constexpr u32 DANTE_OTHER_OUTLINE = 8; // a bit of the part: a room of the garden has another outline then
 
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);

@@ -60,6 +60,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     ValkyrieProfile2(::ValkyrieGauges),
     TalesOfTheAbyss(::AbyssGauges),
     JakX(::JakXGauges),
+    DevilMayCry(::DanteGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -89,7 +90,7 @@ internal enum class Field {
     Chapter, Lives, Charms, Bottles, BottlesCap, PersonaPlace, Day, TimeOfDay, Weather, PersonaLevel, Missing, Mapped,
     HealthPotions, ManaPotions, Burden, BurdenCap, Learning, View, Uncovered, Area, Quests, Words, Kit, Pose, Seats, Played,
     Effort, ValkyriePlace, Crystals, Outfit, Treasures, Explored, ActionPoints, HeatLeft, Leading, AbyssPlace, AbyssDiary,
-    Points,
+    Storey, Tally, InMenu, Points,
 }
 
 /** One sample of a game's own gauges. */
