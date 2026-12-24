@@ -27,7 +27,8 @@
 //
 // Every new autosave moves the existing ones one place older and drops the oldest past the keep count.
 // They move only once the new one is complete. Writing it takes a second or more on a phone, and a
-// program that is ended in that time leaves every earlier autosave under its own name.
+// program that is ended in that time leaves every earlier autosave under its own name. Only an interim
+// one, from an app that went out of sight and came back, is replaced instead (Session).
 //
 // These are separate from numbered slots 1-10 and from the resume state
 // ({serial} ({CRC}).resume.p2s, EmuCore/SaveStateOnShutdown), which this code never touches and which
@@ -132,22 +133,32 @@ namespace Autosave
 	/// returned true and the file exists afterwards. What a crash left is put in place first, as List()
 	/// does. This is the whole of SaveNow() apart from reading the VM, kept separate so the failure
 	/// paths can be tested without one.
+	/// With `replace_newest` the new one goes over the newest in one step and the older ones stay where they are.
 	SaveResult RotatedSave(const std::string& newest, int keep,
 		const std::function<bool(const std::string& path, std::string* error)>& save, std::string* error = nullptr,
-		Catalog::FileOps& ops = Catalog::GetRealFileOps());
+		Catalog::FileOps& ops = Catalog::GetRealFileOps(), bool replace_newest = false);
 
 	/// The autosaves that one run of a game writes, by RotatedSave().
 	class Session
 	{
 	public:
-		/// `frame` is the game's frame count. An `interim` autosave is for a phone app that goes out of sight, where
-		/// it can be ended without notice: most times the player comes back and plays on.
+		/// `frame` is the game's frame count. If it is still that of the last autosave, nothing has run since and
+		/// that one is left as it is. Loading a state brings the state's own frame count.
+		///
+		/// An `interim` autosave is for a phone app that goes out of sight, where it can be ended without notice. If
+		/// the player comes back and plays on, the next autosave takes its place. It is kept on top of `keep`, up to
+		/// KEEP_MAX. So however often he looks at another app, the autosaves from before stay.
 		SaveResult Save(const std::string& newest, int keep, bool interim, u32 frame,
 			const std::function<bool(const std::string& path, std::string* error)>& save, std::string* error = nullptr,
 			Catalog::FileOps& ops = Catalog::GetRealFileOps());
 
-		/// The run is over.
-		void End() {}
+		/// The run is over. An interim autosave that was its last one stays.
+		void End() { *this = {}; }
+
+	private:
+		std::string m_newest; // what the last autosave was saved as, empty before the first
+		u32 m_frame = 0;
+		bool m_interim = false;
 	};
 
 	/// The keep count from the settings, clamped to KEEP_MIN..KEEP_MAX.

@@ -1033,6 +1033,188 @@ TEST(AutosaveSave, AListingLeavesTheNewAutosaveToTheSaveThatWritesIt)
 	EXPECT_EQ(Listed(f.newest), (Contents{"left", "new", "gen1", "gen2"}));
 }
 
+namespace
+{
+	// A run of a game whose autosaves hold what the test gives them.
+	struct GameRun
+	{
+		explicit GameRun(Fixture& fixture)
+			: f(fixture)
+		{
+		}
+
+		Autosave::SaveResult Save(const std::string& content, int keep, bool interim, u32 frame,
+			Catalog::FileOps& ops = Catalog::GetRealFileOps())
+		{
+			return session.Save(
+				f.newest, keep, interim, frame,
+				[&](const std::string& path, std::string*) {
+					writes++;
+					WriteState(path, content);
+					return true;
+				},
+				nullptr, ops);
+		}
+
+		Fixture& f;
+		Autosave::Session session;
+		int writes = 0;
+	};
+	constexpr bool INTERIM = true;
+	constexpr bool LASTING = false;
+} // namespace
+
+// The app goes out of sight again and again while a game is open.
+TEST(AutosaveSession, LooksAtAnotherAppCostNoOlderAutosave)
+{
+	for (const int keep : {1, 2, 3, 4})
+	{
+		Fixture f;
+		f.Populate(keep);
+		Contents older;
+		for (int n = 1; n <= keep; n++)
+			older.push_back("gen" + std::to_string(n));
+		const auto with_older = [&](Contents contents) {
+			contents.insert(contents.end(), older.begin(), older.end());
+			return contents;
+		};
+
+		GameRun run(f);
+		for (const u32 look : {1, 2, 3, 4, 5, 6})
+		{
+			const std::string content = "look" + std::to_string(look);
+			EXPECT_EQ(run.Save(content, keep, INTERIM, look * 1000), Autosave::SaveResult::Saved);
+			EXPECT_EQ(Listed(f.newest), with_older({content})) << "keep " << keep;
+		}
+
+		// Closing the game writes the autosave it would have written without them.
+		EXPECT_EQ(run.Save("exit", keep, LASTING, 9000), Autosave::SaveResult::Saved);
+		EXPECT_EQ(Listed(f.newest), with_older({"exit"})) << "keep " << keep;
+
+		// That one is not replaced, and the count is kept again.
+		EXPECT_EQ(run.Save("next", keep, LASTING, 10000), Autosave::SaveResult::Saved);
+		Contents expected{"next", "exit"};
+		expected.insert(expected.end(), older.begin(), older.end());
+		expected.resize(keep);
+		EXPECT_EQ(Listed(f.newest), expected) << "keep " << keep;
+	}
+}
+
+TEST(AutosaveSession, NothingIsWrittenUntilTheGameHasRun)
+{
+	Fixture f;
+	f.Populate(2);
+	GameRun run(f);
+	EXPECT_EQ(run.Save("interval", 3, LASTING, 500), Autosave::SaveResult::Saved);
+	EXPECT_EQ(run.Save("look", 3, INTERIM, 500), Autosave::SaveResult::Saved);
+	EXPECT_EQ(run.writes, 1);
+	EXPECT_EQ(run.Save("next", 3, LASTING, 501), Autosave::SaveResult::Saved);
+	EXPECT_EQ(run.writes, 2);
+	EXPECT_EQ(Listed(f.newest), (Contents{"next", "interval", "gen1"})); // the look did not make it interim
+
+	// One that was deleted meanwhile is not there to be left as it is.
+	fs::remove(f.newest);
+	EXPECT_EQ(run.Save("again", 3, LASTING, 501), Autosave::SaveResult::Saved);
+	EXPECT_EQ(ReadState(f.newest), "again");
+
+	// The frame count of another game says nothing about this one.
+	Fixture other;
+	EXPECT_EQ(run.session.Save(other.newest, 3, LASTING, 501,
+				  [](const std::string& path, std::string*) {
+					  WriteState(path, "other");
+					  return true;
+				  }),
+		Autosave::SaveResult::Saved);
+	EXPECT_EQ(Listed(other.newest), Contents{"other"});
+}
+
+// The player comes back only to close the game: the autosave from when he left is the one of the exit.
+TEST(AutosaveSession, AnInterimAutosaveThatIsTheLastOneStays)
+{
+	Fixture closed;
+	closed.Populate(1);
+	GameRun run(closed);
+	run.Save("look", 3, INTERIM, 700);
+	EXPECT_EQ(run.Save("exit", 3, LASTING, 700), Autosave::SaveResult::Saved);
+	EXPECT_EQ(run.writes, 1);
+	run.Save("later", 3, LASTING, 800);
+	EXPECT_EQ(Listed(closed.newest), (Contents{"later", "look", "gen1"}));
+
+	// The next run of the game does not write over it either.
+	Fixture ended;
+	GameRun first(ended);
+	first.Save("look", 3, INTERIM, 700);
+	first.session.End();
+	first.Save("next run", 3, INTERIM, 700);
+	EXPECT_EQ(Listed(ended.newest), (Contents{"next run", "look"}));
+}
+
+// Another game was put in the drive.
+TEST(AutosaveSession, AnotherGamesAutosaveIsNotReplaced)
+{
+	Fixture f;
+	Fixture other;
+	other.Populate(2);
+	GameRun run(f);
+	run.Save("look", 3, INTERIM, 100);
+	EXPECT_EQ(run.session.Save(other.newest, 3, INTERIM, 200,
+				  [](const std::string& path, std::string*) {
+					  WriteState(path, "other");
+					  return true;
+				  }),
+		Autosave::SaveResult::Saved);
+	EXPECT_EQ(Listed(other.newest), (Contents{"other", "gen1", "gen2"}));
+	EXPECT_EQ(Listed(f.newest), Contents{"look"});
+}
+
+TEST(AutosaveSession, AnAutosaveThatFailsLeavesTheInterimOne)
+{
+	Fixture f;
+	f.Populate(2);
+	GameRun run(f);
+	run.Save("look", 3, INTERIM, 100);
+
+	EXPECT_EQ(run.session.Save(f.newest, 3, INTERIM, 200, [](const std::string& path, std::string*) {
+		Write(path, "half");
+		return false;
+	}),
+		Autosave::SaveResult::SaveFailed);
+	EXPECT_EQ(Listed(f.newest), (Contents{"look", "gen1", "gen2"}));
+
+	FailingOps ops(1);
+	EXPECT_EQ(run.Save("lost", 3, INTERIM, 200, ops), Autosave::SaveResult::RotationFailed);
+	EXPECT_EQ(Listed(f.newest), (Contents{"look", "gen1", "gen2"}));
+	EXPECT_FALSE(f.Has(f.New()));
+
+	// Neither counts as saved, and the interim one is still the one to replace.
+	EXPECT_EQ(run.Save("later", 3, INTERIM, 200), Autosave::SaveResult::Saved);
+	EXPECT_EQ(Listed(f.newest), (Contents{"later", "gen1", "gen2"}));
+}
+
+// The program is ended at any step of an autosave that takes the place of an interim one.
+TEST(AutosaveSession, EndedAtAnyStepNoOlderAutosaveIsLost)
+{
+	bool ended = true;
+	int steps = 0;
+	for (; ended; steps++)
+	{
+		Fixture f;
+		f.Populate(2);
+		GameRun run(f);
+		run.Save("look", 2, INTERIM, 100);
+		EndedOps ops(steps);
+		run.Save("later", 2, INTERIM, 200, ops);
+		ended = ops.Ended();
+
+		Contents listed = Listed(f.newest);
+		ASSERT_GE(listed.size(), 3u) << steps;
+		EXPECT_EQ(listed.front(), "later") << steps;
+		listed.erase(listed.begin(), listed.end() - 2);
+		EXPECT_EQ(listed, (Contents{"gen1", "gen2"})) << steps;
+	}
+	EXPECT_GT(steps, 1);
+}
+
 TEST(AutosaveList, IsEmptyWithoutFilesOrAName)
 {
 	Fixture f;

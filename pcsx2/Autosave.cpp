@@ -240,7 +240,7 @@ namespace Autosave
 
 	SaveResult RotatedSave(const std::string& newest, int keep,
 		const std::function<bool(const std::string& path, std::string* error)>& save, std::string* error,
-		Catalog::FileOps& ops)
+		Catalog::FileOps& ops, bool replace_newest)
 	{
 		if (newest.empty())
 			return SaveResult::NoGame;
@@ -275,7 +275,7 @@ namespace Autosave
 		}
 
 		Rotation rotation(newest, keep, ops);
-		if (!rotation.Begin() || !ops.Rename(written, newest))
+		if ((!replace_newest && !rotation.Begin()) || !ops.Rename(written, newest))
 		{
 			rotation.Rollback();
 			ops.Remove(written);
@@ -292,7 +292,23 @@ namespace Autosave
 		const std::function<bool(const std::string& path, std::string* error)>& save, std::string* error,
 		Catalog::FileOps& ops)
 	{
-		return RotatedSave(newest, keep, save, error, ops);
+		const bool same_game = (newest == m_newest);
+		if (same_game && frame == m_frame && ops.Exists(newest))
+		{
+			// An interim one lasts once an autosave that lasts is asked for.
+			m_interim = m_interim && interim;
+			return SaveResult::Saved;
+		}
+
+		const SaveResult result =
+			RotatedSave(newest, interim ? std::clamp(keep, KEEP_MIN, KEEP_MAX) + 1 : keep, save, error, ops, same_game && m_interim);
+		if (result == SaveResult::Saved)
+		{
+			m_newest = newest;
+			m_frame = frame;
+			m_interim = interim;
+		}
+		return result;
 	}
 
 	int ConfiguredKeep()

@@ -771,6 +771,44 @@ TEST_F(VMReset, NothingIsSavedBetweenABrokenStateAndTheReset)
 		::testing::ExitedWithCode(0), "");
 }
 
+// Asked for again, an autosave is written only if the game is at another place by then: it has run, or a state was loaded.
+TEST_F(VMReset, AnAutosaveIsNotWrittenAgainBeforeTheGameHasMoved)
+{
+	EXPECT_EXIT(
+		{
+			PauseSavableGame();
+			const auto autosaves = []() { return Autosave::ListForRunningGame().size(); };
+			const std::string manual = SlotPath(1);
+			CHECK_IN_CHILD(SaveTo(manual).empty());
+
+			g_FrameCount += 100;
+			CHECK_IN_CHILD(Autosave::SaveNow(5) == Autosave::SaveResult::Saved);
+			CHECK_IN_CHILD(Autosave::SaveNow(5) == Autosave::SaveResult::Saved);
+			CHECK_IN_CHILD(autosaves() == 1);
+			g_FrameCount++;
+			CHECK_IN_CHILD(Autosave::SaveNow(5) == Autosave::SaveResult::Saved);
+			CHECK_IN_CHILD(autosaves() == 2);
+			RunFrame(VMState::Running, [&]() { CHECK_IN_CHILD(VMManager::LoadState(manual.c_str())); });
+			CHECK_IN_CHILD(Autosave::SaveNow(5) == Autosave::SaveResult::Saved);
+			CHECK_IN_CHILD(autosaves() == 3);
+
+			// One from an app that goes out of sight, and one after the player came back and played on.
+			g_FrameCount++;
+			CHECK_IN_CHILD(Autosave::SaveNow(5, nullptr, true) == Autosave::SaveResult::Saved);
+			CHECK_IN_CHILD(autosaves() == 4);
+			g_FrameCount++;
+			CHECK_IN_CHILD(Autosave::SaveNow(5, nullptr, true) == Autosave::SaveResult::Saved);
+			CHECK_IN_CHILD(autosaves() == 4);
+
+			// The game is closed. The next run of it leaves the last one alone.
+			Autosave::OnShutdown(true);
+			CHECK_IN_CHILD(Autosave::SaveNow(5, nullptr, true) == Autosave::SaveResult::Saved);
+			CHECK_IN_CHILD(autosaves() == 5);
+			PassAndDeleteStates();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
 // A stop asked for in the same frame wins over the reset, and closing the game saves too.
 TEST_F(VMReset, NothingIsSavedOnAStopAfterABrokenState)
 {
