@@ -2108,6 +2108,9 @@
     <ClInclude Include="GamePanels\Snowblind.h">
       <Filter>System</Filter>
     </ClInclude>
+    <ClInclude Include="GamePanels\Atlus.h">
+      <Filter>System</Filter>
+    </ClInclude>
     <ClInclude Include="GamePanels\NeedForSpeed.h">
       <Filter>System</Filter>
     </ClInclude>

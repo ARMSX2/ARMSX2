@@ -287,6 +287,7 @@ set(pcsx2Headers
 	GamePanels/GuestMemory.h
 	GamePanels/ModelPicture.h
 	GamePanels/Snowblind.h
+	GamePanels/Atlus.h
 	GamePanels/NeedForSpeed.h
 	GamePanels/NeedForSpeedLater.h
 	GamePanels/Panel.h
