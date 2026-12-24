@@ -218,10 +218,13 @@ final class VPadSkinLibraryStore {
         layoutPresets: PadLayoutPresetStore
     ) {
         let old = importedDescriptors.first { $0.id == oldID }
+        // A layout the player changed stays, in use where it was. The new copy's own layout is listed beside it.
+        let keepsLayout = layoutPresets.preset(id: old?.linkedLayoutPresetID).map { $0.updatedAt > $0.createdAt } ?? false
 
         // Ahead of the delete, which would otherwise clear these instead.
         layoutPresets.repointSkinAssignments(from: oldID, to: replacement.id)
-        if let oldPresetID = old?.linkedLayoutPresetID,
+        if !keepsLayout,
+           let oldPresetID = old?.linkedLayoutPresetID,
            let newPresetID = replacement.linkedLayoutPresetID {
             layoutPresets.repointLayoutPresetAssignments(from: oldPresetID, to: newPresetID)
         }
@@ -234,7 +237,11 @@ final class VPadSkinLibraryStore {
            let preset = layoutPresets.preset(id: oldPresetID),
            preset.source == .futureImportedSkin,
            preset.linkedSkinID == oldID {
-            try? layoutPresets.deletePreset(id: oldPresetID)
+            if keepsLayout {
+                layoutPresets.makeNameUnique(id: oldPresetID)
+            } else {
+                try? layoutPresets.deletePreset(id: oldPresetID)
+            }
         }
 
         if wasSelected {

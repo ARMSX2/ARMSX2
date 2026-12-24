@@ -326,6 +326,8 @@ extension SettingsStore {
         padLayout.resetAll()
         padLayout.resetControlVisibility()
         padLayout.save()
+        // A chosen layout is drawn in place of the one just reset. It stays in the list.
+        PadLayoutPresetStore.shared.globalPresetID = nil
         ARMSX2Bridge.resetButtonMappings()
         ARMSX2Bridge.flushINISettings()
     }

@@ -336,6 +336,14 @@ final class PadLayoutPresetStore {
         persist()
     }
 
+    func makeNameUnique(id: String) {
+        guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
+        let name = presets[index].displayName
+        guard presets.contains(where: { $0.id != id && $0.displayName.caseInsensitiveCompare(name) == .orderedSame }) else { return }
+        presets[index].displayName = uniqueDisplayName(name)
+        persist()
+    }
+
     @discardableResult
     func duplicatePreset(id: String, named name: String? = nil) throws -> PadLayoutPreset {
         guard let original = presets.first(where: { $0.id == id }) else {
