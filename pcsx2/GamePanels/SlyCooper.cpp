@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 
 namespace GamePanels
@@ -36,6 +37,62 @@ namespace GamePanels
 		constexpr u32 THINGS = THIEF_KEY | THIEF_VAULT | THIEF_SPRINT;
 
 		constexpr u32 HIDEOUT = 4; // the number of the hideout among the levels of Paris
+
+		// What the game writes at the edges of its screen are objects of one kind.
+		constexpr u32 SHOWN = 0x250, VALUE = 0x264, OF_HOW_MANY = 0x268;
+		constexpr u32 DRAWS = 0x24; // in the table of functions that each class of them has
+
+		/// One that only some levels have.
+		struct Extra
+		{
+			u32 object, functions;
+			char sign; // the letter that its icon has in the level's own font
+			bool has_most; // it counts up to something
+			s32 most; // what that is when it is always the same, or 0
+		};
+
+		constexpr Extra EXTRAS[] = {
+			{0x26d348, 0x217fc0, 'N', true, 0},
+			{0x26d5c8, 0x2180b0, 'F', true, 0},
+			{0x26d848, 0x218010, 'N', false, 0},
+			{0x26dac8, 0x218060, 'V', true, 0},
+			{0x26dd48, 0x218100, 'd', true, 0},
+			{0x26e4e0, 0x2181a0, 'F', true, 5},
+			{0x272430, 0x218240, 'V', true, 60},
+			{0x2726b0, 0x218290, 'N', true, 60},
+		};
+		constexpr u32 CLOCK = 0x26e760, CLOCK_FUNCTIONS = 0x218510;
+		constexpr u32 BOSS = 0x26e248, BOSS_FUNCTIONS = 0x2182e0;
+
+		/// Fills in what the level counts of its own.
+		void ReadExtras(const Memory& m, Frame& f)
+		{
+			u32 count = 0;
+			const auto add = [&](s32 sign, s32 value, s32 most) {
+				if (count >= THIEF_EXTRAS)
+					return;
+				s32* const extra = &f[Points + THIEF_EXTRAS_AT + count++ * THIEF_EXTRA_SIZE];
+				extra[0] = sign;
+				extra[1] = value;
+				extra[2] = most;
+			};
+			for (const Extra& e : EXTRAS)
+			{
+				const u32 value = m.Object(e.object + VALUE);
+				if (!value || !m.Read(e.object + SHOWN))
+					continue;
+				const u32 most = e.has_most && !e.most ? m.Object(e.object + OF_HOW_MANY) : 0;
+				const s32 now = m.Read<s32>(value), of = most ? m.Read<s32>(most) : e.most;
+				if (now >= 0 && now <= 9999 && of >= 0 && of <= 9999)
+					add(e.sign, now, of);
+			}
+			const float seconds = std::abs(m.Read<float>(CLOCK + 0x268));
+			if (m.Read(CLOCK + SHOWN) && seconds < 6000)
+				add(THIEF_CLOCK, static_cast<s32>(seconds * 10), 0);
+			const float left = m.Read<float>(BOSS + 0x278);
+			if (m.Read(BOSS + SHOWN) && left >= 0 && left <= 1)
+				add(THIEF_BOSS, static_cast<s32>(std::ceil(left * 100)), std::clamp(m.Read<s32>(BOSS + 0x26c), 0, THIEF_BOSS_LIVES));
+		}
 
 		/// The best time of a sprint in tenths of a second, or 0 when it cannot be one.
 		u32 BestTime(float seconds)
@@ -123,6 +180,9 @@ namespace GamePanels
 				f[BottlesCap] < 0 || f[BottlesCap] > 999 || f[Bottles] < 0 || f[Bottles] > f[BottlesCap])
 				return false;
 
+			if (!m.Read(level + 0x2354))
+				f[Money] = -1;
+
 			// The moves on the triangle button: the player has them out of the vaults, and a level can forbid some.
 			const u32 learned = m.Read(saved + 0x19f0) & m.Read(level + 0x235c);
 			for (u32 i = 0; i < THIEF_MOVES; i++)
@@ -131,20 +191,25 @@ namespace GamePanels
 			f[Selected] = chosen >= 0 && chosen < THIEF_MOVES && f[Powers] >> chosen & 1 ? chosen : -1;
 
 			ReadWorlds(m, saved, f);
+			ReadExtras(m, f);
 			return true;
 		}
 
-		/// The four counters are objects of four classes, and each class has a table of its functions. The one that draws makes way
-		/// for one that only returns a number.
+		/// The function that draws makes way for one that only returns a number, in the classes of the four counters, of the clock, of a
+		/// boss's bar and of what else a level counts.
 		std::vector<Switch> SlyCooperSwitches(const Memory& m)
 		{
 			constexpr u32 draw = 0x1ab198, nothing = 0x1aa8a8;
-			constexpr Switch words[] = {
-				{Bit(Item::Health), 0x217e30 + 0x24, ~0u, nothing, draw, true},
-				{Bit(Item::Goal), 0x217e80 + 0x24, ~0u, nothing, draw, true},
-				{Bit(Item::Score), 0x217ed0 + 0x24, ~0u, nothing, draw, true},
-				{Bit(Item::Money), 0x217f20 + 0x24, ~0u, nothing, draw, true},
+			std::vector<Switch> words = {
+				{Bit(Item::Health), 0x217e30 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Goal), 0x217e80 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Score), 0x217ed0 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Money), 0x217f20 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Clock), CLOCK_FUNCTIONS + DRAWS, ~0u, nothing, 0x1ab710, true},
+				{Bit(Item::Foe), BOSS_FUNCTIONS + DRAWS, ~0u, nothing, 0x1ac0e8, true},
 			};
+			for (const Extra& e : EXTRAS)
+				words.push_back({Bit(Item::Goal), e.functions + DRAWS, ~0u, nothing, draw, true});
 			return FixedSwitches(m, words);
 		}
 
@@ -364,8 +429,9 @@ namespace GamePanels
 
 		// ---- Letters and icons ----
 
-		// The game has its icons as letters of further fonts: the text's, the buttons', the counters' and that of what there is to get.
-		constexpr u32 FONTS = 0x262268, FONT_COUNT = 4, FONT_CLASS = 0x24a220, MOST_LETTERS = 200;
+		// The game has its icons as letters of further fonts: the text's, the buttons', the counters', that of what there is to get, and
+		// in some levels one more for what they have of their own.
+		constexpr u32 FONTS = 0x262268, FONT_COUNT = 5, ALWAYS_THERE = 4, FONT_CLASS = 0x24a220, MOST_LETTERS = 200;
 
 		/// One letter of a font: its character, the style it is for, and where it is in the picture.
 		struct Letter
@@ -383,7 +449,7 @@ namespace GamePanels
 				const u32 font = m.Object(FONTS + i * 4), letters = m.Object(font + 0x7c), count = m.Read(font + 0x78), height = m.Read(font + 8);
 				if (!font || m.Read(font + 0x4c) != FONT_CLASS || !letters || count > MOST_LETTERS ||
 					!GatherPicture(m, m.Object(font + 0x54), m.Object(font + 0x58), data))
-					return false;
+					return i >= ALWAYS_THERE;
 				Append(data, &height, sizeof(height));
 				Append(data, &count, sizeof(count));
 				Append(data, &m.bytes[letters], count * sizeof(Letter));
@@ -406,7 +472,7 @@ namespace GamePanels
 			const char* sheet; // the name of a picture with letters side by side, or null
 			const char* characters;
 			int width; // of each letter's place in it
-			std::array<std::pair<char, const char*>, 6> icons; // letters that are pictures of their own
+			std::array<std::pair<char, const char*>, 9> icons; // letters that are pictures of their own
 			const char* gold = nullptr; // the name of the sheet in the colour that the game gives to the second number of two
 		};
 
@@ -414,8 +480,10 @@ namespace GamePanels
 		constexpr FontUse FONT_USES[FONT_COUNT] = {
 			{"letters", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?'.,:-/%", 36, {}},
 			{nullptr, "", 0, {{{'l', "l2"}, {'r', "r2"}, {'T', "triangle"}, {'a', "mask"}}}},
-			{"digits", "0123456789/%:.", 38, {{{'L', "sly"}, {'?', "bottle"}, {'h', "sprint"}, {'i', "nosprint"}}}, "gold"},
+			{"digits", "0123456789/%:.", 38, {{{'L', "sly"}, {'?', "bottle"}, {'h', "sprint"}, {'i', "nosprint"}, {'T', "own_T"}}}, "gold"},
 			{nullptr, "", 0, {{{'C', "coin"}, {'K', "keys"}, {'k', "key"}, {'l', "nokey"}, {'v', "vault"}, {'w', "novault"}}}},
+			{nullptr, "", 0, {{{'N', "own_N"}, {'F', "own_F"}, {'V', "own_V"}, {'d', "own_d"},
+									 {'r', "boss0"}, {'s', "boss1"}, {'t', "boss2"}, {'u', "boss3"}, {'v', "boss4"}}}},
 		};
 
 		bool DrawFonts(Bytes data, const Publish& publish)
@@ -423,6 +491,8 @@ namespace GamePanels
 			Reader r{data};
 			for (const FontUse& use : FONT_USES)
 			{
+				if (r.at == data.size() && &use == &FONT_USES[ALWAYS_THERE])
+					break;
 				const Image font = NextImage(r);
 				const int height = r.Next<s32>();
 				const u32 count = r.Next<u32>();
