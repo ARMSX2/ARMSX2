@@ -6,11 +6,13 @@ import com.armsx2.MemoryCardBackup
 import com.armsx2.memcard.Ps2MemoryCard
 import kr.co.iefriends.pcsx2.NativeApp
 import java.io.File
+import java.nio.ByteBuffer
 
 /**
  * Copying and deleting a save on a memory card, as the Browser's Copy and Delete do on the console.
  *
- * A folder card's saves are folders, changed as such. A file card (8 MB, as the console's) is
+ * A folder card's saves are folders, changed as such; a save copied to one is compared with its source
+ * before it takes the place of the one there. A file card (8 MB, as the console's) is
  * turned into a folder card by the core's own conversion, the save's folder is copied or removed
  * there, and the folder card is turned back into a file card; the new card is read back to check
  * that the change is in it, and all else as it was, before it takes the old one's place, and the old
@@ -67,19 +69,57 @@ internal object Ps2Saves {
 
     /**
      * Puts save [folder] of card [from] on the folder card [to], in place of a save of that name. [src] is [from],
-     * or the folder card made from it. False when it could not.
+     * or the folder card made from it. False when it could not; [to] then has the saves it had.
+     *
+     * The copy is made under a name the core and the lists leave out, and compared with [from] there. Only then is
+     * the save it replaces moved aside, under the name the core gives a deleted one, and deleted once the copy is
+     * in its place.
      */
     internal fun put(from: File, src: File, to: File, folder: String): Boolean {
-        val copied = File(to, folder)
-        if (copied.exists() && !copied.deleteRecursively()) return false
-        // A copy that stops partway (the storage full) leaves nothing of the save behind: half a save
-        // in a folder card is a broken save to its game, and the next try would find it there.
-        if (!runCatching { File(src, folder).copyRecursively(copied, overwrite = false) }.getOrDefault(false)) {
-            copied.deleteRecursively()
-            return false
+        val whole = wholeSave(from, folder) ?: return false
+        val part = File(to, "_pcsx2_copy")
+        val copied = File(part, folder)
+        val save = File(to, folder)
+        val replaced = File(to, "_pcsx2_deleted_$folder").takeIf { save.exists() }
+        try {
+            part.deleteRecursively()
+            if (!runCatching { File(src, folder).copyRecursively(copied) }.getOrDefault(false)) return false
+            if (wholeSave(part, folder) != whole) return false
+            if (replaced != null) {
+                replaced.deleteRecursively()
+                if (!save.renameTo(replaced)) return false
+            }
+            if (!copied.renameTo(save)) {
+                replaced?.renameTo(save)
+                return false
+            }
+            replaced?.deleteRecursively()
+            return true
+        } finally {
+            part.deleteRecursively()
         }
-        return true
     }
+
+    /**
+     * Every folder and file of save [folder] on [card] by its path, with the names a folder card gives them. Null when
+     * the save is not there or a part of it cannot be read.
+     */
+    private fun wholeSave(card: File, folder: String): Map<String, ByteBuffer>? = runCatching {
+        val found = HashMap<String, ByteBuffer>()
+        fun add(path: String, file: File) {
+            if (file.isDirectory) {
+                found["$path/"] = ByteBuffer.allocate(0)
+                for (inside in file.listFiles()!!) if (!isMeta(inside)) add("$path/${inside.name}", inside)
+            } else found[path] = ByteBuffer.wrap(file.readBytes())
+        }
+        if (card.isDirectory) add(folder, File(card, folder))
+        else for ((path, bytes) in Ps2MemoryCard.contents(card)!!)
+            if (path.startsWith("$folder/")) found[path.replace(notInFolderCards, "_")] = ByteBuffer.wrap(bytes!!)
+        found.takeIf { "$folder/" in it }
+    }.getOrNull()
+
+    /** What the core writes as "_" in the names of a folder card (FileAccessHelper::CleanMemcardFilename). */
+    private val notInFolderCards = Regex("""[\\%:|"<>]|[. ](?=[. ]*(/|$))""")
 
     /**
      * Formats [card] as the BIOS does when it opens a card that is not formatted: block 0 as the BIOS
@@ -176,7 +216,7 @@ internal object Ps2Saves {
     }
 
     /**
-     * Whether file card [new] can take the place of [old]: save [folder] was copied to it from card [from], or
+     * Whether file card [new] can take the place of [old]: save [folder] was copied to it whole from card [from], or
      * deleted from it when [from] is null, and everything else on [old] is there byte for byte. The conversions
      * leave out what they have no room for, on the card or in the storage, without a word. What cannot be
      * read on [old] is already lost, so it does not keep the card from being changed.
@@ -186,11 +226,9 @@ internal object Ps2Saves {
         val save = "$folder/"
         if (from == null && save in now) return Result.FAILED
         if (from != null && save !in now) return Result.NO_SPACE
-        fun kept(card: File, wanted: (String) -> Boolean): Boolean =
-            Ps2MemoryCard.contents(card)?.all { (path, bytes) -> !wanted(path) || bytes == null || bytes.contentEquals(now[path]) } == true
-        if (!kept(old) { !it.startsWith(save) }) return Result.FAILED
-        // A folder card's save was copied as files, which fails by itself when one is not whole.
-        if (from != null && !from.isDirectory && !kept(from) { it.startsWith(save) }) return Result.FAILED
+        val others = Ps2MemoryCard.contents(old)?.filterKeys { !it.startsWith(save) } ?: return Result.FAILED
+        if (!others.all { (path, bytes) -> bytes == null || bytes.contentEquals(now[path]) }) return Result.FAILED
+        if (from != null && wholeSave(new, folder) != (wholeSave(from, folder) ?: return Result.FAILED)) return Result.FAILED
         return Result.OK
     }
 

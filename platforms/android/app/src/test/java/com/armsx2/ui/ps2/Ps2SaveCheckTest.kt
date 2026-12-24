@@ -6,12 +6,17 @@ package com.armsx2.ui.ps2
 import com.armsx2.memcard.CardImage
 import com.armsx2.ui.ps2.Ps2Saves.Result
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Whether the card PS2 Mode's Browser built for a copy or a delete may take the place of the player's card. */
+/**
+ * Whether the card PS2 Mode's Browser built for a copy or a delete may take the place of the player's card, and
+ * whether a save copied to a folder card may take the place of the one there.
+ */
 class Ps2SaveCheckTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -37,7 +42,6 @@ class Ps2SaveCheckTest {
     }
 
     @Test fun aCopyOverASaveIsTakenWithTheNewOneInItsPlace() {
-        val older = mapOf("icon.sys" to bytes(964, 8), "bank0" to bytes(9000, 9), "bank1" to bytes(10, 9))
         assertEquals(Result.OK, copied(card("JAK" to older, "SLY" to sly), card("JAK" to jak, "SLY" to sly)))
     }
 
@@ -95,5 +99,86 @@ class Ps2SaveCheckTest {
         val torn = card("RATCHET" to ratchet, "SLY" to sly)
         java.io.RandomAccessFile(torn, "rw").use { it.seek(2 * 1024L); it.write(byteArrayOf(-1, -1, -1, 0x7F)) }
         assertEquals(Result.FAILED, copied(torn, new))
+    }
+
+    /** What is broken on the card a save comes from would go over a good save of its name. */
+    @Test fun aSaveThatCannotBeReadWholeIsNotCopied() {
+        val torn = card("JAK" to jak + ("bank1" to null))
+        // The core may leave the file out, or make one with what it could read of it.
+        for (copy in listOf(jak, jak + ("bank1" to bytes(0, 0)), jak + ("bank1" to bytes(1024, 8)))) {
+            assertEquals(Result.FAILED, Ps2Saves.check(card("JAK" to older), card("JAK" to copy), "JAK", torn))
+            val to = folderCard("JAK" to older, "SLY" to sly)
+            assertFalse(Ps2Saves.put(torn, folderCard("JAK" to copy), to, "JAK"))
+            assertHolds(to, "JAK" to older, "SLY" to sly)
+        }
+    }
+
+    @Test fun aSaveFromAFolderCardIsComparedToo() {
+        val cards = folderCard("JAK" to jak, "SLY" to sly)
+        fun copied(new: File) = Ps2Saves.check(card("SLY" to sly), new, "JAK", cards)
+        assertEquals(Result.OK, copied(card("SLY" to sly, "JAK" to jak)))
+        assertEquals(Result.FAILED, copied(card("SLY" to sly, "JAK" to jak - "bank0")))
+        assertEquals(Result.FAILED, copied(card("SLY" to sly, "JAK" to jak + ("bank0" to bytes(2999, 7)))))
+    }
+
+    /** The storage ran out while the core turned the card the save is from into a folder card. */
+    @Test fun aCopyThatLacksSomethingDoesNotReplaceASaveOnAFolderCard() {
+        val lacking = listOf(
+            jak - "bank0", jak + ("bank0" to bytes(2000, 7)), jak + ("bank0" to bytes(0, 0)), jak + ("bank0" to bytes(3000, 7).also { it.fill(0, 2900) }),
+        )
+        for (save in lacking) {
+            val to = folderCard("JAK" to older, "SLY" to sly)
+            assertFalse(Ps2Saves.put(from, folderCard("JAK" to save), to, "JAK"))
+            assertHolds(to, "JAK" to older, "SLY" to sly)
+            // Nor does it stay where there was none.
+            val without = folderCard("SLY" to sly)
+            assertFalse(Ps2Saves.put(from, folderCard("JAK" to save), without, "JAK"))
+            assertHolds(without, "SLY" to sly)
+        }
+    }
+
+    @Test fun aWholeCopyReplacesTheSaveOnAFolderCard() {
+        for (card in listOf(from, folderCard("JAK" to jak))) for (there in listOf(arrayOf("JAK" to older, "SLY" to sly), arrayOf("SLY" to sly))) {
+            val to = folderCard(*there)
+            assertTrue(Ps2Saves.put(card, folderCard("JAK" to jak), to, "JAK"))
+            assertHolds(to, "JAK" to jak, "SLY" to sly)
+        }
+    }
+
+    /** What an app that was ended in the middle of a copy left there is no part of the next one. */
+    @Test fun whatACopyCutShortLeftDoesNotStandInTheWay() {
+        val to = folderCard("JAK" to older, "_pcsx2_copy" to mapOf("half" to bytes(10, 1)), "_pcsx2_deleted_JAK" to sly)
+        File(to, "_pcsx2_copy/JAK").mkdirs()
+        File(to, "_pcsx2_copy/JAK/old").writeBytes(bytes(10, 1))
+        assertTrue(Ps2Saves.put(from, folderCard("JAK" to jak), to, "JAK"))
+        assertHolds(to, "JAK" to jak)
+    }
+
+    /** The core writes some characters of a name on a card as "_" in a folder card. */
+    @Test fun aFileWithANameOnlyACardCanHaveIsFoundInTheCopy() {
+        val card = card("JAK" to mapOf("a:b<c>" to bytes(10, 1), "end. ." to bytes(20, 2), "in.side" to bytes(30, 3)))
+        val save = mapOf("a_b_c_" to bytes(10, 1), "end___" to bytes(20, 2), "in.side" to bytes(30, 3))
+        val to = folderCard("JAK" to older)
+        assertTrue(Ps2Saves.put(card, folderCard("JAK" to save), to, "JAK"))
+        assertHolds(to, "JAK" to save)
+        assertEquals(Result.OK, Ps2Saves.check(card(), card, "JAK", to))
+    }
+
+    private val older = mapOf("icon.sys" to bytes(964, 8), "bank0" to bytes(9000, 9), "bank1" to bytes(10, 9))
+
+    /** A folder card with [content], the core's own files in it left out. */
+    private fun folderCard(vararg content: Pair<String, Map<String, ByteArray>>): File = folder.newFolder().also { card ->
+        File(card, "_pcsx2_superblock").writeBytes(bytes(10, 1))
+        for ((save, files) in content) {
+            File(card, save).mkdirs()
+            for ((name, data) in files) File(card, "$save/$name").writeBytes(data)
+        }
+    }
+
+    private fun assertHolds(card: File, vararg content: Pair<String, Map<String, ByteArray>>) {
+        assertEquals(content.map { it.first }.toSet() + "_pcsx2_superblock", card.list()!!.toSet())
+        for ((save, files) in content) assertEquals(
+            save, files.mapValues { it.value.toList() }, File(card, save).listFiles()!!.associate { it.name to it.readBytes().toList() },
+        )
     }
 }

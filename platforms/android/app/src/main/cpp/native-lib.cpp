@@ -7997,7 +7997,8 @@ Java_kr_co_iefriends_pcsx2_NativeApp_zstdDecoderDecode(
 // The 8 MB file memory card [p_file] as a folder card at [p_folder] (which must not exist yet).
 // False when the card is not an 8 MB card with ECC, could not be read or was not converted. As the
 // desktop's conversion does, a dry run first, so a damaged card fails before anything is written.
-// Not every file the storage had no room for shows here: the caller compares the card it makes.
+// Not every file the storage had no room for shows here, so true does not say that the folder card is
+// whole: the caller compares what it takes from it with the card.
 extern "C" JNIEXPORT jboolean JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_memcardFileToFolder(JNIEnv* env, jclass, jstring p_file, jstring p_folder) {
     const std::string file = GetJavaString(env, p_file);
