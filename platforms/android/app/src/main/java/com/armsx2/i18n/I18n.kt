@@ -2346,7 +2346,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "ps2.copy" to "Copy",
     "ps2.noSpace" to "There is not enough free space on %s.",
     "ps2.exists" to "%s already has this data.",
-    "ps2.cardUnsupported" to "Saves can be copied and deleted on 8 MB memory cards.",
+    "ps2.cardUnsupported" to "Only 8 MB .ps2 memory cards and folder memory cards can be changed here.",
     "ps2.saveFailed" to "The memory card could not be changed. It is as it was.",
     "ps2.unformatted" to "%s is not formatted.",
     "ps2.browserArt" to "Browser shows",

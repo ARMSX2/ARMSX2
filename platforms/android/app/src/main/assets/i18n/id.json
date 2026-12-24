@@ -2309,7 +2309,7 @@
   "ps2.copy": "Salin",
   "ps2.noSpace": "Ruang kosong di %s tidak cukup.",
   "ps2.exists": "%s sudah memiliki data ini.",
-  "ps2.cardUnsupported": "Simpanan dapat disalin dan dihapus pada kartu memori 8 MB.",
+  "ps2.cardUnsupported": "Hanya kartu memori .ps2 8 MB dan kartu memori folder yang dapat diubah di sini.",
   "ps2.saveFailed": "Kartu memori tidak dapat diubah. Kartu tetap seperti semula.",
   "ps2.unformatted": "%s belum diformat.",
   "ps2.browserArt": "Browser menampilkan",

@@ -2309,7 +2309,7 @@
   "ps2.copy": "Sao chép",
   "ps2.noSpace": "Không đủ dung lượng trống trên %s.",
   "ps2.exists": "%s đã có dữ liệu này.",
-  "ps2.cardUnsupported": "Có thể sao chép và xóa bản lưu trên thẻ nhớ 8 MB.",
+  "ps2.cardUnsupported": "Ở đây chỉ có thể thay đổi thẻ nhớ .ps2 8 MB và thẻ nhớ dạng thư mục.",
   "ps2.saveFailed": "Không thể thay đổi thẻ nhớ. Thẻ vẫn như cũ.",
   "ps2.unformatted": "%s chưa được định dạng.",
   "ps2.browserArt": "Trình duyệt hiển thị",

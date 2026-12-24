@@ -2309,7 +2309,7 @@
   "ps2.copy": "複製",
   "ps2.noSpace": "%s的可用空間不足。",
   "ps2.exists": "%s上已有此資料。",
-  "ps2.cardUnsupported": "可在 8 MB 記憶卡上複製和刪除存檔。",
+  "ps2.cardUnsupported": "這裡只能變更 8 MB 的 .ps2 記憶卡和資料夾記憶卡。",
   "ps2.saveFailed": "無法變更記憶卡。記憶卡保持原狀。",
   "ps2.unformatted": "%s尚未格式化。",
   "ps2.browserArt": "瀏覽器顯示",

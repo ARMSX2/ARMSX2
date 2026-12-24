@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.mutableIntStateOf
 import com.armsx2.MemoryCardBackup
 import com.armsx2.memcard.Ps2MemoryCard
+import com.armsx2.memcard.newerSaves
 import kr.co.iefriends.pcsx2.NativeApp
 import java.io.File
 import java.nio.ByteBuffer
@@ -33,7 +34,7 @@ internal object Ps2Saves {
 
     /** A card the console has formatted: its superblock starts with the format's name. */
     internal fun formatted(card: File): Boolean = runCatching {
-        val f = if (card.isDirectory) File(card, "_pcsx2_superblock") else card
+        val f = if (card.isDirectory) File(card, "_pcsx2_superblock") else newerSaves(card) ?: card
         if (!f.isFile) return@runCatching false
         val head = ByteArray(28)
         f.inputStream().use { it.read(head) } == head.size && String(head, Charsets.US_ASCII) == "Sony PS2 Memory Card Format "

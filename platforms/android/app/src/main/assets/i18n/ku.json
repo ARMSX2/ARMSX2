@@ -2308,7 +2308,7 @@
   "ps2.copy": "Kopî bike",
   "ps2.noSpace": "Li ser %s cihê vala têrê nake.",
   "ps2.exists": "Ev dane jixwe li ser %s hene.",
-  "ps2.cardUnsupported": "Tomarkirin li ser kartên bîrê yên 8 MB dikarin bên kopîkirin û jêbirin.",
+  "ps2.cardUnsupported": "Li vir tenê kartên bîrê yên .ps2 yên 8 MB û kartên bîrê yên peldankê dikarin bên guhertin.",
   "ps2.saveFailed": "Karta bîrê nehat guhertin. Wekî berê ma.",
   "ps2.unformatted": "%s nehatiye formatkirin.",
   "ps2.browserArt": "Gerok nîşan dide",

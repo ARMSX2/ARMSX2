@@ -95,10 +95,11 @@ object Ps2MemoryCard {
     /** What the Browser's Information shows of save [folder] on [file]; opens the card and closes it again. */
     fun saveInfo(file: File, folder: String): SaveInfo? = runCatching { open(file)?.use { it.info(folder) } }.getOrNull()
 
+    /** Opens the card [file], with the saves it does not have yet when there are any ([newerSaves]). */
     fun open(file: File): Card? = runCatching {
         when {
             file.isDirectory -> FolderCard(file)
-            file.isFile -> ImageCard.open(file)
+            file.isFile -> ImageCard.open(newerSaves(file) ?: file)
             else -> null
         }
     }.getOrNull()

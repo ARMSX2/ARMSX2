@@ -4,6 +4,7 @@
 package com.armsx2.ui.ps2
 
 import com.armsx2.memcard.CardImage
+import com.armsx2.memcard.Ps2MemoryCard
 import com.armsx2.ui.ps2.Ps2Saves.Result
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,6 +163,32 @@ class Ps2SaveCheckTest {
         assertTrue(Ps2Saves.put(card, folderCard("JAK" to save), to, "JAK"))
         assertHolds(to, "JAK" to save)
         assertEquals(Result.OK, Ps2Saves.check(card(), card, "JAK", to))
+    }
+
+    /** A .mc2 is played from a file beside it that has the spare bytes of each page, and has the saves of that session once
+     *  the core has closed it. */
+    @Test fun theSavesOfTheLastSessionAreShown() {
+        val card = CardImage.write(File(folder.root, "sd2psx.mc2"), mapOf("SLY" to sly))
+        val pages = card("SLY" to sly, "JAK" to jak).readBytes().toList().chunked(512)
+        val played = File(folder.root, "sd2psx.mc2x").apply { writeBytes(pages.flatMap { it + List<Byte>(16) { 0 } }.toByteArray()) }
+        fun at(cardTime: Long, playedTime: Long) = card.setLastModified(cardTime) && played.setLastModified(playedTime)
+        assertTrue(at(1_700_000_000_000, 1_700_000_060_000))
+        assertEquals(listOf("SLY", "JAK"), Ps2MemoryCard.saveNames(card))
+        // A backup restored since is what the core plays.
+        assertTrue(at(1_700_000_060_000, 1_700_000_000_000))
+        assertEquals(listOf("SLY"), Ps2MemoryCard.saveNames(card))
+        // Cut short while it was made.
+        val whole = played.readBytes()
+        played.writeBytes(whole.copyOf(whole.size / 2))
+        assertTrue(at(1_700_000_000_000, 1_700_000_060_000))
+        assertEquals(listOf("SLY"), Ps2MemoryCard.saveNames(card))
+        played.writeBytes(whole)
+        // Formatted in that session.
+        card.writeBytes(ByteArray(512 * 1024) { -1 })
+        assertTrue(at(1_700_000_000_000, 1_700_000_060_000))
+        assertTrue(Ps2Saves.formatted(card))
+        assertTrue(at(1_700_000_060_000, 1_700_000_000_000))
+        assertFalse(Ps2Saves.formatted(card))
     }
 
     private val older = mapOf("icon.sys" to bytes(964, 8), "bank0" to bytes(9000, 9), "bank1" to bytes(10, 9))

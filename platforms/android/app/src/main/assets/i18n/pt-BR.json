@@ -2311,7 +2311,7 @@
   "ps2.copy": "Copiar",
   "ps2.noSpace": "Não há espaço livre suficiente em %s.",
   "ps2.exists": "%s já tem estes dados.",
-  "ps2.cardUnsupported": "Os saves podem ser copiados e excluídos em memory cards de 8 MB.",
+  "ps2.cardUnsupported": "Só é possível alterar aqui memory cards .ps2 de 8 MB e memory cards de pasta.",
   "ps2.saveFailed": "Não foi possível alterar o memory card. Ele continua como estava.",
   "ps2.unformatted": "%s não está formatado.",
   "ps2.browserArt": "O Navegador mostra",

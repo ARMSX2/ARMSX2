@@ -2309,7 +2309,7 @@
   "ps2.copy": "コピー",
   "ps2.noSpace": "%sの空き容量が足りません。",
   "ps2.exists": "%sにはすでにこのデータがあります。",
-  "ps2.cardUnsupported": "セーブデータのコピーと削除は8MBのメモリーカードで行えます。",
+  "ps2.cardUnsupported": "ここで変更できるのは、8MBの.ps2メモリーカードとフォルダ型メモリーカードだけです。",
   "ps2.saveFailed": "メモリーカードを変更できませんでした。元のままです。",
   "ps2.unformatted": "%sはフォーマットされていません。",
   "ps2.browserArt": "ブラウザの表示",
