@@ -50,7 +50,7 @@ public:
 	virtual void ApplySettings() = 0;
 
 	/// Loads the game's settings file, lets `edit` change it, and saves it. False when the game has no
-	/// settings file name (no CRC) or the file could not be saved; `edit` may then not have run.
+	/// settings file name (no CRC) or the file could not be read or saved; `edit` may then not have run.
 	virtual bool EditGameFile(const std::function<void(SettingsInterface&)>& edit) = 0;
 
 	/// Re-reads the game's file into the game layer and applies the settings.

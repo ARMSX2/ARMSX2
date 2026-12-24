@@ -269,7 +269,7 @@ void AutoTuneApplier::Keep(const AutoTuneAction& action)
 	}
 	else
 	{
-		// No settings file to write (no disc CRC, or it could not be saved). The value stays in the trial layer
+		// No settings file to write (no disc CRC, or it could not be read or saved). The value stays in the trial layer
 		// and holds for this session only.
 		m_trial_active = false;
 		m_trial_previous.reset();

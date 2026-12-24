@@ -813,8 +813,6 @@ TEST_F(BigPictureOpenGameSettings, AFileThatCannotBeReadIsNotReplaced)
 	EXPECT_FALSE(file.GetBoolValue("EmuCore", "EnableCheats", true));
 }
 
-// ------------------------------------------------------------------ the disc of an ELF
-
 // ------------------------------------------------------------------ rows that hold a number
 
 // Every kind of row that holds a number. Each goes from 0 to 10 in steps of 1, and its built-in default is 5.
@@ -1127,6 +1125,8 @@ TEST_F(BigPictureNumbers, LookingAtANumberOfAGameStoresNothing)
 		EXPECT_FALSE(s_game_settings_changed);
 	}
 }
+
+// ------------------------------------------------------------------ the disc of an ELF
 
 class BigPictureDiscPath : public BigPictureSettings
 {
