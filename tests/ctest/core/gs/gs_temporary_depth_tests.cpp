@@ -23,10 +23,11 @@ namespace
 	constexpr u32 kCleared = 0; // the farthest depth
 	constexpr u32 kDrawn = 0xffffffff;
 
-	/// The pixels a sprite covers at a scale: those whose centre lies inside it.
+	/// The pixels a sprite covers at a scale. The renderer moves the vertices half a pixel right and down, so the first pixel
+	/// is the one at or after the edge (GSTextureCache::ScaleNativeToDevice).
 	GSVector4i Covered(const GSVector4& sprite, float scale)
 	{
-		return GSVector4i((sprite * GSVector4(scale) - GSVector4(0.5f)).ceil());
+		return GSVector4i((sprite * GSVector4(scale)).ceil());
 	}
 
 	/// Keeps the copies between two textures, in the pixels of each. A depth texture has pixels: the copies move them, and a
