@@ -3,7 +3,6 @@
 
 package com.armsx2.gamepanel
 
-import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,15 +15,12 @@ class DutyGaugesTest {
         )) v.values[field.ordinal] = value
     }
 
-    private fun lines(vararg texts: String): Bitmap {
-        val pixels = texts.flatMap { text ->
-            List(24) { i -> (0 until 4).sumOf { (text.getOrNull(i * 4 + it)?.code ?: 0) shl it * 8 } }.flatMap { listOf(0xff shl 24 or (it ushr 16), 0xff shl 24 or (it and 0xffff)) }
-        }
-        return Bitmap.createBitmap(pixels.toIntArray(), 48, texts.size, Bitmap.Config.ARGB_8888)
-    }
+    private fun lines(vararg texts: String) = texts.flatMap { text ->
+        List(24) { i -> Float.fromBits((0 until 4).sumOf { (text.getOrNull(i * 4 + it)?.code ?: 0) shl it * 8 }) }
+    }.toFloatArray()
 
     private fun pictures(vararg goals: String, other: String = "Thompson") = Pictures(
-        mapOf("dial" to Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888), "lines" to lines("M1 Garand", other, *goals)),
+        emptyMap(), known = mapOf("dial" to FloatArray(0), "lines" to lines("M1 Garand", other, *goals)),
     )
 
     private fun drawn(v: GamePanelFrame, pictures: Pictures, gauges: DutyGauges = DutyGauges()) = NotingPen(896f, pictures).also { it.page(gauges, v) }
@@ -115,7 +111,7 @@ class DutyGaugesTest {
         assertFalse(Item.Compass in gauges.draws(Pictures(emptyMap())))
         assertTrue(Item.Compass in gauges.draws(pictures()))
         assertFalse(Item.Map in gauges.draws(pictures()))
-        assertTrue(Item.Map in gauges.draws(Pictures(mapOf("map" to Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)))))
+        assertTrue(Item.Map in gauges.draws(Pictures(emptyMap(), known = mapOf("map" to FloatArray(0)))))
         assertEquals("the map of a mission comes with it", 8, gauges.ofScene)
         assertTrue(gauges.stays("dial") && !gauges.stays("map"))
         assertTrue(Item.Weapon in gauges.draws(Pictures(emptyMap())))

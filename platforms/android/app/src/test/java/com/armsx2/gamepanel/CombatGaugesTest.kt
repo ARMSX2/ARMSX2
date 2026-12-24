@@ -3,7 +3,6 @@
 
 package com.armsx2.gamepanel
 
-import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,16 +20,13 @@ class CombatGaugesTest {
     private fun weapon(picture: Int, loaded: Int, spare: Int) = picture or (loaded shl 6) or (spare shl 16)
 
     /** Numbers as the emulator's side sends them, a row for each record. */
-    private fun numbers(rows: List<List<Int>>): Bitmap {
-        val pixels = rows.flatten().flatMap { listOf(0xff shl 24 or (it ushr 16), 0xff shl 24 or (it and 0xffff)) }.toIntArray()
-        return Bitmap.createBitmap(pixels, rows[0].size * 2, rows.size, Bitmap.Config.ARGB_8888)
-    }
+    private fun numbers(rows: List<List<Int>>) = rows.flatten().map { Float.fromBits(it) }.toFloatArray()
 
     private fun lines(vararg texts: String) = numbers(texts.map { text -> List(16) { i -> (0 until 4).sumOf { (text.getOrNull(i * 4 + it)?.code ?: 0) shl it * 8 } } })
 
     private fun pictures(vararg goals: String) = Pictures(
-        mapOf(
-            "map" to Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888), "lines" to lines("CORPORAL", "SOMEBODY", *goals),
+        emptyMap(), known = mapOf(
+            "map" to FloatArray(0), "lines" to lines("CORPORAL", "SOMEBODY", *goals),
             "ground" to numbers(listOf(listOf(10f, 20f, 200f, 220f).map { it.toRawBits() })),
         ),
     )
