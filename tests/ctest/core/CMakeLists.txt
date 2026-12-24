@@ -119,6 +119,7 @@ add_pcsx2_test(core_test
 	dirge_of_cerberus_tests.cpp
 	kingdom_hearts_tests.cpp
 	okami_tests.cpp
+	onimusha_files_tests.cpp
 	out_run_2006_tests.cpp
 	persona_4_tests.cpp
 	digital_devil_saga_2_tests.cpp

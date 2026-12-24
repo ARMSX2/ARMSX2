@@ -803,6 +803,9 @@
     <ClCompile Include="GamePanels\TrueCrime.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\OnimushaFiles.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
@@ -2121,6 +2124,9 @@
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="GamePanels\NeedForSpeed.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\OnimushaFiles.h">
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="GamePanels\NeedForSpeedLater.h">

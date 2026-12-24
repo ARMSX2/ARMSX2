@@ -143,6 +143,7 @@ set(pcsx2Sources
 	GamePanels/KingdomHearts.cpp
 	GamePanels/Okami.cpp
 	GamePanels/OutRun2006.cpp
+	GamePanels/OnimushaFiles.cpp
 	GamePanels/Persona4.cpp
 	GamePanels/Snowblind.cpp
 	GamePanels/ChampionsOfNorrath.cpp
@@ -292,6 +293,7 @@ set(pcsx2Headers
 	GamePanels/Snowblind.h
 	GamePanels/Atlus.h
 	GamePanels/NeedForSpeed.h
+	GamePanels/OnimushaFiles.h
 	GamePanels/NeedForSpeedLater.h
 	GamePanels/Panel.h
 	Gif.h
