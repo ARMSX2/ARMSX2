@@ -130,6 +130,15 @@ jobs:
           key: ${{ inputs.os }} arm64 ccache ${{ steps.ccache_cache_timestamp.outputs.timestamp }}
           restore-keys: ${{ inputs.os }} arm64 ccache
 
+      # RetroAchievements grants hardcore by the client name and version in the user agent,
+      # which pcsx2/Host.cpp reads from a gitignored header. Only master builds get it; pull
+      # request builds stay softcore.
+      - name: Embed the RetroAchievements client identity
+        if: github.repository == 'ARMSX2/ARMSX2' && github.ref == 'refs/heads/master'
+        env:
+          RA_UA_VERSION: ${{ secrets.RA_UA_VERSION }}
+        run: bash .github/workflows/scripts/common/write-ra-ua-secret.sh
+
       - name: Generate CMake Files
         run: |
           cmake -DCMAKE_PREFIX_PATH="$HOME/deps" \
@@ -201,6 +210,13 @@ jobs:
       - name: Prepare Build Artifacts
         run: |
           mv build/pcsx2*/ARMSX2.app ARMSX2.app
+
+      # The client doesn't report a refused agent, so check the identity reached the binary.
+      - name: Verify the client identity reached the binary
+        if: github.repository == 'ARMSX2/ARMSX2' && github.ref == 'refs/heads/master'
+        env:
+          RA_UA_VERSION: ${{ secrets.RA_UA_VERSION }}
+        run: bash .github/workflows/scripts/common/verify-ra-ua-agent.sh ARMSX2.app/Contents/MacOS/ARMSX2 armsx2
 
       - name: Pull the Signing Keys and Notarization Credentials
         if: ${{ inputs.sign_and_notarize == true && env.SIGN_KEY }}
