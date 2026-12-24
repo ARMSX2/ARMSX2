@@ -43,6 +43,15 @@ internal enum class ExitAutosave {
             !dump && InGameOverlay.gameKey(coreName, arcade) != null
 
         /**
+         * Whether the open game is saved as the app goes out of sight. Not if the player [isBack] before it came to
+         * that, as he would wait for it. Not in [hardcore] mode, which loads no save state. Not while the state
+         * asked for with the launch is still [toBeLoaded]: the game is in its opening then, and an autosave of that
+         * would be loaded in place of the one the player left.
+         */
+        fun saveOutOfSight(isBack: Boolean, core: CoreState, hardcore: Boolean, toBeLoaded: Boolean): Boolean =
+            !isBack && core.hasGame && !hardcore && !toBeLoaded
+
+        /**
          * Writes the autosave with [save]. The core refuses one while the card is busy, and that count
          * only goes down while the game runs, so a paused game is let run until the card is free, then
          * held and saved. The game is to be shut down whether it is saved or not once [restarting], when a

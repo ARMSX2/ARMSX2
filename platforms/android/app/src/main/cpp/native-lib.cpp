@@ -5270,7 +5270,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_recoverAutosaves(JNIEnv *env, jclass clazz,
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz, jint p_keep) {
+Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz, jint p_keep, jboolean p_interim) {
     if (!VMManager::HasValidVM())
         return false;
     if (!SaveStatesHaveName())
@@ -5291,10 +5291,10 @@ Java_kr_co_iefriends_pcsx2_NativeApp_saveAutosaveState(JNIEnv *env, jclass clazz
     // The VM can end while this waits in the queue (CloseCPUThreadQueue runs it then), which is NoGame.
     Autosave::SaveResult result = Autosave::SaveResult::NoGame;
     std::string error;
-    Host::RunOnCPUThread([&result, &error, p_keep]() {
-        result = Autosave::SaveNow(p_keep, &error);
-        // To the player the game goes on during an autosave (isAutosaveHoldingGame).
-        s_android_pause.keep_taps = true;
+    Host::RunOnCPUThread([&result, &error, p_keep, interim = (p_interim == JNI_TRUE)]() {
+        result = Autosave::SaveNow(p_keep, &error, interim);
+        // To the player the game goes on during an autosave (isAutosaveHoldingGame), but not when the app is out of sight.
+        s_android_pause.keep_taps = !interim;
     }, /*block=*/true);
     if (result != Autosave::SaveResult::Saved)
         Console.Error("saveAutosaveState: result=%d %s", static_cast<int>(result), error.c_str());

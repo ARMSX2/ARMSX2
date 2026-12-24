@@ -157,6 +157,19 @@ class ExitAutosaveTest {
         assertFalse(ExitAutosave.canAsk(stopping = false, app = EmuState.RUNNING, core = CoreState.STOPPING))
     }
 
+    @Test
+    fun anOpenGameIsSavedWhenTheAppGoesOutOfSight() {
+        fun save(isBack: Boolean = false, core: CoreState = CoreState.PAUSED, hardcore: Boolean = false, toBeLoaded: Boolean = false) =
+            ExitAutosave.saveOutOfSight(isBack, core, hardcore, toBeLoaded)
+        assertTrue(save())
+        assertTrue("the pause has not reached the core yet", save(core = CoreState.RUNNING))
+        assertFalse("the player is back", save(isBack = true))
+        assertFalse("hardcore mode loads no state", save(hardcore = true))
+        assertFalse("the place he left is still to be loaded", save(toBeLoaded = true))
+        for (core in listOf(CoreState.SHUTDOWN, CoreState.INITIALIZING, CoreState.STOPPING))
+            assertFalse("$core", save(core = core))
+    }
+
     private companion object {
         const val FOREVER = -1L
     }

@@ -1343,8 +1343,12 @@ public class NativeApp {
 	// the load picker's autosave tile. That file is the newest autosave: saving shifts the older
 	// ones back a place, keeping `keep` (1-5) in all. The *At(n) calls reach the n-th newest
 	// (1 = the newest) for the picker's tiles, null / false when there is none.
-	/** False when nothing was saved: the memory card was busy (isMemcardBusy), or the save failed. */
-	public static native boolean saveAutosaveState(int keep);
+	/**
+	 * False when nothing was saved: the memory card was busy (isMemcardBusy), or the save failed. When the game has not
+	 * run since its last autosave, that one is left as it is. An `interim` one is for an app that goes out of sight: the
+	 * next autosave takes its place if the player comes back, so the older ones stay (Autosave::Session).
+	 */
+	public static native boolean saveAutosaveState(int keep, boolean interim);
 	/** Whether what is running is a GS dump and not a game. */
 	public static native boolean isReplayingDump();
 	public static native boolean loadAutosaveState();

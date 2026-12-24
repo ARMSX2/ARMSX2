@@ -1745,9 +1745,31 @@ open class MainActivityRuntime : ComponentActivity() {
 
         private fun autoSaveOnExit() = runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false)
 
+        /** The app is out of sight, from onStop to onStart. */
+        @Volatile private var outOfSight = false
+
         /**
-         * Auto-save on exit for a game that is still open when the app itself ends, for example because it was
-         * swiped away. It runs behind whatever the stop thread is doing, a stop or an autosave, and this waits
+         * Auto-save on exit for a game that is open when the app goes out of sight. Android ends an app that is swiped
+         * out of the recent apps, or whose memory it needs, without another call into it, so this is the last chance
+         * that is sure to come. It runs on the stop thread, after a stop or an interval autosave that is under way, and
+         * writes nothing if the game has not run since the last autosave.
+         *
+         * The game is held already. If the player is back and resumes it while this still writes, it goes on when the
+         * file is complete, a second or two later. One try only, for the reason autosaveBeforeFinish gives.
+         */
+        private fun autosaveOutOfSight() {
+            if (!autoSaveOnExit() || !coreState().hasGame) return
+            val toBeLoaded = loadsOnBoot || pendingAutoLoadOnBoot || pendingSlotLoadOnBoot != null || pendingFileLoadOnBoot != null
+            vmStopControl.execute {
+                if (ExitAutosave.saveOutOfSight(!outOfSight, coreState(), NativeApp.isHardcoreMode(), toBeLoaded) && canAutosave())
+                    println("@@ANDROID_STOP_JAVA@@ out of sight autosave=${NativeApp.saveAutosaveState(autosaveKeep(), true)}")
+            }
+        }
+
+        /**
+         * Auto-save on exit for a game that is still open when Android ends the app through onDestroy. Being swiped out
+         * of the recent apps mostly ends it before that: that is what autosaveOutOfSight is for. This writes nothing if
+         * that one is there. It runs behind whatever the stop thread is doing, a stop or an autosave, and this waits
          * for it up to [FINISH_AUTOSAVE_WAIT_MS]. One try only: the game is held by now, so a memory card that is
          * busy would stay busy. The game wrote it within the last seconds, so little is lost.
          */
@@ -1756,7 +1778,7 @@ open class MainActivityRuntime : ComponentActivity() {
             val save = vmStopControl.submit {
                 // A stop that was under way can have closed the game.
                 if (coreState().hasGame && canAutosave())
-                    println("@@ANDROID_STOP_JAVA@@ finish autosave=${NativeApp.saveAutosaveState(autosaveKeep())}")
+                    println("@@ANDROID_STOP_JAVA@@ finish autosave=${NativeApp.saveAutosaveState(autosaveKeep(), false)}")
             }
             runCatching { save.get(FINISH_AUTOSAVE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
                 .onFailure { println("@@ANDROID_STOP_JAVA@@ finish autosave not done: $it") }
@@ -1774,7 +1796,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 waitsForCard = NativeApp.isMemcardBusy()
                 if (waitsForCard) showExitWait()
                 val outcome = ExitAutosave.run(
-                    save = { NativeApp.saveAutosaveState(autosaveKeep()) },
+                    save = { NativeApp.saveAutosaveState(autosaveKeep(), false) },
                     memcardBusy = { NativeApp.isMemcardBusy() },
                     control = StopControl,
                     restarting = { vmRestartAfterStop },
@@ -1980,6 +2002,9 @@ open class MainActivityRuntime : ComponentActivity() {
         @Volatile
         var pendingAutoLoadOnBoot = false
 
+        /** The load asked for with the launch waits until the game shows a picture (onVmRunning). Main thread only. */
+        private var loadsOnBoot = false
+
         @Volatile
         private var pendingSlotLoadOnBoot: Int? = null
 
@@ -2148,7 +2173,7 @@ open class MainActivityRuntime : ComponentActivity() {
                         withContext(vmStopDispatcher) {
                             if (vmStopInProgress) null
                             else com.armsx2.bugreport.SavestateAttempt.once(
-                                save = { runCatching { NativeApp.saveAutosaveState(autosaveKeep()) }.getOrDefault(false) },
+                                save = { runCatching { NativeApp.saveAutosaveState(autosaveKeep(), false) }.getOrDefault(false) },
                                 memcardBusy = { NativeApp.isMemcardBusy() },
                             )
                         }
@@ -2226,7 +2251,12 @@ open class MainActivityRuntime : ComponentActivity() {
                 var attempts = 0
                 var lastFrame = -1
                 var advancingPolls = 0
+                fun again() {
+                    loadsOnBoot = true
+                    handler.postDelayed(this, 250)
+                }
                 override fun run() {
+                    loadsOnBoot = false
                     if (vmStopInProgress || eState.value == EmuState.STOPPED) {
                         requestedFile?.onResult?.invoke(false)
                         return
@@ -2244,7 +2274,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     advancingPolls = if (lastFrame in 0 until frame) advancingPolls + 1 else 0
                     lastFrame = frame
                     if (advancingPolls < 3) {
-                        if (++attempts < 60) handler.postDelayed(this, 250)
+                        if (++attempts < 60) again()
                         else requestedFile?.onResult?.invoke(false)
                         return
                     }
@@ -2256,12 +2286,12 @@ open class MainActivityRuntime : ComponentActivity() {
                             val ok = runCatching {
                                 if (autosave > 1) NativeApp.loadAutosaveStateAt(autosave) else NativeApp.loadAutosaveState()
                             }.getOrDefault(false)
-                            if (!ok && ++attempts < 60) handler.postDelayed(this, 250)
+                            if (!ok && ++attempts < 60) again()
                             else requestedFile.onResult(ok)
                             return
                         }
                         val status = runCatching { NativeApp.loadStateFromFile(requestedFile.path) }.getOrDefault(-1)
-                        if (status == 0 && ++attempts < 60) handler.postDelayed(this, 250)
+                        if (status == 0 && ++attempts < 60) again()
                         else requestedFile.onResult(status == 1)
                         return
                     }
@@ -2270,10 +2300,10 @@ open class MainActivityRuntime : ComponentActivity() {
                         else NativeApp.loadAutosaveState()
                     }.getOrDefault(false)
                     if (!loaded && ++attempts < 60)
-                        handler.postDelayed(this, 250)
+                        again()
                 }
             }
-            handler.postDelayed(tryLoad, 250)
+            tryLoad.again()
         }
 
         /**
@@ -6590,6 +6620,7 @@ open class MainActivityRuntime : ComponentActivity() {
         AynClocks.onForeground(this, true)
         // A game that is running is in view again: its crash marker says foreground (BugReport).
         runCatching { com.armsx2.bugreport.BugReport.onActivityStarted() }
+        outOfSight = false
         runCatching { NativeApp.setAppBackgrounded(false) }
         com.armsx2.DiscordPresence.setForeground(true)
         // Keeps the core's microphone list current while microphones are plugged in and out (MicDevices).
@@ -6610,6 +6641,8 @@ open class MainActivityRuntime : ComponentActivity() {
         // process is not one the user was there to see.
         runCatching { com.armsx2.bugreport.BugReport.onActivityStopped() }
         runCatching { NativeApp.setAppBackgrounded(true) }
+        outOfSight = true
+        runCatching { autosaveOutOfSight() }
         com.armsx2.DiscordPresence.setForeground(false)
         super.onStop()
     }
