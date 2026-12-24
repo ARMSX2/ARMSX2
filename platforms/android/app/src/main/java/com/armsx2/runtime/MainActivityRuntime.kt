@@ -1297,7 +1297,7 @@ open class MainActivityRuntime : ComponentActivity() {
          */
         fun launchGame(uri: String, info: GameInfo? = null, external: Boolean = false) {
             // A launch from the app itself runs on the settings alone.
-            if (!external) com.armsx2.LaunchExtras.clear()
+            if (!external) com.armsx2.LaunchExtras.use(com.armsx2.LaunchExtras.Extras())
             if (uri.isBlank()) {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
                 return
@@ -1399,6 +1399,15 @@ open class MainActivityRuntime : ComponentActivity() {
             return bootPath to game
         }
 
+        /** An intent has come in with [extras], for the game at [uri], or for none. */
+        internal fun launchFromIntent(uri: String?, extras: com.armsx2.LaunchExtras.Extras) {
+            com.armsx2.LaunchExtras.use(extras)
+            if (uri == null) return
+            currentGame.value = null
+            pendingExternalLaunch.value = uri
+            launchPendingExternalGameIfReady()
+        }
+
         private fun launchPendingExternalGameIfReady() {
             if (!setupComplete.value || !nativeReady.value) return
             // A deferred library launch (nativeReady-gated) fires first, keeping its
@@ -1464,7 +1473,7 @@ open class MainActivityRuntime : ComponentActivity() {
          */
         fun startBios() {
             // Like a game from the library, on the settings alone.
-            com.armsx2.LaunchExtras.clear()
+            com.armsx2.LaunchExtras.use(com.armsx2.LaunchExtras.Extras())
             currentGame.value = null
             m_szGamefile = ""
             val shouldStart = synchronized(vmLifecycleLock) {
@@ -6731,8 +6740,8 @@ open class MainActivityRuntime : ComponentActivity() {
     }
 
     private fun handleExternalLaunchIntent(intent: Intent?) {
-        com.armsx2.LaunchExtras.take(applicationContext, intent)
-        val raw = extractLaunchUri(intent) ?: return
+        val extras = com.armsx2.LaunchExtras.of(applicationContext, intent)
+        val raw = extractLaunchUri(intent) ?: return launchFromIntent(null, extras)
         persistReadGrant(intent, raw)
         // Frontends (Cocoon/Daijisho/ES-DE) list the .cue, since that's the canonical disc
         // descriptor for a cue+bin rip — but the core has no cue parser and .cue isn't in its
@@ -6741,9 +6750,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // Falls back to the original URI whenever anything fails, so a launch that already
         // worked (.iso/.bin/.chd) can never be made worse by this.
         val uri = resolveCueToTrack(raw) ?: raw
-        currentGame.value = null
-        pendingExternalLaunch.value = uri.toString()
-        launchPendingExternalGameIfReady()
+        launchFromIntent(uri.toString(), extras)
     }
 
     /** Maps a `.cue` sheet to the track file it points at. Returns null for anything that

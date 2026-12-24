@@ -42,34 +42,41 @@ object LaunchExtras {
     const val SYSTEM_DRIVER = "system"
     private const val ALLOW_PINE = "allow-pine"
 
-    @Volatile var pine: Boolean? = null
-        private set
-    @Volatile var pineSlot: Int? = null
-        private set
-    @Volatile private var driver: String? = null
-    @Volatile private var driverImport: String? = null
+    /** The extras of one launch intent, null where it has none. */
+    data class Extras(
+        val pine: Boolean? = null,
+        val pineSlot: Int? = null,
+        val driver: String? = null,
+        val driverImport: String? = null,
+    )
 
-    /** Takes the extras of a launch intent, replacing those of the launch before. */
-    fun take(context: Context, intent: Intent?) {
+    @Volatile private var current = Extras()
+
+    val pine: Boolean? get() = current.pine
+    val pineSlot: Int? get() = current.pineSlot
+
+    /** From now on [extras] count, instead of those of the launch before. */
+    fun use(extras: Extras) {
+        current = extras
+    }
+
+    /** The extras of a launch [intent]. */
+    fun of(context: Context, intent: Intent?): Extras {
         val extras = intent?.extras
         val appFiles = context.getExternalFilesDir(null)
         val asksPine = extras?.containsKey(PINE) == true || extras?.containsKey(PINE_SLOT) == true
         val takesPine = asksPine && pineAllowed(appFiles, Build.VERSION.SDK_INT)
         if (asksPine && !takesPine)
             Log.w(TAG, "launch extras: refused PINE: it takes the file $appFiles/$ALLOW_PINE, on Android 11 or later")
-        pine = if (takesPine) readBoolean(intent, PINE) else null
-        pineSlot = if (takesPine) readInt(intent, PINE_SLOT) else null
-        driver = intent?.getStringExtra(DRIVER)?.trim()?.takeIf { it.isNotEmpty() }
-        driverImport = intent?.getStringExtra(DRIVER_IMPORT)?.trim()?.takeIf { it.isNotEmpty() }
-        if (pine != null || pineSlot != null || driver != null || driverImport != null)
-            Log.i(TAG, "launch extras: pine=$pine pine_slot=$pineSlot driver=$driver driver_import=$driverImport")
-    }
-
-    fun clear() {
-        pine = null
-        pineSlot = null
-        driver = null
-        driverImport = null
+        val found = Extras(
+            pine = if (takesPine) readBoolean(intent, PINE) else null,
+            pineSlot = if (takesPine) readInt(intent, PINE_SLOT) else null,
+            driver = intent?.getStringExtra(DRIVER)?.trim()?.takeIf { it.isNotEmpty() },
+            driverImport = intent?.getStringExtra(DRIVER_IMPORT)?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        if (found != Extras())
+            Log.i(TAG, "launch extras: pine=${found.pine} pine_slot=${found.pineSlot} driver=${found.driver} driver_import=${found.driverImport}")
+        return found
     }
 
     /**
@@ -79,13 +86,13 @@ object LaunchExtras {
      * Runs on the VM launch thread: an import reads and unpacks the zip.
      */
     fun resolveDriver(context: Context, installed: List<CustomDriver.InstalledDriver>): Pair<Boolean, CustomDriver.InstalledDriver?> {
-        driverImport?.let { path ->
-            driverImport = null
+        current.driverImport?.let { path ->
+            current = current.copy(driverImport = null)
             val appFiles = context.getExternalFilesDir(null)
             val pack = importablePack(path, appFiles, Build.VERSION.SDK_INT)
             val imported = pack?.let { CustomDriver.installFromUri(context, Uri.fromFile(it)) }
             if (imported != null) {
-                driver = imported.id
+                current = current.copy(driver = imported.id)
                 Log.i(TAG, "launch driver: imported '$path' as ${imported.id}")
                 return true to imported
             }
@@ -94,7 +101,7 @@ object LaunchExtras {
             else
                 Log.w(TAG, "launch driver: could not import '$path'; the settings decide")
         }
-        val wanted = driver ?: return false to null
+        val wanted = current.driver ?: return false to null
         if (wanted.equals(SYSTEM_DRIVER, ignoreCase = true)) {
             Log.i(TAG, "launch driver: system")
             return true to null
