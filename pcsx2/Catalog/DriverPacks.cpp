@@ -404,9 +404,12 @@ namespace DriverPacks
 			return false;
 		if (version.starts_with('v'))
 			version.remove_prefix(1);
-		std::array<int, 3> number = {};
-		std::sscanf(std::string(version).c_str(), "%d.%d.%d", &number[0], &number[1], &number[2]);
-		return number < std::array<int, 3>{0, 5, 1};
+		const auto number = [](const std::string& text) {
+			std::array<int, 3> parts = {};
+			std::sscanf(text.c_str(), "%d.%d.%d", &parts[0], &parts[1], &parts[2]);
+			return parts;
+		};
+		return number(std::string(version)) < number(FIRST_MALISX2_FOR_ARCH_12);
 	}
 
 	const char* GpuFamilyKey(GpuFamily family)

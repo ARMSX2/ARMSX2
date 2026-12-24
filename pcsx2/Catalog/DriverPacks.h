@@ -132,8 +132,11 @@ namespace DriverPacks
 	/// metadata written before families existed are Turnip. Anything else unrecognised is Unknown.
 	GpuFamily ParseGpuFamily(std::string_view key);
 
-	/// Whether a pack of `family` is a malisx2 release from before this machine's Mali was supported: arch 12
-	/// (Mali-G620, G720) came with 0.5.1. An older one finds no GPU there. `version` is "0.5.1" or "v0.5.1", and
+	/// The first malisx2 release that drives arch 12 (Mali-G620, G720).
+	inline constexpr char FIRST_MALISX2_FOR_ARCH_12[] = "0.5.1";
+
+	/// Whether a pack of `family` is a malisx2 release from before this machine's Mali was supported:
+	/// FIRST_MALISX2_FOR_ARCH_12. An older one finds no GPU there. `version` is "0.5.1" or "v0.5.1", and
 	/// one that is not a number counts as old. The first release for Linux, 0.5.0, drives arches 7 to 11.
 	bool IsPackTooOldForGpu(GpuFamily family, std::string_view version, const std::string& sysfs_root = "/sys");
 
@@ -399,6 +402,7 @@ namespace DriverPacks
 		EnvironmentAlreadySet, ///< the launcher or user set one of them; a selection is ignored
 		PackMissing, ///< selected but not usable on disk; falling back to the system driver
 		GpuNotSupported, ///< selected, but this machine has no GPU of the pack's family; falling back
+		PackTooOld, ///< selected, but this machine's GPU needs a newer release (IsPackTooOldForGpu); falling back
 		Unsupported, ///< not Linux
 	};
 
@@ -408,7 +412,7 @@ namespace DriverPacks
 		std::string pack_id;
 		std::string manifest_path; ///< what the variables were set to (Applied)
 		std::string message; ///< one log line, empty for SystemDriver / Unsupported
-		/// The selected pack's GPU family, once its metadata was read (Applied, GpuNotSupported).
+		/// The selected pack's GPU family, once its metadata was read (Applied, GpuNotSupported, PackTooOld).
 		GpuFamily gpu = GpuFamily::Unknown;
 	};
 
