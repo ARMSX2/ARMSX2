@@ -111,6 +111,12 @@ data class OnboardingUiState(
             selectedBiosPath = chosen.path,
         )
     }
+
+    /** This state once the release list of the offered driver was read, with the [packs] in it. */
+    fun withDriverPacks(packs: List<CustomDriver.RemoteDriver>?): OnboardingUiState {
+        val pack = packs?.firstOrNull()
+        return copy(driverPack = pack, driverStage = if (pack != null) DriverStage.Ready else DriverStage.Unreachable)
+    }
 }
 
 enum class StorageLocation { Internal, SdCard, Custom }
@@ -174,11 +180,8 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     private fun lookUpDriverOffer(renderer: String?) {
         state.value = state.value.copy(driverStage = DriverStage.Loading)
         driverOfferJob = viewModelScope.launch {
-            val pack = withContext(Dispatchers.IO) { CustomDriver.fetchSetupOffer(renderer) }
-            state.value = state.value.copy(
-                driverPack = pack,
-                driverStage = if (pack != null) DriverStage.Ready else DriverStage.Unreachable,
-            )
+            val packs = withContext(Dispatchers.IO) { CustomDriver.fetchSetupPacks(renderer) }
+            state.value = state.value.withDriverPacks(packs)
             driverOfferJob = null
         }
     }

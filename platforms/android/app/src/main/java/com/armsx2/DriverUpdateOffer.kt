@@ -81,7 +81,7 @@ object DriverUpdateOffer {
             return null
         }
         // Null here is an unreachable release list, not "no driver": leave it unsettled.
-        val newest = CustomDriver.fetchSetupOffer(renderer) ?: return null
+        val newest = CustomDriver.fetchSetupPacks(renderer).firstOrNull() ?: return null
         val globalId = runCatching { ConfigStore.loadGlobal().output.customDriverId }.getOrNull() ?: return null
         if (!offers(globalId, newest)) {
             settle()

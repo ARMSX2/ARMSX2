@@ -248,13 +248,12 @@ object CustomDriver {
      *  page before it asks the network anything. */
     fun setupOfferLabel(renderer: String?): String? = setupSource(renderer)?.label
 
-    /** The newest pack of the source [setupOfferLabel] names, or null when there is none or the
-     *  release list can't be read. Blocks on the network: call it from Dispatchers.IO. GitHub lists
+    /** The packs of the source [setupOfferLabel] names, of which the setup offers the first, or none when
+     *  the release list can't be read. Blocks on the network: call it from Dispatchers.IO. GitHub lists
      *  releases newest first, and a source's list order is kept. */
-    fun fetchSetupOffer(renderer: String?): RemoteDriver? {
-        val src = setupSource(renderer) ?: return null
+    fun fetchSetupPacks(renderer: String?): List<RemoteDriver> {
+        val src = setupSource(renderer) ?: return emptyList()
         return fetchSource(src, renderer, "ARMSX2/" + runCatching { NativeApp.getBuildVersion() }.getOrNull().orEmpty().ifEmpty { "dev" })
-            .firstOrNull()
     }
 
     /** Whether the installed pack [id] came from the source labelled [sourceLabel] (a
