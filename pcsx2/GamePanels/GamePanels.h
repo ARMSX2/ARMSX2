@@ -68,6 +68,7 @@ namespace GamePanels
 		Undercover,
 		UltimateAlliance,
 		ModernCombat,
+		CallOfDuty3,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -342,6 +343,11 @@ namespace GamePanels
 		Seats, // two bits for each of the vehicle's: 1 for a free one, 2 for a taken one
 		Played, // for how long, in seconds
 		Effort, // a CombatEffort, or 0 while the game does not show it
+		// Call of Duty 3. Radar is 1 while the game shows its compass, 2 while it has a map of the roads in the compass's place, and 0
+		// without either. Facing is how far that is turned, in tenths of a degree. East and North are his place on the map, from its
+		// upper left corner in parts of DUTY_MAP, and Scene stands for the map or is 0. Held and Weapons are the numbers of the weapon in hand and of the other one, or 0. Clip, Reserve, Grenades and
+		// Special, the smoke grenades, are -1 while the game has none to show, and Kit is 1 for the grenades of the other side. In a
+		// tank Vehicle is 1 and Condition its health in thousandths. Goals stands for all texts.
 		Points,
 	};
 
@@ -1420,6 +1426,34 @@ namespace GamePanels
 
 	inline constexpr u32 COMBAT_SEATS = 8;
 	inline constexpr u32 COMBAT_GOALS = 15, COMBAT_LINE = 64; // characters of a line
+
+	/// In Call of Duty 3 Points holds the Nearby marks of the compass, DUTY_MARK_SIZE values each: how far to the right (high half)
+	/// and how far down from its middle, in sixteenths of the game's units, of which the compass is 110 wide; and what it is. That is a
+	/// DutyMark, how solid it is and for a goal how solid the ring around it is, up to 15, and how far it is turned clockwise, or for
+	/// the ring how wide it is in percent. The goals come first.
+	inline constexpr u32 DUTY_MARK_SIZE = 2, DUTY_MARK_MOST = POINT_COUNT / DUTY_MARK_SIZE;
+	inline constexpr u32 DUTY_SOLID_SHIFT = 4, DUTY_RING_SHIFT = 8, DUTY_TURNED_SHIFT = 16;
+	enum DutyMark : u32
+	{
+		DUTY_FRIEND,
+		DUTY_FOE,
+		DUTY_FRIEND_TANK,
+		DUTY_FOE_TANK,
+		DUTY_GOAL,
+		DUTY_GOAL_ABOVE,
+		DUTY_GOAL_BELOW,
+		DUTY_RING, // only the number of its picture
+	};
+	inline constexpr u32 DUTY_MAP = 1 << 16;
+	inline constexpr u32 DUTY_GOALS = 12, DUTY_LINE = 96; // characters of a line
+
+	/// How it stands with a goal, two bits for each in PrimaryDone, the first lowest.
+	enum DutyGoal : u32
+	{
+		DUTY_NOW = 1,
+		DUTY_DONE,
+		DUTY_FAILED,
+	};
 
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);

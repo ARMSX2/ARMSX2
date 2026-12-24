@@ -144,6 +144,7 @@ set(pcsx2Sources
 	GamePanels/ChampionsOfNorrath.cpp
 	GamePanels/DarkAlliance.cpp
 	GamePanels/ModernCombat.cpp
+	GamePanels/CallOfDuty3.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

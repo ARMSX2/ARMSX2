@@ -800,6 +800,7 @@
     <ClCompile Include="GamePanels\ChampionsOfNorrath.cpp" />
     <ClCompile Include="GamePanels\DarkAlliance.cpp" />
     <ClCompile Include="GamePanels\ModernCombat.cpp" />
+    <ClCompile Include="GamePanels\CallOfDuty3.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

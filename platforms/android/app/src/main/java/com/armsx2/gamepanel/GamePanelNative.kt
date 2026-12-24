@@ -55,6 +55,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Undercover(::UndercoverGauges),
     UltimateAlliance(::AllianceGauges),
     ModernCombat(::CombatGauges),
+    CallOfDuty3(::DutyGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
