@@ -206,6 +206,26 @@ TEST_F(VsyncPacket, TheSplitIsOffOnlyWhereTheEEReadsLiveGsMemory)
 	EmuConfig.GS = saved;
 }
 
+// Where it was stopped for the downloads it is not reported as on, and it starts when the downloads change.
+TEST_F(VsyncPacket, TheSplitStartsOnceTheEENoLongerReadsLiveGsMemory)
+{
+	const auto saved = EmuConfig.GS;
+	EmuConfig.GS.BackThread = true;
+	EmuConfig.GS.HWDownloadMode = GSHardwareDownloadMode::Unsynchronized;
+	MTGS::WaitForClose();
+	ASSERT_TRUE(MTGS::WaitForOpen());
+	MTGS::WaitGS(false);
+	EXPECT_FALSE(g_gs_front);
+	EXPECT_FALSE(GSConfig.BackThreadResolved);
+
+	EmuConfig.GS.HWDownloadMode = GSHardwareDownloadMode::Enabled;
+	MTGS::ApplySettings();
+	MTGS::WaitGS(false);
+	EXPECT_TRUE(g_gs_front);
+	EXPECT_TRUE(GSConfig.BackThreadResolved);
+	EmuConfig.GS = saved;
+}
+
 #ifdef PCSX2_RECOMPILER_TESTS
 TEST_F(VsyncPacket, FastForwardRestoresLiveSettingsWithoutLosingThePendingSwap)
 {

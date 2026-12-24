@@ -441,6 +441,7 @@ static bool OpenGSRenderer(GSRendererType renderer, u8* basemem)
 			// Without a front object nothing produces records, so the renderer parses and draws on
 			// this thread exactly as with multi-threading off.
 			g_gs_renderer->StopBackThread();
+			GSConfig.BackThreadResolved = false;
 			Console.Warning("GS: back thread off, not pipelined (EE-thread reads of live GS memory).");
 		}
 		else
