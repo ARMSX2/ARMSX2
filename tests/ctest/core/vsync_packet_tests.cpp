@@ -558,6 +558,35 @@ TEST_F(VsyncPacket, TheVblankEndReachesTheFieldBeforeItsCommand)
 	EXPECT_EQ(ShownBuffers(), std::make_pair(0x80u, 0x80u));
 }
 
+// A game that does not wait for the vblank draws a picture and swaps inside it. The GS thread is behind the EE: the
+// field keeps the buffer of its packet until the picture is drawn, and has the new one from there on, before the command.
+TEST_F(VsyncPacket, TheVblankEndWaitsForTheDataBeforeTheSwap)
+{
+	const auto shown = []() { return g_gs_renderer->m_regs->DISP[0].DISPFB.FBP; };
+	std::atomic<bool> gate{false};
+	MTGS::RunOnGSThread([&gate]() {
+		while (!gate.load(std::memory_order_acquire))
+			std::this_thread::yield();
+	});
+	gsPostVsyncStart();
+	SendData();
+	u32 half_drawn = 0, drawn = 0, next = 0;
+	MTGS::RunOnGSThread([&]() { half_drawn = shown(); });
+	SendData();
+	MTGS::RunOnGSThread([&]() { drawn = shown(); });
+	Write(GS_DISPFB1, 0x80);
+	Write(GS_DISPFB2, 0x80);
+	SendData(); // the start of the picture after it
+	MTGS::RunOnGSThread([&]() { next = shown(); });
+	gsVblankEnd();
+	gate.store(true, std::memory_order_release);
+	MTGS::WaitGS(false);
+	EXPECT_EQ(half_drawn, 0x10u);
+	EXPECT_EQ(drawn, 0x80u);
+	EXPECT_EQ(next, 0x80u);
+	EXPECT_EQ(ShownBuffers(), std::make_pair(0x80u, 0x80u));
+}
+
 #ifdef PCSX2_RECOMPILER_TESTS
 // A handler that sends its data and then writes PMODE: the field has a register write, as with the write before the data,
 // once, and the next field has none.

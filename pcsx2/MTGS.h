@@ -81,7 +81,8 @@ namespace MTGS
 	/// The vblank ends. A display register written inside it belongs to the field whose scanout follows: if game data
 	/// sent this field's packet before then, the GS thread gets the registers as they are now and shows the field.
 	void VblankEnd();
-	/// GS thread: if the EE has passed the vblank end of the provisional field, gives the field its registers now.
+	/// GS thread: if the EE has passed the vblank end of the provisional field, and the data the game sent before its last
+	/// swap has run, gives the field its registers now.
 	void PollVblankEnd();
 	/// GS thread: the last vsync packet no longer counts as queued. A field that waits for its copy ends here when it is
 	/// shown or the game draws something else first, so that the EE gets no further ahead than when every field was shown

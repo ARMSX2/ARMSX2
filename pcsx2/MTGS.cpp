@@ -95,6 +95,9 @@ namespace MTGS
 	static bool s_vblank_end_due; // the packet went inside the vblank: VblankEnd() sends the registers
 	static u32 s_provisional_count; // EE: numbers the packets that went inside the vblank, from 1
 	static u32 s_provisional_field; // GS thread: the one that waits for its vblank end, or 0
+	static u32 s_data_sent; // EE: the GIF packets sent since the last vsync packet
+	static u32 s_data_before_swap; // EE: those of them sent before the last swap
+	static u32 s_data_done; // GS thread: the GIF packets it has finished since the last vsync packet
 	static std::atomic<bool> s_VsyncSignalListener;
 	static bool s_vsync_unfinished; // GS thread: FinishVsync() is still to come
 
@@ -281,9 +284,14 @@ static constexpr u32 DISPLAY_REGISTER_SLOTS = 0xf; // PMODE to BGCOLOR
 // the field's CSR and whether the handler wrote a display register after the packet. One slot for each of the last
 // packets, more than the vsync queue lets the EE run ahead, so that a GS thread fields behind finds its own. Each is a
 // sequence lock: the EE writes it while `field` is 0, then stores the number of the packet it belongs to.
+//
+// The GS thread leaves them until it has finished the data the game sent before its last swap. A game that does not wait
+// for the vblank draws a picture and swaps at any moment, also inside the vblank: before that data has run, the buffer the
+// registers show is still being drawn.
 struct VblankEndSlot
 {
 	std::atomic<u32> field{0};
+	u32 data_before_swap = 0;
 	u32 csr = 0;
 	bool written = false;
 	alignas(16) u128 regs[DISPLAY_REGISTER_SLOTS];
@@ -307,6 +315,8 @@ void MTGS::PushVsync(bool may_wait)
 	remainder[1] = GSIMR._u32;
 	(GSRegSIGBLID&)remainder[2] = GSSIGLBLID;
 	s_packet_writepos = (s_packet_writepos + 1) & RingBufferMask;
+
+	s_data_sent = s_data_before_swap = 0;
 
 	// The final register slot can be the last slot of the ring. Keep
 	// the flags in the tag so the tail never crosses the boundary.
@@ -349,6 +359,7 @@ void MTGS::NoteDisplaySwap()
 		return;
 
 	s_swapped = true;
+	s_data_before_swap = s_data_sent;
 	if (!s_vsync_waits && !s_vblank_end_due && !std::exchange(s_late_swap, true) && IsOpen())
 		SendSimplePacket(Command::LateSwap, 0, 0, 0);
 }
@@ -368,6 +379,7 @@ void MTGS::VblankEnd()
 	slot.field.store(0, std::memory_order_relaxed);
 	std::atomic_thread_fence(std::memory_order_release);
 	std::memcpy(slot.regs, PS2MEM_GS, sizeof(slot.regs));
+	slot.data_before_swap = s_data_before_swap;
 	slot.csr = csr;
 	slot.written = written;
 	slot.field.store(s_provisional_count, std::memory_order_release);
@@ -385,7 +397,7 @@ void MTGS::PollVblankEnd()
 	if (!field)
 		return;
 	const VblankEndSlot& slot = s_vblank_ends[field % VBLANK_END_SLOTS];
-	if (slot.field.load(std::memory_order_acquire) != field)
+	if (slot.field.load(std::memory_order_acquire) != field || s_data_done < slot.data_before_swap)
 		return;
 
 	alignas(16) u128 regs[DISPLAY_REGISTER_SLOTS];
@@ -609,6 +621,7 @@ void MTGS::MainLoop()
 					if (offset != ~0u)
 						GSgifTransfer((u8*)&path.buffer[offset], size / 16);
 					path.readAmount.fetch_sub(size, std::memory_order_acq_rel);
+					s_data_done++;
 					GSPacketEnd();
 					break;
 				}
@@ -635,6 +648,7 @@ void MTGS::MainLoop()
 					const s32 read = gsPack.size + gsPack.readAmount;
 					path.mtvu.roomWait.NotifyRead(path.readAmount.fetch_sub(read, std::memory_order_seq_cst) - read);
 					path.PopGSPacketMTVU();
+					s_data_done++;
 					GSPacketEnd();
 					break;
 				}
@@ -669,6 +683,7 @@ void MTGS::MainLoop()
 							s_vsync_unfinished = true;
 							const bool provisional = (tag.data[1] & VSYNC_PROVISIONAL) != 0;
 							s_provisional_field = provisional ? tag.data[2] : 0;
+							s_data_done = 0;
 							if (GSvsync((((u32&)RingBuffer.Regs[0x1000]) & 0x2000) ? 0 : 1, (tag.data[1] & VSYNC_REGISTERS_WRITTEN) != 0,
 									(tag.data[1] & VSYNC_MAY_WAIT) != 0, provisional))
 							{
@@ -1022,7 +1037,8 @@ void MTGS::SendSimplePacket(Command type, int data0, int data1, int data2)
 
 void MTGS::SendSimpleGSPacket(Command type, u32 offset, u32 size, GIF_PATH path)
 {
-	SendSimplePacket(type, (int)offset, (int)size, (int)path);
+	SendSimplePacket(type, (int)offset, (int)size, (int)path); // resets s_data_sent if it sends the vsync packet
+	s_data_sent++;
 
 	if (!IsDevBuild || !EmuConfig.GS.SynchronousMTGS) [[likely]]
 	{
