@@ -274,6 +274,7 @@ set(pcsx2Headers
 	GamePanels/ModelPicture.h
 	GamePanels/Snowblind.h
 	GamePanels/NeedForSpeed.h
+	GamePanels/NeedForSpeedLater.h
 	GamePanels/Panel.h
 	Gif.h
 	Gif_Unit.h

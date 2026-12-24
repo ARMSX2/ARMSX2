@@ -22,6 +22,8 @@ namespace GamePanels::NeedForSpeed
 	{
 		float west = 0, north = 0, size = 0;
 
+		bool Has(float east, float to_north) const { return east >= west && east < west + size && to_north <= north && to_north > north - size; }
+
 		bool IsSane() const { return std::abs(west) < 100000 && std::abs(north) < 100000 && size > 100 && size < 100000; }
 
 		/// Places beyond the map stay at its edge.

@@ -1389,6 +1389,7 @@
     <ClInclude Include="GamePanels\ModelPicture.h" />
     <ClInclude Include="GamePanels\Snowblind.h" />
     <ClInclude Include="GamePanels\NeedForSpeed.h" />
+    <ClInclude Include="GamePanels\NeedForSpeedLater.h" />
     <ClInclude Include="GamePanels\Panel.h" />
     <ClInclude Include="IopThread\IopPlacement.h" />
     <ClInclude Include="IopThread\IopThread.h" />
