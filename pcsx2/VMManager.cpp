@@ -179,6 +179,7 @@ namespace VMManager
 	static void ApplyArcadeSessionSettings(SettingsInterface& si);
 	static u32 GetCRCForPatches();
 	static void UpdateDiscDetails(bool booting);
+	static std::string GetMemcardFilters();
 	static void ClearDiscDetails();
 	static void HandleELFChange(bool verbose_patches_if_changed);
 	static void UpdateELFInfo(std::string elf_path);
@@ -1795,16 +1796,10 @@ void VMManager::Internal::UpdateEmuFolders()
 
 		if (EmuFolders::MemoryCards != old_memcards_directory)
 		{
-			std::string memcardFilters = "";
-			if (const GameDatabaseSchema::GameEntry* game = GameDatabase::findGame(s_disc_serial))
-			{
-				memcardFilters = game->memcardFiltersAsString();
-			}
-
 			AutoEject::SetAll();
 
 			if (!GSDumpReplayer::IsReplayingDump())
-				FileMcd_Reopen(memcardFilters.empty() ? s_disc_serial : memcardFilters);
+				FileMcd_Reopen(GetMemcardFilters());
 		}
 
 		if (EmuFolders::Textures != old_textures_directory)
@@ -2002,9 +1997,21 @@ bool VMManager::ReloadGameSettingsLayer()
 	return UpdateGameSettingsLayer();
 }
 
+/// The saves a folder memory card shows.
+std::string VMManager::GetMemcardFilters()
+{
+	std::unique_lock lock(s_info_mutex);
+	// The empty part after the slash matches every folder, so the PS2's own menu lists all saves.
+	if (s_disc_serial == BiosSerial && s_current_crc == 0)
+		return "/";
+
+	const GameDatabaseSchema::GameEntry* game = GameDatabase::findGame(s_disc_serial);
+	std::string filters = game ? game->memcardFiltersAsString() : std::string();
+	return filters.empty() ? s_disc_serial : filters;
+}
+
 void VMManager::UpdateDiscDetails(bool booting)
 {
-	std::string memcardFilters;
 	{
 		// Only need to protect writes with the mutex.
 		std::unique_lock lock(s_info_mutex);
@@ -2111,8 +2118,6 @@ void VMManager::UpdateDiscDetails(bool booting)
 				{
 					title = std::move(game_title);
 				}
-
-				memcardFilters = game->memcardFiltersAsString();
 			}
 			else
 			{
@@ -2168,7 +2173,7 @@ void VMManager::UpdateDiscDetails(bool booting)
 		Achievements::GameChanged(s_disc_crc, s_current_crc);
 		ReloadPINE();
 		UpdateDiscordPresence(s_state.load(std::memory_order_relaxed) == VMState::Initializing);
-		FileMcd_Reopen(memcardFilters.empty() ? s_disc_serial : memcardFilters);
+		FileMcd_Reopen(GetMemcardFilters());
 	}
 }
 
@@ -5246,17 +5251,8 @@ void VMManager::CheckForMemoryCardConfigChanges(const Pcsx2Config& old_config)
 		}
 	}
 	// force reindexing, mc folder code is janky
-	std::string sioSerial;
-	{
-		std::unique_lock lock(s_info_mutex);
-		if (const GameDatabaseSchema::GameEntry* game = GameDatabase::findGame(s_disc_serial))
-			sioSerial = game->memcardFiltersAsString();
-		if (sioSerial.empty())
-			sioSerial = s_disc_serial;
-	}
-
 	if (!GSDumpReplayer::IsReplayingDump())
-		FileMcd_Reopen(sioSerial);
+		FileMcd_Reopen(GetMemcardFilters());
 }
 
 void VMManager::CheckForMiscConfigChanges(const Pcsx2Config& old_config)
