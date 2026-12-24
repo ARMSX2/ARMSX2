@@ -58,8 +58,18 @@ struct GameLibraryToolbar: ToolbarContent {
             }
         }
         ToolbarItem(id: "menu.import", placement: .topBarTrailing) {
-            Button {
-                coordinator.openGameImporter()
+            Menu {
+                Button(settings.localized("Import Games"), systemImage: "square.and.arrow.down") {
+                    coordinator.openGameImporter()
+                }
+                Button(settings.localized("New Folder"), systemImage: "folder.badge.plus") {
+                    library.arrangement.styledFolder = LibraryLayout.Folder()
+                }
+                .disabled(!library.arrangement.hasLooseGames)
+                Button(settings.localized("Edit Library"), systemImage: "rectangle.3.group") {
+                    library.arrangement.beginEditing()
+                }
+                .disabled(libraryIsEmpty)
             } label: {
                 Image(systemName: "plus")
                     .modifier(coordinator.controllerToolbarFocus(
@@ -69,7 +79,7 @@ struct GameLibraryToolbar: ToolbarContent {
                     ))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(settings.localized("Import Games"))
+            .accessibilityLabel(settings.localized("Add"))
         }
         .prefersVerticalBar()
         ToolbarItem(id: "menu.layout", placement: .topBarTrailing) {
@@ -93,7 +103,7 @@ struct GameLibraryToolbar: ToolbarContent {
                 Divider()
 
                 Button {
-                    coordinator.presentGameLibraryViewOptions()
+                    library.arrangement.beginEditing(showingViewOptions: true)
                 } label: {
                     Label(
                         settings.localized(

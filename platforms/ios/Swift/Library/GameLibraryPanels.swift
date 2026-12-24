@@ -39,20 +39,17 @@ struct LibraryPerGameSettingsOverlay: View {
 struct GameLibraryForegroundPanel<Content: View>: View {
     let maximumWidth: CGFloat
     let maximumHeight: CGFloat
-    let isContentVisible: Bool
     let onDismiss: () -> Void
     private let content: Content
 
     init(
         maximumWidth: CGFloat,
         maximumHeight: CGFloat,
-        isContentVisible: Bool = true,
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
         self.maximumWidth = maximumWidth
         self.maximumHeight = maximumHeight
-        self.isContentVisible = isContentVisible
         self.onDismiss = onDismiss
         self.content = content()
     }
@@ -81,14 +78,6 @@ struct GameLibraryForegroundPanel<Content: View>: View {
                         .stroke(Color.primary.opacity(0.12), lineWidth: 0.7)
                     }
                     .shadow(color: .black.opacity(0.24), radius: 22, y: 10)
-                    // Keep the controls mounted while previewing. An invisible
-                    // Slider can finish the same touch drag, and the controller
-                    // graph retains its focused row.
-                    .opacity(isContentVisible ? 1 : 0)
-                    .animation(
-                        .easeOut(duration: isContentVisible ? 0.18 : 0.12),
-                        value: isContentVisible
-                    )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -103,6 +92,7 @@ struct GameInfoPanel: View {
     let game: ISOEntry
     @State private var achievements: [ARMSX2RAStateKey: Any]?
     @State private var achievementsLoaded = false
+    @State private var linkCopied = false
     private let achievementsEnabled =
         (ARMSX2Bridge.retroAchievementsState()[.enabled] as? NSNumber)?.boolValue ?? false
 
@@ -160,6 +150,16 @@ struct GameInfoPanel: View {
                                 ProgressView()
                             }
                         }
+                    }
+                }
+
+                Section {
+                    Button {
+                        UIPasteboard.general.string = ARMSX2DeepLinkHandler.launchURL(forISO: game.name)
+                        linkCopied = true
+                    } label: {
+                        Label(settings.localized(linkCopied ? "Launch Link Copied" : "Copy Launch Link"),
+                              systemImage: linkCopied ? "checkmark" : "doc.on.doc")
                     }
                 }
 

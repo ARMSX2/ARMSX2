@@ -273,6 +273,13 @@ struct MenuTabView: View {
     private func navigateFromHorizontalSwipe(_ translation: CGFloat) {
         let physicalStep = translation < 0 ? 1 : -1
         let logicalStep = layoutDirection == .rightToLeft ? -physicalStep : physicalStep
+        let arrangement = GameLibraryModel.shared.arrangement
+        if selectedTab == 0, logicalStep < 0, arrangement.openFolderID != nil {
+            arrangement.open(nil)
+            MenuAudioPackManager.shared.playEvent(.return)
+            controllerInput.playTouchHaptics(.back)
+            return
+        }
         selectTab(selectedTab + logicalStep)
     }
 
@@ -456,7 +463,9 @@ struct MenuTabView: View {
                     }
 
                     NativeMenuTabSwipeRecognizer(
-                        isEnabled: selectedTab != 2 || !settingsNavigationHasDestination,
+                        isEnabled: selectedTab == 0
+                            ? !GameLibraryModel.shared.arrangement.isEditing
+                            : selectedTab != 2 || !settingsNavigationHasDestination,
                         onSwipe: navigateFromHorizontalSwipe
                     )
                     .frame(width: 0, height: 0)

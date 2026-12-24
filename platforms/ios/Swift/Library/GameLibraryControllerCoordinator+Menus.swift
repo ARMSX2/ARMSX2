@@ -99,37 +99,6 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
-    func presentGameLibraryViewOptions() {
-        gameLibraryViewOptionsPreview = nil
-        gameLibraryViewOptionsBaseline = appearance.snapshot(
-            isLandscape: usesLandscapeGameCardScale
-        )
-        gameLibraryViewOptionsPresented = true
-        MenuAudioPackManager.shared.playEvent(.contextMenu)
-    }
-
-    func cancelGameLibraryViewOptions() {
-        closeGameLibraryViewOptions(restoringBaseline: true)
-    }
-
-    func applyGameLibraryViewOptions() {
-        closeGameLibraryViewOptions(restoringBaseline: false)
-    }
-
-    private func closeGameLibraryViewOptions(restoringBaseline: Bool) {
-        guard gameLibraryViewOptionsPresented else { return }
-        if restoringBaseline, let gameLibraryViewOptionsBaseline {
-            appearance.restore(
-                gameLibraryViewOptionsBaseline,
-                isLandscape: usesLandscapeGameCardScale
-            )
-        }
-        gameLibraryViewOptionsPreview = nil
-        gameLibraryViewOptionsBaseline = nil
-        gameLibraryViewOptionsPresented = false
-        MenuAudioPackManager.shared.playEvent(.return)
-    }
-
     var controllerLayoutMenuActions: [ControllerNavigationAlertAction] {
         var actions = [
             ControllerNavigationAlertAction(
@@ -167,11 +136,26 @@ extension GameLibraryControllerCoordinator {
     var controllerMoreMenuActions: [ControllerNavigationAlertAction] {
         var actions = [
             ControllerNavigationAlertAction(
+                id: "edit-library",
+                title: settings.localized("Edit Library"),
+                systemImage: "rectangle.3.group"
+            ),
+            ControllerNavigationAlertAction(
                 id: "import-local-covers",
                 title: settings.localized("Import Local Covers"),
                 systemImage: "photo.badge.plus"
             ),
         ]
+        if library.arrangement.hasLooseGames {
+            actions.insert(
+                ControllerNavigationAlertAction(
+                    id: "new-folder",
+                    title: settings.localized("New Folder"),
+                    systemImage: "folder.badge.plus"
+                ),
+                at: 0
+            )
+        }
         if !coverStore.isDownloadingCovers && !library.games.isEmpty {
             actions.append(
                 ControllerNavigationAlertAction(
@@ -266,6 +250,12 @@ extension GameLibraryControllerCoordinator {
         guard actions.indices.contains(index) else { return }
         dismissControllerMoreMenu(playsFeedback: false)
         switch actions[index].id {
+        case "new-folder":
+            library.arrangement.styledFolder = LibraryLayout.Folder()
+            controllerInput?.playFeedback(.destination)
+        case "edit-library":
+            library.arrangement.beginEditing(showingViewOptions: true)
+            controllerInput?.playFeedback(.destination)
         case "import-local-covers":
             presentMenuPanel { [self] in
                 pendingCoverGameName = nil
@@ -348,7 +338,8 @@ extension GameLibraryControllerCoordinator {
             )
         case "view-options":
             dismissControllerLayoutMenu(playsFeedback: false)
-            presentGameLibraryViewOptions()
+            library.arrangement.beginEditing(showingViewOptions: true)
+            controllerInput?.playFeedback(.destination)
         default:
             break
         }

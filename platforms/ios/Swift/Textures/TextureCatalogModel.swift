@@ -29,6 +29,8 @@ final class TextureCatalogModel: Identifiable {
     // The game whose settings opened this, else the running one, which Android treats the same.
     let context: String?
     let isPerGame: Bool
+    /// What to search for when no pack has the game's serial.
+    let title: String?
     private(set) var packs: [TextureCatalogPack]?
     private(set) var creatorCount = 0
     private(set) var failed = false
@@ -48,7 +50,8 @@ final class TextureCatalogModel: Identifiable {
     private var job: Task<Void, Never>?
     private var settings: SettingsStore { .shared }
 
-    init(serial: String?) {
+    init(serial: String?, title: String? = nil) {
+        self.title = title
         isPerGame = serial != nil
         context = TextureCatalog.normalizedSerial(serial ?? ARMSX2Bridge.currentTextureSerial())
     }

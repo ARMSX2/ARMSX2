@@ -232,13 +232,21 @@ extension SettingsStore {
         appearance.controllerNavigationDepthEffectEnabled = true
         appearance.focusOrbsEnabled = false
 
-        // Apply the canonical preset rather than duplicating its palette and
-        // dynamic-background defaults here. This keeps Reset synchronized as
-        // the stock theme evolves.
         appearance.applyControllerUIThemePreset(
             .defaultTheme,
             preservingCustomTheme: false
         )
+        // The preset adds particles, the logo and its own focus and text colours. A new install has none of these.
+        var background = DynamicAppearancePreferences.standard
+        background.particleSettings.armsx2LogoEnabled = false
+        appearance.dynamicAppearancePreferences = background
+        appearance.controllerFocusBoxPalette = .multicolor
+        appearance.controllerOrbPalette = .blue
+        appearance.controllerTextPalette = nil
+        appearance.controllerSecondaryTextPalette = nil
+        appearance.controllerFocusedTextPalette = .blue
+        appearance.controllerTextShadowStrength = 0
+        appearance.controllerFocusedTextShadowStrength = 0.1
         appearance.controllerNavigationFocusAnimation = .easeInOut
         appearance.controllerCustomThemeBase = .defaultTheme
         appearance.controllerUIThemePreset = .defaultTheme

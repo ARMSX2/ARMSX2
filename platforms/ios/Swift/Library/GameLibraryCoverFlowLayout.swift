@@ -5,6 +5,7 @@ import SwiftUI
 
 struct GameLibraryCoverFlowLayout: View {
     let library: GameLibraryModel
+    let items: [LibraryItem]
     let controller: GameLibraryControllerCoordinator
     let style: GameLibraryCardStyle
     let containerSize: CGSize
@@ -88,23 +89,41 @@ struct GameLibraryCoverFlowLayout: View {
                             .transition(.scale(scale: 0.86).combined(with: .opacity))
                     }
 
-                    ForEach(library.games) { game in
+                    ForEach(items) { item in
                         GameLibraryControllerFocusScope(
                             focusState: controller.controllerFocusState,
-                            gameID: game.id,
+                            gameID: item.id,
                             isEnabled: controllerInput != nil
                         ) { controllerFocused in
-                            coverFlowCard(
-                                game,
-                                metrics: metrics,
-                                controllerFocused: controllerFocused,
-                                visualEffectsEnabled: true
-                            )
+                            switch item {
+                            case .game(let game):
+                                coverFlowCard(
+                                    game,
+                                    metrics: metrics,
+                                    controllerFocused: controllerFocused,
+                                    visualEffectsEnabled: true
+                                )
+                            case .folder(let folder, let games):
+                                LibraryFolderButton(
+                                    folder: folder,
+                                    games: games,
+                                    controller: controller,
+                                    style: style,
+                                    focused: controllerFocused,
+                                    height: controllerCoverFlowFocusGeometry(
+                                        metrics: metrics,
+                                        availableHeight: availableHeight
+                                    ).height,
+                                    metrics: metrics
+                                )
+                                .frame(width: cardWidth)
+                            }
                         }
-                            .id(game.id)
+                            .modifier(LibraryTileEditing(item: item, controller: controller, style: style))
+                            .id(item.id)
                             .offset(y: style.resolvedGameLibraryVerticalPosition)
                             .registerGameLibraryFocusScrollTarget(
-                                for: game.id,
+                                for: item.id,
                                 in: controller.focusScrollCoordinator,
                                 isEnabled: controllerInput != nil
                             )
@@ -323,6 +342,10 @@ struct GameLibraryScrollObserver: View {
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .onAppear {
+                guard let folder = restoreState.takeClosedFolder() else { return }
+                DispatchQueue.main.async { proxy.scrollTo(folder.id, anchor: folder.anchor) }
+            }
             .onChange(
                 of: restoreState.topRequestSequence,
                 initial: true
