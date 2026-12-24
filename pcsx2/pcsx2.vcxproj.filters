@@ -674,6 +674,9 @@
     <ClCompile Include="GamePanels\Jak.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\JakX.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\Katamari.cpp">
       <Filter>System</Filter>
     </ClCompile>

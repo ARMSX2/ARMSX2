@@ -59,6 +59,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Okami(::OkamiGauges),
     ValkyrieProfile2(::ValkyrieGauges),
     TalesOfTheAbyss(::AbyssGauges),
+    JakX(::JakXGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

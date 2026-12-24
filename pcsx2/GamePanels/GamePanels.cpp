@@ -72,6 +72,7 @@ namespace GamePanels
 			{"SLUS-21115", 0x21068223, Game::Okami, OKAMI_PANEL},
 			{"SLUS-21452", 0xCC96CE93, Game::ValkyrieProfile2, VALKYRIE_PROFILE_2_PANEL},
 			{"SLUS-21386", 0x14FE77F7, Game::TalesOfTheAbyss, TALES_OF_THE_ABYSS_PANEL},
+			{"SCUS-97429", 0x3091E6FB, Game::JakX, JAK_X_PANEL},
 		};
 	} // namespace
 

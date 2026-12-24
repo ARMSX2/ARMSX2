@@ -114,6 +114,7 @@ set(pcsx2Sources
 	GamePanels/SonsOfLiberty.cpp
 	GamePanels/ArmoredCore3.cpp
 	GamePanels/Jak.cpp
+	GamePanels/JakX.cpp
 	GamePanels/Katamari.cpp
 	GamePanels/Sly3.cpp
 	GamePanels/SlyCooper.cpp

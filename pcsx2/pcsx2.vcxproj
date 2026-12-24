@@ -770,6 +770,7 @@
     <ClCompile Include="GamePanels\SonsOfLiberty.cpp" />
     <ClCompile Include="GamePanels\ArmoredCore3.cpp" />
     <ClCompile Include="GamePanels\Jak.cpp" />
+    <ClCompile Include="GamePanels\JakX.cpp" />
     <ClCompile Include="GamePanels\Katamari.cpp" />
     <ClCompile Include="GamePanels\Sly3.cpp" />
     <ClCompile Include="GamePanels\SlyCooper.cpp" />
