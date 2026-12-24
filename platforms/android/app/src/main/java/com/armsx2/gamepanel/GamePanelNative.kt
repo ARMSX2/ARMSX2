@@ -822,8 +822,18 @@ internal object GamePanelNative {
 internal class PictureReceiver(private val gauges: GameGauges) {
     val textures = HashMap<String, Bitmap>()
 
-    /** Called by the emulator's side. A street map comes one square at a time, so that it is never in memory twice. */
+    /** Those the game has nothing for now, such as the course while no race is on. */
+    val gone = HashSet<String>()
+
+    /**
+     * Called by the emulator's side. A street map comes one square at a time, so that it is never in memory twice. A height of 0
+     * means that there is none of this name now.
+     */
     fun accept(name: String, width: Int, height: Int, tile: Int, pixels: IntArray) {
+        if (height == 0) {
+            gone += name
+            return
+        }
         if (tile < 0) {
             gauges.recolour(name, pixels)
             textures[name] = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)

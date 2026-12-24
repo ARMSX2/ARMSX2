@@ -34,6 +34,7 @@ namespace GamePanelTest
 	struct Collector
 	{
 		std::vector<Picture> pictures;
+		std::vector<std::string> gone; // lists that have nothing in them
 		size_t limit = SIZE_MAX;
 
 		Publish Sink()
@@ -41,6 +42,8 @@ namespace GamePanelTest
 			return [this](const char* name, int width, int height, int tile, const std::vector<u32>& pixels) {
 				if (!pixels.empty())
 					pictures.push_back({name, width, height, tile, pixels});
+				else if (width && !height)
+					gone.push_back(name);
 				return pictures.size() < limit;
 			};
 		}

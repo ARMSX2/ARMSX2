@@ -59,7 +59,8 @@ namespace GamePanels
 	/// Finds a file by its path in the disc's own directories, for instance "STR/MAPS.STR".
 	DiscFile FindFile(const SectorReader& read, std::string_view path);
 
-	/// Numbers go to the panel as a picture with a row for each record, half a number to a pixel, so that it keeps them.
+	/// Numbers go to the panel as a picture with a row for each record, half a number to a pixel, so that it keeps them. Without
+	/// a record the earlier numbers of this name go, such as the course of a race that is over.
 	template <typename T>
 	bool PublishNumbers(const Publish& publish, const char* name, const std::vector<T>& records)
 	{
@@ -75,7 +76,7 @@ namespace GamePanels
 				pixels.push_back(0xff000000 | (value & 0xffff));
 			}
 		}
-		return records.empty() || publish(name, numbers * 2, static_cast<int>(records.size()), -1, pixels);
+		return publish(name, numbers * 2, static_cast<int>(records.size()), -1, pixels);
 	}
 
 	/// One texture on the disc. Its places count from the start of the extent, and the extent's checksum covers it.

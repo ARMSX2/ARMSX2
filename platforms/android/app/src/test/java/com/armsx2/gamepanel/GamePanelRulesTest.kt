@@ -360,4 +360,13 @@ class GamePanelRulesTest {
         near(0f, fit.x(50f))
         near(0f, fit.y(50f))
     }
+
+    // ---- Lists that have nothing in them ----
+
+    @Test fun aPictureWithoutHeightIsOneThatGoes() {
+        val receiver = PictureReceiver(MidnightClubGauges())
+        receiver.accept("course", 8, 0, -1, IntArray(0))
+        assertEquals(setOf("course"), receiver.gone)
+        assertTrue(receiver.textures.isEmpty())
+    }
 }

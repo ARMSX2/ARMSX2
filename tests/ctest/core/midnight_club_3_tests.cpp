@@ -701,6 +701,22 @@ TEST(GamePanelArt, HasThePlacesOnTheMapOfMidnightClub)
 	EXPECT_EQ(left(PLAYERS + 0x28, u32(2)), 0u);
 }
 
+TEST(GamePanelArt, HasEitherThePlacesOrTheCourseOfMidnightClub)
+{
+	// The one it has none of goes from the page, and is not looked for again and again.
+	const auto check = [](const Midnight& mem, const std::string& none) {
+		constexpr Parts both = DISC_PART << 1 | DISC_PART << 2;
+		std::vector<Snapshot> shots = TexturesInMemory(mem.game, both);
+		CaptureMain(shots, mem.Bytes());
+		Collector out;
+		EXPECT_EQ(PublishTextures(shots, out.Sink()), both);
+		EXPECT_EQ(out.pictures.size(), 1u);
+		EXPECT_EQ(out.gone, std::vector<std::string>{none});
+	};
+	check(InTheCareer(), "course");
+	check(InARace(), "places");
+}
+
 TEST(GamePanelArt, HasTheCourseOfAMidnightClubRace)
 {
 	Midnight mem = InARace();

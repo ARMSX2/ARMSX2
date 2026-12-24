@@ -195,8 +195,8 @@ internal object GamePanel {
             try {
                 val receiver = PictureReceiver(drawing)
                 left = GamePanelNative.load(id, epoch, place, wanted, receiver)
-                if (receiver.textures.isNotEmpty()) {
-                    all = before + receiver.textures
+                if (receiver.textures.isNotEmpty() || receiver.gone.any { it in before }) {
+                    all = before - receiver.gone + receiver.textures
                     made = Pictures(drawing.pictures(all))
                 }
             } catch (e: Throwable) {

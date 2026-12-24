@@ -827,9 +827,8 @@ namespace GamePanels
 		bool DrawRows(Bytes data, const Publish& publish)
 		{
 			std::vector<PlaceRow> rows(data.size() / sizeof(PlaceRow));
-			if (rows.empty())
-				return false;
-			std::memcpy(rows.data(), data.data(), rows.size() * sizeof(PlaceRow));
+			if (!rows.empty())
+				std::memcpy(rows.data(), data.data(), rows.size() * sizeof(PlaceRow));
 			return PublishNumbers(publish, name, rows);
 		}
 

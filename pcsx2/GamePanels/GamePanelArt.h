@@ -75,8 +75,9 @@ namespace GamePanels
 	};
 
 	/// Receives one picture, as 0xAARRGGBB. A tile of 0 or more is that square of the street map or of the radar's icons,
-	/// -1 a picture of its own. Returning false stops the loading. One without pixels is no picture and only asks for that,
-	/// where some time has gone by without one.
+	/// -1 a picture of its own. Returning false stops the loading. One without pixels is no picture: with a width and no height
+	/// it says that there is none of this name now, so that an earlier one has to go, and without a width it only asks whether
+	/// to go on, where some time has gone by without one.
 	using Publish = std::function<bool(const char* name, int width, int height, int tile, const std::vector<u32>& pixels)>;
 
 	/// A picture made here, from what the game knows about its world or from a form of the game's own.

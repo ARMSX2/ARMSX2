@@ -472,7 +472,8 @@ namespace GamePanels::NeedForSpeed
 	inline std::vector<Row> Rows(Bytes data)
 	{
 		std::vector<Row> rows(data.size() / sizeof(Row));
-		std::memcpy(rows.data(), data.data(), rows.size() * sizeof(Row));
+		if (!rows.empty())
+			std::memcpy(rows.data(), data.data(), rows.size() * sizeof(Row));
 		return rows;
 	}
 
