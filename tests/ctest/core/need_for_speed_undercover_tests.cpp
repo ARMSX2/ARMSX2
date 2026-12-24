@@ -270,6 +270,9 @@ TEST(GamePanels, UndercoverReadsARace)
 	EXPECT_EQ(sprint.Read(GAME)[Shown], SHOWS_RANK | SHOWS_CLOCK);
 	EXPECT_EQ(sprint.Read(GAME)[Covered], 50);
 	sprint.Put<u32>(Driver(0), 1);
+	sprint.Put(Driver(0) + 0x4c, 18.84f);
+	EXPECT_EQ(sprint.Read(GAME)[Covered], 19) << "he has lost the race on the way";
+	sprint.Put(Driver(0) + 0x4c, 99.7f);
 	EXPECT_EQ(sprint.Read(GAME)[Covered], 100) << "at the finish";
 	sprint.Put<u32>(STATUS + 0xf80, 1);
 	sprint.Put<u32>(Driver(0) + 0x34, 1);
@@ -305,6 +308,13 @@ TEST(GamePanels, UndercoverCountsDownToTheNextGate)
 	EXPECT_EQ(f[Gate], 1);
 	EXPECT_EQ(f[Gates], 3);
 	EXPECT_EQ(Marks(f), (std::vector<Mark>{{At(0.375f), At(0.75f), RoadMark::Checkpoint, 0xf29010, -1}})) << "without the start, the one he had and the finish";
+
+	mem.Put<u32>(Driver(0), 1);
+	mem.Put(Driver(0) + 0x4c, 42.0f);
+	EXPECT_EQ(mem.Read(GAME)[Gate], 1) << "his time is over";
+	mem.Put(Driver(0) + 0x4c, 99.7f);
+	EXPECT_EQ(mem.Read(GAME)[Gate], 2) << "the finish is the last one";
+	mem.Put<u32>(Driver(0), 0);
 
 	mem.Put<u32>(Driver(0) + 0x58, 0);
 	EXPECT_EQ(Marks(mem.Read(GAME)).size(), 2u);

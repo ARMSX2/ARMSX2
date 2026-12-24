@@ -355,8 +355,13 @@ TEST(GamePanels, CarbonHasHowFarHeHasComeInARaceWithoutLaps)
 	Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Shown], SHOWS_RANK | SHOWS_CLOCK);
 	EXPECT_EQ(f[Covered], 50);
+	// The game marks the end of his race also when he has lost it on the way, and then says 100 itself. Of the lap it has the truth.
 	mem.Put<u32>(Driver(0) + 0x58, 1);
-	EXPECT_EQ(mem.Read(GAME)[Covered], 100);
+	mem.Put(Driver(0) + 0x3c, 100.0f);
+	mem.Put(Driver(0) + 0x60, 4.04f);
+	EXPECT_EQ(mem.Read(GAME)[Covered], 4);
+	mem.Put(Driver(0) + 0x60, 99.7f);
+	EXPECT_EQ(mem.Read(GAME)[Covered], 100) << "at the finish";
 }
 
 TEST(GamePanels, CarbonTakesOneDriverOutInEachLapOfAPursuitKnockout)
@@ -402,7 +407,10 @@ TEST(GamePanels, CarbonCountsDownToTheNextGate)
 	mem.Put<u32>(ENTRIES + 0x100 + 12, 0x1234);
 	EXPECT_EQ(mem.Read(GAME)[LapTime], 965250) << "a ring of descriptions, and then his own time";
 	mem.Put<u32>(Driver(0) + 0x58, 1);
+	mem.Put(Driver(0) + 0x60, 99.7f);
 	EXPECT_EQ(mem.Read(GAME)[Gate], 3) << "the last one is the finish";
+	mem.Put(Driver(0) + 0x60, 42.0f);
+	EXPECT_EQ(mem.Read(GAME)[Gate], 2) << "his time was over before";
 }
 
 TEST(GamePanels, CarbonAddsTheSpeedsAtItsTraps)

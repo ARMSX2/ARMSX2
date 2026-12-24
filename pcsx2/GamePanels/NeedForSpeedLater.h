@@ -40,7 +40,7 @@ namespace GamePanels::NeedForSpeed
 		} kinds; // of races: those in which each lap takes one driver out, and the last one there is
 		struct
 		{
-			u32 size, number, name, finished, finished_bits, out, out_bits, lap, gate, trap, clock, times;
+			u32 size, number, name, finished, finished_bits, out, out_bits, lap_covered, lap, gate, trap, clock, times;
 		} drivers; // in the record that each of them has in a race
 		struct
 		{
@@ -271,15 +271,27 @@ namespace GamePanels::NeedForSpeed
 		return m.Read(clock + 8) ? past + m.Read<float>(at.clock) - m.Read<float>(clock) : past;
 	}
 
-	inline bool HasFinished(const Later& at, const Memory& m, u32 driver) { return m.Read(driver + at.drivers.finished) & at.drivers.finished_bits; }
+	/// How much of the way there is behind him, in per cent. The game marks the end of his race at the finish, but also when he has lost
+	/// it on the way, and Carbon then says 100 for both. What there is of his lap stays as it was at that moment.
+	inline float CoveredBy(const Later& at, const Memory& m, u32 driver)
+	{
+		const bool ended = m.Read(driver + at.drivers.finished) & at.drivers.finished_bits;
+		return std::clamp(m.Read<float>(driver + (ended ? at.drivers.lap_covered : 0x3c)), 0.0f, 100.0f);
+	}
+
+	/// Whether his race has ended at the finish.
+	inline bool HasArrived(const Later& at, const Memory& m, u32 driver)
+	{
+		return (m.Read(driver + at.drivers.finished) & at.drivers.finished_bits) && CoveredBy(at, m, driver) > 98;
+	}
 
 	/// The gates of some races, the laps, or how much of the way there is behind him.
 	inline void ReadWay(const Later& at, const Memory& m, const Race& race, Frame& f)
 	{
-		const bool traps = race.kind == SPEED_TRAPS, gates = race.kind == TOLLBOOTH || traps, finished = HasFinished(at, m, race.own);
+		const bool traps = race.kind == SPEED_TRAPS, gates = race.kind == TOLLBOOTH || traps;
 		const s32 all = traps ? m.Read<s32>(race.status + at.state.traps) : gates ? m.Read<s32>(race.status + at.state.gates) + 1 : race.laps;
 		const s32 done = m.Read<s32>(race.own + (traps ? at.drivers.trap : gates ? at.drivers.gate : at.drivers.lap));
-		const s32 passed = done + (traps ? 0 : gates ? finished : 1);
+		const s32 passed = done + (traps ? 0 : gates ? HasArrived(at, m, race.own) : 1);
 		if (gates && all > 0 && all < 100 && passed >= 0)
 		{
 			f[Gate] = std::min(passed, all);
@@ -293,7 +305,7 @@ namespace GamePanels::NeedForSpeed
 		}
 		else if (!gates)
 		{
-			f[Covered] = static_cast<s32>(std::lround(std::clamp(finished ? 100.0f : m.Read<float>(race.own + 0x3c), 0.0f, 100.0f)));
+			f[Covered] = static_cast<s32>(std::lround(CoveredBy(at, m, race.own)));
 		}
 	}
 
