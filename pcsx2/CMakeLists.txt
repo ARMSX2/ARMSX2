@@ -132,6 +132,7 @@ set(pcsx2Sources
 	GamePanels/Black.cpp
 	GamePanels/NeedForSpeed.cpp
 	GamePanels/DevilMayCry3.cpp
+	GamePanels/DirgeOfCerberus.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

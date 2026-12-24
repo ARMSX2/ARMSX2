@@ -1,0 +1,627 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+import android.graphics.Bitmap
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import com.armsx2.gamepanel.Pen.Companion.CENTER
+import com.armsx2.gamepanel.Pen.Companion.RIGHT
+import kotlin.math.min
+
+/**
+ * Dirge of Cerberus: the map with what there is to do, which the game has only in a menu, with the gauges, the gun in hand with
+ * its parts and the bag around it. The pictures and the lettering are those of the game's own display and menus.
+ */
+internal class DirgeGauges : GameGauges() {
+    /** A part of one of the game's pictures. */
+    private class Cut(val from: String, val x: Int, val y: Int, val w: Int, val h: Int)
+
+    /** The map belongs to the scene, and the goal to the step of the story in it. */
+    override val ofScene: Int get() = GamePanelNative.DISC_PART
+    override val changing: Int get() = GOAL_PART
+    override fun painted(v: GamePanelFrame): Int = if (v[Field.Scene] > 0) v[Field.Scene] shl 8 or (v[Field.StoryStep] and 0xff) else 0
+    override fun stays(name: String): Boolean = name != "map" && name != "goal"
+
+    override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
+        for (name in listOf("map", "goal", "items")) textures[name]?.let { put(name, it) }
+        for ((name, cut) in CUTS) textures[cut.from]?.let { put(name, Bitmap.createBitmap(it, cut.x, cut.y, cut.w, cut.h)) }
+        // Its light is on black, which is only added to what is there in the game.
+        this["glow"]?.let { put("glow", light(it)) }
+        this["orb"]?.let { put("orb", dyed(it, 0xe05858)) }
+        for ((i, mark) in MARK_PICTURES.withIndex()) this[mark]?.let { put("mark$i", dyed(it, MARK_COLOURS[i])) }
+        val letters = textures["letters"]
+        val more = textures["more"]
+        if (letters != null && more != null) {
+            put(PLAIN.name, sheet(PLAIN, listOf(more to 208, letters to 208, more to 224), letters))
+            put(WIDE.name, sheet(WIDE, listOf(letters to 128, more to 144, letters to 144), null))
+        }
+    }
+
+    private fun light(from: Bitmap): Bitmap {
+        val pixels = IntArray(from.width * from.height)
+        from.getPixels(pixels, 0, from.width, 0, 0, from.width, from.height)
+        for (i in pixels.indices) pixels[i] = (pixels[i] and 0xff) shl 24 or 0xffffff
+        return Bitmap.createBitmap(pixels, from.width, from.height, Bitmap.Config.ARGB_8888)
+    }
+
+    /** The picture's own colours multiplied with another one, as the game does it: 0x80 leaves them as they are. */
+    private fun dyed(from: Bitmap, color: Int): Bitmap {
+        val pixels = IntArray(from.width * from.height)
+        from.getPixels(pixels, 0, from.width, 0, 0, from.width, from.height)
+        for (i in pixels.indices) {
+            var p = pixels[i] and (0xff shl 24)
+            for (bit in intArrayOf(16, 8, 0)) p = p or (min(255, (pixels[i] ushr bit and 0xff) * (color ushr bit and 0xff) / 0x80) shl bit)
+            pixels[i] = p
+        }
+        return Bitmap.createBitmap(pixels, from.width, from.height, Bitmap.Config.ARGB_8888)
+    }
+
+    /** The game has the rows of its lettering in turns in two pictures. The [signs] go to the first cells, which it does not need. */
+    private fun sheet(sheet: Sheet, rows: List<Pair<Bitmap, Int>>, signs: Bitmap?): Bitmap {
+        val image = blank(LETTERS, rows.size * sheet.height)
+        val pixels = IntArray(LETTERS * sheet.height)
+        for ((i, row) in rows.withIndex()) {
+            row.first.getPixels(pixels, 0, LETTERS, 0, row.second, LETTERS, sheet.height)
+            image.setPixels(pixels, 0, LETTERS, 0, i * sheet.height, LETTERS, sheet.height)
+        }
+        for ((i, place) in SIGNS.withIndex()) {
+            signs?.getPixels(pixels, 0, LETTERS, place.first * sheet.width, place.second, sheet.width, sheet.height)
+            if (signs != null) image.setPixels(pixels, 0, LETTERS, i * sheet.width, 0, sheet.width, sheet.height)
+        }
+        return image
+    }
+
+    override val bar = BarColours(0xff1a0a0a.toInt(), PALE, ROSE)
+
+    /** Whether the map shows all of the area instead of what is around him. */
+    private var whole = false
+
+    /** Whether the bag has the room of the map and the gun. */
+    private var open = false
+
+    private var from: FloatArray? = null
+    private var rows = emptyList<ItemRow>()
+    private var goalFrom: FloatArray? = null
+    private var goal = listOf("", "")
+
+    /** A row of the picture "items". */
+    private class ItemRow(val kind: Int, val name: String)
+
+    private fun text(from: FloatArray, at: Int, size: Int): String =
+        String(CharArray(size * 4) { (from[at + it / 4].toRawBits() ushr it % 4 * 8 and 0xff).toChar() }).substringBefore('\u0000')
+
+    private fun read(pictures: Pictures) {
+        val items = pictures.numbers("items")
+        if (items !== from) {
+            from = items
+            rows = List((items?.size ?: 0) / 8) { ItemRow(items!![it * 8].toRawBits(), text(items, it * 8 + 1, 7)) }
+        }
+        val texts = pictures.numbers("goal")
+        if (texts !== goalFrom) {
+            goalFrom = texts
+            goal = List(2) { if (texts != null && texts.size >= 48) text(texts, it * 24, 24).trim() else "" }
+        }
+    }
+
+    private fun item(number: Int): ItemRow? = rows.getOrNull(number - 1)
+
+    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Magic, Item.Weapon, Item.Ammunition)
+
+    override fun Pen.ground() {
+        fill(0xffffffff.toInt())
+        paint.shader = LinearGradient(0f, top - 80f, 0f, bottom, 0xff0d0606.toInt(), 0xff3c1512.toInt(), Shader.TileMode.CLAMP)
+        canvas.drawRect(left, top - 80f, right, bottom, paint)
+        paint.shader = null
+        var y = top - 80f
+        while (y < bottom) {
+            box(left, y, right - left, 2f, 0x26000000, 0f)
+            y += 5f
+        }
+    }
+
+    override fun Pen.draw(v: GamePanelFrame) {
+        read(pictures)
+        val head = grow(158f, 190f)
+        gauges(v, top + grow(0f, 8f), head)
+        record(v, 966f, top + grow(6f, 14f), head - 14f)
+
+        val goalTop = bottom - grow(60f, 72f)
+        val countTop = goalTop - grow(48f, 60f)
+        val from = top + head
+        goal(goalTop, bottom - 4f - goalTop)
+        counters(v, countTop, goalTop - countTop - 6f)
+        val height = countTop - 8f - from
+        if (open) {
+            bag(v, EDGE, from, WIDTH - 2 * EDGE, height)
+            return
+        }
+        map(v, EDGE, from, SPLIT - EDGE, height)
+        val gunHeight = grow(322f, 430f)
+        gun(v, SPLIT + 18f, from, WIDTH - EDGE - SPLIT - 18f, gunHeight)
+        bag(v, SPLIT + 18f, from + gunHeight + 10f, WIDTH - EDGE - SPLIT - 18f, height - gunHeight - 10f)
+    }
+
+    // ---- The lettering ----
+
+    /** Writes in the game's plain letters, or with [wide] in those of its numbers. [y] is the middle of the line. */
+    private fun Pen.write(
+        text: String, x: Float, y: Float, h: Float, color: Int = PALE, align: Paint.Align = Paint.Align.LEFT, room: Float = Float.MAX_VALUE,
+        wide: Boolean = false,
+    ): Float {
+        val sheet = if (wide) WIDE else PLAIN
+        // A cell is as high as 16 of its pixels, of which the capitals have 11.
+        val scale = h / 11f
+        val natural = pictures.width(sheet, text) * scale * STRETCH
+        if (natural > 0) {
+            val k = min(1f, room / natural)
+            val w = natural * k
+            val at = when (align) {
+                RIGHT -> x - w
+                CENTER -> x - w / 2
+                else -> x
+            }
+            if (pictures.text(canvas, sheet, text, at, y - 8f * scale, sheet.width * scale * STRETCH * k, 16f * scale, color)) return w
+        }
+        label(text.filter { it >= ' ' }, x, y + h * .5f, h * 1.36f, color, align, bold = wide, width = room)
+        return min(room, paint.measureText(text))
+    }
+
+    /** The silver edge of the game's windows, thicker in the middle. */
+    private fun Pen.edge(x: Float, y: Float, w: Float, down: Boolean = true) {
+        val d = if (down) 1f else -1f
+        path.rewind()
+        path.moveTo(x, y)
+        path.lineTo(x + w, y)
+        path.lineTo(x + w, y + 3f * d)
+        path.lineTo(x + w * .78f, y + 3f * d)
+        path.lineTo(x + w * .78f - 14f, y + 9f * d)
+        path.lineTo(x + w * .22f + 14f, y + 9f * d)
+        path.lineTo(x + w * .22f, y + 3f * d)
+        path.lineTo(x, y + 3f * d)
+        path.close()
+        fill(SILVER)
+        canvas.drawPath(path, paint)
+    }
+
+    /** The plate with a pointed end that the game has the name of a menu on. */
+    private fun Pen.plate(text: String, x: Float, y: Float, w: Float, h: Float) {
+        path.rewind()
+        path.moveTo(x, y)
+        path.lineTo(x + w - h / 2, y)
+        path.lineTo(x + w, y + h / 2)
+        path.lineTo(x + w - h / 2, y + h)
+        path.lineTo(x, y + h)
+        path.close()
+        fill(CRIMSON)
+        canvas.drawPath(path, paint)
+        stroke(0xff9a5a58.toInt(), 2f)
+        canvas.drawPath(path, paint)
+        write(text, x + 18f, y + h / 2, h * .52f, 0xfff0bcb8.toInt(), wide = true)
+    }
+
+    // ---- The gauges ----
+
+    private fun Pen.slanted(x: Float, y: Float, w: Float, h: Float, lean: Float, color: Int, dark: Int) {
+        if (w <= 0f) return
+        path.rewind()
+        path.moveTo(x + lean, y)
+        path.lineTo(x + w + lean, y)
+        path.lineTo(x + w, y + h)
+        path.lineTo(x, y + h)
+        path.close()
+        fill(color)
+        paint.shader = LinearGradient(0f, y, 0f, y + h, color, dark, Shader.TileMode.CLAMP)
+        canvas.drawPath(path, paint)
+        paint.shader = null
+    }
+
+    /** The game's own gauges, whose places are given here as on its screen of 512 by 448. */
+    private fun Pen.gauges(v: GamePanelFrame, from: Float, head: Float) {
+        val ky = head / 45f
+        val kx = 3.98f
+        fun x(at: Float) = EDGE - 6f + (at - 17f) * kx
+        fun y(at: Float) = from + (at - 14f) * ky
+        fun part(name: String, px: Float, py: Float, w: Float, h: Float, color: Int = 0) = picture(name, x(px), y(py), w * kx, h * ky, color)
+
+        val limit = v[Field.LimitForm] > 0
+        val low = v[Field.Health] * 4 <= v[Field.Capacity]
+        box(x(69f), y(24f), 159f * kx, 4f * ky, 0x99000000.toInt(), 0f)
+        box(x(66f), y(30f), 128f * kx, 6f * ky, 0x99000000.toInt(), 0f)
+        slanted(x(66f), y(29.6f), 124f * kx * v[Field.Health] / v[Field.Capacity].coerceAtLeast(1), 6.4f * ky, 4f * kx,
+            if (low) 0xffff5046.toInt() else 0xffe79a9c.toInt(), if (low) 0xffa01818.toInt() else 0xffa8565c.toInt())
+        slanted(x(103f), y(23.8f), 124f * kx * v[Field.Magic] / v[Field.MagicCap].coerceAtLeast(1), 4.4f * ky, 3f * kx, 0xff9fb2ea.toInt(), 0xff5566a4.toInt())
+        if (limit) {
+            part("glow", 9f, 2f, 66f, 66f, 0xffff8a3c.toInt())
+            part("glow", 17f, 10f, 50f, 50f, 0xfffff0c8.toInt())
+        }
+        val drawn = part("blade", 17f, 17f, 177f, 23f)
+        part("emblem", 17f, 40f, 70f, 14f)
+        part("tip", 194f, 22f, 56f, 14f)
+        if (!drawn) {
+            line(x(60f), y(22f), x(232f), y(22f), SILVER, 4f)
+            line(x(60f), y(37f), x(192f), y(37f), SILVER, 4f)
+            disc(x(41f), y(37f), 13f * ky, STEEL)
+            disc(x(41f), y(37f), 9f * ky, Pen.BLACK)
+        }
+        if (limit) {
+            if (!part("orb", 32f, 28f, 18f, 18f)) disc(x(41f), y(37f), 8f * ky, 0xffef6a6a.toInt())
+            part("pinleft", 30f, 40f, 8f, 8f)
+            part("pinright", 46f, 40f, 8f, 8f)
+            part("pintop", 40f, 24f, 2f, 8f)
+            write("Lv.${v[Field.LimitLevel]}", x(80f), y(23.6f), 6.4f * ky, INK_SOFT, CENTER, 34f * kx, wide = true)
+        }
+        if (!part("hp", 64f, 46f, 23f, 8f, if (low) 0xffff5046.toInt() else ROSE)) label("HP", x(64f), y(54f), 34f, ROSE, bold = true)
+        // It is what counts most, so it is larger than in the game.
+        val wide = write("${v[Field.Health]}/${v[Field.Capacity]}", x(94f), y(48.4f), 13f * ky, if (low) 0xffff7a6e.toInt() else Pen.INK, wide = true)
+        var at = x(94f) + wide + 24f
+        for ((state, icon) in AILMENTS) if (v[Field.Ailments] ushr state and 1 != 0) {
+            if (!picture(icon, at, y(48.4f) - 24f, 48f, 48f)) disc(at + 24f, y(48.4f), 20f, GILT)
+            at += 56f
+        }
+    }
+
+    private fun Pen.record(v: GamePanelFrame, x: Float, y: Float, h: Float) {
+        val w = WIDTH - EDGE - x
+        val row = h / 4
+        val rows = listOf(
+            Triple("LEVEL", "${v[Field.Level]}", GOLDEN), Triple("EXP", "${v[Field.Experience]}", SKY),
+            Triple("NEXT", "${v[Field.ExperienceCap]}", LEAF), Triple("GIL", "${v[Field.Money]}", PALE),
+        )
+        for ((i, line) in rows.withIndex()) {
+            val middle = y + (i + .5f) * row
+            write(line.first, x, middle, row * .56f, line.third, wide = true)
+            write(line.second, x + w, middle, row * .64f, Pen.INK, RIGHT, w - 124f, wide = true)
+            if (i > 0) line(x, middle - row / 2, x + w, middle - row / 2, 0x40e0b0a8, 1.5f)
+        }
+    }
+
+    // ---- The map ----
+
+    private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val title = grow(44f, 52f)
+        plate("Map", x, y, 150f, title - 6f)
+        box(x + 164f, y, w - 164f, title - 6f, Pen.BLACK, 0f)
+        line(x + 164f, y, x + w, y, SILVER, 2f)
+        line(x + 164f, y + title - 6f, x + w, y + title - 6f, SILVER, 2f)
+        write(goal[0], x + 164f + (w - 164f) / 2, y + title / 2 - 3f, title * .44f, Pen.INK, CENTER, w - 190f)
+
+        val from = y + title
+        val high = h - title
+        box(x, from, w, high, Pen.BLACK, 0f)
+        if ("map" in pictures && v[Field.Scene] > 0) sheet(v, x, from, w, high)
+        else write(if (discToCome) "" else "No map", x + w / 2, from + high / 2, 24f, ROSE, CENTER)
+        edge(x, from, w)
+        edge(x, from + high, w, down = false)
+        onTap(x, y, w, h) { whole = !whole }
+    }
+
+    /** What the map's window shows: its left and upper edge in the picture, and units to a pixel. */
+    private class Window(val left: Float, val top: Float, val k: Float)
+
+    private fun Pen.sheet(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val px = SIDE / 2 + v[Field.East] / 16f
+        val py = SIDE / 2 - v[Field.North] / 16f
+        // The whole picture has the game's frame around it, and otherwise there is a part of it on two sides.
+        val rim = if (whole) 0f else 1.5f
+        val inX = x + BORDER_X * rim
+        val inY = y + BORDER_Y * rim + 6f
+        val inW = w - BORDER_X * rim
+        val inH = h - BORDER_Y * rim - 12f
+        val k = if (whole) min(inW, inH) / SIDE else NEAR
+        fun edge(at: Float, room: Float, border: Float): Float {
+            val seen = room / k
+            val most = SIDE - border - seen
+            return if (most <= border) (SIDE - seen) / 2 else (at - seen / 2).coerceIn(border, most)
+        }
+        val window = Window(edge(px, inW, BORDER_X), edge(py, inH, BORDER_Y), k)
+
+        canvas.save()
+        canvas.clipRect(inX, inY, inX + inW, inY + inH)
+        picture("map", inX - window.left * k, inY - window.top * k, SIDE * k, SIDE * k)
+        for (i in 0 until v[Field.Nearby].coerceIn(0, MARKS)) mark(v, i, window, inX, inY, inW, inH)
+        player(v, inX + (px - window.left) * k, inY + (py - window.top) * k)
+        canvas.restore()
+
+        if (!whole) {
+            // The rows and columns of the game's own frame stay at the edge, as on its page.
+            canvas.save()
+            canvas.clipRect(inX, y, inX + inW, inY)
+            picture("map", inX - window.left * k, y + 6f, SIDE * k, SIDE * rim)
+            canvas.restore()
+            canvas.save()
+            canvas.clipRect(x, inY, inX, inY + inH)
+            picture("map", x, inY - window.top * k, SIDE * rim, SIDE * k)
+            canvas.restore()
+            box(x, y, inX - x, inY - y, 0xff2f1c1f.toInt(), 0f)
+        }
+
+        sign(x + w - 76f, y + h - 80f, 64f, plus = whole)
+    }
+
+    /** Says that a tap shows more of something, or less. */
+    private fun Pen.sign(x: Float, y: Float, size: Float, plus: Boolean) {
+        box(x, y, size, size, 0xd9301214.toInt(), 8f)
+        stroke(ROSE, 3f)
+        canvas.drawRoundRect(x, y, x + size, y + size, 8f, 8f, paint)
+        line(x + size / 4, y + size / 2, x + size * 3 / 4, y + size / 2, PALE, 5f)
+        if (plus) line(x + size / 2, y + size / 4, x + size / 2, y + size * 3 / 4, PALE, 5f)
+    }
+
+    /** A mark of the game's map. One that is not in the window waits at its edge. */
+    private fun Pen.mark(v: GamePanelFrame, index: Int, window: Window, x: Float, y: Float, w: Float, h: Float) {
+        val bits = v.values[Field.Points.ordinal + MARKS_AT + index]
+        val kind = bits ushr 28
+        val mx = x + (SIDE / 2 + (bits shl 4 shr 18) / 16f - window.left) * window.k
+        val my = y + (SIDE / 2 - (bits shl 18 shr 18) / 16f - window.top) * window.k
+        val cx = mx.coerceIn(x + 26f, x + w - 26f)
+        val cy = my.coerceIn(y + 26f, y + h - 26f)
+        val color = MARK_COLOURS[kind.coerceIn(MARK_COLOURS.indices)] or (0xff shl 24)
+        if (cx != mx || cy != my) {
+            canvas.save()
+            canvas.rotate(Math.toDegrees(kotlin.math.atan2(mx - cx, cy - my).toDouble()).toFloat(), cx, cy)
+            path.rewind()
+            path.moveTo(cx, cy - 20f)
+            path.lineTo(cx + 18f, cy + 14f)
+            path.lineTo(cx - 18f, cy + 14f)
+            path.close()
+            fill(0xffffa040.toInt())
+            canvas.drawPath(path, paint)
+            canvas.restore()
+            return
+        }
+        // The game has thin lines across the first two kinds.
+        if (kind < 2) {
+            line(cx - 60f, cy, cx + 60f, cy, color and 0x99ffffff.toInt(), 2f)
+            line(cx, cy - 60f, cx, cy + 60f, color and 0x99ffffff.toInt(), 2f)
+        }
+        if (!picture("mark${kind.coerceIn(MARK_COLOURS.indices)}", cx - 21f, cy - 21f, 42f, 42f)) {
+            stroke(color, 6f)
+            canvas.drawCircle(cx, cy, 16f, paint)
+        }
+    }
+
+    private fun Pen.player(v: GamePanelFrame, x: Float, y: Float) {
+        canvas.save()
+        canvas.rotate(v[Field.Facing].toFloat(), x, y)
+        for ((size, color) in listOf(1.24f to 0xffffd0c8.toInt(), 1f to 0xfff23c3c.toInt())) {
+            path.rewind()
+            path.moveTo(x, y - 27f * size)
+            path.lineTo(x + 19f * size, y + 17f * size)
+            path.lineTo(x, y + 8f * size)
+            path.lineTo(x - 19f * size, y + 17f * size)
+            path.close()
+            fill(color)
+            canvas.drawPath(path, paint)
+        }
+        canvas.restore()
+    }
+
+    // ---- The gun and the bag ----
+
+    /** One of the three guns, as GamePanels::DIRGE_GUN_SIZE describes it. */
+    private class Gun(v: GamePanelFrame, index: Int) {
+        private val at = Field.Points.ordinal + index * 5
+        private val values = v.values
+        fun slot(number: Int): Int = values[at + number / 2] ushr number % 2 * 16 and 0xffff
+        val rounds = values[at + 3] shr 16
+        val holds = values[at + 3].toShort().toInt()
+        val left = values[at + 4] shr 16
+        val frame = values[at + 4] and 7
+        val barrel = values[at + 4] ushr 4 and 3
+    }
+
+    private fun Pen.gun(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val number = v[Field.Selected].coerceIn(0, GUNS - 1)
+        val gun = Gun(v, number)
+        val upper = h * .44f
+        box(x, y, w, h, 0x80000000.toInt(), 0f)
+        // The numbers of the guns, with the one in hand lit.
+        for (i in 0 until GUNS) {
+            val nx = x + 14f + i * 48f
+            val lit = i == number
+            if (lit) box(nx - 6f, y + 12f, 44f, 44f, CRIMSON, 4f)
+            if (!picture("number$i", nx, y + 14f, 32f, 40f, if (lit) Pen.INK else 0xff8a5a5c.toInt()))
+                label("${i + 1}", nx + 16f, y + 47f, 40f, if (lit) Pen.INK else 0xff8a5a5c.toInt(), CENTER, bold = true)
+        }
+        silhouette(gun, x + 14f, y + 62f, w * .46f, upper - 68f)
+
+        val end = x + w - 14f
+        write(if (gun.rounds < 0) "-" else "${gun.rounds}/${gun.holds}", end, y + upper * .3f, upper * .27f, if (gun.rounds == 0) 0xffff5046.toInt() else Pen.INK, RIGHT, w * .5f, wide = true)
+        val middle = y + upper * .73f
+        if (gun.left < 0) picture("endless", end - 70f, middle - 25f, 70f, 50f, PALE)
+        else {
+            val wide = write("${gun.left}", end, middle, upper * .2f, if (gun.left == 0) 0xffff5046.toInt() else PALE, RIGHT, w * .3f, wide = true)
+            picture("bullet", end - wide - 52f, middle - 20f, 40f, 40f)
+        }
+
+        chain(v, x, y + upper, w)
+
+        val row = (h - upper - 42f) / PARTS
+        for (i in 0 until PARTS) {
+            val part = item(gun.slot(i))
+            val line = y + upper + 38f + (i + .5f) * row
+            icon(SLOT_ICONS[i], x + 14f, line, min(row, 40f), if (part == null) 0x66 else 0xff)
+            if (part != null) write(part.name, x + 64f, line, min(row * .62f, 23f), Pen.INK, room = w - 78f)
+            else line(x + 66f, line, x + 110f, line, 0x66b07a78, 3f)
+        }
+    }
+
+    /** The gun's own form on the game's display, of a barrel and a frame. */
+    private fun Pen.silhouette(gun: Gun, x: Float, y: Float, w: Float, h: Float) {
+        val frame = FRAMES.getOrNull(gun.frame - 1) ?: return
+        val barrel = BARRELS.getOrNull(gun.barrel - 1)?.takeIf { gun.frame <= 3 }
+        val wide = frame.w + (barrel?.w ?: 0)
+        val k = min(w / (wide * 1.17f), h / 28f)
+        val base = y + h
+        val color = 0xffc4686c.toInt()
+        picture("frame${gun.frame}", x, base - frame.h * k, frame.w * k * 1.17f, frame.h * k, color)
+        if (barrel != null) picture("barrel${gun.barrel}", x + frame.w * k * 1.17f, base - (frame.h + 1) * k, barrel.w * k * 1.17f, barrel.h * k, color)
+    }
+
+    /** The line under the gun, which fills while he beats one after the other. */
+    private fun Pen.chain(v: GamePanelFrame, x: Float, y: Float, w: Float) {
+        val count = v[Field.Chain]
+        line(x + 14f, y + 6f, x + w - 14f, y + 6f, 0xff8e8886.toInt(), 5f)
+        if (count <= 0) return
+        line(x + 14f, y + 6f, x + 14f + (w - 28f) * count.coerceAtMost(10) / 10, y + 6f, GILT, 7f)
+        if (!picture("chain", x + 16f, y + 13f, 128f, 23f, GILT)) label("CHAIN", x + 16f, y + 35f, 26f, GILT, bold = true)
+        write("$count", x + 156f, y + 25f, 19f, GILT, wide = true)
+    }
+
+    private fun Pen.icon(name: String?, x: Float, y: Float, size: Float, strength: Int = 0xff) {
+        if (name == null) return
+        picture(name, x, y - size / 2, size, size)
+        if (strength < 0xff) box(x, y - size / 2, size, size, (0xff - strength) shl 24 or 0x0c0505, 0f)
+    }
+
+    /** What he carries, in one column or, when it is open, in as many as it takes with the parts of all guns too. */
+    private fun Pen.bag(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val title = grow(42f, 48f)
+        plate("Item", x, y, 170f, title - 4f)
+        sign(x + w - title + 4f, y, title - 4f, plus = !open)
+        write("${v[Field.Bagged]}/${v[Field.BagCap]}", x + w - title - 10f, y + title / 2 - 2f, title * .42f, PALE, RIGHT, wide = true)
+        val from = y + title
+        box(x, from, w, h - title, 0x80000000.toInt(), 0f)
+        edge(x, from, w)
+        onTap(x, y, w, h) { open = !open }
+        // The parts of the gun in hand are above the small list, and it leaves out what he has none of.
+        val rows = List(v[Field.BagRows].coerceIn(0, ROWS)) { Row(v, it) }
+        val shown = if (open) rows else rows.filter { it.count > 0 && !it.fitted }
+        val columns = if (open) 3 else 1
+        val wide = w / columns
+        val space = h - title - 16f
+        val high = if (open) space / ((ROWS + columns - 1) / columns) else space / (space / grow(38f, 46f)).toInt().coerceAtLeast(1)
+        val room = (space / high + .5f).toInt() * columns
+        val fits = if (shown.size > room) shown.take(room - 1) else shown
+        for ((n, row) in fits.withIndex()) row(row, row.index == v[Field.Chosen], x + n / (room / columns) * wide, from + 12f + n % (room / columns) * high, wide, high)
+        if (fits.size < shown.size) write("+${shown.size - fits.size}", x + w - 14f, from + 12f + space - high / 2, 22f, ROSE, RIGHT, wide = true)
+    }
+
+    /** One of the [Field.BagRows], as GamePanels::DIRGE_ROWS describes it. */
+    private class Row(v: GamePanelFrame, val index: Int) {
+        private val bits = v.values[Field.Points.ordinal + ROWS_AT + index]
+        val number = bits and FITTED - 1
+        val fitted = bits and FITTED != 0
+        val count = bits ushr 16
+    }
+
+    private fun Pen.row(row: Row, chosen: Boolean, x: Float, y: Float, w: Float, h: Float) {
+        val thing = item(row.number) ?: return
+        if (chosen) {
+            fill(0xffffffff.toInt())
+            paint.shader = LinearGradient(x, 0f, x + w, 0f, 0xffa03020.toInt(), 0x30a03020, Shader.TileMode.CLAMP)
+            canvas.drawRect(x + 4f, y, x + w - 4f, y + h - 2f, paint)
+            paint.shader = null
+        }
+        val middle = y + h / 2 - 1f
+        val color = if (chosen) Pen.INK else if (row.count > 0) PALE else FAINT
+        icon(KIND_ICONS[thing.kind], x + 14f, middle, 34f)
+        if (row.fitted) picture("fitted", x + 32f, middle, 18f, 17f)
+        val count = write("${row.count}", x + w - 14f, middle, 23f, color, RIGHT, wide = true)
+        write(thing.name, x + 60f, middle, 22f, color, room = w - 90f - count)
+    }
+
+    // ---- Below ----
+
+    private fun Pen.counters(v: GamePanelFrame, y: Float, h: Float) {
+        val all = listOfNotNull(
+            "Killchains" to "${v[Field.Killchains]}", "Accuracy" to "${v[Field.Accuracy]}%", "Critical Hits" to "${v[Field.Criticals]}",
+            // Not every part of the game has some.
+            ("Civilians" to "${v[Field.Rescued]}/${v[Field.Civilians]}").takeIf { v[Field.Civilians] > 0 },
+        )
+        val w = (WIDTH - 2 * EDGE + 10f) / all.size
+        for ((i, pair) in all.withIndex()) {
+            val x = EDGE + i * w
+            box(x, y, w - 10f, h, 0x66000000, 0f)
+            line(x, y + h, x + w - 10f, y + h, 0xff8f4644.toInt(), 3f)
+            val value = write(pair.second, x + w - 22f, y + h / 2, h * .5f, Pen.INK, RIGHT, wide = true)
+            write(pair.first, x + 12f, y + h / 2, h * .48f, ROSE, room = w - 50f - value)
+        }
+    }
+
+    private fun Pen.goal(y: Float, h: Float) {
+        fill(0xffffffff.toInt())
+        paint.shader = LinearGradient(left, 0f, right, 0f, 0xff200a08.toInt(), 0xffa02a1c.toInt(), Shader.TileMode.CLAMP)
+        canvas.drawRect(left, y, right, y + h, paint)
+        paint.shader = null
+        line(left, y, right, y, 0xffb06a60.toInt(), 2f)
+        write(goal[1], EDGE + 6f, y + h / 2, h * .46f, Pen.INK, room = WIDTH - 2 * EDGE - 12f)
+    }
+
+    companion object {
+        private const val WIDTH = GamePanelFit.WIDTH.toFloat()
+        private const val EDGE = 18f
+
+        /** Where the map ends and the gun begins. */
+        private const val SPLIT = 744f
+
+        /** The bit of the picture "goal" among the parts, which is the last of the textures in memory. */
+        private const val GOAL_PART = 1 shl 7
+
+        private const val GUNS = 3
+        private const val PARTS = 5
+        private const val MARKS = 8
+        private const val MARKS_AT = 15
+        private const val ROWS_AT = MARKS_AT + MARKS
+        private const val ROWS = GamePanelFrame.POINT_COUNT - ROWS_AT
+        private const val FITTED = 0x8000
+
+        /** The map's picture, the frame in it, and the units to one of its pixels around the player. */
+        private const val SIDE = 512f
+        private const val BORDER_X = 32f
+        private const val BORDER_Y = 16f
+        private const val NEAR = 2.3f
+
+        /** The pixels of the game's screen are wider than high. */
+        private const val STRETCH = 1.12f
+
+        private const val LETTERS = 512
+        private val SIGNS = listOf(22 to 16, 23 to 16, 24 to 16, 8 to 176, 9 to 176, 10 to 176)
+        private val PLAIN = Sheet("plain", "\u0001\u0002\u0003\u0004\u0005\u0006" + CharRange('!', 'z').joinToString(""), 32, 16, 16, shaped = true, gap = 2, space = 7)
+        private val WIDE = Sheet("wide", CharRange('!', '~').joinToString(""), 42, 12, 16, shaped = true, gap = 1, space = 6)
+
+        private val FRAMES = listOf(Cut("guns", 67, 105, 19, 20), Cut("guns", 87, 105, 30, 20), Cut("guns", 71, 85, 34, 20), Cut("guns", 3, 101, 63, 24), Cut("guns", 3, 73, 67, 26))
+        private val BARRELS = listOf(Cut("guns", 71, 75, 24, 10), Cut("guns", 6, 63, 50, 10), Cut("guns", 57, 63, 13, 10))
+
+        private val CUTS = mapOf(
+            "blade" to Cut("hud", 0, 0, 177, 23), "emblem" to Cut("hud", 0, 23, 70, 14), "tip" to Cut("hud", 70, 23, 56, 14),
+            "hp" to Cut("hud", 0, 39, 23, 8), "chain" to Cut("hud", 64, 39, 44, 8), "orb" to Cut("hud", 238, 58, 18, 18),
+            "pinleft" to Cut("hud", 176, 60, 8, 8), "pinright" to Cut("hud", 176, 68, 8, 8), "pintop" to Cut("hud", 61, 40, 2, 8),
+            "glow" to Cut("hud", 206, 77, 50, 50), "scope" to Cut("hud", 86, 97, 15, 15), "bullet" to Cut("hud", 102, 97, 15, 15),
+            "barrel" to Cut("hud", 118, 97, 15, 15), "frame" to Cut("hud", 134, 97, 15, 15), "use" to Cut("hud", 102, 113, 15, 15),
+            "option" to Cut("hud", 118, 113, 15, 15), "accessory" to Cut("hud", 134, 113, 15, 15), "endless" to Cut("guns", 35, 20, 18, 13),
+            "state1" to Cut("hud", 150, 97, 15, 15), "state2" to Cut("hud", 151, 112, 13, 16), "state3" to Cut("hud", 166, 113, 15, 15),
+            "state4" to Cut("hud", 166, 97, 15, 15), "number0" to Cut("frame", 10, 80, 8, 11), "number1" to Cut("frame", 20, 80, 10, 11), "number2" to Cut("frame", 30, 80, 10, 11),
+            "fitted" to Cut("frame", 27, 70, 10, 9), "ring" to Cut("frame", 58, 96, 14, 14), "rings" to Cut("frame", 77, 59, 16, 16), "dot" to Cut("frame", 104, 9, 11, 11),
+        ) + FRAMES.mapIndexed { i, cut -> "frame${i + 1}" to cut } + BARRELS.mapIndexed { i, cut -> "barrel${i + 1}" to cut }
+
+        /** The abnormal states that the game has an icon for, in the order of its list. */
+        private val AILMENTS = listOf(1 to "state1", 4 to "state4", 2 to "state2", 3 to "state3")
+
+        private val SLOT_ICONS = listOf("frame", "barrel", "scope", "option", "accessory")
+
+        /** The game's icon of a kind of item, by the upper half of the items' numbers. */
+        private val KIND_ICONS = mapOf(
+            0x6230 to "bullet", 0x6930 to "use", 0x7030 to "frame", 0x7031 to "barrel", 0x7032 to "scope", 0x7033 to "option",
+            0x7034 to "accessory", 0x7035 to "frame",
+        )
+
+        private val MARK_PICTURES = listOf("ring", "ring", "rings", "dot")
+        private val MARK_COLOURS = intArrayOf(0xff4040, 0xff4040, 0x4040ff, 0x40ff40)
+
+        private val PALE = 0xffe4dedd.toInt()
+        private val INK_SOFT = 0xffd8d8dc.toInt()
+        private val SILVER = 0xffd2d2d6.toInt()
+        private val FAINT = 0xff9a7c7a.toInt()
+        private val STEEL = 0xff77777c.toInt()
+        private val ROSE = 0xffd99896.toInt()
+        private val CRIMSON = 0xff5e2323.toInt()
+        private val GOLDEN = 0xffe8c890.toInt()
+        private val GILT = 0xffe9b63c.toInt()
+        private val SKY = 0xff93c4e6.toInt()
+        private val LEAF = 0xffa9c78f.toInt()
+    }
+}

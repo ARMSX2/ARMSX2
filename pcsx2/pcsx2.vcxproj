@@ -788,6 +788,7 @@
     <ClCompile Include="GamePanels\Black.cpp" />
     <ClCompile Include="GamePanels\NeedForSpeed.cpp" />
     <ClCompile Include="GamePanels\DevilMayCry3.cpp" />
+    <ClCompile Include="GamePanels\DirgeOfCerberus.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

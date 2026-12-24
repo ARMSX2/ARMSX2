@@ -56,6 +56,7 @@ namespace GamePanels
 		Jak2,
 		Jak3,
 		WipeoutFusion,
+		DirgeOfCerberus,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -270,6 +271,22 @@ namespace GamePanels
 		Medal, // the next one that it can bring: 0 is bronze, 2 is gold
 		AimCount, // which place, how many ships or laps, or how many milliseconds
 		Eliminated, // how many ships the player has destroyed, in a challenge
+		// Dirge of Cerberus. Scene is the number of a map, from 1, or 0 where there is none. East and North are in sixteenths of
+		// its picture's pixels, from the middle. Selected is the gun in hand, and Points has the rest of what he carries.
+		StoryStep, // how far the story is in this area, from 1. What there is to do and the marks go by it
+		LimitForm, // the form that a limit break has given him, or 0
+		LimitLevel, // and its level, from 1
+		Ailments, // a bit for each abnormal state he is in, by the game's own numbers, of which 1 to 4 have an icon
+		Chain, // how many he has beaten in a row, or 0
+		Chosen, // which row of the bag is the item that he can use now, or -1
+		BagRows,
+		Bagged, // how many places of the bag are taken, which can be more than there are rows
+		BagCap,
+		Killchains, // since the start of the chapter, like the next ones
+		Accuracy, // in percent
+		Criticals,
+		Rescued, // of the Civilians
+		Civilians,
 		Points,
 	};
 
@@ -918,6 +935,28 @@ namespace GamePanels
 	/// Outside of a race it holds the Route from ROUTE_AT on, a place in each value like those of the markers.
 	inline constexpr u32 ROUTE_AT = 36;
 	inline constexpr u32 ROUTE_COUNT = POINT_COUNT - ROUTE_AT;
+
+	/// In Dirge of Cerberus Points holds DIRGE_GUN_SIZE values for each of the three guns first. An item is the number of its row
+	/// in the picture "items", from 1, or 0 for none. The first three values have the items in the gun's slots, two each with the
+	/// first low: the frame, the barrel, the scope, the option, the accessory and the ammunition. Then there are the rounds in
+	/// the gun (high) and how many it holds (low), and what is left for it (high, or -1 when that never ends) with the form of its barrel
+	/// (from bit 4) and of its frame (from bit 0) on the game's display.
+	inline constexpr u32 DIRGE_GUNS = 3;
+	inline constexpr u32 DIRGE_GUN_SIZE = 5;
+	inline constexpr u32 DIRGE_SLOTS = 6;
+
+	/// Then come Nearby marks of the map: what kind the game has them as (from bit 28), and the place (east from bit 14, north from
+	/// bit 0, signed numbers of 14 bits) in the unit of East and North.
+	inline constexpr u32 DIRGE_MARKS_AT = DIRGE_GUNS * DIRGE_GUN_SIZE;
+	inline constexpr u32 DIRGE_MARKS = 8;
+
+	/// The rest is BagRows rows of the bag: how many he has (high), whether the thing is fitted to a gun, and the item.
+	inline constexpr u32 DIRGE_ROWS_AT = DIRGE_MARKS_AT + DIRGE_MARKS;
+	inline constexpr u32 DIRGE_ROWS = POINT_COUNT - DIRGE_ROWS_AT;
+	inline constexpr s32 DIRGE_FITTED = 0x8000;
+
+	/// The number of a map is made of the area's and of its own there, which is less than this.
+	inline constexpr s32 DIRGE_MAPS = 16;
 
 	/// Who is played in Sly 3.
 	enum class SlyThief : s32

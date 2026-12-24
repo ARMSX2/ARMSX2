@@ -43,6 +43,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Jak2({ JakGauges(third = false) }),
     Jak3({ JakGauges(third = true) }),
     WipeoutFusion(::WipeoutGauges),
+    DirgeOfCerberus(::DirgeGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -67,7 +68,9 @@ internal enum class Field {
     Covered, Board, Route, SlowMotion, Chase, ChaseTime, Police, Wrecked, Damaged, Backup, Caught, Hidden, Cost, Bounty,
     Milestones, Gate, Gates, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
     GadgetL1, GadgetL2, GadgetR2, Goals, Gems, DarkEco, LightEco, Guns, Powers, Changed, Event, Pilot, LapRecord,
-    Factor, Aim, Medal, AimCount, Eliminated, Points,
+    Factor, Aim, Medal, AimCount, Eliminated,
+    StoryStep, LimitForm, LimitLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Rescued,
+    Civilians, Points,
 }
 
 /** One sample of a game's own gauges. */
