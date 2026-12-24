@@ -436,7 +436,7 @@ internal class FlatOutGauges : GameGauges() {
         // The fonts, as FlatOut2.cpp makes pictures of them.
         private const val CAPITALS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:/!-+'?°"
         val TEXTS = RoadLettering("capitals", CAPITALS, 11, 80, 102, top = 22, base = 74, gap = -2, space = 24, loose = true)
-        val DIGITS = RoadLettering("gold", CAPITALS, 11, 120, 153, top = 33, base = 111, gap = -14, space = 36)
+        val DIGITS = RoadLettering("gold", CAPITALS, 11, 120, 153, top = 33, base = 111, gap = -8, space = 36, loose = true)
 
         const val DRIVERS = 8
 
