@@ -133,6 +133,8 @@ internal class Pictures(
     /** The part of the outline of a race track that has something in it. */
     val track: Rect? = images["outline"]?.let(::filled),
     val hasStreets: Boolean = "map" in images,
+    /** What [numbers] gives without a picture, for tests, where Android has no pictures. */
+    known: Map<String, FloatArray> = emptyMap(),
 ) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val tints = SparseArray<PorterDuffColorFilter>()
@@ -143,7 +145,7 @@ internal class Pictures(
     private val streets = map?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
     private val spacings = HashMap<Sheet, Spacing>()
     private val icons = HashMap<Int, Boolean>()
-    private val numbers = HashMap<String, FloatArray?>()
+    private val numbers = HashMap<String, FloatArray?>(known)
 
     /**
      * The numbers in a picture that stands for some: two pixels for each, with half of its bits in the lower half of a

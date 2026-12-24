@@ -3,7 +3,6 @@
 
 package com.armsx2.gamepanel
 
-import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,11 +30,7 @@ class PersonaGaugesTest {
     )
     private val pictures = numbers(tables)
 
-    /** Pictures that stand for numbers, as [Pictures.numbers] takes them. */
-    private fun numbers(tables: Map<String, FloatArray>) = Pictures(tables.mapValues { (_, numbers) ->
-        val pixels = IntArray(numbers.size * 2) { numbers[it / 2].toBits() ushr (if (it % 2 == 0) 16 else 0) and 0xffff or (255 shl 24) }
-        Bitmap.createBitmap(pixels, pixels.size, 1, Bitmap.Config.ARGB_8888)
-    })
+    private fun numbers(tables: Map<String, FloatArray>) = Pictures(emptyMap(), known = tables)
 
     private fun page(v: GamePanelFrame, with: Pictures = pictures) = NotingPen(896f, with).also { gauges.sample(v, 0); it.page(gauges, v) }
 
