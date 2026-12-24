@@ -503,6 +503,7 @@ void GSState::Reset(bool hardware_reset)
 	m_vertex->tail = 0;
 	m_vertex->next = 0;
 	m_index->tail = 0;
+	m_draw_open_past_point = false;
 	m_scanmask_used = 0;
 	m_texflush_flag = false;
 	m_channel_shuffle = false;
@@ -2070,6 +2071,74 @@ __inline void GSState::CheckFlushes()
 	}
 }
 
+// Whether the point about to be kicked is not drawn and the pending draw stays open across it.
+//
+// The registers may differ from the draw's at the point. The next primitive that is drawn asks CheckFlushes, and goes on
+// with the draw if they are back. Whatever reads or writes GS memory makes the draw first (m_draw_open_past_point), so no
+// primitive from before the point moves behind such an access.
+bool GSState::PointLeavesDrawOpen(u32 skip)
+{
+	// With no register changed there is nothing to end the draw for. This is most points that are drawn.
+	if (m_index->tail == 0 || !m_dirty_gs_regs)
+		return false;
+
+	if (!skip && !m_scissor_invalid)
+	{
+		const GSVertexKernels::CullMirrorEntry e = MakeKickMirror(GS_POINT_CLASS,
+			static_cast<int>(m_v.XYZ.X) - m_xyof.I32[0], static_cast<int>(m_v.XYZ.Y) - m_xyof.I32[1]);
+		if (!GSVertexKernels::CullTestScalar<1, GS_POINT_CLASS>(e, e, e))
+			return false;
+	}
+
+	// The answer below does not change within a draw.
+	if (m_draw_open_past_point || !TestDrawChanged())
+		return true;
+
+	// The primitives after the point read what this draw writes, so it has to be made here.
+	if (PendingDrawReadsItsTarget())
+		return false;
+
+	m_draw_open_past_point = true;
+	return true;
+}
+
+bool GSState::PendingDrawReadsItsTarget() const
+{
+	if (!m_prev_env.PRIM.TME)
+		return false;
+
+	const GSDrawingContext& ctx = m_prev_env.CTXT[m_prev_env.PRIM.CTXT];
+
+	// To the last texel and not to the end: the region modes of CLAMP name the last one, and halving an end for a smaller
+	// level can lose one.
+	GSVector4i texels = GetTEX0Rect(ctx);
+	texels.z -= ctx.CLAMP.WMS <= CLAMP_CLAMP;
+	texels.w -= ctx.CLAMP.WMT <= CLAMP_CLAMP;
+
+	const auto overlaps_target = [&ctx, &texels](u32 level, u32 bp, u32 bw) {
+		const GSVector4i rect = texels.sra32(level).add32(GSVector4i(0, 0, 1, 1));
+		return GSLocalMemory::HasOverlap(bp, bw, ctx.TEX0.PSM, rect, ctx.FRAME.Block(), ctx.FRAME.FBW, ctx.FRAME.PSM, ctx.scissor.in) ||
+		       (!ctx.ZBUF.ZMSK &&
+				   GSLocalMemory::HasOverlap(bp, bw, ctx.TEX0.PSM, rect, ctx.ZBUF.Block(), ctx.FRAME.FBW, ctx.ZBUF.PSM, ctx.scissor.in));
+	};
+
+	if (overlaps_target(0, ctx.TEX0.TBP0, ctx.TEX0.TBW))
+		return true;
+
+	if (ctx.TEX1.MMIN < 2 || ctx.TEX1.MMIN > 5)
+		return false;
+
+	for (u32 level = 1; level <= std::min<u32>(ctx.TEX1.MXL, 6); level++)
+	{
+		// Three levels a register, each a 14-bit block address and a 6-bit width.
+		const u64 mip = ((level <= 3) ? ctx.MIPTBP1.U64 : ctx.MIPTBP2.U64) >> (((level - 1) % 3) * 20);
+		if (overlaps_target(level, mip & 0x3FFF, (mip >> 14) & 0x3F))
+			return true;
+	}
+
+	return false;
+}
+
 // Deleting the NOPs from a tag's descriptor list, and recognising what is left.
 // Declared in GSRegs.h beside GIFPath; defined here because it is out of line and
 // SetTag is force-inlined into Transfer.
@@ -2202,7 +2271,7 @@ void GSState::GIFPackedRegHandlerXYZF2(const GIFPackedReg* RESTRICT r)
 {
 	const bool skip = adc || r->XYZF2.Skip();
 
-	if (!skip || GSUtil::GetPrimClass(m_prev_env.PRIM.PRIM) != GSUtil::GetPrimClass(m_env.PRIM.PRIM) || (m_dirty_gs_regs & (1 << DIRTY_REG_XYOFFSET)))
+	if (AsksBeforeKick<prim>() && (!skip || GSUtil::GetPrimClass(m_prev_env.PRIM.PRIM) != GSUtil::GetPrimClass(m_env.PRIM.PRIM) || (m_dirty_gs_regs & (1 << DIRTY_REG_XYOFFSET))))
 		CheckFlushes();
 
 	GSVector4i xy = GSVector4i::loadnt(r);
@@ -2221,7 +2290,7 @@ void GSState::GIFPackedRegHandlerXYZ2(const GIFPackedReg* RESTRICT r)
 {
 	const bool skip = adc || r->XYZ2.Skip();
 
-	if (!skip || GSUtil::GetPrimClass(m_prev_env.PRIM.PRIM) != GSUtil::GetPrimClass(m_env.PRIM.PRIM) || (m_dirty_gs_regs & (1 << DIRTY_REG_XYOFFSET)))
+	if (AsksBeforeKick<prim>() && (!skip || GSUtil::GetPrimClass(m_prev_env.PRIM.PRIM) != GSUtil::GetPrimClass(m_env.PRIM.PRIM) || (m_dirty_gs_regs & (1 << DIRTY_REG_XYOFFSET))))
 		CheckFlushes();
 
 	const GSVector4i xy = GSVector4i::loadnt(r);
@@ -2694,7 +2763,8 @@ void GSState::GIFPackedRegHandlerSTQRGBAXYZF2(const GIFPackedReg* RESTRICT r, u3
 {
 	pxAssert(size > 0 && size % 3 == 0);
 
-	CheckFlushes();
+	if (AsksBeforeKick<prim>())
+		CheckFlushes();
 
 	// The autoflush arm returns from inside, and walks `r` itself rather than a
 	// second cursor. That is not style: keeping the original `r` and `size` live
@@ -2786,7 +2856,8 @@ void GSState::GIFPackedRegHandlerSTQRGBAXYZ2(const GIFPackedReg* RESTRICT r, u32
 {
 	pxAssert(size > 0 && size % 3 == 0);
 
-	CheckFlushes();
+	if (AsksBeforeKick<prim>())
+		CheckFlushes();
 
 	// The autoflush arm returns from inside, and walks `r` itself rather than a
 	// second cursor. That is not style: keeping the original `r` and `size` live
@@ -3140,7 +3211,7 @@ void GSState::GIFRegHandlerUV_Hack(const GIFReg* RESTRICT r)
 template <u32 prim, u32 adc, bool auto_flush>
 void GSState::GIFRegHandlerXYZF2(const GIFReg* RESTRICT r)
 {
-	if (!adc || GSUtil::GetPrimClass(m_prev_env.PRIM.PRIM) != GSUtil::GetPrimClass(m_env.PRIM.PRIM) || (m_dirty_gs_regs & (1 << DIRTY_REG_XYOFFSET)))
+	if (AsksBeforeKick<prim>() && (!adc || GSUtil::GetPrimClass(m_prev_env.PRIM.PRIM) != GSUtil::GetPrimClass(m_env.PRIM.PRIM) || (m_dirty_gs_regs & (1 << DIRTY_REG_XYOFFSET))))
 		CheckFlushes();
 
 	const GSVector4i xyzf = GSVector4i::loadl(&r->XYZF);
@@ -3155,7 +3226,7 @@ void GSState::GIFRegHandlerXYZF2(const GIFReg* RESTRICT r)
 template <u32 prim, u32 adc, bool auto_flush>
 void GSState::GIFRegHandlerXYZ2(const GIFReg* RESTRICT r)
 {
-	if (!adc || GSUtil::GetPrimClass(m_prev_env.PRIM.PRIM) != GSUtil::GetPrimClass(m_env.PRIM.PRIM) || (m_dirty_gs_regs & (1 << DIRTY_REG_XYOFFSET)))
+	if (AsksBeforeKick<prim>() && (!adc || GSUtil::GetPrimClass(m_prev_env.PRIM.PRIM) != GSUtil::GetPrimClass(m_env.PRIM.PRIM) || (m_dirty_gs_regs & (1 << DIRTY_REG_XYOFFSET))))
 		CheckFlushes();
 
 	m_v.m[1] = GSVector4i::load(&r->XYZ, &m_v.UV);
@@ -3197,7 +3268,7 @@ void GSState::ApplyTEX0(GIFRegTEX0& TEX0)
 		for (int b = 0; b < m_used_buffers_idx; b++)
 		{
 			const GSDrawingEnvironment& buffered_env = BufferEnv(b);
-			if ((buffered_env.PRIM.TME && (buffered_env.CTXT[buffered_env.PRIM.CTXT].TEX0.PSM & 0x7) >= 3) || (m_mem.m_clut.IsInvalid() & 2))
+			if ((buffered_env.PRIM.TME && (buffered_env.CTXT[buffered_env.PRIM.CTXT].TEX0.PSM & 0x7) >= 3) || (m_mem.m_clut.IsInvalid() & 2) || m_draw_open_past_point)
 				Flush(GSFlushReason::CLUTCHANGE);
 		}
 		FlushWrite();
@@ -3802,7 +3873,7 @@ void GSState::FlushDraw(GSFlushReason reason)
 	if (m_index->tail > 0)
 	{
 		// Unless Vsync really needs the pending draw, don't do it when VSync happens as it can really screw up our heuristics when looking ahead.
-		if (reason == VSYNC)
+		if (reason == VSYNC && !m_draw_open_past_point)
 		{
 			GSDrawingContext* draw_ctx = &m_prev_env.CTXT[m_prev_env.PRIM.CTXT];
 			const u32 start_bp = GSLocalMemory::GetStartBlockAddress(draw_ctx->FRAME.Block(), draw_ctx->FRAME.FBW, draw_ctx->FRAME.PSM, temp_draw_rect);
@@ -3834,7 +3905,8 @@ void GSState::FlushDraw(GSFlushReason reason)
 		// May show the field, so before this draw is set up.
 		NotePendingDraw();
 
-		m_state_flush_reason = reason;
+		// A draw left open past a point ends for the registers that differed there.
+		m_state_flush_reason = m_draw_open_past_point ? GSFlushReason::CONTEXTCHANGE : reason;
 
 		// Used to prompt the current draw that it's modifying its own CLUT.
 		CheckCLUTValidity(m_prev_env.PRIM.PRIM);
@@ -4245,6 +4317,7 @@ void GSState::FlushPrim()
 	// must run after the executor (Draw reads the buffer); with the split on it
 	// targets the fresh front buffer the draw node was exchanged for.
 	m_index->tail = 0;
+	m_draw_open_past_point = false;
 	m_vertex->head = 0;
 
 	if (unused > 0)
@@ -4489,7 +4562,7 @@ void GSState::DrawRecordTail(u64 draw_serial)
 	}
 }
 
-GSVector4i GSState::GetTEX0Rect(GSDrawingContext prev_ctx)
+GSVector4i GSState::GetTEX0Rect(const GSDrawingContext& prev_ctx)
 {
 	GSVector4i ret = GSVector4i::zero();
 
@@ -4530,6 +4603,9 @@ GSVector4i GSState::GetTEX0Rect(GSDrawingContext prev_ctx)
 
 void GSState::CheckWriteOverlap(bool req_write, bool req_read)
 {
+	if (m_draw_open_past_point)
+		Flush(GSFlushReason::CONTEXTCHANGE);
+
 	const int w = m_env.TRXREG.RRW;
 	const int h = m_env.TRXREG.RRH;
 	const GIFRegBITBLTBUF& blit = m_env.BITBLTBUF;
@@ -7986,6 +8062,13 @@ __forceinline void GSState::VertexKick(u32 skip, const void* payload)
 {
 	if constexpr (prim != GS_INVALID)
 		ApplyDepthClamp(m_v.XYZ.Z);
+
+	if (!AsksBeforeKick<prim>())
+	{
+		if (PointLeavesDrawOpen(skip))
+			return;
+		CheckFlushes();
+	}
 
 	const GSVector4i v0(m_v.m[0]);
 	const GSVector4i v1(m_v.m[1]);

@@ -667,8 +667,9 @@ namespace
 		{
 			GSVector4i& r = PCRTCDisplays.PCRTCDisplays[1].framebufferRect;
 			const GSState::GSPCRTCRegs::PCRTCDisplay& d = PCRTCDisplays.PCRTCDisplays[0];
-			m_shows.push_back({show.field, show.new_picture, s_n, r, m_scanmask_used, d.prevFramebufferOffsets.y != d.framebufferOffsets.y});
-			// What a merge does to the state it reads.
+			m_shows.push_back({show.field, show.new_picture, s_n - m_shows.size(), r, m_scanmask_used, d.prevFramebufferOffsets.y != d.framebufferOffsets.y});
+			// What a merge does to the state it reads. It counts as a draw.
+			s_n++;
 			r = r - r.xyxy();
 			if (m_scanmask_used)
 				m_scanmask_used--;
@@ -864,6 +865,41 @@ TEST_P(GSFieldShowStream, ACopyStillInTheVertexBufferIsShownWhenTheRingIsDrained
 	EXPECT_EQ(m_renderer->m_shows.back().draws, 2u);
 	GSRingDrained();
 	EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
+}
+
+// The field can be shown with the next frame's first draw in the vertex buffer, left open there past a point that is not
+// drawn. A palette load still makes that draw first, where without the point it leaves it, also in the field after.
+TEST_P(GSFieldShowStream, AShowKeepsADrawOpenPastAPoint)
+{
+	BringUpStream();
+	GSState& gs = g_gs_front ? static_cast<GSState&>(*g_gs_front) : *g_gs_renderer;
+	Vsync(0, SHOWN);
+	Draw(SHOWN);
+	for (const bool point : {true, false})
+	{
+		SCOPED_TRACE(point);
+		Vsync(1, SHOWN);
+		Draw(SHOWN);
+		Draw(SPARE);
+		if (point)
+		{
+			Packet p;
+			p.Vertex(2000 << 4, 0, 0, 0, 0);
+			p.Queue(gs, GIFRegPRIM{});
+		}
+		const size_t before = m_renderer->m_shows.size();
+		GSPacketEnd();
+		EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
+		EXPECT_TRUE(gs.HasPendingDraw());
+		Packet palette;
+		GIFReg r = {};
+		r.TEX0.PSM = PSMT8;
+		r.TEX0.CBP = 0x2C00 + point; // the same palette is not loaded twice
+		r.TEX0.CLD = 1;
+		palette.Reg(GIF_A_D_REG_TEX0_1, r);
+		palette.Queue(gs, GIFRegPRIM{});
+		EXPECT_EQ(gs.HasPendingDraw(), !point);
+	}
 }
 
 // The GS thread is ahead of the EE: every copy is found in the vertex buffer, and is flushed later.

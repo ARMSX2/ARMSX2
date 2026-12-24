@@ -76,6 +76,11 @@ private:
 	GIFPackedRegHandler m_fpGIFPackedRegHandlerXYZ[8][4] = {};
 
 	void CheckFlushes();
+	// Whether the register handler asks CheckFlushes, before the vertex is kicked. A point is asked about in the kick, where
+	// it is known whether it is drawn, except with draw buffering, which reorders draws and never looked past a point.
+	template <u32 prim> __fi static bool AsksBeforeKick() { return prim != GS_POINTLIST || GSConfig.UserHacks_DrawBuffering; }
+	bool PointLeavesDrawOpen(u32 skip);
+	bool PendingDrawReadsItsTarget() const;
 
 	void GIFPackedRegHandlerNull(const GIFPackedReg* RESTRICT r);
 	void GIFPackedRegHandlerRGBA(const GIFPackedReg* RESTRICT r);
@@ -732,6 +737,9 @@ public:
 
 	u32 m_target_offset = 0;
 	u8 m_scanmask_used = 0;
+	// A point that is not drawn left the pending draw open although the registers differed from the draw's
+	// (PointLeavesDrawOpen).
+	bool m_draw_open_past_point = false;
 	u32 m_dirty_gs_regs = 0;
 	int m_backed_up_ctx = 0;
 	std::vector<GSUploadQueue> m_draw_transfers;
@@ -1026,7 +1034,7 @@ public:
 		PushRecordInPlace<T>(type, [&rec](T& dst) { std::memcpy(&dst, &rec, sizeof(T)); });
 	}
 
-	GSVector4i GetTEX0Rect(GSDrawingContext prev_ctx);
+	static GSVector4i GetTEX0Rect(const GSDrawingContext& prev_ctx);
 	void CheckWriteOverlap(bool req_write, bool req_read);
 	void Write(const u8* mem, int len);
 	void Read(u8* mem, int len);
