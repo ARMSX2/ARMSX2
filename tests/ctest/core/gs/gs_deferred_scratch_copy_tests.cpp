@@ -918,4 +918,19 @@ namespace
 		EXPECT_TRUE(WasReadBack(40, 40, 1));
 		EXPECT_FALSE(WasReadBack(32, 100, 1)) << "rows of the old picture were written";
 	}
+
+	// NBA Live 09 copies a texture, then draws the low two bits of its alpha over it. The rest of the alpha is the
+	// copy's, so that draw has to read it back.
+	TEST_F(GSDeferredScratchCopy, AMaskedDrawKeepsTheAlphaOfADrawnCopy)
+	{
+		SeedTextures();
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
+		m_counting->ResetCounts();
+
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_B_BP, 2, PSMT8, 7, 7, true, 0xFC000000);
+		ASSERT_NE(TargetAt(SCRATCH_L0_PAGE, 2), nullptr) << "the copy was not drawn";
+		ASSERT_EQ(m_counting->m_draws, 1u);
+		EXPECT_EQ(m_counting->m_ps.fbmask, 1u);
+		EXPECT_EQ(m_counting->m_ps.substitute_alpha, 0u) << "the draw takes the alpha for known";
+	}
 } // namespace
