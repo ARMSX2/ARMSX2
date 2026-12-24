@@ -974,6 +974,11 @@ void VMManager::Internal::CPUThreadShutdown()
 	CoUninitialize();
 #endif
 
+#if !defined(__ANDROID__)
+	// On Android the app lives on after this, and nobody has to wait.
+	Achievements::WaitForSubmissions(10.0f);
+#endif
+
 	// Ensure emulog gets flushed.
 	Log::SetFileOutputLevel(LOGLEVEL_NONE, std::string());
 

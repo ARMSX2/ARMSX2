@@ -351,8 +351,9 @@ namespace
 
 		void TearDown() override
 		{
-			m_server.LetEverythingGo(); // a shutdown waits for the answers
+			m_server.LetEverythingGo();
 			Achievements::Shutdown(false);
+			Achievements::WaitForSubmissions(10.0f);
 			ImGuiManager::SetOSDMessageHook(nullptr);
 			VMManager::Internal::SetStateForTests(VMState::Shutdown);
 			StubHost::TakeCpuThreadTasks();
@@ -839,6 +840,76 @@ TEST_F(AchievementsState, ALogoutBeforeTheSetArrivesEndsItsProgress)
 	EXPECT_FALSE(IsUnlocked()) << "the next login got the progress of the state";
 }
 
+// ------------------------------------------------------------------ shutting down
+
+TEST_F(AchievementsClient, AShutdownDoesNotWaitForTheServer)
+{
+	for (const char* held : {"token", "achievementsets", "startsession", "/7_lock.png"})
+	{
+		SCOPED_TRACE(held);
+		m_server.Hold(held);
+		SaveLogin(Server::TOKEN);
+		ASSERT_NO_FATAL_FAILURE(StartGame());
+		std::vector<Achievements::AchievementInfo> list;
+		ASSERT_TRUE(PollUntil([&] {
+			Achievements::GetCurrentAchievementList(&list); // asks for the badge
+			return m_server.Count(held) != 0;
+		}));
+		EXPECT_TRUE(Returns([] { Achievements::Shutdown(false); }));
+		EXPECT_FALSE(Achievements::IsActive());
+		EXPECT_EQ(Messages(), "");
+		EXPECT_EQ(StubHost::TakeLoginRequests(), 0);
+		m_server.LetEverythingGo();
+	}
+}
+
+TEST_F(AchievementsState, AnUnlockOnItsWayOutlivesAShutdown)
+{
+	m_server.Hold("awardachievement");
+	Frames(1);
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("awardachievement") == 1; }));
+	EXPECT_TRUE(Returns([] { Achievements::Shutdown(false); })) << "the shutdown waited for the server";
+
+	// The server could not take it, and gets it again.
+	m_server.Fail("awardachievement");
+	m_server.LetGo("awardachievement");
+	EXPECT_TRUE(m_server.WaitFor("awardachievement", 2)) << "the unlock was lost";
+}
+
+// The program ends. It gives the server some time to answer, and no more.
+TEST_F(AchievementsState, TheEndOfTheProgramWaitsALittleForAnUnlock)
+{
+	m_server.Hold("awardachievement");
+	Frames(1);
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("awardachievement") == 1; }));
+	EXPECT_TRUE(Returns([] { Achievements::Shutdown(false); }));
+
+	Common::Timer timer;
+	EXPECT_TRUE(Returns([] { Achievements::WaitForSubmissions(0.5f); })) << "it waited until the server answered";
+	EXPECT_GE(timer.GetTimeSeconds(), 0.5) << "the unlock was not given its time";
+	EXPECT_EQ(m_server.Count("awardachievement"), 1);
+}
+
+TEST_F(AchievementsState, AScoreOnItsWayOutlivesAShutdown)
+{
+	// Hardcore mode stays off with a server at 127.0.0.1. This is the same one under another name.
+	Achievements::Shutdown(false);
+	StubHost::BaseSettings().SetStringValue(
+		"Achievements", "Host", StringUtil::ReplaceAll(m_server.Url(), "127.0.0.1", "0.0.0.0").c_str());
+	EmuConfig.Achievements.HardcoreMode = true;
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	ASSERT_TRUE(Achievements::ResetHardcoreMode(true));
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+
+	m_server.Hold("submitlbentry");
+	Frames(3);
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("submitlbentry") == 1; }));
+	EXPECT_TRUE(Returns([] { Achievements::Shutdown(false); })) << "the shutdown waited for the server";
+	m_server.Fail("submitlbentry");
+	m_server.LetGo("submitlbentry");
+	EXPECT_TRUE(m_server.WaitFor("submitlbentry", 2)) << "the score was lost";
+}
+
 // ------------------------------------------------------------------ badges
 
 TEST_F(AchievementsClient, ABadgeTheServerDoesNotHaveIsAskedForOnceAGame)
@@ -914,7 +985,7 @@ namespace
 		void TearDown() override
 		{
 			Achievements::ClearUIState();
-			m_server.LetEverythingGo(); // a login still on its way is waited for
+			m_server.LetEverythingGo(); // a password still on its way is waited for
 			FullscreenUI::Shutdown(true);
 			ImGuiFullscreen::ClearToast();
 			ImGui::DestroyContext(m_context);
