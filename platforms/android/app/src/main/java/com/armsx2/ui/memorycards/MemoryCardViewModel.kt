@@ -11,6 +11,7 @@ import com.armsx2.MemoryCardBackup
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.config.ConfigStore
 import com.armsx2.i18n.I18n
+import com.armsx2.memcard.newerSaves
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
@@ -58,15 +59,9 @@ internal fun isCard(file: File): Boolean = file.isDirectory || file.extension.eq
  */
 private fun hasNoSpareBytes(bytes: Long): Boolean = bytes % (1L shl 20) == 0L && bytes % 528 != 0L
 
-/**
- * Why [card] cannot be copied now, or null when it can. The core plays a card without spare bytes from a file beside it,
- * "<name>x", and writes the card itself when it closes it. After a session that was cut short that file stays until the
- * next start.
- */
+/** Why [card] cannot be copied now, or null when it can. */
 internal fun copyBlockReason(card: File): String? =
-    if (File(card.path + "x").isFile)
-        I18n.get("memcard.notWritten").format(card.name)
-    else null
+    if (newerSaves(card) != null) I18n.get("memcard.notWritten").format(card.name) else null
 
 /** Whether the core reads the card file [name] as pages without their spare bytes while the card is not formatted. It reads
  *  every other one as pages with them. A formatted card tells the core by itself. */

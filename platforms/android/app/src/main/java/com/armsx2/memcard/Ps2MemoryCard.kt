@@ -39,6 +39,16 @@ class Ps2Save internal constructor(
 }
 
 /**
+ * The file beside [card] that has saves [card] lacks, or null. A card without the 16 spare bytes of each page is played from
+ * a file that has them, "<name>x", and the core writes the card itself when it closes it. After a session that was cut short
+ * that file stays until the next start. The core plays it on if it is whole and the card was not changed since, as by a
+ * restored backup. It compares the times by the second.
+ */
+internal fun newerSaves(card: File): File? = File(card.path + "x").takeIf {
+    it.isFile && it.length() == card.length() / 512 * 528 && card.lastModified() / 1000 <= it.lastModified() / 1000
+}
+
+/**
  * Reads the saves on a PS2 memory card: a card image (.ps2, of any size, with or without the 16
  * bytes of ECC that follow each 512-byte page) or a PCSX2 folder card. Read-only and defensive: a
  * card that is unformatted, truncated or corrupt yields what it can, or nothing, and never throws.

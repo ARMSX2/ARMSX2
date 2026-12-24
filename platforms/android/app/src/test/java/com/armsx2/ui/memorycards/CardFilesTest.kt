@@ -83,6 +83,24 @@ class CardFilesTest {
         assertNull(copyBlockReason(File(cards.root, "raw.bin")))
     }
 
+    /** A restored backup is newer than the file the session that was cut short left, and the core then plays the card. */
+    @Test
+    fun aCardChangedSinceIsCopied() {
+        for (name in listOf("sd2psx.mc2", "raw.bin")) {
+            file(name)
+            file(name + "x", 8L * 1024 * 1056)
+            val card = File(cards.root, name)
+            fun at(cardTime: Long, playedTime: Long) = card.setLastModified(cardTime) && File(card.path + "x").setLastModified(playedTime)
+            assertTrue(at(1_700_000_060_000, 1_700_000_000_000))
+            assertNull(name, copyBlockReason(card))
+            assertTrue(at(1_700_000_000_000, 1_700_000_060_000))
+            assertTrue(name, name in copyBlockReason(card).orEmpty())
+            // The core takes the file beside the card when both are of the same second.
+            assertTrue(at(1_700_000_000_000, 1_700_000_000_000))
+            assertTrue(name, name in copyBlockReason(card).orEmpty())
+        }
+    }
+
     /** The size of the file of a PS2 card of [mb] MB that has the 16 spare bytes of each page. For 32 and 64 MB it is a
      *  whole number of megabytes too. */
     private fun withSpareBytes(mb: Int): Long = (mb.toLong() shl 11) * 528
