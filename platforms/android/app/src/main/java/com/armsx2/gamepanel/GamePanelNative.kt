@@ -50,6 +50,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     ChampionsOfNorrath(::NorrathGauges),
     DarkAlliance({ DarkAllianceGauges(second = false) }),
     DarkAlliance2({ DarkAllianceGauges(second = true) }),
+    Underground(::UndergroundGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -510,7 +511,7 @@ internal enum class RoadMark(val label: String, val event: Boolean = false) {
     Drift("DRIFT", true), StreetX("STREET X", true), League("URL", true), OffRoad("SUV RACE", true),
     Knockout("LAP KNOCKOUT", true), Tollbooth("TOLLBOOTH", true), SpeedTrap("SPEEDTRAP", true), Blacklist("BLACKLIST RIVAL", true),
     HidingPlace("HIDING PLACE"), PursuitBreaker("PURSUIT BREAKER"), Camera("SPEED CAMERA"), Checkpoint("CHECKPOINT"), Shop("SHOP"),
-    Police("POLICE"), Helicopter("HELICOPTER");
+    Police("POLICE"), Helicopter("HELICOPTER"), Start("START"), Finish("FINISH");
 
     /** Whether it moves. */
     val car get() = this == Rival || this == Police || this == Helicopter
@@ -540,7 +541,8 @@ internal class RoadGoal(v: GamePanelFrame, index: Int) {
 internal enum class RoadChase { None, On, Cooldown }
 
 /** One of the [Field.Nearby] markers of Need for Speed, which its reader keeps in place of the positions. */
-internal class RoadSign(v: GamePanelFrame, index: Int) {
+internal class RoadSign(v: GamePanelFrame, private val index: Int) {
+    private val values = v.values
     private val look = v.values[Field.Points.ordinal + index * 2 + 1]
 
     /** Its place, in parts of the map's width from its middle. */
@@ -553,7 +555,15 @@ internal class RoadSign(v: GamePanelFrame, index: Int) {
     val goal = look and 0x40 != 0
     val done = look and 0x20 != 0
 
+    /** Which way it heads, clockwise from the north, or -1. Only for the games that give it: see GamePanels::HEADING_AT. */
+    val heading get() = values[Field.Points.ordinal + HEADING_AT + index]
+
     companion object {
+        /** Where a frame with headings has them and, up to the table, the name of the course. */
+        const val HEADING_AT = 14
+        const val COURSE_AT = 21
+        const val COURSE_SIZE = 7
+
         /** How many parts the map's width has. */
         const val MAP = 51200f
 

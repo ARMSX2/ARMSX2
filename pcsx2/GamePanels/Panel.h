@@ -162,6 +162,7 @@ namespace GamePanels
 	extern const Panel CHAMPIONS_OF_NORRATH_PANEL;
 	extern const Panel DARK_ALLIANCE_PANEL;
 	extern const Panel DARK_ALLIANCE_2_PANEL;
+	extern const Panel UNDERGROUND_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

@@ -63,6 +63,7 @@ namespace GamePanels
 		ChampionsOfNorrath,
 		DarkAlliance,
 		DarkAlliance2,
+		Underground,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -334,6 +335,7 @@ namespace GamePanels
 		SHOWS_CLOCK = 4,
 		SHOWS_LAST = 8,
 		SHOWS_BEST = 16,
+		SHOWS_POINTS = 32, // for which the drivers are ranked in place of their times
 	};
 
 	/// What Scarface has on its own display. It takes some of it away in missions and in buildings, and all of it in films.
@@ -924,6 +926,8 @@ namespace GamePanels
 		Shop,
 		Police,
 		Helicopter,
+		Start,
+		Finish,
 	};
 
 	/// From MILESTONE_AT on, while there is a chase in Most Wanted, it holds this many values for each of Milestones things to reach
@@ -967,6 +971,12 @@ namespace GamePanels
 	inline constexpr u32 BOARD_NAME = 16, BOARD_GAP = 4, BOARD_OWN = 5;
 	inline constexpr s32 BOARD_NO_GAP = INT32_MIN;
 	static_assert(BOARD_AT + BOARD_ROWS * BOARD_SIZE <= POINT_COUNT);
+
+	/// Where the game's map has an arrow for each car and names for its courses, there are fewer markers. From HEADING_AT on follow
+	/// where each of the markers heads, like Facing or -1, and before the table the name of the course, in ASCII, four characters to a
+	/// value with the first lowest, up to a 0.
+	inline constexpr u32 HEADING_AT = 14, HEADING_COUNT = HEADING_AT / MARKER_SIZE;
+	inline constexpr u32 COURSE_AT = HEADING_AT + HEADING_COUNT, COURSE_SIZE = BOARD_AT - COURSE_AT;
 
 	/// Outside of a race it holds the Route from ROUTE_AT on, a place in each value like those of the markers.
 	inline constexpr u32 ROUTE_AT = 36;

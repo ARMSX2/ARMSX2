@@ -14,6 +14,7 @@ internal object RaceText {
     const val CLOCK = 4
     const val LAST = 8
     const val BEST = 16
+    const val POINTS = 32
     const val NO_TIME = -1
     const val NO_GAP = Int.MIN_VALUE
 

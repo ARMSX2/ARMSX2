@@ -132,6 +132,7 @@ set(pcsx2Sources
 	GamePanels/DragonQuest8.cpp
 	GamePanels/Black.cpp
 	GamePanels/NeedForSpeed.cpp
+	GamePanels/NeedForSpeedUnderground.cpp
 	GamePanels/DevilMayCry3.cpp
 	GamePanels/DirgeOfCerberus.cpp
 	GamePanels/KingdomHearts.cpp
