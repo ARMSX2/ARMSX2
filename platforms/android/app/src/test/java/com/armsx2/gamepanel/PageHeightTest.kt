@@ -301,6 +301,19 @@ class PageHeightTest {
             for (i in 0 until 4) v.put(3 * i, 999 shl 16 or 999, 999 shl 16 or 999, (i + 1 shl 21) or (99 shl 25) or if (i == 2) 0x100040 else 0)
             v.put(16, *IntArray(12) { 99 shl 9 or it + 1 }).put(28, "Shopping District, North")
         },
+        // With fewer than three the page has empty places for the others, which this test does not see.
+        PanelGame.DigitalDevilSaga2 to listOf(3, 5).flatMap { party ->
+            listOf(
+                frame(Field.SagaPlace to 1, Field.Members to party), frame(Field.SagaPlace to 2, Field.Members to party, Field.Mapped to 5, Field.Scene to 26),
+                frame(Field.SagaPlace to 3, Field.Members to party, Field.Selected to party - 1), frame(Field.SagaPlace to 3, Field.Members to party, Field.Selected to -1),
+            )
+        }.onEach { v ->
+            v.values[Field.Money.ordinal] = 9999999
+            v.values[Field.SolarNoise.ordinal] = 5
+            for (i in 0 until v[Field.Members])
+                v.put(6 * i, 999 shl 16 or 999, 999 shl 16 or 999, i + 1 or (i + 1 shl 16) or (99 shl 20) or (if (i < 3) 1 shl 28 else 0), 999999, 1, 200000)
+            v.put(30, "Administrative District").put(36, "4th Layer 7F")
+        },
         PanelGame.Underground to listOf(
             frame(*nitrous, Field.Shown to 23, Field.Scene to 1003, Field.Nearby to 7, Field.Board to 6),
             frame(*nitrous, Field.Shown to 35, Field.Scene to 1301, Field.Nearby to 1, Field.Board to 6, Field.Score to 99999999),

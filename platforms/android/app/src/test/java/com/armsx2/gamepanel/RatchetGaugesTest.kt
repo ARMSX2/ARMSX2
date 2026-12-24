@@ -29,7 +29,7 @@ class RatchetGaugesTest {
         assertEquals(78, gauges.painted(frame(Field.Unexplored to 77, Field.Money to 5)))
         assertEquals("all of it seen", 1, gauges.painted(frame(Field.Unexplored to 0)))
         assertEquals("an area without a map", 0, gauges.painted(frame(Field.Unexplored to -1)))
-        val repainting = setOf(PanelGame.RatchetClank3, PanelGame.RogueGalaxy, PanelGame.Sly3, PanelGame.Jak2, PanelGame.DirgeOfCerberus, PanelGame.SlyCooper, PanelGame.Persona4, PanelGame.ChampionsOfNorrath, PanelGame.DarkAlliance, PanelGame.DarkAlliance2, PanelGame.Carbon, PanelGame.Undercover, PanelGame.UltimateAlliance, PanelGame.ModernCombat, PanelGame.CallOfDuty3, PanelGame.ValkyrieProfile2, PanelGame.TalesOfTheAbyss, PanelGame.MidnightClub3, PanelGame.MidnightClub3Later)
+        val repainting = setOf(PanelGame.RatchetClank3, PanelGame.RogueGalaxy, PanelGame.Sly3, PanelGame.Jak2, PanelGame.DirgeOfCerberus, PanelGame.SlyCooper, PanelGame.Persona4, PanelGame.ChampionsOfNorrath, PanelGame.DarkAlliance, PanelGame.DarkAlliance2, PanelGame.Carbon, PanelGame.Undercover, PanelGame.UltimateAlliance, PanelGame.ModernCombat, PanelGame.CallOfDuty3, PanelGame.ValkyrieProfile2, PanelGame.TalesOfTheAbyss, PanelGame.MidnightClub3, PanelGame.MidnightClub3Later, PanelGame.DigitalDevilSaga2)
         for (game in PanelGame.entries - PanelGame.None - repainting) assertEquals("$game", 0, game.gauges!!().changing)
     }
 

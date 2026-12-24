@@ -121,6 +121,7 @@ add_pcsx2_test(core_test
 	okami_tests.cpp
 	out_run_2006_tests.cpp
 	persona_4_tests.cpp
+	digital_devil_saga_2_tests.cpp
 	tales_of_the_abyss_tests.cpp
 	champions_of_norrath_tests.cpp
 	dark_alliance_tests.cpp
