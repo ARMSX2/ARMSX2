@@ -778,8 +778,10 @@ namespace GamePanels
 		{
 			const Memory m{memory};
 			const u32 list = MapList(m);
-			const size_t size = list ? size_t(m.Read(list + LIST_BYTES)) + PICTURE_ALIGN + m.Read(list + LIST_PICTURE) : 0;
-			if (!list || memory.size() - list < size)
+			if (!list)
+				return BlockOf(m, PEOPLE); // in play there is none in towns and in fights, and Mapped changes when there is one
+			const size_t size = size_t(m.Read(list + LIST_BYTES)) + PICTURE_ALIGN + m.Read(list + LIST_PICTURE);
+			if (memory.size() - list < size)
 				return false;
 			data.assign(memory.begin() + list, memory.begin() + list + size);
 			return true;
@@ -792,6 +794,8 @@ namespace GamePanels
 		/// room that it leads to with the place where he arrives, or -1.
 		bool DrawMap(Bytes data, const Publish& publish)
 		{
+			if (data.empty())
+				return true;
 			struct RoomRow
 			{
 				float number, layer, left, top, right, bottom, x, y, x2, y2, map_x, map_y;
@@ -853,10 +857,13 @@ namespace GamePanels
 		}
 
 		/// The picture of the battlefield, behind it the one with the signs of the party's bar, and at last the texts for the fight.
+		/// Nothing outside of fights.
 		bool GatherField(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
 			const u32 fight = FightOf(m);
+			if (!fight)
+				return BlockOf(m, PEOPLE);
 			const Bytes field = FieldFile(m, fight), signs = PartPicture(m, fight, PARTY_BAR, PARTY_BAR_CLASS, 0), texts = FightTexts(m);
 			if (field.empty())
 				return false;
@@ -870,6 +877,9 @@ namespace GamePanels
 		/// "field" with the number that ReadFight gives for the battlefield and the part of its picture that is not empty.
 		bool DrawField(Bytes data, const Publish& publish)
 		{
+			// The page does not show the battlefield of an earlier fight, so that one can stay.
+			if (data.empty())
+				return true;
 			const auto size = [&](size_t from) { return size_t(WordIn(data, from + FILE_SIZE)) + FILE_HEAD; };
 			// Where the signs or the texts are not there, a size does not fit.
 			const size_t field = size(0), signs = field + size(field);

@@ -864,7 +864,7 @@ TEST(ValkyrieProfile2, CopiesNothingWhereThereIsNoMap)
 		std::vector<Snapshot> shots = TexturesInMemory(GAME, DISC_PART << (1 + part));
 		ASSERT_EQ(shots.size(), 1u);
 		CaptureMain(shots, town.Bytes());
-		EXPECT_FALSE(shots[0].captured) << part;
+		EXPECT_TRUE(shots[0].pixels.empty()) << part;
 	}
 }
 
@@ -1030,6 +1030,22 @@ TEST(ValkyrieProfile2, HasTheBattlefieldAndTheSigns)
 		EXPECT_TRUE(!Find(FromMemory(other, FIELD_PART), "field")) << std::hex << at;
 	}
 	EXPECT_TRUE(FromMemory(InDungeon(), FIELD_PART).pictures.empty());
+
+	// Outside of a fight nothing is missing, or the page would ask again every two seconds. And the map in towns and fights.
+	const auto complete = [](const GuestMemory& now, u32 which = FIELD_PART) {
+		const Parts part = DISC_PART << (1 + which);
+		std::vector<Snapshot> shots = TexturesInMemory(GAME, part);
+		CaptureMain(shots, now.Bytes());
+		return PublishTextures(shots, Collector().Sink()) == part;
+	};
+	EXPECT_TRUE(complete(InDungeon()));
+	EXPECT_TRUE(complete(Fighting()));
+	EXPECT_TRUE(complete(InDungeon(), MAP_PART));
+	EXPECT_TRUE(complete(InTown(), MAP_PART));
+	EXPECT_TRUE(complete(Fighting(), MAP_PART));
+	mem = Fighting();
+	mem.Put<u32>(PARTY_BAR, 0);
+	EXPECT_FALSE(complete(mem)) << "a fight that is still loading";
 }
 
 // ---- The disc ----

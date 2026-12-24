@@ -34,7 +34,8 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     /** What the player has seen of a level of Jak II is the first of the game's pictures in memory. */
     override val changing get() = if (third) 0 else GamePanelNative.DISC_PART shl 1
 
-    override fun painted(v: GamePanelFrame): Int = if (third) 0 else v[Field.Unexplored] + 1
+    /** The city is there as a whole, and the game has no such picture of it. */
+    override fun painted(v: GamePanelFrame): Int = if (third || v[Field.Scene] > CITY_2) 0 else v[Field.Unexplored] + 1
 
     override val ofScene get() = GamePanelNative.DISC_PART or changing
 

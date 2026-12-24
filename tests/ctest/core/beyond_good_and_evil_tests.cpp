@@ -339,6 +339,11 @@ TEST(BeyondGoodAndEvil, HasNoMapWithoutOne)
 	EXPECT_EQ(Named(without(WORLD + 0x418 + 8 * 4, 0u), "map"), nullptr) << "she knows nothing of it";
 	EXPECT_EQ(Named(without(MAP + 0x30, 17u), "map"), nullptr) << "too many floors";
 	EXPECT_EQ(Named(without(MAP + 0x38 + 4, 0x1fffffcu), "map"), nullptr);
+	// The page takes the map of the place before off, and does not ask again and again.
+	const std::vector<std::string> gone{"layout", "map"};
+	EXPECT_EQ(without(WORLD + 0x117c, 0u).gone, gone);
+	EXPECT_EQ(without(WORLD + 0x418 + 8 * 4, 0u).gone, gone);
+	EXPECT_TRUE(FromMemory(Playing()).gone.empty());
 	GuestMemory mem = Playing();
 	mem.Put<u32>(MAP + 4, 0x2000);
 	std::fill_n(mem.Bytes().begin() + WORLD + 0x118c + 0x400, 64, u8{0xff});

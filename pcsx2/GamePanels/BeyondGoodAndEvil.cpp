@@ -434,9 +434,9 @@ namespace GamePanels
 		std::vector<Corner> ReadFloor(const Memory& m, u32 world, const Floor& f)
 		{
 			constexpr u32 MOST = 4096;
-			const u32 look = f.object ? m.Object(f.object + 0x14) : 0, visual = look ? m.Object(look) : 0;
+			const u32 look = m.Object(f.object + 0x14), visual = look ? m.Object(look) : 0;
 			const u32 model = visual ? m.Object(visual) : 0, colors = visual ? m.Object(visual + 0xc) : 0;
-			const u32 extended = f.object ? m.Object(f.object + 0x18) : 0, changes = extended ? m.Object(extended + 0x1c) : 0;
+			const u32 extended = m.Object(f.object + 0x18), changes = extended ? m.Object(extended + 0x1c) : 0;
 			const u32 pieces = changes ? m.Object(changes + 8) : 0;
 			if (!model || !colors || (!f.whole && !pieces))
 				return {};
@@ -498,7 +498,7 @@ namespace GamePanels
 			return {(left + right - MAP_WIDTH / scale) / 2, (low + high + MAP_HEIGHT / scale) / 2, scale, stamp};
 		}
 
-		/// The triangles, after them the marks as corners without a colour, and one with the stamp.
+		/// The triangles, after them the marks as corners without a colour, and one with the stamp. Nothing where the game has no map.
 		bool GatherMap(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -507,6 +507,8 @@ namespace GamePanels
 			if (!world)
 				return false;
 			const Floor floor = FloorOf(m, world, play.played);
+			if (!floor.object)
+				return true;
 			std::vector<Corner> corners = ReadFloor(m, world, floor);
 			if (corners.empty())
 				return false;
@@ -520,6 +522,8 @@ namespace GamePanels
 
 		bool DrawMap(Bytes data, const Publish& publish)
 		{
+			if (data.empty())
+				return PublishNumbers(publish, "layout", std::vector<MapLayout>()) && publish("map", MAP_WIDTH, 0, -1, {});
 			std::vector<Corner> corners = Kept<Corner>(data);
 			if (corners.size() < 4)
 				return false;
