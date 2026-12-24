@@ -66,6 +66,7 @@ namespace GamePanels
 			{"SLUS-20811", 0xCB99CD12, Game::Underground, UNDERGROUND_PANEL},
 			{"SLUS-21493", 0x7841A89E, Game::Carbon, CARBON_PANEL},
 			{"SLUS-21801", 0x7029F4DB, Game::Undercover, UNDERCOVER_PANEL},
+			{"SLUS-21374", 0x960C7892, Game::UltimateAlliance, ULTIMATE_ALLIANCE_PANEL},
 		};
 	} // namespace
 

@@ -117,6 +117,7 @@ set(pcsx2Sources
 	GamePanels/Katamari.cpp
 	GamePanels/Sly3.cpp
 	GamePanels/SlyCooper.cpp
+	GamePanels/UltimateAlliance.cpp
 	GamePanels/Burnout3.cpp
 	GamePanels/GranTurismo4.cpp
 	GamePanels/Colossus.cpp
