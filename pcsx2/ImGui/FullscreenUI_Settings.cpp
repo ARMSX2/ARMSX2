@@ -585,412 +585,238 @@ void FullscreenUI::DrawIntListSetting(SettingsInterface* bsi, const char* title,
 	}
 }
 
-void FullscreenUI::DrawIntRangeSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section, const char* key,
-	int default_value, int min_value, int max_value, const char* format, bool enabled, float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
+namespace FullscreenUI
 {
-	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<int> value =
-		bsi->GetOptionalIntValue(section, key, game_settings ? std::nullopt : std::optional<int>(default_value));
-	const SmallString value_text =
-		value.has_value() ? SmallString::from_sprintf(format, value.value()) : SmallString(FSUI_VSTR("Use Global Setting"));
-
-	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
-		ImGui::OpenPopup(title);
-
-	ImGui::SetNextWindowSize(LayoutScale(500.0f, 192.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+	namespace
 	{
-		BeginMenuButtons();
-
-		const float end = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-		ImGui::SetNextItemWidth(end);
-		s32 dlg_value = static_cast<s32>(value.value_or(default_value));
-
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, LayoutScale(8.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.45f, 0.65f, 0.95f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-		if (ImGui::SliderInt("##value", &dlg_value, min_value, max_value, format, ImGuiSliderFlags_NoInput))
+		template <typename T>
+		std::optional<T> GetNumber(const SettingsInterface& si, const char* section, const char* key, std::optional<T> default_value)
 		{
-			if (IsEditingGameSettings(bsi) && dlg_value == default_value)
-				bsi->DeleteValue(section, key);
+			if constexpr (std::is_same_v<T, float>)
+				return si.GetOptionalFloatValue(section, key, default_value);
 			else
-				bsi->SetIntValue(section, key, dlg_value);
+				return si.GetOptionalIntValue(section, key, default_value);
+		}
+
+		// Stores the number that the player picked, or with none the built-in default.
+		template <typename T>
+		void StoreNumber(SettingsInterface* bsi, const char* section, const char* key, std::optional<T> picked, T default_value, T min_value, T max_value)
+		{
+			const T value = std::clamp(picked.value_or(default_value), min_value, max_value);
+			if (IsEditingGameSettings(bsi) && value == default_value)
+				bsi->DeleteValue(section, key);
+			else if constexpr (std::is_same_v<T, float>)
+				bsi->SetFloatValue(section, key, value);
+			else
+				bsi->SetIntValue(section, key, value);
 
 			SetSettingsChanged(bsi, section, key);
 		}
 
-		ImGui::PopStyleColor(7);
-		ImGui::PopStyleVar(3);
-
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
+		void PopNumberWindowStyle()
 		{
-			ImGui::CloseCurrentPopup();
+			ImGui::PopStyleVar(4);
+			ImGui::PopFont();
 		}
-		EndMenuButtons();
 
-		ImGui::EndPopup();
-	}
+		// The window in which the numbers of a row are picked. EndNumberWindow() follows only when it is open.
+		bool BeginNumberWindow(const char* title, float width, float height)
+		{
+			ImGui::SetNextWindowSize(LayoutScale(width, height));
+			ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+			ImGui::PushFont(g_large_font.first, g_large_font.second);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+				LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
+
+			bool is_open = true;
+			if (!ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+			{
+				PopNumberWindowStyle();
+				return false;
+			}
+
+			BeginMenuButtons();
+			return true;
+		}
+
+		void EndNumberWindow()
+		{
+			if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
+				ImGui::CloseCurrentPopup();
+
+			EndMenuButtons();
+			ImGui::EndPopup();
+			PopNumberWindowStyle();
+		}
+
+		// Draws a slider or a text box over the rest of the line. Returns what `draw` does: whether the number was changed.
+		template <typename F>
+		bool DrawNumberField(const F& draw)
+		{
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, LayoutScale(8.0f));
+			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.45f, 0.65f, 0.95f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+
+			const bool changed = draw();
+
+			ImGui::PopStyleColor(7);
+			ImGui::PopStyleVar(4);
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
+			return changed;
+		}
+
+		template <typename T>
+		bool DrawNumberSlider(T* number, T min_value, T max_value, const char* format)
+		{
+			constexpr ImGuiDataType type = std::is_same_v<T, float> ? ImGuiDataType_Float : ImGuiDataType_S32;
+			return DrawNumberField(
+				[&] { return ImGui::SliderScalar("##value", type, number, &min_value, &max_value, format, ImGuiSliderFlags_NoInput); });
+		}
+
+		// A line with a number, after a label if there is one, and buttons that change it by `step`, let the player type it, or
+		// leave none. While `typing` is set it is a text box instead. Returns whether `number` was changed.
+		template <typename T>
+		bool DrawNumberBox(const char* label, std::optional<T>* number, T step, const char* format, bool* typing)
+		{
+			const ImVec2& padding(ImGui::GetStyle().FramePadding);
+			const float line_y = ImGui::GetCursorPosY();
+
+			// Align the text in the middle.
+			ImGui::SetCursorPosY(line_y + ((LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY) + padding.y * 2.0f) - g_large_font.second) * 0.5f);
+			if (label)
+			{
+				ImGui::TextUnformatted(label);
+				ImGui::SameLine(LayoutScale(125.0f));
+			}
+
+			const T shown = number->value();
+			char text[32];
+			std::snprintf(text, std::size(text), format, shown);
+
+			if (*typing)
+			{
+				// Without what the format adds to the number, a percent sign for example.
+				if (const std::optional<T> plain = StringUtil::FromChars<T>(text); plain.has_value())
+				{
+					std::snprintf(text, std::size(text), ((plain.value() - std::floor(plain.value())) < 0.01f) ? "%.0f" : "%f",
+						static_cast<double>(plain.value()));
+				}
+
+				ImGui::SetCursorPosY(line_y);
+				return DrawNumberField([&] {
+					if (!ImGui::InputText("##value", text, std::size(text), ImGuiInputTextFlags_CharsDecimal))
+						return false;
+
+					*number = StringUtil::FromChars<T>(text).value_or(shown);
+					return (number->value() != shown);
+				});
+			}
+
+			ImGui::TextUnformatted(text);
+
+			// The buttons go from the right to the left.
+			bool changed = false;
+			ImVec2 pos;
+			if (FloatingButton(ICON_FA_CHEVRON_UP, padding.x, line_y, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font, &pos, true))
+			{
+				*number = shown + step;
+				changed = true;
+			}
+			if (FloatingButton(ICON_FA_CHEVRON_DOWN, pos.x - padding.x, line_y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &pos, true))
+			{
+				*number = shown - step;
+				changed = true;
+			}
+			if (FloatingButton(ICON_FA_KEYBOARD, pos.x - padding.x, line_y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &pos))
+				*typing = true;
+			if (FloatingButton(ICON_FA_TRASH, pos.x - padding.x, line_y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &pos))
+			{
+				number->reset();
+				changed = true;
+			}
+
+			ImGui::SetCursorPosY(line_y + (padding.y * 2.0f) + LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + 10.0f));
+			return changed;
+		}
+
+		// A row that holds a number. It is picked with a slider, or when there is a step in a number box. The player sees it times
+		// `multiplier`.
+		template <typename T>
+		void DrawNumberSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section, const char* key,
+			T default_value, T min_value, T max_value, std::optional<T> step, T multiplier, const char* format, bool enabled, float height,
+			std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
+		{
+			const bool game_settings = IsEditingGameSettings(bsi);
+			const std::optional<T> value = GetNumber<T>(*bsi, section, key, game_settings ? std::nullopt : std::optional<T>(default_value));
+			const SmallString value_text =
+				value.has_value() ? SmallString::from_sprintf(format, value.value() * multiplier) : SmallString(FSUI_VSTR("Use Global Setting"));
+
+			static bool typing = false;
+			if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
+			{
+				ImGui::OpenPopup(title);
+				typing = false;
+			}
+
+			if (!BeginNumberWindow(title, 500.0f, 192.0f))
+				return;
+
+			std::optional<T> number = value.value_or(default_value) * multiplier;
+			if (step.has_value() ? DrawNumberBox<T>(nullptr, &number, step.value() * multiplier, format, &typing) :
+								   DrawNumberSlider<T>(&number.value(), min_value * multiplier, max_value * multiplier, format))
+			{
+				if (number.has_value())
+					number = number.value() / multiplier;
+				StoreNumber(bsi, section, key, number, default_value, min_value, max_value);
+			}
+
+			EndNumberWindow();
+		}
+	} // namespace
+} // namespace FullscreenUI
+
+void FullscreenUI::DrawIntRangeSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section, const char* key,
+	int default_value, int min_value, int max_value, const char* format, bool enabled, float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
+{
+	DrawNumberSetting<int>(bsi, title, summary, section, key, default_value, min_value, max_value, std::nullopt, 1, format, enabled, height,
+		font, summary_font);
 }
 
 void FullscreenUI::DrawIntSpinBoxSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
 	const char* key, int default_value, int min_value, int max_value, int step_value, const char* format, bool enabled, float height,
 	std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
 {
-	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<int> value =
-		bsi->GetOptionalIntValue(section, key, game_settings ? std::nullopt : std::optional<int>(default_value));
-	const SmallString value_text =
-		value.has_value() ? SmallString::from_sprintf(format, value.value()) : SmallString(FSUI_VSTR("Use Global Setting"));
-
-	static bool manual_input = false;
-
-	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
-	{
-		ImGui::OpenPopup(title);
-		manual_input = false;
-	}
-
-	ImGui::SetNextWindowSize(LayoutScale(500.0f, 192.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
-	{
-		BeginMenuButtons();
-
-		s32 dlg_value = static_cast<s32>(value.value_or(default_value));
-		bool dlg_value_changed = false;
-
-		char str_value[32];
-		std::snprintf(str_value, std::size(str_value), format, dlg_value);
-
-		if (manual_input)
-		{
-			const float end = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-			ImGui::SetNextItemWidth(end);
-
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-			if (ImGui::InputText("##value", str_value, std::size(str_value), ImGuiInputTextFlags_CharsDecimal))
-			{
-				const s32 new_value = StringUtil::FromChars<s32>(str_value).value_or(dlg_value);
-				dlg_value_changed = (dlg_value != new_value);
-				dlg_value = new_value;
-			}
-
-			ImGui::PopStyleColor(5);
-			ImGui::PopStyleVar(3);
-
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-		}
-		else
-		{
-			const ImVec2& padding(ImGui::GetStyle().FramePadding);
-			ImVec2 button_pos(ImGui::GetCursorPos());
-
-			// Align value text in middle.
-			ImGui::SetCursorPosY(
-				button_pos.y + ((LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY) + padding.y * 2.0f) - g_large_font.second) * 0.5f);
-			ImGui::TextUnformatted(str_value);
-
-			s32 step = 0;
-			if (FloatingButton(
-					ICON_FA_CHEVRON_UP, padding.x, button_pos.y, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font, &button_pos, true))
-			{
-				step = step_value;
-			}
-			if (FloatingButton(ICON_FA_CHEVRON_DOWN, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font,
-					&button_pos, true))
-			{
-				step = -step_value;
-			}
-			if (FloatingButton(
-					ICON_FA_KEYBOARD, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-			{
-				manual_input = true;
-			}
-			if (FloatingButton(
-					ICON_FA_TRASH, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-			{
-				dlg_value = default_value;
-				dlg_value_changed = true;
-			}
-
-			if (step != 0)
-			{
-				dlg_value += step;
-				dlg_value_changed = true;
-			}
-
-			ImGui::SetCursorPosY(button_pos.y + (padding.y * 2.0f) + LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + 10.0f));
-		}
-
-		if (dlg_value_changed)
-		{
-			dlg_value = std::clamp(dlg_value, min_value, max_value);
-			if (IsEditingGameSettings(bsi) && dlg_value == default_value)
-				bsi->DeleteValue(section, key);
-			else
-				bsi->SetIntValue(section, key, dlg_value);
-
-			SetSettingsChanged(bsi, section, key);
-		}
-
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		EndMenuButtons();
-
-		ImGui::EndPopup();
-	}
-
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+	DrawNumberSetting<int>(bsi, title, summary, section, key, default_value, min_value, max_value, step_value, 1, format, enabled, height,
+		font, summary_font);
 }
 
 void FullscreenUI::DrawFloatRangeSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
 	const char* key, float default_value, float min_value, float max_value, const char* format, float multiplier, bool enabled,
 	float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
 {
-	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<float> value =
-		bsi->GetOptionalFloatValue(section, key, game_settings ? std::nullopt : std::optional<float>(default_value));
-	const SmallString value_text =
-		value.has_value() ? SmallString::from_sprintf(format, value.value() * multiplier) : SmallString(FSUI_VSTR("Use Global Setting"));
-
-	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
-		ImGui::OpenPopup(title);
-
-	ImGui::SetNextWindowSize(LayoutScale(500.0f, 190.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
-	{
-		BeginMenuButtons();
-
-		const float end = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-		ImGui::SetNextItemWidth(end);
-		float dlg_value = value.value_or(default_value) * multiplier;
-
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, LayoutScale(8.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.45f, 0.65f, 0.95f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-		if (ImGui::SliderFloat("##value", &dlg_value, min_value * multiplier, max_value * multiplier, format, ImGuiSliderFlags_NoInput))
-		{
-			dlg_value /= multiplier;
-
-			if (IsEditingGameSettings(bsi) && dlg_value == default_value)
-				bsi->DeleteValue(section, key);
-			else
-				bsi->SetFloatValue(section, key, dlg_value);
-
-			SetSettingsChanged(bsi, section, key);
-		}
-
-		ImGui::PopStyleColor(7);
-		ImGui::PopStyleVar(3);
-
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		EndMenuButtons();
-
-		ImGui::EndPopup();
-	}
-
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+	DrawNumberSetting<float>(bsi, title, summary, section, key, default_value, min_value, max_value, std::nullopt, multiplier, format,
+		enabled, height, font, summary_font);
 }
 
 void FullscreenUI::DrawFloatSpinBoxSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
 	const char* key, float default_value, float min_value, float max_value, float step_value, float multiplier, const char* format,
 	bool enabled, float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
 {
-	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<float> value =
-		bsi->GetOptionalFloatValue(section, key, game_settings ? std::nullopt : std::optional<float>(default_value));
-	const SmallString value_text =
-		value.has_value() ? SmallString::from_sprintf(format, value.value() * multiplier) : SmallString(FSUI_VSTR("Use Global Setting"));
-
-	static bool manual_input = false;
-
-	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
-	{
-		ImGui::OpenPopup(title);
-		manual_input = false;
-	}
-
-	ImGui::SetNextWindowSize(LayoutScale(500.0f, 192.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove))
-	{
-		BeginMenuButtons();
-
-		float dlg_value = value.value_or(default_value) * multiplier;
-		bool dlg_value_changed = false;
-
-		char str_value[32];
-		std::snprintf(str_value, std::size(str_value), format, dlg_value);
-
-		if (manual_input)
-		{
-			const float end = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-			ImGui::SetNextItemWidth(end);
-
-			// round trip to drop any suffixes (e.g. percent)
-			if (auto tmp_value = StringUtil::FromChars<float>(str_value); tmp_value.has_value())
-			{
-				std::snprintf(str_value, std::size(str_value),
-					((tmp_value.value() - std::floor(tmp_value.value())) < 0.01f) ? "%.0f" : "%f", tmp_value.value());
-			}
-
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-			if (ImGui::InputText("##value", str_value, std::size(str_value), ImGuiInputTextFlags_CharsDecimal))
-			{
-				const float new_value = StringUtil::FromChars<float>(str_value).value_or(dlg_value);
-				dlg_value_changed = (dlg_value != new_value);
-				dlg_value = new_value;
-			}
-
-			ImGui::PopStyleColor(4);
-			ImGui::PopStyleVar(2);
-
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-		}
-		else
-		{
-			const ImVec2& padding(ImGui::GetStyle().FramePadding);
-			ImVec2 button_pos(ImGui::GetCursorPos());
-
-			// Align value text in middle.
-			ImGui::SetCursorPosY(
-				button_pos.y + ((LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY) + padding.y * 2.0f) - g_large_font.second) * 0.5f);
-			ImGui::TextUnformatted(str_value);
-
-			float step = 0;
-			if (FloatingButton(
-					ICON_FA_CHEVRON_UP, padding.x, button_pos.y, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font, &button_pos, true))
-			{
-				step = step_value;
-			}
-			if (FloatingButton(ICON_FA_CHEVRON_DOWN, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font,
-					&button_pos, true))
-			{
-				step = -step_value;
-			}
-			if (FloatingButton(
-					ICON_FA_KEYBOARD, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-			{
-				manual_input = true;
-			}
-			if (FloatingButton(
-					ICON_FA_TRASH, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-			{
-				dlg_value = default_value * multiplier;
-				dlg_value_changed = true;
-			}
-
-			if (step != 0)
-			{
-				dlg_value += step * multiplier;
-				dlg_value_changed = true;
-			}
-
-			ImGui::SetCursorPosY(button_pos.y + (padding.y * 2.0f) + LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + 10.0f));
-		}
-
-		if (dlg_value_changed)
-		{
-			dlg_value = std::clamp(dlg_value / multiplier, min_value, max_value);
-			if (IsEditingGameSettings(bsi) && dlg_value == default_value)
-				bsi->DeleteValue(section, key);
-			else
-				bsi->SetFloatValue(section, key, dlg_value);
-
-			SetSettingsChanged(bsi, section, key);
-		}
-
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		EndMenuButtons();
-
-		ImGui::EndPopup();
-	}
-
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+	DrawNumberSetting<float>(bsi, title, summary, section, key, default_value, min_value, max_value, step_value, multiplier, format,
+		enabled, height, font, summary_font);
 }
 
 void FullscreenUI::DrawIntRectSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
@@ -998,180 +824,47 @@ void FullscreenUI::DrawIntRectSetting(SettingsInterface* bsi, const char* title,
 	const char* bottom_key, int default_bottom, int min_value, int max_value, int step_value, const char* format, bool enabled,
 	float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
 {
+	static constexpr const char* labels[4] = {
+		FSUI_NSTR("Left: "),
+		FSUI_NSTR("Top: "),
+		FSUI_NSTR("Right: "),
+		FSUI_NSTR("Bottom: "),
+	};
+	const char* const keys[4] = {left_key, top_key, right_key, bottom_key};
+	const int defaults[4] = {default_left, default_top, default_right, default_bottom};
+
 	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<int> left_value =
-		bsi->GetOptionalIntValue(section, left_key, game_settings ? std::nullopt : std::optional<int>(default_left));
-	const std::optional<int> top_value =
-		bsi->GetOptionalIntValue(section, top_key, game_settings ? std::nullopt : std::optional<int>(default_top));
-	const std::optional<int> right_value =
-		bsi->GetOptionalIntValue(section, right_key, game_settings ? std::nullopt : std::optional<int>(default_right));
-	const std::optional<int> bottom_value =
-		bsi->GetOptionalIntValue(section, bottom_key, game_settings ? std::nullopt : std::optional<int>(default_bottom));
-	const SmallString value_text = SmallString::from_format(FSUI_FSTR("{0}/{1}/{2}/{3}"),
-		left_value.has_value() ? TinyString::from_sprintf(format, left_value.value()) : TinyString(FSUI_VSTR("Default")),
-		top_value.has_value() ? TinyString::from_sprintf(format, top_value.value()) : TinyString(FSUI_VSTR("Default")),
-		right_value.has_value() ? TinyString::from_sprintf(format, right_value.value()) : TinyString(FSUI_VSTR("Default")),
-		bottom_value.has_value() ? TinyString::from_sprintf(format, bottom_value.value()) : TinyString(FSUI_VSTR("Default")));
+	std::optional<int> values[4];
+	TinyString texts[4];
+	for (u32 i = 0; i < std::size(keys); i++)
+	{
+		values[i] = GetNumber<int>(*bsi, section, keys[i], game_settings ? std::nullopt : std::optional<int>(defaults[i]));
+		texts[i] = values[i].has_value() ? TinyString::from_sprintf(format, values[i].value()) : TinyString(FSUI_VSTR("Default"));
+	}
+	const SmallString value_text = SmallString::from_format(FSUI_FSTR("{0}/{1}/{2}/{3}"), texts[0], texts[1], texts[2], texts[3]);
 
-	static bool manual_input = false;
-
+	static bool typing = false;
 	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
 	{
 		ImGui::OpenPopup(title);
-		manual_input = false;
+		typing = false;
 	}
 
-	ImGui::SetNextWindowSize(LayoutScale(550.0f, 370.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	if (!BeginNumberWindow(title, 550.0f, 370.0f))
+		return;
 
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+	for (u32 i = 0; i < std::size(keys); i++)
 	{
-		static constexpr const char* labels[4] = {
-			FSUI_NSTR("Left: "),
-			FSUI_NSTR("Top: "),
-			FSUI_NSTR("Right: "),
-			FSUI_NSTR("Bottom: "),
-		};
-		const char* keys[4] = {
-			left_key,
-			top_key,
-			right_key,
-			bottom_key,
-		};
-		int defaults[4] = {
-			default_left,
-			default_top,
-			default_right,
-			default_bottom,
-		};
-		s32 values[4] = {
-			static_cast<s32>(left_value.value_or(default_left)),
-			static_cast<s32>(top_value.value_or(default_top)),
-			static_cast<s32>(right_value.value_or(default_right)),
-			static_cast<s32>(bottom_value.value_or(default_bottom)),
-		};
+		ImGui::PushID(i);
 
-		BeginMenuButtons();
+		std::optional<int> number = values[i].value_or(defaults[i]);
+		if (DrawNumberBox(Host::TranslateToCString(TR_CONTEXT, labels[i]), &number, step_value, format, &typing))
+			StoreNumber(bsi, section, keys[i], number, defaults[i], min_value, max_value);
 
-		const ImVec2& padding(ImGui::GetStyle().FramePadding);
-
-		for (u32 i = 0; i < std::size(labels); i++)
-		{
-			s32 dlg_value = values[i];
-			bool dlg_value_changed = false;
-
-			char str_value[32];
-			std::snprintf(str_value, std::size(str_value), format, dlg_value);
-
-			ImGui::PushID(i);
-
-			const float midpoint = LayoutScale(125.0f);
-			const float end = (ImGui::GetCurrentWindow()->WorkRect.GetWidth() - midpoint) + ImGui::GetStyle().WindowPadding.x;
-			ImVec2 button_pos(ImGui::GetCursorPos());
-
-			// Align value text in middle.
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() +
-								 ((LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY) + padding.y * 2.0f) - g_large_font.second) * 0.5f);
-			ImGui::TextUnformatted(Host::TranslateToCString(TR_CONTEXT, labels[i]));
-			ImGui::SameLine(midpoint);
-			ImGui::SetNextItemWidth(end);
-			button_pos.x = ImGui::GetCursorPosX();
-
-			if (manual_input)
-			{
-				ImGui::SetNextItemWidth(end);
-				ImGui::SetCursorPosY(button_pos.y);
-
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-				if (ImGui::InputText("##value", str_value, std::size(str_value), ImGuiInputTextFlags_CharsDecimal))
-				{
-					const s32 new_value = StringUtil::FromChars<s32>(str_value).value_or(dlg_value);
-					dlg_value_changed = (dlg_value != new_value);
-					dlg_value = new_value;
-				}
-
-				ImGui::PopStyleColor(5);
-				ImGui::PopStyleVar(3);
-
-				ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-			}
-			else
-			{
-				ImGui::TextUnformatted(str_value);
-
-				s32 step = 0;
-				if (FloatingButton(
-						ICON_FA_CHEVRON_UP, padding.x, button_pos.y, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font, &button_pos, true))
-				{
-					step = step_value;
-				}
-				if (FloatingButton(ICON_FA_CHEVRON_DOWN, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true,
-						g_large_font, &button_pos, true))
-				{
-					step = -step_value;
-				}
-				if (FloatingButton(ICON_FA_KEYBOARD, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font,
-						&button_pos))
-				{
-					manual_input = true;
-				}
-				if (FloatingButton(
-						ICON_FA_TRASH, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-				{
-					dlg_value = defaults[i];
-					dlg_value_changed = true;
-				}
-
-				if (step != 0)
-				{
-					dlg_value += step;
-					dlg_value_changed = true;
-				}
-
-				ImGui::SetCursorPosY(button_pos.y + (padding.y * 2.0f) + LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + 10.0f));
-			}
-
-			if (dlg_value_changed)
-			{
-				dlg_value = std::clamp(dlg_value, min_value, max_value);
-				if (IsEditingGameSettings(bsi) && dlg_value == defaults[i])
-					bsi->DeleteValue(section, keys[i]);
-				else
-					bsi->SetIntValue(section, keys[i], dlg_value);
-
-				SetSettingsChanged(bsi);
-			}
-
-			ImGui::PopID();
-		}
-
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		EndMenuButtons();
-
-		ImGui::EndPopup();
+		ImGui::PopID();
 	}
 
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+	EndNumberWindow();
 }
 
 void FullscreenUI::DrawStringListSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
@@ -5633,31 +5326,9 @@ void FullscreenUI::DrawControllerSettingsPage()
 				FSUI_CSTR("Determines the pressure required to activate the macro."), section, deadzone_key.c_str(), 0.0f, 0.00f, 1.0f,
 				0.01f, 100.0f, "%.0f%%");
 
-			ImGui::SetNextWindowSize(LayoutScale(500.0f, 180.0f));
-			ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-			ImGui::PushFont(g_large_font.first, g_large_font.second);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-				LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-			if (ImGui::BeginPopupModal(
-					freq_label.c_str(), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove))
+			if (BeginNumberWindow(freq_label.c_str(), 500.0f, 192.0f))
 			{
-				ImGui::SetNextItemWidth(LayoutScale(450.0f));
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-				ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, LayoutScale(8.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.45f, 0.65f, 0.95f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-				if (ImGui::SliderInt("##value", &frequency, 0, 60, FSUI_CSTR("Toggle every %d frames"), ImGuiSliderFlags_NoInput))
+				if (DrawNumberSlider(&frequency, 0, 60, FSUI_CSTR("Toggle every %d frames")))
 				{
 					if (frequency == 0)
 						bsi->DeleteValue(section, freq_key.c_str());
@@ -5667,19 +5338,8 @@ void FullscreenUI::DrawControllerSettingsPage()
 					SetSettingsChanged(bsi);
 				}
 
-				ImGui::PopStyleColor(7);
-				ImGui::PopStyleVar(3);
-
-				BeginMenuButtons();
-				if (MenuButton("OK", nullptr, true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY))
-					ImGui::CloseCurrentPopup();
-				EndMenuButtons();
-
-				ImGui::EndPopup();
+				EndNumberWindow();
 			}
-
-			ImGui::PopStyleVar(4);
-			ImGui::PopFont();
 
 			ImGui::PopID();
 		}

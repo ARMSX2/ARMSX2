@@ -810,6 +810,171 @@ TEST_F(BigPictureOpenGameSettings, AFileThatCannotBeReadIsNotReplaced)
 
 // ------------------------------------------------------------------ the disc of an ELF
 
+// ------------------------------------------------------------------ rows that hold a number
+
+// Every kind of row that holds a number. Each goes from 0 to 10 in steps of 1, and its built-in default is 5.
+class BigPictureNumbers : public BigPictureOpenGameSettings
+{
+protected:
+	struct Row
+	{
+		const char* key;
+		void (*draw)(SettingsInterface* bsi);
+		const char* typed_seven; // none for a slider
+		int scope; // which number it is in a window that holds several, or -1
+
+		bool IsSlider() const { return !typed_seven; }
+	};
+
+	static constexpr Row ROWS[] = {
+		{"IntSlider", [](SettingsInterface* bsi) { DrawIntRangeSetting(bsi, "Row", "", "Test", "IntSlider", 5, 0, 10); }, nullptr, -1},
+		{"FloatSlider",
+			[](SettingsInterface* bsi) {
+				DrawFloatRangeSetting(bsi, "Row", "", "Test", "FloatSlider", 5.0f, 0.0f, 10.0f, "%.0f", 10.0f);
+			},
+			nullptr, -1},
+		{"IntBox", [](SettingsInterface* bsi) { DrawIntSpinBoxSetting(bsi, "Row", "", "Test", "IntBox", 5, 0, 10, 1); }, "7", -1},
+		{"FloatBox",
+			[](SettingsInterface* bsi) {
+				DrawFloatSpinBoxSetting(bsi, "Row", "", "Test", "FloatBox", 5.0f, 0.0f, 10.0f, 1.0f, 10.0f, "%.0f%%");
+			},
+			"70", -1},
+		{"Top",
+			[](SettingsInterface* bsi) {
+				DrawIntRectSetting(bsi, "Row", "", "Test", "Left", 5, "Top", 5, "Right", 5, "Bottom", 5, 0, 10, 1);
+			},
+			"7", 1},
+	};
+
+	static SettingsInterface& Game() { return *s_game_settings_interface; }
+
+	static float Stored(const SettingsInterface& settings, const Row& row)
+	{
+		return settings.GetFloatValue("Test", row.key, -1.0f);
+	}
+
+	static Page PageOf(SettingsInterface& settings, const Row& row)
+	{
+		return [&settings, &row] { row.draw(&settings); };
+	}
+
+	// Presses something in the window that the row has opened.
+	static void PressInWindow(const Page& page, const Row& row, const char* id)
+	{
+		ASSERT_NE(DialogWindow(), nullptr);
+		const ImGuiID seed = (row.scope < 0) ? DialogWindow()->ID : DialogWindow()->GetID(row.scope);
+		PressId(page, ImHashStr(id, 0, seed));
+	}
+
+	static void PressOk(const Page& page)
+	{
+		ASSERT_NE(DialogWindow(), nullptr);
+		EXPECT_EQ(DialogWindow()->ScrollMax.y, 0.0f) << "the window is too small for its lines";
+		PressId(page, DialogWindow()->GetID("OK"));
+		EXPECT_EQ(DialogWindow(), nullptr);
+	}
+
+	// Clicks the slider in the middle, which is where 5 is.
+	static void ClickTheMiddle(const Page& page)
+	{
+		Frame(page);
+		ASSERT_NE(DialogWindow(), nullptr);
+		ImGuiIO& io = ImGui::GetIO();
+		const ImRect area = DialogWindow()->WorkRect;
+		io.AddMousePosEvent(area.GetCenter().x, area.Min.y + 8.0f);
+		Frame(page);
+		for (const bool down : {true, false})
+		{
+			io.AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+			Frame(page);
+			Frame(page);
+		}
+		io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+		Frame(page);
+	}
+
+	static void Type(const Page& page, const Row& row, const char* text)
+	{
+		PressInWindow(page, row, ICON_FA_KEYBOARD);
+		PressInWindow(page, row, "##value");
+		ImGui::GetIO().AddInputCharactersUTF8(text);
+		Frame(page);
+		Frame(page);
+	}
+};
+
+TEST_F(BigPictureNumbers, ARowOfTheGlobalSettingsStoresEveryNumberThatIsPicked)
+{
+	for (const Row& row : ROWS)
+	{
+		SCOPED_TRACE(row.key);
+		const Page page = PageOf(Base(), row);
+		Base().SetIntValue("Test", row.key, 3);
+		Press(page, "Row");
+		if (row.IsSlider())
+		{
+			ClickTheMiddle(page);
+			EXPECT_EQ(Stored(Base(), row), 5.0f);
+		}
+		else
+		{
+			PressInWindow(page, row, ICON_FA_CHEVRON_UP);
+			EXPECT_EQ(Stored(Base(), row), 4.0f);
+			for (const float value : {3.0f, 2.0f, 1.0f, 0.0f, 0.0f})
+			{
+				PressInWindow(page, row, ICON_FA_CHEVRON_DOWN);
+				EXPECT_EQ(Stored(Base(), row), value);
+			}
+			PressInWindow(page, row, ICON_FA_TRASH);
+			EXPECT_EQ(Stored(Base(), row), 5.0f) << "the built-in default";
+			Type(page, row, row.typed_seven);
+			EXPECT_EQ(Stored(Base(), row), 7.0f);
+			PressOk(page);
+			Press(page, "Row"); // opens with the arrows again
+			PressInWindow(page, row, ICON_FA_CHEVRON_UP);
+			EXPECT_EQ(Stored(Base(), row), 8.0f);
+		}
+		EXPECT_TRUE(SettingsWereChanged());
+		PressOk(page);
+	}
+}
+
+TEST_F(BigPictureNumbers, AMacroGetsTheFrequencyThatIsPicked)
+{
+	SwitchToSettings();
+	const Page page = &DrawControllerSettingsPage;
+	Press(page, 0, ICON_PF_EMPTY_KEYCAP " Macro Button 1");
+	const std::vector<ImGuiID> rows = Rows(page);
+	const auto heading = std::find(rows.begin(), rows.end(), IdIn(0, ICON_PF_EMPTY_KEYCAP " Macro Button 1"));
+	ASSERT_LT(heading + 4, rows.end());
+	PressId(page, heading[4]); // under the heading: Trigger, Buttons, Press To Toggle, then Frequency
+	ClickTheMiddle(page);
+	EXPECT_EQ(Base().GetIntValue("Pad1", "Macro1Frequency", 0), 30);
+	PressOk(page);
+
+	Press(page, 0, ICON_PF_EMPTY_KEYCAP " Macro Button 1"); // the page remembers which are unfolded
+}
+
+TEST_F(BigPictureNumbers, LookingAtANumberOfAGameStoresNothing)
+{
+	for (const Row& row : ROWS)
+	for (const int own : {-1, 5, 7})
+	{
+		SCOPED_TRACE(fmt::format("{} {}", row.key, own));
+		const Page page = PageOf(Game(), row);
+		Base().SetIntValue("Test", row.key, 3);
+		if (own >= 0)
+			Game().SetIntValue("Test", row.key, own);
+		Press(page, "Row");
+		if (!row.IsSlider())
+			PressInWindow(page, row, ICON_FA_KEYBOARD);
+		Frame(page);
+		PressOk(page);
+		EXPECT_EQ(Stored(Game(), row), static_cast<float>(own));
+		EXPECT_FALSE(s_game_settings_changed);
+	}
+}
+
 class BigPictureDiscPath : public BigPictureSettings
 {
 protected:
