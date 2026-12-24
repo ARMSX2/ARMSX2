@@ -65,6 +65,11 @@ bool HTTPDownloaderCurl::Initialize(std::string user_agent)
 		return false;
 	}
 
+#if LIBCURL_VERSION_NUM >= 0x081400
+	// Closing does not wait for a name lookup that is still going on.
+	curl_multi_setopt(m_multi_handle, CURLMOPT_QUICK_EXIT, 1L);
+#endif
+
 	m_user_agent = std::move(user_agent);
 	return true;
 }
@@ -172,6 +177,10 @@ bool HTTPDownloaderCurl::StartRequest(HTTPDownloader::Request* request)
 	curl_easy_setopt(req->handle, CURLOPT_NOSIGNAL, 1L);
 	curl_easy_setopt(req->handle, CURLOPT_PRIVATE, req);
 	curl_easy_setopt(req->handle, CURLOPT_FOLLOWLOCATION, 1L);
+#if LIBCURL_VERSION_NUM >= 0x075700 && LIBCURL_VERSION_NUM < 0x081400
+	// Cancelling does not wait for a name lookup that is still going on. Newer versions have this on the multi handle.
+	curl_easy_setopt(req->handle, CURLOPT_QUICK_EXIT, 1L);
+#endif
 
 	if (request->type == Request::Type::Post)
 	{

@@ -208,6 +208,49 @@ TEST_F(HTTPDownloaderThreadedTest, ACancelDoesNotWaitForTheCall)
 	EXPECT_FALSE(http.HasAnyRequests());
 }
 
+// Achievements are shut down: the unlock that is on its way goes on, the picture does not.
+TEST_F(HTTPDownloaderThreadedTest, SomeRequestsCanBeCancelledAndTheOthersGoOn)
+{
+	Downloader http(&Serve, "agent");
+	std::vector<Answer> cancelled;
+	const auto record_cancelled = [&](s32 status_code, const std::string& content_type, Data data) {
+		cancelled.push_back({status_code, content_type, std::string(data.begin(), data.end())});
+	};
+	http.SetMaxActiveRequests(2);
+	http.CreateRequest("stuck", record_cancelled);
+	http.CreatePostRequest("stuck", "unlock", Record());
+	http.CreateRequest("not sent yet", record_cancelled);
+	ASSERT_NO_FATAL_FAILURE(WaitForCalls(2));
+
+	http.CancelRequests([](const HTTPDownloader::Request& request) { return request.post_data != "unlock"; });
+	EXPECT_EQ(CallsRunning(), 2) << "it waited for a call to return";
+	const Answer none = {HTTPDownloader::HTTP_STATUS_CANCELLED, "", ""};
+	EXPECT_EQ(cancelled, (std::vector<Answer>{none, none}));
+	EXPECT_TRUE(http.HasAnyRequests());
+
+	LetStuckCallsReturn();
+	ASSERT_NO_FATAL_FAILURE(PollForAnswers(http, 1));
+	EXPECT_EQ(answers[0], (Answer{200, "text/plain", "POST stuck agent unlock"}));
+	EXPECT_FALSE(http.HasAnyRequests());
+}
+
+// A callback that sends its request again when it is cancelled does not keep the downloader alive.
+TEST_F(HTTPDownloaderThreadedTest, ARequestMadeWhileAllAreCancelledIsCancelledToo)
+{
+	Downloader http(&Serve, "agent");
+	http.CreatePostRequest("stuck", "unlock", [&](s32 status_code, const std::string& content_type, Data data) {
+		Record()(status_code, content_type, std::move(data));
+		http.CreatePostRequest("stuck", "unlock again", Record());
+	});
+	ASSERT_NO_FATAL_FAILURE(WaitForCalls(1));
+	http.CancelRequests();
+
+	const Answer none = {HTTPDownloader::HTTP_STATUS_CANCELLED, "", ""};
+	EXPECT_EQ(answers, (std::vector<Answer>{none, none}));
+	EXPECT_FALSE(http.HasAnyRequests());
+	ASSERT_NO_FATAL_FAILURE(WaitForCalls(2)); // so that the second call does not begin in the next test
+}
+
 // An achievement unlock that times out is sent again from the callback. The second one must go out while the first call is
 // still stuck, and its answer is the only one that counts: the first call's comes too late for anybody to be told.
 TEST_F(HTTPDownloaderThreadedTest, ATimedOutPostCanBeSentAgainWhileTheFirstCallIsStuck)
