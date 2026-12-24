@@ -29,8 +29,8 @@ import java.io.File
  *
  * `armsx2.driver_import` installs the pack (the install is kept, as an import from the driver manager is) and runs the
  * launch on it; `armsx2.driver` is then not needed. A driver is code that runs as this app, so the pack has to be in the
- * same folder, on Android 11 or later too. The log line "launch extras:" says what was taken, and
- * "launch driver:" which driver the launch resolved to.
+ * same folder, on Android 11 or later too. The log line "launch extras:" says what a launch brought once its start is
+ * accepted, and "launch driver:" which driver it resolved to.
  */
 object LaunchExtras {
     private const val TAG = "LaunchExtras"
@@ -58,6 +58,8 @@ object LaunchExtras {
     /** From now on [extras] count, instead of those of the launch before. */
     fun use(extras: Extras) {
         current = extras
+        if (extras != Extras())
+            Log.i(TAG, "launch extras: pine=${extras.pine} pine_slot=${extras.pineSlot} driver=${extras.driver} driver_import=${extras.driverImport}")
     }
 
     /** The extras of a launch [intent]. */
@@ -68,15 +70,12 @@ object LaunchExtras {
         val takesPine = asksPine && pineAllowed(appFiles, Build.VERSION.SDK_INT)
         if (asksPine && !takesPine)
             Log.w(TAG, "launch extras: refused PINE: it takes the file $appFiles/$ALLOW_PINE, on Android 11 or later")
-        val found = Extras(
+        return Extras(
             pine = if (takesPine) readBoolean(intent, PINE) else null,
             pineSlot = if (takesPine) readInt(intent, PINE_SLOT) else null,
             driver = intent?.getStringExtra(DRIVER)?.trim()?.takeIf { it.isNotEmpty() },
             driverImport = intent?.getStringExtra(DRIVER_IMPORT)?.trim()?.takeIf { it.isNotEmpty() },
         )
-        if (found != Extras())
-            Log.i(TAG, "launch extras: pine=${found.pine} pine_slot=${found.pineSlot} driver=${found.driver} driver_import=${found.driverImport}")
-        return found
     }
 
     /**
