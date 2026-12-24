@@ -426,6 +426,24 @@ namespace GamePanels
 			if (!publish("letters", WIDTH, HEIGHT, -1, picture))
 				return false;
 
+			// The paw of a puppy and the mark of a trinity, side by side on the sheet of the journal, which is white and grey for
+			// the game to colour.
+			constexpr Extent JOURNAL{184392, 19745, 0x40a427f7};
+			constexpr u32 JOURNAL_SIDE = 256, JOURNAL_PALETTE = JOURNAL_SIDE * JOURNAL_SIDE;
+			constexpr u32 MARKS_LEFT = 32, MARKS_TOP = 173, MARKS_WIDTH = 68, MARKS_HEIGHT = 32;
+			const Buffer journal = Unpacked(Read(read, JOURNAL));
+			if (journal.size() < JOURNAL_PALETTE + 1024)
+				return false;
+			picture.clear();
+			for (u32 i = 0; i < MARKS_WIDTH * MARKS_HEIGHT; i++)
+			{
+				const u8 index = journal[(MARKS_TOP + i / MARKS_WIDTH) * JOURNAL_SIDE + MARKS_LEFT + i % MARKS_WIDTH];
+				const u8* colour = &journal[JOURNAL_PALETTE + Entry(index) * 4];
+				picture.push_back(std::min(255u, colour[0] * colour[3] / 64u) << 24 | 0xffffff);
+			}
+			if (!publish("marks", MARKS_WIDTH, MARKS_HEIGHT, -1, picture))
+				return false;
+
 			// The words of the game's own command window.
 			constexpr Extent COMMAND{67863, 52784, 0x268f86b};
 			constexpr u32 WORDS = 0x20c0, SIDE = 128, WORDS_SIZE = SIDE * SIDE / 2;

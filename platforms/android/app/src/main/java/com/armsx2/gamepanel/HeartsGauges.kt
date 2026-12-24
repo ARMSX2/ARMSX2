@@ -244,20 +244,22 @@ internal class HeartsGauges : GameGauges() {
         val gap = (end - first - widths.sum()) / found.size
         var x = first
         for ((i, text) in found.withIndex()) {
-            trinity(x + MARK / 2, middle, MARK, if (text.isEmpty()) 0xff34345a.toInt() else TRINITIES[i])
+            trinity(x + MARK / 2, middle, if (text.isEmpty()) 0xff34345a.toInt() else TRINITIES[i])
             if (text.isNotEmpty()) write(text, x + MARK + 8f, middle, 24f)
             x += widths[i] + gap
         }
-        write("Puppies", end + 14f, middle, 24f, TEAL)
+        val paw = sign(PAW, end + 30f, middle, 34f, RUST)
+        write("Puppies", end + if (paw) 50f else 14f, middle, 24f, TEAL)
         write("${v[Field.Secrets]}/${v[Field.SecretsCap]}", WIDTH - EDGE - 2f, middle, 24f, TEXT, RIGHT, 122f)
     }
 
-    /** A mark of the ground in its colour: three rounds that meet. */
-    private fun Pen.trinity(x: Float, y: Float, size: Float, color: Int) {
-        val r = size * .27f
-        disc(x, y - size * .24f, r, color)
-        disc(x - size * .26f, y + size * .2f, r, color)
-        disc(x + size * .26f, y + size * .2f, r, color)
+    /** A mark of the ground in its colour, as the journal has it, or three rounds without the disc's pictures. */
+    private fun Pen.trinity(x: Float, y: Float, color: Int) {
+        if (sign(TRINITY, x, y, MARK * 1.15f, color)) return
+        val r = MARK * .27f
+        disc(x, y - MARK * .24f, r, color)
+        disc(x - MARK * .26f, y + MARK * .2f, r, color)
+        disc(x + MARK * .26f, y + MARK * .2f, r, color)
     }
 
     // ---- The gauges ----
@@ -608,6 +610,8 @@ internal class HeartsGauges : GameGauges() {
         private const val DIGIT_WIDE = 1.17f
         private val DIGITS = listOf(3 to 20, 28 to 39, 47 to 64, 68 to 85, 92 to 107, 113 to 129, 136 to 151, 158 to 172, 178 to 195, 201 to 216)
 
+        private val PAW = Cut("marks", 7, 3, 25, 28)
+        private val TRINITY = Cut("marks", 38, 2, 29, 28)
         private val MUNNY = Cut("menu", 2, 111, 50, 13)
         private val SHORTCUT = Cut("words", 0, 55, 81, 10)
         private val ITEMS = Cut("words", 0, 33, 48, 10)
