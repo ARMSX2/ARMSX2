@@ -63469,6 +63469,71 @@
         }
       }
     },
+    "Hold a game in the library to open its menu, with its settings, cover, saves and cheats." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط مطوّلًا على لعبة في المكتبة لفتح قائمتها، وفيها إعداداتها وغلافها وحفظاتها ورموز الغش."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "پەنجە لەسەر یارییەک لە کتێبخانەدا ڕابگرە بۆ کردنەوەی مێنیوەکەی، کە ڕێکخستن و بەرگ و سەیڤ و فێڵەکانی تێدایە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halte ein Spiel in der Bibliothek gedrückt, um sein Menü mit Einstellungen, Cover, Spielständen und Cheats zu öffnen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsado un juego en la biblioteca para abrir su menú, con sus ajustes, carátula, partidas y trucos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenez un jeu dans la bibliothèque pour ouvrir son menu, avec ses réglages, sa jaquette, ses sauvegardes et ses codes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tieni premuto un gioco nella libreria per aprire il suo menu, con impostazioni, copertina, salvataggi e trucchi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブラリでゲームを長押しすると、設定、カバー、セーブデータ、チートのメニューが開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라이브러리에서 게임을 길게 누르면 설정, 커버, 세이브, 치트가 있는 메뉴가 열립니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segure um jogo na biblioteca para abrir o menu dele, com ajustes, capa, jogos salvos e cheats."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在游戏库中长按游戏可打开它的菜单，其中有设置、封面、存档和作弊码。"
+          }
+        }
+      }
+    },
     "For Experts" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -95059,67 +95124,67 @@
         }
       }
     },
-    "The first button of the shortcut. Press both buttons together to use it." : {
+    "The first button of the shortcut. Hold it and press the second right after." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "الزر الأول من الاختصار. اضغط الزرين معًا لاستخدامه."
+            "value" : "الزر الأول من الاختصار. أمسكه واضغط الثاني بعده مباشرةً."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "یەکەم دوگمەی کورتەڕێکە. بۆ بەکارهێنانی هەردوو دوگمە پێکەوە بگوشە."
+            "value" : "یەکەم دوگمەی کورتەڕێکە. ڕایبگرە و دەستبەجێ دوگمەی دووەم دابگرە."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die erste Taste des Shortcuts. Beide Tasten zusammen drücken, um ihn zu nutzen."
+            "value" : "Die erste Taste des Shortcuts. Halte sie und drücke gleich danach die zweite."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El primer botón del atajo. Pulsa ambos botones a la vez para usarlo."
+            "value" : "El primer botón del atajo. Mantenlo pulsado y pulsa el segundo justo después."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le premier bouton du raccourci. Appuyez sur les deux boutons ensemble pour l'utiliser."
+            "value" : "Le premier bouton du raccourci. Maintenez-le et appuyez sur le second juste après."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il primo pulsante della scorciatoia. Premi insieme i due pulsanti per usarla."
+            "value" : "Il primo pulsante della scorciatoia. Tienilo premuto e premi il secondo subito dopo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ショートカットの 1 つ目のボタンです。2 つのボタンを同時に押して使います。"
+            "value" : "ショートカットの 1 つ目のボタンです。押したまま、すぐに 2 つ目を押します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "단축키의 첫 번째 버튼입니다. 두 버튼을 함께 눌러 사용합니다."
+            "value" : "단축키의 첫 번째 버튼입니다. 누른 채 바로 두 번째 버튼을 누르세요."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O primeiro botão do atalho. Pressione os dois botões juntos para usá-lo."
+            "value" : "O primeiro botão do atalho. Segure-o e pressione o segundo logo em seguida."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "快捷键的第一个按键。同时按下两个按键即可使用。"
+            "value" : "快捷键的第一个按键。按住它，并立即按第二个。"
           }
         }
       }
@@ -189565,6 +189630,136 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设备降温期间已暂停。"
+          }
+        }
+      }
+    },
+    "Low Power Mode is on, so games can run slower. Turn it off in Settings > Battery." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وضع الطاقة المنخفضة مُفعّل، لذا قد تعمل الألعاب ببطء. أوقفه من الإعدادات > البطارية."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دۆخی وزەی کەم چالاکە، بۆیە لەوانەیە یارییەکان خاوتر بن. لە ڕێکخستنەکان > پاتری بیکوژێنەرەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Stromsparmodus ist an, daher können Spiele langsamer laufen. Schalte ihn unter Einstellungen > Batterie aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modo de bajo consumo está activado y los juegos pueden ir más lentos. Desactívalo en Ajustes > Batería."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mode économie d'énergie est activé, les jeux peuvent être plus lents. Désactivez-le dans Réglages > Batterie."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il risparmio energetico è attivo, quindi i giochi possono andare più lenti. Disattivalo in Impostazioni > Batteria."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低電力モードがオンのため、ゲームが遅くなることがあります。設定 > バッテリーでオフにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저전력 모드가 켜져 있어 게임이 느려질 수 있습니다. 설정 > 배터리에서 끄세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Modo Pouca Energia está ativado, então os jogos podem ficar mais lentos. Desative-o em Ajustes > Bateria."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低电量模式已开启，游戏可能会变慢。请在“设置”>“电池”中关闭。"
+          }
+        }
+      }
+    },
+    "Your device is hot, so games can run slower. Take a short break or remove its case." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جهازك ساخن، لذا قد تعمل الألعاب ببطء. خذ استراحة قصيرة أو انزع الغطاء."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئامێرەکەت گەرمە، بۆیە لەوانەیە یارییەکان خاوتر بن. پشوویەکی کورت بدە یان بەرگەکەی لێ بکەرەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Gerät ist heiß, daher können Spiele langsamer laufen. Mach eine kurze Pause oder nimm die Hülle ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu dispositivo está caliente y los juegos pueden ir más lentos. Haz una pausa corta o quítale la funda."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre appareil est chaud, les jeux peuvent être plus lents. Faites une courte pause ou retirez sa coque."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il dispositivo è caldo, quindi i giochi possono andare più lenti. Fai una breve pausa o togli la custodia."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端末が熱くなっているため、ゲームが遅くなることがあります。少し休ませるか、ケースを外してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기가 뜨거워 게임이 느려질 수 있습니다. 잠시 쉬거나 케이스를 벗겨 주세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu aparelho está quente, então os jogos podem ficar mais lentos. Faça uma pausa curta ou tire a capa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备过热，游戏可能会变慢。请稍作休息或取下保护壳。"
           }
         }
       }

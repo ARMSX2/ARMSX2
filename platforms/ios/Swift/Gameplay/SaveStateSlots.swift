@@ -347,7 +347,7 @@ final class SaveStateUndoModel {
     }
 }
 
-/// Auto-save's play clock, and the save itself: on a timer during play and when the game closes.
+/// Auto-save's play clock, and the save itself: on a timer during play, when the game closes and when the app leaves.
 @MainActor
 final class SaveStateAutoSave {
     static let shared = SaveStateAutoSave()
@@ -359,6 +359,8 @@ final class SaveStateAutoSave {
     private var saving = false
     private var wasLowBattery = false
     private var playedSinceAutoSave = false
+    private var cardWait: Task<Void, Never>?
+    private var wasPaused = false
     /// While the game is not where the player left it.
     var isPaused = false
 
@@ -370,6 +372,59 @@ final class SaveStateAutoSave {
     }
 
     func didWrite() { sinceWrite = 0 }
+
+    /// Runs for as long as a game screen is up.
+    func runClock(while isPlaying: () -> Bool, onTick: () -> Void = {}) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(5))
+            if isPlaying(), UIApplication.shared.applicationState == .active, ARMSX2Bridge.isVMRunning() {
+                tick(5)
+                onTick()
+            }
+        }
+    }
+
+    /// Pauses and saves as the app loses focus, because a state needs the GPU and the background has none.
+    /// A game writing to its memory card finishes first, also when paused: a half-written save is lost if iOS closes the app.
+    func appLeaves(pause: @escaping @MainActor () -> Void) {
+        let app = UIApplication.shared
+        var background = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            app.endBackgroundTask(background)
+            background = .invalid
+        }
+        background = app.beginBackgroundTask(withName: "Auto-save") { end() }
+        guard ARMSX2Bridge.isWritingMemoryCard() else {
+            pause()
+            let settings = SettingsStore.shared
+            guard settings.autoSaveEnabled, settings.autoSaveOnLeave, sinceWrite >= 60 else { return end() }
+            return save(leaving: true) { _ in end() }
+        }
+        cardWait = Task {
+            while ARMSX2Bridge.isWritingMemoryCard(), !Task.isCancelled {
+                if ARMSX2Bridge.isVMPaused() {
+                    wasPaused = true
+                    ARMSX2Bridge.setVMPaused(false)
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            if !Task.isCancelled {
+                pause()
+                restorePause()
+            }
+            end()
+        }
+    }
+
+    func appReturns() {
+        cardWait?.cancel()
+        restorePause()
+    }
+
+    private func restorePause() {
+        if wasPaused { ARMSX2Bridge.setVMPaused(true) }
+        wasPaused = false
+    }
 
     /// Counts seconds of play. Past the interval it tries every tick until a save lands. On a
     /// low battery it saves at once and then every minute: iOS gives no warning before power-off.

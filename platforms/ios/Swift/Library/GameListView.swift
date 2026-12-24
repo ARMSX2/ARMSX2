@@ -135,6 +135,7 @@ struct GameListView: View {
             regionLabel: settings.localized("Region"),
             addToFavoritesLabel: settings.localized("Add to favorites"),
             removeFromFavoritesLabel: settings.localized("Remove from favorites"),
+            contextMenuLabel: settings.localized("Menu"),
             cardFocusedColor: settings.appearance.controllerCardFocusedColor,
             favoriteGlowEnabled: settings.appearance.favoriteGlowingEffectEnabled,
             glowPrimaryColor: primaryGlow,

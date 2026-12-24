@@ -66,6 +66,10 @@ private let helpData: [HelpSection] = [
             answer: "GameDB fixes for single games are under Settings > Emulator > Game Fixes. The patch and cheat switches are under Settings > Emulator. PNACH cheats can be imported from the in-game quick menu; ARMSX2 iOS renames them to the current game's Serial_CRC.pnach and keeps // comments compatible with the core parser."
         ),
         HelpItem(
+            question: "Per-Game Settings",
+            answer: "Hold a game in the library to open its menu, with its settings, cover, saves and cheats."
+        ),
+        HelpItem(
             question: "Memory cards",
             answer: "The Memory Cards settings page can create 8 MB, 16 MB, 32 MB, 64 MB, or folder memory cards, then assign them to Slot 1 or Slot 2. Restart the game to apply."
         ),

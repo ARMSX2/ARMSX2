@@ -122,6 +122,19 @@ struct GameLibraryNowRunningSection: View {
     }
 }
 
+private extension View {
+    /// The bordered Stop button is under 44 points tall, so the space around it takes the touch too.
+    func stopTouchArea(_ controller: GameLibraryControllerCoordinator) -> some View {
+        background {
+            Color.clear
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .onTapGesture { controller.showStopAlert = true }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 struct GameLibraryNowRunningCard: View {
     let controller: GameLibraryControllerCoordinator
     let title: String
@@ -176,6 +189,7 @@ struct GameLibraryNowRunningCard: View {
                         Image(systemName: "stop.circle")
                     }
                     .buttonStyle(.bordered)
+                    .stopTouchArea(controller)
                     .modifier(controller.nowRunningControllerFocus(.stop, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
                     .stopConfirmationSource()
                 }
@@ -264,6 +278,7 @@ struct GameLibraryNowRunningCoverCard: View {
                         Image(systemName: "stop.circle")
                     }
                     .buttonStyle(.bordered)
+                    .stopTouchArea(controller)
                     .modifier(controller.nowRunningControllerFocus(.stop, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
                     .stopConfirmationSource()
                 }

@@ -1,6 +1,7 @@
 // GameSession.swift — The running game: boot, stop, restart and the launch card
 // SPDX-License-Identifier: GPL-3.0+
 
+import GameController
 import SwiftUI
 import UIKit
 
@@ -43,6 +44,8 @@ struct EmulationOnlyPresentation: Equatable {
     var showsQuickMenu = false
     var padLayoutSnapshot: PadLayoutSnapshot?
     var padSkinDescriptor: VPadSkinDescriptor?
+    /// The touch buttons are only there until a controller is back.
+    var virtualControlsReplaceController = false
 
     static let minimal = EmulationOnlyPresentation()
 }
@@ -91,12 +94,17 @@ final class GameSession {
         didSet {
             userVirtualPadVisible = true
             runtimeShortcutSpeedPercent = nil
+            SaveStateAutoSave.shared.restart()
+            // The library left the last game paused. A restart keeps the pause its menu may hold.
+            if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
+            deviceSlowdownNoted = false
         }
     }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
     var userVirtualPadVisible = true
     @ObservationIgnored private var autoProgressiveScanTask: Task<Void, Never>?
     var runtimeShortcutSpeedPercent: Int?
+    @ObservationIgnored var deviceSlowdownNoted = false
     var isEmulationOnlyMode: Bool = false
     var emulationOnlyPresentation = EmulationOnlyPresentation.minimal
     private(set) var emulationOnlyStartupReady: Bool = false
@@ -178,6 +186,12 @@ final class GameSession {
         ) { [weak self] _ in MainActor.assumeIsolated {
             self?.emulationOnlyStartupReady = true
         } }
+
+        for name in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateEmulationOnlyTouchControls() }
+            }
+        }
     }
 
     /// Clears what a VM shutdown ends, whether or not a restart is queued behind it.
@@ -256,6 +270,8 @@ final class GameSession {
         // Booting under a live VM rewrites its settings and breaks its disc reads.
         if runningGameName != nil {
             pendingRestartGame = isoName
+            // The question about it is asked over the library only.
+            if currentScreen == .playing { returnToMenu() }
             return false
         }
         guard requireBootableBIOS() else { return false }
@@ -439,9 +455,7 @@ final class GameSession {
     }
 
     func returnToMenu() {
-        if ARMSX2Bridge.isVMRunning() {
-            ARMSX2Bridge.setVMPaused(true)
-        }
+        ARMSX2Bridge.setVMPaused(true)
         cancelGameplayLaunchTransition()
         restoreMenuSystemChrome()
         currentScreen = .menu
@@ -612,6 +626,28 @@ final class GameSession {
         guard emulationOnlyStartupReady else { return }
         emulationOnlyPresentation = presentation
         isEmulationOnlyMode = true
+        updateEmulationOnlyTouchControls()
+    }
+
+    /// Without a controller the touch buttons are the only way to play, whatever the mode released.
+    private func updateEmulationOnlyTouchControls() {
+        guard isEmulationOnlyMode else { return }
+        guard GCController.controllers().isEmpty else {
+            if emulationOnlyPresentation.virtualControlsReplaceController {
+                emulationOnlyPresentation.showsVirtualControls = false
+            }
+            return
+        }
+        guard !emulationOnlyPresentation.showsVirtualControls else { return }
+        let layouts = PadLayoutPresetStore.shared
+        emulationOnlyPresentation.padLayoutSnapshot = layouts.effectiveSnapshot(
+            for: gameplayPadIdentity, fallbackSerial: gameplayPadSerial
+        )
+        emulationOnlyPresentation.padSkinDescriptor = layouts.effectiveSkinDescriptor(
+            for: gameplayPadIdentity, fallbackSerial: gameplayPadSerial, using: .shared
+        )
+        emulationOnlyPresentation.virtualControlsReplaceController = true
+        emulationOnlyPresentation.showsVirtualControls = true
     }
 
     @MainActor
@@ -715,7 +751,7 @@ final class GameSession {
             FrameTimeDynamicResolutionController.shared.suspendForEmulationOnlyMode()
         }
 
-        ARMSX2Bridge.setVMPaused(false)
+        if UIApplication.shared.applicationState == .active { ARMSX2Bridge.setVMPaused(false) }
         enterEmulationOnlyMode(presentation: presentation)
     }
 

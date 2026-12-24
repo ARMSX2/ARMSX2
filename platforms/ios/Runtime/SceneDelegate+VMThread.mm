@@ -32,6 +32,7 @@
 #include "IconsFontAwesome.h"
 #include "IOSRuntime.h"
 #import "ARMSX2BridgeKeys.h"
+#import "GamepadInternal.h"
 #import "SceneDelegateInternal.h"
 
 // JIT keepalive: every 12 seconds while the VM is idle, DarwinMisc::ValidateJITAlive()
@@ -560,6 +561,9 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 if (MTGS::IsOpen())
                     MTGS::ApplySettings();
                 VMManager::SetState(VMState::Running);
+                if (s_vmPauseWanted.load())
+                    VMManager::SetPaused(true);
+                ARMSX2_PostRuntimeMenuStateChanged();
 
                 while (true) {
                     Host::PumpMessagesOnCPUThread();
@@ -577,6 +581,12 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                     } else {
                         std::this_thread::sleep_for(std::chrono::milliseconds(10));
                     }
+                }
+
+                // Nothing polls the controllers from here on, so a held rumble would not end.
+                for (u32 slot = 0; slot < ARMSX2_MAX_IOS_GAMEPADS; slot++) {
+                    s_pendingGamepadRumble[slot].store(0, std::memory_order_relaxed);
+                    ARMSX2ApplyPendingGamepadRumble(slot);
                 }
 
                 VMManager::Shutdown(false);

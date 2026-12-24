@@ -273,18 +273,11 @@ struct OverlayHeader: View {
 
 // MARK: - Rows
 
-extension EnvironmentValues {
-    /// How many lines a row's label may take.
-    @Entry var overlayRowLines = 1
-}
-
-/// A fixed-min-height overlay action row that GUARANTEES the main label wins over a trailing
-/// value: the label gets `layoutPriority(1)` and the trailing value `layoutPriority(-1)` with tail
-/// truncation, so on a narrow width the trailing value elides first while the label stays intact.
-/// `keepsTrailingValue` reverses that for a short status such as "In drive".
+/// An overlay action row, at least 44 points tall. A trailing value that has no room beside the label
+/// sits under it, and a label that is still too long wraps. `keepsTrailingValue` holds a check mark
+/// at the side.
 /// The label is never blue (`textPrimary`); red is used only when `isDestructive`.
 struct OverlayActionRow: View {
-    @Environment(\.overlayRowLines) private var labelLines
     private let controllerNavigationID: String?
     private let label: String
     private let systemImage: String?
@@ -315,6 +308,22 @@ struct OverlayActionRow: View {
     }
 
     var body: some View {
+        let title = Text(label)
+            .controllerFocusedTextColor(
+                normal: isDestructive
+                    ? criticalTextColour
+                    : (textAppearance.normalColor
+                        ?? OverlayTheme.textPrimary),
+                allowsFocusedBlue: !isDestructive
+            )
+            .fixedSize(horizontal: false, vertical: true)
+        let value = trailingValue.map {
+            Text($0)
+                .foregroundStyle(
+                    textAppearance.secondaryColor
+                        ?? OverlayTheme.textSecondary
+                )
+        }
         Button(action: action) {
             HStack(spacing: OverlayTheme.rowIconSpacing) {
                 if let systemImage {
@@ -326,27 +335,22 @@ struct OverlayActionRow: View {
                                 : accentColour
                         )
                 }
-                Text(label)
-                    .controllerFocusedTextColor(
-                        normal: isDestructive
-                            ? criticalTextColour
-                            : (textAppearance.normalColor
-                                ?? OverlayTheme.textPrimary),
-                        allowsFocusedBlue: !isDestructive
-                    )
-                    .lineLimit(labelLines)
-                    .layoutPriority(keepsTrailingValue ? 0 : 1)
-                Spacer(minLength: 0)
-                if let trailingValue {
-                    Text(trailingValue)
-                        .foregroundStyle(
-                            textAppearance.secondaryColor
-                                ?? OverlayTheme.textSecondary
-                        )
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(keepsTrailingValue ? 2 : -1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: OverlayTheme.rowIconSpacing) {
+                        title
+                        Spacer(minLength: 0)
+                        value
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                    }
+                    if !keepsTrailingValue {
+                        VStack(alignment: .leading, spacing: 4) {
+                            title
+                            value
+                        }
+                    }
                 }
+                .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 44)
@@ -365,7 +369,6 @@ struct OverlayActionRow: View {
 /// A toggle row on the graphite card: graphite label + accent switch (accent comes from the
 /// scaffold's local `.tint`). Matches `OverlayActionRow` height so toggles and actions align.
 struct OverlayToggleRow: View {
-    @Environment(\.overlayRowLines) private var labelLines
     private let controllerNavigationID: String?
     private let label: String
     private let systemImage: String
@@ -396,7 +399,7 @@ struct OverlayToggleRow: View {
                         normal: textAppearance.normalColor
                             ?? OverlayTheme.textPrimary
                     )
-                    .lineLimit(labelLines)
+                    .fixedSize(horizontal: false, vertical: true)
                     .layoutPriority(1)
             }
         }

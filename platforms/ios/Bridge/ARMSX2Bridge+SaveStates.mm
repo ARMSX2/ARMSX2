@@ -332,6 +332,10 @@ void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState)
     return s_saveStateLoadedSinceBoot;
 }
 
++ (BOOL)isWritingMemoryCard {
+    return VMManager::HasValidVM() && MemcardBusy::IsBusy();
+}
+
 + (BOOL)hasValidSaveStateGame {
     return ARMSX2GetCurrentSaveStateIdentity(nullptr, nullptr);
 }

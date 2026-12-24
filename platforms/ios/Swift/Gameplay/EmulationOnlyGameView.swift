@@ -100,8 +100,21 @@ struct EmulationOnlyGameView: View {
     @State private var dynamicSettings = SettingsStore.shared.dynamicThumbsticks
     @State private var touchActionSession = VirtualPadTouchActionSession()
 
-    @ViewBuilder
     var body: some View {
+        presentation
+            .task { await SaveStateAutoSave.shared.runClock { true } }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                SaveStateAutoSave.shared.appLeaves { ARMSX2Bridge.setVMPaused(true) }
+            }
+            // No pause menu here, so the game goes on by itself.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                SaveStateAutoSave.shared.appReturns()
+                ARMSX2Bridge.setVMPaused(false)
+            }
+    }
+
+    @ViewBuilder
+    private var presentation: some View {
         if session.emulationOnlyPresentation == .minimal {
             PhoneGameSurface()
                 .ignoresSafeArea()

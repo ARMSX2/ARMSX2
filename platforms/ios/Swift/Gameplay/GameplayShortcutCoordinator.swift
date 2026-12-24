@@ -43,8 +43,7 @@ final class GameplayShortcutCoordinator {
                 )
             }
         case .enableFastForward:
-            settings.fastForwardScalar = 10.0
-            settings.setRuntimeFastForwardEnabled(true)
+            settings.setRuntimeFastForwardEnabled(true, percent: 1_000)
             feedback.presentStatusMessage(settings.localized("Fast Forward: ON (1000%)"))
         case .disableFastForward:
             session.runtimeShortcutSpeedPercent = 100
@@ -99,14 +98,13 @@ final class GameplayShortcutCoordinator {
     @discardableResult
     private func adjustActiveEmulationSpeed(byPercent delta: Int) -> Int? {
         if ARMSX2Bridge.limiterMode() == 1 {
-            let currentPercent = Int((settings.fastForwardScalar * 100).rounded())
+            let currentPercent = Int(ARMSX2Bridge.runtimeFastForwardPercent())
             let nextPercent = min(
                 max(currentPercent + delta, 125),
                 1_000
             )
             guard nextPercent != currentPercent else { return nil }
-            settings.fastForwardScalar = Float(nextPercent) / 100.0
-            settings.setRuntimeFastForwardEnabled(true)
+            settings.setRuntimeFastForwardEnabled(true, percent: nextPercent)
             return nextPercent
         }
 

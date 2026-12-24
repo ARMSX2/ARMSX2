@@ -269,6 +269,8 @@ struct GameScreenView: View {
             refreshExternalControllerConnectionState()
             refreshRuntimeMenuState()
             feedback.consumePendingRetroAchievementsToast()
+            // A start that had to wait can get here after the app was left.
+            overlay.appIsAway = UIApplication.shared.applicationState != .active
             enterEmulationOnlyModeIfReady()
         }
         .onDisappear {
@@ -281,7 +283,7 @@ struct GameScreenView: View {
             cancelMenuButtonReveal()
             leaveGameplaySystemChromeMode()
         }
-        // VM pause follows `overlayRoute` alone: any route but `.hidden` keeps it paused.
+        // Any route but `.hidden` keeps the VM paused.
         .onChange(of: overlay.overlayRoute) { _, route in
             if route == .hidden { (overlay.pauseMenuChild, overlay.pauseCardFoldMemory) = (nil, nil) }
             if route == .paused {
@@ -295,6 +297,10 @@ struct GameScreenView: View {
         .onChange(of: shortcuts.operationActive) { _, _ in
             overlay.updateRuntimeOverlayPause()
             updateRuntimeControllerMenuOwnership()
+        }
+        .onChange(of: overlay.runtimeOverlayPauseActive) { _, isPaused in
+            // Entering Emulation-Only Mode resumes the game, so its delay starts again after a pause.
+            if isPaused { session.cancelEmulationOnlyTransition() } else { enterEmulationOnlyModeIfReady() }
         }
         .onChange(of: controllerInput?.latestQuickPauseRequest) { _, request in
             // On a controller, the way to stop a recording.
@@ -313,6 +319,9 @@ struct GameScreenView: View {
             shortcuts.handleEmulationControllerShortcut(request.shortcut)
         }
         // Not scenePhase: this view lives in SDL's UIKit scene, where it stays .background.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            SaveStateAutoSave.shared.appLeaves { overlay.appIsAway = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             wasBackgrounded = true
         }
@@ -326,6 +335,9 @@ struct GameScreenView: View {
                 overlay.overlayRoute = .paused
             }
             wasBackgrounded = false
+            // After the route, so the game never runs for a moment before the pause menu.
+            SaveStateAutoSave.shared.appReturns()
+            overlay.appIsAway = false
         }
         .onChange(of: fullScreen) { _, isEnabled in
             applyFullscreenState(isEnabled)
@@ -372,6 +384,7 @@ struct GameScreenView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in
             refreshExternalControllerConnectionState()
+            if overlay.overlayRoute == .hidden, !overlay.macroSession.isActive { overlay.overlayRoute = .paused }
         }
         .onReceive(NotificationCenter.default.publisher(for: gameplaySurfaceTapNotification)) { _ in
             revealMenuButtonBriefly()
@@ -523,6 +536,7 @@ struct GameScreenView: View {
     }
 
     private func enterEmulationOnlyModeIfReady() {
+        guard !overlay.runtimeOverlayPauseActive else { return }
         session.enterEmulationOnlyModeIfReady(presentation: makeEmulationOnlyPresentation)
     }
 
@@ -548,7 +562,7 @@ struct GameScreenView: View {
         if presentation.showsQuickMenu {
             menuButtonHidden = false
         }
-        feedback.statusBanner.cancelDismiss()
+        feedback.statusBanner.clear()
         feedback.achievementsBanner.cancelDismiss()
         cancelMenuButtonReveal()
 
@@ -722,6 +736,7 @@ struct GameScreenView: View {
         if externalControllerConnected != connected {
             externalControllerConnected = connected
         }
+        overlay.updateIdleTimer()
     }
 
     /// The editor's only dismissal path. An onDisappear could land after Resume and leave a touch-eating overlay.
@@ -765,16 +780,31 @@ struct GameScreenView: View {
             shortcuts.undoSaveStateAction()
         }
         .task(id: session.emulationSessionID) {
-            SaveStateAutoSave.shared.restart()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                // Only play counts: not the pause card, the live preview, or time in the library.
-                if overlay.overlayRoute == .hidden, !overlay.runtimeOverlayPauseActive, appState.currentScreen == .playing,
-                   UIApplication.shared.applicationState == .active, ARMSX2Bridge.isVMRunning() {
-                    SaveStateAutoSave.shared.tick(5)
-                }
+            // Only play counts: not the pause card, the live preview, or time in the library.
+            await SaveStateAutoSave.shared.runClock {
+                overlay.overlayRoute == .hidden && !overlay.runtimeOverlayPauseActive && appState.currentScreen == .playing
+            } onTick: {
+                noteDeviceSlowdown()
             }
         }
+    }
+
+    /// Says once per game that the device, not the emulator, is what slows it down.
+    private func noteDeviceSlowdown() {
+        // Emulation-Only Mode clears the banner when it starts, a few seconds into the game.
+        guard !settings.emulationOnlyModeEnabled || session.isEmulationOnlyMode,
+              !session.deviceSlowdownNoted, !overlay.macroSession.isActive, feedback.statusBanner.content == nil else { return }
+        let device = ProcessInfo.processInfo
+        let message: String
+        if device.isLowPowerModeEnabled {
+            message = "Low Power Mode is on, so games can run slower. Turn it off in Settings > Battery."
+        } else if device.thermalState == .serious || device.thermalState == .critical {
+            message = "Your device is hot, so games can run slower. Take a short break or remove its case."
+        } else {
+            return
+        }
+        session.deviceSlowdownNoted = true
+        feedback.presentImportantStatusMessage(settings.localized(message))
     }
 
     private var effectiveVirtualPadVisible: Bool {

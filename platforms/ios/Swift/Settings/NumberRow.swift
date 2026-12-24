@@ -292,7 +292,9 @@ struct NumberRow: View {
                 if let line = details.line { SettingsRowLine(line) }
             }
             Spacer(minLength: rowStyle.horizontalSpacing)
+            // In front, so the arrow's touch area stops where this one begins.
             SettingsInfoButton(title: title, text: details.info ?? helpInfo)
+                .zIndex(1)
             // Inboard of the number, so the number stays the last thing in every row and lines
             // up with the track's upper bound underneath. Kept in the layout when hidden, or the
             // value jumps as the reset arrow comes and goes while you drag past the default.
@@ -453,7 +455,7 @@ struct NumberRow: View {
             Image(systemName: accessory.systemImage)
                 .font(.caption.weight(.semibold))
                 .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: -rowStyle.readoutHitInset))
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)

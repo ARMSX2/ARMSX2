@@ -54,7 +54,6 @@ struct PadEditorDropCard<Content: View>: View {
         }
         .modifier(PadEditorSurface())
         .frame(width: sizeClass == .regular ? 320 : 300)
-        .environment(\.overlayRowLines, 2)
     }
 
     private var stack: some View {
@@ -225,7 +224,7 @@ struct PadEditorLayoutsCard: View {
                 OverlayActionRow(
                     label: current,
                     trailingValue: trailing.isEmpty ? nil : trailing.joined(separator: " "),
-                    keepsTrailingValue: true
+                    keepsTrailingValue: !clash
                 ) { onPick(nil) }
                 ForEach(presets) { preset in
                     // By id: two layouts can share a name.

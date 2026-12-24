@@ -50,6 +50,7 @@ struct BIOSRow: View {
         .opacity(bios.valid ? 1 : 0.65)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(biosControllerLabel(for: bios))
+        .accessibilityAddTraits(isDefault ? .isSelected : [])
         .controllerAccessibilityActionTarget(
             id: bios.filePath,
             label: biosControllerLabel(for: bios)

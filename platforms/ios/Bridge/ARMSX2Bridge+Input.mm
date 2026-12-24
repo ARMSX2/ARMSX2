@@ -245,17 +245,16 @@ void ARMSX2PressPadMacros(PadBase* pad, const PadMacroInput& input)
 
 // Gamepad button mapping
 + (void)startButtonCapture {
-    s_capturedButton.store(-1);
-    s_captureMode.store(true);
+    s_gamepadCapture.Start();
 }
 
 + (void)stopButtonCapture {
-    s_captureMode.store(false);
+    s_gamepadCapture.Stop();
 }
 
 // Poll SDL gamepad from main thread (for settings screen when VM is not running)
 + (void)pollGamepadForCapture {
-    if (!s_captureMode.load()) return;
+    if (!s_gamepadCapture.IsActive()) return;
     SDL_UpdateGamepads();
     // Keep gamepad open across polls to avoid open/close overhead
     static SDL_Gamepad* s_settingsGP = nullptr;
@@ -274,16 +273,12 @@ void ARMSX2PressPadMacros(PadBase* pad, const PadMacroInput& input)
     // SDL_PumpEvents required for GCController input to be processed
     SDL_PumpEvents();
     SDL_UpdateGamepads();
-    for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
-        if (SDL_GetGamepadButton(s_settingsGP, (SDL_GamepadButton)b)) {
-            s_capturedButton.store(b);
-            break;
-        }
-    }
+    // Its own source: the slots belong to the CPU thread's poll.
+    ARMSX2PollGamepadCapture(s_settingsGP, ARMSX2_MAX_IOS_GAMEPADS);
 }
 
 + (int)capturedButton {
-    return s_capturedButton.exchange(-1);
+    return s_gamepadCapture.Take();
 }
 
 + (void)setButtonMapping:(int)ps2Index toSDLButton:(int)sdlButton {
