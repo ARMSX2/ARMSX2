@@ -542,7 +542,7 @@ struct BIOSListView: View {
         switch prompt {
         case .replaceFiles:
             [
-                .init(id: "cancel", title: settings.localized("Cancel")),
+                .init(id: "cancel", title: settings.localized("Keep Existing")),
                 .init(
                     id: "replace",
                     title: settings.localized("Replace"),
@@ -565,22 +565,14 @@ struct BIOSListView: View {
         _ index: Int,
         prompt: BIOSPromptKind
     ) {
-        guard index == 1 else {
-            dismissPrompt(prompt)
-            return
-        }
         switch prompt {
         case .replaceFiles:
-            importBIOSFiles(
-                pendingBIOSImportURLs,
-                allowReplacingExistingFiles: true
-            )
-            clearPendingBIOSImport()
-            showBIOSReplacementAlert = false
+            let urls = pendingBIOSImportURLs.filter { index == 1 || !existingBIOSImportFileNames.contains($0.lastPathComponent) }
+            if !urls.isEmpty { importBIOSFiles(urls, allowReplacingExistingFiles: index == 1) }
         case .restart:
-            showRestartAlert = false
-            session.shutdownAndBootBIOS()
+            if index == 1 { session.shutdownAndBootBIOS() }
         }
+        dismissPrompt(prompt)
     }
 
     private func dismissPrompt(_ prompt: BIOSPromptKind) {

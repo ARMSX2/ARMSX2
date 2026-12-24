@@ -381,17 +381,6 @@ private struct SaveStateButtonLabel: View {
     }
 }
 
-/// Black or white, whichever reads better on the accent.
-private func onAccent(_ accent: Color) -> Color {
-    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-    UIColor(accent).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-    func linear(_ value: CGFloat) -> CGFloat {
-        value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-    }
-    let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
-    return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? .black : .white
-}
-
 struct SaveStateMoreAnchorKey: PreferenceKey {
     static let defaultValue: [Int: Anchor<CGRect>] = [:]
     static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {

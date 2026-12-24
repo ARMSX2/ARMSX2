@@ -75,7 +75,7 @@ extension ControllerUIThemePreset {
         case .copper:
             return theme(.copper, .classicFrame, .copper, .desertSand, 0.7, 1.15)
         case .classicPS1:
-            return theme(.ps1Grey, .minimal, .ps1Grey, .platinumGrey, 0.5, 0.85)
+            return theme(.ps1Grey, .minimal, .silver, .platinumGrey, 0.5, 0.85)
         case .classicPS2:
             return theme(.ps2Brown, .classicFrame, .ps2Brown, .gunmetalGrey, 0.5, 0.95)
         case .sunset:

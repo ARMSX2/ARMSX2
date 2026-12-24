@@ -138,7 +138,7 @@ struct RetroAchievementsSettingsView: View {
                             statusRow("Session", value: settings.localized("Not connected — log in again"))
                         }
 
-                        SettingsButton("Log Out", id: "settings.achievements.logout", role: .destructive) {
+                        SettingsButton("Log Out", id: "settings.achievements.logout", icon: "rectangle.portrait.and.arrow.right", role: .destructive) {
                             showingLogoutConfirm = true
                         }
                         .controllerPrompt(
@@ -155,11 +155,11 @@ struct RetroAchievementsSettingsView: View {
                         )
 
                         if !bool(.loggedIn) {
-                            SettingsButton("Log In Again", id: "settings.achievements.login-again", action: openLogin)
+                            SettingsButton("Log In Again", id: "settings.achievements.login-again", icon: "person.crop.circle", action: openLogin)
                                 .disabled(!achievementsEnabled)
                         }
                     } else {
-                        SettingsButton("Log In", id: "settings.achievements.login", action: openLogin)
+                        SettingsButton("Log In", id: "settings.achievements.login", icon: "person.crop.circle", action: openLogin)
                             .disabled(!achievementsEnabled)
                     }
                     if !achievementsEnabled && !bool(.loggedIn) {
@@ -276,7 +276,7 @@ struct RetroAchievementsSettingsView: View {
                 SettingsGroup("Status") {
                     statusRow("Status", value: "Temporarily Unavailable")
                     SettingsNote(unavailableMessage, warning: true)
-                    SettingsButton("Why is RetroAchievements unavailable?", id: "settings.achievements.unavailable") {
+                    SettingsButton("Why is RetroAchievements unavailable?", id: "settings.achievements.unavailable", icon: "questionmark.circle") {
                         showMessage(title: "RetroAchievements", body: unavailableMessage)
                     }
                 }

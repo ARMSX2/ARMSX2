@@ -30,6 +30,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
     @State private var model = ShaderWorkspaceModel()
     @State private var showsExtra = false
     @Environment(\.usesPerGamePanelRows) private var usesPanelRows
+    @Environment(\.uiContentTextColour) private var textColour
     @AppStorage("shaderWorkspace.showFilenames")
     private var showsFilenames = false
 
@@ -176,9 +177,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
                 }
             }
             .listRowSpacing(usesPanelRows ? nil : SettingsCardBackground.rowSpacing)
-            .foregroundStyle(
-                settings.appearance.controllerTextAppearance.contentColor ?? .white
-            )
+            .foregroundStyle(textColour)
             .tint(settings.appearance.controllerNavigationAccentColor)
             .scrollContentBackground(.hidden)
             .background {

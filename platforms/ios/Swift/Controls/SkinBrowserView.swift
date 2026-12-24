@@ -149,6 +149,7 @@ struct SkinBrowserView: View {
             .presentationBackground(.clear)
             .appStatusBarHidden()
         }
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     /// Out of body, and in two steps. A format string wrapped around a

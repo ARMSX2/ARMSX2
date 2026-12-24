@@ -40,12 +40,12 @@ struct CPUSettingsView: View {
             }
 
             SettingsGroup("Compatibility", note: "Restart the game to apply.") {
-                SettingsButton("Use VU1 Interpreter Preset", id: "settings.emulator.vu1-interpreter-preset",
+                SettingsButton("Use VU1 Interpreter Preset", id: "settings.emulator.vu1-interpreter-preset", icon: "wand.and.stars",
                                line: "Try this first when a game crashes or looks wrong.",
                                info: "Runs only VU1 without JIT, the most common fix for crashes and broken graphics. Slower, but most games stay playable.") {
                     settings.applyVU1CompatibilityPreset()
                 }
-                SettingsButton("Use Full Interpreter Preset", id: "settings.emulator.full-interpreter-preset",
+                SettingsButton("Use Full Interpreter Preset", id: "settings.emulator.full-interpreter-preset", icon: "tortoise",
                                line: "Much slower. For finding the cause of a problem.",
                                info: "Runs every CPU without JIT. Very slow; only to find out whether JIT causes a problem.") {
                     settings.applyFullInterpreterPreset()

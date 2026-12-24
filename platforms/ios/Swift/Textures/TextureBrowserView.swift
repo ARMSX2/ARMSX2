@@ -130,6 +130,7 @@ struct TextureBrowserView: View {
             listChanged()
         }
         .onChange(of: shuffles) { if shuffles { seed = .random(in: 0...UInt64.max) } }
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {

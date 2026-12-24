@@ -100,6 +100,7 @@ struct SaveStateRenameCard: View {
             .controlSize(.large)
             .controllerAccessibilityActionTarget(id: ids.cancel, label: ids.cancel, action: onCancel)
         Button(settings.localized("Rename"), action: onConfirm)
+            .onAccentText()
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .controllerAccessibilityActionTarget(id: ids.confirm, label: ids.confirm, action: onConfirm)
@@ -152,6 +153,7 @@ struct SaveStateAutoSaveCard: View {
             }
             .disabled(!settings.autoSaveEnabled)
             Button(settings.localized("Done"), action: onDone)
+                .onAccentText()
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .controllerAccessibilityActionTarget(id: ids.done, label: ids.done, action: onDone)

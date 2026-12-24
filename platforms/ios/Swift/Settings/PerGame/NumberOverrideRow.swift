@@ -30,6 +30,7 @@ struct NumberOverrideRow: View {
     private let same: Double
     private let global: Double
     private let settings = SettingsStore.shared
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.perGameOverrideWillActivate)
     private var perGameOverrideWillActivate
 
@@ -72,14 +73,16 @@ struct NumberOverrideRow: View {
         HStack {
             Text(settings.localized(setting.title))
             Spacer()
-            SettingsInfoButton(title: setting.title, text: SettingsHelp.info(setting.title))
             Text(PerGameText.same(globalText))
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .layoutPriority(1)
             Button(settings.localized("Change"), action: change)
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .accessibilityLabel(changeLabel)
+            SettingsInfoButton(title: setting.title, text: SettingsHelp.info(setting.title))
         }
         .contentShape(Rectangle())
         .controllerAccessibilityActionTarget(

@@ -79,6 +79,7 @@ struct PadCustomButtonEditor: View {
             onContextMenu: SettingsNavigator.shared.showFocusedInfo,
             declaredTargetOrder: order
         )
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private var title: String {

@@ -274,11 +274,13 @@ static void ARMSX2MoveSecretsOutOfDocuments(const std::string& oldPath, const st
         s_secrets_settings_interface->Load();
         Host::Internal::SetSecretsSettingsLayer(s_secrets_settings_interface);
     // Load gamepad button mapping from INI
+        GamepadLayout layout = s_gamepadLayouts.Defaults();
         for (int i = 0; i < ARMSX2_GAMEPAD_MAPPING_COUNT; i++) {
-            char key[32]; snprintf(key, sizeof(key), "Button%d", i);
-            int val = s_settings_interface->GetIntValue("ARMSX2iOS/GamepadMapping", key, s_defaultMap[i]);
-            s_buttonMap[i] = val;
+            layout[i] = s_settings_interface->GetIntValue("ARMSX2iOS/GamepadMapping", GamepadMappingKey(i).c_str(), layout[i]);
         }
+        s_gamepadLayouts.Set("", layout);
+        for (const auto& [controller, text] : s_settings_interface->GetKeyValueList("ARMSX2iOS/GamepadLayouts"))
+            s_gamepadLayouts.Set(controller, GamepadLayouts::Parse(text.c_str(), layout));
     }
     {
         auto lock = Host::GetSettingsLock(); // not recursive: no Host accessor in this scope

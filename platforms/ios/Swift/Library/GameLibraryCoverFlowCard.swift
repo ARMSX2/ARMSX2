@@ -110,15 +110,7 @@ struct GameLibraryCoverFlowCard: View {
                                         weight: .semibold
                                     )
                                 )
-                                .foregroundStyle(
-                                    controllerFocused
-                                        ? style.cardFocusedColor
-                                        : contentTextColour
-                                )
-                                .animation(
-                                    ControllerFocusVisualAnimation.textFade,
-                                    value: controllerFocused
-                                )
+                                .foregroundStyle(contentTextColour)
                                 .multilineTextAlignment(.center)
                                 .lineLimit(style.gameNameLineLimit)
                                 .minimumScaleFactor(style.gameNameMinimumScale)

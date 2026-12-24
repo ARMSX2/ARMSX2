@@ -36,7 +36,6 @@ struct GameLibraryCardStyle: Equatable {
     let addToFavoritesLabel: String
     let removeFromFavoritesLabel: String
     let contextMenuLabel: String
-    let cardFocusedColor: Color
     let favoriteGlowEnabled: Bool
     let glowPrimaryColor: Color
     let glowSecondaryColor: Color

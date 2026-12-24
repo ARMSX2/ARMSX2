@@ -120,7 +120,7 @@ struct GameplayControllerShortcutHelpOverlay: View {
     }
 
     private var themedSecondaryTextColor: Color {
-        settings.appearance.controllerBottomTabBarUnselectedColor
+        overPauseMenu || inCard ? .white.opacity(0.78) : settings.appearance.controllerBottomTabBarUnselectedColor
     }
 
     private func macroBadge(_ binding: ControllerMacroBinding) -> some View {

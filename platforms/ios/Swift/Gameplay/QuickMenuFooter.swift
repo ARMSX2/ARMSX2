@@ -19,8 +19,6 @@ struct LandscapeCommandBar: View {
     var resumeTitle: String?
     var resumeImage = "play.fill"
     var hint: ControllerHintLine?
-    var showsShortcuts = false
-    @Environment(\.menuControllerInputRouter) private var controllerInput
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.controllerTextAppearance) private var textAppearance
 
@@ -37,20 +35,15 @@ struct LandscapeCommandBar: View {
                     )
                     .layoutPriority(1)
                 if let title = gameTitle, !title.isEmpty {
-                    // A few letters of the name help nobody, so under 40 points it goes.
-                    ViewThatFits(in: .horizontal) {
-                        Text(title)
-                            .font(.caption)
-                            .foregroundStyle(
-                                textAppearance.secondaryColor
-                                    ?? OverlayTheme.textSecondary
-                            )
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(idealWidth: 40, alignment: .leading)
-                        Color.clear.frame(width: 0, height: 0)
-                    }
-                    .layoutPriority(-1)
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(
+                            textAppearance.secondaryColor
+                                ?? OverlayTheme.textSecondary
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-1)
                 }
                 Spacer(minLength: 8)
                 if let hint {
@@ -58,11 +51,6 @@ struct LandscapeCommandBar: View {
                         .font(.caption)
                         .foregroundStyle(textAppearance.secondaryColor ?? OverlayTheme.textSecondary)
                         .lineLimit(1)
-                }
-                if showsShortcuts {
-                    GameplayControllerShortcutHelpOverlay(settings: settings, controllerInput: controllerInput, inCard: true)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.vertical, -6)
                 }
                 if showsStopButton {
                     QuickMenuStopButton(
@@ -74,27 +62,17 @@ struct LandscapeCommandBar: View {
                     )
                 }
                 Button(action: onResume) {
-                    if iconOnly {
-                        Image(systemName: resumeImage)
-                            .foregroundStyle(.white)
-                    } else {
-                        // The shortcuts beside it never shrink, and a narrow phone has no room for a long word.
-                        ViewThatFits(in: .horizontal) {
-                            Label {
-                                Text(resumeTitle ?? settings.localized("Resume"))
-                            } icon: {
-                                Image(systemName: resumeImage)
-                                    .foregroundStyle(.white)
-                            }
+                    Group {
+                        if iconOnly {
                             Image(systemName: resumeImage)
-                                .foregroundStyle(.white)
-                                .accessibilityLabel(resumeTitle ?? settings.localized("Resume"))
+                        } else {
+                            Label(resumeTitle ?? settings.localized("Resume"), systemImage: resumeImage)
                         }
                     }
+                    .onAccentText()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
-                .layoutPriority(1)
                 .quickMenuResumeTarget(resumeControllerNavigationID, action: onResume)
             }
             .padding(.horizontal, 16)
@@ -187,12 +165,8 @@ struct QuickMenuFooter: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button(action: onResume) {
-                Label {
-                    Text(resumeTitle ?? settings.localized("Resume"))
-                } icon: {
-                    Image(systemName: resumeImage)
-                        .foregroundStyle(.white)
-                }
+                Label(resumeTitle ?? settings.localized("Resume"), systemImage: resumeImage)
+                    .onAccentText()
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)

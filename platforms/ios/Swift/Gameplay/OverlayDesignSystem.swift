@@ -286,7 +286,6 @@ struct OverlayActionRow: View {
     private let isDestructive: Bool
     private let keepsTrailingValue: Bool
     private let action: () -> Void
-    @Environment(\.uiCriticalTextColour) private var criticalTextColour
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.controllerTextAppearance) private var textAppearance
 
@@ -308,11 +307,13 @@ struct OverlayActionRow: View {
         self.action = action
     }
 
+    private var criticalRowColour: Color { SettingsStore.shared.appearance.criticalRowColor }
+
     var body: some View {
         let title = Text(label)
             .controllerFocusedTextColor(
                 normal: isDestructive
-                    ? criticalTextColour
+                    ? criticalRowColour
                     : (textAppearance.normalColor
                         ?? OverlayTheme.textPrimary),
                 allowsFocusedBlue: !isDestructive
@@ -332,7 +333,7 @@ struct OverlayActionRow: View {
                         .frame(width: OverlayTheme.rowIconWidth)
                         .foregroundStyle(
                             isDestructive
-                                ? criticalTextColour
+                                ? criticalRowColour
                                 : accentColour
                         )
                 }
@@ -353,13 +354,15 @@ struct OverlayActionRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 44)
+            // Red text fades over a bright game without it.
+            .shadow(color: .black.opacity(isDestructive ? 0.7 : 0), radius: 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .controllerAccessibilityActionTarget(
             id: controllerNavigationID,
             label: label,
-            focusedColor: isDestructive ? criticalTextColour : nil,
+            focusedColor: isDestructive ? criticalRowColour : nil,
             action: action
         )
     }

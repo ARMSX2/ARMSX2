@@ -49,6 +49,7 @@ private struct ControllerAccessibilityOptionsPickerModifier<Selection: Hashable>
                 )
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+                .contextMenuPanelTextAppearance(text: .white)
             }
     }
 
@@ -117,6 +118,7 @@ private struct ControllerAccessibilityOptionsList<Selection: Hashable>: View {
                         choose(option.id)
                     }
                 }
+                .environment(\.controllerFocusOutset, SettingsCardBackground.focusOutset)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

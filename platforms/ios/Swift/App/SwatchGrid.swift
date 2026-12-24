@@ -42,9 +42,11 @@ struct SwatchIcon: View {
         "hare.fill": "Rabbit", "wand.and.stars": "Magic Wand", "repeat": "Repeat",
     ]
 
+    static func name(_ symbol: String) -> String { SettingsStore.shared.localized(names[symbol] ?? symbol) }
+
     var body: some View {
         Image(systemName: symbol)
             .font(.title3)
-            .accessibilityLabel(SettingsStore.shared.localized(Self.names[symbol] ?? symbol))
+            .accessibilityLabel(Self.name(symbol))
     }
 }

@@ -66,6 +66,7 @@ struct GameLibraryForegroundPanel<Content: View>: View {
                     .onTapGesture(perform: onDismiss)
 
                 content
+                    .contextMenuPanelTextAppearance(text: .white)
                     .frame(width: width, height: height)
                     .clipShape(
                         RoundedRectangle(cornerRadius: 26, style: .continuous)

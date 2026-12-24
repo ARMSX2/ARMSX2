@@ -204,7 +204,7 @@ static void ARMSX2ApplyControllerStickResponse(
     y = std::clamp(y * scale, -1.0f, 1.0f);
 }
 
-void ARMSX2PollGamepadCapture(SDL_Gamepad* gamepad, u32 source)
+void ARMSX2PollGamepadCapture(SDL_Gamepad* gamepad)
 {
     if (!s_gamepadCapture.IsActive())
         return;
@@ -216,7 +216,7 @@ void ARMSX2PollGamepadCapture(SDL_Gamepad* gamepad, u32 source)
         button = SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384 ? GAMEPAD_LEFT_TRIGGER
             : SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384 ? GAMEPAD_RIGHT_TRIGGER : -1;
     }
-    s_gamepadCapture.Poll(source, button);
+    s_gamepadCapture.Poll(SDL_GetGamepadID(gamepad), button);
 }
 
 void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad, PadBase* pad, bool preserve_touch)
@@ -224,7 +224,7 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
     if (!gamepad || !pad)
         return;
 
-    ARMSX2PollGamepadCapture(gamepad, gamepad_index);
+    ARMSX2PollGamepadCapture(gamepad);
 
     u8 native_dpad_mask = 0;
     u8 slot_latched_mask = 0;
@@ -284,9 +284,10 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
         PadDualshock2::Inputs::PAD_PRESSURE,
     };
     static_assert(std::size(ps2Buttons) == ARMSX2_GAMEPAD_MAPPING_COUNT);
+    const GamepadLayout layout = s_gamepadLayouts.Get(GamepadLayouts::Key(SDL_GetGamepadName(gamepad)));
 
     for (int i = 0; i < ARMSX2_GAMEPAD_MAPPING_COUNT; i++) {
-        const int sdlBtn = s_buttonMap[i];
+        const int sdlBtn = layout[i];
         if (sdlBtn < 0)
             continue;
 
@@ -320,7 +321,7 @@ void ARMSX2ApplyIOSGamepadInput(unsigned int gamepad_index, SDL_Gamepad* gamepad
     };
 
     for (const DpadBinding& binding : dpad_bindings) {
-        const int sdlBtn = s_buttonMap[binding.map_index];
+        const int sdlBtn = layout[binding.map_index];
         bool pressed = sdlBtn >= 0 && mapped_value(sdlBtn, false) > 0.0f;
 
         const bool raw_native_pressed = (native_dpad_mask & binding.native_bit) != 0;

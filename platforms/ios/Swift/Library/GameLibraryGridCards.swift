@@ -250,15 +250,7 @@ struct GameLibraryControllerGridCard: View {
                                             weight: .semibold
                                         )
                                     )
-                                    .foregroundStyle(
-                                        controllerFocused
-                                            ? style.cardFocusedColor
-                                            : contentTextColour
-                                    )
-                                    .animation(
-                                        ControllerFocusVisualAnimation.textFade,
-                                        value: controllerFocused
-                                    )
+                                    .foregroundStyle(contentTextColour)
                                     .lineLimit(style.gameNameLineLimit)
                                     .minimumScaleFactor(style.gameNameMinimumScale)
                                     .multilineTextAlignment(.center)

@@ -62,11 +62,6 @@ struct SkinManifestRuntimeLayout {
         }
     }
 
-    func controlFrames(in canvasSize: CGSize) -> [CGRect] {
-        let t = transform(canvasSize: canvasSize, fitsDeck: false)
-        return controls.map { t.rect($0.visualFrame) }
-    }
-
     struct Control: Identifiable {
         let id: String
         let placement: Placement

@@ -136,13 +136,11 @@ struct SettingsCardBackground: View {
     /// Keeps small text above 4.5:1 on a dark row, even over a white background.
     static let quietText = 0.82
     static let rowSpacing: CGFloat = 10
-    static let focusOutset = CGSize(width: 12, height: 8)
+    static let focusOutset = CGSize(width: 12, height: 11)
 
     var rowID: String?
     /// Text without a setting gets no glass row of its own.
     var isPlain = false
-    /// Red text needs a dark row to be readable on every background.
-    var isDestructive = false
     @Environment(\.clearLiquidGlassUIEnabled) private var clearGlass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.uiAccentColour) private var accentColour
@@ -152,7 +150,7 @@ struct SettingsCardBackground: View {
     }
 
     @ViewBuilder private var surface: some View {
-        if reduceTransparency || isDestructive || SettingsStore.shared.appearance.darkSettingsRows {
+        if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
             OverlayTheme.scrimBase.opacity(reduceTransparency ? 1 : 0.78)
         } else if isPlain {
             Color.clear
@@ -173,7 +171,6 @@ struct SettingsCardBackground: View {
 private struct SettingsRowBackground: ViewModifier {
     let rowID: String?
     let isPlain: Bool
-    let isDestructive: Bool
     let isCapturing: Bool
     @Environment(\.usesPerGamePanelRows) private var usesPanelRows
     @Environment(\.settingsRowIsHalf) private var isHalf
@@ -190,10 +187,10 @@ private struct SettingsRowBackground: ViewModifier {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { SettingsCardBackground(rowID: rowID, isDestructive: isDestructive).clipShape(.rect(cornerRadius: Self.halfRadius)) }
+                .background { SettingsCardBackground(rowID: rowID).clipShape(.rect(cornerRadius: Self.halfRadius)) }
         } else {
             content.listRowBackground(usesPanelRows && !isCapturing ? nil : ZStack {
-                if !usesPanelRows { SettingsCardBackground(rowID: rowID, isPlain: isPlain, isDestructive: isDestructive) }
+                if !usesPanelRows { SettingsCardBackground(rowID: rowID, isPlain: isPlain) }
                 Color.orange.opacity(isCapturing ? 0.25 : 0)
             })
         }
@@ -224,9 +221,9 @@ extension EnvironmentValues {
 extension View {
     /// `isCapturing` turns a button mapping row orange while it waits for a press.
     func settingsRowBackground(
-        rowID: String? = nil, isPlain: Bool = false, isDestructive: Bool = false, isCapturing: Bool = false
+        rowID: String? = nil, isPlain: Bool = false, isCapturing: Bool = false
     ) -> some View {
-        modifier(SettingsRowBackground(rowID: rowID, isPlain: isPlain, isDestructive: isDestructive, isCapturing: isCapturing))
+        modifier(SettingsRowBackground(rowID: rowID, isPlain: isPlain, isCapturing: isCapturing))
     }
 
     /// For a stack of rows that share one row of the list. Each draws its own card.
@@ -260,7 +257,7 @@ private struct SettingsCardRows: ViewModifier {
                 content
             } else if reduceTransparency || SettingsStore.shared.appearance.darkSettingsRows {
                 content
-                    .contextMenuPanelTextAppearance()
+                    .contextMenuPanelTextAppearance(text: .white)
                     .environment(\.colorScheme, .dark)
             } else {
                 content

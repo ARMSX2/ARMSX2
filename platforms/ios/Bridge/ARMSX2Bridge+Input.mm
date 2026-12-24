@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <iterator>
 #include <mutex>
+#include <vector>
 
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
@@ -91,9 +92,8 @@ PadMacroInput ARMSX2PollPadMacros(PadBase* pad)
             pad->Set(s_padButtonMap[i], g_touchPadState[s_padButtonMap[i]] ? 1.0f : 0.0f);
     }
     s_padMacroButtons = input.buttons;
-    // Only where a finger has not moved the stick since.
-    if (s_padMacroSticks != PadMacroInput::CENTRED && ARMSX2PadSticks(pad) == s_padMacroSticks)
-        ARMSX2SetPadSticks(pad, s_playerSticks);
+    if (s_padMacroSticks != PadMacroInput::CENTRED)
+        ARMSX2SetPadSticks(pad, PadMacroInput::GiveBack(ARMSX2PadSticks(pad), s_padMacroSticks, s_playerSticks));
     s_padMacroSticks = PadMacroInput::CENTRED;
     return input;
 }
@@ -319,7 +319,23 @@ void ARMSX2ApplyKeyboard(PadBase* pad)
 }
 
 // Gamepad button mapping
-+ (void)startButtonCapture {
++ (NSArray<NSString *> *)connectedGamepads {
+    NSMutableArray<NSString*>* names = [NSMutableArray array];
+    NSString* used = GCController.current.vendorName ?: GCController.current.productCategory;
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count; i++) {
+        NSString* name = @(SDL_GetGamepadNameForID(ids[i]) ?: "");
+        if (![names containsObject:name]) [names insertObject:name atIndex:[name isEqualToString:used] ? 0 : names.count];
+    }
+    SDL_free(ids);
+    return names;
+}
+
+static NSString* s_captureController; // main thread
+
++ (void)startButtonCaptureForController:(NSString *)controller {
+    s_captureController = [controller copy];
     s_gamepadCapture.Start();
 }
 
@@ -327,57 +343,73 @@ void ARMSX2ApplyKeyboard(PadBase* pad)
     s_gamepadCapture.Stop();
 }
 
-// Poll SDL gamepad from main thread (for settings screen when VM is not running)
+// Poll SDL gamepads from main thread (for settings screen when VM is not running)
 + (void)pollGamepadForCapture {
     if (!s_gamepadCapture.IsActive()) return;
-    SDL_UpdateGamepads();
-    // Keep gamepad open across polls to avoid open/close overhead
-    static SDL_Gamepad* s_settingsGP = nullptr;
-    if (!s_settingsGP) {
-        int count = 0;
-        SDL_JoystickID* ids = SDL_GetGamepads(&count);
-        if (ids && count > 0) s_settingsGP = SDL_OpenGamepad(ids[0]);
-        SDL_free(ids);
-    }
-    if (!s_settingsGP) return;
-    if (!SDL_GamepadConnected(s_settingsGP)) {
-        SDL_CloseGamepad(s_settingsGP);
-        s_settingsGP = nullptr;
-        return;
-    }
     // SDL_PumpEvents required for GCController input to be processed
     SDL_PumpEvents();
     SDL_UpdateGamepads();
-    // Its own source: the slots belong to the CPU thread's poll.
-    ARMSX2PollGamepadCapture(s_settingsGP, ARMSX2_MAX_IOS_GAMEPADS);
+    // Open until they disconnect: the last close turns the player light off.
+    static std::vector<SDL_Gamepad*> s_opened;
+    std::erase_if(s_opened, [](SDL_Gamepad* gamepad) {
+        const bool gone = !SDL_GamepadConnected(gamepad);
+        if (gone) SDL_CloseGamepad(gamepad);
+        return gone;
+    });
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count; i++) {
+        if (![s_captureController isEqualToString:@(SDL_GetGamepadNameForID(ids[i]) ?: "")]) continue;
+        const auto opened = std::find_if(s_opened.begin(), s_opened.end(),
+            [&](SDL_Gamepad* gamepad) { return SDL_GetGamepadID(gamepad) == ids[i]; });
+        SDL_Gamepad* gamepad = opened != s_opened.end() ? *opened : SDL_OpenGamepad(ids[i]);
+        if (!gamepad) continue;
+        if (opened == s_opened.end()) {
+            s_opened.push_back(gamepad);
+            SDL_UpdateGamepads();
+        }
+        s_gamepadCapture.Listen(ids[i]);
+        ARMSX2PollGamepadCapture(gamepad);
+    }
+    SDL_free(ids);
 }
 
 + (int)capturedButton {
     return s_gamepadCapture.Take();
 }
 
-+ (void)setButtonMapping:(int)ps2Index toSDLButton:(int)sdlButton {
-    if (ps2Index >= 0 && ps2Index < ARMSX2_GAMEPAD_MAPPING_COUNT) {
-        s_buttonMap[ps2Index] = sdlButton;
-        // Persist to INI
-        if (ARMSX2HasBaseSettings()) {
-            char key[32];
-            snprintf(key, sizeof(key), "Button%d", ps2Index);
-            Host::SetBaseIntSettingValue("ARMSX2iOS/GamepadMapping", key, sdlButton);
-            Host::CommitBaseSettingChanges();
-        }
+static void ARMSX2SaveGamepadLayout(const std::string& key, const GamepadLayout& layout) {
+    s_gamepadLayouts.Set(key, layout);
+    if (ARMSX2HasBaseSettings()) {
+        Host::SetBaseStringSettingValue("ARMSX2iOS/GamepadLayouts", key.c_str(), GamepadLayouts::Text(layout).c_str());
+        Host::CommitBaseSettingChanges();
     }
 }
 
-+ (int)getButtonMapping:(int)ps2Index {
-    if (ps2Index >= 0 && ps2Index < ARMSX2_GAMEPAD_MAPPING_COUNT) return s_buttonMap[ps2Index];
-    return -1;
++ (void)setButtonMapping:(int)ps2Index toSDLButton:(int)sdlButton forController:(NSString *)controller {
+    if (ps2Index < 0 || ps2Index >= ARMSX2_GAMEPAD_MAPPING_COUNT) return;
+    const std::string key = GamepadLayouts::Key(controller.UTF8String);
+    GamepadLayout layout = s_gamepadLayouts.Get(key);
+    layout[ps2Index] = sdlButton;
+    ARMSX2SaveGamepadLayout(key, layout);
+}
+
++ (int)getButtonMapping:(int)ps2Index forController:(NSString *)controller {
+    if (ps2Index < 0 || ps2Index >= ARMSX2_GAMEPAD_MAPPING_COUNT) return -1;
+    return s_gamepadLayouts.Get(GamepadLayouts::Key(controller.UTF8String))[ps2Index];
+}
+
++ (void)resetButtonMappingForController:(NSString *)controller {
+    ARMSX2SaveGamepadLayout(GamepadLayouts::Key(controller.UTF8String), s_gamepadLayouts.Defaults());
 }
 
 + (void)resetButtonMappings {
-    std::copy_n(s_defaultMap, ARMSX2_GAMEPAD_MAPPING_COUNT, s_buttonMap);
+    s_gamepadLayouts.Reset();
     if (ARMSX2HasBaseSettings()) {
-        ARMSX2EditBaseSettings([](SettingsInterface& si) { si.RemoveSection("ARMSX2iOS/GamepadMapping"); });
+        ARMSX2EditBaseSettings([](SettingsInterface& si) {
+            si.RemoveSection("ARMSX2iOS/GamepadMapping");
+            si.RemoveSection("ARMSX2iOS/GamepadLayouts");
+        });
         Host::CommitBaseSettingChanges();
     }
 }

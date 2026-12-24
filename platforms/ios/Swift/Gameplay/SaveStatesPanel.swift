@@ -644,7 +644,7 @@ struct SaveStatesPanel: View {
                     .frame(width: width)
                     .offset(
                         x: min(max(12, button.maxX - width), proxy.size.width - width - 12),
-                        y: below ? button.maxY + 10 : max(8, button.minY - 10 - height)
+                        y: below ? button.maxY + 10 : max(8, min(button.minY - 10, proxy.size.height - 8) - height)
                     )
                 }
             }

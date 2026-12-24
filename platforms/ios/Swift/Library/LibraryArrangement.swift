@@ -125,7 +125,9 @@ final class LibraryArrangement {
 
     func update(_ entries: [ISOEntry]) {
         games = Dictionary(entries.map { ($0.libraryKey, $0) }, uniquingKeysWith: { first, _ in first })
-        gameKeys = entries.map(\.libraryKey)
+        // Documents and its iso folder can hold a file of the same name.
+        var seen = Set<String>()
+        gameKeys = entries.map(\.libraryKey).filter { seen.insert($0).inserted }
         updatePlayed()
     }
 

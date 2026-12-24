@@ -139,7 +139,6 @@ struct GameListView: View {
             addToFavoritesLabel: settings.localized("Add to Favourites"),
             removeFromFavoritesLabel: settings.localized("Remove from Favourites"),
             contextMenuLabel: settings.localized("Menu"),
-            cardFocusedColor: settings.appearance.controllerCardFocusedColor,
             favoriteGlowEnabled: settings.appearance.favoriteGlowingEffectEnabled,
             glowPrimaryColor: primaryGlow,
             glowSecondaryColor: paletteColors.dropFirst().first ?? primaryGlow
@@ -370,6 +369,7 @@ struct GameListView: View {
                         usesClearGlass: false,
                         showsActionButtonBackgrounds: true,
                         dimsBackground: false,
+                        bottomMargin: tabBarMargin,
                         message: "",
                         actions: controller.controllerMoreMenuActions,
                         selectedIndex: controller.controllerMoreMenuSelectedIndex,
@@ -378,7 +378,6 @@ struct GameListView: View {
                             controller.dismissControllerMoreMenu()
                         }
                     )
-                    .ignoresSafeArea(.container, edges: .all)
                     .zIndex(20_000)
                 }
             }
@@ -628,7 +627,7 @@ struct GameListView: View {
             .fullScreenCover(item: $controller.renameTarget) { game in
                 OrbitKeysKeyboardView(
                     title: settings.localized("Rename"),
-                    initialText: game.displayName,
+                    initialText: GameDisplayNameStore.shared.givenName(for: game.bootName) ?? game.displayName,
                     game: game,
                     startsInNormalKeyboard: true,
                     onCommit: { name in
@@ -696,6 +695,10 @@ struct GameListView: View {
                             }
                     }
                     .glassSurface(clear: false, cornerRadius: 26)
+                    .controllerAccessibilityNavigation(controllerInput: controllerInput, scopeKey: "library.compress", priority: 640) {
+                        controller.compressGamesTarget = nil
+                        return true
+                    }
                 }
                 .presentationBackground(.clear)
                 .appStatusBarHidden()
@@ -715,6 +718,10 @@ struct GameListView: View {
                             }
                     }
                     .glassSurface(clear: false, cornerRadius: 26)
+                    .controllerAccessibilityNavigation(controllerInput: controllerInput, scopeKey: "library.saves", priority: 640) {
+                        controller.savesTarget = nil
+                        return true
+                    }
                 }
                 .presentationBackground(.clear)
                 .appStatusBarHidden()

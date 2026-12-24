@@ -121,6 +121,7 @@ struct PadMacroEditor: View {
             onContextMenu: SettingsNavigator.shared.showFocusedInfo,
             declaredTargetOrder: order
         )
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {

@@ -82,7 +82,7 @@ extension GameLibraryControllerCoordinator {
             ]
         case .replaceFiles:
             return [
-                .init(id: "cancel", title: settings.localized("Cancel")),
+                .init(id: "cancel", title: settings.localized("Keep Existing")),
                 .init(id: "replace", title: settings.localized("Replace"), isDestructive: true),
             ]
         case .gameAction, .coverResult, .backgroundError:
@@ -173,12 +173,8 @@ extension GameLibraryControllerCoordinator {
         case .coverResult:
             coverStore.showCoverAlert = false
         case .replaceFiles:
-            if index == 1 {
-                importGames(
-                    pendingGameImportURLs,
-                    allowReplacingExistingFiles: true
-                )
-            }
+            let urls = pendingGameImportURLs.filter { index == 1 || !existingGameImportFileNames.contains($0.lastPathComponent) }
+            if !urls.isEmpty { importGames(urls, allowReplacingExistingFiles: index == 1) }
             showGameReplacementAlert = false
             clearPendingGameImport()
         case .backgroundError:

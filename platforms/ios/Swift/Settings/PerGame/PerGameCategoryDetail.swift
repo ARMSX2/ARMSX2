@@ -26,7 +26,7 @@ struct PerGameCategoryDetail: View {
         case .audio: AudioTab(draft: draft)
         case .cpu: CPUTab(draft: draft)
         // The same page as in Settings: these controls are for all games.
-        case .gameController: GamepadSettingsView(presentsLinkedPanesModally: true)
+        case .gameController: GamepadSettingsView(presentsLinkedPanesModally: true, kindCount: $controller.gamepadKindCount)
         case .pad: PadTab(draft: draft, showPadLayoutEditor: $showPadLayoutEditor)
         case .fixes: FixesTab(draft: draft)
         case .cheats: CheatsTab(draft: draft, showCheatsManager: $showCheatsManager)

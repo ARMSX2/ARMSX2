@@ -116,7 +116,7 @@ final class FileImportHandler {
             settings.localized("Replace existing files?"),
             message: Self.replacementConfirmationMessage(for: existing),
             actions: [
-                .init(title: settings.localized("Cancel"), isCancel: true) {
+                .init(title: settings.localized("Keep Existing"), isCancel: true) {
                     self.importOpened(urls.filter { !existing.contains($0.lastPathComponent) }, replacing: false)
                 },
                 .init(title: settings.localized("Replace"), isDestructive: true) { self.importOpened(urls, replacing: true) },

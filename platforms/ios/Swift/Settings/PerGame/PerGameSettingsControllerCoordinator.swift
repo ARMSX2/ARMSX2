@@ -76,6 +76,7 @@ final class PerGameSettingsControllerCoordinator {
     let layoutPresets = PadLayoutPresetStore.shared
     let skinLibrary = VPadSkinLibraryStore.shared
     var textureControllerTargets: [String] = []
+    var gamepadKindCount = ARMSX2Bridge.connectedGamepads().count
     var showResetAllConfirmation = false
     var showDiscardConfirmation = false
     var showFramePacingResetConfirmation = false
@@ -289,6 +290,7 @@ final class PerGameSettingsControllerCoordinator {
 
         case .gameController:
             return GamepadSettingsView.controllerTargetOrder(
+                controllers: gamepadKindCount,
                 leftInstantDeadzoneEnabled:
                     settings.controller.gameControllerLeftInstantDeadzoneEnabled,
                 rightInstantDeadzoneEnabled:

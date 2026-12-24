@@ -494,6 +494,17 @@ struct SettingsRootView: View {
                     .accessibilityHidden(true)
             }
             .settingsPageSurface()
+            .toolbar {
+                // The bar's own title is always white.
+                if let pane, backgroundActive, settings.appearance.usesDarkText {
+                    ToolbarItem(placement: .principal) {
+                        Text(settings.localized(pane.title))
+                            .font(.headline)
+                            .foregroundStyle(settings.appearance.controllerTextAppearance.contentColor ?? .primary)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
             .environment(\.openSettingsPane, openPane)
     }
 

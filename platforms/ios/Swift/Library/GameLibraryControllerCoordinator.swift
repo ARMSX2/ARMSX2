@@ -391,14 +391,18 @@ final class GameLibraryControllerCoordinator {
             || deferredControllerContextMenuSelection != nil
     }
 
-    /// Per-game settings and the pad editor own their controller focus and must
-    /// remain routable. The other library presentations are driven by the custom
-    /// command listener or native UIKit and therefore capture the retained
-    /// library explicitly.
+    /// These pages own their controller focus and must remain routable. The other
+    /// library presentations are driven by the custom command listener or native
+    /// UIKit and therefore capture the retained library explicitly.
     var manuallyCapturedControllerPresentationActive: Bool {
         nonContextControllerNavigationPresentationActive
             && gameSettingsTarget == nil
             && padLayoutEditorTarget == nil
+            && texturePacks == nil
+            && pendingAutomaticCustomSkinLaunch == nil
+            && savesTarget == nil
+            && compressGamesTarget == nil
+            && library.arrangement.styledFolder == nil
     }
 
     var controllerNavigationPresentationActive: Bool {

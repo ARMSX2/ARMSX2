@@ -104,7 +104,8 @@ static NSString* ARMSX2UnpackTextureZip(NSURL* archiveURL, NSURL* staging, unsig
             return [NSString stringWithFormat:@"%@ contains an unsafe entry: %s", name, stat.name];
         if (!serial)
             serial = TexturePackPaths::SerialFolderIn(stat.name);
-        if (entry.kind != TexturePackPaths::Kind::Texture)
+        // A name that is not UTF-8 has no NSString, and no texture a game asks for has one.
+        if (entry.kind != TexturePackPaths::Kind::Texture || ![NSString stringWithUTF8String:entry.path.c_str()])
             continue;
         if ((stat.valid & ZIP_STAT_SIZE) && stat.size > kMaxTextureBytes)
             return [NSString stringWithFormat:@"%s in %@ is too large to be a texture.", stat.name, name];
@@ -189,7 +190,7 @@ static NSString* ARMSX2UnpackTextureTarZstd(NSURL* archiveURL, NSURL* staging, u
                 serial = TexturePackPaths::SerialFolderIn(entry_name);
 
             std::FILE* file = nullptr;
-            if (entry.kind == TexturePackPaths::Kind::Texture) {
+            if (entry.kind == TexturePackPaths::Kind::Texture && [NSString stringWithUTF8String:entry.path.c_str()]) {
                 if (size > kMaxTextureBytes || !destinations.insert(TexturePackPaths::Lower(entry.path)).second) {
                     error = "it holds an oversized or repeated file: " + entry.path;
                     return false;
