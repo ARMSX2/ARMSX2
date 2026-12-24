@@ -1414,27 +1414,6 @@ object TouchControls {
         }
     }
 
-    /** Clear any per-serial custom layout for [serial] so the game reverts to the
-     *  active/Default profile on next boot (used by the editor's Reset chip). */
-    fun clearGameLayout(serial: String?) {
-        if (serial == null) return
-        // Reset clears BOTH orientations for the game — a per-axis reset would be a
-        // surprise ("I reset and the other orientation kept my old layout").
-        MainActivityRuntime.prefs.edit {
-            remove(KEY_LAYOUT_GAME_PREFIX + serial)
-            remove(KEY_LAYOUT_GAME_PREFIX + serial + ".portrait")
-        }
-    }
-
-    /** Reset chip: only clear the running game's per-serial layout when a VM is
-     *  actually up. From the library (Global Default edit) there is no per-game
-     *  key to clear, and MainActivityRuntime.currentGame may still point at the last-played
-     *  game — so resolving a serial there would wrongly delete that game's
-     *  custom layout. */
-    fun clearGameLayoutIfRunning() {
-        if (gameIsRunning()) clearGameLayout(runningSerial())
-    }
-
     /** `<DataRoot>/inputprofiles/` (native creates it on init). Null when no
      *  system dir is configured yet. Shared with the controller-mapping profiles,
      *  which mirror into the same folder under a different suffix. */
