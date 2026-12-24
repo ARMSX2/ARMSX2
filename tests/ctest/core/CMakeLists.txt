@@ -130,6 +130,7 @@ add_pcsx2_test(core_test
 	tales_of_the_abyss_tests.cpp
 	driver_3_tests.cpp
 	true_crime_tests.cpp
+	fatal_frame_3_tests.cpp
 	champions_of_norrath_tests.cpp
 	dark_alliance_tests.cpp
 	snowblind_tests.cpp
