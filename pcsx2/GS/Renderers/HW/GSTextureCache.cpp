@@ -10377,11 +10377,12 @@ GSTextureCache::TempZAddress GSTextureCache::GetTemporaryZInfo()
 	return m_temporary_z_info;
 }
 
-void GSTextureCache::SetTemporaryZInfo(u32 address, int offset, int rt_offset, const TempZLayout& layout, const GSVector4i& area)
+void GSTextureCache::SetTemporaryZInfo(u32 address, int offset, int rt_offset, const GSVector2i& size, const TempZLayout& layout, const GSVector4i& area)
 {
 	m_temporary_z_info.ZBP = address;
 	m_temporary_z_info.offset = offset;
 	m_temporary_z_info.rt_offset = rt_offset;
+	m_temporary_z_info.size = size;
 	m_temporary_z_info.layout = layout;
 	m_temporary_z_info.area = area;
 	m_temporary_z_info.rect_since = GSVector4i::zero();
@@ -10404,6 +10405,26 @@ GSTexture* GSTextureCache::GetTemporaryZ()
 	return m_temporary_z;
 }
 
+void GSTextureCache::ResizeTemporaryZ(const Target* ds)
+{
+	const GSVector2i size = ds->m_texture->GetSize();
+	if (m_temporary_z->GetSize() == size)
+		return;
+
+	GSTexture* const tex = g_gs_device->CreateDepthStencil(size, true);
+	if (!tex)
+	{
+		DevCon.Warning("HW: Temporary depth buffer creation failed.");
+		return;
+	}
+
+	// Its old size at the depth target's scale, which can have changed since the buffer was made.
+	const GSVector2i old_size = ScaleRenderTargetSize(m_temporary_z_info.size, ds->m_scale);
+	g_gs_device->StretchRectAuto(m_temporary_z, tex, GSVector4(GSVector4i::loadh(old_size)), Nearest);
+	InvalidateTemporaryZ();
+	SetTemporaryZ(tex);
+	m_temporary_z_info.size = ds->m_unscaled_size;
+}
 
 void GSTextureCache::CopyBackTemporaryZ(Target* ds, const TempZLayout& layout, const GSVector4i& rect)
 {

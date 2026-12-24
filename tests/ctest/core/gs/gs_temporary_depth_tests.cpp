@@ -168,6 +168,11 @@ namespace
 		{
 			Environment(p, d.fbp, PSMCT32);
 			GIFReg r = {};
+			r.SCISSOR.SCAX1 = 639;
+			r.SCISSOR.SCAY1 = std::max(d.height, 448) - 1;
+			p.Reg(GIF_A_D_REG_SCISSOR_1, r);
+
+			r.U64 = 0;
 			r.FRAME.FBP = d.fbp;
 			r.FRAME.FBW = d.fbw;
 			r.FRAME.PSM = PSMCT32;
@@ -414,6 +419,28 @@ namespace
 		p.Queue(*m_gs, {});
 		m_gs->Flush(GSState::GSFlushReason::UPLOADDIRTYTEX);
 		ASSERT_NE(g_texture_cache->GetTemporaryZ(), nullptr);
+		Queue(m_draw);
+		Queue({});
+		ExpectOnlyDrawn(DrawnBy(m_draw));
+	}
+
+	// A draw without depth gives the colour target more rows. The next draw gives as many to the depth target and to the
+	// temporary buffer, which holds the depth of the draws before.
+	TEST_P(GSTemporaryDepthKeepsTheRest, TheTargetsGrowBetweenTheDraws)
+	{
+		NumberTheDepths();
+		Send(m_draw);
+		Draw taller = m_draw;
+		taller.fbp = kNarrowFBP;
+		taller.write_z = false;
+		for (const int height : {512, 576})
+		{
+			taller.height = height;
+			Send(taller);
+			ASSERT_NE(g_texture_cache->GetTemporaryZ(), nullptr);
+			Send(m_draw);
+			ASSERT_EQ(DepthTarget()->GetUnscaledHeight(), height);
+		}
 		Queue(m_draw);
 		Queue({});
 		ExpectOnlyDrawn(DrawnBy(m_draw));

@@ -1290,7 +1290,7 @@ namespace
 		t->m_dirty.Mark(GSDirtyRect(t->m_valid, PSMZ32, 31, mask, false), PSMZ32, 31);
 		g_texture_cache->SetTemporaryZ(device.CreateDepthStencil(1984, 1192));
 		ASSERT_NE(g_texture_cache->GetTemporaryZ(), nullptr);
-		g_texture_cache->SetTemporaryZInfo(0, 0, 0, {}, GSVector4i::zero());
+		g_texture_cache->SetTemporaryZInfo(0, 0, 0, GSVector2i(1984, 1192), {}, GSVector4i::zero());
 		Staging& staging = device.m_staging;
 		staging.writes.clear();
 		staging.fail_at = 2;

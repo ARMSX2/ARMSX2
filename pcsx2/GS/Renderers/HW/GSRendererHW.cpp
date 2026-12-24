@@ -5953,7 +5953,7 @@ void GSRendererHW::Draw()
 							g_gs_device->StretchRectAuto(ds->m_texture, GSVector4(sRect) / GSVector4(ds->m_texture->GetSize()).xyxy(), tex, GSVector4(dRect), Nearest);
 						}
 						g_texture_cache->SetTemporaryZ(tex);
-						g_texture_cache->SetTemporaryZInfo(ds->m_TEX0.TBP0, page_offset, rt_page_offset, m_temp_z_layout, area);
+						g_texture_cache->SetTemporaryZInfo(ds->m_TEX0.TBP0, page_offset, rt_page_offset, new_size, m_temp_z_layout, area);
 						t_size.y = std::max(static_cast<int>(new_height / ds->m_scale), t_size.y);
 					}
 					else
@@ -6397,12 +6397,7 @@ void GSRendererHW::Draw()
 
 			// We still need to make sure the dimensions of the targets match.
 			// Limit new size to 2048, the GS can't address more than this so may avoid some bugs/crashes.
-			GSVector2i ds_size = ds ? ds->m_unscaled_size : GSVector2i(0, 0);
-			if (m_using_temp_z)
-			{
-				const GSTexture* const temp_z = g_texture_cache->GetTemporaryZ();
-				ds_size = GSVector2i(static_cast<int>(temp_z->GetWidth() / ds->m_scale), static_cast<int>(temp_z->GetHeight() / ds->m_scale));
-			}
+			const GSVector2i ds_size = m_using_temp_z ? g_texture_cache->GetTemporaryZInfo().size : (ds ? ds->m_unscaled_size : GSVector2i(0, 0));
 
 			const int new_w = std::min(2048, std::max(new_size.x, std::max(rt ? rt->m_unscaled_size.x : 0, ds ? ds_size.x : 0)));
 			const int new_h = std::min(2048, std::max(new_size.y, std::max(rt ? rt->m_unscaled_size.y : 0, ds ? ds_size.y : 0)));
@@ -6502,25 +6497,9 @@ void GSRendererHW::Draw()
 					GL_INS("HW: Resize DS from %dx%d to %dx%d", ds->GetUnscaledWidth(), ds->GetUnscaledHeight(), new_w, new_h);
 
 				ds->ResizeTexture(new_w, new_h);
-
-
 				if (m_using_temp_z)
-				{
-					const int z_width = g_texture_cache->GetTemporaryZ()->GetWidth() / ds->m_scale;
-					const int z_height = g_texture_cache->GetTemporaryZ()->GetHeight() / ds->m_scale;
+					g_texture_cache->ResizeTemporaryZ(ds);
 
-					if (z_width != new_w || z_height != new_h)
-					{
-						if (GSTexture* tex = g_gs_device->CreateDepthStencil(new_w * ds->m_scale, new_h * ds->m_scale, true))
-						{
-							g_gs_device->StretchRectAuto(g_texture_cache->GetTemporaryZ(), tex, Nearest);
-							g_texture_cache->InvalidateTemporaryZ();
-							g_texture_cache->SetTemporaryZ(tex);
-						}
-						else
-							DevCon.Warning("HW: Temporary depth buffer creation failed.");
-					}
-				}
 				const bool z_masked = m_cached_ctx.ZBUF.ZMSK;
 
 				if (!m_texture_shuffle && !m_channel_shuffle)
