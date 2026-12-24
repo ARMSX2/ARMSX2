@@ -136,13 +136,28 @@ namespace Autosave
 		const std::function<bool(const std::string& path, std::string* error)>& save, std::string* error = nullptr,
 		Catalog::FileOps& ops = Catalog::GetRealFileOps());
 
+	/// The autosaves that one run of a game writes, by RotatedSave().
+	class Session
+	{
+	public:
+		/// `frame` is the game's frame count. An `interim` autosave is for a phone app that goes out of sight, where
+		/// it can be ended without notice: most times the player comes back and plays on.
+		SaveResult Save(const std::string& newest, int keep, bool interim, u32 frame,
+			const std::function<bool(const std::string& path, std::string* error)>& save, std::string* error = nullptr,
+			Catalog::FileOps& ops = Catalog::GetRealFileOps());
+
+		/// The run is over.
+		void End() {}
+	};
+
 	/// The keep count from the settings, clamped to KEEP_MIN..KEEP_MAX.
 	int ConfiguredKeep();
 
 	/// Saves an autosave of the running game now, keeping `keep` (clamped to 1-5). CPU thread only;
 	/// blocks until written. Refuses with CardBusy while the game is writing its memory card, the
-	/// same rule as every other save state. `error`, if given, gets a reason on failure.
-	SaveResult SaveNow(int keep, std::string* error = nullptr);
+	/// same rule as every other save state. `error`, if given, gets a reason on failure. For `interim` see
+	/// Session::Save().
+	SaveResult SaveNow(int keep, std::string* error = nullptr, bool interim = false);
 
 	/// Called by the VM: once per frame on the CPU thread; runs the interval timer.
 	void OnPollInput();

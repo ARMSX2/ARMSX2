@@ -4,6 +4,7 @@
 #include "Autosave.h"
 
 #include "Config.h"
+#include "Counters.h"
 #include "GSDumpReplayer.h"
 #include "Host.h"
 #include "SIO/Sio.h"
@@ -287,12 +288,21 @@ namespace Autosave
 		return SaveResult::Saved;
 	}
 
+	SaveResult Session::Save(const std::string& newest, int keep, bool interim, u32 frame,
+		const std::function<bool(const std::string& path, std::string* error)>& save, std::string* error,
+		Catalog::FileOps& ops)
+	{
+		return RotatedSave(newest, keep, save, error, ops);
+	}
+
 	int ConfiguredKeep()
 	{
 		return std::clamp<int>(EmuConfig.AutosaveKeep, KEEP_MIN, KEEP_MAX);
 	}
 
-	static SaveResult SaveRunningGame(int keep, std::string* error)
+	static Session s_session; // CPU thread only
+
+	static SaveResult SaveRunningGame(int keep, bool interim, std::string* error)
 	{
 		if (PineDebug::Dirty() || GSDumpReplayer::IsReplayingDump() || SaveState_IsPartlyLoaded())
 			return SaveResult::NoGame;
@@ -310,8 +320,8 @@ namespace Autosave
 			return SaveResult::CardBusy;
 		}
 
-		return RotatedSave(
-			newest, keep,
+		return s_session.Save(
+			newest, keep, interim, g_FrameCount,
 			[](const std::string& path, std::string* save_error) {
 				std::string reason;
 				// Not SaveStateToSlot(): that shows "Saving state to slot -2...", writes to the slot's own
@@ -325,12 +335,12 @@ namespace Autosave
 			error);
 	}
 
-	SaveResult SaveNow(int keep, std::string* error)
+	SaveResult SaveNow(int keep, std::string* error, bool interim)
 	{
 		pxAssertMsg(VMManager::Internal::IsOnCPUThread(), "Autosave::SaveNow() off the CPU thread; use Host::RunOnCPUThread()");
 		if (!VMManager::HasValidVM())
 			return SaveResult::NoGame;
-		return SaveRunningGame(keep, error);
+		return SaveRunningGame(keep, interim, error);
 	}
 
 	bool IntervalTimer::Advance(double seconds, int interval_minutes)
@@ -390,7 +400,7 @@ namespace Autosave
 			return;
 
 		std::string error;
-		const SaveResult result = SaveRunningGame(ConfiguredKeep(), &error);
+		const SaveResult result = SaveRunningGame(ConfiguredKeep(), false, &error);
 		s_timer.OnResult(result, interval);
 		// The time spent writing is not play time.
 		s_last_tick = std::chrono::steady_clock::now();
@@ -415,6 +425,7 @@ namespace Autosave
 
 	void OnShutdown(bool discard)
 	{
+		const ScopedGuard ended([]() { s_session.End(); });
 		const bool ran = std::exchange(s_vm_ran, false);
 		s_timer.Reset();
 		s_have_tick = false;
@@ -423,7 +434,7 @@ namespace Autosave
 			return;
 
 		std::string error;
-		const SaveResult result = SaveRunningGame(ConfiguredKeep(), &error);
+		const SaveResult result = SaveRunningGame(ConfiguredKeep(), false, &error);
 		if (result == SaveResult::Saved)
 			Console.WriteLn("Autosave: saved on shutdown");
 		else if (result == SaveResult::CardBusy)
