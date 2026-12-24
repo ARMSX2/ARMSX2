@@ -23,7 +23,7 @@ namespace GamePanels
 	{
 		// In the font's table: 16 bytes for each character. Its code, its size, its place in the texture, and how far it is
 		// moved from the pen's place and from the top of the line.
-		static constexpr u32 LETTER_SIZE = 16, LETTER_TABLE = 0x80, MOST_LETTERS = 400;
+		static constexpr u32 LETTER_SIZE = 16, LETTER_TABLE = 0x80, MOST_LETTERS = 500;
 
 		bool GatherLetters(const Font& font, Bytes memory, Buffer& data)
 		{

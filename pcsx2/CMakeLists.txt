@@ -134,6 +134,7 @@ set(pcsx2Sources
 	GamePanels/NeedForSpeed.cpp
 	GamePanels/NeedForSpeedUnderground.cpp
 	GamePanels/NeedForSpeedCarbon.cpp
+	GamePanels/NeedForSpeedUndercover.cpp
 	GamePanels/DevilMayCry3.cpp
 	GamePanels/DirgeOfCerberus.cpp
 	GamePanels/KingdomHearts.cpp

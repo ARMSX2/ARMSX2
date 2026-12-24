@@ -790,6 +790,7 @@
     <ClCompile Include="GamePanels\NeedForSpeed.cpp" />
     <ClCompile Include="GamePanels\NeedForSpeedUnderground.cpp" />
     <ClCompile Include="GamePanels\NeedForSpeedCarbon.cpp" />
+    <ClCompile Include="GamePanels\NeedForSpeedUndercover.cpp" />
     <ClCompile Include="GamePanels\DevilMayCry3.cpp" />
     <ClCompile Include="GamePanels\DirgeOfCerberus.cpp" />
     <ClCompile Include="GamePanels\KingdomHearts.cpp" />

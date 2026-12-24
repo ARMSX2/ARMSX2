@@ -65,6 +65,7 @@ namespace GamePanels
 		DarkAlliance2,
 		Underground,
 		Carbon,
+		Undercover,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -223,7 +224,8 @@ namespace GamePanels
 		Seen, // up to 1000 how much the police have noticed of him, and up to 2000 how much of the time to get away is over
 		Circles, // how many there are on the map, see CIRCLE_SIZE
 		Drugs, // in grams, that he carries
-		// Need for Speed. Money is -1 where the game has none, and Boost goes from -1000 to 1000 on the game's dial.
+		// Need for Speed. Money is -1 where the game has none, and Boost goes from -1000 to 1000 on the game's dial. In Undercover
+		// Factor is in halves, or 0 without one, and Experience is what he has of the points that he needs for the next half.
 		Nitrous, // in thousandths of a full bottle, up to two of them, or -1 without one
 		Covered, // how much of a race without laps lies behind him, in percent, or -1 when the game does not say
 		Board, // how many rows the table of the cars in the race has
@@ -244,6 +246,7 @@ namespace GamePanels
 		Gates,
 		Crew, // in thousandths, how ready the one of his crew is who drives with him, or -1
 		Wingman, // what that one is good at: 1 for blocking others, 2 for finding short cuts, 3 for the slipstream
+		Driven, // how far he has come in a race that only ends with its time, in feet with Miles and else in metres
 		Painted, // changes with the marks and the course on the map, or 0 without them
 		// Shaolin Monks. Members is how many play, and Room the Scene of the map they are on, or 0 where there is none.
 		Secrets, // in how many rooms they have found all there is to find
@@ -970,7 +973,8 @@ namespace GamePanels
 	/// From BOARD_AT on it holds this many values for each of Board cars in a race, the first one first: the driver's name, up to
 	/// BOARD_NAME characters in ASCII, four to a value with the first lowest; how far he is behind the player,
 	/// less than 0 when ahead, or BOARD_NO_GAP; and whether he is the player. In Underground 2 the gap is in milliseconds, in Most
-	/// Wanted in the game's own units of length: metres, or feet with Miles.
+	/// Wanted in the game's own units of length: metres, or feet with Miles. Undercover has no table, and Board is how many of the
+	/// names make up the message of what he has just done well.
 	inline constexpr u32 BOARD_AT = 28;
 	inline constexpr u32 BOARD_SIZE = 6;
 	inline constexpr s32 BOARD_ROWS = 6;

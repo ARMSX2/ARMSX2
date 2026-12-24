@@ -52,6 +52,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     DarkAlliance2({ DarkAllianceGauges(second = true) }),
     Underground(::UndergroundGauges),
     Carbon(::CarbonGauges),
+    Undercover(::UndercoverGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -74,7 +75,7 @@ internal enum class Field {
     Score, TimeLeft, Arcade, Downed, Targets, Order, Warnings, Reach, MapSide, MapEast, MapNorth, Jammed, Rings, Equipped,
     Breath, BreathCap, Others, Phase, Alarm, Doors, Weak, Balls, Raging, CopHeat, GangHeat, Seen, Circles, Drugs, Nitrous,
     Covered, Board, Route, SlowMotion, Chase, ChaseTime, Police, Wrecked, Damaged, Backup, Caught, Hidden, Cost, Bounty,
-    Milestones, Gate, Gates, Crew, Wingman, Painted, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
+    Milestones, Gate, Gates, Crew, Wingman, Driven, Painted, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
     GadgetL1, GadgetL2, GadgetR2, Goals, Gems, DarkEco, LightEco, Guns, Powers, Changed, Event, Pilot, LapRecord,
     Factor, Aim, Medal, AimCount, Eliminated,
     StoryStep, Materia, MateriaLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Tasks,
