@@ -1,0 +1,96 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.runtime
+
+import com.armsx2.EmuState
+import com.armsx2.LaunchExtras
+import com.armsx2.config.FakeSharedPreferences
+import com.armsx2.ui.gameWithSerial
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+
+/** What the app knows about the running game changes with the start of another, and not before that is accepted. */
+class RefusedLaunchTest {
+    /** A playlist outside every games folder: the app cannot reach its discs, so its start is refused. */
+    private val refused = "content://games/other.m3u"
+    private val accepted = "content://games/other"
+
+    private val other = gameWithSerial("SLUS-20002")
+    private val otherExtras = LaunchExtras.Extras(pine = true, pineSlot = 28002)
+
+    @Before fun aGameRuns() {
+        MainActivityRuntime.prefs = FakeSharedPreferences(folderChecked = true)
+        MainActivityRuntime.setupComplete.value = true
+        MainActivityRuntime.nativeReady.value = true
+        MainActivityRuntime.eState.value = EmuState.RUNNING
+        MainActivityRuntime.currentGame.value = gameWithSerial("SLUS-20001")
+        MainActivityRuntime.contextGame.value = MainActivityRuntime.currentGame.value
+        LaunchExtras.use(LaunchExtras.Extras(pine = true, pineSlot = 28001))
+    }
+
+    @After fun nothingIsLeft() {
+        MainActivityRuntime.setupComplete.value = false
+        MainActivityRuntime.nativeReady.value = false
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        MainActivityRuntime.currentGame.value = null
+        MainActivityRuntime.contextGame.value = null
+        LaunchExtras.use(LaunchExtras.Extras())
+    }
+
+    /** The running game, the one the Save Manager would start again, and the port the launch brought. */
+    private fun known() = listOf(
+        MainActivityRuntime.currentGame.value?.serial, MainActivityRuntime.contextGame.value?.serial, LaunchExtras.pineSlot,
+    )
+    private val unchanged = listOf("SLUS-20001", "SLUS-20001", 28001)
+
+    /** A start that is accepted ends where it makes the android.net.Uri the core opens: a JVM test has none. */
+    private fun accept(start: () -> Unit) {
+        runCatching(start)
+    }
+
+    @Test fun aPlaylistFromAnotherAppThatIsRefusedChangesNothing() {
+        MainActivityRuntime.launchFromIntent(refused, otherExtras)
+        assertEquals(unchanged, known())
+    }
+
+    @Test fun aPlaylistFromTheAppThatIsRefusedChangesNothing() {
+        MainActivityRuntime.launchGame(refused, other)
+        assertEquals(unchanged, known())
+        MainActivityRuntime.launchGame("", other)
+        assertEquals(unchanged, known())
+    }
+
+    @Test fun aStartThatWaitsForTheCoreChangesNothingYet() {
+        MainActivityRuntime.nativeReady.value = false
+        MainActivityRuntime.launchFromIntent(accepted, otherExtras)
+        assertEquals(unchanged, known())
+        MainActivityRuntime.nativeReady.value = true
+        accept { MainActivityRuntime.launchFromIntent(accepted, otherExtras) }
+        assertEquals(28002, LaunchExtras.pineSlot)
+    }
+
+    @Test fun anIntentForNoGameLeavesTheExtrasOfTheRunningOne() {
+        MainActivityRuntime.launchFromIntent(null, LaunchExtras.Extras())
+        assertEquals(unchanged, known())
+        // They count when no game runs: the library can be driven through PINE too.
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        MainActivityRuntime.launchFromIntent(null, otherExtras)
+        assertEquals(28002, LaunchExtras.pineSlot)
+    }
+
+    @Test fun aGameFromAnotherAppThatIsAcceptedBringsItsExtras() {
+        // Without an android.net.Uri the app cannot tell which game it is, and asks the core once it runs.
+        accept { MainActivityRuntime.launchFromIntent(accepted, otherExtras) }
+        assertEquals(listOf(null, "SLUS-20001", 28002), known())
+        assertEquals(true, MainActivityRuntime.launchedExternally)
+    }
+
+    @Test fun aGameFromTheAppThatIsAcceptedRunsOnTheSettingsAlone() {
+        accept { MainActivityRuntime.launchGame(accepted, other) }
+        assertEquals(listOf("SLUS-20002", "SLUS-20002", null), known())
+        assertEquals(false, MainActivityRuntime.launchedExternally)
+    }
+}

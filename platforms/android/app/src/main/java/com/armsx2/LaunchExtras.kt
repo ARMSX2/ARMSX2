@@ -12,8 +12,8 @@ import java.io.File
 
 /**
  * Settings a launch intent can carry for that launch, for driving the app from a workstation with no hands on the
- * device. They are not in the UI and are never saved: each launch intent replaces them (an intent without them clears
- * them), and a launch from the app's own library clears them.
+ * device. They are not in the UI and are never saved: each launch replaces those of the one before, once its start is
+ * accepted. One without extras clears them, and so does a launch from the app's own library.
  *
  *   adb shell touch /sdcard/Android/data/<package>/files/allow-pine
  *   adb shell am start -n <package>/com.armsx2.Main -a android.intent.action.VIEW --es path <disc> \

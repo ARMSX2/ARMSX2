@@ -589,7 +589,8 @@ open class MainActivityRuntime : ComponentActivity() {
         val focusRequester = FocusRequester()
 
         private var m_szGamefile = ""
-        private val pendingExternalLaunch = mutableStateOf<String?>(null)
+        // The game another app asked for, with the extras of its intent, until the start is tried.
+        private val pendingExternalLaunch = mutableStateOf<Pair<String, com.armsx2.LaunchExtras.Extras>?>(null)
         // A library game tapped before native init finished — deferred and fired once
         // nativeReady. Fixes the first-cold-launch / DeX crash: applyRendererPrefs
         // pushed GS settings before the base settings layer existed → native SIGSEGV.
@@ -1294,16 +1295,18 @@ open class MainActivityRuntime : ComponentActivity() {
          * cover art / extension badge / pre-resolved compat stars
          * without re-querying gamedb. Pass null when launching from a
          * path that doesn't have a GameInfo (Swap/Boot Disc file picker).
+         *
+         * [extras] are those of another app's intent, null for a launch from the app itself,
+         * which runs on the settings alone.
+         *
+         * A launch can be refused, and a running game then goes on: nothing the app knows about
+         * that one changes before the launch is accepted.
          */
-        fun launchGame(uri: String, info: GameInfo? = null, external: Boolean = false) {
-            // A launch from the app itself runs on the settings alone.
-            if (!external) com.armsx2.LaunchExtras.use(com.armsx2.LaunchExtras.Extras())
+        fun launchGame(uri: String, info: GameInfo? = null, extras: com.armsx2.LaunchExtras.Extras? = null) {
             if (uri.isBlank()) {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
                 return
             }
-            // Remember the game for a post-exit re-launch from the Save Manager (#374).
-            if (info != null) contextGame.value = info
             println(
                 "@@ANDROID_LAUNCH_GAME@@ title=${info?.title ?: "<direct>"} " +
                     "uri=${uri.take(240)} state=${eState.value} runLoop=$vmRunLoopActive " +
@@ -1333,8 +1336,11 @@ open class MainActivityRuntime : ComponentActivity() {
             // A question still up was asked before this launch. Its answer, such as closing the game with its state
             // not saved, must not reach the game that starts.
             com.armsx2.ui.common.GlobalConfirm.dismiss()
+            com.armsx2.LaunchExtras.use(extras ?: com.armsx2.LaunchExtras.Extras())
+            // Remember the game for a post-exit re-launch from the Save Manager (#374).
+            if (info != null) contextGame.value = info
             currentGame.value = game
-            launchedExternally = external
+            launchedExternally = extras != null
             // Counted in the console's play history, as the console counts each disc it boots
             // (PS2 Mode's startup builds its towers from it).
             runCatching { com.armsx2.ui.ps2.Ps2History.record(game?.serial) }
@@ -1399,12 +1405,14 @@ open class MainActivityRuntime : ComponentActivity() {
             return bootPath to game
         }
 
-        /** An intent has come in with [extras], for the game at [uri], or for none. */
+        /** An intent has come in with [extras], for the game at [uri], or for none. The extras count once the
+         *  game's start is accepted; without a game they count at once, unless one runs. */
         internal fun launchFromIntent(uri: String?, extras: com.armsx2.LaunchExtras.Extras) {
-            com.armsx2.LaunchExtras.use(extras)
-            if (uri == null) return
-            currentGame.value = null
-            pendingExternalLaunch.value = uri
+            if (uri == null) {
+                if (eState.value == EmuState.STOPPED) com.armsx2.LaunchExtras.use(extras)
+                return
+            }
+            pendingExternalLaunch.value = uri to extras
             launchPendingExternalGameIfReady()
         }
 
@@ -1417,8 +1425,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 launchGame(u, i)
                 return
             }
-            val queued = pendingExternalLaunch.value
-            if (queued.isNullOrEmpty()) return
+            val (queued, extras) = pendingExternalLaunch.value ?: return
             pendingExternalLaunch.value = null
             // Launching from a frontend (Cocoon/Daijisho/ES-DE) used to pass a null GameInfo,
             // so settingsKey was null and launchGame resolved GLOBAL settings — per-game
@@ -1426,7 +1433,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // while the same title launched from our own library applied them correctly.
             // Build a GameInfo for the incoming URI so the external path keys off the same
             // settingsKey the library path does (serial for discs, filename stem otherwise).
-            launchGame(queued, externalGameInfo(queued), external = true)
+            launchGame(queued, externalGameInfo(queued), extras)
         }
 
         /**
@@ -2097,7 +2104,7 @@ open class MainActivityRuntime : ComponentActivity() {
          * Give an externally-launched game the same identity a library-launched one has.
          *
          * A front-end (Daijisho / Lisi / Cocoon) hands us a bare content:// with no
-         * GameInfo, so [handleExternalLaunchIntent] leaves [currentGame] null. That split
+         * GameInfo, so [launchGame] can leave [currentGame] null. That split
          * the game's identity in two: the settings hub keys its Global/Game switch off
          * currentGame, so the switch VANISHED — while the save path resolves the serial
          * from the running core and happily wrote per-game. Hence the report of settings
