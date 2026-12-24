@@ -85,6 +85,7 @@ namespace GamePanels
 		Onimusha3,
 		OnimushaDawn,
 		Godfather,
+		BeyondGoodAndEvil,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -399,6 +400,11 @@ namespace GamePanels
 		// -1, and Selected the place of the weapon in his hands. Words stands for the pictures "texts" and "places". Points has the
 		// five families with the level of their vendetta, from 0, and a bit for a war, then what he carries, and then the marks that
 		// move.
+		// Beyond Good & Evil. Health is in half hearts. East and North are the player's place on the map in sixteenths of its own unit,
+		// to the right and up, Facing goes from its upper edge, and Storey is the floor. Mapped stands for the map, as the picture
+		// "layout" says too, or is 0 without one, and Words for the picture "texts". Held is the thing that the game has beside her
+		// face, or -1, and BagRows how many things she has. Points begins as HILLYS_PLAYED and the others say, and has for each
+		// thing its icon with the sheet in bit 8, how many there are from bit 16 on, and bit 9 for the one that is Held.
 		Storey, // the floor of the map that he is on, 0 for the first one
 		Tally, // what the game counts beside its clock in some secret missions, or -1
 		InMenu, // whether the game shows its own menu, with gauges of its own
@@ -466,6 +472,13 @@ namespace GamePanels
 		SHOWS_COPS = 128,
 		SHOWS_GANGS = 256,
 	};
+
+	/// What Points begins with in Beyond Good & Evil: whom the player moves, by the game's own numbers, who is with them, or -1, the
+	/// half hearts that one has and can have, the pearls, how many floors the map has, how many kinds of animals she has
+	/// photographed, and the first of her things.
+	inline constexpr u32 HILLYS_PLAYED = 0, HILLYS_FRIEND = 1, HILLYS_FRIEND_HEALTH = 2, HILLYS_FRIEND_CAPACITY = 3;
+	inline constexpr u32 HILLYS_PEARLS = 4, HILLYS_FLOORS = 5, HILLYS_ANIMALS = 6, HILLYS_THINGS = 7;
+	inline constexpr u32 HILLYS_MOST_THINGS = 40;
 
 	/// What The Godfather has on its own display.
 	enum GodfatherDisplay : s32

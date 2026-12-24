@@ -87,6 +87,7 @@ namespace GamePanels
 			{"SLUS-21180", 0xFE44479E, Game::OnimushaDawn, ONIMUSHA_DAWN_PANEL},
 			{"SLUS-21362", 0xFFDE85E9, Game::OnimushaDawn, ONIMUSHA_DAWN_PANEL},
 			{"SLUS-21385", 0xD850707E, Game::Godfather, GODFATHER_PANEL},
+			{"SLUS-20763", 0x36802E57, Game::BeyondGoodAndEvil, BEYOND_GOOD_AND_EVIL_PANEL},
 		};
 	} // namespace
 

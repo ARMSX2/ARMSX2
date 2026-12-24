@@ -161,6 +161,7 @@ set(pcsx2Sources
 	GamePanels/Driver3.cpp
 	GamePanels/TrueCrime.cpp
 	GamePanels/Godfather.cpp
+	GamePanels/BeyondGoodAndEvil.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp
