@@ -255,6 +255,16 @@ class PageHeightTest {
                 Field.Style to 5, Field.TimeLeft to if (much) 599999 else -1, Field.Scene to if (much) 17 else 19, Field.Room to if (much) 0 else -1,
             ).put(0, *IntArray(48) { if (much && it in 1..44) 99 else 0 }).put(48, 2, 3, 3, 0, 1, 2, 2, 3, 3, 3, 3, 6)
         },
+        PanelGame.Driver3 to listOf(0, 1).flatMap { car -> listOf(0, 1, 2).map { car to it } }.flatMap { (car, meters) ->
+            (1..9).map { weapon ->
+                frame(
+                    Field.Health to 1000, Field.Capacity to 1000, Field.Heat to 1000, Field.Condition to 0, Field.Vehicle to car, Field.Speed to 199, Field.Miles to 1,
+                    Field.Held to weapon, Field.Clip to 999, Field.Reserve to 9999, Field.Shown to if (meters == 1) 31 - 8 else 31, Field.TimeLeft to -599999,
+                    Field.Chase to 1, Field.Scene to weapon % 4, Field.Nearby to 16, Field.DriverMeters to meters, Field.DriverFirst to 0x103e8, Field.DriverSecond to 0x403e8,
+                ).put(0, *IntArray(32) { if (it % 2 == 0) (it * 900 shl 16) or (it * 400) else (it / 2 % 3 shl 16) or it * 11 })
+                    .put(52, "The Gator's best friends").put(58, "The Gator's best friends")
+            }
+        },
         PanelGame.GodHand to listOf(
             frame(
                 Field.Health to 2000, Field.Capacity to 2000, Field.Tension to 1000, Field.TensionCap to 1000, Field.TensionNeeded to 500, Field.Level to 4,
