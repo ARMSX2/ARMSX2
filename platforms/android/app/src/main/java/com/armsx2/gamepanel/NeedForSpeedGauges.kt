@@ -25,6 +25,11 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
     private val look = if (wanted) Look(0xff100d0a.toInt(), 0xff29211a.toInt(), 0xff292929.toInt(), 0xffffa51f.toInt())
         else Look(0xff0a0e0c.toInt(), 0xff1c2621.toInt(), 0xff15303d.toInt(), 0xffb4e655.toInt())
 
+    private val roads = object : RoadMap(look.accent) {
+        // Underground 2 lets a mark wait at the edge of its map, and Most Wanted only the goal.
+        override fun waits(sign: RoadSign) = !wanted || sign.goal
+    }
+
     /** How much of the map's width is on the page. */
     private var zoom = 0
 
@@ -59,67 +64,8 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
             heat(v, HEAT_X)
             return
         }
-        canvas.save()
-        path.rewind()
-        path.moveTo(LEFT, upper)
-        path.lineTo(LEFT + MAP_WIDTH, upper)
-        path.lineTo(LEFT + MAP_WIDTH, upper + mapHeight)
-        path.lineTo(LEFT, upper + mapHeight)
-        path.close()
-        canvas.clipPath(path)
-        // Units to a part of the map, and what of it is in the middle: the player, but nothing beyond the map's edges.
-        val size = mapHeight / SPANS[zoom]
-        val k = size / RoadSign.MAP
-        val roomX = (size - MAP_WIDTH) / 2 / k
-        val roomY = (size - mapHeight) / 2 / k
-        val east = v[Field.East].toFloat().coerceIn(-roomX, roomX)
-        val north = v[Field.North].toFloat().coerceIn(-roomY, roomY)
-        val x = middleX - east * k
-        val y = middleY + north * k
-        if (!picture("city", x - size / 2, y - size / 2, size, size)) {
-            for (i in -8..8) {
-                line(x + i * size / 16, y - size / 2, x + i * size / 16, y + size / 2, RULE)
-                line(x - size / 2, y + i * size / 16, x + size / 2, y + i * size / 16, RULE)
-            }
-        }
-        val route = v[Field.Route]
-        if (route > 1) {
-            path.rewind()
-            for (i in 0 until route) {
-                val px = x + v.pointX(RoadSign.ROUTE_AT + i) * k
-                val py = y - v.pointY(RoadSign.ROUTE_AT + i) * k
-                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-            }
-            for ((color, width) in listOf(Pen.BLACK to 15f, GOAL to 9f)) {
-                stroke(color, width)
-                paint.strokeJoin = Paint.Join.ROUND
-                canvas.drawPath(path, paint)
-            }
-        }
         val signs = List(v[Field.Nearby]) { RoadSign(v, it) }
-        val playerX = x + v[Field.East] * k
-        val playerY = y - v[Field.North] * k
-        // The first ones go on top, and the other cars over the player's own, whose arrow is larger than they are.
-        for (sign in signs.asReversed().filter { !it.kind.car } + null + signs.filter { it.kind.car }) {
-            if (sign == null) {
-                enlarged(pick(1f, 1.2f), playerX, playerY) { arrow(playerX, playerY, v[Field.Facing].toFloat()) }
-                continue
-            }
-            // Underground 2 lets a mark wait at the edge of its map, in its direction, and Most Wanted only the goal.
-            val dx = x + sign.east * k - middleX
-            val dy = y - sign.north * k - middleY
-            val room = min((MAP_WIDTH / 2 - 26f) / abs(dx).coerceAtLeast(1f), (mapHeight / 2 - 26f) / abs(dy).coerceAtLeast(1f))
-            val reach = if (wanted && !sign.goal) 1f else min(1f, room)
-            enlarged(pick(1f, 1.25f), middleX + dx * reach, middleY + dy * reach) {
-                sign(sign.kind, sign.done, sign.color, middleX + dx * reach, middleY + dy * reach,
-                    if (sign.goal) 16f else if (sign.kind.car) 10f else 13f)
-                if (sign.goal) {
-                    stroke(GOAL, 5f)
-                    canvas.drawCircle(middleX + dx * reach, middleY + dy * reach, 26f, paint)
-                }
-            }
-        }
-        canvas.restore()
+        with(roads) { map(v, signs, LEFT, upper, MAP_WIDTH, mapHeight, mapHeight / SPANS[zoom], pick(1f, 1.25f), pick(1f, 1.2f)) }
         signs.find { it.goal }?.let {
             val goal = "TO: " + it.kind.label
             enlarged(pick(1f, 1.3f), LEFT + 16f, upper + 16f) {
@@ -135,59 +81,6 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         hint() // to know its width
         box(LEFT + 16f, upper + mapHeight - pick(60f, 66f), paint.measureText(hint) + 24f, pick(44f, 50f), 0xd00d1210.toInt(), 14f)
         hint()
-    }
-
-    /** A mark as the game draws it: a disc for a shop, a ring for a race, a cross for one that is won. */
-    private fun Pen.sign(kind: RoadMark, done: Boolean, color: Int, x: Float, y: Float, radius: Float) {
-        val inner = radius * .62f
-        when {
-            done -> for (pass in 0..1) {
-                val c = if (pass == 0) Pen.BLACK else color
-                val w = if (pass == 0) radius * .85f else radius * .42f
-                line(x - inner, y - inner, x + inner, y + inner, c, w)
-                line(x - inner, y + inner, x + inner, y - inner, c, w)
-            }
-            kind == RoadMark.PursuitBreaker -> {
-                path.rewind()
-                path.moveTo(x - radius, y - radius * .8f)
-                path.lineTo(x + radius, y - radius * .8f)
-                path.lineTo(x, y + radius)
-                path.close()
-                for ((c, w) in listOf(Pen.BLACK to 9f, color to 4f)) {
-                    stroke(c, w)
-                    canvas.drawPath(path, paint)
-                }
-            }
-            kind.event -> {
-                stroke(Pen.BLACK, radius * .9f)
-                canvas.drawCircle(x, y, radius * .72f, paint)
-                stroke(color, radius * .5f)
-                canvas.drawCircle(x, y, radius * .72f, paint)
-            }
-            else -> {
-                disc(x, y, radius + if (kind.car) 5f else 3f, Pen.BLACK)
-                if (kind == RoadMark.Helicopter) disc(x, y, radius + 3f, INK)
-                disc(x, y, radius, color)
-                if (kind.car) disc(x, y, radius * .35f, Pen.BLACK)
-            }
-        }
-    }
-
-    private fun Pen.arrow(x: Float, y: Float, degrees: Float) {
-        canvas.save()
-        canvas.rotate(degrees, x, y)
-        path.rewind()
-        path.moveTo(x, y - 38f)
-        path.lineTo(x + 26f, y + 27f)
-        path.lineTo(x, y + 14f)
-        path.lineTo(x - 26f, y + 27f)
-        path.close()
-        stroke(Pen.BLACK, 11f)
-        paint.strokeJoin = Paint.Join.ROUND
-        canvas.drawPath(path, paint)
-        fill(look.accent)
-        canvas.drawPath(path, paint)
-        canvas.restore()
     }
 
     // ---- The dial ----------------------------------------------------------------------------------------------------
@@ -286,7 +179,7 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         kinds.forEachIndexed { i, sign ->
             val x = INSTRUMENTS + i / rows * (WIDTH / 2 + 6f)
             val y = top + i % rows * height + height / 2
-            enlarged(size / 26f, x + 20f, y) { sign(sign.kind, false, sign.color, x + 20f, y, 13f) }
+            enlarged(size / 26f, x + 20f, y) { with(roads) { symbol(sign.kind, false, sign.color, x + 20f, y, 13f) } }
             val name = sign.kind.label
             val left = x + 20f + size
             val cut = if (columns == 2 && name.length > 14) name.lastIndexOf(' ') else -1
@@ -475,9 +368,8 @@ internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
         private fun dialY(at: Float, radius: Float) = DIAL_Y + radius * sin((135 + 270 * at) * RADIAN)
         private const val RADIAN = 0.017453292f
 
-        private const val RULE = 0xff27464f.toInt()
         private const val DIM = 0xff93a39a.toInt()
-        private const val GOAL = 0xff52b4ff.toInt()
+        private const val GOAL = RoadMap.GOAL
         private const val GOLD = 0xffffd35c.toInt()
         private const val ORANGE = 0xffffa050.toInt()
         private const val GREEN = 0xffa4dc3c.toInt()
