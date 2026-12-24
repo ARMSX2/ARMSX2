@@ -96,7 +96,7 @@ class CustomDriverMaliSX2Test {
         assertNull(CustomDriver.maliSX2SwitchOffer(g57, emptyList(), null))
     }
 
-    // 0.5.1 is the first malisx2 that finds a G620 or G720.
+    // 0.5.1 is the first malisx2 that finds a G720.
     @Test
     fun aPackTooOldForAG720CountsAsNotInstalledThere() {
         assertNull(CustomDriver.installedMaliSX2(listOf(malisx2_050, malisx2_041), g720))
@@ -112,6 +112,7 @@ class CustomDriverMaliSX2Test {
     fun offersNothingOnAGpuTheListDoesNotOfferMaliSX2For() {
         assertNull(CustomDriver.maliSX2SwitchOffer("Adreno (TM) 650", listOf(malisx2_041), null))
         assertNull(CustomDriver.maliSX2SwitchOffer("Mali-T880", listOf(malisx2_041), null))
+        assertNull(CustomDriver.maliSX2SwitchOffer("Mali-G620 MC4", listOf(malisx2_051), null))
         assertNull(CustomDriver.maliSX2SwitchOffer(null, listOf(malisx2_041), null))
     }
 }

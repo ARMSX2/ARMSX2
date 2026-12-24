@@ -312,13 +312,14 @@ const char* GSUtil::AndroidAutoRendererReason()
 bool GSUtil::IsMalisx2Model(u16 model_number)
 {
 	// The app offers the driver by a list of its own: MALISX2_SUPPORTED_MALI in CustomDriver.kt.
+	// The G620 is in neither: two chips have that name, and malisx2 drives one of them.
 	switch (model_number)
 	{
 		case 31: case 51: case 52: case 76: // Bifrost, arch 7. Its arch 6 parts are the G71 and G72.
 		case 57: case 68: case 77: case 78: // Valhall, arch 9
 		case 310: case 510: case 610: case 710: // arch 10
 		case 615: case 715: // arch 11
-		case 620: case 720: // arch 12
+		case 720: // arch 12
 			return true;
 		default:
 			return false;

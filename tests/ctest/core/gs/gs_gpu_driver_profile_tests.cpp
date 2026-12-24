@@ -671,12 +671,12 @@ TEST(GSGpuDriverProfile, AutoResolvesToVulkanOnMt6897)
 		kMaliR44p1GlVendor, kMaliR44p1GlRenderer, kMaliR44p1GlVersion, kMt6897LinuxHints));
 }
 
-// A Mali that malisx2 does not drive keeps OpenGL: the arch 6 Bifrost parts (G71, G72), Midgard, and
-// the 5th-gen parts of arch 13 (G625, G725, G925). The GL fetch path is the fast one there, and none
+// A Mali that malisx2 does not drive keeps OpenGL: the arch 6 Bifrost parts (G71, G72), Midgard, the
+// G620, whose name is that of two chips, and the 5th-gen parts of arch 13 (G625, G725, G925). The GL fetch path is the fast one there, and none
 // of these were measured on Vulkan.
 TEST(GSGpuDriverProfile, AutoStaysOnOpenGLForTheMaliPartsMalisx2DoesNotDrive)
 {
-	for (const char* renderer : {"Mali-G71 MP20", "Mali-G71 MP2", "Mali-G72 MP12", "Mali-G72 MP3", "Mali-G625 MC6",
+	for (const char* renderer : {"Mali-G71 MP20", "Mali-G71 MP2", "Mali-G72 MP12", "Mali-G72 MP3", "Mali-G620", "Mali-G620 MC4", "Mali-G625 MC6",
 			 "Mali-G725 MC6", "Immortalis-G925 MC12", "Mali-T880 MP12"})
 	{
 		EXPECT_FALSE(AutoPrefersVulkan(kMaliR44p1GlVendor, renderer, kMaliR44p1GlVersion)) << renderer;
@@ -739,7 +739,7 @@ TEST(GSGpuDriverProfile, AutoResolvesToVulkanForEveryKnownName)
 			 "Mali-G78AE", "Mali-G78AE MC10", "Mali-G310", "Mali-G510 MC2", "Mali-G610", "Mali-G610 MC4",
 			 "Mali-G710", "Mali-G710 MP7",
 			 "Mali-G615", "Mali-G615 MC6", "Mali-G715", "Mali-G715 MC7", "Mali-G715-Immortalis MC11",
-			 "Mali-G620", "Mali-G620 MC4", "Mali-G720 MC7", "Mali-G720-Immortalis MC12", "Immortalis-G720 MC12"})
+			 "Mali-G720", "Mali-G720 MC7", "Mali-G720-Immortalis MC12", "Immortalis-G720 MC12"})
 	{
 		EXPECT_TRUE(AutoPrefersVulkan(kMaliR44p1GlVendor, renderer, kMaliR44p1GlVersion)) << renderer;
 		EXPECT_NE(std::string(GSUtil::AndroidAutoRendererReason()).find("which malisx2 drives"), std::string::npos)
@@ -806,9 +806,9 @@ TEST(GSGpuDriverProfile, AutoResolvesToVulkanOnTheBifrostArch7Parts)
 // The list on its own, against the numbers beside it.
 TEST(GSGpuDriverProfile, TheModelsThatMalisx2Drives)
 {
-	for (u16 model : {31, 51, 52, 57, 68, 76, 77, 78, 310, 510, 610, 615, 620, 710, 715, 720})
+	for (u16 model : {31, 51, 52, 57, 68, 76, 77, 78, 310, 510, 610, 615, 710, 715, 720})
 		EXPECT_TRUE(GSUtil::IsMalisx2Model(model)) << model;
-	for (u16 model : {0, 1, 71, 72, 625, 725, 925})
+	for (u16 model : {0, 1, 71, 72, 620, 625, 725, 925})
 		EXPECT_FALSE(GSUtil::IsMalisx2Model(model)) << model;
 }
 

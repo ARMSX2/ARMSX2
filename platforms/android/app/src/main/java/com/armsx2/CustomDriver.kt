@@ -65,25 +65,26 @@ object CustomDriver {
 
     /** The GPUs our MaliSX2 packs drive: every Mali of arch 7 (Bifrost G31, G51, G52, G76), arch 9
      *  (Valhall G57, G68, G77, G78 — G78AE included), arch 10 (G310, G510, G610, G710), arch 11
-     *  (G615, G715 — Immortalis-G715 included) and arch 12 (G620, G720 — Immortalis-G720 included).
+     *  (G615, G715 — Immortalis-G715 included) and arch 12 (G720 — Immortalis-G720 included).
      *  Not the arch 6 Bifrost parts (G71, G72), not Midgard (T-series), not the later 5th-gen parts
-     *  (G625, G725, G925, G1). GL_RENDERER reads like "Mali-G57 MC2" or "Mali-G715-Immortalis
+     *  (G625, G725, G925, G1). Nor the G620: two chips have that name, malisx2 drives one of them, and
+     *  with a pack that finds no GPU no game starts. GL_RENDERER reads like "Mali-G57 MC2" or "Mali-G715-Immortalis
      *  MC11". No \b after the number so "G78AE" matches; (?!\d) keeps a longer model number from
      *  matching on its prefix (G31 against G310, G51 against G510). Older releases drive fewer of
      *  these: 0.3.1 to 0.4.1 the G52, G76, arch 9 and arch 11 only, 0.5.0 all but arch 12
      *  ([isMaliSX2TooOld]). The core has the same list, by which Auto picks Vulkan (GSUtil::IsMalisx2Model). */
     private val MALISX2_SUPPORTED_MALI =
-        Regex("""\bG(?:31|51|52|57|68|76|77|78|310|510|610|615|620|710|715|720)(?!\d)""", RegexOption.IGNORE_CASE)
+        Regex("""\bG(?:31|51|52|57|68|76|77|78|310|510|610|615|710|715|720)(?!\d)""", RegexOption.IGNORE_CASE)
     internal fun isMaliSX2Supported(renderer: String?): Boolean =
         renderer != null &&
             (renderer.contains("Mali", ignoreCase = true) || renderer.contains("Immortalis", ignoreCase = true)) &&
             MALISX2_SUPPORTED_MALI.containsMatchIn(renderer)
 
-    private val MALISX2_ARCH12_MALI = Regex("""\bG(?:620|720)(?!\d)""", RegexOption.IGNORE_CASE)
+    private val MALISX2_ARCH12_MALI = Regex("""\bG720(?!\d)""", RegexOption.IGNORE_CASE)
     private val RELEASE_NUMBER = Regex("""(\d+)\.(\d+)\.(\d+)""")
 
     /** Whether the malisx2 release named [release] ("v0.5.1", "malisx2 0.5.1 (308fe121c7)") came out
-     *  before the GPU [renderer] names was supported, so that it finds no GPU there: the G620 and
+     *  before the GPU [renderer] names was supported, so that it finds no GPU there: the
      *  G720 came with 0.5.1. A name without a release number counts as old. The core applies the
      *  same rule to the Linux packs (DriverPacks::IsPackTooOldForGpu). */
     internal fun isMaliSX2TooOld(release: String, renderer: String?): Boolean {

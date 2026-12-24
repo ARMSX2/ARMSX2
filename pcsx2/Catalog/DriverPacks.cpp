@@ -332,13 +332,14 @@ namespace DriverPacks
 			end++;
 		const std::string name = Lowercase(gpuinfo.substr(start, end - start));
 		// kbase's names for the parts of malisx2's arches; anything else (Midgard's T-series, the
-		// G71/G72, the G725 and later) is not malisx2's.
+		// G71/G72, the G725 and later) is not malisx2's. Nor is a G620 without a product id, which would
+		// tell the one that malisx2 knows from the other.
 		static constexpr std::pair<const char*, unsigned> names[] = {
 			{"mali-g31", 7}, {"mali-g51", 7}, {"mali-g52", 7}, {"mali-g76", 7},
 			{"mali-g57", 9}, {"mali-g68", 9}, {"mali-g77", 9}, {"mali-g78", 9}, {"mali-g78ae", 9},
 			{"mali-g310", 10}, {"mali-g510", 10}, {"mali-g610", 10}, {"mali-g710", 10},
 			{"mali-g615", 11}, {"mali-g715", 11}, {"mali-g715-immortalis", 11},
-			{"mali-g620", 12}, {"mali-g720", 12}, {"mali-g720-immortalis", 12}};
+			{"mali-g720", 12}, {"mali-g720-immortalis", 12}};
 		for (const auto& [known, arch] : names)
 		{
 			if (name == known)

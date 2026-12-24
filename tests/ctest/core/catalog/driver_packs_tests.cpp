@@ -623,7 +623,7 @@ TEST(DriverPacksGpu, TheHexDecidesAndTheNameStandsInWhenThereIsNone)
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G31 1 cores r0p0"));
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G310 1 cores r0p0"));
 	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G72 12 cores r0p3"));
-	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G620 4 cores r0p0"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G620 4 cores r0p0")); // two chips have this name
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G720 7 cores r0p0"));
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G720-Immortalis 12 cores r0p0"));
 	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G725 7 cores r0p0"));
@@ -1115,7 +1115,7 @@ TEST(DriverPacksListing, AMaliG720IsOfferedOnlyTheReleasesThatDriveIt)
 
 	const std::vector<std::string> since_051 = {"v1.0.0", "v0.10.0", "v0.5.1"};
 	EXPECT_EQ(tags_on("Mali-G720 7 cores r0p0 0xC870\n"), since_051);
-	EXPECT_EQ(tags_on("Mali-G620 4 cores r0p0\n"), since_051);
+	EXPECT_EQ(tags_on("Mali-G620 4 cores r0p0 0xC870\n"), since_051);
 	const std::vector<std::string> all = {"v1.0.0", "v0.10.0", "v0.5.1", "v0.5.0"};
 	EXPECT_EQ(tags_on("Mali-G615 6 cores r1p3 0xB8A3\n"), all);
 	EXPECT_EQ(tags_on(RK3562_GPUINFO.c_str()), all);
