@@ -48,12 +48,14 @@ namespace GamePanels
 
 		/// The game has a number for each of the counters. A task of the chapter has three: which one it is, or 0 without one, how
 		/// far he is and how far he can get. TASK_NAMES has the number of the text for each task.
-		constexpr u32 FIRST_COUNTER = 0x10, CRITICALS = 3, ACCURACY = 10, KILLCHAINS = 52;
+		constexpr u32 FIRST_COUNTER = 0x10, CRITICALS = 3, ACCURACY = 10, CHAPTER = 14, KILLCHAINS = 52;
 		constexpr struct
 		{
 			u32 name, now, most;
 		} TASKS[DIRGE_TASKS] = {{42, 16, 17}, {43, 33, 34}, {44, 35, 36}, {45, 37, 38}};
 		constexpr u32 TASK_NAMES = 0x479558, TASK_COUNT = 40;
+		/// The same for the chapters. Their names come after those of the tasks in the picture "tasks".
+		constexpr u32 CHAPTER_NAMES = 0x479470, CHAPTER_COUNT = 15;
 
 		/// The texts of the game are in groups of 1024. Each group has the number of its texts, and then where they are.
 		constexpr u32 TEXTS = 0x1fe0020, TEXT_GROUPS = 0x1fe0028;
@@ -548,6 +550,8 @@ namespace GamePanels
 			f[Killchains] = counter(KILLCHAINS);
 			f[Accuracy] = counter(ACCURACY);
 			f[Criticals] = counter(CRITICALS);
+			if (const s32 chapter = counter(CHAPTER); chapter > 0 && chapter < static_cast<s32>(CHAPTER_COUNT))
+				f[Chapter] = static_cast<s32>(TASK_COUNT) + chapter;
 			for (const auto& [name, now, most] : TASKS)
 			{
 				if (const s32 task = counter(name); task > 0 && task < static_cast<s32>(TASK_COUNT))
@@ -657,10 +661,11 @@ namespace GamePanels
 		bool GatherTasks(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
-			std::vector<TaskName> tasks(TASK_COUNT);
-			for (u32 i = 1; i < TASK_COUNT; i++)
+			std::vector<TaskName> tasks(TASK_COUNT + CHAPTER_COUNT);
+			for (u32 i = 1; i < tasks.size(); i++)
 			{
-				const u32 number = m.Read(TASK_NAMES + i * 4), group = number < m.Read(TEXTS) ? m.Object(TEXT_GROUPS + (number >> 10) * 4) : 0;
+				const u32 number = m.Read(i < TASK_COUNT ? TASK_NAMES + i * 4 : CHAPTER_NAMES + (i - TASK_COUNT) * 4);
+				const u32 group = number < m.Read(TEXTS) ? m.Object(TEXT_GROUPS + (number >> 10) * 4) : 0;
 				if (!group || (number & 0x3ff) >= m.Read<u16>(group))
 					return false;
 				const u8* text = memory.data() + group + m.Read<u16>(group + 2 + (number & 0x3ff) * 2);

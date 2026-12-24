@@ -70,7 +70,7 @@ internal enum class Field {
     GadgetL1, GadgetL2, GadgetR2, Goals, Gems, DarkEco, LightEco, Guns, Powers, Changed, Event, Pilot, LapRecord,
     Factor, Aim, Medal, AimCount, Eliminated,
     StoryStep, LimitForm, LimitLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Tasks,
-    Points,
+    Chapter, Points,
 }
 
 /** One sample of a game's own gauges. */

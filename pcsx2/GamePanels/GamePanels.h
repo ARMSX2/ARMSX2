@@ -286,6 +286,7 @@ namespace GamePanels
 		Accuracy, // in percent
 		Criticals,
 		Tasks, // what else the game counts in this chapter, such as civilians that he has saved
+		Chapter, // the row of its name in a picture of the panel, or 0
 		Points,
 	};
 

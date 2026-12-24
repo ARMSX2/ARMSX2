@@ -141,7 +141,7 @@ internal class DirgeGauges : GameGauges() {
         val countHeight = grow(48f, 60f)
         val countTop = goalTop - countHeight * perRow.size
         val from = top + head
-        goal(goalTop, bottom - 4f - goalTop)
+        goal(v, goalTop, bottom - 4f - goalTop)
         counters(v, countTop, countHeight, perRow)
         val height = countTop - 8f - from
         if (open && v[Field.Scene] > 0) {
@@ -592,13 +592,15 @@ internal class DirgeGauges : GameGauges() {
         }
     }
 
-    private fun Pen.goal(y: Float, h: Float) {
+    private fun Pen.goal(v: GamePanelFrame, y: Float, h: Float) {
         fill(0xffffffff.toInt())
         paint.shader = LinearGradient(left, 0f, right, 0f, 0xff200a08.toInt(), 0xffa02a1c.toInt(), Shader.TileMode.CLAMP)
         canvas.drawRect(left, y, right, y + h, paint)
         paint.shader = null
         line(left, y, right, y, 0xffb06a60.toInt(), 2f)
-        write(goal[1], EDGE + 6f, y + h / 2, h * .46f, Pen.INK, room = WIDTH - 2 * EDGE - 12f)
+        val chapter = tasks.getOrElse(v[Field.Chapter]) { "" }
+        val used = write(chapter, WIDTH - EDGE - 6f, y + h / 2, h * .36f, 0xffe8b8a8.toInt(), RIGHT, 420f)
+        write(goal[1], EDGE + 6f, y + h / 2, h * .46f, Pen.INK, room = WIDTH - 2 * EDGE - 40f - used)
     }
 
     companion object {
