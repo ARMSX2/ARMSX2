@@ -72,6 +72,24 @@ class LoadOnBootTest {
         assertFalse(stillToBeLoaded())
     }
 
+    /** From the menu, say. The state that waits would be loaded over it. */
+    @Test fun aStateThePlayerLoadsHimselfStays() {
+        MainActivityRuntime.eState.value = EmuState.PAUSED
+        look(10)
+        MainActivityRuntime.onStateLoaded()
+        MainActivityRuntime.eState.value = EmuState.RUNNING
+        look(3)
+        assertFalse(stillToBeLoaded())
+        assertTrue(waiting.isEmpty())
+    }
+
+    @Test fun theNextGameDoesNotGetTheState() {
+        field("quickStateSession").set(null, Any())
+        look(1)
+        assertFalse(stillToBeLoaded())
+        assertTrue(waiting.isEmpty())
+    }
+
     @Test fun aGameThatIsClosedWhileThePlayerIsAwayIsGivenUp() {
         outOfSight(true)
         look(1)

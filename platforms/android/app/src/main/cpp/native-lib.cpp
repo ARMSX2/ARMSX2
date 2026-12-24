@@ -208,6 +208,7 @@ static JavaVM*    s_jvm              = nullptr;
 static jclass     s_NativeApp_class  = nullptr;  // GlobalRef
 static jmethodID  s_vmSetPaused_mid  = nullptr;
 static jmethodID  s_onDiscProgramStarted_mid = nullptr;
+static jmethodID  s_onStateLoaded_mid = nullptr;
 static jmethodID  s_onPadRumble_mid  = nullptr;
 static jmethodID  s_playSound_mid    = nullptr;
 static jmethodID  s_onAutoTuneCommitted_mid = nullptr;
@@ -465,6 +466,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
         env->DeleteLocalRef(local);
         s_vmSetPaused_mid = env->GetStaticMethodID(s_NativeApp_class, "vmSetPaused", "(Z)V");
         s_onDiscProgramStarted_mid = env->GetStaticMethodID(s_NativeApp_class, "onDiscProgramStarted", "(Ljava/lang/String;)V");
+        s_onStateLoaded_mid = env->GetStaticMethodID(s_NativeApp_class, "onStateLoaded", "()V");
         s_onPadRumble_mid = env->GetStaticMethodID(s_NativeApp_class, "onPadRumble", "(III)V");
         s_playSound_mid   = env->GetStaticMethodID(s_NativeApp_class, "playSound", "(Ljava/lang/String;)V");
         s_onAutoTuneCommitted_mid = env->GetStaticMethodID(s_NativeApp_class, "onAutoTuneCommitted",
@@ -5622,6 +5624,14 @@ void Host::OnSaveStateLoading(const std::string_view filename)
 
 void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successful)
 {
+    // The CPU thread, which the app created in Java.
+    JNIEnv* env = nullptr;
+    if (was_successful && s_jvm && s_onStateLoaded_mid &&
+        s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
+        env->CallStaticVoidMethod(s_NativeApp_class, s_onStateLoaded_mid);
+        if (env->ExceptionCheck())
+            env->ExceptionClear();
+    }
 }
 
 void Host::OnSaveStateSaved(const std::string_view filename)

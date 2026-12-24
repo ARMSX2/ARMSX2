@@ -1377,6 +1377,11 @@ public class NativeApp {
 		MainActivityRuntime.onDiscProgramStarted(serial);
 	}
 
+	/** Called from native (the CPU thread) when a state has been loaded. */
+	public static void onStateLoaded() {
+		MainActivityRuntime.onStateLoaded();
+	}
+
 	public static void vmSetPaused(boolean paused) {
 		new Handler(Looper.getMainLooper()).post(() -> {
 			// Pause/resume callbacks can arrive after the user has already

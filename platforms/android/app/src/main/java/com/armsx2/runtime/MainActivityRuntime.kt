@@ -2038,7 +2038,8 @@ open class MainActivityRuntime : ComponentActivity() {
         @Volatile
         var pendingAutoLoadOnBoot = false
 
-        /** The load asked for with the launch waits until the game shows a picture (onVmRunning). Main thread only. */
+        /** The load asked for with the launch waits until the game shows a picture (onVmRunning). Main thread only.
+         *  Set to false, it ends the wait. */
         private var loadsOnBoot = false
 
         @Volatile
@@ -2267,6 +2268,12 @@ open class MainActivityRuntime : ComponentActivity() {
             })
         }
 
+        /** The core has loaded a state, whoever asked for it. None is to be loaded at the start of the game any more. */
+        @JvmStatic
+        fun onStateLoaded() {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { loadsOnBoot = false }
+        }
+
         /** Fired when the VM reaches RUNNING (from NativeApp.vmSetPaused). If the
          *  user enabled auto-load-on-boot, restore the autosave state once — but only
          *  after the renderer is actually presenting frames (polls getPresentedFrameCount),
@@ -2285,6 +2292,7 @@ open class MainActivityRuntime : ComponentActivity() {
             pendingSlotLoadOnBoot = null
             pendingFileLoadOnBoot = null
             pendingAutoLoadOnBoot = false
+            val session = quickStateSession
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
             val tryLoad = object : Runnable {
                 var attempts = 0
@@ -2295,8 +2303,13 @@ open class MainActivityRuntime : ComponentActivity() {
                     handler.postDelayed(this, 250)
                 }
                 override fun run() {
+                    // The player has loaded a state himself (onStateLoaded), which this one would replace.
+                    if (!loadsOnBoot) {
+                        requestedFile?.onResult?.invoke(true)
+                        return
+                    }
                     loadsOnBoot = false
-                    if (vmStopInProgress || eState.value == EmuState.STOPPED) {
+                    if (vmStopInProgress || eState.value == EmuState.STOPPED || session !== quickStateSession) {
                         requestedFile?.onResult?.invoke(false)
                         return
                     }
