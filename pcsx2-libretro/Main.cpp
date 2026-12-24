@@ -314,6 +314,7 @@ bool LibretroCore::InitializeConfig()
 
 void Host::CommitBaseSettingChanges()
 {
+	auto lock = Host::GetSettingsLock();
 	if (!s_base_settings)
 		return;
 	Error err;
