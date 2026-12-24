@@ -40,6 +40,8 @@ namespace
 		bool dthe = false;
 		bool alpha_test_keep = false;
 		bool alpha_test_split = false;
+		bool paletted = false; ///< modulate by a PSMT8 texture, alpha from the vertices
+		u32 palette_entry = 0; ///< one entry of its palette; the rest are black
 	};
 
 	class GSOverOneTwoPass : public Fixture
@@ -118,6 +120,23 @@ namespace
 				p.Reg(GIF_A_D_REG_DTHE, r);
 			}
 
+			if (dr.paletted)
+			{
+				m_gs->m_mem.WritePixel32(3, 0, dr.palette_entry, 0x3000, 1);
+				Texture(p, 0x2000, PSMT8);
+				r.U64 = 0;
+				r.TEX0.TBP0 = 0x2000;
+				r.TEX0.TBW = 8;
+				r.TEX0.PSM = PSMT8;
+				r.TEX0.TW = 9;
+				r.TEX0.TH = 9;
+				r.TEX0.TFX = TFX_MODULATE;
+				r.TEX0.CBP = 0x3000;
+				r.TEX0.CPSM = PSMCT32;
+				r.TEX0.CLD = 1;
+				p.Reg(GIF_A_D_REG_TEX0_1, r);
+			}
+
 			const u8 lo = dr.alpha_min, hi = dr.alpha_max;
 			for (int i = 0; i < 6; i++)
 				p.VertexRGBA((i / 2) * 32 * 16, (i & 1) * 64 * 16, 1, 0, 0, 0x40, 0x60, 0x20, (i & 1) ? hi : lo);
@@ -126,6 +145,8 @@ namespace
 			prim.PRIM = GS_TRIANGLESTRIP;
 			prim.IIP = 1;
 			prim.ABE = 1;
+			prim.TME = dr.paletted;
+			prim.FST = dr.paletted;
 			const u32 before = m_device->m_draws;
 			p.Send(*m_gs, prim);
 			ASSERT_EQ(m_device->m_draws, before + 1) << "the draw never reached the backend";
@@ -484,4 +505,39 @@ TEST(GSBlendMultiPass, ApplyToLeavesTheSoftwareBlendBitsUnlessAskedTo)
 	// As or Af for the multiplier.
 	EXPECT_EQ(cleared.blend_c, 1u);
 	EXPECT_TRUE(cleared.key_lo != kept.key_lo || cleared.key_hi != kept.key_hi);
+}
+
+// (Cs - Cd) * As + Cd with a texture whose palette is all black: Cd * (1 - As), which the blend unit clamps to
+// the right answer for any As. Kingdom Hearts' pool of darkness, layers over each other in one draw.
+TEST_F(GSOverOneTwoPass, ABlackPaletteNeedsNoDestinationRead)
+{
+	BringUp();
+	CopyRoad();
+	Draw dr;
+	dr.a = 0;
+	dr.b = 1;
+	dr.d = 1;
+	dr.paletted = true;
+	Strip(dr);
+	EXPECT_TRUE(m_device->m_blend.enable);
+	EXPECT_EQ(m_device->m_blend.src_factor, GSDevice::CONST_ZERO);
+	EXPECT_EQ(m_device->m_blend.dst_factor, GSDevice::INV_SRC1_COLOR);
+	EXPECT_EQ(m_device->m_blend.op, GSDevice::OP_ADD);
+	EXPECT_FALSE(m_device->m_require_one_barrier);
+	EXPECT_FALSE(m_device->m_blend_multi_pass.enable);
+}
+
+// One entry with a colour, and the source counts again.
+TEST_F(GSOverOneTwoPass, APaletteWithAColourKeepsItsBlend)
+{
+	BringUp();
+	CopyRoad();
+	Draw dr;
+	dr.a = 0;
+	dr.b = 1;
+	dr.d = 1;
+	dr.paletted = true;
+	dr.palette_entry = 0x00000100;
+	Strip(dr);
+	ExpectPromoted();
 }
