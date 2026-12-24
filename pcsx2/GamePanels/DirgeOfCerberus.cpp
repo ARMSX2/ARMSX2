@@ -32,7 +32,7 @@ namespace GamePanels
 		constexpr u32 GROUP_WAY = 0x48, SLIDING_IN = 1, SLIDING_OUT = 3;
 
 		/// A list of what is known about each person, starting with the number of the one who is played.
-		constexpr u32 PERSONS = 0x46d400, PERSONS_COUNT = 0x100;
+		constexpr u32 PERSONS = 0x46d400;
 		constexpr u32 MOST_HEALTH = 4, MOST_MAGIC = 8, HEALTH = 0x20, MAGIC = 0x24, AILMENTS = 0x64, BAG = 0x80, GUNS = 0x84;
 		constexpr s32 MOST = 9999;
 
@@ -79,7 +79,7 @@ namespace GamePanels
 		/// The part of the game that is loaded. It has a program that says which map there is, and the texts for it.
 		constexpr u32 AREA = 0x47cc70, AREA_FLAGS = 0x38, AREA_PROGRAM = 0x9c, AREA_PROGRAM_SIZE = 0xa0, AREA_TEXTS = 0xa4;
 		constexpr u32 FLAG_MASKS = 0x47ccb0, STEP_FLAG = 63;
-		constexpr u32 PROGRAM_LEAST = 0x40, PROGRAM_MOST = 0x4000, TEXTS_LEAST = 0x28, TEXTS_MOST = 0x4000;
+		constexpr u32 PROGRAM_MOST = 0x4000, TEXTS_LEAST = 0x28, TEXTS_MOST = 0x4000;
 		constexpr u32 MIXING_TABLE = 0x47dc10, MIXING_TABLE_SIZE = 256;
 
 		constexpr float PICTURE = 512, PART = 16; // the map's pixels, and the parts of one that places are given in
@@ -171,7 +171,6 @@ namespace GamePanels
 				, m_open(std::memcmp(file.data(), "SSSS", 4) == 0)
 				, m_start(m_open ? address : 0)
 				, m_constants(Place(0x18))
-				, m_constant_count(Read16(8))
 			{
 			}
 
@@ -223,7 +222,7 @@ namespace GamePanels
 							at += 3;
 							break;
 						case 0x57:
-							m_used = std::max(m_used, 1u) - 1;
+							Pop();
 							at++;
 							break;
 						case 0xa7:
@@ -232,14 +231,14 @@ namespace GamePanels
 						case 0xaa:
 						{
 							const u32 from = (at + 4) & ~3u;
-							const s32 value = static_cast<s32>(Pop()), low = Big(code + from + 4, 4), high = Big(code + from + 8, 4);
-							at += Big(code + from + (value >= low && value <= high ? 12 + 4 * (value - low) : 0), 4);
+							const s32 value = PopWhole(), low = Big(code + from + 4, 4), high = Big(code + from + 8, 4);
+							at += Big(code + from + (value >= low && value <= high ? 12 + 4 * (u32(value) - u32(low)) : 0), 4);
 							break;
 						}
 						case 0xab:
 						{
 							const u32 from = (at + 4) & ~3u, pairs = std::min<u32>(Big(code + from + 4, 4), 256);
-							const s32 value = static_cast<s32>(Pop());
+							const s32 value = PopWhole();
 							u32 to = from;
 							for (u32 i = 0; i < pairs && to == from; i++)
 							{
@@ -289,7 +288,7 @@ namespace GamePanels
 				return value;
 			}
 
-			u32 Constant(u32 number) const { return m_constants + std::min(number, m_constant_count) * 16; }
+			u32 Constant(u32 number) const { return m_constants + number * 16; }
 			std::string Text(u32 number)
 			{
 				const u32 constant = Constant(number), length = std::min<u32>(Read16(constant + 8), 32), from = Place(constant + 12);
@@ -305,6 +304,12 @@ namespace GamePanels
 					m_stack[m_used++] = value;
 			}
 			float Pop() { return m_used ? m_stack[--m_used] : 0; }
+			/// In a damaged program it can be anything.
+			s32 PopWhole()
+			{
+				const float value = Pop();
+				return std::abs(value) < 1e9f ? static_cast<s32>(value) : 0;
+			}
 
 			void PushConstant(u32 number)
 			{
@@ -331,20 +336,20 @@ namespace GamePanels
 					map.size = Pop();
 					map.z = Pop();
 					map.x = Pop();
-					map.number = static_cast<s32>(Pop());
+					map.number = PopWhole();
 				}
 				else if (name == "setMapString")
 				{
-					map.place = Text(static_cast<u32>(Pop()));
+					map.place = Text(static_cast<u32>(PopWhole()));
 				}
 				else if (name == "setMapMissionString")
 				{
-					map.goal = Text(static_cast<u32>(Pop()));
+					map.goal = Text(static_cast<u32>(PopWhole()));
 				}
 				else if (name == "addMapMarker")
 				{
 					const float z = Pop(), x = Pop();
-					const s32 kind = static_cast<s32>(Pop());
+					const s32 kind = PopWhole();
 					if (map.count < map.marks.size() && kind >= 0 && kind < 8)
 						map.marks[map.count++] = {kind, x, z};
 				}
@@ -359,7 +364,7 @@ namespace GamePanels
 			u32 m_block = 0;
 			u8 m_bytes[8] = {};
 			bool m_open;
-			u32 m_start, m_constants, m_constant_count;
+			u32 m_start, m_constants;
 			std::array<float, 8> m_stack;
 			u32 m_used = 0;
 		};
@@ -379,7 +384,7 @@ namespace GamePanels
 		bool FindMap(const Memory& m, u32 area, AreaMap& map)
 		{
 			const u32 program = m.Object(area + AREA_PROGRAM), size = m.Read(area + AREA_PROGRAM_SIZE);
-			if (!program || size < PROGRAM_LEAST || size > PROGRAM_MOST || size > m.bytes.size() - program)
+			if (!program || size > PROGRAM_MOST || size > m.bytes.size() - program)
 				return false;
 			return AreaProgram(m.bytes.subspan(program, size), program, m.bytes.data() + MIXING_TABLE).Run(Step(m, area), map) &&
 				   map.number < DIRGE_MAPS;
@@ -483,8 +488,7 @@ namespace GamePanels
 			const u32 way = gauges ? m.Read<u8>(gauges + GROUP_WAY) : 0;
 			if (way < SLIDING_IN || way > SLIDING_OUT)
 				return false;
-			const u32 played = m.Read(persons);
-			const u32 person = played < PERSONS_COUNT ? m.Object(persons + 12 + played * 4) : 0;
+			const u32 person = m.Object(persons + 12 + m.Read(persons) * 4);
 			const u32 bag = person ? m.Object(person + BAG) : 0, guns = person ? m.Object(person + GUNS) : 0;
 			const u32 places = bag ? m.Object(bag + BAG_PLACES) : 0, first_gun = guns ? m.Object(guns + FIRST_GUN) : 0;
 			if (!places || !first_gun)
@@ -617,7 +621,7 @@ namespace GamePanels
 						text += static_cast<char>(*from);
 					continue;
 				}
-				if (++from >= end)
+				if (++from >= end || !*from)
 					break;
 				for (size_t i = 0; i < std::size(SIGNS); i++)
 				{
