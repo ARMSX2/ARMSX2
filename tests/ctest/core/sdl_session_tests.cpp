@@ -563,6 +563,33 @@ TEST(SDLSession, AResetKeepsTheButtonsOfANeGconAndAJogcon)
 	}
 }
 
+// The stick of a DualShock 2 is scaled up. The whammy bar, the twist and the dial of the others are not.
+TEST(SDLSession, WithoutAKnownControllerAResetGivesEveryPortTheDefaultsOfItsType)
+{
+	for (const char* type : {"Guitar", "NeGcon", "Jogcon", "DualShock2"})
+	{
+		SCOPED_TRACE(type);
+		MemorySettingsInterface si;
+		SetUpHandheld(si);
+		for (const char* pad : {"Pad1", "Pad2"})
+		{
+			si.SetStringValue(pad, "Type", type);
+			si.SetFloatValue(pad, "AxisScale", 0.5f);
+			si.SetFloatValue(pad, "Deadzone", 0.5f);
+		}
+
+		SDLFrontend::ResetSettings(si, false, false, true, true, false);
+		for (const char* pad : {"Pad1", "Pad2"})
+		{
+			SCOPED_TRACE(pad);
+			EXPECT_EQ(si.GetStringValue(pad, "Type", ""), type);
+			// As Pad::LoadConfig() reads them.
+			EXPECT_EQ(si.GetFloatValue(pad, "AxisScale", Pad::DEFAULT_STICK_SCALE), std::string_view(type) == "DualShock2" ? 1.33f : 1.0f);
+			EXPECT_EQ(si.GetFloatValue(pad, "Deadzone", Pad::DEFAULT_STICK_DEADZONE), 0.0f);
+		}
+	}
+}
+
 // Without its button nothing opens the pause menu, where a game is left.
 TEST(SDLSession, AResetOfTheControllersKeepsTheHotkeys)
 {

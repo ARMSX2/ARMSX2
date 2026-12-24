@@ -37,9 +37,17 @@ void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, 
 	Pad::CopyConfiguration(&si, old, false, false, true);
 	if (controllers && !Pad::MapControllerWithPauseMenu(si, 0, controller))
 	{
-		// The type of a port says which buttons it has. By default only the first port has any.
+		// The type of a port says which buttons and settings it has. By default only the first port has any.
 		for (u32 port = 0; port < Pad::NUM_CONTROLLER_PORTS; port++)
-			si.CopyStringValue(old, Pad::GetConfigSection(port).c_str(), "Type");
+		{
+			const std::string section = Pad::GetConfigSection(port);
+			si.CopyStringValue(old, section.c_str(), "Type");
+			if (const Pad::ControllerInfo* const info = Pad::GetConfigControllerType(si, section.c_str(), port))
+			{
+				for (const SettingInfo& setting : info->settings)
+					setting.SetDefaultValue(&si, section.c_str(), setting.name);
+			}
+		}
 		Pad::CopyConfiguration(&si, old, false, true, false);
 	}
 }
