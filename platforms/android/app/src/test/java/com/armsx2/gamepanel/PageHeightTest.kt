@@ -317,6 +317,20 @@ class PageHeightTest {
                 Field.Held to 15, Field.Equipped to 12, Field.Weapons to 0xcd9d0b, *place,
             ).put(18, 0, 7, 90, 45, 2)
         },
+        PanelGame.ValkyrieProfile2 to listOf(
+            frame(Field.ValkyriePlace to 1, Field.Members to 1),
+            frame(Field.ValkyriePlace to 1, Field.Members to 4),
+            frame(Field.ValkyriePlace to 2, Field.Members to 4, Field.Mapped to 5, Field.Treasures to 100, Field.Explored to 100).put(16, *IntArray(6) { 0x01010101 }),
+            *Array(9) { count ->
+                frame(
+                    Field.ValkyriePlace to 3, Field.Members to 4, Field.ActionPoints to 100, Field.HeatLeft to 100, Field.Leading to count % 5 - 1, Field.Nearby to count,
+                    Field.Selected to count - 1,
+                ).put(30, *IntArray(count * 4) { 1000 shl 16 })
+            },
+        ).onEach { v ->
+            for ((field, value) in listOf(Field.Money to 99999999, Field.Crystals to 99999)) v.values[field.ordinal] = value
+            for (i in 0 until 4) v.put(4 * i, 99999, 99999, 9999999, 1 or (99 shl 8) or (i shl 16) or (0xff shl 24))
+        },
         PanelGame.WipeoutFusion to listOf(
             arrayOf(Field.Event to 4),
             arrayOf(Field.Event to 4, Field.Lap to 0),
