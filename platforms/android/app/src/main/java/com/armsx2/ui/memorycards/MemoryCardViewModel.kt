@@ -239,18 +239,18 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
 
     fun create(name: String, type: Int, sizeType: Int) {
         if (!MainActivityRuntime.nativeReady.value) {
-            state.value = state.value.copy(error = "The emulator core is still starting.")
+            state.value = state.value.copy(error = I18n.get("memcard.status.coreStarting"))
             return
         }
         val safe = name.trim().replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { "MemoryCard" }
         if (safe.all { it == '.' }) {
-            state.value = state.value.copy(error = "Unable to create $safe.")
+            state.value = state.value.copy(error = I18n.get("memcard.createFailed").format(safe))
             return
         }
         val cardName = if (type == 2 || safe.endsWith(".ps2", true)) safe else "$safe.ps2"
         if (File(cardDirectory(), cardName).exists() ||
             cardDirectory().listFiles().orEmpty().any { it.name.equals(cardName, true) }) {
-            state.value = state.value.copy(error = "A memory card named $cardName already exists.")
+            state.value = state.value.copy(error = I18n.get("memcard.exists").format(cardName))
             return
         }
         val success = if (type == 2) {
@@ -269,20 +269,20 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             runCatching { NativeApp.createMemoryCard(cardName, 1, sizeType.coerceIn(1, 4)) }.getOrDefault(false)
         }
-        state.value = if (success) state.value.copy(message = "Created $cardName.") else state.value.copy(error = "Unable to create $cardName.")
+        state.value = if (success) state.value.copy(message = I18n.get("memcard.created").format(cardName)) else state.value.copy(error = I18n.get("memcard.createFailed").format(cardName))
         refresh()
     }
 
     /**
      * Runs [work], an import, off the UI thread: a card is up to 66 MB. The clash or the card it comes back with is shown
-     * then, or [notACard] when it was none.
+     * then, or the message [notACard] when it was none.
      */
     private fun runImport(notACard: String, work: () -> MemoryCardUiState) {
         if (state.value.importing) return
         state.value = state.value.copy(importing = true)
         viewModelScope.launch {
             val done = withContext(Dispatchers.IO) {
-                runCatching(work).getOrElse { MemoryCardUiState(error = if (it is NotACard) notACard else "Memory card import failed.") }
+                runCatching(work).getOrElse { MemoryCardUiState(error = I18n.get(if (it is NotACard) notACard else "memcard.import.failed")) }
             }
             state.value = state.value.copy(importing = false, error = done.error ?: state.value.error, clash = done.clash, imported = done.imported)
             refresh()
@@ -310,7 +310,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         importCard(uri, name, keepBoth = false)
     }
 
-    private fun importCard(uri: Uri, name: String, keepBoth: Boolean) = runImport(I18n.get("memcard.import.refused")) {
+    private fun importCard(uri: Uri, name: String, keepBoth: Boolean) = runImport("memcard.import.refused") {
         val placed = getApplication<Application>().contentResolver.openInputStream(uri)
             ?.use { placeCard(cardDirectory(), name, it, keepBoth) } ?: error("Unable to read the selected file.")
         if (placed.taken) MemoryCardUiState(clash = ImportClash(uri, placed.name, placed.file, canReplace = !NativeApp.hasActiveVM()))
@@ -380,7 +380,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
 
     /** Unpack a zipped folder memory card into cards/<name>/. Tolerates the two common
      *  shapes: entries at the archive root, or nested under a single top-level directory. */
-    private fun importZip(uri: Uri, zipName: String) = runImport("That zip isn't a folder memory card (no _pcsx2_superblock inside).") {
+    private fun importZip(uri: Uri, zipName: String) = runImport("memcard.import.zipRefused") {
         val context = getApplication<Application>()
         val archive = File.createTempFile("memorycard-", ".zip", context.cacheDir)
         try {
@@ -452,10 +452,10 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
     /** [importFolder] for a folder already open (a tree, or a path from PS2 Mode's own browser). */
     fun importFolder(source: DocumentFile?) {
         if (source == null || !source.isDirectory) {
-            state.value = state.value.copy(error = "Unable to open the selected folder.")
+            state.value = state.value.copy(error = I18n.get("memcard.import.folderUnreadable"))
             return
         }
-        runImport("That folder isn't a memory card (no _pcsx2_superblock inside).") {
+        runImport("memcard.import.folderRefused") {
             val card = placeFolderCard(cardDirectory(), source.name?.ifBlank { null } ?: "Imported") { copyTree(source, it) }
             MemoryCardUiState(imported = ImportedCard(card, replaced = false))
         }
@@ -476,7 +476,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
 
     fun assign(slot: Int, item: MemoryCardItem) {
         if (!MainActivityRuntime.nativeReady.value) {
-            state.value = state.value.copy(error = "The emulator core is still starting.")
+            state.value = state.value.copy(error = I18n.get("memcard.status.coreStarting"))
             return
         }
         if (!MainActivityRuntime.beginDataRootChange()) {
@@ -496,7 +496,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 true
             }.getOrDefault(false)
-            state.value = if (success) state.value.copy(message = "${item.file.name} assigned to slot $slot.") else state.value.copy(error = "Unable to change slot $slot.")
+            state.value = if (success) state.value.copy(message = I18n.get("memcard.slotSet").format(item.file.name, slot)) else state.value.copy(error = I18n.get("memcard.slotFailed").format(slot))
             refresh()
         } finally {
             MainActivityRuntime.endDataRootChange()
@@ -519,9 +519,9 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         }.getOrDefault(false)
         val stays = ownCardStays(game, slot)
         state.value = when {
-            !ok -> state.value.copy(error = "Unable to set a per-game card.")
+            !ok -> state.value.copy(error = I18n.get("memcard.game.slotFailed"))
             stays != null -> state.value.copy(error = stays)
-            else -> state.value.copy(message = "${item.file.name} set for this game (slot $slot). Restart the game to apply.")
+            else -> state.value.copy(message = I18n.get("memcard.game.slotSet").format(item.file.name, slot))
         }
         refresh()
     }
@@ -539,9 +539,9 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         }.getOrDefault(false)
         val stays = ownCardStays(game, slot)
         state.value = when {
-            !ok -> state.value.copy(error = "Unable to clear the per-game card.")
+            !ok -> state.value.copy(error = I18n.get("memcard.game.clearFailed"))
             stays != null -> state.value.copy(error = stays)
-            else -> state.value.copy(message = "Slot $slot follows the global card again. Restart the game to apply.")
+            else -> state.value.copy(message = I18n.get("memcard.game.slotCleared").format(slot))
         }
         refresh()
     }
@@ -573,7 +573,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
                 return
             }
             val deleted = if (item.file.isDirectory) item.file.deleteRecursively() else item.file.delete()
-            state.value = if (deleted) state.value.copy(message = "Deleted ${item.file.name}.") else state.value.copy(error = "Unable to delete ${item.file.name}.")
+            state.value = if (deleted) state.value.copy(message = I18n.get("memcard.deleted").format(item.file.name)) else state.value.copy(error = I18n.get("memcard.deleteFailed").format(item.file.name))
             refresh()
         } finally {
             MainActivityRuntime.endDataRootChange()
@@ -597,8 +597,8 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
                 src.inputStream().use { it.copyTo(out) }
             } ?: error("Unable to open destination.")
         }.isSuccess
-        state.value = if (ok) state.value.copy(message = "Exported ${src.name}.")
-                      else state.value.copy(error = "Export failed for ${src.name}.")
+        state.value = if (ok) state.value.copy(message = I18n.get("memcard.exported").format(src.name))
+                      else state.value.copy(error = I18n.get("memcard.exportFailed").format(src.name))
     }
 
     // ---- backups ---------------------------------------------------------------------------
@@ -610,29 +610,26 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
     /** Take a copy of [card] now. Blocking; callers dispatch it off the UI thread. */
     fun backupNow(card: File) {
         if (MainActivityRuntime.eState.value != EmuState.STOPPED || NativeApp.hasActiveVM()) {
-            state.value = state.value.copy(error = "Stop the game before backing up a memory card.")
+            state.value = state.value.copy(error = I18n.get("memcard.backups.stopGame"))
             return
         }
         if (!canCopy(card)) return
         when (MemoryCardBackup.verify(card)) {
             MemoryCardBackup.Health.MISSING ->
-                state.value = state.value.copy(error = "${card.name} is not there to back up.")
+                state.value = state.value.copy(error = I18n.get("memcard.backups.missing").format(card.name))
             MemoryCardBackup.Health.UNREADABLE ->
                 // Refusing is the point: a copy of a broken card is worth nothing and costs a
                 // rotation slot that may hold the last good one.
-                state.value = state.value.copy(
-                    error = "${card.name} cannot be read, so there is nothing worth backing up. " +
-                        "Restore an earlier backup instead.",
-                )
+                state.value = state.value.copy(error = I18n.get("memcard.backups.unreadable").format(card.name))
             MemoryCardBackup.Health.GOOD -> {
                 val snap = MemoryCardBackup.snapshot(
                     getApplication<Application>(), card, MemoryCardBackup.Reason.MANUAL, game = null,
                 )
                 if (snap != null) MemoryCardBackup.prune(getApplication<Application>(), card.name)
                 state.value = if (snap != null) {
-                    state.value.copy(message = "Backed up ${card.name}.")
+                    state.value.copy(message = I18n.get("memcard.backups.done").format(card.name))
                 } else {
-                    state.value.copy(error = "Could not back up ${card.name}.")
+                    state.value.copy(error = I18n.get("memcard.backups.failed").format(card.name))
                 }
             }
         }
@@ -647,10 +644,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
      */
     fun restoreBackup(snap: MemoryCardBackup.Snapshot) {
         if (!MainActivityRuntime.beginDataRootChange()) {
-            state.value = state.value.copy(
-                error = "Stop the game before restoring a memory card. The console keeps its own " +
-                    "picture of the card while it runs, and would write over the restored copy.",
-            )
+            state.value = state.value.copy(error = I18n.get("memcard.backups.vmRunning"))
             return
         }
         try {

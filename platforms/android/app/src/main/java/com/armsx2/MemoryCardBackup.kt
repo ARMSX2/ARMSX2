@@ -2,6 +2,7 @@ package com.armsx2
 
 import android.content.Context
 import com.armsx2.config.ConfigStore
+import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
 import org.json.JSONObject
 import java.io.File
@@ -491,7 +492,7 @@ object MemoryCardBackup {
 
         if (unpacked == 0) {
             staging.deleteRecursively()
-            return Outcome(false, "That backup could not be read.")
+            return Outcome(false, I18n.get("memcard.backups.restoreUnreadable"))
         }
 
         // Swap through a sidelined copy rather than deleting first, so a failure part-way leaves
@@ -500,17 +501,17 @@ object MemoryCardBackup {
         sidelined.deleteRecursively()
         if (live.exists() && !live.renameTo(sidelined)) {
             staging.deleteRecursively()
-            return Outcome(false, "The current card is in use and could not be replaced.")
+            return Outcome(false, I18n.get("memcard.backups.restoreInUse"))
         }
         if (!staging.renameTo(live)) {
             sidelined.renameTo(live)
             staging.deleteRecursively()
-            return Outcome(false, "The restored card could not be put in place.")
+            return Outcome(false, I18n.get("memcard.backups.restoreFailed"))
         }
         sidelined.deleteRecursively()
         work.delete()
 
-        return Outcome(true, "Restored ${snap.cardName} from ${snap.takenAtText}.")
+        return Outcome(true, I18n.get("memcard.backups.restored").format(snap.cardName, snap.takenAtText))
     }
 
     // ---- replace (an import named as a card already here) ------------------------------------
