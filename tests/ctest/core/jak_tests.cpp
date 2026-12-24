@@ -914,6 +914,52 @@ TEST_P(BothJaks, KeepTheCourseOfARaceOnTheirScreen)
 	EXPECT_EQ(mem.Get<u32>(DisplayOf(p)[1].type + 76), p.nothing);
 }
 
+TEST(GamePanels, Jak3sVehicleLeavesItsGaugesOut)
+{
+	// The code of the vehicles comes with some levels, each time at another place.
+	constexpr u32 BAR = 0x14337c, TURBOS = 0x143378;
+	const Jak on_foot = WithDisplay(THIRD);
+	Jak good = on_foot;
+	const auto load = [](Jak& mem, u32 symbol, u32 type, u32 draw) {
+		mem.Put<u32>(symbol, type);
+		mem.Put<u32>(type, symbol + 1);
+		mem.Put<u32>(type + 76, draw);
+	};
+	load(good, BAR, 0xe0d644, 0xe0d4dc);
+	load(good, TURBOS, 0xe2eda4, 0xe2eb6c);
+	ExpectTheReaderDoesNotNotice(THIRD.game, good.Bytes());
+
+	Jak mem = good;
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(THIRD.game, mem.Bytes(), Bit(Item::Map), false));
+	EXPECT_EQ(mem.Get<u32>(0xe0d644 + 76), THIRD.nothing);
+	EXPECT_EQ(mem.Get<u32>(0xe2eda4 + 76), THIRD.nothing);
+	mem.Put<s32>(mem.Setting(0x188), 1);
+	display.Update(THIRD.game, mem.Bytes(), Bit(Item::Map), false);
+	EXPECT_EQ(mem.Get<u32>(0xe0d644 + 76), THIRD.nothing) << "the page has no course of a race, but it has the bar";
+	mem.Put<s32>(mem.Setting(0x188), 0);
+	EXPECT_TRUE(AfterLoading().Update(THIRD.game, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), good.Bytes());
+
+	Jak bike = on_foot;
+	load(bike, BAR, 0x13f5644, 0x13f54dc);
+	display.Update(THIRD.game, bike.Bytes(), Bit(Item::Map), false);
+	EXPECT_EQ(bike.Get<u32>(0x13f5644 + 76), THIRD.nothing);
+	EXPECT_EQ(bike.Get<u32>(0xe0d644 + 76), 0u) << "that level has gone";
+
+	// The rest goes also without them, and what is not known stays.
+	for (const u32 wrong : {0xe0d4dcu + 4, 0u})
+	{
+		Jak other = good;
+		other.Put<u32>(0xe0d644 + 76, wrong);
+		OwnDisplay fresh;
+		EXPECT_TRUE(fresh.Update(THIRD.game, other.Bytes(), Bit(Item::Map), false));
+		EXPECT_EQ(other.Get<u32>(0xe0d644 + 76), wrong);
+		EXPECT_EQ(other.Get<u32>(0xe2eda4 + 76), THIRD.nothing);
+		EXPECT_EQ(other.Get<u32>(DisplayOf(THIRD)[0].type + 76), THIRD.nothing);
+	}
+}
+
 TEST_P(BothJaks, GetTheirGaugesBack)
 {
 	const Jak good = WithDisplay(p);

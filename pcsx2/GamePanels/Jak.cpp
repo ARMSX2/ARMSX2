@@ -39,6 +39,13 @@ namespace GamePanels
 				u32 items, type, draw;
 			};
 			Drawn display[6];
+			// The bar and the turbos of a vehicle. Their types are loaded with some levels, so these are the addresses of the
+			// symbols' values, and how far before its type the function that draws one is.
+			struct Loaded
+			{
+				u32 symbol, back;
+			};
+			Loaded vehicle[2];
 			u32 nothing; // the function that does nothing
 			// Fields of the player, the game, the settings and the load state.
 			u32 target_gun, gems, orbs, dark, features, secrets, ammo, nodes, wanted;
@@ -157,6 +164,7 @@ namespace GamePanels
 				{Bit(Item::Money), 0x607c14, 0xaa66fc},
 				{Bit(Item::Money), 0x607b94, 0xaa628c},
 			},
+			.vehicle = {{0x14337c, 0x168}, {0x143378, 0x238}},
 			.nothing = 0x15cd44,
 			.target_gun = 0x988,
 			.gems = 0x60,
@@ -744,14 +752,27 @@ namespace GamePanels
 				return {};
 			// The one of the map draws the course of a race too, which the page does not have.
 			const bool race = p.light ? m.Read<s32>(settings + 0xc + 0x188) >= 1 : m.Read<s32>(settings + 0xc + 0x16c) >= 0;
+			constexpr u32 method = 16 + 15 * 4; // the word in a type
 			std::vector<Switch> words;
 			for (const Program::Drawn& item : p.display)
 			{
-				constexpr u32 method = 16 + 15 * 4; // the word in a type
 				if (item.type)
 					words.push_back({race && (item.items & Bit(Item::Map)) ? never : item.items, item.type + method, 0xffffffff, p.nothing, item.draw, false, item.type});
 			}
-			return FixedSwitches(m, words);
+			std::vector<Switch> switches = FixedSwitches(m, words);
+			if (switches.empty())
+				return {};
+			// The page has these two on its map.
+			for (const Program::Loaded& item : p.vehicle)
+			{
+				const u32 type = item.symbol ? m.Read(item.symbol) : 0;
+				if (!type || type % 4 || m.Read(type) != item.symbol + 1)
+					continue;
+				const Switch word{Bit(Item::Map), type + method, 0xffffffff, p.nothing, type - item.back, false, type};
+				for (const Switch& known : FixedSwitches(m, {&word, 1}))
+					switches.push_back(known);
+			}
+			return switches;
 		}
 
 		std::vector<Switch> Jak2Switches(const Memory& m) { return JakSwitches(m, JAK_2); }
