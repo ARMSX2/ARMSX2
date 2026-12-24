@@ -395,11 +395,11 @@ TEST_P(DarkAlliance, FindsHimOnTheMap)
 	};
 	// A sixteenth of a cell is half a pixel, and the game cuts the numbers off.
 	const std::array crystal = mark(0), west = mark(1);
-	EXPECT_EQ(crystal[0], static_cast<u32>(AllianceMark::Crystal));
+	EXPECT_EQ(crystal[0], static_cast<u32>(DarkAllianceMark::Crystal));
 	EXPECT_EQ(crystal[1], 15u);
 	EXPECT_NEAR(crystal[2], 96 * 2, 1);
 	EXPECT_NEAR(crystal[3], 90 * 2, 1);
-	EXPECT_EQ(west[0], static_cast<u32>(AllianceMark::West));
+	EXPECT_EQ(west[0], static_cast<u32>(DarkAllianceMark::West));
 	EXPECT_NEAR(west[2], 120 * 2, 1);
 	EXPECT_NEAR(west[3], 49 * 2, 1);
 

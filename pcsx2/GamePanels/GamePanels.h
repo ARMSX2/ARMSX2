@@ -1062,7 +1062,7 @@ namespace GamePanels
 	inline constexpr u32 ALLIANCE_SPELL_LINE = SNOW_LINES;
 
 	/// The marks on its map. All but the first three are arrows to a side of it.
-	enum class AllianceMark : u32
+	enum class DarkAllianceMark : u32
 	{
 		Crystal, // where he can save
 		Up,

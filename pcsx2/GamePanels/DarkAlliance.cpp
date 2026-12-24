@@ -63,7 +63,7 @@ namespace GamePanels
 		constexpr s32 CELL_PIXELS = 8;
 
 		constexpr u32 SIGN_SIZE = 0x20, SIGN_PICTURE = 0xc, SIGN_NEEDS = 0x18;
-		constexpr const char* SIGN_PICTURES[] = {"crystal.tex", "up.tex", "down.tex", "north.tex", "south.tex", "west.tex", "east.tex"}; // as in AllianceMark
+		constexpr const char* SIGN_PICTURES[] = {"crystal.tex", "up.tex", "down.tex", "north.tex", "south.tex", "west.tex", "east.tex"}; // as in DarkAllianceMark
 
 		// ---- The names of things ----
 
