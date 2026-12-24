@@ -12,8 +12,8 @@
 
 namespace GamePanelHost
 {
-	/// A program has started. A game has a panel only while its disc's own program runs.
-	void OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 disc_crc, u32 current_crc);
+	/// A program has started. A game has a panel only while its own program runs.
+	void OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 current_crc);
 
 	/// A state is about to be loaded: what was read or requested before belongs to another moment of the game.
 	void OnStateLoading();

@@ -111,9 +111,11 @@ namespace
 	}
 } // namespace
 
-void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 disc_crc, u32 current_crc)
+void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 current_crc)
 {
-	const Game game = elf_override.empty() && current_crc == disc_crc ? Identify(disc_serial, disc_crc) : Game::None;
+	// By the program that runs. It need not be the one that the disc starts with, which in True Crime: New York City only starts
+	// the game's own.
+	const Game game = elf_override.empty() ? Identify(disc_serial, current_crc) : Game::None;
 	// With another disc in the drive, or none, the same program runs on without a panel. Otherwise there is a new program in
 	// memory, or the same one from its start.
 	if (game != s_game && current_crc != 0 && current_crc == s_program && eeMem)

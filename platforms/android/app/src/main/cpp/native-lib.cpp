@@ -4156,7 +4156,7 @@ static void PostMaliSX2NoticeIfDue() {
 
 void Host::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
                          const std::string& disc_serial, u32 disc_crc, u32 current_crc) {
-    GamePanelHost::OnGameChanged(elf_override, disc_serial, disc_crc, current_crc);
+    GamePanelHost::OnGameChanged(elf_override, disc_serial, current_crc);
     const bool game_loaded = current_crc != 0 || !disc_path.empty() || !title.empty();
 
     // Free-software / anti-resale notice on each game boot, rendered through PCSX2's own OSD (the
