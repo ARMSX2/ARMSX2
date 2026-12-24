@@ -19,15 +19,24 @@ public:
 	const std::string& GetFileName() const { return m_filename; }
 	bool IsDirty() const { return m_dirty; }
 
+	// A file that is there, or can be there on a card that was taken out, and cannot be read is not replaced: saving fails
+	// until it has been read, as it would write over settings that are not known here. Clear() gives them up.
+
 	bool Load();
 #ifndef _WIN32
-	// Read a fresh edit transaction. Only Save() commits it.
+	// Read a fresh edit transaction. Only Save() commits it. True when there is no file.
 	bool LoadForEdit();
 #endif
 	// For an owner that keeps these settings while others write the file: takes over what the file holds now. When there is
 	// no file, or it cannot be read (false), nothing changes. From here on only Save() writes the file, not the destructor.
+	// When the file could not be read so far and is not there now, that is false too: it can have had another name.
 	bool Reload();
+
+	// The last try to read the file failed, so that these settings are not what it holds.
+	bool IsFileUnread() const { return m_file_unread; }
 	bool Save(Error* error = nullptr) override;
+	// Saves without the empty sections, or deletes the file when no setting is left. False when it cannot be deleted.
+	bool SaveOrDelete(Error* error = nullptr);
 
 	// Changes here what `after` has changed since `before`. A key that is alike in the two stays as it is here.
 	void ApplyChanges(const INISettingsInterface& before, const INISettingsInterface& after);
@@ -72,8 +81,12 @@ public:
 	using SettingsInterface::GetUIntValue;
 
 private:
+	bool MayReplaceFile(Error* error) const;
+
 	std::string m_filename;
 	CSimpleIniA m_ini;
 	bool m_dirty = false;
 	bool m_save_on_destroy = true;
+	bool m_file_unread = false; // the last try to read the file failed, and it is not certain that there is none
+	bool m_was_level = false; // these settings have been what the file held, or it was certain that there was none
 };

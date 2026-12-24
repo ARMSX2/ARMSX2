@@ -1354,6 +1354,8 @@ bool QtHost::InitializeConfig()
 			return false;
 		}
 
+		if (s_base_settings_interface->IsFileUnread())
+			s_base_settings_interface->Clear(); // or it could not be replaced
 		VMManager::SetDefaultSettings(*s_base_settings_interface, true, true, true, true, true);
 
 		// Flag for running the setup wizard if this is our first run. We want to run it next time if they don't finish it.
@@ -1566,36 +1568,24 @@ bool QtHost::SaveGameSettings(SettingsInterface* sif, bool delete_if_empty)
 {
 	INISettingsInterface* ini = static_cast<INISettingsInterface*>(sif);
 	Error error;
-
-	// if there's no keys, just toss the whole thing out
-	if (delete_if_empty && ini->IsEmpty())
+	bool saved;
+	if (delete_if_empty)
 	{
-		INFO_LOG("Removing empty gamesettings ini {}", Path::GetFileName(ini->GetFileName()));
-		if (FileSystem::FileExists(ini->GetFileName().c_str()) &&
-			!FileSystem::DeleteFilePath(ini->GetFileName().c_str(), &error))
-		{
-			Host::ReportErrorAsync(
-				TRANSLATE_SV("QtHost", "Error"),
-				fmt::format(TRANSLATE_FS("QtHost", "An error occurred while deleting empty game settings:\n{}"),
-					error.GetDescription()));
-			return false;
-		}
-
-		return true;
+		saved = ini->SaveOrDelete(&error);
+	}
+	else
+	{
+		ini->RemoveEmptySections();
+		saved = ini->Save(&error);
 	}
 
-	// clean unused sections, stops the file being bloated
-	sif->RemoveEmptySections();
-
-	if (!sif->Save(&error))
+	if (!saved)
 	{
 		Host::ReportErrorAsync(
 			TRANSLATE_SV("QtHost", "Error"),
 			fmt::format(TRANSLATE_FS("QtHost", "An error occurred while saving game settings:\n{}"), error.GetDescription()));
-		return false;
 	}
-
-	return true;
+	return saved;
 }
 
 std::optional<bool> QtHost::DownloadFile(QWidget* parent, const QString& title, std::string url, std::vector<u8>* data)

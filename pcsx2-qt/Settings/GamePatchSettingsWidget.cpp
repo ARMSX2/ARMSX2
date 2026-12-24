@@ -66,7 +66,7 @@ void GamePatchDetailsWidget::onEnabledStateChanged(int state)
 		}
 	}
 
-	si->Save();
+	QtHost::SaveGameSettings(si, false);
 	g_emu_thread->reloadGameSettings();
 }
 
@@ -107,14 +107,6 @@ void GamePatchSettingsWidget::onReloadClicked()
 
 	// reload it on the emu thread too, so it picks up any changes
 	g_emu_thread->reloadPatches();
-}
-
-void GamePatchSettingsWidget::disableAllPatches()
-{
-	SettingsInterface* si = dialog()->getSettingsInterface();
-	QtHost::RereadGameSettings(si);
-	si->ClearSection(Patch::PATCHES_CONFIG_SECTION);
-	si->Save();
 }
 
 void GamePatchSettingsWidget::reloadList()

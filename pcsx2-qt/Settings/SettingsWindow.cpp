@@ -32,12 +32,13 @@
 #include "pcsx2/GameList.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
+#include "pcsx2/Patch.h"
 
 #include "common/ARCADE.h"
-#include "common/FileSystem.h"
 #include "common/Path.h"
 #include "common/StringUtil.h"
 
+#include <QtCore/QDir>
 #include <QtGui/QWheelEvent>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QScrollBar>
@@ -346,8 +347,8 @@ void SettingsWindow::onCopyGlobalSettingsClicked()
 		Pcsx2Config::CopyConfiguration(m_sif.get(), *Host::Internal::GetBaseSettingsLayer(), m_serial);
 		Pcsx2Config::ClearInvalidPerGameConfiguration(m_sif.get());
 	}
-	saveAndReloadGameSettings();
-
+	if (!saveAndReloadGameSettings())
+		return;
 
 	reopen(tr("Per-game configuration copied from global settings."));
 }
@@ -364,15 +365,25 @@ void SettingsWindow::onClearSettingsClicked()
 		return;
 	}
 
-	m_game_cheat_settings_widget->disableAllCheats();
-	m_game_patch_settings_widget->disableAllPatches();
-
+	QtHost::RereadGameSettings(m_sif.get());
+	m_sif->ClearSection(Patch::CHEATS_CONFIG_SECTION);
+	m_sif->ClearSection(Patch::PATCHES_CONFIG_SECTION);
 	Pcsx2Config::ClearConfiguration(m_sif.get());
 	// The record of what auto-tune changed goes with the settings it describes.
 	m_sif->RemoveSection(AutoTune::kStoreSection);
-	saveAndReloadGameSettings();
+	if (!saveAndReloadGameSettings())
+		return;
 
 	reopen(tr("Per-game configuration cleared."));
+}
+
+static void WarnThatSettingsCannotBeRead(QWidget* window, const std::string& filename)
+{
+	QMessageBox::warning(window, SettingsWindow::tr("ARMSX2 Settings"),
+		SettingsWindow::tr("The settings file of this game cannot be read, so this window does not show what is set for it. The "
+						   "file stays as it is: changes made here are not saved. Once the file can be read, open this window "
+						   "again.\n\n%1")
+			.arg(QDir::toNativeSeparators(QtUtils::StringViewToQString(filename))));
 }
 
 void SettingsWindow::reopen(const QString& message, const char* category)
@@ -383,8 +394,7 @@ void SettingsWindow::reopen(const QString& message, const char* category)
 
 	// After closing, this pointer is freed. So we need to grab everything early.
 	std::unique_ptr<INISettingsInterface> new_sif = std::make_unique<INISettingsInterface>(m_sif->GetFileName());
-	if (FileSystem::FileExists(new_sif->GetFileName().c_str()))
-		new_sif->Load();
+	const bool readable = new_sif->Reload();
 
 	auto lock = GameList::GetLock();
 	const GameList::Entry* game = m_game_list_filename.empty() ? nullptr : GameList::GetEntryForPath(m_game_list_filename.c_str());
@@ -395,10 +405,12 @@ void SettingsWindow::reopen(const QString& message, const char* category)
 		dlg->setCategory(category);
 
 	// See note above.
-	QtHost::RunOnUIThread([this, dlg, message]() {
+	QtHost::RunOnUIThread([this, dlg, message, readable]() {
 		close();
 		dlg->show();
-		if (!message.isEmpty())
+		if (!readable)
+			WarnThatSettingsCannotBeRead(dlg, dlg->m_sif->GetFileName());
+		else if (!message.isEmpty())
 			QMessageBox::information(dlg, tr("ARMSX2 Settings"), message);
 	});
 }
@@ -704,11 +716,12 @@ void SettingsWindow::removeSettingValue(const char* section, const char* key)
 	}
 }
 
-void SettingsWindow::saveAndReloadGameSettings()
+bool SettingsWindow::saveAndReloadGameSettings()
 {
 	pxAssert(m_sif);
-	QtHost::SaveGameSettings(m_sif.get(), true);
+	const bool saved = QtHost::SaveGameSettings(m_sif.get(), true);
 	g_emu_thread->reloadGameSettings();
+	return saved;
 }
 
 void SettingsWindow::openGamePropertiesDialog(const GameList::Entry* game, const std::string_view title, std::string serial, u32 disc_crc, bool is_elf, const char* category)
@@ -731,7 +744,8 @@ void SettingsWindow::openGamePropertiesDialog(const GameList::Entry* game, const
 	}
 
 	std::unique_ptr<INISettingsInterface> sif = std::make_unique<INISettingsInterface>(filename);
-	if (FileSystem::FileExists(sif->GetFileName().c_str()) && sif->Load() && VMManager::Internal::MigrateGameSettings(*sif))
+	const bool readable = sif->Reload();
+	if (readable && VMManager::Internal::MigrateGameSettings(*sif))
 		QtHost::SaveGameSettings(sif.get(), false);
 
 	SettingsWindow* dialog = new SettingsWindow(std::move(sif), game, std::move(serial), disc_crc, QtUtils::StringViewToQString(Path::GetFileName(filename)));
@@ -739,6 +753,9 @@ void SettingsWindow::openGamePropertiesDialog(const GameList::Entry* game, const
 	if (category)
 		dialog->setCategory(category);
 	dialog->show();
+
+	if (!readable)
+		WarnThatSettingsCannotBeRead(dialog, filename);
 }
 
 void SettingsWindow::closeGamePropertiesDialogs()

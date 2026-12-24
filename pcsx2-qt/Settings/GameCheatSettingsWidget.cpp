@@ -163,14 +163,6 @@ void GameCheatSettingsWidget::updateListEnabled()
 	m_ui.searchText->setEnabled(cheats_enabled);
 }
 
-void GameCheatSettingsWidget::disableAllCheats()
-{
-	SettingsInterface* si = dialog()->getSettingsInterface();
-	QtHost::RereadGameSettings(si);
-	si->ClearSection(Patch::CHEATS_CONFIG_SECTION);
-	si->Save();
-}
-
 bool GameCheatSettingsWidget::eventFilter(QObject* watched, QEvent* event)
 {
 	if (watched == m_ui.cheatList->viewport())
@@ -226,7 +218,7 @@ void GameCheatSettingsWidget::setCheatEnabled(std::string name, bool enabled, bo
 
 	if (save_and_reload_settings)
 	{
-		si->Save();
+		QtHost::SaveGameSettings(si, false);
 		g_emu_thread->reloadGameSettings();
 	}
 }
@@ -238,7 +230,7 @@ void GameCheatSettingsWidget::setStateForAll(bool enabled)
 
 	QtHost::RereadGameSettings(dialog()->getSettingsInterface());
 	setStateRecursively(nullptr, enabled);
-	dialog()->getSettingsInterface()->Save();
+	QtHost::SaveGameSettings(dialog()->getSettingsInterface(), false);
 	g_emu_thread->reloadGameSettings();
 
 	connect(m_model, &QStandardItemModel::itemChanged, this, &GameCheatSettingsWidget::onCheatListItemChanged);

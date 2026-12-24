@@ -264,7 +264,9 @@ namespace QtHost
 	/// Returns the URL to a runtime-downloaded resource.
 	std::string GetRuntimeDownloadedResourceURL(std::string_view name);
 
-	/// Saves a game settings interface.
+	/// Saves a game's settings, or an input profile. With `delete_if_empty` the file is deleted when no setting is left. When it
+	/// fails the player is told why: also after RereadGameSettings() or NoteGameSettingEdited() could not read the file, which
+	/// is left alone then.
 	bool SaveGameSettings(SettingsInterface* sif, bool delete_if_empty);
 
 	/// A settings screen wrote or removed `section`/`key` in a game's own settings `sif`, which it saves next. Brings the rest of

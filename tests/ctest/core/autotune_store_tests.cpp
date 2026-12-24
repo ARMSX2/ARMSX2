@@ -9,13 +9,16 @@
 #include "AutoTune/AutoTuneStore.h"
 #include "INISettingsInterface.h"
 
+#include "common/Error.h"
 #include "common/MemorySettingsInterface.h"
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <thread>
 
 using namespace AutoTune;
 
@@ -626,6 +629,120 @@ TEST_F(AutoTuneOpenSettingsWindow, WithAFileThatCannotBeReadItKeepsItsSettings)
 
 	EXPECT_FALSE(m_window->Reload());
 	EXPECT_EQ(m_window->GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
+}
+
+// The file can go out of reach at any moment, also while it is being read.
+TEST_F(AutoTuneOpenSettingsWindow, WithAFileThatComesAndGoesItKeepsItsSettings)
+{
+	const auto none = std::filesystem::perms::none;
+	const auto all = std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+	std::filesystem::permissions(m_file.Path(), none);
+	if (std::ifstream(m_file.Path()).is_open())
+		GTEST_SKIP() << "this user may read every file";
+
+	std::atomic_bool done = false;
+	std::thread changes([&]() {
+		for (bool readable = true; !done; readable = !readable)
+			std::filesystem::permissions(m_file.Path(), readable ? all : none);
+	});
+	int unread = 0;
+	int emptied = 0;
+	for (int i = 0; i < 5000; i++)
+	{
+		unread += !m_window->Reload();
+		emptied += m_window->GetFloatValue(GS, "upscale_multiplier", 0.0f) != 3.0f;
+	}
+	done = true;
+	changes.join();
+	EXPECT_GT(unread, 0);
+	EXPECT_EQ(emptied, 0);
+}
+
+namespace
+{
+	// The game's file is there and cannot be read when the settings window opens on it, so the window has none of the
+	// settings the file holds.
+	class SettingsWindowOnAFileItCannotRead : public AutoTuneOpenSettingsWindow
+	{
+	protected:
+		void SetUp() override
+		{
+			AutoTuneOpenSettingsWindow::SetUp();
+			m_content = ReadAll(m_file.Path());
+			std::filesystem::permissions(m_file.Path(), std::filesystem::perms::none);
+			if (std::ifstream(m_file.Path()).is_open())
+				GTEST_SKIP() << "this user may read every file";
+			m_window = std::make_unique<INISettingsInterface>(m_file.Path());
+			ASSERT_FALSE(m_window->Reload());
+		}
+
+		void MakeTheFileReadable()
+		{
+			std::filesystem::permissions(m_file.Path(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+		}
+
+		std::string m_content;
+	};
+} // namespace
+
+TEST_F(SettingsWindowOnAFileItCannotRead, AnEditIsRefusedAndTheFileStays)
+{
+	m_window->SetBoolValue("EmuCore", "EnableCheats", false);
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", true);
+	Error error;
+	EXPECT_FALSE(m_window->SaveOrDelete(&error));
+	EXPECT_FALSE(error.GetDescription().empty()) << "what the player is told";
+	EXPECT_FALSE(m_window->Save());
+	m_window.reset();
+
+	MakeTheFileReadable();
+	EXPECT_EQ(ReadAll(m_file.Path()), m_content);
+}
+
+// With nothing set the window deletes the file, and here it does not know what is set.
+TEST_F(SettingsWindowOnAFileItCannotRead, TakingASettingOutDoesNotDeleteTheFile)
+{
+	m_window->DeleteValue("EmuCore", "EnableCheats");
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", true);
+	Error error;
+	EXPECT_FALSE(m_window->SaveOrDelete(&error));
+	EXPECT_FALSE(error.GetDescription().empty()) << "what the player is told";
+
+	ASSERT_TRUE(std::filesystem::exists(m_file.Path()));
+	MakeTheFileReadable();
+	EXPECT_EQ(ReadAll(m_file.Path()), m_content);
+}
+
+TEST_F(SettingsWindowOnAFileItCannotRead, AnEditIsSavedOnceTheFileCanBeReadAgain)
+{
+	MakeTheFileReadable();
+	m_window->SetBoolValue("EmuCore", "EnableCheats", false);
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", true);
+	EXPECT_TRUE(m_window->SaveOrDelete());
+
+	INISettingsInterface file(m_file.Path());
+	ASSERT_TRUE(file.Load());
+	EXPECT_FALSE(file.GetBoolValue("EmuCore", "EnableCheats", true));
+	EXPECT_EQ(file.GetFloatValue(GS, "upscale_multiplier", 0.0f), 3.0f);
+}
+
+TEST_F(AutoTuneOpenSettingsWindow, AGameWithoutAFileGetsOneAndLosesItWithTheLastSetting)
+{
+	ASSERT_TRUE(std::filesystem::remove(m_file.Path()));
+	m_window = std::make_unique<INISettingsInterface>(m_file.Path());
+	ASSERT_TRUE(m_window->Reload());
+
+	m_window->SetBoolValue("EmuCore", "EnableCheats", true);
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", false);
+	EXPECT_TRUE(m_window->SaveOrDelete());
+	INISettingsInterface file(m_file.Path());
+	ASSERT_TRUE(file.Load());
+	EXPECT_TRUE(file.GetBoolValue("EmuCore", "EnableCheats", false));
+
+	m_window->DeleteValue("EmuCore", "EnableCheats");
+	NoteManualEdit(*m_window, "EmuCore", "EnableCheats", false);
+	EXPECT_TRUE(m_window->SaveOrDelete());
+	EXPECT_FALSE(std::filesystem::exists(m_file.Path()));
 }
 
 // The window deletes the file when the last setting goes.
