@@ -102,7 +102,7 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                     horizontalPadding = 0.dp,
                 )
             }
-            if (state.importing) item { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
+            if (viewModel.importing.value) item { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
             if (state.cards.isEmpty()) {
                 item { EmptyState(str("memcard.empty"), str("memcard.size.hint"), str("memcard.create"), { createDialog = true }, Modifier.fillMaxWidth().height(280.dp).controllerFocusable("memcard.empty.create", onConfirm = { createDialog = true })) }
             } else {

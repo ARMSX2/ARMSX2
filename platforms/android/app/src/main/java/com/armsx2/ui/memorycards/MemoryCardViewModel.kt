@@ -45,8 +45,6 @@ data class MemoryCardUiState(
     val cards: List<MemoryCardItem> = emptyList(),
     val error: String? = null,
     val message: String? = null,
-    /** An import is under way. */
-    val importing: Boolean = false,
     val clash: ImportClash? = null,
     val imported: ImportedCard? = null,
 )
@@ -226,6 +224,10 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
     var state = androidx.compose.runtime.mutableStateOf(MemoryCardUiState())
         private set
 
+    /** An import is under way. Only the UI thread writes it. It is not in [state], which backups change on another thread:
+     *  one could put back the value from before the import ended, and no other import would start. */
+    val importing = androidx.compose.runtime.mutableStateOf(false)
+
     fun refresh() {
         val settings = ConfigStore.loadGlobal()
         val cards = cardDirectory().apply { mkdirs() }
@@ -285,13 +287,14 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
      * then, or the message [notACard] when it was none.
      */
     private fun runImport(notACard: String, work: () -> MemoryCardUiState) {
-        if (state.value.importing) return
-        state.value = state.value.copy(importing = true)
+        if (importing.value) return
+        importing.value = true
         viewModelScope.launch {
             val done = withContext(Dispatchers.IO) {
                 runCatching(work).getOrElse { MemoryCardUiState(error = I18n.get(if (it is NotACard) notACard else "memcard.import.failed")) }
             }
-            state.value = state.value.copy(importing = false, error = done.error ?: state.value.error, clash = done.clash, imported = done.imported)
+            importing.value = false
+            state.value = state.value.copy(error = done.error ?: state.value.error, clash = done.clash, imported = done.imported)
             refresh()
         }
     }

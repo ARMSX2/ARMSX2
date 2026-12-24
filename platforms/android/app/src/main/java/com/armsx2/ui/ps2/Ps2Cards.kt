@@ -47,8 +47,9 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
         vm.dismissMessage()
     }
     val importWord = str("action.import")
-    LaunchedEffect(state.importing) {
-        if (!state.importing) return@LaunchedEffect
+    val importing = vm.importing.value
+    LaunchedEffect(importing) {
+        if (!importing) return@LaunchedEffect
         val p = controller.startProgress(importWord)
         try {
             awaitCancellation()
