@@ -3977,6 +3977,8 @@ void GSRendererHW::MaterializeDeferredScratchCopyAt(size_t index)
 	rt->m_from_deferred_scratch = true;
 	rt->m_alpha_min = root->m_valid_alpha_minmax ? root->m_alpha_minmax.first : 0;
 	rt->m_alpha_max = root->m_valid_alpha_minmax ? root->m_alpha_minmax.second : 255;
+	rt->m_alpha_range |= rt->m_alpha_min != rt->m_alpha_max;
+	rt->ResetAlphaKnown(GSAlphaKnownBits::Known::Nothing());
 }
 
 void GSRendererHW::MaterializeDeferredScratchCopiesForRange(u32 start_block, u32 end_block)
