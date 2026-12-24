@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // The vsync packet waits for the first thing the EE sends the GS after the vblank starts, so that it carries the
-// display registers the game sets in its vblank handler. And the calls any thread posts to the GS thread. On the real GS
-// thread, with the null renderer.
+// display registers the game sets in its vblank handler. And the calls any thread posts to the GS thread, and what the EE
+// reads back without a wait for it. On the real GS thread, with the null renderer.
 
 #include "Common.h"
 #include "Config.h"
@@ -20,6 +20,8 @@
 #include "PerformanceMetrics.h"
 #include "StubHostTasks.h"
 #include "VMManager.h"
+#include "Vif.h"
+#include "Vif_Dma.h"
 
 #include <gtest/gtest.h>
 
@@ -138,6 +140,42 @@ TEST_F(VsyncPacket, APostedCallPassesItBy)
 	SendData();
 	MTGS::WaitGS(false);
 	EXPECT_EQ(ShownBuffers().first, 0x80u);
+}
+
+// In the asynchronous mode the EE does not wait for the GS thread. It reads a copy of GS memory, never the memory that the
+// GS thread writes meanwhile.
+TEST_F(VsyncPacket, AnAsynchronousDownloadReadsTheCopyOfGsMemory)
+{
+	const auto saved = EmuConfig.GS;
+	const vifStruct saved_vif = vif1;
+	for (const bool reopen : {false, true})
+	{
+		SCOPED_TRACE(reopen ? "the GS opens in the mode" : "the mode is switched on");
+		EmuConfig.GS.HWDownloadMode = reopen ? GSHardwareDownloadMode::Asynchronous : GSHardwareDownloadMode::Enabled;
+		MTGS::WaitForClose();
+		ASSERT_TRUE(MTGS::WaitForOpen());
+		MTGS::ResetGS(true);
+		if (!reopen)
+		{
+			EmuConfig.GS.HWDownloadMode = GSHardwareDownloadMode::Asynchronous;
+			MTGS::ApplySettings();
+		}
+		// No upload and no download, so the copy keeps its zeros.
+		MTGS::RunOnGSThread([]() { std::memset(g_gs_renderer->m_mem.m_vm8, 0x55, 0x2000); });
+		MTGS::WaitGS(false);
+
+		vif1.BITBLTBUF._u64 = 1ull << 16; // SBP 0, SBW 1, PSMCT32
+		vif1.TRXPOS._u64 = 0;
+		vif1.TRXREG._u64 = 8 | (2ull << 32); // 8 x 2 pixels
+		alignas(16) u32 pixels[16];
+		std::memset(pixels, 0xAA, sizeof(pixels));
+		MTGS::InitAndReadFIFO(reinterpret_cast<u8*>(pixels), 4);
+		MTGS::WaitGS(false);
+		for (const u32 pixel : pixels)
+			EXPECT_EQ(pixel, 0u);
+	}
+	vif1 = saved_vif;
+	EmuConfig.GS = saved;
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS

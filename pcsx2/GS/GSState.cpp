@@ -267,9 +267,12 @@ GSState::GSState(GSBackQueue::Channel* shared_chan, bool is_front_parser)
 
 	// Hardware renderers only: the SW renderer never issues GPU downloads, so there is
 	// nothing to shadow and MTGS::InitAndReadFIFO keeps taking the synchronizing path.
+	// InitAndReadFIFO makes the same test. It counts the null renderer as hardware, and it follows a
+	// switch between software and hardware, which GSConfig.Renderer does not. Without the shadow the
+	// EE thread would read m_mem while uploads go into it.
 	// The front parser object is skipped as well — it borrows the back's shadow through
 	// m_mem_target, so allocating one here would cost a GS-memory-sized copy nobody reads.
-	if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSConfig.UseHardwareRenderer() &&
+	if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSIsHardwareRenderer() &&
 		!is_front_parser)
 	{
 		EnsureAsyncReadbackMemory();
@@ -1506,7 +1509,7 @@ void GSState::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 	// letting it through here would re-seed a copy nobody reads on every settings change.
 	if (m_mem_target == this)
 	{
-		if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSConfig.UseHardwareRenderer())
+		if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSIsHardwareRenderer())
 		{
 			if (old_config.HWDownloadMode != GSHardwareDownloadMode::Asynchronous || !m_async_readback_mem)
 				EnsureAsyncReadbackMemory();
