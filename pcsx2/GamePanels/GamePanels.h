@@ -1010,7 +1010,7 @@ namespace GamePanels
 	/// sprints (from bit 24) he has there. At the end is what the level counts of its own, such as time that is left or how many
 	/// chickens are caught: for each of the THIEF_EXTRAS a sign, the number and of how many, or 0. The sign is the letter that the game
 	/// has its icon under, or THIEF_CLOCK with the time in tenths of a second, or THIEF_BOSS with what he has left of a life in
-	/// percent and how many lives after that, or 0 for none. Money is -1 in a level without coins.
+	/// percent and how many lives after that, or THIEF_HEALTH with the parts of a bar that are left, or 0 for none. Money is -1 in a level without coins.
 	inline constexpr u32 THIEF_WORLDS = 5;
 	inline constexpr u32 THIEF_LEVELS = 9;
 	inline constexpr u32 THIEF_WORLDS_AT = THIEF_WORLDS * THIEF_LEVELS;
@@ -1021,6 +1021,7 @@ namespace GamePanels
 	inline constexpr u32 THIEF_EXTRA_SIZE = 3;
 	inline constexpr s32 THIEF_CLOCK = 'T';
 	inline constexpr s32 THIEF_BOSS = 'z';
+	inline constexpr s32 THIEF_HEALTH = 's';
 	inline constexpr s32 THIEF_BOSS_LIVES = 4; // at most, each with a face of its own
 	static_assert(THIEF_EXTRAS_AT + THIEF_EXTRAS * THIEF_EXTRA_SIZE <= POINT_COUNT);
 

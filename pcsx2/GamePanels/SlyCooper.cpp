@@ -46,17 +46,19 @@ namespace GamePanels
 		struct Extra
 		{
 			u32 object, functions;
-			char sign; // the letter that its icon has in the level's own font
+			s32 sign; // the letter that its icon has in the level's own font
 			bool has_most; // it counts up to something
 			s32 most; // what that is when it is always the same, or 0
 		};
 
 		constexpr Extra EXTRAS[] = {
+			{0x26d0c8, 0x217f70, 'V', true, 0},
 			{0x26d348, 0x217fc0, 'N', true, 0},
 			{0x26d5c8, 0x2180b0, 'F', true, 0},
 			{0x26d848, 0x218010, 'N', false, 0},
 			{0x26dac8, 0x218060, 'V', true, 0},
 			{0x26dd48, 0x218100, 'd', true, 0},
+			{0x26dfc8, 0x218150, THIEF_HEALTH, true, 5},
 			{0x26e4e0, 0x2181a0, 'F', true, 5},
 			{0x272430, 0x218240, 'V', true, 60},
 			{0x2726b0, 0x218290, 'N', true, 60},
@@ -154,7 +156,7 @@ namespace GamePanels
 				}
 			}
 			if (done)
-				f[Progress] = done == all ? 100 : std::clamp<s32>(done * 100 / all, 1, 99);
+				f[Progress] = std::max<s32>(done * 100 / all, 1);
 		}
 
 		bool ReadSlyCooper(const Memory& m, Frame& f)
@@ -195,8 +197,8 @@ namespace GamePanels
 			return true;
 		}
 
-		/// The function that draws makes way for one that only returns a number, in the classes of the four counters, of the clock, of a
-		/// boss's bar and of what else a level counts.
+		/// The function that draws makes way for one that only returns a number, in the classes of the counters, of the clock, of a boss's
+		/// bar and of what else a level counts.
 		std::vector<Switch> SlyCooperSwitches(const Memory& m)
 		{
 			constexpr u32 draw = 0x1ab198, nothing = 0x1aa8a8;
@@ -204,6 +206,7 @@ namespace GamePanels
 				{Bit(Item::Health), 0x217e30 + DRAWS, ~0u, nothing, draw, true},
 				{Bit(Item::Goal), 0x217e80 + DRAWS, ~0u, nothing, draw, true},
 				{Bit(Item::Score), 0x217ed0 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Score), 0x2181f0 + DRAWS, ~0u, nothing, draw, true}, // how much is done, in the pause menu
 				{Bit(Item::Money), 0x217f20 + DRAWS, ~0u, nothing, draw, true},
 				{Bit(Item::Clock), CLOCK_FUNCTIONS + DRAWS, ~0u, nothing, 0x1ab710, true},
 				{Bit(Item::Foe), BOSS_FUNCTIONS + DRAWS, ~0u, nothing, 0x1ac0e8, true},
@@ -237,11 +240,11 @@ namespace GamePanels
 			Copied picture = {m.Read<u16>(bitmap), m.Read<u16>(bitmap + 2), 0};
 			const u32 size = m.Read(bitmap + 0xc), pixels = m.Object(bitmap + 0x10), colours = m.Object(palette + 8);
 			const u32 area = picture.width * picture.height;
-			if (!bitmap || !palette || !area || area > 512 * 512 || (size != area && size != area / 2) || !pixels || !colours)
+			if (!area || picture.width > 512 || picture.height > 512 || (size != area && size != area / 2) || !pixels || !colours)
 				return false;
 			picture.depth = size == area ? 8 : 4;
 			const u32 colours_size = 4 << picture.depth;
-			if (size > MEMORY_SIZE - pixels || colours_size > MEMORY_SIZE - colours)
+			if (size > MEMORY_SIZE - pixels)
 				return false;
 			Append(data, &picture, sizeof(picture));
 			Append(data, &m.bytes[colours], colours_size);
@@ -249,28 +252,23 @@ namespace GamePanels
 			return true;
 		}
 
-		/// Takes values out of copied data one after the other. Past the end they are 0, and `good` is false from there on.
+		/// Takes what was copied out of the data again, in the same order.
 		struct Reader
 		{
-			Bytes bytes;
-			size_t at = 0;
-			bool good = true;
+			Bytes left;
 
 			Bytes Take(size_t size)
 			{
-				good = good && size <= bytes.size() - at;
-				const Bytes taken = good ? bytes.subspan(at, size) : Bytes();
-				at += taken.size();
+				const Bytes taken = left.first(size);
+				left = left.subspan(size);
 				return taken;
 			}
 
 			template <typename T>
 			T Next()
 			{
-				T value{};
-				const Bytes from = Take(sizeof(T));
-				if (good)
-					std::memcpy(&value, from.data(), sizeof(T));
+				T value;
+				std::memcpy(&value, Take(sizeof(T)).data(), sizeof(T));
 				return value;
 			}
 		};
@@ -286,7 +284,7 @@ namespace GamePanels
 		{
 			const Copied from = r.Next<Copied>();
 			Image image;
-			if ((from.depth != 4 && from.depth != 8) || from.width > 512 || from.height > 512)
+			if (!from.depth)
 				return image;
 			const Bytes palette = r.Take(4 << from.depth), pixels = r.Take(from.width * from.height * from.depth / 8);
 			const Texture texture = {"", int(from.width), int(from.height), int(from.depth), Layout::Linear, 0, 0};
@@ -341,7 +339,7 @@ namespace GamePanels
 		bool GatherPart(const Memory& m, u32 object, Buffer& data)
 		{
 			const u32 look = m.Object(m.Object(object + 0x23c) + 0xb8), texture = m.Object(look + 0x14);
-			return look && texture && GatherPicture(m, m.Object(m.Object(texture + 0xc)), m.Object(m.Object(texture + 0x10)), data);
+			return GatherPicture(m, m.Object(m.Object(texture + 0xc)), m.Object(m.Object(texture + 0x10)), data);
 		}
 
 		/// Copies one world's map: for each of its parts the row of numbers for the page, and the pictures.
@@ -405,24 +403,24 @@ namespace GamePanels
 		bool DrawMaps(Bytes data, const Publish& publish)
 		{
 			Reader r{data};
-			while (r.good && r.at < data.size())
+			while (!r.left.empty())
 			{
 				const char world = static_cast<char>('0' + r.Next<u32>());
 				const auto places = r.Next<std::array<std::array<float, 6>, THIEF_PARTS>>();
 				const Image whole = NextImage(r);
-				if (whole.pixels.empty() || !publish((std::string("world") + world).c_str(), whole.width, whole.height, -1, whole.pixels))
+				if (!publish((std::string("world") + world).c_str(), whole.width, whole.height, -1, whole.pixels))
 					return false;
 				for (u32 i = 0; i < THIEF_PARTS; i++)
 				{
 					const Image part = NextImage(r);
 					const std::string name = std::string("part") + world + "_" + std::to_string(i);
-					if (!part.pixels.empty() && !publish(name.c_str(), part.width, part.height, -1, part.pixels))
+					if (!publish(name.c_str(), part.width, part.height, -1, part.pixels))
 						return false;
 				}
-				if (!r.good || !PublishNumbers(publish, (std::string("places") + world).c_str(), std::vector(places.begin(), places.end())))
+				if (!PublishNumbers(publish, (std::string("places") + world).c_str(), std::vector(places.begin(), places.end())))
 					return false;
 			}
-			return r.good;
+			return true;
 		}
 
 		constexpr Drawing MAPS = {GatherMaps, DrawMaps};
@@ -446,8 +444,9 @@ namespace GamePanels
 			const Memory m{memory};
 			for (u32 i = 0; i < FONT_COUNT; i++)
 			{
-				const u32 font = m.Object(FONTS + i * 4), letters = m.Object(font + 0x7c), count = m.Read(font + 0x78), height = m.Read(font + 8);
-				if (!font || m.Read(font + 0x4c) != FONT_CLASS || !letters || count > MOST_LETTERS ||
+				const u32 font = m.Object(FONTS + i * 4), letters = m.Object(font + 0x7c), count = m.Read(font + 0x78);
+				const u32 height = m.Read(font + 8);
+				if (!font || m.Read(font + 0x4c) != FONT_CLASS || !letters || count > MOST_LETTERS || height > 100 ||
 					!GatherPicture(m, m.Object(font + 0x54), m.Object(font + 0x58), data))
 					return i >= ALWAYS_THERE;
 				Append(data, &height, sizeof(height));
@@ -457,12 +456,12 @@ namespace GamePanels
 			return true;
 		}
 
-		/// Copies a letter to a place in another picture. What is outside of either is left out.
+		/// Copies a letter to a place in another picture that has room for it. What is outside of the font's picture is left out.
 		void Put(const Image& from, const Letter& letter, int height, Image& to, int left, int top)
 		{
-			for (int y = 0; y < std::min(height, std::min(from.height - letter.y, to.height - top)); y++)
+			for (int y = 0; y < std::min(height, from.height - letter.y); y++)
 			{
-				for (int x = 0; x < std::min<int>(letter.width, std::min(from.width - letter.x, to.width - left)); x++)
+				for (int x = 0; x < std::min<int>(letter.width, from.width - letter.x); x++)
 					to.pixels[(top + y) * to.width + left + x] = from.pixels[(letter.y + y) * from.width + letter.x + x];
 			}
 		}
@@ -472,7 +471,7 @@ namespace GamePanels
 			const char* sheet; // the name of a picture with letters side by side, or null
 			const char* characters;
 			int width; // of each letter's place in it
-			std::array<std::pair<char, const char*>, 9> icons; // letters that are pictures of their own
+			std::array<std::pair<char, const char*>, 12> icons; // letters that are pictures of their own
 			const char* gold = nullptr; // the name of the sheet in the colour that the game gives to the second number of two
 		};
 
@@ -482,25 +481,22 @@ namespace GamePanels
 			{nullptr, "", 0, {{{'l', "l2"}, {'r', "r2"}, {'T', "triangle"}, {'a', "mask"}}}},
 			{"digits", "0123456789/%:.", 38, {{{'L', "sly"}, {'?', "bottle"}, {'h', "sprint"}, {'i', "nosprint"}, {'T', "own_T"}}}, "gold"},
 			{nullptr, "", 0, {{{'C', "coin"}, {'K', "keys"}, {'k', "key"}, {'l', "nokey"}, {'v', "vault"}, {'w', "novault"}}}},
-			{nullptr, "", 0, {{{'N', "own_N"}, {'F', "own_F"}, {'V', "own_V"}, {'d', "own_d"},
-									 {'r', "boss0"}, {'s', "boss1"}, {'t', "boss2"}, {'u', "boss3"}, {'v', "boss4"}}}},
+			{nullptr, "", 0, {{{'N', "own_N"}, {'F', "own_F"}, {'V', "own_V"}, {'d', "own_d"}, {'s', "own_s"},
+									 {'b', "own_b"}, {'m', "own_m"}, {'r', "boss0"}, {'s', "boss1"}, {'t', "boss2"}, {'u', "boss3"}, {'v', "boss4"}}}},
 		};
 
 		bool DrawFonts(Bytes data, const Publish& publish)
 		{
 			Reader r{data};
-			for (const FontUse& use : FONT_USES)
+			for (const FontUse* font_use = FONT_USES; !r.left.empty(); font_use++)
 			{
-				if (r.at == data.size() && &use == &FONT_USES[ALWAYS_THERE])
-					break;
+				const FontUse& use = *font_use;
 				const Image font = NextImage(r);
 				const int height = r.Next<s32>();
 				const u32 count = r.Next<u32>();
-				std::vector<Letter> letters(std::min(count, MOST_LETTERS));
+				std::vector<Letter> letters(count);
 				for (Letter& letter : letters)
 					letter = r.Next<Letter>();
-				if (!r.good || font.pixels.empty() || height <= 0 || height > 100)
-					return false;
 				const auto find = [&](char character) {
 					const auto found = std::ranges::find_if(letters, [&](const Letter& l) { return l.character == u8(character) && l.style == 0; });
 					return found == letters.end() ? Letter() : *found;
@@ -529,8 +525,10 @@ namespace GamePanels
 				}
 				for (const auto& [character, name] : use.icons)
 				{
-					const Letter letter = name ? find(character) : Letter();
-					if (!letter.width || letter.width > font.width)
+					if (!name)
+						break;
+					const Letter letter = find(character);
+					if (letter.width > font.width)
 						continue;
 					Image icon = {letter.width, height, {}};
 					icon.pixels.resize(icon.width * icon.height);

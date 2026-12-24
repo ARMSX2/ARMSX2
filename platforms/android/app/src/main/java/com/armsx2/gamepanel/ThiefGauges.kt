@@ -287,6 +287,7 @@ internal class ThiefGauges : GameGauges() {
         class Bottles(v: GamePanelFrame) : Counter("bottle", 93f / 62, "CLUES", "${v[Field.Bottles]}", "/${v[Field.BottlesCap]}")
         class Clock(tenths: Int) : Counter("own_T", 91f / 62, "TIME", if (tenths < 100) "${tenths / 10}.${tenths % 10}" else time(tenths))
         class Boss(val left: Int, lives: Int) : Counter("boss$lives", 1.3f, "BOSS", "")
+        class Health(val left: Int, val of: Int) : Counter("own_s", 1f, "", "")
         class Own(sign: Int, value: Int, most: Int) : Counter("own_${sign.toChar()}", 1f, "", "$value", if (most > 0) "/$most" else "")
     }
 
@@ -302,6 +303,7 @@ internal class ThiefGauges : GameGauges() {
                 0 -> break
                 CLOCK -> add(Counter.Clock(value))
                 BOSS -> add(Counter.Boss(value, most))
+                HEALTH -> add(Counter.Health(value, most))
                 else -> add(Counter.Own(sign, value, most))
             }
         }
@@ -333,6 +335,7 @@ internal class ThiefGauges : GameGauges() {
 
     private fun Pen.wide(counter: Counter, size: Float): Float = iconWide(counter, size) + size * .1f + when (counter) {
         is Counter.Boss -> size * BAR
+        is Counter.Health -> counter.of * size * PART
         is Counter.Lives -> digitsWide(counter.text, size) + size * .95f
         else -> digitsWide(counter.text, size) + digitsWide(counter.rest, size * .62f)
     }
@@ -350,6 +353,15 @@ internal class ThiefGauges : GameGauges() {
             box(at, up, size * BAR, high, DARK, 0f)
             box(at, up, size * BAR * counter.left / 100, high, RED, 0f)
             frame(at, up, size * BAR, high)
+            return
+        }
+        if (counter is Counter.Health) {
+            for (i in 0 until counter.of) {
+                val there = i < counter.left
+                if (!picture(if (there) "own_b" else "own_m", at + i * size * PART, y, size * PART, size)) {
+                    box(at + i * size * PART, y + size * .2f, size * PART - 4, size * .6f, if (there) GREEN else DARK, 0f)
+                }
+            }
             return
         }
         at = digits(counter.text, at, y, size)
@@ -520,6 +532,7 @@ internal class ThiefGauges : GameGauges() {
         private const val EXTRA_SIZE = 3
         private const val CLOCK = 'T'.code
         private const val BOSS = 'z'.code
+        private const val HEALTH = 's'.code
 
         /** The moves in the order of the game's list, with the words it has for them beside the triangle button. */
         private val MOVES = arrayOf("Dive", "Roll", "Slow", "Mine", "Fast", "Decoy", "Stun")
@@ -547,6 +560,7 @@ internal class ThiefGauges : GameGauges() {
         private const val PLATE_ICON = 46f
         private const val PLATE_TIME = 40f
         private const val BAR = 4.2f // how wide a boss's bar is, in heights of its icon
+        private const val PART = 24f / 62 // and one part of the bar of someone's health
         private const val MASK_SHAPE = 32f / 44
 
         private const val NIGHT = 0xff0a0f1a.toInt()
