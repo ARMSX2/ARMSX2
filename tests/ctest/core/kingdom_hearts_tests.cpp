@@ -655,15 +655,17 @@ TEST(KingdomHearts, StaysInsideOfTheMemory)
 
 namespace
 {
-	constexpr u32 PLACES = 0x44df00, FOE_PARTS = 0x456b18, FOE_PART_SIZE = 0xc0;
+	constexpr u32 OWN_PLACES = 0x44df50, SECOND_PLACE = 0x44df80, THIRD_PLACE = 0x44dfc0, FOE_PARTS = 0x456b18, FOE_PART_SIZE = 0xc0;
 	constexpr s32 FOE_ROWS[] = {0, 2, 2, 2, 0, 2, 4, 4, 4, 4, 4, 3, 0, 2};
 
 	GuestMemory WithItsDisplay()
 	{
 		GuestMemory mem = Playing();
-		mem.Put<s32>(PLACES, 443);
-		mem.Put<s32>(PLACES + 0x10, 399);
-		mem.Put<s32>(PLACES + 0x20, 399);
+		mem.Put<s32>(OWN_PLACES, 24);
+		mem.Put<s32>(OWN_PLACES + 0x10, 0);
+		mem.Put<s32>(OWN_PLACES + 0x20, 0);
+		mem.Put<s32>(SECOND_PLACE, 0);
+		mem.Put<s32>(THIRD_PLACE, 68);
 		for (u32 i = 0; i < std::size(FOE_ROWS); i++)
 			mem.Put<s32>(FOE_PARTS + i * FOE_PART_SIZE + 4, FOE_ROWS[i]);
 		return mem;
@@ -678,11 +680,12 @@ TEST(KingdomHearts, ItsGaugesLeaveTheScreen)
 	const std::vector<u8> before = mem.Bytes();
 	OwnDisplay display;
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), own, false));
-	expected.Put<s32>(PLACES, 1500);
+	for (u32 length = 0; length < 3; length++)
+		expected.Put<s32>(OWN_PLACES + length * 0x10, 1500);
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), own | party, false));
-	expected.Put<s32>(PLACES + 0x10, 1500);
-	expected.Put<s32>(PLACES + 0x20, 1500);
+	expected.Put<s32>(SECOND_PLACE, 1500);
+	expected.Put<s32>(THIRD_PLACE, 1500);
 	EXPECT_EQ(mem.Bytes(), expected.Bytes());
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), own | party | foe, false));
 	for (u32 i = 0; i < std::size(FOE_ROWS); i++)
@@ -700,13 +703,13 @@ TEST(KingdomHearts, ItsGaugesLeaveTheScreen)
 
 TEST(KingdomHearts, ItsGaugesComeBackWhenThereIsNoPanel)
 {
-	ExpectItemsComeBackWithout(GAME, WithItsDisplay().Bytes(), PLACES + 0x10, 7);
+	ExpectItemsComeBackWithout(GAME, WithItsDisplay().Bytes(), SECOND_PLACE, 7);
 	ExpectItemsComeBackWithout(GAME, WithItsDisplay().Bytes(), FOE_PARTS + 4, 7);
 }
 
 TEST(KingdomHearts, ItsGaugesAreLeftAloneWhenTheyLookDifferent)
 {
-	for (const u32 address : {PLACES, PLACES + 0x10, PLACES + 0x20, FOE_PARTS + 4, FOE_PARTS + 13 * FOE_PART_SIZE + 4})
+	for (const u32 address : {OWN_PLACES, OWN_PLACES + 0x10, OWN_PLACES + 0x20, SECOND_PLACE, THIRD_PLACE, FOE_PARTS + 4, FOE_PARTS + 13 * FOE_PART_SIZE + 4})
 	{
 		GuestMemory mem = WithItsDisplay();
 		mem.Put<s32>(address, 1);

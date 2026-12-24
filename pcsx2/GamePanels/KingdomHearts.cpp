@@ -452,15 +452,18 @@ namespace GamePanels
 				   publish("words", SIDE, SIDE, -1, Shape(Bytes(command).subspan(WORDS, WORDS_SIZE), SIDE * SIDE));
 		}
 
-		/// Where each of the game's gauges is on its screen, which is 512 wide, and how low the parts of the foe's bar are in it.
-		/// Nothing ever writes to these.
+		/// How far each of the game's gauges is from its usual place, across a screen of 512, and how low the parts of the foe's bar are
+		/// in it. The usual places are other words, but the plain parts of a gauge do not use them. Nothing ever writes to these.
 		std::vector<Switch> KingdomHeartsSwitches(const Memory& m)
 		{
 			constexpr u32 away = 1500;
 			std::vector<Switch> words = {
-				{.items = Bit(Item::Health) | Bit(Item::Magic), .address = 0x44df00, .bits = ~0u, .hidden = away, .shown = 443},
-				{.items = Bit(Item::Party), .address = 0x44df10, .bits = ~0u, .hidden = away, .shown = 399},
-				{.items = Bit(Item::Party), .address = 0x44df20, .bits = ~0u, .hidden = away, .shown = 399},
+				// Sora's has three, for how long it is. A short one is nearer to the corner.
+				{.items = Bit(Item::Health) | Bit(Item::Magic), .address = 0x44df50, .bits = ~0u, .hidden = away, .shown = 24},
+				{.items = Bit(Item::Health) | Bit(Item::Magic), .address = 0x44df60, .bits = ~0u, .hidden = away, .shown = 0},
+				{.items = Bit(Item::Health) | Bit(Item::Magic), .address = 0x44df70, .bits = ~0u, .hidden = away, .shown = 0},
+				{.items = Bit(Item::Party), .address = 0x44df80, .bits = ~0u, .hidden = away, .shown = 0},
+				{.items = Bit(Item::Party), .address = 0x44dfc0, .bits = ~0u, .hidden = away, .shown = 68},
 			};
 			// The parts are pictures of 0xc0 bytes: frames, ends, and the layers that a long health has.
 			constexpr u32 parts = 0x456b18, part_size = 0xc0;
