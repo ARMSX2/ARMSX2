@@ -713,6 +713,9 @@
     <ClCompile Include="GamePanels\SpiderMan3.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\WipeoutFusion.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\DragonQuest8.cpp">
       <Filter>System</Filter>
     </ClCompile>

@@ -55,6 +55,7 @@ namespace GamePanels
 		Sly3,
 		Jak2,
 		Jak3,
+		WipeoutFusion,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -258,6 +259,12 @@ namespace GamePanels
 		Guns, // a bit for each he has: three of a kind, red, yellow, blue and dark
 		Powers, // a bit for each that eco gives him: the dark Jak, then what he can do, and in Jak 3 from bit 6 on the same of the light one
 		Changed, // 1 while he is the dark Jak, 2 while he is the light one
+		// WipEout Fusion. Health and Capacity are the shield's, Held is the weapon, from 1, with Clip rounds where the game counts them,
+		// and DialEnd is the speed at the end of the gauge. Best is of this race, and Laps is 0 where there is no last one.
+		Event, // a WipeoutEvent
+		Pilot, // two for each of the eight teams, in the game's order
+		LapRecord, // the best lap there has been on this course, in a time trial
+		Factor, // by how much the points of the zone are multiplied
 		Points,
 	};
 
@@ -574,6 +581,34 @@ namespace GamePanels
 		OtherGun,
 		OtherMelee,
 	};
+
+	/// The kinds of races of WipEout Fusion that differ in their gauges, in the game's own numbers.
+	enum class WipeoutEvent : s32
+	{
+		Arcade = 1,
+		TimeTrial = 2,
+		Challenge = 3,
+		League = 4,
+		Zone = 9,
+	};
+
+	/// In WipEout Fusion Points holds these for each of Nearby ships, the player's first, and from WIPEOUT_LAPS on the times of the first
+	/// laps, or NO_TIME for one that is not over.
+	enum WipeoutShip : u32
+	{
+		WIPEOUT_EAST, // in tenths of the game's unit, about a decimetre
+		WIPEOUT_NORTH,
+		WIPEOUT_WHO, // the place in the race in the lowest 8 bits, the pilot in the next, and WIPEOUT_OUT
+		WIPEOUT_SHIP_SIZE,
+	};
+	inline constexpr s32 WIPEOUT_OUT = 1 << 16; // it was wrecked
+	inline constexpr u32 WIPEOUT_LAPS = 48, WIPEOUT_MOST_LAPS = 3;
+
+	/// The picture "shapes" has the flat shapes of the game's display, a row for each corner: the number of the shape, that of the piece, and
+	/// the place across and down. The gauges for speed and shield are WIPEOUT_GAUGE lines across, each with its two ends. The icon of a
+	/// weapon has the number WIPEOUT_ICONS and up, and each of its pieces is a polygon.
+	inline constexpr u32 WIPEOUT_GAUGE = 101;
+	inline constexpr int WIPEOUT_SPEED_SHAPE = 0, WIPEOUT_SHIELD_SHAPE = 1, WIPEOUT_ICONS = 2;
 
 	/// Where an armored core carries a weapon, in the game's own numbers.
 	enum class Mount : s32

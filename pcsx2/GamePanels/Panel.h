@@ -154,6 +154,7 @@ namespace GamePanels
 	extern const Panel DEVIL_MAY_CRY_3_PANEL;
 	extern const Panel SLY_3_PANEL;
 	extern const Panel JAK_2_PANEL, JAK_3_PANEL;
+	extern const Panel WIPEOUT_FUSION_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);
