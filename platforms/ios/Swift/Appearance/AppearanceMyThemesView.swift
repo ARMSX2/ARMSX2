@@ -13,9 +13,10 @@ struct AppearanceMyThemesView: View {
     @State private var showsThemeImporter = false
     @State private var themeTransferMessage = ""
     @State private var showsThemeTransferResult = false
+    @State private var pickedTheme: SavedAppearanceTheme?
 
     var body: some View {
-        SettingsForm(order: AppearanceSettingsView.themesOrder) {
+        SettingsForm(order: AppearanceSettingsView.themesOrder + themeGallery.themes.map(rowID)) {
             SettingsGroup {
                 SettingsButton("Save Custom Theme", id: "settings.appearance.save-custom-theme", icon: "plus",
                                info: "Saves your current colours and background as a theme you can pick later.") {
@@ -29,6 +30,13 @@ struct AppearanceMyThemesView: View {
                                icon: "square.and.arrow.down",
                                info: "Adds a theme from a file someone shared.") {
                     showsThemeImporter = true
+                }
+            }
+            if !themeGallery.themes.isEmpty {
+                SettingsGroup("Saved") {
+                    ForEach(themeGallery.themes) { theme in
+                        SettingsButton(theme.name, id: rowID(theme), icon: "paintpalette") { pickedTheme = theme }
+                    }
                 }
             }
         }
@@ -65,11 +73,24 @@ struct AppearanceMyThemesView: View {
             }
         }
         .controllerPrompt(
+            pickedTheme?.name ?? "",
+            isPresented: Binding(get: { pickedTheme != nil }, set: { if !$0 { pickedTheme = nil } }),
+            actions: [.init(title: settings.localized("Use This Theme")) {
+                if let pickedTheme { themeGallery.apply(.saved(pickedTheme.id), to: settings.appearance) }
+            }, .init(title: settings.localized("Delete"), isDestructive: true) {
+                if let pickedTheme { themeGallery.remove(pickedTheme.id) }
+            }, .cancel]
+        )
+        .controllerPrompt(
             settings.localized("Theme Preset"),
             isPresented: $showsThemeTransferResult,
             message: settings.localized(themeTransferMessage),
             actions: [.ok]
         )
+    }
+
+    private func rowID(_ theme: SavedAppearanceTheme) -> String {
+        "settings.appearance.theme.\(theme.id)"
     }
 
     private func shareCurrentTheme() {

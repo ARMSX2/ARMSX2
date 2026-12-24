@@ -13,6 +13,8 @@ struct ReportSheetRequest: Identifiable, Equatable {
 }
 
 struct ReportSheet: View {
+    static let contact = URL(string: "https://armsx2.net/contact")!
+
     let request: ReportSheetRequest
     var onClose: (() -> Void)? = nil
     /// Nil from the library: only a sheet over a running game can capture.
@@ -40,6 +42,7 @@ struct ReportSheet: View {
     @State var showPhotoPicker = false
     @State var photoItem: PhotosPickerItem?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.menuControllerInputRouter) private var controllerInput
 
     @State private var closeAfterStop = false
@@ -64,7 +67,7 @@ struct ReportSheet: View {
             + ReportPlace.allCases.indices.map { "report.chip.place.\($0)" }
             + ["report.field.scene", "report.photo"] + (photoThumb == nil ? [] : ["report.photo.remove"])
             + (hasCrashPayload == false ? ["report.attach-crash"] : []) + ["report.share-zip"]
-            + (capture?.pendingShare == true ? ["report.share-without"] : []) + ["report.copy-summary"]
+            + (capture?.pendingShare == true ? ["report.share-without"] : []) + ["report.copy-summary", "report.contact"]
     }
 
     private var captureTargets: [String] {
@@ -157,6 +160,12 @@ struct ReportSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(settings.localized("Nothing is sent until you share it. Folder paths are removed and the pairing file is never included."))
                         Text(settings.localized("The RetroAchievements account name and token are removed."))
+                        Link(settings.localized("Send the report to the team at armsx2.net/contact ↗"), destination: Self.contact)
+                            .controllerAccessibilityActionTarget(
+                                id: "report.contact", label: settings.localized("Send the report to the team at armsx2.net/contact ↗")
+                            ) {
+                                openURL(Self.contact)
+                            }
                     }
                 }
             }

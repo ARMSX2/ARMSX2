@@ -181,7 +181,7 @@ enum ControllerUIThemePreset: String, CaseIterable, Identifiable, Codable {
         case .defaultTheme: return "Default"
         case .neon: return "Neon"
         case .purpleMilk: return "Purple Milk"
-        case .enderPearlPul: return "Ender Pearl-Pul"
+        case .enderPearlPul: return "Pearl Pulse"
         case .henyBlue: return "Heny Blue"
         case .liveSilver: return "Live Silver"
         case .gold: return "Gold"

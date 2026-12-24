@@ -13,7 +13,7 @@ struct LicenseEntry: Identifiable {
 private let licenses: [LicenseEntry] = [
     LicenseEntry(name: "PCSX2", license: "GPL v3", copyright: "© 2002-2025 PCSX2 Dev Team"),
     LicenseEntry(name: "pontos2024/PCSX2_ARM64", license: "GPL v3", copyright: "ARM64 recompiler port"),
-    LicenseEntry(name: "ARMSX2", license: "GPL v3", copyright: "Android port"),
+    LicenseEntry(name: "ARMSX2", license: "GPL v3", copyright: "© ARMSX2 contributors"),
     LicenseEntry(name: "SDL3", license: "zlib License", copyright: "© Sam Lantinga"),
     LicenseEntry(name: "VIXL", license: "BSD 3-Clause", copyright: "© ARM Ltd."),
     LicenseEntry(name: "fmt", license: "MIT", copyright: "© Victor Zverovich"),

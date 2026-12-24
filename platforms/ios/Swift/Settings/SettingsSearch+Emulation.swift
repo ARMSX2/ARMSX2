@@ -145,7 +145,7 @@ extension SettingsSearch {
               words: "shadows, missing textures, glitch"),
         .init("Max Anisotropy", .graphicsQuality, row: "settings.graphics.anisotropy",
               words: "blurry, sharp, pixelated, jagged edges, smooth"),
-        .init("Texture Upscaling", .graphicsQuality, row: "settings.graphics.texture-upscaling", words: "blurry, sharp, pixelated, jagged edges, smooth"),
+        .init("Texture Upscaling", .graphicsQuality, row: "settings.graphics.texture-upscaling", words: "super resolution, blurry, sharp, pixelated, jagged edges, smooth"),
         .init("Software Threads", .graphicsQuality, row: "settings.graphics.sw-threads", words: "slow, threads"),
         .init("Thread Tile Height", .graphicsQuality, row: "settings.graphics.sw-thread-height", words: "slow, threads"),
         .init("Software Auto Flush", .graphicsQuality, row: "settings.graphics.sw-auto-flush", words: "shadows, missing textures, glitch"),

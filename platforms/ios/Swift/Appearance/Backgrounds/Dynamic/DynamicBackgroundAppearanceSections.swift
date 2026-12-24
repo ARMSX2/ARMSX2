@@ -7,6 +7,9 @@ import UIKit
 struct DynamicBackgroundAppearanceSections: View {
     @State private var settings = SettingsStore.shared
     @Binding var preferences: DynamicAppearancePreferences
+    @State private var paletteTarget: ThemePaletteTarget = .shared
+    @State private var showsPaletteEditor = false
+    @State private var isShowingBackgroundOnly = false
 
     var body: some View {
         Group {
@@ -19,7 +22,7 @@ struct DynamicBackgroundAppearanceSections: View {
                     settings.appearance.dynamicBackgroundsEnabled = enabled
                 }
             ), line: "Moving background.",
-                           info: "An animated background drawn live. Uses a little more battery than a picture.",
+                           info: "An animated background drawn live. Uses a little more battery than a picture. When off, your theme stays as a still picture.",
                            default: true)
 
             HStack(spacing: 8) {
@@ -63,6 +66,24 @@ struct DynamicBackgroundAppearanceSections: View {
             )
             .settingsRow("settings.appearance.background-style")
 
+            SettingsButton("Colours & Effects", id: "settings.appearance.colours-effects",
+                           icon: "paintpalette.fill", line: paletteSummary,
+                           info: "Colours, ribbons, particles, motion and each background's own controls.") {
+                showsPaletteEditor = true
+            }
+            .sheet(isPresented: $showsPaletteEditor, onDismiss: paletteEditorDidDismiss) {
+                ThemePaletteEditor(
+                    target: $paletteTarget, preferences: $preferences,
+                    isShowingBackgroundOnly: $isShowingBackgroundOnly,
+                    dynamicBackground: preferences.dynamicBackground,
+                    onSaveAppearance: saveDynamicAppearance
+                )
+                .presentationDetents([.large])
+            }
+
+            SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",
+                         line: "Pictures, fit, quality, particles")
+
             NumberRow(
                 .backgroundDim,
                 value: Binding(
@@ -77,6 +98,20 @@ struct DynamicBackgroundAppearanceSections: View {
             .settingsRow("settings.appearance.background-dim", line: "Darkens the background.",
                          info: "Darkens the background so text on top is easier to read.")
         }
+    }
+
+    private var paletteSummary: String {
+        "\(settings.localized(preferences.sharedPalette.title)) · \(settings.localized(preferences.ribbonPalette.title))"
+    }
+
+    private func saveDynamicAppearance() {
+        settings.appearance.beginCustomThemeEditing()
+        settings.appearance.dynamicAppearancePreferences = preferences
+    }
+
+    private func paletteEditorDidDismiss() {
+        isShowingBackgroundOnly = false
+        preferences = settings.appearance.dynamicAppearancePreferences
     }
 
     private var styleBinding: Binding<DynamicBackgroundStyle> {
@@ -139,8 +174,6 @@ struct DynamicBackgroundAppearanceSections: View {
 struct DynamicBackgroundQualitySections: View {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
-    let preferences: DynamicAppearancePreferences
-    let showPaletteEditor: () -> Void
 
     var body: some View {
         let fullQuality = frameRates.usesOriginalFullQualityLiveWallpapers
@@ -190,22 +223,11 @@ struct DynamicBackgroundQualitySections: View {
             .settingsRow("settings.appearance.dynamic-particle-amount", line: offLine,
                          info: "How many particles the background shows. Fewer save power.")
         }
-
-        SettingsGroup {
-            SettingsButton("Colours & Effects", id: "settings.appearance.colours-effects",
-                           icon: "paintpalette.fill", line: paletteSummary,
-                           info: "Colours, ribbons, particles, motion and each background's own controls.",
-                           action: showPaletteEditor)
-        }
     }
 
     private var resolutionOptions: [(id: DynamicWallpaperResolution, title: String)] {
         DynamicWallpaperResolution.allCases.map {
             (id: $0, title: frameRates.wallpaperResolutionTitle($0))
         }
-    }
-
-    private var paletteSummary: String {
-        return "\(settings.localized(preferences.sharedPalette.title)) · \(settings.localized(preferences.ribbonPalette.title))"
     }
 }

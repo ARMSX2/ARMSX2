@@ -259,7 +259,7 @@ struct AppearanceThemeSnapshot: Codable {
         }
     }
 
-    /// Ender Pearl-Pul is a visual colour/background recipe rather than a
+    /// Pearl Pulse is a visual colour/background recipe rather than a
     /// complete UI-layout snapshot. Applying only these fields prevents the
     /// imported document from changing card dimensions, tab-bar geometry,
     /// glass preferences, focus animation, or any other user-owned setting.
@@ -357,9 +357,6 @@ final class ThemeGalleryStore {
     private(set) var themes: [SavedAppearanceTheme]
     private(set) var customDraft: AppearanceThemeSnapshot?
     private(set) var activeSavedThemeID: UUID?
-    // Hide the presenting menu without destroying its navigation
-    // stack, so previews reveal the one existing background renderer.
-    var isPreviewing = false
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var customDraftPersistenceTask:
         Task<Void, Never>?
@@ -643,7 +640,7 @@ final class ThemeGalleryStore {
     }
 
     /// Imports, persists, and activates a complete JSON theme as one saved
-    /// Theme Gallery entry. The new UUID prevents an imported file from
+    /// theme. The new UUID prevents an imported file from
     /// overwriting an existing user theme with the same name.
     @discardableResult
     func importTheme(

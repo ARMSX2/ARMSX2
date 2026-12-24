@@ -30,7 +30,6 @@ struct AppearanceSettingsView: View {
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var themeGallery = ThemeGalleryStore.shared
     @State private var dynamicPreferences = SettingsStore.shared.appearance.dynamicAppearancePreferences
-    @State private var showsGallery = false
     @State private var presentedControllerColour: PresentedControllerColour?
     @Environment(\.controllerAccessibilityNavigationActive)
     private var controllerNavigationActive
@@ -41,11 +40,6 @@ struct AppearanceSettingsView: View {
         SettingsForm(order: Self.mainOrder) {
             SettingsGroup("Theme") {
                 themePresetRow
-                SettingsButton("Theme Gallery", id: "settings.appearance.theme-gallery",
-                               icon: "square.grid.2x2", line: "Try themes with a live preview",
-                               info: "Browse the built-in themes with a live preview before you apply one.") {
-                    showsGallery = true
-                }
                 AppearanceColourSections(part: .accent, presentedControllerColour: $presentedControllerColour)
                 SettingsToggle("Dark Settings", id: "settings.appearance.dark-settings-rows",
                                isOn: Bindable(settings.appearance).darkSettingsRows,
@@ -60,8 +54,6 @@ struct AppearanceSettingsView: View {
             }
 
             SettingsGroup("More") {
-                SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",
-                             line: "Pictures, fit, quality, particles")
                 SettingsLink(.appearanceThemes, id: "settings.appearance.my-themes",
                              line: "Save, share, import")
                 SettingsLink(.appearanceColours, id: "settings.appearance.colours")
@@ -104,10 +96,6 @@ struct AppearanceSettingsView: View {
         }
         .navigationTitle(settings.localized("Appearance"))
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showsGallery) {
-            ThemeGalleryView(controllerInput: controllerInput)
-                .presentationDetents([.large])
-        }
         .appearanceCustomColourSheet($presentedControllerColour)
         .onAppear {
             dynamicPreferences = settings.appearance.dynamicAppearancePreferences
@@ -214,15 +202,15 @@ struct AppearanceSettingsView: View {
 extension AppearanceSettingsView {
     static let mainOrder = [
         "settings.appearance.ui-theme-preset",
-        "settings.appearance.theme-gallery",
         "settings.appearance.accent-colour",
         "settings.appearance.accent-colour.custom",
         "settings.appearance.dark-settings-rows",
         "settings.appearance.primary-background",
         "settings.appearance.dynamic-background",
         "settings.appearance.background-style",
-        "settings.appearance.background-dim",
+        "settings.appearance.colours-effects",
         "settings.appearance.background-options",
+        "settings.appearance.background-dim",
         "settings.appearance.my-themes",
         "settings.appearance.colours",
         "settings.appearance.glass",
@@ -244,7 +232,6 @@ extension AppearanceSettingsView {
         "settings.appearance.dynamic-face-button-resolution",
         "settings.appearance.dynamic-face-button-amount",
         "settings.appearance.dynamic-particle-amount",
-        "settings.appearance.colours-effects",
     ]
 
     static let themesOrder = [

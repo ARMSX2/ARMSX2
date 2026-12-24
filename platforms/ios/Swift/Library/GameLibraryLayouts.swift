@@ -16,12 +16,6 @@ struct GameLibraryListLayout: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                if controllerInput == nil {
-                    GameLibraryTouchLongPressLayer(library: library, controller: controller)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                }
                 if controllerInput != nil {
                     ZStack {
                         GameLibraryControllerRightStickTarget(
@@ -84,6 +78,12 @@ struct GameLibraryListLayout: View {
                             verticalPaddingScale:
                                 style.resolvedGameCardVerticalPaddingScale
                         )
+                        // Outside the row's glass, which has no scroll view above it.
+                        .observeGameLibraryCardLongPress(
+                            onTouchBegan: controller.suppressThemeShortcutForGameCardTouch
+                        ) {
+                            controller.handleGameContextMenuLongPress(for: game)
+                        }
                         .modifier(
                             GameLibraryControllerFocusModifier(
                                 isFocused: controllerFocused,

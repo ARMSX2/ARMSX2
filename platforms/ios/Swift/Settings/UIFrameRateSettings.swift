@@ -498,6 +498,8 @@ extension EnvironmentValues {
         get { self[UIFrameRateConfigurationEnvironmentKey.self] }
         set { self[UIFrameRateConfigurationEnvironmentKey.self] = newValue }
     }
+
+    @Entry var dynamicBackgroundPaused = false
 }
 
 struct AdaptiveAnimationTimelineContext {
@@ -513,6 +515,7 @@ struct AdaptiveAnimationTimeline<Content: View>: View {
     @ViewBuilder let content: (Context) -> Content
 
     @Environment(\.uiFrameRateConfiguration) private var configuration
+    @Environment(\.dynamicBackgroundPaused) private var backgroundPaused
 
     init(
         domain: UIFrameRateDomain,
@@ -533,7 +536,7 @@ struct AdaptiveAnimationTimeline<Content: View>: View {
                     for: domain,
                     maximum: maximumFramesPerSecond
                 ),
-                paused: paused
+                paused: paused || backgroundPaused
             )
         ) { timeline in
             content(Context(date: timeline.date))

@@ -9,7 +9,7 @@ HOST = swift("OrbitKeysKeyboardHost.swift")
 
 
 class KeyboardCapturesTheRouter(unittest.TestCase):
-    """Opened from Save Custom Theme or the Theme Gallery, the keyboard held no capture, so
+    """Opened from Save Custom Theme, the keyboard held no capture, so
     Circle also reached the Settings page underneath and popped it with the typed name."""
 
     @classmethod

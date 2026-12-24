@@ -111,7 +111,7 @@ struct StopGameConfirmation: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let isRegular = horizontalSizeClass == .regular
+            let isRegular = horizontalSizeClass == .regular || proxy.size.width > proxy.size.height
             let width = isRegular ? 328 : max(0, proxy.size.width - 32)
             let placement = placement(in: proxy, width: width, isRegular: isRegular)
             ZStack(alignment: placement.alignment) {
@@ -141,7 +141,8 @@ struct StopGameConfirmation: View {
         width: CGFloat,
         isRegular: Bool
     ) -> (alignment: Alignment, offset: CGSize) {
-        guard let anchor else { return (.center, .zero) }
+        // A phone on its side has no room beside or under a card.
+        guard proxy.size.height >= 500, let anchor else { return (.center, .zero) }
         let origin = proxy.frame(in: .global).origin
         let frame = anchor.frame.offsetBy(dx: -origin.x, dy: -origin.y)
         let size = proxy.size
@@ -164,6 +165,8 @@ struct StopGameConfirmation: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(format: localized("Stop %@?"), gameTitle))
                     .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
                     .foregroundStyle(usesGlass ? Color.white : OverlayTheme.textPrimary)
                 Text(localized("Unsaved progress will be lost."))
                     .font(.system(size: 15))

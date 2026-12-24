@@ -47,11 +47,7 @@ struct GameListView: View {
     @State private var library = GameLibraryModel.shared
     @State private var controller = GameLibraryControllerCoordinator()
     // SettingsStore owns background configuration; the shared container renders it.
-    private var hasCustomBackground: Bool {
-        settings.appearance.dynamicBackgroundsEnabled
-            || settings.appearance.backgroundPrimaryAsset != nil
-            || settings.appearance.backgroundLandscapeAsset != nil
-    }
+    private var hasCustomBackground: Bool { settings.hasCustomBackground }
 
     private var hideGamesScreenTitle: Bool {
         appearance.activeHideGamesScreenTitleBinding(isLandscape: controller.usesLandscapeGameCardScale).wrappedValue

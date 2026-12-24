@@ -104,7 +104,7 @@ extension SettingsStore {
                 )
             }
         }
-        var hideMenuStatusBar: Bool = false {
+        var hideMenuStatusBar: Bool = true {
             didSet {
                 UserDefaults.standard.set(
                     hideMenuStatusBar,
@@ -514,7 +514,7 @@ extension SettingsStore {
             ) as? Bool ?? true
             hideMenuStatusBar = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSHideMenuStatusBar"
-            ) as? Bool ?? false
+            ) as? Bool ?? true
             focusOrbsEnabled = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSFocusOrbsEnabled"
             ) as? Bool ?? false

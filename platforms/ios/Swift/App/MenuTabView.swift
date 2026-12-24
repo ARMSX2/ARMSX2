@@ -534,7 +534,7 @@ struct MenuTabView: View {
             controllerInput: gameRenamePresented ? nil : activeControllerInput
         )
         .overlay(alignment: .top) {
-            // Theme Gallery observation and its modal state are unnecessary
+            // Theme observation and its modal state are unnecessary
             // while a Settings destination owns the whole content surface.
             // Remove the subtree instead of retaining it disabled.
             if !gameRenamePresented

@@ -5,8 +5,6 @@ extension SettingsSearch {
     static let look: [SettingsSearchEntry] = [
         .init("Theme Presets", .appearance, row: "settings.appearance.ui-theme-preset",
               words: "theme, look, style"),
-        .init("Theme Gallery", .appearance, row: "settings.appearance.theme-gallery",
-              words: "themes, preview, style"),
         .init("Accent Colour", .appearance, row: "settings.appearance.accent-colour",
               words: "color, highlight"),
         .init("Dark Settings", .appearance, row: "settings.appearance.dark-settings-rows",
@@ -37,7 +35,7 @@ extension SettingsSearch {
               words: "battery, heat, lag, resolution"),
         .init("Particle Amount", .appearanceBackground, row: "settings.appearance.dynamic-particle-amount",
               words: "sparkles, effects"),
-        .init("Colours & Effects", .appearanceBackground, row: "settings.appearance.colours-effects",
+        .init("Colours & Effects", .appearance, row: "settings.appearance.colours-effects",
               words: "color, particles, ribbons, motion"),
         .init("Save Custom Theme", .appearanceThemes, row: "settings.appearance.save-custom-theme",
               words: "backup, my theme"),

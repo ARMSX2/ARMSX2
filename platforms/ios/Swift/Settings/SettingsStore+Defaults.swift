@@ -212,6 +212,7 @@ extension SettingsStore {
 
         appearance.backgroundPrimaryAsset = nil
         appearance.backgroundLandscapeAsset = nil
+        appearance.dynamicBackgroundsEnabled = true
         appearance.backgroundFitMode = .fill
         appearance.backgroundLandscapeFitMode = .fill
         appearance.backgroundVideoMuted = true
@@ -227,7 +228,7 @@ extension SettingsStore {
         appearance.gameMenuCoverColoursEnabled = true
         appearance.hideGameplayStatusBar = true
         appearance.hideIntroStatusBar = true
-        appearance.hideMenuStatusBar = false
+        appearance.hideMenuStatusBar = true
         appearance.controllerNavigationDepthEffectEnabled = true
         appearance.focusOrbsEnabled = false
 

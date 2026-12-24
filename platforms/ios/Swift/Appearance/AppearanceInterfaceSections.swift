@@ -33,7 +33,7 @@ struct AppearanceInterfaceSections: View, AppearanceSettingsEditing {
             SettingsToggle("Hide Status Bar in Menus", id: "settings.appearance.hide-menu-status-bar",
                            isOn: manualBinding(for: \.appearance.hideMenuStatusBar),
                            info: "Hides the clock and battery at the top while you are in the menus.",
-                           default: false)
+                           default: true)
             SettingsToggle("Hide Status Bar During Gameplay", id: "settings.appearance.hide-gameplay-status-bar",
                            isOn: manualBinding(for: \.appearance.hideGameplayStatusBar),
                            info: "Hides the clock and battery at the top while you play.",
