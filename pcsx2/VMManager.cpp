@@ -3663,6 +3663,11 @@ u32 VMManager::DeleteSaveStates(const char* game_serial, u32 game_crc, bool also
 		if (FileSystem::FileExists(filename.c_str()) && FileSystem::DeleteFilePath(filename.c_str()))
 			deleted++;
 
+		// A complete state that the program had no time to move into the slot.
+		const std::string written = filename + ".new";
+		if (FileSystem::FileExists(written.c_str()) && FileSystem::DeleteFilePath(written.c_str()))
+			deleted++;
+
 		if (also_backups)
 		{
 			filename += ".backup";

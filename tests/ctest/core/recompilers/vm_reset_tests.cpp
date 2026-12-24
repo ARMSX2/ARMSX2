@@ -1373,6 +1373,31 @@ TEST_F(VMReset, ASaveThatFailsChangesNoState)
 	}
 }
 
+// If the program ends while a save takes its place in the slot, the new state stays beside it under a name of its own.
+TEST_F(VMReset, DeletingTheStatesOfAGameLeavesNothingOfThem)
+{
+	for (const bool also_backups : {false, true})
+	{
+		EXPECT_EXIT(
+			{
+				PauseSavableGame();
+				const std::string slot = SlotPath(1);
+				const std::string backup = slot + ".backup";
+				const std::string other_game = EmuFolders::Savestates + "/SLUS-00000 (00000000).01.p2s.new";
+				for (const std::string& path : {slot, slot + ".new", backup, SlotPath(-1) + ".new", other_game})
+					CHECK_IN_CHILD(FileSystem::WriteStringToFile(path.c_str(), "a state"));
+
+				CHECK_IN_CHILD(VMManager::DeleteSaveStates(VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC(), also_backups) ==
+							   (also_backups ? 4u : 3u));
+				CHECK_IN_CHILD(FileSystem::FileExists(other_game.c_str()));
+				CHECK_IN_CHILD(FileSystem::FileExists(backup.c_str()) != also_backups);
+				CHECK_IN_CHILD(StateFiles().size() == (also_backups ? 1u : 2u));
+				PassAndDeleteStates();
+			},
+			::testing::ExitedWithCode(0), "");
+	}
+}
+
 // A menu that asks while the state is still being written offers the slot. Loading it waits for the file.
 TEST_F(VMReset, ASlotThatIsBeingWrittenHasAState)
 {
