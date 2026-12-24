@@ -231,7 +231,7 @@ internal class HeartsGauges : GameGauges() {
         band(y, h)
         line(left, y, right, y, GLOW, 4f)
         val middle = y + h / 2 + 2f
-        sign(MUNNY, EDGE + 46f, middle + 2f, 22f, RUST)
+        if (!sign(MUNNY, EDGE + 46f, middle + 2f, 22f, RUST)) write("munny", EDGE + 4f, middle, 20f, RUST)
         digits("${v[Field.Money]}", EDGE + 312f, middle, 31f)
 
         val found = List(TRINITIES.size) {
@@ -457,7 +457,8 @@ internal class HeartsGauges : GameGauges() {
             window("SHORTCUT", null, SHORTCUT, 0xff64442e.toInt(), 0xffd08848.toInt(), x, at, w, head, row, lines) { i, ry ->
                 val value = v.values[Field.Points.ordinal + SHORTCUTS_AT + i]
                 val color = if (value and READY != 0) TEXT else FAINT
-                sign(BUTTONS[i], x + 48f, ry, row * .5f, if (value == 0) FAINT else BUTTON_COLOURS[i])
+                val button = if (value == 0) FAINT else BUTTON_COLOURS[i]
+                if (!sign(BUTTONS[i], x + 48f, ry, row * .5f, button)) write("△□✕".substring(i, i + 1), x + 48f, ry, letters(row), button, CENTER)
                 write(if (value == 0) "---" else names.getOrElse(value and 0xffff) { "" }, x + 84f, ry, letters(row), color, room = w - 120f)
             }
             at += head + row * lines + gap
