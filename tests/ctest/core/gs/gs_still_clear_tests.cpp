@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // A game may clear a buffer again before anything has written to it. Local memory remembers which pages still hold the
-// word a clear filled them with (GSLocalMemory::FillPage), so that the second clear writes nothing.
+// word a clear filled them with (GSLocalMemory::FillPage), so that the second clear writes nothing, and so that a depth
+// target made over memory cleared to zero is not loaded from it.
 //
-// It rests on one promise: a page that is known to hold a word holds it. The tests put every kind of writer between two
-// clears and compare all of local memory with the same clears done pixel by pixel.
+// Both rest on one promise: a page that is known to hold a word holds it. The tests put every kind of writer between two
+// clears and compare all of local memory with the same clears done pixel by pixel, and compare a target made over cleared
+// memory with one that was loaded.
 
 #include "gs_write_stamp_drivers.h"
 
@@ -795,5 +797,240 @@ namespace
 		g_texture_cache->VerifyWriteStamps(m_gs->m_mem);
 		EXPECT_EQ(GSTextureCache::GetHashMemoVerifyReport().wrong_fills, 1u);
 		GSTextureCache::SetHashMemoVerify(false);
+	}
+
+	// ---------------------------------------------------------------------------------------------------------------
+	// Targets over cleared memory
+	// ---------------------------------------------------------------------------------------------------------------
+
+	/// Everything a target says about itself that a load of zeros could have changed.
+	std::string Describe(const GSTextureCache::Target* t)
+	{
+		if (!t)
+			return "no target";
+		return fmt::format("bp {:x} bw {} psm {:x} valid {},{},{},{} rgb {} alpha {}{} range {}-{} varies {} known {:02x}={:02x} scaled {} "
+						   "32 bits {} last draw {} dirty {} drawn {},{},{},{} size {}x{} end {:x}",
+			static_cast<u32>(t->m_TEX0.TBP0), static_cast<u32>(t->m_TEX0.TBW), static_cast<u32>(t->m_TEX0.PSM), t->m_valid.x, t->m_valid.y,
+			t->m_valid.z, t->m_valid.w, t->m_valid_rgb, t->m_valid_alpha_high, t->m_valid_alpha_low, t->m_alpha_min, t->m_alpha_max,
+			t->m_alpha_range, t->m_alpha_known.bits, t->m_alpha_known.value, t->m_rt_alpha_scale, t->m_32_bits_fmt, t->m_last_draw,
+			t->m_dirty.size(), t->m_drawn_since_read.x, t->m_drawn_since_read.y, t->m_drawn_since_read.z, t->m_drawn_since_read.w,
+			t->m_unscaled_size.x, t->m_unscaled_size.y, t->EndBlock());
+	}
+
+	struct Formats
+	{
+		u32 colour, depth;
+	};
+
+	class GSStillClearTarget : public GSStillClear, public ::testing::WithParamInterface<Formats>
+	{
+	protected:
+		/// Clears both buffers, lets a few draws pass elsewhere, does `between`, and draws into both. Returns the loads.
+		int ClearThenDraw(const std::function<void()>& between)
+		{
+			const Buffer colour = {0x100, GetParam().colour, 0}, depth = {0x0, GetParam().depth, 0};
+			BringUpRandom();
+			Clear(*m_gs, colour, depth, 448);
+			for (int i = 0; i < 3; i++)
+				DrawTriangle(*m_gs, 0x180, PSMCT32, 0x1C0, PSMZ32, 128);
+			between();
+			Loads() = 0;
+			DrawTriangle(*m_gs, colour.page, colour.psm, depth.page, depth.psm, 448);
+			return Loads();
+		}
+	};
+
+	// The depth buffer is not loaded, and has the marks it has when it is. The frame is loaded either way.
+	TEST_P(GSStillClearTarget, ADepthBufferOverClearedMemoryIsNotLoadedAndSaysTheSame)
+	{
+		for (const float scale : {1.0f, 2.0f})
+		{
+			GSConfig.UpscaleMultiplier = scale;
+			const int loads_when_loaded = ClearThenDraw([this]() { m_gs->m_mem.MarkAllPagesWritten(); });
+			const std::string colour_loaded = Describe(ColourAt(0x100)), depth_loaded = Describe(DepthAt(0x0));
+			TearDown();
+			SetUp();
+			GSConfig.UpscaleMultiplier = scale;
+			const int loads_when_known = ClearThenDraw([]() {});
+			EXPECT_EQ(Describe(ColourAt(0x100)), colour_loaded);
+			EXPECT_EQ(Describe(DepthAt(0x0)), depth_loaded);
+			EXPECT_NE(depth_loaded, "no target");
+			EXPECT_NE(colour_loaded, "no target");
+			EXPECT_EQ(loads_when_loaded, 2) << "neither buffer was loaded, so this compares nothing";
+			EXPECT_EQ(loads_when_known, 1);
+			TearDown();
+			SetUp();
+		}
+	}
+
+	// A write into one block of each buffer after the clear: both are loaded.
+	TEST_P(GSStillClearTarget, ADepthBufferOverMemoryWrittenSinceIsLoaded)
+	{
+		const int loads = ClearThenDraw([this]() {
+			for (const u32 page : {0x100u, 0x0u})
+			{
+				Upload up(*m_gs, (page + 25) * 32, 1, PSMCT32, 0, 0, 8, 8);
+				up.Data(16);
+			}
+		});
+		EXPECT_EQ(loads, 2);
+	}
+
+	// The buffers are cleared 256 rows high and then drawn into 448 rows high: the target is loaded, zeros and all.
+	TEST_P(GSStillClearTarget, ADepthBufferTallerThanTheClearIsLoaded)
+	{
+		const Buffer colour = {0x100, GetParam().colour, 0}, depth = {0x0, GetParam().depth, 0};
+		for (const int rows : {256, 448})
+		{
+			BringUpRandom();
+			Clear(*m_gs, colour, depth, rows);
+			for (int i = 0; i < 3; i++)
+				DrawTriangle(*m_gs, 0x180, PSMCT32, 0x1C0, PSMZ32, 128);
+			Loads() = 0;
+			DrawTriangle(*m_gs, colour.page, colour.psm, depth.page, depth.psm, 448);
+			EXPECT_EQ(Loads(), rows == 448 ? 1 : 2) << rows;
+			TearDown();
+			SetUp();
+		}
+	}
+
+	INSTANTIATE_TEST_SUITE_P(Formats, GSStillClearTarget,
+		::testing::Values(Formats{PSMCT32, PSMZ32}, Formats{PSMCT32, PSMZ24}, Formats{PSMCT24, PSMZ24}, Formats{PSMCT24, PSMZ32},
+			Formats{PSMCT16, PSMZ16}, Formats{PSMCT16S, PSMZ16S}),
+		[](const auto& info) { return fmt::format("{}_{}", GSUtil::GetPSMName(info.param.colour), GSUtil::GetPSMName(info.param.depth)); });
+
+	/// A target with the whole of it dirty, over memory the test fills.
+	class GSStillClearUpdate : public GSStillClear
+	{
+	protected:
+		GSTextureCache::Target* Scene(int type, u32 psm)
+		{
+			BringUpRandom();
+			GIFRegTEX0 TEX0 = {};
+			TEX0.TBP0 = 0;
+			TEX0.TBW = kBW;
+			TEX0.PSM = psm;
+			GSTextureCache::Target* const t = g_texture_cache->CreateTarget(TEX0, GSVector2i(640, 448), GSVector2i(640, 448), 1.0f, type);
+			if (t)
+				t->m_dirty.clear();
+			Loads() = 0;
+			return t;
+		}
+
+		void Fill(u32 word, u32 bits)
+		{
+			for (u32 page = 0; page < 140; page++)
+				m_gs->m_mem.FillPage(page, word, bits);
+		}
+
+		int LoadsOf(GSTextureCache::Target* t, u32 channels, const GSVector4i& r = GSVector4i(0, 0, 640, 448))
+		{
+			Loads() = 0;
+			RGBAMask mask = {};
+			mask._u32 = channels;
+			t->m_dirty.Mark(GSDirtyRect(r, t->m_TEX0.PSM, t->m_TEX0.TBW, mask, false), t->m_TEX0.PSM, t->m_TEX0.TBW);
+			EXPECT_TRUE(t->Update());
+			EXPECT_TRUE(t->m_dirty.empty());
+			return Loads();
+		}
+	};
+
+	// The bits of the depth format are the ones that have to be zero.
+	TEST_F(GSStillClearUpdate, TheTopByteCountsWhereItIsRead)
+	{
+		struct Case
+		{
+			u32 psm, channels, bits;
+			int loads;
+		};
+		const Case cases[] = {
+			{PSMZ24, 0x7, kLow24, 0},
+			{PSMZ32, 0xF, kLow24, 1},
+			{PSMZ32, 0x7, kLow24, 1}, // depth is loaded whole, whatever is dirty of it
+			{PSMZ32, 0xF, kAll, 0},
+			{PSMZ16, 0xF, 0x7FFF7FFF, 1},
+			{PSMZ16, 0xF, kAll, 0},
+			{PSMZ16S, 0xF, kAll, 0},
+		};
+		for (const Case& c : cases)
+		{
+			GSTextureCache::Target* const t = Scene(GSTextureCache::DepthStencil, c.psm);
+			ASSERT_NE(t, nullptr);
+			g_gs_device->ClearDepth(t->m_texture, 0.0f);
+			Fill(0, c.bits);
+			EXPECT_EQ(LoadsOf(t, c.channels), c.loads) << GSUtil::GetPSMName(c.psm) << " channels " << c.channels << " bits " << std::hex << c.bits;
+			TearDown();
+			SetUp();
+		}
+	}
+
+	TEST_F(GSStillClearUpdate, ATargetThatIsNotClearIsLoaded)
+	{
+		GSTextureCache::Target* const t = Scene(GSTextureCache::DepthStencil, PSMZ32);
+		ASSERT_NE(t, nullptr);
+		Fill(0, kAll);
+
+		t->m_texture->SetState(GSTexture::State::Dirty);
+		EXPECT_EQ(LoadsOf(t, 0xF), 1) << "drawn to";
+		g_gs_device->InvalidateRenderTarget(t->m_texture);
+		EXPECT_EQ(LoadsOf(t, 0xF), 1) << "undefined";
+		g_gs_device->ClearDepth(t->m_texture, 0.5f);
+		EXPECT_EQ(LoadsOf(t, 0xF), 1) << "cleared to something else";
+		g_gs_device->ClearDepth(t->m_texture, 0.0f);
+		EXPECT_EQ(LoadsOf(t, 0xF), 0);
+
+		g_gs_device->ClearDepth(t->m_texture, 0.0f);
+		Fill(0x01000000, kAll);
+		EXPECT_EQ(LoadsOf(t, 0xF), 1) << "memory filled with something else";
+	}
+
+	// What is loaded has to be zero to its last page. The rest of the target does not matter.
+	TEST_F(GSStillClearUpdate, ATargetThatReachesPastTheClearedPagesIsLoaded)
+	{
+		for (const u32 psm : {PSMZ32, PSMZ16})
+		{
+			const int page_rows = GSLocalMemory::m_psm[psm].pgs.y;
+			for (const u32 cleared : {1u, 10u, 60u, 69u})
+			{
+				GSTextureCache::Target* const t = Scene(GSTextureCache::DepthStencil, psm);
+				ASSERT_NE(t, nullptr);
+				const std::string what = fmt::format("{} with {} pages cleared", GSUtil::GetPSMName(psm), cleared);
+				for (u32 page = 0; page < cleared; page++)
+					m_gs->m_mem.FillPage(page, 0, kAll);
+				const auto loads = [&](const GSVector4i& r) {
+					g_gs_device->ClearDepth(t->m_texture, 0.0f);
+					return LoadsOf(t, 0xF, r);
+				};
+				EXPECT_EQ(loads(GSVector4i(0, 0, 640, 448)), 1) << what;
+				// The rows of pages that are cleared whole, and one row of pixels more.
+				const int rows = static_cast<int>(cleared / kBW) * page_rows;
+				if (rows > 0)
+				{
+					EXPECT_EQ(loads(GSVector4i(0, 0, 640, rows)), 0) << what;
+					EXPECT_EQ(loads(GSVector4i(0, 0, 640, rows + 1)), 1) << what;
+				}
+				TearDown();
+				SetUp();
+			}
+		}
+	}
+
+	// A temporary depth buffer laid out over the target follows what is loaded into it, zeros included.
+	TEST_F(GSStillClearUpdate, TheTemporaryDepthBufferIsRefreshed)
+	{
+		GSTextureCache::Target* const t = Scene(GSTextureCache::DepthStencil, PSMZ32);
+		ASSERT_NE(t, nullptr);
+		GSTexture* const temporary = g_gs_device->CreateDepthStencil(640, 448);
+		ASSERT_NE(temporary, nullptr);
+		g_texture_cache->SetTemporaryZ(temporary);
+		g_texture_cache->SetTemporaryZInfo(0, 0, 0, GSVector2i(640, 448), {}, GSVector4i(0, 0, 640, 448));
+		g_gs_device->ClearDepth(t->m_texture, 0.0f);
+		Fill(0, kAll);
+		auto& copies = static_cast<LoadDevice*>(m_device)->m_copies;
+		copies.clear();
+		EXPECT_EQ(LoadsOf(t, 0xF), 0);
+		ASSERT_EQ(copies.size(), 1u);
+		EXPECT_EQ(copies[0], std::pair(static_cast<const GSTexture*>(t->m_texture), static_cast<const GSTexture*>(temporary)));
+		g_texture_cache->InvalidateTemporaryZ();
 	}
 } // namespace

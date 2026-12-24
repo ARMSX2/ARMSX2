@@ -9580,16 +9580,28 @@ bool GSTextureCache::Target::Update(bool cannot_scale)
 	const GSVector4i t_size(total_rect - t_offset);
 	const GSVector4 t_sizef(t_size.zwzw());
 
+	const bool is_depth = m_type == DepthStencil;
+
+	// There are cases where the alpha gets populated with font data, and the target has previously been PSMCT32 (or will be) so we need to make sure it gets filled in.
+	const u32 psm = (m_TEX0.PSM == PSMCT24) ? PSMCT32 : m_TEX0.PSM;
+	const GSOffset off(g_gs_renderer->m_mem.GetOffset(m_TEX0.TBP0, m_TEX0.TBW, psm));
+	const u32 bpp = GSLocalMemory::m_psm[m_TEX0.PSM].bpp;
+
+	// Local memory that still holds zero from a clear, loaded into a depth target that is still clear itself, changes no
+	// pixel, so it is neither read nor drawn. The marks a load leaves on the target are set below all the same.
+	const bool zero_over_zero = is_depth && m_texture->GetState() == GSTexture::State::Cleared && m_texture->GetClearDepth() == 0.0f &&
+		g_gs_renderer->m_mem.PagesHold(off, total_rect, 0, (bpp == 16) ? 0xFFFFFFFFu : GSLocalMemory::m_psm[psm].fmsk);
+
 	// This'll leave undefined data in pixels that we're not reading from... shouldn't hurt anything.
-	GSTexture* const t = g_gs_device->CreateTexture(t_size.z, t_size.w, 1, GSTexture::Format::Color);
-	if (!t) [[unlikely]]
+	GSTexture* const t = zero_over_zero ? nullptr : g_gs_device->CreateTexture(t_size.z, t_size.w, 1, GSTexture::Format::Color);
+	if (!t && !zero_over_zero) [[unlikely]]
 	{
 		Console.Error("Failed to allocate %dx%d for update source", t_size.z, t_size.w);
 		return false;
 	}
 
 	// FetchSurface can clamp a request to the device limit.
-	if (t->GetWidth() != t_size.z || t->GetHeight() != t_size.w) [[unlikely]]
+	if (t && (t->GetWidth() != t_size.z || t->GetHeight() != t_size.w)) [[unlikely]]
 	{
 		g_gs_device->Recycle(t);
 		return false;
@@ -9603,18 +9615,12 @@ bool GSTextureCache::Target::Update(bool cannot_scale)
 	// Bilinear filtering this is probably not a good thing, at least in native, but upscaling Nearest can be gross and messy.
 	// It's needed for depth, though.. filtering depth doesn't make much sense, but SMT3 needs it..
 	const bool upscaled = (m_scale != 1.0f);
-	const bool is_depth = m_type == DepthStencil;
 	const bool override_linear = (upscaled && GSConfig.UserHacks_BilinearHack == GSBilinearDirtyMode::ForceBilinear);
 	const bool linear = (upscaled && ((!is_depth && GSConfig.UserHacks_BilinearHack != GSBilinearDirtyMode::ForceNearest) || is_depth));
 
 	GSDevice::MultiStretchRect* drects = static_cast<GSDevice::MultiStretchRect*>(
 		alloca(sizeof(GSDevice::MultiStretchRect) * static_cast<u32>(m_dirty.size())));
 	u32 ndrects = 0;
-
-	// There are cases where the alpha gets populated with font data, and the target has previously been PSMCT32 (or will be) so we need to make sure it gets filled in.
-	const u32 psm = (m_TEX0.PSM == PSMCT24) ? PSMCT32 : m_TEX0.PSM;
-	const GSOffset off(g_gs_renderer->m_mem.GetOffset(m_TEX0.TBP0, m_TEX0.TBW, psm));
-	const u32 bpp = GSLocalMemory::m_psm[m_TEX0.PSM].bpp;
 
 	std::pair<u8, u8> alpha_minmax = {255, 0};
 	bool transferring_alpha = false;
@@ -9631,6 +9637,15 @@ bool GSTextureCache::Target::Update(bool cannot_scale)
 			continue;
 
 		transferring_alpha |= m_dirty[i].rgba.c.a;
+		const bool read_alpha = ((m_TEX0.PSM & 0xf) != PSMCT24 || m_valid_alpha_high || m_valid_alpha_low) &&
+			m_dirty[i].rgba.c.a && bpp >= 16;
+		if (zero_over_zero)
+		{
+			// The range of zeros. alpha_minmax starts as (255, 0).
+			if (read_alpha)
+				alpha_minmax.first = 0;
+			continue;
+		}
 
 		const GSVector4i read_r = m_dirty.GetDirtyRect(i, m_TEX0, total_rect, true);
 
@@ -9650,8 +9665,6 @@ bool GSTextureCache::Target::Update(bool cannot_scale)
 			}
 		}
 
-		const bool read_alpha = ((m_TEX0.PSM & 0xf) != PSMCT24 || m_valid_alpha_high || m_valid_alpha_low) &&
-			m_dirty[i].rgba.c.a && bpp >= 16;
 		s_unswizzled_level.valid = false;
 		for (int y = read_r.top; y < read_r.bottom; y += rows)
 		{
