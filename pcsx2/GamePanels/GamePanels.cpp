@@ -70,6 +70,7 @@ namespace GamePanels
 			{"SLUS-21026", 0xAE1F3139, Game::ModernCombat, MODERN_COMBAT_PANEL},
 			{"SLUS-21426", 0x5E843024, Game::CallOfDuty3, CALL_OF_DUTY_3_PANEL},
 			{"SLUS-21115", 0x21068223, Game::Okami, OKAMI_PANEL},
+			{"SLUS-21452", 0xCC96CE93, Game::ValkyrieProfile2, VALKYRIE_PROFILE_2_PANEL},
 		};
 	} // namespace
 

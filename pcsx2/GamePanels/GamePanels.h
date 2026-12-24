@@ -70,6 +70,7 @@ namespace GamePanels
 		ModernCombat,
 		CallOfDuty3,
 		Okami,
+		ValkyrieProfile2,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -349,6 +350,18 @@ namespace GamePanels
 		// upper left corner in parts of DUTY_MAP, and Scene stands for the map or is 0. Held and Weapons are the numbers of the weapon in hand and of the other one, or 0. Clip, Reserve, Grenades and
 		// Special, the smoke grenades, are -1 while the game has none to show, and Kit is 1 for the grenades of the other side. In a
 		// tank Vehicle is 1 and Condition its health in thousandths. Goals stands for all texts.
+		// Valkyrie Profile 2. Money is his OTH, and Room the game's number of the room or the part of a town that he is in. Members
+		// are the party. In a dungeon Mapped stands for its map, as the picture "rooms" says too, and East and North are where the
+		// player is in his room, in the game's own unit. In a fight Mapped stands for the battlefield, as the picture "field" says too,
+		// Nearby are the foes that still stand, and Selected is the one of them that the game points at, or -1. Points has the rest.
+		ValkyriePlace, // a Vp2Place
+		Crystals, // the magic crystals that he has
+		Outfit, // stands for the abilities, the equipment and the skills of the party, as the picture "outfits" says too
+		Treasures, // how much of the treasure of the dungeon he has found, in percent, or -1 without any
+		Explored, // how many of its rooms he has been in, in percent
+		ActionPoints, // in a fight, of 100
+		HeatLeft, // what is left of the heat gauge in a fight, of 100
+		Leading, // the one of Members whom the player moves in a fight, or -1
 		Points,
 	};
 
@@ -1455,6 +1468,61 @@ namespace GamePanels
 		DUTY_DONE,
 		DUTY_FAILED,
 	};
+
+	/// Where the player of Valkyrie Profile 2 is.
+	enum Vp2Place : s32
+	{
+		VP2_FIELD = 1, // a town or the map of the world
+		VP2_DUNGEON,
+		VP2_FIGHT,
+	};
+
+	/// How many lines the pictures "people", "effects", "places", "items", "skills" and "foes" of Valkyrie Profile 2 have, which hold
+	/// the game's names by its own numbers: three numbers and then a text, three characters to a number with the first lowest.
+	inline constexpr u32 VP2_PEOPLE = 57, VP2_EFFECTS = 88, VP2_ROOMS = 469, VP2_ITEMS = 704, VP2_SKILLS = 51, VP2_FOE_NAMES = 640;
+
+	/// In Valkyrie Profile 2 Points starts with this for each of Members, in the order of their buttons.
+	enum Vp2Member : u32
+	{
+		VP2_HEALTH, // left
+		VP2_HEALTH_CAP,
+		VP2_NEXT, // the points of experience that are missing for the next level
+		VP2_WHO, // the number of the name, the level (from bit VP2_LEVEL_SHIFT), the button (from VP2_BUTTON_SHIFT), the ailments (from VP2_ILL_SHIFT), a bit each
+		VP2_MEMBER_SIZE,
+	};
+	inline constexpr u32 VP2_PARTY = 4;
+	inline constexpr u32 VP2_LEVEL_SHIFT = 8, VP2_BUTTON_SHIFT = 16, VP2_ILL_SHIFT = 24;
+
+	/// Then what the sealstones do that the party holds, and what those do that work on this room: the number of the effect, a byte
+	/// each, 0 for none. A stone has one or two effects.
+	inline constexpr u32 VP2_HELD_AT = VP2_PARTY * VP2_MEMBER_SIZE;
+	inline constexpr u32 VP2_HELD = 8;
+	inline constexpr u32 VP2_AROUND_AT = VP2_HELD_AT + VP2_HELD / 4;
+	inline constexpr u32 VP2_AROUND = 16;
+
+	/// The rest goes by where he is. In a dungeon it starts with a bit for each room of the map that he has been in, in the order of
+	/// the picture "rooms". Then come Nearby foes in his room, two values each: the left edge (high half) and the feet, and the width
+	/// (high half) and the height, all in the room's unit.
+	inline constexpr u32 VP2_REST = VP2_AROUND_AT + VP2_AROUND / 4;
+	inline constexpr u32 VP2_MAP_ROOMS = 64;
+	inline constexpr u32 VP2_BODIES_AT = VP2_REST + VP2_MAP_ROOMS / 32;
+	inline constexpr u32 VP2_BODIES = 12;
+
+	/// In a fight it starts with two values for each of Members: where he stands, across (high half) and down the battlefield in its own
+	/// unit, and which way he looks, in degrees clockwise from the upper edge.
+	inline constexpr u32 VP2_STANDS_AT = VP2_REST;
+	/// Then comes this for each of Nearby.
+	inline constexpr u32 VP2_FOES_AT = VP2_STANDS_AT + VP2_PARTY * 2;
+	inline constexpr u32 VP2_FOES = 8;
+	enum Vp2Foe : u32
+	{
+		VP2_FOE_AT, // as for the party
+		VP2_FOE_LOOKS, // which way, and how wide what he sees is, in degrees (from bit 9)
+		VP2_FOE_REACH, // how far he sees (high half) and from where on
+		VP2_FOE_WHO, // the number of the name and what is left of his health, of 1000 (high half)
+		VP2_FOE_SIZE,
+	};
+	static_assert(VP2_FOES_AT + VP2_FOES * VP2_FOE_SIZE <= 64);
 
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);
