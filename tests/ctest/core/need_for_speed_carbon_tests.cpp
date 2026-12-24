@@ -18,7 +18,7 @@ namespace
 	constexpr u32 BODY = 0, ENGINE = 1, GEARS = 2, DRIVER = 3, MIND = 4, FAME = 5;
 	constexpr u32 STATUS = 0x830000, RACE = 0x838000, EVENT = 0x839000, DESCRIPTION = 0x83a000, PARENT = 0x83b000, ENTRIES = 0x83c000;
 	constexpr u32 PLACES = 0x840000, PLACE_LIST = 0x841000, PROFILE = 0x850000, ROADS = 0x880000, ROAD_POINTS = 0x881000, FINISH = 0x882000, CHASE = 0x88a000;
-	constexpr u32 GAME_RECORD = 0x88c000, POINTS = 0x88d000, HEAT_GAUGE = 0x88f000, LAST = DISPLAY + 0x40;
+	constexpr u32 GAME_RECORD = 0x88c000, POINTS = 0x88d000, HEAT_GAUGE = 0x88f000, GROUPS = 0x890000, CHASE_GROUP = GROUPS + 0x600, LAST = DISPLAY + 0x40;
 
 	/// The cars: the player's, three rivals of which the first one is of his crew, and one of the police.
 	constexpr u32 Car(u32 number) { return 0x810000 + number * 0x2000; }
@@ -49,7 +49,7 @@ namespace
 		u32 place, functions, bits;
 	};
 	constexpr GaugeRecord GAUGE_LIST[] = {{0x314, 0x593260, 2}, {0x320, 0x593340, 0x800}, {0x324, 0x5932d8, 0x40000},
-		{0x330, 0x593318, 0x200000}, {0x340, 0x593158, 0x4000000}, {0x344, 0x593130, 0x20000000}, {0x34c, 0x5930c8, 8},
+		{0x328, 0x5932b0, 0x800000}, {0x330, 0x593318, 0x200000}, {0x340, 0x593158, 0x4000000}, {0x344, 0x593130, 0x20000000}, {0x34c, 0x5930c8, 8},
 		{0x35c, 0x593430, 0x10000}};
 	constexpr u32 ALWAYS = 0x10000000, DIAL = 2 | 0x800 | 0x40000, IN_RACE = 0x4000000 | 8, CREW = 0x200000, IN_CHASE = 0x20000000;
 
@@ -73,6 +73,7 @@ namespace
 			mem.Put(Gauge(place) + 0x10, bits);
 			mem.Put(Gauge(place) + 0x20, functions);
 		}
+		PutGroups(mem, DISPLAY + 0x308, GROUPS, 0x5c, {0x5d0101f1, 0x5c7a5c8a, 0x82308c63});
 		mem.Put(0x6471e0, HEAT_GAUGE);
 		mem.Put<u32>(HEAT_GAUGE + 0x10, 0x4000);
 		mem.Put<u32>(HEAT_GAUGE + 0x20, 0x593720);
@@ -701,12 +702,13 @@ namespace
 		{
 			const u32 changed = Get(LAST) ^ m_wanted;
 			std::vector<u32> places;
+			const bool chase_is_off = Get(CHASE_GROUP + 0x1c) & 1;
 			for (auto& [place, visible] : m_visible)
 			{
 				// The bits by which a gauge is told are its first ones, which the display keeps in a list of its own.
 				if (changed & (place ? ToldBy(place) : 0x4000))
 					visible = (Get((place ? Gauge(place) : HEAT_GAUGE) + 0x10) & m_wanted) != 0;
-				if (visible)
+				if (visible && !(place == 0x344 && chase_is_off))
 					places.push_back(place);
 			}
 			m_mem.Put(LAST, m_wanted);
@@ -731,8 +733,8 @@ namespace
 		std::map<u32, bool> m_visible;
 	};
 
-	constexpr u32 WITH_ALL = ALWAYS | DIAL | IN_RACE | CREW | IN_CHASE | 0x4000 | 0x10000;
-	const std::vector<u32> ALL_PLACES = {0, 0x314, 0x320, 0x324, 0x330, 0x340, 0x344, 0x34c, 0x35c};
+	constexpr u32 WITH_ALL = ALWAYS | DIAL | IN_RACE | CREW | IN_CHASE | 0x4000 | 0x10000 | 0x800000;
+	const std::vector<u32> ALL_PLACES = {0, 0x314, 0x320, 0x324, 0x328, 0x330, 0x340, 0x344, 0x34c, 0x35c};
 
 	GuestMemory WithAllGauges()
 	{
@@ -755,6 +757,9 @@ TEST(GamePanels, CarbonsGaugesLeaveTheScreenAndComeBack)
 	EXPECT_EQ(game.Run(), std::vector<u32>{});
 	EXPECT_EQ(mem.Read(GAME), frame);
 	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false)) << "once is enough";
+	u32 bits;
+	std::memcpy(&bits, &mem.Bytes()[Gauge(0x344) + 0x10], sizeof(bits));
+	EXPECT_EQ(bits, IN_CHASE) << "this one goes on, for it writes messages";
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(game.Run(), ALL_PLACES);
 	EXPECT_EQ(mem.Read(GAME), frame);
@@ -785,6 +790,7 @@ TEST(GamePanels, CarbonsGaugesGoWithTheirItems)
 	EXPECT_EQ(gone(Bit(Item::Map)), Places{0x35c});
 	EXPECT_EQ(gone(Bit(Item::Heat)), Places{0});
 	EXPECT_EQ(gone(Bit(Item::Wanted)), Places{0x344});
+	EXPECT_EQ(gone(Bit(Item::Wanted) | Bit(Item::Map)), (Places{0x328, 0x344, 0x35c}));
 	EXPECT_EQ(gone(Bit(Item::Crew)), Places{0x330});
 }
 
@@ -812,7 +818,11 @@ TEST(GamePanels, CarbonsGaugesStayWhereTheyAreNotKnown)
 	};
 	untouched(Gauge(0x34c) + 0x10, u32(0x18), "a gauge with other bits");
 	untouched(Gauge(0x314) + 0x14, u32(1), "or with more of them");
-	untouched(Gauge(0x344) + 0x20, u32(0x593158), "or another gauge in its place");
+	untouched(Gauge(0x340) + 0x20, u32(0x593130), "or another gauge in its place");
+	untouched(DISPLAY + 0x308, u32(0), "no pictures");
+	untouched(CHASE_GROUP + 0x10, u32(0x1234), "none for a chase");
+	untouched(CHASE_GROUP + 0x18, u32(2), "or a text in their place");
+	untouched(CHASE_GROUP - 0x200 + 0x5c, u32(1), "or not in their group");
 	untouched(0x6471e0, u32(0), "no heat");
 	untouched(PLAYERS + 8, u32(2), "two players");
 	untouched(OWNER + 0x4c, u32(0), "no display");
@@ -824,7 +834,7 @@ TEST(GamePanels, CarbonsGaugesComeBackWithoutTheirPlayer)
 	// The game takes its display down before it lets go of the memory.
 	std::vector<u32> proofs = {HEAT_GAUGE + 0x20};
 	for (const auto& gauge : GAUGE_LIST)
-		proofs.push_back(Gauge(gauge.place) + 0x20);
+		proofs.push_back(gauge.place == 0x344 ? CHASE_GROUP + 0x10 : Gauge(gauge.place) + 0x20);
 	ExpectNothingIsWrittenTo(GAME, WithAllGauges().Bytes(), PLAYERS, proofs);
 }
 

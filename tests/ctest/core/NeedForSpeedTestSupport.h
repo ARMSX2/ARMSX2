@@ -120,6 +120,27 @@ namespace GamePanelTest
 
 	inline constexpr u32 DIRECTORY = 20, INNER_DIRECTORY = 21, LIST_SECTOR = 30, FILES_SECTOR = 40;
 
+	/// The groups of pictures on the way to one, each with another group in front of the next one. The address of the last one is that
+	/// of the first and 0x200 for each name.
+	inline void PutGroups(GuestMemory& mem, u32 pointer, u32 at, u32 children, std::initializer_list<u32> names)
+	{
+		mem.Put(pointer, at);
+		mem.Put<u32>(at + 0x18, 5);
+		for (const u32 name : names)
+		{
+			const u32 other = at + 0x100, next = at + 0x200;
+			mem.Put<u32>(at + children, 2);
+			mem.Put(at + children + 4, other);
+			mem.Put(other, next);
+			mem.Put<u32>(other + 0x10, 0x1234);
+			for (const u32 group : {other, next})
+				mem.Put<u32>(group + 0x18, 5);
+			mem.Put(next + 0x10, name);
+			mem.Put<u32>(next + 0x1c, 0x42000000);
+			at = next;
+		}
+	}
+
 	/// An entry of a directory on a disc.
 	inline size_t AddEntry(std::vector<u8>& to, size_t at, std::string_view name, u32 sector, u32 size, bool directory)
 	{

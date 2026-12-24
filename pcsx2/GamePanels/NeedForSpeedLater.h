@@ -76,10 +76,44 @@ namespace GamePanels::NeedForSpeed
 		const Gauge& gauge;
 	};
 
-	/// The switches of all these gauges, or none when one of them is not what it should be.
-	inline std::vector<Switch> SwitchesOf(const Memory& m, u32 display, std::initializer_list<GaugeItems> gauges)
+	/// A group of pictures in the tree that the display consists of.
+	struct Group
 	{
-		std::vector<Switch> switches;
+		u32 root; // where the record of the display has the top of the tree
+		u32 children; // where a group has how many there are in it, and after that the first one
+		std::array<u32, 3> names; // on the way down, or 0
+	};
+	inline constexpr u32 GROUP_NAME = 0x10, GROUP_KIND = 0x18, GROUP_FLAGS = 0x1c;
+
+	/// A group, or 0 when it is not there.
+	inline u32 Find(const Memory& m, u32 display, const Group& g)
+	{
+		constexpr u32 a_group = 5, most = 64;
+		u32 at = m.Object(display + g.root);
+		for (const u32 name : g.names)
+		{
+			if (!at || !name)
+				break;
+			const u32 count = std::min(m.Read(at + g.children), most);
+			u32 child = m.Object(at + g.children + 4);
+			for (u32 i = 1; i < count && child && m.Read(child + GROUP_NAME) != name; i++)
+				child = m.Object(child);
+			at = child && m.Read(child + GROUP_NAME) == name && m.Read(child + GROUP_KIND) == a_group ? child : 0;
+		}
+		return at;
+	}
+
+	/// The switches of all these gauges, or none when one of them is not what it should be. The gauge for a chase is hidden in
+	/// another way, for it also writes messages, such as what the chase has cost: the game does not call the function of a hidden
+	/// gauge, which would then neither write them nor take the last one away. So only the group of its pictures goes. The game
+	/// hides and shows the single pictures, and never the group.
+	inline std::vector<Switch> SwitchesOf(const Memory& m, u32 display, std::initializer_list<GaugeItems> gauges, u32 chase_items, const Group& chase)
+	{
+		constexpr u32 hidden = 1;
+		const u32 group = Find(m, display, chase);
+		if (!group)
+			return {};
+		std::vector<Switch> switches = {{chase_items, group + GROUP_FLAGS, hidden, hidden, 0, (m.Read(group + GROUP_FLAGS) & hidden) != 0, group + GROUP_NAME}};
 		for (const auto& [items, gauge] : gauges)
 		{
 			// The game sets a gauge's bits once and compares them with the wanted ones. It does that when these have changed, and then

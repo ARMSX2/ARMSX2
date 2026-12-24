@@ -43,7 +43,10 @@ namespace GamePanels
 
 		constexpr Gauge DIAL = {0x314, 0x593260, 2}, BOTTLE = {0x320, 0x593340, 0x800}, SLOW = {0x324, 0x5932d8, 0x40000};
 		constexpr Gauge HEAT = {0x6471e0, 0x593720, 0x4000, true}, CREW = {0x330, 0x593318, 0x200000}, RACE_DATA = {0x340, 0x593158, 0x4000000};
-		constexpr Gauge CHASE = {0x344, 0x593130, 0x20000000}, TABLE = {0x34c, 0x5930c8, 8}, SMALL_MAP = {0x35c, 0x593430, 0x10000};
+		constexpr Gauge TABLE = {0x34c, 0x5930c8, 8}, SMALL_MAP = {0x35c, 0x593430, 0x10000};
+		constexpr Gauge CAUGHT_RING = {0x328, 0x5932b0, 0x800000}; // around the small map while they are about to have him
+		constexpr u32 SHOWS_CHASE = 0x20000000;
+		constexpr Group CHASE = {0x308, 0x5c, {0x5d0101f1, 0x5c7a5c8a, 0x82308c63}};
 
 		/// What the game keeps for the player's profile.
 		u32 FindProfile(const Memory& m)
@@ -258,7 +261,7 @@ namespace GamePanels
 				return false;
 			const Race race = FindRace(AT, m, *records);
 			ReadRace(m, *records, race, f);
-			if (m.Read(records->display + LAST) & CHASE.bits)
+			if (m.Read(records->display + LAST) & SHOWS_CHASE)
 				ReadChase(AT, m, *records, race.kind == PURSUIT_TAG ? 3 : 5, f);
 			ReadCrew(m, *records, f);
 			ReadMap(m, *records, race, f);
@@ -276,7 +279,7 @@ namespace GamePanels
 			const bool known = FindRace(AT, m, *records).kind != UNKNOWN_RACE;
 			return SwitchesOf(m, records->display, {{dial, DIAL}, {dial, BOTTLE}, {dial, SLOW}, {Bit(Item::Heat), HEAT}, {Bit(Item::Crew), CREW},
 				{known ? Bit(Item::Rank) | Bit(Item::Lap) | Bit(Item::Times) : never, RACE_DATA}, {known ? Bit(Item::Rank) : never, TABLE},
-				{Bit(Item::Wanted), CHASE}, {Bit(Item::Map), SMALL_MAP}});
+				{Bit(Item::Map), SMALL_MAP}, {Bit(Item::Map) | Bit(Item::Wanted), CAUGHT_RING}}, Bit(Item::Wanted), CHASE);
 		}
 
 		// ---- Pictures ------------------------------------------------------------------------------------------------------
