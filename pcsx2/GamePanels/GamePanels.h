@@ -64,6 +64,7 @@ namespace GamePanels
 		DarkAlliance,
 		DarkAlliance2,
 		Underground,
+		Carbon,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -241,6 +242,9 @@ namespace GamePanels
 		Milestones, // how many the game lists
 		Gate, // how many tollbooths he has passed, and of how many
 		Gates,
+		Crew, // in thousandths, how ready the one of his crew is who drives with him, or -1
+		Wingman, // what that one is good at: 1 for blocking others, 2 for finding short cuts, 3 for the slipstream
+		Painted, // changes with the marks and the course on the map, or 0 without them
 		// Shaolin Monks. Members is how many play, and Room the Scene of the map they are on, or 0 where there is none.
 		Secrets, // in how many rooms they have found all there is to find
 		SecretsCap, // how many have something
@@ -336,6 +340,7 @@ namespace GamePanels
 		SHOWS_LAST = 8,
 		SHOWS_BEST = 16,
 		SHOWS_POINTS = 32, // for which the drivers are ranked in place of their times
+		SHOWS_SPEEDS = 64, // or for the sum of their speeds at some places
 	};
 
 	/// What Scarface has on its own display. It takes some of it away in missions and in buildings, and all of it in films.
@@ -928,6 +933,7 @@ namespace GamePanels
 		Helicopter,
 		Start,
 		Finish,
+		Roadblock,
 	};
 
 	/// From MILESTONE_AT on, while there is a chase in Most Wanted, it holds this many values for each of Milestones things to reach
@@ -969,6 +975,7 @@ namespace GamePanels
 	inline constexpr u32 BOARD_SIZE = 6;
 	inline constexpr s32 BOARD_ROWS = 6;
 	inline constexpr u32 BOARD_NAME = 16, BOARD_GAP = 4, BOARD_OWN = 5;
+	inline constexpr s32 BOARD_CREW = 2; // in place of 1 for the player, for one of his crew
 	inline constexpr s32 BOARD_NO_GAP = INT32_MIN;
 	static_assert(BOARD_AT + BOARD_ROWS * BOARD_SIZE <= POINT_COUNT);
 
@@ -1329,6 +1336,7 @@ namespace GamePanels
 		Altitude,
 		Score,
 		Style,
+		Crew,
 		Other, // something that no page draws, so that what goes with it stays too
 	};
 

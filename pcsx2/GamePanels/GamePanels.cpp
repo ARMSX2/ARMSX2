@@ -64,6 +64,7 @@ namespace GamePanels
 			{"SLUS-20035", 0x773A8DAB, Game::DarkAlliance, DARK_ALLIANCE_PANEL},
 			{"SLUS-20675", 0xB0859096, Game::DarkAlliance2, DARK_ALLIANCE_2_PANEL},
 			{"SLUS-20811", 0xCB99CD12, Game::Underground, UNDERGROUND_PANEL},
+			{"SLUS-21493", 0x7841A89E, Game::Carbon, CARBON_PANEL},
 		};
 	} // namespace
 

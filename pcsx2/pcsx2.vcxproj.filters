@@ -731,6 +731,9 @@
     <ClCompile Include="GamePanels\NeedForSpeedUnderground.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\NeedForSpeedCarbon.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\DevilMayCry3.cpp">
       <Filter>System</Filter>
     </ClCompile>

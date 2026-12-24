@@ -51,12 +51,13 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     DarkAlliance({ DarkAllianceGauges(second = false) }),
     DarkAlliance2({ DarkAllianceGauges(second = true) }),
     Underground(::UndergroundGauges),
+    Carbon(::CarbonGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
 internal enum class Item {
     Map, Speed, Rank, Lap, Times, Health, Stamina, Weapon, Foe, Money, Adrenaline, HeroPoints, Wanted, Clock,
-    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Camouflage, Party, Compass, Turns, Altitude, Score, Style, Other,
+    Ammunition, Heat, Energy, Magic, Rage, Size, Goal, Camouflage, Party, Compass, Turns, Altitude, Score, Style, Crew, Other,
 }
 
 /** The values of a [GamePanelFrame]: GamePanels::Field, in its order. */
@@ -73,7 +74,7 @@ internal enum class Field {
     Score, TimeLeft, Arcade, Downed, Targets, Order, Warnings, Reach, MapSide, MapEast, MapNorth, Jammed, Rings, Equipped,
     Breath, BreathCap, Others, Phase, Alarm, Doors, Weak, Balls, Raging, CopHeat, GangHeat, Seen, Circles, Drugs, Nitrous,
     Covered, Board, Route, SlowMotion, Chase, ChaseTime, Police, Wrecked, Damaged, Backup, Caught, Hidden, Cost, Bounty,
-    Milestones, Gate, Gates, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
+    Milestones, Gate, Gates, Crew, Wingman, Painted, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
     GadgetL1, GadgetL2, GadgetR2, Goals, Gems, DarkEco, LightEco, Guns, Powers, Changed, Event, Pilot, LapRecord,
     Factor, Aim, Medal, AimCount, Eliminated,
     StoryStep, Materia, MateriaLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Tasks,
@@ -511,7 +512,7 @@ internal enum class RoadMark(val label: String, val event: Boolean = false) {
     Drift("DRIFT", true), StreetX("STREET X", true), League("URL", true), OffRoad("SUV RACE", true),
     Knockout("LAP KNOCKOUT", true), Tollbooth("TOLLBOOTH", true), SpeedTrap("SPEEDTRAP", true), Blacklist("BLACKLIST RIVAL", true),
     HidingPlace("HIDING PLACE"), PursuitBreaker("PURSUIT BREAKER"), Camera("SPEED CAMERA"), Checkpoint("CHECKPOINT"), Shop("SHOP"),
-    Police("POLICE"), Helicopter("HELICOPTER"), Start("START"), Finish("FINISH");
+    Police("POLICE"), Helicopter("HELICOPTER"), Start("START"), Finish("FINISH"), Roadblock("ROADBLOCK");
 
     /** Whether it moves. */
     val car get() = this == Rival || this == Police || this == Helicopter
@@ -579,7 +580,10 @@ internal class RoadRacer(v: GamePanelFrame, index: Int) {
 
     /** How far he is behind the player, less than 0 when ahead, or null when the game does not say. In milliseconds or in the game's own unit of length. */
     val gap = v.values[Field.Points.ordinal + at + 4].takeIf { it != Int.MIN_VALUE }
-    val own = v.values[Field.Points.ordinal + at + 5] != 0
+    val own = v.values[Field.Points.ordinal + at + 5] == 1
+
+    /** Whether he drives for the player: GamePanels::BOARD_CREW. */
+    val crew = v.values[Field.Points.ordinal + at + 5] == 2
 
     companion object {
         const val AT = 28
