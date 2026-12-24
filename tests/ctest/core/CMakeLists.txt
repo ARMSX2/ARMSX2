@@ -118,6 +118,7 @@ add_pcsx2_test(core_test
 	kingdom_hearts_tests.cpp
 	okami_tests.cpp
 	persona_4_tests.cpp
+	tales_of_the_abyss_tests.cpp
 	champions_of_norrath_tests.cpp
 	dark_alliance_tests.cpp
 	snowblind_tests.cpp
