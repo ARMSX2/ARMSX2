@@ -51,7 +51,7 @@ object CustomDriver {
      *  (and so a re-listed driver still matches its install). It is EMPTY for
      *  K11MCH1 so its ids stay byte-identical to older builds — existing
      *  installs keep matching; only new sources get a prefix. */
-    private data class DriverSource(
+    internal data class DriverSource(
         val label: String,
         val releasesUrl: String,
         val idPrefix: String,
@@ -64,26 +64,40 @@ object CustomDriver {
     )
 
     /** The GPUs our MaliSX2 packs drive: every Mali of arch 7 (Bifrost G31, G51, G52, G76), arch 9
-     *  (Valhall G57, G68, G77, G78 — G78AE included), arch 10 (G310, G510, G610, G710) and arch 11
-     *  (G615, G715 — Immortalis-G715 included), as malisx2 0.5.0 accepts them. Not the arch 6
-     *  Bifrost parts (G71, G72), not Midgard (T-series), not the 5th-gen parts (G620, G720, G625,
-     *  G725, G1). GL_RENDERER reads like "Mali-G57 MC2" or "Mali-G715-Immortalis MC11". No \b after
-     *  the number so "G78AE" matches; (?!\d) keeps a longer model number from matching on its prefix
-     *  (G31 against G310, G51 against G510). Releases before 0.5.0 drive fewer of these: 0.3.1 to
-     *  0.4.1 the G52, G76, arch 9 and arch 11 only. */
+     *  (Valhall G57, G68, G77, G78 — G78AE included), arch 10 (G310, G510, G610, G710), arch 11
+     *  (G615, G715 — Immortalis-G715 included) and arch 12 (G620, G720 — Immortalis-G720 included).
+     *  Not the arch 6 Bifrost parts (G71, G72), not Midgard (T-series), not the later 5th-gen parts
+     *  (G625, G725, G925, G1). GL_RENDERER reads like "Mali-G57 MC2" or "Mali-G715-Immortalis
+     *  MC11". No \b after the number so "G78AE" matches; (?!\d) keeps a longer model number from
+     *  matching on its prefix (G31 against G310, G51 against G510). Older releases drive fewer of
+     *  these: 0.3.1 to 0.4.1 the G52, G76, arch 9 and arch 11 only, 0.5.0 all but arch 12
+     *  ([isMaliSX2TooOld]). */
     private val MALISX2_SUPPORTED_MALI =
-        Regex("""\bG(?:31|51|52|57|68|76|77|78|310|510|610|615|710|715)(?!\d)""", RegexOption.IGNORE_CASE)
+        Regex("""\bG(?:31|51|52|57|68|76|77|78|310|510|610|615|620|710|715|720)(?!\d)""", RegexOption.IGNORE_CASE)
     internal fun isMaliSX2Supported(renderer: String?): Boolean =
         renderer != null &&
             (renderer.contains("Mali", ignoreCase = true) || renderer.contains("Immortalis", ignoreCase = true)) &&
             MALISX2_SUPPORTED_MALI.containsMatchIn(renderer)
+
+    private val MALISX2_ARCH12_MALI = Regex("""\bG(?:620|720)(?!\d)""", RegexOption.IGNORE_CASE)
+    private val RELEASE_NUMBER = Regex("""(\d+)\.(\d+)\.(\d+)""")
+
+    /** Whether the malisx2 release named [release] ("v0.5.1", "malisx2 0.5.1 (308fe121c7)") came out
+     *  before the GPU [renderer] names was supported, so that it finds no GPU there: the G620 and
+     *  G720 came with 0.5.1. A name without a release number counts as old. The core applies the
+     *  same rule to the Linux packs (DriverPacks::IsPackTooOldForGpu). */
+    internal fun isMaliSX2TooOld(release: String, renderer: String?): Boolean {
+        if (renderer == null || !MALISX2_ARCH12_MALI.containsMatchIn(renderer)) return false
+        val number = RELEASE_NUMBER.find(release)?.value.orEmpty()
+        return compareVersions(numbersIn(number), listOf(0, 5, 1)) < 0
+    }
 
     // Our own Vulkan driver for Mali, replacing Arm's on the kbase kernel driver. One
     // adrenotools pack per release (meta.json + libvulkan_malisx2.so), loaded the
     // same way as the Turnip packs. Listed only on the GPUs it supports.
     // The id prefix stays "armsx2libmali" (the driver's old name): it is part of the install
     // directory name and of the saved customDriverId of every pack already installed.
-    private val MALISX2_SOURCE = DriverSource(
+    internal val MALISX2_SOURCE = DriverSource(
         "ARMSX2 · MaliSX2",
         "https://api.github.com/repos/bmdhacks/malisx2/releases",
         "armsx2libmali",
@@ -108,19 +122,18 @@ object CustomDriver {
     internal fun isOwnPack(d: InstalledDriver): Boolean =
         isMaliSX2Pack(d.id, d.libraryName) || d.id.contains("axfl", ignoreCase = true) || d.name.contains("axfl", ignoreCase = true)
 
-    private fun versionOf(d: InstalledDriver): List<Int> =
-        Regex("""\d+""").findAll(d.name).map { it.value.toIntOrNull() ?: 0 }.toList()
+    private fun numbersIn(text: String): List<Int> =
+        Regex("""\d+""").findAll(text).map { it.value.toIntOrNull() ?: 0 }.toList()
 
-    private val VERSION_ORDER = Comparator<InstalledDriver> { a, b ->
-        val va = versionOf(a)
-        val vb = versionOf(b)
-        var c = 0
-        for (i in 0 until maxOf(va.size, vb.size)) {
-            c = (va.getOrElse(i) { 0 }).compareTo(vb.getOrElse(i) { 0 })
-            if (c != 0) break
+    private fun compareVersions(a: List<Int>, b: List<Int>): Int {
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val c = a.getOrElse(i) { 0 }.compareTo(b.getOrElse(i) { 0 })
+            if (c != 0) return c
         }
-        c
+        return 0
     }
+
+    private val VERSION_ORDER = Comparator<InstalledDriver> { a, b -> compareVersions(numbersIn(a.name), numbersIn(b.name)) }
 
     /** The order every driver list shows: our own packs, newest first, then the others by name. */
     internal fun inListOrder(installed: List<InstalledDriver>): List<InstalledDriver> {
@@ -138,9 +151,10 @@ object CustomDriver {
         return ids + ""
     }
 
-    /** The newest installed malisx2 pack (by the version in its name), or null when there is none. */
-    internal fun installedMaliSX2(installed: List<InstalledDriver>): InstalledDriver? =
-        installed.filter { isMaliSX2Pack(it.id, it.libraryName) }.maxWithOrNull(VERSION_ORDER)
+    /** The newest installed malisx2 pack (by the version in its name) that drives [renderer], or null
+     *  when there is none. */
+    internal fun installedMaliSX2(installed: List<InstalledDriver>, renderer: String?): InstalledDriver? =
+        installed.filter { isMaliSX2Pack(it.id, it.libraryName) && !isMaliSX2TooOld(it.name, renderer) }.maxWithOrNull(VERSION_ORDER)
 
     /** What the notices call a malisx2 pack: its name without the build tag in parentheses, so
      *  "malisx2 0.4.1 (g1a2b3c)" reads "malisx2 0.4.1". Never empty. */
@@ -148,14 +162,14 @@ object CustomDriver {
         d.name.replace(Regex("""\s*\([^)]*\)\s*$"""), "").ifBlank { d.name }.ifBlank { d.id }
 
     /** The malisx2 pack the driver list should offer a switch to: the GPU is one the list offers
-     *  malisx2 for, a malisx2 pack is installed, and the driver this scope runs with
+     *  malisx2 for, a malisx2 pack that drives it is installed, and the driver this scope runs with
      *  ([effectiveId], the id from [CustomDriver.effectiveId], null for the system driver) is not
      *  a malisx2 pack. Null when there is nothing to offer. */
     internal fun maliSX2SwitchOffer(
         renderer: String?, installed: List<InstalledDriver>, effectiveId: String?,
     ): InstalledDriver? {
         if (!offersMaliSX2(renderer)) return null
-        val pack = installedMaliSX2(installed) ?: return null
+        val pack = installedMaliSX2(installed, renderer) ?: return null
         val running = installed.firstOrNull { it.id == effectiveId }
         return if (running != null && isMaliSX2Pack(running.id, running.libraryName)) null else pack
     }
@@ -163,8 +177,8 @@ object CustomDriver {
     /** Tells the core which malisx2 pack is installed (or none), for the "installed but not selected"
      *  OSD notice at game start. Called with the per-game driver pick before each boot, since packs
      *  come and go while the app runs. */
-    fun pushInstalledMaliSX2(installed: List<InstalledDriver>) {
-        val label = installedMaliSX2(installed)?.let(::maliSX2Label).orEmpty()
+    fun pushInstalledMaliSX2(installed: List<InstalledDriver>, renderer: String?) {
+        val label = installedMaliSX2(installed, renderer)?.let(::maliSX2Label).orEmpty()
         runCatching { NativeApp.setMaliSX2InstalledPack(label) }
     }
 
@@ -239,7 +253,7 @@ object CustomDriver {
      *  releases newest first, and a source's list order is kept. */
     fun fetchSetupOffer(renderer: String?): RemoteDriver? {
         val src = setupSource(renderer) ?: return null
-        return fetchSource(src, "ARMSX2/" + runCatching { NativeApp.getBuildVersion() }.getOrNull().orEmpty().ifEmpty { "dev" })
+        return fetchSource(src, renderer, "ARMSX2/" + runCatching { NativeApp.getBuildVersion() }.getOrNull().orEmpty().ifEmpty { "dev" })
             .firstOrNull()
     }
 
@@ -446,17 +460,16 @@ object CustomDriver {
         // never blanks the others. Dedup by id guards the LazyVerticalGrid key set.
         for (src in DRIVER_SOURCES) {
             if (!src.supports(renderer)) continue
-            for (rd in fetchSource(src, userAgent)) {
+            for (rd in fetchSource(src, renderer, userAgent)) {
                 if (seen.add(rd.id)) out += rd
             }
         }
         return out
     }
 
-    /** Fetch one source's releases and flatten into one RemoteDriver per .zip
-     *  asset. Empty on any network/parse error so a single failing source can't
-     *  blank the whole list. */
-    private fun fetchSource(src: DriverSource, userAgent: String): List<RemoteDriver> {
+    /** Fetch one source's releases for [parseReleases]. Empty on any network/parse
+     *  error so a single failing source can't blank the whole list. */
+    private fun fetchSource(src: DriverSource, renderer: String?, userAgent: String): List<RemoteDriver> {
         val resp = runCatching {
             HttpClient.doRequest(src.releasesUrl, "GET", null, userAgent, 15000)
         }.getOrNull() ?: return emptyList()
@@ -466,12 +479,19 @@ object CustomDriver {
         }
 
         val text = runCatching { String(resp.data, Charsets.UTF_8) }.getOrNull() ?: return emptyList()
-        val arr = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList()
+        return parseReleases(src, renderer, text)
+    }
+
+    /** Flatten [json], the GitHub release list of [src], into one RemoteDriver per .zip asset,
+     *  without the malisx2 releases that are too old for [renderer]. Empty when it is not a list. */
+    internal fun parseReleases(src: DriverSource, renderer: String?, json: String): List<RemoteDriver> {
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
 
         val out = mutableListOf<RemoteDriver>()
         for (i in 0 until arr.length()) {
             val release = arr.optJSONObject(i) ?: continue
             val tag = release.optString("tag_name").ifEmpty { release.optString("name") }
+            if (src === MALISX2_SOURCE && isMaliSX2TooOld(tag, renderer)) continue
             val releaseName = release.optString("name").ifEmpty { tag }
             val publishedAt = release.optString("published_at")
             val assets = release.optJSONArray("assets") ?: continue

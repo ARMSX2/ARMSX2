@@ -1177,7 +1177,8 @@ open class MainActivityRuntime : ComponentActivity() {
             // The core's malisx2 notice needs to know whether the pack is installed, not only which
             // driver this boot selected. A pack a launch extra just imported counts as installed.
             com.armsx2.CustomDriver.pushInstalledMaliSX2(
-                if (picked != null && installedDrivers.none { it.id == picked.id }) installedDrivers + picked else installedDrivers
+                if (picked != null && installedDrivers.none { it.id == picked.id }) installedDrivers + picked else installedDrivers,
+                com.armsx2.GpuInfo.rendererName(),
             )
             // Turnip options (#719) go into the environment before the device is created.
             com.armsx2.CustomDriver.applyDriverEnv()

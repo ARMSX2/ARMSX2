@@ -21,8 +21,10 @@ class CustomDriverMaliSX2Test {
 
     private val malisx2_041 = pack("armsx2libmali-0.4.1", "malisx2 0.4.1 (g1a2b3c4)", "libvulkan_malisx2.so")
     private val malisx2_050 = pack("armsx2libmali-0.5.0", "malisx2 0.5.0 (g9f8e7d6)", "libvulkan_malisx2.so")
+    private val malisx2_051 = pack("local-malisx2-0.5.1", "malisx2 0.5.1 (308fe121c7)", "libvulkan_malisx2.so")
     private val turnip = pack("armsx2turnip-26.1", "turnip 26.1", "libvulkan_freedreno.so")
     private val g57 = "Mali-G57 MC2"
+    private val g720 = "Mali-G720 MC7"
 
     @Test
     fun malisx2PacksAreToldByIdOrLibraryInEitherSpelling() {
@@ -34,10 +36,10 @@ class CustomDriverMaliSX2Test {
 
     @Test
     fun theNewestInstalledMaliSX2PackWins() {
-        assertEquals(malisx2_050, CustomDriver.installedMaliSX2(listOf(malisx2_041, turnip, malisx2_050)))
-        assertEquals(malisx2_050, CustomDriver.installedMaliSX2(listOf(malisx2_050, malisx2_041)))
-        assertNull(CustomDriver.installedMaliSX2(listOf(turnip)))
-        assertNull(CustomDriver.installedMaliSX2(emptyList()))
+        assertEquals(malisx2_050, CustomDriver.installedMaliSX2(listOf(malisx2_041, turnip, malisx2_050), g57))
+        assertEquals(malisx2_050, CustomDriver.installedMaliSX2(listOf(malisx2_050, malisx2_041), g57))
+        assertNull(CustomDriver.installedMaliSX2(listOf(turnip), g57))
+        assertNull(CustomDriver.installedMaliSX2(emptyList(), g57))
     }
 
     @Test
@@ -92,6 +94,18 @@ class CustomDriverMaliSX2Test {
     fun offersNothingWhenNoMaliSX2PackIsInstalled() {
         assertNull(CustomDriver.maliSX2SwitchOffer(g57, listOf(turnip), null))
         assertNull(CustomDriver.maliSX2SwitchOffer(g57, emptyList(), null))
+    }
+
+    // 0.5.1 is the first malisx2 that finds a G620 or G720.
+    @Test
+    fun aPackTooOldForAG720CountsAsNotInstalledThere() {
+        assertNull(CustomDriver.installedMaliSX2(listOf(malisx2_050, malisx2_041), g720))
+        assertNull(CustomDriver.maliSX2SwitchOffer(g720, listOf(malisx2_050), null))
+        assertEquals(malisx2_051, CustomDriver.installedMaliSX2(listOf(malisx2_050, malisx2_051), g720))
+        assertEquals(malisx2_051, CustomDriver.maliSX2SwitchOffer(g720, listOf(malisx2_051), null))
+        // A name that carries no release number says nothing about the GPUs it drives.
+        assertTrue(CustomDriver.isMaliSX2TooOld("my driver", g720))
+        assertFalse(CustomDriver.isMaliSX2TooOld("my driver", g57))
     }
 
     @Test
