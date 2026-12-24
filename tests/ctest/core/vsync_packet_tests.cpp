@@ -157,8 +157,12 @@ TEST_F(VsyncPacket, AnAsynchronousDownloadReadsTheCopyOfGsMemory)
 		MTGS::ResetGS(true);
 		if (!reopen)
 		{
-			EmuConfig.GS.HWDownloadMode = GSHardwareDownloadMode::Asynchronous;
-			MTGS::ApplySettings();
+			// Twice: the second time the copy is there already.
+			for (const auto mode : {GSHardwareDownloadMode::Asynchronous, GSHardwareDownloadMode::Enabled, GSHardwareDownloadMode::Asynchronous})
+			{
+				EmuConfig.GS.HWDownloadMode = mode;
+				MTGS::ApplySettings();
+			}
 		}
 		// No upload and no download, so the copy keeps its zeros.
 		MTGS::RunOnGSThread([]() { std::memset(g_gs_renderer->m_mem.m_vm8, 0x55, 0x2000); });
