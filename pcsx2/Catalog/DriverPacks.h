@@ -102,7 +102,8 @@ namespace DriverPacks
 	/// and later are not malisx2's. Older releases drive fewer arches: IsPackTooOldForGpu.
 	bool IsMalisx2Arch(unsigned arch_major, KbaseFrontend frontend = KbaseFrontend::Unknown);
 
-	/// IsMalisx2Arch on the product id's arch major (its top four bits).
+	/// IsMalisx2Arch on the product id's arch major (its top four bits). Of arch 12 malisx2 knows only the parts with arch
+	/// minor 8 and product major 0 (Mali-G720, sold as the G620 with fewer cores).
 	bool IsMalisx2ProductId(u16 product_id, KbaseFrontend frontend = KbaseFrontend::Unknown);
 
 	/// The decision for one `gpuinfo` line ("Mali-G52 1 cores r1p0 0x07040002"): by the product id

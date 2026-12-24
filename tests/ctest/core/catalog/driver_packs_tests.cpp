@@ -552,8 +552,8 @@ TEST(DriverPacksGpu, ReadsEveryKbaseGpuInfoFormat)
 	EXPECT_FALSE(KbaseProductIdFromGpuInfo("Mali-G52 1 cores r1p0 0x07120002").has_value()); // a field past 4 bits
 }
 
-// malisx2's rule: every GPU of arch 7 or 9 on a job-manager kbase, of arch 10, 11 or 12 on a
-// command-stream kbase. No product list.
+// malisx2's rule: every GPU of arch 7 or 9 on a job-manager kbase, of arch 10 or 11 on a command-stream
+// kbase, and there the arch 12 parts of arch minor 8 and product major 0.
 TEST(DriverPacksGpu, TheMalisx2ProductIdsAreEveryPartOfItsArches)
 {
 	const u16 job_manager[] = {0x7002, 0x7212, 0x7402, // Mali-G52
@@ -584,6 +584,7 @@ TEST(DriverPacksGpu, TheMalisx2ProductIdsAreEveryPartOfItsArches)
 
 	for (const u16 id : {0x6221, 0x6000, // Mali-G72, Mali-G71 (arch 6)
 			 0x8000, // arch 8: no such Mali
+			 0xc001, 0xc801, 0xc871, 0xc000, // Arm's other Mali-G620, and an arch 12 product nobody has named
 			 0xd800, 0xe800, // Mali-G725, Mali-G1 (arches 13 and 14)
 			 0x0000, 0x0860, 0x0750, 0x6956}) // Midgard (T860, T760, T604) and nonsense
 	{
@@ -608,9 +609,12 @@ TEST(DriverPacksGpu, TheHexDecidesAndTheNameStandsInWhenThereIsNone)
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-TTUX 6 cores r1p3 0xB8A3"));
 	EXPECT_TRUE(IsMalisx2GpuInfo("(Unknown Mali GPU) 2 cores r0p0 0x9003"));
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-TTIX 7 cores r0p0 0xC870"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-TTUX 4 cores r0p0 0xC001"));
 	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-TKRX 7 cores r0p0 0xD800"));
 	// A name of the right family on a number of the wrong one: the number wins.
 	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G52 1 cores r0p0 0x6221"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G620 4 cores r0p0 0xC801"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G620 4 cores r0p0 0x0C080001"));
 
 	// No number to read: the arch of the leading name.
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G610 4 cores r0p0"));

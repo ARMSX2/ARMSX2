@@ -304,9 +304,17 @@ namespace DriverPacks
 		return job_manager || command_stream;
 	}
 
+	/// The arch major of a product id, or 0 for an arch 12 part that malisx2 does not know. It takes those from a table, which
+	/// has arch minor 8 with product major 0 only. Arm's kernel driver has the name Mali-G620 for product major 1 too.
+	static unsigned KbaseArchFromProductId(u16 product_id)
+	{
+		const unsigned arch_major = product_id >> 12;
+		return (arch_major == 12 && (product_id & 0x0f0f) != 0x0800) ? 0 : arch_major;
+	}
+
 	bool IsMalisx2ProductId(u16 product_id, KbaseFrontend frontend)
 	{
-		return IsMalisx2Arch(product_id >> 12, frontend);
+		return IsMalisx2Arch(KbaseArchFromProductId(product_id), frontend);
 	}
 
 	/// The arch major of the GPU a `gpuinfo` line describes: from the product id, else from the leading
@@ -314,7 +322,7 @@ namespace DriverPacks
 	static unsigned KbaseArchFromGpuInfo(std::string_view gpuinfo)
 	{
 		if (const std::optional<u16> product_id = KbaseProductIdFromGpuInfo(gpuinfo))
-			return *product_id >> 12;
+			return KbaseArchFromProductId(*product_id);
 
 		size_t start = 0;
 		while (start < gpuinfo.size() && std::isspace(static_cast<unsigned char>(gpuinfo[start])))
