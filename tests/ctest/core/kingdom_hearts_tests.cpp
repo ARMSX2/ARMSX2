@@ -198,7 +198,8 @@ namespace
 		return back;
 	}
 
-	constexpr u32 LETTERS = 184417, COMMAND = 67863;
+	constexpr u32 LETTERS = 184417, COMMAND = 67863, JOURNAL = 184392;
+	constexpr u32 LETTERS_SUM = 0x77bfa47c, COMMAND_SUM = 0x268f86b, JOURNAL_SUM = 0x40a427f7;
 
 	Disc MadeUpDisc()
 	{
@@ -206,6 +207,12 @@ namespace
 		letters[0] = 0xe4;
 		letters[512 / 2] = 0x02;
 		command[0x20c0] = 0x8f;
+		std::vector<u8> journal(256 * 256 + 1024);
+		journal[173 * 256 + 32] = 9; // in the palette after 16 others, since the GS has these eights the other way round
+		journal[204 * 256 + 99] = 1;
+		const u32 grey = 0x40303030, white = 0x80808080;
+		std::memcpy(&journal[256 * 256 + 17 * 4], &grey, 4);
+		std::memcpy(&journal[256 * 256 + 1 * 4], &white, 4);
 		Disc disc;
 		const auto put = [&](u32 sector, const std::vector<u8>& file, size_t size, u32 checksum) {
 			std::vector<u8> packed = Pack(file, size);
@@ -213,8 +220,9 @@ namespace
 			packed.resize((size + 2047) / 2048 * 2048);
 			disc.Add(sector, 0) = packed;
 		};
-		put(LETTERS, letters, 16794, 0x77bfa47c);
-		put(COMMAND, command, 52784, 0x268f86b);
+		put(LETTERS, letters, 16794, LETTERS_SUM);
+		put(COMMAND, command, 52784, COMMAND_SUM);
+		put(JOURNAL, journal, 19745, JOURNAL_SUM);
 		return disc;
 	}
 } // namespace
@@ -539,7 +547,7 @@ TEST(KingdomHearts, UnpacksTheLetteringFromTheDisc)
 	Disc disc = MadeUpDisc();
 	Collector out;
 	ASSERT_TRUE(PublishDisc(GAME, disc.Reader(), out.Sink()));
-	ASSERT_EQ(out.pictures.size(), 2u);
+	ASSERT_EQ(out.pictures.size(), 3u);
 	const Picture& letters = out.pictures[0];
 	EXPECT_EQ(letters.name, "letters");
 	ASSERT_EQ(letters.pixels.size(), 256u * 120);
@@ -549,16 +557,25 @@ TEST(KingdomHearts, UnpacksTheLetteringFromTheDisc)
 	EXPECT_EQ(letters.pixels[256], 0xc4ffffff) << "the sheet is twice as wide";
 	EXPECT_EQ(letters.pixels[257], 0x00ffffff);
 	EXPECT_EQ(letters.pixels[256 * 120 - 1], 0x54ffffff);
-	const Picture& words = out.pictures[1];
+	const Picture& marks = out.pictures[1];
+	EXPECT_EQ(marks.name, "marks");
+	ASSERT_EQ(marks.pixels.size(), 68u * 32);
+	EXPECT_EQ(marks.pixels[0], 0x30ffffff);
+	EXPECT_EQ(marks.pixels[1], 0x00ffffff);
+	EXPECT_EQ(marks.pixels[68 * 32 - 1], 0xffffffff);
+	const Picture& words = out.pictures[2];
 	EXPECT_EQ(words.name, "words");
 	EXPECT_EQ(words.pixels[0], 0xffffffff);
 	EXPECT_EQ(words.pixels[1], 0x88ffffff);
 	EXPECT_EQ(words.pixels[2], 0x55ffffff);
 	EXPECT_EQ(words.pixels[3], 0xaaffffff);
-	Collector few;
-	few.limit = 1;
-	PublishDisc(GAME, disc.Reader(), few.Sink());
-	EXPECT_EQ(few.pictures.size(), 1u) << "nobody wants the second one any more";
+	for (size_t limit = 1; limit <= 2; limit++)
+	{
+		Collector few;
+		few.limit = limit;
+		PublishDisc(GAME, disc.Reader(), few.Sink());
+		EXPECT_EQ(few.pictures.size(), limit) << "nobody wants the next one any more";
+	}
 }
 
 TEST(KingdomHearts, StaysInsideOfADamagedFile)
@@ -567,13 +584,16 @@ TEST(KingdomHearts, StaysInsideOfADamagedFile)
 	for (int round = 0; round < 60; round++)
 	{
 		Disc disc = MadeUpDisc();
-		const u32 sector = round % 2 ? LETTERS : COMMAND;
-		const size_t size = round % 2 ? 16794 : 52784;
+		constexpr struct
+		{
+			u32 sector, size, sum;
+		} files[] = {{LETTERS, 16794, LETTERS_SUM}, {COMMAND, 52784, COMMAND_SUM}, {JOURNAL, 19745, JOURNAL_SUM}};
+		const auto& [sector, size, sum] = files[round % 3];
 		std::vector<u8>& file = disc.At(sector);
 		// Damage to its end, where it begins to be read, and then the right sum again.
 		for (int i = 0; i < 1 + round % 7; i++)
 			file[size - 1 - random() % (round < 20 ? 8 : 200)] = static_cast<u8>(random());
-		ForceChecksumAtTheStart(std::span(file).first(size), round % 2 ? 0x77bfa47c : 0x268f86b);
+		ForceChecksumAtTheStart(std::span(file).first(size), sum);
 		Collector out;
 		PublishDisc(GAME, disc.Reader(), out.Sink());
 		for (const Picture& p : out.pictures)
@@ -597,7 +617,7 @@ TEST(KingdomHearts, EndsWhereAPackedFileEnds)
 		std::copy(first.begin(), first.end(), file.begin());
 		file[16794 - 4] = 0xff;
 		file[16794 - 1] = 0xa5;
-		ForceChecksumAtTheStart(file, 0x77bfa47c, 8);
+		ForceChecksumAtTheStart(file, LETTERS_SUM, 8);
 		ASSERT_EQ(std::count(file.begin() + 2, file.end(), 0xa5), 1) << "only as the mark";
 		Collector out;
 		PublishDisc(GAME, disc.Reader(), out.Sink());

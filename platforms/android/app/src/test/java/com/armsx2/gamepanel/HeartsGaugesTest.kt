@@ -105,7 +105,7 @@ class HeartsGaugesTest {
 
     @Test fun onlyWhatComesFromTheDiscStaysInAnotherPlace() {
         val gauges = HeartsGauges()
-        assertEquals(listOf("menu", "names", "letters", "words"), listOf("face0", "face1", "face2", "title", "menu", "names", "letters", "words").filter(gauges::stays))
+        assertEquals(listOf("menu", "names", "letters", "marks", "words"), listOf("face0", "face1", "face2", "title", "menu", "names", "letters", "marks", "words").filter(gauges::stays))
         assertEquals(0, gauges.changing)
         assertEquals(setOf(Item.Health, Item.Magic, Item.Party, Item.Foe), gauges.draws(none))
     }
