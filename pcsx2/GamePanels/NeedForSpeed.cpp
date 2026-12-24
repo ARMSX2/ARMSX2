@@ -28,22 +28,23 @@ namespace GamePanels
 		bool GatherLetters(const Font& font, Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
-			u32 at = m.Object(font.list);
-			for (int i = 0; i < 20 && at && at != font.list && !m.Text(m.Object(at + 0x1c), font.name); i++)
+			const u32 list = Follow(memory, font.list) + font.list.address;
+			u32 at = m.Object(list);
+			for (int i = 0; i < 20 && at && at != list && !m.Text(m.Object(at + 0x1c), font.name); i++)
 				at = m.Object(at);
 			if (!at || !m.Text(m.Object(at + 0x1c), font.name))
 				return false;
-			const u32 texture = m.Object(at + 8), table = m.Object(at + 12), count = table ? m.Read<u16>(table + 10) : 0;
-			const u32 pixels = texture ? m.Object(texture + 0x70) : 0, palette = texture ? m.Object(texture + 0x74) : 0;
-			const u32 width = m.Read<u16>(texture + 0x44), height = m.Read<u16>(texture + 0x46), depth = m.Read<u8>(texture + 0x4a);
+			const auto& [table_name, form_texture, form_size, form_pixels] = font.form;
+			const u32 texture = m.Object(at + form_texture), table = m.Object(at + form_texture + 4), count = table ? m.Read<u16>(table + 10) : 0;
+			const u32 pixels = texture ? m.Object(texture + form_pixels) : 0, palette = texture ? m.Object(texture + form_pixels + 4) : 0;
+			const u32 look = texture + form_size, width = m.Read<u16>(look), height = m.Read<u16>(look + 2), depth = m.Read<u8>(look + 6);
 			const u32 size = width * height * depth / 8;
-			constexpr u32 table_name = 0x53544e46;
 			if (!pixels || !palette || m.Read(table) != table_name || count > MOST_LETTERS || (depth != 4 && depth != 8) ||
 				(width != 128 && width != 256 && width != 512) || height < 64 || height > 512 || height % 64 || memory.size() - pixels < size)
 				return false;
 
 			const auto add = [&](u32 from, u32 bytes) { data.insert(data.end(), memory.begin() + from, memory.begin() + from + bytes); };
-			add(texture + 0x44, 8); // its size and its depth
+			add(look, 8); // its size and its depth
 			for (const char character : font.characters)
 			{
 				u32 letter = table + LETTER_TABLE;
@@ -58,6 +59,45 @@ namespace GamePanels
 			add(pixels, size);
 			add(palette, 4 << depth);
 			return true;
+		}
+
+		/// A part of a picture, in rows.
+		template <typename T>
+		struct Area
+		{
+			T* first;
+			s32 stride, width, height;
+		};
+
+		/// Adds a shape to one that is k times as large, which begins this far to the left of it and above it, in pixels of the smaller
+		/// one. Between those it goes along smooth curves, with the shape's edge where they are half covered: that keeps the edges
+		/// sharp in the larger size.
+		static void Enlarge(const Area<const float>& ink, s32 k, s32 move, s32 lower, const Area<u32>& to)
+		{
+			const auto of_shape = [&](s32 x, s32 y) { return x < 0 || y < 0 || x >= ink.width || y >= ink.height ? 0 : ink.first[y * ink.stride + x]; };
+			for (s32 y = 0; y < to.height; y++)
+			{
+				for (s32 x = 0; x < to.width; x++)
+				{
+					const float across_at = (x + 0.5f) / k - 0.5f - move, down_at = (y + 0.5f) / k - 0.5f - lower;
+					const s32 x0 = static_cast<s32>(std::floor(across_at)), y0 = static_cast<s32>(std::floor(down_at));
+					if (x0 < -2 || y0 < -2 || x0 > ink.width || y0 > ink.height)
+						continue;
+					const auto weights = [](float t) {
+						return std::array{(1 - t) * (1 - t) * (1 - t) / 6, (3 * t * t * t - 6 * t * t + 4) / 6,
+							(-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6, t * t * t / 6};
+					};
+					const auto by_x = weights(across_at - x0), by_y = weights(down_at - y0);
+					float covered = 0;
+					for (s32 j = 0; j < 4; j++)
+					{
+						for (s32 l = 0; l < 4; l++)
+							covered += by_y[j] * by_x[l] * of_shape(x0 - 1 + l, y0 - 1 + j);
+					}
+					const float edge = k == 1 ? covered : std::clamp((covered - 0.42f) * k * 1.4f + 0.5f, 0.0f, 1.0f);
+					to.first[y * to.stride + x] |= static_cast<u32>(std::lround(edge * 255)) << 24;
+				}
+			}
 		}
 
 		bool DrawLetters(const Font& font, Bytes data, const Publish& publish)
@@ -88,35 +128,276 @@ namespace GamePanels
 				const s32 move = std::max<s32>(static_cast<s8>(letter[9]), 0), lower = static_cast<s8>(letter[10]) - font.top;
 				if (left + w > static_cast<s32>(width) || top + h > static_cast<s32>(height))
 					continue;
-				const auto of_letter = [&](s32 x, s32 y) { return x < 0 || y < 0 || x >= w || y >= h ? 0 : ink[(top + y) * width + left + x]; };
 				u32* cell = &sheet[i / font.columns * font.height * k * across + i % font.columns * font.width * k];
-				for (s32 y = 0; y < font.height * k; y++)
-				{
-					for (s32 x = 0; x < font.width * k; x++)
-					{
-						// Between the pixels of the font along smooth curves, with the letter's edge where they are half covered. That
-						// keeps the edges sharp in the larger size.
-						const float across_at = (x + 0.5f) / k - 0.5f - move, down_at = (y + 0.5f) / k - 0.5f - lower;
-						const s32 x0 = static_cast<s32>(std::floor(across_at)), y0 = static_cast<s32>(std::floor(down_at));
-						if (x0 < -2 || y0 < -2 || x0 > w || y0 > h)
-							continue;
-						const auto weights = [](float t) {
-							return std::array{(1 - t) * (1 - t) * (1 - t) / 6, (3 * t * t * t - 6 * t * t + 4) / 6,
-								(-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6, t * t * t / 6};
-						};
-						const auto by_x = weights(across_at - x0), by_y = weights(down_at - y0);
-						float covered = 0;
-						for (s32 j = 0; j < 4; j++)
-						{
-							for (s32 l = 0; l < 4; l++)
-								covered += by_y[j] * by_x[l] * of_letter(x0 - 1 + l, y0 - 1 + j);
-						}
-						const float edge = k == 1 ? covered : std::clamp((covered - 0.42f) * k * 1.4f + 0.5f, 0.0f, 1.0f);
-						cell[y * across + x] |= static_cast<u32>(std::lround(edge * 255)) << 24;
-					}
-				}
+				Enlarge({&ink[top * width + left], static_cast<s32>(width), w, h}, k, move, lower, {cell, across, font.width * k, font.height * k});
 			}
 			return publish(font.picture, across, down, -1, sheet);
+		}
+
+		/// Bytes, and copies of what came before. A flag says which of the two is next, and another one how a copy is written.
+		static bool UnpackCopies(Bytes from, size_t size, Buffer& to)
+		{
+			size_t at = 0;
+			u32 copies = 1, longer = 1;
+			const auto next = [&]() { return at < from.size() ? from[at++] : u8(0); };
+			while (to.size() < size)
+			{
+				if (at >= from.size())
+					return false;
+				if (copies == 1)
+					copies = next() | 0x100;
+				if (longer == 1)
+					longer = next() | 0x100;
+				if (copies & 1)
+				{
+					const u32 a = next(), b = next();
+					const u32 count = longer & 1 ? (a >> 4 << 8 | b) + 3 : (a & 31) + 3;
+					const u32 back = longer & 1 ? (a & 15) + 1 : (a >> 5 << 8 | b) + 17;
+					if (back > to.size() || to.size() + count > size)
+						return false;
+					for (u32 i = 0; i < count; i++)
+						to.push_back(to[to.size() - back]);
+					longer >>= 1;
+				}
+				else
+				{
+					to.push_back(next());
+				}
+				copies >>= 1;
+			}
+			return true;
+		}
+
+		/// Huffman's codes for bytes. One of them stands for a run of the last byte, for one that has no code, or for the end.
+		static bool UnpackCodes(Bytes from, size_t size, Buffer& to)
+		{
+			size_t bit = 0;
+			const auto bits = [&](u32 count) {
+				u32 value = 0;
+				for (; count; count--, bit++)
+					value = value << 1 | (bit / 8 < from.size() ? from[bit / 8] >> (7 - bit % 8) & 1 : 0);
+				return value;
+			};
+			const auto number = [&]() {
+				u32 length = 2;
+				while (length < 20 && !bits(1))
+					length++;
+				return bits(length) + (1u << length) - 4;
+			};
+			if (bits(16) != 0x30fb || bits(24) != size)
+				return false;
+			const u32 other = bits(8);
+
+			// How many codes there are of each length, until none is left over.
+			std::array<u32, 16> counts{};
+			u32 lengths = 0, used = 0, all = 0;
+			do
+			{
+				if (lengths == counts.size())
+					return false;
+				counts[lengths] = number();
+				used = used * 2 + counts[lengths];
+				all += counts[lengths++];
+				if (used > 1u << lengths || all > 256)
+					return false;
+			} while (used != 1u << lengths);
+
+			// The bytes in the order of their codes, each as how many of those not yet named it is behind the last one.
+			std::array<bool, 256> named{};
+			std::array<u8, 256> bytes{};
+			u8 last = 255;
+			for (u32 i = 0; i < all; i++)
+			{
+				u32 skip = number() + 1;
+				if (skip > 256 - i)
+					return false;
+				while (skip)
+					skip -= !named[++last];
+				named[last] = true;
+				bytes[i] = last;
+			}
+
+			while (bit / 8 < from.size())
+			{
+				u32 code = 0, first = 0, index = 0, length = 0;
+				for (; length < lengths; length++)
+				{
+					code = code << 1 | bits(1);
+					if (code - first < counts[length])
+						break;
+					index += counts[length];
+					first = (first + counts[length]) << 1;
+				}
+				if (length == lengths)
+					return false;
+				const u8 byte = bytes[index + code - first];
+				if (byte != other)
+				{
+					to.push_back(byte);
+				}
+				else if (const u32 run = number())
+				{
+					if (to.empty() || run > size)
+						return false;
+					to.insert(to.end(), run, u8(to.back()));
+				}
+				else if (bits(1))
+				{
+					return to.size() == size;
+				}
+				else
+				{
+					to.push_back(bits(8));
+				}
+				if (to.size() > size)
+					return false;
+			}
+			return false;
+		}
+
+		bool Unpack(Bytes from, size_t size, Buffer& to)
+		{
+			constexpr u32 copies = 0x5a4c444a, codes = 0x46465548;
+			if (from.size() < PACKED_HEAD || size > 1 << 24)
+				return false;
+			to.clear();
+			to.reserve(size);
+			const u32 kind = Word(&from[0]);
+			from = from.subspan(PACKED_HEAD);
+			return kind == copies ? UnpackCopies(from, size, to) : kind == codes && UnpackCodes(from, size, to);
+		}
+
+		Buffer ReadFile(const SectorReader& read, u32 name)
+		{
+			struct Entry
+			{
+				u32 name, volume, sector, all_sector, size, checksum;
+			};
+			const DiscFile list = FindFile(read, "NFS/ZDIR.BIN");
+			Buffer table(list.size);
+			if (list.size < sizeof(Entry) || list.size > 1 << 20 || !read(list.sector, table))
+				return {};
+			for (size_t at = 0; at + sizeof(Entry) <= table.size(); at += sizeof(Entry))
+			{
+				Entry entry;
+				std::memcpy(&entry, &table[at], sizeof(entry));
+				if (entry.name != name)
+					continue;
+				char volume[24];
+				std::snprintf(volume, sizeof(volume), "NFS/ZZDATA%u.BIN", entry.volume % 100);
+				const DiscFile files = FindFile(read, volume);
+				if (!files.size || entry.size == 0 || entry.size > 8 << 20 || u64(entry.sector) * 2048 + entry.size > files.size)
+					return {};
+				Buffer file(entry.size);
+				return read(files.sector + entry.sector, file) ? file : Buffer();
+			}
+			return {};
+		}
+
+		/// The part of the file with this number, which can be in a part of a part.
+		static Bytes FindPart(Bytes file, u32 number, int deeper = 4)
+		{
+			while (file.size() >= 8)
+			{
+				const u32 kind = Word(&file[0]), size = Word(&file[4]);
+				constexpr u32 has_parts = 0x80000000;
+				if (size > file.size() - 8)
+					return {};
+				const Bytes part = file.subspan(8, size);
+				if (kind == number)
+					return part;
+				if (const Bytes inner = kind & has_parts && deeper ? FindPart(part, number, deeper - 1) : Bytes(); !inner.empty())
+					return inner;
+				file = file.subspan(8 + size);
+			}
+			return {};
+		}
+
+		Buffer ReadTexture(Bytes file, u32 name, int width, int height, int depth)
+		{
+			struct Entry
+			{
+				u32 name, at, packed, size, unused[2];
+			};
+			// Each is in blocks, which say where they belong.
+			struct Block
+			{
+				u32 mark, size, packed, at, unused[2];
+			};
+			constexpr u32 list = 0x33310003, mark = 0x55441122;
+			const size_t pixels = size_t(width) * height * depth / 8, wanted = pixels + (size_t(4) << depth);
+			for (Bytes entries = FindPart(file, list); entries.size() >= sizeof(Entry); entries = entries.subspan(sizeof(Entry)))
+			{
+				Entry entry;
+				std::memcpy(&entry, &entries[0], sizeof(entry));
+				if (entry.name != name)
+					continue;
+				if (entry.at > file.size() || entry.packed > file.size() - entry.at || entry.size < wanted || entry.size > 1 << 20)
+					return {};
+				Buffer whole(entry.size), block;
+				for (Bytes from = file.subspan(entry.at, entry.packed); from.size() > sizeof(Block);)
+				{
+					Block head;
+					std::memcpy(&head, &from[0], sizeof(head));
+					if (head.mark != mark || head.packed <= sizeof(Block) || head.packed > from.size() || head.at > whole.size() ||
+						head.size > whole.size() - head.at || !Unpack(from.subspan(sizeof(Block), head.packed - sizeof(Block)), head.size, block))
+						return {};
+					std::ranges::copy(block, whole.begin() + head.at);
+					from = from.subspan(head.packed);
+				}
+				whole.resize(wanted); // the palette follows the pixels, and then the texture's description
+				return whole;
+			}
+			return {};
+		}
+
+		constexpr u32 SIGN_PALETTE = 16 * 4;
+
+		bool GatherSigns(const SignSheet& sheet, Bytes memory, Buffer& data)
+		{
+			const Memory m{memory};
+			const u32 size = sheet.size, bytes = size * size / 2;
+			for (const Sign& sign : sheet.signs)
+			{
+				const u32 at = sign.description, pixels = m.Object(at + 0x44), palette = m.Object(at + 0x48);
+				const bool is_there = m.Text(at + 0x4d, sign.name) && m.Read(at + 0x1c) == (size << 16 | size) && m.Read<u8>(at + 0x22) == 4;
+				// Both are smaller than what there always is after such an address.
+				if (!is_there || !pixels || !palette)
+					return false;
+				data.insert(data.end(), memory.begin() + pixels, memory.begin() + pixels + bytes);
+				data.insert(data.end(), memory.begin() + palette, memory.begin() + palette + SIGN_PALETTE);
+			}
+			return !data.empty();
+		}
+
+		bool DrawSigns(const SignSheet& signs, Bytes data, const Publish& publish)
+		{
+			const s32 size = signs.size, cell = size * signs.larger, across = SIGN_COLUMNS * cell;
+			const u32 bytes = size * size / 2;
+			const Texture texture = {"sign", size, size, 4, Layout::Upload, 0, 0};
+			const s32 count = static_cast<s32>(data.size() / (bytes + SIGN_PALETTE)), rows = (count * 2 + SIGN_COLUMNS - 1) / SIGN_COLUMNS;
+			std::vector<u32> sheet(across * cell * rows, 0x00ffffff);
+			for (s32 i = 0; i < count; i++, data = data.subspan(bytes + SIGN_PALETTE))
+			{
+				std::vector<float> white, whole;
+				const auto keep = [&](const char*, int, int, int, const std::vector<u32>& pixels) {
+					for (const u32 pixel : pixels)
+					{
+						whole.push_back(static_cast<float>(pixel >> 24) / 255);
+						white.push_back(whole.back() * static_cast<float>(pixel >> 8 & 0xff) / 255);
+					}
+					return true;
+				};
+				if (!Decode(texture, data.first(bytes), data.subspan(bytes, SIGN_PALETTE), keep))
+					return false;
+				const auto draw = [&](const std::vector<float>& ink, s32 place) {
+					u32* to = &sheet[place / SIGN_COLUMNS * cell * across + place % SIGN_COLUMNS * cell];
+					Enlarge({ink.data(), size, size, size}, signs.larger, 0, 0, {to, across, cell, cell});
+				};
+				draw(white, i);
+				draw(whole, count + i);
+			}
+			return count && publish(signs.picture, across, cell * rows, -1, sheet);
 		}
 	} // namespace NeedForSpeed
 
@@ -1018,128 +1299,7 @@ namespace GamePanels
 
 			// ---- Its map ---------------------------------------------------------------------------------------------------
 
-			constexpr u32 PIECE_HEAD = 16, PIECE_SIZE = 128, PIECE_PALETTE = 0x300, PIECE_PIXELS = 0x380, PIECE_BYTES = PIECE_PIXELS + PIECE_SIZE * PIECE_SIZE / 2;
-
-			/// Bytes, and copies of what came before. A flag says which of the two is next, and another one how a copy is written.
-			bool UnpackCopies(Bytes from, Buffer& to)
-			{
-				size_t at = 0;
-				u32 copies = 1, longer = 1;
-				const auto next = [&]() { return at < from.size() ? from[at++] : u8(0); };
-				while (to.size() < PIECE_BYTES)
-				{
-					if (at >= from.size())
-						return false;
-					if (copies == 1)
-						copies = next() | 0x100;
-					if (longer == 1)
-						longer = next() | 0x100;
-					if (copies & 1)
-					{
-						const u32 a = next(), b = next();
-						const u32 count = longer & 1 ? (a >> 4 << 8 | b) + 3 : (a & 31) + 3;
-						const u32 back = longer & 1 ? (a & 15) + 1 : (a >> 5 << 8 | b) + 17;
-						if (back > to.size() || to.size() + count > PIECE_BYTES)
-							return false;
-						for (u32 i = 0; i < count; i++)
-							to.push_back(to[to.size() - back]);
-						longer >>= 1;
-					}
-					else
-					{
-						to.push_back(next());
-					}
-					copies >>= 1;
-				}
-				return true;
-			}
-
-			/// Huffman's codes for bytes. One of them stands for a run of the last byte, for one that has no code, or for the end.
-			bool UnpackCodes(Bytes from, Buffer& to)
-			{
-				size_t bit = 0;
-				const auto bits = [&](u32 count) {
-					u32 value = 0;
-					for (; count; count--, bit++)
-						value = value << 1 | (bit / 8 < from.size() ? from[bit / 8] >> (7 - bit % 8) & 1 : 0);
-					return value;
-				};
-				const auto number = [&]() {
-					u32 length = 2;
-					while (length < 20 && !bits(1))
-						length++;
-					return bits(length) + (1u << length) - 4;
-				};
-				if (bits(16) != 0x30fb || bits(24) != PIECE_BYTES)
-					return false;
-				const u32 other = bits(8);
-
-				// How many codes there are of each length, until none is left over.
-				std::array<u32, 16> counts{};
-				u32 lengths = 0, used = 0, all = 0;
-				do
-				{
-					if (lengths == counts.size())
-						return false;
-					counts[lengths] = number();
-					used = used * 2 + counts[lengths];
-					all += counts[lengths++];
-					if (used > 1u << lengths || all > 256)
-						return false;
-				} while (used != 1u << lengths);
-
-				// The bytes in the order of their codes, each as how many of those not yet named it is behind the last one.
-				std::array<bool, 256> named{};
-				std::array<u8, 256> bytes{};
-				u8 last = 255;
-				for (u32 i = 0; i < all; i++)
-				{
-					u32 skip = number() + 1;
-					if (skip > 256 - i)
-						return false;
-					while (skip)
-						skip -= !named[++last];
-					named[last] = true;
-					bytes[i] = last;
-				}
-
-				while (bit / 8 < from.size())
-				{
-					u32 code = 0, first = 0, index = 0, length = 0;
-					for (; length < lengths; length++)
-					{
-						code = code << 1 | bits(1);
-						if (code - first < counts[length])
-							break;
-						index += counts[length];
-						first = (first + counts[length]) << 1;
-					}
-					if (length == lengths)
-						return false;
-					const u8 byte = bytes[index + code - first];
-					if (byte != other)
-					{
-						to.push_back(byte);
-					}
-					else if (const u32 run = number())
-					{
-						if (to.empty() || run > PIECE_BYTES)
-							return false;
-						to.insert(to.end(), run, u8(to.back()));
-					}
-					else if (bits(1))
-					{
-						return to.size() == PIECE_BYTES;
-					}
-					else
-					{
-						to.push_back(bits(8));
-					}
-					if (to.size() > PIECE_BYTES)
-						return false;
-				}
-				return false;
-			}
+			constexpr u32 PIECE_SIZE = 128, PIECE_PALETTE = 0x300, PIECE_PIXELS = 0x380, PIECE_BYTES = PIECE_PIXELS + PIECE_SIZE * PIECE_SIZE / 2;
 
 			/// Copies the packed pieces, one after the other. In one of their two forms the size is without the head.
 			bool GatherMap(Bytes memory, Buffer& data)
@@ -1148,7 +1308,7 @@ namespace GamePanels
 				const u32 pieces = FindPieces(m);
 				for (u32 i = 0; i < PIECE_COUNT && pieces; i++)
 				{
-					const u32 piece = m.Object(pieces + 0x48 + i * 4), packed = piece ? m.Read(piece + 12) : 0, size = PIECE_HEAD + packed;
+					const u32 piece = m.Object(pieces + 0x48 + i * 4), packed = piece ? m.Read(piece + 12) : 0, size = PACKED_HEAD + packed;
 					if (m.Read(piece + 8) != PIECE_BYTES || packed == 0 || packed > PIECE_BYTES * 2 || memory.size() - piece < size)
 						return false;
 					data.insert(data.end(), memory.begin() + piece, memory.begin() + piece + size);
@@ -1210,16 +1370,13 @@ namespace GamePanels
 				std::vector<u32> city(width * width);
 				for (u32 i = 0; i < PIECE_COUNT; i++)
 				{
-					const u32 kind = data.size() < PIECE_HEAD ? 0 : Word(&data[0]), packed = kind ? Word(&data[12]) : 0;
-					if (!kind || packed > data.size() - PIECE_HEAD)
+					const u32 packed = data.size() < PACKED_HEAD ? 0 : Word(&data[12]);
+					if (!packed || packed > data.size() - PACKED_HEAD)
 						return false;
 					Buffer piece;
-					piece.reserve(PIECE_BYTES);
-					const Bytes from = data.subspan(PIECE_HEAD, packed);
-					data = data.subspan(PIECE_HEAD + packed);
-					constexpr u32 copies = 0x5a4c444a, codes = 0x46465548;
-					if (!(kind == copies && UnpackCopies(from, piece)) && !(kind == codes && UnpackCodes(from, piece)))
+					if (!Unpack(data.first(PACKED_HEAD + packed), PIECE_BYTES, piece))
 						return false;
+					data = data.subspan(PACKED_HEAD + packed);
 					const Bytes whole = piece;
 					const auto place = [&](const char*, int, int, int, const std::vector<u32>& pixels) {
 						for (u32 y = 0; y < PIECE_SIZE; y++)

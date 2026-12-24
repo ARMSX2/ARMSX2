@@ -41,6 +41,7 @@ internal open class RoadMap(private val accent: Int) {
                 line(x - size / 2, y + i * size / 16, x + size / 2, y + i * size / 16, RULE)
             }
         }
+        under(x, y, k, larger)
         val route = v[Field.Route]
         if (route > 1) {
             path.rewind()
@@ -77,6 +78,9 @@ internal open class RoadMap(private val accent: Int) {
         }
         canvas.restore()
     }
+
+    /** What stays in its place on the map, below everything else. The map's middle is at [x], [y], and [k] is the size of one of its parts. */
+    protected open fun Pen.under(x: Float, y: Float, k: Float, larger: Float) {}
 
     /** One of the marks, around its place. */
     open fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float) = symbol(sign.kind, sign.done, sign.color, x, y, radius)

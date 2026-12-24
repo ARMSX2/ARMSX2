@@ -98,7 +98,7 @@ namespace GamePanelTest
 
 	/// What is off the screen belongs to an object of the game. Changes the word that shows which one it is, together with the
 	/// one that all are found by, and expects that nothing is written to the memory any more.
-	inline void ExpectNothingIsWrittenTo(Game game, std::vector<u8> memory, u32 list, std::initializer_list<u32> objects)
+	inline void ExpectNothingIsWrittenTo(Game game, std::vector<u8> memory, u32 list, const std::vector<u32>& objects)
 	{
 		SCOPED_TRACE(static_cast<int>(game));
 		OwnDisplay display;

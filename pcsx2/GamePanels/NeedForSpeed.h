@@ -115,10 +115,39 @@ namespace GamePanels::NeedForSpeed
 		return 0;
 	}
 
+	/// What the games pack begins with this many bytes: how it is packed, its size, and in the last four how much of it there is.
+	inline constexpr u32 PACKED_HEAD = 16;
+
+	/// Unpacks as many bytes as it has to be. False when it is something else.
+	bool Unpack(Bytes from, size_t size, Buffer& to);
+
+	/// The number that the games have for a name, which goes on from the one of its first part.
+	constexpr u32 NumberOf(std::string_view name, u32 number = 0xffffffff)
+	{
+		for (const char letter : name)
+			number = number * 33 + static_cast<u8>(letter);
+		return number;
+	}
+
+	/// One of the files that the later games keep in a few large ones, by the number of its name. Empty when it is not there.
+	Buffer ReadFile(const SectorReader& read, u32 name);
+
+	/// The pixels and the palette of a texture in such a file, by the number of its name. Empty when it is not there, or when it does
+	/// not have this size and depth.
+	Buffer ReadTexture(Bytes file, u32 name, int width, int height, int depth);
+
 	/// One of a game's own fonts, for a picture of cells with one of these characters in each, in their order.
 	struct Font
 	{
-		u32 list; // the game's ring of the fonts it has loaded
+		/// How a font's table begins, where a font has its texture and then the table, and where the texture's description has its size
+		/// and its pixels.
+		struct Form
+		{
+			u32 table_name, texture, size, pixels;
+		};
+		static constexpr Form EARLY = {0x53544e46, 8, 0x44, 0x70}, LATE = {0x46746e46, 12, 0x28, 0x50};
+
+		Place list; // the game's ring of the fonts it has loaded
 		std::string_view name;
 		const char* picture; // what the panel calls it
 		std::string_view characters;
@@ -126,6 +155,7 @@ namespace GamePanels::NeedForSpeed
 		int width, height; // of a cell, in the pixels of the font
 		int top; // the first line of the font that is in the cell
 		int larger; // how many times as large the picture is as the font, which is too small for a whole screen
+		Form form = EARLY;
 	};
 
 	/// What the panel writes in the games' letters, and with those that have digits only.
@@ -141,6 +171,29 @@ namespace GamePanels::NeedForSpeed
 	inline constexpr Drawing LETTERS = {
 		[](Bytes memory, Buffer& data) { return GatherLetters(font, memory, data); },
 		[](Bytes data, const Publish& publish) { return DrawLetters(font, data, publish); },
+	};
+
+	/// White pictures with a black outline that the later games colour, all of 32 by 32 pixels. They become a sheet like that of a font:
+	/// first a cell with what is white of each, and then as many with their whole shapes.
+	struct Sign
+	{
+		u32 description; // where the game has that of the texture
+		std::string_view name;
+	};
+	struct SignSheet
+	{
+		const char* picture; // what the panel calls it
+		std::span<const Sign> signs;
+		s32 size = 32, larger = 3; // how large each is, and how much larger the panel has it
+	};
+	inline constexpr s32 SIGN_COLUMNS = 8;
+	bool GatherSigns(const SignSheet& sheet, Bytes memory, Buffer& data);
+	bool DrawSigns(const SignSheet& sheet, Bytes data, const Publish& publish);
+
+	template <const SignSheet& sheet>
+	inline constexpr Drawing SIGNS = {
+		[](Bytes memory, Buffer& data) { return GatherSigns(sheet, memory, data); },
+		[](Bytes data, const Publish& publish) { return DrawSigns(sheet, data, publish); },
 	};
 
 	/// A picture that is made of the game's data.
