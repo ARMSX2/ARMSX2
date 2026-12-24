@@ -21550,6 +21550,8 @@ SLES-52725:
   name: "Need for Speed - Underground 2"
   region: "PAL-M8"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -32669,6 +32671,8 @@ SLKA-25241:
   name: "니드 포 스피드 - 언더그라운드 2"
   name-en: "Need for Speed - Underground 2"
   region: "NTSC-K"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -46301,6 +46305,8 @@ SLPM-65766:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2"
   name-en: "Need for Speed - Underground 2"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -47979,6 +47985,8 @@ SLPM-66051:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2 しゃどう [EA BEST HITS]"
   name-en: "Need for Speed Underground 2 - SHA_DO [EA Best Hits]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -53766,6 +53774,8 @@ SLPM-66960:
   name-sort: "にーど・ふぉー・すぴーど あんだーぐらうんど2 しゃどう [EA:SY! 1980]"
   name-en: "Need for Speed - Underground 2 [EA:SY! 1980]"
   region: "NTSC-J"
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
@@ -70968,6 +70978,8 @@ SLUS-21065:
   name: "Need for Speed - Underground 2"
   region: "NTSC-U"
   compat: 5
+  speedHacks:
+    dynamicPacing: 1
   gsHWFixes:
     halfPixelOffset: 5 # Fixes depth lines and reduces blur.
     nativeScaling: 1 # Aligns post effects.
