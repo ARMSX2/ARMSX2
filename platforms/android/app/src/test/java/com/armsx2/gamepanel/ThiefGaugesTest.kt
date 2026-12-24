@@ -43,6 +43,8 @@ class ThiefGaugesTest {
         fun value(name: String) = header.substringAfter(" $name = ").substringBefore(';').substringBefore(',')
         assertEquals(listOf("5", "9", "THIEF_WORLDS + 1", "7", "24", "THIEF_LEVELS + 2"),
             listOf("THIEF_WORLDS", "THIEF_LEVELS", "THIEF_HIDEOUT", "THIEF_MOVES", "THIEF_NAME", "THIEF_PARTS").map(::value))
+        assertEquals(listOf("THIEF_WORLDS_AT + THIEF_WORLDS", "4", "3", "'T'", "'z'"),
+            listOf("THIEF_EXTRAS_AT", "THIEF_EXTRAS", "THIEF_EXTRA_SIZE", "THIEF_CLOCK", "THIEF_BOSS").map(::value))
         assertEquals(
             listOf("THIEF_VISITED = 1", "THIEF_KEY = 2", "THIEF_VAULT = 4", "THIEF_SPRINT = 8", "THIEF_HAS = 16", "THIEF_OPEN = 256", "THIEF_BEST = 0x10000"),
             names("enum ThiefLevel : u32"),
@@ -57,6 +59,32 @@ class ThiefGaugesTest {
             assertFalse("the game does not have it on its map yet", pen.has("LEVEL 4"))
             assertFalse("this level has clues", drawn(playing(Field.BottlesCap to 0, Field.Bottles to 0), height = height).has("CLUES"))
         }
+    }
+
+    private fun GamePanelFrame.extras(vararg numbers: Int) = also { numbers.copyInto(it.values, Field.Points.ordinal + 50) }
+
+    @Test fun aLevelHasCountersOfItsOwn() {
+        val none = arrayOf(Field.Bottles to 0, Field.BottlesCap to 0)
+        val pen = drawn(playing(*none, Field.Money to -1).extras('N'.code, 17, 50, 'T'.code, 754, 0))
+        for (text in listOf("12", "17", "/50", "1:15", "TIME")) assertTrue(text, pen.has(text))
+        for (text in listOf("-1", "COINS", "CLUES", "BOSS")) assertFalse(text, pen.has(text))
+        assertTrue("the last seconds with tenths", drawn(playing(*none).extras('T'.code, 94, 0)).has("9.4"))
+        assertTrue(drawn(playing(*none).extras('T'.code, 100, 0)).has("0:10"))
+        val alone = drawn(playing(*none).extras('F'.code, 3, 0))
+        assertTrue(alone.has("3"))
+        assertFalse(alone.has("/0"))
+    }
+
+    @Test fun aBossHasABar() {
+        fun red(left: Int): Float {
+            val pen = drawn(playing(Field.Bottles to 0, Field.BottlesCap to 0, Field.Money to -1).extras('z'.code, left, 4))
+            assertTrue(pen.has("BOSS"))
+            assertFalse(pen.has("$left"))
+            val boxes = pen.shapes.filter { it.top > 700 && it.bottom - it.top < 60 && it.right - it.left < 400 }
+            return (boxes.last().right - boxes.last().left) / boxes.maxOf { it.right - it.left }
+        }
+        assertEquals(1f, red(100), .001f)
+        assertEquals(.35f, red(35), .001f)
     }
 
     @Test fun aWorldCountsWhatThereIsToGet() {
@@ -83,9 +111,8 @@ class ThiefGaugesTest {
         for (move in listOf("Dive", "Slow", "Stun", "L2", "R2")) assertTrue(move, pen.has(move))
         for (move in listOf("Roll", "Mine", "Fast", "Decoy")) assertFalse(move, pen.has(move))
         assertEquals("beside the button too", 2, pen.texts.count { it.text == "Slow" })
-        assertEquals(1, drawn(playing(Field.Selected to -1)).texts.count { it.text == "Slow" })
-        val none = drawn(playing(Field.Powers to 0, Field.Selected to -1))
-        assertFalse(none.has("L2") || none.has("Dive"))
+        val none = drawn(playing(Field.Selected to -1))
+        assertFalse("in a car", none.has("L2") || none.has("Dive"))
     }
 
     @Test fun aTapOnTheMapMakesItLarge() {
@@ -142,11 +169,11 @@ class ThiefGaugesTest {
     @Test fun whatEachWorldHasOfItsOwnIsLoadedAgain() {
         val gauges = ThiefGauges()
         assertEquals(2 or 4, gauges.ofScene)
-        for (name in listOf("world2", "part2_10", "places2", "coin")) assertFalse(name, gauges.stays(name))
+        for (name in listOf("world2", "part2_10", "places2", "coin", "own_N", "boss4")) assertFalse(name, gauges.stays(name))
         for (name in listOf("letters", "digits", "gold", "sly", "mask", "names", "vault")) assertTrue(name, gauges.stays(name))
     }
 
     @Test fun allOfTheCountersLeaveTheGamesScreen() {
-        assertEquals(setOf(Item.Health, Item.Goal, Item.Score, Item.Money), ThiefGauges().draws(Pictures(emptyMap())))
+        assertEquals(setOf(Item.Health, Item.Goal, Item.Score, Item.Money, Item.Clock, Item.Foe), ThiefGauges().draws(Pictures(emptyMap())))
     }
 }

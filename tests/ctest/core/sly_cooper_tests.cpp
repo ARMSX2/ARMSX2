@@ -15,6 +15,11 @@ namespace
 	constexpr u32 LEVEL = 0x880000, SAVED = 0x27c220, TABLE = 0x247af0, TEXTS = 0x890000, SELECTED = 0x274f74;
 	constexpr u32 DRAW = 0x1ab198, NOTHING = 0x1aa8a8;
 	constexpr u32 DRAWS[] = {0x217e54, 0x217ea4, 0x217ef4, 0x217f44}; // lives, clues, keys, coins
+	constexpr u32 CLOCK_DRAWS = 0x218534, BOSS_DRAWS = 0x218304, CLOCK = 0x26e760, BOSS = 0x26e248;
+
+	/// What only some levels count: an object, and the table of its functions.
+	constexpr std::pair<u32, u32> EXTRAS[] = {{0x26d348, 0x217fc0}, {0x26d5c8, 0x2180b0}, {0x26d848, 0x218010}, {0x26dac8, 0x218060},
+		{0x26dd48, 0x218100}, {0x26e4e0, 0x2181a0}, {0x272430, 0x218240}, {0x2726b0, 0x218290}};
 
 	constexpr u32 WorldAt(u32 world) { return SAVED + 0x10 + world * 0x44c; }
 	constexpr u32 LevelAt(u32 world, u32 level) { return WorldAt(world) + level * 0x78; }
@@ -63,6 +68,7 @@ namespace
 		mem.Put<u32>(LEVEL_POINTER, LEVEL);
 		mem.Put<u32>(PROGRESS_POINTER, SAVED);
 		mem.Put<u32>(LEVEL + 0x2300, 40);
+		mem.Put<u32>(LEVEL + 0x2354, 1);
 		mem.Put<u32>(LEVEL + 0x235c, ~0x40u); // the mine is not for this level
 		mem.Put<u32>(SAVED + 0x19d8, 2);
 		mem.Put<u32>(SAVED + 0x19dc, 3);
@@ -90,8 +96,26 @@ namespace
 		mem.Put<u32>(WorldAt(2) + 0x448, 1);
 		for (const u32 word : DRAWS)
 			mem.Put(word, DRAW);
+		for (const auto& [object, functions] : EXTRAS)
+		{
+			mem.Put(functions + 0x24, DRAW);
+			mem.Put(object + 0x264, object + 0x260);
+		}
+		mem.Put(CLOCK_DRAWS, 0x1ab710);
+		mem.Put(BOSS_DRAWS, 0x1ac0e8);
 		return mem;
 	}
+
+	/// The signs, numbers and limits of what the level counts of its own.
+	std::vector<std::array<s32, 3>> Extras(const GuestMemory& mem)
+	{
+		const Frame f = mem.Read(GAME);
+		std::vector<std::array<s32, 3>> extras;
+		for (u32 at = Points + THIEF_EXTRAS_AT; at < Points + THIEF_EXTRAS_AT + THIEF_EXTRAS * THIEF_EXTRA_SIZE && f[at]; at += THIEF_EXTRA_SIZE)
+			extras.push_back({f[at], f[at + 1], f[at + 2]});
+		return extras;
+	}
+	using Three = std::vector<std::array<s32, 3>>;
 
 	s32 LevelIn(const Frame& f, u32 world, u32 level) { return f[Points + (world - 1) * THIEF_LEVELS + level]; }
 	s32 WorldIn(const Frame& f, u32 world) { return f[Points + THIEF_WORLDS_AT + world - 1]; }
@@ -116,6 +140,97 @@ TEST(GamePanels, SlyCooperReadsTheCounters)
 	EXPECT_EQ(f[BottlesCap], 40);
 	EXPECT_EQ(f[Scene], 2);
 	EXPECT_EQ(f[Room], 3);
+}
+
+TEST(GamePanels, SlyCooperHasNoCoinsWhereTheLevelHasNone)
+{
+	GuestMemory mem = Playing();
+	mem.Put<u32>(LEVEL + 0x2354, 0);
+	EXPECT_EQ(mem.Read(GAME)[Money], -1);
+	EXPECT_EQ(mem.Read(GAME)[Lives], 12);
+}
+
+TEST(GamePanels, SlyCooperReadsWhatALevelCountsOfItsOwn)
+{
+	const GuestMemory good = Playing();
+	EXPECT_EQ(Extras(good), Three());
+	constexpr u32 now = LEVEL + 0x3000, most = LEVEL + 0x3004;
+	const auto counting = [&](u32 object, u32 shown) {
+		GuestMemory mem = good;
+		mem.Put<s32>(now, 7);
+		mem.Put<s32>(most, 50);
+		mem.Put(object + 0x250, shown);
+		mem.Put(object + 0x264, now);
+		mem.Put(object + 0x268, most);
+		return mem;
+	};
+	EXPECT_EQ(Extras(counting(0x26d348, 2)), (Three{{'N', 7, 50}}));
+	EXPECT_EQ(Extras(counting(0x26d5c8, 1)), (Three{{'F', 7, 50}}));
+	EXPECT_EQ(Extras(counting(0x26d848, 1)), (Three{{'N', 7, 0}}));
+	EXPECT_EQ(Extras(counting(0x26dac8, 1)), (Three{{'V', 7, 50}}));
+	EXPECT_EQ(Extras(counting(0x26dd48, 1)), (Three{{'d', 7, 50}}));
+	EXPECT_EQ(Extras(counting(0x26e4e0, 3)), (Three{{'F', 7, 5}}));
+	EXPECT_EQ(Extras(counting(0x272430, 2)), (Three{{'V', 7, 60}}));
+	EXPECT_EQ(Extras(counting(0x2726b0, 2)), (Three{{'N', 7, 60}}));
+	for (const auto& [object, functions] : EXTRAS)
+		EXPECT_EQ(Extras(counting(object, 0)), Three()) << "a race sets up more than it shows";
+
+	GuestMemory mem = counting(0x26d348, 2);
+	for (const u32 wild : {0u, 2u, MEMORY_SIZE - 4, 0xffffffffu})
+	{
+		mem.Put(0x26d348 + 0x264, wild);
+		EXPECT_EQ(Extras(mem), Three()) << wild;
+	}
+	mem.Put(0x26d348 + 0x264, now);
+	mem.Put(0x26d348 + 0x268, 2u);
+	EXPECT_EQ(Extras(mem), (Three{{'N', 7, 0}})) << "of how many is not known";
+	mem.Put(0x26d348 + 0x268, most);
+	for (const s32 wrong : {-1, 10000})
+	{
+		mem.Put(now, wrong);
+		EXPECT_EQ(Extras(mem), Three()) << wrong;
+		mem.Put(now, 7);
+		mem.Put(most, wrong);
+		EXPECT_EQ(Extras(mem), Three()) << wrong;
+		mem.Put(most, 50);
+	}
+	// There is an end to them.
+	for (const auto& [object, functions] : EXTRAS)
+	{
+		mem.Put(object + 0x250, 2);
+		mem.Put(object + 0x264, now);
+	}
+	EXPECT_EQ(Extras(mem).size(), THIEF_EXTRAS);
+}
+
+TEST(GamePanels, SlyCooperReadsTheClockAndTheBoss)
+{
+	GuestMemory mem = Playing();
+	mem.Put(CLOCK + 0x268, 75.46f);
+	mem.Put(BOSS + 0x278, 0.255f);
+	mem.Put<s32>(BOSS + 0x26c, 3);
+	EXPECT_EQ(Extras(mem), Three());
+	mem.Put<u32>(CLOCK + 0x250, 2);
+	EXPECT_EQ(Extras(mem), (Three{{THIEF_CLOCK, 754, 0}}));
+	mem.Put(CLOCK + 0x268, -9.0f); // the game counts from below 0 at times
+	mem.Put<u32>(BOSS + 0x250, 2);
+	EXPECT_EQ(Extras(mem), (Three{{THIEF_CLOCK, 90, 0}, {THIEF_BOSS, 26, 3}}));
+	for (const float none : {1e30f, 6000.0f, NOT_A_NUMBER})
+	{
+		mem.Put(CLOCK + 0x268, none);
+		EXPECT_EQ(Extras(mem), (Three{{THIEF_BOSS, 26, 3}})) << none;
+	}
+	for (const float none : {-0.1f, 1.1f, NOT_A_NUMBER})
+	{
+		mem.Put(BOSS + 0x278, none);
+		EXPECT_EQ(Extras(mem), Three()) << none;
+	}
+	mem.Put(BOSS + 0x278, 0.0f);
+	EXPECT_EQ(Extras(mem), (Three{{THIEF_BOSS, 0, 3}}));
+	mem.Put<s32>(BOSS + 0x26c, 5);
+	EXPECT_EQ(Extras(mem), (Three{{THIEF_BOSS, 0, 4}}));
+	mem.Put<s32>(BOSS + 0x26c, -1);
+	EXPECT_EQ(Extras(mem), (Three{{THIEF_BOSS, 0, 0}}));
 }
 
 TEST(GamePanels, SlyCooperReadsTheMovesThatThePlayerCanChoose)
@@ -295,6 +410,26 @@ TEST(GamePanels, SlyCoopersCountersLeaveTheScreen)
 		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
 		EXPECT_EQ(mem.Bytes(), before.Bytes());
 	}
+	const auto alone = [&](Item item, const std::vector<u32>& words, u32 drawn) {
+		GuestMemory mem = before;
+		EXPECT_TRUE(OwnDisplay().Update(GAME, mem.Bytes(), Bit(item), false));
+		for (const u32 word : words)
+		{
+			EXPECT_EQ(Word(mem, word), NOTHING) << std::hex << word;
+			EXPECT_EQ(Word(before, word), drawn);
+			mem.Put(word, drawn);
+		}
+		if (item == Item::Goal)
+			mem.Put(DRAWS[1], DRAW);
+		EXPECT_EQ(mem.Bytes(), before.Bytes()) << "nothing else";
+	};
+	alone(Item::Clock, {CLOCK_DRAWS}, 0x1ab710);
+	alone(Item::Foe, {BOSS_DRAWS}, 0x1ac0e8);
+	std::vector<u32> extras;
+	for (const auto& [object, functions] : EXTRAS)
+		extras.push_back(functions + 0x24);
+	alone(Item::Goal, extras, DRAW);
+
 	GuestMemory saved = before;
 	OwnDisplay().Update(GAME, saved.Bytes(), ~0u, false);
 	ASSERT_NE(saved.Bytes(), before.Bytes());
@@ -387,7 +522,7 @@ namespace
 
 	void PutFonts(GuestMemory& mem)
 	{
-		constexpr const char* letters[] = {"AZaz09'", "TlrLRa", "0123456789/%:.L?hi", "!CKklvw"};
+		constexpr const char* letters[] = {"AZaz09'", "TlrLRa", "0123456789/%:.L?hiT", "!CKklvw"};
 		for (u32 i = 0; i < 4; i++)
 		{
 			const u32 font = 0xd80000 + i * 0x1000, count = u32(std::strlen(letters[i]));
@@ -581,12 +716,29 @@ TEST(GamePanelArt, TakesSlyCoopersLetters)
 	ASSERT_TRUE(gold);
 	EXPECT_EQ(gold->pixels[3 * 38],
 		(three & 0xff000000) | (three >> 16 & 255) * 178 / 255 << 16 | (three >> 8 & 255) * 168 / 255 << 8 | (three & 255) * 61 / 255);
-	for (const char* name : {"l2", "r2", "triangle", "mask", "sly", "bottle", "sprint", "nosprint", "coin", "keys", "key", "nokey", "vault", "novault"})
+	for (const char* name : {"l2", "r2", "triangle", "mask", "sly", "bottle", "sprint", "nosprint", "coin", "keys", "key", "nokey", "vault", "novault", "own_T"})
 		EXPECT_TRUE(Find(pictures, name)) << name;
 	const Picture* coin = Find(pictures, "coin");
 	EXPECT_EQ(coin->width, 9);
 	EXPECT_EQ(coin->height, 20);
 	EXPECT_EQ(coin->pixels[20], ColourAt(13 + 2, 16 + 2, 64, 8));
+}
+
+TEST(GamePanelArt, TakesTheIconsOfSlyCoopersLevel)
+{
+	GuestMemory mem = WithPictures();
+	EXPECT_FALSE(Find(Pictures(mem), "own_N"));
+	// The fifth font looks like the fourth here, with other letters.
+	const u32 font = 0xd83000;
+	mem.Put(FONTS + 16, font);
+	mem.Put(font + 0x108, 't');
+	mem.Put(font + 0x110, 'N');
+	const std::vector<Picture> pictures = Pictures(mem);
+	for (const char* name : {"letters", "boss2", "own_N"})
+		EXPECT_TRUE(Find(pictures, name)) << name;
+	EXPECT_FALSE(Find(pictures, "own_F"));
+	mem.Put(font + 0x4c, 0u);
+	EXPECT_FALSE(Find(Pictures(mem), "own_N"));
 }
 
 TEST(GamePanelArt, HasNoLettersOfSlyCooperThatDoNotHoldTogether)

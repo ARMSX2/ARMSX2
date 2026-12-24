@@ -231,6 +231,11 @@ class PageHeightTest {
                 ).also { v ->
                     for (i in 0 until 45) if (i % 9 < levels) v.put(i, 0x1ef or (5990 shl 16))
                     for (i in 0 until 5) v.put(45 + i, 3 or (9 shl 8) or (9 shl 16) or (9 shl 24))
+                    // A level with things of its own to count has no clues.
+                    if (scene == 5) {
+                        v.values[Field.BottlesCap.ordinal] = 0
+                        v.put(50, 'N'.code, 48, 50, 'T'.code, 5990, 0, 'z'.code, 80, 4)
+                    }
                 }
             },
     ).flatMap { (game, frames) -> frames.map { game to it } }
