@@ -285,7 +285,7 @@ struct CompositeDPadView: View {
                     visibleScaleY: face.visibleScaleY,
                     hitScaleX: face.hitScaleX,
                     hitScaleY: face.hitScaleY,
-                    isPressed: pressed.contains(face.button)
+                    isPressed: pressed.contains(face.button) && directional?[face.button]?.pressed == nil
                 )
                 .allowsHitTesting(false)
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
