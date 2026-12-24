@@ -120,6 +120,7 @@ add_pcsx2_test(core_test
 	champions_of_norrath_tests.cpp
 	dark_alliance_tests.cpp
 	snowblind_tests.cpp
+	modern_combat_tests.cpp
 	rogue_galaxy_tests.cpp
 	scarface_tests.cpp
 	spider_man_3_tests.cpp
