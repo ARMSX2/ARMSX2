@@ -515,10 +515,19 @@ bool Pad::MapControllerWithPauseMenu(SettingsInterface& si, u32 controller, Inpu
 	if (const size_t axis = triangle.find("/FullJoyAxis"); axis != std::string::npos)
 		triangle.replace(axis, std::string::npos, "/FaceNorth");
 
+	const std::vector<std::pair<std::string, std::string>> hotkeys = si.GetKeyValueList("Hotkeys");
+	const auto another_hotkey_has = [&hotkeys, &triangle](const std::string& held) {
+		const std::string_view buttons[] = {held, triangle};
+		return std::any_of(hotkeys.begin(), hotkeys.end(), [&buttons](const auto& hotkey) {
+			const std::vector<std::string_view> bound = InputManager::SplitChord(hotkey.second);
+			return hotkey.first != "OpenPauseMenu" && std::is_permutation(bound.begin(), bound.end(), std::begin(buttons), std::end(buttons));
+		});
+	};
+
 	std::vector<std::string> pause_menu;
 	for (const std::string& held : {button(GenericInputBinding::System), button(GenericInputBinding::Select)})
 	{
-		if (!held.empty() && !triangle.empty())
+		if (!held.empty() && !triangle.empty() && !another_hotkey_has(held))
 			pause_menu.push_back(fmt::format("{} & {}", held, triangle));
 	}
 

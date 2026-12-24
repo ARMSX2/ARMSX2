@@ -676,6 +676,22 @@ TEST(SDLSession, ThePauseMenuGetsOnlyButtonsThatTheControllerHas)
 	}
 }
 
+// One press would do both.
+TEST(SDLSession, ThePauseMenuLeavesACombinationToTheHotkeyThatHasIt)
+{
+	for (const char* taken : {"SDL-0/Guide & SDL-0/FaceNorth", "SDL-0/FaceNorth & SDL-0/Guide"})
+	{
+		SCOPED_TRACE(taken);
+		INISettingsInterface si{std::string()};
+		SetUpHandheld(si);
+		si.SetStringList("Hotkeys", "LoadStateFromSlot", {"Keyboard/F3", taken});
+		si.SetStringValue("Hotkeys", "HoldTurbo", "SDL-0/Back & SDL-0/FaceNorth & SDL-0/RightShoulder"); // another one
+		SDLFrontend::ResetSettings(si, false, false, true, true, false, kPadWithGuide);
+		EXPECT_EQ(si.GetStringList("Hotkeys", "OpenPauseMenu"), (Strings{kSelectAndTriangle, "SDL-0/Guide"}));
+		EXPECT_EQ(si.GetStringList("Hotkeys", "LoadStateFromSlot").size(), 2u);
+	}
+}
+
 #ifdef PCSX2_RECOMPILER_TESTS
 namespace
 {
