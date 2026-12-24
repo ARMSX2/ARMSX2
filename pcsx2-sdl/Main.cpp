@@ -111,9 +111,6 @@ namespace Pcsx2SDL
 static std::unique_ptr<INISettingsInterface> s_base_settings;
 static std::unique_ptr<INISettingsInterface> s_secrets_settings;
 
-// Which buttons the first pad has when this start made the settings.
-static SDLFrontend::FirstPad s_first_pad;
-
 // Shutdown signal from SIGTERM/SIGINT or VM exit.
 static std::atomic<bool> s_shutdown_requested{false};
 
@@ -245,7 +242,7 @@ bool Pcsx2SDL::InitializeConfig()
 	{
 		Console.WriteLnFmt("Initialising fresh config at {}.", ini_path);
 		VMManager::SetDefaultSettings(*s_base_settings, true, true, true, true, true);
-		s_first_pad.SettingsMade(*s_base_settings);
+		SDLFrontend::FirstPad::SettingsMade(*s_base_settings);
 	}
 
 	// A file from before a default changed is moved to the new default once; the Save below writes it. A file just
@@ -726,7 +723,7 @@ void Host::OnInputDeviceConnected(const std::string_view identifier, const std::
 	const InputManager::GenericInputBindingMapping buttons = InputManager::GetGenericBindingMapping(identifier);
 	{
 		auto lock = Host::GetSettingsLock();
-		if (!s_first_pad.ControllerConnected(*s_base_settings, buttons))
+		if (!SDLFrontend::FirstPad::ControllerConnected(*s_base_settings, buttons))
 			return;
 	}
 	Host::CommitBaseSettingChanges();

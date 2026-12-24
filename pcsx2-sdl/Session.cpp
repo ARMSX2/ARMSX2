@@ -15,7 +15,10 @@
 
 #include "IconsPromptFont.h"
 
+#include <algorithm>
+#include <string>
 #include <utility>
+#include <vector>
 
 void SDLFrontend::ApplyFrontendSettings(SettingsInterface& si)
 {
@@ -36,32 +39,33 @@ void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, 
 		Pad::CopyConfiguration(&si, old, false, true, false);
 }
 
-// Whether a button of the first pad is on a controller. The default ones are keys.
-static bool FirstPadHasControllerButtons(const SettingsInterface& si)
-{
-	const std::string section = Pad::GetConfigSection(0);
-	const Pad::ControllerInfo* const info = Pad::GetConfigControllerType(si, section.c_str(), 0);
-	if (!info)
-		return false;
+// In [UI]. A reset of the controllers clears the sections of the pads.
+static constexpr const char* FIRST_PAD_WAITS = "FirstPadWaitsForController";
 
-	for (const InputBindingInfo& bi : info->bindings)
-	{
-		for (const std::string& binding : si.GetStringList(section.c_str(), bi.name))
-		{
-			if (binding.find("SDL-") != std::string::npos)
-				return true;
-		}
-	}
-	return false;
+// The buttons and macros of the first pad.
+static std::vector<std::pair<std::string, std::string>> GetFirstPadBindings(const SettingsInterface& si)
+{
+	MemorySettingsInterface bindings;
+	Pad::CopyConfiguration(&bindings, si, false, true, false);
+	std::vector<std::pair<std::string, std::string>> list = bindings.GetKeyValueList(Pad::GetConfigSection(0).c_str());
+	std::sort(list.begin(), list.end());
+	return list;
+}
+
+void SDLFrontend::FirstPad::SettingsMade(SettingsInterface& si)
+{
+	si.SetBoolValue("UI", FIRST_PAD_WAITS, true);
 }
 
 bool SDLFrontend::FirstPad::ControllerConnected(SettingsInterface& si, const InputManager::GenericInputBindingMapping& buttons)
 {
-	if (!m_waits_for_controller || buttons.empty())
+	if (buttons.empty() || !si.GetBoolValue("UI", FIRST_PAD_WAITS, false))
 		return false;
 
-	m_waits_for_controller = false;
-	return !FirstPadHasControllerButtons(si) && Pad::MapControllerWithPauseMenu(si, 0, buttons);
+	si.DeleteValue("UI", FIRST_PAD_WAITS);
+	MemorySettingsInterface defaults;
+	Pad::SetDefaultControllerConfig(defaults);
+	return GetFirstPadBindings(si) == GetFirstPadBindings(defaults) && Pad::MapControllerWithPauseMenu(si, 0, buttons);
 }
 
 SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, bool big_picture)

@@ -26,7 +26,9 @@
 #include "StubHostTasks.h"
 #include "VMManager.h"
 
+#include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
+#include "common/Path.h"
 #include "common/ScopedGuard.h"
 
 #include "imgui.h"
@@ -861,6 +863,107 @@ TEST(SDLSession, OnNewSettingsTheFirstControllerPlaysTheGame)
 	Pad::ClearPortBindings(si, 0);
 	EXPECT_FALSE(pad.ControllerConnected(si, next));
 	EXPECT_FALSE(si.ContainsValue("Pad1", "Cross"));
+}
+
+namespace
+{
+	// The settings file from one start of the program to the next.
+	class SDLFirstPadFile : public ::testing::Test
+	{
+	protected:
+		void SetUp() override
+		{
+			m_path = Path::Combine(testing::TempDir(),
+				std::string("sdl_first_pad_") + testing::UnitTest::GetInstance()->current_test_info()->name() + ".ini");
+			INISettingsInterface si(m_path);
+			VMManager::SetDefaultSettings(si, true, true, true, true, true);
+			SDLFrontend::FirstPad pad;
+			pad.SettingsMade(si);
+			ASSERT_TRUE(si.Save());
+		}
+
+		void TearDown() override { FileSystem::DeleteFilePath(m_path.c_str()); }
+
+		// A start that finds the file. `use` stands for what happens in it, and the program saves it.
+		template <typename T>
+		void Start(T use)
+		{
+			INISettingsInterface si(m_path);
+			ASSERT_TRUE(si.Load());
+			SDLFrontend::FirstPad pad;
+			use(si, pad);
+			ASSERT_TRUE(si.Save());
+		}
+
+		std::string m_path;
+	};
+} // namespace
+
+// The wireless pad was asleep, or the program ended before it looked for one.
+TEST_F(SDLFirstPadFile, TheFirstControllerIsMappedOnALaterStartToo)
+{
+	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) { EXPECT_FALSE(pad.ControllerConnected(si, {})); });
+	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
+		EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
+		EXPECT_TRUE(OpensThePauseMenu(si, kSelectAndTriangle));
+	});
+	// From then on the pad is the player's.
+	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+		EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
+		Pad::SetDefaultControllerConfig(si);
+	});
+	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+		EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
+		EXPECT_NE(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
+	});
+}
+
+// By the player in Big Picture or Qt, by a script, or by hand.
+TEST_F(SDLFirstPadFile, AFirstPadThatSomebodyHasSetUpIsLeftAlone)
+{
+	const std::pair<const char*, void (*)(SettingsInterface&)> changes[] = {
+		{"another key", [](SettingsInterface& si) { si.SetStringValue("Pad1", "Cross", "Keyboard/Z"); }},
+		{"a second key", [](SettingsInterface& si) { si.AddToStringList("Pad1", "Cross", "Keyboard/Z"); }},
+		{"a joystick", [](SettingsInterface& si) { si.SetStringValue("Pad1", "Triangle", "SDL-0/JoyButton3 & SDL-0/Back"); }},
+		{"one button cleared", [](SettingsInterface& si) { si.DeleteValue("Pad1", "Cross"); }},
+		{"all buttons cleared", [](SettingsInterface& si) { Pad::ClearPortBindings(si, 0); }},
+		{"a macro", [](SettingsInterface& si) { si.SetStringValue("Pad1", "Macro1", "SDL-0/Back"); }},
+		{"another pad", [](SettingsInterface& si) { si.SetStringValue("Pad1", "Type", "Guitar"); }},
+	};
+	for (const auto& [what, change] : changes)
+	{
+		SCOPED_TRACE(what);
+		TearDown();
+		SetUp();
+		Start([&](SettingsInterface& si, SDLFrontend::FirstPad&) { change(si); });
+		Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+			const auto before = si.GetKeyValueList("Pad1");
+			EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
+			EXPECT_EQ(si.GetKeyValueList("Pad1"), before);
+			EXPECT_FALSE(OpensThePauseMenu(si, kSelectAndTriangle));
+		});
+	}
+}
+
+// They say nothing about the buttons.
+TEST_F(SDLFirstPadFile, OtherSettingsOfTheFirstPadStay)
+{
+	Start([](SettingsInterface& si, SDLFrontend::FirstPad&) { si.SetFloatValue("Pad1", "Deadzone", 0.5f); });
+	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
+		EXPECT_EQ(si.GetFloatValue("Pad1", "Deadzone", 0.0f), 0.5f);
+	});
+}
+
+// Nothing was mapped, and the buttons are still the default ones.
+TEST_F(SDLFirstPadFile, AResetWithoutAControllerGoesOnWaitingForOne)
+{
+	Start([](SettingsInterface& si, SDLFrontend::FirstPad&) { SDLFrontend::ResetSettings(si, false, true, true, true, true); });
+	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
+		EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
+	});
 }
 
 // SDL calls a device without a known layout a joystick. It may be connected before the controller.
