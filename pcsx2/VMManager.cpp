@@ -974,8 +974,8 @@ void VMManager::Internal::CPUThreadShutdown()
 	CoUninitialize();
 #endif
 
-#if !defined(__ANDROID__)
-	// On Android the app lives on after this, and nobody has to wait.
+#if !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
+	// On Android and iOS the app lives on after this. It calls FlushPendingRequests() before it ends or sleeps.
 	Achievements::WaitForSubmissions(10.0f);
 #endif
 
