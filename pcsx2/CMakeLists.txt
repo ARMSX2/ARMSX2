@@ -156,6 +156,7 @@ set(pcsx2Sources
 	GamePanels/FlatOut2.cpp
 	GamePanels/DigitalDevilSaga2.cpp
 	GamePanels/Driver3.cpp
+	GamePanels/TrueCrime.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

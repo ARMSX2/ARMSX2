@@ -81,6 +81,7 @@ namespace GamePanels
 		OutRun2006,
 		DigitalDevilSaga2,
 		Driver3,
+		TrueCrime,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -405,6 +406,18 @@ namespace GamePanels
 		DriverMeters, // how many the game has in the middle at the top, up to two
 		DriverFirst, // the first of them: a DriverMeter (from bit 16) and its level in thousandths
 		DriverSecond, // the second one
+		// True Crime: New York City. Health, Stamina, Wanted (his complaints) and Progress (to the next Rank) are in thousandths. Held is
+		// the number of the weapon's picture, from 1, Clip its rounds and Magazine how many it can have, or what a weapon without rounds can
+		// still take. East and North are the place on the map in sixteenths of its pixels, or -1. Vehicle is 1 for a car and 2 for a motorcycle.
+		TrueCrimeLeft, // like Held, Clip and Magazine for the weapon in his left hand
+		TrueCrimeLeftClip,
+		TrueCrimeLeftRoom,
+		TrueCrimeStance, // the way he fights, from 1, or 0 with a weapon
+		TrueCrimeSides, // the damage of the car in front, behind, left and right, the first one lowest, with 250 for all of it
+		TrueCrimeGood, // the points of a good cop and of a bad one
+		TrueCrimeBad,
+		TrueCrimeSouth, // how much crime there is in the first ten of the precincts, from 0 to 3, two bits for each and the first one lowest
+		TrueCrimeNorth, // in the others
 		Points,
 	};
 
@@ -1899,6 +1912,14 @@ namespace GamePanels
 	};
 	inline constexpr u32 DRIVER_MARKS = 16;
 	inline constexpr u32 DRIVER_METERS = 2, DRIVER_NAME_SIZE = 6, DRIVER_NAMES_AT = POINT_COUNT - DRIVER_METERS * DRIVER_NAME_SIZE;
+
+	/// Points of True Crime has MARKER_SIZE values for each of Nearby marks: the place on the map, with the way to the right in the upper half,
+	/// and the number of the mark's picture. After them are his task and the name of his weapon, in ASCII, four characters to
+	/// a value with the first lowest.
+	inline constexpr u32 TRUE_CRIME_PRECINCTS = 20;
+	inline constexpr u32 TRUE_CRIME_MARKS = 20, TRUE_CRIME_TASK = TRUE_CRIME_MARKS * MARKER_SIZE, TRUE_CRIME_TASK_SIZE = 16;
+	inline constexpr u32 TRUE_CRIME_WEAPON = TRUE_CRIME_TASK + TRUE_CRIME_TASK_SIZE, TRUE_CRIME_WEAPON_SIZE = 5;
+	static_assert(TRUE_CRIME_WEAPON + TRUE_CRIME_WEAPON_SIZE <= POINT_COUNT);
 
 	/// The items of a game's own display that the panel can draw in their place. A set of them has a bit for each.
 	enum class Item : u32
