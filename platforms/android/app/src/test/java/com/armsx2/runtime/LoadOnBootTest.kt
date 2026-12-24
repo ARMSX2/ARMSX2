@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.runtime
+
+import android.os.Handler
+import com.armsx2.EmuState
+import java.util.concurrent.ConcurrentLinkedQueue
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * The state that is loaded at the start of a game waits until the game shows a picture. A game that shows none is given up
+ * after 60 looks at it, 15 seconds.
+ */
+class LoadOnBootTest {
+    private val waiting = ConcurrentLinkedQueue<Runnable>()
+
+    private fun field(name: String) = MainActivityRuntime::class.java.getDeclaredField(name).apply { isAccessible = true }
+    private fun outOfSight(away: Boolean) = field("outOfSight").setBoolean(null, away)
+
+    /** Until then the game is in its opening, and is not autosaved when the app goes out of sight. */
+    private fun stillToBeLoaded() = field("loadsOnBoot").getBoolean(null)
+
+    private fun look(times: Int) = repeat(times) { waiting.poll()?.run() }
+
+    @Before fun aGameStarts() {
+        Handler.posted = waiting
+        MainActivityRuntime.eState.value = EmuState.RUNNING
+        MainActivityRuntime.pendingAutoLoadOnBoot = true
+        MainActivityRuntime.onVmRunning()
+    }
+
+    @After fun nothingIsLeft() {
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        look(1)
+        Handler.posted = null
+        outOfSight(false)
+        MainActivityRuntime.pendingAutoLoadOnBoot = false
+    }
+
+    @Test fun aGameThatShowsNoPictureIsGivenUp() {
+        look(59)
+        assertTrue(stillToBeLoaded())
+        look(1)
+        assertFalse(stillToBeLoaded())
+    }
+
+    @Test fun theTimeThePlayerIsAwayDoesNotCount() {
+        look(30)
+        outOfSight(true)
+        look(100)
+        assertTrue(stillToBeLoaded())
+        outOfSight(false)
+        look(29)
+        assertTrue(stillToBeLoaded())
+        look(1)
+        assertFalse(stillToBeLoaded())
+    }
+
+    @Test fun theTimeTheGameIsPausedDoesNotCount() {
+        MainActivityRuntime.eState.value = EmuState.PAUSED
+        look(100)
+        assertTrue(stillToBeLoaded())
+        MainActivityRuntime.eState.value = EmuState.RUNNING
+        look(59)
+        assertTrue(stillToBeLoaded())
+        look(1)
+        assertFalse(stillToBeLoaded())
+    }
+
+    @Test fun aGameThatIsClosedWhileThePlayerIsAwayIsGivenUp() {
+        outOfSight(true)
+        look(1)
+        MainActivityRuntime.eState.value = EmuState.STOPPED
+        look(1)
+        assertFalse(stillToBeLoaded())
+    }
+}

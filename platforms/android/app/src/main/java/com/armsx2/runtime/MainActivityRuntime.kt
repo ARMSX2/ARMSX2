@@ -2266,7 +2266,8 @@ open class MainActivityRuntime : ComponentActivity() {
          *  user enabled auto-load-on-boot, restore the autosave state once — but only
          *  after the renderer is actually presenting frames (polls getPresentedFrameCount),
          *  because restoring before the present loop is flowing leaves a black screen.
-         *  Polls every 250ms, giving up after ~15s if the game never starts presenting. */
+         *  Polls every 250ms, giving up after ~15s if the game never starts presenting. The time
+         *  the app is out of sight or the game is paused does not count. */
         @JvmStatic
         fun onVmRunning() {
             // The GS device is open by the time the VM runs: record which driver it really got.
@@ -2292,6 +2293,12 @@ open class MainActivityRuntime : ComponentActivity() {
                     loadsOnBoot = false
                     if (vmStopInProgress || eState.value == EmuState.STOPPED) {
                         requestedFile?.onResult?.invoke(false)
+                        return
+                    }
+                    // Not while the player is away or the game is paused: it shows no frames then, and that is no try.
+                    if (outOfSight || eState.value == EmuState.PAUSED) {
+                        lastFrame = -1
+                        again()
                         return
                     }
                     // Wait until the renderer is actually PRESENTING frames before restoring the
