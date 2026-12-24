@@ -392,6 +392,11 @@ void VMManager::Internal::SetStateForTests(VMState state)
 {
 	s_state.store(state, std::memory_order_release);
 }
+
+void VMManager::Internal::SetDiscSerialForTests(std::string serial)
+{
+	s_disc_serial = std::move(serial);
+}
 #endif
 
 void VMManager::AccumulateSessionPlaytime()

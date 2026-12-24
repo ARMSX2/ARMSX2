@@ -45,9 +45,18 @@ namespace GSTextureReplacements
 
 	bool HasAnyReplacementTextures();
 	bool HasReplacementTextureWithOtherPalette(const GSTextureCache::HashCacheKey& hash);
+
+	/// Lets `hash` use the pack's file for `other`, the same texture over other levels, unless it has its own.
+	/// `first_level` is where `hash` starts in it.
+	bool ShareReplacementTexture(const GSTextureCache::HashCacheKey& hash, const GSTextureCache::HashCacheKey& other,
+		u8 first_level);
+
 	GSTexture* LookupReplacementTexture(const GSTextureCache::HashCacheKey& hash, bool mipmap, bool* pending, std::pair<u8, u8>* alpha_minmax);
 	GSTexture* CreateReplacementTexture(const ReplacementTexture& rtex);
 	void ProcessAsyncLoadedTextures();
+#ifdef PCSX2_RECOMPILER_TESTS
+	void SetCacheBudgetForTests(size_t bytes);
+#endif
 
 	/// Texture upscaling. A generated texture is looked up, uploaded and injected like a pack
 	/// texture, and a pack texture for the same name always wins.
@@ -112,6 +121,10 @@ namespace GSTextureReplacements
 
 	/// Get the number of replacement textures that have been loaded/cached.
 	u32 GetLoadedTextureCount();
+
+	/// Drops every cached texture that is not waiting for its upload. What is on the GPU stays; a texture that
+	/// comes back later is loaded again. Any thread.
+	void TrimReplacementCache();
 
 	/// Loader will take a filename and interpret the format (e.g. DDS, PNG, etc).
 	using ReplacementTextureLoader = bool (*)(const std::string& filename, GSTextureReplacements::ReplacementTexture* tex, bool only_base_image);

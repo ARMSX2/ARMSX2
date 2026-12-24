@@ -11151,6 +11151,8 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 		m_conf.cb_ps.LODParams.x = static_cast<float>(m_context->TEX1.K) / 16.0f;
 		m_conf.cb_ps.LODParams.y = static_cast<float>(1 << m_context->TEX1.L);
 		m_conf.cb_ps.LODParams.z = static_cast<float>(m_lod.x); // Offset because first layer is m_lod, dunno if we can do better
+		if (tex->m_from_hash_cache && tex->m_from_hash_cache->is_replacement && !m_source_is_native_texels)
+			m_conf.cb_ps.LODParams.z -= static_cast<float>(tex->m_from_hash_cache->replacement_first_level);
 		m_conf.cb_ps.LODParams.w = static_cast<float>(m_lod.y);
 		m_conf.ps.manual_lod = 1;
 	}
@@ -12744,7 +12746,8 @@ bool GSRendererHW::FillStateKeys(GSDrawRows::RegKey& r, GSDrawRows::VarKey& k, c
 		         b(tex->m_texture->IsDepthLike(), 36) | b(tex->m_from_hash_cache && tex->m_from_hash_cache->is_replacement, 37) |
 		         b(tex->m_from_target && tex->m_target_direct && tex->m_from_target->m_rt_alpha_scale, 38) |
 		         b(tex->m_32_bits_fmt, 39) | (static_cast<u64>(tex->m_TEX0.PSM) << 40) | (static_cast<u64>(tex->m_TEX0.TW) << 46) |
-		         (static_cast<u64>(tex->m_TEX0.TH) << 50);
+		         (static_cast<u64>(tex->m_TEX0.TH) << 50) |
+		         (static_cast<u64>(tex->m_from_hash_cache ? tex->m_from_hash_cache->replacement_first_level : 0) << 54);
 		k.w[4] |= fbits(tex->GetScale()) << 32;
 		k.w[6] = tex->GetRegion().bits;
 		k.w[7] = static_cast<u64>(static_cast<u32>(tex->GetUnscaledSize().x)) | (static_cast<u64>(static_cast<u32>(tex->GetUnscaledSize().y)) << 32);
