@@ -11,6 +11,7 @@
 #include "CDVD/CDVD.h"
 #include "CDVD/CDVDcommon.h"
 #include "CDVD/ChdWriter.h"
+#include "CDVD/CsoFileReader.h"
 #include "CDVD/IsoFileFormats.h"
 #include "CDVD/IsoHasher.h"
 #include "CDVD/IsoReader.h"
@@ -1421,6 +1422,83 @@ TEST_F(CdvdLock, AZsoFrameThatHoldsLessThanItsSectorsIsAnError)
 		EXPECT_EQ(found.hash, "") << missing;
 		EXPECT_EQ(found.errors, std::vector<std::string>{fmt::format("Read error at LSN {}", last)}) << missing;
 		EXPECT_FALSE(ChdWriter::ConvertImage(path, path + ".chd", {}, nullptr).ok) << missing;
+	}
+}
+
+// The header says how much memory the index and a frame take, so it is checked before any is taken. Each case changes one of
+// its fields and nothing else.
+TEST_F(CdvdLock, ACompressedImageWithADamagedHeaderIsRefused)
+{
+	constexpr size_t TOTAL_BYTES = 8, FRAME_SIZE = 16, INDEX_SHIFT = 21;
+	const std::string opened, wrong_size = "The image size in the CSO header does not fit the file.",
+							  too_large = "The frame size or the alignment in the CSO header is too large.";
+	const std::vector<u8> image = MakeImage("SLUS_999.11", 0xb00000);
+	const u64 total_bytes = image.size();
+	const std::string path = Path::Combine(m_games, "Header.cso");
+	const auto open = [&path](std::vector<u8> cso, size_t field, const auto& value, u64 file_size = 0) {
+		std::memcpy(&cso[field], &value, sizeof(value));
+		EXPECT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), cso.data(), cso.size()));
+		if (file_size != 0)
+			std::filesystem::resize_file(path, file_size);
+		CsoFileReader reader;
+		Error error;
+		EXPECT_NE(reader.Open(path, &error), error.IsValid());
+		reader.Close();
+		return error.GetDescription();
+	};
+
+	for (const Codec codec : {Codec::Deflate, Codec::LZ4})
+	{
+		SCOPED_TRACE(static_cast<int>(codec));
+		const std::vector<u8> cso = MakeCso(image, {codec});
+		EXPECT_EQ(open(cso, TOTAL_BYTES, total_bytes), opened);
+		for (const u32 bit : {43u, 54u, 63u})
+			EXPECT_EQ(open(cso, TOTAL_BYTES, total_bytes | (u64{1} << bit)), wrong_size) << "bit " << bit;
+		for (const u32 frame_size : {1u << 27, 1u << 31})
+			EXPECT_EQ(open(cso, FRAME_SIZE, frame_size), too_large) << "frames of " << frame_size;
+		EXPECT_EQ(open(cso, INDEX_SHIFT, u8{26}), opened);
+		for (const u8 index_shift : {27, 32, 64})
+			EXPECT_EQ(open(cso, INDEX_SHIFT, index_shift), too_large) << "index shift " << static_cast<u32>(index_shift);
+
+		// A long file has room for the index of a much larger image.
+		constexpr u64 LARGEST = u64{1} << 35, LONG_FILE = 160 * 1024 * 1024;
+		EXPECT_EQ(open(cso, TOTAL_BYTES, LARGEST, LONG_FILE), opened);
+		EXPECT_EQ(open(cso, TOTAL_BYTES, LARGEST + 1, LONG_FILE), wrong_size);
+		EXPECT_EQ(open(cso, TOTAL_BYTES, total_bytes | (LARGEST << 1), LONG_FILE), wrong_size);
+
+		// A file that was cut off opens as long as its index is whole.
+		std::vector<u8> cut(cso.begin(), cso.begin() + CSO_HEADER_SIZE + (IMAGE_SECTORS + 1) * sizeof(u32));
+		EXPECT_EQ(open(cut, TOTAL_BYTES, total_bytes), opened);
+		EXPECT_EQ(open(cut, TOTAL_BYTES, total_bytes + 1), wrong_size);
+		cut.pop_back();
+		EXPECT_EQ(open(cut, TOTAL_BYTES, total_bytes), wrong_size);
+	}
+}
+
+TEST_F(CdvdLock, ACompressedImageWithUnusuallyLongFramesIsRead)
+{
+	std::vector<u8> image = MakeImage("SLUS_999.11", 0xb00000);
+	AddNoise(image, 500);
+	const u32 sectors = static_cast<u32>(image.size() / SECTOR);
+	for (const Codec codec : {Codec::Stored, Codec::Deflate, Codec::LZ4})
+	for (const u32 frame_size : {128u * 1024, 1024u * 1024, 64u * 1024 * 1024})
+	for (const u8 index_shift : {0, 16})
+	{
+		SCOPED_TRACE(fmt::format("codec {}, frames of {}, index shift {}", static_cast<int>(codec), frame_size, index_shift));
+		const std::string path = Path::Combine(m_games, (codec == Codec::LZ4) ? "Long frames.zso" : "Long frames.cso");
+		const std::vector<u8> packed = MakeCso(image, {codec, frame_size, index_shift});
+		ASSERT_TRUE(FileSystem::WriteBinaryFile(path.c_str(), packed.data(), packed.size()));
+
+		InputIsoFile iso;
+		Error error;
+		ASSERT_TRUE(iso.Open(path, &error)) << error.GetDescription();
+		ASSERT_EQ(iso.GetBlockCount(), sectors);
+		for (const u32 lsn : {sectors - 1, CNF_LSN, sectors / 2})
+		{
+			u8 sector[CD_FRAMESIZE_RAW + 24];
+			EXPECT_EQ(iso.ReadSync(sector, lsn), static_cast<int>(SECTOR)) << lsn;
+			EXPECT_EQ(std::memcmp(sector + iso.GetBlockOffset(), &image[lsn * SECTOR], SECTOR), 0) << lsn;
+		}
 	}
 }
 

@@ -31,6 +31,13 @@ struct CsoHeader
 
 static const u32 CSO_READ_BUFFER_SIZE = 256 * 1024;
 
+// 64 MB is the longest frame that is opened, and the longest gap that the alignment of the index may leave between two
+// frames. The buffer for reading a frame has room for both.
+static constexpr u32 CSO_MAX_FRAME_SHIFT = 26;
+
+// A sector number on a DVD has 24 bits.
+static constexpr u64 CSO_MAX_TOTAL_BYTES = (1 << 24) * u64{2048};
+
 CsoFileReader::CsoFileReader() = default;
 
 CsoFileReader::~CsoFileReader()
@@ -38,7 +45,7 @@ CsoFileReader::~CsoFileReader()
 	pxAssert(!m_src);
 }
 
-bool CsoFileReader::ValidateHeader(const CsoHeader& hdr, Error* error)
+bool CsoFileReader::ValidateHeader(const CsoHeader& hdr, s64 file_size, Error* error)
 {
 	if ((hdr.magic[0] != 'C' && hdr.magic[0] != 'Z') || hdr.magic[1] != 'I' || hdr.magic[2] != 'S' || hdr.magic[3] != 'O')
 	{
@@ -59,6 +66,19 @@ bool CsoFileReader::ValidateHeader(const CsoHeader& hdr, Error* error)
 	if (hdr.frame_size < 2048)
 	{
 		Error::SetString(error, "CSO frame size must be at least one sector.");
+		return false;
+	}
+	if (hdr.frame_size > (1u << CSO_MAX_FRAME_SHIFT) || hdr.align > CSO_MAX_FRAME_SHIFT)
+	{
+		Error::SetString(error, "The frame size or the alignment in the CSO header is too large.");
+		return false;
+	}
+
+	// The index has an entry for every frame and one for the end of the last.
+	const u64 num_frames = hdr.total_bytes / hdr.frame_size + (hdr.total_bytes % hdr.frame_size != 0);
+	if (hdr.total_bytes > CSO_MAX_TOTAL_BYTES || file_size < static_cast<s64>(sizeof(hdr) + (num_frames + 1) * sizeof(u32)))
+	{
+		Error::SetString(error, "The image size in the CSO header does not fit the file.");
 		return false;
 	}
 
@@ -117,7 +137,7 @@ bool CsoFileReader::ReadFileHeader(Error* error)
 		return false;
 	}
 
-	if (!ValidateHeader(hdr, error))
+	if (!ValidateHeader(hdr, FileSystem::FSize64(m_src) - m_dataoffset, error))
 		return false;
 
 	m_frameSize = hdr.frame_size;
