@@ -658,10 +658,13 @@ open class MainActivityRuntime : ComponentActivity() {
         private fun finishApp() {
             auxScope.launch(Dispatchers.IO) {
                 NativeApp.flushAchievements(FINISH_ACHIEVEMENTS_WAIT_S)
-                instance?.runOnUiThread {
-                    if (eState.value == EmuState.STOPPED && !vmRunLoopActive) instance?.finishAndRemoveTask()
-                }
+                instance?.runOnUiThread { if (canFinish()) instance?.finishAndRemoveTask() }
             }
+        }
+
+        /** Whether the end of the app would cut nothing off: no game runs. */
+        internal fun canFinish(): Boolean = synchronized(vmLifecycleLock) {
+            eState.value == EmuState.STOPPED && !vmRunLoopActive
         }
 
         /** Close the running game the way the user asked for. When the game came from an
