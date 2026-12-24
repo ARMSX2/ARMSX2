@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ios_source import RUNTIME_DIR
+from ios_source import RUNTIME_DIR, bridge_text
 
 
 DRIVER = r"""
@@ -60,6 +60,10 @@ int main()
 	std::cout << std::hex << player.Poll(1000.0 / 60).sticks << std::dec << "\n";
 	player.StopAll();
 
+	std::cout << std::hex << PadMacroInput::GiveBack(0x7f7f007f, 0x7f7f007f, 0x7f7f7f7f) << " "
+			  << PadMacroInput::GiveBack(0x40ff007f, 0x7f7f007f, 0x7f7f7f7f) << " "
+			  << PadMacroInput::GiveBack(0x7f7f1234, 0x7f7f007f, 0x7f7f7f7f) << std::dec << "\n";
+
 	const double poll = 1000.0 / 59.94;
 	const uint32_t taken[] = {0, 0, 1, 1, 1, 0, 3, 2, 2, 2, 2, 0, 1};
 	PadMacroRecorder recorder;
@@ -92,7 +96,8 @@ class PadMacroPlayerTests(unittest.TestCase):
             subprocess.run(["c++", "-std=c++20", "-I", str(RUNTIME_DIR), str(Path(tmp) / "main.cpp"), "-o", str(exe)], check=True)
             out = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
         # One line per pattern in main.cpp.
-        self.assertEqual(out.stdout.split("\n")[:-1], ["110000110000", "10101000 0", "100", "2201", "11", "7f7fff", "1701", "11111 7f7f7f7f:10 7f7f7fff:30 7f7f7fe0:10"])
+        self.assertEqual(out.stdout.split("\n")[:-1], ["110000110000", "10101000 0", "100", "2201", "11", "7f7fff", "7f7f7f7f 40ff7f7f 7f7f1234", "1701", "11111 7f7f7f7f:10 7f7f7fff:30 7f7f7fe0:10"])
+        self.assertIn("PadMacroInput::GiveBack(", bridge_text())
 
 
 if __name__ == "__main__":

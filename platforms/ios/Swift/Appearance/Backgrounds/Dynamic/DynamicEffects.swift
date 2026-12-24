@@ -84,6 +84,8 @@ struct DynamicBackgroundTheme: Equatable {
     let ribbonCustomColor: SavedPaletteColor?
     let ribbonMultiColor: ThemeMultiColorSelection
     let particleSettings: DynamicParticleSettings
+    /// The menus on it have dark text, so its own colours stay light enough to read that on.
+    var carriesDarkText = false
 
     var usesDynamicSharedPalette: Bool {
         if let sharedCustomColor {
@@ -102,6 +104,10 @@ struct DynamicBackgroundTheme: Equatable {
 
     // Resolves the base palette used for background gradients and broad color fields.
     func sharedColor(index: Int, time: TimeInterval) -> Color {
+        underText(paletteColor(index: index, time: time))
+    }
+
+    private func paletteColor(index: Int, time: TimeInterval) -> Color {
         if sharedMultiColor.isEnabled {
             return sharedMultiColor.color(
                 index: index,
@@ -128,27 +134,15 @@ struct DynamicBackgroundTheme: Equatable {
 
     // Keeps the default PS4 blue base while still allowing Shared Themes to override it.
     func playStation4BaseColor(index: Int, time: TimeInterval) -> Color {
-        if sharedMultiColor.isEnabled {
-            return sharedMultiColor.color(
-                index: index,
-                time: time,
-                settings: particleSettings
-            )
+        guard sharedPalette == .blue, !sharedMultiColor.isEnabled, sharedCustomColor == nil else {
+            return sharedColor(index: index, time: time)
         }
-        if let sharedCustomColor {
-            return sharedCustomColor.animatedColor(index: index, time: time)
+        let color = switch index % 3 {
+        case 0: Color(red: 0.004, green: 0.025, blue: 0.16)
+        case 1: Color(red: 0.015, green: 0.2, blue: 0.58)
+        default: Color(red: 0.12, green: 0.42, blue: 1)
         }
-        if sharedPalette == .blue {
-            switch index % 3 {
-            case 0:
-                return Color(red: 0.004, green: 0.025, blue: 0.16)
-            case 1:
-                return Color(red: 0.015, green: 0.2, blue: 0.58)
-            default:
-                return Color(red: 0.12, green: 0.42, blue: 1)
-            }
-        }
-        return sharedPalette.animatedColor(index: index, time: time)
+        return underText(color)
     }
 
     var paletteDarkEffectStrength: Double {
@@ -189,11 +183,18 @@ struct DynamicBackgroundTheme: Equatable {
 
     // Produces an opaque palette stop shaded toward the customizable dark effect.
     func paletteBackgroundColor(_ color: Color, darkness: Double) -> Color {
-        blendPaletteEffectColor(
+        underText(blendPaletteEffectColor(
             color,
             paletteDarkEffectColor(at: darkness),
             amount: min(1, max(0, darkness * paletteDarkEffectStrength))
-        )
+        ))
+    }
+
+    private func underText(_ color: Color) -> Color {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard carriesDarkText, UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return color }
+        let brightness = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        return brightness < 0.6 ? blendPaletteEffectColor(color, .white, amount: (0.6 - brightness) / (1 - brightness)) : color
     }
 
     // Applies the same shared dark effect to vignettes without altering palette stops.

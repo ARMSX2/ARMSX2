@@ -88,10 +88,12 @@ func sdlButtonName(_ idx: Int) -> String {
 
 struct GamepadSettingsView: View {
     static func controllerTargetOrder(
+        controllers: Int,
         leftInstantDeadzoneEnabled: Bool,
         rightInstantDeadzoneEnabled: Bool
     ) -> [String] {
-        var order = ps2Buttons.map { "settings.game-controller.mapping.\($0.id)" } + [
+        var order = controllers > 1 ? ["settings.game-controller.mapping.controller"] : []
+        order += ps2Buttons.map { "settings.game-controller.mapping.\($0.id)" } + [
             "settings.game-controller.pressure-modifier",
             "settings.game-controller.reset",
             "settings.game-controller.controller-macros",
@@ -119,6 +121,7 @@ struct GamepadSettingsView: View {
     }
 
     private let presentsLinkedPanesModally: Bool
+    @Binding private var kindCount: Int
 
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @State private var settings = SettingsStore.shared
@@ -127,21 +130,26 @@ struct GamepadSettingsView: View {
     @State private var pollTimer: Timer? = nil
     @State private var statusMessage: String?
     @State private var presentedPane: SettingsPane?
-    @State private var connectedController = Self.connectedControllerName
+    @State private var controllers = ARMSX2Bridge.connectedGamepads()
+    @State private var chosenController: String?
 
-    private static var connectedControllerName: String? {
-        (GCController.current ?? GCController.controllers().first).map { $0.vendorName ?? $0.productCategory }
+    /// The one whose mapping shows.
+    private var mappedController: String? {
+        controllers.first { $0 == chosenController } ?? controllers.first
     }
 
     init(
         presentsLinkedPanesModally: Bool = false,
+        kindCount: Binding<Int> = .constant(0),
         onOpenPane: @escaping (SettingsPane) -> Void = { _ in }
     ) {
         self.presentsLinkedPanesModally = presentsLinkedPanesModally
+        _kindCount = kindCount
     }
 
     private var activeControllerTargetOrder: [String] {
         Self.controllerTargetOrder(
+            controllers: controllers.count,
             leftInstantDeadzoneEnabled:
                 settings.controller.gameControllerLeftInstantDeadzoneEnabled,
             rightInstantDeadzoneEnabled:
@@ -157,10 +165,10 @@ struct GamepadSettingsView: View {
                     SettingsNote("For all games. Changes apply at once.", warning: true)
                 }
                 Label(
-                    connectedController ?? settings.localized("No controller connected"),
+                    controllers.isEmpty ? settings.localized("No controller connected") : controllers.joined(separator: ", "),
                     systemImage: "gamecontroller"
                 )
-                .foregroundStyle(connectedController == nil ? .secondary : .primary)
+                .foregroundStyle(controllers.isEmpty ? .secondary : .primary)
             }
 
             mappingSection
@@ -187,9 +195,14 @@ struct GamepadSettingsView: View {
             NotificationCenter.default.publisher(for: .GCControllerDidConnect)
                 .merge(with: NotificationCenter.default.publisher(for: .GCControllerDidDisconnect))
         ) { _ in
-            connectedController = Self.connectedControllerName
-            if connectedController == nil { stopCapture() }
+            let mapped = mappedController
+            controllers = ARMSX2Bridge.connectedGamepads()
+            if capturingIndex != nil, mappedController != mapped { stopCapture() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidBecomeCurrent)) { _ in
+            if capturingIndex == nil { controllers = ARMSX2Bridge.connectedGamepads() }
+        }
+        .onChange(of: controllers.count, initial: true) { kindCount = controllers.count }
         .sheet(item: $presentedPane) { pane in
             GamepadLinkedSettingsSheet(pane: pane)
         }
@@ -254,12 +267,12 @@ struct GamepadSettingsView: View {
                              info: "How strongly the controller rumbles in the menus.")
             SettingsButton("Test Controller Rumble", id: "settings.game-controller.test-rumble",
                            icon: "waveform.path",
-                           line: connectedController == nil ? "Connect a controller first." : nil,
+                           line: controllers.isEmpty ? "Connect a controller first." : nil,
                            info: "Makes the connected controller rumble for a moment, to check that rumble works.") {
                 ARMSX2Bridge.testControllerRumble()
                 statusMessage = settings.localized("Controller rumble test sent.")
             }
-            .disabled(connectedController == nil)
+            .disabled(controllers.isEmpty)
             if let statusMessage {
                 SettingsNote(statusMessage)
             }
@@ -283,12 +296,20 @@ struct GamepadSettingsView: View {
     }
 
     private var mappingSection: some View {
+        let controller = mappedController
         let mapping = Dictionary(uniqueKeysWithValues: ps2Buttons.map {
-            ($0.id, Int(ARMSX2Bridge.getButtonMapping(Int32($0.id))))
+            ($0.id, Int(ARMSX2Bridge.getButtonMapping(Int32($0.id), for: controller ?? "")))
         })
         return SettingsGroup("Button Mapping") {
-            SettingsLabel(connectedController == nil ? "Connect a controller first." : "Tap a row, then press a button.",
-                          info: "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled.")
+            if controllers.count > 1, let controller {
+                SettingsPicker("Mapping For", id: "settings.game-controller.mapping.controller",
+                               selection: Binding(get: { controller }, set: { chosenController = $0 }),
+                               options: controllers.map { ($0, $0) },
+                               info: "Each kind of controller keeps its own button mapping. Choose the one to change here.")
+            }
+            SettingsLabel(controller == nil ? "Connect a controller first." : "Tap a row, then press a button.",
+                          line: controllers.count > 1 ? controller.map { settings.localized(format: "Only for %@. Other controllers keep their own mapping.", $0) } : nil,
+                          info: "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled. Each kind of controller keeps its own button mapping.")
             ForEach(ps2Buttons) { btn in
                 mappingRow(btn, mapping: mapping)
             }
@@ -298,11 +319,17 @@ struct GamepadSettingsView: View {
             ConfirmedSettingsResetButton(
                 settings.localized("Reset Button Mapping"),
                 confirmationTitle: settings.localized("Reset Controller Mapping?"),
-                confirmationMessage: settings.localized("This restores every controller button mapping to its default assignment."),
+                confirmationMessage: controller.map {
+                    settings.localized(format: "Only for %@. Other controllers keep their own mapping.", $0)
+                } ?? settings.localized("This restores every controller button mapping to its default assignment."),
                 completionMessage: settings.localized("Defaults Restored"),
                 controllerTargetID: "settings.game-controller.reset"
             ) {
-                ARMSX2Bridge.resetButtonMappings()
+                if let controller {
+                    ARMSX2Bridge.resetButtonMapping(for: controller)
+                } else {
+                    ARMSX2Bridge.resetButtonMappings()
+                }
                 mappingVersion += 1
             }
         }
@@ -376,8 +403,8 @@ struct GamepadSettingsView: View {
         .settingsRowBackground(
             rowID: "settings.game-controller.mapping.\(btn.id)", isCapturing: isCapturing
         )
-        .disabled(connectedController == nil)
-        .opacity(connectedController == nil ? 0.5 : 1)
+        .disabled(controllers.isEmpty)
+        .opacity(controllers.isEmpty ? 0.5 : 1)
     }
 
     private func toggleCapture(for ps2Index: Int) {
@@ -389,9 +416,10 @@ struct GamepadSettingsView: View {
     }
 
     private func startCapture(for ps2Index: Int) {
+        guard let controller = mappedController else { return }
         capturingIndex = ps2Index
         controllerInput?.isMappingButton = true
-        ARMSX2Bridge.startButtonCapture()
+        ARMSX2Bridge.startButtonCapture(for: controller)
         pollTimer?.invalidate()
         // Until then the controller cannot steer the page, and it may have no button left to press.
         let deadline = Date.now.addingTimeInterval(10)
@@ -399,7 +427,7 @@ struct GamepadSettingsView: View {
             ARMSX2Bridge.pollGamepadForCapture()
             let captured = ARMSX2Bridge.capturedButton()
             if captured >= 0 {
-                ARMSX2Bridge.setButtonMapping(Int32(ps2Index), toSDLButton: captured)
+                ARMSX2Bridge.setButtonMapping(Int32(ps2Index), toSDLButton: captured, for: controller)
             }
             if captured >= 0 || Date.now > deadline {
                 Task { @MainActor in
@@ -416,6 +444,7 @@ struct GamepadSettingsView: View {
         capturingIndex = nil
         controllerInput?.isMappingButton = false
         ARMSX2Bridge.stopButtonCapture()
+        controllers = ARMSX2Bridge.connectedGamepads()
     }
 }
 

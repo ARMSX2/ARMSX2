@@ -166,6 +166,7 @@ struct ShaderCatalogBrowserView: View {
             }
             installTasks.removeAll(keepingCapacity: false)
         }
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private var pending: [ShaderCatalogEntry] {

@@ -66,10 +66,11 @@ struct ControllerGameContextMenu: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.uiContextMenuColour) private var contentTextColour
     @Environment(\.uiContextMenuSecondaryColour) private var secondaryTextColour
-    @Environment(\.uiContextMenuFocusedColour) private var focusedTextColour
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCriticalTextColour) private var criticalTextColour
     @Environment(\.menuControllerInputRouter) private var environmentControllerInput
+
+    private var criticalRowColour: Color { SettingsStore.shared.appearance.criticalRowColor }
 
     private var feedbackInput: MenuControllerInputRouter? {
         controllerInput ?? environmentControllerInput
@@ -90,8 +91,8 @@ struct ControllerGameContextMenu: View {
             let bandHeight = tabletopFold.map { max(0, proxy.size.height - bottomInset - 8 - ($0.maxY + 8)) }
             let rowHeight: CGFloat = isCompact ? 42 : 46
             let rowSpacing: CGFloat = isCompact ? 5 : 7
-            let estimatedItemsHeight = CGFloat(items.count) * rowHeight
-                + CGFloat(max(0, items.count - 1)) * rowSpacing
+            // The scroll target above the first row takes a gap too.
+            let estimatedItemsHeight = CGFloat(items.count) * (rowHeight + rowSpacing)
             let availableItemsHeight = max(
                 rowHeight,
                 proxy.size.height - (isCompact ? 132 : 230)
@@ -286,6 +287,7 @@ struct ControllerGameContextMenu: View {
                     }
                 }
             }
+            .contentMargins(.vertical, 0, for: .scrollContent)
             .frame(maxHeight: maxHeight)
             .scrollIndicators(.visible)
             .onChange(of: selectedAction) { _, action in
@@ -319,8 +321,10 @@ struct ControllerGameContextMenu: View {
                 Image(systemName: item.systemImage)
                     .frame(width: isCompact ? 18 : 22)
                     .foregroundStyle(
-                        item.isDestructive ? criticalTextColour : accentColour
+                        item.isDestructive ? criticalRowColour : accentColour
                     )
+                    // Red fades over a bright cover without it.
+                    .shadow(color: .black.opacity(item.isDestructive ? 0.7 : 0), radius: 3)
                 Text(item.title)
                     .font((isCompact ? Font.callout : .body).weight(isSelected ? .semibold : .regular))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -331,17 +335,13 @@ struct ControllerGameContextMenu: View {
                         .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(
-                item.isDestructive
-                    ? criticalTextColour
-                    : (isSelected ? focusedTextColour : contentTextColour)
-            )
+            .foregroundStyle(isSelected ? .white : contentTextColour)
             .padding(.horizontal, isCompact ? 10 : 14)
             .frame(minHeight: isCompact ? 42 : 46)
             .contentShape(Rectangle())
             .background {
                 RoundedRectangle(cornerRadius: isCompact ? 11 : 14, style: .continuous)
-                    .fill(isSelected ? Color.black.opacity(0.28) : .clear)
+                    .fill(isSelected ? .black.opacity(0.28) : .clear)
             }
             .controllerFocusBoxPresentation(
                 isVisible: isSelected,

@@ -181,6 +181,7 @@ struct GameLibraryNowRunningCard: View {
                     Button(controller.settings.localized("Resume")) {
                         controller.session.returnToGame()
                     }
+                    .onAccentText()
                     .buttonStyle(.borderedProminent)
                     .modifier(controller.nowRunningControllerFocus(.resume, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
                     Button(role: .destructive) {
@@ -270,6 +271,7 @@ struct GameLibraryNowRunningCoverCard: View {
                     Button(controller.settings.localized("Resume")) {
                         controller.session.returnToGame()
                     }
+                    .onAccentText()
                     .buttonStyle(.borderedProminent)
                     .modifier(controller.nowRunningControllerFocus(.resume, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
                     Button(role: .destructive) {

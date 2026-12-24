@@ -78,6 +78,7 @@ private struct ShaderPackInstallOptionsView: View {
             )
         }
         .presentationDetents([.medium])
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private func installButton(

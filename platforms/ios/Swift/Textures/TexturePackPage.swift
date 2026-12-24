@@ -248,6 +248,7 @@ struct TexturePackPage: View {
                     }
                 // Dimmed, not disabled: a disabled button leaves the controller graph and strands focus.
                 Button(actionTitle, action: install)
+                    .onAccentText()
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .frame(maxWidth: .infinity)

@@ -412,7 +412,8 @@ struct ThemePaletteEditor: View {
             ribbonPalette: ribbonPalette,
             ribbonCustomColor: ribbonCustomColor,
             ribbonMultiColor: ribbonMultiColor,
-            particleSettings: particleSettings
+            particleSettings: particleSettings,
+            carriesDarkText: SettingsStore.shared.appearance.usesDarkText
         )
     }
 

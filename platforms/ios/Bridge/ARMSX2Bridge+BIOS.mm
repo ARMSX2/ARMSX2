@@ -69,6 +69,12 @@ static ARMSX2BIOSInfo* ARMSX2MakeBIOSInfo(NSString* fileName, NSString* director
     return biosDir;
 }
 
++ (BOOL)isBIOSAtPath:(nonnull NSString *)path {
+    u32 version = 0, region = 0;
+    std::string description, zone;
+    return IsBIOS(path.fileSystemRepresentation, version, description, region, zone);
+}
+
 + (nonnull NSArray<ARMSX2BIOSInfo *> *)availableBIOSInfos {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSMutableSet *seen = [NSMutableSet set];

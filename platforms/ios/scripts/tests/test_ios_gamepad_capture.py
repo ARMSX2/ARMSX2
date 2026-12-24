@@ -26,6 +26,8 @@ static int Feed(uint32_t source, std::initializer_list<int> buttons)
 int main()
 {
 	capture.Start();
+	capture.Listen(0);
+	capture.Listen(1);
 	std::printf("%d ", Feed(0, {0, 0}));
 	std::printf("%d ", Feed(1, {-1}));
 	std::printf("%d ", Feed(0, {0}));
@@ -35,8 +37,16 @@ int main()
 	// The next row starts over, also when the last press was never read.
 	capture.Poll(0, 1);
 	capture.Start();
+	capture.Listen(0);
+	capture.Listen(1);
 	std::printf("%d ", Feed(0, {1}));
-	std::printf("%d", Feed(0, {-1, 0}));
+	std::printf("%d ", Feed(0, {-1, 0}));
+
+	// Only the kind of controller the page shows.
+	capture.Start();
+	capture.Listen(1);
+	std::printf("%d ", Feed(0, {-1, 5}));
+	std::printf("%d", Feed(1, {-1, 6}));
 }
 """
 
@@ -48,7 +58,7 @@ class GamepadCaptureTests(unittest.TestCase):
             exe = Path(tmp) / "driver"
             subprocess.run(["c++", "-std=c++20", "-I", str(RUNTIME_DIR), str(Path(tmp) / "main.cpp"), "-o", str(exe)], check=True)
             out = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
-        self.assertEqual(out.stdout, "-1 -1 -1 3 1 -1 0")
+        self.assertEqual(out.stdout, "-1 -1 -1 3 1 -1 0 -1 6")
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ private struct AppearanceCustomColourSheet: ViewModifier, AppearanceSettingsEdit
                 }
             )
             .presentationDetents([.medium])
+            .contextMenuPanelTextAppearance(text: .white)
         }
     }
 

@@ -199,3 +199,54 @@ extension View {
         modifier(UISecondaryForegroundStyleModifier(color: color))
     }
 }
+
+/// Black or white, whichever reads better on the accent.
+func onAccent(_ accent: Color) -> Color {
+    var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+    UIColor(accent).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+    func linear(_ value: CGFloat) -> CGFloat {
+        value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+    let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? .black : .white
+}
+
+private struct OnAccentText: ViewModifier {
+    @Environment(\.uiAccentColour) private var accent
+
+    // The app's own label style gives every icon the accent, which is invisible here.
+    func body(content: Content) -> some View { content.labelStyle(.titleAndIcon).foregroundStyle(onAccent(accent)) }
+}
+
+extension View {
+    /// For the words and icon of a button filled with the accent.
+    func onAccentText() -> some View { modifier(OnAccentText()) }
+}
+
+private struct CriticalRowText: ViewModifier {
+    let isIcon: Bool
+    @Environment(\.uiContentTextColour) private var text
+    @Environment(\.usesPerGamePanelRows) private var isInPanel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let appearance = SettingsStore.shared.appearance
+        let isAmongDarkText = onAccent(text) == .white
+        // Red words are lost on bright glass: panels, a light theme's sheets, and themes with bright colours on dark.
+        let isReadable = !isInPanel && (reduceTransparency || appearance.darkSettingsRows
+            || !appearance.controllerEffectiveThemePreset.hasBrightColoursOnDark && (isAmongDarkText || !appearance.usesDarkText))
+        let isRed = isIcon || isReadable
+        content
+            .foregroundStyle(!isRed ? text : isAmongDarkText ? appearance.controllerCriticalTextColor : appearance.criticalRowColor)
+            .brightness(isRed && isAmongDarkText ? -0.25 : 0)
+            .shadow(color: .black.opacity(isRed && !isAmongDarkText ? 0.7 : 0), radius: 3)
+    }
+}
+
+extension View {
+    /// For the words of a row that resets or deletes: red where that reads, or else like the rows around it.
+    func criticalRowText() -> some View { modifier(CriticalRowText(isIcon: false)) }
+
+    /// The icon of such a row is always red.
+    func criticalRowIcon() -> some View { modifier(CriticalRowText(isIcon: true)) }
+}

@@ -126,6 +126,9 @@ extension SettingsStore.Appearance {
             ?? controllerNavigationAccentPalette.semanticAccentColor
     }
 
+    /// The light themes, whose text is dark. Some dark themes have dark menu text too, but light text in the game list.
+    var usesDarkText: Bool { onAccent(controllerCardTitleColor) == .white }
+
     var controllerTextAppearance: ControllerTextAppearance {
         let presetText = controllerEffectiveThemePreset.textOverrides
         let readability = controllerEffectiveThemePreset.readabilityOverrides
@@ -248,12 +251,6 @@ extension SettingsStore.Appearance {
         controllerEffectiveThemePreset.readabilityOverrides?.cardSubtitle
             ?? controllerTabSubtitleColor
     }
-    var controllerCardFocusedColor: Color {
-        // A focused card uses the theme accent like buttons and focus artwork;
-        // the neutral card colour of several readability profiles made the
-        // focus change hard to see.
-        controllerNavigationAccentColor
-    }
     var controllerContextMenuColor: Color {
         customRoleColor("context-menu-colour") ?? controllerContextMenuPalette?.semanticInterfaceTextColor
             ?? controllerEffectiveThemePreset.readabilityOverrides?.contextPrimary
@@ -298,7 +295,7 @@ extension SettingsStore.Appearance {
     var controllerCriticalTextColor: Color {
         customRoleColor("critical-text-colour") ?? controllerCriticalTextPalette.semanticAccentColor
     }
-    /// The critical colour on the dark row of a destructive button, where a palette's first stop is too dark.
+    /// The critical colour among light text, where a palette's first stop is too dark.
     var criticalRowColor: Color {
         customRoleColor("critical-text-colour") ?? controllerCriticalTextPalette.brightestColor
     }

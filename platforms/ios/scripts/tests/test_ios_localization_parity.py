@@ -23,7 +23,7 @@ class TestLocalizationParity(unittest.TestCase):
         self.assertEqual(data.get("version"), "1.1")
         self.assertEqual(data.get("sourceLanguage"), "en")
         self.assertIn("strings", data)
-        self.assertEqual(len(data["strings"]), 3515)
+        self.assertEqual(len(data["strings"]), 3517)
 
     def test_info_plist_cfbundlelocalizations(self):
         self.assertTrue(INFO_PLIST_PATH.exists(), f"Missing {INFO_PLIST_PATH}")
@@ -90,7 +90,7 @@ class TestLocalizationParity(unittest.TestCase):
         slice3_keys = [
             ("Removed about %@ of generated data.", ["%@"]),
             ("Some files could not be removed:", []),
-            ("VM is currently running.\nShut down and start %@?", ["%@"]),
+            ("%@ is running. Close it and start %@? Unsaved progress will be lost.", ["%@", "%@"]),
             ("The game database is setting this for %@.", ["%@"]),
             ("The game database is setting this for this game.", []),
             ("All games: %@", ["%@"]),

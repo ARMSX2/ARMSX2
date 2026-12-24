@@ -64,7 +64,7 @@ struct PerGameShaderSection: View {
                 .disabled(!enabled)
 
                 if showsClearPresetAction, !presetRef.isEmpty {
-                    PerGameButton("Clear Preset", id: "per-game.graphics.clear-shader-preset", role: .destructive) {
+                    PerGameButton("Clear Preset", id: "per-game.graphics.clear-shader-preset", icon: "xmark.circle", role: .destructive) {
                         presetRef = ""
                     }
                     .disabled(!enabled)

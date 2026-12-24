@@ -50,7 +50,7 @@ struct PS2SavesView: View {
             actions: [
                 .init(title: settings.localized("Slot 1")) { insert(slot: 1) },
                 .init(title: settings.localized("Slot 2")) { insert(slot: 2) },
-                .init(title: settings.localized("Not Now")) {},
+                .init(title: settings.localized("Not Now"), isCancel: true),
             ]
         )
         .controllerPrompt(

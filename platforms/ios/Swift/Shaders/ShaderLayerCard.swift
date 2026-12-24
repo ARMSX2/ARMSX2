@@ -15,9 +15,8 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
 
     @State private var settings = SettingsStore.shared
     @Environment(\.uiAccentColour) private var accentColour
-    @Environment(\.uiContextMenuColour) private var panelTextColour
-    @Environment(\.uiContextMenuSecondaryColour)
-    private var panelSecondaryTextColour
+    @Environment(\.uiContentTextColour) private var textColour
+    @Environment(\.uiSecondaryTextColour) private var secondaryTextColour
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -35,11 +34,11 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(layer.name)
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(panelTextColour)
+                                .foregroundStyle(textColour)
                             if showsFilenames {
                                 Text(model.displayName(for: layer.token))
                                     .font(.caption)
-                                    .foregroundStyle(panelSecondaryTextColour)
+                                    .foregroundStyle(secondaryTextColour)
                                     .lineLimit(1)
                             }
                         }
@@ -48,7 +47,7 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
 
                         Image(systemName: model.expandedLayerIDs.contains(layer.id) ? "chevron.down" : "chevron.forward")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(panelSecondaryTextColour)
+                            .foregroundStyle(secondaryTextColour)
                     }
                     .contentShape(Rectangle())
                 }
@@ -147,11 +146,11 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                         .frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pass.name)
-                            .foregroundStyle(panelTextColour)
+                            .foregroundStyle(textColour)
                         if showsFilenames {
                             Text(pass.fileName)
                                 .font(.caption)
-                                .foregroundStyle(panelSecondaryTextColour)
+                                .foregroundStyle(secondaryTextColour)
                                 .lineLimit(1)
                         }
                     }
@@ -160,7 +159,7 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                     if count > 0 {
                         Text("\(count)")
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(panelSecondaryTextColour)
+                            .foregroundStyle(secondaryTextColour)
                     }
                     Image(systemName: model.expandedPassIDs.contains(pass.id)
                         ? "chevron.down" : "chevron.forward")
@@ -198,7 +197,7 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
         } else if parameters(pass).isEmpty {
             Text(settings.localized("No adjustable parameters"))
                 .font(.caption)
-                .foregroundStyle(panelSecondaryTextColour)
+                .foregroundStyle(secondaryTextColour)
                 .padding(.leading, leadingPadding + 34)
         } else {
             ForEach(parameters(pass)) { param in

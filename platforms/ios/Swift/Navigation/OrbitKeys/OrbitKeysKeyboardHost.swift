@@ -156,6 +156,7 @@ struct OrbitKeysKeyboardView: View {
         .onDisappear(perform: releaseResources)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     @Environment(\.uiAccentColour) private var accentColour

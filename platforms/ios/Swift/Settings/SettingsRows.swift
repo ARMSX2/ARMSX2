@@ -110,6 +110,7 @@ struct SettingsPicker<Value: Hashable>: View {
                         Text(chosenTitle)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             .minimumScaleFactor(0.75)
+                            .multilineTextAlignment(.leading)
                         Image(systemName: "chevron.up.chevron.down").font(.footnote)
                     }
                     .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
@@ -130,11 +131,16 @@ struct SettingsPicker<Value: Hashable>: View {
         .settingsRowBackground(rowID: id)
     }
 
-    /// Only the menu says which choice is the default; the row has no room for it.
     private var chosenTitle: String {
-        guard let title = options.first(where: { $0.id == selection })?.title else { return "" }
-        let text = SettingsStore.shared.localized(title)
-        guard title.hasSuffix("(Default)") else { return text }
+        options.first { $0.id == selection }.map { SettingsStore.shared.localizedChoice($0.title) } ?? ""
+    }
+}
+
+extension SettingsStore {
+    /// Only the menu says which choice is the default; the row has no room for it.
+    func localizedChoice(_ title: String) -> String {
+        let text = localized(title)
+        guard title.hasSuffix("Default)") else { return text }
         return text.replacing(/\s*[(（][^(（]*[)）]$/, with: "")
     }
 }
@@ -242,14 +248,20 @@ struct SettingsButton: View {
 
     var body: some View {
         let isDestructive = role == .destructive
-        let colour = isDestructive ? SettingsStore.shared.appearance.criticalRowColor : accentColour
         HStack(spacing: 10) {
             Button(role: role, action: action) {
                 HStack(spacing: 10) {
                     if let icon {
-                        Image(systemName: icon).foregroundStyle(colour).frame(width: 26)
+                        Group {
+                            if isDestructive {
+                                Image(systemName: icon).criticalRowIcon()
+                            } else {
+                                Image(systemName: icon).foregroundStyle(accentColour)
+                            }
+                        }
+                        .frame(width: 26)
                     }
-                    SettingsRowText(title: title, line: line, titleColour: colour)
+                    SettingsRowText(title: title, line: line, isDestructive: isDestructive)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
@@ -260,7 +272,7 @@ struct SettingsButton: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: action
         )
-        .settingsRowBackground(rowID: id, isDestructive: isDestructive)
+        .settingsRowBackground(rowID: id)
     }
 }
 
@@ -270,18 +282,21 @@ struct SettingsLabel: View {
     private let line: String?
     private let info: String?
     private let changed: Bool
+    private let value: String?
 
-    init(_ title: String, line: String? = nil, info: String? = nil, changed: Bool = false) {
+    init(_ title: String, line: String? = nil, info: String? = nil, changed: Bool = false, value: String? = nil) {
         self.title = title
         self.line = line
         self.info = info ?? SettingsHelp.info(title)
         self.changed = changed
+        self.value = value
     }
 
     var body: some View {
         HStack(spacing: 10) {
             SettingsRowText(title: title, line: line, changed: changed)
             Spacer(minLength: 0)
+            if let value { Text(value).foregroundStyle(.secondary).monospacedDigit() }
             SettingsInfoButton(title: title, text: info)
         }
     }
@@ -294,7 +309,7 @@ private struct SettingsRowText: View {
     let title: String
     let line: String?
     var changed = false
-    var titleColour: Color?
+    var isDestructive = false
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.isEnabled) private var isEnabled
 
@@ -307,8 +322,8 @@ private struct SettingsRowText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                if let titleColour {
-                    Text(SettingsStore.shared.localized(title)).foregroundStyle(titleColour)
+                if isDestructive {
+                    Text(SettingsStore.shared.localized(title)).criticalRowText()
                 } else {
                     Text(SettingsStore.shared.localized(title)).opacity(isEnabled ? 1 : 0.5)
                 }
@@ -436,8 +451,9 @@ extension View {
 
 private struct SettingsMenuTint: ViewModifier {
     @Environment(\.uiContentTextColour) private var colour
+    @Environment(\.isEnabled) private var isEnabled
 
-    func body(content: Content) -> some View { content.tint(colour) }
+    func body(content: Content) -> some View { content.tint(colour).opacity(isEnabled ? 1 : 0.5) }
 }
 
 extension View {

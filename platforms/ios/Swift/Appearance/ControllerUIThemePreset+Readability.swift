@@ -4,6 +4,14 @@
 import SwiftUI
 
 extension ControllerUIThemePreset {
+    /// Bright colours that move over a dark background, where no single red reads everywhere.
+    var hasBrightColoursOnDark: Bool {
+        switch self {
+        case .classicPS1, .rainbow, .comet, .lightSpeedNebula, .particleWave, .oceanWave, .aurora, .darkAero: true
+        default: false
+        }
+    }
+
     /// Preset-specific contrast for surfaces that do not share the same
     /// luminance. Presets explicitly approved by the user are intentionally
     /// absent so their existing appearance remains unchanged.
@@ -15,27 +23,23 @@ extension ControllerUIThemePreset {
             return lightReadability(
                 primary: rgb(0x102B3A), secondary: rgb(0x365966),
                 focused: rgb(0x0A5774),
-                overlayPrimary: rgb(0x102B3A), overlaySecondary: rgb(0x365966),
                 replacesWhiteTabTitle: true
             )
         case .pastelMint:
             return lightReadability(
                 primary: rgb(0x163D33), secondary: rgb(0x45685E),
-                overlayPrimary: rgb(0xF1FFF9), overlaySecondary: rgb(0xB9D9CD),
                 replacesWhiteTabTitle: true
             )
         case .minimalSnow:
             return lightReadability(
                 primary: rgb(0x20262D), secondary: rgb(0x4C5863),
                 focused: rgb(0x35566D),
-                overlayPrimary: rgb(0x20262D), overlaySecondary: rgb(0x4C5863),
                 replacesWhiteTabTitle: true
             )
         case .portableGlass:
             return lightReadability(
                 primary: rgb(0x102B3C), secondary: rgb(0x3B5C6B),
                 focused: rgb(0x075C7D),
-                overlayPrimary: rgb(0x102B3C), overlaySecondary: rgb(0x3B5C6B),
                 replacesWhiteTabTitle: true
             )
 
@@ -50,7 +54,6 @@ extension ControllerUIThemePreset {
             return lightReadability(
                 primary: rgb(0x163747), secondary: rgb(0x315363),
                 focused: rgb(0x0E607D),
-                overlayPrimary: rgb(0x163747), overlaySecondary: rgb(0x315363),
                 replacesWhiteTabTitle: true
             )
         case .synthwave:
@@ -146,14 +149,12 @@ extension ControllerUIThemePreset {
         // needs the light foreground used by the other command decks.
         case .sakura, .pastelSakura:
             return lightReadability(
-                primary: rgb(0x452536), secondary: rgb(0x704A5C),
-                overlayPrimary: rgb(0xFFF0F5), overlaySecondary: rgb(0xE3B6C8)
+                primary: rgb(0x452536), secondary: rgb(0x704A5C)
             )
         case .pastelLavender:
             return lightReadability(
                 primary: rgb(0x302643), secondary: rgb(0x5D4D73),
                 focused: rgb(0x67498E),
-                overlayPrimary: rgb(0x302643), overlaySecondary: rgb(0x5D4D73),
                 replacesWhiteTabTitle: true
             )
 
@@ -164,7 +165,6 @@ extension ControllerUIThemePreset {
             return lightReadability(
                 primary: rgb(0x252B31), secondary: rgb(0x505B65),
                 focused: rgb(0x315D78),
-                overlayPrimary: rgb(0x252B31), overlaySecondary: rgb(0x505B65),
                 replacesWhiteTabTitle: true
             )
 
@@ -177,7 +177,6 @@ extension ControllerUIThemePreset {
             return lightReadability(
                 primary: rgb(0x252B33), secondary: rgb(0x505B66),
                 focused: rgb(0x315A6F),
-                overlayPrimary: rgb(0x252B33), overlaySecondary: rgb(0x505B66),
                 replacesWhiteTabTitle: true
             )
 
@@ -187,14 +186,12 @@ extension ControllerUIThemePreset {
             return lightReadability(
                 primary: rgb(0x07345F), secondary: rgb(0x38657A),
                 focused: rgb(0x0066A8),
-                overlayPrimary: rgb(0x07345F), overlaySecondary: rgb(0x38657A),
                 replacesWhiteTabTitle: true
             )
         case .frutigerEco, .digitalMeadow, .glassGarden:
             return lightReadability(
                 primary: rgb(0x123A2A), secondary: rgb(0x436B59),
                 focused: rgb(0x087A45),
-                overlayPrimary: rgb(0x123A2A), overlaySecondary: rgb(0x436B59),
                 replacesWhiteTabTitle: true
             )
         case .darkAero:
@@ -205,42 +202,36 @@ extension ControllerUIThemePreset {
             return lightReadability(
                 primary: rgb(0x173B3C), secondary: rgb(0x4A6B69),
                 focused: rgb(0x167777),
-                overlayPrimary: rgb(0x173B3C), overlaySecondary: rgb(0x4A6B69),
                 replacesWhiteTabTitle: true
             )
         case .dorfic:
             return lightReadability(
                 primary: rgb(0x432B1E), secondary: rgb(0x745644),
                 focused: rgb(0x8A461E),
-                overlayPrimary: rgb(0x432B1E), overlaySecondary: rgb(0x745644),
                 replacesWhiteTabTitle: true
             )
         case .frutigerMetro:
             return lightReadability(
                 primary: rgb(0x172E58), secondary: rgb(0x4D5F79),
                 focused: rgb(0x005EB8),
-                overlayPrimary: rgb(0x172E58), overlaySecondary: rgb(0x4D5F79),
                 replacesWhiteTabTitle: true
             )
         case .mcBling, .bubblegumTech:
             return lightReadability(
                 primary: rgb(0x4B1739), secondary: rgb(0x7D4C6C),
                 focused: rgb(0xB01872),
-                overlayPrimary: rgb(0x4B1739), overlaySecondary: rgb(0x7D4C6C),
                 replacesWhiteTabTitle: true
             )
         case .vectorbloom:
             return lightReadability(
                 primary: rgb(0x3E2440), secondary: rgb(0x68556B),
                 focused: rgb(0x8B2F78),
-                overlayPrimary: rgb(0x3E2440), overlaySecondary: rgb(0x68556B),
                 replacesWhiteTabTitle: true
             )
         case .skeuomorphicAqua, .y2kChrome:
             return lightReadability(
                 primary: rgb(0x182F3F), secondary: rgb(0x4A6370),
                 focused: rgb(0x086B97),
-                overlayPrimary: rgb(0x182F3F), overlaySecondary: rgb(0x4A6370),
                 replacesWhiteTabTitle: true
             )
         case .metroNight:
@@ -268,8 +259,6 @@ extension ControllerUIThemePreset {
         primary: Color,
         secondary: Color,
         focused: Color? = nil,
-        overlayPrimary: Color,
-        overlaySecondary: Color,
         replacesWhiteTabTitle: Bool = false
     ) -> ControllerUIThemeReadabilityOverrides {
         ControllerUIThemeReadabilityOverrides(
@@ -282,11 +271,12 @@ extension ControllerUIThemePreset {
             tabSubtitle: secondary,
             cardTitle: primary,
             cardSubtitle: secondary,
-            contextPrimary: overlayPrimary,
-            contextSecondary: overlaySecondary,
-            quickMenuPrimary: overlayPrimary,
-            quickMenuSecondary: overlaySecondary,
-            quickMenuFocused: focused ?? overlayPrimary
+            // Menus and panels are dark glass, also in a light theme.
+            contextPrimary: .white,
+            contextSecondary: .white.opacity(0.78),
+            quickMenuPrimary: .white,
+            quickMenuSecondary: .white.opacity(0.78),
+            quickMenuFocused: .white
         )
     }
 
@@ -310,8 +300,13 @@ extension ControllerUIThemePreset {
         primary: Color,
         secondary: Color
     ) -> ControllerUIThemeReadabilityOverrides {
-        ControllerUIThemeReadabilityOverrides(
+        // The palettes of these would give dark text. Rainbow is as often bright as dark, and keeps it.
+        let text = hasBrightColoursOnDark && self != .rainbow ? primary : nil
+        return ControllerUIThemeReadabilityOverrides(
+            normal: text,
             secondary: secondary,
+            title: text,
+            focused: text,
             tabSubtitle: secondary,
             cardTitle: primary,
             cardSubtitle: secondary,

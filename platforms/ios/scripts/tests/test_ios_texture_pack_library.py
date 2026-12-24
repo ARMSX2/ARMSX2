@@ -108,8 +108,10 @@ class TexturePackLibraryTests(unittest.TestCase):
             for serial in ("SLUS-20486", "SLES-50000"):
                 (root / serial / "replacements").mkdir(parents=True)
                 (root / serial / "replacements" / "a.png").write_bytes(b"x" * 100)
-            listed, _, _ = self.run_driver(root, "mark", "p1", "1", "SLUS-20486", "import", "SLUS-20486",
-                                           "import", "SLES-50000", "mark", "p2", "1", "SLES-50000")
+            # macOS rewrites the flag later on a Spotlight queue, so in one run a set's rewrite can undo a clear.
+            for step in (["mark", "p1", "1", "SLUS-20486"], ["import", "SLUS-20486"], ["import", "SLES-50000"],
+                         ["mark", "p2", "1", "SLES-50000"]):
+                listed, _, _ = self.run_driver(root, *step)
             self.assertEqual(listed, "SLES-50000 true false,SLUS-20486 true false")
 
     def install(self, root, files, *command):

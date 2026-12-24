@@ -97,7 +97,7 @@ final class GameplayOverlayModel {
         let previewRunsGame = perGameEditorIsVisible
             && runtimePerGameLivePreviewPresentation.runsGame
         let shouldPause = (overlayRoute != .hidden && !previewRunsGame && !gsCapture.runsGame)
-            || (appIsAway && !macroSession.isActive) || shortcuts.operationActive || macroSession.holdsGame
+            || (appIsAway && macroSession.phase != .waiting) || shortcuts.operationActive || macroSession.holdsGame
             || continueOfferOpen
         guard runtimeOverlayPauseActive != shouldPause else { return }
 

@@ -69,6 +69,7 @@ struct MemoryCardBackupsView: View {
             preferredInitialFocusLabel: cardExists ? "memory-card-backups.now" : backups.first?.path,
             declaredTargetOrder: targets
         )
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     static func title(_ backup: ARMSX2MemoryCardBackup) -> String {

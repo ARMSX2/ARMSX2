@@ -115,12 +115,8 @@ struct MenuSoundsSettingsView: View {
     private var interfaceAudioSection: some View {
         SettingsGroup("Interface Audio") {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    SettingsLabel("Menu Sound Volume", changed: audioPack.uiAudioVolume != 1)
-                    Text(volumeDescription(audioPack.uiAudioVolume))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
+                SettingsLabel("Menu Sound Volume", changed: audioPack.uiAudioVolume != 1,
+                              value: volumeDescription(audioPack.uiAudioVolume))
                 Slider(
                     value: Binding(
                         get: { audioPack.uiAudioVolume },
@@ -178,7 +174,7 @@ struct MenuSoundsSettingsView: View {
                     previewSound(sound)
                 } label: {
                     Image(systemName: "play.fill")
-                        .frame(width: 44, height: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -187,6 +183,7 @@ struct MenuSoundsSettingsView: View {
                     activationFeedback: .silent
                 ) { previewSound(sound) }
                 .disabled(!audioPack.hasSound(sound))
+                .opacity(audioPack.hasSound(sound) ? 1 : 0.5)
                 .accessibilityLabel(
                     soundText("Play %@", sound)
                 )
@@ -199,7 +196,7 @@ struct MenuSoundsSettingsView: View {
                             ? "doc.badge.arrow.up"
                             : "doc.badge.plus"
                     )
-                    .frame(width: 44, height: 44)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -219,7 +216,7 @@ struct MenuSoundsSettingsView: View {
                     confirmRemoval(of: sound)
                 } label: {
                     Image(systemName: "trash")
-                        .frame(width: 44, height: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
@@ -229,6 +226,7 @@ struct MenuSoundsSettingsView: View {
                 .disabled(
                     audioPack.isWorking || !audioPack.customSounds.contains(sound)
                 )
+                .opacity(audioPack.customSounds.contains(sound) ? 1 : 0.5)
                 .accessibilityLabel(
                     soundText("Delete %@ Audio", sound)
                 )
@@ -255,7 +253,8 @@ struct MenuSoundsSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .frame(width: 42, alignment: .trailing)
+                    .fixedSize()
+                    .frame(minWidth: 42, alignment: .trailing)
             }
             .controllerAccessibilityAdjustableTarget(
                 id: Self.soundTarget(sound, "volume"), label: soundText("%@ Volume", sound),

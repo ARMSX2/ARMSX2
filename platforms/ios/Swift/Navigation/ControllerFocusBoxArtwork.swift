@@ -303,7 +303,10 @@ struct ControllerFocusBoxArtwork: View {
                 )
 
         case .minimal:
-            shape.strokeBorder(primaryGlow.opacity(0.96), lineWidth: 1.5)
+            // The dark line inside keeps a light ring visible on a pale page.
+            shape
+                .strokeBorder(.black.opacity(0.55), lineWidth: 2.5)
+                .overlay { shape.strokeBorder(primaryGlow, lineWidth: 1.5) }
 
         case .redBlood:
             particlePresetOutline(.blood)

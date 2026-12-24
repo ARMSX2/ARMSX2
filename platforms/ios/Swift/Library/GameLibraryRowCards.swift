@@ -17,6 +17,7 @@ struct GameLibraryTouchRow: View {
 
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCardTitleColour) private var contentTextColour
+    @Environment(\.uiCardSubtitleColour) private var subtitleColour
 
     var body: some View {
         return Button {
@@ -73,7 +74,7 @@ struct GameLibraryTouchRow: View {
                         style: style,
                         favoriteBounce: favoriteBounce,
                         actions: actions,
-                        foreground: game.isFavorite ? .yellow : .gray
+                        foreground: game.isFavorite ? .yellow : subtitleColour
                     )
                 }
 
@@ -86,7 +87,7 @@ struct GameLibraryTouchRow: View {
                         .foregroundStyle(
                             running && !style.hideRunningIndicator
                                 ? accentColour
-                                : .secondary
+                                : subtitleColour
                         )
                         .font(.caption)
                         .accessibilityHidden(true)
@@ -117,6 +118,10 @@ struct GameLibraryControllerRow: View {
 
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCardTitleColour) private var contentTextColour
+    @Environment(\.uiCardSubtitleColour) private var subtitleColour
+
+    /// The accent is too pale beside the dark text of a light theme.
+    private var focusColour: Color { onAccent(contentTextColour) == .white ? contentTextColour : accentColour }
 
     var body: some View {
         return Button {
@@ -156,15 +161,7 @@ struct GameLibraryControllerRow: View {
                                         weight: .medium
                                     )
                                 )
-                                .foregroundStyle(
-                                    controllerFocused
-                                        ? style.cardFocusedColor
-                                        : contentTextColour
-                                )
-                                .animation(
-                                    ControllerFocusVisualAnimation.textFade,
-                                    value: controllerFocused
-                                )
+                                .foregroundStyle(contentTextColour)
                                 .lineLimit(style.rowNameLineLimit)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -192,7 +189,7 @@ struct GameLibraryControllerRow: View {
                         actions: actions,
                         foreground: game.isFavorite
                             ? .yellow
-                            : (controllerFocused ? accentColour : .gray)
+                            : (controllerFocused ? focusColour : subtitleColour)
                     )
                 }
 
@@ -205,7 +202,7 @@ struct GameLibraryControllerRow: View {
                         .foregroundStyle(
                             running && !style.hideRunningIndicator
                                 ? accentColour
-                                : (controllerFocused ? accentColour : Color.secondary)
+                                : (controllerFocused ? focusColour : subtitleColour)
                         )
                         .font(.caption)
                         .accessibilityHidden(true)

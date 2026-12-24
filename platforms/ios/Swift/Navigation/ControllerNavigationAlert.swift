@@ -21,6 +21,7 @@ struct ControllerNavigationAlert: View {
     var usesClearGlass = false
     var showsActionButtonBackgrounds = false
     var dimsBackground = true
+    var bottomMargin: CGFloat = 0
     var stacksActions = false
     var progress: Progress? = nil
     let message: String
@@ -72,12 +73,18 @@ struct ControllerNavigationAlert: View {
 
                 // Keep ordinary confirmations at their intrinsic height; a greedy
                 // ScrollView fallback made one-line alerts nearly fullscreen.
-                OverlayPanelScaffold(usesRegularGlass: !usesClearGlass) {
-                    panelContent(isCompact: isCompact)
-                        .padding(isCompact ? 14 : 20)
+                Group {
+                    // Eight rows or more can be taller than a phone on its side.
+                    if actions.count > 7 {
+                        ViewThatFits(in: .vertical) {
+                            panel(isCompact: isCompact)
+                            panel(isCompact: isCompact, scrolls: true)
+                        }
+                    } else {
+                        panel(isCompact: isCompact)
+                    }
                 }
                 .frame(width: panelWidth)
-                .fixedSize(horizontal: false, vertical: true)
                 .environment(
                     \.clearLiquidGlassUIEnabled,
                     usesClearGlass
@@ -88,6 +95,7 @@ struct ControllerNavigationAlert: View {
                 }
                 .shadow(color: .black.opacity(0.24), radius: 22, y: 10)
                 .padding(.top, 10)
+                .padding(.bottom, bottomMargin)
                 .zIndex(1)
             }
         }
@@ -107,7 +115,15 @@ struct ControllerNavigationAlert: View {
         }
     }
 
-    private func panelContent(isCompact: Bool) -> some View {
+    private func panel(isCompact: Bool, scrolls: Bool = false) -> some View {
+        OverlayPanelScaffold(usesRegularGlass: !usesClearGlass) {
+            panelContent(isCompact: isCompact, scrolls: scrolls)
+                .padding(isCompact ? 14 : 20)
+        }
+        .fixedSize(horizontal: false, vertical: !scrolls)
+    }
+
+    private func panelContent(isCompact: Bool, scrolls: Bool) -> some View {
         VStack(alignment: .leading, spacing: isCompact ? 8 : 14) {
             Text(title)
                 .font(isCompact ? .headline : .title3.weight(.semibold))
@@ -125,6 +141,17 @@ struct ControllerNavigationAlert: View {
             }
             if actions.count == 2, !stacksActions {
                 HStack(spacing: 6) { alertActionButtons(isCompact: isCompact) }
+            } else if scrolls {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(spacing: isCompact ? 3 : 6) { alertActionButtons(isCompact: isCompact) }
+                    }
+                    // The page's own margins are for the tab bar.
+                    .contentMargins(.vertical, 0, for: .scrollContent)
+                    .onChange(of: selectedIndex) { _, index in
+                        if actions.indices.contains(index) { reader.scrollTo(actions[index].id, anchor: .center) }
+                    }
+                }
             } else {
                 VStack(spacing: isCompact ? 3 : 6) { alertActionButtons(isCompact: isCompact) }
             }
@@ -190,7 +217,7 @@ struct ControllerNavigationAlert: View {
                                     .fill(
                                         showsButtonShapes
                                             ? action.isDestructive ? AnyShapeStyle(OverlayTheme.stopRed)
-                                                : AnyShapeStyle(buttonTint.opacity(isSelected ? 0.30 : 0.14))
+                                                : AnyShapeStyle(isSelected ? .black.opacity(0.24) : buttonTint.opacity(0.14))
                                             : AnyShapeStyle(isSelected ? Color.black.opacity(0.24) : .clear)
                                     )
                             }

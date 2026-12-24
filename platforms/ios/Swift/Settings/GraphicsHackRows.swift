@@ -51,7 +51,7 @@ struct GraphicsHackNote: View {
             SettingsNote(explanation, warning: true)
         }
         if Self.showsButton(key) {
-            SettingsButton("Use the game database value", id: Self.buttonID(key)) {
+            SettingsButton("Use the game database value", id: Self.buttonID(key), icon: "arrow.uturn.backward") {
                 // Reset first; the value write may pin again, so the unpin must come last.
                 settings.resetGraphicsHackValue(key)
                 settings.setGraphicsHackPinned(key, false)

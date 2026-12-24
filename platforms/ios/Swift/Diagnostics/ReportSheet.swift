@@ -242,6 +242,7 @@ struct ReportSheet: View {
             preferredInitialFocusLabel: "report.share-zip",
             declaredTargetOrder: controllerTargetOrder
         )
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private func textRow(_ key: String, text: Binding<String>, field: ReportTextField, id: String) -> some View {

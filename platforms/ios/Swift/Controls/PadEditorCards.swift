@@ -10,6 +10,7 @@ struct PadEditorSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         content
+            .contextMenuPanelTextAppearance(text: .white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .tint(accent)
             .background(
@@ -376,7 +377,7 @@ struct PadEditorSaveCard: View {
                 }
                 .controllerAccessibilityActionTarget(label: settings.localized("Back"), action: onBack)
                 Button(action: onSave) {
-                    Text(settings.localized("Save Layout")).font(.headline).foregroundStyle(.white)
+                    Text(settings.localized("Save Layout")).font(.headline).onAccentText()
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .background(accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
@@ -519,7 +520,7 @@ struct PadEditorBar: View {
 
     private var done: some View {
         Button(action: onDone) {
-            Text(settings.localized("Done")).font(.headline).foregroundStyle(.white)
+            Text(settings.localized("Done")).font(.headline).onAccentText()
                 .padding(.horizontal, 16).frame(height: 44).fixedSize()
                 .background(accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }

@@ -43,7 +43,7 @@ struct NetworkSettingsView: View {
                         .font(.caption)
                 }
 
-                SettingsButton("Use Default HDD Image", id: "settings.network.default-hdd") {
+                SettingsButton("Use Default HDD Image", id: "settings.network.default-hdd", icon: "internaldrive") {
                     settings.network.dev9HddFile = "DEV9hdd.raw"
                 }
             }

@@ -154,6 +154,10 @@ class LeavingTheApp(unittest.TestCase):
         back = game[game.index("UIApplication.didBecomeActiveNotification"):]
         self.assertLess(back.index("overlay.overlayRoute = .paused"), back.index("overlay.appIsAway = false"))
 
+    def test_macro_studio_does_not_keep_the_game_running(self):
+        """Only the end of a memory card save does, because Macro Studio can't go back before it."""
+        self.assertIn("(appIsAway && macroSession.phase != .waiting)", read(swift("GameplayOverlayModel.swift")))
+
     def test_the_clock_runs_without_an_undo_message(self):
         game = read(swift("GameScreenView.swift"))
         overlay = game[game.index("var saveStateUndoOverlay"):game.index("SaveStateAutoSave.shared.runClock")]

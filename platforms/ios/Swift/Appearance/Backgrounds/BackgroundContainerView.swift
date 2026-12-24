@@ -52,6 +52,8 @@ struct BackgroundContainerView: View {
                 if settings.appearance.dynamicBackgroundsEnabled || activeAsset == nil {
                     DynamicBackgroundRendererView(
                         preferences: effectiveDynamicAppearancePreferences,
+                        // A cover preview picks its text to suit its own colours.
+                        carriesDarkText: gameCoverThemePreview.preview == nil && settings.appearance.usesDarkText,
                         allowsMainMenuThermalFallback: true
                     )
                     .environment(\.dynamicBackgroundPaused, !settings.appearance.dynamicBackgroundsEnabled)

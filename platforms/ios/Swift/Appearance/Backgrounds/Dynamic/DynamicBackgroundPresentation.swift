@@ -56,13 +56,14 @@ private struct LightweightLiveWallpaperPresentationModifier: ViewModifier {
 
 struct DynamicBackgroundRendererView: View {
     let preferences: DynamicAppearancePreferences
+    let carriesDarkText: Bool
     var allowsMainMenuThermalFallback = false
     @State private var isRenderingEnabled = true
 
     var body: some View {
         Group {
             if isRenderingEnabled {
-                let theme = DynamicBackgroundTheme(preferences: preferences)
+                let theme = DynamicBackgroundTheme(preferences: preferences, carriesDarkText: carriesDarkText)
                 DynamicBackgroundStyleCrossfadeView(
                     style: preferences.dynamicBackground,
                     theme: theme,
@@ -561,7 +562,7 @@ private struct StaticDynamicBackgroundView: View {
 }
 
 private extension DynamicBackgroundTheme {
-    init(preferences: DynamicAppearancePreferences) {
+    init(preferences: DynamicAppearancePreferences, carriesDarkText: Bool) {
         self.init(
             sharedPalette: preferences.sharedPalette,
             sharedCustomColor: preferences.sharedCustomColor,
@@ -569,7 +570,8 @@ private extension DynamicBackgroundTheme {
             ribbonPalette: preferences.ribbonPalette,
             ribbonCustomColor: preferences.ribbonCustomColor,
             ribbonMultiColor: preferences.ribbonMultiColor,
-            particleSettings: preferences.particleSettings
+            particleSettings: preferences.particleSettings,
+            carriesDarkText: carriesDarkText
         )
     }
 }

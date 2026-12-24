@@ -135,6 +135,7 @@ struct RetroAchievementsLoginSheet: View {
         }
         .interactiveDismissDisabled(loggingIn)
         .presentationDetents([.medium])
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private func link(_ title: String, _ address: String, id: String) -> some View {

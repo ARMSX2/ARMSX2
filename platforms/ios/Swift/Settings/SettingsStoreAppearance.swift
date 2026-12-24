@@ -543,11 +543,15 @@ extension SettingsStore {
                     forKey: "ARMSX2iOSControllerNavigationFocusAnimation"
                 ) ?? ""
             ) ?? .easeInOut
-            controllerFocusBoxPalette = ThemePalette(
+            let storedFocusBoxPalette = ThemePalette(
                 rawValue: UserDefaults.standard.string(
                     forKey: "ARMSX2iOSControllerFocusBoxPalette"
                 ) ?? ""
             ) ?? .multicolor
+            // Classic Grey picked before its ring became light grey still has the old one stored.
+            controllerFocusBoxPalette = storedControllerUIThemePreset == .classicPS1 && storedFocusBoxPalette == .ps1Grey
+                ? .silver
+                : storedFocusBoxPalette
             controllerFocusBoxCustomColor = Self.loadSavedPaletteColor(
                 forKey: "ARMSX2iOSControllerFocusBoxCustomColor"
             )

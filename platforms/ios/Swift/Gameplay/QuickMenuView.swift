@@ -25,8 +25,6 @@ struct QuickMenuView: View {
     let shaderChainAvailable: Bool
     let gameTitle: String?
     let variant: PauseLayoutVariant
-    /// The card's top row shows the controller shortcuts instead of a bar under the card.
-    var showsHintsInTopRow = false
     /// The child just closed, whose row gets focus back instead of Resume.
     let returningFrom: QuickMenuDestination?
     /// The last focus scope and size class, held by GameScreenView so a fold keeps the row.
@@ -392,8 +390,7 @@ struct QuickMenuView: View {
                     resumeControllerNavigationID: ControllerTargetID.resume,
                     onStop: { showStopConfirmation = true },
                     onResume: onResume,
-                    iconOnly: width < 380,
-                    showsShortcuts: showsHintsInTopRow
+                    iconOnly: width < 380
                 )
                 ScrollView {
                     quickMenuRightStickTarget

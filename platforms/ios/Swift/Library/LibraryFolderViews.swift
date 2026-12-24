@@ -23,7 +23,6 @@ struct LibraryFolderTile: View {
     let style: GameLibraryCardStyle
     var row = false
     var metrics: GameLibraryCoverFlowMetrics?
-    var focused = false
 
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCardTitleColour) private var titleColour
@@ -104,7 +103,7 @@ struct LibraryFolderTile: View {
             if !style.hideGameName {
                 Label(folder.name, systemImage: folder.symbol)
                     .font(.system(size: (row ? 17 : 15) * style.resolvedGameNameTextScale, weight: .semibold))
-                    .foregroundStyle(focused ? accentColour : titleColour)
+                    .foregroundStyle(titleColour)
                     .lineLimit(row ? style.rowNameLineLimit : style.gameNameLineLimit)
                     .minimumScaleFactor(style.gameNameMinimumScale)
                     .multilineTextAlignment(row ? .leading : .center)
@@ -150,7 +149,7 @@ struct LibraryFolderButton: View {
         Button {
             controller.openFolder(folder.id, at: place.anchor)
         } label: {
-            let tile = LibraryFolderTile(folder: folder, games: games, style: style, row: row, metrics: metrics, focused: focused)
+            let tile = LibraryFolderTile(folder: folder, games: games, style: style, row: row, metrics: metrics)
             let fill = folder.fill(accent: accentColour)
             if row {
                 tile.contentShape(.rect)
@@ -271,6 +270,8 @@ struct LibraryFolderStylePanel: View {
     @State private var settings = SettingsStore.shared
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var photoFailed = false
+    @State private var typesName = false
+    @Environment(\.menuControllerInputRouter) private var controllerInput
 
     private static let symbols = [
         "folder.fill", "gamecontroller.fill", "star.fill", "heart.fill", "bolt.fill",
@@ -279,6 +280,22 @@ struct LibraryFolderStylePanel: View {
 
     private var isNew: Bool { folder.members.isEmpty }
     private var games: [ISOEntry] { folder.members.compactMap { arrangement.games[$0] } }
+
+    private var cover: Binding<String> {
+        Binding {
+            folder.photo == nil ? folder.coverGame ?? "" : "photo"
+        } set: {
+            guard $0 != "photo" else { return }
+            folder.photo = nil
+            folder.coverGame = $0.isEmpty ? nil : $0
+        }
+    }
+
+    private var covers: [(id: String, title: String)] {
+        [("", settings.localized("Automatic"))]
+            + (folder.photo == nil ? [] : [("photo", settings.localized("Photo"))])
+            + games.map { ($0.libraryKey, $0.displayName) }
+    }
 
     private struct Swatch: Hashable {
         let title: String
@@ -315,6 +332,7 @@ struct LibraryFolderStylePanel: View {
     }
 
     var body: some View {
+        let colors = colors
         NavigationStack {
             Form {
                 Section {
@@ -326,11 +344,16 @@ struct LibraryFolderStylePanel: View {
                 Section {
                     TextField(settings.localized("Folder Name"), text: $folder.name)
                         .submitLabel(.done)
+                        .controllerAccessibilityActionTarget(id: "folder.name", label: settings.localized("Folder Name")) { typesName = true }
                     SwatchGrid(values: Self.symbols, isSelected: { $0 == folder.symbol }) { symbol in
                         folder.symbol = symbol
                     } label: { symbol in
                         SwatchIcon(symbol: symbol)
                     }
+                    .controllerAccessibilityOptionsPickerTarget(
+                        id: "folder.symbol", label: settings.localized("Icon"), selection: $folder.symbol,
+                        options: Self.symbols.map { (id: $0, title: SwatchIcon.name($0)) }
+                    )
                 }
                 Section(settings.localized("Colour")) {
                     SwatchGrid(values: colors, isSelected: { $0.color == folder.color }) { swatch in
@@ -342,6 +365,10 @@ struct LibraryFolderStylePanel: View {
                             }
                             .accessibilityLabel(swatch.title)
                     }
+                    .controllerAccessibilityOptionsPickerTarget(
+                        id: "folder.colour", label: settings.localized("Colour"), selection: $folder.color,
+                        options: colors.map { (id: $0.color, title: $0.title) }
+                    )
                     ColorPicker(settings.localized("Custom Colour"), selection: Binding {
                         folder.color?.color ?? accentColour
                     } set: {
@@ -362,23 +389,17 @@ struct LibraryFolderStylePanel: View {
                         Text(settings.localized("This picture could not be used. Choose another one."))
                             .foregroundStyle(.red)
                     }
-                    Picker(settings.localized("Cover"), selection: Binding {
-                        folder.photo == nil ? folder.coverGame ?? "" : "photo"
-                    } set: {
-                        folder.photo = nil
-                        folder.coverGame = $0.isEmpty ? nil : $0
-                    }) {
-                        Text(settings.localized("Automatic")).tag("")
-                        if folder.photo != nil { Text(settings.localized("Photo")).tag("photo") }
-                        ForEach(games) { Text($0.displayName).tag($0.libraryKey) }
+                    Picker(settings.localized("Cover"), selection: cover) {
+                        ForEach(covers, id: \.id) { Text($0.title).tag($0.id) }
                     }
+                    .controllerAccessibilityOptionsPickerTarget(
+                        id: "folder.cover", label: settings.localized("Cover"), selection: cover, options: covers
+                    )
                 }
                 if !isNew {
                     Section {
-                        Button(settings.localized("Remove Folder"), role: .destructive) {
-                            arrangement.styledFolder = nil
-                            arrangement.dissolve(folder.id)
-                        }
+                        Button(settings.localized("Remove Folder"), role: .destructive, action: remove)
+                            .controllerAccessibilityActionTarget(id: "folder.remove", label: settings.localized("Remove Folder"), action: remove)
                     } footer: {
                         Text(settings.localized("The games stay in the library."))
                     }
@@ -388,15 +409,52 @@ struct LibraryFolderStylePanel: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(settings.localized("Cancel")) { arrangement.styledFolder = nil }
+                    Button(settings.localized("Cancel"), action: close)
+                        .controllerAccessibilityActionTarget(id: "folder.cancel", label: settings.localized("Cancel"), action: close)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(settings.localized(isNew ? "Next" : "Save"), action: save)
+                        .controllerAccessibilityActionTarget(id: "folder.save", label: settings.localized(isNew ? "Next" : "Save"), action: save)
                 }
             }
         }
         .glassSurface(clear: false, cornerRadius: 26)
         .task(id: pickedPhoto) { await usePickedPhoto() }
+        .controllerAccessibilityNavigation(
+            controllerInput: controllerInput, scopeKey: "library.folder.\(folder.id)", priority: 640,
+            onBack: {
+                close()
+                return true
+            },
+            // The system's photo picker is out of a controller's reach.
+            usesExplicitTargetGeometryOnly: true,
+            preferredInitialFocusLabel: "folder.name",
+            declaredTargetOrder: ["folder.cancel", "folder.save", "folder.name", "folder.symbol", "folder.colour", "folder.cover"]
+                + (isNew ? [] : ["folder.remove"])
+        )
+        .task {
+            await Task.yield()
+            _ = controllerInput?.requestNavigationSessionEntry(preferLast: false, matchingScopePrefix: "library.folder.")
+        }
+        .fullScreenCover(isPresented: $typesName) {
+            OrbitKeysKeyboardView(
+                title: settings.localized("Folder Name"), initialText: folder.name, startsInNormalKeyboard: true,
+                onCommit: {
+                    folder.name = $0
+                    typesName = false
+                },
+                onCancel: { typesName = false }
+            )
+            .presentationBackground(.clear)
+            .appStatusBarHidden()
+        }
+    }
+
+    private func close() { arrangement.styledFolder = nil }
+
+    private func remove() {
+        close()
+        arrangement.dissolve(folder.id)
     }
 
     private func usePickedPhoto() async {

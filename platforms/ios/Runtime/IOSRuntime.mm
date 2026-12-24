@@ -211,7 +211,7 @@ extern "C" void ARMSX2_PostEmulationOnlyStartupReady(void)
 GamepadCapture s_gamepadCapture;
 
 // Default mapping: PS2 index → SDL_GamepadButton
-int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
+GamepadLayouts s_gamepadLayouts({
     SDL_GAMEPAD_BUTTON_DPAD_UP,        // 0  PAD_UP
     SDL_GAMEPAD_BUTTON_DPAD_DOWN,      // 1  PAD_DOWN
     SDL_GAMEPAD_BUTTON_DPAD_LEFT,      // 2  PAD_LEFT
@@ -229,18 +229,7 @@ int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
     SDL_GAMEPAD_BUTTON_LEFT_STICK,     // 14 PAD_L3
     SDL_GAMEPAD_BUTTON_RIGHT_STICK,    // 15 PAD_R3
     -1,                                // 16 PAD_PRESSURE
-};
-const int s_defaultMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
-    SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
-    SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
-    SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST,
-    SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
-    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
-    GAMEPAD_LEFT_TRIGGER, GAMEPAD_RIGHT_TRIGGER,
-    SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK,
-    SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
-    -1,
-};
+});
 
 #pragma mark - View controllers & render-view glue
 // View controller references for background color switching. They stay

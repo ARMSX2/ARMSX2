@@ -29,6 +29,17 @@ struct PadMacroInput
 				sticks = (sticks & ~half) | (other.sticks & half);
 		}
 	}
+
+	/// Each stick goes from what a macro `set` back to the `player`'s, unless a finger has moved it since.
+	static uint32_t GiveBack(uint32_t now, uint32_t set, uint32_t player)
+	{
+		for (uint32_t half : {0x0000ffffu, 0xffff0000u})
+		{
+			if (!((now ^ set) & half))
+				now = (now & ~half) | (player & half);
+		}
+		return now;
+	}
 };
 
 class PadMacroPlayer

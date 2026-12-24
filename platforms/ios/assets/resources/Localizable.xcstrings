@@ -10336,6 +10336,71 @@
         }
       }
     },
+    "Pearl Frost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pearl Frost"
+          }
+        }
+      }
+    },
     "Pearl Pulse" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48192,71 +48257,6 @@
         }
       }
     },
-    "Shut down and start" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "کوژاندنەوە و دەستپێکردن"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Herunterfahren und starten"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apagar e iniciar"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spegni e avvia"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desligar e iniciar"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭并启动"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arrêter et démarrer"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "終了して起動"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "종료하고 시작"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إيقاف التشغيل ثم البدء"
-          }
-        }
-      }
-    },
     "Size" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -50461,71 +50461,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跟随系统"
-          }
-        }
-      }
-    },
-    "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tippe auf eine Zeile und drücke dann eine Taste oder einen Trigger auf deinem Controller, um sie zuzuweisen. Nur L2 und R2 folgen dem Weg eines Triggers."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca una fila y pulsa un botón o un gatillo del mando para asignarlo. Solo L2 y R2 siguen el recorrido de un gatillo."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tocca una riga, poi premi un pulsante o un trigger sul controller per assegnarlo. Solo L2 e R2 seguono la corsa di un trigger."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toque em uma linha e pressione um botão ou um gatilho no controle para atribuir. Só L2 e R2 seguem o quanto um gatilho é puxado."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点击一行，然后按下手柄按键或扳机进行绑定。只有 L2 和 R2 会跟随扳机按下的深度。"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touchez une ligne, puis appuyez sur un bouton ou une gâchette de votre manette pour l’attribuer. Seuls L2 et R2 suivent la course d’une gâchette."
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "المس صفًا ثم اضغط زرًا أو مشغلًا في يد التحكم لتعيينه. فقط L2 وR2 يتبعان مدى الضغط على المشغل."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "行をタップしてからコントローラーのボタンまたはトリガーを押すと割り当てられます。トリガーを引いた深さに応じるのはL2とR2だけです。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "행을 탭한 다음 컨트롤러의 버튼이나 트리거를 눌러 지정하세요. 트리거를 당긴 정도는 L2와 R2에만 반영됩니다."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "کرتە لە ڕیزێک بکە، پاشان دوگمەیەک یان پەلەپیتکەیەک لەسەر دەسگیرەکەت دابگرە بۆ دانانی. تەنها L2 و R2 بەپێی ڕادەی ڕاکێشانی پەلەپیتکە کار دەکەن."
           }
         }
       }
@@ -54040,7 +53975,6 @@
         }
       }
     },
-    "Use ${serial}, ${title}, or ${filetitle}. Default: %@" : {},
     "Use Default HDD Image" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -54818,136 +54752,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "虚拟按键"
-          }
-        }
-      }
-    },
-    "VM is currently running." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VM ئێستا کار دەکات."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die VM läuft derzeit."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La VM está en ejecución."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La VM è attualmente in esecuzione."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A VM está em execução."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "虚拟机正在运行。"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La VM est en cours d’exécution."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VMは実行中です。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VM이 실행 중입니다."
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الجهاز الافتراضي قيد التشغيل حاليًا."
-          }
-        }
-      }
-    },
-    "VM is currently running.\nShut down and start %@?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الآلة الافتراضية قيد التشغيل حالياً.\nهل تريد إيقاف التشغيل وبدء %@؟"
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "VM ئێستا کار دەکات.\nبیکوژێنیتەوە و %@ دەست پێبکەیت؟"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die VM läuft derzeit.\nHerunterfahren und %@ starten?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La VM está en ejecución.\n¿Apagar e iniciar %@?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La machine virtuelle est en cours d'exécution.\nÉteindre et démarrer %@ ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La VM è attualmente in esecuzione.\nSpegnere e avviare %@?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仮想マシンが実行中です。\nシャットダウンして%@を起動しますか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "가상 머신이 실행 중입니다.\n종료하고 %@을(를) 시작할까요?"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A VM está em execução.\nDesligar e iniciar %@?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "虚拟机正在运行。\n关闭并启动 %@？"
           }
         }
       }
@@ -193404,6 +193208,71 @@
         }
       }
     },
+    "Icon" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الأيقونة"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئایکۆن"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symbol"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icono"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icône"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icona"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アイコン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아이콘"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ícone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图标"
+          }
+        }
+      }
+    },
     "Bottom" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -227070,6 +226939,331 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "لە «پێشڕێکخستنەکانم» دەردەکەوێت. کار ناکات ئەگەر ئەو شەیدەرەی لێیەوە هاتووە بسڕیتەوە یان بیگوازیتەوە."
+          }
+        }
+      }
+    },
+    "Keep Existing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorhandene behalten"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garder les existants"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantieni quelli esistenti"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conservar los existentes"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter os existentes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留现有文件"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاحتفاظ بالموجودة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既存のファイルを残す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기존 파일 유지"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەبووەکان بهێڵەرەوە"
+          }
+        }
+      }
+    },
+    "Tap a row, then press a button or pull a trigger on your controller to assign it. Only L2 and R2 follow how far a trigger is pulled. Each kind of controller keeps its own button mapping." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tippe auf eine Zeile und drücke dann eine Taste oder einen Trigger auf deinem Controller, um sie zuzuweisen. Nur L2 und R2 folgen dem Weg eines Triggers. Jede Art von Controller behält ihre eigene Tastenbelegung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca una fila y pulsa un botón o un gatillo del mando para asignarlo. Solo L2 y R2 siguen el recorrido de un gatillo. Cada tipo de mando conserva su propia asignación de botones."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tocca una riga, poi premi un pulsante o un trigger sul controller per assegnarlo. Solo L2 e R2 seguono la corsa di un trigger. Ogni tipo di controller mantiene la propria mappatura dei pulsanti."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toque em uma linha e pressione um botão ou um gatilho no controle para atribuir. Só L2 e R2 seguem o quanto um gatilho é puxado. Cada tipo de controle mantém seu próprio mapeamento de botões."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点击一行，然后按下手柄按键或扳机进行绑定。只有 L2 和 R2 会跟随扳机按下的深度。每种手柄都保留自己的按键映射。"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touchez une ligne, puis appuyez sur un bouton ou une gâchette de votre manette pour l’attribuer. Seuls L2 et R2 suivent la course d’une gâchette. Chaque type de manette garde sa propre attribution des boutons."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المس صفًا ثم اضغط زرًا أو مشغلًا في يد التحكم لتعيينه. فقط L2 وR2 يتبعان مدى الضغط على المشغل. يحتفظ كل نوع من وحدات التحكم بتعيين الأزرار الخاص به."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行をタップしてからコントローラーのボタンまたはトリガーを押すと割り当てられます。トリガーを引いた深さに応じるのはL2とR2だけです。ボタンの割り当ては、コントローラーの種類ごとに保存されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "행을 탭한 다음 컨트롤러의 버튼이나 트리거를 눌러 지정하세요. 트리거를 당긴 정도는 L2와 R2에만 반영됩니다. 컨트롤러 종류마다 버튼 매핑이 따로 저장됩니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کرتە لە ڕیزێک بکە، پاشان دوگمەیەک یان پەلەپیتکەیەک لەسەر دەسگیرەکەت دابگرە بۆ دانانی. تەنها L2 و R2 بەپێی ڕادەی ڕاکێشانی پەلەپیتکە کار دەکەن. هەر جۆرێک لە دەسگیرە دانانی دوگمەکانی خۆی هەیە."
+          }
+        }
+      }
+    },
+    "Mapping For" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belegung für"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attribution pour"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mappatura per"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asignación para"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mapeamento para"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "映射适用于"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعيين الأزرار لـ"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "割り当ての対象"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매핑 대상"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دانانی دوگمەکان بۆ"
+          }
+        }
+      }
+    },
+    "Each kind of controller keeps its own button mapping. Choose the one to change here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Art von Controller behält ihre eigene Tastenbelegung. Wähle, welche du hier ändern möchtest."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque type de manette garde sa propre attribution des boutons. Choisissez celle à modifier ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni tipo di controller mantiene la propria mappatura dei pulsanti. Scegli quella da modificare qui."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada tipo de mando conserva su propia asignación de botones. Elige el que quieras cambiar aquí."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada tipo de controle mantém seu próprio mapeamento de botões. Escolha qual alterar aqui."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每种手柄都保留自己的按键映射。请选择要在此更改的手柄。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يحتفظ كل نوع من وحدات التحكم بتعيين الأزرار الخاص به. اختر النوع الذي تريد تغييره هنا."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボタンの割り当ては、コントローラーの種類ごとに保存されます。ここで変更するコントローラーを選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨트롤러 종류마다 버튼 매핑이 따로 저장됩니다. 여기에서 변경할 컨트롤러를 선택하세요."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هەر جۆرێک لە دەسگیرە دانانی دوگمەکانی خۆی هەیە. ئەوە هەڵبژێرە کە دەتەوێت لێرە بیگۆڕیت."
+          }
+        }
+      }
+    },
+    "Only for %@. Other controllers keep their own mapping." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur für %@. Andere Controller behalten ihre eigene Belegung."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uniquement pour %@. Les autres manettes gardent leur propre attribution."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo per %@. Gli altri controller mantengono la propria mappatura."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo para %@. Los demás mandos conservan su propia asignación."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Somente para %@. Os outros controles mantêm o próprio mapeamento."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅适用于 %@。其他手柄保留各自的映射。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لـ %@ فقط. تحتفظ وحدات التحكم الأخرى بتعيين الأزرار الخاص بها."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ のみに適用されます。ほかのコントローラーの割り当ては変わりません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에만 적용됩니다. 다른 컨트롤러의 매핑은 그대로 유지됩니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تەنها بۆ %@. دەسگیرەکانی تر دانانی خۆیان دەهێڵنەوە."
           }
         }
       }

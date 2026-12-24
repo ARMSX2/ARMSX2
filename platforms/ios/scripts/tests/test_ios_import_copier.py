@@ -47,9 +47,11 @@ if (try? ImportFileCopier.copy(from: root.appendingPathComponent("gone.iso"), to
 expect(library, "old", "failed copy")
 expect(leftover, nil, "an earlier launch's leftover")
 
+let index = put("iso/Game.iso.pindex.tmp", "index of old")
 let usb = put("usb/Game.iso", "new")
 try! ImportFileCopier.copy(from: usb, to: library)
 expect(library, "new", "replaced")
+expect(index, nil, "the old game's index")
 expect(usb, "new", "the source")
 
 let picked = put("tmp/app-Inbox/Game.iso", "picked")

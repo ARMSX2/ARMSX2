@@ -46,6 +46,7 @@ struct DynamicBackgroundAppearanceSections: View {
                     onSaveAppearance: saveDynamicAppearance
                 )
                 .presentationDetents([.large])
+                .contextMenuPanelTextAppearance(text: .white)
             }
 
             SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",
@@ -72,6 +73,7 @@ struct DynamicBackgroundAppearanceSections: View {
     }
 
     private func saveDynamicAppearance() {
+        guard settings.appearance.dynamicAppearancePreferences != preferences else { return }
         settings.appearance.beginCustomThemeEditing()
         settings.appearance.dynamicAppearancePreferences = preferences
     }

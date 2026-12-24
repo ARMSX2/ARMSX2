@@ -40,10 +40,8 @@ struct GameplayOverlayHost: View {
                         let insets = geo.safeAreaInsets
                         let window = CGSize(width: geo.size.width + insets.leading + insets.trailing,
                                             height: geo.size.height + insets.top + insets.bottom)
-                        let large = usesLargeLayout(windowSize: window)
-                        let metrics = OverlayMetrics(size: geo.size, isIPad: large, reduceTransparency: false)
                         // iPhone Duo's inner pause card shows the tiles in its footer instead.
-                        if !(appState.hingePresent && large), !metrics.showsHintsInTopRow {
+                        if !(appState.hingePresent && usesLargeLayout(windowSize: window)) {
                             GameplayControllerShortcutHelpOverlay(
                                 settings: settings,
                                 controllerInput: controllerInput,
@@ -80,7 +78,6 @@ struct GameplayOverlayHost: View {
                     shaderChainAvailable: true,
                     gameTitle: session.currentRuntimeGameTitle(gameMenuAvailable: gameMenuAvailable),
                     variant: metrics.variant,
-                    showsHintsInTopRow: metrics.showsHintsInTopRow,
                     returningFrom: overlay.pauseMenuChild,
                     foldMemory: Bindable(overlay).pauseCardFoldMemory,
                     activePadLayoutName: activePadLayoutDisplayName,
@@ -91,6 +88,13 @@ struct GameplayOverlayHost: View {
                     showStopConfirmation: Bindable(overlay).showStopConfirmation,
                     onCycleOSD: { overlay.shortcuts.cycleOsdPreset() },
                     onOpen: { destination in
+                        // Its list opens at the top, so a row further down from last time would be selected out of sight.
+                        if destination == .saveStates {
+                            controllerInput?.rememberNavigationFocusKey(
+                                ControllerAccessibilityNavigationSession.explicitKey(SaveStatesPanel.saveID(1)),
+                                forScope: SaveStatesPanel.scopeKey
+                            )
+                        }
                         overlay.openPauseMenuChild(destination, gameMenuAvailable: gameMenuAvailable)
                     },
                     onBackToMenu: returnToMenu,
@@ -439,6 +443,7 @@ private struct PauseMenuPanel: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .contextMenuPanelTextAppearance(text: .white)
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: keyboardOverlap) }
             .glassSurface(clear: false, cornerRadius: 26)
     }

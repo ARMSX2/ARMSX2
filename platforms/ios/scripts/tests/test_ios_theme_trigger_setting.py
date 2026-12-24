@@ -28,5 +28,13 @@ class ThemeTriggerSetting(unittest.TestCase):
         self.assertEqual(source.count('"settings.appearance.theme-triggers"'), 2)
 
 
+class ThemeNameLeftEmpty(unittest.TestCase):
+    """The keyboard is done after Start, so a cover that stayed for an empty name could not be closed."""
+
+    def test_the_keyboard_closes_before_the_name_is_refused(self):
+        save = block(read(swift("MenuThemePresetShortcutOverlay.swift")), "private func saveCustomTheme")
+        self.assertLess(save.index("asksThemeName = false"), save.index("guard"))
+
+
 if __name__ == "__main__":
     unittest.main()

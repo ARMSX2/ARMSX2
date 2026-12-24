@@ -73,6 +73,8 @@ enum ImportFileCopier {
         guard rename(sourceURL.path, destinationURL.path) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        // The core's index of a .gz, which holds the length of the game that was here.
+        try? FileManager.default.removeItem(atPath: destinationURL.path + ".pindex.tmp")
     }
 
     /// Instant and without extra space, but only within the phone's own storage.

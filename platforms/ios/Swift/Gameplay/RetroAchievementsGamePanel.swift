@@ -323,6 +323,7 @@ struct RetroAchievementsGamePanel: View {
                     let title = settings.localized(turnedOff ? "Enable RetroAchievements" : "Log In")
                     let action = turnedOff ? turnOn : openLogin
                     Button(title, action: action)
+                        .onAccentText()
                         .buttonStyle(.borderedProminent)
                         .controllerAccessibilityActionTarget(id: "runtime.retro-achievements.login", label: title, action: action)
                 } else {

@@ -55,7 +55,7 @@ struct PerGameGroup<Content: View>: View {
 
     var body: some View {
         Section {
-            content()
+            content().environment(\.controllerFocusOutset, SettingsCardBackground.focusOutset)
             if let note { PerGameNote(note) }
         } header: {
             if let title { Text(SettingsStore.shared.localized(title)) }
@@ -85,6 +85,7 @@ struct PerGameButton: View {
     private let icon: String?
     private let role: ButtonRole?
     private let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     init(_ title: String, id: String, icon: String? = nil, role: ButtonRole? = nil, action: @escaping () -> Void) {
         self.title = title
@@ -97,12 +98,20 @@ struct PerGameButton: View {
     var body: some View {
         let label = SettingsStore.shared.localized(title)
         Button(role: role, action: action) {
-            if let icon {
+            if let icon, role == .destructive {
+                Label {
+                    Text(label).criticalRowText()
+                } icon: {
+                    Image(systemName: icon).criticalRowIcon()
+                }
+                .opacity(isEnabled ? 1 : 0.5)
+            } else if let icon {
                 Label(label, systemImage: icon)
             } else {
                 Text(label)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .controllerAccessibilityActionTarget(id: id, label: label, action: action)
     }
 }

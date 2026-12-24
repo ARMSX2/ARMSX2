@@ -193,7 +193,6 @@ struct HelpView: View {
                         DisclosureGroup(isExpanded: expandedBinding(for: item)) {
                             Text(settings.localized(item.answer))
                                 .font(.body)
-                                .foregroundStyle(.secondary)
                                 .padding(.vertical, 4)
                         } label: {
                             Text(settings.localized(item.question))
@@ -264,7 +263,6 @@ struct HelpView: View {
                         .fontWeight(.bold)
                     Text(settings.localized(item.answer))
                         .font(.body)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(32)
