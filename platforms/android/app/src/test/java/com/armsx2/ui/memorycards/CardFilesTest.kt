@@ -3,9 +3,11 @@
 
 package com.armsx2.ui.memorycards
 
+import com.armsx2.EmuState
 import com.armsx2.MemoryCardBackup
 import com.armsx2.memcard.MemcardCovers
 import com.armsx2.memcard.newerSaves
+import com.armsx2.runtime.MainActivityRuntime
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -301,6 +303,47 @@ class CardFilesTest {
             Thread { removeUnfinishedImport(cards.root) }.apply { start() }.join()
         }
         assertEquals(setOf("saves"), cards.root.list()!!.toSet())
+    }
+
+    /** Whether the data folder can be changed now. */
+    private fun folderCanChange(): Boolean = MainActivityRuntime.beginDataRootChange().also { if (it) MainActivityRuntime.endDataRootChange() }
+
+    /** The card would land in the folder that was the data folder before. */
+    @Test
+    fun theDataFolderStaysUntilAnImportIsDone() {
+        assertTrue(folderCanChange())
+        placeFolderCard(cards.root, "saves") {
+            superblock(it)
+            assertFalse(folderCanChange())
+        }
+        assertTrue(folderCanChange())
+        assertTrue(runCatching { placeFolderCard(cards.root, "photos") {} }.isFailure)
+        assertTrue(folderCanChange())
+    }
+
+    @Test
+    fun aCardIsNotImportedWhileTheDataFolderChanges() {
+        assertTrue(MainActivityRuntime.beginDataRootChange())
+        try {
+            assertTrue(runCatching { import("sd2psx.mc2", card(8L shl 20)) }.isFailure)
+            assertEquals(emptySet<String>(), cards.root.list()!!.toSet())
+            // Whoever changes it goes on.
+            assertFalse(folderCanChange())
+        } finally {
+            MainActivityRuntime.endDataRootChange()
+        }
+    }
+
+    /** The data folder does not change while a game runs. */
+    @Test
+    fun aCardIsImportedWhileAGameRuns() {
+        MainActivityRuntime.eState.value = EmuState.PAUSED
+        try {
+            assertEquals("sd2psx.mc2", import("sd2psx.mc2", card(8L shl 20)).file.name)
+        } finally {
+            MainActivityRuntime.eState.value = EmuState.STOPPED
+        }
+        assertTrue(folderCanChange())
     }
 
     private companion object {

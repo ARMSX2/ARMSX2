@@ -108,15 +108,22 @@ private const val UNFINISHED_IMPORT = ".import.part"
 /** Held by the import that is under way. */
 private val importLock = ReentrantLock()
 
-/** Runs [place] with the file or folder to put an import into [directory] with. What is left of that goes after it. */
+/**
+ * Runs [place] with the file or folder to put an import into [directory] with. What is left of that goes after it. The data
+ * folder [directory] is in is not changed meanwhile, nor does the app end: a game that runs prevents both, and without one
+ * the import does.
+ */
 private inline fun <T> withUnfinishedImport(directory: File, place: (File) -> T): T = importLock.withLock {
-    directory.mkdirs()
+    val stopped = MainActivityRuntime.eState.value == EmuState.STOPPED
+    check(!stopped || MainActivityRuntime.beginDataRootChange()) { "Something else works on the data folder." }
     val copy = File(directory, UNFINISHED_IMPORT)
-    copy.deleteRecursively()
     try {
+        directory.mkdirs()
+        copy.deleteRecursively()
         place(copy)
     } finally {
         copy.deleteRecursively()
+        if (stopped) MainActivityRuntime.endDataRootChange()
     }
 }
 
