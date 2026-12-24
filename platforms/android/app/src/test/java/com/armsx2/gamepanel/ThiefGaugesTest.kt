@@ -172,11 +172,14 @@ class ThiefGaugesTest {
         assertFalse("the one of Paris", gauges.sample(playing(Field.Scene to 0), 400))
     }
 
-    @Test fun whatEachWorldHasOfItsOwnIsLoadedAgain() {
+    @Test fun theMapsAreLoadedForEachWorldAndTheIconsForEachLevel() {
         val gauges = ThiefGauges()
-        assertEquals(2 or 4, gauges.ofScene)
-        for (name in listOf("world2", "part2_10", "places2", "coin", "own_N", "boss4")) assertFalse(name, gauges.stays(name))
-        for (name in listOf("letters", "digits", "gold", "sly", "mask", "names", "vault")) assertTrue(name, gauges.stays(name))
+        assertEquals(listOf(2, 4), listOf(gauges.ofScene, gauges.changing))
+        for (name in listOf("world2", "part2_10", "places2")) assertFalse(name, gauges.stays(name))
+        for (name in listOf("letters", "digits", "gold", "sly", "mask", "names", "vault", "coin")) assertTrue(name, gauges.stays(name))
+        val levels = (0..6).flatMap { world -> (0..8).map { gauges.painted(playing(Field.Scene to world, Field.Room to it)) } }
+        assertEquals("another number for each level, and never 0", levels.filter { it != 0 }.toSet().size, levels.size)
+        assertEquals(gauges.painted(playing()), gauges.painted(playing(Field.Money to 5, Field.Lives to 3)))
     }
 
     @Test fun allOfTheCountersLeaveTheGamesScreen() {

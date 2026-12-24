@@ -13,10 +13,15 @@ import kotlin.math.min
  * of all worlds.
  */
 internal class ThiefGauges : GameGauges() {
-    /** The maps, and the letters for the coin and the level's own icons among them. */
-    override val ofScene: Int get() = MAPS_PART or LETTERS_PART
+    /** The maps. */
+    override val ofScene: Int get() = MAPS_PART
 
-    override fun stays(name: String): Boolean = name != "coin" && OF_WORLD.none { name.startsWith(it) }
+    override fun stays(name: String): Boolean = OF_WORLD.none { name.startsWith(it) }
+
+    /** The letters: among them are the coin, which each world has its own of, and the icons of what only one level counts. */
+    override val changing: Int get() = LETTERS_PART
+
+    override fun painted(v: GamePanelFrame): Int = v[Field.Scene] * 16 + v[Field.Room] + 1
 
     /** Whether the map takes all of the page. */
     private var large = false
@@ -514,7 +519,7 @@ internal class ThiefGauges : GameGauges() {
         /** The parts of the pictures, in the order of SLY_COOPER_TEXTURES in pcsx2/GamePanels/SlyCooper.cpp. */
         private const val MAPS_PART = 2
         private const val LETTERS_PART = 4
-        private val OF_WORLD = arrayOf("world", "part", "places", "own_", "boss")
+        private val OF_WORLD = arrayOf("world", "part", "places")
 
         /** GamePanels::THIEF_WORLDS and what stands beside it. */
         private const val WORLDS = 5
