@@ -210,6 +210,18 @@ internal class Pictures(
         return true
     }
 
+    /** Draws the part of a picture from [left], [top] to [right], [bottom] in its own pixels. False when the picture is not there. */
+    fun part(
+        canvas: Canvas, name: String, left: Int, top: Int, right: Int, bottom: Int, x: Float, y: Float, w: Float, h: Float, color: Int = 0,
+    ): Boolean {
+        val image = images[name] ?: return false
+        source.set(left, top, right, bottom)
+        target.set(x, y, x + w, y + h)
+        tint(color)
+        canvas.drawBitmap(image, source, target, paint)
+        return true
+    }
+
     /** How wide a whole picture is in its own pixels, or null when it is not there. */
     fun widthOf(name: String): Int? = images[name]?.width
 
