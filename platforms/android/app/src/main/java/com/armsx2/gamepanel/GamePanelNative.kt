@@ -70,6 +70,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Driver3(::DriverGauges),
     TrueCrime(::TrueCrimeGauges),
     Onimusha3(::SamuraiGauges),
+    OnimushaDawn(::DawnGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

@@ -83,6 +83,7 @@ namespace GamePanels
 		Driver3,
 		TrueCrime,
 		Onimusha3,
+		OnimushaDawn,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -426,6 +427,10 @@ namespace GamePanels
 		// kind of arrows that he shoots, from 1, or SAMURAI_GRENADES, or 0 for a hero without either, and Clip how many are left, or -1 when they
 		// never run out. TimeLeft is -1 without a clock. While he is changed, Triggered is 1, and Tension of TensionCap is the time that he stays
 		// so.
+		// Onimusha: Dawn of Dreams. Scene has which picture the map has in the lowest 6 bits, or DAWN_NO_MAP, and from DAWN_WHO_SHIFT on for
+		// both heroes on the way, each in DAWN_WHO_BITS, who it is, or DAWN_NOBODY, and from the fourth bit the number of the weapon. Held is
+		// which of the two one plays. Destination is what the game calls the thing that is the map, or 0. Orbs is how many thousands of souls they have, and
+		// Experience what is left of them. Style is the order for the other hero: 0 to 2, or 3 for what only that one can do.
 		Points,
 	};
 
@@ -1940,6 +1945,18 @@ namespace GamePanels
 	inline constexpr s32 SAMURAI_SOULS = 5; // as many purple ones change him
 	inline constexpr s32 SAMURAI_NO_MAP = 16, SAMURAI_HERO_SHIFT = 8; // in Scene
 	static_assert(SAMURAI_THING + SAMURAI_THINGS <= POINT_COUNT);
+
+	/// In Onimusha: Dawn of Dreams Points begins with the parts of the map that they have been to: 32 rows, each with a bit for each of its 32
+	/// parts. Then it has six numbers for each hero, first for the one that one plays: health, magic and power, each with the most there can be
+	/// in the high half; the level, from bit 8 on that of the weapon and from bit 16 on its element; the place on the map; and the experience
+	/// that is missing for the next level. The place is 0 when there is none, or 1, the direction from bit 1 on, clockwise from the upper edge,
+	/// and the place on the map's picture in quarters of its dots, across from bit 10 on and down from bit 21 on. After them there are the
+	/// things that can be used up, two in each number: which it is, and from bit 8 on how many.
+	inline constexpr u32 DAWN_ROWS = 32, DAWN_HERO = 32, DAWN_HEROES = 2, DAWN_HERO_SIZE = 6, DAWN_THING = DAWN_HERO + DAWN_HEROES * DAWN_HERO_SIZE, DAWN_THINGS = 40;
+	inline constexpr s32 DAWN_NO_MAP = 63, DAWN_WHO_SHIFT = 6, DAWN_WHO_BITS = 9, DAWN_NOBODY = 5; // in Scene
+	inline constexpr s32 DAWN_ORDERS = 4;
+	inline constexpr u32 DAWN_ORDER_NAMES = 0x1000; // the numbers of the orders among the names, as the things have theirs
+	static_assert(DAWN_THING + DAWN_THINGS / 2 <= POINT_COUNT);
 
 	/// The items of a game's own display that the panel can draw in their place. A set of them has a bit for each.
 	enum class Item : u32

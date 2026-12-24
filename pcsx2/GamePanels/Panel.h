@@ -180,7 +180,7 @@ namespace GamePanels
 	extern const Panel DIGITAL_DEVIL_SAGA_2_PANEL;
 	extern const Panel DRIVER_3_PANEL;
 	extern const Panel TRUE_CRIME_PANEL;
-	extern const Panel ONIMUSHA_3_PANEL;
+	extern const Panel ONIMUSHA_3_PANEL, ONIMUSHA_DAWN_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

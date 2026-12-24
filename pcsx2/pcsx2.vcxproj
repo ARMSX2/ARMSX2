@@ -814,6 +814,7 @@
     <ClCompile Include="GamePanels\Driver3.cpp" />
     <ClCompile Include="GamePanels\TrueCrime.cpp" />
     <ClCompile Include="GamePanels\Onimusha3.cpp" />
+    <ClCompile Include="GamePanels\OnimushaDawn.cpp" />
     <ClCompile Include="GamePanels\OnimushaFiles.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />

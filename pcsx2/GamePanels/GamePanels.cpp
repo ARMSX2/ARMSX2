@@ -84,6 +84,8 @@ namespace GamePanels
 			{"SLUS-20587", 0x7566BFB0, Game::Driver3, DRIVER_3_PANEL},
 			{"SLUS-21106", 0x1118ACD0, Game::TrueCrime, TRUE_CRIME_PANEL},
 			{"SLUS-20694", 0x6BF11378, Game::Onimusha3, ONIMUSHA_3_PANEL},
+			{"SLUS-21180", 0xFE44479E, Game::OnimushaDawn, ONIMUSHA_DAWN_PANEL},
+			{"SLUS-21362", 0xFFDE85E9, Game::OnimushaDawn, ONIMUSHA_DAWN_PANEL},
 		};
 	} // namespace
 

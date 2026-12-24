@@ -806,6 +806,9 @@
     <ClCompile Include="GamePanels\Onimusha3.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\OnimushaDawn.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\OnimushaFiles.cpp">
       <Filter>System</Filter>
     </ClCompile>
