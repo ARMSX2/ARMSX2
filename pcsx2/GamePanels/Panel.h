@@ -156,6 +156,7 @@ namespace GamePanels
 	extern const Panel JAK_2_PANEL, JAK_3_PANEL;
 	extern const Panel WIPEOUT_FUSION_PANEL;
 	extern const Panel DIRGE_OF_CERBERUS_PANEL;
+	extern const Panel SLY_COOPER_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

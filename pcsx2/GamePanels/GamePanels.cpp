@@ -55,6 +55,7 @@ namespace GamePanels
 			{"SCUS-97330", 0x644CFD03, Game::Jak3, JAK_3_PANEL},
 			{"SLUS-20462", 0x4C2D1E6D, Game::WipeoutFusion, WIPEOUT_FUSION_PANEL},
 			{"SLUS-21419", 0x44A5FA15, Game::DirgeOfCerberus, DIRGE_OF_CERBERUS_PANEL},
+			{"SCUS-97198", 0xC77AF2CA, Game::SlyCooper, SLY_COOPER_PANEL},
 		};
 	} // namespace
 

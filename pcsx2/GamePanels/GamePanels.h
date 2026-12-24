@@ -57,6 +57,7 @@ namespace GamePanels
 		Jak3,
 		WipeoutFusion,
 		DirgeOfCerberus,
+		SlyCooper,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -287,6 +288,13 @@ namespace GamePanels
 		Criticals,
 		Tasks, // what else the game counts in this chapter, such as civilians that he has saved
 		Chapter, // the row of its name in a picture of the panel, or 0
+		// Sly Cooper. Scene is the world, from 1 to 5, THIEF_HIDEOUT in the hideout, whose rooms have the maps of all of them, or 0 in
+		// Paris, which has none. Room is the level's number in its world, Progress how much of the game is done, in percent, Selected
+		// the move that the button does, or -1, and Powers has a bit for each that he can choose.
+		Lives,
+		Charms, // how many hits they still take
+		Bottles, // the clues of this level that he has found
+		BottlesCap, // 0 where there are none
 		Points,
 	};
 
@@ -996,6 +1004,38 @@ namespace GamePanels
 		Job, // where one begins
 		Goal, // where the job goes on
 	};
+
+	/// In Sly Cooper Points holds a value for each of the THIEF_LEVELS levels of THIEF_WORLDS worlds first, bits of ThiefLevel.
+	/// Then comes one for each world, bits of ThiefWorld and how many keys (from bit 8), pages out of vaults (from bit 16) and
+	/// sprints (from bit 24) he has there.
+	inline constexpr u32 THIEF_WORLDS = 5;
+	inline constexpr u32 THIEF_LEVELS = 9;
+	inline constexpr u32 THIEF_WORLDS_AT = THIEF_WORLDS * THIEF_LEVELS;
+	inline constexpr s32 THIEF_HIDEOUT = THIEF_WORLDS + 1;
+	inline constexpr int THIEF_MOVES = 7;
+
+	enum ThiefLevel : u32
+	{
+		THIEF_VISITED = 1, // the first four as the game has them
+		THIEF_KEY = 2,
+		THIEF_VAULT = 4,
+		THIEF_SPRINT = 8,
+		THIEF_HAS = 16, // times one of the three before: the level has one to get
+		THIEF_OPEN = 256, // the game has it on its map
+		THIEF_BEST = 0x10000, // times the best time of the sprint, in tenths of a second
+	};
+
+	enum ThiefWorld : u32
+	{
+		THIEF_KNOWN = 1, // he has been there
+		THIEF_GATE = 2, // the second part of its middle level is open
+	};
+
+	/// The picture "names" has THIEF_NAME characters in ASCII for each of the worlds, then for each of the levels, and at the end for
+	/// Paris and the hideout, with a 0 after the last character, and "places1" and so on a row for each part of the world's map: the levels in their order, the second part of the middle one, and
+	/// the van. Each has the part's place in thousandths of the map (left, top, right, bottom) and the point where the game marks it.
+	inline constexpr u32 THIEF_NAME = 24;
+	inline constexpr u32 THIEF_PARTS = THIEF_LEVELS + 2;
 
 	/// In Jak II and Jak 3 Points holds the four kinds of ammunition first, red, yellow, blue and dark: the rounds he has (high
 	/// half) and at most. From JAK_TEXT on come the open missions, a line for each, in Latin-1, four characters to a value
