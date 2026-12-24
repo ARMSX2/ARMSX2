@@ -486,12 +486,14 @@ internal class DirgeGauges : GameGauges() {
     /** The gun's own form on the game's display, of a barrel and a frame. */
     private fun Pen.silhouette(gun: Gun, x: Float, y: Float, w: Float, h: Float, color: Int = 0xffc4686c.toInt()) {
         val frame = FRAMES.getOrNull(gun.frame - 1) ?: return
-        val barrel = BARRELS.getOrNull(gun.barrel - 1)?.takeIf { gun.frame <= 3 }
-        val wide = frame.w + (barrel?.w ?: 0)
+        val (joint, rise) = JOINTS.getOrNull(gun.frame - 1) ?: (0 to 0)
+        val barrel = BARRELS.getOrNull(gun.barrel - 1)?.takeIf { joint > 0 }
+        val wide = if (barrel != null) joint + barrel.w else frame.w
         val k = min(w / (wide * 1.17f), h / 28f)
         val base = y + h
         picture("frame${gun.frame}", x, base - frame.h * k, frame.w * k * 1.17f, frame.h * k, color)
-        if (barrel != null) picture("barrel${gun.barrel}", x + frame.w * k * 1.17f, base - (frame.h + 1) * k, barrel.w * k * 1.17f, barrel.h * k, color)
+        // Half a pixel over the frame, so that no gap shows between their soft edges.
+        if (barrel != null) picture("barrel${gun.barrel}", x + (joint - .5f) * k * 1.17f, base - (frame.h + rise) * k, barrel.w * k * 1.17f, barrel.h * k, color)
     }
 
     /** The line under the gun, which fills while he beats one after the other. */
@@ -642,6 +644,9 @@ internal class DirgeGauges : GameGauges() {
         private val WIDE = Sheet("wide", CharRange('!', '~').joinToString(""), 42, 12, 16, shaped = true, gap = 1, space = 6)
 
         private val FRAMES = listOf(Cut("guns", 67, 105, 19, 20), Cut("guns", 87, 105, 30, 20), Cut("guns", 71, 85, 34, 20), Cut("guns", 3, 101, 63, 24), Cut("guns", 3, 73, 67, 26))
+
+        /** Where the barrel begins in the first three frames, and how much higher than they its picture is. The others have none. */
+        private val JOINTS = listOf(19 to 1, 28 to 1, 34 to 2)
         private val BARRELS = listOf(Cut("guns", 71, 75, 24, 10), Cut("guns", 6, 63, 50, 10), Cut("guns", 57, 63, 13, 10))
 
         private val CUTS = mapOf(
