@@ -810,6 +810,7 @@
     <ClCompile Include="GamePanels\DevilMayCry2.cpp" />
     <ClCompile Include="GamePanels\FlatOut2.cpp" />
     <ClCompile Include="GamePanels\OutRun2006.cpp" />
+    <ClCompile Include="GamePanels\DigitalDevilSaga2.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />
