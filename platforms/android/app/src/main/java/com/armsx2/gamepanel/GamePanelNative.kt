@@ -73,6 +73,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     OnimushaDawn(::DawnGauges),
     Godfather(::GodfatherGauges),
     BeyondGoodAndEvil(::BeyondGoodAndEvilGauges),
+    FatalFrame3(::TormentedGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -104,7 +105,7 @@ internal enum class Field {
     Effort, ValkyriePlace, Crystals, Outfit, Treasures, Explored, ActionPoints, HeatLeft, Leading, AbyssPlace, AbyssDiary,
     Storey, Tally, InMenu, SagaPlace, SolarNoise, TurnIcons, DriverMeters, DriverFirst, DriverSecond, TrueCrimeLeft,
     TrueCrimeLeftClip, TrueCrimeLeftRoom, TrueCrimeStance, TrueCrimeSides, TrueCrimeGood, TrueCrimeBad, TrueCrimeSouth,
-    TrueCrimeNorth, Points,
+    TrueCrimeNorth, TormentedLenses, TormentedOrbs, TormentedSpirit, TormentedCandle, TormentedFlash, TormentedStone, Points,
 }
 
 /** One sample of a game's own gauges. */

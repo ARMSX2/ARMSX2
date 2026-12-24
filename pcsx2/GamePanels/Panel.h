@@ -185,6 +185,7 @@ namespace GamePanels
 	extern const Panel ONIMUSHA_3_PANEL, ONIMUSHA_DAWN_PANEL;
 	extern const Panel GODFATHER_PANEL;
 	extern const Panel BEYOND_GOOD_AND_EVIL_PANEL;
+	extern const Panel FATAL_FRAME_3_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

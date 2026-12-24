@@ -162,6 +162,7 @@ set(pcsx2Sources
 	GamePanels/TrueCrime.cpp
 	GamePanels/Godfather.cpp
 	GamePanels/BeyondGoodAndEvil.cpp
+	GamePanels/FatalFrame3.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp
