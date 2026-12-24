@@ -152,6 +152,7 @@ namespace Achievements
 
 	static bool CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http, const std::string& custom_host);
 	static void DestroyClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http);
+	static void RestoreProgress(std::span<const u8> data);
 	static void ClientMessageCallback(const char* message, const rc_client_t* client);
 	static uint32_t ClientReadMemory(uint32_t address, uint8_t* buffer, uint32_t num_bytes, rc_client_t* client);
 	static void ClientServerCall(
@@ -242,6 +243,8 @@ namespace Achievements
 	// The name and token of a login that starts when s_login_request has its answer. Empty for none.
 	static std::pair<std::string, std::string> s_next_login;
 	static rc_client_async_handle_t* s_load_game_request;
+	// The progress in a state that was loaded while the game's set was on its way. ClientLoadGameCallback() restores it.
+	static std::vector<u8> s_waiting_progress;
 	// An unlock or score waits for a retry (rcheevos raises DISCONNECTED exactly then).
 	static bool s_server_disconnected = false;
 
@@ -1637,6 +1640,7 @@ void Achievements::BeginLoadGame()
 void Achievements::ClientLoadGameCallback(int result, const char* error_message, rc_client_t* client, void* userdata)
 {
 	s_load_game_request = nullptr;
+	const std::vector<u8> progress = std::exchange(s_waiting_progress, {});
 
 	if (result == RC_NO_GAME_LOADED)
 	{
@@ -1702,6 +1706,9 @@ void Achievements::ClientLoadGameCallback(int result, const char* error_message,
 			DownloadImage(s_game_icon_url, s_game_icon);
 	}
 
+	if (!progress.empty())
+		RestoreProgress(progress);
+
 	UpdateGameSummary();
 	DisplayAchievementSummary();
 
@@ -1742,6 +1749,7 @@ void Achievements::ClearGameHash()
 {
 	s_game_crc = 0;
 	std::string().swap(s_game_hash);
+	s_waiting_progress = {};
 }
 
 // Send an achievement notification to the native UI when
@@ -2123,10 +2131,12 @@ void Achievements::ResetClient()
 	}
 #endif
 
+	const auto lock = GetLock();
 	if (!IsActive())
 		return;
 
 	Console.WriteLn("Achievements: Reset client");
+	s_waiting_progress = {};
 	rc_client_reset(s_client);
 }
 
@@ -2263,15 +2273,19 @@ void Achievements::LoadState(std::span<const u8> data)
 	}
 #endif
 
-	// if we're active, make sure we've downloaded and activated all the achievements
-	// before deserializing, otherwise that state's going to get lost.
-	if (s_http_downloader->HasAnyRequests())
-	{
-		bool was_running_idle;
-		BeginLoadingScreen("Downloading achievements data...", &was_running_idle);
-		s_http_downloader->WaitForAllRequests();
-		EndLoadingScreen(was_running_idle);
-	}
+	// The game's set may still be on its way, and a login loads it again. The progress is kept until then. The game does
+	// not wait: the server can take a minute to answer.
+	if (s_load_game_request || s_login_request)
+		s_waiting_progress.assign(data.begin(), data.end());
+
+	RestoreProgress(data);
+}
+
+// Gives the loaded set, if any, the progress in a state.
+void Achievements::RestoreProgress(std::span<const u8> data)
+{
+	if (!rc_client_is_game_loaded(s_client))
+		return;
 
 	if (data.empty())
 	{
@@ -2329,6 +2343,11 @@ void Achievements::SaveState(SaveStateBase& writer)
 				Console.Warning("Failed to serialize cheevos state (%d)", result);
 			else
 				writer.CommitBlock(static_cast<int>(data_size));
+		}
+		else if (!s_waiting_progress.empty())
+		{
+			// The set has not arrived yet, so the progress is still as it came from the last state.
+			writer.FreezeMem(s_waiting_progress.data(), static_cast<int>(s_waiting_progress.size()));
 		}
 	}
 }
@@ -2510,6 +2529,10 @@ void Achievements::ClientLoginWithTokenCallback(int result, const char* error_me
 		return;
 	}
 
+	// Without a login no set arrives.
+	if (result != RC_OK)
+		s_waiting_progress = {};
+
 	// The player has logged out since this one was sent.
 	if (result == RC_ABORTED)
 		return;
@@ -2597,6 +2620,10 @@ void Achievements::Logout()
 		s_next_login = {};
 		Console.WriteLn("Achievements: Logging out...");
 		rc_client_logout(s_client);
+
+		// This has also ended a load of the game's set that was on its way.
+		s_load_game_request = nullptr;
+		s_waiting_progress = {};
 	}
 
 	Console.WriteLn("Achievements: Clearing credentials...");

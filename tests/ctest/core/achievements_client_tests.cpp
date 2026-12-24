@@ -20,7 +20,9 @@
 #include "ImGui/FullscreenUI_Internal.h"
 #include "ImGui/ImGuiFullscreen.h"
 #include "ImGui/ImGuiManager.h"
+#include "MemoryTypes.h"
 #include "Patch.h"
+#include "SaveState.h"
 #include "StubHostTasks.h"
 #include "VMManager.h"
 
@@ -28,6 +30,7 @@
 #include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
+#include "common/ScopedGuard.h"
 #include "common/StringUtil.h"
 #include "common/Timer.h"
 
@@ -39,6 +42,7 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -122,18 +126,35 @@ namespace
 			m_changed.notify_all();
 		}
 
-		// Answers with "service unavailable" from now on.
-		void Fail(const std::string& name)
+		void ForgetUnlocks()
 		{
 			std::lock_guard lock(m_mutex);
-			m_failing.insert(name);
+			m_unlocks.clear();
 		}
 
-		// The game also has a bonus set, with one achievement, which unlocks a few frames after the game has started.
+		// Answers with "service unavailable" from now on, or no longer.
+		void Fail(const std::string& name, bool fail = true)
+		{
+			std::lock_guard lock(m_mutex);
+			if (fail)
+				m_failing.insert(name);
+			else
+				m_failing.erase(name);
+		}
+
+		// The game also has a bonus set. Its one achievement unlocks in the third frame, and so does the score of its one
+		// leaderboard, which counts in hardcore mode only.
 		void AddBonusSet()
 		{
 			std::lock_guard lock(m_mutex);
 			m_bonus_set = true;
+		}
+
+		// From now on the achievement of the bonus set unlocks when `condition` is true instead.
+		void SetBonusCondition(std::string condition)
+		{
+			std::lock_guard lock(m_mutex);
+			m_bonus_condition = std::move(condition);
 		}
 
 		int Count(const std::string& name)
@@ -172,7 +193,8 @@ namespace
 			return call.empty() ? path : call;
 		}
 
-		std::string Answer(const std::string& name, const std::string& body, bool bonus_set) const
+		std::string Answer(const std::string& name, const std::string& body, bool bonus_set, const std::string& bonus_condition,
+			const std::string& unlocks) const
 		{
 			if ((name == "password" && Parameter(body, "p") == "Password") || (name == "token" && Parameter(body, "t") == TOKEN))
 			{
@@ -190,9 +212,10 @@ namespace
 						id, id);
 				};
 				const std::string bonus = fmt::format(R"(,{{"AchievementSetId":6,"GameId":9,"Title":"Bonus","Type":"bonus","ImageIconUrl":"{}/set.png",)"
-													  R"("Achievements":[{{"ID":8,"Title":"Last","Description":"","Flags":3,"Points":5,"MemAddr":"1=1.3.",)"
-													  R"("Author":"User","BadgeName":"8","Created":1,"Modified":1}}],"Leaderboards":[]}})",
-					m_url);
+													  R"("Achievements":[{{"ID":8,"Title":"Last","Description":"","Flags":3,"Points":5,"MemAddr":"{}",)"
+													  R"("Author":"User","BadgeName":"8","Created":1,"Modified":1}}],)"
+													  R"("Leaderboards":[{{"ID":9,"Title":"Dash","Description":"","Mem":"STA:1=1.2.::CAN:1=0::SUB:1=1.3.::VAL:v1","Format":"VALUE"}}]}})",
+					m_url, bonus_condition);
 				return fmt::format(R"({{"Success":true,"GameId":1,"Title":"Game","ConsoleId":21,"ImageIconUrl":"","RichPresenceGameId":1,)"
 								   R"("RichPresencePatch":"","Sets":[{{"AchievementSetId":2,"GameId":1,"Title":null,"Type":"core","ImageIconUrl":"",)"
 								   R"("Achievements":[{{"ID":3,"Title":"First","Description":"","Flags":3,"Points":5,"MemAddr":"1=0",)"
@@ -203,7 +226,7 @@ namespace
 			if (name == "awardachievement")
 				return fmt::format(R"({{"Success":true,"Score":105,"SoftcoreScore":10,"AchievementID":{},"AchievementsRemaining":0}})", Parameter(body, "a"));
 			if (name == "startsession")
-				return R"({"Success":true,"Unlocks":[],"HardcoreUnlocks":[],"ServerNow":1})";
+				return fmt::format(R"({{"Success":true,"Unlocks":[{}],"HardcoreUnlocks":[],"ServerNow":1}})", unlocks);
 			if (name.starts_with("lbinfo"))
 			{
 				// One entry, by a player named after the leaderboard.
@@ -256,6 +279,7 @@ namespace
 			const std::string body = request.substr(header_end + 4);
 			const std::string name = Name(path, body);
 			bool fail, bonus_set;
+			std::string bonus_condition, unlocks;
 			{
 				std::unique_lock lock(m_mutex);
 				m_received[name]++;
@@ -263,9 +287,13 @@ namespace
 				m_changed.wait(lock, [&] { return m_closing || !m_held.contains(name); });
 				fail = m_failing.contains(name);
 				bonus_set = m_bonus_set;
+				bonus_condition = m_bonus_condition;
+				if (name == "awardachievement" && !fail)
+					m_unlocks = fmt::format(R"({{"ID":{},"When":1}})", Parameter(body, "a"));
+				unlocks = m_unlocks;
 			}
 
-			const std::string answer = fail ? std::string() : Answer(name, body, bonus_set);
+			const std::string answer = fail ? std::string() : Answer(name, body, bonus_set, bonus_condition, unlocks);
 			const std::string response = fmt::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
 				fail ? "503 Service Unavailable" : (answer.empty() ? "404 Not Found" : "200 OK"), answer.size(), answer);
 			send(connection, response.data(), response.size(), MSG_NOSIGNAL);
@@ -278,6 +306,8 @@ namespace
 		std::set<std::string> m_held;
 		std::set<std::string> m_failing;
 		bool m_bonus_set = false;
+		std::string m_bonus_condition = "1=1.3."; // true in the third frame
+		std::string m_unlocks; // the last achievement the player has unlocked
 		std::map<std::string, int> m_received;
 		bool m_closing = false;
 		std::vector<std::thread> m_connection_threads;
@@ -393,6 +423,18 @@ namespace
 			const auto lock = Achievements::GetLock();
 			const char* name = Achievements::GetLoggedInUserName();
 			return name ? name : "";
+		}
+
+		// Whether `function` returns while the server holds its answers back. If not, the server lets them go, so that it
+		// ends.
+		bool Returns(const std::function<void()>& function)
+		{
+			std::future<void> call = std::async(std::launch::async, function);
+			const bool returned = call.wait_for(5s) == std::future_status::ready;
+			if (!returned)
+				m_server.LetEverythingGo();
+			call.get();
+			return returned;
 		}
 
 		// What the player was told on the screen. The thread that polls says it.
@@ -556,6 +598,245 @@ TEST_F(AchievementsClient, AFrameInProgressDoesNotEmptyTheMenu)
 		shown = menu.get().find(R"("title":"First")") != std::string::npos;
 	}
 	EXPECT_TRUE(shown);
+}
+
+// ------------------------------------------------------------------ states
+
+namespace
+{
+	// A state that was saved one frame before the achievement of the bonus set unlocks.
+	class AchievementsState : public AchievementsClient
+	{
+	protected:
+		void SetUp() override
+		{
+			ASSERT_NO_FATAL_FAILURE(AchievementsClient::SetUp());
+			m_server.AddBonusSet();
+			EmuConfig.Achievements.BonusSets = true;
+			ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+			Frames(2);
+			m_state = Save();
+			ASSERT_FALSE(m_state.empty());
+			ASSERT_FALSE(IsUnlocked());
+		}
+
+		static void Frames(int count)
+		{
+			for (int i = 0; i < count; i++)
+				Achievements::RunAchievementsForTests();
+		}
+
+		static std::vector<u8> Save()
+		{
+			std::vector<u8> buffer;
+			memSavingState writer(buffer);
+			Achievements::SaveState(writer);
+			return buffer;
+		}
+
+		static bool IsUnlocked()
+		{
+			std::vector<Achievements::AchievementInfo> list;
+			Achievements::GetCurrentAchievementList(&list);
+			return std::any_of(list.begin(), list.end(), [](const auto& i) { return i.id == 8 && i.unlocked != 0; });
+		}
+
+		// Runs the game again, up to a request that the server does not answer.
+		void StartAgain(const std::string& held)
+		{
+			Achievements::Shutdown(false);
+			const int count = m_server.Count(held);
+			m_server.Hold(held);
+			ASSERT_NO_FATAL_FAILURE(StartGame());
+			ASSERT_TRUE(PollUntil([&] { return m_server.Count(held) > count; }));
+		}
+
+		// Runs the game again without a login. The player then logs in, and the server does not answer the token.
+		void LogInAgain()
+		{
+			Achievements::Shutdown(false);
+			StubHost::BaseSettings().DeleteValue("Achievements", "Username");
+			ASSERT_NO_FATAL_FAILURE(StartGame());
+			const int count = m_server.Count("token");
+			m_server.Hold("token");
+			ASSERT_EQ(LogIn().get(), "logged in");
+			ASSERT_TRUE(PollUntil([&] { return m_server.Count("token") > count; }));
+		}
+
+		std::vector<u8> m_state;
+	};
+} // namespace
+
+TEST_F(AchievementsState, LoadsWhileTheServerDoesNotAnswer)
+{
+	int unlocks = 0;
+	for (const char* held : {"token", "achievementsets", "startsession"})
+	{
+		SCOPED_TRACE(held);
+		unlocks++;
+		ASSERT_NO_FATAL_FAILURE(StartAgain(held));
+		EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); })) << "the state waited for the server";
+
+		// Its progress is there when the set arrives.
+		m_server.LetGo(held);
+		ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+		EXPECT_FALSE(IsUnlocked());
+		Frames(1);
+		EXPECT_TRUE(IsUnlocked()) << "the progress of the state was lost";
+		ASSERT_TRUE(PollUntil([&] { return m_server.Count("awardachievement") == unlocks; }));
+		m_server.ForgetUnlocks();
+	}
+}
+
+TEST_F(AchievementsState, LoadsWhileABadgeIsOnItsWay)
+{
+	Achievements::Shutdown(false);
+	const int count = m_server.Count("/7_lock.png");
+	m_server.Hold("/7_lock.png");
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+	EXPECT_FALSE(IsUnlocked()); // asks for the badges
+	ASSERT_TRUE(PollUntil([&] { return m_server.Count("/7_lock.png") > count; }));
+
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); })) << "the state waited for a badge";
+	Frames(1);
+	EXPECT_TRUE(IsUnlocked());
+}
+
+// The game goes on while the set is on its way.
+TEST_F(AchievementsState, WhatHappensBeforeTheSetArrivesCounts)
+{
+	Achievements::Shutdown(false);
+	const std::unique_ptr<void, decltype(&std::free)> memory(std::calloc(1, sizeof(EEVM_MemoryAllocMess)), &std::free);
+	EEVM_MemoryAllocMess* const old_memory = std::exchange(eeMem, static_cast<EEVM_MemoryAllocMess*>(memory.get()));
+	const ScopedGuard restore = [old_memory]() { eeMem = old_memory; };
+	m_server.SetBonusCondition("d0xH000010=0_0xH000010=1"); // the byte at 0x10 goes from 0 to 1
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+	Frames(2);
+	m_state = Save();
+
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	eeMem->Main[0x10] = 1;
+	m_server.LetGo("achievementsets");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	Frames(1);
+	EXPECT_TRUE(IsUnlocked());
+}
+
+// The player logs in while the game runs, and loads a state before the server has answered.
+TEST_F(AchievementsState, KeepsItsProgressForALogin)
+{
+	ASSERT_NO_FATAL_FAILURE(LogInAgain());
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); })) << "the state waited for the server";
+	m_server.LetGo("token");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	Frames(1);
+	EXPECT_TRUE(IsUnlocked()) << "the progress of the state was lost";
+}
+
+TEST_F(AchievementsState, ALoginThatFailsEndsItsProgress)
+{
+	ASSERT_NO_FATAL_FAILURE(LogInAgain());
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	m_server.Fail("token");
+	m_server.LetGo("token");
+	ASSERT_TRUE(PollUntil([] { return StubHost::TakeLoginRequests() != 0; }));
+
+	m_server.Fail("token", false);
+	ASSERT_EQ(LogIn().get(), "logged in");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	Frames(1);
+	EXPECT_FALSE(IsUnlocked()) << "a later login got the progress of the state";
+}
+
+// The player has unlocked the achievement since the state was saved.
+TEST_F(AchievementsState, DoesNotUnlockAgainWhatThePlayerHas)
+{
+	Frames(1);
+	ASSERT_TRUE(IsUnlocked());
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("awardachievement") == 1; }));
+
+	ASSERT_NO_FATAL_FAILURE(StartAgain("startsession"));
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	m_server.LetGo("startsession");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	EXPECT_TRUE(IsUnlocked());
+	Frames(5);
+	PollFor(100ms);
+	EXPECT_EQ(m_server.Count("awardachievement"), 1);
+}
+
+TEST_F(AchievementsState, SavedAgainBeforeTheSetArrivesKeepsItsProgress)
+{
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	EXPECT_EQ(Save(), m_state);
+}
+
+TEST_F(AchievementsState, AResetBeforeTheSetArrivesEndsItsProgress)
+{
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	Achievements::ResetClient();
+	m_server.LetGo("achievementsets");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	Frames(1);
+	EXPECT_FALSE(IsUnlocked()) << "the game started again with the progress of the state";
+}
+
+TEST_F(AchievementsState, ClosingTheGameBeforeTheSetArrivesEndsItsProgress)
+{
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	m_server.LetGo("achievementsets");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	Frames(1);
+	EXPECT_FALSE(IsUnlocked()) << "the game started again with the progress of the state";
+}
+
+// A login loads the set again.
+TEST_F(AchievementsState, ItsProgressIsRestoredOnce)
+{
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	m_server.LetGo("achievementsets");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+
+	const int count = m_server.Count("startsession");
+	ASSERT_EQ(LogIn().get(), "logged in");
+	ASSERT_TRUE(PollUntil([&] { return m_server.Count("startsession") > count && Achievements::HasActiveGame(); }));
+	Frames(1);
+	EXPECT_FALSE(IsUnlocked()) << "the set got the progress of the state a second time";
+}
+
+// A state without progress is loaded after one with it.
+TEST_F(AchievementsState, TheLastOneLoadedCounts)
+{
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	EXPECT_TRUE(Returns([this] {
+		Achievements::LoadState(m_state);
+		Achievements::LoadState({});
+	}));
+	m_server.LetGo("achievementsets");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	Frames(1);
+	EXPECT_FALSE(IsUnlocked());
+}
+
+TEST_F(AchievementsState, ALogoutBeforeTheSetArrivesEndsItsProgress)
+{
+	ASSERT_NO_FATAL_FAILURE(StartAgain("achievementsets"));
+	EXPECT_TRUE(Returns([this] { Achievements::LoadState(m_state); }));
+	Achievements::Logout();
+	m_server.LetGo("achievementsets");
+	EXPECT_TRUE(Achievements::FlushPendingRequests(10.0f)) << "the client still loads the set";
+	EXPECT_FALSE(Achievements::HasActiveGame());
+
+	ASSERT_EQ(LogIn().get(), "logged in");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	Frames(1);
+	EXPECT_FALSE(IsUnlocked()) << "the next login got the progress of the state";
 }
 
 // ------------------------------------------------------------------ badges
