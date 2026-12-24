@@ -110,7 +110,7 @@ namespace GamePanels
 			return figure && (m.Read(figure + FIGURE_LIFE) & 3) == 1 ? figure : 0;
 		}
 
-		/// Fills in one of the party. False when the values cannot be his.
+		/// Fills in one of the party. False, and nothing filled in, when the values cannot be his.
 		bool ReadMember(const Memory& m, u32 place, u32 figure, s32* member)
 		{
 			const u32 stats = m.Object(figure + FIGURE_STATS), person = stats ? m.Object(stats + 0xc8) : 0;
@@ -119,7 +119,7 @@ namespace GamePanels
 				return false;
 			const s32 health = m.Read<s32>(stats + 0x3c), capacity = m.Read<s32>(stats + 0x40);
 			const s32 magic = m.Read<s32>(stats + 0x44), magic_cap = m.Read<s32>(stats + 0x48);
-			if (capacity < 1 || capacity > HEARTS_MOST || health < 0 || health > capacity || magic_cap < 0 || magic_cap > HEARTS_MOST ||
+			if (capacity < 1 || capacity > HEARTS_MOST || health < 0 || health > capacity || magic_cap > HEARTS_MOST ||
 				magic < 0 || magic > magic_cap)
 				return false;
 			member[HEARTS_HEALTH] = health << 16 | capacity;
@@ -204,10 +204,9 @@ namespace GamePanels
 				s32* member = &f[Points + HEARTS_MEMBERS + i * HEARTS_MEMBER_SIZE];
 				if (!ReadMember(m, i, figure, member))
 				{
-					// He goes on without a companion whose values are being made.
-					std::fill_n(member, HEARTS_MEMBER_SIZE, 0);
 					if (!i)
 						return false;
+					// He goes on without a companion whose values are being made.
 					continue;
 				}
 				faces = Checksum(m.bytes.subspan(figure + FIGURE_FACE, 4), faces ^ (member[HEARTS_WHO] & 0xff));
@@ -378,15 +377,13 @@ namespace GamePanels
 
 		/// The disc's files are packed from their end to their start. A byte that the last one of a file names stands for a piece
 		/// that comes again: how far it is, and how long.
-		Buffer Unpacked(Bytes from, size_t most)
+		Buffer Unpacked(Bytes from)
 		{
 			if (from.size() < 4)
 				return {};
 			size_t left = from.size() - 4;
 			const u8 mark = from[left + 3];
 			const size_t size = from[left + 2] | from[left + 1] << 8 | from[left] << 16;
-			if (size > most)
-				return {};
 			Buffer to(size);
 			size_t at = size;
 			while (at && left)
@@ -414,7 +411,7 @@ namespace GamePanels
 			// The menus' lettering: two pictures of 2 bits in one of 4, of which the first has all of the English one.
 			constexpr Extent LETTERS{184417, 16794, 0x77bfa47c};
 			constexpr u32 SHEET_WIDTH = 512, WIDTH = 256, HEIGHT = 120;
-			const Buffer letters = Unpacked(Read(read, LETTERS), 1 << 17);
+			const Buffer letters = Unpacked(Read(read, LETTERS));
 			if (letters.size() < SHEET_WIDTH * HEIGHT / 2)
 				return false;
 			std::vector<u32> picture;
@@ -432,7 +429,7 @@ namespace GamePanels
 			// The words of the game's own command window.
 			constexpr Extent COMMAND{67863, 52784, 0x268f86b};
 			constexpr u32 WORDS = 0x20c0, SIDE = 128, WORDS_SIZE = SIDE * SIDE / 2;
-			const Buffer command = Unpacked(Read(read, COMMAND), 1 << 18);
+			const Buffer command = Unpacked(Read(read, COMMAND));
 			return command.size() >= WORDS + WORDS_SIZE &&
 				   publish("words", SIDE, SIDE, -1, Shape(Bytes(command).subspan(WORDS, WORDS_SIZE), SIDE * SIDE));
 		}
