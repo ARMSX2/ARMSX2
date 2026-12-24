@@ -67,7 +67,7 @@ internal enum class Field {
     Covered, Board, Route, SlowMotion, Chase, ChaseTime, Police, Wrecked, Damaged, Backup, Caught, Hidden, Cost, Bounty,
     Milestones, Gate, Gates, Secrets, SecretsCap, Style, StyleLevel, Triggered, Controls, Moves, StyleMoves, Thief,
     GadgetL1, GadgetL2, GadgetR2, Goals, Gems, DarkEco, LightEco, Guns, Powers, Changed, Event, Pilot, LapRecord,
-    Factor, Points,
+    Factor, Aim, Medal, AimCount, Eliminated, Points,
 }
 
 /** One sample of a game's own gauges. */

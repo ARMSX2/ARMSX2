@@ -266,6 +266,10 @@ namespace GamePanels
 		Pilot, // two for each of the eight teams, in the game's order
 		LapRecord, // the best lap there has been on this course, in a time trial
 		Factor, // by how much the points of the zone are multiplied
+		Aim, // a WipeoutAim, in a challenge
+		Medal, // the next one that it can bring: 0 is bronze, 2 is gold
+		AimCount, // which place, how many ships or laps, or how many milliseconds
+		Eliminated, // how many ships the player has destroyed, in a challenge
 		Points,
 	};
 
@@ -593,8 +597,20 @@ namespace GamePanels
 		Zone = 9,
 	};
 
+	/// What it takes to win a challenge of WipEout Fusion.
+	enum class WipeoutAim : s32
+	{
+		None,
+		Place, // at least this place
+		LapTime, // a lap in this time
+		Ships, // this many ships destroyed
+		Win, // before the only rival
+		Laps, // this many laps, in a race without a last one
+		Time, // done within this time, and LapTime is that of the challenge
+	};
+
 	/// In WipEout Fusion Points holds these for each of Nearby ships, the player's first, and from WIPEOUT_LAPS on the times of the first
-	/// laps, or NO_TIME for one that is not over.
+	/// laps, or NO_TIME for one that is not over. The game has no places for more, but the time of the last lap is in LastLap.
 	enum WipeoutShip : u32
 	{
 		WIPEOUT_EAST, // in tenths of the game's unit, about a decimetre

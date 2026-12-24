@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -30,6 +31,7 @@ namespace GamePanels
 		constexpr u32 RACE = 0x3624c8; // bytes: the place, the course there, and from the sixth on the ships and the laps
 		constexpr u32 PLACES = 8, COURSES = 6;
 		constexpr u8 NO_LAPS = 0xff;
+		constexpr u32 ELIMINATED = 0xf8; // in RACE: for each pilot a bit for each ship that this one has destroyed
 		constexpr u32 EVENT = 0x3a4f58, SCREENS = 0x284a94, CLOCK = 0x28349c, PAUSED = 0x2834b4;
 		constexpr u32 SHOWN_RANK = 0x282f40; // the one on the display, which the game renews twice a second
 
@@ -41,7 +43,12 @@ namespace GamePanels
 
 		// In milliseconds for each course, and in seconds the times for the medals, the slowest first.
 		constexpr u32 RECORDS = 0x393b70, RECORD_PLACE = 0x4b0, RECORD_COURSE = 0xc8, NEW_RECORD = 0x388728;
-		constexpr u32 MEDALS = 0x399ab4, MEDALS_COURSE = 0xe0;
+		constexpr u32 EVENTS = 0x399a68, EVENT_SIZE = 0xe0, MEDALS = 0x4c;
+
+		// The challenges are in the same list, after the courses, in groups of six. The game has a bit for each one in which there was
+		// gold, silver or bronze.
+		constexpr u32 CHALLENGE = 0x3a4f54, CHALLENGE_GROUP = 0x3a4f50, FIRST_CHALLENGE = 120, CHALLENGES = 48, CHALLENGES_WON = 0x3a5890;
+		constexpr u32 CHALLENGE_CLOCK = 0x284c04; // instead of the lap's, where the time is for all of the challenge
 
 		/// The conditions under which the game draws its display, and that one player has all of the screen. The game's list of
 		/// views has the camera's kind: from the start line, in the music player and after the race there is no display.
@@ -58,6 +65,26 @@ namespace GamePanels
 
 		/// Which of the 16 pilots flies a ship: two for each of the teams, in the game's order.
 		s32 PilotOf(const Memory& m, u32 ship) { return m.Read(ship + WHO) >> 2 & 15; }
+
+		/// The game's kinds of challenges, in its order.
+		constexpr WipeoutAim AIMS[] = {WipeoutAim::Place, WipeoutAim::LapTime, WipeoutAim::Ships, WipeoutAim::Win, WipeoutAim::Laps, WipeoutAim::Time};
+
+		/// What the game writes on its display that it takes to win the next medal in a challenge.
+		void ReadAim(const Memory& m, Frame& f)
+		{
+			const u32 challenge = m.Read(CHALLENGE_GROUP) * 6 + m.Read(CHALLENGE), event = EVENTS + (FIRST_CHALLENGE + challenge) * EVENT_SIZE;
+			if (challenge >= CHALLENGES || m.Read(event) >= std::size(AIMS))
+				return;
+			const WipeoutAim aim = AIMS[m.Read(event)];
+			const auto won = [&](u32 medal) { return (m.Read<u64>(CHALLENGES_WON + medal * 8) >> challenge & 1) != 0; };
+			f[Aim] = static_cast<s32>(aim);
+			f[Medal] = won(2) ? 1 : 0;
+			if (aim == WipeoutAim::Win || won(0) || won(1))
+				f[Medal] = 2;
+			const u32 count = std::min(m.Read(event + MEDALS + f[Medal] * 4), 3599u);
+			f[AimCount] = aim == WipeoutAim::LapTime || aim == WipeoutAim::Time ? count * 1000 : count;
+			f[Eliminated] = std::popcount(m.Read(RACE + ELIMINATED + f[Pilot] * 4));
+		}
 
 		s32 LapTimeOr(s32 ms) { return ms > 0 && ms < 36000000 ? ms : NO_TIME; }
 
@@ -134,9 +161,15 @@ namespace GamePanels
 				f[Rank] = std::clamp(m.Read<s32>(SHIPS + RANK), 1, static_cast<s32>(ships));
 			f[Lap] = m.Read<u8>(SHIPS + LAP);
 			f[Laps] = laps == NO_LAPS ? 0 : laps;
-			f[Shown] = (ships > 1 ? SHOWS_RANK : 0) | (f[Laps] ? SHOWS_LAP : 0) | (zone ? 0 : SHOWS_CLOCK | SHOWS_BEST);
+			if (event == static_cast<s32>(WipeoutEvent::Challenge))
+				ReadAim(m, f);
+			const auto aim = static_cast<WipeoutAim>(f[Aim]);
+			const bool timed = aim == WipeoutAim::LapTime || aim == WipeoutAim::Time, ranked = ships > 1 && !timed && aim != WipeoutAim::Ships;
+			f[Shown] = (ranked ? SHOWS_RANK : 0) | (f[Laps] && !timed ? SHOWS_LAP : 0) | (zone ? 0 : SHOWS_CLOCK | SHOWS_BEST);
 			const s32 now = m.Read<s32>(f[Halted] ? SHIPS + PAUSED_AT : CLOCK);
-			if (f[Lap] > 0)
+			if (aim == WipeoutAim::Time)
+				f[LapTime] = std::clamp(m.Read<s32>(CHALLENGE_CLOCK), 0, 35999999);
+			else if (f[Lap] > 0)
 				f[LapTime] = std::clamp(now - m.Read<s32>(SHIPS + LAP_BEGAN) - m.Read<s32>(SHIPS + LAP_LESS), 0, 35999999);
 			f[LastLap] = LapTimeOr(m.Read<s32>(SHIPS + LAST_LAP));
 			f[BestLap] = LapTimeOr(m.Read<s32>(SHIPS + BEST_LAP));
@@ -146,7 +179,7 @@ namespace GamePanels
 			{
 				const s32 record = m.Read<s32>(RECORDS + place * RECORD_PLACE + course * RECORD_COURSE), renewed = m.Read<s32>(NEW_RECORD);
 				f[LapRecord] = LapTimeOr(u32(renewed) < u32(record) ? renewed : record);
-				const u32 medals = MEDALS + (place * COURSES + course) * MEDALS_COURSE;
+				const u32 medals = EVENTS + (place * COURSES + course) * EVENT_SIZE + MEDALS;
 				constexpr Field fields[] = {BronzeTime, SilverTime, GoldTime};
 				for (u32 i = 0; i < std::size(fields); i++)
 					f[fields[i]] = static_cast<s32>(std::min(m.Read(medals + i * 4), 3599u)) * 1000;
@@ -526,13 +559,13 @@ namespace GamePanels
 		// ---- The game's own display ----
 
 		/// All of the display lies on the same glass, so it goes as a whole. What stays is the warning of a critical shield, which is a
-		/// text of its own, and in a challenge everything, as the game writes there what it takes to win.
+		/// text of its own.
 		std::vector<Switch> WipeoutSwitches(const Memory& m)
 		{
 			const u32 gauges = FindGauges(m), event = m.Read(EVENT), texts = m.Object(0x29d050);
 			const bool known = event == u32(WipeoutEvent::Arcade) || event == u32(WipeoutEvent::League) || event == u32(WipeoutEvent::TimeTrial) ||
-			                   event == u32(WipeoutEvent::Zone);
-			if (!gauges || !known || !texts)
+			                   event == u32(WipeoutEvent::Zone) || event == u32(WipeoutEvent::Challenge);
+			if (!gauges || !known)
 				return {};
 			constexpr u32 all = 0xffffffff;
 			// The page stays for a moment after a race. The results have the same letters, so without the display all of it goes with an
@@ -540,6 +573,7 @@ namespace GamePanels
 			const u32 items = Bit(Item::Speed) | Bit(Item::Rank) | Bit(Item::Lap) | Bit(Item::Times) | Bit(Item::Health) | Bit(Item::Weapon) |
 			                  (HasDisplay(m) ? 0 : Bit(Item::Other));
 			std::vector<Switch> words;
+			words.reserve(100);
 			const auto add = [&](u32 address, u32 bits, u32 hidden, u32 shown) { words.push_back({items, address, bits, hidden, shown}); };
 			// The numbers of panes and of their edges. The game draws none when it is below 0.
 			constexpr u32 sign = 0x80000000;
@@ -593,15 +627,24 @@ namespace GamePanels
 				u16 number, start, length;
 			};
 			constexpr Caption captions[] = {
+				{65, 5276, 4}, // gold
 				{104, 5674, 4}, // laps
 				{287, 7965, 5}, // level
 				{496, 11881, 8}, // position
+				{943, 19528, 12}, // eliminations
 				{1087, 21976, 7}, // records
 				{1088, 21984, 6}, // record
 				{1089, 21991, 7}, // session
+				{1090, 21999, 10}, // finish 1st
+				{1106, 22182, 5}, // medal
 			};
 			for (const Caption& c : captions)
 				add(texts + c.number * 4, all, c.start + c.length, c.start);
+			// The rest of what it takes to win a challenge is printed with these formats, which nothing else has.
+			add(0x282f70, all, 0, 0x3a7325); // "%s:"
+			add(0x282f78, all, 0, 0x7325); // "%s"
+			add(0x282f80, all, 0, 0x3030); // "00", behind the seconds
+			add(0x282f88, all, 0, 0x25206425); // "%d %s"
 			return FixedSwitches(m, words);
 		}
 

@@ -129,19 +129,25 @@ internal class WipeoutGauges : GameGauges() {
         val gauges = grow(306f, 372f)
         val zone = v[Field.Event] == ZONE
         if (zone) {
-            capsule("level", "${v[Field.Level]}", "", x, first, (x + x2 - GAP) / 2, first + head)
-            capsule("score", "${v[Field.Score]}", "x${v[Field.Factor]}", (x + x2 + GAP) / 2, first, x2, first + head)
+            val middle = x + (x2 - x) * .34f
+            capsule("level", "${v[Field.Level]}", "", x, first, middle - GAP / 2, first + head)
+            capsule("score", "${v[Field.Score]}", "x${v[Field.Factor]}", middle + GAP / 2, first, x2, first + head)
         } else {
             val rank = RaceText.shows(v, RaceText.RANK)
             val laps = v[Field.Laps]
+            val aim = v[Field.Aim]
+            val destroy = aim == AIM_SHIPS
+            // Where only a time counts, the game shows neither the place nor the laps.
+            val timed = aim == AIM_LAP_TIME || aim == AIM_TIME
             val trial = v[Field.Event] == TRIAL
-            val middle = if (rank) x + (x2 - x) * .62f else if (trial) x + (x2 - x) * .4f else x2 + GAP / 2
+            val middle = if (rank || destroy) x + (x2 - x) * .62f else if (trial) x + (x2 - x) * .4f else x2 + GAP / 2
             if (rank) capsule("position", "${v[Field.Rank]}", "${v[Field.Cars]}", x, first, middle - GAP / 2, first + head)
-            capsule(
+            if (destroy) capsule("eliminations", "${v[Field.Eliminated]}", "${v[Field.AimCount]}", x, first, middle - GAP / 2, first + head)
+            if (!timed) capsule(
                 if (laps > 0) "laps" else "lap", if (v[Field.Lap] > 0) "${v[Field.Lap]}" else "", if (laps > 0) "$laps" else "",
-                if (rank) middle + GAP / 2 else x, first, if (rank) x2 else middle - GAP / 2, first + head,
+                if (rank || destroy) middle + GAP / 2 else x, first, if (rank || destroy) x2 else middle - GAP / 2, first + head,
             )
-            if (trial && !rank) target(v, middle + GAP / 2, first, x2, first + head)
+            if (timed) target(v, x, first, x2, first + head) else if (trial) target(v, middle + GAP / 2, first, x2, first + head)
         }
         val second = first + head + GAP
         // There are no weapons in the zone, and the game counts the laps that are done.
@@ -150,7 +156,7 @@ internal class WipeoutGauges : GameGauges() {
         val foot = last - gauges
         when {
             zone -> level(v, x, third, x2, foot - GAP)
-            v[Field.Lap] == 0 -> pilot(v, x, third, x2, foot - GAP)
+            v[Field.Lap] == 0 && v[Field.Aim] == 0 -> pilot(v, x, third, x2, foot - GAP)
             else -> times(v, x, third, x2, foot - GAP)
         }
         gauges(v, x, foot, x2, last)
@@ -209,19 +215,40 @@ internal class WipeoutGauges : GameGauges() {
         val high = y2 - y
         val from = x + 24
         val until = x2 - 22
-        say(name, until, y + 36, 17f, GLASS, Paint.Align.RIGHT)
+        say(name, until, y + 37, 19f, GLASS, Paint.Align.RIGHT)
         val rest = if (small.isEmpty()) 0f else say(small, until, y2 - 26, high * .25f, GLASS, Paint.Align.RIGHT, (until - from) * .4f) + 12
-        say(large, from, y2 - 25, min(high - 58, 102f), Pen.INK, width = until - from - rest, figures = true)
+        // The score of a long game has all of the width, above the small number.
+        if (large.length > 5) {
+            say(large, from, y + high * .61f, high * .28f, Pen.INK, width = until - from, figures = true)
+            return
+        }
+        // A long name reaches over the number.
+        say(large, from, y2 - 25, min(high - if (name.length > 10) 74 else 58, 102f), Pen.INK, width = until - from - rest, figures = true)
     }
 
-    /** In a time trial the time for the next medal, or the best one when he has them all. */
+    /** The time for the next medal. In a time trial it is the best one's when he has them all. */
     private fun Pen.target(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
         val best = v[Field.BestLap].takeIf { it >= 0 } ?: Int.MAX_VALUE
-        val (name, field, color) = MEDALS.firstOrNull { v[it.second] < best } ?: MEDALS.last()
+        val challenge = v[Field.Aim] != 0
+        val (name, field, color) = if (challenge) medal(v) else MEDALS.firstOrNull { v[it.second] < best } ?: MEDALS.last()
         glass(x, y, x2, y2)
-        say("next medal", x2 - 22, y + 36, 17f, GLASS, Paint.Align.RIGHT)
-        say(clock(v[field], 1), x + 24, y + (y2 - y) * .62f, (y2 - y) * .3f, color, width = x2 - x - 46, figures = true, steady = true)
+        say("next medal", x2 - 22, y + 37, 19f, GLASS, Paint.Align.RIGHT)
+        val time = v[if (challenge) Field.AimCount else field]
+        say(clock(time, 1), x + 24, y + (y2 - y) * .62f, (y2 - y) * .3f, color, width = x2 - x - 46, figures = true, steady = true)
         say(name, x2 - 22, y2 - 24, 24f, color, Paint.Align.RIGHT)
+    }
+
+    private fun medal(v: GamePanelFrame) = MEDALS[v[Field.Medal].coerceIn(MEDALS.indices)]
+
+    /** What it takes to win a challenge, in the game's words, or null where the page has it elsewhere. */
+    private fun aim(v: GamePanelFrame): String? {
+        val count = v[Field.AimCount]
+        return when (v[Field.Aim]) {
+            AIM_PLACE, AIM_WIN -> "finish $count${listOf("st", "nd", "rd").getOrElse(count - 1) { "th" }}"
+            AIM_SHIPS -> if (count == 1) "1 ship" else "$count ships"
+            AIM_LAPS -> if (count == 1) "1 lap" else "$count laps"
+            else -> null
+        }
     }
 
     // ---- The course -------------------------------------------------------------------------------
@@ -244,7 +271,7 @@ internal class WipeoutGauges : GameGauges() {
         line(x + 24, foot, x2 - 24, foot, EDGE_LINE, 3f)
         val scene = max(0, v[Field.Scene] - 1) % (COURSES.size * RUNS)
         val wide = say(COURSES[scene / RUNS], x + 28, y2 - 17, 24f, Pen.INK)
-        say("course ${scene % RUNS % 3 + 1}", x + 48 + wide, y2 - 17, 20f, GLASS)
+        say("course ${scene % RUNS % 3 + 1}", x + 48 + wide, y2 - 17, 24f, GLASS)
         if (tapped) return
         label(I18n.get("secondScreen.gauges.tapZoom"), x2 - 28, y2 - 17, 27f, GLASS, Paint.Align.RIGHT, width = 300f)
     }
@@ -365,26 +392,38 @@ internal class WipeoutGauges : GameGauges() {
         val emblem = 92f
         val under = y + 24 + large
         say(clock(v[Field.LapTime], 1), from, under, large, Pen.INK, width = until - from - emblem - 14, figures = true, steady = true)
-        emblem(v, until - emblem, y + 18, emblem, min(emblem, large + 14))
+        val aim = aim(v)
+        emblem(v, until - emblem, y + 18, emblem, min(emblem, large + if (aim != null) 2 else 14))
         val rows = ArrayList<Pair<String, Int>>()
-        if (v[Field.Event] == TRIAL) {
-            rows += "record" to v[Field.LapRecord]
+        val laps = v[Field.Laps]
+        val room = y2 - 14 - under
+        val trial = v[Field.Event] == TRIAL
+        if (trial || laps <= 1) {
+            if (trial) rows += "record" to v[Field.LapRecord]
             rows += "best" to v[Field.BestLap]
             rows += "last" to v[Field.LastLap]
         } else {
-            for (i in 0 until LAP_TIMES) rows += "lap ${i + 1}" to v.values[Field.Points.ordinal + LAPS_AT + i]
-            // As many as there is room for, with those that are done.
-            val fit = max(1, ((y2 - 14 - under) / ROW).toInt())
-            while (rows.size > max(1, v[Field.Laps].takeIf { it > 0 } ?: LAP_TIMES)) rows.removeAt(rows.lastIndex)
-            while (rows.size > fit) if (rows.last().second < 0) rows.removeAt(rows.lastIndex) else rows.removeAt(0)
+            for (i in 0 until min(laps, LAP_TIMES)) rows += "lap ${i + 1}" to v.values[Field.Points.ordinal + LAPS_AT + i]
+            // The game keeps no list of more laps, but it has the last one.
+            val over = v[Field.Lap] - 1
+            if (over > LAP_TIMES) rows += "lap $over" to v[Field.LastLap]
         }
-        val room = y2 - 14 - under
-        val step = min(room / rows.size, 54f)
+        // As many as there is room for, with those that are done.
+        val above = if (aim != null) 1 else 0
+        val fit = max(1, (room / ROW).toInt() - above)
+        if (!trial) while (rows.size > fit) if (rows.last().second < 0) rows.removeAt(rows.lastIndex) else rows.removeAt(0)
+        val step = min(room / (rows.size + above), 54f)
         val cap = min(27f, step * .56f)
-        val best = rows.filter { it.first.startsWith("lap") && it.second >= 0 }.minOfOrNull { it.second }
+        val lowest = y2 - 14 - (room - step * (rows.size + above)) / 2 - step * .22f
+        if (aim != null) {
+            val (name, _, color) = medal(v)
+            val base = lowest - step * rows.size
+            say(name, from, base, cap * .9f, color)
+            say(aim, until, base, cap, color, Paint.Align.RIGHT)
+        }
         rows.forEachIndexed { i, (name, time) ->
-            val base = under + (room - step * rows.size) / 2 + step * (i + 1) - step * .22f
-            val color = if (time == best) YELLOW else if (time < 0) FAINT else Pen.INK
+            val base = lowest - step * (rows.lastIndex - i)
+            val color = if (time < 0) FAINT else if (time == v[Field.BestLap] && name.startsWith("lap")) YELLOW else Pen.INK
             say(name, from, base, cap * .9f, GLASS)
             say(if (time < 0) "-:--.--" else clock(time, 2), until, base, cap, color, Paint.Align.RIGHT, steady = true)
         }
@@ -450,7 +489,7 @@ internal class WipeoutGauges : GameGauges() {
             say("$speed", until, y + 26 + cap, cap, Pen.INK, Paint.Align.RIGHT, figures = true)
             bar(from, y + 40 + cap, until, 40f, speedLines / GAUGE.toFloat(), BLUE)
             say("${v[Field.Health]}", until, y2 - 78, cap, written, Paint.Align.RIGHT, figures = true)
-            say("shield", from, y2 - 80, 26f, GLASS)
+            say(if (critical) "critical" else "shield", from, y2 - 80, 26f, if (low) SHINING else GLASS)
             bar(from, y2 - 64, until, 40f, part, color)
             return
         }
@@ -625,6 +664,12 @@ internal class WipeoutGauges : GameGauges() {
         const val OUT = 1 shl 16
         const val LAPS_AT = 48
         const val LAP_TIMES = 3
+        const val AIM_PLACE = 1
+        const val AIM_LAP_TIME = 2
+        const val AIM_SHIPS = 3
+        const val AIM_WIN = 4
+        const val AIM_LAPS = 5
+        const val AIM_TIME = 6
 
         /** The least height of a lap time. */
         const val ROW = 40f
