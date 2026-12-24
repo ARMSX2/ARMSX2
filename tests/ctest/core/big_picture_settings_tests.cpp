@@ -1007,6 +1007,78 @@ TEST_F(BigPictureNumbers, AGameWithoutANumberOfItsOwnStartsFromTheGlobalOne)
 	}
 }
 
+// Or the number would change with the global one.
+TEST_F(BigPictureNumbers, AGameKeepsTheNumberThatIsPickedAlsoWhenItIsTheGlobalOne)
+{
+	for (const Row& row : ROWS)
+	{
+		SCOPED_TRACE(row.key);
+		const Page page = PageOf(Game(), row);
+		const int global = row.IsSlider() ? 5 : 7;
+		Base().SetIntValue("Test", row.key, global);
+		Press(page, "Row");
+		if (row.IsSlider())
+		{
+			ClickTheMiddle(page);
+		}
+		else
+		{
+			PressInWindow(page, row, ICON_FA_KEYBOARD);
+			PressInWindow(page, row, "##value");
+			for (const bool down : {true, false})
+			{
+				ImGui::GetIO().AddKeyEvent(ImGuiKey_Backspace, down);
+				Frame(page);
+			}
+			EXPECT_FALSE(Game().ContainsValue("Test", row.key)) << "an empty box holds no number";
+			ImGui::GetIO().AddInputCharactersUTF8(row.typed_seven);
+			Frame(page);
+			Frame(page);
+		}
+		EXPECT_EQ(Stored(Game(), row), static_cast<float>(global));
+		EXPECT_FALSE(SettingsWereChanged()) << "the global one";
+		PressOk(page);
+		EndOfFrame();
+	}
+}
+
+// Confirm takes hold of a slider and lets go of it again. Cancel lets go of it too.
+TEST_F(BigPictureNumbers, AControllerPicksTheNumberOfASliderWithConfirm)
+{
+	ImGuiContext& g = *ImGui::GetCurrentContext(); // ImGuiKey_NavGamepadCancel looks there
+	g.IO.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+	for (const Row& row : ROWS)
+	{
+		if (!row.IsSlider())
+			continue;
+		for (const bool confirm : {false, true})
+		{
+			SCOPED_TRACE(fmt::format("{} {}", row.key, confirm));
+			const Page page = PageOf(Game(), row);
+			Base().SetIntValue("Test", row.key, 3);
+			Press(page, "Row");
+			PressInWindow(page, row, "##value");
+			ASSERT_NE(ImGui::GetActiveID(), 0u);
+			EXPECT_FALSE(Game().ContainsValue("Test", row.key));
+			if (confirm)
+			{
+				PressInWindow(page, row, "##value");
+			}
+			else
+			{
+				for (const bool down : {true, false})
+				{
+					g.IO.AddKeyEvent(ImGuiKey_NavGamepadCancel, down);
+					Frame(page);
+				}
+			}
+			ASSERT_EQ(ImGui::GetActiveID(), 0u);
+			EXPECT_EQ(Stored(Game(), row), confirm ? 3.0f : -1.0f);
+			PressOk(page);
+		}
+	}
+}
+
 TEST_F(BigPictureNumbers, AGameCanGoBackToTheGlobalNumber)
 {
 	for (const Row& row : ROWS)

@@ -661,7 +661,7 @@ namespace FullscreenUI
 			PopNumberWindowStyle();
 		}
 
-		// Draws a slider or a text box over the rest of the line. Returns what `draw` does: whether the number was changed.
+		// Draws a slider or a text box over the rest of the line. Returns what `draw` does: whether there is a number to store.
 		template <typename F>
 		bool DrawNumberField(const F& draw)
 		{
@@ -686,18 +686,24 @@ namespace FullscreenUI
 			return changed;
 		}
 
+		// Returns whether `number` was changed, or with `pick_shown` also whether the player let go of the slider where it was.
 		template <typename T>
-		bool DrawNumberSlider(T* number, T min_value, T max_value, const char* format)
+		bool DrawNumberSlider(T* number, T min_value, T max_value, const char* format, bool pick_shown)
 		{
 			constexpr ImGuiDataType type = std::is_same_v<T, float> ? ImGuiDataType_Float : ImGuiDataType_S32;
-			return DrawNumberField(
-				[&] { return ImGui::SliderScalar("##value", type, number, &min_value, &max_value, format, ImGuiSliderFlags_NoInput); });
+			return DrawNumberField([&] {
+				// After Cancel nothing holds the slider any more when the frame begins.
+				const bool held = (ImGui::GetActiveID() == ImGui::GetID("##value"));
+				const bool changed = ImGui::SliderScalar("##value", type, number, &min_value, &max_value, format, ImGuiSliderFlags_NoInput);
+				return changed || (pick_shown && held && !ImGui::IsItemActive());
+			});
 		}
 
 		// A line with a number, after a label if there is one, and buttons that change it by `step`, let the player type it, or
-		// leave none. While `typing` is set it is a text box instead. Returns whether `number` was changed.
+		// leave none. While `typing` is set it is a text box instead. Returns whether `number` was changed, or with `pick_shown`
+		// also whether the player typed the same one.
 		template <typename T>
-		bool DrawNumberBox(const char* label, std::optional<T>* number, T step, const char* format, bool* typing)
+		bool DrawNumberBox(const char* label, std::optional<T>* number, T step, const char* format, bool* typing, bool pick_shown)
 		{
 			const ImVec2& padding(ImGui::GetStyle().FramePadding);
 			const float line_y = ImGui::GetCursorPosY();
@@ -725,11 +731,21 @@ namespace FullscreenUI
 
 				ImGui::SetCursorPosY(line_y);
 				return DrawNumberField([&] {
-					if (!ImGui::InputText("##value", text, std::size(text), ImGuiInputTextFlags_CharsDecimal))
+					// The box itself returns only whether the text differs from `text`.
+					bool edited = false;
+					const auto on_edit = [](ImGuiInputTextCallbackData* data) {
+						*static_cast<bool*>(data->UserData) = true;
+						return 0;
+					};
+					if (!ImGui::InputText("##value", text, std::size(text), ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_CallbackEdit, on_edit, &edited) &&
+						!(pick_shown && edited))
+					{
 						return false;
+					}
 
-					*number = StringUtil::FromChars<T>(text).value_or(shown);
-					return (number->value() != shown);
+					const std::optional<T> typed = StringUtil::FromChars<T>(text);
+					*number = typed.value_or(shown);
+					return typed.has_value() && (pick_shown || typed.value() != shown);
 				});
 			}
 
@@ -785,9 +801,11 @@ namespace FullscreenUI
 			if (!BeginNumberWindow(title, 500.0f, 192.0f + (global_line ? LINE_HEIGHT : 0.0f)))
 				return;
 
+			// A game without a number of its own shows the global one. When the player picks just that, the game keeps it.
+			const bool pick_shown = game_settings && !value.has_value();
 			std::optional<T> number = GetEffectiveNumber<T>(*bsi, section, key, default_value) * multiplier;
-			if (step.has_value() ? DrawNumberBox<T>(nullptr, &number, step.value() * multiplier, format, &typing) :
-								   DrawNumberSlider<T>(&number.value(), min_value * multiplier, max_value * multiplier, format))
+			if (step.has_value() ? DrawNumberBox<T>(nullptr, &number, step.value() * multiplier, format, &typing, pick_shown) :
+								   DrawNumberSlider<T>(&number.value(), min_value * multiplier, max_value * multiplier, format, pick_shown))
 			{
 				if (number.has_value())
 					number = number.value() / multiplier;
@@ -876,7 +894,7 @@ void FullscreenUI::DrawIntRectSetting(SettingsInterface* bsi, const char* title,
 		ImGui::PushID(i);
 
 		std::optional<int> number = GetEffectiveNumber<int>(*bsi, section, keys[i], defaults[i]);
-		if (DrawNumberBox(Host::TranslateToCString(TR_CONTEXT, labels[i]), &number, step_value, format, &typing))
+		if (DrawNumberBox(Host::TranslateToCString(TR_CONTEXT, labels[i]), &number, step_value, format, &typing, game_settings && !values[i].has_value()))
 			StoreNumber(bsi, section, keys[i], number, defaults[i], min_value, max_value);
 
 		ImGui::PopID();
@@ -5357,7 +5375,7 @@ void FullscreenUI::DrawControllerSettingsPage()
 
 			if (BeginNumberWindow(freq_label.c_str(), 500.0f, 192.0f))
 			{
-				if (DrawNumberSlider(&frequency, 0, 60, FSUI_CSTR("Toggle every %d frames")))
+				if (DrawNumberSlider(&frequency, 0, 60, FSUI_CSTR("Toggle every %d frames"), false))
 				{
 					if (frequency == 0)
 						bsi->DeleteValue(section, freq_key.c_str());
