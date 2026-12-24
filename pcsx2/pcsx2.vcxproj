@@ -791,6 +791,7 @@
     <ClCompile Include="GamePanels\DevilMayCry3.cpp" />
     <ClCompile Include="GamePanels\DirgeOfCerberus.cpp" />
     <ClCompile Include="GamePanels\KingdomHearts.cpp" />
+    <ClCompile Include="GamePanels\Persona4.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

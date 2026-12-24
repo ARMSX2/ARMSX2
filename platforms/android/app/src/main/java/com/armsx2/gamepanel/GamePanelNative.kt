@@ -46,6 +46,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     DirgeOfCerberus(::DirgeGauges),
     SlyCooper(::ThiefGauges),
     KingdomHearts(::HeartsGauges),
+    Persona4(::PersonaGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -72,7 +73,8 @@ internal enum class Field {
     GadgetL1, GadgetL2, GadgetR2, Goals, Gems, DarkEco, LightEco, Guns, Powers, Changed, Event, Pilot, LapRecord,
     Factor, Aim, Medal, AimCount, Eliminated,
     StoryStep, Materia, MateriaLevel, Ailments, Chain, Chosen, BagRows, Bagged, BagCap, Killchains, Accuracy, Criticals, Tasks,
-    Chapter, Lives, Charms, Bottles, BottlesCap, Points,
+    Chapter, Lives, Charms, Bottles, BottlesCap, PersonaPlace, Day, TimeOfDay, Weather, PersonaLevel, Missing, Mapped,
+    Points,
 }
 
 /** One sample of a game's own gauges. */

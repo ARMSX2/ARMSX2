@@ -158,6 +158,7 @@ namespace GamePanels
 	extern const Panel DIRGE_OF_CERBERUS_PANEL;
 	extern const Panel SLY_COOPER_PANEL;
 	extern const Panel KINGDOM_HEARTS_PANEL;
+	extern const Panel PERSONA_4_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);
