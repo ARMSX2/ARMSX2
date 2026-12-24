@@ -276,9 +276,8 @@ internal class DawnGauges : GameGauges() {
             val left = x + i * step
             val number = SUPPLIES or (thing and 255)
             val cell = numbers?.indexOfFirst { it.toInt() == number } ?: -1
-            if (cell < 0 || !icon("things", cell, left, above, step - 60f, high - 30f)) box(left + 20f, above + 4f, step - 92f, high - 40f, FELT, 12f)
-            write("${thing ushr 8}", left + step - 26f, above + high - 78f, 46f, IVORY, RIGHT)
-            name(number, left + 2f, above + high - 32f, 34f, step - 10f, middle = true)
+            if (cell < 0 || !icon("things", cell, left, above, step - 60f, high)) box(left + 20f, above + 4f, step - 92f, high - 8f, FELT, 12f)
+            write("${thing ushr 8}", left + step - 26f, above + high - 54f, 50f, IVORY, RIGHT)
         }
     }
 
