@@ -846,6 +846,13 @@ Java_kr_co_iefriends_pcsx2_NativeApp_logoutAchievements(JNIEnv *env, jclass claz
     Host::RunOnCPUThread([]() { Achievements::Logout(); }, /*block=*/true);
 }
 
+// Waits for the server, for up to that many seconds. Call it off the UI thread.
+extern "C"
+JNIEXPORT void JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_flushAchievements(JNIEnv *env, jclass clazz, jfloat seconds) {
+    Achievements::FlushPendingRequests(seconds);
+}
+
 // Persist the base layer if anything changed. Under the settings lock because the base layer is
 // shared with the CPU thread: Host::SetBase*/Get* lock per call, and INISettingsInterface::Save only
 // serialises against another Load/Save, so without the lock it reads m_ini mid-write, and a write

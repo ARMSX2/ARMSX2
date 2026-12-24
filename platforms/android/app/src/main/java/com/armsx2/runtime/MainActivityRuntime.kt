@@ -648,7 +648,18 @@ open class MainActivityRuntime : ComponentActivity() {
         private fun finishToLauncherIfRequested() {
             if (quitAfterStop) {
                 quitAfterStop = false
-                instance?.runOnUiThread { instance?.finishAndRemoveTask() }
+                finishApp()
+            }
+        }
+
+        /** Ends the app and with it the process (onDestroy). An achievement that is still on its way to the
+         *  server gets [FINISH_ACHIEVEMENTS_WAIT_S] to arrive first. A game that is started in that time stays open. */
+        private fun finishApp() {
+            auxScope.launch(Dispatchers.IO) {
+                NativeApp.flushAchievements(FINISH_ACHIEVEMENTS_WAIT_S)
+                instance?.runOnUiThread {
+                    if (eState.value == EmuState.STOPPED && !vmRunLoopActive) instance?.finishAndRemoveTask()
+                }
             }
         }
 
@@ -707,13 +718,13 @@ open class MainActivityRuntime : ComponentActivity() {
         /** Fully exit the app (the library Exit button and hold-back gesture route
          *  here). VM-safe: if a game is running, flush it first (quitAfterStop +
          *  async stop(), which finishes once the VM unwinds via the STOPPED branch);
-         *  if already stopped, finish immediately. Never finish inline on a running
+         *  if already stopped, finish without a stop. Never finish inline on a running
          *  VM — stop() is async and inline finish would skip the memcard/savestate
          *  flush (the same reason QUIT_APP uses the latch). */
         @JvmStatic
         fun exitApp() {
             if (eState.value == EmuState.STOPPED && !vmStopInProgress && !vmRunLoopActive) {
-                instance?.runOnUiThread { instance?.finishAndRemoveTask() }
+                finishApp()
             } else {
                 quitAfterStop = true
                 stop()
@@ -2089,6 +2100,9 @@ open class MainActivityRuntime : ComponentActivity() {
 
         /** How long the end of the app waits for its autosave. The shutdown after it waits up to five seconds more. */
         private const val FINISH_AUTOSAVE_WAIT_MS = 5_000L
+
+        /** The longest wait of [finishApp], as long as on the desktop. */
+        private const val FINISH_ACHIEVEMENTS_WAIT_S = 10f
 
         private var autosaveIntervalJob: kotlinx.coroutines.Job? = null
 

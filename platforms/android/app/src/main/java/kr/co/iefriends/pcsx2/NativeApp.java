@@ -497,6 +497,11 @@ public class NativeApp {
 	 *  seconds: callers MUST dispatch off the Main thread. */
 	public static native void logoutAchievements();
 
+	/** Gives the unlocks and scores that are on their way to RetroAchievements up to that many
+	 *  seconds to arrive, those of a game that has ended too. Returns at once when there are none.
+	 *  Callers MUST dispatch off the Main thread. */
+	public static native void flushAchievements(float seconds);
+
 	/** True iff the rcheevos hardcore flag is currently set. The Kotlin
 	 *  achievements panel polls this for the badge / button colour. */
 	public static native boolean isHardcoreMode();
