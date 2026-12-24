@@ -13,6 +13,9 @@
 
 #include <cstdlib>
 #include <gtest/gtest.h>
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 #if defined(__linux__) && GTEST_HAS_DEATH_TEST && defined(PCSX2_RECOMPILER_TESTS)
 namespace
@@ -82,6 +85,31 @@ namespace
 	TEST(GsPacingIO, DmaBusyFixCompletesHeldVif1BeforeRegisterWrite)
 	{
 		EXPECT_EXIT(std::_Exit(CheckVifRegisterWrite()), ::testing::ExitedWithCode(0), "");
+	}
+
+	int CheckGifRegisterWrite()
+	{
+		alarm(20); // a store that does not end ends the process
+		SeedHolds();
+		EmuConfig.Gamefixes.DMABusyHack = true;
+		constexpr u32 gif_bit = 1u << DMAC_GIF;
+		psHu32(DMAC_STAT) = 0;
+		psHu32(DMAC_ENABLER) = 0;
+		dmacRegs.ctrl._u32 = 1;
+		gifch.chcr._u32 = 0x101;
+		gifch.qwc = 0;
+		gif.gspath3done = true;
+		hwWrite32<0x0a>(D2_TADR, 0x1000);
+		if (GSPace::HeldSignalsForTest() != 5 || ((cpuRegs.interrupt | cpuRegs.dmastall) & gif_bit))
+			return 1;
+		if (gifch.chcr.STR || !(psHu32(DMAC_STAT) & gif_bit))
+			return 2;
+		return gifch.tadr == 0x1000 ? 0 : 3;
+	}
+
+	TEST(GsPacingIO, DmaBusyFixCompletesHeldGifBeforeRegisterWrite)
+	{
+		EXPECT_EXIT(std::_Exit(CheckGifRegisterWrite()), ::testing::ExitedWithCode(0), "");
 	}
 
 	int CheckRegisterPolls()

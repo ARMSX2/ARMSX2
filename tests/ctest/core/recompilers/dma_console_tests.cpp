@@ -567,6 +567,7 @@ TEST_F(DmaConsole, AWaitingPath3DoesNotSetP3Q)
 
 constexpr u32 VifItop(u32 v) { return 0x04000000u | v; }
 constexpr u32 kFlushE = 0x10000000u, kFlush = 0x11000000u, kFlushA = 0x13000000u;
+constexpr u32 kMaskPath3 = 0x06008000u, kMaskPath3Off = 0x06000000u;
 constexpr u32 kVifStatVew = 1u << 2, kVifStatVgw = 1u << 3;
 constexpr u32 kVu1Busy = 0x100, kVu1TStop = 0x400;
 
@@ -707,7 +708,8 @@ protected:
 				VU0.VI[REG_VPU_STAT].UL = 0;
 				vif0.waitforvu = vif1.waitforvu = false;
 				vif1Regs.stat.VGW = false;
-				vif0ch.chcr.STR = vif1ch.chcr.STR = false;
+				vif0ch.chcr.STR = vif1ch.chcr.STR = gifch.chcr.STR = false;
+				spr0ch.chcr.STR = spr1ch.chcr.STR = false;
 			} while (done.wait_for(std::chrono::microseconds(10)) != std::future_status::ready);
 			return true;
 		});
@@ -1609,6 +1611,195 @@ TEST_F(Vif1Fifo, AStoreToABusyD1EndsWhileTheDmaWaitsForTheStallAddress)
 	memWrite32(DMAC_STADR, Addr(5));
 	ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D1_CHCR)); }));
 	EXPECT_EQ(memRead32(VIF1_MARK), 6u);
+}
+
+// What the GIF or its DMA waits for.
+enum class D2Wait
+{
+	None,
+	Mask, // VIF1 has masked path 3
+	Path2, // path 2 is in the middle of a packet
+	Pause, // GIF_CTRL.PSE
+	StallAddress,
+	Mfifo, // the ring has no data
+	Vif1, // VIF1 waits for the end of path 3's packet, and goes on before the next one
+};
+
+// Tests that write to the scratchpad.
+class Vif1FifoBusySpr : public Vif1Fifo
+{
+protected:
+	void SetUp() override
+	{
+		Vif1Fifo::SetUp();
+		std::memcpy(m_scratch, eeMem->Scratch, sizeof(m_scratch));
+	}
+	void TearDown() override
+	{
+		std::memcpy(eeMem->Scratch, m_scratch, sizeof(m_scratch));
+		Vif1Fifo::TearDown();
+	}
+
+private:
+	u8 m_scratch[Ps2MemSize::Scratch];
+};
+
+class Vif1FifoBusyD2 : public Vif1FifoBusySpr, public ::testing::WithParamInterface<D2Wait>
+{
+};
+
+// A store to a running D2 ends too while the GIF cannot take the DMA's data. It changes nothing, and the DMA goes on after
+// the wait. If nothing is in the way, the DMA ends within the store, and the store counts.
+TEST_P(Vif1FifoBusyD2, AStoreEndsWhileTheGifWaits)
+{
+	const D2Wait wait = GetParam();
+	Begin(Vu1::MicroVu);
+	EmuConfig.Gamefixes.DMABusyHack = true;
+
+	// A chain of two packets of 24 quadwords, which is more than the GIF's FIFO holds.
+	constexpr u32 kTagRefs = 4, kPath2 = 128, kSplit = 64;
+	const bool refs = wait == D2Wait::StallAddress;
+	const u32 first = refs ? 64 : 1, last = refs ? 1 : 25;
+	Qw(0)[0] = TagLo(BuildGifPacket(first, 23, true), refs ? kTagRefs : kTagCnt);
+	Qw(0)[1] = Addr(first);
+	Qw(last)[0] = TagLo(BuildGifPacket(last + 1, 23, true), kTagEnd);
+
+	if (wait == D2Wait::Mask)
+		ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, kMaskPath3}));
+	else if (wait == D2Wait::Path2)
+	{
+		BuildDirect(kPath2, 2 * kSplit);
+		KickVifNormal(kPath2, kSplit);
+		ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D1_CHCR)); }));
+	}
+	else if (wait == D2Wait::Pause)
+		memWrite32(GIF_CTRL, 8);
+	else if (wait == D2Wait::StallAddress)
+	{
+		memWrite32(DMAC_CTRL, 1 | (STD_GIF << 6));
+		memWrite32(DMAC_STADR, Addr(first));
+	}
+	else if (wait == D2Wait::Mfifo)
+	{
+		std::memcpy(eeMem->Scratch, Qw(0), 50 * 16);
+		std::memset(Qw(0), 0, 50 * 16);
+		memWrite32(DMAC_CTRL, 1 | (MFD_GIF << 2));
+		memWrite32(DMAC_RBOR, Addr(0));
+		memWrite32(DMAC_RBSR, 0xFF0);
+		memWrite32(D8_MADR, Addr(0));
+		memWrite32(D8_SADR, 0);
+	}
+	memWrite32(D2_TADR, Addr(0));
+	memWrite32(D2_QWC, 0);
+	memWrite32(D2_CHCR, 0x105); // chain, STR
+	if (wait == D2Wait::Vif1)
+		ASSERT_NO_FATAL_FAILURE(Store({kFlushA, kMaskPath3, kVifNop, kVifNop}));
+	ASSERT_TRUE(Str(memRead32(D2_CHCR)));
+
+	const u64 start = cpuRegs.cycle;
+	ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to D2_TADR", []() { memWrite32(D2_TADR, Addr(256)); }));
+	EXPECT_EQ(cpuRegs.cycle, start) << "the store cost time";
+	const bool ends = wait == D2Wait::None;
+	EXPECT_EQ(Str(memRead32(D2_CHCR)), !ends);
+	EXPECT_EQ(memRead32(D2_TADR) == Addr(256), ends);
+	for (u32 i = 0; i < 1000; i++)
+		Step();
+	EXPECT_EQ(Str(memRead32(D2_CHCR)), !ends);
+	EXPECT_EQ((memRead32(DMAC_STAT) & (1u << DMAC_GIF)) != 0, ends);
+
+	if (wait == D2Wait::Mask || wait == D2Wait::Vif1)
+		ASSERT_NO_FATAL_FAILURE(Store({kVifNop, kVifNop, kVifNop, kMaskPath3Off}));
+	else if (wait == D2Wait::Path2)
+		KickVifNormal(kPath2 + kSplit, kSplit + 2);
+	else if (wait == D2Wait::Pause)
+		memWrite32(GIF_CTRL, 0);
+	else if (wait == D2Wait::StallAddress)
+		memWrite32(DMAC_STADR, Addr(first + 24));
+	else if (wait == D2Wait::Mfifo)
+	{
+		memWrite32(D8_QWC, 50);
+		memWrite32(D8_CHCR, 0x100);
+	}
+	ASSERT_NO_FATAL_FAILURE(RunUntil([]() { return !Str(memRead32(D2_CHCR)) && gif_fifo.fifoSize == 0; }));
+	EXPECT_NE(memRead32(DMAC_STAT) & (1u << DMAC_GIF), 0u);
+	u32 sent = 0;
+	for (const gif_test_hooks::GsPacket& p : m_packets)
+		sent += p.path == GIF_PATH_3 ? p.size : 0;
+	EXPECT_EQ(sent, 48u * 16);
+}
+
+std::string D2WaitName(const ::testing::TestParamInfo<D2Wait>& info)
+{
+	static constexpr const char* kNames[] = {"None", "Mask", "Path2", "Pause", "StallAddress", "Mfifo", "Vif1"};
+	return kNames[static_cast<u32>(info.param)];
+}
+
+INSTANTIATE_TEST_SUITE_P(Waits, Vif1FifoBusyD2,
+	::testing::Values(D2Wait::None, D2Wait::Mask, D2Wait::Path2, D2Wait::Pause, D2Wait::StallAddress, D2Wait::Mfifo, D2Wait::Vif1),
+	D2WaitName);
+
+// The same for the scratchpad's channels. They wait for nothing, but at an address without memory they never go on.
+TEST_F(Vif1FifoBusySpr, AStoreToABusyScratchpadChannelEndsAtAnAddressWithoutMemory)
+{
+	constexpr u32 kNowhere = 0x13000000;
+	struct Channel
+	{
+		const char* name;
+		u32 chcr, madr, qwc;
+	};
+	for (const Channel& d : {Channel{"D8", D8_CHCR, D8_MADR, D8_QWC}, Channel{"D9", D9_CHCR, D9_MADR, D9_QWC}})
+	{
+		SCOPED_TRACE(d.name);
+		Begin(Vu1::MicroVu);
+		EmuConfig.Gamefixes.DMABusyHack = true;
+		memWrite32(d.madr, kNowhere);
+		memWrite32(d.qwc, 4);
+		memWrite32(d.chcr, 0x100);
+		ASSERT_TRUE(Str(memRead32(d.chcr)));
+		ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to QWC", [&d]() { memWrite32(d.qwc, 7); }));
+		EXPECT_TRUE(Str(memRead32(d.chcr)));
+		EXPECT_EQ(memRead32(d.qwc), 4u);
+		EXPECT_EQ(memRead32(d.madr), kNowhere);
+		memWrite32(d.chcr, 0);
+	}
+}
+
+// A chain that has all it needs ends within the store, also over tags without data.
+TEST_F(Vif1FifoBusySpr, AStoreToABusyScratchpadChannelEndsItsChain)
+{
+	for (const bool to : {false, true})
+	{
+		SCOPED_TRACE(to ? "to the scratchpad" : "from the scratchpad");
+		Begin(Vu1::MicroVu);
+		EmuConfig.Gamefixes.DMABusyHack = true;
+		std::memset(eeMem->Scratch, 0, Ps2MemSize::Scratch);
+		u32* const q = to ? Qw(0) : reinterpret_cast<u32*>(eeMem->Scratch);
+		// Without data, without data, two quadwords, without data, one quadword.
+		const u32 tags[][2] = {{0, 0}, {1, 0}, {2, 2}, {5, 0}, {6, 1}};
+		for (u32 i = 0; i < 5; i++)
+		{
+			q[tags[i][0] * 4] = TagLo(tags[i][1], i == 4 ? kTagEnd : kTagCnt);
+			q[tags[i][0] * 4 + 1] = to ? 0 : Addr(0x100 + tags[i][0]);
+		}
+		q[3 * 4] = 0x33;
+		q[4 * 4] = 0x44;
+		q[7 * 4] = 0x77;
+		const u32 chcr = to ? D9_CHCR : D8_CHCR;
+		const u32 qwc = to ? D9_QWC : D8_QWC;
+		memWrite32(to ? D9_SADR : D8_SADR, 0);
+		memWrite32(qwc, 0);
+		if (to)
+			memWrite32(D9_TADR, Addr(0));
+		memWrite32(chcr, 0x104);
+		ASSERT_TRUE(Str(memRead32(chcr)));
+		ASSERT_NO_FATAL_FAILURE(Ends("the EE's store to QWC", [qwc]() { memWrite32(qwc, 7); }));
+		EXPECT_FALSE(Str(memRead32(chcr)));
+		EXPECT_EQ(memRead32(qwc), 7u);
+		const u32* const at = to ? reinterpret_cast<const u32*>(eeMem->Scratch) : nullptr;
+		EXPECT_EQ(to ? at[0] : Qw(0x102)[0], 0x33u);
+		EXPECT_EQ(to ? at[4] : Qw(0x103)[0], 0x44u);
+		EXPECT_EQ(to ? at[8] : Qw(0x106)[0], 0x77u);
+	}
 }
 
 // With STAT.FDR set FQC counts what the GS sends, whatever the EE stored before.

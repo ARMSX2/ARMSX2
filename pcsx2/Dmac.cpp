@@ -445,6 +445,19 @@ static auto vifDmaState(const int idx)
 		vifXch.chcr._u32, vifXch.qwc, vifXch.tadr, vifXRegs.stat._u32);
 }
 
+// The same for the GIF.
+static auto gifDmaState()
+{
+	return std::make_tuple(gif_fifo.fifoSize, gif.gifstate, gif.gspath3done, gifch.chcr._u32, gifch.qwc, gifch.madr, gifch.tadr,
+		gifRegs.stat._u32);
+}
+
+// The same for a DMA channel of the scratchpad.
+static auto sprDmaState(const DMACh& ch)
+{
+	return std::make_tuple(ch.chcr._u32, ch.qwc, ch.madr, ch.tadr, ch.sadr);
+}
+
 // Returns TRUE if the caller should do writeback of the register to eeHw; false if the
 // register has no writeback, or if the writeback is handled internally.
 template< uint page >
@@ -462,7 +475,7 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 		if ((psHu32(mem & ~0xff) & 0x100) && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER + 2))
 		{
 			//DevCon.Warning("Gamefix: Write to DMA addr %x while STR is busy!", mem);
-			// If a turn does not take a VIF on, the VIF waits for an event or for the EE, and both come after this write. The
+			// If a turn does not take the DMA on, it waits for an event or for the EE, and both come after this write. The
 			// write is dropped, and the DMA goes on by the event that the turn, or the end of the wait, schedules.
 			while (psHu32(mem & ~0xff) & 0x100)
 			{
@@ -500,9 +513,14 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 						break;
 					}
 					case 0xA0: // GIF
+					{
+						const auto before = gifDmaState();
 						gifInterrupt();
+						if (gifDmaState() == before && !(GSPace::PacingOn() && GSPace::OnHeldChannelWrite(DMAC_GIF, true)))
+							return false;
 						cpuRegs.interrupt &= ~(1 << DMAC_GIF);
 						break;
+					}
 					case 0xB0: // IPUFROM
 						[[fallthrough]];
 					case 0xB4: // IPUTO
@@ -512,13 +530,23 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 							return false;
 						break;
 					case 0xD0: // SPRFROM
+					{
+						const auto before = sprDmaState(spr0ch);
 						SPRFROMinterrupt();
+						if (sprDmaState(spr0ch) == before)
+							return false;
 						cpuRegs.interrupt &= ~(1 << DMAC_FROM_SPR);
 						break;
+					}
 					case 0xD4: // SPRTO
+					{
+						const auto before = sprDmaState(spr1ch);
 						SPRTOinterrupt();
+						if (sprDmaState(spr1ch) == before)
+							return false;
 						cpuRegs.interrupt &= ~(1 << DMAC_TO_SPR);
 						break;
+					}
 					default:
 						return false;
 				}
