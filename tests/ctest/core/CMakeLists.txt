@@ -114,6 +114,7 @@ add_pcsx2_test(core_test
 	god_hand_tests.cpp
 	final_fantasy_x_tests.cpp
 	shaolin_monks_tests.cpp
+	devil_may_cry_2_tests.cpp
 	devil_may_cry_3_tests.cpp
 	dirge_of_cerberus_tests.cpp
 	kingdom_hearts_tests.cpp
