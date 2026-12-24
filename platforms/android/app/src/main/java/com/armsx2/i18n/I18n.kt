@@ -1009,6 +1009,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "exitsave.failed.title" to "The state was not saved. Close anyway?",
     "exitsave.failed.card" to "The game kept writing to its memory card.",
     "exit.achievements.waiting" to "ARMSX2 is still sending to RetroAchievements. It closes in a few seconds.",
+    "exit.filesBusy" to "ARMSX2 is still working on your files and stays open. Choose Exit again when it is done.",
     "autosave.failed" to "The autosave failed.",
     "hotkeys.backOpensMenu.label" to "Back button opens the menu",
     "hotkeys.backOpensMenu.description" to "In-game, the Android Back button or gesture opens the pause menu (like NetherSX2). If your Back button is taken over by another app (e.g. Assistant), map a spare button to the “Menu / Pause” hotkey above instead.",

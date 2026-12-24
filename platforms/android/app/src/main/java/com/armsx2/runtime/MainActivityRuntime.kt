@@ -655,7 +655,8 @@ open class MainActivityRuntime : ComponentActivity() {
 
         /** Ends the app and with it the process (onDestroy). An achievement that is still on its way to the
          *  server gets [FINISH_ACHIEVEMENTS_WAIT_S] to arrive first. The app can be used in that time: with a game that is
-         *  started then, or a backup, a restore or the like that is still under way, it stays open ([canFinish]). */
+         *  started then, or a backup, a restore or the like that is still under way, it stays open ([canFinish]). For the
+         *  latter it says why: the player is back in the library. */
         private fun finishApp() {
             auxScope.launch(Dispatchers.IO) {
                 // A server that answers soon is not worth a message.
@@ -663,7 +664,11 @@ open class MainActivityRuntime : ComponentActivity() {
                     instance?.runOnUiThread { com.armsx2.ui.WelcomeBanner.show(com.armsx2.i18n.I18n.get("exit.achievements.waiting")) }
                     NativeApp.flushAchievements(FINISH_ACHIEVEMENTS_WAIT_S)
                 }
-                instance?.runOnUiThread { if (canFinish()) instance?.finishAndRemoveTask() }
+                instance?.runOnUiThread {
+                    if (canFinish()) instance?.finishAndRemoveTask()
+                    else if (eState.value == EmuState.STOPPED && !vmRunLoopActive)
+                        com.armsx2.ui.WelcomeBanner.show(com.armsx2.i18n.I18n.get("exit.filesBusy"))
+                }
             }
         }
 
