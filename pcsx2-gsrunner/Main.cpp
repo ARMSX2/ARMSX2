@@ -1248,7 +1248,8 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  -verify-hash-memo: Check the hardware renderer's memo of texture hashes and the write stamps "
 						 "it relies on. Every memo hit also hashes the texture afresh and compares, and at every frame "
 						 "boundary each page of local memory is hashed to find stores that were not marked. Prints one "
-						 "HASH-MEMO-VERIFY line at exit and exits non-zero on a mismatch or a missed writer.\n");
+						 "HASH-MEMO-VERIFY line at exit and exits non-zero on a mismatch, a missed writer or a page "
+						 "that does not hold what it was filled with.\n");
 	std::fprintf(stderr, "  -verify-block-hash: Check the hardware renderer's per-block hash cache and the marks it relies on. "
 						 "Every window keyed through the cache has each of its blocks hashed afresh and compared with "
 						 "the cached hash, and is keyed again without the cache, which must give the same key. Prints "
@@ -2574,18 +2575,18 @@ static void WriteStatsJson(const std::string& path)
 }
 
 // Prints what -verify-hash-memo found. False if the memo returned a hash that a fresh one disagrees with,
-// or a store into local memory went unmarked.
+// a store into local memory went unmarked, or a page did not hold what it was last filled with.
 bool GSRunner::ReportHashMemoVerify()
 {
 	if (!s_verify_hash_memo)
 		return true;
 
 	const GSTextureCache::HashMemoVerifyReport report = GSTextureCache::GetHashMemoVerifyReport();
-	const std::string line = fmt::format("HASH-MEMO-VERIFY hits={} mismatches={} sweeps={} missed_writers={}",
-		report.hits, report.mismatches, report.sweeps, report.missed_writers);
+	const std::string line = fmt::format("HASH-MEMO-VERIFY hits={} mismatches={} sweeps={} missed_writers={} wrong_fills={}",
+		report.hits, report.mismatches, report.sweeps, report.missed_writers, report.wrong_fills);
 	Console.WriteLn(line);
 	std::fprintf(stderr, "%s\n", line.c_str());
-	return report.mismatches == 0 && report.missed_writers == 0;
+	return report.mismatches == 0 && report.missed_writers == 0 && report.wrong_fills == 0;
 }
 
 // Prints what -verify-block-hash found. False if a cached block hash was stale, which is a store into local

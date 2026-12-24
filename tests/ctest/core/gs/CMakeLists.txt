@@ -133,6 +133,7 @@ add_pcsx2_test(gs_vertex_tests
 	gs_frame_depth_same_address_tests.cpp
 	gs_shared_address_target_tests.cpp
 	gs_stale_target_walk_tests.cpp
+	gs_still_clear_tests.cpp
 	gs_allocation_failure_tests.cpp
 	gs_preload_target_source_tests.cpp
 	gs_target_update_tests.cpp

@@ -687,6 +687,68 @@ void GSLocalMemory::MarkAllPagesWritten()
 	s_total_mark_all_events.fetch_add(1, std::memory_order_relaxed);
 }
 
+// (old & mask) | fill, for a fill with no bits under the mask: one bit select (BIF) instead of an AND and an ORR, which
+// is a quarter of the masked fill's loop. In assembly because the compiler, seeing that the fill has no bits under the
+// mask, turns a BSL intrinsic back into the AND and the ORR.
+static __fi GSVector4i KeepMaskedBits(const GSVector4i& old, const GSVector4i& mask, const GSVector4i& fill)
+{
+#if (defined(__clang__) || defined(__GNUC__)) && defined(__aarch64__)
+	int32x4_t v = old.v4s;
+	__asm__("bif %0.16b, %1.16b, %2.16b" : "+w"(v) : "w"(fill.v4s), "w"(mask.v4s));
+	return GSVector4i(v);
+#else
+	return (old & mask) | fill;
+#endif
+}
+
+bool GSLocalMemory::FillPage(u32 page, u32 word, u32 bits)
+{
+	if (PageHolds(page, word, bits))
+		return false;
+
+	word &= bits;
+	const GSVector4i fill(static_cast<int>(word));
+	GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_vm8 + page * GS_PAGE_SIZE);
+	GSVector4i* const end = ptr + GS_PAGE_SIZE / sizeof(GSVector4i);
+	if (bits == 0xFFFFFFFFu)
+	{
+		while (ptr != end)
+			*(ptr++) = fill;
+	}
+	else
+	{
+		const GSVector4i mask(static_cast<int>(~bits));
+#if defined(__clang__)
+#pragma clang loop unroll_count(4)
+#endif
+		while (ptr != end)
+		{
+			*ptr = KeepMaskedBits(*ptr, mask, fill);
+			ptr++;
+		}
+	}
+
+	// What an earlier fill left in the bits this one keeps is still there.
+	PageFill& known = m_page_fill[page];
+	const u32 kept = (known.stamp == m_page_stamp[page]) ? (known.bits & ~bits) : 0;
+	MarkPageRangeWritten(page, 1);
+	known = {m_page_stamp[page], (known.word & kept) | word, kept | bits};
+	return true;
+}
+
+bool GSLocalMemory::PagesHold(const GSOffset& off, const GSVector4i& r, u32 word, u32 bits) const
+{
+	if (!HasPageSet(r))
+		return false;
+
+	bool holds = true;
+	off.pageLooperForRect(r).loopPagesWithBreak([&](u32 page) {
+		holds = PageHolds(page, word, bits);
+		return holds;
+	});
+	return holds;
+}
+
 void GSLocalMemory::MarkAllHashDirty()
 {
 	std::fill(std::begin(m_hash_dirty), std::end(m_hash_dirty), ~u64(0));

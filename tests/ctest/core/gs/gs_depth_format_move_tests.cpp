@@ -744,6 +744,28 @@ namespace
 		EXPECT_EQ(bad, 0);
 	}
 
+	// The same where local memory knows that it holds the clear's word already: the words go in between.
+	TEST_P(DepthFormatMoveHeld, AClearOverPagesThatHoldItsWordLandsOverTheWords)
+	{
+		constexpr u32 kClear = 0x80206040u;
+		ASSERT_NE(Hold(), nullptr);
+		for (u32 page = 0; page < kBW * kH / 32; page++)
+			m_gs->m_mem.FillPage(kDepthBP / 32 + page, kClear, 0xFFFFFFFFu);
+		DrawColour(kDepthBP + 32 * kBW * 3, PSMCT32, kW, 64); // page rows 3 and 4
+		EXPECT_EQ(Materialised(), 1u);
+		int bad = 0;
+		for (int y = 0; y < kH; y++)
+		{
+			for (int x = 0; x < kW; x++)
+			{
+				const u32 got = m_gs->m_mem.ReadPixel32Z(x, y, kDepthBP, kBW);
+				const bool cleared = y >= 96 && y < 160;
+				bad += got != (cleared ? kClear : ((kClear & 0xFF000000u) | kHeld));
+			}
+		}
+		EXPECT_EQ(bad, 0);
+	}
+
 	TEST_P(DepthFormatMoveHeld, AClearOfAllThePagesDropsTheWords)
 	{
 		ASSERT_NE(Hold(), nullptr);

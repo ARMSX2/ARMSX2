@@ -123,6 +123,15 @@ void GSTextureCache::VerifyWriteStamps(const GSLocalMemory& mem)
 
 		sweep.hash[page] = hash;
 		sweep.stamp[page] = stamp;
+
+		// A fill's word is taken for the page's bytes without reading them (GSLocalMemory::PageHolds).
+		const auto [bits, word] = mem.KnownFill(page);
+		const u32* const words = reinterpret_cast<const u32*>(mem.m_vm8 + page * GS_PAGE_SIZE);
+		if (std::any_of(words, words + GS_PAGE_SIZE / sizeof(u32), [bits, word](u32 w) { return ((w ^ word) & bits) != 0; }))
+		{
+			if (++s_hash_memo_verify_report.wrong_fills <= HASH_MEMO_VERIFY_PRINT_LIMIT)
+				Console.Error("TC: page %u does not hold the word it was filled with (frame %u, word %08x, bits %08x)", page, static_cast<u32>(g_perfmon.GetFrame()), word, bits);
+		}
 	}
 	sweep.primed = true;
 }

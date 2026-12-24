@@ -206,8 +206,8 @@ namespace GSWriteStamps
 			GSVertexSW::InitStatic();
 		}
 
-		// An 8 x 8 block of a 4-bit texture through a 32-bit palette into a 32-bit frame, texel for texel.
-		void Tile(int fbp)
+		// An 8 x 8 block of a 4-bit texture through a 32-bit palette into a 32-bit frame, texel for texel, at (x, 8).
+		void Tile(int fbp, int x = 16)
 		{
 			Packet p;
 			GIFReg r = {};
@@ -274,8 +274,8 @@ namespace GSWriteStamps
 			r.RGBAQ.Q = 1.0f;
 			p.Reg(GIF_A_D_REG_RGBAQ, r);
 
-			p.Vertex((2048 + 16) * 16, (2048 + 8) * 16, 0, 8 * 16 + 8, 16 * 16 + 8);
-			p.Vertex((2048 + 24) * 16, (2048 + 16) * 16, 0, 16 * 16 + 8, 24 * 16 + 8);
+			p.Vertex((2048 + x) * 16, (2048 + 8) * 16, 0, 8 * 16 + 8, 16 * 16 + 8);
+			p.Vertex((2048 + x + 8) * 16, (2048 + 16) * 16, 0, 16 * 16 + 8, 24 * 16 + 8);
 
 			GIFRegPRIM prim = {};
 			prim.PRIM = GS_SPRITE;

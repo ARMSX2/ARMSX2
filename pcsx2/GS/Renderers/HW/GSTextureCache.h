@@ -191,6 +191,7 @@ public:
 		u64 mismatches = 0; ///< Of those, how many differed.
 		u64 sweeps = 0; ///< Frame boundaries at which the pages of local memory were hashed.
 		u64 missed_writers = 0; ///< Pages whose bytes changed between two sweeps with no mark in between.
+		u64 wrong_fills = 0; ///< Pages that did not hold the word a fill was known to have left in them.
 	};
 
 	/// The block hash cache: a 64-bit hash for each 256-byte block of local memory. A window keyed by its blocks
@@ -1065,8 +1066,9 @@ public:
 	static bool IsHashMemoVerify() { return s_hash_memo_verify; }
 	static HashMemoVerifyReport GetHashMemoVerifyReport();
 	/// Hashes every page of `mem` and reports each page whose bytes changed since the previous call while
-	/// its stamp did not, which is a store that was not marked. Call at a frame boundary, on the thread that
-	/// writes `mem`, with no writer in flight.
+	/// its stamp did not, which is a store that was not marked, and each page that does not hold the word
+	/// GSLocalMemory::KnownFill() says it does. Call at a frame boundary, on the thread that writes `mem`,
+	/// with no writer in flight.
 	void VerifyWriteStamps(const GSLocalMemory& mem);
 
 	/// Verify mode for the block hash cache (pcsx2-gsrunner -verify-block-hash), off by default. While on,

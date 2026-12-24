@@ -489,6 +489,15 @@ public:
 	u64 m_write_seq = 1;
 	u64 m_page_stamp[GS_MAX_PAGES] = {};
 
+	/// What FillPage() left in a page: `word` in `bits` of every word. True while the page's stamp is `stamp`.
+	struct PageFill
+	{
+		u64 stamp = 0;
+		u32 word = 0;
+		u32 bits = 0;
+	};
+	PageFill m_page_fill[GS_MAX_PAGES] = {};
+
 public:
 	static constexpr GSSwizzleInfo swizzle32   {swizzleTables32,  0x00};
 	static constexpr GSSwizzleInfo swizzle32Z  {swizzleTables32,  0x18};
@@ -605,6 +614,29 @@ public:
 	__forceinline u64 WriteSeq() const { return m_write_seq; }
 	/// The step that last wrote `page` (0 if none has).
 	__forceinline u64 PageStamp(u32 page) const { return m_page_stamp[page]; }
+
+	// Fills. A page that was filled with one word is known to hold it until something else writes to the page and
+	// moves its stamp. This describes the bytes of local memory, whatever format they were written or are read in. A
+	// 16-bit format has two pixels in a word. Words the texture cache holds for a page
+	// (GSTextureCache::MaterialiseHeldPages) are not in its bytes, here as for any other reader.
+
+	/// Makes every word of `page` hold `word` in `bits`, and leaves the other bits. Returns false, with the page
+	/// neither written nor marked, if it is known to hold that already.
+	bool FillPage(u32 page, u32 word, u32 bits);
+	/// Whether every word of `page` is known to hold `word` in `bits`.
+	__forceinline bool PageHolds(u32 page, u32 word, u32 bits) const
+	{
+		const PageFill& fill = m_page_fill[page];
+		return fill.stamp == m_page_stamp[page] && (bits & ~fill.bits) == 0 && ((fill.word ^ word) & bits) == 0;
+	}
+	/// The same for every page that the rectangle `r` of the surface `off` covers.
+	bool PagesHold(const GSOffset& off, const GSVector4i& r, u32 word, u32 bits) const;
+	/// The bits of each word of `page` that a fill is known to have left, and what they hold, for a check of them.
+	__forceinline std::pair<u32, u32> KnownFill(u32 page) const
+	{
+		const PageFill& fill = m_page_fill[page];
+		return (fill.stamp == m_page_stamp[page]) ? std::pair(fill.bits, fill.word) : std::pair(0u, 0u);
+	}
 
 	// Dirty bitmap. Every mark above also sets a bit for each 256-byte block it covers (all 32 blocks of each
 	// page for a page range, every block for a mark of everything). It belongs to the texture cache's per-block
