@@ -22,7 +22,7 @@ class CustomDriverMaliSX2Test {
     private val malisx2_041 = pack("armsx2libmali-0.4.1", "malisx2 0.4.1 (g1a2b3c4)", "libvulkan_malisx2.so")
     private val malisx2_050 = pack("armsx2libmali-0.5.0", "malisx2 0.5.0 (g9f8e7d6)", "libvulkan_malisx2.so")
     private val malisx2_073 = pack("armsx2libmali-0.7.3", "malisx2 0.7.3 (308fe121c7)", "libvulkan_malisx2.so")
-    private val malisx2_074 = pack("local-malisx2-0.7.4", "malisx2 0.7.4 (0a1b2c3d4e)", "libvulkan_malisx2.so")
+    private val malisx2_080 = pack("local-malisx2-0.8.0", "malisx2 0.8.0 (0a1b2c3d4e)", "libvulkan_malisx2.so")
     private val turnip = pack("armsx2turnip-26.1", "turnip 26.1", "libvulkan_freedreno.so")
     private val g57 = "Mali-G57 MC2"
     private val g720 = "Mali-G720 MC7"
@@ -102,8 +102,8 @@ class CustomDriverMaliSX2Test {
     fun aPackTooOldForAG720CountsAsNotInstalledThere() {
         assertNull(CustomDriver.installedMaliSX2(listOf(malisx2_050, malisx2_073), g720))
         assertNull(CustomDriver.maliSX2SwitchOffer(g720, listOf(malisx2_073), null))
-        assertEquals(malisx2_074, CustomDriver.installedMaliSX2(listOf(malisx2_073, malisx2_074), g720))
-        assertEquals(malisx2_074, CustomDriver.maliSX2SwitchOffer(g720, listOf(malisx2_074), null))
+        assertEquals(malisx2_080, CustomDriver.installedMaliSX2(listOf(malisx2_073, malisx2_080), g720))
+        assertEquals(malisx2_080, CustomDriver.maliSX2SwitchOffer(g720, listOf(malisx2_080), null))
         // A name that carries no release number says nothing about the GPUs it drives.
         assertTrue(CustomDriver.isMaliSX2TooOld("my driver", g720))
         assertFalse(CustomDriver.isMaliSX2TooOld("my driver", g57))
@@ -114,7 +114,7 @@ class CustomDriverMaliSX2Test {
     fun offersNothingOnAGpuTheListDoesNotOfferMaliSX2For() {
         assertNull(CustomDriver.maliSX2SwitchOffer("Adreno (TM) 650", listOf(malisx2_041), null))
         assertNull(CustomDriver.maliSX2SwitchOffer("Mali-T880", listOf(malisx2_041), null))
-        assertNull(CustomDriver.maliSX2SwitchOffer("Mali-G620 MC4", listOf(malisx2_074), null))
+        assertNull(CustomDriver.maliSX2SwitchOffer("Mali-G620 MC4", listOf(malisx2_080), null))
         assertNull(CustomDriver.maliSX2SwitchOffer(null, listOf(malisx2_041), null))
     }
 }

@@ -291,7 +291,7 @@ namespace DriverPacks
 	bool IsMalisx2Arch(unsigned arch_major, KbaseFrontend frontend)
 	{
 		const bool job_manager = arch_major == 7 || arch_major == 9;
-		const bool command_stream = arch_major >= 10 && arch_major <= 12;
+		const bool command_stream = arch_major >= 10 && arch_major <= 13;
 		switch (frontend)
 		{
 			case KbaseFrontend::JobManager:
@@ -304,12 +304,13 @@ namespace DriverPacks
 		return job_manager || command_stream;
 	}
 
-	/// The arch major of a product id, or 0 for an arch 12 part that malisx2 does not know. It takes those from a table, which
-	/// has arch minor 8 with product major 0 only. Arm's kernel driver has the name Mali-G620 for product major 1 too.
+	/// The arch major of a product id, or 0 for an arch 12 or 13 part that malisx2 does not know. It takes those from a table,
+	/// which has arch minor 8 with product major 0 only. Arm's kernel driver has the names Mali-G620 and Mali-G625 for product
+	/// major 1 too.
 	static unsigned KbaseArchFromProductId(u16 product_id)
 	{
 		const unsigned arch_major = product_id >> 12;
-		return (arch_major == 12 && (product_id & 0x0f0f) != 0x0800) ? 0 : arch_major;
+		return ((arch_major == 12 || arch_major == 13) && (product_id & 0x0f0f) != 0x0800) ? 0 : arch_major;
 	}
 
 	bool IsMalisx2ProductId(u16 product_id, KbaseFrontend frontend)
@@ -332,14 +333,15 @@ namespace DriverPacks
 			end++;
 		const std::string name = Lowercase(gpuinfo.substr(start, end - start));
 		// kbase's names for the parts of malisx2's arches; anything else (Midgard's T-series, the
-		// G71/G72, the G725 and later) is not malisx2's. Nor is a G620 without a product id, which would
+		// G71/G72, the G1) is not malisx2's. Nor is a G620 or G625 without a product id, which would
 		// tell the one that malisx2 knows from the other.
 		static constexpr std::pair<const char*, unsigned> names[] = {
 			{"mali-g31", 7}, {"mali-g51", 7}, {"mali-g52", 7}, {"mali-g76", 7},
 			{"mali-g57", 9}, {"mali-g68", 9}, {"mali-g77", 9}, {"mali-g78", 9}, {"mali-g78ae", 9},
 			{"mali-g310", 10}, {"mali-g510", 10}, {"mali-g610", 10}, {"mali-g710", 10},
 			{"mali-g615", 11}, {"mali-g715", 11}, {"mali-g715-immortalis", 11},
-			{"mali-g720", 12}, {"mali-g720-immortalis", 12}};
+			{"mali-g720", 12}, {"mali-g720-immortalis", 12},
+			{"mali-g725", 13}, {"mali-g925-immortalis", 13}};
 		for (const auto& [known, arch] : names)
 		{
 			if (name == known)
@@ -405,7 +407,9 @@ namespace DriverPacks
 		switch (arch_major)
 		{
 			case 12: // 0.5.1 to 0.7.3 drive it too, but let the GPU write past the end of an image's CRC table.
-				return "0.7.4";
+				return "0.8.0";
+			case 13: // Up to 0.7.3 it finds no GPU there.
+				return "0.8.0";
 			default:
 				return "";
 		}

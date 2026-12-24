@@ -23,7 +23,7 @@ class DriverUpdateOfferTest {
         assertFalse(DriverUpdateOffer.due(settledVersion = 1090, versionCode = 1090))
     }
 
-    // The first malisx2 for the G720 is 0.7.4. A setup that has not seen it in a release list has not offered it.
+    // The first malisx2 for the G720 is 0.8.0. A setup that has not seen it in a release list has not offered it.
     @Test
     fun aSetupThatKnowsOfNoReleaseForThisGpuLeavesTheOfferOpen() {
         MainActivityRuntime.prefs = FakeSharedPreferences()
@@ -34,7 +34,7 @@ class DriverUpdateOfferTest {
         assertFalse(DriverUpdateOffer.setupSettles("Mali-G720 MC7"))
         readList("v0.7.3")
         assertFalse(DriverUpdateOffer.setupSettles("Mali-G720 MC7"))
-        readList("v0.7.4")
+        readList("v0.8.0")
         assertTrue(DriverUpdateOffer.setupSettles("Mali-G720 MC7"))
     }
 

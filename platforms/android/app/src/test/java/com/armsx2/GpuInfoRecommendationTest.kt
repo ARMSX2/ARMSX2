@@ -79,14 +79,14 @@ class GpuInfoRecommendationTest {
         releases.joinToString(",", "[", "]") { """{"tag_name":"v$it","assets":[{"name":"m.zip","browser_download_url":"https://example.com/$it.zip"}]}""" },
     )
 
-    // malisx2 0.7.4 is the first one for the G720. Until it is out the list has nothing to download there.
+    // malisx2 0.8.0 is the first one for the G720, G725 and G925. Until it is out the list has nothing to download there.
     @Test
-    fun aG720IsRecommendedMaliSX2OnceThereIsAReleaseForIt() {
-        for (r in listOf("Mali-G720 MC7", "Mali-G720-Immortalis MC12")) {
+    fun aFifthGenMaliIsRecommendedMaliSX2OnceThereIsAReleaseForIt() {
+        for (r in listOf("Mali-G720 MC7", "Mali-G720-Immortalis MC12", "Mali-G725 MC6", "Mali-G925-Immortalis MC12")) {
             assertNull(r, GpuInfo.recommendation(r))
             readList(r, "0.7.3", "0.7.2")
             assertNull(r, GpuInfo.recommendation(r))
-            readList(r, "0.7.4", "0.7.3")
+            readList(r, "0.8.0", "0.7.3")
             assertEquals(r, "ARMSX2 · MaliSX2", GpuInfo.recommendation(r)?.sourceLabel)
             // It stays known when the list is empty the next time.
             readList(r)
@@ -98,7 +98,7 @@ class GpuInfoRecommendationTest {
     @Test
     fun otherGpusGetNoRecommendation() {
         for (r in listOf(
-            null, "", "Mali", "Mali-G71 MP20", "Mali-G72 MP12", "Mali-G620 MC4", "Mali-G725 MC6", "Mali-T880 MP12",
+            null, "", "Mali", "Mali-G71 MP20", "Mali-G72 MP12", "Mali-G620 MC4", "Mali-G625 MC2", "Mali-T880 MP12",
             "PowerVR B-Series BXM-8-256", "Xclipse 940",
         ))
             assertNull(r.toString(), GpuInfo.recommendation(r))

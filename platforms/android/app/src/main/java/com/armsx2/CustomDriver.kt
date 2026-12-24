@@ -68,8 +68,8 @@ object CustomDriver {
 
     /** The Mali GPUs our MaliSX2 packs drive, by the number in the name, each with the first release to use
      *  there. An older one is not offered on it ([isMaliSX2TooOld]). Not in it are the arch 6 Bifrost parts
-     *  (G71, G72), Midgard (T-series) and the later 5th-gen parts (G625, G725, G925, G1). Nor is the G620: two
-     *  chips have that name, malisx2 drives one of them, and with a pack that finds no GPU no game starts.
+     *  (G71, G72), Midgard (T-series) and arch 14 (G1). Nor are the G620 and G625: two chips have each of those
+     *  names, malisx2 drives one of them, and with a pack that finds no GPU no game starts.
      *
      *  To add a GPU, add it here, to GSUtil::IsMalisx2Model, by which Auto picks Vulkan, and to the rules for the
      *  Linux packs in DriverPacks.cpp. A core test reads this table and compares the three. */
@@ -78,7 +78,8 @@ object CustomDriver {
         57 to ANY, 68 to ANY, 77 to ANY, 78 to ANY, // Valhall, arch 9
         310 to ANY, 510 to ANY, 610 to ANY, 710 to ANY, // arch 10
         615 to ANY, 715 to ANY, // arch 11
-        720 to "0.7.4", // arch 12: 0.5.1 to 0.7.3 let the GPU write past the end of a table
+        720 to "0.8.0", // arch 12: 0.5.1 to 0.7.3 let the GPU write past the end of a table
+        725 to "0.8.0", 925 to "0.8.0", // arch 13: up to 0.7.3 it finds no GPU there
     )
 
     /** The number of a Mali in GL_RENDERER, which reads like "Mali-G57 MC2", "Mali-G78AE MC20" or
@@ -95,7 +96,7 @@ object CustomDriver {
 
     internal fun isMaliSX2Supported(renderer: String?): Boolean = firstMaliSX2(renderer) != null
 
-    /** Whether the malisx2 release named [release] ("v0.7.4", "malisx2 0.7.4 (308fe121c7)") is older than the
+    /** Whether the malisx2 release named [release] ("v0.8.0", "malisx2 0.8.0 (308fe121c7)") is older than the
      *  first one to use on the GPU [renderer] names. A name without a release number counts as old, unless every
      *  release is offered. The core applies the same rule to the Linux packs (DriverPacks::IsPackTooOldForGpu). */
     internal fun isMaliSX2TooOld(release: String, renderer: String?): Boolean {

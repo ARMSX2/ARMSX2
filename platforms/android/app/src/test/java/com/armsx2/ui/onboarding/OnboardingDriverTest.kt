@@ -19,8 +19,8 @@ class OnboardingDriverTest {
     private val withDriverPage = OnboardingUiState(steps = SetupStep.entries.toList(), driverSource = "ARMSX2 · MaliSX2")
 
     @Test fun theNewestReleaseIsOffered() {
-        val state = withDriverPage.withDriverPacks(listOf(pack("v0.7.4"), pack("v0.7.3")))
-        assertEquals("v0.7.4", state.driverPack?.tagName)
+        val state = withDriverPage.withDriverPacks(listOf(pack("v0.8.0"), pack("v0.7.3")))
+        assertEquals("v0.8.0", state.driverPack?.tagName)
         assertEquals(DriverStage.Ready, state.driverStage)
         assertEquals(withDriverPage.steps, state.steps)
     }

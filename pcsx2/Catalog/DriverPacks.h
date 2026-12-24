@@ -97,13 +97,13 @@ namespace DriverPacks
 	KbaseFrontend KbaseFrontendFromSysfs(const std::string& sysfs_root = "/sys");
 
 	/// malisx2's rule (mali_device_name and the frontend check at physical-device creation): every
-	/// GPU of arch 7 or 9 on a job-manager kbase, and of arch 10, 11 or 12 on a command-stream kbase.
-	/// With KbaseFrontend::Unknown the arch alone decides. Arch 6 (G71, G72), Midgard and arch 13
+	/// GPU of arch 7 or 9 on a job-manager kbase, and of arch 10 to 13 on a command-stream kbase.
+	/// With KbaseFrontend::Unknown the arch alone decides. Arch 6 (G71, G72), Midgard and arch 14
 	/// and later are not malisx2's. Older releases drive fewer arches: IsPackTooOldForGpu.
 	bool IsMalisx2Arch(unsigned arch_major, KbaseFrontend frontend = KbaseFrontend::Unknown);
 
-	/// IsMalisx2Arch on the product id's arch major (its top four bits). Of arch 12 malisx2 knows only the parts with arch
-	/// minor 8 and product major 0 (Mali-G720, sold as the G620 with fewer cores).
+	/// IsMalisx2Arch on the product id's arch major (its top four bits). Of arches 12 and 13 malisx2 knows only the parts
+	/// with arch minor 8 and product major 0 (Mali-G720, G725 and G925, sold as the G620 and G625 with fewer cores).
 	bool IsMalisx2ProductId(u16 product_id, KbaseFrontend frontend = KbaseFrontend::Unknown);
 
 	/// The decision for one `gpuinfo` line ("Mali-G52 1 cores r1p0 0x07040002"): by the product id
@@ -132,11 +132,11 @@ namespace DriverPacks
 	/// metadata written before families existed are Turnip. Anything else unrecognised is Unknown.
 	GpuFamily ParseGpuFamily(std::string_view key);
 
-	/// The first malisx2 release to use on this machine's Mali, "0.7.4", or empty when every one will do.
+	/// The first malisx2 release to use on this machine's Mali, "0.8.0", or empty when every one will do.
 	std::string FirstMalisx2ForGpu(const std::string& sysfs_root = "/sys");
 
-	/// Whether a pack of `family` is a malisx2 release from before FirstMalisx2ForGpu. `version` is "0.7.4" or
-	/// "v0.7.4", and one that is not a number counts as old, unless every release will do.
+	/// Whether a pack of `family` is a malisx2 release from before FirstMalisx2ForGpu. `version` is "0.8.0" or
+	/// "v0.8.0", and one that is not a number counts as old, unless every release will do.
 	bool IsPackTooOldForGpu(GpuFamily family, std::string_view version, const std::string& sysfs_root = "/sys");
 
 	/// For messages: "Qualcomm Adreno GPU", "Arm Mali GPU that malisx2 supports", "GPU this version of
