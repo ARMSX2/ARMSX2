@@ -68,7 +68,7 @@ namespace
 			m.Put<u32>(0x484538, 1);
 			for (u32 i = 0; i < 6; i++)
 				m.Put<char>(0x37f988 + i, "cave01"[i]);
-			m.Say("cave01", u"The Cave");
+			m.Say("cave", u"The Cave"); // it has none under its whole name
 
 			for (u32 i = 0; i < 6; i++)
 				m.Put<char>(HERO + i, "Gerwyn"[i]);

@@ -111,7 +111,7 @@ namespace
 		m.Put<u32>(p.world, WORLD);
 		m.Put<u32>(p.players, 1);
 		m.Write(p.area, "cellar1");
-		m.Say("cellar1", u"The Cellar");
+		m.Say("cellar", u"The Cellar"); // it has none under its whole name
 		m.Write(p.hero, "Kromlech");
 		m.Put<u32>(p.hero + 0x50, 6);
 		m.Put<u8>(p.hero + 0x54, 3);

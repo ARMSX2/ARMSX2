@@ -569,7 +569,7 @@ namespace GamePanels
 			std::vector<Line> lines(ALLIANCE_SPELL_LINE + 1);
 			const auto write = [&](u32 line, std::string_view text) { text.copy(lines[line].text, sizeof(lines[line].text) - 1); };
 			write(0, NameAt(m, p.player, NAME_SIZE));
-			write(1, Text(m, p.engine, NameAt(m, p.area, AREA_NAME)));
+			write(1, AreaText(m, p.engine, NameAt(m, p.area, AREA_NAME)));
 			for (const auto& [line, thing] : {std::pair(2u, InRightHand(m, p)), std::pair(3u, Worn(m, p, LEFT_HAND))})
 			{
 				if (thing)

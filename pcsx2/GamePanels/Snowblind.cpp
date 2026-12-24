@@ -130,6 +130,15 @@ namespace GamePanels::Snowblind
 		return text;
 	}
 
+	std::string AreaText(const Memory& m, const Engine& engine, std::string_view name)
+	{
+		// The game looks for them in this way too, down to two letters.
+		std::string text;
+		for (; name.size() > 1 && text.empty(); name.remove_suffix(1))
+			text = Text(m, engine, name);
+		return text;
+	}
+
 	void Image::Paste(const Image& from, int left, int top, int w, int h, int x, int y)
 	{
 		for (int row = 0; row < h; row++)

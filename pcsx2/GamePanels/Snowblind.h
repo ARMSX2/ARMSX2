@@ -34,6 +34,9 @@ namespace GamePanels::Snowblind
 	/// A text of the game by its name, in the player's language and in Latin-1. Empty when there is none.
 	std::string Text(const Memory& m, const Engine& engine, std::string_view name);
 
+	/// The text for an area by its short name. Some have it under a shorter one, such as "cellar" for "cellar1".
+	std::string AreaText(const Memory& m, const Engine& engine, std::string_view name);
+
 	/// The text at an address, up to a zero or to this many characters.
 	std::string_view NameAt(const Memory& m, u32 address, size_t most);
 

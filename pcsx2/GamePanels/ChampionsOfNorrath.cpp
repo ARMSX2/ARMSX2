@@ -70,7 +70,7 @@ namespace GamePanels
 		constexpr u32 MAP_PICTURE = 0x6c;
 		constexpr int CELL_PIXELS = 10;
 		constexpr u32 COLUMN = 0x1f, MIRRORED = 0x20, UPSIDE_DOWN = 0x40, TURNED = 0x80; // in the first byte of a cell
-		constexpr u32 ROW = 0xf, UNCOVERED = 0xf0; // in the second one
+		constexpr u32 ROW = 0xf; // in the second one
 
 		constexpr u32 SIGNS = 0x6023c8, SIGN_COUNT = 0x4868b8, SIGN_SIZE = 28;
 		constexpr const char* SIGN_PICTURES[] = {"crystal.tex", "portal.tex", "flatup.tex", "flatdown.tex", "flatleft.tex", "flatrght.tex",
@@ -569,7 +569,7 @@ namespace GamePanels
 			std::vector<Line> lines(SNOW_LINES);
 			const auto write = [&](u32 line, std::string_view text) { text.copy(lines[line].text, sizeof(lines[line].text) - 1); };
 			write(0, NameAt(m, PLAYER, NAME_SIZE));
-			write(1, Text(m, ENGINE, NameAt(m, AREA, AREA_NAME)));
+			write(1, AreaText(m, ENGINE, NameAt(m, AREA, AREA_NAME)));
 			const auto thing = [&m](u32 at) {
 				std::string name = at ? Text(m, ENGINE, std::string(ThingName(m, at)) + "_name") : std::string();
 				if (name.empty() || m.Read<u8>(LANGUAGE))

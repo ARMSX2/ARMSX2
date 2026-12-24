@@ -115,6 +115,23 @@ TEST(Snowblind, FindsTextsByTheSumOfTheirNames)
 	EXPECT_EQ(Text(Of(m), POINTERS, "three"), "");
 }
 
+TEST(Snowblind, FindsTheTextOfAnAreaUnderAShorterName)
+{
+	SnowblindMemory m(POINTERS);
+	m.Say("tower", u"The Tower");
+	m.Say("tower2", u"The Second Tower");
+	m.Say("ca", u"The Cave");
+	m.Say("h", u"No area");
+	EXPECT_EQ(AreaText(Of(m), POINTERS, "tower"), "The Tower");
+	EXPECT_EQ(AreaText(Of(m), POINTERS, "tower1"), "The Tower");
+	EXPECT_EQ(AreaText(Of(m), POINTERS, "tower2"), "The Second Tower");
+	EXPECT_EQ(AreaText(Of(m), POINTERS, "tower2_3"), "The Second Tower");
+	EXPECT_EQ(AreaText(Of(m), POINTERS, "cave"), "The Cave");
+	EXPECT_EQ(AreaText(Of(m), POINTERS, "hall"), "");
+	EXPECT_EQ(AreaText(Of(m), POINTERS, "h"), "");
+	EXPECT_EQ(AreaText(Of(m), POINTERS, ""), "");
+}
+
 TEST(Snowblind, TakesPicturesOutOfTheirListOfTransfers)
 {
 	SnowblindMemory m(POINTERS);
