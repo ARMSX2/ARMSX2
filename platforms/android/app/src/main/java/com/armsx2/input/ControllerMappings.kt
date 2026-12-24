@@ -774,7 +774,9 @@ object ControllerMappings {
     // whichever player you apply it to, because the stored keys are unprefixed.
 
     private const val KEY_PAD_PROFILES = "pad.profiles"
-    private val profileCopies = ProfileCopies(".pad.json")
+    private val profileCopies = ProfileCopies(".pad.json", ::readCopy) { name, values ->
+        JSONObject().put("name", name).put("values", values).toString()
+    }
 
     /** Every mapping key for [player], WITHOUT the player prefix — the prefix is
      *  applied on read/write so a profile can move between players. */
@@ -821,9 +823,12 @@ object ControllerMappings {
         stickBindTick.value++
     }
 
-    private fun readProfiles(): JSONObject =
-        runCatching { JSONObject(MainActivityRuntime.prefs.getString(KEY_PAD_PROFILES, "{}") ?: "{}") }
+    /** The profiles in prefs, values by name. */
+    private fun storedProfiles(): Map<String, JSONObject> {
+        val store = runCatching { JSONObject(MainActivityRuntime.prefs.getString(KEY_PAD_PROFILES, "{}") ?: "{}") }
             .getOrDefault(JSONObject())
+        return store.keys().asSequence().mapNotNull { name -> store.optJSONObject(name)?.let { name to it } }.toMap()
+    }
 
     /** The name and the values in the text of a copy, or null when it holds no profile. */
     private fun readCopy(text: String): Pair<String, JSONObject>? {
@@ -832,33 +837,30 @@ object ControllerMappings {
         return name to (o.optJSONObject("values") ?: return null)
     }
 
-    /** Mirror prefs to `<DataRoot>/inputprofiles/`, as the touch profiles do. */
-    private fun syncPadProfileFolder() {
-        val dir = MainActivityRuntime.inputProfilesDir() ?: return
-        val store = readProfiles()
-        val texts = HashMap<String, String>()
-        store.keys().forEach { n ->
-            store.optJSONObject(n)?.let { v -> texts[n] = JSONObject().put("name", n).put("values", v).toString() }
-        }
-        profileCopies.write(dir, texts, ::readCopy)
+    /** All profiles, values by name: those in prefs, and those only in `<DataRoot>/inputprofiles/`, from a file
+     *  the player put there or a data folder that was moved. */
+    private fun allProfiles(): Map<String, JSONObject> {
+        val stored = storedProfiles()
+        val dir = MainActivityRuntime.inputProfilesDir() ?: return stored
+        return stored + profileCopies.others(dir, stored)
     }
 
-    /** Pull in folder profiles prefs doesn't have yet, so a hand-dropped file or a
-     *  moved data folder shows up. Prefs stays the live source. */
-    private fun importPadProfileFolder(store: JSONObject) {
-        val dir = MainActivityRuntime.inputProfilesDir() ?: return
-        profileCopies.readAll(dir, ::readCopy).forEach { (name, values) -> if (!store.has(name)) store.put(name, values) }
+    /** Store what [change] makes of all the profiles, in prefs and in the folder. */
+    private fun changeProfiles(change: (Map<String, JSONObject>) -> Map<String, JSONObject>) {
+        val stored = storedProfiles()
+        profileCopies.update(MainActivityRuntime.inputProfilesDir(), stored) { others ->
+            change(stored + others).also {
+                MainActivityRuntime.prefs.edit { putString(KEY_PAD_PROFILES, JSONObject(it).toString()) }
+            }
+        }
+        padProfileTick.value++
     }
 
     /** Bumped on any profile add/delete so the Pad tab's list recomposes. */
     val padProfileTick = mutableStateOf(0)
 
     /** Saved profile names, prefs + portable folder merged, A→Z. */
-    fun listProfiles(): List<String> {
-        val store = readProfiles()
-        importPadProfileFolder(store)
-        return store.keys().asSequence().toList().sortedBy { it.lowercase() }
-    }
+    fun listProfiles(): List<String> = allProfiles().keys.sortedBy { it.lowercase() }
 
     /** Whether saving under [name] would replace a profile saved before. */
     fun isProfileNameTaken(name: String): Boolean = name.trim() in listProfiles()
@@ -869,32 +871,18 @@ object ControllerMappings {
     fun saveProfile(name: String, player: Int, serial: String?): Boolean {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return false
-        val store = readProfiles()
-        importPadProfileFolder(store)
-        store.put(trimmed, captureProfile(player, serial))
-        MainActivityRuntime.prefs.edit { putString(KEY_PAD_PROFILES, store.toString()) }
-        syncPadProfileFolder()
-        padProfileTick.value++
+        changeProfiles { it + (trimmed to captureProfile(player, serial)) }
         return true
     }
 
     /** Apply saved profile [name] to [player] at [serial]'s tier. False if it's gone. */
     fun applyProfile(name: String, player: Int, serial: String?): Boolean {
-        val store = readProfiles()
-        importPadProfileFolder(store)
-        val values = store.optJSONObject(name) ?: return false
+        val values = allProfiles()[name] ?: return false
         applyProfile(values, player, serial)
         return true
     }
 
-    fun deleteProfile(name: String) {
-        val store = readProfiles()
-        importPadProfileFolder(store)
-        store.remove(name)
-        MainActivityRuntime.prefs.edit { putString(KEY_PAD_PROFILES, store.toString()) }
-        syncPadProfileFolder()
-        padProfileTick.value++
-    }
+    fun deleteProfile(name: String) = changeProfiles { it - name }
 
     /** True if [serial] has ANY per-game controller override for [player]. Drives
      *  the Pad-tab "Game" scope badge so the user knows a game-specific map exists. */

@@ -3045,6 +3045,8 @@ private fun PanelSizeButton(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun ProfilePicker(onDismiss: () -> Unit) {
+    // Shows a file put into the folder while the app runs.
+    LaunchedEffect(Unit) { TouchControls.takeInFolder() }
     val deleteRequested = remember { mutableStateOf<String?>(null) }
     deleteRequested.value?.let { name ->
         com.armsx2.ui.common.ConfirmOverlay(

@@ -94,7 +94,9 @@ object TouchControls {
     // one game's layout never mutates what another game loads.
     private const val KEY_LAYOUT_GAME_PREFIX = "touch.layout.game."
     // Portable on-disk mirror of profiles, under <DataRoot>/inputprofiles/.
-    private val copies = ProfileCopies(".touch.json")
+    private val copies = ProfileCopies(".touch.json", ::readCopy) { name, profile ->
+        profile.copy(name = name).toJson().toString()
+    }
 
     /** Visible to the user. False when a controller is being used (latched
      *  off in onControllerInputDetected); flipped back on by any screen
@@ -962,29 +964,27 @@ object TouchControls {
 
     private fun load() {
         val raw = MainActivityRuntime.prefs.getString(KEY_PROFILES, null)
-        val list = mutableListOf<TouchProfile>()
+        profiles.clear()
         if (raw != null) {
             runCatching {
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
-                    list.add(TouchProfile.fromJson(obj))
+                    profiles.add(TouchProfile.fromJson(obj))
                 }
             }
         }
         // Merge in portable profiles from <DataRoot>/inputprofiles/ that aren't
         // already in prefs — lets profiles survive a data-folder move (the user's
         // pain point) and be shared/hand-dropped. Prefs stays the live source.
-        profilesDir()?.let { importFolderProfilesInto(it, list) }
-        if (list.isEmpty()) {
-            list.add(TouchProfile("Default", TouchLayout.default()))
+        takeInFolder()
+        if (profiles.isEmpty()) {
+            profiles.add(TouchProfile("Default", TouchLayout.default()))
         }
-        profiles.clear()
-        profiles.addAll(list)
 
-        val active = MainActivityRuntime.prefs.getString(KEY_ACTIVE, list.first().name) ?: list.first().name
+        val active = MainActivityRuntime.prefs.getString(KEY_ACTIVE, null) ?: profiles.first().name
         activeProfileName.value = active
-        val match = list.firstOrNull { it.name == active } ?: list.first()
+        val match = profiles.firstOrNull { it.name == active } ?: profiles.first()
         showLayoutOf(match)
         opacity.floatValue = MainActivityRuntime.prefs.getFloat(KEY_OPACITY, 0.55f).coerceIn(0.0f, 1.0f)
         pressurePercent.intValue = MainActivityRuntime.prefs.getInt(KEY_PRESSURE_PERCENT, 50).coerceIn(5, 95)
@@ -1039,10 +1039,9 @@ object TouchControls {
                     if (it.id.kind == TouchButtonId.Kind.PRESSURE) it.copy(enabled = false) else it
                 }
             )
-            for (i in profiles.indices) profiles[i] = profiles[i].copy(layout = hidePressure(profiles[i].layout))
             activeLayout.value = hidePressure(activeLayout.value)
             MainActivityRuntime.prefs.edit { putBoolean(KEY_DEFAULTS_MIGRATED_247, true) }
-            persist()
+            persist { for (i in profiles.indices) profiles[i] = profiles[i].copy(layout = hidePressure(profiles[i].layout)) }
         }
 
         // #357 one-shot (pass 2): the pause hotspot moved from an invisible dead-centre long-press
@@ -1052,7 +1051,6 @@ object TouchControls {
         // landed a big ⏸ in the middle of the screen. This pass sweeps every stored layout. A
         // widget the user deliberately moved keeps its spot; new/reset layouts get default().
         if (!MainActivityRuntime.prefs.getBoolean(KEY_PAUSE_TOPRIGHT_MIGRATED_3, false)) {
-            for (i in profiles.indices) profiles[i] = profiles[i].copy(layout = relocatePause(profiles[i].layout))
             activeLayout.value = relocatePause(activeLayout.value)
 
             val storedLayouts = MainActivityRuntime.prefs.all
@@ -1069,7 +1067,7 @@ object TouchControls {
                 }
             }
             MainActivityRuntime.prefs.edit { putBoolean(KEY_PAUSE_TOPRIGHT_MIGRATED_3, true) }
-            persist()
+            persist { for (i in profiles.indices) profiles[i] = profiles[i].copy(layout = relocatePause(profiles[i].layout)) }
         }
     }
 
@@ -1096,7 +1094,12 @@ object TouchControls {
         }
     )
 
-    private fun persist() {
+    /** Store the settings and the profiles, in prefs and in the portable folder, once [change] has changed the profiles.
+     *  They are changed nowhere else: a file in the folder that differs from its profile before the change is one the
+     *  player put there, and becomes another profile. */
+    private fun persist(change: () -> Unit = {}) = copies.update(profilesDir(), profilesByName()) { others ->
+        addProfiles(others)
+        change()
         val arr = JSONArray()
         for (p in profiles) arr.put(p.toJson())
         MainActivityRuntime.prefs.edit {
@@ -1127,7 +1130,7 @@ object TouchControls {
                 .putInt(KEY_TOUCH_PLAYER, touchPlayer.intValue)
                 .putBoolean(KEY_PAUSE_TAP_REVEAL, pauseTapToReveal.value)
         }
-        profilesDir()?.let(::syncFolder)
+        profilesByName()
     }
 
     /** Set the on-screen controls visibility mode (see [visibilityMode]). */
@@ -1230,10 +1233,7 @@ object TouchControls {
             // No game running (library / Global Default edit) -> overwrite the
             // active profile.
             val idx = profiles.indexOfFirst { it.name == activeProfileName.value }
-            if (idx >= 0) {
-                profiles[idx] = withLiveLayout(profiles[idx], resetBothPending)
-                persist()
-            }
+            if (idx >= 0) persist { profiles[idx] = withLiveLayout(profiles[idx], resetBothPending) }
         }
         endReset()
         selectedButton.value = null
@@ -1252,7 +1252,10 @@ object TouchControls {
     }
 
     /** Whether [saveAsNewProfile] under [name] would replace a profile saved before. */
-    fun isProfileNameTaken(name: String): Boolean = profiles.any { it.name == name.trim() }
+    fun isProfileNameTaken(name: String): Boolean {
+        takeInFolder()
+        return profiles.any { it.name == name.trim() }
+    }
 
     /** Persist the live edit state under a new profile name. If the name
      *  collides, the existing profile's layout for the orientation on screen is
@@ -1261,14 +1264,13 @@ object TouchControls {
      *  this game is saved as already. Switches to the new profile. */
     fun saveAsNewProfile(name: String) {
         val trimmed = name.trim().ifEmpty { return }
+        takeInFolder()
         val existing = profiles.indexOfFirst { it.name == trimmed }
         val gameKey = if (gameIsRunning()) gameLayoutKey(runningSerial()) else null
         val savedAs = profileOfReset(gameKey)
         val base = profiles.getOrNull(existing) ?: savedAs?.copy(name = trimmed) ?: layoutsInUse(trimmed)
         val newProf = withLiveLayout(base, resetBothPending)
         val wasReset = resetBothPending || savedAs != null
-        if (existing >= 0) profiles[existing] = newProf
-        else profiles.add(newProf)
         useProfile(newProf)
         if (wasReset && gameKey != null) resetSavedAs = gameKey to newProf
         // Bind the new profile to the game currently running so it only applies
@@ -1279,7 +1281,7 @@ object TouchControls {
         val serial = if (gameIsRunning()) runningSerial() else null
         if (serial != null)
             MainActivityRuntime.prefs.edit { putString(KEY_ACTIVE_GAME_PREFIX + serial, trimmed) }
-        persist()
+        persist { if (existing >= 0) profiles[existing] = newProf else profiles.add(newProf) }
     }
 
     fun switchProfile(name: String) {
@@ -1299,11 +1301,12 @@ object TouchControls {
         if (profiles.size <= 1) return  // never delete the last profile
         val idx = profiles.indexOfFirst { it.name == name }
         if (idx < 0) return
-        profiles.removeAt(idx)
-        if (activeProfileName.value == name) useProfile(profiles.first())
         // Drop any per-game overrides that pointed at the deleted profile.
         clearGameOverridesFor(name)
-        persist()
+        persist {
+            profiles.removeAt(idx)
+            if (activeProfileName.value == name) useProfile(profiles.first())
+        }
     }
 
     fun resetActiveToDefault() {
@@ -1438,16 +1441,22 @@ object TouchControls {
      *  which mirror into the same folder under a different suffix. */
     private fun profilesDir(): File? = MainActivityRuntime.inputProfilesDir()
 
-    private fun readCopy(text: String): TouchProfile = TouchProfile.fromJson(JSONObject(text))
+    /** The profile in the text of a copy with its name, or null when it holds none. */
+    private fun readCopy(text: String): Pair<String, TouchProfile>? {
+        val o = JSONObject(text)
+        if (o.optString("name").isEmpty() || o.optJSONObject("layout")?.optJSONArray("buttons") == null) return null
+        return TouchProfile.fromJson(o).let { it.name to it }
+    }
 
-    /** Mirror the in-memory profiles to the portable folder [dir]. */
-    internal fun syncFolder(dir: File) =
-        copies.write(dir, profiles.associate { it.name to it.toJson().toString() }, ::readCopy)
+    private fun profilesByName(): Map<String, TouchProfile> = profiles.associateBy { it.name }
 
-    /** Add the profiles in the portable folder [dir] not already present (by name) into [list]. */
-    internal fun importFolderProfilesInto(dir: File, list: MutableList<TouchProfile>) {
-        val have = list.map { it.name }.toHashSet()
-        copies.readAll(dir, ::readCopy).forEach { prof -> if (have.add(prof.name)) list.add(prof) }
+    private fun addProfiles(byName: Map<String, TouchProfile>) {
+        byName.forEach { (name, profile) -> profiles.add(profile.copy(name = name)) }
+    }
+
+    /** Add the profiles only the portable folder has: from a data folder that was moved, or a file the player put there. */
+    fun takeInFolder() {
+        profilesDir()?.let { addProfiles(copies.others(it, profilesByName())) }
     }
 
     /** Reload the live layout from the saved active profile, discarding

@@ -87,16 +87,43 @@ class ControllerProfilesTest {
         assertEquals(listOf(200, 201), listOf("Racing", "Other").map(::keyOf))
     }
 
-    @Test fun theSavedProfileCountsBeforeACopyOfItsName() {
+    @Test fun aFileWithANameInUseAndAnotherMapBecomesAnotherProfile() {
+        for (ownFile in listOf(false, true)) {
+            anEmptyDataFolder()
+            folder.deleteRecursively()
+            save("Racing", 200)
+            val text = File(folder, files().single()).readText()
+            assertEquals(1, Regex("\\b200\\b").findAll(text).count())
+            File(folder, if (ownFile) files().single() else "friend.pad.json").writeText(text.replace("200", "201"))
+            for (step in listOf({}, { save("Other", 202) }, ::onAnotherPhone, { save("Other", 202) })) {
+                step()
+                assertEquals(listOf("Racing", "Racing (2)"), ControllerMappings.listProfiles() - "Other")
+                assertEquals(listOf(200, 201), listOf("Racing", "Racing (2)").map(::keyOf))
+            }
+            assertEquals(3, files().size)
+        }
+    }
+
+    @Test fun aProfileThatCameFromAFileCanBeReplacedAndDeleted() {
         save("Racing", 200)
         val text = File(folder, files().single()).readText()
-        assertEquals(1, Regex("\\b200\\b").findAll(text).count())
-        File(folder, "Racing.pad.json").writeText(text.replace("200", "201"))
-        assertEquals(200, keyOf("Racing"))
-        save("Other", 202)
-        assertEquals(2, files().size)
+        File(folder, "friend.pad.json").writeText(text.replace("200", "201"))
+        save("Racing (2)", 203)
+        assertEquals(listOf(200, 203), listOf("Racing", "Racing (2)").map(::keyOf))
+        ControllerMappings.deleteProfile("Racing (2)")
+        assertEquals(listOf("Racing"), ControllerMappings.listProfiles())
+        assertEquals(1, files().size)
+    }
+
+    @Test fun aCopyThatCanNoLongerBeReadStaysAndTheProfileGetsAnotherOne() {
+        save("Racing", 200)
+        val file = File(folder, files().single())
+        val slip = file.readText().dropLast(2)
+        file.writeText(slip)
+        save("Racing", 201)
+        assertEquals(slip, file.readText())
         onAnotherPhone()
-        assertEquals(200, keyOf("Racing"))
+        assertEquals(201, keyOf("Racing"))
     }
 
     @Test fun aDeletedProfilesCopyGoes() {
