@@ -1682,6 +1682,8 @@ public:
 		}
 		/// Supports feedback loops through either texture barriers or rt copies.
 		bool feedback_loops() const { return texture_barrier || multidraw_fb_copy; }
+		/// Supports reading the depth a draw also writes. Metal on iOS has framebuffer fetch without texture barriers.
+		bool depth_feedback_loops() const { return feedback_loops() || framebuffer_fetch; }
 	};
 
 	struct MultiStretchRect

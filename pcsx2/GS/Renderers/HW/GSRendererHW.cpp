@@ -12222,7 +12222,7 @@ void GSRendererHW::EmulateAlphaTest(DATEOptions& date_options)
 	const bool free_fbfetch_feedback = features.framebuffer_fetch && !afail_needs_depth;
 
 	// Determine if we have the correct features for depth feedback.
-	const bool depth_feedback_supported = features.feedback_loops();
+	const bool depth_feedback_supported = features.depth_feedback_loops();
 
 	// We need depth feedback but do not have the correct features.
 	const bool avoid_feedback = afail_needs_depth && !depth_feedback_supported;
@@ -12510,7 +12510,7 @@ void GSRendererHW::ConfigureDepthFeedback(bool rov_depth)
 		const GSDevice::FeatureSupport& features = g_gs_device->Features();
 
 		// We need barriers for the feedback (except with ROV).
-		if (features.feedback_loops() && !rov_depth)
+		if (features.depth_feedback_loops() && !rov_depth)
 		{
 			m_conf.require_one_barrier |= (m_prim_overlap == PRIM_OVERLAP_NO);
 			m_conf.require_full_barrier |= (m_prim_overlap != PRIM_OVERLAP_NO);
