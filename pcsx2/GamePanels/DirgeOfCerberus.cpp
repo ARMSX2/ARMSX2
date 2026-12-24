@@ -20,13 +20,16 @@ namespace GamePanels
 	{
 		/// The object with the game's own display. It is there from the start of a chapter to its end.
 		constexpr u32 DISPLAY = 0x470570, DISPLAY_CLASS = 0x4a43e8;
-		constexpr u32 OPEN_WINDOW = 0xc; // a pointer to a menu, or to what is shown once he is dead
 		constexpr u32 LIMIT_FORM = 0x2c8, LIMIT_LEVEL = 0x2c9, CHAIN = 0xbb8;
 		constexpr s32 MOST_CHAIN = 99;
 
 		/// What the display is made of are the parts of some groups, and the bits of a group have its number and HIDDEN.
 		constexpr u32 GAUGES_GROUP = 0x4c, GAUGES_NUMBER = 0x01000000, GUN_GROUP = 0x50, GUN_NUMBER = 0x15000000;
 		constexpr u32 GROUP_NUMBER = 0xff000000, GROUP_HIDDEN = 0x10000, GROUP_CLASS = 0x38;
+		/// A group slides in from the side and out again. From SLIDING_IN to SLIDING_OUT it is on the screen, and between them it
+		/// stands still. Before that it was never shown, as while an area is loaded. After that it is outside, as in scenes and once
+		/// the game is over. In the game's menus the gauges stay.
+		constexpr u32 GROUP_WAY = 0x48, SLIDING_IN = 1, SLIDING_OUT = 3;
 
 		/// A list of what is known about each person, starting with the number of the one who is played.
 		constexpr u32 PERSONS = 0x46d400, PERSONS_COUNT = 0x100;
@@ -476,6 +479,10 @@ namespace GamePanels
 			const u32 display = m.Object(DISPLAY), persons = m.Object(PERSONS);
 			if (!display || m.Read(display + 0x34) != DISPLAY_CLASS || !persons)
 				return false;
+			const u32 gauges = m.Object(display + GAUGES_GROUP);
+			const u32 way = gauges ? m.Read<u8>(gauges + GROUP_WAY) : 0;
+			if (way < SLIDING_IN || way > SLIDING_OUT)
+				return false;
 			const u32 played = m.Read(persons);
 			const u32 person = played < PERSONS_COUNT ? m.Object(persons + 12 + played * 4) : 0;
 			const u32 bag = person ? m.Object(person + BAG) : 0, guns = person ? m.Object(person + GUNS) : 0;
@@ -489,9 +496,6 @@ namespace GamePanels
 			f[Magic] = m.Read<s16>(person + MAGIC);
 			if (f[Capacity] <= 0 || f[Capacity] > MOST || f[Health] < 0 || f[Health] > f[Capacity] || f[MagicCap] < 0 ||
 				f[MagicCap] > MOST || f[Magic] < 0 || f[Magic] > f[MagicCap])
-				return false;
-			// The game's own gauges are gone once it says that the game is over.
-			if (!f[Health] && m.Read(display + OPEN_WINDOW))
 				return false;
 			f[Ailments] = m.Read<u8>(person + AILMENTS);
 			f[LimitForm] = m.Read<u8>(display + LIMIT_FORM);
