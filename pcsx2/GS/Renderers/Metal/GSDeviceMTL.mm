@@ -1708,8 +1708,11 @@ void GSDeviceMTL::Destroy()
 { @autoreleasepool {
 	FlushEncoders();
 	DestroyShaderChain();
-	std::lock_guard<std::mutex> guard(m_backref->first);
-	m_backref->second = nullptr;
+	{
+		// DestroySurface() waits for the main thread, which can itself be waiting for a completion handler.
+		std::lock_guard<std::mutex> guard(m_backref->first);
+		m_backref->second = nullptr;
+	}
 
 	GSDevice::Destroy();
 	GSDeviceMTL::DestroySurface();
