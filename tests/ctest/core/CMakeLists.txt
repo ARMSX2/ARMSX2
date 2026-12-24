@@ -101,6 +101,7 @@ add_pcsx2_test(core_test
 	sons_of_liberty_tests.cpp
 	armored_core_3_tests.cpp
 	jak_tests.cpp
+	jak_x_tests.cpp
 	katamari_tests.cpp
 	sly_3_tests.cpp
 	sly_cooper_tests.cpp
