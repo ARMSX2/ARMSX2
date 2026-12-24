@@ -20,6 +20,11 @@ while let command = commands.popFirst() {
         let id = commands.popFirst()!, revision = Int(commands.popFirst()!)!, serial = commands.popFirst()!
         try TexturePackLibrary.markCatalogPack(id, revision: revision, sha256: "ab",
                                                in: root.appendingPathComponent("\\(serial)/replacements"))
+    case "uninstall":
+        let id = commands.popFirst()!
+        let (folders, shared) = TexturePackLibrary.folders(holding: id, in: root)
+        print("shared \\(shared)")
+        try folders.forEach { try TexturePackLibrary.uninstall(id, from: $0) }
     case "import":
         try TexturePackLibrary.markImport(in: root.appendingPathComponent("\\(commands.popFirst()!)/replacements"))
     default:
@@ -106,6 +111,69 @@ class TexturePackLibraryTests(unittest.TestCase):
             listed, _, _ = self.run_driver(root, "mark", "p1", "1", "SLUS-20486", "import", "SLUS-20486",
                                            "import", "SLES-50000", "mark", "p2", "1", "SLES-50000")
             self.assertEqual(listed, "SLES-50000 true false,SLUS-20486 true false")
+
+    def install(self, root, files, *command):
+        """What the bridge leaves behind: the files, and the list of them."""
+        folder = root / "SLUS-20486" / "replacements"
+        for name, data in files.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(data)
+        (folder / ".armsx2-installed").write_text("".join(name + "\n" for name in files), encoding="utf-8")
+        self.run_driver(root, *command)
+        self.assertFalse((folder / ".armsx2-installed").exists())
+        return folder
+
+    def left(self, folder):
+        return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file() and p.name[0] != ".")
+
+    def test_uninstalling_a_pack_keeps_the_players_own_textures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = self.install(root, {"a.png": b"1", "deep/b c.png": b"22", "mine.png": b"333"},
+                                  "mark", "p1", "1", "SLUS-20486")
+            (folder / "added.png").write_bytes(b"x")
+            (folder / "mine.png").write_bytes(b"replaced by hand")
+            self.assertEqual(self.run_driver(root, "uninstall", "p1")[0], "shared false")
+            self.assertEqual(self.left(folder), ["added.png", "mine.png"])
+            self.assertFalse((folder / "deep").exists(), "a folder the pack emptied should go too")
+            self.assertEqual(self.run_driver(root)[:2], ["SLUS-20486 true false", ""])
+
+    def test_a_file_belongs_to_the_last_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.install(root, {"a.png": b"1", "b.png": b"1", "c.png": b"1"}, "mark", "p1", "1", "SLUS-20486")
+            self.install(root, {"b.png": b"2"}, "mark", "p2", "1", "SLUS-20486")
+            folder = self.install(root, {"c.png": b"3"}, "import", "SLUS-20486")
+            self.run_driver(root, "uninstall", "p1")
+            self.assertEqual(self.left(folder), ["b.png", "c.png"])
+            self.run_driver(root, "uninstall", "p2")
+            self.assertEqual(self.left(folder), ["c.png"])
+
+    def test_a_pack_that_lost_every_file_to_another_takes_nothing_with_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.install(root, {"a.png": b"1"}, "mark", "p1", "1", "SLUS-20486")
+            folder = self.install(root, {"a.png": b"2"}, "import", "SLUS-20486")
+            self.assertEqual(self.run_driver(root, "uninstall", "p1")[0], "shared false")
+            self.assertEqual(self.left(folder), ["a.png"])
+
+    def test_an_update_still_removes_what_only_the_older_revision_had(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.install(root, {"a.png": b"1", "old.png": b"1"}, "mark", "p1", "1", "SLUS-20486")
+            self.install(root, {"a.png": b"2"}, "mark", "p1", "2", "SLUS-20486")
+            self.run_driver(root, "uninstall", "p1")
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_a_pack_from_before_the_list_goes_with_its_folder_and_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "SLUS-20486" / "replacements"
+            folder.mkdir(parents=True)
+            (folder / "a.png").write_bytes(b"1")
+            self.run_driver(root, "mark", "p1", "1", "SLUS-20486")
+            self.assertEqual(self.run_driver(root, "uninstall", "p1")[0], "shared true")
+            self.assertEqual(list(root.iterdir()), [])
 
 
 if __name__ == "__main__":

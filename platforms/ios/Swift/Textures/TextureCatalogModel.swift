@@ -110,7 +110,7 @@ final class TextureCatalogModel: Identifiable {
         }
         let folders = await installedFolders(of: pack).folders
         do {
-            try await Task.detached(priority: .utility) { try folders.forEach(TexturePackLibrary.remove) }.value
+            try await Task.detached(priority: .utility) { try folders.forEach { try TexturePackLibrary.uninstall(pack.id, from: $0) } }.value
         } catch {
             fail("\(settings.localized("Some files could not be removed:"))\n\(error.localizedDescription)")
         }
