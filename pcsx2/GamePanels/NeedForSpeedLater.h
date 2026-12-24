@@ -9,9 +9,11 @@
 
 #include <bit>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace GamePanels::NeedForSpeed
 {
@@ -528,17 +530,35 @@ namespace GamePanels::NeedForSpeed
 			AddRow(data, {0, 0, -1, 0});
 		}
 		const u32 first = m.Object(at.roads), first_point = m.Object(at.road_points), count = std::min(m.Read(at.road_count), 20000u);
+		std::vector<std::pair<u16, u16>> roads;
+		std::map<u16, int> meet; // how many of them meet at each point
 		for (u32 i = 0; i < count && first && first_point && race.kind >= 0; i++)
 		{
 			const u32 road = first + i * road_size;
 			if ((m.Read<u16>(road + 10) & (in_course | at.road_left_out)) != in_course)
 				continue;
+			const auto& [from, to] = roads.emplace_back(m.Read<u16>(road), m.Read<u16>(road + 2));
+			meet[from]++;
+			meet[to]++;
+		}
+		std::map<u16, int> go_on; // how many of those have another one at their other end
+		for (const auto& [from, to] : roads)
+		{
+			go_on[from] += meet[to] > 1;
+			go_on[to] += meet[from] > 1;
+		}
+		for (const auto& [from, to] : roads)
+		{
+			// Where the course turns off, the road straight on has the mark as well, up to its next point. That is no way to go. The
+			// first and the last road have nothing beyond them either, but only one other to go on with.
+			if ((meet[from] == 1 && go_on[to] > 1) || (meet[to] == 1 && go_on[from] > 1))
+				continue;
 			const auto end = [&](u32 number) {
 				const u32 point = first_point + number * point_size;
 				return part(m.Read<float>(point + 8), -m.Read<float>(point));
 			};
-			const auto [east, north] = end(m.Read<u16>(road));
-			const auto [to_east, to_north] = end(m.Read<u16>(road + 2));
+			const auto [east, north] = end(from);
+			const auto [to_east, to_north] = end(to);
 			AddRow(data, {east, north, to_east, to_north});
 		}
 	}

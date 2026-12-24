@@ -732,6 +732,35 @@ TEST(GamePanelArt, HasTheCourseOfAnUndercoverRace)
 	without_finish(ENTRIES + 4, u32(0x5678));
 	without_finish(STATUS + 0xff0, GATE_LIST + 12);
 	without_finish(GATES + 0x300 + 0x5c, NOT_A_NUMBER);
+	{
+		// The course turns off at its third point, and the road straight on from there has the mark as well.
+		GuestMemory turns = mem;
+		turns.Put<u32>(0x6d186c, 5);
+		const std::array<std::pair<float, float>, 4> places = {{{0.4f, 0.3f}, {0.4f, 0.4f}, {0.5f, 0.4f}, {0.5f, 0.2f}}};
+		for (u32 i = 0; i < places.size(); i++)
+			PutPlace(turns, ROAD_POINTS + (i + 2) * 32 + 8, ROAD_POINTS + (i + 2) * 32, places[i].first, places[i].second);
+		const auto connect = [&](u32 number, u16 from, u16 to) {
+			turns.Put<u16>(ROADS + number * 22, from);
+			turns.Put<u16>(ROADS + number * 22 + 2, to);
+			turns.Put<u16>(ROADS + number * 22 + 10, 0x8000);
+		};
+		connect(1, 1, 2);
+		connect(2, 2, 3);
+		connect(3, 3, 4);
+		connect(4, 2, 5);
+		const auto to = [](float east, float north, float to_east, float to_north) {
+			return std::array<float, 4>{InMap(east), InMap(north), InMap(to_east), InMap(to_north)};
+		};
+		Rows want = course(mem);
+		want.insert(want.end(), {to(0.3f, 0.2f, 0.4f, 0.3f), to(0.4f, 0.3f, 0.4f, 0.4f), to(0.4f, 0.4f, 0.5f, 0.4f)});
+		EXPECT_EQ(course(turns), want);
+		connect(4, 5, 2);
+		EXPECT_EQ(course(turns), want) << "the other way round";
+		// At the second point only one goes on, and the first road could be either of the others.
+		connect(4, 1, 5);
+		want.push_back(to(0.3f, 0.2f, 0.5f, 0.2f));
+		EXPECT_EQ(course(turns), want);
+	}
 	PutCar(mem, 0, 2, 0.5f, 0);
 	EXPECT_FALSE(Pictures(mem).contains("course")) << "he is beside the map";
 	EXPECT_FALSE(Pictures(mem).contains("places"));
