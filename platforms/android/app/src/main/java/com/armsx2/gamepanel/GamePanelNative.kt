@@ -71,6 +71,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     TrueCrime(::TrueCrimeGauges),
     Onimusha3(::SamuraiGauges),
     OnimushaDawn(::DawnGauges),
+    Godfather(::GodfatherGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

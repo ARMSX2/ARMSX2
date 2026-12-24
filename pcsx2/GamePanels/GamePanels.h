@@ -84,6 +84,7 @@ namespace GamePanels
 		TrueCrime,
 		Onimusha3,
 		OnimushaDawn,
+		Godfather,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -392,6 +393,12 @@ namespace GamePanels
 		// the other, then whom one plays and then which swords. Room is the view of the map, or -1 without a map. Held is the sword,
 		// Equipped the gun, and Weapons a bit for each of four guns and then of four swords. Triggered is 2 for the greater change. Foe
 		// is the game's number of its name, from 1, and Style the word for the fighting, from 1 for the best one, or 0 while none shows.
+		// The Godfather. East and North are his place in sixteenths of the map's pixels, from its upper left corner. Healing is up to
+		// where health comes back, and Progress how much of the next level of respect he has. Room is the game's number of the
+		// neighborhood, or -1, Heat what the police think of him there, from 0 to 5, Chase how far they are with him in thousandths, or
+		// -1, and Selected the place of the weapon in his hands. Words stands for the pictures "texts" and "places". Points has the
+		// five families with the level of their vendetta, from 0, and a bit for a war, then what he carries, and then the marks that
+		// move.
 		Storey, // the floor of the map that he is on, 0 for the first one
 		Tally, // what the game counts beside its clock in some secret missions, or -1
 		InMenu, // whether the game shows its own menu, with gauges of its own
@@ -458,6 +465,13 @@ namespace GamePanels
 		SHOWS_DRUGS = 64,
 		SHOWS_COPS = 128,
 		SHOWS_GANGS = 256,
+	};
+
+	/// What The Godfather has on its own display.
+	enum GodfatherDisplay : s32
+	{
+		FAMILY_GAUGES = 1, // health, respect and money
+		FAMILY_MAP = 2,
 	};
 
 	/// Scarface's map has Circles circles, which are at the end of Points and leave the rest of it to the markers. Each has its

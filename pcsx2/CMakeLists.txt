@@ -160,6 +160,7 @@ set(pcsx2Sources
 	GamePanels/DigitalDevilSaga2.cpp
 	GamePanels/Driver3.cpp
 	GamePanels/TrueCrime.cpp
+	GamePanels/Godfather.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

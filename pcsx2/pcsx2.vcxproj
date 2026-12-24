@@ -816,6 +816,7 @@
     <ClCompile Include="GamePanels\Onimusha3.cpp" />
     <ClCompile Include="GamePanels\OnimushaDawn.cpp" />
     <ClCompile Include="GamePanels\OnimushaFiles.cpp" />
+    <ClCompile Include="GamePanels\Godfather.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />
