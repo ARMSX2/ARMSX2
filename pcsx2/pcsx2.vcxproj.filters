@@ -740,6 +740,9 @@
     <ClCompile Include="GamePanels\Persona4.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\Snowblind.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
@@ -2046,6 +2049,9 @@
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="GamePanels\ModelPicture.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\Snowblind.h">
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="GamePanels\Panel.h">

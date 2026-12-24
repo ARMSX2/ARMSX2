@@ -136,6 +136,7 @@ set(pcsx2Sources
 	GamePanels/DirgeOfCerberus.cpp
 	GamePanels/KingdomHearts.cpp
 	GamePanels/Persona4.cpp
+	GamePanels/Snowblind.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp
@@ -267,6 +268,7 @@ set(pcsx2Headers
 	GamePanels/GamePanelArt.h
 	GamePanels/GuestMemory.h
 	GamePanels/ModelPicture.h
+	GamePanels/Snowblind.h
 	GamePanels/Panel.h
 	Gif.h
 	Gif_Unit.h

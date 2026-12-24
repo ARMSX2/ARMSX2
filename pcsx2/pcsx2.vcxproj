@@ -792,6 +792,7 @@
     <ClCompile Include="GamePanels\DirgeOfCerberus.cpp" />
     <ClCompile Include="GamePanels\KingdomHearts.cpp" />
     <ClCompile Include="GamePanels\Persona4.cpp" />
+    <ClCompile Include="GamePanels\Snowblind.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />
@@ -1382,6 +1383,7 @@
     <ClInclude Include="GamePanels\GamePanelArt.h" />
     <ClInclude Include="GamePanels\GuestMemory.h" />
     <ClInclude Include="GamePanels\ModelPicture.h" />
+    <ClInclude Include="GamePanels\Snowblind.h" />
     <ClInclude Include="GamePanels\Panel.h" />
     <ClInclude Include="IopThread\IopPlacement.h" />
     <ClInclude Include="IopThread\IopThread.h" />
