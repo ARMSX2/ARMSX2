@@ -76,6 +76,7 @@ add_pcsx2_test(core_test
 	savestate_preview_tests.cpp
 	settings_precedence_tests.cpp
 	settings_migration_tests.cpp
+	storage_out.h
 	gsrunner_settings_tests.cpp
 	sdl_session_tests.cpp
 	headless_shot_tests.cpp

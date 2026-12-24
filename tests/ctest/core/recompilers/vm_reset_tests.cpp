@@ -63,6 +63,7 @@
 #include "VUmicro.h"
 #include "Vif.h"
 #include "Vif_Dma.h"
+#include "storage_out.h"
 #include "arm64/microVU_Persist-arm64.h"
 #include "arm64/vuaot/VuAotLive.h"
 #include "ps2/BiosTools.h"
@@ -2637,6 +2638,123 @@ TEST_F(VMSettings, AutoTuneDoesNotReplaceAGamesSettingsThatCannotBeRead)
 			PassAndDeleteData();
 		},
 		::testing::ExitedWithCode(0), "");
+}
+
+// Every change of a setting reads the game's files again, also a change that could not be stored.
+TEST_F(VMSettings, AGameKeepsItsSettingsWhileItsFilesCannotBeRead)
+{
+	EXPECT_EXIT(
+		{
+			PauseGameWithSettings();
+			const auto resolution = []() { return EmuConfig.GS.UpscaleMultiplier; };
+			const auto in_layers = [](const char* key) { return Host::GetStringSettingValue("Test", key, "none"); };
+			const auto insert = [](const char* serial) {
+				const std::string disc = EmuFolders::DataRoot + "/" + serial + ".iso";
+				const std::vector<u8> image = DiscImageTest::MakeImage(serial, 0xc00000);
+				CHECK_IN_CHILD(FileSystem::WriteBinaryFile(disc.c_str(), image.data(), image.size()));
+				CHECK_IN_CHILD(VMManager::ChangeDisc(CDVD_SourceType::Iso, disc));
+			};
+			CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(EmuFolders::InputProfiles.c_str(), true));
+			INISettingsInterface profile(VMManager::GetInputProfilePath("Pad"));
+			profile.SetStringValue("Test", "Binding", "first");
+			CHECK_IN_CHILD(profile.Save());
+
+			insert("SLUS_999.12");
+			CHECK_IN_CHILD(resolution() == 1.0f);
+			INISettingsInterface file(VMManager::GetGameSettingsPath("SLUS-99912", VMManager::GetDiscCRC()));
+			file.SetFloatValue("EmuCore/GS", "upscale_multiplier", 4.0f);
+			file.SetStringValue("EmuCore", "InputProfileName", "Pad");
+			CHECK_IN_CHILD(file.Save());
+			CHECK_IN_CHILD(VMManager::ReloadGameSettings());
+			CHECK_IN_CHILD(resolution() == 4.0f && in_layers("Binding") == "first");
+
+			CHECK_IN_CHILD(chmod(file.GetFileName().c_str(), 0) == 0);
+			if (FileSystem::ReadFileToString(file.GetFileName().c_str()).has_value())
+				PassAndDeleteData(); // this user may read every file
+			VMManager::ReloadGameSettings();
+			CHECK_IN_CHILD(resolution() == 4.0f && in_layers("Binding") == "first");
+
+			// The input profile is a file of its own.
+			profile.SetStringValue("Test", "Binding", "second");
+			CHECK_IN_CHILD(profile.Save());
+			VMManager::ReloadGameSettings();
+			CHECK_IN_CHILD(resolution() == 4.0f && in_layers("Binding") == "second");
+			CHECK_IN_CHILD(chmod(profile.GetFileName().c_str(), 0) == 0);
+			VMManager::ReloadGameSettings();
+			CHECK_IN_CHILD(resolution() == 4.0f && in_layers("Binding") == "second");
+
+			// Another game does not get them.
+			insert("SLUS_999.13");
+			CHECK_IN_CHILD(resolution() == 1.0f && in_layers("Binding") == "none");
+			insert("SLUS_999.12");
+			CHECK_IN_CHILD(resolution() == 1.0f && in_layers("Binding") == "none");
+
+			CHECK_IN_CHILD(chmod(file.GetFileName().c_str(), 0600) == 0);
+			CHECK_IN_CHILD(chmod(profile.GetFileName().c_str(), 0600) == 0);
+			VMManager::ReloadGameSettings();
+			CHECK_IN_CHILD(resolution() == 4.0f && in_layers("Binding") == "second");
+			PassAndDeleteData();
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+// The card with the emulator's folders is taken out in the middle of a game, and put back.
+TEST_F(VMSettings, AGameKeepsItsSettingsWhileTheirCardIsOut)
+{
+	for (const StorageOut how : TakenOut::Ways())
+	{
+		for (const bool old_name : {false, true}) // of the settings file, without the serial
+		{
+			EXPECT_EXIT(
+				{
+					PauseGameWithSettings();
+					const auto resolution = []() { return EmuConfig.GS.UpscaleMultiplier; };
+					const auto binding = []() { return Host::GetStringSettingValue("Test", "Binding", "none"); };
+					EmuFolders::Settings = EmuFolders::DataRoot + "/inis";
+					CHECK_IN_CHILD(FileSystem::CreateDirectoryPath(EmuFolders::Settings.c_str(), true));
+					INISettingsInterface profile(VMManager::GetInputProfilePath("Pad"));
+					profile.SetStringValue("Test", "Binding", "first");
+					CHECK_IN_CHILD(profile.Save());
+
+					const std::string disc = EmuFolders::DataRoot + "/Game.iso";
+					const std::vector<u8> image = DiscImageTest::MakeImage("SLUS_999.12", 0xc00000);
+					CHECK_IN_CHILD(FileSystem::WriteBinaryFile(disc.c_str(), image.data(), image.size()));
+					CHECK_IN_CHILD(VMManager::ChangeDisc(CDVD_SourceType::Iso, disc));
+					INISettingsInterface file(VMManager::GetGameSettingsPath(old_name ? "" : "SLUS-99912", VMManager::GetDiscCRC()));
+					file.SetFloatValue("EmuCore/GS", "upscale_multiplier", 4.0f);
+					file.SetStringValue("EmuCore", "InputProfileName", "Pad");
+					CHECK_IN_CHILD(file.Save());
+					CHECK_IN_CHILD(VMManager::ReloadGameSettings());
+					CHECK_IN_CHILD(resolution() == 4.0f && binding() == "first");
+					{
+						TakenOut out(EmuFolders::DataRoot, how);
+						VMManager::ReloadGameSettings();
+						CHECK_IN_CHILD(resolution() == 4.0f && binding() == "first");
+						CHECK_IN_CHILD(!AutoTune::EditRunningGameFile(
+							[](SettingsInterface& ini) { ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", 3.0f); }));
+						VMManager::ReloadGameSettings();
+						CHECK_IN_CHILD(resolution() == 4.0f && binding() == "first");
+					}
+					VMManager::ReloadGameSettings();
+					CHECK_IN_CHILD(resolution() == 4.0f && binding() == "first");
+					CHECK_IN_CHILD(AutoTune::EditRunningGameFile(
+						[](SettingsInterface& ini) { ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", 3.0f); }));
+					VMManager::ReloadGameSettings();
+					CHECK_IN_CHILD(resolution() == 3.0f && binding() == "first");
+
+					// Deleting them is something else.
+					CHECK_IN_CHILD(FileSystem::DeleteFilePath(profile.GetFileName().c_str()));
+					VMManager::ReloadGameSettings();
+					CHECK_IN_CHILD(resolution() == 3.0f && binding() == "none");
+					CHECK_IN_CHILD(FileSystem::DeleteFilePath(file.GetFileName().c_str()));
+					VMManager::ReloadGameSettings();
+					CHECK_IN_CHILD(resolution() == 1.0f && binding() == "none");
+					PassAndDeleteData();
+				},
+				::testing::ExitedWithCode(0), "")
+				<< StorageOutName(how) << (old_name ? ", settings file of the old name" : "");
+		}
+	}
 }
 
 // Without one the swap is for every game, and a game's settings get no cards from it.
