@@ -2144,6 +2144,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 			if (first.empty())
 			{
 				log_cb(RETRO_LOG_ERROR, "Empty or unreadable m3u playlist.\n");
+				// The frontend does not unload a game that did not load.
+				retro_unload_game();
 				return false;
 			}
 			params.filename = first;
@@ -2459,8 +2461,14 @@ RETRO_API void retro_unload_game(void)
 		LibretroCore::s_cpu_thread.join();
 	ReleaseCamera();
 
-	s_base_settings.reset();
-	s_secrets_settings.reset();
+	{
+		// The next game registers settings of its own. The per-game layer left with the VM.
+		const auto lock = Host::GetSettingsLock();
+		Host::Internal::SetBaseSettingsLayer(nullptr);
+		Host::Internal::SetSecretsSettingsLayer(nullptr);
+		s_base_settings.reset();
+		s_secrets_settings.reset();
+	}
 	LibretroCore::s_content_path.clear();
 	s_picture_width = s_picture_height = 0;
 	s_disk_images.clear();

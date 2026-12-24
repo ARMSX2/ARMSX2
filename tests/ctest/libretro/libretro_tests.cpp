@@ -83,7 +83,7 @@ namespace
 			Find<void()>("retro_init")();
 		}
 
-		// A frontend closes the core after each game, and when one did not load.
+		// RetroArch closes the core after each game, and when one did not load. Other frontends keep it open.
 		void CloseCore()
 		{
 			Find<void()>("retro_deinit")();
@@ -127,6 +127,39 @@ TEST_F(LibretroCore, AGameThatCannotStartEnds)
 	ASSERT_EQ(s_messages.size(), 1u);
 	EXPECT_NE(s_messages[0].find("BIOS"), std::string::npos) << s_messages[0];
 	EXPECT_EQ(s_messages[0].find('\n'), std::string::npos) << s_messages[0];
+	m_unload_game();
+}
+
+// Some frontends keep the core open between games. Each game starts with the settings of its own system directory.
+TEST_F(LibretroCore, GamesLoadOneAfterTheOtherInOneCore)
+{
+	const std::string system_directory = s_system_directory;
+	for (const char* const name : {"first", "second", "third"})
+	{
+		SCOPED_TRACE(name);
+		s_system_directory = system_directory + "/" + name;
+		std::filesystem::create_directory(s_system_directory);
+		s_messages.clear();
+		s_shutdowns = 0;
+		EXPECT_TRUE(m_load_game(nullptr));
+		RunUntilShutdown();
+		m_unload_game();
+		EXPECT_EQ(s_shutdowns, 1);
+		ASSERT_EQ(s_messages.size(), 1u);
+		EXPECT_NE(s_messages[0].find("BIOS"), std::string::npos) << s_messages[0];
+		EXPECT_TRUE(std::filesystem::exists(s_system_directory + "/pcsx2/inis/armsx2-libretro.ini"));
+	}
+	s_system_directory = system_directory;
+}
+
+// The frontend does not unload a game that did not load. The next one loads all the same.
+TEST_F(LibretroCore, AGameLoadsAfterAnEmptyPlaylist)
+{
+	const std::string playlist = s_system_directory + "/game.m3u";
+	std::ofstream(playlist) << "\n";
+	const retro_game_info game = {playlist.c_str(), nullptr, 0, nullptr};
+	EXPECT_FALSE(m_load_game(&game));
+	EXPECT_TRUE(m_load_game(nullptr));
 	m_unload_game();
 }
 

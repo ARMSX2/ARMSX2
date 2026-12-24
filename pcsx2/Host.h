@@ -185,10 +185,11 @@ namespace Host
 		/// Retrieves the auto-tune trial layer, if present. Must call with lock held.
 		SettingsInterface* GetAutoTuneSettingsLayer();
 
-		/// Sets the base settings layer. Should be called by the host at initialization time.
+		/// Sets the base settings layer. Should be called by the host at initialization time. A host that deletes its settings
+		/// removes the layer first, with null.
 		void SetBaseSettingsLayer(SettingsInterface* sif);
 
-		/// Sets the secrets settings layer. Should follow call to SetBaseSettingsLayer.
+		/// Sets the secrets settings layer. Should follow call to SetBaseSettingsLayer. Null removes it.
 		void SetSecretsSettingsLayer(SettingsInterface* sif);
 
 		/// Sets the game settings layer. Called by VMManager when the game changes.

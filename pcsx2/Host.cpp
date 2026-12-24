@@ -433,14 +433,14 @@ SettingsInterface* Host::Internal::GetAutoTuneSettingsLayer()
 
 void Host::Internal::SetBaseSettingsLayer(SettingsInterface* sif)
 {
-	pxAssertRel(s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_BASE) == nullptr,
+	pxAssertRel(!sif || s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_BASE) == nullptr,
 		"Base layer has already been set");
 	s_layered_settings_interface.SetLayer(LayeredSettingsInterface::LAYER_BASE, sif);
 }
 
 void Host::Internal::SetSecretsSettingsLayer(SettingsInterface* sif)
 {
-	pxAssertRel(s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_SECRETS) == nullptr,
+	pxAssertRel(!sif || s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_SECRETS) == nullptr,
 		"Secrets layer has already been set");
 	s_layered_settings_interface.SetLayer(LayeredSettingsInterface::LAYER_SECRETS, sif);
 }
