@@ -82,6 +82,7 @@ object TouchControls {
     private const val KEY_ANALOG_EXTRA_ANGLE = "touch.analogExtraAngle"
     private const val KEY_GRID_SNAP = "touch.gridSnap"
     private const val KEY_VIS_MODE = "touch.visibilityMode"
+    private const val KEY_DIRECTIONS = "touch.directions"
     private const val KEY_AUTO_HIDE_SECONDS = "touch.autoHideSeconds"
     private const val KEY_TOUCH_PLAYER = "touch.player"
     // One-shot 2.4.7 defaults migration for EXISTING users (saved prefs/layouts
@@ -1132,6 +1133,55 @@ object TouchControls {
         profilesByName()
     }
 
+    /** Which direction controls the running game shows: [DIRECTIONS_LAYOUT], as the layout has them, or the D-pad or the
+     *  left stick alone, whatever the layout says of the two. A game follows the choice for all games until it has one of
+     *  its own (#1232). */
+    val directions = mutableIntStateOf(DIRECTIONS_LAYOUT)
+    const val DIRECTIONS_LAYOUT = 0
+    const val DIRECTIONS_DPAD = 1
+    const val DIRECTIONS_STICK = 2
+
+    private fun directionsKey(game: String?) = if (game == null) KEY_DIRECTIONS else "$KEY_DIRECTIONS.game.$game"
+
+    /** What a game's own choice is stored by: its serial, or the CRC of a disc without one, as its layouts are. */
+    private fun directionsGame(serial: String?): String? = gameLayoutKey(serial)?.removePrefix(KEY_LAYOUT_GAME_PREFIX)
+
+    /** The choice that counts for [game], or the one for all games when null. */
+    fun directionsFor(game: String?): Int {
+        val prefs = MainActivityRuntime.prefs
+        val all = prefs.getInt(KEY_DIRECTIONS, DIRECTIONS_LAYOUT)
+        return (if (game == null) all else prefs.getInt(directionsKey(game), all)).coerceIn(DIRECTIONS_LAYOUT, DIRECTIONS_STICK)
+    }
+
+    /** Store the choice for [game], or for all games when null, and show what now counts for the running one. */
+    fun setDirectionsFor(game: String?, value: Int) {
+        MainActivityRuntime.prefs.edit { putInt(directionsKey(game), value) }
+        loadDirections()
+        interactionTick.intValue++
+    }
+
+    /** [setDirectionsFor] the running game. One that cannot be told from others keeps [value] until it ends. */
+    fun setDirections(value: Int) {
+        val game = directionsGame(runningSerial())
+        if (game != null) setDirectionsFor(game, value) else directions.intValue = value
+    }
+
+    /** Read [directions] again for the running game, or with none for all games. */
+    fun loadDirections() = loadDirections(if (gameIsRunning()) directionsGame(runningSerial()) else null)
+
+    private fun loadDirections(game: String?) { directions.intValue = directionsFor(game) }
+
+    /** [layout] as it plays, with [directions] taken into account. */
+    fun withDirections(layout: TouchLayout, directions: Int): TouchLayout =
+        if (directions == DIRECTIONS_LAYOUT) layout
+        else TouchLayout(layout.buttons.map {
+            when (it.id) {
+                TouchButtonId.DPAD -> it.copy(enabled = directions == DIRECTIONS_DPAD)
+                TouchButtonId.L_STICK -> it.copy(enabled = directions == DIRECTIONS_STICK)
+                else -> it
+            }
+        })
+
     /** Set the on-screen controls visibility mode (see [visibilityMode]). */
     fun setVisibilityMode(mode: Int) {
         val previous = visibilityMode.intValue
@@ -1363,6 +1413,7 @@ object TouchControls {
         // re-applies regardless of launch path.
         val effSerial = serial?.takeIf { it.isNotEmpty() } ?: coreSerial()
         ownLayoutsKey = gameLayoutKey(effSerial)
+        loadDirections(directionsGame(effSerial))
         currentReset()?.let {
             show(it.layoutFor(portrait.value).copy())
             return

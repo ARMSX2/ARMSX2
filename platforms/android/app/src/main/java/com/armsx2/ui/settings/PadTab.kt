@@ -942,6 +942,22 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                 )
             }
             SettingsDivider()
+            // The running game goes by what tells it from others (setDirections), which without a serial is not its name.
+            val running = editSerial != null && editSerial == com.armsx2.ui.InGameOverlay.runningGameKey()
+            val directions = remember(editSerial) {
+                mutableIntStateOf(if (running) TouchControls.directions.intValue else TouchControls.directionsFor(editSerial))
+            }
+            SegmentedRow(
+                label = str("touch.directions.label"),
+                options = listOf(str("touch.directions.layout"), str("touch.directions.dpad"), str("touch.directions.stick")),
+                selectedIndex = directions.intValue,
+                description = str("touch.directions.description"),
+                onChange = {
+                    directions.intValue = it
+                    if (running) TouchControls.setDirections(it) else TouchControls.setDirectionsFor(editSerial, it)
+                },
+            )
+            SettingsDivider()
             // Touch as Player 2: one person on a controller, another on the screen. Asked for by
             // players who share a device; Player 1 is the controller's, so nothing else changes.
             SegmentedRow(

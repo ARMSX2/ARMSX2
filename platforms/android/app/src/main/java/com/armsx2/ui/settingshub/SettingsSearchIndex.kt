@@ -172,6 +172,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("pad.dpadAsLeftStick.label", true, SettingsCategory.Controls, listOf("pad.section.analogSticks")),
     SettingsSearchEntry("pad.touchHaptics.label", true, SettingsCategory.Controls, listOf("pad.section.onScreenControls")),
     SettingsSearchEntry("pad.onScreenControls.label", true, SettingsCategory.Controls, listOf("pad.section.onScreenControls")),
+    SettingsSearchEntry("touch.directions.label", true, SettingsCategory.Controls, listOf("pad.section.onScreenControls")),
     SettingsSearchEntry("touch.editor.multiTouchOn", true, SettingsCategory.Controls, listOf("pad.section.onScreenControls")),
     SettingsSearchEntry("pad.tightShoulders.label", true, SettingsCategory.Controls, listOf("pad.section.onScreenControls")),
     SettingsSearchEntry("pad.stickTravel.label", true, SettingsCategory.Controls, listOf("pad.section.onScreenControls")),

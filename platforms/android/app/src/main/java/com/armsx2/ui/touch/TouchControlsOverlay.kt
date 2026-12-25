@@ -224,7 +224,10 @@ fun TouchControlsOverlay() {
         LaunchedEffect(widthPx, heightPx, density.density) {
             OverlayDims.last = OverlayDims.Dims(widthPx, heightPx, density.density)
         }
-        val layout = TouchControls.activeLayout.value
+        val saved = TouchControls.activeLayout.value
+        val directions = TouchControls.directions.intValue
+        // The editor shows the layout itself, with both direction controls.
+        val layout = if (edit) saved else remember(saved, directions) { TouchControls.withDirections(saved, directions) }
         val tight = tightShoulderFactors()
         // Buttons the single UnifiedTouchLayer currently holds down (face + shoulder +
         // menu digital buttons). The covered widgets read this to paint their pressed
@@ -581,6 +584,7 @@ fun RemotePlayTouchControls() {
     LaunchedEffect(isPortrait) {
         // The global profile and skin, as outside a game.
         TouchControls.applyActiveProfileForOrientation()
+        TouchControls.loadDirections()
         ControllerSkinStore.applyForSerial(context, null)
     }
 
@@ -593,7 +597,9 @@ fun RemotePlayTouchControls() {
         LaunchedEffect(widthPx, heightPx, density.density) {
             OverlayDims.last = OverlayDims.Dims(widthPx, heightPx, density.density)
         }
-        val full = TouchControls.activeLayout.value
+        val saved = TouchControls.activeLayout.value
+        val directions = TouchControls.directions.intValue
+        val full = remember(saved, directions) { TouchControls.withDirections(saved, directions) }
         val layout = remember(full) { TouchLayout(full.buttons.filter { isRemotePlayKind(it.id.kind) }) }
         val tight = tightShoulderFactors()
         var unifiedPressed by remember { mutableStateOf<Set<TouchButtonId>>(emptySet()) }
