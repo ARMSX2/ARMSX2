@@ -4168,8 +4168,10 @@ bool GSRendererHW::TryDeferScratchCopy(bool no_rt, bool no_ds, bool& out_scratch
 											ot->m_TEX0.PSM, ot->m_drawn_since_read) < fbp + filled_pages * GS_BLOCKS_PER_PAGE;
 		// What the copy leaves of the target may still be wanted. Not of one that was materialized by us: nothing but
 		// scratch copies has been drawn there. Nor of one with rows that were drawn with another buffer width: a readback
-		// would put them on pages that are not theirs, over what the game has there.
-		read_target_back = !replaces && !ot->m_from_deferred_scratch && ot->m_drawn_width == ot->m_TEX0.TBW;
+		// would put them on pages that are not theirs, over what the game has there. And with readbacks off no target is
+		// written back.
+		read_target_back = !replaces && !ot->m_from_deferred_scratch && ot->m_drawn_width == ot->m_TEX0.TBW &&
+						   IsHardwareDownloadReadbackEnabled(GSConfig.HWDownloadMode);
 	}
 
 	// Materialize any existing deferred copy that partially overlaps [fbp, end_block) at a different base.

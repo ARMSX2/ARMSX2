@@ -119,6 +119,7 @@ namespace
 			GSConfig.UpscaleMultiplier = 1.0f;
 			GSConfig.HWMipmap = true;
 			GSConfig.TexturePreloading = TexturePreloadingLevel::Full;
+			GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
 			GSVertexSW::InitStatic();
 			BringUp();
 		}
@@ -663,7 +664,6 @@ namespace
 	// The guest reads a deferred copy back: it gets the copy, not what local memory held before.
 	TEST_F(GSDeferredScratchCopy, ALocalMemoryReadReturnsTheDeferredCopy)
 	{
-		GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
 		SeedTextures();
 		m_counting->ResetCounts();
 		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
@@ -698,7 +698,6 @@ namespace
 	// A save state and a change of renderer take local memory after ReadbackTextureCache().
 	TEST_F(GSDeferredScratchCopy, AFullReadbackWritesTheDeferredCopies)
 	{
-		GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
 		SeedTextures();
 		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 128, 128, SRC_TEX_A_BP, 2, PSMT8, 7, 7);
 		SendScratchSprite(*m_gs, SCRATCH_L1_PAGE, 1, 64, 64, SCRATCH_L0_PAGE << 5, 2, PSMCT32, 7, 7);
@@ -725,6 +724,22 @@ namespace
 			EXPECT_EQ(WasReadBack(100, 100, 2), copy > 16) << "the picture outside the copies";
 		}
 		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
+	}
+
+	// With readbacks switched off no target is written back, and a retired one is no exception.
+	TEST_F(GSDeferredScratchCopy, ARetiredTargetIsNotReadBackWithReadbacksOff)
+	{
+		GSConfig.HWDownloadMode = GSHardwareDownloadMode::NoReadbacks;
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		m_counting->ResetCounts();
+
+		for (u32 copy = 1; copy <= 17; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 2, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		EXPECT_EQ(m_counting->m_draws, 16u);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
+		EXPECT_FALSE(WasReadBack(0, 0, 2));
+		EXPECT_FALSE(WasReadBack(100, 100, 2));
 	}
 
 	// The same with a narrower buffer. The first copy gives the target its own width and leaves the height. Of the target only
@@ -856,7 +871,6 @@ namespace
 	TEST_P(GSScratchCopyOverOtherWidth, OnlyAPictureThatIsNotReplacedIsReadBack)
 	{
 		const OtherWidthCopy& copy = GetParam();
-		GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
 		SeedTextures();
 		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 128, SRC_TEX_C_BP, 1, PSMT8, 6, 6, true, 0);
 		const GSTextureCache::Target* const t = TargetAt(SCRATCH_L0_PAGE, 1);
