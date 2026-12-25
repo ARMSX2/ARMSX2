@@ -62,9 +62,13 @@ namespace vuaot::kernels
 
 	// Called where the block of half `half` is about to run. Takes the loop an even number of passes
 	// further, so that the same block still comes next, and returns that number. Returns 0, having
-	// changed nothing, where it does not apply: too few passes or cycles, a stride of 0 or 1 or a
-	// negative one, a range of vertices that wraps in VU1 memory, input and output that overlap, or an
-	// exponent of 255 in the translation, in ACC or in the position to be transformed first.
+	// changed nothing, where it does not apply:
+	// - too few passes or cycles
+	// - a stride of 0 or 1, or a negative one
+	// - vertices that wrap in VU1 memory
+	// - output that overlaps the input, unless it is three or more vertices behind. A loop that works
+	//   in place has its output pointer exactly three behind, as long as a vertex is in the loop.
+	// - an exponent of 255 in the translation, in ACC or in the position to be transformed first
 	//
 	// `cycles` is what is left of the budget once the block has taken what it needs. All the passes
 	// of the visit have to fit, so that the program does not stop before the last ones have
@@ -76,7 +80,8 @@ namespace vuaot::kernels
 	// EFU result or an XGKICK.
 	//
 	// The results are microVU's, bit for bit, at VU1 clamp mode 1 (vu1Overflow alone) with VU1's FPCR
-	// in the host's, when that rounds toward zero and flushes denormals. The caller checks this.
+	// in the host's, when that rounds toward zero and flushes denormals, and when no add of the loop is
+	// one that takes the PS2's adder (VuPackedAdd.h). The caller checks this.
 	//
 	// It does not write the flags, the divide flag, the register the raw position is loaded into, the one
 	// the fixed point position is stored from, or the clip and uv registers the next pass writes.

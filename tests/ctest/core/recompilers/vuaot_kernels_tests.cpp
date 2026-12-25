@@ -352,14 +352,20 @@ TEST_F(VuAotKernel, VertexLoopMatchesMicroVU)
 
 			// Mostly a visit's usual length, now and then up to what memory holds.
 			const u32 stride = 2 + Below(4);
-			const u32 longest = std::min<u32>(300, (kMemQwords - 1) / stride / 2);
+			const u32 longest = std::min<u32>(300, kMemQwords / stride - 4);
 			const u32 passes = 1 + Below(n % 8 == 0 ? longest : 64);
 			const u32 before = Below(4) ? 0 : Below(std::min(passes, 4u));
 			const u32 half = Below(2);
-			// Usually apart, else anywhere: ranges that wrap and that overlap in every way.
+			// In place, apart, or anywhere: ranges that wrap and that overlap in every way.
 			const u32 length = passes * stride;
-			u32 in = Random() & 0xffff, out = in + Below(4 * stride) - 2 * stride;
-			if (n % 4 && 2 * length < kMemQwords)
+			const u32 where = Below(4);
+			u32 in = Random() & 0xffff, out = in + Below(10 * stride) - 6 * stride;
+			if (where == 0 && length + 3 * stride < kMemQwords)
+			{
+				out = Below(kMemQwords - length - 3 * stride);
+				in = out + 3 * stride;
+			}
+			else if (where != 3 && 2 * length < kMemQwords)
 			{
 				in = Below(kMemQwords - 2 * length);
 				out = in + length + Below(kMemQwords - 2 * length - in);
@@ -501,8 +507,9 @@ TEST_F(VuAotKernel, VertexLoopRefusals)
 		{"output right after input", 100, 160, 3, 20, kLots, true},
 		{"output one into input", 100, 159, 3, 20, kLots, false},
 		{"output right before input", 160, 100, 3, 20, kLots, true},
-		{"input one into output", 159, 100, 3, 20, kLots, false},
-		{"in place", 100, 100, 3, 20, kLots, false},
+		{"in place, output three vertices behind", 109, 100, 3, 20, kLots, true},
+		{"output less than three vertices behind", 108, 100, 3, 20, kLots, false},
+		{"output on the vertex being loaded", 100, 100, 3, 20, kLots, false},
 	};
 	Use(Entry::DivideInFlight, ReadFirst::Mac);
 	const auto run = [&](s32 cycles) {

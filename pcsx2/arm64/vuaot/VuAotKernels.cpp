@@ -87,13 +87,16 @@ namespace vuaot::kernels
 			return 0;
 
 		// The visit reads the `length` quadwords from in + 1 on and writes those from out + 1 on.
-		// The loop reads a position three passes before it stores that vertex and the code below
-		// reads it later than that, so the two must be apart.
 		const u32 length = visit * stride;
 		const u32 inFirst = (in + 1) % kMemQwords, outFirst = (out + 1) % kMemQwords;
 		if (stride < 2 || stride >= 0x8000 || std::max(inFirst, outFirst) + length > kMemQwords)
 			return 0;
-		if ((inFirst > outFirst ? inFirst - outFirst : outFirst - inFirst) < length)
+		// Before it loads vertex k the loop has made the stores of passes up to k - 1, and the code below
+		// those up to k + 2: it stores a vertex, which the loop does three passes after loading it, before
+		// it loads the next. So the stores of three passes come earlier than the loop makes them. With the
+		// output at least three vertices behind the input, as when a loop works in place, all of them land on
+		// input that has been read. Output in front of the input has to be clear of all of it.
+		if (outFirst > inFirst ? outFirst - inFirst < length : inFirst - outFirst < 3 * stride)
 			return 0;
 
 		const u32 passes = (visit - kVertexLoopTail) & ~1u;
