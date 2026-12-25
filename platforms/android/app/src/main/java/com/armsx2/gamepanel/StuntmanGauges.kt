@@ -24,9 +24,9 @@ internal class StuntmanGauges : GameGauges() {
 
     override fun Pen.ground() {
         canvas.drawColor(GROUND)
-        // The poster is made for a screen of 4 to 3, and only shines through here.
-        val h = maxOf(bottom - top, (right - left) * 3 / 4)
-        if (picture("poster", (left + right) / 2 - h * 2 / 3, (top + bottom) / 2 - h / 2, h * 4 / 3, h)) box(left, top, right - left, bottom - top, SHADE, 0f)
+        // The poster is made for a screen of 4 to 3, and only shines through here. It goes on from the panel's bar to the page.
+        val h = (right - left) * 7 / 8
+        if (picture("poster", (left + right) / 2 - h * 2 / 3, 360f - h / 2, h * 4 / 3, h)) box(left, top, right - left, bottom - top, SHADE, 0f)
     }
 
     override fun Pen.draw(v: GamePanelFrame) {

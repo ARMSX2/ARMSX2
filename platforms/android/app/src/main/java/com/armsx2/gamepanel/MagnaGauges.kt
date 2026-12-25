@@ -25,8 +25,9 @@ internal class MagnaGauges : GameGauges() {
 
     override fun Pen.ground() {
         canvas.drawColor(GROUND)
-        val side = maxOf(right - left, bottom - top)
-        picture("wall", (left + right - side) / 2, (top + bottom - side) / 2, side, side)
+        // It goes on from the panel's bar to the page.
+        val side = right - left
+        picture("wall", left, 400f - side / 2, side, side)
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
