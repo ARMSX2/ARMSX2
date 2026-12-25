@@ -781,6 +781,16 @@ class RemotePlayViewerActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // Keeps the second and later fingers in place when raw and window coordinates differ.
+        val event = com.armsx2.input.withMatchingPointerSpaces(ev, window.decorView)
+        try {
+            return super.dispatchTouchEvent(event)
+        } finally {
+            if (event !== ev) event.recycle()
+        }
+    }
+
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (event !== sonyMotionInFlight) {
             val fixed = com.armsx2.input.SonyPadLayout.fixMotion(event)

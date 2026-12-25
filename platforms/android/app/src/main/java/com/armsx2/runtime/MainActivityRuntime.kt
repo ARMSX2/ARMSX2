@@ -5045,7 +5045,13 @@ open class MainActivityRuntime : ComponentActivity() {
         com.armsx2.ui.common.PadInput.onTouch(ev)
         if (com.armsx2.ui.home.LibraryScreensaver.onTouch(ev)) return true
         maybeCorrectTouchScale(ev)
-        return super.dispatchTouchEvent(ev)
+        // Keeps the second and later fingers in place when raw and window coordinates differ.
+        val event = com.armsx2.input.withMatchingPointerSpaces(ev, window.decorView)
+        try {
+            return super.dispatchTouchEvent(event)
+        } finally {
+            if (event !== ev) event.recycle()
+        }
     }
 
     // Empirically-learned touch-coordinate extent (largest x/y ever delivered), plus the last window
