@@ -1620,6 +1620,7 @@ set(pcsx2arm64Sources
 	arm64/vuaot/VuAotDecode.cpp
 	arm64/vuaot/VuAotGraph.cpp
 	arm64/vuaot/VuAotIR.cpp
+	arm64/vuaot/VuAotKernels.cpp
 	arm64/vuaot/VuAotLower.cpp
 	arm64/vuaot/VuAotMvuTrace.cpp
 	arm64/vuaot/VuAotPipe.cpp
@@ -1655,6 +1656,7 @@ set(pcsx2arm64Headers
 	arm64/vuaot/VuAotDecode.h
 	arm64/vuaot/VuAotGraph.h
 	arm64/vuaot/VuAotIR.h
+	arm64/vuaot/VuAotKernels.h
 	arm64/vuaot/VuAotLive.h
 	arm64/vuaot/VuAotLower.h
 	arm64/vuaot/VuAotMvuTrace.h
@@ -2163,6 +2165,12 @@ endif()
 # pragma on clang; this covers GCC.
 if(NOT MSVC)
 	set_source_files_properties(GS/Renderers/HW/GSTextureUpscaler.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
+# The VU1 loops written by hand give microVU's results, and microVU rounds the product and the sum
+# of a multiply-add separately.
+if(NOT MSVC)
+	set_source_files_properties(arm64/vuaot/VuAotKernels.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 if(COMMAND target_precompile_headers)
 	message("Using precompiled headers.")
