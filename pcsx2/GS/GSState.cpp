@@ -936,6 +936,11 @@ void GSState::DrainBackQueue()
 	m_chan->sema.WaitForEmpty();
 }
 
+bool GSState::IsBackQueueDrained() const
+{
+	return !m_chan->consumer_running || m_chan->sema.IsWorkerWaiting();
+}
+
 void GSState::BackThreadLoop()
 {
 	Threading::SetNameOfCurrentThread("GS Back");

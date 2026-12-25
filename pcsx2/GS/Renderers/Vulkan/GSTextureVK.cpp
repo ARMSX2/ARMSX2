@@ -290,6 +290,7 @@ void GSTextureVK::SwapImages(GSTextureVK* o)
 	std::swap(m_layout, o->m_layout);
 	std::swap(m_uncompressed, o->m_uncompressed);
 	std::swap(m_use_fence_counter, o->m_use_fence_counter);
+	std::swap(m_write_fence_counter, o->m_write_fence_counter);
 	std::swap(m_state, o->m_state);
 	std::swap(m_clear_value, o->m_clear_value);
 	std::swap(m_needs_mipmaps_generated, o->m_needs_mipmaps_generated);
@@ -668,6 +669,7 @@ void GSTextureVK::CommitClear()
 
 void GSTextureVK::CommitClear(VkCommandBuffer cmdbuf)
 {
+	SetWriteFenceCounter(GSDeviceVK::GetInstance()->GetCurrentFenceCounter());
 	TransitionToLayout(cmdbuf, Layout::ClearDst);
 
 	if (IsDepthStencil())
@@ -1067,6 +1069,7 @@ void GSDownloadTextureVK::DoCopyFromTexture(
 	g_perfmon.Put(GSPerfMon::Readbacks, 1);
 	GSDeviceVK::GetInstance()->EndRenderPass();
 	vkTex->CommitClear();
+	vkTex->SetUseFenceCounter(GSDeviceVK::GetInstance()->GetCurrentFenceCounter());
 
 	const VkCommandBuffer cmdbuf = GSDeviceVK::GetInstance()->GetCurrentCommandBuffer();
 	GL_INS("GSDownloadTextureVK::DoCopyFromTexture: {%d,%d} %ux%u", src.left, src.top, src.width(), src.height());

@@ -464,6 +464,9 @@ bool GSRenderer::Merge(int field)
 	}
 
 	const u32 c = (m_regs->BGCOLOR.U32[0] & 0x00FFFFFFu) | (m_regs->PMODE.ALP << 24);
+	// The feedback write goes into the game's own memory, where the draws before it have to come first.
+	if (m_presents_field && !feedback_merge)
+		g_gs_device->RecordPresentAhead(tex);
 	g_gs_device->Merge(tex, src_gs_read, dst, top_band, fs, m_regs->PMODE, m_regs->EXTBUF, c);
 
 	// Show the detector this field, offset and all. It is told which offset was applied so it can
@@ -1171,6 +1174,8 @@ void GSRenderer::ShowField(const GSFieldShow::Field& show)
 		m_regs->EXTWRITE.WRITE == 0 &&
 		m_snapshot.empty() && !m_dump && m_dump_frames == 0 &&
 		!GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()) && g_gs_device->GetCurrent() != nullptr;
+
+	m_presents_field = !skip_frame;
 
 	const u64 draws_before = s_n;
 	const u64 transfers_before = s_transfer_n;

@@ -856,7 +856,8 @@ GSTexture* GSDevice::FetchSurface(GSTexture::Usage usage, int width, int height,
 
 		pxAssert(t);
 
-		if (t->GetUsage() == usage && t->GetFormat() == format && t->GetSize() == size && t->GetMipmapLevels() == levels)
+		if (t->GetUsage() == usage && t->GetFormat() == format && t->GetSize() == size && t->GetMipmapLevels() == levels &&
+			!(m_recording_ahead && IsInPendingCommands(t)))
 		{
 			if (prefer_reuse || t->GetLastFrameUsed() != m_frame)
 			{

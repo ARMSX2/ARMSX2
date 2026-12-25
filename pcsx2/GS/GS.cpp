@@ -1189,6 +1189,22 @@ void GSPresentCurrentFrame()
 	g_gs_renderer->PresentCurrentFrame();
 }
 
+bool GSIsPresentHeld()
+{
+	return g_gs_device && g_gs_device->IsPresentHeld();
+}
+
+void GSPresentHeld(bool at_once)
+{
+	// The device is the back thread's while that has draws, and its draws look too.
+	if (at_once)
+		g_gs_renderer->DrainBackQueue();
+	else if (!g_gs_renderer->IsBackQueueDrained())
+		return Threading::Sleep(1);
+
+	g_gs_device->PresentHeld(at_once ? GSDevice::FOREVER : 1'000'000);
+}
+
 void GSThrottlePresentation()
 {
 	if (g_gs_device->GetVSyncMode() == GSVSyncMode::FIFO && !GSHeadless::IsEnabled())

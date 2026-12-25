@@ -1353,7 +1353,7 @@ bool GSDeviceVK::CreateCommandBuffers(bool expand)
 		for (u32 i = 0; i < resources.command_buffers.size(); i++)
 		{
 			Vulkan::SetObjectName(m_device, resources.command_buffers[i], "Frame %u %sCommand Buffer", frame_index,
-				(i == 0) ? "Init" : "");
+				(i == 0 || i == 3) ? "Init" : (i == 2) ? "Present " : "");
 		}
 
 		VkFenceCreateInfo fence_info = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, VK_FENCE_CREATE_SIGNALED_BIT};
@@ -1403,7 +1403,7 @@ bool GSDeviceVK::CreateGlobalDescriptorPool()
 	if (m_gpu_timing_supported)
 	{
 		const VkQueryPoolCreateInfo query_create_info = {
-			VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_TIMESTAMP, NUM_COMMAND_BUFFERS * 4, 0};
+			VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_TIMESTAMP, NUM_COMMAND_BUFFERS * 6, 0};
 		res = vkCreateQueryPool(m_device, &query_create_info, nullptr, &m_timestamp_query_pool);
 		if (res != VK_SUCCESS)
 		{
@@ -1703,7 +1703,7 @@ void GSDeviceVK::WaitForFenceCounter(u64 fence_counter)
 	WaitForSubmission(fence_counter);
 }
 
-void GSDeviceVK::WaitForSubmission(u64 fence_counter)
+u32 GSDeviceVK::FindSubmission(u64 fence_counter) const
 {
 	// Find the first command buffer which covers this counter value.
 	u32 index = m_command_ring.Next(m_current_frame);
@@ -1716,11 +1716,17 @@ void GSDeviceVK::WaitForSubmission(u64 fence_counter)
 	}
 
 	pxAssert(index != m_current_frame);
-	WaitForCommandBufferCompletion(index);
+	return index;
+}
+
+void GSDeviceVK::WaitForSubmission(u64 fence_counter)
+{
+	WaitForCommandBufferCompletion(FindSubmission(fence_counter));
 }
 
 void GSDeviceVK::WaitForGPUIdle()
 {
+	FinishRecordingAhead();
 	g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
 	vkDeviceWaitIdle(m_device);
 }
@@ -1832,9 +1838,27 @@ void GSDeviceVK::EndGPUTiming(u32 index)
 	}
 }
 
+/// The first of the two timestamps around a present submitted ahead of a command buffer's draws. The queries before these
+/// are the command buffers' own and the spins'.
+static constexpr u32 AheadTimestampQuery(u32 index)
+{
+	return (GSDeviceVK::NUM_COMMAND_BUFFERS * 2 + index) * 2;
+}
+
 void GSDeviceVK::ReadGPUTiming(u32 index)
 {
 	FrameResources& resources = m_frame_resources[index];
+
+	if (std::exchange(resources.ahead_timed, false) && m_gpu_timing_enabled)
+	{
+		std::array<u64, 2> timestamps;
+		const VkResult res = vkGetQueryPoolResults(m_device, m_timestamp_query_pool, AheadTimestampQuery(index), 2,
+			sizeof(timestamps), timestamps.data(), sizeof(u64), VK_QUERY_RESULT_64_BIT);
+		if (res == VK_SUCCESS)
+			m_accumulated_gpu_time += (timestamps[1] - timestamps[0]) * m_device_properties.limits.timestampPeriod / 1000000.0;
+		else
+			LOG_VULKAN_ERROR(res, "vkGetQueryPoolResults failed: ");
+	}
 
 	const bool wants_timestamps = m_gpu_timing_enabled || resources.spin_id >= 0;
 
@@ -1988,6 +2012,7 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	// command buffer.
 	pxAssertMsg(!m_emitter || !m_emitter->AnyPending(), "Rows are pending at a submit");
 	FlushRun();
+	FinishRecordingAhead();
 	FrameResources& resources = m_frame_resources[m_current_frame];
 	resources.draws = m_draws_since_submit;
 	if (GSPace::ChainSubmitEnabled())
@@ -2127,58 +2152,291 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		SubmitSpinCommand(m_current_frame, spin_cycles);
 
 	if (present_swap_chain)
-	{
-		// Consumed here rather than only reset in BeginPresent: RenderBlankFrame() presents
-		// without going through BeginPresent at all, so a flag left set by the last real frame
-		// would tell frame generation that a cleared image was fresh game output.
-		const bool has_new_frame = std::exchange(m_present_has_new_frame, false);
-		const bool has_new_picture = std::exchange(m_present_has_new_picture, false);
+		PresentSubmitted(present_swap_chain, false);
+}
 
-		// Ahead of every way to present: guest pacing reads what this keeps (EndPacingChain).
-		WaitForPresentBefore(has_new_picture);
-		if (m_last_submit_failed)
-			return;
+void GSDeviceVK::PresentSubmitted(VKSwapChain* present_swap_chain, bool ahead)
+{
+	// Consumed here rather than only reset in BeginPresent: RenderBlankFrame() presents
+	// without going through BeginPresent at all, so a flag left set by the last real frame
+	// would tell frame generation that a cleared image was fresh game output.
+	const bool has_new_frame = !ahead && std::exchange(m_present_has_new_frame, false);
+	const bool has_new_picture = std::exchange(ahead ? m_held_new_picture : m_present_has_new_picture, false);
+	const u64 submission = GetCurrentFenceCounter() - (ahead ? 1 : 0);
+	const u64 picture =
+		std::min(ahead ? std::exchange(m_held_picture, 0) : std::exchange(m_shown_picture, NOT_SUBMITTED), submission);
 
-		// Frame generation replaces this present entirely: it consumes the rendering-finished
-		// semaphore for its own copy, then presents the interpolated frames and the real one in
-		// order. It returns false without consuming anything if it cannot run this frame, which
-		// is the ordinary path on every build and device without it.
-		if (GSLsfg::IsActive() &&
-			GSLsfg::PresentWithGeneration(m_present_queue, present_swap_chain,
-				present_swap_chain->GetRenderingFinishedSemaphore(), has_new_frame))
-			return;
+	// Ahead of every way to present: guest pacing reads what this keeps (EndPacingChain).
+	WaitForPresentBefore(has_new_picture, picture);
+	// The GPU finishes what was submitted ahead with the submission before it, but for the merge and the blit.
+	m_presented_fence_counter = submission;
+	if (m_last_submit_failed)
+		return;
 
-		// With Panel Sync on, every present carries an ID and no desired time (a desired time halves the render rate
-		// of some compositors): the compositor's report of each one steers the panel lock's phase. Off, a present is
-		// as it was before there was a lock.
-		VkPresentTimeGOOGLE present_time = {};
-		const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
+	// Frame generation replaces this present entirely: it consumes the rendering-finished
+	// semaphore for its own copy, then presents the interpolated frames and the real one in
+	// order. It returns false without consuming anything if it cannot run this frame, which
+	// is the ordinary path on every build and device without it.
+	if (!ahead && GSLsfg::IsActive() &&
+		GSLsfg::PresentWithGeneration(m_present_queue, present_swap_chain,
+			present_swap_chain->GetRenderingFinishedSemaphore(), has_new_frame))
+		return;
+
+	// With Panel Sync on, every present carries an ID and no desired time (a desired time halves the render rate
+	// of some compositors): the compositor's report of each one steers the panel lock's phase. Off, a present is
+	// as it was before there was a lock.
+	VkPresentTimeGOOGLE present_time = {};
+	const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
 #ifdef __ANDROID__
-		const bool timed = GSConfig.PanelSync && m_optional_extensions.vk_google_display_timing && vkGetPastPresentationTimingGOOGLE;
-		if (timed)
-			present_time.presentID = ++m_present_id;
+	const bool timed = GSConfig.PanelSync && m_optional_extensions.vk_google_display_timing && vkGetPastPresentationTimingGOOGLE;
+	if (timed)
+		present_time.presentID = ++m_present_id;
 #else
-		constexpr bool timed = false;
+	constexpr bool timed = false;
 #endif
-		const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, timed ? &present_times : nullptr, 1,
-			present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
-			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
+	const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, timed ? &present_times : nullptr, 1,
+		present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
+		present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
 
-		if (!QueuePresent(present_swap_chain, present_info))
-			return;
+	if (!QueuePresent(present_swap_chain, present_info))
+		return;
 
 #ifdef __ANDROID__
-		if (timed)
-			FollowPresentation(present_swap_chain, present_time.presentID, has_new_picture);
-		else if (m_phase_chain != VK_NULL_HANDLE)
-			ResetPhaseLoop(VK_NULL_HANDLE);
+	if (timed)
+		FollowPresentation(present_swap_chain, present_time.presentID, has_new_picture);
+	else if (m_phase_chain != VK_NULL_HANDLE)
+		ResetPhaseLoop(VK_NULL_HANDLE);
 #endif
 
-		// Grab the next image as soon as possible, that way we spend less time blocked on the next
-		// submission. Don't care if it fails, we'll deal with that at the presentation call site.
-		// Credit to dxvk for the idea.
-		present_swap_chain->AcquireNextImage();
+	// Grab the next image as soon as possible, that way we spend less time blocked on the next
+	// submission. Don't care if it fails, we'll deal with that at the presentation call site.
+	// Credit to dxvk for the idea.
+	present_swap_chain->AcquireNextImage();
+}
+
+bool GSDeviceVK::IsInPendingCommands(const GSTexture* tex) const
+{
+	return static_cast<const GSTextureVK*>(tex)->GetUseFenceCounter() == GetCurrentFenceCounter();
+}
+
+void GSDeviceVK::RecordPresentAhead(GSTexture* const (&shown)[3])
+{
+	// A present of a picture that went to the GPU with an earlier one, such as the second field of a game that draws every
+	// second field, needs nothing of the GPU but its merge and its blit, after that picture. Made at once it would keep the
+	// GS thread, which could record the next picture meanwhile, until the GPU has finished this one: Android's present
+	// waits for the present before it, and anywhere a few such submissions use up the command buffers. The GS thread and
+	// the GPU would take turns. So the field is recorded on its own here, and submitted and presented once the GPU is there.
+	//
+	// It is also kept from the draws of the next picture that are pending, when the GPU is slow with those. Submitted with
+	// them it is finished only when they are, and the present of their picture then waits for most of that picture.
+	FlushDeferredDraws();
+	if (m_recording_ahead || m_last_submit_failed || !m_swap_chain || GSLsfg::IsActive())
+		return;
+
+	// Not submitted yet if the field was left out after all.
+	if (const u64 draws = std::exchange(m_draws_with_field, 0); draws != 0 && draws != GetCurrentFenceCounter())
+	{
+		ScanForCommandBufferCompletion();
+		m_draws_with_field_unfinished = (m_draws_with_field_unfinished << 1) | (draws > m_completed_fence_counter ? 1 : 0);
 	}
+
+	// The merge's target is in the pending commands after a field that was merged and not presented.
+	bool pending = GSDevice::m_merge && IsInPendingCommands(GSDevice::m_merge);
+	u64 picture = 0;
+	for (const GSTexture* tex : shown)
+	{
+		if (!tex)
+			continue;
+		// The software renderer uploads its picture, which marks nothing.
+		if (!tex->IsRenderTarget())
+			return;
+		pending |= IsInPendingCommands(tex);
+		picture = std::max(picture, static_cast<const GSTextureVK*>(tex)->GetWriteFenceCounter());
+	}
+	m_shown_picture = picture;
+	if (pending)
+		return;
+
+	FrameResources& resources = m_frame_resources[m_current_frame];
+	const bool held = IsPresentHeld();
+	if (!held)
+	{
+		// A shader chain counts its frames, not submissions, and one that is held could run several in one (DoApplyShaderChain).
+		if (resources.ahead_used || resources.pipeline_statistics_query == QueryState::Querying || GSConfig.ShaderChainEnabled)
+			return;
+		ScanForCommandBufferCompletion();
+		if (m_presented_fence_counter <= m_completed_fence_counter)
+		{
+			if (m_draws_since_submit == 0)
+				return;
+			m_draws_with_field = GetCurrentFenceCounter();
+			if (m_draws_with_field_unfinished == 0)
+				return;
+		}
+	}
+	else if (m_resize_requested)
+	{
+		PresentHeld(FOREVER);
+		return;
+	}
+
+	EndRenderPass();
+	const VkCommandBuffer cmdbuf = resources.command_buffers[2];
+	if (!held)
+	{
+		const VkCommandBufferBeginInfo begin_info = {
+			VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr};
+		const VkResult res = vkBeginCommandBuffer(cmdbuf, &begin_info);
+		if (res != VK_SUCCESS)
+		{
+			LOG_VULKAN_ERROR(res, "vkBeginCommandBuffer failed: ");
+			return;
+		}
+		// Its time on the GPU is not between the timestamps of the pending draws, which run after it.
+		resources.ahead_timed = resources.timestamp_query_state == QueryState::Querying;
+		if (resources.ahead_timed)
+		{
+			const u32 query = AheadTimestampQuery(m_current_frame);
+			if (m_optional_extensions.vk_ext_host_query_reset)
+				vkResetQueryPoolEXT(m_device, m_timestamp_query_pool, query, 2);
+			else
+				vkCmdResetQueryPool(cmdbuf, m_timestamp_query_pool, query, 2);
+			vkCmdWriteTimestamp(cmdbuf, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, m_timestamp_query_pool, query);
+		}
+	}
+	// After a held present it goes into the same commands and the same image: by the time the GPU gets there, the window
+	// would only have dropped the earlier one.
+	m_recording_ahead = true;
+	std::copy(std::begin(shown), std::end(shown), m_shown_ahead.begin());
+	m_current_command_buffer = cmdbuf;
+	InvalidateCachedState();
+	SetInitialState(m_current_command_buffer);
+}
+
+void GSDeviceVK::StopRecordingAhead()
+{
+	// The pending commands have not used these, and what they do with them now runs after what was recorded here.
+	m_shown_ahead[3] = GSDevice::m_merge;
+	for (GSTexture*& tex : m_shown_ahead)
+	{
+		if (GSTexture* const shown = std::exchange(tex, nullptr))
+			static_cast<GSTextureVK*>(shown)->SetUseFenceCounter(0);
+	}
+	m_recording_ahead = false;
+	m_current_command_buffer = m_frame_resources[m_current_frame].command_buffers[1];
+	InvalidateCachedState();
+	// A stream ring that grew meanwhile bound its new buffer in the other commands only.
+	SetInitialState(m_current_command_buffer);
+}
+
+void GSDeviceVK::HoldPresent()
+{
+	StopRecordingAhead();
+	m_held_new_picture |= std::exchange(m_present_has_new_picture, false);
+	m_held_picture = std::max(m_held_picture, std::exchange(m_shown_picture, NOT_SUBMITTED));
+	m_present_has_new_frame = false;
+	m_present_held.store(true, std::memory_order_release);
+}
+
+bool GSDeviceVK::SubmitAhead(VKSwapChain* present_swap_chain)
+{
+	FrameResources& resources = m_frame_resources[m_current_frame];
+	resources.ahead_used = true;
+	if (resources.ahead_timed)
+	{
+		vkCmdWriteTimestamp(resources.command_buffers[2], VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, m_timestamp_query_pool,
+			AheadTimestampQuery(m_current_frame) + 1);
+	}
+
+	// The uploads go with it: some may be its own, and the pending draws come after them either way.
+	const bool uploads = std::exchange(resources.init_buffer_used, false);
+	const std::array<VkCommandBuffer, 2> buffers = {resources.command_buffers[0], resources.command_buffers[2]};
+	if (uploads)
+		std::swap(resources.command_buffers[0], resources.command_buffers[3]);
+	for (u32 i = uploads ? 0 : 1; i < buffers.size(); i++)
+	{
+		const VkResult res = vkEndCommandBuffer(buffers[i]);
+		if (res != VK_SUCCESS)
+		{
+			LOG_VULKAN_ERROR(res, "vkEndCommandBuffer failed: ");
+			pxFailRel("Failed to end command buffer");
+		}
+	}
+
+	const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	VkSubmitInfo submit_info = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+	submit_info.commandBufferCount = uploads ? 2u : 1u;
+	submit_info.pCommandBuffers = &buffers[uploads ? 0 : 1];
+	if (present_swap_chain)
+	{
+		submit_info.waitSemaphoreCount = 1;
+		submit_info.pWaitSemaphores = present_swap_chain->GetImageAvailableSemaphorePtr();
+		submit_info.pWaitDstStageMask = &wait_stage;
+		submit_info.signalSemaphoreCount = 1;
+		submit_info.pSignalSemaphores = present_swap_chain->GetRenderingFinishedSemaphorePtr();
+	}
+
+	FlushStreamRingWrites();
+	const VkResult res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, VK_NULL_HANDLE);
+	if (res != VK_SUCCESS)
+	{
+		LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
+		if (res == VK_ERROR_DEVICE_LOST)
+			ReportDeviceFault();
+		m_last_submit_failed = true;
+	}
+	return res == VK_SUCCESS;
+}
+
+void GSDeviceVK::FinishRecordingAhead()
+{
+	if (m_recording_ahead)
+	{
+		// In the middle of the field: the rest of it goes on in the next command buffer, and is presented from there.
+		StopRecordingAhead();
+		m_held_new_picture = false;
+		m_held_picture = 0;
+		m_present_held.store(false, std::memory_order_release);
+		SubmitAhead(nullptr);
+	}
+	else if (IsPresentHeld())
+	{
+		PresentHeld(FOREVER);
+	}
+}
+
+void GSDeviceVK::PresentHeld(u64 wait_ns)
+{
+	if (!IsPresentHeld() || m_recording_ahead)
+		return;
+
+	const u64 before = m_presented_fence_counter;
+	if (wait_ns == 0)
+	{
+		const u64 now = GetCPUTicks();
+		if (now < m_next_held_look)
+			return;
+		m_next_held_look = now + GetTickFrequency() / 4000;
+	}
+	ScanForCommandBufferCompletion();
+	if (wait_ns != FOREVER && before > m_completed_fence_counter)
+	{
+		if (wait_ns == 0)
+			return;
+		const VkResult res = vkWaitForFences(m_device, 1, &m_frame_resources[FindSubmission(before)].fence, VK_TRUE, wait_ns);
+		if (res == VK_TIMEOUT)
+			return;
+		ScanForCommandBufferCompletion();
+	}
+
+	m_present_held.store(false, std::memory_order_release);
+	if (!SubmitAhead(m_swap_chain.get()))
+		return;
+	PresentSubmitted(m_swap_chain.get(), true);
+
+	// The GPU has nothing else left. The draws from before the field ended their pass there.
+	if (wait_ns != FOREVER && m_draws_since_submit != 0 && !InRenderPass() && !m_last_submit_failed)
+		ExecuteCommandBuffer(false);
 }
 
 bool GSDeviceVK::QueuePresent(VKSwapChain* swap_chain, const VkPresentInfoKHR& present_info)
@@ -2264,27 +2522,28 @@ void GSDeviceVK::FollowPresentation(VKSwapChain* swap_chain, u32 id, bool new_pi
 }
 #endif
 
-void GSDeviceVK::WaitForPresentBefore(bool new_picture)
+void GSDeviceVK::WaitForPresentBefore(bool new_picture, u64 picture)
 {
-	// A present of the same picture again (a game that draws every second field and changes a display register on every
-	// field) comes right after its picture and always finds it unfinished. Counted, it would make a GPU that finishes
-	// each picture within the game's two fields look behind, and the GS thread would wait for every picture before it
-	// draws the next one, taking turns with the GPU.
+	// A picture counts once, when it is presented with its draws or first after them. A game that draws every second field
+	// presents it again right away, or the other of its two buffers, with nothing drawn since: such a present always finds
+	// the picture unfinished. Counted, it would make a GPU that finishes each picture within the game's two fields look
+	// behind, and the GS thread would wait for every picture before it draws the next one, taking turns with the GPU.
+	const bool counts = new_picture && picture > m_last_present_fence_counter;
 	bool unfinished = false;
 	bool found_behind = false;
-	if (new_picture)
+	if (counts)
 	{
 		ScanForCommandBufferCompletion();
 		unfinished = m_last_present_fence_counter > m_completed_fence_counter;
 		// An earlier chain wait can have completed the previous present.
 		found_behind = std::exchange(m_chain_found_behind, false);
 	}
-	const PresentJudgement judgement = JudgePresent(m_unfinished_presents, new_picture, unfinished, found_behind);
+	const PresentJudgement judgement = JudgePresent(m_unfinished_presents, counts, unfinished, found_behind);
 	if (!judgement.counts)
 		return;
 
 	m_unfinished_presents = judgement.unfinished_presents;
-	const u64 before = std::exchange(m_last_present_fence_counter, GetCurrentFenceCounter());
+	const u64 before = std::exchange(m_last_present_fence_counter, picture);
 	// Not a GSPerfMon::GpuBlockingWaits, like the ring's wait in ActivateCommandBuffer, which it comes ahead of: the GPU
 	// keeps the frame just submitted to work on.
 	if (judgement.waits)
@@ -2353,7 +2612,7 @@ void GSDeviceVK::EndPacingChain()
 void GSDeviceVK::SubmitPacingChain()
 {
 	FlushDeferredDraws();
-	if (HasPendingPacingChain())
+	if (HasPendingPacingChain() && !IsPresentHeld())
 		ExecuteCommandBuffer(false);
 }
 
@@ -2455,6 +2714,7 @@ void GSDeviceVK::ActivateCommandBuffer(u32 index)
 
 	resources.fence_counter = m_next_fence_counter++;
 	resources.init_buffer_used = false;
+	resources.ahead_used = false;
 
 	m_current_frame = index;
 	m_current_command_buffer = resources.command_buffers[1];
@@ -3732,7 +3992,11 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 
 	// Check if the device was lost.
 	if (m_last_submit_failed)
+	{
+		if (m_recording_ahead)
+			StopRecordingAhead();
 		return PresentResult::DeviceLost;
+	}
 
 	// Once a frame, on every road out of here (presented, skipped, surfaceless), not once a command buffer. VMA only
 	// stores the index, but with the memory budget extension it also fetches the budget from the driver, which on
@@ -3742,6 +4006,8 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 
 	if (frame_skip)
 	{
+		// Its merge still goes ahead of the pending draws, with the present that is held if there is one.
+		LeaveOutPresentAhead();
 		if (VKLibretro::Active)
 			VKLibretro::SkipFrame();
 		return PresentResult::FrameSkipped;
@@ -3816,6 +4082,21 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 	{
 		resources.pipeline_statistics_query = QueryState::Ready;
 		vkCmdEndQuery(GetCurrentCommandBuffer(), m_pipeline_statistics_query_pool, m_current_frame);
+	}
+
+	// A held present has the window's image, and goes ahead of this one. Where a present waits for the one before it, this is
+	// where the GS thread waits while the GPU is the slow part, with all of the next picture recorded.
+	if (!m_recording_ahead)
+	{
+		if (IsPresentHeld())
+		{
+			// This picture will find that one finished then.
+			ScanForCommandBufferCompletion();
+			m_chain_found_behind |= m_presented_fence_counter > m_completed_fence_counter;
+		}
+		PresentHeld(FOREVER);
+		if (m_last_submit_failed)
+			return PresentResult::DeviceLost;
 	}
 
 	// Before anything below records a use of the swap chain: this may rebuild it.
@@ -3901,7 +4182,10 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 
 	const VkFramebuffer fb = swap_chain_texture->GetFramebuffer(false);
 	if (fb == VK_NULL_HANDLE)
+	{
+		LeaveOutPresentAhead();
 		return GSDevice::PresentResult::FrameSkipped;
+	}
 
 	const VkRenderPassBeginInfo rp = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr,
 		GetRenderPass(swap_chain_texture->GetVkFormat(), VK_FORMAT_UNDEFINED, VK_ATTACHMENT_LOAD_OP_CLEAR,
@@ -4052,8 +4336,25 @@ void GSDeviceVK::EndPresent()
 		}
 	}
 
+	if (m_recording_ahead)
+	{
+		HoldPresent();
+		m_next_held_look = 0;
+		PresentHeld(0);
+		return;
+	}
 	SubmitCommandBuffer(m_swap_chain.get());
 	MoveToNextCommandBuffer();
+}
+
+void GSDeviceVK::LeaveOutPresentAhead()
+{
+	if (!m_recording_ahead)
+		return;
+	if (IsPresentHeld())
+		StopRecordingAhead();
+	else
+		FinishRecordingAhead();
 }
 
 bool GSDeviceVK::IsPresenting() const
@@ -5313,7 +5614,7 @@ void GSDeviceVK::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& 
 	EndRenderPass();
 
 	sTexVK->SetUseFenceCounter(GetCurrentFenceCounter());
-	dTexVK->SetUseFenceCounter(GetCurrentFenceCounter());
+	dTexVK->SetWriteFenceCounter(GetCurrentFenceCounter());
 	sTexVK->TransitionToLayout(
 		(dTexVK == sTexVK) ? GSTextureVK::Layout::TransferSelf : GSTextureVK::Layout::TransferSrc);
 	dTexVK->TransitionToLayout(
@@ -6283,6 +6584,11 @@ void GSDeviceVK::OMSetRenderTargets(
 	{
 		// framebuffer change or feedback loop enabled/disabled
 		EndRenderPass();
+
+		if (vkRt)
+			vkRt->SetWriteFenceCounter(GetCurrentFenceCounter());
+		if (vkDs)
+			vkDs->SetWriteFenceCounter(GetCurrentFenceCounter());
 
 		if (vkRt)
 		{
@@ -7631,6 +7937,13 @@ void GSDeviceVK::RenderImGui()
 	if (draw_data->CmdLists.Size == 0)
 		return;
 
+	// The present that was held before this one used them in the same command buffer. New glyphs go in ahead of both: the
+	// present's pass is open.
+	for (ImTextureData* const im_tex : ImGui::GetPlatformIO().Textures)
+	{
+		if (im_tex->Status == ImTextureStatus_WantUpdates && im_tex->BackendUserData)
+			static_cast<GSTextureVK*>(static_cast<GSTexture*>(im_tex->BackendUserData))->SetUseFenceCounter(0);
+	}
 	UpdateImGuiTextures();
 
 	// ImGui's vertex Position and ClipRect both come in *logical* pixel coords
@@ -9114,6 +9427,9 @@ void GSDeviceVK::ExecuteCommandBufferAndRestartRenderPass(bool wait_for_completi
 
 	m_tfx_textures = tfx_textures;
 	m_utility_texture = utility_texture;
+	for (GSTextureVK* const tex : tfx_textures)
+		tex->SetUseFenceCounter(GetCurrentFenceCounter());
+	const_cast<GSTextureVK*>(utility_texture)->SetUseFenceCounter(GetCurrentFenceCounter());
 
 	if (render_pass != VK_NULL_HANDLE)
 	{
@@ -9151,6 +9467,7 @@ void GSDeviceVK::ExecuteCommandBufferAndRestartPresent(bool wait_for_completion,
 	vkCmdEndRenderPass(GetCurrentCommandBuffer());
 	ExecuteCommandBuffer(wait_for_completion);
 	m_utility_texture = utility_texture;
+	const_cast<GSTextureVK*>(utility_texture)->SetUseFenceCounter(GetCurrentFenceCounter());
 
 	GSTextureVK* swap_chain_texture =
 		m_swap_chain ? m_swap_chain->GetCurrentTexture() : s_libretro_bb[s_libretro_bb_idx].get();
@@ -10415,6 +10732,9 @@ bool GSDeviceVK::DateCopyLive(const GSHWDrawConfig& config)
 
 void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 {
+	if (IsPresentHeld()) [[unlikely]]
+		PresentHeld(0);
+
 	// What the draw writes makes those bits of the kept target copy stale (GSRunSnapshot.h). The draw's own decision
 	// reads the set as it stood before.
 	const u8 snapshot_stale = m_run_snapshot.stale;
@@ -10472,11 +10792,12 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	// 1 ms on the Duo whether the frame before kicked or not. The wait per draw does not shrink as
 	// kicks are added; the time budget this replaced compared kicks with the whole wait, which they
 	// shrink, and stopped kicking after about 28 a frame on The Getaway (RG 476H).
-	const bool near_readback = NearReadback();
+	// While a present is held the GPU has work, and a submit would have to make that present first.
+	const bool near_readback = NearReadback() && !IsPresentHeld();
 	const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !g_gs_device->GetColorClipTexture();
 	const bool at_pass_boundary = !InRenderPass() ||
 		(no_pass_state && !(config.rt && config.rt == m_current_render_target) && !(config.ds && config.ds == m_current_depth_target));
-	if (at_pass_boundary && HasPendingPacingChain()) [[unlikely]]
+	if (at_pass_boundary && HasPendingPacingChain() && !IsPresentHeld()) [[unlikely]]
 	{
 		EndRenderPass();
 		ExecuteCommandBuffer(WaitType::None);
@@ -11310,7 +11631,7 @@ bool GSDeviceVK::RowKickDue()
 {
 	// In a readback-prone frame DoRenderHW may end the pass to submit (its in-pass kick). A draw the open pass keeps
 	// is never at a pass boundary, so only the in-pass offer can fire: the full path takes the draws where it would.
-	return NearReadback() && m_draws_since_submit >= m_next_in_pass_kick_offer;
+	return NearReadback() && !IsPresentHeld() && m_draws_since_submit >= m_next_in_pass_kick_offer;
 }
 
 bool GSDeviceVK::RowIsPlainOnce(const GSHWDrawConfig& config, GSTextureVK*& draw_rt, GSTextureVK*& draw_ds, bool& keep_rt,

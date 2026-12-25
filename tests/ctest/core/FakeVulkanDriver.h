@@ -70,6 +70,8 @@ namespace FakeVulkan
 		bool loop_set = false; ///< since the last pipeline was bound
 		/// A draw in this render pass found a loop that had changed, which is when Turnip stops tiling the pass.
 		bool untiled = false;
+		bool in_pass = false;
+		u32 indexed_draws = 0;
 	};
 
 	struct Draw
@@ -152,6 +154,14 @@ namespace FakeVulkan
 		u32 loop_sets = 0;
 		u32 loop_sets_forbidden = 0;
 		u32 submits = 0;
+		u32 indexed_draws_submitted = 0; ///< those with a call of their own, in the command buffers submitted
+		/// The command buffers submitted since their pool was reset, and how often one of them was begun again.
+		std::set<VkCommandBuffer> submitted_buffers;
+		std::unordered_map<VkCommandBuffer, VkCommandPool> command_pools;
+		u32 begun_after_submit = 0;
+		u32 copies_in_pass = 0; ///< vkCmdCopyBufferToImage inside a render pass, which the specification forbids
+		u32 copies = 0; ///< and all of them
+		std::map<VkCommandBuffer, u32> vertex_binds; ///< calls of vkCmdBindVertexBuffers
 
 		/// While this is off, a submission is unfinished until something waits for it or for a later one.
 		bool gpu_finishes = true;
@@ -601,15 +611,37 @@ namespace FakeVulkan
 			ENTRY(vkAllocateCommandBuffers,
 				[](VkDevice, const VkCommandBufferAllocateInfo* ai, VkCommandBuffer* out) {
 					for (u32 i = 0; i < ai->commandBufferCount; i++)
+					{
 						out[i] = NewHandle<VkCommandBuffer>();
+						state.command_pools[out[i]] = ai->commandPool;
+					}
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkCreateCommandPool,
+				[](VkDevice, const VkCommandPoolCreateInfo*, const VkAllocationCallbacks*, VkCommandPool* out) {
+					*out = NewHandle<VkCommandPool>();
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkResetCommandPool,
+				[](VkDevice, VkCommandPool pool, VkCommandPoolResetFlags) {
+					std::erase_if(state.submitted_buffers, [pool](VkCommandBuffer cmd) { return state.command_pools[cmd] == pool; });
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkBeginCommandBuffer,
 				[](VkCommandBuffer cmd, const VkCommandBufferBeginInfo*) {
+					state.begun_after_submit += state.submitted_buffers.contains(cmd);
 					state.command_buffers[cmd] = {};
 					state.bound_sets[cmd].clear();
 					return std::exchange(state.next_begin, VK_SUCCESS);
 				}),
+			ENTRY(vkCmdEndRenderPass, [](VkCommandBuffer cmd) { state.command_buffers[cmd].in_pass = false; }),
+			ENTRY(vkCmdCopyBufferToImage,
+				[](VkCommandBuffer cmd, VkBuffer, VkImage, VkImageLayout, u32, const VkBufferImageCopy*) {
+					state.copies++;
+					state.copies_in_pass += state.command_buffers[cmd].in_pass;
+				}),
+			ENTRY(vkCmdBindVertexBuffers,
+				[](VkCommandBuffer cmd, u32, u32, const VkBuffer*, const VkDeviceSize*) { state.vertex_binds[cmd]++; }),
 			ENTRY(vkEndCommandBuffer, [](VkCommandBuffer) { return std::exchange(state.next_end, VK_SUCCESS); }),
 			ENTRY(vkCmdSetViewport,
 				[](VkCommandBuffer cmd, u32, u32, const VkViewport* viewport) {
@@ -625,6 +657,7 @@ namespace FakeVulkan
 			ENTRY(vkCmdBeginRenderPass,
 				[](VkCommandBuffer cmd, const VkRenderPassBeginInfo*, VkSubpassContents) {
 					state.command_buffers[cmd].untiled = false;
+					state.command_buffers[cmd].in_pass = true;
 				}),
 			ENTRY(vkCmdSetAttachmentFeedbackLoopEnableEXT,
 				[](VkCommandBuffer cmd, VkImageAspectFlags aspects) {
@@ -662,6 +695,7 @@ namespace FakeVulkan
 			ENTRY(vkCmdDrawIndexed,
 				[](VkCommandBuffer cmd, u32 indices, u32, u32 first_index, s32, u32) {
 					UseLoop(state.command_buffers[cmd]);
+					state.command_buffers[cmd].indexed_draws++;
 					state.indexed_draws.push_back({first_index, indices, 0, state.command_buffers[cmd]});
 				}),
 			ENTRY(vkCmdResetQueryPool,
@@ -706,7 +740,11 @@ namespace FakeVulkan
 						for (const VkSemaphore semaphore : std::span(info.pSignalSemaphores, info.signalSemaphoreCount))
 							state.signalled_twice += !state.signalled.insert(semaphore).second;
 						for (const VkCommandBuffer cmd : std::span(info.pCommandBuffers, info.commandBufferCount))
+						{
 							sets.insert(state.bound_sets[cmd].begin(), state.bound_sets[cmd].end());
+							state.indexed_draws_submitted += state.command_buffers[cmd].indexed_draws;
+							state.submitted_buffers.insert(cmd);
+						}
 					}
 					if (fence != VK_NULL_HANDLE)
 					{

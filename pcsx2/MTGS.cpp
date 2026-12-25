@@ -816,6 +816,15 @@ void MTGS::MainLoop()
 		if (s_VsyncSignalListener.exchange(false))
 			s_sem_Vsync.Post();
 
+		if (GSIsPresentHeld())
+		{
+			while (GSIsPresentHeld() && !s_sem_event.HasNewWork())
+				GSPresentHeld(s_sem_event.IsEmptyAwaited());
+			// It did nothing above, with the present held.
+			if (GSPace::ChainSubmitEnabled())
+				GSPaceRingEmpty();
+		}
+
 		//Console.Warning( "(MTGS Thread) Nothing to do!  ringpos=0x%06x", m_ReadPos );
 	}
 

@@ -56,6 +56,8 @@ private:
 	std::optional<GSFieldShow::Field> m_show_at_vsync;
 	/// A new picture was shown since the last vsync packet.
 	bool m_new_picture = false;
+	/// The field being shown will be presented.
+	bool m_presents_field = false;
 	/// A field with a new picture was shown since the last present.
 	bool m_picture_since_present = false;
 	/// The presented-FPS cap left out the last show.

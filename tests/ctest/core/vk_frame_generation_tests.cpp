@@ -79,6 +79,570 @@ namespace
 		[](const auto& info) { return info.param ? "FrameGeneration" : "Plain"; });
 } // namespace
 
+namespace
+{
+	/// A game that draws every second field: it draws into m_back while the window shows m_front, twice. The GPU finishes a
+	/// submission when something waits for it, or when FinishGpu() says so.
+	class VkHeldPresent : public VkFrameGeneration
+	{
+	protected:
+		/// The first picture has been presented, and the GPU is at it.
+		void OpenGame()
+		{
+			FakeVulkan::Gpu gpu = Plain();
+			gpu.timestamps = true;
+			ASSERT_NO_FATAL_FAILURE(OpenOnWindow(false, 2, std::move(gpu)));
+			for (GSTexture** const tex : {&m_front, &m_back})
+				ASSERT_TRUE(*tex = g_gs_device->CreateRenderTarget(256, 256, GSTexture::Format::Color));
+			state.gpu_finishes = false;
+			Draw(m_front);
+			Show(true);
+			ASSERT_EQ(state.presents.size(), 1u);
+			ASSERT_EQ(state.indexed_draws_submitted, 1u);
+		}
+
+		void TearDown() override
+		{
+			state.on_present = {};
+			for (GSTexture* const tex : {m_front, m_back})
+			{
+				if (g_gs_device && tex)
+					g_gs_device->Recycle(tex);
+			}
+			EXPECT_EQ(state.signalled_twice, 0u);
+			EXPECT_EQ(state.begun_after_submit, 0u);
+			VkFrameGeneration::TearDown();
+		}
+
+		static void FinishGpu() { state.unfinished.clear(); }
+
+		/// One triangle of the game.
+		static void Draw(GSTexture* target, GSTexture* source = nullptr)
+		{
+			GSVertex vertices[3] = {};
+			const u16 indices[3] = {0, 1, 2};
+			GSHWDrawConfig config = {};
+			config.rt = target;
+			config.tex = source;
+			config.ps.tfx = source ? 1 : 4;
+			config.verts = vertices;
+			config.indices = indices;
+			config.nverts = 3;
+			config.nindices = 3;
+			config.indices_per_prim = 3;
+			config.topology = GSHWDrawConfig::Topology::Triangle;
+			config.drawarea = GSVector4i(0, 0, 256, 256);
+			config.scissor = config.drawarea;
+			config.colormask.wrgba = 0xF;
+			g_gs_device->RenderHW(config);
+			g_gs_device->FlushDeferredDraws();
+		}
+
+		static void MergeField(GSTexture* front, bool presented = true)
+		{
+			GSTexture* shown[3] = {front, nullptr, nullptr};
+			if (presented)
+				g_gs_device->RecordPresentAhead(shown);
+			GSVector4 source[2] = {GSVector4(0.0f, 0.0f, 1.0f, 1.0f), GSVector4::zero()};
+			GSVector4 screen[3] = {GSVector4(0.0f, 0.0f, 256.0f, 256.0f), GSVector4::zero(), GSVector4::zero()};
+			const GSDevice::MergeTopBand top_band[2] = {};
+			GSRegPMODE pmode = {};
+			pmode.EN1 = 1;
+			g_gs_device->Merge(shown, source, screen, top_band, GSVector2i(256, 256), pmode, GSRegEXTBUF(), 0);
+		}
+
+		/// Shows m_front.
+		void Show(bool new_picture)
+		{
+			MergeField(m_front);
+			Present(new_picture);
+		}
+
+		/// The next picture, on m_front from here on.
+		void ShowNext()
+		{
+			std::swap(m_front, m_back);
+			Show(true);
+		}
+
+		/// For each present from here on: how many of the game's draws were submitted by then.
+		std::vector<u32>& WatchPresents()
+		{
+			state.on_present = [this] { m_draws_at_present.push_back(state.indexed_draws_submitted); };
+			return m_draws_at_present;
+		}
+
+		GSTexture* m_front = nullptr;
+		GSTexture* m_back = nullptr;
+		std::vector<u32> m_draws_at_present;
+	};
+} // namespace
+
+// Android returns from a present when the GPU has finished the one before. Made at once, the second present of a picture
+// would keep the GS thread from the next picture until the GPU has drawn this one.
+TEST_F(VkHeldPresent, TheSecondFieldIsPresentedOnceTheGpuHasThePicture)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	const u32 submits = state.submits;
+	Show(false);
+	EXPECT_TRUE(g_gs_device->IsPresentHeld());
+	Draw(m_back);
+	EXPECT_EQ(state.submits, submits);
+	EXPECT_TRUE(presents.empty());
+
+	FinishGpu();
+	std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	Draw(m_back);
+	EXPECT_FALSE(g_gs_device->IsPresentHeld());
+	EXPECT_EQ(presents, std::vector<u32>{1u}) << "not without the draws of the next picture";
+
+	ShowNext();
+	EXPECT_EQ(presents, (std::vector<u32>{1u, 3u}));
+}
+
+// The next picture is recorded before the GPU has finished this one: the field between goes first. The GPU never has more
+// than this picture and the next, where its presents do not wait either.
+TEST_F(VkHeldPresent, TheSecondFieldGoesBeforeTheNextPicture)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	std::vector<u32> expected;
+	for (u32 i = 0; i < 20; i++)
+	{
+		Show(false);
+		Draw(m_back);
+		ASSERT_TRUE(g_gs_device->IsPresentHeld());
+		ShowNext();
+		if (i >= 8)
+			EXPECT_EQ(state.unfinished.size(), 1u);
+		expected.insert(expected.end(), {i + 1, i + 2});
+		ASSERT_EQ(presents, expected);
+	}
+}
+
+// The GS thread has no work.
+TEST_F(VkHeldPresent, IsMadeWhenTheThreadLooks)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Show(false);
+	g_gs_device->PresentHeld(0);
+	EXPECT_EQ(state.presents.size(), 1u);
+	g_gs_device->PresentHeld(1);
+	EXPECT_EQ(state.presents.size(), 2u);
+	EXPECT_TRUE(state.unfinished.empty()) << "presented before the GPU had the picture before";
+	g_gs_device->PresentHeld(1);
+	EXPECT_EQ(state.presents.size(), 2u);
+}
+
+// Something waits for the GS thread to have no work left.
+TEST_F(VkHeldPresent, IsMadeAtOnceWhenAskedFor)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Show(false);
+	g_gs_device->PresentHeld(GSDevice::FOREVER);
+	EXPECT_EQ(state.presents.size(), 2u);
+	EXPECT_EQ(state.unfinished.size(), 1u) << "Vulkan's present is what may wait";
+}
+
+// All of the next picture is drawn before the field between is shown. The GPU gets it when it has nothing else.
+TEST_F(VkHeldPresent, TheDrawsBeforeTheFieldFollowIt)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	Draw(m_back);
+	Show(false);
+	EXPECT_EQ(state.indexed_draws_submitted, 1u);
+	g_gs_device->PresentHeld(1);
+	EXPECT_EQ(presents, std::vector<u32>{1u});
+	EXPECT_EQ(state.indexed_draws_submitted, 2u);
+	ShowNext();
+	EXPECT_EQ(presents, (std::vector<u32>{1u, 2u}));
+}
+
+// A game that reads back submits its draws in parts. While the GPU is still at the picture before, that would only make the
+// held present first, and wait in it.
+TEST_F(VkHeldPresent, IsNotMadeForAReadbackGamesKick)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	GSDeviceVK::GetInstance()->ExecuteCommandBufferForReadback();
+	Draw(m_front);
+	Show(true);
+	const size_t presents = state.presents.size();
+	Show(false);
+	const u32 submits = state.submits;
+	for (u32 i = 0; i < 400; i++)
+		Draw(m_back);
+	EXPECT_EQ(state.submits, submits);
+	EXPECT_EQ(state.presents.size(), presents);
+}
+
+// The window's text needs a letter it did not have, in the present after a held one.
+TEST_F(VkHeldPresent, NewGlyphsAreWrittenOutsideThePresentsPass)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	u32 letter = 0;
+	const auto show = [&] {
+		MergeField(m_front);
+		ImGui::NewFrame();
+		ASSERT_EQ(g_gs_device->BeginPresent(false), GSDevice::PresentResult::OK);
+		const char text[2] = {static_cast<char>('A' + letter++), 0};
+		ImGui::GetForegroundDrawList()->AddText(ImVec2(0.0f, 0.0f), 0xFFFFFFFFu, text);
+		g_gs_device->EndPresent();
+	};
+	show();
+	const u32 copies = state.copies;
+	show(); // into the same commands
+	Draw(m_back);
+	std::swap(m_front, m_back);
+	show(); // and after them
+	EXPECT_GT(state.copies, copies);
+	EXPECT_EQ(state.copies_in_pass, 0u);
+}
+
+// A stream ring that grows while a field is recorded is bound anew for the draws that follow too.
+TEST_F(VkHeldPresent, TheDrawsAfterItBindTheVerticesAgain)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Draw(m_back);
+	const std::map<VkCommandBuffer, u32> before = state.vertex_binds;
+	Show(false);
+	u32 bound_again = 0;
+	for (const auto& [cmd, binds] : state.vertex_binds)
+		bound_again += before.contains(cmd) && binds > before.at(cmd);
+	// Its own commands may be new or used before; the pending ones were bound when they began.
+	EXPECT_GE(bound_again, 1u);
+	EXPECT_GE(state.vertex_binds[GSDeviceVK::GetInstance()->GetCurrentCommandBuffer()],
+		before.at(GSDeviceVK::GetInstance()->GetCurrentCommandBuffer()) + 1);
+}
+
+// Valkyrie Profile 2 draws both fields of a picture into buffers of their own, and shows one of them twice.
+TEST_F(VkHeldPresent, TheLastOfSeveralFieldsIsPresented)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Draw(m_front);
+	Draw(m_back);
+	Show(true);
+	const std::vector<u32>& presents = WatchPresents();
+	const u32 acquires = state.acquires;
+	for (u32 i = 0; i < 3; i++)
+	{
+		std::swap(m_front, m_back);
+		Show(true);
+		EXPECT_TRUE(g_gs_device->IsPresentHeld());
+	}
+	EXPECT_TRUE(presents.empty());
+	EXPECT_EQ(state.acquires, acquires);
+	g_gs_device->PresentHeld(GSDevice::FOREVER);
+	EXPECT_EQ(presents, std::vector<u32>{3u});
+}
+
+TEST_F(VkHeldPresent, NothingIsHeldWhenTheGpuKeepsUp)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	FinishGpu();
+	const u32 submits = state.submits;
+	Show(false);
+	EXPECT_FALSE(g_gs_device->IsPresentHeld());
+	EXPECT_EQ(state.presents.size(), 2u);
+	EXPECT_EQ(state.submits, submits + 1);
+}
+
+// The GPU has finished the picture by the time it is presented again, but not the draws pending then by the time theirs is.
+// Those went with the second field once, and are kept from it after that.
+TEST_F(VkHeldPresent, AFieldGoesWithoutTheDrawsTheGpuIsSlowWith)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	std::vector<u32> expected;
+	for (u32 i = 0; i < 12; i++)
+	{
+		FinishGpu();
+		Draw(m_back);
+		Show(false);
+		EXPECT_FALSE(g_gs_device->IsPresentHeld());
+		const u32 drawn = i * 2 + 2;
+		EXPECT_EQ(state.indexed_draws_submitted, drawn) << "the draws have to be with the GPU either way";
+		Draw(m_back);
+		ShowNext();
+		expected.insert(expected.end(), {i == 0 ? drawn : drawn - 1, drawn + 1});
+		ASSERT_EQ(presents, expected);
+	}
+}
+
+// With a GPU that has them done in time, they stay in one submission.
+TEST_F(VkHeldPresent, AFieldGoesWithTheDrawsTheGpuIsFastWith)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	for (u32 i = 0; i < 12; i++)
+	{
+		FinishGpu();
+		Draw(m_back);
+		const u32 submits = state.submits;
+		Show(false);
+		EXPECT_EQ(state.submits, submits + 1);
+		FinishGpu();
+		Draw(m_back);
+		ShowNext();
+		EXPECT_EQ(state.submits, submits + 2);
+	}
+}
+
+// The picture on show must have what the game drew into it.
+TEST_F(VkHeldPresent, ADrawIntoThePictureGoesFirst)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	Draw(m_front);
+	Show(false);
+	EXPECT_EQ(presents, std::vector<u32>{2u});
+}
+
+// The next picture samples the one on show: its layout is what those draws left.
+TEST_F(VkHeldPresent, ADrawThatReadsThePictureGoesFirst)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	Draw(m_back, m_front);
+	Show(false);
+	EXPECT_EQ(presents, std::vector<u32>{2u});
+}
+
+// Drawn into again after a field that is held: that one goes first, then the draw.
+TEST_F(VkHeldPresent, ADrawIntoTheHeldPictureGoesAfterIt)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	Show(false);
+	Draw(m_front);
+	Show(true);
+	EXPECT_EQ(presents, (std::vector<u32>{1u, 2u}));
+}
+
+// A field that was merged and not presented left its picture in the target that the next is merged into.
+TEST_F(VkHeldPresent, AMergeThatWasNotPresentedGoesFirst)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Draw(m_back);
+	MergeField(m_front, false);
+	EXPECT_EQ(g_gs_device->BeginPresent(true), GSDevice::PresentResult::FrameSkipped);
+	const std::vector<u32>& presents = WatchPresents();
+	Show(false);
+	EXPECT_EQ(presents, std::vector<u32>{2u});
+}
+
+// A readback of the picture on show changes its layout.
+TEST_F(VkHeldPresent, AReadbackOfThePictureGoesFirst)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Draw(m_back);
+	const std::unique_ptr<GSDownloadTexture> download =
+		g_gs_device->CreateDownloadTexture(256, 256, GSTexture::Format::Color);
+	ASSERT_TRUE(download);
+	const GSVector4i all(0, 0, 256, 256);
+	download->CopyFromTexture(all, m_front, all, 0);
+	const std::vector<u32>& presents = WatchPresents();
+	Show(false);
+	EXPECT_EQ(presents, std::vector<u32>{2u});
+}
+
+// Something submits in the middle of the next picture, as a readback does.
+TEST_F(VkHeldPresent, GoesBeforeASubmitOfThePendingDraws)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	Show(false);
+	Draw(m_back);
+	GSDeviceVK::GetInstance()->ExecuteCommandBuffer(false);
+	EXPECT_EQ(presents, std::vector<u32>{1u});
+	EXPECT_EQ(state.indexed_draws_submitted, 2u);
+	EXPECT_FALSE(g_gs_device->IsPresentHeld());
+}
+
+// And in the middle of the field, with another one held before it or not.
+TEST_F(VkHeldPresent, SurvivesASubmitBeforeItsPresent)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	for (const bool held : {false, true})
+	{
+		const size_t presents = state.presents.size();
+		if (held)
+			Show(false);
+		Draw(m_back);
+		MergeField(m_front);
+		GSDeviceVK::GetInstance()->ExecuteCommandBuffer(false);
+		Present(false);
+		EXPECT_EQ(state.presents.size(), presents + 1) << held;
+	}
+	EXPECT_EQ(state.indexed_draws_submitted, 3u);
+}
+
+// Uploads for the next picture go on after the ones that went with the held present.
+TEST_F(VkHeldPresent, UploadsGoOnAfterIt)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32> texels(64 * 64);
+	const auto upload = [&texels] {
+		GSTexture* const tex = g_gs_device->CreateTexture(64, 64, 1, GSTexture::Format::Color);
+		ASSERT_TRUE(tex);
+		EXPECT_TRUE(tex->Update(GSVector4i(0, 0, 64, 64), texels.data(), 64 * sizeof(u32)));
+		g_gs_device->Recycle(tex);
+	};
+	for (u32 i = 0; i < 3; i++)
+	{
+		Show(false);
+		upload();
+		Draw(m_back);
+		FinishGpu();
+		g_gs_device->PresentHeld(1);
+		ASSERT_FALSE(g_gs_device->IsPresentHeld());
+		upload();
+		Draw(m_back);
+		ShowNext();
+	}
+	EXPECT_EQ(state.presents.size(), 7u);
+}
+
+// The window changes while its image waits for the present.
+TEST_F(VkHeldPresent, GoesBeforeTheWindowChanges)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Show(false);
+	g_gs_device->ResizeWindow(800, 600, 1.0f);
+	EXPECT_EQ(state.presents.size(), 2u);
+	EXPECT_FALSE(g_gs_device->IsPresentHeld());
+	Show(false);
+	EXPECT_EQ(state.presents.size(), 3u);
+}
+
+// The held field runs outside the timestamps of the draws. Each timestamp of this GPU is a microsecond after the last.
+TEST_F(VkHeldPresent, IsPartOfTheGpuTime)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	ASSERT_TRUE(g_gs_device->SetGPUTimingEnabled(true));
+	for (u32 i = 0; i < 8; i++) // the command buffers that were open have no timestamps
+		GSDeviceVK::GetInstance()->ExecuteCommandBuffer(true);
+	Draw(m_front);
+	Show(true);
+	g_gs_device->GetAndResetAccumulatedGPUTime();
+	Show(false);
+	ASSERT_TRUE(g_gs_device->IsPresentHeld());
+	GSDeviceVK::GetInstance()->ExecuteCommandBuffer(true);
+	// The picture, 1. The field, written between the two of its command buffer, 1 and 3.
+	EXPECT_NEAR(g_gs_device->GetAndResetAccumulatedGPUTime(), 0.005f, 0.0001f);
+	EXPECT_EQ(state.unreset_timestamps, 0u);
+}
+
+// A field that is left out after its merge, as with the speed limiter off, by itself and after a held one.
+TEST_F(VkHeldPresent, AFieldThatIsNotPresentedKeepsTheOrder)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	Draw(m_back);
+	MergeField(m_front);
+	EXPECT_EQ(g_gs_device->BeginPresent(true), GSDevice::PresentResult::FrameSkipped);
+	EXPECT_FALSE(g_gs_device->IsPresentHeld());
+	EXPECT_EQ(state.indexed_draws_submitted, 1u);
+	Draw(m_back);
+	ShowNext();
+	EXPECT_EQ(presents, std::vector<u32>{3u});
+
+	Show(false);
+	MergeField(m_front);
+	EXPECT_EQ(g_gs_device->BeginPresent(true), GSDevice::PresentResult::FrameSkipped);
+	EXPECT_TRUE(g_gs_device->IsPresentHeld());
+	Draw(m_back);
+	ShowNext();
+	EXPECT_EQ(presents, (std::vector<u32>{3u, 3u, 4u}));
+}
+
+// The field after a held one is left out before anything of it is recorded, as a duplicate is.
+TEST_F(VkHeldPresent, ASkippedFieldLeavesItHeld)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Show(false);
+	const u32 submits = state.submits;
+	MergeField(m_front, false);
+	EXPECT_EQ(g_gs_device->BeginPresent(true), GSDevice::PresentResult::FrameSkipped);
+	EXPECT_TRUE(g_gs_device->IsPresentHeld());
+	EXPECT_EQ(state.submits, submits);
+	EXPECT_EQ(state.presents.size(), 1u);
+}
+
+// Fields that are left out say nothing about how long the GPU takes for the draws pending then.
+TEST_F(VkHeldPresent, SkippedFieldsDoNotMakeTheGpuLookSlow)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	FinishGpu();
+	for (u32 i = 0; i < 8; i++)
+	{
+		Draw(m_back);
+		GSTexture* const shown[3] = {m_front, nullptr, nullptr};
+		g_gs_device->RecordPresentAhead(shown);
+		EXPECT_EQ(g_gs_device->BeginPresent(true), GSDevice::PresentResult::FrameSkipped);
+	}
+	const u32 submits = state.submits;
+	Show(false);
+	EXPECT_EQ(state.submits, submits + 1);
+}
+
+// A target the pending draws used and the game has given up. The field runs before those draws.
+TEST_F(VkHeldPresent, TakesNoTextureOfThePendingDrawsFromThePool)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	GSTexture* const scratch = g_gs_device->CreateRenderTarget(128, 128, GSTexture::Format::Color);
+	Draw(scratch);
+	g_gs_device->Recycle(scratch);
+	MergeField(m_front);
+	GSTexture* const during = g_gs_device->CreateRenderTarget(128, 128, GSTexture::Format::Color);
+	EXPECT_NE(during, scratch);
+	g_gs_device->Recycle(during);
+	Present(false);
+}
+
+// A picture of two buffers, one for each field, is one picture. The GPU finishes it in time for the next one, so the GS
+// thread never waits for it. Three presents of their own would use up the command buffers and wait there.
+TEST_F(VkHeldPresent, APictureOfTwoBuffersCountsOnce)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	for (u32 i = 0; i < 20; i++)
+	{
+		FinishGpu();
+		Draw(m_front);
+		Draw(m_back);
+		const u64 picture = dev->GetCurrentFenceCounter();
+		Show(true);
+		for (u32 field = 0; field < 2; field++)
+		{
+			std::swap(m_front, m_back);
+			Show(true);
+			ASSERT_LT(dev->GetCompletedFenceCounter(), picture) << "picture " << i << ", field " << field;
+		}
+	}
+}
+
+// With the GPU behind, a present of a new picture waits for the one before, as it does for a game of one buffer a picture.
+TEST_F(VkHeldPresent, APictureOfTwoBuffersIsWaitedForWhenTheGpuIsBehind)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	u64 before = 0;
+	for (u32 i = 0; i < 20; i++)
+	{
+		Draw(m_front);
+		Draw(m_back);
+		const u64 picture = dev->GetCurrentFenceCounter();
+		Show(true);
+		if (i >= 8)
+			EXPECT_GE(dev->GetCompletedFenceCounter(), before);
+		std::swap(m_front, m_back);
+		Show(true);
+		EXPECT_LT(dev->GetCompletedFenceCounter(), picture);
+		before = picture;
+	}
+}
+
 TEST_F(VkFrameGeneration, AGeneratedPictureIsPresentedBeforeEachOfTheGames)
 {
 	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true));

@@ -17,6 +17,7 @@
 #include "GS/GSAlignedClass.h"
 #include "GS/GSExtra.h"
 #include <array>
+#include <atomic>
 #include <span>
 #include <string>
 #include <vector>
@@ -1798,6 +1799,12 @@ protected:
 	WindowInfo m_window_info;
 	GSVSyncMode m_vsync_mode = GSVSyncMode::Disabled;
 	bool m_allow_present_throttle = false;
+	/// Between RecordPresentAhead and the end of that present: the commands recorded now run before the ones pending, so
+	/// they must not take a texture from the pool that the pending ones use.
+	bool m_recording_ahead = false;
+	/// See PresentHeld. Written by the thread that has the device; the GS thread also reads it while it has no work.
+	std::atomic<bool> m_present_held{false};
+
 	bool m_present_has_new_frame = false;
 	bool m_present_has_new_picture = false;
 	struct PresentGeometry
@@ -2124,6 +2131,23 @@ public:
 
 	/// Returns the graphics API used by this device.
 	virtual RenderAPI GetRenderAPI() const = 0;
+
+	/// For a field that will be presented, called ahead of its Merge(). `shown` is what the merge reads. If the pending
+	/// commands did not use it, the field's picture was submitted before, and from here to the end of its present the
+	/// device may record into commands that it submits ahead of the pending ones. The field is then finished without
+	/// those, and the present after it does not wait for them.
+	virtual void RecordPresentAhead(GSTexture* const (&shown)[3]) {}
+
+	/// A present that was recorded and is kept back because the GPU still works on the present before it.
+	bool IsPresentHeld() const { return m_present_held.load(std::memory_order_acquire); }
+
+	/// Makes that present if the GPU has finished the one before, or finishes it within wait_ns. With FOREVER it is
+	/// made in any case, and may itself wait for the GPU.
+	static constexpr u64 FOREVER = ~0ull;
+	virtual void PresentHeld(u64 wait_ns) {}
+
+	/// Whether commands that are recorded and not submitted use this texture.
+	virtual bool IsInPendingCommands(const GSTexture* tex) const { return false; }
 
 	/// A paced transfer may defer submission to a pass boundary or the end of queued work.
 	virtual void EndPacingChain() {}

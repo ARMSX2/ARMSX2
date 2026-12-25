@@ -60,6 +60,8 @@ public:
 	// touch renderer/device state from the MTGS thread must drain queued records
 	// first — the back thread may otherwise be mid-draw on the same GSDevice.
 	void DrainBackQueue();
+	/// Whether DrainBackQueue() would return at once. For the same thread.
+	bool IsBackQueueDrained() const;
 
 	/// Stops the back thread after draining it. Called by GS.cpp when the split cannot engage
 	/// after all; with no front object the renderer then parses and draws single-threaded.
