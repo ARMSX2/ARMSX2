@@ -19,6 +19,9 @@
 #include "arm64/vuaot/VuAotDecode.h"
 #include "arm64/vuaot/VuAotTier.h"
 #include "arm64/vuaot/VuAotRegion.h"
+#include "arm64/VuPackedAdd.h"
+
+#include "vu_packed_add_programs.h"
 
 #include <gtest/gtest.h>
 
@@ -3138,6 +3141,119 @@ TEST(VuAotLowering, MaddClampsCachedAcc)
 	}
 }
 
+// Adds that pack an integer into a float take the PS2's adder in vu-aot as in
+// microVU (VuPackedAdd.h; vu_packed_add_tests.cpp scores microVU against the
+// interpreter). The loops of that test, under every cycle budget, so runs are
+// handed to microVU and back in the middle of the loop.
+static void PackedAddLoopsBody();
+TEST(VuAotRegion, PackedAddLoops) { PackedAddLoopsBody(); }
+static void PackedAddLoopsBody()
+{
+	for (bool fh : {true, false})
+		for (const u32 passes : {1u, 2u, 3u, 9u})
+		{
+			const std::vector<VuOp> progs[] = {
+				packed::PipelinedLoop(passes), packed::PipelinedLoop(passes, 0x4B00007Fu, true),
+				packed::ConstantFromAnEarlierBlock(passes), packed::ConstantFromTheEndOfTheLoop(passes)};
+			for (size_t k = 0; k < std::size(progs); k++)
+			{
+				SCOPED_TRACE("program " + std::to_string(k) + " passes " + std::to_string(passes) + " flagHack=" + std::to_string(fh));
+				const Outcome b = RunBoth(progs[k], fh, packed::SeedPacked);
+				EXPECT_TRUE(b.diffs.empty()) << Join(b.diffs);
+				EXPECT_EQ(b.lowered, b.blocks) << b.declined;
+				for (u32 budget = 0; budget <= (passes == 9 ? 100u : 12u); budget++)
+				{
+					const RegionOutcome o = RunRegion(progs[k], fh, packed::SeedPacked, false, 14, false, nullptr, budget);
+					EXPECT_GT(o.regions, 0u);
+					ASSERT_TRUE(o.diffs.empty()) << "budget " << budget << "\n" << Join(o.diffs);
+				}
+			}
+		}
+}
+
+// Random programs of adds, limits and I loads with branches among them.
+static void PackedAddFuzzBody();
+TEST(VuAotRegion, PackedAddFuzz) { PackedAddFuzzBody(); }
+static void PackedAddFuzzBody()
+{
+	std::mt19937 rng(20261224);
+	auto R = [&](u32 n) { return static_cast<u32>(rng() % n); };
+	auto vf = [&]() { return 1 + R(12); };
+	auto msk = [&]() { return R(3) ? mask::xyzw : (R(15) + 1) << 21; };
+	static const u32 kI[] = {packed::kLimit, packed::kLimit, 0x4B00007Fu, 0x4B7FFFFFu, packed::kPlain, 0x4A8000FFu, 0x4B8000FFu, packed::kColour[1]};
+	u32 regions = 0, packing = 0;
+	for (int iter = 0; iter < 150; iter++)
+	{
+		std::vector<VuOp> p;
+		p.push_back(packed::LoadI(kI[R(8)]));
+		p.push_back(L(VIADDIU_L(vi::vi1, vi::vi0, static_cast<u16>(1 + R(6)))));
+		const size_t head = p.size();
+		const u32 len = 6 + R(24);
+		u32 lastBranch = 0;
+		for (u32 i = 0; i < len; i++)
+		{
+			u32 up = VNOP_U(), lo = kNopL;
+			switch (R(14))
+			{
+				case 0: up = VADD_U(msk(), vf(), 31, vf()); break;
+				case 1: up = VADD_U(msk(), vf(), vf(), 31); break;
+				case 2: up = VSUB_U(msk(), vf(), 31, vf()); break;
+				case 3: up = VADDAx_U(mask::xyzw, 31, 0); break;
+				case 4: up = VMADD_U(msk(), vf(), 30, vf()); break;
+				case 5: up = VMSUBx_U(msk(), vf(), 30, vf()) + R(4); break;
+				case 6: up = VADDx_U(msk(), vf(), 31, vf()) + R(4); break;
+				case 7: up = VADDi_U(msk(), vf(), 31); break;
+				case 8: case 9: case 10: up = VMINIi_U(msk(), vf(), vf()); break;
+				case 11: up = VMAXi_U(msk(), vf(), vf()); break;
+				case 12: up = VMUL_U(msk(), vf(), 30, vf()); break;
+				default: break;
+			}
+			if (R(5) == 0)
+			{
+				p.push_back(packed::LoadI(kI[R(8)], up));
+				continue;
+			}
+			switch (R(10))
+			{
+				case 0: lo = VLQ_L(msk(), vf(), vi::vi0, static_cast<s16>(0x10 + R(8))); break;
+				case 1: lo = VSQ_L(msk(), vf(), vi::vi0, static_cast<s16>(0x20 + R(8))); break;
+				case 2: lo = VMOVE_L(msk(), vf(), vf()); break;
+				case 3:
+					if (i + 5 < len && i >= lastBranch + 4)
+					{
+						lo = VIBEQ_L(R(2) ? vi::vi1 : vi::vi2, vi::vi0, static_cast<s16>(2 + R(2)));
+						lastBranch = i;
+					}
+					break;
+				default: break;
+			}
+			p.push_back(VuOp{lo, up});
+		}
+		p.push_back(L(VISUBIU_L(vi::vi1, vi::vi1, 1)));
+		p.push_back(L(VIBNE_L(vi::vi1, vi::vi0, static_cast<s16>(static_cast<int>(head) - static_cast<int>(p.size()) - 1))));
+		p.push_back(R(2) ? packed::LoadI(kI[R(8)]) : U(VMINIi_U(mask::xyzw, vf(), vf())));
+		p.push_back(EBit(U(VMINIi_U(mask::xyzw, vf(), vf()))));
+		const auto seed = [iter](VuTestHarness& h) {
+			packed::SeedPacked(h);
+			for (u32 r = 1; r <= 12; r++)
+				h.SetVfBits(r, packed::kColour[(r + iter) & 3], packed::kColour[(r >> 1) & 3], packed::kColour[(r >> 2) & 3], 0x41200000u);
+		};
+		const bool fh = iter & 1;
+		const Outcome b = RunBoth(p, fh, seed, -1, false, (iter & 2) ? 12 : 0, (iter & 2) ? 8 : 0);
+		ASSERT_TRUE(b.diffs.empty()) << "iter " << iter << " hex=" << Hex(p) << "\n" << Join(b.diffs);
+		EXPECT_EQ(b.lowered, b.blocks) << b.declined;
+		const RegionOutcome o = RunRegion(p, fh, seed, false, 14, false, nullptr, 1 + R(80));
+		ASSERT_TRUE(o.diffs.empty()) << "iter " << iter << " hex=" << Hex(p) << "\n" << Join(o.diffs);
+		regions += o.regions;
+		const std::vector<VuOp> micro = [&] { auto q = p; q.resize(2048); return q; }();
+		VuPackedAdd::Finder finder;
+		finder.Find({reinterpret_cast<const u32*>(micro.data()), 2048, static_cast<u32>(head), 4, false, true, nullptr});
+		packing += !finder.Adds().empty();
+	}
+	EXPECT_GT(regions, 100u);
+	EXPECT_GT(packing, 30u); // enough of the programs hold an add that packs
+}
+
 // Every lowering and region test again under clamp modes 0, 2 and 3: mode 0
 // clamps nothing, modes 2 and 3 clamp every FMAC step's operands (mode 3
 // sign-preservingly) and mode 2 its results, and at both MADD clamps
@@ -3163,6 +3279,8 @@ TEST(VuAotLowering, ClampModes)
 		RegionLoopMapsBody();
 		RegionStickyAccumulationBody();
 		RegionStickyFuzzBody();
+		PackedAddLoopsBody();
+		PackedAddFuzzBody();
 		g_clampMode = -1;
 	}
 }

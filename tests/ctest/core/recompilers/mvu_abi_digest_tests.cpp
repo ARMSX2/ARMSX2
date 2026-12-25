@@ -186,6 +186,9 @@ struct DigestSet
 	// MADDA and a single-lane MSUBx at vuClampMode 4. 0 in a pin row = probe
 	// absent.
 	u64 exactMadd;
+	// Adds that pack an integer into a float, which go through the guard mask
+	// at the default clamp mode. 0 in a pin row = probe absent.
+	u64 packedAdd;
 };
 
 struct AbiPin
@@ -515,6 +518,9 @@ constexpr AbiPin kPins[] = {
 	// abi 78: at vuClampMode 4 the MADD family passes an exponent-255 ACC through against a product at
 	// exponent 230 or below (armEmitVuMulAddPassThrough). No earlier probe reaches it; exactMadd is new.
 	{78, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x13afe3cefc8216b7, 0x590a99c546131acc, 0xfcd572c1c3cd38fb, 0x5d3a1d84f41aec62, 0xaaacd5e3e5bbaad1, 0x79e8b06468fc64ec, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0, 0xb52cf4ff226f02e4, 0x1ca14dc64c631d51}},
+	// abi 79: a sum that a MINIi or MAXi limits with a constant from 2^23 up to 2^24 goes through the
+	// guard mask below vuClampMode 4 too (VuPackedAdd.h). No earlier probe holds one; packedAdd is new.
+	{79, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x13afe3cefc8216b7, 0x590a99c546131acc, 0xfcd572c1c3cd38fb, 0x5d3a1d84f41aec62, 0xaaacd5e3e5bbaad1, 0x79e8b06468fc64ec, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0, 0xb52cf4ff226f02e4, 0x1ca14dc64c631d51, 0x9b6f8688f3276a0a}},
 };
 
 u64 CompileAndDigest(std::initializer_list<vu::VuOp> pairs,
@@ -825,6 +831,17 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		UpperOnly(VMADDA_U(mask::xyzw, vf::vf1, vf::vf2)),
 		UpperOnly(bits::E | VMSUBx_U(mask::z, vf::vf3, vf::vf1, vf::vf2)),
 	});
+	// A whole-vector MADD, a two-lane SUB and a one-lane ADDx, each limited
+	// with 2^23 + 255.
+	actual.packedAdd = CompileAndDigest({
+		UpperOnly(VMADD_U(mask::xyzw, vf::vf5, vf::vf1, vf::vf1)),
+		UpperOnly(VSUB_U(mask::x | mask::y, vf::vf6, vf::vf2, vf::vf1)),
+		UpperOnly(VADDx_U(mask::w, vf::vf7, vf::vf1, vf::vf2)),
+		VuOp{0x4B0000FFu, bits::I | VNOP_U()},
+		UpperOnly(VMINIi_U(mask::xyzw, vf::vf8, vf::vf5)),
+		UpperOnly(VMAXi_U(mask::xyzw, vf::vf9, vf::vf6)),
+		UpperOnly(bits::E | VMINIi_U(mask::xyzw, vf::vf10, vf::vf7)),
+	});
 
 	// The divUnit program under the same mode. Its three ops keep the host
 	// divide everywhere below it, so the arm that calls the model is emitted
@@ -960,6 +977,7 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 	ASSERT_NE(actual.vu0LoadStore, 0u);
 	ASSERT_NE(actual.opWLane, 0u);
 	ASSERT_NE(actual.exactMadd, 0u);
+	ASSERT_NE(actual.packedAdd, 0u);
 	// MTVU is the only thing between the two, and it has to reach the emitter:
 	// equal digests mean the same exit was emitted either way and the probe
 	// above pins nothing.
@@ -1018,7 +1036,8 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		<< ", 0x" << actual.vu1DefaultShapes
 		<< ", 0x" << actual.vu0LoadStore
 		<< ", 0x" << actual.opWLane
-		<< ", 0x" << actual.exactMadd << "}";
+		<< ", 0x" << actual.exactMadd
+		<< ", 0x" << actual.packedAdd << "}";
 
 	const auto explain = [&](const char* which, u64 got, u64 want) {
 		char buf[256];
@@ -1163,6 +1182,11 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		EXPECT_EQ(actual.exactMadd, pin->digests.exactMadd)
 			<< explain("exactMadd", actual.exactMadd, pin->digests.exactMadd);
 	}
+	if (pin->digests.packedAdd != 0) // probe added at abi 79; older rows unpinned
+	{
+		EXPECT_EQ(actual.packedAdd, pin->digests.packedAdd)
+			<< explain("packedAdd", actual.packedAdd, pin->digests.packedAdd);
+	}
 	ASSERT_NE(actual.spinLoop, 0u);
 }
 
@@ -1268,9 +1292,9 @@ TEST(MvuAbiDigest, Vu0WindowHookOnlyWhileVuAotIsWanted)
 	const u32 abi = mVUProgCache::GetCompilerAbiVersion();
 	EXPECT_EQ(off, findPin(abi)) << std::hex << "setting off: 0x" << off << ", abi " << std::dec << abi << " pinned 0x" << std::hex << findPin(abi);
 	// Re-pin it with the table when an emitter change moves it.
-	constexpr u64 kHookOnDigestAbi78 = 0x76323634adf8810a;
-	EXPECT_EQ(abi, 78u) << "the hook-on pin is for abi 78: re-pin kHookOnDigestAbi78";
-	EXPECT_EQ(on, kHookOnDigestAbi78) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi78;
+	constexpr u64 kHookOnDigestAbi79 = 0x76323634adf8810a;
+	EXPECT_EQ(abi, 79u) << "the hook-on pin is for abi 79: re-pin kHookOnDigestAbi79";
+	EXPECT_EQ(on, kHookOnDigestAbi79) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi79;
 }
 
 } // namespace recompiler_tests

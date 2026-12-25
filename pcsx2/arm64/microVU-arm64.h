@@ -21,6 +21,7 @@
 #include "Gif_Unit.h"
 #include "iR5900-arm64.h"
 #include "EECycleRate.h"
+#include "VuPackedAdd.h"
 #include "R5900OpcodeTables.h"
 #include "common/Perf.h"
 
@@ -176,7 +177,7 @@
 //       carrying the block pointer and the resume PC, instead of the block
 //       pointer, a call and mVUendProgram(0) inline in every block.
 //  39+ — not recorded here; `git log -L` on the constant below lists every bump.
-static constexpr u32 kMvuCompilerAbiVersion = 78;
+static constexpr u32 kMvuCompilerAbiVersion = 79;
 
 // Hash/equality functors for XXH128_hash_t — let std::unordered_map<XXH128_hash_t, …>
 // work without a wrapping struct. low64 already carries the well-mixed half of
@@ -228,7 +229,10 @@ union alignas(16) microRegInfo
 				u8 xgkick;
 				u8 viBackUp;
 				u8 blockType;
-				u8 r;
+				u8 r : 7;
+				// The I register holds a packing limit that the code from here
+				// on reads (VuPackedAdd.h).
+				u8 packLimit : 1;
 			};
 			u64 quick64[1];
 			u32 quick32[2];
@@ -403,6 +407,7 @@ struct microUpperOp
 	bool mBit;
 	bool tBit;
 	bool dBit;
+	bool packedAdd; // the add takes the PS2's adder at every clamp mode (VuPackedAdd.h)
 	microVFreg VF_write;
 	microVFreg VF_read[2];
 };
@@ -1077,6 +1082,8 @@ struct microVU
 	// about to emit; read and cleared by that mVUcompile.
 	bool compileFallsThrough;
 	mVUChunkEpisode chunk;
+	// Finds the packed adds of the blocks the outermost mVUcompile compiles.
+	VuPackedAdd::Finder packedAdds;
 
 	// VU1: the storage behind placeSlots and how many slots are handed out.
 	// Slots are not freed one by one; mVUreset starts again from zero.

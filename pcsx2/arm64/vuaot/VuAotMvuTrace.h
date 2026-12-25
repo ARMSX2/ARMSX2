@@ -39,7 +39,7 @@ namespace vuaot
 		s32 readQ = 0, writeQ = 0, readP = 0, writeP = 0;
 		MvuFlagInstTrace sFlag, mFlag, cFlag;
 		// microUpperOp
-		u8 eBit = 0, iBit = 0, mBit = 0, tBit = 0, dBit = 0;
+		u8 eBit = 0, iBit = 0, mBit = 0, tBit = 0, dBit = 0, packedAdd = 0;
 		MvuVFRegTrace uVFwrite, uVFread0, uVFread1;
 		// microLowerOp
 		MvuVFRegTrace lVFwrite, lVFread0, lVFread1;
@@ -86,6 +86,7 @@ namespace vuaot
 		bool softwareFlush = false;   // mVUneedsSoftwareFlush
 		bool xgkickHack = false;
 		bool ibitHack = false;
+		bool packedAdds = false;      // mVUwantPackedAdds
 		bool overflowHack = false;    // CHECK_VUOVERFLOWHACK
 		bool addSubHack = false;      // CHECK_VUADDSUBHACK
 		bool flagHack = false;

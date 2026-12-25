@@ -1990,8 +1990,10 @@ namespace vuaot
 			cfg.flagHack = env.flagHack;
 			cfg.xgkickHack = env.xgkickHack;
 			cfg.ibitHack = env.ibitHack;
+			cfg.packedAdds = env.packedAdds;
 			an_ = std::make_unique<PipeAnalyzer>(micro_, cfg);
 		}
+		an_->MicroMayHaveChanged();
 		PipeState st;
 		std::memcpy(st.bytes, b.entryState, 96);
 		BlockResult br = an_->Analyze(b.startPC, st);

@@ -71,7 +71,7 @@
 // mVUProgCache::GetCompilerAbiVersion()), with a clear message.
 namespace pcsx2_test
 {
-	static constexpr u32 kMvuCompilerAbiVersionMirror = 78;
+	static constexpr u32 kMvuCompilerAbiVersionMirror = 79;
 }
 
 namespace

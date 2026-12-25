@@ -877,6 +877,7 @@ void VuAotJob::Run()
 		cfg.flagHack = env.flagHack;
 		cfg.xgkickHack = env.xgkickHack;
 		cfg.ibitHack = env.ibitHack;
+		cfg.packedAdds = env.packedAdds;
 		vuaot::PipeAnalyzer an(micro.get(), cfg);
 		vuaot::PipeState st;
 		std::memcpy(st.bytes, &key, sizeof(st.bytes));

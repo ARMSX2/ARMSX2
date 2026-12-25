@@ -102,6 +102,7 @@ int RunVuAotIr(const std::vector<vu_capture::CaptureRecord>& records,
 		cfg.flagHack = opts.flagHack != 0;
 		cfg.xgkickHack = EmuConfig.Gamefixes.XgKickHack;
 		cfg.ibitHack = EmuConfig.Gamefixes.IbitHack;
+		cfg.packedAdds = !cfg.ibitHack && !(rec.vu_index ? EmuConfig.Cpu.Recompiler.vu1ExactMode : EmuConfig.Cpu.Recompiler.vu0ExactMode);
 		vuaot::PipeAnalyzer an(rec.microcode.data(), cfg);
 
 		u64 matched = 0, ops = 0;

@@ -1388,6 +1388,15 @@ namespace vuaot
 			incPC(1);
 		}
 
+		regs_.packLimit = 0;
+		if (cfg_.packedAdds)
+		{
+			regs_.packLimit = packedAdds_.Find({reinterpret_cast<const u32*>(micro_), cfg_.microMemSize() / 8, startPC / 8, count_,
+				entry.blockType != 0, entry.packLimit != 0, g_pipeReadMask});
+			for (const u32 i : packedAdds_.Adds())
+				info_[(startPC / 8 + i) & (cfg_.microMemSize() / 8 - 1)].uOp.packedAdd = true;
+		}
+
 		regs_.vi15 = 0;
 		regs_.vi15v = 0;
 		setFlags(res.mFC, res.xS, res.xM, res.xC);
@@ -1509,6 +1518,7 @@ namespace vuaot
 			t.mBit = o.uOp.mBit;
 			t.tBit = o.uOp.tBit;
 			t.dBit = o.uOp.dBit;
+			t.packedAdd = o.uOp.packedAdd;
 			t.uVFwrite = VFT(o.uOp.VF_write);
 			t.uVFread0 = VFT(o.uOp.VF_read[0]);
 			t.uVFread1 = VFT(o.uOp.VF_read[1]);
@@ -1578,7 +1588,7 @@ namespace vuaot
 			F(pc); F(stall); F(isBadOp); F(isEOB); F(isBdelay); F(swapOps); F(backupVF);
 			F(doXGKICK); F(doDivFlag); F(XGKICKPC); F(readQ); F(writeQ); F(readP); F(writeP);
 			FF(sFlag); FF(mFlag); FF(cFlag);
-			F(eBit); F(iBit); F(mBit); F(tBit); F(dBit);
+			F(eBit); F(iBit); F(mBit); F(tBit); F(dBit); F(packedAdd);
 			FV(uVFwrite); FV(uVFread0); FV(uVFread1); FV(lVFwrite); FV(lVFread0); FV(lVFread1);
 			F(VIwriteReg); F(VIwriteUsed); F(VIread0Reg); F(VIread0Used); F(VIread1Reg); F(VIread1Used);
 			F(constJumpValid); F(constJumpValue); F(branch); F(kickcycles);

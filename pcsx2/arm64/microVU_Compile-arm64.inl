@@ -1036,6 +1036,30 @@ __ri void eBitWarning(mV)
 	incPC(-2);
 }
 
+// Whether the block compiler gives packed adds the PS2's adder. At clamp mode
+// 4 every add has it. Under IbitHack the limit's constant is read from micro
+// memory when the block runs, so it cannot decide what is compiled.
+static __fi bool mVUwantPackedAdds(mV)
+{
+	return !CHECK_VU_EXACT(mVU.index) && !EmuConfig.Gamefixes.IbitHack;
+}
+
+// Marks the block's packed adds and sets packLimit for its successors
+// (VuPackedAdd.h).
+static void mVUfindPackedAdds(mV, u32 startPC, u32 pairs)
+{
+	mVUregs.packLimit = 0;
+	if (!mVUwantPackedAdds(mVU))
+		return;
+	if (mVU.compileDepth == 1)
+		mVU.packedAdds.Reset();
+	const u32 memPairs = mVU.microMemSize / 8;
+	mVUregs.packLimit = mVU.packedAdds.Find({reinterpret_cast<const u32*>(mVU.regs().Micro), memPairs, startPC / 8, pairs,
+		mVUpBlock->pState.blockType != 0, mVUpBlock->pState.packLimit != 0, mVU.chunk.readMark});
+	for (const u32 i : mVU.packedAdds.Adds())
+		mVU.prog.IRinfo.info[(startPC / 8 + i) & (memPairs - 1)].uOp.packedAdd = true;
+}
+
 void mVUdebugPrintBlocks(mV, bool isEndPC) {}
 
 // Hands this block's first-pass decisions to vu-aot: its validator (pcsx2-vurunner
@@ -1073,6 +1097,7 @@ static void mVUbuildBlockTrace(microVU& mVU, u32 startPC, vuaot::MvuBlockTrace& 
 		x.mFlag = {o.mFlag.doFlag, o.mFlag.doNonSticky, o.mFlag.write, o.mFlag.lastWrite, o.mFlag.read};
 		x.cFlag = {o.cFlag.doFlag, o.cFlag.doNonSticky, o.cFlag.write, o.cFlag.lastWrite, o.cFlag.read};
 		x.eBit = o.uOp.eBit; x.iBit = o.uOp.iBit; x.mBit = o.uOp.mBit; x.tBit = o.uOp.tBit; x.dBit = o.uOp.dBit;
+		x.packedAdd = o.uOp.packedAdd;
 		x.uVFwrite = vf(o.uOp.VF_write); x.uVFread0 = vf(o.uOp.VF_read[0]); x.uVFread1 = vf(o.uOp.VF_read[1]);
 		x.lVFwrite = vf(o.lOp.VF_write); x.lVFread0 = vf(o.lOp.VF_read[0]); x.lVFread1 = vf(o.lOp.VF_read[1]);
 		x.VIwriteReg = o.lOp.VI_write.reg; x.VIwriteUsed = o.lOp.VI_write.used;
@@ -1274,6 +1299,7 @@ static vuaot::MvuEmitEnv mVUbuildEmitEnv(microVU& mVU)
 	e.softwareFlush = mVUneedsSoftwareFlush(mVU);
 	e.xgkickHack = CHECK_XGKICKHACK;
 	e.ibitHack = EmuConfig.Gamefixes.IbitHack;
+	e.packedAdds = mVUwantPackedAdds(mVU);
 	e.overflowHack = CHECK_VUOVERFLOWHACK;
 	e.addSubHack = CHECK_VUADDSUBHACK;
 	e.flagHack = mVUsFlagHack;
@@ -1531,6 +1557,7 @@ void* mVUcompile(microVU& mVU, u32 startPC, uptr pState)
 	if (startPC + guestPairs * 8 > mVU.microMemSize)
 		mVU.chunk.wrapped = true;
 
+	mVUfindPackedAdds(mVU, startPC, guestPairs);
 	mVUregs.vi15 = 0;
 	mVUregs.vi15v = 0;
 	mVUsetFlags(mVU, mFC);

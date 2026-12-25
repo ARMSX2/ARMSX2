@@ -184,7 +184,8 @@ namespace vuaot::ir
 		Phi,
 		Const,       // Int/Float: imm; Vec: VF0 (0,0,0,1)
 		// upper
-		Fmac,        // sub = UOp; args: fs[4], ft[4] (or ft[0] = I/Q/bc lane), acc[4]
+		Fmac,        // sub = UOp; args: fs[4], ft[4] (or ft[0] = I/Q/bc lane), acc[4]; imm bit 0 = the result is +0
+		             // (SUB of a register from itself), bit 1 = the add takes the PS2's adder (VuPackedAdd.h)
 		Opmula,      // ACC = Fs.yzx * Ft.zxy (fs[4], ft[4])
 		Opmsub,      // Fd = ACC - Fs.yzx * Ft.zxy (fs[4], ft[4], acc[4])
 		Fmac2,       // ABS/FTOI/ITOF: sub = UOp; args fs[4]

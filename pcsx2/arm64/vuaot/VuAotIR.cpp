@@ -452,7 +452,7 @@ namespace vuaot::ir
 					// microVU's doSafeSub: SUB/SUBA with Ft == Fs writes +0.
 					const bool safeSub = u.form == FtForm::Reg && u.kind == FmacKind::Sub && u.ft == u.fs &&
 										 (u.op == UOp::SUB || u.op == UOp::SUBA);
-					result = Emit(Op::Fmac, Type::Vec, std::move(a), sub, u.mask, safeSub ? 1 : 0);
+					result = Emit(Op::Fmac, Type::Vec, std::move(a), sub, u.mask, (safeSub ? 1 : 0) | (o.uOp.packedAdd ? 2 : 0));
 					f_.insts[result].lane = u.bc;
 					if (u.isAcc)
 					{

@@ -14,6 +14,7 @@
 #include "common/Assertions.h"
 #include "arm64/AsmHelpers.h"
 #include "arm64/microVU_Misc-arm64.h"
+#include "arm64/VuFmacFlags-arm64.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -2441,6 +2442,23 @@ namespace vuaot
 				else
 					emit(DefV(id));
 			};
+			// The add or subtract step, through the guard mask for an add that
+			// packs an integer (mVUemitAddSub).
+			const auto add = [&](int a, int b) {
+				if (in.imm & 2)
+				{
+					const int ma = TempV(), mb = TempV(), t = TempV();
+					armEmitVuGuardMask(V(ma), V(mb), V(a), V(b), V(t));
+					a = ma;
+					b = mb;
+				}
+				finish([&](int d) {
+					if (u.kind == FmacKind::Sub || u.kind == FmacKind::Msub)
+						armAsm->Fsub(V(d).V4S(), V(a).V4S(), V(b).V4S());
+					else
+						armAsm->Fadd(V(d).V4S(), V(a).V4S(), V(b).V4S());
+				});
+			};
 			if (u.kind == FmacKind::Madd || u.kind == FmacKind::Msub)
 			{
 				const u32 l2 = vLock_;
@@ -2460,20 +2478,15 @@ namespace vuaot
 				else if (E)
 					prod = SignClampInto(prod); // mode 3: the accumulate step clamps it
 				KeepOnly(l3, prod);
-				finish([&](int d) {
-					if (u.kind == FmacKind::Msub)
-						armAsm->Fsub(V(d).V4S(), V(acc).V4S(), V(prod).V4S());
-					else if (u.cls == UClass::FmacB)
-						armAsm->Fadd(V(d).V4S(), V(acc).V4S(), V(prod).V4S());
-					else
-						armAsm->Fadd(V(d).V4S(), V(prod).V4S(), V(acc).V4S());
-				});
+				if (u.kind == FmacKind::Msub || u.cls == UClass::FmacB)
+					add(acc, prod);
+				else
+					add(prod, acc);
 				return;
 			}
 			switch (u.kind)
 			{
-				case FmacKind::Add: finish([&](int d) { armAsm->Fadd(V(d).V4S(), V(fs).V4S(), V(ft).V4S()); }); break;
-				case FmacKind::Sub: finish([&](int d) { armAsm->Fsub(V(d).V4S(), V(fs).V4S(), V(ft).V4S()); }); break;
+				case FmacKind::Add: case FmacKind::Sub: add(fs, ft); break;
 				case FmacKind::Mul: finish([&](int d) { mul(d); }); break;
 				case FmacKind::Max:
 				case FmacKind::Mini:

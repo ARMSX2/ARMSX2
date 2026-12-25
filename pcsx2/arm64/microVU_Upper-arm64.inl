@@ -57,22 +57,20 @@ static __fi void mVUemitLaneMul(mV, const a64::VRegister& Fs, const a64::VRegist
 // U/O models' scratch, dead before the arithmetic. qmmPQ is q28 and reaches
 // here as `from`, which is why the trio starts at q29.
 //
-// vuClampMode 4 only, on CHECK_VU_EXACT(mVU.index): both VUs, unlike the macro
-// path's VU0-only gate.
+// Every add at vuClampMode 4, on CHECK_VU_EXACT(mVU.index): both VUs, unlike
+// the macro path's VU0-only gate. Below it, the adds that pack an integer into
+// a float (VuPackedAdd.h).
 static __fi void mVUemitAddSub(mV, const a64::VRegister& to, const a64::VRegister& from,
 	bool issub, bool scalar)
 {
-	a64::VRegister a = to, b = from;
-	if (CHECK_VU_EXACT(mVU.index))
+	const bool exact = CHECK_VU_EXACT(mVU.index);
+	a64::VRegister a = exact ? to : mVUstepSource(mVU, to), b = from;
+	if (exact || mVUup.packedAdd)
 	{
-		pxAssert(to.GetCode() < RQSCRATCH3.GetCode() && from.GetCode() < RQSCRATCH3.GetCode());
-		armEmitVuGuardMask(RQSCRATCH, RQSCRATCH2, to, from, RQSCRATCH3);
+		pxAssert(a.GetCode() < RQSCRATCH3.GetCode() && from.GetCode() < RQSCRATCH3.GetCode());
+		armEmitVuGuardMask(RQSCRATCH, RQSCRATCH2, a, from, RQSCRATCH3);
 		a = RQSCRATCH;
 		b = RQSCRATCH2;
-	}
-	else
-	{
-		a = mVUstepSource(mVU, to);
 	}
 
 	if (scalar)
@@ -244,7 +242,7 @@ static void NEON_ADD2SS(mV, const a64::VRegister& to, const a64::VRegister& from
 	// The gamefix flushed whichever operand sat 25 or more exponents below the
 	// other, which is the last row of the adder's own guard mask. With the mask
 	// emitted at every separation it has nothing left to add.
-	if (!CHECK_VUADDSUBHACK || CHECK_VU_EXACT(mVU.index))
+	if (!CHECK_VUADDSUBHACK || CHECK_VU_EXACT(mVU.index) || mVUup.packedAdd)
 	{
 		NEON_ADDSS(mVU, to, from);
 		return;
@@ -415,7 +413,7 @@ static __fi void mVUemitBodyLaneMul(mV, const a64::VRegister& Fs, const a64::VRe
 // rotation in the first place. The TriAce ADDi path reads lane 0 by hand.
 static __fi bool mVUssNatural(mV, int opType)
 {
-	return _XYZW_SS2 && !clampE && !(opType == 5 && CHECK_VUADDSUBHACK && !CHECK_VU_EXACT(mVU.index));
+	return _XYZW_SS2 && !clampE && !(opType == 5 && CHECK_VUADDSUBHACK && !CHECK_VU_EXACT(mVU.index) && !mVUup.packedAdd);
 }
 
 static __fi int mVUssLane(mV)
