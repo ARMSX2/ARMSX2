@@ -297,6 +297,7 @@ int RunVuAotIr(const std::vector<vu_capture::CaptureRecord>& records,
 #include "arm64/vuaot/VuAotTier.h"
 #include "arm64/vuaot/VuAotRegion.h"
 #include "arm64/vuaot/VuAotLive.h"
+#include "arm64/vuaot/VuAotKernels.h"
 #include "arm64/AsmHelpers.h"
 #include "harness/VuSnapshot.h"
 
@@ -636,6 +637,7 @@ int RunVuAotRun(const std::vector<vu_capture::CaptureRecord>& records,
 	int failures = 0;
 	dumpAt = opts.traceDump;
 	u64 totIdentical = 0, totBlocks = 0, totLowered = 0;
+	vuaot::kernels::Stats totLoops; // of the replays through vu-aot
 	for (size_t fi = 0; fi < records.size(); ++fi)
 	{
 		const auto& rec = records[fi];
@@ -696,12 +698,17 @@ int RunVuAotRun(const std::vector<vu_capture::CaptureRecord>& records,
 		if (ctx.region)
 			ctx.region->jumpTargets = jumpTargets;
 		const vuaot::live::Stats bgBefore = vuaot::live::GetStats();
+		const vuaot::kernels::Stats loopsBefore = vuaot::kernels::GetStats();
 		ctx.Install();
 		recompiler_tests::VuChainResult runChain;
 		if (opts.observe)
 			runChain = recompiler_tests::ReplayJitChain(rec, opts.cycleOverride, opts.resumes);
 		const auto run = opts.observe ? runChain.first : recompiler_tests::ReplayJitOnly(rec, opts.cycleOverride);
 		const vuaot::live::Stats bgAfter = vuaot::live::GetStats();
+		const vuaot::kernels::Stats loopsAfter = vuaot::kernels::GetStats();
+		totLoops.runs += loopsAfter.runs - loopsBefore.runs;
+		totLoops.passes += loopsAfter.passes - loopsBefore.passes;
+		totLoops.refused += loopsAfter.refused - loopsBefore.refused;
 		if (ctx.region && opts.profile)
 			ctx.region->PrintProfile(stdout);
 		const u64 runBytes = CompiledBytes(vu);
@@ -910,8 +917,9 @@ int RunVuAotRun(const std::vector<vu_capture::CaptureRecord>& records,
 		if (opts.observe ? !observable : !identical)
 			failures++;
 	}
-	std::printf("[vuaot-run-total] captures=%zu identical=%llu blocks=%llu lowered=%llu\n", records.size(),
+	std::printf("[vuaot-run-total] captures=%zu identical=%llu blocks=%llu lowered=%llu loops(runs/passes/refused)=%llu/%llu/%llu\n", records.size(),
 		static_cast<unsigned long long>(totIdentical), static_cast<unsigned long long>(totBlocks),
-		static_cast<unsigned long long>(totLowered));
+		static_cast<unsigned long long>(totLowered), static_cast<unsigned long long>(totLoops.runs),
+		static_cast<unsigned long long>(totLoops.passes), static_cast<unsigned long long>(totLoops.refused));
 	return failures ? 4 : 0;
 }
