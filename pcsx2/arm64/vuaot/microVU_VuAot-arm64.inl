@@ -229,9 +229,12 @@ namespace
 	// mVUvuAotOnClose) after this translation unit's statics are gone.
 	VuAotLive& s_vuaot = *new VuAotLive();
 
+	// Whether the config is one the hand-written loops are written for (vuLoopsWantedByConfig). Settled
+	// at VU1's init and at every reset.
+	bool s_loopsWanted = false;
 
-	// Regions drop the sticky byte of STATUS, in every flag-hack mode, while no sticky reader is
-	// known; this is the "known" part. It lives apart from VuAotLive because two threads write it,
+	// Regions and the hand-written loops drop the sticky byte of STATUS, in every flag-hack mode, while
+	// no sticky reader is known; this is the "known" part. It lives apart from VuAotLive because two threads write it,
 	// with atomics: microVU's compiles and the tier's publications on the VU1 thread, and VU0
 	// accesses to VU1's STATUS on the EE thread, after MTVU has gone idle. A VU reset (settings
 	// change, savestate load, cache exhaustion) leaves `tripped` set: only a VM reset or boot
@@ -376,13 +379,16 @@ static std::atomic<bool> s_vuAotTripAtPlacement{false};
 static constexpr bool vuAotMutated(int) { return false; }
 #endif
 
-// The first reader of the sticky bits that anything has shown: from here on regions keep the byte,
-// and the ones built without it are rebuilt. Any thread.
+// Whether code compiled in this session can leave the sticky byte out, so that its readers matter.
+static bool vuAotDropsSticky() { return s_vuaot.enabled || s_loopsWanted; }
+
+// The first reader of the sticky bits that anything has shown: from here on regions keep the byte and
+// no hand-written loop runs, and the code built without the byte is rebuilt. Any thread.
 static void vuAotTrip(vuaot::live::TripCause why)
 {
-	// (with the tier off there are no regions, and the offline runners' region tiers have no
-	// session to trip)
-	if (!s_vuaot.enabled || s_trip.tripped.exchange(true))
+	// (with the tier off there are no regions, and where the hand-written loops may not run either there
+	// is nothing to rebuild; the offline runners' region tiers have no session to trip)
+	if (!vuAotDropsSticky() || s_trip.tripped.exchange(true))
 		return;
 	s_trip.cause.store(static_cast<u32>(why), std::memory_order_relaxed);
 	s_trip.trips.fetch_add(1, std::memory_order_relaxed);
@@ -407,7 +413,7 @@ void vuAotNoteOutsideStatusRead()
 // immediate): the code is about to be compiled, so it can run.
 void mVUvuAotOnStatusReader(microVU& mVU, u32 imm12)
 {
-	if (mVU.index != 1 || !(imm12 & 0xFC0) || !s_vuaot.enabled || vuAotMutated(vuaot::live::kTripMutCompile))
+	if (mVU.index != 1 || !(imm12 & 0xFC0) || !vuAotDropsSticky() || vuAotMutated(vuaot::live::kTripMutCompile))
 		return;
 	vuAotTrip(vuaot::live::TripCause::Compile);
 }
@@ -417,15 +423,15 @@ void mVUvuAotOnStatusReader(microVU& mVU, u32 imm12)
 // path that is about to compile it, so the scan of the 16 KB image is not measurable.
 void mVUvuAotOnNewProgram(microVU& mVU)
 {
-	if (mVU.index != 1 || !s_vuaot.enabled || s_trip.tripped.load(std::memory_order_relaxed) ||
+	if (mVU.index != 1 || !vuAotDropsSticky() || s_trip.tripped.load(std::memory_order_relaxed) ||
 		vuAotMutated(vuaot::live::kTripMutProgramImage))
 		return;
 	if (vuaot::RegionTier::MicroReadsSticky(mVU.regs().Micro, 1))
 		vuAotTrip(vuaot::live::TripCause::ProgramImage);
 }
 
-// A tiered body that leaves the sticky byte of STATUS out is placed only while
-// no reader of it is known.
+// A body that leaves the sticky byte of STATUS out is placed only while no
+// reader of it is known.
 bool mVUvuAotBodyAllowed(bool droppedSticky)
 {
 	return !droppedSticky || !s_trip.tripped.load(std::memory_order_acquire) || vuAotMutated(vuaot::live::kTripMutPlace);
@@ -520,7 +526,7 @@ namespace vuaot::live
 				s_titles.title = fmt::format("{} {:08X}", serial, crc);
 		}
 		// (a title changed in mid-session, which a boot or reset does not come after)
-		if (s_vuaot.enabled && vuAotTitleRemembered())
+		if (vuAotDropsSticky() && vuAotTitleRemembered())
 			vuAotTripRemembered();
 	}
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -542,8 +548,20 @@ static bool vuAotWantedByConfig()
 	return rc.EnableVUAot && rc.EnableVU1 && supported;
 }
 
-// microVU0 emits the tripwire's window hook (mVUaddrFix) only while the tier is wanted, so with the
-// setting off VU0's code is what it was before vu-aot. Latched at VU0's own init and reset, which a
+// Whether the config is one the hand-written loops (VuAotKernels.h) are written for: VU1 recompiled, at
+// clamp mode 1, rounding toward zero and flushing denormals, and no gamefix that changes what an
+// instruction does or how its cycles are counted. The tier does not have to be on.
+static bool vuLoopsWantedByConfig()
+{
+	return EmuConfig.Cpu.Recompiler.EnableVU1 && CHECK_VU_OVERFLOW(1) && !CHECK_VU_EXTRA_OVERFLOW(1) && !CHECK_VU_SIGN_OVERFLOW(1) &&
+		   !CHECK_VU_EXACT(1) && !CHECK_XGKICKHACK && !CHECK_VUOVERFLOWHACK && !CHECK_VUADDSUBHACK && !EmuConfig.Gamefixes.IbitHack &&
+		   !EmuConfig.Gamefixes.VUSyncHack && !EmuConfig.Gamefixes.FullVU0SyncHack &&
+		   EmuConfig.Cpu.VU1FPCR.GetRoundMode() == FPRoundMode::ChopZero && EmuConfig.Cpu.VU1FPCR.GetFlushToZero();
+}
+bool mVUvuAotLoopsOn() { return s_loopsWanted && mVUvuAotBodyAllowed(true); }
+
+// microVU0 emits the tripwire's window hook (mVUaddrFix) only while code that leaves the sticky byte out
+// can exist: the tier is wanted, or the hand-written loops may run. Latched at VU0's own init and reset, which a
 // change of any of the settings above always goes through (VMManager::CheckForCPUConfigChanges resets
 // both VUs), and which also builds VU0's options sentinel from it: a persisted VU0 program with the
 // hook is never loaded into a session without it, or the other way round.
@@ -554,9 +572,10 @@ void mVUvuAotSyncConfig(microVU& mVU)
 {
 	if (mVU.index != 1)
 	{
-		s_vu0WindowHook = vuAotWantedByConfig();
+		s_vu0WindowHook = vuAotWantedByConfig() || vuLoopsWantedByConfig();
 		return;
 	}
+	s_loopsWanted = vuLoopsWantedByConfig();
 	// (this reset throws away every region there was; the next ones are built under the tripwire)
 	s_trip.rebuildDue.store(false, std::memory_order_release);
 	s_trip.dropLive.store(false, std::memory_order_release);
@@ -700,6 +719,10 @@ namespace vuaot::live
 				(unsigned long long)s.compileInsTiered, (unsigned long long)s.compileInsPlain);
 			out += buf;
 		}
+		const kernels::Stats loops = kernels::GetStats();
+		std::snprintf(buf, sizeof(buf), "\n  hand-written loops: allowed=%d runs=%llu passes=%llu refused=%llu", mVUvuAotLoopsOn() ? 1 : 0,
+			(unsigned long long)loops.runs, (unsigned long long)loops.passes, (unsigned long long)loops.refused);
+		out += buf;
 		for (const auto& d : s_vuaot.stats.regionDeclined)
 		{
 			std::snprintf(buf, sizeof(buf), "\n  region declined: %s = %u", d.first.c_str(), d.second);
@@ -1226,7 +1249,8 @@ static void vuAotPlace(microVU& mVU, VuAotJob& j, microBlock* rootReal)
 	{
 		pxAssertRel(n->hasEntry, "vu-aot: a region node without an entry");
 		n->real = vuAotRegisterNode(mVU, n->pc, n->pState, base + n->entryOff, (n == j.root) ? rootReal : nullptr);
-		mVU.chunk.blocks.push_back({n->real, base + n->entryOff, n->pc, base + n->entryOff + mVUrootStubBytes});
+		u8* const body = base + n->entryOff + mVUrootStubBytes;
+		mVU.chunk.blocks.push_back({n->real, base + n->entryOff, n->pc, body, body});
 	}
 	// The job numbered its slots from 0; the chunk's next free one is where they start.
 	const u32 firstSlot = static_cast<u32>(mVU.chunk.slots.size());
@@ -1283,10 +1307,10 @@ static void vuAotPlace(microVU& mVU, VuAotJob& j, microBlock* rootReal)
 		{
 			VuAotJob::Exit& x = j.exits[j.ph[id].second];
 			void* const entry = mVUblockFetch(mVU, x.pc, reinterpret_cast<uptr>(&x.key));
-			const u8* const body = mVUchunkBody(mVU, entry);
-			if (!body)
+			const mVUChunkEpisode::Block* const inChunk = mVUchunkBlock(mVU, entry);
+			if (!inChunk)
 				mVU.chunk.unstorable = true;
-			target[id] = body ? body : entry;
+			target[id] = inChunk ? inChunk->body : entry;
 		}
 	for (const vuaot::bg::Fixup& f : j.fixups)
 		if (f.kind == vuaot::bg::Fixup::SiteAbs)
@@ -1447,7 +1471,7 @@ static bool vuAotBuildBody(microVU& mVU, microProgram& prog, mVUChunkHead& head,
 		s_vuaot.stats.jumpTierUps++;
 
 	body->id = head.nextBodyId++;
-	body->droppedSticky = j.stickyDropped != 0;
+	body->droppedSticky |= j.stickyDropped != 0;
 	for (const auto& jt : j.jumpTargets)
 	{
 		std::vector<u32>& v = body->targets[(jt.first - j.pc) & 0x3ff8];

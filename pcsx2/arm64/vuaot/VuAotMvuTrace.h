@@ -154,6 +154,11 @@ namespace vuaot
 		// the copy patches them. Null when the region is emitted in place.
 		void (*notePlaceStub)(const u8* at) = nullptr;
 		void (*noteSlotMovz)(const u8* at) = nullptr;
+		// Called from generated code in front of a block that starts a loop with a hand-written routine
+		// (VuAotKernels.h): takes the loop further in microVU's boundary state. `argument` is the
+		// routine's (kernels::RunArgument), `reserve` what has to be left of the cycle budget once
+		// the loop is done. Null while such a routine may not run.
+		void (*runLoop)(u32 argument, s32 reserve) = nullptr;
 	};
 
 #ifdef PCSX2_RECOMPILER_TESTS

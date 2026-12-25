@@ -7,6 +7,8 @@
 // enters its loop, on the state microVU keeps between blocks, and takes the loop some whole passes
 // further. The compiled block then goes on as if the loop had been entered that much later.
 //
+// To add a loop: write its routine, and add a line to the table in VuAotKernels.cpp.
+//
 // The compiled loop always runs the last passes, because a routine does not compute flags.
 
 #include "common/Pcsx2Defs.h"
@@ -86,4 +88,70 @@ namespace vuaot::kernels
 	// It does not write the flags, the divide flag, the register the raw position is loaded into, the one
 	// the fixed point position is stored from, or the clip and uv registers the next pass writes.
 	u32 FastForwardVertexLoop(VURegs& vu, const VertexLoop& loop, u32 half, s32 cycles, float* q);
+
+	// The table of loops that have a routine.
+	//
+	// microVU and vu-aot ask it about every block they compile for VU1. Where a block starts one of the
+	// loops, by the words in micro memory, they put a call of Run in front of the block's code. The call
+	// is on the ways in from outside the loop, not on the loop's own branches, and only a visit of at
+	// least LoopEntry::minPasses passes makes it.
+	//
+	// A routine is written for VU1 clamp mode 1, the default FPCR and no gamefix that changes the loop's
+	// instructions or its cycles (mVUvuAotLoopsOn checks these), and it leaves the sticky bits of STATUS
+	// as they were. So it only runs while no reader of those bits is known (VuAotLive.h, StickyTripped).
+
+	// A block that starts a loop of the table.
+	struct LoopEntry
+	{
+		u32 loop;    // its index in the table
+		u32 start;   // which of the loop's starts the block is
+		u32 viCount; // the VI register with the passes left
+		u32 minPasses;
+		u32 passCycles;
+	};
+	// Pairs of micro memory, from `first` up to `end`.
+	struct PairRange
+	{
+		u32 first = 0, end = 0;
+	};
+	// Whether the block of `pairs` pairs at `pair` starts a loop of the table. A loop's words are on both
+	// sides of the block: `read` becomes the pairs the answer depends on besides the block's own, also
+	// where the answer is no. It is empty unless the block itself is one of the loop's. Most blocks have
+	// another length, and cost a comparison.
+	bool FindLoop(const u32* micro, u32 memPairs, u32 pair, u32 pairs, LoopEntry& out, PairRange& read);
+
+	// What the first pass over the block found (microRegInfo and microOp).
+	struct BlockState
+	{
+		u32 q, p, xgkick; // cycles a divide or root, an EFU result and an XGKICK are still in flight at its entry
+		bool packedAdds; // one of its adds takes the PS2's adder, or I holds a packing limit at its entry
+	};
+	// The argument that has Run run the loop in front of this block, or -1 where the routine does not
+	// apply to a block entered in this state.
+	s32 RunArgument(const LoopEntry& entry, const BlockState& block);
+
+	// Takes the loop as far as its routine can and returns the cycles that took, 0 if it changed nothing.
+	// `cycles` and `q` are FastForwardVertexLoop's, except that `q` points at both lanes of the Q pair.
+	s32 Run(u32 argument, VURegs& vu, s32 cycles, float* q);
+
+	// Changes with the table. Saved code names a loop by its index and has its registers compiled in.
+	u64 TableStamp();
+	// When this file was compiled. Saved code calls into it.
+	const char* CompiledAt();
+
+	struct Stats
+	{
+		u64 runs = 0;    // visits a routine took further
+		u64 passes = 0;  // the passes it took them
+		u64 refused = 0; // calls that changed nothing
+	};
+	Stats GetStats();
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	// Adds the `pairs` pairs at `words` to the table as a vertex loop whose halves start at the two pairs
+	// `starts`. VU1 must be idle, and what it compiled before does not call the routine.
+	void TestAddVertexLoop(const u32* words, u32 pairs, const u32 (&starts)[2], u32 blockPairs, const VertexLoop& loop);
+	// Leaves only the shipped loops, or no loop at all.
+	void TestResetTable(bool shipped = true);
+#endif
 } // namespace vuaot::kernels

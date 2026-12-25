@@ -37,6 +37,7 @@
 // addresses) — those are the shapes worth pinning.
 
 #include "harness/VuTestHarness.h"
+#include "vu1_loop_program.h"
 #include "harness/RecompilerTestEnvironment.h"
 
 #include "EeFpuModel.h"
@@ -189,6 +190,9 @@ struct DigestSet
 	// Adds that pack an integer into a float, which go through the guard mask
 	// at the default clamp mode. 0 in a pin row = probe absent.
 	u64 packedAdd;
+	// A block that starts a loop with a hand-written routine, and the call in front
+	// of it. 0 in a pin row = probe absent.
+	u64 loopCall;
 };
 
 struct AbiPin
@@ -521,6 +525,10 @@ constexpr AbiPin kPins[] = {
 	// abi 79: a sum that a MINIi or MAXi limits with a constant from 2^23 up to 2^24 goes through the
 	// guard mask below vuClampMode 4 too (VuPackedAdd.h). No earlier probe holds one; packedAdd is new.
 	{79, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x13afe3cefc8216b7, 0x590a99c546131acc, 0xfcd572c1c3cd38fb, 0x5d3a1d84f41aec62, 0xaaacd5e3e5bbaad1, 0x79e8b06468fc64ec, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x7a5f14e491b0ebc0, 0xb52cf4ff226f02e4, 0x1ca14dc64c631d51, 0x9b6f8688f3276a0a}},
+	// abi 80: a block that starts a loop with a hand-written routine has the call of it in front
+	// (vuaot/VuAotKernels.h); loopCall is new. vu0LoadStore has moved to the shape with the window hook, which
+	// VU0 now has at the default settings with vu-aot off too: its value is the hook-on one of abi 79.
+	{80, {0xa48aa35478a78bdc, 0xd2cd8a66fb118db3, 0x3eb36a9cd84f76c7, 0x9cdcaa9d4fbe4aed, 0x850ad53a9577beab, 0x15c7e07ec93fdeb, 0xb6e2a1874a9e64b2, 0x2f39a76f7c0463d, 0xd6505b9f58da0e3d, 0xb167cadfd82d572a, 0xcff9c1f9cf303b6f, 0x20c6e112f962a426, 0x13afe3cefc8216b7, 0x590a99c546131acc, 0xfcd572c1c3cd38fb, 0x5d3a1d84f41aec62, 0xaaacd5e3e5bbaad1, 0x79e8b06468fc64ec, 0x3c0b694a18d98d09, 0xe0a32b87d8c7c11a, 0xe03d34d038f6e0a9, 0x4a888cdf933e9c1a, 0xc3d6512831b59ba7, 0x3a4c8b9888d132b1, 0xb391e1e028a4ecbd, 0x424df76350b0cc50, 0x2edbf3072ab32dea, 0x76323634adf8810a, 0xb52cf4ff226f02e4, 0x1ca14dc64c631d51, 0x9b6f8688f3276a0a, 0x92408c2c96e9ef54}},
 };
 
 u64 CompileAndDigest(std::initializer_list<vu::VuOp> pairs,
@@ -576,6 +584,34 @@ u64 CompileAndDigestVu1(std::initializer_list<vu::VuOp> pairs,
 	RecompilerTestEnvironment::ResetVuBlockCache(1);
 
 	EmuConfig.Speedhacks.vuFlagHack = savedFlagHack;
+	return digest;
+}
+
+// The same for a program that enters a loop with a hand-written routine. It makes
+// one pass, so the code runs and the routine does not.
+u64 CompileAndDigestLoop()
+{
+	using namespace vu1_loop;
+	const Program p = Build(Entry::DivideInFlight, ReadFirst::Mac);
+	Program whole = p;
+	whole.pairs.push_back({kLowerNop, VNOP_U()}); // (the pair LoadProgram adds)
+	UseTableOf(whole);
+	RecompilerTestEnvironment::ResetVuBlockCache(1);
+	const bool savedFlagHack = EmuConfig.Speedhacks.vuFlagHack;
+	EmuConfig.Speedhacks.vuFlagHack = true;
+
+	VuTestHarness h(1);
+	h.SetVi(kEntryVi, p.head[0]);
+	h.SetVi(kLoop.viCount, 1);
+	h.LoadProgram(p.pairs);
+	h.RunNoDiff();
+	h.RunJitPreserveBlockCache();
+	u64 digest = 0;
+	EXPECT_TRUE(mVUPersist::TestComputeEmitDigest(1, digest));
+
+	EmuConfig.Speedhacks.vuFlagHack = savedFlagHack;
+	vuaot::kernels::TestResetTable();
+	RecompilerTestEnvironment::ResetVuBlockCache(1);
 	return digest;
 }
 
@@ -843,6 +879,8 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		UpperOnly(bits::E | VMINIi_U(mask::xyzw, vf::vf10, vf::vf7)),
 	});
 
+	actual.loopCall = CompileAndDigestLoop();
+
 	// The divUnit program under the same mode. Its three ops keep the host
 	// divide everywhere below it, so the arm that calls the model is emitted
 	// only here.
@@ -978,6 +1016,7 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 	ASSERT_NE(actual.opWLane, 0u);
 	ASSERT_NE(actual.exactMadd, 0u);
 	ASSERT_NE(actual.packedAdd, 0u);
+	ASSERT_NE(actual.loopCall, 0u);
 	// MTVU is the only thing between the two, and it has to reach the emitter:
 	// equal digests mean the same exit was emitted either way and the probe
 	// above pins nothing.
@@ -1037,7 +1076,8 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		<< ", 0x" << actual.vu0LoadStore
 		<< ", 0x" << actual.opWLane
 		<< ", 0x" << actual.exactMadd
-		<< ", 0x" << actual.packedAdd << "}";
+		<< ", 0x" << actual.packedAdd
+		<< ", 0x" << actual.loopCall << "}";
 
 	const auto explain = [&](const char* which, u64 got, u64 want) {
 		char buf[256];
@@ -1187,6 +1227,11 @@ TEST(MvuAbiDigest, EmittedShapePinnedPerAbiVersion)
 		EXPECT_EQ(actual.packedAdd, pin->digests.packedAdd)
 			<< explain("packedAdd", actual.packedAdd, pin->digests.packedAdd);
 	}
+	if (pin->digests.loopCall != 0) // probe added at abi 80; older rows unpinned
+	{
+		EXPECT_EQ(actual.loopCall, pin->digests.loopCall)
+			<< explain("loopCall", actual.loopCall, pin->digests.loopCall);
+	}
 	ASSERT_NE(actual.spinLoop, 0u);
 }
 
@@ -1249,21 +1294,15 @@ TEST(MvuAbiDigest, EmittedShapeIndependentOfPriorCompile)
 		   "into stale IRinfo.info[]. Emitted shape must be history-independent.";
 }
 
-// The vu-aot tripwire's hook on VU1's STATUS quadword in VU0's register window is emitted only while
-// the tier is wanted. With EnableVUAot off, VU0's load/store shape is the one in the table
-// (vu0LoadStore); with it on, the shape includes the hook and is pinned separately here. The choice
-// is taken at VU0's reset (the harness resets before each compile), as VMManager's settings change
-// resets both VUs.
-TEST(MvuAbiDigest, Vu0WindowHookOnlyWhileVuAotIsWanted)
+// The tripwire's hook on VU1's STATUS quadword in VU0's register window is emitted only while VU1 code
+// that leaves the sticky bits of STATUS out can exist: with vu-aot on, or under a config the hand-written
+// loops run at, which the default is. VU0's load/store shape with the hook is the one in the table
+// (vu0LoadStore); the shape without it is pinned here. The choice is taken at VU0's reset (the harness
+// resets before each compile), as VMManager's settings change resets both VUs.
+TEST(MvuAbiDigest, Vu0WindowHookOnlyWhileStickyBitsCanBeLeftOut)
 {
 	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
 	mVUPersist::SetRecordingEnabled(true);
-	const auto findPin = [](u32 abi) -> u64 {
-		for (const AbiPin& p : kPins)
-			if (p.abi == abi)
-				return p.digests.vu0LoadStore;
-		return 0;
-	};
 	const auto probe = {
 		LowerOnly(VLQ_L(mask::xyzw, vf::vf4, vi::vi0, 3)),
 		LowerOnly(VSQ_L(mask::xyzw, vf::vf4, vi::vi1, 2)),
@@ -1271,30 +1310,43 @@ TEST(MvuAbiDigest, Vu0WindowHookOnlyWhileVuAotIsWanted)
 		LowerOnly(VISWR_L(mask::x, vi::vi2, vi::vi1)),
 		UpperOnly(bits::E | VADD_U(mask::xyzw, vf::vf6, vf::vf4, vf::vf1)),
 	};
-	const bool savedOpt = EmuConfig.Cpu.Recompiler.EnableVUAot;
-	EmuConfig.Cpu.Recompiler.EnableVUAot = false;
-	const u64 off = CompileAndDigest(probe);
-	const bool hookOff = mVUvuAotVU0WindowHook();
-	EmuConfig.Cpu.Recompiler.EnableVUAot = true;
-	const u64 on = CompileAndDigest(probe);
-	const bool hookOn = mVUvuAotVU0WindowHook();
-	EmuConfig.Cpu.Recompiler.EnableVUAot = savedOpt;
+	auto& rec = EmuConfig.Cpu.Recompiler;
+	const bool savedOpt = rec.EnableVUAot, savedSign = rec.vu1SignOverflow;
+	struct Case
+	{
+		bool vuAot, loops, hook;
+		u64 digest = 0;
+	};
+	Case cases[] = {{false, false, false}, {true, false, true}, {false, true, true}, {true, true, true}};
+	for (Case& c : cases)
+	{
+		rec.EnableVUAot = c.vuAot;
+		rec.vu1SignOverflow = !c.loops; // (the routines are written for clamp mode 1; VU0's own mode stays)
+		c.digest = CompileAndDigest(probe);
+		EXPECT_EQ(mVUvuAotVU0WindowHook(), c.hook) << c.vuAot << c.loops;
+	}
+	rec.EnableVUAot = savedOpt;
+	rec.vu1SignOverflow = savedSign;
 	RecompilerTestEnvironment::ResetVuBlockCache(0);
 	mVUPersist::SetRecordingEnabled(false);
 
-	EXPECT_FALSE(hookOff);
-	EXPECT_TRUE(hookOn);
-	EXPECT_NE(on, off) << "the hook changed nothing";
+	EXPECT_NE(cases[0].digest, cases[1].digest) << "the hook changed nothing";
+	EXPECT_EQ(cases[1].digest, cases[2].digest);
+	EXPECT_EQ(cases[1].digest, cases[3].digest);
 #if !(defined(__linux__) && !defined(__ANDROID__) && defined(__GLIBCXX__))
 	// The pins are harvested on Linux/libstdc++ (see the skip in the pinned-digest test above).
 	GTEST_SKIP() << "digest pins are harvested on Linux/libstdc++; the hook's presence is checked above";
 #endif
 	const u32 abi = mVUProgCache::GetCompilerAbiVersion();
-	EXPECT_EQ(off, findPin(abi)) << std::hex << "setting off: 0x" << off << ", abi " << std::dec << abi << " pinned 0x" << std::hex << findPin(abi);
+	u64 pin = 0;
+	for (const AbiPin& p : kPins)
+		if (p.abi == abi)
+			pin = p.digests.vu0LoadStore;
+	EXPECT_EQ(cases[1].digest, pin) << std::hex << "with the hook: 0x" << cases[1].digest << ", abi " << std::dec << abi << " pinned 0x" << std::hex << pin;
 	// Re-pin it with the table when an emitter change moves it.
-	constexpr u64 kHookOnDigestAbi79 = 0x76323634adf8810a;
-	EXPECT_EQ(abi, 79u) << "the hook-on pin is for abi 79: re-pin kHookOnDigestAbi79";
-	EXPECT_EQ(on, kHookOnDigestAbi79) << std::hex << "setting on: 0x" << on << ", pinned 0x" << kHookOnDigestAbi79;
+	constexpr u64 kNoHookDigestAbi80 = 0x7a5f14e491b0ebc0;
+	EXPECT_EQ(abi, 80u) << "the pin without the hook is for abi 80: re-pin kNoHookDigestAbi80";
+	EXPECT_EQ(cases[0].digest, kNoHookDigestAbi80) << std::hex << "without the hook: 0x" << cases[0].digest << ", pinned 0x" << kNoHookDigestAbi80;
 }
 
 } // namespace recompiler_tests

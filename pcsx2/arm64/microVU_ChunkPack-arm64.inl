@@ -252,7 +252,7 @@ namespace mVUChunkPack
 			h.slotCount > kMaxSlots || h.lo > 0 || h.hi < 1 || h.lo <= -words || h.hi >= words)
 			return false;
 		const bool tiered = (h.flags & kFlagTiered) != 0, declined = (h.flags & kFlagDeclined) != 0;
-		if ((declined && !tiered) || (!tiered && (h.flags & kFlagDroppedSticky)))
+		if (declined && !tiered)
 			return false;
 
 		// The sections in order; their sizes must add up to the record exactly.
@@ -595,6 +595,9 @@ static void mVUchunkPackFetch(microVU& mVU, u32 rootPC, const microRegInfo& stat
 			continue;
 		const bool tiered = !reject && (p.h.flags & mVUChunkPack::kFlagTiered);
 		if (tiered && !tierOn)
+			continue;
+		// (not usable before the next VM reset, and compiled again without)
+		if (!reject && !tiered && !mVUvuAotBodyAllowed((p.h.flags & mVUChunkPack::kFlagDroppedSticky) != 0))
 			continue;
 		if (!reject && (tiered ? tieredToSkip : plainToSkip))
 		{

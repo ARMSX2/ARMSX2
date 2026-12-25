@@ -727,16 +727,23 @@ static void mVUemitLoadCurI(mV, const a64::Register& dst, u32 runtimeBits)
 	}
 }
 
-// The body of the block of the chunk being compiled whose entry is
-// `hostEntry`, or null if that entry is not a block of this chunk.
-static u8* mVUchunkBody(mV, const void* hostEntry)
+// The block of the chunk being compiled whose entry is `hostEntry`, or null
+// if that entry is not a block of this chunk.
+static const mVUChunkEpisode::Block* mVUchunkBlock(mV, const void* hostEntry)
 {
 	for (const mVUChunkEpisode::Block& cb : mVU.chunk.blocks)
 	{
 		if (cb.stub == hostEntry && cb.block->hostEntry == hostEntry)
-			return cb.body;
+			return &cb;
 	}
 	return nullptr;
+}
+
+// Where a link inside the chunk enters that block, or null.
+static const u8* mVUchunkLinked(mV, const void* hostEntry)
+{
+	const mVUChunkEpisode::Block* const cb = mVUchunkBlock(mVU, hostEntry);
+	return cb ? cb->linked : nullptr;
 }
 
 // The slot of the link from the chunk being compiled to the block outside it
@@ -767,7 +774,7 @@ static void mVUemitLink(mV, microBlock* target, void* hostEntry, u32 pc, microRe
 		armEmitJmp(hostEntry);
 		return;
 	}
-	if (const u8* body = mVUchunkBody(mVU, hostEntry))
+	if (const u8* body = mVUchunkLinked(mVU, hostEntry))
 	{
 		armEmitJmp(body);
 		return;
@@ -787,7 +794,7 @@ static void mVUemitLink(mV, microBlock* target, void* hostEntry, u32 pc, microRe
 static void mVUemitCondLink(mV, a64::Condition cond, microBlock* target, u32 pc, microRegInfo* key)
 {
 	void* const hostEntry = target->hostEntry;
-	const u8* body = mVUrootRelative(mVU) ? mVUchunkBody(mVU, hostEntry) : static_cast<const u8*>(hostEntry);
+	const u8* body = mVUrootRelative(mVU) ? mVUchunkLinked(mVU, hostEntry) : static_cast<const u8*>(hostEntry);
 	if (body)
 	{
 		armEmitCondBranch(cond, body);

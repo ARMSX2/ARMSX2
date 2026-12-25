@@ -89,6 +89,7 @@ static void mVUchunkStoreDumpStats(const microVU& mVU, const char* tag)
 	const mVUChunkStore::Stats s = mVUChunkStore::GetStats();
 	if (!s.episodes)
 		return;
+	const vuaot::kernels::Stats loops = vuaot::kernels::GetStats();
 	Console.WriteLn(Color_StrongGreen,
 		"mVUChunkStore[%u] %s: episodes=%llu hits=%llu compiles=%llu skipped=%llu "
 		"miss(noEntry/bounds/readSet/blockExists/linkTarget/noRoom)=%llu/%llu/%llu/%llu/%llu/%llu "
@@ -96,7 +97,7 @@ static void mVUchunkStoreDumpStats(const microVU& mVU, const char* tag)
 		"codeKiB(compiled/installed/stubs/entries)=%llu/%llu/%llu/%llu cacheUsedKiB=%llu slots=%u "
 		"tiered(bodies/codeKiB/placed/reaimed)=%llu/%llu/%llu/%llu "
 		"pack(saved/savedKiB/unpackable/loaded/loadedCodeKiB/loadMs/rejected/dropped)=%llu/%llu/%llu/%llu/%llu/%.2f/%llu/%llu "
-		"firstTiered(episode/compilesBefore)=%llu/%llu",
+		"firstTiered(episode/compilesBefore)=%llu/%llu loops(runs/passes/refused)=%llu/%llu/%llu",
 		mVU.index, tag, (unsigned long long)s.episodes, (unsigned long long)s.hits,
 		(unsigned long long)(s.episodes - s.hits), (unsigned long long)s.skipped,
 		(unsigned long long)s.missNoEntry, (unsigned long long)s.missBounds, (unsigned long long)s.missReadSet,
@@ -110,7 +111,8 @@ static void mVUchunkStoreDumpStats(const microVU& mVU, const char* tag)
 		(unsigned long long)s.tieredPlaced, (unsigned long long)s.tieredReAimed,
 		(unsigned long long)s.packSaved, (unsigned long long)(s.packSavedBytes / 1024), (unsigned long long)s.packUnpackable,
 		(unsigned long long)s.packLoaded, (unsigned long long)(s.packLoadedCodeBytes / 1024), static_cast<double>(s.packLoadNs) / 1e6,
-		(unsigned long long)s.packRejected, (unsigned long long)s.packDropped, (unsigned long long)s.firstTieredEpisode, (unsigned long long)s.firstTieredCompiles);
+		(unsigned long long)s.packRejected, (unsigned long long)s.packDropped, (unsigned long long)s.firstTieredEpisode, (unsigned long long)s.firstTieredCompiles,
+		(unsigned long long)loops.runs, (unsigned long long)loops.passes, (unsigned long long)loops.refused);
 }
 
 // The bits of a lower instruction word the compiler reads at compile time.
@@ -170,6 +172,7 @@ static void mVUchunkBegin(microVU& mVU)
 	ep.ranges.clear();
 	ep.keptBits.clear();
 	ep.wrapped = false;
+	ep.droppedSticky = false;
 	ep.statusImm = 0;
 	ep.codeStart = armGetCurrentCodePointer();
 	ep.recording = true;
@@ -400,9 +403,9 @@ static void* mVUchunkInstall(microVU& mVU, mVUChunkBody& b, u32 rootPC, int& mis
 		mVUaddKeptBits(mVU, rootPC + k.off, k.kept);
 	mVU.chunk.recording = wasRecording;
 
+	mVUvuAotOnBodyPlaced(mVU, b.droppedSticky);
 	if (b.tiered)
 	{
-		mVUvuAotOnBodyPlaced(mVU, b.droppedSticky);
 		mVUChunkStore::Stats& st = s_mVUchunkStats;
 		st.tieredPlaced++;
 		if (!st.firstTieredEpisode)
@@ -504,7 +507,7 @@ static bool mVUchunkFitsImage(microVU& mVU, const microProgram& prog, u32 rootPC
 	{
 		for (const auto& body : head->plain)
 		{
-			if (!mVUchunkBodyMatches(mVU, *body, rootPC, miss, reinterpret_cast<const u32*>(mVU.regs().Micro)))
+			if (!mVUvuAotBodyAllowed(body->droppedSticky) || !mVUchunkBodyMatches(mVU, *body, rootPC, miss, reinterpret_cast<const u32*>(mVU.regs().Micro)))
 				continue;
 			if (!mVUchunkBodyMatches(mVU, *body, rootPC, miss, prog.data))
 				return false;
@@ -565,7 +568,7 @@ static void* mVUchunkLookup(microVU& mVU, u32 rootPC, uptr pState)
 		for (size_t n = 0; n < head->plain.size(); n++)
 		{
 			mVUChunkBody& body = *head->plain[n];
-			if (!mVUchunkBodyMatches(mVU, body, rootPC, miss, reinterpret_cast<const u32*>(mVU.regs().Micro)))
+			if (!mVUvuAotBodyAllowed(body.droppedSticky) || !mVUchunkBodyMatches(mVU, body, rootPC, miss, reinterpret_cast<const u32*>(mVU.regs().Micro)))
 				continue;
 			if (void* const rootEntry = mVUchunkInstall(mVU, body, rootPC, miss))
 			{
@@ -737,6 +740,7 @@ static void mVUchunkEnd(microVU& mVU)
 	b.slotCount = static_cast<u32>(ep.slots.size());
 	b.codeBytes = codeBytes;
 	b.statusImm = ep.statusImm;
+	b.droppedSticky = ep.droppedSticky;
 	b.code = ep.codeStart;
 	b.fixups = std::move(fixups);
 	b.packable = packable;
@@ -763,7 +767,8 @@ static void mVUchunkEnd(microVU& mVU)
 	for (const auto& have : head->plain)
 	{
 		const mVUChunkBody& h = *have;
-		if (h.reads.size() != b.reads.size() || h.blocks.size() != b.blocks.size() || h.links.size() != b.links.size())
+		if (h.reads.size() != b.reads.size() || h.blocks.size() != b.blocks.size() || h.links.size() != b.links.size() ||
+			h.droppedSticky != b.droppedSticky)
 			continue;
 		bool same = std::equal(h.reads.begin(), h.reads.end(), b.reads.begin(),
 			[](const mVUChunkBody::Word& x, const mVUChunkBody::Word& y) { return x.off == y.off && x.value == y.value && x.mask == y.mask; });

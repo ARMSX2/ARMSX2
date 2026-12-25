@@ -4,6 +4,7 @@
 #include "VuAotRegion.h"
 
 #include "VuAotIR.h"
+#include "VuAotKernels.h"
 
 #include "VU.h"
 #include "common/Assertions.h"
@@ -176,6 +177,12 @@ namespace vuaot
 			// and nothing else: the region's analyses and its code see only its representative.
 			int rep = 0;
 			bool alias = false;
+			// The node starts a loop that has a hand-written routine (VuAotKernels.h): the call that
+			// takes the loop further, with everything in microVU's locations, and the routine's
+			// argument, or -1 for no call.
+			s32 loopArgument = -1;
+			kernels::LoopEntry loop;
+			a64::Label loopCall;
 		};
 		struct Exit
 		{
@@ -191,6 +198,8 @@ namespace vuaot
 			std::unique_ptr<a64::Label> label;
 		};
 		std::vector<Edge> edges_;
+		// Jumps to a node with a loop call, from nodes of home map `map`.
+		std::vector<Edge> loopEdges_;
 
 		RegionTier& t_;
 		const MvuEmitEnv& env_;
@@ -260,8 +269,11 @@ namespace vuaot
 		void EmitEnd(const Node& n);
 		void EmitJump(int idx);
 		std::vector<int> pendingJumps_; // JR nodes whose recorded targets are resolved after the static walk
+		void PlanLoopCalls();
+		void EmitLoopCalls(std::vector<a64::Label>& loadAll, std::vector<a64::Label>& exitAll);
 		void Jump(int from, int target, int next);
 		a64::Label* Target(int from, int target);
+		a64::Label* TargetFromMap(int map, int target);
 	};
 
 	// microVU's normBranchCompile / condBranch: search, else compile now.
@@ -1388,9 +1400,10 @@ namespace vuaot
 
 	// Where a link from node `from` goes: the target's head when both use
 	// the same home map, else a transfer stub; an exit's stub for from's map.
-	a64::Label* RegionBuilder::Target(int from, int target)
+	a64::Label* RegionBuilder::Target(int from, int target) { return TargetFromMap(nodes_[from]->map, target); }
+
+	a64::Label* RegionBuilder::TargetFromMap(int m, int target)
 	{
-		const int m = nodes_[from]->map;
 		if (target < 0)
 		{
 			Exit& e = *exits_[-target - 1];
@@ -1469,6 +1482,12 @@ namespace vuaot
 				armAsm->Movi(Q(kSaZReg).V2D(), 0);
 				armAsm->Movi(Q(kSaSReg).V2D(), 0);
 			}
+			if (n.loopArgument >= 0)
+			{
+				armAsm->Ldrh(W(9), a64::MemOperand(a64::x19, static_cast<s32>(offsetof(VURegs, VI) + n.loop.viCount * sizeof(REG_VI))));
+				armAsm->Cmp(W(9), n.loop.minPasses);
+				armAsm->B(&n.loopCall, a64::hs);
+			}
 			armAsm->Adr(a64::x8, &r.head);
 			armAsm->B(&loadAll[r.map]);
 		}
@@ -1546,6 +1565,7 @@ namespace vuaot
 			if (t_.profile && armGetCurrentCodePointer() > tailStart)
 				t_.prof_[pi].segs.push_back({tailStart, armGetCurrentCodePointer(), "tail"});
 		}
+		EmitLoopCalls(loadAll, exitAll);
 		// Bails: homes back to microVU's locations (from a checkpoint), then
 		// microVU's own code for the block, compiled the first time it is
 		// needed; its record holds the PC, the pipeline state and that code's
@@ -1661,6 +1681,79 @@ namespace vuaot
 		regionEnd = armGetCurrentCodePointer();
 	}
 
+	// Which nodes start a loop that has a hand-written routine. The routine leaves the sticky bits of
+	// STATUS out, so only a region that does so too can call one.
+	//
+	// The loop stays part of the region. What reaches a call is an entry from microVU, which finds all
+	// state in microVU's locations, and a recorded target of a JR or JALR, which stores the homes
+	// first. The loop's own branches go to the nodes' heads as they do anywhere.
+	void RegionBuilder::PlanLoopCalls()
+	{
+		if (!env_.runLoop || !le_.dropSticky)
+			return;
+		for (const auto& np : nodes_)
+		{
+			Node& n = *np;
+			kernels::PairRange read;
+			const bool found = kernels::FindLoop(reinterpret_cast<const u32*>(t_.micro_), 0x4000 / 8, n.pc / 8,
+				static_cast<u32>(n.br.ops.size()), n.loop, read);
+			if (read.end)
+			{
+				env_.addRange(env_.vuIndex, read.first * 8, (read.end - 1) * 8);
+				if (g_pipeReadMask)
+					std::fill(g_pipeReadMask + read.first * 2, g_pipeReadMask + read.end * 2, u8{1});
+			}
+			if (!found)
+				continue;
+			const bool packedAdds = n.key.packLimit ||
+				std::any_of(n.br.ops.begin(), n.br.ops.end(), [](const MvuOp& o) { return o.uOp.packedAdd; });
+			n.loopArgument = kernels::RunArgument(n.loop,
+				{n.key.q, n.key.p, n.key.xgkick, packedAdds});
+		}
+		// Links to an alias were redirected to its representative, whose call then has to be right for both.
+		for (const auto& np : nodes_)
+			if (np->alias && np->loopArgument != nodes_[np->rep]->loopArgument)
+				nodes_[np->rep]->loopArgument = -1;
+	}
+
+	void RegionBuilder::EmitLoopCalls(std::vector<a64::Label>& loadAll, std::vector<a64::Label>& exitAll)
+	{
+		const s32 savedPQ = env_.offNeonBackup + 28 * 16;
+		for (const auto& np : nodes_)
+		{
+			Node& n = *np;
+			if (n.loopArgument < 0)
+				continue;
+			const Node& r = *nodes_[n.rep];
+			// What has to be left when the loop is done: what the region needs at the node, and enough that
+			// no pass is where microVU would stop (mVUloopReserve).
+			const u32 reserve = std::max(r.need, std::max(n.br.cycles, n.loop.passCycles) + 1);
+			armAsm->Bind(&n.loopCall);
+			armAsm->Str(a64::q28, a64::MemOperand(a64::x24, savedPQ));
+			armAsm->Mov(a64::w0, n.loopArgument);
+			armAsm->Mov(a64::w1, reserve);
+			armEmitCall(reinterpret_cast<const void*>(env_.runLoop));
+			armAsm->Ldr(a64::q28, a64::MemOperand(a64::x24, savedPQ));
+			armAsm->Adr(a64::x8, &nodes_[n.rep]->head);
+			armAsm->B(&loadAll[r.map]);
+		}
+		// A jump of a visit too short for the routine goes where it would without one.
+		for (Edge& e : loopEdges_)
+		{
+			Node& n = *nodes_[e.to];
+			armAsm->Bind(e.label.get());
+			const Home& count = maps_[e.map].home[ir::var::VI(n.loop.viCount)];
+			if (count.kind == HomeKind::GReg)
+				armAsm->Uxth(W(8), W(count.reg));
+			else
+				armAsm->Ldrh(W(8), a64::MemOperand(a64::x19, static_cast<s32>(offsetof(VURegs, VI) + n.loop.viCount * sizeof(REG_VI))));
+			armAsm->Cmp(W(8), n.loop.minPasses);
+			armAsm->B(TargetFromMap(e.map, e.to), a64::lo);
+			armAsm->Adr(a64::x8, &n.loopCall);
+			armAsm->B(&exitAll[e.map]);
+		}
+	}
+
 	// mVUendProgram(isEbit 1) after the node's Leave: every home to microVU's
 	// locations, then microVU's own end sequence.
 	void RegionBuilder::EmitEnd(const Node& n)
@@ -1734,7 +1827,15 @@ namespace vuaot
 		for (const auto& j : n.jumps)
 		{
 			armAsm->Cmp(a64::w16, ((env_.rootPC - j.first) / 8) & 0x7ff);
-			armAsm->B(Target(idx, j.second), a64::eq);
+			a64::Label* to = nullptr;
+			if (j.second >= 0 && nodes_[j.second]->loopArgument >= 0)
+			{
+				loopEdges_.push_back({n.map, j.second, std::make_unique<a64::Label>()});
+				to = loopEdges_.back().label.get();
+			}
+			else
+				to = Target(idx, j.second);
+			armAsm->B(to, a64::eq);
 		}
 		armAsm->Str(W(8), a64::MemOperand(a64::x24, env_.offBranch));
 		EmitStoreHomes(maps_[n.map], le_, env_.offCycles);
@@ -1863,6 +1964,7 @@ namespace vuaot
 			}
 		}
 		AssignHomes();
+		PlanLoopCalls();
 		const u8* start = armGetCurrentCodePointer();
 		const u8* end = nullptr;
 		Emit(end);

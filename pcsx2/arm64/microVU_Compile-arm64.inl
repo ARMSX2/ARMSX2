@@ -1279,6 +1279,65 @@ static void* vuAotBailTarget(u32 vu, u64* pair, u32 pairOff, void* program)
 	return v;
 }
 
+//------------------------------------------------------------------
+// Hand-written loops (vuaot/VuAotKernels.h)
+//------------------------------------------------------------------
+
+// Whether the block at `startPC` starts a loop that has a routine. The words
+// that decide it are on both sides of the block, and join the program's ranges
+// and the chunk's read set.
+static bool mVUfindLoop(microVU& mVU, u32 startPC, u32 guestPairs, vuaot::kernels::LoopEntry& loop)
+{
+	if (!isVU1 || !mVUvuAotLoopsOn())
+		return false;
+	vuaot::kernels::PairRange read;
+	const bool found = vuaot::kernels::FindLoop(reinterpret_cast<const u32*>(mVU.regs().Micro), mVU.microMemSize / 8,
+		startPC / 8, guestPairs, loop, read);
+	if (read.end)
+	{
+		vuAotAddRange(1, read.first * 8, (read.end - 1) * 8);
+		std::fill(mVU.chunk.readMark + read.first * 2, mVU.chunk.readMark + read.end * 2, u8{1});
+	}
+	return found;
+}
+
+// What has to be left of the cycle budget when the loop is done: enough that
+// no pass, compiled or skipped, is where the program stops.
+static s32 mVUloopReserve(const vuaot::kernels::LoopEntry& loop, u32 blockCycles)
+{
+	return static_cast<s32>(std::max(blockCycles, loop.passCycles)) + 1;
+}
+
+// Called by generated code: takes the loop further in VU1's boundary state. The
+// caller has saved qmmPQ in its place in neonBackup and loads it again after.
+static void mVUrunLoop(u32 argument, s32 reserve)
+{
+	microVU& mVU = microVU1;
+	mVU.cycles -= vuaot::kernels::Run(argument, mVU.regs(), mVU.cycles - reserve,
+		reinterpret_cast<float*>(&mVU.neonBackup[qmmPQ.GetCode()][0]));
+}
+
+// Emits the call of a loop's routine, in front of the cycle test of the block
+// that starts the loop. All state is in memory there but qmmPQ, and the block
+// loads the clamp bounds itself. A short visit pays the first three
+// instructions.
+static void mVUemitLoopCall(microVU& mVU, const vuaot::kernels::LoopEntry& loop, u32 argument)
+{
+	a64::Label skip;
+	armAsm->Ldrh(a64::w9, mVUstateMem(offsetof(VURegs, VI) + loop.viCount * sizeof(REG_VI)));
+	armAsm->Cmp(a64::w9, loop.minPasses);
+	armAsm->B(&skip, a64::lo);
+	armAsm->Str(qmmPQ, mVUneonBackupMem(qmmPQ.GetCode()));
+	armAsm->Mov(a64::w0, argument);
+	armAsm->Mov(a64::w1, mVUloopReserve(loop, mVUcycles));
+	armEmitCall(reinterpret_cast<const void*>(&mVUrunLoop));
+	armAsm->Ldr(qmmPQ, mVUneonBackupMem(qmmPQ.GetCode()));
+	armAsm->Bind(&skip);
+
+	mVU.chunk.droppedSticky = true;
+	mVUvuAotOnBodyPlaced(mVU, true);
+}
+
 static vuaot::MvuEmitEnv mVUbuildEmitEnv(microVU& mVU)
 {
 	vuaot::MvuEmitEnv e;
@@ -1328,6 +1387,7 @@ static vuaot::MvuEmitEnv mVUbuildEmitEnv(microVU& mVU)
 	e.emitJumpTail = &vuAotEmitJumpTail;
 	e.bailTarget = &vuAotBailTarget;
 	e.vuMemPinned = !mVU.cop2;
+	e.runLoop = (isVU1 && mVUvuAotLoopsOn()) ? &mVUrunLoop : nullptr;
 	return e;
 }
 
@@ -1601,8 +1661,17 @@ void* mVUcompile(microVU& mVU, u32 startPC, uptr pState)
 	if (mVUrootRelative(mVU))
 	{
 		mVUemitRootStub(mVU);
+		u8* const afterStub = armGetCurrentCodePointer();
+		if (vuaot::kernels::LoopEntry loop; mVUfindLoop(mVU, startPC, guestPairs, loop))
+		{
+			const microRegInfo& key = compiledBlock->pState;
+			const s32 argument = vuaot::kernels::RunArgument(loop,
+				{key.q, key.p, key.xgkick, key.packLimit || !mVU.packedAdds.Adds().empty()});
+			if (argument >= 0)
+				mVUemitLoopCall(mVU, loop, static_cast<u32>(argument));
+		}
 		if (compiledBlock->hostEntry == thisPtr)
-			mVU.chunk.blocks.push_back({compiledBlock, thisPtr, startPC, armGetCurrentCodePointer()});
+			mVU.chunk.blocks.push_back({compiledBlock, thisPtr, startPC, afterStub, armGetCurrentCodePointer()});
 		else
 			mVU.chunk.unstorable = true; // the block keeps an entry that is not this code
 		blockSlot = mVUchunkAddSlot(mVU, compiledBlock, nullptr, 0, nullptr);

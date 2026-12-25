@@ -10,6 +10,7 @@
 // a routine does not compute flags.
 
 #include "harness/VuTestHarness.h"
+#include "vu1_loop_program.h"
 
 #include "Config.h"
 #include "common/FPControl.h"
@@ -29,108 +30,10 @@
 namespace recompiler_tests {
 
 using namespace vu;
+using namespace vu1_loop;
 using vuaot::kernels::FastForwardVertexLoop;
-using vuaot::kernels::VertexLoop;
 
 namespace {
-
-constexpr u32 kMemBytes = 0x4000;
-constexpr u32 kMemQwords = kMemBytes / 16;
-
-// Our own allocation of the loop's registers.
-constexpr VertexLoop kLoop = {
-	.matrix = {12, 13, 14}, .translate = 15,
-	.pos = 17, .clip = {18, 19}, .rawUv = 20, .uv = {21, 22}, .screen = 23, .stq = 24,
-	.viIn = 6, .viOut = 7, .viStride = 8, .viCount = 9,
-	.passCycles = 10,
-};
-constexpr u32 kRawPos = 16, kFixed = 25;
-constexpr u32 kLowerNop = 0x8000033C; // MOVE vf0, vf0
-
-constexpr u32 kPassPairs = 10;
-constexpr u32 kStatusNow = 0x3f; // STATUS without its sticky bits
-
-enum class Entry
-{
-	DivideInFlight, // the pair before the loop starts a divide
-	NoDivide,       // no divide since the program started
-};
-
-// What the code after the loop reads first: the four values MAC or STATUS has in the four cycles
-// after the last pass.
-enum class ReadFirst
-{
-	Mac,
-	Status,
-};
-
-struct Program
-{
-	std::vector<VuOp> pairs;
-	u32 head[2]; // the pairs the loop's two halves start at
-};
-
-// One pass. The divide is in the last pair, so its flags and its quotient both arrive in the
-// next pass, the quotient in the cycle that reads it.
-void PushPass(std::vector<VuOp>& p, u32 block, s16 branch)
-{
-	const VertexLoop& l = kLoop;
-	const u32 mine = block, other = block ^ 1;
-	p.push_back({VISUBIU_L(l.viCount, l.viCount, 1), VFTOI4_U(mask::xyz, kFixed, l.screen)});
-	p.push_back({VLQ_L(mask::x | mask::y, l.rawUv, l.viIn, 1), VITOF12_U(mask::x | mask::y, l.uv[mine], l.rawUv)});
-	p.push_back({VIADD_L(l.viIn, l.viIn, l.viStride), VNOP_U()});
-	p.push_back({VLQ_L(mask::xyz, kRawPos, l.viIn, 0), VMADDAx_U(mask::xyzw, l.matrix[0], l.pos)});
-	p.push_back({VSQ_L(mask::xyz, l.stq, l.viOut, 1), VMADDAy_U(mask::xyzw, l.matrix[1], l.pos)});
-	p.push_back({VIADD_L(l.viOut, l.viOut, l.viStride), VMADDz_U(mask::xyzw, l.clip[mine], l.matrix[2], l.pos)});
-	p.push_back({VSQ_L(mask::xyz, kFixed, l.viOut, 0), VMULq_U(mask::xyz, l.screen, l.clip[other])});
-	p.push_back({kLowerNop, VITOF4_U(mask::xyz, l.pos, kRawPos)});
-	p.push_back({VIBNE_L(l.viCount, vi::vi0, branch), VADDAx_U(mask::xyzw, l.translate, vf::vf0)});
-	p.push_back({VDIV_L(vf::vf0, 3, l.clip[mine], 3), VMULq_U(mask::xyz, l.stq, l.uv[other])});
-}
-
-void PushFlagReads(std::vector<VuOp>& p, ReadFirst first)
-{
-	const auto mac = [&](u32 to) {
-		for (u32 n = 0; n < 4; n++)
-			p.push_back({VFMAND_L(to + n, vi::vi15), VNOP_U()});
-	};
-	const auto status = [&](u32 to) {
-		for (u32 n = 0; n < 4; n++)
-			p.push_back({VFSAND_L(to + n, kStatusNow), VNOP_U()});
-	};
-	if (first == ReadFirst::Mac)
-		mac(vi::vi1), status(vi::vi10);
-	else
-		status(vi::vi1), mac(vi::vi10);
-}
-
-// The loop is entered as a game resumes it: by a register jump, to either half.
-constexpr u32 kEntryVi = vi::vi5;
-
-Program Build(Entry entry, ReadFirst first)
-{
-	Program p;
-	p.pairs.push_back({VJR_L(kEntryVi), VNOP_U()});
-	p.pairs.push_back({entry == Entry::DivideInFlight ? VDIV_L(vf::vf0, 3, vf::vf1, 3) : kLowerNop, VNOP_U()});
-
-	const auto exit = [&] {
-		PushFlagReads(p.pairs, first);
-		p.pairs.push_back(EBit({kLowerNop, VNOP_U()}));
-		p.pairs.push_back({kLowerNop, VNOP_U()});
-	};
-	constexpr u32 kExitPairs = 10;
-	constexpr u32 kBranchPair = 8; // in a pass
-	// Half 0 jumps over its exit to half 1, and half 1 goes back to it.
-	p.head[0] = static_cast<u32>(p.pairs.size());
-	p.head[1] = p.head[0] + kPassPairs + kExitPairs;
-	PushPass(p.pairs, 0, static_cast<s16>(kPassPairs + kExitPairs - kBranchPair - 1));
-	exit();
-	EXPECT_EQ(p.pairs.size(), p.head[1]);
-	PushPass(p.pairs, 1, static_cast<s16>(-static_cast<s32>(kPassPairs + kExitPairs + kBranchPair + 1)));
-	exit();
-	p.pairs.pop_back(); // LoadProgram adds the pair after the last E bit
-	return p;
-}
 
 class VuAotKernel : public ::testing::Test
 {

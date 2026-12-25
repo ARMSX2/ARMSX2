@@ -360,8 +360,9 @@ namespace mVUPersist
 			}
 		}
 #endif
-		static const char kWhen[] = __DATE__ " " __TIME__;
-		return std::vector<u8>(kWhen, kWhen + sizeof(kWhen));
+		// (the hand-written loops are in a file of their own, and generated code calls them)
+		const std::string when = std::string(__DATE__ " " __TIME__ " ") + vuaot::kernels::CompiledAt();
+		return std::vector<u8>(when.begin(), when.end());
 	}
 
 #ifdef PCSX2_RECOMPILER_TESTS
