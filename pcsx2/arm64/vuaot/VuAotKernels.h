@@ -131,7 +131,7 @@ namespace vuaot::kernels
 	s32 RunArgument(const LoopEntry& entry, const BlockState& block);
 
 	// Takes the loop as far as its routine can and returns the cycles that took, 0 if it changed nothing.
-	// `cycles` and `q` are FastForwardVertexLoop's, except that `q` points at both lanes of the Q pair.
+	// `cycles` is FastForwardVertexLoop's, and `q` points at microVU's register of the Q and P pairs.
 	s32 Run(u32 argument, VURegs& vu, s32 cycles, float* q);
 
 	// Changes with the table. Saved code names a loop by its index and has its registers compiled in.

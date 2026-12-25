@@ -34,6 +34,11 @@ namespace vuaot::kernels
 
 		__fi float32x4_t Load(const VECTOR& v) { return vld1q_f32(&v.F[0]); }
 
+		// Writes x, y and z, or x and y, of a register in one store. The code that comes next loads the whole
+		// register, and a load of what several stores wrote waits until they have all reached the cache.
+		__fi void SetXyz(VECTOR& reg, float32x4_t v) { vst1q_f32(&reg.F[0], vcopyq_laneq_f32(v, 3, Load(reg), 3)); }
+		__fi void SetXy(VECTOR& reg, float32x2_t v) { vst1q_f32(&reg.F[0], vcombine_f32(v, vget_high_f32(Load(reg)))); }
+
 		// Stores x, y and z and keeps the w there is. A whole store with w put back afterwards takes one
 		// vector operation, where a store of two lanes and one of the third take two or three, and the
 		// vector pipes are what limits the loop on a Cortex-A77.
@@ -199,15 +204,15 @@ namespace vuaot::kernels
 		const float32x4_t clip3 = m.Transform(acc, LoadPosition(posSrc));
 		const float q3 = Reciprocal(clip3);
 		const float32x4_t uv3 = vcombine_f32(LoadUv(uvSrc), uvZ);
-		StoreXyz(&vu.VF[loop.screen], vmulq_n_f32(clip3, q3));
-		StoreXyz(&vu.VF[loop.stq], vmulq_n_f32(uv3, q3));
+		SetXyz(vu.VF[loop.screen], vmulq_n_f32(clip3, q3));
+		SetXyz(vu.VF[loop.stq], vmulq_n_f32(uv3, q3));
 
 		const float32x4_t clip2 = m.Transform(acc, LoadPosition(posSrc + step));
 		vst1q_f32(&vu.VF[loop.clip[last]].F[0], clip2);
-		vst1_f32(&vu.VF[loop.uv[last]].F[0], LoadUv(uvSrc + step));
+		SetXy(vu.VF[loop.uv[last]], LoadUv(uvSrc + step));
 
-		StoreXyz(&vu.VF[loop.pos], LoadPosition(posSrc + 2 * step));
-		vst1_u32(&vu.VF[loop.rawUv].UL[0], vld1_u32(reinterpret_cast<const u32*>(uvSrc + 2 * step)));
+		SetXyz(vu.VF[loop.pos], LoadPosition(posSrc + 2 * step));
+		SetXy(vu.VF[loop.rawUv], vreinterpret_f32_u32(vld1_u32(reinterpret_cast<const u32*>(uvSrc + 2 * step))));
 
 		vst1q_f32(&vu.ACC.F[0], acc);
 		*entryQ = Reciprocal(clip2);
@@ -306,7 +311,15 @@ namespace vuaot::kernels
 	s32 Run(u32 argument, VURegs& vu, s32 cycles, float* q)
 	{
 		const Loop& loop = s_table[argument & ((1u << kStartShift) - 1)];
-		const u32 passes = loop.run(vu, loop, (argument >> kStartShift) & 1, cycles, q + (argument >> kLaneShift));
+		const u32 lane = argument >> kLaneShift;
+		float value = q[lane];
+		const u32 passes = loop.run(vu, loop, (argument >> kStartShift) & 1, cycles, &value);
+		if (passes)
+		{
+			// (in one store, as in SetXyz)
+			const float32x4_t pair = vld1q_f32(q);
+			vst1q_f32(q, lane ? vsetq_lane_f32(value, pair, 1) : vsetq_lane_f32(value, pair, 0));
+		}
 		(passes ? s_stats.runs : s_stats.refused)++;
 		s_stats.passes += passes;
 		return static_cast<s32>(passes * loop.vertex.passCycles);
