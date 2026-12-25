@@ -375,7 +375,8 @@ __fi void mVUaddrFix(mV, const a64::Register& gprReg)
 			// Nothing to wait for, but an access to VU1's STATUS register (VI[16], quadword 48 of the
 			// window) still goes to the same thunk. The thunk saves every register a C call can
 			// clobber, so no pin or cached value needs flushing around it. Other quadwords cost only
-			// the compare and branch. Emitted only while the vu-aot tier is wanted.
+			// the compare and branch. Emitted only while VU1's code can leave the sticky bits out: with the
+			// vu-aot tier, or with the hand-written loops (vuaot/VuAotKernels.h).
 			a64::Label notStatus;
 			armAsm->And(RWSCRATCH, gprReg.W(), 0x3f);
 			armAsm->Cmp(RWSCRATCH, VU0_WINDOW_VU1_STATUS_QWORD);
