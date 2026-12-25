@@ -61,7 +61,7 @@ import com.armsx2.PlayTime
 import com.armsx2.i18n.str
 import com.armsx2.input.ControllerMappings
 import com.armsx2.input.ControllerPreviewState
-import com.armsx2.input.HotkeyButtons
+import com.armsx2.input.HotkeyDevices
 import com.armsx2.input.SpeedHotkeys
 import com.armsx2.input.SoftKeyboard
 import com.armsx2.runtime.MainActivityRuntime.Companion.internalBiosDir
@@ -524,11 +524,11 @@ open class MainActivityRuntime : ComponentActivity() {
 
         private fun resetSpeed() {
             speed.reset()
-            instance?.buttonsByDevice?.values?.forEach { it.cancel() }
+            instance?.buttonsByDevice?.cancel()
         }
 
         internal fun cancelFastForwardHold(deviceId: Int? = null) {
-            if (deviceId == null) instance?.buttonsByDevice?.values?.forEach { it.cancel() }
+            if (deviceId == null) instance?.buttonsByDevice?.cancel()
             if (speed.hold.clear(deviceId)) applySpeed()
         }
 
@@ -3903,15 +3903,17 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
-    private val buttonsByDevice = HashMap<Int, HotkeyButtons>()
-    private fun buttons(deviceId: Int) = buttonsByDevice.getOrPut(deviceId) { HotkeyButtons() }
+    private val buttonsByDevice = HotkeyDevices(com.armsx2.input.PadRouter::controllerOf)
+    private fun buttons(deviceId: Int) = buttonsByDevice[deviceId]
 
     private fun startFastForwardHold(deviceId: Int, customKey: Int? = null) {
         val action = ControllerMappings.SysHotkey.FAST_FORWARD
         val mainKey = customKey ?: ControllerMappings.hotkeyCode(action)
         val modifier = if (customKey != null) null else ControllerMappings.hotkeyModCode(action)
             .takeUnless { it == KeyEvent.KEYCODE_UNKNOWN }
-        speed.hold.start(mainKey, modifier, deviceId)
+        val partners = if (modifier == null) emptySet<Int>()
+            else buttonsByDevice.partners(deviceId, setOf(mainKey, modifier))
+        speed.hold.start(mainKey, modifier, deviceId, partners)
         applySpeed()
     }
 
@@ -4389,7 +4391,7 @@ open class MainActivityRuntime : ComponentActivity() {
             !com.armsx2.ui.touch.TouchControls.editMode.value &&
             event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         ) {
-            val h = ControllerMappings.matchHotkey(kc, heldKeys)
+            val h = ControllerMappings.matchHotkey(kc, buttonsByDevice.heldWith(event.deviceId))
             val slot = when {
                 h == ControllerMappings.SysHotkey.LOAD_STATE -> currentSaveSlot.value
                 h != null && h in slotHotkeys && !ControllerMappings.isSaveSlotHotkey(h) ->
@@ -4553,7 +4555,8 @@ open class MainActivityRuntime : ComponentActivity() {
                 if (down && (event.repeatCount != 0 || !buttons.triggerEdge(kc, axis = false, down = true))) return true
                 if (!down && !triggerRelease && padHeldKey(event) !in padHeldKeys) return true
             }
-            val matchKeys = if (down) heldKeys else heldKeys + kc
+            val held = buttonsByDevice.heldWith(event.deviceId)
+            val matchKeys = if (down) held else held + kc
             val matched = ControllerMappings.matchHotkey(kc, matchKeys)
             if (!down && matched != null && padHeldKey(event) in padHeldKeys)
                 dispatchGameplayKey(event)
@@ -5287,7 +5290,7 @@ open class MainActivityRuntime : ComponentActivity() {
             }
         }
         // Finish a gameplay trigger released in the menu before navigation consumes it.
-        if (controllerDrivesFrontend() && buttonsByDevice[ev.deviceId]?.triggers?.isNotEmpty() == true &&
+        if (controllerDrivesFrontend() && buttons(ev.deviceId).triggers.isNotEmpty() &&
             (ev.isFromSource(InputDevice.SOURCE_JOYSTICK) || ev.isFromSource(InputDevice.SOURCE_GAMEPAD))) {
             for (left in booleanArrayOf(true, false)) {
                 if (triggerKeyCode(left) !in buttons(ev.deviceId).triggers) continue
@@ -6337,7 +6340,8 @@ open class MainActivityRuntime : ComponentActivity() {
             if (!buttons.stickEdge(code, pressed)) continue
             if (pressed) {
                 buttons.keys.add(code)
-                ControllerMappings.matchHotkey(code, buttons.keys)?.let { runEdgeHotkey(it, ev.deviceId) }
+                ControllerMappings.matchHotkey(code, buttonsByDevice.heldWith(ev.deviceId))
+                    ?.let { runEdgeHotkey(it, ev.deviceId) }
             } else {
                 buttons.keys.remove(code)
                 releaseFastForwardHold(code, ev.deviceId)
@@ -6530,6 +6534,12 @@ open class MainActivityRuntime : ComponentActivity() {
     /** Which L2/R2 key events duplicate a trigger axis; see dispatchGameplayKey. */
     private val triggerAxisKeys = com.armsx2.input.TriggerAxisKeys()
 
+    /** The hotkey of the trigger [code], also as it is let go: by then it is no longer among the held keys. */
+    private fun matchTrigger(deviceId: Int, code: Int, pressed: Boolean): ControllerMappings.SysHotkey? {
+        val held = buttonsByDevice.heldWith(deviceId)
+        return ControllerMappings.matchHotkey(code, if (pressed) held else held + code)
+    }
+
     private fun sendTrigger(event: MotionEvent, left: Boolean, port: Int, releaseOnly: Boolean = false) {
         // -1 = no trigger axis on this side; its L2/R2 is a key event, key path owns it.
         val raw = triggerTravel(event, left)
@@ -6542,7 +6552,6 @@ open class MainActivityRuntime : ComponentActivity() {
         if (!triggerAxisKeys.axisDrives(event.deviceId, left)) return
         val code = triggerKeyCode(left)
         val buttons = buttons(event.deviceId)
-        val heldKeys = buttons.keys
         val held = buttons.triggers
         // Hysteresis: a held trigger stays held until it falls well below the press threshold.
         val pressed = raw > (if (held.contains(code)) TRIGGER_RELEASE_THRESHOLD else TRIGGER_DIGITAL_THRESHOLD)
@@ -6552,7 +6561,7 @@ open class MainActivityRuntime : ComponentActivity() {
             if (pressed) held.add(code) else held.remove(code)
             ours = buttons.triggerEdge(code, axis = true, down = pressed)
             if (ours && !pressed) releaseFastForwardHold(code, event.deviceId)
-            if (ours) ControllerMappings.matchHotkey(code, if (pressed) heldKeys else heldKeys + code)?.let { hk ->
+            if (ours) matchTrigger(event.deviceId, code, pressed)?.let { hk ->
                 when (hk) {
                     ControllerMappings.SysHotkey.PRESSURE_MOD ->
                         com.armsx2.ui.touch.TouchControls.outputs.modifier("pad${event.deviceId}:modifierAxis$code", pressed)
@@ -6571,8 +6580,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // A trigger bound to a hotkey or a macro doesn't also drive the pad — the precedence
         // the key path and emitCustom already apply. The hotkey match is combo-aware, so a
         // trigger that is merely a MODIFIER keeps working as L2/R2.
-        val hotkeyKeys = if (pressed) heldKeys else heldKeys + code
-        if (ControllerMappings.matchHotkey(code, hotkeyKeys) != null) return
+        if (matchTrigger(event.deviceId, code, pressed) != null) return
         if (com.armsx2.ui.touch.TouchControls.macroForPhysicalCode(code) != null) return
 
         // Honor the L2/R2 binding: triggers arrive as motion axes, never through the
