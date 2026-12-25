@@ -728,7 +728,7 @@ namespace
 	}
 
 	// The same with a narrower buffer. The first copy gives the target its own width and leaves the height. Of the target only
-	// what the copies drew is read back.
+	// what the copies drew is still owed to local memory, and the copy that retires it replaces that.
 	TEST_F(GSDeferredScratchCopy, ARunOfSmallCopiesWithANarrowerBufferRetiresTheTarget)
 	{
 		SeedTextures();
@@ -740,10 +740,25 @@ namespace
 			SCOPED_TRACE(copy);
 			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
 			EXPECT_EQ(m_counting->m_draws, std::min(copy, 16u));
-			EXPECT_EQ(WasReadBack(32, 40, 1), copy > 16) << "the copies";
+			EXPECT_FALSE(WasReadBack(32, 40, 1)) << "the copies";
 			EXPECT_FALSE(WasReadBack(32, 100, 1)) << "rows of the old picture, on pages that are not theirs";
 		}
 		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
+	}
+
+	// The same, but the copy that retires the target is smaller than those before it. What they drew below it is read back.
+	TEST_F(GSDeferredScratchCopy, ASmallerCopyAfterARunReadsBackTheRestOfTheRun)
+	{
+		SeedTextures();
+		ASSERT_NE(DrawnTargetAtL0(), nullptr);
+		for (u32 copy = 1; copy <= 16; copy++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 64, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		ASSERT_FALSE(WasReadBack(32, 40, 1));
+
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 32, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
+		EXPECT_TRUE(WasReadBack(32, 40, 1)) << "the copies";
+		EXPECT_FALSE(WasReadBack(32, 100, 1)) << "rows of the old picture, on pages that are not theirs";
 	}
 
 	// A picture whose corner is updated once a frame is no scratch slot.
@@ -814,6 +829,57 @@ namespace
 		EXPECT_EQ(m_counting->m_draws, 2u);
 		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 2), nullptr);
 		EXPECT_FALSE(WasReadBack(100, 100, 2));
+	}
+
+	/// The third copy: its buffer width in pages of 64 pixels, its size, and whether it fills all pages of the target.
+	struct OtherWidthCopy
+	{
+		const char* name;
+		u32 bw;
+		int w, h;
+		bool fills_target;
+	};
+
+	/// A target of 64x128 with a buffer width of 1, so four pages, and a copy with another width that retires it.
+	class GSScratchCopyOverOtherWidth : public GSDeferredScratchCopy, public ::testing::WithParamInterface<OtherWidthCopy>
+	{
+	};
+
+	INSTANTIATE_TEST_SUITE_P(Copies, GSScratchCopyOverOtherWidth,
+		::testing::Values(OtherWidthCopy{"FarLarger", 4, 256, 256, true}, OtherWidthCopy{"ExactlyItsPages", 2, 128, 64, true},
+			OtherWidthCopy{"OneRowOfPagesShort", 2, 128, 32, false}, OtherWidthCopy{"PartOfTheLastPages", 2, 128, 63, false},
+			OtherWidthCopy{"NarrowerThanItsBuffer", 2, 96, 128, false}),
+		[](const auto& info) { return info.param.name; });
+
+	// NASCAR 2005 builds textures of several sizes at one address, every frame. A copy that fills all pages the target has in
+	// memory replaces the picture whatever the buffer widths are, so nothing waits for the GPU. Any other is read back.
+	TEST_P(GSScratchCopyOverOtherWidth, OnlyAPictureThatIsNotReplacedIsReadBack)
+	{
+		const OtherWidthCopy& copy = GetParam();
+		GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
+		SeedTextures();
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 128, SRC_TEX_C_BP, 1, PSMT8, 6, 6, true, 0);
+		const GSTextureCache::Target* const t = TargetAt(SCRATCH_L0_PAGE, 1);
+		ASSERT_NE(t, nullptr);
+		ASSERT_TRUE(t->m_drawn_since_read.eq(GSVector4i(0, 0, 64, 128)));
+		for (u32 i = 0; i < 2; i++)
+			SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, 1, 64, 128, SRC_TEX_C_BP, 1, PSMT8, 6, 6);
+		m_counting->ResetCounts();
+
+		SendScratchSprite(*m_gs, SCRATCH_L0_PAGE, copy.bw, copy.w, copy.h, SRC_TEX_B_BP, 2, PSMT8, 7, 7);
+		EXPECT_EQ(m_counting->m_draws, 0u) << "the copy is not held back";
+		EXPECT_EQ(TargetAt(SCRATCH_L0_PAGE, 1), nullptr);
+		for (const int y : {0, 40, 70, 127})
+			EXPECT_EQ(WasReadBack(63, y, 1), !copy.fills_target) << "row " << y;
+
+		// The game still gets the new picture when it reads the memory.
+		GIFRegBITBLTBUF blit = {};
+		blit.SBP = SCRATCH_L0_PAGE << 5;
+		blit.SBW = copy.bw;
+		blit.SPSM = PSMCT32;
+		m_gs->InvalidateLocalMem(blit, GSVector4i(0, 0, copy.w, copy.h));
+		for (const GSVector2i& at : {GSVector2i(0, 0), GSVector2i(copy.w - 1, 0), GSVector2i(copy.w - 1, copy.h - 1)})
+			EXPECT_EQ(m_gs->m_mem.ReadPixel32(at.x, at.y, blit.SBP, blit.SBW), READBACK_PIXEL) << at.x << "," << at.y;
 	}
 
 	/// The format of the texture the game uploads.
