@@ -445,7 +445,11 @@ enum GameLibraryControllerToolbarAction: Int, CaseIterable {
     // Preserve the previous persisted raw values for Import and Layout.
     case bootBIOS = 0
     case importGames = 1
+#if !ARMSX2_PS2_MODE
     case layout = 2
+#else
+    case ps2Mode = 2
+#endif
     case more = 3
 }
 

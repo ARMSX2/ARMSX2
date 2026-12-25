@@ -90,6 +90,10 @@ struct NumberOverrideRow: View {
             activationFeedback: .activate,
             action: change
         )
+#if ARMSX2_PS2_MODE
+        .ps2Row(id, settings.localized(setting.title), value: PerGameText.same(globalText)) { _ in .action { change() } }
+        .ps2Details(nil, SettingsHelp.info(setting.title))
+#endif
     }
 
     private var globalText: String { setting.format.text(global, settings: settings) }

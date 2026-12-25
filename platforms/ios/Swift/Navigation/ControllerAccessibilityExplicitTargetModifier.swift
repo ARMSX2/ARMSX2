@@ -285,6 +285,12 @@ private struct ControllerAccessibilityExplicitTargetModifier: ViewModifier {
                 .padding(.vertical, -outset.height)
             }
         }
+#if ARMSX2_PS2_MODE
+        .ps2Target(
+            trimmedID, trimmedLabel, value: value,
+            activate: onActivate, increment: onIncrement, decrement: onDecrement
+        )
+#endif
     }
 }
 
@@ -388,6 +394,9 @@ extension View {
                 onDecrement: { isOn.wrappedValue = false }
             )
         )
+#if ARMSX2_PS2_MODE
+        .ps2Toggle(id, label, isOn: isOn)
+#endif
     }
 
     func controllerAccessibilityAdjustableTarget(

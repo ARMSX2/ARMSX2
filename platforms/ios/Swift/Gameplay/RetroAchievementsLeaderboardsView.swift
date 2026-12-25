@@ -22,7 +22,7 @@ struct RetroLeaderboard: Identifiable, Hashable {
     }
 }
 
-private struct RetroLeaderboardEntry: Identifiable, Equatable {
+struct RetroLeaderboardEntry: Identifiable, Equatable {
     let rank: Int
     let user: String
     let score: String
@@ -37,7 +37,7 @@ private struct RetroLeaderboardEntry: Identifiable, Equatable {
     }
 }
 
-private struct RetroLeaderboardPage {
+struct RetroLeaderboardPage {
     var top: [RetroLeaderboardEntry] = []
     var nearby: [RetroLeaderboardEntry] = []
     var total = 0
@@ -46,7 +46,7 @@ private struct RetroLeaderboardPage {
 
 // Results stay for five minutes, so moving between boards does not hit RetroAchievements every time.
 @MainActor
-private enum RetroLeaderboardCache {
+enum RetroLeaderboardCache {
     static var pages: [Int: RetroLeaderboardPage] = [:]
     static let lifetime: TimeInterval = 300
 }

@@ -79,6 +79,11 @@ enum DiscordActivityPlan {
         }
     }
 
+    static func arrivals(in current: [DiscordFriend], since before: [DiscordFriend]) -> [DiscordFriend] {
+        let known = Set(before.map(\.name))
+        return current.filter { !known.contains($0.name) }
+    }
+
     static func login(_ text: String) -> DiscordLogin? {
         let fields = text.split(separator: "\u{1F}", omittingEmptySubsequences: false).map(String.init)
         guard fields.count == 3, !fields[0].isEmpty, let expiresAt = Int64(fields[2]) else { return nil }

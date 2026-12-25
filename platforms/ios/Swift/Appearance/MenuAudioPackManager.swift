@@ -266,6 +266,12 @@ final class MenuAudioPackManager {
         reconcilePlayback(shouldStartIntroAudio: playsStartupSound)
     }
 
+    /// PS2 Mode plays only the BIOS's sounds: the app's stop here and start again with its intro.
+    func silenceUntilIntro() {
+        introHasFinished = false
+        reconcilePlayback()
+    }
+
     func setAutomaticGameStartupActive(_ active: Bool) {
         guard automaticGameStartupActive != active else { return }
         automaticGameStartupActive = active
@@ -730,7 +736,7 @@ final class MenuAudioPackManager {
     }
 
     @discardableResult
-    private func prepareAudioSessionIfNeeded() -> Bool {
+    func prepareAudioSessionIfNeeded() -> Bool {
 #if !targetEnvironment(macCatalyst)
         // This flag is invalidated at every known lifecycle or ownership
         // boundary. Keep the directional-navigation hot path entirely out of

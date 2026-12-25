@@ -8,6 +8,7 @@ BUNDLE_ID="${BUNDLE_ID:-com.armsx2.ios}"
 TEAM_ID="${TEAM_ID:-}"
 DISPLAY_NAME="${DISPLAY_NAME:-ARMSX2 iOS}"
 VERSION_SUFFIX="${VERSION_SUFFIX:-}"
+PS2_MODE="${PS2_MODE:-ON}"
 
 if ! command -v cmake >/dev/null 2>&1; then
 	echo "error: cmake is required to generate the iOS Xcode project." >&2
@@ -21,7 +22,8 @@ cmake -S "$SOURCE_DIR" -B "$BUILD_DIR" -G Xcode \
 	-DARMSX2_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
 	-DARMSX2_DEVELOPMENT_TEAM="$TEAM_ID" \
 	-DARMSX2_DISPLAY_NAME="$DISPLAY_NAME" \
-	-DARMSX2_VERSION_SUFFIX="$VERSION_SUFFIX"
+	-DARMSX2_VERSION_SUFFIX="$VERSION_SUFFIX" \
+	-DARMSX2_PS2_MODE="$PS2_MODE"
 
 cat <<EOF
 

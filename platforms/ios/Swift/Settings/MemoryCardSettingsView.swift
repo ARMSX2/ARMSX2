@@ -60,6 +60,9 @@ struct MemoryCardSettingsView: View {
                 TextField(settings.localized("Card name"), text: $newCardName)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+#if ARMSX2_PS2_MODE
+                    .ps2TextField("settings.memory-cards.name", settings.localized("Card name"), text: $newCardName)
+#endif
 
                 SettingsToggle("Folder Memory Card", id: "settings.memory-cards.folder", isOn: $createFolderCard,
                                line: "Handy for one game's saves.",

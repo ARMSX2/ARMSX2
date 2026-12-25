@@ -205,6 +205,11 @@ struct HelpView: View {
                                     toggle(item)
                                 }
                         }
+#if ARMSX2_PS2_MODE
+                        .ps2Row(Self.targetID(item), settings.localized(item.question)) { [settings] _ in
+                            .folder(PS2Folder(.text) { [.line("answer", settings.localized(item.answer))] })
+                        }
+#endif
                         .settingsRow(Self.targetID(item))
                     }
                 }

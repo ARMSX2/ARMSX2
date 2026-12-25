@@ -352,6 +352,9 @@ struct RetroAchievementsSettingsView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
         }
+#if ARMSX2_PS2_MODE
+        .ps2Line(settings.localized(title), localizeValue ? settings.localized(value) : value)
+#endif
     }
 
     private func refresh() {

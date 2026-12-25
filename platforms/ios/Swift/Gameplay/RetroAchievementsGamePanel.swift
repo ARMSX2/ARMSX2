@@ -4,7 +4,7 @@
 import SwiftUI
 import UIKit
 
-private struct RetroAchievementEntry: Identifiable, Equatable {
+struct RetroAchievementEntry: Identifiable, Equatable {
     let id: Int
     let title: String
     let description: String
@@ -59,7 +59,7 @@ private struct RetroAchievementEntry: Identifiable, Equatable {
     }
 }
 
-private struct RetroAchievementSet: Identifiable, Equatable {
+struct RetroAchievementSet: Identifiable, Equatable {
     let id: Int
     let title: String
     let unlocked: Int
@@ -78,7 +78,7 @@ private struct RetroAchievementSet: Identifiable, Equatable {
     }
 }
 
-private enum RetroAchievementFilter: String, CaseIterable, Identifiable {
+enum RetroAchievementFilter: String, CaseIterable, Identifiable {
     case all = "All", locked = "Locked", unlocked = "Unlocked", missable = "Missable"
     var id: Self { self }
 

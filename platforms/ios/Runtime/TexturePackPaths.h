@@ -117,6 +117,18 @@ namespace TexturePackPaths
 		return {Kind::Texture, path};
 	}
 
+	// What an unpacked pack's folder is called: its game's serial is often its own name, or the name of
+	// the folder around a "replacements".
+	inline std::string FolderName(std::string_view path)
+	{
+		const std::vector<std::string> parts = Split(path);
+		if (parts.empty())
+			return {};
+		if (parts.size() > 1 && Lower(parts.back()) == "replacements")
+			return parts[parts.size() - 2] + "/" + parts.back();
+		return parts.back();
+	}
+
 	// A serial folder anywhere above the file names the game the pack is for.
 	inline std::optional<std::string> SerialFolderIn(std::string_view name)
 	{

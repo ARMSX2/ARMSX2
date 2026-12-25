@@ -96,6 +96,9 @@ struct MenuSoundsSettingsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+#if ARMSX2_PS2_MODE
+                .ps2Line(settings.localized("Installed"), installedPackName)
+#endif
 
                 if !audioPack.usesBundledDefault {
                     SettingsButton("Remove Audio Pack", id: "settings.audio.remove-pack", icon: "trash", role: .destructive) {

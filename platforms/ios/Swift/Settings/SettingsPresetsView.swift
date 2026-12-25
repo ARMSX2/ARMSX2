@@ -142,6 +142,9 @@ struct SettingsPresetsView: View {
                 .controllerAccessibilityActionTarget(label: settings.localized(preset.rawValue)) {
                     ask(preset)
                 }
+#if ARMSX2_PS2_MODE
+                .ps2Selected(isActive, preset.summary)
+#endif
                 .settingsRow(rowID(preset))
             }
             SettingsNote("A check mark means your picture already matches. You see what changes before anything happens.")

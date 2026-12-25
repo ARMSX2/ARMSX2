@@ -61,7 +61,8 @@ final class TextureCatalogModel: Identifiable {
     }
 
     func hide(_ pack: TextureCatalogPack) {
-        hidden.insert(pack.id)
+        // From the stored list: PS2 Mode's catalogue hides packs too.
+        hidden = Set(UserDefaults.standard.stringArray(forKey: Self.hiddenKey) ?? []).union([pack.id])
         UserDefaults.standard.set(hidden.sorted(), forKey: Self.hiddenKey)
     }
 

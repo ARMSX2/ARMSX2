@@ -29,6 +29,14 @@ struct DiscordAccount: Equatable {
         }
     }
 
+    /// Says over the game that a friend started ARMSX2.
+    var notifyInGame: Bool { didSet { Self.notifySetting.write(notifyInGame) } }
+    static let friendArrived = Notification.Name("ARMSX2iOSDiscordFriendArrived")
+    /// False until the first list after connecting: who was there already did not just arrive.
+    private var knowsFriends = false
+
+    private static let notifySetting = Setting<Bool>(
+        section: "ARMSX2iOS/UI", key: "DiscordNotifyInGame", default: true, codec: .bool)
     private static let showGameSetting = Setting<Bool>(
         section: "ARMSX2iOS/UI", key: "DiscordShowGame", default: true, codec: .bool)
     private static let pumpInterval: TimeInterval = 0.05
@@ -63,6 +71,7 @@ struct DiscordAccount: Equatable {
 
     private init() {
         showGame = Self.showGameSetting.load()
+        notifyInGame = Self.notifySetting.load()
         link = bridge == nil ? .unavailable : .signedOut
         guard bridge != nil else { return }
         appDelegate = UIApplication.shared.delegate
@@ -174,6 +183,7 @@ struct DiscordAccount: Equatable {
         guard let bridge else { return }
         bridge.start(login)
         started = true
+        knowsFriends = false
         sent = .nothing
         waitingPolls = 0
         if foreground { startTimers() }
@@ -280,6 +290,14 @@ struct DiscordAccount: Equatable {
             let me = DiscordActivityPlan.me(bridge.me).map { DiscordAccount(name: $0.name, avatarURL: $0.avatarURL) }
             if me != account { account = me }
             let current = DiscordActivityPlan.friends(bridge.friends)
+#if ARMSX2_PS2_MODE
+            if notifyInGame, knowsFriends {
+                for friend in DiscordActivityPlan.arrivals(in: current, since: friends) {
+                    NotificationCenter.default.post(name: Self.friendArrived, object: friend)
+                }
+            }
+#endif
+            knowsFriends = true
             if current != friends { friends = current }
             return
         }
@@ -292,6 +310,7 @@ struct DiscordAccount: Equatable {
             return
         }
         if link == .connected { link = .connecting }
+        knowsFriends = false
         waitingPolls += 1
         // A refresh in flight replaces the saved sign-in, so only a hung one is cut short.
         let limit = bridge.status == DiscordBridge.refreshing ? Self.stuckPollsMax : stuckLimit

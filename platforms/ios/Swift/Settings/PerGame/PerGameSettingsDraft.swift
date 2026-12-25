@@ -42,6 +42,8 @@ final class PerGameSettingsDraft {
 
     let game: ISOEntry
     let savesToRunningGame: Bool
+    /// PS2 Mode has no Save: it writes each change as it is made.
+    var writesAtOnce = false
     /// Nil goes through the running game, which never scans its disc again.
     let targetISO: String?
     let settings = SettingsStore.shared

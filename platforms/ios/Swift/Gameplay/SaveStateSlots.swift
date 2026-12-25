@@ -20,6 +20,12 @@ struct SaveStateFile: Sendable {
         preview = info.previewPNGData
     }
 
+    /// One read by its file name, without opening it for its picture.
+    init(slot: Int, fileName: String, modified: Date) {
+        (self.slot, self.fileName, modifiedDate) = (slot, fileName, modified)
+        (occupied, preview) = (true, nil)
+    }
+
     static func current() async -> [SaveStateFile] {
         await Task.detached(priority: .userInitiated) {
             ARMSX2Bridge.saveStateSlots().map(SaveStateFile.init)

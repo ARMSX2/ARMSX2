@@ -594,7 +594,7 @@ final class PatchStore {
         return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii)
     }
 
-    static func importLabel(for url: URL) -> String {
+    nonisolated static func importLabel(for url: URL) -> String {
         let raw = (url.lastPathComponent as NSString).deletingPathExtension
             .replacingOccurrences(of: "[", with: "(")
             .replacingOccurrences(of: "]", with: ")")
@@ -749,3 +749,42 @@ final class PatchStore {
         showMessage = true
     }
 }
+
+#if ARMSX2_PS2_MODE
+// MARK: - Whole files, for PS2 Mode
+
+extension PatchStore {
+    /// The open game's patch or cheat file as it is; nil without one.
+    func fileText(asCheat: Bool) -> String? {
+        managedPath(forISO: isoName, asCheat: asCheat).flatMap { Self.text(of: URL(fileURLWithPath: $0)) }
+    }
+
+    /// Older files are often not UTF-8; Latin-1 reads any of them.
+    nonisolated static func text(of file: URL) -> String? {
+        (try? Data(contentsOf: file)).flatMap { String(data: $0, encoding: .utf8) ?? String(data: $0, encoding: .isoLatin1) }
+    }
+
+    /// Puts `text` in that file's place, keeping a backup. What is switched on stays so; new entries start off.
+    func replaceFile(with text: String, asCheat: Bool) -> InstallOutcome {
+        guard canManageInstalledFiles, let path = managedPath(forISO: isoName, asCheat: asCheat), !path.isEmpty else { return .noIdentity }
+        if case .invalid(let reason) = PnachParser.parse(text) { return .invalid(reason) }
+        // One that is there but can't be read was never shown, so it isn't written over.
+        guard !fileManager.fileExists(atPath: path) || fileText(asCheat: asCheat) != nil else { return .writeFailed((path as NSString).lastPathComponent) }
+        do { try writeManaged(text: text, to: path) } catch { return .writeFailed(error.localizedDescription) }
+        // Written by hand from here on, so no database vouches for it any more.
+        recordSidecar(forISO: isoName, fileName: (path as NSString).lastPathComponent, source: .local)
+        ARMSX2Bridge.reloadPatches()
+        loadInstalled(forISO: isoName, launchContext: launchContext)
+        return .success
+    }
+
+    /// Adds to the file of another game, by its name without the extension.
+    func add(_ text: String, toFile name: String, asCheat: Bool) -> Bool {
+        guard let path = managedPath(forISO: isoName, asCheat: asCheat) else { return false }
+        let target = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("\(name).pnach")
+        let existing = Self.text(of: target)
+        guard existing != nil || !fileManager.fileExists(atPath: target.path) else { return false }
+        return (try? writeManaged(text: existing.map { PnachParser.merging(existing: $0, new: text) } ?? text, to: target.path)) != nil
+    }
+}
+#endif

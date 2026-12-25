@@ -247,6 +247,10 @@ struct NumberRow: View {
                 onIncrement: { controllerAdjust(by: 1) },
                 onDecrement: { controllerAdjust(by: -1) }
             )
+#if ARMSX2_PS2_MODE
+            .ps2Row(nil, localizedTitle, value: displayText, options: ps2Options, ps2Kind)
+            .ps2Details(details.line, details.info ?? helpInfo)
+#endif
             .onChange(of: store.wrappedValue) { _, _ in
                 guard isDragging else { return }
                 activity.update(localizedTitle, displayText, true)
@@ -655,6 +659,39 @@ struct NumberRow: View {
         }
         return value
     }
+
+#if ARMSX2_PS2_MODE
+    /// PS2 Mode moves along the same stops, or the same range in the steps a controller takes here.
+    private func ps2Kind(_ controller: PS2Controller) -> PS2Node.Kind {
+        let format = format, settings = settings
+        guard usesDetents else {
+            let step = effectiveStep ?? max(self.format.displayStep, (range.upperBound - range.lowerBound) / 20)
+            let value = snappingValue
+            return .setting(.range(range, step: step, get: { value.wrappedValue }, set: { value.wrappedValue = $0 },
+                                   format: { format.text($0, settings: settings) }))
+        }
+        let stops = detents, index = detentIndex
+        return .setting(.range(0...Double(stops.count - 1), step: 1, get: { index.wrappedValue }, set: {
+            // A typed value between two stops stays until the cursor moves.
+            if $0 != index.wrappedValue { index.wrappedValue = $0 }
+        }, format: { format.text(stops[min(max(Int($0), 0), stops.count - 1)], settings: settings) }))
+    }
+
+    private func ps2Options(_ controller: PS2Controller) -> [PS2Option] {
+        var options: [PS2Option] = []
+        if rowStyle.allowsTypedEntry, format.isTypeable {
+            options.append(.typedValue(localizedTitle, format.digits(clamped(store.wrappedValue), locale: editingLocale), controller) {
+                guard let value = format.parse($0) else { return }
+                store.wrappedValue = clamped(value)
+            })
+        }
+        if let accessory, accessory.isVisible {
+            options.append(PS2Option(title: settings.localized(accessory.label)
+                .replacingOccurrences(of: "%@", with: localizedTitle), action: { accessory.action() }))
+        }
+        return options
+    }
+#endif
 
     private var localizedTitle: String { settings.localized(title) }
 

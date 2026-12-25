@@ -261,6 +261,9 @@ struct CompressGamesView: View {
                 }
             }
             .accessibilityElement(children: .combine)
+#if ARMSX2_PS2_MODE
+            .ps2Line(title, detail)
+#endif
             Spacer(minLength: 0)
             trailing()
         }

@@ -58,6 +58,18 @@ final class AppState {
         systemChromeNotificationsEnabled = true
     }
 
+    /// The menu's status bar after a game; PS2 Mode shows none.
+    var menuHidesStatusBar: Bool {
+#if ARMSX2_PS2_MODE
+        if PS2Mode.shared.isActive { return true }
+#endif
+        return SettingsStore.shared.appearance.hideMenuStatusBar
+    }
+
+    func applyMenuStatusBar() {
+        hideStatusBar = menuHidesStatusBar
+    }
+
     func restoreMenuSystemChrome() {
         // SDL's root controller owns gameplay fullscreen, so clear it before the menu chrome.
         ARMSX2Bridge.setFullScreen(false)

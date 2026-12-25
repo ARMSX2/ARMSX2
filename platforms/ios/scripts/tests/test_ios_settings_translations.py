@@ -70,7 +70,7 @@ SAME_IN_SOME_LANGUAGES = {
     "Experimental": "es pt", "Feedback": "de it", "Fix": "de it", "Focus": "fr it", "Image": "de fr",
     "Layouts…": "de pt", "Linear": "de pt", "Manual": "es pt", "Material": "de es pt", "Minimal": "de fr", "Navigation": "de fr",
     "Normal / Vertex": "de fr", "Optimal": "de fr", "Overlay": "de it", "Overlay (OSD)": "de it",
-    "Messages": "fr", "Patches": "de pt", "Pause": "de fr", "Points": "fr", "Position": "de fr", "Preset": "es it", "Renderer": "de it",
+    "Menu": "fr it pt", "Messages": "fr", "Patches": "de pt", "Pause": "de fr", "Points": "fr", "Position": "de fr", "Preset": "es it", "Renderer": "de it",
     "Rich Presence": "de it", "Simple": "es fr", "Slots 1–8": "de pt", "Status": "de pt",
     "Time Stretch": "es pt", "Version": "de fr", "Video": "de it", "Zone": "de fr", "Account": "it", "Achievements": "de",
     "Adapter": "de", "Anticipation": "fr", "Boot": "pt", "CPU & Speedhacks": "de", "Cheats & Hacks": "de",

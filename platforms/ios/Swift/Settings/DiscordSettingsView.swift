@@ -64,6 +64,13 @@ struct DiscordSettingsView: View {
                                    line: "When off, your status says Playing ARMSX2.",
                                    info: "Your Discord profile still shows the game. Nothing shows while ARMSX2 is in the background.",
                                    default: true)
+#if ARMSX2_PS2_MODE
+                    SettingsToggle("Notify me in game", id: "settings.discord.notify",
+                                   isOn: $discord.notifyInGame,
+                                   line: "Show a message over the game when a friend starts playing ARMSX2.",
+                                   info: "Only for friends who start while you play, not for those who were already there.",
+                                   default: true)
+#endif
                 }
                 SettingsGroup("Friends in ARMSX2") {
                     if discord.friends.isEmpty {
@@ -107,6 +114,10 @@ struct DiscordSettingsView: View {
         }
         .accessibilityElement(children: .combine)
         .settingsRowBackground()
+#if ARMSX2_PS2_MODE
+        .ps2Line(discord.account?.name ?? "Discord",
+                 settings.localized(discord.link == .connected ? "Connected" : "Connecting..."))
+#endif
     }
 
     private func friendRow(_ friend: DiscordFriend) -> some View {
@@ -129,6 +140,10 @@ struct DiscordSettingsView: View {
         }
         .accessibilityElement(children: .combine)
         .settingsRowBackground()
+#if ARMSX2_PS2_MODE
+        .ps2Line(friend.name, friend.inLibrary ? settings.localized("In the library")
+            : friend.game.isEmpty ? friend.serial : friend.game)
+#endif
     }
 }
 
