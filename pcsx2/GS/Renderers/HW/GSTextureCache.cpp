@@ -4864,7 +4864,9 @@ bool GSTextureCache::CopyRGBFromDepthToColor(Target* dst, Target* depth_src)
 		}, dst->m_TEX0.PSM, dst->m_TEX0.TBW);
 	}
 
-	if (depth_src->m_texture->GetState() == GSTexture::State::Cleared)
+	// A clear writes all of the texture and its alpha too, so it can stand in for the copy only in a new texture, which gets
+	// its alpha below.
+	if (needs_new_tex && depth_src->m_texture->GetState() == GSTexture::State::Cleared)
 	{
 		g_gs_device->ClearRenderTarget(tex, ConvertDepthToColor(depth_src->m_texture->GetClearDepth(), 32));
 	}
