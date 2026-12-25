@@ -884,6 +884,7 @@ TEST_P(GsLeftOutLines, ABatchBeginsWithItsFirstEdge)
 		{"the second line has an edge", {lines(own), lines(edge), lines(own)}, {first, own}},
 		{"the third line has an edge", {lines(own), lines(own), lines(edge), lines(own)}, {first, own_twice}},
 		{"no line has an edge", {lines(own), lines(own)}, {first, own_twice}},
+		{"an edge of the triangles before the last ones", {lines(own), triangles(kSecond), lines(own), lines(edge)}, {first, own, second, {own[0], own[1], edge[0], edge[1]}}},
 		{"another state", {lines(edge), other_state, lines(own), lines(own)}, {first, own_twice}},
 		{"another state, no line in it", {lines(edge), other_state, state_back, lines(own)}, {first}},
 		{"a triangle elsewhere", {lines(edge), triangles(kSecond), lines(own)}, {BothCorners(prim), own}},

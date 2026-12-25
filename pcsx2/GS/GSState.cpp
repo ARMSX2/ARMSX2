@@ -2169,6 +2169,7 @@ bool GSState::LineSmoothsTriangles()
 		{
 			// This line is drawn and ends their draw. The lines after it can still be theirs.
 			lines.missed.clear();
+			lines.missed.reserve(max_count);
 			for (u32 i = 0; i < count; i++)
 				lines.missed.push_back(vertex(i));
 			lines.missed_draw = s_n;
