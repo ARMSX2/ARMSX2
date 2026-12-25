@@ -51,6 +51,9 @@ private struct ControllerAccessibilityOptionsPickerModifier<Selection: Hashable>
                 .presentationDragIndicator(.visible)
                 .contextMenuPanelTextAppearance(text: .white)
             }
+#if ARMSX2_PS2_MODE
+            .ps2Choice(navigationID, label, selection: $selection, options: options)
+#endif
     }
 
     private func moveSelection(by offset: Int) {

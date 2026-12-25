@@ -15,7 +15,7 @@ class DiscReader(unittest.TestCase):
         self.assertLess(active, at(locked, "s_requestVMBoot.store(false)", "locked block"))
         waits = at(source, "readLock(s_discReadMutex)", "boot loop")
         self.assertLess(at(source, "s_vmThreadActive.store(true", "boot loop"), waits)
-        self.assertLess(waits, at(source, "ARMSX2ResolveFastBootForISO(", "boot loop"))
+        self.assertLess(waits, at(source, "ARMSX2ResolveBootSettingsForISO(", "boot loop"))
 
     def test_only_the_guarded_helper_and_the_boot_read_an_image(self):
         users = {path.name for folder in (BRIDGE_DIR, RUNTIME_DIR) for path in folder.glob("*.mm")

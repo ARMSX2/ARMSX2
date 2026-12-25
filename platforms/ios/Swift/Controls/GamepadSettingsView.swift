@@ -5,12 +5,12 @@ import Combine
 import GameController
 import SwiftUI
 
-private struct PS2Button: Identifiable {
+struct PS2Button: Identifiable {
     let id: Int
     let name: String
 }
 
-private let ps2Buttons: [PS2Button] = [
+let ps2Buttons: [PS2Button] = [
     PS2Button(id: 0,  name: "D-Pad Up"),
     PS2Button(id: 1,  name: "D-Pad Down"),
     PS2Button(id: 2,  name: "D-Pad Left"),
@@ -54,7 +54,7 @@ let multitapModes: [(id: Int, title: String)] = [
     (4, "Port 1 + Port 2 Multitap"),
 ]
 
-private func multitapModeTitle(_ id: Int) -> String {
+func multitapModeTitle(_ id: Int) -> String {
     multitapModes.first(where: { $0.id == id })?.title ?? "Auto"
 }
 
@@ -400,6 +400,10 @@ struct GamepadSettingsView: View {
         ) {
             toggleCapture(for: btn.id)
         }
+#if ARMSX2_PS2_MODE
+        .ps2Details("Tap a row, then press a button.",
+                    value: isCapturing ? "Press a button..." : sdlButtonName(currentSDL))
+#endif
         .settingsRowBackground(
             rowID: "settings.game-controller.mapping.\(btn.id)", isCapturing: isCapturing
         )

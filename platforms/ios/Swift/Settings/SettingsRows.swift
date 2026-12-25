@@ -50,6 +50,9 @@ struct SettingsToggle: View {
         .controllerAccessibilityToggleTarget(
             id: id, label: SettingsStore.shared.localized(title), isOn: $isOn
         )
+#if ARMSX2_PS2_MODE
+        .ps2Details(line, info, value: value)
+#endif
         .settingsRowBackground(rowID: id)
     }
 }
@@ -128,6 +131,9 @@ struct SettingsPicker<Value: Hashable>: View {
             selection: $selection,
             options: localizedOptions
         )
+#if ARMSX2_PS2_MODE
+        .ps2Details(line, info)
+#endif
         .settingsRowBackground(rowID: id)
     }
 
@@ -212,6 +218,12 @@ struct SettingsLink: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: open
         )
+#if ARMSX2_PS2_MODE
+        .ps2Row(id, SettingsStore.shared.localized(title), value: value.map(SettingsStore.shared.localized)) {
+            PS2SettingsHost.kind(pane, at: row, $0)
+        }
+        .ps2Details(line)
+#endif
         .settingsRowBackground(rowID: id)
     }
 
@@ -272,6 +284,9 @@ struct SettingsButton: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: action
         )
+#if ARMSX2_PS2_MODE
+        .ps2Details(line, info)
+#endif
         .settingsRowBackground(rowID: id)
     }
 }
@@ -299,6 +314,9 @@ struct SettingsLabel: View {
             if let value { Text(value).foregroundStyle(.secondary).monospacedDigit() }
             SettingsInfoButton(title: title, text: info)
         }
+#if ARMSX2_PS2_MODE
+        .ps2Line(SettingsStore.shared.localized(title), line.map(SettingsStore.shared.localized))
+#endif
     }
 }
 
@@ -478,6 +496,9 @@ struct SettingsChoiceRow: View {
         HStack(spacing: 10) {
             SettingsButton(title, id: id, icon: isChosen ? "checkmark.circle.fill" : icon, line: line, action: pick)
                 .accessibilityAddTraits(isChosen ? .isSelected : [])
+#if ARMSX2_PS2_MODE
+                .ps2Selected(isChosen, line)
+#endif
             Menu {
                 ForEach(more, id: \.title) { action in
                     Button(action.title, role: action.isDestructive ? .destructive : nil, action: action.run)
@@ -490,6 +511,9 @@ struct SettingsChoiceRow: View {
             .controllerAccessibilityActionTarget(id: Self.menuID(id), label: moreTitle) {
                 ControllerPrompt.shared.ask(title, message: "", actions: [.cancel] + more, stacked: true)
             }
+#if ARMSX2_PS2_MODE
+            .ps2Menu(Self.menuID(id), moreTitle, more.map { PS2Option(title: $0.title, action: $0.run) })
+#endif
         }
     }
 }

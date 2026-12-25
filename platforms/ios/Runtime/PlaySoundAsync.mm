@@ -3,6 +3,8 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 
+#include "pcsx2/Host.h"
+
 // AVAudioPlayer.delegate is weak and the player is not otherwise retained, so the
 // delegate strongly owns its player for the duration of playback.
 @interface ARMSX2AchievementSoundDelegate : NSObject <AVAudioPlayerDelegate>
@@ -36,6 +38,16 @@ static dispatch_queue_t ARMSX2AchievementSoundQueue() {
 }
 @end
 
+#ifdef ARMSX2_PS2_MODE
+// The player's own sound for an unlock: the one file in Documents/unlock-sound, chosen in PS2 Mode. Not
+// by a path in the settings, which an update of the app would break.
+static NSURL* ARMSX2OwnUnlockSound() {
+    NSURL* documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    return [NSFileManager.defaultManager contentsOfDirectoryAtURL:[documents URLByAppendingPathComponent:@"unlock-sound"]
+        includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil].firstObject;
+}
+#endif
+
 #pragma mark - PlaySoundAsync
 namespace Common {
 bool PlaySoundAsync(const char* path) {
@@ -47,6 +59,11 @@ bool PlaySoundAsync(const char* path) {
         return false;
 
     NSURL* url = [NSURL fileURLWithPath:nspath];
+#ifdef ARMSX2_PS2_MODE
+    if ([nspath.lastPathComponent isEqualToString:@"unlock.wav"])
+        url = ARMSX2OwnUnlockSound() ?: url;
+#endif
+    const float volume = Host::GetBaseIntSettingValue("ARMSX2iOS/UI", "AchievementSoundVolume", 100) / 100.0f;
     dispatch_async(ARMSX2AchievementSoundQueue(), ^{
         NSError* error = nil;
         AVAudioPlayer* player = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:&error];
@@ -55,6 +72,7 @@ bool PlaySoundAsync(const char* path) {
         }
         ARMSX2AchievementSoundDelegate* delegate = [[ARMSX2AchievementSoundDelegate alloc] init];
         player.delegate = delegate;
+        player.volume = volume;
         delegate.player = player;
         [ARMSX2ActiveAchievementSoundDelegates() addObject:delegate];
         [player prepareToPlay];

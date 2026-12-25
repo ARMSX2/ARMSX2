@@ -426,6 +426,11 @@ extern "C" void ARMSX2_ApplyEffectivePresentFPSCap(void)
 }
 
 + (void)requestVMBootLoadingLastSaveState:(BOOL)loadLastSaveState {
+    [self requestVMBootLoadingLastSaveState:loadLastSaveState saveStatePath:nil];
+}
+
++ (void)requestVMBootLoadingLastSaveState:(BOOL)loadLastSaveState saveStatePath:(nullable NSString *)saveStatePath {
+    ARMSX2SetBootSaveState(saveStatePath ? saveStatePath.fileSystemRepresentation : "");
     std::string bootISO;
     if (ARMSX2HasBaseSettings())
         bootISO = Host::GetBaseStringSettingValue("GameISO", "BootISO", "");

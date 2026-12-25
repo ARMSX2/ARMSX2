@@ -8,6 +8,9 @@ struct SettingsForm<Content: View>: View {
     private let content: () -> Content
     private var navigator: SettingsNavigator { .shared }
     @Environment(\.usesPerGamePanelRows) private var usesPanelRows
+#if ARMSX2_PS2_MODE
+    @Environment(\.ps2Collector) private var ps2Collector
+#endif
 
     /// `order` holds the controller ids of the visible rows, top to bottom. Leave it empty where
     /// the screen around the form owns the order, as the per-game panel does.
@@ -17,6 +20,21 @@ struct SettingsForm<Content: View>: View {
     }
 
     var body: some View {
+#if ARMSX2_PS2_MODE
+        if ps2Collector != nil {
+            // A Form makes only the rows on screen; PS2 Mode needs every one.
+            VStack(alignment: .leading) { content() }
+                .transformPreference(PS2SettingsRows.self) { [order] in $0.order = order }
+        } else {
+            page
+        }
+#else
+        page
+#endif
+    }
+
+    @ViewBuilder
+    private var page: some View {
         // Publishing an empty order would wipe the one the panel around this form declared.
         if order.isEmpty {
             form
@@ -81,6 +99,9 @@ struct SettingsGroupTitle: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(colour)
             .textCase(nil)
+#if ARMSX2_PS2_MODE
+            .ps2Line(SettingsStore.shared.localized(title), style: .heading)
+#endif
     }
 }
 
@@ -106,6 +127,9 @@ struct SettingsNote: View {
         .font(.footnote)
         .fixedSize(horizontal: false, vertical: true)
         .settingsRowBackground(isPlain: !warning)
+#if ARMSX2_PS2_MODE
+        .ps2Line(SettingsStore.shared.localized(text), style: .dim)
+#endif
     }
 }
 

@@ -106,7 +106,7 @@ struct GameLibraryListLayout: View {
             // Not an offset on each row: a row's cell cuts off what sticks out of it.
             .contentMargins(.top, style.resolvedGameLibraryVerticalPosition, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .modifier(GameLibraryListTopEdgeEffectModifier())
+            .modifier(GameLibraryTopEdgeEffectHiddenModifier())
             .scrollContentBackground(.hidden)
             .scrollDisabled(false)
             .scrollBounceBehavior(.always)
@@ -334,6 +334,7 @@ struct GameLibraryGridLayout: View {
             }
             .contentMargins(.top, 0, for: .scrollContent)
             .scrollIndicators(.hidden)
+            .softTopEdge()
             .scrollDisabled(false)
             .scrollBounceBehavior(.always)
             .trackGameLibraryScrollPhase(library.gameLibraryActivity)
@@ -482,6 +483,7 @@ struct GameLibraryEmptyLayout: View {
         }
         .contentMargins(.top, 0, for: .scrollContent)
         .scrollIndicators(.hidden)
+        .softTopEdge()
         .scrollDisabled(false)
         .scrollBounceBehavior(.always)
         .background(
@@ -632,6 +634,16 @@ private struct GameLibraryScrollPhaseModifier: ViewModifier {
 }
 
 extension View {
+    /// The PS2 Mode button has no glass of its own, which turns the system's top edge into a hard-edged strip.
+    @ViewBuilder
+    func softTopEdge() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+
     func trackGameLibraryScrollPhase(
         _ activity: GameLibraryActivityState
     ) -> some View {
@@ -639,7 +651,7 @@ extension View {
     }
 }
 
-private struct GameLibraryListTopEdgeEffectModifier: ViewModifier {
+struct GameLibraryTopEdgeEffectHiddenModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {

@@ -51,11 +51,15 @@ extension GameLibraryControllerCoordinator {
         case .activate:
             let action = controllerToolbarFocusState.selectedAction
             performControllerToolbarAction(action)
+#if !ARMSX2_PS2_MODE
             controllerInput?.playFeedback(
                 action == .layout
                     ? .contextMenu
                     : .activate
             )
+#else
+            if action != .ps2Mode { controllerInput?.playFeedback(.activate) }
+#endif
         case .back:
             controllerInput?.setNavigationZone(.library)
             controllerInput?.playFeedback(.back)
@@ -99,8 +103,15 @@ extension GameLibraryControllerCoordinator {
             performBootBIOSAction()
         case .importGames:
             openGameImporter()
+#if !ARMSX2_PS2_MODE
         case .layout:
             presentControllerLayoutMenu()
+#else
+        case .ps2Mode:
+            // Felt only: a menu sound would play over the console's boot.
+            controllerInput?.playTouchHaptics(.activate)
+            PS2Mode.shared.enter()
+#endif
         case .more:
             presentControllerMoreMenu()
         }
@@ -168,6 +179,18 @@ extension GameLibraryControllerCoordinator {
                 at: 1
             )
         }
+#if ARMSX2_PS2_MODE
+        let symbols = [
+            "display-mode": appearance.libraryLayout == "grid" ? "list.bullet" : "square.grid.2x2",
+            "landscape-cover-flow": "rectangle.landscape.rotate",
+            "view-options": "slider.horizontal.3",
+        ]
+        actions.insert(contentsOf: controllerLayoutMenuActions.map { action in
+            var action = action
+            action.systemImage = symbols[action.id]
+            return action
+        }, at: 0)
+#endif
         if !library.games.isEmpty {
             actions.append(
                 ControllerNavigationAlertAction(
@@ -323,7 +346,7 @@ extension GameLibraryControllerCoordinator {
             library.loadGames(forceMetadataRefresh: true)
             controllerInput?.playFeedback(.activate)
         default:
-            break
+            performLayoutAction(actions[index].id)
         }
     }
 
@@ -369,9 +392,16 @@ extension GameLibraryControllerCoordinator {
         guard actions.indices.contains(index) else {
             return
         }
-        switch actions[index].id {
-        case "display-mode":
+        let id = actions[index].id
+        if id != "landscape-cover-flow" {
             dismissControllerLayoutMenu(playsFeedback: false)
+        }
+        performLayoutAction(id)
+    }
+
+    private func performLayoutAction(_ id: String) {
+        switch id {
+        case "display-mode":
             selectAlternateLibraryLayout()
             controllerInput?.playFeedback(.activate)
         case "landscape-cover-flow":
@@ -380,7 +410,6 @@ extension GameLibraryControllerCoordinator {
                 .toggle(isOn: appearance.landscapeCoverFlowEnabled)
             )
         case "view-options":
-            dismissControllerLayoutMenu(playsFeedback: false)
             library.arrangement.beginEditing(showingViewOptions: true)
             controllerInput?.playFeedback(.destination)
         default:

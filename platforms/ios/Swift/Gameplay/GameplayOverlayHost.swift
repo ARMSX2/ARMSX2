@@ -41,7 +41,7 @@ struct GameplayOverlayHost: View {
                         let window = CGSize(width: geo.size.width + insets.leading + insets.trailing,
                                             height: geo.size.height + insets.top + insets.bottom)
                         // iPhone Duo's inner pause card shows the tiles in its footer instead.
-                        if !(appState.hingePresent && usesLargeLayout(windowSize: window)) {
+                        if !(appState.hingePresent && usesLargeLayout(windowSize: window)), !usesPS2Menu {
                             GameplayControllerShortcutHelpOverlay(
                                 settings: settings,
                                 controllerInput: controllerInput,
@@ -122,10 +122,34 @@ struct GameplayOverlayHost: View {
             at: item.url, includingPropertiesForKeys: nil)) ?? [item.url])
     }
 
+    /// PS2 Mode's own menu stands in place of the pause card.
+    private var usesPS2Menu: Bool {
+#if !ARMSX2_PS2_MODE
+        false
+#else
+        PS2Mode.shared.session != nil && controllerInput != nil
+#endif
+    }
+
     private var pauseCard: some View {
         // Keyed on rotation, so its GeometryReader drops stale landscape metrics.
         pauseMenuOverlay.id(screenIsLandscape)
     }
+
+#if ARMSX2_PS2_MODE
+    private var ps2Menu: PS2InGame {
+        PS2InGame(
+            title: session.currentRuntimeGameName(gameMenuAvailable: gameMenuAvailable),
+            resume: { overlay.resumeGameplayAfterControllerRelease(controllerInput: controllerInput) },
+            open: { overlay.openPauseMenuChild($0, gameMenuAvailable: gameMenuAvailable) },
+            reset: { overlay.resetCurrentROM() },
+            returnToMenu: returnToMenu,
+            close: stopGame,
+            overlay: overlay,
+            capture: capture
+        )
+    }
+#endif
 
     private func returnToMenu() {
         session.returnToMenu()
@@ -152,7 +176,18 @@ struct GameplayOverlayHost: View {
         case .hidden:
             EmptyView()
         case .paused:
+#if !ARMSX2_PS2_MODE
             pauseCard
+#else
+            if let ps2Session = PS2Mode.shared.session, let controllerInput {
+                PS2InGameView(session: ps2Session, menu: ps2Menu, controllerInput: controllerInput)
+                    .sheet(item: Bindable(overlay).pauseCaptureSharing, content: captureSharing)
+                    // The menu under the sheet must not move.
+                    .onChange(of: overlay.pauseCaptureSharing == nil) { _, isClosed in ps2Session.controller.isPadTaken = !isClosed }
+            } else {
+                pauseCard
+            }
+#endif
         case .pausedPresenting(let destination):
             switch destination {
             case .padLayout:

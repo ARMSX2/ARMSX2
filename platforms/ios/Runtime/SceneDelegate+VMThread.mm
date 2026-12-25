@@ -391,6 +391,7 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
             VMBootParameters boot_params;
             const bool loadLastSaveState = s_loadLastSaveStateOnBoot.exchange(false);
             std::string bootGameName;
+            std::string gameBIOS;
             bool gameMissing = false;
             boot_params.fast_boot = false;
             {
@@ -411,10 +412,12 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 }
                 // Resolve fast boot from the per-game override if present, otherwise the
                 // configured global value. Global settings are not mutated here.
-                const bool fastBoot = ARMSX2ResolveFastBootForISO(isoPath);
+                const ARMSX2BootSettings ownSettings = ARMSX2ResolveBootSettingsForISO(isoPath);
+                const bool fastBoot = ownSettings.fast_boot;
                 const bool isoExists = !isoFilename.empty() && FileSystem::FileExists(isoPath.c_str());
                 if (isoExists) {
                     bootGameName = Host::GetBaseStringSettingValue("GameISO", "BootGame", isoFilename.c_str());
+                    gameBIOS = ownSettings.bios;
                     std::string suffix = isoFilename.size() >= 4 ? isoFilename.substr(isoFilename.size() - 4) : "";
                     std::transform(suffix.begin(), suffix.end(), suffix.begin(), ::tolower);
                     bool isElf = (suffix == ".elf");
@@ -527,6 +530,10 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
 
             ARMSX2ApplyJITScriptProtocol("pre-vm-initialize");
 
+            if (!gameBIOS.empty()) {
+                EmuConfig.BaseFilenames.Bios = gameBIOS;
+                std::fprintf(stderr, "@@BOOT_GAME_BIOS@@ bios=\"%s\"\n", gameBIOS.c_str());
+            }
             Error bootError;
             const VMBootResult bootResult = VMManager::Initialize(boot_params, &bootError);
             const std::string bootErrorText = bootError.GetDescription();

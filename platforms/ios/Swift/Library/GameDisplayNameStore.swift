@@ -13,6 +13,14 @@ final class GameDisplayNameStore {
     /// Kept, as a game started by a link has a name before the library is read.
     private var titlesByIdentifier: [String: String]
 
+#if ARMSX2_PS2_MODE
+    /// Off, every game goes by its own name; the given names are kept.
+    static var showsCustomNames: Bool {
+        get { UserDefaults.standard.object(forKey: "ps2.customNames") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "ps2.customNames") }
+    }
+#endif
+
     private init(defaults: UserDefaults = .standard) {
         namesByIdentifier = defaults.dictionary(forKey: Self.defaultsKey)?
             .compactMapValues { $0 as? String } ?? [:]
@@ -22,7 +30,10 @@ final class GameDisplayNameStore {
 
     /// Takes a boot name: a local game's file name, an external game's path.
     func displayName(for identifier: String) -> String {
-        namesByIdentifier[identifier] ?? defaultName(for: identifier)
+#if ARMSX2_PS2_MODE
+        guard Self.showsCustomNames else { return defaultName(for: identifier) }
+#endif
+        return namesByIdentifier[identifier] ?? defaultName(for: identifier)
     }
 
     /// The given name, also while given names are not shown: Rename starts from it, or it would be lost unseen.

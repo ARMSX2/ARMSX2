@@ -162,9 +162,16 @@ void ARMSX2ApplyIOSOsdPresetFromConfig(const char* reason);
 float ARMSX2SanitizedNominalScalar(float scalar);
 void ARMSX2SanitizeFrameLimiterConfig(const char* reason);
 void ARMSX2IOSLogMemoryCardConfig(const char* reason);
-bool ARMSX2ResolveFastBootForISO(const std::string& isoPath);
+struct ARMSX2BootSettings
+{
+    bool fast_boot;
+    std::string bios;
+};
+ARMSX2BootSettings ARMSX2ResolveBootSettingsForISO(const std::string& isoPath);
 // Successful game boot only, on the CPU thread before its first Execute().
 void ARMSX2IOSCompleteGameBoot(const std::string& game, bool loadLastSaveState);
+// The state that boot loads in place of the last one; empty for none.
+void ARMSX2SetBootSaveState(std::string path);
 void ARMSX2ConfigureImGuiFonts(const char* reason);
 void ARMSX2SessionDiagnosticsStart();
 void ARMSX2SessionDiagnosticsGame(const std::string& title, const std::string& elf_override, const std::string& disc_path, const std::string& serial, unsigned int disc_crc, unsigned int current_crc);

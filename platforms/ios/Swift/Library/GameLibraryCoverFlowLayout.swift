@@ -160,6 +160,7 @@ struct GameLibraryCoverFlowLayout: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                .modifier(GameLibraryTopEdgeEffectHiddenModifier())
                 .scrollDisabled(false)
                 .scrollBounceBehavior(.always, axes: .horizontal)
                 .trackGameLibraryScrollPhase(library.gameLibraryActivity)

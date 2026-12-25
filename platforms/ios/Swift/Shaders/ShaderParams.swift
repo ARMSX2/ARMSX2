@@ -262,7 +262,7 @@ final class ShaderParams: ObservableObject {
         ARMSX2Bridge.setINIString(section, key: key, value: json)
     }
 
-    private nonisolated static func stored() -> [String: [String: Float]] {
+    nonisolated static func stored() -> [String: [String: Float]] {
         let json = ARMSX2Bridge.getINIString(section, key: key, defaultValue: "")
         guard let data = json.data(using: .utf8),
               let decoded = try? JSONDecoder()

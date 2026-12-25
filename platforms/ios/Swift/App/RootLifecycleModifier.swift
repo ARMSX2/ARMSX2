@@ -7,6 +7,7 @@ import UIKit
 struct RootLifecycleModifier: ViewModifier {
     let showBootSplash: Bool
     let menuScreenActive: Bool
+    let libraryIsReplaced: Bool
     let mainAudioInterfaceActive: Bool
     let menuControllerInput: MenuControllerInputRouter
     let backgroundHost: PersistentMenuBackgroundHost
@@ -29,7 +30,7 @@ struct RootLifecycleModifier: ViewModifier {
             // preference as soon as the root hierarchy appears.
             appState.hideStatusBar = showBootSplash
                 ? settings.appearance.hideIntroStatusBar
-                : (menuScreenActive && settings.appearance.hideMenuStatusBar)
+                : (menuScreenActive && (settings.appearance.hideMenuStatusBar || libraryIsReplaced))
             MenuAudioPackManager.shared.setAutomaticGameStartupActive(
                 session.automaticGameStartupPending
             )
@@ -48,7 +49,10 @@ struct RootLifecycleModifier: ViewModifier {
                 }
             } else {
                 menuControllerInput.setLaunchInputInterceptor(nil)
-                MenuAudioPackManager.shared.introDidFinish(playsStartupSound: false)
+                // In PS2 Mode the app's own sounds wait for its intro, which plays on the way out.
+                if !libraryIsReplaced {
+                    MenuAudioPackManager.shared.introDidFinish(playsStartupSound: false)
+                }
             }
             menuControllerInput.setMenuActive(menuScreenActive)
             StikDebugLauncher.autoOpenIfNeeded(reason: "app launch")
@@ -79,7 +83,7 @@ struct RootLifecycleModifier: ViewModifier {
             appState.hideStatusBar = hideStatusBar
         }
         .onChange(of: settings.appearance.hideMenuStatusBar) { _, hideStatusBar in
-            guard !showBootSplash, menuScreenActive else { return }
+            guard !showBootSplash, menuScreenActive, !libraryIsReplaced else { return }
             appState.hideStatusBar = hideStatusBar
         }
         .onChange(of: menuScreenActive) { _, active in

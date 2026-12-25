@@ -107,6 +107,9 @@ struct PerGamePicker<Value: Hashable>: View {
             selection: $selection,
             options: choices
         )
+#if ARMSX2_PS2_MODE
+        .ps2Details(nil, info)
+#endif
     }
 
     private var localizedChoices: [(id: Value, title: String)] {

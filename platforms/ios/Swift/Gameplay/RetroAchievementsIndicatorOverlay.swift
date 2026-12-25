@@ -33,7 +33,7 @@ struct RetroAchievementsIndicatorOverlay: View {
     let safeAreaInsets: UIEdgeInsets
 
     var body: some View {
-        let alignment = Self.alignment(for: snapshot.position)
+        let alignment = AchievementPopup.alignment(for: snapshot.position)
         VStack(alignment: alignment.horizontal, spacing: 6) {
             if !snapshot.challenges.isEmpty {
                 HStack(spacing: 6) {
@@ -59,6 +59,7 @@ struct RetroAchievementsIndicatorOverlay: View {
                     .indicatorCapsule()
             }
         }
+        .scaleEffect(AchievementPopup.scale, anchor: AchievementPopup.anchor(for: alignment))
         .padding(.top, max(safeAreaInsets.top, 8) + (snapshot.position == 2 ? 48 : 0))
         .padding(.bottom, max(safeAreaInsets.bottom, 8))
         .padding(.horizontal, max(max(safeAreaInsets.left, safeAreaInsets.right), 10))
@@ -83,12 +84,26 @@ struct RetroAchievementsIndicatorOverlay: View {
         )
         if next != snapshot { snapshot = next }
     }
+}
 
-    // AchievementOverlayPosition order: top, center and bottom rows, left to right.
-    private static func alignment(for position: Int) -> Alignment {
+/// Where and how large the pop-ups are, chosen in PS2 Mode.
+@MainActor
+enum AchievementPopup {
+    /// Positions count from the top left, row by row, as the core's AchievementOverlayPosition does.
+    static let position = Setting<Int>(section: "ARMSX2iOS/UI", key: "AchievementPopupPosition", default: 1, codec: .int)
+    static let percent = Setting<Int>(section: "ARMSX2iOS/UI", key: "AchievementPopupScale", default: 100, codec: .int)
+    static let soundVolume = Setting<Int>(section: "ARMSX2iOS/UI", key: "AchievementSoundVolume", default: 100, codec: .int)
+    static var scale: CGFloat { CGFloat(min(max(percent.load(), 50), 250)) / 100 }
+
+    static func alignment(for position: Int) -> Alignment {
         let all: [Alignment] = [.topLeading, .top, .topTrailing, .leading, .center, .trailing,
                                 .bottomLeading, .bottom, .bottomTrailing]
         return all.indices.contains(position) ? all[position] : .topLeading
+    }
+
+    static func anchor(for alignment: Alignment) -> UnitPoint {
+        UnitPoint(x: alignment.horizontal == .leading ? 0 : alignment.horizontal == .trailing ? 1 : 0.5,
+                  y: alignment.vertical == .top ? 0 : alignment.vertical == .bottom ? 1 : 0.5)
     }
 }
 

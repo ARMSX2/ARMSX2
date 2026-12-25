@@ -29,6 +29,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		set(ARMSX2_DEFAULT_BUNDLE_IDENTIFIER "com.armsx2.ios")
 	endif()
 	set(ARMSX2_BUNDLE_IDENTIFIER "${ARMSX2_DEFAULT_BUNDLE_IDENTIFIER}" CACHE STRING "Apple bundle identifier")
+	option(ARMSX2_PS2_MODE "PS2 Mode, the console's own menu drawn from the player's BIOS, and FFmpeg for its players" ON)
 	set(ARMSX2_DISPLAY_NAME "ARMSX2 iOS" CACHE STRING "Home screen name")
 	set(ARMSX2_VERSION_SUFFIX "" CACHE STRING "Appended to CFBundleShortVersionString, e.g. -nightly.20260928.0812")
 	set(ARMSX2_DEVELOPMENT_TEAM "" CACHE STRING "Apple Development Team ID for device signing")
@@ -249,6 +250,8 @@ if(ARMSX2_HAVE_LIBRASHADER)
 		IMPORTED_LOCATION "${ARMSX2_LIBRASHADER_LIB}"
 		INTERFACE_INCLUDE_DIRECTORIES "${ARMSX2_LIBRASHADER_INCLUDE}")
 endif()
+# PS2 Mode's players only: the core links none of it.
+add_subdirectory(3rdparty/ffmpeg)
 # One Release core serves every app configuration.
 foreach(armsx2_config DEBUG RELWITHDEBINFO MINSIZEREL)
 	set(CMAKE_MAP_IMPORTED_CONFIG_${armsx2_config} Release)
@@ -501,6 +504,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		# The core's define stops at its archives; the bridge's capability query needs its own.
 		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_HAS_LIBRASHADER=1)
 	endif()
+	if(ARMSX2_PS2_MODE)
+		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_PS2_MODE=1)
+	endif()
+	if(ARMSX2_HAVE_FFMPEG)
+		target_link_libraries(ARMSX2iOS PRIVATE ps2_ffmpeg)
+		target_compile_definitions(ARMSX2iOS PRIVATE ARMSX2_HAS_FFMPEG=1)
+		target_sources(ARMSX2iOS PRIVATE "${ARMSX2_FFMPEG_LICENSE}")
+		set_source_files_properties("${ARMSX2_FFMPEG_LICENSE}" PROPERTIES GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources)
+	endif()
 
 	# Discord's SDK is proprietary and never in the tree. The app dlopens the MIT ARMSX2Discord.framework and links
 	# neither it nor the SDK; a build without the SDK simply has no Discord.
@@ -666,6 +678,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		"${CMAKE_SOURCE_DIR}/assets/resources/Purple-Milk.armsx2-theme.json"
 		"${CMAKE_SOURCE_DIR}/assets/resources/Ender-Pearl-Pul.armsx2-theme.json"
 	)
+	if(ARMSX2_PS2_MODE)
+		# Which game a save icon's shape belongs to.
+		list(APPEND IOS_TOP_LEVEL_RESOURCES "${ARMSX2_ROOT}/platforms/android/app/src/main/assets/memcard/icon_shapes.txt")
+	endif()
 
 	target_sources(ARMSX2iOS PRIVATE ${METAL_SHADERS} ${FONTS} ${IOS_SHADER_RESOURCES})
 	set_source_files_properties(${METAL_SHADERS} PROPERTIES

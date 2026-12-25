@@ -144,7 +144,7 @@ extension PatchStore {
         }
     }
 
-    private func resolvedDatabaseURL(template: String, serial: String, crc: String, title: String) -> URL? {
+    func resolvedDatabaseURL(template: String, serial: String, crc: String, title: String) -> URL? {
         guard Self.isConfiguredDatabaseTemplate(template) else { return nil }
         if template.contains("${serial}") && serial.isEmpty { return nil }
         if template.contains("${crc}") && crc.isEmpty { return nil }

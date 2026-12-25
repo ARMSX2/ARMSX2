@@ -70,6 +70,9 @@ For a quicker development build, `./scripts/build-ios-ipa.sh --fast` compiles
 the Swift UI at `-Onone`. It builds in `build/device-fast`, writes
 `ARMSX2-iOS-development.ipa` there and shares `build/core-device`.
 
+`PS2_MODE=OFF` in front of either leaves out PS2 Mode and FFmpeg, which only its
+players use.
+
 ## Automatic Signing
 
 If you have an Apple developer team and want Xcode automatic signing, regenerate

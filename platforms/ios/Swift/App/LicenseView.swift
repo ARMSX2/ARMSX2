@@ -1,6 +1,7 @@
 // LicenseView.swift — Third-party license display
 // SPDX-License-Identifier: GPL-3.0+
 
+import QuickLook
 import SwiftUI
 
 struct LicenseEntry: Identifiable {
@@ -36,10 +37,20 @@ private let licenses: [LicenseEntry] = [
     LicenseEntry(name: "Glass Ribbons Background", license: "MIT", copyright: "© 2025 Mart"),
 ]
 
+
+#if ARMSX2_PS2_MODE
+private let ps2ModeLicenses: [LicenseEntry] = ARMSX2Media.isAvailable
+    ? [LicenseEntry(name: "FFmpeg", license: "LGPL v2.1 or later", copyright: "© the FFmpeg developers, github.com/FFmpeg/FFmpeg, version 8.1.1")] : []
+#else
+private let ps2ModeLicenses: [LicenseEntry] = []
+#endif
+
 struct LicenseView: View {
     @Environment(\.uiAccentColour) private var accentColour
+    @State private var licenseText: URL?
 
     var body: some View {
+        let licenses = licenses + ps2ModeLicenses
         SettingsForm(order: licenses.map(Self.targetID)) {
             SettingsGroup {
                 ForEach(licenses) { entry in
@@ -60,12 +71,21 @@ struct LicenseView: View {
                         label: entry.name,
                         activationFeedback: .boundary
                     ) {}
+#if ARMSX2_PS2_MODE
+                    .ps2Details(entry.copyright, value: entry.license)
+#endif
                     .settingsRow(Self.targetID(entry))
                 }
             }
         }
         .navigationTitle(SettingsStore.shared.localized("Licences & Credits"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let text = Bundle.main.url(forResource: "LGPL", withExtension: "txt") {
+                Button("LGPL v2.1", systemImage: "doc.text") { licenseText = text }
+            }
+        }
+        .quickLookPreview($licenseText)
     }
 
     private static func targetID(_ entry: LicenseEntry) -> String {

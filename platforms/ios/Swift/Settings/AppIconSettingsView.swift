@@ -230,6 +230,9 @@ struct AppIconSettingsView: View {
         .controllerAccessibilityActionTarget(label: rowTitle(option)) {
             rowTapped(option)
         }
+#if ARMSX2_PS2_MODE
+        .ps2Selected(currentIcon == option.id && !inExportMode)
+#endif
         .accessibilityHint(settings.localized(inExportMode
             ? "Exports this icon for a Home Screen shortcut."
             : "Sets this as the app icon."))

@@ -56,7 +56,7 @@ enum PadKey { case serial, crc }
     static func gameSettings(forISO: String) -> [PadKey: Any] { [:] }
     static func setVMPaused(_: Bool) {}
     static func prepareGameRenderViewForCurrentRenderer() {}
-    static func requestVMBoot(loadLastSaveState: Bool) {}
+    static func requestVMBoot(loadLastSaveState: Bool, saveStatePath: String?) {}
     static func requestVMStop() {}
 }
 extension Notification.Name { static let ARMSX2iOSVMDidShutdown = Notification.Name("") }
@@ -86,7 +86,7 @@ extension Notification.Name { static let ARMSX2iOSVMDidShutdown = Notification.N
         pendingBootAction = nil
         next?()
     }
-    func start(_ game: String = "X.m3u") { performBootGame(isoName: game, launchTransition: nil) }
+    func start(_ game: String = "X.m3u", from state: String? = nil) { performBootGame(isoName: game, launchTransition: nil, saveState: state) }
     func startFromIcon() { performBootGame(isoName: "X.m3u", launchTransition: nil, continuesAtOnce: true) }
     func change(to disc: String) { discs.append(disc) }
     func stop() { stopGame(); didShutDown() }
@@ -172,6 +172,9 @@ MainActor.assumeIsolated {
     session.stop()
     session.start()
     expect(session, "d1", asks: true, "stopped on disc 1 with automatic loading")
+    session.stop()
+    session.start("d2", from: "a.p2s")
+    expect(session, "d2", asks: false, "a state the player picked")
 }
 """
 

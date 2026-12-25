@@ -635,7 +635,7 @@ struct GameScreenView: View {
     private func leaveGameplaySystemChromeMode() {
         if case .menu = appState.currentScreen {
             appState.hideHomeIndicator = false
-            appState.hideStatusBar = settings.appearance.hideMenuStatusBar
+            appState.applyMenuStatusBar()
         } else {
             appState.hideHomeIndicator = previousHideHomeIndicator
             appState.hideStatusBar = previousHideStatusBar
@@ -673,7 +673,7 @@ struct GameScreenView: View {
     private func updateGameplayStatusBar(forFullscreen isFullscreen: Bool) {
         let shouldHide = session.gameplayLaunchTransition == nil
             ? settings.appearance.hideGameplayStatusBar && isFullscreen
-            : settings.appearance.hideMenuStatusBar
+            : appState.menuHidesStatusBar
         if appState.hideStatusBar != shouldHide {
             appState.hideStatusBar = shouldHide
         }
