@@ -1218,6 +1218,36 @@ template u16 rcntRead32<0x01>(u32 mem);
 template bool rcntWrite32<0x00>(u32 mem, mem32_t& value);
 template bool rcntWrite32<0x01>(u32 mem, mem32_t& value);
 
+void rcntRepairLoadedCounters()
+{
+	// Two kinds of state hold a counter baseline that reads as ahead of the clock. Builds from
+	// before 2026-08-09 saved some a full 2^32 cycles in the future, with a count far outside 16
+	// bits. A legacy state's 32-bit baseline of a counter that does not count can be more than
+	// 2^31 cycles old, which widens into the future. The counter would stand still until the
+	// cycle reaches the baseline. Nothing else in the file tells such a state from a good one, so
+	// every load is checked: the baseline moves back to now and the count is folded into 16
+	// bits. The EE's cycle has to be loaded before this, so that it is the state's own clock.
+	for (int i = 0; i < 4; i++)
+	{
+		bool repaired = false;
+		if ((s64)(cpuRegs.cycle - counters[i].startCycle) < 0)
+		{
+			counters[i].startCycle = cpuRegs.cycle & ~((u64)counters[i].rate - 1);
+			repaired = true;
+		}
+		// A state saved later in a poisoned session has a sane baseline but a count
+		// still draining down from the +0xFFFFFFFF blowup. The counters are 16-bit;
+		// anything past one pending overflow's worth is unambiguous corruption.
+		if (counters[i].count > 0x20000)
+		{
+			counters[i].count &= 0xffff;
+			repaired = true;
+		}
+		if (repaired)
+			Console.Warning("rcntRepairLoadedCounters: counter %d had a baseline ahead of the clock or a count out of range; repaired", i);
+	}
+}
+
 bool SaveStateBase::rcntFreeze()
 {
 	Freeze(counters);
@@ -1231,32 +1261,7 @@ bool SaveStateBase::rcntFreeze()
 
 	if (IsLoading())
 	{
-		// Players keep states from builds before 2026-08-09, and in some of those a counter's
-		// baseline is a full 2^32 cycles in the future and its count far outside 16 bits. The
-		// counter would stand still until the cycle reaches the baseline. Nothing else in the
-		// file tells such a state from a good one, so every load is checked: the baseline
-		// moves back to now and the count is folded into 16 bits. cpuRegs is loaded before
-		// this, so cpuRegs.cycle is the state's own clock. The loop has to stay for as long as
-		// those states have to load.
-		for (int i = 0; i < 4; i++)
-		{
-			bool repaired = false;
-			if ((s64)(cpuRegs.cycle - counters[i].startCycle) < 0)
-			{
-				counters[i].startCycle = cpuRegs.cycle & ~((u64)counters[i].rate - 1);
-				repaired = true;
-			}
-			// A state saved later in a poisoned session has a sane baseline but a count
-			// still draining down from the +0xFFFFFFFF blowup. The counters are 16-bit;
-			// anything past one pending overflow's worth is unambiguous corruption.
-			if (counters[i].count > 0x20000)
-			{
-				counters[i].count &= 0xffff;
-				repaired = true;
-			}
-			if (repaired)
-				Console.Warning("rcntFreeze: counter %d carried a poisoned baseline/count; repaired", i);
-		}
+		rcntRepairLoadedCounters();
 		cpuRcntSet();
 	}
 

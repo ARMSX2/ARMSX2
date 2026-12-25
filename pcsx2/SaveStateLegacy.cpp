@@ -710,6 +710,7 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 		vsyncCounter.deltaCycles = ov.CycleT;
 		nextDeltaCounter = nc;
 		nextStartCounter = widen_ee(nsc);
+		rcntRepairLoadedCounters();
 		// Rescheduling (cpuRcntSet) happens in PostLoadPrep via
 		// ResetVSyncRate(), which also rebuilds vSyncInfo.
 	}
@@ -992,6 +993,7 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 		}
 		psxNextDeltaCounter = pnc;
 		psxNextStartCounter = widen_iop(pnsc);
+		psxRcntRepairLoadedCounters();
 		psxRcntUpdate();
 	}
 

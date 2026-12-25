@@ -813,6 +813,21 @@ void psxRcntSetNewIntrMode(int index)
 	psxCounters[index].currentIrqMode.toggleInterrupt = psxCounters[index].mode.toggleIntr;
 }
 
+void psxRcntRepairLoadedCounters()
+{
+	// The same repair as rcntRepairLoadedCounters: a baseline that reads as ahead of the clock
+	// moves back to now. Otherwise the counter would stand still until psxRegs.cycle reaches it.
+	// The count is left alone: IOP counts are u64, and several counters run wider than 16 bits.
+	for (int i = 0; i < NUM_COUNTERS; i++)
+	{
+		if ((s64)(psxRegs.cycle - psxCounters[i].startCycle) >= 0)
+			continue;
+		Console.Warning("psxRcntRepairLoadedCounters: counter %d baseline %llu is ahead of cycle %llu; repaired",
+			i, psxCounters[i].startCycle, psxRegs.cycle);
+		psxCounters[i].startCycle = psxRegs.cycle & ~((u64)psxCounters[i].rate - 1);
+	}
+}
+
 bool SaveStateBase::psxRcntFreeze()
 {
 	if (!FreezeTag("iopCounters"))
@@ -829,18 +844,7 @@ bool SaveStateBase::psxRcntFreeze()
 
 	if (IsLoading())
 	{
-		// The same repair as in rcntFreeze, for states from builds before 2026-08-09: a
-		// baseline a full 2^32 cycles in the future moves back to now. Otherwise the counter
-		// would stand still until psxRegs.cycle reaches it, 116.5 s later. The count is left
-		// alone: IOP counts are u64, and several counters run wider than 16 bits.
-		for (int i = 0; i < NUM_COUNTERS; i++)
-		{
-			if ((s64)(psxRegs.cycle - psxCounters[i].startCycle) >= 0)
-				continue;
-			Console.Warning("psxRcntFreeze: counter %d baseline %llu is ahead of cycle %llu; repairing poisoned state",
-				i, psxCounters[i].startCycle, psxRegs.cycle);
-			psxCounters[i].startCycle = psxRegs.cycle & ~((u64)psxCounters[i].rate - 1);
-		}
+		psxRcntRepairLoadedCounters();
 		psxRcntUpdate();
 	}
 

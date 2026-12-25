@@ -1,9 +1,25 @@
 // SPDX-FileCopyrightText: 2026 yaps2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "CDVD/CDVDcommon.h"
+#include "Counters.h"
+#include "DEV9/DEV9.h"
+#include "IopCounters.h"
+#include "Memory.h"
+#include "R3000A.h"
+#include "R5900.h"
+#include "SaveState.h"
 #include "SaveStateLegacy.h"
+#include "SPU2/spu2.h"
+#include "USB/USB.h"
+
+#include "common/Error.h"
 
 #include <gtest/gtest.h>
+
+#include <cstdio>
+#include <cstring>
+#include <vector>
 
 // The legacy save state formats count cycles in 32 bits, which wrap roughly
 // every 14.6 seconds of emulated time; today's counters are 64-bit. Widening
@@ -66,4 +82,156 @@ TEST(SaveStateLegacyVersion, AcceptsOnlyTheTwoFormatsSeenInTheWild)
 	EXPECT_FALSE(SaveStateLegacy::IsSupportedVersion(0x9A350000));
 	EXPECT_FALSE(SaveStateLegacy::IsSupportedVersion(0x9A590000));
 	EXPECT_FALSE(SaveStateLegacy::IsSupportedVersion(0));
+}
+
+namespace
+{
+	// The internal-structures blob of a 0x9A34 state, from the block after the BIOS one, with every
+	// field zero except the ones a test sets.
+	class LegacyBlob
+	{
+	public:
+		LegacyBlob()
+		{
+			m_cpu = Block("cpuRegs", 4648);
+			Block("Cycles", 24);
+			m_rcnt = Block("EE-Subsystems", 193);
+			Untagged(8196); // GS
+			Block("vuMicroRegs", 2976);
+			Untagged(320); // microVU
+			Block("VIF0dma", 152);
+			Block("VIF1dma", 152);
+			Block("SIFdma", 1160);
+			Block("IPU", 3436);
+			Block("IPUdma", 4);
+			Block("Gif Unit", 22 + 3 * 124);
+			Block("GIFdma", 288);
+			Block("SPRdma", 6);
+			Block("MTVU", 40);
+			Block("IOP-Subsystems", 256);
+			m_iop_counters = Block("iopCounters", 330);
+			Block("sio0", 32);
+			Block("sio2", 176 + 2 * 4 + 64);
+			Block("cdrom", 39352);
+			Block("cdvd", 65764);
+			Block("deci2", 264);
+			Block("InputRecording", 4);
+		}
+
+		void SetEECycle(u32 value) { Put(m_cpu + 960, value); }
+		void SetIOPCycle(u32 value)
+		{
+			m_iop_cycle = value;
+			Put(m_cpu + 1008 + 528, value);
+		}
+		u32 IOPCycle() const { return m_iop_cycle; }
+
+		void SetEECounter(int index, u32 rate, u32 baseline)
+		{
+			Put(m_rcnt + 28 * index + 16, rate);
+			Put(m_rcnt + 28 * index + 24, baseline);
+		}
+
+		void SetIOPCounter(int index, u32 rate, u32 baseline)
+		{
+			Put(m_iop_counters + 40 * index + 20, rate);
+			Put(m_iop_counters + 40 * index + 28, baseline);
+		}
+
+		const std::vector<u8>& Data() const { return m_data; }
+
+	private:
+		size_t Untagged(size_t size)
+		{
+			const size_t start = m_data.size();
+			m_data.resize(start + size);
+			return start;
+		}
+
+		size_t Block(const char* tag, size_t size)
+		{
+			const size_t start = Untagged(32);
+			std::memcpy(&m_data[start], tag, std::strlen(tag));
+			return Untagged(size);
+		}
+
+		void Put(size_t offset, u32 value) { std::memcpy(&m_data[offset], &value, sizeof(value)); }
+
+		std::vector<u8> m_data;
+		size_t m_cpu = 0;
+		size_t m_rcnt = 0;
+		size_t m_iop_counters = 0;
+		u32 m_iop_cycle = 0;
+	};
+
+	// Loads the blob into the live emulator. This changes global state, so it runs in a child.
+	void LoadInChild(const LegacyBlob& blob)
+	{
+		// The load ends the IOP counters with an update of the IOP's devices.
+		if (!SysMemory::Allocate() || DEV9init() != 0 || !USBopen())
+			std::_Exit(2);
+		CDVD = &CDVDapi_NoDisc;
+		lClocks = blob.IOPCycle(); // no sound owed
+
+		memLoadingState state(blob.Data());
+		state.SetVersion(0x9A340000);
+		Error error;
+		if (!state.FreezeInternalsLegacy(&error))
+		{
+			std::fprintf(stderr, "load failed: %s\n", error.GetDescription().c_str());
+			std::_Exit(3);
+		}
+	}
+
+	// How far the loaded time lies behind the loaded clock; negative when it lies ahead.
+	long long Age(u64 clock, u64 time)
+	{
+		return static_cast<long long>(clock - time);
+	}
+
+	// A time more than half the 32-bit range old: its signed 32-bit distance from the clock is positive.
+	constexpr u32 kOldAge = 0x9000'0000u;
+	constexpr u32 kClock = 0x2000'0000u;
+
+#define CHECK_IN_CHILD(condition, value) \
+	do \
+	{ \
+		if (!(condition)) \
+		{ \
+			std::fprintf(stderr, "line %d: %s (got %lld)\n", __LINE__, #condition, static_cast<long long>(value)); \
+			std::_Exit(1); \
+		} \
+	} while (0)
+} // namespace
+
+TEST(SaveStateLegacyLoadDeathTest, AnOldEECounterBaselineIsNotInTheFuture)
+{
+	EXPECT_EXIT(
+		{
+			LegacyBlob blob;
+			blob.SetEECycle(kClock);
+			blob.SetEECounter(0, 2, kClock - 100);
+			blob.SetEECounter(1, 2, kClock - kOldAge);
+			LoadInChild(blob);
+
+			CHECK_IN_CHILD(Age(cpuRegs.cycle, counters[0].startCycle) == 100, Age(cpuRegs.cycle, counters[0].startCycle));
+			CHECK_IN_CHILD(Age(cpuRegs.cycle, counters[1].startCycle) >= 0, Age(cpuRegs.cycle, counters[1].startCycle));
+			std::_Exit(0);
+		},
+		::testing::ExitedWithCode(0), "");
+}
+
+TEST(SaveStateLegacyLoadDeathTest, AnOldIOPCounterBaselineIsNotInTheFuture)
+{
+	EXPECT_EXIT(
+		{
+			LegacyBlob blob;
+			blob.SetIOPCycle(kClock);
+			blob.SetIOPCounter(4, 8, kClock - kOldAge);
+			LoadInChild(blob);
+
+			CHECK_IN_CHILD(Age(psxRegs.cycle, psxCounters[4].startCycle) >= 0, Age(psxRegs.cycle, psxCounters[4].startCycle));
+			std::_Exit(0);
+		},
+		::testing::ExitedWithCode(0), "");
 }
