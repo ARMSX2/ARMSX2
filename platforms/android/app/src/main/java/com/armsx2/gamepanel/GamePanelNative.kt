@@ -94,6 +94,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     SonicHeroes(::SonicHeroesGauges),
     SonicUnleashed(::SonicUnleashedGauges),
     SonicRiders(::SonicRidersGauges),
+    SpiderMan2002(::SpiderMan2002Gauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

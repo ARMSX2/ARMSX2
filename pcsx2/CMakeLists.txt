@@ -181,6 +181,7 @@ set(pcsx2Sources
 	GamePanels/BatmanBegins.cpp
 	GamePanels/SonicHeroes.cpp
 	GamePanels/SonicRidersZeroGravity.cpp
+	GamePanels/SpiderMan2002.cpp
 	GamePanels/SonicUnleashed.cpp
 	Gif.cpp
 	Gif_Logger.cpp
