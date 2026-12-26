@@ -532,6 +532,18 @@ TEST(SettingsPrecedenceApply, FastForwardCanKeepResolutionWithoutRestoringDispla
 	}, ::testing::ExitedWithCode(0), "");
 }
 
+TEST(FastForwardResolution, MissingOrUnknownSettingUsesAuto)
+{
+	MemorySettingsInterface file;
+	SettingsLoadWrapper load(file);
+	Pcsx2Config::GSOptions gs;
+	gs.LoadSave(load);
+	EXPECT_EQ(gs.FastForwardResolution, FastForwardResolutionMode::Auto);
+	file.SetIntValue("EmuCore/GS", "FastForwardResolution", 7);
+	gs.LoadSave(load);
+	EXPECT_EQ(gs.FastForwardResolution, FastForwardResolutionMode::Auto);
+}
+
 TEST(FastForwardResolution, IgnoresShortPressesStallsAndTheTurboCap)
 {
 	EXPECT_DOUBLE_EQ(FastForwardResolution::Goal(1.2, 0), 1.8);

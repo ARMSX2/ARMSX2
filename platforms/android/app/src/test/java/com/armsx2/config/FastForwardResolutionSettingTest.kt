@@ -16,9 +16,9 @@ class FastForwardResolutionSettingTest {
 
     @Test
     fun defaultAndResetMatchTheCore() {
-        assertEquals("2", Settings.fromJson(JSONObject()).emittedKeys()[key])
-        assertEquals("2", defaults.readFromIni(mapOf(key to "7")).emittedKeys()[key])
-        assertEquals("2", withMode(Settings.FF_KEEP).resetCategory(SettingsCategory.Performance).emittedKeys()[key])
+        assertEquals("0", Settings.fromJson(JSONObject()).emittedKeys()[key])
+        assertEquals("0", defaults.readFromIni(mapOf(key to "7")).emittedKeys()[key])
+        assertEquals("0", withMode(Settings.FF_KEEP).resetCategory(SettingsCategory.Performance).emittedKeys()[key])
     }
 
     @Test

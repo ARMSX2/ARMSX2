@@ -238,7 +238,7 @@ data class FrameLimitSettings(
      *  float scalar. */
     val nominalSpeedPercent: Int = 100,
     /** EmuCore/GS/FastForwardResolution. */
-    val fastForwardResolution: Int = Settings.FF_NATIVE,
+    val fastForwardResolution: Int = Settings.FF_AUTO,
     /** Max presented-FPS cap, independent of [nominalSpeedPercent] and the Speed
      *  Limit %. 0 = off. When > 0 the native side caps the DISPLAY frame rate by
      *  dropping presents on the GS thread while emulation keeps running full
@@ -2327,7 +2327,7 @@ data class Settings(
         const val FF_AUTO = 0
         const val FF_KEEP = 1
         const val FF_NATIVE = 2
-        fun resolutionChoice(value: Int): Int = if (value in FF_AUTO..FF_NATIVE) value else FF_NATIVE
+        fun resolutionChoice(value: Int): Int = if (value in FF_AUTO..FF_NATIVE) value else FF_AUTO
 
         /** Values of the thread choices ([CpuSettings.vu1ThreadChoice], [CpuSettings.iopThreadChoice],
          *  [DisplaySettings.gsSplitChoice]), as the core reads them. */

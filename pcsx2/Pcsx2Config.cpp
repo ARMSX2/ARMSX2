@@ -1065,7 +1065,7 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapEntry(VsyncQueueSize);
 	SettingsWrapIntEnumEx(FastForwardResolution, "FastForwardResolution");
 	if (FastForwardResolution > FastForwardResolutionMode::Native)
-		FastForwardResolution = FastForwardResolutionMode::Native;
+		FastForwardResolution = FastForwardResolutionMode::Auto;
 #ifdef __ANDROID__
 	SettingsWrapEntry(PanelSync);
 #endif
