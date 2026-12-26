@@ -341,6 +341,24 @@ TEST(GamePanels, DrakengardLeavesAloneWhatTheGameTakesOff)
 	EXPECT_FALSE(later.Update(GAME, own.Bytes(), 0, false));
 	EXPECT_EQ(WordAt(own.Bytes(), LEFT_OUT), 1u);
 
+	// In a state that was saved with our marks alone these go, or what the game leaves out later would look like ours.
+	GuestMemory marks = Playing();
+	marks.Put<u32>(LEFT_OUT, 0x30000);
+	EXPECT_TRUE(AfterLoading().Update(GAME, marks.Bytes(), 0, false));
+	EXPECT_EQ(marks.Bytes(), Playing().Bytes());
+
+	// The page draws them all the same, and goes away again.
+	for (const u32 part : {1u, 2u, 3u})
+	{
+		GuestMemory left_out = Playing();
+		left_out.Put<u32>(LEFT_OUT, part);
+		OwnDisplay page;
+		EXPECT_TRUE(page.Update(GAME, left_out.Bytes(), ~Bit(Item::Other), false));
+		EXPECT_EQ(WordAt(left_out.Bytes(), LEFT_OUT) & (part | part << 16), part) << "without our mark";
+		EXPECT_TRUE(page.Update(GAME, left_out.Bytes(), 0, false));
+		EXPECT_EQ(WordAt(left_out.Bytes(), LEFT_OUT), part);
+	}
+
 	GuestMemory dragon = Playing();
 	dragon.Put<u32>(PLAY, 4);
 	OwnDisplay flying;

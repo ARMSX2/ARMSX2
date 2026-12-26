@@ -53,8 +53,11 @@ namespace GamePanels
 				{Bit(Item::Map), RADAR, RADAR_BITS, UNSEEN, m.Read(TALK) ? 0 : SEEN, (m.Read(RADAR) & RADAR_BITS) == UNSEEN}};
 			for (const auto& [items, part] : {std::pair{Bit(Item::Health) | Bit(Item::Magic) | Bit(Item::Style), STATUS}, {Bit(Item::Score), COUNTER}})
 			{
-				const u32 both = part | part << OURS;
-				switches.push_back({items, LEFT_OUT, both, both, 0, (m.Read(LEFT_OUT) & part << OURS) != 0});
+				const u32 both = part | part << OURS, now = m.Read(LEFT_OUT) & both;
+				// The mission itself leaves it out, so it is not to come back when the page goes.
+				if (now == part)
+					continue;
+				switches.push_back({items, LEFT_OUT, both, both, 0, (now & part << OURS) != 0});
 			}
 			return switches;
 		}
