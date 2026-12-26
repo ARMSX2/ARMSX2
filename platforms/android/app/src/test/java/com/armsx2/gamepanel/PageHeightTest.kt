@@ -153,6 +153,7 @@ class PageHeightTest {
         PanelGame.SamuraiChamploo to listOf(SamuraiChamplooGaugesTest.frame()),
         PanelGame.BatmanBegins to listOf(BatmanBeginsGaugesTest.frame()),
         PanelGame.SonicHeroes to listOf(SonicHeroesGaugesTest.frame()),
+        PanelGame.SonicUnleashed to listOf(SonicUnleashedGaugesTest.day(), SonicUnleashedGaugesTest.night(), SonicUnleashedGaugesTest.temple()),
         PanelGame.DownhillDomination to listOf(1, 10).map { riders ->
             frame().also { v ->
                 val values = intArrayOf(99, 3599, 999999, 1000, 1000, 4, 99, riders, riders) + IntArray(riders) { if (it == 0) 0 else 1000 }

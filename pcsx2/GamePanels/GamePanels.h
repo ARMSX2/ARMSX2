@@ -105,6 +105,7 @@ namespace GamePanels
 		SamuraiChamploo,
 		BatmanBegins,
 		SonicHeroes,
+		SonicUnleashed,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -962,6 +963,45 @@ namespace GamePanels
 		HEROES_CHARGING,
 		HEROES_READY,
 		HEROES_BURNING,
+	};
+
+	/// What Points holds in Sonic Unleashed. Shares are in thousandths, times in thousandths of a second, places on the map in
+	/// hundredths of its unit and turns in tenths of a degree, clockwise.
+	enum UnleashedValue : u32
+	{
+		UNLEASHED_PARTS, // what the game shows now, an UnleashedPart each
+		UNLEASHED_TIME, // what is left in a mission, otherwise what has passed
+		UNLEASHED_TARGET_TIME,
+		UNLEASHED_MEDAL, // the one for that time: 0 to 2 for S, A and B, and 3 when they are gone
+		UNLEASHED_LIFE_COUNT,
+		UNLEASHED_COUNT, // what a mission has him gather, and how much he needs
+		UNLEASHED_GOAL,
+		UNLEASHED_RINGS,
+		UNLEASHED_CELLS, // the parts of the boost gauge
+		UNLEASHED_ENERGY,
+		UNLEASHED_VITAL, // the Werehog's health
+		UNLEASHED_RAGE, // the gauge below it
+		UNLEASHED_SUNS,
+		UNLEASHED_MOONS,
+		UNLEASHED_FLOOR_X, // where he is on the picture "floor", from its middle
+		UNLEASHED_FLOOR_Y,
+		UNLEASHED_FLOOR_RADIUS, // from the middle of the picture to its sides
+		UNLEASHED_FLOOR_TURN,
+		UNLEASHED_RING_TURN,
+		UNLEASHED_ARROW_TURN,
+	};
+
+	enum UnleashedPart : s32
+	{
+		UNLEASHED_CLOCK = 1,
+		UNLEASHED_TARGET = 2,
+		UNLEASHED_LIVES = 4,
+		UNLEASHED_MISSION = 8,
+		UNLEASHED_BOOST = 0x10, // with the rings
+		UNLEASHED_HEALTH = 0x20,
+		UNLEASHED_MEDALS = 0x40,
+		UNLEASHED_MAP = 0x80,
+		UNLEASHED_HURRY = 0x100, // the clock runs down and is red
 	};
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that

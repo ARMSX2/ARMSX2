@@ -836,6 +836,7 @@
     <ClCompile Include="GamePanels\SamuraiChamploo.cpp" />
     <ClCompile Include="GamePanels\BatmanBegins.cpp" />
     <ClCompile Include="GamePanels\SonicHeroes.cpp" />
+    <ClCompile Include="GamePanels\SonicUnleashed.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />
