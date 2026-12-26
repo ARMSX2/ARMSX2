@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <string>
+#include <string_view>
 
 namespace GamePanels
 {
@@ -94,24 +94,31 @@ namespace GamePanels
 
 		Goal GoalOf(const Memory& m, u32 part)
 		{
-			const u32 name = PictureOf(m, part) + NAME;
-			constexpr const char* KEYS[] = {"a_green", "b_blue", "c_yellow", "d_red"};
-			if (m.Text(name, "ib_vulturechase"))
-				return {Sign::Chased};
-			if (m.Text(name, "e_chase_bar"))
-				return {Sign::Bar};
-			if (m.Text(name, "e_chase_bar_spider"))
-				return {Sign::Chaser};
-			if ((m.Read(name) & 0xffffff) == 0x5f6269) // "ib_"
-				return {Sign::Count};
-			for (u32 key = 0; key < std::size(KEYS); key++)
+			struct Named
 			{
-				if (m.Text(name, std::string(KEYS[key]) + "_on"))
-					return {Sign::LitKey, key};
-				if (m.Text(name, std::string(KEYS[key]) + "_off"))
-					return {Sign::Key, key};
+				std::string_view name;
+				Goal goal;
+			};
+			constexpr Named NAMES[] = {
+				{"ib_vulturechase", {Sign::Chased}},
+				{"e_chase_bar", {Sign::Bar}},
+				{"e_chase_bar_spider", {Sign::Chaser}},
+				{"a_green_on", {Sign::LitKey, 0}},
+				{"a_green_off", {Sign::Key, 0}},
+				{"b_blue_on", {Sign::LitKey, 1}},
+				{"b_blue_off", {Sign::Key, 1}},
+				{"c_yellow_on", {Sign::LitKey, 2}},
+				{"c_yellow_off", {Sign::Key, 2}},
+				{"d_red_on", {Sign::LitKey, 3}},
+				{"d_red_off", {Sign::Key, 3}},
+			};
+			const u32 name = PictureOf(m, part) + NAME;
+			for (const Named& n : NAMES)
+			{
+				if (m.Text(name, n.name))
+					return n.goal;
 			}
-			return {};
+			return {(m.Read(name) & 0xffffff) == 0x5f6269 ? Sign::Count : Sign::None}; // "ib_"
 		}
 
 		/// The text with the number beside the picture of what is counted.
