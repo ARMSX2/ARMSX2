@@ -80,9 +80,19 @@ namespace GamePanels
 			return true;
 		}
 
-		/// Fills in the marks on the game's small map, the nearest first.
-		void ReadMarks(const Memory& m, u32 map, const Vector& at, Frame& f)
+		/// How many metres the game's small map reaches, from high above the ground more than from the street. In a fight it is less.
+		/// The game has this in a word of its own too, which stands still while the map is off its screen.
+		float ReachOf(const Memory& m, u32 hero, float height)
 		{
+			const u32 region = m.Object(hero + 0x70);
+			const float ground = region && m.Object(region + 0x70) ? m.Read<float>(region + 0xcc) : 0;
+			return 1 / std::max(0.01f - (height - ground) * 0.000015f, 0.004f);
+		}
+
+		/// Fills in the marks on the game's small map, the nearest first.
+		void ReadMarks(const Memory& m, u32 map, const Vector& at, float reach, Frame& f)
+		{
+			const float highest = m.Read<float>(map + 0xc0);
 			struct Mark
 			{
 				float away;
@@ -93,8 +103,8 @@ namespace GamePanels
 			for (u32 i = first; first && i < last && i < first + 256 * 4; i += 4)
 			{
 				const u32 mark = m.Object(i);
-				// Two words keep it from the map: one of the game's and one for its place.
-				if (!mark || !m.Read<u8>(mark + 0x20) || !m.Read<u8>(mark + 0x21))
+				// The game's drawing asks the same, and keeps its answer. That is an old one while the map is off its screen.
+				if (!mark || !m.Read<u8>(mark + 0x20) || m.Read<u8>(mark + 0x23) || m.Read<float>(mark + 0x14) > highest)
 					continue;
 				u32 color;
 				switch (m.Read(mark + 0x1c))
@@ -117,8 +127,11 @@ namespace GamePanels
 				const Vector to = ReadVector(m, mark + 0x10);
 				if (!Within(EastOf(to), -32767, 32767) || !Within(NorthOf(to), -32767, 32767))
 					continue;
-				marks.push_back({std::hypot(to.x - at.x, to.z - at.z), Point(EastOf(to), NorthOf(to)),
-					static_cast<s32>(color << 8 | MARKER_NEAR | MARKER_PLAIN)});
+				const float away = std::hypot(to.x - at.x, to.z - at.z);
+				// Most wait on the rim while they are farther away.
+				const bool waits = m.Read<u8>(mark + 0x22);
+				if (waits || away < reach)
+					marks.push_back({away, Point(EastOf(to), NorthOf(to)), static_cast<s32>(color << 8 | MARKER_PLAIN | (waits ? 0 : MARKER_NEAR))});
 			}
 			std::ranges::stable_sort(marks, {}, &Mark::away);
 			const u32 used = std::min<u32>(marks.size(), MARKER_COUNT);
@@ -186,7 +199,7 @@ namespace GamePanels
 			f[Facing] = std::lround(facing);
 			f[Indoors] = !HasMap(m, game, world, at);
 			if (!f[Indoors])
-				ReadMarks(m, map, at, f);
+				ReadMarks(m, map, at, ReachOf(m, hero, at.y), f);
 			return true;
 		}
 

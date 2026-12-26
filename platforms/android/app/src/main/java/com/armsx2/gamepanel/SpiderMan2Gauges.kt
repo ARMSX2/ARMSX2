@@ -118,11 +118,13 @@ internal class SpiderMan2Gauges : GameGauges() {
         // The first markers go on top.
         for (i in min(v[Field.Nearby], MARKERS) - 1 downTo 0) {
             val marker = Marker(v, i)
-            val x = (marker.east - east) * k
-            val y = (north - marker.north) * k
-            if (hypot(x, y) > RIM - 12) continue
-            disc(CX + x, CY + y, 14f, Pen.BLACK)
-            disc(CX + x, CY + y, 10.5f, marker.color)
+            val dx = (marker.east - east) * k
+            val dy = (north - marker.north) * k
+            // Most of those beyond the rim wait on it, in their direction.
+            val scale = min(1f, (RIM - 12) / max(1f, hypot(dx, dy)))
+            if (marker.near && scale < 1) continue
+            disc(CX + dx * scale, CY + dy * scale, 14f, Pen.BLACK)
+            disc(CX + dx * scale, CY + dy * scale, 10.5f, marker.color)
         }
 
         val row = pick(752f, 720f)

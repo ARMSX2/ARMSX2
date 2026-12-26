@@ -29,6 +29,7 @@ namespace
 		mem.Put(at + 8, z);
 	}
 
+	/// One that waits on the map's rim while it is farther away. What the game's drawing found out about it is not there.
 	void PutMark(GuestMemory& mem, u32 index, u32 kind, float north, float east)
 	{
 		const u32 mark = MARK + index * 0x40;
@@ -36,7 +37,7 @@ namespace
 		PutVector(mem, mark + 0x10, -north, 5, east);
 		mem.Put(mark + 0x1c, kind);
 		mem.Put<u8>(mark + 0x20, 1);
-		mem.Put<u8>(mark + 0x21, 1);
+		mem.Put<u8>(mark + 0x22, 1);
 		mem.Put(MAP + 0xc, MARKS + (index + 1) * 4);
 	}
 
@@ -55,6 +56,7 @@ namespace
 		mem.Put<u32>(MAP + 4, 0x656cd8);
 		mem.Put(MAP + 8, MARKS);
 		mem.Put(MAP + 0xc, MARKS);
+		mem.Put(MAP + 0xc0, 1000.0f);
 		mem.Put(DISPLAY + 0x30, BANNER);
 		mem.Put(0x5e20c4, MENUS);
 		mem.Put<s32>(MENUS + 0x14, -1);
@@ -265,7 +267,7 @@ TEST(GamePanels, SpiderMan2sMarksAreThoseOnTheGamesMap)
 	PutMark(mem, 4, 2, 21, 30);
 	mem.Put<u8>(MARK + 4 * 0x40 + 0x20, 0);
 	PutMark(mem, 5, 2, 21, 30);
-	mem.Put<u8>(MARK + 5 * 0x40 + 0x21, 0);
+	mem.Put<u8>(MARK + 5 * 0x40 + 0x23, 1);
 	PutMark(mem, 6, 3, 20, 70);
 	PutMark(mem, 7, 3, 20, 5000);
 	PutMark(mem, 8, 3, NOT_A_NUMBER, 30);
@@ -277,8 +279,44 @@ TEST(GamePanels, SpiderMan2sMarksAreThoseOnTheGamesMap)
 	{
 		EXPECT_EQ(PointX(f[Points + i * 2]), east[i]) << i;
 		EXPECT_EQ(PointY(f[Points + i * 2]), north[i]) << i;
-		EXPECT_EQ(static_cast<u32>(f[Points + i * 2 + 1]), static_cast<u32>(looks[i]) << 8 | 0xc0) << i;
+		EXPECT_EQ(static_cast<u32>(f[Points + i * 2 + 1]), static_cast<u32>(looks[i]) << 8 | MARKER_PLAIN) << i;
 	}
+}
+
+TEST(GamePanels, SpiderMan2sMarksShowAsFarAsTheGamesMapWould)
+{
+	/// One mark this far south of him. 1 is on the rim, -1 not there, and 0 only where the map reaches it.
+	const auto shows = [](float away, bool waits, float ground, float up) {
+		GuestMemory mem = Playing();
+		PutMark(mem, 0, 2, 20 - away, 30);
+		mem.Put<u8>(MARK + 0x22, waits);
+		// The word of the game for how far its map reaches stands still while the map is off its screen.
+		mem.Put(MAP + 0xbc, 1.0f);
+		mem.Put(HERO + 0x70, REGION);
+		mem.Put(REGION + 0xcc, ground);
+		mem.Put(BODY + 0x34, ground + up);
+		const Frame f = mem.Read(GAME);
+		return f[Nearby] ? f[Points + 1] & s32(MARKER_NEAR) ? 0 : 1 : -1;
+	};
+	for (const float away : {50.0f, 2000.0f})
+		EXPECT_EQ(shows(away, true, 0, 0), 1) << away;
+	EXPECT_EQ(shows(99, false, 0, 0), 0) << "100 metres on the street";
+	EXPECT_EQ(shows(101, false, 0, 0), -1);
+	EXPECT_EQ(shows(99, false, 60, 0), 0) << "the street can be high up";
+	EXPECT_EQ(shows(101, false, 60, 0), -1);
+	EXPECT_EQ(shows(140, false, 0, 200), 0) << "143 from the roofs";
+	EXPECT_EQ(shows(145, false, 0, 200), -1);
+	EXPECT_EQ(shows(249, false, 0, 600), 0) << "and never more than 250";
+	EXPECT_EQ(shows(251, false, 0, 600), -1);
+
+	GuestMemory mem = Playing();
+	PutMark(mem, 0, 2, 25, 30);
+	mem.Put(MAP + 0xc0, 4.0f);
+	EXPECT_EQ(mem.Read(GAME)[Nearby], 0) << "higher up than the map shows";
+	mem.Put(MAP + 0xc0, 5.0f);
+	EXPECT_EQ(mem.Read(GAME)[Nearby], 1);
+	mem.Put<u32>(HERO + 0x70, 0);
+	EXPECT_EQ(mem.Read(GAME)[Nearby], 1);
 }
 
 TEST(GamePanels, SpiderMan2sNearestMarksGoFirst)
