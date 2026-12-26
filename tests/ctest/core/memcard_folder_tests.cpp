@@ -10,6 +10,7 @@
 #include "SIO/Memcard/MemoryCardFolder.h"
 
 #include "Config.h"
+#include "ImGui/ImGuiManager.h"
 
 #include "common/FileSystem.h"
 #include "common/HostVFS.h"
@@ -148,6 +149,31 @@ namespace
 	}
 
 	std::string PageString(const u8* page) { return std::string(reinterpret_cast<const char*>(page), FolderMemoryCard::PageSize); }
+
+#ifndef _WIN32
+	// While one of these lives, no file can be written: a write to it fails as it does on a full disk.
+	class NoFileCanGrow
+	{
+	public:
+		NoFileCanGrow()
+		{
+			m_handler = std::signal(SIGXFSZ, SIG_IGN);
+			EXPECT_EQ(getrlimit(RLIMIT_FSIZE, &m_limit), 0);
+			rlimit none = m_limit;
+			none.rlim_cur = 0;
+			EXPECT_EQ(setrlimit(RLIMIT_FSIZE, &none), 0);
+		}
+		~NoFileCanGrow()
+		{
+			EXPECT_EQ(setrlimit(RLIMIT_FSIZE, &m_limit), 0);
+			std::signal(SIGXFSZ, m_handler);
+		}
+
+	private:
+		rlimit m_limit;
+		void (*m_handler)(int);
+	};
+#endif
 
 	constexpr const char* SAVE_DIR = "BESLES-00001";
 	constexpr u32 FILE_SIZE = FolderMemoryCard::ClusterSize; // one cluster
@@ -687,6 +713,27 @@ TEST_F(FolderCardTest, FailedOpenIsReportedOnceAndRetriedAfterTheNextFlush)
 	EXPECT_EQ(PageString(page), std::string(sizeof(page), '\x11'));
 }
 
+#ifndef _WIN32
+// A write the disk refuses stays in the card's memory and goes out with a later flush.
+TEST_F(FolderCardTest, AWriteTheDiskRefusesIsKeptAndWrittenLater)
+{
+	const u32 page = m_card.DataPage(kFileCluster, 0);
+	m_card.FillPage(page, 0x77);
+	{
+		const NoFileCanGrow full;
+		m_card.RegularFlush();
+	}
+	EXPECT_EQ(m_card.ReportedFailures(), 1u);
+	u8 read[FolderMemoryCard::PageSize];
+	m_card.ReadPage(page, read);
+	EXPECT_EQ(PageString(read), std::string(sizeof(read), '\x77'));
+
+	m_card.FillPage(m_card.DataPage(kFileCluster, 1), 0x78);
+	m_card.RegularFlush();
+	EXPECT_EQ(ReadHostFile(SaveDir() / "a.bin"), std::string(FolderMemoryCard::PageSize, '\x77') + std::string(FolderMemoryCard::PageSize, '\x78'));
+}
+#endif
+
 class FileCardConversion : public testing::Test
 {
 protected:
@@ -783,6 +830,29 @@ TEST_F(FileCardConversion, GeneratesParityAndPreservesBothPages)
 	EXPECT_EQ(ReadHostFile(dir.Path() / "card.bin"), data);
 	EXPECT_FALSE(fs::exists(dir.Path() / "card.binx"));
 }
+
+#ifndef _WIN32
+TEST_F(FileCardConversion, AWriteTheDiskRefusesIsShownToThePlayer)
+{
+	static std::string s_shown;
+	s_shown.clear();
+	WriteHostFile(card, std::string(1024, '\xff'));
+	FileMcd_EmuOpen();
+	ASSERT_TRUE(FileMcd_IsPresent(0, 0));
+
+	ImGuiManager::SetOSDMessageHook([](std::string_view, std::string_view text, float) { s_shown.append(text).append("\n"); });
+	const std::string page(512, 'S');
+	s32 saved;
+	{
+		const NoFileCanGrow full;
+		saved = FileMcd_Save(0, 0, reinterpret_cast<const u8*>(page.data()), 0, 512);
+	}
+	ImGuiManager::SetOSDMessageHook(nullptr);
+
+	EXPECT_EQ(saved, 0);
+	EXPECT_NE(s_shown.find("could not be written"), std::string::npos) << s_shown;
+}
+#endif
 
 TEST_F(FileCardConversion, SavesOfAKilledSessionComeBack)
 {

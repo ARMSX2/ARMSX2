@@ -1658,6 +1658,11 @@ bool FolderMemoryCard::WriteToFile(const u8* src, u32 adr, u32 dataLength)
 					failed = true;
 				}
 
+				// A full disk refuses the flush, not the write into the buffer. It has to show here, so
+				// that the page stays cached for a later flush.
+				if (!failed && std::fflush(file) != 0)
+					failed = true;
+
 				if (failed)
 				{
 					std::string hostPath(m_folderName);
