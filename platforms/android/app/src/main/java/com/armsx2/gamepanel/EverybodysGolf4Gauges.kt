@@ -15,7 +15,7 @@ internal class EverybodysGolf4Gauges : GameGauges() {
     private fun ink(font: Bitmap): Bitmap {
         val pixels = IntArray(font.width * font.height)
         font.getPixels(pixels, 0, font.width, 0, 0, font.width, font.height)
-        for (i in pixels.indices) pixels[i] = ((pixels[i] ushr 24) * (pixels[i] and 0xff) / 255 shl 24) or 0xffffff
+        for (i in pixels.indices) pixels[i] = inkOf(pixels[i])
         return Bitmap.createBitmap(pixels, font.width, font.height, Bitmap.Config.ARGB_8888)
     }
 
@@ -267,6 +267,9 @@ internal class EverybodysGolf4Gauges : GameGauges() {
 
         private val CLUBS = listOf("clubs", "putter")
         private val FACES = listOf("ring", "face 0")
+
+        /** The white of a letter, as thick as it is bright. */
+        fun inkOf(pixel: Int): Int = ((pixel ushr 24) * (pixel and 0xff) / 255 shl 24) or 0xffffff
 
         /** The game's text from two values. */
         fun heightOf(first: Int, second: Int): String =

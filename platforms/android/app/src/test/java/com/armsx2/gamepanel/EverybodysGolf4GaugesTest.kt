@@ -35,13 +35,10 @@ class EverybodysGolf4GaugesTest {
     }
 
     @Test fun theColouredLettersHaveNoOutline() {
-        val font = Bitmap.createBitmap(intArrayOf(0xffffffff.toInt(), 0xff000000.toInt(), 0, 0x80ffffff.toInt()), 4, 1, Bitmap.Config.ARGB_8888)
-        val made = EverybodysGolf4Gauges().pictures(mapOf("font" to font, "ring" to font))
-        assertEquals(setOf("font", "ring", "ink"), made.keys)
-        val pixels = IntArray(4)
-        made.getValue("ink").getPixels(pixels, 0, 4, 0, 0, 4, 1)
-        assertEquals(listOf(255, 0, 0, 128), pixels.map { it ushr 24 })
-        assertEquals(setOf("ring"), EverybodysGolf4Gauges().pictures(mapOf("ring" to font)).keys)
+        val letters = listOf(0xffffffff, 0xff000000, 0x00ffffff, 0x80ffffff).map { EverybodysGolf4Gauges.inkOf(it.toInt()) }
+        assertEquals(listOf(255, 0, 0, 128), letters.map { it ushr 24 })
+        assertTrue(letters.all { it and 0xffffff == 0xffffff })
+        assertEquals("nothing to make it from", emptySet<String>(), EverybodysGolf4Gauges().pictures(emptyMap()).keys)
     }
 
     @Test fun theWordsAreThoseOfTheGame() {

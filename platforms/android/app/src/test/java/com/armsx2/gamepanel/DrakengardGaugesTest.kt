@@ -47,10 +47,12 @@ class DrakengardGaugesTest {
             for (i in 0 until count) v.values[DrakengardGauges.CROWD + i] = 9000 shl 16 or (9000 shl 1) or target
         }).shapes.size
         val none = marks(0, 0)
-        assertEquals(none + 5, marks(5, 0))
-        assertEquals("with a glow", none + 10, marks(5, 1))
-        assertEquals(none + GamePanelFrame.CROWD_COUNT, marks(GamePanelFrame.CROWD_COUNT, 0))
-        assertEquals("he is beside the map", none - 1, page({
+        // A unit test of Android has no real pictures, and then only the glow is to be seen.
+        val drawn = if (all.widthOf("soldier") == null) 0 else 1
+        assertEquals(none + 5 * drawn, marks(5, 0))
+        assertEquals("with a glow", none + 5 * drawn + 5, marks(5, 1))
+        assertEquals(none + GamePanelFrame.CROWD_COUNT * (drawn + 1), marks(GamePanelFrame.CROWD_COUNT, 1))
+        assertEquals("he is beside the map", none - drawn, page({
             it.values[Field.Nearby.ordinal] = 0
             it.put(DrakengardGauges.HERO, -1)
         }).shapes.size)
