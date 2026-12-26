@@ -799,20 +799,20 @@ namespace GamePanels
 	/// takes none), and from HALF_LIFE_WEAPONS on the most of the latter.
 	inline constexpr u32 HALF_LIFE_WEAPONS = 16;
 
-	/// In LEGO Batman Members is how many of the two heroes are there, and Points has BRICK_VALUES for each of them.
-	enum BrickHero : u32
+	/// In LEGO Batman Members is how many of the two heroes are there, and Points has LEGO_BATMAN_VALUES for each of them.
+	enum LegoBatmanHero : u32
 	{
-		BRICK_THERE,
-		BRICK_PICTURE, // the number of his picture, or -1 when he has none
-		BRICK_PLAYED, // whether someone plays him; the game has the other one paler and without hearts
-		BRICK_VEHICLE, // whether he is in one, which makes the hearts silver
-		BRICK_HEARTS,
-		BRICK_FULL_HEARTS,
-		BRICK_STUDS, // or -1
-		BRICK_STUD, // the kind of stud next to their number: silver, gold, blue, or purple
-		BRICK_VALUES,
+		LEGO_BATMAN_THERE,
+		LEGO_BATMAN_PICTURE, // the number of his picture, or -1 when he has none
+		LEGO_BATMAN_PLAYED, // whether someone plays him; the game has the other one paler and without hearts
+		LEGO_BATMAN_VEHICLE, // whether he is in one, which makes the hearts silver
+		LEGO_BATMAN_HEARTS,
+		LEGO_BATMAN_FULL_HEARTS,
+		LEGO_BATMAN_STUDS, // or -1
+		LEGO_BATMAN_STUD, // the kind of stud next to their number: silver, gold, blue, or purple
+		LEGO_BATMAN_VALUES,
 	};
-	inline constexpr s32 BRICK_MOST_HEARTS = 12;
+	inline constexpr s32 LEGO_BATMAN_MOST_HEARTS = 12;
 
 	/// In Crash Twinsanity Points holds these instead. The game has everything after the head in its pause menu.
 	enum TwinsanityValue : u32
@@ -1089,63 +1089,63 @@ namespace GamePanels
 	};
 
 	/// What Points holds in Everybody's Golf 4.
-	inline constexpr u32 GOLF_PLAYERS = 2, GOLF_CLUBS = 14, GOLF_PUTTER = 13;
-	enum GolfValue : u32
+	inline constexpr u32 EVERYBODYS_GOLF_PLAYERS = 2, EVERYBODYS_GOLF_CLUBS = 14, EVERYBODYS_GOLF_PUTTER = 13;
+	enum EverybodysGolfValue : u32
 	{
-		GOLF_PARTS, // what the game shows now, a GolfPart each
-		GOLF_HOLE,
-		GOLF_PAR,
-		GOLF_HANDICAP, // of the hole, or 0
-		GOLF_LENGTH, // in yards
-		GOLF_WIND, // in metres a second
-		GOLF_WIND_ANGLE, // where it blows to on the screen, in tenths of a degree clockwise from ahead
-		GOLF_HEIGHT, // the game's own text of up to 8 letters, in two values
-		GOLF_CLUB = GOLF_HEIGHT + 2, // from the 1 wood on, with GOLF_PUTTER last
-		GOLF_RANGE, // in yards, or in metres for the putter
-		GOLF_LEFT, // to the hole, in a GolfUnit
-		GOLF_LEFT_UNIT,
-		GOLF_FLIGHT, // how far the ball has come, in hundredths of a yard, or of a metre for the putter
-		GOLF_PLAYERS_FIRST, // a GolfPlayerValue each
+		EVERYBODYS_GOLF_PARTS, // what the game shows now, a EverybodysGolfPart each
+		EVERYBODYS_GOLF_HOLE,
+		EVERYBODYS_GOLF_PAR,
+		EVERYBODYS_GOLF_HANDICAP, // of the hole, or 0
+		EVERYBODYS_GOLF_LENGTH, // in yards
+		EVERYBODYS_GOLF_WIND, // in metres a second
+		EVERYBODYS_GOLF_WIND_ANGLE, // where it blows to on the screen, in tenths of a degree clockwise from ahead
+		EVERYBODYS_GOLF_HEIGHT, // the game's own text of up to 8 letters, in two values
+		EVERYBODYS_GOLF_CLUB = EVERYBODYS_GOLF_HEIGHT + 2, // from the 1 wood on, with EVERYBODYS_GOLF_PUTTER last
+		EVERYBODYS_GOLF_RANGE, // in yards, or in metres for the putter
+		EVERYBODYS_GOLF_LEFT, // to the hole, in a EverybodysGolfUnit
+		EVERYBODYS_GOLF_LEFT_UNIT,
+		EVERYBODYS_GOLF_FLIGHT, // how far the ball has come, in hundredths of a yard, or of a metre for the putter
+		EVERYBODYS_GOLF_PLAYERS_FIRST, // a EverybodysGolfPlayerValue each
 	};
 
-	enum GolfPart : s32
+	enum EverybodysGolfPart : s32
 	{
-		GOLF_HAS_HOLE = 1,
-		GOLF_HAS_HEIGHT = 2,
-		GOLF_HAS_WIND = 4,
-		GOLF_WIND_IS_SECRET = 8, // the game has a question mark for its speed
-		GOLF_HAS_CLUB = 0x10,
-		GOLF_HAS_LEFT = 0x20,
-		GOLF_HAS_FLIGHT = 0x40,
-		GOLF_HAS_PLAYERS = 0x80,
+		EVERYBODYS_GOLF_HAS_HOLE = 1,
+		EVERYBODYS_GOLF_HAS_HEIGHT = 2,
+		EVERYBODYS_GOLF_HAS_WIND = 4,
+		EVERYBODYS_GOLF_WIND_IS_SECRET = 8, // the game has a question mark for its speed
+		EVERYBODYS_GOLF_HAS_CLUB = 0x10,
+		EVERYBODYS_GOLF_HAS_LEFT = 0x20,
+		EVERYBODYS_GOLF_HAS_FLIGHT = 0x40,
+		EVERYBODYS_GOLF_HAS_PLAYERS = 0x80,
 	};
 
-	enum GolfUnit : s32
+	enum EverybodysGolfUnit : s32
 	{
-		GOLF_YARDS,
-		GOLF_YARD_TENTHS,
-		GOLF_METRES,
-		GOLF_METRE_TENTHS,
-		GOLF_CENTIMETRES,
+		EVERYBODYS_GOLF_YARDS,
+		EVERYBODYS_GOLF_YARD_TENTHS,
+		EVERYBODYS_GOLF_METRES,
+		EVERYBODYS_GOLF_METRE_TENTHS,
+		EVERYBODYS_GOLF_CENTIMETRES,
 	};
 
-	enum GolfPlayerValue : u32
+	enum EverybodysGolfPlayerValue : u32
 	{
-		GOLF_LOOK, // 0, or a GolfLook each
-		GOLF_SCORE, // the holes he is up in a match, or the strokes above par
-		GOLF_STROKES, // on this hole, with the one he is about to play, or 0
-		GOLF_POINTS,
-		GOLF_RANK, // in a tournament, or 0
-		GOLF_PLAYER_VALUES,
+		EVERYBODYS_GOLF_LOOK, // 0, or a EverybodysGolfLook each
+		EVERYBODYS_GOLF_SCORE, // the holes he is up in a match, or the strokes above par
+		EVERYBODYS_GOLF_STROKES, // on this hole, with the one he is about to play, or 0
+		EVERYBODYS_GOLF_POINTS,
+		EVERYBODYS_GOLF_RANK, // in a tournament, or 0
+		EVERYBODYS_GOLF_PLAYER_VALUES,
 	};
 
-	enum GolfLook : s32
+	enum EverybodysGolfLook : s32
 	{
-		GOLF_IS_SHOWN = 1,
-		GOLF_IS_NOW = 2, // it is his turn
-		GOLF_IS_IN = 4, // he is done with the hole
-		GOLF_IS_MATCH = 8,
-		GOLF_HAS_POINTS = 0x10,
+		EVERYBODYS_GOLF_IS_SHOWN = 1,
+		EVERYBODYS_GOLF_IS_NOW = 2, // it is his turn
+		EVERYBODYS_GOLF_IS_IN = 4, // he is done with the hole
+		EVERYBODYS_GOLF_IS_MATCH = 8,
+		EVERYBODYS_GOLF_HAS_POINTS = 0x10,
 	};
 
 	/// What Points holds in The Sopranos. The bars are in thousandths.
@@ -1195,19 +1195,19 @@ namespace GamePanels
 	};
 
 	/// What Points holds in Ape Escape 2.
-	inline constexpr u32 APE_BUTTONS = 4, APE_GADGET_KINDS = 12, APE_COOKIES = 5, APE_FACES = 15;
-	enum ApeValue : u32
+	inline constexpr u32 APE_ESCAPE_BUTTONS = 4, APE_ESCAPE_GADGET_KINDS = 12, APE_ESCAPE_COOKIES = 5, APE_ESCAPE_FACES = 15;
+	enum ApeEscapeValue : u32
 	{
-		APE_HAS_COOKIES, // not in the training
-		APE_COOKIES_WHOLE,
-		APE_COOKIE_BROKEN, // whether the next one is there as well, but broken
-		APE_GADGET, // by the triangle, the circle, the cross and the square: from 1 on, or 0 for none
-		APE_HAND = APE_GADGET + APE_BUTTONS, // the button whose gadget is in hand
-		APE_JACKET, // which of the two jackets stands for his lives
-		APE_LIVES,
-		APE_COINS,
-		APE_LEFT, // the monkeys to catch, or 0 in a place without any
-		APE_FACE, // whose faces they have, from the game's own list
+		APE_ESCAPE_HAS_COOKIES, // not in the training
+		APE_ESCAPE_COOKIES_WHOLE,
+		APE_ESCAPE_COOKIE_BROKEN, // whether the next one is there as well, but broken
+		APE_ESCAPE_GADGET, // by the triangle, the circle, the cross and the square: from 1 on, or 0 for none
+		APE_ESCAPE_HAND = APE_ESCAPE_GADGET + APE_ESCAPE_BUTTONS, // the button whose gadget is in hand
+		APE_ESCAPE_JACKET, // which of the two jackets stands for his lives
+		APE_ESCAPE_LIVES,
+		APE_ESCAPE_COINS,
+		APE_ESCAPE_LEFT, // the monkeys to catch, or 0 in a place without any
+		APE_ESCAPE_FACE, // whose faces they have, from the game's own list
 	};
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that

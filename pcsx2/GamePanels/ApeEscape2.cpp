@@ -75,7 +75,7 @@ namespace GamePanels
 		// ---- The player and the level ----
 
 		constexpr u32 PLAYS = 0x3b20d4, IS_PLAYING = 3, HALTED = 0x3b2104, CHARACTER = 0x3e0664, LIVES = 0x3e0668, HEALTH = 0x3e066c, COINS = 0x3e0670;
-		constexpr s32 HEALTH_OF_COOKIE = 10, MOST_HEALTH = s32(APE_COOKIES) * HEALTH_OF_COOKIE, MOST_LIVES = 99, MOST_COINS = 999;
+		constexpr s32 HEALTH_OF_COOKIE = 10, MOST_HEALTH = s32(APE_ESCAPE_COOKIES) * HEALTH_OF_COOKIE, MOST_LIVES = 99, MOST_COINS = 999;
 
 		/// The gadgets by the buttons, and which of them is in hand.
 		constexpr u32 GADGETS = 0x4d4d1c, IN_HAND = 0x4d4d2c;
@@ -105,32 +105,32 @@ namespace GamePanels
 			}
 			const s32 health = m.Read<s32>(HEALTH), lives = m.Read<s32>(LIVES), coins = m.Read<s32>(COINS), character = m.Read<s32>(CHARACTER);
 			const u32 hand = m.Read(IN_HAND);
-			if (health < 0 || health > MOST_HEALTH || lives < 0 || lives > MOST_LIVES || coins < 0 || coins > MOST_COINS || hand >= APE_BUTTONS)
+			if (health < 0 || health > MOST_HEALTH || lives < 0 || lives > MOST_LIVES || coins < 0 || coins > MOST_COINS || hand >= APE_ESCAPE_BUTTONS)
 				return false;
 			s32* const out = &f[Points];
-			for (u32 i = 0; i < APE_BUTTONS; i++)
+			for (u32 i = 0; i < APE_ESCAPE_BUTTONS; i++)
 			{
 				const u32 gadget = m.Read(GADGETS + i * 4);
-				if (gadget > APE_GADGET_KINDS)
+				if (gadget > APE_ESCAPE_GADGET_KINDS)
 					return false;
-				out[APE_GADGET + i] = s32(gadget);
+				out[APE_ESCAPE_GADGET + i] = s32(gadget);
 			}
-			out[APE_HAND] = s32(hand);
-			out[APE_LIVES] = lives;
-			out[APE_COINS] = coins;
-			out[APE_JACKET] = character == 3 || character == 4;
+			out[APE_ESCAPE_HAND] = s32(hand);
+			out[APE_ESCAPE_LIVES] = lives;
+			out[APE_ESCAPE_COINS] = coins;
+			out[APE_ESCAPE_JACKET] = character == 3 || character == 4;
 			const u32 cookies = m.Read(display + SHOWS_COOKIES) & 0xffff;
 			if (cookies == COOKIES_ON || cookies == COOKIES_TAKEN)
 			{
-				out[APE_HAS_COOKIES] = 1;
-				out[APE_COOKIES_WHOLE] = health / HEALTH_OF_COOKIE;
-				out[APE_COOKIE_BROKEN] = health % HEALTH_OF_COOKIE != 0;
+				out[APE_ESCAPE_HAS_COOKIES] = 1;
+				out[APE_ESCAPE_COOKIES_WHOLE] = health / HEALTH_OF_COOKIE;
+				out[APE_ESCAPE_COOKIE_BROKEN] = health % HEALTH_OF_COOKIE != 0;
 			}
 			const s32 left = m.Read<s32>(MONKEYS_LEFT), face = m.Read<s32>(MONKEY_FACE);
-			if (HasMonkeys(m) && left > 0 && left <= MOST_MONKEYS && face >= 0 && face < s32(APE_FACES))
+			if (HasMonkeys(m) && left > 0 && left <= MOST_MONKEYS && face >= 0 && face < s32(APE_ESCAPE_FACES))
 			{
-				out[APE_LEFT] = left;
-				out[APE_FACE] = face;
+				out[APE_ESCAPE_LEFT] = left;
+				out[APE_ESCAPE_FACE] = face;
 			}
 			return true;
 		}

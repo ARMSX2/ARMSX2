@@ -51,8 +51,8 @@ namespace
 		return mem;
 	}
 
-	s32 Of(const Frame& f, u32 hero, GamePanels::BrickHero what) { return f[Points + hero * GamePanels::BRICK_VALUES + what]; }
-	s32 First(const GuestMemory& mem, GamePanels::BrickHero what) { return Of(mem.Read(GAME), 0, what); }
+	s32 Of(const Frame& f, u32 hero, GamePanels::LegoBatmanHero what) { return f[Points + hero * GamePanels::LEGO_BATMAN_VALUES + what]; }
+	s32 First(const GuestMemory& mem, GamePanels::LegoBatmanHero what) { return Of(mem.Read(GAME), 0, what); }
 } // namespace
 
 TEST(GamePanels, LegoBatmanIsTheUsDisc)
@@ -67,11 +67,11 @@ TEST(GamePanels, ReadsLegoBatman)
 	const Frame f = Playing().Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Members], 2);
-	constexpr s32 HEROES_ARE[2][BRICK_VALUES] = {{1, 0, 1, 0, 4, 3, 23630, 1}, {1, 1, 0, 0, 0, 0, 0, 2}};
+	constexpr s32 HEROES_ARE[2][LEGO_BATMAN_VALUES] = {{1, 0, 1, 0, 4, 3, 23630, 1}, {1, 1, 0, 0, 0, 0, 0, 2}};
 	for (u32 hero = 0; hero < 2; hero++)
 	{
-		for (u32 i = 0; i < BRICK_VALUES; i++)
-			EXPECT_EQ(Of(f, hero, BrickHero(i)), HEROES_ARE[hero][i]) << hero << ", " << i;
+		for (u32 i = 0; i < LEGO_BATMAN_VALUES; i++)
+			EXPECT_EQ(Of(f, hero, LegoBatmanHero(i)), HEROES_ARE[hero][i]) << hero << ", " << i;
 	}
 }
 
@@ -82,8 +82,8 @@ TEST(GamePanels, LegoBatmanCountsHealthInHearts)
 	const auto expect = [&](u8 most, s8 now, s32 hearts, s32 full) {
 		mem.Put(BATMAN + 0x15de, most);
 		mem.Put(BATMAN + 0x15df, now);
-		EXPECT_EQ(First(mem, BRICK_HEARTS), hearts) << int(most) << ", " << int(now);
-		EXPECT_EQ(First(mem, BRICK_FULL_HEARTS), full) << int(most) << ", " << int(now);
+		EXPECT_EQ(First(mem, LEGO_BATMAN_HEARTS), hearts) << int(most) << ", " << int(now);
+		EXPECT_EQ(First(mem, LEGO_BATMAN_FULL_HEARTS), full) << int(most) << ", " << int(now);
 	};
 	expect(8, 1, 4, 1);
 	expect(8, 0, 4, 0);
@@ -91,14 +91,14 @@ TEST(GamePanels, LegoBatmanCountsHealthInHearts)
 	expect(7, 7, 4, 4);
 	expect(8, 100, 4, 4);
 	expect(0, 5, 1, 1);
-	expect(200, 100, BRICK_MOST_HEARTS, BRICK_MOST_HEARTS);
+	expect(200, 100, LEGO_BATMAN_MOST_HEARTS, LEGO_BATMAN_MOST_HEARTS);
 	mem.Put<u32>(HALVES, 0);
 	expect(4, 3, 4, 3);
 	// A vehicle's health is never counted in halves.
 	mem.Put<u32>(HALVES, 1);
 	mem.Put(BATMAN + 0x1170, CAR);
 	expect(4, 3, 4, 3);
-	EXPECT_EQ(First(mem, BRICK_VEHICLE), 1);
+	EXPECT_EQ(First(mem, LEGO_BATMAN_VEHICLE), 1);
 }
 
 TEST(GamePanels, LegoBatmanHasAPictureForEachHeroAndSuit)
@@ -108,7 +108,7 @@ TEST(GamePanels, LegoBatmanHasAPictureForEachHeroAndSuit)
 	const auto expect = [&](s16 number, u32 suit, s32 picture) {
 		mem.Put(BATMAN + 0x15c8, number);
 		mem.Put(BATMAN + 0x115c, SUITS + suit);
-		EXPECT_EQ(First(mem, BRICK_PICTURE), picture) << number << ", " << suit;
+		EXPECT_EQ(First(mem, LEGO_BATMAN_PICTURE), picture) << number << ", " << suit;
 	};
 	// Batman, Batgirl, Robin, and Nightwing
 	constexpr s32 WEARING[4][5] = {{0, 10, 9, 8, 11}, {12, 107, 106, 105, 108}, {1, 29, 30, 28, 27}, {23, 111, 112, 110, 109}};
@@ -130,9 +130,9 @@ TEST(GamePanels, LegoBatmanHasAPictureForEachHeroAndSuit)
 	expect(0, 0x50, 10);
 	mem.Put<u16>(CAR + 0x15c8, 130);
 	mem.Put(BATMAN + 0x1170, CAR);
-	EXPECT_EQ(First(mem, BRICK_PICTURE), 58);
+	EXPECT_EQ(First(mem, LEGO_BATMAN_PICTURE), 58);
 	mem.Put<u32>(BATMAN + 0x1430, 0x800);
-	EXPECT_EQ(First(mem, BRICK_PICTURE), 10);
+	EXPECT_EQ(First(mem, LEGO_BATMAN_PICTURE), 10);
 }
 
 TEST(GamePanels, LegoBatmanCountsStuds)
@@ -147,15 +147,15 @@ TEST(GamePanels, LegoBatmanCountsStuds)
 	for (const auto& kind : KINDS)
 	{
 		mem.Put(STUDS_1 + 8, kind.picture);
-		EXPECT_EQ(First(mem, BRICK_STUD), kind.kind) << kind.picture;
+		EXPECT_EQ(First(mem, LEGO_BATMAN_STUD), kind.kind) << kind.picture;
 	}
 	mem.Put<u32>(STUDS_1, 0xffffffff);
-	EXPECT_EQ(First(mem, BRICK_STUDS), 999999999);
+	EXPECT_EQ(First(mem, LEGO_BATMAN_STUDS), 999999999);
 	mem.Put<u32>(BATMAN + 0xba0, 0);
 	mem.Put<s16>(8, 160);
-	EXPECT_EQ(First(mem, BRICK_STUDS), -1);
-	EXPECT_EQ(First(mem, BRICK_STUD), 0);
-	EXPECT_EQ(First(mem, BRICK_HEARTS), 4);
+	EXPECT_EQ(First(mem, LEGO_BATMAN_STUDS), -1);
+	EXPECT_EQ(First(mem, LEGO_BATMAN_STUD), 0);
+	EXPECT_EQ(First(mem, LEGO_BATMAN_HEARTS), 4);
 }
 
 TEST(GamePanels, LegoBatmanCanHaveOneHero)
@@ -166,10 +166,10 @@ TEST(GamePanels, LegoBatmanCanHaveOneHero)
 	const Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Members], 1);
-	EXPECT_EQ(Of(f, 0, BRICK_THERE), 0);
-	EXPECT_EQ(Of(f, 0, BRICK_PICTURE), -1);
-	EXPECT_EQ(Of(f, 1, BRICK_THERE), 1);
-	EXPECT_EQ(Of(f, 1, BRICK_PICTURE), 1);
+	EXPECT_EQ(Of(f, 0, LEGO_BATMAN_THERE), 0);
+	EXPECT_EQ(Of(f, 0, LEGO_BATMAN_PICTURE), -1);
+	EXPECT_EQ(Of(f, 1, LEGO_BATMAN_THERE), 1);
+	EXPECT_EQ(Of(f, 1, LEGO_BATMAN_PICTURE), 1);
 	ExpectRejected<u32>(mem, GAME, HEROES + 4, 0, "nobody is there");
 }
 

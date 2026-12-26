@@ -87,29 +87,29 @@ TEST(GamePanels, ApeEscape2ShowsWhatTheGameShows)
 	const Frame f = InThePark().Read(GAME);
 	ASSERT_EQ(f[Valid], 1);
 	const s32 expected[] = {1, 3, 1, 9, 10, 11, 12, 2, 0, 12, 47, 3, 11};
-	static_assert(std::size(expected) == APE_FACE + 1);
+	static_assert(std::size(expected) == APE_ESCAPE_FACE + 1);
 	for (size_t i = 0; i < std::size(expected); i++)
 		EXPECT_EQ(f[Points + i], expected[i]) << i;
 
 	for (const auto& [health, whole, broken] : {std::tuple(50, 5, 0), std::tuple(41, 4, 1), std::tuple(10, 1, 0), std::tuple(9, 0, 1), std::tuple(0, 0, 0)})
 	{
 		const GuestMemory mem = With([&](GuestMemory& m) { m.Put(0x3e066c, health); });
-		EXPECT_EQ(Value(mem, APE_COOKIES_WHOLE), whole) << health;
-		EXPECT_EQ(Value(mem, APE_COOKIE_BROKEN), broken) << health;
+		EXPECT_EQ(Value(mem, APE_ESCAPE_COOKIES_WHOLE), whole) << health;
+		EXPECT_EQ(Value(mem, APE_ESCAPE_COOKIE_BROKEN), broken) << health;
 	}
 	for (const auto& [character, jacket] : {std::pair(1, 0), std::pair(2, 0), std::pair(3, 1), std::pair(4, 1), std::pair(5, 0)})
-		EXPECT_EQ(Value(With([&](GuestMemory& m) { m.Put(0x3e0664, character); }), APE_JACKET), jacket) << character;
+		EXPECT_EQ(Value(With([&](GuestMemory& m) { m.Put(0x3e0664, character); }), APE_ESCAPE_JACKET), jacket) << character;
 
 	// The training has none, and says nothing of them.
 	const GuestMemory training = With([](GuestMemory& mem) { mem.Put(COOKIES, 0xabcd0000u); });
-	for (const u32 value : {APE_HAS_COOKIES, APE_COOKIES_WHOLE, APE_COOKIE_BROKEN})
+	for (const u32 value : {APE_ESCAPE_HAS_COOKIES, APE_ESCAPE_COOKIES_WHOLE, APE_ESCAPE_COOKIE_BROKEN})
 		EXPECT_EQ(Value(training, value), 0) << value;
-	EXPECT_EQ(Value(training, APE_LIVES), 12);
+	EXPECT_EQ(Value(training, APE_ESCAPE_LIVES), 12);
 }
 
 TEST(GamePanels, ApeEscape2CountsMonkeysOnlyWhereThereAreAny)
 {
-	const auto left = [](u32 level) { return Value(With([&](GuestMemory& mem) { mem.Put(0x3b2118, level); }), APE_LEFT); };
+	const auto left = [](u32 level) { return Value(With([&](GuestMemory& mem) { mem.Put(0x3b2118, level); }), APE_ESCAPE_LEFT); };
 	EXPECT_EQ(left(PARK), 3);
 	EXPECT_EQ(left(BOSS), 3);
 	EXPECT_EQ(left(HOLE), 0) << "what is left of the level before";
@@ -118,16 +118,16 @@ TEST(GamePanels, ApeEscape2CountsMonkeysOnlyWhereThereAreAny)
 	EXPECT_EQ(left(47), 0) << "no level";
 	const auto changed = [](u32 address, s32 value) { return With([&](GuestMemory& mem) { mem.Put(address, value); }); };
 	for (const s32 count : {-1, 0, 100})
-		EXPECT_EQ(Value(changed(0x53c0c8, count), APE_LEFT), 0) << count;
-	EXPECT_EQ(Value(changed(0x53c0c8, 99), APE_LEFT), 99);
+		EXPECT_EQ(Value(changed(0x53c0c8, count), APE_ESCAPE_LEFT), 0) << count;
+	EXPECT_EQ(Value(changed(0x53c0c8, 99), APE_ESCAPE_LEFT), 99);
 	for (const s32 face : {-1, 15})
-		EXPECT_EQ(Value(changed(0x53c0c4, face), APE_LEFT), 0) << face;
-	EXPECT_EQ(Value(changed(0x53c0c4, 14), APE_FACE), 14);
+		EXPECT_EQ(Value(changed(0x53c0c4, face), APE_ESCAPE_LEFT), 0) << face;
+	EXPECT_EQ(Value(changed(0x53c0c4, 14), APE_ESCAPE_FACE), 14);
 	const GuestMemory without = With([](GuestMemory& mem) {
 		mem.Put(0x536468, 0);
 		mem.Put(PARK * 0x30 + 4, 1);
 	});
-	EXPECT_EQ(Value(without, APE_LEFT), 0) << "no levels are loaded";
+	EXPECT_EQ(Value(without, APE_ESCAPE_LEFT), 0) << "no levels are loaded";
 	EXPECT_EQ(without.Read(GAME)[Valid], 1);
 }
 

@@ -88,11 +88,11 @@ namespace GamePanels
 		{
 			const u32 vehicle = m.Object(hero + RIDES), studs = m.Object(hero + STUDS);
 			const bool played = m.Read<u8>(hero + STATE) & PLAYED;
-			out[BRICK_PICTURE] = PictureOf(m, hero, vehicle);
-			out[BRICK_PLAYED] = played;
-			out[BRICK_STUDS] = studs ? std::min(m.Read(studs), 999999999u) : -1;
-			out[BRICK_STUD] = studs ? StudOf(m.Read<s16>(studs + 8)) : 0;
-			out[BRICK_VEHICLE] = vehicle != 0;
+			out[LEGO_BATMAN_PICTURE] = PictureOf(m, hero, vehicle);
+			out[LEGO_BATMAN_PLAYED] = played;
+			out[LEGO_BATMAN_STUDS] = studs ? std::min(m.Read(studs), 999999999u) : -1;
+			out[LEGO_BATMAN_STUD] = studs ? StudOf(m.Read<s16>(studs + 8)) : 0;
+			out[LEGO_BATMAN_VEHICLE] = vehicle != 0;
 			if (!played)
 				return;
 			s32 most = m.Read<u8>(hero + MOST_HEALTH), now = m.Read<s8>(hero + HEALTH);
@@ -103,8 +103,8 @@ namespace GamePanels
 				most = (most + 1) / 2;
 				now = (now + 1) / 2;
 			}
-			out[BRICK_HEARTS] = std::min<s32>(most, BRICK_MOST_HEARTS);
-			out[BRICK_FULL_HEARTS] = std::clamp(now, 0, out[BRICK_HEARTS]);
+			out[LEGO_BATMAN_HEARTS] = std::min<s32>(most, LEGO_BATMAN_MOST_HEARTS);
+			out[LEGO_BATMAN_FULL_HEARTS] = std::clamp(now, 0, out[LEGO_BATMAN_HEARTS]);
 		}
 
 		bool ReadLegoBatman(const Memory& m, Frame& f)
@@ -116,12 +116,12 @@ namespace GamePanels
 			for (u32 i = 0; i < 2; i++)
 			{
 				const u32 hero = m.Object(HEROES + i * 4);
-				f[Points + i * BRICK_VALUES + BRICK_PICTURE] = -1;
+				f[Points + i * LEGO_BATMAN_VALUES + LEGO_BATMAN_PICTURE] = -1;
 				if (!hero)
 					continue;
 				f[Members]++;
-				f[Points + i * BRICK_VALUES + BRICK_THERE] = 1;
-				ReadHero(m, hero, &f[Points + i * BRICK_VALUES]);
+				f[Points + i * LEGO_BATMAN_VALUES + LEGO_BATMAN_THERE] = 1;
+				ReadHero(m, hero, &f[Points + i * LEGO_BATMAN_VALUES]);
 			}
 			return f[Members] > 0;
 		}
