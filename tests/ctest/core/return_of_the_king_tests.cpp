@@ -181,6 +181,30 @@ TEST(GamePanels, TakesReturnOfTheKingsDisplayAway)
 	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), Bit(Item::Health), false)) << "no display";
 }
 
+// The panel stays for some seconds after its last reading. The game may do anything with its display in that time.
+TEST(GamePanels, ReturnOfTheKingsDisplayIsWholeOnceTheGameDrawsSomethingElse)
+{
+	for (const auto& [address, value, what] : {std::tuple{DRAWN, 0u, "a film"}, {PAGE, MENU_AT, "another page"}})
+	{
+		GuestMemory mem = Playing();
+		OwnDisplay display;
+		ASSERT_TRUE(display.Update(GAME, mem.Bytes(), Bit(Item::Health), false));
+		mem.Put(address, value);
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), Bit(Item::Health), false)) << what;
+		GuestMemory expected = Playing();
+		expected.Put(address, value);
+		EXPECT_EQ(mem.Bytes(), expected.Bytes()) << what;
+		EXPECT_FALSE(display.Update(GAME, mem.Bytes(), Bit(Item::Health), false)) << what;
+
+		// And away again when the game goes on, or from a state that was saved in between.
+		mem.Put(address, address == PAGE ? PAGE_AT : 1u);
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), Bit(Item::Health), false)) << what;
+		mem.Put(address, value);
+		EXPECT_TRUE(AfterLoading().Update(GAME, mem.Bytes(), 0, false)) << what;
+		EXPECT_EQ(mem.Bytes(), expected.Bytes()) << what;
+	}
+}
+
 // ---- The pictures ----
 
 namespace

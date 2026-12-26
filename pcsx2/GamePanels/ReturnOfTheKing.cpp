@@ -45,12 +45,16 @@ namespace GamePanels
 			return text;
 		}
 
+		/// In a film and with another page the game does not draw its display, but it can do something else with it, such as clear
+		/// it away. So the kind goes back at once, and not only when the panel's page is gone.
 		std::vector<Switch> KingSwitches(const Memory& m)
 		{
 			const u32 all = m.Object(DISPLAY);
 			if (!all)
 				return {};
-			const Switch switches[] = {{Bit(Item::Health), all + STATE, KIND, NO_KIND, GROUP, true, all + DESCRIPTION}};
+			const bool drawn = m.Read(DRAWN) == 1 && m.Read(all + PARENT) == m.Read(PAGE);
+			const u32 items = Bit(Item::Health) | (drawn ? 0 : Bit(Item::Other));
+			const Switch switches[] = {{items, all + STATE, KIND, NO_KIND, GROUP, true, all + DESCRIPTION}};
 			return FixedSwitches(m, switches);
 		}
 
