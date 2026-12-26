@@ -220,6 +220,9 @@ TEST(GamePanels, DrakengardFindsTheSoldiersWhoStand)
 TEST(GamePanels, DrakengardHasRoomForManySoldiers)
 {
 	GuestMemory mem = Playing();
+	mem.Put<u8>(SQUAD + 0x78, 1 << 5);
+	EXPECT_EQ(Soldiers(mem), (std::vector<s32>{MIDDLE | 1, Spot(32767, 0)})) << "a target takes the place of another, who goes on";
+	mem.Put<u8>(SQUAD + 0x78, 0);
 	for (u32 i = 0; i < 64; i++)
 		mem.Put<u32>(RUNNERS + i * 16 + 12, i == 0);
 	mem.Put<u32>(RUNNER_COUNT, 1000);
@@ -232,6 +235,22 @@ TEST(GamePanels, DrakengardHasRoomForManySoldiers)
 			PutSoldier(mem, squad, i, 0, 0);
 	}
 	EXPECT_EQ(Soldiers(mem).size(), CROWD_COUNT);
+	EXPECT_EQ(std::ranges::count(Soldiers(mem), MIDDLE | 1), 0);
+
+	// The last squads have targets, and they are not the ones to be left out.
+	const u32 last = SQUAD + 47 * SQUAD_SIZE;
+	mem.Put<u8>(last + 31 * 0x100 + 0x78, 1 << 5);
+	mem.Put<u8>(last + 0x78, 1 << 5);
+	EXPECT_EQ(Soldiers(mem).size(), CROWD_COUNT);
+	EXPECT_EQ(std::ranges::count(Soldiers(mem), MIDDLE | 1), 2);
+	EXPECT_EQ(Soldiers(mem)[0], Spot(32767, 0, true)) << "the target among those who run about";
+	for (u32 squad = 0; squad < 48; squad++)
+	{
+		for (u32 i = 0; i < 32; i++)
+			mem.Put<u8>(SQUAD + squad * SQUAD_SIZE + i * 0x100 + 0x78, 1 << 5);
+	}
+	EXPECT_EQ(Soldiers(mem).size(), CROWD_COUNT);
+	EXPECT_EQ(std::ranges::count_if(Soldiers(mem), [](s32 place) { return place & 1; }), CROWD_COUNT) << "more targets than there is room for";
 }
 
 TEST(GamePanels, DrakengardHasAPageOnlyInAMissionOnFoot)

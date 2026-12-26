@@ -98,10 +98,23 @@ namespace GamePanels
 
 		void ReadSoldiers(const Memory& m, const Extent2& map, Frame& f)
 		{
+			// The targets are first, so that others are left out when there is no room for all.
+			u32 targets = 0;
 			const auto add = [&](u32 at, bool target) {
 				const s32 place = map.Pack(m.Read<float>(at), m.Read<float>(at + SOLDIER_Z - SOLDIER_X), target);
-				if (place >= 0 && f[Nearby] < s32(CROWD_COUNT))
-					f[Crowd + f[Nearby]++] = place;
+				if (place < 0)
+					return;
+				s32* to = target && targets < CROWD_COUNT ? &f[Crowd + targets++] : nullptr;
+				if (f[Nearby] < s32(CROWD_COUNT))
+				{
+					s32& last = f[Crowd + f[Nearby]++];
+					if (to)
+						last = *to;
+					else
+						to = &last;
+				}
+				if (to)
+					*to = place;
 			};
 			for (u32 i = 0, count = std::min(m.Read(RUNNER_COUNT), MOST_RUNNERS); i < count; i++)
 				add(RUNNERS + i * RUNNER_SIZE, m.Read(RUNNERS + i * RUNNER_SIZE + 12) != 0);
