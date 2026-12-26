@@ -13,6 +13,10 @@ import kotlin.math.sin
 
 /** Samurai Champloo: Sidetracked: the game's own mixing desk, with a record, the combo window and the map below it. */
 internal class SamuraiChamplooGauges : GameGauges() {
+    /** Only the map of the area changes, which is the eleventh of the game's pictures in memory. */
+    override val ofScene: Int get() = GamePanelNative.DISC_PART shl 11
+    override fun stays(name: String): Boolean = name != "area"
+
     override fun draws(pictures: Pictures): Set<Item> = if (NEEDED.all { it in pictures }) DRAWN else emptySet()
 
     override val bar = BarColours(0xff4a2415.toInt(), WHITE, 0xffff9ad0.toInt())

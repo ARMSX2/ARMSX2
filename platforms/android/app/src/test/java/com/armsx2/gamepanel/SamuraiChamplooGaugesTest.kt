@@ -24,6 +24,13 @@ class SamuraiChamplooGaugesTest {
         for (name in sheet.keys) assertEquals(name, emptySet<Item>(), gauges.draws(Pictures(sheet - name)))
     }
 
+    @Test fun onlyTheMapIsLoadedAgainInAnotherArea() {
+        val gauges = SamuraiChamplooGauges()
+        assertEquals("the eleventh of the pictures", GamePanelNative.DISC_PART shl 11, gauges.ofScene)
+        for (name in SamuraiChamplooGauges.NEEDED) assertTrue(name, gauges.stays(name))
+        assertTrue(!gauges.stays("area"))
+    }
+
     @Test fun numbersHaveTheGamesDigitsInEveryLanguage() {
         val before = Locale.getDefault()
         try {
