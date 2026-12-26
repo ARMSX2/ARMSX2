@@ -44,11 +44,12 @@ internal class SinTzuGauges : GameGauges() {
         fun value(at: Int) = v.values[Field.Points.ordinal + at]
         val seconds = value(SECONDS)
         val y = at(110f) - grow(0f, 55f)
-        val both = value(GOAL_ALL) >= 0 && value(GOAL_VALUES + GOAL_ALL) >= 0
-        for (goal in 0..1) {
+        // Some have an icon and no numbers.
+        val there = (0..1).filter { value(it * GOAL_VALUES + GOAL_ALL) >= 0 || value(it * GOAL_VALUES + GOAL_ICON) >= 0 }
+        val both = there.size == 2
+        for (goal in there) {
             val from = goal * GOAL_VALUES
-            if (value(from + GOAL_ALL) < 0) continue
-            val text = "${value(from + GOAL_DONE)}/${value(from + GOAL_ALL)}"
+            val text = if (value(from + GOAL_ALL) >= 0) "${value(from + GOAL_DONE)}/${value(from + GOAL_ALL)}" else ""
             val icon = value(from + GOAL_ICON)
             val size = if (both) minOf(54f, 54f * MOST_WIDE / (wide(text, 54f) + 87f)) else 76f
             val sign = if (icon >= 0) size * 1.6f else 0f
@@ -58,8 +59,7 @@ internal class SinTzuGauges : GameGauges() {
             number(text, left + wide, y, size, Paint.Align.RIGHT)
         }
         if (seconds >= 0) {
-            val alone = value(GOAL_ALL) < 0 && value(GOAL_VALUES + GOAL_ALL) < 0
-            number("%02d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60), if (both || alone) 640f else 860f, y, if (both) 70f else 96f, Paint.Align.CENTER)
+            number("%02d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60), if (both || there.isEmpty()) 640f else 860f, y, if (both) 70f else 96f, Paint.Align.CENTER)
         }
     }
 

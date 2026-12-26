@@ -4,6 +4,7 @@
 package com.armsx2.gamepanel
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +38,39 @@ class SinTzuGaugesTest {
         assertEquals(listOf("4/8", "3"), texts(page(listOf(2, 4, 8))))
         assertEquals(listOf("00:00", "3"), texts(page(seconds = 0)))
         assertEquals(listOf("3"), texts(page()))
+    }
+
+    /** What a page draws, with every picture there, and where it begins. */
+    private class Names : Pen() {
+        val drawn = HashMap<String, Float>()
+
+        init {
+            canvas = Canvas()
+            pictures = Pictures(emptyMap())
+            right = GamePanelFit.WIDTH
+            bottom = GamePanelFit.HEIGHT
+        }
+
+        override fun picture(name: String, x: Float, y: Float, w: Float, h: Float, color: Int): Boolean {
+            drawn[name] = x
+            return true
+        }
+    }
+
+    /** The game shows some goals only as an icon, and that leaves its screen with the rest. */
+    @Test fun aGoalWithoutNumbersHasItsIcon() {
+        fun icons(vararg goals: Int) = Names().also { pen ->
+            with(SinTzuGauges()) {
+                pen.draw(GamePanelFrame().also { v -> for ((i, value) in (goals.toList() + batman + nobody).withIndex()) v.values[Field.Points.ordinal + i] = value })
+            }
+        }.drawn.filterKeys { it.startsWith("goal") }
+        assertEquals(setOf("goal2"), icons(2, -1, -1, -1, -1, -1, 67).keys)
+        assertEquals(setOf("goal1"), icons(-1, -1, -1, 1, -1, -1, -1).keys)
+        val both = icons(2, 4, 8, 1, -1, -1, 67)
+        assertEquals(setOf("goal1", "goal2"), both.keys)
+        assertTrue("each on its side of the time", both.getValue("goal2") < 100 && both.getValue("goal1") > 1000)
+        assertEquals("only the time and the number of the one who plays", listOf("01:07", "3"), texts(page(listOf(2, -1, -1), seconds = 67)))
+        assertTrue("the time makes room", page(listOf(2, -1, -1), seconds = 67).texts[0].left > page(seconds = 67).texts[0].left)
     }
 
     @Test fun thePlayersAreOnTheirOwnSides() {
