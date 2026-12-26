@@ -117,6 +117,7 @@ add_pcsx2_test(core_test
 	samurai_champloo_tests.cpp
 	batman_begins_tests.cpp
 	sonic_heroes_tests.cpp
+	sonic_riders_tests.cpp
 	sonic_unleashed_tests.cpp
 	resident_evil_4_tests.cpp
 	god_hand_tests.cpp

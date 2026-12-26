@@ -180,6 +180,7 @@ set(pcsx2Sources
 	GamePanels/SamuraiChamploo.cpp
 	GamePanels/BatmanBegins.cpp
 	GamePanels/SonicHeroes.cpp
+	GamePanels/SonicRidersZeroGravity.cpp
 	GamePanels/SonicUnleashed.cpp
 	Gif.cpp
 	Gif_Logger.cpp
