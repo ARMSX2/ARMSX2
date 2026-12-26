@@ -178,6 +178,7 @@ set(pcsx2Sources
 	GamePanels/DownhillDomination.cpp
 	GamePanels/Drakengard.cpp
 	GamePanels/SamuraiChamploo.cpp
+	GamePanels/BatmanBegins.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

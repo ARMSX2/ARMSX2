@@ -105,6 +105,7 @@ namespace GamePanels
 			{"SCUS-97177", 0x5AE01D98, Game::DownhillDomination, DOWNHILL_DOMINATION_PANEL},
 			{"SLUS-20732", 0x9679D44C, Game::Drakengard, DRAKENGARD_PANEL},
 			{"SLUS-21343", 0x7A5B4F80, Game::SamuraiChamploo, SAMURAI_CHAMPLOO_PANEL},
+			{"SLUS-21198", 0x57EB973A, Game::BatmanBegins, BATMAN_BEGINS_PANEL},
 		};
 	} // namespace
 

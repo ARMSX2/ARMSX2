@@ -103,6 +103,7 @@ namespace GamePanels
 		DevilMayCry3Special,
 		Drakengard,
 		SamuraiChamploo,
+		BatmanBegins,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -921,6 +922,25 @@ namespace GamePanels
 		CHAMPLOO_CROSS,
 	};
 	static_assert(CHAMPLOO_FOES + CHAMPLOO_MOST_FOES <= POINT_COUNT);
+
+	/// What Points holds in Batman Begins. Shares are in thousandths, and -1 while the game does not show the bar.
+	inline constexpr u32 BEGINS_NAME_SIZE = 8;
+	enum BeginsValue : u32
+	{
+		BEGINS_HEALTH, // the segments of the bat that are full, of seven
+		BEGINS_PART, // the one after them: 0 is dark, 1 red, 2 orange and 3 yellow
+		BEGINS_HURT, // the red glow around it
+		BEGINS_FOE, // 1 while there is one, for the next four and the name
+		BEGINS_WEAPON, // from 1: fists, pistol, knife, bat, sword and crowbar
+		BEGINS_HEART,
+		BEGINS_HEART_COLOUR, // ARGB
+		BEGINS_FOE_HEALTH,
+		BEGINS_REPUTATION,
+		BEGINS_FEAR,
+		BEGINS_FEAR_COLOUR, // red, orange or yellow
+		BEGINS_WEAKNESS,
+		BEGINS_NAME, // four letters to a value, the first lowest, with a 0 after the last
+	};
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that
 	/// follow each other on square, and then one for each of triangle, cross, and back with square, triangle and cross. The
