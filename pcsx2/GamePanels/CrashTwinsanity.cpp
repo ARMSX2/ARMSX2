@@ -192,7 +192,8 @@ namespace GamePanels
 		bool PublishCrashTwinsanity(const SectorReader& read, s32, const Publish& publish)
 		{
 			const DiscFile file = FindFile(read, PACK);
-			return PublishDigits(read, file, publish) && PublishIcons(read, file, publish) && PublishTitles(read, file, publish);
+			// In the order in which they are on the disc.
+			return PublishDigits(read, file, publish) && PublishTitles(read, file, publish) && PublishIcons(read, file, publish);
 		}
 	} // namespace
 

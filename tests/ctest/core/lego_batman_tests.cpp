@@ -321,6 +321,16 @@ TEST(GamePanelArt, LoadsLegoBatmansPictures)
 	}
 }
 
+TEST(GamePanelArt, ReadsLegoBatmansPicturesInTheOrderOfTheDisc)
+{
+	Disc disc = PackedDisc();
+	Collector out;
+	std::vector<u32> sectors;
+	const auto noting = [&, read = disc.Reader()](u32 sector, std::span<u8> dest) { return sectors.push_back(sector), read(sector, dest); };
+	ASSERT_TRUE(PublishDisc(GAME, noting, out.Sink(), 0));
+	EXPECT_TRUE(std::ranges::is_sorted(sectors));
+}
+
 TEST(GamePanelArt, StopsLoadingLegoBatmansPictures)
 {
 	for (const u32 limit : {2, 9, 12})

@@ -130,8 +130,8 @@ namespace GamePanels
 
 		constexpr u32 SECTOR = 2048;
 
-		/// Where in GAME.DAT the pictures are: all of the heroes, the first ones of the things that lie around, and the letters.
-		constexpr u32 HEROES_FILE = 553575, THINGS_FILE = 552909, LETTERS_FILE = 567585;
+		/// Where in GAME.DAT the pictures are: the first ones of the things that lie around, all of the heroes, and the letters.
+		constexpr u32 THINGS_FILE = 552909, HEROES_FILE = 553575, LETTERS_FILE = 567585;
 
 		/// A picture has its colours before it, each of the two behind the commands that send it to the GS.
 		constexpr u32 PICTURES = 116, FIRST_COLORS = 0x11a0, PICTURE = 0x1580, PIXELS_AFTER = 0x4c0, SIDE = 64;
@@ -239,7 +239,8 @@ namespace GamePanels
 		bool PublishLegoBatman(const SectorReader& read, s32, const Publish& publish)
 		{
 			const DiscFile file = FindFile(read, "GAME.DAT");
-			return PublishThings(read, file, publish) && PublishDigits(read, file, publish) && PublishHeroes(read, file, publish);
+			// In the order in which they are on the disc.
+			return PublishThings(read, file, publish) && PublishHeroes(read, file, publish) && PublishDigits(read, file, publish);
 		}
 	} // namespace
 
