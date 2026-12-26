@@ -234,6 +234,12 @@ TEST(GamePanels, SpiderMan2HasNoMapInABuildingAndBeforeTheStoryGivesItToHim)
 	EXPECT_EQ(without(REGION + 0x60, u16{0x0080}), 1);
 	EXPECT_EQ(without(REGION + 0x100 + 0x70, BOX), 0) << "a building within one of the city's regions";
 	EXPECT_EQ(without(REGION + 0x70, 0u), 0) << "in no region at all";
+	// The same with the building before the region in the game's list.
+	GuestMemory other_order = good;
+	other_order.Put<u16>(REGION + 0x60, 0x0080);
+	other_order.Put<u16>(REGION + 0x100 + 0x60, 0xff7f);
+	other_order.Put(REGION + 0x100 + 0x70, BOX);
+	EXPECT_EQ(other_order.Read(GAME)[Indoors], 0);
 
 	// The edges of the building's box, in each direction, where the city has no region.
 	for (int axis = 0; axis < 3; axis++)
