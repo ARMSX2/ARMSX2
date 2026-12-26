@@ -113,6 +113,7 @@ namespace GamePanels
 			{"SCKA-20057", 0xE12A4CFA, Game::EverybodysGolf4, EVERYBODYS_GOLF_4_PANEL},
 			{"SLUS-20685", 0xBDD9F5E1, Game::ApeEscape2, APE_ESCAPE_2_PANEL},
 			{"SLUS-21613", 0x3B0ADBEF, Game::Manhunt2, MANHUNT_2_PANEL},
+			{"SLUS-21388", 0x7C006C52, Game::Sopranos, SOPRANOS_PANEL},
 		};
 	} // namespace
 

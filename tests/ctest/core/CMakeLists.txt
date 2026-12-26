@@ -122,6 +122,7 @@ add_pcsx2_test(core_test
 	everybodys_golf_4_tests.cpp
 	ape_escape_2_tests.cpp
 	manhunt_2_tests.cpp
+	sopranos_tests.cpp
 	sonic_unleashed_tests.cpp
 	resident_evil_4_tests.cpp
 	god_hand_tests.cpp

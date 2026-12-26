@@ -887,6 +887,9 @@
     <ClCompile Include="GamePanels\Manhunt2.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\Sopranos.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\SonicUnleashed.cpp">
       <Filter>System</Filter>
     </ClCompile>

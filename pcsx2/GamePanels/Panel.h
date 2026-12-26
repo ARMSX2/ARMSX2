@@ -209,6 +209,7 @@ namespace GamePanels
 	extern const Panel EVERYBODYS_GOLF_4_PANEL;
 	extern const Panel APE_ESCAPE_2_PANEL;
 	extern const Panel MANHUNT_2_PANEL;
+	extern const Panel SOPRANOS_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

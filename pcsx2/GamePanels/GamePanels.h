@@ -111,6 +111,7 @@ namespace GamePanels
 		EverybodysGolf4,
 		ApeEscape2,
 		Manhunt2,
+		Sopranos,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -1144,6 +1145,21 @@ namespace GamePanels
 		GOLF_IS_IN = 4, // he is done with the hole
 		GOLF_IS_MATCH = 8,
 		GOLF_HAS_POINTS = 0x10,
+	};
+
+	/// What Points holds in The Sopranos. The bars are in thousandths.
+	enum SopranosValue : u32
+	{
+		SOPRANOS_HEALTH,
+		SOPRANOS_HEALTH_FLASHES, // this moment, as it does when there is little of it
+		SOPRANOS_RESPECT,
+		SOPRANOS_RESPECT_FLASHES,
+		SOPRANOS_STARS,
+		SOPRANOS_HAS_GUN,
+		SOPRANOS_ROUNDS, // or -1 when the game says nothing of them
+		SOPRANOS_FOE, // or -1 without one
+		SOPRANOS_FOE_FLASHES,
+		SOPRANOS_MONEY,
 	};
 
 	/// What Points holds in Manhunt 2.

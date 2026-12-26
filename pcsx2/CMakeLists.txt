@@ -185,6 +185,7 @@ set(pcsx2Sources
 	GamePanels/EverybodysGolf4.cpp
 	GamePanels/ApeEscape2.cpp
 	GamePanels/Manhunt2.cpp
+	GamePanels/Sopranos.cpp
 	GamePanels/SonicUnleashed.cpp
 	Gif.cpp
 	Gif_Logger.cpp
