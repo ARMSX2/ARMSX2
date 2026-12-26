@@ -202,6 +202,33 @@ TEST(GamePanels, ApeEscape2TakesEachPartOffByItself)
 	ExpectItemsComeBackWithout(GAME, good.Bytes(), 0x48cc78, 0);
 }
 
+TEST(GamePanels, ApeEscape2WritesNothingToADisplayThatIsGone)
+{
+	constexpr u32 ITEMS = Bit(Item::Health) | Bit(Item::Weapon);
+	// The window goes with the level, and its memory with it. What was the display is 0 or belongs to something else.
+	for (const u32 items : {0u, ITEMS})
+	{
+		std::vector<u8> memory = InThePark().Bytes();
+		OwnDisplay display;
+		ASSERT_TRUE(display.Update(GAME, memory, ITEMS, false));
+		std::memset(&memory[0x48cc70], 0, 4);
+		for (const u32 number : {WINDOW_NUMBER, DISPLAY_NUMBER})
+			std::memset(&memory[HANDLES + number * 16 + 8], 0, 4);
+		const std::vector<u8> before = memory;
+		EXPECT_FALSE(display.Update(GAME, memory, items, false));
+		EXPECT_FALSE(display.Update(GAME, memory, 0, false));
+		EXPECT_EQ(memory, before);
+	}
+	// Only the window is gone so far: then its display gets both back.
+	std::vector<u8> memory = InThePark().Bytes(), expected = memory;
+	OwnDisplay display;
+	ASSERT_TRUE(display.Update(GAME, memory, ITEMS, false));
+	std::memset(&memory[0x48cc70], 0, 4);
+	std::memset(&expected[0x48cc70], 0, 4);
+	EXPECT_TRUE(display.Update(GAME, memory, 0, false));
+	EXPECT_EQ(memory, expected);
+}
+
 TEST(GamePanels, ApeEscape2LeavesTheRestToTheGame)
 {
 	// The game hides the cookies itself, or takes its light away. The other parts still go.

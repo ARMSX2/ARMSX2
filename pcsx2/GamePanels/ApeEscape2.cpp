@@ -21,23 +21,32 @@ namespace GamePanels
 		/// Of the window's memory. The game multiplies the light of all of the display with the second factor of these, and has never
 		/// anything else than 1 in it.
 		constexpr u32 IS_OPEN = 0x18, SHOWS_COOKIES = 0x1c4, LIGHT = 0x1cc, GADGET_LIGHT = 0x1d0, PAUSE_LIGHT = 0x1d4, OTHER_LIGHT = 0x1d8;
-		/// The game shows the cookies only for 1, and has 0 to hide them.
+		/// The game shows the cookies only for 1, and has 0 to hide them. They go with a 2, which tells ours from the game's. There is no
+		/// such value for the light, which can be anything.
 		constexpr u32 COOKIES_ON = 1, COOKIES_TAKEN = 2, ONE = 0x3f800000;
+
+		constexpr u32 SignOf(u32 number) { return HANDLES + number * 16 + 8; }
 
 		u32 ByHandle(const Memory& m, u32 number, u32 sign)
 		{
 			if (!number || number >= MOST_HANDLES || sign != IN_USE)
 				return 0;
-			return m.Read(HANDLES + number * 16) == number && m.Read(HANDLES + number * 16 + 8) == IN_USE ? m.Object(OBJECTS + number * 4) : 0;
+			return m.Read(HANDLES + number * 16) == number && m.Read(SignOf(number)) == IN_USE ? m.Object(OBJECTS + number * 4) : 0;
 		}
 
-		/// What the display keeps for itself, or 0 while there is none.
-		u32 DisplayOf(const Memory& m)
+		/// What the display keeps for itself, or 0 while there is none, and the word that says that this memory is in use.
+		struct Display
+		{
+			u32 at = 0, sign = 0;
+		};
+
+		Display DisplayOf(const Memory& m)
 		{
 			const u32 window = ByHandle(m, m.Read(WINDOW), m.Read(WINDOW + 8));
 			if (!window || m.Read(window + WINDOW_PROCEDURE) != DISPLAY_PROCEDURE)
-				return 0;
-			return ByHandle(m, m.Read(window + WINDOW_MEMORY), IN_USE);
+				return {};
+			const u32 number = m.Read(window + WINDOW_MEMORY);
+			return {ByHandle(m, number, IN_USE), SignOf(number)};
 		}
 
 		std::vector<Switch> ApeSwitches(const Memory& m)
@@ -49,7 +58,7 @@ namespace GamePanels
 				{Bit(Item::Party), 0x52d87c, ALL, AWAY, 0x3df5c28f},
 				{Bit(Item::Goal), 0x52d890, ALL, AWAY, 0x3f5c28f5},
 			};
-			const u32 display = DisplayOf(m);
+			const auto [display, sign] = DisplayOf(m);
 			if (!display)
 				return {};
 			std::vector<Switch> switches = FixedSwitches(m, COUNTERS);
@@ -57,9 +66,9 @@ namespace GamePanels
 				return {};
 			const u32 cookies = m.Read(display + SHOWS_COOKIES) & 0xffff, light = m.Read(display + GADGET_LIGHT);
 			if (cookies == COOKIES_ON || cookies == COOKIES_TAKEN)
-				switches.push_back({Bit(Item::Health), display + SHOWS_COOKIES, 0xffff, COOKIES_TAKEN, COOKIES_ON, cookies == COOKIES_TAKEN});
+				switches.push_back({Bit(Item::Health), display + SHOWS_COOKIES, 0xffff, COOKIES_TAKEN, COOKIES_ON, cookies == COOKIES_TAKEN, sign});
 			if (light == ONE || light == 0)
-				switches.push_back({Bit(Item::Weapon), display + GADGET_LIGHT, ALL, 0, ONE, light == 0});
+				switches.push_back({Bit(Item::Weapon), display + GADGET_LIGHT, ALL, 0, ONE, light == 0, sign});
 			return switches;
 		}
 
@@ -86,7 +95,7 @@ namespace GamePanels
 
 		bool ReadApes(const Memory& m, Frame& f)
 		{
-			const u32 display = DisplayOf(m);
+			const u32 display = DisplayOf(m).at;
 			if (!display || m.Read(PLAYS) != IS_PLAYING || (m.Read(HALTED) & 3) != 0 || m.Read(display + IS_OPEN) != 1)
 				return false;
 			for (const u32 light : {LIGHT, PAUSE_LIGHT, OTHER_LIGHT})
