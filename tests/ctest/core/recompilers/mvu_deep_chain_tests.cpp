@@ -15,6 +15,7 @@
 #include "VU.h"
 #include "VUmicro.h"
 #include "arm64/vuaot/VuAotMvuTrace.h"
+#include "arm64/vuaot/VuAotRegion.h"
 
 #include "common/Threading.h"
 
@@ -33,7 +34,7 @@ namespace {
 constexpr u32 kNopLower = 0x8000033C; // MOVE vf0, vf0
 constexpr u32 kMemPairs = 0x4000 / 8;
 
-// The stack of a std::thread on macOS and iOS, where the iOS app runs the emulator on one.
+// The stack of a std::thread on macOS and iOS: the iOS app's CPU thread and VU AOT's worker are such.
 constexpr u32 kSmallestDefaultStack = 512 * 1024;
 
 inline VuOp Lower(u32 lower) { return VuOp{lower, VNOP_U()}; }
@@ -118,6 +119,21 @@ int CompileOnThread(u32 stackBytes, std::vector<VuOp> program, u32 levels, u32 m
 	return ::testing::Test::HasFailure() ? 1 : 0;
 }
 
+// The same with VU AOT compiling the whole program as one region.
+int CompileRegionOnThread(u32 stackBytes, std::vector<VuOp> program, u32 levels)
+{
+	static vuaot::RegionTier* tier;
+	vuaot::RegionTier region(1, vuRegs[1].Micro);
+	tier = &region;
+	vuaot::g_vuAotRegionHook = [](const vuaot::MvuBlockTrace& b, const vuaot::MvuEmitEnv& env, void*) {
+		return tier->OnCompile(b, env, nullptr);
+	};
+	const int rc = CompileOnThread(stackBytes, std::move(program), levels, 1);
+	vuaot::g_vuAotRegionHook = nullptr;
+	EXPECT_GE(region.Nodes(), levels);
+	return ::testing::Test::HasFailure() ? 1 : rc;
+}
+
 // (The child runs this binary afresh: a forked one would write its code into the parent's code memory.)
 struct MvuDeepChain : ::testing::Test
 {
@@ -143,6 +159,12 @@ TEST_F(MvuDeepChain, TakenBranchesFitASmallStack)
 TEST_F(MvuDeepChain, UnconditionalBranchesFitASmallStack)
 {
 	EXPECT_EXIT(std::_Exit(CompileOnThread(kSmallestDefaultStack, UnconditionalChain(650), 650, 650)),
+		::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(MvuDeepChain, AnAheadOfTimeRegionFitsASmallStack)
+{
+	EXPECT_EXIT(std::_Exit(CompileRegionOnThread(kSmallestDefaultStack, NotTakenChain(1000), 1000)),
 		::testing::ExitedWithCode(0), "");
 }
 

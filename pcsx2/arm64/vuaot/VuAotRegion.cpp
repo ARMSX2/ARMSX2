@@ -248,7 +248,9 @@ namespace vuaot
 		}
 
 		int Visit(u32 pc, const PipeState& st);
-		void Expand(int id);
+		int Resolve(u32 pc, const PipeState& st);
+		void OpenLinks(int id);
+		void FollowLinks();
 		void AssignHomes();
 		void ChooseHomes(int map, const std::vector<u32>& weight);
 		void ChooseWMem(const std::vector<u32>& weight);
@@ -268,6 +270,15 @@ namespace vuaot
 		void Emit(const u8*& regionEnd);
 		void EmitEnd(const Node& n);
 		void EmitJump(int idx);
+		// The links the static walk has still to follow, the next one at the back. A list, because a
+		// region chains hundreds of nodes, and that is deeper than the worker's stack on some hosts.
+		struct OpenLink
+		{
+			int node;
+			int Node::*to; // &Node::fall or &Node::taken
+			u32 pc;
+		};
+		std::vector<OpenLink> openLinks_;
 		std::vector<int> pendingJumps_; // JR nodes whose recorded targets are resolved after the static walk
 		void PlanLoopCalls();
 		void EmitLoopCalls(std::vector<a64::Label>& loadAll, std::vector<a64::Label>& exitAll);
@@ -276,8 +287,17 @@ namespace vuaot
 		a64::Label* TargetFromMap(int map, int target);
 	};
 
-	// microVU's normBranchCompile / condBranch: search, else compile now.
+	// The node or exit for the block at (pc, st), with every block it leads to in the region.
 	int RegionBuilder::Visit(u32 pc, const PipeState& st)
+	{
+		const int id = Resolve(pc, st);
+		FollowLinks();
+		return id;
+	}
+
+	// microVU's normBranchCompile / condBranch: search, else compile now. The links of a new node
+	// are left in openLinks_.
+	int RegionBuilder::Resolve(u32 pc, const PipeState& st)
 	{
 		pc &= 0x4000 - 8;
 		if (void* blk = env_.searchBlock(env_.vuIndex, pc, st.bytes))
@@ -298,15 +318,25 @@ namespace vuaot
 		n->blk = env_.addBlock(env_.vuIndex, pc, st.bytes);
 		n->rep = id;
 		nodes_.push_back(std::move(n));
-		Expand(id);
+		OpenLinks(id);
 		return id;
 	}
 
-	void RegionBuilder::Expand(int id)
+	// Depth first and the not-taken path before the taken one, the order microVU compiles in.
+	void RegionBuilder::FollowLinks()
+	{
+		while (!openLinks_.empty())
+		{
+			const OpenLink l = openLinks_.back();
+			openLinks_.pop_back();
+			Node& from = *nodes_[l.node];
+			from.*l.to = Resolve(l.pc, from.br.end);
+		}
+	}
+
+	void RegionBuilder::OpenLinks(int id)
 	{
 		const BlockResult& b = nodes_[id]->br;
-		const PipeState end = b.end;
-		const u32 takenPC = b.takenPC, fallPC = b.fallPC;
 		if (b.endKind == BlockEnd::EBit)
 			return;
 		if (b.endKind == BlockEnd::Jump)
@@ -316,21 +346,14 @@ namespace vuaot
 			// static closure: so do the recorded targets.
 			u32 target;
 			if (ConstJump(b, target))
-			{
-				const int t = Visit(target, end);
-				nodes_[id]->taken = t;
-			}
+				openLinks_.push_back({id, &Node::taken, target});
 			else
 				pendingJumps_.push_back(id);
 			return;
 		}
+		openLinks_.push_back({id, &Node::taken, b.takenPC});
 		if (b.endKind == BlockEnd::CondBranch)
-		{
-			const int f = Visit(fallPC, end);
-			nodes_[id]->fall = f;
-		}
-		const int t = Visit(takenPC, end);
-		nodes_[id]->taken = t;
+			openLinks_.push_back({id, &Node::fall, b.fallPC});
 	}
 
 	// Where the cycle budget is tested. microVU tests it at every block's entry
@@ -1857,7 +1880,8 @@ namespace vuaot
 		}
 		// Single-node regions without a self link gain nothing over the
 		// framed body; decide before registering anything else.
-		Expand(0);
+		OpenLinks(0);
+		FollowLinks();
 		// Recorded JR targets, in the order the walk found the jumps.
 		for (size_t k = 0; k < pendingJumps_.size(); k++)
 		{
