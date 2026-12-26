@@ -418,6 +418,16 @@ bool GSRenderer::Merge(int field)
 		{
 			dst[i] += GSVector4(0.0f, interlace_offset, 0.0f, interlace_offset);
 
+			// A scan-masked frame changes field every device row. Halfway between two rows, as at 1.5x and
+			// 2.5x, the sampler would take bands from either field, so read from a whole row.
+			if (m_scanmask_used)
+			{
+				const float height = static_cast<float>(tex[i]->GetHeight());
+				const float rows = src_gs_read[i].y * height - dst[i].y;
+				const float snap = (std::round(rows) - rows) / height;
+				src_gs_read[i] += GSVector4(0.0f, snap, 0.0f, snap);
+			}
+
 			// Whole rows, from where this circuit's rect starts: at a fractional scale the offset is
 			// not a whole number of rows, and a rect lower on the screen leaves its hole lower too.
 			// 2 rows at 2x, 1 at 1.5x.
@@ -478,7 +488,12 @@ bool GSRenderer::Merge(int field)
 		// the framebuffer lines of its parity, which start at the framebuffer rect's top.
 		const int circuit = tex[1] ? 1 : 0;
 		const int fb_top = PCRTCDisplays.PCRTCDisplays[circuit].framebufferRect.y + y_offset[circuit];
-		const int interlace_field = (mode == 4) ? (field ^ field2 ^ (fb_top & 1)) : (field ^ field2);
+		int interlace_field = field ^ field2;
+		if (mode == 4)
+			interlace_field ^= fb_top & 1;
+		else if (m_scanmask_used && !is_bob && !m_regs->SMODE2.FFMD)
+			interlace_field ^= GSScanMaskFieldSwap(PCRTCDisplays.PCRTCDisplays[circuit].displayRect.y - fb_top,
+				dst[circuit].y - static_cast<float>(fb_top) * tex_scale[circuit]);
 		g_gs_device->Interlace(fs, interlace_field, mode, offset, field_pad, tex_scale[circuit], dst[circuit].y);
 		if (PineImage::Pending()) [[unlikely]]
 			PineImage::Interlace(mode, interlace_field);
