@@ -3154,6 +3154,8 @@ void GSRendererHW::SwSpriteRender()
 
 	if (texture_mapping_enabled && !g_texture_cache->InvalidateLocalMem(spo, GSVector4i(sx, sy, sx + w, sy + h)))
 		return;
+	if (texture_mapping_enabled)
+		m_mem.BeforeAccess(spo, GSVector4i(sx, sy, sx + w, sy + h));
 	// Held words under the frame go in before the frame is read or written in part.
 	g_texture_cache->MaterialiseHeldPages(dpo.bp(), dpo.bw(), dpo.psm(), GSVector4i(dx, dy, dx + w, dy + h));
 
@@ -13766,6 +13768,34 @@ void GSRendererHW::MaterialiseHeldUnderCopy()
 	g_texture_cache->MaterialiseHeldPages(m_cached_ctx.FRAME.Block(), m_cached_ctx.FRAME.FBW, m_cached_ctx.FRAME.PSM, m_r);
 	if (m_cached_ctx.TEST.ZTE)
 		g_texture_cache->MaterialiseHeldPages(m_cached_ctx.ZBUF.Block(), m_cached_ctx.FRAME.FBW, m_cached_ctx.ZBUF.PSM, m_r);
+}
+
+/// The texels of a level that a draw can reach: the texture, or as far as a region of CLAMP puts them.
+static GSVector4i GetLevelExtent(const GIFRegTEX0& TEX0, const GIFRegCLAMP& CLAMP, u32 level)
+{
+	const auto extent = [level](u32 size_log2, u32 mode, u32 min, u32 max) {
+		const u32 last = (mode == CLAMP_REGION_CLAMP) ? max : (mode == CLAMP_REGION_REPEAT) ? (min | max) : 0;
+		return static_cast<int>(std::max(1u << std::min(size_log2, 10u), (last >> level) + 1));
+	};
+	return GSVector4i(0, 0, extent(TEX0.TW, CLAMP.WMS, CLAMP.MINU, CLAMP.MAXU), extent(TEX0.TH, CLAMP.WMT, CLAMP.MINV, CLAMP.MAXV));
+}
+
+void GSRendererHW::BeforeCPUDraw(const GSVector4i& bbox)
+{
+	if (!m_mem.IsBehind())
+		return;
+	if (PRIM->TME)
+	{
+		const u32 last = IsMipMapActive() ? static_cast<u32>(m_context->TEX1.MXL) : 0;
+		for (u32 i = 0; i <= last; i++)
+		{
+			const GIFRegTEX0 TEX0 = i ? GetTex0Layer(i) : m_context->TEX0;
+			m_mem.BeforeAccess(TEX0.TBP0, TEX0.TBW, TEX0.PSM, GetLevelExtent(TEX0, m_context->CLAMP, i));
+		}
+	}
+	m_mem.BeforeAccess(m_context->offset.fb, bbox);
+	if (m_context->TEST.ZTE || !m_context->ZBUF.ZMSK)
+		m_mem.BeforeAccess(m_context->offset.zb, bbox);
 }
 
 void GSRendererHW::MaterialiseHeldLocalMemory()

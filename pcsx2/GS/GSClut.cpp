@@ -241,6 +241,9 @@ void GSClut::WriteLoad(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
 {
 	m_read.dirty = true;
 
+	GIFRegBITBLTBUF from = {};
+	const GSVector4i r = GetLoadRect(TEX0, TEXCLUT, from);
+	m_mem->BeforeAccess(from.SBP, from.SBW, from.SPSM, r);
 	(this->*m_wc[TEX0.CSM][TEX0.CPSM][TEX0.PSM])(TEX0, TEXCLUT);
 }
 

@@ -6575,6 +6575,16 @@ void GSTextureCache::RebuildHeldPages()
 		m_held_block_lo = std::min(m_held_block_lo, GSLocalMemory::GetStartBlockAddress(h.bp, h.bw, PSMZ24, h.rect));
 		m_held_block_hi = std::max(m_held_block_hi, GSLocalMemory::GetUnwrappedEndBlockAddress(h.bp, h.bw, PSMZ24, h.rect));
 	}
+
+	// The renderer is gone already when the texture cache goes with it.
+	if (!g_gs_renderer)
+		return;
+	g_gs_renderer->m_mem.m_write_held = m_held.empty() ? nullptr : +[](u32 bp, u32 bw, u32 psm, const GSVector4i& r) {
+		if (GSLocalMemory::HasPageSet(r))
+			g_texture_cache->MaterialiseHeldPages(bp, bw, psm, r);
+		else if (!r.rempty())
+			g_texture_cache->MaterialiseAllHeld();
+	};
 }
 
 const GSTextureCache::HeldWords* GSTextureCache::HeldBy(const Target* t) const
@@ -8012,6 +8022,8 @@ GSTextureCache::Source* GSTextureCache::CreateMergedSource(GIFRegTEX0 TEX0, GIFR
 				return;
 			}
 
+			// For every page that is read below: no download of held words while the texture is mapped.
+			g_gs_renderer->m_mem.BeforeAccess(lm_off, GSVector4i(0, 0, tex_width, tex_height));
 			lmtex_mapped = lmtex->Map(lmtex_map);
 		}
 
@@ -9418,6 +9430,7 @@ void GSTextureCache::Source::Flush(u32 count, int layer, const GSOffset& off)
 	for (u32 i = 0; i < count; i++)
 	{
 		const GSVector4i r(m_write.rect[i]);
+		mem.BeforeAccess(off, r); // no download of held words while the texture is mapped
 
 		// if update rect lies to the left/above of the region rectangle, or extends past the texture bounds, we can't use a direct map
 		if (((r > tex_r).mask() & 0xff00) == 0 && ((tex_r > r).mask() & 0x00ff) == 0)
@@ -11085,6 +11098,7 @@ static u32 HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GSTe
 	// The blocks' bytes, whole. Only a texel level of a format whose words are all its own comes here: one of any other
 	// format is expanded above, and a raw level fits the gather, since it is at most 1024 texels each way.
 	pxAssert(!raw);
+	mem.BeforeAccess(off, block_rect);
 	GSOffset::BNHelper bn = off.bnMulti(block_rect.left, block_rect.top);
 	for (; bn.blkY() < bottom; bn.nextBlockY())
 	{
@@ -11128,6 +11142,7 @@ void GSTextureCache::PreloadTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TE
 	// If we can stream it directly to GPU memory, do so, otherwise go through a temp buffer.
 	const GSVector4i unoffset_rect(0, 0, tw, th);
 	GSTexture::GSMap map;
+	mem.BeforeAccess(off, block_rect); // no download of held words while the texture is mapped
 	if (rect.eq(block_rect) && !alpha_minmax && tex->Map(map, &unoffset_rect, level))
 	{
 		rtx(mem, off, block_rect, map.bits, map.pitch, TEXA);
@@ -11241,6 +11256,17 @@ GSTextureCache::HashCacheKey GSTextureCache::HashCacheKey::Create(const GIFRegTE
 	level_tex0[0] = TEX0;
 	for (u32 i = 1; i < std::min(levels, HASH_MEMO_MAX_LEVELS); i++)
 		level_tex0[i] = g_gs_renderer->GetTex0Layer(basemip + i);
+
+	// Before anything looks at a level: what a write that is still due would leave there is in no stamp and in no kept hash.
+	if (g_gs_renderer->m_mem.IsBehind())
+	{
+		for (u32 i = 0; i < levels; i++)
+		{
+			const GIFRegTEX0 LEVEL_TEX0 = (i < HASH_MEMO_MAX_LEVELS) ? level_tex0[i] : g_gs_renderer->GetTex0Layer(basemip + i);
+			g_gs_renderer->m_mem.BeforeAccess(LEVEL_TEX0.TBP0, LEVEL_TEX0.TBW, LEVEL_TEX0.PSM,
+				i ? GetHashLevelGeometry(LEVEL_TEX0, region.AdjustForMipmap(i)).block_rect : base_geometry.block_rect);
+		}
+	}
 
 	// The raw levels of a lookup are keyed through the block hash cache.
 	GSTextureCache* const tc = g_texture_cache.get();

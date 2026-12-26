@@ -548,6 +548,8 @@ void GSLocalMemory::Move(const GIFRegBITBLTBUF& BITBLTBUF, const GIFRegTRXPOS& T
 	const int dbw = BITBLTBUF.DBW;
 	const GSOffset spo = GetOffset(sbp, sbw, BITBLTBUF.SPSM);
 	const GSOffset dpo = GetOffset(dbp, dbw, BITBLTBUF.DPSM);
+	BeforeAccess(spo, GSVector4i(TRXPOS.SSAX, TRXPOS.SSAY, TRXPOS.SSAX + w, TRXPOS.SSAY + h));
+	BeforeAccess(dpo, GSVector4i(TRXPOS.DSAX, TRXPOS.DSAY, TRXPOS.DSAX + w, TRXPOS.DSAY + h));
 
 	// The chunked walk. Source values and destination addresses are gathered for
 	// up to 128 pixels before any store happens, which is what makes in-chunk
@@ -757,6 +759,7 @@ void GSLocalMemory::MarkAllHashDirty()
 void GSLocalMemory::ReadTexture(const GSOffset& off, const GSVector4i& r, u8* dst, int dstpitch, const GIFRegTEXA& TEXA)
 {
 	const psm_t& psm = m_psm[off.psm()];
+	BeforeAccess(off, r);
 
 	readTexel rt = psm.rt;
 	readTexture rtx = psm.rtx;
@@ -850,6 +853,7 @@ void GSLocalMemory::SaveBMP(const std::string& fn, u32 bp, u32 bw, u32 psm, int 
 	TEX0.PSM = psm;
 
 	readPixel rp = m_psm[psm].rp;
+	BeforeAccess(bp, bw, psm, GSVector4i(x, y, x + w, y + h));
 
 	u8* p = (u8*)bits;
 

@@ -185,6 +185,7 @@ template <typename Fn>
 static void foreachBlock(const GSOffset& off, GSLocalMemory& mem, const GSVector4i& r, u8* dst, int dstpitch, int bpp, Fn&& fn)
 {
 	pxAssert(off.isBlockAligned(r));
+	mem.BeforeAccess(off, r);
 	GSOffset::BNHelper bn = off.bnMulti(r.left, r.top);
 	int right = r.right >> off.blockShiftX();
 	int bottom = r.bottom >> off.blockShiftY();

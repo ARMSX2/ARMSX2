@@ -4114,6 +4114,17 @@ void GSState::FlushWriteSlow()
 		m_env.TRXDIR.XDIR = 3;
 }
 
+/// The rows of its rectangle that a slice of an upload writes, from the cursor (x, y) on, with pixels of `bpp` bits.
+static GSVector4i RowsOfSlice(const GSBackQueue::TransferRecord& rec, int x, int y, u32 bpp)
+{
+	const int left = rec.pos.DSAX;
+	const int width = rec.reg.RRW;
+	if (width == 0)
+		return GSVector4i::zero();
+	const int pixels = static_cast<int>((static_cast<u32>(rec.len) * 8 + bpp - 1) / bpp);
+	return GSVector4i(left, y, left + width, y + (x - left + pixels + width - 1) / width);
+}
+
 void GSState::ExecTransferRecord(const GSBackQueue::TransferRecord& rec)
 {
 	if (rec.first_slice)
@@ -4176,11 +4187,18 @@ void GSState::ExecTransferRecord(const GSBackQueue::TransferRecord& rec)
 	GIFRegTRXREG reg = rec.reg;
 	const int async_start_x = m_exec_tr_x;
 	const int async_start_y = m_exec_tr_y;
+	// The writers take the address from rec.blit but, in some paths, the swizzle from rec.env_blit.DPSM, so if the
+	// two differ either layout counts, here and for the marks below.
+	{
+		const u32 bpp = std::min(GSLocalMemory::m_psm[rec.blit.DPSM].trbpp, GSLocalMemory::m_psm[rec.env_blit.DPSM].trbpp);
+		const GSVector4i rows = RowsOfSlice(rec, m_exec_tr_x, m_exec_tr_y, bpp);
+		m_mem.BeforeAccess(rec.blit.DBP, rec.blit.DBW, rec.blit.DPSM, rows);
+		if (rec.env_blit.DPSM != rec.blit.DPSM)
+			m_mem.BeforeAccess(rec.blit.DBP, rec.blit.DBW, rec.env_blit.DPSM, rows);
+	}
 	wi(m_mem, m_exec_tr_x, m_exec_tr_y, rec.payload, rec.len, blit, pos, reg);
 
 	// The whole rectangle, not the shrunk `r`: a slice after the first starts below the top of the rectangle.
-	// The writers take the address from rec.blit but, in some paths, the swizzle from rec.env_blit.DPSM, so if the
-	// two differ mark both layouts.
 	m_mem.MarkPagesWritten(m_mem.GetOffset(rec.blit.DBP, rec.blit.DBW, rec.blit.DPSM), rec.rect);
 	if (rec.env_blit.DPSM != rec.blit.DPSM)
 		m_mem.MarkPagesWritten(m_mem.GetOffset(rec.blit.DBP, rec.blit.DBW, rec.env_blit.DPSM), rec.rect);
@@ -5022,6 +5040,7 @@ void GSState::InitReadFIFO(u8* mem, int len)
 	}
 
 	// Read the image all in one go.
+	m_mem_target->m_mem.BeforeAccess(m_env.BITBLTBUF.SBP, m_env.BITBLTBUF.SBW, m_env.BITBLTBUF.SPSM, r);
 	m_mem_target->m_mem.ReadImageX(m_tr.x, m_tr.y, m_tr.buff, m_tr.total, m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
 
 	if (GSConfig.SaveTransferImages && GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))

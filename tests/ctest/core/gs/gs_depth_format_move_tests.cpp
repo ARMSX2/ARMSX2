@@ -12,6 +12,7 @@
 // declining it, which sent it to the CPU behind a synchronous readback of the colour target.
 
 #include "gs_hw_draw_harness.h"
+#include "gs_write_stamp_drivers.h"
 
 #include "GS/GSLocalMemory.h"
 #include "GS/Renderers/HW/GSBurstMemo.h"
@@ -23,6 +24,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <random>
 #include <set>
@@ -30,6 +32,7 @@
 #include <unordered_map>
 
 using namespace GSHWDrawHarness;
+using GSWriteStamps::Upload;
 
 namespace
 {
@@ -314,6 +317,43 @@ namespace
 	constexpr u32 kOther = 0x00E0E0E0u;
 	constexpr u32 kBefore = 0x5A111111u; // local memory under the destination before the move: top byte kept
 
+	/// A texture that can be written through a pointer, and the number of textures that are being written so.
+	class MappedTexture final : public GSTexture
+	{
+	public:
+		inline static int s_open = 0;
+
+		MappedTexture(int width, int height, int levels, Format format)
+		{
+			m_usage = Texture;
+			m_size = GSVector2i(width, height);
+			m_mipmap_levels = levels;
+			m_format = format;
+		}
+
+		void* GetNativeHandle() const override { return nullptr; }
+		void Unmap() override { s_open--; }
+		void GenerateMipmap() override {}
+#ifdef PCSX2_DEVBUILD
+		void SetDebugName(std::string_view) override {}
+#endif
+
+	protected:
+		bool DoUpdate(const GSVector4i&, const void*, int, int) override { return true; }
+		bool DoMap(GSMap& m, const GSVector4i* r, int) override
+		{
+			const GSVector4i area = r ? *r : GetRect();
+			m.pitch = Common::AlignUpPow2(area.width() * static_cast<int>(sizeof(u32)), VECTOR_ALIGNMENT);
+			m_buffer.resize(static_cast<size_t>(m.pitch) * area.height() + VECTOR_ALIGNMENT);
+			m.bits = reinterpret_cast<u8*>(Common::AlignUpPow2(reinterpret_cast<uptr>(m_buffer.data()), VECTOR_ALIGNMENT));
+			s_open++;
+			return true;
+		}
+
+	private:
+		std::vector<u8> m_buffer;
+	};
+
 	class TagDownload final : public GSDownloadTexture
 	{
 	public:
@@ -326,6 +366,7 @@ namespace
 
 		void DoCopyFromTexture(const GSVector4i& drc, GSTexture* stex, const GSVector4i& src, u32 src_level, bool use_transfer_pitch) override
 		{
+			EXPECT_EQ(MappedTexture::s_open, 0) << "a download while a texture is being written";
 			m_current_pitch = GetTransferPitch(use_transfer_pitch ? static_cast<u32>(drc.width()) : m_width, 1);
 			const auto it = m_tags->find(stex);
 			const u32 v = (it != m_tags->end()) ? it->second : kOther;
@@ -365,6 +406,13 @@ namespace
 			return std::make_unique<TagDownload>(width, height, format, &m_tags);
 		}
 		std::unordered_map<const GSTexture*, u32> m_tags;
+
+	protected:
+		GSTexture* CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format) override
+		{
+			return (usage == GSTexture::Texture) ? new MappedTexture(width, height, levels, format) :
+			                                       CaptureDevice::CreateSurface(usage, width, height, levels, format);
+		}
 	};
 
 	class DepthFormatMoveHeld : public DepthFormatMoveCache, public ::testing::WithParamInterface<float>
@@ -389,8 +437,8 @@ namespace
 		}
 
 		// The game move, at the scale the test runs at, with local memory under the destination set to
-		// kBefore first. Returns the depth target, which holds the move.
-		GSTextureCache::Target* Hold()
+		// kBefore first. Returns the depth target, which holds the move. `before_move` runs right before the move.
+		GSTextureCache::Target* Hold(const std::function<void(GSTextureCache::Target*)>& before_move = {})
 		{
 			GSConfig.UpscaleMultiplier = GetParam();
 			GSConfig.HWDownloadMode = GSHardwareDownloadMode::Enabled;
@@ -406,6 +454,8 @@ namespace
 				for (int x = 0; x < kW; x++)
 					m_gs->m_mem.WritePixel32Z(x, y, kBefore, kDepthBP, kBW);
 			}
+			if (before_move)
+				before_move(depth);
 			if (!GameMove() || !g_texture_cache->HeldBy(depth))
 				return nullptr;
 			Tags()->m_tags[g_texture_cache->HeldBy(depth)->words] = kHeld;
@@ -435,8 +485,9 @@ namespace
 		u64 Materialised() const { return g_texture_cache->GetHeldStats().materialised; }
 
 		// A point-sampled textured sprite copying (0,0)-(w,h) of a texture at `tbp` into a frame at `fbp`
-		// (width 10, PSMCT32, no depth). A paletted texture loads its palette from `cbp`.
-		void DrawTextured(u32 tbp, u32 tpsm, u32 fbp, int w, int h, u32 cbp = 0x3800)
+		// (width 10, PSMCT32, no depth). A paletted texture loads its palette from `cbp`. With `row`, the texture is
+		// 64 texels high, and the sprite's texels start `row` texels down, where a region clamp puts them.
+		void DrawTextured(u32 tbp, u32 tpsm, u32 fbp, int w, int h, u32 cbp = 0x3800, int row = 0)
 		{
 			Packet p;
 			Environment(p, fbp / 32, PSMCT32);
@@ -446,7 +497,7 @@ namespace
 			r.TEX0.TBW = kBW;
 			r.TEX0.PSM = tpsm;
 			r.TEX0.TW = 10;
-			r.TEX0.TH = 8;
+			r.TEX0.TH = row ? 6 : 8;
 			r.TEX0.TCC = 1;
 			r.TEX0.TFX = TFX_DECAL;
 			if (GSLocalMemory::m_psm[tpsm].pal > 0)
@@ -460,10 +511,12 @@ namespace
 			p.Reg(GIF_A_D_REG_TEX1_1, r);
 			r.U64 = 0;
 			r.CLAMP.WMS = CLAMP_CLAMP;
-			r.CLAMP.WMT = CLAMP_CLAMP;
+			r.CLAMP.WMT = row ? CLAMP_REGION_CLAMP : CLAMP_CLAMP;
+			r.CLAMP.MINV = row;
+			r.CLAMP.MAXV = row ? row + h - 1 : 0;
 			p.Reg(GIF_A_D_REG_CLAMP_1, r);
-			p.Vertex(0, 0, 0, 0, 0);
-			p.Vertex(w << 4, h << 4, 0, w << 4, h << 4);
+			p.Vertex(0, 0, 0, 0, row << 4);
+			p.Vertex(w << 4, h << 4, 0, w << 4, (row + h) << 4);
 			GIFRegPRIM prim = {};
 			prim.PRIM = GS_SPRITE;
 			prim.TME = 1;
@@ -639,6 +692,167 @@ namespace
 		m_gs->Write(bytes.data(), static_cast<int>(bytes.size()));
 		EXPECT_EQ(Materialised(), 1u);
 		EXPECT_EQ(Mismatches(kWritten, GSVector4i(64, 32, 128, 64)), 0);
+	}
+
+	// The words of the pages from `first` to `last` of the destination, in memory order, that are not `want` in `bits`.
+	static int PagesOff(const GSLocalMemory& mem, u32 first, u32 last, u32 want, u32 bits)
+	{
+		const u32* const words = mem.vm32();
+		return static_cast<int>(std::count_if(words + first * (GS_PAGE_SIZE / 4), words + (last + 1) * (GS_PAGE_SIZE / 4),
+			[want, bits](u32 w) { return ((w ^ want) & bits) != 0; }));
+	}
+
+	// An upload whose slices reach the pages one after the other: the slice that reaches them first finds the words, and
+	// no later slice has them written over what this one left.
+	TEST_P(DepthFormatMoveHeld, AnUploadInSlicesLandsOverTheWords)
+	{
+		constexpr u32 kPage = kDepthBP / 32;
+		ASSERT_NE(Hold(), nullptr);
+		Upload up(*m_gs, kDepthBP - 2 * 32, 1, PSMCT32, 0, 0, 64, 5 * 32);
+		up.Data(512); // the page two before
+		up.CutSlice();
+		up.Data(1024); // the page before, and the first
+		up.CutSlice();
+		up.Data(1024); // the second and the third
+		EXPECT_EQ(Materialised(), 1u);
+		EXPECT_EQ(PagesOff(m_gs->m_mem, kPage - 2, kPage + 2, 0xFFFFFFFFu, 0xFFFFFFFFu), 0);
+		EXPECT_EQ(PagesOff(m_gs->m_mem, kPage + 3, kPage + 69, (kBefore & 0xFF000000u) | kHeld, 0xFFFFFFFFu), 0);
+	}
+
+	// An upload goes on where it began when BITBLTBUF changes before all of it has arrived.
+	TEST_P(DepthFormatMoveHeld, AnUploadLandsOverTheWordsWhereItBegan)
+	{
+		constexpr u32 kPage = kDepthBP / 32;
+		ASSERT_NE(Hold(), nullptr);
+		Upload up(*m_gs, kDepthBP - 32, 1, PSMCT32, 0, 0, 64, 3 * 32);
+		up.Data(512); // the page before
+		Packet p;
+		GIFReg r = {};
+		r.BITBLTBUF.DBP = 0x3800;
+		r.BITBLTBUF.DBW = 1;
+		r.BITBLTBUF.DPSM = PSMCT32;
+		p.Reg(GIF_A_D_REG_BITBLTBUF, r);
+		p.Send(*m_gs, GIFRegPRIM{});
+		up.Data(1024);
+		m_gs->ReadbackTextureCache();
+		EXPECT_EQ(PagesOff(m_gs->m_mem, kPage - 1, kPage + 1, 0xFFFFFFFFu, 0xFFFFFFFFu), 0);
+		EXPECT_EQ(PagesOff(m_gs->m_mem, kPage + 2, kPage + 69, (kBefore & 0xFF000000u) | kHeld, 0xFFFFFFFFu), 0);
+	}
+
+	// A rectangle of the depth buffer is uploaded, a move brings the target up to date, and the game's move goes over it. A
+	// read of that rectangle with no draw in between gets the moved words, not what was uploaded.
+	TEST_P(DepthFormatMoveHeld, AReadOfWhatWasUploadedBeforeTheMoveGetsTheWords)
+	{
+		const GSVector4i rect(64, 32, 128, 64);
+		ASSERT_NE(Hold([&](GSTextureCache::Target* depth) {
+			Upload up(*m_gs, kDepthBP, kBW, PSMZ32, rect.x, rect.y, rect.width(), rect.height());
+			up.Data(64 * 32 / 4);
+			EXPECT_FALSE(depth->m_dirty.empty());
+			EXPECT_TRUE(depth->Update());
+			depth->m_drawn_since_read = GSVector4i::zero();
+		}),
+			nullptr);
+		SetTransfer(1, kDepthBP, PSMZ32, rect.x, rect.y, rect.width(), rect.height());
+		std::vector<u32> fifo(64 * 32);
+		const int qwc = static_cast<int>(fifo.size() * sizeof(u32) / 16);
+		m_gs->InitReadFIFO(reinterpret_cast<u8*>(fifo.data()), qwc);
+		m_gs->ReadFIFO(reinterpret_cast<u8*>(fifo.data()), qwc);
+		EXPECT_EQ(std::count(fifo.begin(), fifo.end(), 0xFF000000u | kHeld), 64 * 32);
+	}
+
+	// A texture whose texels a region clamp puts below its own height, in the pages.
+	TEST_P(DepthFormatMoveHeld, ATextureOutsideItsSizeReadsTheWords)
+	{
+		ASSERT_NE(Hold(), nullptr);
+		m_gs->PurgeTextureCache(true, true, true);
+		// Two rows of 8-bit pages before the destination.
+		DrawTextured(kDepthBP - 2 * 32 * (kBW / 2), PSMT8, 0x3000, 128, 64, 0x3800, 128);
+		EXPECT_EQ(Materialised(), 1u);
+		EXPECT_EQ(Mismatches(kHeld), 0);
+	}
+
+	// A texture whose blocks are loaded as draws reach them.
+	TEST_P(DepthFormatMoveHeld, ATextureLoadedInPartsReadsTheWords)
+	{
+		GSConfig.TexturePreloading = TexturePreloadingLevel::Off;
+		ASSERT_NE(Hold(), nullptr);
+		m_gs->PurgeTextureCache(true, true, true);
+		DrawTextured(kDepthBP, PSMCT32, 0x3000, 128, 64);
+		EXPECT_EQ(Materialised(), 1u);
+		EXPECT_EQ(Mismatches(kHeld), 0);
+	}
+
+	// A texture made of a target and, around it, of local memory (GSTextureCache::CreateMergedSource).
+	TEST_P(DepthFormatMoveHeld, ATextureAroundATargetReadsTheWords)
+	{
+		constexpr u32 kLastRow = kDepthBP + 6 * kBW * 32;
+		GSConfig.UserHacks_TextureInsideRt = GSTextureInRtMode::MergeTargets;
+		GSConfig.PreloadFrameWithGSData = true;
+		ASSERT_NE(Hold(), nullptr);
+		m_gs->PurgeTextureCache(true, true, true);
+		Packet p;
+		Environment(p, (kLastRow + 2 * kBW * 32) / 32, PSMCT32); // a triangle, which is no clear
+		p.Vertex(0, 0, 0, 0, 0);
+		p.Vertex(300 << 4, 10 << 4, 0, 0, 0);
+		p.Vertex(100 << 4, 60 << 4, 0, 0, 0);
+		GIFRegPRIM prim = {};
+		prim.PRIM = GS_TRIANGLELIST;
+		p.Send(*m_gs, prim);
+		EXPECT_EQ(Materialised(), 0u);
+		DrawTextured(kLastRow, PSMCT32, 0x3000, 128, 128);
+		EXPECT_EQ(Materialised(), 1u);
+		EXPECT_EQ(Mismatches(kHeld), 0);
+	}
+
+	// A game fix that hands a draw to the software renderer (here the one for Guitar Hero's crowd).
+	TEST_P(DepthFormatMoveHeld, ADrawAGameFixMakesOnTheCPUReadsTheWords)
+	{
+		GSVertexSW::InitStatic();
+		ASSERT_NE(Hold(), nullptr);
+		GSConfig.GetSkipCountFunctionId = GSLookupGetSkipCountFunctionId("GSC_GuitarHero");
+		ASSERT_GE(GSConfig.GetSkipCountFunctionId, 0);
+		m_gs->UpdateRenderFixes();
+		Packet p;
+		Environment(p, 0x3000 / 32, PSMCT32);
+		GIFReg r = {};
+		r.FRAME.FBP = 0x3000 / 32;
+		r.FRAME.FBW = 1;
+		r.FRAME.PSM = PSMCT32;
+		p.Reg(GIF_A_D_REG_FRAME_1, r);
+		r.U64 = 0;
+		r.ZBUF.ZBP = 0x3400 / 32;
+		r.ZBUF.ZMSK = 1;
+		p.Reg(GIF_A_D_REG_ZBUF_1, r);
+		r.U64 = 0;
+		r.TEX0.TBP0 = kDepthBP;
+		r.TEX0.TBW = 1;
+		r.TEX0.PSM = PSMCT32;
+		r.TEX0.TW = 6;
+		r.TEX0.TH = 5;
+		r.TEX0.TCC = 1;
+		r.TEX0.TFX = TFX_DECAL;
+		p.Reg(GIF_A_D_REG_TEX0_1, r);
+		r.U64 = 0;
+		p.Reg(GIF_A_D_REG_TEX1_1, r);
+		r.CLAMP.WMS = r.CLAMP.WMT = CLAMP_CLAMP;
+		p.Reg(GIF_A_D_REG_CLAMP_1, r);
+		p.Vertex(0, 0, 0, 0, 0);
+		p.Vertex(64 << 4, 32 << 4, 0, 64 << 4, 32 << 4);
+		GIFRegPRIM prim = {};
+		prim.PRIM = GS_SPRITE;
+		prim.TME = 1;
+		prim.FST = 1;
+		p.Send(*m_gs, prim);
+		GSConfig.GetSkipCountFunctionId = -1;
+		m_gs->UpdateRenderFixes();
+		EXPECT_EQ(Materialised(), 1u);
+		int bad = 0;
+		for (int y = 0; y < 32; y++)
+		{
+			for (int x = 0; x < 64; x++)
+				bad += m_gs->m_mem.ReadPixel32(x, y, 0x3000, 1) != ((kBefore & 0xFF000000u) | kHeld);
+		}
+		EXPECT_EQ(bad, 0);
 	}
 
 	// A texture over the pages in a colour format that the cache serves from the depth target (a young
@@ -895,10 +1109,6 @@ namespace
 	// makes the key without the cache, which is the reference.
 	TEST_P(DepthFormatMoveHeld, TheBlockIdentitiesOverThePagesAreTakenAfterTheWords)
 	{
-		GSTextureCache::Target* const depth = Hold();
-		ASSERT_NE(depth, nullptr);
-		m_gs->m_mem.MarkAllPagesWritten(); // Hold() wrote kBefore with no mark
-
 		GIFRegTEX0 tex0 = {};
 		tex0.TBP0 = kDepthBP;
 		tex0.TBW = kBW;
@@ -909,10 +1119,13 @@ namespace
 			return GSTextureCache::HashCacheKey::Create(tex0, GIFRegTEXA{}, nullptr, nullptr, GSTextureCache::SourceRegion{}, true);
 		};
 
-		// Identities of the bytes under the hold (kBefore), kept in the cache: what a lookup made before the
-		// move would have left there. Making a key does not materialise the words; reading a texture does.
-		const GSTextureCache::HashCacheKey before = key();
-		EXPECT_EQ(Materialised(), 0u);
+		// Identities of the bytes under the hold (kBefore), kept in the cache by a lookup before the move.
+		GSTextureCache::HashCacheKey before;
+		GSTextureCache::Target* const depth = Hold([&](GSTextureCache::Target*) {
+			m_gs->m_mem.MarkAllPagesWritten(); // Hold() wrote kBefore with no mark
+			before = key();
+		});
+		ASSERT_NE(depth, nullptr);
 
 		GSTextureCache::SetBlockHashVerify(true);
 		depth->m_age = 5;
@@ -949,6 +1162,38 @@ namespace
 		p.Send(*m_gs, GIFRegPRIM{});
 		EXPECT_EQ(Materialised(), 1u);
 		EXPECT_EQ(Mismatches(kHeld), 0);
+	}
+
+	// The same for a palette that lies in a buffer as a row of pixels, here one row of pages into the destination, with
+	// its buffer's address a row of pages before it.
+	TEST_P(DepthFormatMoveHeld, APaletteInABufferGetsTheWords)
+	{
+		for (const u32 psm : {PSMT8, PSMT4})
+		{
+			ASSERT_NE(Hold(), nullptr);
+			Packet p;
+			GIFReg r = {};
+			r.TEXCLUT.CBW = kBW;
+			r.TEXCLUT.COU = 0;
+			r.TEXCLUT.COV = 33;
+			p.Reg(GIF_A_D_REG_TEXCLUT, r);
+			r.U64 = 0;
+			r.TEX0.TBP0 = 0x3000;
+			r.TEX0.TBW = 4;
+			r.TEX0.PSM = psm;
+			r.TEX0.TW = 8;
+			r.TEX0.TH = 8;
+			r.TEX0.CBP = kDepthBP - kBW * 32;
+			r.TEX0.CPSM = PSMCT32;
+			r.TEX0.CSM = 1;
+			r.TEX0.CLD = 1;
+			p.Reg(GIF_A_D_REG_TEX0_1, r);
+			p.Send(*m_gs, GIFRegPRIM{});
+			EXPECT_EQ(Materialised(), 1u);
+			EXPECT_EQ(Mismatches(kHeld), 0);
+			TearDown();
+			SetUp();
+		}
 	}
 
 	// The target going away (here a texture cache purge, as on a settings change) leaves the words held, since

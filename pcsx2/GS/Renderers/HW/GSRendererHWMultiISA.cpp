@@ -107,6 +107,7 @@ void GSRendererHWFunctions::AfterSwPrimRender(GSRendererHW& hw, const GSVector4i
 bool GSRendererHWFunctions::SwPrimRender(GSRendererHW& hw, bool invalidate_tc, bool add_ee_transfer)
 {
 	const GSVector4i bbox = GSSwPrimRenderBBox(hw.m_vt, hw.m_context->scissor.in, hw.PRIM->AA1);
+	hw.BeforeCPUDraw(bbox);
 	if (!GSSwPrimRenderFunctions::Run(hw, hw.m_sw_prim, bbox))
 		return false;
 
@@ -122,6 +123,7 @@ static const GSSwPrimRenderState* s_run_owner = nullptr;
 
 bool GSRendererHWFunctions::CopyRunCopy(GSRendererHW& hw, const GSVector4i& bbox)
 {
+	hw.BeforeCPUDraw(bbox);
 	if (!GSSwPrimRenderFunctions::ContinuePaletteBlocks(hw, hw.m_sw_prim, bbox))
 		return false;
 

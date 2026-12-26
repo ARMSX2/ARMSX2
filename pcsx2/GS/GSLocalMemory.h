@@ -615,6 +615,25 @@ public:
 	/// The step that last wrote `page` (0 if none has).
 	__forceinline u64 PageStamp(u32 page) const { return m_page_stamp[page]; }
 
+	// Local memory can be behind: what was written to a page is not in its bytes yet. Whatever reads or writes bytes of
+	// local memory says so right before, with the address, the format and the rectangle that it then goes by. The functions
+	// of this class and of its format table that take a rectangle do that themselves, except those that the EE thread
+	// calls (m_readImageX); wi, the block functions and everything that goes through vm8() leave it to their caller.
+
+	/// Writes the words that the texture cache holds for pages among those of the rectangle (GSTextureCache::HoldPages).
+	using WriteHeld = void (*)(u32 bp, u32 bw, u32 psm, const GSVector4i& r);
+	/// Set while there are any.
+	WriteHeld m_write_held = nullptr;
+
+	__forceinline void BeforeAccess(u32 bp, u32 bw, u32 psm, const GSVector4i& r)
+	{
+		if (m_write_held) [[unlikely]]
+			m_write_held(bp, bw, psm, r);
+	}
+	__forceinline void BeforeAccess(const GSOffset& off, const GSVector4i& r) { BeforeAccess(off.bp(), off.bw(), off.psm(), r); }
+	/// Whether BeforeAccess can have anything to do, for a caller that has to work its rectangles out.
+	__forceinline bool IsBehind() const { return m_write_held != nullptr; }
+
 	// Fills. A page that was filled with one word is known to hold it until something else writes to the page and
 	// moves its stamp. This describes the bytes of local memory, whatever format they were written or are read in. A
 	// 16-bit format has two pixels in a word. Words the texture cache holds for a page
@@ -1063,6 +1082,7 @@ public:
 
 	void WritePixel32(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
 	{
+		BeforeAccess(off, r);
 		if (m_writeBlocksOfPixel32(*this, src, pitch, off, r, 0xffffffffu))
 		{
 			MarkPagesWritten(off, r);
@@ -1074,6 +1094,7 @@ public:
 
 	void WritePixel32(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r, u32 write_mask)
 	{
+		BeforeAccess(off, r);
 		// The masks block writes can handle: 32-bit with alpha, or 24-bit.
 		if ((write_mask == 0xffffffffu || write_mask == 0x00ffffffu) && m_writeBlocksOfPixel32(*this, src, pitch, off, r, write_mask))
 		{
@@ -1086,6 +1107,7 @@ public:
 
 	void WritePixel16(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
 	{
+		BeforeAccess(off, r);
 		if (m_writeBlocksOfPixel16(*this, src, pitch, off, r, 0xffffu))
 		{
 			MarkPagesWritten(off, r);

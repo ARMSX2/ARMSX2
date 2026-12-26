@@ -223,6 +223,9 @@ private:
 	bool CanUseSwPrimRender(bool no_rt, bool no_ds, bool draw_sprite_tex);
 	/// Writes held depth words (GSTextureCache::MaterialiseHeldPages) under what the copy road reads and writes.
 	void MaterialiseHeldUnderCopy();
+	/// Right before the CPU makes a draw with this box: it reads the texture, at every level it can sample, and reads and
+	/// writes the frame and the depth buffer (GSLocalMemory::BeforeAccess).
+	void BeforeCPUDraw(const GSVector4i& bbox);
 	bool (*SwPrimRender)(GSRendererHW&, bool invalidate_tc, bool add_ee_transfer);
 	/// The palette block copy of a draw that continues a copy run, and what SwPrimRender() does after it; false,
 	/// with nothing written, where Run() would not have taken it.
