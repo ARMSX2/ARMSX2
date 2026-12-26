@@ -10,7 +10,15 @@ import java.util.Locale
 
 /** Drakengard: the mission's painted map with every soldier on it, and beside it the state of Caim and his weapon. */
 internal class DrakengardGauges : GameGauges() {
-    override fun draws(pictures: Pictures): Set<Item> = if (NEEDED.all { it in pictures }) DRAWN else emptySet()
+    /** Only the mission's map changes, which is the first of the game's pictures in memory. */
+    override val ofScene: Int get() = GamePanelNative.DISC_PART shl 1
+    override fun stays(name: String): Boolean = name != "field"
+
+    override fun draws(pictures: Pictures): Set<Item> = when (NEEDED.filter { it !in pictures }) {
+        emptyList<String>() -> DRAWN
+        listOf("field") -> DRAWN - Item.Map
+        else -> emptySet()
+    }
 
     override val bar = BarColours(0xff14110d.toInt(), CREAM, GOLD)
 

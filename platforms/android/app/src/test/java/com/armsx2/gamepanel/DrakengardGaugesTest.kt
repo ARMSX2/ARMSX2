@@ -22,7 +22,14 @@ class DrakengardGaugesTest {
     @Test fun theGameKeepsItsDisplayUntilThePicturesAreThere() {
         val gauges = DrakengardGauges()
         assertEquals(setOf(Item.Map, Item.Health, Item.Magic, Item.Style, Item.Score), gauges.draws(all))
-        for (name in sheet.keys) assertEquals(name, emptySet<Item>(), gauges.draws(Pictures(sheet - name)))
+        for (name in sheet.keys - "field") assertEquals(name, emptySet<Item>(), gauges.draws(Pictures(sheet - name)))
+        assertEquals("only the map is to come", setOf(Item.Health, Item.Magic, Item.Style, Item.Score), gauges.draws(Pictures(sheet - "field")))
+    }
+
+    @Test fun onlyTheMapIsLoadedAgainInAnotherMission() {
+        val gauges = DrakengardGauges()
+        assertEquals("the first of the pictures", GamePanelNative.DISC_PART shl 1, gauges.ofScene)
+        for (name in sheet.keys) assertEquals(name, name != "field", gauges.stays(name))
     }
 
     @Test fun theTimeHasTheGamesDigitsInEveryLanguage() {
