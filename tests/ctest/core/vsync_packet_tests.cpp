@@ -238,6 +238,7 @@ TEST_F(VsyncPacket, FastForwardRestoresLiveSettingsWithoutLosingThePendingSwap)
 	EmuConfig.GS.HWDownloadMode = GSHardwareDownloadMode::Asynchronous;
 	EmuConfig.GS.VsyncQueueSize = 0;
 	EmuConfig.GS.UpscaleMultiplier = 3.0f;
+	EmuConfig.GS.FastForwardResolution = FastForwardResolutionMode::Native;
 	EmuConfig.GS.LsfgEnabled = true;
 	EmuConfig.GS.UserHacks_HalfPixelOffset = GSHalfPixelOffset::Native;
 	MTGS::ApplySettings();
