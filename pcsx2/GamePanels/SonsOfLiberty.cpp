@@ -328,7 +328,7 @@ namespace GamePanels
 		{
 			const Map map = FindMap(m, e);
 			const u32 first = Points + BLIPS_AT + f[Nearby] * BLIP_SIZE;
-			const s32 room = (FRAME_SIZE - first) / BLIP_SIZE;
+			const s32 room = (Crowd - first) / BLIP_SIZE;
 			constexpr int longest = 512;
 			constexpr u32 not_drawn = 0x808, locked = 0x2000000;
 			for (u32 part = 0; part < map.count; part++)

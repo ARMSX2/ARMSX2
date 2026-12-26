@@ -176,6 +176,7 @@ set(pcsx2Sources
 	GamePanels/Stuntman.cpp
 	GamePanels/MagnaCarta.cpp
 	GamePanels/DownhillDomination.cpp
+	GamePanels/Drakengard.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

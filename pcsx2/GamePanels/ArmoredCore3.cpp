@@ -139,7 +139,7 @@ namespace GamePanels
 					distance});
 			}
 			// The page can have fewer. Then the ones farthest away are left out.
-			while (found.size() > FRAME_SIZE - marks)
+			while (found.size() > Crowd - marks)
 				found.erase(std::ranges::max_element(found, {}, &Mark::distance));
 			for (const Mark& mark : found)
 				f[marks + f[Nearby]++] = mark.value;

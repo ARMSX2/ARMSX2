@@ -103,6 +103,7 @@ namespace GamePanels
 			{"SCUS-97199", 0xCE4933D0, Game::RatchetClank, RATCHET_CLANK_PANEL},
 			{"SLPM-66675", 0xFAF99301, Game::KingdomHearts2, KINGDOM_HEARTS_2_PANEL},
 			{"SCUS-97177", 0x5AE01D98, Game::DownhillDomination, DOWNHILL_DOMINATION_PANEL},
+			{"SLUS-20732", 0x9679D44C, Game::Drakengard, DRAKENGARD_PANEL},
 		};
 	} // namespace
 

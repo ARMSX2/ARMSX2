@@ -860,6 +860,9 @@
     <ClCompile Include="GamePanels\DownhillDomination.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\Drakengard.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>

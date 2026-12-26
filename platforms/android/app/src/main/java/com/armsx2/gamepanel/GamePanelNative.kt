@@ -88,6 +88,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     KingdomHearts2(::KingdomHearts2Gauges),
     DownhillDomination(::DownhillDominationGauges),
     DevilMayCry3Special(::DevilMayCryGauges),
+    Drakengard(::DrakengardGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -126,7 +127,7 @@ internal enum class Field {
 
 /** One sample of a game's own gauges. */
 internal class GamePanelFrame {
-    val values = IntArray(Field.Points.ordinal + POINT_COUNT)
+    val values = IntArray(Field.Points.ordinal + POINT_COUNT + CROWD_COUNT)
 
     operator fun get(field: Field): Int = values[field.ordinal]
 
@@ -146,6 +147,9 @@ internal class GamePanelFrame {
 
     companion object {
         const val POINT_COUNT = 64
+
+        /** The soldiers of Drakengard, after the points: GamePanels::Crowd. */
+        const val CROWD_COUNT = 384
     }
 }
 

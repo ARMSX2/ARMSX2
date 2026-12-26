@@ -160,7 +160,7 @@ namespace GamePanels
 				const u32 at = Points + ROGUE_MARKS + f[Nearby];
 				const s32 east = ToEast(map, spot), north = ToNorth(map, spot);
 				constexpr s32 most = (1 << 13) - 1;
-				if (at >= FRAME_SIZE || std::abs(east) > most || std::abs(north) > most)
+				if (at >= Crowd || std::abs(east) > most || std::abs(north) > most)
 					return;
 				f[at] = static_cast<s32>(static_cast<u32>(mark) << 28 | (east & 0x3fff) << 14 | (north & 0x3fff));
 				f[Nearby]++;

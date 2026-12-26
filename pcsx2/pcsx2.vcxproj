@@ -832,6 +832,7 @@
     <ClCompile Include="GamePanels\Stuntman.cpp" />
     <ClCompile Include="GamePanels\MagnaCarta.cpp" />
     <ClCompile Include="GamePanels\DownhillDomination.cpp" />
+    <ClCompile Include="GamePanels\Drakengard.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
     <ClCompile Include="IopThread\IopThreadMode.cpp" />

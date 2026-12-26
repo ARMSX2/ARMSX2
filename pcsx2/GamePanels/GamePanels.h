@@ -101,6 +101,7 @@ namespace GamePanels
 		KingdomHearts2,
 		DownhillDomination,
 		DevilMayCry3Special,
+		Drakengard,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -609,7 +610,12 @@ namespace GamePanels
 	/// holds two values for each of Nearby cars, the player's first: the position on the track map, in hundredths of
 	/// its pixels from its centre, and how far the car is ahead of the player.
 	inline constexpr u32 POINT_COUNT = 64;
-	inline constexpr u32 FRAME_SIZE = Points + POINT_COUNT;
+
+	/// After them, for Drakengard only: Nearby soldiers of the mission. Each has its place on the map in 32767ths from the upper left
+	/// corner, to the right in the upper 16 bits and down in the 15 below, and the lowest bit says whether it is a target.
+	inline constexpr u32 Crowd = Points + POINT_COUNT;
+	inline constexpr u32 CROWD_COUNT = 384;
+	inline constexpr u32 FRAME_SIZE = Crowd + CROWD_COUNT;
 	using Frame = std::array<s32, FRAME_SIZE>;
 
 	/// In a Grand Theft Auto game Points holds MARKER_SIZE values for each of Nearby markers of the game's radar instead,
@@ -861,6 +867,26 @@ namespace GamePanels
 		DOWNHILL_DESCENTS, // for each rider, the player first: how much of the way down is behind him, in thousandths, or -1
 	};
 	inline constexpr u32 DOWNHILL_WEAPONS = 5;
+
+	/// The values of Drakengard, in Points.
+	enum DrakengardValue : u32
+	{
+		DRAKENGARD_HERO, // his place, like that of the soldiers in Crowd, or -1
+		DRAKENGARD_SECONDS, // that are left, or -1
+		DRAKENGARD_HEALTH,
+		DRAKENGARD_MOST_HEALTH,
+		DRAKENGARD_MAGIC,
+		DRAKENGARD_MOST_MAGIC,
+		DRAKENGARD_CHAIN, // or 0 while the game does not show it
+		DRAKENGARD_KILLS,
+		DRAKENGARD_LEVEL,
+		DRAKENGARD_EXPERIENCE, // on the way to the next level, in thousandths
+		DRAKENGARD_WEAPON_LEVEL, // from 1 to 4, or 0 without a weapon
+		DRAKENGARD_WEAPON_KILLS,
+		DRAKENGARD_WEAPON_NEEDS, // kills for its next level, or 0 on the last
+		DRAKENGARD_WEAPON_NAME,
+	};
+	inline constexpr u32 DRAKENGARD_NAME_SIZE = 6;
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that
 	/// follow each other on square, and then one for each of triangle, cross, and back with square, triangle and cross. The
