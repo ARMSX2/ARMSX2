@@ -1818,7 +1818,10 @@ GSDevice::PresentResult GSDeviceMTL::DoBeginPresent(bool frame_skip)
 	if (frame_skip || m_window_info.type == WindowInfo::Type::Surfaceless || !g_gs_device)
 	{
 		ImGui::EndFrame();
-		if (frame_skip && GSGetPresentCapRenderSkip() && !GSGetPresentCapSuspended())
+		// Without a window no present ever submits, so the work would pile up until Metal aborts.
+		if (m_window_info.type == WindowInfo::Type::Surfaceless)
+			FlushEncoders();
+		else if (frame_skip && GSGetPresentCapRenderSkip() && !GSGetPresentCapSuspended())
 		{
 			// Keep compatible work in one command buffer across capped frames. This
 			// reduces submission and tile load/store overhead at 20/15/12 FPS while
