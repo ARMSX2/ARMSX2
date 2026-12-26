@@ -9514,11 +9514,12 @@ void GSRendererHW::EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEO
 	// with them off, and on the copy path every one of the extra 596 pays a pass boundary.
 	// Ask for the property being asserted instead.
 	//
-	// Correctness is unaffected: Ad blends that genuinely need software blending are still
-	// forced into it by blend_requires_barrier below (Ad is 0.5 not 1 for 128). Measured
-	// against the software renderer, dropping this made both GPUs *more* accurate, not less.
+	// A device with barriers can have a free read too: a Mac fetches the target in-tile. Without the
+	// read the blend unit gets Ad / 255, half of what the GS uses, unless blend_requires_barrier below
+	// forces software blending, and it does that only when the primitives are known not to overlap.
+	// Steambot Chronicles (SLUS-21344) painted its whole sea grey on a Mac that way.
 	// Ported originally from sashkinbro/EmuCoreX (Fix Vulkan Basic blending feedback cost).
-	const bool fast_ad_alpha_masked_feedback = !features.texture_barrier && features.cheap_rt_feedback_read;
+	const bool fast_ad_alpha_masked_feedback = features.cheap_rt_feedback_read;
 	bool blend_ad_alpha_masked = blend_ad && !m_conf.colormask.wa && fast_ad_alpha_masked_feedback;
 	const bool is_basic_blend = GSConfig.AccurateBlendingUnit != AccBlendLevel::Minimum;
 	// A held exact alpha drop reads as the barrier it took away, so every blend decision below is
