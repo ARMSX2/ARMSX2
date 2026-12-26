@@ -5,7 +5,6 @@ package com.armsx2.gamepanel
 
 import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,10 +27,12 @@ class EverybodysGolf4GaugesTest {
         assertEquals("nobody else plays in a tournament", all, drawn(ALL - "face 1"))
     }
 
-    @Test fun theFacesAndTheClubsGoWithThePlayers() {
+    @Test fun aTurnTakesNothingOffThePage() {
         val gauges = EverybodysGolf4Gauges()
-        assertEquals(listOf("ring"), ALL.filter { gauges.stays(it) })
-        assertFalse("a second picture is made out of it", gauges.stays("font"))
+        assertEquals(ALL, ALL.filter { gauges.stays(it) })
+        assertTrue(gauges.beside(0x40000001, 0x40000002))
+        // The emulator's side has the textures in this order, from the second bit on, and a test there says so too.
+        assertEquals("the letters and the ring are the same for all", ALL - "font" - "ring", ALL.filterIndexed { i, _ -> gauges.ofScene shr 1 + i and 1 != 0 })
     }
 
     @Test fun theColouredLettersHaveNoOutline() {

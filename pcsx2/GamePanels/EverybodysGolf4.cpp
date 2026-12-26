@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -167,7 +168,7 @@ namespace GamePanels
 			out[GOLF_LOOK] = look;
 		}
 
-		u32 PictureOf(const Memory& m, u32 part, u32 at);
+		s32 SceneOf(const Memory& m, const Parts& parts, s32 last);
 
 		bool ReadGolf(const Memory& m, Frame& f)
 		{
@@ -223,24 +224,23 @@ namespace GamePanels
 				shown |= GOLF_HAS_FLIGHT;
 				out[GOLF_FLIGHT] = Whole(m.Read<float>(parts.flight + FLOWN) * (putts ? 1 : YARDS) * 100);
 			}
-			u32 scene = PictureOf(m, parts.club, 0x50);
 			for (u32 i = 0; i < GOLF_PLAYERS; i++)
 			{
 				if (!IsShown(m, parts.players[i]) || m.Read<u8>(ARE_PLAYERS_OFF))
 					continue;
 				ReadPlayer(m, parts.players[i], round, out + GOLF_PLAYERS_FIRST + i * GOLF_PLAYER_VALUES);
 				shown |= GOLF_HAS_PLAYERS;
-				scene = scene * 31 + PictureOf(m, parts.players[i], 0x50);
 			}
 			if (!shown)
 				return false;
 			out[GOLF_PARTS] = shown;
-			// The faces and the clubs are those of the players, and each has clubs of his own.
-			f[Scene] = s32(scene & 0x7fffffff) | 1;
+			f[Scene] = SceneOf(m, parts, f[Scene]);
 			return true;
 		}
 
 		// ---- The pictures ----
+
+		constexpr u32 MARK_BITS = 10;
 
 		/// The texture of one of a part's pictures.
 		u32 PictureOf(const Memory& m, u32 part, u32 at)
@@ -262,6 +262,32 @@ namespace GamePanels
 			texture.pixels = m.Object(pixels + 4);
 			texture.palette = m.Object(colours + 4);
 			return texture.pixels.address && texture.palette.address;
+		}
+
+		/// Tells a picture of 64 rows from others that may come to the same place: a few bits of where it is and of its palette. Nothing
+		/// while the game does not have it.
+		std::optional<u32> MarkOf(const Memory& m, u32 picture, int wide, u32 palette)
+		{
+			constexpr u32 COLOURS = 8, APART = 0x7c;
+			Texture sent{"", wide, 64, 8, Layout::Sheet, 0, 0};
+			if (!FindSent(m, picture, wide, 0, palette, sent))
+				return std::nullopt;
+			u32 mark = sent.pixels.address;
+			for (u32 i = 0; i < COLOURS; i++)
+				mark = mark * 31 + m.Read(sent.palette.address + 4 + i * APART);
+			return (mark * 0x9e3779b1) >> (32 - MARK_BITS);
+		}
+
+		/// The clubs are those of who plays, and the faces those of the players. Each has some bits of the scene, whether it is on the
+		/// screen or not. Those of one that the game does not have now, as between two holes, stay as in the last scene.
+		s32 SceneOf(const Memory& m, const Parts& parts, s32 last)
+		{
+			const std::optional<u32> marks[] = {MarkOf(m, PictureOf(m, parts.club, 0x50), 192, 2), MarkOf(m, PictureOf(m, parts.players[0], 0x50), 64, 1),
+				MarkOf(m, PictureOf(m, parts.players[1], 0x50), 64, 1)};
+			u32 scene = 1u << std::size(marks) * MARK_BITS; // never 0, which is no scene
+			for (u32 i = 0; i < std::size(marks); i++)
+				scene |= marks[i].value_or(u32(last) >> i * MARK_BITS & ((1u << MARK_BITS) - 1)) << i * MARK_BITS;
+			return s32(scene);
 		}
 
 		bool FindFont(Bytes memory, Texture& texture)
@@ -299,5 +325,6 @@ namespace GamePanels
 		.read = ReadGolf,
 		.memory = GOLF_TEXTURES,
 		.switches = GolfSwitches,
+		.side_by_side = true, // a picture that is gone for a while keeps its part of the last scene
 	};
 } // namespace GamePanels

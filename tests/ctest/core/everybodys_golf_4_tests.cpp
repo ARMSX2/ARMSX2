@@ -418,13 +418,52 @@ TEST(GamePanels, EverybodysGolf4LoadsItsPicturesAgainForOtherPlayers)
 {
 	GuestMemory mem = OnTheTee();
 	PutPicture(mem, PartAt(FIRST_PLAYER) + 0x50, 2, 64, 64, {0x1000, 0x400});
+	PutPicture(mem, PartAt(SECOND_PLAYER) + 0x50, 3, 64, 64, {0x1000, 0x400});
+	PutPicture(mem, PartAt(CLUB_PART) + 0x50, 4, 192, 64, {0x2000, 0x1000, 0x400});
+	const auto scene_after = [](const GuestMemory& memory, s32 last) { return Sample(GAME, memory.Bytes(), false, last)[Scene]; };
+	const s32 scene = scene_after(mem, 0);
+	EXPECT_GT(scene, 0);
+	EXPECT_EQ(scene_after(mem, scene), scene);
+	EXPECT_EQ(scene_after(mem, -1), scene) << "it does not go by another game's";
+	const auto changed = [&](const std::function<void(GuestMemory&)>& change) {
+		GuestMemory other = mem;
+		change(other);
+		return scene_after(other, scene);
+	};
+	// The other one's clubs, or somebody else's face.
+	EXPECT_NE(changed([](GuestMemory& m) { PutPicture(m, PartAt(CLUB_PART) + 0x50, 5, 192, 64, {0x2000, 0x1000, 0x400}); }), scene);
+	for (const u32 player : {FIRST_PLAYER, SECOND_PLAYER})
+		EXPECT_NE(changed([&](GuestMemory& m) { PutPicture(m, PartAt(player) + 0x50, 6, 64, 64, {0x1000, 0x400}); }), scene) << player;
+	// Another opponent's picture comes to the same place.
+	for (const u32 palette : {DATA + 2 * 0x30000 + 0x1000, DATA + 3 * 0x30000 + 0x1000, DATA + 4 * 0x30000 + 0x3000})
+		EXPECT_NE(changed([&](GuestMemory& m) { for (u32 at = palette; at < palette + 0x400; at += 4) m.Put(at, 0x80402010); }), scene) << std::hex << palette;
+}
+
+TEST(GamePanels, EverybodysGolf4KeepsItsPicturesWhenPartsGo)
+{
+	GuestMemory mem = OnTheTee();
+	PutPicture(mem, PartAt(FIRST_PLAYER) + 0x50, 2, 64, 64, {0x1000, 0x400});
+	PutPicture(mem, PartAt(SECOND_PLAYER) + 0x50, 3, 64, 64, {0x1000, 0x400});
 	PutPicture(mem, PartAt(CLUB_PART) + 0x50, 4, 192, 64, {0x2000, 0x1000, 0x400});
 	const s32 scene = mem.Read(GAME)[Scene];
-	PutPicture(mem, PartAt(CLUB_PART) + 0x50, 5, 192, 64, {0x2000, 0x1000, 0x400});
-	const s32 clubs = mem.Read(GAME)[Scene];
-	EXPECT_NE(clubs, scene);
-	PutPicture(mem, PartAt(FIRST_PLAYER) + 0x50, 6, 64, 64, {0x1000, 0x400});
-	EXPECT_NE(mem.Read(GAME)[Scene], clubs);
+	const auto changed = [&](const std::function<void(GuestMemory&)>& change) {
+		GuestMemory other = mem;
+		change(other);
+		const Frame f = Sample(GAME, other.Bytes(), false, scene);
+		EXPECT_EQ(f[Valid], 1);
+		return f[Scene];
+	};
+	// The game hides a part, or all of the players.
+	for (const u32 part : {CLUB_PART, FIRST_PLAYER, SECOND_PLAYER})
+		EXPECT_EQ(changed([&](GuestMemory& m) { Show(m, part, false); }), scene) << part;
+	EXPECT_EQ(changed([](GuestMemory& m) { m.Put<u8>(0x60aa43, 1); }), scene);
+	// It drops the pictures of one after a hole, or what they are sent with.
+	for (const u32 i : {2, 3, 4})
+	{
+		for (const u32 at : {0xcu, 0x108u, 0x20cu, 0x308u, 0x474u})
+			EXPECT_EQ(changed([&](GuestMemory& m) { m.Put<u32>(PICTURES + i * 0x1000 + at, 0); }), scene) << i << " " << std::hex << at;
+	}
+	EXPECT_EQ(changed([](GuestMemory& m) { for (const u32 part : {CLUB_PART, FIRST_PLAYER, SECOND_PLAYER}) m.Put<u32>(PartAt(part) + 0x50, 0); }), scene);
 }
 
 TEST(GamePanels, EverybodysGolf4DrawsMoreThanTwoPlayersItself)

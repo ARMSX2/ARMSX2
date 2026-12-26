@@ -29,8 +29,13 @@ internal class EverybodysGolf4Gauges : GameGauges() {
         if (FACES.all { it in pictures }) add(Item.Score) // the second player is only there in a match
     }
 
-    /** The faces and the clubs are those of who plays. */
-    override fun stays(name: String) = name == "ring"
+    /**
+     * The faces and the clubs are those of who plays. Each stays until the next one is there: the game drops them now and then, and
+     * without them it would have to show its own gauges for a moment, at every turn.
+     */
+    override val ofScene: Int get() = FACES_AND_CLUBS
+    override fun beside(scene: Int, other: Int) = true
+    override fun stays(name: String) = true
 
     override val bar = BarColours(GROUND, 0xfff4ffe8.toInt(), YELLOW)
 
@@ -264,6 +269,9 @@ internal class EverybodysGolf4Gauges : GameGauges() {
         private val INK = Sheet("ink", LETTERS, 16, 32, 32, shaped = true, gap = -2, space = 12)
         private const val UP = '\u0089'
         private const val EVEN = '\u008b'
+
+        /** The bits of the last four of the game's textures, after those of the disc, the letters and the ring. */
+        private const val FACES_AND_CLUBS = 0x78
 
         private val CLUBS = listOf("clubs", "putter")
         private val FACES = listOf("ring", "face 0")
