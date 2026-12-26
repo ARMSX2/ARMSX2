@@ -28,6 +28,9 @@ namespace GamePanels
 
 		constexpr u32 FIGHTING = 0x8000; // of the word that says how the enemies stand to him
 
+		/// Whether somebody plays: the start of what a save has is in memory then.
+		bool Plays(const Memory& m) { return m.Text(0x32bb30, "KH2J:"); }
+
 		/// The character that a gauge of this class belongs to, or 0 when the game does not show it.
 		u32 ShownCharacter(const Memory& m, u32 pointer, u32 type)
 		{
@@ -119,7 +122,7 @@ namespace GamePanels
 		bool ReadKingdomHearts2(const Memory& m, Frame& f)
 		{
 			// The second is there for the main menu, the pause and the boxes that explain something.
-			if (!m.Text(0x32bb30, "KH2J:") || m.Read(0x32ba04) != 0)
+			if (!Plays(m) || m.Read(0x32ba04) != 0)
 				return false;
 			const u32 sora = ShownCharacter(m, SORA, SORA_CLASS);
 			if (!sora)
@@ -208,17 +211,16 @@ namespace GamePanels
 
 		void Append(Buffer& data, Bytes bytes) { data.insert(data.end(), bytes.begin(), bytes.end()); }
 
+		/// Nothing in a room without a map. Once there is one the frame's Room changes, and the page asks again.
 		bool GatherMap(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
-			const u32 radar = m.Object(RADAR);
-			if (!radar || m.Read(radar) != RADAR_CLASS)
+			if (!Plays(m))
 				return false;
-			const u32 file = FindMap(m, radar);
-			if (!file)
-				return false;
+			const u32 radar = m.Object(RADAR), file = radar && m.Read(radar) == RADAR_CLASS ? FindMap(m, radar) : 0;
 			data.clear();
-			Append(data, memory.subspan(file, MAP_BYTES));
+			if (file)
+				Append(data, memory.subspan(file, MAP_BYTES));
 			return true;
 		}
 
@@ -251,8 +253,8 @@ namespace GamePanels
 		/// The first colour is the map's ground, which goes on around it.
 		bool DrawMap(Bytes data, const Publish& publish)
 		{
-			if (data.size() != MAP_BYTES)
-				return false;
+			if (data.empty())
+				return publish("area", MAP_SIDE, 0, -1, {});
 			const u32 type = data[0x23];
 			if (type != 4 && type != 6)
 				return false;
@@ -298,8 +300,10 @@ namespace GamePanels
 			u32 w, h;
 		};
 		constexpr FaceSize SORAS{256, 128}, FRIENDS_FACE{48, 48};
+		constexpr u8 FACELESS = 1;
 
-		/// The faces of those the game shows now. One that is not there is all 0.
+		/// The faces of those the game shows now. In the place of a friend who is away all is 0, and in that of one without a face the
+		/// first byte is FACELESS.
 		bool GatherFaces(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -311,12 +315,15 @@ namespace GamePanels
 				const u32 bytes = ImageBytes(size.w, size.h);
 				const u32 character = ShownCharacter(m, pointers[i], i ? FRIEND_CLASS : SORA_CLASS);
 				const u32 image = character ? FindFace(m, character) : 0;
-				const bool there = image && m.Read(image + 0x1c) == (size.h << 16 | size.w) && m.Read(image + 0x10) == bytes - PALETTE_BYTES &&
-								   image + bytes <= memory.size();
+				const bool there = image && m.Read(image) == IMAGE && m.Read(image + 0x1c) == (size.h << 16 | size.w) &&
+								   m.Read(image + 0x10) == bytes - PALETTE_BYTES && image + bytes <= memory.size();
 				if (there)
 					Append(data, memory.subspan(image, bytes));
 				else if (i)
+				{
 					data.resize(data.size() + bytes);
+					data[data.size() - bytes] = character ? FACELESS : 0;
+				}
 				else
 					return false;
 			}
@@ -367,7 +374,12 @@ namespace GamePanels
 				const Bytes image = data.first(ImageBytes(size.w, size.h));
 				data = data.subspan(image.size());
 				if (Word(image.data()) != IMAGE)
+				{
+					// The one who had this place before is not to be seen in it.
+					if (image[0] == FACELESS && (!publish(names[i].name, size.w, 0, -1, {}) || !publish(names[i].down, size.w, 0, -1, {})))
+						return false;
 					continue;
+				}
 				const Texture t{"", int(size.w), int(size.h), 8, Word(image.data() + 0x3c) == ARRANGED ? Layout::Upload32 : Layout::Linear, 0, 0};
 				if (!Decode(t, image.subspan(IMAGE_HEADER, size.w * size.h), image.last(PALETTE_BYTES),
 						[&](const char*, int w, int h, int, const std::vector<u32>& sheet) {

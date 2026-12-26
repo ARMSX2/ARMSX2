@@ -88,6 +88,17 @@ namespace
 		return pictures;
 	}
 
+	/// Whether the page is content with an answer without some pictures, and which ones it takes away then.
+	std::pair<bool, std::vector<std::string>> TakenAway(const GuestMemory& mem, u32 wanted)
+	{
+		GuestMemory copy = mem;
+		std::vector<Snapshot> shots = TexturesInMemory(GAME, wanted);
+		CaptureMain(shots, copy.Bytes());
+		Collector out;
+		const bool all = PublishTextures(shots, out.Sink()) == wanted;
+		return {all, out.gone};
+	}
+
 	/// A picture as the game keeps it, one colour for each value of its pixels: the value is in the red.
 	void PutImage(GuestMemory& mem, u32 at, u32 width, u32 height, const auto& pixel)
 	{
@@ -425,6 +436,21 @@ TEST(GamePanelArt, DrawsTheMapOfKingdomHearts2)
 	EXPECT_TRUE(PicturesIn(mem, AREA).empty()) << "nothing on it";
 }
 
+TEST(GamePanelArt, KingdomHearts2HasRoomsWithoutAMap)
+{
+	const std::vector<std::string> area = {"area"};
+	for (const auto& [address, value] : {std::pair{0x34ae80u, 0u}, {RADAR, 0u}, {RADAR + 0xba0, 0u}, {MAP, 0u}})
+	{
+		GuestMemory mem = Playing();
+		mem.Put(address, value);
+		EXPECT_EQ(TakenAway(mem, AREA), std::pair(true, area)) << std::hex << address;
+	}
+	EXPECT_EQ(TakenAway(GuestMemory(), AREA), std::pair(false, std::vector<std::string>())) << "no game";
+	GuestMemory odd = Playing();
+	odd.Put<u8>(MAP + 0x23, 5);
+	EXPECT_EQ(TakenAway(odd, AREA), std::pair(false, std::vector<std::string>())) << "there is one, which the page asks for again";
+}
+
 TEST(GamePanelArt, FindsTheFacesOfKingdomHearts2)
 {
 	GuestMemory good = Playing();
@@ -462,6 +488,16 @@ TEST(GamePanelArt, FindsTheFacesOfKingdomHearts2)
 	EXPECT_EQ(found(FACES + 0x38, 0x01fffff0), 0u) << "Sora's own";
 	EXPECT_EQ(found(FACES + 0x38, 0x01ffe000), 0u) << "Sora's own, partly outside the memory";
 	EXPECT_EQ(found(SORA + 0xc, 0x142), 0u) << "a film";
+
+	// The page must not show the one who had the place before.
+	const auto taken = [&](u32 address, u32 value) {
+		GuestMemory mem = good;
+		mem.Put(address, value);
+		return TakenAway(mem, FACE);
+	};
+	EXPECT_EQ(taken(FACES + 0x10100, 0), std::pair(true, std::vector<std::string>{"friend0", "down0"})) << "the upper friend has no picture";
+	EXPECT_EQ(taken(FACES + 0x20000, 0), std::pair(true, std::vector<std::string>{"friend1", "down1"})) << "the lower one";
+	EXPECT_EQ(taken(UPPER + 0xc, 0x40), std::pair(true, std::vector<std::string>())) << "away for a while";
 }
 
 TEST(GamePanelArt, TakesTheGaugesOfKingdomHearts2ByTheirChecksum)
