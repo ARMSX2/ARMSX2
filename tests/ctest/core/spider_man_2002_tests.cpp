@@ -352,6 +352,46 @@ TEST(GamePanels, SpiderMan2002CountsWhatTheLevelCounts)
 	EXPECT_EQ(Value(mem, MOVIE_PARTS), 0x15);
 }
 
+TEST(GamePanels, SpiderMan2002HasASceneForEachSetOfPictures)
+{
+	GuestMemory mem = OnTheRoof();
+	const auto name = [&](u32 part, u32 picture, const std::string& text) {
+		mem.Put(part + 0x1c4, picture);
+		PutText(mem, picture + 0x40, text);
+	};
+	const auto scene = [&]() { return mem.Read(GAME)[Scene]; };
+	mem.Put(HERO + 0x168, HERO + 0x800);
+	name(HERO + 0x800, HERO + 0xa00, "ib_spideywrestle");
+	AddFoe(mem, 0, 0x53c3e0, 1, 100);
+	mem.Put(FoeOf(0) + 0x1c4, FoeOf(0) + 0x2800);
+	name(FoeOf(0) + 0x2800, FoeOf(0) + 0x2a00, "ib_vulture");
+	const u32 sign = AddPicture(mem, 0, "ib_slayer");
+	AddPicture(mem, 1, "ib_vulturechase");
+	AddPicture(mem, 2, "a_green_off");
+
+	const s32 before = scene();
+	mem.Put<s32>(LEAD + 0x808, 20);
+	mem.Put<s32>(FoeOf(0) + 0x2008, 20);
+	PutText(mem, NAMES + 0x2040, "a_green_on");
+	EXPECT_EQ(scene(), before) << "the letters are not pictures";
+	const struct
+	{
+		u32 at;
+		const char *text, *own;
+	} NAMED[] = {{HERO + 0xa40, "ib_spidey", "ib_spideywrestle"}, {FoeOf(0) + 0x2a40, "ib_shocker", "ib_vulture"}, {NAMES + 0x40, "ib_bomb", "ib_slayer"},
+		{NAMES + 0x1040, "e_chase_bar", "ib_vulturechase"}, {NAMES + 0x1040, "ib_vulturechasd", "ib_vulturechase"},
+		{NAMES + 0x1040, "ib_vulturechasf", "ib_vulturechase"}};
+	for (const auto& [at, text, own] : NAMED)
+	{
+		PutText(mem, at, text);
+		EXPECT_NE(scene(), before) << text << " at the same place";
+		PutText(mem, at, own);
+		EXPECT_EQ(scene(), before) << own;
+	}
+	mem.Put<u32>(sign, 0x62);
+	EXPECT_NE(scene(), before) << "it is no longer shown";
+}
+
 TEST(GamePanels, SpiderMan2002ShowsTheChaseAndTheLetters)
 {
 	GuestMemory mem = OnTheRoof();

@@ -21,8 +21,11 @@ internal class SpiderMan2002Gauges : GameGauges() {
         if (DIGITS.all { it in pictures }) add(Item.Clock)
     }
 
-    /** The faces and the signs are those of a level. */
+    /** The faces and the signs are those of a level, and of the foes that are there. */
     override fun stays(name: String) = name == "frame" || name == "foe frame" || name in COMPASS || name in ALTIMETER || name in DIGITS
+
+    /** The old faces stand until the new ones are there. Without his the game would show its own bars again whenever a foe comes or goes. */
+    override fun beside(scene: Int, other: Int) = true
 
     override val bar = BarColours(GROUND, 0xfffff0f0.toInt(), 0xffff6a5e.toInt())
 

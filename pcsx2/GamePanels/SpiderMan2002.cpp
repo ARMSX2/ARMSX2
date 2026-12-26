@@ -37,6 +37,8 @@ namespace GamePanels
 		/// The picture of a part: its size, where it is, and its name.
 		constexpr u32 PICTURE = 0x1c4, WIDTH = 8, HEIGHT = 0xc, DATA = 0x1c, NAME = 0x40, PIXELS = 0x80;
 
+		u32 PictureOf(const Memory& m, u32 part) { return part ? m.Object(part + PICTURE) : 0; }
+
 		u32 PartOf(const Memory& m, u32 owner, u32 at, u32 kind)
 		{
 			const u32 part = owner ? m.Object(owner + at) : 0;
@@ -91,7 +93,7 @@ namespace GamePanels
 
 		Goal GoalOf(const Memory& m, u32 part)
 		{
-			const u32 name = m.Object(part + PICTURE) + NAME;
+			const u32 name = PictureOf(m, part) + NAME;
 			constexpr const char* KEYS[] = {"a_green", "b_blue", "c_yellow", "d_red"};
 			if (m.Text(name, "ib_vulturechase"))
 				return {Sign::Chased};
@@ -244,7 +246,20 @@ namespace GamePanels
 			});
 		}
 
-		void ReadGoals(const Memory& m, u32 script, Frame& f, s32& parts)
+		/// Goes on with a number that stands for the pictures the page needs now, by their names.
+		u32 AddPicture(const Memory& m, u32 scene, u32 part)
+		{
+			constexpr u32 LONGEST = 32;
+			scene *= 31;
+			if (const u32 picture = PictureOf(m, part))
+			{
+				for (u32 i = 0; i < LONGEST && m.Read<u8>(picture + NAME + i); i++)
+					scene = scene * 31 + m.Read<u8>(picture + NAME + i);
+			}
+			return scene;
+		}
+
+		void ReadGoals(const Memory& m, u32 script, Frame& f, s32& parts, u32& scene)
 		{
 			// The bar's ends on the screen.
 			constexpr float BAR_FROM = 0.371f, BAR_WIDE = 0.859375f - BAR_FROM;
@@ -261,6 +276,8 @@ namespace GamePanels
 				else if (kind == PICTURE_KIND)
 				{
 					const Goal goal = GoalOf(m, part);
+					if (goal.sign != Sign::None && goal.sign != Sign::Key && goal.sign != Sign::LitKey)
+						scene = AddPicture(m, scene, part);
 					if (goal.sign == Sign::Count)
 						parts |= MOVIE_HAS_COUNT;
 					else if (goal.sign == Sign::Chaser)
@@ -325,19 +342,19 @@ namespace GamePanels
 						out[MOVIE_TIME_COLOUR] = out[MOVIE_TIME_COLOUR] << 8 | Share(m.Read<float>(first + COLOUR + i * 4), 1) * 255 / 1000;
 				}
 			}
-			u32 scene = interface;
+			u32 scene = AddPicture(m, interface, m.Object(hero + FACE));
 			ForFoes(m, interface, [&](u32 part, u32 kind, u32 i) {
 				s32* foe = out + MOVIE_FOES_FIRST + i * MOVIE_FOE_VALUES;
 				foe[MOVIE_FOE_LOOK] = MOVIE_FOE_SHOWN | (m.Read<s32>(part + SIDE) > 0 ? MOVIE_FOE_LEFT : 0) | (kind == FOE_SHIELD_KIND ? MOVIE_FOE_SHIELD : 0);
 				foe[MOVIE_FOE_HEALTH] = LifeOf(m, m.Object(part + FOE_LIFE));
 				if (kind == FOE_SHIELD_KIND)
 					foe[MOVIE_FOE_EXTRA] = Share(m.Read<float>(part + SHIELD), m.Read<float>(part + SHIELD_MOST));
-				scene = scene * 31 + part;
+				scene = AddPicture(m, scene, m.Object(part + FOE_FACE));
 			});
-			ReadGoals(m, script, f, parts);
+			ReadGoals(m, script, f, parts, scene);
 			out[MOVIE_PARTS] = parts;
 			// The faces and signs are those of the level, and of the foes in it.
-			f[Scene] = s32((scene * 31 + (parts & MOVIE_HAS_COUNT) + (out[MOVIE_CHASE] >= 0 ? 2 : 0)) & 0x7fffffff) | 1;
+			f[Scene] = s32(scene << 1 & 0x7fffffff) | 1;
 			return true;
 		}
 
@@ -353,8 +370,6 @@ namespace GamePanels
 			texture.palette = data + PIXELS + texture.width * texture.height * texture.depth / 8;
 			return true;
 		}
-
-		u32 PictureOf(const Memory& m, u32 part) { return part ? m.Object(part + PICTURE) : 0; }
 
 		/// One that a part of the interface keeps.
 		template <u32 PART, u32 AT>

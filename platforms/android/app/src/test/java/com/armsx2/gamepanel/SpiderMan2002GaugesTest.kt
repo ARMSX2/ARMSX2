@@ -33,6 +33,11 @@ class SpiderMan2002GaugesTest {
         for (name in ALL - OF_THE_LEVEL + "foe frame" - "hero" - "hero dark") assertTrue(name, gauges.stays(name))
     }
 
+    @Test fun theOldPicturesStandUntilTheNewOnesAreThere() {
+        // Otherwise the game would have its own bars again for a moment, whenever a foe comes or goes.
+        assertTrue(SpiderMan2002Gauges().beside(841848401, 7))
+    }
+
     @Test fun theHealthTurnsYellowAsItWarns() {
         assertEquals(0xffc81414.toInt(), SpiderMan2002Gauges.healthOf(0))
         assertEquals(0xffc8b414.toInt(), SpiderMan2002Gauges.healthOf(1000))
