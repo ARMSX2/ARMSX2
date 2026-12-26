@@ -122,6 +122,26 @@ class KingdomHearts2GaugesTest {
         assertEquals(setOf(Item.Health, Item.Magic, Item.Energy, Item.Party), gauges.draws(Pictures(left.associateWith { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888) })))
     }
 
+    @Test fun enemiesWhoComeAndGoDoNotTurnThePageOver() {
+        val exploring = reading(Field.Radar to 1, Field.East to 300)
+        val fight = reading()
+        fun hasMap(v: GamePanelFrame) = "key" in names(v)
+        assertFalse(gauges.sample(exploring, 1000))
+        assertFalse(gauges.sample(fight, 1100))
+        assertTrue("they may be gone again at once", hasMap(fight))
+        gauges.sample(exploring, 1900)
+        gauges.sample(fight, 2000)
+        assertFalse(gauges.sample(fight, 2850))
+        assertTrue(hasMap(fight))
+        assertTrue("the page has to be drawn again", gauges.sample(fight, 2900))
+        assertFalse(hasMap(fight))
+        assertFalse(gauges.sample(fight, 3000))
+        assertFalse(gauges.sample(exploring, 3100))
+        assertTrue("the map comes back at once", hasMap(exploring))
+        gauges.reset()
+        assertFalse("another room", hasMap(fight))
+    }
+
     @Test fun theGameKeepsWhatThePageHasNoPictureFor() {
         val pictures = listOf("arc", "sora0", "friend1", "area").associateWith { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888) }
         fun without(name: String) = gauges.draws(Pictures(pictures - name))

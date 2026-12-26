@@ -20,6 +20,20 @@ internal class KingdomHearts2Gauges : GameGauges() {
     private var hurtUntil = 0L
     private var hurt = false
 
+    /** Where the player is on the map. */
+    private class Spot(v: GamePanelFrame) {
+        val east = v[Field.East]
+        val north = v[Field.North]
+        val facing = v[Field.Facing].toFloat()
+    }
+
+    /**
+     * Where he was when the game last had its map, and when that was. It puts the map away as soon as enemies are near, which can
+     * be for a moment only. So the page keeps it a little longer, and is not turned over each time.
+     */
+    private var last: Spot? = null
+    private var lastAt = 0L
+
     /** The map and the faces, which are the first of the game's pictures in memory. */
     override val changing get() = (GamePanelNative.DISC_PART shl 1) or (GamePanelNative.DISC_PART shl 2)
 
@@ -44,14 +58,20 @@ internal class KingdomHearts2Gauges : GameGauges() {
 
     /** His face shows it for a moment when he is hit. */
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val mapped = last != null
+        if (v[Field.Radar] != 0) {
+            last = Spot(v)
+            lastAt = now
+        } else if (now - lastAt >= KEEPS_MAP_MS) last = null
         if (health >= 0 && v[Field.Health] < health) hurtUntil = now + 700
         health = v[Field.Health]
         val before = hurt
         hurt = now < hurtUntil
-        return hurt != before
+        return hurt != before || (mapped && last == null)
     }
 
     override fun reset() {
+        last = null
         health = -1
         hurtUntil = 0
         hurt = false
@@ -62,8 +82,9 @@ internal class KingdomHearts2Gauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val exploring = v[Field.Radar] != 0
-        if (exploring) map(v)
+        val spot = if (v[Field.Radar] != 0) Spot(v) else last
+        val exploring = spot != null
+        if (spot != null) map(spot)
         val x = if (exploring) pick(960f, 990f) else 640f
         val name = WORLDS.getOrElse(v[Field.Scene] shr 8) { "" }
         label(name, x, pick(76f, -44f), if (exploring) pick(50f, 54f) else 60f, INK, CENTER, bold = true, width = if (exploring) pick(560f, 500f) else 1100f)
@@ -79,7 +100,7 @@ internal class KingdomHearts2Gauges : GameGauges() {
 
     // ---- The map ----
 
-    private fun Pen.map(v: GamePanelFrame) {
+    private fun Pen.map(spot: Spot) {
         val top = pick(24f, -98f)
         val bottom = pick(776f, 898f)
         val right = pick(650f, 710f)
@@ -92,13 +113,13 @@ internal class KingdomHearts2Gauges : GameGauges() {
         val extent = pictures.numbers("extent") ?: floatArrayOf(0f, 0f, 200f, 200f)
         val whole = min((right - LEFT - 60f) / extent[2], (bottom - top - 110f) / extent[3]).coerceAtMost(8f)
         val k = if (near) (whole * 2f).coerceAtLeast(5f) else whole
-        val east = v[Field.East] * k / 10
-        val south = -v[Field.North] * k / 10
+        val east = spot.east * k / 10
+        val south = -spot.north * k / 10
         val x = (LEFT + right) / 2 - if (near) east else extent[0] * k
         val y = (top + bottom) / 2 - if (near) south else extent[1] * k
         pictures.around(canvas, "area", x, y, k)
         canvas.save()
-        canvas.rotate(v[Field.Facing].toFloat(), x + east, y + south)
+        canvas.rotate(spot.facing, x + east, y + south)
         if (!picture("key", x + east - 22f, y + south - 32f, 44f, 64f)) disc(x + east, y + south, 14f, GOLD)
         canvas.restore()
         label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 26f, bottom - 26f, pick(26f, 28f), INK, width = 300f)
@@ -219,6 +240,7 @@ internal class KingdomHearts2Gauges : GameGauges() {
         const val HEALTH = 1
         const val MAGIC = 2
         const val LEFT = 30f
+        const val KEEPS_MAP_MS = 1000L
 
         /** How wide the digits of the drive gauge are. */
         val DIGITS = floatArrayOf(17f, 13f, 19f, 18f, 18f, 18f, 18f, 16f, 19f, 19f)
