@@ -6,6 +6,7 @@ package com.armsx2.gamepanel
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import java.util.Locale
 
 /** Downhill Domination: the course with everyone on it, his place, and the computer on his handlebar. */
 internal class DownhillDominationGauges : GameGauges() {
@@ -34,7 +35,7 @@ internal class DownhillDominationGauges : GameGauges() {
         number("${value(SPEED)}", 896f, top, 168f, DARK, RIGHT)
         sign("mph", 916f, top + 122, 46f, DARK)
         val seconds = value(SECONDS)
-        number("%02d:%02d".format(seconds / 60, seconds % 60), 871f, top + 200, 96f, DARK, CENTER)
+        number("%02d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60), 871f, top + 200, 96f, DARK, CENTER)
         box(706f, top + 318, 330f, 7f, DARK, 3f)
         number("${value(SCORE)}", 946f, top + 346, 68f, DARK, RIGHT)
         sign("pts", 960f, top + 379, 35f, DARK)

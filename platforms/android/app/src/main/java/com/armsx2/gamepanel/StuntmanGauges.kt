@@ -6,6 +6,7 @@ package com.armsx2.gamepanel
 import android.graphics.Paint
 import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -88,7 +89,7 @@ internal class StuntmanGauges : GameGauges() {
         if (v[Field.Shown] and COUNTDOWN != 0) {
             val left = v[Field.TimeLeft]
             val color = if (left < 400) RED else if (left < 1000) YELLOW else TEXT
-            write(CLOCKS, "%02d:%02d".format(left / 100 % 100, left % 100), EDGE - 24f, base, size, color, RIGHT, EDGE - 24f - at)
+            write(CLOCKS, "%02d:%02d".format(Locale.ROOT, left / 100 % 100, left % 100), EDGE - 24f, base, size, color, RIGHT, EDGE - 24f - at)
         }
     }
 
@@ -240,7 +241,7 @@ internal class StuntmanGauges : GameGauges() {
         }
         val at = v[Field.Speed].coerceIn(0, 90).toFloat()
         line(across(at, outer * .66f), up(at, outer * .66f), across(at, outer * 1.02f), up(at, outer * 1.02f), NEEDLE, 11f)
-        val number = "%03d".format(v[Field.Speed].coerceIn(0, 999))
+        val number = "%03d".format(Locale.ROOT, v[Field.Speed].coerceIn(0, 999))
         val size = outer * .56f
         val end = left + w - 26f
         write(DIGITS, number, end, base, size, TEXT, RIGHT, w * .62f)
@@ -363,6 +364,6 @@ internal class StuntmanGauges : GameGauges() {
         private const val DARK_RED = 0xff4d120c.toInt()
         private const val DARK_YELLOW = 0xff4a4208.toInt()
 
-        fun time(hundredths: Int): String = "%02d:%02d:%02d".format(hundredths / 6000 % 100, hundredths / 100 % 60, hundredths % 100)
+        fun time(hundredths: Int): String = "%02d:%02d:%02d".format(Locale.ROOT, hundredths / 6000 % 100, hundredths / 100 % 60, hundredths % 100)
     }
 }

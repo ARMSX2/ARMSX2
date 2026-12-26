@@ -4,6 +4,7 @@
 package com.armsx2.gamepanel
 
 import android.graphics.Path
+import java.util.Locale
 
 /** Sonic Riders: Zero Gravity: the course with everyone on it, the clock, the rings with what they buy, the speed and the gravity. */
 internal class SonicRidersGauges : GameGauges() {
@@ -104,7 +105,7 @@ internal class SonicRidersGauges : GameGauges() {
         plate(LEFT + 60, y + 8, WIDE - 60, 84f)
         shown(176f, 55f, 45f, 44f, LEFT, y - 4, 2.5f)
         shown(232f, 55f, 19f, 19f, LEFT + 24, y + 22, 2.8f)
-        digits("%03d/%03d".format(v.value(RINGS), v.value(MOST_RINGS)), LEFT + 150, y + 15, 3.3f)
+        digits("%03d/%03d".format(Locale.ROOT, v.value(RINGS), v.value(MOST_RINGS)), LEFT + 150, y + 15, 3.3f)
     }
 
     /** What the rings buy. One that he can have now is bright with its name below, one that he had is empty. */
@@ -141,7 +142,7 @@ internal class SonicRidersGauges : GameGauges() {
         val y = low - 86
         // The digits, with the lamp beside them.
         shown(9f, 173f, 52f, 15f, LEFT + 170, y - 74, 2.7f)
-        for ((i, ch) in "%03d".format(v.value(SPEED)).withIndex()) (ch - '0').let { shown(it % 5 * 34f, it / 5 * 31f, 34f, 31f, LEFT + 312 + i * 122, y - 140, 4.1f) }
+        for ((i, ch) in "%03d".format(Locale.ROOT, v.value(SPEED)).withIndex()) (ch - '0').let { shown(it % 5 * 34f, it / 5 * 31f, 34f, 31f, LEFT + 312 + i * 122, y - 140, 4.1f) }
         val gravity = v.value(GRAVITY) > 0
         disc(LEFT + 78, y - 4, 58f, if (gravity) CYAN else 0xff7c868c.toInt())
         if (gravity) disc(LEFT + 78, y - 4, 30f, 0xff128ea8.toInt())
@@ -222,7 +223,7 @@ internal class SonicRidersGauges : GameGauges() {
         const val HEAD_FROM = 1000
 
         /** Of hundredths of a second, as the game writes it. */
-        fun timeOf(time: Int) = "%02d'%02d\"%02d".format(time / 6000, time / 100 % 60, time % 100)
+        fun timeOf(time: Int) = "%02d'%02d\"%02d".format(Locale.ROOT, time / 6000, time / 100 % 60, time % 100)
 
         private const val DISPLAY = "display"
         private const val GEAR_PARTS = 3

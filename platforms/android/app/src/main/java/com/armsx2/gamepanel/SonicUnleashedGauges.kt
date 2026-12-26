@@ -4,6 +4,7 @@
 package com.armsx2.gamepanel
 
 import android.graphics.Path
+import java.util.Locale
 
 /**
  * Sonic Unleashed: by day the clock, the rings and the boost, by night the Werehog's gauges beside the round map, and in a temple
@@ -151,9 +152,9 @@ internal class SonicUnleashedGauges : GameGauges() {
         val y = top + 36
         plate(300f, y + 16, 700f, 84f)
         ring(330f, y - 4, 2.9f)
-        dayDigits("%03d".format(v.value(COUNT)), 480f, y + 24, 4f)
+        dayDigits("%03d".format(Locale.ROOT, v.value(COUNT)), 480f, y + 24, 4f)
         slanted(752f, y + 24, 12f, 66f, INK_LIGHT, 0.4f)
-        dayDigits("%03d".format(v.value(GOAL)), 796f, y + 32, 3.3f)
+        dayDigits("%03d".format(Locale.ROOT, v.value(GOAL)), 796f, y + 32, 3.3f)
     }
 
     /** The large one, or in a temple the small one that is there. */
@@ -167,7 +168,7 @@ internal class SonicUnleashedGauges : GameGauges() {
         val y = bottom - 34 - high
         val over = high * LEAN
         val rings = v.value(RINGS)
-        val text = "%03d".format(rings)
+        val text = "%03d".format(Locale.ROOT, rings)
         // The rings.
         val k = if (large) 4.6f else 2.9f
         val up = y - 34 - 44 * k
@@ -347,7 +348,7 @@ internal class SonicUnleashedGauges : GameGauges() {
         const val HURRY = 0x100
 
         /** Of thousandths of a second, as the game writes it. */
-        fun timeOf(time: Int) = "%d'%02d\"%03d".format(time / 60000, time / 1000 % 60, time % 1000)
+        fun timeOf(time: Int) = "%d'%02d\"%03d".format(Locale.ROOT, time / 60000, time / 1000 % 60, time % 1000)
 
         /** The arrow in units of the map: the open tip, and from [TIP] on the diamond. */
         private val ARROW = listOf(

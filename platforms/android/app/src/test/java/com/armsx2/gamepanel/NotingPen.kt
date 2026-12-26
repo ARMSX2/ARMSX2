@@ -6,6 +6,7 @@ package com.armsx2.gamepanel
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import java.util.Locale
 
 /**
  * A pen that takes notes of what a page draws in [height] units, to see whether all of it is there and can be read. In a test
@@ -98,6 +99,19 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
         val there = super.picture(name, x, y, w, h, color)
         if (there) note(x, y, x + w, y + h)
         return there
+    }
+}
+
+/** Does something as on phones in Persian and in Arabic, which have digits of their own. */
+internal fun inOtherLanguages(action: () -> Unit) {
+    val before = Locale.getDefault()
+    try {
+        for (language in listOf("fa", "ar-EG")) {
+            Locale.setDefault(Locale.forLanguageTag(language))
+            action()
+        }
+    } finally {
+        Locale.setDefault(before)
     }
 }
 

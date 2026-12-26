@@ -667,6 +667,11 @@ class PageHeightTest {
         pen.texts.filter { it.size < if (it.text.any(Char::isDigit) && it.text != "N2O") 31.9f else 25.9f }
     }
 
+    /** The games' own letters have no others. */
+    @Test fun theDigitsAreTheSameInEveryLanguage() = inOtherLanguages {
+        everyPage(usual = false) { pen -> pen.texts.filter { text -> text.text.any { it.isDigit() && it !in '0'..'9' } } }
+    }
+
     @Test fun noTextLiesOnAnother() = everyPage(usual = false) { pen ->
         pen.texts.flatMapIndexed { i, a ->
             // A shadow has the same text.

@@ -9,6 +9,7 @@ import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.INK
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
 import com.armsx2.i18n.I18n
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -374,7 +375,7 @@ internal class DriverGauges : GameGauges() {
 
         fun time(hundredths: Int): String {
             val t = abs(hundredths)
-            return (if (hundredths < 0) "-" else "") + "%02d:%02d.%02d".format(t / 6000, t / 100 % 60, t % 100)
+            return (if (hundredths < 0) "-" else "") + "%02d:%02d.%02d".format(Locale.ROOT, t / 6000, t / 100 % 60, t % 100)
         }
 
         /** A colour between two others. */

@@ -7,6 +7,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -56,7 +57,7 @@ internal class SonicHeroesGauges : GameGauges() {
     private fun Pen.numbers(v: GamePanelFrame) {
         val row = (bottom - top - 2 * MARGIN) * 0.36f
         val y = top + MARGIN
-        val score = "%08d".format(v.value(SCORE))
+        val score = "%08d".format(Locale.ROOT, v.value(SCORE))
         caption("SCORE", y)
         val under = y + 58
         plate(under - 8, 94f)
@@ -71,7 +72,7 @@ internal class SonicHeroesGauges : GameGauges() {
         caption("RINGS", low - 60)
         plate(low - 6, 136f)
         picture("ring_001", MARGIN - 6, low, 124f, 124f)
-        digits("%03d".format(v.value(RINGS)), MARGIN + 134, low + 2, 100f)
+        digits("%03d".format(Locale.ROOT, v.value(RINGS)), MARGIN + 134, low + 2, 100f)
     }
 
     private fun Pen.plate(y: Float, high: Float) = box(MARGIN - 12, y, 484f, high, PLATE, 12f)
@@ -201,7 +202,7 @@ internal class SonicHeroesGauges : GameGauges() {
         const val BURNING = 2
 
         /** Of hundredths of a second. */
-        fun timeOf(time: Int) = "%02d:%02d:%02d".format(time / 6000, time / 100 % 60, time % 100)
+        fun timeOf(time: Int) = "%02d:%02d:%02d".format(Locale.ROOT, time / 6000, time / 100 % 60, time % 100)
 
         /** Who takes the lead with triangle, and with circle. */
         fun nextOf(leader: Int) = (leader + 2) % 3

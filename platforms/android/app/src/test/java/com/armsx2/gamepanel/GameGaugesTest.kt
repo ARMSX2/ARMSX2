@@ -119,6 +119,16 @@ class GameGaugesTest {
 
     // ---- Lettering ----
 
+    @Test fun aTimeHasTheSameDigitsInEveryLanguage() = inOtherLanguages {
+        assertTrue("this language has others", "%d".format(5) != "5")
+        assertEquals("0'59\"166", SonicUnleashedGauges.timeOf(59166))
+        assertEquals("00:11:29", SonicHeroesGauges.timeOf(1129))
+        assertEquals("00'50\"68", SonicRidersGauges.timeOf(5068))
+        assertEquals("01:02:03", StuntmanGauges.time(6203))
+        assertEquals("-00:09.05", DriverGauges.time(-905))
+        assertEquals("9:24", AceCombatGauges.clock(56499))
+    }
+
     /** One row of cells 8 wide and 2 high. Each string has the inked columns of its character. */
     private fun spacing(characters: String, vararg cells: String, shaped: Boolean = true, loose: Boolean = false): Spacing {
         val width = cells.size * 8

@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -106,7 +107,7 @@ internal class AceCombatGauges : GameGauges() {
         }
         box(CENTRE_X - 44, 76f, 88f, 36f, SCREEN, 4f)
         frame(CENTRE_X - 44, 76f, 88f, 36f, GREEN)
-        label("%03d".format(degrees), CENTRE_X, 105f, 30f, PALE, CENTER, bold = true)
+        label("%03d".format(Locale.ROOT, degrees), CENTRE_X, 105f, 30f, PALE, CENTER, bold = true)
     }
 
     private fun Pen.radar(v: GamePanelFrame, sky: SkyReading) {
@@ -346,7 +347,7 @@ internal class AceCombatGauges : GameGauges() {
         /** Minutes and seconds. */
         fun clock(hundredths: Int): String {
             val seconds = abs(hundredths) / 100
-            return "%d:%02d".format(seconds / 60, seconds % 60)
+            return "%d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
         }
 
         private const val SCREEN = 0xff030d07.toInt()

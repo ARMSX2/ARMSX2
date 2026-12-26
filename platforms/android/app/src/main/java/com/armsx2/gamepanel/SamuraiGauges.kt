@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -245,7 +246,7 @@ internal class SamuraiGauges : GameGauges() {
     private fun Pen.title(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         val seconds = v[Field.TimeLeft] / 100
         if (v[Field.TimeLeft] >= 0) {
-            write("${seconds / 60}:${"%02d".format(seconds % 60)}", x + w / 2, y + h * .12f, h * .8f, if (seconds >= 60) IVORY else LAST_MINUTE, CENTER, w)
+            write("${seconds / 60}:${"%02d".format(Locale.ROOT, seconds % 60)}", x + w / 2, y + h * .12f, h * .8f, if (seconds >= 60) IVORY else LAST_MINUTE, CENTER, w)
             return
         }
         val k = min(w / 180, h / 30)
