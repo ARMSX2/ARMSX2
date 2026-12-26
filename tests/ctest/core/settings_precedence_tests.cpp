@@ -562,7 +562,7 @@ TEST(FastForwardResolution, MeasuresAfterAFastSceneAndVerifiesTheGainOnce)
 		for (int i = 0; i < 600; i++)
 			resolution.OnField(field / 3, field, 1.5);
 		EXPECT_FALSE(resolution.Native());
-		for (int i = 0; i < 18; i++)
+		for (int i = 0; i < 30; i++)
 			resolution.OnField(field, field, 1.5);
 		ASSERT_TRUE(resolution.Native());
 		for (int i = 0; i < 120; i++)
@@ -576,12 +576,26 @@ TEST(FastForwardResolution, SmallShortfallsGetMoreTime)
 {
 	FastForwardResolution resolution;
 	const double field = 1.0 / 50;
-	for (int i = 0; i < 70; i++)
+	for (int i = 0; i < 140; i++)
 		resolution.OnField(field / 1.41, field, 1.5);
 	EXPECT_FALSE(resolution.Native());
-	for (int i = 0; i < 12; i++)
+	EXPECT_TRUE(resolution.Sampling());
+	for (int i = 0; i < 20; i++)
 		resolution.OnField(field / 1.41, field, 1.5);
 	EXPECT_TRUE(resolution.Native());
+}
+
+TEST(FastForwardResolution, ASlowStartCanRecoverAtTheOriginalScale)
+{
+	FastForwardResolution resolution;
+	const double field = 1.0 / 60;
+	for (int i = 0; i < 126; i++)
+		resolution.OnField(field / 1.4, field, 1.5);
+	ASSERT_FALSE(resolution.Native());
+	for (int i = 0; i < 300; i++)
+		resolution.OnField(field / 1.6, field, 1.5);
+	EXPECT_FALSE(resolution.Native());
+	EXPECT_TRUE(resolution.Sampling());
 }
 
 TEST(SettingsPrecedenceApply, TurboSpeedEditsPreserveNormalVolume)

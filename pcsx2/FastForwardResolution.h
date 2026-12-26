@@ -29,9 +29,11 @@ public:
 			m_wall += elapsed;
 			m_guest += field;
 			m_behind += goal * std::min(elapsed, 0.050) - field;
+
+			// At a 150% goal, allow two seconds at 140% or 400 ms at 100%.
 			if (m_behind <= 0)
 				m_wall = m_guest = m_behind = 0;
-			else if (m_wall >= 0.200 && m_behind >= 0.100)
+			else if (m_wall >= 0.200 && m_behind >= 0.200)
 			{
 				m_before = m_guest / m_wall;
 				m_phase = Phase::Trial;
