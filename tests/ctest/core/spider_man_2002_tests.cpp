@@ -179,7 +179,7 @@ TEST(GamePanels, SpiderMan2002ShowsHimAndTheWay)
 {
 	const Frame f = OnTheRoof().Read(GAME);
 	ASSERT_EQ(f[Valid], 1);
-	const s32 expected[] = {MOVIE_HAS_HERO | MOVIE_HAS_COMPASS | MOVIE_HAS_ALTIMETER, 750, 0, 400, 900, 12, 6, 0, 0, -1, -1, 0, 0};
+	const s32 expected[] = {SPIDER_2002_HAS_HERO | SPIDER_2002_HAS_COMPASS | SPIDER_2002_HAS_ALTIMETER, 750, 0, 400, 900, 12, 6, 0, 0, -1, -1, 0, 0};
 	for (size_t i = 0; i < std::size(expected); i++)
 		EXPECT_EQ(f[Points + i], expected[i]) << i;
 	EXPECT_GT(f[Scene], 0);
@@ -193,18 +193,18 @@ TEST(GamePanels, SpiderMan2002HasOnlyWhatTheGameShows)
 		return mem.Read(GAME);
 	};
 	const Frame hero = without(HERO), compass = without(COMPASS), altimeter = without(ALTIMETER);
-	EXPECT_EQ(hero[Points + MOVIE_PARTS], MOVIE_HAS_COMPASS | MOVIE_HAS_ALTIMETER);
-	EXPECT_EQ(hero[Points + MOVIE_HEALTH], 0);
-	EXPECT_EQ(compass[Points + MOVIE_PARTS], MOVIE_HAS_HERO | MOVIE_HAS_ALTIMETER);
-	EXPECT_EQ(compass[Points + MOVIE_ANGLE], 0);
-	EXPECT_EQ(altimeter[Points + MOVIE_PARTS], MOVIE_HAS_HERO | MOVIE_HAS_COMPASS);
-	EXPECT_EQ(altimeter[Points + MOVIE_CELL], 0);
+	EXPECT_EQ(hero[Points + SPIDER_2002_PARTS], SPIDER_2002_HAS_COMPASS | SPIDER_2002_HAS_ALTIMETER);
+	EXPECT_EQ(hero[Points + SPIDER_2002_HEALTH], 0);
+	EXPECT_EQ(compass[Points + SPIDER_2002_PARTS], SPIDER_2002_HAS_HERO | SPIDER_2002_HAS_ALTIMETER);
+	EXPECT_EQ(compass[Points + SPIDER_2002_ANGLE], 0);
+	EXPECT_EQ(altimeter[Points + SPIDER_2002_PARTS], SPIDER_2002_HAS_HERO | SPIDER_2002_HAS_COMPASS);
+	EXPECT_EQ(altimeter[Points + SPIDER_2002_CELL], 0);
 	GuestMemory mem = OnTheRoof();
 	mem.Put<u32>(DARK, 0x6b);
 	mem.Put<u32>(GLOW + 0x564, 0);
 	mem.Put(HERO + 0x17c, 0.5f);
-	EXPECT_EQ(Value(mem, MOVIE_PARTS), 0x15 | MOVIE_IS_DARK | MOVIE_IS_THERE);
-	EXPECT_EQ(Value(mem, MOVIE_FLASH), 500);
+	EXPECT_EQ(Value(mem, SPIDER_2002_PARTS), 0x15 | SPIDER_2002_IS_DARK | SPIDER_2002_IS_THERE);
+	EXPECT_EQ(Value(mem, SPIDER_2002_FLASH), 500);
 }
 
 TEST(GamePanels, SpiderMan2002PointsToTheGoal)
@@ -219,13 +219,13 @@ TEST(GamePanels, SpiderMan2002PointsToTheGoal)
 		GuestMemory mem = OnTheRoof();
 		mem.Put(COMPASS + 0x168, x);
 		mem.Put(COMPASS + 0x170, z);
-		EXPECT_EQ(Value(mem, MOVIE_ANGLE), angle) << x << " " << z;
+		EXPECT_EQ(Value(mem, SPIDER_2002_ANGLE), angle) << x << " " << z;
 	}
 	for (const u32 pointer : {0x50fdb0u, CAMERA + 0x18, CAMERA + 0x14c, CAMERA + 0x260})
 	{
 		GuestMemory mem = OnTheRoof();
 		mem.Put<u32>(pointer, 0);
-		EXPECT_EQ(Value(mem, MOVIE_ANGLE), -1) << std::hex << pointer;
+		EXPECT_EQ(Value(mem, SPIDER_2002_ANGLE), -1) << std::hex << pointer;
 	}
 	// Turned by a quarter: ahead is now along z.
 	GuestMemory mem = OnTheRoof();
@@ -233,7 +233,7 @@ TEST(GamePanels, SpiderMan2002PointsToTheGoal)
 	mem.Put(MATRIX + 8, 0.0f);
 	mem.Put(MATRIX + 0x20, 0.0f);
 	mem.Put(MATRIX + 0x28, 1.0f);
-	EXPECT_EQ(Value(mem, MOVIE_ANGLE), 0);
+	EXPECT_EQ(Value(mem, SPIDER_2002_ANGLE), 0);
 }
 
 TEST(GamePanels, SpiderMan2002HasTheHeightInCells)
@@ -244,15 +244,15 @@ TEST(GamePanels, SpiderMan2002HasTheHeightInCells)
 		GuestMemory mem = OnTheRoof();
 		mem.Put(BODY + 0x34, height);
 		mem.Put(ALTIMETER + 0x188, height);
-		EXPECT_EQ(Value(mem, MOVIE_CELL), cell) << height;
-		EXPECT_EQ(Value(mem, MOVIE_GOAL_CELL), cell) << height;
+		EXPECT_EQ(Value(mem, SPIDER_2002_CELL), cell) << height;
+		EXPECT_EQ(Value(mem, SPIDER_2002_GOAL_CELL), cell) << height;
 	}
 	GuestMemory mem = OnTheRoof();
 	mem.Put<u32>(ABILITIES + 0x48, 0);
-	EXPECT_EQ(Value(mem, MOVIE_CELL), 9) << "from 0 to 100 where the place says nothing";
+	EXPECT_EQ(Value(mem, SPIDER_2002_CELL), 9) << "from 0 to 100 where the place says nothing";
 	mem = OnTheRoof();
 	mem.Put(PLACE + 0x8a8, 10.0f);
-	EXPECT_EQ(Value(mem, MOVIE_PARTS), MOVIE_HAS_HERO | MOVIE_HAS_COMPASS) << "no height at all";
+	EXPECT_EQ(Value(mem, SPIDER_2002_PARTS), SPIDER_2002_HAS_HERO | SPIDER_2002_HAS_COMPASS) << "no height at all";
 }
 
 TEST(GamePanels, SpiderMan2002KeepsItsNumbersInTheirPlaces)
@@ -263,8 +263,8 @@ TEST(GamePanels, SpiderMan2002KeepsItsNumbersInTheirPlaces)
 		s32 value;
 		u32 field;
 		s32 expected;
-	} NUMBERS[] = {{LEAD + 0x808, -5, MOVIE_HEALTH, 0}, {LEAD + 0x808, 900, MOVIE_HEALTH, 1000}, {LEAD + 0x810, 0, MOVIE_HEALTH, 0}, {ABILITIES + 0x90, 0, MOVIE_WEB, 0},
-		{ABILITIES + 0x94, ABILITY_LIST - 4, MOVIE_WEB, 0}, {ABILITIES + 0x94, ABILITY_LIST + 0x100, MOVIE_WEB, 0}, {ABILITIES + 0x94, ABILITY_LIST + 4, MOVIE_WEB, 0}, {WEB + 0x18, 1, MOVIE_WEB, 0}};
+	} NUMBERS[] = {{LEAD + 0x808, -5, SPIDER_2002_HEALTH, 0}, {LEAD + 0x808, 900, SPIDER_2002_HEALTH, 1000}, {LEAD + 0x810, 0, SPIDER_2002_HEALTH, 0}, {ABILITIES + 0x90, 0, SPIDER_2002_WEB, 0},
+		{ABILITIES + 0x94, ABILITY_LIST - 4, SPIDER_2002_WEB, 0}, {ABILITIES + 0x94, ABILITY_LIST + 0x100, SPIDER_2002_WEB, 0}, {ABILITIES + 0x94, ABILITY_LIST + 4, SPIDER_2002_WEB, 0}, {WEB + 0x18, 1, SPIDER_2002_WEB, 0}};
 	for (const auto& [address, value, field, expected] : NUMBERS)
 	{
 		GuestMemory mem = OnTheRoof();
@@ -275,7 +275,7 @@ TEST(GamePanels, SpiderMan2002KeepsItsNumbersInTheirPlaces)
 	{
 		GuestMemory mem = OnTheRoof();
 		mem.Put(WEB + 0x3b0, web);
-		EXPECT_EQ(Value(mem, MOVIE_WEB), share) << web;
+		EXPECT_EQ(Value(mem, SPIDER_2002_WEB), share) << web;
 	}
 }
 
@@ -283,16 +283,16 @@ TEST(GamePanels, SpiderMan2002HasAClockWhenTimeRunsOut)
 {
 	GuestMemory mem = OnTheRoof();
 	ShowClock(mem);
-	EXPECT_EQ(Value(mem, MOVIE_PARTS), 0x15 | MOVIE_HAS_CLOCK);
-	EXPECT_EQ(Value(mem, MOVIE_TIME), 1637);
-	EXPECT_EQ(Value(mem, MOVIE_TIME_COLOUR), 0x00ff33);
+	EXPECT_EQ(Value(mem, SPIDER_2002_PARTS), 0x15 | SPIDER_2002_HAS_CLOCK);
+	EXPECT_EQ(Value(mem, SPIDER_2002_TIME), 1637);
+	EXPECT_EQ(Value(mem, SPIDER_2002_TIME_COLOUR), 0x00ff33);
 	for (u32 i = 0; i < 4; i++)
 		mem.Put<s32>(CLOCK + 0x19c + i * 4, i % 2 ? -3 : 50);
-	EXPECT_EQ(Value(mem, MOVIE_TIME), 5490);
+	EXPECT_EQ(Value(mem, SPIDER_2002_TIME), 5490);
 	mem.Put<u32>(CLOCK + 0x164, 0);
-	EXPECT_EQ(Value(mem, MOVIE_TIME_COLOUR), 0);
+	EXPECT_EQ(Value(mem, SPIDER_2002_TIME_COLOUR), 0);
 	mem.Put<u32>(CLOCK + 0x160, 0);
-	EXPECT_EQ(Value(mem, MOVIE_PARTS), 0x15);
+	EXPECT_EQ(Value(mem, SPIDER_2002_PARTS), 0x15);
 }
 
 TEST(GamePanels, SpiderMan2002ShowsTheFoesInTheirOrder)
@@ -302,21 +302,21 @@ TEST(GamePanels, SpiderMan2002ShowsTheFoesInTheirOrder)
 	AddFoe(mem, 1, 0x53c0f0, -1, 200);
 	AddFoe(mem, 2, 0x53c3e0, 1, 300);
 	const Frame two = mem.Read(GAME);
-	const s32 expected[] = {MOVIE_FOE_SHOWN | MOVIE_FOE_SHIELD, 500, 250, MOVIE_FOE_SHOWN | MOVIE_FOE_LEFT, 750, 0, 0, 0, 0};
+	const s32 expected[] = {SPIDER_2002_FOE_SHOWN | SPIDER_2002_FOE_SHIELD, 500, 250, SPIDER_2002_FOE_SHOWN | SPIDER_2002_FOE_LEFT, 750, 0, 0, 0, 0};
 	for (size_t i = 0; i < std::size(expected); i++)
-		EXPECT_EQ(two[Points + MOVIE_FOES_FIRST + i], expected[i]) << i;
+		EXPECT_EQ(two[Points + SPIDER_2002_FOES_FIRST + i], expected[i]) << i;
 	EXPECT_NE(two[Scene], OnTheRoof().Read(GAME)[Scene]) << "their faces are loaded";
 	AddFoe(mem, 3, 0x53c3e0, -1, 400);
 	AddFoe(mem, 4, 0x53c3e0, -1, 40);
 	const Frame many = mem.Read(GAME);
-	EXPECT_EQ(many[Points + MOVIE_FOES_FIRST + 7], 1000);
-	EXPECT_EQ(many[Points + MOVIE_FOES_FIRST + 9], 0) << "no more than three";
+	EXPECT_EQ(many[Points + SPIDER_2002_FOES_FIRST + 7], 1000);
+	EXPECT_EQ(many[Points + SPIDER_2002_FOES_FIRST + 9], 0) << "no more than three";
 	mem.Put<u32>(FoeOf(1) + 0x1d4, 0);
-	EXPECT_EQ(Value(mem, MOVIE_FOES_FIRST + 1), 0) << "nobody";
+	EXPECT_EQ(Value(mem, SPIDER_2002_FOES_FIRST + 1), 0) << "nobody";
 	mem.Put(INTERFACE + 0x1c, INTERFACE_LIST + 2049 * 4);
-	EXPECT_EQ(Value(mem, MOVIE_FOES_FIRST), 0) << "no such list";
+	EXPECT_EQ(Value(mem, SPIDER_2002_FOES_FIRST), 0) << "no such list";
 	mem.Put(INTERFACE + 0x1c, INTERFACE_LIST - 4);
-	EXPECT_EQ(Value(mem, MOVIE_FOES_FIRST), 0) << "no such list";
+	EXPECT_EQ(Value(mem, SPIDER_2002_FOES_FIRST), 0) << "no such list";
 }
 
 TEST(GamePanels, SpiderMan2002CountsWhatTheLevelCounts)
@@ -327,29 +327,29 @@ TEST(GamePanels, SpiderMan2002CountsWhatTheLevelCounts)
 		AddNumber(mem, 1, text, across, down);
 		return mem;
 	};
-	EXPECT_EQ(Value(with("19"), MOVIE_COUNT), 19);
-	EXPECT_EQ(Value(with("19"), MOVIE_PARTS), 0x15 | MOVIE_HAS_COUNT);
+	EXPECT_EQ(Value(with("19"), SPIDER_2002_COUNT), 19);
+	EXPECT_EQ(Value(with("19"), SPIDER_2002_PARTS), 0x15 | SPIDER_2002_HAS_COUNT);
 	EXPECT_NE(with("19").Read(GAME)[Scene], OnTheRoof().Read(GAME)[Scene]) << "it has a sign of its own";
-	EXPECT_EQ(Value(with("0"), MOVIE_COUNT), 0);
-	EXPECT_EQ(Value(with("999"), MOVIE_COUNT), 999);
+	EXPECT_EQ(Value(with("0"), SPIDER_2002_COUNT), 0);
+	EXPECT_EQ(Value(with("999"), SPIDER_2002_COUNT), 999);
 	for (const char* text : {"", "1000", "Go", "1/2", "7:"})
-		EXPECT_EQ(Value(with(text), MOVIE_COUNT), -1) << text;
+		EXPECT_EQ(Value(with(text), SPIDER_2002_COUNT), -1) << text;
 	for (const auto& [across, down] : {std::pair(0.5f, 0.185f), std::pair(0.95f, 0.185f), std::pair(0.844f, 0.1f), std::pair(0.844f, 0.7f)})
-		EXPECT_EQ(Value(with("19", across, down), MOVIE_COUNT), -1) << across << " " << down;
+		EXPECT_EQ(Value(with("19", across, down), SPIDER_2002_COUNT), -1) << across << " " << down;
 	GuestMemory mem = with("19");
 	mem.Put<u32>(TEXT + 0x1000, 0x60);
-	EXPECT_EQ(Value(mem, MOVIE_COUNT), -1) << "the text is hidden";
+	EXPECT_EQ(Value(mem, SPIDER_2002_COUNT), -1) << "the text is hidden";
 	mem = with("19");
 	mem.Put<u32>(TEXT + 0x1000 + 0x160, 0);
-	EXPECT_EQ(Value(mem, MOVIE_COUNT), -1) << "no text";
+	EXPECT_EQ(Value(mem, SPIDER_2002_COUNT), -1) << "no text";
 	mem = with("19");
 	mem.Put(NUMBER + 0x1c, NUMBER + 0x808);
-	EXPECT_EQ(Value(mem, MOVIE_COUNT), -1) << "more than a number";
+	EXPECT_EQ(Value(mem, SPIDER_2002_COUNT), -1) << "more than a number";
 	mem = with("19");
 	mem.Put<u32>(NUMBER, 0x62);
 	mem.Put<u32>(COUNTER, 0x62);
-	EXPECT_EQ(Value(mem, MOVIE_COUNT), -1) << "the game hides it";
-	EXPECT_EQ(Value(mem, MOVIE_PARTS), 0x15);
+	EXPECT_EQ(Value(mem, SPIDER_2002_COUNT), -1) << "the game hides it";
+	EXPECT_EQ(Value(mem, SPIDER_2002_PARTS), 0x15);
 }
 
 TEST(GamePanels, SpiderMan2002HasASceneForEachSetOfPictures)
@@ -399,24 +399,24 @@ TEST(GamePanels, SpiderMan2002ShowsTheChaseAndTheLetters)
 	AddPicture(mem, 1, "e_chase_bar");
 	const u32 chaser = AddPicture(mem, 2, "e_chase_bar_spider");
 	mem.Put(chaser + 0x3c, 0.55144417f);
-	EXPECT_EQ(Value(mem, MOVIE_CHASE), 369);
-	EXPECT_EQ(Value(mem, MOVIE_PARTS), 0x15) << "nothing is counted";
+	EXPECT_EQ(Value(mem, SPIDER_2002_CHASE), 369);
+	EXPECT_EQ(Value(mem, SPIDER_2002_PARTS), 0x15) << "nothing is counted";
 	EXPECT_NE(mem.Read(GAME)[Scene], OnTheRoof().Read(GAME)[Scene]);
 	mem.Put(chaser + 0x3c, 0.2f);
-	EXPECT_EQ(Value(mem, MOVIE_CHASE), 0);
+	EXPECT_EQ(Value(mem, SPIDER_2002_CHASE), 0);
 	mem.Put(chaser + 0x3c, 0.9f);
-	EXPECT_EQ(Value(mem, MOVIE_CHASE), 1000);
+	EXPECT_EQ(Value(mem, SPIDER_2002_CHASE), 1000);
 	mem.Put<u32>(chaser, 0x62);
-	EXPECT_EQ(Value(mem, MOVIE_CHASE), -1);
+	EXPECT_EQ(Value(mem, SPIDER_2002_CHASE), -1);
 
 	mem = OnTheRoof();
 	const char* names[] = {"a_green_off", "a_green_on", "b_blue_on", "c_yellow_off", "d_red_on", "d_red", "lockon"};
 	for (u32 i = 0; i < std::size(names); i++)
 		AddPicture(mem, i, names[i], i ? 0x63 : 0x62);
-	EXPECT_EQ(Value(mem, MOVIE_KEYS), 0xbf);
+	EXPECT_EQ(Value(mem, SPIDER_2002_KEYS), 0xbf);
 	mem.Put<u32>(FIRST, 0x63);
 	mem.Put<u32>(FIRST + 0x1000, 0x62);
-	EXPECT_EQ(Value(mem, MOVIE_KEYS), 0xaf);
+	EXPECT_EQ(Value(mem, SPIDER_2002_KEYS), 0xaf);
 }
 
 TEST(GamePanels, SpiderMan2002HasAPageOnlyInPlay)

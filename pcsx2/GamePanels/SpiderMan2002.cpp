@@ -148,7 +148,7 @@ namespace GamePanels
 			return -1;
 		}
 
-		std::vector<Switch> MovieSwitches(const Memory& m)
+		std::vector<Switch> SpiderMan2002Switches(const Memory& m)
 		{
 			// The methods that draw a part, and one that does nothing.
 			constexpr u32 ALL = ~0u, NOTHING = 0x42d068;
@@ -225,7 +225,7 @@ namespace GamePanels
 		{
 			constexpr float CELLS = (128 + 32 - 14) / 6.0f;
 			const float cell = (roof - height) / (roof - floor) * CELLS;
-			return cell >= 0 ? s32(std::min(cell, MOVIE_CELLS - 1.0f)) : 0;
+			return cell >= 0 ? s32(std::min(cell, SPIDER_2002_CELLS - 1.0f)) : 0;
 		}
 
 		/// Where the goal is from the way the camera looks, in tenths of a degree clockwise, or -1.
@@ -251,7 +251,7 @@ namespace GamePanels
 		{
 			u32 count = 0;
 			ForParts(m, interface, [&](u32 part, u32 kind) {
-				if ((kind == FOE_KIND || kind == FOE_SHIELD_KIND) && IsShown(m, part) && count < MOVIE_FOES)
+				if ((kind == FOE_KIND || kind == FOE_SHIELD_KIND) && IsShown(m, part) && count < SPIDER_2002_FOES)
 					what(part, kind, count++);
 			});
 		}
@@ -274,14 +274,14 @@ namespace GamePanels
 			// The bar's ends on the screen.
 			constexpr float BAR_FROM = 0.371f, BAR_WIDE = 0.859375f - BAR_FROM;
 			s32* out = &f[Points];
-			out[MOVIE_COUNT] = out[MOVIE_CHASE] = -1;
+			out[SPIDER_2002_COUNT] = out[SPIDER_2002_CHASE] = -1;
 			ForParts(m, script, [&](u32 part, u32 kind) {
 				if (!IsShown(m, part))
 					return;
 				if (kind == TEXTS_KIND)
 				{
 					if (const u32 text = NumberOf(m, part); text && IsShown(m, text))
-						out[MOVIE_COUNT] = std::max(out[MOVIE_COUNT], NumberIn(m, text));
+						out[SPIDER_2002_COUNT] = std::max(out[SPIDER_2002_COUNT], NumberIn(m, text));
 				}
 				else if (kind == PICTURE_KIND)
 				{
@@ -289,16 +289,16 @@ namespace GamePanels
 					if (goal.sign != Sign::None && goal.sign != Sign::Key && goal.sign != Sign::LitKey)
 						scene = AddPicture(m, scene, part);
 					if (goal.sign == Sign::Count)
-						parts |= MOVIE_HAS_COUNT;
+						parts |= SPIDER_2002_HAS_COUNT;
 					else if (goal.sign == Sign::Chaser)
-						out[MOVIE_CHASE] = Share(m.Read<float>(part + ACROSS) - BAR_FROM, BAR_WIDE);
+						out[SPIDER_2002_CHASE] = Share(m.Read<float>(part + ACROSS) - BAR_FROM, BAR_WIDE);
 					else if (goal.sign == Sign::Key || goal.sign == Sign::LitKey)
-						out[MOVIE_KEYS] |= (goal.sign == Sign::LitKey ? 0x11 : 1) << goal.key;
+						out[SPIDER_2002_KEYS] |= (goal.sign == Sign::LitKey ? 0x11 : 1) << goal.key;
 				}
 			});
 		}
 
-		bool ReadMovie(const Memory& m, Frame& f)
+		bool ReadSpiderMan2002(const Memory& m, Frame& f)
 		{
 			const auto [game, interface, script] = DisplayOf(m);
 			if (!interface || m.Read(game + IS_ELSEWHERE) || !IsShown(m, interface))
@@ -313,22 +313,22 @@ namespace GamePanels
 			s32 parts = 0;
 			if (IsShown(m, hero))
 			{
-				parts |= MOVIE_HAS_HERO;
+				parts |= SPIDER_2002_HAS_HERO;
 				if (const u32 dark = m.Object(hero + DARK_FACE); dark && IsShown(m, dark))
-					parts |= MOVIE_IS_DARK;
-				out[MOVIE_HEALTH] = LifeOf(m, player);
-				out[MOVIE_FLASH] = Share(m.Read<float>(hero + FLASH), 1);
-				out[MOVIE_WEB] = WebOf(m, abilities);
+					parts |= SPIDER_2002_IS_DARK;
+				out[SPIDER_2002_HEALTH] = LifeOf(m, player);
+				out[SPIDER_2002_FLASH] = Share(m.Read<float>(hero + FLASH), 1);
+				out[SPIDER_2002_WEB] = WebOf(m, abilities);
 			}
 			const u32 position = body + POSITION;
 			if (IsShown(m, compass))
 			{
-				parts |= MOVIE_HAS_COMPASS;
-				out[MOVIE_ANGLE] = AngleTo(m, compass + TARGET, position);
+				parts |= SPIDER_2002_HAS_COMPASS;
+				out[SPIDER_2002_ANGLE] = AngleTo(m, compass + TARGET, position);
 				// The dial that glows when he is there is one of the parts of its shell.
 				const u32 shell = m.Object(compass + SHELL), form = shell ? m.Object(shell + 0x164) : 0, bits = form ? m.Object(form + BITS) : 0;
 				if (const u32 glow = bits ? m.Object(bits + GLOW * 4) : 0; glow && !m.Read(glow + IS_OFF))
-					parts |= MOVIE_IS_THERE;
+					parts |= SPIDER_2002_IS_THERE;
 			}
 			if (IsShown(m, altimeter))
 			{
@@ -336,33 +336,33 @@ namespace GamePanels
 				const float floor = place ? m.Read<float>(place + FLOOR) : 0, roof = place ? m.Read<float>(place + ROOF) : 100;
 				if (roof > floor)
 				{
-					parts |= MOVIE_HAS_ALTIMETER;
-					out[MOVIE_CELL] = CellOf(m.Read<float>(position + 4), floor, roof);
-					out[MOVIE_GOAL_CELL] = CellOf(m.Read<float>(altimeter + TARGET_HEIGHT), floor, roof);
+					parts |= SPIDER_2002_HAS_ALTIMETER;
+					out[SPIDER_2002_CELL] = CellOf(m.Read<float>(position + 4), floor, roof);
+					out[SPIDER_2002_GOAL_CELL] = CellOf(m.Read<float>(altimeter + TARGET_HEIGHT), floor, roof);
 				}
 			}
 			if (const u32 clock = PartOf(m, script, CLOCK, CLOCK_KIND); clock && IsShown(m, clock))
 			{
-				parts |= MOVIE_HAS_CLOCK;
+				parts |= SPIDER_2002_HAS_CLOCK;
 				const auto digit = [&](u32 i) { return std::clamp(m.Read<s32>(clock + TIME + i * 4), 0, 9); };
-				out[MOVIE_TIME] = ((digit(0) * 6 + digit(1)) * 10 + digit(2)) * 10 + digit(3);
+				out[SPIDER_2002_TIME] = ((digit(0) * 6 + digit(1)) * 10 + digit(2)) * 10 + digit(3);
 				if (const u32 first = m.Object(clock + DIGITS))
 				{
 					for (u32 i = 0; i < 3; i++)
-						out[MOVIE_TIME_COLOUR] = out[MOVIE_TIME_COLOUR] << 8 | Share(m.Read<float>(first + COLOUR + i * 4), 1) * 255 / 1000;
+						out[SPIDER_2002_TIME_COLOUR] = out[SPIDER_2002_TIME_COLOUR] << 8 | Share(m.Read<float>(first + COLOUR + i * 4), 1) * 255 / 1000;
 				}
 			}
 			u32 scene = AddPicture(m, interface, m.Object(hero + FACE));
 			ForFoes(m, interface, [&](u32 part, u32 kind, u32 i) {
-				s32* foe = out + MOVIE_FOES_FIRST + i * MOVIE_FOE_VALUES;
-				foe[MOVIE_FOE_LOOK] = MOVIE_FOE_SHOWN | (m.Read<s32>(part + SIDE) > 0 ? MOVIE_FOE_LEFT : 0) | (kind == FOE_SHIELD_KIND ? MOVIE_FOE_SHIELD : 0);
-				foe[MOVIE_FOE_HEALTH] = LifeOf(m, m.Object(part + FOE_LIFE));
+				s32* foe = out + SPIDER_2002_FOES_FIRST + i * SPIDER_2002_FOE_VALUES;
+				foe[SPIDER_2002_FOE_LOOK] = SPIDER_2002_FOE_SHOWN | (m.Read<s32>(part + SIDE) > 0 ? SPIDER_2002_FOE_LEFT : 0) | (kind == FOE_SHIELD_KIND ? SPIDER_2002_FOE_SHIELD : 0);
+				foe[SPIDER_2002_FOE_HEALTH] = LifeOf(m, m.Object(part + FOE_LIFE));
 				if (kind == FOE_SHIELD_KIND)
-					foe[MOVIE_FOE_EXTRA] = Share(m.Read<float>(part + SHIELD), m.Read<float>(part + SHIELD_MOST));
+					foe[SPIDER_2002_FOE_EXTRA] = Share(m.Read<float>(part + SHIELD), m.Read<float>(part + SHIELD_MOST));
 				scene = AddPicture(m, scene, m.Object(part + FOE_FACE));
 			});
 			ReadGoals(m, script, f, parts, scene);
-			out[MOVIE_PARTS] = parts;
+			out[SPIDER_2002_PARTS] = parts;
 			// The faces and signs are those of the level, and of the foes in it.
 			f[Scene] = s32(scene << 1 & 0x7fffffff) | 1;
 			return true;
@@ -433,7 +433,7 @@ namespace GamePanels
 			return clock && FindPicture(m, PictureOf(m, m.Object(clock + DIGITS + DIGIT * 4)), texture);
 		}
 
-		constexpr Texture MOVIE_TEXTURES[] = {
+		constexpr Texture SPIDER_MAN_2002_TEXTURES[] = {
 			{"frame", 256, 64, 8, Layout::Linear, 0, 0, 0x4dd24944, 0x48edc2e3, 0, FindOwn<HERO, FRAME>},
 			{"foe frame", 256, 64, 8, Layout::Linear, 0, 0, 0xf085432f, 0xec0609cf, 0, FindFoe<FOE_FRAME, 0>},
 			{"hero", 64, 64, 8, Layout::Linear, 0, 0, 0, 0, 0, FindOwn<HERO, FACE>},
@@ -465,8 +465,8 @@ namespace GamePanels
 	} // namespace
 
 	constexpr Panel SPIDER_MAN_2002_PANEL = {
-		.read = ReadMovie,
-		.memory = MOVIE_TEXTURES,
-		.switches = MovieSwitches,
+		.read = ReadSpiderMan2002,
+		.memory = SPIDER_MAN_2002_TEXTURES,
+		.switches = SpiderMan2002Switches,
 	};
 } // namespace GamePanels
