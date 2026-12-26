@@ -19,13 +19,16 @@ namespace
 	constexpr u32 LEVEL = 0x55a2d0, LEVEL_AT = 0x780000, STATUS = 0x790000, PICTURES = 0x800000;
 	constexpr u32 FIRST_FRAME = 0x4b000002, SECOND_FRAME = 0x4b00001d, GOAL = 0x4b0001a6, OTHER_GOAL = 0x36b0067b, CLOCK = 0x4b00018b;
 
-	/// Everything the panel looks for, with the parts of what it takes away. The other pieces of the game are left out.
+	/// Everything the panel looks for, with the parts of what it takes away, and SIDES. The other pieces of the game are left out.
 	const std::map<u32, std::vector<u32>> DISPLAY = {{FIRST_FRAME, {0x4b000003, 0x4b000004}}, {0x4b000030, {0x4b000031}}, {0x4b00008f, {0x4b000090}},
 		{0x4b000010, {0x4b000011}}, {0x4b0000c9, {0x4b0000ca}}, {0x4b0004a8, {0x4b0004a9}}, {0x4b000057, {0x4b000058, 0x4b000059}},
 		{0x4b00005a, {0x4b00005b}}, {0x4b00005d, {0x4b00005e}}, {SECOND_FRAME, {0x4b00001e}}, {0x4b000032, {0x4b000033}},
 		{0x4b00015c, {0x4b00015d}}, {0x4b000155, {0x4b000156}}, {0x4b0000e6, {0x4b0000e7}}, {0x4b0004df, {0x4b0004e0}},
 		{0x4b000069, {0x4b00006a, 0x4b00006b}}, {0x4b00006c, {0x4b00006d}}, {0x4b00006f, {0x4b000070}},
 		{GOAL, {CLOCK, 0x4b00018c, 0x4b00018d, 0x4b00018e}}, {OTHER_GOAL, {0x36b0067c, 0x36b0067d, 0x4b000e69}}};
+
+	/// The gadgets beside the one in hand, which the panel does not have.
+	constexpr u32 SIDES[] = {0x4b00005a, 0x4b00005d, 0x4b00006c, 0x4b00006f};
 
 	std::vector<u32> Numbers()
 	{
@@ -283,7 +286,7 @@ TEST(GamePanels, TakesAllOfSinTzusDisplayAway)
 	{
 		EXPECT_EQ(mode(top), 2u) << std::hex << top;
 		for (const u32 part : parts)
-			EXPECT_EQ(mode(part), 1u) << std::hex << part;
+			EXPECT_EQ(mode(part), std::ranges::find(SIDES, top) == std::end(SIDES) ? 1u : 2u) << std::hex << part;
 	}
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), Playing().Bytes());

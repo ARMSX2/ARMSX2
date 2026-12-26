@@ -55,10 +55,10 @@ namespace GamePanels
 			u32 frame, sign, gadget;
 		} PLAYERS[] = {{0x4b000002, 0x4b000031, 0x4b000059}, {0x4b00001d, 0x4b000033, 0x4b00006b}};
 
-		/// Everything that goes: for each player the frame, the sign, the two bars, the number, and the gadgets with what is around
-		/// them; and the goals.
-		constexpr u32 DISPLAY[] = {0x4b000002, 0x4b000030, 0x4b00008f, 0x4b000010, 0x4b0000c9, 0x4b0004a8, 0x4b000057, 0x4b00005a, 0x4b00005d,
-			0x4b00001d, 0x4b000032, 0x4b00015c, 0x4b000155, 0x4b0000e6, 0x4b0004df, 0x4b000069, 0x4b00006c, 0x4b00006f, GOALS[0].all, GOALS[1].all};
+		/// Everything that goes: for each player the frame, the sign, the two bars, the number, and the gadget in hand with what is
+		/// around it; and the goals. The gadgets at its sides stay, for they are not on the page.
+		constexpr u32 DISPLAY[] = {0x4b000002, 0x4b000030, 0x4b00008f, 0x4b000010, 0x4b0000c9, 0x4b0004a8, 0x4b000057, 0x4b00001d, 0x4b000032,
+			0x4b00015c, 0x4b000155, 0x4b0000e6, 0x4b0004df, 0x4b000069, GOALS[0].all, GOALS[1].all};
 
 		std::vector<Switch> SinTzuSwitches(const Memory& m)
 		{
