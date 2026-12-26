@@ -112,7 +112,7 @@ namespace VMManager
 		EMULATION_ONLY_RELEASE_OSD;
 
 	/// The stack size to use for threads running recompilers
-	static constexpr std::size_t EMU_THREAD_STACK_SIZE = 2 * 1024 * 1024; // µVU likes recursion
+	static constexpr std::size_t EMU_THREAD_STACK_SIZE = 2 * 1024 * 1024; // the x86 µVU compiles recursively
 
 	/// Makes sure that AVX2 is available if we were compiled with it.
 	bool PerformEarlyHardwareChecks(const char** error);

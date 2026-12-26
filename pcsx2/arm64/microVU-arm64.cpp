@@ -463,7 +463,6 @@ void mVUinit(microVU& mVU, uint vuIndex)
 	mVU.vuAotBails[0] = mVU.vuAotBails[1] = 0;
 	mVU.compileRoot  =  0;
 	mVU.compileDepth =  0;
-	mVU.compileFallsThrough = false;
 	mVU.chunk = {};
 	// Untouched pages of the slot array cost nothing.
 	if (vuIndex && !mVU.placeSlotStore)

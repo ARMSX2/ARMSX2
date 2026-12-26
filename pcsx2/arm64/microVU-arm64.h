@@ -9,6 +9,7 @@
 #include <deque>
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -327,6 +328,31 @@ struct alignas(16) microBlock
 	// AOT tier's harvest. A copy that hits an entry another copy of the same
 	// program wrote for the same target does not record it.
 	std::vector<microJumpTarget>* jumpTargets;
+};
+
+// A block mVUcompile has emitted up to the branch it ends in, while the blocks the branch leads to are
+// compiled behind it. They are kept on a stack of microVU's own (microVU::openBlocks): a program
+// chains hundreds of blocks, each of which can be compiled once for every rotation of the flag queue,
+// and that is deeper than a thread's stack.
+struct microOpenBlock
+{
+	microBlock* block; // null when vu-aot emitted the code: nothing is recorded about it
+	u8* entry;
+	u32 startPC;
+	u32 guestPairs;
+
+	// The block the code runs straight into, entered in the state mVUregs holds. Compiled first.
+	bool follows;
+	u32 followPC;
+
+	// condBranch, when neither path was compiled: the taken path. The label is there while it is
+	// linked to and not bound.
+	bool taken;
+	bool takenDone; // takenEntry is known
+	u32 takenPC;
+	void* takenEntry;
+	microRegInfo takenState;
+	std::optional<vixl::aarch64::Label> takenLabel;
 };
 
 // microBlock::tierState.
@@ -1085,9 +1111,6 @@ struct microVU
 	// the outermost mVUcompile started at.
 	u32 compileRoot;
 	u32 compileDepth;
-	// Set by a caller whose code runs straight into the block mVUcompile is
-	// about to emit; read and cleared by that mVUcompile.
-	bool compileFallsThrough;
 	mVUChunkEpisode chunk;
 	// Finds the packed adds of the blocks the outermost mVUcompile compiles.
 	VuPackedAdd::Finder packedAdds;
@@ -1106,6 +1129,13 @@ struct microVU
 	// block objects that name a table go when the code cache resets, so the
 	// tables go there too (mVUreset, mVUclose), and nowhere else.
 	std::vector<void*> jumpTables;
+	// Compile-time only: the first openCount are the blocks whose successors are being compiled, in
+	// the order they were opened. The rest are kept for reuse. They do not move, as the assembler
+	// holds the address of a label that is not bound yet.
+	std::vector<std::unique_ptr<microOpenBlock>> openBlocks;
+	size_t openCount = 0;
+
+	microOpenBlock& lastOpenBlock() { return *openBlocks[openCount - 1]; }
 
 	VURegs& regs() const { return ::vuRegs[index]; }
 

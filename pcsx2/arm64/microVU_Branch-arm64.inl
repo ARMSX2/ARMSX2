@@ -355,7 +355,8 @@ void mVUsetupBranch(mV, microFlagCycles& mFC, bool reorderFlags = true)
 }
 
 //------------------------------------------------------------------
-// normBranchCompile — Compile/link to a block at known PC
+// normBranchCompile — Link to a block at known PC, or have mVUcompile
+// compile it right behind the code emitted so far
 //------------------------------------------------------------------
 
 // Full flag-instance backup for the defensive compile-failed bails below —
@@ -386,8 +387,8 @@ void normBranchCompile(microVU& mVU, u32 branchPC)
 	}
 	else
 	{
-		mVU.compileFallsThrough = true;
-		mVUcompile(mVU, branchPC, (uptr)&mVUregs);
+		mVU.lastOpenBlock().follows = true;
+		mVU.lastOpenBlock().followPC = branchPC;
 	}
 }
 
@@ -998,33 +999,38 @@ void condBranch(mV, microFlagCycles& mFC, a64::Condition cond)
 	}
 	else
 	{
-		// Neither path compiled yet: compile not-taken, then patch taken
-		a64::Label takenLabel;
-		armAsm->B(&takenLabel, cond);
-
-		u32 bPC = iPC;
-		microRegInfo regBackup;
-		memcpy(&regBackup, &mVUregs, sizeof(microRegInfo));
+		// Neither path compiled yet: mVUcompile compiles not-taken right
+		// behind this, then taken, and binds takenLabel to a link to it
+		// (mVUlinkTaken).
+		microOpenBlock& open = mVU.lastOpenBlock();
+		armAsm->B(&open.takenLabel.emplace(), cond);
+		open.taken = true;
+		memcpy(&open.takenState, &mVUregs, sizeof(microRegInfo));
 
 		incPC2(1);
-		mVU.compileFallsThrough = true;
-		mVUcompile(mVU, xPC, (uptr)&mVUregs);
+		open.follows = true;
+		open.followPC = xPC;
 
-		iPC = bPC;
+		incPC2(-1);
 		incPC(-3);
-		const u32 takenPC = branchAddr(mVU);
-		void* jumpAddr = mVUblockFetch(mVU, takenPC, (uptr)&regBackup);
-		armAsm->Bind(&takenLabel);
-		if (jumpAddr)
-		{
-			mVUemitLink(mVU, nullptr, jumpAddr, takenPC, &regBackup);
-		}
-		else
-		{
-			// Safety: exit if compile failed
-			mVUcompileFailedFlagBackup(mVU);
-			armEmitJmp(mVU.exitFunct);
-		}
+		open.takenPC = branchAddr(mVU);
+	}
+}
+
+// The end of condBranch's code, once both paths are compiled.
+static void mVUlinkTaken(mV, microOpenBlock& open)
+{
+	armAsm->Bind(&*open.takenLabel);
+	open.takenLabel.reset();
+	if (open.takenEntry)
+	{
+		mVUemitLink(mVU, nullptr, open.takenEntry, open.takenPC, &open.takenState);
+	}
+	else
+	{
+		// Safety: exit if compile failed
+		mVUcompileFailedFlagBackup(mVU);
+		armEmitJmp(mVU.exitFunct);
 	}
 }
 

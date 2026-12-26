@@ -210,6 +210,7 @@ add_pcsx2_test(recompiler_tests
 	model_call_contract_tests.cpp
 	mvu_ibit_hack_tests.cpp
 	mvu_branch_wrap_tests.cpp
+	mvu_deep_chain_tests.cpp
 	mvu_compile_history_tests.cpp
 	mvu_flag_lookahead_range_tests.cpp
 	vu1_micro_address_tests.cpp

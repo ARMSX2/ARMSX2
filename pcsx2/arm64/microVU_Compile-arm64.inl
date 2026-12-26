@@ -1051,8 +1051,6 @@ static void mVUfindPackedAdds(mV, u32 startPC, u32 pairs)
 	mVUregs.packLimit = 0;
 	if (!mVUwantPackedAdds(mVU))
 		return;
-	if (mVU.compileDepth == 1)
-		mVU.packedAdds.Reset();
 	const u32 memPairs = mVU.microMemSize / 8;
 	mVUregs.packLimit = mVU.packedAdds.Find({reinterpret_cast<const u32*>(mVU.regs().Micro), memPairs, startPC / 8, pairs,
 		mVUpBlock->pState.blockType != 0, mVUpBlock->pState.packLimit != 0, mVU.chunk.readMark});
@@ -1414,7 +1412,7 @@ static void mVUrecordExtent(microBlock* block, u8* thisPtr, u32 guestPairs)
 		block->extent = mVUBlockExtent::Make(static_cast<size_t>(armGetCurrentCodePointer() - thisPtr), guestPairs);
 }
 
-// One mVUcompile on the stack. The outermost one opens a chunk: its start
+// One mVUcompile call. The outermost one opens a chunk: its start
 // address is the root every block compiled inside it measures from, and its
 // slots are the next free ones.
 struct mVUchunkScope
@@ -1426,6 +1424,7 @@ struct mVUchunkScope
 		if (mVU.compileDepth++ == 0)
 		{
 			mVU.compileRoot = startPC;
+			mVU.packedAdds.Reset();
 			mVU.chunk.blocks.clear();
 			mVU.chunk.slots.clear();
 			mVU.chunk.slotBase = mVU.placeSlotsUsed;
@@ -1442,23 +1441,26 @@ struct mVUchunkScope
 	}
 };
 
-void* mVUcompile(microVU& mVU, u32 startPC, uptr pState)
+static microOpenBlock& mVUopenBlock(microVU& mVU)
 {
+	if (mVU.openCount == mVU.openBlocks.size())
+		mVU.openBlocks.push_back(std::make_unique<microOpenBlock>());
+	microOpenBlock& open = *mVU.openBlocks[mVU.openCount++];
+	open.block = nullptr;
+	open.follows = false;
+	open.taken = false;
+	open.takenDone = false;
+	return open;
+}
+
+// Emits one block and leaves it open, the last in mVU.openBlocks, with the
+// blocks its branch leads to that are still to be compiled. fallsThrough: the
+// code in front of it runs straight into it, is already in the chunk, and goes
+// around the entry stub.
+static u8* mVUcompileBlock(microVU& mVU, u32 startPC, uptr pState, bool fallsThrough)
+{
+	microOpenBlock& open = mVUopenBlock(mVU);
 	microFlagCycles mFC;
-	// armAsm is managed by mVUexecute/mVUcompileJIT — must be active here.
-	pxAssert(armAsm);
-	const mVUvuAotCompileScope vuAotScope(mVU);
-	const mVUchunkScope chunkScope(mVU, startPC);
-	// The caller's code runs straight into this block: it is already in the
-	// chunk, so it goes around the entry stub.
-	const bool fallsThrough = std::exchange(mVU.compileFallsThrough, false);
-	// VU1: a chunk compiled before from the same words is installed here
-	// instead of compiled again.
-	if (mVU.compileDepth == 1 && mVUrootRelative(mVU))
-	{
-		if (void* const placed = mVUchunkLookup(mVU, startPC, pState))
-			return placed;
-	}
 	a64::Label body;
 	if (fallsThrough && mVUrootRelative(mVU))
 		armAsm->B(&body);
@@ -1472,8 +1474,8 @@ void* mVUcompile(microVU& mVU, u32 startPC, uptr pState)
 	mVU.regAlloc->reset(false);
 	mVUclearBranchCondCarry(mVU);
 	mVUinitFirstPass(mVU, pState, thisPtr);
-	// mVUpBlock is IR state, and a nested compile (the not-taken path of a
-	// branch) points it at its own block, so keep this one's.
+	// mVUpBlock is IR state, and a compile nested in this one (an exit of a
+	// vu-aot region) points it at its own block, so keep this one's.
 	microBlock* const compiledBlock = mVUpBlock;
 	mVUbranch = 0;
 
@@ -1884,19 +1886,83 @@ void* mVUcompile(microVU& mVU, u32 startPC, uptr pState)
 	mVUendProgram(mVU, &mFC, 1);
 
 perf_and_return:
-	mVUrecordExtent(compiledBlock, thisPtr, guestPairs);
+	open.block = compiledBlock;
+	open.entry = thisPtr;
+	open.startPC = startPC;
+	open.guestPairs = guestPairs;
+	return thisPtr;
+}
+
+// The block's code is complete, with that of every block it leads to.
+static void mVUcloseBlock(microVU& mVU, const microOpenBlock& open)
+{
+	if (!open.block)
+		return;
+	mVUrecordExtent(open.block, open.entry, open.guestPairs);
 	// Register the program-entry compile only, not every continuation block
 	// compiled at a mid-program PC (start_pc stays the program entry for
 	// branch-target sub-blocks; it's only re-pointed on the dispatch/indirect-
 	// jump path). Mirrors x86 microVU_Compile.inl (a5ed24ca8) — one clean
 	// jitdump symbol per VU program rather than a symbol per linked sub-block.
-	if (mVU.regs().start_pc == startPC)
+	if (mVU.regs().start_pc == open.startPC)
 	{
 		u8* endPtr = armGetCurrentCodePointer();
 		if (mVU.index)
-			Perf::vu1.RegisterPC(thisPtr, static_cast<u32>(endPtr - thisPtr), startPC);
+			Perf::vu1.RegisterPC(open.entry, static_cast<u32>(endPtr - open.entry), open.startPC);
 		else
-			Perf::vu0.RegisterPC(thisPtr, static_cast<u32>(endPtr - thisPtr), startPC);
+			Perf::vu0.RegisterPC(open.entry, static_cast<u32>(endPtr - open.entry), open.startPC);
 	}
-	return thisPtr;
+}
+
+// Compiles the block at startPC and every block it leads to that is not
+// compiled yet. The order is depth first, the not-taken path of a branch
+// before the taken one, so a path runs on through consecutive code.
+//
+// vu-aot's region hook compiles a region's exits through here while a block is
+// being emitted; such a nested call deals with the blocks it opened itself.
+void* mVUcompile(microVU& mVU, u32 startPC, uptr pState)
+{
+	// armAsm is managed by mVUexecute/mVUcompileJIT — must be active here.
+	pxAssert(armAsm);
+	const mVUvuAotCompileScope vuAotScope(mVU);
+	const mVUchunkScope chunkScope(mVU, startPC);
+	// VU1: a chunk compiled before from the same words is installed here
+	// instead of compiled again.
+	if (mVU.compileDepth == 1 && mVUrootRelative(mVU))
+	{
+		if (void* const placed = mVUchunkLookup(mVU, startPC, pState))
+			return placed;
+	}
+
+	const size_t outer = mVU.openCount;
+	u8* const entry = mVUcompileBlock(mVU, startPC, pState, false);
+	while (mVU.openCount > outer)
+	{
+		microOpenBlock& open = mVU.lastOpenBlock();
+		if (std::exchange(open.follows, false))
+		{
+			mVUcompileBlock(mVU, open.followPC, (uptr)&mVUregs, true);
+			continue;
+		}
+		if (open.taken)
+		{
+			if (!std::exchange(open.takenDone, true))
+			{
+				blockCreate(open.takenPC / 8);
+				if (microBlock* const known = mVUblocks[open.takenPC / 8]->search(mVU, &open.takenState))
+				{
+					open.takenEntry = known->hostEntry;
+				}
+				else
+				{
+					open.takenEntry = mVUcompileBlock(mVU, open.takenPC, (uptr)&open.takenState, false);
+					continue;
+				}
+			}
+			mVUlinkTaken(mVU, open);
+		}
+		mVUcloseBlock(mVU, open);
+		mVU.openCount--;
+	}
+	return entry;
 }
