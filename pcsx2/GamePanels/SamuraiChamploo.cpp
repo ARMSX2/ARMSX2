@@ -208,7 +208,7 @@ namespace GamePanels
 			const u32 windows = m.Object(WINDOWS), player = m.Object(FIGHTERS), purse = m.Object(PURSE);
 			if (!windows || !player || !purse || m.Read(HALTED) || m.Read<u8>(windows + SHOWN) != 1)
 				return false;
-			const auto hero = std::ranges::find_if(HEROES, [&](const Hero& one) { return std::equal(one.file, one.file + 3, &m.bytes[player + FILE]); });
+			const auto hero = std::ranges::find_if(HEROES, [&](const Hero& one) { return Word(reinterpret_cast<const u8*>(one.file)) == (m.Read(player + FILE) & 0xffffff); });
 			if (hero == std::end(HEROES))
 				return false;
 			s32* out = &f[Points];

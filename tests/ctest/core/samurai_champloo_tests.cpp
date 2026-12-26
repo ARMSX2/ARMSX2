@@ -238,6 +238,7 @@ TEST(GamePanels, SamuraiChamplooHasAPageOnlyInAFight)
 	const GuestMemory mem = Playing();
 	ExpectRejected<u32>(mem, GAME, 0x44c380, 0, "no windows");
 	ExpectRejected<u32>(mem, GAME, 0x49cca4, 0, "nobody is there, as in a film");
+	ExpectRejected<u32>(mem, GAME, 0x49cca4, 0x1fff000, "somebody whose file is behind the end of the memory");
 	ExpectRejected<u32>(mem, GAME, 0x44c39c, 0, "no purse");
 	ExpectRejected<u32>(mem, GAME, 0x44c038, 1, "the pause menu");
 	ExpectRejected<u8>(mem, GAME, WINDOWS + 0x76c, 0, "the game has its windows away");
