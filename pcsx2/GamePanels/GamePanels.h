@@ -91,6 +91,7 @@ namespace GamePanels
 		Stuntman,
 		MagnaCarta,
 		SpiderMan2,
+		UltimateSpiderMan,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -475,6 +476,8 @@ namespace GamePanels
 		MagnaLeadCost,
 		MagnaFoeLead, // the same for the other side
 		MagnaFoeLeadCost,
+		// Ultimate Spider-Man. This, Face and Foe are the numbers of portraits, or 0, and all health is in thousandths.
+		Partner,
 		Points,
 	};
 

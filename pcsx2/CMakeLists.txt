@@ -131,6 +131,7 @@ set(pcsx2Sources
 	GamePanels/RogueGalaxy.cpp
 	GamePanels/Scarface.cpp
 	GamePanels/SpiderMan2.cpp
+	GamePanels/UltimateSpiderMan.cpp
 	GamePanels/SpiderMan3.cpp
 	GamePanels/WipeoutFusion.cpp
 	GamePanels/DragonQuest8.cpp
