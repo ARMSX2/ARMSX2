@@ -40,15 +40,24 @@ namespace GamePanels
 		/// Of the display's kinds this is the one with the two counters.
 		constexpr u32 USUAL = 0;
 
-		/// By the number of the stage: the place whose gems it has, and its title. One of them has no place.
-		constexpr struct
-		{
-			s8 place, title;
-		} STAGES[] = {{0, 0}, {1, 4}, {1, 4}, {2, 5}, {3, 6}, {0, 0}, {4, 1}, {5, 7}, {5, 7}, {6, 8}, {7, 9}, {7, 9}, {4, 1}, {8, 2}, {-1, 10},
-			{9, 11}, {9, 11}, {10, 12}, {11, 13}, {8, 2}, {12, 3}, {13, 14}, {14, 15}, {15, 16}, {12, 3}};
+		/// The game's own tables by the number of the stage: the place whose gems it has, or -1 for one without a place, and the name of its
+		/// title. After the first is one with what each step of the story adds to the percentage, where every third gem adds one more.
+		constexpr u32 STAGE_PLACES = 0x2e6c40, STORY = 0x2e6ca8, STAGE_TITLES = 0x2e6cc8, STAGE_COUNT = 25, STEP_COUNT = 25;
 
-		/// What each step of the story adds to the percentage. Every third gem adds one more.
-		constexpr u8 STORY[] = {0, 2, 6, 8, 10, 16, 16, 18, 22, 24, 26, 30, 36, 36, 36, 38, 42, 44, 46, 52, 52, 55, 58, 61, 68};
+		/// The titles are those of the four parts of the world, and then those of the levels.
+		constexpr u32 TITLE_COUNT = 17, HUBS = 4;
+
+		/// The number of a stage's title, from its name: "Hub" or "Level", and then its number in two digits, from 01 on. -1 for another one.
+		s32 TitleOf(const Memory& m, u32 stage)
+		{
+			constexpr u32 HUB = 0x627548, LEVEL = 0x6576654c; // "Hub", "Leve"
+			const u32 name = m.Object(STAGE_TITLES + stage * 4), start = m.Read(name);
+			const bool hub = (start & 0xffffff) == HUB;
+			if (!name || (!hub && start != LEVEL))
+				return -1;
+			const u32 digits = name + (hub ? 3 : 5), number = (m.Read<u8>(digits) - u32('0')) * 10 + m.Read<u8>(digits + 1) - u32('0');
+			return number >= 1 && number <= (hub ? HUBS : TITLE_COUNT - HUBS) ? s32(number - 1 + (hub ? 0 : HUBS)) : -1;
+		}
 
 		bool ReadCrashTwinsanity(const Memory& m, Frame& f)
 		{
@@ -56,24 +65,27 @@ namespace GamePanels
 			if (!progress || (m.Read(root + STATE) >> STATE_BIT & 0x3f) != PLAYING)
 				return false;
 			const u32 counts = m.Read(progress), story = m.Read(progress + 4), stage = story >> 16 & 0x1f, step = story >> 21 & 0x1f;
-			if (stage >= std::size(STAGES) || step >= std::size(STORY))
+			if (stage >= STAGE_COUNT || step >= STEP_COUNT)
+				return false;
+			const s32 place_of_stage = m.Read<s32>(STAGE_PLACES + stage * 4), title = TitleOf(m, stage);
+			if (title < 0)
 				return false;
 			const bool usual = (story & 0xf) == USUAL;
 			s32* out = &f[Points];
 			out[TWIN_WUMPA] = usual ? s32(counts & 0x7f) : -1;
 			out[TWIN_LIVES] = usual ? std::max<s32>((counts >> 7 & 0x7f) - 1, 0) : -1;
 			out[TWIN_HEAD] = std::min<s32>(story >> 8 & 0xf, TWIN_HEADS);
-			out[TWIN_TITLE] = STAGES[stage].title;
+			out[TWIN_TITLE] = title;
 			s32 gems = 0;
 			for (u32 place = 0; place < PLACE_COUNT; place++)
 			{
 				const u32 has = m.Read(progress + PLACES + place * 4);
 				gems += std::popcount(has & ALL_GEMS);
 				out[TWIN_CRYSTALS] += has >> 8 & 1;
-				if (s32(place) == STAGES[stage].place)
+				if (s32(place) == place_of_stage)
 					out[TWIN_GEMS] = has & ALL_GEMS;
 			}
-			out[TWIN_PERCENT] = gems / 3 + STORY[step];
+			out[TWIN_PERCENT] = gems / 3 + m.Read<u8>(STORY + step);
 			return true;
 		}
 
@@ -140,9 +152,8 @@ namespace GamePanels
 			{"gem0", 60113}, {"gem1", 68664}, {"gem2", 77216}, {"gem3", 85768}, {"gem4", 94321}, {"gem5", 102871}, {"wumpa", 111424, NARROW_ICON},
 			{"crystal", 128534}};
 
-		/// The titles of the four parts of the world, and then those of the levels.
 		constexpr Kind TITLE = {128, 128, 3, 64};
-		constexpr u32 TITLES = 512771, TITLE_PIXELS = 236, TITLE_COUNT = 17, HUBS = 4, HUB_SIZE = 24933, LEVEL_SIZE = 24935;
+		constexpr u32 TITLES = 512771, TITLE_PIXELS = 236, HUB_SIZE = 24933, LEVEL_SIZE = 24935;
 
 		bool PublishIcons(const SectorReader& read, const DiscFile& file, const Publish& publish)
 		{

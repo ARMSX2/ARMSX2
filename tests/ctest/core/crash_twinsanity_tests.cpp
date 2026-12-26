@@ -21,6 +21,10 @@ namespace
 	constexpr u32 ROOT = 0x309508, ROOT_AT = 0x98c140, STATE = ROOT_AT + 4, HIDDEN = ROOT_AT + 0x5d4, PROGRESS = ROOT_AT + 0x960,
 				  PROGRESS_AT = 0x98c630, PLACES = PROGRESS_AT + 0x34;
 
+	constexpr s32 PLACE[] = {0, 1, 1, 2, 3, 0, 4, 5, 5, 6, 7, 7, 4, 8, -1, 9, 9, 10, 11, 8, 12, 13, 14, 15, 12};
+	constexpr s32 TITLE[] = {0, 4, 4, 5, 6, 0, 1, 7, 7, 8, 9, 9, 1, 2, 10, 11, 11, 12, 13, 2, 3, 14, 15, 16, 3};
+	constexpr u8 STORY[] = {0, 2, 6, 8, 10, 16, 16, 18, 22, 24, 26, 30, 36, 36, 36, 38, 42, 44, 46, 52, 52, 55, 58, 61, 68};
+
 	/// 87 wumpa fruit, 24 lives, Cortex, and the twelfth stage, whose place is the eighth.
 	GuestMemory Playing()
 	{
@@ -35,6 +39,20 @@ namespace
 		mem.Put<u32>(PLACES + 7 * 4, 0x12b);
 		mem.Put<u32>(PLACES + 15 * 4, 0xfec1);
 		mem.Put<u32>(PLACES + 16 * 4, 0x13f);
+		// The game's own tables: the place and the name of each stage, and what the steps of the story count for.
+		constexpr u32 NAMES = 0x309628;
+		for (u32 stage = 0; stage < 25; stage++)
+		{
+			mem.Put(0x2e6c40 + stage * 4, PLACE[stage]);
+			mem.Put(0x2e6cc8 + stage * 4, NAMES + TITLE[stage] * 8);
+			mem.Put(0x2e6ca8 + stage, STORY[stage]);
+		}
+		for (u32 title = 0; title < 17; title++)
+		{
+			char name[8];
+			std::snprintf(name, sizeof(name), title < 4 ? "Hub%02u" : "Level%02u", title < 4 ? title + 1 : title - 3);
+			std::memcpy(&mem.Bytes()[NAMES + title * 8], name, sizeof(name));
+		}
 		return mem;
 	}
 
@@ -67,8 +85,6 @@ TEST(GamePanels, CrashTwinsanityKnowsEveryStage)
 	GuestMemory mem = Playing();
 	for (u32 place = 0; place < 16; place++)
 		mem.Put(PLACES + place * 4, place + 1);
-	constexpr s32 PLACE[] = {0, 1, 1, 2, 3, 0, 4, 5, 5, 6, 7, 7, 4, 8, 0, 9, 9, 10, 11, 8, 12, 13, 14, 15, 12};
-	constexpr s32 TITLE[] = {0, 4, 4, 5, 6, 0, 1, 7, 7, 8, 9, 9, 1, 2, 10, 11, 11, 12, 13, 2, 3, 14, 15, 16, 3};
 	for (u32 stage = 0; stage < 25; stage++)
 	{
 		mem.Put(PROGRESS_AT + 4, stage << 16);
@@ -76,6 +92,14 @@ TEST(GamePanels, CrashTwinsanityKnowsEveryStage)
 		EXPECT_EQ(Value(mem, TWIN_TITLE), TITLE[stage]) << stage;
 	}
 	ExpectRejected<u32>(mem, GAME, PROGRESS_AT + 4, 25 << 16, "there is no such stage");
+	// The last one's name is not that of a title.
+	ExpectRejected<u32>(mem, GAME, 0x2e6cc8 + 24 * 4, 0, "no name");
+	for (const char* name : {"Hub00", "Hub05", "Hub0x", "Level00", "Level14", "Legal01", "Leg"})
+	{
+		GuestMemory other = mem;
+		std::memcpy(&other.Bytes()[0x309628 + 3 * 8], name, std::strlen(name) + 1);
+		ExpectInvalid(other, GAME, name);
+	}
 }
 
 TEST(GamePanels, CrashTwinsanityCountsPercent)
@@ -88,7 +112,6 @@ TEST(GamePanels, CrashTwinsanityCountsPercent)
 		mem.Put(PROGRESS_AT + 4, step << 21);
 		EXPECT_EQ(Value(mem, TWIN_PERCENT), percent) << step << ", " << places;
 	};
-	constexpr s32 STORY[] = {0, 2, 6, 8, 10, 16, 16, 18, 22, 24, 26, 30, 36, 36, 36, 38, 42, 44, 46, 52, 52, 55, 58, 61, 68};
 	for (u32 step = 0; step < 25; step++)
 		expect(step, 0, STORY[step]);
 	expect(24, 16, 100);
