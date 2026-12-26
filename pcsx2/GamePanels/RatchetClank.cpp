@@ -131,7 +131,8 @@ namespace GamePanels
 		}
 
 		/// The game's display has slots for its gauges, which nothing but their numbers moves: one that is this far to the right is
-		/// not on the screen. The first slot is for the rounds, but only while its gauge is a weapon's.
+		/// not on the screen. The first slot is for the rounds, but only while its gauge is a weapon's. With another gauge in it a
+		/// slot has one that no page draws.
 		std::vector<Switch> RatchetClankSwitches(const Memory& m)
 		{
 			constexpr struct
@@ -152,9 +153,8 @@ namespace GamePanels
 					return {};
 				const u32 gauge = m.Read(slot + 0x20), value = m.Read(slot + 0x2c);
 				const bool rounds = value > ROUNDS && value < OWNED && gauge == 0xea60 + (value - ROUNDS) / 4;
-				if (gauge != NONE && (slots[i].value ? value != slots[i].value : !rounds))
-					continue;
-				switches.push_back({Bit(slots[i].item), slot + 0x50, ~0u, AWAY, slots[i].x, true, slot + 0x54});
+				const bool other = gauge != NONE && (slots[i].value ? value != slots[i].value : !rounds);
+				switches.push_back({Bit(slots[i].item) | (other ? Bit(Item::Other) : 0), slot + 0x50, ~0u, AWAY, slots[i].x, true, slot + 0x54});
 			}
 			return switches;
 		}

@@ -403,6 +403,39 @@ TEST(GamePanels, RatchetClanksGaugesHaveASwitchEach)
 	}
 }
 
+// The Suck Cannon has a gauge of its own, which the panel does not draw. The game puts it into the slot where the rounds were.
+TEST(GamePanels, RatchetClankShowsAnotherGaugeAfterAWeapons)
+{
+	constexpr u32 drawn = ~Bit(Item::Other);
+	for (const u32 slot : {0u, 1u, 2u})
+	{
+		SCOPED_TRACE(slot);
+		GuestMemory mem = Playing(1);
+		u32 gauge, value;
+		std::memcpy(&gauge, &mem.Bytes()[Slot(1, slot) + 0x20], 4);
+		std::memcpy(&value, &mem.Bytes()[Slot(1, slot) + 0x2c], 4);
+		OwnDisplay display;
+		ASSERT_TRUE(display.Update(GAME, mem.Bytes(), drawn, false));
+		const std::vector<u8> hidden = mem.Bytes();
+
+		mem.Put<u32>(Slot(1, slot) + 0x20, 0xea60 + 9);
+		mem.Put<u32>(Slot(1, slot) + 0x2c, 0x13d400);
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), drawn, false));
+		GuestMemory other = Playing(1);
+		for (const u32 rest : {0u, 1u, 2u})
+			other.Put<u32>(Slot(1, rest) + 0x50, rest == slot ? (slot == 0 ? 20 : slot == 1 ? 256 : 492) : 1024);
+		other.Put<u32>(Slot(1, slot) + 0x20, 0xea60 + 9);
+		other.Put<u32>(Slot(1, slot) + 0x2c, 0x13d400);
+		EXPECT_EQ(mem.Bytes(), other.Bytes());
+		EXPECT_FALSE(display.Update(GAME, mem.Bytes(), drawn, false)) << "it stays";
+
+		mem.Put(Slot(1, slot) + 0x20, gauge);
+		mem.Put(Slot(1, slot) + 0x2c, value);
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), drawn, false));
+		EXPECT_EQ(mem.Bytes(), hidden) << "and back to the weapon";
+	}
+}
+
 TEST(GamePanels, RatchetClanksEmptySlotsAreTakenOffToo)
 {
 	GuestMemory mem = Playing(1);
@@ -412,7 +445,7 @@ TEST(GamePanels, RatchetClanksEmptySlotsAreTakenOffToo)
 		mem.Put<u32>(Slot(1, slot) + 0x2c, 0);
 	}
 	OwnDisplay display;
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~0u, false));
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false));
 	for (const u32 slot : {0u, 1u, 2u})
 		EXPECT_EQ(mem.Bytes()[Slot(1, slot) + 0x51], 4) << slot;
 }
@@ -425,7 +458,7 @@ TEST(GamePanels, RatchetClanksDisplayIsLeftAloneWhenItLooksDifferent)
 		mem.Put(address, value);
 		const std::vector<u8> before = mem.Bytes();
 		OwnDisplay display;
-		display.Update(GAME, mem.Bytes(), ~0u, false);
+		display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false);
 		s32 count = 0;
 		for (u32 i = 0; i < before.size(); i += 4)
 			count += std::memcmp(&before[i], &mem.Bytes()[i], 4) != 0;
