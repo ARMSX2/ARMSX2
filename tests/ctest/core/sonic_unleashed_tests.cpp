@@ -667,6 +667,23 @@ TEST(GamePanelArt, SonicUnleashedGoesByTheColoursOfTwoWithOneName)
 	EXPECT_EQ(PicturesIn(mem).size(), std::size(KEPT) + 2);
 }
 
+TEST(GamePanelArt, SonicUnleashedPassesByAStripWithoutCorners)
+{
+	std::vector<u32> nothing;
+	PutStrip(nothing, {}, {});
+	GuestMemory mem = ByNight();
+	PutModel(mem, RING, 0, 0, 23, {Square(-6, -6, 6, 6, 2, 0x80800000), nothing});
+	EXPECT_EQ(PicturesIn(mem).count("ring"), 0u) << "a mesh of nothing else";
+	std::vector<u32> after = nothing;
+	const std::vector<u32> square = Square(-12, -12, 12, 12, -3, 0x80008000);
+	after.insert(after.end(), square.begin(), square.end());
+	PutModel(mem, RING, 0, 0, 23, {Square(-6, -6, 6, 6, 2, 0x80800000), after});
+	const std::multimap<std::string, Picture> pictures = PicturesIn(mem);
+	ASSERT_EQ(pictures.count("ring"), 1u);
+	EXPECT_EQ(PixelAt(pictures.find("ring")->second, 0, 0, 24), 0xff0000ff);
+	EXPECT_EQ(PixelAt(pictures.find("ring")->second, 9, 9, 24), 0xff00ff00);
+}
+
 TEST(GamePanelArt, SonicUnleashedDrawsNoBrokenModel)
 {
 	const auto expect_missing = [](u32 address, u32 value, const char* name, const char* why) {

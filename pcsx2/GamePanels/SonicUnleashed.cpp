@@ -336,7 +336,7 @@ namespace GamePanels
 					for (u32 i = 0; i < count; i++)
 						std::memcpy(&strip[i].x, from + i * 12, 12);
 				}
-				else if (code == 0x6e && count == strip.size())
+				else if (code == 0x6e && count && count == strip.size())
 				{
 					for (u32 i = 0; i < count * 4; i++)
 						strip[i / 4].colour[i % 4] = std::min(from[i] / 128.0f, 1.0f);
