@@ -3,12 +3,9 @@
 
 package com.armsx2.gamepanel
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.Shader
 
 /** Manhunt 2: the radar with everyone the game has on it, the weapon in hand with its rounds, and health. */
@@ -18,23 +15,8 @@ internal class Manhunt2Gauges : GameGauges() {
         if (name == "weapon") for (i in pixels.indices) pixels[i] = inkOf(pixels[i])
     }
 
-    /** The digits stand anywhere in the game's lettering. Here they get cells of one size. */
-    override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
-        putAll(textures)
-        textures["font2"]?.let { letters ->
-            val cells = Bitmap.createBitmap(DIGITS.width * 10, DIGITS.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(cells)
-            for ((i, place) in PLACES.withIndex()) {
-                val (from, wide) = place
-                val row = ABOVE + if (i < 6) 0 else ROW
-                val x = i * DIGITS.width + (DIGITS.width - wide) / 2
-                canvas.drawBitmap(letters, Rect(from, row, from + wide, row + DIGITS.height), Rect(x, 0, x + wide, DIGITS.height), null)
-            }
-            put(DIGITS.name, cells)
-        }
-    }
-
-    /** Only the weapon changes. */
+    /** Only the weapon changes, which is the first of the game's pictures in memory. */
+    override val ofScene: Int get() = GamePanelNative.DISC_PART shl 1
     override fun stays(name: String): Boolean = name != "weapon"
 
     override fun needed(v: GamePanelFrame): List<String> = if (v.value(SLOT) > 0) listOf("weapon") else emptyList()
@@ -139,7 +121,7 @@ internal class Manhunt2Gauges : GameGauges() {
         val loaded = "${v.value(LOADED)}"
         val spare = "${v.value(SPARE)}"
         val size = if (loaded.length + spare.length > 5) 96f else 120f
-        val cell = size * DIGITS.width / DIGITS.height
+        val cell = size * DIGIT_WIDE / DIGIT_HIGH
         val gap = cell * .7f
         val left = MIDDLE - (cell * (loaded.length + spare.length) + gap) / 2
         val top = middle + 150
@@ -147,8 +129,15 @@ internal class Manhunt2Gauges : GameGauges() {
         number(spare, left + cell * loaded.length + gap, top, cell, size, colour)
     }
 
+    /** The digits stand anywhere in the game's lettering, and here in cells of one size. */
     private fun Pen.number(digits: String, x: Float, y: Float, cell: Float, size: Float, colour: Int) {
-        if (!pictures.text(canvas, DIGITS, digits, x, y, cell, size, colour)) label(digits, x, y + size * .8f, size * .8f, colour, width = cell * digits.length)
+        val k = cell / DIGIT_WIDE
+        for ((i, digit) in digits.withIndex()) {
+            val (from, wide) = PLACES[digit - '0']
+            val row = ABOVE + if (digit < '6') 0 else ROW
+            if (!pictures.part(canvas, "font2", from, row, from + wide, row + DIGIT_HIGH, x + i * cell + (DIGIT_WIDE - wide) / 2 * k, y, wide * k, size, colour))
+                return label(digits, x, y + size * .8f, size * .8f, colour, width = cell * digits.length)
+        }
     }
 
     private fun Pen.health(v: GamePanelFrame, middle: Float) {
@@ -222,7 +211,8 @@ internal class Manhunt2Gauges : GameGauges() {
         /** The middle of the weapon and its rounds. */
         private const val MIDDLE = 950f
 
-        internal val DIGITS = Sheet("digits", "0123456789", 10, 11, 18)
+        private const val DIGIT_WIDE = 11
+        private const val DIGIT_HIGH = 18
 
         /** From where, and how wide, for each digit. The first six stand in one row and the others in the next. */
         private val PLACES = listOf(145 to 10, 157 to 7, 166 to 9, 177 to 9, 188 to 10, 200 to 9, 1 to 10, 13 to 9, 24 to 9, 35 to 9)

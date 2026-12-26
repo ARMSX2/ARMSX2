@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Manhunt2GaugesTest {
-    private fun pictures(names: List<String>) = Pictures(names.associateWith { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888) })
+    private fun pictures(names: List<String>) = Pictures(names.associateWith { Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888) })
 
     /** Without the game's pictures, the page has letters and shapes that are noted. */
     private fun page(v: GamePanelFrame, height: Float = 800f) = NotingPen(height, pictures(emptyList())).also { it.page(Manhunt2Gauges(), v) }
@@ -31,6 +31,17 @@ class Manhunt2GaugesTest {
         assertTrue(gauges.stays("mapdir"))
         assertEquals(listOf("weapon"), gauges.needed(ward()))
         assertEquals(emptyList<String>(), gauges.needed(ward(Manhunt2Gauges.SLOT to 0)))
+    }
+
+    @Test fun theDigitsStayWithAnotherWeapon() {
+        val gauges = Manhunt2Gauges()
+        assertEquals("the weapon is the first of the pictures", GamePanelNative.DISC_PART shl 1, gauges.ofScene)
+        // What is left of the pictures until the other weapon's is there.
+        val left = pictures((Manhunt2Gauges.MARKS + listOf("font2", "weapon", "radar")).filter(gauges::stays))
+        assertEquals(setOf(Item.Health, Item.Map, Item.Weapon), gauges.draws(left))
+        val texts = NotingPen(800f, left).also { it.page(gauges, ward()) }.texts.map { it.text }
+        // A unit test of Android has no real pictures, and then the page writes its numbers itself.
+        assertEquals(if (left.widthOf("font2") == null) listOf("7", "42") else emptyList(), texts)
     }
 
     @Test fun roundsAreThereForAGun() {
