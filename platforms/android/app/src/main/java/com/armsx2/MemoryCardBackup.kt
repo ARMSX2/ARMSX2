@@ -402,8 +402,8 @@ object MemoryCardBackup {
     // ---- retention ------------------------------------------------------------------------
 
     /**
-     * Keep the newest [KEEP_RECENT], plus the newest from each of the preceding [KEEP_DAYS]
-     * distinct days, plus — always — the newest snapshot that passed verification, however old
+     * Keep the newest [KEEP_RECENT], plus the newest [KEEP_RECENT] whose contents no older snapshot
+     * has, plus the newest from each of the preceding [KEEP_DAYS] distinct days, plus — always — the newest snapshot that passed verification, however old
      * and even when it falls outside both.
      *
      * That last clause is the load-bearing one. Refusing to snapshot an unreadable card already
@@ -413,24 +413,47 @@ object MemoryCardBackup {
      */
     fun prune(context: Context, cardName: String) {
         val all = list(context, cardName)
-        if (all.isEmpty()) return
+        val keep = toKeep(all)
+        all.filter { it.file !in keep }.forEach { it.file.delete() }
+    }
 
+    /** The files of [all], one card's snapshots newest first, that [prune] leaves. */
+    internal fun toKeep(all: List<Snapshot>): Set<File> {
         val keep = HashSet<File>()
         all.take(KEEP_RECENT).forEach { keep += it.file }
 
-        val seenDays = LinkedHashSet<String>()
         val recentDays = all.take(KEEP_RECENT).map { dayKey(it.takenAt) }.toSet()
-        for (snap in all) {
-            val day = dayKey(snap.takenAt)
-            if (day in recentDays || day in seenDays) continue
-            seenDays += day
+
+        // The newest few whose contents no older snapshot has. Trying one backup after another adds
+        // copies of those backups, which must not push out the card the player had.
+        val coveredDays = recentDays.toMutableSet()
+        var originals = 0
+        for ((i, snap) in all.withIndex()) {
+            if (originals >= KEEP_RECENT) break
+            val copy = snap.contentHash.isNotEmpty() &&
+                (i + 1 until all.size).any { all[it].contentHash == snap.contentHash }
+            if (copy) continue
+            originals++
             keep += snap.file
-            if (seenDays.size >= KEEP_DAYS) break
+            coveredDays += dayKey(snap.takenAt)
+        }
+
+        // The newest of each of the next few days, counted twice. Past the originals' days this reaches
+        // further back. Past the newest 3's alone it keeps the newest of an original's day, which the
+        // rule above may have skipped as a copy of an older snapshot that nothing else keeps.
+        for (skip in listOf(recentDays, coveredDays)) {
+            val seenDays = HashSet<String>()
+            for (snap in all) {
+                val day = dayKey(snap.takenAt)
+                if (day in skip || day in seenDays) continue
+                seenDays += day
+                keep += snap.file
+                if (seenDays.size >= KEEP_DAYS) break
+            }
         }
 
         all.firstOrNull { it.healthy }?.let { keep += it.file }
-
-        all.filter { it.file !in keep }.forEach { it.file.delete() }
+        return keep
     }
 
     private fun dayKey(millis: Long): String {
