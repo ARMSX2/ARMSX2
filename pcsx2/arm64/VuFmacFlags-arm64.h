@@ -211,6 +211,30 @@ __fi static void armEmitVuGuardMask(const a64::VRegister& outA, const a64::VRegi
 	armAsm->And(outA.V16B(), a.V16B(), outA.V16B());
 }
 
+// With a pair of consecutive table registers, mask both operands in parallel.
+// The low byte of each word holds the exponent. UQSUB saturates to zero on
+// the larger operand's side. USHL reads only the low byte of the shift count:
+// shifting ones right by 33 - d clears d - 1 low bits with BIC. At d >= 25
+// TBL returns zero and BIC drops the entire smaller operand. Its sign cannot
+// affect the sum because the larger operand is then nonzero.
+__fi static void armEmitVuGuardMask(const a64::VRegister& outA, const a64::VRegister& outB,
+	const a64::VRegister& a, const a64::VRegister& b, const a64::VRegister& tmp,
+	const a64::VRegister& lo, const a64::VRegister& hi)
+{
+	pxAssert(lo.GetCode() + 1 == hi.GetCode());
+	armAsm->Ushr(outA.V4S(), a.V4S(), 23);
+	armAsm->Ushr(outB.V4S(), b.V4S(), 23);
+	armAsm->Uqsub(tmp.V16B(), outA.V16B(), outB.V16B());
+	armAsm->Uqsub(outA.V16B(), outB.V16B(), outA.V16B());
+	armAsm->Tbl(tmp.V16B(), lo.V16B(), hi.V16B(), tmp.V16B());
+	armAsm->Tbl(outA.V16B(), lo.V16B(), hi.V16B(), outA.V16B());
+	armAsm->Movi(outB.V16B(), 0xff);
+	armAsm->Ushl(tmp.V4S(), outB.V4S(), tmp.V4S());
+	armAsm->Ushl(outA.V4S(), outB.V4S(), outA.V4S());
+	armAsm->Bic(outB.V16B(), b.V16B(), tmp.V16B());
+	armAsm->Bic(outA.V16B(), a.V16B(), outA.V16B());
+}
+
 // ========================================================================
 //  The multiplier's one-ULP deficit
 // ========================================================================
@@ -362,6 +386,39 @@ __fi static void armEmitVuDefectiveMul(const a64::VRegister& dst, const a64::VRe
 	armAsm->Bic(t.V16B(), t.V16B(), u.V16B());
 	armAsm->Umaxv(t.S(), t.V4S());
 	armAsm->Fmov(*floorBlocked, t.S());
+}
+
+// Four lanes under chop with FZ. Subtracting 2^-48 of the product in a
+// fused operation removes less than one unit of its 48-bit significand. It
+// steps the chopped word down only if the product was exactly representable.
+// The signed halfword comparison gives bit 15 & !(bit 14 & bit 13) at bit
+// 11 after the shift. BIT keeps the product's own sign, including -0.
+//
+// The second perturbation reaches at least 0x8000 units. A different result
+// means the product may have a short tail. If this perturbation flushed,
+// add the product instead: only zero can still compare equal. The caller
+// recomputes all lanes on any failure, using the residue test above.
+__fi static void armEmitVuDefectiveMul(const a64::VRegister& dst, const a64::VRegister& a,
+	const a64::VRegister& b, const a64::VRegister& t, const a64::VRegister& pass,
+	const a64::VRegister& bits, const a64::VRegister& scales)
+{
+	armAsm->Fmul(dst.V4S(), a.V4S(), b.V4S());
+	armAsm->Movi(pass.V8H(), 0xe0, a64::LSL, 8);
+	armAsm->Cmgt(pass.V8H(), pass.V8H(), b.V8H());
+	armAsm->Fmul(t.V4S(), dst.V4S(), scales.S(), 0);
+	armAsm->Fmul(scales.V4S(), dst.V4S(), scales.S(), 1);
+	armAsm->Shl(pass.V8H(), pass.V8H(), 11);
+	armAsm->Eor(pass.V16B(), pass.V16B(), b.V16B());
+	armAsm->Movi(bits.V4S(), 0x0a, a64::LSL, 8);
+	armAsm->Orr(bits.V4S(), 0xaa);
+	armAsm->Cmtst(pass.V4S(), pass.V4S(), bits.V4S());
+	armAsm->Fcmeq(bits.V4S(), scales.V4S(), 0.0);
+	armAsm->Fmla(t.V4S(), a.V4S(), b.V4S());
+	armAsm->Bit(scales.V16B(), dst.V16B(), bits.V16B());
+	armAsm->Ushr(pass.V4S(), pass.V4S(), 1);
+	armAsm->Fmla(scales.V4S(), a.V4S(), b.V4S());
+	armAsm->Bit(dst.V16B(), t.V16B(), pass.V16B());
+	armAsm->Fcmeq(pass.V4S(), scales.V4S(), t.V4S());
 }
 
 // ========================================================================
