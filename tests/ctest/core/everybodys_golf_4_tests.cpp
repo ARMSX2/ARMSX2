@@ -426,3 +426,29 @@ TEST(GamePanels, EverybodysGolf4LoadsItsPicturesAgainForOtherPlayers)
 	PutPicture(mem, PartAt(FIRST_PLAYER) + 0x50, 6, 64, 64, {0x1000, 0x400});
 	EXPECT_NE(mem.Read(GAME)[Scene], clubs);
 }
+
+TEST(GamePanels, EverybodysGolf4DrawsMoreThanTwoPlayersItself)
+{
+	constexpr u32 THIRD = 0x1a18000;
+	const auto with_third = [](bool shown) {
+		return With([&](GuestMemory& mem) {
+			mem.Put(PartAt(SECOND_PLAYER) + 0x28, THIRD);
+			mem.Put(THIRD + 0x30, 0x183850);
+			mem.Put<u32>(THIRD + 0x80, 2);
+			mem.Put<u8>(THIRD + 0x41, shown);
+		});
+	};
+	constexpr u32 PLAYERS_DRAW = 0x183850 + 0x18, HOLE_DRAWS = 0x1838a0 + 0x18, ITEMS = ~Bit(Item::Other);
+	std::vector<u8> memory = with_third(false).Bytes();
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(GAME, memory, ITEMS, false));
+	EXPECT_EQ(WordAt(memory, PLAYERS_DRAW), NOTHING);
+	// The third one comes onto the screen: the page has no place for him.
+	memory[THIRD + 0x41] = 1;
+	EXPECT_TRUE(display.Update(GAME, memory, ITEMS, false));
+	EXPECT_EQ(WordAt(memory, PLAYERS_DRAW), METHODS[5].draws);
+	EXPECT_EQ(WordAt(memory, HOLE_DRAWS), NOTHING) << "the rest stays off";
+	EXPECT_FALSE(display.Update(GAME, memory, ITEMS, false));
+	EXPECT_TRUE(display.Update(GAME, memory, 0, false));
+	EXPECT_EQ(memory, with_third(true).Bytes());
+}

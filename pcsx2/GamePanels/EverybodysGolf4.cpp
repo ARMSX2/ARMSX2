@@ -27,24 +27,13 @@ namespace GamePanels
 		/// The method that draws, and one that does nothing.
 		constexpr u32 DRAW = 0x18, NOTHING = 0x1279c0;
 
-		std::vector<Switch> GolfSwitches(const Memory& m)
-		{
-			constexpr u32 ALL = ~0u;
-			constexpr Switch DRAWS[] = {
-				{Bit(Item::Goal), HOLE_PART + DRAW, ALL, NOTHING, 0x552ec0},
-				{Bit(Item::Altitude), HEIGHT_PART + DRAW, ALL, NOTHING, 0x54ae60},
-				{Bit(Item::Compass), WIND_PART + DRAW, ALL, NOTHING, 0x557530},
-				{Bit(Item::Score), PLAYER_PART + DRAW, ALL, NOTHING, 0x553900},
-				{Bit(Item::Weapon), CLUB_PART + DRAW, ALL, NOTHING, 0x556730},
-				{Bit(Item::Speed), FLIGHT_PART + DRAW, ALL, NOTHING, 0x54c140},
-			};
-			return FixedSwitches(m, DRAWS);
-		}
+		bool IsShown(const Memory& m, u32 part) { return part && m.Read<u8>(part + VISIBLE); }
 
 		struct Parts
 		{
 			u32 hole = 0, height = 0, wind = 0, club = 0, flight = 0;
 			std::array<u32, GOLF_PLAYERS> players{};
+			bool has_more_players = false; // on the screen than there are places for on the page
 		};
 
 		/// All parts, also those that are not on the screen now.
@@ -65,6 +54,8 @@ namespace GamePanels
 					case PLAYER_PART:
 						if (players < GOLF_PLAYERS)
 							all.players[players++] = part;
+						else
+							all.has_more_players |= IsShown(m, part);
 						break;
 					default: break;
 				}
@@ -72,7 +63,21 @@ namespace GamePanels
 			return all;
 		}
 
-		bool IsShown(const Memory& m, u32 part) { return part && m.Read<u8>(part + VISIBLE); }
+		std::vector<Switch> GolfSwitches(const Memory& m)
+		{
+			constexpr u32 ALL = ~0u;
+			// One method draws all of the players, so with a third one the game has to draw them.
+			const u32 players = Bit(Item::Score) | (PartsOf(m).has_more_players ? Bit(Item::Other) : 0);
+			const Switch draws[] = {
+				{Bit(Item::Goal), HOLE_PART + DRAW, ALL, NOTHING, 0x552ec0},
+				{Bit(Item::Altitude), HEIGHT_PART + DRAW, ALL, NOTHING, 0x54ae60},
+				{Bit(Item::Compass), WIND_PART + DRAW, ALL, NOTHING, 0x557530},
+				{players, PLAYER_PART + DRAW, ALL, NOTHING, 0x553900},
+				{Bit(Item::Weapon), CLUB_PART + DRAW, ALL, NOTHING, 0x556730},
+				{Bit(Item::Speed), FLIGHT_PART + DRAW, ALL, NOTHING, 0x54c140},
+			};
+			return FixedSwitches(m, draws);
+		}
 
 		// ---- The round ----
 
