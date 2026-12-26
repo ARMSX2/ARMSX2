@@ -146,6 +146,8 @@ namespace GamePanels
 		size_t PaletteBytes(const Texture& t)
 		{
 			// Between the rows of a palette sent as part of a wider picture lie other palettes.
+			if (t.depth == 32)
+				return 0;
 			const int width = PaletteWidth(t), rows = (1 << t.depth) / width;
 			return t.layout == Layout::Pages ? ((rows - 1) * PAGE_WIDTH + width) * 4 : size_t(4) << t.depth;
 		}
@@ -155,6 +157,16 @@ namespace GamePanels
 	{
 		if (palette.size() < PaletteBytes(t) || pixels.size() < PixelBytes(t))
 			return false;
+
+		// An alpha of 128 is opaque.
+		const auto colour = [](const u8* c) { return (std::min(255u, c[3] * 2u) << 24) | (c[0] << 16) | (c[1] << 8) | c[2]; };
+		if (t.depth == 32)
+		{
+			std::vector<u32> image(t.width * t.height);
+			for (int i = 0; i < static_cast<int>(image.size()); i++)
+				image[i] = colour(pixels.data() + (i / t.width * RowLength(t) + i % t.width) * 4);
+			return publish(t.name, t.width, t.height, tile, image);
+		}
 
 		const int colours = 1 << t.depth;
 		std::array<u32, 256> table;
@@ -167,9 +179,7 @@ namespace GamePanels
 				from = Position(from % stride, from / stride, stride, 32);
 			else if (t.layout == Layout::Pages)
 				from = from / stride * PAGE_WIDTH + from % stride;
-			// An alpha of 128 is opaque.
-			const u8* c = palette.data() + from * 4;
-			table[i] = (std::min(255u, c[3] * 2u) << 24) | (c[0] << 16) | (c[1] << 8) | c[2];
+			table[i] = colour(palette.data() + from * 4);
 		}
 
 		// The game sends an Upload texture as a picture of half the width and half the height with four indices to a

@@ -106,6 +106,7 @@ namespace GamePanels
 			{"SLUS-20732", 0x9679D44C, Game::Drakengard, DRAKENGARD_PANEL},
 			{"SLUS-21343", 0x7A5B4F80, Game::SamuraiChamploo, SAMURAI_CHAMPLOO_PANEL},
 			{"SLUS-21198", 0x57EB973A, Game::BatmanBegins, BATMAN_BEGINS_PANEL},
+			{"SLUS-20718", 0x78FF4E3B, Game::SonicHeroes, SONIC_HEROES_PANEL},
 		};
 	} // namespace
 

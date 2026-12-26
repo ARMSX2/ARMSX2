@@ -869,6 +869,9 @@
     <ClCompile Include="GamePanels\BatmanBegins.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\SonicHeroes.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>

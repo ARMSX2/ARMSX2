@@ -179,6 +179,7 @@ set(pcsx2Sources
 	GamePanels/Drakengard.cpp
 	GamePanels/SamuraiChamploo.cpp
 	GamePanels/BatmanBegins.cpp
+	GamePanels/SonicHeroes.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

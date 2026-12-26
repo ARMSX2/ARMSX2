@@ -60,7 +60,7 @@ namespace GamePanels
 	{
 		const char* name;
 		int width, height;
-		int depth; // bits per index: 4 or 8
+		int depth; // bits per index: 4 or 8. A Linear one of 32 has its colours itself, and no palette
 		Layout layout;
 		Place pixels, palette;
 		u32 pixel_crc = 0, palette_crc = 0; // for an Upload, pixel_crc covers the indices and then the palette
