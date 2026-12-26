@@ -144,13 +144,13 @@ namespace GamePanels
 				{
 					const u32 now = m.Read(part + FLAGS) & (TAKEN | IS_DRAWN);
 					if (now == TAKEN || now == IS_DRAWN)
-						switches.push_back({Bit(Item::Goal), part + FLAGS, TAKEN | IS_DRAWN, TAKEN, IS_DRAWN, now == TAKEN});
+						switches.push_back({Bit(Item::Goal), part + FLAGS, TAKEN | IS_DRAWN, TAKEN, IS_DRAWN, now == TAKEN, part + KIND});
 				}
 				else if (const u32 text = kind == TEXTS_KIND ? NumberOf(m, part) : 0)
 				{
 					const u32 now = m.Read(text + TEXT_LIGHT);
 					if (now == FAINT || now == FULL)
-						switches.push_back({Bit(Item::Goal), text + TEXT_LIGHT, ALL, FAINT, FULL, now == FAINT});
+						switches.push_back({Bit(Item::Goal), text + TEXT_LIGHT, ALL, FAINT, FULL, now == FAINT, text + KIND});
 				}
 			});
 			return switches;

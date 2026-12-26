@@ -488,6 +488,30 @@ TEST(GamePanels, SpiderMan2002TakesItsDisplayOff)
 	EXPECT_EQ(other, before);
 }
 
+TEST(GamePanels, SpiderMan2002GivesTheSignsBackOnlyToTheirLevel)
+{
+	GuestMemory mem = OnTheRoof();
+	AddPicture(mem, 0, "ib_slayer");
+	AddNumber(mem, 1, "19");
+	constexpr u32 LIGHT = TEXT + 0x1000 + 0xbc;
+	const auto after = [&](const auto& change) {
+		std::vector<u8> memory = mem.Bytes();
+		OwnDisplay display;
+		EXPECT_TRUE(display.Update(GAME, memory, Bit(Item::Goal), false));
+		// The level goes, and with it the list that they are found by.
+		std::memset(&memory[0x50fdbc], 0, 4);
+		change(memory);
+		display.Update(GAME, memory, 0, false);
+		return memory;
+	};
+	const std::vector<u8> same = after([](std::vector<u8>& memory) { memory[COUNTER] ^= 1; });
+	EXPECT_EQ(WordAt(same, COUNTER), 0x62u) << "the script has hidden it in the meantime";
+	EXPECT_EQ(WordAt(same, LIGHT), 0x3f800000u);
+	const std::vector<u8> other = after([](std::vector<u8>& memory) { memory[COUNTER + 0x160] ^= 0x55, memory[TEXT + 0x1160] ^= 0x55; });
+	EXPECT_EQ(WordAt(other, COUNTER), 0x80000061u) << "something else is there now";
+	EXPECT_EQ(WordAt(other, LIGHT), 1u);
+}
+
 TEST(GamePanels, SpiderMan2002FindsItsPictures)
 {
 	GuestMemory mem = OnTheRoof();
