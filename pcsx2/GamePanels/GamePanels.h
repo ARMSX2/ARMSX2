@@ -109,6 +109,7 @@ namespace GamePanels
 		SonicRiders,
 		SpiderMan2002,
 		EverybodysGolf4,
+		ApeEscape2,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -1142,6 +1143,22 @@ namespace GamePanels
 		GOLF_IS_IN = 4, // he is done with the hole
 		GOLF_IS_MATCH = 8,
 		GOLF_HAS_POINTS = 0x10,
+	};
+
+	/// What Points holds in Ape Escape 2.
+	inline constexpr u32 APE_BUTTONS = 4, APE_GADGET_KINDS = 12, APE_COOKIES = 5, APE_FACES = 15;
+	enum ApeValue : u32
+	{
+		APE_HAS_COOKIES, // not in the training
+		APE_COOKIES_WHOLE,
+		APE_COOKIE_BROKEN, // whether the next one is there as well, but broken
+		APE_GADGET, // by the triangle, the circle, the cross and the square: from 1 on, or 0 for none
+		APE_HAND = APE_GADGET + APE_BUTTONS, // the button whose gadget is in hand
+		APE_JACKET, // which of the two jackets stands for his lives
+		APE_LIVES,
+		APE_COINS,
+		APE_LEFT, // the monkeys to catch, or 0 in a place without any
+		APE_FACE, // whose faces they have, from the game's own list
 	};
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that

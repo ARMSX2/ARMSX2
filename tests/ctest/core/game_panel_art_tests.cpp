@@ -142,11 +142,39 @@ TEST(GamePanelArt, DecodesFourBitsSentAsA32BitPicture)
 		ASSERT_TRUE(Decode({"wide", width, height, 4, Layout::Upload32, 0, 0}, pixels, LinearPalette(4), out.Sink()));
 		ExpectMadeUpPicture(out.pictures[0], width, height, 4);
 	}
+}
 
-	// Half a page is not half as many rows of a 32-bit picture.
-	Collector out;
-	EXPECT_FALSE(Decode({"half", 128, 64, 4, Layout::Upload32, 0, 0}, std::vector<u8>(128 * 64 / 2), LinearPalette(4), out.Sink()));
-	EXPECT_TRUE(out.pictures.empty());
+TEST(GamePanelArt, DecodesPagesOfFourBitsThatAreCutOff)
+{
+	const auto mem = std::make_unique<GSLocalMemory>();
+	for (const auto& [width, height] : {std::pair(128, 64), std::pair(256, 64), std::pair(384, 64), std::pair(128, 32)})
+	{
+		SCOPED_TRACE(testing::Message() << width << "x" << height);
+		for (int y = 0; y < height; y++)
+		{
+			for (int x = 0; x < width; x++)
+				mem->WritePixel4(x, y, IndexAt(x, y, 4), 0, width / 64);
+		}
+		// The left part of each page, one page under the other.
+		std::vector<u8> pixels;
+		for (int i = 0; i < width * height / 8; i++)
+		{
+			const u32 value = mem->ReadPixel32(i % (height / 2), i / (height / 2), 0, 1);
+			const u8* p = reinterpret_cast<const u8*>(&value);
+			pixels.insert(pixels.end(), p, p + 4);
+		}
+		Collector out;
+		ASSERT_TRUE(Decode({"cut", width, height, 4, Layout::Upload32, 0, 0}, pixels, LinearPalette(4), out.Sink()));
+		ExpectMadeUpPicture(out.pictures[0], width, height, 4);
+	}
+
+	// Pages can only be cut between two rows of blocks. Otherwise pixels are in blocks that were not sent.
+	for (const int height : {8, 40, 72})
+	{
+		Collector out;
+		EXPECT_FALSE(Decode({"odd", 128, height, 4, Layout::Upload32, 0, 0}, std::vector<u8>(128 * height / 2), LinearPalette(4), out.Sink())) << height;
+		EXPECT_TRUE(out.pictures.empty());
+	}
 }
 
 TEST(GamePanelArt, ASizeThatDoesNotFitItsTransferIsRefused)

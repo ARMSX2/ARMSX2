@@ -123,6 +123,12 @@ namespace GamePanels
 		bool IsUpload(const Texture& t) { return t.layout == Layout::Upload || t.layout == Layout::Upload32; }
 		bool IsPages(const Texture& t) { return t.layout == Layout::Pages || t.layout == Layout::Sheet; }
 
+		/// Pages of 4 bits that are not used to the bottom. They are sent under each other, each as the left part of a page of 32 bits.
+		bool IsCutPages(const Texture& t)
+		{
+			return t.layout == Layout::Upload32 && t.depth == 4 && t.width % 128 == 0 && t.height < 128 && t.width > t.height;
+		}
+
 		/// The indices from one row to the next. The transfer that carries an Upload texture is at least one block of GS
 		/// memory wide, which is 32 indices of 4 bits or 16 of 8.
 		int RowLength(const Texture& t)
@@ -189,16 +195,19 @@ namespace GamePanels
 		// pixel, and an Upload32, a Pages or a Sheet texture as a 32-bit picture. sent[] gives the place in the file of each
 		// such pixel of GS memory.
 		const int width = RowLength(t);
-		const int sent_width = IsPages(t) ? PAGE_WIDTH : width / 2;
+		const bool cut = IsCutPages(t);
+		const int sent_width = IsPages(t) ? PAGE_WIDTH : cut ? t.height / 2 : width / 2;
 		const int sent_depth = t.layout == Layout::Upload ? t.depth * 4 : 32;
 		const int group = sent_depth / t.depth; // indices to a pixel
+		constexpr int NOT_SENT = -1;
 		std::vector<int> sent;
 		if (IsUpload(t) || IsPages(t))
 		{
-			sent.resize(PixelBytes(t) * 8 / sent_depth);
-			for (int i = 0; i < static_cast<int>(sent.size()); i++)
+			const int count = static_cast<int>(PixelBytes(t) * 8 / sent_depth);
+			sent.resize(cut ? width / 128 * PAGE_WIDTH * 32 : count, NOT_SENT);
+			for (int i = 0; i < count; i++)
 			{
-				const size_t at = Position(i % sent_width, i / sent_width, sent_width, sent_depth);
+				const size_t at = Position(i % sent_width, i / sent_width, cut ? PAGE_WIDTH : sent_width, sent_depth);
 				if (at >= sent.size())
 					return false;
 				sent[at] = i;
@@ -215,7 +224,7 @@ namespace GamePanels
 					p = Position(x, y, width, IsHigh(t) ? 32 : t.depth);
 				if (!sent.empty())
 				{
-					if (static_cast<size_t>(p / group) >= sent.size())
+					if (static_cast<size_t>(p / group) >= sent.size() || sent[p / group] == NOT_SENT)
 						return false;
 					p = sent[p / group] * group + p % group;
 				}
