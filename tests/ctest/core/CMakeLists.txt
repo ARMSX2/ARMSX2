@@ -119,6 +119,7 @@ add_pcsx2_test(core_test
 	sonic_heroes_tests.cpp
 	sonic_riders_tests.cpp
 	spider_man_2002_tests.cpp
+	everybodys_golf_4_tests.cpp
 	sonic_unleashed_tests.cpp
 	resident_evil_4_tests.cpp
 	god_hand_tests.cpp

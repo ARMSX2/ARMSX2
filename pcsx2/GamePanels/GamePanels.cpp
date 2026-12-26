@@ -110,6 +110,7 @@ namespace GamePanels
 			{"SLUS-21846", 0xFB236A46, Game::SonicUnleashed, SONIC_UNLEASHED_PANEL},
 			{"SLUS-21642", 0xD04516EE, Game::SonicRiders, SONIC_RIDERS_PANEL},
 			{"SLUS-20336", 0x015CB6F4, Game::SpiderMan2002, SPIDER_MAN_2002_PANEL},
+			{"SCKA-20057", 0xE12A4CFA, Game::EverybodysGolf4, EVERYBODYS_GOLF_4_PANEL},
 		};
 	} // namespace
 

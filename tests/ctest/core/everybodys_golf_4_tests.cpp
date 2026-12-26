@@ -1,0 +1,428 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Everybody's Golf 4: the reader, what comes off its screen, and its pictures.
+
+#include "GamePanelArtTestSupport.h"
+#include "GamePanelTestSupport.h"
+
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <string>
+
+using namespace GamePanelTest;
+
+namespace
+{
+	constexpr Game GAME = Game::EverybodysGolf4;
+	constexpr u32 SHOW = 0x1a00000, PART = 0x1a10000, VIEW = 0x1a20000, ROUND = 0x1a21000, EVERYONE = 0x1a22000, LIST = 0x1a23000;
+	constexpr u32 GOLFER = 0x1a30000, STATE = 0x1a40000, CLUBS = 0x1a50000, BAG = 0x1a51000, PICTURES = 0x1b00000, DATA = 0x1c00000;
+	constexpr u32 NOTHING = 0x1279c0, CARDS = 0x45b860, CARD_SIZE = 888;
+
+	struct Method
+	{
+		Item item;
+		u32 table, draws;
+	};
+	/// The parts in the order in which these tests have them. The players are the last ones.
+	constexpr Method METHODS[] = {{Item::Goal, 0x1838a0, 0x552ec0}, {Item::Altitude, 0x183b70, 0x54ae60}, {Item::Compass, 0x1837b0, 0x557530},
+		{Item::Weapon, 0x183800, 0x556730}, {Item::Speed, 0x183b20, 0x54c140}, {Item::Score, 0x183850, 0x553900}};
+	enum
+	{
+		HOLE_PART,
+		HEIGHT_PART,
+		WIND_PART,
+		CLUB_PART,
+		FLIGHT_PART,
+		FIRST_PLAYER,
+		SECOND_PLAYER,
+		PARTS,
+	};
+
+	u32 PartAt(u32 i) { return PART + i * 0x1000; }
+
+	void Show(GuestMemory& mem, u32 part, bool shown) { mem.Put<u8>(PartAt(part) + 0x41, shown); }
+
+	/// Gives a part a texture of its own, sent in transfers of these sizes. Its data starts at DATA + i * 0x30000.
+	void PutPicture(GuestMemory& mem, u32 place, u32 i, int width, int height, std::initializer_list<u32> transfers)
+	{
+		const u32 at = PICTURES + i * 0x1000;
+		mem.Put(place, at);
+		mem.Put(at + 0xc, at + 0x100);
+		mem.Put(at + 0x108, at + 0x200);
+		mem.Put(at + 0x230, width);
+		mem.Put(at + 0x234, height);
+		mem.Put(at + 0x20c, at + 0x300);
+		mem.Put(at + 0x308, 0x30000000 | (at + 0x400));
+		u32 data = DATA + i * 0x30000, list = at + 0x400;
+		for (const u32 size : transfers)
+		{
+			mem.Put(list + 0x70, 0x30000000 | size / 16);
+			mem.Put(list + 0x74, data);
+			data += size;
+			list += 0x80;
+		}
+	}
+
+	/// A match against the computer on the first tee. It is the first player's turn, for his third stroke.
+	GuestMemory OnTheTee()
+	{
+		GuestMemory mem;
+		mem.Put(0x60d1f8, SHOW);
+		mem.Put(SHOW + 0x20, PartAt(0));
+		for (u32 i = 0; i < PARTS; i++)
+		{
+			mem.Put(PartAt(i) + 0x28, i + 1 < PARTS ? PartAt(i + 1) : 0);
+			mem.Put(PartAt(i) + 0x30, METHODS[std::min<u32>(i, FIRST_PLAYER)].table);
+			Show(mem, i, i != FLIGHT_PART);
+		}
+		for (const Method& method : METHODS)
+			mem.Put(method.table + 0x18, method.draws);
+		mem.Put(0x60dca0, VIEW);
+		mem.Put(0x60acd0, ROUND);
+		mem.Put(ROUND + 0x40, EVERYONE);
+		mem.Put(ROUND + 0x44, GOLFER);
+		mem.Put<u8>(ROUND + 0x1cd, 1);
+		mem.Put<u32>(EVERYONE + 4, 2);
+		mem.Put(EVERYONE + 8, LIST);
+		for (u32 i = 0; i < 2; i++)
+		{
+			mem.Put(LIST + i * 4, GOLFER + i * 0x2000);
+			mem.Put(GOLFER + i * 0x2000 + 0x1150, i);
+			mem.Put(GOLFER + i * 0x2000 + 0x129c, STATE + i * 0x1000);
+			mem.Put(PartAt(FIRST_PLAYER + i) + 0x80, i);
+		}
+		mem.Put(0x60db60, CLUBS);
+		mem.Put(CLUBS + 0x48, BAG);
+		mem.Put<u8>(0x463051, 4);
+		mem.Put<u8>(0x46305f, 1);
+		mem.Put<u32>(0x4630a8 + 56, 1); // the computer
+		mem.Put<u32>(0x4824b0, 2);
+		mem.Put<u32>(0x4824b4, 7);
+		mem.Put(0x4823e8, 368.59f);
+		mem.Put<s32>(0x45c710 + 2 * 152 + 7 * 8, 13);
+		mem.Put<s32>(0x45c714 + 2 * 152 + 7 * 8, 4);
+		mem.Put<s32>(0x60aab8, 2);
+		mem.Put(0x60aab4, 298.0f);
+		mem.Put(0x4497c0 + 0x28, 1.0f);
+		mem.Put<u32>(0x60d210, 0x79343187);
+		mem.Put(0x60a988, 398.92f);
+		mem.Put(0x60a98c, 364.78f);
+		mem.Put(0x60aa4c, 212.42f);
+		mem.Put<u32>(0x60a7b4, 1);
+		mem.Put<s16>(CARDS + 4 + 40, 3);
+		mem.Put<s16>(CARDS + CARD_SIZE + 4 + 40, 1);
+		mem.Put<s32>(CARDS + 0x364, -60);
+		mem.Put<s32>(CARDS + CARD_SIZE + 0x364, 20);
+		PutPicture(mem, PartAt(HOLE_PART) + 0x50, 0, 512, 512, {0x20000, 0x40});
+		return mem;
+	}
+
+	u32 WordAt(const std::vector<u8>& memory, u32 address)
+	{
+		u32 value;
+		std::memcpy(&value, &memory[address], sizeof(value));
+		return value;
+	}
+
+	s32 Value(const GuestMemory& mem, u32 value) { return mem.Read(GAME)[Points + value]; }
+	s32 Player(const GuestMemory& mem, u32 i, u32 value) { return Value(mem, GOLF_PLAYERS_FIRST + i * GOLF_PLAYER_VALUES + value); }
+
+	GuestMemory With(const std::function<void(GuestMemory&)>& change)
+	{
+		GuestMemory mem = OnTheTee();
+		change(mem);
+		return mem;
+	}
+
+	void TakePutter(GuestMemory& mem, float metres)
+	{
+		mem.Put<u8>(BAG + 0x41, 13);
+		mem.Put(0x60a98c, metres);
+		mem.Put(0x60aa4c, 9.6f);
+	}
+
+	constexpr s32 ALL_PARTS = GOLF_HAS_HOLE | GOLF_HAS_HEIGHT | GOLF_HAS_WIND | GOLF_HAS_CLUB | GOLF_HAS_LEFT | GOLF_HAS_PLAYERS;
+} // namespace
+
+TEST(GamePanels, EverybodysGolf4ShowsTheHoleAndThePlayers)
+{
+	const Frame f = OnTheTee().Read(GAME);
+	ASSERT_EQ(f[Valid], 1);
+	const s32 expected[] = {ALL_PARTS, 7, 4, 0, 404, 2, 2980, 0x79343187, 0, 0, 232, 398, GOLF_YARDS, 0,
+		GOLF_IS_SHOWN | GOLF_IS_NOW | GOLF_IS_MATCH | GOLF_HAS_POINTS, 0, 3, -60, 0, GOLF_IS_SHOWN | GOLF_IS_MATCH, 0, 2, 20, 0};
+	static_assert(std::size(expected) == GOLF_PLAYERS_FIRST + GOLF_PLAYERS * GOLF_PLAYER_VALUES);
+	for (size_t i = 0; i < std::size(expected); i++)
+		EXPECT_EQ(f[Points + i], expected[i]) << i;
+	EXPECT_GT(f[Scene], 0);
+}
+
+TEST(GamePanels, EverybodysGolf4HasOnlyWhatTheGameShows)
+{
+	const std::pair<u32, s32> SHOWN[] = {{HOLE_PART, GOLF_HAS_HOLE}, {HEIGHT_PART, GOLF_HAS_HEIGHT}, {WIND_PART, GOLF_HAS_WIND}, {CLUB_PART, GOLF_HAS_CLUB | GOLF_HAS_LEFT}};
+	for (const auto& [part, bits] : SHOWN)
+		EXPECT_EQ(Value(With([&](GuestMemory& mem) { Show(mem, part, false); }), GOLF_PARTS), ALL_PARTS & ~bits) << part;
+	const GuestMemory alone = With([](GuestMemory& mem) { Show(mem, SECOND_PLAYER, false); });
+	EXPECT_NE(Player(alone, 0, GOLF_LOOK), 0);
+	EXPECT_EQ(Player(alone, 1, GOLF_LOOK), 0);
+	const GuestMemory nobody = With([](GuestMemory& mem) { mem.Put<u8>(0x60aa43, 1); });
+	EXPECT_EQ(Value(nobody, GOLF_PARTS), ALL_PARTS & ~GOLF_HAS_PLAYERS);
+	EXPECT_EQ(Player(nobody, 0, GOLF_LOOK), 0);
+
+	const GuestMemory flight = With([](GuestMemory& mem) {
+		Show(mem, FLIGHT_PART, true);
+		mem.Put(PartAt(FLIGHT_PART) + 0x50, 102.13f);
+	});
+	EXPECT_EQ(Value(flight, GOLF_PARTS), ALL_PARTS | GOLF_HAS_FLIGHT);
+	EXPECT_EQ(Value(flight, GOLF_FLIGHT), 11168);
+	EXPECT_EQ(Value(With([](GuestMemory& mem) { mem.Put<u8>(PartAt(WIND_PART) + 0x50, 1); }), GOLF_PARTS), ALL_PARTS | GOLF_WIND_IS_SECRET);
+
+	// Nothing is left of the display, or all of it is off.
+	const std::function<void(GuestMemory&)> OFF[] = {
+		[](GuestMemory& mem) { for (u32 i = 0; i < PARTS; i++) Show(mem, i, false); },
+		[](GuestMemory& mem) { mem.Put<u8>(0x60aaca, 1); },
+		[](GuestMemory& mem) { mem.Put<u32>(VIEW + 0x90, 2); mem.Put<u8>(VIEW + 0xf6, 1); },
+		[](GuestMemory& mem) { mem.Put<u8>(0x463051, 7); },
+		[](GuestMemory& mem) { mem.Put<u32>(0x60d1f8, 0); },
+		[](GuestMemory& mem) { mem.Put<u32>(0x60acd0, 0); },
+		[](GuestMemory& mem) { mem.Put<u32>(CLUBS + 0x48, 0); },
+		[](GuestMemory& mem) { mem.Put<u8>(BAG + 0x41, 14); },
+		[](GuestMemory& mem) { mem.Put<u32>(0x4824b0, 32); },
+		[](GuestMemory& mem) { mem.Put<u32>(0x4824b4, 0); },
+		[](GuestMemory& mem) { mem.Put<u32>(0x4824b4, 19); },
+	};
+	for (size_t i = 0; i < std::size(OFF); i++)
+		EXPECT_EQ(With(OFF[i]).Read(GAME)[Valid], 0) << i;
+	EXPECT_EQ(With([](GuestMemory& mem) { mem.Put<u32>(VIEW + 0x90, 2); }).Read(GAME)[Valid], 1);
+	EXPECT_EQ(With([](GuestMemory& mem) { mem.Put<u8>(VIEW + 0xf6, 1); }).Read(GAME)[Valid], 1);
+}
+
+TEST(GamePanels, EverybodysGolf4RoundsAsTheGameDoes)
+{
+	const auto left = [](const GuestMemory& mem) { return std::pair(Value(mem, GOLF_LEFT), Value(mem, GOLF_LEFT_UNIT)); };
+	EXPECT_EQ(left(With([](GuestMemory& mem) { mem.Put(0x60a988, 54.87f); })), std::pair(54, s32(GOLF_YARDS)));
+	EXPECT_EQ(left(With([](GuestMemory& mem) { mem.Put(0x60a988, 54.86f); })), std::pair(548, s32(GOLF_YARD_TENTHS)));
+	EXPECT_EQ(left(With([](GuestMemory& mem) { TakePutter(mem, 12.9f); })), std::pair(12, s32(GOLF_METRES)));
+	EXPECT_EQ(left(With([](GuestMemory& mem) { TakePutter(mem, 5.57f); })), std::pair(55, s32(GOLF_METRE_TENTHS)));
+	EXPECT_EQ(left(With([](GuestMemory& mem) { TakePutter(mem, 0.296f); })), std::pair(29, s32(GOLF_CENTIMETRES)));
+	EXPECT_EQ(left(With([](GuestMemory& mem) { mem.Put(0x60a988, NAN); })), std::pair(0, s32(GOLF_YARDS)));
+
+	const GuestMemory putt = With([](GuestMemory& mem) {
+		TakePutter(mem, 5);
+		Show(mem, FLIGHT_PART, true);
+		mem.Put(PartAt(FLIGHT_PART) + 0x50, 4.075f);
+	});
+	EXPECT_EQ(Value(putt, GOLF_RANGE), 10);
+	EXPECT_EQ(Value(putt, GOLF_FLIGHT), 407);
+	EXPECT_EQ(Value(putt, GOLF_CLUB), s32(GOLF_PUTTER));
+
+	// What is left is not always on the screen.
+	const auto has_left = [](u8 hidden, u8 always, u8 moment) {
+		return (Value(With([&](GuestMemory& mem) {
+			mem.Put<u8>(SHOW + 0x69, hidden);
+			mem.Put<u8>(0x46305f, always);
+			mem.Put<u8>(0x60aa58, moment);
+		}), GOLF_PARTS) & GOLF_HAS_LEFT) != 0;
+	};
+	EXPECT_FALSE(has_left(1, 1, 1));
+	EXPECT_TRUE(has_left(0, 1, 0));
+	EXPECT_FALSE(has_left(0, 0, 0));
+	EXPECT_TRUE(has_left(0, 0, 1));
+	EXPECT_TRUE(has_left(0, 0, 2));
+	EXPECT_FALSE(has_left(0, 0, 3));
+}
+
+TEST(GamePanels, EverybodysGolf4TurnsTheWindWithTheCamera)
+{
+	const struct
+	{
+		float wind, x, z;
+		s32 angle;
+	} WAYS[] = {{298, 0, 1, 2980}, {298, 1, 0, 2080}, {298, 0, -1, 1180}, {298, -1, 0, 280}, {0, 1, 1, 3150}, {359.96f, 0, 1, 0}, {NAN, 0, 1, 0}};
+	for (const auto& [wind, x, z, angle] : WAYS)
+	{
+		EXPECT_EQ(Value(With([&](GuestMemory& mem) {
+			mem.Put(0x60aab4, wind);
+			mem.Put(0x4497c0 + 0x20, x);
+			mem.Put(0x4497c0 + 0x28, z);
+		}), GOLF_WIND_ANGLE), angle) << wind << " " << x << " " << z;
+	}
+}
+
+TEST(GamePanels, EverybodysGolf4CountsTheStrokesAsTheGameDoes)
+{
+	const auto second = [](const std::function<void(GuestMemory&)>& change) { return Player(With(change), 1, GOLF_STROKES); };
+	EXPECT_EQ(second([](GuestMemory&) {}), 2) << "his next one";
+	EXPECT_EQ(second([](GuestMemory& mem) { mem.Put<u8>(STATE + 0x1000 + 0x1d0, 1); }), 1);
+	EXPECT_EQ(second([](GuestMemory& mem) { mem.Put<u8>(GOLFER + 0x2000 + 0x7f8, 1); }), 1);
+	EXPECT_EQ(second([](GuestMemory& mem) { mem.Put<u8>(CARDS + CARD_SIZE + 0x35c, 1); }), 1);
+	EXPECT_EQ(second([](GuestMemory& mem) { mem.Put<u32>(EVERYONE + 4, 1); }), 1);
+	EXPECT_EQ(second([](GuestMemory& mem) { mem.Put<s16>(CARDS + CARD_SIZE + 4 + 40, 0); }), 0) << "none before his first turn";
+	const GuestMemory turn = With([](GuestMemory& mem) { mem.Put(ROUND + 0x44, GOLFER + 0x2000); });
+	EXPECT_EQ(Player(turn, 0, GOLF_STROKES), 4);
+	EXPECT_EQ(Player(turn, 1, GOLF_STROKES), 1);
+	EXPECT_EQ(Player(turn, 1, GOLF_LOOK), GOLF_IS_SHOWN | GOLF_IS_NOW | GOLF_IS_MATCH);
+	const GuestMemory later = With([](GuestMemory& mem) {
+		mem.Put<u32>(0x60a7b4, 3);
+		mem.Put<s16>(CARDS + 4 + 3 * 40, 5);
+	});
+	EXPECT_EQ(Player(later, 0, GOLF_STROKES), 5);
+}
+
+TEST(GamePanels, EverybodysGolf4KnowsHowTheRoundStands)
+{
+	const GuestMemory match = With([](GuestMemory& mem) {
+		mem.Put<s32>(0x45c650, -1);
+		mem.Put<s32>(0x45c650 + 76, 1);
+		mem.Put<u8>(CARDS + 0x35c, 1);
+	});
+	EXPECT_EQ(Player(match, 0, GOLF_SCORE), -1);
+	EXPECT_EQ(Player(match, 1, GOLF_SCORE), 1);
+	EXPECT_EQ(Player(match, 0, GOLF_LOOK), GOLF_IS_SHOWN | GOLF_IS_NOW | GOLF_IS_IN | GOLF_IS_MATCH) << "without his points";
+	EXPECT_EQ(Player(With([](GuestMemory& mem) { mem.Put<u8>(0x463051, 1); }), 0, GOLF_LOOK) & GOLF_IS_MATCH, s32(GOLF_IS_MATCH));
+
+	const auto tournament = [](u32 hole) {
+		return With([&](GuestMemory& mem) {
+			mem.Put<u8>(0x463051, 2);
+			mem.Put<s16>(CARDS + 4, 9);
+			mem.Put<s16>(CARDS + 6, 12);
+			mem.Put<u32>(0x60a7b4, hole);
+			mem.Put<s32>(PartAt(FIRST_PLAYER) + 0xc0, 21);
+		});
+	};
+	EXPECT_EQ(Player(tournament(1), 0, GOLF_SCORE), -3);
+	EXPECT_EQ(Player(tournament(1), 0, GOLF_RANK), 0);
+	EXPECT_EQ(Player(tournament(2), 0, GOLF_RANK), 21);
+	EXPECT_EQ(Player(tournament(2), 0, GOLF_LOOK) & GOLF_IS_MATCH, 0);
+
+	// The computer's points are only there in some matches.
+	const auto points = [](const std::function<void(GuestMemory&)>& change) { return (Player(With(change), 1, GOLF_LOOK) & GOLF_HAS_POINTS) != 0; };
+	EXPECT_FALSE(points([](GuestMemory&) {}));
+	EXPECT_TRUE(points([](GuestMemory& mem) { mem.Put<u8>(0x463060, 1); }));
+	EXPECT_TRUE(points([](GuestMemory& mem) { mem.Put<u32>(0x4630a8 + 56, 9); }));
+	EXPECT_TRUE(points([](GuestMemory& mem) { mem.Put<u32>(0x4630a8 + 56, 2); }));
+	const GuestMemory before = With([](GuestMemory& mem) { mem.Put<u8>(ROUND + 0x1cd, 0); });
+	EXPECT_EQ(Player(before, 0, GOLF_LOOK) & GOLF_HAS_POINTS, 0);
+	EXPECT_EQ(Value(before, GOLF_HANDICAP), 13);
+}
+
+TEST(GamePanels, EverybodysGolf4IgnoresPlayersThatCannotBe)
+{
+	const GuestMemory number = With([](GuestMemory& mem) { mem.Put<u32>(PartAt(FIRST_PLAYER) + 0x80, 8); });
+	EXPECT_EQ(Player(number, 0, GOLF_LOOK), 0);
+	const GuestMemory hole = With([](GuestMemory& mem) { mem.Put<u32>(0x60a7b4, 19); });
+	EXPECT_EQ(Player(hole, 0, GOLF_LOOK), 0);
+	const GuestMemory many = With([](GuestMemory& mem) { mem.Put(PartAt(FLIGHT_PART) + 0x30, METHODS[5].table); });
+	EXPECT_EQ(many.Read(GAME)[Valid], 1);
+	const GuestMemory ring = With([](GuestMemory& mem) { mem.Put(PartAt(SECOND_PLAYER) + 0x28, PartAt(0)); });
+	EXPECT_EQ(ring.Read(GAME)[Valid], 1) << "a list without an end";
+}
+
+TEST(GamePanels, EverybodysGolf4TakesEachPartOffByItsMethod)
+{
+	const GuestMemory good = OnTheTee();
+	ExpectTheReaderDoesNotNotice(GAME, good.Bytes());
+	for (const u32 items : {Bit(Item::Goal), Bit(Item::Altitude), Bit(Item::Compass), Bit(Item::Weapon), Bit(Item::Speed), Bit(Item::Score), ~0u})
+	{
+		std::vector<u8> memory = good.Bytes();
+		OwnDisplay display;
+		EXPECT_TRUE(display.Update(GAME, memory, items, false));
+		for (const Method& method : METHODS)
+			EXPECT_EQ(WordAt(memory, method.table + 0x18), items & Bit(method.item) ? NOTHING : method.draws) << std::hex << method.table;
+		// It comes back by itself, and after the state is loaded.
+		std::vector<u8> loaded = memory;
+		display.Update(GAME, memory, 0, false);
+		OwnDisplay later = AfterLoading();
+		later.Update(GAME, loaded, 0, false);
+		EXPECT_EQ(memory, good.Bytes()) << items;
+		EXPECT_EQ(loaded, good.Bytes()) << items;
+	}
+	// Another program, or one that was changed.
+	std::vector<u8> other = good.Bytes();
+	other[METHODS[2].table + 0x18]++;
+	const std::vector<u8> before = other;
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(GAME, other, ~0u, false));
+	EXPECT_EQ(other, before);
+}
+
+TEST(GamePanels, EverybodysGolf4FindsItsPictures)
+{
+	GuestMemory mem = OnTheTee();
+	PutPicture(mem, PartAt(FIRST_PLAYER) + 0x54, 1, 128, 64, {0x2000, 0x400});
+	PutPicture(mem, PartAt(FIRST_PLAYER) + 0x50, 2, 64, 64, {0x1000, 0x400});
+	PutPicture(mem, PartAt(SECOND_PLAYER) + 0x50, 3, 64, 64, {0x1000, 0x400});
+	PutPicture(mem, PartAt(CLUB_PART) + 0x50, 4, 192, 64, {0x2000, 0x1000, 0x400});
+	const struct
+	{
+		const char* name;
+		u32 picture, pixels, size, palette;
+	} EXPECTED[] = {{"font", 0, 0, 0x20000, 0x20000}, {"ring", 1, 0, 0x2000, 0x2000}, {"face 0", 2, 0, 0x1000, 0x1000}, {"face 1", 3, 0, 0x1000, 0x1000},
+		{"clubs", 4, 0, 0x2000, 0x3000}, {"putter", 4, 0x2000, 0x1000, 0x3000}};
+	// Every place in the data has a number of its own.
+	for (u32 at = DATA; at < DATA + 5 * 0x30000; at += 4)
+		mem.Put(at, at);
+	const auto capture = [](const GuestMemory& from) {
+		GuestMemory copy = from;
+		std::vector<Snapshot> shots = TexturesInMemory(GAME, ~0u);
+		CaptureMain(shots, copy.Bytes());
+		return shots;
+	};
+	const auto first = [](const std::vector<u8>& bytes) {
+		u32 value;
+		std::memcpy(&value, bytes.data(), sizeof(value));
+		return value;
+	};
+	const std::vector<Snapshot> shots = capture(mem);
+	ASSERT_EQ(shots.size(), std::size(EXPECTED));
+	for (size_t i = 0; i < shots.size(); i++)
+	{
+		const auto& [name, picture, pixels, size, palette] = EXPECTED[i];
+		EXPECT_STREQ(shots[i].texture.name, name);
+		ASSERT_TRUE(shots[i].captured) << name;
+		EXPECT_EQ(first(shots[i].pixels), DATA + picture * 0x30000 + pixels) << name;
+		EXPECT_EQ(shots[i].pixels.size(), size) << name;
+		EXPECT_EQ(first(shots[i].palette), DATA + picture * 0x30000 + palette) << name;
+		EXPECT_EQ(shots[i].palette.size(), i ? 0x400u : 0x40u) << name;
+	}
+	// A texture that the game has given up, or one of another size.
+	for (u32 i = 0; i < 5; i++)
+	{
+		for (const u32 change : {0xcu, 0x108u, 0x20cu, 0x230u, 0x234u, 0x308u, 0x470u, 0x474u})
+		{
+			GuestMemory other = mem;
+			other.Put<u32>(PICTURES + i * 0x1000 + change, 0);
+			const std::vector<Snapshot> now = capture(other);
+			for (size_t j = 0; j < now.size(); j++)
+			{
+				if (EXPECTED[j].picture != i)
+					EXPECT_TRUE(now[j].captured) << i << " " << std::hex << change << " " << EXPECTED[j].name;
+				else if (EXPECTED[j].pixels == 0 || change < 0x400)
+					EXPECT_FALSE(now[j].captured) << i << " " << std::hex << change << " " << EXPECTED[j].name;
+			}
+		}
+	}
+	// Something else is where the list has its palette.
+	for (size_t j = 0; j < std::size(EXPECTED); j++)
+	{
+		GuestMemory other = mem;
+		other.Put<u32>(PICTURES + EXPECTED[j].picture * 0x1000 + (EXPECTED[j].picture == 4 ? 0x570 : 0x4f0), 0);
+		EXPECT_FALSE(capture(other)[j].captured) << EXPECTED[j].name;
+	}
+	for (const Snapshot& shot : capture(GuestMemory()))
+		EXPECT_FALSE(shot.captured) << shot.texture.name;
+}
+
+TEST(GamePanels, EverybodysGolf4LoadsItsPicturesAgainForOtherPlayers)
+{
+	GuestMemory mem = OnTheTee();
+	PutPicture(mem, PartAt(FIRST_PLAYER) + 0x50, 2, 64, 64, {0x1000, 0x400});
+	PutPicture(mem, PartAt(CLUB_PART) + 0x50, 4, 192, 64, {0x2000, 0x1000, 0x400});
+	const s32 scene = mem.Read(GAME)[Scene];
+	PutPicture(mem, PartAt(CLUB_PART) + 0x50, 5, 192, 64, {0x2000, 0x1000, 0x400});
+	const s32 clubs = mem.Read(GAME)[Scene];
+	EXPECT_NE(clubs, scene);
+	PutPicture(mem, PartAt(FIRST_PLAYER) + 0x50, 6, 64, 64, {0x1000, 0x400});
+	EXPECT_NE(mem.Read(GAME)[Scene], clubs);
+}

@@ -156,6 +156,7 @@ class PageHeightTest {
         PanelGame.SonicUnleashed to listOf(SonicUnleashedGaugesTest.day(), SonicUnleashedGaugesTest.night(), SonicUnleashedGaugesTest.temple()),
         PanelGame.SonicRiders to listOf(SonicRidersGaugesTest.race(), SonicRidersGaugesTest.lesson()),
         PanelGame.SpiderMan2002 to listOf(SpiderMan2002GaugesTest.start(), SpiderMan2002GaugesTest.goblin(), SpiderMan2002GaugesTest.bombs()),
+        PanelGame.EverybodysGolf4 to listOf(EverybodysGolf4GaugesTest.tee(), EverybodysGolf4GaugesTest.flight(), EverybodysGolf4GaugesTest.putt()),
         PanelGame.DownhillDomination to listOf(1, 10).map { riders ->
             frame().also { v ->
                 val values = intArrayOf(99, 3599, 999999, 1000, 1000, 4, 99, riders, riders) + IntArray(riders) { if (it == 0) 0 else 1000 }

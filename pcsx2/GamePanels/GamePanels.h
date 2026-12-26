@@ -108,6 +108,7 @@ namespace GamePanels
 		SonicUnleashed,
 		SonicRiders,
 		SpiderMan2002,
+		EverybodysGolf4,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -1081,6 +1082,66 @@ namespace GamePanels
 		MOVIE_FOE_SHOWN = 1,
 		MOVIE_FOE_LEFT = 2, // on Spider-Man's side
 		MOVIE_FOE_SHIELD = 4, // half of the bar is MOVIE_FOE_EXTRA
+	};
+
+	/// What Points holds in Everybody's Golf 4.
+	inline constexpr u32 GOLF_PLAYERS = 2, GOLF_CLUBS = 14, GOLF_PUTTER = 13;
+	enum GolfValue : u32
+	{
+		GOLF_PARTS, // what the game shows now, a GolfPart each
+		GOLF_HOLE,
+		GOLF_PAR,
+		GOLF_HANDICAP, // of the hole, or 0
+		GOLF_LENGTH, // in yards
+		GOLF_WIND, // in metres a second
+		GOLF_WIND_ANGLE, // where it blows to on the screen, in tenths of a degree clockwise from ahead
+		GOLF_HEIGHT, // the game's own text of up to 8 letters, in two values
+		GOLF_CLUB = GOLF_HEIGHT + 2, // from the 1 wood on, with GOLF_PUTTER last
+		GOLF_RANGE, // in yards, or in metres for the putter
+		GOLF_LEFT, // to the hole, in a GolfUnit
+		GOLF_LEFT_UNIT,
+		GOLF_FLIGHT, // how far the ball has come, in hundredths of a yard, or of a metre for the putter
+		GOLF_PLAYERS_FIRST, // a GolfPlayerValue each
+	};
+
+	enum GolfPart : s32
+	{
+		GOLF_HAS_HOLE = 1,
+		GOLF_HAS_HEIGHT = 2,
+		GOLF_HAS_WIND = 4,
+		GOLF_WIND_IS_SECRET = 8, // the game has a question mark for its speed
+		GOLF_HAS_CLUB = 0x10,
+		GOLF_HAS_LEFT = 0x20,
+		GOLF_HAS_FLIGHT = 0x40,
+		GOLF_HAS_PLAYERS = 0x80,
+	};
+
+	enum GolfUnit : s32
+	{
+		GOLF_YARDS,
+		GOLF_YARD_TENTHS,
+		GOLF_METRES,
+		GOLF_METRE_TENTHS,
+		GOLF_CENTIMETRES,
+	};
+
+	enum GolfPlayerValue : u32
+	{
+		GOLF_LOOK, // 0, or a GolfLook each
+		GOLF_SCORE, // the holes he is up in a match, or the strokes above par
+		GOLF_STROKES, // on this hole, with the one he is about to play, or 0
+		GOLF_POINTS,
+		GOLF_RANK, // in a tournament, or 0
+		GOLF_PLAYER_VALUES,
+	};
+
+	enum GolfLook : s32
+	{
+		GOLF_IS_SHOWN = 1,
+		GOLF_IS_NOW = 2, // it is his turn
+		GOLF_IS_IN = 4, // he is done with the hole
+		GOLF_IS_MATCH = 8,
+		GOLF_HAS_POINTS = 0x10,
 	};
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that

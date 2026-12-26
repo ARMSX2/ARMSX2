@@ -182,6 +182,7 @@ set(pcsx2Sources
 	GamePanels/SonicHeroes.cpp
 	GamePanels/SonicRidersZeroGravity.cpp
 	GamePanels/SpiderMan2002.cpp
+	GamePanels/EverybodysGolf4.cpp
 	GamePanels/SonicUnleashed.cpp
 	Gif.cpp
 	Gif_Logger.cpp

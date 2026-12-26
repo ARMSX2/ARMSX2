@@ -878,6 +878,9 @@
     <ClCompile Include="GamePanels\SpiderMan2002.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\EverybodysGolf4.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\SonicUnleashed.cpp">
       <Filter>System</Filter>
     </ClCompile>

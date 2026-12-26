@@ -121,17 +121,20 @@ namespace GamePanels
 			return t.layout == Layout::Local || t.layout == Layout::HighHalf || t.layout == Layout::HighTopLocal;
 		}
 		bool IsUpload(const Texture& t) { return t.layout == Layout::Upload || t.layout == Layout::Upload32; }
+		bool IsPages(const Texture& t) { return t.layout == Layout::Pages || t.layout == Layout::Sheet; }
 
 		/// The indices from one row to the next. The transfer that carries an Upload texture is at least one block of GS
 		/// memory wide, which is 32 indices of 4 bits or 16 of 8.
 		int RowLength(const Texture& t)
 		{
+			if (t.layout == Layout::Sheet)
+				return (t.width + 127) / 128 * 128;
 			return IsUpload(t) ? std::max(128 / t.depth, t.width) : std::max(t.stride, t.width);
 		}
 
 		size_t PixelBytes(const Texture& t)
 		{
-			if (t.layout == Layout::Pages)
+			if (IsPages(t))
 			{
 				// 8 KiB each, 128 indices wide.
 				const int height = t.depth == 8 ? 64 : 128;
@@ -183,14 +186,14 @@ namespace GamePanels
 		}
 
 		// The game sends an Upload texture as a picture of half the width and half the height with four indices to a
-		// pixel, and an Upload32 or a Pages texture as a 32-bit picture. sent[] gives the place in the file of each such
-		// pixel of GS memory.
+		// pixel, and an Upload32, a Pages or a Sheet texture as a 32-bit picture. sent[] gives the place in the file of each
+		// such pixel of GS memory.
 		const int width = RowLength(t);
-		const int sent_width = t.layout == Layout::Pages ? PAGE_WIDTH : width / 2;
+		const int sent_width = IsPages(t) ? PAGE_WIDTH : width / 2;
 		const int sent_depth = t.layout == Layout::Upload ? t.depth * 4 : 32;
 		const int group = sent_depth / t.depth; // indices to a pixel
 		std::vector<int> sent;
-		if (IsUpload(t) || t.layout == Layout::Pages)
+		if (IsUpload(t) || IsPages(t))
 		{
 			sent.resize(PixelBytes(t) * 8 / sent_depth);
 			for (int i = 0; i < static_cast<int>(sent.size()); i++)

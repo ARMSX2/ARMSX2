@@ -158,7 +158,7 @@ TEST(GamePanelArt, ASizeThatDoesNotFitItsTransferIsRefused)
 	};
 	for (const auto& [width, height] : {std::pair(17, 4), {193, 64}, {252, 65}, {1, 1}, {130, 70}})
 		EXPECT_FALSE(decode(width, height, 8, Layout::Upload)) << width << "x" << height;
-	for (const Layout layout : {Layout::Linear, Layout::Upload, Layout::Pages, Layout::Local, Layout::High, Layout::Upload32})
+	for (const Layout layout : {Layout::Linear, Layout::Upload, Layout::Pages, Layout::Sheet, Layout::Local, Layout::High, Layout::Upload32})
 	{
 		for (const int depth : {4, 8})
 		{
@@ -188,25 +188,34 @@ TEST(GamePanelArt, DecodesWhatTheGameSendsAsAColumnOfPages)
 					mem->WritePixel8(x, y, IndexAt(x, y, 8), 0, width / 64);
 			}
 		}
-		const Snapshot shot(Texture{"pages", width, height, depth, Layout::Pages, 0, 0}, TEXTURE_PART);
-		std::vector<u8> pixels, palette(shot.palette.size());
+		std::vector<u8> pixels;
 		for (int i = 0; i < width * height * depth / 32; i++)
 		{
 			const u32 value = mem->ReadPixel32(i % 64, i / 64, 0, 1);
 			const u8* p = reinterpret_cast<const u8*>(&value);
 			pixels.insert(pixels.end(), p, p + 4);
 		}
-		// The palette's rows are 64 colours apart.
-		for (int i = 0; i < 1 << depth; i++)
+		for (const Layout layout : {Layout::Pages, Layout::Sheet})
 		{
-			const u32 colour = GsColour(i);
-			std::memcpy(&palette[4 * (PaletteY(i, depth) * 64 + PaletteX(i, depth))], &colour, 4);
+			const Snapshot shot(Texture{"pages", width, height, depth, layout, 0, 0}, TEXTURE_PART);
+			std::vector<u8> palette = LinearPalette(depth);
+			if (layout == Layout::Pages)
+			{
+				// The palette's rows are 64 colours apart.
+				palette.assign(shot.palette.size(), 0);
+				for (int i = 0; i < 1 << depth; i++)
+				{
+					const u32 colour = GsColour(i);
+					std::memcpy(&palette[4 * (PaletteY(i, depth) * 64 + PaletteX(i, depth))], &colour, 4);
+				}
+			}
+			ASSERT_EQ(pixels.size(), shot.pixels.size());
+			ASSERT_EQ(palette.size(), shot.palette.size());
+			EXPECT_FALSE(NeedsGraphicsMemory({shot}));
+			Collector out;
+			ASSERT_TRUE(Decode(shot.texture, pixels, palette, out.Sink()));
+			ExpectMadeUpPicture(out.pictures[0], width, height, depth);
 		}
-		ASSERT_EQ(pixels.size(), shot.pixels.size());
-		EXPECT_FALSE(NeedsGraphicsMemory({shot}));
-		Collector out;
-		ASSERT_TRUE(Decode(shot.texture, pixels, palette, out.Sink()));
-		ExpectMadeUpPicture(out.pictures[0], width, height, depth);
 	}
 }
 
@@ -382,7 +391,7 @@ TEST(GamePanelArt, DecodesTheUpperHalfOfThatByteWithAPaletteFromThere)
 
 TEST(GamePanelArt, ShortDataIsNotDecoded)
 {
-	for (const Layout layout : {Layout::Linear, Layout::Upload, Layout::Upload32, Layout::Pages, Layout::Local, Layout::High})
+	for (const Layout layout : {Layout::Linear, Layout::Upload, Layout::Upload32, Layout::Pages, Layout::Sheet, Layout::Local, Layout::High})
 	{
 		for (const int depth : {4, 8})
 		{
