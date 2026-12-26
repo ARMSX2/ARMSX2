@@ -53,7 +53,8 @@ namespace GamePanels
 		std::vector<Switch> RidersSwitches(const Memory& m)
 		{
 			const Riders all = RidersOf(m);
-			if (!all.display)
+			// With a split screen the marks below are the bits of the other players.
+			if (!all.display || m.Read(all.display + SCREENS) != 1)
 				return {};
 			std::vector<Switch> switches;
 			// Each is hidden with the mark, or as the game shows it, whatever the mark is then, or the game hides it and it stays so.

@@ -346,6 +346,21 @@ TEST(GamePanels, SonicRidersLeavesOtherThingsAlone)
 		EXPECT_EQ(memory, mem.Bytes()) << why;
 	};
 	expect_untouched(DISPLAY, 0, ~0u, "not a display");
+	// The second player's bits, which the game sets itself there, are the marks with one screen.
+	for (const u32 hides : {0u, 0x0202u, 0x0e0eu})
+	{
+		GuestMemory split = InRace();
+		split.Put(DISPLAY + 0xe4, hides);
+		split.Put<u32>(DISPLAY + 0x110, 2);
+		std::vector<u8> memory = split.Bytes();
+		OwnDisplay display, later = AfterLoading();
+		for (const u32 items : {~0u, 0u})
+		{
+			EXPECT_FALSE(display.Update(GAME, memory, items, false)) << hides;
+			EXPECT_FALSE(later.Update(GAME, memory, items, false)) << hides;
+		}
+		EXPECT_EQ(memory, split.Bytes()) << hides;
+	}
 	expect_untouched(DISPLAY + 0xe4, 2, Bit(Item::Rank) | Bit(Item::Lap), "the game hides it itself");
 	expect_untouched(DISPLAY + 0xe4, 8, Bit(Item::Map), "the game hides it itself");
 	expect_untouched(RACE + 0x960, 0x1070, Bit(Item::Money) | Bit(Item::Weapon), "survival");
