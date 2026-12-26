@@ -519,6 +519,20 @@ TEST(GamePanelArt, DrawsTheCityOfSpiderMan2)
 	EXPECT_EQ(ColorAt(out, 1050, 210), 0xff000000);
 }
 
+TEST(GamePanelArt, ReadsOnlyTheCitysPacksForSpiderMan2)
+{
+	Disc disc = City(Square(1000, 100, 100, 10, 0x2108));
+	std::vector<u32> sectors;
+	const SectorReader noting = [&, read = disc.Reader()](u32 sector, std::span<u8> dest) {
+		sectors.push_back(sector);
+		return read(sector, dest);
+	};
+	Collector out;
+	EXPECT_TRUE(PublishDisc(GAME, noting, out.Sink(), 0));
+	EXPECT_NE(std::ranges::count(sectors, PAK + (HEAD + PACK_AT) / 2048), 0);
+	EXPECT_EQ(std::ranges::count(sectors, PAK + HEAD / 2048), 0) << "a pack with another name";
+}
+
 TEST(GamePanelArt, TakesNoOtherCityForSpiderMan2s)
 {
 	const std::vector<u8> shape = Square(1000, 100, 100, 10, 0x2108);

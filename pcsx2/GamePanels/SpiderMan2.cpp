@@ -401,12 +401,14 @@ namespace GamePanels
 			{
 				// The city's blocks have a letter and a number for a name.
 				const char* name = reinterpret_cast<const char*>(&head[entry]);
+				if (strnlen(name, 28) > 4)
+					continue;
 				const u32 pack = start + Word(&head[entry + 32]);
 				const Buffer top = load(pack, 32);
 				if (top.empty())
 					return false;
 				const u32 size = Word(&top[24]);
-				if (strnlen(name, 28) > 4 || size > 0x40000)
+				if (size > 0x40000)
 					continue;
 				const Buffer list = load(pack, size);
 				for (size_t at = 0; at + 40 <= list.size(); at += 8)
