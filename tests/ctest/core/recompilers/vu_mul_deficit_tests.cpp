@@ -37,6 +37,7 @@
 
 #include "harness/EeRecTestHarness.h"
 #include "harness/MipsEncode.h"
+#include "harness/RecompilerTestEnvironment.h"
 #include "harness/VuTestHarness.h"
 #include "harness/VuEncode.h"
 
@@ -709,6 +710,34 @@ MixedRun RunMixed(u32 word, const u32 (&fs)[4], const u32 (&ft)[4], const u32 (&
 }
 
 } // namespace
+
+// Multiplication by 1 is exact here, and ft bit 1 makes the array take
+// one step off. Cross the two perturbations' flush boundaries and the
+// residue test's exponent floor. Keep the other lanes ordinary so they
+// cannot send the tested lane to the band helper on their own.
+TEST(VuMulDeficit, ExactProductsAroundTheFlushBoundaries)
+{
+	const u32 one = 0x3F800000u;
+	const u32 fs[] = {one, one, 0x80000000u, one};
+	const u32 acc[] = {0, 0, 0, 0};
+	const auto check = [&](u32 exp) {
+		SCOPED_TRACE(exp);
+		const u32 ft[] = {(exp << 23) | 2u, one, one, 0xBF800002u};
+		const MixedRun result = RunMixed(VMUL_C2(0xF, kFd, kFs, kFt), fs, ft, acc);
+		EXPECT_EQ(result.jit[0], ft[0] - 1u);
+		EXPECT_EQ(result.jit[2], 0x80000000u);
+		EXPECT_EQ(result.jit[3], ft[3] - 1u);
+		EXPECT_EQ(result.jmac, result.imac);
+		EXPECT_EQ(result.jstat, result.istat);
+	};
+	for (u32 exp : {1u, 31u, 32u, 33u, 47u, 48u, 49u, 50u, 127u})
+		check(exp);
+	for (auto env : {ScopedFpEnv::IeeeNearest, ScopedFpEnv::FlushNearest})
+	{
+		ScopedFpEnv rounding(env);
+		check(127);
+	}
+}
 
 // A product of two ordinary words that overflows is FLT_MAX on the host under
 // chop. When another lane of the same instruction, written or not, sends the

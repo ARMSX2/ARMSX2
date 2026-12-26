@@ -463,8 +463,6 @@ static void cop2ApplyDestMaskACC(const a64::VRegister& result)
 // to the pending COP2 U/O redesign; the DISABLED tripwires in
 // vu_sticky_console_conformance_tests.cpp record what it owes.
 
-alignas(16) static const u32 s_cop2MaxFloat[4] = {0x7f7fffff, 0x7f7fffff, 0x7f7fffff, 0x7f7fffff};
-
 // VCLIP clip-bit weights, one per comparison, in the halfword order the UZP1
 // in recCOP2_VCLIP leaves them: the four +component comparisons ([+x@bit0,
 // +y@bit2, +z@bit4]) and then the four -component ones ([-x@bit1, -y@bit3,
@@ -484,18 +482,14 @@ static_assert(offsetof(cpuRegistersPack, cop2Rec) + sizeof(EeCop2RecState) <= 16
 
 // (Re)write the pack copies of the COP2 rec constants. Called from
 // recResetRaw, so the harnesses that reset the rec before compiling are
-// covered too. minFloat is the pre-negated clamp lower bound. Since SL-13
-// the clamp emitters no longer LOAD maxFloat/minFloat (the bounds live
-// broadcast in q25/q26, re-materialized from s8/s9 — see
-// cop2EnsureClampConsts below); the pack fields stay as the documented
-// canonical values (minFloat[i] == maxFloat[i] | 0x80000000 == -FLT_MAX is
-// the identity the s9 Dup relies on) and for any future dest-mask work.
+// covered too.
 void cop2RecWritePackConstants()
 {
 	EeCop2RecState& st = _cpuRegistersPack.cop2Rec;
-	memcpy(st.maxFloat, s_cop2MaxFloat, sizeof(st.maxFloat));
-	for (int i = 0; i < 4; i++)
-		st.minFloat[i] = s_cop2MaxFloat[i] | 0x80000000u;
+	for (int d = 0; d < 32; d++)
+		st.guardShift[d] = static_cast<s8>(d < 2 ? -32 : d < 25 ? d - 33 : 0);
+	st.mulScale[0] = -0x1p-48f;
+	st.mulScale[1] = -0x1p-31f;
 	memcpy(st.destMasks, s_cop2DestMasks, sizeof(st.destMasks));
 	memcpy(st.clipWeights, s_cop2ClipWeights, sizeof(st.clipWeights));
 	// cop2FlagRunClose: halfwords 0-3 test the MAC copy's Z, S, U and O
@@ -518,9 +512,7 @@ void cop2RecWritePackConstants()
 // no EE-block emission can clobber them. Re-materialization is 2 Dups from
 // the pinned s8 = +FLT_MAX / s9 = -FLT_MAX callee-saved scalars
 // (_DynGen_EnterRecompiledCode) — no memory access, and the sources survive
-// every C call by AAPCS64. minFloat[i] == maxFloat[i] | 0x80000000 ==
-// -FLT_MAX exactly (see cop2RecWritePackConstants), so s9 is the exact
-// broadcast source.
+// every C call by AAPCS64.
 //
 // Compile-time validity discipline (s_cop2ClampConstsValid):
 //  - false at block start; the first clamp site emits the 2 Dups.
@@ -661,8 +653,8 @@ static void cop2EmitMul(const a64::VRegister& dst, const a64::VRegister& a, cons
 // between the operands and the add, which is what makes the sum the
 // interpreter's chopped exact one. vuClampMode 4, from cop2EmitExactRangeFmac.
 //
-// The three temporaries are the file's per-op scratch trio (q27/q28/q29),
-// none of which can be an operand or the destination here.
+// q27/q28/q29 hold the masks and q23/q24 hold the table. The caller has
+// evicted any allocator fallback in those two slots.
 //
 // `cancel` is the subtract forms' rule that equal VU words give +0. The host
 // subtract gives a NaN for an exponent-255 pair and -0 under round toward
@@ -677,7 +669,10 @@ static void cop2EmitGuardedAddSub(const a64::VRegister& dst, const a64::VRegiste
 	for (const a64::VRegister& r : {dst, a, b})
 		pxAssert(r.GetCode() < 27 || r.GetCode() > 29);
 
-	armEmitVuGuardMask(sel, tmp, a, b, mask);
+	const auto& shift = _cpuRegistersPack.cop2Rec.guardShift;
+	armAsm->Ldr(a64::q23, armCpuRegMem(&shift[0]));
+	armAsm->Ldr(a64::q24, armCpuRegMem(&shift[16]));
+	armEmitVuGuardMask(sel, tmp, a, b, mask, a64::v23, a64::v24);
 	if (!issub)
 	{
 		armAsm->Fadd(dst.V4S(), sel.V4S(), tmp.V4S());
@@ -769,7 +764,7 @@ void cop2DynGenModelStubs()
 	cop2RangeForgetStubs();
 }
 
-static void cop2EmitDefectiveMul(const a64::VRegister& dst, const a64::VRegister& a,
+static void cop2EmitMulWithResidue(const a64::VRegister& dst, const a64::VRegister& a,
 	const a64::VRegister& b, const a64::VRegister& u)
 {
 	const a64::MemOperand bandFs = armCpuRegMem(&_cpuRegistersPack.cop2Rec.bandFs);
@@ -816,6 +811,30 @@ static void cop2EmitDefectiveMul(const a64::VRegister& dst, const a64::VRegister
 	armEmitCall(s_cop2ModelStubs[kCop2ModelStubMulShortTailBand]);
 	armAsm->Ldr(dst, bandProduct);
 	armAsm->Bind(&done);
+}
+
+static void cop2EmitDefectiveMul(const a64::VRegister& dst, const a64::VRegister& a,
+	const a64::VRegister& b, const a64::VRegister& pass)
+{
+	const auto& fpcr = EmuConfig.Cpu.FPUFPCR;
+	if (fpcr.GetRoundMode() != FPRoundMode::ChopZero || !fpcr.GetFlushToZero())
+	{
+		cop2EmitMulWithResidue(dst, a, b, pass);
+		return;
+	}
+
+	pxAssert(!dst.Is(a) && !dst.Is(b));
+	armAsm->Ldr(a64::d24, armCpuRegMem(&_cpuRegistersPack.cop2Rec.mulScale));
+	armEmitVuDefectiveMul(dst, a, b, RQSCRATCH3, pass, a64::v23, a64::v24);
+	armAsm->Uminv(pass.S(), pass.V4S());
+	armAsm->Fmov(RWARG1, pass.S());
+
+	// The band helper expects the residue test's product, including the
+	// exponent floor. Even an unwritten lane can select that helper for
+	// the whole vector, so test and recompute all four together.
+	recEmitColdIslandCbz(RWARG1, [dst, a, b, pass]() {
+		cop2EmitMulWithResidue(dst, a, b, pass);
+	});
 }
 
 // ========================================================================
@@ -1201,6 +1220,10 @@ static Cop2RangeResult cop2EmitExactRangeFmac(Cop2RangeOp op, const a64::VRegist
 
 	const bool flagsLive = cop2StatusFlagLive() || cop2MacFlagLive();
 	const bool productSticky = accumulates && cop2StatusFlagLive();
+	// q23/q24 are outside the VF cache and the flag run. As for the cache,
+	// evict any fallback FPR allocation before taking them as scratch.
+	_freeNEONreg(23);
+	_freeNEONreg(24);
 	const a64::VRegister all = a64::VRegister(NEON_RESERVED_COP2_FLAGRUN_ALL, 128);
 	if (productSticky && !s_cop2VfCache.flagRunOpen)
 	{
