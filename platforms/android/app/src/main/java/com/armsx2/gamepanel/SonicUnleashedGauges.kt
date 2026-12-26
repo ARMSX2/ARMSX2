@@ -61,11 +61,13 @@ internal class SonicUnleashedGauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         val parts = v.value(PARTS)
-        val night = parts and HEALTH != 0
+        val werehog = parts and HEALTH != 0
+        // The game can have the clock of the night on its screen without the other gauges.
+        val night = werehog || ("cp_sonic_06" !in pictures && "cp_evil_05" in pictures)
         val beside = parts and (MAP or MEDALS or HEALTH) != 0
         if (parts and MAP != 0) map(v)
         when {
-            night -> vital(v)
+            werehog -> vital(v)
             parts and BOOST != 0 -> if (beside) boost(v, LEFT, 520f, 56f) else boost(v, LEFT, 1280 - 2 * LEFT, 92f)
         }
         if (parts and MEDALS != 0) medals(v)

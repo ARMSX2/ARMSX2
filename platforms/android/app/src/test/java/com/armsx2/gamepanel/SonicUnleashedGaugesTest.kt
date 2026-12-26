@@ -47,6 +47,12 @@ class SonicUnleashedGaugesTest {
         assertEquals(emptyList<String>(), page(night(SonicUnleashedGauges.PARTS to SonicUnleashedGauges.MAP)).texts.map { it.text })
     }
 
+    @Test fun theClockOfTheNightIsThereWithoutTheOtherGauges() {
+        val clock = night(SonicUnleashedGauges.PARTS to (SonicUnleashedGauges.CLOCK or SonicUnleashedGauges.MAP))
+        assertEquals("the digits of the day are not there", listOf("TIME"), page(clock, names = NIGHT).texts.map { it.text })
+        assertEquals("a stage by day", emptyList<String>(), page(clock, names = DAY).texts.map { it.text })
+    }
+
     @Test fun onlyTheFloorChangesWithinAStage() {
         val gauges = SonicUnleashedGauges()
         assertTrue(gauges.beside(0x12340001, 0x12345678))
