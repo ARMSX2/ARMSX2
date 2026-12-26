@@ -488,6 +488,26 @@ TEST(GamePanels, SpiderMan2002TakesItsDisplayOff)
 	EXPECT_EQ(other, before);
 }
 
+TEST(GamePanels, SpiderMan2002TakesOnlyANumberFromItsPlace)
+{
+	constexpr u32 LIGHT = TEXT + 0x1000 + 0xbc, WORDS = STRING + 0x10, CLEAR = 1, FULL = 0x3f800000;
+	GuestMemory mem = OnTheRoof();
+	AddPicture(mem, 0, "ib_slayer");
+	AddNumber(mem, 1, "19");
+	OwnDisplay display;
+	const auto light = [&](const char* text) {
+		PutText(mem, WORDS, text);
+		display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false);
+		return WordAt(mem.Bytes(), LIGHT);
+	};
+	EXPECT_EQ(light("19"), CLEAR);
+	EXPECT_EQ(light("Go!"), FULL) << "the page has no words";
+	EXPECT_EQ(light("999"), CLEAR);
+	EXPECT_EQ(light("1000"), FULL) << "nor a number of four digits";
+	EXPECT_EQ(light(""), FULL);
+	EXPECT_EQ(light("0"), CLEAR);
+}
+
 TEST(GamePanels, SpiderMan2002GivesTheSignsBackOnlyToTheirLevel)
 {
 	GuestMemory mem = OnTheRoof();

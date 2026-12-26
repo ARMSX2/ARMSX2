@@ -33,6 +33,7 @@ namespace GamePanels
 
 		/// How well a text can be seen. Taken off here, it is as good as clear, and no other text has this value.
 		constexpr u32 TEXT_LIGHT = 0xbc, FULL = 0x3f800000, FAINT = 1;
+		constexpr u32 STRING = 0x16c;
 
 		/// The picture of a part: its size, where it is, and its name.
 		constexpr u32 PICTURE = 0x1c4, WIDTH = 8, HEIGHT = 0xc, DATA = 0x1c, NAME = 0x40, PIXELS = 0x80;
@@ -123,6 +124,23 @@ namespace GamePanels
 			return from && m.Object(texts + PARTS_END) == from + 4 ? PartOf(m, from, 0, TEXT_KIND) : 0;
 		}
 
+		/// The number that a text has, or -1 when it is something else or longer than the page has room for.
+		s32 NumberIn(const Memory& m, u32 text)
+		{
+			const u32 string = m.Read(text + STRING);
+			s32 number = 0;
+			for (u32 i = 0; i < 4; i++)
+			{
+				const u8 letter = m.Read<u8>(string + i);
+				if (!letter)
+					return i ? number : -1;
+				if (letter < '0' || letter > '9')
+					return -1;
+				number = number * 10 + (letter - '0');
+			}
+			return -1;
+		}
+
 		std::vector<Switch> MovieSwitches(const Memory& m)
 		{
 			// The methods that draw a part, and one that does nothing.
@@ -149,8 +167,10 @@ namespace GamePanels
 				else if (const u32 text = kind == TEXTS_KIND ? NumberOf(m, part) : 0)
 				{
 					const u32 now = m.Read(text + TEXT_LIGHT);
+					// Anything but a number that the page can show stays, or comes back.
+					const u32 items = Bit(Item::Goal) | (NumberIn(m, text) < 0 ? Bit(Item::Other) : 0);
 					if (now == FAINT || now == FULL)
-						switches.push_back({Bit(Item::Goal), text + TEXT_LIGHT, ALL, FAINT, FULL, now == FAINT, text + KIND});
+						switches.push_back({items, text + TEXT_LIGHT, ALL, FAINT, FULL, now == FAINT, text + KIND});
 				}
 			});
 			return switches;
@@ -164,7 +184,7 @@ namespace GamePanels
 		constexpr u32 FRAME = 0x164, FACE = 0x168, DARK_FACE = 0x16c, FLASH = 0x17c;
 		constexpr u32 SHELL = 0x164, TARGET = 0x168, BITS = 0x100, GLOW = 3, IS_OFF = 0x64, TARGET_HEIGHT = 0x188;
 		constexpr u32 FOE_FACE = 0x1c4, FOE_FRAME = 0x1c8, SHIELD_MOST = 0x1cc, SHIELD = 0x1d0, FOE_LIFE = 0x1d4, SIDE = 0x1d8;
-		constexpr u32 DIGITS = 0x164, TIME = 0x19c, COLOUR = 0xb0, STRING = 0x16c;
+		constexpr u32 DIGITS = 0x164, TIME = 0x19c, COLOUR = 0xb0;
 
 		s32 Share(float value, float most)
 		{
@@ -213,23 +233,6 @@ namespace GamePanels
 			const float ahead = x * m.Read<float>(matrix + 0x20) + z * m.Read<float>(matrix + 0x28);
 			const float angle = std::atan2(right, ahead) * 1800 / std::numbers::pi_v<float>;
 			return std::isfinite(angle) ? (s32(std::lround(angle)) + 3600) % 3600 : -1;
-		}
-
-		/// The number that a text has, or -1.
-		s32 NumberIn(const Memory& m, u32 text)
-		{
-			const u32 string = m.Read(text + STRING);
-			s32 number = 0;
-			for (u32 i = 0; i < 4; i++)
-			{
-				const u8 letter = m.Read<u8>(string + i);
-				if (!letter)
-					return i ? number : -1;
-				if (letter < '0' || letter > '9')
-					return -1;
-				number = number * 10 + (letter - '0');
-			}
-			return -1;
 		}
 
 		/// Whether the game has it on the screen, or would have without this.
