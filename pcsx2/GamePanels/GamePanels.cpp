@@ -101,6 +101,7 @@ namespace GamePanels
 			{"SLUS-20770", 0x4CE187F6, Game::ReturnOfTheKing, RETURN_OF_THE_KING_PANEL},
 			{"SCUS-97199", 0xCE4933D0, Game::RatchetClank, RATCHET_CLANK_PANEL},
 			{"SLPM-66675", 0xFAF99301, Game::KingdomHearts2, KINGDOM_HEARTS_2_PANEL},
+			{"SCUS-97177", 0x5AE01D98, Game::DownhillDomination, DOWNHILL_DOMINATION_PANEL},
 		};
 	} // namespace
 

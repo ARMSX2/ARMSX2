@@ -99,6 +99,7 @@ namespace GamePanels
 		ReturnOfTheKing,
 		RatchetClank,
 		KingdomHearts2,
+		DownhillDomination,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -843,6 +844,22 @@ namespace GamePanels
 		KING_NEEDED, // for the next level, or -1
 		KING_VALUES,
 	};
+
+	/// In Downhill Domination Points holds these instead.
+	enum DownhillValue : u32
+	{
+		DOWNHILL_SPEED, // in miles an hour
+		DOWNHILL_SECONDS,
+		DOWNHILL_SCORE,
+		DOWNHILL_HEALTH, // in thousandths, like the next one
+		DOWNHILL_BOOST,
+		DOWNHILL_WEAPON, // his fist, his foot, his hip, a stick, or a bottle
+		DOWNHILL_BOTTLES,
+		DOWNHILL_PLACE,
+		DOWNHILL_RIDERS,
+		DOWNHILL_DESCENTS, // for each rider, the player first: how much of the way down is behind him, in thousandths, or -1
+	};
+	inline constexpr u32 DOWNHILL_WEAPONS = 5;
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that
 	/// follow each other on square, and then one for each of triangle, cross, and back with square, triangle and cross. The

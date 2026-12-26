@@ -175,6 +175,7 @@ set(pcsx2Sources
 	GamePanels/Xenosaga.cpp
 	GamePanels/Stuntman.cpp
 	GamePanels/MagnaCarta.cpp
+	GamePanels/DownhillDomination.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

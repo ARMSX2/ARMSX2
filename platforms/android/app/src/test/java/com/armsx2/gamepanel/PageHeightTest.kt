@@ -149,6 +149,12 @@ class PageHeightTest {
                 Field.Held to if (count > 0) 10 else 0, Field.Scene to 16,
             ).also { v -> for (i in 0 until count) v.put(i * 2, 200 shl 16 or 200, i + 10 shl 16) }
         },
+        PanelGame.DownhillDomination to listOf(1, 10).map { riders ->
+            frame().also { v ->
+                val values = intArrayOf(99, 3599, 999999, 1000, 1000, 4, 99, riders, riders) + IntArray(riders) { if (it == 0) 0 else 1000 }
+                for ((i, value) in values.withIndex()) v.values[Field.Points.ordinal + i] = value
+            }
+        },
         PanelGame.KingdomHearts2 to listOf(0 to 0, 1 to 0, 0 to 2, 1 to 2, 0 to 1).map { (map, friends) ->
             frame(
                 Field.Health to 100, Field.Capacity to 120, Field.Magic to 100, Field.MagicCap to 100, Field.Shown to 3, Field.Changed to 1,
