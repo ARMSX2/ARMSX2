@@ -303,7 +303,7 @@ namespace GamePanels
 			from += place.address;
 			if (from > memory.size() || memory.size() - from < to.size())
 				return false;
-			std::memcpy(to.data(), memory.data() + from, to.size());
+			std::copy_n(memory.begin() + from, to.size(), to.begin());
 			return true;
 		}
 	} // namespace
