@@ -109,28 +109,37 @@ namespace GamePanels
 			struct Mark
 			{
 				float away;
-				s32 place, look;
+				u32 at;
+				Vector place;
 			};
 			std::vector<Mark> marks;
 			const u32 first = m.Object(map + 0x360), last = m.Object(map + 0x364);
 			for (u32 i = first; first && i < last && i < first + 256 * 4; i += 4)
 			{
-				const u32 mark = m.Object(i), kind = mark ? m.Read(mark + 0x20) : 0;
-				// Two words keep it from the map: one of the game's and one for its place.
-				if (!kind || kind >= std::size(MARKS) || !m.Read<u8>(mark + 0x24) || !m.Read<u8>(mark + 0x25))
+				const u32 mark = m.Object(i);
+				if (!mark || !m.Read<u8>(mark + 0x24))
 					continue;
 				const Vector to = ReadVector(m, mark + 0x14);
-				if (!Within(EastOf(to), -32767, 32767) || !Within(NorthOf(to), -32767, 32767))
-					continue;
-				marks.push_back({std::hypot(to.x - at.x, to.z - at.z), Point(EastOf(to), NorthOf(to)),
-					static_cast<s32>(MARKS[kind] << 8 | MARKER_NEAR | MARKER_PLAIN)});
+				const float away = std::hypot(to.x - at.x, to.y - at.y, to.z - at.z);
+				if (Within(EastOf(to), -32767, 32767) && Within(NorthOf(to), -32767, 32767) && std::isfinite(away))
+					marks.push_back({away, mark, to});
 			}
 			std::ranges::stable_sort(marks, {}, &Mark::away);
-			const u32 used = std::min<u32>(marks.size(), MARKER_COUNT);
-			for (u32 i = 0; i < used; i++)
+			// The game's drawing asks the same, and keeps its answer. That is an old one while the map is off its screen. It takes
+			// this many with the player's own, and more only when they are near. The far ones wait on the map's edge.
+			constexpr size_t MOST = 11;
+			constexpr float CLOSE = 200;
+			const float highest = m.Read<float>(map + 0x3a8);
+			u32 used = 0;
+			for (size_t i = 0; i < marks.size() && used < MARKER_COUNT && (i < MOST || marks[i].away <= CLOSE); i++)
 			{
-				f[Points + i * MARKER_SIZE] = marks[i].place;
-				f[Points + i * MARKER_SIZE + 1] = marks[i].look;
+				const Mark& mark = marks[i];
+				const u32 kind = m.Read(mark.at + 0x20);
+				if (!kind || kind >= std::size(MARKS) || m.Read<u8>(mark.at + 0x26) || mark.place.y > highest)
+					continue;
+				f[Points + used * MARKER_SIZE] = Point(EastOf(mark.place), NorthOf(mark.place));
+				f[Points + used * MARKER_SIZE + 1] = static_cast<s32>(MARKS[kind] << 8 | MARKER_PLAIN);
+				used++;
 			}
 			f[Nearby] = used;
 		}

@@ -58,13 +58,30 @@ class UltimateSpiderManGaugesTest {
         assertEquals("three boxes fewer without health", alone - 3, shapes(Field.Face to 2, Field.Capacity to 1000))
     }
 
-    @Test fun onlyMarkersOnTheMapShow() {
-        fun shapes(east: Int): Int {
-            val v = frame(Field.Nearby to 1)
-            v.values[Field.Points.ordinal] = east shl 16
-            v.values[Field.Points.ordinal + 1] = 0xd23b3b shl 8 or Marker.NEAR or Marker.PLAIN
-            return NotingPen(800f).also { it.page(UltimateSpiderManGauges(), v) }.shapes.size
+    @Test fun markersBeyondTheEdgeWaitOnIt() {
+        for (height in listOf(800f, 1048f)) {
+            // The map's half width and height with room for a mark, and its middle, before it is enlarged.
+            val side = UltimateSpiderManGauges.SIDE - 14
+            fun mark(east: Int, north: Int): Pair<Float, Float> {
+                val v = frame(Field.Nearby to 1)
+                v.values[Field.Points.ordinal] = east shl 16 or (north and 0xffff)
+                v.values[Field.Points.ordinal + 1] = 0xd23b3b shl 8 or Marker.PLAIN
+                val pen = NotingPen(height).also { it.page(UltimateSpiderManGauges(), v) }
+                val k = if (pen.high) 1.12f else 1f
+                val at = pen.shapes.last { it.right - it.left in 20.5f * k..21.5f * k }
+                val x = if (pen.high) 398f else UltimateSpiderManGauges.CX
+                val y = if (pen.high) 392f else UltimateSpiderManGauges.CY
+                return ((at.left + at.right) / 2 - x) / k to ((at.top + at.bottom) / 2 - y) / k
+            }
+            val high = if (height > 1000) 372f - 14 else side
+            for ((mark, place) in listOf(
+                mark(1000, 500) to (93.75f to -46.875f), // 320 metres to the side
+                mark(3250, 0) to (side to 0f), mark(-30000, 0) to (-side to 0f), mark(0, 30000) to (0f to -high), mark(0, -30000) to (0f to high),
+                mark(30000, 15000) to (side to -side / 2), mark(-10000, -20000) to (-high / 2 to high),
+            )) {
+                assertEquals(place.first, mark.first, .5f)
+                assertEquals(place.second, mark.second, .5f)
+            }
         }
-        assertEquals("320 metres to the rim", 2, shapes(3000) - shapes(3250))
     }
 }

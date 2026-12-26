@@ -112,11 +112,12 @@ internal class UltimateSpiderManGauges : GameGauges() {
         // The first markers go on top.
         for (i in min(v[Field.Nearby], MARKERS) - 1 downTo 0) {
             val marker = Marker(v, i)
-            val x = (marker.east - east) * k
-            val y = (north - marker.north) * k
-            if (abs(x) > SIDE - 14 || abs(y) > high - 14) continue
-            disc(CX + x, CY + y, 14f, Pen.BLACK)
-            disc(CX + x, CY + y, 10.5f, marker.color)
+            val dx = (marker.east - east) * k
+            val dy = (north - marker.north) * k
+            // One beyond the edge waits on it, in its direction.
+            val scale = minOf(1f, (SIDE - 14) / max(1f, abs(dx)), (high - 14) / max(1f, abs(dy)))
+            disc(CX + dx * scale, CY + dy * scale, 14f, Pen.BLACK)
+            disc(CX + dx * scale, CY + dy * scale, 10.5f, marker.color)
         }
 
         val row = pick(752f, 814f)

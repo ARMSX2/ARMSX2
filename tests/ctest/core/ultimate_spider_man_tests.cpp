@@ -44,6 +44,7 @@ namespace
 		mem.Put(life + 0x208, 200.0f);
 	}
 
+	/// What the game's drawing found out about it is not there.
 	void PutMark(GuestMemory& mem, u32 index, u32 kind, float north, float east)
 	{
 		const u32 mark = MARK + index * 0x40;
@@ -51,7 +52,6 @@ namespace
 		PutVector(mem, mark + 0x14, -350 - east, 5, 200 - north);
 		mem.Put(mark + 0x20, kind);
 		mem.Put<u8>(mark + 0x24, 1);
-		mem.Put<u8>(mark + 0x25, 1);
 		mem.Put(MAP + 0x364, MARKS + (index + 1) * 4);
 	}
 
@@ -63,6 +63,7 @@ namespace
 		mem.Put(DISPLAY + 4, MAP);
 		mem.Put<u32>(MAP + 0x3b4, 0x70eac0);
 		mem.Put<u32>(MAP + 0x3a4, 1);
+		mem.Put(MAP + 0x3a8, 1000.0f);
 		mem.Put(MAP + 0x360, MARKS);
 		mem.Put(MAP + 0x364, MARKS);
 		mem.Put(0x69bc00, MENUS);
@@ -233,11 +234,13 @@ TEST(GamePanels, UltimateSpiderMansMarksAreThoseOnTheGamesMap)
 	PutMark(mem, 4, 2, 21, 30);
 	mem.Put<u8>(MARK + 4 * 0x40 + 0x24, 0);
 	PutMark(mem, 5, 2, 21, 30);
-	mem.Put<u8>(MARK + 5 * 0x40 + 0x25, 0);
+	mem.Put<u8>(MARK + 5 * 0x40 + 0x26, 1);
 	PutMark(mem, 6, 20, 21, 30); // no such kind
 	PutMark(mem, 7, 3, 20, 5000);
 	PutMark(mem, 8, 3, -5000, 30);
 	PutMark(mem, 9, 3, NOT_A_NUMBER, 30);
+	PutMark(mem, 10, 3, 21, 30);
+	mem.Put(MARK + 10 * 0x40 + 0x18, NOT_A_NUMBER);
 	const Frame f = mem.Read(GAME);
 	ASSERT_EQ(f[Nearby], 3);
 	const u32 looks[] = {0xd1baba, 0x24dd26, 0xe6d03f};
@@ -246,8 +249,38 @@ TEST(GamePanels, UltimateSpiderMansMarksAreThoseOnTheGamesMap)
 	{
 		EXPECT_EQ(PointX(f[Points + i * 2]), east[i]) << i;
 		EXPECT_EQ(PointY(f[Points + i * 2]), north[i]) << i;
-		EXPECT_EQ(static_cast<u32>(f[Points + i * 2 + 1]), looks[i] << 8 | 0xc0) << i;
+		EXPECT_EQ(static_cast<u32>(f[Points + i * 2 + 1]), looks[i] << 8 | MARKER_PLAIN) << i << ": it waits on the rim";
 	}
+}
+
+TEST(GamePanels, UltimateSpiderMansMapHasElevenMarksAndAllThatAreNear)
+{
+	/// How many show of 14 around him, each a metre farther away than the one before.
+	const auto shown = [](float nearest, const auto& change) {
+		GuestMemory mem = Playing();
+		PutMark(mem, 0, 0, 20, 30); // himself, whom the game counts too
+		for (u32 i = 0; i < 14; i++)
+			PutMark(mem, i + 1, 2, 20 + nearest + i, 30);
+		change(mem);
+		return mem.Read(GAME)[Nearby];
+	};
+	const auto nothing = [](GuestMemory&) {};
+	EXPECT_EQ(shown(100, nothing), 14);
+	EXPECT_EQ(shown(500, nothing), 10);
+	EXPECT_EQ(shown(188.5f, nothing), 12) << "up to 200 metres";
+	EXPECT_EQ(shown(500, [](GuestMemory& mem) { mem.Put<u8>(MARK + 0x26 + 3 * 0x40, 1); }), 9) << "one that is left out counts";
+	EXPECT_EQ(shown(500, [](GuestMemory& mem) { mem.Put<u8>(MARK + 0x24 + 3 * 0x40, 0); }), 10) << "one that is not on the map does not";
+	// Up and down too: he is at 5 metres.
+	EXPECT_EQ(shown(188.5f, [](GuestMemory& mem) { mem.Put(MARK + 0x18 + 12 * 0x40, 105.0f); }), 11);
+
+	const auto high = [](float highest) {
+		GuestMemory mem = Playing();
+		PutMark(mem, 0, 2, 25, 30);
+		mem.Put(MAP + 0x3a8, highest);
+		return mem.Read(GAME)[Nearby];
+	};
+	EXPECT_EQ(high(5), 1);
+	EXPECT_EQ(high(4), 0) << "higher up than the map shows";
 }
 
 TEST(GamePanels, UltimateSpiderMansNearestMarksGoFirst)
