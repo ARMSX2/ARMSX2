@@ -326,6 +326,13 @@ enum class LimiterModeType : u8
 	Unlimited,
 };
 
+enum class FastForwardResolutionMode : u8
+{
+	Auto,
+	Keep,
+	Native,
+};
+
 enum class GSRendererType : s8
 {
 	Auto = -1,
@@ -1071,7 +1078,7 @@ struct Pcsx2Config
 
 		// Android: time the game to the panel.
 		bool PanelSync = true;
-		bool FastForwardNativeResolution = true;
+		FastForwardResolutionMode FastForwardResolution = FastForwardResolutionMode::Native;
 
 		float FramerateNTSC = DEFAULT_FRAME_RATE_NTSC;
 		float FrameratePAL = DEFAULT_FRAME_RATE_PAL;

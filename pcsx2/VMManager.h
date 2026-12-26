@@ -287,7 +287,7 @@ namespace VMManager
 	LimiterModeType GetLimiterMode();
 
 	/// Updates the host vsync state, as well as timer frequencies. Call when the speed limiter is adjusted.
-	void SetLimiterMode(LimiterModeType type);
+	void SetLimiterMode(LimiterModeType type, bool fast_forward_requested = true);
 
 	/// Returns the target speed, based on the limiter mode.
 	float GetTargetSpeed();

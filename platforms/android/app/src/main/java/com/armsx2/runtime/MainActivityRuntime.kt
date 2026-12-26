@@ -511,7 +511,7 @@ open class MainActivityRuntime : ComponentActivity() {
             val multiplier = fastForwardSpeed()
             val hardcore = speed.latched == SpeedHotkeys.Toggle.SLOW && NativeApp.isHardcoreMode()
             val mode = speed.mode(InGameOverlay.frameLimitOn.value, multiplier == FF_SPEED_UNLIMITED, hardcore)
-            NativeApp.speedhackLimitermode(mode, multiplier)
+            NativeApp.speedhackLimitermode(mode, multiplier, speed.hold.active || fastForwardToggleActive)
             surface.value?.applyFrameRatePreference()
         }
 

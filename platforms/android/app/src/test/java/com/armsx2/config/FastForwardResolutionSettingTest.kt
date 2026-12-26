@@ -7,27 +7,32 @@ import com.armsx2.navigation.SettingsCategory
 import com.armsx2.ui.settingshub.resetCategory
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FastForwardResolutionSettingTest {
-    private val key = "EmuCore/GS/FastForwardNativeResolution"
+    private val key = "EmuCore/GS/FastForwardResolution"
     private val defaults = Settings()
-    private val off = defaults.copy(frameLimit = defaults.frameLimit.copy(fastForwardNativeResolution = false))
+    private fun withMode(mode: Int) = defaults.copy(frameLimit = defaults.frameLimit.copy(fastForwardResolution = mode))
 
     @Test
-    fun existingInstallsKeepNativeResolutionUntilDisabled() {
-        assertEquals("true", Settings.fromJson(JSONObject()).emittedKeys()[key])
-        assertEquals("false", Settings.fromJson(off.toGlobalJson()).emittedKeys()[key])
-        assertFalse(defaults.readFromIni(mapOf(key to "false")).frameLimit.fastForwardNativeResolution)
-        assertTrue(off.resetCategory(SettingsCategory.Performance).frameLimit.fastForwardNativeResolution)
+    fun defaultAndResetMatchTheCore() {
+        assertEquals("2", Settings.fromJson(JSONObject()).emittedKeys()[key])
+        assertEquals("2", defaults.readFromIni(mapOf(key to "7")).emittedKeys()[key])
+        assertEquals("2", withMode(Settings.FF_KEEP).resetCategory(SettingsCategory.Performance).emittedKeys()[key])
     }
 
     @Test
-    fun gamesCanOverrideEitherGlobalChoiceOrInheritIt() {
-        assertFalse(Settings.merge(off, JSONObject()).frameLimit.fastForwardNativeResolution)
-        assertEquals("true", Settings.merge(off, Settings.diff(off, defaults)).emittedKeys()[key])
-        assertEquals("false", Settings.merge(defaults, Settings.diff(defaults, off)).emittedKeys()[key])
+    fun allModesRoundTripAndCanOverrideOrInheritTheGlobalChoice() {
+        for (mode in Settings.FF_AUTO..Settings.FF_NATIVE) {
+            val global = withMode(mode)
+            assertEquals(mode.toString(), Settings.fromJson(global.toGlobalJson()).emittedKeys()[key])
+            assertEquals(mode, defaults.readFromIni(mapOf(key to mode.toString())).frameLimit.fastForwardResolution)
+            assertEquals(mode, Settings.merge(global, JSONObject()).frameLimit.fastForwardResolution)
+            for (game in Settings.FF_AUTO..Settings.FF_NATIVE) {
+                val diff = Settings.diff(global, withMode(game))
+                assertEquals(game != mode, diff.has("fastForwardResolution"))
+                assertEquals(game.toString(), Settings.merge(global, diff).emittedKeys()[key])
+            }
+        }
     }
 }

@@ -1910,7 +1910,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_setFmvAspectRatio(JNIEnv *env, jclass clazz
 extern "C"
 JNIEXPORT void JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_speedhackLimitermode(JNIEnv *env, jclass clazz,
-                                                          jint p_value, jint multiplier) {
+                                                          jint p_value, jint multiplier, jboolean fast_forward_requested) {
     // Enum values match LimiterModeType (Config.h:267):
     //   0 Nominal, 1 Turbo, 2 Slomo, 3 Unlimited.
     // Called from Android UI/input threads. SetLimiterMode updates VM timing state and
@@ -1924,7 +1924,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_speedhackLimitermode(JNIEnv *env, jclass cl
         case 3: mode = LimiterModeType::Unlimited; break;
         default: return;
     }
-    Host::RunOnCPUThread([mode, multiplier]() mutable {
+    Host::RunOnCPUThread([mode, multiplier, fast_forward_requested]() mutable {
         if (!VMManager::HasValidVM())
             return;
 
@@ -1937,7 +1937,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_speedhackLimitermode(JNIEnv *env, jclass cl
 
         if (mode == LimiterModeType::Turbo)
             EmuConfig.EmulationSpeed.TurboScalar = std::clamp(static_cast<float>(multiplier), 2.0f, 10.0f);
-        VMManager::SetLimiterMode(mode);
+        VMManager::SetLimiterMode(mode, fast_forward_requested);
     });
 }
 

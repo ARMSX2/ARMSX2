@@ -117,13 +117,14 @@ fun PerformanceTab(state: MutableState<Settings>) {
                     apply(s.copy(frameLimit = s.frameLimit.copy(nominalSpeedPercent = 100)))
                 }
                 SettingsDivider()
-                ToggleRow(
-                    label = str("speed.fastForwardNativeResolution"),
-                    value = s.frameLimit.fastForwardNativeResolution,
-                    description = str("speed.fastForwardNativeResolution.description"),
-                    field = "fastForwardNativeResolution",
-                ) { enabled ->
-                    apply(s.copy(frameLimit = s.frameLimit.copy(fastForwardNativeResolution = enabled)))
+                SegmentedRow(
+                    label = str("speed.fastForwardResolution"),
+                    options = listOf(str("common.auto"), str("speed.fastForwardResolution.keep"), str("speed.fastForwardResolution.native")),
+                    selectedIndex = s.frameLimit.fastForwardResolution,
+                    description = str("speed.fastForwardResolution.description"),
+                    field = "fastForwardResolution",
+                ) { choice ->
+                    apply(s.copy(frameLimit = s.frameLimit.copy(fastForwardResolution = choice)))
                 }
             }
             CollapsibleSection(str("speed.frameTiming"), initiallyExpanded = true) {
