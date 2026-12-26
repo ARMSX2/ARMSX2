@@ -740,6 +740,9 @@
     <ClCompile Include="GamePanels\SinTzu.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\ReturnOfTheKing.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\SpiderMan3.cpp">
       <Filter>System</Filter>
     </ClCompile>

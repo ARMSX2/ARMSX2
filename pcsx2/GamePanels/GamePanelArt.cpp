@@ -114,9 +114,11 @@ namespace GamePanels
 	{
 		constexpr int PAGE_WIDTH = 64; // of 32-bit pixels
 
-		bool IsHigh(const Texture& t)
+		bool IsTop(const Texture& t) { return t.layout == Layout::HighTop || t.layout == Layout::HighTopLocal; }
+		bool IsHigh(const Texture& t) { return t.layout == Layout::High || t.layout == Layout::HighHalf || IsTop(t); }
+		bool PaletteInGraphics(const Texture& t)
 		{
-			return t.layout == Layout::High || t.layout == Layout::HighHalf || t.layout == Layout::HighTop;
+			return t.layout == Layout::Local || t.layout == Layout::HighHalf || t.layout == Layout::HighTopLocal;
 		}
 		bool IsUpload(const Texture& t) { return t.layout == Layout::Upload || t.layout == Layout::Upload32; }
 
@@ -161,7 +163,7 @@ namespace GamePanels
 			// In a palette of 256 the GS swaps the second and the third 8 of every 32 colours.
 			int from = colours == 256 ? (i & ~24) | ((i & 8) << 1) | ((i & 16) >> 1) : i;
 			const int stride = PaletteWidth(t);
-			if (t.layout == Layout::Local || t.layout == Layout::HighHalf)
+			if (PaletteInGraphics(t))
 				from = Position(from % stride, from / stride, stride, 32);
 			else if (t.layout == Layout::Pages)
 				from = from / stride * PAGE_WIDTH + from % stride;
@@ -207,7 +209,7 @@ namespace GamePanels
 				const size_t byte = IsHigh(t) ? p * 4 + 3 : p * t.depth / 8;
 				if (byte >= pixels.size())
 					return false;
-				const int half = IsHigh(t) ? t.layout == Layout::HighTop : p & 1;
+				const int half = IsHigh(t) ? IsTop(t) : p & 1;
 				image[y * t.width + x] = table[t.depth == 4 ? pixels[byte] >> (4 * half) & 15 : pixels[byte]];
 			}
 		}
@@ -270,7 +272,6 @@ namespace GamePanels
 	namespace
 	{
 		bool PixelsInGraphics(const Texture& t) { return t.layout == Layout::Local || IsHigh(t); }
-		bool PaletteInGraphics(const Texture& t) { return t.layout == Layout::Local || t.layout == Layout::HighHalf; }
 
 		bool Copy(Bytes memory, const Place& place, Buffer& to)
 		{
@@ -348,7 +349,7 @@ namespace GamePanels
 			{
 				// Only the top byte, or half of it, is this texture's. The game keeps other pictures in the rest.
 				Buffer plane(shot.pixels.size() / 4);
-				const u8 bits = t.layout == Layout::High ? 0xff : t.layout == Layout::HighTop ? 0xf0 : 0xf;
+				const u8 bits = t.layout == Layout::High ? 0xff : IsTop(t) ? 0xf0 : 0xf;
 				for (size_t i = 0; i < plane.size(); i++)
 					plane[i] = shot.pixels[4 * i + 3] & bits;
 				matches = Checksum(plane) == t.pixel_crc && Checksum(shot.palette) == t.palette_crc;

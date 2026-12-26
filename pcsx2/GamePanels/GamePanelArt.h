@@ -29,6 +29,7 @@ namespace GamePanels
 		High, // GS memory, in the top byte of each 32-bit pixel; the palette is in main memory
 		HighHalf, // GS memory, in the lower half of that byte, 4 bits; the palette is there too
 		HighTop, // GS memory, in the upper half of that byte, 4 bits; the palette is in main memory
+		HighTopLocal, // the same with the palette in GS memory
 		Upload32, // like Upload, but as a 32-bit picture whatever the depth; a square, or whole pages (128 by 128 of 4 bits)
 	};
 

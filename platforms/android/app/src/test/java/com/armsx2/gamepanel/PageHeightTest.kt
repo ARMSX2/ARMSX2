@@ -101,6 +101,10 @@ class PageHeightTest {
                 for ((i, value) in listOf(1, 0, 1, 0, 12, 12, 999999999, 1, 1, 1, 1, 1, 12, 12, 999999999, 3).withIndex()) v.values[Field.Points.ordinal + i] = value
             },
         ),
+        PanelGame.ReturnOfTheKing to listOf(
+            frame().put(0, 1, 1, 571, 1000, 111, 30, 3775, 10000),
+            frame().put(0, 0, 0, 1000, 0, 0, 0, -1, -1),
+        ),
         PanelGame.SinTzu to listOf(
             frame(Field.Members to 2).put(0, 2, 999, 999, 1, 999, 999, 5999, 1, 0, 1000, 100, 99, 0, 1, 1, 1000, 100, 99, 6),
             frame(Field.Members to 1).put(0, 2, 999, 999, -1, -1, -1, 5999, 1, 0, 1000, 100, 99, 0),

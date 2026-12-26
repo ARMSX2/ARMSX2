@@ -147,6 +147,7 @@ add_pcsx2_test(core_test
 	lego_batman_tests.cpp
 	crash_twinsanity_tests.cpp
 	sin_tzu_tests.cpp
+	return_of_the_king_tests.cpp
 	spider_man_3_tests.cpp
 	dragon_quest_8_tests.cpp
 	black_tests.cpp

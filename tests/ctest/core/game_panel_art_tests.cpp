@@ -347,6 +347,39 @@ TEST(GamePanelArt, DecodesTheUpperHalfOfThatByteWithAPaletteFromMainMemory)
 	EXPECT_EQ(PublishTextures(shots, Collector().Sink()), 0u);
 }
 
+TEST(GamePanelArt, DecodesTheUpperHalfOfThatByteWithAPaletteFromThere)
+{
+	const auto mem = std::make_unique<GSLocalMemory>();
+	std::memset(mem->vm8(), 0x5a, 4 * 1024 * 1024);
+	PutPalette(*mem, 4);
+	for (int y = 0; y < 64; y++)
+	{
+		for (int x = 0; x < 200; x++)
+			mem->WritePixel4HH(x, y, IndexAt(x, y, 4), PIXEL_BLOCK, 4);
+	}
+	std::vector<Snapshot> shots;
+	shots.emplace_back(Texture{"top", 200, 64, 4, Layout::HighTopLocal, PIXEL_BLOCK * 256, PALETTE_BLOCK * 256, 0, 0, 256}, TEXTURE_PART);
+	EXPECT_TRUE(NeedsGraphicsMemory(shots));
+	CaptureMain(shots, {});
+	CaptureGraphics(shots, GsBytes(*mem));
+	ASSERT_TRUE(shots[0].captured);
+	std::vector<u8> plane;
+	for (size_t i = 3; i < shots[0].pixels.size(); i += 4)
+		plane.push_back(shots[0].pixels[i] & 0xf0);
+	shots[0].texture.pixel_crc = Checksum(plane);
+	shots[0].texture.palette_crc = Checksum(shots[0].palette);
+	Collector out;
+	EXPECT_EQ(PublishTextures(shots, out.Sink()), TEXTURE_PART);
+	ASSERT_EQ(out.pictures.size(), 1u);
+	ExpectMadeUpPicture(out.pictures[0], 200, 64, 4);
+
+	// The lower half has another picture.
+	shots[0].pixels[3] ^= 0x0f;
+	EXPECT_EQ(PublishTextures(shots, Collector().Sink()), TEXTURE_PART);
+	shots[0].pixels[3] ^= 0x10;
+	EXPECT_EQ(PublishTextures(shots, Collector().Sink()), 0u);
+}
+
 TEST(GamePanelArt, ShortDataIsNotDecoded)
 {
 	for (const Layout layout : {Layout::Linear, Layout::Upload, Layout::Upload32, Layout::Pages, Layout::Local, Layout::High})
