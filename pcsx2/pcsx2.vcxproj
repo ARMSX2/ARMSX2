@@ -840,6 +840,7 @@
     <ClCompile Include="GamePanels\SpiderMan2002.cpp" />
     <ClCompile Include="GamePanels\EverybodysGolf4.cpp" />
     <ClCompile Include="GamePanels\ApeEscape2.cpp" />
+    <ClCompile Include="GamePanels\Manhunt2.cpp" />
     <ClCompile Include="GamePanels\SonicUnleashed.cpp" />
     <ClCompile Include="IopThread\IopPlacement.cpp" />
     <ClCompile Include="IopThread\IopThread.cpp" />
