@@ -78,4 +78,31 @@ class DevilMayCryGaugesTest {
         assertEquals(listOf(true, false, true, false), arms.map { it.inHand })
         assertEquals(listOf(0, 0, 2, 0), arms.map { it.level })
     }
+
+    @Test fun vergilHasMovesOfHisOwn() {
+        // Two of the numbers in the game are those of moves of Dante.
+        assertEquals("Rebellion Combo I", DevilMove(20162).name)
+        assertEquals("Aerial Rave", DevilMove(21162).name)
+        assertEquals("Trick Down", DevilMove(21313).name)
+        assertEquals("L+BO", DevilMove(21313).input)
+        assertEquals("hS", DevilMove(21262).input)
+        for ((better, move) in listOf(21164 to 21163, 21167 to 21166, 21183 to 21182, 21185 to 21184, 21203 to 21202, 21205 to 21204)) {
+            assertTrue("$better", DevilMove(better).replaces(DevilMove(move)))
+            assertFalse("$better", DevilMove(move).replaces(DevilMove(better)))
+            assertEquals("${DevilMove(move).name}: Level 2", DevilMove(better).name)
+        }
+        val known = (21161..21167) + (21181..21186) + (21201..21207) + (21261..21264) + (21311..21313)
+        for (number in known) assertTrue("$number", DevilMove(number).name.isNotEmpty() && DevilMove(number).input.isNotEmpty())
+    }
+
+    @Test fun thePageIsDrawnAgainWhenThePlayerIsVergil() {
+        val gauges = DevilMayCryGauges()
+        val v = GamePanelFrame()
+        gauges.sample(v, 0)
+        gauges.sample(v, 5000)
+        assertFalse(gauges.sample(v, 5100))
+        v.values[Field.Style.ordinal] = 6
+        assertTrue("his background is another", gauges.sample(v, 5200))
+        assertFalse(gauges.sample(v, 5300))
+    }
 }

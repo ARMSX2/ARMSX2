@@ -154,7 +154,7 @@ namespace GamePanels
 	extern const Panel SCARFACE_PANEL;
 	extern const Panel UNDERGROUND_2_PANEL, MOST_WANTED_PANEL;
 	extern const Panel SHAOLIN_MONKS_PANEL;
-	extern const Panel DEVIL_MAY_CRY_3_PANEL;
+	extern const Panel DEVIL_MAY_CRY_3_PANEL, DEVIL_MAY_CRY_3_SPECIAL_PANEL;
 	extern const Panel SLY_3_PANEL;
 	extern const Panel JAK_2_PANEL, JAK_3_PANEL;
 	extern const Panel WIPEOUT_FUSION_PANEL;

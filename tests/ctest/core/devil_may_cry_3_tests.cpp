@@ -430,3 +430,169 @@ TEST(DevilMayCry3, ReadsTheCardOfItsMissionFromTheDisc)
 		EXPECT_FALSE(PublishDisc(GAME, read, out.Sink(), scene));
 	EXPECT_EQ(asked, (std::set<u32>{1766754})) << "without a mission there is no card, only the rest";
 }
+
+namespace
+{
+	constexpr Game SPECIAL = Game::DevilMayCry3Special;
+	constexpr u32 SPECIAL_SCENE = 0x1d0d70c, SPECIAL_COCKPIT = KEEPER + 0x790, VERGILS_HAND = DANTE + 0x3d4a, VERGILS_ARMS = DANTE + 0x3d4f;
+
+	/// The same on the disc of the Special Edition, whose lists number the pictures of each weapon and each style of Dante from 0, and those of Vergil's weapons in one go.
+	GuestMemory PlayingSpecial(bool vergil)
+	{
+		GuestMemory mem = Playing();
+		mem.Put<u32>(SCENE, 0);
+		mem.Put<u32>(SPECIAL_SCENE, IN_PLAY);
+		mem.Put<u32>(PLAY, 0x601f80);
+		mem.Put<u32>(RECORD, 0x601e80);
+		mem.Put<u32>(DANTE, vergil ? 0x615e70 : 0x602650);
+		mem.Put<u32>(0x1d0d730, 2);
+		mem.Put<std::array<u8, 4>>(DANTE + 0x3d4a, {0, 0, 0, 0});
+		mem.Put<u8>(DANTE + 0x3d4e, 2);
+		mem.Put<std::array<s8, 5>>(VERGILS_ARMS, {0, -1, 5, -1, -1});
+		for (u32 style = 0; style < 6; style++)
+			mem.Put(0x594850 + style * 8, std::array<float, 2>{30000, 99999});
+		mem.Put<std::array<u16, 15>>(0x6c37da, {0x1000, 0x4000, 0x2000, 0x8000, 0x10, 0x40, 0x20, 0x80, 4, 1, 0x200, 8, 2, 0x400, 0x100});
+
+		mem.Put<std::array<u32, 8>>(0x5ca270, {3, 2, 2, 2, 2, 3, 2, 2});
+		constexpr u8 sheets[] = {22, 21, 23, 25, 26};
+		for (u32 i = 0; i < std::size(sheets); i++)
+			PutLine(mem, 0x5ca2a0 + i * 0xe0 + 0x10, 0, 1, 20161 + i * 20, 0);
+		PutLine(mem, 0x5ca2a0 + 0x20, 1, 8, 20168, 0);
+		for (u32 i = 0; i < 3; i++)
+			PutLine(mem, 0x5ca700 + i * 0x80 + 0x10, i, 1, 20161 + i * 20, 0);
+		PutLine(mem, 0x5ca700 + 0x20, 0, 3, 20163, 0x4007);
+		mem.Put<u32>(0x5ca894, 3);
+		PutLine(mem, 0x5ca950 + 0x10, 0, 1, 20261, 0);
+		PutLine(mem, 0x5ca950 + 0x20, 0, 2, 20262, 0x4035);
+		mem.Put<std::array<u32, 7>>(0x5ca9a0, {2, 2, 2, 2, 2, 2, 4});
+		for (u32 i = 0; i < 6; i++)
+			PutLine(mem, 0x5ca9d0 + i * 0x190 + 0x10, 0, 1, 20311 + i, 0);
+		PutLine(mem, 0x5cb330 + 0x10, 0, 1, 20311, 0);
+		PutLine(mem, 0x5cb330 + 0x20, 0, 2, 20312, 0x121f);
+		PutLine(mem, 0x5cb330 + 0x30, 0, 3, 20313, 0x122f);
+
+		mem.Put<u32>(SPECIAL_COCKPIT, COCKPIT);
+		mem.Put<u32>(COCKPIT, 0x605fe0);
+		for (u32 i = 0; i < 13; i++)
+		{
+			mem.Put<u32>(COCKPIT + 0x6c0 + i * 0x600, 0x602b80);
+			mem.Put<u32>(COCKPIT + 0x6c0 + i * 0x600 + 8, 0x02010003);
+		}
+		return mem;
+	}
+	constexpr s32 Move(u32 number, u32 sheet, u32 cell) { return number | sheet << DEVIL_SHEET | cell << DEVIL_CELL; }
+} // namespace
+
+TEST(DevilMayCry3, ReadsDanteInTheSpecialEdition)
+{
+	GuestMemory mem = PlayingSpecial(false);
+	mem.Put<u8>(VERGILS_HAND, 1); // says nothing about Dante
+	Frame f = mem.Read(SPECIAL);
+	ASSERT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Health], 4322);
+	EXPECT_EQ(f[Scene], 2);
+	EXPECT_EQ(f[Money], 2920);
+	EXPECT_EQ(f[Style], TRICKSTER);
+	EXPECT_EQ(f[ExperienceCap], 30000);
+	EXPECT_EQ(f[Controls], 0x10237654);
+	EXPECT_EQ(f[Points], s32(DEVIL_IN_HAND));
+	EXPECT_EQ(f[Points + 1], -1);
+	EXPECT_EQ(f[Points + 2], s32(5 | DEVIL_IN_HAND));
+	ASSERT_EQ(f[Moves], 2);
+	EXPECT_EQ(f[Points + DEVIL_MOVES], Move(20161, 22, 1));
+	EXPECT_EQ(f[Points + DEVIL_MOVES + 1], Move(20168, 23, 0));
+	constexpr s32 sheets[] = {22, 21, 23, 25, 26};
+	for (s8 arm = 1; arm < 5; arm++)
+	{
+		mem.Put(VERGILS_ARMS + 1, arm);
+		mem.Put<u8>(DANTE + 0x3d4d, 1);
+		f = mem.Read(SPECIAL);
+		ASSERT_EQ(f[Valid], 1);
+		EXPECT_EQ(f[Points + DEVIL_MOVES], Move(20161 + arm * 20, sheets[arm], 1));
+	}
+	// Style by style: the place in the menu and the picture.
+	mem.Put<u8>(DANTE + 0x3d4d, 0);
+	constexpr s32 lists[][2] = {{1, 34}, {2, 40}, {0, 34}, {3, 42}, {4, 42}, {5, 42}};
+	for (u8 style = 0; style < 6; style++)
+	{
+		mem.Put(STYLE, style);
+		f = mem.Read(SPECIAL);
+		ASSERT_EQ(f[StyleMoves], 1);
+		EXPECT_EQ(f[Points + DEVIL_MOVES + f[Moves]], Move(20311 + lists[style][0], lists[style][1], 1)) << int(style);
+	}
+	ExpectRejected<u32>(mem, SPECIAL, DANTE, 0x6066b0, "someone without weapons");
+	EXPECT_EQ(mem.Read(GAME)[Valid], 0) << "the first disc";
+}
+
+TEST(DevilMayCry3, ReadsVergil)
+{
+	GuestMemory mem = PlayingSpecial(true);
+	Frame f = mem.Read(SPECIAL);
+	ASSERT_EQ(f[Valid], 0) << "with the weapons of Dante";
+	mem.Put<std::array<s8, 5>>(VERGILS_ARMS, {11, 12, 13, -1, -1});
+	const GuestMemory good = mem;
+	for (u8 hand = 0; hand < 3; hand++)
+	{
+		mem.Put(VERGILS_HAND, hand);
+		f = mem.Read(SPECIAL);
+		ASSERT_EQ(f[Valid], 1);
+		for (s32 i = 0; i < 3; i++)
+			EXPECT_EQ(f[Points + i], s32((10 + i) | (i == hand ? DEVIL_IN_HAND : 0)));
+		EXPECT_EQ(f[Points + 3], s32(13 | DEVIL_IN_HAND)) << "his swords are always there";
+		ASSERT_EQ(f[Moves], 1);
+		EXPECT_EQ(f[Points + DEVIL_MOVES], Move(21161 + hand * 20, 50 + hand, 1));
+		ASSERT_EQ(f[StyleMoves], 2);
+		EXPECT_EQ(f[Points + DEVIL_MOVES + 1], Move(21311, 54, 1));
+		EXPECT_EQ(f[Points + DEVIL_MOVES + 2], Move(21261, 53, 1));
+	}
+	EXPECT_EQ(f[Style], 6);
+	mem = good;
+	mem.Put<u32>(SKILLS, 1u << 7);
+	mem.Put<u32>(SKILLS + 4, 1u << 0x15);
+	EXPECT_EQ(NumbersOf(mem.Read(SPECIAL), 0, 4), (Numbers{21161, 21163, 21311, 21261}));
+	EXPECT_EQ(mem.Read(SPECIAL)[StyleMoves], 3) << "bought for the swords";
+	mem.Put<u8>(STYLE_LEVEL, 2);
+	EXPECT_EQ(NumbersOf(mem.Read(SPECIAL), 2, 5), (Numbers{21311, 21312, 21313, 21261, 21262}));
+
+	mem = good;
+	mem.Put<u8>(STYLE, SWORDMASTER);
+	EXPECT_EQ(mem.Read(SPECIAL)[StyleMoves], 2) << "his moves are not those of a weapon of Dante";
+	ExpectRejected<u8>(good, SPECIAL, VERGILS_HAND, 3, "he has three");
+	for (u32 i = 0; i < 3; i++)
+		ExpectRejected<s8>(good, SPECIAL, VERGILS_ARMS + i, 5, "not his");
+	for (const u32 count : {0x5ca284u, 0x5ca9b8u, 0x5ca894u})
+		ExpectRejected<u32>(good, SPECIAL, count, 40, "a list of moves of another length");
+}
+
+TEST(DevilMayCry3, TheDisplayOfTheSpecialEditionLeavesTheScreen)
+{
+	constexpr u32 all = Bit(Item::Health) | Bit(Item::Magic) | Bit(Item::Style) | Bit(Item::Money);
+	const GuestMemory shown = PlayingSpecial(false);
+	ExpectTheReaderDoesNotNotice(SPECIAL, shown.Bytes());
+	GuestMemory mem = shown;
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(SPECIAL, mem.Bytes(), all, false));
+	for (const auto& part : PARTS)
+	{
+		u32 word;
+		std::memcpy(&word, &mem.Bytes()[COCKPIT + part.at + 8], 4);
+		EXPECT_EQ(word, 0x02000003u) << std::hex << part.at;
+	}
+	EXPECT_TRUE(AfterLoading().Update(SPECIAL, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), shown.Bytes());
+	ExpectItemsComeBackWithout(SPECIAL, shown.Bytes(), SPECIAL_COCKPIT, 0);
+}
+
+TEST(DevilMayCry3, ReadsTheCardsOfTheSpecialEdition)
+{
+	std::set<u32> asked;
+	const SectorReader read = [&](u32 sector, std::span<u8> dest) {
+		asked.insert(sector);
+		std::ranges::fill(dest, u8(0));
+		return true;
+	};
+	Collector out;
+	EXPECT_FALSE(PublishDisc(SPECIAL, read, out.Sink(), 1));
+	EXPECT_FALSE(PublishDisc(SPECIAL, read, out.Sink(), 20));
+	EXPECT_EQ(asked, (std::set<u32>{1836653, 1856565}));
+}

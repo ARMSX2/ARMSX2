@@ -13,7 +13,8 @@ import kotlin.math.min
 /**
  * Devil May Cry 3: the moves of the weapon in hand and of the style, each with its buttons, as far as the player has them.
  * The game shows these only in its menus. Above them are the mission, health, the devil trigger, what he has with him and
- * how far his style is. The pictures and the lettering are those of the game's menus.
+ * how far his style is. The pictures and the lettering are those of the game's menus. In the Special Edition one can also
+ * play as Vergil, who has weapons, moves, a style and a background of his own.
  */
 internal class DevilMayCryGauges : GameGauges() {
     /** A picture that is cut out of one of the game's. [soft] is how many of its pixels fade at the edge. */
@@ -28,8 +29,13 @@ internal class DevilMayCryGauges : GameGauges() {
             for (cell in 0 until CELLS) trimmed(names, cell * CELL)?.let { put(nameOf(sheet, cell), it) }
         }
         for (arm in ARMS.indices) textures["arm$arm"]?.let {
+            if (isTall(arm)) return@let put("arm$arm", it)
             put("arm$arm", Bitmap.createBitmap(it, 0, 0, PICTURE, PICTURE_HEIGHT))
-            trimmed(it, PICTURE_NAME)?.let { name -> put("armname$arm", name) }
+            if (arm < DevilArm.VERGILS) trimmed(it, PICTURE_NAME)?.let { name -> put("armname$arm", name) }
+        }
+        // The first row of his pictures with names has the weapon's own.
+        for (arm in DevilArm.VERGILS until ARMS.size) textures["names${VERGILS_SHEET + arm - DevilArm.VERGILS}"]?.let {
+            trimmed(it, 0)?.let { name -> put("armname$arm", name) }
         }
         for (item in 0 until ITEMS) textures["item$item"]?.let { put("item$item", Bitmap.createBitmap(it, 28, 0, 200, PICTURE_HEIGHT)) }
         for (style in STYLES.indices) textures["style$style"]?.let {
@@ -69,11 +75,16 @@ internal class DevilMayCryGauges : GameGauges() {
     /** Whether the game's pictures may still be loading. They come all together. */
     private var waiting = true
 
+    /** Whether the player is Vergil. His menus are blue. */
+    private var vergil = false
+
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
         if (since < 0) since = now
         val before = waiting
         waiting = now - since < WAIT_MS
-        return waiting != before
+        val other = vergil
+        vergil = v[Field.Style] == DARK_SLAYER
+        return waiting != before || vergil != other
     }
 
     override fun reset() {
@@ -88,8 +99,8 @@ internal class DevilMayCryGauges : GameGauges() {
         if (empty(pictures)) emptySet() else setOf(Item.Health, Item.Magic, Item.Style, Item.Money)
 
     override fun Pen.ground() {
-        canvas.drawColor(GROUND)
-        if (picture("wall", left, -220f, right - left, 1240f)) canvas.drawColor(0x73080304)
+        canvas.drawColor(if (vergil) NIGHT else GROUND)
+        if (picture(if (vergil) "wallv" else "wall", left, -220f, right - left, 1240f)) canvas.drawColor(0x73080304)
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
@@ -205,6 +216,11 @@ internal class DevilMayCryGauges : GameGauges() {
             if (arm.number >= 0) arm(arm, x, y, place - 8f, h)
             else if (!picture("ring", x + (place - 8f - h) / 2, y, h, h)) disc(x + place / 2 - 4f, y + h / 2, h * .4f, NOTHING)
         }
+        // He changes from one to the next of the three. His swords are always there.
+        if (arms[0].number >= DevilArm.VERGILS) {
+            button(DevilControl.OtherMelee, v, LEFT + 3 * place - 42f, y + h - 42f, 42f)
+            return
+        }
         // Only where there are two to change between.
         if (arms[1].number >= 0 && arms[0].number >= 0) button(DevilControl.OtherMelee, v, LEFT + place - 34f, y + h - 42f, 42f)
         if (arms[3].number >= 0 && arms[2].number >= 0) button(DevilControl.OtherGun, v, LEFT + 3 * place - 34f, y + h - 42f, 42f)
@@ -212,13 +228,14 @@ internal class DevilMayCryGauges : GameGauges() {
 
     private fun Pen.arm(arm: DevilArm, x: Float, y: Float, w: Float, h: Float) {
         if (arm.inHand && !picture("brush", x, y + h * .24f, w, h * .56f)) box(x, y + 6f, w, h - 12f, 0xff4a1010.toInt(), 8f)
-        val scale = min(w / PICTURE, h / PICTURE_HEIGHT)
+        val tall = if (isTall(arm.number)) PICTURE else PICTURE_HEIGHT
+        val scale = min(w / PICTURE, h / tall)
         val left = x + (w - PICTURE * scale) / 2
-        val top = y + (h - PICTURE_HEIGHT * scale) / 2
-        if (!picture("arm${arm.number}", left, top, PICTURE * scale, PICTURE_HEIGHT * scale)) {
+        val top = y + (h - tall * scale) / 2
+        if (!picture("arm${arm.number}", left, top, PICTURE * scale, tall * scale)) {
             label(ARMS[arm.number], x + w / 2, y + h / 2 + 12f, 34f, if (arm.inHand) INK else FAINT, CENTER, bold = true, width = w - 12f)
         } else if (!arm.inHand) {
-            picture("arm${arm.number}", left, top, PICTURE * scale, PICTURE_HEIGHT * scale, SHADE)
+            picture("arm${arm.number}", left, top, PICTURE * scale, tall * scale, SHADE)
         }
         // The first level is what every weapon has.
         if (arm.level in 1..2 && !picture("lv${arm.level + 1}", x + w - 54f, y + 2f, 52f, 42f))
@@ -240,7 +257,9 @@ internal class DevilMayCryGauges : GameGauges() {
         disc(MIDDLE + h * .38f, y + h * .5f, h * .4f, 0x2ee8d8d0)
         if (picture("style$style", MIDDLE, y, h * .76f, h)) {
             // A lamp for each level, in the emblem's holes. Two of the styles have none.
-            if (style < 4) for (i in 0..level) picture("lamp$style", MIDDLE + (LAMPS[i].first - 10) * h / 100, y + (LAMPS[i].second - 10) * h / 100, h * .2f, h * .2f)
+            val holes = if (style == DARK_SLAYER) DARK_LAMPS else LAMPS
+            if (style < 4 || style == DARK_SLAYER) for (i in 0..level)
+                picture("lamp$style", MIDDLE + (holes[i].first - 10) * h / 100, y + (holes[i].second - 10) * h / 100, h * .2f, h * .2f)
         } else {
             disc(MIDDLE + h * .38f, y + h / 2, h * .38f, STEEL)
             disc(MIDDLE + h * .38f, y + h / 2, h * .32f, COLOURS[style])
@@ -371,6 +390,14 @@ internal class DevilMayCryGauges : GameGauges() {
 
         /** The holes for the lamps in the picture of a style's emblem, whose height is 100. */
         private val LAMPS = arrayOf(34.5f to 34f, 46.5f to 36f, 54f to 48f)
+        private val DARK_LAMPS = arrayOf(36f to 32.5f, 48f to 39.5f, 53.5f to 52.5f)
+
+        /** Vergil's style, and his first picture with names. */
+        private const val DARK_SLAYER = 6
+        private const val VERGILS_SHEET = 50
+
+        /** Whether the weapon has all of its picture. Only one of Vergil's has a name below it, like those of Dante. */
+        private fun isTall(arm: Int) = arm >= DevilArm.VERGILS && arm != 11
 
         // The game's pictures of weapons and items have a line and the name below them.
         private const val PICTURE = 256
@@ -380,7 +407,7 @@ internal class DevilMayCryGauges : GameGauges() {
         /** The rows of the pictures with the names of the moves. */
         private const val CELL = 32
         private const val CELLS = 8
-        private val SHEETS = intArrayOf(21, 22, 23, 24, 25, 26, 27, 34, 35, 36, 37, 40, 41, 42, 43)
+        private val SHEETS = intArrayOf(21, 22, 23, 24, 25, 26, 27, 34, 35, 36, 37, 40, 41, 42, 43, 50, 51, 52, 53, 54)
 
         private fun nameOf(sheet: Int, cell: Int) = "name$sheet.$cell"
 
@@ -391,8 +418,9 @@ internal class DevilMayCryGauges : GameGauges() {
 
         private val ARMS = arrayOf(
             "Rebellion", "Cerberus", "Agni & Rudra", "Nevan", "Beowulf", "Ebony & Ivory", "Shotgun", "Artemis", "Spiral", "Kalina Ann",
+            "Yamato", "Beowulf", "Force Edge", "Summoned Swords",
         )
-        private val STYLES = arrayOf("Swordmaster", "Gunslinger", "Trickster", "Royalguard", "Quicksilver", "Doppelganger")
+        private val STYLES = arrayOf("Swordmaster", "Gunslinger", "Trickster", "Royalguard", "Quicksilver", "Doppelganger", "Dark Slayer")
         private val SHORT = arrayOf("L", "S", "DT", "H2O", "Y")
 
         /** By the bits of the pad's word. */
@@ -407,6 +435,7 @@ internal class DevilMayCryGauges : GameGauges() {
         private val WORDS = mapOf('a' to ("AIR" to 62f), 'h' to ("HOLD" to 92f), 'm' to ("MASH" to 94f), 'w' to ("WALL" to 90f))
 
         private val GROUND = 0xff120809.toInt()
+        private val NIGHT = 0xff080a14.toInt()
         private val SILVER = 0xffe2ddd8.toInt()
         private val EMBER = 0xffe88a56.toInt()
         private val CRIMSON = 0xffb3201c.toInt()
@@ -424,6 +453,7 @@ internal class DevilMayCryGauges : GameGauges() {
         /** The colours the game has for its styles. */
         private val COLOURS = intArrayOf(
             0xffb8453c.toInt(), 0xff4a5cc0.toInt(), 0xffb99a5c.toInt(), 0xff4f9a56.toInt(), 0xffc8465c.toInt(), 0xffc98a2c.toInt(),
+            0xff8a5fe0.toInt(),
         )
         private val THINGS = intArrayOf(
             0xff2f9a3a.toInt(), 0xff2f7a36.toInt(), 0xff8a3cc0.toInt(), 0xff5a86c8.toInt(), 0xffb0a42c.toInt(),
@@ -431,6 +461,7 @@ internal class DevilMayCryGauges : GameGauges() {
 
         private val CUTS = mapOf(
             "wall" to Cut("ground", 0, 78, 512, 300),
+            "wallv" to Cut("groundv", 0, 78, 512, 300),
             "mission" to Cut("mission", 40, 86, 320, 92, 12),
             "redorb" to Cut("gauges", 14, 86, 50, 37),
             "goldorb" to Cut("gauges", 221, 154, 31, 31),
@@ -451,6 +482,7 @@ internal class DevilMayCryGauges : GameGauges() {
             "stylename3" to Cut("styles3", 4, 42, 170, 36),
             "stylename4" to Cut("styles3", 3, 120, 150, 36),
             "stylename5" to Cut("styles3", 4, 205, 190, 36),
+            "stylename6" to Cut("names54", 0, 0, 142, 32),
             "circle" to Cut("buttons", 8, 8, 32, 32),
             "triangle" to Cut("buttons", 57, 8, 32, 32),
             "square" to Cut("buttons", 104, 8, 32, 32),

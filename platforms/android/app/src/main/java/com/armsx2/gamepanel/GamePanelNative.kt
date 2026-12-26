@@ -87,6 +87,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     RatchetClank(::RatchetClankGauges),
     KingdomHearts2(::KingdomHearts2Gauges),
     DownhillDomination(::DownhillDominationGauges),
+    DevilMayCry3Special(::DevilMayCryGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
@@ -707,11 +708,11 @@ internal enum class DevilControl {
     fun bit(v: GamePanelFrame): Int = v[Field.Controls] ushr 4 * ordinal and 15
 }
 
-/** One of the weapons Dante has with him in Devil May Cry 3, which its reader keeps in place of the positions. */
+/** One of the weapons Dante, or Vergil, has with him in Devil May Cry 3, which its reader keeps in place of the positions. */
 internal class DevilArm(v: GamePanelFrame, index: Int) {
     private val bits = v.values[Field.Points.ordinal + index]
 
-    /** Its number in the game: up to 4 for those for melee, and then the guns. -1 when he has none there. */
+    /** Its number in the game: up to 4 for those for melee, and then the guns. Vergil's come after them. -1 when he has none there. */
     val number = if (bits < 0) -1 else bits and 0xff
 
     /** The first is 0. */
@@ -719,8 +720,9 @@ internal class DevilArm(v: GamePanelFrame, index: Int) {
     val inHand = bits > 0 && bits ushr 16 and 1 != 0
 
     companion object {
-        /** The two for melee come first, and then the two guns. */
+        /** The two for melee come first, and then the two guns. Vergil has three for melee and the swords he throws. */
         const val COUNT = 4
+        const val VERGILS = 10
     }
 }
 
@@ -730,7 +732,7 @@ internal class DevilArm(v: GamePanelFrame, index: Int) {
  * and right, D for any side, and a - for a pause. a is in the air, w at a wall, h to hold and m to press over and over.
  */
 internal class DevilMove(bits: Int) {
-    /** The number of its text in the game. */
+    /** The number of its text in the game. In those of Vergil it is 1000 less, as others of Dante have the same. */
     val number = bits and 0xffff
 
     /** Which of the pictures has its name, and in which row. */
@@ -753,6 +755,8 @@ internal class DevilMove(bits: Int) {
         private val BETTER = mapOf(
             20165 to setOf(20166), 20184 to setOf(20185), 20205 to setOf(20206, 20207), 20206 to setOf(20207), 20226 to setOf(20227),
             20228 to setOf(20229), 20244 to setOf(20245),
+            21163 to setOf(21164), 21166 to setOf(21167), 21182 to setOf(21183), 21184 to setOf(21185), 21202 to setOf(21203),
+            21204 to setOf(21205),
         )
 
         private val MOVES = mapOf(
@@ -792,6 +796,17 @@ internal class DevilMove(bits: Int) {
             20401 to ("Block & Charge" to "O"), 20402 to ("Release" to "L+FO"), 20403 to ("Air Block" to "aO"),
             20404 to ("Air Release" to "aL+FO"), 20405 to ("Ultimate" to "L+BO"), 20411 to ("Time Lag" to "L+O"),
             20421 to ("After-image" to "L+O"),
+            21161 to ("Yamato Combo" to "TTT"), 21162 to ("Aerial Rave" to "aT"), 21163 to ("Rapid Slash" to "L+FT"),
+            21164 to ("Rapid Slash: Level 2" to "L+FT"), 21165 to ("Upper Slash" to "L+BTT"),
+            21166 to ("Judgement Cut" to "hT"), 21167 to ("Judgement Cut: Level 2" to "hT-T"),
+            21181 to ("Beowulf Combo" to "TTT"), 21182 to ("Starfall" to "aT"), 21183 to ("Starfall: Level 2" to "aT"),
+            21184 to ("Lunar Phase" to "L+FT"), 21185 to ("Lunar Phase: Level 2" to "L+FT"), 21186 to ("Rising Sun" to "L+BT"),
+            21201 to ("Force Edge Combo" to "TTTT"), 21202 to ("Helm Breaker" to "aT"),
+            21203 to ("Helm Breaker: Level 2" to "aT"), 21204 to ("Stinger" to "L+FT"), 21205 to ("Stinger: Level 2" to "L+FT"),
+            21206 to ("High Time" to "L+BT"), 21207 to ("Round Trip" to "hT"),
+            21261 to ("Summoned Swords" to "S"), 21262 to ("Spiral Swords" to "hS"), 21263 to ("Sword Storm" to "L+FS"),
+            21264 to ("Blistering Swords" to "L+BS"),
+            21311 to ("Air Trick" to "O"), 21312 to ("Trick Up" to "L+FO"), 21313 to ("Trick Down" to "L+BO"),
         )
     }
 }

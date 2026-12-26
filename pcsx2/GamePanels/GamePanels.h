@@ -100,6 +100,7 @@ namespace GamePanels
 		RatchetClank,
 		KingdomHearts2,
 		DownhillDomination,
+		DevilMayCry3Special,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -953,6 +954,9 @@ namespace GamePanels
 	inline constexpr u32 DEVIL_ARMS = 4, DEVIL_ITEMS = 5, DEVIL_MOVES = DEVIL_ARMS + DEVIL_ITEMS;
 	inline constexpr u32 DEVIL_ARM_LEVEL = 8, DEVIL_IN_HAND = 1 << 16;
 	inline constexpr u32 DEVIL_SHEET = 16, DEVIL_CELL = 24;
+	/// In the Special Edition one can play as Vergil. His weapons are these for melee and the swords he throws, all with him at once, and his
+	/// moves have the numbers of others of Dante, so this much is added to them.
+	inline constexpr u32 DEVIL_VERGILS_ARMS = 10, DEVIL_VERGILS_NUMBERS = 1000;
 
 	/// What the player does with a button in Devil May Cry 3, in the order of Controls.
 	enum class DevilControl : u32
