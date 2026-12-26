@@ -147,6 +147,25 @@ TEST(GamePanels, CrashTwinsanityTakesBothCountersOff)
 	EXPECT_TRUE(std::ranges::equal(mem.Bytes(), before));
 }
 
+TEST(GamePanels, CrashTwinsanityWritesNothingBeforeTheGameRuns)
+{
+	// There is no object yet, and at its place from address 0 on is the console's own program.
+	GuestMemory mem;
+	mem.Put<u32>(0x5d4, 0x8c420300);
+	for (const u32 root : {0u, 0xac602b00u})
+	{
+		mem.Put(ROOT, root);
+		std::vector<u8> memory = mem.Bytes();
+		OwnDisplay display, later = AfterLoading();
+		for (const u32 items : {~0u, 0u})
+		{
+			EXPECT_FALSE(display.Update(GAME, memory, items, false)) << root;
+			EXPECT_FALSE(later.Update(GAME, memory, items, false)) << root;
+		}
+		EXPECT_EQ(memory, mem.Bytes()) << root;
+	}
+}
+
 // ---- The disc ----
 
 namespace

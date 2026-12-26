@@ -24,7 +24,10 @@ namespace GamePanels
 
 		std::vector<Switch> CrashTwinsanitySwitches(const Memory& m)
 		{
-			const Switch counters[] = {{Bit(Item::Score), m.Object(ROOT) + HIDDEN_PARTS, COUNTERS, COUNTERS, 0}};
+			const u32 root = m.Object(ROOT);
+			if (!root)
+				return {}; // without it the address would be one in the console's own memory
+			const Switch counters[] = {{Bit(Item::Score), root + HIDDEN_PARTS, COUNTERS, COUNTERS, 0}};
 			return FixedSwitches(m, counters);
 		}
 
