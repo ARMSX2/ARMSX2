@@ -3,6 +3,7 @@
 
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
+#include "GamePanels/Panel.h"
 
 #include <set>
 
@@ -595,4 +596,12 @@ TEST(DevilMayCry3, ReadsTheCardsOfTheSpecialEdition)
 	EXPECT_FALSE(PublishDisc(SPECIAL, read, out.Sink(), 1));
 	EXPECT_FALSE(PublishDisc(SPECIAL, read, out.Sink(), 20));
 	EXPECT_EQ(asked, (std::set<u32>{1836653, 1856565}));
+}
+
+// A disc in blocks of a megabyte costs time for each one that the reader comes back to.
+TEST(DevilMayCry3, ReadsThePicturesOfTheSpecialEditionInTheOrderOfTheDisc)
+{
+	const auto pictures = GamePanels::FindPanel(SPECIAL)->pictures;
+	EXPECT_EQ(pictures.size(), 54u);
+	EXPECT_TRUE(std::ranges::is_sorted(pictures, {}, [](const GamePanels::DiscPicture& picture) { return picture.extent.sector; }));
 }
