@@ -224,6 +224,7 @@ set(pcsx2Headers
 	EECycleRate.h
 	EECycleRateController.h
 	EECycleRateSampler.h
+	FastForwardResolution.h
 	EeFpuFormat.h
 	EeFpuModel.h
 	GameDatabase.h

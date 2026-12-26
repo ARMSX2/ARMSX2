@@ -1499,6 +1499,7 @@ void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 	// before draining the back thread and changing the renderer's coordinate system.
 	if (g_gs_renderer && new_config.UpscaleMultiplier != GSConfig.UpscaleMultiplier)
 	{
+		DevCon.WriteLn("GS: Resolution scale %.2fx -> %.2fx", GSConfig.UpscaleMultiplier, new_config.UpscaleMultiplier);
 		GSFinishField();
 		GSParseTarget()->Flush(GSState::GSREOPEN);
 	}

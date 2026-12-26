@@ -237,6 +237,8 @@ data class FrameLimitSettings(
      *  fast-forward. Stored as percent; written to emucore as the 0.05..10.0
      *  float scalar. */
     val nominalSpeedPercent: Int = 100,
+    /** EmuCore/GS/FastForwardResolution. */
+    val fastForwardResolution: Int = Settings.FF_AUTO,
     /** Max presented-FPS cap, independent of [nominalSpeedPercent] and the Speed
      *  Limit %. 0 = off. When > 0 the native side caps the DISPLAY frame rate by
      *  dropping presents on the GS thread while emulation keeps running full
@@ -1015,6 +1017,7 @@ data class Settings(
         // Read at boot. A live limiter edit is handled by InGameOverlay, so an
         // unrelated settings reload cannot replace a held or latched speed.
         put("EmuCore/GS", "FrameLimitEnable", "bool", frameLimit.frameLimitEnable.toString())
+        put("EmuCore/GS", "FastForwardResolution", "int", resolutionChoice(frameLimit.fastForwardResolution).toString())
         // Framerate/NominalScalar — custom speed / FPS cap as a fraction of
         // native. commitSettings → ApplySettings → CheckForEmulationSpeedConfigChanges
         // → UpdateTargetSpeed picks this up live. Clamp mirrors emucore's
@@ -1354,6 +1357,7 @@ data class Settings(
             frameLimit = this.frameLimit.copy(
                 // ---- Frame limiter (nominalSpeedPercent stored as the 0.10..10.0 scalar) ----
                 frameLimitEnable = boolAt("EmuCore/GS/FrameLimitEnable") ?: this.frameLimit.frameLimitEnable,
+                fastForwardResolution = intAt("EmuCore/GS/FastForwardResolution")?.let { resolutionChoice(it) } ?: this.frameLimit.fastForwardResolution,
                 nominalSpeedPercent = floatAt("Framerate/NominalScalar")?.let { Math.round(it * 100f) }
                 ?: this.frameLimit.nominalSpeedPercent,
             ),
@@ -2029,6 +2033,7 @@ data class Settings(
         put("vuSkipStallSim", cpu.vuSkipStallSim)
         put("frameLimitEnable", frameLimit.frameLimitEnable)
         put("nominalSpeedPercent", frameLimit.nominalSpeedPercent)
+        put("fastForwardResolution", frameLimit.fastForwardResolution)
         put("fpsLimit", frameLimit.fpsLimit)
         put("frameSkip", frameLimit.frameSkip)
         put("audioVolume", audio.audioVolume)
@@ -2318,6 +2323,12 @@ data class Settings(
             get() = emitSinkLocal.get()
             set(value) = emitSinkLocal.set(value)
 
+        /** Same order as FastForwardResolutionMode in Config.h. */
+        const val FF_AUTO = 0
+        const val FF_KEEP = 1
+        const val FF_NATIVE = 2
+        fun resolutionChoice(value: Int): Int = if (value in FF_AUTO..FF_NATIVE) value else FF_AUTO
+
         /** Values of the thread choices ([CpuSettings.vu1ThreadChoice], [CpuSettings.iopThreadChoice],
          *  [DisplaySettings.gsSplitChoice]), as the core reads them. */
         const val THREAD_AUTO = 0
@@ -2409,6 +2420,7 @@ data class Settings(
                 frameLimit = FrameLimitSettings(
                     frameLimitEnable = json.optBoolean("frameLimitEnable", def.frameLimit.frameLimitEnable),
                     nominalSpeedPercent = json.optInt("nominalSpeedPercent", def.frameLimit.nominalSpeedPercent),
+                    fastForwardResolution = resolutionChoice(json.optInt("fastForwardResolution", def.frameLimit.fastForwardResolution)),
                     fpsLimit = json.optInt("fpsLimit", def.frameLimit.fpsLimit),
                     frameSkip = json.optInt("frameSkip", def.frameLimit.frameSkip),
                 ),
@@ -2714,6 +2726,8 @@ data class Settings(
             if (current.cpu.vuSkipStallSim      != base.cpu.vuSkipStallSim)      j.put("vuSkipStallSim", current.cpu.vuSkipStallSim)
             if (current.frameLimit.frameLimitEnable    != base.frameLimit.frameLimitEnable)    j.put("frameLimitEnable", current.frameLimit.frameLimitEnable)
             if (current.frameLimit.nominalSpeedPercent != base.frameLimit.nominalSpeedPercent) j.put("nominalSpeedPercent", current.frameLimit.nominalSpeedPercent)
+            if (current.frameLimit.fastForwardResolution != base.frameLimit.fastForwardResolution)
+                j.put("fastForwardResolution", current.frameLimit.fastForwardResolution)
             if (current.frameLimit.fpsLimit            != base.frameLimit.fpsLimit)            j.put("fpsLimit", current.frameLimit.fpsLimit)
             if (current.frameLimit.frameSkip != base.frameLimit.frameSkip) j.put("frameSkip", current.frameLimit.frameSkip)
             if (current.audio.audioVolume != base.audio.audioVolume) j.put("audioVolume", current.audio.audioVolume)
@@ -3008,6 +3022,7 @@ data class Settings(
             frameLimit = FrameLimitSettings(
                 frameLimitEnable = if (overrides.has("frameLimitEnable")) overrides.getBoolean("frameLimitEnable") else base.frameLimit.frameLimitEnable,
                 nominalSpeedPercent = if (overrides.has("nominalSpeedPercent")) overrides.getInt("nominalSpeedPercent") else base.frameLimit.nominalSpeedPercent,
+                fastForwardResolution = resolutionChoice(overrides.optInt("fastForwardResolution", base.frameLimit.fastForwardResolution)),
                 fpsLimit = if (overrides.has("fpsLimit")) overrides.getInt("fpsLimit") else base.frameLimit.fpsLimit,
                 frameSkip = if (overrides.has("frameSkip")) overrides.getInt("frameSkip") else base.frameLimit.frameSkip,
             ),

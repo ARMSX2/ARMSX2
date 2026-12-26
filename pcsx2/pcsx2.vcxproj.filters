@@ -2835,6 +2835,9 @@
     <ClInclude Include="EECycleRateSampler.h">
       <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
     </ClInclude>
+    <ClInclude Include="FastForwardResolution.h">
+      <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
+    </ClInclude>
     <ClInclude Include="Achievements.h">
       <Filter>Misc</Filter>
     </ClInclude>
