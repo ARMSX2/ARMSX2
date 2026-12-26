@@ -124,6 +124,7 @@ set(pcsx2Sources
 	GamePanels/GranTurismo4.cpp
 	GamePanels/Colossus.cpp
 	GamePanels/RatchetClank.cpp
+	GamePanels/KingdomHearts2.cpp
 	GamePanels/RatchetClank3.cpp
 	GamePanels/ResidentEvil4.cpp
 	GamePanels/GodHand.cpp

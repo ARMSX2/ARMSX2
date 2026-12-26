@@ -98,6 +98,7 @@ namespace GamePanels
 		SinTzu,
 		ReturnOfTheKing,
 		RatchetClank,
+		KingdomHearts2,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

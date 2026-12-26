@@ -704,6 +704,9 @@
     <ClCompile Include="GamePanels\RatchetClank.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\KingdomHearts2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\RatchetClank3.cpp">
       <Filter>System</Filter>
     </ClCompile>
