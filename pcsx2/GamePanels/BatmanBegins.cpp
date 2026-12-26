@@ -28,12 +28,21 @@ namespace GamePanels
 			u32 object, type;
 			Item item;
 		};
-		constexpr Part PARTS[] = {{EMBLEM, 0x3c6f50, Item::Health}, {FOE, 0x3c6920, Item::Foe}, {REPUTATION, 0x3c6b98, Item::HeroPoints},
-			{FEAR, 0x3c70a0, Item::Camouflage}, {WEAKNESS, 0x3c7138, Item::Rage}};
+		/// The card of an enemy is made of these: the texts, and pieces of its picture. The card itself also draws what is not on
+		/// the panel, the sign for a gadget that can be used here, so it stays.
+		constexpr u32 PIECE = 0x3c5990, TEXT = 0x3c58a0;
+		constexpr u32 NAME_TEXT = 0x4637c8, WEAPON_PIECE = 0x463b14, HEART_TEXT = 0x463c54, HEALTH_BAR = 0x463dcc;
+		constexpr Part PARTS[] = {{EMBLEM, 0x3c6f50, Item::Health}, {REPUTATION, 0x3c6b98, Item::HeroPoints},
+			{FEAR, 0x3c70a0, Item::Camouflage}, {WEAKNESS, 0x3c7138, Item::Rage},
+			{NAME_TEXT, TEXT, Item::Foe}, {0x463914, PIECE, Item::Foe}, {0x4639b4, PIECE, Item::Foe}, {0x463a54, PIECE, Item::Foe},
+			{WEAPON_PIECE, PIECE, Item::Foe},
+			{HEART_TEXT, TEXT, Item::Foe}, {0x463bb4, PIECE, Item::Foe}, {0x463d28, PIECE, Item::Foe},
+			{0x463e34, PIECE, Item::Foe}, {0x463ed4, PIECE, Item::Foe}, {0x463f78, PIECE, Item::Foe}};
 
 		bool HasDisplay(const Memory& m)
 		{
-			return std::ranges::all_of(PARTS, [&](const Part& part) { return m.Read(part.object + CLASS) == part.type; });
+			return m.Read(FOE + CLASS) == 0x3c6920 &&
+				   std::ranges::all_of(PARTS, [&](const Part& part) { return m.Read(part.object + CLASS) == part.type; });
 		}
 
 		std::vector<Switch> BeginsSwitches(const Memory& m)
@@ -83,9 +92,14 @@ namespace GamePanels
 			const u32 name = m.Object(NAME), heart = m.Object(HEART);
 			if (m.Read(FOE + FLAGS) & GONE || !name || !heart)
 				return;
+			// A door or a box has the same card with nothing but its name. The rest is still that of the last enemy then.
+			const auto shown = [&](u32 part) { return !(m.Read(part + FLAGS) & GONE); };
 			out[BEGINS_FOE] = 1;
-			out[BEGINS_WEAPON] = s32(std::ranges::find(WEAPONS, m.Read(WEAPON)) - WEAPONS + 1) % s32(std::size(WEAPONS) + 1);
-			for (u32 i = 0; i < 3; i++)
+			if (shown(WEAPON_PIECE))
+				out[BEGINS_WEAPON] = s32(std::ranges::find(WEAPONS, m.Read(WEAPON)) - WEAPONS + 1) % s32(std::size(WEAPONS) + 1);
+			if (!shown(HEART_TEXT))
+				out[BEGINS_HEART] = -1;
+			for (u32 i = 0; i < 3 && shown(HEART_TEXT); i++)
 			{
 				const u16 digit = m.Read<u16>(heart + i * 2);
 				if (digit < '0' || digit > '9')
@@ -95,7 +109,7 @@ namespace GamePanels
 			// Red is the lowest byte.
 			const u32 colour = m.Read(HEART_COLOUR);
 			out[BEGINS_HEART_COLOUR] = s32(0xff000000 | (colour & 0xff) << 16 | (colour & 0xff00) | (colour >> 16 & 0xff));
-			out[BEGINS_FOE_HEALTH] = m.Read<u8>(NO_BAR) ? -1 : Share(m.Read<float>(FOE_HEALTH));
+			out[BEGINS_FOE_HEALTH] = m.Read<u8>(NO_BAR) || !shown(HEALTH_BAR) ? -1 : Share(m.Read<float>(FOE_HEALTH));
 			for (u32 i = 0; i < BEGINS_NAME_SIZE * 4 - 1; i++)
 			{
 				const u16 letter = m.Read<u16>(name + i * 2);

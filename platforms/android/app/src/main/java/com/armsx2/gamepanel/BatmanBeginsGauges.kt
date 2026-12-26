@@ -91,7 +91,7 @@ internal class BatmanBeginsGauges : GameGauges() {
         val weapon = v.value(WEAPON)
         if (weapon in 1..WEAPONS) picture("weapon$weapon", left, above - 8 * k, 32 * k, 32 * k)
         label(v.text(NAME, NAME_SIZE).uppercase(), left + 38 * k, above + 15.5f * k, 11.5f * k, GOLD, bold = true, width = 98 * k)
-        label("${v.value(HEART)}", left + 80 * k, above + 34.8f * k, 11.5f * k, v.value(HEART_COLOUR), Paint.Align.CENTER, bold = true)
+        if (v.value(HEART) >= 0) label("${v.value(HEART)}", left + 80 * k, above + 34.8f * k, 11.5f * k, v.value(HEART_COLOUR), Paint.Align.CENTER, bold = true)
         val share = v.value(FOE_HEALTH) / 1000f
         if (share > 0) part(1.5f, 32.5f, 103 * share, 15f, 0f, 38f)
     }

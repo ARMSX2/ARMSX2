@@ -19,7 +19,10 @@ namespace
 	constexpr Game GAME = Game::BatmanBegins;
 	constexpr u32 SCREEN = 0x45eff0, EMBLEM = 0x4605d4, REPUTATION = 0x4625a4, FEAR = 0x462980, WEAKNESS = 0x462e00, FOE = 0x4636dc, CORNER = 0x4640d0;
 	constexpr u32 HEALTH = 0x460bf4, GLOW = 0x460658, HURT = 0x460c04, SOMEBODY = 0x4c6a10, NAME = 0x469fe0, HEART = 0x46a160;
-	constexpr u32 OBJECTS[] = {EMBLEM, REPUTATION, FEAR, WEAKNESS, FOE};
+	constexpr u32 OBJECTS[] = {EMBLEM, REPUTATION, FEAR, WEAKNESS};
+	constexpr u32 NAME_TEXT = 0x4637c8, WEAPON_PIECE = 0x463b14, HEART_TEXT = 0x463c54, HEALTH_BAR = 0x463dcc;
+	constexpr u32 CARD_TEXTS[] = {NAME_TEXT, HEART_TEXT};
+	constexpr u32 CARD_PIECES[] = {0x463914, 0x4639b4, 0x463a54, WEAPON_PIECE, 0x463bb4, 0x463d28, 0x463e34, 0x463ed4, 0x463f78};
 
 	void PutText(GuestMemory& mem, u32 at, std::string_view text)
 	{
@@ -37,6 +40,12 @@ namespace
 		GuestMemory mem;
 		for (const auto& [object, type] : {std::pair{EMBLEM, 0x3c6f50u}, {REPUTATION, 0x3c6b98u}, {FEAR, 0x3c70a0u}, {WEAKNESS, 0x3c7138u}, {FOE, 0x3c6920u}})
 			mem.Put(object + 0x64, type);
+		for (const u32 text : CARD_TEXTS)
+			mem.Put<u32>(text + 0x64, 0x3c58a0);
+		for (const u32 piece : CARD_PIECES)
+			mem.Put<u32>(piece + 0x64, 0x3c5990);
+		for (const u32 part : {NAME_TEXT, HEART_TEXT, WEAPON_PIECE})
+			mem.Put<u32>(part + 4, 0x20);
 		mem.Put<u32>(CORNER + 4, 0x1000);
 		mem.Put<u32>(REPUTATION + 4, 4);
 		mem.Put<u32>(FEAR + 4, 0x35);
@@ -142,6 +151,43 @@ TEST(GamePanels, BatmanBeginsKnowsItsEnemies)
 	}
 }
 
+TEST(GamePanels, BatmanBeginsHasOnlyTheNameOfADoor)
+{
+	GuestMemory mem = Playing();
+	PutText(mem, NAME, "Door");
+	for (const u32 part : {WEAPON_PIECE, HEART_TEXT, HEALTH_BAR})
+		mem.Put<u32>(part + 4, 0x21);
+	EXPECT_EQ(Value(mem, BEGINS_FOE), 1);
+	EXPECT_EQ(NameIn(mem), "Door");
+	EXPECT_EQ(Value(mem, BEGINS_WEAPON), 0) << "these are the last enemy's";
+	EXPECT_EQ(Value(mem, BEGINS_HEART), -1);
+	EXPECT_EQ(Value(mem, BEGINS_FOE_HEALTH), -1);
+	// Each goes by a part of its own, and the panel's own mark does not count.
+	mem.Put<u32>(HEART_TEXT + 4, 0x1020);
+	EXPECT_EQ(Value(mem, BEGINS_HEART), 102);
+	EXPECT_EQ(Value(mem, BEGINS_FOE_HEALTH), -1);
+	mem.Put<u32>(HEALTH_BAR + 4, 0);
+	EXPECT_EQ(Value(mem, BEGINS_FOE_HEALTH), 667);
+	mem.Put<u32>(WEAPON_PIECE + 4, 0x1020);
+	EXPECT_EQ(Value(mem, BEGINS_WEAPON), 1);
+}
+
+TEST(GamePanels, BatmanBeginsLeavesTheSignForAGadget)
+{
+	const GuestMemory good = Playing();
+	std::vector<u8> memory = good.Bytes();
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(GAME, memory, Bit(Item::Foe), false));
+	EXPECT_EQ(WordAt(memory, FOE + 4), WordAt(good.Bytes(), FOE + 4)) << "the card draws the sign too";
+	for (const auto parts : {std::span<const u32>(CARD_TEXTS), std::span<const u32>(CARD_PIECES)})
+	{
+		for (const u32 part : parts)
+			EXPECT_EQ(WordAt(memory, part + 4), WordAt(good.Bytes(), part + 4) | 0x1000) << std::hex << part;
+	}
+	EXPECT_TRUE(display.Update(GAME, memory, 0, false));
+	EXPECT_EQ(memory, good.Bytes());
+}
+
 TEST(GamePanels, BatmanBeginsHasItsBarsWhileTheGameShowsThem)
 {
 	for (const auto& [object, value, share] : {std::tuple{FEAR, u32(BEGINS_FEAR), 250}, {WEAKNESS, u32(BEGINS_WEAKNESS), 750}})
@@ -173,12 +219,14 @@ TEST(GamePanels, BatmanBeginsHasAPageOnlyInPlay)
 	ExpectRejected<u32>(mem, GAME, 0x4af660 + 0x14c, 0, "nobody is there");
 	for (const u32 object : OBJECTS)
 		ExpectRejected<u32>(mem, GAME, object + 0x64, 0, "no display");
+	for (const u32 object : {FOE, NAME_TEXT, HEART_TEXT, WEAPON_PIECE})
+		ExpectRejected<u32>(mem, GAME, object + 0x64, 0, "no card");
 }
 
 TEST(GamePanels, BatmanBeginsTakesItsDisplayOff)
 {
 	constexpr std::pair<Item, u32> PARTS[] = {
-		{Item::Health, EMBLEM}, {Item::Foe, FOE}, {Item::HeroPoints, REPUTATION}, {Item::Camouflage, FEAR}, {Item::Rage, WEAKNESS}};
+		{Item::Health, EMBLEM}, {Item::HeroPoints, REPUTATION}, {Item::Camouflage, FEAR}, {Item::Rage, WEAKNESS}};
 	const GuestMemory good = Playing();
 	ExpectTheReaderDoesNotNotice(GAME, good.Bytes());
 	for (const auto& [item, object] : PARTS)

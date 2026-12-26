@@ -37,6 +37,10 @@ class BatmanBeginsGaugesTest {
         assertEquals(listOf("CRANE THUG", "102", "REPUTATION", "VULNERABILITY"), texts(BatmanBeginsGauges.WEAKNESS to 500))
     }
 
+    @Test fun aDoorHasNoHeart() {
+        assertEquals(listOf("CRANE THUG", "REPUTATION"), texts(BatmanBeginsGauges.HEART to -1, BatmanBeginsGauges.WEAPON to 0, BatmanBeginsGauges.FOE_HEALTH to -1))
+    }
+
     @Test fun hasAnEmptyCardWithoutAnEnemy() {
         assertEquals(listOf("REPUTATION"), texts(BatmanBeginsGauges.FOE to 0))
     }
