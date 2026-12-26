@@ -68,3 +68,28 @@ TEST(GSVulkanReadbackKick, LargeValuesDoNotWrap)
 	EXPECT_EQ(Spacing(0xFFFFFFFFu, 1'000'000'000ull, 1, 0xFFFFFFFFull), kNone);
 	EXPECT_EQ(Spacing(0xFFFFFFFFu, 1, 1'000'000'000'000ull, 1), kFloor);
 }
+
+// Frames whose presents wait for the GPU are submitted in parts (GSDeviceVK::PresentKick).
+TEST(GSVulkanPresentKick, ArmsOnRepeatedHeldPresentsAndStaysArmedOnceTheyStop)
+{
+	GSDeviceVK::PresentKick kick;
+	// Every other present held, as with a new picture every other field.
+	for (int i = 0; i < 7; i++)
+		kick.NotePresent(i % 2 ? 22'000'000 : 100'000, 4000);
+	EXPECT_FALSE(kick.Armed());
+	kick.NotePresent(22'000'000, 4000);
+	EXPECT_TRUE(kick.Armed());
+	for (int i = 0; i < 1000; i++)
+		kick.NotePresent(100'000, i % 2 ? 4600 : 3400);
+	EXPECT_TRUE(kick.Armed());
+	kick.NotePresent(100'000, 1500);
+	EXPECT_FALSE(kick.Armed());
+}
+
+TEST(GSVulkanPresentKick, AStrayHeldPresentDoesNotArm)
+{
+	GSDeviceVK::PresentKick kick;
+	for (int i = 0; i < 1000; i++)
+		kick.NotePresent(i % 16 == 0 ? 22'000'000 : 100'000, 4000);
+	EXPECT_FALSE(kick.Armed());
+}
