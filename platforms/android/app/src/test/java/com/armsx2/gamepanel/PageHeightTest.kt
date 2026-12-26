@@ -96,6 +96,11 @@ class PageHeightTest {
             }
         },
         PanelGame.SpiderMan2 to listOf(frame(Field.Health to 1000, Field.Capacity to 1000, Field.Charging to 1000, Field.SlowMotion to 1000)),
+        PanelGame.LegoBatman to listOf(
+            frame(Field.Members to 2).also { v ->
+                for ((i, value) in listOf(1, 0, 1, 0, 12, 12, 999999999, 1, 1, 1, 1, 1, 12, 12, 999999999, 3).withIndex()) v.values[Field.Points.ordinal + i] = value
+            },
+        ),
         PanelGame.HalfLife to listOf(
             frame(Field.Health to 100, Field.Armour to 100, Field.Weapons to 0xfffe, Field.Selected to 4)
                 .also { v -> for (i in 0..15) v.values[Field.Points.ordinal + i] = 50 shl 16 or 250 },

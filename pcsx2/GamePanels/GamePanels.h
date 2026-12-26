@@ -93,6 +93,7 @@ namespace GamePanels
 		SpiderMan2,
 		UltimateSpiderMan,
 		HalfLife,
+		LegoBatman,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -773,6 +774,21 @@ namespace GamePanels
 	/// -1, then for each weapon the rounds in it (high half, -1 when it is not loaded) and those he has for it (low half, -1 when it
 	/// takes none), and from HALF_LIFE_WEAPONS on the most of the latter.
 	inline constexpr u32 HALF_LIFE_WEAPONS = 16;
+
+	/// In LEGO Batman Members is how many of the two heroes are there, and Points has BRICK_VALUES for each of them.
+	enum BrickHero : u32
+	{
+		BRICK_THERE,
+		BRICK_PICTURE, // the number of his picture, or -1 when he has none
+		BRICK_PLAYED, // whether someone plays him; the game has the other one paler and without hearts
+		BRICK_VEHICLE, // whether he is in one, which makes the hearts silver
+		BRICK_HEARTS,
+		BRICK_FULL_HEARTS,
+		BRICK_STUDS, // or -1
+		BRICK_STUD, // the kind of stud next to their number: silver, gold, blue, or purple
+		BRICK_VALUES,
+	};
+	inline constexpr s32 BRICK_MOST_HEARTS = 12;
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that
 	/// follow each other on square, and then one for each of triangle, cross, and back with square, triangle and cross. The
