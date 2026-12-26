@@ -4817,7 +4817,8 @@ void VMManager::UpdateLimiterGraphics(bool speed_changed)
 		return;
 
 	// Presentation mode selection must see the new frame generation setting.
-	if (changed && (EmuConfig.GS.UpscaleMultiplier != 1.0f || EmuConfig.GS.LsfgEnabled))
+	const bool change_scale = EmuConfig.GS.FastForwardNativeResolution && EmuConfig.GS.UpscaleMultiplier != 1.0f;
+	if (changed && (change_scale || EmuConfig.GS.LsfgEnabled))
 		MTGS::ApplySettings();
 	if (changed || (speed_changed && !fast))
 		MTGS::UpdateVSyncMode();
@@ -4830,7 +4831,8 @@ Pcsx2Config::GSOptions VMManager::GetEffectiveGSOptions()
 	{
 		// Keep the game's geometry fixes. Changing them purges cached targets
 		// that the game may still need for the next picture.
-		options.UpscaleMultiplier = 1.0f;
+		if (options.FastForwardNativeResolution)
+			options.UpscaleMultiplier = 1.0f;
 		options.LsfgEnabled = false;
 	}
 	return options;

@@ -26,7 +26,7 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
     // PerformanceTab.kt
     SettingsCategory.Performance to listOf(
         "autoTune", "dynamicEeCycleRate", "dynamicPacing", "panelSync",
-        "eeCycleRate", "eeCycleSkip", "eeFpuRoundMode",
+        "eeCycleRate", "eeCycleSkip", "eeFpuRoundMode", "fastForwardNativeResolution",
         "fastCDVD", "fpsLimit", "frameLimitEnable", "gsSplitChoice", "frameSkip", "framerateNtsc", "frameratePal",
         "intcStat", "iopThreadChoice", "iopThreadLag", "vu1ThreadChoice", "vuAot", "nominalSpeedPercent", "skipDuplicateFrames", "vu0RoundMode",
         "vsyncQueueSize", "vu1Instant", "vu1RoundMode",

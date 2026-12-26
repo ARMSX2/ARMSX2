@@ -1071,6 +1071,7 @@ struct Pcsx2Config
 
 		// Android: time the game to the panel.
 		bool PanelSync = true;
+		bool FastForwardNativeResolution = true;
 
 		float FramerateNTSC = DEFAULT_FRAME_RATE_NTSC;
 		float FrameratePAL = DEFAULT_FRAME_RATE_PAL;

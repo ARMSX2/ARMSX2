@@ -74,6 +74,8 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("perf.eeCycleRate.label", true, SettingsCategory.Performance, listOf("speed.eeTiming")),
     SettingsSearchEntry("perf.eeCycleSkip.label", true, SettingsCategory.Performance, listOf("speed.eeTiming")),
     SettingsSearchEntry("speed.normalSpeed", true, SettingsCategory.Performance, listOf("perf.speedhacks.title", "speed.emulationSpeed"), aliases = listOf("perf.speedLimit.label")),
+    SettingsSearchEntry("speed.fastForwardNativeResolution", true, SettingsCategory.Performance,
+        listOf("perf.speedhacks.title", "speed.emulationSpeed"), aliases = listOf("action.fastForward", "fastforward", "downscale")),
     SettingsSearchEntry("speed.displayCap", true, SettingsCategory.Performance, listOf("perf.speedhacks.title", "speed.frameTiming"), aliases = listOf("perf.displayFpsCap.label")),
     SettingsSearchEntry("perf.ntscFramerate.label", true, SettingsCategory.Performance, listOf("perf.speedhacks.title", "speed.frameTiming")),
     SettingsSearchEntry("perf.palFramerate.label", true, SettingsCategory.Performance, listOf("perf.speedhacks.title", "speed.frameTiming")),

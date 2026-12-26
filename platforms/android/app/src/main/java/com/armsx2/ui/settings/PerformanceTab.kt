@@ -116,6 +116,15 @@ fun PerformanceTab(state: MutableState<Settings>) {
                 DescribedActionRow("speed:normal-reset", str("speed.resetNormalSpeed"), str("speed.resetNormalSpeed.description")) {
                     apply(s.copy(frameLimit = s.frameLimit.copy(nominalSpeedPercent = 100)))
                 }
+                SettingsDivider()
+                ToggleRow(
+                    label = str("speed.fastForwardNativeResolution"),
+                    value = s.frameLimit.fastForwardNativeResolution,
+                    description = str("speed.fastForwardNativeResolution.description"),
+                    field = "fastForwardNativeResolution",
+                ) { enabled ->
+                    apply(s.copy(frameLimit = s.frameLimit.copy(fastForwardNativeResolution = enabled)))
+                }
             }
             CollapsibleSection(str("speed.frameTiming"), initiallyExpanded = true) {
                 DisplayFrameCap(state)

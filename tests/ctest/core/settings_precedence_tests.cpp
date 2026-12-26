@@ -491,6 +491,41 @@ TEST(SettingsPrecedenceApply, FastForwardUsesTemporaryGraphicsOnlyForExplicitFas
 	EXPECT_EXIT(std::_Exit(CheckFastForwardGraphics()), ::testing::ExitedWithCode(0), "");
 }
 
+TEST(SettingsPrecedenceApply, FastForwardCanKeepResolutionWithoutRestoringDisplayPacing)
+{
+	EXPECT_EXIT({
+		VMManager::Internal::SetStateForTests(VMState::Running);
+		auto& gs = EmuConfig.GS;
+		gs.UpscaleMultiplier = 2.5f;
+		gs.LsfgEnabled = gs.VsyncEnable = true;
+		EmuConfig.EmulationSpeed.TurboScalar = 2.0f;
+		VMManager::Internal::SetLimiterForTests(LimiterModeType::Turbo, 2.0f, true);
+
+		MemorySettingsInterface file;
+		SettingsLoadWrapper load(file);
+		file.SetBoolValue("EmuCore/GS", "FastForwardNativeResolution", false);
+		const auto before = gs;
+		gs.LoadSave(load);
+		const auto kept_scale = [] {
+			const auto options = VMManager::GetEffectiveGSOptions();
+			return options.UpscaleMultiplier == 2.5f && !options.LsfgEnabled &&
+				VMManager::GetEffectiveVSyncMode() == GSVSyncMode::Disabled;
+		};
+		if (gs == before || !kept_scale())
+			std::_Exit(1);
+		VMManager::SetLimiterMode(LimiterModeType::Unlimited);
+		if (!kept_scale())
+			std::_Exit(2);
+		file.SetBoolValue("EmuCore/GS", "FastForwardNativeResolution", true);
+		gs.LoadSave(load);
+		if (VMManager::GetEffectiveGSOptions().UpscaleMultiplier != 1.0f)
+			std::_Exit(3);
+		VMManager::SetLimiterMode(LimiterModeType::Nominal);
+		const auto options = VMManager::GetEffectiveGSOptions();
+		std::_Exit(options.UpscaleMultiplier == 2.5f && options.LsfgEnabled ? 0 : 4);
+	}, ::testing::ExitedWithCode(0), "");
+}
+
 TEST(SettingsPrecedenceApply, TurboSpeedEditsPreserveNormalVolume)
 {
 	EXPECT_EXIT({

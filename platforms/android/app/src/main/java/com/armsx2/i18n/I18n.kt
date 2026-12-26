@@ -2930,6 +2930,8 @@ private val PAUSE_EN = mapOf(
     "speed.displayCap.description" to "Only caps below the current video rate apply. Emulation continues at its normal speed.",
     "speed.eeTiming" to "EE Timing",
     "speed.emulationSpeed" to "Emulation speed",
+    "speed.fastForwardNativeResolution" to "Use 1x resolution during fast-forward",
+    "speed.fastForwardNativeResolution.description" to "Turn off to keep your selected internal resolution. Fast-forward may be slower.",
     "speed.fixedSkip" to "Advanced fixed skipping",
     "speed.fixedSkip.description" to "Present one field out of every N+1. The game continues drawing every field.",
     "speed.followGameDatabase" to "Follow game database",
