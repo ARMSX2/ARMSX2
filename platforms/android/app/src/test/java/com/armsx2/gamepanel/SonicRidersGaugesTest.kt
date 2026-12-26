@@ -30,6 +30,12 @@ class SonicRidersGaugesTest {
         assertEquals("99'59\"99", SonicRidersGauges.timeOf(599999))
     }
 
+    @Test fun theGroundGoesOnFromTheBarToThePage() {
+        // One line from the top of the highest bar to the end of the lowest page.
+        for (i in 0..3) for (y in listOf(-190f, -124f, -48f, 0f, 800f, 924f)) assertEquals(-200f + i * 400 + (848 - y) * .3f, SonicRidersGauges.band(i, y), .01f)
+        assertEquals("as wide apart everywhere", 400f, SonicRidersGauges.band(3, -48f) - SonicRidersGauges.band(2, -48f), .01f)
+    }
+
     @Test fun theGaugeGoesByItsValues() {
         val parts = SonicRidersGauges.PARTS
         val whole = page(race()).shapes.size

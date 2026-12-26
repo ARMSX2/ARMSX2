@@ -8,7 +8,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 
 /** Sonic Heroes: score, time and rings in the game's digits, and the team's emblems below the gauge of the Team Blast. */
@@ -28,16 +30,11 @@ internal class SonicHeroesGauges : GameGauges() {
 
     private fun Pen.jagged(from: Float, to: Float, color: Int) {
         val out = if (to > from) TOOTH else -TOOTH
+        val corners = teeth(top, bottom)
         edge.rewind()
-        edge.moveTo(from, top)
-        edge.lineTo(to, top)
-        val teeth = 7
-        val step = (bottom - top) / teeth
-        for (i in 0 until teeth) {
-            edge.lineTo(to + out, top + (i + 0.5f) * step)
-            edge.lineTo(to, top + (i + 1) * step)
-        }
-        edge.lineTo(from, bottom)
+        edge.moveTo(from, corners.first().first)
+        for ((y, tip) in corners) edge.lineTo(if (tip) to + out else to, y)
+        edge.lineTo(from, corners.last().first)
         edge.close()
         fill(color)
         canvas.drawPath(edge, paint)
@@ -204,6 +201,13 @@ internal class SonicHeroesGauges : GameGauges() {
         /** Of hundredths of a second. */
         fun timeOf(time: Int) = "%02d:%02d:%02d".format(Locale.ROOT, time / 6000, time / 100 % 60, time % 100)
 
+        /**
+         * The corners of a jagged edge that covers all from [top] to [bottom]: how far down each is, and whether it is the tip of a tooth.
+         * They are in fixed places, so that the edge goes on from the panel's bar to the page.
+         */
+        fun teeth(top: Float, bottom: Float): List<Pair<Float, Boolean>> =
+            (floor(top / HALF_TOOTH).toInt()..ceil(bottom / HALF_TOOTH).toInt()).map { it * HALF_TOOTH to (it % 2 != 0) }
+
         /** Who takes the lead with triangle, and with circle. */
         fun nextOf(leader: Int) = (leader + 2) % 3
         fun previousOf(leader: Int) = (leader + 1) % 3
@@ -243,6 +247,7 @@ internal class SonicHeroesGauges : GameGauges() {
         private const val MARGIN = 28f
         private const val SPLIT = 500f
         private const val TOOTH = 26f
+        private const val HALF_TOOTH = 64f
         private const val RED = 0xffc00000.toInt()
         private const val PLATE = 0xff8a0000.toInt()
         private const val YELLOW = 0xfff9b800.toInt()

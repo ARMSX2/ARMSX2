@@ -36,7 +36,7 @@ internal class SonicUnleashedGauges : GameGauges() {
     /** The slanted blue of the game's own plates. */
     override fun Pen.ground() {
         canvas.drawColor(NIGHT)
-        for (i in 0 until 5) slanted(-260f + i * 350f, top, 175f, bottom - top, 0x24304cd8, 0.42f)
+        for (i in STRIPES) slanted(stripe(i, bottom), top, 175f, bottom - top, 0x24304cd8, STRIPE_LEAN)
     }
 
     /** A box that leans to the right, as all plates of the game do: by [lean] of its height. */
@@ -349,6 +349,13 @@ internal class SonicUnleashedGauges : GameGauges() {
 
         /** Of thousandths of a second, as the game writes it. */
         fun timeOf(time: Int) = "%d'%02d\"%03d".format(Locale.ROOT, time / 60000, time / 1000 % 60, time % 1000)
+
+        /** Where the left edge of a stripe of the ground is at [y]. It goes by the drawing alone, so that a stripe goes on from the panel's bar to the page. */
+        fun stripe(i: Int, y: Float) = i * 350f + (848 - y) * STRIPE_LEAN - 260
+
+        /** As many as a wide screen has room for. */
+        private val STRIPES = -2..5
+        private const val STRIPE_LEAN = 0.42f
 
         /** The arrow in units of the map: the open tip, and from [TIP] on the diamond. */
         private val ARROW = listOf(

@@ -31,13 +31,12 @@ internal class SonicRidersGauges : GameGauges() {
     /** The dark blue of the game's plates, with slanted bands of light. */
     override fun Pen.ground() {
         canvas.drawColor(GROUND)
-        val high = bottom - top
-        for (i in 0 until 4) {
+        for (i in BANDS) {
             shape.rewind()
-            shape.moveTo(i * 400f + high * .3f - 200, top)
-            shape.lineTo(i * 400f + high * .3f - 40, top)
-            shape.lineTo(i * 400f - 40, bottom)
-            shape.lineTo(i * 400f - 200, bottom)
+            shape.moveTo(band(i, top), top)
+            shape.lineTo(band(i, top) + BAND, top)
+            shape.lineTo(band(i, bottom) + BAND, bottom)
+            shape.lineTo(band(i, bottom), bottom)
             shape.close()
             fill(0x1430a8ff)
             canvas.drawPath(shape, paint)
@@ -224,6 +223,13 @@ internal class SonicRidersGauges : GameGauges() {
 
         /** Of hundredths of a second, as the game writes it. */
         fun timeOf(time: Int) = "%02d'%02d\"%02d".format(Locale.ROOT, time / 6000, time / 100 % 60, time % 100)
+
+        /** Where the left edge of a band of light is at [y]. It goes by the drawing alone, so that a band goes on from the panel's bar to the page. */
+        fun band(i: Int, y: Float) = i * 400f + (848 - y) * .3f - 200
+
+        /** As many as a wide screen has room for. */
+        private val BANDS = -2..5
+        private const val BAND = 160f
 
         private const val DISPLAY = "display"
         private const val GEAR_PARTS = 3

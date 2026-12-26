@@ -68,6 +68,11 @@ class SonicUnleashedGaugesTest {
         assertEquals("the rest goes on", 2, next.values[Field.Points.ordinal + SonicUnleashedGauges.RING_TURN])
     }
 
+    @Test fun theGroundGoesOnFromTheBarToThePage() {
+        // One line from the top of the highest bar to the end of the lowest page.
+        for (i in 0..4) for (y in listOf(-190f, -124f, -48f, 0f, 800f, 924f)) assertEquals(-260f + i * 350 + (848 - y) * .42f, SonicUnleashedGauges.stripe(i, y), .01f)
+    }
+
     @Test fun theLastSecondsAreMarked() {
         val parts = SonicUnleashedGauges.PARTS
         assertEquals(page(night()).shapes.size + 1, page(night(parts to (0xa1 or SonicUnleashedGauges.HURRY))).shapes.size)

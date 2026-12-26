@@ -26,6 +26,18 @@ class SonicHeroesGaugesTest {
         assertEquals("99:59:99", SonicHeroesGauges.timeOf(99 * 6000 + 5999))
     }
 
+    /** The bar above the page shows the part of the ground that comes next there. */
+    @Test fun theGroundGoesOnFromTheBarToThePage() {
+        val whole = SonicHeroesGauges.teeth(-190f, 924f)
+        assertTrue(whole.first().first <= -190f && whole.last().first >= 924f)
+        for ((top, bottom) in listOf(0f to 800f, -48f to 848f, -124f to 924f, -112f to -48f, -190f to -124f)) {
+            val part = SonicHeroesGauges.teeth(top, bottom)
+            assertTrue(part.first().first <= top && part.last().first >= bottom)
+            assertEquals("$top to $bottom", emptyList<Pair<Float, Boolean>>(), part - whole.toSet())
+        }
+        assertTrue("a tip after each notch", whole.zipWithNext().all { (a, b) -> a.second != b.second && b.first - a.first == 64f })
+    }
+
     @Test fun hasTheHeroesWhereTheirButtonsAre() {
         // Speed, power and flight in the lead.
         assertEquals(listOf(2, 0, 1), (0..2).map { SonicHeroesGauges.nextOf(it) })
