@@ -1082,12 +1082,12 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  --mkstate <out.p2s>: run --frames under the production JIT (from --savestate if given, else a\n");
 	std::fprintf(stderr, "               cold disc boot) and write a savestate. Bootstrap twindiff states on the WORKING\n");
 	std::fprintf(stderr, "               binary, positioned BEFORE the corrupting computation (e.g. before a level load).\n");
-	std::fprintf(stderr, "  --settings-churn N <lockstep|threaded|lag|vuaot>: in the twin passes and the --liverun, apply a settings change through\n");
+	std::fprintf(stderr, "  --settings-churn N <lockstep|threaded|lag|vuaot|mtvu>: in the twin passes and the --liverun, apply a settings change through\n");
 	std::fprintf(stderr, "               VMManager::ApplySettings every N frames, as a player changing a setting mid-game would.\n");
 	std::fprintf(stderr, "               'lockstep' flips the IOP thread between Off and Lockstep (a mode change: the thread\n");
 	std::fprintf(stderr, "               starts or stops and the EE recompiler is reset); 'lag' flips only the IOP thread lag\n");
 	std::fprintf(stderr, "               (the same recompiler resets, no mode change), the control for it. Each pass starts from\n");
-	std::fprintf(stderr, "               the settings it began the run with. Both must leave the fingerprint unchanged.\n");
+	std::fprintf(stderr, "               the settings it began the run with. Both must leave the fingerprint unchanged. 'mtvu' switches the VU1 thread off and on.\n");
 	std::fprintf(stderr, "  --no-vm-vuaot-flips 0,1,0: before the VM boots, set EnableVUAot to each value in turn and apply the settings with no\n");
 	std::fprintf(stderr, "               VM running (the desktop settings window does the same with no game); on to off clears what vu-aot saved.\n");
 	std::fprintf(stderr, "  --change-disc N <image>: in a --liverun, swap the disc for <image> at frame N, from the CPU thread, as the\n");
@@ -1475,9 +1475,9 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				const std::string_view n = StringUtil::StripWhitespace(argv[++i]);
 				s_churn_kind = StringUtil::StripWhitespace(argv[++i]);
 				const std::optional<u32> every = StringUtil::FromChars<u32>(n, 10);
-				if (!every.has_value() || every.value() == 0 || (s_churn_kind != "lockstep" && s_churn_kind != "threaded" && s_churn_kind != "lag" && s_churn_kind != "vuaot"))
+				if (!every.has_value() || every.value() == 0 || (s_churn_kind != "lockstep" && s_churn_kind != "threaded" && s_churn_kind != "lag" && s_churn_kind != "vuaot" && s_churn_kind != "mtvu"))
 				{
-					Console.Error("--settings-churn expects N (frames) and a kind: lockstep, threaded, lag or vuaot.");
+					Console.Error("--settings-churn expects N (frames) and a kind: lockstep, threaded, lag, vuaot or mtvu.");
 					return false;
 				}
 				s_churn_every = every.value();
@@ -3854,7 +3854,7 @@ static void ApplyChurnBaseline(bool restore)
 	struct Base
 	{
 		bool lockstep, vuaot;
-		int iop_thread, lag;
+		int iop_thread, lag, vu1_thread;
 	};
 	static std::optional<Base> base;
 	if (!base)
@@ -3862,7 +3862,8 @@ static void ApplyChurnBaseline(bool restore)
 		base = Base{s_settings_interface.GetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", false),
 			s_settings_interface.GetBoolValue("EmuCore/CPU/Recompiler", "EnableVUAot", false),
 			s_settings_interface.GetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", 0),
-			s_settings_interface.GetIntValue("EmuCore/Speedhacks", "iopThreadLag", 6144)};
+			s_settings_interface.GetIntValue("EmuCore/Speedhacks", "iopThreadLag", 6144),
+			s_settings_interface.GetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", 0)};
 	}
 	if (!restore)
 		return;
@@ -3870,6 +3871,7 @@ static void ApplyChurnBaseline(bool restore)
 	s_settings_interface.SetIntValue("EmuCore/Speedhacks", "IOPThreadChoice", base->iop_thread);
 	s_settings_interface.SetBoolValue("EmuCore/CPU/Recompiler", "EnableVUAot", base->vuaot);
 	s_settings_interface.SetIntValue("EmuCore/Speedhacks", "iopThreadLag", base->lag);
+	s_settings_interface.SetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", base->vu1_thread);
 	VMManager::ApplySettings();
 }
 
@@ -3890,6 +3892,12 @@ static void ApplySettingsChurn()
 		s_settings_interface.SetBoolValue("EmuCore/Speedhacks", "iopThreadLockstep", false);
 		if (s_stress)
 			Console.WriteLn(fmt::format("STRESS: settings change: IOP thread {} -> {}", on ? "on" : "off", on ? "off" : "on"));
+	}
+	else if (s_churn_kind == "mtvu")
+	{
+		const bool on = s_settings_interface.GetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", 0) == static_cast<int>(ThreadSetting::On);
+		s_settings_interface.SetIntValue("EmuCore/Speedhacks", "VU1ThreadChoice", static_cast<int>(on ? ThreadSetting::Off : ThreadSetting::On));
+		Console.WriteLn(fmt::format("CHURN: VU1 thread {} -> {}", on ? "on" : "off", on ? "off" : "on"));
 	}
 	else if (s_churn_kind == "vuaot")
 	{
