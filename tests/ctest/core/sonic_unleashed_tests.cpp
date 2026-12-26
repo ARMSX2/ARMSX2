@@ -213,14 +213,20 @@ TEST(GamePanels, SonicUnleashedShowsWhatTheGameShows)
 	ASSERT_EQ(day[Valid], 1);
 	ASSERT_EQ(night[Valid], 1);
 	ASSERT_EQ(temple[Valid], 1);
-	const s32 by_day[] = {0x17, 75500, 80000, 1, 2, 0, 0, 18, 3, 450, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-	const s32 by_night[] = {0xa1, 45700, 0, 0, 0, 0, 0, 0, 1, 0, 970, 250, 0, 0, 1000, -2000, 10000, -900, 300, -900};
-	const s32 in_temple[] = {0xe0, 45700, 0, 0, 0, 0, 0, 0, 1, 0, 970, 250, 3, 7, 1000, -2000, 10000, -900, 300, -900};
+	const s32 by_day[] = {0x17, 75500, 80000, 1, 2, 0, 0, 18, 3, 450, 0, 0, 0, 0, 0, 0};
+	const s32 by_night[] = {0xa1, 45700, 0, 0, 0, 0, 0, 0, 1, 0, 970, 250, 0, 0, 300, -900};
+	const s32 in_temple[] = {0xe0, 45700, 0, 0, 0, 0, 0, 0, 1, 0, 970, 250, 3, 7, 300, -900};
 	for (size_t i = 0; i < std::size(by_day); i++)
 	{
 		EXPECT_EQ(day[Points + i], by_day[i]) << i;
 		EXPECT_EQ(night[Points + i], by_night[i]) << i;
 		EXPECT_EQ(temple[Points + i], in_temple[i]) << i;
+	}
+	for (const auto& [field, value] : {std::pair(East, 1000), std::pair(North, -2000), std::pair(MapSide, 10000), std::pair(Turned, -900)})
+	{
+		EXPECT_EQ(day[field], 0) << field;
+		EXPECT_EQ(night[field], value) << field;
+		EXPECT_EQ(temple[field], value) << field;
 	}
 }
 
@@ -356,7 +362,31 @@ TEST(GamePanels, SonicUnleashedLoadsThePicturesOfEachPlace)
 	GuestMemory mem = ByNight();
 	std::copy_n(mem.Bytes().begin() + FLOOR, 0x2000, mem.Bytes().begin() + FLOOR + 0x4000);
 	mem.Put(MAP + 0x2a8, FLOOR + 0x4000);
-	EXPECT_NE(mem.Read(GAME)[Scene], night) << "another floor";
+	const s32 other = mem.Read(GAME)[Scene];
+	EXPECT_NE(other, night) << "another floor";
+	// The page tells by the upper half that only the floor is another one.
+	EXPECT_EQ(other >> 16, night >> 16);
+	EXPECT_NE(day >> 16, night >> 16);
+	GuestMemory next = ByNight();
+	std::copy_n(next.Bytes().begin() + D, 0x1000, next.Bytes().begin() + D + 0x8000);
+	next.Put(MANAGER + 0x50, D + 0x8000);
+	EXPECT_NE(next.Read(GAME)[Scene] >> 16, night >> 16) << "another stage";
+}
+
+TEST(GamePanels, SonicUnleashedKeepsTheFloorWhileTheMapIsAway)
+{
+	const s32 day = ByDay().Read(GAME)[Scene], night = ByNight().Read(GAME)[Scene];
+	const auto after = [](const GuestMemory& mem, s32 last) { return Sample(GAME, mem.Bytes(), false, last)[Scene]; };
+	EXPECT_EQ(after(ByNight(), night), night);
+	EXPECT_EQ(after(ByNight(), day), night);
+	EXPECT_EQ(after(ByDay(), night), day) << "what another stage had does not stay";
+	for (const auto& [address, value] : {std::pair(MAP + 0x24, 1u), std::pair(MAP + 0x2a8, 0u), std::pair(MAP + 0x2c8, 0u), std::pair(MATRICES, 0u)})
+	{
+		GuestMemory mem = ByNight();
+		mem.Put(address, value);
+		EXPECT_EQ(after(mem, night), night) << std::hex << address;
+		EXPECT_EQ(after(mem, 0) >> 16, night >> 16) << std::hex << address;
+	}
 }
 
 TEST(GamePanels, SonicUnleashedHasNoMapThatDoesNotHoldTogether)

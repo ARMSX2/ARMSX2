@@ -5,6 +5,7 @@ package com.armsx2.gamepanel
 
 import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,6 +47,21 @@ class SonicUnleashedGaugesTest {
         assertEquals(emptyList<String>(), page(night(SonicUnleashedGauges.PARTS to SonicUnleashedGauges.MAP)).texts.map { it.text })
     }
 
+    @Test fun onlyTheFloorChangesWithinAStage() {
+        val gauges = SonicUnleashedGauges()
+        assertTrue(gauges.beside(0x12340001, 0x12345678))
+        assertFalse(gauges.beside(0x12340001, 0x12360001))
+        // Until the new floor is there, the page has the old one with his place on that.
+        val before = night(SonicUnleashedGauges.RING_TURN to 1)
+        val next = temple(SonicUnleashedGauges.RING_TURN to 2)
+        val change = MapChange<String>()
+        change.begin(beside = true)
+        change.next(before, next, gauges.ofMap)
+        val floor = listOf(Field.East, Field.North, Field.MapSide, Field.Turned)
+        assertEquals(floor.map { before[it] }, floor.map { next[it] })
+        assertEquals("the rest goes on", 2, next.values[Field.Points.ordinal + SonicUnleashedGauges.RING_TURN])
+    }
+
     @Test fun theLastSecondsAreMarked() {
         val parts = SonicUnleashedGauges.PARTS
         assertEquals(page(night()).shapes.size + 1, page(night(parts to (0xa1 or SonicUnleashedGauges.HURRY))).shapes.size)
@@ -74,7 +90,9 @@ class SonicUnleashedGaugesTest {
             "floor", "ring",
         )
 
-        private fun frame(values: List<Int>, other: Array<out Pair<Int, Int>>) = GamePanelFrame().also { v ->
+        /** [floor] is where he is on the floor of the map, how far that goes, and how far it is turned. */
+        private fun frame(values: List<Int>, other: Array<out Pair<Int, Int>>, floor: List<Int> = List(4) { 0 }) = GamePanelFrame().also { v ->
+            for ((field, value) in listOf(Field.East, Field.North, Field.MapSide, Field.Turned).zip(floor)) v.values[field.ordinal] = value
             val points = Field.Points.ordinal
             for ((i, value) in values.withIndex()) v.values[points + i] = value
             for ((at, value) in other) v.values[points + at] = value
@@ -85,9 +103,9 @@ class SonicUnleashedGaugesTest {
 
         /** A lesson by night. */
         internal fun night(vararg other: Pair<Int, Int>) =
-            frame(listOf(0xa1, 45700, 0, 0, 0, 0, 0, 0, 1, 0, 970, 0, 0, 7, 4126, 10284, 15008, 720, 2020, 0), other)
+            frame(listOf(0xa1, 45700, 0, 0, 0, 0, 0, 0, 1, 0, 970, 0, 0, 7, 2020, 0), other, listOf(4126, 10284, 15008, 720))
 
         internal fun temple(vararg other: Pair<Int, Int>) =
-            frame(listOf(0xd0, 147060, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 6, -1515, -2506, 12832, 0, 0, 0), other)
+            frame(listOf(0xd0, 147060, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 6), other, listOf(-1515, -2506, 12832, 0))
     }
 }

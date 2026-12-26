@@ -216,7 +216,7 @@ namespace GamePanels
 			return s32(std::lround(std::atan2(-model.up, model.across) * (1800 / 3.14159265f)));
 		}
 
-		bool ReadMap(const Memory& m, s32* out)
+		bool ReadMap(const Memory& m, Frame& f)
 		{
 			const u32 map = MapOf(m);
 			if (!map || m.Read(map + MAP_HIDDEN))
@@ -233,13 +233,23 @@ namespace GamePanels
 			const float right = across - m.Read<float>(floor->object + MIDDLE_X), below = down - m.Read<float>(floor->object + MIDDLE_Z);
 			if (!(std::abs(right) < 10 * MOST_RADIUS) || !(std::abs(below) < 10 * MOST_RADIUS))
 				return false;
-			out[UNLEASHED_FLOOR_X] = s32(std::lround(right * 100));
-			out[UNLEASHED_FLOOR_Y] = s32(std::lround(below * 100));
-			out[UNLEASHED_FLOOR_RADIUS] = s32(std::lround(radius * 100));
-			out[UNLEASHED_FLOOR_TURN] = Turn(*floor);
-			out[UNLEASHED_RING_TURN] = Turn(*ring);
-			out[UNLEASHED_ARROW_TURN] = Turn(*arrow);
+			f[East] = s32(std::lround(right * 100));
+			f[North] = s32(std::lround(below * 100));
+			f[MapSide] = s32(std::lround(radius * 100));
+			f[Turned] = Turn(*floor);
+			f[Points + UNLEASHED_RING_TURN] = Turn(*ring);
+			f[Points + UNLEASHED_ARROW_TURN] = Turn(*arrow);
 			return true;
+		}
+
+		/// Each stage has pictures of its own, in the upper half, and each part of it a floor of its own, in the lower one. While the map
+		/// is away for a moment the floor stays the last one.
+		s32 SceneOf(const Memory& m, u32 display, bool has_map, s32 last)
+		{
+			const auto mixed = [](u32 value) { return value * 0x9e3779b1; };
+			const u32 map = MapOf(m), stage = mixed(display * 31 ^ map) >> 17 | 1;
+			const u32 floor = has_map ? mixed(m.Read(map + MODELS + MODEL)) >> 16 : u32(last) >> 16 == stage ? last & 0xffff : 0;
+			return s32(stage << 16 | floor);
 		}
 
 		bool ReadUnleashed(const Memory& m, Frame& f)
@@ -254,13 +264,12 @@ namespace GamePanels
 					parts |= part.shows;
 			});
 			s32* out = &f[Points];
-			if (ReadMap(m, out))
+			const bool has_map = ReadMap(m, f);
+			if (has_map)
 				parts |= UNLEASHED_MAP;
 			if (!parts)
 				return false;
-			const u32 map = MapOf(m);
-			// Each stage has other pictures, and each part of it has a floor of its own.
-			f[Scene] = s32((display * 31 ^ (map ? m.Read(map + MODELS + MODEL) : 0)) & 0x7fffffff) | 1;
+			f[Scene] = SceneOf(m, display, has_map, f[Scene]);
 			out[UNLEASHED_TIME] = Time(m.Read<float>(display + TIME));
 			// The last ten seconds of a mission blink in red.
 			if (m.Read(RUNS_DOWN) == 1 && out[UNLEASHED_TIME] < 10'000 && (parts & UNLEASHED_CLOCK))
@@ -531,5 +540,6 @@ namespace GamePanels
 		.read = ReadUnleashed,
 		.memory = UNLEASHED_TEXTURES,
 		.switches = UnleashedSwitches,
+		.side_by_side = true,
 	};
 } // namespace GamePanels

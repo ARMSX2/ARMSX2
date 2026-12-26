@@ -24,6 +24,10 @@ internal class SonicUnleashedGauges : GameGauges() {
         if (has("floor", "ring")) add(Item.Map)
     }
 
+    /** Another part of the stage has another floor and else the same pictures, so all stay until that is there. */
+    override fun beside(scene: Int, other: Int) = scene shr 16 == other shr 16
+    override val ofMap get() = listOf(Field.Scene, Field.East, Field.North, Field.MapSide, Field.Turned)
+
     override val bar = BarColours(0xff12104a.toInt(), 0xfff2f6ff.toInt(), 0xff8ccfff.toInt())
 
     private val shape = Path()
@@ -278,10 +282,10 @@ internal class SonicUnleashedGauges : GameGauges() {
         shape.rewind()
         shape.addCircle(MAP_X, MIDDLE_Y, INSIDE * k, Path.Direction.CW)
         canvas.clipPath(shape)
-        canvas.rotate(v.value(FLOOR_TURN) / 10f, MAP_X, MIDDLE_Y)
-        val radius = v.value(FLOOR_RADIUS) / 100f
+        canvas.rotate(v[Field.Turned] / 10f, MAP_X, MIDDLE_Y)
+        val radius = v[Field.MapSide] / 100f
         pictures.draw(
-            canvas, "floor", MAP_X - (v.value(FLOOR_X) / 100f + radius) * k, MIDDLE_Y - (v.value(FLOOR_Y) / 100f + radius) * k,
+            canvas, "floor", MAP_X - (v[Field.East] / 100f + radius) * k, MIDDLE_Y - (v[Field.North] / 100f + radius) * k,
             2 * radius * k, 2 * radius * k,
         )
         canvas.restore()
@@ -327,12 +331,8 @@ internal class SonicUnleashedGauges : GameGauges() {
         const val RAGE = 11
         const val SUNS = 12
         const val MOONS = 13
-        const val FLOOR_X = 14
-        const val FLOOR_Y = 15
-        const val FLOOR_RADIUS = 16
-        const val FLOOR_TURN = 17
-        const val RING_TURN = 18
-        const val ARROW_TURN = 19
+        const val RING_TURN = 14
+        const val ARROW_TURN = 15
 
         const val CLOCK = 1
         const val TARGET = 2

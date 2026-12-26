@@ -976,8 +976,10 @@ namespace GamePanels
 		HEROES_BURNING,
 	};
 
-	/// What Points holds in Sonic Unleashed. Shares are in thousandths, times in thousandths of a second, places on the map in
-	/// hundredths of its unit and turns in tenths of a degree, clockwise.
+	/// What Points holds in Sonic Unleashed. Shares are in thousandths, times in thousandths of a second and turns in tenths of a
+	/// degree, clockwise. East and North are where he is on the picture "floor", from its middle to the right and down, and MapSide is
+	/// how far that goes from there to each side, all in hundredths of the map's unit. Turned is how far the game turns it, also in
+	/// tenths of a degree.
 	enum UnleashedValue : u32
 	{
 		UNLEASHED_PARTS, // what the game shows now, an UnleashedPart each
@@ -994,10 +996,6 @@ namespace GamePanels
 		UNLEASHED_RAGE, // the gauge below it
 		UNLEASHED_SUNS,
 		UNLEASHED_MOONS,
-		UNLEASHED_FLOOR_X, // where he is on the picture "floor", from its middle
-		UNLEASHED_FLOOR_Y,
-		UNLEASHED_FLOOR_RADIUS, // from the middle of the picture to its sides
-		UNLEASHED_FLOOR_TURN,
 		UNLEASHED_RING_TURN,
 		UNLEASHED_ARROW_TURN,
 	};
