@@ -417,6 +417,16 @@ TEST(GamePanels, SpiderMan2002ShowsTheChaseAndTheLetters)
 	mem.Put<u32>(FIRST, 0x63);
 	mem.Put<u32>(FIRST + 0x1000, 0x62);
 	EXPECT_EQ(Value(mem, SPIDER_2002_KEYS), 0xaf);
+	const char* letters[] = {"a_green", "b_blue", "c_yellow", "d_red"};
+	for (u32 i = 0; i < std::size(letters); i++)
+	{
+		for (const bool lit : {false, true})
+		{
+			mem = OnTheRoof();
+			AddPicture(mem, 0, std::string(letters[i]) + (lit ? "_on" : "_off"));
+			EXPECT_EQ(Value(mem, SPIDER_2002_KEYS), (lit ? 0x11 : 1) << i) << letters[i] << lit;
+		}
+	}
 }
 
 TEST(GamePanels, SpiderMan2002HasAPageOnlyInPlay)
