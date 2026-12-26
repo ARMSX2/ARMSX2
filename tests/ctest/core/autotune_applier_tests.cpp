@@ -595,6 +595,37 @@ TEST(AutoTuneApplier, ExhaustedAndReportsSayTheBottleneck)
 	EXPECT_FALSE(f.env.logs.empty());
 }
 
+TEST(AutoTuneApplier, AVerdictsLogLineGivesTheFiguresItWasJudgedBy)
+{
+	Fixture f;
+	AutoTuneAction a;
+	a.kind = Kind::ReportBottleneck;
+	a.bottleneck = AutoTuneBottleneck::Iop;
+	a.evidence.windows = 4;
+	a.evidence.mean.speed_pct = 62.4;
+	a.evidence.mean.ee_pct = 65.0;
+	a.evidence.mean.mtgs_pct = 24.6;
+	a.evidence.mean.mtvu_pct = 52.0;
+	a.evidence.mean.iop_pct = 81.0;
+	a.evidence.mean.gpu_pct = 25.0;
+	a.evidence.mean.has_gpu_timer = true;
+	a.evidence.mean.ee_wait_gs_ratio = 0.0;
+	a.evidence.mean.ee_wait_iop_ratio = 0.31;
+	a.evidence.gs_wait_windows = 3;
+	a.evidence.iop_wait_windows = 3;
+	f.applier.Execute(a);
+	const std::string figures = "(4 windows: speed 62%, EE 65%, GS 25%, GS back 0%, VU1 52%, IOP 81%, GPU 25%, "
+								"GPU waits 0.00/vsync, EE waits for GS 0% (3), VU1 unmeasured, IOP 31% (3))";
+	EXPECT_EQ(f.env.logs.back(), "IOP is the bottleneck; none of the settings auto-tune changes can help " + figures);
+
+	a.kind = Kind::Unclassified;
+	a.evidence.mean.has_gpu_timer = false;
+	f.applier.Execute(a);
+	EXPECT_EQ(f.env.logs.back().rfind("running slow, but no thread or GPU stands out; nothing to try (4 windows: ", 0), 0u)
+		<< f.env.logs.back();
+	EXPECT_NE(f.env.logs.back().find("GPU unmeasured"), std::string::npos) << f.env.logs.back();
+}
+
 TEST(AutoTuneApplier, NothingIsAppliedForNoAction)
 {
 	Fixture f;

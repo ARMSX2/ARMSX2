@@ -956,6 +956,9 @@ TEST(AutoTuneController, IopBoundIsReportedOnceAndNothingIsTried)
 	const AutoTuneAction a = rig.WarmAndTrigger(w);
 	EXPECT_EQ(a.kind, Kind::ReportBottleneck);
 	EXPECT_EQ(a.bottleneck, AutoTuneBottleneck::Iop);
+	EXPECT_EQ(a.evidence.windows, 4u);
+	EXPECT_EQ(a.evidence.iop_wait_windows, 0u);
+	EXPECT_DOUBLE_EQ(a.evidence.mean.iop_pct, 95.0);
 	rig.FeedFor(w, 60.0);
 	EXPECT_EQ(rig.Count(Kind::StartTrial), 0u);
 }

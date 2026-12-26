@@ -498,6 +498,8 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 
 	AutoTuneAction action;
 	action.bottleneck = bottleneck;
+	const AutoTuneEvidence evidence = {mean, static_cast<uint32_t>(n), static_cast<uint32_t>(n_wgs),
+		static_cast<uint32_t>(n_wvu), static_cast<uint32_t>(n_wiop)};
 	// Whatever this diagnosis finds, it is what auto-tune has left: a lever below sets it again.
 	m_left_to_try = false;
 
@@ -507,6 +509,7 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 			return action;
 		m_unclassified_cooldown = m_policy.unclassified_cooldown_seconds;
 		action.kind = AutoTuneAction::Kind::Unclassified;
+		action.evidence = evidence;
 		return action;
 	}
 
@@ -517,6 +520,7 @@ AutoTuneAction AutoTuneController::Diagnose(const AutoTuneLeverState& state)
 			return action;
 		reported = true;
 		action.kind = AutoTuneAction::Kind::ReportBottleneck;
+		action.evidence = evidence;
 		return action;
 	}
 

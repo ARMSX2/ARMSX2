@@ -153,6 +153,27 @@ void AutoTuneApplier::RestoreTrialKey()
 	m_trial_previous.reset();
 }
 
+namespace
+{
+	std::string DescribeWait(const std::optional<double>& ratio, uint32_t windows)
+	{
+		return ratio ? fmt::format("{:.0f}% ({})", *ratio * 100.0, windows) : std::string("unmeasured");
+	}
+
+	// The figures of a verdict, so that a log with one in it shows why. Thread and GPU figures are percent of the
+	// window; a wait is the share of its time the EE thread spent in it, with the number of windows that measured it.
+	std::string DescribeEvidence(const AutoTuneEvidence& e)
+	{
+		const AutoTuneWindow& m = e.mean;
+		return fmt::format("{} windows: speed {:.0f}%, EE {:.0f}%, GS {:.0f}%, GS back {:.0f}%, VU1 {:.0f}%, IOP {:.0f}%, GPU {}, "
+						   "GPU waits {:.2f}/vsync, EE waits for GS {}, VU1 {}, IOP {}",
+			e.windows, m.speed_pct, m.ee_pct, m.mtgs_pct, m.gs_back_pct, m.mtvu_pct, m.iop_pct,
+			m.has_gpu_timer ? fmt::format("{:.0f}%", m.gpu_pct) : std::string("unmeasured"), m.gpu_waits_per_frame,
+			DescribeWait(m.ee_wait_gs_ratio, e.gs_wait_windows), DescribeWait(m.ee_wait_vu1_ratio, e.vu1_wait_windows),
+			DescribeWait(m.ee_wait_iop_ratio, e.iop_wait_windows));
+	}
+} // namespace
+
 void AutoTuneApplier::Execute(const AutoTuneAction& action)
 {
 	using Kind = AutoTuneAction::Kind;
@@ -176,7 +197,8 @@ void AutoTuneApplier::Execute(const AutoTuneAction& action)
 		case Kind::ReportBottleneck:
 		{
 			const bool vu1 = action.bottleneck == AutoTuneBottleneck::Vu1;
-			m_env.Log(fmt::format("{} is the bottleneck; none of the settings auto-tune changes can help", AutoTuneBottleneckName(action.bottleneck)));
+			m_env.Log(fmt::format("{} is the bottleneck; none of the settings auto-tune changes can help ({})",
+				AutoTuneBottleneckName(action.bottleneck), DescribeEvidence(action.evidence)));
 			if (vu1)
 				m_env.ShowMessage(std::string(TRANSLATE_SV("AutoTune", "Auto-tune: VU1 is the bottleneck. None of the settings it can change would help.")));
 			else
@@ -185,7 +207,7 @@ void AutoTuneApplier::Execute(const AutoTuneAction& action)
 		}
 
 		case Kind::Unclassified:
-			m_env.Log("running slow, but no thread or GPU stands out; nothing to try");
+			m_env.Log(fmt::format("running slow, but no thread or GPU stands out; nothing to try ({})", DescribeEvidence(action.evidence)));
 			break;
 
 		case Kind::Exhausted:
