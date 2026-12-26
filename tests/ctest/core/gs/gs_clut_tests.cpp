@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <vector>
 
 namespace
 {
@@ -415,6 +416,63 @@ TEST_F(GSClutTest, TheAlphaRangeIsThatOfTheExpandedEntries)
 		m_clut->GetAlphaMinMax32(amin, amax);
 		ASSERT_EQ(amin, lo) << "trial " << trial << " cpsm " << cpsm << " psm " << psm;
 		ASSERT_EQ(amax, hi) << "trial " << trial << " cpsm " << cpsm << " psm " << psm;
+	}
+}
+
+// The pixels a load says it reads are the pixels it reads: with any other changed the palette is the same, and with those
+// changed it is not. In every entry and index width, from blocks and from a row of a buffer.
+TEST_F(GSClutTest, ALoadReadsTheRectangleItNames)
+{
+	const auto load = [this](const GIFRegTEX0& t, const GIFRegTEXCLUT& tc) {
+		m_clut->Reset();
+		m_clut->WriteDecision(t, tc);
+		m_clut->WriteLoad(t, tc);
+		m_clut->Read32(t, m_texa);
+		return Snapshot();
+	};
+	u32* const vm = m_mem->vm32();
+	constexpr u32 WORDS = GSLocalMemory::m_vmsize / 4;
+	std::vector<u32> random(WORDS);
+	u32 state = 1;
+	std::generate(random.begin(), random.end(), [&state]() { return state = state * 1664525u + 1013904223u; });
+
+	for (const u32 cpsm : {u32(PSMCT32), u32(PSMCT24), u32(PSMCT16), u32(PSMCT16S), 0x03u, 0x08u, 0x0Bu})
+	{
+		for (const u32 psm : {PSMT8, PSMT4, PSMT8H, PSMT4HL})
+		{
+			for (const u32 csm : {0u, 1u})
+			{
+				GIFRegTEX0 t = ClutTEX0(0x47, cpsm, 0, 1, psm);
+				t.CSM = csm;
+				GIFRegTEXCLUT tc = {};
+				tc.CBW = 10;
+				tc.COU = csm ? 5 : 0;
+				tc.COV = csm ? 77 : 0;
+				GIFRegBITBLTBUF from = {};
+				const GSVector4i r = GSClut::GetLoadRect(t, tc, from);
+				SCOPED_TRACE(::testing::Message() << "cpsm " << cpsm << " psm " << psm << " csm " << csm);
+				ASSERT_FALSE(r.rempty());
+
+				// Which words the rectangle is in: a word is a pixel or two.
+				std::vector<bool> named(WORDS);
+				const GSOffset off = m_mem->GetOffset(from.SBP, from.SBW, from.SPSM);
+				const int per_word = 32 / GSLocalMemory::m_psm[from.SPSM].bpp;
+				for (int y = r.top; y < r.bottom; y++)
+				{
+					for (int x = r.left; x < r.right; x++)
+						named[off.pa(x, y) / per_word] = true;
+				}
+
+				std::copy(random.begin(), random.end(), vm);
+				const std::array<u32, 256> palette = load(t, tc);
+				for (u32 i = 0; i < WORDS; i++)
+					vm[i] = named[i] ? random[i] : ~random[i];
+				EXPECT_EQ(load(t, tc), palette) << "read pixels outside the rectangle";
+				for (u32 i = 0; i < WORDS; i++)
+					vm[i] = named[i] ? ~random[i] : random[i];
+				EXPECT_NE(load(t, tc), palette) << "read none of the rectangle";
+			}
+		}
 	}
 }
 

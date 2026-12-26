@@ -5134,50 +5134,10 @@ void GSState::ExecClutLoadRecord(const GSBackQueue::ClutLoadRecord& rec)
 	// waits for rasterizer threads still drawing into it, the hardware renderer reads back
 	// targets that overlap it. This runs here rather than at submit because only the object
 	// that owns local memory can do either.
-	const GIFRegTEX0& TEX0 = rec.TEX0;
 	GIFRegBITBLTBUF BITBLTBUF = {};
-	GSVector4i r;
-
-	if (TEX0.CSM == 0)
-	{
-		BITBLTBUF.SBP = TEX0.CBP;
-		BITBLTBUF.SBW = 1;
-		BITBLTBUF.SPSM = TEX0.CPSM;
-
-		r.left = 0;
-		r.top = 0;
-		r.right = GSLocalMemory::m_psm[TEX0.CPSM].bs.x;
-		r.bottom = GSLocalMemory::m_psm[TEX0.CPSM].bs.y;
-
-		int blocks = 4;
-
-		if (GSLocalMemory::m_psm[TEX0.CPSM].trbpp == 16)
-			blocks >>= 1;
-
-		if (GSLocalMemory::m_psm[TEX0.PSM].trbpp == 4)
-			blocks >>= 1;
-
-		// Invalidating videomem is slow, so *only* do it when it's definitely a CLUT draw in HW mode.
-		for (int j = 0; j < blocks; j++, BITBLTBUF.SBP++)
-		{
-			if (!InvalidateLocalMem(BITBLTBUF, r, true))
-				return;
-		}
-	}
-	else
-	{
-		BITBLTBUF.SBP = TEX0.CBP;
-		BITBLTBUF.SBW = rec.TEXCLUT.CBW;
-		BITBLTBUF.SPSM = TEX0.CPSM;
-
-		r.left = rec.TEXCLUT.COU;
-		r.top = rec.TEXCLUT.COV;
-		r.right = r.left + GSLocalMemory::m_psm[TEX0.CPSM].pal;
-		r.bottom = r.top + 1;
-
-		if (!InvalidateLocalMem(BITBLTBUF, r, true))
-			return;
-	}
+	const GSVector4i r = GSClut::GetLoadRect(rec.TEX0, rec.TEXCLUT, BITBLTBUF);
+	if (!InvalidateLocalMem(BITBLTBUF, r, true))
+		return;
 
 	// The load decision (which palette is current, and that it is clean) was recorded on the
 	// submitting object. With multi-threading on that is the front, and the draw-time palette

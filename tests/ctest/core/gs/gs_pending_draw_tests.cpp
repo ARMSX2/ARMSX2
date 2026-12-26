@@ -117,10 +117,11 @@ namespace
 		}
 
 		void InvalidateVideoMem(const GIFRegBITBLTBUF&, const GSVector4i&) override { m_order += "upload "; }
-		bool InvalidateLocalMem(const GIFRegBITBLTBUF&, const GSVector4i&, bool clut) override
+		bool InvalidateLocalMem(const GIFRegBITBLTBUF&, const GSVector4i& r, bool clut) override
 		{
+			m_read_rect = r;
 			const char* const what = clut ? "palette " : "read ";
-			if (!m_order.ends_with(what)) // a palette asks once a block
+			if (!m_order.ends_with(what)) // a palette may ask for several rectangles
 				m_order += what;
 			return true;
 		}
@@ -390,6 +391,7 @@ namespace
 
 		std::vector<DrawSeen> m_draws;
 		std::string m_order;
+		GSVector4i m_read_rect = GSVector4i::zero(); ///< of the last InvalidateLocalMem
 		bool m_line_coverage_is_vertex_alpha = true;
 		u32 m_depth = 0; // of the vertices that name no road
 
@@ -582,6 +584,29 @@ TEST_F(GsPendingDraw, ADrawThatReadsItsOwnTargetIsSplit)
 
 // Right after the undrawn primitives, and after a drawn one has gone on with the draw. The draw ends for a change of the
 // registers, as at a primitive that is drawn.
+// A palette that lies in a buffer as a row of pixels. The renderer is told which pixels the load is about to read: the
+// software renderer waits for the threads that still draw there.
+TEST_F(GsPendingDraw, APaletteInABufferNamesThePixelsItReads)
+{
+	DrawProbe p;
+	GIFReg r = {};
+	r.TEXCLUT.CBW = 10;
+	r.TEXCLUT.COU = 4;
+	r.TEXCLUT.COV = 100;
+	p.Reg(GIF_A_D_REG_TEXCLUT, r);
+	r.U64 = 0;
+	r.TEX0.TBP0 = kTextureBlock;
+	r.TEX0.TBW = 2;
+	r.TEX0.PSM = PSMT8;
+	r.TEX0.CPSM = PSMCT16;
+	r.TEX0.CBP = kPaletteBlock;
+	r.TEX0.CSM = 1;
+	r.TEX0.CLD = 1;
+	p.Reg(GIF_A_D_REG_TEX0_1, r);
+	EXPECT_TRUE(p.m_read_rect.eq(GSVector4i(64, 100, 64 + 256, 101)))
+		<< p.m_read_rect.x << "," << p.m_read_rect.y << " to " << p.m_read_rect.z << "," << p.m_read_rect.w;
+}
+
 TEST_F(GsPendingDraw, AnAccessComesAfterTheDraw)
 {
 	alignas(16) u8 out[64];
