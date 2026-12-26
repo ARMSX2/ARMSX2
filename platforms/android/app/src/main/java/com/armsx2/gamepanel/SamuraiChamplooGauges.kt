@@ -6,6 +6,7 @@ package com.armsx2.gamepanel
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
@@ -60,13 +61,13 @@ internal class SamuraiChamplooGauges : GameGauges() {
 
     private fun Pen.money(v: GamePanelFrame, k: Float) {
         picture("money", 640f, 0f, 640f, PLATE_HEIGHT * k)
-        digits(RED, "%06d".format(v.value(GOLD)), 18f, 26.5f, k)
-        digits(RED, "%06d".format(v.value(COINS)), 81f, 26.5f, k)
-        digits(YELLOW, "%06d".format(v.value(TRICK)), 18f, 62.5f, k)
+        digits(RED, padded(v.value(GOLD), 6), 18f, 26.5f, k)
+        digits(RED, padded(v.value(COINS), 6), 81f, 26.5f, k)
+        digits(YELLOW, padded(v.value(TRICK), 6), 18f, 62.5f, k)
         // The game shows its seconds like this, with a space after the hundreds.
         val seconds = v.value(SECONDS)
         digits(PINK, "${seconds / 100}", 101f, 62.5f, k)
-        digits(PINK, "%02d".format(seconds % 100), 114f, 62.5f, k)
+        digits(PINK, padded(seconds % 100, 2), 114f, 62.5f, k)
     }
 
     private fun Pen.digits(sheet: Sheet, text: String, x: Float, y: Float, k: Float) {
@@ -203,6 +204,9 @@ internal class SamuraiChamplooGauges : GameGauges() {
 
         /** How many of ten lamps the game lights for so many thousandths. */
         fun lampsLit(share: Int) = ((share * 10 + 500) / 1000).coerceIn(0, 10)
+
+        /** With the digits that the game's pictures have, whatever the device's language writes. */
+        fun padded(value: Int, digits: Int) = "%0${digits}d".format(Locale.ROOT, value)
 
         private val HEROES = listOf("jin", "mugen", "worso")
         private val BUTTONS = listOf("square", "triangle", "circle", "cross")

@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class DrakengardGaugesTest {
     private val sheet = DrakengardGauges.NEEDED.associateWith { Bitmap.createBitmap(160, 24, Bitmap.Config.ARGB_8888) }
@@ -22,6 +23,18 @@ class DrakengardGaugesTest {
         val gauges = DrakengardGauges()
         assertEquals(setOf(Item.Map, Item.Health, Item.Magic, Item.Style, Item.Score), gauges.draws(all))
         for (name in sheet.keys) assertEquals(name, emptySet<Item>(), gauges.draws(Pictures(sheet - name)))
+    }
+
+    @Test fun theTimeHasTheGamesDigitsInEveryLanguage() {
+        val before = Locale.getDefault()
+        try {
+            for (language in listOf("en-US", "ar-EG", "fa-IR")) {
+                Locale.setDefault(Locale.forLanguageTag(language))
+                assertEquals("07", DrakengardGauges.twoDigits(7))
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test fun namesTheWeaponAndSaysWhatItNeeds() {

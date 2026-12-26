@@ -6,6 +6,7 @@ package com.armsx2.gamepanel
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import java.util.Locale
 
 /** Drakengard: the mission's painted map with every soldier on it, and beside it the state of Caim and his weapon. */
 internal class DrakengardGauges : GameGauges() {
@@ -119,8 +120,8 @@ internal class DrakengardGauges : GameGauges() {
     private fun Pen.time(seconds: Int, middle: Float, y: Float, size: Float) {
         val cell = size * 2 / 3
         val gap = cell / 2
-        pictures.text(canvas, DIGITS, "%02d".format(seconds / 60), middle - gap / 2 - cell * 2, y, cell, size, 0)
-        pictures.text(canvas, DIGITS, "%02d".format(seconds % 60), middle + gap / 2, y, cell, size, 0)
+        pictures.text(canvas, DIGITS, twoDigits(seconds / 60), middle - gap / 2 - cell * 2, y, cell, size, 0)
+        pictures.text(canvas, DIGITS, twoDigits(seconds % 60), middle + gap / 2, y, cell, size, 0)
         for (part in listOf(.36f, .7f)) disc(middle, y + size * part, size / 14, YELLOW)
     }
 
@@ -146,6 +147,9 @@ internal class DrakengardGauges : GameGauges() {
         val NEEDED = listOf("field", "digits", "chain", "owl", "soldier", "target", "hero", "paper", "dragon", "emblem")
         private val DRAWN = setOf(Item.Map, Item.Health, Item.Magic, Item.Style, Item.Score)
         private val DIGITS = Sheet("digits", "0123456789", 10, 16, 24)
+
+        /** With the digits that the game's picture has, whatever the device's language writes. */
+        fun twoDigits(value: Int) = "%02d".format(Locale.ROOT, value)
 
         private const val BEADS = 10
         private const val HEALTH_COLOUR = 0xe8d62a

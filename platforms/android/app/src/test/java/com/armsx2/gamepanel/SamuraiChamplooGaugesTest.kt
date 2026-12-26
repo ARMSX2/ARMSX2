@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class SamuraiChamplooGaugesTest {
     private val sheet = SamuraiChamplooGauges.NEEDED.associateWith { Bitmap.createBitmap(80, 48, Bitmap.Config.ARGB_8888) }
@@ -21,6 +22,19 @@ class SamuraiChamplooGaugesTest {
         )
         assertEquals(10, sheet.size)
         for (name in sheet.keys) assertEquals(name, emptySet<Item>(), gauges.draws(Pictures(sheet - name)))
+    }
+
+    @Test fun numbersHaveTheGamesDigitsInEveryLanguage() {
+        val before = Locale.getDefault()
+        try {
+            for (language in listOf("en-US", "ar-EG", "fa-IR")) {
+                Locale.setDefault(Locale.forLanguageTag(language))
+                assertEquals("000123", SamuraiChamplooGauges.padded(123, 6))
+                assertEquals("07", SamuraiChamplooGauges.padded(7, 2))
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test fun lightsAsManyLampsAsTheGame() {
