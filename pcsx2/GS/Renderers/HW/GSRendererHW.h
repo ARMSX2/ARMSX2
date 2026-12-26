@@ -342,6 +342,7 @@ private:
 		bool rt_new_alpha_via_union = false;
 		u8 exact_drop = 0;
 		bool alpha_written = false; ///< the frame-mask stage's colormask.wa, as the range was given it
+		bool black_palette = false; ///< The palette can supply zero for Cs in the blend.
 		u8 zmsk = 0; ///< ZBUF.ZMSK as the range saw it
 		u32 requested_alpha_fbmask = 0; ///< RequestedAlphaFbMask(), as the range was given it
 		GSAlphaKnownRects::ForDraw exact_drop_known{};
@@ -397,8 +398,8 @@ private:
 	u32 EmulateChannelShuffle(GSTextureCache::Target* src, bool test_only, GSTextureCache::Target* rt = nullptr);
 	/// `rt_alpha` is the target's alpha range as the blend sees it (CalculateAlphaRange).
 	void EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEOptions& date_options, GSTextureCache::Target* rt,
-		const GSTextureCache::Source* tex, bool can_scale_rt_alpha, bool& new_rt_alpha_scale);
-	/// Whether the source is a texture with an all-black palette, known on the CPU.
+		bool black_palette, bool can_scale_rt_alpha, bool& new_rt_alpha_scale);
+	/// Whether the source is known black for (Cs - Cd) * As + Cd with As above one.
 	bool IsBlackPaletteSource(const GSTextureCache::Source* tex);
 	/// The draw's alpha range for the derivation: every read of it is recorded (GSDrawRows::AlphaBound).
 	GSDrawRows::AlphaRange DrawAlpha();

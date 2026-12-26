@@ -147,6 +147,24 @@ TEST_F(GSClutTest, CSAOrsIntoTheGroupForT32I8)
 	}
 }
 
+TEST_F(GSClutTest, BlackPaletteFollowsTheExpandedEntryRange)
+{
+	// Only the last of 256 entries has colour. The first 16 have alpha only.
+	for (int y = 0; y < 16; y++)
+		for (int x = 0; x < 16; x++)
+			m_mem->WritePixel32(x, y, 0x80000000, 0, 1);
+	m_mem->WritePixel32(15, 15, 0x80000001, 0, 1);
+	const GIFRegTEX0 wide = ClutTEX0(0, PSMCT32, 0, 1, PSMT8);
+	Load(wide);
+	EXPECT_FALSE(m_clut->IsBlack32());
+
+	// Reinterpret the same loaded palette without writing it again.
+	m_clut->Read32(ClutTEX0(0, PSMCT32, 0, 0, PSMT4), m_texa);
+	EXPECT_TRUE(m_clut->IsBlack32());
+	m_clut->Read32(wide, m_texa);
+	EXPECT_FALSE(m_clut->IsBlack32());
+}
+
 // The 32-bit CSM1 loads checked against the actual palette layout, entry by entry.
 TEST_F(GSClutTest, T32I8LoadsEveryEntryFromItsTexel)
 {

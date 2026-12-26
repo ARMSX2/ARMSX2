@@ -389,6 +389,7 @@ void GSClut::Read32(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA)
 		m_read.TEXA = TEXA;
 		m_read.dirty = false;
 		m_read.adirty = true;
+		m_read.black_valid = false;
 		m_read_serial++;
 
 		u16* clut = m_clut;
@@ -507,13 +508,18 @@ void GSClut::Read32(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA)
 	}
 }
 
-bool GSClut::IsBlack32() const
+bool GSClut::IsBlack32()
 {
+	if (m_read.black_valid)
+		return m_read.black;
+
 	const u32 count = (GSLocalMemory::m_psm[m_read.TEX0.PSM].pal == 256) ? 256 : 16;
 	u32 any = 0;
 	for (u32 i = 0; i < count; i++)
 		any |= m_buff32[i];
-	return (any & 0x00FFFFFF) == 0;
+	m_read.black = (any & 0x00FFFFFF) == 0;
+	m_read.black_valid = true;
+	return m_read.black;
 }
 
 void GSClut::GetAlphaMinMax32(int& amin_out, int& amax_out)

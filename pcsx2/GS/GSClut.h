@@ -40,6 +40,8 @@ class alignas(32) GSClut final : public GSAlignedClass<32>
 		GIFRegTEXA TEXA;
 		bool dirty;
 		bool adirty;
+		bool black_valid;
+		bool black;
 		int amin, amax;
 		bool IsDirty(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA);
 	} m_read = {};
@@ -125,7 +127,7 @@ public:
 	static bool GPUPaletteRoadIsExact(u32 PSM, u32 CPSM, u32 CSA, u32 CSM);
 	void GetAlphaMinMax32(int& amin, int& amax);
 	/// Whether every entry's colour is black. Call only after Read32.
-	bool IsBlack32() const;
+	bool IsBlack32();
 
 	u32 operator[](size_t i) const { return m_buff32[i]; }
 

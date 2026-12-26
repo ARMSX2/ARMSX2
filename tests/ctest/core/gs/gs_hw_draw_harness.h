@@ -333,7 +333,7 @@ namespace GSHWDrawHarness
 
 		/// A 640x448 frame at `fbp` with no depth test, no alpha test and no blending, and one
 		/// vertex colour for the batch.
-		static void Environment(Packet& p, u32 fbp, u32 frame_psm)
+		static void Environment(Packet& p, u32 fbp, u32 frame_psm, u32 fbmask = 0)
 		{
 			GIFReg r = {};
 
@@ -349,6 +349,7 @@ namespace GSHWDrawHarness
 			r.FRAME.FBP = fbp;
 			r.FRAME.FBW = 10;
 			r.FRAME.PSM = frame_psm;
+			r.FRAME.FBMSK = fbmask;
 			p.Reg(GIF_A_D_REG_FRAME_1, r);
 
 			r.U64 = 0;
