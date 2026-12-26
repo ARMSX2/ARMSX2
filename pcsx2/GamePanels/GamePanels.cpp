@@ -97,6 +97,7 @@ namespace GamePanels
 			{"SLUS-20066", 0xA880AE9B, Game::HalfLife, HALF_LIFE_PANEL},
 			{"SLUS-21785", 0xE01F57EC, Game::LegoBatman, LEGO_BATMAN_PANEL},
 			{"SLUS-20909", 0x8CFAB4EA, Game::CrashTwinsanity, CRASH_TWINSANITY_PANEL},
+			{"SLUS-20709", 0x24280F22, Game::SinTzu, SIN_TZU_PANEL},
 		};
 	} // namespace
 

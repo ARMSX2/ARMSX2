@@ -194,6 +194,7 @@ namespace GamePanels
 	extern const Panel HALF_LIFE_PANEL;
 	extern const Panel LEGO_BATMAN_PANEL;
 	extern const Panel CRASH_TWINSANITY_PANEL;
+	extern const Panel SIN_TZU_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);
