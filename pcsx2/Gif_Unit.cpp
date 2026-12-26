@@ -277,6 +277,32 @@ void Gif_Path::DropPendingPackets()
 		vu1Thread.semaXGkick.TryWait();
 }
 
+void Gif_Unit::MovePath1ToVu1Thread()
+{
+	Gif_Path& path = gifPath[GIF_PATH_1];
+	// The thread does not follow the parser's state, and Execute() drops the command for a program's packet unless the
+	// path is idle.
+	path.state = GIF_PATH_IDLE;
+
+	// Whole packets that waited for the GIF become a program's output, to be sent ahead of the next one's.
+	if (!VU1.xgkickenable && path.curSize != path.gsPack.offset)
+	{
+		path.ExecuteGSPacketMTVU();
+		path.FinishGSPacketMTVU();
+		path.mtvu.fakePackets++;
+		vu1Thread.semaXGkick.Post();
+		return;
+	}
+
+	// Part way through a kick the front stays in the path, and ExecuteGSPacketMTVU() takes it with the rest. Until
+	// then, as when the path holds nothing, there is nothing to send, so it gives the GIF up.
+	if (stat.APATH == 1 && !path.mtvu.fakePackets)
+	{
+		stat.APATH = 0;
+		stat.OPH = 0;
+	}
+}
+
 bool SaveStateBase::gifPathFreeze(u32 path)
 {
 
@@ -354,14 +380,6 @@ bool SaveStateBase::gifFreeze()
 	Freeze(gifUnit.lastTranType);
 	if (!gifPathFreeze(GIF_PATH_1) || !gifPathFreeze(GIF_PATH_2) || !gifPathFreeze(GIF_PATH_3))
 		return false;
-	if (!IsSaving())
-	{
-		if (m_vu1_thread != THREAD_VU1)
-		{
-			DevCon.Warning("gifUnit: MTVU Mode has switched between save/load state");
-			// ToDo: gifUnit.SwitchMTVU(m_vu1_thread);
-		}
-	}
-
+	// A state saved without the VU1 thread and loaded with it is put right by vu1StateLoaded(), once all of VU1 is loaded.
 	return true;
 }

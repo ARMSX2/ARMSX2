@@ -51,6 +51,7 @@ void vif1MtvuChanged(bool was_mtvu)
 		// Both masks may have changed while the worker was disabled.
 		vu1Thread.WriteRow(vif1);
 		vu1Thread.WriteCol(vif1);
+		gifUnit.MovePath1ToVu1Thread();
 	}
 	else
 	{

@@ -544,14 +544,18 @@ struct Gif_Path
 		}
 		for (;;)
 		{ // needed to be processed by pcsx2...
-			if (curOffset + 16 > curSize)
-				break;
-			gifTag.setTag(&buffer[curOffset], 1);
+			// A tag is under way already when the VU1 thread was switched on part way through an A+D list.
+			if (!gifTag.isValid)
+			{
+				if (curOffset + 16 > curSize)
+					break;
+				gifTag.setTag(&buffer[curOffset], 1);
 
-			if (!gifTag.hasAD && curOffset + 16 + gifTag.len > curSize)
-				break;
-			TraceAcceptedTag();
-			incTag(curOffset, gsPack.size, 16); // Tag Size
+				if (!gifTag.hasAD && curOffset + 16 + gifTag.len > curSize)
+					break;
+				TraceAcceptedTag();
+				incTag(curOffset, gsPack.size, 16); // Tag Size
+			}
 
 			if (gifTag.hasAD)
 			{ // Only can be true if GIF_FLG_PACKED
@@ -570,9 +574,8 @@ struct Gif_Path
 			}
 			else
 				incTag(curOffset, gsPack.size, gifTag.len); // Data length
+			gifTag.isValid = false;
 			if (curOffset >= curSize)
-				break;
-			if (gifTag.tag.EOP)
 				break;
 		}
 		pxAssert(curOffset == curSize);
@@ -848,6 +851,11 @@ struct Gif_Unit
 		ret |= (p3 && stat.P3Q) << 2;
 		return ret;
 	}
+
+	// Path 1 goes from VU1 on the EE thread to VU1 on its own thread: at the settings change, or at the load of a state
+	// saved without the thread. Call it on the EE thread while the VU1 thread has no program, since from here the two share
+	// path 1. The GS thread may still be reading packets queued earlier.
+	void MovePath1ToVu1Thread();
 
 	// Send processed GS Primitive(s) to the MTGS thread
 	// Note: Only does so if current path fully completed all

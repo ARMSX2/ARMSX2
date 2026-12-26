@@ -7,6 +7,7 @@
 #include "Common.h"
 #include "DebugTools/PinePacket.h"
 #include <cmath>
+#include "Gif_Unit.h"
 #include "VUmicro.h"
 #include "MTVU.h"
 
@@ -132,9 +133,16 @@ void vu1EndThreadProgram()
 void vu1StateLoaded()
 {
 	if (!THREAD_VU1)
+	{
 		vu1EndThreadProgram();
-	else if ((VU0.VI[REG_VPU_STAT].UL & 0x0100) && !(cpuRegs.interrupt & (1 << VU_MTVU_BUSY)))
-		vu1ExecMicro(-1); // saved without the thread (see mtvuFreeze), inside a program: the thread goes on with it
+		return;
+	}
+
+	// A state saved without the thread can have data in path 1, and VU1 inside a program (see mtvuFreeze), which the
+	// thread goes on with.
+	gifUnit.MovePath1ToVu1Thread();
+	if ((VU0.VI[REG_VPU_STAT].UL & 0x0100) && !(cpuRegs.interrupt & (1 << VU_MTVU_BUSY)))
+		vu1ExecMicro(-1);
 }
 
 void MTVUInterrupt()
