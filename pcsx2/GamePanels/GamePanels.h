@@ -621,8 +621,9 @@ namespace GamePanels
 	/// its pixels from its centre, and how far the car is ahead of the player.
 	inline constexpr u32 POINT_COUNT = 64;
 
-	/// After them, for Drakengard only: Nearby soldiers of the mission. Each has its place on the map in 32767ths from the upper left
-	/// corner, to the right in the upper 16 bits and down in the 15 below, and the lowest bit says whether it is a target.
+	/// After them, what only games with very many marks have. In Drakengard they are Nearby soldiers of the mission: each has its place
+	/// on the map in 32767ths from the upper left corner, to the right in the upper 16 bits and down in the 15 below, and the lowest bit
+	/// says whether it is a target. In Manhunt 2 there are Nearby marks of the radar, with MANHUNT_MARK_SIZE numbers each.
 	inline constexpr u32 Crowd = Points + POINT_COUNT;
 	inline constexpr u32 CROWD_COUNT = 384;
 	inline constexpr u32 FRAME_SIZE = Crowd + CROWD_COUNT;

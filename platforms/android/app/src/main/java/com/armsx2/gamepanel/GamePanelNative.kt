@@ -158,7 +158,7 @@ internal class GamePanelFrame {
     companion object {
         const val POINT_COUNT = 64
 
-        /** The soldiers of Drakengard, after the points: GamePanels::Crowd. */
+        /** The soldiers of Drakengard and the marks on Manhunt 2's radar, after the points: GamePanels::Crowd. */
         const val CROWD_COUNT = 384
     }
 }
