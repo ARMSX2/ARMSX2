@@ -52,14 +52,15 @@ class SpiderMan2GaugesTest {
     }
 
     @Test fun thePartsAreCutOutOfTheSheetAndTheBlueOneIsTinted() {
-        val sheet = Bitmap.createBitmap(IntArray(256 * 256) { 0xffffffff.toInt() }, 256, 256, Bitmap.Config.ARGB_8888)
-        val parts = SpiderMan2Gauges().pictures(mapOf("gauge" to sheet))
+        // Each pixel says where it is.
+        val sheet = IntArray(256 * 256) { 0xff000000.toInt() or it }
         for (part in SpiderMan2Gauges.Part.entries) {
-            val image = parts.getValue(part.name)
-            assertEquals(part.w to part.h, image.width to image.height)
-            val pixel = IntArray(1).also { image.getPixels(it, 0, 1, 5, 5, 1, 1) }[0]
-            assertEquals(part.name, if (part == SpiderMan2Gauges.Part.Reflexes) SpiderMan2Gauges.BLUE else -1, pixel)
+            if (part == SpiderMan2Gauges.Part.Reflexes) continue
+            val expected = List(part.w * part.h) { 0xff000000.toInt() or ((part.y + it / part.w) * 256 + part.x + it % part.w) }
+            assertEquals(part.name, expected, part.cut(sheet, 256).toList())
         }
+        val white = SpiderMan2Gauges.Part.Reflexes.cut(IntArray(256 * 256) { -1 }, 256)
+        assertEquals(setOf(SpiderMan2Gauges.BLUE), white.toSet())
         assertEquals(emptyMap<String, Bitmap>(), SpiderMan2Gauges().pictures(emptyMap()))
     }
 }

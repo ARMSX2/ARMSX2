@@ -26,7 +26,9 @@ internal class SpiderMan2Gauges : GameGauges() {
     /** Cuts the parts out of the sheet the game has them on. */
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> {
         val sheet = textures["gauge"] ?: return textures
-        return textures + Part.entries.associate { it.name to it.cut(sheet) }
+        val pixels = IntArray(sheet.width * sheet.height)
+        sheet.getPixels(pixels, 0, sheet.width, 0, 0, sheet.width, sheet.height)
+        return textures + Part.entries.associate { it.name to Bitmap.createBitmap(it.cut(pixels, sheet.width), it.w, it.h, Bitmap.Config.ARGB_8888) }
     }
 
     /** The game keeps its small map until the city is on the panel. */
@@ -158,11 +160,10 @@ internal class SpiderMan2Gauges : GameGauges() {
         Arrow(18, 0, 24, 18), Reflexes(24, 97, 92, 45, BLUE), Jump(208, 75, 23, 78), Spider(126, 102, 52, 52), Hero(188, 114, 12, 12),
         Frame(2, 148, 113, 106), Life(160, 210, 92, 45);
 
-        fun cut(from: Bitmap): Bitmap {
-            val pixels = IntArray(w * h)
-            from.getPixels(pixels, 0, w, x, y, w, h)
-            if (tint != 0) for (i in pixels.indices) pixels[i] = tinted(pixels[i])
-            return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        /** Its pixels out of those of the sheet. */
+        fun cut(sheet: IntArray, width: Int): IntArray = IntArray(w * h) { i ->
+            val pixel = sheet[(y + i / w) * width + x + i % w]
+            if (tint != 0) tinted(pixel) else pixel
         }
 
         private fun tinted(pixel: Int): Int {
