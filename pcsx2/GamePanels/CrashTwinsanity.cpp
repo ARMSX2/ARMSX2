@@ -1,0 +1,204 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Crash Twinsanity, the US disc.
+
+#include "GamePanels/Panel.h"
+
+#include <algorithm>
+#include <bit>
+#include <string>
+
+namespace GamePanels
+{
+	namespace
+	{
+		// ---- The game's own display ----
+
+		/// The object that runs the game. What it does at the moment is a number in the bits from STATE_BIT on.
+		constexpr u32 ROOT = 0x309508, STATE = 4, STATE_BIT = 12, PLAYING = 12;
+
+		/// Its display starts with a bit for each part that must not show, here those of the wumpa fruit and the lives. The game keeps
+		/// all of them at 0. A part that is there already stays for its three seconds.
+		constexpr u32 DISPLAY = 0x5d0, HIDDEN_PARTS = DISPLAY + 4, COUNTERS = 0x300;
+
+		std::vector<Switch> CrashTwinsanitySwitches(const Memory& m)
+		{
+			const Switch counters[] = {{Bit(Item::Score), m.Object(ROOT) + HIDDEN_PARTS, COUNTERS, COUNTERS, 0}};
+			return FixedSwitches(m, counters);
+		}
+
+		// ---- One reading ----
+
+		/// How far the player is. The first two words are packed; from PLACES on there are four bytes for each place, with a bit for
+		/// each gem in the first and one for the crystal in the second.
+		constexpr u32 PROGRESS = DISPLAY + 0x390, PLACES = 0x34, PLACE_COUNT = 16, ALL_GEMS = 0x3f;
+
+		/// Of the display's kinds this is the one with the two counters.
+		constexpr u32 USUAL = 0;
+
+		/// By the number of the stage: the place whose gems it has, and its title. One of them has no place.
+		constexpr struct
+		{
+			s8 place, title;
+		} STAGES[] = {{0, 0}, {1, 4}, {1, 4}, {2, 5}, {3, 6}, {0, 0}, {4, 1}, {5, 7}, {5, 7}, {6, 8}, {7, 9}, {7, 9}, {4, 1}, {8, 2}, {-1, 10},
+			{9, 11}, {9, 11}, {10, 12}, {11, 13}, {8, 2}, {12, 3}, {13, 14}, {14, 15}, {15, 16}, {12, 3}};
+
+		/// What each step of the story adds to the percentage. Every third gem adds one more.
+		constexpr u8 STORY[] = {0, 2, 6, 8, 10, 16, 16, 18, 22, 24, 26, 30, 36, 36, 36, 38, 42, 44, 46, 52, 52, 55, 58, 61, 68};
+
+		bool ReadCrashTwinsanity(const Memory& m, Frame& f)
+		{
+			const u32 root = m.Object(ROOT), progress = root ? m.Object(root + PROGRESS) : 0;
+			if (!progress || (m.Read(root + STATE) >> STATE_BIT & 0x3f) != PLAYING)
+				return false;
+			const u32 counts = m.Read(progress), story = m.Read(progress + 4), stage = story >> 16 & 0x1f, step = story >> 21 & 0x1f;
+			if (stage >= std::size(STAGES) || step >= std::size(STORY))
+				return false;
+			const bool usual = (story & 0xf) == USUAL;
+			s32* out = &f[Points];
+			out[TWIN_WUMPA] = usual ? s32(counts & 0x7f) : -1;
+			out[TWIN_LIVES] = usual ? std::max<s32>((counts >> 7 & 0x7f) - 1, 0) : -1;
+			out[TWIN_HEAD] = std::min<s32>(story >> 8 & 0xf, TWIN_HEADS);
+			out[TWIN_TITLE] = STAGES[stage].title;
+			s32 gems = 0;
+			for (u32 place = 0; place < PLACE_COUNT; place++)
+			{
+				const u32 has = m.Read(progress + PLACES + place * 4);
+				gems += std::popcount(has & ALL_GEMS);
+				out[TWIN_CRYSTALS] += has >> 8 & 1;
+				if (s32(place) == STAGES[stage].place)
+					out[TWIN_GEMS] = has & ALL_GEMS;
+			}
+			out[TWIN_PERCENT] = gems / 3 + STORY[step];
+			return true;
+		}
+
+		// ---- The disc ----
+
+		/// The file that has all others in it, and where in it the pictures are. All are upside down, and in the order in which they
+		/// go to the GS with their colours after them.
+		constexpr const char* PACK = "CRASH6/CRASH.BD";
+		constexpr u32 SECTOR = 2048, PAGE = 8192;
+
+		/// The size of a picture in pixels, how many pages of the GS it takes with its colours, and the block those start at.
+		struct Kind
+		{
+			u16 width, height;
+			u8 pages, colors;
+		};
+
+		/// The colours of the GS go up to 255, but the pictures only half as far, and the game brightens them.
+		u32 ColorOf(u32 color)
+		{
+			const auto brighter = [](u32 value) { return std::min(value & 0xff, 170u) * 3 / 2; };
+			return std::min(color >> 24, 127u) * 255 / 127 << 24 | brighter(color) << 16 | brighter(color >> 8) << 8 | brighter(color >> 16);
+		}
+
+		std::vector<u32> Decoded(const u8* sent, const Kind& kind)
+		{
+			const Buffer memory = InGraphics({sent, kind.pages * PAGE}, 64);
+			std::vector<u32> pixels(kind.width * kind.height);
+			for (int y = 0; y < kind.height; y++)
+			{
+				for (int x = 0; x < kind.width; x++)
+				{
+					const u8 index = memory[Position(x, kind.height - 1 - y, 128, 8)];
+					pixels[y * kind.width + x] = ColorOf(Word(&memory[kind.colors * 256 + Position(index % 16, index / 16, 64, 32) * 4]));
+				}
+			}
+			return pixels;
+		}
+
+		/// A part of the pack, from a byte on that need not be the first of its sector.
+		Buffer Load(const SectorReader& read, const DiscFile& file, u32 from, u32 size)
+		{
+			Buffer data((from % SECTOR + size + SECTOR - 1) / SECTOR * SECTOR);
+			if (file.size / SECTOR < from / SECTOR + data.size() / SECTOR || !read(file.sector + from / SECTOR, data))
+				return {};
+			data.erase(data.begin(), data.begin() + from % SECTOR);
+			return data;
+		}
+
+		/// The commands before a picture's pixels end with how many of them there are, in 16 bytes each.
+		bool IsPicture(const u8* pixels, u32 size)
+		{
+			return Word(pixels - 16) == (0x8000 | size / 16) && Word(pixels - 12) == 0x08000000;
+		}
+
+		constexpr u32 ICONS = 3535951;
+		constexpr Kind ICON = {64, 64, 1, 16}, NARROW_ICON = {32, 64, 1, 4};
+		constexpr struct
+		{
+			const char* name;
+			u32 at;
+			Kind kind = ICON;
+		} ICON_LIST[] = {{"head0", 236}, {"head1", 8788}, {"head2", 17341}, {"head3", 25892}, {"head4", 34443}, {"head5", 42999}, {"nogem", 51560},
+			{"gem0", 60113}, {"gem1", 68664}, {"gem2", 77216}, {"gem3", 85768}, {"gem4", 94321}, {"gem5", 102871}, {"wumpa", 111424, NARROW_ICON},
+			{"crystal", 128534}};
+
+		/// The titles of the four parts of the world, and then those of the levels.
+		constexpr Kind TITLE = {128, 128, 3, 64};
+		constexpr u32 TITLES = 512771, TITLE_PIXELS = 236, TITLE_COUNT = 17, HUBS = 4, HUB_SIZE = 24933, LEVEL_SIZE = 24935;
+
+		bool PublishIcons(const SectorReader& read, const DiscFile& file, const Publish& publish)
+		{
+			const Buffer data = Load(read, file, ICONS, std::end(ICON_LIST)[-1].at + PAGE);
+			return !data.empty() && std::ranges::all_of(ICON_LIST, [&](const auto& icon) {
+				return IsPicture(&data[icon.at], PAGE) &&
+					   publish(icon.name, icon.kind.width, icon.kind.height, -1, Decoded(&data[icon.at], icon.kind));
+			});
+		}
+
+		bool PublishTitles(const SectorReader& read, const DiscFile& file, const Publish& publish)
+		{
+			const Buffer data = Load(read, file, TITLES, HUBS * HUB_SIZE + (TITLE_COUNT - HUBS) * LEVEL_SIZE);
+			if (data.empty())
+				return false;
+			for (u32 i = 0; i < TITLE_COUNT; i++)
+			{
+				const u8* pixels = &data[TITLE_PIXELS + std::min(i, HUBS) * HUB_SIZE + (i - std::min(i, HUBS)) * LEVEL_SIZE];
+				if (!IsPicture(pixels, TITLE.pages * PAGE) ||
+					!publish(("title" + std::to_string(i)).c_str(), TITLE.width, TITLE.height, -1, Decoded(pixels, TITLE)))
+					return false;
+			}
+			return true;
+		}
+
+		/// The digits and the percent sign, side by side, each in the middle of its cell.
+		bool PublishDigits(const SectorReader& read, const DiscFile& file, const Publish& publish)
+		{
+			constexpr Kind LETTERS = {128, 256, 5, 128};
+			constexpr u32 AT = 0xa25d, CELL = 36, HEIGHT = 46;
+			constexpr struct
+			{
+				u8 x, y, width;
+			} CHARACTERS[] = {{58, 185, 31}, {1, 93, 17}, {18, 93, 30}, {48, 93, 29}, {1, 139, 32}, {33, 139, 34}, {67, 139, 31}, {98, 139, 27},
+				{1, 185, 32}, {33, 185, 25}, {84, 47, 26}};
+			const Buffer data = Load(read, file, 0, AT + LETTERS.pages * PAGE);
+			if (data.empty() || !IsPicture(&data[AT], LETTERS.pages * PAGE))
+				return false;
+			const std::vector<u32> letters = Decoded(&data[AT], LETTERS);
+			std::vector<u32> pixels(std::size(CHARACTERS) * CELL * HEIGHT);
+			for (u32 i = 0; i < std::size(CHARACTERS); i++)
+			{
+				for (u32 y = 0; y < HEIGHT; y++)
+					std::copy_n(&letters[(CHARACTERS[i].y + y) * LETTERS.width + CHARACTERS[i].x], CHARACTERS[i].width,
+						&pixels[(y * std::size(CHARACTERS) + i) * CELL + (CELL - CHARACTERS[i].width) / 2]);
+			}
+			return publish("digits", std::size(CHARACTERS) * CELL, HEIGHT, -1, pixels);
+		}
+
+		bool PublishCrashTwinsanity(const SectorReader& read, s32, const Publish& publish)
+		{
+			const DiscFile file = FindFile(read, PACK);
+			return PublishDigits(read, file, publish) && PublishIcons(read, file, publish) && PublishTitles(read, file, publish);
+		}
+	} // namespace
+
+	constexpr Panel CRASH_TWINSANITY_PANEL = {
+		.read = ReadCrashTwinsanity,
+		.disc = PublishCrashTwinsanity,
+		.switches = CrashTwinsanitySwitches,
+	};
+} // namespace GamePanels

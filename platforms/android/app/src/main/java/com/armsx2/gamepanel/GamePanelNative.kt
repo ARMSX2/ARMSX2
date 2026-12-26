@@ -81,6 +81,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     UltimateSpiderMan(::UltimateSpiderManGauges),
     HalfLife(::HalfLifeGauges),
     LegoBatman(::LegoBatmanGauges),
+    CrashTwinsanity(::CrashTwinsanityGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

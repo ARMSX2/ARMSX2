@@ -790,6 +790,7 @@
     <ClCompile Include="GamePanels\UltimateSpiderMan.cpp" />
     <ClCompile Include="GamePanels\HalfLife.cpp" />
     <ClCompile Include="GamePanels\LegoBatman.cpp" />
+    <ClCompile Include="GamePanels\CrashTwinsanity.cpp" />
     <ClCompile Include="GamePanels\SpiderMan3.cpp" />
     <ClCompile Include="GamePanels\WipeoutFusion.cpp" />
     <ClCompile Include="GamePanels\DragonQuest8.cpp" />

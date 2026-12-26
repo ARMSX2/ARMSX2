@@ -96,6 +96,7 @@ namespace GamePanels
 			{"SLUS-20870", 0xFDD12792, Game::UltimateSpiderMan, ULTIMATE_SPIDER_MAN_PANEL},
 			{"SLUS-20066", 0xA880AE9B, Game::HalfLife, HALF_LIFE_PANEL},
 			{"SLUS-21785", 0xE01F57EC, Game::LegoBatman, LEGO_BATMAN_PANEL},
+			{"SLUS-20909", 0x8CFAB4EA, Game::CrashTwinsanity, CRASH_TWINSANITY_PANEL},
 		};
 	} // namespace
 

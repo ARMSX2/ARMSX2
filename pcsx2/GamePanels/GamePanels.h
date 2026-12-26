@@ -94,6 +94,7 @@ namespace GamePanels
 		UltimateSpiderMan,
 		HalfLife,
 		LegoBatman,
+		CrashTwinsanity,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -789,6 +790,19 @@ namespace GamePanels
 		BRICK_VALUES,
 	};
 	inline constexpr s32 BRICK_MOST_HEARTS = 12;
+
+	/// In Crash Twinsanity Points holds these instead. The game has everything after the head in its pause menu.
+	enum TwinsanityValue : u32
+	{
+		TWIN_WUMPA, // or -1 where the game has no counters
+		TWIN_LIVES, // or -1
+		TWIN_HEAD, // who is played: Crash, Cortex, Coco, Nina, the evil Crash, the Mechabandicoot, or TWIN_HEADS for none of them
+		TWIN_TITLE, // the number of the picture of the place's title
+		TWIN_CRYSTALS,
+		TWIN_GEMS, // a bit for each gem found in this place: blue, clear, green, purple, red, yellow
+		TWIN_PERCENT,
+	};
+	inline constexpr s32 TWIN_HEADS = 6;
 
 	/// In God Hand Points holds the numbers of the player's own moves instead, -1 where there is none: up to HAND_CHAIN that
 	/// follow each other on square, and then one for each of triangle, cross, and back with square, triangle and cross. The

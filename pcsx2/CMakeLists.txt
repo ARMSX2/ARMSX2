@@ -134,6 +134,7 @@ set(pcsx2Sources
 	GamePanels/UltimateSpiderMan.cpp
 	GamePanels/HalfLife.cpp
 	GamePanels/LegoBatman.cpp
+	GamePanels/CrashTwinsanity.cpp
 	GamePanels/SpiderMan3.cpp
 	GamePanels/WipeoutFusion.cpp
 	GamePanels/DragonQuest8.cpp
