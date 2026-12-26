@@ -24,6 +24,9 @@ namespace GamePanels
 					  BOOST = 0x663c, DESCENT = 0x7a40, KIND = 0x7a5c, FINISHED = 0x7a68, SLOT = 0x797c, PLACE = 0x798c, BOTTLES = 0x7adc;
 		constexpr u32 FULL_BOOST = 0x29d770, FINISH_FRAMES = 0x43eedc;
 
+		/// The kind of the race. One has no weapon's name on the screen, and in another the points are the sum of five.
+		constexpr u32 RACE = 0x4b26ac, WITHOUT_WEAPONS = 14, WITH_FIVE_SCORES = 15, SCORES = 0x7ac8, SCORE_COUNT = 5;
+
 		/// From units of the game to miles an hour, and the most that its two digits show.
 		constexpr float MILES = 0.6818182f * 0.625f, MOST_SPEED = 99;
 
@@ -83,6 +86,17 @@ namespace GamePanels
 			return speed >= 1 ? s32(std::lrint(std::min(speed, MOST_SPEED))) : 0;
 		}
 
+		/// The points that the game shows.
+		float ScoreOf(const Memory& m)
+		{
+			if (m.Read(RACE) != WITH_FIVE_SCORES)
+				return m.Read<float>(RIDERS + SCORE);
+			float score = 0;
+			for (u32 i = 0; i < SCORE_COUNT; i++)
+				score += m.Read<float>(RIDERS + SCORES + i * 4);
+			return score;
+		}
+
 		bool ReadDownhill(const Memory& m, Frame& f)
 		{
 			const auto shows = [&m](u32 group) {
@@ -99,11 +113,11 @@ namespace GamePanels
 			const bool finished = m.Read<u8>(RIDERS + FINISHED) != 0;
 			const u32 frames = m.Read(finished ? FINISH_FRAMES + std::min(m.Read(RIDERS + SLOT), MOST_RIDERS - 1) * 4 : FRAMES);
 			out[DOWNHILL_SECONDS] = frames / 60 % 3600;
-			const float score = m.Read<float>(RIDERS + SCORE);
+			const float score = ScoreOf(m);
 			out[DOWNHILL_SCORE] = score > 0 ? s32(std::min(score, 999999.0f)) : 0;
 			out[DOWNHILL_HEALTH] = Share(m.Read<float>(RIDERS + HEALTH), m.Read<float>(RIDERS + MOST_HEALTH));
 			out[DOWNHILL_BOOST] = Share(m.Read<float>(RIDERS + BOOST), float(m.Read(FULL_BOOST)));
-			out[DOWNHILL_WEAPON] = weapon;
+			out[DOWNHILL_WEAPON] = m.Read(RACE) == WITHOUT_WEAPONS ? -1 : s32(weapon);
 			out[DOWNHILL_BOTTLES] = std::clamp(s32(m.Read(RIDERS + BOTTLES)), 0, 99);
 			out[DOWNHILL_PLACE] = place;
 			out[DOWNHILL_RIDERS] = riders;

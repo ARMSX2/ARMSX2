@@ -30,6 +30,7 @@ class DownhillDominationGaugesTest {
         val names = (0..4).map { page(20, 5, 0, 1000, 0, it, 3, 1, 1, 0).texts.single().text }
         assertEquals(listOf("Punch", "Kick", "Check", "Stick", "Bottle 3"), names)
         assertEquals("Bottle", page(20, 5, 0, 1000, 0, 4, 0, 1, 1, 0).texts.single().text)
+        assertEquals("a race without weapons", 0, page(20, 5, 0, 1000, 0, -1, 3, 1, 1, 0).texts.size)
     }
 
     @Test fun theCourseGoesFromTheTopToTheBottom() {

@@ -106,6 +106,20 @@ TEST(GamePanels, DownhillDominationKeepsToWhatItsDigitsShow)
 	EXPECT_EQ(Value(slow, DOWNHILL_SPEED), 0);
 }
 
+TEST(GamePanels, DownhillDominationShowsWhatTheKindOfRaceHas)
+{
+	constexpr u32 RACE = 0x4b26ac;
+	GuestMemory mem = Playing();
+	for (const auto& [at, points] : {std::pair(0x7ac8, 100.5f), std::pair(0x7acc, 20.5f), std::pair(0x7ad0, 3.0f), std::pair(0x7ad4, 1000.0f), std::pair(0x7ad8, 0.5f)})
+		mem.Put(RIDER + at, points);
+	for (const auto& [race, weapon, score] : {std::tuple(0, 4, 1234), std::tuple(12, 4, 1234), std::tuple(14, -1, 1234), std::tuple(15, 4, 1124)})
+	{
+		mem.Put(RACE, race);
+		EXPECT_EQ(Value(mem, DOWNHILL_WEAPON), weapon) << race;
+		EXPECT_EQ(Value(mem, DOWNHILL_SCORE), score) << race;
+	}
+}
+
 TEST(GamePanels, DownhillDominationStopsHisClockAtTheFinish)
 {
 	GuestMemory mem = Playing();

@@ -875,7 +875,7 @@ namespace GamePanels
 		DOWNHILL_SCORE,
 		DOWNHILL_HEALTH, // in thousandths, like the next one
 		DOWNHILL_BOOST,
-		DOWNHILL_WEAPON, // his fist, his foot, his hip, a stick, or a bottle
+		DOWNHILL_WEAPON, // his fist, his foot, his hip, a stick, or a bottle; -1 in a kind of race that has none on the screen
 		DOWNHILL_BOTTLES,
 		DOWNHILL_PLACE,
 		DOWNHILL_RIDERS,
