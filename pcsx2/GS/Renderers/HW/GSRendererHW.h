@@ -394,7 +394,9 @@ private:
 	u32 EmulateChannelShuffle(GSTextureCache::Target* src, bool test_only, GSTextureCache::Target* rt = nullptr);
 	/// `rt_alpha` is the target's alpha range as the blend sees it (CalculateAlphaRange).
 	void EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEOptions& date_options, GSTextureCache::Target* rt,
-		bool can_scale_rt_alpha, bool& new_rt_alpha_scale);
+		const GSTextureCache::Source* tex, bool can_scale_rt_alpha, bool& new_rt_alpha_scale);
+	/// Whether the source is a texture with an all-black palette, known on the CPU.
+	bool IsBlackPaletteSource(const GSTextureCache::Source* tex);
 	/// The draw's alpha range for the derivation: every read of it is recorded (GSDrawRows::AlphaBound).
 	GSDrawRows::AlphaRange DrawAlpha();
 	/// IsOpaque() with the draw's alpha range read through DrawAlpha().
