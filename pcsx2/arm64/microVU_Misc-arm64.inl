@@ -307,7 +307,8 @@ static inline u32 branchAddr(const mV)
 	return ((((iPC + 2) + (_Imm11_ * 2)) & mVU.progMemMask) * 4);
 }
 
-// Called by the waitMTVU thunk when VU0 (or COP2 macro mode) addresses VU1's register window.
+// Called by the waitMTVU thunk when VU0 (or COP2 macro mode) addresses a quadword of VU1's register
+// window that VU1's thread uses (VU0_WINDOW_VU1_THREAD_QWORDS).
 // `vi` is the address mVUaddrFix was fixing up (the thunk passes gprT1). Under MTVU this waits for
 // the VU1 thread. Regardless of threading, an access to the quadword holding VU1's STATUS register
 // is reported to the vu-aot tier: something outside VU1 can see the sticky bits it drops.
@@ -365,7 +366,8 @@ __fi void mVUaddrFix(mV, const a64::Register& gprReg)
 			// boundary whose call site takes care of them.
 			if (mVU.cop2)
 				armEmitEEClobberedPinFlushForCOP2();
-			// Need to wait for VU1 thread (and to tell the vu-aot tier if this is the STATUS quadword)
+			// Need to wait for VU1 thread (and to tell the vu-aot tier if this is the STATUS quadword).
+			// The thunk returns without waiting for a quadword that thread never touches.
 			armEmitCall((void*)mVU.waitMTVU);
 			if (mVU.cop2)
 				armEmitEEClobberedPinReloadForCOP2();

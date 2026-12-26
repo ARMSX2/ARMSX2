@@ -924,6 +924,9 @@ static void mVUGenerateWaitMTVU(mV)
 	// quadword, which mVUwaitMTVU reports to the vu-aot tier. The address
 	// (gprT1, x9) is passed to the C function in w0.
 	//
+	// A quadword VU1's thread never touches needs none of that: the thunk
+	// returns at once, with only x8 changed.
+	//
 	// This thunk is reached via BL from inside a compiled VU/COP2 block whose
 	// register allocator is NOT flushed at the seam, so it must be transparent:
 	// preserve everything the AAPCS call to mVUwaitMTVU can clobber that may be
@@ -948,6 +951,12 @@ static void mVUGenerateWaitMTVU(mV)
 	constexpr int kNeonBytes = 29 * 16;                // q0-q28
 	constexpr int kFrame     = kGprBytes + kNeonBytes; // 0x270, 16-byte aligned
 
+	// The shift takes its amount from the low six bits of x9, which are the quadword.
+	a64::Label done;
+	armAsm->Mov(RXSCRATCH, VU0_WINDOW_VU1_THREAD_QWORDS);
+	armAsm->Lsr(RXSCRATCH, RXSCRATCH, gprT1.X());
+	armAsm->Tbz(RXSCRATCH, 0, &done);
+
 	armAsm->Sub(a64::sp, a64::sp, kFrame);
 	// GPRs first (STP x has a ±504 signed offset limit; keep it near sp).
 	for (int i = 0; i < 18; i += 2)
@@ -968,6 +977,7 @@ static void mVUGenerateWaitMTVU(mV)
 	armAsm->Ldr(qmmPQ, a64::MemOperand(a64::sp, kGprBytes + 28 * 16));
 	armAsm->Add(a64::sp, a64::sp, kFrame);
 
+	armAsm->Bind(&done);
 	armAsm->Ret();
 	armEndBlock();
 }
