@@ -96,6 +96,10 @@ class PageHeightTest {
             }
         },
         PanelGame.SpiderMan2 to listOf(frame(Field.Health to 1000, Field.Capacity to 1000, Field.Charging to 1000, Field.SlowMotion to 1000)),
+        PanelGame.HalfLife to listOf(
+            frame(Field.Health to 100, Field.Armour to 100, Field.Weapons to 0xfffe, Field.Selected to 4)
+                .also { v -> for (i in 0..15) v.values[Field.Points.ordinal + i] = 50 shl 16 or 250 },
+        ),
         PanelGame.UltimateSpiderMan to listOf(
             frame(Field.Health to 1000, Field.Capacity to 1000, Field.Face to 2),
             frame(Field.Health to 1000, Field.Capacity to 1000, Field.Face to 2, Field.Foe to 3, Field.FoeHealth to 1000, Field.FoeCapacity to 1000),

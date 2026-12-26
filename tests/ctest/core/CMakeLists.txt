@@ -143,6 +143,7 @@ add_pcsx2_test(core_test
 	scarface_tests.cpp
 	spider_man_2_tests.cpp
 	ultimate_spider_man_tests.cpp
+	half_life_tests.cpp
 	spider_man_3_tests.cpp
 	dragon_quest_8_tests.cpp
 	black_tests.cpp

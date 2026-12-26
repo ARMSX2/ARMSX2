@@ -94,6 +94,7 @@ namespace GamePanels
 			{"SLUS-21221", 0xC0AC5781, Game::MagnaCarta, MAGNA_CARTA_PANEL},
 			{"SLUS-20776", 0xE2DFCE12, Game::SpiderMan2, SPIDER_MAN_2_PANEL},
 			{"SLUS-20870", 0xFDD12792, Game::UltimateSpiderMan, ULTIMATE_SPIDER_MAN_PANEL},
+			{"SLUS-20066", 0xA880AE9B, Game::HalfLife, HALF_LIFE_PANEL},
 		};
 	} // namespace
 
