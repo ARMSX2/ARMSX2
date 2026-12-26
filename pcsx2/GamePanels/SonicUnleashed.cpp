@@ -74,7 +74,7 @@ namespace GamePanels
 			return display && m.Read(display + NAME) == DISPLAYER ? display : 0;
 		}
 
-		/// Calls `found(part, layer)` for each part that the project has.
+		/// Calls `found(part, layer, holder)` for each part that the project has, with the address of the word that leads to the layer.
 		template <typename Found>
 		void Scenes(const Memory& m, u32 project, std::span<const Part> parts, const Found& found)
 		{
@@ -93,7 +93,7 @@ namespace GamePanels
 					const u32 value = m.Object(node + VALUE), scene = value ? m.Object(value) : 0;
 					const u32 instance = scene ? m.Object(scene + INSTANCE) : 0;
 					if (const u32 layer = instance ? m.Object(instance + LAYER) : 0)
-						found(part, layer);
+						found(part, layer, instance + LAYER);
 				}
 				node = m.Object(node + RIGHT);
 			}
@@ -104,10 +104,10 @@ namespace GamePanels
 		void AllScenes(const Memory& m, u32 display, const Found& found)
 		{
 			u32 done = 0;
-			const auto once = [&](const Part& part, u32 layer) {
+			const auto once = [&](const Part& part, u32 layer, u32 holder) {
 				const u32 bit = part.items == Bit(Item::Score) ? u32(&part - MEDAL_PARTS) + std::size(PARTS) : u32(&part - PARTS);
 				if (!(done >> bit & 1))
-					found(part, layer);
+					found(part, layer, holder);
 				done |= 1u << bit;
 			};
 			const u32 projects = m.Object(display + PROJECTS);
@@ -129,10 +129,10 @@ namespace GamePanels
 			std::vector<Switch> switches = FixedSwitches(m, FILLS);
 			if (switches.empty())
 				return {}; // not this program
-			AllScenes(m, display, [&](const Part& part, u32 layer) {
+			AllScenes(m, display, [&](const Part& part, u32 layer, u32 holder) {
 				const u32 hide = m.Read(layer + HIDE);
 				if (hide == SHOWN || hide == HIDDEN_HERE)
-					switches.push_back({part.items, layer + HIDE, 0xffffffff, HIDDEN_HERE, SHOWN, hide == HIDDEN_HERE, 0,
+					switches.push_back({part.items, layer + HIDE, 0xffffffff, HIDDEN_HERE, SHOWN, hide == HIDDEN_HERE, holder,
 						{{{layer + DONE, DONE_MARKS, 0}}}});
 			});
 			if (const u32 map = MapOf(m))
@@ -248,7 +248,7 @@ namespace GamePanels
 			if (!display || m.Read<u8>(display + OPEN) != 1 || m.Read(PAUSED))
 				return false;
 			s32 parts = 0;
-			AllScenes(m, display, [&](const Part& part, u32 layer) {
+			AllScenes(m, display, [&](const Part& part, u32 layer, u32) {
 				const u32 hide = m.Read(layer + HIDE);
 				if ((hide == SHOWN || hide == HIDDEN_HERE) && m.Read<u8>(layer + OPACITY))
 					parts |= part.shows;

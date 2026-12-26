@@ -453,6 +453,27 @@ TEST(GamePanels, SonicUnleashedTakesItsDisplayOff)
 	}
 }
 
+TEST(GamePanels, SonicUnleashedWritesNothingToALayerThatIsGone)
+{
+	// The display goes after a stage. What was the layer of its clock belongs to something else, which has a 2 there by chance.
+	constexpr u32 CLOCK = Bit(Item::Clock);
+	std::vector<u8> memory = ByDay().Bytes();
+	OwnDisplay display;
+	ASSERT_TRUE(display.Update(GAME, memory, CLOCK, false));
+	ASSERT_EQ(WordAt(memory, LayerOf("cp_rec_time") + 0x28), 2u);
+	std::memset(&memory[MANAGER + 0x50], 0, 4);
+	std::vector<u8> still_there = memory;
+	const u32 holder = LayerOf("cp_rec_time") - 0x100 + 0x48 + 0xc;
+	std::memset(&memory[holder], 0, 4);
+	const std::vector<u8> before = memory;
+	OwnDisplay other = display;
+	EXPECT_FALSE(display.Update(GAME, memory, 0, false));
+	EXPECT_EQ(memory, before);
+	// While it is still that layer, the clock comes back.
+	EXPECT_TRUE(other.Update(GAME, still_there, 0, false));
+	EXPECT_EQ(WordAt(still_there, LayerOf("cp_rec_time") + 0x28), 0u);
+}
+
 TEST(GamePanels, SonicUnleashedLeavesOtherThingsAlone)
 {
 	const auto expect_untouched = [](u32 address, u32 value, u32 items, const char* why) {
