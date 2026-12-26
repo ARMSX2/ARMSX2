@@ -321,6 +321,22 @@ TEST(GamePanels, DrakengardTakesItsDisplayOff)
 	EXPECT_EQ(talk.Bytes(), before);
 }
 
+// What makes a page and what takes the display off are two questions to the reader, and they have one answer.
+TEST(GamePanels, DrakengardKeepsItsDisplayWithoutAPage)
+{
+	const std::pair<u32, u32> changes[] = {{PLAY, 4}, {HALT, 0x104}, {HALT, 0x42}, {HALT, 0x800}, {0x4f6790, 0}, {0x4f678c, 0}, {FIELD_POINTER, 0}, {FIELD, 0},
+		{FIELD + 0x2c, 512 << 16 | 256}, {FIELD_POINTER, 0x1fe0000}, {0x343024, 0xc5a00000}, {0x343028, 0x7fc00000}, {0x3ac864, 0}, {0x3ac864, 10000},
+		{0x3acd14, 0}, {0x3acd14, 10000}, {0x3abbe4, 0}, {0x3abbe4, 100}};
+	for (const auto& [address, value] : changes)
+	{
+		GuestMemory mem = Playing();
+		PutPicture(mem, 0x1fe0000, 512, 512); // one that is partly outside of the memory
+		mem.Put(address, value);
+		ExpectInvalid(mem, GAME, "no page");
+		EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ~Bit(Item::Other), false)) << std::hex << address << " " << value;
+	}
+}
+
 TEST(GamePanels, DrakengardKeepsTheRadarAwayWhileTheGameBringsItBack)
 {
 	std::vector<u8> memory = Playing().Bytes();

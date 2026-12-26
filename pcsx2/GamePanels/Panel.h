@@ -133,6 +133,9 @@ namespace GamePanels
 		bool side_by_side = false;
 		/// For what of the disc every scene has the same, when loading it takes long: with this it is loaded once and not for each scene.
 		bool (*lasting)(const SectorReader& read, const Publish& publish) = nullptr;
+		/// Whether read would have a frame, for less than reading one. For a game that turns a switch back in every field: each time
+		/// it is hidden again this is asked. Without it that is read itself.
+		bool (*readable)(const Memory& m) = nullptr;
 	};
 
 	// Each is in the file of its game.

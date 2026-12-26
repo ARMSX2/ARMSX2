@@ -186,7 +186,7 @@ namespace GamePanels
 			if (!readable)
 			{
 				Frame frame{};
-				readable = panel->read(m, frame);
+				readable = panel->readable ? panel->readable(m) : panel->read(m, frame);
 			}
 			return *readable;
 		};

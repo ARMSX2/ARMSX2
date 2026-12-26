@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace GamePanels
 {
@@ -157,12 +158,17 @@ namespace GamePanels
 			return true;
 		}
 
-		/// Tells the maps of the missions apart by their colours and some of their pixels, for they can be in the same place. 0 without one.
-		s32 Stamp(const Memory& m)
+		std::optional<Texture> FindField(const Memory& m)
 		{
 			Texture field = {"field", 512, 512, 4, Layout::Linear, FIELD, 0};
 			if (!FindPicture(m.bytes, field) || field.palette.address + 64 > m.bytes.size())
-				return 0;
+				return {};
+			return field;
+		}
+
+		/// Tells the maps of the missions apart by their colours and some of their pixels, for they can be in the same place.
+		s32 Stamp(const Memory& m, const Texture& field)
+		{
 			u32 stamp = Checksum(m.bytes.subspan(field.palette.address, 64));
 			for (u32 row = 8; row < 512; row += 16)
 				stamp = Checksum(m.bytes.subspan(field.pixels.address + row * 256, 256), stamp);
@@ -208,16 +214,25 @@ namespace GamePanels
 			std::fill_n(&out[DRAKENGARD_WEAPON_NAME], DRAKENGARD_NAME_SIZE, 0);
 		}
 
+		Extent2 MapOf(const Memory& m) { return {m.Read<float>(WEST), m.Read<float>(SOUTH), m.Read<float>(EAST), m.Read<float>(NORTH)}; }
+
+		/// Whether there is a mission on foot with all that its frame has.
+		bool OnFoot(const Memory& m)
+		{
+			const Extent2 map = MapOf(m);
+			const u32 most_health = m.Read(MOST_HEALTH), most_magic = m.Read(MOST_MAGIC), level = m.Read(LEVEL);
+			return m.Read(PLAY) == ON_FOOT && !(m.Read(HALT) & (IN_MENU | IN_HINT)) && m.Read(DRAWS) == 1 && m.Object(MISSION_PICTURES) &&
+				   map.east - map.west > 1 && map.north - map.south > 1 && most_health && most_health <= 9999 && most_magic && most_magic <= 9999 &&
+				   level && level <= MOST_LEVEL && FindField(m);
+		}
+
 		bool ReadDrakengard(const Memory& m, Frame& f)
 		{
-			const Extent2 map = {m.Read<float>(WEST), m.Read<float>(SOUTH), m.Read<float>(EAST), m.Read<float>(NORTH)};
-			const u32 most_health = m.Read(MOST_HEALTH), most_magic = m.Read(MOST_MAGIC), level = m.Read(LEVEL);
-			const s32 stamp = Stamp(m);
-			if (m.Read(PLAY) != ON_FOOT || m.Read(HALT) & (IN_MENU | IN_HINT) || m.Read(DRAWS) != 1 || !m.Object(MISSION_PICTURES) || !stamp ||
-				!(map.east - map.west > 1) || !(map.north - map.south > 1) || !most_health || most_health > 9999 || !most_magic ||
-				most_magic > 9999 || !level || level > MOST_LEVEL)
+			if (!OnFoot(m))
 				return false;
-			f[Scene] = stamp;
+			const Extent2 map = MapOf(m);
+			const u32 most_health = m.Read(MOST_HEALTH), most_magic = m.Read(MOST_MAGIC), level = m.Read(LEVEL);
+			f[Scene] = Stamp(m, *FindField(m));
 			s32* out = &f[Points];
 			out[DRAKENGARD_HERO] = map.Pack(m.Read<float>(HERO_X), m.Read<float>(HERO_Z), false);
 			const float seconds = m.Read<float>(SECONDS);
@@ -242,5 +257,6 @@ namespace GamePanels
 		.read = ReadDrakengard,
 		.memory = DRAKENGARD_TEXTURES,
 		.switches = DrakengardSwitches,
+		.readable = OnFoot,
 	};
 } // namespace GamePanels
