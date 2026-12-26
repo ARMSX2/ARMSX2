@@ -122,6 +122,8 @@ TEST(GamePanels, LegoBatmanHasAPictureForEachHeroAndSuit)
 	}
 	expect(9, 0x50, 20);
 	expect(129, 0, 57);
+	expect(192, 0, 62); // the game has another one's picture for it
+	expect(206, 0, 62);
 	expect(3, 0, -1);
 	expect(-1, 0, -1);
 	expect(256, 0, -1);
