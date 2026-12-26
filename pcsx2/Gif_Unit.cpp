@@ -227,19 +227,76 @@ void Gif_FinishIRQ()
 	}
 }
 
+void Gif_Path::GatherPendingPackets()
+{
+	std::vector<u8> data;
+	u32 packets = 0;
+	for (GS_Packet packet; mtvu.gsPackQueue.pop(packet); packets++)
+		data.insert(data.end(), &buffer[packet.offset], &buffer[packet.offset] + packet.size);
+	const u32 queued = static_cast<u32>(data.size());
+
+	// What the path holds that is not in the queue goes behind them.
+	data.insert(data.end(), &buffer[gsPack.offset], &buffer[curSize]);
+	std::memcpy(buffer, data.data(), data.size());
+	curOffset = queued + (curOffset - gsPack.offset);
+	curSize = static_cast<u32>(data.size());
+	gsPack.offset = queued;
+	readAmount = queued;
+
+	// One entry for all the bytes, and empty ones so that there is still one for each program.
+	GS_Packet packet;
+	packet.size = queued;
+	for (u32 i = 0; i < packets; i++)
+	{
+		mtvu.gsPackQueue.push(packet);
+		packet.Reset();
+	}
+}
+
+void Gif_Path::RestorePendingPackets(u32 queuedSize)
+{
+	// A state can count programs whose packets it does not hold: ones saved by versions that did not gather them lost
+	// those that were behind the end of the buffer when it wrapped. Empty packets are sent for them.
+	const u32 size = (queuedSize <= gsPack.offset) ? queuedSize : 0;
+	GS_Packet packet;
+	packet.offset = gsPack.offset - size;
+	packet.size = size;
+	for (u32 i = 0; i < mtvu.fakePackets; i++)
+	{
+		mtvu.gsPackQueue.push(packet);
+		vu1Thread.semaXGkick.Post();
+		packet.Reset();
+	}
+	// With nothing pending, nothing would ever take these off again.
+	readAmount = mtvu.fakePackets ? size : 0;
+}
+
+void Gif_Path::DropPendingPackets()
+{
+	for (GS_Packet packet; mtvu.gsPackQueue.pop(packet);)
+		vu1Thread.semaXGkick.TryWait();
+}
+
 bool SaveStateBase::gifPathFreeze(u32 path)
 {
 
 	Gif_Path& gifPath = gifUnit.gifPath[path];
-	pxAssertMsg(!gifPath.readAmount, "Gif Path readAmount should be 0!");
+	// gifFreeze drained the GS thread, so only the packets of pending VU1 programs are unread.
+	pxAssertMsg(!gifPath.readAmount || gifPath.GetPendingGSPackets(), "Gif Path readAmount should be 0!");
 	pxAssertMsg(!gifPath.gsPack.readAmount, "GS Pack readAmount should be 0!");
-	pxAssertMsg(!gifPath.GetPendingGSPackets(), "MTVU GS Pack Queue should be 0!");
 
-	if (IsSaving() && !gifPath.isMTVU())
+	if (IsSaving())
 	{
-		// gifFreeze already drained the GS. A blank packet here would let
-		// the worker change readAmount while we serialize the path.
-		gifPath.MovePacketToStart(gifPath.curOffset - gifPath.gsPack.size);
+		if (gifPath.GetPendingGSPackets())
+			gifPath.GatherPendingPackets();
+		// A blank packet here would let the worker change readAmount while we
+		// serialize the path.
+		else if (!gifPath.isMTVU())
+			gifPath.MovePacketToStart(gifPath.curOffset - gifPath.gsPack.size);
+	}
+	else
+	{
+		gifPath.DropPendingPackets(); // of the VM being replaced
 	}
 	u8* bufferPtr = gifPath.buffer; // Backup current buffer ptr
 	// The struct copy below includes the buffer size and limit; keep this build's instead of the state's.
@@ -267,8 +324,17 @@ bool SaveStateBase::gifPathFreeze(u32 path)
 	gifPath.buffer = bufferPtr;
 	if (!IsSaving())
 	{
+		const u32 queuedSize = gifPath.readAmount;
 		gifPath.readAmount = 0;
 		gifPath.gsPack.readAmount = 0;
+		if (gifPath.mtvu.fakePackets >= MTGS::RingBufferSize / 2 || gifPath.gsPack.offset > gifPath.curSize)
+		{
+			Console.Error("GIF path %u: the state's pending packets are out of range", path + 1);
+			gifPath.Reset();
+			m_error = true;
+			return false;
+		}
+		gifPath.RestorePendingPackets(queuedSize);
 	}
 
 	return IsOkay();

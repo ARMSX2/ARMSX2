@@ -9,6 +9,7 @@
 #include "Gif_Unit.h"
 #include "MTGS.h"
 #include "MTVU.h"
+#include "SaveState.h"
 
 #include <gtest/gtest.h>
 
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -290,5 +292,393 @@ namespace
 			MTGS::WaitGS(false);
 			EXPECT_EQ(gifUnit.gifPath[GIF_PATH_1].readAmount.load(), 0);
 		});
+	}
+	// The "Gif Unit" block of a save state, over a plain buffer.
+	class GifBlockState final : public SaveStateBase
+	{
+	public:
+		GifBlockState(VmStateBuffer& buf, bool saving)
+			: SaveStateBase(buf)
+			, m_saving(saving)
+		{
+		}
+
+		bool FreezeGif() { return gifFreeze(); }
+
+		void FreezeMem(void* data, int size) override
+		{
+			if (!size)
+				return;
+			if (m_saving)
+			{
+				if (static_cast<u32>(m_idx + size) > m_memory.size())
+					m_memory.resize(static_cast<u32>(m_idx + size));
+				std::memcpy(&m_memory[m_idx], data, size);
+			}
+			else
+			{
+				ASSERT_LE(static_cast<u32>(m_idx + size), m_memory.size());
+				std::memcpy(data, &m_memory[m_idx], size);
+			}
+			m_idx += size;
+		}
+
+		bool IsSaving() const override { return m_saving; }
+
+	private:
+		bool m_saving;
+	};
+
+	// VU1 programs the thread has finished while the GIF is busy with another path: their packets are queued for the GS
+	// thread, which has not been told about them yet.
+	class MtvuPendingPackets : public MtvuPath1GsThread
+	{
+	protected:
+		void SetUp() override
+		{
+			MtvuPath1GsThread::SetUp();
+			gifUnit.stat._u32 = 0;
+			gifUnit.gsSIGNAL.Reset();
+			ResetGif();
+		}
+
+		void TearDown() override
+		{
+			ForgetPackets();
+			ResetGif();
+			gifUnit.stat._u32 = 0;
+			MtvuPath1GsThread::TearDown();
+		}
+
+		static Gif_Path& Path1() { return gifUnit.gifPath[GIF_PATH_1]; }
+
+		static void ResetGif()
+		{
+			for (Gif_Path& path : gifUnit.gifPath)
+				path.Reset();
+		}
+
+		// Leaves the semaphore and the queue as they are in a process that has just started.
+		static void ForgetPackets()
+		{
+			while (vu1Thread.semaXGkick.TryWait())
+			{
+			}
+			Path1().mtvu.Reset();
+		}
+
+		static std::vector<u8> Program(u32 bytes, u8 mark)
+		{
+			std::vector<u8> packet = NopPacket(bytes);
+			std::memset(packet.data() + 16, mark, bytes - 16);
+			return packet;
+		}
+
+		static void KickWhileGifIsBusy(const std::vector<u8>& packet)
+		{
+			Path1().mtvu.fakePackets++;
+			RunProgram(packet);
+		}
+
+		static SaveStateBase::VmStateBuffer Save()
+		{
+			SaveStateBase::VmStateBuffer block;
+			GifBlockState saver(block, true);
+			EXPECT_TRUE(saver.FreezeGif());
+			return block;
+		}
+
+		static void Load(SaveStateBase::VmStateBuffer& block)
+		{
+			GifBlockState loader(block, false);
+			ASSERT_TRUE(loader.FreezeGif());
+		}
+
+		// The bytes the GS thread will be given for the pending programs, in order.
+		static std::vector<u8> QueuedBytes()
+		{
+			std::vector<u8> bytes;
+			std::vector<GS_Packet> packets;
+			GS_Packet packet;
+			while (Path1().mtvu.gsPackQueue.pop(packet))
+				packets.push_back(packet);
+			for (const GS_Packet& queued : packets)
+			{
+				bytes.insert(bytes.end(), &Path1().buffer[queued.offset], &Path1().buffer[queued.offset] + queued.size);
+				Path1().mtvu.gsPackQueue.push(queued);
+			}
+			return bytes;
+		}
+
+		// Where the "Gif Unit" block holds path 1's count of pending programs, followed by its copy of Gif_Path.
+		static constexpr size_t CountAt = 32 + sizeof(bool) + sizeof(tGIF_STAT) + sizeof(GS_SIGNAL) + sizeof(GS_FINISH) +
+		                                  sizeof(GIF_TRANSFER_TYPE);
+		static constexpr size_t PathAt = CountAt + sizeof(u32);
+
+		static void Patch(SaveStateBase::VmStateBuffer& block, size_t at, u32 value)
+		{
+			std::memcpy(&block[at], &value, sizeof(value));
+		}
+
+		static size_t PathOffsetOf(const void* member)
+		{
+			return reinterpret_cast<const u8*>(member) - reinterpret_cast<const u8*>(&Path1());
+		}
+
+		// A state as saved by versions that kept path 1 as it was: the count, the buffer up to the last program's end
+		// and the bytes the GS thread had still to read, with nothing to say where each program's packet was.
+		static SaveStateBase::VmStateBuffer SaveWithoutTheQueue()
+		{
+			const u32 unread = Path1().readAmount.load();
+			ForgetPackets();
+			Path1().mtvu.fakePackets = 2;
+			Path1().readAmount = 0;
+			auto block = Save();
+			Patch(block, PathAt + PathOffsetOf(&Path1().readAmount), unread);
+			return block;
+		}
+
+		// The GIF comes free with the GIF unit left to find what waits.
+		static void GifComesFreeAndWait(const char* name)
+		{
+			RunWithDeadline(name, std::chrono::seconds(20), []() {
+				gifUnit.stat.APATH = 0;
+				gifUnit.Execute(false, true);
+				MTGS::WaitGS(false);
+			});
+			EXPECT_EQ(Path1().mtvu.fakePackets, 0u);
+			EXPECT_EQ(Path1().readAmount.load(), 0);
+			EXPECT_EQ(Path1().GetPendingGSPackets(), 0u);
+			EXPECT_FALSE(vu1Thread.semaXGkick.TryWait());
+		}
+
+		// The GIF comes free: the EE queues a command for each pending program and waits for the GS thread.
+		static void SendPendingAndWait(const char* name)
+		{
+			RunWithDeadline(name, std::chrono::seconds(20), []() {
+				while (Path1().mtvu.fakePackets)
+				{
+					bool done = false;
+					GS_Packet packet = Path1().ExecuteGSPacket(done);
+					Gif_AddGSPacketMTVU(packet, GIF_PATH_1);
+				}
+				MTGS::WaitGS(false);
+			});
+			EXPECT_EQ(Path1().readAmount.load(), 0);
+			EXPECT_EQ(Path1().GetPendingGSPackets(), 0u);
+			EXPECT_FALSE(vu1Thread.semaXGkick.TryWait());
+		}
+
+		static std::vector<u8> Joined(std::vector<u8> first, const std::vector<u8>& second)
+		{
+			first.insert(first.end(), second.begin(), second.end());
+			return first;
+		}
+	};
+
+	TEST_F(MtvuPendingPackets, SaveLeavesTheRunningVmAbleToSendThem)
+	{
+		const auto first = Program(64, 1), second = Program(96, 2);
+		KickWhileGifIsBusy(first);
+		KickWhileGifIsBusy(second);
+		Save();
+		EXPECT_EQ(Path1().mtvu.fakePackets, 2u);
+		EXPECT_EQ(QueuedBytes(), Joined(first, second));
+		SendPendingAndWait("SaveLeavesTheRunningVmAbleToSendThem");
+	}
+
+	TEST_F(MtvuPendingPackets, LoadBringsThemBack)
+	{
+		const auto first = Program(64, 1), second = Program(96, 2);
+		KickWhileGifIsBusy(first);
+		KickWhileGifIsBusy(second);
+		auto block = Save();
+		ForgetPackets();
+		ResetGif();
+
+		Load(block);
+		EXPECT_EQ(Path1().mtvu.fakePackets, 2u);
+		EXPECT_EQ(QueuedBytes(), Joined(first, second));
+		SendPendingAndWait("LoadBringsThemBack");
+	}
+
+	// The second program starts over at the front of the buffer, behind the end of what a state holds.
+	TEST_F(MtvuPendingPackets, LoadBringsThemBackAcrossAWrap)
+	{
+		const auto first = Program(16 * _1kb, 1), second = Program(64, 2);
+		Path1().gsPack.offset = Path1().curOffset = Path1().curSize = Path1().buffLimit - 8 * _1kb;
+		KickWhileGifIsBusy(first);
+		KickWhileGifIsBusy(second);
+		ASSERT_LT(Path1().curSize, Path1().buffLimit / 2);
+		auto block = Save();
+		ForgetPackets();
+		ResetGif();
+		std::memset(Path1().buffer, 0, Path1().buffSize);
+
+		Load(block);
+		EXPECT_EQ(QueuedBytes(), Joined(first, second));
+		SendPendingAndWait("LoadBringsThemBackAcrossAWrap");
+	}
+
+	TEST_F(MtvuPendingPackets, LoadWithTheVu1ThreadOffSendsThem)
+	{
+		const auto first = Program(64, 1), second = Program(96, 2);
+		KickWhileGifIsBusy(first);
+		KickWhileGifIsBusy(second);
+		auto block = Save();
+		ForgetPackets();
+		ResetGif();
+		EmuConfig.Speedhacks.vuThread = false;
+
+		Load(block);
+		EXPECT_FALSE(Path1().isDone());
+		EXPECT_EQ(QueuedBytes(), Joined(first, second));
+		SendPendingAndWait("LoadWithTheVu1ThreadOffSendsThem");
+	}
+
+	// The thread switched off in a running VM, then a state saved before the GIF came free.
+	TEST_F(MtvuPendingPackets, SurviveTheVu1ThreadBeingSwitchedOff)
+	{
+		const auto first = Program(64, 1), second = Program(96, 2);
+		KickWhileGifIsBusy(first);
+		KickWhileGifIsBusy(second);
+		EmuConfig.Speedhacks.vuThread = false;
+		EXPECT_FALSE(Path1().isDone());
+		auto block = Save();
+		ForgetPackets();
+		ResetGif();
+
+		Load(block);
+		EXPECT_EQ(QueuedBytes(), Joined(first, second));
+		SendPendingAndWait("SurviveTheVu1ThreadBeingSwitchedOff");
+	}
+
+	// States of earlier builds can count programs whose packets they do not hold.
+	TEST_F(MtvuPendingPackets, LoadOfACountWithoutPacketsSendsEmptyOnes)
+	{
+		Path1().mtvu.fakePackets = 2;
+		auto block = Save();
+		ResetGif();
+
+		Load(block);
+		EXPECT_EQ(Path1().mtvu.fakePackets, 2u);
+		EXPECT_TRUE(QueuedBytes().empty());
+		SendPendingAndWait("LoadOfACountWithoutPacketsSendsEmptyOnes");
+	}
+
+	TEST_F(MtvuPendingPackets, LoadOfAnOlderStateFindsThePacketsBeforeTheEnd)
+	{
+		const auto first = Program(64, 1), second = Program(96, 2);
+		Path1().gsPack.offset = Path1().curOffset = Path1().curSize = 4 * _1kb; // programs long since read
+		KickWhileGifIsBusy(first);
+		KickWhileGifIsBusy(second);
+		auto block = SaveWithoutTheQueue();
+		ResetGif();
+
+		Load(block);
+		EXPECT_EQ(QueuedBytes(), Joined(first, second));
+		SendPendingAndWait("LoadOfAnOlderStateFindsThePacketsBeforeTheEnd");
+	}
+
+	TEST_F(MtvuPendingPackets, LoadOfAnOlderStateAfterAWrapSendsEmptyPackets)
+	{
+		const auto first = Program(16 * _1kb, 1), second = Program(64, 2);
+		Path1().gsPack.offset = Path1().curOffset = Path1().curSize = Path1().buffLimit - 8 * _1kb;
+		KickWhileGifIsBusy(first);
+		KickWhileGifIsBusy(second);
+		ASSERT_LT(Path1().curSize, Path1().buffLimit / 2);
+		auto block = SaveWithoutTheQueue();
+		ResetGif();
+
+		Load(block);
+		EXPECT_EQ(Path1().mtvu.fakePackets, 2u);
+		EXPECT_TRUE(QueuedBytes().empty());
+		EXPECT_EQ(Path1().readAmount.load(), 0);
+		SendPendingAndWait("LoadOfAnOlderStateAfterAWrapSendsEmptyPackets");
+	}
+
+	// Bytes counted as unread with no program to send them would take that room from path 1 for good.
+	TEST_F(MtvuPendingPackets, LoadWithNothingPendingLeavesNothingUnread)
+	{
+		Path1().gsPack.offset = Path1().curOffset = Path1().curSize = 4 * _1kb;
+		auto block = Save();
+		Patch(block, PathAt + PathOffsetOf(&Path1().readAmount), 1024);
+
+		Load(block);
+		EXPECT_EQ(Path1().readAmount.load(), 0);
+	}
+
+	TEST_F(MtvuPendingPackets, LoadRefusesPendingPacketsOutOfRange)
+	{
+		auto too_many = Save();
+		auto past_the_end = too_many;
+		Patch(too_many, CountAt, MTGS::RingBufferSize);
+		Patch(past_the_end, PathAt + PathOffsetOf(&Path1().gsPack.offset), 16);
+
+		for (auto* block : {&too_many, &past_the_end})
+		{
+			GifBlockState loader(*block, false);
+			EXPECT_FALSE(loader.FreezeGif());
+			EXPECT_EQ(Path1().mtvu.fakePackets, 0u);
+			EXPECT_EQ(Path1().GetPendingGSPackets(), 0u);
+			EXPECT_FALSE(vu1Thread.semaXGkick.TryWait());
+		}
+	}
+
+	TEST_F(MtvuPendingPackets, GifUnitSendsThemWithTheVu1ThreadOff)
+	{
+		KickWhileGifIsBusy(Program(64, 1));
+		KickWhileGifIsBusy(Program(96, 2));
+		auto block = Save();
+		ForgetPackets();
+		ResetGif();
+		EmuConfig.Speedhacks.vuThread = false;
+
+		Load(block);
+		GifComesFreeAndWait("GifUnitSendsThemWithTheVu1ThreadOff");
+	}
+
+	// With the thread switched off, VU1 can have kicked more before the GIF came free, and the GIF unit can be part
+	// way through it.
+	TEST_F(MtvuPendingPackets, SaveKeepsWhatLiesBehindThePendingPackets)
+	{
+		const auto first = Program(64, 1), second = Program(96, 2), third = Program(80, 3);
+		KickWhileGifIsBusy(first);
+		KickWhileGifIsBusy(second);
+		EmuConfig.Speedhacks.vuThread = false;
+		Path1().CopyGSPacketData(const_cast<u8*>(third.data()), static_cast<u32>(third.size()));
+		Path1().curOffset += 32;
+		Path1().gsPack.size += 32;
+		auto block = Save();
+		ForgetPackets();
+		ResetGif();
+		std::memset(Path1().buffer, 0, Path1().buffSize);
+
+		Load(block);
+		EXPECT_EQ(QueuedBytes(), Joined(first, second));
+		EXPECT_EQ(Path1().gsPack.offset, first.size() + second.size());
+		EXPECT_EQ(Path1().gsPack.size, 32u);
+		EXPECT_EQ(Path1().curOffset, Path1().gsPack.offset + 32);
+		ASSERT_EQ(Path1().curSize, Path1().gsPack.offset + third.size());
+		EXPECT_EQ(std::memcmp(Path1().buffer + Path1().gsPack.offset, third.data(), third.size()), 0);
+	}
+
+	TEST_F(MtvuPendingPackets, LoadDropsThoseOfTheVmItReplaces)
+	{
+		auto block = Save();
+		KickWhileGifIsBusy(Program(64, 1));
+
+		Load(block);
+		EXPECT_EQ(Path1().mtvu.fakePackets, 0u);
+		EXPECT_EQ(Path1().GetPendingGSPackets(), 0u);
+		EXPECT_FALSE(vu1Thread.semaXGkick.TryWait());
+	}
+
+	TEST_F(MtvuPendingPackets, ResetDropsThem)
+	{
+		KickWhileGifIsBusy(Program(64, 1));
+		ResetGif();
+		EXPECT_EQ(Path1().GetPendingGSPackets(), 0u);
+		EXPECT_FALSE(vu1Thread.semaXGkick.TryWait());
 	}
 } // namespace
