@@ -1268,6 +1268,11 @@ bool GSDeviceVK::CreateAllocator()
 	if (m_optional_extensions.vk_ext_memory_budget)
 		ci.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
 
+	// The GS thread waits while the driver takes a block, because the kernel clears it first: 0.3 ms a megabyte on an
+	// Adreno 613. VMA's own size is 256 MB, a stop of five fields; 32 MB take less than one. What is larger than half a
+	// block gets memory of its own.
+	ci.preferredLargeHeapBlockSize = 32 * 1024 * 1024;
+
 	// Limit usage of the DEVICE_LOCAL upload heap when we're using a debug device.
 	// On NVIDIA drivers, it results in frequently running out of device memory when trying to
 	// play back captures in RenderDoc, making life very painful. Re-BAR GPUs should be fine.
