@@ -1044,7 +1044,7 @@ void ps_dither(inout vec3 C, float As)
 		ivec2 fpos = ivec2(gl_FragCoord.xy);
 	#else
 		// The dither matrix indexes by NATIVE pixel, so reduce the device pixel to the one
-		// that owns it on both axes -- same fix and same reasoning as the SCANMSK test below:
+		// that owns it on both axes:
 		// floor before dividing, because gl_FragCoord is coord + 0.5, and a true divide by S
 		// (the RENDER TARGET's scale: the texture's, in ScaledScaleFactor, is 1 for a texture read
 		// from GS memory) rather than a reciprocal multiply, which can land a hair under an integer
@@ -1318,15 +1318,10 @@ void ps_main()
 #endif
 
 #if PS_SCANMSK & 2
-	// fail depth test on prohibited lines. SCANMSK masks NATIVE scanlines, so reduce the device row
-	// to the line that owns it -- floor(row / S) -- before the parity test. Two traps, both silent:
-	// gl_FragCoord.y is row + 0.5, and at a fractional scale that half puts some rows in the line
-	// above their owner; and a multiply by RcpScaleFactor can land a hair under an integer where
-	// row / S is exactly integral. S is RtScaleFactor, the render target's
-	// scale: ScaledScaleFactor is the texture's, which is 1 for a texture read from GS memory.
-	// (The dither path above uses the same floor-then-divide fix.)
-	float scanmsk_scale = RtScaleFactor;
-	if ((int(floor(gl_FragCoord.y) / scanmsk_scale) & 1) == (PS_SCANMSK & 1))
+	// Fail the depth test on prohibited lines. A game masks one field's lines to weave two fields into
+	// one frame, so this counts device rows, as the deinterlace shaders do. With native lines the comb
+	// is S rows high above 1x and they leave it in the picture (Transformers, SLUS-20668).
+	if ((int(gl_FragCoord.y) & 1) == (PS_SCANMSK & 1))
 		discard;
 #endif
 

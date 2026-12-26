@@ -68,6 +68,19 @@ static_assert(SelectGSInterlaceMode(0, true, false, false, false, true, true).sh
 static_assert(SelectGSInterlaceMode(0, true, false, true, false, true, true).present_field_direct);
 static_assert(SelectGSInterlaceMode(8, false, false, false, false, false, true).shader_mode == 3);
 
+/// 1 when a scan-masked frame shows the other field's rows than it does at 1x. The mask counts device
+/// rows of the target, and the screen starts `lines` native lines from it, which is `rows` device rows:
+/// one line is an odd number of rows at 1x and 3x and an even number at 2x and 4x.
+constexpr int GSScanMaskFieldSwap(int lines, float rows)
+{
+	return (lines ^ static_cast<int>(rows + (rows < 0.0f ? -0.5f : 0.5f))) & 1;
+}
+static_assert(GSScanMaskFieldSwap(-1, -1.0f) == 0);
+static_assert(GSScanMaskFieldSwap(-1, -2.0f) == 1);
+static_assert(GSScanMaskFieldSwap(-1, -3.0f) == 0);
+static_assert(GSScanMaskFieldSwap(0, 0.0f) == 0);
+static_assert(GSScanMaskFieldSwap(2, 4.0f) == 0);
+
 // ---------------------------------------------------------------------------------------------
 // The undrawn field band
 //
