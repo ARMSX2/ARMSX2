@@ -287,17 +287,22 @@ namespace GamePanels
 			return number;
 		}
 
-		/// One picture of a pack as it is on the disc, or nothing.
-		Buffer LoadPicture(const SectorReader& read, const DiscFile& file, u32 pack, u32 size, u32 name)
+		/// A pack as it is on the disc, or nothing.
+		Buffer LoadPack(const SectorReader& read, const DiscFile& file, u32 pack, u32 size)
 		{
-			constexpr u32 SECTOR = 2048, MAGIC = 0x436c466e;
+			constexpr u32 SECTOR = 2048;
 			if (pack % SECTOR || pack > file.size || size > file.size - pack || size > PACK_MOST)
 				return {};
 			Buffer packed((size + SECTOR - 1) / SECTOR * SECTOR);
-			if (packed.size() < BLOCK_HEAD || !read(file.sector + pack / SECTOR, packed))
-				return {};
-			const u32 whole = Word(&packed[40]);
-			if (whole > PACK_MOST)
+			return read(file.sector + pack / SECTOR, packed) ? packed : Buffer();
+		}
+
+		/// One picture of a pack, or nothing.
+		Buffer FindPicture(const Buffer& packed, u32 name)
+		{
+			constexpr u32 MAGIC = 0x436c466e;
+			const u32 whole = packed.size() < BLOCK_HEAD ? 0 : Word(&packed[40]);
+			if (!whole || whole > PACK_MOST)
 				return {};
 			Buffer data(whole);
 			std::vector<bool> done(packed.size() / BLOCK + 1);
@@ -402,6 +407,9 @@ namespace GamePanels
 
 		constexpr u32 SEA = 0xff17314c; // as it is far from the city
 
+		/// Of a pack in the list of all of them.
+		u32 PlaceOf(const u8* row) { return Word(row + 8); }
+
 		bool PublishUltimateSpiderMan(const SectorReader& read, s32, const Publish& publish)
 		{
 			constexpr u32 SECTOR = 2048, FIRST = 0x38, ROW = 0x50, HEAD = 0x10000;
@@ -413,47 +421,44 @@ namespace GamePanels
 			if (start % SECTOR || start > file.size)
 				return false;
 
+			std::vector<const u8*> packs;
+			for (u32 i = 0; i < rows; i++)
+				packs.push_back(&head[FIRST + i * ROW]);
+			// In the order in which they lie on the disc, because going back there takes long.
+			std::ranges::stable_sort(packs, {}, PlaceOf);
+
 			std::vector<u32> city(WIDE * HIGH, SEA);
 			int found = 0;
-			// The portraits go first.
-			for (const bool portraits : {true, false})
+			for (const u8* row : packs)
 			{
-				for (u32 i = 0; i < rows; i++)
+				const u32 number = Word(row);
+				const char* name = reinterpret_cast<const char*>(row + 0x30);
+				const int line = name[0] - FIRST_ROW, column = name[1] - FIRST_COLUMN;
+				const bool is_block = !name[2] && line >= 0 && line < ROWS && column >= 0 && column <= 'O' - FIRST_COLUMN;
+				if (!is_block && std::ranges::find(PORTRAITS, number, &Portrait::pack) == std::end(PORTRAITS))
+					continue;
+				// What it takes on the disc, without what the pack is unpacked to.
+				const u32 size = Word(row + 24);
+				const Buffer pack = LoadPack(read, file, start + PlaceOf(row), size);
+				if (!publish("", 0, 0, -1, {}))
+					return false;
+				for (const Portrait& p : PORTRAITS)
 				{
-					const u8* row = &head[FIRST + i * ROW];
-					const u32 number = Word(row), place = Word(row + 8);
-					// What it takes on the disc, without what the pack is unpacked to.
-					const u32 size = Word(row + 24);
-					if (place > file.size - start)
+					if (p.pack != number)
+						continue;
+					const Image image = Decode(FindPicture(pack, p.picture));
+					if (image.pixels.empty() || !publish(p.name, image.width, image.height, -1, image.pixels))
 						return false;
-					if (portraits)
-					{
-						for (const Portrait& p : PORTRAITS)
-						{
-							if (p.pack != number)
-								continue;
-							const Image image = Decode(LoadPicture(read, file, start + place, size, p.picture));
-							if (image.pixels.empty() || !publish(p.name, image.width, image.height, -1, image.pixels))
-								return false;
-						}
-						continue;
-					}
-					const char* name = reinterpret_cast<const char*>(row + 0x30);
-					const int line = name[0] - FIRST_ROW, column = name[1] - FIRST_COLUMN;
-					if (name[2] || line < 0 || line >= ROWS || column < 0 || column > 'O' - FIRST_COLUMN)
-						continue;
-					const Image image = Decode(LoadPicture(read, file, start + place, size, number));
-					if (!publish("", 0, 0, -1, {}))
-						return false;
-					if (image.pixels.empty())
-						continue;
-					found++;
-					const int left = column * SIDE + (line % 2 ? 0 : SIDE / 2);
-					for (int y = 0; y < SIDE; y++)
-					{
-						for (int x = 0; x < SIDE && left + x < WIDE; x++)
-							city[(line * SIDE + y) * WIDE + left + x] = image.pixels[y * image.height / SIDE * image.width + x * image.width / SIDE];
-					}
+				}
+				const Image image = is_block ? Decode(FindPicture(pack, number)) : Image();
+				if (image.pixels.empty())
+					continue;
+				found++;
+				const int left = column * SIDE + (line % 2 ? 0 : SIDE / 2);
+				for (int y = 0; y < SIDE; y++)
+				{
+					for (int x = 0; x < SIDE && left + x < WIDE; x++)
+						city[(line * SIDE + y) * WIDE + left + x] = image.pixels[y * image.height / SIDE * image.width + x * image.width / SIDE];
 				}
 			}
 			if (found != BLOCKS)

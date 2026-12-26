@@ -561,6 +561,29 @@ TEST(GamePanelArt, PutsTheCityOfUltimateSpiderManTogether)
 	EXPECT_EQ(PixelAt(out, 400, 1215), 0xff17314cu);
 }
 
+TEST(GamePanelArt, ReadsThePacksOfUltimateSpiderManInTheOrderOfTheDisc)
+{
+	const std::vector<Part> parts = AllParts();
+	Disc disc = PackedDisc(parts);
+	// The list has them in another order than the disc.
+	std::vector<u8>& pak = disc.At(PAK);
+	for (size_t i = 0, j = parts.size() - 1; i < j; i += 3, j--)
+		std::swap_ranges(&pak[0x38 + i * 0x50], &pak[0x38 + (i + 1) * 0x50], &pak[0x38 + j * 0x50]);
+	std::vector<u32> sectors;
+	const SectorReader noting = [&, read = disc.Reader()](u32 sector, std::span<u8> dest) {
+		if (sector > PAK)
+			sectors.push_back(sector);
+		return read(sector, dest);
+	};
+	Collector out;
+	ASSERT_TRUE(PublishDisc(GAME, noting, out.Sink(), 0));
+	EXPECT_EQ(out.pictures.size(), 12u + 16u);
+	EXPECT_EQ(PixelAt(out, 32 + 5, 10), Argb(10, 0));
+	EXPECT_EQ(PixelAt(out, 64 + 32 + 5, 10), Argb(15, 1));
+	EXPECT_EQ(sectors.size(), 152u + 11u + 1u) << "each once, also the one with two portraits";
+	EXPECT_TRUE(std::ranges::is_sorted(sectors));
+}
+
 TEST(GamePanelArt, TakesNoOtherPacksForUltimateSpiderMans)
 {
 	Collector out;
