@@ -62,8 +62,9 @@ internal class SpiderMan2002Gauges : GameGauges() {
         foes(v, finds)
         if (v.value(CHASE) >= 0) chase(v.value(CHASE), finds)
         if (parts and HAS_CLOCK != 0) clock(v)
-        if (v.value(KEYS) != 0) keys(v.value(KEYS))
-        else if (v.value(COUNT) >= 0 || parts and HAS_COUNT != 0) count(v, parts)
+        val counts = v.value(COUNT) >= 0 || parts and HAS_COUNT != 0
+        if (counts) count(v, parts, if (v.value(KEYS) != 0) 76f else 0f)
+        if (v.value(KEYS) != 0) keys(v.value(KEYS), counts)
     }
 
     // ---- The bars ----
@@ -230,8 +231,9 @@ internal class SpiderMan2002Gauges : GameGauges() {
         digit(time % 10)
     }
 
-    private fun Pen.count(v: GamePanelFrame, parts: Int) {
-        val y = bottom - 44 - 196
+    /** The sign of what is counted and the number, [above] the letters if there are any. */
+    private fun Pen.count(v: GamePanelFrame, parts: Int, above: Float) {
+        val y = bottom - 44 - 196 - above
         if (parts and HAS_COUNT != 0) {
             disc(1148f, y + 98, 94f, BLACK)
             if ("count" in pictures) pictures.draw(canvas, "count", 1050f, y, 196f, 196f)
@@ -239,16 +241,17 @@ internal class SpiderMan2002Gauges : GameGauges() {
         if (v.value(COUNT) >= 0) label("${v.value(COUNT)}", 1148f, y - 24, 104f, 0xffffffff.toInt(), Paint.Align.CENTER, bold = true)
     }
 
-    /** The letters for the doors, as they lie on the game's screen. The ones that he has are lit. */
-    private fun Pen.keys(keys: Int) {
-        val y = bottom - 44 - 248
+    /** The letters for the doors, as they lie on the game's screen, or [small] and in a row below a sign. The ones that he has are lit. */
+    private fun Pen.keys(keys: Int, small: Boolean) {
+        val k = if (small) .5f else 1f
+        val y = bottom - 44 - if (small) 62 else 248
         for ((i, place) in KEY_PLACES.withIndex()) {
             if (keys and (1 shl i) == 0) continue
             val lit = keys and (0x10 shl i) != 0
-            val x = 1000f + place % 2 * 126
-            val high = y + place / 2 * 126
-            box(x, high, 120f, 120f, if (lit) KEY_COLOURS[i] else 0xff3a3234.toInt(), 10f)
-            label("${'A' + i}", x + 60, high + 92, 92f, if (lit) BLACK else 0xff8d8084.toInt(), Paint.Align.CENTER, bold = true)
+            val x = 1000f + if (small) i * 62f else place % 2 * 126f
+            val high = y + if (small) 0 else place / 2 * 126
+            box(x, high, 120 * k, 120 * k, if (lit) KEY_COLOURS[i] else 0xff3a3234.toInt(), 10 * k)
+            label("${'A' + i}", x + 60 * k, high + 92 * k, 92 * k, if (lit) BLACK else 0xff8d8084.toInt(), Paint.Align.CENTER, bold = true)
         }
     }
 

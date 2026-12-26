@@ -38,6 +38,18 @@ class SpiderMan2002GaugesTest {
         assertTrue(SpiderMan2002Gauges().beside(841848401, 7))
     }
 
+    @Test fun theLettersAndWhatIsCountedAreThereTogether() {
+        for (height in listOf(800f, 896f, 1048f)) {
+            val pen = page(bombs(SpiderMan2002Gauges.KEYS to 0x3f, SpiderMan2002Gauges.COUNT to 7), height)
+            assertEquals(listOf("HEALTH", "WEB", "7", "A", "B", "C", "D"), pen.texts.map { it.text })
+            val row = pen.texts.takeLast(4)
+            assertTrue("each letter has a place of its own", row.zipWithNext().all { (a, b) -> a.right <= b.left })
+            assertEquals("each on a ground of its own", page(bombs(), height).shapes.size + 4, pen.shapes.size)
+            val sign = pen.shapes.single { it.right == 1242f && it.right - it.left == 188f }
+            assertTrue("and all below the sign", pen.shapes.takeLast(4).all { it.top >= sign.bottom })
+        }
+    }
+
     @Test fun theHealthTurnsYellowAsItWarns() {
         assertEquals(0xffc81414.toInt(), SpiderMan2002Gauges.healthOf(0))
         assertEquals(0xffc8b414.toInt(), SpiderMan2002Gauges.healthOf(1000))
