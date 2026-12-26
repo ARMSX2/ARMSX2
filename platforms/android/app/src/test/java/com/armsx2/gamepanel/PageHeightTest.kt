@@ -95,6 +95,7 @@ class PageHeightTest {
                 ).put(45, goal)
             }
         },
+        PanelGame.SpiderMan2 to listOf(frame(Field.Health to 1000, Field.Capacity to 1000, Field.Charging to 1000, Field.SlowMotion to 1000)),
         PanelGame.Colossus to listOf(0, 16).map { foe ->
             frame(
                 Field.Health to 300, Field.Capacity to 300, Field.Stamina to 300, Field.StaminaCap to 300, Field.Foe to foe, Field.FoeHealth to 10000,

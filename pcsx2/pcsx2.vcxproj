@@ -786,6 +786,7 @@
     <ClCompile Include="GamePanels\ShaolinMonks.cpp" />
     <ClCompile Include="GamePanels\RogueGalaxy.cpp" />
     <ClCompile Include="GamePanels\Scarface.cpp" />
+    <ClCompile Include="GamePanels\SpiderMan2.cpp" />
     <ClCompile Include="GamePanels\SpiderMan3.cpp" />
     <ClCompile Include="GamePanels\WipeoutFusion.cpp" />
     <ClCompile Include="GamePanels\DragonQuest8.cpp" />
