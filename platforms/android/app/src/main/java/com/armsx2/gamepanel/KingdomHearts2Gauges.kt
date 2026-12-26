@@ -23,6 +23,10 @@ internal class KingdomHearts2Gauges : GameGauges() {
     /** The map and the faces, which are the first of the game's pictures in memory. */
     override val changing get() = (GamePanelNative.DISC_PART shl 1) or (GamePanelNative.DISC_PART shl 2)
 
+    /** The faces are mostly the same in the next room, and the game's own gauges would be there until they are found again. */
+    override val ofScene get() = changing
+    override fun stays(name: String): Boolean = name != "area" && name != "land" && name != "extent"
+
     override fun painted(v: GamePanelFrame): Int = v[Field.Room] * 31 + v[Field.Face]
 
     override val bar = BarColours(GROUND, INK, GOLD)

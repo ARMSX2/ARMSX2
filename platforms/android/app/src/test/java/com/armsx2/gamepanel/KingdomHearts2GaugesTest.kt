@@ -115,6 +115,13 @@ class KingdomHearts2GaugesTest {
         assertNotEquals(here, gauges.painted(reading(Field.Room to 5, Field.Face to 8)))
     }
 
+    @Test fun theGaugesStayInAnotherRoom() {
+        assertEquals("only the map and the faces are asked for", gauges.changing, gauges.ofScene)
+        for (name in listOf("area", "land", "extent")) assertFalse(name, gauges.stays(name))
+        val left = listOf("arc", "sora0", "sora2", "friend0", "down1", "n0", "key", "area").filter(gauges::stays)
+        assertEquals(setOf(Item.Health, Item.Magic, Item.Energy, Item.Party), gauges.draws(Pictures(left.associateWith { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888) })))
+    }
+
     @Test fun theGameKeepsWhatThePageHasNoPictureFor() {
         val pictures = listOf("arc", "sora0", "friend1", "area").associateWith { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888) }
         fun without(name: String) = gauges.draws(Pictures(pictures - name))
