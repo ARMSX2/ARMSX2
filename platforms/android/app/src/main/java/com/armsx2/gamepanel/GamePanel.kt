@@ -188,6 +188,7 @@ internal object GamePanel {
         val epoch = generation
         val place = scene
         val before = textures
+        val besideOld = mapChange.oldStays
         Thread({
             var left = wanted
             var all = before
@@ -195,7 +196,8 @@ internal object GamePanel {
             try {
                 val receiver = PictureReceiver(drawing)
                 left = GamePanelNative.load(id, epoch, place, wanted, receiver)
-                if (receiver.textures.isNotEmpty() || receiver.gone.any { it in before }) {
+                // Those that stay may be all that the new scene has for now, and the page needs what is made out of them too.
+                if (receiver.textures.isNotEmpty() || receiver.gone.any { it in before } || besideOld) {
                     all = before - receiver.gone + receiver.textures
                     made = Pictures(drawing.pictures(all))
                 }
