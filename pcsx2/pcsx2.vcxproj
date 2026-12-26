@@ -779,6 +779,7 @@
     <ClCompile Include="GamePanels\Burnout3.cpp" />
     <ClCompile Include="GamePanels\GranTurismo4.cpp" />
     <ClCompile Include="GamePanels\Colossus.cpp" />
+    <ClCompile Include="GamePanels\RatchetClank.cpp" />
     <ClCompile Include="GamePanels\RatchetClank3.cpp" />
     <ClCompile Include="GamePanels\ResidentEvil4.cpp" />
     <ClCompile Include="GamePanels\GodHand.cpp" />

@@ -341,17 +341,22 @@ namespace GamePanels
 					published |= shot.part;
 				continue;
 			}
-			if (t.find)
+			if (t.find && !t.pixel_crc)
 				matches = true;
 			else if (IsUpload(t))
 				matches = Checksum(shot.palette, Checksum(shot.pixels)) == t.pixel_crc;
 			else if (IsHigh(t))
 			{
-				// Only the top byte, or half of it, is this texture's. The game keeps other pictures in the rest.
+				// Only the top byte, or a half of it, is this texture's. The game keeps other pictures in the rest.
+				// One that is found can be in main memory as well, so its checksum is that of its rows.
 				Buffer plane(shot.pixels.size() / 4);
 				const u8 bits = t.layout == Layout::High ? 0xff : IsTop(t) ? 0xf0 : 0xf;
-				for (size_t i = 0; i < plane.size(); i++)
-					plane[i] = shot.pixels[4 * i + 3] & bits;
+				for (int i = 0; i < static_cast<int>(plane.size()); i++)
+				{
+					const size_t from = t.find ? Position(i % t.width, i / t.width, t.width, 32) : i;
+					if (from < plane.size())
+						plane[i] = shot.pixels[4 * from + 3] & bits;
+				}
 				matches = Checksum(plane) == t.pixel_crc && Checksum(shot.palette) == t.palette_crc;
 			}
 			else

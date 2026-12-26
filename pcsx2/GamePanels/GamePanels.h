@@ -97,6 +97,7 @@ namespace GamePanels
 		CrashTwinsanity,
 		SinTzu,
 		ReturnOfTheKing,
+		RatchetClank,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

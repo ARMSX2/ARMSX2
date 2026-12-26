@@ -123,6 +123,7 @@ set(pcsx2Sources
 	GamePanels/Burnout3.cpp
 	GamePanels/GranTurismo4.cpp
 	GamePanels/Colossus.cpp
+	GamePanels/RatchetClank.cpp
 	GamePanels/RatchetClank3.cpp
 	GamePanels/ResidentEvil4.cpp
 	GamePanels/GodHand.cpp

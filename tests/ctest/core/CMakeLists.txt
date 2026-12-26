@@ -110,6 +110,7 @@ add_pcsx2_test(core_test
 	gran_turismo_4_tests.cpp
 	colossus_tests.cpp
 	ratchet_clank_3_tests.cpp
+	ratchet_clank_tests.cpp
 	resident_evil_4_tests.cpp
 	god_hand_tests.cpp
 	godfather_tests.cpp

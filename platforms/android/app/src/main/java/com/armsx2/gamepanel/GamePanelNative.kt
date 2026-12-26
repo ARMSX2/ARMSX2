@@ -84,6 +84,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     CrashTwinsanity(::CrashTwinsanityGauges),
     SinTzu(::SinTzuGauges),
     ReturnOfTheKing(::ReturnOfTheKingGauges),
+    RatchetClank(::RatchetClankGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

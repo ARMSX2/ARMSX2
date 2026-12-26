@@ -66,8 +66,9 @@ namespace GamePanels
 		u32 pixel_crc = 0, palette_crc = 0; // for an Upload, pixel_crc covers the indices and then the palette
 		int stride = 0; // the indices from one row to the next, when that is more than the width
 
-		/// For a picture that is not checked by a checksum: finds it through the game's own description of it and fills in its
-		/// size and places. False when the description does not hold together. Main memory only.
+		/// Finds the picture through the game's own description of it, which is in main memory, and fills in its size and places,
+		/// and its layout if that can differ. False when the description does not hold together. A picture that has checksums is
+		/// still checked by them.
 		bool (*find)(std::span<const u8> memory, Texture& texture) = nullptr;
 
 		int tile = -1; // which square of a picture made of squares this is, or -1 for a picture of its own
