@@ -58,7 +58,6 @@ namespace GSDriverReport
 		FEATURE(provoking_vertex_last);
 		FEATURE(point_expand);
 		FEATURE(line_expand);
-		FEATURE(prefer_new_textures);
 		FEATURE(dxt_textures);
 		FEATURE(bptc_textures);
 		FEATURE(astc_textures);

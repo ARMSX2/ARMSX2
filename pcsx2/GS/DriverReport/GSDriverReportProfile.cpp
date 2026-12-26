@@ -55,7 +55,6 @@ namespace GSDriverReport
 		w.Key("gs_tuning");
 		w.BeginObject();
 		w.KeyBool("constrained", selection.gs_tuning.constrained);
-		w.KeyBool("prefer_new_textures", selection.gs_tuning.prefer_new_textures);
 		w.KeyUInt("pooled_targets", selection.gs_tuning.pooled_targets);
 		w.KeyUInt("target_age", selection.gs_tuning.target_age);
 		w.KeyUInt("pooled_textures", selection.gs_tuning.pooled_textures);

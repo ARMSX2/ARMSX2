@@ -1392,7 +1392,6 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	m_features.provoking_vertex_last = false;
 	m_features.point_expand = true;
 	m_features.line_expand = false;
-	m_features.prefer_new_textures = true;
 	// Only Apple9 and some iPads sample BC on iOS; without it the replacement loader decodes on the CPU.
 	m_features.dxt_textures = [m_dev.dev supportsBCTextureCompression];
 	m_features.bptc_textures = m_features.dxt_textures;

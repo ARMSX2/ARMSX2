@@ -1259,7 +1259,6 @@ bool GSDeviceOGL::CheckFeatures()
 		: (GLAD_GL_KHR_texture_compression_astc_ldr || GLAD_GL_KHR_texture_compression_astc_hdr);
 	DevCon.WriteLn("GL: ASTC LDR texture replacements %s.",
 		m_features.astc_textures ? "active" : "not supported by this context");
-	m_features.prefer_new_textures = false;
 	m_features.stencil_buffer = true;
 	m_features.test_and_sample_depth = true;
 	// Auto select chooses depth-as-rt as it appears to be more compatible across hardware.
@@ -1270,28 +1269,13 @@ bool GSDeviceOGL::CheckFeatures()
 		m_features.depth_feedback |= GSConfig.DepthFeedbackMode == GSDepthFeedbackMode::Auto;
 	}
 
-	// Mobile tile-based GPU profiles. Both Mali and Adreno prefer fresh
-	// textures over reused ones (avoids tile-flush stalls on partial
-	// writes), so the texture-pool hint is shared. Mali additionally
+	// Mobile tile-based GPU profiles. Mali
 	// pins framebuffer_fetch to the ARM extension and (on Auto) reuses
 	// it as the texture-barrier substitute — matched by the
 	// `#if GPU_PROFILE_MALI` branch in tfx_fs.glsl which picks
 	// gl_LastFragColorARM. Adreno + Generic fall through to the EXT/PLS
 	// inout path in the shader's `#else` arm; GPU_PROFILE_ADRENO is
 	// emitted but not currently consumed by any shader.
-	if (use_mali_profile || use_adreno_profile || use_powervr_profile)
-		m_features.prefer_new_textures = true;
-
-#if defined(__ANDROID__)
-	// Narrows the profile-driven choice above with the per-model tuning; deliberately an
-	// AND rather than an assignment, so a part whose table entry says "reuse" cannot turn
-	// preference back on for a profile that did not want it. sashkinbro/EmuCoreX.
-	m_features.prefer_new_textures &= GetMobileGSTuning().prefer_new_textures;
-	// See the matching note in GSDeviceVK::CheckFeatures: the forced downgrade of Texture
-	// Preloading to Partial is gone. It overrode an explicit user setting, applied to every
-	// unrecognised GPU via the conservative fallback, and depended on device-recreation ordering.
-#endif
-
 	if (use_mali_profile)
 	{
 		// Mali path prefers ARM_shader_framebuffer_fetch (gl_LastFragColorARM) because

@@ -42,8 +42,7 @@ bool ContainsAny(std::string_view haystack, std::initializer_list<const char*> n
 	return false;
 }
 
-MobileGsTuning MakeMobileGsTuning(u32 pooled_targets, u32 target_age, u32 pooled_textures, u32 texture_age,
-	bool prefer_new_textures)
+MobileGsTuning MakeMobileGsTuning(u32 pooled_targets, u32 target_age, u32 pooled_textures, u32 texture_age)
 {
 	MobileGsTuning tuning;
 	tuning.pooled_targets = pooled_targets;
@@ -51,13 +50,12 @@ MobileGsTuning MakeMobileGsTuning(u32 pooled_targets, u32 target_age, u32 pooled
 	tuning.pooled_textures = pooled_textures;
 	tuning.texture_age = texture_age;
 	tuning.constrained = (pooled_targets < 128 || pooled_textures < 128);
-	tuning.prefer_new_textures = prefer_new_textures;
 	return tuning;
 }
 
 MobileGsTuning MakeConservativeMobileGsTuning()
 {
-	return MakeMobileGsTuning(96, 8, 96, 6, false);
+	return MakeMobileGsTuning(96, 8, 96, 6);
 }
 } // namespace GpuProfileDetail
 

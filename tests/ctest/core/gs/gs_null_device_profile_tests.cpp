@@ -86,7 +86,6 @@ TEST(GsNullDeviceProfile, Sd865IsTheRenderTargetCopyRoad)
 	EXPECT_TRUE(f.provoking_vertex_last);
 	EXPECT_TRUE(f.point_expand);
 	EXPECT_TRUE(f.line_expand);
-	EXPECT_TRUE(f.prefer_new_textures);
 	EXPECT_TRUE(f.astc_textures);
 	EXPECT_FALSE(f.dxt_textures);
 	EXPECT_FALSE(f.bptc_textures);
@@ -136,7 +135,6 @@ TEST(GsNullDeviceProfile, MaliG615IsTheInTileFetchRoad)
 	EXPECT_TRUE(f.provoking_vertex_last);
 	EXPECT_TRUE(f.point_expand);
 	EXPECT_TRUE(f.line_expand);
-	EXPECT_TRUE(f.prefer_new_textures);
 	EXPECT_TRUE(f.astc_textures);
 	EXPECT_FALSE(f.dxt_textures);
 	EXPECT_FALSE(f.bptc_textures);

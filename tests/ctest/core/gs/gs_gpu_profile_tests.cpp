@@ -34,13 +34,12 @@ ResolvedGpuProfile Mali(std::string_view renderer)
 	return GpuProfileDetail::ResolveMaliProfile(lowered);
 }
 
-void ExpectTuning(const MobileGsTuning& t, u32 pool, u32 target_age, u32 texture_age, bool prefer_new)
+void ExpectTuning(const MobileGsTuning& t, u32 pool, u32 target_age, u32 texture_age)
 {
 	EXPECT_EQ(t.pooled_targets, pool);
 	EXPECT_EQ(t.pooled_textures, pool);
 	EXPECT_EQ(t.target_age, target_age);
 	EXPECT_EQ(t.texture_age, texture_age);
-	EXPECT_EQ(t.prefer_new_textures, prefer_new);
 	EXPECT_EQ(t.constrained, pool < 128);
 }
 
@@ -93,7 +92,7 @@ TEST(GSGpuProfileAdreno, EightHundredSeriesPartsAreAdreno8xx)
 	const ResolvedGpuProfile a830 = Adreno("Adreno (TM) 830");
 	EXPECT_EQ(a830.gpu.model_number, 830);
 	EXPECT_EQ(a830.gpu.name, "Adreno 830");
-	ExpectTuning(a830.tuning, 160, 12, 8, true);
+	ExpectTuning(a830.tuning, 160, 12, 8);
 }
 
 TEST(GSGpuProfileAdreno, AnUnlistedEightHundredPartKeepsItsGeneration)
@@ -104,7 +103,7 @@ TEST(GSGpuProfileAdreno, AnUnlistedEightHundredPartKeepsItsGeneration)
 	EXPECT_EQ(p.gpu.architecture, MobileGpuArchitecture::Adreno8xx);
 	EXPECT_EQ(p.gpu.model_number, 850);
 	EXPECT_FALSE(p.gpu.recognized);
-	ExpectTuning(p.tuning, 144, 10, 8, true);
+	ExpectTuning(p.tuning, 144, 10, 8);
 }
 
 TEST(GSGpuProfileAdreno, SevenHundredSeriesPartsAreAdreno7xx)
@@ -117,9 +116,9 @@ TEST(GSGpuProfileAdreno, SevenHundredSeriesPartsAreAdreno7xx)
 		EXPECT_TRUE(p.gpu.recognized) << name;
 	}
 	EXPECT_EQ(Adreno("Adreno (TM) 740").gpu.model_number, 740);
-	ExpectTuning(Adreno("Adreno (TM) 740").tuning, 160, 12, 8, true);
+	ExpectTuning(Adreno("Adreno (TM) 740").tuning, 160, 12, 8);
 	// The low 7xx parts are constrained.
-	ExpectTuning(Adreno("Adreno (TM) 702").tuning, 88, 7, 6, false);
+	ExpectTuning(Adreno("Adreno (TM) 702").tuning, 88, 7, 6);
 }
 
 // The 722 (Snapdragon 7 Gen 4, Retroid Pocket Duo) copies the 720's sizing, the sibling with the
@@ -135,17 +134,17 @@ TEST(GSGpuProfileAdreno, TheAdreno722IsListedWithTheAdreno720Sizing)
 		EXPECT_EQ(p.gpu.model_number, 722) << name;
 		EXPECT_EQ(p.gpu.name, "Adreno 722") << name;
 		EXPECT_TRUE(p.gpu.recognized) << name;
-		ExpectTuning(p.tuning, 128, 9, 7, true);
+		ExpectTuning(p.tuning, 128, 9, 7);
 		EXPECT_FALSE(p.tuning.constrained) << name;
 	}
 
-	ExpectTuning(Adreno("Adreno (TM) 720").tuning, 128, 9, 7, true);
+	ExpectTuning(Adreno("Adreno (TM) 720").tuning, 128, 9, 7);
 	for (const char* name : {"Adreno (TM) 721", "Adreno (TM) 723"})
 	{
 		const ResolvedGpuProfile p = Adreno(name);
 		EXPECT_EQ(p.gpu.architecture, MobileGpuArchitecture::Adreno7xx) << name;
 		EXPECT_FALSE(p.gpu.recognized) << name;
-		ExpectTuning(p.tuning, 128, 9, 7, true);
+		ExpectTuning(p.tuning, 128, 9, 7);
 	}
 }
 
@@ -156,7 +155,7 @@ TEST(GSGpuProfileAdreno, TheAdreno650IsAnUnconstrainedAdreno6xx)
 	EXPECT_EQ(p.gpu.model_number, 650);
 	EXPECT_TRUE(p.gpu.recognized);
 	EXPECT_EQ(p.gpu.name, "Adreno 650");
-	ExpectTuning(p.tuning, 144, 10, 8, true);
+	ExpectTuning(p.tuning, 144, 10, 8);
 	// Turnip prefixes its own name; the model is the same.
 	EXPECT_EQ(Adreno("Turnip Adreno (TM) 650").gpu.model_number, 650);
 }
@@ -167,7 +166,7 @@ TEST(GSGpuProfileAdreno, TheAdreno610IsAConstrainedAdreno6xx)
 	EXPECT_EQ(p.gpu.architecture, MobileGpuArchitecture::Adreno6xx);
 	EXPECT_EQ(p.gpu.model_number, 610);
 	EXPECT_TRUE(p.gpu.recognized);
-	ExpectTuning(p.tuning, 80, 6, 5, false);
+	ExpectTuning(p.tuning, 80, 6, 5);
 }
 
 TEST(GSGpuProfileAdreno, TheLSuffixSelectsItsOwnEntry)
@@ -177,8 +176,8 @@ TEST(GSGpuProfileAdreno, TheLSuffixSelectsItsOwnEntry)
 	EXPECT_EQ(l.gpu.name, "Adreno 619L");
 	EXPECT_EQ(plain.gpu.name, "Adreno 619");
 	EXPECT_EQ(l.gpu.model_number, plain.gpu.model_number);
-	ExpectTuning(l.tuning, 88, 7, 6, false);
-	ExpectTuning(plain.tuning, 96, 8, 6, false);
+	ExpectTuning(l.tuning, 88, 7, 6);
+	ExpectTuning(plain.tuning, 96, 8, 6);
 }
 
 TEST(GSGpuProfileAdreno, OlderGenerationsResolveByTheHundredsDigit)
@@ -202,7 +201,7 @@ TEST(GSGpuProfileAdreno, ANameWithoutAModelIsAnUnknownAdreno)
 	EXPECT_EQ(p.gpu.architecture, MobileGpuArchitecture::Unknown);
 	EXPECT_FALSE(p.gpu.recognized);
 	EXPECT_EQ(p.gpu.name, "Unknown Adreno");
-	ExpectTuning(p.tuning, 96, 8, 6, false);
+	ExpectTuning(p.tuning, 96, 8, 6);
 }
 
 // The Anbernic RG 55G1's GPU, read off the device on 2026-10-23. Qualcomm's stock driver names it
@@ -236,7 +235,7 @@ void ExpectAdreno613(const MobileGpuIdentity& gpu, const MobileGsTuning& tuning,
 	EXPECT_EQ(gpu.model_number, 613) << what;
 	EXPECT_TRUE(gpu.recognized) << what;
 	EXPECT_EQ(gpu.name, "Adreno 613") << what;
-	ExpectTuning(tuning, 88, 7, 6, false);
+	ExpectTuning(tuning, 88, 7, 6);
 }
 } // namespace
 
@@ -271,7 +270,7 @@ TEST(GSGpuProfileAdreno, AChipIdNamesThePartWhenTheNameDoesNot)
 		kRg55g1StockDriverVersion, kRg55g1StockDriverName, "", 0x06050001u);
 	EXPECT_EQ(a650.gpu.model_number, 650);
 	EXPECT_TRUE(a650.gpu.recognized);
-	ExpectTuning(a650.gs_tuning, 144, 10, 8, true);
+	ExpectTuning(a650.gs_tuning, 144, 10, 8);
 }
 
 // An ordinary renderer name keeps deciding, whatever the chip id says.
@@ -283,19 +282,19 @@ TEST(GSGpuProfileAdreno, AModelInTheNameOutranksTheChipId)
 	EXPECT_EQ(a650.gpu.model_number, 650);
 	EXPECT_EQ(a650.gpu.architecture, MobileGpuArchitecture::Adreno6xx);
 	EXPECT_TRUE(a650.gpu.recognized);
-	ExpectTuning(a650.gs_tuning, 144, 10, 8, true);
+	ExpectTuning(a650.gs_tuning, 144, 10, 8);
 
 	// A chip id that names another listed part does not override the name.
 	const GpuProfileSelection a650_613 = ResolveVK("adreno", "Adreno (TM) 650", GpuVendorID::Qualcomm,
 		kQualcommDriver, kRg55g1StockDriverVersion, kRg55g1StockDriverName, "", kAdreno613ChipId);
 	EXPECT_EQ(a650_613.gpu.model_number, 650);
-	ExpectTuning(a650_613.gs_tuning, 144, 10, 8, true);
+	ExpectTuning(a650_613.gs_tuning, 144, 10, 8);
 
 	// The L suffix exists only in the name; a chip id cannot carry it.
 	const GpuProfileSelection a619l = ResolveVK("adreno", "Adreno (TM) 619L", GpuVendorID::Qualcomm, kQualcommDriver,
 		kRg55g1StockDriverVersion, kRg55g1StockDriverName, "", 0x06050001u);
 	EXPECT_EQ(a619l.gpu.name, "Adreno 619L");
-	ExpectTuning(a619l.gs_tuning, 88, 7, 6, false);
+	ExpectTuning(a619l.gs_tuning, 88, 7, 6);
 }
 
 // Chip ids the decode must not trust. Called directly, not through Resolve, because a name without
@@ -305,7 +304,7 @@ TEST(GSGpuProfileAdreno, ChipIdsThatDoNotSpellAListedModelAreIgnored)
 	const auto expect_unknown = [](const ResolvedGpuProfile& p, const char* what) {
 		EXPECT_EQ(p.gpu.architecture, MobileGpuArchitecture::Unknown) << what;
 		EXPECT_FALSE(p.gpu.recognized) << what;
-		ExpectTuning(p.tuning, 96, 8, 6, false);
+		ExpectTuning(p.tuning, 96, 8, 6);
 	};
 
 	// The 7xx ids stop spelling the model: Mesa gives the 725 0x07030002, which reads as 730.
@@ -349,7 +348,7 @@ TEST(GSGpuProfileMali, TheMaliG615IsValhall3WithItsCoreCount)
 	EXPECT_EQ(p.gpu.core_count, 6);
 	EXPECT_TRUE(p.gpu.recognized);
 	EXPECT_EQ(p.gpu.name, "Mali-G615 MC6");
-	ExpectTuning(p.tuning, 112, 8, 7, false);
+	ExpectTuning(p.tuning, 112, 8, 7);
 }
 
 TEST(GSGpuProfileMali, AFewCoresCapTheTuning)
@@ -357,7 +356,7 @@ TEST(GSGpuProfileMali, AFewCoresCapTheTuning)
 	// Same part, two cores: the pool and ages are capped to the small-part limits.
 	const ResolvedGpuProfile p = Mali("Mali-G615 MC2");
 	EXPECT_EQ(p.gpu.core_count, 2);
-	ExpectTuning(p.tuning, 64, 5, 5, false);
+	ExpectTuning(p.tuning, 64, 5, 5);
 }
 
 TEST(GSGpuProfileMali, TheMaliG57IsValhall1)
@@ -367,11 +366,11 @@ TEST(GSGpuProfileMali, TheMaliG57IsValhall1)
 	EXPECT_EQ(p.gpu.model_number, 57);
 	EXPECT_EQ(p.gpu.core_count, 2);
 	EXPECT_EQ(p.gpu.name, "Mali-G57 MC2");
-	ExpectTuning(p.tuning, 64, 5, 5, false);
+	ExpectTuning(p.tuning, 64, 5, 5);
 	// No core count in the name: the table's own tuning, uncapped.
 	const ResolvedGpuProfile bare = Mali("Mali-G57");
 	EXPECT_EQ(bare.gpu.core_count, 0);
-	ExpectTuning(bare.tuning, 72, 6, 5, false);
+	ExpectTuning(bare.tuning, 72, 6, 5);
 }
 
 TEST(GSGpuProfileMali, TheMaliG52IsBifrost)
@@ -388,7 +387,7 @@ TEST(GSGpuProfileMali, ValhallGenerationsAreTakenFromTheTable)
 	EXPECT_EQ(Mali("Mali-G710 MC10").gpu.architecture, MobileGpuArchitecture::MaliValhall2);
 	EXPECT_EQ(Mali("Mali-G720 MC7").gpu.architecture, MobileGpuArchitecture::MaliFifthGen);
 	// Ten cores is above every cap, so the table's unconstrained tuning stands.
-	ExpectTuning(Mali("Mali-G710 MC10").tuning, 136, 10, 8, true);
+	ExpectTuning(Mali("Mali-G710 MC10").tuning, 136, 10, 8);
 }
 
 TEST(GSGpuProfileMali, ImmortalisIsNamedAsSuch)
@@ -619,7 +618,7 @@ TEST(GSGpuProfilePowerVR, TheCSeriesIsARecognisedFlagship)
 		EXPECT_EQ(p.gpu.architecture, MobileGpuArchitecture::PowerVR);
 		EXPECT_TRUE(p.gpu.recognized) << name;
 		EXPECT_EQ(p.gpu.name, "PowerVR C-Series") << name;
-		ExpectTuning(p.tuning, 144, 10, 8, true);
+		ExpectTuning(p.tuning, 144, 10, 8);
 	}
 }
 
@@ -630,15 +629,15 @@ TEST(GSGpuProfilePowerVR, OtherSeriesKeepTheirSizing)
 	};
 	const ResolvedGpuProfile d = Resolve("PowerVR D-Series DXT-48-1536 MC1");
 	EXPECT_EQ(d.gpu.name, "PowerVR D-Series");
-	ExpectTuning(d.tuning, 112, 8, 7, false);
+	ExpectTuning(d.tuning, 112, 8, 7);
 	const ResolvedGpuProfile b = Resolve("PowerVR B-Series BXM-8-256");
 	EXPECT_EQ(b.gpu.name, "PowerVR B-Series");
-	ExpectTuning(b.tuning, 112, 8, 7, false);
+	ExpectTuning(b.tuning, 112, 8, 7);
 	const ResolvedGpuProfile rogue = Resolve("PowerVR Rogue GE8320");
 	EXPECT_FALSE(rogue.gpu.recognized);
-	ExpectTuning(rogue.tuning, 72, 6, 5, false);
+	ExpectTuning(rogue.tuning, 72, 6, 5);
 	// The small C-Series parts are not the flagship one.
 	const ResolvedGpuProfile cxm = Resolve("PowerVR C-Series CXM-4-3200 MC1");
 	EXPECT_NE(cxm.gpu.name, "PowerVR C-Series");
-	ExpectTuning(cxm.tuning, 72, 6, 5, false);
+	ExpectTuning(cxm.tuning, 72, 6, 5);
 }

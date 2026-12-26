@@ -18,9 +18,9 @@ struct AdrenoSpec
 	MobileGsTuning tuning;
 };
 
-constexpr MobileGsTuning T(u32 pool, u32 target_age, u32 texture_age, bool prefer_new = false)
+constexpr MobileGsTuning T(u32 pool, u32 target_age, u32 texture_age)
 {
-	return MobileGsTuning{pool < 128, prefer_new, pool, target_age, pool, texture_age};
+	return MobileGsTuning{pool < 128, pool, target_age, pool, texture_age};
 }
 
 // Renderer names are stable (for example "Adreno (TM) 740"), while Snapdragon product names are not.
@@ -62,41 +62,41 @@ static constexpr std::array<AdrenoSpec, 53> s_adreno_specs = {{
 	{619, 'l', MobileGpuArchitecture::Adreno6xx, T(88, 7, 6)},
 	{619, 0, MobileGpuArchitecture::Adreno6xx, T(96, 8, 6)},
 	{620, 0, MobileGpuArchitecture::Adreno6xx, T(112, 8, 7)},
-	{630, 0, MobileGpuArchitecture::Adreno6xx, T(128, 9, 7, true)},
-	{640, 0, MobileGpuArchitecture::Adreno6xx, T(140, 10, 8, true)},
+	{630, 0, MobileGpuArchitecture::Adreno6xx, T(128, 9, 7)},
+	{640, 0, MobileGpuArchitecture::Adreno6xx, T(140, 10, 8)},
 	{642, 'l', MobileGpuArchitecture::Adreno6xx, T(112, 8, 7)},
 	{642, 0, MobileGpuArchitecture::Adreno6xx, T(124, 9, 7)},
-	{643, 0, MobileGpuArchitecture::Adreno6xx, T(128, 9, 7, true)},
-	{644, 0, MobileGpuArchitecture::Adreno6xx, T(132, 9, 7, true)},
-	{650, 0, MobileGpuArchitecture::Adreno6xx, T(144, 10, 8, true)},
-	{660, 0, MobileGpuArchitecture::Adreno6xx, T(152, 11, 8, true)},
-	{675, 0, MobileGpuArchitecture::Adreno6xx, T(152, 11, 8, true)},
-	{680, 0, MobileGpuArchitecture::Adreno6xx, T(156, 11, 8, true)},
-	{685, 0, MobileGpuArchitecture::Adreno6xx, T(156, 11, 8, true)},
-	{690, 0, MobileGpuArchitecture::Adreno6xx, T(160, 12, 8, true)},
-	{695, 0, MobileGpuArchitecture::Adreno6xx, T(160, 12, 8, true)},
+	{643, 0, MobileGpuArchitecture::Adreno6xx, T(128, 9, 7)},
+	{644, 0, MobileGpuArchitecture::Adreno6xx, T(132, 9, 7)},
+	{650, 0, MobileGpuArchitecture::Adreno6xx, T(144, 10, 8)},
+	{660, 0, MobileGpuArchitecture::Adreno6xx, T(152, 11, 8)},
+	{675, 0, MobileGpuArchitecture::Adreno6xx, T(152, 11, 8)},
+	{680, 0, MobileGpuArchitecture::Adreno6xx, T(156, 11, 8)},
+	{685, 0, MobileGpuArchitecture::Adreno6xx, T(156, 11, 8)},
+	{690, 0, MobileGpuArchitecture::Adreno6xx, T(160, 12, 8)},
+	{695, 0, MobileGpuArchitecture::Adreno6xx, T(160, 12, 8)},
 	{702, 0, MobileGpuArchitecture::Adreno7xx, T(88, 7, 6)},
 	{710, 0, MobileGpuArchitecture::Adreno7xx, T(104, 8, 7)},
-	{720, 0, MobileGpuArchitecture::Adreno7xx, T(128, 9, 7, true)},
+	{720, 0, MobileGpuArchitecture::Adreno7xx, T(128, 9, 7)},
 	// Snapdragon 7 Gen 4 and Dragonwing Q-7790 (Retroid Pocket Duo): an a7xx generation 1 part derived
 	// from the 730, with fewer cores and caches and 1 MiB of GMEM like the 720. The pool sizes and ages
 	// are memory-budget heuristics, so this row copies the 720's (same GMEM, unconstrained, same values
 	// as the generic 7xx fallback).
-	{722, 0, MobileGpuArchitecture::Adreno7xx, T(128, 9, 7, true)},
+	{722, 0, MobileGpuArchitecture::Adreno7xx, T(128, 9, 7)},
 }};
 
 // Later 7xx/8xx models are a different renderer generation, kept separate from the table above.
 static constexpr std::array<AdrenoSpec, 10> s_recent_adreno_specs = {{
-	{725, 0, MobileGpuArchitecture::Adreno7xx, T(140, 10, 8, true)},
-	{730, 0, MobileGpuArchitecture::Adreno7xx, T(144, 10, 8, true)},
-	{735, 0, MobileGpuArchitecture::Adreno7xx, T(152, 11, 8, true)},
-	{740, 0, MobileGpuArchitecture::Adreno7xx, T(160, 12, 8, true)},
-	{750, 0, MobileGpuArchitecture::Adreno7xx, T(160, 12, 8, true)},
-	{810, 0, MobileGpuArchitecture::Adreno8xx, T(128, 9, 7, true)},
-	{825, 0, MobileGpuArchitecture::Adreno8xx, T(148, 10, 8, true)},
-	{829, 0, MobileGpuArchitecture::Adreno8xx, T(156, 11, 8, true)},
-	{830, 0, MobileGpuArchitecture::Adreno8xx, T(160, 12, 8, true)},
-	{840, 0, MobileGpuArchitecture::Adreno8xx, T(160, 12, 8, true)},
+	{725, 0, MobileGpuArchitecture::Adreno7xx, T(140, 10, 8)},
+	{730, 0, MobileGpuArchitecture::Adreno7xx, T(144, 10, 8)},
+	{735, 0, MobileGpuArchitecture::Adreno7xx, T(152, 11, 8)},
+	{740, 0, MobileGpuArchitecture::Adreno7xx, T(160, 12, 8)},
+	{750, 0, MobileGpuArchitecture::Adreno7xx, T(160, 12, 8)},
+	{810, 0, MobileGpuArchitecture::Adreno8xx, T(128, 9, 7)},
+	{825, 0, MobileGpuArchitecture::Adreno8xx, T(148, 10, 8)},
+	{829, 0, MobileGpuArchitecture::Adreno8xx, T(156, 11, 8)},
+	{830, 0, MobileGpuArchitecture::Adreno8xx, T(160, 12, 8)},
+	{840, 0, MobileGpuArchitecture::Adreno8xx, T(160, 12, 8)},
 }};
 
 // Qualcomm's "A" marketing names, which some drivers report as the renderer name in place of the
@@ -206,8 +206,8 @@ static MobileGsTuning FallbackTuningForAdreno(u16 model)
 		case 4: return T(68, 5, 5);
 		case 5: return T(80, 6, 5);
 		case 6: return T(96, 8, 6);
-		case 7: return T(128, 9, 7, true);
-		case 8: return T(144, 10, 8, true);
+		case 7: return T(128, 9, 7);
+		case 8: return T(144, 10, 8);
 		default: return MakeConservativeMobileGsTuning();
 	}
 }
@@ -245,25 +245,25 @@ ResolvedGpuProfile ResolveAdrenoProfile(std::string_view lowered_hints, u32 vend
 	if (ContainsAny(lowered_hints, {"adreno x2-85", "adreno x2 85"}))
 	{
 		resolved.gpu = {MobileGpuArchitecture::AdrenoX, 285, 0, true, "Adreno X2-85"};
-		resolved.tuning = T(160, 12, 8, true);
+		resolved.tuning = T(160, 12, 8);
 		return resolved;
 	}
 	if (ContainsAny(lowered_hints, {"adreno x2-45", "adreno x2 45"}))
 	{
 		resolved.gpu = {MobileGpuArchitecture::AdrenoX, 245, 0, true, "Adreno X2-45"};
-		resolved.tuning = T(160, 12, 8, true);
+		resolved.tuning = T(160, 12, 8);
 		return resolved;
 	}
 	if (ContainsAny(lowered_hints, {"adreno x1-85", "adreno x1 85"}))
 	{
 		resolved.gpu = {MobileGpuArchitecture::AdrenoX, 185, 0, true, "Adreno X1-85"};
-		resolved.tuning = T(160, 12, 8, true);
+		resolved.tuning = T(160, 12, 8);
 		return resolved;
 	}
 	if (ContainsAny(lowered_hints, {"adreno x1-45", "adreno x1 45"}))
 	{
 		resolved.gpu = {MobileGpuArchitecture::AdrenoX, 145, 0, true, "Adreno X1-45"};
-		resolved.tuning = T(152, 11, 8, true);
+		resolved.tuning = T(152, 11, 8);
 		return resolved;
 	}
 

@@ -4635,13 +4635,6 @@ void GSDeviceVK::ResolveFeatureTable()
 	// Bifrost has no geometry shaders, so gsrunner -panvk-bifrost takes primitive-ID DATE away too.
 	m_features.primitive_id = m_device_features.geometryShader && !g_gs_measurement_overrides.panvk_bifrost;
 
-	m_features.prefer_new_textures = true;
-#if defined(__ANDROID__)
-	// Weak mobile parts would rather reuse than grow the pool; from the resolved GPU profile.
-	// sashkinbro/EmuCoreX.
-	m_features.prefer_new_textures = GetMobileGSTuning().prefer_new_textures;
-	// The profile leaves Texture Preloading alone: the user's setting outranks a pool-size heuristic.
-#endif
 	m_features.provoking_vertex_last = m_optional_extensions.vk_ext_provoking_vertex;
 	m_features.vs_expand = !GSConfig.DisableVertexShaderExpand;
 	m_narrow_render_area = IsDevicePanVKBifrost();

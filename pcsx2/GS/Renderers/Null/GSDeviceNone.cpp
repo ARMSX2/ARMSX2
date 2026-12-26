@@ -123,7 +123,7 @@ bool GSDeviceNone::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 			GSNullDeviceProfile::Description(s_feature_profile));
 		Console.WriteLn("Null (HW) features: texbarrier=%s fbfetch=%s dualSrc=%s fastShadow=%s blendConst=%s "
 						"testSampleDepth=%s stencil=%s vs_expand=%s primID=%s provokingLast=%s "
-						"point/lineExpand=%s/%s preferNewTex=%s aa1=%s depthFeedback=%s rov=%s "
+						"point/lineExpand=%s/%s aa1=%s depthFeedback=%s rov=%s "
 						"cheapRtRead=%s multidrawFbCopy=%s fbfetchOrdersOverlap=%s feedbackLoopLayout=%s "
 						"noZQuant=%s astc=%s dxt/bptc=%s/%s brokenPointSampler=%s brokenMadDeint=%s",
 			m_features.texture_barrier ? "on" : "off", m_features.framebuffer_fetch ? "yes(in-tile)" : "NO",
@@ -133,7 +133,7 @@ bool GSDeviceNone::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 			m_features.test_and_sample_depth ? "on" : "off", m_features.stencil_buffer ? "yes" : "no",
 			m_features.vs_expand ? "yes" : "no", m_features.primitive_id ? "yes" : "no",
 			m_features.provoking_vertex_last ? "yes" : "no", m_features.point_expand ? "yes" : "no",
-			m_features.line_expand ? "yes" : "no", m_features.prefer_new_textures ? "yes" : "no",
+			m_features.line_expand ? "yes" : "no",
 			m_features.aa1 ? "yes" : "no", m_features.depth_feedback ? "yes" : "no",
 			m_features.rov ? "yes" : "no", m_features.cheap_rt_feedback_read ? "yes" : "no",
 			m_features.multidraw_fb_copy ? "yes" : "no",

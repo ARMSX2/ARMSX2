@@ -117,7 +117,6 @@ namespace GSNullDeviceProfile
 		f.provoking_vertex_last = true; // VK_EXT_provoking_vertex on every device profile; malisx2 advertises it
 		f.point_expand = true; // largePoints, range covers every upscale we run
 		f.line_expand = true; // wideLines, likewise
-		f.prefer_new_textures = true; // neither part resolves to the constrained mobile tuning
 		f.astc_textures = true; // both; neither has BC, so dxt/bptc stay false
 		f.multidraw_fb_copy = false; // GSDeviceVK sets this false unconditionally
 		f.cheap_rt_feedback_read = false; // only DX11 and Metal ever set it
