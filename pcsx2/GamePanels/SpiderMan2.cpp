@@ -66,18 +66,23 @@ namespace GamePanels
 			const u32 story = m.Object(game + 0x138), cheats = m.Object(CHEATS);
 			if (!story || !(m.Read(story + 0x774) || (cheats && m.Read(cheats + 0x210))))
 				return false;
-			// The city's regions and the insides are boxes, with their middle and half of their size.
+			// The city's regions and the insides are boxes, with their middle and half of their size. An inside can lie within one of the
+			// city's, and there the game still has its map.
 			const u32 regions = m.Object(world + 0x1c4), list = regions ? m.Object(regions) : 0, count = list ? m.Read(regions + 0xc) : 0;
+			bool is_inside = false;
 			for (u32 i = 0; i < std::min(count, 1024u); i++)
 			{
 				const u32 region = m.Object(list + i * 4), box = region ? m.Object(region + 0x70) : 0;
-				if (!box || !(m.Read<u16>(region + 0x60) & 0x80))
+				if (!box)
 					continue;
 				const Vector middle = ReadVector(m, box + 4), half = ReadVector(m, box + 0x18);
-				if (std::abs(at.x - middle.x) <= half.x && std::abs(at.y - middle.y) <= half.y && std::abs(at.z - middle.z) <= half.z)
-					return false;
+				if (!(std::abs(at.x - middle.x) <= half.x && std::abs(at.y - middle.y) <= half.y && std::abs(at.z - middle.z) <= half.z))
+					continue;
+				if (!(m.Read<u16>(region + 0x60) & 0x80))
+					return true;
+				is_inside = true;
 			}
-			return true;
+			return !is_inside;
 		}
 
 		/// How many metres the game's small map reaches, from high above the ground more than from the street. In a fight it is less.

@@ -232,9 +232,10 @@ TEST(GamePanels, SpiderMan2HasNoMapInABuildingAndBeforeTheStoryGivesItToHim)
 	EXPECT_EQ(without(STORY + 0x774, 0u), 1);
 	EXPECT_EQ(without(FLOW + 0x138, 0u), 1);
 	EXPECT_EQ(without(REGION + 0x60, u16{0x0080}), 1);
-	EXPECT_EQ(without(REGION + 0x100 + 0x70, BOX), 1) << "the building is around him";
+	EXPECT_EQ(without(REGION + 0x100 + 0x70, BOX), 0) << "a building within one of the city's regions";
+	EXPECT_EQ(without(REGION + 0x70, 0u), 0) << "in no region at all";
 
-	// The edges of the building's box, in each direction.
+	// The edges of the building's box, in each direction, where the city has no region.
 	for (int axis = 0; axis < 3; axis++)
 	{
 		for (const float side : {-1.0f, 1.0f})
@@ -246,6 +247,7 @@ TEST(GamePanels, SpiderMan2HasNoMapInABuildingAndBeforeTheStoryGivesItToHim)
 				const float half[] = {150, 750, 150};
 				middle[axis] += side * (half[axis] + (inside ? -1 : 1));
 				PutVector(mem, BOX + 0x40 + 4, middle[0], middle[1], middle[2]);
+				mem.Put<u32>(REGION + 0x70, 0);
 				EXPECT_EQ(mem.Read(GAME)[Indoors], inside) << axis << " " << side;
 			}
 		}
