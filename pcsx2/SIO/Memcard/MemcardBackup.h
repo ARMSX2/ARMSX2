@@ -40,7 +40,8 @@ class Error;
 //
 // Which snapshots are kept (Store::Prune, run after every automatic or manual snapshot): the
 // newest 3; plus the newest 3 whose contents no older snapshot has (restoring several backups in a
-// row adds copies of those); plus the newest of each of the next 4 distinct local calendar days;
+// row adds copies of those); plus the newest of each of the next 4 distinct local calendar days,
+// counted once after the newest 3's days and once after those of both kinds of newest 3;
 // plus the newest healthy one however old. The last rule is what makes the history safe: a card
 // that breaks is never snapshotted, and the last good copy is never pruned however many times the
 // game is launched.

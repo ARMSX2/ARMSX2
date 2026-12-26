@@ -833,6 +833,28 @@ TEST(MemcardPrune, TryingSeveralBackupsInOneAfternoonKeepsTheCardThePlayerHad)
 	}
 }
 
+// The newer copy of a card must not be dropped for the sake of an older one that does not survive either.
+TEST(MemcardPrune, ADayKeepsItsNewestSnapshotAlsoWhenItRepeatsAnOlderOne)
+{
+	Fixture f;
+	const auto put = [&](int day, int hour, char contents) {
+		f.PutSnapshot("a.ps2", LocalMs(2026, 3, day, hour), true, CardImage(contents));
+	};
+	for (int day = 1; day <= 6; day++)
+		put(day, 12, static_cast<char>('a' + day - 1));
+	put(7, 8, 'g');
+	put(7, 12, 'a'); // the card of day 1, restored
+	put(8, 10, 'b'); // two more restores,
+	put(8, 11, 'c');
+	put(8, 12, 'z'); // and a changed card
+
+	f.store().Prune("a.ps2");
+
+	const std::string hash = SHA256Digest::HashHex(CardImage('a').data(), CardImage('a').size());
+	const auto list = f.store().List("a.ps2");
+	EXPECT_TRUE(std::any_of(list.begin(), list.end(), [&](const Snapshot& snap) { return snap.hash == hash; }));
+}
+
 TEST(MemcardPrune, ABrokenCardNeverReplacesTheLastGoodSnapshot)
 {
 	Fixture f;

@@ -826,6 +826,7 @@ namespace MemcardBackup
 
 		// The newest few whose contents no older snapshot has. Trying one backup after another adds
 		// copies of those backups, which must not push out the card the player had.
+		std::set<int> covered_days = recent_days;
 		size_t originals = 0;
 		for (size_t i = 0; i < all.size() && originals < KEEP_RECENT; i++)
 		{
@@ -834,21 +835,27 @@ namespace MemcardBackup
 				continue;
 			originals++;
 			keep.insert(all[i].path);
-			recent_days.insert(DayKey(all[i].taken_at_ms));
+			covered_days.insert(DayKey(all[i].taken_at_ms));
 		}
 
 		// The newest of each of the next few days. Three copies from one afternoon protect against one
 		// afternoon; corruption that goes unnoticed for days needs a history that spans days.
-		std::set<int> seen_days;
-		for (const Snapshot& snap : all)
+		// Counted twice. Past the originals' days this reaches further back. Past the newest 3's alone it
+		// keeps the newest of an original's day, which the rule above may have skipped as a copy of an
+		// older snapshot that nothing else keeps.
+		for (const std::set<int>* skip : {&recent_days, &covered_days})
 		{
-			const int day = DayKey(snap.taken_at_ms);
-			if (recent_days.count(day) || seen_days.count(day))
-				continue;
-			seen_days.insert(day);
-			keep.insert(snap.path);
-			if (seen_days.size() >= KEEP_DAYS)
-				break;
+			std::set<int> seen_days;
+			for (const Snapshot& snap : all)
+			{
+				const int day = DayKey(snap.taken_at_ms);
+				if (skip->count(day) || seen_days.count(day))
+					continue;
+				seen_days.insert(day);
+				keep.insert(snap.path);
+				if (seen_days.size() >= KEEP_DAYS)
+					break;
+			}
 		}
 
 		// The newest healthy one, however old. A card whose header is intact and whose contents are
