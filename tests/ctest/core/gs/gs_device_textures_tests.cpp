@@ -94,6 +94,27 @@ namespace
 		}
 	}
 
+	// A draw's copy of its target is written by the GPU, which ends the render pass anyway, so its maker asks for a
+	// texture that this frame has used already. Every other new texture is uploaded to, and an upload to one that this
+	// frame has used costs a pass.
+	TEST_F(GSDeviceTextures, ATextureOfThisFrameIsUsedAgainWhereTheCallerAsks)
+	{
+		const auto make = [](bool prefer_reuse) { return g_gs_device->CreateTexture(64, 64, 1, GSTexture::Format::Color, prefer_reuse); };
+		GSTexture* const copy = make(true);
+		g_gs_device->Recycle(copy);
+		EXPECT_EQ(make(true), copy);
+		g_gs_device->Recycle(copy);
+
+		GSTexture* const upload = make(false);
+		EXPECT_NE(upload, copy);
+		g_gs_device->Recycle(upload);
+
+		g_gs_device->AgePool();
+		GSTexture* const next = make(false);
+		EXPECT_TRUE(next == copy || next == upload);
+		g_gs_device->Recycle(next);
+	}
+
 	TEST_F(GSDeviceTextures, ASharpenedPictureHasTheSizeItIsShownAt)
 	{
 		GSTexture* const picture = g_gs_device->CreateRenderTarget(64, 32, GSTexture::Format::Color);
