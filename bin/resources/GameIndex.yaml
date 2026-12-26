@@ -28321,6 +28321,9 @@ SLES-54820:
   name: "Stuntman - Ignition"
   region: "PAL-M5"
   compat: 5
+  clampModes:
+    eeClampMode: 4 # Fixes AI pathing.
+    vu0ClampMode: 4 # Fixes AI pathing.
   gameFixes:
     - VIFFIFOHack
   gsHWFixes:
@@ -53504,6 +53507,9 @@ SLPM-66910:
   name-sort: "すたんとまん:いぐにっしょん"
   name-en: "Stuntman - Ignition"
   region: "NTSC-J"
+  clampModes:
+    eeClampMode: 4 # Fixes AI pathing.
+    vu0ClampMode: 4 # Fixes AI pathing.
   gameFixes:
     - VIFFIFOHack
   gsHWFixes:
@@ -74508,6 +74514,9 @@ SLUS-21626:
   name: "Stuntman - Ignition"
   region: "NTSC-U"
   compat: 5
+  clampModes:
+    eeClampMode: 4 # Fixes AI pathing.
+    vu0ClampMode: 4 # Fixes AI pathing.
   gameFixes:
     - VIFFIFOHack
   gsHWFixes:
