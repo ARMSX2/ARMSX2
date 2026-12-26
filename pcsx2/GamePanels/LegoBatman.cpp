@@ -30,6 +30,14 @@ namespace GamePanels
 		/// How far the display has come in from above, and what else has to be 0 while it is the usual one.
 		constexpr u32 SLIDE = 0x512048, OTHERWISE[] = {0x58a774, 0x579874, 0x4b21a4, 0x584e60, 0x4afaac, 0x4b3620};
 
+		/// The extras that are on, each of which multiplies the studs. The game writes by how much below those of who is played.
+		constexpr u32 EXTRAS = 0x4b1728, EXTRAS_ON = 0x10;
+		constexpr struct
+		{
+			u8 bit;
+			s32 factor;
+		} FACTORS[] = {{0x04, 2}, {0x08, 4}, {0x10, 6}, {0x20, 8}, {0x40, 10}};
+
 		/// The loop over the two heroes passes by one that is not there. Now it passes by both.
 		constexpr Switch SWITCHES[] = {{Bit(Item::Health), 0x1dc83c, ~0u, 0x50000229, 0x52400229}};
 
@@ -123,6 +131,10 @@ namespace GamePanels
 				f[Points + i * LEGO_BATMAN_VALUES + LEGO_BATMAN_THERE] = 1;
 				ReadHero(m, hero, &f[Points + i * LEGO_BATMAN_VALUES]);
 			}
+			const u32 extras = m.Object(EXTRAS), on = extras ? m.Read(extras + EXTRAS_ON) : 0;
+			f[Points + LEGO_BATMAN_FACTOR] = 1;
+			for (const auto& [bit, factor] : FACTORS)
+				f[Points + LEGO_BATMAN_FACTOR] *= on & bit ? factor : 1;
 			return f[Members] > 0;
 		}
 

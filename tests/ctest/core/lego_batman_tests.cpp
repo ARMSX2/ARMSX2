@@ -160,6 +160,22 @@ TEST(GamePanels, LegoBatmanCountsStuds)
 	EXPECT_EQ(First(mem, LEGO_BATMAN_HEARTS), 4);
 }
 
+TEST(GamePanels, LegoBatmanMultipliesTheStudsAsTheExtrasDo)
+{
+	using namespace GamePanels;
+	constexpr u32 EXTRAS_AT = 0x4b1710;
+	GuestMemory mem = Playing();
+	const auto factor = [&] { return mem.Read(GAME)[Points + LEGO_BATMAN_FACTOR]; };
+	EXPECT_EQ(factor(), 1) << "without any extras to be found";
+	mem.Put(0x4b1728, EXTRAS_AT);
+	for (const auto& [on, times] : {std::pair(0u, 1), std::pair(0x01000003u, 1), std::pair(4u, 2), std::pair(8u, 4), std::pair(0x10u, 6), std::pair(0x20u, 8),
+			 std::pair(0x40u, 10), std::pair(0x80u, 1), std::pair(0xcu, 8), std::pair(0xffffffffu, 3840)})
+	{
+		mem.Put(EXTRAS_AT + 0x10, on);
+		EXPECT_EQ(factor(), times) << std::hex << on;
+	}
+}
+
 TEST(GamePanels, LegoBatmanCanHaveOneHero)
 {
 	using namespace GamePanels;

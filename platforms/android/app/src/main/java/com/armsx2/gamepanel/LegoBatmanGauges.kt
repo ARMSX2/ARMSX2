@@ -33,6 +33,7 @@ internal class LegoBatmanGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val factor = v.values[Field.Points.ordinal + FACTOR]
         val sky = at(430f)
         disc(640f, sky, 290f, 0x18fff0a0)
         disc(640f, sky, 262f, 0x20fff0a0)
@@ -40,12 +41,12 @@ internal class LegoBatmanGauges : GameGauges() {
 
         for (number in 0..1) {
             val hero = Hero(v, number)
-            if (hero.there) hero(hero, number, if (number == 0) at(250f) - grow(0f, 122f) else at(634f) + grow(0f, 12f))
+            if (hero.there) hero(hero, number, factor, if (number == 0) at(250f) - grow(0f, 122f) else at(634f) + grow(0f, 12f))
         }
     }
 
     /** The first hero is on the left and the second one on the right, as in the game. */
-    private fun Pen.hero(hero: Hero, number: Int, y: Float) {
+    private fun Pen.hero(hero: Hero, number: Int, factor: Int, y: Float) {
         val right = number == 1
         fun x(fromEdge: Float, wide: Float) = if (right) 1280f - fromEdge - wide else fromEdge
         val ring = grow(300f, 350f)
@@ -62,6 +63,8 @@ internal class LegoBatmanGauges : GameGauges() {
             if (!hero.played) disc(x(beside, 104f) + 52, row, 52f, SHADE)
             number(hero.studs, x(beside + 118, 0f), row, 92f, if (hero.played) YELLOW else PALE, right)
         }
+        // What multiplies the studs is beside the hearts, in the game's colour.
+        if (hero.played && factor > 1) label("x$factor", x(1240f, 0f), y + 90, 72f, PINK, if (right) Paint.Align.LEFT else Paint.Align.RIGHT, bold = true, width = 176f)
         // Six hearts to a row, and smaller ones when there are two rows.
         val size = if (hero.hearts <= 5) 112f else if (hero.hearts == 6) 88f else 72f
         for (i in 0 until hero.hearts) {
@@ -98,8 +101,12 @@ internal class LegoBatmanGauges : GameGauges() {
         const val GREEN = 0xff20c810.toInt()
         const val RED = 0xffe02020.toInt()
         const val SHADE = 0x80101a30.toInt()
+        const val PINK = 0xffff00ff.toInt()
 
         const val VALUES = 8
+
+        /** After the values of the two. */
+        const val FACTOR = 2 * VALUES
 
         val DIGITS = Sheet("digits", "0123456789,", 11, 28, 48, shaped = true, gap = 4)
 

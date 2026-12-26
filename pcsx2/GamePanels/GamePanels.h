@@ -799,7 +799,8 @@ namespace GamePanels
 	/// takes none), and from HALF_LIFE_WEAPONS on the most of the latter.
 	inline constexpr u32 HALF_LIFE_WEAPONS = 16;
 
-	/// In LEGO Batman Members is how many of the two heroes are there, and Points has LEGO_BATMAN_VALUES for each of them.
+	/// In LEGO Batman Members is how many of the two heroes are there, and Points has LEGO_BATMAN_VALUES for each of them and then what
+	/// both have together.
 	enum LegoBatmanHero : u32
 	{
 		LEGO_BATMAN_THERE,
@@ -811,6 +812,9 @@ namespace GamePanels
 		LEGO_BATMAN_STUDS, // or -1
 		LEGO_BATMAN_STUD, // the kind of stud next to their number: silver, gold, blue, or purple
 		LEGO_BATMAN_VALUES,
+
+		/// After those of the two: by how much the extras that are on multiply their studs, or 1.
+		LEGO_BATMAN_FACTOR = 2 * LEGO_BATMAN_VALUES,
 	};
 	inline constexpr s32 LEGO_BATMAN_MOST_HEARTS = 12;
 
