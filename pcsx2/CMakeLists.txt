@@ -177,6 +177,7 @@ set(pcsx2Sources
 	GamePanels/MagnaCarta.cpp
 	GamePanels/DownhillDomination.cpp
 	GamePanels/Drakengard.cpp
+	GamePanels/SamuraiChamploo.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp

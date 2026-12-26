@@ -200,6 +200,7 @@ namespace GamePanels
 	extern const Panel KINGDOM_HEARTS_2_PANEL;
 	extern const Panel DOWNHILL_DOMINATION_PANEL;
 	extern const Panel DRAKENGARD_PANEL;
+	extern const Panel SAMURAI_CHAMPLOO_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

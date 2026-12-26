@@ -104,6 +104,7 @@ namespace GamePanels
 			{"SLPM-66675", 0xFAF99301, Game::KingdomHearts2, KINGDOM_HEARTS_2_PANEL},
 			{"SCUS-97177", 0x5AE01D98, Game::DownhillDomination, DOWNHILL_DOMINATION_PANEL},
 			{"SLUS-20732", 0x9679D44C, Game::Drakengard, DRAKENGARD_PANEL},
+			{"SLUS-21343", 0x7A5B4F80, Game::SamuraiChamploo, SAMURAI_CHAMPLOO_PANEL},
 		};
 	} // namespace
 

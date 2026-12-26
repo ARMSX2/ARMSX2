@@ -150,6 +150,7 @@ class PageHeightTest {
             ).also { v -> for (i in 0 until count) v.put(i * 2, 200 shl 16 or 200, i + 10 shl 16) }
         },
         PanelGame.Drakengard to listOf(DrakengardGaugesTest.frame()),
+        PanelGame.SamuraiChamploo to listOf(SamuraiChamplooGaugesTest.frame()),
         PanelGame.DownhillDomination to listOf(1, 10).map { riders ->
             frame().also { v ->
                 val values = intArrayOf(99, 3599, 999999, 1000, 1000, 4, 99, riders, riders) + IntArray(riders) { if (it == 0) 0 else 1000 }
