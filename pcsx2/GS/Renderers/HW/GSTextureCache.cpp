@@ -3273,15 +3273,15 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTargetWalk(GIFRegTEX0 TEX0, co
 						if (type == DepthStencil)
 						{
 							const u32 cc = dst_match->m_texture->GetClearColor();
-							const float cd = ConvertColorToDepth(cc, src_bpp, dst_bpp);
-							GL_INS("TC: Convert clear color[%08X] to depth[%f]", cc, cd);
+							const u32 cd = ConvertColorToDepth(cc, src_bpp, dst_bpp);
+							GL_INS("TC: Convert clear color[%08X] to depth[%08X]", cc, cd);
 							g_gs_device->ClearDepth(dst->m_texture, cd);
 						}
 						else
 						{
-							const float cd = dst_match->m_texture->GetClearDepth();
+							const u32 cd = dst_match->m_texture->GetClearDepthU32();
 							const u32 cc = ConvertDepthToColor(cd, dst_bpp);
-							GL_INS("TC: Convert clear depth[%f] to color[%08X]", cd, cc);
+							GL_INS("TC: Convert clear depth[%08X] to color[%08X]", cd, cc);
 							g_gs_device->ClearRenderTarget(dst->m_texture, cc);
 						}
 					}
@@ -3631,7 +3631,7 @@ GSTextureCache::Target* GSTextureCache::ProcessTargetAfterLookup(RescaleHelper& 
 				if (dst->m_type == RenderTarget)
 					g_gs_device->ClearRenderTarget(dst->m_texture, 0);
 				else
-					g_gs_device->ClearDepth(dst->m_texture, 0.0f);
+					g_gs_device->ClearDepth(dst->m_texture, 0);
 			}
 			else
 			{
@@ -4771,19 +4771,18 @@ void GSTextureCache::ScaleTargetForDisplay(Target* t, const GIFRegTEX0& dispfb, 
 	GetTargetSize(t->m_TEX0.TBP0, t->m_TEX0.TBW, t->m_TEX0.PSM, new_width, static_cast<u32>(needed_height));
 }
 
-float GSTextureCache::ConvertColorToDepth(u32 c, u32 src_bpp, u32 dst_bpp)
+u32 GSTextureCache::ConvertColorToDepth(u32 c, u32 src_bpp, u32 dst_bpp)
 {
-	const float mult = std::exp2(-32.0f);
 	switch (dst_bpp)
 	{
 		case 32:
 		default:
 			pxAssert(src_bpp == 32);
-			return static_cast<float>(c) * mult;
+			return c;
 
 		case 24:
 			pxAssert(src_bpp == 32);
-			return static_cast<float>(c & 0x00FFFFFF) * mult;
+			return c & 0x00FFFFFF;
 
 		case 16:
 			pxAssert(src_bpp == 16 || src_bpp == 32);
@@ -4793,19 +4792,18 @@ float GSTextureCache::ConvertColorToDepth(u32 c, u32 src_bpp, u32 dst_bpp)
 				const u32 g = (c >>  6) & 0x03E0u;
 				const u32 b = (c >>  9) & 0x7C00u;
 				const u32 a = (c >> 16) & 0x8000u;
-				return static_cast<float>(r | g | b | a) * mult;
+				return r | g | b | a;
 			}
 			else
 			{
-				return static_cast<float>(c & 0x0000ffff) * mult;
+				return c & 0x0000ffff;
 			}
 	}
 }
 
-u32 GSTextureCache::ConvertDepthToColor(float d, u32 dst_bpp)
+u32 GSTextureCache::ConvertDepthToColor(u32 cc, u32 dst_bpp)
 {
 	pxAssert(dst_bpp == 32 || dst_bpp == 16);
-	const u32 cc = static_cast<u32>(d * 0x1p32);
 	if (dst_bpp == 16)
 	{
 		const u32 r = (cc <<  3) & 0x000000FF;
@@ -4868,7 +4866,7 @@ bool GSTextureCache::CopyRGBFromDepthToColor(Target* dst, Target* depth_src)
 	// its alpha below.
 	if (needs_new_tex && depth_src->m_texture->GetState() == GSTexture::State::Cleared)
 	{
-		g_gs_device->ClearRenderTarget(tex, ConvertDepthToColor(depth_src->m_texture->GetClearDepth(), 32));
+		g_gs_device->ClearRenderTarget(tex, ConvertDepthToColor(depth_src->m_texture->GetClearDepthU32(), 32));
 	}
 	else if (depth_src->m_texture->GetState() != GSTexture::State::Invalidated)
 	{
@@ -10035,7 +10033,7 @@ bool GSTextureCache::Target::ResizeTexture(int new_unscaled_width, int new_unsca
 	{
 		// Otherwise just pass the clear through.
 		if (tex->IsDepthLike())
-			g_gs_device->ClearDepth(tex, m_texture->GetClearDepth());
+			g_gs_device->ClearDepth(tex, m_texture->GetClearDepthU32());
 		else
 			g_gs_device->ClearRenderTarget(tex, m_texture->GetClearColor());
 	}

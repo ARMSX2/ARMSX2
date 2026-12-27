@@ -740,7 +740,7 @@ GSTexture* GSDeviceMTL::CreateSurface(GSTexture::Usage usage, int width, int hei
 		}
 		else if (GSTexture::IsDepthStencil(usage))
 		{
-			ClearDepth(t, 0.0f);
+			ClearDepth(t, 0);
 		}
 		return t;
 	}

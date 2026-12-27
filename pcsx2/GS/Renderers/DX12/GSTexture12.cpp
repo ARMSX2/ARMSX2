@@ -1147,7 +1147,7 @@ void GSTexture12::CommitClear(const D3D12CommandList& cmdlist)
 	{
 		TransitionToState(cmdlist, ResourceState::DepthWriteStencil);
 		cmdlist.list4->ClearDepthStencilView(
-			GetWriteDescriptor(), D3D12_CLEAR_FLAG_DEPTH, m_clear_value.depth, 0, 0, nullptr);
+			GetWriteDescriptor(), D3D12_CLEAR_FLAG_DEPTH, GetClearDepth(), 0, 0, nullptr);
 	}
 	else
 	{

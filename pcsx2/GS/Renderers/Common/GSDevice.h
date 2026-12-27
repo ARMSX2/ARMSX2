@@ -1656,6 +1656,7 @@ public:
 		bool date_reads_without_depth : 1; ///< DATE on a draw without a depth buffer avoids what a temporary depth buffer costs a tiler: read-only and non-overlapping draws read the target, and the rest neither load nor store theirs. Vulkan only (PanVK on Bifrost).
 		bool cas_sharpening       : 1; ///< Supports sufficient functionality for contrast adaptive sharpening.
 		bool test_and_sample_depth: 1; ///< Supports concurrently binding the depth-stencil buffer for sampling and depth testing.
+		bool precise_depth: 1; ///< This device encodes Z using the high-precision depth shaders.
 		bool no_ps2_z_quantization: 1; ///< Skip PS2 32-bit-fixed Z floor (saves SPIR-V DepthReplacing → re-enables early-ZS on tilers).
 		bool depth_feedback       : 1; ///< Depth feedback loops can be done with DS directly (otherwise need to copy to separate RT).  Implies `feedback_loops`.
 		bool aa1                  : 1; ///< Supports the GS AA1 feature.
@@ -2265,7 +2266,7 @@ public:
 	void ThrottlePresentation();
 
 	void ClearRenderTarget(GSTexture* t, u32 c);
-	void ClearDepth(GSTexture* t, float d);
+	void ClearDepth(GSTexture* t, u32 d);
 	bool ProcessClearsBeforeCopy(GSTexture* sTex, GSTexture* dTex, const bool full_copy);
 	void InvalidateRenderTarget(GSTexture* t);
 

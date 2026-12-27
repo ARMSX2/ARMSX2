@@ -474,6 +474,7 @@ GSVector4i GSDevice::ProcessCopyArea(const GSVector4i& rtsize, const GSVector4i&
 #include "common_fxaa.cpp"
 #include "common_ffx_a.cpp"
 #include "common_ffx_cas.cpp"
+#include "common_precise_depth.cpp"
 #include "vulkan_cas.cpp"
 #include "vulkan_convert.cpp"
 #include "vulkan_imgui.cpp"
@@ -507,6 +508,7 @@ static const std::map<std::string, const unsigned char*> s_baked_shaders = {
 	{ "shaders/common/fxaa.fx"         , common_fxaa },
 	{ "shaders/common/ffx_a.h"         , common_ffx_a },
 	{ "shaders/common/ffx_cas.h"       , common_ffx_cas },
+	{ "shaders/common/precise_depth.glsl", common_precise_depth },
 	{ "shaders/vulkan/cas.glsl"        , vulkan_cas },
 	{ "shaders/vulkan/convert.glsl"    , vulkan_convert},
 	{ "shaders/vulkan/imgui.glsl"      , vulkan_imgui},
@@ -656,9 +658,16 @@ void GSDevice::ClearRenderTarget(GSTexture* t, u32 c)
 	t->SetClearColor(c);
 }
 
-void GSDevice::ClearDepth(GSTexture* t, float d)
+void GSDevice::ClearDepth(GSTexture* t, u32 d)
 {
 	FlushDeferredDrawsFor(t);
+	// Linear depth rounds to float before a clear is copied, compared or read as colour.
+	// Keep the original integer only for devices that can use the extra bits.
+	if (!m_features.precise_depth && d > 0x01000000u)
+	{
+		const float rounded = static_cast<float>(d);
+		d = rounded >= 0x1p32f ? 0xffffffffu : static_cast<u32>(rounded);
+	}
 	t->SetClearDepth(d);
 }
 
@@ -671,7 +680,7 @@ bool GSDevice::ProcessClearsBeforeCopy(GSTexture* sTex, GSTexture* dTex, const b
 	if (full_copy)
 	{
 		if (dTex->IsDepthStencil())
-			dTex->SetClearDepth(sTex->GetClearDepth());
+			dTex->SetClearDepth(sTex->GetClearDepthU32());
 		else
 			dTex->SetClearColor(sTex->GetClearColor());
 
@@ -685,7 +694,7 @@ bool GSDevice::ProcessClearsBeforeCopy(GSTexture* sTex, GSTexture* dTex, const b
 	{
 		if (dTex->IsDepthStencil())
 		{
-			if (dTex->GetClearDepth() == sTex->GetClearDepth())
+			if (dTex->GetClearDepthU32() == sTex->GetClearDepthU32())
 				return true;
 		}
 		else
@@ -923,7 +932,7 @@ GSTexture* GSDevice::FetchSurface(GSTexture::Usage usage, int width, int height,
 		// A reused depth buffer's request for stencil was its last owner's.
 		t->ForgetStencilRequest();
 		if (clear)
-			ClearDepth(t, 0.0f);
+			ClearDepth(t, 0);
 		else
 			InvalidateRenderTarget(t);
 	}

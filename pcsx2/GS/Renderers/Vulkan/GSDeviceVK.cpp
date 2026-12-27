@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "GS/Renderers/Common/GSDepth.h"
 #include "GS/GS.h"
 #include "GS/GSCacheFile.h"
 #include "GS/GSCompileStats.h"
@@ -5623,7 +5624,7 @@ void GSDeviceVK::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& 
 			ca.colorAttachment = 0;
 			if (depth)
 			{
-				ca.clearValue.depthStencil.depth = sTexVK->GetClearDepth();
+				ca.clearValue.depthStencil.depth = GSDepth::EncodeClear(sTexVK->GetClearDepthU32());
 				ca.clearValue.depthStencil.stencil = 0;
 			}
 			else
@@ -5707,7 +5708,7 @@ void GSDeviceVK::GiveDepthStencil(GSTexture* ds)
 	switch (tex->GetState())
 	{
 		case GSTexture::State::Cleared:
-			ClearDepth(spare, tex->GetClearDepth());
+			ClearDepth(spare, tex->GetClearDepthU32());
 			break;
 		case GSTexture::State::Dirty:
 			DoStretchRect(tex, GSVector4(0, 0, 1, 1), spare, GSVector4(spare->GetRect()),
@@ -5906,7 +5907,7 @@ void GSDeviceVK::BeginRenderPassForStretchRect(
 		const bool s8 = (DepthSlot(dTex) == 2);
 		if (load_op == VK_ATTACHMENT_LOAD_OP_CLEAR)
 			BeginClearRenderPass(s8 ? m_utility_depth_s8_render_pass_clear : m_utility_depth_render_pass_clear, dtex_rc,
-				dTex->GetClearDepth(), 0);
+				GSDepth::EncodeClear(dTex->GetClearDepthU32()), 0);
 		else if (load_op == VK_ATTACHMENT_LOAD_OP_DONT_CARE)
 			BeginRenderPass(s8 ? m_utility_depth_s8_render_pass_discard : m_utility_depth_render_pass_discard, dtex_rc);
 		else
@@ -6755,7 +6756,7 @@ void GSDeviceVK::OMSetRenderTargets(
 					VkClearAttachment& ca = cas[num_ca++];
 					ca.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
 					ca.colorAttachment = 1;
-					ca.clearValue.depthStencil = {vkDs->GetClearDepth()};
+					ca.clearValue.depthStencil = {GSDepth::EncodeClear(vkDs->GetClearDepthU32())};
 				}
 
 				vkDs->SetState(GSTexture::State::Dirty);
@@ -10724,7 +10725,7 @@ GSTextureVK* GSDeviceVK::SetupPrimitiveTrackingDATE(GSHWDrawConfig& config)
 	if (ds_load_op == VK_ATTACHMENT_LOAD_OP_CLEAR)
 	{
 		VkClearValue cv[2] = {};
-		cv[1].depthStencil.depth = static_cast<GSTextureVK*>(config.ds)->GetClearDepth();
+		cv[1].depthStencil.depth = GSDepth::EncodeClear(static_cast<GSTextureVK*>(config.ds)->GetClearDepthU32());
 		cv[1].depthStencil.stencil = 1;
 		BeginClearRenderPass(m_primid_image_setup_render_passes[ds][1], GSVector4i::loadh(rtsize), cv, 2);
 	}
@@ -11027,7 +11028,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 				u32 cv_count = 0;
 				GSVector4::store<true>(&cvs[cv_count++].color, draw_rt->GetClearForFormat());
 				if (draw_ds)
-					cvs[cv_count++].depthStencil = {draw_ds->GetClearDepth(), 1};
+					cvs[cv_count++].depthStencil = {GSDepth::EncodeClear(draw_ds->GetClearDepthU32()), 1};
 
 				BeginClearRenderPass(GetTFXRenderPass(true, DepthSlot(pipe), false, false, pipe.IsRTFeedbackLoop(),
 										 pipe.IsTestingAndSamplingDepth(), VK_ATTACHMENT_LOAD_OP_CLEAR,
@@ -11430,7 +11431,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 				GSVector4::store<true>(&cvs[cv_count++].color, clear_color);
 			}
 			if (draw_ds)
-				cvs[cv_count++].depthStencil = {draw_ds->GetClearDepth(), 0};
+				cvs[cv_count++].depthStencil = {GSDepth::EncodeClear(draw_ds->GetClearDepthU32()), 0};
 
 			BeginClearRenderPass(rp, render_area, cvs, cv_count);
 		}
@@ -11603,7 +11604,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 				u32 cv_count = 0;
 				GSVector4::store<true>(&cvs[cv_count++].color, draw_rt->GetClearForFormat());
 				if (draw_ds)
-					cvs[cv_count++].depthStencil = {draw_ds->GetClearDepth(), 1};
+					cvs[cv_count++].depthStencil = {GSDepth::EncodeClear(draw_ds->GetClearDepthU32()), 1};
 
 				BeginClearRenderPass(GetTFXRenderPass(true, DepthSlot(pipe), false, false, pipe.IsRTFeedbackLoop(),
 										 pipe.IsTestingAndSamplingDepth(), VK_ATTACHMENT_LOAD_OP_CLEAR,

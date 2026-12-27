@@ -1327,10 +1327,10 @@ public:
 	static void SetSourceTexture(Source* s, GSTexture* texture, const GSVector2i& unscaled_size, u32 psm);
 
 	/// Converts single color value to depth using the specified shader expression.
-	static float ConvertColorToDepth(u32 c, u32 src_bpp, u32 dst_bpp);
+	static u32 ConvertColorToDepth(u32 c, u32 src_bpp, u32 dst_bpp);
 
 	/// Converts single depth value to colour using the specified shader expression.
-	static u32 ConvertDepthToColor(float d, u32 dst_bpp);
+	static u32 ConvertDepthToColor(u32 cc, u32 dst_bpp);
 
 	/// Copies RGB channels from depth target to a color target.
 	bool CopyRGBFromDepthToColor(Target* dst, Target* depth_src);

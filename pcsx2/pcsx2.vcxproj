@@ -149,6 +149,9 @@
     <ShaderToCpp Include="..\bin\resources\shaders\common\fxaa.fx">
       <VarName>common_fxaa</VarName>
     </ShaderToCpp>
+    <ShaderToCpp Include="..\bin\resources\shaders\common\precise_depth.glsl">
+      <VarName>common_precise_depth</VarName>
+    </ShaderToCpp>
     <ShaderToCpp Include="..\bin\resources\shaders\common\ffx_a.h">
       <VarName>common_ffx_a</VarName>
     </ShaderToCpp>
@@ -156,6 +159,7 @@
       <VarName>common_ffx_cas</VarName>
     </ShaderToCpp>
     <None Include="..\bin\resources\shaders\common\fxaa.fx" />
+    <None Include="..\bin\resources\shaders\common\precise_depth.glsl" />
     <None Include="..\bin\resources\shaders\opengl\cas.glsl" />
     <None Include="..\bin\resources\shaders\opengl\convert.glsl" />
     <None Include="..\bin\resources\shaders\opengl\imgui.glsl" />
@@ -1200,6 +1204,7 @@
     <ClInclude Include="GS\GSBlockId.h" />
     <ClInclude Include="GS\GSClut.h" />
     <ClInclude Include="GS\Renderers\Common\GSShaderEnums.h" />
+    <ClInclude Include="GS\Renderers\Common\GSDepth.h" />
     <ClInclude Include="GS\Renderers\Common\GSDevice.h" />
     <ClInclude Include="GS\Renderers\Common\LibretroHandoff.h" />
     <ClInclude Include="GS\Renderers\Common\GSHeadlessPresent.h" />

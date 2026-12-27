@@ -2806,9 +2806,8 @@ bool GSRendererHW::AllDepthTestsPassOnClearedTarget(const GSTextureCache::Target
 	if (ds->m_texture->GetState() != GSTexture::State::Cleared)
 		return false;
 
-	// Only the zero clear. The clear depth is stored normalised, and turning a non-zero one back
-	// into an integer Z costs mantissa bits the comparison below cannot afford to guess at.
-	if (ds->m_texture->GetClearDepth() != 0.0f)
+	// Only a zero clear is guaranteed to round-trip exactly on every backend.
+	if (ds->m_texture->GetClearDepthU32() != 0)
 		return false;
 
 	const u32 max_z = (0xFFFFFFFFu >> (GSLocalMemory::m_psm[m_cached_ctx.ZBUF.PSM].fmt * 8));
@@ -10754,7 +10753,7 @@ void GSRendererHW::ConvertTextureTypeROVSingle(GSTextureCache::Target* tgt, bool
 		{
 			case GSTexture::State::Cleared:
 				if (depth)
-					g_gs_device->ClearDepth(new_tex, old_tex->GetClearDepth());
+					g_gs_device->ClearDepth(new_tex, old_tex->GetClearDepthU32());
 				else
 					g_gs_device->ClearRenderTarget(new_tex, old_tex->GetClearColor());
 				break;
@@ -14386,9 +14385,8 @@ bool GSRendererHW::TryTargetClear(GSTextureCache::Target* rt, GSTextureCache::Ta
 		{
 			const u32 max_z = 0xFFFFFFFF >> (GSLocalMemory::m_psm[m_cached_ctx.ZBUF.PSM].fmt * 8);
 			const u32 z = std::min(max_z, m_vertex->buff[1].XYZ.Z);
-			const float d = static_cast<float>(z) * 0x1p-32f;
-			GL_INS("HW: TryTargetClear(): DS at %x <= %f", ds->m_TEX0.TBP0, d);
-			g_gs_device->ClearDepth(ds->m_texture, d);
+			GL_INS("HW: TryTargetClear(): DS at %x <= %08x", ds->m_TEX0.TBP0, z);
+			g_gs_device->ClearDepth(ds->m_texture, z);
 			ds->m_dirty.clear();
 			ds->m_alpha_max = z >> 24;
 			ds->m_alpha_min = z >> 24;

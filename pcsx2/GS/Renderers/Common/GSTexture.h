@@ -104,7 +104,7 @@ public:
 	union ClearValue
 	{
 		u32 color;
-		float depth;
+		u32 depth;
 	};
 
 protected:
@@ -329,11 +329,13 @@ public:
 	}
 
 	__fi u32 GetClearColor() const { return m_clear_value.color; }
-	__fi float GetClearDepth() const { return m_clear_value.depth; }
+	// Keep the GS value exact until the backend materializes a clear.
+	__fi u32 GetClearDepthU32() const { return m_clear_value.depth; }
+	__fi float GetClearDepth() const { return static_cast<float>(GetClearDepthU32()) * 0x1p-32f; }
 	__fi GSVector4 GetUNormClearColor() const { return GSVector4::unorm8(m_clear_value.color); }
 	__fi GSVector4 GetClearForFormat() const
 	{
-		return IsDepthLike() ? GSVector4(m_clear_value.depth, 0.0f, 0.0f, 0.0f) : GetUNormClearColor();
+		return IsDepthLike() ? GSVector4(GetClearDepth(), 0.0f, 0.0f, 0.0f) : GetUNormClearColor();
 	}
 
 	__fi void SetClearColor(u32 color)
@@ -342,7 +344,7 @@ public:
 		m_state = State::Cleared;
 		m_clear_value.color = color;
 	}
-	__fi void SetClearDepth(float depth)
+	__fi void SetClearDepth(u32 depth)
 	{
 		AssertNoQueuedObserver("SetClearDepth on a texture with deferred draws queued against it");
 		m_state = State::Cleared;
