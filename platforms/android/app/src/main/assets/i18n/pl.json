@@ -1703,6 +1703,7 @@
  "remoteplay.invite.lobbyCode": "Znajomy wpisuje ten kod w ARMSX2 w sekcji „Zdalna gra”, w części „Dołącz przez kod”:",
  "remoteplay.invite.lobbyWaiting": "Czekam, aż znajomy dołączy...",
  "remoteplay.invite.lobbyShare": "Zagraj ze mną w ARMSX2! Otwórz ARMSX2, w menu wybierz „Zdalna gra” i wpisz ten kod w części „Dołącz przez kod”: %s",
+ "remoteplay.invite.computer": "Na komputerze otwórz:",
  "remoteplay.invite.expired": "Zaproszenie wygasło, nikt nie dołączył. Utwórz nowe.",
  "remoteplay.invite.step1": "1. Wyślij to zaproszenie znajomemu.",
  "remoteplay.invite.step2": "2. Wklej odpowiedź od znajomego i dotknij „Połącz”.",

@@ -1703,6 +1703,7 @@
   "remoteplay.invite.lobbyCode": "友達は ARMSX2 の「リモートプレイ」>「コードで参加」で、このコードを入力します：",
   "remoteplay.invite.lobbyWaiting": "友達の参加を待っています...",
   "remoteplay.invite.lobbyShare": "ARMSX2 で一緒に遊ぼう！ARMSX2 を開いて、メニューの「リモートプレイ」から「コードで参加」に、このコードを入力してね：%s",
+  "remoteplay.invite.computer": "パソコンではこちらを開きます：",
   "remoteplay.invite.expired": "誰も参加しないまま招待の期限が切れました。新しい招待を作成してください。",
   "remoteplay.invite.step1": "1. この招待を友達に送ります。",
   "remoteplay.invite.step2": "2. 友達から届いた返信を貼り付けて、「接続」をタップします。",

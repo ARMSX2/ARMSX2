@@ -1735,6 +1735,7 @@
   "remoteplay.invite.lobbyCode": "Hevalê te vê kodê di ARMSX2 de, di bin \"Lîstina ji dûr ve\", \"Bi kodê tevlî bibe\" de dinivîse:",
   "remoteplay.invite.lobbyWaiting": "Li benda tevlîbûna hevalê te...",
   "remoteplay.invite.lobbyShare": "Li ser ARMSX2 bi min re bilîze! ARMSX2 veke, di menuyê de here \"Lîstina ji dûr ve\" û vê kodê di bin \"Bi kodê tevlî bibe\" de binivîse: %s",
+  "remoteplay.invite.computer": "Li ser kompîturê veke:",
   "remoteplay.invite.expired": "Dema vexwendinê qediya û kes tevlî nebû. Yeke nû çêke.",
   "remoteplay.invite.step1": "1. Vê vexwendinê ji hevalê xwe re bişîne.",
   "remoteplay.invite.step2": "2. Bersiva ku ew ji te re dişîne pêve bike, paşê li \"Girê bide\" bitikîne.",

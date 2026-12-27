@@ -1703,6 +1703,7 @@
  "remoteplay.invite.lobbyCode": "ให้เพื่อนใส่รหัสนี้ใน ARMSX2 ที่ \"เล่นระยะไกล\" > \"เข้าร่วมด้วยรหัส\":",
  "remoteplay.invite.lobbyWaiting": "กำลังรอเพื่อนเข้าร่วม...",
  "remoteplay.invite.lobbyShare": "มาเล่นด้วยกันใน ARMSX2! เปิด ARMSX2 ไปที่ \"เล่นระยะไกล\" ในเมนู แล้วใส่รหัสนี้ที่ \"เข้าร่วมด้วยรหัส\": %s",
+ "remoteplay.invite.computer": "บนคอมพิวเตอร์ ให้เปิด:",
  "remoteplay.invite.expired": "คำเชิญหมดอายุโดยไม่มีใครเข้าร่วม สร้างคำเชิญใหม่",
  "remoteplay.invite.step1": "1. ส่งคำเชิญนี้ให้เพื่อน",
  "remoteplay.invite.step2": "2. วางคำตอบกลับที่เพื่อนส่งมา แล้วแตะ \"เชื่อมต่อ\"",

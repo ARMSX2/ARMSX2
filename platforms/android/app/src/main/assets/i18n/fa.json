@@ -1736,6 +1736,7 @@
  "remoteplay.invite.lobbyCode": "دوستتان این کد را در ARMSX2، در «بازی از راه دور» و بخش «پیوستن با کد» وارد می‌کند:",
  "remoteplay.invite.lobbyWaiting": "در انتظار پیوستن دوستتان...",
  "remoteplay.invite.lobbyShare": "بیا با هم در ARMSX2 بازی کنیم! ARMSX2 را باز کن، از منو به «بازی از راه دور» برو و این کد را در بخش «پیوستن با کد» وارد کن: %s",
+ "remoteplay.invite.computer": "در رایانه باز کنید:",
  "remoteplay.invite.expired": "دعوت‌نامه بدون اینکه کسی بپیوندد منقضی شد. یک دعوت‌نامهٔ جدید بسازید.",
  "remoteplay.invite.step1": "1. این دعوت‌نامه را برای دوستتان بفرستید.",
  "remoteplay.invite.step2": "2. پاسخی را که دوستتان برمی‌گرداند جای‌گذاری کنید، سپس روی «اتصال» ضربه بزنید.",

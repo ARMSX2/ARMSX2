@@ -1703,6 +1703,7 @@
   "remoteplay.invite.lobbyCode": "Temanmu memasukkan kode ini di ARMSX2, di \"Main jarak jauh\" > \"Gabung dengan kode\":",
   "remoteplay.invite.lobbyWaiting": "Menunggu temanmu bergabung...",
   "remoteplay.invite.lobbyShare": "Main bareng aku di ARMSX2, yuk! Buka ARMSX2, masuk ke \"Main jarak jauh\" di menu, lalu masukkan kode ini di \"Gabung dengan kode\": %s",
+  "remoteplay.invite.computer": "Di komputer, buka:",
   "remoteplay.invite.expired": "Undangan kedaluwarsa tanpa ada yang bergabung. Buat undangan baru.",
   "remoteplay.invite.step1": "1. Kirim undangan ini ke temanmu.",
   "remoteplay.invite.step2": "2. Tempel balasan yang dia kirim, lalu ketuk \"Hubungkan\".",

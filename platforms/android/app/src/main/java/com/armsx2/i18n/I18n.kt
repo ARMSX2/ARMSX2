@@ -230,6 +230,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "remoteplay.invite.lobbyCode" to "Your friend enters this code in ARMSX2, under Remote play, Join with a code:",
     "remoteplay.invite.lobbyWaiting" to "Waiting for your friend to join...",
     "remoteplay.invite.lobbyShare" to "Play with me on ARMSX2! Open ARMSX2, go to Remote play in the menu, and enter this code under Join with a code: %s",
+    "remoteplay.invite.computer" to "On a computer, open:",
     "remoteplay.invite.expired" to "The invite expired without anyone joining. Create a new one.",
     "remoteplay.invite.step1" to "1. Send this invite to your friend.",
     "remoteplay.invite.step2" to "2. Paste the reply they send back, then tap Connect.",

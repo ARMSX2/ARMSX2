@@ -1703,6 +1703,7 @@
  "remoteplay.invite.lobbyCode": "請朋友在 ARMSX2 的「遠端遊玩」>「用代碼加入」中輸入這個代碼：",
  "remoteplay.invite.lobbyWaiting": "正在等待朋友加入...",
  "remoteplay.invite.lobbyShare": "來 ARMSX2 跟我一起玩吧！開啟 ARMSX2，進入選單中的「遠端遊玩」，然後在「用代碼加入」輸入這個代碼：%s",
+ "remoteplay.invite.computer": "在電腦上開啟：",
  "remoteplay.invite.expired": "邀請已過期，期間沒有人加入。請建立新的邀請。",
  "remoteplay.invite.step1": "1. 把這則邀請傳給朋友。",
  "remoteplay.invite.step2": "2. 貼上朋友傳回的回覆，然後點選「連線」。",

@@ -1571,6 +1571,7 @@
  "remoteplay.invite.lobbyCode": "Ihr Freund gibt diesen Code in ARMSX2 unter „Remote Play“, „Mit Code beitreten“ ein:",
  "remoteplay.invite.lobbyWaiting": "Warten, bis Ihr Freund beitritt...",
  "remoteplay.invite.lobbyShare": "Spiel mit mir auf ARMSX2! Öffne ARMSX2, geh im Menü zu „Remote Play“ und gib diesen Code unter „Mit Code beitreten“ ein: %s",
+ "remoteplay.invite.computer": "Am Computer öffnen:",
  "remoteplay.invite.expired": "Die Einladung ist abgelaufen, ohne dass jemand beigetreten ist. Erstellen Sie eine neue.",
  "remoteplay.invite.step1": "1. Senden Sie diese Einladung an Ihren Freund.",
  "remoteplay.invite.step2": "2. Fügen Sie seine Antwort ein und tippen Sie dann auf „Verbinden“.",

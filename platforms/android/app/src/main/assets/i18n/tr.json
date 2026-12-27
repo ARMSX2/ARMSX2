@@ -1703,6 +1703,7 @@
  "remoteplay.invite.lobbyCode": "Arkadaşınız bu kodu ARMSX2'te \"Uzaktan oyun\" bölümündeki \"Kodla katıl\" kısmına girer:",
  "remoteplay.invite.lobbyWaiting": "Arkadaşınızın katılması bekleniyor...",
  "remoteplay.invite.lobbyShare": "ARMSX2'te benimle oyna! ARMSX2'ü aç, menüden \"Uzaktan oyun\"a git ve bu kodu \"Kodla katıl\" kısmına gir: %s",
+ "remoteplay.invite.computer": "Bilgisayarda şunu açın:",
  "remoteplay.invite.expired": "Davetin süresi kimse katılmadan doldu. Yeni bir davet oluşturun.",
  "remoteplay.invite.step1": "1. Bu daveti arkadaşınıza gönderin.",
  "remoteplay.invite.step2": "2. Arkadaşınızın gönderdiği yanıtı yapıştırın, sonra \"Bağlan\"a dokunun.",

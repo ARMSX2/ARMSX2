@@ -1703,6 +1703,7 @@
  "remoteplay.invite.lobbyCode": "يُدخل صديقك هذا الرمز في ARMSX2 ضمن \"اللعب عن بُعد\"، في \"الانضمام برمز\":",
  "remoteplay.invite.lobbyWaiting": "بانتظار انضمام صديقك...",
  "remoteplay.invite.lobbyShare": "العب معي على ARMSX2! افتح ARMSX2 وانتقل إلى \"اللعب عن بُعد\" في القائمة، ثم أدخل هذا الرمز ضمن \"الانضمام برمز\": %s",
+ "remoteplay.invite.computer": "على الكمبيوتر، افتح:",
  "remoteplay.invite.expired": "انتهت صلاحية الدعوة دون أن ينضم أحد. أنشئ دعوة جديدة.",
  "remoteplay.invite.step1": "1. أرسل هذه الدعوة إلى صديقك.",
  "remoteplay.invite.step2": "2. الصق الرد الذي يرسله إليك، ثم انقر على \"اتصال\".",

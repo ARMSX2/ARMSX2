@@ -1698,6 +1698,7 @@
  "remoteplay.invite.lobbyCode": "Tu amigo introduce este código en ARMSX2, en \"Juego remoto\", \"Unirse con un código\":",
  "remoteplay.invite.lobbyWaiting": "Esperando a que tu amigo se una...",
  "remoteplay.invite.lobbyShare": "¡Juega conmigo en ARMSX2! Abre ARMSX2, ve a \"Juego remoto\" en el menú e introduce este código en \"Unirse con un código\": %s",
+ "remoteplay.invite.computer": "En un ordenador, abre:",
  "remoteplay.invite.expired": "La invitación caducó sin que nadie se uniera. Crea una nueva.",
  "remoteplay.invite.step1": "1. Envía esta invitación a tu amigo.",
  "remoteplay.invite.step2": "2. Pega la respuesta que te envíe y luego toca \"Conectar\".",

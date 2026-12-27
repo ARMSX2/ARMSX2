@@ -1703,6 +1703,7 @@
   "remoteplay.invite.lobbyCode": "Bạn bè nhập mã này trong ARMSX2, tại \"Chơi từ xa\" > \"Tham gia bằng mã\":",
   "remoteplay.invite.lobbyWaiting": "Đang chờ bạn bè tham gia...",
   "remoteplay.invite.lobbyShare": "Chơi cùng mình trên ARMSX2 nhé! Mở ARMSX2, vào \"Chơi từ xa\" trong menu, rồi nhập mã này tại \"Tham gia bằng mã\": %s",
+  "remoteplay.invite.computer": "Trên máy tính, hãy mở:",
   "remoteplay.invite.expired": "Lời mời đã hết hạn mà chưa có ai tham gia. Hãy tạo lời mời mới.",
   "remoteplay.invite.step1": "1. Gửi lời mời này cho bạn bè.",
   "remoteplay.invite.step2": "2. Dán phản hồi họ gửi lại, rồi nhấn \"Kết nối\".",

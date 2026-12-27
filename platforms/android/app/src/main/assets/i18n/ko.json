@@ -1703,6 +1703,7 @@
  "remoteplay.invite.lobbyCode": "친구가 ARMSX2의 '리모트 플레이' > '코드로 참가'에서 이 코드를 입력합니다:",
  "remoteplay.invite.lobbyWaiting": "친구가 참가하기를 기다리는 중...",
  "remoteplay.invite.lobbyShare": "ARMSX2에서 같이 하자! ARMSX2를 열고 메뉴의 '리모트 플레이'로 가서 '코드로 참가'에 이 코드를 입력해 줘: %s",
+ "remoteplay.invite.computer": "컴퓨터에서는 다음 주소를 여세요:",
  "remoteplay.invite.expired": "아무도 참가하지 않아 초대장이 만료되었습니다. 새 초대장을 만드세요.",
  "remoteplay.invite.step1": "1. 이 초대장을 친구에게 보내세요.",
  "remoteplay.invite.step2": "2. 친구가 보낸 응답을 붙여 넣고 '연결'을 탭하세요.",

@@ -553,7 +553,7 @@ private fun ps2HostingNode(c: Ps2Controller): Ps2Node.Folder {
                         lobby != null -> {
                             val shown = com.armsx2.remoteplay.RemotePlayLobby.display(lobby)
                             add(Ps2Node.Action("rp.host.code", lobbyCode, sub = shown) {})
-                            add(Ps2Node.Action("rp.host.share", share) { com.armsx2.remoteplay.shareText(context, I18n.get("remoteplay.invite.lobbyShare").format(shown)) })
+                            add(Ps2Node.Action("rp.host.share", share) { com.armsx2.remoteplay.shareText(context, com.armsx2.remoteplay.lobbyShareText(lobby)) })
                             add(Ps2Node.Action("rp.host.copy", copy) { com.armsx2.remoteplay.copyText(context, shown) })
                             add(Ps2Node.Line("rp.host.lobbyWaiting", lobbyWaiting, Ps2LineStyle.DIM))
                         }
