@@ -80,6 +80,7 @@
     # Static: the core is shipped as a lone .so, so a self-built shared library
     # is one the user's machine has no copy of. It loaded here and nowhere else.
     - ARMSX2_DEPS_STATIC=1 ./.github/workflows/scripts/linux/build-dependencies-runner.sh "$CI_PROJECT_DIR/.deps"
+    - export CORE_ARGS="$CORE_ARGS -DARMSX2_PGO_FRONTEND=libretro-buildbot"
 
 # macOS has no buildbot image to apt-install from: the runner is a shared Mac
 # with whatever Xcode it happens to carry and none of the pinned dependencies,

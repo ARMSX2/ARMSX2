@@ -105,6 +105,7 @@ jobs:
           # the frontend's Vulkan context — no Qt, no SDL, no X11/Wayland WSI.
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DARMSX2_PGO_FRONTEND=libretro-github \
             -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
             -DCMAKE_PREFIX_PATH="$HOME/deps" \
             -DCMAKE_C_COMPILER=clang-17 \
