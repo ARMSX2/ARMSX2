@@ -58,6 +58,12 @@ if(ARMSX2_LINUX_PGO_FLAG)
 		target_compile_options(${target} PRIVATE
 			"$<$<COMPILE_LANGUAGE:C,CXX>:${ARMSX2_LINUX_PGO_FLAG}>"
 			"$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-mllvm -static-func-full-module-prefix=false>")
+		if(USE_PGO_GENERATE)
+			# The Ubuntu Clang 17 runtime hands out the same static value
+			# profile node to racing threads. A cycle hangs the next update.
+			target_compile_options(${target} PRIVATE
+				"$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-mllvm -vp-static-alloc=false>")
+		endif()
 		# Consumers link the profile runtime or pass the profile to LTO.
 		target_link_options(${target} PUBLIC "${ARMSX2_LINUX_PGO_FLAG}")
 	endforeach()
