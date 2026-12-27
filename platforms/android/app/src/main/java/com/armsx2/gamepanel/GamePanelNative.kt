@@ -95,11 +95,12 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     SonicUnleashed(::SonicUnleashedGauges),
     SonicRiders(::SonicRidersGauges),
     SpiderMan2002(::SpiderMan2002Gauges),
-    EverybodysGolf4(::EverybodysGolf4Gauges),
+    EverybodysGolf4({ EverybodysGolf4Gauges() }),
     ApeEscape2(::ApeEscape2Gauges),
     Manhunt2(::Manhunt2Gauges),
     Sopranos(::SopranosGauges),
     MostWantedBlack({ NeedForSpeedGauges(MostWantedBlack) }),
+    HotShotsGolfFore({ EverybodysGolf4Gauges(us = true) }),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
