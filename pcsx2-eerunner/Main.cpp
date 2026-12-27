@@ -718,6 +718,10 @@ void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successfu
 {
 }
 
+void Host::OnSaveStateSaving(const std::string_view filename)
+{
+}
+
 void Host::OnSaveStateSaved(const std::string_view filename)
 {
 }

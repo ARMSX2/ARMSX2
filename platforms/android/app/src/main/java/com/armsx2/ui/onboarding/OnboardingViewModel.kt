@@ -11,6 +11,7 @@ import com.armsx2.AppDataCopy
 import com.armsx2.BiosInfo
 import com.armsx2.CustomDriver
 import com.armsx2.GpuInfo
+import com.armsx2.SecondScreen
 import com.armsx2.arcade.Arcade
 import com.armsx2.config.ConfigStore
 import com.armsx2.i18n.I18n
@@ -31,8 +32,10 @@ import kr.co.iefriends.pcsx2.NativeApp
 /** One importable BIOS the user can pick from the setup list. */
 data class BiosCandidate(val name: String, val path: String, val info: BiosInfo)
 
-/** The pages of the setup, in order. [Driver] is only there when one of our GPU drivers is built for this device, and goes
- *  when its release list has none for it yet. */
+/**
+ * The pages of the setup, in order. [Driver] is only there when one of our GPU drivers is built for this device, and goes
+ * when its release list has none for it yet. [SecondScreen] is there while there is a second display that the panel can go on.
+ */
 enum class SetupStep(val titleKey: String) {
     Welcome("setup.page.welcome.title"),
     Storage("setup.step.appData.title"),
@@ -40,6 +43,7 @@ enum class SetupStep(val titleKey: String) {
     Games("setup.page.roms.title"),
     Performance("setup.page.performance.title"),
     Driver("setup.page.driver.title"),
+    SecondScreen("setup.page.secondScreen.title"),
     Ready("setup.button.applyFinish"),
 }
 
@@ -48,7 +52,7 @@ enum class DriverStage { Loading, Ready, Unreachable, Installing, Installed, Fai
 
 data class OnboardingUiState(
     val page: Int = 0,
-    val steps: List<SetupStep> = SetupStep.entries - SetupStep.Driver,
+    val steps: List<SetupStep> = SetupStep.entries - SetupStep.Driver - SetupStep.SecondScreen,
     val systemLocation: StorageLocation = StorageLocation.Internal,
     val selectedDir: String? = null,
     val askToCopy: Boolean = false,
@@ -73,6 +77,8 @@ data class OnboardingUiState(
     val driverPack: CustomDriver.RemoteDriver? = null,
     /** Name of the driver the page installed, for the confirmation. */
     val driverInstalledName: String? = null,
+    /** What the switch on the second screen's page says. It holds once the player moves on from there. */
+    val secondScreen: Boolean = true,
     val busy: Boolean = false,
     val error: String? = null,
 ) {
@@ -81,7 +87,7 @@ data class OnboardingUiState(
     /** Whether the page shown has what it asks for. The last page needs what every page before it did. */
     val canContinue: Boolean
         get() = when (step) {
-            SetupStep.Welcome, SetupStep.Storage, SetupStep.Performance, SetupStep.Driver -> true
+            SetupStep.Welcome, SetupStep.Storage, SetupStep.Performance, SetupStep.Driver, SetupStep.SecondScreen -> true
             SetupStep.Bios -> hasBios
             SetupStep.Games -> gameFolders.isNotEmpty()
             SetupStep.Ready -> hasBios && gameFolders.isNotEmpty()
@@ -116,15 +122,37 @@ data class OnboardingUiState(
     /**
      * This state once the release list of the offered driver was read, with the [packs] in it that are for this GPU, or null
      * when it could not be read. Without any there is nothing to offer, and no driver page: a player who is on it goes on to
-     * the last page.
+     * the next one, and any other stays where they are.
      */
     fun withDriverPacks(packs: List<CustomDriver.RemoteDriver>?): OnboardingUiState {
         if (packs == null) return copy(driverStage = DriverStage.Unreachable)
         if (packs.isEmpty()) {
             val others = steps - SetupStep.Driver
-            return copy(steps = others, page = page.coerceAtMost(others.lastIndex), driverSource = "")
+            val next = if (step == SetupStep.Driver) steps[page + 1] else step
+            return copy(steps = others, page = others.indexOf(next), driverSource = "")
         }
         return copy(driverPack = packs.first(), driverStage = DriverStage.Ready)
+    }
+
+    /** The second screen's page comes and goes with the display, but never while the player is looking at it. */
+    fun withSecondDisplay(there: Boolean): OnboardingUiState {
+        val now = step
+        val steps = SetupStep.entries.filter { if (it == SetupStep.SecondScreen) there || it == now else it in this.steps }
+        return copy(steps = steps, page = steps.indexOf(now))
+    }
+
+    /** One page on, or back with -1, over the pages there are with or without a second display. */
+    fun moved(by: Int, secondDisplay: Boolean): OnboardingUiState {
+        val here = withSecondDisplay(secondDisplay)
+        return here.copy(page = (here.page + by).coerceIn(0, here.steps.lastIndex), error = null).withSecondDisplay(secondDisplay)
+    }
+
+    /** What moving on from this page sets for the second-screen panel, or null when it sets nothing. */
+    val secondScreenToSet: Boolean? get() = secondScreen.takeIf { step == SetupStep.SecondScreen }
+
+    companion object {
+        /** What the switch says at first: what the player has [set], and without that on in the first setup and off in a later one. */
+        fun offeredSecondScreen(set: Boolean?, setUpBefore: Boolean): Boolean = set ?: !setUpBefore
     }
 }
 
@@ -168,17 +196,33 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             arcadeBios = Arcade.hasArcadeBios(getApplication()),
             gameFolders = MainActivityRuntime.romsDirs.value,
             autoTune = runCatching { ConfigStore.loadGlobal().emuCore.autoTune }.getOrDefault(false),
+            secondScreen = OnboardingUiState.offeredSecondScreen(
+                SecondScreen.choice,
+                // The app forgets for a session that it was set up when it cannot reach the games any more. This does not.
+                runCatching { MainActivityRuntime.prefs.getBoolean("setupComplete", false) }.getOrDefault(false),
+            ),
             page = if (MainActivityRuntime.setupComplete.value) 1 else 0,
-        )
+        ).withSecondDisplay(SecondScreen.hasDisplay(getApplication()))
         if (driverSource != null && driverOfferJob == null) lookUpDriverOffer(renderer)
     }
 
     fun next() {
-        if (state.value.canContinue) state.value = state.value.copy(page = (state.value.page + 1).coerceAtMost(state.value.steps.lastIndex), error = null)
+        if (!state.value.canContinue) return
+        state.value.secondScreenToSet?.let { SecondScreen.set(getApplication(), it) }
+        state.value = state.value.moved(1, SecondScreen.hasDisplay(getApplication()))
     }
 
     fun previous() {
-        state.value = state.value.copy(page = (state.value.page - 1).coerceAtLeast(0), error = null)
+        state.value = state.value.moved(-1, SecondScreen.hasDisplay(getApplication()))
+    }
+
+    /** Looks again whether there is a second display. */
+    fun followDisplays() {
+        state.value = state.value.withSecondDisplay(SecondScreen.hasDisplay(getApplication()))
+    }
+
+    fun setSecondScreen(on: Boolean) {
+        state.value = state.value.copy(secondScreen = on)
     }
 
     fun goTo(page: Int) {

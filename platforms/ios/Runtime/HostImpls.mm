@@ -252,6 +252,7 @@ namespace Host
             AddIconOSDMessage("MemoryCardError", ICON_FA_SD_CARD,
                 std::string(title) + ". The game may not be able to save.", OSD_ERROR_DURATION);
     }
+    void OnSaveStateSaving(std::string_view) {}
     void OnSaveStateSaved(std::string_view) { ARMSX2_PostRuntimeMenuStateChanged(); }
     void OnSaveStateLoaded(std::string_view, bool) { ARMSX2_PostRuntimeMenuStateChanged(); }
     void BeginPresentFrame() {}

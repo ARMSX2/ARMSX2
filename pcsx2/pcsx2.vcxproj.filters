@@ -644,6 +644,255 @@
     <ClCompile Include="IopThread\IopLagRules.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\GamePanels.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GamePanelArt.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GrandTheftAuto.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GodOfWar.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GodOfWar2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SnakeEater.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\AceCombat5.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SonsOfLiberty.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ArmoredCore3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Jak.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\JakX.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Katamari.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Sly3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SlyCooper.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\UltimateAlliance.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\MidnightClub3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Burnout3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GranTurismo4.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Colossus.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\RatchetClank.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\KingdomHearts2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\RatchetClank3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ResidentEvil4.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GodHand.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\FinalFantasyX.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ShaolinMonks.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\RogueGalaxy.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Scarface.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SpiderMan2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\UltimateSpiderMan.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\HalfLife.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\LegoBatman.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\CrashTwinsanity.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SinTzu.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ReturnOfTheKing.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SpiderMan3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\WipeoutFusion.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\DragonQuest8.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Black.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\NeedForSpeed.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\NeedForSpeedUnderground.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\NeedForSpeedCarbon.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\NeedForSpeedUndercover.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\DevilMayCry3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\DirgeOfCerberus.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\KingdomHearts.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Okami.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Persona4.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Snowblind.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ChampionsOfNorrath.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\DarkAlliance.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ModernCombat.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\CallOfDuty3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ValkyrieProfile2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\TalesOfTheAbyss.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\DevilMayCry.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\DevilMayCry2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\FlatOut2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\OutRun2006.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\DigitalDevilSaga2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Driver3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\TrueCrime.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Onimusha3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\OnimushaDawn.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\OnimushaFiles.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Godfather.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\BeyondGoodAndEvil.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\FatalFrame3.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Xenosaga.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Stuntman.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\MagnaCarta.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\DownhillDomination.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Drakengard.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SamuraiChamploo.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\BatmanBegins.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SonicHeroes.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SonicRidersZeroGravity.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SpiderMan2002.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\EverybodysGolf4.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\ApeEscape2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Manhunt2.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Sopranos.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SonicUnleashed.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="IopThread\IopPlacement.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
@@ -1939,6 +2188,39 @@
     </ClInclude>
     <ClInclude Include="IopThread\IopLagRules.h">
       <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\GamePanels.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\GamePanelArt.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\Enlarge.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\GuestMemory.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\ModelPicture.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\Snowblind.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\Atlus.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\NeedForSpeed.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\OnimushaFiles.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\NeedForSpeedLater.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="GamePanels\Panel.h">
+      <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="IopThread\IopPlacement.h">
       <Filter>System\Ps2\Iop</Filter>

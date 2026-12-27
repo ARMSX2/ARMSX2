@@ -59,7 +59,7 @@ s32 SPU2Savestate::FreezeIt(DataBlock& spud)
 	} \
 	else \
 	{ \
-		pxAssert(reinterpret_cast<const u8*>((x)) >= iopPhysMem(0) && reinterpret_cast<const u8*>((x)) < iopPhysMem(0x1fffff)); \
+		pxAssert(reinterpret_cast<const u8*>((x)) >= iopPhysMem(0) && reinterpret_cast<const u8*>((x)) < iopPhysMem(0) + Ps2MemSize::ExposedIopRam); \
 		x = reinterpret_cast<decltype(x)>(reinterpret_cast<const u8*>((x)) - iopPhysMem(0)); \
 	}
 

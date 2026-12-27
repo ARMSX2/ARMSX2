@@ -350,7 +350,7 @@ static std::string ResolveCue(const std::string& path, u32& sector_size)
 }
 #endif
 
-bool InputIsoFile::Open(std::string srcfile, Error* error)
+bool InputIsoFile::Open(std::string srcfile, Error* error, bool background)
 {
 	Close();
 	m_filename = std::move(srcfile);
@@ -368,6 +368,8 @@ bool InputIsoFile::Open(std::string srcfile, Error* error)
 #endif
 	const std::string& image = cue_size ? srcfile : m_filename;
 	m_reader = GetFileReader(image);
+	if (background)
+		m_reader->RunInBackground();
 	if (!m_reader->Open(image, error))
 	{
 		m_reader.reset();

@@ -573,6 +573,9 @@ namespace Host
 	/// Called after a save state is successfully loaded. If the save state was invalid, was_successful will be false.
 	void OnSaveStateLoaded(const std::string_view filename, bool was_successful);
 
+	/// Called when a save state is about to be created, before anything of the machine is copied.
+	void OnSaveStateSaving(const std::string_view filename);
+
 	/// Called when a save state is being created/saved. The compression/write to disk is asynchronous, so this callback
 	/// just signifies that the save has started, not necessarily completed.
 	void OnSaveStateSaved(const std::string_view filename);

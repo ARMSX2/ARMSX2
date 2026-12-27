@@ -19,6 +19,7 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -248,6 +249,21 @@ TEST(PlacementApplier, AThreadThatRegistersAfterAVmEndedGetsTheWholeSetNotTheLas
 	EXPECT_EQ(got, whole);
 }
 
+namespace
+{
+	u32 WaitForDiscReader()
+	{
+		u32 tid = 0;
+		for (int i = 0; i < 400 && tid == 0; i++)
+		{
+			tid = TaskNamed("ISO Decompress");
+			if (tid == 0)
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		return tid;
+	}
+} // namespace
+
 TEST(PlacementApplier, TheDiscReaderRunsWhereTheEeThreadDoesAndIsNotAHelper)
 {
 	// The EE thread sleeps on the disc reader during a read (Sly 3 on the RG 477V: 34 to 36 ms, with the reader on the
@@ -258,13 +274,7 @@ TEST(PlacementApplier, TheDiscReaderRunsWhereTheEeThreadDoesAndIsNotAHelper)
 	const u64 ee = ThreadMasks(*plan)[Idx(Thread::EE)];
 	{
 		FlatFileReader reader;
-		u32 tid = 0;
-		for (int i = 0; i < 400 && tid == 0; i++)
-		{
-			tid = TaskNamed("ISO Decompress");
-			if (tid == 0)
-				std::this_thread::sleep_for(std::chrono::milliseconds(5));
-		}
+		const u32 tid = WaitForDiscReader();
 		ASSERT_NE(tid, 0u);
 		PlaceHelpers();
 		EXPECT_EQ(GetAffinity(tid) & ~ee, 0u);
@@ -273,6 +283,30 @@ TEST(PlacementApplier, TheDiscReaderRunsWhereTheEeThreadDoesAndIsNotAHelper)
 			EXPECT_EQ(GetAffinity(tid) & HelperMask() & ~ee, 0u);
 	}
 	Deactivate();
+}
+
+TEST(PlacementApplier, ADiscReaderThatNothingInTheGameWaitsForIsAHelper)
+{
+	Activate();
+	const std::string path = testing::TempDir() + "background_reader.iso";
+	std::ofstream(path, std::ios::binary) << std::string(64 * 2048, 'x');
+	{
+		FlatFileReader reader;
+		reader.RunInBackground();
+		ASSERT_TRUE(reader.Open(path, nullptr));
+		const u32 tid = WaitForDiscReader();
+		ASSERT_NE(tid, 0u);
+		std::array<u8, 2048> sector;
+		EXPECT_EQ(reader.ReadSync(sector.data(), 0, 1), 2048);
+		for (int i = 0; i < 400 && GetAffinity(tid) != HelperMask(); i++)
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		EXPECT_EQ(GetAffinity(tid), HelperMask());
+		PlaceHelpers();
+		EXPECT_EQ(GetAffinity(tid), HelperMask());
+		reader.Close();
+	}
+	Deactivate();
+	std::remove(path.c_str());
 }
 
 TEST(PlacementApplier, ACompileWorkerTheGsThreadWaitsForRunsOnTheGsThreadsProcessorsForTheWait)

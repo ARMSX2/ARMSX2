@@ -5,7 +5,6 @@ package com.armsx2.ui.onboarding
 
 import com.armsx2.CustomDriver
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -35,10 +34,10 @@ class OnboardingDriverTest {
 
     /** The page says that there is a driver for this GPU, so it goes. Where the player is he stays, or he goes on to the next page. */
     @Test fun withoutAReleaseForThisGpuThereIsNoDriverPage() {
-        for (step in SetupStep.entries) {
-            val state = withDriverPage.copy(page = SetupStep.entries.indexOf(step)).withDriverPacks(emptyList())
-            assertFalse(SetupStep.Driver in state.steps)
-            assertEquals(if (step == SetupStep.Driver) SetupStep.Ready else step, state.steps[state.page])
+        for (steps in listOf(SetupStep.entries.toList(), SetupStep.entries - SetupStep.SecondScreen)) for (step in steps) {
+            val state = withDriverPage.copy(steps = steps, page = steps.indexOf(step)).withDriverPacks(emptyList())
+            assertEquals(steps - SetupStep.Driver, state.steps)
+            assertEquals(if (step == SetupStep.Driver) steps[steps.indexOf(step) + 1] else step, state.steps[state.page])
             assertEquals("", state.driverSource)
         }
     }

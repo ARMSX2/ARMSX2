@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// What the second screen's gauge readers share: which disc has a panel, and when nothing is read.
+
+#include "GamePanels/GamePanels.h"
+#include "GamePanelTestSupport.h"
+
+using namespace GamePanelTest;
+
+TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
+{
+	EXPECT_EQ(Identify("SLUS-20552", 0x248E6126), Game::ViceCity);
+	EXPECT_EQ(Identify("SLUS-21050", 0xBEBF8793), Game::Burnout3);
+	// Two revisions of one serial keep their data in different places.
+	EXPECT_EQ(Identify("SLUS-20946", 0x399A49CA), Game::SanAndreas);
+	EXPECT_EQ(Identify("SLUS-20946", 0x2C6BE434), Game::SanAndreas3);
+
+	EXPECT_EQ(Identify("SLUS-20552", 0x248E6127), Game::None);
+	EXPECT_EQ(Identify("SLES-51061", 0x248E6126), Game::None);
+	EXPECT_EQ(Identify("SLUS-20062", 0x248E6126), Game::None);
+	EXPECT_EQ(Identify("", 0), Game::None);
+}
+
+TEST(GamePanels, NothingIsReadWithoutAPanelOrInHardcoreMode)
+{
+	const Frame empty{};
+	GuestMemory mem = GodOfWar2Playing();
+	EXPECT_EQ(Sample(Game::None, mem.Bytes(), false), empty);
+	EXPECT_EQ(Sample(static_cast<Game>(1000), mem.Bytes(), false), empty);
+	// Not even which game it is, so the panel behaves as for any other game.
+	EXPECT_EQ(Sample(Game::GodOfWar2, mem.Bytes(), true), empty);
+}
+
+TEST(GamePanels, ShortMemoryIsInvalid)
+{
+	const GuestMemory good = GodOfWar2Playing();
+	ASSERT_EQ(good.Read(Game::GodOfWar2)[Valid], 1);
+	for (const size_t size : {size_t(MEMORY_SIZE - 1), size_t(0x2d8748), size_t(0)})
+	{
+		GuestMemory mem = good;
+		mem.Bytes().resize(size);
+		ExpectInvalid(mem, Game::GodOfWar2, "short memory");
+	}
+}
+
+TEST(GamePanels, EmptyMemoryIsInvalidForEveryGame)
+{
+	const GuestMemory mem;
+	// Goes on to the games after Gran Turismo 4: a frame of any game that has a panel says which game it is.
+	for (s32 id = 1; id <= static_cast<s32>(Game::GranTurismo4) || mem.Read(static_cast<Game>(id))[Id]; id++)
+		ExpectInvalid(mem, static_cast<Game>(id), "cleared memory");
+}
