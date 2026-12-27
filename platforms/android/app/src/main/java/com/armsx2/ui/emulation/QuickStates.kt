@@ -20,6 +20,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.armsx2.i18n.str
 import com.armsx2.runtime.AutoLoadOnBoot
+import com.armsx2.runtime.AutoSaveOnExit
+import com.armsx2.runtime.GameSwitch
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.InGameScreen
@@ -32,21 +34,21 @@ import kotlinx.coroutines.withContext
 import kr.co.iefriends.pcsx2.NativeApp
 import java.io.File
 
-/** The running game's own choice for auto-load on boot. Its Info tab has the same one. */
+/** The running game's own choice for a [switch] of all games. Its Info tab has the same one. */
 @Composable
-private fun AutoLoadChoice() {
+private fun GameChoice(label: String, switch: GameSwitch) {
     val key = remember(MainActivityRuntime.currentGame.value) { InGameOverlay.runningGameKey() } ?: return
-    var own by remember(key) { mutableStateOf(AutoLoadOnBoot.ofGame(key)) }
+    var own by remember(key, switch) { mutableStateOf(switch.ofGame(key)) }
     val on = str("common.on")
     val off = str("common.off")
     val value = when (own) {
-        null -> "${str("memcard.useGlobal")} (${if (AutoLoadOnBoot.global()) on else off})"
+        null -> "${str("memcard.useGlobal")} (${if (switch.global()) on else off})"
         true -> on
         false -> off
     }
-    MenuCycleRow(str("savestate.autoLoadOnBoot"), value) { by ->
-        own = AutoLoadOnBoot.step(own, by)
-        AutoLoadOnBoot.setOfGame(key, own)
+    MenuCycleRow(label, value) { by ->
+        own = GameSwitch.step(own, by)
+        switch.setOfGame(key, own)
     }
 }
 
@@ -127,7 +129,8 @@ internal fun QuickStates(state: EmulationMenuUiState, viewModel: EmulationMenuVi
         }
         if (state.hardcore) Text(str("savestate.error.hardcore"))
         AutoOptions(Modifier.fillMaxWidth(), advanced = false)
-        AutoLoadChoice()
+        GameChoice(str("savestate.autoSaveOnExit"), AutoSaveOnExit)
+        GameChoice(str("savestate.autoLoadOnBoot"), AutoLoadOnBoot)
     }
     if (selecting) {
         PadModal(

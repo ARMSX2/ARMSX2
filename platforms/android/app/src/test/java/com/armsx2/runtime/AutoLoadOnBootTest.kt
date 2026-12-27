@@ -56,8 +56,8 @@ class AutoLoadOnBootTest {
     }
 
     @Test fun theMenuStepsThroughEveryChoiceBothWays() {
-        assertEquals(listOf(true, false, null), generateSequence(AutoLoadOnBoot.step(null, 1) to 1) { AutoLoadOnBoot.step(it.first, 1) to 1 }.take(3).map { it.first }.toList())
-        assertEquals(false, AutoLoadOnBoot.step(null, -1))
+        assertEquals(listOf(true, false, null), generateSequence(GameSwitch.step(null, 1) to 1) { GameSwitch.step(it.first, 1) to 1 }.take(3).map { it.first }.toList())
+        assertEquals(false, GameSwitch.step(null, -1))
     }
 
     @Test fun aGameWithoutAnIdentityHasNoChoiceOfItsOwn() {

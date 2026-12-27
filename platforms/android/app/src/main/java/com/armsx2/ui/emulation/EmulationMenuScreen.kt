@@ -895,7 +895,7 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
             on = MainActivityRuntime.fastForwardToggleActive,
         ) { MainActivityRuntime.instance?.toggleFastForward(); viewModel.resume() },
         MenuAction(close, "", "■", Danger, key = "close") {
-            val auto = MainActivityRuntime.prefs.getBoolean("autoSaveOnExit", false) && !state.hardcore
+            val auto = com.armsx2.runtime.AutoSaveOnExit.appliesTo(com.armsx2.ui.InGameOverlay.runningGameKey()) && !state.hardcore
             com.armsx2.ui.common.GlobalConfirm.ask(closePrompt, if (auto) saveMessage else loseMessage, close, destructive = true) {
                 MainActivityRuntime.closeGame()
             }

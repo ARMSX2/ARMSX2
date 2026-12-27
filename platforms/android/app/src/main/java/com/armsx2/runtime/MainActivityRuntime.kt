@@ -1785,7 +1785,8 @@ open class MainActivityRuntime : ComponentActivity() {
             return true
         }
 
-        private fun autoSaveOnExit() = runCatching { prefs.getBoolean("autoSaveOnExit", false) }.getOrDefault(false)
+        /** Auto-save on exit, for the game that runs. */
+        private fun autoSaveOnExit() = runCatching { AutoSaveOnExit.appliesTo(InGameOverlay.runningGameKey()) }.getOrDefault(false)
 
         /** The state asked for with the launch is still to be loaded. The game is in its opening then, and an autosave of
          *  that would be the one the next start loads, in place of the player's. */

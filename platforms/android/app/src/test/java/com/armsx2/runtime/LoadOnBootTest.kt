@@ -6,6 +6,7 @@ package com.armsx2.runtime
 import android.os.Handler
 import com.armsx2.EmuState
 import com.armsx2.config.FakeSharedPreferences
+import com.armsx2.ui.gameWithSerial
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -96,8 +97,9 @@ class LoadOnBootTest {
     }
 
     /** What a stop says that it does about the autosave. */
-    private fun stop(saveAutosave: Boolean): String {
-        MainActivityRuntime.prefs = FakeSharedPreferences().apply { edit().putBoolean("autoSaveOnExit", true).apply() }
+    private fun stop(saveAutosave: Boolean, forAllGames: Boolean = true, ofTheGame: Boolean? = null): String {
+        MainActivityRuntime.prefs = FakeSharedPreferences().apply { edit().putBoolean("autoSaveOnExit", forAllGames).apply() }
+        AutoSaveOnExit.setOfGame("SLUS-20001", ofTheGame)
         val log = ByteArrayOutputStream()
         val out = System.out
         System.setOut(PrintStream(log))
@@ -120,6 +122,20 @@ class LoadOnBootTest {
         look(60)
         assertFalse(stillToBeLoaded())
         assertEquals("saveAutosave=true forced=false", stop(saveAutosave = false))
+    }
+
+    @Test fun closingGoesByTheGamesOwnChoice() {
+        look(60)
+        MainActivityRuntime.currentGame.value = gameWithSerial("SLUS-20001")
+        try {
+            assertEquals("saveAutosave=false forced=false", stop(saveAutosave = false, forAllGames = true, ofTheGame = false))
+            assertEquals("saveAutosave=true forced=true", stop(saveAutosave = true, forAllGames = true, ofTheGame = false))
+            assertEquals("saveAutosave=true forced=false", stop(saveAutosave = false, forAllGames = false, ofTheGame = true))
+            MainActivityRuntime.currentGame.value = gameWithSerial("SLUS-20002")
+            assertEquals("saveAutosave=false forced=false", stop(saveAutosave = false, forAllGames = false, ofTheGame = true))
+        } finally {
+            MainActivityRuntime.currentGame.value = null
+        }
     }
 
     /** With a game to save, it asks the core, which a JVM test does not have. */
