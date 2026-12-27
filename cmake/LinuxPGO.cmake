@@ -11,8 +11,8 @@ endif()
 
 # CI selects a profile only for a qualified frontend and Clang major.
 # Each entry names a file under platforms/linux/pgo.
-set(qualified_profiles ""
-	# "libretro-buildbot:23=armsx2.profdata"
+set(qualified_profiles
+	"libretro-buildbot:23=armsx2-libretro.profdata"
 )
 if(ARMSX2_PGO_FRONTEND AND NOT USE_PGO_GENERATE AND NOT USE_PGO_OPTIMIZE)
 	string(REGEX MATCH "^[0-9]+" clang_major "${CMAKE_CXX_COMPILER_VERSION}")

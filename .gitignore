@@ -38,6 +38,7 @@ svnrev.h
 # LLVM_PROFILE_FILE is unset (tools/coverage.sh always sets it).
 *.profraw
 *.profdata
+!/platforms/linux/pgo/armsx2-libretro.profdata
 
 .DS_Store
 Thumbs.db
