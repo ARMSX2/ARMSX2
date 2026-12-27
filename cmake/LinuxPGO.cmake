@@ -13,6 +13,7 @@ endif()
 # Each entry names a file under platforms/linux/pgo.
 set(qualified_profiles
 	"libretro-buildbot:23=armsx2-libretro.profdata"
+	"qt:17=armsx2-qt.profdata"
 )
 if(ARMSX2_PGO_FRONTEND AND NOT USE_PGO_GENERATE AND NOT USE_PGO_OPTIMIZE)
 	string(REGEX MATCH "^[0-9]+" clang_major "${CMAKE_CXX_COMPILER_VERSION}")

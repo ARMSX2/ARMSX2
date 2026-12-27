@@ -39,6 +39,7 @@ svnrev.h
 *.profraw
 *.profdata
 !/platforms/linux/pgo/armsx2-libretro.profdata
+!/platforms/linux/pgo/armsx2-qt.profdata
 
 .DS_Store
 Thumbs.db
