@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 
 namespace GamePanels
 {
@@ -237,7 +238,7 @@ namespace GamePanels
 			}
 			if (f[Radar])
 			{
-				f[Facing] = static_cast<s32>(std::lround(map.packed ? map.turned * float(1800 / M_PI) : turned * 10)) % 3600;
+				f[Facing] = static_cast<s32>(std::lround(map.packed ? map.turned * float(1800 / std::numbers::pi) : turned * 10)) % 3600;
 				ReadList(m, compass, GOAL_MARKS, f);
 				if (m.Read(FOES_SHOWN) == 1)
 					ReadList(m, compass, FOES, f);
