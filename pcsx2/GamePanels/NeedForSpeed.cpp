@@ -877,7 +877,7 @@ namespace GamePanels
 			u32 Find(const Memory& m, u32 display, const Gauge& g)
 			{
 				const u32 gauge = m.Object(display + g.place), half = gauge + 0x10 + g.high * 4, bits = gauge ? m.Read(half) : 0;
-				// Only the non-drag gauge function tables were verified on Black Edition.
+				// Black Edition also shifts the drag dial from 0x4e0f80 to 0x4e0f90.
 				const u32 functions = g.functions + (m.Read(display + 0x14) == BLACK_HUD ? 0x10 : 0);
 				return gauge && m.Read(gauge + 0x24) == functions && (bits == g.bits || bits == g.Nobody()) && !m.Read(half ^ 4) ? gauge : 0;
 			}
@@ -897,8 +897,6 @@ namespace GamePanels
 					return {};
 				const u32 player = first - 0xb0, access = m.Object(player + 0xfc), display = access ? m.Object(access) : 0;
 				if (!display || m.Read(display + 0x10) != display || m.Read(display + 0x14) != (black ? BLACK_HUD : 0x4e1ac0))
-					return {};
-				if (black && IsDrag(m, display))
 					return {};
 				return Records{player, display};
 			}
