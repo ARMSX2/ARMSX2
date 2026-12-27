@@ -2247,7 +2247,7 @@ void GSDeviceVK::RecordPresentAhead(GSTexture* const (&shown)[3])
 	{
 		if (!tex)
 			continue;
-		// The software renderer uploads its picture, which marks nothing.
+		// Nothing marks the upload of a plain texture.
 		if (!tex->IsRenderTarget())
 			return;
 		pending |= IsInPendingCommands(tex);

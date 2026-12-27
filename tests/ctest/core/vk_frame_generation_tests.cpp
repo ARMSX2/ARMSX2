@@ -420,6 +420,18 @@ TEST_F(VkHeldPresent, ADrawIntoTheHeldPictureGoesAfterIt)
 }
 
 // A field that was merged and not presented left its picture in the target that the next is merged into.
+// The software renderer's picture.
+TEST_F(VkHeldPresent, AnUploadOfThePictureGoesFirst)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const u32 submits = state.submits;
+	const std::vector<u32> pixels(256 * 256);
+	ASSERT_TRUE(m_front->Update(GSVector4i(0, 0, 256, 256), pixels.data(), 256 * sizeof(u32)));
+	Show(true);
+	EXPECT_FALSE(g_gs_device->IsPresentHeld());
+	EXPECT_EQ(state.submits, submits + 1);
+}
+
 TEST_F(VkHeldPresent, AMergeThatWasNotPresentedGoesFirst)
 {
 	ASSERT_NO_FATAL_FAILURE(OpenGame());
