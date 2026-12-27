@@ -54,6 +54,20 @@ class EverybodysGolf4GaugesTest {
         assertTrue("a wind that he has to guess", texts(tee(EverybodysGolf4Gauges.PARTS to 0xbf)).contains("?m"))
     }
 
+    @Test fun foreUsesItsOwnLettersAndFeet() {
+        val letters = EverybodysGolf4Gauges.US_LETTERS
+        for ((text, cells) in mapOf("PAR4" to listOf(47, 32, 49, 20), "1W" to listOf(17, 54), "↓↑±~" to listOf(95, 111, 27, 31)))
+            assertEquals(text, cells, text.map { letters.indexOf(it) })
+        val frame = putt(EverybodysGolf4Gauges.HEIGHT to 0x302e3040, EverybodysGolf4Gauges.HEIGHT + 1 to 0x7e37,
+            EverybodysGolf4Gauges.RANGE to 40, EverybodysGolf4Gauges.LEFT to 77, EverybodysGolf4Gauges.LEFT_UNIT to 6)
+        val pen = NotingPen(800f, pictures(ALL - "font"))
+        pen.page(EverybodysGolf4Gauges(us = true), frame)
+        val texts = pen.texts.map { it.text }
+        assertTrue(texts.toString(), texts.containsAll(listOf("↑0.07ft", "40ft", "7.7ft")))
+        assertEquals("1240ft", EverybodysGolf4Gauges.leftOf(1240, 5))
+        assertEquals("±0", EverybodysGolf4Gauges.scoreOf(0, false, us = true))
+    }
+
     @Test fun thePageHasOnlyWhatTheGameShows() {
         val parts = EverybodysGolf4Gauges.PARTS
         val first = EverybodysGolf4Gauges.PLAYERS_FIRST
