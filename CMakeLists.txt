@@ -48,6 +48,27 @@ add_subdirectory(common)
 # make pcsx2
 add_subdirectory(pcsx2)
 
+if(ARMSX2_LINUX_PGO_FLAG)
+	set(pgo_targets common PCSX2)
+	if(TARGET PCSX2_LTO)
+		list(APPEND pgo_targets PCSX2_LTO)
+	endif()
+	message(STATUS "Linux PGO targets: ${pgo_targets}")
+	foreach(target IN LISTS pgo_targets)
+		target_compile_options(${target} PRIVATE
+			"$<$<COMPILE_LANGUAGE:C,CXX>:${ARMSX2_LINUX_PGO_FLAG}>"
+			"$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-mllvm -static-func-full-module-prefix=false>")
+		if(USE_PGO_GENERATE)
+			# The Ubuntu Clang 17 runtime hands out the same static value
+			# profile node to racing threads. A cycle hangs the next update.
+			target_compile_options(${target} PRIVATE
+				"$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-mllvm -vp-static-alloc=false>")
+		endif()
+		# Consumers link the profile runtime or pass the profile to LTO.
+		target_link_options(${target} PUBLIC "${ARMSX2_LINUX_PGO_FLAG}")
+	endforeach()
+endif()
+
 if(ENABLE_QT_UI)
 	add_subdirectory(pcsx2-qt)
 endif()

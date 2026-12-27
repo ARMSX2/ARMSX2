@@ -2254,6 +2254,13 @@ set_source_files_properties(PrecompiledHeader.cpp PROPERTIES HEADER_FILE_ONLY TR
 if(NOT MSVC)
 	set_source_files_properties(VUops.cpp FPU.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-mno-implicit-float")
 endif()
+if(ARMSX2_LINUX_PGO_FLAG)
+	# Clang vectorizes the two counters in the divide loop with q0 and q1.
+	# The JIT keeps both live across this call.
+	set_property(SOURCE arm64/FPU-divunit-arm64.cpp APPEND PROPERTY COMPILE_OPTIONS -mno-implicit-float)
+	# Keep eeBoothPartial's switch visible to the model register check.
+	set_property(SOURCE FPU.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-jump-tables)
+endif()
 
 # The RAISR upscaler's scalar and NEON paths must round identically, so the only fused
 # multiply-adds are the ones it writes out (MulAdd / vfmaq). GSTextureUpscaler.cpp says so with a
