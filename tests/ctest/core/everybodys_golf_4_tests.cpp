@@ -497,3 +497,135 @@ TEST(GamePanels, EverybodysGolf4DrawsMoreThanTwoPlayersItself)
 	EXPECT_TRUE(display.Update(GAME, memory, 0, false));
 	EXPECT_EQ(memory, with_third(true).Bytes());
 }
+
+namespace
+{
+	constexpr Game FORE = Game::HotShotsGolfFore;
+	constexpr u32 FORE_NOTHING = 0x12b540, HEIGHT_Y = 0x6b1384, FLIGHT_Y = 0x6b13cc;
+	constexpr Method FORE_METHODS[] = {{Item::Goal, 0x1f6420, 0x613230}, {Item::Altitude, 0x1f6790, 0x607d00}, {Item::Compass, 0x1f6330, 0x618c40},
+		{Item::Weapon, 0x1f6380, 0x617ea0}, {Item::Speed, 0x1f6740, 0x608fd0}, {Item::Score, 0x1f63d0, 0x613c80}};
+
+	GuestMemory ForeTee()
+	{
+		GuestMemory mem;
+		mem.Put(0x6d0208, SHOW);
+		mem.Put(SHOW + 0x20, PartAt(0));
+		constexpr u32 starts[] = {0x27bdff40, 0x27bdfdb0, 0x27bdff70, 0x27bdff20, 0x27bdff20, 0x27bdfae0};
+		for (u32 i = 0; i < std::size(FORE_METHODS); i++)
+		{
+			const Method& method = FORE_METHODS[i];
+			mem.Put(PartAt(i) + 0x28, i == FIRST_PLAYER ? 0 : PartAt(i + 1));
+			mem.Put(PartAt(i) + 0x30, method.table);
+			Show(mem, i, i != FLIGHT_PART);
+			mem.Put(method.table + 0x18, method.draws);
+			mem.Put(method.draws, starts[i]);
+		}
+		mem.Put(FORE_NOTHING, 0x03e00008);
+		mem.Put(0x608c68, 0xc4201384);
+		mem.Put(0x608c80, 0x0c0a8494);
+		mem.Put(0x6091a0, 0xe6090050);
+		mem.Put(0x6095f8, 0xc42013cc);
+		mem.Put(0x6095fc, 0x0c0a8494);
+		mem.Put(0x609678, 0xc42013cc);
+		mem.Put(0x60967c, 0x0c0a8494);
+		mem.Put(0x6d0da0, VIEW);
+		mem.Put(0x6cdcd0, ROUND);
+		mem.Put(ROUND + 0x44, GOLFER);
+		mem.Put(GOLFER + 0x1150, 7); // not this disc's player number
+		mem.Put<u8>(ROUND + 0x1cd, 1);
+		mem.Put(0x6d0c48, CLUBS);
+		mem.Put(CLUBS + 0x48, BAG);
+		mem.Put<u8>(0x51bc91, 2);
+		mem.Put<u8>(0x51bc9f, 1);
+		mem.Put(0x53b120, 1);
+		mem.Put(0x53b124, 2);
+		mem.Put(0x53b058, 170.42284f);
+		mem.Put(0x513394 + 152 + 16, 3);
+		mem.Put(0x6cdab8, 3);
+		mem.Put(0x6cdab4, 349.6353f);
+		mem.Put(0x500320, -0.06355f);
+		mem.Put(0x500328, -0.996598f);
+		mem.Put<u8>(PartAt(WIND_PART) + 0x50, 1);
+		mem.Put(0x6d0220, 0x382e333e);
+		mem.Put<u8>(0x6d0224, 'y');
+		mem.Put(0x6cd988, 177.04786f);
+		mem.Put(0x6cda4c, 165.9087f);
+		mem.Put<u8>(BAG + 0x41, 4);
+		mem.Put(0x6cd7b4, 2);
+		mem.Put<s16>(0x5124e4, 6);
+		mem.Put<s16>(0x5124e6, 4);
+		mem.Put<s16>(0x5124e4 + 80, 1);
+		mem.Put(PartAt(FIRST_PLAYER) + 0xc0, 30);
+		PutPicture(mem, PartAt(HOLE_PART) + 0x50, 0, 512, 512, {0x20000, 0x40});
+		return mem;
+	}
+} // namespace
+
+TEST(GamePanels, ForeUsesItsOwnDiscAndTee)
+{
+	EXPECT_EQ(Identify("SCUS-97401", 0xD7F42600), FORE);
+	EXPECT_EQ(Identify("SCKA-20057", 0xE12A4CFA), GAME);
+	EXPECT_EQ(Identify("SCUS-97401", 0xE12A4CFA), Game::None);
+	EXPECT_EQ(Identify("SCUS-97401", 0xD7F42601), Game::None);
+	const GuestMemory mem = ForeTee();
+	ExpectInvalid(mem, GAME, "US data on Korean disc");
+	ExpectInvalid(OnTheTee(), FORE, "Korean data on US disc");
+	const Frame f = mem.Read(FORE);
+	ASSERT_EQ(f[Valid], 1);
+	const s32 expected[] = {ALL_PARTS | EVERYBODYS_GOLF_WIND_IS_SECRET, 2, 3, 0, 187, 3, 1660, 0x382e333e, 'y', 4, 181, 177,
+		EVERYBODYS_GOLF_YARDS, 0, EVERYBODYS_GOLF_IS_SHOWN | EVERYBODYS_GOLF_IS_NOW | EVERYBODYS_GOLF_HAS_POINTS, 2, 1, 0, 30};
+	for (size_t i = 0; i < std::size(expected); i++)
+		EXPECT_EQ(f[Points + i], expected[i]) << i;
+	auto shots = TexturesInMemory(FORE, ~0u);
+	CaptureMain(shots, mem.Bytes());
+	ASSERT_FALSE(shots.empty());
+	EXPECT_TRUE(shots.front().captured);
+	ExpectRejected<u8>(mem, FORE, 0x6cdaca, 1, "score card");
+	ExpectRejected<u32>(mem, FORE, 0x6d0c48, 0, "no clubs");
+}
+
+TEST(GamePanels, ForePuttsInFeet)
+{
+	GuestMemory mem = ForeTee();
+	mem.Put<u8>(BAG + 0x41, 13);
+	mem.Put(0x6cda4c, 12.192f);
+	mem.Put(0x6cd98c, 2.35612f);
+	Show(mem, FLIGHT_PART, true);
+	mem.Put(PartAt(FLIGHT_PART) + 0x50, 0.2087f);
+	const Frame f = mem.Read(FORE);
+	EXPECT_EQ(f[Points + EVERYBODYS_GOLF_RANGE], 40);
+	EXPECT_EQ(f[Points + EVERYBODYS_GOLF_LEFT], 77);
+	EXPECT_EQ(f[Points + EVERYBODYS_GOLF_LEFT_UNIT], EVERYBODYS_GOLF_FOOT_TENTHS);
+	EXPECT_EQ(f[Points + EVERYBODYS_GOLF_FLIGHT], 68);
+	mem.Put(0x6cd98c, 378.25125f);
+	EXPECT_EQ(mem.Read(FORE)[Points + EVERYBODYS_GOLF_LEFT], 1240);
+	EXPECT_EQ(mem.Read(FORE)[Points + EVERYBODYS_GOLF_LEFT_UNIT], EVERYBODYS_GOLF_FEET);
+}
+
+TEST(GamePanels, ForePreservesTheAimMarkersAndRestoresEveryWord)
+{
+	const std::vector<u8> before = ForeTee().Bytes();
+	std::vector<u8> memory = before;
+	OwnDisplay display;
+	ASSERT_TRUE(display.Update(FORE, memory, ~Bit(Item::Other), false));
+	auto expected = before;
+	for (const Method& method : FORE_METHODS)
+	{
+		if (method.item != Item::Altitude && method.item != Item::Speed)
+			std::memcpy(&expected[method.table + 0x18], &FORE_NOTHING, 4);
+	}
+	const float above = -512.0f;
+	std::memcpy(&expected[HEIGHT_Y], &above, 4);
+	std::memcpy(&expected[FLIGHT_Y], &above, 4);
+	EXPECT_EQ(memory, expected);
+	display.OnStateLoaded();
+	display.PutBack(FORE, memory);
+	EXPECT_EQ(memory, before);
+	for (const u32 at : {FORE_NOTHING, FORE_NOTHING + 4, HEIGHT_Y, FLIGHT_Y, 0x608c68u, 0x608c80u, 0x1f67a8u, 0x1f6348u,
+			 0x617ea0u, 0x1f6758u, 0x6091a0u, 0x6095f8u, 0x6095fcu, 0x609678u, 0x60967cu})
+	{
+		memory = before;
+		memory[at] ^= 1;
+		EXPECT_FALSE(display.Update(FORE, memory, ~Bit(Item::Other), false)) << std::hex << at;
+	}
+}
