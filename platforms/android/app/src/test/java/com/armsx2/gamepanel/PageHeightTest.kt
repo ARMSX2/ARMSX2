@@ -158,6 +158,7 @@ class PageHeightTest {
         PanelGame.SpiderMan2002 to listOf(SpiderMan2002GaugesTest.start(), SpiderMan2002GaugesTest.goblin(), SpiderMan2002GaugesTest.bombs(),
             SpiderMan2002GaugesTest.bombs(SpiderMan2002Gauges.KEYS to 0xff, SpiderMan2002Gauges.COUNT to 999)),
         PanelGame.EverybodysGolf4 to listOf(EverybodysGolf4GaugesTest.tee(), EverybodysGolf4GaugesTest.flight(), EverybodysGolf4GaugesTest.putt()),
+        PanelGame.HotShotsGolfFore to listOf(EverybodysGolf4GaugesTest.tee(), EverybodysGolf4GaugesTest.flight(), EverybodysGolf4GaugesTest.putt(EverybodysGolf4Gauges.LEFT_UNIT to 6)),
         PanelGame.ApeEscape2 to listOf(ApeEscape2GaugesTest.park(), ApeEscape2GaugesTest.city(), ApeEscape2GaugesTest.trainer()),
         PanelGame.Manhunt2 to listOf(Manhunt2GaugesTest.ward(), Manhunt2GaugesTest.hunted()),
         PanelGame.Sopranos to listOf(SopranosGaugesTest.gym(), SopranosGaugesTest.street()),
