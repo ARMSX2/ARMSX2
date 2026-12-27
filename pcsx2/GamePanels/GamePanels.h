@@ -112,6 +112,7 @@ namespace GamePanels
 		ApeEscape2,
 		Manhunt2,
 		Sopranos,
+		HotShotsGolfFore,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -1103,10 +1104,10 @@ namespace GamePanels
 		EVERYBODYS_GOLF_WIND_ANGLE, // where it blows to on the screen, in tenths of a degree clockwise from ahead
 		EVERYBODYS_GOLF_HEIGHT, // the game's own text of up to 8 letters, in two values
 		EVERYBODYS_GOLF_CLUB = EVERYBODYS_GOLF_HEIGHT + 2, // from the 1 wood on, with EVERYBODYS_GOLF_PUTTER last
-		EVERYBODYS_GOLF_RANGE, // in yards, or in metres for the putter
+		EVERYBODYS_GOLF_RANGE, // in yards, or in metres (US: feet) for the putter
 		EVERYBODYS_GOLF_LEFT, // to the hole, in a EverybodysGolfUnit
 		EVERYBODYS_GOLF_LEFT_UNIT,
-		EVERYBODYS_GOLF_FLIGHT, // how far the ball has come, in hundredths of a yard, or of a metre for the putter
+		EVERYBODYS_GOLF_FLIGHT, // how far the ball has come, in hundredths of a yard, or of a metre (US: foot) for the putter
 		EVERYBODYS_GOLF_PLAYERS_FIRST, // a EverybodysGolfPlayerValue each
 	};
 
@@ -1129,6 +1130,8 @@ namespace GamePanels
 		EVERYBODYS_GOLF_METRES,
 		EVERYBODYS_GOLF_METRE_TENTHS,
 		EVERYBODYS_GOLF_CENTIMETRES,
+		EVERYBODYS_GOLF_FEET,
+		EVERYBODYS_GOLF_FOOT_TENTHS,
 	};
 
 	enum EverybodysGolfPlayerValue : u32
