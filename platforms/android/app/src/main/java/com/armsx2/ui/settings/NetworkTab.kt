@@ -224,6 +224,9 @@ fun NetworkTab(state: MutableState<Settings>) {
     val secondaryModes = listOf("None", "Internal", "Manual", "Auto")
     val addressLabel = str("network.address")
     Column(Modifier.fillMaxWidth()) {
+        // The pause menu has it under Features, where it needs a running game.
+        NetworkPlaySection(state)
+        SettingsDivider()
         if (!s.network.dev9EthEnable || s.network.dev9EthApi != "Local Link") {
             val selected = s.network.dev9EthDevice.ifEmpty { "Auto" }
             if (selected !in adapters) HelpText(str("network.interface.unavailable"))

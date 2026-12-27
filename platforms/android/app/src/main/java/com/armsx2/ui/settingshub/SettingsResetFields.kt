@@ -58,8 +58,9 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
     ),
     // NetworkTab.kt
     SettingsCategory.Network to listOf(
-        "dev9Dns1", "dev9EthDevice", "dev9EthHosts", "dev9EthLogDhcp", "dev9EthLogDns",
-        "dev9ModeDns1", "dev9ModeDns2",
+        "dev9Dns1", "dev9EthApi", "dev9EthDevice", "dev9EthEnable", "dev9EthHosts", "dev9EthLogDhcp",
+        "dev9EthLogDns", "dev9ModeDns1", "dev9ModeDns2", "localLinkAddress", "localLinkHost",
+        "localLinkPeerId", "localLinkPort", "localLinkRoomCode",
     ),
     // OverlayTab.kt
     SettingsCategory.OnScreen to listOf(

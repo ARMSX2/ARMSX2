@@ -301,6 +301,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("speed.emulationSpeed", true, SettingsCategory.Performance, listOf("perf.speedhacks.title", "speed.emulationSpeed")),
     SettingsSearchEntry("speed.frameTiming", true, SettingsCategory.Performance, listOf("perf.speedhacks.title", "speed.frameTiming")),
     SettingsSearchEntry("perf.frameLimit.label", true, SettingsCategory.Performance, listOf("perf.speedhacks.title", "speed.emulationSpeed")),
+    SettingsSearchEntry("network.ps2Mode", true, SettingsCategory.Network, aliases = listOf("network.ethernetApi", "network.mode.online", "network.enableDev9Ethernet", "Local Link LAN")),
     SettingsSearchEntry("network.ethernetDevice", true, SettingsCategory.Network, focusId = "network.device:Auto", aliases = listOf("Network interface")),
     SettingsSearchEntry("network.addHost", true, SettingsCategory.Network, focusId = "network.field:host.add"),
     SettingsSearchEntry("network.enableDev9VirtualHdd", true, SettingsCategory.General, listOf("pause.virtualHdd")),
