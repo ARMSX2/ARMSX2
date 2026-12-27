@@ -75,7 +75,14 @@
 #define NEEDS_RT (NEEDS_RT_EARLY || NEEDS_RT_FOR_AFAIL || (!PS_PRIMID_INIT && (PS_FBMASK || SW_BLEND_NEEDS_RT || SW_AD_TO_HW)))
 #define NEEDS_TEX (PS_TFX != 4)
 #define SW_DEPTH (NEEDS_DEPTH_FOR_AFAIL || NEEDS_DEPTH_FOR_ZTST || NEEDS_DEPTH_FOR_AA1)
-#define ZWRITE (SW_DEPTH || PS_ZCLAMP || PS_ZFLOOR)
+// Without zero-to-one clip control the viewport transform loses small encoded
+// values. Reconstruct Z in the fragment shader before testing it in that case.
+#if defined(PRECISE_DEPTH) && !HAS_CLIP_CONTROL
+	#define SPLIT_DEPTH 1
+#else
+	#define SPLIT_DEPTH PS_ZSPLIT
+#endif
+#define ZWRITE (SW_DEPTH || PS_ZCLAMP || PS_ZFLOOR || SPLIT_DEPTH)
 
 layout(std140, binding = 0) uniform cb21
 {
@@ -119,6 +126,9 @@ layout(std140, binding = 0) uniform cb21
 
 in SHADER
 {
+#ifdef PRECISE_DEPTH
+	vec2 depth;
+#endif
 	vec4 t_float;
 	vec4 t_int;
 
@@ -205,7 +215,7 @@ layout(binding = 3) uniform sampler2D img_prim_min;
 layout(binding = 4) uniform sampler2D DepthSampler;
 #endif
 
-#if ZWRITE && PS_HAS_CONSERVATIVE_DEPTH && !SW_DEPTH
+#if ZWRITE && PS_HAS_CONSERVATIVE_DEPTH && !SW_DEPTH && !SPLIT_DEPTH
 layout(depth_less) out float gl_FragDepth;
 #endif
 
@@ -557,18 +567,23 @@ mat4 sample_4p(uvec4 u)
 	return c;
 }
 
-uint fetch_raw_depth()
+#ifndef PRECISE_DEPTH
+uint decode_depth(float d)
 {
 #if HAS_CLIP_CONTROL
-	float multiplier = exp2(32.0f);
+	return uint(d * exp2(32.0f));
 #else
-	float multiplier = exp2(24.0f);
+	return uint(d * exp2(24.0f));
+#endif
+}
 #endif
 
+uint fetch_raw_depth()
+{
 #if PS_TEX_IS_FB == 1
-	return uint(sample_from_rt().r * multiplier);
+	return decode_depth(sample_from_rt().r);
 #else
-	return uint(texelFetch(TextureSampler, ivec2(gl_FragCoord.xy + ChannelShuffleOffset), 0).r * multiplier);
+	return decode_depth(texelFetch(TextureSampler, ivec2(gl_FragCoord.xy + ChannelShuffleOffset), 0).r);
 #endif
 }
 
@@ -672,21 +687,13 @@ vec4 sample_depth(vec2 st)
 #elif PS_DEPTH_FMT == 1
 	// Based on ps_convert_depth32_rgba8 of convert
 	// Convert a GL_FLOAT32 depth texture into a RGBA color texture
-#if HAS_CLIP_CONTROL
-	uint d = uint(fetch_c(uv).r * exp2(32.0f));
-#else
-	uint d = uint(fetch_c(uv).r * exp2(24.0f));
-#endif
+	uint d = decode_depth(fetch_c(uv).r);
 	t = vec4(uvec4((d & 0xFFu), ((d >> 8) & 0xFFu), ((d >> 16) & 0xFFu), (d >> 24)));
 
 #elif PS_DEPTH_FMT == 2
 	// Based on ps_convert_depth16_rgb5a1 of convert
 	// Convert a GL_FLOAT32 (only 16 lsb) depth into a RGB5A1 color texture
-#if HAS_CLIP_CONTROL
-	uint d = uint(fetch_c(uv).r * exp2(32.0f));
-#else
-	uint d = uint(fetch_c(uv).r * exp2(24.0f));
-#endif
+	uint d = decode_depth(fetch_c(uv).r);
 	t = vec4(uvec4((d & 0x1Fu), ((d >> 5) & 0x1Fu), ((d >> 10) & 0x1Fu), (d >> 15) & 0x01u)) * vec4(8.0f, 8.0f, 8.0f, 128.0f);
 
 #elif PS_DEPTH_FMT == 3
@@ -1300,13 +1307,21 @@ float As = As_rgba.a;
 
 void ps_main()
 {
+	// Floor before the depth test. Only a single linear interval can use
+	// the depth interpolated by the rasterizer directly.
+#if PS_ZCENTERED
+	float input_z = centered_depth(PSin.depth);
+#elif PS_ZUNSIGNED
+	float input_z = unsigned_depth(PSin.depth);
+#elif SPLIT_DEPTH
+	float input_z = pixel_depth(PSin.depth);
+#elif defined(PRECISE_DEPTH) && PS_ZFLOOR
+	float input_z = floor_depth(gl_FragCoord.z);
+#else
 	float input_z = gl_FragCoord.z;
-
-	// Must floor before depth testing.
-	// Only valid with clip control (ZERO_TO_ONE depth range); on GLES without clip
-	// control gl_FragCoord.z is shifted/scaled and the floor gives wrong results.
-#if PS_ZFLOOR && HAS_CLIP_CONTROL
-	input_z = floor(input_z * exp2(32.0f)) * exp2(-32.0f);
+	#if PS_ZFLOOR && HAS_CLIP_CONTROL
+		input_z = floor(input_z * exp2(32.0f)) * exp2(-32.0f);
+	#endif
 #endif
 
 #if PS_ZTST == ZTST_GEQUAL
@@ -1524,7 +1539,11 @@ void ps_main()
 #endif
 
 #if PS_ZCLAMP
-	input_z = min(input_z, MaxDepthPS);
+	#ifdef PRECISE_DEPTH
+		input_z = min(input_z, encode_depth(normalized_depth_to_uint(MaxDepthPS)));
+	#else
+		input_z = min(input_z, MaxDepthPS);
+	#endif
 #endif
 
 #if PS_AA1 == PS_AA1_TRIANGLE_SW_Z
@@ -1533,7 +1552,7 @@ void ps_main()
 #endif
 
 // Writing back depth
-#if ZWRITE && (HAS_CLIP_CONTROL || PS_ZCLAMP || SW_DEPTH)
+#if ZWRITE && (HAS_CLIP_CONTROL || PS_ZCLAMP || SW_DEPTH || SPLIT_DEPTH)
 	#if SW_DEPTH && PS_NO_COLOR1 && (DEPTH_FEEDBACK_SUPPORT == 2)
 		// Depth as color write. For depth as color feedback we write to both
 		// color copy and real depth to avoid having to copy back to real depth.

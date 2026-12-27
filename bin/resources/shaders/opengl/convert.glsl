@@ -104,7 +104,11 @@ uint rgb5a1_to_uint(vec4 c)
 
 uint depth_to_uint(float d)
 {
+#ifdef PRECISE_DEPTH
+	return decode_depth(d);
+#else
 	return uint(d * exp2(32.0f));
+#endif
 }
 
 vec4 uint_to_rgba8(uint i)
@@ -119,17 +123,21 @@ vec4 uint_to_rgb5a1(uint i)
 
 float uint_to_depth32(uint i)
 {
+#ifdef PRECISE_DEPTH
+	return encode_depth(i);
+#else
 	return float(i) * exp2(-32.0f);
+#endif
 }
 
 float uint_to_depth24(uint i)
 {
-	return float(i & 0xFFFFFFu) * exp2(-32.0f);
+	return uint_to_depth32(i & 0xFFFFFFu);
 }
 
 float uint_to_depth16(uint i)
 {
-	return float(i & 0xFFFFu) * exp2(-32.0f);
+	return uint_to_depth32(i & 0xFFFFu);
 }
 
 float rgba8_to_depth32(vec4 val)
@@ -252,24 +260,34 @@ void ps_convert_primid_rgba8()
 }
 #endif
 
-#define SAMPLE_RGBA_DEPTH_BILN(CONVERT_FN) \
+#ifdef PRECISE_DEPTH
+#define DEPTH_SAMPLE vec2
+#define DEPTH_COMPONENTS(z) split_depth(z)
+#define DEPTH_RESULT(z) pixel_depth(z)
+#else
+#define DEPTH_SAMPLE float
+#define DEPTH_COMPONENTS(z) uint_to_depth32(z)
+#define DEPTH_RESULT(z) (floor((z) * exp2(32.0f)) * exp2(-32.0f))
+#endif
+
+#define SAMPLE_RGBA_DEPTH_BILN(CONVERT_FN, MASK) \
 	ivec2 dims = textureSize(TextureSampler, 0); \
 	vec2 top_left_f = PSin_t * vec2(dims) - 0.5f; \
 	ivec2 top_left = ivec2(floor(top_left_f)); \
 	ivec4 coords = clamp(ivec4(top_left, top_left + 1), ivec4(0), dims.xyxy - 1); \
 	vec2 mix_vals = fract(top_left_f); \
-	float depthTL = CONVERT_FN(texelFetch(TextureSampler, coords.xy, 0)); \
-	float depthTR = CONVERT_FN(texelFetch(TextureSampler, coords.zy, 0)); \
-	float depthBL = CONVERT_FN(texelFetch(TextureSampler, coords.xw, 0)); \
-	float depthBR = CONVERT_FN(texelFetch(TextureSampler, coords.zw, 0)); \
-	OUTPUT = floor(mix(mix(depthTL, depthTR, mix_vals.x), mix(depthBL, depthBR, mix_vals.x), mix_vals.y) * exp2(32.0f)) * exp2(-32.0f);
+	DEPTH_SAMPLE depthTL = DEPTH_COMPONENTS(CONVERT_FN(texelFetch(TextureSampler, coords.xy, 0)) & MASK); \
+	DEPTH_SAMPLE depthTR = DEPTH_COMPONENTS(CONVERT_FN(texelFetch(TextureSampler, coords.zy, 0)) & MASK); \
+	DEPTH_SAMPLE depthBL = DEPTH_COMPONENTS(CONVERT_FN(texelFetch(TextureSampler, coords.xw, 0)) & MASK); \
+	DEPTH_SAMPLE depthBR = DEPTH_COMPONENTS(CONVERT_FN(texelFetch(TextureSampler, coords.zw, 0)) & MASK); \
+	OUTPUT = DEPTH_RESULT(mix(mix(depthTL, depthTR, mix_vals.x), mix(depthBL, depthBR, mix_vals.x), mix_vals.y));
 
 #ifdef ps_convert_rgba8_depth32
 void ps_convert_rgba8_depth32()
 {
 	// Convert an RGBA texture into a float depth texture
 #if HAS_BILN
-	SAMPLE_RGBA_DEPTH_BILN(rgba8_to_depth32);
+	SAMPLE_RGBA_DEPTH_BILN(rgba8_to_uint, 0xffffffffu);
 #else
 	OUTPUT = rgba8_to_depth32(sample_c());
 #endif
@@ -282,7 +300,7 @@ void ps_convert_rgba8_depth24()
 	// Same as above but without the alpha channel (24 bits Z)
 	// Convert an RGBA texture into a float depth texture
 #if HAS_BILN
-	SAMPLE_RGBA_DEPTH_BILN(rgba8_to_depth24);
+	SAMPLE_RGBA_DEPTH_BILN(rgba8_to_uint, 0x00ffffffu);
 #else
 	OUTPUT = rgba8_to_depth24(sample_c());
 #endif
@@ -295,7 +313,7 @@ void ps_convert_rgba8_depth16()
 	// Same as above but without the A/B channels (16 bits Z)
 	// Convert an RGBA texture into a float depth texture
 #if HAS_BILN
-	SAMPLE_RGBA_DEPTH_BILN(rgba8_to_depth16);
+	SAMPLE_RGBA_DEPTH_BILN(rgba8_to_uint, 0x0000ffffu);
 #else
 	OUTPUT = rgba8_to_depth16(sample_c());
 #endif
@@ -307,7 +325,7 @@ void ps_convert_rgb5a1_depth16()
 {
 	// Convert an RGB5A1 (saved as RGBA8) color to a 16 bit Z
 #if HAS_BILN
-	SAMPLE_RGBA_DEPTH_BILN(rgb5a1_to_depth16);
+	SAMPLE_RGBA_DEPTH_BILN(rgb5a1_to_uint, 0x0000ffffu);
 #else
 	OUTPUT = rgb5a1_to_depth16(sample_c());
 #endif

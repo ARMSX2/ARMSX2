@@ -30,6 +30,9 @@ layout(std140, binding = 1) uniform cb20
 
 out SHADER
 {
+#ifdef PRECISE_DEPTH
+	vec2 depth;
+#endif
 	vec4 t_float;
 	vec4 t_int;
 	#if VS_IIP != 0
@@ -85,7 +88,10 @@ void vs_main()
 	gl_Position.xy = vec2(i_p) - vec2(0.05f, 0.05f);
 	gl_Position.xy = gl_Position.xy * VertexScale - VertexOffset;
 
-	#if HAS_CLIP_CONTROL
+	#ifdef PRECISE_DEPTH
+		VSout.depth = split_depth(z);
+		gl_Position.z = encode_depth(z);
+	#elif HAS_CLIP_CONTROL
 		gl_Position.z = float(z) * exp_min32;
 	#else
 		// GLES doesn't support ARB_clip_control, so remap [0,1] to [-1,1].
@@ -143,6 +149,9 @@ layout(std430, binding = 3) readonly buffer IndexBuffer {
 
 struct ProcessedVertex
 {
+#ifdef PRECISE_DEPTH
+	vec2 depth;
+#endif
 	vec4 p;
 	vec4 t_float;
 	vec4 t_int;
@@ -176,7 +185,10 @@ ProcessedVertex load_vertex(uint index)
 	vtx.p.xy = vec2(i_p) - vec2(0.05f, 0.05f);
 	vtx.p.xy = vtx.p.xy * VertexScale - VertexOffset;
 
-	#if HAS_CLIP_CONTROL
+	#ifdef PRECISE_DEPTH
+		vtx.depth = split_depth(z);
+		vtx.p.z = encode_depth(z);
+	#elif HAS_CLIP_CONTROL
 		vtx.p.z = float(z) * exp_min32;
 	#else
 		// GLES doesn't support ARB_clip_control, so remap [0,1] to [-1,1].
@@ -304,6 +316,9 @@ void extrapolate_aa1_triangle_edge(inout ProcessedVertex v0, ProcessedVertex v1,
 	#endif
 
 	v0.p.z += dot(dz, weights); // Extrapolate depth
+#ifdef PRECISE_DEPTH
+	v0.depth += mat2(v1.depth - v0.depth, v2.depth - v0.depth) * weights;
+#endif
 
 	v0.t_float.z += dot(df, weights); // Extrapolate fog
 }
@@ -474,6 +489,9 @@ void main()
 #endif
 
 	gl_Position = vtx.p;
+#ifdef PRECISE_DEPTH
+	VSout.depth = vtx.depth;
+#endif
 #if GPU_PROFILE_MALI
 	// Mali EQUAL_WZ_CORRUPTS_DEPTH nudge (VS_EXPAND path); see vs_main above.
 	if (gl_Position.z == gl_Position.w) gl_Position.z *= 0.999999f;

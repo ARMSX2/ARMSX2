@@ -5,6 +5,7 @@
 #include "GS/Renderers/OpenGL/GSDeviceOGL.h"
 #include "GS/Renderers/OpenGL/GLLibretro.h"
 #include "GS/Renderers/OpenGL/GLState.h"
+#include "GS/Renderers/Common/GSDepth.h"
 #include "GS/Renderers/Common/GSFramebufferFetchPolicy.h"
 #include "GS/Renderers/Common/GSGPUProfile.h"
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
@@ -366,6 +367,8 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	if (!CheckFeatures())
 		return false;
 
+	m_features.precise_depth = GSConfig.UsePreciseDepth();
+
 	// Store adapter name currently in use
 	m_name = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
 
@@ -525,7 +528,7 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	}
 
 	// these all share the same vertex shader
-	const std::optional<std::string> convert_glsl = ReadShaderSource("shaders/opengl/convert.glsl");
+	const std::optional<std::string> convert_glsl = GSDepth::ReadShader("shaders/opengl/convert.glsl");
 	if (!convert_glsl.has_value())
 	{
 		Host::ReportErrorAsync("GS", "Failed to read shaders/opengl/convert.glsl.");
@@ -849,8 +852,8 @@ bool GSDeviceOGL::CreateTextureFX()
 {
 	GL_PUSH("GSDeviceOGL::CreateTextureFX");
 
-	std::optional<std::string> vertex_shader = ReadShaderSource("shaders/opengl/tfx_vgs.glsl");
-	std::optional<std::string> fragment_shader = ReadShaderSource("shaders/opengl/tfx_fs.glsl");
+	std::optional<std::string> vertex_shader = GSDepth::ReadShader("shaders/opengl/tfx_vgs.glsl");
+	std::optional<std::string> fragment_shader = GSDepth::ReadShader("shaders/opengl/tfx_fs.glsl");
 	if (!vertex_shader.has_value() || !fragment_shader.has_value())
 	{
 		Host::ReportErrorAsync("GS", "Failed to read shaders/opengl/tfx_{vgs,fs}.glsl.");
@@ -2199,7 +2202,7 @@ void GSDeviceOGL::CommitClear(GSTexture* t, bool use_write_fbo)
 
 		if (T->IsDepthStencil())
 		{
-			const float d = T->GetClearDepth();
+			const float d = GSDepth::EncodeClear(T->GetClearDepthU32());
 			if (GLState::depth_mask)
 			{
 				glClearBufferfv(GL_DEPTH, 0, &d);
@@ -2591,6 +2594,7 @@ std::string GSDeviceOGL::GetVSSource(VSSelector sel)
 	std::string macro = fmt::format("#define VS_FST {}\n", static_cast<u32>(sel.fst))
 		+ fmt::format("#define VS_IIP {}\n", static_cast<u32>(sel.iip))
 		+ fmt::format("#define VS_POINT_SIZE {}\n", static_cast<u32>(sel.point_size))
+		+ fmt::format("#define VS_DEPTH_UNSIGNED {}\n", static_cast<u32>(sel.depth_unsigned))
 		+ fmt::format("#define VS_EXPAND {}\n", static_cast<int>(sel.expand));
 
 	std::string src = GenGlslHeader("vs_main", GL_VERTEX_SHADER, macro);
@@ -2664,6 +2668,9 @@ std::string GSDeviceOGL::GetPSSource(const PSSelector& sel)
 		+ fmt::format("#define PS_DITHER {}\n", sel.dither)
 		+ fmt::format("#define PS_DITHER_ADJUST {}\n", sel.dither_adjust)
 		+ fmt::format("#define PS_ZCLAMP {}\n", sel.zclamp)
+		+ fmt::format("#define PS_ZSPLIT {}\n", static_cast<u32>(sel.depth_interpolation != GSHWDrawConfig::DepthInterpolation::Hardware))
+		+ fmt::format("#define PS_ZCENTERED {}\n", static_cast<u32>(sel.depth_interpolation == GSHWDrawConfig::DepthInterpolation::Centered))
+		+ fmt::format("#define PS_ZUNSIGNED {}\n", static_cast<u32>(sel.depth_interpolation == GSHWDrawConfig::DepthInterpolation::Unsigned))
 		+ fmt::format("#define PS_ZFLOOR {}\n", sel.zfloor)
 		+ fmt::format("#define PS_BLEND_MIX {}\n", sel.blend_mix)
 		+ fmt::format("#define PS_ROUND_INV {}\n", sel.round_inv)
