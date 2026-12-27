@@ -5,7 +5,7 @@ function(shader_to_cpp SHADER_FILES_OUT SHADER_FILES_CPP_OUT CPP_OUTPUT_DIR_OUT)
 	file(MAKE_DIRECTORY ${CPP_OUTPUT_DIR})
 	file(GLOB_RECURSE DIR_FILES "${CMAKE_CURRENT_SOURCE_DIR}/../bin/resources/shaders/*")
 	foreach(path IN LISTS DIR_FILES)
-		if(NOT ("${path}" MATCHES ".*\.glsl$" OR "${path}" MATCHES ".*\.fx$"))
+		if(NOT path MATCHES "\\.(glsl|fx|h|hlsl)$")
 			continue()
 		endif()
 		if (NOT WIN32 AND "${path}" MATCHES "/dx11/") # Don't include unneccessary stuff

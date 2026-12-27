@@ -68,7 +68,7 @@ endif(WIN32)
 
 option(BAKE_SHADERS_IN_CPP "Bake shaders into C++ source files" OFF)
 if(BAKE_SHADERS_IN_CPP)
-	include(ShaderToCpp)
+	include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/ShaderToCpp.cmake")
 	shader_to_cpp(SHADER_FILES SHADER_FILES_CPP CPP_OUTPUT_DIR)
 	add_custom_target(GeneratedShaders DEPENDS ${SHADER_FILES} ${SHADER_FILES_CPP})
 	add_dependencies(PCSX2 GeneratedShaders)
