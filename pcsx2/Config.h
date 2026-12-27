@@ -1248,6 +1248,15 @@ struct Pcsx2Config
 		/// compares wholesale, and this is not a hack value, it is who owns one.
 		u32 UserHackOverrides = 0;
 
+		// GameDB only. Do not carry this setting into a user's INI or override a manual depth fix.
+		bool PreciseDepth = false;
+
+		bool UsePreciseDepth() const
+		{
+			return PreciseDepth && !ManualUserHacks && !UserHacks_DisableDepthSupport &&
+				UserHacks_Limit24BitDepth == GSLimit24BitDepth::Disabled;
+		}
+
 		GSOptions();
 
 		void LoadSave(SettingsWrapper& wrap);

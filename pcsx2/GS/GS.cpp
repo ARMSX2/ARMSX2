@@ -1511,11 +1511,16 @@ void GSgetTitleStats(std::string& info)
 
 void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 {
-	// A display copy or buffered draw may still belong to the old scale. Submit it
-	// before draining the back thread and changing the renderer's coordinate system.
-	if (g_gs_renderer && new_config.UpscaleMultiplier != GSConfig.UpscaleMultiplier)
+	// A pending field still belongs to the old scale and depth representation. Check the
+	// device actually in use, including after a failed reopen restored the previous one.
+	const bool depth_change = g_gs_device &&
+		(g_gs_device->GetRenderAPI() == RenderAPI::Vulkan || g_gs_device->GetRenderAPI() == RenderAPI::OpenGL) &&
+		g_gs_device->Features().precise_depth != new_config.UsePreciseDepth();
+	const bool scale_change = new_config.UpscaleMultiplier != GSConfig.UpscaleMultiplier;
+	if (g_gs_renderer && (scale_change || depth_change))
 	{
-		DevCon.WriteLn("GS: Resolution scale %.2fx -> %.2fx", GSConfig.UpscaleMultiplier, new_config.UpscaleMultiplier);
+		if (scale_change)
+			DevCon.WriteLn("GS: Resolution scale %.2fx -> %.2fx", GSConfig.UpscaleMultiplier, new_config.UpscaleMultiplier);
 		GSFinishField();
 		GSParseTarget()->Flush(GSState::GSREOPEN);
 	}
@@ -1526,6 +1531,14 @@ void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 	// the back thread for the whole apply.
 	if (g_gs_renderer)
 		g_gs_renderer->DrainBackQueue();
+
+	// Materialize pending copies and convert GPU targets back to GS memory under
+	// the old encoding. The new device must never see those targets as linear Z.
+	if (depth_change && g_gs_renderer)
+	{
+		g_gs_device->FlushBeforeReadback();
+		g_gs_renderer->ReadbackTextureCache();
+	}
 
 	Pcsx2Config::GSOptions old_config(std::move(GSConfig));
 	GSConfig = new_config;
@@ -1543,9 +1556,10 @@ void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 		ImGuiManager::ReloadFonts();
 
 	// Options which need a full teardown/recreate.
-	if (!GSConfig.RestartOptionsAreEqual(old_config))
+	const bool restart = !GSConfig.RestartOptionsAreEqual(old_config);
+	if (restart || depth_change)
 	{
-		if (!GSreopen(true, true, GSConfig.Renderer, &old_config))
+		if (!GSreopen(true, true, restart ? GSConfig.Renderer : GSCurrentRenderer, &old_config))
 			pxFailRel("Failed to do full GS reopen");
 		return;
 	}

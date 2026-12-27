@@ -12844,6 +12844,56 @@ void GSRendererHW::CaptureDrawState(GSDrawRows::StateBody& body, const GSTexture
 	}
 }
 
+// The precise depth encoding changes slope at the start of each group and
+// again 2^23 units later. Select once, before the draw can be batched.
+static GSHWDrawConfig::DepthInterpolation SelectDepthInterpolation(GSHWDrawConfig& config)
+{
+	using Depth = GSHWDrawConfig::DepthInterpolation;
+
+	config.vs.depth_unsigned = false;
+	// Line quads carry a packed depth record instead of integer vertices.
+	if (config.vs.expand == GSHWDrawConfig::VSExpand::LineRule)
+		return Depth::Split;
+	if (config.cb_vs.max_depth < 0x10000000u || !config.verts || !config.nverts)
+		return Depth::Hardware;
+
+	u32 lo = 0xffffffffu;
+	u32 hi = 0;
+	for (u32 i = 0; i < config.nverts; i++)
+	{
+		const u32 z = config.verts[i].XYZ.Z;
+		lo = std::min(lo, z);
+		hi = std::max(hi, z);
+	}
+	hi = std::min(hi, config.cb_vs.max_depth);
+	if (hi < 0x10000000u)
+		return Depth::Hardware;
+	lo = std::min(lo, hi);
+
+	const bool crosses_center = (lo >> 28) != (hi >> 28);
+	const bool crosses_group = ((lo - 0x0f800000u) >> 28) != ((hi - 0x0f800000u) >> 28);
+	if (!crosses_center && !crosses_group && !config.ps.zfloor &&
+		!(config.alpha_second_pass.enable && config.alpha_second_pass.ps.zfloor))
+	{
+		return Depth::Hardware;
+	}
+
+	// The high component must be constant for the local formulas. Prefer
+	// an unsigned remainder when the signed one would wrap within a byte.
+	config.vs.depth_unsigned = (lo >> 24) == (hi >> 24) && ((lo ^ hi) & 0x00800000u);
+	if (config.vs.expand == GSHWDrawConfig::VSExpand::None && config.topology == GSHWDrawConfig::Topology::Triangle)
+	{
+		if (crosses_group && config.vs.depth_unsigned)
+			return Depth::Unsigned;
+		// Only the two 2^23 intervals adjoining a center share a signed base.
+		if (crosses_center && lo >= 0x10000000u && (lo >> 23) + 1 == (hi >> 23))
+		{
+			return Depth::Centered;
+		}
+	}
+	return Depth::Split;
+}
+
 void GSRendererHW::ApplyDrawState(const GSDrawRows::StateBody& body, GSTextureCache::Target* rt, GSTextureCache::Target* ds,
 	GSTextureCache::Source* tex, const DrawPrep& prep, DerivedDraw& out)
 {
@@ -13505,6 +13555,19 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 		g_gs_device->BeginDSAsRT(m_conf.ds, m_conf.drawarea);
 	}
 	
+	if (m_conf.ds && g_gs_device->Features().precise_depth)
+	{
+		const auto uses_depth = [](const GSHWDrawConfig::DepthStencilSelector& depth) {
+			return depth.zwe || depth.ztst >= ZTST_GEQUAL;
+		};
+		if (uses_depth(m_conf.depth) || (m_conf.alpha_second_pass.enable && uses_depth(m_conf.alpha_second_pass.depth)))
+		{
+			m_conf.ps.depth_interpolation = SelectDepthInterpolation(m_conf);
+			if (m_conf.alpha_second_pass.enable)
+				m_conf.alpha_second_pass.ps.depth_interpolation = m_conf.ps.depth_interpolation;
+		}
+	}
+
 	if (PineDraw::Selected()) [[unlikely]]
 		PineDraw::Config(m_conf);
 

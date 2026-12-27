@@ -893,6 +893,7 @@ bool Pcsx2Config::GSOptions::OptionsAreEqual(const GSOptions& right) const
 		// Pinning or unpinning changes what the GameDB is allowed to write, so it has to
 		// count as a settings change even when no hack value moved with it.
 		OpEqu(UserHackOverrides) &&
+		OpEqu(PreciseDepth) &&
 
 		OpEqu(InterlaceMode) &&
 		OpEqu(LinearPresent) &&

@@ -730,6 +730,7 @@ struct alignas(16) GSHWDrawConfig
 				VSExpand expand : 3;
 				u8 sprite_edge_clamp : 1; ///< ST carries each sprite's far-edge sample limit; see PSSelector::sprite_edge_clamp.
 				u8 sprite_ramp : 1; ///< ST carries each sprite's ramp marks; see PSSelector::sprite_ramp.
+				u8 depth_unsigned : 1; ///< Split depth has a common high byte and unsigned remainder.
 			};
 			u16 key;
 		};
@@ -746,6 +747,16 @@ struct alignas(16) GSHWDrawConfig
 		__fi bool UseVSExpandIndexBuffer() const { return (expand == VSExpand::TriangleAA1); }
 	};
 	static_assert(sizeof(VSSelector) == 2, "VSSelector is two bytes");
+
+	// Hardware interpolates within one affine interval. The other modes
+	// reconstruct GS depth per pixel when a draw spans intervals.
+	enum class DepthInterpolation : u32
+	{
+		Hardware,
+		Split,
+		Centered,
+		Unsigned
+	};
 
 	struct PSSelector
 	{
@@ -893,6 +904,8 @@ struct alignas(16) GSHWDrawConfig
 
 				// One-to-one depth shuffle. With region_rect, STRange.xy is a signed pixel offset.
 				u32 depth_at_pixel : 1;
+
+				DepthInterpolation depth_interpolation : 2;
 			};
 
 			struct
@@ -989,7 +1002,8 @@ struct alignas(16) GSHWDrawConfig
 
 		__fi bool HasDepthOutput() const
 		{
-			return zfloor || zclamp || IsFeedbackLoopDepth() || (rov_depth == PS_ROV_DEPTH::READ_WRITE);
+			return depth_interpolation != DepthInterpolation::Hardware || zfloor || zclamp || IsFeedbackLoopDepth() ||
+				(rov_depth == PS_ROV_DEPTH::READ_WRITE);
 		}
 
 		__fi bool HasColorROV() const

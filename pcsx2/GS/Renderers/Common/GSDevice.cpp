@@ -2439,6 +2439,7 @@ static void DumpPSSelector(DrawConfigWriter& out, const GSHWDrawConfig::PSSelect
 	out.WriteLn("sprite_ramp: {}", ps.sprite_ramp);
 	out.WriteLn("line_rule: {}", ps.line_rule);
 	out.WriteLn("depth_at_pixel: {}", ps.depth_at_pixel);
+	out.WriteLn("depth_interpolation: {}", static_cast<u32>(ps.depth_interpolation));
 }
 
 static void DumpVSSelector(DrawConfigWriter& out, const GSHWDrawConfig::VSSelector& vs)
@@ -2450,6 +2451,7 @@ static void DumpVSSelector(DrawConfigWriter& out, const GSHWDrawConfig::VSSelect
 	out.WriteLn("expand: {} ({})", GetVSExpandName(vs.expand), static_cast<u32>(vs.expand));
 	out.WriteLn("sprite_edge_clamp: {}", vs.sprite_edge_clamp);
 	out.WriteLn("sprite_ramp: {}", vs.sprite_ramp);
+	out.WriteLn("depth_unsigned: {}", vs.depth_unsigned);
 }
 
 static void DumpBlendEquation(DrawConfigWriter& out, const char* name, u32 op, u32 src_factor, u32 dst_factor)
