@@ -399,6 +399,9 @@
     <None Include="..\bin\resources\shaders\vulkan\tfx.glsl">
       <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
     </None>
+    <None Include="..\bin\resources\shaders\vulkan\tfx_runs.glsl">
+      <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
+    </None>
     <None Include="..\bin\resources\shaders\dx11\convert.fx">
       <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
     </None>

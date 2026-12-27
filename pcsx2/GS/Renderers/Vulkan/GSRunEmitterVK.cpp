@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "GS/Renderers/Common/GSDepth.h"
 #include "GS/Renderers/Vulkan/GSRunEmitterVK.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GS/Renderers/Vulkan/GSTextureVK.h"
@@ -167,7 +168,7 @@ bool GSRunEmitterVK::Init()
 	const VkDevice device = m_dev->m_device;
 	const VkPhysicalDeviceLimits& limits = m_dev->m_device_properties.limits;
 
-	std::optional<std::string> src = GSDevice::ReadShaderSource("shaders/vulkan/tfx_runs.glsl");
+	std::optional<std::string> src = GSDepth::ReadShader("shaders/vulkan/tfx_runs.glsl");
 	if (!src.has_value())
 	{
 		Console.Error("VK: cannot read shaders/vulkan/tfx_runs.glsl");

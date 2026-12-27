@@ -95,6 +95,9 @@
     <ShaderToCpp Include="..\bin\resources\shaders\vulkan\tfx.glsl">
       <VarName>vulkan_tfx</VarName>
     </ShaderToCpp>
+    <ShaderToCpp Include="..\bin\resources\shaders\vulkan\tfx_runs.glsl">
+      <VarName>vulkan_tfx_runs</VarName>
+    </ShaderToCpp>
     <ShaderToCpp Include="..\bin\resources\shaders\opengl\cas.glsl">
       <VarName>opengl_cas</VarName>
     </ShaderToCpp>
@@ -177,6 +180,7 @@
     <None Include="..\bin\resources\shaders\vulkan\present.glsl" />
     <None Include="..\bin\resources\shaders\vulkan\shadeboost.glsl" />
     <None Include="..\bin\resources\shaders\vulkan\tfx.glsl" />
+    <None Include="..\bin\resources\shaders\vulkan\tfx_runs.glsl" />
     <None Include="..\bin\resources\shaders\dx11\convert.fx" />
     <None Include="..\bin\resources\shaders\dx11\imgui.fx" />
     <None Include="..\bin\resources\shaders\dx11\interlace.fx" />

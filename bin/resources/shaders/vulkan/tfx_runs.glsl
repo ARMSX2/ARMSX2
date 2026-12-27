@@ -67,7 +67,11 @@ void main()
 	uint z = min(a_z, MaxDepth);
 	gl_Position = vec4(a_p, float(z), 1.0f) - vec4(0.05f, 0.05f, 0, 0);
 	gl_Position.xy = gl_Position.xy * vec2(VertexScale.x, -VertexScale.y) - vec2(VertexOffset.x, -VertexOffset.y);
+#ifdef PRECISE_DEPTH
+	gl_Position.z = encode_depth(z);
+#else
 	gl_Position.z *= exp2(-32.0f);
+#endif
 	gl_Position.y = -gl_Position.y;
 #if GPU_PROFILE_MALI
 	if (gl_Position.z == gl_Position.w) gl_Position.z *= 0.999999f; // tfx.glsl's
@@ -326,7 +330,11 @@ void main()
 	o_col0.rgb = C.rgb / 255.0f;
 #if RUN_ZFLOOR
 	// PS_ZFLOOR: the depth floored to the GS's integer grid before the test, written from here.
+#ifdef PRECISE_DEPTH
+	gl_FragDepth = floor_depth(gl_FragCoord.z);
+#else
 	gl_FragDepth = floor(gl_FragCoord.z * exp2(32.0f)) * exp2(-32.0f);
+#endif
 #endif
 #if RUN_DUAL
 	if (way == 0u || way == 6u)

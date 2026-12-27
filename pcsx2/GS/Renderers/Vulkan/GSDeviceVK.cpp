@@ -3648,7 +3648,7 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	}
 
 	{
-		std::optional<std::string> shader = ReadShaderSource("shaders/vulkan/tfx.glsl");
+		std::optional<std::string> shader = GSDepth::ReadShader("shaders/vulkan/tfx.glsl");
 		if (!shader.has_value())
 		{
 			Host::ReportErrorAsync("GS", "Failed to read shaders/vulkan/tfx.glsl.");
@@ -5061,6 +5061,7 @@ void GSDeviceVK::ResolveFeatureTable()
 	m_features.broken_blend_constant = GetMobileDriverProfile().HasBug(DriverBug::BrokenBlendConstant);
 
 	m_features.native_counter_draws = true;
+	m_features.precise_depth = GSConfig.UsePreciseDepth();
 
 	// Use D32F depth instead of D32S8 when we have framebuffer fetch. PanVK on Bifrost has none, so gsrunner
 	// -panvk-bifrost keeps the stencil buffer where the device has D32S8.
@@ -7334,7 +7335,7 @@ bool GSDeviceVK::CreateRenderPasses()
 
 bool GSDeviceVK::CompileConvertPipelines()
 {
-	const std::optional<std::string> source = ReadShaderSource("shaders/vulkan/convert.glsl");
+	const std::optional<std::string> source = GSDepth::ReadShader("shaders/vulkan/convert.glsl");
 	if (!source)
 	{
 		Host::ReportErrorAsync("GS", "Failed to read shaders/vulkan/convert.glsl.");
@@ -7698,7 +7699,7 @@ bool GSDeviceVK::CompilePostProcessingPipelines()
 	gpb.SetRenderPass(rp, 0);
 
 	{
-		const std::optional<std::string> vshader = ReadShaderSource("shaders/vulkan/convert.glsl");
+		const std::optional<std::string> vshader = GSDepth::ReadShader("shaders/vulkan/convert.glsl");
 		if (!vshader)
 		{
 			Host::ReportErrorAsync("GS", "Failed to read shaders/vulkan/convert.glsl.");
@@ -8599,6 +8600,7 @@ VkShaderModule GSDeviceVK::GetTFXVertexShader(GSHWDrawConfig::VSSelector sel)
 	AddMacro(ss, "VS_TME", sel.tme);
 	AddMacro(ss, "VS_FST", sel.fst);
 	AddMacro(ss, "VS_IIP", sel.iip);
+	AddMacro(ss, "VS_DEPTH_UNSIGNED", sel.depth_unsigned);
 	AddMacro(ss, "VS_POINT_SIZE", sel.point_size);
 	AddMacro(ss, "VS_EXPAND", static_cast<int>(sel.expand));
 	AddMacro(ss, "VS_SPRITE_EDGE_CLAMP", sel.sprite_edge_clamp);
@@ -8692,6 +8694,10 @@ VkShaderModule GSDeviceVK::GetTFXFragmentShader(const GSHWDrawConfig::PSSelector
 	AddMacro(ss, "PS_DITHER_ADJUST", sel.dither_adjust);
 	AddMacro(ss, "PS_ZCLAMP", sel.zclamp);
 	AddMacro(ss, "PS_ZFLOOR", sel.zfloor);
+	using Depth = GSHWDrawConfig::DepthInterpolation;
+	AddMacro(ss, "PS_ZSPLIT", sel.depth_interpolation != Depth::Hardware);
+	AddMacro(ss, "PS_ZCENTERED", sel.depth_interpolation == Depth::Centered);
+	AddMacro(ss, "PS_ZUNSIGNED", sel.depth_interpolation == Depth::Unsigned);
 	AddMacro(ss, "PS_PABE", sel.pabe);
 	AddMacro(ss, "PS_SCANMSK", sel.scanmsk);
 	AddMacro(ss, "PS_TEX_IS_FB", sel.tex_is_fb);
@@ -8970,9 +8976,9 @@ bool GSDeviceVK::IsLoadableTFXKey(const PipelineSelector& p)
 
 	// The flag word holds topology (2 bits), rt, ds, line_width, feedback_loop_flags (3), raster_order,
 	// stencil_counter (2) and TFX_KEY_DS_STENCIL: twelve bits, and stencil_counter goes to 2. The vertex selector uses
-	// nine bits.
+	// ten bits.
 	return p.topology <= static_cast<u32>(GSHWDrawConfig::Topology::Triangle) && (p.key >> 12) == 0 &&
-		   p.stencil_counter <= 2 && (p.vs.key >> 9) == 0 && p.bs.op <= GSDevice::OP_REV_SUBTRACT &&
+		   p.stencil_counter <= 2 && (p.vs.key >> 10) == 0 && p.bs.op <= GSDevice::OP_REV_SUBTRACT &&
 		   p.vs.expand <= GSHWDrawConfig::VSExpand::LineRule && p.dss._free == 0 &&
 		   p.cms._free == 0 && p.ps.atst <= GSShader::PS_ATST::NOTEQUAL && p.ps.afail <= GSShader::PS_AFAIL::RGB_ONLY_SW_Z &&
 		   p.ps.rov_depth <= GSShader::PS_ROV_DEPTH::READ_ONLY &&
@@ -8992,7 +8998,7 @@ std::string GSDeviceVK::GetTFXPipelineKeyFingerprint() const
 	   << m_features.provoking_vertex_last << m_features.texture_barrier << m_features.rov
 	   << m_features.primitive_id << m_features.vs_expand << m_optional_extensions.vk_ext_line_rasterization
 	   << m_optional_extensions.vk_ext_roaa_depth << UseFeedbackLoopLayout() << m_declare_loop_per_draw
-	   << m_broken_colormask_with_depth << ' ';
+	   << m_broken_colormask_with_depth << m_features.precise_depth << ' ';
 	for (const GSTexture::Format fmt : {GSTexture::Format::Color, GSTexture::Format::ColorHQ,
 			 GSTexture::Format::ColorHDR, GSTexture::Format::ColorClip, GSTexture::Format::DepthStencil,
 			 GSTexture::Format::PrimID})

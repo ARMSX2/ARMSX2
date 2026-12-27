@@ -40,15 +40,24 @@ layout(location = 0) out VSOutput
 	#endif
 
 	float inv_cov; // We use the inverse to make it simpler to interpolate.
+#ifdef PRECISE_DEPTH
+	vec2 depth;
+#endif
 	flat uint interior; // 1 for triangle interior; 0 for edge;
 } vsOut;
 
 #if VS_EXPAND == VS_EXPAND_LINE_RULE
 // For the pixel program's line rule (PS_LINE_RULE): the line's record, and the pixel's major and
 // minor coordinate relative to the line's first pixel.
+#ifdef PRECISE_DEPTH
+layout(location = 6) flat out uvec4 vsLineRec0;
+layout(location = 7) flat out uvec4 vsLineRec1;
+layout(location = 8) out vec2 vsLinePixel;
+#else
 layout(location = 5) flat out uvec4 vsLineRec0;
 layout(location = 6) flat out uvec4 vsLineRec1;
 layout(location = 7) out vec2 vsLinePixel;
+#endif
 #endif
 
 #if VS_EXPAND == VS_EXPAND_NONE
@@ -65,6 +74,9 @@ void main()
 {
 	// Clamp to max depth, gs doesn't wrap
 	uint z = min(a_z, MaxDepth);
+#ifdef PRECISE_DEPTH
+	vsOut.depth = split_depth(z);
+#endif
 
 	// pos -= 0.05 (1/320 pixel) helps avoiding rounding problems (integral part of pos is usually 5 digits, 0.05 is about as low as we can go)
 	// example: ceil(afterseveralvertextransformations(y = 133)) => 134 => line 133 stays empty
@@ -73,7 +85,11 @@ void main()
 
 	gl_Position = vec4(a_p, float(z), 1.0f) - vec4(0.05f, 0.05f, 0, 0);
 	gl_Position.xy = gl_Position.xy * vec2(VertexScale.x, -VertexScale.y) - vec2(VertexOffset.x, -VertexOffset.y);
+#ifdef PRECISE_DEPTH
+	gl_Position.z = encode_depth(z);
+#else
 	gl_Position.z *= exp2(-32.0f);		// integer->float depth
+#endif
 	gl_Position.y = -gl_Position.y;
 
 #if GPU_PROFILE_MALI
@@ -156,6 +172,9 @@ layout(std430, set = 0, binding = 3) readonly buffer IndexBuffer {
 
 struct ProcessedVertex
 {
+#ifdef PRECISE_DEPTH
+	vec2 depth;
+#endif
 	vec4 p;
 	vec4 t;
 	vec4 ti;
@@ -221,7 +240,14 @@ ProcessedVertex load_vertex(uint index)
 	uvec2 a_uv = uvec2(bitfieldExtract(rvtx.UV, 0, 16), bitfieldExtract(rvtx.UV, 16, 16));
 	vec4 a_f = unpackUnorm4x8(rvtx.FOG);
 
+#ifdef PRECISE_DEPTH
+	ProcessedVertex v = process_vertex(a_st, a_c, a_q, a_p, float(a_z), vec2(a_uv), a_f);
+	v.depth = split_depth(a_z);
+	v.p.z = encode_depth(a_z);
+	return v;
+#else
 	return process_vertex(a_st, a_c, a_q, a_p, float(a_z), vec2(a_uv), a_f);
+#endif
 }
 
 // Convert XY from NDC to GS pixel coordinates (i.e. 1.0 = 1 GS pixel).
@@ -357,6 +383,10 @@ void extrapolate_aa1_triangle_edge(inout ProcessedVertex v0, ProcessedVertex v1,
 	#endif
 
 	v0.p.z += dot(dz, weights); // Extrapolate depth
+#ifdef PRECISE_DEPTH
+	// Split depth must follow the same plane at expanded edges and corners.
+	v0.depth += mat2(v1.depth - v0.depth, v2.depth - v0.depth) * weights;
+#endif
 
 	v0.t.z += dot(df, weights); // Extrapolate fog
 }
@@ -467,6 +497,9 @@ void main()
 	// past the line's ends, where the pipeline clamps it rather than clipping the quad.
 	float a_z = min(uintBitsToFloat(e.Z), float(MaxDepth));
 	vtx = process_vertex(e.ST, uvec4(0u), e.Q, a_p, a_z, uintBitsToFloat(uvec2(e.RGBA, e.FOG)), vec4(0.0f));
+#ifdef PRECISE_DEPTH
+	vtx.depth = split_depth(uint(clamp(a_z, 0.0f, 4294967040.0f)));
+#endif
 	vsLinePixel = vec2(float(bitfieldExtract(int(major_hi ? hi.UV : lo.UV), 0, 16)),
 	                   float(bitfieldExtract(int(minor_hi ? hi.UV : lo.UV), 16, 16)));
 
@@ -578,6 +611,9 @@ void main()
 	// Mali EQUAL_WZ_CORRUPTS_DEPTH nudge (VS_EXPAND path); see the direct path above.
 	if (gl_Position.z == gl_Position.w) gl_Position.z *= 0.999999f;
 #endif
+#ifdef PRECISE_DEPTH
+	vsOut.depth = vtx.depth;
+#endif
 	vsOut.t = vtx.t;
 	vsOut.ti = vtx.ti;
 	vsOut.c = vtx.c;
@@ -642,7 +678,7 @@ void main()
 
 #define PS_FEEDBACK_LOOP_IS_NEEDED_RT (PS_TEX_IS_FB == 1 || AFAIL_NEEDS_RT || PS_FBMASK || SW_BLEND_NEEDS_RT || SW_AD_TO_HW || (PS_DATE >= 5))
 #define PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH (AFAIL_NEEDS_DEPTH || ZTST_NEEDS_DEPTH || AA1_NEEDS_DEPTH)
-#define ZWRITE (PS_ZCLAMP || PS_ZFLOOR || PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH)
+#define ZWRITE (PS_ZCLAMP || PS_ZFLOOR || PS_ZSPLIT || PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH)
 
 #define PS_RETURN_COLOR_ROV (!PS_NO_COLOR && PS_ROV_COLOR)
 #define PS_RETURN_COLOR (!PS_NO_COLOR && !PS_ROV_COLOR)
@@ -691,13 +727,22 @@ layout(location = 0) in VSOutput
 		flat vec4 c;
 	#endif
 	float inv_cov; // We use the inverse to make it simpler to interpolate.
+#ifdef PRECISE_DEPTH
+	vec2 depth;
+#endif
 	flat uint interior; // 1 for triangle interior; 0 for edge;
 } vsIn;
 
 #if PS_LINE_RULE
+#ifdef PRECISE_DEPTH
+layout(location = 6) flat in uvec4 vsLineRec0;
+layout(location = 7) flat in uvec4 vsLineRec1;
+layout(location = 8) in vec2 vsLinePixel;
+#else
 layout(location = 5) flat in uvec4 vsLineRec0;
 layout(location = 6) flat in uvec4 vsLineRec1;
 layout(location = 7) in vec2 vsLinePixel;
+#endif
 
 // The pixel's colour (0 to 255) and fog (0 to 255) by the line rule, set by line_rule().
 vec4 line_c;
@@ -763,7 +808,14 @@ layout(set = 1, binding = 1) uniform texture2D Palette;
 layout(set = 1, binding = 3) uniform texture2D PrimMinTexture;
 #endif
 
-#if ZWRITE && !PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH
+#ifndef PRECISE_DEPTH
+uint decode_depth(float d)
+{
+	return uint(d * exp2(32.0f));
+}
+#endif
+
+#if ZWRITE && !PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH && !PS_ZSPLIT
 // The depth written is never above gl_FragCoord.z, so the depth test may run before the
 // shader and again after it. The Z floor, floor(z * 2^32) * 2^-32, is exact in float32:
 // both multiplies only change the exponent (z * 2^32 is at most 2^32, and the floored
@@ -1126,7 +1178,7 @@ uint fetch_raw_depth(ivec2 xy)
 #else
 	vec4 col = texelFetch(Texture, xy, 0);
 #endif
-	return uint(col.r * exp2(32.0f));
+	return decode_depth(col.r);
 }
 
 vec4 fetch_raw_color(ivec2 xy)
@@ -1237,7 +1289,7 @@ vec4 sample_depth(vec2 st, ivec2 pos)
 		// Based on ps_convert_depth32_rgba8 of convert
 
 		// Convert a vec32 depth texture into a RGBA color texture
-		uint d = uint(fetch_c(uv).r * exp2(32.0f));
+		uint d = decode_depth(fetch_c(uv).r);
 		t = vec4(uvec4((d & 0xFFu), ((d >> 8) & 0xFFu), ((d >> 16) & 0xFFu), (d >> 24)));
 	}
 	#elif (PS_DEPTH_FMT == 2)
@@ -1245,7 +1297,7 @@ vec4 sample_depth(vec2 st, ivec2 pos)
 		// Based on ps_convert_depth16_rgb5a1 of convert
 
 		// Convert a vec32 (only 16 lsb) depth into a RGB5A1 color texture
-		uint d = uint(fetch_c(uv).r * exp2(32.0f));
+		uint d = decode_depth(fetch_c(uv).r);
 		t = vec4(uvec4((d & 0x1Fu), ((d >> 5) & 0x1Fu), ((d >> 10) & 0x1Fu), (d >> 15) & 0x01u)) * vec4(8.0f, 8.0f, 8.0f, 128.0f);
 	}
 	#elif (PS_DEPTH_FMT == 3)
@@ -2043,11 +2095,30 @@ void main()
 	#endif
 #endif
 
+#ifdef PRECISE_DEPTH
+#if PS_ZSPLIT || PS_ZFLOOR
+	#if PS_ZCENTERED
+	float input_z = centered_depth(vsIn.depth);
+	#elif PS_ZUNSIGNED
+	float input_z = unsigned_depth(vsIn.depth);
+	#elif PS_ZSPLIT
+	float input_z = pixel_depth(vsIn.depth);
+	#else
+	float input_z = floor_depth(gl_FragCoord.z);
+	#endif
+#if !PS_ROV_DEPTH && !PS_ROV_EARLYDEPTHSTENCIL
+	gl_FragDepth = input_z;
+#endif
+#else
+	float input_z = gl_FragCoord.z;
+#endif
+#else
 	float input_z = gl_FragCoord.z;
 
 	// Must floor before depth testing.
 #if PS_ZFLOOR
 	input_z = floor(input_z * exp2(32.0f)) * exp2(-32.0f);
+#endif
 #endif
 
 #if PS_ROV_COLOR || PS_ROV_DEPTH
@@ -2300,7 +2371,11 @@ void main()
 	#endif
 
 	#if PS_ZCLAMP
+#ifdef PRECISE_DEPTH
+		input_z = min(input_z, encode_depth(normalized_depth_to_uint(MaxDepthPS)));
+#else
 		input_z = min(input_z, MaxDepthPS);
+#endif
 	#endif
 	
 	#if PS_AA1 == PS_AA1_TRIANGLE_SW_Z

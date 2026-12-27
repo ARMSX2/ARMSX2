@@ -483,6 +483,7 @@ GSVector4i GSDevice::ProcessCopyArea(const GSVector4i& rtsize, const GSVector4i&
 #include "vulkan_present.cpp"
 #include "vulkan_shadeboost.cpp"
 #include "vulkan_tfx.cpp"
+#include "vulkan_tfx_runs.cpp"
 #include "opengl_cas.cpp"
 #include "opengl_convert.cpp"
 #include "opengl_imgui.cpp"
@@ -517,6 +518,7 @@ static const std::map<std::string, const unsigned char*> s_baked_shaders = {
 	{ "shaders/vulkan/present.glsl"    , vulkan_present },
 	{ "shaders/vulkan/shadeboost.glsl" , vulkan_shadeboost },
 	{ "shaders/vulkan/tfx.glsl"        , vulkan_tfx },
+	{ "shaders/vulkan/tfx_runs.glsl"   , vulkan_tfx_runs },
 	{ "shaders/opengl/cas.glsl"        , opengl_cas },
 	{ "shaders/opengl/convert.glsl"    , opengl_convert },
 	{ "shaders/opengl/imgui.glsl"      , opengl_imgui },
