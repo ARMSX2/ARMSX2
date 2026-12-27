@@ -34,7 +34,7 @@ namespace GamePanels
 
 		// Classes.
 		constexpr u32 LISTS = 0x9ac2a0, MAGI = 0x9af8a0, FIELD_DISPLAY = 0x9ae460, FIGHT_DISPLAY = 0x9aebe0, STATUS = 0x9abee0, PARTY = 0x9abfa0;
-		constexpr u32 CHI = 0x9aee20, WINDOWS = 0x9aa0e0, PLAYER = 0xda3540, TEXTURE = 0x9fe190, EVENTS = 0x9ac420;
+		constexpr u32 CHI = 0x9aee20, WINDOW_LIST = 0x9aa0e0, PLAYER = 0xda3540, TEXTURE = 0x9fe190, EVENTS = 0x9ac420;
 
 		constexpr u32 NOBODY = ~0u;
 
@@ -86,7 +86,7 @@ namespace GamePanels
 			p.magi = p.lists ? Is(m, m.Object(p.lists + 0x7d4), MAGI) : 0;
 			p.party = p.lists ? Is(m, m.Object(p.lists + 0x330), PARTY) : 0;
 			const u32 info = p.magi ? m.Object(p.magi + 0x21c) : 0, player = info ? Is(m, m.Object(info + 0x358), PLAYER) : 0;
-			p.windows = info ? Is(m, m.Object(info + 0x34c), WINDOWS) : 0;
+			p.windows = info ? Is(m, m.Object(info + 0x34c), WINDOW_LIST) : 0;
 			const u8 mode = p.magi ? m.Read<u8>(p.magi + 0x24b) : 0;
 			p.fight = mode == FIGHT;
 			p.display = player ? Is(m, m.Object(player + 0x414), p.fight ? FIGHT_DISPLAY : FIELD_DISPLAY) : 0;
