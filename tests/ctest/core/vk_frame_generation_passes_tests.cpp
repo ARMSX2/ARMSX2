@@ -249,6 +249,23 @@ TEST_P(VkFrameGenerationModel, MakesThePicturesItIsAskedFor)
 	EXPECT_LE(state.held_images.size(), 1u);
 }
 
+// A pause, one slow picture after it, and then the game's usual rate again, which is many times faster than that picture.
+TEST_F(VkFrameGenerationPasses, GoesOnAfterAPause)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true, 2, Phone()));
+	ASSERT_NO_FATAL_FAILURE(PresentUntil(2));
+	std::this_thread::sleep_for(std::chrono::milliseconds(150));
+	Pictures();
+	std::this_thread::sleep_for(std::chrono::milliseconds(80));
+	Pictures();
+	// It waits a second after a pause.
+	size_t pictures = 0;
+	for (const auto start = std::chrono::steady_clock::now();
+		pictures != 2 && std::chrono::steady_clock::now() - start < std::chrono::seconds(3);)
+		pictures = PacedPictures();
+	EXPECT_EQ(pictures, 2u);
+}
+
 // The GPU falls a few pictures behind while the window has room for all of the generated ones in one present and for fewer
 // in the next. The descriptor sets of the pictures the GPU still has to make are left alone.
 TEST_P(VkFrameGenerationModel, WritesNoDescriptorSetTheGpuStillUses)

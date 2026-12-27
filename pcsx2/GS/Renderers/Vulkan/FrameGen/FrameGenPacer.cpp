@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Ported from Eden (eden-emu PR #4263). The pacing algorithm is unchanged — only the three
+// Ported from Eden (eden-emu PR #4263). The pacing algorithm is unchanged but for what is marked PORT, and the three
 // settings reads are remapped onto GSConfig via FrameGenSettings. Keeping it verbatim is
 // deliberate: this is subtle control logic and staying diffable against upstream is worth more
 // than restyling it to PCSX2's brace conventions.
@@ -22,6 +22,7 @@ constexpr f32 INTERVAL_SMOOTHING = 0.25f;
 constexpr f32 MINIMUM_BASE_RATE = 10.0f;
 constexpr f32 BURST_CADENCE_RATIO = 3.0f;
 constexpr f32 BURST_TARGET_RATIO = 2.0f;
+constexpr u32 MAX_BURST_FRAMES = 8;
 constexpr f32 PROBE_THROUGHPUT_TOLERANCE = 0.95f;
 constexpr f32 PROBE_BASE_COLLAPSE_RATIO = 0.70f;
 constexpr f32 PROBE_MARGINAL_GAIN = 1.15f;
@@ -80,10 +81,17 @@ FrameGenPlan FrameGenPacer::Plan(size_t capacity) {
         if (target_rate > 0.0f) {
             burst_threshold = std::max(burst_threshold, target_rate * BURST_TARGET_RATIO);
         }
-        if (1.0f / interval_seconds > burst_threshold) {
+        if (1.0f / interval_seconds <= burst_threshold) {
+            burst_frames = 0;
+        } else if (++burst_frames < MAX_BURST_FRAMES) {
             DeferEvaluations(interval);
             output_credit = 0.0f;
             return {};
+        } else {
+            // PORT: this many in a row are the rate, and the average is what is off: one slow frame
+            // after a pause starts it several times too long. Eden stays here until the next pause.
+            burst_frames = 0;
+            smoothed_interval = 0.0f;
         }
     }
 
@@ -223,6 +231,7 @@ void FrameGenPacer::Stabilize(Clock::time_point now) {
     deficit_since.reset();
     smoothed_interval = 0.0f;
     output_credit = 0.0f;
+    burst_frames = 0;
 }
 
 void FrameGenPacer::Reset() {
@@ -239,6 +248,7 @@ void FrameGenPacer::Reset() {
     probe_previous_limit = 0;
     limit = 0;
     probe_failures = 0;
+    burst_frames = 0;
 }
 
 } // namespace Vulkan
