@@ -8,7 +8,12 @@ import android.graphics.Paint
 import android.graphics.Path
 
 /** Everybody's Golf 4: the hole and the wind, how the players stand, and the club with what is left to the hole. */
-internal class EverybodysGolf4Gauges : GameGauges() {
+internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGauges() {
+    private val letters = if (us) US_LETTERS else LETTERS
+    private val font = Sheet("font", letters, 16, 32, 32, shaped = true, gap = -2, space = 12)
+    private val inkSheet = Sheet("ink", letters, 16, 32, 32, shaped = true, gap = -2, space = 12)
+    private val puttingUnit = if (us) "ft" else "m"
+
     /** The game's letters are white in a black outline. A second picture has only the white, to be drawn over it in a colour. */
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = textures["font"]?.let { textures + ("ink" to ink(it)) } ?: textures
 
@@ -85,15 +90,22 @@ internal class EverybodysGolf4Gauges : GameGauges() {
     }
 
     /** Writes in the game's own letters, whose cell is [size] high with its middle at [y]. */
-    private fun Pen.write(text: String, x: Float, y: Float, size: Float, color: Int = WHITE, align: Paint.Align = Paint.Align.LEFT) {
-        val wide = pictures.width(FONT, text) * size / FONT.height
+    private fun Pen.write(
+        text: String, x: Float, y: Float, size: Float, color: Int = WHITE,
+        align: Paint.Align = Paint.Align.LEFT, maxWidth: Float = Float.POSITIVE_INFINITY,
+    ) {
+        // The US feet abbreviation occupies one cell.
+        val cells = if (us) text.replace("ft", "~") else text
+        val natural = pictures.width(font, cells) * size / font.height
+        val wide = if (us) minOf(natural, maxWidth) else natural
+        val cell = if (wide < natural) size * wide / natural else size
         val from = when (align) {
             Paint.Align.LEFT -> x
             Paint.Align.CENTER -> x - wide / 2
             Paint.Align.RIGHT -> x - wide
         }
-        if (pictures.text(canvas, FONT, text, from, y - size / 2, size, size, 0)) {
-            if (color != WHITE) pictures.text(canvas, INK, text, from, y - size / 2, size, size, color)
+        if (pictures.text(canvas, font, cells, from, y - size / 2, cell, size, 0)) {
+            if (color != WHITE) pictures.text(canvas, inkSheet, cells, from, y - size / 2, cell, size, color)
         } else label(text, x, y + size * .24f, size * .7f, color, align, bold = true)
     }
 
@@ -116,10 +128,11 @@ internal class EverybodysGolf4Gauges : GameGauges() {
 
     /** How far the hole is above or below the ball. */
     private fun Pen.height(v: GamePanelFrame) {
-        val text = heightOf(v.value(HEIGHT), v.value(HEIGHT + 1))
+        val raw = heightOf(v.value(HEIGHT), v.value(HEIGHT + 1))
+        val text = if (us) usHeight(raw) else raw
         val y = top + 52
         label("HEIGHT", 670f, y + 32, 34f, PALE, Paint.Align.CENTER, bold = true)
-        write(text, 670f, y + 96, 104f, if (text.startsWith(UP)) ROSE else SKY, Paint.Align.CENTER)
+        write(text, 670f, y + 96, 104f, if (text.startsWith(if (us) '↑' else UP)) ROSE else SKY, Paint.Align.CENTER)
     }
 
     private fun Pen.wind(v: GamePanelFrame, parts: Int) {
@@ -174,7 +187,7 @@ internal class EverybodysGolf4Gauges : GameGauges() {
         val rank = v.value(at + RANK)
         val lines = 1 + (if (stroke > 0) 1 else 0) + (if (points) 1 else 0)
         var line = y - (lines - 1) * 33
-        write(scoreOf(v.value(at + SCORE), look and IS_MATCH != 0), text, line, 92f, dimmed(YELLOW, now))
+        write(scoreOf(v.value(at + SCORE), look and IS_MATCH != 0, us), text, line, 92f, dimmed(YELLOW, now))
         if (rank > 0) write("${ordinal(rank)} Rank", left + wide - 34, line, 80f, dimmed(SKY, now), Paint.Align.RIGHT)
         line += 70
         if (stroke > 0) {
@@ -206,10 +219,12 @@ internal class EverybodysGolf4Gauges : GameGauges() {
         if (putts) picture("putter", 34f, y, size, size)
         else pictures.cell(canvas, "clubs", if (club < IRONS) 0 else 1, 2, 64, 64, 34f, y, size, size)
         write(NAMES[club], 270f, y + 58, 118f, if (putts) PINK else YELLOW)
-        write("${v.value(RANGE)}${if (putts) "m" else "y"}", 270f, y + 154, 104f, if (putts) PINK else YELLOW)
+        write("${v.value(RANGE)}${if (putts) puttingUnit else "y"}", 270f, y + 154, 104f, if (putts) PINK else YELLOW, maxWidth = 216f)
         if (parts and HAS_LEFT != 0) {
-            write("Remaining", 670f, y + 58, 80f, align = Paint.Align.CENTER)
-            write(leftOf(v.value(LEFT), v.value(LEFT_UNIT)), 670f, y + 150, 130f, align = Paint.Align.CENTER)
+            // Leave room for a four-digit distance in feet alongside the range and the shot.
+            val center = if (us) 700f else 670f
+            write("Remaining", center, y + 58, 80f, align = Paint.Align.CENTER)
+            write(leftOf(v.value(LEFT), v.value(LEFT_UNIT)), center, y + 150, 130f, align = Paint.Align.CENTER, maxWidth = 380f)
         }
     }
 
@@ -217,9 +232,9 @@ internal class EverybodysGolf4Gauges : GameGauges() {
     private fun Pen.flight(v: GamePanelFrame) {
         val y = bottom - 44 - 212
         val flight = v.value(FLIGHT)
-        val unit = if (v.value(CLUB) == PUTTER) "m" else "y"
+        val unit = if (v.value(CLUB) == PUTTER) puttingUnit else "y"
         label("SHOT", 1246f, y + 72, 40f, PALE, Paint.Align.RIGHT, bold = true)
-        write("${flight / 100}.${"%02d".format(java.util.Locale.ROOT, flight % 100)}$unit", 1246f, y + 150, 104f, YELLOW, Paint.Align.RIGHT)
+        write("${flight / 100}.${"%02d".format(java.util.Locale.ROOT, flight % 100)}$unit", 1246f, y + 150, 104f, YELLOW, Paint.Align.RIGHT, maxWidth = 332f)
     }
 
     internal companion object {
@@ -265,8 +280,19 @@ internal class EverybodysGolf4Gauges : GameGauges() {
 
         /** The letters by the game's own numbers, from 0x20 on. Among them are the arrows, and a sign for plus or minus. */
         private val LETTERS = String(CharArray(0x70) { (0x20 + it).toChar() })
-        private val FONT = Sheet("font", LETTERS, 16, 32, 32, shaped = true, gap = -2, space = 12)
-        private val INK = Sheet("ink", LETTERS, 16, 32, 32, shaped = true, gap = -2, space = 12)
+        // The US game's 16-column sheet is not in character code order.
+        internal val US_LETTERS = CharArray(0x90).also { cells ->
+            " !?*+-/.".toCharArray().copyInto(cells)
+            "0123456789%±:;".toCharArray().copyInto(cells, 0x10)
+            cells[0x1f] = '~'
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZymc".toCharArray().copyInto(cells, 0x20)
+            cells[0x5f] = '↓'
+            cells[0x6f] = '↑'
+            "abcdefghijklmnopqrstuvwxyz".toCharArray().copyInto(cells, 0x70)
+        }.concatToString()
+
+        fun usHeight(raw: String) = raw.replace('@', '↑').replace('>', '↓').replace("~", "ft")
+
         private const val UP = '\u0089'
         private const val EVEN = '\u008b'
 
@@ -283,10 +309,10 @@ internal class EverybodysGolf4Gauges : GameGauges() {
         fun heightOf(first: Int, second: Int): String =
             (0 until 8).map { (if (it < 4) first else second) ushr it % 4 * 8 and 0xff }.takeWhile { it != 0 }.map { it.toChar() }.joinToString("")
 
-        fun scoreOf(score: Int, match: Boolean): String = when {
+        fun scoreOf(score: Int, match: Boolean, us: Boolean = false): String = when {
             match -> if (score == 0) "EVEN" else if (score > 0) "${score}UP" else "${-score}DW"
             score >= 1000 -> "---"
-            score == 0 -> "${EVEN}0"
+            score == 0 -> if (us) "±0" else "${EVEN}0"
             else -> if (score > 0) "+$score" else "$score"
         }
 
@@ -298,12 +324,14 @@ internal class EverybodysGolf4Gauges : GameGauges() {
             else -> "th"
         }
 
-        /** In whole yards, tenths of one, whole metres, tenths of one, or centimetres. */
+        /** In whole yards, tenths of one, whole metres, tenths of one, centimetres, or whole feet or tenths of a foot. */
         fun leftOf(left: Int, unit: Int): String = when (unit) {
             0 -> "${left}y"
             1 -> "${left / 10}.${left % 10}y"
             2 -> "${left}m"
             3 -> "${left / 10}.${left % 10}m"
+            5 -> "${left}ft"
+            6 -> "${left / 10}.${left % 10}ft"
             else -> "${left}cm"
         }
 
