@@ -7,15 +7,20 @@
 #include "FrameGenerationTest.h"
 #include "GS/PanelRecord.h"
 #include "GS/PanelSync.h"
+#include "PerformanceMetrics.h"
 #include "VMManager.h"
 
 #include "FrameGen.h"
 #include "LosslessDll.h"
 
+#include "common/HostSys.h"
+#include "common/Timer.h"
+
 #include <chrono>
 #include <thread>
 
 static u32 s_interpolators_made;
+static u32 s_interpolator_stops; ///< times it was told that pictures will be missing
 
 namespace Vulkan
 {
@@ -27,7 +32,11 @@ namespace Vulkan
 	}
 	FrameGen::~FrameGen() = default;
 	void FrameGen::Process(const Device&, vk::CommandBuffer, VkImage, VkImageView, VkExtent2D, VkFormat, VkExtent2D) {}
-	size_t FrameGen::WantedGenerations(size_t capacity) { return capacity; }
+	size_t FrameGen::WantedGenerations(size_t capacity)
+	{
+		s_interpolator_stops += capacity == 0;
+		return capacity;
+	}
 	size_t FrameGen::GeneratedFrameCount() const { return LSFG_MAX_GENERATIONS; }
 	const char* FrameGen::UnavailableReason() const { return ""; }
 	void FrameGen::GenerateInto(const Device&, vk::CommandBuffer, VkImage, VkImageView, size_t, u32) {}
@@ -87,11 +96,11 @@ namespace
 	{
 	protected:
 		/// The first picture has been presented, and the GPU is at it.
-		void OpenGame()
+		void OpenGame(bool generate = false, u32 multiplier = 2)
 		{
 			FakeVulkan::Gpu gpu = Plain();
 			gpu.timestamps = true;
-			ASSERT_NO_FATAL_FAILURE(OpenOnWindow(false, 2, std::move(gpu)));
+			ASSERT_NO_FATAL_FAILURE(OpenOnWindow(generate, multiplier, std::move(gpu)));
 			for (GSTexture** const tex : {&m_front, &m_back})
 				ASSERT_TRUE(*tex = g_gs_device->CreateRenderTarget(256, 256, GSTexture::Format::Color));
 			state.gpu_finishes = false;
@@ -655,6 +664,299 @@ TEST_F(VkHeldPresent, APictureOfTwoBuffersIsWaitedForWhenTheGpuIsBehind)
 	}
 }
 
+namespace
+{
+	/// The same game, with frame generation. The GPU has not finished the first picture and its generated ones.
+	class VkHeldPicture : public VkHeldPresent, public ::testing::WithParamInterface<u32>
+	{
+	protected:
+		void OpenGame()
+		{
+			s_interpolator_stops = 0;
+			ASSERT_NO_FATAL_FAILURE(VkHeldPresent::OpenGame(true, GetParam()));
+			ASSERT_TRUE(GSLsfg::IsGenerating());
+		}
+
+		/// The next picture, and the pictures that the window got meanwhile.
+		size_t Next(bool gpu_keeps_up)
+		{
+			const size_t before = state.presents.size();
+			Draw(m_back);
+			if (gpu_keeps_up)
+				FinishGpu();
+			ShowNext();
+			return state.presents.size() - before;
+		}
+
+		static bool Look()
+		{
+			g_gs_device->PresentHeld(1);
+			return g_gs_device->IsPresentHeld();
+		}
+	};
+	INSTANTIATE_TEST_SUITE_P(, VkHeldPicture, ::testing::Values(2u, 3u, 4u),
+		[](const auto& info) { return "x" + std::to_string(info.param); });
+} // namespace
+
+// All pictures of a present are finished together, and Android returns from a present when the one before is finished. So
+// the ones after the first would keep the GS thread from the next picture.
+TEST_P(VkHeldPicture, IsPresentedOnceTheGpuHasIt)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	EXPECT_EQ(state.presents.size(), 1u);
+	EXPECT_TRUE(g_gs_device->IsPresentHeld());
+	Draw(m_back);
+	EXPECT_EQ(state.presents.size(), 1u);
+
+	FinishGpu();
+	std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	Draw(m_back);
+	EXPECT_FALSE(g_gs_device->IsPresentHeld());
+	ASSERT_EQ(state.presents.size(), GetParam());
+	EXPECT_EQ(state.held_images.size(), 1u) << "the next image was not acquired after the present";
+	EXPECT_EQ(Next(true), 1u);
+	for (int i = 0; i < 12; i++)
+		EXPECT_EQ(Next(true), GetParam()) << "the rest of the picture before, and the first of this one";
+}
+
+TEST_P(VkHeldPicture, IsPresentedWhenTheThreadLooks)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	EXPECT_FALSE(Look());
+	EXPECT_EQ(state.presents.size(), GetParam());
+	EXPECT_TRUE(state.unfinished.empty()) << "presented before the GPU had it";
+}
+
+// The window learns that a picture is finished from a submission that the present makes. After others it would have to
+// wait for those too.
+TEST_P(VkHeldPicture, GoesBeforeASubmit)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	Draw(m_back);
+	GSDeviceVK::GetInstance()->ExecuteCommandBuffer(false);
+	EXPECT_EQ(presents, std::vector<u32>(GetParam() - 1, 1u));
+	EXPECT_EQ(state.indexed_draws_submitted, 2u);
+	EXPECT_FALSE(g_gs_device->IsPresentHeld());
+}
+
+TEST_P(VkHeldPicture, GoesBeforeTheNextPicture)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32>& presents = WatchPresents();
+	EXPECT_EQ(Next(false), GetParam());
+	std::vector<u32> expected(GetParam() - 1, 1u);
+	expected.push_back(2u);
+	EXPECT_EQ(presents, expected) << "not after the next picture's draws";
+	EXPECT_TRUE(g_gs_device->IsPresentHeld());
+}
+
+// The second field of the picture. There is nothing to generate between a picture and itself, and where the picture still
+// waits for the GPU, the field is shown in its place.
+TEST_P(VkHeldPicture, ASecondFieldTakesItsPlace)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const u32 image = *state.held_images.begin();
+	ASSERT_EQ(state.held_images.size(), GetParam() - 1);
+	for (int fields = 0; fields < 2; fields++)
+	{
+		Show(false);
+		EXPECT_TRUE(g_gs_device->IsPresentHeld());
+		EXPECT_EQ(state.presents.size(), 1u);
+	}
+	Draw(m_back);
+	EXPECT_FALSE(Look());
+	ASSERT_EQ(state.presents.size(), GetParam());
+	if (GetParam() == 2)
+		EXPECT_EQ(state.presents.back().image, image);
+	EXPECT_EQ(state.held_images.size(), 1u);
+	EXPECT_EQ(Next(true), 1u);
+	for (int i = 0; i < 12; i++)
+		EXPECT_EQ(Next(true), GetParam());
+	EXPECT_EQ(s_interpolator_stops, 0u);
+}
+
+TEST_P(VkHeldPicture, ASecondFieldIsPresentedAloneWhenTheGpuKeepsUp)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	for (int i = 0; i < 12; i++)
+	{
+		FinishGpu();
+		const size_t before = state.presents.size();
+		Show(false);
+		FinishGpu();
+		EXPECT_EQ(state.presents.size() - before, GetParam()) << "the rest of the picture, and the field";
+		EXPECT_FALSE(g_gs_device->IsPresentHeld());
+		EXPECT_EQ(Next(true), 1u);
+	}
+}
+
+// The commands are submitted while the field is merged. What is left of it is presented in the picture's place.
+TEST_P(VkHeldPicture, ASubmitInTheMiddleOfTheSecondField)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	MergeField(m_front);
+	GSDeviceVK::GetInstance()->ExecuteCommandBuffer(false);
+	EXPECT_TRUE(g_gs_device->IsPresentHeld());
+	ASSERT_NO_FATAL_FAILURE(Present(false));
+	EXPECT_EQ(state.presents.size(), GetParam() + 1);
+	EXPECT_EQ(state.held_images.size(), 1u);
+	EXPECT_EQ(Next(true), 1u);
+}
+
+// A generated picture must not make the game's own ones late.
+TEST_P(VkHeldPicture, NoneIsGeneratedForAWhileWhenTheGpuIsBehind)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const auto rest = [this] {
+		Next(true);
+		// Two that are late are not enough.
+		Next(false);
+		Next(false);
+		EXPECT_TRUE(GSLsfg::IsGenerating());
+		Next(false);
+		EXPECT_FALSE(GSLsfg::IsGenerating());
+		u32 pictures = 0;
+		while (!GSLsfg::IsGenerating() && pictures < 1000)
+		{
+			EXPECT_EQ(Next(true), 1u);
+			pictures++;
+		}
+		return pictures;
+	};
+	for (const u32 pictures : {30u, 60u, 120u, 240u, 480u, 960u, 960u})
+		EXPECT_EQ(rest(), pictures);
+	EXPECT_EQ(s_interpolator_stops, 7u);
+	for (int i = 0; i < 240; i++)
+		Next(true);
+	EXPECT_EQ(rest(), 30u);
+}
+
+// A shader chain, or anything else that submits the picture's draws before its present, makes the held present wait there.
+TEST_P(VkHeldPicture, ThePictureIsLateWhenItsDrawsAreSubmittedBeforeItsPresent)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	for (int i = 0; i < 3; i++)
+	{
+		EXPECT_TRUE(GSLsfg::IsGenerating());
+		Draw(m_back);
+		std::swap(m_front, m_back);
+		MergeField(m_front);
+		GSDeviceVK::GetInstance()->ExecuteCommandBuffer(false);
+		ASSERT_NO_FATAL_FAILURE(Present());
+	}
+	EXPECT_FALSE(GSLsfg::IsGenerating());
+}
+
+// A game that reads back in the middle of every picture waits there for the generated ones too. That is no harm while it runs
+// at full speed.
+TEST_P(VkHeldPicture, AWaitInTheMiddleOfAPictureCountsBelowFullSpeed)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 1.0f);
+	const auto pictures = [this](double speed) {
+		PerformanceMetrics::Clear();
+		const Common::Timer::Value start = Common::Timer::GetCurrentValue();
+		const u64 start_ticks = GetCPUTicks();
+		for (int field = 0; field < 120; field++)
+		{
+			const double seconds = field / (VMManager::GetFrameRate() * speed);
+			PerformanceMetrics::OnFieldPassed(start_ticks + static_cast<u64>(seconds * static_cast<double>(GetTickFrequency())));
+			PerformanceMetrics::Update(false, false, start + Common::Timer::ConvertSecondsToValue(seconds));
+		}
+		EXPECT_NEAR(PerformanceMetrics::GetSpeed(), speed * 100.0, 1.0);
+		for (int i = 0; i < 12; i++)
+		{
+			Draw(m_back);
+			GSDeviceVK::GetInstance()->ExecuteCommandBuffer(false);
+			FinishGpu();
+			ShowNext();
+		}
+	};
+	pictures(1.0);
+	EXPECT_TRUE(GSLsfg::IsGenerating());
+	pictures(0.9);
+	EXPECT_FALSE(GSLsfg::IsGenerating());
+	VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 0.0f);
+	PerformanceMetrics::Clear();
+}
+
+// The GPU has the time of all of a picture's fields, whether they can be recorded on their own or not.
+TEST_P(VkHeldPicture, ASecondFieldDoesNotSayThatTheGpuIsBehind)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	for (int i = 0; i < 12; i++)
+	{
+		// The next picture's draws read the one on the screen.
+		Draw(m_back, m_front);
+		Show(false);
+		FinishGpu();
+		ShowNext();
+	}
+	EXPECT_TRUE(GSLsfg::IsGenerating());
+}
+
+// The software renderer's pictures.
+TEST_P(VkHeldPicture, GeneratesForUploadedPictures)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	const std::vector<u32> pixels(256 * 256);
+	for (int i = 0; i < 12; i++)
+	{
+		FinishGpu();
+		const size_t before = state.presents.size();
+		ASSERT_TRUE(m_front->Update(GSVector4i(0, 0, 256, 256), pixels.data(), 256 * sizeof(u32)));
+		Show(true);
+		EXPECT_EQ(state.presents.size() - before, GetParam());
+	}
+}
+
+// Then a second field is held as it is without frame generation.
+TEST_P(VkHeldPicture, ASecondFieldIsHeldWhileNoneIsGenerated)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	for (int i = 0; i < 3; i++)
+		Next(false);
+	ASSERT_FALSE(GSLsfg::IsGenerating());
+	const size_t before = state.presents.size();
+	Show(false);
+	EXPECT_TRUE(g_gs_device->IsPresentHeld());
+	EXPECT_EQ(state.presents.size(), before);
+	EXPECT_FALSE(Look());
+	EXPECT_EQ(state.presents.size(), before + 1);
+}
+
+// The window has all of its images back when it changes, and frame generation goes on.
+TEST_P(VkHeldPicture, GoesBeforeTheWindowChanges)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	for (const bool field : {false, true})
+	{
+		const size_t before = state.presents.size();
+		if (field)
+			Show(false);
+		ASSERT_TRUE(g_gs_device->IsPresentHeld());
+		g_gs_device->ResizeWindow(320, 240, 1.0f);
+		EXPECT_FALSE(g_gs_device->IsPresentHeld());
+		EXPECT_EQ(state.presents.size(), before + GetParam() - 1);
+		Draw(m_back);
+		ShowNext();
+		EXPECT_TRUE(g_gs_device->IsPresentHeld());
+	}
+}
+
+TEST_P(VkHeldPicture, GoesBeforeFrameGenerationIsSwitchedOff)
+{
+	ASSERT_NO_FATAL_FAILURE(OpenGame());
+	Show(false);
+	GSConfig.LsfgEnabled = false;
+	Show(false);
+	EXPECT_EQ(state.presents.size(), 1u);
+	EXPECT_EQ(Next(false), GetParam()) << "the rest of the picture, and the next one";
+	EXPECT_FALSE(GSLsfg::IsActive());
+	EXPECT_EQ(state.held_images.size(), 1u);
+}
+
 TEST_F(VkFrameGeneration, AGeneratedPictureIsPresentedBeforeEachOfTheGames)
 {
 	ASSERT_NO_FATAL_FAILURE(OpenOnWindow(true));
@@ -849,6 +1151,7 @@ TEST_F(VkFrameGeneration, DrawsEveryGeneratedPictureTurned)
 			ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(10.0f, 10.0f), ImVec2(90.0f, 90.0f), IM_COL32_WHITE);
 		ASSERT_EQ(g_gs_device->BeginPresent(false), GSDevice::PresentResult::OK);
 		g_gs_device->NotePresentHasNewFrame();
+		g_gs_device->NotePresentHasNewPicture();
 		g_gs_device->NotePresentGeometry(GSVector4i(0, 0, 512, 448), GSVector4(0.0f, 0.0f, 640.0f, 480.0f), true, true);
 		state.draws.clear();
 		state.indexed_draws.clear();

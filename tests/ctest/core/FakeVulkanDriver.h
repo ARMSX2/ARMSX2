@@ -155,7 +155,7 @@ namespace FakeVulkan
 		u32 loop_sets_forbidden = 0;
 		u32 submits = 0;
 		u32 indexed_draws_submitted = 0; ///< those with a call of their own, in the command buffers submitted
-		/// The command buffers submitted since their pool was reset, and how often one of them was begun again.
+		/// The command buffers submitted since they or their pool were reset, and how often one of them was begun again.
 		std::set<VkCommandBuffer> submitted_buffers;
 		std::unordered_map<VkCommandBuffer, VkCommandPool> command_pools;
 		u32 begun_after_submit = 0;
@@ -625,6 +625,11 @@ namespace FakeVulkan
 			ENTRY(vkResetCommandPool,
 				[](VkDevice, VkCommandPool pool, VkCommandPoolResetFlags) {
 					std::erase_if(state.submitted_buffers, [pool](VkCommandBuffer cmd) { return state.command_pools[cmd] == pool; });
+					return VK_SUCCESS;
+				}),
+			ENTRY(vkResetCommandBuffer,
+				[](VkCommandBuffer cmd, VkCommandBufferResetFlags) {
+					state.submitted_buffers.erase(cmd);
 					return VK_SUCCESS;
 				}),
 			ENTRY(vkBeginCommandBuffer,

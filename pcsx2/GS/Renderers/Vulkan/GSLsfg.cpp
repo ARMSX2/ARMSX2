@@ -6,6 +6,8 @@
 #include "Config.h"
 #include "GS/GS.h"
 #include "GS/PanelSync.h"
+#include "PerformanceMetrics.h"
+#include "VMManager.h"
 
 #include "common/Console.h"
 #include "common/FileSystem.h"
@@ -36,7 +38,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <optional>
+#include <utility>
 #include <vector>
 #endif
 
@@ -80,6 +84,8 @@ namespace GSLsfg
 		/// Set when the swap chain cannot spare an image for generated frames. Distinct from
 		/// "failed": everything initialised, there is simply nowhere to put a generated frame.
 		std::atomic<bool> s_no_headroom{false};
+		/// Generated pictures are left out for now (NoteGpuBehind).
+		std::atomic<bool> s_resting{false};
 		std::atomic<bool> s_no_shaders{false};
 		std::atomic<bool> s_fp16_active{false};
 		/// Frame generation's own GPU time per frame, ms, averaged over a second; 0 when unmeasured.
@@ -283,6 +289,8 @@ namespace GSLsfg
 			text += " fp16";
 		if (const float gpu_ms = s_gpu_ms.load(std::memory_order_relaxed); gpu_ms > 0.0f)
 			text += fmt::format(" \u00b7 {:.2f} ms", gpu_ms);
+		if (s_resting.load(std::memory_order_relaxed))
+			text += " (GPU busy)";
 		return text;
 	}
 
@@ -314,7 +322,16 @@ namespace GSLsfg
 	bool Initialize(VKSwapChain*, u32) { return false; }
 	void Shutdown() {}
 	bool IsActive() { return false; }
-	bool PresentWithGeneration(VkQueue, VKSwapChain*, VkSemaphore, bool) { return false; }
+	bool IsGenerating() { return false; }
+	void NoteGpuBehind() {}
+	void NoteWait() {}
+	void NotePlainPresent(bool) {}
+	bool PresentWithGeneration(VkQueue, VKSwapChain*, VkSemaphore) { return false; }
+	bool IsPresentHeld() { return false; }
+	bool IsHeldPresentDone(u64) { return true; }
+	void PresentHeld() {}
+	const VkSemaphore* GetHeldSemaphorePtr() { return nullptr; }
+	VkPresentTimeGOOGLE ReplaceHeldPresent() { return {}; }
 	void CaptureGameFrame(VkCommandBuffer, const GameFrame*) {}
 	bool DllHasLsfg4(const std::string&) { return false; }
 	u32 InspectDll(const std::string&) { return 0; }
@@ -475,6 +492,34 @@ namespace GSLsfg
 		u32 s_gpu_log_windows = 0;
 
 		u64 s_frame_index = 0;
+
+		/// The presents of the last submission, in the order they are made. The last one is the real picture's. Those from
+		/// `next` on are held until `fence` says the GPU has finished them all.
+		struct Presents
+		{
+			VkQueue queue = VK_NULL_HANDLE;
+			VKSwapChain* swap_chain = nullptr;
+			VkFence fence = VK_NULL_HANDLE;
+			std::array<VkSemaphore, VideoCore::FrameGen::MAX_GENERATIONS + 1> semaphores = {};
+			std::array<u32, VideoCore::FrameGen::MAX_GENERATIONS + 1> images = {};
+			std::array<u64, VideoCore::FrameGen::MAX_GENERATIONS + 1> times = {};
+			bool timed = false;
+			u32 count = 0;
+			u32 next = 0;
+		};
+		Presents s_presents;
+
+		// When the GPU is behind (NoteGpuBehind). The interpolator needs three pictures in a row before it makes the
+		// next one, so a single generated picture cannot be left out: generation stops for a number of pictures.
+		constexpr u32 BEHIND_WINDOW = 0xFF; ///< the last eight pictures
+		constexpr int BEHIND_LIMIT = 3; ///< this many make it rest; one hitch makes two, as the picture after it comes early
+		constexpr u32 SHORTEST_REST = 30, LONGEST_REST = 960;
+		constexpr u32 KEPT_UP = 240; ///< after this many pictures, the next rest is a short one again
+		bool s_gpu_behind = false; ///< for the picture that is presented next
+		u32 s_behind = 0; ///< one bit for each picture, the last one lowest
+		u32 s_pictures = 0; ///< since it last rested
+		u32 s_rest = 0; ///< how long it last rested
+		u32 s_rest_left = 0;
 
 		// Pacing. Under FIFO the generated frames and the real one go out on consecutive refreshes,
 		// so where the panel refreshes more than twice per game frame (a 30 fps game on a 120 Hz
@@ -1203,11 +1248,33 @@ namespace GSLsfg
 	} // namespace
 
 	bool IsActive() { return s_active; }
+	bool IsGenerating() { return s_active && s_rest_left == 0; }
+	void NoteGpuBehind() { s_gpu_behind = true; }
+
+	void NoteWait()
+	{
+		// Zero without a speed limit.
+		const float full_speed = VMManager::GetTargetSpeed() * VMManager::GetFollowedRate() * 100.0f;
+		if (PerformanceMetrics::GetSpeed() < full_speed * 0.97f)
+			NoteGpuBehind();
+	}
+
+	void NotePlainPresent(bool new_picture)
+	{
+		if (!s_active)
+			return;
+		if (new_picture && s_rest_left != 0 && --s_rest_left == 0)
+			s_resting.store(false, std::memory_order_relaxed);
+		NoteFramesDisplayed(1, 0);
+	}
 
 	void Shutdown()
 	{
 		if (!s_active && s_cmd_pool == VK_NULL_HANDLE && !s_frame_gen)
 			return;
+
+		// The window has their images until they are presented, and their semaphores go below.
+		PresentHeld();
 
 		// Everything below is destroyed immediately rather than through PCSX2's deferred path, so
 		// the device has to be idle first. FrameGen's destructor idles as well; this covers our
@@ -1232,6 +1299,10 @@ namespace GSLsfg
 		s_vk_device = VK_NULL_HANDLE;
 		s_peak_game = {};
 		s_captured = false;
+		s_presents = {};
+		s_gpu_behind = false;
+		s_behind = s_pictures = s_rest = s_rest_left = 0;
+		s_resting.store(false, std::memory_order_relaxed);
 
 		s_display_fps.store(0.0f, std::memory_order_relaxed);
 		s_fps_window_start = 0;
@@ -1469,8 +1540,89 @@ namespace GSLsfg
 		s_captured = true;
 	}
 
-	bool PresentWithGeneration(
-		VkQueue present_queue, VKSwapChain* swap_chain, VkSemaphore render_finished, bool frame_has_new_content)
+	bool IsPresentHeld() { return s_presents.next != s_presents.count; }
+
+	bool IsHeldPresentDone(u64 wait_ns)
+	{
+		// On a lost device nothing is worth waiting for.
+		if (wait_ns == 0)
+			return vkGetFenceStatus(s_vk_device, s_presents.fence) != VK_NOT_READY;
+		return vkWaitForFences(s_vk_device, 1, &s_presents.fence, VK_TRUE, wait_ns) != VK_TIMEOUT;
+	}
+
+	const VkSemaphore* GetHeldSemaphorePtr() { return &s_presents.semaphores[s_presents.count - 1]; }
+
+	static VkPresentTimeGOOGLE NextPresentTime()
+	{
+		if (!s_presents.timed)
+			return {};
+		return {++s_pace_id, s_presents.times[s_presents.next]};
+	}
+
+	/// The next generated picture, or the real one if it is the last.
+	static void PresentNext()
+	{
+		Presents& p = s_presents;
+		const VkPresentTimeGOOGLE present_time = NextPresentTime();
+		const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
+		const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, p.timed ? &present_times : nullptr, 1,
+			&p.semaphores[p.next], 1, p.swap_chain->GetSwapChainPtr(), &p.images[p.next], nullptr};
+		p.next++;
+		if (IsPresentHeld())
+		{
+			// ★ VK_SUBOPTIMAL_KHR IS A SUCCESS CODE — the frame WAS presented. Treating it as
+			// failure broke nothing visible and made the overlay lie: the generated frame reached
+			// the screen, we stopped counting, and the display rate read exactly the real rate
+			// forever. Suboptimal is routine on Android (rotation, insets, a driver preferring a
+			// different transform), so it fired every frame.
+			//
+			// After a failure the others are presented all the same: that is what takes their images back
+			// and waits for their semaphores.
+			const VkResult res = vkQueuePresentKHR(p.queue, &present);
+			if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR)
+				NoteFramesDisplayed(0, 1);
+			return;
+		}
+
+		// The real frame goes out last, after whatever generated frames made it. If one failed,
+		// the real frame keeps its time: the grid stays even and the slot simply shows longer.
+		const bool presented = GSDeviceVK::GetInstance()->QueuePresent(p.swap_chain, present);
+		NoteFramesDisplayed(1, 0);
+		if (presented)
+			p.swap_chain->AcquireNextImage();
+	}
+
+	void PresentHeld()
+	{
+		while (IsPresentHeld())
+			PresentNext();
+	}
+
+	VkPresentTimeGOOGLE ReplaceHeldPresent()
+	{
+		while (s_presents.next + 1 < s_presents.count)
+			PresentNext();
+		const VkPresentTimeGOOGLE present_time = NextPresentTime();
+		s_presents.next++;
+		return present_time;
+	}
+
+	/// Whether the generated pictures are left out from here on, because the GPU is behind.
+	static bool StartsToRest()
+	{
+		s_behind = (s_behind << 1) | (std::exchange(s_gpu_behind, false) ? 1u : 0u);
+		s_pictures++;
+		if (std::popcount(s_behind & BEHIND_WINDOW) < BEHIND_LIMIT)
+			return false;
+		s_rest = s_rest_left = s_pictures < KEPT_UP ? std::clamp(s_rest * 2, SHORTEST_REST, LONGEST_REST) : SHORTEST_REST;
+		s_behind = s_pictures = 0;
+		s_resting.store(true, std::memory_order_relaxed);
+		// It has not seen the pictures in between when it goes on, so it must not make one from the last it saw.
+		(void)s_frame_gen->WantedGenerations(0);
+		return true;
+	}
+
+	bool PresentWithGeneration(VkQueue present_queue, VKSwapChain* swap_chain, VkSemaphore render_finished)
 	{
 		// Consumed on every call, generating or not, so a copy from a declined frame is never read
 		// as a later frame's.
@@ -1479,12 +1631,8 @@ namespace GSLsfg
 		if (!s_active || !swap_chain || !s_frame_gen)
 			return false;
 
-		// Nothing new to interpolate between. Pause menus, boot screens before the GS has any
-		// output, and the blank frames a fade produces all land here — inventing motion across
-		// them is wrong AND costs a full generation pass per frame to do it.
-		if (!frame_has_new_content)
+		if (StartsToRest())
 		{
-			s_frame_index = 0;
 			NoteFramesDisplayed(1, 0);
 			return false;
 		}
@@ -1861,44 +2009,19 @@ namespace GSLsfg
 		// 4. Generated frames first — they sit between the previous real frame and this one, so
 		//    they display first. Presents issued on one queue are processed in call order, which
 		//    is what puts them on screen in that order without a semaphore between them.
-		u64 times[VideoCore::FrameGen::MAX_GENERATIONS + 1] = {};
-		const bool paced = GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_google_display_timing &&
+		Presents& p = s_presents;
+		p.queue = present_queue;
+		p.swap_chain = swap_chain;
+		p.fence = slot.fence;
+		p.semaphores = slot.done_sems;
+		std::copy_n(acquired_index, acquired, p.images.begin());
+		p.images[acquired] = real_index;
+		p.count = signal_count;
+		p.next = 0;
+		p.timed = GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_google_display_timing &&
 			vkGetRefreshCycleDurationGOOGLE && vkGetPastPresentationTimingGOOGLE &&
-			PaceFrame(swap_chain->GetSwapChain(), static_cast<u32>(acquired) + 1u, times);
-		VkPresentTimeGOOGLE present_time = {};
-		const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
-		const void* present_next = paced ? &present_times : nullptr;
-
-		u32 presented_generated = 0;
-		for (size_t i = 0; i < acquired; i++)
-		{
-			present_time.presentID = ++s_pace_id;
-			present_time.desiredPresentTime = times[i];
-			const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, present_next, 1, &slot.done_sems[i], 1,
-				swap_chain->GetSwapChainPtr(), &acquired_index[i], nullptr};
-			// ★ VK_SUBOPTIMAL_KHR IS A SUCCESS CODE — the frame WAS presented. Treating it as
-			// failure broke nothing visible and made the overlay lie: the generated frame reached
-			// the screen, we stopped counting, and the display rate read exactly the real rate
-			// forever. Suboptimal is routine on Android (rotation, insets, a driver preferring a
-			// different transform), so it fired every frame.
-			//
-			// After a failure the others are presented all the same: that is what takes their images back
-			// and waits for their semaphores.
-			const VkResult pres = vkQueuePresentKHR(present_queue, &present);
-			if (pres == VK_SUCCESS || pres == VK_SUBOPTIMAL_KHR)
-				presented_generated++;
-		}
-
-		// 5. The real frame goes out last, after whatever generated frames made it. If one failed,
-		//    the real frame keeps its time: the grid stays even and the slot simply shows longer.
-		present_time.presentID = ++s_pace_id;
-		present_time.desiredPresentTime = times[acquired];
-		const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, present_next, 1,
-			&slot.done_sems[acquired], 1, swap_chain->GetSwapChainPtr(), &real_index, nullptr};
-		const bool presented = GSDeviceVK::GetInstance()->QueuePresent(swap_chain, present);
-		NoteFramesDisplayed(1, presented_generated);
-		if (presented)
-			swap_chain->AcquireNextImage();
+			PaceFrame(swap_chain->GetSwapChain(), signal_count, p.times.data());
+		PresentNext();
 		return true;
 	}
 } // namespace GSLsfg
