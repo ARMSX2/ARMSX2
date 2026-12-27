@@ -23,16 +23,6 @@
 #define XAFLAG_LOOP (1ul << 1)
 #define XAFLAG_LOOP_START (1ul << 2)
 
-#if MULTI_ISA_COMPILE_ONCE
-// decoded pcm data, used to cache the decoded data so that it needn't be decoded
-// multiple times.  Cache chunks are decoded when the mixer requests the blocks, and
-// invalided when DMA transfers and memory writes are performed.
-PcmCacheEntry pcm_cache_data[pcm_BlockCount];
-
-int g_counter_cache_hits = 0;
-int g_counter_cache_misses = 0;
-int g_counter_cache_ignores = 0;
-#endif
 
 MULTI_ISA_UNSHARED_START
 
@@ -117,45 +107,8 @@ static __forceinline void GetNextDataBuffered(V_Core& thiscore, uint voiceidx)
 
 	if (vc.SBuffer == nullptr)
 	{
-		const int cacheIdx = (vc.NextA & 0xFFFF8) / pcm_WordsPerBlock;
-		PcmCacheEntry& cacheLine = pcm_cache_data[cacheIdx];
-		vc.SBuffer = cacheLine.Sampledata;
-
-		if (cacheLine.Validated && vc.Prev1 == cacheLine.Prev1 && vc.Prev2 == cacheLine.Prev2)
-		{
-			// Cached block!  Read from the cache directly.
-			// Make sure to propagate the prev1/prev2 ADPCM:
-
-			vc.Prev1 = vc.SBuffer[27];
-			vc.Prev2 = vc.SBuffer[26];
-
-			//ConLog( "* SPU2: Cache Hit! NextA=0x%x, cacheIdx=0x%x\n", vc.NextA, cacheIdx );
-
-			if (IsDevBuild)
-				g_counter_cache_hits++;
-		}
-		else
-		{
-			// Only flag the cache if it's a non-dynamic memory range.
-			if (vc.NextA >= SPU2_DYN_MEMLINE)
-			{
-				cacheLine.Validated = true;
-				cacheLine.Prev1 = vc.Prev1;
-				cacheLine.Prev2 = vc.Prev2;
-			}
-
-			if (IsDevBuild)
-			{
-				if (vc.NextA < SPU2_DYN_MEMLINE)
-					g_counter_cache_ignores++;
-				else
-					g_counter_cache_misses++;
-			}
-
-
-			s16* memptr = GetMemPtr(vc.NextA & 0xFFFF8);
-			XA_decode_block(vc.SBuffer, memptr, vc.Prev1, vc.Prev2);
-		}
+		vc.SBuffer = VoiceSamples[thiscore.Index][voiceidx];
+		XA_decode_block(vc.SBuffer, GetMemPtr(vc.NextA & 0xFFFF8), vc.Prev1, vc.Prev2);
 	}
 
 	// Get the sample index for NextA, we have to subtract 1 to ignore the loop header
@@ -715,29 +668,6 @@ void spu2Mix()
 	OutPos++;
 	if (OutPos >= 0x200)
 		OutPos = 0;
-
-	if constexpr (IsDevBuild)
-	{
-		// used to throttle the output rate of cache stat reports
-		static int p_cachestat_counter = 0;
-
-		p_cachestat_counter++;
-		if (p_cachestat_counter > (48000 * 10))
-		{
-			p_cachestat_counter = 0;
-			if (SPU2::MsgCache())
-			{
-				SPU2::ConLog(" * SPU2 > CacheStats > Hits: %d  Misses: %d  Ignores: %d\n",
-					g_counter_cache_hits,
-					g_counter_cache_misses,
-					g_counter_cache_ignores);
-			}
-
-			g_counter_cache_hits =
-				g_counter_cache_misses =
-					g_counter_cache_ignores = 0;
-		}
-	}
 }
 
 MULTI_ISA_UNSHARED_END

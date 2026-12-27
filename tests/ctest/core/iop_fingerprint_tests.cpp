@@ -106,25 +106,21 @@ TEST(IopFingerprint, Spu2HashMovesOnlyWithSpu2State)
 	EXPECT_TRUE(Equal(base, FingerprintIop())) << "the pokes were not undone";
 }
 
-TEST(IopFingerprint, Spu2HashSeesWhichCacheBlockAVoiceReadsButNotWhereTheCacheLives)
+TEST(IopFingerprint, Spu2HashSeesWhetherAVoiceHasABlockButNotWhereItLives)
 {
-	// V_Voice::SBuffer is a host pointer into pcm_cache_data. The hash has to follow which block
-	// it names (so it moves), and not the address of the cache (so it matches across processes).
-	// Only the first can be checked in one process: two different blocks, and null.
+	// V_Voice::SBuffer is a host pointer. The hash has to follow whether there is one, and not its address, so that it
+	// matches across processes.
 	s16* const saved = Cores[0].Voices[0].SBuffer;
 	Cores[0].Voices[0].SBuffer = nullptr;
 	const IopFingerprint null_buffer = FingerprintIop();
-	Cores[0].Voices[0].SBuffer = pcm_cache_data[5].Sampledata;
-	const IopFingerprint block5 = FingerprintIop();
-	Cores[0].Voices[0].SBuffer = pcm_cache_data[6].Sampledata;
-	const IopFingerprint block6 = FingerprintIop();
-	Cores[0].Voices[0].SBuffer = pcm_cache_data[5].Sampledata;
-	const IopFingerprint block5_again = FingerprintIop();
+	Cores[0].Voices[0].SBuffer = VoiceSamples[0][0];
+	const IopFingerprint block = FingerprintIop();
+	Cores[0].Voices[0].SBuffer = VoiceSamples[0][1];
+	const IopFingerprint elsewhere = FingerprintIop();
 	Cores[0].Voices[0].SBuffer = saved;
 
-	EXPECT_NE(null_buffer.spu2, block5.spu2);
-	EXPECT_NE(block5.spu2, block6.spu2);
-	EXPECT_EQ(block5.spu2, block5_again.spu2);
+	EXPECT_NE(null_buffer.spu2, block.spu2);
+	EXPECT_EQ(block.spu2, elsewhere.spu2);
 }
 
 TEST(IopFingerprint, SifHashCoversAllThreeChannelsIncludingSif2)

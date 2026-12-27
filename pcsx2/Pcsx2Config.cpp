@@ -1506,7 +1506,6 @@ void Pcsx2Config::SPU2Options::LoadSave(SettingsWrapper& wrap)
 		SettingsWrapBitBoolEx(MsgVoiceOff, "Show_Messages_Voice_Off");
 		SettingsWrapBitBoolEx(MsgDMA, "Show_Messages_DMA_Transfer");
 		SettingsWrapBitBoolEx(MsgAutoDMA, "Show_Messages_AutoDMA");
-		SettingsWrapBitBoolEx(MsgCache, "Show_Messages_CacheStats");
 
 		SettingsWrapBitBoolEx(AccessLog, "Log_Register_Access");
 		SettingsWrapBitBoolEx(DMALog, "Log_DMA_Transfers");
@@ -1524,7 +1523,6 @@ void Pcsx2Config::SPU2Options::LoadSave(SettingsWrapper& wrap)
 			MsgVoiceOff = false;
 			MsgDMA = false;
 			MsgAutoDMA = false;
-			MsgCache = false;
 			AccessLog = false;
 			DMALog = false;
 			WaveLog = false;

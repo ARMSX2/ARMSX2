@@ -1323,7 +1323,6 @@ struct Pcsx2Config
 			MsgVoiceOff : 1,
 			MsgDMA : 1,
 			MsgAutoDMA : 1,
-			MsgCache : 1,
 			AccessLog : 1,
 			DMALog : 1,
 			WaveLog : 1,

@@ -5,7 +5,6 @@
 #include "SPU2/spu2.h" // hopefully temporary, until I resolve lClocks depdendency
 #include "IopMem.h"
 
-#include <cstddef>
 #include <cstring>
 
 namespace SPU2Savestate
@@ -16,11 +15,6 @@ namespace SPU2Savestate
 	// versioning for saves.
 	// Increment this when changes to the savestate system are made.
 	static constexpr u32 SAVE_VERSION = 0x000e;
-
-	static void wipe_the_cache()
-	{
-		memset(pcm_cache_data, 0, pcm_BlockCount * sizeof(PcmCacheEntry));
-	}
 } // namespace SPU2Savestate
 
 struct SPU2Savestate::DataBlock
@@ -78,44 +72,25 @@ s32 SPU2Savestate::FreezeIt(DataBlock& spud)
 	spud.lClocks = lClocks;
 	spud.PlayMode = PlayMode;
 
-	// note: Don't save the cache.  PCSX2 doesn't offer a safe method of predicting
-	// the required size of the savestate prior to saving, plus this is just too
-	// "implementation specific" for the intended spec of a savestate.  Let's just
-	// force the user to rebuild their cache instead.
-
 	return 0;
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
 // Test-only, for ee_divtrace::FingerprintIop. Fills 'out' with the block
 // SPU2freeze(Save) writes, with the one process-dependent part made stable:
-// V_Voice::SBuffer is a raw pointer into pcm_cache_data that FreezeIt copies
-// as it is (ThawIt rebuilds it from NextA), so it moves with ASLR. It becomes
-// the byte offset into pcm_cache_data, or ~0 for null. DMAPtr/DMARPtr are
-// already offsets after FreezeIt. Nothing is mixed or run: TimeUpdate and the
-// ADPCM cache are not touched.
+// V_Voice::SBuffer is a raw pointer that FreezeIt copies as it is, so it moves
+// with ASLR. It becomes 1, or 0 for null. DMAPtr/DMARPtr are already offsets
+// after FreezeIt. Nothing is mixed or run: TimeUpdate is not called.
 void SPU2freezeForFingerprint(std::vector<u8>& out)
 {
 	out.assign(sizeof(SPU2Savestate::DataBlock), 0);
 	auto& spud = *reinterpret_cast<SPU2Savestate::DataBlock*>(out.data());
 	SPU2Savestate::FreezeIt(spud);
 
-	const u8* const cache_lo = reinterpret_cast<const u8*>(pcm_cache_data);
-	const u8* const cache_hi = cache_lo + sizeof(pcm_cache_data);
 	for (V_Core& core : spud.Cores)
 	{
 		for (V_Voice& vc : core.Voices)
-		{
-			const u8* const p = reinterpret_cast<const u8*>(vc.SBuffer);
-			uptr v;
-			if (!p)
-				v = ~static_cast<uptr>(0);
-			else if (p >= cache_lo && p < cache_hi)
-				v = static_cast<uptr>(p - cache_lo);
-			else
-				v = ~static_cast<uptr>(1); // not in the cache: keep it distinct from null
-			vc.SBuffer = reinterpret_cast<s16*>(v);
-		}
+			vc.SBuffer = reinterpret_cast<s16*>(static_cast<uptr>(vc.SBuffer != nullptr));
 	}
 }
 #endif
@@ -141,10 +116,6 @@ s32 SPU2Savestate::ThawIt(DataBlock& spud)
 		// We'll need some "hints" as to how the cores should be initialized, and the
 		// only way to get that is to use the game's existing core settings and hope
 		// they kinda match the settings for the savestate (IRQ enables and such).
-
-		// adpcm cache : Clear all the cache flags and buffers.
-
-		wipe_the_cache();
 	}
 	else
 	{
@@ -181,18 +152,12 @@ s32 SPU2Savestate::ThawIt(DataBlock& spud)
 		lClocks = spud.lClocks;
 		PlayMode = spud.PlayMode;
 
-		wipe_the_cache();
-
-		// Go through the V_Voice structs and recalculate SBuffer pointer from
-		// the NextA setting.
-
+		// SPU2freezeVoiceBlocks loads what each voice plays. Without it the rest of its block is silent.
+		memset(VoiceSamples, 0, sizeof(VoiceSamples));
 		for (int c = 0; c < 2; c++)
 		{
-			for (int v = 0; v < 24; v++)
-			{
-				const int cacheIdx = Cores[c].Voices[v].NextA / pcm_WordsPerBlock;
-				Cores[c].Voices[v].SBuffer = pcm_cache_data[cacheIdx].Sampledata;
-			}
+			for (u32 v = 0; v < V_Core::NumVoices; v++)
+				Cores[c].Voices[v].SBuffer = VoiceSamples[c][v];
 		}
 	}
 	return 0;
@@ -203,7 +168,7 @@ s32 SPU2Savestate::SizeIt()
 	return sizeof(DataBlock);
 }
 
-// A voice that is partway through an ADPCM block plays it from pcm_cache_data, which the SPU2 block leaves out and
+// A voice that is partway through an ADPCM block plays it from VoiceSamples, which the SPU2 block leaves out and
 // ThawIt wipes, so after a load it would play the rest of that block as silence. This keeps each voice's block, or
 // that it has none. It is a state entry of its own: a state without it loads as before.
 namespace
@@ -211,7 +176,9 @@ namespace
 	struct VoiceBlocks
 	{
 		u32 version;
-		u32 line[2][V_Core::NumVoices]; // index into pcm_cache_data, or ~0 for no block
+		// Which block of sound memory it is, or ~0 for none. Only that is read here. Up to December 2026 all voices shared
+		// one table of blocks by this number.
+		u32 line[2][V_Core::NumVoices];
 		s16 samples[2][V_Core::NumVoices][pcm_DecodedSamplesPerBlock];
 	};
 	constexpr u32 VOICE_BLOCKS_VERSION = 1;
@@ -249,16 +216,13 @@ s32 SPU2freezeVoiceBlocks(FreezeAction mode, freezeData* data)
 				vb.line[c][v] = NO_BLOCK;
 				if (!vc.SBuffer)
 					continue;
-				const auto* entry = reinterpret_cast<const PcmCacheEntry*>(
-					reinterpret_cast<const u8*>(vc.SBuffer) - offsetof(PcmCacheEntry, Sampledata));
-				vb.line[c][v] = static_cast<u32>(entry - pcm_cache_data);
-				std::memcpy(vb.samples[c][v], vc.SBuffer, sizeof(vb.samples[c][v]));
+				vb.line[c][v] = vc.NextA / pcm_WordsPerBlock;
+				std::memcpy(vb.samples[c][v], VoiceSamples[c][v], sizeof(vb.samples[c][v]));
 			}
-			else if (vb.line[c][v] < static_cast<u32>(pcm_BlockCount))
+			else if (vb.line[c][v] != NO_BLOCK)
 			{
-				PcmCacheEntry& entry = pcm_cache_data[vb.line[c][v]];
-				std::memcpy(entry.Sampledata, vb.samples[c][v], sizeof(entry.Sampledata));
-				vc.SBuffer = entry.Sampledata;
+				std::memcpy(VoiceSamples[c][v], vb.samples[c][v], sizeof(vb.samples[c][v]));
+				vc.SBuffer = VoiceSamples[c][v];
 			}
 			else
 			{

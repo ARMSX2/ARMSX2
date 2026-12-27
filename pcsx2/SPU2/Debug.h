@@ -19,7 +19,6 @@ namespace SPU2
 	__fi static bool MsgVoiceOff() { return EmuConfig.SPU2.MsgVoiceOff; }
 	__fi static bool MsgDMA() { return EmuConfig.SPU2.MsgDMA; }
 	__fi static bool MsgAutoDMA() { return EmuConfig.SPU2.MsgAutoDMA; }
-	__fi static bool MsgCache() { return EmuConfig.SPU2.MsgCache; }
 
 	__fi static bool AccessLog() { return EmuConfig.SPU2.AccessLog; }
 	__fi static bool DMALog() { return EmuConfig.SPU2.DMALog; }
@@ -47,7 +46,6 @@ namespace SPU2
 	__fi static constexpr bool MsgDMA() { return false; }
 	__fi static constexpr bool MsgAutoDMA() { return false; }
 	__fi static constexpr bool MsgOverruns() { return false; }
-	__fi static constexpr bool MsgCache() { return false; }
 
 	__fi static constexpr bool AccessLog() { return false; }
 	__fi static constexpr bool DMALog() { return false; }
