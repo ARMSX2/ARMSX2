@@ -463,6 +463,7 @@ static const char* s_gs_hw_fix_names[] = {
 	"getSkipCount",
 	"beforeDraw",
 	"moveHandler",
+	"preciseDepth",
 };
 static_assert(std::size(s_gs_hw_fix_names) == static_cast<u32>(GameDatabaseSchema::GSHWFixId::Count), "HW fix name lookup is correct size");
 
@@ -911,6 +912,9 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 		case GSHWFixId::BeforeDraw:
 			return (static_cast<int>(config.BeforeDrawFunctionId) == value);
 
+		case GSHWFixId::PreciseDepth:
+			return (static_cast<int>(config.PreciseDepth) == value);
+
 		case GSHWFixId::MoveHandler:
 			return (static_cast<int>(config.MoveHandlerFunctionId) == value);
 
@@ -926,6 +930,7 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(
 	const bool quiet = (mode == ApplyMode::Hypothetical);
 
 	// Only apply GS HW fixes if the user hasn't manually enabled HW fixes.
+	config.PreciseDepth = false;
 	const bool apply_auto_fixes = !config.ManualUserHacks;
 	const bool is_sw_renderer = config.Renderer == GSRendererType::SW;
 	bool conditional_palette_conversion = false;
@@ -1281,6 +1286,10 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(
 
 			case GSHWFixId::BeforeDraw:
 				config.BeforeDrawFunctionId = static_cast<s16>(value);
+				break;
+
+			case GSHWFixId::PreciseDepth:
+				config.PreciseDepth = (value == 1);
 				break;
 
 			case GSHWFixId::MoveHandler:

@@ -98,6 +98,7 @@ namespace GameDatabaseSchema
 		GetSkipCount,
 		BeforeDraw,
 		MoveHandler,
+		PreciseDepth,
 
 		Count
 	};

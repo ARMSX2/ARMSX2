@@ -1724,3 +1724,46 @@ SLES-51917:
     autoFlush: 2 # Upstream: fixes water rendering.
     halfPixelOffset: 3 # Upstream: fixes bloom misalignment, needs this harsh offset for autoflush.
     cpuFramebufferConversion: 1 # Upstream: fixes shield rendering.
+
+# Shox / Rally Shox. Starlightbotanist, 2026-12-27.
+# Source: SLUS-20533 (DDAC3815), desert GS dump, draws 1076 and 1078. The logo and the
+# barrier behind it round to the same float, so the second GEQUAL draw erases the logo.
+# Verified with the ARMSX2 master GS runner at 1x and 3x using Vulkan and OpenGL ES
+# on Odin 2 (Adreno 740) and Pixel 6 (Mali-G78).
+# Other regions use the same GameIndex fixes. Only the US game was captured.
+# The overlay replaces gsHWFixes, so keep the UI and reflection fixes on every disc.
+SLUS-20533:
+  gsHWFixes:
+    halfPixelOffset: 4
+    nativeScaling: 2
+    preciseDepth: 1
+SLES-51144:
+  gsHWFixes:
+    halfPixelOffset: 4
+    nativeScaling: 2
+    preciseDepth: 1
+SLES-51250:
+  gsHWFixes:
+    halfPixelOffset: 4
+    nativeScaling: 2
+    preciseDepth: 1
+SLES-51251:
+  gsHWFixes:
+    halfPixelOffset: 4
+    nativeScaling: 2
+    preciseDepth: 1
+SLPS-20246:
+  gsHWFixes:
+    halfPixelOffset: 4
+    nativeScaling: 2
+    preciseDepth: 1
+SLPM-62737:
+  gsHWFixes:
+    halfPixelOffset: 4
+    nativeScaling: 2
+    preciseDepth: 1
+SLPM-64524:
+  gsHWFixes:
+    halfPixelOffset: 4
+    nativeScaling: 2
+    preciseDepth: 1

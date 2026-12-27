@@ -1516,6 +1516,9 @@ static bool ResolveGamePacing()
 
 void VMManager::ApplyGameFixes()
 {
+	// The BIOS and unknown serials have no GS database pass.
+	EmuConfig.GS.PreciseDepth = false;
+
 	// Cleared here rather than where it is set, because the setter only runs when a
 	// database entry exists. Every path out of this function has to leave the flag
 	// saying what THIS apply found, including the paths that find nothing.
