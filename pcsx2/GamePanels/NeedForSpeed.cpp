@@ -850,6 +850,7 @@ namespace GamePanels
 
 		namespace MostWanted
 		{
+			constexpr u32 BLACK_HUD = 0x4e1ad0;
 			constexpr u32 PROFILE = 0x56f0ec, RACE = 0x570dfc;
 
 			/// The game's records of its own gauges. It gives them their values for every frame, also while they are not to be
@@ -876,7 +877,9 @@ namespace GamePanels
 			u32 Find(const Memory& m, u32 display, const Gauge& g)
 			{
 				const u32 gauge = m.Object(display + g.place), half = gauge + 0x10 + g.high * 4, bits = gauge ? m.Read(half) : 0;
-				return gauge && m.Read(gauge + 0x24) == g.functions && (bits == g.bits || bits == g.Nobody()) && !m.Read(half ^ 4) ? gauge : 0;
+				// Only the non-drag gauge function tables were verified on Black Edition.
+				const u32 functions = g.functions + (m.Read(display + 0x14) == BLACK_HUD ? 0x10 : 0);
+				return gauge && m.Read(gauge + 0x24) == functions && (bits == g.bits || bits == g.Nobody()) && !m.Read(half ^ 4) ? gauge : 0;
 			}
 
 			bool IsDrag(const Memory& m, u32 display) { return !m.Object(display + REVS.place) && m.Object(display + DRAG_REVS.place); }
@@ -887,13 +890,15 @@ namespace GamePanels
 			};
 
 			/// The records of the one player, while there is a display for him.
-			std::optional<Records> FindPlayer(const Memory& m)
+			std::optional<Records> FindPlayer(const Memory& m, bool black)
 			{
 				const u32 players = m.Object(0x5754e0), first = m.Read(0x5754e8) == 1 && players ? m.Object(players) : 0;
-				if (!first || m.Read(first + 4) != 0x4fc610)
+				if (!first || m.Read(first + 4) != (black ? 0x4fc620 : 0x4fc610))
 					return {};
 				const u32 player = first - 0xb0, access = m.Object(player + 0xfc), display = access ? m.Object(access) : 0;
-				if (!display || m.Read(display + 0x10) != display || m.Read(display + 0x14) != 0x4e1ac0)
+				if (!display || m.Read(display + 0x10) != display || m.Read(display + 0x14) != (black ? BLACK_HUD : 0x4e1ac0))
+					return {};
+				if (black && IsDrag(m, display))
 					return {};
 				return Records{player, display};
 			}
@@ -1263,9 +1268,10 @@ namespace GamePanels
 				}
 			}
 
+			template <bool black>
 			bool Read(const Memory& m, Frame& f)
 			{
-				const std::optional<Records> records = FindPlayer(m);
+				const std::optional<Records> records = FindPlayer(m, black);
 				// It has some gauges in every case while there is a display, and none in the menus, films and messages.
 				constexpr u32 always = 0x10000000;
 				if (!records || !(m.Read(records->display + 0x30) & always) || !ReadCar(m, records->display, f))
@@ -1278,6 +1284,7 @@ namespace GamePanels
 			}
 
 			/// Each gauge has its bits, as in the game before. The game compares those of the moment with the last ones in each frame.
+			template <bool black>
 			std::vector<Switch> Switches(const Memory& m)
 			{
 				struct Items
@@ -1285,7 +1292,7 @@ namespace GamePanels
 					u32 items;
 					const Gauge& gauge;
 				};
-				const std::optional<Records> records = FindPlayer(m);
+				const std::optional<Records> records = FindPlayer(m, black);
 				if (!records)
 					return {};
 				// When the police chase him in a race, the page has the chase in the place of the table.
@@ -1428,8 +1435,13 @@ namespace GamePanels
 		.switches = Underground2::Switches,
 	};
 	constexpr Panel MOST_WANTED_PANEL = {
-		.read = MostWanted::Read,
+		.read = MostWanted::Read<false>,
 		.memory = MostWanted::TEXTURES,
-		.switches = MostWanted::Switches,
+		.switches = MostWanted::Switches<false>,
+	};
+	constexpr Panel MOST_WANTED_BLACK_PANEL = {
+		.read = MostWanted::Read<true>,
+		.memory = MostWanted::TEXTURES,
+		.switches = MostWanted::Switches<true>,
 	};
 } // namespace GamePanels

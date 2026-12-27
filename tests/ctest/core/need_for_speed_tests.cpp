@@ -1026,6 +1026,33 @@ namespace MostWantedTest
 	}
 } // namespace MostWantedTest
 
+TEST(GamePanels, MostWantedBlackChecksItsOwnDisplay)
+{
+	using namespace MostWantedTest;
+	constexpr Game black = Game::MostWantedBlack;
+	for (GuestMemory mem : {Driving(), InARaceOf(1), InAChase()})
+	{
+		Frame expected = mem.Read(WANTED);
+		ASSERT_EQ(expected[Valid], 1);
+		ExpectInvalid(mem, black, "standard disc");
+		mem.Put<u32>(FIRST + 4, 0x4fc620);
+		mem.Put<u32>(HUD + 0x14, 0x4e1ad0);
+		for (const auto& [place, gauge] : GAUGE)
+			mem.Put(GaugeAt(place) + 0x24, gauge.first + 0x10);
+		ExpectInvalid(mem, WANTED, "Black Edition");
+		expected[Id] = static_cast<s32>(black);
+		EXPECT_EQ(mem.Read(black), expected);
+		ExpectTheReaderDoesNotNotice(black, mem.Bytes());
+		EXPECT_EQ(Sample(black, mem.Bytes(), true), Frame{});
+		EXPECT_FALSE(OwnDisplay().Update(black, mem.Bytes(), ~0u, true));
+		ExpectRejected<u32>(mem, black, OWNER + 0xfc, 0xffffffff, "bad display pointer");
+		ExpectRejected<u32>(mem, black, HUD + 0x14, 0x4e1ac0, "standard HUD");
+		mem.Put<u32>(GaugeAt(0x2e4) + 0x24, 0x4e1908);
+		ExpectInvalid(mem, black, "standard speed gauge");
+		EXPECT_FALSE(OwnDisplay().Update(black, mem.Bytes(), ~0u, false));
+	}
+}
+
 TEST(GamePanels, MostWantedReadsTheCar)
 {
 	using namespace MostWantedTest;
