@@ -1727,6 +1727,7 @@ void GSDeviceVK::WaitForSubmission(u64 fence_counter)
 void GSDeviceVK::WaitForGPUIdle()
 {
 	FinishRecordingAhead();
+	PresentHeld(FOREVER);
 	g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
 	vkDeviceWaitIdle(m_device);
 }
@@ -2012,7 +2013,9 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	// command buffer.
 	pxAssertMsg(!m_emitter || !m_emitter->AnyPending(), "Rows are pending at a submit");
 	FlushRun();
-	FinishRecordingAhead();
+	// A present while frame generation holds one is of a field that was drawn over it (PresentSubmitted).
+	if (!present_swap_chain || !GSLsfg::IsPresentHeld())
+		FinishRecordingAhead();
 	FrameResources& resources = m_frame_resources[m_current_frame];
 	resources.draws = m_draws_since_submit;
 	if (GSPace::ChainSubmitEnabled())
@@ -2108,7 +2111,8 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 
 	if (present_swap_chain)
 	{
-		submit_info.pWaitSemaphores = present_swap_chain->GetImageAvailableSemaphorePtr();
+		submit_info.pWaitSemaphores =
+			GSLsfg::IsPresentHeld() ? GSLsfg::GetHeldSemaphorePtr() : present_swap_chain->GetImageAvailableSemaphorePtr();
 		submit_info.waitSemaphoreCount = 1;
 		submit_info.pWaitDstStageMask = &wait_bits;
 
@@ -2160,14 +2164,14 @@ void GSDeviceVK::PresentSubmitted(VKSwapChain* present_swap_chain, bool ahead)
 	// Consumed here rather than only reset in BeginPresent: RenderBlankFrame() presents
 	// without going through BeginPresent at all, so a flag left set by the last real frame
 	// would tell frame generation that a cleared image was fresh game output.
-	const bool has_new_frame = !ahead && std::exchange(m_present_has_new_frame, false);
+	const bool generates = !ahead && std::exchange(m_present_generates, false);
 	const bool has_new_picture = std::exchange(ahead ? m_held_new_picture : m_present_has_new_picture, false);
 	const u64 submission = GetCurrentFenceCounter() - (ahead ? 1 : 0);
 	const u64 picture =
 		std::min(ahead ? std::exchange(m_held_picture, 0) : std::exchange(m_shown_picture, NOT_SUBMITTED), submission);
 
 	// Ahead of every way to present: guest pacing reads what this keeps (EndPacingChain).
-	WaitForPresentBefore(has_new_picture, picture);
+	const bool counts = WaitForPresentBefore(has_new_picture, picture);
 	// The GPU finishes what was submitted ahead with the submission before it, but for the merge and the blit.
 	m_presented_fence_counter = submission;
 	if (m_last_submit_failed)
@@ -2177,16 +2181,32 @@ void GSDeviceVK::PresentSubmitted(VKSwapChain* present_swap_chain, bool ahead)
 	// semaphore for its own copy, then presents the interpolated frames and the real one in
 	// order. It returns false without consuming anything if it cannot run this frame, which
 	// is the ordinary path on every build and device without it.
-	if (!ahead && GSLsfg::IsActive() &&
-		GSLsfg::PresentWithGeneration(m_present_queue, present_swap_chain,
-			present_swap_chain->GetRenderingFinishedSemaphore(), has_new_frame))
-		return;
+	if (generates)
+	{
+		if (GSLsfg::PresentWithGeneration(
+				m_present_queue, present_swap_chain, present_swap_chain->GetRenderingFinishedSemaphore()))
+		{
+			m_present_held.store(GSLsfg::IsPresentHeld(), std::memory_order_release);
+			return;
+		}
+	}
+	else
+	{
+		GSLsfg::NotePlainPresent(counts);
+	}
 
-	// With Panel Sync on, every present carries an ID and no desired time (a desired time halves the render rate
+	// With Panel Sync on, every present of its own carries an ID and no desired time (a desired time halves the render rate
 	// of some compositors): the compositor's report of each one steers the panel lock's phase. Off, a present is
 	// as it was before there was a lock.
 	VkPresentTimeGOOGLE present_time = {};
 	const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
+	// The field was drawn over a picture that frame generation held, and is shown when that one was to be.
+	if (GSLsfg::IsPresentHeld())
+	{
+		present_time = GSLsfg::ReplaceHeldPresent();
+		m_present_held.store(false, std::memory_order_release);
+	}
+	const bool scheduled = present_time.desiredPresentTime != 0;
 #ifdef __ANDROID__
 	const bool timed = GSConfig.PanelSync && m_optional_extensions.vk_google_display_timing && vkGetPastPresentationTimingGOOGLE;
 	if (timed)
@@ -2194,7 +2214,7 @@ void GSDeviceVK::PresentSubmitted(VKSwapChain* present_swap_chain, bool ahead)
 #else
 	constexpr bool timed = false;
 #endif
-	const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, timed ? &present_times : nullptr, 1,
+	const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, timed || scheduled ? &present_times : nullptr, 1,
 		present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
 		present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
 
@@ -2230,7 +2250,7 @@ void GSDeviceVK::RecordPresentAhead(GSTexture* const (&shown)[3])
 	// It is also kept from the draws of the next picture that are pending, when the GPU is slow with those. Submitted with
 	// them it is finished only when they are, and the present of their picture then waits for most of that picture.
 	FlushDeferredDraws();
-	if (m_recording_ahead || m_last_submit_failed || !m_swap_chain || GSLsfg::IsActive())
+	if (m_recording_ahead || m_last_submit_failed || !m_swap_chain)
 		return;
 
 	// Not submitted yet if the field was left out after all.
@@ -2247,25 +2267,35 @@ void GSDeviceVK::RecordPresentAhead(GSTexture* const (&shown)[3])
 	{
 		if (!tex)
 			continue;
-		// The software renderer uploads its picture, which marks nothing.
+		// Nothing marks the upload of a plain texture.
 		if (!tex->IsRenderTarget())
 			return;
 		pending |= IsInPendingCommands(tex);
 		picture = std::max(picture, static_cast<const GSTextureVK*>(tex)->GetWriteFenceCounter());
 	}
 	m_shown_picture = picture;
-	if (pending)
+	NoteGpuBehind();
+	// A new picture gets generated ones, and is not presented without them.
+	if (pending || (GSLsfg::IsGenerating() && ShowsNewPicture()))
 		return;
+	if (m_resize_requested && IsPresentHeld())
+	{
+		PresentHeld(FOREVER);
+		return;
+	}
 
 	FrameResources& resources = m_frame_resources[m_current_frame];
-	const bool held = IsPresentHeld();
+	const bool held = m_field_held;
 	if (!held)
 	{
 		// A shader chain counts its frames, not submissions, and one that is held could run several in one (DoApplyShaderChain).
 		if (resources.ahead_used || resources.pipeline_statistics_query == QueryState::Querying || GSConfig.ShaderChainEnabled)
 			return;
+		// Where frame generation still holds the picture that this field shows, the field takes its place.
+		m_next_held_look = 0;
+		PresentHeld(0);
 		ScanForCommandBufferCompletion();
-		if (m_presented_fence_counter <= m_completed_fence_counter)
+		if (!IsPresentHeld() && m_presented_fence_counter <= m_completed_fence_counter)
 		{
 			if (m_draws_since_submit == 0)
 				return;
@@ -2273,11 +2303,6 @@ void GSDeviceVK::RecordPresentAhead(GSTexture* const (&shown)[3])
 			if (m_draws_with_field_unfinished == 0)
 				return;
 		}
-	}
-	else if (m_resize_requested)
-	{
-		PresentHeld(FOREVER);
-		return;
 	}
 
 	EndRenderPass();
@@ -2313,6 +2338,17 @@ void GSDeviceVK::RecordPresentAhead(GSTexture* const (&shown)[3])
 	SetInitialState(m_current_command_buffer);
 }
 
+bool GSDeviceVK::ShowsNewPicture() const
+{
+	return std::min(m_shown_picture, GetCurrentFenceCounter()) > m_last_present_fence_counter;
+}
+
+void GSDeviceVK::NoteGpuBehind()
+{
+	if (GSLsfg::IsPresentHeld() && ShowsNewPicture() && !GSLsfg::IsHeldPresentDone(0))
+		GSLsfg::NoteGpuBehind();
+}
+
 void GSDeviceVK::StopRecordingAhead()
 {
 	// The pending commands have not used these, and what they do with them now runs after what was recorded here.
@@ -2334,7 +2370,7 @@ void GSDeviceVK::HoldPresent()
 	StopRecordingAhead();
 	m_held_new_picture |= std::exchange(m_present_has_new_picture, false);
 	m_held_picture = std::max(m_held_picture, std::exchange(m_shown_picture, NOT_SUBMITTED));
-	m_present_has_new_frame = false;
+	m_field_held = true;
 	m_present_held.store(true, std::memory_order_release);
 }
 
@@ -2370,7 +2406,8 @@ bool GSDeviceVK::SubmitAhead(VKSwapChain* present_swap_chain)
 	if (present_swap_chain)
 	{
 		submit_info.waitSemaphoreCount = 1;
-		submit_info.pWaitSemaphores = present_swap_chain->GetImageAvailableSemaphorePtr();
+		submit_info.pWaitSemaphores =
+			GSLsfg::IsPresentHeld() ? GSLsfg::GetHeldSemaphorePtr() : present_swap_chain->GetImageAvailableSemaphorePtr();
 		submit_info.pWaitDstStageMask = &wait_stage;
 		submit_info.signalSemaphoreCount = 1;
 		submit_info.pSignalSemaphores = present_swap_chain->GetRenderingFinishedSemaphorePtr();
@@ -2396,10 +2433,11 @@ void GSDeviceVK::FinishRecordingAhead()
 		StopRecordingAhead();
 		m_held_new_picture = false;
 		m_held_picture = 0;
-		m_present_held.store(false, std::memory_order_release);
+		m_field_held = false;
+		m_present_held.store(GSLsfg::IsPresentHeld(), std::memory_order_release);
 		SubmitAhead(nullptr);
 	}
-	else if (IsPresentHeld())
+	else if (!m_is_presenting)
 	{
 		PresentHeld(FOREVER);
 	}
@@ -2419,7 +2457,16 @@ void GSDeviceVK::PresentHeld(u64 wait_ns)
 		m_next_held_look = now + GetTickFrequency() / 4000;
 	}
 	ScanForCommandBufferCompletion();
-	if (wait_ns != FOREVER && before > m_completed_fence_counter)
+	if (GSLsfg::IsPresentHeld())
+	{
+		if (!GSLsfg::IsHeldPresentDone(wait_ns == FOREVER ? 0 : wait_ns))
+		{
+			if (wait_ns != FOREVER)
+				return;
+			GSLsfg::NoteWait();
+		}
+	}
+	else if (wait_ns != FOREVER && before > m_completed_fence_counter)
 	{
 		if (wait_ns == 0)
 			return;
@@ -2430,6 +2477,11 @@ void GSDeviceVK::PresentHeld(u64 wait_ns)
 	}
 
 	m_present_held.store(false, std::memory_order_release);
+	if (!std::exchange(m_field_held, false))
+	{
+		GSLsfg::PresentHeld();
+		return;
+	}
 	if (!SubmitAhead(m_swap_chain.get()))
 		return;
 	PresentSubmitted(m_swap_chain.get(), true);
@@ -2522,7 +2574,7 @@ void GSDeviceVK::FollowPresentation(VKSwapChain* swap_chain, u32 id, bool new_pi
 }
 #endif
 
-void GSDeviceVK::WaitForPresentBefore(bool new_picture, u64 picture)
+bool GSDeviceVK::WaitForPresentBefore(bool new_picture, u64 picture)
 {
 	// A picture counts once, when it is presented with its draws or first after them. A game that draws every second field
 	// presents it again right away, or the other of its two buffers, with nothing drawn since: such a present always finds
@@ -2540,7 +2592,7 @@ void GSDeviceVK::WaitForPresentBefore(bool new_picture, u64 picture)
 	}
 	const PresentJudgement judgement = JudgePresent(m_unfinished_presents, counts, unfinished, found_behind);
 	if (!judgement.counts)
-		return;
+		return false;
 
 	m_unfinished_presents = judgement.unfinished_presents;
 	const u64 before = std::exchange(m_last_present_fence_counter, picture);
@@ -2548,6 +2600,7 @@ void GSDeviceVK::WaitForPresentBefore(bool new_picture, u64 picture)
 	// keeps the frame just submitted to work on.
 	if (judgement.waits)
 		WaitForSubmission(before);
+	return true;
 }
 
 void GSDeviceVK::CommandBufferCompleted(u32 index)
@@ -3706,7 +3759,8 @@ void GSDeviceVK::Destroy()
 	DestroyShaderChain();
 
 	// Same reasoning for frame generation, whose passes and images are m_device's too; its Shutdown
-	// idles the device before releasing anything.
+	// idles the device before releasing anything. A field that is held may be drawn over a picture that it holds.
+	PresentHeld(FOREVER);
 	GSLsfg::Shutdown();
 
 	EndRenderPass();
@@ -4093,14 +4147,17 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 			// This picture will find that one finished then.
 			ScanForCommandBufferCompletion();
 			m_chain_found_behind |= m_presented_fence_counter > m_completed_fence_counter;
+			NoteGpuBehind();
 		}
 		PresentHeld(FOREVER);
 		if (m_last_submit_failed)
 			return PresentResult::DeviceLost;
 	}
 
-	// Before anything below records a use of the swap chain: this may rebuild it.
-	UpdateFrameGeneration();
+	// Before anything below records a use of the swap chain: this may rebuild it. Not under a field that goes into the
+	// image of a picture frame generation holds: the next picture does it.
+	if (!GSLsfg::IsPresentHeld())
+		UpdateFrameGeneration();
 
 	// SUBOPTIMAL is a success: the image is acquired and presentable. Adreno returns it when the
 	// compositor changes state (the touch overlay redrawing), and rebuilding the swap chain for it
@@ -4211,8 +4268,13 @@ void GSDeviceVK::EndPresent()
 	// present): the finished screen is copied for it HERE, before the overlay goes on, and the overlay
 	// is drawn afresh onto each generated frame, as on the plain path. Copied after, the overlay was
 	// interpolated along with the game and smeared.
+	//
+	// Only for a picture that was not presented before (see WaitForPresentBefore): between a picture and itself there is
+	// nothing to generate.
 	bool screen_captured = false;
-	if (GSLsfg::IsActive() && m_swap_chain && m_present_has_new_frame && !m_present_geometry.plain && GetCurrent())
+	m_present_generates = GSLsfg::IsGenerating() && m_swap_chain && !m_recording_ahead && m_present_has_new_frame &&
+		m_present_has_new_picture && ShowsNewPicture();
+	if (m_present_generates && !m_present_geometry.plain && GetCurrent())
 	{
 		VkCommandBuffer cmd = GetCurrentCommandBuffer();
 		vkCmdEndRenderPass(cmd);
@@ -4283,10 +4345,10 @@ void GSDeviceVK::EndPresent()
 	// is drawn onto those afresh). This runs after this frame's Initialize/Shutdown (UpdateFrameGeneration,
 	// in DoBeginPresent), which may replace the image copied into, and in this frame's command buffer,
 	// where the game texture's layout is tracked.
-	if (GSLsfg::IsActive() && !screen_captured)
+	if (m_present_generates && !screen_captured)
 	{
 		GSTextureVK* const current = static_cast<GSTextureVK*>(GetCurrent());
-		if (m_present_has_new_frame && m_present_geometry.plain && current)
+		if (m_present_geometry.plain && current)
 		{
 			GSLsfg::GameFrame frame;
 			const GSVector4i& src = m_present_geometry.src_rect;
@@ -4345,13 +4407,15 @@ void GSDeviceVK::EndPresent()
 	}
 	SubmitCommandBuffer(m_swap_chain.get());
 	MoveToNextCommandBuffer();
+	m_next_held_look = 0;
+	PresentHeld(0);
 }
 
 void GSDeviceVK::LeaveOutPresentAhead()
 {
 	if (!m_recording_ahead)
 		return;
-	if (IsPresentHeld())
+	if (m_field_held)
 		StopRecordingAhead();
 	else
 		FinishRecordingAhead();

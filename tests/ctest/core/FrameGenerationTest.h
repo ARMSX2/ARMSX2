@@ -100,11 +100,13 @@ protected:
 		g_gs_device->EndPresent();
 	}
 
-	/// The pictures one present puts on the window: the game's, and the generated ones before it.
+	/// The pictures one present puts on the window: the game's, and the generated ones before it. None is held for a GPU
+	/// that has not finished them.
 	size_t Pictures()
 	{
 		const size_t before = FakeVulkan::state.presents.size();
 		Present();
+		g_gs_device->PresentHeld(GSDevice::FOREVER);
 		return FakeVulkan::state.presents.size() - before;
 	}
 

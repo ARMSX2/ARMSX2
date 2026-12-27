@@ -2138,7 +2138,8 @@ public:
 	/// those, and the present after it does not wait for them.
 	virtual void RecordPresentAhead(GSTexture* const (&shown)[3]) {}
 
-	/// A present that was recorded and is kept back because the GPU still works on the present before it.
+	/// A present that is kept back because the GPU still works on the present before it, or, with frame generation, on the
+	/// picture itself.
 	bool IsPresentHeld() const { return m_present_held.load(std::memory_order_acquire); }
 
 	/// Makes that present if the GPU has finished the one before, or finishes it within wait_ns. With FOREVER it is

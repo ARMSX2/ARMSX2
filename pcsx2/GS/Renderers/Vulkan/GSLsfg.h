@@ -140,24 +140,51 @@ namespace GSLsfg
 	/// True while a successful Initialize() is in effect.
 	bool IsActive();
 
+	/// Active, and not leaving the generated pictures out for a while because the GPU was behind with them.
+	bool IsGenerating();
+
+	/// The GPU was still at the last picture and its generated ones when the next picture was ready to be presented.
+	/// When that happens again within a few pictures, generation rests: a generated picture must not make the game's own
+	/// ones late. It rests for longer each time it falls behind again soon after.
+	void NoteGpuBehind();
+	/// The GS thread has to wait for them in the middle of the next picture. A game that reads back waits there for the GPU
+	/// anyway, so it counts as the above only when the game runs below full speed.
+	void NoteWait();
+
+	/// A present that PresentWithGeneration is not called for, and whether it shows a new picture.
+	void NotePlainPresent(bool new_picture);
+
 	/// Present `multiplier - 1` interpolated frames followed by the real one, in place of the
 	/// caller's own present, and acquire the next image.
+	///
+	/// All of them come from one submission, and Android's present waits for the GPU to finish the present before it. So
+	/// only the first is made here. The others are held, and the caller makes them with PresentHeld once the GPU is done,
+	/// or before its next present at the latest. Each has its time on the screen either way.
 	///
 	/// `render_finished` is the semaphore the frame's rendering signals; it is consumed here, so
 	/// the caller must NOT also wait on it. The swapchain's current image index is read at entry
 	/// and used for the final, real present.
 	///
-	/// `frame_has_new_content` must be false when this present carries no freshly rendered game
-	/// frame — a pause-menu repaint of the previous one, a blank the GS produced nothing for, a
-	/// boot screen before any output exists. Interpolating those invents motion between two
-	/// frames the game never drew, and it costs the same GPU time as a real one. The frame
-	/// history is dropped when it is false, so the pair either side of the gap is never stitched
-	/// together into one bogus in-between frame.
+	/// Only for a picture the game has just drawn, not for a pause-menu repaint of the previous
+	/// one, a blank the GS produced nothing for, a boot screen before any output exists, or a field
+	/// that shows the last picture again. Interpolating those invents motion the game never drew, or
+	/// none at all, and it costs the same GPU time as a real one.
 	///
 	/// Returns false if generation could not run this frame, in which case NOTHING was presented
 	/// or consumed and the caller must fall through to its ordinary present path.
-	bool PresentWithGeneration(VkQueue present_queue, VKSwapChain* swap_chain, VkSemaphore render_finished,
-		bool frame_has_new_content);
+	bool PresentWithGeneration(VkQueue present_queue, VKSwapChain* swap_chain, VkSemaphore render_finished);
+
+	/// Presents of the last PresentWithGeneration are held.
+	bool IsPresentHeld();
+	/// Whether the GPU has finished the pictures of the held presents, or does within wait_ns.
+	bool IsHeldPresentDone(u64 wait_ns);
+	/// Makes the held presents, and acquires the next image.
+	void PresentHeld();
+	/// For a present that takes the place of the held real picture, with the image that one is in: the semaphore to wait for
+	/// before drawing into it, and then the present's time on the screen (0 for none). ReplaceHeldPresent makes the held
+	/// presents of generated pictures, which come first.
+	const VkSemaphore* GetHeldSemaphorePtr();
+	VkPresentTimeGOOGLE ReplaceHeldPresent();
 
 	/// The game's own frame, before it was scaled to the screen, and how the present drew it.
 	struct GameFrame

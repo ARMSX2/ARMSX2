@@ -493,6 +493,7 @@ void GSTextureVK::FinishUpload(const GSVector4i& r, int level, u32 upload_pitch,
 	// if we're an rt and have been cleared, and the full rect isn't being uploaded, do the clear
 	if (IsRenderTarget())
 	{
+		SetWriteFenceCounter(GSDeviceVK::GetInstance()->GetCurrentFenceCounter());
 		if (!r.eq(GSVector4i(0, 0, m_size.x, m_size.y)))
 			CommitClear(cmdbuf);
 		else
