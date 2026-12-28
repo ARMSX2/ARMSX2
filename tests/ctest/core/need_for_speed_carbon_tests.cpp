@@ -273,6 +273,10 @@ TEST(GamePanels, CarbonTurnsItsMapWhenThePlayerWantsIt)
 	GuestMemory mem = InARace();
 	mem.Put<u32>(0x645f40, 0);
 	EXPECT_EQ(turned(mem, AROUND, 90), -900) << "without a profile, as the game starts";
+	mem = InFreeRoam();
+	mem.Put<u32>(0x647760, 0);
+	mem.Put(0xf14, RACE); // where a status at 0 would have its race
+	EXPECT_EQ(turned(mem, AROUND, 90), -900) << "without a status there is no race";
 }
 
 TEST(GamePanels, CarbonReadsTheCar)
