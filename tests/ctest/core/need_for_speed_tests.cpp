@@ -73,6 +73,7 @@ namespace
 		mem.Put<u32>(0x5711dc, MAP);
 		mem.Put<u32>(MAP, MAP); // no marks yet
 		mem.Put<u32>(MAP + 0x14, MAP_TRACK);
+		mem.Put<u32>(0x573458, MAP_TRACK);
 		mem.Put<s16>(MAP_TRACK + 0x8a, 4000);
 		mem.Put(MAP_TRACK + 0xac, 0.0f);
 		mem.Put(MAP_TRACK + 0xb0, 1000.0f);
@@ -621,11 +622,33 @@ TEST(GamePanels, Underground2DrivesOnWithoutAMap)
 		EXPECT_EQ(f[Scene], 0);
 		EXPECT_EQ(f[Nearby], 0);
 	};
-	without(0x5711dc, u32(0));
-	without(MAP + 0x14, u32(0));
+	without(0x573458, u32(0));
 	without(MAP_TRACK + 0xb4, 0.0f);
 	without(MAP_TRACK + 0xb4, NOT_A_NUMBER);
 	without(CAR + 0x50, NOT_A_NUMBER);
+	GuestMemory drag = InARace();
+	EXPECT_NE(drag.Read(GAME)[Scene], 0);
+	drag.Put<u32>(0x5711dc, 0);
+	EXPECT_EQ(drag.Read(GAME)[Scene], 0);
+}
+
+TEST(GamePanels, Underground2KeepsItsMapWhileTheGameMakesANewOne)
+{
+	// Around the city the game makes its small map anew when there are other signs to show. It has none for a frame, or one that is wiped.
+	GuestMemory mem = InTheCity();
+	const Frame before = mem.Read(GAME);
+	const auto expect_the_same = [&](const char* what) {
+		const Frame f = mem.Read(GAME);
+		EXPECT_EQ(f[Scene], 4000) << what;
+		EXPECT_EQ(f[East], before[East]) << what;
+		EXPECT_EQ(f[North], before[North]) << what;
+		EXPECT_EQ(f[Nearby], 0) << what;
+	};
+	mem.Put<u32>(MAP, 0xeeeeeeee);
+	mem.Put<u32>(MAP + 0x14, 0xeeeeeeee);
+	expect_the_same("wiped");
+	mem.Put<u32>(0x5711dc, 0);
+	expect_the_same("none");
 }
 
 namespace

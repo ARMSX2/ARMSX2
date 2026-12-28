@@ -423,7 +423,7 @@ namespace GamePanels
 		namespace Underground2
 		{
 			constexpr u32 PLAYER = 0x573848, RACE = 0x573a28, CARS = 0x5737e0, MINIMAP = 0x5711dc, PACKS = 0x56fa58;
-			constexpr u32 TRACK = 0x548600, RACE_KIND = 0x548614, ONE_WAY = 0x548618, PLAYERS = 0x548624, DRIFTERS = 0x571f38;
+			constexpr u32 TRACK = 0x548600, TRACK_DATA = 0x573458, RACE_KIND = 0x548614, ONE_WAY = 0x548618, PLAYERS = 0x548624, DRIFTERS = 0x571f38;
 			constexpr u32 MODE = 0x510d50; // 1 is the career
 			constexpr u32 CLOCK = 0x5725e0;
 			constexpr s32 NEVER = INT32_MAX; // a time that is not set
@@ -715,8 +715,10 @@ namespace GamePanels
 			/// Where he is on the map, and what the game marks on its own.
 			void ReadMap(const Memory& m, u32 car, Frame& f)
 			{
-				const u32 minimap = m.Object(MINIMAP), track = minimap ? m.Object(minimap + 0x14) : 0;
-				if (!track)
+				// A drag has no map. Around the city there always is one, but the game makes it anew when there are other signs to show, and
+				// has none for a frame. That only takes the signs away.
+				const u32 minimap = m.Object(MINIMAP), track = m.Object(TRACK_DATA);
+				if (!minimap && m.Read(RACE_KIND))
 					return;
 				const Square map{m.Read<float>(track + 0xac), m.Read<float>(track + 0xb0), m.Read<float>(track + 0xb4)};
 				const float east = m.Read<float>(car + 0x50), north = m.Read<float>(car + 0x54);
@@ -741,7 +743,7 @@ namespace GamePanels
 				const float goal_east = m.Read<float>(0x4fb430), goal_north = m.Read<float>(0x4fb434);
 				const bool chase = m.Read(MODE) == 1 && m.Read(0x4f3518) != 0; // then the others are not on the map
 
-				u32 item = m.Object(minimap);
+				u32 item = minimap ? m.Object(minimap) : 0;
 				for (int i = 0; i < 110 && item && item != minimap; i++, item = m.Object(item))
 				{
 					const u32 look = m.Object(item + 0x1c), kind = look ? m.Read(look + 4) : 0;
