@@ -3,7 +3,6 @@
 
 package com.armsx2.gamepanel
 
-import android.graphics.Paint
 import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
 import com.armsx2.i18n.I18n
@@ -32,6 +31,7 @@ internal class GodfatherGauges : GameGauges() {
     override val changing: Int get() = TEXTS_AND_PLACES
     override fun painted(v: GamePanelFrame): Int = v[Field.Words]
     override val bar = BarColours(BLACK, PALE, BRIGHT)
+    override val gameFont: GameFont get() = LETTERS
 
     /** Whether the map is as near as in the game's menu, and whether the list has the weapons although there is something to do. */
     private var near = false
@@ -83,25 +83,6 @@ internal class GodfatherGauges : GameGauges() {
     private fun Pen.cut(c: Cut, x: Float, y: Float, w: Float, h: Float, color: Int = 0) =
         pictures.part(canvas, c.from, c.x, c.y, c.x2, c.y2, x, y, w, h, color)
 
-    /** Writes in the game's letters, on the baseline [y], with capitals of the height [h]. Returns how wide it is. */
-    private fun Pen.write(
-        s: String, x: Float, y: Float, h: Float, color: Int = PALE, align: Paint.Align = Paint.Align.LEFT, room: Float = Float.MAX_VALUE,
-        title: Boolean = false,
-    ): Float {
-        val text = if (title) s.uppercase(Locale.US) else s
-        val sheet = if (title) HEADLINE else LETTERS
-        val wide = pictures.width(sheet, text)
-        if (wide > 0) {
-            val k = h / if (title) 40f else 56f
-            val slim = min(1f, room / (wide * k))
-            val w = wide * k * slim
-            val from = if (align == RIGHT) x - w else if (align == CENTER) x - w / 2 else x
-            if (pictures.text(canvas, sheet, text, from, y - (if (title) 60f else 76f) * k, sheet.width * k * slim, sheet.height * k, color)) return w
-        }
-        label(text, x, y, h * 1.38f, color, align, bold = true, width = room)
-        return min(room, paint.measureText(text))
-    }
-
     /** The grey frame of the game's menus, with nothing in it. */
     private fun Pen.frame(x: Float, y: Float, w: Float, h: Float, inside: Int = PANEL) {
         box(x, y, w, h, FRAME, 0f)
@@ -112,7 +93,7 @@ internal class GodfatherGauges : GameGauges() {
     /** A black tab with a title, on the upper edge of a frame. */
     private fun Pen.tab(s: String, x: Float, y: Float, w: Float, color: Int = PALE) {
         box(x, y, w, TAB, BLACK, 0f)
-        write(s, x + w / 2, y + 35f, 23f, color, CENTER, w - 30f, title = true)
+        label(s, x + w / 2, y + 35f, 32f, color, CENTER, width = w - 30f, font = HEADLINE)
     }
 
     // ---- The page ----
@@ -181,7 +162,7 @@ internal class GodfatherGauges : GameGauges() {
         onTap(x, y, w, h) { near = !near }
 
         box(inX, y + 7f, inW, TAB, BLACK, 0f)
-        write(HOODS[v[Field.Room]] ?: "New York", inX + 16f, y + 42f, 25f, room = w * .56f, title = true)
+        label(HOODS[v[Field.Room]] ?: "New York", inX + 16f, y + 42f, 35f, PALE, width = w * .56f, font = HEADLINE)
         label(I18n.get("secondScreen.gauges.tapZoom"), inX + inW - 16f, y + 42f, 28f, FAINT, RIGHT, bold = true, width = w * .36f)
         strip(v, inX, y + h - 7f - STRIP, inW)
     }
@@ -215,8 +196,8 @@ internal class GodfatherGauges : GameGauges() {
         if (place.isNotEmpty()) {
             // The badges take the rest.
             val room = w - 5 * 40f - 38f
-            write(place, x + 14f, y + 42f, 27f, BLACK, room = room * if (floor.isEmpty()) 1f else .64f)
-            if (floor.isNotEmpty()) write(floor, x + 14f + room, y + 42f, 27f, BLACK, RIGHT, room * .33f)
+            label(place, x + 14f, y + 42f, 38f, BLACK, width = room * if (floor.isEmpty()) 1f else .64f)
+            if (floor.isNotEmpty()) label(floor, x + 14f + room, y + 42f, 38f, BLACK, RIGHT, width = room * .33f)
         }
         for (i in 0 until 5) {
             val at = x + w - 12f - (5 - i) * 40f
@@ -248,7 +229,7 @@ internal class GodfatherGauges : GameGauges() {
             val step = (shield - 4f) / LEVELS.size
             for (n in LEVELS.indices)
                 box(from + wide + 14f, high + 2f + (LEVELS.size - 1 - n) * step, 34f, step - 4f, if (n <= level) LEVELS[n] else OFF, 0f)
-            write(family.name, left + each / 2, y + h - 28f, 25f, if (all shr 8 and 1 != 0) BRIGHT else PALE, CENTER, each - 14f)
+            label(family.name, left + each / 2, y + h - 28f, 35f, if (all shr 8 and 1 != 0) BRIGHT else PALE, CENTER, width = each - 14f)
         }
     }
 
@@ -262,7 +243,7 @@ internal class GodfatherGauges : GameGauges() {
         val shield = high * CREST.w / CREST.h
         val left = x + 96f
         val under = y + 96f
-        write("$%,d".format(Locale.US, v[Field.Money]), x + w, y + 66f, 50f, align = RIGHT, room = w - shield - 14f, title = true)
+        label("$%,d".format(Locale.US, v[Field.Money]), x + w, y + 66f, 70f, PALE, RIGHT, width = w - shield - 14f, font = HEADLINE)
         val most = v[Field.Capacity].coerceAtLeast(1)
         val health = v[Field.Health].toFloat() / most
         val healing = v[Field.Healing].toFloat() / most
@@ -277,10 +258,10 @@ internal class GodfatherGauges : GameGauges() {
             canvas.drawRect(left, under + 2 * k, left + 115 * k, under + 20 * k, paint)
             canvas.drawRect(left, under + 20 * k, left + 115 * k, under + 36 * k, paint)
         }
-        write("${v[Field.Level]}", left + 100 * k, under + 28 * k + 15f, 30f, align = CENTER, room = 24 * k, title = true)
+        label("${v[Field.Level]}", left + 100 * k, under + 28 * k + 15f, 42f, PALE, CENTER, width = 24 * k, font = HEADLINE)
                 cut(CREST, x, y, shield, high)
-        write(RANKS[v[Field.Rank].coerceIn(RANKS.indices)], x, y + high + 42f, 27f, FAINT, room = w * .44f)
-        write(line(3), x + w, y + high + 42f, 27f, FAINT, RIGHT, room = w * .52f)
+        label(RANKS[v[Field.Rank].coerceIn(RANKS.indices)], x, y + high + 42f, 38f, FAINT, width = w * .44f)
+        label(line(3), x + w, y + high + 42f, 38f, FAINT, RIGHT, width = w * .52f)
     }
 
     // ---- What he carries ----
@@ -290,15 +271,15 @@ internal class GodfatherGauges : GameGauges() {
         val at = v[Field.Selected]
         val slot = if (at in 0 until WEAPONS) v.values[Field.Points.ordinal + CARRIED_AT + at] else 0
         if (slot == 0) {
-            write("Unarmed", x + 24f, y + h / 2 + 16f, 32f, FAINT)
+            label("Unarmed", x + 24f, y + h / 2 + 16f, 45f, FAINT)
             return
         }
-        write(line(2).ifEmpty { line(NAMES + at) }, x + 24f, y + 46f, 28f, room = w - 48f)
+        label(line(2).ifEmpty { line(NAMES + at) }, x + 24f, y + 46f, 39f, PALE, width = w - 48f)
         if (slot shr 24 and 1 != 0) {
-            val end = write("${v[Field.Clip]}", x + 24f, y + h - 24f, 52f, if (v[Field.Clip] == 0) BRIGHT else PALE)
-            write("${v[Field.Reserve]}", x + 24f + end + 28f, y + h - 24f, 36f, FAINT)
+            val end = label("${v[Field.Clip]}", x + 24f, y + h - 24f, 73f, if (v[Field.Clip] == 0) BRIGHT else PALE)
+            label("${v[Field.Reserve]}", x + 24f + end + 28f, y + h - 24f, 51f, FAINT)
         } else if (slot shr 8 and 0xffff > 1) {
-            write("${slot shr 8 and 0xffff}", x + 24f, y + h - 24f, 52f)
+            label("${slot shr 8 and 0xffff}", x + 24f, y + h - 24f, 73f, PALE)
         }
     }
 
@@ -318,8 +299,8 @@ internal class GodfatherGauges : GameGauges() {
                 val held = at == v[Field.Selected]
                 val count = slot shr 8 and 0xffff
                 val gun = slot shr 24 and 1 != 0
-                val end = if (gun || count > 1) write("$count", x + w - 24f, base, 25f, if (held) BRIGHT else PALE, RIGHT) + 20f else 0f
-                write(line(NAMES + at), x + 24f, base, 25f, if (held) BRIGHT else PALE, room = w - 48f - end)
+                val end = if (gun || count > 1) label("$count", x + w - 24f, base, 35f, if (held) BRIGHT else PALE, RIGHT) + 20f else 0f
+                label(line(NAMES + at), x + 24f, base, 35f, if (held) BRIGHT else PALE, width = w - 48f - end)
             }
         } else {
             tab("Objectives", x + 7f, y + 7f, w - 14f)
@@ -330,27 +311,21 @@ internal class GodfatherGauges : GameGauges() {
 
     /** All in the largest letters that let them fit. */
     private fun Pen.goals(goals: List<String>, x: Float, y: Float, w: Float, room: Float) {
-        fun wide(s: String, h: Float): Float {
-            val wide = pictures.width(LETTERS, s)
-            if (wide > 0) return wide * h / 56f
-            paint.textSize = h * 1.38f
-            return paint.measureText(s)
-        }
-        var size = 28f
+        var size = 39f
         var rows = emptyList<List<String>>()
         while (true) {
-            rows = goals.map { wrapped(it.drop(1), w - 40f) { s -> wide(s, size) } }
-            if (size <= 23f || rows.sumOf { it.size } * size * 1.6f + rows.size * 12f <= room) break
+            rows = goals.map { labelLines(it.drop(1), size, w - 40f) }
+            if (size <= 32f || rows.sumOf { it.size } * size * LEADING + rows.size * 12f <= room) break
             size -= 1f
         }
-        var base = y + size + 16f
+        var base = y + size * .71f + 16f
         for ((i, texts) in rows.withIndex()) {
             val done = goals[i][0] == '+'
-            if (done) cut(CHECK, x - 4f, base - 28f, 34f, 34f) else box(x + 4f, base - size * .8f, 16f, 16f, RED, 0f)
+            if (done) cut(CHECK, x - 4f, base - 28f, 34f, 34f) else box(x + 4f, base - size * .57f, 16f, 16f, RED, 0f)
             for (text in texts) {
                 if (base > y + room) return
-                write(text, x + 40f, base, size, if (done) FAINT else PALE, room = w - 40f)
-                base += size * 1.6f
+                label(text, x + 40f, base, size, if (done) FAINT else PALE, width = w - 40f)
+                base += size * LEADING
             }
             base += 12f
         }
@@ -419,30 +394,20 @@ internal class GodfatherGauges : GameGauges() {
             Family("Corleone", 0, 113), Family("Tattaglia", 4, 0), Family("Barzini", 1, 36), Family("Cuneo", 2, 72), Family("Stracci", 3, 108),
         )
 
-        val LETTERS = Sheet(
-            "letters", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,:;/+-%&'!?()$\"", 16, 56, 96, shaped = true, gap = 6, space = 16,
+        val LETTERS = GameFont(
+            "letters", GameFont.Grid("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,:;/+-%&'!?()$\"", 16, 56, 96),
+            capital = 56f, base = 76f, gap = 6, space = 16, steady = true,
         )
-        val HEADLINE = Sheet("headline", "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.,:/+-%&'!?()$", 16, 80, 80, shaped = true, gap = 7, space = 26)
+        val HEADLINE = GameFont(
+            "headline", GameFont.Grid("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.,:/+-%&'!?()$", 16, 80, 80),
+            capital = 40f, base = 60f, gap = 7, space = 26, steady = true, capitals = true,
+        )
+
+        /** From one line of the goals to the next, for a size of 1. */
+        private const val LEADING = 1.14f
 
         private val CREST = Cut(113, 128, 146, 176)
         private val BADGE = Cut(1, 185, 20, 204)
         private val CHECK = Cut(22, 187, 38, 203)
-
-        /** A text in as many lines as it needs, with [measure] for how wide a text is. A word is never cut. */
-        fun wrapped(text: String, room: Float, measure: (String) -> Float): List<String> {
-            val lines = ArrayList<String>()
-            var line = ""
-            for (word in text.split(' ').filter { it.isNotEmpty() }) {
-                val longer = if (line.isEmpty()) word else "$line $word"
-                if (line.isNotEmpty() && measure(longer) > room) {
-                    lines += line
-                    line = word
-                } else {
-                    line = longer
-                }
-            }
-            if (line.isNotEmpty()) lines += line
-            return lines
-        }
     }
 }

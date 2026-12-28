@@ -230,7 +230,7 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
         val room = h - HEAD - 22f
         val name = if (above) 0f else w * .26f
         fun measured(size: Float) = goals.map { goal ->
-            GodfatherGauges.wrapped(goal.second, w - name - 48f) { s ->
+            wrapped(goal.second, w - name - 48f) { s ->
                 val wide = wide(LETTERS, s)
                 if (wide > 0) wide * size / 56f else { paint.textSize = size * 1.38f; paint.measureText(s) }
             }

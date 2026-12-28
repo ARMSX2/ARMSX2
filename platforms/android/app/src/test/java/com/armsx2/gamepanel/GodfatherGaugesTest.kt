@@ -133,12 +133,6 @@ class GodfatherGaugesTest {
         assertEquals(7, gauges.painted(playing()))
     }
 
-    @Test fun linesAreCutBetweenWords() {
-        val wide = { s: String -> s.length * 10f }
-        assertEquals(listOf("one two", "three", "seventeen"), GodfatherGauges.wrapped("one two  three seventeen", 80f, wide))
-        assertEquals(emptyList<String>(), GodfatherGauges.wrapped(" ", 80f, wide))
-    }
-
     @Test fun nothingOutOfTheOrdinaryBreaksThePage() {
         for (height in listOf(800f, 896f, 1048f)) {
             for (value in listOf(0, -1, 1000, Int.MIN_VALUE, Int.MAX_VALUE)) {
