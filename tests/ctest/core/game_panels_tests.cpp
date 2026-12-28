@@ -44,6 +44,7 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 	EXPECT_EQ(Identify("SLES-53558", 0x1FA82CDF), Game::MostWantedEurope2);
 	EXPECT_EQ(Identify("SLES-53559", 0xCA2A1B04), Game::MostWantedEurope);
 	EXPECT_EQ(Identify("SLES-53857", 0x805C3B3A), Game::MostWantedEurope);
+	EXPECT_EQ(Identify("SLES-51967", 0xFDA10318), Game::Underground);
 
 	EXPECT_EQ(Identify("SLUS-20552", 0x248E6127), Game::None);
 	EXPECT_EQ(Identify("SLES-51061", 0x248E6126), Game::None);

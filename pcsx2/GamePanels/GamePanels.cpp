@@ -131,6 +131,7 @@ namespace GamePanels
 			{"SLES-53559", 0xCA2A1B04, Game::MostWantedEurope, MOST_WANTED_EUROPE_PANEL},
 			{"SLES-53857", 0x805C3B3A, Game::MostWantedEurope, MOST_WANTED_EUROPE_PANEL}, // the Black Edition
 			{"SLES-53558", 0x1FA82CDF, Game::MostWantedEurope2, MOST_WANTED_EUROPE_2_PANEL},
+			{"SLES-51967", 0xFDA10318, Game::Underground, UNDERGROUND_PANEL}, // with everything where the US program has it
 		};
 	} // namespace
 

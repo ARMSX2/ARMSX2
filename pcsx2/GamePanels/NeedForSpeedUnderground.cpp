@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Need for Speed: Underground, the US disc.
+// Need for Speed: Underground, the US disc and the European one.
 
 #include "GamePanels/NeedForSpeed.h"
 
