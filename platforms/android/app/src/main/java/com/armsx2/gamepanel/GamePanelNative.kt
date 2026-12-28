@@ -167,6 +167,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     FatalFrame(::FatalFrameGauges),
     KungFuPanda(::KungFuPandaGauges),
     GuitarHero(::GuitarHeroGauges),
+    JustCause(::JustCauseGauges),
+    JustCauseEurope(::JustCauseGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

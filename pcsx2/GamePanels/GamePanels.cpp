@@ -189,6 +189,8 @@ namespace GamePanels
 			{"SLUS-20388", 0x339A0B8C, Game::FatalFrame, FATAL_FRAME_PANEL},
 			{"SLUS-21757", 0x436D2C83, Game::KungFuPanda, KUNG_FU_PANDA_PANEL},
 			{"SLUS-21672", 0xA46E2D44, Game::GuitarHero, GUITAR_HERO_PANEL},
+			{"SLUS-21436", 0x34C62B5C, Game::JustCause, JUST_CAUSE_PANEL},
+			{"SLES-54137", 0x5CC61637, Game::JustCauseEurope, JUST_CAUSE_EUROPE_PANEL},
 		};
 	} // namespace
 

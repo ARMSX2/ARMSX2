@@ -117,6 +117,7 @@ set(pcsx2Sources
 	GamePanels/Jak.cpp
 	GamePanels/JakX.cpp
 	GamePanels/Katamari.cpp
+	GamePanels/JustCause.cpp
 	GamePanels/GuitarHero.cpp
 	GamePanels/KungFuPanda.cpp
 	GamePanels/FatalFrame.cpp

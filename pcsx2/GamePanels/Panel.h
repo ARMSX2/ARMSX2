@@ -249,6 +249,7 @@ namespace GamePanels
 	extern const Panel APE_ESCAPE_2_PANEL;
 	extern const Panel MANHUNT_2_PANEL, MANHUNT_2_EUROPE_PANEL;
 	extern const Panel SOPRANOS_PANEL;
+	extern const Panel JUST_CAUSE_PANEL, JUST_CAUSE_EUROPE_PANEL;
 	extern const Panel GUITAR_HERO_PANEL;
 	extern const Panel KUNG_FU_PANDA_PANEL;
 	extern const Panel FATAL_FRAME_PANEL;

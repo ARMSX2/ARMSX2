@@ -94,6 +94,11 @@ class PageHeightTest {
         PanelGame.GuitarHero to frame(
             Field.Score to 2147483647, Field.Factor to 8, Field.Progress to 10, Field.Shown to 1,
         ),
+        PanelGame.JustCause to frame(
+            Field.Altitude to 500, Field.Height to 205, Field.Reach to 99999, Field.Miles to 1,
+            Field.Wanted to 5, Field.Heat to 3, Field.Points to 255,
+        ),
+        PanelGame.JustCauseEurope to frame(Field.Altitude to -1, Field.Reach to 1858, Field.Wanted to 2),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),
