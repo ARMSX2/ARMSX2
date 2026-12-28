@@ -178,6 +178,7 @@ namespace GamePanels
 			{"SCES-50408", 0x326339BF, Game::PaRappa2Europe, PARAPPA_2_EU_PANEL},
 			{"SLUS-20238", 0x103B5706, Game::WrathOfCortex, WRATH_OF_CORTEX_PANEL},
 			{"SLUS-20238", 0x5188ABCA, Game::WrathOfCortexRevised, WRATH_OF_CORTEX_REVISED_PANEL},
+			{"SLUS-21778", 0xCDE9832D, Game::Dokapon, DOKAPON_PANEL},
 		};
 	} // namespace
 

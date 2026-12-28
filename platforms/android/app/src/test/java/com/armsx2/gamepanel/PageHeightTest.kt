@@ -61,6 +61,11 @@ class PageHeightTest {
             Field.Score to 100, Field.PrimaryDone to 999, Field.Targets to 999, Field.Lives to 99, Field.Crystals to 25, Field.Progress to 106,
         ).put(0, "THE LONGEST NAME OF A LEVEL"),
         PanelGame.WrathOfCortexRevised to frame(Field.Score to 0, Field.Lives to 9).put(0, "BOSS"),
+        PanelGame.Dokapon to frame(
+            Field.Health to 9999, Field.Capacity to 9999, Field.Day to 6, Field.Members to 4, Field.Level to 99,
+            Field.Rank to 4, Field.Money to -999999999,
+        ).put(0, 999, 999, 999, 999, 999).put(11, "Alexander").put(25, "Supernova").put(39, "Explorer").put(53, "Navigator")
+            .put(23, 99).put(37, 99).put(51, 99),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

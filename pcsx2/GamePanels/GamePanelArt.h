@@ -32,6 +32,7 @@ namespace GamePanels
 		HighTopLocal, // the same with the palette in GS memory
 		Upload32, // like Upload, but as a 32-bit picture whatever the depth; a square, or pages (128 by 128 of 4 bits) one beside the other
 		Sheet, // like Pages, but with the palette in a transfer of its own, without gaps between its rows
+		Indexed, // rows in main memory with the palette still in index order, before the game prepares it for the GS
 	};
 
 	/// An address in the memory that is read. In main memory it can be relative to a pointer the game keeps at a fixed

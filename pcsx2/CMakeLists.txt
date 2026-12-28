@@ -117,6 +117,7 @@ set(pcsx2Sources
 	GamePanels/Jak.cpp
 	GamePanels/JakX.cpp
 	GamePanels/Katamari.cpp
+	GamePanels/Dokapon.cpp
 	GamePanels/WrathOfCortex.cpp
 	GamePanels/PaRappa.cpp
 	GamePanels/TekkenTag.cpp

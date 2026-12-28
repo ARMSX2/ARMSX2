@@ -235,7 +235,7 @@ namespace GamePanels
 		for (int i = 0; i < colours; i++)
 		{
 			// In a palette of 256 the GS swaps the second and the third 8 of every 32 colours.
-			int from = colours == 256 ? (i & ~24) | ((i & 8) << 1) | ((i & 16) >> 1) : i;
+			int from = colours == 256 && t.layout != Layout::Indexed ? (i & ~24) | ((i & 8) << 1) | ((i & 16) >> 1) : i;
 			const int stride = PaletteWidth(t);
 			if (PaletteInGraphics(t))
 				from = Position(from % stride, from / stride, stride, 32);
@@ -273,7 +273,7 @@ namespace GamePanels
 			for (int x = 0; x < t.width; x++)
 			{
 				int p = y * width + x;
-				if (t.layout != Layout::Linear)
+				if (t.layout != Layout::Linear && t.layout != Layout::Indexed)
 					p = Position(x, y, width, IsHigh(t) ? 32 : t.depth);
 				if (!sent.empty())
 				{

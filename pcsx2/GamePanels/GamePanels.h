@@ -169,6 +169,7 @@ namespace GamePanels
 		PaRappa2Europe,
 		WrathOfCortex,
 		WrathOfCortexRevised,
+		Dokapon,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

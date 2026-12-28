@@ -107,6 +107,7 @@ add_pcsx2_test(core_test
 	jak_tests.cpp
 	jak_x_tests.cpp
 	katamari_tests.cpp
+	dokapon_tests.cpp
 	wrath_of_cortex_tests.cpp
 	pa_rappa_tests.cpp
 	tekken_tag_tests.cpp
