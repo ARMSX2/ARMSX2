@@ -5,7 +5,6 @@ package com.armsx2.gamepanel
 
 import android.graphics.Bitmap
 import android.graphics.LinearGradient
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import com.armsx2.i18n.I18n
@@ -89,6 +88,7 @@ internal class AllianceGauges : GameGauges() {
     }
 
     override val bar = BarColours(NIGHT, LIGHT, SKY)
+    override val gameFont: GameFont get() = LETTERS
 
     override fun Pen.ground() {
         canvas.drawColor(NIGHT)
@@ -126,7 +126,7 @@ internal class AllianceGauges : GameGauges() {
     private fun Pen.header(v: GamePanelFrame) {
         band(0f, top, GamePanelFit.WIDTH.toFloat(), HEAD, BAND_DARK, BAND)
         line(0f, top + HEAD, GamePanelFit.WIDTH.toFloat(), top + HEAD, SKY, 5f)
-        headline(line("goals", 0, LINE).ifEmpty { "ULTIMATE ALLIANCE" }, EDGE + 4, top + 8, HEAD - 14, 860f)
+        label(title(line("goals", 0, LINE).ifEmpty { "ULTIMATE ALLIANCE" }), EDGE + 4, top + 56, 59f, LIGHT, width = 860f, font = CAPITALS)
         val coins = "%,d".format(java.util.Locale.ROOT, v[Field.Money])
         // The box that the game shows them in when they change.
         val size = HEAD - 8
@@ -135,7 +135,7 @@ internal class AllianceGauges : GameGauges() {
         box(x, top + 7, wide - size * .7f, size - 6, STEEL, 4f)
         box(x + 5, top + 12, wide - size * .7f, size - 16, Pen.BLACK, 0f)
         if (!part(COINS, END - size, top + 4, size)) disc(END - size / 2, top + HEAD / 2, size * .4f, YELLOW)
-        words(coins, END - size - 8, top + (HEAD - 48) / 2, 48f, YELLOW, wide - size - 24, Pen.RIGHT)
+        label(coins, END - size - 8, top + HEAD / 2 + 12, 34f, YELLOW, Pen.RIGHT, width = wide - size - 24)
     }
 
     // ---- The map ----
@@ -182,7 +182,7 @@ internal class AllianceGauges : GameGauges() {
         frame(x, y, w, h)
         if (close > whole) {
             if (!isNear) // there the walls would be behind it
-                words(I18n.get("secondScreen.gauges.tapZoom"), x + PAD, y + h - HINT - 8, HINT, FAINT, w / 2)
+                label(I18n.get("secondScreen.gauges.tapZoom"), x + PAD, y + h - 16, HINT, FAINT, width = w / 2)
             onTap(x, y, w, h, holds = false) { near = !near }
         }
     }
@@ -218,35 +218,35 @@ internal class AllianceGauges : GameGauges() {
         panel(x, y, w, h)
         band(x + 4, y + 4, w - 8, TITLE, SKY_DARK, SKY)
         val count = v[Field.Goals].coerceIn(0, GOAL_COUNT)
-        words("OBJECTIVES", x + PAD, y + 6, TITLE - 4, LIGHT, w * .6f)
+        label("OBJECTIVES", x + PAD, y + 37, 29f, LIGHT, width = w * .6f)
         // Not all of them fit below the map.
         if (count > 1 || listing) {
-            words(if (listing) "MAP" else "ALL $count", x + w - PAD, y + 6, TITLE - 4, LIGHT, w * .3f, Pen.RIGHT)
+            label(if (listing) "MAP" else "ALL $count", x + w - PAD, y + 37, 29f, LIGHT, Pen.RIGHT, width = w * .3f)
             onTap(x, y, w, h, holds = false) { listing = !listing }
         }
         if (count == 0) {
-            words("NONE", x + PAD, y + TITLE + 14, TEXT, FAINT)
+            label("NONE", x + PAD, y + TITLE + 44, TEXT, FAINT)
             return
         }
-        var at = y + TITLE + 12
-        val end = y + h - 8
+        var at = y + TITLE + 42
+        val end = y + h - 18
         for (i in 0 until count) {
             val state = v.values[Field.Points.ordinal + GOALS_AT + i]
             val most = state and 0xff
             val done = if (most > 0) "${state ushr 8 and 0xff}/$most" else ""
-            val lines = wrapped(line("goals", 2 + 2 * i, LINE), TEXT, w - 2 * PAD, 4)
-            val size = TEXT * LEADING
-            if (at + TEXT > end) break
+            val lines = labelLines(line("goals", 2 + 2 * i, LINE), TEXT, w - 2 * PAD, 4)
+            if (at > end) break
             val extra = state and EXTRA != 0
-            words(line("goals", 1 + 2 * i, LINE).ifEmpty { "OBJECTIVE ${i + 1}" }, x + PAD, at, TEXT, if (extra) FAINT_SKY else YELLOW, w - 2 * PAD - if (done.isEmpty()) 0f else 120f)
-            if (done.isNotEmpty()) words(done, x + w - PAD, at, TEXT, YELLOW, 110f, Pen.RIGHT)
-            at += size
+            val room = w - 2 * PAD - if (done.isEmpty()) 0f else 120f
+            label(line("goals", 1 + 2 * i, LINE).ifEmpty { "OBJECTIVE ${i + 1}" }, x + PAD, at, TEXT, if (extra) FAINT_SKY else YELLOW, width = room)
+            if (done.isNotEmpty()) label(done, x + w - PAD, at, TEXT, YELLOW, Pen.RIGHT, width = 110f)
+            at += TEXT * LEADING
             for (text in lines) {
-                if (at + TEXT > end) break
-                words(text, x + PAD, at, TEXT, LIGHT, w - 2 * PAD)
-                at += size
+                if (at > end) break
+                label(text, x + PAD, at, TEXT, LIGHT, width = w - 2 * PAD)
+                at += TEXT * LEADING
             }
-            at += TEXT * .4f
+            at += 16f
             if (!all) break
         }
     }
@@ -282,14 +282,16 @@ internal class AllianceGauges : GameGauges() {
         val left = rx + ring + 16
         val edge = x + w - PAD - 2
         val row = (h - 14) / 4
-        val text = min(row * 1.08f, 44f)
+        val text = min(row * .76f, 31f)
         val name = line("heroes", index, NAME).ifEmpty { "HERO ${index + 1}" }
         // Points that wait to be spent on powers.
         val points = value(Hero.LEVEL) ushr 8
         val taken = 120 + if (points > 0) POINTS_WIDE else 0f
-        headline(name, left, y + 6, min(row * 1.25f, 52f), edge - left - taken)
-        if (points > 0) words("+$points", edge - 120, y + 6 + (row - text) / 2, text, GREEN, POINTS_WIDE - 8, Pen.RIGHT)
-        words("LV $level", edge, y + 6 + (row - text) / 2, text, if (led) YELLOW else LIGHT, 112f, Pen.RIGHT)
+        val size = min(row * 1.28f, 53.3f)
+        label(title(name), left, y + 6 + size * .81f, size, LIGHT, width = edge - left - taken, font = CAPITALS)
+        val middle = y + 6 + row / 2 + text * MIDDLE
+        if (points > 0) label("+$points", edge - 120, middle, text, GREEN, Pen.RIGHT, width = POINTS_WIDE - 8)
+        label("LV $level", edge, middle, text, if (led) YELLOW else LIGHT, Pen.RIGHT, width = 112f)
 
         val start = y + 8 + row
         gauge(value(Hero.HEALTH), left, start, edge, row, RED_BAR, if (down) "KO" else null)
@@ -318,7 +320,7 @@ internal class AllianceGauges : GameGauges() {
     private fun Pen.gauge(value: Int, x: Float, y: Float, end: Float, row: Float, look: Look, instead: String?) {
         val now = value ushr 16
         val most = value and 0xffff
-        val text = min(row * 1.06f, 42f)
+        val text = min(row * .745f, 29.5f)
         val numbers = 172f
         val w = end - numbers - 12 - x
         val high = row * .62f
@@ -330,18 +332,19 @@ internal class AllianceGauges : GameGauges() {
             val until = look.spot.left + max(1, (look.spot.width * part).toInt())
             if (!pictures.part(canvas, "display", look.spot.left, look.spot.top, until, look.spot.bottom, x, up, filled, high)) box(x, up, filled, high, look.color, 0f)
         }
-        words(instead ?: "$now/$most", end, y + (row - text) / 2, text, if (instead != null || now * 4 <= most) look.low else LIGHT, numbers, Pen.RIGHT)
+        val color = if (instead != null || now * 4 <= most) look.low else LIGHT
+        label(instead ?: "$now/$most", end, y + row / 2 + text * MIDDLE, text, color, Pen.RIGHT, width = numbers)
     }
 
     private fun Pen.experience(missing: Int, progress: Int, x: Float, y: Float, end: Float, row: Float) {
-        val text = min(row * 1.0f, 40f)
+        val text = min(row * .7f, 28f)
         if (missing <= 0) return
         val w = end - 172 - 12 - x
         val high = row * .3f
         val up = y + (row - high) / 2
         box(x - 3, up - 3, w + 6, high + 6, Pen.BLACK, 4f)
         box(x, up, max(4f, w * progress / 1000), high, GOLD, 2f)
-        words("%,d XP".format(java.util.Locale.ROOT, missing), end, y + (row - text) / 2, text, GOLD, 172f, Pen.RIGHT)
+        label("%,d XP".format(java.util.Locale.ROOT, missing), end, y + row / 2 + text * MIDDLE, text, GOLD, Pen.RIGHT, width = 172f)
     }
 
     /** The momentum, which an xtreme power needs, around the face, and the gauge that only some heroes have, such as a rage. */
@@ -391,20 +394,20 @@ internal class AllianceGauges : GameGauges() {
 
         val left = rx + ring + 10
         val room = x + w - 6 - left
-        val size = 38f
-        val lines = wrapped(line("powers", led * POWER_COUNT + index, NAME).ifEmpty { "POWER ${index + 1}" }, size, room, 2)
+        val size = 26.7f
+        val lines = labelLines(line("powers", led * POWER_COUNT + index, NAME).ifEmpty { "POWER ${index + 1}" }, size, room, 2)
         val row = size * LEADING
-        var at = y + (h - row * 3) / 2 + if (lines.size == 1) row / 2 else 0f
+        var at = y + 28.5f + (h - row * 3) / 2 + if (lines.size == 1) row / 2 else 0f
         for (text in lines) {
-            words(text, left, at, size, if (ready) LIGHT else FAINT, room)
+            label(text, left, at, size, if (ready) LIGHT else FAINT, width = room)
             at += row
         }
         val cost = state ushr 8
         if (index == XTREME) {
             val gauges = v.values.getOrElse(Field.Points.ordinal + led * Hero.entries.size + Hero.GAUGES.ordinal) { 0 } and 0xff
-            words(if (gauges >= 100) "READY" else "$gauges%", left, at, size, if (gauges >= 100) YELLOW else GOLD, room)
+            label(if (gauges >= 100) "READY" else "$gauges%", left, at, size, if (gauges >= 100) YELLOW else GOLD, width = room)
         } else if (cost > 0) {
-            words("$cost Energy", left, at, size, if (ready) FAINT_SKY else LOW, room)
+            label("$cost Energy", left, at, size, if (ready) FAINT_SKY else LOW, width = room)
         }
     }
 
@@ -454,47 +457,8 @@ internal class AllianceGauges : GameGauges() {
         return true
     }
 
-    /** A headline in the game's large letters, which are all capitals, [size] high from its upper left corner. */
-    private fun Pen.headline(text: String, x: Float, y: Float, size: Float, width: Float, color: Int = 0) {
-        val capitals = text.uppercase(java.util.Locale.ROOT).filter { it == ' ' || it in CAPITALS.characters }
-        val natural = pictures.width(CAPITALS, capitals) * size / CAPITALS.height
-        val k = if (natural > width) width / natural else 1f
-        if (!pictures.text(canvas, CAPITALS, capitals, x, y, size * k * CAPITALS.width / CAPITALS.height, size, color))
-            label(text.uppercase(java.util.Locale.ROOT), x, y + size * .8f, max(size * .8f, LEAST), if (color == 0) LIGHT else color, bold = true, width = width)
-    }
-
-    /**
-     * Text in the game's small letters, [size] high with room above and below. [x] is where it begins or, aligned to the right, where it
-     * ends. The letters are wide, so they get narrower before they get smaller.
-     */
-    private fun Pen.words(
-        text: String, x: Float, y: Float, size: Float, color: Int, width: Float = Float.MAX_VALUE, align: Paint.Align = Paint.Align.LEFT,
-    ) {
-        val natural = wide(text, size)
-        val k = if (natural > width) width / natural else 1f
-        val high = if (k < NARROWEST) size * k / NARROWEST else size
-        val left = if (align == Paint.Align.RIGHT) x - natural * k else x
-        val up = y + (size - high) / 2
-        val cell = size * k * SQUEEZE * LETTERS.width / LETTERS.height
-        val drawn = pictures.text(canvas, EDGES, text, left, up, cell, high, 0) && pictures.text(canvas, LETTERS, text, left, up, cell, high, color)
-        if (!drawn) label(text, x, y + size * .74f, max(size * .8f, LEAST), color, align, bold = true, width = width)
-    }
-
-    private fun Pen.wide(text: String, size: Float): Float {
-        val wide = pictures.width(EDGES, text)
-        return if (wide > 0) wide * size * SQUEEZE / LETTERS.height else text.length * size * .46f
-    }
-
-    /** A text in lines that are not wider than [width], at most [most] of them. What does not fit stays in the last one. */
-    private fun Pen.wrapped(text: String, size: Float, width: Float, most: Int): List<String> {
-        val lines = ArrayList<String>()
-        for (word in text.split(' ', '\n').filter { it.isNotEmpty() }) {
-            val longer = if (lines.isEmpty()) word else "${lines.last()} $word"
-            if (lines.isNotEmpty() && (lines.size == most || wide(longer, size) <= width)) lines[lines.size - 1] = longer
-            else lines += word
-        }
-        return lines
-    }
+    /** A text for the game's large letters, which have no signs such as an apostrophe. */
+    private fun title(text: String) = text.filter { it.isLetterOrDigit() || it in " ,-./:" }
 
     /** A text out of the game: row [row] of the picture [name], which has [size] numbers of four characters in a row. */
     private fun Pen.line(name: String, row: Int, size: Int): String {
@@ -566,15 +530,19 @@ internal class AllianceGauges : GameGauges() {
         private const val NEAR = 1700f
         private const val LEAST_WIDE = 2300f
 
-        private val LETTERS = letterSheet("letters")
-        private val EDGES = letterSheet("edges")
-        private fun letterSheet(name: String) = Sheet(name, String(CharArray(95) { ' ' + it }), 16, 20, 20, shaped = true, gap = -1, space = 6)
-        private val CAPITALS = Sheet("capitals", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789,-./:", 16, 32, 48, shaped = true, gap = -3, space = 10)
-
         /** The game writes its small letters wider than they need to be. */
-        private const val SQUEEZE = .84f
-        private const val NARROWEST = .8f
-        private const val LEADING = .92f
+        private val LETTERS = GameFont(
+            "letters", GameFont.Grid(String(CharArray(95) { ' ' + it }), 16, 20, 20), capital = 10f, base = 15f, gap = -1, space = 6,
+            stretch = .84f, steady = true, under = GameFont.Under("edges", 0), least = 32f,
+        )
+        private val CAPITALS = GameFont(
+            "capitals", GameFont.Grid("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789,-./:", 16, 32, 48), capital = 35f, base = 40f, gap = -3, space = 10,
+            steady = true, capitals = true, coloured = true,
+        )
+
+        /** From one line to the next, and from the middle of a line down to where its letters stand, both for a size of 1. */
+        private const val LEADING = 1.31f
+        private const val MIDDLE = GameFont.ANDROID / 2
 
         private val COINS = Spot(466, 149, 511, 196)
         private val RING_SPOT = Spot(241, 1, 354, 113)
@@ -590,15 +558,14 @@ internal class AllianceGauges : GameGauges() {
         private val BUTTONS = arrayOf(Spot(0, 0, 60, 60), Spot(60, 0, 120, 60), Spot(120, 0, 180, 60), Spot(180, 0, 240, 60))
         private val BUTTON_COLOURS = intArrayOf(0xff2f86bb.toInt(), 0xffb8455d.toInt(), 0xff9c57a4.toInt(), 0xff008f58.toInt())
 
-        private const val LEAST = 32f // of a text in the letters of the app
         private const val EDGE = 16f
         private const val END = GamePanelFit.WIDTH - EDGE
         private const val GAP = 10f
         private const val PAD = 16f
         private const val HEAD = 72f
         private const val TITLE = 46f
-        private const val TEXT = 40f
-        private const val HINT = 34f
+        private const val TEXT = 28f
+        private const val HINT = 24f
         private const val MAP_WIDE = 650f
         private const val GOALS = 172f
         private const val POWERS = 134f
