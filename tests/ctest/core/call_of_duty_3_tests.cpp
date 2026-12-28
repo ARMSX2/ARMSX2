@@ -9,10 +9,28 @@ using namespace GamePanelTest;
 
 namespace
 {
-	constexpr Game GAME = Game::CallOfDuty3;
+	class CallOfDuty3 : public testing::TestWithParam<Game>
+	{
+	protected:
+		const Game GAME = GetParam();
+	};
+	INSTANTIATE_TEST_SUITE_P(Discs, CallOfDuty3, testing::Values(Game::CallOfDuty3, Game::CallOfDuty3Europe));
+
+	u32 At(u32 address)
+	{
+		if (CallOfDuty3::GetParam() == Game::CallOfDuty3)
+			return address;
+		if (address >= 0x1cd0000)
+			return address - 0x1780;
+		if (address >= 0x575000)
+			return address + 0x60;
+		if (address >= 0x470000)
+			return address + 0x80;
+		return address == 0x1e124c ? 0x1e1264 : address + 0x20;
+	}
+
 	constexpr u32 GAUGES = 0x700000, COMPASS = 0x701000, GLASS = 0x704000, ROUNDS = 0x705000, GRENADES = 0x705100, TANK_GAUGE = 0x705200;
 	constexpr u32 PLAYERS = 0x710000, SOLDIER = 0x711000, STATE = 0x712000, TANK = 0x714000, KINDS = 0x720000, NAMES = 0x730000;
-	constexpr u32 GOALS = 0x4b9714, HEADING = 0x4b91f4, CHOSEN = 0x4c2728;
 	constexpr u32 PALETTES = 0x01000000, PIXELS = 0x01010000, FONTS = 0x01100000;
 
 	void PutText(GuestMemory& mem, u32 at, std::string_view text)
@@ -30,7 +48,7 @@ namespace
 		mem.Put<u32>(kind + 0xac, sort);
 		mem.Put<u32>(kind + 0xb4, place);
 		mem.Put<s32>(kind + 0x5c4, size);
-		mem.Put<u32>(0x4bb31c + number * 0xc4, NAMES + number * 0x40);
+		mem.Put<u32>(At(0x4bb31c) + number * 0xc4, NAMES + number * 0x40);
 		PutText(mem, NAMES + number * 0x40, name);
 		const u32 at = STATE + 0x400 + number / 32 * 4;
 		mem.Put<u32>(at, Memory{mem.Bytes()}.Read(at) | u32(has) << number % 32);
@@ -38,9 +56,9 @@ namespace
 
 	void PutGoal(GuestMemory& mem, u32 n, u32 state, std::string_view text, u32 next = 0)
 	{
-		const u32 at = GOALS + n * 0xa4;
+		const u32 at = At(0x4b9714) + n * 0xa4;
 		mem.Put<u32>(at, state);
-		mem.Put<u32>(at + 0x1c, next ? GOALS + next * 0xa4 : 0);
+		mem.Put<u32>(at + 0x1c, next ? At(0x4b9714) + next * 0xa4 : 0);
 		PutText(mem, at + 0x24, text);
 	}
 
@@ -58,30 +76,30 @@ namespace
 	GuestMemory Playing()
 	{
 		GuestMemory mem;
-		mem.Put<u32>(0x49d7f8, GAUGES);
-		mem.Put<u32>(0x4b7298, 1);
-		mem.Put<u32>(0x4b8050, 0x4b8060);
-		mem.Put<u32>(0x4b8060 + 0x120, 600);
-		mem.Put<u32>(0x4b8060 + 0x90, 0x101d);
-		mem.Put<u32>(0x47a06c, 70953);
-		mem.Put<u32>(0x4a5cc0, PLAYERS);
+		mem.Put<u32>(At(0x49d7f8), GAUGES);
+		mem.Put<u32>(At(0x4b7298), 1);
+		mem.Put<u32>(At(0x4b8050), At(0x4b8060));
+		mem.Put<u32>(At(0x4b8060) + 0x120, 600);
+		mem.Put<u32>(At(0x4b8060) + 0x90, 0x101d);
+		mem.Put<u32>(At(0x47a06c), 70953);
+		mem.Put<u32>(At(0x4a5cc0), PLAYERS);
 		mem.Put<u32>(PLAYERS + 4, SOLDIER);
 		mem.Put<u32>(SOLDIER + 0x200, STATE);
-		mem.Put<std::array<u32, 2>>(0x473280 + 0x1d * 8, {SOLDIER, 1});
+		mem.Put<std::array<u32, 2>>(At(0x473280) + 0x1d * 8, {SOLDIER, 1});
 		mem.Put<u8>(SOLDIER + 3, 2);
 
 		mem.Put<u32>(GAUGES + 4, COMPASS);
 		mem.Put<u32>(COMPASS, 1);
-		mem.Put<u32>(COMPASS + 8, 0x575e38);
+		mem.Put<u32>(COMPASS + 8, At(0x575e38));
 		mem.Put<u32>(COMPASS + 0x84, GLASS);
 		mem.Put(COMPASS + 0x8c, 316.4f);
 		mem.Put(COMPASS + 0x162c, 1.0f);
 		mem.Put<std::array<float, 2>>(GLASS + 0x14, {102, 388});
-		mem.Put(HEADING, 136.4f);
-		mem.Put<u32>(0x4832a4, 1);
+		mem.Put(At(0x4b91f4), 136.4f);
+		mem.Put<u32>(At(0x4832a4), 1);
 
-		mem.Put<u32>(0x4a26e4, KINDS);
-		mem.Put<u32>(0x4a26dc, 40);
+		mem.Put<u32>(At(0x4a26e4), KINDS);
+		mem.Put<u32>(At(0x4a26dc), 40);
 		PutWeapon(mem, 2, "M1 Garand", 0, 1, 8, true);
 		PutWeapon(mem, 1, "Pistol", 0, 2, 7, true);
 		PutWeapon(mem, 3, "Frag Grenade", 1, 4, 4, true);
@@ -89,7 +107,7 @@ namespace
 		PutWeapon(mem, 8, "MP40", 0, 1, 32, false);
 		PutWeapon(mem, 11, "", 3, 7, 10, false);
 		PutWeapon(mem, 33, "Thompson", 0, 1, 20, true);
-		mem.Put<u32>(CHOSEN, 2);
+		mem.Put<u32>(At(0x4c2728), 2);
 		mem.Put<u32>(GAUGES + 0x14, ROUNDS);
 		mem.Put<u32>(ROUNDS, 1);
 		mem.Put<std::array<s32, 3>>(ROUNDS + 0x18, {7, 112, 0});
@@ -126,7 +144,14 @@ namespace
 	}
 } // namespace
 
-TEST(CallOfDuty3, ReadsWhatHeCarries)
+TEST(GamePanels, CallOfDuty3RecognizesTheEuropeanProgram)
+{
+	EXPECT_EQ(Identify("SLES-54167", 0x247F025E), Game::CallOfDuty3Europe);
+	EXPECT_EQ(Identify("SLES-54167", 0x5E843024), Game::None);
+	EXPECT_EQ(Identify("SLUS-21426", 0x247F025E), Game::None);
+}
+
+TEST_P(CallOfDuty3, ReadsWhatHeCarries)
 {
 	GuestMemory mem = Playing();
 	Frame f = mem.Read(GAME);
@@ -144,7 +169,7 @@ TEST(CallOfDuty3, ReadsWhatHeCarries)
 
 	mem.Put<u32>(STATE + 0x2c, 0x4002);
 	mem.Put<u32>(GRENADES + 0x2c, 1);
-	mem.Put<u32>(CHOSEN, 33);
+	mem.Put<u32>(At(0x4c2728), 33);
 	f = mem.Read(GAME);
 	EXPECT_EQ(f[Pose], 2);
 	EXPECT_EQ(f[Kit], 1);
@@ -153,16 +178,16 @@ TEST(CallOfDuty3, ReadsWhatHeCarries)
 
 	// He has the one in his hands while the game does not know another.
 	mem.Put<u32>(STATE + 0x2c, 3);
-	mem.Put<u32>(CHOSEN, 8);
+	mem.Put<u32>(At(0x4c2728), 8);
 	f = mem.Read(GAME);
 	EXPECT_EQ(f[Pose], 3);
 	EXPECT_EQ(f[Held], 2);
-	mem.Put<u32>(CHOSEN, ~0u);
+	mem.Put<u32>(At(0x4c2728), ~0u);
 	EXPECT_EQ(mem.Read(GAME)[Held], 2);
 	GuestMemory more = mem;
-	more.Put<u32>(0x4a26dc, 100);
+	more.Put<u32>(At(0x4a26dc), 100);
 	more.Put<u32>(STATE + 0x408, ~0u);
-	more.Put<u32>(CHOSEN, 66);
+	more.Put<u32>(At(0x4c2728), 66);
 	EXPECT_EQ(more.Read(GAME)[Held], 2) << "no game has so many";
 	mem.Put<u8>(SOLDIER + 3, 200);
 	f = mem.Read(GAME);
@@ -170,7 +195,7 @@ TEST(CallOfDuty3, ReadsWhatHeCarries)
 	EXPECT_EQ(f[Clip], -1);
 }
 
-TEST(CallOfDuty3, HasNoRoundsThatTheGameDoesNotShow)
+TEST_P(CallOfDuty3, HasNoRoundsThatTheGameDoesNotShow)
 {
 	const GuestMemory mem = Playing();
 	const auto with = [&](u32 at, u32 value) {
@@ -183,7 +208,7 @@ TEST(CallOfDuty3, HasNoRoundsThatTheGameDoesNotShow)
 	const u32 kind = KINDS + 0x1000 + 2 * 0x800;
 	EXPECT_EQ(with(ROUNDS, 0)[Clip], -1);
 	EXPECT_EQ(with(ROUNDS + 0x20, 1)[Reserve], -1);
-	EXPECT_EQ(with(CHOSEN, 3)[Clip], -1) << "a grenade";
+	EXPECT_EQ(with(At(0x4c2728), 3)[Clip], -1) << "a grenade";
 	EXPECT_EQ(with(kind + 0xb4, 7)[Clip], -1) << "field glasses";
 	EXPECT_EQ(with(kind + 0xb0, 8)[Clip], -1);
 	EXPECT_EQ(with(ROUNDS + 0x18, ~0u)[Clip], -1) << "one that is loaded round by round";
@@ -196,7 +221,7 @@ TEST(CallOfDuty3, HasNoRoundsThatTheGameDoesNotShow)
 	EXPECT_EQ(with(KINDS + 8, 0)[Clip], -1);
 }
 
-TEST(CallOfDuty3, HasTheMarksOfTheCompass)
+TEST_P(CallOfDuty3, HasTheMarksOfTheCompass)
 {
 	GuestMemory mem = Playing();
 	EXPECT_EQ(mem.Read(GAME)[Radar], 1);
@@ -249,13 +274,13 @@ TEST(CallOfDuty3, HasTheMarksOfTheCompass)
 	EXPECT_EQ(Marks(mem.Read(GAME))[0].Ring(), 0u);
 	mem.Put<u32>(COMPASS + GOAL_LIST + 2 * 0x24 + 0x20, 1);
 	EXPECT_EQ(Marks(mem.Read(GAME))[0].Kind(), DUTY_GOAL_BELOW);
-	mem.Put<u32>(0x4832a4, 0);
+	mem.Put<u32>(At(0x4832a4), 0);
 	EXPECT_EQ(Marks(mem.Read(GAME)).size(), 6u) << "without foes on it";
 	for (u32 i = 0; i < 32; i++)
 		PutMark(mem, FRIEND_LIST + i * 0x24, 1, 1);
 	EXPECT_EQ(mem.Read(GAME)[Nearby], static_cast<s32>(DUTY_MARK_MOST));
 
-	for (const auto& [at, value] : std::initializer_list<std::pair<u32, u32>>{{COMPASS, 0}, {COMPASS + 0x90, 1}, {0x483334, 1}, {COMPASS + 0x8c, 0x7fc00000}})
+	for (const auto& [at, value] : std::initializer_list<std::pair<u32, u32>>{{COMPASS, 0}, {COMPASS + 0x90, 1}, {At(0x483334), 1}, {COMPASS + 0x8c, 0x7fc00000}})
 	{
 		GuestMemory away = mem;
 		away.Put<u32>(at, value);
@@ -272,7 +297,7 @@ TEST(CallOfDuty3, HasTheMarksOfTheCompass)
 	EXPECT_EQ(mem.Read(GAME)[Nearby], 0) << "all of them far away";
 }
 
-TEST(CallOfDuty3, KnowsHowATankIs)
+TEST_P(CallOfDuty3, KnowsHowATankIs)
 {
 	GuestMemory mem = Playing();
 	mem.Put<u32>(STATE + 0xd0, 0x100018);
@@ -286,7 +311,7 @@ TEST(CallOfDuty3, KnowsHowATankIs)
 
 	mem.Put<u32>(STATE + 0x4f8, 2);
 	mem.Put<u32>(SOLDIER + 0x1b0, 0x5030);
-	mem.Put<std::array<u32, 2>>(0x473280 + 0x30 * 8, {TANK, 5});
+	mem.Put<std::array<u32, 2>>(At(0x473280) + 0x30 * 8, {TANK, 5});
 	mem.Put<u32>(TANK + 0x20c, 1);
 	mem.Put<std::array<s32, 2>>(TANK + 0x2f8, {750, 1000});
 	mem.Put<u32>(TANK_GAUGE, 1);
@@ -295,7 +320,7 @@ TEST(CallOfDuty3, KnowsHowATankIs)
 	EXPECT_EQ(f[Condition], 750);
 	mem.Put<s32>(TANK + 0x2f8, -20);
 	EXPECT_EQ(mem.Read(GAME)[Condition], 0);
-	mem.Put<std::array<u32, 2>>(0x473280 + 0x600 * 8, {TANK, 5}); // behind the end of the list
+	mem.Put<std::array<u32, 2>>(At(0x473280) + 0x600 * 8, {TANK, 5}); // behind the end of the list
 	for (const auto& [at, value] : std::initializer_list<std::pair<u32, u32>>{{TANK_GAUGE, 0}, {SOLDIER + 0x1b0, 0x5600}, {STATE + 0x4f8, 1}, {TANK + 0x2fc, 0}, {TANK + 0x20c, 0}, {SOLDIER + 0x1b0, 0x6030},
 			 {SOLDIER + 0x1b0, 0x5fff}})
 	{
@@ -305,44 +330,44 @@ TEST(CallOfDuty3, KnowsHowATankIs)
 	}
 }
 
-TEST(CallOfDuty3, GoalsHaveAnotherNumberWhenTheyChange)
+TEST_P(CallOfDuty3, GoalsHaveAnotherNumberWhenTheyChange)
 {
 	GuestMemory mem = Playing();
 	const s32 first = mem.Read(GAME)[Goals];
 	EXPECT_EQ(mem.Read(GAME)[PrimaryDone], s32(DUTY_DONE | DUTY_NOW << 2 | DUTY_NOW << 4));
-	mem.Put<u32>(GOALS + 16 * 0xa4, 3);
+	mem.Put<u32>(At(0x4b9714) + 16 * 0xa4, 3);
 	EXPECT_EQ(mem.Read(GAME)[Goals], first) << "done, but the same";
 	EXPECT_EQ(mem.Read(GAME)[PrimaryDone], s32(DUTY_DONE | DUTY_NOW << 2 | DUTY_DONE << 4));
-	mem.Put<u32>(GOALS + 2 * 0xa4, 5);
+	mem.Put<u32>(At(0x4b9714) + 2 * 0xa4, 5);
 	EXPECT_EQ(mem.Read(GAME)[PrimaryDone], s32(DUTY_DONE | DUTY_FAILED << 2 | DUTY_DONE << 4));
-	mem.Put<u32>(GOALS + 2 * 0xa4, 1);
+	mem.Put<u32>(At(0x4b9714) + 2 * 0xa4, 1);
 	EXPECT_EQ(mem.Read(GAME)[PrimaryDone], s32(DUTY_DONE | DUTY_DONE << 4));
-	mem.Put<u32>(CHOSEN, 33);
+	mem.Put<u32>(At(0x4c2728), 33);
 	EXPECT_NE(mem.Read(GAME)[Goals], first) << "another weapon's name";
-	mem.Put<u32>(CHOSEN, 2);
-	mem.Put<u32>(GOALS + 2 * 0xa4, 2);
+	mem.Put<u32>(At(0x4c2728), 2);
+	mem.Put<u32>(At(0x4b9714) + 2 * 0xa4, 2);
 	EXPECT_NE(mem.Read(GAME)[Goals], first) << "one that the game does not list";
-	mem.Put<u32>(GOALS + 2 * 0xa4, 4);
-	mem.Put(GOALS + 16 * 0xa4 + 0x24 + 14, 'X');
+	mem.Put<u32>(At(0x4b9714) + 2 * 0xa4, 4);
+	mem.Put(At(0x4b9714) + 16 * 0xa4 + 0x24 + 14, 'X');
 	EXPECT_NE(mem.Read(GAME)[Goals], first);
 }
 
-TEST(CallOfDuty3, IsThereOnlyWhileHePlays)
+TEST_P(CallOfDuty3, IsThereOnlyWhileHePlays)
 {
 	const GuestMemory mem = Playing();
 	ASSERT_EQ(mem.Read(GAME)[Valid], 1);
-	for (const u32 pointer : {0x49d7f8u, 0x4b8050u, 0x4a5cc0u, PLAYERS + 4, SOLDIER + 0x200, GAUGES + 4})
+	for (const u32 pointer : {At(0x49d7f8), At(0x4b8050), At(0x4a5cc0), PLAYERS + 4, SOLDIER + 0x200, GAUGES + 4})
 	{
 		for (const u32 value : {0u, 1u, 0x02000000u, ~0u})
 			ExpectRejected(mem, GAME, pointer, value, "a pointer to nothing");
 	}
-	ExpectRejected<u32>(mem, GAME, 0x4b7298, 0, "the game shows no gauges");
-	ExpectRejected<u32>(mem, GAME, 0x47a06c, 0, "it loads");
-	ExpectRejected<u32>(mem, GAME, 0x47a06c, 1087, "its picture for that is still there");
-	ExpectRejected<u32>(mem, GAME, 0x49d854, 1, "a film");
-	ExpectRejected<u32>(mem, GAME, COMPASS + 8, 0x575de8, "something else is there");
-	ExpectRejected<u32>(mem, GAME, 0x4b8060 + 0x120, 0, "he is dead");
-	ExpectRejected<s32>(mem, GAME, 0x4b8060 + 0x120, -20, "he is dead");
+	ExpectRejected<u32>(mem, GAME, At(0x4b7298), 0, "the game shows no gauges");
+	ExpectRejected<u32>(mem, GAME, At(0x47a06c), 0, "it loads");
+	ExpectRejected<u32>(mem, GAME, At(0x47a06c), 1087, "its picture for that is still there");
+	ExpectRejected<u32>(mem, GAME, At(0x49d854), 1, "a film");
+	ExpectRejected<u32>(mem, GAME, COMPASS + 8, At(0x575de8), "something else is there");
+	ExpectRejected<u32>(mem, GAME, At(0x4b8060) + 0x120, 0, "he is dead");
+	ExpectRejected<s32>(mem, GAME, At(0x4b8060) + 0x120, -20, "he is dead");
 }
 
 namespace
@@ -362,10 +387,10 @@ namespace
 	/// He drives by the map of a mission. Each of its colours has its own number as red.
 	void PutRoads(GuestMemory& mem)
 	{
-		mem.Put<u32>(0x483334, 1);
+		mem.Put<u32>(At(0x483334), 1);
 		mem.Put<u32>(GAUGES + 8, ROADS);
 		mem.Put<u32>(ROADS, 1);
-		mem.Put<u32>(ROADS + 8, 0x575de8);
+		mem.Put<u32>(ROADS + 8, At(0x575de8));
 		mem.Put<u32>(ROADS + 0xc, ROADS_IMAGE);
 		mem.Put(ROADS + 0x1c, 32767.0f);
 		mem.Put<std::array<float, 8>>(ROADS + 0x30, {0.575f, 0.575f, 0.775f, 0.775f, 0.565f, 0.765f, 0.565f, 0.765f});
@@ -392,16 +417,16 @@ namespace
 		{
 			const u32 palette = PALETTES + n * 0x400;
 			const u64 across = std::countr_zero(static_cast<u32>(p.width)), down = std::countr_zero(static_cast<u32>(p.height));
-			mem.Put<u64>(p.at + 0x18, (p.depth == 8 ? 0x13ull : 0x14ull) << 20 | across << 26 | down << 30 | 0x3305 | 1ull << 37);
-			mem.Put<u32>(p.at + 0xa4, palette);
-			mem.Put<u32>(p.at + 0xb8, pixels);
+			mem.Put<u64>(At(p.at) + 0x18, (p.depth == 8 ? 0x13ull : 0x14ull) << 20 | across << 26 | down << 30 | 0x3305 | 1ull << 37);
+			mem.Put<u32>(At(p.at) + 0xa4, palette);
+			mem.Put<u32>(At(p.at) + 0xb8, pixels);
 			for (u32 i = 0; i < 1u << p.depth; i++)
 				mem.Put<u32>(palette + i * 4, 0x80000000 | 0x4000 | n);
 			pixels += p.width * p.height * p.depth / 8;
 			n++;
 		}
-		mem.Put<u32>(0x1cdf7e8 + 8, FONTS);
-		mem.Put<u32>(0x1cdd130 + 8, FONTS + 0x4000);
+		mem.Put<u32>(At(0x1cdf7e8) + 8, FONTS);
+		mem.Put<u32>(At(0x1cdd130) + 8, FONTS + 0x4000);
 		mem.Put<std::array<s32, 7>>(FONTS + ('A' - 0x20) * 28, {30, 112, 30, 31, -3, 1, 23});
 		mem.Put<std::array<s32, 7>>(FONTS + 0x4000 + ('A' - 0x20) * 28, {202, 189, 25, 32, -5, 3, 17});
 		return mem;
@@ -410,7 +435,7 @@ namespace
 	Collector Pictures(const GuestMemory& mem)
 	{
 		Collector out;
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, ~DISC_PART);
+		std::vector<Snapshot> shots = TexturesInMemory(CallOfDuty3::GetParam(), ~DISC_PART);
 		CaptureMain(shots, mem.Bytes());
 		PublishTextures(shots, out.Sink());
 		return out;
@@ -439,12 +464,12 @@ namespace
 	}
 } // namespace
 
-TEST(CallOfDuty3, TakesItsGaugesOffTheScreen)
+TEST_P(CallOfDuty3, TakesItsGaugesOffTheScreen)
 {
 	GuestMemory mem = Playing();
 	for (const auto& [at, function] : std::initializer_list<std::pair<u32, u32>>{
-			 {0x575e5c, 0x1a3e3c}, {0x57612c, 0x1a06a0}, {0x57603c, 0x1a1f30}, {0x5760dc, 0x1a0ea4}, {0x5762bc, 0x19f22c}, {0x575fec, 0x1a2248},
-			 {0x575e0c, 0x1a6ce4}})
+			 {At(0x575e5c), At(0x1a3e3c)}, {At(0x57612c), At(0x1a06a0)}, {At(0x57603c), At(0x1a1f30)}, {At(0x5760dc), At(0x1a0ea4)}, {At(0x5762bc), At(0x19f22c)}, {At(0x575fec), At(0x1a2248)},
+			 {At(0x575e0c), At(0x1a6ce4)}})
 		mem.Put<u32>(at, function);
 	ExpectTheReaderDoesNotNotice(GAME, mem.Bytes());
 
@@ -452,18 +477,18 @@ TEST(CallOfDuty3, TakesItsGaugesOffTheScreen)
 	OwnDisplay display;
 	ASSERT_TRUE(display.Update(GAME, memory, ~Bit(Item::Other) & ~Bit(Item::Compass), false));
 	const Memory m{memory};
-	for (const u32 at : {0x57612cu, 0x57603cu, 0x5760dcu, 0x5762bcu, 0x575fecu})
-		EXPECT_EQ(m.Read(at), 0x1e124cu);
-	EXPECT_EQ(m.Read(0x575e5c), 0x1a3e3cu) << "the page has no dial yet";
+	for (const u32 at : {At(0x57612c), At(0x57603c), At(0x5760dc), At(0x5762bc), At(0x575fec)})
+		EXPECT_EQ(m.Read(at), At(0x1e124c));
+	EXPECT_EQ(m.Read(At(0x575e5c)), At(0x1a3e3c)) << "the page has no dial yet";
 	ASSERT_TRUE(display.Update(GAME, memory, ~Bit(Item::Other), false));
-	EXPECT_EQ(m.Read(0x575e5c), 0x1e124cu);
+	EXPECT_EQ(m.Read(At(0x575e5c)), At(0x1e124c));
 
 	// While he drives, the marks and the map below them go when the page has that map.
-	const auto by_map = [](std::vector<u8> driving, u32 items) {
+	const auto by_map = [this](std::vector<u8> driving, u32 items) {
 		OwnDisplay with_map;
 		EXPECT_TRUE(with_map.Update(GAME, driving, items, false));
 		const Memory now{driving};
-		return std::pair{now.Read(0x575e5c) == 0x1e124c, now.Read(0x575e0c) == 0x1e124c};
+		return std::pair{now.Read(At(0x575e5c)) == At(0x1e124c), now.Read(At(0x575e0c)) == At(0x1e124c)};
 	};
 	GuestMemory drives = mem;
 	PutRoads(drives);
@@ -477,14 +502,14 @@ TEST(CallOfDuty3, TakesItsGaugesOffTheScreen)
 	EXPECT_TRUE(other.Update(GAME, memory, 0, false));
 	EXPECT_EQ(memory, mem.Bytes());
 
-	mem.Put<u32>(0x57612c, 0x1a06a4);
+	mem.Put<u32>(At(0x57612c), At(0x1a06a4));
 	memory = mem.Bytes();
 	OwnDisplay none;
 	EXPECT_FALSE(none.Update(GAME, memory, ~Bit(Item::Other), false)) << "not the program that is known";
 	EXPECT_EQ(memory, mem.Bytes());
 }
 
-TEST(CallOfDuty3, PutsItsPicturesTogether)
+TEST_P(CallOfDuty3, PutsItsPicturesTogether)
 {
 	const Collector out = Pictures(WithPictures());
 	const auto at = [&](std::string_view name, int x, int y) {
@@ -516,7 +541,7 @@ TEST(CallOfDuty3, PutsItsPicturesTogether)
 	EXPECT_EQ(Number(*Find(out, "titleAt"), 'A' - 0x20, 6), 23);
 }
 
-TEST(CallOfDuty3, HasTheTextsOfTheGoals)
+TEST_P(CallOfDuty3, HasTheTextsOfTheGoals)
 {
 	GuestMemory mem = WithPictures();
 	PutGoal(mem, 5, 4, "");
@@ -532,7 +557,7 @@ TEST(CallOfDuty3, HasTheTextsOfTheGoals)
 	// More than there is room for, a text without an end, and parts that go round in a circle.
 	for (u32 i = 0; i < 16; i++)
 		PutGoal(mem, i, 4, std::string(i == 15 ? 200 : 1, static_cast<char>('a' + i)));
-	mem.Put<u32>(0x4a5cc0, PLAYERS); // which the last text does not reach
+	mem.Put<u32>(At(0x4a5cc0), PLAYERS); // which the last text does not reach
 	out = Pictures(mem);
 	lines = Find(out, "lines");
 	ASSERT_EQ(lines->height, 2 + 12);
@@ -544,13 +569,13 @@ TEST(CallOfDuty3, HasTheTextsOfTheGoals)
 	EXPECT_EQ(Find(Pictures(mem), "lines")->height, 2 + 12);
 }
 
-TEST(CallOfDuty3, ShowsNoPictureThatIsDamaged)
+TEST_P(CallOfDuty3, ShowsNoPictureThatIsDamaged)
 {
 	const GuestMemory mem = WithPictures();
 	EXPECT_EQ(Pictures(mem).pictures.size(), 12u);
-	for (const auto& [at, value] : std::initializer_list<std::pair<u32, u32>>{{0x1cd7e90 + 0x18, 0xdd40b305}, {0x1cd7e90 + 0x18, 0xd930b305},
-			 {0x1cd7e90 + 0x1c, 0x20}, {0x1cd7e90 + 0xa4, 0}, {0x1cd7e90 + 0xb8, 0x01ffffff}, {0x1cd7660 + 0xb8, 0x01ff8000}, {0x1cdf7e8 + 8, 0x01fffff0},
-			 {0x1cdd130 + 8, ~0u}})
+	for (const auto& [at, value] : std::initializer_list<std::pair<u32, u32>>{{At(0x1cd7e90) + 0x18, 0xdd40b305}, {At(0x1cd7e90) + 0x18, 0xd930b305},
+			 {At(0x1cd7e90) + 0x1c, 0x20}, {At(0x1cd7e90) + 0xa4, 0}, {At(0x1cd7e90) + 0xb8, 0x01ffffff}, {At(0x1cd7660) + 0xb8, 0x01ff8000}, {At(0x1cdf7e8) + 8, 0x01fffff0},
+			 {At(0x1cdd130) + 8, ~0u}})
 	{
 		GuestMemory bad = mem;
 		bad.Put(at, value);
@@ -563,7 +588,7 @@ TEST(CallOfDuty3, ShowsNoPictureThatIsDamaged)
 	EXPECT_FALSE(Find(Pictures(bad), "lines"));
 }
 
-TEST(CallOfDuty3, HasTheMapThatHeDrivesBy)
+TEST_P(CallOfDuty3, HasTheMapThatHeDrivesBy)
 {
 	GuestMemory mem = Playing();
 	PutRoads(mem);
@@ -579,7 +604,7 @@ TEST(CallOfDuty3, HasTheMapThatHeDrivesBy)
 	EXPECT_EQ(Marks(f)[0].Kind(), DUTY_GOAL);
 
 	// One that does not hold together stays with the game.
-	for (const auto& [at, value] : std::initializer_list<std::pair<u32, u32>>{{GAUGES + 8, 0}, {ROADS, 0}, {ROADS + 8, 0x575e38}, {ROADS + 0xc, 0},
+	for (const auto& [at, value] : std::initializer_list<std::pair<u32, u32>>{{GAUGES + 8, 0}, {ROADS, 0}, {ROADS + 8, At(0x575e38)}, {ROADS + 0xc, 0},
 			 {ROADS_IMAGE + 0xe4, 0}, {ROADS_PICTURE + 0x18, 0xe0000000}, {ROADS_PICTURE + 0xa4, 0}, {ROADS_PICTURE + 0xb8, 0},
 			 {ROADS_PALETTE + 0x30, 8}, {ROADS_PALETTE + 0x34, 8}, {ROADS_PACKED + 0x30, 64}, {ROADS_PACKED + 0x34, 128},
 			 {ROADS + 0x1c, 0x7fc00000}, {ROADS + 0x30, 0xbf800000}, {ROADS + 0x38, 0x40000000}, {ROADS + 0x38, 0}, {ROADS + 0x40, 0x7fc00000}, {ROADS + 0x40, 0xbf800000},
@@ -598,13 +623,13 @@ TEST(CallOfDuty3, HasTheMapThatHeDrivesBy)
 	bad.Put<u32>(ROADS_PICTURE + 0xb8, 0x01ffe000);
 	bad.Put<std::array<u32, 2>>(0x01ffe030, {128, 32});
 	EXPECT_EQ(bad.Read(GAME)[Radar], 0) << "it would end behind the end of memory";
-	mem.Put<u32>(0x483334, 0);
+	mem.Put<u32>(At(0x483334), 0);
 	EXPECT_EQ(mem.Read(GAME)[Radar], 1);
 	EXPECT_EQ(mem.Read(GAME)[Scene], 0);
 	EXPECT_FALSE(Find(Pictures(mem), "map"));
 }
 
-TEST(CallOfDuty3, UnpacksTheMap)
+TEST_P(CallOfDuty3, UnpacksTheMap)
 {
 	GuestMemory mem = Playing();
 	PutRoads(mem);

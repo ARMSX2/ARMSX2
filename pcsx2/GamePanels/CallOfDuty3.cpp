@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Call of Duty 3, SLUS-21426. The program is always at the same address and so is all that is read here. The compass has lists of
+// Call of Duty 3, the US and European discs. The compass has lists of
 // what it shows, with the places on it that the game has worked out for this frame, and the page takes those: it cannot know more
 // than the compass does.
 
@@ -17,6 +17,14 @@ namespace GamePanels
 {
 	namespace
 	{
+		// The two programs move the globals, method tables, draw functions and picture records in separate groups.
+		struct Program
+		{
+			u32 data, tables, draw, sheet, nothing;
+		};
+		constexpr Program US = {0, 0, 0, 0, 0x1e124c};
+		constexpr Program EUROPE = {0x80, 0x60, 0x20, 0x1780, 0x1e1264};
+
 		constexpr u32 GAUGES = 0x49d7f8, GAUGES_ON = 0x4b7298;
 		constexpr u32 FILM = 0x49d854; // the game draws none of its gauges while this is set
 		constexpr u32 MOMENT = 0x4b8050; // the last state of the game's world that has come to the display
@@ -56,9 +64,10 @@ namespace GamePanels
 		constexpr u32 GOALS = 0x4b9714, GOAL_SIZE = 0xa4, GOAL_COUNT = 36, GOAL_FIRST = 16; // the rest are parts of these
 		constexpr u32 GOAL_NEXT = 0x1c, GOAL_TEXT = 0x24;
 
+		template <const Program& P>
 		u32 Object(const Memory& m, u32 number)
 		{
-			const u32 at = OBJECTS + (number & 0xfff) * 8;
+			const u32 at = P.data + OBJECTS + (number & 0xfff) * 8;
 			return (number & 0xfff) < OBJECT_COUNT && m.Read(at + 4) == number >> 12 ? m.Object(at) : 0;
 		}
 
@@ -89,10 +98,11 @@ namespace GamePanels
 
 		/// The map that the game shows now, or one without places. Its two parts are ready to be sent to the GS, with the size of the
 		/// transfer in front of them.
+		template <const Program& P>
 		RoadMap FindRoadMap(const Memory& m, u32 gauges)
 		{
 			const u32 shown = m.Object(gauges + DRIVE_MAP);
-			if (!shown || m.Read(shown + 8) != DRIVE_MAP_CLASS || !m.Read(shown))
+			if (!shown || m.Read(shown + 8) != P.tables + DRIVE_MAP_CLASS || !m.Read(shown))
 				return {};
 			const u32 image = m.Object(shown + 0xc), picture = image ? m.Object(image + 0xe4) : 0;
 			const u32 palette = picture ? m.Object(picture + PICTURE_PALETTE) : 0, packed = picture ? m.Object(picture + PICTURE_PIXELS) : 0;
@@ -109,10 +119,11 @@ namespace GamePanels
 			return {palette + head, packed + head, static_cast<s32>(edge) | 1, (left + right) / 2, (top + bottom) / 2, turned};
 		}
 
+		template <const Program& P>
 		void ReadList(const Memory& m, u32 compass, const List& list, Frame& f)
 		{
 			const float x = m.Read<float>(m.Object(compass + COMPASS_GLASS) + 0x14), y = m.Read<float>(m.Object(compass + COMPASS_GLASS) + 0x18);
-			const float solid = m.Read<float>(compass + COMPASS_SOLID), heading = m.Read<float>(HEADING);
+			const float solid = m.Read<float>(compass + COMPASS_SOLID), heading = m.Read<float>(P.data + HEADING);
 			for (u32 i = 0; i < list.count && f[Nearby] < static_cast<s32>(DUTY_MARK_MOST); i++)
 			{
 				const u32 mark = compass + list.at + i * list.size, flags = list.flags ? m.Read(mark + list.flags) : 0;
@@ -139,24 +150,27 @@ namespace GamePanels
 		}
 
 		/// The weapon that the game's gauges are about, or 0 while he has none in his hands.
+		template <const Program& P>
 		u32 WeaponInHand(const Memory& m, u32 state)
 		{
 			const auto has = [&](u32 number) { return number < 64 && m.Read(state + STATE_WEAPONS + number / 32 * 4) >> number % 32 & 1; };
-			const u32 chosen = m.Read(CHOSEN_WEAPON), in_hand = m.Read<u8>(Object(m, m.Read(m.Object(MOMENT) + 0x90)) + 3);
+			const u32 chosen = m.Read(P.data + CHOSEN_WEAPON), in_hand = m.Read<u8>(Object<P>(m, m.Read(m.Object(P.data + MOMENT) + 0x90)) + 3);
 			const u32 number = has(chosen) ? chosen : in_hand;
-			return number <= m.Read(WEAPON_COUNT) ? number : 0;
+			return number <= m.Read(P.data + WEAPON_COUNT) ? number : 0;
 		}
 
 		/// What the disc says about a weapon.
-		u32 Kind(const Memory& m, u32 weapon) { return m.Object(m.Object(WEAPONS) + weapon * 4); }
+		template <const Program& P>
+		u32 Kind(const Memory& m, u32 weapon) { return m.Object(m.Object(P.data + WEAPONS) + weapon * 4); }
 
 		/// The other gun that he carries.
+		template <const Program& P>
 		u32 OtherWeapon(const Memory& m, u32 state, u32 in_hand)
 		{
-			const u32 all = std::min(m.Read(WEAPON_COUNT), 63u);
+			const u32 all = std::min(m.Read(P.data + WEAPON_COUNT), 63u);
 			for (u32 i = 1; i <= all; i++)
 			{
-				const u32 kind = i != in_hand && m.Read(state + STATE_WEAPONS + i / 32 * 4) >> i % 32 & 1 ? Kind(m, i) : 0;
+				const u32 kind = i != in_hand && m.Read(state + STATE_WEAPONS + i / 32 * 4) >> i % 32 & 1 ? Kind<P>(m, i) : 0;
 				if (kind && !m.Read(kind + 0xac) && m.Read(kind + 0xb4) == 1)
 					return i;
 			}
@@ -164,14 +178,16 @@ namespace GamePanels
 		}
 
 		/// The address of a weapon's name, or 0.
-		u32 NameOf(const Memory& m, u32 weapon) { return weapon ? m.Object(WEAPON_NAMES + weapon * WEAPON_NAME_SIZE) : 0; }
+		template <const Program& P>
+		u32 NameOf(const Memory& m, u32 weapon) { return weapon ? m.Object(P.data + WEAPON_NAMES + weapon * WEAPON_NAME_SIZE) : 0; }
 
+		template <const Program& P>
 		void ReadWeapons(const Memory& m, u32 gauges, u32 state, Frame& f)
 		{
 			f[Clip] = f[Reserve] = f[Grenades] = f[Special] = -1;
 			const u32 rounds = m.Object(gauges + ROUNDS), grenades = m.Object(gauges + GRENADES);
-			f[Held] = static_cast<s32>(WeaponInHand(m, state));
-			if (const u32 kind = f[Held] ? Kind(m, f[Held]) : 0; kind && rounds && m.Read(rounds) && !m.Read(rounds + 0x20))
+			f[Held] = static_cast<s32>(WeaponInHand<P>(m, state));
+			if (const u32 kind = f[Held] ? Kind<P>(m, f[Held]) : 0; kind && rounds && m.Read(rounds) && !m.Read(rounds + 0x20))
 			{
 				// The game leaves the numbers of the last gun while he throws something or looks through his glasses.
 				const u32 slot = m.Read(kind + 0xb4);
@@ -197,12 +213,13 @@ namespace GamePanels
 		};
 
 		/// The goals in the order of the game's list.
+		template <const Program& P>
 		std::vector<Goal> ReadGoals(const Memory& m)
 		{
 			std::vector<Goal> all;
 			for (u32 i = 0; i < GOAL_FIRST; i++)
 			{
-				u32 goal = GOALS + i * GOAL_SIZE;
+				u32 goal = P.data + GOALS + i * GOAL_SIZE;
 				if (const u32 state = m.Read(goal); state != 1 && !(state >= 3 && state <= 5))
 					continue;
 				for (u32 n = 0; goal && n < GOAL_COUNT; n++, goal = m.Object(goal + GOAL_NEXT))
@@ -217,18 +234,19 @@ namespace GamePanels
 			return all;
 		}
 
+		template <const Program& P>
 		bool ReadCallOfDuty3(const Memory& m, Frame& f)
 		{
-			const u32 gauges = m.Object(GAUGES), moment = m.Object(MOMENT), player = m.Object(m.Object(PLAYER) + 4), compass = gauges ? m.Object(gauges + COMPASS) : 0;
+			const u32 gauges = m.Object(P.data + GAUGES), moment = m.Object(P.data + MOMENT), player = m.Object(m.Object(P.data + PLAYER) + 4), compass = gauges ? m.Object(gauges + COMPASS) : 0;
 			const u32 state = player ? m.Object(player + PLAYER_STATE) : 0;
-			if (!state || !compass || m.Read(compass + 8) != COMPASS_CLASS || !m.Read(GAUGES_ON) || m.Read(FILM) ||
-				m.Read<s32>(TIME) < STARTS || m.Read<s32>(moment + 0x120) <= 0)
+			if (!state || !compass || m.Read(compass + 8) != P.tables + COMPASS_CLASS || !m.Read(P.data + GAUGES_ON) || m.Read(P.data + FILM) ||
+				m.Read<s32>(P.data + TIME) < STARTS || m.Read<s32>(moment + 0x120) <= 0)
 				return false;
 
 			const float turned = m.Read<float>(compass + COMPASS_TURNED);
 			// It fades when he stands still for ten seconds. The dial stays on the page then, and what is on it goes, as in the game.
-			const bool there = HasCompass(m, compass), drives = m.Read(DRIVES_BY_MAP) == 1;
-			const RoadMap map = there && drives ? FindRoadMap(m, gauges) : RoadMap{};
+			const bool there = HasCompass(m, compass), drives = m.Read(P.data + DRIVES_BY_MAP) == 1;
+			const RoadMap map = there && drives ? FindRoadMap<P>(m, gauges) : RoadMap{};
 			f[Radar] = map.packed ? 2 : there && !drives && std::fabs(turned) < 10000 ? 1 : 0;
 			if (map.packed)
 			{
@@ -239,20 +257,20 @@ namespace GamePanels
 			if (f[Radar])
 			{
 				f[Facing] = static_cast<s32>(std::lround(map.packed ? map.turned * float(1800 / std::numbers::pi) : turned * 10)) % 3600;
-				ReadList(m, compass, GOAL_MARKS, f);
-				if (m.Read(FOES_SHOWN) == 1)
-					ReadList(m, compass, FOES, f);
-				ReadList(m, compass, TANKS, f);
+				ReadList<P>(m, compass, GOAL_MARKS, f);
+				if (m.Read(P.data + FOES_SHOWN) == 1)
+					ReadList<P>(m, compass, FOES, f);
+				ReadList<P>(m, compass, TANKS, f);
 				// On the map the game has no friends, only him.
 				if (!map.packed)
-					ReadList(m, compass, FRIENDS, f);
+					ReadList<P>(m, compass, FRIENDS, f);
 			}
 
 			const bool seated = m.Read(state + STATE_FLAGS) & FLAG_SEATED;
 			if (seated)
 			{
 				f[Clip] = f[Reserve] = f[Grenades] = f[Special] = -1;
-				const u32 gauge = m.Object(gauges + TANK), tank = m.Read(state + STATE_SEAT) == SEAT_OF_TANK ? Object(m, m.Read(player + PLAYER_VEHICLE)) : 0;
+				const u32 gauge = m.Object(gauges + TANK), tank = m.Read(state + STATE_SEAT) == SEAT_OF_TANK ? Object<P>(m, m.Read(player + PLAYER_VEHICLE)) : 0;
 				const s32 whole = tank && m.Read(tank + 0x20c) ? m.Read<s32>(tank + 0x2fc) : 0, left = tank ? m.Read<s32>(tank + 0x2f8) : 0;
 				if (gauge && m.Read(gauge) && whole > 0)
 				{
@@ -262,14 +280,14 @@ namespace GamePanels
 			}
 			else
 			{
-				ReadWeapons(m, gauges, state, f);
+				ReadWeapons<P>(m, gauges, state, f);
 				const u32 pose = m.Read(state + STATE_POSE);
 				f[Pose] = pose & 1 ? 3 : pose & 2 ? 2 : 1;
 			}
 
-			f[Weapons] = static_cast<s32>(seated ? 0 : OtherWeapon(m, state, f[Held]));
-			u32 number = Checksum(m.bytes.subspan(CHOSEN_WEAPON & ~3u, 0), f[Held] | f[Weapons] << 8);
-			const std::vector<Goal> goals = ReadGoals(m);
+			f[Weapons] = static_cast<s32>(seated ? 0 : OtherWeapon<P>(m, state, f[Held]));
+			u32 number = Checksum(m.bytes.subspan((P.data + CHOSEN_WEAPON) & ~3u, 0), f[Held] | f[Weapons] << 8);
+			const std::vector<Goal> goals = ReadGoals<P>(m);
 			for (size_t i = 0; i < goals.size(); i++)
 			{
 				number = Checksum(m.bytes.subspan(goals[i].at + GOAL_TEXT, DUTY_LINE), number + goals[i].part);
@@ -350,6 +368,7 @@ namespace GamePanels
 		using Letter = std::array<s32, 7>;
 		using Font = std::array<Letter, LETTER_COUNT>;
 
+		template <const Program& P>
 		bool GatherPictures(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -362,11 +381,11 @@ namespace GamePanels
 			};
 			for (const Piece& p : PIECES)
 			{
-				if (!HasFormat(m, p.at, p.width, p.height, p.depth) ||
-					!put(m.Object(p.at + PICTURE_PALETTE), PaletteSize(p)) || !put(m.Object(p.at + PICTURE_PIXELS), PixelSize(p)))
+				if (!HasFormat(m, p.at - P.sheet, p.width, p.height, p.depth) ||
+					!put(m.Object(p.at - P.sheet + PICTURE_PALETTE), PaletteSize(p)) || !put(m.Object(p.at - P.sheet + PICTURE_PIXELS), PixelSize(p)))
 					return false;
 			}
-			return put(m.Object(TITLE_FONT + FONT_LETTERS), sizeof(Font)) && put(m.Object(LETTER_FONT + FONT_LETTERS), sizeof(Font));
+			return put(m.Object(TITLE_FONT - P.sheet + FONT_LETTERS), sizeof(Font)) && put(m.Object(LETTER_FONT - P.sheet + FONT_LETTERS), sizeof(Font));
 		}
 
 		bool DrawPictures(Bytes data, const Publish& publish)
@@ -415,16 +434,18 @@ namespace GamePanels
 			return true;
 		}
 
-		constexpr Drawing PICTURES{GatherPictures, DrawPictures};
+		template <const Program& P>
+		constexpr Drawing PICTURES{GatherPictures<P>, DrawPictures};
 
+		template <const Program& P>
 		bool GatherMap(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
-			const u32 gauges = m.Object(GAUGES);
+			const u32 gauges = m.Object(P.data + GAUGES);
 			if (!gauges)
 				return false;
 			// Where he does not drive by one there is nothing to wait for: a mission's map comes with its number.
-			const RoadMap map = m.Read(DRIVES_BY_MAP) == 1 ? FindRoadMap(m, gauges) : RoadMap{};
+			const RoadMap map = m.Read(P.data + DRIVES_BY_MAP) == 1 ? FindRoadMap<P>(m, gauges) : RoadMap{};
 			data.clear();
 			if (map.packed)
 			{
@@ -485,7 +506,8 @@ namespace GamePanels
 			return Decode({"map", MAP_SIZE, MAP_SIZE, 8, Layout::Upload32, 0, 0}, unpacked, data.first(MAP_PALETTE), publish);
 		}
 
-		constexpr Drawing ROAD_MAP{GatherMap, DrawMap};
+		template <const Program& P>
+		constexpr Drawing ROAD_MAP{GatherMap<P>, DrawMap};
 
 		/// The lines of text for the page: the weapon in his hands, the other one, and the goals. One that is a part of the goal
 		/// before it starts with a tab.
@@ -510,15 +532,16 @@ namespace GamePanels
 			return line;
 		}
 
+		template <const Program& P>
 		bool GatherLines(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
-			const u32 player = m.Object(m.Object(PLAYER) + 4), state = player ? m.Object(player + PLAYER_STATE) : 0;
+			const u32 player = m.Object(m.Object(P.data + PLAYER) + 4), state = player ? m.Object(player + PLAYER_STATE) : 0;
 			if (!state)
 				return false;
-			const u32 in_hand = WeaponInHand(m, state);
-			std::vector<Line> lines{ReadLine(m, NameOf(m, in_hand)), ReadLine(m, NameOf(m, OtherWeapon(m, state, in_hand)))};
-			for (const Goal& goal : ReadGoals(m))
+			const u32 in_hand = WeaponInHand<P>(m, state);
+			std::vector<Line> lines{ReadLine(m, NameOf<P>(m, in_hand)), ReadLine(m, NameOf<P>(m, OtherWeapon<P>(m, state, in_hand)))};
+			for (const Goal& goal : ReadGoals<P>(m))
 				lines.push_back(ReadLine(m, goal.at + GOAL_TEXT, goal.part));
 			const u8* first = reinterpret_cast<const u8*>(lines.data());
 			data.assign(first, first + lines.size() * sizeof(Line));
@@ -532,7 +555,8 @@ namespace GamePanels
 			return PublishNumbers(publish, "lines", lines);
 		}
 
-		constexpr Drawing LINES{GatherLines, DrawLines};
+		template <const Program& P>
+		constexpr Drawing LINES{GatherLines<P>, DrawLines};
 
 		constexpr Texture Drawn(const char* name, const Drawing& drawing)
 		{
@@ -541,32 +565,37 @@ namespace GamePanels
 			return t;
 		}
 
-		constexpr std::array<Texture, 3> DUTY_TEXTURES{Drawn("dial", PICTURES), Drawn("lines", LINES), Drawn("map", ROAD_MAP)};
+		template <const Program& P>
+		constexpr std::array<Texture, 3> DUTY_TEXTURES{Drawn("dial", PICTURES<P>), Drawn("lines", LINES<P>), Drawn("map", ROAD_MAP<P>)};
 
 		// The function that draws is replaced in the table of each class by one that does nothing. What a gauge shows is worked out in
 		// another one, which still runs.
-		constexpr u32 NOTHING = 0x1e124c;
 
+		template <const Program& P>
 		std::vector<Switch> DutySwitches(const Memory& m)
 		{
 			constexpr u32 weapon = Bit(Item::Weapon) | Bit(Item::Ammunition), all = ~0u;
 			// The same function draws the marks on the dial and on the map. What the page has no picture for stays with the game.
-			const u32 gauges = m.Object(GAUGES), compass = gauges ? m.Object(gauges + COMPASS) : 0;
-			const bool drives = m.Read(DRIVES_BY_MAP) == 1;
-			const bool there = compass && HasCompass(m, compass) && (!drives || FindRoadMap(m, gauges).packed);
+			const u32 gauges = m.Object(P.data + GAUGES), compass = gauges ? m.Object(gauges + COMPASS) : 0;
+			const bool drives = m.Read(P.data + DRIVES_BY_MAP) == 1;
+			const bool there = compass && HasCompass(m, compass) && (!drives || FindRoadMap<P>(m, gauges).packed);
 			const u32 marks = Bit(drives ? Item::Map : Item::Compass) | (there ? 0 : Bit(Item::Other));
 			const std::array<Switch, 7> fixed{{
-				{marks, COMPASS_CLASS + 0x24, all, NOTHING, 0x1a3e3c, true},
-				{drives ? marks : Bit(Item::Map), DRIVE_MAP_CLASS + 0x24, all, NOTHING, 0x1a6ce4, true},
-				{weapon, 0x57612c, all, NOTHING, 0x1a06a0, true}, // the rounds
-				{weapon, 0x57603c, all, NOTHING, 0x1a1f30, true}, // the name of a weapon that he takes
-				{weapon, 0x5760dc, all, NOTHING, 0x1a0ea4, true}, // grenades
-				{Bit(Item::Health), 0x5762bc, all, NOTHING, 0x19f22c, true}, // how he stands
-				{Bit(Item::Health), 0x575fec, all, NOTHING, 0x1a2248, true}, // the health of a tank
+				{marks, P.tables + COMPASS_CLASS + 0x24, all, P.nothing, P.draw + 0x1a3e3c, true},
+				{drives ? marks : Bit(Item::Map), P.tables + DRIVE_MAP_CLASS + 0x24, all, P.nothing, P.draw + 0x1a6ce4, true},
+				{weapon, P.tables + 0x57612c, all, P.nothing, P.draw + 0x1a06a0, true}, // the rounds
+				{weapon, P.tables + 0x57603c, all, P.nothing, P.draw + 0x1a1f30, true}, // the name of a weapon that he takes
+				{weapon, P.tables + 0x5760dc, all, P.nothing, P.draw + 0x1a0ea4, true}, // grenades
+				{Bit(Item::Health), P.tables + 0x5762bc, all, P.nothing, P.draw + 0x19f22c, true}, // how he stands
+				{Bit(Item::Health), P.tables + 0x575fec, all, P.nothing, P.draw + 0x1a2248, true}, // the health of a tank
 			}};
 			return FixedSwitches(m, fixed);
 		}
+
+		template <const Program& P>
+		constexpr Panel PANEL = {.read = ReadCallOfDuty3<P>, .memory = DUTY_TEXTURES<P>, .switches = DutySwitches<P>};
 	} // namespace
 
-	constexpr Panel CALL_OF_DUTY_3_PANEL = {.read = ReadCallOfDuty3, .memory = DUTY_TEXTURES, .switches = DutySwitches};
+	constexpr Panel CALL_OF_DUTY_3_PANEL = PANEL<US>;
+	constexpr Panel CALL_OF_DUTY_3_EUROPE_PANEL = PANEL<EUROPE>;
 } // namespace GamePanels
