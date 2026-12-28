@@ -183,6 +183,7 @@ namespace GamePanels
 			{"SLUS-21003", 0x6FF45DB2, Game::Nascar, NASCAR_PANEL},
 			{"SLUS-21242", 0xD224D348, Game::BurnoutRevenge, BURNOUT_REVENGE_PANEL},
 			{"SLES-53507", 0x7E83CC5B, Game::BurnoutRevengeEurope, BURNOUT_REVENGE_EUROPE_PANEL},
+			{"SLUS-20998", 0x2A4B60EB, Game::Budokai3, BUDOKAI_3_PANEL},
 		};
 	} // namespace
 

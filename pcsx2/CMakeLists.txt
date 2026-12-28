@@ -117,6 +117,7 @@ set(pcsx2Sources
 	GamePanels/Jak.cpp
 	GamePanels/JakX.cpp
 	GamePanels/Katamari.cpp
+	GamePanels/Budokai.cpp
 	GamePanels/BurnoutRevenge.cpp
 	GamePanels/Nascar.cpp
 	GamePanels/Bully.cpp

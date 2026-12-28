@@ -174,6 +174,7 @@ namespace GamePanels
 		Nascar,
 		BurnoutRevenge,
 		BurnoutRevengeEurope,
+		Budokai3,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
