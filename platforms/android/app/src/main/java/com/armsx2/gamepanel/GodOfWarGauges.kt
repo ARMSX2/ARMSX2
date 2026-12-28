@@ -59,8 +59,8 @@ internal abstract class GodOfWarStyle : GameGauges() {
     protected fun Pen.inscription(
         s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT, width: Float = Float.MAX_VALUE,
     ) {
-        label(s, x + 2, y + 4, size, Pen.BLACK, align, width = width, font = serif)
-        label(s, x, y, size, color, align, width = width, font = serif)
+        label(s, x + 2, y + 4, size, Pen.BLACK, align, width = width, face = serif)
+        label(s, x, y, size, color, align, width = width, face = serif)
     }
 
     protected fun number(value: Int): String = numbers.format(value)

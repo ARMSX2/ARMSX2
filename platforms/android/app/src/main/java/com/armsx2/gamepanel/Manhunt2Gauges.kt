@@ -135,8 +135,10 @@ internal class Manhunt2Gauges : GameGauges() {
         for ((i, digit) in digits.withIndex()) {
             val (from, wide) = PLACES[digit - '0']
             val row = ABOVE + if (digit < '6') 0 else ROW
-            if (!pictures.part(canvas, "font2", from, row, from + wide, row + DIGIT_HIGH, x + i * cell + (DIGIT_WIDE - wide) / 2 * k, y, wide * k, size, colour))
-                return label(digits, x, y + size * .8f, size * .8f, colour, width = cell * digits.length)
+            if (!pictures.part(canvas, "font2", from, row, from + wide, row + DIGIT_HIGH, x + i * cell + (DIGIT_WIDE - wide) / 2 * k, y, wide * k, size, colour)) {
+                label(digits, x, y + size * .8f, size * .8f, colour, width = cell * digits.length)
+                return
+            }
         }
     }
 

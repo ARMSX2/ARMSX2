@@ -91,6 +91,7 @@ internal class GamePanelView(context: Context) : View(context) {
         canvas.scale(fit.scale, fit.scale)
         pen.canvas = canvas
         pen.pictures = GamePanel.pictures
+        pen.gameFont = GamePanel.gauges?.gameFont
         pen.left = fit.left
         pen.top = fit.y(from)
         pen.right = fit.right

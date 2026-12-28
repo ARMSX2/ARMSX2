@@ -16,8 +16,10 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.SparseArray
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -74,6 +76,9 @@ internal abstract class GameGauges {
 
     /** Forgets earlier readings: another scene was loaded, or there has been nothing to read for a while. */
     open fun reset() {}
+
+    /** The game's letters, which [Pen.label] writes with. Without them it has Android's. */
+    open val gameFont: GameFont? get() = null
 
     /** The colours of the panel's bar while these gauges are up. */
     abstract val bar: BarColours
@@ -148,6 +153,7 @@ internal class Pictures(
     private val map = images["map"]
     private val streets = map?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
     private val spacings = HashMap<Sheet, Spacing>()
+    private val letters = HashMap<GameFont, Letters>()
     private val icons = HashMap<Int, Boolean>()
     private val numbers = HashMap<String, FloatArray?>(known)
 
@@ -164,6 +170,25 @@ internal class Pictures(
     }
 
     operator fun contains(name: String): Boolean = name in images || numbers[name] != null
+
+    /** Where the letters of a [font] are, or null while its picture or its table is not there. */
+    fun letters(font: GameFont): Letters? {
+        letters[font]?.let { return it }
+        if (font.name !in this) return null
+        val made = when (val places = font.places) {
+            is GameFont.Rows -> Letters.of(font, places)
+            is GameFont.Table -> Letters.of(font, numbers(places.name) ?: return null)
+            is GameFont.Grid -> {
+                // An outline is wider than the letter in it.
+                val image = images[font.under?.name ?: font.name] ?: return null
+                val pixels = IntArray(image.width * image.height)
+                image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                Letters.of(font, places, pixels, image.width)
+            }
+        }
+        letters[font] = made
+        return made
+    }
 
     private fun spacing(sheet: Sheet, image: Bitmap): Spacing = spacings.getOrPut(sheet) {
         val pixels = IntArray(if (sheet.shaped) image.width * image.height else 0)
@@ -520,18 +545,90 @@ internal open class Pen {
         paint.strokeWidth = width
     }
 
-    /** Text on the baseline [y], smaller where it would be wider than [width]. */
+    /** The font of the page that is drawn: [GameGauges.gameFont]. */
+    var gameFont: GameFont? = null
+
+    /**
+     * Text on the baseline [y], in the game's letters. [size] is that of Android's font with capitals of the same height. Android's font takes
+     * over for the whole text while the game's letters are not there, or when they lack one of its characters: with the [face], or [bold], as it is
+     * on a page with letters of its game. A text that would be wider than [width] gets narrower in the game's letters before it gets smaller.
+     * Returns how wide it is.
+     */
     open fun label(
-        s: String, x: Float, y: Float, size: Float, color: Int = INK, align: Paint.Align = Paint.Align.LEFT, bold: Boolean = false,
-        width: Float = Float.MAX_VALUE, font: Typeface? = if (bold) heavy else medium,
-    ) {
+        s: String, x: Float, y: Float, size: Float, color: Int = INK, align: Paint.Align = Paint.Align.LEFT, bold: Boolean = gameFont != null,
+        width: Float = Float.MAX_VALUE, font: GameFont? = gameFont, face: Typeface? = if (bold) heavy else medium,
+    ): Float {
+        val text = written(s, font)
+        val signed = font?.signed(text) ?: text
+        val letters = lettersFor(signed, font)
+        if (font != null && letters != null) {
+            val k = size * GameFont.ANDROID / font.capital
+            val natural = letters.width(signed) * k * font.stretch
+            val fit = if (natural > width) width / natural else 1f
+            val across = k * font.stretch * fit
+            val up = k * min(1f, fit / font.narrowest)
+            val left = when (align) {
+                Paint.Align.LEFT -> x
+                Paint.Align.CENTER -> x - natural * fit / 2
+                Paint.Align.RIGHT -> x - natural * fit
+            }
+            val top = y - font.base * up
+            font.under?.let { write(signed, font, letters, it.name, left + it.x * across, top + it.y * up, across, up, it.color) }
+            write(signed, font, letters, font.name, left, top, across, up, if (font.coloured) 0 else color)
+            return natural * fit
+        }
         fill(color)
-        paint.typeface = font
+        paint.typeface = face
         paint.textAlign = align
-        paint.textSize = size
-        val natural = paint.measureText(s)
-        if (natural > width) paint.textSize = size * width / natural
-        canvas.drawText(s, x, y, paint)
+        paint.textSize = max(size, font?.least ?: 0f)
+        val natural = paint.measureText(text)
+        if (natural > width) paint.textSize *= width / natural
+        canvas.drawText(text, x, y, paint)
+        return min(natural, width)
+    }
+
+    /** How wide [label] makes a text that has all the room it needs. */
+    fun labelWidth(s: String, size: Float, bold: Boolean = gameFont != null, font: GameFont? = gameFont): Float {
+        val text = written(s, font)
+        val signed = font?.signed(text) ?: text
+        val letters = lettersFor(signed, font)
+        if (font != null && letters != null) return letters.width(signed) * size * GameFont.ANDROID / font.capital * font.stretch
+        paint.typeface = if (bold) heavy else medium
+        paint.textSize = max(size, font?.least ?: 0f)
+        return paint.measureText(text)
+    }
+
+    /** A text in lines for [label] that are not wider than [width]. A word is never cut, and what is beyond [most] lines stays in the last one. */
+    fun labelLines(
+        s: String, size: Float, width: Float, most: Int = Int.MAX_VALUE, bold: Boolean = gameFont != null, font: GameFont? = gameFont,
+    ): List<String> = wrapped(s, width, most) { labelWidth(it, size, bold, font) }
+
+    private fun written(s: String, font: GameFont?) = if (font?.capitals == true) s.uppercase(Locale.ROOT) else s
+
+    private fun lettersFor(text: String, font: GameFont?): Letters? = if (font == null) null else pictures.letters(font)?.takeIf { it.has(text) }
+
+    private fun write(text: String, font: GameFont, letters: Letters, picture: String, x: Float, y: Float, across: Float, up: Float, color: Int) {
+        var at = x
+        for (ch in text) {
+            val i = letters.find(ch)
+            val wide = letters.width[i]
+            val high = letters.height[i]
+            if (wide > 0 && high > 0) {
+                val left = letters.left[i]
+                val top = letters.top[i]
+                val k = font.scale
+                letter(
+                    picture, left * k, top * k, (left + wide) * k, (top + high) * k,
+                    at + letters.right[i] * across, y + letters.down[i] * up, wide * across, high * up, color,
+                )
+            }
+            at += letters.room[i] * across
+        }
+    }
+
+    /** Draws one letter, which is this part of a picture. */
+    protected open fun letter(name: String, left: Int, top: Int, right: Int, bottom: Int, x: Float, y: Float, w: Float, h: Float, color: Int) {
+        pictures.part(canvas, name, left, top, right, bottom, x, y, w, h, color)
     }
 
     open fun box(x: Float, y: Float, w: Float, h: Float, color: Int = SLATE, corner: Float = 24f) {

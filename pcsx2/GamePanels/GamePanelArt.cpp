@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
 #include <zlib.h>
 
 namespace GamePanels
@@ -36,6 +37,12 @@ namespace GamePanels
 		if (!read(extent.sector, bytes) || Checksum(bytes) != extent.crc)
 			return {};
 		return bytes;
+	}
+
+	bool PublishLetters(const Publish& publish, const char* name, int width, int height, const std::vector<u32>& image,
+		const std::vector<Letter>& letters)
+	{
+		return PublishNumbers(publish, (std::string(name) + " letters").c_str(), letters) && publish(name, width, height, -1, image);
 	}
 
 	bool PublishTim2(std::span<const u8> data, const char* name, const Publish& publish)

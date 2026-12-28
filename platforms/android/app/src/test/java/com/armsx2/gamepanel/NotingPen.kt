@@ -26,7 +26,11 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
         override fun toString() = "$left, $top to $right, $bottom"
     }
 
+    /** One of the game's letters: the part of the picture that it is, and where it was drawn. */
+    class Letter(val picture: String, val left: Int, val top: Int, val right: Int, val bottom: Int, val at: Shape, val color: Int)
+
     val texts = ArrayList<Text>()
+    val letters = ArrayList<Letter>()
     val shapes = ArrayList<Shape>()
 
     /** How far what goes to the canvas is turned, in degrees clockwise. */
@@ -48,9 +52,11 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
     /** Draws a page again and forgets what was there. */
     fun page(gauges: GameGauges, v: GamePanelFrame) {
         texts.clear()
+        letters.clear()
         shapes.clear()
         turns.clear()
         places.clear()
+        gameFont = gauges.gameFont
         with(gauges) { draw(v) }
     }
 
@@ -84,14 +90,23 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
     }
 
     override fun label(
-        s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align, bold: Boolean, width: Float, font: Typeface?,
-    ) {
-        super.label(s, x, y, size, color, align, bold, width, font)
-        if (s.isBlank()) return
-        val drawn = if (paint.textSize > 0) paint.textSize else size
-        val wide = paint.measureText(s)
+        s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align, bold: Boolean, width: Float, font: GameFont?, face: Typeface?,
+    ): Float {
+        val before = letters.size
+        val wide = super.label(s, x, y, size, color, align, bold, width, font, face)
+        if (s.isBlank()) return wide
+        // In a test of the app a Paint does not keep the size either.
+        val plain = if (paint.textSize > 0) paint.textSize else maxOf(size, font?.least ?: 0f)
+        val drawn = if (letters.size == before) plain else size
         val from = x - if (align == RIGHT) wide else if (align == CENTER) wide / 2 else 0f
-        texts += Text(s, drawn * k, from * k + movedX, (from + wide) * k + movedX, y * k + movedY)
+        val text = if (font?.capitals == true) s.uppercase(Locale.ROOT) else s
+        texts += Text(text, drawn * k, from * k + movedX, (from + wide) * k + movedX, y * k + movedY)
+        return wide
+    }
+
+    override fun letter(name: String, left: Int, top: Int, right: Int, bottom: Int, x: Float, y: Float, w: Float, h: Float, color: Int) {
+        super.letter(name, left, top, right, bottom, x, y, w, h, color)
+        letters += Letter(name, left, top, right, bottom, Shape(x, y, x + w, y + h), color)
     }
 
     override fun box(x: Float, y: Float, w: Float, h: Float, color: Int, corner: Float) {

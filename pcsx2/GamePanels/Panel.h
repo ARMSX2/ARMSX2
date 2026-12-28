@@ -88,6 +88,19 @@ namespace GamePanels
 		return publish(name, numbers * 2, static_cast<int>(records.size()), -1, pixels);
 	}
 
+	/// One letter of a font from the game's own table, for the page's GameFont. All in pixels of the picture that it is in.
+	struct Letter
+	{
+		float character; // in Unicode
+		float left, top, width, height; // in the picture
+		float right, down; // from the end of the letter before it, and from the top of the line
+		float room; // from the end of the letter before it to its own end
+	};
+
+	/// A picture with letters, and where they are in it as the numbers "<name> letters".
+	bool PublishLetters(const Publish& publish, const char* name, int width, int height, const std::vector<u32>& image,
+		const std::vector<Letter>& letters);
+
 	/// One texture on the disc. Its places count from the start of the extent, and the extent's checksum covers it.
 	struct DiscPicture
 	{

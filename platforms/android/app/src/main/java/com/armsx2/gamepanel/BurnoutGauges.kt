@@ -64,8 +64,8 @@ internal class BurnoutGauges : GameGauges() {
             val value = speed(v[Field.Speed]).toString()
             val size = if (value.length > 3) pick(126f, 140f) else pick(163f, 190f)
             val y = pick(283f, 316f)
-            label(value, 1072f, y + 7, size, Pen.BLACK, RIGHT, font = italic)
-            label(value, 1066f, y, size, ACCENT, RIGHT, font = italic)
+            label(value, 1072f, y + 7, size, Pen.BLACK, RIGHT, face = italic)
+            label(value, 1066f, y, size, ACCENT, RIGHT, face = italic)
             label(unit, 1216f, y - 5, 40f, ACCENT, RIGHT, bold = true)
         }
         for (i in 0..4) {
