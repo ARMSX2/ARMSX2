@@ -58,6 +58,21 @@ class UltimateSpiderManGaugesTest {
         assertEquals("three boxes fewer without health", alone - 3, shapes(Field.Face to 2, Field.Capacity to 1000))
     }
 
+    @Test fun theMapTurnsWithTheCamera() {
+        fun page(turned: Int): NotingPen {
+            val v = frame(Field.East to 1000, Field.North to 2000, Field.Turned to turned, Field.Facing to 70, Field.Nearby to 1)
+            v.values[Field.Points.ordinal] = 1800 shl 16 or 2300
+            v.values[Field.Points.ordinal + 1] = 0xd23b3b shl 8 or Marker.PLAIN
+            val gauges = UltimateSpiderManGauges()
+            gauges.sample(v, 0)
+            return NotingPen(896f).also { it.page(gauges, v) }
+        }
+        assertEquals("the city and his arrow", listOf(-30f, 40f), page(-300).turns)
+        assertEquals("the two discs of the mark", 2, movedAroundTheMiddle(::page))
+        val n = page(0).texts.single { it.text == "N" }
+        assertEquals("on the frame", UltimateSpiderManGauges.CY - UltimateSpiderManGauges.SIDE - 4, n.y - n.size * .35f, 1f)
+    }
+
     @Test fun markersBeyondTheEdgeWaitOnIt() {
         for (height in listOf(800f, 1048f)) {
             // The map's half width and height with room for a mark, and its middle, before it is enlarged.

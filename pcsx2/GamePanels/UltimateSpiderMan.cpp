@@ -185,6 +185,10 @@ namespace GamePanels
 			f[East] = std::lround(EastOf(at));
 			f[North] = std::lround(NorthOf(at));
 			f[Facing] = std::lround(facing);
+			// The small map has at its top what the camera looks at, and the top of the picture when that is straight down.
+			const u32 camera = m.Object(world + 0x238), view = camera ? m.Object(camera + 0x14) : 0;
+			const Vector up = ReadVector(m, view + 0x10), looks = ReadVector(m, view + 0x20);
+			f[Turned] = view ? TurnToward(up.x * looks.y - looks.x, up.z * looks.y - looks.z) : KEEPS_TURN;
 			// The game takes its map away in some missions, and in the regions inside of buildings.
 			const u32 region = m.Object(hero + 0x48);
 			f[Indoors] = !m.Read(map + 0x3a4) || (region && (m.Read(region + 0x50) & 0x40100));

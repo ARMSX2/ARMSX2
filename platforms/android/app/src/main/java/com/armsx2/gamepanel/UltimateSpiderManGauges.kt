@@ -17,6 +17,12 @@ internal class UltimateSpiderManGauges : GameGauges() {
     override val mapColumns: Int get() = 4
 
     private var zoom = 1
+    private val turn = MapTurn()
+
+    override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
+        return false
+    }
 
     /** The game keeps its gauges until the portraits are here, and its small map until the city is. */
     override fun draws(pictures: Pictures): Set<Item> = buildSet {
@@ -93,27 +99,28 @@ internal class UltimateSpiderManGauges : GameGauges() {
         // Metres from the middle to the side, and units of the drawing to a decimetre.
         val radius = METRES[zoom]
         val k = SIDE / 10 / radius
-        val east = v[Field.East]
-        val north = v[Field.North]
+        val view = MapView(CX, CY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
         val high = pick(SIDE, 372f) // half of its height, as SIDE is of its width
         box(CX - SIDE - 17, CY - high - 17, 2 * SIDE + 34, 2 * high + 34, Pen.BLACK, 6f)
         box(CX - SIDE - 13, CY - high - 13, 2 * SIDE + 26, 2 * high + 26, FRAME, 4f)
         box(CX - SIDE, CY - high, 2 * SIDE, 2 * high, Pen.BLACK, 0f)
         canvas.save()
         canvas.clipRect(CX - SIDE, CY - high, CX + SIDE, CY + high)
-        pictures.streets(canvas, CX, CY, hypot(SIDE, high) + 1, east, north, k, DECIMETRES_TO_PIXEL)
+        // Only the city turns, as on the game's small map. What lies on it goes to its new place and stays upright.
+        streets(view, hypot(SIDE, high) + 1, DECIMETRES_TO_PIXEL)
         canvas.restore()
 
-        disc(CX, CY - high - 4, 33f, Pen.BLACK)
-        disc(CX, CY - high - 4, 28f, YELLOW)
-        label("N", CX, CY - high + 11, 42f, Pen.BLACK, Pen.CENTER, bold = true)
+        // The sign for the north goes around on the frame.
+        val far = min((SIDE + 4) / abs(view.sine).coerceAtLeast(.001f), (high + 4) / abs(view.cosine).coerceAtLeast(.001f))
+        disc(CX + far * view.sine, CY - far * view.cosine, 33f, Pen.BLACK)
+        north(view, far, 28f, 42f, YELLOW, Pen.BLACK)
 
-        player(v[Field.Facing])
+        player(v[Field.Facing] + view.turn)
         // The first markers go on top.
         for (i in min(v[Field.Nearby], MARKERS) - 1 downTo 0) {
             val marker = Marker(v, i)
-            val dx = (marker.east - east) * k
-            val dy = (north - marker.north) * k
+            val dx = view.right(marker.east, marker.north)
+            val dy = view.below(marker.east, marker.north)
             // One beyond the edge waits on it, in its direction.
             val scale = minOf(1f, (SIDE - 14) / max(1f, abs(dx)), (high - 14) / max(1f, abs(dy)))
             disc(CX + dx * scale, CY + dy * scale, 14f, Pen.BLACK)
@@ -130,19 +137,18 @@ internal class UltimateSpiderManGauges : GameGauges() {
     }
 
     /** The player as the game marks him, with an arrow the way he looks: [facing] degrees clockwise from north. */
-    private fun Pen.player(facing: Int) {
-        canvas.save()
-        canvas.rotate(facing.toFloat(), CX, CY)
-        path.rewind()
-        path.moveTo(CX, CY - 40)
-        path.lineTo(CX - 15, CY - 18)
-        path.lineTo(CX + 15, CY - 18)
-        path.close()
-        fill(YELLOW)
-        canvas.drawPath(path, paint)
-        stroke(Pen.BLACK, 3f)
-        canvas.drawPath(path, paint)
-        canvas.restore()
+    private fun Pen.player(facing: Float) {
+        rotated(facing, CX, CY) {
+            path.rewind()
+            path.moveTo(CX, CY - 40)
+            path.lineTo(CX - 15, CY - 18)
+            path.lineTo(CX + 15, CY - 18)
+            path.close()
+            fill(YELLOW)
+            canvas.drawPath(path, paint)
+            stroke(Pen.BLACK, 3f)
+            canvas.drawPath(path, paint)
+        }
         disc(CX, CY, 17f, Pen.BLACK)
         disc(CX, CY, 14f, PLAYER)
         disc(CX, CY, 6f, Pen.BLACK)

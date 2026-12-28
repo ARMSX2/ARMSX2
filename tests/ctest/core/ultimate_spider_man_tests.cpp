@@ -6,6 +6,8 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
+#include <cmath>
+#include <limits>
 #include <string>
 
 using namespace GamePanelTest;
@@ -86,6 +88,33 @@ namespace
 		return mem;
 	}
 } // namespace
+
+TEST(GamePanels, UltimateSpiderManTurnsItsMapWithTheCamera)
+{
+	constexpr u32 CAMERA = 0x00940000, VIEW = 0x00941000;
+	GuestMemory mem = Playing();
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN) << "there is no camera";
+	mem.Put(WORLD + 0x238, CAMERA);
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN);
+	mem.Put(CAMERA + 0x14, VIEW);
+	// It turns by so many degrees from the north to the east and looks down by so many.
+	const auto look = [&mem](float turn, float down) {
+		const float side = std::sin(turn * 3.14159265f / 180), ahead = std::cos(turn * 3.14159265f / 180);
+		const float below = std::sin(down * 3.14159265f / 180), level = std::cos(down * 3.14159265f / 180);
+		PutVector(mem, VIEW + 0x10, -(side * below), level, -(ahead * below));
+		PutVector(mem, VIEW + 0x20, -(side * level), -below, -(ahead * level));
+		return mem.Read(GAME)[Turned];
+	};
+	for (const float turn : {0.0f, 30.0f, 90.0f, -45.0f, -120.0f, 179.0f})
+	{
+		for (const float down : {0.0f, 40.0f, 90.0f, -60.0f})
+			EXPECT_NEAR(look(turn, down), turn * -10, 1) << turn << " and down " << down;
+	}
+	EXPECT_EQ(mem.Read(GAME)[Facing], 90) << "he himself has not turned";
+	look(0, std::numeric_limits<float>::quiet_NaN());
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+}
 
 TEST(GamePanels, UltimateSpiderManIsTheUsDisc)
 {
