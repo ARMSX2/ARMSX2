@@ -275,6 +275,20 @@ void GSDownloadTextureMTL::Flush()
 	m_copy_cmdbuffer = nil;
 }
 
+bool GSDownloadTextureMTL::Poll()
+{
+	if (!m_needs_flush)
+		return true;
+
+	// Neither waits nor submits: a command buffer that is still being recorded is not completed either.
+	if (!IsCommandBufferCompleted([m_copy_cmdbuffer status]))
+		return false;
+
+	m_needs_flush = false;
+	m_copy_cmdbuffer = nil;
+	return true;
+}
+
 #ifdef PCSX2_DEVBUILD
 
 void GSDownloadTextureMTL::SetDebugName(std::string_view name)
