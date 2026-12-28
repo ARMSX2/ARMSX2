@@ -151,6 +151,7 @@ TEST(GamePanels, PaRappaTakesTheDigitsAndRatingsFromThePlayersGame)
 	{
 		GuestMemory m;
 		const u32 start = game == US ? 0x1a5780 : 0x1a6bc0;
+		m.Put(start + 0x8000, 0x324d4954);
 		m.Put(start + 0x5000, 3);
 		m.Put(start + 0x1040, 1);
 		m.Put(start + 0xe844, 0x80332211);
@@ -164,6 +165,10 @@ TEST(GamePanels, PaRappaTakesTheDigitsAndRatingsFromThePlayersGame)
 		EXPECT_EQ(out.pictures[0].pixels[0], 0xffffffffu);
 		EXPECT_EQ(out.pictures[1].name, "rating");
 		EXPECT_EQ(out.pictures[1].pixels[0], 0xff112233u);
+		m.Put(start + 0x8000, 0);
+		CaptureMain(shots, m.Bytes());
+		EXPECT_FALSE(shots[0].captured);
+		m.Put(start + 0x8000, 0x324d4954);
 		m.Put(start, 1);
 		CaptureMain(shots, m.Bytes());
 		EXPECT_EQ(PublishTextures(shots, out.Sink()), 0u);

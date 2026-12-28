@@ -82,7 +82,7 @@ namespace GamePanels
 		template <const Program& p>
 		bool GatherLetters(Bytes memory, Buffer& data)
 		{
-			if (memory.size() < p.pictures + PICTURE_BYTES)
+			if (memory.size() < p.pictures + PICTURE_BYTES || Word(memory.data() + p.pictures + 0x8000) != 0x324d4954)
 				return false;
 			const Bytes source = memory.subspan(p.pictures, PICTURE_BYTES);
 			data.assign(source.begin(), source.end());
