@@ -149,6 +149,9 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Tenkaichi3(::TenkaichiGauges),
     Tenkaichi3Europe(::TenkaichiGauges),
     SparkingMeteor(::TenkaichiGauges),
+    TekkenTag(::TekkenTagGauges),
+    TekkenTagEurope(::TekkenTagGauges),
+    TekkenTagJapan(::TekkenTagGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

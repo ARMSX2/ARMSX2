@@ -107,6 +107,7 @@ add_pcsx2_test(core_test
 	jak_tests.cpp
 	jak_x_tests.cpp
 	katamari_tests.cpp
+	tekken_tag_tests.cpp
 	tenkaichi_tests.cpp
 	sly_3_tests.cpp
 	sly_cooper_tests.cpp

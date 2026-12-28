@@ -162,6 +162,9 @@ namespace GamePanels
 		Tenkaichi3,
 		Tenkaichi3Europe,
 		SparkingMeteor,
+		TekkenTag,
+		TekkenTagEurope,
+		TekkenTagJapan,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

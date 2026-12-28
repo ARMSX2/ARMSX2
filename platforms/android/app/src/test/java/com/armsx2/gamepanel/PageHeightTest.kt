@@ -50,6 +50,11 @@ class PageHeightTest {
     /** Each page with the largest values it can have, and with others that change what is on it. */
     private val pages: List<Pair<PanelGame, GamePanelFrame>> = CITIES.flatMap { listOf(it to frame(*driving), it to frame(*walking), it to frame(Field.Clip to -1)) } + listOf(
         PanelGame.Tenkaichi3 to frame(Field.Health to 100000, Field.FoeHealth to 9999).put(0, 100000, 37000, 100000, 1, 700000, 199999),
+        PanelGame.TekkenTag to frame(Field.TimeLeft to 99)
+            .put(0, 38, 1000, 1000, 5, 1, 900, 4, 0, 0, 12, 999, 1000, 5, 4, 2)
+            .put(15, "LONGFIGHTR").put(18, "LONGFIGHTR"),
+        PanelGame.TekkenTagJapan to frame(Field.TimeLeft to -1)
+            .put(0, 38, 1000, 1000, -1, 0, 0, 38, 500, 600, -1, 0, 0, 1, 0, 0),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

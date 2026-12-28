@@ -171,6 +171,9 @@ namespace GamePanels
 			{"SLUS-21678", 0x428113C2, Game::Tenkaichi3, TENKAICHI_3_PANEL},
 			{"SLES-54945", 0xA422BB13, Game::Tenkaichi3Europe, TENKAICHI_3_EUROPE_PANEL},
 			{"SLPS-25815", 0xF28D21F1, Game::SparkingMeteor, SPARKING_METEOR_PANEL},
+			{"SLUS-20001", 0x67454C1E, Game::TekkenTag, TEKKEN_TAG_PANEL},
+			{"SCES-50001", 0xD07E8F35, Game::TekkenTagEurope, TEKKEN_TAG_EUROPE_PANEL},
+			{"SLPS-20015", 0x06979F19, Game::TekkenTagJapan, TEKKEN_TAG_JAPAN_PANEL},
 		};
 	} // namespace
 
