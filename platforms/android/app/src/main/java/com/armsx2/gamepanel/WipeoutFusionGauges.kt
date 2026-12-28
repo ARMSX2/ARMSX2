@@ -9,7 +9,6 @@ import android.graphics.Path
 import com.armsx2.i18n.I18n
 import java.util.Locale
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -26,56 +25,12 @@ internal class WipeoutGauges : GameGauges() {
 
     override fun stays(name: String): Boolean = name !in SCENE
 
-    /** The page shows the game's letters several times as large as the game does, so it makes larger ones of them. */
-    override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
-        for ((name, image) in textures) {
-            val font = FONTS.firstOrNull { it.texture == name }
-            if (font == null) put(name, image) else put(font.name, larger(image, font))
-        }
-    }
+    override val gameFont: GameFont get() = LETTERS
 
-    /**
-     * A font's picture [Font.scale] times as large. The game's large digits are of whole pixels, so each sign is blurred a little on
-     * its own and then made sharp again, which leaves smooth edges in the same places. Only the shape counts, so it is white.
-     */
-    private fun larger(image: Bitmap, font: Font): Bitmap {
-        val w = image.width
-        val k = font.scale
-        val pixels = IntArray(w * image.height)
-        image.getPixels(pixels, 0, w, 0, 0, w, image.height)
-        // How much each of the pixels around it counts, for each of the places within a pixel.
-        val weights = Array(k) { i ->
-            val at = (i + .5f) / k - .5f
-            val row = FloatArray(2 * BLUR + 1) { exp(-(it - BLUR - at) * (it - BLUR - at) / (2 * SOFT * SOFT)) }
-            val sum = row.sum()
-            FloatArray(row.size) { row[it] / sum }
-        }
-        val made = IntArray(w * k * image.height * k)
-        for (sign in font.signs.values) {
-            val wide = sign.wide * k
-            val high = min(font.high, image.height - sign.top)
-            // First across and then down. Around the sign there is nothing.
-            val across = FloatArray(wide * high)
-            for (y in 0 until high) for (x in 0 until wide) {
-                val row = weights[x % k]
-                for (i in row.indices) {
-                    val from = x / k + i - BLUR
-                    if (from in 0 until sign.wide) across[y * wide + x] += row[i] * (pixels[(sign.top + y) * w + sign.left + from] ushr 24)
-                }
-            }
-            for (y in 0 until high * k) for (x in 0 until wide) {
-                val row = weights[y % k]
-                var sum = 0f
-                for (i in row.indices) {
-                    val from = y / k + i - BLUR
-                    if (from in 0 until high) sum += row[i] * across[from * wide + x]
-                }
-                val alpha = ((sum - 118) * k * .8f + 128).toInt().coerceIn(0, 255)
-                made[(sign.top * k + y) * w * k + sign.left * k + x] = alpha shl 24 or 0xffffff
-            }
-        }
-        return Bitmap.createBitmap(made, w * k, image.height * k, Bitmap.Config.ARGB_8888)
-    }
+    /** The page shows the game's letters several times as large as the game does. */
+    private val larger = LargerLetters(FIGURES, LETTERS)
+
+    override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = larger.of(textures)
 
     private var close = false
 
@@ -162,44 +117,6 @@ internal class WipeoutGauges : GameGauges() {
         gauges(v, x, foot, x2, last)
     }
 
-    // ---- Lettering --------------------------------------------------------------------------------
-
-    /**
-     * Text on the baseline [y] in the game's own letters, whose capitals would be [size] high, smaller where it would be wider than
-     * [width]. [figures] takes the digits of the large numbers, and [steady] gives all of them the same room, for a running clock.
-     */
-    private fun Pen.say(
-        s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT, width: Float = Float.MAX_VALUE,
-        figures: Boolean = false, steady: Boolean = false,
-    ): Float {
-        val font = if (figures) FIGURES else LETTERS
-        if (font.name !in pictures || s.any { it != ' ' && it !in font.signs }) {
-            val points = size * 1.38f
-            label(s, x, y, points, color, align, bold = true, width = width)
-            return min(width, paint.measureText(s))
-        }
-        val pixels = font.width(s, steady)
-        val k = min(size / font.capital, width / max(1f, pixels))
-        var at = when (align) {
-            Paint.Align.LEFT -> x
-            Paint.Align.RIGHT -> x - pixels * k
-            else -> x - pixels * k / 2
-        }
-        for (ch in s) {
-            val room = font.room(ch, steady)
-            font.signs[ch]?.let {
-                val shift = if (steady && ch.isDigit()) (room - font.gap - it.wide) / 2 * k else 0f
-                val n = font.scale
-                pictures.part(
-                    canvas, font.name, it.left * n, it.top * n, (it.left + it.wide) * n, (it.top + font.high) * n,
-                    at + shift, y - font.base * k, it.wide * k, font.high * k, color,
-                )
-            }
-            at += room * k
-        }
-        return pixels * k
-    }
-
     // ---- The glass --------------------------------------------------------------------------------
 
     /** A frame of the game's display: dark glass with a light edge. */
@@ -215,15 +132,15 @@ internal class WipeoutGauges : GameGauges() {
         val high = y2 - y
         val from = x + 24
         val until = x2 - 22
-        say(name, until, y + 37, 19f, GLASS, Paint.Align.RIGHT)
-        val rest = if (small.isEmpty()) 0f else say(small, until, y2 - 26, high * .25f, GLASS, Paint.Align.RIGHT, (until - from) * .4f) + 12
+        label(name, until, y + 37, GameFont.size(19f), GLASS, Paint.Align.RIGHT)
+        val rest = if (small.isEmpty()) 0f else label(small, until, y2 - 26, GameFont.size(high * .25f), GLASS, Paint.Align.RIGHT, width = (until - from) * .4f) + 12
         // The score of a long game has all of the width, above the small number.
         if (large.length > 5) {
-            say(large, from, y + high * .61f, high * .28f, Pen.INK, width = until - from, figures = true)
+            label(large, from, y + high * .61f, GameFont.size(high * .28f), Pen.INK, width = until - from, font = FIGURES)
             return
         }
         // A long name reaches over the number.
-        say(large, from, y2 - 25, min(high - if (name.length > 10) 74 else 58, 102f), Pen.INK, width = until - from - rest, figures = true)
+        label(large, from, y2 - 25, GameFont.size(min(high - if (name.length > 10) 74 else 58, 102f)), Pen.INK, width = until - from - rest, font = FIGURES)
     }
 
     /** The time for the next medal. In a time trial it is the best one's when he has them all. */
@@ -232,10 +149,10 @@ internal class WipeoutGauges : GameGauges() {
         val challenge = v[Field.Aim] != 0
         val (name, field, color) = if (challenge) medal(v) else MEDALS.firstOrNull { v[it.second] < best } ?: MEDALS.last()
         glass(x, y, x2, y2)
-        say("next medal", x2 - 22, y + 37, 19f, GLASS, Paint.Align.RIGHT)
+        label("next medal", x2 - 22, y + 37, GameFont.size(19f), GLASS, Paint.Align.RIGHT)
         val time = v[if (challenge) Field.AimCount else field]
-        say(clock(time, 1), x + 24, y + (y2 - y) * .62f, (y2 - y) * .3f, color, width = x2 - x - 46, figures = true, steady = true)
-        say(name, x2 - 22, y2 - 24, 24f, color, Paint.Align.RIGHT)
+        label(clock(time, 1), x + 24, y + (y2 - y) * .62f, GameFont.size((y2 - y) * .3f), color, width = x2 - x - 46, font = CLOCK)
+        label(name, x2 - 22, y2 - 24, GameFont.size(24f), color, Paint.Align.RIGHT)
     }
 
     private fun medal(v: GamePanelFrame) = MEDALS[v[Field.Medal].coerceIn(MEDALS.indices)]
@@ -270,10 +187,10 @@ internal class WipeoutGauges : GameGauges() {
 
         line(x + 24, foot, x2 - 24, foot, EDGE_LINE, 3f)
         val scene = max(0, v[Field.Scene] - 1) % (COURSES.size * RUNS)
-        val wide = say(COURSES[scene / RUNS], x + 28, y2 - 17, 24f, Pen.INK)
-        say("course ${scene % RUNS % 3 + 1}", x + 48 + wide, y2 - 17, 24f, GLASS)
+        val wide = label(COURSES[scene / RUNS], x + 28, y2 - 17, GameFont.size(24f), Pen.INK)
+        label("course ${scene % RUNS % 3 + 1}", x + 48 + wide, y2 - 17, GameFont.size(24f), GLASS)
         if (tapped) return
-        label(I18n.get("secondScreen.gauges.tapZoom"), x2 - 28, y2 - 17, 27f, GLASS, Paint.Align.RIGHT, width = 300f)
+        label(I18n.get("secondScreen.gauges.tapZoom").lowercase(), x2 - 28, y2 - 17, 27f, GLASS, Paint.Align.RIGHT, width = 300f)
     }
 
     /** All of the course, north up. */
@@ -321,7 +238,7 @@ internal class WipeoutGauges : GameGauges() {
             val radius = (if (ship.rank == 1) 17f else 11f) * k
             disc(x, y, radius + 4, NIGHT)
             disc(x, y, radius, if (front) AHEAD else BEHIND)
-            if (ship.rank == 1) say("1", x, y + 9 * k, 18 * k, NIGHT, Paint.Align.CENTER)
+            if (ship.rank == 1) label("1", x, y + 9 * k, GameFont.size(18 * k), NIGHT, Paint.Align.CENTER)
         }
         val (x, y) = at(own.east, own.north)
         stroke(NIGHT, 12f)
@@ -351,7 +268,7 @@ internal class WipeoutGauges : GameGauges() {
         val high = y2 - y
         if (weapon == null) {
             glass(x, y, x2, y2, PANE, FAINT)
-            say("no weapon", (x + x2) / 2, (y + y2) / 2 + 13, 26f, FAINT, Paint.Align.CENTER)
+            label("no weapon", (x + x2) / 2, (y + y2) / 2 + 13, GameFont.size(26f), FAINT, Paint.Align.CENTER)
             return
         }
         glass(x, y, x2, y2, weapon.kind.dark, weapon.kind.edge)
@@ -360,11 +277,11 @@ internal class WipeoutGauges : GameGauges() {
         val from = if (drawn) x + size + 44 else x + 30
         val words = weapon.title.split(' ')
         val rounds = v[Field.Clip]
-        val until = x2 - 22 - if (rounds > 0) say("$rounds", x2 - 22, y2 - 28, high - 62, Pen.INK, Paint.Align.RIGHT, figures = true) + 14 else 0f
+        val until = x2 - 22 - if (rounds > 0) label("$rounds", x2 - 22, y2 - 28, GameFont.size(high - 62), Pen.INK, Paint.Align.RIGHT, font = FIGURES) + 14 else 0f
         val middle = (y + y2) / 2
         val cap = min(34f, high * .24f)
         words.forEachIndexed { i, s ->
-            say(s, from, middle + cap / 2 + (i - (words.size - 1) / 2f) * cap * 1.62f, cap, Pen.INK, width = until - from)
+            label(s, from, middle + cap / 2 + (i - (words.size - 1) / 2f) * cap * 1.62f, GameFont.size(cap), Pen.INK, width = until - from)
         }
     }
 
@@ -391,7 +308,7 @@ internal class WipeoutGauges : GameGauges() {
         val large = min(high * .34f, 82f)
         val emblem = 92f
         val under = y + 24 + large
-        say(clock(v[Field.LapTime], 1), from, under, large, Pen.INK, width = until - from - emblem - 14, figures = true, steady = true)
+        label(clock(v[Field.LapTime], 1), from, under, GameFont.size(large), Pen.INK, width = until - from - emblem - 14, font = CLOCK)
         val aim = aim(v)
         emblem(v, until - emblem, y + 18, emblem, min(emblem, large + if (aim != null) 2 else 14))
         val rows = ArrayList<Pair<String, Int>>()
@@ -418,14 +335,14 @@ internal class WipeoutGauges : GameGauges() {
         if (aim != null) {
             val (name, _, color) = medal(v)
             val base = lowest - step * rows.size
-            say(name, from, base, cap * .9f, color)
-            say(aim, until, base, cap, color, Paint.Align.RIGHT)
+            label(name, from, base, GameFont.size(cap * .9f), color)
+            label(aim, until, base, GameFont.size(cap), color, Paint.Align.RIGHT)
         }
         rows.forEachIndexed { i, (name, time) ->
             val base = lowest - step * (rows.lastIndex - i)
             val color = if (time < 0) FAINT else if (time == v[Field.BestLap] && name.startsWith("lap")) YELLOW else Pen.INK
-            say(name, from, base, cap * .9f, GLASS)
-            say(if (time < 0) "-:--.--" else clock(time, 2), until, base, cap, color, Paint.Align.RIGHT, steady = true)
+            label(name, from, base, GameFont.size(cap * .9f), GLASS)
+            label(if (time < 0) "-:--.--" else clock(time, 2), until, base, GameFont.size(cap), color, Paint.Align.RIGHT, font = TIMES)
         }
     }
 
@@ -442,10 +359,10 @@ internal class WipeoutGauges : GameGauges() {
         val names = PILOTS[pilot].split(' ')
         val cap = 25f
         val base = y2 - 30
-        names.reversed().forEachIndexed { i, s -> say(s, until, base - i * cap * 1.7f, cap, Pen.INK, Paint.Align.RIGHT, until - from) }
+        names.reversed().forEachIndexed { i, s -> label(s, until, base - i * cap * 1.7f, GameFont.size(cap), Pen.INK, Paint.Align.RIGHT, width = until - from) }
         val room = base - names.size * cap * 1.7f - 8 - (y + 18)
         if (emblem(v, from, y + 18, until - from, room)) return
-        say(TEAMS[pilot / 2], until, y + 18 + room * .7f, 30f, YELLOW, Paint.Align.RIGHT, until - from)
+        label(TEAMS[pilot / 2], until, y + 18 + room * .7f, GameFont.size(30f), YELLOW, Paint.Align.RIGHT, width = until - from)
     }
 
     /** The emblem of the player's team at the right end of a box. */
@@ -462,9 +379,9 @@ internal class WipeoutGauges : GameGauges() {
         val hurry = left < 300
         glass(x, y, x2, y2, if (hurry) ALARM else PANE, if (hurry) RED else EDGE_LINE)
         val cap = min((y2 - y) * .5f, 104f)
-        say("time left", x + 26, y + 44, 23f, GLASS)
+        label("time left", x + 26, y + 44, GameFont.size(23f), GLASS)
         val time = String.format(Locale.ROOT, "%d.%d", left / 100, left / 10 % 10)
-        say(time, x2 - 26, (y + 50 + y2) / 2 + cap / 2, cap, Pen.INK, Paint.Align.RIGHT, x2 - x - 52, figures = true, steady = true)
+        label(time, x2 - 26, (y + 50 + y2) / 2 + cap / 2, GameFont.size(cap), Pen.INK, Paint.Align.RIGHT, width = x2 - x - 52, font = CLOCK)
     }
 
     // ---- Speed and shield -------------------------------------------------------------------------
@@ -486,10 +403,10 @@ internal class WipeoutGauges : GameGauges() {
         val cap = ((high - 160f) / 2).coerceIn(70f, 96f)
         if (shapes == null) {
             // Two bars, where the game's shapes are not there.
-            say("$speed", until, y + 26 + cap, cap, Pen.INK, Paint.Align.RIGHT, figures = true)
+            label("$speed", until, y + 26 + cap, GameFont.size(cap), Pen.INK, Paint.Align.RIGHT, font = FIGURES)
             bar(from, y + 40 + cap, until, 40f, speedLines / GAUGE.toFloat(), BLUE)
-            say("${v[Field.Health]}", until, y2 - 78, cap, written, Paint.Align.RIGHT, figures = true)
-            say(if (critical) "critical" else "shield", from, y2 - 80, 26f, if (low) SHINING else GLASS)
+            label("${v[Field.Health]}", until, y2 - 78, GameFont.size(cap), written, Paint.Align.RIGHT, font = FIGURES)
+            label(if (critical) "critical" else "shield", from, y2 - 80, GameFont.size(26f), if (low) SHINING else GLASS)
             bar(from, y2 - 64, until, 40f, part, color)
             return
         }
@@ -497,11 +414,11 @@ internal class WipeoutGauges : GameGauges() {
         val up = y2 - 22 - shapes.high * k
         lines(shapes.speed, speedLines, from, up, k) { SPEED_TONES[min(SPEED_TONES.lastIndex, it * SPEED_TONES.size / GAUGE)] }
         lines(shapes.shield, shieldLines, from, up, k) { color }
-        say("$speed", from + shapes.wide * k * .72f, y + 26 + cap, cap, Pen.INK, Paint.Align.RIGHT, figures = true)
+        label("$speed", from + shapes.wide * k * .72f, y + 26 + cap, GameFont.size(cap), Pen.INK, Paint.Align.RIGHT, font = FIGURES)
         val base = y + 26 + 2 * cap + 18
-        say("${v[Field.Health]}", from + shapes.wide * k * .58f, base, cap, written, Paint.Align.RIGHT, figures = true)
+        label("${v[Field.Health]}", from + shapes.wide * k * .58f, base, GameFont.size(cap), written, Paint.Align.RIGHT, font = FIGURES)
         val room = shapes.wide * k * .58f - 14 - "${v[Field.Health]}".length * cap * .77f
-        say(if (critical) "critical" else "shield", from, base, 20f, if (low) SHINING else GLASS, width = room)
+        label(if (critical) "critical" else "shield", from, base, GameFont.size(20f), if (low) SHINING else GLASS, width = room)
     }
 
     private fun Pen.bar(x: Float, y: Float, x2: Float, high: Float, part: Float, color: Int) {
@@ -593,30 +510,6 @@ internal class WipeoutGauges : GameGauges() {
         }
     }
 
-    // ---- Letters ----------------------------------------------------------------------------------
-
-    private class Sign(val left: Int, val top: Int, val wide: Int)
-
-    /** One of the game's alphabets, whose letters each have their own width. All in pixels: a capital is as high as [capital]. */
-    private class Font(
-        val texture: String, val scale: Int, val high: Int, val base: Int, val capital: Float, val gap: Int, private val space: Int, rows: List<Row>,
-    ) {
-        /** The larger ones that the page draws with. */
-        val name = "large $texture"
-
-        class Row(val top: Int, val signs: String, vararg val from: Int)
-
-        val signs: Map<Char, Sign> = rows.flatMap { row ->
-            row.signs.mapIndexed { i, ch -> ch to Sign(row.from[2 * i], row.top, row.from[2 * i + 1] - row.from[2 * i]) }
-        }.toMap()
-        private val digit = signs.filterKeys { it.isDigit() }.values.maxOf { it.wide }
-
-        /** From the start of a letter to the start of the next. */
-        fun room(ch: Char, steady: Boolean): Int = (if (steady && ch.isDigit()) digit else signs[ch]?.wide ?: space) + gap
-
-        fun width(s: String, steady: Boolean): Float = (s.sumOf { room(it, steady) } - gap).toFloat()
-    }
-
     private enum class Kind(val dark: Int, val edge: Int) {
         Help(0xe0123f16.toInt(), 0xff5fdc6c.toInt()),
         Attack(0xe05c0a10.toInt(), 0xffff5a56.toInt()),
@@ -640,10 +533,6 @@ internal class WipeoutGauges : GameGauges() {
         /** The part of the pictures with the course, as the reader has it first. */
         const val COURSE_PART = GamePanelNative.DISC_PART shl 1
         val SCENE = setOf("course", "place", "emblem", "face")
-
-        /** How far the letters are blurred before they are made sharp, and how many pixels to each side count for it. */
-        const val SOFT = .8f
-        const val BLUR = 3
 
         const val WIDE = GamePanelFit.WIDTH.toFloat()
         const val EDGE = 18f
@@ -753,32 +642,38 @@ internal class WipeoutGauges : GameGauges() {
         )
 
         /** The large numbers of the game's display. */
-        val FIGURES = Font(
-            "digits", 4, 32, 31, 30f, 3, 12,
-            listOf(
-                Font.Row(0, ".012345", 0, 4, 5, 26, 27, 35, 36, 57, 58, 79, 80, 101, 102, 123),
-                Font.Row(32, "6789:", 0, 21, 22, 43, 44, 65, 66, 87, 88, 92),
+        val FIGURES = GameFont(
+            "digits",
+            GameFont.Rows(
+                32,
+                GameFont.Row(0, ".012345", 0, 4, 5, 26, 27, 35, 36, 57, 58, 79, 80, 101, 102, 123),
+                GameFont.Row(32, "6789:", 0, 21, 22, 43, 44, 65, 66, 87, 88, 92),
             ),
+            capital = 30f, base = 31f, gap = 3, space = 15, scale = 4, narrowest = 1f,
         )
 
         /** The letters of the game's menus, which has no capitals. */
-        val LETTERS = Font(
-            "letters", 3, 34, 28, 21f, 2, 9,
-            listOf(
-                Font.Row(
+        val LETTERS = GameFont(
+            "letters",
+            GameFont.Rows(
+                34,
+                GameFont.Row(
                     0, "!%',-./01234:", 1, 4, 54, 84, 106, 109, 136, 139, 140, 154, 155, 158, 159, 174, 175, 190, 191, 197, 198, 213, 214, 228,
                     229, 244, 245, 248,
                 ),
-                Font.Row(34, "56789abcdei", 1, 16, 17, 32, 33, 47, 48, 63, 64, 79, 170, 185, 186, 201, 202, 217, 218, 233, 234, 249, 250, 253),
-                Font.Row(
+                GameFont.Row(34, "56789abcdei", 1, 16, 17, 32, 33, 47, 48, 63, 64, 79, 170, 185, 186, 201, 202, 217, 218, 233, 234, 249, 250, 253),
+                GameFont.Row(
                     68, "fghjklmnopqrstuv", 1, 16, 17, 32, 33, 48, 49, 55, 56, 71, 72, 78, 79, 104, 105, 120, 121, 136, 137, 152, 153, 168, 169, 183,
                     184, 199, 200, 215, 216, 231, 232, 247,
                 ),
-                Font.Row(102, "wxyz", 1, 26, 27, 42, 43, 58, 59, 74),
+                GameFont.Row(102, "wxyz", 1, 26, 27, 42, 43, 58, 59, 74),
             ),
+            capital = 21f, base = 28f, gap = 2, space = 11, scale = 3, narrowest = 1f,
         )
 
-        val FONTS = listOf(FIGURES, LETTERS)
+        /** The same for a running clock. */
+        val CLOCK = FIGURES.steady()
+        val TIMES = LETTERS.steady()
 
         /** Minutes, seconds and [places] figures after the point, cut off and not rounded, as in the game. */
         fun clock(ms: Int, places: Int): String {
