@@ -585,9 +585,9 @@ namespace
 		return mem;
 	}
 
-	std::vector<Picture> Pictures(const GuestMemory& mem)
+	std::vector<Picture> Pictures(const GuestMemory& mem, Game game = GAME)
 	{
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, AllParts(GAME));
+		std::vector<Snapshot> shots = TexturesInMemory(game, AllParts(game));
 		CaptureMain(shots, mem.Bytes());
 		Collector collector;
 		PublishTextures(shots, collector.Sink());
@@ -620,6 +620,102 @@ namespace
 	/// The colour of a made-up picture that lies upside down in memory.
 	u32 ColourAt(int x, int y, int height, int depth) { return ArgbColour(IndexAt(x, height - 1 - y, depth)); }
 } // namespace
+
+TEST(GamePanels, SlyRaccoonReadsTheLongerLevelsAndCounters)
+{
+	const Game europe = Identify("SCES-50917", 0xDA3DD765);
+	ASSERT_NE(europe, Game::None);
+	EXPECT_EQ(Identify("SCES-50917", 0xC77AF2CA), Game::None);
+	GuestMemory mem = Playing();
+	mem.Put(0x26d0c8 + 0x250, 1);
+	mem.Put(0x26d0c8 + 0x260, 6);
+	mem.Put(CLOCK + 0x250, 1);
+	mem.Put(CLOCK + 0x268, 104.5f);
+	mem.Put(BOSS + 0x250, 1);
+	mem.Put(BOSS + 0x278, 0.75f);
+	Frame expected = mem.Read(GAME);
+	ASSERT_EQ(expected[Valid], 1);
+	const auto move = [&](u32 from, u32 to, u32 bytes = 4) {
+		std::memcpy(&mem.Bytes()[to], &mem.Bytes()[from], bytes);
+		std::memset(&mem.Bytes()[from], 0, bytes);
+	};
+	move(SCREEN, 0x27f334);
+	move(PLACE, 0x27f360);
+	move(LEVEL_POINTER, 0x27ee80);
+	move(PROGRESS_POINTER, 0x2636f0);
+	move(0x274f38, 0x27e688, 7 * 4);
+	move(SELECTED, 0x27e6c4);
+	move(0x275fc8, 0x27f748, 6 * 4);
+	for (u32 row = 0; row < 46; row++)
+		move(TABLE + 0x2c * row + 0x20, 0x249190 + 0xac * row, 12);
+	move(0x26d0c8 + 0x250, 0x26f138 + 0x560, 0x1c);
+	mem.Put(0x26f138 + 0x574, 0x26f138 + 0x570);
+	move(CLOCK + 0x250, 0x272360 + 0x560, 0x1c);
+	move(BOSS + 0x250, 0x271828 + 0x560, 0x2c);
+	for (u32 at : DRAWS)
+		mem.Put(at + 0x1500, 0x1abf98);
+	for (const auto& [object, functions] : EXTRAS)
+		mem.Put(functions + 0x1524, 0x1abf98);
+	mem.Put(CLOCK_DRAWS + 0x1500, 0x1ac528);
+	mem.Put(BOSS_DRAWS + 0x1500, 0x1acee0);
+	expected[Id] = static_cast<s32>(europe);
+	EXPECT_EQ(mem.Read(europe), expected);
+	ExpectInvalid(mem, GAME, "other disc");
+	ExpectRejected(mem, europe, 0x263ed4, 2, "film");
+	ExpectRejected(mem, europe, 0x27f704, 1, "leaving");
+	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
+	OwnDisplay display;
+	ASSERT_TRUE(display.Update(europe, mem.Bytes(), ~0u, false));
+	EXPECT_EQ(Word(mem, CLOCK_DRAWS + 0x1500), 0x1ab6a0u);
+	EXPECT_EQ(Word(mem, DRAWS[0]), DRAW);
+}
+
+TEST(GamePanelArt, SlyRaccoonLooksUpTranslatedNamesAndPictures)
+{
+	const Game europe = Identify("SCES-50917", 0xDA3DD765);
+	GuestMemory mem = WithPictures();
+	mem.Put(0x27ed80, TEXTS);
+	mem.Put(0x27ee8c, 190);
+	mem.Put(0x27db84, 177);
+	mem.Put(0x249190, 0x100);
+	mem.Put(0x249194, 28);
+	mem.Put(TEXTS + 177 * 4, TEXTS + 0x1000);
+	mem.Put(TEXTS + 28 * 4, TEXTS + 0x1100);
+	mem.Put(TEXTS + 0x1000, std::array<u16, 5>{'C', 'a', 'f', 0xe9, 0});
+	mem.Put(TEXTS + 0x1100, std::array<u16, 4>{'O', 'n', 'e', 0});
+	for (u32 i = 0; i < 4; i++)
+	{
+		const u32 font = Word(mem, FONTS + i * 4);
+		mem.Put(0x263578 + i * 4, font);
+		mem.Put(font + 0x4c, 0x24ca50);
+	}
+	const u32 map = Map(2);
+	mem.Put(0x274ddc + 8, map);
+	mem.Put(map, 0x222520);
+	mem.Put(map + 0x1000, 0x218998);
+	for (u32 i = 0; i < THIEF_PARTS; i++)
+	{
+		mem.Put(map + 0x20000 + i * 0x100, 0x218998);
+		mem.Put(map + 0x20080 + i * 0x100, 0x218cc0);
+		mem.Put(Part(2, i), 0x218998);
+	}
+	const auto pictures = Pictures(mem, europe);
+	EXPECT_TRUE(Find(pictures, "world2"));
+	EXPECT_TRUE(Find(pictures, "part2_10"));
+	EXPECT_TRUE(Find(pictures, "letters"));
+	const Picture* names = Find(pictures, "names");
+	ASSERT_TRUE(names);
+	const auto numbers = Numbers(*names);
+	ASSERT_GT(numbers.size(), 5u * THIEF_NAME / 4);
+	EXPECT_EQ(std::bit_cast<u32>(numbers[0]), 0xe9666143u);
+	EXPECT_EQ(std::bit_cast<u32>(numbers[5 * THIEF_NAME / 4]), 0x00656e4fu);
+	mem.Put(0x27db84, 190);
+	mem.Put(TEXTS + 190 * 4, TEXTS + 0x1100);
+	EXPECT_FALSE(Find(Pictures(mem, europe), "names"));
+	mem.Put(0x27db84, 177);
+	mem.Put<u16>(TEXTS + 0x1004, 0x100);
+	EXPECT_FALSE(Find(Pictures(mem, europe), "names"));
+}
 
 TEST(GamePanelArt, TakesTheMapOfSlyCoopersWorld)
 {

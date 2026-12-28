@@ -60,6 +60,7 @@ namespace GamePanels
 			{"SLUS-20462", 0x4C2D1E6D, Game::WipeoutFusion, WIPEOUT_FUSION_PANEL},
 			{"SLUS-21419", 0x44A5FA15, Game::DirgeOfCerberus, DIRGE_OF_CERBERUS_PANEL},
 			{"SCUS-97198", 0xC77AF2CA, Game::SlyCooper, SLY_COOPER_PANEL},
+			{"SCES-50917", 0xDA3DD765, Game::SlyRaccoon, SLY_RACCOON_PANEL},
 			{"SLUS-20370", 0x0F6B6315, Game::KingdomHearts, KINGDOM_HEARTS_PANEL},
 			{"SLUS-21782", 0xDEDC3B71, Game::Persona4, PERSONA_4_PANEL},
 			{"SLUS-21782", 0xDE61647A, Game::Persona4, PERSONA_4_PANEL},

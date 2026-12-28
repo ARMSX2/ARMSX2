@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Sly Cooper and the Thievius Raccoonus, the US disc.
+// Sly Cooper and the Thievius Raccoonus (US) and Sly Raccoon (Europe).
 
 #include "GamePanels/Panel.h"
 
@@ -15,16 +15,35 @@ namespace GamePanels
 {
 	namespace
 	{
-		constexpr u32 SCREEN = 0x275bc4; // which of its screens the game is on
+		struct Program
+		{
+			u32 screen, leaving, stopped, place, level, progress, maps;
+			u32 levels, row_size, worlds, names, name_count;
+			u32 gates, moves, chosen, fonts, font_class;
+			u32 classes; // The class tables move together.
+			u32 draw, nothing, draw_clock, draw_boss;
+			u32 tail, clock, boss; // The European counters have a larger text buffer before their values.
+			u32 counters[10];
+		};
+
+		constexpr Program US = {
+			0x275bc4, 0x275f84, 0x262c6c, 0x275bf0, 0x275710, 0x2623c0, 0x26fa6c,
+			0x247b10, 0x2c, 0x274430, 0, 0,
+			0x275fc8, 0x274f38, 0x274f74, 0x262268, 0x24a220,
+			0, 0x1ab198, 0x1aa8a8, 0x1ab710, 0x1ac0e8,
+			0, 0x26e760, 0x26e248,
+			{0x26d0c8, 0x26d348, 0x26d5c8, 0x26d848, 0x26dac8, 0x26dd48, 0x26dfc8, 0x26e4e0, 0x272430, 0x2726b0}};
+		constexpr Program EUROPE = {
+			0x27f334, 0x27f704, 0x263ed4, 0x27f360, 0x27ee80, 0x2636f0, 0x274ddc,
+			0x249190, 0xac, 0x27db80, 0x27ed80, 0x27ee8c,
+			0x27f748, 0x27e688, 0x27e6c4, 0x263578, 0x24ca50,
+			0x1500, 0x1abf98, 0x1ab6a0, 0x1ac528, 0x1acee0,
+			0x310, 0x272360, 0x271828,
+			{0x26f138, 0x26f6c8, 0x26fc58, 0x2701e8, 0x270778, 0x270d08, 0x271298, 0x271dd0, 0x2793c0, 0x279950}};
+
 		constexpr u32 PLAYING = 3, MAP_OPEN = 7; // between them are the pause menu, and its opening and closing
-		constexpr u32 LEAVING = 0x275f84; // not 0 from the wish to go to another level until that begins
-		constexpr u32 STOPPED = 0x262c6c; // bits for why the player cannot play now
 		constexpr u32 IN_FILM = 2;
-		constexpr u32 PLACE = 0x275bf0; // -1 in a level, 2 in the hideout, and ON_TITLE, where the options look like the pause menu
 		constexpr u32 ON_TITLE = 1;
-		constexpr u32 LEVEL = 0x275710; // the running level
-		constexpr u32 PROGRESS = 0x2623c0; // what the game saves
-		constexpr u32 WORLD_MAPS = 0x26fa6c; // a pointer for each world, the one of Paris first
 
 		// What the game saves has a block for each world, that of Paris first, and in it one for each level.
 		constexpr u32 WORLD = 0x10, WORLD_SIZE = 0x44c, LEVEL_SIZE = 0x78;
@@ -34,9 +53,8 @@ namespace GamePanels
 
 		// The game's table of its levels: the number (the world in the upper byte), the name, and what there is to get, with the
 		// same bits as in what it saves.
-		constexpr u32 LEVEL_TABLE = 0x247af0, LEVEL_ROW = 0x2c, LEVEL_ROWS = 46;
-		constexpr u32 ROW_NUMBER = 0x20, ROW_NAME = 0x24, ROW_HAS = 0x28;
-		constexpr u32 WORLD_NAMES = 0x274430;
+		constexpr u32 LEVEL_ROWS = 46;
+		constexpr u32 ROW_NAME = 4, ROW_HAS = 8;
 		constexpr u32 THINGS = THIEF_KEY | THIEF_VAULT | THIEF_SPRINT;
 
 		constexpr u32 HIDEOUT = 4; // the number of the hideout among the levels of Paris
@@ -48,29 +66,29 @@ namespace GamePanels
 		/// One that only some levels have.
 		struct Extra
 		{
-			u32 object, functions;
+			u32 functions;
 			s32 sign; // the letter that its icon has in the level's own font
 			bool has_most; // it counts up to something
 			s32 most; // what that is when it is always the same, or 0
 		};
 
 		constexpr Extra EXTRAS[] = {
-			{0x26d0c8, 0x217f70, 'V', true, 0},
-			{0x26d348, 0x217fc0, 'N', true, 0},
-			{0x26d5c8, 0x2180b0, 'F', true, 0},
-			{0x26d848, 0x218010, 'N', false, 0},
-			{0x26dac8, 0x218060, 'V', true, 0},
-			{0x26dd48, 0x218100, 'd', true, 0},
-			{0x26dfc8, 0x218150, THIEF_HEALTH, true, 5},
-			{0x26e4e0, 0x2181a0, 'F', true, 5},
-			{0x272430, 0x218240, 'V', true, 60},
-			{0x2726b0, 0x218290, 'N', true, 60},
+			{0x217f70, 'V', true, 0},
+			{0x217fc0, 'N', true, 0},
+			{0x2180b0, 'F', true, 0},
+			{0x218010, 'N', false, 0},
+			{0x218060, 'V', true, 0},
+			{0x218100, 'd', true, 0},
+			{0x218150, THIEF_HEALTH, true, 5},
+			{0x2181a0, 'F', true, 5},
+			{0x218240, 'V', true, 60},
+			{0x218290, 'N', true, 60},
 		};
-		constexpr u32 CLOCK = 0x26e760, CLOCK_FUNCTIONS = 0x218510;
-		constexpr u32 BOSS = 0x26e248, BOSS_FUNCTIONS = 0x2182e0;
+		static_assert(std::size(EXTRAS) == std::size(US.counters));
+		constexpr u32 CLOCK_FUNCTIONS = 0x218510, BOSS_FUNCTIONS = 0x2182e0;
 
 		/// Fills in what the level counts of its own.
-		void ReadExtras(const Memory& m, Frame& f)
+		void ReadExtras(const Program& p, const Memory& m, Frame& f)
 		{
 			u32 count = 0;
 			const auto add = [&](s32 sign, s32 value, s32 most) {
@@ -81,22 +99,25 @@ namespace GamePanels
 				extra[1] = value;
 				extra[2] = most;
 			};
-			for (const Extra& e : EXTRAS)
+			for (u32 i = 0; i < std::size(EXTRAS); i++)
 			{
-				const u32 value = m.Object(e.object + VALUE);
-				if (!value || !m.Read(e.object + SHOWN))
+				const Extra& e = EXTRAS[i];
+				const u32 object = p.counters[i] + p.tail;
+				const u32 value = m.Object(object + VALUE);
+				if (!value || !m.Read(object + SHOWN))
 					continue;
-				const u32 most = e.has_most && !e.most ? m.Object(e.object + OF_HOW_MANY) : 0;
+				const u32 most = e.has_most && !e.most ? m.Object(object + OF_HOW_MANY) : 0;
 				const s32 now = m.Read<s32>(value), of = most ? m.Read<s32>(most) : e.most;
 				if (now >= 0 && now <= 9999 && of >= 0 && of <= 9999)
 					add(e.sign, now, of);
 			}
-			const float seconds = std::abs(m.Read<float>(CLOCK + 0x268));
-			if (m.Read(CLOCK + SHOWN) && seconds < 6000)
+			const u32 clock = p.clock + p.tail, boss = p.boss + p.tail;
+			const float seconds = std::abs(m.Read<float>(clock + 0x268));
+			if (m.Read(clock + SHOWN) && seconds < 6000)
 				add(THIEF_CLOCK, static_cast<s32>(seconds * 10), 0);
-			const float left = m.Read<float>(BOSS + 0x278);
-			if (m.Read(BOSS + SHOWN) && left >= 0 && left <= 1)
-				add(THIEF_BOSS, static_cast<s32>(std::ceil(left * 100)), std::clamp(m.Read<s32>(BOSS + 0x26c), 0, THIEF_BOSS_LIVES));
+			const float left = m.Read<float>(boss + 0x278);
+			if (m.Read(boss + SHOWN) && left >= 0 && left <= 1)
+				add(THIEF_BOSS, static_cast<s32>(std::ceil(left * 100)), std::clamp(m.Read<s32>(boss + 0x26c), 0, THIEF_BOSS_LIVES));
 		}
 
 		/// The best time of a sprint in tenths of a second, or 0 when it cannot be one.
@@ -116,7 +137,7 @@ namespace GamePanels
 		}
 
 		/// Fills in what is done in each world, and how much of the whole game that is, as the pause menu shows it.
-		void ReadWorlds(const Memory& m, u32 saved, Frame& f)
+		void ReadWorlds(const Program& p, const Memory& m, u32 saved, Frame& f)
 		{
 			u32 done = 0, all = 0;
 			const auto count = [&](bool is_done) {
@@ -127,7 +148,7 @@ namespace GamePanels
 			{
 				const u32 world = saved + WORLD + w * WORLD_SIZE, flags = m.Read(world + WORLD_FLAGS);
 				const bool middle = m.Read(world + LEVEL_SIZE) & THIEF_VISITED;
-				const bool gate = middle && flags & m.Read(0x275fc8 + w * 4);
+				const bool gate = middle && flags & m.Read(p.gates + w * 4);
 				const auto amount = [&](u32 at) { return u32(std::clamp(m.Read<s32>(world + at), 0, 99)); };
 				f[Points + THIEF_WORLDS_AT + w - 1] = s32((flags & THIEF_KNOWN) | (gate ? THIEF_GATE : 0) | amount(WORLD_KEYS) << 8 |
 														   amount(WORLD_VAULTS) << 16 | amount(WORLD_SPRINTS) << 24);
@@ -145,7 +166,7 @@ namespace GamePanels
 			}
 			for (u32 row = 0; row < LEVEL_ROWS; row++)
 			{
-				const u32 at = LEVEL_TABLE + row * LEVEL_ROW, number = m.Read(at + ROW_NUMBER), has = m.Read(at + ROW_HAS) & THINGS;
+				const u32 at = p.levels + row * p.row_size, number = m.Read(at), has = m.Read(at + ROW_HAS) & THINGS;
 				const u32 w = number >> 8, l = number & 0xff;
 				if (w < 1 || w > THIEF_WORLDS || l >= THIEF_LEVELS)
 					continue;
@@ -162,11 +183,12 @@ namespace GamePanels
 				f[Progress] = std::max<s32>(done * 100 / all, 1);
 		}
 
+		template <const Program& p>
 		bool ReadSlyCooper(const Memory& m, Frame& f)
 		{
-			const u32 level = m.Object(LEVEL), saved = m.Object(PROGRESS), screen = m.Read(SCREEN);
-			if (!level || !saved || m.Read(LEAVING) != 0 || screen < PLAYING || screen > MAP_OPEN || m.Read(STOPPED) & IN_FILM ||
-				m.Read(PLACE) == ON_TITLE)
+			const u32 level = m.Object(p.level), saved = m.Object(p.progress), screen = m.Read(p.screen);
+			if (!level || !saved || m.Read(p.leaving) != 0 || screen < PLAYING || screen > MAP_OPEN || m.Read(p.stopped) & IN_FILM ||
+				m.Read(p.place) == ON_TITLE)
 				return false;
 
 			const u32 world = m.Read(saved + 0x19d8), room = m.Read(saved + 0x19dc);
@@ -190,31 +212,32 @@ namespace GamePanels
 			// The moves on the triangle button: the player has them out of the vaults, and a level can forbid some.
 			const u32 learned = m.Read(saved + 0x19f0) & m.Read(level + 0x235c);
 			for (u32 i = 0; i < THIEF_MOVES; i++)
-				f[Powers] |= learned & m.Read(0x274f38 + i * 4) ? 1 << i : 0;
-			const s32 chosen = m.Read<s32>(0x274f74);
+				f[Powers] |= learned & m.Read(p.moves + i * 4) ? 1 << i : 0;
+			const s32 chosen = m.Read<s32>(p.chosen);
 			f[Selected] = chosen >= 0 && chosen < THIEF_MOVES && f[Powers] >> chosen & 1 ? chosen : -1;
 
-			ReadWorlds(m, saved, f);
-			ReadExtras(m, f);
+			ReadWorlds(p, m, saved, f);
+			ReadExtras(p, m, f);
 			return true;
 		}
 
 		/// The function that draws makes way for one that only returns a number, in the classes of the counters, of the clock, of a boss's
 		/// bar and of what else a level counts.
+		template <const Program& p>
 		std::vector<Switch> SlyCooperSwitches(const Memory& m)
 		{
-			constexpr u32 draw = 0x1ab198, nothing = 0x1aa8a8;
+			constexpr u32 draw = p.draw, nothing = p.nothing;
 			std::vector<Switch> words = {
-				{Bit(Item::Health), 0x217e30 + DRAWS, ~0u, nothing, draw, true},
-				{Bit(Item::Goal), 0x217e80 + DRAWS, ~0u, nothing, draw, true},
-				{Bit(Item::Score), 0x217ed0 + DRAWS, ~0u, nothing, draw, true},
-				{Bit(Item::Score), 0x2181f0 + DRAWS, ~0u, nothing, draw, true}, // how much is done, in the pause menu
-				{Bit(Item::Money), 0x217f20 + DRAWS, ~0u, nothing, draw, true},
-				{Bit(Item::Clock), CLOCK_FUNCTIONS + DRAWS, ~0u, nothing, 0x1ab710, true},
-				{Bit(Item::Foe), BOSS_FUNCTIONS + DRAWS, ~0u, nothing, 0x1ac0e8, true},
+				{Bit(Item::Health), p.classes + 0x217e30 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Goal), p.classes + 0x217e80 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Score), p.classes + 0x217ed0 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Score), p.classes + 0x2181f0 + DRAWS, ~0u, nothing, draw, true}, // how much is done, in the pause menu
+				{Bit(Item::Money), p.classes + 0x217f20 + DRAWS, ~0u, nothing, draw, true},
+				{Bit(Item::Clock), p.classes + CLOCK_FUNCTIONS + DRAWS, ~0u, nothing, p.draw_clock, true},
+				{Bit(Item::Foe), p.classes + BOSS_FUNCTIONS + DRAWS, ~0u, nothing, p.draw_boss, true},
 			};
 			for (const Extra& e : EXTRAS)
-				words.push_back({Bit(Item::Goal), e.functions + DRAWS, ~0u, nothing, draw, true});
+				words.push_back({Bit(Item::Goal), p.classes + e.functions + DRAWS, ~0u, nothing, draw, true});
 			return FixedSwitches(m, words);
 		}
 
@@ -345,12 +368,12 @@ namespace GamePanels
 		}
 
 		/// Copies one world's map: for each of its parts the row of numbers for the page, and the pictures.
-		bool GatherMap(const Memory& m, u32 world, Buffer& data)
+		bool GatherMap(const Program& p, const Memory& m, u32 world, Buffer& data)
 		{
-			const u32 map = Object(m, WORLD_MAPS + world * 4, MAP_CLASS);
-			const u32 first = map ? Object(m, map + PARTS_AT + 4, PICTURE_CLASS) : 0;
+			const u32 map = Object(m, p.maps + world * 4, p.classes + MAP_CLASS);
+			const u32 first = map ? Object(m, map + PARTS_AT + 4, p.classes + PICTURE_CLASS) : 0;
 			// The picture of the whole world has those of the levels on it.
-			const u32 whole = first ? Object(m, first + 0x18, PICTURE_CLASS) : 0;
+			const u32 whole = first ? Object(m, first + 0x18, p.classes + PICTURE_CLASS) : 0;
 			const Rectangle all = whole ? PlaceOf(m, whole) : Rectangle();
 			if (!all.Holds())
 				return false;
@@ -367,7 +390,7 @@ namespace GamePanels
 			for (u32 i = 0; i < THIEF_PARTS; i++)
 			{
 				const u32 slot = map + PARTS_AT + i * PART_SIZE;
-				const u32 part = Object(m, slot + 0xc, PICTURE_CLASS), mark = Object(m, slot + 0x14, PLACE_CLASS);
+				const u32 part = Object(m, slot + 0xc, p.classes + PICTURE_CLASS), mark = Object(m, slot + 0x14, p.classes + PLACE_CLASS);
 				const Rectangle at = part ? PlaceOf(m, part) : Rectangle();
 				if (!at.Holds() || !GatherPart(m, part, data))
 				{
@@ -393,12 +416,13 @@ namespace GamePanels
 		}
 
 		/// The map of the world that the player is in, or in the hideout those of all worlds.
+		template <const Program& p>
 		bool GatherMaps(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
 			data.reserve(3 << 20);
 			for (u32 world = 1; world <= THIEF_WORLDS; world++)
-				GatherMap(m, world, data);
+				GatherMap(p, m, world, data);
 			return !data.empty();
 		}
 
@@ -425,13 +449,14 @@ namespace GamePanels
 			return true;
 		}
 
-		constexpr Drawing MAPS = {GatherMaps, DrawMaps};
+		template <const Program& p>
+		constexpr Drawing MAPS = {GatherMaps<p>, DrawMaps};
 
 		// ---- Letters and icons ----
 
 		// The game has its icons as letters of further fonts: the text's, the buttons', the counters', that of what there is to get, and
 		// in some levels one more for what they have of their own.
-		constexpr u32 FONTS = 0x262268, FONT_COUNT = 5, ALWAYS_THERE = 4, FONT_CLASS = 0x24a220, MOST_LETTERS = 200;
+		constexpr u32 FONT_COUNT = 5, ALWAYS_THERE = 4, MOST_LETTERS = 200;
 
 		/// One letter of a font: its character, the style it is for, and where it is in the picture.
 		struct Letter
@@ -441,14 +466,15 @@ namespace GamePanels
 		};
 		static_assert(sizeof(Letter) == 8);
 
+		template <const Program& p>
 		bool GatherFonts(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
 			for (u32 i = 0; i < FONT_COUNT; i++)
 			{
-				const u32 font = m.Object(FONTS + i * 4), letters = m.Object(font + 0x7c), count = m.Read(font + 0x78);
+				const u32 font = m.Object(p.fonts + i * 4), letters = m.Object(font + 0x7c), count = m.Read(font + 0x78);
 				const u32 height = m.Read(font + 8);
-				if (!font || m.Read(font + 0x4c) != FONT_CLASS || !letters || count > MOST_LETTERS || height > 100 ||
+				if (!font || m.Read(font + 0x4c) != p.font_class || !letters || count > MOST_LETTERS || height > 100 ||
 					!GatherPicture(m, m.Object(font + 0x54), m.Object(font + 0x58), data))
 					return i >= ALWAYS_THERE;
 				Append(data, &height, sizeof(height));
@@ -551,28 +577,47 @@ namespace GamePanels
 			return true;
 		}
 
-		constexpr Drawing LETTERS = {GatherFonts, DrawFonts};
+		template <const Program& p>
+		constexpr Drawing LETTERS = {GatherFonts<p>, DrawFonts};
 
 		// ---- Names ----
 
 		using Name = std::array<char, THIEF_NAME>;
 
 		/// Copies the names of the worlds and then those of the levels, with Paris and the hideout at the end.
+		template <const Program& p>
 		bool GatherNames(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
 			std::array<Name, THIEF_WORLDS * (1 + THIEF_LEVELS) + 2> names{};
 			const auto copy = [&](u32 pointer, Name& name) {
+				if (p.names)
+				{
+					// Sly Raccoon uses an index into the current language's table of wide strings.
+					const u32 table = m.Object(p.names), index = m.Read(pointer);
+					if (!table || index >= m.Read(p.name_count) || index >= 4096)
+						return;
+					pointer = table + index * 4;
+				}
 				const u32 text = m.Object(pointer);
-				// The last character stays 0.
-				for (u32 i = 0; text && i + 1 < THIEF_NAME && (name[i] = m.Read<char>(text + i)); i++)
-					;
+				for (u32 i = 0; text && i + 1 < THIEF_NAME; i++)
+				{
+					const u16 letter = p.names ? m.Read<u16>(text + i * 2) : m.Read<u8>(text + i);
+					if (!letter)
+						break;
+					if (letter > 255)
+					{
+						name = {};
+						return;
+					}
+					name[i] = static_cast<char>(letter);
+				}
 			};
 			for (u32 w = 0; w < THIEF_WORLDS; w++)
-				copy(WORLD_NAMES + (w + 1) * 4, names[w]);
+				copy(p.worlds + (w + 1) * 4, names[w]);
 			for (u32 row = 0; row < LEVEL_ROWS; row++)
 			{
-				const u32 at = LEVEL_TABLE + row * LEVEL_ROW, number = m.Read(at + ROW_NUMBER), w = number >> 8, l = number & 0xff;
+				const u32 at = p.levels + row * p.row_size, number = m.Read(at), w = number >> 8, l = number & 0xff;
 				if (w >= 1 && w <= THIEF_WORLDS && l < THIEF_LEVELS)
 					copy(at + ROW_NAME, names[THIEF_WORLDS + (w - 1) * THIEF_LEVELS + l]);
 				else if (number == HIDEOUT - 1 || number == HIDEOUT)
@@ -589,7 +634,8 @@ namespace GamePanels
 			return PublishNumbers(publish, "names", names);
 		}
 
-		constexpr Drawing NAMES = {GatherNames, DrawNames};
+		template <const Program& p>
+		constexpr Drawing NAMES = {GatherNames<p>, DrawNames};
 
 		constexpr Texture Drawn(const char* name, const Drawing& drawing)
 		{
@@ -597,12 +643,17 @@ namespace GamePanels
 		}
 
 		// The page asks for the first again in each world.
-		constexpr Texture SLY_COOPER_TEXTURES[] = {Drawn("maps", MAPS), Drawn("letters", LETTERS), Drawn("names", NAMES)};
+		template <const Program& p>
+		constexpr Texture SLY_COOPER_TEXTURES[] = {Drawn("maps", MAPS<p>), Drawn("letters", LETTERS<p>), Drawn("names", NAMES<p>)};
+
+		template <const Program& p>
+		constexpr Panel SLY = {
+			.read = ReadSlyCooper<p>,
+			.memory = SLY_COOPER_TEXTURES<p>,
+			.switches = SlyCooperSwitches<p>,
+		};
 	} // namespace
 
-	constexpr Panel SLY_COOPER_PANEL = {
-		.read = ReadSlyCooper,
-		.memory = SLY_COOPER_TEXTURES,
-		.switches = SlyCooperSwitches,
-	};
+	constexpr Panel SLY_COOPER_PANEL = SLY<US>;
+	constexpr Panel SLY_RACCOON_PANEL = SLY<EUROPE>;
 } // namespace GamePanels

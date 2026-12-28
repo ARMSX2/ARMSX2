@@ -185,7 +185,7 @@ namespace GamePanels
 	extern const Panel JAK_2_PANEL, JAK_3_PANEL;
 	extern const Panel WIPEOUT_FUSION_PANEL;
 	extern const Panel DIRGE_OF_CERBERUS_PANEL;
-	extern const Panel SLY_COOPER_PANEL;
+	extern const Panel SLY_COOPER_PANEL, SLY_RACCOON_PANEL;
 	extern const Panel KINGDOM_HEARTS_PANEL;
 	extern const Panel PERSONA_4_PANEL;
 	extern const Panel CHAMPIONS_OF_NORRATH_PANEL;
