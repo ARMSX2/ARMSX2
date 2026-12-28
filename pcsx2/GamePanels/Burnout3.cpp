@@ -136,6 +136,14 @@ namespace GamePanels
 				constexpr u32 first = start + P.data, step = indices + 0x380;
 				if (first + (count - 1) * step + frame + 128 > memory.size())
 					return false;
+				// The game transfers four-bit pixels as a rectangle of half the width and height.
+				const Memory m{memory};
+				for (int i = 0; i < count; i++)
+				{
+					const u32 rect = first + i * step - 0x30;
+					if (m.Read(rect) != width / 2 || m.Read(rect + 4) != height / 2 || m.Read(rect + 8) != 0x52)
+						return false;
+				}
 				data.resize(frame * count);
 				for (int i = 0; i < count; i++)
 				{

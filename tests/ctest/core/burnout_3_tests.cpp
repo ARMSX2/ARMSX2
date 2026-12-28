@@ -3,6 +3,7 @@
 
 // Burnout 3's panel.
 
+#include "GamePanels/GamePanelArt.h"
 #include "GamePanels/GamePanels.h"
 #include "GamePanelTestSupport.h"
 
@@ -66,6 +67,27 @@ TEST_P(Burnout3, TurnsRivalsToThePlayersHeading)
 	EXPECT_EQ(PointY(f[Points]), -500);
 	EXPECT_EQ(PointX(f[Points + 1]), 300);
 	EXPECT_EQ(PointY(f[Points + 1]), 0);
+}
+
+TEST_P(Burnout3, WaitsForTheLastFlameTransferBeforeCopyingTheStrip)
+{
+	GuestMemory mem;
+	auto shots = TexturesInMemory(GetParam(), AllParts(GetParam()));
+	ASSERT_EQ(shots.size(), 5u);
+	for (u32 i = 0; i < 30; i++)
+	{
+		const u32 rect = At(0x694a10) + 0xb80 * i - 0x30;
+		mem.Put(rect, 32);
+		mem.Put(rect + 4, 32);
+		mem.Put(rect + 8, 0x52);
+	}
+	CaptureMain(shots, mem.Bytes());
+	EXPECT_TRUE(shots[2].captured);
+	EXPECT_FALSE(shots[3].captured);
+	EXPECT_FALSE(shots[4].captured);
+	mem.Put(At(0x694a10) + 0xb80 * 29 - 0x30, 0);
+	CaptureMain(shots, mem.Bytes());
+	EXPECT_FALSE(shots[2].captured);
 }
 
 TEST_P(Burnout3, UsesTheDisplayedBoostAndFlameClock)
