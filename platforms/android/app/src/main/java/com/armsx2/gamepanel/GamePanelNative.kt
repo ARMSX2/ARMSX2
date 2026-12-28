@@ -146,6 +146,9 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     DevilMayCry3Europe(::DevilMayCryGauges),
     DevilMayCry3SpecialEurope(::DevilMayCryGauges),
     SonsOfLibertyEurope({ SonsOfLibertyGauges(20000f) }),
+    Tenkaichi3(::TenkaichiGauges),
+    Tenkaichi3Europe(::TenkaichiGauges),
+    SparkingMeteor(::TenkaichiGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

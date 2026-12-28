@@ -159,6 +159,9 @@ namespace GamePanels
 		DevilMayCry3Europe,
 		DevilMayCry3SpecialEurope,
 		SonsOfLibertyEurope,
+		Tenkaichi3,
+		Tenkaichi3Europe,
+		SparkingMeteor,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

@@ -117,6 +117,7 @@ set(pcsx2Sources
 	GamePanels/Jak.cpp
 	GamePanels/JakX.cpp
 	GamePanels/Katamari.cpp
+	GamePanels/Tenkaichi.cpp
 	GamePanels/Sly3.cpp
 	GamePanels/SlyCooper.cpp
 	GamePanels/UltimateAlliance.cpp
