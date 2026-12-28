@@ -1180,6 +1180,15 @@ namespace GamePanels
 				return 0;
 			}
 
+			/// How far the small map is turned. The player chooses in the game's options whether it turns with his car or has the north
+			/// on top, once for races and once for driving around. The game itself starts with the one for races.
+			s32 MapTurn(const Memory& m, const Car& car)
+			{
+				const u32 options = m.Object(m.Object(PROFILE) + 0x1c), game = m.Object(RACE);
+				const bool racing = game && m.Read(game + 0x1c40);
+				return m.Read<u8>(options + (racing ? 0x45 : 0x46)) ? TurnToward(car.east_ahead, car.north_ahead) : 0;
+			}
+
 			void ReadMap(const Memory& m, const Records& r, Frame& f)
 			{
 				const u32 track = FindTrack(m), own = m.Object(r.player + 0xa0);
@@ -1195,6 +1204,7 @@ namespace GamePanels
 				f[North] = map.North(car->north);
 				if (car->east_ahead || car->north_ahead)
 					f[Facing] = (static_cast<s32>(std::lround(std::atan2(car->east_ahead, car->north_ahead) * 57.29578f)) + 360) % 360;
+				f[Turned] = MapTurn(m, *car);
 
 				// What is far away fades on the game's own map, until there is nothing left at this part of its width.
 				const auto is_near = [&](float east, float north) { return std::hypot(east - car->east, north - car->north) < size * 0.23f; };

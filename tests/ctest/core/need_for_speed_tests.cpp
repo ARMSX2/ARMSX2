@@ -1144,6 +1144,32 @@ TEST(GamePanels, MostWantedReadsTheCar)
 	EXPECT_EQ(f[Facing], 90);
 }
 
+TEST(GamePanels, MostWantedTurnsItsMapWhenThePlayerWantsIt)
+{
+	using namespace MostWantedTest;
+	constexpr u32 IN_RACES = OPTIONS + 0x45, IN_THE_CITY = OPTIONS + 0x46;
+	const auto turned = [](GuestMemory mem, u32 option, float east_ahead, float north_ahead) {
+		mem.Put<u8>(option, 1);
+		PutCar(mem, VEHICLE, 600, 300, east_ahead, north_ahead);
+		const s32 turned = mem.Read(WANTED)[Turned];
+		mem.Put<u32>(FIRST + 4, 0x4fc620);
+		mem.Put<u32>(HUD + 0x14, 0x4e1ad0);
+		for (const auto& [place, gauge] : GAUGE)
+			mem.Put(GaugeAt(place) + 0x24, gauge.first + 0x10);
+		EXPECT_EQ(mem.Read(Game::MostWantedBlack)[Turned], turned) << "Black Edition";
+		return turned;
+	};
+	for (const auto& [mem, own, other] : {std::tuple(Driving(), IN_THE_CITY, IN_RACES), {InARaceOf(1), IN_RACES, IN_THE_CITY}})
+	{
+		EXPECT_EQ(turned(mem, own, 0, 1), 0);
+		EXPECT_EQ(turned(mem, own, 1, 0), -900);
+		EXPECT_EQ(turned(mem, own, -0.5f, 0.866f), 300);
+		EXPECT_EQ(turned(mem, own, -0.866f, -0.5f), 1200);
+		EXPECT_EQ(turned(mem, own, 0, 0), KEEPS_TURN);
+		EXPECT_EQ(turned(mem, other, 1, 0), 0) << "the north stays on top";
+	}
+}
+
 TEST(GamePanels, MostWantedHasAMapForEachRace)
 {
 	using namespace MostWantedTest;
