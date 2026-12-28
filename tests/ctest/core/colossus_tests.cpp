@@ -113,6 +113,63 @@ TEST(GamePanels, ColossusFacesTheWayTheGameTurnsHim)
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
 }
 
+TEST(GamePanels, ColossusReadsHowStrongAStabWouldBe)
+{
+	GuestMemory mem = Fighting();
+	EXPECT_EQ(mem.Read(GAME)[ColossusCharge], 0) << "neither the sword is up nor the bow drawn";
+	const auto at = [&](float power) {
+		mem.Put(0x12de268, power);
+		const Frame f = mem.Read(GAME);
+		EXPECT_EQ(f[Valid], 1);
+		EXPECT_EQ(f[ColossusStab], 0);
+		return f[ColossusCharge];
+	};
+	EXPECT_EQ(at(0.02f), 1) << "it has begun";
+	EXPECT_EQ(at(39.875f), 399);
+	EXPECT_EQ(at(100.0f), 1000);
+	EXPECT_EQ(at(101.5f), 1000) << "the game takes the rest off a moment later";
+	EXPECT_EQ(at(-1.0f), 0);
+	EXPECT_EQ(at(NOT_A_NUMBER), 0);
+}
+
+TEST(GamePanels, ColossusFlashesForAStab)
+{
+	constexpr u32 clock = 0x1465808, strength = 0x12f2994, began = 0x12f2998;
+	GuestMemory mem = Fighting();
+	mem.Put(strength, 0.399f);
+	mem.Put(began, 522.0f);
+	const auto at = [&](float now) {
+		mem.Put(clock, now);
+		return mem.Read(GAME);
+	};
+	Frame f = at(522.25f);
+	EXPECT_EQ(f[ColossusStab], 399);
+	EXPECT_EQ(f[ColossusFlash], 1000);
+	EXPECT_EQ(f[ColossusCharge], 0);
+	EXPECT_EQ(at(522.0f)[ColossusStab], 399) << "it begins dark";
+	EXPECT_EQ(at(522.0f)[ColossusFlash], 0);
+	EXPECT_NEAR(at(522.0625f)[ColossusFlash], 383, 1);
+	EXPECT_NEAR(at(522.4375f)[ColossusFlash], 383, 1);
+
+	const auto none = [&](const char* what) {
+		const Frame f = mem.Read(GAME);
+		EXPECT_EQ(f[Valid], 1) << what;
+		EXPECT_EQ(f[ColossusStab], 0) << what;
+		EXPECT_EQ(f[ColossusFlash], 0) << what;
+	};
+	for (const float now : {521.9f, 522.5f, 600.0f, NOT_A_NUMBER})
+	{
+		mem.Put(clock, now);
+		none("it is over, or of another time");
+	}
+	mem.Put(clock, 522.25f);
+	for (const float wrong : {0.0f, -0.5f, 1.5f, NOT_A_NUMBER})
+	{
+		mem.Put(strength, wrong);
+		none("no strength");
+	}
+}
+
 TEST(GamePanels, ColossusFindsTheHorse)
 {
 	GuestMemory mem = Fighting();

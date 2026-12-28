@@ -498,6 +498,10 @@ namespace GamePanels
 		MagnaFoeLeadCost,
 		// Ultimate Spider-Man. This, Face and Foe are the numbers of portraits, or 0, and all health is in thousandths.
 		Partner,
+		// Shadow of the Colossus, all in thousandths.
+		ColossusCharge, // how strong a stab or an arrow would be now, or 0. The game can leave it at 1000 when he prepares neither
+		ColossusStab, // how strong the stab was that the game's gauge still flashes for, or 0
+		ColossusFlash, // how bright that flash is now
 		Points,
 	};
 

@@ -132,6 +132,22 @@ namespace GamePanels
 			const u32 weapon = m.Read(0x1466eb0);
 			f[Selected] = weapon >= 1 && weapon <= 9 ? static_cast<s32>(weapon) : -1;
 
+			// How strong a stab or an arrow would be, which rises to 100 while the sword is up or the bow is drawn. The gauge for the
+			// grip shows it as a ring that grows to its rim.
+			const float power = m.Read<float>(0x12de268);
+			if (power > 0)
+				f[ColossusCharge] = whole(std::min(power, 100.0f) * 10);
+
+			// With the stab the power is back at 0, and the gauge flashes for half a second, as large as the power was. The marks of
+			// that stay in memory afterwards, so only the game's clock tells whether it is over.
+			constexpr float flash_time = 0.5f;
+			const float strength = m.Read<float>(0x12f2994), since = m.Read<float>(0x1465808) - m.Read<float>(0x12f2998);
+			if (strength > 0 && strength <= 1 && since >= 0 && since < flash_time)
+			{
+				f[ColossusStab] = whole(strength * 1000);
+				f[ColossusFlash] = std::lround(std::sin(since / flash_time * std::numbers::pi_v<float>) * 1000);
+			}
+
 			// The horse, first of the places. He sits on it when it is what his character moves with.
 			float horse_east, horse_north;
 			const u32 horse = FirstOf(m, 0x1465944, Character::Horse);
