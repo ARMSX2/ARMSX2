@@ -135,10 +135,13 @@ namespace GamePanels
 				name = name * 31 + m.Read<u8>(at + i);
 			f[Scene] = static_cast<s32>(name & 0x7fffffff) | 1;
 			const u32 car = m.Object(r.player + CAR);
-			const float across = m.Read<float>(car + AHEAD) / (square.right - square.left);
-			const float down = m.Read<float>(car + AHEAD + 8) / (square.bottom - square.top);
+			// The way his car goes on the picture. The game has that at the top of its small map.
+			const float wide = std::abs(square.right - square.left);
+			const float across = m.Read<float>(car + AHEAD) * wide / (square.right - square.left);
+			const float down = m.Read<float>(car + AHEAD + 8) * wide / (square.bottom - square.top);
 			if (const float degrees = std::atan2(across, -down) * 57.29578f; std::isfinite(degrees))
 				f[Facing] = (static_cast<s32>(std::lround(degrees)) + 360) % 360;
+			f[Turned] = TurnToward(across, -down);
 			for (size_t i = 0; i < r.entries.size(); i++)
 			{
 				const u32 its = m.Object(r.drivers[m.Read(r.entries[i] + WHO)] + CAR);

@@ -55,6 +55,7 @@ internal class FlatOutDriver(v: GamePanelFrame, index: Int) {
 internal class FlatOutGauges : GameGauges() {
     /** Whether the map shows what is near the player and not all of the course. */
     private var near = false
+    private val turn = MapTurn()
 
     /** What the game showed last of each driver's car, by the driver's number, or -1. It shows only the car that is in front of him. */
     private val known = IntArray(DRIVERS) { -1 }
@@ -74,6 +75,7 @@ internal class FlatOutGauges : GameGauges() {
     }
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
         // Another course, or the same race from the start.
         if (v[Field.Scene] != scene || v[Field.LapTime] < clock) reset()
         scene = v[Field.Scene]
@@ -184,31 +186,40 @@ internal class FlatOutGauges : GameGauges() {
         val wide = frame[2] - frame[0]
         val high = frame[3] - frame[1]
         val room = 46f
-        val whole = min((MAP_WIDTH - 2 * room) / wide, (h - 2 * room - FOOT / 2) / high)
+        val inside = h - FOOT / 2
+        val whole = min((MAP_WIDTH - 2 * room) / wide, (inside - 2 * room) / high)
         val me = drivers.firstOrNull { it.own }
-        val k = if (near) whole * 2.6f else whole
+        val here = if (near) me else null
         val middleX = LEFT + MAP_WIDTH / 2
-        val middleY = y + (h - FOOT / 2) / 2
-        fun part(own: Float, from: Float, until: Float, size: Float): Float {
-            val half = size / 2 / k
-            return if (!near || until - from <= 2 * half) (from + until) / 2 else own.coerceIn(from + half - room / k, until - half + room / k)
-        }
-        val x0 = middleX - part(me?.east ?: .5f, frame[0], frame[2], MAP_WIDTH) * k
-        val y0 = middleY - part(me?.south ?: .5f, frame[1], frame[3], h) * k
+        val middleY = y + inside / 2
+        // All of the course stands still. What is near the player turns around him like the game's small map.
+        val view = if (here != null) MapView(middleX, middleY, here.east, -here.south, whole * 2.6f, turn.degrees)
+        else MapView(middleX, middleY, (frame[0] + frame[2]) / 2, (frame[1] + frame[3]) / -2, whole, 0f)
+        val k = view.k
 
         canvas.save()
         canvas.clipRect(LEFT + 4f, y + 4f, LEFT + MAP_WIDTH - 4f, y + h - 4f)
-        picture("course", x0 + frame[0] * k, y0 + frame[1] * k, wide * k, high * k, if (v[Field.Event] == DERBY) ARENA else 0)
+        rotated(view.turn, middleX, middleY) {
+            picture(
+                "course", middleX + (frame[0] - view.east) * k, middleY + (frame[1] + view.north) * k, wide * k, high * k,
+                if (v[Field.Event] == DERBY) ARENA else 0,
+            )
+        }
         val size = if (near) 1.35f else 1f
         for (driver in drivers.asReversed()) {
             if (driver.own) continue
-            val x = x0 + driver.east * k
-            val down = y0 + driver.south * k
+            val x = view.across(driver.east, -driver.south)
+            val down = view.down(driver.east, -driver.south)
             disc(x, down, 19f * size, Pen.BLACK)
             disc(x, down, 16f * size, TEXT)
             disc(x, down, 13f * size, if (driver.wrecked) PLATE else driver.color)
         }
-        if (me != null) enlarged(size, x0 + me.east * k, y0 + me.south * k) { arrow(x0 + me.east * k, y0 + me.south * k, v[Field.Facing].toFloat()) }
+        if (here != null) northAtEdge(view, MAP_WIDTH, inside, below = FOOT / 2)
+        if (me != null) {
+            val x = view.across(me.east, -me.south)
+            val down = view.down(me.east, -me.south)
+            enlarged(size, x, down) { arrow(x, down, v[Field.Facing] + view.turn) }
+        }
         canvas.restore()
         if (near) box(LEFT + 4f, y + h - 56f, 258f, 52f, PLATE, 0f) // the road can be there
         write(TEXTS, I18n.get("secondScreen.gauges.tapZoom"), LEFT + 26f, y + h - 18f, 30f, DIM)
@@ -216,9 +227,7 @@ internal class FlatOutGauges : GameGauges() {
     }
 
     /** The player, as on the game's map. */
-    private fun Pen.arrow(x: Float, y: Float, degrees: Float) {
-        canvas.save()
-        canvas.rotate(degrees, x, y)
+    private fun Pen.arrow(x: Float, y: Float, degrees: Float) = rotated(degrees, x, y) {
         path.rewind()
         path.moveTo(x, y - 36f)
         path.lineTo(x + 23f, y + 26f)
@@ -230,7 +239,6 @@ internal class FlatOutGauges : GameGauges() {
         canvas.drawPath(path, paint)
         fill(GOLD)
         canvas.drawPath(path, paint)
-        canvas.restore()
     }
 
     // ---- The race ----------------------------------------------------------------------------------------------------

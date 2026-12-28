@@ -57,6 +57,17 @@ class FlatOutGaugesTest {
         assertTrue("FLATOUT_SEEN = 8;" in header)
     }
 
+    @Test fun whatIsNearTurnsWithTheCarAndTheCourseStandsStill() {
+        val gauges = PanelGame.FlatOut2.gauges!!()
+        fun page(turned: Int) = drawn(frame(Field.Turned to turned), gauges = gauges)
+        assertEquals("the course and his arrow", listOf(0f, 225f), page(-300).turns)
+        assertEquals(page(0).shapes.toString(), page(-900).shapes.toString())
+        assertFalse(page(0).has("N"))
+        assertTrue(page(0).tap(200f, 500f, false))
+        assertEquals(listOf(-30f, 195f), page(-300).turns)
+        assertEquals("three discs for each of the others", 21, movedAroundTheMiddle(::page))
+    }
+
     @Test fun aDriverIsReadAsItWasPacked() {
         val v = frame().also { it.driver(2, "SOFIA MARTINEZ", 3, left = 42, seen = true, wrecked = true) }
         val driver = FlatOutDriver(v, 2)

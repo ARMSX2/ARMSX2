@@ -6,6 +6,7 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
+#include <cmath>
 #include <memory>
 #include <span>
 #include <string>
@@ -295,6 +296,23 @@ TEST(GamePanels, FlatOut2HasNoMoreThanEightDrivers)
 	mem.Put(DRIVERS + 8, DRIVER_LIST + 40 * 4);
 	mem.Put(RACE + 8, ENTRY_LIST + 40 * 4);
 	EXPECT_EQ(mem.Read(GAME)[Cars], 8);
+}
+
+TEST(GamePanels, FlatOut2TurnsItsMapWithTheCar)
+{
+	GuestMemory mem = Racing();
+	EXPECT_EQ(mem.Read(GAME)[Turned], -900) << "he goes to the right";
+	for (const s32 degrees : {0, 30, -45, -120, 179})
+	{
+		const float angle = degrees * 3.14159265f / 180;
+		mem.Put(Car(0) + 0x1b0, .7f * std::sin(angle)); // and uphill
+		mem.Put(Car(0) + 0x1b8, .7f * std::cos(angle));
+		EXPECT_EQ(mem.Read(GAME)[Turned], -degrees * 10);
+		EXPECT_EQ(mem.Read(GAME)[Facing], (degrees + 360) % 360);
+	}
+	mem.Put(Car(0) + 0x1b0, 0.0f);
+	mem.Put(Car(0) + 0x1b8, 0.0f);
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN) << "straight up";
 }
 
 TEST(GamePanels, FlatOut2HasEverybodyOnTheMap)
