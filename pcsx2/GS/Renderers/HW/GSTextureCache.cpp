@@ -5597,6 +5597,11 @@ bool GSTextureCache::InvalidateLocalMem(
 			tex.TBW == bw && tex.PSM == psm && read_start >= bp && read_end >= bp && read_end <= t->EndBlock());
 	};
 
+	// Another read of this field has brought the target's pixels into local memory, and nothing was uploaded since.
+	const auto has_its_pixels = [](const Target* t) {
+		return t->m_read_frame == g_perfmon.GetFrame() && t->m_drawn_since_read.rempty() && t->m_dirty.empty();
+	};
+
 	// Every target read this request makes shares one GPU round trip.
 	ReadBatchScope read_batch(*this);
 
@@ -5630,6 +5635,7 @@ bool GSTextureCache::InvalidateLocalMem(
 					continue;
 
 				t->readbacks_since_draw++;
+				m_target_read |= has_its_pixels(t);
 
 				GSVector2i page_size = GSLocalMemory::m_psm[t->m_TEX0.PSM].pgs;
 				const bool can_translate = CanTranslate(bp, bw, psm, r, t->m_TEX0.TBP0, t->m_TEX0.PSM, t->m_TEX0.TBW);
@@ -5782,6 +5788,7 @@ bool GSTextureCache::InvalidateLocalMem(
 			}
 
 			t->readbacks_since_draw++;
+			m_target_read |= has_its_pixels(t);
 
 			GSVector2i page_size = GSLocalMemory::m_psm[t->m_TEX0.PSM].pgs;
 			const bool can_translate = CanTranslate(bp, bw, psm, r, t->m_TEX0.TBP0, t->m_TEX0.PSM, t->m_TEX0.TBW);
@@ -8852,6 +8859,7 @@ GSTextureCache::ReadIssue GSTextureCache::IssueRead(Target* t, const GSVector4i&
 		return ReadIssue::None;
 	}
 
+	t->m_read_frame = g_perfmon.GetFrame();
 	op.t = t;
 	op.TEX0 = TEX0;
 	op.r = r;

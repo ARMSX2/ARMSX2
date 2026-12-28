@@ -402,6 +402,40 @@ namespace
 		EXPECT_LT(waits, READS * FIELDS / 8);
 	}
 
+	// The Punisher reads 18 places of one picture. They all wait in the first field, and the first two bring the whole
+	// picture into local memory. The others have pixels that the GS drew all the same.
+	TEST_F(LateRead, ManyPlacesOfOnePictureWaitOnce)
+	{
+		constexpr int PLACES = 18;
+		u32 waits = 0;
+		for (u32 i = 0; i < 12; i++)
+		{
+			Draw(FRAME, 1000 + i);
+			for (int n = 0; n < PLACES; n++)
+			{
+				const u32 pixel = Read(GSVector4i(n * 32, n * 16, n * 32 + 8, n * 16 + 8)).front();
+				EXPECT_GE(pixel + 3, 1000 + i) << "field " << i << ", place " << n;
+				waits += m_waited;
+			}
+			EndField();
+		}
+		EXPECT_EQ(waits, static_cast<u32>(PLACES));
+	}
+
+	// The same with a rectangle that the game writes itself after it has read others of the picture.
+	TEST_F(LateRead, AnUploadIntoAPictureThatWasReadIsTheNewestOne)
+	{
+		for (u32 i = 0; i < 12; i++)
+		{
+			Draw(FRAME, 1000 + i);
+			Read(GSVector4i(0, 0, 8, 8));
+			Read(GSVector4i(32, 16, 40, 24));
+			Upload(SQUARE, 5000 + i);
+			EXPECT_EQ(Read(SQUARE).front(), 5000 + i) << "field " << i;
+			EndField();
+		}
+	}
+
 	// Two ways lead from a rectangle to a target that it lies inside. Its pixels are fetched once.
 	TEST_F(LateRead, ATargetIsDownloadedOnce)
 	{

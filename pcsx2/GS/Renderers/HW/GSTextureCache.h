@@ -448,6 +448,7 @@ public:
 		u32 m_end_of_valid = 0;
 		bool m_end_of_valid_known = false;
 		GSVector4i m_drawn_since_read{};
+		int m_read_frame = -1; ///< the last frame in which a read brought pixels of it into local memory
 		/// The buffer width m_drawn_since_read was drawn with, 0 when there were several. Rows drawn with another width than the
 		/// target has now belong to other pages than a readback writes them to.
 		u32 m_drawn_width = 0;
@@ -948,7 +949,7 @@ protected:
 	static constexpr u64 MAX_LATE_READ_FRAMES = 4;
 	std::deque<LateRead> m_late_reads;
 	bool m_late_read_open = false; ///< the target reads issued now belong to the last of m_late_reads
-	bool m_target_read = false; ///< a target was read since BeginLateRead()
+	bool m_target_read = false; ///< what was read since BeginLateRead() has pixels of a target
 	std::unique_ptr<GSLocalMemory> m_late_read_mem; ///< where a finished late read is put together
 	std::vector<std::unique_ptr<GSDownloadTexture>> m_late_download_pool;
 
