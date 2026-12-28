@@ -8,6 +8,7 @@
 
 #include <bit>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <tuple>
 
@@ -63,6 +64,16 @@ namespace
 		mem.Put(entity + 0x18, position);
 		mem.Put(position, POSITION_CLASS);
 		PutVector(mem, position + 0xc, 6231 + north, 2400 - east, 50 + up);
+	}
+
+	/// Turns the camera to so many degrees clockwise from north, and lets it look down as far as `down`, or up.
+	void LookTo(GuestMemory& mem, float degrees, float down = 0.1f)
+	{
+		const float angle = degrees * std::numbers::pi_v<float> / 180, north = std::cos(angle), west = -std::sin(angle);
+		const float level = std::sqrt(1 - down * down);
+		PutVector(mem, VIEW + 0x18, west, -north, 0); // to the right
+		PutVector(mem, VIEW + 0x24, north * down, west * down, level); // up
+		PutVector(mem, VIEW + 0x30, -north * level, -west * level, down); // back
 	}
 
 	void PutText(GuestMemory& mem, u32 at, const std::string& text)
@@ -155,7 +166,7 @@ namespace
 		mem.Put(CAMERA + 0x18, VIEW);
 		mem.Put(VIEW, POSITION_CLASS);
 		PutVector(mem, VIEW + 0xc, 6231, 2430, 90);
-		PutVector(mem, VIEW + 0x24, 1, 0, 0);
+		LookTo(mem, 90);
 
 		// Styles have icons of their own but for 2, which has that of 11, and 7 and 20, which have none.
 		mem.Put(MAP + 0x5c, STYLES);
@@ -258,16 +269,37 @@ TEST(GamePanels, SpiderMan3LooksWhereTheCameraDoesOnAWall)
 {
 	GuestMemory mem = Playing();
 	PutVector(mem, POSITION + 0x24, 0.02f, 0.01f, 1);
-	EXPECT_EQ(mem.Read(GAME)[Facing], 0);
+	EXPECT_EQ(mem.Read(GAME)[Facing], 90);
+	LookTo(mem, -30, -0.6f); // up the wall
+	EXPECT_EQ(mem.Read(GAME)[Facing], -30);
 	PutVector(mem, POSITION + 0x24, NOT_A_NUMBER, 0, 0);
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
-	EXPECT_EQ(mem.Read(GAME)[Facing], 0);
+	EXPECT_EQ(mem.Read(GAME)[Facing], -30);
 	PutVector(mem, POSITION + 0x24, -0.7f, 0.7f, 0);
 	EXPECT_EQ(mem.Read(GAME)[Facing], -135);
 	// The second camera.
 	mem.Put<u8>(CAMERAS + 0x19, 1);
 	ExpectInvalid(mem, GAME, "no second camera");
 	mem.Put(CAMERAS + 0x48, CAMERA);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+}
+
+TEST(GamePanels, SpiderMan3TurnsItsMapWithTheCamera)
+{
+	GuestMemory mem = Playing();
+	EXPECT_EQ(mem.Read(GAME)[Turned], -900) << "north is to the left when the camera looks east";
+	for (const float down : {-0.9f, 0.2f, 1.0f})
+	{
+		SCOPED_TRACE(down);
+		for (const s32 tenths : {0, 1, 455, 1507, -218, -1516})
+		{
+			LookTo(mem, tenths / 10.0f, down);
+			EXPECT_EQ(mem.Read(GAME)[Turned], -tenths);
+		}
+	}
+	EXPECT_EQ(mem.Read(GAME)[Facing], 90) << "he himself has not turned";
+	PutVector(mem, VIEW + 0x18, NOT_A_NUMBER, 0, 0);
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN);
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
 }
 

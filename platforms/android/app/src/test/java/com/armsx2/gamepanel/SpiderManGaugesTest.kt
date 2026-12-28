@@ -63,6 +63,48 @@ class SpiderManGaugesTest {
         assertEquals("no more than there can be", SpiderManGauges.MARKERS, gauges.needed(frame).size)
     }
 
+    // ---- The map turns ----
+
+    private val map = TurningMap(1, 317f) { SpiderManGauges() }
+
+    /** He is 100 metres east and 200 north of the middle of the city, and there may be a goal so many decimetres from him. */
+    private fun turned(tenths: Int, goal: Pair<Int, Int>? = null) = GamePanelFrame().also { v ->
+        v.values[Field.East.ordinal] = 1000
+        v.values[Field.North.ordinal] = 2000
+        v.values[Field.Turned.ordinal] = tenths
+        if (goal == null) return@also
+        v.values[Field.Nearby.ordinal] = 1
+        v.values[Field.Points.ordinal] = (1000 + goal.first) shl 16 or (2000 + goal.second and 0xffff)
+        v.values[Field.Points.ordinal + 1] = 0xffff00 shl 8 or 11
+    }
+
+    @Test fun northGoesAroundTheMapAsItTurns() = map.northGoesAround(294f) { turned(it) }
+
+    @Test fun theStreetsAndHisArrowTurnWithTheMap() =
+        map.streetsAndArrowTurn { tenths, facing -> turned(tenths).also { it.values[Field.Facing.ordinal] = facing } }
+
+    @Test fun aGoalIsWhereTheGamesMapHasIt() {
+        fun goal(tenths: Int, east: Int, north: Int) = map.marker(turned(tenths), turned(tenths, east to north))
+        // 280 units are 320 metres.
+        assertWay("in the east, north up", 87.5f, 0f, goal(0, 1000, 0))
+        assertWay("in the east, looking east", 0f, -87.5f, goal(-900, 1000, 0))
+        assertWay("in the north, looking east", -87.5f, 0f, goal(-900, 0, 1000))
+        assertWay("in the south-west, looking south", 43.75f, -87.5f, goal(1800, -500, -1000))
+        assertWay("on the rim, 30 degrees above the right", 250.3f, -144.5f, goal(-300, 20000, 0))
+    }
+
+    /** The number below a goal stays upright and below it. */
+    @Test fun theDistanceStandsBelowItsGoal() {
+        for (tenths in listOf(0, -900, 1800)) {
+            val v = turned(tenths, 1000 to 0).also { it.values[Field.Points.ordinal + SpiderManGauges.DISTANCES] = 123 }
+            val pen = map.drawn(v)
+            val text = pen.texts.single { it.text == "123" }
+            val goal = pen.shapes.first { it.toString() !in map.drawn(turned(tenths)).shapes.map { shape -> shape.toString() } }
+            assertEquals((goal.left + goal.right) / 2, (text.left + text.right) / 2, 1f)
+            assertTrue(text.y > goal.bottom)
+        }
+    }
+
     @Test fun onlyTheMapZooms() {
         val gauges = SpiderManGauges()
         val frame = GamePanelFrame()

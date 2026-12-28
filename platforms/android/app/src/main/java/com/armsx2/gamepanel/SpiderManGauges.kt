@@ -16,7 +16,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Spider-Man 3: the city with the game's markers, health, adrenaline, hero points and what there is to do. */
+/** Spider-Man 3: the city, turned like the game's small map, with the game's markers, health, adrenaline, hero points and what there is to do. */
 internal class SpiderManGauges : GameGauges() {
     override val mapColumns: Int get() = 8
 
@@ -32,6 +32,12 @@ internal class SpiderManGauges : GameGauges() {
     }
 
     private var zoom = 1
+    private val turn = MapTurn()
+
+    override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
+        return false
+    }
 
     override fun needed(v: GamePanelFrame): List<String> = List(min(v[Field.Nearby], MARKERS)) { iconNames[Marker(v, it).icon] }
 
@@ -183,35 +189,22 @@ internal class SpiderManGauges : GameGauges() {
         // Metres from the middle to the rim, and units of the drawing to a decimetre.
         val radius = 160 shl zoom
         val k = 28f / radius
-        val east = v[Field.East]
-        val north = v[Field.North]
         disc(CX, CY + 5, 324f, Pen.BLACK)
         disc(CX, CY, 317f, RED)
         disc(CX, CY, 308f, Pen.BLACK)
         disc(CX, CY, RIM, LAND)
-        if (!pictures.streets(canvas, CX, CY, RIM + 1, east, north, k, DECIMETRES_TO_PIXEL)) {
-            canvas.save()
-            path.rewind()
-            path.addCircle(CX, CY, RIM, Path.Direction.CW)
-            canvas.clipPath(path)
-            for (i in -5..5) {
-                val x = CX + i * 70 - (east * k) % 70
-                val y = CY + i * 70 + (north * k) % 70
-                line(x, CY - RIM, x, CY + RIM, Pen.RULE)
-                line(CX - RIM, y, CX + RIM, y, Pen.RULE)
-            }
-            canvas.restore()
-        }
-        disc(CX, 68f, 35f, Pen.BLACK)
-        label("N", CX, 82f, 40f, align = Pen.CENTER, bold = true)
+        // Only the houses turn with the map. What lies on it goes to its new place and stays upright.
+        val view = MapView(CX, CY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
+        streets(view, RIM + 1, DECIMETRES_TO_PIXEL)
+        north(view, NORTH, 35f)
 
         // The first markers go on top, and the player's below those that are his goals.
         val count = min(v[Field.Nearby], MARKERS)
-        for (i in count - 1 downTo 0) if (Marker(v, i).near) marker(v, i, k)
-        player(v[Field.Facing])
-        for (i in count - 1 downTo 0) if (!Marker(v, i).near) marker(v, i, k)
+        for (i in count - 1 downTo 0) if (Marker(v, i).near) marker(v, i, view)
+        player(v[Field.Facing] + view.turn)
+        for (i in count - 1 downTo 0) if (!Marker(v, i).near) marker(v, i, view)
         var labels = 0
-        for (i in 0 until count) if (!Marker(v, i).near) labels = distance(v, i, k, labels)
+        for (i in 0 until count) if (!Marker(v, i).near) labels = distance(v, i, view, labels)
 
         // In a high page closer to the map, as there is more below it.
         val row = pick(753f, 727f)
@@ -223,18 +216,18 @@ internal class SpiderManGauges : GameGauges() {
     }
 
     /** Hands [use] a marker's place in the drawing. One beyond the rim stays on it, or is left out if it shows only on the map. */
-    private inline fun place(v: GamePanelFrame, marker: Marker, k: Float, use: (Float, Float) -> Unit) {
-        val dx = (marker.east - v[Field.East]) * k
-        val dy = (v[Field.North] - marker.north) * k
+    private inline fun place(marker: Marker, view: MapView, use: (Float, Float) -> Unit) {
+        val dx = view.right(marker.east, marker.north)
+        val dy = view.below(marker.east, marker.north)
         val distance = hypot(dx, dy)
         if (marker.near && distance > RIM) return
         val scale = min(1f, RIM / max(1f, distance))
         use(CX + dx * scale, CY + dy * scale)
     }
 
-    private fun Pen.marker(v: GamePanelFrame, i: Int, k: Float) {
+    private fun Pen.marker(v: GamePanelFrame, i: Int, view: MapView) {
         val marker = Marker(v, i)
-        place(v, marker, k) { x, y ->
+        place(marker, view) { x, y ->
             if (!picture(iconNames[marker.icon], x - ICON / 2, y - ICON / 2, ICON, ICON)) {
                 disc(x, y, 17f, Pen.INK)
                 disc(x, y, 13f, marker.color)
@@ -243,9 +236,9 @@ internal class SpiderManGauges : GameGauges() {
     }
 
     /** The distance to a goal, below it. Of two in the same place only the first gets one. Returns how many have one now. */
-    private fun Pen.distance(v: GamePanelFrame, i: Int, k: Float, before: Int): Int {
+    private fun Pen.distance(v: GamePanelFrame, i: Int, view: MapView, before: Int): Int {
         var labels = before
-        place(v, Marker(v, i), k) { x, y ->
+        place(Marker(v, i), view) { x, y ->
             if ((0 until labels).any { abs(labelled[2 * it] - x) < 80 && abs(labelled[2 * it + 1] - y) < 34 }) return labels
             labelled[2 * labels] = x
             labelled[2 * labels++ + 1] = y
@@ -255,20 +248,19 @@ internal class SpiderManGauges : GameGauges() {
         return labels
     }
 
-    /** The player, as the game marks him, with a point the way he faces: [facing] degrees clockwise from north. */
-    private fun Pen.player(facing: Int) {
-        canvas.save()
-        canvas.rotate(facing.toFloat(), CX, CY)
-        for ((size, color) in POINTS) {
-            path.rewind()
-            path.moveTo(CX, CY - 46 - size)
-            path.lineTo(CX - 17 - size, CY - 17)
-            path.lineTo(CX + 17 + size, CY - 17)
-            path.close()
-            fill(color)
-            canvas.drawPath(path, paint)
+    /** The player, as the game marks him, with a point the way he faces: [facing] degrees clockwise from the top. */
+    private fun Pen.player(facing: Float) {
+        rotated(facing, CX, CY) {
+            for ((size, color) in POINTS) {
+                path.rewind()
+                path.moveTo(CX, CY - 46 - size)
+                path.lineTo(CX - 17 - size, CY - 17)
+                path.lineTo(CX + 17 + size, CY - 17)
+                path.close()
+                fill(color)
+                canvas.drawPath(path, paint)
+            }
         }
-        canvas.restore()
         disc(CX, CY, 25f, Pen.BLACK)
         if (!picture("icon28", CX - 23, CY - 23, 46f, 46f)) {
             disc(CX, CY, 21f, Pen.INK)
@@ -290,6 +282,9 @@ internal class SpiderManGauges : GameGauges() {
         const val CY = 362f
         const val RIM = 289f
         const val ICON = 54f
+
+        /** How far the sign for north is from the middle. */
+        const val NORTH = 294f
         const val CORNER = 1290f
 
         const val ICON_WIDTH = 64
