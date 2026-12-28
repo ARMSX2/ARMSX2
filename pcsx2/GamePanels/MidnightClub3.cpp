@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Midnight Club 3: DUB Edition, two revisions of the US disc. What the panel shows follows the functions that draw the game's own
-// display, and their conditions.
+// Midnight Club 3: DUB Edition, two revisions of the US disc, and its Remix with one more city, on the US and the European disc. What the
+// panel shows follows the functions that draw the game's own display, and their conditions.
 
 #include "GamePanels/NeedForSpeed.h"
 
@@ -20,25 +20,88 @@ namespace GamePanels
 	{
 		// ---- Where things are ----------------------------------------------------------------------------------------------
 
-		/// Both revisions have the same data in the same order. The addresses here are those of the first one, and in the later one
-		/// the game's numbers, its tables and its code lie this much higher.
-		struct Revision
+		/// The game draws each part of its display through the table of its kind. There the part gets the game's own function that does
+		/// nothing, which other parts of the display have for what they need not do. All of these are in fixed data that nobody writes.
+		struct Part
 		{
-			u32 numbers, tables, code;
-
-			constexpr u32 operator()(u32 address) const
-			{
-				return address + (address < 0x600000 ? code : address < 0x61e000 ? numbers : tables);
-			}
+			u32 items, entry, draws;
 		};
-		constexpr Revision FIRST = {0, 0, 0}, LATER = {0x410, 0x400, 0x128};
+		constexpr u32 DIALS = Bit(Item::Speed), RACE_NUMBERS = Bit(Item::Rank) | Bit(Item::Lap) | Bit(Item::Times);
 
-		constexpr u32 FLOW = 0x615100, CLOCK = 0x615560, PLAYERS = 0x616978, RACE = 0x614280, RACERS = 0x701e04;
-		constexpr u32 CAREER = 0x6155a8, GAME_MODE = 0x6152a8, CAREER_MODE = 2, CITIES = 0x6154f4, POLICE = 0x6142f0, POLICE_CARS = 0x707a68;
-		constexpr u32 MAP_BORDERS = 0x6b8dc0, MAP_PICTURES = 0x7032e4, CAR_CLASSES = 0x6da4b8;
-		constexpr u32 TARGET = 0x6113bc; // the number of the race that the game's arrow leads to, or -1
-		constexpr u32 PLACE_LISTS = 3, RACE_SIZE = 0x4c;
-		constexpr u32 DISPLAY_KIND = 0x620e98; // the functions of the whole display
+		/// Where a program has what differs from one to another.
+		struct Program
+		{
+			u32 flow, clock, players, race, racers, career, game_mode, options, cities, police, police_cars;
+			u32 map_borders, map_pictures, car_classes, north_up;
+			u32 target; // the number of the race that the game's arrow leads to, or -1
+			u32 display_kind, player_entry; // the functions of the whole display, and of a player's record in a race
+			u32 nothing;
+			std::array<Part, 12> parts;
+			u32 city_count;
+			u32 goal, races, cash; // in the record of the career
+			u32 place; // in the record of a garage, a tournament or a way to another city
+			u32 car_class; // the size of a car's row in the table of the classes
+		};
+		constexpr Program FIRST = {
+			.flow = 0x615100, .clock = 0x615560, .players = 0x616978, .race = 0x614280, .racers = 0x701e04, .career = 0x6155a8,
+			.game_mode = 0x6152a8, .options = 0x6152b8, .cities = 0x6154f4, .police = 0x6142f0, .police_cars = 0x707a68,
+			.map_borders = 0x6b8dc0, .map_pictures = 0x7032e4, .car_classes = 0x6da4b8, .north_up = 0x6dab28, .target = 0x6113bc,
+			.display_kind = 0x620e98, .player_entry = 0x62b618, .nothing = 0x278a60,
+			.parts = {{
+				{Bit(Item::Map), 0x6217a8, 0x2855e0},
+				{DIALS, 0x621ed0, 0x294480}, // speed
+				{DIALS, 0x622190, 0x298ab0}, // revs
+				{DIALS, 0x6213f0, 0x2799b0}, // the gear
+				{DIALS, 0x621980, 0x28a1b8}, // nitrous
+				{DIALS, 0x621b20, 0x28bbb8}, // slipstream
+				{DIALS, 0x622258, 0x29a368}, // the special move
+				{Bit(Item::Health), 0x6210a0, 0x274d70},
+				{RACE_NUMBERS, 0x621be8, 0x28d510}, // the time that is left
+				{RACE_NUMBERS, 0x620fd8, 0x273f70}, // the clock
+				{RACE_NUMBERS, 0x621d10, 0x291a10}, // the place
+				{RACE_NUMBERS, 0x621540, 0x27b1d0}, // laps
+			}},
+			.city_count = 3, .goal = 0x3c, .races = 0x7e0, .cash = 0x82c, .place = 0x34, .car_class = 0x18,
+		};
+		constexpr Program REMIX = {
+			.flow = 0x619958, .clock = 0x619db8, .players = 0x61b1e0, .race = 0x618ae0, .racers = 0x70e584, .career = 0x619e00,
+			.game_mode = 0x619b00, .options = 0x619b10, .cities = 0x619d4c, .police = 0x618b50, .police_cars = 0x7141e8,
+			.map_borders = 0x6bde20, .map_pictures = 0x70fa64, .car_classes = 0x6e0170, .north_up = 0x6e0648, .target = 0x615c14,
+			.display_kind = 0x6256d0, .player_entry = 0x62fe50, .nothing = 0x279130,
+			.parts = {{
+				{Bit(Item::Map), 0x625fe0, 0x2863b8},
+				{DIALS, 0x6266c0, 0x294838},
+				{DIALS, 0x626980, 0x298e78},
+				{DIALS, 0x625c28, 0x27a080},
+				{DIALS, 0x6261b8, 0x28b068},
+				{DIALS, 0x626358, 0x28ca68},
+				{DIALS, 0x626a48, 0x29a730},
+				{Bit(Item::Health), 0x6258d8, 0x275438},
+				{RACE_NUMBERS, 0x626420, 0x28e3d0},
+				{RACE_NUMBERS, 0x625810, 0x274638},
+				{RACE_NUMBERS, 0x626500, 0x291dc8},
+				{RACE_NUMBERS, 0x625d78, 0x27b8b0},
+			}},
+			.city_count = 4, .goal = 0x40, .races = 0xa58, .cash = 0xac0, .place = 0x38, .car_class = 0x1c,
+		};
+
+		/// A program with the same records whose numbers, tables and code lie farther on.
+		constexpr Program Move(Program p, u32 numbers, u32 tables, u32 code)
+		{
+			const auto move = [&](u32& address) { address += address < 0x600000 ? code : address < 0x61e000 ? numbers : tables; };
+			for (u32* const address : {&p.flow, &p.clock, &p.players, &p.race, &p.racers, &p.career, &p.game_mode, &p.options, &p.cities, &p.police,
+					 &p.police_cars, &p.map_borders, &p.map_pictures, &p.car_classes, &p.north_up, &p.target, &p.display_kind, &p.player_entry, &p.nothing})
+				move(*address);
+			for (Part& part : p.parts)
+			{
+				move(part.entry);
+				move(part.draws);
+			}
+			return p;
+		}
+		constexpr Program LATER = Move(FIRST, 0x410, 0x400, 0x128), REMIX_EUROPE = Move(REMIX, 0, 0, 0u - 0x50);
+
+		constexpr u32 CAREER_MODE = 2, PLACE_LISTS = 3, RACE_SIZE = 0x4c;
 
 		/// The parts of the display, by their place in its record.
 		constexpr u32 SMALL_MAP = 0x18, SPEEDOMETER = 0x28, TACHOMETER = 0x2c, STANDINGS = 0x54;
@@ -50,15 +113,15 @@ namespace GamePanels
 
 		/// The one player who is driving, by the game's own conditions for drawing the display, or none. He can switch the display off in
 		/// the options (the byte 0x98 of its record), and has the panel all the same.
-		std::optional<Records> FindPlayer(const Revision& at, const Memory& m)
+		std::optional<Records> FindPlayer(const Program& at, const Memory& m)
 		{
-			const u32 players = m.Object(at(PLAYERS)), flow = m.Object(at(FLOW)), clock = m.Object(at(CLOCK)), races = m.Object(at(RACE));
+			const u32 players = m.Object(at.players), flow = m.Object(at.flow), clock = m.Object(at.clock), races = m.Object(at.race);
 			Records r{};
 			r.player = players && m.Read(players + 0x28) == 1 ? m.Object(players + 8) : 0;
 			r.vehicle = r.player ? m.Object(r.player + 0x14) : 0;
 			r.display = r.player ? m.Object(r.player + 0x70) : 0;
 			r.race = races ? m.Object(races + 4) : 0;
-			if (!r.vehicle || !r.display || !r.race || !flow || !clock || m.Read(r.display) != at(DISPLAY_KIND))
+			if (!r.vehicle || !r.display || !r.race || !flow || !clock || m.Read(r.display) != at.display_kind)
 				return {};
 			// It draws nothing or only messages while a menu is up, before a race and after its end.
 			constexpr u32 driving = 2, nothing_drawn = 1 << 1 | 1 << 2 | 1 << 7 | 1 << 8 | 1 << 9 | 1 << 10 | 1 << 11;
@@ -152,7 +215,6 @@ namespace GamePanels
 		bool HasCheckpoints(u32 kind) { return IsAnyOrder(kind) || IsInOrder(kind); }
 
 		constexpr u32 LAP_TIMES = 0x58; // the part of the display that has them
-		constexpr u32 PLAYER_ENTRY = 0x62b618; // the functions of a player's record in a race
 		constexpr u32 GATES = 0x24, GATE_LIST = 0x28, GATE_SIZE = 0x140, GATE_PLACE = 0x110, MOST_GATES = 128, LAPS = 0x664;
 		constexpr s32 MOST_RACERS = 8;
 
@@ -163,15 +225,15 @@ namespace GamePanels
 			return list ? m.Object(list + number * 4) : 0;
 		}
 
-		s32 CountRacers(const Revision& at, const Memory& m)
+		s32 CountRacers(const Program& at, const Memory& m)
 		{
-			const u32 racers = m.Object(at(RACERS));
+			const u32 racers = m.Object(at.racers);
 			return racers ? std::clamp(m.Read<s32>(racers + 0x28), 0, MOST_RACERS) : 0;
 		}
 
-		bool ReadRace(const Revision& at, const Memory& m, const Records& r, Frame& f)
+		bool ReadRace(const Program& at, const Memory& m, const Records& r, Frame& f)
 		{
-			const u32 kind = m.Read(r.race + 0x10), clock = m.Object(at(CLOCK)), own = r.race + 0x98;
+			const u32 kind = m.Read(r.race + 0x10), clock = m.Object(at.clock), own = r.race + 0x98;
 			if (kind >= KINDS)
 				return false;
 			f[Event] = kind;
@@ -226,16 +288,14 @@ namespace GamePanels
 
 		// ---- The map -------------------------------------------------------------------------------------------------------
 
-		constexpr u32 CITY_COUNT = 3;
-
 		/// The part of the world on the picture of a city, by the game's own numbers for it.
 		struct Borders
 		{
 			float west, east, north, south;
 		};
-		std::optional<Borders> FindBorders(const Revision& at, const Memory& m, u32 city)
+		std::optional<Borders> FindBorders(const Program& at, const Memory& m, u32 city)
 		{
-			const u32 from = at(MAP_BORDERS) + city * 0x20;
+			const u32 from = at.map_borders + city * 0x20;
 			const Borders b = {m.Read<float>(from), m.Read<float>(from + 4), m.Read<float>(from + 0x10), m.Read<float>(from + 0x14)};
 			if (!Is(b.east - b.west, 100, 100000) || !Is(b.south - b.north, 100, 100000))
 				return {};
@@ -271,11 +331,11 @@ namespace GamePanels
 
 		/// Whether the player has chosen in the options that the small map has the north on top. The game has a table of what each of the four
 		/// choices for its map means.
-		bool KeepsNorthUp(const Revision& at, const Memory& m)
+		bool KeepsNorthUp(const Program& at, const Memory& m)
 		{
-			constexpr u32 OPTIONS = 0x6152b8, MAP_CHOICE = 0x128, CHOICES = 4, NORTH_UP = 0x6dab28;
-			const u32 options = m.Object(at(OPTIONS)), choice = options ? m.Read(options + MAP_CHOICE) : 0;
-			return choice < CHOICES && m.Read(at(NORTH_UP) + choice * 4);
+			constexpr u32 MAP_CHOICE = 0x128, CHOICES = 4;
+			const u32 options = m.Object(at.options), choice = options ? m.Read(options + MAP_CHOICE) : 0;
+			return choice < CHOICES && m.Read(at.north_up + choice * 4);
 		}
 
 		/// Adds a car to the marks. Where it heads is in a list of its own.
@@ -288,12 +348,12 @@ namespace GamePanels
 		}
 
 		/// The policemen who are after him, and where all are that the map shows.
-		void ReadPolice(const Revision& at, const Memory& m, const Records& r, const Square& map, Frame& f)
+		void ReadPolice(const Program& at, const Memory& m, const Records& r, const Square& map, Frame& f)
 		{
-			const s32 count = std::min(m.Read<s32>(at(POLICE)), 16);
+			const s32 count = std::min(m.Read<s32>(at.police), 16);
 			for (s32 i = 0; i < count; i++)
 			{
-				const u32 one = m.Object(at(POLICE_CARS) + i * 4), doing = one ? m.Read(one + 0x1c0) : 0;
+				const u32 one = m.Object(at.police_cars + i * 4), doing = one ? m.Read(one + 0x1c0) : 0;
 				if ((doing != 6 && doing != 7) || m.Read(one + 0x218) != r.player)
 					continue;
 				f[Police]++;
@@ -305,9 +365,9 @@ namespace GamePanels
 		}
 
 		/// The table of a race, and the others on the map.
-		void ReadRacers(const Revision& at, const Memory& m, const Records& r, const Square& map, Frame& f)
+		void ReadRacers(const Program& at, const Memory& m, const Records& r, const Square& map, Frame& f)
 		{
-			const u32 racers = m.Object(at(RACERS));
+			const u32 racers = m.Object(at.racers);
 			const s32 count = CountRacers(at, m);
 			std::array<s32, MOST_RACERS + 1> by_rank{};
 			for (s32 i = 0; i < count; i++)
@@ -329,7 +389,7 @@ namespace GamePanels
 					continue;
 				s32* row = &f[Points + BOARD_AT + f[Board]++ * BOARD_SIZE];
 				// The players' records have their names in them, and those of the others lead to them.
-				const u32 name = m.Read(entry + 0x58) == at(PLAYER_ENTRY) ? entry + 0x64 : m.Object(entry + 0x5c);
+				const u32 name = m.Read(entry + 0x58) == at.player_entry ? entry + 0x64 : m.Object(entry + 0x5c);
 				for (u32 c = 0; name && c < BOARD_NAME; c++)
 				{
 					const u16 letter = m.Read<u16>(name + c * 2);
@@ -343,29 +403,29 @@ namespace GamePanels
 		}
 
 		/// Which of the pictures of the game's map the small one has: that of the city, or on a closed course one with only that on it.
-		s32 FindMapPicture(const Memory& m, const Records& r)
+		s32 FindMapPicture(const Program& at, const Memory& m, const Records& r)
 		{
 			const u32 small = m.Object(r.display + SMALL_MAP);
 			const s32 city = small ? m.Read<s32>(small + 0x94) : -1, course = small ? m.Read<s32>(small + 0x98) : -1;
-			return city < 0 || city >= static_cast<s32>(CITY_COUNT) ? -1 : course >= 0 && course < 64 ? course : city;
+			return city < 0 || city >= static_cast<s32>(at.city_count) ? -1 : course >= 0 && course < 64 ? course : city;
 		}
 
-		std::optional<Borders> FindCity(const Revision& at, const Memory& m, const Records& r, u32& city)
+		std::optional<Borders> FindCity(const Program& at, const Memory& m, const Records& r, u32& city)
 		{
 			const u32 small = m.Object(r.display + SMALL_MAP);
-			city = small ? m.Read(small + 0x94) : CITY_COUNT;
-			return city < CITY_COUNT ? FindBorders(at, m, city) : std::nullopt;
+			city = small ? m.Read(small + 0x94) : at.city_count;
+			return city < at.city_count ? FindBorders(at, m, city) : std::nullopt;
 		}
 
 		// ---- What waits for him in the city --------------------------------------------------------------------------------
 
 		/// Gives each race that the career has for him now, with where it begins.
 		template <typename Use>
-		void ForRaces(const Revision& at, const Memory& m, u32 city, const Use& use)
+		void ForRaces(const Program& at, const Memory& m, u32 city, const Use& use)
 		{
 			constexpr u32 size = RACE_SIZE, most = 256;
-			const u32 career = m.Read(at(GAME_MODE)) == CAREER_MODE ? m.Object(at(CAREER)) : 0, list = career ? m.Object(career + 0xc) : 0;
-			const u32 begin = list ? m.Object(list + 0x7e0) : 0, end = list ? m.Object(list + 0x7e4) : 0, cities = m.Object(at(CITIES));
+			const u32 career = m.Read(at.game_mode) == CAREER_MODE ? m.Object(at.career) : 0, list = career ? m.Object(career + 0xc) : 0;
+			const u32 begin = list ? m.Object(list + at.races) : 0, end = list ? m.Object(list + at.races + 4) : 0, cities = m.Object(at.cities);
 			if (!begin || !cities || end < begin || (end - begin) / size > most)
 				return;
 			for (u32 race = begin; race + size <= end; race += size)
@@ -381,7 +441,7 @@ namespace GamePanels
 		/// display keeps. It empties and fills them anew in every frame, so they are read as far as they have room and not up to their
 		/// end: what was there is still there, and the rest has no pointers.
 		template <typename Use>
-		void ForPlaces(const Memory& m, const Records& r, u32 city, const Use& use)
+		void ForPlaces(const Program& at, const Memory& m, const Records& r, u32 city, const Use& use)
 		{
 			const u32 lists = m.Object(r.display + 0x14);
 			for (u32 i = 0; lists && i < PLACE_LISTS; i++)
@@ -396,19 +456,19 @@ namespace GamePanels
 					for (u32 before = begin; before < at_place; before += 4)
 						again = again || m.Read(before) == place;
 					if (place && !again && m.Read<u8>(place + 0xe) == city)
-						use(place, m.Read<u8>(place + 0xd), place + 0x34);
+						use(place, m.Read<u8>(place + 0xd), place + at.place);
 				}
 			}
 		}
 
 		/// Marks the place that he has chosen in the menu's map, to which the game's arrow leads.
-		void ReadTarget(const Revision& at, const Memory& m, const Records& r, u32 city, const Square& map, Frame& f)
+		void ReadTarget(const Program& at, const Memory& m, const Records& r, u32 city, const Square& map, Frame& f)
 		{
 			const auto mark = [&](u32 place) {
 				NeedForSpeed::AddMark(f, HEADING_COUNT, map, m.Read<float>(place), -m.Read<float>(place + 8), RoadMark::Checkpoint, 0xff8a25, ROAD_GOAL);
 			};
-			const s32 number = m.Read<s32>(at(TARGET));
-			const u32 career = m.Read(at(GAME_MODE)) == CAREER_MODE ? m.Object(at(CAREER)) : 0, record = career ? m.Object(career + 0xc) : 0, races = record ? m.Object(record + 0x7e0) : 0;
+			const s32 number = m.Read<s32>(at.target);
+			const u32 career = m.Read(at.game_mode) == CAREER_MODE ? m.Object(at.career) : 0, record = career ? m.Object(career + 0xc) : 0, races = record ? m.Object(record + at.races) : 0;
 			if (number >= 0 && races)
 			{
 				ForRaces(at, m, city, [&](u32 race, u32 place) {
@@ -416,14 +476,14 @@ namespace GamePanels
 						mark(place);
 				});
 			}
-			else if (record && m.Read<u8>(record + 0x3c))
+			else if (record && m.Read<u8>(record + at.goal))
 			{
-				ForPlaces(m, r, city, [&](u32 place, u32, u32 at_place) {
+				ForPlaces(at, m, r, city, [&](u32 place, u32, u32 at_place) {
 					bool same = true;
 					for (u32 i = 0; i < 12; i++)
 					{
 						const u8 letter = m.Read<u8>(place + i);
-						same = same && letter == m.Read<u8>(record + 0x3c + i);
+						same = same && letter == m.Read<u8>(record + at.goal + i);
 						if (!letter)
 							break;
 					}
@@ -434,11 +494,11 @@ namespace GamePanels
 		}
 
 		/// Changes whenever another picture is needed for the map, the course or the places.
-		s32 ReadPainted(const Revision& at, const Memory& m, const Records& r, u32 city, const Frame& f)
+		s32 ReadPainted(const Program& at, const Memory& m, const Records& r, u32 city, const Frame& f)
 		{
 			u32 sum = 2166136261u;
 			const auto add = [&](u32 value) { sum = (sum ^ value) * 16777619u; };
-			add(FindMapPicture(m, r));
+			add(FindMapPicture(at, m, r));
 			add(f[Event]);
 			for (const u32 dial : {SPEEDOMETER, TACHOMETER}) // they differ between cars
 			{
@@ -466,7 +526,7 @@ namespace GamePanels
 			return static_cast<s32>(sum & 0x7fffffff) | 1;
 		}
 
-		void ReadMap(const Revision& at, const Memory& m, const Records& r, Frame& f)
+		void ReadMap(const Program& at, const Memory& m, const Records& r, Frame& f)
 		{
 			u32 city = 0;
 			const std::optional<Borders> borders = FindCity(at, m, r, city);
@@ -486,7 +546,7 @@ namespace GamePanels
 			ReadRacers(at, m, r, map, f);
 		}
 
-		template <const Revision& at>
+		template <const Program& at>
 		bool Read(const Memory& m, Frame& f)
 		{
 			const std::optional<Records> r = FindPlayer(at, m);
@@ -494,47 +554,24 @@ namespace GamePanels
 				return false;
 			ReadMap(at, m, *r, f);
 			// The map in the menu of the career says how much he has.
-			const u32 career = m.Read(at(GAME_MODE)) == CAREER_MODE ? m.Object(at(CAREER)) : 0, record = career ? m.Object(career + 0xc) : 0;
-			f[Money] = record ? std::max(m.Read<s32>(record + 0x82c), 0) : -1;
+			const u32 career = m.Read(at.game_mode) == CAREER_MODE ? m.Object(at.career) : 0, record = career ? m.Object(career + 0xc) : 0;
+			f[Money] = record ? std::max(m.Read<s32>(record + at.cash), 0) : -1;
 			return true;
 		}
 
 		// ---- The display on the game's own screen --------------------------------------------------------------------------
 
-		/// The game draws each part of it through the table of its kind. There the part gets the game's own function that does nothing,
-		/// which other parts of the display have for what they need not do. All of these are in fixed data that nobody writes.
-		struct Part
-		{
-			u32 items, entry, draws;
-		};
-		constexpr u32 NOTHING = 0x278a60;
-		constexpr u32 DIALS = Bit(Item::Speed), RACE_NUMBERS = Bit(Item::Rank) | Bit(Item::Lap) | Bit(Item::Times);
-		constexpr Part PARTS[] = {
-			{Bit(Item::Map), 0x6217a8, 0x2855e0},
-			{DIALS, 0x621ed0, 0x294480}, // speed
-			{DIALS, 0x622190, 0x298ab0}, // revs
-			{DIALS, 0x6213f0, 0x2799b0}, // the gear
-			{DIALS, 0x621980, 0x28a1b8}, // nitrous
-			{DIALS, 0x621b20, 0x28bbb8}, // slipstream
-			{DIALS, 0x622258, 0x29a368}, // the special move
-			{Bit(Item::Health), 0x6210a0, 0x274d70},
-			{RACE_NUMBERS, 0x621be8, 0x28d510}, // the time that is left
-			{RACE_NUMBERS, 0x620fd8, 0x273f70}, // the clock
-			{RACE_NUMBERS, 0x621d10, 0x291a10}, // the place
-			{RACE_NUMBERS, 0x621540, 0x27b1d0}, // laps
-		};
-
-		template <const Revision& at>
+		template <const Program& at>
 		std::vector<Switch> Switches(const Memory& m)
 		{
 			// In the modes that the panel does not know the numbers of the race stay.
-			const u32 races = m.Object(at(RACE)), race = races ? m.Object(races + 4) : 0;
+			const u32 races = m.Object(at.race), race = races ? m.Object(races + 4) : 0;
 			const bool stays = race && m.Read(race + 0x10) >= UNORDERED && !HasCheckpoints(m.Read(race + 0x10));
-			std::array<Switch, std::size(PARTS)> switches{};
+			std::array<Switch, std::tuple_size_v<decltype(at.parts)>> switches{};
 			for (size_t i = 0; i < switches.size(); i++)
 			{
-				const auto& [items, entry, draws] = PARTS[i];
-				switches[i] = {items | (stays && items == RACE_NUMBERS ? Bit(Item::Other) : 0), at(entry), ~0u, at(NOTHING), at(draws)};
+				const auto& [items, entry, draws] = at.parts[i];
+				switches[i] = {items | (stays && items == RACE_NUMBERS ? Bit(Item::Other) : 0), entry, ~0u, at.nothing, draws};
 			}
 			return FixedSwitches(m, switches);
 		}
@@ -638,15 +675,15 @@ namespace GamePanels
 
 		constexpr int CITY_SIZE = 256;
 
-		template <const Revision& at>
+		template <const Program& at>
 		bool GatherCity(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
 			const std::optional<Records> r = FindPlayer(at, m);
 			u32 city = 0;
 			const std::optional<Borders> borders = r ? FindCity(at, m, *r, city) : std::nullopt;
-			const s32 number = r ? FindMapPicture(m, *r) : -1;
-			const u32 pictures = m.Object(at(MAP_PICTURES)), list = pictures ? m.Object(pictures + 0xc) : 0;
+			const s32 number = r ? FindMapPicture(at, m, *r) : -1;
+			const u32 pictures = m.Object(at.map_pictures), list = pictures ? m.Object(pictures + 0xc) : 0;
 			if (!borders || number < 0 || !list || number >= m.Read<s32>(pictures + 8))
 				return false;
 			data.resize(sizeof(Borders));
@@ -687,7 +724,7 @@ namespace GamePanels
 		};
 		constexpr Sheet SPEED_DIAL = {"speedometer", SPEEDOMETER, 0x38, 128, 4}, REVS_DIAL = {"tachometer", TACHOMETER, 0x38, 128, 4};
 
-		template <const Revision& at, const Sheet& sheet>
+		template <const Program& at, const Sheet& sheet>
 		constexpr Drawing SHEET = {
 			[](Bytes memory, Buffer& data) {
 				const Memory m{memory};
@@ -713,7 +750,7 @@ namespace GamePanels
 		constexpr int SIGN_SIZE = 96, SIGN_DEPTH = 4;
 		constexpr size_t SignBytes(const Sign& sign) { return size_t(sign.size) * sign.size / 2 + (4 << SIGN_DEPTH); }
 
-		template <const Revision& at>
+		template <const Program& at>
 		bool GatherSigns(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -760,7 +797,7 @@ namespace GamePanels
 		constexpr int FONT_SIZE = 128, FONT_DEPTH = 4;
 		constexpr u32 FONT_BYTES = FONT_SIZE * FONT_SIZE / 2 + (4 << FONT_DEPTH), GLYPH_SIZE = 12, MOST_FONT_PICTURES = 4;
 
-		template <const Revision& at, const Letters& letters>
+		template <const Program& at, const Letters& letters>
 		bool GatherLetters(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -821,7 +858,7 @@ namespace GamePanels
 			return publish(letters.name, across, rows * high, -1, sheet);
 		}
 
-		template <const Revision& at, const Letters& letters>
+		template <const Program& at, const Letters& letters>
 		constexpr Drawing LETTERS = {GatherLetters<at, letters>, DrawLetters<letters>};
 
 		/// Four numbers for each place, see MidnightClubPlace.
@@ -843,7 +880,7 @@ namespace GamePanels
 			return PublishNumbers(publish, name, rows);
 		}
 
-		template <const Revision& at>
+		template <const Program& at>
 		bool GatherPlaces(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -860,14 +897,14 @@ namespace GamePanels
 			// Only while he drives around. In a race the map has the race.
 			if (HasCheckpoints(m.Read(r->race + 0x10)))
 				return true;
-			ForPlaces(m, *r, city, [&](u32, u32 kind, u32 place) {
+			ForPlaces(at, m, *r, city, [&](u32, u32 kind, u32 place) {
 				if (kind >= 4 && kind <= 6)
 					add(m.Read<float>(place), m.Read<float>(place + 8),
 						kind == 6 ? MidnightClubPlace::Garage : kind == 5 ? MidnightClubPlace::Transport : MidnightClubPlace::Tournament, 0);
 			});
 			// Each club has its races for one class of cars.
-			const u32 model = m.Object(r->player + 0x10), classes = m.Object(at(CAR_CLASSES)), number = model ? m.Read(model + 4) : 1024;
-			const s32 own_class = classes && number < 1024 ? m.Read<s32>(classes + number * 0x18 + 8) : -1;
+			const u32 model = m.Object(r->player + 0x10), classes = m.Object(at.car_classes), number = model ? m.Read(model + 4) : 1024;
+			const s32 own_class = classes && number < 1024 ? m.Read<s32>(classes + number * at.car_class + 8) : -1;
 			ForRaces(at, m, city, [&](u32 race, u32 place) {
 				const s32 club = m.Read<s8>(race + 6), hookman = m.Read<s8>(race + 5);
 				const MidnightClubPlace kind = club >= 0 ? MidnightClubPlace::ClubRace : hookman >= 0 ? MidnightClubPlace::Hookman : MidnightClubPlace::CityRace;
@@ -876,7 +913,7 @@ namespace GamePanels
 			return true;
 		}
 
-		template <const Revision& at>
+		template <const Program& at>
 		bool GatherCourse(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
@@ -900,17 +937,17 @@ namespace GamePanels
 		}
 
 		constexpr char PLACES_NAME[] = "places", COURSE_NAME[] = "course";
-		template <const Revision& at>
+		template <const Program& at>
 		constexpr Drawing CITY = {GatherCity<at>, DrawCity};
-		template <const Revision& at>
+		template <const Program& at>
 		constexpr Drawing PLACES = {GatherPlaces<at>, DrawRows<PLACES_NAME>};
-		template <const Revision& at>
+		template <const Program& at>
 		constexpr Drawing COURSE = {GatherCourse<at>, DrawRows<COURSE_NAME>};
-		template <const Revision& at>
+		template <const Program& at>
 		constexpr Drawing SIGN_ROW = {GatherSigns<at>, DrawSigns};
 
 		// The first ones change with the race and with the car.
-		template <const Revision& at>
+		template <const Program& at>
 		constexpr Texture TEXTURES[] = {Drawn(PLACES_NAME, PLACES<at>), Drawn(COURSE_NAME, COURSE<at>), Drawn("city", CITY<at>),
 			Drawn(SPEED_DIAL.name, SHEET<at, SPEED_DIAL>), Drawn(REVS_DIAL.name, SHEET<at, REVS_DIAL>),
 			Drawn("signs", SIGN_ROW<at>), Drawn(TEXTS.name, LETTERS<at, TEXTS>), Drawn(DIGITS.name, LETTERS<at, DIGITS>)};
@@ -918,4 +955,7 @@ namespace GamePanels
 
 	constexpr Panel MIDNIGHT_CLUB_3_PANEL = {.read = Read<FIRST>, .memory = TEXTURES<FIRST>, .switches = Switches<FIRST>};
 	constexpr Panel MIDNIGHT_CLUB_3_LATER_PANEL = {.read = Read<LATER>, .memory = TEXTURES<LATER>, .switches = Switches<LATER>};
+	constexpr Panel MIDNIGHT_CLUB_3_REMIX_PANEL = {.read = Read<REMIX>, .memory = TEXTURES<REMIX>, .switches = Switches<REMIX>};
+	constexpr Panel MIDNIGHT_CLUB_3_REMIX_EUROPE_PANEL = {
+		.read = Read<REMIX_EUROPE>, .memory = TEXTURES<REMIX_EUROPE>, .switches = Switches<REMIX_EUROPE>};
 } // namespace GamePanels

@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The panel of Midnight Club 3: DUB Edition.
+// The panel of Midnight Club 3: DUB Edition, and of its Remix.
 
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 #include "NeedForSpeedTestSupport.h"
 
 #include <cmath>
+#include <map>
 #include <utility>
 
 using namespace GamePanelTest;
@@ -15,6 +16,8 @@ using namespace GamePanelTest;
 namespace
 {
 	constexpr Game GAME = Game::MidnightClub3, LATER = Game::MidnightClub3Later;
+	constexpr Game REMIX = Game::MidnightClub3Remix, REMIX_EUROPE = Game::MidnightClub3RemixEurope;
+	constexpr Game GAMES[] = {GAME, LATER, REMIX, REMIX_EUROPE};
 
 	/// The records of the game, at places that are made up here.
 	constexpr u32 PLAYERS = 0x800000, DRIVER = 0x801000, CAR = 0x802000, SIMULATION = 0x803000, ENGINE = 0x804000, GEARS = 0x805000;
@@ -24,12 +27,29 @@ namespace
 	constexpr u32 CAREER = 0x840000, RECORD = 0x841000, CITY_LIST = 0x842000, STARTS = 0x843000, RACE_LIST = 0x844000, CLASSES = 0x846000;
 	constexpr u32 PLACE_POINTERS = 0x847000, OTHERS = 0x850000, POLICE = 0x860000, PICTURES = 0x870000;
 
-	/// Where the game's own numbers are in each of the two revisions.
+	/// Where the Remix has the game's own numbers, tables and functions, and what its records have elsewhere.
+	const std::map<u32, u32> REMIX_HAS = {{0x614280, 0x618ae0}, {0x6142f0, 0x618b50}, {0x615100, 0x619958}, {0x6152a8, 0x619b00}, {0x6152b8, 0x619b10},
+		{0x6154f4, 0x619d4c}, {0x615560, 0x619db8}, {0x6155a8, 0x619e00}, {0x6113bc, 0x615c14}, {0x616978, 0x61b1e0}, {0x620e98, 0x6256d0},
+		{0x62b5f8, 0x62fe30}, {0x62b618, 0x62fe50}, {0x6b8dc0, 0x6bde20}, {0x6da4b8, 0x6e0170}, {0x6dab28, 0x6e0648}, {0x701e04, 0x70e584},
+		{0x7032e4, 0x70fa64}, {0x707a68, 0x7141e8}, {RECORD + 0x3c, RECORD + 0x40}, {RECORD + 0x7e0, RECORD + 0xa58}, {RECORD + 0x7e4, RECORD + 0xa5c},
+		{RECORD + 0x82c, RECORD + 0xac0}, {CLASSES + 7 * 0x18 + 8, CLASSES + 7 * 0x1c + 8}, {0x278a60, 0x279130}, {0x6217a8, 0x625fe0}, {0x2855e0, 0x2863b8},
+		{0x621ed0, 0x6266c0}, {0x294480, 0x294838}, {0x622190, 0x626980}, {0x298ab0, 0x298e78}, {0x6213f0, 0x625c28}, {0x2799b0, 0x27a080},
+		{0x621980, 0x6261b8}, {0x28a1b8, 0x28b068}, {0x621b20, 0x626358}, {0x28bbb8, 0x28ca68}, {0x622258, 0x626a48}, {0x29a368, 0x29a730},
+		{0x6210a0, 0x6258d8}, {0x274d70, 0x275438}, {0x621be8, 0x626420}, {0x28d510, 0x28e3d0}, {0x620fd8, 0x625810}, {0x273f70, 0x274638},
+		{0x621d10, 0x626500}, {0x291a10, 0x291dc8}, {0x621540, 0x625d78}, {0x27b1d0, 0x27b8b0}};
+
+	/// The memory of one of the programs. The addresses in the tests are those of the first one.
 	class Midnight : public GuestMemory
 	{
 	public:
 		explicit Midnight(Game game) : game(game) {}
-		u32 At(u32 address) const { return game == GAME ? address : address + (address < 0x600000 ? 0x128 : address < 0x61e000 ? 0x410 : 0x400); }
+		bool IsRemix() const { return game == REMIX || game == REMIX_EUROPE; }
+		u32 At(u32 address) const
+		{
+			if (IsRemix())
+				return REMIX_HAS.at(address) - (game == REMIX_EUROPE && address < 0x600000 ? 0x50 : 0);
+			return game == GAME || address >= PLAYERS ? address : address + (address < 0x600000 ? 0x128 : address < 0x61e000 ? 0x410 : 0x400);
+		}
 		Frame Read() const { return GuestMemory::Read(game); }
 
 		Game game;
@@ -64,7 +84,7 @@ namespace
 		mem.Put<u32>(DRIVER + 0x11c, 1);
 		mem.Put<u32>(MODEL + 4, 7);
 		mem.Put(mem.At(0x6da4b8), CLASSES);
-		mem.Put<u32>(CLASSES + 7 * 0x18 + 8, 3);
+		mem.Put<u32>(mem.At(CLASSES + 7 * 0x18 + 8), 3);
 
 		mem.Put(CAR + 4, SIMULATION);
 		mem.Put(CAR + 0x10, BODY);
@@ -120,7 +140,7 @@ namespace
 		mem.Put<u32>(mem.At(0x6152a8), 2);
 		mem.Put(mem.At(0x6155a8), CAREER);
 		mem.Put(CAREER + 0xc, RECORD);
-		mem.Put<u32>(RECORD + 0x82c, 123456);
+		mem.Put<u32>(mem.At(RECORD + 0x82c), 123456);
 		mem.Put(mem.At(0x6154f4), CITY_LIST);
 		mem.Put<s32>(mem.At(0x6113bc), -1);
 		return mem;
@@ -200,7 +220,7 @@ namespace
 
 TEST(GamePanels, MidnightClubReadsTheCar)
 {
-	for (const Game game : {GAME, LATER})
+	for (const Game game : GAMES)
 	{
 		const Frame f = Cruising(game).Read();
 		EXPECT_EQ(f[Valid], 1);
@@ -266,7 +286,7 @@ TEST(GamePanels, MidnightClubHasTheGamesGearsAndWhatDrivesHimForward)
 
 TEST(GamePanels, MidnightClubReadsARace)
 {
-	for (const Game game : {GAME, LATER})
+	for (const Game game : GAMES)
 	{
 		const Frame f = InARace(game).Read();
 		EXPECT_EQ(f[Shown], SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK);
@@ -500,7 +520,7 @@ TEST(GamePanels, MidnightClubDrivesOnWithoutWhatIsNotThere)
 TEST(GamePanels, MidnightClubTurnsItsMapWhenThePlayerWantsIt)
 {
 	constexpr u32 OPTIONS = 0x880000, CHOICE = OPTIONS + 0x128;
-	for (const Game game : {GAME, LATER})
+	for (const Game game : GAMES)
 	{
 		Midnight mem = Cruising(game);
 		for (const float degrees : {0.0f, 45.5f, 90.0f, 179.0f})
@@ -552,8 +572,8 @@ namespace
 	void AddRace(Midnight& mem, u32 number, s16 start, u8 city, s8 hookman, s8 club, float east, float north)
 	{
 		const u32 race = RACE_LIST + number * 0x4c, place = STARTS + start * 0x30;
-		mem.Put(RECORD + 0x7e0, RACE_LIST);
-		mem.Put(RECORD + 0x7e4, race + 0x4c);
+		mem.Put(mem.At(RECORD + 0x7e0), RACE_LIST);
+		mem.Put(mem.At(RECORD + 0x7e4), race + 0x4c);
 		mem.Put(race + 2, start);
 		mem.Put(race + 4, city);
 		mem.Put(race + 5, hookman);
@@ -576,8 +596,9 @@ namespace
 		PutText(mem, place, name);
 		mem.Put(place + 0xd, kind);
 		mem.Put(place + 0xe, city);
-		mem.Put(place + 0x34, east);
-		mem.Put(place + 0x3c, -north);
+		const u32 where = place + (mem.IsRemix() ? 0x38 : 0x34);
+		mem.Put(where, east);
+		mem.Put(where + 8, -north);
 	}
 
 	Midnight InTheCareer(Game game = GAME)
@@ -599,62 +620,88 @@ namespace
 	float Across(float place) { return static_cast<float>(On(place)); }
 } // namespace
 
+TEST(GamePanels, MidnightClubHasTokyoInTheRemix)
+{
+	for (const Game game : GAMES)
+	{
+		Midnight mem = InTheCareer(game);
+		mem.Put<s32>(SMALL_MAP + 0x94, 3);
+		const u32 borders = mem.At(0x6b8dc0) + 3 * 0x20;
+		mem.Put(borders, -500.0f);
+		mem.Put(borders + 4, 500.0f);
+		mem.Put(borders + 0x10, -500.0f);
+		mem.Put(borders + 0x14, 500.0f);
+		const Frame f = mem.Read();
+		EXPECT_EQ(f[Valid], 1);
+		EXPECT_EQ(f[Scene], mem.IsRemix() ? 4 : 0);
+		EXPECT_EQ(f[East], mem.IsRemix() ? ROAD_MAP / 4 : 0);
+		mem.Put<s32>(SMALL_MAP + 0x94, 4);
+		EXPECT_EQ(mem.Read()[Scene], 0) << "there is no such city";
+	}
+}
+
 TEST(GamePanels, MidnightClubMarksWhereTheArrowLeads)
 {
-	Midnight mem = InTheCareer();
-	EXPECT_EQ(mem.Read()[Nearby], 0);
-	mem.Put<s32>(0x6113bc, 1);
-	const Frame f = mem.Read();
-	ASSERT_EQ(f[Nearby], 1);
-	EXPECT_EQ(f[Points + 1] & 0xff, static_cast<s32>(RoadMark::Checkpoint) | static_cast<s32>(ROAD_GOAL));
-	EXPECT_EQ(PointX(f[Points]), On(300));
-	EXPECT_EQ(PointY(f[Points]), On(-400));
-	for (const s32 none : {4, 5, 1000000})
+	for (const Game game : GAMES)
 	{
-		mem.Put(0x6113bc, none);
-		EXPECT_EQ(mem.Read()[Nearby], 0) << "in another city, or nowhere";
+		Midnight mem = InTheCareer(game);
+		EXPECT_EQ(mem.Read()[Nearby], 0);
+		mem.Put<s32>(mem.At(0x6113bc), 1);
+		const Frame f = mem.Read();
+		ASSERT_EQ(f[Nearby], 1);
+		EXPECT_EQ(f[Points + 1] & 0xff, static_cast<s32>(RoadMark::Checkpoint) | static_cast<s32>(ROAD_GOAL));
+		EXPECT_EQ(PointX(f[Points]), On(300));
+		EXPECT_EQ(PointY(f[Points]), On(-400));
+		for (const s32 none : {4, 5, 1000000})
+		{
+			mem.Put(mem.At(0x6113bc), none);
+			EXPECT_EQ(mem.Read()[Nearby], 0) << "in another city, or nowhere";
+		}
+		mem.Put<s32>(mem.At(0x6113bc), -1);
+		PutText(mem, mem.At(RECORD + 0x3c), "atl_cup");
+		EXPECT_EQ(PointX(mem.Read()[Points]), On(90));
+		PutText(mem, mem.At(RECORD + 0x3c), "atl_cups");
+		EXPECT_EQ(mem.Read()[Nearby], 0);
+		PutText(mem, mem.At(RECORD + 0x3c), "atl_mover");
+		EXPECT_EQ(PointY(mem.Read()[Points]), On(80));
+		mem.Put<u32>(RACE + 0x10, ORDERED);
+		EXPECT_EQ(mem.Read()[Nearby], 0) << "in a race";
+		mem.Put<u32>(RACE + 0x10, 1);
+		mem.Put<u32>(mem.At(0x6152a8), 1);
+		EXPECT_EQ(mem.Read()[Nearby], 0) << "outside the career";
 	}
-	mem.Put<s32>(0x6113bc, -1);
-	PutText(mem, RECORD + 0x3c, "atl_cup");
-	EXPECT_EQ(PointX(mem.Read()[Points]), On(90));
-	PutText(mem, RECORD + 0x3c, "atl_cups");
-	EXPECT_EQ(mem.Read()[Nearby], 0);
-	PutText(mem, RECORD + 0x3c, "atl_mover");
-	EXPECT_EQ(PointY(mem.Read()[Points]), On(80));
-	mem.Put<u32>(RACE + 0x10, ORDERED);
-	EXPECT_EQ(mem.Read()[Nearby], 0) << "in a race";
-	mem.Put<u32>(RACE + 0x10, 1);
-	mem.Put<u32>(0x6152a8, 1);
-	EXPECT_EQ(mem.Read()[Nearby], 0) << "outside the career";
 }
 
 TEST(GamePanels, MidnightClubHasThePoliceWhoAreAfterHim)
 {
-	Midnight mem = Cruising();
-	mem.Put<u32>(0x6142f0, 3);
-	for (u32 i = 0; i < 3; i++)
+	for (const Game game : GAMES)
 	{
-		const u32 one = POLICE + i * 0x1000;
-		mem.Put(0x707a68 + i * 4, one);
-		mem.Put<u32>(one + 0x1c0, 6 + i);
-		mem.Put(one + 0x218, DRIVER);
-		mem.Put(one + 0x24, one + 0x400);
-		PutCar(mem, one + 0x400, one + 0x500, 100.0f * i, 0, 180);
+		Midnight mem = Cruising(game);
+		mem.Put<u32>(mem.At(0x6142f0), 3);
+		for (u32 i = 0; i < 3; i++)
+		{
+			const u32 one = POLICE + i * 0x1000;
+			mem.Put(mem.At(0x707a68) + i * 4, one);
+			mem.Put<u32>(one + 0x1c0, 6 + i);
+			mem.Put(one + 0x218, DRIVER);
+			mem.Put(one + 0x24, one + 0x400);
+			PutCar(mem, one + 0x400, one + 0x500, 100.0f * i, 0, 180);
+		}
+		Frame f = mem.Read();
+		EXPECT_EQ(f[Chase], ROAD_CHASE);
+		EXPECT_EQ(f[Police], 2) << "the third one only drives around";
+		EXPECT_EQ(Marks(f), (std::vector<Mark>{{0, 0, RoadMark::Police, 0xd4251e, 180}, {On(100), 0, RoadMark::Police, 0xd4251e, 180}}));
+		mem.Put(POLICE + 0x218, Other(1));
+		EXPECT_EQ(mem.Read()[Police], 1) << "after somebody else";
+		mem.Put(POLICE + 0x1000 + 0x24, 0);
+		f = mem.Read();
+		EXPECT_EQ(f[Police], 1);
+		EXPECT_EQ(f[Nearby], 0);
+		mem.Put<u32>(mem.At(0x6142f0), 0xffffffff);
+		EXPECT_EQ(mem.Read()[Chase], 0);
+		mem.Put<u32>(mem.At(0x6142f0), 100000);
+		EXPECT_EQ(mem.Read()[Valid], 1);
 	}
-	Frame f = mem.Read();
-	EXPECT_EQ(f[Chase], ROAD_CHASE);
-	EXPECT_EQ(f[Police], 2) << "the third one only drives around";
-	EXPECT_EQ(Marks(f), (std::vector<Mark>{{0, 0, RoadMark::Police, 0xd4251e, 180}, {On(100), 0, RoadMark::Police, 0xd4251e, 180}}));
-	mem.Put(POLICE + 0x218, Other(1));
-	EXPECT_EQ(mem.Read()[Police], 1) << "after somebody else";
-	mem.Put(POLICE + 0x1000 + 0x24, 0);
-	f = mem.Read();
-	EXPECT_EQ(f[Police], 1);
-	EXPECT_EQ(f[Nearby], 0);
-	mem.Put<u32>(0x6142f0, 0xffffffff);
-	EXPECT_EQ(mem.Read()[Chase], 0);
-	mem.Put<u32>(0x6142f0, 100000);
-	EXPECT_EQ(mem.Read()[Valid], 1);
 }
 
 TEST(GamePanels, MidnightClubPaintsItsMapAgainForAnotherRaceOrCar)
@@ -691,7 +738,7 @@ TEST(GamePanels, MidnightClubPaintsItsMapAgainForAnotherRaceOrCar)
 
 TEST(GamePanelArt, HasThePlacesOnTheMapOfMidnightClub)
 {
-	for (const Game game : {GAME, LATER})
+	for (const Game game : GAMES)
 	{
 		Midnight mem = InTheCareer(game);
 		EXPECT_EQ(Numbers(PicturesIn(mem).at("places")), (Rows{{Across(50), Across(60), 3, 0}, {Across(70), Across(80), 5, 0},
@@ -838,7 +885,7 @@ namespace
 
 TEST(GamePanelArt, DrawsTheCitiesOfMidnightClub)
 {
-	for (const Game game : {GAME, LATER})
+	for (const Game game : GAMES)
 	{
 		const Picture city = PicturesIn(WithACity(game)).at("city");
 		ASSERT_EQ(city.width, 1024);
@@ -883,7 +930,7 @@ TEST(GamePanelArt, HasTheDialsOfMidnightClub)
 	GSLocalMemory gs;
 	const auto corner = [](int x, int y, int) { return x < 32 && y < 32 ? 255 : 0; };
 	const std::vector<u8> pixels = UploadPixels(gs, 128, 128, 8, corner);
-	for (const Game game : {GAME, LATER})
+	for (const Game game : GAMES)
 	{
 		Midnight mem = Cruising(game);
 		mem.Put(SPEED_DIAL + 0x38, 0xa00000);
@@ -1034,7 +1081,7 @@ namespace
 
 TEST(GamePanels, MidnightClubsGaugesLeaveTheScreenAndComeBack)
 {
-	for (const Game game : {GAME, LATER})
+	for (const Game game : GAMES)
 	{
 		ExpectTheReaderDoesNotNotice(game, WithItsDisplay(game).Bytes());
 		for (const u32 items : {Bit(Item::Map), Bit(Item::Speed), Bit(Item::Health), RACE_NUMBERS, Bit(Item::Rank), Bit(Item::Other)})

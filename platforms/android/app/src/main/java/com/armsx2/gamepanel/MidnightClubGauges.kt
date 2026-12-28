@@ -414,7 +414,7 @@ internal class MidnightClubGauges : GameGauges() {
         private const val CLUB_RACE = 2
         private const val GARAGE = 3
         private val NAMES = arrayOf("CITY RACES", "RACERS", "CLUB RACES", "GARAGE", "TOURNAMENTS", "MOVERS")
-        private val CITIES = arrayOf("SAN DIEGO", "ATLANTA", "DETROIT")
+        private val CITIES = arrayOf("SAN DIEGO", "ATLANTA", "DETROIT", "TOKYO")
         private val SPECIALS = arrayOf("ZONE", "AGRO", "ROAR")
 
         /** The kind of race that lasts as long as the time that the checkpoints bring. */

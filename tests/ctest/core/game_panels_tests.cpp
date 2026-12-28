@@ -49,6 +49,9 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 	EXPECT_EQ(Identify("SLES-54321", 0xECCEEC09), Game::CarbonEurope);
 	EXPECT_EQ(Identify("SLES-54492", 0xC2909885), Game::CarbonEuropeCollectors);
 	EXPECT_EQ(Identify("SLES-54324", 0x26DFEE66), Game::CarbonRussian);
+	EXPECT_EQ(Identify("SLUS-21355", 0x60A42FF5), Game::MidnightClub3Remix);
+	EXPECT_EQ(Identify("SLUS-21355", 0x10BF5792), Game::MidnightClub3Remix);
+	EXPECT_EQ(Identify("SLES-53717", 0x208183AF), Game::MidnightClub3RemixEurope);
 
 	EXPECT_EQ(Identify("SLUS-20552", 0x248E6127), Game::None);
 	EXPECT_EQ(Identify("SLES-51061", 0x248E6126), Game::None);

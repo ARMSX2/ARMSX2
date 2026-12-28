@@ -136,6 +136,9 @@ namespace GamePanels
 			{"SLES-54321", 0xECCEEC09, Game::CarbonEurope, CARBON_EUROPE_PANEL},
 			{"SLES-54492", 0xC2909885, Game::CarbonEuropeCollectors, CARBON_EUROPE_COLLECTORS_PANEL},
 			{"SLES-54324", 0x26DFEE66, Game::CarbonRussian, CARBON_RUSSIAN_PANEL},
+			{"SLUS-21355", 0x60A42FF5, Game::MidnightClub3Remix, MIDNIGHT_CLUB_3_REMIX_PANEL},
+			{"SLUS-21355", 0x10BF5792, Game::MidnightClub3Remix, MIDNIGHT_CLUB_3_REMIX_PANEL}, // an altered copy of it
+			{"SLES-53717", 0x208183AF, Game::MidnightClub3RemixEurope, MIDNIGHT_CLUB_3_REMIX_EUROPE_PANEL},
 		};
 	} // namespace
 

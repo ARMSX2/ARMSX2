@@ -130,6 +130,8 @@ namespace GamePanels
 		CarbonEurope,
 		CarbonEuropeCollectors,
 		CarbonRussian,
+		MidnightClub3Remix,
+		MidnightClub3RemixEurope,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

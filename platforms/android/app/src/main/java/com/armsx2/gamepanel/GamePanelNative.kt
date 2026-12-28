@@ -117,6 +117,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     CarbonEurope(::CarbonGauges),
     CarbonEuropeCollectors(::CarbonGauges),
     CarbonRussian(::CarbonGauges),
+    MidnightClub3Remix(::MidnightClubGauges),
+    MidnightClub3RemixEurope(::MidnightClubGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
