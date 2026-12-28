@@ -23,6 +23,12 @@ import kotlin.math.sin
 internal class TrueCrimeGauges : GameGauges() {
     /** Whether the streets around him are shown larger. */
     private var near = false
+    private val turn = MapTurn()
+
+    override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
+        return false
+    }
 
     private var task = ""
     private var rows = listOf<String>()
@@ -220,7 +226,10 @@ internal class TrueCrimeGauges : GameGauges() {
 
     // ---- The map -------------------------------------------------------------------------------
 
-    /** A part of the map from [x0] on that is [w] wide: all of Manhattan with a [scale] of 0, or else the streets around him. */
+    /**
+     * A part of the map from [x0] on that is [w] wide: all of Manhattan with a [scale] of 0, which stands still, or else the streets around
+     * him, which turn like the game's small map.
+     */
     private fun Pen.map(v: GamePanelFrame, x0: Float, w: Float, scale: Float) {
         val y0 = top
         val h = bottom - top
@@ -229,27 +238,27 @@ internal class TrueCrimeGauges : GameGauges() {
         val there = v[Field.East] >= 0
         val east = if (there) v[Field.East] / 16f else CITY_WIDTH / 2f
         val south = if (there) v[Field.North] / 16f else CITY_HEIGHT / 2f
-        // Where the first pixel of the map goes.
-        val mx = if (whole) x0 else x0 + w / 2 - east * k
-        val my = if (whole) y0 else y0 + h / 2 - south * k
+        val view = if (whole) MapView(x0, y0, 0f, 0f, k, 0f) else MapView(x0 + w / 2, y0 + h / 2, east, -south, k, turn.degrees)
         canvas.save()
         canvas.clipRect(x0, y0, x0 + w, y0 + h)
         box(x0, y0, w, h, WATER, 0f)
-        if (!picture("city", mx, my, CITY_WIDTH * k, CITY_HEIGHT * k)) {
-            for (i in 0..12) line(x0, y0 + i * 90f, x0 + w, y0 + i * 90f, Pen.RULE)
+        rotated(view.turn, view.x, view.y) {
+            if (!picture("city", view.x - view.east * k, view.y + view.north * k, CITY_WIDTH * k, CITY_HEIGHT * k)) {
+                for (i in 0..12) line(x0, y0 + i * 90f, x0 + w, y0 + i * 90f, Pen.RULE)
+            }
         }
         if (whole) {
             for ((i, at) in PRECINCTS.withIndex()) {
                 val crime = v[if (i < 10) Field.TrueCrimeSouth else Field.TrueCrimeNorth] ushr i % 10 * 2 and 3
                 val name = "precinct$i"
                 val wide = pictures.widthOf(name) ?: continue
-                picture(name, mx + (at.x * PRECINCT + PRECINCTS_LEFT) * k, my + (at.y * PRECINCT + PRECINCTS_TOP) * k, wide * PRECINCT * k, at.high * PRECINCT * k, CRIME[crime])
+                picture(name, x0 + (at.x * PRECINCT + PRECINCTS_LEFT) * k, y0 + (at.y * PRECINCT + PRECINCTS_TOP) * k, wide * PRECINCT * k, at.high * PRECINCT * k, CRIME[crime])
             }
         }
         val places = pictures.numbers("places")
         fun mark(icon: Int, at: Int, k2: Float) {
-            val px = mx + (at ushr 16) / 16f * k
-            val py = my + (at and 0xffff) / 16f * k
+            val px = view.across((at ushr 16) / 16f, (at and 0xffff) / -16f)
+            val py = view.down((at ushr 16) / 16f, (at and 0xffff) / -16f)
             if (px < x0 - 40f || px > x0 + w + 40f || py < y0 - 40f || py > y0 + h + 40f) return
             if (!pictures.around(canvas, "mark$icon", px, py, k2)) disc(px, py, 6f * k2, if (icon == 3 || icon == 7) RED else GREEN)
         }
@@ -262,17 +271,17 @@ internal class TrueCrimeGauges : GameGauges() {
             for (i in 0..places.size - 2 step 2) mark(places[i + 1].toRawBits(), places[i].toRawBits(), 2f)
         }
         for ((icon, at) in marks) if (icon != OWN) mark(icon, at, size)
-        if (there) player(mx + east * k, my + south * k, v[Field.Facing].toFloat(), if (whole) .8f else 1f, v[Field.Indoors] == 0)
+        if (there) player(view.across(east, -south), view.down(east, -south), if (v[Field.Indoors] == 0) v[Field.Facing] + view.turn else 0f, if (whole) .8f else 1f)
         canvas.restore()
         onTap(x0, y0, w, h) { near = !near }
-        if (!whole) box(x0, y0 + h - 62f, w, 62f, 0xb0000000.toInt(), 0f)
-        if (!whole) label(I18n.get("secondScreen.gauges.tapZoom"), x0 + 20f, y0 + h - 24f, 28f, INK, bold = true, width = w - 40f)
+        if (whole) return
+        box(x0, y0 + h - 62f, w, 62f, 0xb0000000.toInt(), 0f)
+        northAtEdge(view.further(NORTH), w, h, below = 62f)
+        label(I18n.get("secondScreen.gauges.tapZoom"), x0 + 20f, y0 + h - 24f, 28f, INK, bold = true, width = w - 40f)
     }
 
-    /** The game's mark for him, an arrow, which points up in the small map since that one turns. In a building it says nothing about a direction. */
-    private fun Pen.player(x: Float, y: Float, facing: Float, k: Float, outside: Boolean) {
-        canvas.save()
-        if (outside) canvas.rotate(facing, x, y)
+    /** The game's mark for him, an arrow, [degrees] from the top of the page. In a building it says nothing about a direction. */
+    private fun Pen.player(x: Float, y: Float, degrees: Float, k: Float) = rotated(degrees, x, y) {
         if (!pictures.around(canvas, "mark0", x, y, 1.7f * k)) {
             path.rewind()
             path.moveTo(x, y - 26f * k)
@@ -282,7 +291,6 @@ internal class TrueCrimeGauges : GameGauges() {
             fill(INK)
             canvas.drawPath(path, paint)
         }
-        canvas.restore()
     }
 
     /** A side of the car in the picture of its damage, and where its number is in [Field.TrueCrimeSides]. */
@@ -308,6 +316,9 @@ internal class TrueCrimeGauges : GameGauges() {
         /** Units to a pixel of the map, for the streets around him. */
         const val WIDE = 2f
         const val CLOSE = 4f
+
+        /** Where the game's sign for the north is, in degrees from the top of the map's picture. The city lies askew on that. */
+        const val NORTH = -28.2f
 
         /** The size of the map's picture. */
         const val CITY_WIDTH = 436

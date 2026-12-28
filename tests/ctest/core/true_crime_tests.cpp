@@ -8,6 +8,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <map>
 #include <random>
 
@@ -384,6 +385,37 @@ TEST(TrueCrime, HasTheMarksOfTheMap)
 	EXPECT_EQ(TextOf(f, TRUE_CRIME_TASK, TRUE_CRIME_TASK_SIZE), "FIND KEV LAR") << "behind the marks";
 	mem.Put(LISTED, LISTED);
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1) << "a list without an end";
+}
+
+TEST(TrueCrime, TurnsItsMapWithTheCamera)
+{
+	constexpr u32 CAMERA_AHEAD = 0x57c430, FIXED = WORLD + 0x1164;
+	GuestMemory mem = OnFoot();
+	const auto look = [&mem](float east, float up, float north) { mem.Put(CAMERA_AHEAD, std::array{east, up, north}); };
+	look(0, 0, 1);
+	EXPECT_EQ(mem.Read(GAME)[Turned], 0);
+	look(.5f, .7f, .5f);
+	EXPECT_EQ(mem.Read(GAME)[Turned], -450) << "the north-east is on top";
+	EXPECT_EQ(mem.Read(GAME)[Facing], 45) << "the arrow goes by the camera";
+	look(-1, 0, 0);
+	EXPECT_EQ(mem.Read(GAME)[Turned], 900);
+	EXPECT_EQ(mem.Read(GAME)[Facing], 270);
+	for (const float wrong : {0.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+	{
+		look(wrong, 1, 0);
+		EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN) << wrong;
+		EXPECT_EQ(mem.Read(GAME)[Facing], 90) << "his own";
+	}
+
+	look(-1, 0, 0);
+	mem.Put<u32>(WORLD + 0x2668, 1);
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN) << "in a building";
+	for (const u32 indoors : {0, 1})
+	{
+		mem.Put<u32>(WORLD + 0x2668, indoors);
+		mem.Put<u8>(FIXED, 1);
+		EXPECT_EQ(mem.Read(GAME)[Turned], 0) << "the player wants it fixed";
+	}
 }
 
 TEST(TrueCrime, IndoorsHeIsWhereTheBuildingIs)

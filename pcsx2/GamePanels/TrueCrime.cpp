@@ -78,6 +78,13 @@ namespace GamePanels
 			return spot;
 		}
 
+		/// How far a map is turned that has on top what the camera looks at. In a building the camera's direction is the building's own.
+		s32 CameraTurn(const Memory& m, bool indoors)
+		{
+			constexpr u32 CAMERA = 0x57c410;
+			return indoors ? KEEPS_TURN : TurnToward(m.Read<float>(CAMERA + 0x20), m.Read<float>(CAMERA + 0x28));
+		}
+
 		/// Text of the game as ASCII, four characters to a value, up to the last whole word that fits.
 		void ReadText(const Memory& m, u32 at, s32* to, u32 values)
 		{
@@ -249,7 +256,12 @@ namespace GamePanels
 			const s32 at = spot.valid ? OnMap(spot.x, spot.z) : -1;
 			f[East] = at < 0 ? -1 : at >> 16;
 			f[North] = at < 0 ? -1 : at & 0xffff;
-			f[Facing] = (static_cast<s32>(std::lround(spot.turned)) % 360 + 360) % 360;
+			// The game's small map has on top what the camera looks at, or the north for a player who has chosen that in the options. Its arrow
+			// points the way of the camera as well, not the way he walks.
+			constexpr u32 FIXED = 0x1164;
+			const s32 turn = CameraTurn(m, f[Indoors]);
+			f[Facing] = (static_cast<s32>(std::lround(turn == KEEPS_TURN ? spot.turned : turn / -10.0f)) % 360 + 360) % 360;
+			f[Turned] = m.Read<u8>(game + FIXED) ? 0 : turn;
 			ReadMarks(m, mission, f);
 
 			ReadText(m, DISPLAY + 0x4c, &f[Points + TRUE_CRIME_TASK], TRUE_CRIME_TASK_SIZE);

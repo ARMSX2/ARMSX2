@@ -7,6 +7,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.tan
 
 class TrueCrimeGaugesTest {
     private val gauges = PanelGame.TrueCrime.gauges!!()
@@ -32,6 +35,46 @@ class TrueCrimeGaugesTest {
         assertTrue(gauges.tapped(frame(), 100f, 400f))
         assertTrue("and back", gauges.tapped(frame(), 500f, 400f))
         assertFalse("on his values", gauges.tapped(frame(), 1000f, 400f))
+    }
+
+    /** A page with marks at his place and 10 of the map's pixels to the right of it and 30 below it. */
+    private fun turned(turned: Int, vararg values: Pair<Field, Int>): NotingPen {
+        val v = frame(Field.Turned to turned, Field.Facing to 70, Field.Nearby to 2, *values)
+        val at = Field.Points.ordinal
+        v.values[at] = (3000 shl 16) or 15000
+        v.values[at + 2] = (3160 shl 16) or 15480
+        for (i in 0..1) v.values[at + i * 2 + 1] = 3
+        gauges.sample(v, 0)
+        return NotingPen(896f).also { it.page(gauges, v) }
+    }
+
+    @Test fun theStreetsTurnWithTheCameraAndTheCityStandsStill() {
+        fun marks(pen: NotingPen, size: Float) = pen.shapes.filter { abs(it.right - it.left - size) < .1f }.map { (it.left + it.right) / 2 to (it.top + it.bottom) / 2 }
+        for (k in listOf(TrueCrimeGauges.WIDE, TrueCrimeGauges.CLOSE)) {
+            for ((degrees, way) in mapOf(0 to (10 to 30), -900 to (30 to -10), 900 to (-30 to 10))) {
+                val pen = turned(degrees)
+                val (him, other) = marks(pen, 28.8f)
+                assertWay("$degrees", way.first * k, way.second * k, other.first - him.first to other.second - him.second)
+                val (himThere, otherThere) = marks(pen, 19.2f)
+                val whole = 896f / TrueCrimeGauges.CITY_HEIGHT
+                assertWay("all of the city", 10 * whole, 30 * whole, otherThere.first - himThere.first to otherThere.second - himThere.second)
+                assertEquals("all of it with his arrow, and the streets with his arrow", listOf(0f, 70f, degrees / 10f, 70f + degrees / 10), pen.turns)
+            }
+            assertEquals("indoors he has no direction", listOf(0f, 0f, -90f, 0f), turned(-900, Field.Indoors to 1).turns)
+            assertTrue(gauges.tapped(frame(), 500f, 400f))
+        }
+    }
+
+    @Test fun northIsWhereTheGameHasIt() {
+        fun north(degrees: Int): Pair<Float, Float> {
+            val pen = turned(degrees)
+            val him = pen.shapes.first { abs(it.right - it.left - 28.8f) < .1f }
+            val n = pen.texts.single { it.text == "N" }
+            return (n.left + n.right) / 2 - (him.left + him.right) / 2 to n.y - n.size * .35f - (him.top + him.bottom) / 2
+        }
+        assertWay("on top", 0f, -414f, north(282))
+        assertWay("askew", -414 * tan(28.2f * PI.toFloat() / 180), -414f, north(0))
+        assertWay("above the line at the bottom", 0f, 414f - 62f, north(-1518))
     }
 
     @Test fun theGameKeepsItsSmallMapWithoutThePanels() {
