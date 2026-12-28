@@ -198,6 +198,15 @@ namespace GamePanels::NeedForSpeed
 	/// A bar that is full at 1, or -1 when there is nothing to show.
 	inline s32 Full(float full) { return full >= 0 ? static_cast<s32>(std::min(full, 1.0f) * 1000) : -1; }
 
+	/// How far the small map is turned. The player chooses in the game's options whether it turns with his car or has the north on top,
+	/// once for races and once for driving around.
+	inline s32 MapTurn(const Later& at, const Memory& m, u32 options, const Car& car)
+	{
+		const u32 status = m.Object(at.status);
+		const bool racing = status && m.Object(status + at.state.race);
+		return !options || m.Read<u8>(options + (racing ? 0x41 : 0x42)) ? TurnToward(car.east_ahead, car.north_ahead) : 0;
+	}
+
 	// ---- The race ------------------------------------------------------------------------------------------------------------
 
 	/// Which kind of race it is, in the games' own numbers.

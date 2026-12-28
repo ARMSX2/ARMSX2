@@ -7,6 +7,7 @@
 #include "NeedForSpeedTestSupport.h"
 
 #include <cmath>
+#include <tuple>
 
 using namespace GamePanelTest;
 
@@ -252,6 +253,27 @@ namespace
 	}
 
 } // namespace
+
+TEST(GamePanels, CarbonTurnsItsMapWhenThePlayerWantsIt)
+{
+	constexpr u32 IN_RACES = PROFILE + 0x241d8 + 0x41, AROUND = PROFILE + 0x241d8 + 0x42;
+	const auto turned = [](GuestMemory mem, u32 option, float bearing) {
+		mem.Put<u8>(option, 1);
+		PutCar(mem, 0, 0.5f, 0.5f, bearing);
+		return mem.Read(GAME)[Turned];
+	};
+	for (const auto& [mem, own, other] : {std::tuple(InARace(), IN_RACES, AROUND), {InFreeRoam(), AROUND, IN_RACES}})
+	{
+		EXPECT_EQ(turned(mem, own, 0), 0);
+		EXPECT_EQ(turned(mem, own, 90), -900);
+		EXPECT_EQ(turned(mem, own, 300), 600);
+		EXPECT_EQ(turned(mem, own, 12.5f), -125);
+		EXPECT_EQ(turned(mem, other, 90), 0) << "the north stays on top";
+	}
+	GuestMemory mem = InARace();
+	mem.Put<u32>(0x645f40, 0);
+	EXPECT_EQ(turned(mem, AROUND, 90), -900) << "without a profile, as the game starts";
+}
 
 TEST(GamePanels, CarbonReadsTheCar)
 {

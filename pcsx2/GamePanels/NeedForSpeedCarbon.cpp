@@ -229,6 +229,8 @@ namespace GamePanels
 			f[East] = square.East(car->east);
 			f[North] = square.North(car->north);
 			f[Facing] = car->Facing();
+			const u32 profile = FindProfile(m);
+			f[Turned] = MapTurn(AT, m, profile ? profile + 0x241d8 : 0, *car);
 
 			const u32 wingman = FindWingman(m, r);
 			const auto cars = [&](u32 number, RoadMark kind, u32 colour) {
