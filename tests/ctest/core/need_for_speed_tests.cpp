@@ -8,6 +8,7 @@
 #include "NeedForSpeedTestSupport.h"
 
 #include <cmath>
+#include <tuple>
 
 using namespace GamePanelTest;
 
@@ -195,6 +196,25 @@ TEST(GamePanels, Underground2TurnsThePlayerFromEastAgainstTheClock)
 	EXPECT_EQ(mem.Read(GAME)[Facing], 270);
 	mem.Put<u16>(CAR + 0x424, 0xc000);
 	EXPECT_EQ(mem.Read(GAME)[Facing], 180);
+}
+
+TEST(GamePanels, Underground2TurnsItsMapWhenThePlayerWantsIt)
+{
+	constexpr u32 IN_RACES = 0x4fb4e9, IN_THE_CITY = 0x4fb4ea;
+	const auto turned = [](GuestMemory mem, u32 option, u8 value, u16 heading) {
+		mem.Put(option, value);
+		mem.Put(CAR + 0x424, heading);
+		return mem.Read(GAME)[Turned];
+	};
+	for (const auto& [mem, own, other] : {std::tuple(InTheCity(), IN_THE_CITY, IN_RACES), {InARace(), IN_RACES, IN_THE_CITY}})
+	{
+		EXPECT_EQ(turned(mem, own, 2, 0x4000), 0);
+		EXPECT_EQ(turned(mem, own, 2, 0), -900) << "to the east";
+		EXPECT_EQ(turned(mem, own, 2, 0x6000), 450);
+		EXPECT_EQ(turned(mem, own, 2, 0x4123), 16);
+		EXPECT_EQ(turned(mem, own, 1, 0), 0) << "the north stays on top";
+		EXPECT_EQ(turned(mem, other, 2, 0), 0);
+	}
 }
 
 TEST(GamePanels, Underground2HasTheGamesUnitsAndGears)

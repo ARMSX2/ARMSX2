@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <iterator>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -702,6 +703,15 @@ namespace GamePanels
 					f[Points + ROUTE_AT + i] = map.Pack(thin[i].east, thin[i].north);
 			}
 
+			/// How far the small map is turned. The player chooses in the game's options whether it turns with his car or has the north
+			/// on top, once for races and once for driving around.
+			s32 MapTurn(const Memory& m, u32 car)
+			{
+				constexpr u8 turns = 2;
+				const float heading = m.Read<u16>(car + 0x424) * std::numbers::pi_v<float> / 32768;
+				return m.Read<u8>(m.Read(RACE_KIND) ? 0x4fb4e9 : 0x4fb4ea) == turns ? TurnToward(std::cos(heading), std::sin(heading)) : 0;
+			}
+
 			/// Where he is on the map, and what the game marks on its own.
 			void ReadMap(const Memory& m, u32 car, Frame& f)
 			{
@@ -716,6 +726,7 @@ namespace GamePanels
 				f[North] = map.North(north);
 				// It counts from the east, against the clock.
 				f[Facing] = (450 - m.Read<u16>(car + 0x424) * 360 / 65536) % 360;
+				f[Turned] = MapTurn(m, car);
 
 				// In the kinds' own numbers. The rest are the player and the line where a race starts, which the map's picture has.
 				constexpr RoadMark kinds[] = {RoadMark::Rival, RoadMark::Rival, RoadMark::Showcase, RoadMark::SafeHouse, RoadMark::Paint,
