@@ -85,6 +85,9 @@ class PageHeightTest {
         },
         PanelGame.SmackDownEurope to frame(Field.Members to 2).put(0, "Atlas").put(6, 1, 39, 0x52, 0x30432)
             .put(10, "Rival").put(16, 0, 3, 0x50, 0x33),
+        PanelGame.FatalFrame to frame(
+            Field.Health to 500, Field.Capacity to 500, Field.Held to 3, Field.Clip to 99, Field.Score to 99999999,
+        ).put(0, 99, 99, 99, 99, 99, 99, 99, 1, 3, 3, 3, 10000, 9999),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

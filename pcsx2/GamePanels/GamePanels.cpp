@@ -186,6 +186,7 @@ namespace GamePanels
 			{"SLUS-20998", 0x2A4B60EB, Game::Budokai3, BUDOKAI_3_PANEL},
 			{"SLUS-20787", 0x9B85B093, Game::SmackDown, SMACK_DOWN_PANEL},
 			{"SLES-52036", 0xF418F2EC, Game::SmackDownEurope, SMACK_DOWN_EUROPE_PANEL},
+			{"SLUS-20388", 0x339A0B8C, Game::FatalFrame, FATAL_FRAME_PANEL},
 		};
 	} // namespace
 

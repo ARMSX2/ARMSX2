@@ -249,6 +249,7 @@ namespace GamePanels
 	extern const Panel APE_ESCAPE_2_PANEL;
 	extern const Panel MANHUNT_2_PANEL, MANHUNT_2_EUROPE_PANEL;
 	extern const Panel SOPRANOS_PANEL;
+	extern const Panel FATAL_FRAME_PANEL;
 	extern const Panel SMACK_DOWN_PANEL, SMACK_DOWN_EUROPE_PANEL;
 	extern const Panel BUDOKAI_3_PANEL;
 	extern const Panel BURNOUT_REVENGE_PANEL, BURNOUT_REVENGE_EUROPE_PANEL;

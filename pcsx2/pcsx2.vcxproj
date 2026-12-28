@@ -773,6 +773,7 @@
     <ClCompile Include="GamePanels\Jak.cpp" />
     <ClCompile Include="GamePanels\JakX.cpp" />
     <ClCompile Include="GamePanels\Katamari.cpp" />
+    <ClCompile Include="GamePanels\FatalFrame.cpp" />
     <ClCompile Include="GamePanels\SmackDown.cpp" />
     <ClCompile Include="GamePanels\Budokai.cpp" />
     <ClCompile Include="GamePanels\BurnoutRevenge.cpp" />
