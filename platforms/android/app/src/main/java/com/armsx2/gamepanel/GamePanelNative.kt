@@ -32,8 +32,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Black(::BlackGauges),
     FinalFantasyX(::FantasyGauges),
     AceCombat5(::AceCombatGauges),
-    SonsOfLiberty(::SonsOfLibertyGauges),
-    Substance(::SonsOfLibertyGauges),
+    SonsOfLiberty({ SonsOfLibertyGauges(17671f) }),
+    Substance({ SonsOfLibertyGauges(17671f) }),
     Scarface(::ScarfaceGauges),
     Underground2({ NeedForSpeedGauges(Underground2) }),
     MostWanted({ NeedForSpeedGauges(MostWanted) }),
@@ -145,6 +145,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Jak3Europe({ JakGauges(third = true) }),
     DevilMayCry3Europe(::DevilMayCryGauges),
     DevilMayCry3SpecialEurope(::DevilMayCryGauges),
+    SonsOfLibertyEurope({ SonsOfLibertyGauges(20000f) }),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

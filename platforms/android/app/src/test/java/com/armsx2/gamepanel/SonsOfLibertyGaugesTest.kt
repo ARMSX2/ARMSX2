@@ -18,7 +18,11 @@ class SonsOfLibertyGaugesTest {
 
     // The emulator's side has the walls as the first of the game's pictures in memory, and a test there says so too.
     @Test fun onlyTheWallsBelongToAnArea() {
-        for (game in listOf(PanelGame.SonsOfLiberty, PanelGame.Substance)) assertEquals(2, game.gauges!!().ofScene)
+        for (game in listOf(PanelGame.SonsOfLiberty, PanelGame.SonsOfLibertyEurope, PanelGame.Substance)) {
+            val page = game.gauges!!() as SonsOfLibertyGauges
+            assertEquals(2, page.ofScene)
+            assertEquals(if (game == PanelGame.SonsOfLibertyEurope) 20000f else 17671f, page.radarDepth, 0f)
+        }
         assertFalse(gauges.stays("walls"))
         for (name in listOf("type", "gear", "noise")) assertTrue(name, gauges.stays(name))
     }

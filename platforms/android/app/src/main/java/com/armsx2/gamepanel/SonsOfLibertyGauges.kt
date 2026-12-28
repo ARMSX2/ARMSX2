@@ -18,7 +18,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** Metal Gear Solid 2: the radar, his life, breath and grip, and the weapon and the item in use. */
-internal class SonsOfLibertyGauges : GameGauges() {
+internal class SonsOfLibertyGauges(val radarDepth: Float) : GameGauges() {
     // ---- The game's pictures ---------------------------------------------------------------------
 
     override val ofScene: Int get() = WALLS
@@ -165,9 +165,9 @@ internal class SonsOfLibertyGauges : GameGauges() {
         canvas.restore()
     }
 
-    /** Places on the radar, from the game's unit: it is 20000 wide and 17671 high there. */
+    /** The radar covers 20000 units across. The European game covers the same distance in both directions. */
     private fun Pen.across(x: Float) = mapX + x * (mapWidth / 20000f)
-    private fun Pen.along(y: Float) = mapY + y * (mapHeight / 17671f)
+    private fun Pen.along(y: Float) = mapY + y * (mapHeight / radarDepth)
 
     private fun Pen.walls(v: GamePanelFrame, color: Int, elsewhere: Boolean) {
         val walls = pictures.numbers("walls") ?: return

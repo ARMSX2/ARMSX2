@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Metal Gear Solid 2: Sons of Liberty and Substance, the US discs.
+// Metal Gear Solid 2: Sons of Liberty and Substance.
 
 #include "GamePanels/Panel.h"
 
@@ -35,11 +35,15 @@ namespace GamePanels
 			u32 maps; // of the pointer to the map, the parts of it the player is in, and which others show from there
 			u32 more; // how much farther the numbers are in what a saved game keeps
 			u32 packs, first_pack; // how many packs of pictures there are, and the pointer to the first of them
+			u32 palette; // of the lettering in GS memory
+			float along, height; // vertical radius of the radar in world units and in pixels
 		};
 		constexpr Edition SONS_OF_LIBERTY_EDITION = {0x1b9d50, 0x191910, 0x1ecc98, 0x17f48c, 0x1e6928, 0x18feb0, 0x17f4e0, 0x1c6b30,
-			0x1919e8, 0x191fe8, 0x18faa8, 0x1b8140, 0x191730, 0, 0x190b20, 0x1e6510};
+			0x1919e8, 0x191fe8, 0x18faa8, 0x1b8140, 0x191730, 0, 0x190b20, 0x1e6510, 0x3fe400, 52 / 0.0058852504f, 52};
+		constexpr Edition EUROPE = {0x1b9d30, 0x18f6d4, 0x1ecf98, 0x17d20c, 0x1e6c38, 0x18dc80, 0x17d260, 0x1c6b10,
+			0x18f7b0, 0x18fe38, 0x18d870, 0x1b8120, 0x18f4f0, 0, 0x18e8f0, 0x1e6820, 0x200400, 10000, 60};
 		constexpr Edition SUBSTANCE_EDITION = {0x1bc6a0, 0x1931d8, 0x1f1898, 0x180bc0, 0x1eac58, 0x191600, 0x180c18, 0x1c9520,
-			0x1932d8, 0x193988, 0x1911f8, 0x1baa80, 0x193000, 8, 0x192330, 0x1ea830};
+			0x1932d8, 0x193988, 0x1911f8, 0x1baa80, 0x193000, 8, 0x192330, 0x1ea830, 0x3fe400, 52 / 0.0058852504f, 52};
 
 		/// The numbers of weapons and items, and from the weapons' names on, the weapons' bits, the items' names and bits, and the
 		/// pointers to how many of each he has and can carry.
@@ -56,18 +60,29 @@ namespace GamePanels
 		/// The lists with the radar and all that shows the weapon and the item, and with what the radar has others do for it.
 		constexpr u32 DISPLAY = 10, HELPERS = 6;
 
-		/// The task of this name in a list, or 0 without one.
-		u32 FindTask(const Memory& m, const Edition& e, std::string_view name, u32 list = DISPLAY)
+		/// The task of this name in a list, or 0 without one. When checking both window styles,
+		/// distinguish a missing style from one with two owners.
+		u32 FindTask(const Memory& m, const Edition& e, std::string_view name, u32 list = DISPLAY, bool* duplicate = nullptr)
 		{
 			constexpr u32 list_size = 100;
 			constexpr int longest = 256; // 85 is the most seen in any of the lists
 			u32 task = m.Object(e.tasks + list * list_size);
+			u32 found = 0;
 			for (int i = 0; i < longest && task; i++, task = m.Object(task))
 			{
-				if (IsTask(m, task, name))
+				if (!IsTask(m, task, name))
+					continue;
+				if (&e != &EUROPE)
 					return task;
+				if (found)
+				{
+					if (duplicate)
+						*duplicate = true;
+					return 0;
+				}
+				found = task;
 			}
-			return 0;
+			return task ? 0 : found;
 		}
 
 		/// Copies a name of the game's, or leaves zeros when it is none.
@@ -187,10 +202,8 @@ namespace GamePanels
 			}
 		}
 
-		/// What the radar shows is a rectangle of the world with the player in the middle.
-		constexpr float ACROSS = 10000, ALONG = 52 / 0.0058852504f;
-		/// Half of it in the game's pixels.
-		constexpr float WIDTH = 60, HEIGHT = 52;
+		/// Horizontal radius of the radar in world units and in pixels. Only the European radar is square.
+		constexpr float ACROSS = 10000, WIDTH = 60;
 
 		struct Spot
 		{
@@ -210,11 +223,11 @@ namespace GamePanels
 		};
 
 		/// The part of the line from a to b that is on the radar. False when none of it is.
-		bool Clip(Spot& a, Spot& b)
+		bool Clip(Spot& a, Spot& b, float along)
 		{
 			float from = 0, until = 1;
 			const Spot d = {b.x - a.x, b.z - a.z};
-			for (const auto& [start, change, edge] : {std::array{a.x, d.x, ACROSS}, std::array{a.z, d.z, ALONG}})
+			for (const auto& [start, change, edge] : {std::array{a.x, d.x, ACROSS}, std::array{a.z, d.z, along}})
 			{
 				for (const float side : {-1.0f, 1.0f})
 				{
@@ -260,13 +273,13 @@ namespace GamePanels
 				if (!place)
 					continue;
 				const Spot at = view.From(m.Read<float>(place), m.Read<float>(place + 8));
-				if (std::abs(at.x) >= ACROSS || std::abs(at.z) >= ALONG)
+				if (std::abs(at.x) >= ACROSS || std::abs(at.z) >= e.along)
 				{
 					// Where he has to go has an arrow at the radar's edge while it is further away.
 					if ((bits & leads) && (mode & ways))
 					{
-						const float x = at.x / ACROSS * WIDTH, z = at.z / ALONG * HEIGHT, length = std::hypot(x, z);
-						f[Points + BLIPS_AT + f[Nearby]++ * BLIP_SIZE] = Pack({x / length * ACROSS, z / length * ALONG}, BLIP_AWAY);
+						const float x = at.x / ACROSS * WIDTH, z = at.z / e.along * e.height, length = std::hypot(x, z);
+						f[Points + BLIPS_AT + f[Nearby]++ * BLIP_SIZE] = Pack({x / length * ACROSS, z / length * e.along}, BLIP_AWAY);
 					}
 					continue;
 				}
@@ -344,7 +357,7 @@ namespace GamePanels
 					for (u32 k = 0; k < ends.size(); k++)
 						ends[k] = m.Read<s32>(wall + 0x20 + k * 4);
 					Spot a = view.From(ends[0], ends[2]), b = view.From(ends[4], ends[6]);
-					if (!Clip(a, b))
+					if (!Clip(a, b, e.along))
 						continue;
 					const bool elsewhere = OnOtherFloor(ends[1], float(ends[1]) + ends[3], view.y) && OnOtherFloor(ends[5], float(ends[5]) + ends[7], view.y);
 					s32* const to = &f[first + f[Doors]++ * BLIP_SIZE];
@@ -415,6 +428,7 @@ namespace GamePanels
 		}
 
 		bool ReadSonsOfLiberty(const Memory& m, Frame& f) { return ReadPlay(m, f, SONS_OF_LIBERTY_EDITION); }
+		bool ReadSonsOfLibertyEurope(const Memory& m, Frame& f) { return ReadPlay(m, f, EUROPE); }
 		bool ReadSubstance(const Memory& m, Frame& f) { return ReadPlay(m, f, SUBSTANCE_EDITION); }
 
 		/// Whether the radar has clouds of gas on it, around a bomb or for another reason.
@@ -432,6 +446,30 @@ namespace GamePanels
 			return false;
 		}
 
+		struct Box
+		{
+			std::string_view task;
+			u32 blinking, items;
+			u32 countdown, checksum;
+		};
+
+		/// The European program loads the item and weapon code with the area. Check the named task's own update
+		/// function before using the US offsets. The two US programs have the same hit test, button test and
+		/// countdown loop, including the field they decrement. The checksums include both loads of the
+		/// status word at its European address.
+		bool MatchesBox(const Memory& m, u32 task, const Box& box)
+		{
+			const u32 update = m.Object(task + 4);
+			if (!update)
+				return false;
+			const bool weapon = box.items & Bit(Item::Ammunition);
+			const u32 hit = update + (weapon ? 0x84 : 0x9c);
+			u32 crc = Checksum(m.bytes.subspan(update, weapon ? 0x24 : 0x28));
+			crc = Checksum(m.bytes.subspan(hit, 0x38), crc);
+			crc = Checksum(m.bytes.subspan(hit + 0x84, 0x2c), crc);
+			return Checksum(m.bytes.subspan(update + box.countdown, 24), crc) == box.checksum;
+		}
+
 		std::vector<Switch> FindSwitches(const Memory& m, const Edition& e)
 		{
 			std::vector<Switch> switches;
@@ -445,8 +483,10 @@ namespace GamePanels
 			constexpr u32 far_float = 0x44960000, far_right = 1024, all = 0xffffffff;
 			if (const u32 player = m.Object(e.player); IsTask(m, player, "raiden.c"))
 			{
-				for (const u32 gauge : {LIFE, GRIP})
-					marked(Bit(Item::Health), player + gauge + 0x20, 0xffff, far_right, 16);
+				if (&e != &EUROPE || m.Text(player + LIFE, "LIFE"))
+					marked(Bit(Item::Health), player + LIFE + 0x20, 0xffff, far_right, 16);
+				if (&e != &EUROPE || m.Text(player + GRIP, "GRIP Lv1") || m.Text(player + GRIP, "GRIP Lv2") || m.Text(player + GRIP, "GRIP Lv3"))
+					marked(Bit(Item::Health), player + GRIP + 0x20, 0xffff, far_right, 16);
 			}
 			if (const u32 radar = FindTask(m, e, "radar.c"))
 			{
@@ -474,21 +514,36 @@ namespace GamePanels
 			// For half a second after a change the box for the weapon or the item blinks: a number counts down, and while its third
 			// bit is set, or the game would set it now, there is no box. Kept at 7 it stays away, and without the panel it is
 			// back by itself. The windows to choose in do not go by it. The game has two kinds of each, by the player's options.
-			struct Box
-			{
-				std::string_view task;
-				u32 blinking, items;
-			};
-			constexpr Box boxes[] = {{"wp_chng2.c", 0x1b8, Bit(Item::Weapon) | Bit(Item::Ammunition)}, {"it_chng2.c", 0x258, Bit(Item::Weapon)},
-				{"wp_chng1.c", 0xcc, Bit(Item::Weapon) | Bit(Item::Ammunition)}, {"it_chng1.c", 0x118, Bit(Item::Weapon)}};
-			u32 buttons = 0;
+			constexpr u32 item = Bit(Item::Weapon), weapon = item | Bit(Item::Ammunition);
+			constexpr Box boxes[] = {{"wp_chng2.c", 0x1b8, weapon, 0x2f4, 0xd3444965}, {"it_chng2.c", 0x258, item, 0x30c, 0x84b543c4},
+				{"wp_chng1.c", 0xcc, weapon, 0x2e8, 0xfb286d0b}, {"it_chng1.c", 0x118, item, 0x300, 0xd53910c3}};
+			const size_t before_boxes = switches.size();
+			u32 buttons = 0, verified = 0;
+			bool duplicate = false;
 			for (const Box& box : boxes)
 			{
-				if (const u32 task = FindTask(m, e, box.task))
+				if (const u32 task = FindTask(m, e, box.task, DISPLAY, &duplicate))
 				{
+					const u32 input = m.Object(task + 0x30);
+					if (&e == &EUROPE)
+					{
+						const u32 kind = box.items == weapon ? Bit(Item::Ammunition) : item;
+						if (!input || (buttons && input != buttons) || (verified & kind) || !MatchesBox(m, task, box))
+						{
+							switches.resize(before_boxes);
+							return switches;
+						}
+						verified |= kind;
+					}
 					switches.push_back({.items = box.items, .address = task + box.blinking, .bits = 7, .hidden = 7, .shown = 0});
-					buttons = m.Object(task + 0x30);
+					buttons = input;
 				}
+			}
+			// Both windows use the same hit flag. Leave it and both windows alone unless the pair agrees.
+			if (&e == &EUROPE && (duplicate || verified != weapon))
+			{
+				switches.resize(before_boxes);
+				return switches;
 			}
 			// From a hit on the game shows both boxes whatever that number is, until he presses one of their buttons: one that he
 			// was holding already opens no window then. While he holds neither, the bit for that does nothing else, so it can go.
@@ -500,6 +555,7 @@ namespace GamePanels
 		}
 
 		std::vector<Switch> SonsOfLibertySwitches(const Memory& m) { return FindSwitches(m, SONS_OF_LIBERTY_EDITION); }
+		std::vector<Switch> SonsOfLibertyEuropeSwitches(const Memory& m) { return FindSwitches(m, EUROPE); }
 		std::vector<Switch> SubstanceSwitches(const Memory& m) { return FindSwitches(m, SUBSTANCE_EDITION); }
 
 		/// A piece of a wall, as the page gets it: both ends from above, where it begins and how high it is, and the part of the
@@ -710,12 +766,14 @@ namespace GamePanels
 		template <const Edition& e>
 		constexpr Texture TEXTURES[] = {
 			{"walls", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &WALLS<e>},
-			{"type", LETTERS_WIDTH, 64, 4, Layout::HighHalf, 0x300000, 0x3fe400, 0x282613e2, 0x436177e4, LETTERS_STRIDE},
+			{"type", LETTERS_WIDTH, 64, 4, Layout::HighHalf, 0x300000, e.palette, 0x282613e2, 0x436177e4, LETTERS_STRIDE},
 			{"gear", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &SHEET<e, GEAR>},
 			{"noise", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &SHEET<e, NOISE>},
 		};
 	} // namespace
 
 	constexpr Panel SONS_OF_LIBERTY_PANEL = {.read = ReadSonsOfLiberty, .memory = TEXTURES<SONS_OF_LIBERTY_EDITION>, .switches = SonsOfLibertySwitches};
+	constexpr Panel SONS_OF_LIBERTY_EUROPE_PANEL = {
+		.read = ReadSonsOfLibertyEurope, .memory = TEXTURES<EUROPE>, .switches = SonsOfLibertyEuropeSwitches};
 	constexpr Panel SUBSTANCE_PANEL = {.read = ReadSubstance, .memory = TEXTURES<SUBSTANCE_EDITION>, .switches = SubstanceSwitches};
 } // namespace GamePanels

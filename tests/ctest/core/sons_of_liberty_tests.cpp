@@ -24,7 +24,16 @@ namespace
 		0x191fe8, 0x18faa8, 0x1b8140, 0x191730, 0x190b20, 0x1e6510};
 	constexpr Disc2 SUBSTANCE_DISC = {Game::Substance, 0x1bc6a0, 0x1931d8, 8, 0x1f1898, 0x180bc0, 0x1eac58, 0x191600, 0x180c18, 0x1c9520, 0x1932d8,
 		0x193988, 0x1911f8, 0x1baa80, 0x193000, 0x192330, 0x1ea830};
-	constexpr Disc2 BOTH[] = {LIBERTY, SUBSTANCE_DISC};
+	constexpr Disc2 EUROPE = {Game::SonsOfLibertyEurope, 0x1b9d30, 0x18f6d4, 0, 0x1ecf98, 0x17d20c, 0x1e6c38, 0x18dc80, 0x17d260, 0x1c6b10, 0x18f7b0,
+		0x18fe38, 0x18d870, 0x1b8120, 0x18f4f0, 0x18e8f0, 0x1e6820};
+	constexpr Disc2 DISCS[] = {LIBERTY, SUBSTANCE_DISC, EUROPE};
+	class MetalGearSolid2 : public testing::TestWithParam<Disc2>
+	{
+	};
+	INSTANTIATE_TEST_SUITE_P(Discs, MetalGearSolid2, testing::ValuesIn(DISCS),
+		[](const testing::TestParamInfo<Disc2>& info) {
+			return info.param.game == LIBERTY.game ? "US" : info.param.game == EUROPE.game ? "Europe" : "Substance";
+		});
 
 	constexpr u32 SAVED = 0x00900000, OTHER_TASK = 0x00901000, RADAR_TASK = 0x00902000, WEAPON_TASK = 0x00903000, ITEM_TASK = 0x00904000;
 	constexpr u32 NAMES = 0x00905000, COUNTS = 0x00906000, WINDOW = 0x00907000, BAR = 0x00907200;
@@ -87,6 +96,15 @@ namespace
 		mem.Put<u32>(mark + 0x24, PutPicture(mem, 1 + (mark - MARKS) / 0x40, 0x0f5555d1));
 	}
 
+	/// A synthetic task callback with the checksums of the tested fields. None of it runs.
+	void PutBoxUpdate(GuestMemory& mem, u32 task, u32 update, bool weapon, u32 countdown, u32 crc)
+	{
+		mem.Put<u32>(task + 4, update);
+		std::vector<u8> parts((weapon ? 0x24 : 0x28) + 0x38 + 0x2c + 24);
+		ForceChecksum(parts, crc);
+		std::memcpy(&mem.Bytes()[update + countdown + 20], &parts[parts.size() - 4], 4);
+	}
+
 	/// He stands at (1000, 500, 2000) with an M9 and rations. A guard to the right of him looks to the right, and another one
 	/// above him, on another floor, looks down.
 	GuestMemory Playing(const Disc2& d)
@@ -126,6 +144,11 @@ namespace
 		mem.Put<u32>(WEAPON_TASK + 0x28, PutText(mem, NAMES + 0x80, "wp_chng2.c"));
 		mem.Put<u32>(WEAPON_TASK + 0x30, BUTTONS);
 		mem.Put<u32>(ITEM_TASK + 0x30, BUTTONS);
+		if (d.game == EUROPE.game)
+		{
+			PutBoxUpdate(mem, WEAPON_TASK, 0xa00000, true, 0x2f4, 0xd3444965);
+			PutBoxUpdate(mem, ITEM_TASK, 0xa01000, false, 0x30c, 0x84b543c4);
+		}
 		mem.Put<u32>(ITEM_TASK, RADAR_TASK);
 		mem.Put<u32>(ITEM_TASK + 0x28, PutText(mem, NAMES + 0xa0, "it_chng2.c"));
 		mem.Put<u32>(RADAR_TASK + 0x28, PutText(mem, NAMES + 0xc0, "radar.c"));
@@ -181,68 +204,95 @@ namespace
 	}
 } // namespace
 
-TEST(GamePanels, SonsOfLibertyAndSubstance)
+TEST_P(MetalGearSolid2, ReadsGaugesAndRadar)
 {
-	for (const Disc2& d : BOTH)
+	const Disc2& d = GetParam();
+	const GuestMemory mem = Playing(d);
+	const Frame f = mem.Read(d.game);
+	ASSERT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Health], 80);
+	EXPECT_EQ(f[Capacity], 100);
+	EXPECT_EQ(f[BreathCap], 0);
+	EXPECT_EQ(f[Others], 0) << "he does not hang from anything";
+	for (const auto& [address, value] : {std::pair(SAVED + d.more + 0xb4, 0x3c4662u), {MAP + 4, PARTS + 0x100}, {PARTS + 0x50, 7u}})
 	{
-		SCOPED_TRACE(static_cast<int>(d.game));
-		const GuestMemory mem = Playing(d);
-		const Frame f = mem.Read(d.game);
-		ASSERT_EQ(f[Valid], 1);
-		EXPECT_EQ(f[Health], 80);
-		EXPECT_EQ(f[Capacity], 100);
-		EXPECT_EQ(f[BreathCap], 0);
-		EXPECT_EQ(f[Others], 0) << "he does not hang from anything";
-		for (const auto& [address, value] : {std::pair(SAVED + d.more + 0xb4, 0x3c4662u), {MAP + 4, PARTS + 0x100}, {PARTS + 0x50, 7u}})
-		{
-			GuestMemory other = mem;
-			other.Put<u32>(address, value);
-			EXPECT_NE(other.Read(d.game)[Scene], f[Scene]) << "another area or another map";
-		}
-
-		EXPECT_EQ(f[Held], 1);
-		EXPECT_EQ(Text(f, 0), "M9");
-		EXPECT_EQ(Value(f, 3), 46 << 16 | 60);
-		EXPECT_EQ(f[Clip], 12);
-		EXPECT_EQ(f[Magazine], 15);
-		EXPECT_EQ(f[Equipped], 28);
-		EXPECT_EQ(Text(f, GEAR_SIZE), "RATION");
-		EXPECT_EQ(Value(f, GEAR_SIZE + 3), 3 << 16 | 5);
-
-		EXPECT_EQ(f[Radar], s32(RADAR_ON | RADAR_WALLS | RADAR_MARKS));
-		EXPECT_EQ(f[Phase], s32(AlertPhase::None));
-		EXPECT_EQ(f[Alarm], 1000);
-		EXPECT_EQ(f[East], 1000);
-		EXPECT_EQ(f[North], -2000);
-		EXPECT_EQ(f[Height], 500);
-		EXPECT_EQ(f[RoomsShown], 1);
-		EXPECT_EQ(f[Doors], 0);
-
-		ASSERT_EQ(f[Nearby], 3);
-		EXPECT_EQ(Value(f, BLIPS_AT), 0) << "himself";
-		const s32 guard = Value(f, BLIPS_AT + 2), view = Value(f, BLIPS_AT + 3);
-		EXPECT_EQ(Right(guard), 3000);
-		EXPECT_EQ(Down(guard), 0);
-		EXPECT_EQ(Look(guard), 1u | BLIP_SEES);
-		EXPECT_EQ(view & 0xfff, 1024);
-		EXPECT_EQ(view >> 12 & 63, 4) << "a quarter of a turn";
-		EXPECT_EQ(view >> 18, 600);
-		const s32 above = Value(f, BLIPS_AT + 4);
-		EXPECT_EQ(Right(above), 0);
-		EXPECT_EQ(Down(above), -5000);
-		EXPECT_EQ(Look(above), 2u | BLIP_ELSEWHERE | BLIP_SEES);
+		GuestMemory other = mem;
+		other.Put<u32>(address, value);
+		EXPECT_NE(other.Read(d.game)[Scene], f[Scene]) << "another area or another map";
 	}
+
+	EXPECT_EQ(f[Held], 1);
+	EXPECT_EQ(Text(f, 0), "M9");
+	EXPECT_EQ(Value(f, 3), 46 << 16 | 60);
+	EXPECT_EQ(f[Clip], 12);
+	EXPECT_EQ(f[Magazine], 15);
+	EXPECT_EQ(f[Equipped], 28);
+	EXPECT_EQ(Text(f, GEAR_SIZE), "RATION");
+	EXPECT_EQ(Value(f, GEAR_SIZE + 3), 3 << 16 | 5);
+
+	EXPECT_EQ(f[Radar], s32(RADAR_ON | RADAR_WALLS | RADAR_MARKS));
+	EXPECT_EQ(f[Phase], s32(AlertPhase::None));
+	EXPECT_EQ(f[Alarm], 1000);
+	EXPECT_EQ(f[East], 1000);
+	EXPECT_EQ(f[North], -2000);
+	EXPECT_EQ(f[Height], 500);
+	EXPECT_EQ(f[RoomsShown], 1);
+	EXPECT_EQ(f[Doors], 0);
+
+	ASSERT_EQ(f[Nearby], 3);
+	EXPECT_EQ(Value(f, BLIPS_AT), 0) << "himself";
+	const s32 guard = Value(f, BLIPS_AT + 2), view = Value(f, BLIPS_AT + 3);
+	EXPECT_EQ(Right(guard), 3000);
+	EXPECT_EQ(Down(guard), 0);
+	EXPECT_EQ(Look(guard), 1u | BLIP_SEES);
+	EXPECT_EQ(view & 0xfff, 1024);
+	EXPECT_EQ(view >> 12 & 63, 4) << "a quarter of a turn";
+	EXPECT_EQ(view >> 18, 600);
+	const s32 above = Value(f, BLIPS_AT + 4);
+	EXPECT_EQ(Right(above), 0);
+	EXPECT_EQ(Down(above), -5000);
+	EXPECT_EQ(Look(above), 2u | BLIP_ELSEWHERE | BLIP_SEES);
+}
+
+TEST_P(MetalGearSolid2, RadarAndLetteringOfEachRegion)
+{
+	const Disc2& d = GetParam();
+	const bool square = d.game == EUROPE.game;
+	GuestMemory mem = Playing(d);
+	mem.Put(PLACES + 0x48, 11500.0f);
+	PutDoor(mem, 0, 0, 1000, 2000, 1000, 14000);
+	const Frame f = mem.Read(d.game);
+	ASSERT_EQ(f[Nearby], square ? 3 : 2) << "9500 below the centre";
+	ASSERT_EQ(f[Doors], 1);
+	EXPECT_NEAR(Down(Value(f, BLIPS_AT + f[Nearby] * BLIP_SIZE + 1)), square ? 10000 : 8835, 10);
+	mem.Put<u16>(GUARD + 4, 0x211);
+	mem.Put(PLACES + 0x48, 14000.0f);
+	const s32 arrow = Value(mem.Read(d.game), BLIPS_AT + BLIP_SIZE);
+	EXPECT_EQ(Look(arrow), u32(BLIP_AWAY));
+	if (square)
+	{
+		EXPECT_NEAR(Right(arrow), 2425, 10);
+		EXPECT_NEAR(Down(arrow), 9701, 10);
+	}
+	const auto shots = TexturesInMemory(d.game, AllParts(d.game));
+	ASSERT_GE(shots.size(), 2u);
+	EXPECT_STREQ(shots[1].texture.name, "type");
+	EXPECT_EQ(shots[1].texture.palette.address, square ? 0x200400u : 0x3fe400u);
 }
 
 TEST(GamePanels, EachDiscOfMetalGearSolid2HasItsOwnAddresses)
 {
 	EXPECT_EQ(Identify("SLUS-20144", 0xBFBBB524), Game::SonsOfLiberty);
 	EXPECT_EQ(Identify("SLUS-20554", 0xC539049D), Game::Substance);
+	EXPECT_EQ(Identify("SLES-50383", 0xA630B37E), Game::SonsOfLibertyEurope);
+	EXPECT_EQ(Identify("SLUS-20144", 0xA630B37E), Game::None);
+	EXPECT_EQ(Identify("SLES-50383", 0xBFBBB524), Game::None);
 	EXPECT_EQ(Identify("SLUS-20144", 0xC539049D), Game::None);
 	EXPECT_EQ(Identify("SLUS-20554", 0xBFBBB524), Game::None);
 	EXPECT_EQ(Identify("SLUS-20554", 0x93B9A720), Game::None) << "the other program on this disc";
 	// Even if the wrong one were asked, it would find nothing, and nothing to change.
-	for (const auto& [memory, asked] : {std::pair(LIBERTY, Game::Substance), {SUBSTANCE_DISC, Game::SonsOfLiberty}})
+	for (const auto& [memory, asked] : {std::pair(LIBERTY, SUBSTANCE_DISC.game), {SUBSTANCE_DISC, LIBERTY.game}, {LIBERTY, EUROPE.game},
+			 {EUROPE, LIBERTY.game}, {SUBSTANCE_DISC, EUROPE.game}, {EUROPE, SUBSTANCE_DISC.game}})
 	{
 		GuestMemory mem = Playing(memory);
 		ExpectInvalid(mem, asked, "the other disc's program");
@@ -252,7 +302,7 @@ TEST(GamePanels, EachDiscOfMetalGearSolid2HasItsOwnAddresses)
 
 TEST(GamePanels, SonsOfLibertyShowsNothingOutsideOfPlay)
 {
-	for (const Disc2& d : BOTH)
+	for (const Disc2& d : DISCS)
 	{
 		SCOPED_TRACE(static_cast<int>(d.game));
 		const GuestMemory good = Playing(d);
@@ -543,10 +593,123 @@ TEST(GamePanels, SonsOfLibertysWeaponsAndItems)
 	EXPECT_EQ(Text(mem.Read(Game::SonsOfLiberty), 0), "") << "a name that is none";
 }
 
+TEST(GamePanels, EuropeanSonsOfLibertyChecksTheGaugeNamesAndRadar)
+{
+	const Game game = EUROPE.game;
+	const GuestMemory good = Playing(EUROPE);
+	GuestMemory mem = good;
+	OwnDisplay display;
+	for (const auto& [address, value] : {std::pair(OTHER_TASK + 0x28, NAMES + 0xc0), {RADAR_TASK, OTHER_TASK}})
+	{
+		GuestMemory ambiguous = good;
+		ambiguous.Put<u32>(address, value);
+		const auto before = ambiguous.Bytes();
+		EXPECT_FALSE(display.Update(game, ambiguous.Bytes(), Bit(Item::Map), false));
+		EXPECT_EQ(ambiguous.Bytes(), before);
+		EXPECT_EQ(ambiguous.Read(game)[Radar], 0);
+	}
+	mem.Put<u32>(LIFE, 0);
+	mem.Put<u32>(GRIP, 0);
+	const auto before = mem.Bytes();
+	EXPECT_FALSE(display.Update(game, mem.Bytes(), Bit(Item::Health), false));
+	EXPECT_EQ(mem.Bytes(), before);
+}
+
+TEST(GamePanels, EuropeanSonsOfLibertyLeavesUnrecognisedBoxesAndTheHitFlagAlone)
+{
+	for (const u32 update : {0u, 1u, 0x900000u, 0x01fffffcu})
+	{
+		GuestMemory mem = Playing(EUROPE);
+		mem.Put<u32>(EUROPE.status + 8, 0x1000000);
+		mem.Put<u32>(WEAPON_TASK + 4, update);
+		mem.Put<u32>(ITEM_TASK + 4, update);
+		if (update == 0x900000)
+		{
+			mem.Put<u16>(update + 0x20, 0xd214);
+			mem.Put<u16>(update + 0xa8, 0xd214);
+		}
+		const auto before = mem.Bytes();
+		EXPECT_FALSE(OwnDisplay().Update(EUROPE.game, mem.Bytes(), Bit(Item::Weapon) | Bit(Item::Ammunition), false));
+		EXPECT_EQ(mem.Bytes(), before);
+	}
+	GuestMemory low = Playing(EUROPE);
+	PutBoxUpdate(low, WEAPON_TASK, 0, true, 0x2f4, 0xd3444965);
+	const auto before = low.Bytes();
+	EXPECT_FALSE(OwnDisplay().Update(EUROPE.game, low.Bytes(), Bit(Item::Weapon) | Bit(Item::Ammunition), false));
+	EXPECT_EQ(low.Bytes(), before);
+}
+
+TEST(GamePanels, SonsOfLibertyDoesNotUseMissingObjectsAtAddressZero)
+{
+	const Game game = LIBERTY.game;
+	GuestMemory mem = Playing(LIBERTY);
+	mem.Put<u32>(0x28, NAMES);
+	mem.Put<u16>(0xf4, 100);
+	ExpectRejected<u32>(mem, game, LIBERTY.saved, 0, "a stray capacity");
+	ExpectRejected<u32>(mem, game, LIBERTY.player, 0, "a stray task name");
+	mem.Put<u16>(SAVED + 0xf2, 0);
+	ExpectRejected<u16>(mem, game, SAVED + 0xf4, 0, "both numbers zero");
+
+	// No sensor, no ring of sound. Neither a cloud nor that ring's draw packet should be found.
+	constexpr u32 cloud = 0x940000, packet = 0x950000;
+	mem.Put<u32>(0x44, cloud);
+	mem.Put<u8>(cloud + 0x3c8, 1);
+	mem.Put<u32>(RADAR_TASK + 0x704, 0);
+	mem.Put<u32>(0x34, packet);
+	mem.Put<u32>(packet + 0x38, 0x51);
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), Bit(Item::Map), false));
+	EXPECT_EQ(mem.Bytes()[packet + 0x38], 0x51);
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), 0, false));
+
+	mem.Put<u32>(LIBERTY.tasks + 1000, 0);
+	mem.Put<u32>(LIBERTY.status + 8, 0x1000000);
+	EXPECT_FALSE(display.Update(game, mem.Bytes(), Bit(Item::Weapon), false));
+	mem.Put<u32>(PLAYER + 0x28, 0);
+	mem.Put<u16>(LIFE + 0x20, 1024);
+	OwnDisplay loaded = AfterLoading();
+	EXPECT_FALSE(loaded.Update(game, mem.Bytes(), 0, false)) << "the life gauge no longer belongs to the player";
+}
+
+TEST(GamePanels, USMetalGearSolid2UsesTheFirstNamedTask)
+{
+	for (const Disc2& d : {LIBERTY, SUBSTANCE_DISC})
+	{
+		GuestMemory mem = Playing(d);
+		mem.Put<u32>(RADAR_TASK, OTHER_TASK);
+		EXPECT_NE(mem.Read(d.game)[Radar], 0);
+	}
+}
+
+TEST(GamePanels, EuropeanSonsOfLibertyRequiresOnePairOfWindowsOnTheSameController)
+{
+	const GuestMemory good = Playing(EUROPE);
+	for (const u32 address : {0xa00022u, 0xa00084u, 0xa00120u, 0xa002f4u, 0xa01024u, 0xa010c0u, 0xa0130cu, ITEM_TASK + 0x30, ITEM_TASK + 0x28})
+	{
+		GuestMemory mem = good;
+		mem.Bytes()[address] ^= 4;
+		const auto before = mem.Bytes();
+		EXPECT_FALSE(OwnDisplay().Update(EUROPE.game, mem.Bytes(), Bit(Item::Weapon) | Bit(Item::Ammunition), false));
+		EXPECT_EQ(mem.Bytes(), before);
+	}
+}
+
+TEST(GamePanels, EuropeanSonsOfLibertyRejectsDuplicateWindowsOfTheOtherStyle)
+{
+	GuestMemory mem = Playing(EUROPE);
+	constexpr u32 extra = 0x940000;
+	mem.Put<u32>(OTHER_TASK + 0x28, PutText(mem, NAMES + 0xe0, "wp_chng1.c"));
+	mem.Put<u32>(RADAR_TASK, extra);
+	mem.Put<u32>(extra + 0x28, NAMES + 0xe0);
+	const auto before = mem.Bytes();
+	EXPECT_FALSE(OwnDisplay().Update(EUROPE.game, mem.Bytes(), Bit(Item::Weapon) | Bit(Item::Ammunition), false));
+	EXPECT_EQ(mem.Bytes(), before);
+}
+
 TEST(GamePanels, SonsOfLibertysOwnGaugesLeaveTheScreen)
 {
 	constexpr u32 radar = Bit(Item::Map), life = Bit(Item::Health), gear = Bit(Item::Weapon) | Bit(Item::Ammunition);
-	for (const Disc2& d : BOTH)
+	for (const Disc2& d : DISCS)
 	{
 		SCOPED_TRACE(static_cast<int>(d.game));
 		const GuestMemory good = Playing(d);
@@ -612,7 +775,7 @@ TEST(GamePanels, SonsOfLibertysOwnGaugesLeaveTheScreen)
 TEST(GamePanels, SonsOfLibertysWeaponBoxStaysAwayAfterAHit)
 {
 	constexpr u32 weapon = Bit(Item::Weapon) | Bit(Item::Ammunition), hit = 0x1000000;
-	for (const Disc2& d : BOTH)
+	for (const Disc2& d : DISCS)
 	{
 		SCOPED_TRACE(static_cast<int>(d.game));
 		const auto status = [&](const GuestMemory& mem) {
@@ -673,7 +836,7 @@ namespace
 
 TEST(GamePanelArt, SonsOfLibertysWalls)
 {
-	for (const Disc2& d : BOTH)
+	for (const Disc2& d : DISCS)
 	{
 		SCOPED_TRACE(static_cast<int>(d.game));
 		GuestMemory mem = Playing(d);
@@ -738,7 +901,7 @@ TEST(GamePanelArt, SonsOfLibertysIcons)
 	for (int i = 0; i < 256; i++)
 		gs->WritePixel32(PaletteX(i, 8), PaletteY(i, 8), GsColour(i), colours, 1);
 	constexpr u32 pack = 0x00920000, header = 0x00921000, records = 0x00922000, image = 0x00930000;
-	for (const Disc2& d : BOTH)
+	for (const Disc2& d : DISCS)
 	{
 		SCOPED_TRACE(static_cast<int>(d.game));
 		GuestMemory mem = Playing(d);
