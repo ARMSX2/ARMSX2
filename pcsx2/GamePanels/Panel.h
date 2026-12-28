@@ -170,7 +170,7 @@ namespace GamePanels
 	extern const Panel ROGUE_GALAXY_PANEL;
 	extern const Panel DRAGON_QUEST_8_PANEL;
 	extern const Panel GOD_OF_WAR_PANEL, GOD_OF_WAR_EUROPE_PANEL;
-	extern const Panel RESIDENT_EVIL_4_PANEL;
+	extern const Panel RESIDENT_EVIL_4_PANEL, RESIDENT_EVIL_4_EUROPE_PANEL;
 	extern const Panel GOD_HAND_PANEL;
 	extern const Panel BLACK_PANEL;
 	extern const Panel FINAL_FANTASY_X_PANEL, FINAL_FANTASY_X_EARLIER_PANEL, FINAL_FANTASY_X_INTERNATIONAL_PANEL;

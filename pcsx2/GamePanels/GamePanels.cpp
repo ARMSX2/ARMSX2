@@ -120,6 +120,7 @@ namespace GamePanels
 			{"SLUS-20312", 0xF0800C1E, Game::FinalFantasyXEarlier, FINAL_FANTASY_X_EARLIER_PANEL},
 			{"SCES-54206", 0x44A8A22A, Game::GodOfWar2Europe, GOD_OF_WAR_2_EUROPE_PANEL},
 			{"SCES-53133", 0xFB0E6D72, Game::GodOfWarEurope, GOD_OF_WAR_EUROPE_PANEL},
+			{"SLES-53702", 0x6BA2F6B9, Game::ResidentEvil4Europe, RESIDENT_EVIL_4_EUROPE_PANEL},
 		};
 	} // namespace
 

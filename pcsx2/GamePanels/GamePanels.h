@@ -118,6 +118,7 @@ namespace GamePanels
 		FinalFantasyXEarlier,
 		GodOfWar2Europe,
 		GodOfWarEurope,
+		ResidentEvil4Europe,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

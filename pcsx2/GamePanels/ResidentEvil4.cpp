@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Resident Evil 4, the US disc.
+// Resident Evil 4, the US disc and the European one. The European program has all its own values 0x280 bytes farther on.
 
 #include "GamePanels/ModelPicture.h"
 
@@ -17,6 +17,21 @@ namespace GamePanels
 {
 	namespace
 	{
+		/// The game's memory, and by how much its program has its own values farther on than the US one. The addresses here are the
+		/// US ones. What pointers lead to is read as it is.
+		struct Program : Memory
+		{
+			u32 moved;
+
+			template <typename T = u32>
+			T Own(u32 address) const
+			{
+				return Read<T>(address + moved);
+			}
+			u32 OwnObject(u32 address) const { return Object(address + moved); }
+		};
+		constexpr u32 US = 0, EUROPE = 0x280;
+
 		/// What the game keeps for the whole of a run: a pointer to it, and where it always is.
 		constexpr u32 GLOBALS_POINTER = 0x325308, GLOBALS = 0x425ba0;
 		constexpr u32 ROOM = GLOBALS + 0x7eb8, MONEY = GLOBALS + 0x7ecc;
@@ -64,7 +79,7 @@ namespace GamePanels
 
 		struct Area
 		{
-			Extent file;
+			u32 size, crc; // of its file
 			u8 map_flag; // of the story: he has the map
 			u8 marks; // the kinds of marks it has
 			std::span<const u16> rooms; // in the order of the file
@@ -93,17 +108,19 @@ namespace GamePanels
 		constexpr u8 GOALS_9[] = {184, 79, 80, 81, 82, 83};
 		constexpr u8 GOALS_10[] = {84, 85};
 
+		/// The files of the areas' maps lie one after the other in the disc's archive. This is the number of the first one.
+		constexpr u32 FIRST_MAP = 1210;
 		constexpr Area AREAS[] = {
-			{{855809, 641024, 0xcbfd838f}, 29, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_1, GOALS_1},
-			{{856122, 494816, 0x972afac8}, 40, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_2, GOALS_2},
-			{{856364, 257408, 0xf7d6c80d}, 40, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_3, GOALS_3},
-			{{856490, 152768, 0x292eb1f2}, 40, GOAL, ROOMS_4},
-			{{856565, 53280, 0x582e83fc}, 47, GOAL, ROOMS_5, GOALS_5},
-			{{856592, 85920, 0xab54d80e}, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_6, GOALS_6},
-			{{856634, 138304, 0x136393e8}, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_7, GOALS_7},
-			{{856702, 107136, 0x1f4ea0fb}, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_8},
-			{{856755, 434496, 0xfc566078}, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_9, GOALS_9},
-			{{856968, 101696, 0xb4bef37a}, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_10, GOALS_10},
+			{641024, 0xcbfd838f, 29, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_1, GOALS_1},
+			{494816, 0x972afac8, 40, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_2, GOALS_2},
+			{257408, 0xf7d6c80d, 40, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_3, GOALS_3},
+			{152768, 0x292eb1f2, 40, GOAL, ROOMS_4},
+			{53280, 0x582e83fc, 47, GOAL, ROOMS_5, GOALS_5},
+			{85920, 0xab54d80e, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_6, GOALS_6},
+			{138304, 0x136393e8, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_7, GOALS_7},
+			{107136, 0x1f4ea0fb, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_8},
+			{434496, 0xfc566078, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_9, GOALS_9},
+			{101696, 0xb4bef37a, 47, GOAL | MERCHANTS | TYPEWRITERS, ROOMS_10, GOALS_10},
 		};
 
 		struct Size
@@ -134,11 +151,11 @@ namespace GamePanels
 		};
 
 		/// What a weapon takes. A grenade or a rocket launcher is an item that takes none.
-		Load LoadOf(const Memory& m, const Carried& item)
+		Load LoadOf(const Program& m, const Carried& item)
 		{
 			for (u32 i = 0; i < WEAPONS_COUNT; i++)
 			{
-				const u32 weapon = WEAPONS + i * WEAPONS_STEP;
+				const u32 weapon = WEAPONS + m.moved + i * WEAPONS_STEP;
 				const u16 kind = m.Read<u16>(weapon + 6);
 				if (m.Read<u16>(weapon) != item.number || kind == 0xff)
 					continue;
@@ -157,19 +174,19 @@ namespace GamePanels
 			return room == 0x10d ? -40 : room == 0x117 ? -70 : 0;
 		}
 
-		bool Flag(const Memory& m, u32 number)
+		bool Flag(const Program& m, u32 number)
 		{
-			return m.Read(FLAGS + number / 32 * 4) << number % 32 >> 31;
+			return m.Own(FLAGS + number / 32 * 4) << number % 32 >> 31;
 		}
 
 		/// Whether he has been in a room. What is saved of the rooms is in the order of the lists, without the unused ones.
-		bool HasEntered(const Memory& m, u32 room)
+		bool HasEntered(const Program& m, u32 room)
 		{
-			const u32 saved = m.Object(SAVED_ROOMS);
+			const u32 saved = m.OwnObject(SAVED_ROOMS);
 			u32 index = 0;
 			for (u32 group = 0; saved && group < ROOM_GROUPS && group <= room >> 8; group++)
 			{
-				const u32 list = m.Object(ROOM_LISTS + group * 8), count = m.Read<u16>(ROOM_LISTS + group * 8 + 4);
+				const u32 list = m.OwnObject(ROOM_LISTS + group * 8), count = m.Own<u16>(ROOM_LISTS + group * 8 + 4);
 				for (u32 i = 0; list && i < count && i < 0x100; i++)
 				{
 					const bool used = m.Read<u8>(list + i * 12);
@@ -190,7 +207,7 @@ namespace GamePanels
 		};
 
 		/// How the game's own map has a room while he is in another, `here`.
-		Look LookOf(const Memory& m, const Area& area, u32 room, u32 here)
+		Look LookOf(const Program& m, const Area& area, u32 room, u32 here)
 		{
 			// Some rooms are one place at two times. The map has one of them.
 			if ((room == 0x217 || (room == 0x227 && here == 0x228) || (room == 0x228 && here == 0x227)) && room != here)
@@ -213,7 +230,7 @@ namespace GamePanels
 		}
 
 		/// The merchants on the map of an area, a bit for each mark. In the first two areas they go from place to place.
-		u32 MerchantsOf(const Memory& m, s32 area)
+		u32 MerchantsOf(const Program& m, s32 area)
 		{
 			if (area == 2)
 				return Flag(m, 88) ? 0xfb : 0x7f;
@@ -232,9 +249,9 @@ namespace GamePanels
 			return marks[0] | marks[1] | marks[2] | marks[3];
 		}
 
-		void ReadMap(const Memory& m, Frame& f, float z)
+		void ReadMap(const Program& m, Frame& f, float z)
 		{
-			u32 here = m.Read<u16>(ROOM);
+			u32 here = m.Own<u16>(ROOM);
 			const s32 last_scene = std::exchange(f[Scene], 0);
 			f[Room] = f[Destination] = -1;
 			// These are earlier rooms at another time.
@@ -283,10 +300,10 @@ namespace GamePanels
 			}
 		}
 
-		bool ReadItems(const Memory& m, Frame& f)
+		bool ReadItems(const Program& m, Frame& f)
 		{
-			const u32 items = m.Object(ITEMS), in_hand = m.Read(ITEM_IN_HAND);
-			const u8 size = m.Read<u8>(CASE_SIZE);
+			const u32 items = m.OwnObject(ITEMS), in_hand = m.Own(ITEM_IN_HAND);
+			const u8 size = m.Own<u8>(CASE_SIZE);
 			if (!items || items & 1 || size >= std::size(CASES))
 				return false;
 			const auto [columns, rows] = CASES[size];
@@ -304,7 +321,7 @@ namespace GamePanels
 				owned.push_back(item);
 				if (!item.in_case)
 					continue;
-				Size box = SizeOf(m, SIZES, item.number);
+				Size box = SizeOf(m, SIZES + m.moved, item.number);
 				if (!box.columns || item.turn < 0 || item.turn > 7 || item.number > 0xff)
 					continue;
 				if (item.turn & 1)
@@ -347,15 +364,17 @@ namespace GamePanels
 			return true;
 		}
 
-		bool ReadResidentEvil4(const Memory& m, Frame& f)
+		template <u32 MOVED>
+		bool ReadResidentEvil4(const Memory& memory, Frame& f)
 		{
+			const Program m{memory, MOVED};
 			// The game's own display of his health is there, and no film, menu or door hides it.
-			if (m.Read(GLOBALS_POINTER) != GLOBALS || !(m.Read(DISPLAY_MADE) & HEALTH_GROUP) || m.Read(DISPLAY_HIDDEN) & HEALTH_GROUP)
+			if (m.Own(GLOBALS_POINTER) != GLOBALS + MOVED || !(m.Own(DISPLAY_MADE) & HEALTH_GROUP) || m.Own(DISPLAY_HIDDEN) & HEALTH_GROUP)
 				return false;
-			const auto health = m.Read<std::array<s16, 4>>(HEALTH);
-			const s32 money = m.Read<s32>(MONEY);
-			const u32 player = m.Object(PLAYER), partner = m.Object(PARTNER);
-			if (!player || m.Read<u8>(PLAYED) != 0 || health[0] <= 0 || health[1] <= 0 || health[1] > 9999 || money < 0)
+			const auto health = m.Own<std::array<s16, 4>>(HEALTH);
+			const s32 money = m.Own<s32>(MONEY);
+			const u32 player = m.OwnObject(PLAYER), partner = m.OwnObject(PARTNER);
+			if (!player || m.Own<u8>(PLAYED) != 0 || health[0] <= 0 || health[1] <= 0 || health[1] > 9999 || money < 0)
 				return false;
 			const auto [ahead_x, ahead_y, ahead_z] = m.Read<std::array<float, 3>>(player + 0x30);
 			const auto [x, y, z] = m.Read<std::array<float, 3>>(player + 0x40);
@@ -385,11 +404,13 @@ namespace GamePanels
 		/// element says whether it is a picture, a group of others, or neither, and then it is not drawn, nor what hangs
 		/// on it. Only drawing goes by the kind, and nothing changes it once the element is there. When the game hides its
 		/// display for a film or a menu, it does so by the word that the reader goes by.
-		std::vector<Switch> ResidentEvil4Switches(const Memory& m)
+		template <u32 MOVED>
+		std::vector<Switch> ResidentEvil4Switches(const Memory& memory)
 		{
+			const Program m{memory, MOVED};
 			constexpr u32 COUNT = 160, SIZE = 0x1b0, GROUP = 0x02ff0001, NEITHER = 0x02ff0002;
-			const u32 elements = m.Object(DISPLAY_ELEMENTS);
-			if (!elements || !(m.Read(DISPLAY_MADE) & HEALTH_GROUP))
+			const u32 elements = m.OwnObject(DISPLAY_ELEMENTS);
+			if (!elements || !(m.Own(DISPLAY_MADE) & HEALTH_GROUP))
 				return {};
 			for (u32 element = elements; element < elements + COUNT * SIZE; element += SIZE)
 			{
@@ -523,16 +544,20 @@ namespace GamePanels
 		}
 
 		/// All that the case needs to draw an item, which the game keeps from its start on: a list of 204 items with a model
-		/// and textures for each. The copy ends with the sizes of the items.
-		constexpr u32 MODELS = 0xe5b000, MODELS_SIZE = 0xda000, MODELS_COUNT = 408;
+		/// and textures for each. They follow the pictures and texts of the game's menu, which have another size in some languages.
+		/// The copy ends with the sizes of the items.
+		constexpr u32 MENU = 0xdf0800, MENU_SIZE = 0x4177c4, MODELS_SIZE = 0xda000, MODELS_COUNT = 408;
 
+		template <u32 MOVED>
 		bool GatherItems(Bytes memory, Buffer& data)
 		{
-			const Memory m{memory};
-			if (memory.size() < MEMORY_SIZE || m.Read(MODELS) != MODELS_COUNT)
+			const Program m{memory, MOVED};
+			const u32 models = MENU + m.Own(MENU_SIZE);
+			if (memory.size() < MEMORY_SIZE || models > MEMORY_SIZE - MODELS_SIZE || m.Read(models) != MODELS_COUNT)
 				return false;
-			data.assign(memory.begin() + MODELS, memory.begin() + MODELS + MODELS_SIZE);
-			data.insert(data.end(), memory.begin() + SIZES, memory.begin() + SIZES + SIZES_COUNT * SIZES_STEP);
+			data.assign(memory.begin() + models, memory.begin() + models + MODELS_SIZE);
+			const Bytes sizes = memory.subspan(SIZES + MOVED, SIZES_COUNT * SIZES_STEP);
+			data.insert(data.end(), sizes.begin(), sizes.end());
 			return true;
 		}
 
@@ -643,7 +668,8 @@ namespace GamePanels
 			return any;
 		}
 
-		constexpr Drawing CASE_ITEMS = {GatherItems, DrawItems};
+		template <u32 MOVED>
+		constexpr Drawing CASE_ITEMS = {GatherItems<MOVED>, DrawItems};
 
 		/// What the page gets with the map of an area, as records of numbers. The unit is that of the game's map.
 		struct Sheet // where the picture of a room belongs
@@ -738,7 +764,13 @@ namespace GamePanels
 			if (scene <= 0 || scene > static_cast<s32>(std::size(AREAS)))
 				return scene == 0;
 			const Area& area = AREAS[scene - 1];
-			const Buffer data = Read(read, area.file);
+			// The archive starts with a list of its files: the place and the size of each. It lies elsewhere on every pressing.
+			const u32 archive = FindFile(read, "DATA/BIO4DAT.AFS").sector;
+			const size_t place = 8 + (FIRST_MAP + scene - 1) * 8;
+			Buffer list(place + 8);
+			if (!read(archive, list))
+				return false;
+			const Buffer data = Read(read, {archive + Word(&list[place]) / 2048, area.size, area.crc});
 			if (data.empty())
 				return false;
 
@@ -836,16 +868,21 @@ namespace GamePanels
 			       PublishNumbers(publish, "signs", signs);
 		}
 
-		constexpr Texture RESIDENT_EVIL_4_TEXTURES[] = {
-			{"items", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &CASE_ITEMS},
+		template <u32 MOVED>
+		constexpr Texture TEXTURES[] = {
+			{"items", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &CASE_ITEMS<MOVED>},
+		};
+
+		template <u32 MOVED>
+		constexpr Panel PANEL = {
+			.read = ReadResidentEvil4<MOVED>,
+			.memory = TEXTURES<MOVED>,
+			.disc = PublishMap,
+			.switches = ResidentEvil4Switches<MOVED>,
+			.side_by_side = true,
 		};
 	} // namespace
 
-	constexpr Panel RESIDENT_EVIL_4_PANEL = {
-		.read = ReadResidentEvil4,
-		.memory = RESIDENT_EVIL_4_TEXTURES,
-		.disc = PublishMap,
-		.switches = ResidentEvil4Switches,
-		.side_by_side = true,
-	};
+	constexpr Panel RESIDENT_EVIL_4_PANEL = PANEL<US>;
+	constexpr Panel RESIDENT_EVIL_4_EUROPE_PANEL = PANEL<EUROPE>;
 } // namespace GamePanels

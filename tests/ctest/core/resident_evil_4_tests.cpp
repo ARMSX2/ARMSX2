@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
+// Resident Evil 4's panel, for each of the programs that it knows.
+
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
@@ -11,9 +13,17 @@ using namespace GamePanelTest;
 
 namespace
 {
-	constexpr Game GAME = Game::ResidentEvil4;
+	/// A program, and how much farther on than the US one it has its values.
+	struct Edition
+	{
+		const char* name;
+		Game game;
+		u32 moved;
+	};
+	constexpr Edition EDITIONS[] = {{"UnitedStates", Game::ResidentEvil4, 0}, {"Europe", Game::ResidentEvil4Europe, 0x280}};
+
+	constexpr u32 MENU = 0xdf0800, MODELS = 0xe5b000; // what is in the menu before the items, and the items
 	constexpr u32 PARTNER = 0x00810000, ITEMS = 0x010f6540, SAVED_ROOMS = 0x010e0ac0, ELEMENTS = 0x01084620;
-	constexpr u32 HEALTH = 0x42da76, ROOM = 0x42da58, FLAGS = 0x42dda0;
 	constexpr u32 HANDGUN = 0x23, HANDGUN_AMMO = 4, GRENADE = 1, SPRAY = 5, TYPEWRITER_GUN = 0x34;
 
 	/// `x` and `y` are the middle of the item in halves of a square, from the middle of the first square.
@@ -32,73 +42,86 @@ namespace
 		mem.Put<u8>(at + 13, in_case);
 	}
 
-	void SetFlag(GuestMemory& mem, u32 number)
-	{
-		mem.Bytes()[FLAGS + number / 32 * 4 + 3 - number % 32 / 8] |= 0x80 >> number % 8;
-	}
-
 	/// The first group has the rooms 0x000 and 0x002, the second all from 0x100 to 0x12f.
 	void SetEntered(GuestMemory& mem, u32 room)
 	{
 		mem.Put<u8>(SAVED_ROOMS + (2 + room - 0x100) * 0xd8 + 2, 0x80);
 	}
 
-	GuestMemory Playing()
+	class ResidentEvil4 : public testing::TestWithParam<Edition>
 	{
-		GuestMemory mem;
-		mem.Put<u32>(0x325308, 0x425ba0);
-		mem.Put<u32>(0x425a38, 0xd0002800);
-		mem.Put<u32>(0x425a78, ELEMENTS);
-		mem.Put<std::array<s16, 4>>(HEALTH, {900, 1200, 400, 600});
-		mem.Put<s32>(0x42da6c, 12345);
-		mem.Put<u16>(ROOM, 0x100);
-		mem.Put<u32>(0x4203d0, PLAYER);
-		mem.Put(PLAYER + 0x30, 0.6f); // looks along x, and a little more against z
-		mem.Put(PLAYER + 0x38, -0.8f);
-		mem.Put(PLAYER + 0x40, -1500.4f);
-		mem.Put(PLAYER + 0x44, 77.0f);
-		mem.Put(PLAYER + 0x48, 2500.4f);
+	protected:
+		const Game GAME = GetParam().game;
+		const u32 OWN = GetParam().moved; // to add to a US address
+		const u32 HEALTH = OWN + 0x42da76, ROOM = OWN + 0x42da58, FLAGS = OWN + 0x42dda0;
 
-		// The life meter, after another element of its group, one that hangs on it, and one of another group.
-		mem.Put<u32>(ELEMENTS, 0x0121000d);
-		mem.Put<u32>(ELEMENTS + 4, 0x02ff0001);
-		mem.Put<std::array<u8, 4>>(ELEMENTS + 0x1b0, {0x0d, 0, 0x21, 0});
-		mem.Put<u32>(ELEMENTS + 0x1b0 + 4, 0x00000101);
-		mem.Put<u32>(ELEMENTS + 0x1b0 + 0x90, ELEMENTS + 0x510);
-		mem.Put<std::array<u8, 4>>(ELEMENTS + 0x360, {0x0d, 0, 0x22, 0});
-		mem.Put<u32>(ELEMENTS + 0x360 + 4, 0x02ff0001);
-		mem.Put<std::array<u8, 4>>(ELEMENTS + 0x510, {0x0d, 0, 0x21, 0});
-		mem.Put<u32>(ELEMENTS + 0x510 + 4, 0x02ff0001);
-
-		constexpr struct
+		void SetFlag(GuestMemory& mem, u32 number) const
 		{
-			u16 number;
-			s8 columns, rows;
-		} SIZES[] = {{HANDGUN, 3, 2}, {TYPEWRITER_GUN, 7, 3}, {HANDGUN_AMMO, 2, 1}, {GRENADE, 1, 2}, {SPRAY, 1, 2}, {0xffff, 0, 0}};
-		for (u32 i = 0; i < std::size(SIZES); i++)
-			mem.Put(0x326de8 + i * 0x58, std::array<u16, 3>{SIZES[i].number, 0, static_cast<u16>(SIZES[i].columns | SIZES[i].rows << 8)});
-		constexpr std::array<u16, 11> WEAPONS[] = {{HANDGUN, 0x200, 0, HANDGUN_AMMO, 10, 13, 16, 19, 22, 25, 0},
-			{TYPEWRITER_GUN, 0xc00, 0, 0x6a, 20, 25, 30, 35, 40, 50, 0x8000}, {GRENADE, 0x1300, 0, 0xff, 1, 1, 1, 0, 0, 0, 0}};
-		for (u32 i = 0; i < std::size(WEAPONS); i++)
-			mem.Put(0x3a99c0 + i * 22, WEAPONS[i]);
+			mem.Bytes()[FLAGS + number / 32 * 4 + 3 - number % 32 / 8] |= 0x80 >> number % 8;
+		}
 
-		mem.Put<u32>(0x32a7b8, 0x00329600);
-		mem.Put<u16>(0x32a7bc, 3);
-		mem.Put<u8>(0x329600, 1);
-		mem.Put<u8>(0x329600 + 24, 1);
-		mem.Put<u32>(0x32a7c0, 0x00329900);
-		mem.Put<u16>(0x32a7c4, 0x30);
-		for (u32 i = 0; i < 0x30; i++)
-			mem.Put<u8>(0x329900 + i * 12, 1);
-		mem.Put<u32>(0x45621c, SAVED_ROOMS);
+		GuestMemory Playing() const
+		{
+			GuestMemory mem;
+			mem.Put<u32>(OWN + 0x325308, OWN + 0x425ba0);
+			mem.Put<u32>(OWN + 0x4177c4, MODELS - MENU);
+			mem.Put<u32>(OWN + 0x425a38, 0xd0002800);
+			mem.Put<u32>(OWN + 0x425a78, ELEMENTS);
+			mem.Put<std::array<s16, 4>>(HEALTH, {900, 1200, 400, 600});
+			mem.Put<s32>(OWN + 0x42da6c, 12345);
+			mem.Put<u16>(ROOM, 0x100);
+			mem.Put<u32>(OWN + 0x4203d0, PLAYER);
+			mem.Put(PLAYER + 0x30, 0.6f); // looks along x, and a little more against z
+			mem.Put(PLAYER + 0x38, -0.8f);
+			mem.Put(PLAYER + 0x40, -1500.4f);
+			mem.Put(PLAYER + 0x44, 77.0f);
+			mem.Put(PLAYER + 0x48, 2500.4f);
 
-		mem.Put<u32>(0x3ce15c, ITEMS);
-		mem.Put<u32>(0x3ce154, ITEMS + 14);
-		PutItem(mem, 0, HANDGUN_AMMO, 30, 0, 7, 0);
-		PutItem(mem, 1, HANDGUN, 1, 8, 2, 1, 0, 1, 0x1000);
-		PutItem(mem, 3, HANDGUN_AMMO, 12, 0, 7, 2);
-		return mem;
-	}
+			// The life meter, after another element of its group, one that hangs on it, and one of another group.
+			mem.Put<u32>(ELEMENTS, 0x0121000d);
+			mem.Put<u32>(ELEMENTS + 4, 0x02ff0001);
+			mem.Put<std::array<u8, 4>>(ELEMENTS + 0x1b0, {0x0d, 0, 0x21, 0});
+			mem.Put<u32>(ELEMENTS + 0x1b0 + 4, 0x00000101);
+			mem.Put<u32>(ELEMENTS + 0x1b0 + 0x90, ELEMENTS + 0x510);
+			mem.Put<std::array<u8, 4>>(ELEMENTS + 0x360, {0x0d, 0, 0x22, 0});
+			mem.Put<u32>(ELEMENTS + 0x360 + 4, 0x02ff0001);
+			mem.Put<std::array<u8, 4>>(ELEMENTS + 0x510, {0x0d, 0, 0x21, 0});
+			mem.Put<u32>(ELEMENTS + 0x510 + 4, 0x02ff0001);
+
+			constexpr struct
+			{
+				u16 number;
+				s8 columns, rows;
+			} SIZES[] = {{HANDGUN, 3, 2}, {TYPEWRITER_GUN, 7, 3}, {HANDGUN_AMMO, 2, 1}, {GRENADE, 1, 2}, {SPRAY, 1, 2}, {0xffff, 0, 0}};
+			for (u32 i = 0; i < std::size(SIZES); i++)
+				mem.Put(OWN + 0x326de8 + i * 0x58, std::array<u16, 3>{SIZES[i].number, 0, static_cast<u16>(SIZES[i].columns | SIZES[i].rows << 8)});
+			constexpr std::array<u16, 11> WEAPONS[] = {{HANDGUN, 0x200, 0, HANDGUN_AMMO, 10, 13, 16, 19, 22, 25, 0},
+				{TYPEWRITER_GUN, 0xc00, 0, 0x6a, 20, 25, 30, 35, 40, 50, 0x8000}, {GRENADE, 0x1300, 0, 0xff, 1, 1, 1, 0, 0, 0, 0}};
+			for (u32 i = 0; i < std::size(WEAPONS); i++)
+				mem.Put(OWN + 0x3a99c0 + i * 22, WEAPONS[i]);
+
+			mem.Put<u32>(OWN + 0x32a7b8, 0x00329600);
+			mem.Put<u16>(OWN + 0x32a7bc, 3);
+			mem.Put<u8>(0x329600, 1);
+			mem.Put<u8>(0x329600 + 24, 1);
+			mem.Put<u32>(OWN + 0x32a7c0, 0x00329900);
+			mem.Put<u16>(OWN + 0x32a7c4, 0x30);
+			for (u32 i = 0; i < 0x30; i++)
+				mem.Put<u8>(0x329900 + i * 12, 1);
+			mem.Put<u32>(OWN + 0x45621c, SAVED_ROOMS);
+
+			mem.Put<u32>(OWN + 0x3ce15c, ITEMS);
+			mem.Put<u32>(OWN + 0x3ce154, ITEMS + 14);
+			PutItem(mem, 0, HANDGUN_AMMO, 30, 0, 7, 0);
+			PutItem(mem, 1, HANDGUN, 1, 8, 2, 1, 0, 1, 0x1000);
+			PutItem(mem, 3, HANDGUN_AMMO, 12, 0, 7, 2);
+			return mem;
+		}
+
+		std::vector<Picture> DrawItems(const std::vector<u8>& models, GuestMemory mem) const;
+		std::vector<Picture> DrawItems(const std::vector<u8>& models) const { return DrawItems(models, Playing()); }
+	};
+	INSTANTIATE_TEST_SUITE_P(Discs, ResidentEvil4, testing::ValuesIn(EDITIONS), [](const auto& info) { return info.param.name; });
 
 	struct InCase
 	{
@@ -118,7 +141,7 @@ namespace
 	}
 } // namespace
 
-TEST(ResidentEvil4, ReadsHealthWeaponMoneyAndPlace)
+TEST_P(ResidentEvil4, ReadsHealthWeaponMoneyAndPlace)
 {
 	const Frame f = Playing().Read(GAME);
 	ASSERT_EQ(f[Valid], 1);
@@ -139,17 +162,17 @@ TEST(ResidentEvil4, ReadsHealthWeaponMoneyAndPlace)
 	EXPECT_EQ(CaseOf(f), (std::vector<InCase>{{HANDGUN_AMMO, 30, 3, 0, 0}, {HANDGUN, 8, 0, 0, 0}, {HANDGUN_AMMO, 12, 3, 1, 0}}));
 }
 
-TEST(ResidentEvil4, HealthAboveTheMostIsTheMost)
+TEST_P(ResidentEvil4, HealthAboveTheMostIsTheMost)
 {
 	GuestMemory mem = Playing();
 	mem.Put<s16>(HEALTH, 2400);
 	EXPECT_EQ(mem.Read(GAME)[Health], 1200);
 }
 
-TEST(ResidentEvil4, HasAGaugeForAshleyOnlyWhileSheIsWithHim)
+TEST_P(ResidentEvil4, HasAGaugeForAshleyOnlyWhileSheIsWithHim)
 {
 	GuestMemory mem = Playing();
-	mem.Put<u32>(0x4203d4, PARTNER);
+	mem.Put<u32>(OWN + 0x4203d4, PARTNER);
 	mem.Put<u8>(PARTNER + 0x11c, 3);
 	EXPECT_EQ(mem.Read(GAME)[PartnerHealth], 400);
 	EXPECT_EQ(mem.Read(GAME)[PartnerCapacity], 600);
@@ -160,7 +183,7 @@ TEST(ResidentEvil4, HasAGaugeForAshleyOnlyWhileSheIsWithHim)
 	EXPECT_EQ(mem.Read(GAME)[PartnerCapacity], 0);
 }
 
-TEST(ResidentEvil4, TurnsAndLeavesOutItemsAsTheCaseHasThem)
+TEST_P(ResidentEvil4, TurnsAndLeavesOutItemsAsTheCaseHasThem)
 {
 	GuestMemory mem = Playing();
 	PutItem(mem, 4, HANDGUN, 1, 3, 15, 8, 5); // two columns and three rows
@@ -182,23 +205,23 @@ TEST(ResidentEvil4, TurnsAndLeavesOutItemsAsTheCaseHasThem)
 	EXPECT_EQ(items[4], (InCase{SPRAY, 1, 9, 4, 4}));
 }
 
-TEST(ResidentEvil4, KnowsEveryCaseAndNoMoreThanFits)
+TEST_P(ResidentEvil4, KnowsEveryCaseAndNoMoreThanFits)
 {
 	GuestMemory mem = Playing();
 	constexpr std::array<s32, 2> SIZES[] = {{10, 6}, {11, 7}, {12, 8}, {15, 8}};
 	for (u8 i = 0; i < 4; i++)
 	{
-		mem.Put<u8>(0x4178af, i);
+		mem.Put<u8>(OWN + 0x4178af, i);
 		const Frame f = mem.Read(GAME);
 		EXPECT_EQ((std::array{f[CaseColumns], f[CaseRows]}), SIZES[i]);
 	}
 	for (u32 i = 0; i < 100; i++)
 		PutItem(mem, i, SPRAY, 1, 0, static_cast<s8>(i % 15 * 2), static_cast<s8>(i / 15 * 2 + 1));
 	EXPECT_EQ(mem.Read(GAME)[Weapons], static_cast<s32>(POINT_COUNT));
-	ExpectRejected<u8>(mem, GAME, 0x4178af, 4, "a case of another size");
+	ExpectRejected<u8>(mem, GAME, OWN + 0x4178af, 4, "a case of another size");
 }
 
-TEST(ResidentEvil4, WhatIsInHandNeedNotTakeRounds)
+TEST_P(ResidentEvil4, WhatIsInHandNeedNotTakeRounds)
 {
 	GuestMemory mem = Playing();
 	PutItem(mem, 1, GRENADE, 1, 0, 0, 1);
@@ -213,34 +236,34 @@ TEST(ResidentEvil4, WhatIsInHandNeedNotTakeRounds)
 	EXPECT_EQ(f[Magazine], -1);
 	EXPECT_EQ(CaseOf(f)[1], (InCase{TYPEWRITER_GUN, CASE_COUNT_MAX, 0, 3, 0}));
 
-	mem.Put<u32>(0x3ce154, 0);
+	mem.Put<u32>(OWN + 0x3ce154, 0);
 	f = mem.Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Selected], -1);
 	EXPECT_EQ(f[Clip], 0);
 }
 
-TEST(ResidentEvil4, HasNothingToShowOutsideThePlay)
+TEST_P(ResidentEvil4, HasNothingToShowOutsideThePlay)
 {
 	const GuestMemory mem = Playing();
-	ExpectRejected<u32>(mem, GAME, 0x325308, 0, "before the game has started");
-	ExpectRejected<u32>(mem, GAME, 0x425a38, 0x2800, "no gauges yet");
-	ExpectRejected<u32>(mem, GAME, 0x425a58, 0x40002800, "a film");
-	ExpectRejected<u32>(mem, GAME, 0x425a58, 0xd0002800, "the options");
+	ExpectRejected<u32>(mem, GAME, OWN + 0x325308, 0, "before the game has started");
+	ExpectRejected<u32>(mem, GAME, OWN + 0x425a38, 0x2800, "no gauges yet");
+	ExpectRejected<u32>(mem, GAME, OWN + 0x425a58, 0x40002800, "a film");
+	ExpectRejected<u32>(mem, GAME, OWN + 0x425a58, 0xd0002800, "the options");
 	ExpectRejected<s16>(mem, GAME, HEALTH, 0, "dead");
 	ExpectRejected<s16>(mem, GAME, HEALTH + 2, 0, "no health at all");
 	ExpectRejected<s16>(mem, GAME, HEALTH + 2, 20000, "too much health");
-	ExpectRejected<s32>(mem, GAME, 0x42da6c, -1, "debts");
-	ExpectRejected<u8>(mem, GAME, 0x42da8a, 1, "played as Ashley");
-	ExpectRejected<u32>(mem, GAME, 0x4203d0, 0, "nobody there");
+	ExpectRejected<s32>(mem, GAME, OWN + 0x42da6c, -1, "debts");
+	ExpectRejected<u8>(mem, GAME, OWN + 0x42da8a, 1, "played as Ashley");
+	ExpectRejected<u32>(mem, GAME, OWN + 0x4203d0, 0, "nobody there");
 	ExpectRejected(mem, GAME, PLAYER + 0x40, NOT_A_NUMBER, "nowhere");
 	ExpectRejected(mem, GAME, PLAYER + 0x44, NOT_A_NUMBER, "at no height");
 	ExpectRejected(mem, GAME, PLAYER + 0x48, 1e8f, "too far away");
 	ExpectRejected(mem, GAME, PLAYER + 0x30, NOT_A_NUMBER, "looking nowhere");
-	ExpectRejected<u32>(mem, GAME, 0x3ce15c, 0, "no items");
+	ExpectRejected<u32>(mem, GAME, OWN + 0x3ce15c, 0, "no items");
 }
 
-TEST(ResidentEvil4, TheMapShowsWhatTheGamesOwnMapShows)
+TEST_P(ResidentEvil4, TheMapShowsWhatTheGamesOwnMapShows)
 {
 	GuestMemory mem = Playing();
 	SetEntered(mem, 0x102);
@@ -286,7 +309,7 @@ TEST(ResidentEvil4, TheMapShowsWhatTheGamesOwnMapShows)
 	EXPECT_EQ(f[Destination], -1);
 }
 
-TEST(ResidentEvil4, TheGoalAndTheMerchantsMoveWithTheStory)
+TEST_P(ResidentEvil4, TheGoalAndTheMerchantsMoveWithTheStory)
 {
 	GuestMemory mem = Playing();
 	SetFlag(mem, 29);
@@ -312,10 +335,10 @@ TEST(ResidentEvil4, TheGoalAndTheMerchantsMoveWithTheStory)
 	EXPECT_EQ(mem.Read(GAME)[Merchants], 0);
 }
 
-TEST(ResidentEvil4, FindsTheAreaOfRoomsThatAreOnMoreThanOneMap)
+TEST_P(ResidentEvil4, FindsTheAreaOfRoomsThatAreOnMoreThanOneMap)
 {
 	GuestMemory mem = Playing();
-	const auto place = [&mem](u16 room) {
+	const auto place = [&](u16 room) {
 		mem.Put<u16>(ROOM, room);
 		const Frame f = mem.Read(GAME);
 		return std::array{f[Scene], f[Room]};
@@ -354,12 +377,12 @@ TEST(ResidentEvil4, FindsTheAreaOfRoomsThatAreOnMoreThanOneMap)
 	EXPECT_EQ(mem.Read(GAME)[RoomsEntered], 0b110000) << "0x30f is the same place";
 }
 
-TEST(ResidentEvil4, AHallOnTwoMapsStaysOnOneCloseToTheBorder)
+TEST_P(ResidentEvil4, AHallOnTwoMapsStaysOnOneCloseToTheBorder)
 {
 	GuestMemory mem = Playing();
 	SetFlag(mem, 47);
 	mem.Put<u16>(ROOM, 0x306);
-	const auto at = [&mem](float z, s32 last) {
+	const auto at = [&](float z, s32 last) {
 		mem.Put(PLAYER + 0x48, z);
 		const Frame f = Sample(GAME, mem.Bytes(), false, last);
 		EXPECT_EQ(f[Room], f[Scene] == 6 ? 4 : 0) << "the room's place in the list of that map";
@@ -376,12 +399,12 @@ TEST(ResidentEvil4, AHallOnTwoMapsStaysOnOneCloseToTheBorder)
 	EXPECT_EQ(at(900, 7), 6);
 }
 
-TEST(ResidentEvil4, ItsLifeMeterComesBackWithoutItsList)
+TEST_P(ResidentEvil4, ItsLifeMeterComesBackWithoutItsList)
 {
-	ExpectItemsComeBackWithout(GAME, Playing().Bytes(), 0x425a78, 0);
+	ExpectItemsComeBackWithout(GAME, Playing().Bytes(), OWN + 0x425a78, 0);
 }
 
-TEST(ResidentEvil4, TakesOnlyItsLifeMeterOffTheScreen)
+TEST_P(ResidentEvil4, TakesOnlyItsLifeMeterOffTheScreen)
 {
 	GuestMemory mem = Playing();
 	ExpectTheReaderDoesNotNotice(GAME, mem.Bytes());
@@ -398,12 +421,12 @@ TEST(ResidentEvil4, TakesOnlyItsLifeMeterOffTheScreen)
 
 	// In a film the game hides the meter by a word of its own. That one must stay when the gauges go away in the middle of
 	// the film and the meter gets its own value back.
-	mem.Put<u32>(0x425a58, 0x40002800);
+	mem.Put<u32>(OWN + 0x425a58, 0x40002800);
 	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ALL, false));
 	EXPECT_EQ(kind(), 0x02ff0002u);
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(kind(), 0x02ff0001u);
-	EXPECT_EQ(mem.Bytes()[0x425a58 + 3], 0x40);
+	EXPECT_EQ(mem.Bytes()[OWN + 0x425a58 + 3], 0x40);
 
 	mem = Playing();
 	mem.Put<u32>(KIND, 0x02ff0002); // from a state that was saved with the gauges on
@@ -417,6 +440,12 @@ TEST(ResidentEvil4, TakesOnlyItsLifeMeterOffTheScreen)
 	mem = Playing();
 	mem.Put<u8>(ELEMENTS + 0x510, 0xff);
 	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ALL, false)) << "no meter there";
+	mem.Put<u8>(ELEMENTS + 0x510, 0x0c);
+	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ALL, false)) << "an element that is not in use";
+	mem = Playing();
+	mem.Put<u32>(OWN + 0x425a38, 0x2800);
+	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ALL, false)) << "no gauges yet";
+	EXPECT_EQ(kind(), 0x02ff0001u);
 }
 
 namespace
@@ -487,7 +516,7 @@ namespace
 		return at;
 	}
 
-	constexpr u32 MODELS = 0xe5b000, MODELS_SIZE = 0xda000;
+	constexpr u32 MODELS_SIZE = 0xda000;
 
 	/// A handgun whose model fills the middle square of its three columns, and rounds that share the model of another item.
 	std::vector<u8> ItemModels()
@@ -502,7 +531,7 @@ namespace
 		return data;
 	}
 
-	std::vector<Picture> DrawItems(const std::vector<u8>& models, GuestMemory mem = Playing())
+	std::vector<Picture> ResidentEvil4::DrawItems(const std::vector<u8>& models, GuestMemory mem) const
 	{
 		std::ranges::copy(models, mem.Bytes().begin() + MODELS);
 		std::vector<Snapshot> shots = TexturesInMemory(GAME, ~DISC_PART);
@@ -546,7 +575,7 @@ namespace
 
 	/// The fourth area's file: two rooms, both turned by 90 degrees. The second is out of shape: its second triangle is
 	/// twice as long on the map as it should be.
-	constexpr u32 AREA = 4, AREA_SECTOR = 856490, AREA_SIZE = 152768, AREA_CHECKSUM = 0x292eb1f2;
+	constexpr u32 AREA = 4, AREA_FILE = 1213, AREA_SECTOR = 1500, AREA_SIZE = 152768, AREA_CHECKSUM = 0x292eb1f2;
 
 	std::vector<u8> AreaFile()
 	{
@@ -578,9 +607,34 @@ namespace
 		ForceChecksum(data, AREA_CHECKSUM);
 		return data;
 	}
+
+	/// A disc with that file in its archive, which starts with a list of the files.
+	Disc DiscWithArea()
+	{
+		constexpr u32 archive = 1000, folder = 30;
+		Disc disc;
+		const auto name = [&disc](u32 directory, const std::string& name, u32 sector, u32 size) {
+			std::vector<u8>& entry = disc.Add(directory, 2048);
+			entry[0] = 48;
+			Put(entry, 2, sector);
+			Put(entry, 10, size);
+			entry[32] = static_cast<u8>(name.size());
+			std::ranges::copy(name, entry.begin() + 33);
+		};
+		std::vector<u8>& volume = disc.Add(16, 2048);
+		std::memcpy(&volume[1], "CD001", 5);
+		Put<std::array<u32, 3>>(volume, 156 + 2, {20, 0, 2048});
+		name(20, "DATA", folder, 2048);
+		name(folder, "BIO4DAT.AFS;1", archive, 0x5ba00000);
+		std::vector<u8>& list = disc.Add(archive, 0);
+		for (u32 i = 0; i < 2628; i++)
+			Put<std::array<u32, 2>>(list, 8 + i * 8, {(i == AREA_FILE ? AREA_SECTOR - archive : 1000 + i) * 2048, i == AREA_FILE ? AREA_SIZE : 5});
+		disc.Add(AREA_SECTOR, 0) = AreaFile();
+		return disc;
+	}
 } // namespace
 
-TEST(ResidentEvil4, DrawsTheItemsFromTheirModels)
+TEST_P(ResidentEvil4, DrawsTheItemsFromTheirModels)
 {
 	const std::vector<Picture> pictures = DrawItems(ItemModels());
 	ASSERT_EQ(pictures.size(), 2u);
@@ -602,7 +656,7 @@ TEST(ResidentEvil4, DrawsTheItemsFromTheirModels)
 	}
 }
 
-TEST(ResidentEvil4, TheItemsComeWithTheirSizes)
+TEST_P(ResidentEvil4, TheItemsComeWithTheirSizes)
 {
 	GuestMemory mem = Playing();
 	std::ranges::copy(ItemModels(), mem.Bytes().begin() + MODELS);
@@ -614,7 +668,24 @@ TEST(ResidentEvil4, TheItemsComeWithTheirSizes)
 	EXPECT_EQ(Numbers(out.pictures, "itemsizes"), expected);
 }
 
-TEST(ResidentEvil4, ACornerCanBeginANewStrip)
+TEST_P(ResidentEvil4, FindsTheItemsAfterTheRestOfTheMenu)
+{
+	// The European one is larger in Italian.
+	const std::vector<u8> models = ItemModels();
+	GuestMemory mem = Playing();
+	const u32 end = MEMORY_SIZE - MODELS_SIZE + 0x800 - MENU; // the last of the items would be after the end of memory
+	mem.Put<u32>(MENU + end, 408);
+	for (const u32 size : {0u, 0x6c000u, end, 0x01200000u, 0xf0000000u})
+	{
+		mem.Put<u32>(OWN + 0x4177c4, size);
+		EXPECT_TRUE(DrawItems({}, mem).empty()) << std::hex << size;
+	}
+	mem.Put<u32>(OWN + 0x4177c4, 0x6c000);
+	std::ranges::copy(models, mem.Bytes().begin() + MENU + 0x6c000);
+	EXPECT_EQ(DrawItems({}, mem).size(), 2u);
+}
+
+TEST_P(ResidentEvil4, ACornerCanBeginANewStrip)
 {
 	std::vector<u8> models = ItemModels();
 	u32 gun;
@@ -627,7 +698,7 @@ TEST(ResidentEvil4, ACornerCanBeginANewStrip)
 	EXPECT_EQ(p.pixels[(CASE_SQUARE - 5) * p.width + 2 * CASE_SQUARE - 5], 0u);
 }
 
-TEST(ResidentEvil4, TheNearerPartOfAnItemCoversTheOther)
+TEST_P(ResidentEvil4, TheNearerPartOfAnItemCoversTheOther)
 {
 	std::vector<u8> models = ItemModels();
 	const std::vector<Corner> two = {{-25, 50, 10, 0, 0}, {25, 50, 10, 256, 0}, {-25, 0, 10, 0, 256}, {25, 0, 10, 256, 256},
@@ -644,7 +715,7 @@ TEST(ResidentEvil4, TheNearerPartOfAnItemCoversTheOther)
 	EXPECT_EQ(pictures[1].pixels[20 * pictures[1].width + CASE_SQUARE + 20], 0xff492412u);
 }
 
-TEST(ResidentEvil4, LeavesOutAModelThatDoesNotHoldTogether)
+TEST_P(ResidentEvil4, LeavesOutAModelThatDoesNotHoldTogether)
 {
 	const std::vector<u8> good = ItemModels();
 	u32 gun, skin;
@@ -675,7 +746,7 @@ TEST(ResidentEvil4, LeavesOutAModelThatDoesNotHoldTogether)
 	EXPECT_TRUE(DrawItems(none).empty());
 }
 
-TEST(ResidentEvil4, LeavesOutATextureThatEndsAfterTheModels)
+TEST_P(ResidentEvil4, LeavesOutATextureThatEndsAfterTheModels)
 {
 	std::vector<u8> models = ItemModels();
 	u32 skin;
@@ -688,7 +759,7 @@ TEST(ResidentEvil4, LeavesOutATextureThatEndsAfterTheModels)
 }
 
 /// A model can hold together and still be so large that nobody would see the end of its drawing.
-TEST(ResidentEvil4, LeavesOutAModelThatTakesTooLong)
+TEST_P(ResidentEvil4, LeavesOutAModelThatTakesTooLong)
 {
 	const std::vector<Corner> square = {{-25, 50, 0, 0, 0}, {25, 50, 0, 256, 0}, {-25, 0, 0, 0, 256}, {25, 0, 0, 256, 256}};
 	std::vector<Corner> sheet; // each of its 83 triangles goes from one corner of the picture to the other
@@ -697,7 +768,7 @@ TEST(ResidentEvil4, LeavesOutAModelThatTakesTooLong)
 	const std::vector<Corner> points(85, Corner{}); // 83 triangles without a size
 
 	// The gun gets a model with this many materials, and each of them draws the same strips.
-	const auto is_drawn = [](const std::vector<Corner>& strip, u16 materials, u8 strips) {
+	const auto is_drawn = [this](const std::vector<Corner>& strip, u16 materials, u8 strips) {
 		std::vector<u8> models = ItemModels();
 		std::vector<u8> one;
 		PutModel(one, {}, strip, 1);
@@ -733,12 +804,12 @@ TEST(ResidentEvil4, LeavesOutAModelThatTakesTooLong)
 	{
 		PutPlace(models, 0, 2 * item, model);
 		PutPlace(models, 0, 2 * item + 1, skin);
-		mem.Put(0x326de8 + item * 0x58, std::array<u16, 3>{static_cast<u16>(item), 0, 3 | 2 << 8});
+		mem.Put(OWN + 0x326de8 + item * 0x58, std::array<u16, 3>{static_cast<u16>(item), 0, 3 | 2 << 8});
 	}
 	EXPECT_EQ(DrawItems(models, std::move(mem)).size(), 7u);
 }
 
-TEST(ResidentEvil4, StopsAtTheNextItemWhenThePicturesAreNotWantedAnyMore)
+TEST_P(ResidentEvil4, StopsAtTheNextItemWhenThePicturesAreNotWantedAnyMore)
 {
 	std::vector<u8> models = ItemModels();
 	PutPlace(models, 0, 2 * HANDGUN_AMMO + 1, PutTextures(models, 0) + 4); // no textures
@@ -755,7 +826,7 @@ TEST(ResidentEvil4, StopsAtTheNextItemWhenThePicturesAreNotWantedAnyMore)
 	EXPECT_EQ(asked, (std::vector<std::string>{"itemsizes", ""})) << "after the first item, which has no picture";
 }
 
-TEST(ResidentEvil4, SurvivesModelsOfNonsense)
+TEST_P(ResidentEvil4, SurvivesModelsOfNonsense)
 {
 	std::mt19937 random(4);
 	const std::vector<u8> good = ItemModels();
@@ -769,10 +840,9 @@ TEST(ResidentEvil4, SurvivesModelsOfNonsense)
 	}
 }
 
-TEST(ResidentEvil4, DrawsTheMapOfAnAreaFromTheDisc)
+TEST_P(ResidentEvil4, DrawsTheMapOfAnAreaFromTheDisc)
 {
-	Disc disc;
-	disc.Add(AREA_SECTOR, AREA_SIZE) = AreaFile();
+	Disc disc = DiscWithArea();
 	Collector out;
 	ASSERT_TRUE(PublishDisc(GAME, disc.Reader(), out.Sink(), AREA));
 	ASSERT_EQ(out.pictures.size(), 5u);
@@ -805,10 +875,9 @@ TEST(ResidentEvil4, DrawsTheMapOfAnAreaFromTheDisc)
 	EXPECT_EQ(on_map(3, 0, 10000), (Place{2000, 100}));
 }
 
-TEST(ResidentEvil4, ReadsNoMapWithoutAnAreaOrFromAnotherDisc)
+TEST_P(ResidentEvil4, ReadsNoMapWithoutAnAreaOrFromAnotherDisc)
 {
-	Disc disc;
-	disc.Add(AREA_SECTOR, AREA_SIZE) = AreaFile();
+	Disc disc = DiscWithArea();
 	Collector out;
 	EXPECT_TRUE(PublishDisc(GAME, disc.Reader(), out.Sink(), 0));
 	EXPECT_FALSE(PublishDisc(GAME, disc.Reader(), out.Sink(), 26));
@@ -822,4 +891,6 @@ TEST(ResidentEvil4, ReadsNoMapWithoutAnAreaOrFromAnotherDisc)
 	disc.At(AREA_SECTOR)[1000] ^= 1;
 	EXPECT_FALSE(PublishDisc(GAME, disc.Reader(), one.Sink(), AREA));
 	EXPECT_EQ(one.pictures.size(), 1u) << "it stops when nobody wants the map any more";
+	disc.At(30)[33] = 'C';
+	EXPECT_FALSE(PublishDisc(GAME, disc.Reader(), one.Sink(), AREA)) << "no archive";
 }
