@@ -1277,7 +1277,7 @@ TEST(GamePanelArt, EuropeanScarfaceFindsTheArchiveAndChecksThePictures)
 	Collector out;
 	EXPECT_FALSE(PublishDisc(EUROPE, disc.Reader(), out.Sink(), 3));
 
-	constexpr u32 DIRECTORY = 20, SIZE = 2048, ARCHIVE = 30000, LENGTH = 573000 * 2048;
+	constexpr u32 DIRECTORY = 20, SIZE = 2048, ARCHIVE = 30000, LENGTH = 572868 * 2048;
 	auto& volume = disc.Add(16, 2048);
 	std::memcpy(&volume[1], "CD001", 5);
 	std::memcpy(&volume[158], &DIRECTORY, 4);
@@ -1302,6 +1302,22 @@ TEST(GamePanelArt, EuropeanScarfaceFindsTheArchiveAndChecksThePictures)
 	ASSERT_FALSE(out.pictures.empty());
 	EXPECT_EQ(out.pictures.front().name, "weapon13");
 	EXPECT_EQ(Whole(out.pictures).width, 192);
+
+	// A complete file is present, but the directory entry no longer covers its sectors.
+	for (const auto& [start, size] : {std::pair(ARCHIVE, LENGTH - 2048), {0u, LENGTH}, {0xfff80000u, LENGTH}})
+	{
+		std::memcpy(&root[2], &start, 4);
+		std::memcpy(&root[10], &size, 4);
+		const SectorReader directory_only = [&](u32 sector, std::span<u8> bytes) {
+			EXPECT_TRUE(sector == 16 || sector == DIRECTORY);
+			return disc.Reader()(sector, bytes);
+		};
+		Collector refused;
+		EXPECT_FALSE(PublishDisc(EUROPE, directory_only, refused.Sink(), 3));
+		EXPECT_TRUE(refused.pictures.empty());
+	}
+	std::memcpy(&root[2], &ARCHIVE, 4);
+	std::memcpy(&root[10], &LENGTH, 4);
 
 	Collector one;
 	one.limit = 1;

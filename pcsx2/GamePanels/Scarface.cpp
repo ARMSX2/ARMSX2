@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <string_view>
 #include <utility>
@@ -1138,8 +1139,11 @@ namespace GamePanels
 		bool PublishEurope(const SectorReader& read, s32 scene, const Publish& publish)
 		{
 			const DiscFile file = FindFile(read, "CEMENT.RCF");
-			constexpr u32 TUTORIAL_END = 572865 + 3;
-			return file.sector && file.size / 2048 >= TUTORIAL_END && PublishAll({read, file.sector}, scene, publish);
+			// The tutorial map occupies the last three sectors used by the panel.
+			constexpr u32 LAST = 572865 + 2;
+			if (file.size / 2048 <= LAST || file.sector > std::numeric_limits<u32>::max() - LAST)
+				return false;
+			return PublishAll({read, file.sector}, scene, publish);
 		}
 
 		bool PublishScarface(const SectorReader& read, s32 scene, const Publish& publish)
