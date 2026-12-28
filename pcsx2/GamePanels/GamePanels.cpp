@@ -174,6 +174,8 @@ namespace GamePanels
 			{"SLUS-20001", 0x67454C1E, Game::TekkenTag, TEKKEN_TAG_PANEL},
 			{"SCES-50001", 0xD07E8F35, Game::TekkenTagEurope, TEKKEN_TAG_EUROPE_PANEL},
 			{"SLPS-20015", 0x06979F19, Game::TekkenTagJapan, TEKKEN_TAG_JAPAN_PANEL},
+			{"SCUS-97167", 0x2D368982, Game::PaRappa2, PARAPPA_2_PANEL},
+			{"SCES-50408", 0x326339BF, Game::PaRappa2Europe, PARAPPA_2_EU_PANEL},
 		};
 	} // namespace
 
