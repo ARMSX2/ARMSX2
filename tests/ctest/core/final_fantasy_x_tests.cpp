@@ -27,6 +27,9 @@ namespace
 	constexpr Edition US = {Game::FinalFantasyX, 0x3162e0, 0x314130, 0x314132, 0x672c2c, 0x3217b0, 0x3217f0, 0x3220b4, 0x6763a8, 0x3160eb, 0x674000,
 		0x674080, 20, 0x646360, 0x5721d0, 0x310710, 0x64ec40, 0x64f2d4, 0x64f2d8, 0xf63f749f, 0x310760, 0x310778, 0x310780, 0x321124, 0x321184,
 		0xc40, 0x240, 0x244, 0x268, 0x26e, 0x27c, 0x280, 0x2b2, 0x2b4, 0x2c2, 0x33c, 0xa80, 0xa85};
+	constexpr Edition EARLIER_US = {Game::FinalFantasyXEarlier, 0x31af90, 0x318e00, 0x318e02, 0x66d730, 0x325bd0, 0x325c10, 0x3264d4, 0x670c28, 0x31adbb,
+		0x66e880, 0x66e900, 20, 0x64fbe0, 0x57bb50, 0x3153e0, 0x659100, 0x3255a4, 0x3255a8, 0xf63f749f, 0x315430, 0x315448, 0x315450, 0x3254ac,
+		0x32550c, 0xbf0, 0x218, 0x21c, 0x240, 0x246, 0x254, 0x258, 0x28a, 0x28c, 0x29a, 0x314, 0xa34, 0xa39};
 	constexpr Edition INTERNATIONAL = {Game::FinalFantasyXInternational, 0x319150, 0x316f80, 0x316f82, 0x68e9dc, 0x324620, 0x324660, 0x324f24, 0x6921d8,
 		0x318f43, 0x68fdb0, 0x68fe30, 24, 0x662070, 0x58df58, 0x313350, 0x66aa04, 0x66b094, 0x66b098, 0x94ec0a2f, 0x3133a0, 0x3133b8, 0x3133c0,
 		0x323f94, 0x323ff4, 0xc50, 0x254, 0x258, 0x27c, 0x282, 0x290, 0x294, 0x2c6, 0x2c8, 0x2d6, 0x350, 0xa88, 0xa8d};
@@ -317,8 +320,8 @@ namespace
 		}
 	};
 
-	INSTANTIATE_TEST_SUITE_P(Discs, FinalFantasyX, testing::Values(&US, &INTERNATIONAL),
-		[](const auto& info) { return info.param == &US ? "US" : "International"; });
+	INSTANTIATE_TEST_SUITE_P(Discs, FinalFantasyX, testing::Values(&US, &EARLIER_US, &INTERNATIONAL),
+		[](const auto& info) { return info.param == &US ? "US" : info.param == &EARLIER_US ? "EarlierUS" : "International"; });
 } // namespace
 
 TEST_P(FinalFantasyX, ReadsThePartyOnItsWay)
@@ -405,15 +408,19 @@ TEST_P(FinalFantasyX, LeavesOutTheNamesOfEnemiesInJapanese)
 	EXPECT_EQ(TextOf(mem.Read(game), Points + FANTASY_REST, FANTASY_PLACE_SIZE), "Djose - Pilgrimage Road") << "it is there in English too";
 }
 
-TEST_P(FinalFantasyX, IsNotReadAsTheOtherProgram)
+TEST_P(FinalFantasyX, IsNotReadAsAnotherProgram)
 {
-	const Game other = international ? US.game : INTERNATIONAL.game;
-	for (const GuestMemory& shown : {Walking(), Fighting()})
+	for (const Edition* other : {&US, &EARLIER_US, &INTERNATIONAL})
 	{
-		ExpectInvalid(shown, other, "what this one has is elsewhere there");
-		GuestMemory mem = shown;
-		EXPECT_FALSE(OwnDisplay().Update(other, mem.Bytes(), ALL, false));
-		EXPECT_EQ(mem.Bytes(), shown.Bytes());
+		if (other == &p)
+			continue;
+		for (const GuestMemory& shown : {Walking(), Fighting()})
+		{
+			ExpectInvalid(shown, other->game, "what this one has is elsewhere there");
+			GuestMemory mem = shown;
+			EXPECT_FALSE(OwnDisplay().Update(other->game, mem.Bytes(), ALL, false));
+			EXPECT_EQ(mem.Bytes(), shown.Bytes());
+		}
 	}
 }
 

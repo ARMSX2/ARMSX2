@@ -115,6 +115,7 @@ namespace GamePanels
 		MostWantedBlack,
 		HotShotsGolfFore,
 		FinalFantasyXInternational,
+		FinalFantasyXEarlier,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Final Fantasy X, SLUS-20312, and Final Fantasy X International, SLPS-25088. The program and what a saved game holds are at
-// fixed addresses, which are others in each of the two. The fighters are there only during a fight, and a place's floor and its
+// Final Fantasy X, SLUS-20312, of which there are two programs, and Final Fantasy X International, SLPS-25088. The program and
+// what a saved game holds are at fixed addresses, which are others in each of the three. The fighters are there only during a fight, and a place's floor and its
 // figures belong to the place; both are found through pointers.
 
 #include "GamePanels/Panel.h"
@@ -21,7 +21,7 @@ namespace GamePanels
 {
 	namespace
 	{
-		/// Where a program has its values, and in what its records differ from those of the other one.
+		/// Where a program has its values, and in what its records differ from those of the others.
 		struct Program
 		{
 			u32 saved; // what a saved game holds
@@ -36,7 +36,7 @@ namespace GamePanels
 			u32 map_on, map_waits, map_comes; // whether the small map is on, how long it waits, and how long it takes to come in
 			u32 party_place, turns_place; // where the game draws the lines of the party and the window of turns
 			u32 fighter_size, row_size;
-			u32 longer; // how much more room a fighter's names have: all that comes after them lies that much farther on
+			s32 longer; // how much more there is in a fighter's record before his values than in US: they lie that much farther on
 			u32 at_front; // in a fighter's record, whether he is at the front. Five bytes on, whether he is kept out of the fight
 			/// In a fighter's record, whether its name is in Latin letters in every language. 0 for a program that has only one.
 			u32 latin;
@@ -50,6 +50,14 @@ namespace GamePanels
 			.faces = 0x64f2d4, .palettes = 0x64f2d8, .faces_sum = 0xf63f749f,
 			.map_on = 0x310760, .map_waits = 0x310778, .map_comes = 0x310780, .party_place = 0x321124, .turns_place = 0x321184,
 			.fighter_size = 0xc40, .row_size = 20, .longer = 0, .at_front = 0xa80, .latin = 0, .accents = false,
+		};
+		constexpr Program EARLIER_US = {
+			.saved = 0x31af90, .fight = 0x318e00, .coming = 0x318e02, .windows = 0x66d730, .set_up = 0x325bd0, .offered = 0x325c10,
+			.choosing = 0x3264d4, .front = 0x670c28, .waiting = 0x31adbb, .turns = 0x66e880, .rows = 0x66e900,
+			.fighters = 0x64fbe0, .event = 0x57bb50, .guide = 0x3153e0, .texts = 0x659100,
+			.faces = 0x3255a4, .palettes = 0x3255a8, .faces_sum = 0xf63f749f,
+			.map_on = 0x315430, .map_waits = 0x315448, .map_comes = 0x315450, .party_place = 0x3254ac, .turns_place = 0x32550c,
+			.fighter_size = 0xbf0, .row_size = 20, .longer = -0x28, .at_front = 0xa34, .latin = 0, .accents = false,
 		};
 		constexpr Program INTERNATIONAL = {
 			.saved = 0x319150, .fight = 0x316f80, .coming = 0x316f82, .windows = 0x68e9dc, .set_up = 0x324620, .offered = 0x324660,
@@ -661,5 +669,6 @@ namespace GamePanels
 	} // namespace
 
 	constexpr Panel FINAL_FANTASY_X_PANEL = PANEL<US>;
+	constexpr Panel FINAL_FANTASY_X_EARLIER_PANEL = PANEL<EARLIER_US>;
 	constexpr Panel FINAL_FANTASY_X_INTERNATIONAL_PANEL = PANEL<INTERNATIONAL>;
 } // namespace GamePanels
