@@ -1976,6 +1976,35 @@ static bool ipuSETVQ(u32 val)
 	return true;
 }
 
+// pos[0] counts 64-bit input words in save states.
+template <typename T>
+static bool ReadMacroblock(T& block)
+{
+	constexpr int words = sizeof(T) / 8;
+	int& pos = ipu_cmd.pos[0];
+	u8* bytes = reinterpret_cast<u8*>(&block);
+	IPU_Fifo_Input& in = ipu_fifo.in;
+
+	constexpr int fifo_words = sizeof(in.data) / 8;
+	if (g_BP.BP == 0 && g_BP.FP == 0 && g_BP.IFC == 8 && in.readpos == 0 && words - pos >= fifo_words)
+	{
+		std::memcpy(bytes + pos * 8, in.data, sizeof(in.data));
+		pos += fifo_words;
+
+		// Advance through the last quadword as usual to request DMA and prefetch the next word.
+		in.readpos = std::size(in.data) - 4;
+		g_BP.IFC = 1;
+		g_BP.Advance(128);
+	}
+
+	for (; pos < words; pos++)
+	{
+		if (!getBits64(bytes + pos * 8, 1))
+			return false;
+	}
+	return true;
+}
+
 template <typename T>
 static bool SendMacroblock(const T& block)
 {
@@ -1996,18 +2025,13 @@ static bool SendMacroblock(const T& block)
 
 __ri static bool ipuCSC(tIPU_CMD_CSC csc)
 {
-	csc.log_from_YCbCr();
-
 	for (; ipu_cmd.index < (int)csc.MBC; ipu_cmd.index++)
 	{
 		// A full output FIFO can stall even the first write. Completed input means the saved RGB block is ready.
-		if (ipu_cmd.pos[0] < 48)
+		if (ipu_cmd.pos[0] < (int)sizeof(macroblock_8) / 8)
 		{
-			for (; ipu_cmd.pos[0] < 48; ipu_cmd.pos[0]++)
-			{
-				if (!getBits64((u8*)&decoder.mb8 + 8 * ipu_cmd.pos[0], 1))
-					return false;
-			}
+			if (!ReadMacroblock(decoder.mb8))
+				return false;
 
 			ipu_csc(decoder.mb8, decoder.rgb32, 0);
 			if (csc.OFM)
@@ -2023,17 +2047,12 @@ __ri static bool ipuCSC(tIPU_CMD_CSC csc)
 
 __ri static bool ipuPACK(tIPU_CMD_CSC csc)
 {
-	csc.log_from_RGB32();
-
 	for (; ipu_cmd.index < (int)csc.MBC; ipu_cmd.index++)
 	{
 		if (ipu_cmd.pos[0] < (int)sizeof(macroblock_rgb32) / 8)
 		{
-			for (; ipu_cmd.pos[0] < (int)sizeof(macroblock_rgb32) / 8; ipu_cmd.pos[0]++)
-			{
-				if (!getBits64((u8*)&decoder.rgb32 + 8 * ipu_cmd.pos[0], 1))
-					return false;
-			}
+			if (!ReadMacroblock(decoder.rgb32))
+				return false;
 
 			ipu_dither(decoder.rgb32, decoder.rgb16, csc.DTE);
 		}
