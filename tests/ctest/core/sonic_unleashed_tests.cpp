@@ -17,9 +17,28 @@ using namespace GamePanelTest;
 
 namespace
 {
-	constexpr Game GAME = Game::SonicUnleashed;
+	struct Edition
+	{
+		Game game;
+		u32 manager, display, map, map_name, draw_map, nothing, list, fills, missions, medals, paused;
+	};
+	constexpr Edition US = {Game::SonicUnleashed, 0x875ed0, 0x7a63a0, 0x8739a0, 0x814290, 0x4e5e40, 0x4e48b0,
+		0x89b424, 0x3caab4, 0x876ef8, 0x8922f0, 0xcbefc4};
+	constexpr Edition EUROPE = {Game::SonicUnleashedEurope, 0x875f50, 0x7a6420, 0x873a20, 0x814310, 0x4e5eb0, 0x4e4920,
+		0x89b4a4, 0x3cab04, 0x876f78, 0x892370, 0x910004};
+
+	class SonicUnleashed : public testing::TestWithParam<Edition>
+	{
+	protected:
+		const Game GAME = GetParam().game;
+	};
+
+	INSTANTIATE_TEST_SUITE_P(Discs, SonicUnleashed, testing::Values(US, EUROPE));
+
+	const Edition& Program() { return SonicUnleashed::GetParam(); }
+
 	constexpr u32 MANAGER = 0x500000, D = 0x1502000, PROJECTS = 0x501000, PROJECT = 0x501100, MEDALS = 0x501200;
-	constexpr u32 NODES = 0x510000, NODE = 0x200, NAMES = 0x7a0000, FILLS = 0x3caab4, DRAWN = 0x1060008c, SKIPPED = 0x1000008c;
+	constexpr u32 NODES = 0x510000, NODE = 0x200, NAMES = 0x7a0000, DRAWN = 0x1060008c, SKIPPED = 0x1000008c;
 	constexpr u32 MAP = 0x1300000, MATRICES = 0x1301000, MODELS = 0x1310000, ALWAYS_DONE = 0x800bf;
 
 	/// All parts, those of the gauges in the order of their names as in the game, and then the medals.
@@ -69,14 +88,19 @@ namespace
 	GuestMemory Bare()
 	{
 		GuestMemory mem;
-		mem.Put(0x875ed0, MANAGER);
+		mem.Put(Program().manager, MANAGER);
+		if (Program().game == EUROPE.game)
+		{
+			mem.Put<u32>(0x875f58, 0x900000);
+			mem.Put<u32>(0x900050, 0x910000);
+		}
 		mem.Put(MANAGER + 0x50, D);
-		mem.Put(D + 0x880, 0x7a63a0);
+		mem.Put(D + 0x880, Program().display);
 		mem.Put<u8>(D + 0xa45, 1);
 		mem.Put(D + 0x86c, PROJECTS);
 		mem.Put(PROJECTS, PROJECT);
 		mem.Put(PROJECT + 0x14, Tree(mem, 0, u32(PARTS.size())));
-		mem.Put(FILLS, DRAWN);
+		mem.Put(Program().fills, DRAWN);
 		return mem;
 	}
 
@@ -164,9 +188,9 @@ namespace
 		mem.Put(D + 0xc04, 45.7f);
 		mem.Put(D + 0xb94, 0.97f);
 		mem.Put(D + 0xb98, 0.25f);
-		mem.Put(0x8739a0, MAP);
-		mem.Put(MAP, 0x814290);
-		mem.Put(MAP + 0x44, 0x4e5e40);
+		mem.Put(Program().map, MAP);
+		mem.Put(MAP, Program().map_name);
+		mem.Put(MAP + 0x44, Program().draw_map);
 		const u32 objects[] = {FLOOR, RING, ARROW};
 		for (u32 i = 0; i < 3; i++)
 		{
@@ -192,8 +216,8 @@ namespace
 		PutPart(mem, SUN, "cp_smedal_count", 0, 0);
 		for (const u32 part : {SUN, MOON})
 			mem.Put<u32>(LayerOf(part) + 0x28, 0);
-		mem.Put<u8>(0x8922f0, 3);
-		mem.Put<u8>(0x8922f1, 7);
+		mem.Put<u8>(Program().medals, 3);
+		mem.Put<u8>(Program().medals + 1, 7);
 		return mem;
 	}
 
@@ -204,10 +228,17 @@ namespace
 		return value;
 	}
 
-	s32 Value(const GuestMemory& mem, u32 value) { return mem.Read(GAME)[Points + value]; }
+	s32 Value(const GuestMemory& mem, u32 value) { return mem.Read(Program().game)[Points + value]; }
 } // namespace
 
-TEST(GamePanels, SonicUnleashedShowsWhatTheGameShows)
+TEST(GamePanels, SonicUnleashedRecognizesTheEuropeanProgram)
+{
+	EXPECT_EQ(Identify("SLES-55380", 0x8C913264), Game::SonicUnleashedEurope);
+	EXPECT_EQ(Identify("SLES-55380", 0xFB236A46), Game::None);
+	EXPECT_EQ(Identify("SLUS-21846", 0x8C913264), Game::None);
+}
+
+TEST_P(SonicUnleashed, ShowsWhatTheGameShows)
 {
 	const Frame day = ByDay().Read(GAME), night = ByNight().Read(GAME), temple = InTemple().Read(GAME);
 	ASSERT_EQ(day[Valid], 1);
@@ -230,7 +261,7 @@ TEST(GamePanels, SonicUnleashedShowsWhatTheGameShows)
 	}
 }
 
-TEST(GamePanels, SonicUnleashedHasOnlyThePartsOnTheScreen)
+TEST_P(SonicUnleashed, HasOnlyThePartsOnTheScreen)
 {
 	const std::pair<const char*, s32> SHOWS[] = {{"cp_rec_time", UNLEASHED_CLOCK}, {"cp_rank_time", UNLEASHED_TARGET}, {"cp_sonic_count", UNLEASHED_LIVES},
 		{"cp_ring_counter", UNLEASHED_BOOST}};
@@ -248,8 +279,8 @@ TEST(GamePanels, SonicUnleashedHasOnlyThePartsOnTheScreen)
 	{
 		GuestMemory mem = ByDay();
 		Show(mem, {name});
-		mem.Put<s32>(0x876ef8, 98);
-		mem.Put<s32>(0x876efc, 100);
+		mem.Put<s32>(Program().missions, 98);
+		mem.Put<s32>(Program().missions + 4, 100);
 		EXPECT_EQ(Value(mem, UNLEASHED_PARTS), 0x1f);
 		EXPECT_EQ(Value(mem, UNLEASHED_COUNT), 98);
 		EXPECT_EQ(Value(mem, UNLEASHED_GOAL), 100);
@@ -264,7 +295,7 @@ TEST(GamePanels, SonicUnleashedHasOnlyThePartsOnTheScreen)
 	EXPECT_EQ(Value(mem, UNLEASHED_PARTS), 0xa0);
 }
 
-TEST(GamePanels, SonicUnleashedIsInAHurryOnlyWhenItsClockRunsDown)
+TEST_P(SonicUnleashed, IsInAHurryOnlyWhenItsClockRunsDown)
 {
 	const struct
 	{
@@ -276,14 +307,14 @@ TEST(GamePanels, SonicUnleashedIsInAHurryOnlyWhenItsClockRunsDown)
 	for (const auto& [down, time, clock, expected] : CASES)
 	{
 		GuestMemory mem = ByDay();
-		mem.Put(0x876f00, down);
+		mem.Put(Program().missions + 8, down);
 		mem.Put(D + 0xc04, time);
 		mem.Put<u32>(LayerOf("cp_rec_time") + 0x28, clock ? 0 : 1);
 		EXPECT_EQ(Value(mem, UNLEASHED_PARTS) & UNLEASHED_HURRY, expected) << down << " " << time << " " << clock;
 	}
 }
 
-TEST(GamePanels, SonicUnleashedGoesByTheFirstOfTwoWithOneName)
+TEST_P(SonicUnleashed, GoesByTheFirstOfTwoWithOneName)
 {
 	// Each name is in the tree twice. The second one is only a pattern that never changes.
 	GuestMemory mem = ByDay();
@@ -303,7 +334,7 @@ TEST(GamePanels, SonicUnleashedGoesByTheFirstOfTwoWithOneName)
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
 }
 
-TEST(GamePanels, SonicUnleashedKeepsItsNumbersInTheirPlaces)
+TEST_P(SonicUnleashed, KeepsItsNumbersInTheirPlaces)
 {
 	const struct
 	{
@@ -321,7 +352,7 @@ TEST(GamePanels, SonicUnleashedKeepsItsNumbersInTheirPlaces)
 		mem.Put(address, value);
 		EXPECT_EQ(Value(mem, field), expected) << std::hex << address << " " << value;
 	}
-	const std::pair<u32, u32> COUNTS[] = {{D + 0xa54, UNLEASHED_LIFE_COUNT}, {D + 0xae4, UNLEASHED_RINGS}, {0x876ef8, UNLEASHED_COUNT}, {0x876efc, UNLEASHED_GOAL}};
+	const std::pair<u32, u32> COUNTS[] = {{D + 0xa54, UNLEASHED_LIFE_COUNT}, {D + 0xae4, UNLEASHED_RINGS}, {Program().missions, UNLEASHED_COUNT}, {Program().missions + 4, UNLEASHED_GOAL}};
 	for (const auto& [address, field] : COUNTS)
 	{
 		GuestMemory mem = ByDay();
@@ -341,19 +372,39 @@ TEST(GamePanels, SonicUnleashedKeepsItsNumbersInTheirPlaces)
 	}
 }
 
-TEST(GamePanels, SonicUnleashedHasAPageOnlyInPlay)
+TEST_P(SonicUnleashed, HasAPageOnlyInPlay)
 {
 	const GuestMemory mem = ByDay();
-	ExpectRejected<u32>(mem, GAME, 0x875ed0, 0, "no windows");
+	ExpectRejected<u32>(mem, GAME, Program().manager, 0, "no windows");
 	ExpectRejected<u32>(mem, GAME, MANAGER + 0x50, 0, "no display");
 	ExpectRejected<u32>(mem, GAME, D + 0x880, 0x7a63a4, "not a display");
 	ExpectRejected<u8>(mem, GAME, D + 0xa45, 0, "the goal");
-	ExpectRejected<u32>(mem, GAME, 0xcbefc4, 1, "the pause menu");
+	ExpectRejected<u32>(mem, GAME, Program().paused, 1, "the pause menu");
 	ExpectRejected<u32>(mem, GAME, D + 0x86c, 0, "no scenes");
 	EXPECT_EQ(Bare().Read(GAME)[Valid], 0) << "nothing is on the screen";
 }
 
-TEST(GamePanels, SonicUnleashedLoadsThePicturesOfEachPlace)
+TEST_P(SonicUnleashed, ChecksThePauseMenu)
+{
+	GuestMemory mem = ByDay();
+	mem.Put<u32>(Program().paused, 2);
+	if (GAME == US.game)
+	{
+		EXPECT_FALSE(mem.Read(GAME)[Valid]);
+		return;
+	}
+	EXPECT_TRUE(mem.Read(GAME)[Valid]);
+	mem.Put<u32>(Program().paused, 3);
+	EXPECT_FALSE(mem.Read(GAME)[Valid]);
+	mem.Put<u32>(4, 1);
+	mem.Put<u32>(0x900050, 0);
+	EXPECT_TRUE(mem.Read(GAME)[Valid]);
+	mem.Put<u32>(0x50, 0x910000);
+	mem.Put<u32>(0x875f58, 0);
+	EXPECT_TRUE(mem.Read(GAME)[Valid]);
+}
+
+TEST_P(SonicUnleashed, LoadsThePicturesOfEachPlace)
 {
 	const s32 day = ByDay().Read(GAME)[Scene], night = ByNight().Read(GAME)[Scene];
 	EXPECT_GT(day, 0);
@@ -373,10 +424,10 @@ TEST(GamePanels, SonicUnleashedLoadsThePicturesOfEachPlace)
 	EXPECT_NE(next.Read(GAME)[Scene] >> 16, night >> 16) << "another stage";
 }
 
-TEST(GamePanels, SonicUnleashedKeepsTheFloorWhileTheMapIsAway)
+TEST_P(SonicUnleashed, KeepsTheFloorWhileTheMapIsAway)
 {
 	const s32 day = ByDay().Read(GAME)[Scene], night = ByNight().Read(GAME)[Scene];
-	const auto after = [](const GuestMemory& mem, s32 last) { return Sample(GAME, mem.Bytes(), false, last)[Scene]; };
+	const auto after = [this](const GuestMemory& mem, s32 last) { return Sample(GAME, mem.Bytes(), false, last)[Scene]; };
 	EXPECT_EQ(after(ByNight(), night), night);
 	EXPECT_EQ(after(ByNight(), day), night);
 	EXPECT_EQ(after(ByDay(), night), day) << "what another stage had does not stay";
@@ -389,7 +440,7 @@ TEST(GamePanels, SonicUnleashedKeepsTheFloorWhileTheMapIsAway)
 	}
 }
 
-TEST(GamePanels, SonicUnleashedHasNoMapThatDoesNotHoldTogether)
+TEST_P(SonicUnleashed, HasNoMapThatDoesNotHoldTogether)
 {
 	const GuestMemory good = ByNight();
 	const auto expect_none = [&](u32 address, u32 value, const char* why) {
@@ -397,7 +448,7 @@ TEST(GamePanels, SonicUnleashedHasNoMapThatDoesNotHoldTogether)
 		mem.Put(address, value);
 		EXPECT_EQ(Value(mem, UNLEASHED_PARTS), 0x21) << why;
 	};
-	expect_none(0x8739a0, 0, "no map");
+	expect_none(Program().map, 0, "no map");
 	expect_none(MAP, 0x814294, "not a map");
 	for (u32 i = 0; i < 3; i++)
 	{
@@ -413,7 +464,7 @@ TEST(GamePanels, SonicUnleashedHasNoMapThatDoesNotHoldTogether)
 	expect_none(FLOOR + 8, std::bit_cast<u32>(1e6f), "far away");
 }
 
-TEST(GamePanels, SonicUnleashedTakesItsDisplayOff)
+TEST_P(SonicUnleashed, TakesItsDisplayOff)
 {
 	constexpr u32 RINGS = Bit(Item::Money), GAUGES = Bit(Item::Energy);
 	struct Case
@@ -445,10 +496,10 @@ TEST(GamePanels, SonicUnleashedTakesItsDisplayOff)
 				EXPECT_EQ(WordAt(memory, LayerOf(name) + 0x28), off ? 2 : WordAt(good.Bytes(), LayerOf(name) + 0x28)) << name;
 				EXPECT_EQ(WordAt(memory, LayerOf(name) + 0x7c), off ? 0xbeu : ALWAYS_DONE) << name << " is worked out again";
 			}
-			EXPECT_EQ(WordAt(memory, FILLS), c.fills ? SKIPPED : DRAWN);
-			if (WordAt(good.Bytes(), 0x8739a0))
+			EXPECT_EQ(WordAt(memory, Program().fills), c.fills ? SKIPPED : DRAWN);
+			if (WordAt(good.Bytes(), Program().map))
 			{
-				EXPECT_EQ(WordAt(memory, MAP + 0x44), c.map ? 0x4e48b0u : 0x4e5e40u);
+				EXPECT_EQ(WordAt(memory, MAP + 0x44), c.map ? Program().nothing : Program().draw_map);
 				EXPECT_EQ(WordAt(memory, LayerOf(SUN) + 0x28), c.medals ? 2u : 0u);
 				EXPECT_EQ(WordAt(memory, LayerOf(MOON) + 0x28), c.medals ? 2u : 0u);
 			}
@@ -468,7 +519,7 @@ TEST(GamePanels, SonicUnleashedTakesItsDisplayOff)
 		EXPECT_TRUE(later.Update(GAME, memory, 0, false));
 		for (u32 part = 0; part < 60; part++)
 			EXPECT_EQ(WordAt(memory, LayerOf(part) + 0x28), WordAt(good.Bytes(), LayerOf(part) + 0x28)) << part;
-		EXPECT_EQ(WordAt(memory, FILLS), DRAWN);
+		EXPECT_EQ(WordAt(memory, Program().fills), DRAWN);
 		EXPECT_EQ(WordAt(memory, MAP + 0x44), WordAt(good.Bytes(), MAP + 0x44));
 	}
 	// The mission's counts.
@@ -483,7 +534,7 @@ TEST(GamePanels, SonicUnleashedTakesItsDisplayOff)
 	}
 }
 
-TEST(GamePanels, SonicUnleashedWritesNothingToALayerThatIsGone)
+TEST_P(SonicUnleashed, WritesNothingToALayerThatIsGone)
 {
 	// The display goes after a stage. What was the layer of its clock belongs to something else, which has a 2 there by chance.
 	constexpr u32 CLOCK = Bit(Item::Clock);
@@ -504,9 +555,9 @@ TEST(GamePanels, SonicUnleashedWritesNothingToALayerThatIsGone)
 	EXPECT_EQ(WordAt(still_there, LayerOf("cp_rec_time") + 0x28), 0u);
 }
 
-TEST(GamePanels, SonicUnleashedLeavesOtherThingsAlone)
+TEST_P(SonicUnleashed, LeavesOtherThingsAlone)
 {
-	const auto expect_untouched = [](u32 address, u32 value, u32 items, const char* why) {
+	const auto expect_untouched = [this](u32 address, u32 value, u32 items, const char* why) {
 		GuestMemory mem = ByNight();
 		mem.Put(address, value);
 		std::vector<u8> memory = mem.Bytes();
@@ -514,7 +565,7 @@ TEST(GamePanels, SonicUnleashedLeavesOtherThingsAlone)
 		EXPECT_FALSE(display.Update(GAME, memory, items, false)) << why;
 		EXPECT_EQ(memory, mem.Bytes()) << why;
 	};
-	expect_untouched(FILLS, 0x24020001, ~0u, "another program");
+	expect_untouched(Program().fills, 0x24020001, ~0u, "another program");
 	expect_untouched(D + 0x880, 0, ~0u, "not a display");
 	expect_untouched(LayerOf("cp_rec_time") + 0x28, 1, Bit(Item::Clock), "the game hides it itself");
 	expect_untouched(LayerOf("cp_rec_time") + 0x28, 7, Bit(Item::Clock), "no such number");
@@ -547,7 +598,7 @@ namespace
 		{"ecp_medal_num02", 32, 32, 4, 0xd90bba6c, 0x6ce57cbd},
 		{"ui_sun_medals", 128, 64, 8, 0x6cc762cb, 0},
 		{"ui_moon_medals", 128, 64, 8, 0x00993b7d, 0}};
-	constexpr u32 LIST = 0x89b424, ENTRIES = 0x600000, FILES = 0x1400000, FILE_SIZE = 0x9000;
+	constexpr u32 ENTRIES = 0x600000, FILES = 0x1400000, FILE_SIZE = 0x9000;
 
 	u32 EntryOf(size_t i) { return ENTRIES + u32(i) * 0x40; }
 	u32 DataOf(size_t i) { return FILES + u32(i) * FILE_SIZE; }
@@ -556,12 +607,12 @@ namespace
 	GuestMemory WithPictures()
 	{
 		GuestMemory mem = ByNight();
-		mem.Put(LIST + 4, EntryOf(0));
+		mem.Put(Program().list + 4, EntryOf(0));
 		for (size_t i = 0; i < std::size(KEPT); i++)
 		{
 			const Kept& kept = KEPT[i];
 			const u32 colours = 4u << kept.depth, size = u32(kept.width * kept.height * kept.depth / 8);
-			mem.Put(EntryOf(i) + 4, i + 1 == std::size(KEPT) ? LIST : EntryOf(i + 1));
+			mem.Put(EntryOf(i) + 4, i + 1 == std::size(KEPT) ? Program().list : EntryOf(i + 1));
 			mem.Put(EntryOf(i) + 0xc, DataOf(i));
 			mem.Put(EntryOf(i) + 0x10, colours + size);
 			const std::string file = (std::string(kept.name) + ".svr").substr(0, 15);
@@ -588,7 +639,7 @@ namespace
 	std::multimap<std::string, Picture> PicturesIn(const GuestMemory& mem)
 	{
 		GuestMemory copy = mem;
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, ~0u);
+		std::vector<Snapshot> shots = TexturesInMemory(Program().game, ~0u);
 		CaptureMain(shots, copy.Bytes());
 		Collector out;
 		PublishTextures(shots, out.Sink());
@@ -616,7 +667,7 @@ namespace
 	}
 } // namespace
 
-TEST(GamePanelArt, FindsThePicturesOfSonicUnleashed)
+TEST_P(SonicUnleashed, FindsThePicturesOfSonicUnleashed)
 {
 	const GuestMemory good = WithPictures();
 	const std::multimap<std::string, Picture> pictures = PicturesIn(good);
@@ -646,7 +697,7 @@ TEST(GamePanelArt, FindsThePicturesOfSonicUnleashed)
 	EXPECT_EQ(PicturesIn(mem).size(), 5u + 2);
 }
 
-TEST(GamePanelArt, DrawsTheMapOfSonicUnleashed)
+TEST_P(SonicUnleashed, DrawsTheMapOfSonicUnleashed)
 {
 	const std::multimap<std::string, Picture> pictures = PicturesIn(ByNight());
 	ASSERT_EQ(pictures.size(), 2u);
@@ -665,7 +716,7 @@ TEST(GamePanelArt, DrawsTheMapOfSonicUnleashed)
 	EXPECT_EQ(PixelAt(ring, 13, 0, 24), 0u);
 }
 
-TEST(GamePanelArt, TheRimOfTheFloorOfSonicUnleashedIsLight)
+TEST_P(SonicUnleashed, TheRimOfTheFloorOfSonicUnleashedIsLight)
 {
 	GuestMemory mem = ByNight();
 	PutModel(mem, FLOOR, 5, -30, 100, {Square(-45, -80, 55, 20, 0, 0x80000000), Square(-45, 20, 55, 30, 0, 0x80000040)});
@@ -673,7 +724,7 @@ TEST(GamePanelArt, TheRimOfTheFloorOfSonicUnleashedIsLight)
 	EXPECT_TRUE(IsClose(PixelAt(pictures.find("floor")->second, 0, 55, 100), 0x80ff0000)) << "half as bright is half clear";
 }
 
-TEST(GamePanelArt, WhatGoesThroughOnTheRingOfSonicUnleashedShowsWhatIsBelow)
+TEST_P(SonicUnleashed, WhatGoesThroughOnTheRingOfSonicUnleashedShowsWhatIsBelow)
 {
 	GuestMemory mem = ByNight();
 	PutModel(mem, RING, 0, 0, 23, {Square(-6, -6, 6, 6, 2, 0x40000080), Square(-12, -12, 12, 12, -3, 0x80800000)});
@@ -681,7 +732,7 @@ TEST(GamePanelArt, WhatGoesThroughOnTheRingOfSonicUnleashedShowsWhatIsBelow)
 	EXPECT_TRUE(IsClose(PixelAt(pictures.find("ring")->second, 0, 0, 24), 0xff800080));
 }
 
-TEST(GamePanelArt, SonicUnleashedGoesByTheColoursOfTwoWithOneName)
+TEST_P(SonicUnleashed, GoesByTheColoursOfTwoWithOneName)
 {
 	// One with the same pixels and other colours comes first.
 	const size_t i = std::ranges::find_if(KEPT, [](const Kept& kept) { return kept.colours != 0; }) - KEPT;
@@ -692,12 +743,12 @@ TEST(GamePanelArt, SonicUnleashedGoesByTheColoursOfTwoWithOneName)
 	std::copy_n(mem.Bytes().begin() + DataOf(i), FILE_SIZE, mem.Bytes().begin() + data);
 	mem.Bytes()[data + 5] ^= 0x40;
 	mem.Put(other + 0xc, data);
-	mem.Put(other + 4, WordAt(mem.Bytes(), LIST + 4));
-	mem.Put(LIST + 4, other);
+	mem.Put(other + 4, WordAt(mem.Bytes(), Program().list + 4));
+	mem.Put(Program().list + 4, other);
 	EXPECT_EQ(PicturesIn(mem).size(), std::size(KEPT) + 2);
 }
 
-TEST(GamePanelArt, SonicUnleashedPassesByAStripWithoutCorners)
+TEST_P(SonicUnleashed, PassesByAStripWithoutCorners)
 {
 	std::vector<u32> nothing;
 	PutStrip(nothing, {}, {});
@@ -714,7 +765,7 @@ TEST(GamePanelArt, SonicUnleashedPassesByAStripWithoutCorners)
 	EXPECT_EQ(PixelAt(pictures.find("ring")->second, 9, 9, 24), 0xff00ff00);
 }
 
-TEST(GamePanelArt, SonicUnleashedDrawsNoBrokenModel)
+TEST_P(SonicUnleashed, DrawsNoBrokenModel)
 {
 	const auto expect_missing = [](u32 address, u32 value, const char* name, const char* why) {
 		GuestMemory mem = ByNight();

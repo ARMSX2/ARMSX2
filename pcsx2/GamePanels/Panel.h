@@ -230,7 +230,7 @@ namespace GamePanels
 	extern const Panel SAMURAI_CHAMPLOO_PANEL;
 	extern const Panel BATMAN_BEGINS_PANEL;
 	extern const Panel SONIC_HEROES_PANEL;
-	extern const Panel SONIC_UNLEASHED_PANEL;
+	extern const Panel SONIC_UNLEASHED_PANEL, SONIC_UNLEASHED_EUROPE_PANEL;
 	extern const Panel SONIC_RIDERS_PANEL;
 	extern const Panel SPIDER_MAN_2002_PANEL;
 	extern const Panel EVERYBODYS_GOLF_4_PANEL, HOT_SHOTS_GOLF_FORE_PANEL;

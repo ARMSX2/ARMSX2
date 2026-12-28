@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Sonic Unleashed, the US disc.
+// Sonic Unleashed, the US and European discs.
 
 #include "GamePanels/ModelPicture.h"
 #include "GamePanels/Panel.h"
@@ -14,10 +14,19 @@ namespace GamePanels
 {
 	namespace
 	{
+		struct Program
+		{
+			u32 manager, displayer, mission, medals, textures, fills;
+			u32 map, map_name, draw_map, nothing;
+			u32 paused;
+		};
+		constexpr Program US = {0x875ed0, 0x7a63a0, 0x876ef8, 0x8922f0, 0x89b424, 0x3caab4, 0x8739a0, 0x814290, 0x4e5e40, 0x4e48b0, 0xcbefc4};
+		constexpr Program EUROPE = {0x875f50, 0x7a6420, 0x876f78, 0x892370, 0x89b4a4, 0x3cab04, 0x873a20, 0x814310, 0x4e5eb0, 0x4e4920, 0};
+
 		// ---- The game's own display ----
 
 		/// The display, with its own name in it, behind the manager of all of the game's windows.
-		constexpr u32 MANAGER = 0x875ed0, DISPLAY = 0x50, NAME = 0x880, DISPLAYER = 0x7a63a0;
+		constexpr u32 DISPLAY = 0x50, NAME = 0x880;
 
 		/// Its parts are the scenes of a project: one for the gauges and the clock, and one for the medals of a temple. The scenes
 		/// are the values of a tree with their names as keys, in which each name is twice. The first in order is on the screen.
@@ -30,11 +39,11 @@ namespace GamePanels
 		constexpr u32 HIDE = 0x28, SHOWN = 0, HIDDEN_HERE = 2, OPACITY = 0x47, DONE = 0x7c, DONE_MARKS = 0x80001;
 
 		/// The full parts of the gauges are drawn by the program itself. This is its branch around that, here always taken.
-		constexpr Switch FILLS[] = {{Bit(Item::Energy), 0x3caab4, 0xffffffff, 0x1000008c, 0x1060008c}};
+		template <const Program& P>
+		constexpr Switch FILLS[] = {{Bit(Item::Energy), P.fills, 0xffffffff, 0x1000008c, 0x1060008c}};
 
 		/// The round map, or nothing where there is none, with its function for drawing. The other one does nothing.
-		constexpr u32 MAP = 0x8739a0, MAP_NAME = 0x814290, MAP_HIDDEN = 0x24, MAP_DRAW = 0x44;
-		constexpr u32 DRAWS_MAP = 0x4e5e40, DRAWS_NOTHING = 0x4e48b0;
+		constexpr u32 MAP_HIDDEN = 0x24, MAP_DRAW = 0x44;
 
 		struct Part
 		{
@@ -68,10 +77,11 @@ namespace GamePanels
 			{"cp_mmedal_count", Bit(Item::Score), UNLEASHED_MEDALS},
 		};
 
+		template <const Program& P>
 		u32 DisplayOf(const Memory& m)
 		{
-			const u32 manager = m.Object(MANAGER), display = manager ? m.Object(manager + DISPLAY) : 0;
-			return display && m.Read(display + NAME) == DISPLAYER ? display : 0;
+			const u32 manager = m.Object(P.manager), display = manager ? m.Object(manager + DISPLAY) : 0;
+			return display && m.Read(display + NAME) == P.displayer ? display : 0;
 		}
 
 		/// Calls `found(part, layer, holder)` for each part that the project has, with the address of the word that leads to the layer.
@@ -115,18 +125,20 @@ namespace GamePanels
 			Scenes(m, m.Object(display + MEDALS_PROJECT), MEDAL_PARTS, once);
 		}
 
+		template <const Program& P>
 		u32 MapOf(const Memory& m)
 		{
-			const u32 map = m.Object(MAP);
-			return map && m.Read(map) == MAP_NAME ? map : 0;
+			const u32 map = m.Object(P.map);
+			return map && m.Read(map) == P.map_name ? map : 0;
 		}
 
+		template <const Program& P>
 		std::vector<Switch> UnleashedSwitches(const Memory& m)
 		{
-			const u32 display = DisplayOf(m);
+			const u32 display = DisplayOf<P>(m);
 			if (!display)
 				return {};
-			std::vector<Switch> switches = FixedSwitches(m, FILLS);
+			std::vector<Switch> switches = FixedSwitches(m, FILLS<P>);
 			if (switches.empty())
 				return {}; // not this program
 			AllScenes(m, display, [&](const Part& part, u32 layer, u32 holder) {
@@ -135,9 +147,9 @@ namespace GamePanels
 					switches.push_back({part.items, layer + HIDE, 0xffffffff, HIDDEN_HERE, SHOWN, hide == HIDDEN_HERE, holder,
 						{{{layer + DONE, DONE_MARKS, 0}}}});
 			});
-			if (const u32 map = MapOf(m))
+			if (const u32 map = MapOf<P>(m))
 			{
-				const Switch draw[] = {{Bit(Item::Map), map + MAP_DRAW, 0xffffffff, DRAWS_NOTHING, DRAWS_MAP, false, map}};
+				const Switch draw[] = {{Bit(Item::Map), map + MAP_DRAW, 0xffffffff, P.nothing, P.draw_map, false, map}};
 				const std::vector<Switch> drawn = FixedSwitches(m, draw);
 				switches.insert(switches.end(), drawn.begin(), drawn.end());
 			}
@@ -147,12 +159,10 @@ namespace GamePanels
 		// ---- The values ----
 
 		/// The display is open from the start of a stage to its goal. The pause menu lies over it.
-		constexpr u32 OPEN = 0xa45, PAUSED = 0xcbefc4;
+		constexpr u32 OPEN = 0xa45;
 
 		constexpr u32 LIVES = 0xa54, MEDAL = 0xa58, RINGS = 0xae4, ENERGY = 0xb08, TAKEN = 0xb0c, ENERGY_MOST = 0xb1c, ENERGY_CELL = 0xb20;
 		constexpr u32 HEALTH = 0xb94, UNLEASH = 0xb98, TIME = 0xc04, TARGET = 0xc08, TARGETS = 0xc0c;
-
-		constexpr u32 COUNT = 0x876ef8, GOAL = 0x876efc, RUNS_DOWN = 0x876f00, SUNS = 0x8922f0, MOONS = 0x8922f1;
 
 		/// The models of the map, one entry each: the floor of the place he is in, the ring, and his arrow. An entry has the model
 		/// and its matrix, which for the floor puts him in the middle of the ring.
@@ -216,9 +226,10 @@ namespace GamePanels
 			return s32(std::lround(std::atan2(-model.up, model.across) * (1800 / 3.14159265f)));
 		}
 
+		template <const Program& P>
 		bool ReadMap(const Memory& m, Frame& f)
 		{
-			const u32 map = MapOf(m);
+			const u32 map = MapOf<P>(m);
 			if (!map || m.Read(map + MAP_HIDDEN))
 				return false;
 			const std::optional<Model> floor = ModelOf(m, map, FLOOR), ring = ModelOf(m, map, RING), arrow = ModelOf(m, map, ARROW);
@@ -244,18 +255,31 @@ namespace GamePanels
 
 		/// Each stage has pictures of its own, in the upper half, and each part of it a floor of its own, in the lower one. While the map
 		/// is away for a moment the floor stays the last one.
+		template <const Program& P>
 		s32 SceneOf(const Memory& m, u32 display, bool has_map, s32 last)
 		{
 			const auto mixed = [](u32 value) { return value * 0x9e3779b1; };
-			const u32 map = MapOf(m), stage = mixed(display * 31 ^ map) >> 17 | 1;
+			const u32 map = MapOf<P>(m), stage = mixed(display * 31 ^ map) >> 17 | 1;
 			const u32 floor = has_map ? mixed(m.Read(map + MODELS + MODEL)) >> 16 : u32(last) >> 16 == stage ? last & 0xffff : 0;
 			return s32(stage << 16 | floor);
 		}
 
+		/// On the European disc follow the main task to its menu. Bit 0 is set when the game pauses.
+		template <const Program& P>
+		bool Paused(const Memory& m)
+		{
+			if constexpr (P.paused)
+				return m.Read(P.paused) != 0;
+			const u32 task = m.Object(P.manager + 8);
+			const u32 menu = task ? m.Object(task + 0x50) : 0;
+			return menu && (m.Read<u8>(menu + 4) & 1);
+		}
+
+		template <const Program& P>
 		bool ReadUnleashed(const Memory& m, Frame& f)
 		{
-			const u32 display = DisplayOf(m);
-			if (!display || m.Read<u8>(display + OPEN) != 1 || m.Read(PAUSED))
+			const u32 display = DisplayOf<P>(m);
+			if (!display || m.Read<u8>(display + OPEN) != 1 || Paused<P>(m))
 				return false;
 			s32 parts = 0;
 			AllScenes(m, display, [&](const Part& part, u32 layer, u32) {
@@ -264,15 +288,15 @@ namespace GamePanels
 					parts |= part.shows;
 			});
 			s32* out = &f[Points];
-			const bool has_map = ReadMap(m, f);
+			const bool has_map = ReadMap<P>(m, f);
 			if (has_map)
 				parts |= UNLEASHED_MAP;
 			if (!parts)
 				return false;
-			f[Scene] = SceneOf(m, display, has_map, f[Scene]);
+			f[Scene] = SceneOf<P>(m, display, has_map, f[Scene]);
 			out[UNLEASHED_TIME] = Time(m.Read<float>(display + TIME));
 			// The last ten seconds of a mission blink in red.
-			if (m.Read(RUNS_DOWN) == 1 && out[UNLEASHED_TIME] < 10'000 && (parts & UNLEASHED_CLOCK))
+			if (m.Read(P.mission + 8) == 1 && out[UNLEASHED_TIME] < 10'000 && (parts & UNLEASHED_CLOCK))
 				parts |= UNLEASHED_HURRY;
 			out[UNLEASHED_PARTS] = parts;
 			// The best medal that he can still get. When all are gone the last time stays.
@@ -280,26 +304,27 @@ namespace GamePanels
 			out[UNLEASHED_MEDAL] = s32(medal);
 			out[UNLEASHED_TARGET_TIME] = Time(medal == 3 ? m.Read<float>(display + TARGETS + 8) : m.Read<float>(display + TARGET));
 			out[UNLEASHED_LIFE_COUNT] = std::clamp(m.Read<s32>(display + LIVES), 0, 99);
-			out[UNLEASHED_COUNT] = std::clamp(m.Read<s32>(COUNT), 0, 999);
-			out[UNLEASHED_GOAL] = std::clamp(m.Read<s32>(GOAL), 0, 999);
+			out[UNLEASHED_COUNT] = std::clamp(m.Read<s32>(P.mission), 0, 999);
+			out[UNLEASHED_GOAL] = std::clamp(m.Read<s32>(P.mission + 4), 0, 999);
 			out[UNLEASHED_RINGS] = std::clamp(m.Read<s32>(display + RINGS), 0, 999);
 			const float cells = m.Read<float>(display + ENERGY_MOST) / m.Read<float>(display + ENERGY_CELL);
 			out[UNLEASHED_CELLS] = cells >= 1 ? s32(std::min(cells + 0.5f, 6.0f)) : 1;
 			out[UNLEASHED_ENERGY] = Share(Boost(m, display));
 			out[UNLEASHED_VITAL] = Share(m.Read<float>(display + HEALTH));
 			out[UNLEASHED_RAGE] = Share(m.Read<float>(display + UNLEASH));
-			out[UNLEASHED_SUNS] = m.Read<u8>(SUNS);
-			out[UNLEASHED_MOONS] = m.Read<u8>(MOONS);
+			out[UNLEASHED_SUNS] = m.Read<u8>(P.medals);
+			out[UNLEASHED_MOONS] = m.Read<u8>(P.medals + 1);
 			return true;
 		}
 
 		// ---- The map's models as pictures ----
 
 		/// Copies a model: its middle and radius, and then each mesh with its size in front.
+		template <const Program& P>
 		bool GatherModel(Bytes memory, MapModel which, Buffer& data)
 		{
 			const Memory m{memory};
-			const u32 map = MapOf(m), object = map ? m.Object(map + MODELS + which * MODEL_SIZE + MODEL) : 0;
+			const u32 map = MapOf<P>(m), object = map ? m.Object(map + MODELS + which * MODEL_SIZE + MODEL) : 0;
 			const u32 meshes = object ? m.Read(object + MESHES) : 0, list = object ? m.Object(object + MESH_LIST) : 0;
 			if (!list || !meshes || meshes > MOST_MESHES)
 				return false;
@@ -480,22 +505,25 @@ namespace GamePanels
 			return publish("ring", RING_SIZE, RING_SIZE, -1, picture.Pixels());
 		}
 
-		constexpr Drawing FLOOR_DRAWING = {[](Bytes memory, Buffer& data) { return GatherModel(memory, FLOOR, data); }, DrawFloor};
-		constexpr Drawing RING_DRAWING = {[](Bytes memory, Buffer& data) { return GatherModel(memory, RING, data); }, DrawRing};
+		template <const Program& P>
+		constexpr Drawing FLOOR_DRAWING = {[](Bytes memory, Buffer& data) { return GatherModel<P>(memory, FLOOR, data); }, DrawFloor};
+		template <const Program& P>
+		constexpr Drawing RING_DRAWING = {[](Bytes memory, Buffer& data) { return GatherModel<P>(memory, RING, data); }, DrawRing};
 
 		// ---- The other pictures ----
 
 		/// The game has all textures in one ring, each with its name, of which it keeps so many letters.
-		constexpr u32 TEXTURES = 0x89b424, NEXT = 4, DATA = 0xc, SIZE = 0x10, FILE_NAME = 0x18, NAME_LETTERS = 15, MOST_TEXTURES = 1000;
+		constexpr u32 NEXT = 4, DATA = 0xc, SIZE = 0x10, FILE_NAME = 0x18, NAME_LETTERS = 15, MOST_TEXTURES = 1000;
 
 		/// Two different ones can have the same name, so the checksum is what counts. The colours are in front of the pixels.
+		template <const Program& P>
 		bool FindUnleashed(Bytes memory, Texture& texture)
 		{
 			const Memory m{memory};
 			const std::string file = (std::string(texture.name) + ".svr").substr(0, NAME_LETTERS);
 			const u32 colours = texture.depth == 32 ? 0 : 4u << texture.depth, pixels = u32(texture.width * texture.height * texture.depth / 8);
-			u32 at = m.Object(TEXTURES + NEXT);
-			for (u32 i = 0; i < MOST_TEXTURES && at && at != TEXTURES; i++, at = m.Object(at + NEXT))
+			u32 at = m.Object(P.textures + NEXT);
+			for (u32 i = 0; i < MOST_TEXTURES && at && at != P.textures; i++, at = m.Object(at + NEXT))
 			{
 				const u32 data = m.Object(at + DATA);
 				if (!m.Text(at + FILE_NAME, file) || !data || m.Read(at + SIZE) < colours + pixels || data + colours + pixels > memory.size())
@@ -512,34 +540,39 @@ namespace GamePanels
 			return false;
 		}
 
+		template <const Program& P>
 		constexpr Texture UNLEASHED_TEXTURES[] = {
 			// By day.
-			{"cp_sonic_00", 64, 64, 4, Layout::Linear, 0, 0, 0x85c34caf, 0xd964459c, 0, FindUnleashed},
-			{"cp_sonic_03", 64, 64, 8, Layout::Linear, 0, 0, 0x61d0a7d7, 0x9dd6e82c, 0, FindUnleashed},
-			{"cp_sonic_04", 64, 64, 8, Layout::Linear, 0, 0, 0x12648021, 0xf9a4da3a, 0, FindUnleashed},
-			{"cp_sonic_06", 128, 64, 4, Layout::Linear, 0, 0, 0x9174f3f5, 0x99e5dc64, 0, FindUnleashed},
-			{"cp_sonic_10", 256, 128, 8, Layout::Upload, 0, 0, 0x20fc8f90, 0x00000000, 0, FindUnleashed},
-			{"cp_sonic_16", 32, 32, 4, Layout::Linear, 0, 0, 0x835f0f28, 0x77cc4340, 0, FindUnleashed},
+			{"cp_sonic_00", 64, 64, 4, Layout::Linear, 0, 0, 0x85c34caf, 0xd964459c, 0, FindUnleashed<P>},
+			{"cp_sonic_03", 64, 64, 8, Layout::Linear, 0, 0, 0x61d0a7d7, 0x9dd6e82c, 0, FindUnleashed<P>},
+			{"cp_sonic_04", 64, 64, 8, Layout::Linear, 0, 0, 0x12648021, 0xf9a4da3a, 0, FindUnleashed<P>},
+			{"cp_sonic_06", 128, 64, 4, Layout::Linear, 0, 0, 0x9174f3f5, 0x99e5dc64, 0, FindUnleashed<P>},
+			{"cp_sonic_10", 256, 128, 8, Layout::Upload, 0, 0, 0x20fc8f90, 0x00000000, 0, FindUnleashed<P>},
+			{"cp_sonic_16", 32, 32, 4, Layout::Linear, 0, 0, 0x835f0f28, 0x77cc4340, 0, FindUnleashed<P>},
 			// By night.
-			{"cp_evil_04", 64, 64, 8, Layout::Linear, 0, 0, 0x23856406, 0x6b92288d, 0, FindUnleashed},
-			{"cp_evil_05", 64, 64, 4, Layout::Linear, 0, 0, 0x2ad973e2, 0x83d87eb3, 0, FindUnleashed},
-			{"cp_ev_guage00", 64, 64, 8, Layout::Linear, 0, 0, 0x9f2e7066, 0xf36ffbf5, 0, FindUnleashed},
-			{"cp_ev_guage01", 64, 64, 8, Layout::Linear, 0, 0, 0x473aeb36, 0x32d17fc0, 0, FindUnleashed},
+			{"cp_evil_04", 64, 64, 8, Layout::Linear, 0, 0, 0x23856406, 0x6b92288d, 0, FindUnleashed<P>},
+			{"cp_evil_05", 64, 64, 4, Layout::Linear, 0, 0, 0x2ad973e2, 0x83d87eb3, 0, FindUnleashed<P>},
+			{"cp_ev_guage00", 64, 64, 8, Layout::Linear, 0, 0, 0x9f2e7066, 0xf36ffbf5, 0, FindUnleashed<P>},
+			{"cp_ev_guage01", 64, 64, 8, Layout::Linear, 0, 0, 0x473aeb36, 0x32d17fc0, 0, FindUnleashed<P>},
 			// In a temple.
-			{"cp_sonic_03", 64, 64, 8, Layout::Linear, 0, 0, 0x4fd357de, 0xbeac3edc, 0, FindUnleashed},
-			{"ecp_medal_num01", 64, 64, 4, Layout::Linear, 0, 0, 0x8b6e6e37, 0xc894077b, 0, FindUnleashed},
-			{"ecp_medal_num02", 32, 32, 4, Layout::Linear, 0, 0, 0xd90bba6c, 0x6ce57cbd, 0, FindUnleashed},
-			{"ui_sun_medals", 128, 64, 8, Layout::Upload, 0, 0, 0x6cc762cb, 0x00000000, 0, FindUnleashed},
-			{"ui_moon_medals", 128, 64, 8, Layout::Upload, 0, 0, 0x00993b7d, 0x00000000, 0, FindUnleashed},
-			{.name = "floor", .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &FLOOR_DRAWING},
-			{.name = "ring", .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &RING_DRAWING},
+			{"cp_sonic_03", 64, 64, 8, Layout::Linear, 0, 0, 0x4fd357de, 0xbeac3edc, 0, FindUnleashed<P>},
+			{"ecp_medal_num01", 64, 64, 4, Layout::Linear, 0, 0, 0x8b6e6e37, 0xc894077b, 0, FindUnleashed<P>},
+			{"ecp_medal_num02", 32, 32, 4, Layout::Linear, 0, 0, 0xd90bba6c, 0x6ce57cbd, 0, FindUnleashed<P>},
+			{"ui_sun_medals", 128, 64, 8, Layout::Upload, 0, 0, 0x6cc762cb, 0x00000000, 0, FindUnleashed<P>},
+			{"ui_moon_medals", 128, 64, 8, Layout::Upload, 0, 0, 0x00993b7d, 0x00000000, 0, FindUnleashed<P>},
+			{.name = "floor", .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &FLOOR_DRAWING<P>},
+			{.name = "ring", .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &RING_DRAWING<P>},
+		};
+
+		template <const Program& P>
+		constexpr Panel PANEL = {
+			.read = ReadUnleashed<P>,
+			.memory = UNLEASHED_TEXTURES<P>,
+			.switches = UnleashedSwitches<P>,
+			.side_by_side = true,
 		};
 	} // namespace
 
-	constexpr Panel SONIC_UNLEASHED_PANEL = {
-		.read = ReadUnleashed,
-		.memory = UNLEASHED_TEXTURES,
-		.switches = UnleashedSwitches,
-		.side_by_side = true,
-	};
+	constexpr Panel SONIC_UNLEASHED_PANEL = PANEL<US>;
+	constexpr Panel SONIC_UNLEASHED_EUROPE_PANEL = PANEL<EUROPE>;
 } // namespace GamePanels
