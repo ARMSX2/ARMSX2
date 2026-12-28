@@ -382,7 +382,6 @@ namespace GamePanels
 			u32 vehicles[JAKX_CARS]{};
 			f[Cars] = count;
 			const u32 names = m.Object(NAMES);
-			s32 drivers = 0;
 			for (s32 i = 0; i < count && f[Nearby] < s32(JAKX_CARS); i++)
 			{
 				const u32 number = m.Read<u8>(event + 0xc2 + i), who = PlayerOf(m, players, number);
@@ -400,7 +399,6 @@ namespace GamePanels
 				car[JAKX_SCORE] = std::clamp(m.Read<s32>(who + 0xe8), -99999, 9999999);
 				if (names)
 					ReadName(m, names + number * 0x60, car + JAKX_NAME_AT);
-				drivers = drivers * 31 + driver + 2;
 			}
 
 			const u32 vehicle = m.Process(player + VEHICLE_OF);
@@ -484,6 +482,14 @@ namespace GamePanels
 			const Course course = FindCourse(m);
 			if (course.number)
 			{
+				// The faces of those who drive belong to the scene. They go by the players' numbers here, as the list above is in the order of
+				// the race, and the game sorts it in every update.
+				u32 drivers = 0;
+				for (u32 number = 0; number < PLAYER_COUNT; number++)
+				{
+					if (const u32 who = PlayerOf(m, players, number); who && m.Read(who + 0xd0) == event)
+						drivers = drivers * 31 + m.Read<u8>(world + 0x3bc + number);
+				}
 				f[Scene] = course.number | (drivers & 0x3ffff) << 8 | (course.mesh ? 0x80 : 0);
 				f[MapSide] = static_cast<s32>(std::lround(course.unit * COURSE_SIDE / METRE));
 				ReadMarks(m, course, f, vehicles);

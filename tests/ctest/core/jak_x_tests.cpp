@@ -709,6 +709,15 @@ TEST(GamePanels, JakXsSceneStandsForTheDriversToo)
 	mem.SetClock(99000);
 	mem.PutPlace(0, 0, 0);
 	EXPECT_EQ(mem.Read(GAME)[Scene], scene);
+	// Overtaking changes nothing of it, nor does a reading while the game sorts the list, when somebody can be in it twice.
+	mem.SetOrder({17, 16, 0});
+	EXPECT_EQ(mem.Read(GAME)[Scene], scene);
+	mem.SetOrder({17, 17, 0});
+	EXPECT_EQ(mem.Read(GAME)[Scene], scene);
+	mem.AddPlayer(18, 3, "Razer", 200 * METRE, 100 * METRE);
+	EXPECT_NE(mem.Read(GAME)[Scene], scene);
+	mem.Put<u32>(JakX::Player(18) + 0xd0, NIL);
+	EXPECT_EQ(mem.Read(GAME)[Scene], scene) << "he is not in this event";
 }
 
 TEST(GamePanels, JakXTakesNoRoadThatDoesNotHoldTogether)
