@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The Grand Theft Auto games' panels: the player and the radar's markers, the icons, and the two files on the disc.
+// The Grand Theft Auto games' panels: the player and the radar's markers, the icons, and the map and the lettering on the disc.
 
 #include "GamePanels/GamePanelArt.h"
 #include "GamePanels/GamePanels.h"
@@ -1384,13 +1384,10 @@ namespace
 
 	/// The colour that fills a made-up map square, and the palette entry that gives it.
 	u32 TileColour(int id) { return 0xff000000 | (id << 16) | (id * 5 & 255); }
-
-	/// One map square: the name at 72, indices that are all 0, and its colour as entry 0.
-	void PutTile(std::span<u8> record, int id, u32 pixels)
+	void PutTileColour(u8* palette, int id)
 	{
-		std::snprintf(reinterpret_cast<char*>(&record[72]), 12, "radar%02d", id);
 		const u8 colour[4] = {static_cast<u8>(id), 0, static_cast<u8>(id * 5), 128};
-		std::memcpy(&record[pixels + 8272], colour, 4);
+		std::memcpy(palette, colour, 4);
 	}
 
 	void ExpectStreets(const Collector& out, int tiles, int missing = -1)
@@ -1419,74 +1416,334 @@ namespace
 		return all;
 	}
 
-	constexpr u32 VICE_STREETS = 378560, VICE_STREETS_CRC = 0xa4037dbe;
+	/// The indices of a texture and its palette, one after the other.
+	using Raster = std::vector<u8>;
 
-	Disc ViceCityDisc()
+	struct Lettering
 	{
-		Disc disc;
-		std::vector<u8>& streets = disc.Add(VICE_STREETS, 64 * RECORD);
-		for (int i = 0; i < 64; i++)
-			PutTile(std::span(streets).subspan(i * RECORD, RECORD), 63 - i, 0x114);
-		ForceChecksum(streets, VICE_STREETS_CRC);
-		ForceChecksum(disc.Add(47160, 263096), 0xfd2342d9);
-		ForceChecksum(disc.Add(47289, 104088), 0x04510d54);
-		return disc;
-	}
+		const char *name, *mask;
+		bool hud;
+		int size, depth;
+		u32 crc;
+	};
 
-	Disc SanAndreasDisc()
+	/// What a city's disc has, and in which form.
+	struct Edition
 	{
-		constexpr u32 archive = 950925;
-		Disc disc;
-		std::vector<u8> tiles(144 * RECORD);
-		for (int i = 0; i < 144; i++)
-			PutTile(std::span(tiles).subspan(i * RECORD, RECORD), 143 - i, 143 - i >= 100 ? 0x118 : 0x114);
-		ForceChecksum(tiles, 0xfe299e20);
+		const char* name;
+		Game game;
+		bool in_archive; // the archive's directory is at its start
+		bool sent; // the pixels are arranged for a transfer
+		bool capitals; // in the names of files
+		int squares;
+		u32 crc;
+		std::vector<Lettering> sheets;
+	};
 
-		std::vector<u8>& directory = disc.Add(archive, 600000);
-		const u32 entries = 146;
-		std::memcpy(&directory[4], &entries, 4);
-		const auto entry = [&](u32 index, u32 sector, u32 sectors, const char* name) {
-			std::memcpy(&directory[8 + 32 * index], &sector, 4);
-			std::memcpy(&directory[8 + 32 * index + 4], &sectors, 4);
-			std::snprintf(reinterpret_cast<char*>(&directory[8 + 32 * index + 8]), 24, "%s", name);
-		};
-		// Two records that are not map squares, and the squares in another order than on the disc.
-		entry(0, 500, 5, "player.txd");
-		entry(1, 600, 3, "radar.txt");
-		for (u32 i = 0; i < 144; i++)
+	void PrintTo(const Edition& e, std::ostream* out) { *out << e.name; }
+
+	const std::vector<Lettering> VICE_CITY_SHEETS = {{"font2", "font2m", false, 512, 4, 0x8c6c8496}, {"font1", "font1m", false, 512, 4, 0x2fd2ea40},
+		{"radar_north", "radar_north_mask", true, 16, 4, 0xf769316c}, {"radardisc", "radardiscm", true, 64, 8, 0xa80d6874}};
+	const std::vector<Lettering> SAN_ANDREAS_SHEETS = {{"font1", "", false, 512, 4, 0x5bedab6b}, {"font2", "", false, 512, 4, 0x69241754},
+		{"radar_north", "", true, 16, 4, 0x2e437bee}};
+	const Edition EDITIONS[] = {
+		{"LibertyCity", Game::LibertyCity, false, false, true, 64, 0xd4ca4bf2,
+			{{"font1", "font1_mask", false, 512, 4, 0xf92417af}, {"radar_north", "radar_north_mask", true, 16, 4, 0x18335c80},
+				{"radardisc", "radardiscm", true, 64, 4, 0x4a6e41b2}}},
+		{"ViceCity", Game::ViceCity, false, true, false, 64, 0x136c1a35, VICE_CITY_SHEETS},
+		{"SanAndreas", Game::SanAndreas, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},
+		{"SanAndreas3", Game::SanAndreas3, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},
+	};
+
+	/// A file of textures as the RenderWare engine writes them.
+	class Dictionary
+	{
+	public:
+		std::vector<u8> bytes = std::vector<u8>(28);
+
+		void Add(const std::string& name, const std::string& mask, const Raster& raster, size_t palette)
 		{
-			const u32 sector = 1000 + 7 * i;
-			entry(145 - i, sector, 5, "radar.txd");
-			std::copy_n(tiles.begin() + i * RECORD, RECORD, disc.Add(archive + sector, RECORD).begin());
+			const size_t start = bytes.size();
+			Chunk(0x15, 0);
+			Chunk(1, 8);
+			bytes.resize(bytes.size() + 8);
+			for (const std::string& text : {name, mask})
+			{
+				const size_t padded = (text.size() + 4) / 4 * 4;
+				Chunk(2, padded);
+				bytes.insert(bytes.end(), text.begin(), text.end());
+				bytes.resize(bytes.size() + padded - text.size());
+			}
+			Chunk(1, 0);
+			Chunk(1, 64);
+			bytes.resize(bytes.size() + 64);
+			Chunk(1, 160 + raster.size());
+			bytes.resize(bytes.size() + 80);
+			bytes.insert(bytes.end(), raster.begin(), raster.end() - palette);
+			bytes.resize(bytes.size() + 80);
+			bytes.insert(bytes.end(), raster.end() - palette, raster.end());
+			const u32 size = static_cast<u32>(bytes.size() - start - 12);
+			std::memcpy(&bytes[start + 4], &size, 4);
 		}
-		ForceChecksum(directory, 0x1ae2c377);
-		ForceChecksum(disc.Add(24442, 263088), 0x9d23c942);
-		ForceChecksum(disc.Add(24582, 56468), 0xd6ded5fb);
-		return disc;
-	}
+
+	private:
+		void Chunk(u32 kind, size_t size)
+		{
+			const u32 words[3] = {kind, static_cast<u32>(size), 0x1803ffff};
+			const u8* p = reinterpret_cast<const u8*>(words);
+			bytes.insert(bytes.end(), p, p + sizeof(words));
+		}
+	};
+
+	class ACitysDisc : public testing::TestWithParam<Edition>
+	{
+	protected:
+		const Edition& city = GetParam();
+		const u32 archive = 5000; // the sector of it, and those of the other files
+		static constexpr u32 VOLUME = 16, ROOT = 20, MODELS = 21, DIRECTORY = 300, FONTS = 500, HUD = 800;
+		static constexpr u32 FIRST = 1000, APART = 7; // where in the archive the squares are
+
+		std::vector<Raster> squares; // by number
+		std::vector<Raster> sheets;
+
+		void SetUp() override
+		{
+			// Every square is of one colour. The last colour of the last one, which it does not use, makes the checksum right.
+			std::vector<u8> all;
+			for (int id = 0; id < city.squares; id++)
+			{
+				Raster square(8192 + 64);
+				PutTileColour(&square[8192], id);
+				all.insert(all.end(), square.begin(), square.end());
+			}
+			ForceChecksum(all, city.crc);
+			for (int id = 0; id < city.squares; id++)
+				squares.emplace_back(all.begin() + id * (8192 + 64), all.begin() + (id + 1) * (8192 + 64));
+
+			const auto mem = std::make_unique<GSLocalMemory>();
+			for (const Lettering& sheet : city.sheets)
+			{
+				Raster raster = city.sent ? UploadPixels(*mem, sheet.size, sheet.size, sheet.depth) : LinearPixels(sheet.size, sheet.size, sheet.depth);
+				const std::vector<u8> palette = LinearPalette(sheet.depth);
+				raster.insert(raster.end(), palette.begin(), palette.end());
+				ForceChecksum(raster, sheet.crc);
+				sheets.push_back(std::move(raster));
+			}
+		}
+
+		/// The file of one square, which says its number in the texture's name.
+		std::vector<u8> Square(int id) const
+		{
+			Dictionary file;
+			char name[12];
+			std::snprintf(name, sizeof(name), "radar%02d", id);
+			file.Add(name, city.sent ? "" : "radarM00", squares[id], 64);
+			file.bytes.resize(RECORD);
+			return file.bytes;
+		}
+
+		static void PutFile(std::vector<u8>& directory, size_t& at, const std::string& name, u32 sector, size_t size)
+		{
+			directory[at] = 48;
+			directory[at + 32] = static_cast<u8>(name.size());
+			std::copy(name.begin(), name.end(), directory.begin() + at + 33);
+			const u32 words[2] = {sector, static_cast<u32>(size)};
+			std::memcpy(&directory[at + 2], &words[0], 4);
+			std::memcpy(&directory[at + 10], &words[1], 4);
+			at += 48;
+		}
+
+		/// The disc with its archive from this sector on.
+		Disc Build(u32 from) const
+		{
+			Disc disc;
+			std::vector<u8>& volume = disc.Add(VOLUME, 2048);
+			std::memcpy(&volume[1], "CD001", 5);
+			const u32 root[2] = {ROOT, 2048};
+			std::memcpy(&volume[156 + 2], &root[0], 4);
+			std::memcpy(&volume[156 + 10], &root[1], 4);
+
+			Dictionary fonts, hud;
+			hud.Add("radar_centre", "", Raster(256 + 64), 64);
+			for (size_t i = 0; i < city.sheets.size(); i++)
+				(city.sheets[i].hud ? hud : fonts).Add(city.sheets[i].name, city.sheets[i].mask, sheets[i], size_t(4) << city.sheets[i].depth);
+			disc.Add(FONTS, 0) = fonts.bytes;
+			disc.Add(HUD, 0) = hud.bytes;
+
+			// A file that is no square but has their name, one that is as long as they are, and the squares in another order than
+			// on the disc.
+			const std::string radar = city.capitals ? "RADAR" : "radar";
+			std::vector<u8> files(size_t(city.squares + 2) * 32);
+			size_t next = 0;
+			const auto add = [&](u32 sector, u32 sectors, const std::string& name) {
+				std::memcpy(&files[next], &sector, 4);
+				std::memcpy(&files[next + 4], &sectors, 4);
+				std::copy(name.begin(), name.end(), files.begin() + next + 8);
+				next += 32;
+			};
+			add(500, 8, radar + "_bit_02.dff");
+			add(600, 5, "player.txd");
+			for (int i = city.squares - 1; i >= 0; i--)
+				add(FIRST + APART * i, 5, radar + ".txd");
+			for (int i = 0; i < city.squares; i++)
+				disc.Add(from + FIRST + APART * i, 0) = Square(IdAt(i));
+
+			if (city.in_archive)
+			{
+				const u32 head[2] = {0x32524556, static_cast<u32>(city.squares + 2)};
+				const u8* p = reinterpret_cast<const u8*>(head);
+				files.insert(files.begin(), p, p + sizeof(head));
+			}
+			const size_t size = files.size();
+			disc.Add(city.in_archive ? from : DIRECTORY, 0) = files;
+
+			size_t at = 0;
+			PutFile(disc.Add(ROOT, 2048), at, "MODELS", MODELS, 2048);
+			std::vector<u8>& models = disc.Add(MODELS, 2048);
+			at = 0;
+			PutFile(models, at, "FONTS.TXD;1", FONTS, fonts.bytes.size());
+			PutFile(models, at, "HUD.TXD;1", HUD, hud.bytes.size());
+			PutFile(models, at, "GTA3.IMG;1", from, 0x10000000);
+			if (!city.in_archive)
+				PutFile(models, at, "GTA3.DIR;1", DIRECTORY, size);
+			return disc;
+		}
+		Disc Build() const { return Build(archive); }
+
+		/// The number of a square by its place on the disc.
+		int IdAt(int place) const { return (place * 5 + 3) % city.squares; }
+
+		/// The bytes of the square at this place on the disc.
+		std::vector<u8>& SquareAt(Disc& disc, int place) const { return disc.At(archive + FIRST + APART * place); }
+
+		std::string AllSheets() const
+		{
+			// In the order of the reader, which begins with the first font.
+			std::string all;
+			for (const char* name : {"font1", "font2", "radar_north", "radardisc"})
+			{
+				if (std::ranges::any_of(city.sheets, [&](const Lettering& sheet) { return !std::strcmp(sheet.name, name); }))
+					all += std::string(name) + " ";
+			}
+			return all;
+		}
+
+		void ExpectNothing(Disc disc, const char* what) const
+		{
+			Collector out;
+			EXPECT_FALSE(PublishDisc(city.game, disc.Reader(), out.Sink())) << what;
+			EXPECT_TRUE(out.pictures.empty()) << what;
+		}
+	};
+	INSTANTIATE_TEST_SUITE_P(GamePanelArt, ACitysDisc, testing::ValuesIn(EDITIONS), [](const auto& info) { return info.param.name; });
 } // namespace
 
-TEST(GamePanelArt, ReadsAMapInRecordsAndTheLettering)
+TEST_P(ACitysDisc, HasTheMapAndTheLettering)
 {
-	Disc disc = ViceCityDisc();
-	Collector out;
-	ASSERT_TRUE(PublishDisc(Game::ViceCity, disc.Reader(), out.Sink()));
-	ExpectStreets(out, 64);
-	EXPECT_EQ(SheetNames(out), "font1 font2 radar_north radardisc ");
+	// Each pressing has the archive at another sector.
+	for (const u32 from : {archive, archive + 12345})
+	{
+		Disc disc = Build(from);
+		Collector out;
+		ASSERT_TRUE(PublishDisc(city.game, disc.Reader(), out.Sink()));
+		ExpectStreets(out, city.squares);
+		EXPECT_EQ(SheetNames(out), AllSheets());
+		for (const Picture& picture : out.pictures)
+		{
+			if (picture.tile >= 0)
+				continue;
+			const Lettering& sheet = *std::ranges::find(city.sheets, picture.name, &Lettering::name);
+			ASSERT_EQ(picture.width, sheet.size);
+			ASSERT_EQ(picture.height, sheet.size);
+			for (int i = 0; i < sheet.size * sheet.size; i++)
+			{
+				const int index = IndexAt(i % sheet.size, i / sheet.size, sheet.depth);
+				if (index != (1 << sheet.depth) - 1) // its colour makes the checksum right
+				{
+					ASSERT_EQ(picture.pixels[i], ArgbColour(index)) << picture.name << " " << i;
+				}
+			}
+		}
+	}
 }
 
-TEST(GamePanelArt, ReadsAMapScatteredInAnArchive)
+TEST_P(ACitysDisc, GivesNothingWhenTheMapIsNotTheRightOne)
 {
-	Disc disc = SanAndreasDisc();
-	Collector out;
-	ASSERT_TRUE(PublishDisc(Game::SanAndreas, disc.Reader(), out.Sink()));
-	ExpectStreets(out, 144);
-	EXPECT_EQ(SheetNames(out), "font1 font2 radar_north ");
+	Disc disc = Build();
+	SquareAt(disc, 20)[4000] ^= 1;
+	ExpectNothing(disc, "a pixel");
+	disc = Build();
+	SquareAt(disc, 20)[8600] ^= 1;
+	ExpectNothing(disc, "a colour");
+	disc = Build();
+	SquareAt(disc, 20)[78] = '9';
+	SquareAt(disc, 20)[79] = '9';
+	SquareAt(disc, 20)[80] = '9';
+	ExpectNothing(disc, "a number that there is not");
+	disc = Build();
+	SquareAt(disc, 30).resize(RECORD - 2048);
+	ExpectNothing(disc, "a square ends too soon");
+	disc = Build();
+	(city.in_archive ? disc.At(archive) : disc.At(DIRECTORY)).resize(1000);
+	ExpectNothing(disc, "the directory ends too soon");
+	disc = Build();
+	std::copy_n("SOUNDS", 6, disc.At(ROOT).begin() + 33);
+	ExpectNothing(disc, "no such files");
+	ExpectNothing({}, "no disc");
+}
 
-	// The other revision keeps its directory two sectors on.
-	Collector other;
-	EXPECT_FALSE(PublishDisc(Game::SanAndreas3, disc.Reader(), other.Sink()));
-	EXPECT_TRUE(other.pictures.empty());
+TEST_P(ACitysDisc, WithSizesThatMakeNoSenseIsHarmless)
+{
+	for (const u32 wild : {0u, 5u, 0x3000u, 0x7fffffffu, 0xfffffff0u, 0xffffffffu})
+	{
+		// The size of the texture, of its name and of that of its mask, which come after 28 bytes.
+		for (const u32 at : {32u, 64u, city.squares > 99 ? 88u : 84u})
+		{
+			Disc disc = Build();
+			std::memcpy(&SquareAt(disc, 7)[at], &wild, 4);
+			Collector out;
+			PublishDisc(city.game, disc.Reader(), out.Sink());
+			disc = Build();
+			std::memcpy(&disc.At(HUD)[at], &wild, 4);
+			std::memcpy(&disc.At(FONTS)[at], &wild, 4);
+			PublishDisc(city.game, disc.Reader(), out.Sink());
+		}
+		if (city.in_archive)
+		{
+			Disc disc = Build();
+			std::memcpy(&disc.At(archive)[4], &wild, 4);
+			ExpectNothing(disc, "the number of files");
+		}
+	}
+}
+
+TEST_P(ACitysDisc, HasTheMapWithoutTheLetteringWhenThatIsNotTheRightOne)
+{
+	for (const u32 file : {FONTS, HUD})
+	{
+		Disc disc = Build();
+		disc.At(file).resize(200);
+		Collector out;
+		EXPECT_FALSE(PublishDisc(city.game, disc.Reader(), out.Sink()));
+		ExpectStreets(out, city.squares);
+		EXPECT_EQ(SheetNames(out), file == HUD ? AllSheets().substr(0, AllSheets().find("radar")) : "");
+
+		disc = Build();
+		disc.At(file)[disc.At(file).size() - 1] ^= 1;
+		EXPECT_FALSE(PublishDisc(city.game, disc.Reader(), out.Sink())) << "a colour of the last one";
+	}
+}
+
+TEST_P(ACitysDisc, StopsWhenTheReceiverHasEnough)
+{
+	Disc disc = Build();
+	for (const size_t limit : {size_t(3), size_t(city.squares) + 2})
+	{
+		Collector out;
+		out.limit = limit;
+		EXPECT_FALSE(PublishDisc(city.game, disc.Reader(), out.Sink()));
+		EXPECT_EQ(out.pictures.size(), limit);
+	}
 }
 
 TEST(GamePanelArt, ReadsAMapAmongOtherRecords)
@@ -1502,8 +1759,7 @@ TEST(GamePanelArt, ReadsAMapAmongOtherRecords)
 		const std::span<u8> record = std::span(streets).subspan(at, RECORD);
 		std::memcpy(record.data(), "xet", 4);
 		std::snprintf(reinterpret_cast<char*>(&record[0x2098]), 12, "radar%02d", id);
-		const u8 colour[4] = {static_cast<u8>(id), 0, static_cast<u8>(id * 5), 128};
-		std::memcpy(&record[64 + 8192], colour, 4);
+		PutTileColour(&record[64 + 8192], id);
 		at += RECORD;
 	}
 	ForceChecksum(streets, 0x3065fb2a);
@@ -1511,47 +1767,13 @@ TEST(GamePanelArt, ReadsAMapAmongOtherRecords)
 	ASSERT_TRUE(PublishDisc(Game::LibertyStories, disc.Reader(), out.Sink()));
 	ExpectStreets(out, 64, 4);
 	EXPECT_EQ(SheetNames(out), "");
-}
 
-TEST(GamePanelArt, AChangedDiscGivesNothing)
-{
-	Disc disc = ViceCityDisc();
-	disc.At(VICE_STREETS)[RECORD * 20 + 5000] ^= 1;
-	Collector out;
-	EXPECT_FALSE(PublishDisc(Game::ViceCity, disc.Reader(), out.Sink()));
-	EXPECT_TRUE(out.pictures.empty());
-
-	disc = SanAndreasDisc();
-	disc.At(950925 + 1000 + 7 * 143)[4000] ^= 1;
-	EXPECT_FALSE(PublishDisc(Game::SanAndreas, disc.Reader(), out.Sink()));
-	EXPECT_TRUE(out.pictures.empty());
-}
-
-TEST(GamePanelArt, SectorsThatEndTooSoonGiveNothing)
-{
-	Disc disc = ViceCityDisc();
-	disc.At(VICE_STREETS).resize(64 * RECORD - 2048);
-	Collector out;
-	EXPECT_FALSE(PublishDisc(Game::ViceCity, disc.Reader(), out.Sink()));
-	EXPECT_TRUE(out.pictures.empty());
-
-	disc = SanAndreasDisc();
-	disc.At(950925 + 1000 + 7 * 30).resize(RECORD - 2048);
-	EXPECT_FALSE(PublishDisc(Game::SanAndreas, disc.Reader(), out.Sink()));
-	EXPECT_TRUE(out.pictures.empty());
-
-	// The map is whole and a later file is not.
-	disc = ViceCityDisc();
-	disc.At(47289).resize(2048);
-	EXPECT_FALSE(PublishDisc(Game::ViceCity, disc.Reader(), out.Sink()));
-	EXPECT_EQ(SheetNames(out), "");
-}
-
-TEST(GamePanelArt, StopsWhenTheReceiverHasEnough)
-{
-	Disc disc = ViceCityDisc();
-	Collector out;
+	out = {};
 	out.limit = 3;
-	EXPECT_FALSE(PublishDisc(Game::ViceCity, disc.Reader(), out.Sink()));
+	EXPECT_FALSE(PublishDisc(Game::LibertyStories, disc.Reader(), out.Sink()));
 	EXPECT_EQ(out.pictures.size(), 3u);
+	disc.At(1238879)[5000] ^= 1;
+	out = {};
+	EXPECT_FALSE(PublishDisc(Game::LibertyStories, disc.Reader(), out.Sink()));
+	EXPECT_TRUE(out.pictures.empty());
 }

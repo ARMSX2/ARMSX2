@@ -649,126 +649,147 @@ namespace GamePanels
 		constexpr Icons SAN_ANDREAS_3_ICONS = {0x7045f0, 64, 2, Layout::Upload, FindIcon};
 		constexpr Icons LIBERTY_STORIES_ICONS = {0x388fc8, 62, 3, Layout::Upload, FindLibertyStoriesIcon};
 
-		/// A square texture inside one of a city's two files.
+		/// A square texture in one of a city's two files of them. The checksum is that of its indices and then its palette.
 		struct Sheet
 		{
 			const char* name; // null ends the list
 			bool hud; // in the file of the game's own gauges, not in the fonts
 			int size, depth;
-			u32 pixels, palette;
+			u32 crc;
 		};
 
-		// Where the Grand Theft Auto discs keep the street map, as one small texture per square, and the lettering.
+		/// Where the discs keep the street map, as one small texture for each square, and the lettering. All of it is found by the
+		/// names of the files and textures, since each region and pressing has its files at other sectors.
 		struct CityDisc
 		{
-			enum class Map
-			{
-				Records, // one after the other
-				Archive, // scattered; the extent is the archive's directory
-				Named, // among other records, each a texture without a dictionary around it
-			} map;
-			Extent streets;
 			Layout layout;
-			Extent fonts, hud;
+			const char* directory; // of the archive with the squares. Without one the archive starts with it
+			u32 squares, crc; // how many the map has, and the checksum of all of them in the order of their numbers
 			Sheet sheets[4];
 		};
 
-		constexpr u32 TILE_RECORD = 10240;
+		constexpr CityDisc LIBERTY_CITY_DISC = {Layout::Linear, "MODELS/GTA3.DIR", 64, 0xd4ca4bf2,
+			{{"font1", false, 512, 4, 0xf92417af}, {"radar_north", true, 16, 4, 0x18335c80}, {"radardisc", true, 64, 4, 0x4a6e41b2}}};
+		constexpr CityDisc VICE_CITY_DISC = {Layout::Upload, "MODELS/GTA3.DIR", 64, 0x136c1a35,
+			{{"font1", false, 512, 4, 0x2fd2ea40}, {"font2", false, 512, 4, 0x8c6c8496}, {"radar_north", true, 16, 4, 0xf769316c},
+				{"radardisc", true, 64, 8, 0xa80d6874}}};
+		constexpr CityDisc SAN_ANDREAS_DISC = {Layout::Upload, nullptr, 144, 0x4530cdde,
+			{{"font1", false, 512, 4, 0x5bedab6b}, {"font2", false, 512, 4, 0x69241754}, {"radar_north", true, 16, 4, 0x2e437bee}}};
 
-		constexpr CityDisc LIBERTY_CITY_DISC = {CityDisc::Map::Records, {1208023, 0xa0000, 0x6f26ec09}, Layout::Linear,
-			{1039415, 296236, 0x1e30c490}, {1040334, 98520, 0x82e0b77a},
-			{{"font1", false, 512, 4, 0x11c, 0x2016c}, {"radar_north", true, 16, 4, 0xa7f4, 0xa8c4},
-				{"radardisc", true, 64, 4, 0xe890, 0xf0e0}}};
-		constexpr CityDisc VICE_CITY_DISC = {CityDisc::Map::Records, {378560, 0xa0000, 0xa4037dbe}, Layout::Upload,
-			{47160, 263096, 0xfd2342d9}, {47289, 104088, 0x04510d54},
-			{{"font1", false, 512, 4, 0x202e0, 0x40330}, {"font2", false, 512, 4, 0x118, 0x20168},
-				{"radar_north", true, 16, 4, 0x1417c, 0x142cc}, {"radardisc", true, 64, 8, 0x16cb8, 0x17d08}}};
-		constexpr CityDisc SAN_ANDREAS_DISC = {CityDisc::Map::Archive, {950925, 600000, 0x1ae2c377}, Layout::Upload,
-			{24442, 263088, 0x9d23c942}, {24582, 56468, 0xd6ded5fb},
-			{{"font1", false, 512, 4, 0x114, 0x20164}, {"font2", false, 512, 4, 0x202d8, 0x40328},
-				{"radar_north", true, 16, 4, 0xd7f0, 0xd940}}};
-		constexpr CityDisc SAN_ANDREAS_3_DISC = {CityDisc::Map::Archive, {950927, 600000, 0x5dbc718a}, Layout::Upload,
-			{24444, 263088, 0x9d23c942}, {24584, 56468, 0xd6ded5fb},
-			{{"font1", false, 512, 4, 0x114, 0x20164}, {"font2", false, 512, 4, 0x202d8, 0x40328},
-				{"radar_north", true, 16, 4, 0xd7f0, 0xd940}}};
-		// Its lettering comes from memory. The disc has 63 squares; the one missing is open water.
-		constexpr CityDisc LIBERTY_STORIES_DISC = {CityDisc::Map::Named, {1238879, 0xa2000, 0x3065fb2a}, Layout::Upload,
-			{}, {}, {}};
-
-		/// The map squares' records in one buffer, or an empty one.
-		Buffer ReadStreets(const CityDisc& disc, const SectorReader& read)
+		/// A texture in a file of them, a texture dictionary of the RenderWare engine.
+		struct Raster
 		{
-			Buffer data = Read(read, disc.streets);
-			if (disc.map != CityDisc::Map::Archive || data.empty())
-				return data;
+			std::string_view name;
+			Bytes indices, palette;
 
-			// Directory entries are 32 bytes: sector, size in sectors, name.
-			constexpr u32 entry_size = 32, header_size = 8;
-			constexpr u32 tiles_crc = 0xfe299e20;
-			const Buffer directory = std::move(data);
-			const u32 entries = Word(directory.data() + 4);
-			if (entries > (directory.size() - header_size) / entry_size)
-				return {};
-			std::vector<u32> sectors;
-			for (u32 i = 0; i < entries; i++)
+			u32 Crc(u32 seed = 0) const { return Checksum(palette, Checksum(indices, seed)); }
+		};
+
+		/// Finds a square texture by its name, or the first one when that is empty. Nothing when the file does not hold together.
+		Raster FindRaster(Bytes file, std::string_view name, int size, int depth, Layout layout)
+		{
+			// The file is a row of chunks, each with 12 bytes in front: a kind, a size and a version. In that of a texture lie, as chunks
+			// too, its platform, its name, that of its mask, its form, and the indices and the palette with 80 bytes before each.
+			constexpr size_t first = 28, header = 12, to_name = 44, to_indices = 192, gap = 80;
+			const size_t row = layout == Layout::Upload ? std::max(128 / depth, size) : size; // as Decode has it
+			const size_t indices = row * size * depth / 8, palette = size_t(4) << depth;
+			for (size_t at = first; at + to_name <= file.size(); at += header + Word(&file[at + 4]))
 			{
-				const u8* entry = directory.data() + header_size + entry_size * i;
-				if (!std::memcmp(entry + 8, "radar", 5) && Word(entry + 4) == TILE_RECORD / 2048)
-					sectors.push_back(disc.streets.sector + Word(entry));
+				const size_t name_size = Word(&file[at + to_name - 8]), mask = at + to_name + name_size;
+				if (mask + header > file.size())
+					break;
+				const std::string_view padded(reinterpret_cast<const char*>(&file[at]) + to_name, name_size);
+				const std::string_view here = padded.substr(0, padded.find('\0'));
+				if (!name.empty() && here != name)
+					continue;
+				const size_t start = at + to_name + name_size + Word(&file[mask + 4]) + to_indices;
+				if (start + indices + gap + palette > file.size())
+					break;
+				return {here, file.subspan(start, indices), file.subspan(start + indices + gap, palette)};
 			}
-			// In disc order, which is not the map's. Each record has its square's name.
-			std::sort(sectors.begin(), sectors.end());
-			data.assign(sectors.size() * TILE_RECORD, 0);
-			for (size_t i = 0; i < sectors.size(); i++)
-			{
-				if (!read(sectors[i], std::span(data).subspan(i * TILE_RECORD, TILE_RECORD)))
-					return {};
-			}
-			return Checksum(data) == tiles_crc ? data : Buffer();
+			return {};
 		}
 
-		bool PublishStreets(const CityDisc& disc, const SectorReader& read, const Publish& publish)
+		/// A file of the disc. What cannot be read of it is 0, and what is taken from it then has another checksum.
+		Buffer ReadFile(const SectorReader& read, const DiscFile& file)
 		{
-			const bool named = disc.map == CityDisc::Map::Named;
-			const Buffer data = ReadStreets(disc, read);
-			for (size_t start = 0; start + TILE_RECORD <= data.size(); start += 2048)
-			{
-				const Bytes record = Bytes(data).subspan(start, TILE_RECORD);
-				const u8* name = record.data() + (named ? 0x2098 : 72);
-				if (std::memcmp(name, "radar", 5) || (named && std::memcmp(record.data(), "xet\0", 4)))
-					continue;
-				int id = 0;
-				for (int i = 5; i < 8 && name[i] >= '0' && name[i] <= '9'; i++)
-					id = 10 * id + (name[i] - '0');
+			constexpr u32 most = 1 << 20;
+			Buffer bytes(std::min(file.size, most));
+			read(file.sector, bytes);
+			return bytes;
+		}
 
-				// Names are padded to 4 bytes, so a number of three digits moves the picture on by 4.
-				const u32 pixels = named ? 64 : disc.layout == Layout::Linear ? 0x11c : id >= 100 ? 0x118 : 0x114;
-				const u32 palette = pixels + (named ? 8192 : 8272);
-				const Texture texture{"map", 128, 128, 4, disc.layout, pixels, palette};
-				if (!Decode(texture, record.subspan(pixels), record.subspan(palette), publish, id))
-					return false;
-				start += TILE_RECORD - 2048;
+		/// The list of the files in an archive that starts with it, after four letters and the number of files.
+		Buffer ReadDirectory(const SectorReader& read, u32 archive)
+		{
+			constexpr u32 most = 0x10000;
+			Buffer bytes(8);
+			read(archive, bytes);
+			bytes.resize(8 + std::min(Word(&bytes[4]), most) * 32);
+			read(archive, bytes);
+			bytes.erase(bytes.begin(), bytes.begin() + 8);
+			return bytes;
+		}
+
+		/// Loads the map, whose squares are files of their own in the archive that starts at this sector and has this directory.
+		bool PublishStreets(const CityDisc& disc, const SectorReader& read, u32 archive, const Buffer& files, const Publish& publish)
+		{
+			// 32 bytes for a file: its place and its size, both in sectors, and its name. Liberty City has the names in capitals.
+			constexpr u32 entry_size = 32, square_sectors = 5, square_size = square_sectors * 2048;
+			std::vector<u32> sectors;
+			for (size_t at = 0; at + entry_size <= files.size(); at += entry_size)
+			{
+				const std::string_view name(reinterpret_cast<const char*>(&files[at + 8]), 5);
+				if (Word(&files[at + 4]) == square_sectors && (name == "radar" || name == "RADAR"))
+					sectors.push_back(archive + Word(&files[at]));
 			}
-			return !data.empty();
+			// In the order in which they lie on the disc. If there are more or fewer than there should be, the checksum is another one.
+			std::sort(sectors.begin(), sectors.end());
+			sectors.resize(disc.squares);
+
+			Buffer data(disc.squares * square_size);
+			std::vector<Raster> squares(disc.squares);
+			for (size_t i = 0; i < sectors.size(); i++)
+			{
+				const std::span<u8> file = std::span(data).subspan(i * square_size, square_size);
+				read(sectors[i], file);
+				const Raster square = FindRaster(file, {}, 128, 4, disc.layout);
+				// The number follows "radar" in the texture's name.
+				u32 number = 0;
+				for (const char digit : square.name.substr(std::min<size_t>(square.name.size(), 5)))
+					number = 10 * number + (digit - '0');
+				if (number < squares.size())
+					squares[number] = square;
+			}
+			u32 crc = 0;
+			for (const Raster& square : squares)
+				crc = square.Crc(crc);
+			if (crc != disc.crc)
+				return false;
+			for (size_t i = 0; i < squares.size(); i++)
+			{
+				if (!Decode({"map", 128, 128, 4, disc.layout, 0, 0}, squares[i].indices, squares[i].palette, publish, static_cast<int>(i)))
+					return false;
+			}
+			return true;
 		}
 
 		bool PublishCity(const CityDisc& disc, const SectorReader& read, const Publish& publish)
 		{
-			if (!PublishStreets(disc, read, publish))
-				return false;
-			if (!disc.sheets[0].name)
-				return true;
-
-			const Buffer fonts = Read(read, disc.fonts), hud = Read(read, disc.hud);
-			if (fonts.empty() || hud.empty())
+			// The names first, and then the files in the order in which they lie on the disc.
+			const DiscFile fonts_file = FindFile(read, "MODELS/FONTS.TXD"), hud_file = FindFile(read, "MODELS/HUD.TXD");
+			const DiscFile list = disc.directory ? FindFile(read, disc.directory) : DiscFile(), archive = FindFile(read, "MODELS/GTA3.IMG");
+			const Buffer fonts = ReadFile(read, fonts_file), hud = ReadFile(read, hud_file);
+			const Buffer files = disc.directory ? ReadFile(read, list) : ReadDirectory(read, archive.sector);
+			if (!PublishStreets(disc, read, archive.sector, files, publish))
 				return false;
 			for (const Sheet& sheet : disc.sheets)
 			{
 				if (!sheet.name)
 					break;
-				const Bytes file = sheet.hud ? hud : fonts;
-				const Texture texture{sheet.name, sheet.size, sheet.size, sheet.depth, disc.layout, sheet.pixels, sheet.palette};
-				if (!Decode(texture, file.subspan(sheet.pixels), file.subspan(sheet.palette), publish))
+				const Raster raster = FindRaster(sheet.hud ? hud : fonts, sheet.name, sheet.size, sheet.depth, disc.layout);
+				if (raster.Crc() != sheet.crc ||
+					!Decode({sheet.name, sheet.size, sheet.size, sheet.depth, disc.layout, 0, 0}, raster.indices, raster.palette, publish))
 					return false;
 			}
 			return true;
@@ -779,6 +800,28 @@ namespace GamePanels
 		{
 			return PublishCity(DISC, read, publish);
 		}
+
+		/// Liberty City Stories has its squares one after the other among other records, each a texture without a dictionary
+		/// around it. Its lettering comes from memory. The disc has 63 squares; the one missing is open water.
+		bool PublishLibertyStories(const SectorReader& read, s32, const Publish& publish)
+		{
+			constexpr u32 record_size = 10240, pixels = 64, palette = pixels + 8192, name_at = 0x2098;
+			const Buffer data = Read(read, {1238879, 0xa2000, 0x3065fb2a});
+			for (size_t start = 0; start + record_size <= data.size(); start += 2048)
+			{
+				const Bytes record = Bytes(data).subspan(start, record_size);
+				const u8* name = record.data() + name_at;
+				if (std::memcmp(name, "radar", 5) || std::memcmp(record.data(), "xet\0", 4))
+					continue;
+				int id = 0;
+				for (int i = 5; i < 8 && name[i] >= '0' && name[i] <= '9'; i++)
+					id = 10 * id + (name[i] - '0');
+				if (!Decode({"map", 128, 128, 4, Layout::Upload, 0, 0}, record.subspan(pixels), record.subspan(palette), publish, id))
+					return false;
+				start += record_size - 2048;
+			}
+			return !data.empty();
+		}
 	} // namespace
 
 	constexpr Panel LIBERTY_CITY_PANEL = {ReadCity<LIBERTY_CITY, LIBERTY_CITY_RADAR>, {}, {},
@@ -788,7 +831,7 @@ namespace GamePanels
 	constexpr Panel SAN_ANDREAS_PANEL = {ReadCity<SAN_ANDREAS, SAN_ANDREAS_RADAR>, {}, {},
 		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_ICONS, SanAndreasSwitches<SAN_ANDREAS, 0, 0x700b48>};
 	constexpr Panel SAN_ANDREAS_3_PANEL = {ReadCity<SAN_ANDREAS_3, SAN_ANDREAS_3_RADAR>, {}, {},
-		PublishCity<SAN_ANDREAS_3_DISC>, &SAN_ANDREAS_3_ICONS, SanAndreasSwitches<SAN_ANDREAS_3, 0x780, 0x7016c8>};
+		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_3_ICONS, SanAndreasSwitches<SAN_ANDREAS_3, 0x780, 0x7016c8>};
 	constexpr Panel LIBERTY_STORIES_PANEL = {ReadCity<LIBERTY_STORIES, LIBERTY_STORIES_RADAR>, LIBERTY_STORIES_TEXTURES, {},
-		PublishCity<LIBERTY_STORIES_DISC>, &LIBERTY_STORIES_ICONS, LibertyStoriesSwitches};
+		PublishLibertyStories, &LIBERTY_STORIES_ICONS, LibertyStoriesSwitches};
 } // namespace GamePanels
