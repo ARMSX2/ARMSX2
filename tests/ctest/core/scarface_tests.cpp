@@ -6,8 +6,10 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
+#include <cmath>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <tuple>
 
@@ -221,6 +223,8 @@ namespace
 		mem.Put(LISTS + 0xd4, MARK_SPRITES);
 		mem.Put(ROOM_FOR_MARKS, 150);
 
+		PutPlace(mem, PartAt(MAP) + 0xe4, 0, 0.9f); // the camera looks north
+
 		mem.Put(PartAt(FRAME) + 0x70, TRACK);
 		mem.Put(TRACK, 0x7ff430);
 
@@ -276,6 +280,25 @@ namespace
 
 	s32 SceneAfter(const GuestMemory& mem, s32 last) { return Sample(GAME, mem.Bytes(), false, last)[Scene]; }
 } // namespace
+
+TEST(GamePanels, ScarfaceTurnsItsMapWithTheCamera)
+{
+	GuestMemory mem = Playing();
+	EXPECT_EQ(mem.Read(GAME)[Turned], 0);
+	for (const s32 tenths : {900, 1, -455, -1507, 1218})
+	{
+		const float angle = tenths * std::numbers::pi_v<float> / 1800;
+		PutPlace(mem, PartAt(MAP) + 0xe4, 0.8f * std::sin(angle), 0.8f * std::cos(angle));
+		EXPECT_EQ(mem.Read(GAME)[Turned], -tenths);
+	}
+	EXPECT_EQ(mem.Read(GAME)[Facing], 90) << "he himself has not turned";
+	PutPlace(mem, PartAt(MAP) + 0xe4, NOT_A_NUMBER, 0);
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+	PutPlace(mem, PartAt(MAP) + 0xe4, 1, 0);
+	mem.Put(PartAt(MAP) + 0x64, OFF);
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN) << "without a map";
+}
 
 TEST(GamePanels, ScarfaceOnFoot)
 {

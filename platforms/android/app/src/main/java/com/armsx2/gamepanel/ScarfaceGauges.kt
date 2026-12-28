@@ -68,9 +68,11 @@ internal class ScarfaceGauges : GameGauges() {
 
     /** The zoom to go back to when the police no longer look for him, or -1 while they do not. */
     private var calm = -1
+    private val turn = MapTurn()
 
     /** An area that the police look for him in is wider than the map at first, so its edge would be out of sight. */
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
         val wanted = !isFloor(v[Field.Scene]) && (0 until v[Field.Circles]).any { Circle(v, it).radius > LEAST_AREA }
         if (wanted == calm >= 0) return false
         if (wanted) {
@@ -292,38 +294,29 @@ internal class ScarfaceGauges : GameGauges() {
         val inside = isFloor(v[Field.Scene])
         val radius = (if (inside) FLOOR_ZOOMS else STREET_ZOOMS)[zoom]
         val k = RIM / (radius * 10)
-        val east = v[Field.East]
-        val north = v[Field.North]
         disc(CX, CY, RIM + 28, BLACK)
         disc(CX, CY, RIM, SEA)
-        val there = v[Field.Scene] != 0 && pictures.streets(canvas, CX, CY, RIM + 1, east, north, k, if (inside) 2f else 20f)
         canvas.save()
         path.rewind()
         path.addCircle(CX, CY, RIM, Path.Direction.CW)
         canvas.clipPath(path)
-        if (!there) {
-            for (i in -5..5) {
-                val x = CX + i * 70 - (east * k) % 70
-                val y = CY + i * 70 + (north * k) % 70
-                line(x, CY - RIM, x, CY + RIM, Pen.RULE)
-                line(CX - RIM, y, CX + RIM, y, Pen.RULE)
-            }
-        }
+        // Only the ground turns with the map. What lies on it goes to its new place and stays upright.
+        val view = MapView(CX, CY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
+        streets(view, RIM + 1, if (inside) 2f else 20f, v[Field.Scene] != 0)
         // Where the police look for him, and what policemen see. Two of them on each other are darker, as in the game.
         for (i in 0 until v[Field.Circles]) {
             val circle = Circle(v, i)
-            disc(CX + (circle.east - east) * k, CY + (north - circle.north) * k, circle.radius * k, ZONE)
+            disc(view.across(circle.east, circle.north), view.down(circle.east, circle.north), circle.radius * k, ZONE)
         }
         canvas.restore()
         // The game has this on the frame of its map: white for what the police have seen of him, and red over it once they are after him.
         arc(v[Field.Seen], INK)
         arc(v[Field.Seen] - 1000, RED)
-        disc(CX, CY - RIM - 5, 33f, BLACK)
-        label("N", CX, CY - RIM + 9, 40f, align = CENTER, bold = true)
+        north(view, RIM + 5, 33f)
 
         // The first marks are the nearest and go on top, those that wait on the rim above all others.
-        for (i in min(v[Field.Nearby], MARKS) - 1 downTo 0) mark(v, Marker(v, i), k)
-        player(v[Field.Facing])
+        for (i in min(v[Field.Nearby], MARKS) - 1 downTo 0) mark(Marker(v, i), view)
+        player(v[Field.Facing] + view.turn)
 
         label(I18n.get("secondScreen.gauges.tapZoom"), 58f, 753f, 25f, BLACK, bold = true, width = 425f)
         val end = pick(584f, 566f)
@@ -333,14 +326,14 @@ internal class ScarfaceGauges : GameGauges() {
         label("${(70 / k / 10).roundToInt()} m", 676f, 753f, pick(26f, 29f), BLACK, RIGHT, bold = true, width = 96f)
     }
 
-    /** A part of the ring around the map, clockwise from the north to the north, of 1000. */
+    /** A part of the ring around the map, clockwise from the top and back to it, of 1000. */
     private fun Pen.arc(part: Int, color: Int) {
         if (part <= 0) return
         val radius = RIM + 14
         val steps = 2 + part.coerceAtMost(1000) / 10
         path.rewind()
         for (step in 0..steps) {
-            val angle = Math.toRadians(8 + 344.0 * part.coerceAtMost(1000) / 1000 * step / steps)
+            val angle = Math.toRadians(360.0 * part.coerceAtMost(1000) / 1000 * step / steps)
             val x = CX + radius * sin(angle).toFloat()
             val y = CY - radius * cos(angle).toFloat()
             if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -350,9 +343,9 @@ internal class ScarfaceGauges : GameGauges() {
     }
 
     /** A mark beyond the rim stays on it, or is left out if the game shows it only where it is. */
-    private fun Pen.mark(v: GamePanelFrame, mark: Marker, k: Float) {
-        val dx = (mark.east - v[Field.East]) * k
-        val dy = (v[Field.North] - mark.north) * k
+    private fun Pen.mark(mark: Marker, view: MapView) {
+        val dx = view.right(mark.east, mark.north)
+        val dy = view.below(mark.east, mark.north)
         val distance = hypot(dx, dy)
         if (mark.near && distance > RIM) return
         val scale = min(1f, RIM / max(1f, distance))
@@ -384,21 +377,20 @@ internal class ScarfaceGauges : GameGauges() {
         }
     }
 
-    /** An arrow the way he faces, in degrees clockwise from north. */
-    private fun Pen.player(facing: Int) {
-        canvas.save()
-        canvas.rotate(facing.toFloat(), CX, CY)
-        for ((size, color) in ARROWS) {
-            path.rewind()
-            path.moveTo(CX, CY - 30 - size * 1.8f)
-            path.lineTo(CX + 21 + size, CY + 24 + size)
-            path.lineTo(CX, CY + 13 + size * .4f)
-            path.lineTo(CX - 21 - size, CY + 24 + size)
-            path.close()
-            fill(color)
-            canvas.drawPath(path, paint)
+    /** An arrow the way he faces, in degrees clockwise from the top. */
+    private fun Pen.player(facing: Float) {
+        rotated(facing, CX, CY) {
+            for ((size, color) in ARROWS) {
+                path.rewind()
+                path.moveTo(CX, CY - 30 - size * 1.8f)
+                path.lineTo(CX + 21 + size, CY + 24 + size)
+                path.lineTo(CX, CY + 13 + size * .4f)
+                path.lineTo(CX - 21 - size, CY + 24 + size)
+                path.close()
+                fill(color)
+                canvas.drawPath(path, paint)
+            }
         }
-        canvas.restore()
     }
 
     internal companion object {

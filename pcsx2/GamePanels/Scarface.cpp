@@ -523,6 +523,11 @@ namespace GamePanels
 				return false;
 			f[Scene] = FindScene(m, x, z, last);
 			f[Facing] = std::lround(facing);
+			// What the small map has at its top: the way the camera looks. The game keeps that with its map and works it out for each
+			// frame, also while the map's pictures are off the screen.
+			const float top = has_map ? std::atan2(m.Read<float>(display.map + 0xe4), m.Read<float>(display.map + 0xec)) : NAN;
+			const float turn = -top * 1800 / std::numbers::pi_v<float>;
+			f[Turned] = Within(turn, -1800, 1800) ? std::lround(turn) : KEEPS_TURN;
 			const View* view = FindView(f[Scene]);
 			// Without a map the places are counted from somewhere near.
 			const View nowhere = {0, std::round(x / 1000) * 1000, std::round(z / 1000) * 1000, STREET_PIXEL, 0, 0};
