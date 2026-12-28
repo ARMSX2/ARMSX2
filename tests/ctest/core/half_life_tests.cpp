@@ -53,10 +53,96 @@ namespace
 	s32 Pair(s32 loaded, s32 spare) { return loaded * 0x10000 + (spare & 0xffff); }
 } // namespace
 
-TEST(GamePanels, HalfLifeIsTheUsDisc)
+TEST(GamePanels, HalfLifeDiscs)
 {
 	EXPECT_EQ(Identify("SLUS-20066", 0xA880AE9B), GAME);
 	EXPECT_EQ(Identify("SLUS-20066", 0xA880AE9C), Game::None);
+	EXPECT_EQ(Identify("SLES-50504", 0xF9E3CF90), Game::HalfLifeEurope);
+	EXPECT_EQ(Identify("SLES-50504", 0xA880AE9B), Game::None);
+	EXPECT_EQ(Identify("SLUS-20066", 0xF9E3CF90), Game::None);
+}
+
+namespace
+{
+	constexpr Game EUROPE = Game::HalfLifeEurope;
+
+	GuestMemory WithCrossbow()
+	{
+		GuestMemory mem;
+		mem.Put(0x334cb4, 1);
+		mem.Put(0x30a76c, 0x80000042u);
+		mem.Put(0x308754, 84);
+		mem.Put(0x30887c, 38);
+		mem.Put(0x308720, 0x303000);
+		mem.Put(0x303080, 7);
+		mem.Put(0x303084, -1);
+		mem.Put(0x303088, 50);
+		mem.Put(0x3030a0, 1);
+		mem.Put(0x30560c, 45);
+		return mem;
+	}
+} // namespace
+
+TEST(GamePanels, HalfLifeEuropeanDisplay)
+{
+	GuestMemory mem = WithCrossbow();
+	const Frame f = mem.Read(EUROPE);
+	EXPECT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Health], 84);
+	EXPECT_EQ(f[Armour], 38);
+	EXPECT_EQ(f[Selected], 6);
+	EXPECT_EQ(f[Weapons], 0x42);
+	EXPECT_EQ(f[Points], -1);
+	EXPECT_EQ(f[Points + 6], Pair(1, 45));
+	EXPECT_EQ(f[Points + 16 + 6], 50);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 0);
+	EXPECT_EQ(Playing().Read(EUROPE)[Valid], 0);
+	ExpectRejected(mem, EUROPE, 0x334cb4, 2, "two players");
+	ExpectRejected(mem, EUROPE, 0x331ab4, 4, "menu");
+	ExpectRejected(mem, EUROPE, 0x3086d0, 4, "hidden");
+	ExpectRejected(mem, EUROPE, 0x30892c, 1.0f, "title");
+	mem.Put(0x331ab4, 5);
+	EXPECT_EQ(mem.Read(EUROPE)[Valid], 1);
+}
+
+TEST(GamePanels, HalfLifeEuropeRequiresThreeMatchingBranchesInTheDrawMethods)
+{
+	GuestMemory mem = WithCrossbow();
+	OwnDisplay display;
+	const u32 all = Bit(Item::Health) | Bit(Item::Energy) | Bit(Item::Ammunition);
+	mem.Put(0x338aec, 0x115a80);
+	mem.Put(0x338afc, 0x115e90);
+	mem.Put(0x338ec4, 0x118d88);
+	mem.Put(0x338a0c, 0x113370);
+	EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false));
+	const auto branches = [&](u32 delta) {
+		mem.Put(0x118d5c + delta, 0x10400096);
+		mem.Put(0x115928 + delta, 0x10c000ea);
+		mem.Put(0x1132ec + delta, 0x1040fffd);
+	};
+	branches(0);
+	branches(0x1bc); // lands at the next method
+	EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false));
+	branches(0x180);
+	mem.Put(0x11346c, 0);
+	EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false));
+	branches(0x180);
+	mem.Put(0x338aec, 0);
+	EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false));
+	mem.Put(0x338aec, 0x115a80);
+	const auto original = mem.Bytes();
+	for (Item item : {Item::Health, Item::Energy, Item::Ammunition})
+	{
+		EXPECT_TRUE(display.Update(EUROPE, mem.Bytes(), Bit(item), false));
+		const Memory m{mem.Bytes()};
+		EXPECT_EQ(m.Read(0x118edc), item == Item::Health ? 0x10000096u : 0x10400096u);
+		EXPECT_EQ(m.Read(0x115aa8), item == Item::Energy ? 0x100000eau : 0x10c000eau);
+		EXPECT_EQ(m.Read(0x11346c), item == Item::Ammunition ? 0x1000fffdu : 0x1040fffdu);
+	}
+	EXPECT_TRUE(display.Update(EUROPE, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), original);
+	branches(0x188);
+	EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false)) << "ambiguous";
 }
 
 TEST(GamePanels, ReadsHalfLife)

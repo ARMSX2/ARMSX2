@@ -138,6 +138,7 @@ namespace GamePanels
 		ProjectZero3,
 		SlyRaccoon,
 		Sly3Europe,
+		HalfLifeEurope,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

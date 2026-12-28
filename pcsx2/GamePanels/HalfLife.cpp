@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Half-Life, the US disc. Its display is the one of the PC, so its parts have the names they have there.
+// Half-Life, the US and European discs. Its display is the one of the PC, so its parts have the names they have there.
 
 #include "GamePanels/Panel.h"
 
@@ -40,36 +40,68 @@ namespace GamePanels
 
 		std::vector<Switch> HalfLifeSwitches(const Memory& m) { return FixedSwitches(m, SWITCHES); }
 
+		std::vector<Switch> EuropeanSwitches(const Memory& m)
+		{
+			// The three Draw methods in the European display's class tables. The suit branch must land
+			// inside its method. Accept only one complete set with the original spacing, including
+			// when a saved state already has some of the numbers hidden.
+			constexpr u32 SUIT_DRAW = 0x115a80, NEXT = 0x115e90;
+			if (m.Read(0x338aec) != SUIT_DRAW || m.Read(0x338afc) != NEXT ||
+				m.Read(0x338ec4) != 0x118d88 || m.Read(0x338a0c) != 0x113370)
+				return {};
+			constexpr u32 reach = (1 + (SWITCHES[1].shown & 0xffff)) * 4;
+			std::vector<Switch> found;
+			for (u32 at = SUIT_DRAW; at + reach < NEXT; at += 4)
+			{
+				if (m.Read(at) != SWITCHES[1].shown && m.Read(at) != SWITCHES[1].hidden)
+					continue;
+				auto words = std::to_array(SWITCHES);
+				for (Switch& word : words)
+					word.address += at - SWITCHES[1].address;
+				auto match = FixedSwitches(m, words);
+				if (match.empty())
+					continue;
+				if (!found.empty())
+					return {};
+				found = std::move(match);
+			}
+			return found;
+		}
+
 		// ---- One reading ----
 
 		/// How many rounds of a kind he has, or -1 when there is no such kind.
+		// All the display data, including the weapons and player count, starts 0x300 earlier in Europe.
+		template <u32 earlier>
 		s32 RoundsOf(const Memory& m, u32 kind)
 		{
-			return kind && kind < KINDS ? std::clamp(m.Read<s32>(ROUNDS + kind * 4), 0, 9999) : -1;
+			return kind && kind < KINDS ? std::clamp(m.Read<s32>(ROUNDS - earlier + kind * 4), 0, 9999) : -1;
 		}
 
+		template <u32 earlier>
 		bool ReadHalfLife(const Memory& m, Frame& f)
 		{
-			const u32 menu = m.Read(MENU), carried = m.Read(CARRIED);
-			if (m.Read(PLAYERS) > 1 || (menu != NO_MENU && menu != PAUSE) || !(carried & HAS_SUIT) ||
-				(m.Read(HIDDEN) & (WITHOUT_ANYTHING | WITHOUT_HEALTH)) || !(m.Read<float>(TITLE) <= 0))
+			const u32 menu = m.Read(MENU - earlier), carried = m.Read(CARRIED - earlier);
+			if (m.Read(PLAYERS - earlier) > 1 || (menu != NO_MENU && menu != PAUSE) || !(carried & HAS_SUIT) ||
+				(m.Read(HIDDEN - earlier) & (WITHOUT_ANYTHING | WITHOUT_HEALTH)) || !(m.Read<float>(TITLE - earlier) <= 0))
 				return false;
-			const s32 health = m.Read<s32>(HEALTH), suit = m.Read<s32>(SUIT);
+			const s32 health = m.Read<s32>(HEALTH - earlier), suit = m.Read<s32>(SUIT - earlier);
 			if (health < 0 || health > 999 || suit < 0 || suit > 999)
 				return false;
 			f[Health] = health;
 			f[Armour] = suit;
 			f[Weapons] = carried & ((1u << HALF_LIFE_WEAPONS) - 2);
-			const u32 hand = m.Read(IN_HAND) - WEAPONS;
+			constexpr u32 weapons = WEAPONS - earlier;
+			const u32 hand = m.Read(IN_HAND - earlier) - weapons;
 			if (hand % WEAPON == 0 && hand / WEAPON < HALF_LIFE_WEAPONS && f[Weapons] >> hand / WEAPON & 1)
 				f[Selected] = hand / WEAPON;
-			f[Points] = f[Selected] ? RoundsOf(m, m.Read(WEAPONS + f[Selected] * WEAPON + 0x84)) : -1;
+			f[Points] = f[Selected] ? RoundsOf<earlier>(m, m.Read(weapons + f[Selected] * WEAPON + 0x84)) : -1;
 			for (u32 i = 1; i < HALF_LIFE_WEAPONS; i++)
 			{
 				if (!(f[Weapons] >> i & 1))
 					continue;
-				const u32 weapon = WEAPONS + i * WEAPON;
-				const s32 rounds = RoundsOf(m, m.Read(weapon + 0x80)), clip = std::clamp(m.Read<s32>(weapon + 0xa0), -1, 999);
+				const u32 weapon = weapons + i * WEAPON;
+				const s32 rounds = RoundsOf<earlier>(m, m.Read(weapon + 0x80)), clip = std::clamp(m.Read<s32>(weapon + 0xa0), -1, 999);
 				f[Points + i] = clip * 0x10000 + (rounds & 0xffff);
 				f[Points + HALF_LIFE_WEAPONS + i] = std::clamp(m.Read<s32>(weapon + 0x88), 0, 9999);
 			}
@@ -207,8 +239,13 @@ namespace GamePanels
 	} // namespace
 
 	constexpr Panel HALF_LIFE_PANEL = {
-		.read = ReadHalfLife,
+		.read = ReadHalfLife<0>,
 		.disc = PublishHalfLife,
 		.switches = HalfLifeSwitches,
+	};
+	constexpr Panel HALF_LIFE_EUROPE_PANEL = {
+		.read = ReadHalfLife<0x300>,
+		.disc = PublishHalfLife,
+		.switches = EuropeanSwitches,
 	};
 } // namespace GamePanels

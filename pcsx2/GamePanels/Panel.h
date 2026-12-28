@@ -217,7 +217,7 @@ namespace GamePanels
 	extern const Panel MAGNA_CARTA_PANEL;
 	extern const Panel SPIDER_MAN_2_PANEL;
 	extern const Panel ULTIMATE_SPIDER_MAN_PANEL;
-	extern const Panel HALF_LIFE_PANEL;
+	extern const Panel HALF_LIFE_PANEL, HALF_LIFE_EUROPE_PANEL;
 	extern const Panel LEGO_BATMAN_PANEL;
 	extern const Panel CRASH_TWINSANITY_PANEL;
 	extern const Panel SIN_TZU_PANEL;
