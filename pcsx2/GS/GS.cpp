@@ -710,9 +710,9 @@ void GSInitAndReadFIFO(u8* mem, u32 size)
 	GSParseTarget()->ReadFIFO(mem, size);
 }
 
-void GSLateRead(u32 number, u32 field, bool wait)
+void GSLateRead(u32 number, u32 number_here, u32 field, bool wait)
 {
-	GSParseTarget()->LateRead(number, field, wait);
+	GSParseTarget()->LateRead(number, number_here, field, wait);
 }
 
 void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 TRXREG)

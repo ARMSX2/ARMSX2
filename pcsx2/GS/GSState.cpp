@@ -235,7 +235,7 @@ GSVertexKernels::CullGrid GSState::ConfigCullGrid()
 	return CullGridFor(GSConfig.UpscaleMultiplier, GSConfig.UserHacks_HalfPixelOffset, native_scale_targets);
 }
 
-GSState::GSState(GSBackQueue::Channel* shared_chan, bool is_front_parser)
+GSState::GSState(GSBackQueue::Channel* shared_chan)
 	: m_vt(this)
 {
 	m_nativeres = GSConfig.UpscaleMultiplier == 1.0f;
@@ -323,7 +323,7 @@ GSState::~GSState()
 }
 
 GSFrontState::GSFrontState(GSState* back)
-	: GSState(back->GetBackChannel(), true)
+	: GSState(back->GetBackChannel())
 	, m_back(back)
 {
 	m_mem_target = back;
@@ -5011,7 +5011,7 @@ void GSState::InitReadFIFO(u8* mem, int len)
 	}
 }
 
-void GSState::LateRead(u32 number, u32 field, bool wait)
+void GSState::LateRead(u32 number, u32 number_here, u32 field, bool wait)
 {
 	DrainBackQueue();
 	if (m_env.TRXDIR.XDIR == 3)
@@ -5021,7 +5021,7 @@ void GSState::LateRead(u32 number, u32 field, bool wait)
 	CheckWriteOverlap(false, true);
 	DrainBackQueue();
 
-	GSLateReads::Read read = {m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG, number, field};
+	GSLateReads::Read read = {m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG, number, number_here, field};
 	const GSVector4i r = GSVector4i(read.pos.SSAX, read.pos.SSAY).xyxy() + GSVector4i(0, 0, read.reg.RRW, read.reg.RRH);
 	if (m_mem_target->BeginLateRead(wait))
 	{

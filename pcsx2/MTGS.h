@@ -12,6 +12,11 @@
 /////////////////////////////////////////////////////////////////////////////
 // MTGS Threaded Class Declaration
 
+namespace GSLateReads
+{
+	struct Read;
+}
+
 namespace MTGS
 {
 	using AsyncCallType = std::function<void()>;
@@ -92,6 +97,8 @@ namespace MTGS
 	/// thread is told: what follows is drawn into the buffer that packet has on show.
 	void NoteDisplaySwap();
 	void InitAndReadFIFO(u8* mem, u32 qwc);
+	/// Has the GS thread make the copy of the read that its registers describe (GSLateReads).
+	void SendLateRead(const GSLateReads::Read& read, bool wait);
 
 	/// Posts a call to the GS thread, from any thread, without waiting for it. The CPU thread's call goes straight into the
 	/// ring, ahead of the tasks still queued with Host::RunOnCPUThread(), and a WaitGS() after it waits for it. While the GS

@@ -943,10 +943,6 @@ protected:
 	};
 
 	static constexpr size_t MAX_LATE_READS = 64;
-	/// 1x1 reads are visibility/occlusion queries. Give them a FIXED latency instead of
-	/// whatever the fence happens to deliver, so variable mobile GPU latency cannot turn a
-	/// steady effect into an on/off oscillation.
-	static constexpr u64 VISIBILITY_QUERY_LATENCY_FRAMES = 3;
 	/// Backends without a real non-blocking completion test (Metal/DX/Null keep the base
 	/// Poll()) would never finish one. Wait for it after this many frames, on the GS thread at VSync.
 	static constexpr u64 MAX_LATE_READ_FRAMES = 4;
@@ -992,7 +988,6 @@ protected:
 
 	/// Resizes the download texture if needed.
 	bool PrepareDownloadTexture(u32 width, u32 height, GSTexture::Format format, std::unique_ptr<GSDownloadTexture>* tex);
-	/// Swizzles a completed asynchronous download into the EE-facing shadow of local memory.
 
 	std::optional<HashCacheKey> GetKeyOverOtherLevels(const GIFRegTEXA& TEXA, const u32* clut, const GSVector2i& lod, SourceRegion region);
 	HashCacheEntry* LookupHashCache(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, bool& paltex, const u32* clut, const GSVector2i* lod, SourceRegion region);

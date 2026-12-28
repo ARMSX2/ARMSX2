@@ -11,8 +11,9 @@
 /// it gets what the same read found some fields before. A copy belongs to one read and not to a place in GS memory,
 /// because a game may read one place several times in a field, with other content each time.
 ///
-/// The same read is the one with the same buffer, format and size and the same number among such reads of its field.
-/// The rectangle's position does not count: a game that follows something reads at another one in every field.
+/// The same read is the one of the same rectangle, buffer and format, with the same number among such reads of its field.
+/// A game that follows something reads another rectangle in every field. Then it is the one with the same size, buffer and
+/// format and the same number among those.
 ///
 /// A read waits, as it does without the setting, when it has no copy from the last fields. It also waits when the GS had
 /// drawn nothing under the last one: what the game reads there is its own upload, and only the newest one is right.
@@ -26,7 +27,8 @@ namespace GSLateReads
 		GIFRegBITBLTBUF blit;
 		GIFRegTRXPOS pos;
 		GIFRegTRXREG reg;
-		u32 number = 0; ///< among the same reads of its field
+		u32 number = 0; ///< among the reads of its field with this size, buffer and format
+		u32 number_here = 0; ///< among those of this rectangle
 		u32 field = 0; ///< the EE's
 		bool drawn = false; ///< the GS had drawn under it
 		std::vector<u8> bytes; ///< as they were at the read
@@ -43,12 +45,13 @@ namespace GSLateReads
 		Wait, ///< a read begins, and has none: call TakeWaited() when the GS thread has done it
 	};
 
-	/// EE thread: the next `qwc` quadwords of the read that `read` describes. Sets the number of a read that begins.
-	Answer Take(u8* mem, u32 qwc, Read& read);
+	/// EE thread: the next `qwc` quadwords of the read that `read` describes, of the `left` that the EE has not taken yet.
+	/// Sets the numbers of a read that begins.
+	Answer Take(u8* mem, u32 qwc, u32 left, Read& read);
 	void TakeWaited(u8* mem, u32 qwc);
 
 	/// GS thread: this is the newest copy of its read now.
 	void Publish(Read&& read);
-	/// Forgets every copy, and the read that is being taken (reset, savestate load, change of the setting).
+	/// GS thread: forgets every copy (reset, savestate load, change of the setting). What the EE is taking stays.
 	void Clear();
 } // namespace GSLateReads

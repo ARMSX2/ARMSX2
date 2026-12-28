@@ -502,16 +502,20 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 {
 	if (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSIsHardwareRenderer())
 	{
+		// A rectangle of less than a quadword: the EE gets nothing of it.
+		if (qwc == 0)
+			return;
+
 		// The game gets an older copy of what it reads, and the GS thread makes a new one for a later field. Only a
 		// read without a copy waits.
 		GSLateReads::Read read = {{vif1.BITBLTBUF._u64}, {vif1.TRXPOS._u64}, {vif1.TRXREG._u64}};
 		read.field = g_FrameCount;
-		const GSLateReads::Answer answer = GSLateReads::Take(mem, qwc, read);
+		const GSLateReads::Answer answer = GSLateReads::Take(mem, qwc, vif1.GSLastDownloadSize, read);
 		if (answer == GSLateReads::Answer::Continued)
 			return;
 
 		const bool wait = answer == GSLateReads::Answer::Wait;
-		SendSimplePacket(Command::LateRead, static_cast<int>(read.number), static_cast<int>(read.field), wait);
+		SendLateRead(read, wait);
 		if (wait)
 		{
 			WaitForReadFIFO();
@@ -539,6 +543,11 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 
 	SendPointerPacket(Command::InitAndReadFIFO, qwc, mem);
 	WaitForReadFIFO();
+}
+
+void MTGS::SendLateRead(const GSLateReads::Read& read, bool wait)
+{
+	SendSimplePacket(Command::LateRead, static_cast<int>(read.number), static_cast<int>(read.number_here << 1 | wait), static_cast<int>(read.field));
 }
 
 void MTGS::WaitForReadFIFO()
@@ -765,8 +774,8 @@ void MTGS::MainLoop()
 							break;
 
 						case Command::LateRead:
-							GSLateRead(tag.data[0], tag.data[1], tag.data[2] != 0);
-							s_read_fifo_served |= tag.data[2] != 0;
+							GSLateRead(tag.data[0], tag.data[1] >> 1, tag.data[2], tag.data[1] & 1);
+							s_read_fifo_served |= tag.data[1] & 1;
 							break;
 
 #ifdef PCSX2_DEVBUILD

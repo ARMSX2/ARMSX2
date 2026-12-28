@@ -45,11 +45,7 @@ public:
 	/// parser object of the two-object split passes the back object's channel so
 	/// its records land in the consumed ring. Default (nullptr) uses this
 	/// object's own channel storage.
-	/// `is_front_parser` suppresses the asynchronous-readback shadow allocation: the front
-	/// object of the pipelined split reaches the back's shadow through m_mem_target, so its
-	/// own copy would be written once and never read. It cannot be inferred here — the
-	/// derived constructor only repoints m_mem_target after this one returns.
-	GSState(GSBackQueue::Channel* shared_chan = nullptr, bool is_front_parser = false);
+	GSState(GSBackQueue::Channel* shared_chan = nullptr);
 	virtual ~GSState();
 
 	// Channel/back-thread visibility for the front-object lifecycle
@@ -1055,7 +1051,7 @@ public:
 	void ReadLocalMemoryUnsync(u8* mem, int qwc, GIFRegBITBLTBUF BITBLTBUF, GIFRegTRXPOS TRXPOS, GIFRegTRXREG TRXREG);
 
 	/// A read of the game's for GSLateReads. If the EE thread waits for it, its copy is there on return.
-	void LateRead(u32 number, u32 field, bool wait);
+	void LateRead(u32 number, u32 number_here, u32 field, bool wait);
 
 	template<int index> void Transfer(const u8* mem, u32 size);
 	int Freeze(freezeData* fd, bool sizeonly);

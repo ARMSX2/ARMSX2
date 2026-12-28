@@ -67,7 +67,7 @@ void GSreset(bool hardware_reset);
 void GSclose();
 void GSwriteCSR(u32 csr);
 void GSInitAndReadFIFO(u8* mem, u32 size);
-void GSLateRead(u32 number, u32 field, bool wait); // the read that the registers describe, for GSLateReads
+void GSLateRead(u32 number, u32 number_here, u32 field, bool wait); // the read that the registers describe, for GSLateReads
 void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 TRXREG);
 void GSgifTransfer(const u8* mem, u32 size);
 /// A vsync packet: the registers of the next scanout are in place. GSFinishField() comes first, while those of the

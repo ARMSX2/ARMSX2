@@ -13,6 +13,7 @@
 #include "GS/Renderers/HW/GSTextureCache.h"
 
 #include <deque>
+#include <functional>
 
 using namespace GSHWDrawHarness;
 
@@ -21,6 +22,8 @@ namespace
 	// What the GPU has in every target now, and after how many fields each of the next downloads is finished: the last
 	// number counts for all that follow.
 	u32 s_gpu_pixels = 0;
+	u32 s_downloads = 0;
+	u32 s_first_field = 0;
 	std::deque<int> s_fields_behind;
 
 	class NumberedDownload final : public GSDownloadTexture
@@ -36,6 +39,7 @@ namespace
 		{
 			m_current_pitch = GetTransferPitch(use_transfer_pitch ? static_cast<u32>(drc.width()) : m_width, 1);
 			std::fill(m_pixels.begin(), m_pixels.end(), s_gpu_pixels);
+			s_downloads++;
 			m_finished = g_perfmon.GetFrame() + s_fields_behind.front();
 			if (s_fields_behind.size() > 1)
 				s_fields_behind.pop_front();
@@ -81,6 +85,7 @@ namespace
 			GSConfig.UpscaleMultiplier = 1.0f;
 			GSConfig.HWDownloadMode = GSHardwareDownloadMode::Asynchronous;
 			s_fields_behind = {2};
+			m_field = s_first_field += 1000; // the EE's side keeps the reads of its field
 			BringUp();
 		}
 
@@ -98,12 +103,12 @@ namespace
 		}
 
 		/// The registers of a transfer between the EE and the frame.
-		void Transfer(const GSVector4i& r, bool to_ee)
+		void Transfer(const GSVector4i& r, bool to_ee, u32 bp = kBP, u32 psm = PSMCT32, u32 bw = kBW)
 		{
 			GIFReg blit = {}, pos = {}, reg = {}, dir = {};
-			blit.BITBLTBUF.SBP = blit.BITBLTBUF.DBP = kBP;
-			blit.BITBLTBUF.SBW = blit.BITBLTBUF.DBW = kBW;
-			blit.BITBLTBUF.SPSM = blit.BITBLTBUF.DPSM = PSMCT32;
+			blit.BITBLTBUF.SBP = blit.BITBLTBUF.DBP = bp;
+			blit.BITBLTBUF.SBW = blit.BITBLTBUF.DBW = bw;
+			blit.BITBLTBUF.SPSM = blit.BITBLTBUF.DPSM = psm;
 			pos.TRXPOS.SSAX = pos.TRXPOS.DSAX = r.x;
 			pos.TRXPOS.SSAY = pos.TRXPOS.DSAY = r.y;
 			reg.TRXREG.RRW = r.width();
@@ -132,19 +137,30 @@ namespace
 			m_gs->Transfer<3>(reinterpret_cast<const u8*>(data.data()), qwc + 1);
 		}
 
-		/// The game reads a rectangle of the frame. What it gets, row by row.
-		std::vector<u32> Read(const GSVector4i& r)
+		/// The game reads a rectangle of the frame. What it gets, row by row: all of it, or the first `taken` quadwords.
+		std::vector<u32> Read(const GSVector4i& r, u32 taken = ~0u, u32 bp = kBP, u32 psm = PSMCT32, u32 bw = kBW)
 		{
-			Transfer(r, true);
+			Transfer(r, true, bp, psm, bw);
 			std::vector<u32> pixels(static_cast<size_t>(r.width() * r.height()), 0xDEADBEEF);
-			const u32 qwc = static_cast<u32>(pixels.size() / 4);
-			m_read.field = m_field;
-			const GSLateReads::Answer answer = GSLateReads::Take(reinterpret_cast<u8*>(pixels.data()), qwc, m_read);
-			m_waited = answer == GSLateReads::Answer::Wait;
-			m_gs->LateRead(m_read.number, m_read.field, m_waited);
-			if (m_waited)
-				GSLateReads::TakeWaited(reinterpret_cast<u8*>(pixels.data()), qwc);
+			const u32 left = static_cast<u32>(r.width() * r.height() * GSLocalMemory::m_psm[psm].trbpp / 128);
+			Take(pixels.data(), std::min(left, taken), left);
 			return pixels;
+		}
+
+		/// As MTGS::InitAndReadFIFO() and the GS thread do it. `meanwhile` is what the GS thread does before the read.
+		GSLateReads::Answer Take(u32* pixels, u32 qwc, u32 left, const std::function<void()>& meanwhile = {})
+		{
+			m_read.field = m_field;
+			const GSLateReads::Answer answer = GSLateReads::Take(reinterpret_cast<u8*>(pixels), qwc, left, m_read);
+			if (meanwhile)
+				meanwhile();
+			if (answer == GSLateReads::Answer::Continued)
+				return answer;
+			m_waited = answer == GSLateReads::Answer::Wait;
+			m_gs->LateRead(m_read.number, m_read.number_here, m_read.field, m_waited);
+			if (m_waited)
+				GSLateReads::TakeWaited(reinterpret_cast<u8*>(pixels), qwc);
+			return answer;
 		}
 
 		void EndField()
@@ -155,7 +171,7 @@ namespace
 		}
 
 		GSLateReads::Read m_read;
-		u32 m_field = 100;
+		u32 m_field = 0;
 		bool m_waited = false;
 	};
 
@@ -254,7 +270,7 @@ namespace
 			EXPECT_EQ(m_waited, i == 0) << "field " << i;
 			EXPECT_EQ(pixel, 1000 + (i < 2 ? 0 : i - 2)) << "field " << i;
 
-			const GSVector4i cut(0, 32, 64 - 4 * static_cast<int>(i), 48);
+			const GSVector4i cut(0, 64, 64 - 4 * static_cast<int>(i), 80);
 			EXPECT_EQ(Read(cut).front(), 1000 + i) << "field " << i;
 			EXPECT_TRUE(m_waited) << "field " << i;
 			EndField();
@@ -270,16 +286,131 @@ namespace
 			EXPECT_EQ(Read(SQUARE).front(), 1000 + (i < 2 ? 0 : i - 2)) << "field " << i;
 
 			Transfer(GSVector4i(0, 0, 8, 2), true);
-			m_read.field = m_field;
 			u32 pixels[4][4] = {};
-			EXPECT_NE(GSLateReads::Take(reinterpret_cast<u8*>(pixels[0]), 1, m_read), GSLateReads::Answer::Continued);
-			m_gs->LateRead(m_read.number, m_read.field, i == 0);
-			if (i == 0)
-				GSLateReads::TakeWaited(reinterpret_cast<u8*>(pixels[0]), 1);
+			EXPECT_EQ(Take(pixels[0], 1, 4), i == 0 ? GSLateReads::Answer::Wait : GSLateReads::Answer::Given);
 			for (u32 q = 1; q < 4; q++)
-				EXPECT_EQ(GSLateReads::Take(reinterpret_cast<u8*>(pixels[q]), 1, m_read), GSLateReads::Answer::Continued);
+				EXPECT_EQ(Take(pixels[q], 1, 4 - q), GSLateReads::Answer::Continued);
 			for (const auto& q : pixels)
 				EXPECT_EQ(q[3], 1000 + (i < 2 ? 0 : i - 2)) << "field " << i;
+			EndField();
+		}
+	}
+
+	// The EE gets whole quadwords, so the last two pixels of this row never reach it. The next read is a new one.
+	TEST_F(LateRead, AReadEndsWithItsLastWholeQuadword)
+	{
+		for (u32 i = 0; i < 12; i++)
+		{
+			Draw(FRAME, 1000 + i);
+			const std::vector<u32> pixels = Read(GSVector4i(0, 0, 10, 1));
+			EXPECT_EQ(pixels[0], 1000 + (i < 2 ? 0 : i - 2)) << "field " << i;
+			EXPECT_EQ(pixels[7], pixels[0]) << "field " << i;
+			EndField();
+		}
+	}
+
+	// A game may give up a read and begin the same one again. Only the first row has what it looks for.
+	TEST_F(LateRead, AReadThatIsGivenUpDoesNotRunIntoTheNext)
+	{
+		for (u32 i = 0; i < 12; i++)
+		{
+			Upload(SQUARE, 1000 + i);
+			Upload(GSVector4i(SQUARE.x, SQUARE.y, SQUARE.z, SQUARE.y + 1), 2000 + i);
+			EXPECT_EQ(Read(SQUARE, SQUARE.width() / 4).front(), 2000 + i) << "field " << i;
+			EXPECT_EQ(Read(SQUARE).front(), 2000 + i) << "field " << i;
+			EndField();
+		}
+	}
+
+	// The GS thread may do a reset that the game asked for after the EE has looked for a copy.
+	TEST_F(LateRead, AResetTakesNothingFromTheReadThatTheEEIsAt)
+	{
+		const auto reset = [this]() {
+			const GSLateReads::Read read = m_read;
+			m_gs->Reset(false);
+			Draw(FRAME, 2000);
+			Transfer(SQUARE, true);
+			m_read = read;
+		};
+		Draw(FRAME, 1000);
+		Transfer(SQUARE, true);
+		std::vector<u32> pixels(64 * 8, 0xDEADBEEF);
+		EXPECT_EQ(Take(pixels.data(), 1, 128, reset), GSLateReads::Answer::Wait);
+		EXPECT_EQ(Take(pixels.data() + 4, 63, 127, reset), GSLateReads::Answer::Continued);
+		EXPECT_EQ(Take(pixels.data() + 256, 64, 64), GSLateReads::Answer::Continued);
+		for (const u32 pixel : pixels)
+			ASSERT_EQ(pixel, 2000u);
+	}
+
+	// Another buffer, width or format is another read, also with the same rectangle.
+	TEST_F(LateRead, EachBufferWidthAndFormatHasCopiesOfItsOwn)
+	{
+		constexpr u32 BELOW = kBP + 32 * kBW * 2; // two rows of pages down in the same target
+		for (u32 i = 0; i < 6; i++)
+		{
+			const auto expect_own = [&](u32 bp, u32 psm, u32 bw) {
+				Draw(FRAME, 1000 + i);
+				Read(SQUARE, ~0u, bp, psm, bw);
+				EXPECT_EQ(m_waited, i == 0) << "field " << i << ", base " << bp << ", format " << psm << ", width " << bw;
+				EXPECT_EQ(m_read.number, 0u);
+			};
+			expect_own(kBP, PSMCT32, kBW);
+			expect_own(BELOW, PSMCT32, kBW);
+			expect_own(kBP, PSMCT24, kBW);
+			expect_own(kBP, PSMCT32, kBW / 2);
+			EndField();
+		}
+	}
+
+	// A game may leave one of its reads out. The others get their own content all the same.
+	TEST_F(LateRead, AReadThatDropsOutDoesNotShiftTheOthers)
+	{
+		for (u32 i = 0; i < 24; i++)
+		{
+			for (u32 n = 0; n < 5; n++)
+			{
+				if (i % 3 != 0 && n == i % 5)
+					continue;
+				const int x = static_cast<int>(n * 64);
+				Draw(FRAME, 1000 * i + n);
+				const u32 pixel = Read(GSVector4i(x, 0, x + 16, 16)).front();
+				EXPECT_EQ(pixel % 1000, n) << "field " << i;
+				EXPECT_GE(pixel / 1000 + 5, i) << "field " << i << ", read " << n;
+			}
+			EndField();
+		}
+	}
+
+	// SOCOM II reads 179 places in a field. No more than MAX_LATE_READS copies are on their way at a time, so some of
+	// them wait. Each gets its own content all the same.
+	TEST_F(LateRead, MoreReadsThanCanBeOnTheirWay)
+	{
+		constexpr u32 READS = 179, FIELDS = 40;
+		u32 waits = 0;
+		for (u32 i = 0; i < FIELDS; i++)
+		{
+			for (u32 n = 0; n < READS; n++)
+			{
+				Draw(SQUARE, 1000 * i + n);
+				const u32 pixel = Read(SQUARE).front();
+				ASSERT_EQ(pixel % 1000, n) << "field " << i;
+				ASSERT_GE(pixel / 1000 + GSLateReads::KEEP_FIELDS, i) << "read " << n;
+				waits += m_waited;
+			}
+			EndField();
+		}
+		EXPECT_LT(waits, READS * FIELDS / 8);
+	}
+
+	// Two ways lead from a rectangle to a target that it lies inside. Its pixels are fetched once.
+	TEST_F(LateRead, ATargetIsDownloadedOnce)
+	{
+		for (u32 i = 0; i < 4; i++)
+		{
+			Draw(FRAME, 1000 + i);
+			s_downloads = 0;
+			Read(SQUARE, ~0u, kBP + 32 * kBW * 2);
+			EXPECT_TRUE(m_waited || s_downloads == 1) << "field " << i << ": " << s_downloads;
 			EndField();
 		}
 	}

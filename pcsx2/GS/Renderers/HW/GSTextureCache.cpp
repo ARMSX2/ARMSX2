@@ -4952,8 +4952,6 @@ void GSTextureCache::PublishLateReads()
 		GSLateReads::Read& read = late.read;
 		// If the frame counter was reset, this is a very large number, and nothing is waited for.
 		const u64 age = frame - late.frame;
-		if (read.reg.RRW == 1 && read.reg.RRH == 1 && age < VISIBILITY_QUERY_LATENCY_FRAMES)
-			return;
 		for (LateDownload& d : late.downloads)
 		{
 			if (d.texture->Poll())
@@ -8778,8 +8776,10 @@ GSTextureCache::ReadIssue GSTextureCache::IssueRead(Target* t, const GSVector4i&
 	const bool direct_read =
 		(t->m_type == RenderTarget && t->m_scale == 1.0f && ps_shader == ShaderConvert::COPY) || cpu_convert_rgb5a1;
 
-	// The same pixels already downloaded, in the round trip of the read before this one.
-	if (!m_late_read_open && ServeReadFromStash(t, r, write_mask))
+	// The same pixels already downloaded, in the round trip of the read before this one, or by the other pass of
+	// InvalidateLocalMem() for the same late read.
+	const auto same_pixels = [&](const LateDownload& d) { return d.TEX0.U64 == TEX0.U64 && d.r.eq(r) && d.write_mask == write_mask; };
+	if (m_late_read_open ? std::ranges::any_of(m_late_reads.back().downloads, same_pixels) : ServeReadFromStash(t, r, write_mask))
 	{
 		m_target_read = true;
 		return ReadIssue::None;
