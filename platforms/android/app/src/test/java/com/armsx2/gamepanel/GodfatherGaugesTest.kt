@@ -3,6 +3,7 @@
 
 package com.armsx2.gamepanel
 
+import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -102,6 +103,28 @@ class GodfatherGaugesTest {
         gauges.sample(playing(Field.Indoors to 1), 1100)
         assertEquals(own, gauges.draws(city))
         assertTrue(drawn(playing(Field.Indoors to 1), known(place = "A House", floor = "Floor: 2")).let { it.has("A House") && it.has("Floor: 2") })
+    }
+
+    @Test fun whatIsNearTurnsWithTheCameraAndTheCityStandsStill() {
+        val gauges = GodfatherGauges()
+        fun near(turned: Int, facing: Int = 70): NotingPen {
+            val v = playing(Field.East to 1000 * 16, Field.North to 700 * 16, Field.Turned to turned, Field.Facing to facing)
+            gauges.sample(v, 0)
+            return drawn(v, gauges = gauges)
+        }
+        assertEquals("the place that he can go to", 1, movedAroundTheMiddle { near(it) })
+        assertEquals(listOf(-30f, 40f), near(-300).turns)
+
+        fun city(turned: Int) = NotingPen(896f, Pictures(mapOf("city" to Bitmap.createBitmap(512, 384, Bitmap.Config.ARGB_8888)), known = known())).also {
+            val v = playing(Field.Turned to turned, Field.Facing to 70)
+            gauges.sample(v, 0)
+            it.page(gauges, v)
+        }
+        assertEquals("his arrow alone", listOf(70f), city(-900).turns)
+        assertEquals(city(0).shapes.toString(), city(-900).shapes.toString())
+        assertFalse(city(0).has("N"))
+        assertTrue(city(0).tap(300f, 400f, false))
+        assertTrue(city(0).has("N"))
     }
 
     @Test fun itsTextsAndPlacesAreLoadedAgainWhenTheyChange() {

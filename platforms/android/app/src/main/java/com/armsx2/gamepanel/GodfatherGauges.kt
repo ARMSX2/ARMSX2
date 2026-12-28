@@ -39,9 +39,11 @@ internal class GodfatherGauges : GameGauges() {
 
     /** In a building the game's small map has its rooms, which this one does not have. */
     private var indoors = false
+    private val turn = MapTurn()
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
         indoors = v[Field.Indoors] != 0
+        turn.sample(v)
         return false
     }
 
@@ -149,18 +151,18 @@ internal class GodfatherGauges : GameGauges() {
         val city = !near && "city" in pictures
         // All of the city, or as near as in the game's menu.
         val k = if (city) min(inW / CITY_WIDTH, inH / CITY_LOW) else NEAR
-        val winX = if (city) (CITY_WIDTH - inW / k) / 2 else px - inW / k / 2
-        val winY = if (city) 0f else py - inH / k / 2
+        // All of it stands still. What is near turns around him like the game's small map.
+        val view = if (city) MapView(inX + inW / 2, inY, CITY_WIDTH / 2, 0f, k, 0f) else MapView(inX + inW / 2, inY + inH / 2, px, -py, k, turn.degrees)
         canvas.save()
         canvas.clipRect(inX, inY, inX + inW, inY + inH)
         box(inX, inY, inW, inH, LAND, 0f)
         // The picture of the whole city has a scale of its own.
-        if (city) picture("city", inX + (CITY_X - winX) * k, inY + (CITY_Y - winY) * k, 512f * CITY_SCALE * k, 384f * CITY_SCALE * k)
-        else picture("map", inX - winX * k, inY - winY * k, MAP_WIDTH * k, MAP_HEIGHT * k)
+        if (city) picture("city", view.across(CITY_X, 0f), view.down(0f, -CITY_Y), 512f * CITY_SCALE * k, 384f * CITY_SCALE * k)
+        else rotated(view.turn, view.x, view.y) { picture("map", view.x - px * k, view.y - py * k, MAP_WIDTH * k, MAP_HEIGHT * k) }
         val size = if (city) 1.15f else 2f
         fun mark(m: Mark) {
-            val at = inX + (m.x - winX) * k
-            val down = inY + (m.y - winY) * k
+            val at = view.across(m.x, -m.y)
+            val down = view.down(m.x, -m.y)
             val half = max(m.cut.w, m.cut.h) * size / 2
             if (at < inX - half || at > inX + inW + half || down < inY - half || down > inY + inH + half) return
             val color = if (m.color == WHITE) 0 else m.color
@@ -173,29 +175,8 @@ internal class GodfatherGauges : GameGauges() {
             val at = Field.Points.ordinal + MARKS_AT + i * 3
             mark(Mark((v.values[at] ushr 16) / 16f, (v.values[at] and 0xffff) / 16f, v.values[at + 1], v.values[at + 2]))
         }
-        // The arrow of the game's map, white and black.
-        val atX = inX + (px - winX) * k
-        val atY = inY + (py - winY) * k
-        canvas.save()
-        canvas.rotate(v[Field.Facing].toFloat(), atX, atY)
-        val tall = if (city) 44f else 60f
-        for ((side, color) in listOf(-1f to WHITE, 1f to 0xff202020.toInt())) {
-            path.rewind()
-            path.moveTo(atX, atY - tall * .6f)
-            path.lineTo(atX + side * tall * .36f, atY + tall * .4f)
-            path.lineTo(atX, atY + tall * .4f)
-            path.close()
-            fill(color)
-            canvas.drawPath(path, paint)
-        }
-        path.rewind()
-        path.moveTo(atX, atY - tall * .6f)
-        path.lineTo(atX + tall * .36f, atY + tall * .4f)
-        path.lineTo(atX - tall * .36f, atY + tall * .4f)
-        path.close()
-        stroke(BLACK, 5f)
-        canvas.drawPath(path, paint)
-        canvas.restore()
+        if (!city) northAtEdge(view, inW, inH)
+        arrow(view.across(px, -py), view.down(px, -py), v[Field.Facing] + view.turn, if (city) 44f else 60f)
         canvas.restore()
         onTap(x, y, w, h) { near = !near }
 
@@ -203,6 +184,26 @@ internal class GodfatherGauges : GameGauges() {
         write(HOODS[v[Field.Room]] ?: "New York", inX + 16f, y + 42f, 25f, room = w * .56f, title = true)
         label(I18n.get("secondScreen.gauges.tapZoom"), inX + inW - 16f, y + 42f, 28f, FAINT, RIGHT, bold = true, width = w * .36f)
         strip(v, inX, y + h - 7f - STRIP, inW)
+    }
+
+    /** The arrow of the game's map, white and black. */
+    private fun Pen.arrow(x: Float, y: Float, degrees: Float, tall: Float) = rotated(degrees, x, y) {
+        for ((side, color) in listOf(-1f to WHITE, 1f to 0xff202020.toInt())) {
+            path.rewind()
+            path.moveTo(x, y - tall * .6f)
+            path.lineTo(x + side * tall * .36f, y + tall * .4f)
+            path.lineTo(x, y + tall * .4f)
+            path.close()
+            fill(color)
+            canvas.drawPath(path, paint)
+        }
+        path.rewind()
+        path.moveTo(x, y - tall * .6f)
+        path.lineTo(x + tall * .36f, y + tall * .4f)
+        path.lineTo(x - tall * .36f, y + tall * .4f)
+        path.close()
+        stroke(BLACK, 5f)
+        canvas.drawPath(path, paint)
     }
 
     /** What the game has beside its small map: the street or the building, and the badges for what the police think of him. */

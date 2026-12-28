@@ -21,6 +21,7 @@ namespace
 	constexpr u32 STREET = 0x1514000, CROSSING = 0x1515000;
 	constexpr u32 PLAYERS = 0x600000, HERO = 0x700000, WAY = 0x710000, WALLET = 0x610000, STATISTICS = 0x620000, FAMILIES = 0x630000;
 	constexpr u32 HOODS = 0x640000, MISSIONS = 0x650000, TEXTS = 0x660000, KINDS = 0x670000, REVOLVER = 0x720000, BOMB = 0x730000;
+	constexpr u32 CAMERAS = 0x680000, CAMERA = 0x690000;
 
 	/// A part of the display, in another one.
 	void PutPart(GuestMemory& mem, u32 part, const char* name, bool there, u32 next = 0, u32 first = 0)
@@ -99,6 +100,10 @@ namespace
 		mem.Put<s32>(HERO + 0x1094, 2);
 		mem.Put(HERO + 0x6c, WAY);
 		mem.Put(WAY + 0x30, 1.0f); // to the east
+		mem.Put(0x5994cc, CAMERAS);
+		mem.Put(CAMERAS + 0xc, CAMERAS + 0x100);
+		mem.Put(CAMERAS + 0x104, CAMERA);
+		mem.Put(CAMERA + 0x38, -1.0f); // to the north
 		mem.Put(SMALL_MAP + 0x16e4, 100.0f);
 		mem.Put(SMALL_MAP + 0x16ec, -200.0f);
 
@@ -175,6 +180,28 @@ namespace
 	std::vector<s32> PointsOf(const Frame& f, u32 from, u32 count) { return {&f[Points + from], &f[Points + from] + count}; }
 	using Values = std::vector<s32>;
 } // namespace
+
+TEST(Godfather, TurnsItsMapWithTheCamera)
+{
+	GuestMemory mem = Playing();
+	EXPECT_EQ(mem.Read(GAME)[Turned], 0);
+	for (const s32 degrees : {30, 90, -45, -120, 179})
+	{
+		const float angle = degrees * 3.14159265f / 180;
+		mem.Put(CAMERA + 0x30, .8f * std::sin(angle)); // it looks down too
+		mem.Put(CAMERA + 0x38, -.8f * std::cos(angle));
+		EXPECT_EQ(mem.Read(GAME)[Turned], -degrees * 10);
+		EXPECT_EQ(mem.Read(GAME)[Facing], 90);
+	}
+	for (const u32 pointer : {0x5994ccu, CAMERAS + 0xc, CAMERAS + 0x104})
+	{
+		mem = Playing();
+		mem.Put<u32>(pointer, 0);
+		mem.Put(0x30, 1.0f); // where a camera at 0 would have its direction
+		EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN) << std::hex << pointer;
+		EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+	}
+}
 
 TEST(Godfather, ReadsWhatHeHas)
 {
@@ -289,6 +316,8 @@ TEST(Godfather, KeepsWildValuesWithinTheirBounds)
 	EXPECT_EQ(with(WAY + 0x30, std::numeric_limits<float>::infinity(), Facing), 0);
 	EXPECT_EQ(with(WAY + 0x38, std::numeric_limits<float>::quiet_NaN(), Facing), 0);
 	EXPECT_EQ(with(WAY + 0x38, -1.0f, Facing), 45) << "to the northeast";
+	EXPECT_EQ(with(CAMERA + 0x38, std::numeric_limits<float>::infinity(), Turned), KEEPS_TURN);
+	EXPECT_EQ(with(CAMERA + 0x30, std::numeric_limits<float>::quiet_NaN(), Turned), KEEPS_TURN);
 	EXPECT_EQ(with(HOODS + 0x3d0, s32{10}, Room), 10);
 	EXPECT_EQ(with(HOODS + 0x3d0, s32{11}, Room), -1);
 	EXPECT_EQ(with(HOODS + 0x3d0, s32{-7}, Room), -1);

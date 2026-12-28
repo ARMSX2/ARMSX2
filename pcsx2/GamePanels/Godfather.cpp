@@ -21,7 +21,7 @@ namespace GamePanels
 		constexpr s32 HOODS = 11;
 
 		constexpr u32 GAME_STATE = 0x5c0640, PLAYING = 16;
-		constexpr u32 DISPLAY = 0x5994d0, PLAYERS = 0x59a260, WALLET = 0x59a264, STATISTICS = 0x59978c;
+		constexpr u32 CAMERAS = 0x5994cc, DISPLAY = 0x5994d0, PLAYERS = 0x59a260, WALLET = 0x59a264, STATISTICS = 0x59978c;
 		constexpr u32 FAMILIES = 0x59b71c, NEIGHBORHOODS = 0x59a25c, MISSIONS = 0x59a258;
 
 		// The game's display: why it is away, its texts, and some of its parts.
@@ -255,6 +255,11 @@ namespace GamePanels
 			f[North] = static_cast<s32>((z * MAP_SCALE + MAP_Y) * 16);
 			const float right = m.Read<float>(way + 0x30), down = m.Read<float>(way + 0x38);
 			f[Facing] = std::isfinite(right) && std::isfinite(down) ? static_cast<s32>(std::lround(std::atan2(right, -down) * 57.29578f)) : 0;
+
+			// The small map has at its top what the camera looks at. The game works that out when it draws the map, which it does not while
+			// the panel has it.
+			const u32 camera = m.Object(m.Object(m.Object(CAMERAS) + 0xc) + 4);
+			f[Turned] = camera ? TurnToward(m.Read<float>(camera + 0x30), -m.Read<float>(camera + 0x38)) : KEEPS_TURN;
 
 			f[Room] = m.Read<s32>(hoods + 0x3d0);
 			if (f[Room] < 0 || f[Room] >= HOODS)
