@@ -69,6 +69,10 @@ class PageHeightTest {
         PanelGame.Bully to frame(
             Field.Hour to 23, Field.Minute to 58, Field.Health to 240, Field.Capacity to 200, Field.Heat to 1000, Field.Money to 123456789,
         ),
+        PanelGame.Nascar to frame(
+            Field.Speed to 229, Field.Revs to 10500, Field.Rank to 43, Field.Gear to 4, Field.Lap to 999, Field.Laps to 999,
+            Field.LastLap to 5999999, Field.BestLap to 90123, Field.LapTime to 124567,
+        ),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),
