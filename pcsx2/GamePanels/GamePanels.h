@@ -155,6 +155,7 @@ namespace GamePanels
 		GodHandEurope,
 		ScarfaceEurope,
 		GranTurismo4Europe,
+		Jak3Europe,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

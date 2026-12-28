@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Jak II and Jak 3, the US discs.
+// Jak II (US) and Jak 3 (US and Europe).
 //
 // Their program is made of many small pieces that are loaded and linked while the game runs, and an object says itself what
 // it is: the word before it leads to its type. What stays in one place is the table of the program's symbols. The value of a
@@ -29,6 +29,8 @@ namespace GamePanels
 			u32 nil; // the symbol that stands for false, and whose value is itself
 			// Symbols, which are compared with what a word holds. The value of one is in the word that begins a byte before it.
 			u32 game, active, city;
+			u32 held_a = 0, held_b = 0; // the two levels in the part of the city held by metal heads
+			u32 regions[4]{};
 			// Addresses of the values of symbols: the objects the game has one of, and types.
 			u32 target, info, settings, minimap, bigmap, bigmaps, levels, load_state, text, mode, menu, camera;
 			u32 target_type, info_type, settings_type, levels_type, fact_type, control_type, gun_type, minimap_type, bigmap_type;
@@ -125,73 +127,82 @@ namespace GamePanels
 			.mark_class = 0x18,
 		};
 
-		constexpr Program JAK_3 = {
-			.light = true,
-			.nil = 0x144c01,
-			.game = 0x145209,
-			.active = 0x146279,
-			.city = 0x148535,
-			.target = 0x146fcc,
-			.info = 0x146958,
-			.settings = 0x147610,
-			.minimap = 0x14a508,
-			.bigmap = 0x14629c,
-			.bigmaps = 0x1461e4,
-			.levels = 0x146034,
-			.load_state = 0x146cb8,
-			.text = 0x14616c,
-			.mode = 0x145224,
-			.menu = 0x147640,
-			.camera = 0x146058,
-			.target_type = 0x146e04,
-			.info_type = 0x146944,
-			.settings_type = 0x1461ec,
-			.levels_type = 0x146014,
-			.fact_type = 0x146c7c,
-			.control_type = 0x146e90,
-			.gun_type = 0x14a10c,
-			.minimap_type = 0x1461c4,
-			.bigmap_type = 0x1461e8,
-			.text_type = 0x146178,
-			.node_type = 0x146588,
-			.actor_type = 0x147198,
-			.load_info_type = 0x146030,
-			.page_type = 0x144cd8,
-			.texture_type = 0x145f30,
-			.pilot_type = 0x14538c,
-			.camera_type = 0x146054,
-			// The two kinds of eco are around the health.
-			.display = {
-				{Bit(Item::Map), 0x607414, 0xaa7344},
-				{Bit(Item::Health) | Bit(Item::Magic), 0x607294, 0xaa6b34},
-				{Bit(Item::Weapon) | Bit(Item::Ammunition), 0x607214, 0xaa382c},
-				{Bit(Item::Money), 0x607c14, 0xaa66fc},
-				{Bit(Item::Money), 0x607b94, 0xaa628c},
-			},
-			.vehicle = {{0x14337c, 0x168}, {0x143378, 0x238}},
-			.nothing = 0x15cd44,
-			.target_gun = 0x988,
-			.gems = 0x60,
-			.orbs = 0x68,
-			.dark = 0x80,
-			.features = 0x94,
-			.secrets = 0xc4,
-			.ammo = 0xd8,
-			.nodes = 0x194,
-			.wanted = 0x2b4,
-			.movie = 0x20,
-			.shade = 0x50,
-			.may_pause = 0x64,
-			.visible_level = 0x258,
-			.continue_point = 0x188,
-			.first_level = 0x140,
-			.level_size = 0x1530,
-			.level_count = 10,
-			.level_pages = 0xa0,
-			.map_number = 0x6c,
-			.marks = 0x128,
-			.mark_class = 0x1c,
-		};
+		/// On the European disc the symbols, types and empty function moved together. The
+		/// five methods of the display are linked later and moved by a different amount.
+		constexpr Program Jak3Program(u32 symbols, u32 methods)
+		{
+			return {
+				.light = true,
+				.nil = 0x144c01 + symbols,
+				.game = 0x145209 + symbols,
+				.active = 0x146279 + symbols,
+				.city = 0x148535 + symbols,
+				.held_a = 0x14113d + symbols,
+				.held_b = 0x141149 + symbols,
+				.regions = {0x148535 + symbols, 0x14853d + symbols, 0x1485b5 + symbols, 0x148531 + symbols},
+				.target = 0x146fcc + symbols,
+				.info = 0x146958 + symbols,
+				.settings = 0x147610 + symbols,
+				.minimap = 0x14a508 + symbols,
+				.bigmap = 0x14629c + symbols,
+				.bigmaps = 0x1461e4 + symbols,
+				.levels = 0x146034 + symbols,
+				.load_state = 0x146cb8 + symbols,
+				.text = 0x14616c + symbols,
+				.mode = 0x145224 + symbols,
+				.menu = 0x147640 + symbols,
+				.camera = 0x146058 + symbols,
+				.target_type = 0x146e04 + symbols,
+				.info_type = 0x146944 + symbols,
+				.settings_type = 0x1461ec + symbols,
+				.levels_type = 0x146014 + symbols,
+				.fact_type = 0x146c7c + symbols,
+				.control_type = 0x146e90 + symbols,
+				.gun_type = 0x14a10c + symbols,
+				.minimap_type = 0x1461c4 + symbols,
+				.bigmap_type = 0x1461e8 + symbols,
+				.text_type = 0x146178 + symbols,
+				.node_type = 0x146588 + symbols,
+				.actor_type = 0x147198 + symbols,
+				.load_info_type = 0x146030 + symbols,
+				.page_type = 0x144cd8 + symbols,
+				.texture_type = 0x145f30 + symbols,
+				.pilot_type = 0x14538c + symbols,
+				.camera_type = 0x146054 + symbols,
+				// The two kinds of eco are around the health.
+				.display = {
+					{Bit(Item::Map), 0x607414 + symbols, 0xaa7344 + methods},
+					{Bit(Item::Health) | Bit(Item::Magic), 0x607294 + symbols, 0xaa6b34 + methods},
+					{Bit(Item::Weapon) | Bit(Item::Ammunition), 0x607214 + symbols, 0xaa382c + methods},
+					{Bit(Item::Money), 0x607c14 + symbols, 0xaa66fc + methods},
+					{Bit(Item::Money), 0x607b94 + symbols, 0xaa628c + methods},
+				},
+				.vehicle = {{0x14337c + symbols, 0x168}, {0x143378 + symbols, 0x238}},
+				.nothing = 0x15cd44 + symbols,
+				.target_gun = 0x988,
+				.gems = 0x60,
+				.orbs = 0x68,
+				.dark = 0x80,
+				.features = 0x94,
+				.secrets = 0xc4,
+				.ammo = 0xd8,
+				.nodes = 0x194,
+				.wanted = 0x2b4,
+				.movie = 0x20,
+				.shade = 0x50,
+				.may_pause = 0x64,
+				.visible_level = 0x258,
+				.continue_point = 0x188,
+				.first_level = 0x140,
+				.level_size = 0x1530,
+				.level_count = 10,
+				.level_pages = 0xa0,
+				.map_number = 0x6c,
+				.marks = 0x128,
+				.mark_class = 0x1c,
+			};
+		}
+		constexpr Program JAK_3 = Jak3Program(0, 0), JAK_3_EUROPE = Jak3Program(0x100, 0x1f0);
 
 		/// The game's memory with its own rules for objects.
 		struct Heap : Memory
@@ -468,9 +479,8 @@ namespace GamePanels
 			if (!level)
 				return {};
 			// The part of the city that the metal heads hold has a map of its own.
-			constexpr u32 held_a = 0x14113d, held_b = 0x141149;
 			map.number = m.Read<s32>(level + m.p.map_number);
-			if (IsActive(m, m.p.city) && name != held_a && name != held_b)
+			if (IsActive(m, m.p.city) && name != m.p.held_a && name != m.p.held_b)
 				map.number = JAK_3_CITY;
 			// Some have another picture later in the story: the temple, the catacombs and the nest.
 			if (map.number == 17)
@@ -575,7 +585,7 @@ namespace GamePanels
 			u32 regions = 0;
 			if (m.p.light)
 			{
-				constexpr u32 names[] = {0x148535, 0x14853d, 0x1485b5, 0x148531};
+				const auto& names = m.p.regions;
 				constexpr u32 bits[] = {18, 19, 20, 21};
 				for (u32 i = 0; i < std::size(names); i++)
 					regions |= IsActive(m, names[i]) ? 1u << bits[i] : 0;
@@ -791,10 +801,12 @@ namespace GamePanels
 		}
 
 		std::vector<Switch> Jak2Switches(const Memory& m) { return JakSwitches(m, JAK_2); }
-		std::vector<Switch> Jak3Switches(const Memory& m) { return JakSwitches(m, JAK_3); }
+		template <const Program& p>
+		std::vector<Switch> Jak3Switches(const Memory& m) { return JakSwitches(m, p); }
 
 		bool ReadJak2(const Memory& m, Frame& f) { return ReadJak(m, JAK_2, f); }
-		bool ReadJak3(const Memory& m, Frame& f) { return ReadJak(m, JAK_3, f); }
+		template <const Program& p>
+		bool ReadJak3(const Memory& m, Frame& f) { return ReadJak(m, p, f); }
 
 		/// A picture for the page: one texture of the game, or two that it sets side by side.
 		struct Made
@@ -943,9 +955,11 @@ namespace GamePanels
 		}
 
 		bool GatherDisplay2(Bytes memory, Buffer& data) { return GatherPage({{memory}, JAK_2}, "level-default-minimap", JAK_2_MADE, data); }
-		bool GatherDisplay3(Bytes memory, Buffer& data) { return GatherPage({{memory}, JAK_3}, "level-default-minimap", JAK_3_MADE, data); }
+		template <const Program& p>
+		bool GatherDisplay3(Bytes memory, Buffer& data) { return GatherPage({{memory}, p}, "level-default-minimap", JAK_3_MADE, data); }
 		bool GatherSigns2(Bytes memory, Buffer& data) { return GatherPage({{memory}, JAK_2}, "ctywide-minimap", SIGNS, data); }
-		bool GatherSigns3(Bytes memory, Buffer& data) { return GatherPage({{memory}, JAK_3}, "level-default-minimap", SIGNS, data); }
+		template <const Program& p>
+		bool GatherSigns3(Bytes memory, Buffer& data) { return GatherPage({{memory}, p}, "level-default-minimap", SIGNS, data); }
 		bool DrawDisplay2(Bytes data, const Publish& publish) { return DrawPage(data, JAK_2_MADE, publish); }
 		bool DrawDisplay3(Bytes data, const Publish& publish) { return DrawPage(data, JAK_3_MADE, publish); }
 		bool DrawSigns2(Bytes data, const Publish& publish) { return DrawSigns(data, publish, 2); }
@@ -973,14 +987,19 @@ namespace GamePanels
 			return publish("seen", SEEN_WIDTH, SEEN_HEIGHT, -1, image);
 		}
 
-		constexpr Drawing SEEN = {GatherSeen, DrawSeen}, JAK_2_DISPLAY = {GatherDisplay2, DrawDisplay2}, JAK_3_DISPLAY = {GatherDisplay3, DrawDisplay3};
-		constexpr Drawing JAK_2_SIGNS = {GatherSigns2, DrawSigns2}, JAK_3_SIGNS = {GatherSigns3, DrawSigns3};
+		constexpr Drawing SEEN = {GatherSeen, DrawSeen}, JAK_2_DISPLAY = {GatherDisplay2, DrawDisplay2};
+		template <const Program& p>
+		constexpr Drawing JAK_3_DISPLAY = {GatherDisplay3<p>, DrawDisplay3};
+		constexpr Drawing JAK_2_SIGNS = {GatherSigns2, DrawSigns2};
+		template <const Program& p>
+		constexpr Drawing JAK_3_SIGNS = {GatherSigns3<p>, DrawSigns3};
 
 		constexpr Texture Drawn(const char* name, const Drawing& drawing) { return {name, 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &drawing}; }
 
 		// The page asks for the first again whenever the player has seen more.
 		constexpr Texture JAK_2_TEXTURES[] = {Drawn("seen", SEEN), Drawn("display", JAK_2_DISPLAY), Drawn("signs", JAK_2_SIGNS)};
-		constexpr Texture JAK_3_TEXTURES[] = {Drawn("display", JAK_3_DISPLAY), Drawn("signs", JAK_3_SIGNS)};
+		template <const Program& p>
+		constexpr Texture JAK_3_TEXTURES[] = {Drawn("display", JAK_3_DISPLAY<p>), Drawn("signs", JAK_3_SIGNS<p>)};
 
 		/// Makes a picture of flat colours twice as large, with slanted edges in smaller steps: a corner of a pixel takes the
 		/// colour of the two neighbours that meet there when they are alike and the ones opposite are not.
@@ -1059,9 +1078,15 @@ namespace GamePanels
 		.switches = Jak2Switches,
 	};
 	constexpr Panel JAK_3_PANEL = {
-		.read = ReadJak3,
-		.memory = JAK_3_TEXTURES,
+		.read = ReadJak3<JAK_3>,
+		.memory = JAK_3_TEXTURES<JAK_3>,
 		.disc = PublishJak3,
-		.switches = Jak3Switches,
+		.switches = Jak3Switches<JAK_3>,
+	};
+	constexpr Panel JAK_3_EUROPE_PANEL = {
+		.read = ReadJak3<JAK_3_EUROPE>,
+		.memory = JAK_3_TEXTURES<JAK_3_EUROPE>,
+		.disc = PublishJak3,
+		.switches = Jak3Switches<JAK_3_EUROPE>,
 	};
 } // namespace GamePanels
