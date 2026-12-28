@@ -28,8 +28,24 @@ class RatchetGaugesTest {
         assertEquals(78, gauges.painted(frame(Field.Unexplored to 77, Field.Money to 5)))
         assertEquals("all of it seen", 1, gauges.painted(frame(Field.Unexplored to 0)))
         assertEquals("an area without a map", 0, gauges.painted(frame(Field.Unexplored to -1)))
-        val repainting = setOf(PanelGame.RatchetClank3, PanelGame.RogueGalaxy, PanelGame.Sly3, PanelGame.Sly3Europe, PanelGame.Jak2, PanelGame.DirgeOfCerberus, PanelGame.SlyCooper, PanelGame.SlyRaccoon, PanelGame.Persona4, PanelGame.ChampionsOfNorrath, PanelGame.DarkAlliance, PanelGame.DarkAlliance2, PanelGame.Carbon, PanelGame.CarbonCollectors, PanelGame.CarbonEurope, PanelGame.CarbonEuropeCollectors, PanelGame.CarbonRussian, PanelGame.Undercover, PanelGame.UltimateAlliance, PanelGame.ModernCombat, PanelGame.CallOfDuty3, PanelGame.ValkyrieProfile2, PanelGame.TalesOfTheAbyss, PanelGame.MidnightClub3, PanelGame.MidnightClub3Later, PanelGame.MidnightClub3Remix, PanelGame.MidnightClub3RemixEurope, PanelGame.DigitalDevilSaga2, PanelGame.Godfather, PanelGame.BeyondGoodAndEvil, PanelGame.RatchetClank, PanelGame.KingdomHearts2, PanelGame.GodfatherEurope, PanelGame.ModernCombatEurope, PanelGame.CallOfDuty3Europe, PanelGame.ChampionsOfNorrathEurope, PanelGame.ChampionsOfNorrathSpain, PanelGame.ValkyrieProfile2Japan)
-        for (game in PanelGame.entries - PanelGame.None - repainting) assertEquals("$game", 0, game.gauges!!().changing)
+    }
+
+    @Test fun gamesThatReloadPicturesDuringPlay() {
+        val repainting = setOf(
+            PanelGame.RatchetClank3, PanelGame.RogueGalaxy, PanelGame.Jak2, PanelGame.DirgeOfCerberus,
+            PanelGame.Sly3, PanelGame.Sly3Europe, PanelGame.SlyCooper, PanelGame.SlyRaccoon, PanelGame.Persona4,
+            PanelGame.ChampionsOfNorrath, PanelGame.ChampionsOfNorrathEurope, PanelGame.ChampionsOfNorrathSpain,
+            PanelGame.DarkAlliance, PanelGame.DarkAlliance2,
+            PanelGame.Carbon, PanelGame.CarbonCollectors, PanelGame.CarbonEurope, PanelGame.CarbonEuropeCollectors,
+            PanelGame.CarbonRussian, PanelGame.Undercover, PanelGame.UltimateAlliance,
+            PanelGame.ModernCombat, PanelGame.ModernCombatEurope, PanelGame.CallOfDuty3, PanelGame.CallOfDuty3Europe,
+            PanelGame.ValkyrieProfile2, PanelGame.ValkyrieProfile2Japan, PanelGame.TalesOfTheAbyss,
+            PanelGame.MidnightClub3, PanelGame.MidnightClub3Later, PanelGame.MidnightClub3Remix, PanelGame.MidnightClub3RemixEurope,
+            PanelGame.DigitalDevilSaga2, PanelGame.Godfather, PanelGame.GodfatherEurope, PanelGame.BeyondGoodAndEvil,
+            PanelGame.RatchetClank, PanelGame.KingdomHearts2,
+        )
+        val games = PanelGame.entries - PanelGame.None
+        assertEquals(repainting, games.filter { it.gauges!!().changing != 0 }.toSet())
     }
 
     @Test fun groundHeHasNotSeenIsDarker() {
