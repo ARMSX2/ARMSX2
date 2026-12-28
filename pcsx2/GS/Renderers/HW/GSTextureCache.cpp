@@ -9139,6 +9139,9 @@ bool GSTextureCache::ServeReadFromStash(Target* t, const GSVector4i& r, u32 writ
 		return false;
 	}
 
+	// Older targets that this read has brought in lie below these pixels.
+	FlushReadBatch();
+
 	// The read the stash was made for: the same target, format and conversion, so IssueRead made the
 	// same cpu_convert_rgb5a1 decision for it.
 	const GSVector4i drc(0, 0, r.width(), r.height());
