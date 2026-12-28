@@ -7,6 +7,7 @@
 #include "GamePanelTestSupport.h"
 
 #include <array>
+#include <bit>
 
 using namespace GamePanelTest;
 
@@ -683,7 +684,8 @@ TEST(GamePanelArt, UnpacksTheMapOfRatchetClank3)
 
 TEST(GamePanelArt, TakesTheWeaponIconsOfRatchetClank3)
 {
-	std::vector<Snapshot> shots = TexturesInMemory(GAME, AllParts(GAME) & ~FIRST_PART);
+	constexpr Parts icons = ((1u << 20) - 1) * (FIRST_PART << 1);
+	std::vector<Snapshot> shots = TexturesInMemory(GAME, icons);
 	ASSERT_EQ(shots.size(), 20u);
 	EXPECT_TRUE(NeedsGraphicsMemory(shots));
 	for (size_t i = 0; i < shots.size(); i++)
@@ -701,7 +703,7 @@ TEST(GamePanelArt, TakesTheWeaponIconsOfRatchetClank3)
 		ForceChecksum(shot.palette, shot.texture.palette_crc);
 	}
 	Collector out;
-	EXPECT_EQ(PublishTextures(shots, out.Sink()), AllParts(GAME) & ~FIRST_PART);
+	EXPECT_EQ(PublishTextures(shots, out.Sink()), icons);
 	std::vector<std::string> names, in_graphics;
 	for (const Snapshot& shot : shots)
 	{
@@ -722,5 +724,205 @@ TEST(GamePanelArt, TakesTheWeaponIconsOfRatchetClank3)
 	// A menu has put something else over one of them.
 	const auto high = std::find_if(shots.begin(), shots.end(), [](const Snapshot& s) { return s.texture.layout == Layout::High; });
 	high->pixels[3] ^= 1;
-	EXPECT_EQ(PublishTextures(shots, out.Sink()), (AllParts(GAME) & ~FIRST_PART) & ~high->part);
+	EXPECT_EQ(PublishTextures(shots, out.Sink()), icons & ~high->part);
+}
+
+namespace
+{
+	/// What a game's numbers look like when they have come as a picture.
+	std::vector<std::vector<float>> NumbersOf(const Picture& picture)
+	{
+		std::vector<std::vector<float>> rows(picture.height, std::vector<float>(picture.width / 2));
+		for (size_t i = 0; i < picture.pixels.size() / 2; i++)
+			rows[i / (picture.width / 2)][i % (picture.width / 2)] = std::bit_cast<float>(picture.pixels[2 * i] << 16 | (picture.pixels[2 * i + 1] & 0xffff));
+		return rows;
+	}
+
+	const Picture* Find(const std::vector<Picture>& pictures, const std::string& name)
+	{
+		const auto it = std::ranges::find(pictures, name, &Picture::name);
+		return it == pictures.end() ? nullptr : &*it;
+	}
+
+	constexpr Parts FONTS_PART = FIRST_PART << 21, PLATES_PART = FIRST_PART << 22, SIGNS_PART = FIRST_PART << 23;
+	constexpr u32 RECORD_BYTES = 184 * 8, FONT_BYTES = RECORD_BYTES + 256 * 96 / 2;
+
+	/// Both fonts, with a few letters in them and the right checksums.
+	void PutFonts(GuestMemory& mem)
+	{
+		for (const auto& [records, pixels, crc] : {std::tuple(0x143e44u, 0x145ed0u, 0x6f1c0e2du), {0x14a244u, 0x14c2d0u, 0x8e5d1e32u}})
+		{
+			std::vector<u8> font(FONT_BYTES);
+			const auto put = [&](u32 character, std::array<u8, 6> bytes, int width, int height) {
+				std::copy(bytes.begin(), bytes.end(), font.begin() + character * 8);
+				const u16 size = 0x6000 | width << 7 | height * 2;
+				std::memcpy(&font[character * 8 + 6], &size, 2);
+			};
+			put(' ', {}, 6, 0);
+			put('A', {0, 0, 124, 8, 46, 24}, 15, 11);
+			put('/', {0, 0, 31, 14, 22, 24}, 8, 11);
+			put(139, {0, 0, 7, 8, 74, 0xf8}, 15, 14); // reaches above the line
+			font[RECORD_BYTES + 5 * 128 + 3] = 0xf3; // in the sixth row
+			ForceChecksum(font, crc);
+			std::copy_n(font.begin(), RECORD_BYTES, mem.Bytes().begin() + records);
+			std::copy(font.begin() + RECORD_BYTES, font.end(), mem.Bytes().begin() + pixels);
+		}
+	}
+
+	constexpr u32 LIBRARY = 0x1fbf090, MADE_SHAPES = 0x1fc0000, PLATES_CRC = 0xd64b14f1;
+
+	/// The library with the six plates in it. The last corner of the last one is such that the checksum is right.
+	void PutPlates(GuestMemory& mem)
+	{
+		mem.Put<u32>(LIBRARY + 0x18, 8);
+		const auto corner = [](u32 end, s32 x, s32 y) { return end << 28 | (-y & 0x3fff) << 14 | (x & 0x3fff); };
+		std::vector<u8> all;
+		constexpr u32 numbers[] = {0x8d, 0x8c, 0x20, 0x1f, 0x24, 0x23};
+		for (u32 i = 0; i < 6; i++)
+		{
+			const u32 shape = MADE_SHAPES + i * 0x100;
+			mem.Put<u32>(LIBRARY + 0x1c + (i + 2) * 8, numbers[i]);
+			mem.Put<u32>(LIBRARY + 0x20 + (i + 2) * 8, shape);
+			std::vector<u32> words = {2 << 16 | 5, 0x03020100, 0x04040302, corner(1, -100 - s32(i), -50), corner(2, 100, -50), corner(2, 6143, 6144), corner(15, -6144, 7), corner(15, 3, 9)};
+			mem.Put<u32>(shape + 0x10, shape + 0x40);
+			mem.Put<u32>(shape + 0x14, shape + 0x20);
+			mem.Put<u32>(shape + 0x20, 0xffffffff);
+			std::vector<u8> bytes(words.size() * 4);
+			std::memcpy(bytes.data(), words.data(), bytes.size());
+			all.insert(all.end(), bytes.begin(), bytes.end());
+			if (i == 5)
+				ForceChecksum(all, PLATES_CRC);
+			std::memcpy(words.data(), &all[all.size() - bytes.size()], bytes.size());
+			mem.Put(shape, words[0]);
+			for (u32 n = 0; n < 2; n++)
+				mem.Put(shape + 0x24 + n * 4, words[1 + n]);
+			for (u32 n = 0; n < 5; n++)
+				mem.Put(shape + 0x40 + n * 4, words[3 + n]);
+		}
+	}
+} // namespace
+
+TEST(GamePanelArt, FindsTheLettersOfRatchetClank3)
+{
+	GuestMemory mem = Playing(1);
+	PutFonts(mem);
+	const std::vector<Picture> pictures = PicturesIn(mem, FONTS_PART);
+	ASSERT_EQ(pictures.size(), 4u);
+	for (const std::string name : {"wide", "narrow"})
+	{
+		SCOPED_TRACE(name);
+		const Picture *const image = Find(pictures, name), *const table = Find(pictures, name + " letters");
+		ASSERT_TRUE(image && table);
+		EXPECT_EQ(image->width, 256);
+		EXPECT_EQ(image->height, 96);
+		EXPECT_EQ(image->pixels[5 * 256 + 6], 0x33ffffffu) << "the lower half of a byte comes first";
+		EXPECT_EQ(image->pixels[5 * 256 + 7], 0xffffffffu);
+		EXPECT_EQ(image->pixels[5 * 256 + 8], 0x00ffffffu);
+		const auto rows = NumbersOf(*table);
+		const auto letter = [&](float character) {
+			const auto it = std::ranges::find_if(rows, [&](const auto& row) { return row[0] == character; });
+			return it == rows.end() ? std::vector<float>{} : *it;
+		};
+		EXPECT_EQ(letter(' '), (std::vector<float>{' ', 0, 0, 0, 0, 0, 0, 6}));
+		EXPECT_EQ(letter('A'), (std::vector<float>{'A', 124, 46, 15, 11, 0, 3, 15}));
+		EXPECT_EQ(letter('/'), (std::vector<float>{'/', 31, 22, 8, 11, -0.75f, 3, 7.25f}));
+		EXPECT_EQ(letter(0xc1), (std::vector<float>{0xc1, 7, 74, 15, 14, 0, -1, 15}));
+		EXPECT_TRUE(letter(0).empty());
+		EXPECT_TRUE(letter(127).empty());
+		EXPECT_FALSE(letter(0x153).empty()) << "the last one";
+		ASSERT_EQ(rows.size(), 149u);
+		for (size_t i = 1; i < rows.size(); i++)
+			EXPECT_LT(rows[i - 1][0], rows[i][0]) << "the game has them in the order of their codes";
+	}
+	mem.Put<u8>(0x14a244 + 65 * 8, 1);
+	EXPECT_EQ(PicturesIn(mem, FONTS_PART).size(), 2u) << "a changed table";
+	mem.Put<u8>(0x145ed0 + 700, 1);
+	EXPECT_TRUE(PicturesIn(mem, FONTS_PART).empty()) << "a changed picture";
+}
+
+TEST(GamePanelArt, FindsThePlatesOfRatchetClank3)
+{
+	GuestMemory mem = Playing(1);
+	EXPECT_TRUE(PicturesIn(mem, PLATES_PART).empty()) << "no library";
+	PutPlates(mem);
+	const std::vector<Picture> pictures = PicturesIn(mem, PLATES_PART);
+	ASSERT_EQ(pictures.size(), 1u);
+	EXPECT_EQ(pictures[0].name, "plates");
+	const auto rows = NumbersOf(pictures[0]);
+	ASSERT_EQ(rows.size(), 6u * 8);
+	for (u32 plate = 0; plate < 5; plate++)
+	{
+		const auto expect = [&](u32 row, float end, float x, float y) { EXPECT_EQ(rows[plate * 8 + row], (std::vector<float>{float(plate), end, x, y})) << plate << " " << row; };
+		expect(0, 0, -100 - float(plate), -50);
+		expect(1, 1, 100, -50);
+		expect(2, 1, 6143, 6144);
+		expect(3, 0, -6144, 7);
+		expect(4, 1, 6143, 6144);
+		expect(6, 0, 3, 9);
+		expect(7, 0, 3, 9);
+	}
+
+	const GuestMemory good = mem;
+	const auto expect_none = [&](u32 address, u32 value, const char* what) {
+		GuestMemory other = good;
+		other.Put(address, value);
+		EXPECT_TRUE(PicturesIn(other, PLATES_PART).empty()) << what;
+	};
+	expect_none(LIBRARY + 0x18, 7, "one of the six is missing");
+	expect_none(MADE_SHAPES + 0x40, 0, "a changed corner");
+	expect_none(MADE_SHAPES, 0xffffffff, "too many corners");
+	for (const u32 wild : {0u, 0x01fffff0u, 0x02000000u, 0xfffffffcu})
+	{
+		expect_none(LIBRARY + 0x20 + 2 * 8, wild, "a wild shape");
+		expect_none(MADE_SHAPES + 0x10, wild, "wild corners");
+		expect_none(MADE_SHAPES + 0x14, wild, "wild pieces");
+	}
+	for (const auto& [counts, list] : {std::pair(0x0001ffffu, 0x10u), {0xffff0001u, 0x14u}})
+	{
+		GuestMemory other = good;
+		other.Put(MADE_SHAPES, counts);
+		other.Put(MADE_SHAPES + list, 0x01fff000u);
+		EXPECT_TRUE(PicturesIn(other, PLATES_PART).empty()) << "more than there is memory";
+	}
+}
+
+TEST(GamePanelArt, FindsTheDigitsAndTheBoltOfRatchetClank3)
+{
+	GuestMemory mem = Playing(1);
+	constexpr u32 count = 11, bytes = 32 * 32;
+	std::vector<u8> all;
+	for (u32 i = 0; i < count; i++)
+	{
+		std::vector<u8> pixels = LinearPixels(32, 32, 8);
+		pixels[0] = 100 + i;
+		pixels[2] = 0;
+		all.insert(all.end(), pixels.begin(), pixels.end());
+	}
+	for (u32 i = 0; i < count; i++)
+	{
+		std::vector<u8> palette = LinearPalette(8);
+		palette[0] = 200 + i; // the red of the first colour
+		all.insert(all.end(), palette.begin(), palette.end());
+	}
+	ForceChecksum(all, 0xbf2497e8);
+	std::copy_n(all.begin(), count * bytes, mem.Bytes().begin() + 0x1f8a740);
+	std::copy(all.begin() + count * bytes, all.end(), mem.Bytes().begin() + 0x1f5eb40);
+	const std::vector<Picture> pictures = PicturesIn(mem, SIGNS_PART);
+	ASSERT_EQ(pictures.size(), 2u);
+	const Picture *const digits = Find(pictures, "digits"), *const bolt = Find(pictures, "bolt");
+	ASSERT_TRUE(digits && bolt);
+	EXPECT_EQ(bolt->width, 32);
+	EXPECT_EQ(bolt->pixels[0], ArgbColour(110));
+	EXPECT_EQ(bolt->pixels[2] >> 16 & 0xff, 210u);
+	EXPECT_EQ(bolt->pixels[33], ArgbColour(IndexAt(1, 1, 8)));
+	EXPECT_EQ(digits->width, 320);
+	EXPECT_EQ(digits->height, 32);
+	for (u32 i = 0; i < 10; i++)
+	{
+		EXPECT_EQ(digits->pixels[i * 32], ArgbColour(100 + i));
+		EXPECT_EQ(digits->pixels[i * 32 + 2] >> 16 & 0xff, 200 + i);
+		EXPECT_EQ(digits->pixels[320 + i * 32 + 1], ArgbColour(IndexAt(1, 1, 8)));
+	}
+	mem.Put<u8>(0x1f8a740 + 5000, mem.Bytes()[0x1f8a740 + 5000] ^ 1);
+	EXPECT_TRUE(PicturesIn(mem, SIGNS_PART).empty());
 }

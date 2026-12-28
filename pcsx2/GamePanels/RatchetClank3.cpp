@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <numbers>
 #include <utility>
 
@@ -341,13 +342,171 @@ namespace GamePanels
 
 		constexpr Drawing AREA = {GatherMap, DrawMap};
 
+		/// Whether anything is in what was copied. While the game loads, its memory is empty.
+		bool IsThere(const Buffer& data)
+		{
+			return std::ranges::any_of(data, [](u8 byte) { return byte != 0; });
+		}
+
+		/// One of the game's two fonts: a record for each character, and the picture with 4 bits for each pixel. They are the same in all levels.
+		struct Font
+		{
+			const char* name;
+			u32 records, pixels, crc;
+		};
+		constexpr Font FONTS[] = {{"wide", 0x143e44, 0x145ed0, 0x6f1c0e2d}, {"narrow", 0x14a244, 0x14c2d0, 0x8e5d1e32}};
+		constexpr int FONT_WIDTH = 256, FONT_HEIGHT = 96; // more follows, which is no letters
+		constexpr u32 CHARACTERS = 184, RECORD_BYTES = CHARACTERS * 8, FONT_BYTES = RECORD_BYTES + FONT_WIDTH * FONT_HEIGHT / 2;
+
+		/// What the characters from 129 on are in Unicode. 0 is none.
+		constexpr u32 FIRST_ACCENTED = 129;
+		constexpr u16 ACCENTED[] = {0xa1, 0xa9, 0xaa, 0xab, 0xae, 0xb0, 0xba, 0xbb, 0xbf, 0xc0, 0xc1, 0xc2, 0xc4, 0xc7, 0xc8, 0xc9, 0xca, 0xcc,
+			0xcd, 0xce, 0xcf, 0xd1, 0xd3, 0xd4, 0xd6, 0xd9, 0xda, 0xdb, 0xdc, 0xdf, 0xe0, 0xe1, 0xe2, 0xe4, 0xe7, 0, 0xe8, 0xe9, 0xea, 0xeb, 0xec,
+			0xed, 0xee, 0xef, 0xf1, 0xf2, 0xf3, 0xf4, 0xf6, 0xf9, 0xfa, 0xfb, 0xfc, 0x152, 0x153};
+		static_assert(std::size(ACCENTED) == CHARACTERS - FIRST_ACCENTED);
+
+		bool GatherFonts(Bytes memory, Buffer& data)
+		{
+			data.clear();
+			for (const Font& font : FONTS)
+			{
+				data.insert(data.end(), &memory[font.records], &memory[font.records + RECORD_BYTES]);
+				data.insert(data.end(), &memory[font.pixels], &memory[font.pixels + FONT_BYTES - RECORD_BYTES]);
+			}
+			return IsThere(data);
+		}
+
+		bool DrawFonts(Bytes data, const Publish& publish)
+		{
+			for (const Font& font : FONTS)
+			{
+				const Bytes part = data.first(FONT_BYTES), pixels = part.subspan(RECORD_BYTES);
+				data = data.subspan(FONT_BYTES);
+				if (Checksum(part) != font.crc)
+					return false;
+				std::vector<Letter> letters;
+				for (u32 i = ' '; i < CHARACTERS; i++)
+				{
+					// Its place in the picture, what it is moved to the left and down in eighths of a pixel, and its size.
+					const u8* const record = &part[i * 8];
+					const u32 size = record[6] | record[7] << 8;
+					const float width = size >> 7 & 63, height = (size & 127) / 2.0f, back = (record[3] - 8) / 8.0f;
+					const u32 character = i < FIRST_ACCENTED ? i : ACCENTED[i - FIRST_ACCENTED];
+					if (i == ' ')
+						letters.push_back({' ', 0, 0, 0, 0, 0, 0, width});
+					else if (i < 127 || (i >= FIRST_ACCENTED && character))
+						letters.push_back({float(character), float(record[2]), float(record[4]), width, height, -back, s8(record[5]) / 8.0f, width - back});
+				}
+				std::vector<u32> image(FONT_WIDTH * FONT_HEIGHT);
+				for (size_t i = 0; i < image.size(); i++)
+					image[i] = (pixels[i / 2] >> (i & 1 ? 4 : 0) & 15) * 0x11000000u | 0xffffff;
+				if (!PublishLetters(publish, font.name, FONT_WIDTH, FONT_HEIGHT, image, letters))
+					return false;
+			}
+			return true;
+		}
+
+		constexpr Drawing LETTERS = {GatherFonts, DrawFonts};
+
+		/// A corner of one of the plates that the game's gauges lie on. The game draws a plate at any length: its corners belong to one of its
+		/// two ends, and count from there. A plate of one length has only the first end.
+		struct Corner
+		{
+			float plate, end, x, y;
+		};
+
+		/// The plates are flat shapes in a library, which is the same in all levels: that of the nanotech gauge, the weapon's and the bolts', and
+		/// for each what it is filled with and then its lines.
+		constexpr u32 SHAPES = 0x1fbf090, PLATES[] = {0x8d, 0x8c, 0x20, 0x1f, 0x24, 0x23};
+		constexpr u32 PLATES_CRC = 0xd64b14f1;
+
+		/// Copies for each plate how many corners and pieces it has, the four corners of each piece, and the corners.
+		bool GatherPlates(Bytes memory, Buffer& data)
+		{
+			const Memory m{memory};
+			const u32 count = std::min(m.Read(SHAPES + 0x18), 1000u);
+			data.clear();
+			for (const u32 plate : PLATES)
+			{
+				u32 shape = 0; // the library has the number and the place of each
+				for (u32 i = 0; i < count && !shape; i++)
+					shape = m.Read(SHAPES + 0x1c + i * 8) == plate ? m.Object(SHAPES + 0x20 + i * 8) : 0;
+				const u32 corners = m.Read<u16>(shape), pieces = m.Read<u16>(shape + 2);
+				const u32 places = m.Object(shape + 0x10), lists = m.Object(shape + 0x14);
+				if (corners > 200 || pieces > 100) // so many have room behind any object
+					return false;
+				data.insert(data.end(), &memory[shape], &memory[shape] + 4);
+				data.insert(data.end(), &memory[lists] + 4, &memory[lists] + 4 + pieces * 4);
+				data.insert(data.end(), &memory[places], &memory[places] + corners * 4);
+			}
+			return IsThere(data);
+		}
+
+		bool DrawPlates(Bytes data, const Publish& publish)
+		{
+			if (Checksum(data) != PLATES_CRC)
+				return false;
+			std::vector<Corner> corners;
+			for (u32 plate = 0; plate < std::size(PLATES); plate++)
+			{
+				const u32 count = data[0] | data[1] << 8, listed = (data[2] | data[3] << 8) * 4;
+				const Bytes list = data.subspan(4, listed), places = data.subspan(4 + listed, count * 4);
+				data = data.subspan(4 + listed + count * 4);
+				for (const u8 i : list)
+				{
+					// 14 bits upwards and 14 to the right, and above them the end.
+					const s32 corner = Word(&places[i * 4]);
+					corners.push_back({float(plate), u32(corner) >> 28 == 2 ? 1.0f : 0.0f, float(corner << 18 >> 18), float(-(corner << 4 >> 18))});
+				}
+			}
+			return PublishNumbers(publish, "plates", corners);
+		}
+
+		constexpr Drawing GAUGE_PLATES = {GatherPlates, DrawPlates};
+
+		/// The large digits of the nanotech gauge and the bolt. Their pictures lie one behind the other, and so do their palettes.
+		constexpr u32 SIGN_PIXELS = 0x1f8a740, SIGN_PALETTES = 0x1f5eb40, SIGNS_CRC = 0xbf2497e8;
+		constexpr u32 SIGNS = 11, SIGN_SIZE = 32, SIGN_BYTES = SIGN_SIZE * SIGN_SIZE;
+
+		bool GatherSigns(Bytes memory, Buffer& data)
+		{
+			data.assign(&memory[SIGN_PIXELS], &memory[SIGN_PIXELS + SIGNS * SIGN_BYTES]);
+			data.insert(data.end(), &memory[SIGN_PALETTES], &memory[SIGN_PALETTES + SIGNS * SIGN_BYTES]);
+			return IsThere(data);
+		}
+
+		/// The digits come side by side in one picture, which is a font for the page.
+		bool DrawSigns(Bytes data, const Publish& publish)
+		{
+			if (Checksum(data) != SIGNS_CRC)
+				return false;
+			constexpr u32 digits = SIGNS - 1, wide = digits * SIGN_SIZE;
+			std::vector<u32> sheet(wide * SIGN_SIZE);
+			for (u32 i = 0; i < SIGNS; i++)
+			{
+				const auto sign = [&](const char* name, int width, int height, int level, const std::vector<u32>& pixels) {
+					if (i == digits)
+						return publish(name, width, height, level, pixels);
+					for (u32 p = 0; p < SIGN_BYTES; p++)
+						sheet[p / SIGN_SIZE * wide + i * SIGN_SIZE + p % SIGN_SIZE] = pixels[p];
+					return true;
+				};
+				const Texture texture = {"bolt", SIGN_SIZE, SIGN_SIZE, 8, Layout::Linear, 0, 0};
+				if (!Decode(texture, data.subspan(i * SIGN_BYTES, SIGN_BYTES), data.subspan((SIGNS + i) * SIGN_BYTES, SIGN_BYTES), sign))
+					return false;
+			}
+			return publish("digits", wide, SIGN_SIZE, -1, sheet);
+		}
+
+		constexpr Drawing GAUGE_SIGNS = {GatherSigns, DrawSigns};
+
 		constexpr Texture Icon(const char* name, u32 pixels, u32 palette, u32 pixel_crc, u32 palette_crc, Layout layout = Layout::Linear)
 		{
 			return {name, 32, 32, 8, layout, pixels, palette, pixel_crc, palette_crc};
 		}
 
-		// The map comes first: the page asks for that part again. The rest are the weapons by their numbers. An open menu puts
-		// something else over the ones in GS memory.
+		// The map comes first: the page asks for that part again. Then come the weapons by their numbers, of which an open menu puts something
+		// else over the ones in GS memory, and what the game's gauges are made of.
 		constexpr Texture RATCHET_CLANK_3_TEXTURES[] = {
 			{"area", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &AREA},
 			Icon("39", 0x1a5400, 0x1f5bf40, 0x79f48d1f, 0x629fb653, Layout::High),
@@ -370,6 +529,9 @@ namespace GamePanels
 			Icon("22", 0x1a9400, 0x1f69740, 0x3f87f002, 0xe64cc482, Layout::High),
 			Icon("19", 0x1f94740, 0x1f68b40, 0x4be9fbea, 0x066fe964),
 			Icon("16", 0x1f89340, 0x1f5d740, 0xf92c9cd6, 0x01247a88),
+			{"letters", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &LETTERS},
+			{"plates", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &GAUGE_PLATES},
+			{"signs", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &GAUGE_SIGNS},
 		};
 	} // namespace
 
