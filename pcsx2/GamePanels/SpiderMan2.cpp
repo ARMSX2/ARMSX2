@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Spider-Man 2, the US disc.
+// Spider-Man 2, the US and European discs.
 
 #include "GamePanels/Panel.h"
 
@@ -16,8 +16,13 @@ namespace GamePanels
 {
 	namespace
 	{
-		/// The program's own pointers.
-		constexpr u32 DISPLAY = 0x5e20c0, MENUS = 0x5e20c4, WORLD = 0x5e2710, GAME = 0x608314, CHEATS = 0x608940;
+		/// The program's pointers and the tables of functions for the two parts of its display.
+		struct Program
+		{
+			u32 display, menus, world, game, cheats, gauges, map;
+		};
+		constexpr Program US = {0x5e20c0, 0x5e20c4, 0x5e2710, 0x608314, 0x608940, 0x656da0, 0x656cd8};
+		constexpr Program EUROPE = {0x5e2440, 0x5e2444, 0x5e2a90, 0x608694, 0x608cc0, 0x657120, 0x657058};
 
 		struct Vector
 		{
@@ -39,21 +44,20 @@ namespace GamePanels
 		constexpr u32 GAUGES = 0x0, MAP = 0xc, BANNER = 0x30;
 
 		/// A part of the display, whose first byte says whether it is drawn.
-		u32 Part(const Memory& m, u32 which, u32 functions)
+		u32 Part(const Memory& m, u32 display, u32 which, u32 functions)
 		{
-			const u32 display = m.Object(DISPLAY), part = display ? m.Object(display + which) : 0;
+			const u32 part = display ? m.Object(display + which) : 0;
 			return part && m.Read(part + 4) == functions ? part : 0;
 		}
 
-		u32 FindGauges(const Memory& m) { return Part(m, GAUGES, 0x656da0); }
-		u32 FindMap(const Memory& m) { return Part(m, MAP, 0x656cd8); }
-
+		template <const Program& P>
 		std::vector<Switch> SpiderMan2Switches(const Memory& m)
 		{
 			std::vector<Switch> switches;
-			if (const u32 gauges = FindGauges(m))
+			const u32 display = m.Object(P.display);
+			if (const u32 gauges = Part(m, display, GAUGES, P.gauges))
 				switches.push_back({.items = Bit(Item::Health) | Bit(Item::Energy), .address = gauges, .bits = 0xff, .hidden = 0, .shown = 1, .proof = gauges + 4});
-			if (const u32 map = FindMap(m))
+			if (const u32 map = Part(m, display, MAP, P.map))
 				switches.push_back({.items = Bit(Item::Map), .address = map, .bits = 0xff, .hidden = 0, .shown = 1, .proof = map + 4});
 			return switches;
 		}
@@ -61,9 +65,9 @@ namespace GamePanels
 		// ---- One reading ----
 
 		/// Whether the game has its small map here: the story has got that far, and this is not the inside of a building.
-		bool HasMap(const Memory& m, u32 game, u32 world, const Vector& at)
+		bool HasMap(const Program& p, const Memory& m, u32 game, u32 world, const Vector& at)
 		{
-			const u32 story = m.Object(game + 0x138), cheats = m.Object(CHEATS);
+			const u32 story = m.Object(game + 0x138), cheats = m.Object(p.cheats);
 			if (!story || !(m.Read(story + 0x774) || (cheats && m.Read(cheats + 0x210))))
 				return false;
 			// The city's regions and the insides are boxes, with their middle and half of their size. An inside can lie within one of the
@@ -164,11 +168,12 @@ namespace GamePanels
 			return 0;
 		}
 
+		template <const Program& P>
 		bool ReadSpiderMan2(const Memory& m, Frame& f)
 		{
-			const u32 display = m.Object(DISPLAY), menus = m.Object(MENUS), world = m.Object(WORLD), game = m.Object(GAME);
-			const u32 map = FindMap(m), banner = display ? m.Object(display + BANNER) : 0;
-			if (!map || !FindGauges(m) || !menus || !world || !game || !banner)
+			const u32 display = m.Object(P.display), menus = m.Object(P.menus), world = m.Object(P.world), game = m.Object(P.game);
+			const u32 map = Part(m, display, MAP, P.map), banner = display ? m.Object(display + BANNER) : 0;
+			if (!map || !Part(m, display, GAUGES, P.gauges) || !menus || !world || !game || !banner)
 				return false;
 			// The game draws no gauges in a scene, while the title of a chapter is up, and in its menus, of which this is the
 			// number of the open one.
@@ -206,7 +211,7 @@ namespace GamePanels
 			const u32 camera = m.Object(world + 0x1d8), view = camera ? m.Object(camera + 0x30) : 0;
 			const Vector up = ReadVector(m, view + 0x10), looks = ReadVector(m, view + 0x20);
 			f[Turned] = view ? TurnToward(looks.z - up.z * looks.y, up.x * looks.y - looks.x) : KEEPS_TURN;
-			f[Indoors] = !HasMap(m, game, world, at);
+			f[Indoors] = !HasMap(P, m, game, world, at);
 			if (!f[Indoors])
 				ReadMarks(m, map, at, ReachOf(m, hero, at.y), f);
 			return true;
@@ -491,12 +496,16 @@ namespace GamePanels
 		constexpr Texture SPIDER_MAN_2_TEXTURES[] = {
 			{"gauge", 256, 256, 8, Layout::Linear, 0, 0, 0, 0, 0, FindSheet},
 		};
+
+		template <const Program& P>
+		constexpr Panel PANEL = {
+			.read = ReadSpiderMan2<P>,
+			.memory = SPIDER_MAN_2_TEXTURES,
+			.disc = PublishCity,
+			.switches = SpiderMan2Switches<P>,
+		};
 	} // namespace
 
-	constexpr Panel SPIDER_MAN_2_PANEL = {
-		.read = ReadSpiderMan2,
-		.memory = SPIDER_MAN_2_TEXTURES,
-		.disc = PublishCity,
-		.switches = SpiderMan2Switches,
-	};
+	constexpr Panel SPIDER_MAN_2_PANEL = PANEL<US>;
+	constexpr Panel SPIDER_MAN_2_EUROPE_PANEL = PANEL<EUROPE>;
 } // namespace GamePanels

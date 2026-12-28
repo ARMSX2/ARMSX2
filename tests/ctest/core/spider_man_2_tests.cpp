@@ -14,7 +14,13 @@ using namespace GamePanelTest;
 
 namespace
 {
-	constexpr Game GAME = Game::SpiderMan2;
+	struct Edition
+	{
+		Game game;
+		u32 display, menus, world, flow, cheats, gauge, map;
+	};
+	constexpr Edition US = {Game::SpiderMan2, 0x5e20c0, 0x5e20c4, 0x5e2710, 0x608314, 0x608940, 0x656da0, 0x656cd8};
+	constexpr Edition EUROPE = {Game::SpiderMan2Europe, 0x5e2440, 0x5e2444, 0x5e2a90, 0x608694, 0x608cc0, 0x657120, 0x657058};
 
 	// The objects the game keeps, at places made up here.
 	constexpr u32 DISPLAY = 0x00900000, GAUGE = 0x00900200, MAP = 0x00900400, BANNER = 0x00900600, MENUS = 0x00901000,
@@ -45,27 +51,27 @@ namespace
 	void PutText(GuestMemory& mem, u32 at, const std::string& text) { std::memcpy(&mem.Bytes()[at], text.c_str(), text.size() + 1); }
 
 	/// He stands 20 metres north of the world's middle and 30 east of it, and looks east.
-	GuestMemory Playing()
+	GuestMemory PlayingOn(const Edition& p)
 	{
 		GuestMemory mem;
-		mem.Put(0x5e20c0, DISPLAY);
+		mem.Put(p.display, DISPLAY);
 		mem.Put(DISPLAY, GAUGE);
 		mem.Put<u32>(GAUGE, 1);
-		mem.Put<u32>(GAUGE + 4, 0x656da0);
+		mem.Put<u32>(GAUGE + 4, p.gauge);
 		mem.Put(DISPLAY + 0xc, MAP);
 		mem.Put<u32>(MAP, 1);
-		mem.Put<u32>(MAP + 4, 0x656cd8);
+		mem.Put<u32>(MAP + 4, p.map);
 		mem.Put(MAP + 8, MARKS);
 		mem.Put(MAP + 0xc, MARKS);
 		mem.Put(MAP + 0xc0, 1000.0f);
 		mem.Put(DISPLAY + 0x30, BANNER);
-		mem.Put(0x5e20c4, MENUS);
+		mem.Put(p.menus, MENUS);
 		mem.Put<s32>(MENUS + 0x14, -1);
-		mem.Put(0x5e2710, WORLD);
-		mem.Put(0x608314, FLOW);
+		mem.Put(p.world, WORLD);
+		mem.Put(p.flow, FLOW);
 		mem.Put(FLOW + 0x138, STORY);
 		mem.Put<u32>(STORY + 0x774, 1);
-		mem.Put(0x608940, CHEATS);
+		mem.Put(p.cheats, CHEATS);
 
 		mem.Put(WORLD + 0x1c8, HERO);
 		mem.Put(HERO + 0x30, BODY);
@@ -106,44 +112,60 @@ namespace
 		PutVector(mem, BOX + 0x40 + 4, 500, 0, 0);
 		return mem;
 	}
+
+	class SpiderMan2 : public testing::TestWithParam<Edition>
+	{
+	protected:
+		const Edition& p = GetParam();
+		const Game game = p.game;
+
+		GuestMemory Playing() const { return PlayingOn(p); }
+	};
+
+	INSTANTIATE_TEST_SUITE_P(Discs, SpiderMan2, testing::Values(US, EUROPE),
+		[](const testing::TestParamInfo<Edition>& info) { return info.param.game == US.game ? "US" : "Europe"; });
 } // namespace
 
-TEST(GamePanels, SpiderMan2TurnsItsMapWithTheCamera)
+TEST_P(SpiderMan2, TurnsItsMapWithTheCamera)
 {
 	constexpr u32 CAMERA = 0x00940000, VIEW = 0x00941000;
 	GuestMemory mem = Playing();
-	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN) << "there is no camera";
+	EXPECT_EQ(mem.Read(game)[Turned], KEEPS_TURN) << "there is no camera";
 	mem.Put(WORLD + 0x1d8, CAMERA);
-	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN);
+	EXPECT_EQ(mem.Read(game)[Turned], KEEPS_TURN);
 	mem.Put(CAMERA + 0x30, VIEW);
 	// It turns by so many degrees from the north to the east and looks down by so many.
-	const auto look = [&mem](float turn, float down) {
+	const auto look = [this, &mem](float turn, float down) {
 		const float side = std::sin(turn * 3.14159265f / 180), ahead = std::cos(turn * 3.14159265f / 180);
 		const float below = std::sin(down * 3.14159265f / 180), level = std::cos(down * 3.14159265f / 180);
 		PutVector(mem, VIEW + 0x10, -(ahead * below), level, side * below);
 		PutVector(mem, VIEW + 0x20, -(ahead * level), -below, side * level);
-		return mem.Read(GAME)[Turned];
+		return mem.Read(game)[Turned];
 	};
 	for (const float turn : {0.0f, 30.0f, 90.0f, -45.0f, -120.0f, 179.0f})
 	{
 		for (const float down : {0.0f, 40.0f, 90.0f, -60.0f})
 			EXPECT_NEAR(look(turn, down), turn * -10, 1) << turn << " and down " << down;
 	}
-	EXPECT_EQ(mem.Read(GAME)[Facing], 90) << "he himself has not turned";
+	EXPECT_EQ(mem.Read(game)[Facing], 90) << "he himself has not turned";
 	look(0, std::numeric_limits<float>::quiet_NaN());
-	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN);
-	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+	EXPECT_EQ(mem.Read(game)[Turned], KEEPS_TURN);
+	EXPECT_EQ(mem.Read(game)[Valid], 1);
 }
 
-TEST(GamePanels, SpiderMan2IsTheUsDisc)
+TEST(GamePanels, IdentifiesBothSpiderMan2Discs)
 {
-	EXPECT_EQ(Identify("SLUS-20776", 0xE2DFCE12), GAME);
-	EXPECT_EQ(Identify("SLUS-20776", 0xE2DFCE13), Game::None);
+	EXPECT_EQ(Identify("SLUS-20776", 0xE2DFCE12), US.game);
+	EXPECT_EQ(Identify("SLES-52372", 0x6B68932C), EUROPE.game);
+	EXPECT_EQ(Identify("SLUS-20776", 0x6B68932C), Game::None);
+	EXPECT_EQ(Identify("SLES-52372", 0xE2DFCE12), Game::None);
+	ExpectInvalid(PlayingOn(US), EUROPE.game, "the US program");
+	ExpectInvalid(PlayingOn(EUROPE), US.game, "the European program");
 }
 
-TEST(GamePanels, ReadsSpiderMan2)
+TEST_P(SpiderMan2, ReadsTheGauges)
 {
-	const Frame f = Playing().Read(GAME);
+	const Frame f = Playing().Read(game);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Health], 750);
 	EXPECT_EQ(f[Capacity], 1000);
@@ -156,54 +178,54 @@ TEST(GamePanels, ReadsSpiderMan2)
 	EXPECT_EQ(f[Nearby], 0);
 }
 
-TEST(GamePanels, SpiderMan2sNorthIsAgainstX)
+TEST_P(SpiderMan2, NorthIsAgainstX)
 {
 	GuestMemory mem = Playing();
 	PutVector(mem, BODY + 0x20, -1, 0, 0);
-	EXPECT_EQ(mem.Read(GAME)[Facing], 0);
+	EXPECT_EQ(mem.Read(game)[Facing], 0);
 	PutVector(mem, BODY + 0x20, 0, 0, -1);
-	EXPECT_EQ(mem.Read(GAME)[Facing], -90);
+	EXPECT_EQ(mem.Read(game)[Facing], -90);
 }
 
-TEST(GamePanels, SpiderMan2HasNoPageWhileTheGameShowsNoGauges)
+TEST_P(SpiderMan2, HasNoPageWhileTheGameShowsNoGauges)
 {
 	const GuestMemory mem = Playing();
-	ExpectRejected<u32>(mem, GAME, FLOW + 0x200, 1, "a scene");
-	ExpectRejected<u8>(mem, GAME, BANNER + 0x28, 1, "the title of a chapter");
-	ExpectRejected<s32>(mem, GAME, MENUS + 0x14, 0, "a menu");
-	ExpectRejected<u32>(mem, GAME, GAUGE + 4, 0x656da4, "another gauge");
-	ExpectRejected<u32>(mem, GAME, MAP + 4, 0x656da0, "another map");
-	for (const u32 pointer : {0x5e20c0u, 0x5e20c4u, 0x5e2710u, 0x608314u, DISPLAY, DISPLAY + 0xc, DISPLAY + 0x30, WORLD + 0x1c8, HERO + 0x30,
+	ExpectRejected<u32>(mem, game, FLOW + 0x200, 1, "a scene");
+	ExpectRejected<u8>(mem, game, BANNER + 0x28, 1, "the title of a chapter");
+	ExpectRejected<s32>(mem, game, MENUS + 0x14, 0, "a menu");
+	ExpectRejected<u32>(mem, game, GAUGE + 4, p.gauge + 4, "another gauge");
+	ExpectRejected<u32>(mem, game, MAP + 4, p.gauge, "another map");
+	for (const u32 pointer : {p.display, p.menus, p.world, p.flow, DISPLAY, DISPLAY + 0xc, DISPLAY + 0x30, WORLD + 0x1c8, HERO + 0x30,
 			 HERO + 0x90, HERO + 0x94, ACTOR + 0x44})
 	{
 		for (const u32 wild : {0u, 2u, 0xfffffffcu})
-			ExpectRejected(mem, GAME, pointer, wild, "a pointer");
+			ExpectRejected(mem, game, pointer, wild, "a pointer");
 	}
-	ExpectRejected<s32>(mem, GAME, LIFE + 0x178, 201, "more than all of his health");
-	ExpectRejected<s32>(mem, GAME, LIFE + 0x17c, 200, "no health at all");
-	ExpectRejected<s32>(mem, GAME, LIFE + 0x17c, -1, "less than none");
-	ExpectRejected<s32>(mem, GAME, LIFE + 0x180, 100001, "far too much");
+	ExpectRejected<s32>(mem, game, LIFE + 0x178, 201, "more than all of his health");
+	ExpectRejected<s32>(mem, game, LIFE + 0x17c, 200, "no health at all");
+	ExpectRejected<s32>(mem, game, LIFE + 0x17c, -1, "less than none");
+	ExpectRejected<s32>(mem, game, LIFE + 0x180, 100001, "far too much");
 	for (const u32 at : {0x20u, 0x30u, 0x34u, 0x38u})
-		ExpectRejected(mem, GAME, BODY + at, NOT_A_NUMBER, "a place");
+		ExpectRejected(mem, game, BODY + at, NOT_A_NUMBER, "a place");
 	for (const u32 at : {0x30u, 0x34u, 0x38u})
-		ExpectRejected(mem, GAME, BODY + at, -30001.0f, "far away");
+		ExpectRejected(mem, game, BODY + at, -30001.0f, "far away");
 }
 
-TEST(GamePanels, SpiderMan2sHealthStartsAtTheLeast)
+TEST_P(SpiderMan2, HealthStartsAtTheLeast)
 {
 	GuestMemory mem = Playing();
 	mem.Put<s32>(LIFE + 0x17c, 100);
-	EXPECT_EQ(mem.Read(GAME)[Health], 500);
+	EXPECT_EQ(mem.Read(game)[Health], 500);
 	mem.Put<s32>(LIFE + 0x178, -20);
-	EXPECT_EQ(mem.Read(GAME)[Health], 0);
+	EXPECT_EQ(mem.Read(game)[Health], 0);
 }
 
-TEST(GamePanels, SpiderMan2sJumpFillsBetweenItsTwoLimits)
+TEST_P(SpiderMan2, JumpFillsBetweenItsTwoLimits)
 {
 	GuestMemory mem = Playing();
 	const auto jump = [&](float held) {
 		mem.Put(LEGS + 0x15b8, held);
-		return mem.Read(GAME)[Charging];
+		return mem.Read(game)[Charging];
 	};
 	EXPECT_EQ(jump(0.1f), 0);
 	EXPECT_EQ(jump(1), 1000);
@@ -211,22 +233,22 @@ TEST(GamePanels, SpiderMan2sJumpFillsBetweenItsTwoLimits)
 	EXPECT_EQ(jump(NOT_A_NUMBER), 0);
 	EXPECT_EQ(jump(0.6f), 500);
 	mem.Put<u16>(LEGS + 0x15c6, 0x10);
-	EXPECT_EQ(mem.Read(GAME)[Charging], 0) << "he does not hold it";
+	EXPECT_EQ(mem.Read(game)[Charging], 0) << "he does not hold it";
 	mem.Put<u16>(LEGS + 0x15c6, 0xffef);
-	EXPECT_EQ(mem.Read(GAME)[Charging], 500);
+	EXPECT_EQ(mem.Read(game)[Charging], 500);
 	mem.Put(LEGS + 0x758, 0.2f);
-	EXPECT_EQ(mem.Read(GAME)[Charging], 0);
+	EXPECT_EQ(mem.Read(game)[Charging], 0);
 	mem.Put(LEGS + 0x758, 0.1f);
 	EXPECT_EQ(jump(0.1f), 0) << "limits that are the wrong way round";
 }
 
-TEST(GamePanels, SpiderMan2sReflexesAreAThingHeHas)
+TEST_P(SpiderMan2, ReflexesAreAThingHeHas)
 {
 	const GuestMemory good = Playing();
 	const auto left = [&](u32 at, auto value) {
 		GuestMemory mem = good;
 		mem.Put(at, value);
-		const Frame f = mem.Read(GAME);
+		const Frame f = mem.Read(game);
 		EXPECT_EQ(f[Valid], 1);
 		return f[SlowMotion];
 	};
@@ -244,14 +266,14 @@ TEST(GamePanels, SpiderMan2sReflexesAreAThingHeHas)
 	EXPECT_EQ(left(THINGS, 0u), 0);
 }
 
-TEST(GamePanels, SpiderMan2HasNoMapInABuildingAndBeforeTheStoryGivesItToHim)
+TEST_P(SpiderMan2, HasNoMapInABuildingAndBeforeTheStoryGivesItToHim)
 {
 	const GuestMemory good = Playing();
 	const auto without = [&](u32 at, auto value) {
 		GuestMemory mem = good;
 		PutMark(mem, 0, 2, 25, 30);
 		mem.Put(at, value);
-		const Frame f = mem.Read(GAME);
+		const Frame f = mem.Read(game);
 		EXPECT_EQ(f[Valid], 1);
 		EXPECT_EQ(f[Nearby], !f[Indoors]);
 		return f[Indoors];
@@ -267,7 +289,7 @@ TEST(GamePanels, SpiderMan2HasNoMapInABuildingAndBeforeTheStoryGivesItToHim)
 	other_order.Put<u16>(REGION + 0x60, 0x0080);
 	other_order.Put<u16>(REGION + 0x100 + 0x60, 0xff7f);
 	other_order.Put(REGION + 0x100 + 0x70, BOX);
-	EXPECT_EQ(other_order.Read(GAME)[Indoors], 0);
+	EXPECT_EQ(other_order.Read(game)[Indoors], 0);
 
 	// The edges of the building's box, in each direction, where the city has no region.
 	for (int axis = 0; axis < 3; axis++)
@@ -282,7 +304,7 @@ TEST(GamePanels, SpiderMan2HasNoMapInABuildingAndBeforeTheStoryGivesItToHim)
 				middle[axis] += side * (half[axis] + (inside ? -1 : 1));
 				PutVector(mem, BOX + 0x40 + 4, middle[0], middle[1], middle[2]);
 				mem.Put<u32>(REGION + 0x70, 0);
-				EXPECT_EQ(mem.Read(GAME)[Indoors], inside) << axis << " " << side;
+				EXPECT_EQ(mem.Read(game)[Indoors], inside) << axis << " " << side;
 			}
 		}
 	}
@@ -290,10 +312,10 @@ TEST(GamePanels, SpiderMan2HasNoMapInABuildingAndBeforeTheStoryGivesItToHim)
 	GuestMemory cheat = good;
 	cheat.Put<u32>(STORY + 0x774, 0);
 	cheat.Put<u32>(CHEATS + 0x210, 1);
-	EXPECT_EQ(cheat.Read(GAME)[Indoors], 0);
+	EXPECT_EQ(cheat.Read(game)[Indoors], 0);
 }
 
-TEST(GamePanels, SpiderMan2sMarksAreThoseOnTheGamesMap)
+TEST_P(SpiderMan2, MarksAreThoseOnTheGamesMap)
 {
 	GuestMemory mem = Playing();
 	PutMark(mem, 0, 9, 70, 30);
@@ -307,7 +329,7 @@ TEST(GamePanels, SpiderMan2sMarksAreThoseOnTheGamesMap)
 	PutMark(mem, 6, 3, 20, 70);
 	PutMark(mem, 7, 3, 20, 5000);
 	PutMark(mem, 8, 3, NOT_A_NUMBER, 30);
-	const Frame f = mem.Read(GAME);
+	const Frame f = mem.Read(game);
 	ASSERT_EQ(f[Nearby], 4);
 	const s32 looks[] = {0xd23b3b, 0x3cb43c, 0xe6d040, 0xbebebe};
 	const s16 east[] = {-1200, -900, -800, -1200}, north[] = {10600, 10700, 10700, 11200};
@@ -319,10 +341,10 @@ TEST(GamePanels, SpiderMan2sMarksAreThoseOnTheGamesMap)
 	}
 }
 
-TEST(GamePanels, SpiderMan2sMarksShowAsFarAsTheGamesMapWould)
+TEST_P(SpiderMan2, MarksShowAsFarAsTheGamesMapWould)
 {
 	/// One mark this far south of him. 1 is on the rim, -1 not there, and 0 only where the map reaches it.
-	const auto shows = [](float away, bool waits, float ground, float up) {
+	const auto shows = [this](float away, bool waits, float ground, float up) {
 		GuestMemory mem = Playing();
 		PutMark(mem, 0, 2, 20 - away, 30);
 		mem.Put<u8>(MARK + 0x22, waits);
@@ -331,7 +353,7 @@ TEST(GamePanels, SpiderMan2sMarksShowAsFarAsTheGamesMapWould)
 		mem.Put(HERO + 0x70, REGION);
 		mem.Put(REGION + 0xcc, ground);
 		mem.Put(BODY + 0x34, ground + up);
-		const Frame f = mem.Read(GAME);
+		const Frame f = mem.Read(game);
 		return f[Nearby] ? f[Points + 1] & s32(MARKER_NEAR) ? 0 : 1 : -1;
 	};
 	for (const float away : {50.0f, 2000.0f})
@@ -348,52 +370,52 @@ TEST(GamePanels, SpiderMan2sMarksShowAsFarAsTheGamesMapWould)
 	GuestMemory mem = Playing();
 	PutMark(mem, 0, 2, 25, 30);
 	mem.Put(MAP + 0xc0, 4.0f);
-	EXPECT_EQ(mem.Read(GAME)[Nearby], 0) << "higher up than the map shows";
+	EXPECT_EQ(mem.Read(game)[Nearby], 0) << "higher up than the map shows";
 	mem.Put(MAP + 0xc0, 5.0f);
-	EXPECT_EQ(mem.Read(GAME)[Nearby], 1);
+	EXPECT_EQ(mem.Read(game)[Nearby], 1);
 	mem.Put<u32>(HERO + 0x70, 0);
-	EXPECT_EQ(mem.Read(GAME)[Nearby], 1);
+	EXPECT_EQ(mem.Read(game)[Nearby], 1);
 }
 
-TEST(GamePanels, SpiderMan2sNearestMarksGoFirst)
+TEST_P(SpiderMan2, NearestMarksGoFirst)
 {
 	GuestMemory mem = Playing();
 	for (u32 i = 0; i < MARKER_COUNT + 8; i++)
 		PutMark(mem, i, 2, 20 + 100.0f - i, 30);
-	const Frame f = mem.Read(GAME);
+	const Frame f = mem.Read(game);
 	ASSERT_EQ(f[Nearby], static_cast<s32>(MARKER_COUNT));
 	EXPECT_EQ(PointY(f[Points]), 10700 + 1000 - 10 * static_cast<s32>(MARKER_COUNT + 7));
 	mem.Put<u32>(MAP + 0xc, MARKS + 8);
-	EXPECT_EQ(mem.Read(GAME)[Nearby], 2) << "what is left behind the end of the list";
+	EXPECT_EQ(mem.Read(game)[Nearby], 2) << "what is left behind the end of the list";
 	mem.Put<u32>(MAP + 0xc, 0xfffffffc);
-	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+	EXPECT_EQ(mem.Read(game)[Valid], 1);
 	mem.Put<u32>(MAP + 8, 0);
-	EXPECT_EQ(mem.Read(GAME)[Nearby], 0);
+	EXPECT_EQ(mem.Read(game)[Nearby], 0);
 }
 
-TEST(GamePanels, SpiderMan2TakesItsGaugeAndItsMapOff)
+TEST_P(SpiderMan2, TakesItsGaugeAndItsMapOff)
 {
 	GuestMemory mem = Playing();
-	ExpectTheReaderDoesNotNotice(GAME, mem.Bytes());
+	ExpectTheReaderDoesNotNotice(game, mem.Bytes());
 	constexpr u32 GAUGES = Bit(Item::Health) | Bit(Item::Energy);
 	OwnDisplay display;
-	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), Bit(Item::Health), false)) << "it is one gauge";
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), GAUGES, false));
+	EXPECT_FALSE(display.Update(game, mem.Bytes(), Bit(Item::Health), false)) << "it is one gauge";
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), GAUGES, false));
 	EXPECT_EQ(mem.Bytes()[GAUGE], 0);
 	EXPECT_EQ(mem.Bytes()[MAP], 1);
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), Bit(Item::Map), false));
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), Bit(Item::Map), false));
 	EXPECT_EQ(mem.Bytes()[GAUGE], 1);
 	EXPECT_EQ(mem.Bytes()[MAP], 0);
-	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), Playing().Bytes());
 
-	ExpectItemsComeBackWithout(GAME, Playing().Bytes(), 0x5e20c0, 0);
-	ExpectNothingIsWrittenTo(GAME, Playing().Bytes(), 0x5e20c0, {GAUGE + 4, MAP + 4});
+	ExpectItemsComeBackWithout(game, Playing().Bytes(), p.display, 0);
+	ExpectNothingIsWrittenTo(game, Playing().Bytes(), p.display, {GAUGE + 4, MAP + 4});
 }
 
 // ---- The gauge's picture ----
 
-TEST(GamePanelArt, FindsTheGaugeOfSpiderMan2)
+TEST_P(SpiderMan2, FindsTheGauge)
 {
 	constexpr u32 ROW = 0x6bec2c, LIST = 0x00a00000, COLORS = 0x00a10000, PIXELS = 0x00a20000;
 	GuestMemory mem;
@@ -405,9 +427,9 @@ TEST(GamePanelArt, FindsTheGaugeOfSpiderMan2)
 	mem.Put(LIST + 0x1dc, PIXELS);
 	std::ranges::copy(LinearPalette(8), mem.Bytes().begin() + COLORS);
 	std::ranges::copy(LinearPixels(256, 256, 8), mem.Bytes().begin() + PIXELS);
-	const auto pictures = [](const GuestMemory& from) {
+	const auto pictures = [this](const GuestMemory& from) {
 		Collector out;
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, AllParts(GAME));
+		std::vector<Snapshot> shots = TexturesInMemory(game, AllParts(game));
 		CaptureMain(shots, from.Bytes());
 		PublishTextures(shots, out.Sink());
 		return out.pictures;
@@ -542,7 +564,7 @@ TEST(GamePanelArt, DrawsTheCityOfSpiderMan2)
 	ASSERT_LE(shape.size(), SHAPE_SIZE * 2);
 	Disc disc = City(shape);
 	Collector out;
-	ASSERT_TRUE(PublishDisc(GAME, disc.Reader(), out.Sink(), 0));
+	ASSERT_TRUE(PublishDisc(US.game, disc.Reader(), out.Sink(), 0));
 	ASSERT_EQ(out.pictures.size(), 64u);
 	EXPECT_EQ(out.pictures[0].name, "map");
 	EXPECT_EQ(out.pictures[0].width, 166);
@@ -564,7 +586,7 @@ TEST(GamePanelArt, ReadsOnlyTheCitysPacksForSpiderMan2)
 		return read(sector, dest);
 	};
 	Collector out;
-	EXPECT_TRUE(PublishDisc(GAME, noting, out.Sink(), 0));
+	EXPECT_TRUE(PublishDisc(US.game, noting, out.Sink(), 0));
 	EXPECT_NE(std::ranges::count(sectors, PAK + (HEAD + PACK_AT) / 2048), 0);
 	EXPECT_EQ(std::ranges::count(sectors, PAK + HEAD / 2048), 0) << "a pack with another name";
 }
@@ -573,17 +595,17 @@ TEST(GamePanelArt, TakesNoOtherCityForSpiderMan2s)
 {
 	const std::vector<u8> shape = Square(1000, 100, 100, 10, 0x2108);
 	Collector out;
-	EXPECT_FALSE(PublishDisc(GAME, City(shape, 160).Reader(), out.Sink(), 0)) << "a block is missing";
+	EXPECT_FALSE(PublishDisc(US.game, City(shape, 160).Reader(), out.Sink(), 0)) << "a block is missing";
 	Disc none = City(shape);
 	none.At(20)[33] = 'B';
-	EXPECT_FALSE(PublishDisc(GAME, none.Reader(), out.Sink(), 0));
+	EXPECT_FALSE(PublishDisc(US.game, none.Reader(), out.Sink(), 0));
 	Disc cut = City(shape);
 	cut.At(PAK).resize(HEAD);
-	EXPECT_FALSE(PublishDisc(GAME, cut.Reader(), out.Sink(), 0));
+	EXPECT_FALSE(PublishDisc(US.game, cut.Reader(), out.Sink(), 0));
 	EXPECT_TRUE(out.pictures.empty());
 	Collector two;
 	two.limit = 2;
-	EXPECT_FALSE(PublishDisc(GAME, City(shape).Reader(), two.Sink(), 0));
+	EXPECT_FALSE(PublishDisc(US.game, City(shape).Reader(), two.Sink(), 0));
 	EXPECT_EQ(two.pictures.size(), 2u);
 }
 
@@ -595,11 +617,11 @@ TEST(GamePanelArt, SurvivesABrokenCityOfSpiderMan2)
 		std::vector<u8> bad = shape;
 		bad[at] ^= 0xff;
 		Collector out;
-		PublishDisc(GAME, City(bad).Reader(), out.Sink(), 0);
+		PublishDisc(US.game, City(bad).Reader(), out.Sink(), 0);
 	}
 	for (size_t size = 0; size < shape.size(); size += 4)
 	{
 		Collector out;
-		PublishDisc(GAME, City({shape.begin(), shape.begin() + size}).Reader(), out.Sink(), 0);
+		PublishDisc(US.game, City({shape.begin(), shape.begin() + size}).Reader(), out.Sink(), 0);
 	}
 }
