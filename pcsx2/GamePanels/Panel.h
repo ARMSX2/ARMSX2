@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <string>
 
 namespace GamePanels
 {
@@ -67,6 +68,15 @@ namespace GamePanels
 
 	/// Finds a file by its path in the disc's own directories, for instance "STR/MAPS.STR".
 	DiscFile FindFile(const SectorReader& read, std::string_view path);
+
+	struct AfsFile
+	{
+		u32 sector = 0, size = 0;
+		std::string name;
+	};
+
+	/// The files in a sector-aligned AFS archive, in index order. A missing entry keeps its slot.
+	std::vector<AfsFile> AfsFiles(const SectorReader& read, std::string_view path);
 
 	/// Numbers go to the panel as a picture with a row for each record, half a number to a pixel, so that it keeps them. Without
 	/// a record the earlier numbers of this name go, such as the course of a race that is over.
@@ -174,7 +184,7 @@ namespace GamePanels
 	extern const Panel DRAGON_QUEST_8_PANEL;
 	extern const Panel GOD_OF_WAR_PANEL, GOD_OF_WAR_EUROPE_PANEL;
 	extern const Panel RESIDENT_EVIL_4_PANEL, RESIDENT_EVIL_4_EUROPE_PANEL;
-	extern const Panel GOD_HAND_PANEL;
+	extern const Panel GOD_HAND_PANEL, GOD_HAND_EUROPE_PANEL;
 	extern const Panel BLACK_PANEL, BLACK_EUROPE_PANEL;
 	extern const Panel FINAL_FANTASY_X_PANEL, FINAL_FANTASY_X_EARLIER_PANEL, FINAL_FANTASY_X_INTERNATIONAL_PANEL;
 	extern const Panel ACE_COMBAT_5_PANEL;

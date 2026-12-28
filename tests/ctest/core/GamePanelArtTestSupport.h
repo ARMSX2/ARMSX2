@@ -163,6 +163,48 @@ namespace GamePanelTest
 		std::vector<u8>& Add(u32 sector, size_t size) { return m_files[sector] = std::vector<u8>(size); }
 		std::vector<u8>& At(u32 sector) { return m_files.at(sector); }
 
+		struct Member
+		{
+			u32 sector, size;
+			std::string name;
+		};
+
+		/// A single archive on an ISO disc. The test supplies its files with Add at their absolute sectors.
+		void AddAfs(const std::string& path, const std::vector<Member>& files, bool late = false)
+		{
+			constexpr u32 archive = 64, first = 4, names = 0x1f0000;
+			const auto put = [](u8* address, u32 value) { std::memcpy(address, &value, 4); };
+			auto& volume = Add(16, 2048);
+			std::memcpy(&volume[1], "CD001", 5);
+			put(&volume[158], 32);
+			put(&volume[166], 2048);
+			ASSERT_LE(path.size(), 222u);
+			auto& root = Add(32, 2048);
+			root[0] = static_cast<u8>(33 + path.size());
+			put(&root[2], archive);
+			put(&root[10], names * 2048u + 0x40000u);
+			root[32] = static_cast<u8>(path.size());
+			std::memcpy(&root[33], path.data(), path.size());
+			auto& table = Add(archive, first * 2048);
+			std::memcpy(table.data(), "AFS", 3);
+			const u32 count = static_cast<u32>(files.size());
+			ASSERT_GT(count, 0u);
+			ASSERT_LT(count, 1000u);
+			ASSERT_EQ(files.front().sector, archive + first);
+			put(&table[4], count);
+			const u32 where = late ? first * 2048 - 8 : 8 + 8 * count;
+			put(&table[where], names * 2048);
+			put(&table[where + 4], count * 48);
+			auto& directory = Add(archive + names, count * 48);
+			for (u32 i = 0; i < count; i++)
+			{
+				put(&table[8 + i * 8], (files[i].sector - archive) * 2048);
+				put(&table[12 + i * 8], files[i].size);
+				ASSERT_LE(files[i].name.size(), 32u);
+				std::memcpy(&directory[i * 48], files[i].name.data(), files[i].name.size());
+			}
+		}
+
 		SectorReader Reader()
 		{
 			return [this](u32 sector, std::span<u8> dest) {

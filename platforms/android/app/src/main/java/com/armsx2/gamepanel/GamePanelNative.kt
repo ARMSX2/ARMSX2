@@ -139,6 +139,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     ValkyrieProfile2Japan({ ValkyrieGauges(japanese = true) }),
     CrashTwinsanityEurope(::CrashTwinsanityGauges),
     Burnout3Europe(::BurnoutGauges),
+    GodHandEurope(::GodHandGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

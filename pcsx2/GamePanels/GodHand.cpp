@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// God Hand, the US disc. Its program keeps the names of its functions and variables; the ones here are its own.
+// God Hand, the US and European discs. Its program keeps the names of its functions and variables; the ones here are its own.
 
 #include "GamePanels/Panel.h"
 
@@ -14,18 +14,26 @@ namespace GamePanels
 {
 	namespace
 	{
-		constexpr u32 PLAYER = 0x747a94; // Getplayer
-		constexpr u32 PLAYER_METHODS = 0x41d220; // the table of his class
-		constexpr u32 CORE_SAVE = 0x569b70; // points at what the game keeps of him from one area to the next
-		constexpr u32 TENSION = 0x5cb000; // g_HeatSys
+		struct Program
+		{
+			u32 player, player_methods, save, tension;
+			u32 no_display, state, keeps_playing, only_messages, loading;
+			u32 gauges, radar, wheel, gold, gauge_methods, radar_methods, gold_methods;
+			u32 labels, texts, texts_size, texts_crc, letters, letters_crc;
+			u32 common_pictures, level_pictures;
+		};
 
-		// Words of Sys with a bit for each thing that is on or stopped. The game's display goes by these when it draws itself.
-		constexpr u32 NO_DISPLAY = 0x747a2c, STATE = 0x747a24, KEEPS_PLAYING = 0x747a34, ONLY_MESSAGES = 0x747a80;
+		constexpr Program US = {
+			0x747a94, 0x41d220, 0x569b70, 0x5cb000, 0x747a2c, 0x747a24, 0x747a34, 0x747a80, 0x3c2554,
+			0x4644e0, 0x464760, 0x464f20, 0x465b60, 0x41e620, 0x41e6c8, 0x41e668,
+			0x8f03b0, 0x947110, 0x2424, 0x0835001a, 0x936c10, 0x4066d5c6, 0, 0,
+		};
+		constexpr Program EUROPE = {
+			0x74ce14, 0x421aa0, 0x56e970, 0x5cfe00, 0x74cdac, 0x74cda4, 0x74cdb4, 0x74ce00, 0x3c6d54,
+			0x4692e0, 0x469560, 0x469d20, 0x46a960, 0x422ea0, 0x422f48, 0x422ee8,
+			0x8f1bb0, 0x948b20, 0x242c, 0x6b2529c4, 0x938620, 0x72be4b33, 0x1a10, 0x1f50,
+		};
 
-		constexpr u32 LOADING = 0x3c2554; // a byte that is not 0 while "Now Loading" is on the screen, also when he is there already
-
-		// The parts of the game's display (Cockpit) have fixed places.
-		constexpr u32 GAUGES = 0x4644e0, RADAR = 0x464760, WHEEL = 0x464f20, GOLD = 0x465b60;
 		constexpr u32 METHODS = 0x80; // in each part, the table of its class
 
 		constexpr u32 MOVES = 114; // how many there are
@@ -40,19 +48,20 @@ namespace GamePanels
 
 		// The names of the moves on the wheel, each a picture of its own: plain above, and lit below. They are one after the
 		// other, but not in the order of their numbers.
-		constexpr u32 LABELS = 0x8f03b0, LABEL_SIZE = 0x2440, LABELS_CRC = 0xa48a6267;
+		constexpr u32 LABEL_SIZE = 0x2440, LABELS_CRC = 0xa48a6267;
 		constexpr u32 LABEL_PIXELS = 0x40, LABEL_PALETTE = 0x2040; // in each
 		constexpr u8 LABEL_PLACES[WHEEL_MOVES] = {0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 16, 18, 20, 21, 22, 23, 24, 25, 26, 30,
 			27, 19, 28, 29, 1};
 
 		/// The place on the wheel of the move that is up for choice, or -1 while the wheel is closed.
+		template <const Program& P>
 		s32 ChoiceOnWheel(const Memory& m, const s32* wheel)
 		{
 			// The game makes a list of the moves that he can do now, by their pictures, and shows it from the one after the first.
-			const s32 count = m.Read<s16>(WHEEL + 0x3b2), first = m.Read<s16>(WHEEL + 0x422);
-			if (m.Read<s16>(WHEEL + 0x41e) != 2 || count > static_cast<s32>(HAND_WHEEL_SIZE) || first < 0 || first >= count)
+			const s32 count = m.Read<s16>(P.wheel + 0x3b2), first = m.Read<s16>(P.wheel + 0x422);
+			if (m.Read<s16>(P.wheel + 0x41e) != 2 || count > static_cast<s32>(HAND_WHEEL_SIZE) || first < 0 || first >= count)
 				return -1;
-			const u32 place = (m.Read(WHEEL + 0x2a8 + (first + 1) % count * 4) - LABELS) / LABEL_SIZE;
+			const u32 place = (m.Read(P.wheel + 0x2a8 + (first + 1) % count * 4) - P.labels) / LABEL_SIZE;
 			for (u32 i = 0; i < HAND_WHEEL_SIZE; i++)
 			{
 				if (wheel[i] >= 0 && LABEL_PLACES[wheel[i] & 0xff] == place)
@@ -62,16 +71,17 @@ namespace GamePanels
 		}
 
 		/// The marks that the game has worked out for its own radar.
+		template <const Program& P>
 		void ReadRadar(const Memory& m, Frame& f)
 		{
 			constexpr float radius = 38, east = 455, north = 65; // of the radar on the game's screen
 			constexpr u32 blinking = 4; // the drawing turns it into the kind before
-			const u32 count = m.Read(RADAR + 0x49c);
+			const u32 count = m.Read(P.radar + 0x49c);
 			if (count > 64)
 				return;
 			for (u32 i = 0; i < std::min(count, HAND_MOST_MARKS); i++)
 			{
-				const u32 at = RADAR + 0x9c + i * 16;
+				const u32 at = P.radar + 0x9c + i * 16;
 				u32 kind = m.Read<u8>(at + 12);
 				float right = m.Read<float>(at), ahead = m.Read<float>(at + 4);
 				// It draws each mark five times over, so that a faint one is stronger than its colour says.
@@ -98,16 +108,17 @@ namespace GamePanels
 			}
 		}
 
+		template <const Program& P>
 		bool ReadGodHand(const Memory& m, Frame& f)
 		{
-			const u32 player = m.Object(PLAYER), save = m.Object(CORE_SAVE);
-			if (m.Read(player + 0x214) != PLAYER_METHODS)
+			const u32 player = m.Object(P.player), save = m.Object(P.save);
+			if (m.Read(player + 0x214) != P.player_methods)
 				return false;
-			if (m.Read(NO_DISPLAY) >> 31 || (m.Read(ONLY_MESSAGES) & 0x2000000) || ((m.Read(STATE) & 8) && !(m.Read(KEEPS_PLAYING) & 0x800)))
+			if (m.Read(P.no_display) >> 31 || (m.Read(P.only_messages) & 0x2000000) || ((m.Read(P.state) & 8) && !(m.Read(P.keeps_playing) & 0x800)))
 				return false;
 
 			// The second is set from the moment he goes on after a defeat, a little before the game loads.
-			if (m.Read<u8>(LOADING) || (m.Read(STATE) & 0x4000000))
+			if (m.Read<u8>(P.loading) || (m.Read(P.state) & 0x4000000))
 				return false;
 
 			const s32 health = m.Read<s32>(save + 0x84), capacity = m.Read<s32>(save + 0x80);
@@ -116,7 +127,7 @@ namespace GamePanels
 				return false;
 			if (m.Read<s16>(player + 0x54a) != health || m.Read<s16>(player + 0x548) != capacity)
 				return false;
-			const float tension = m.Read<float>(TENSION + 4), most = m.Read<float>(TENSION), needed = m.Read<float>(TENSION + 12);
+			const float tension = m.Read<float>(P.tension + 4), most = m.Read<float>(P.tension), needed = m.Read<float>(P.tension + 12);
 			if (!(tension >= 0 && tension <= most && most <= 1000 && needed >= 0 && needed <= most))
 				return false;
 			const s32 gold = m.Read<s32>(save + 0x20), points = m.Read<s16>(save + 0x1c);
@@ -131,7 +142,7 @@ namespace GamePanels
 			f[Tension] = std::lround(tension);
 			f[TensionCap] = std::lround(most);
 			f[TensionNeeded] = std::lround(needed);
-			f[Unleashed] = m.Read<u8>(TENSION + 0x10) != 0;
+			f[Unleashed] = m.Read<u8>(P.tension + 0x10) != 0;
 			f[Money] = gold;
 			f[OrbsCap] = room;
 			for (u32 i = 0; i < room; i++)
@@ -166,20 +177,21 @@ namespace GamePanels
 				if (move != NOTHING)
 					values[HAND_WHEEL + i] = COSTS[move] << 8 | move;
 			}
-			f[Selected] = ChoiceOnWheel(m, values + HAND_WHEEL);
-			ReadRadar(m, f);
+			f[Selected] = ChoiceOnWheel<P>(m, values + HAND_WHEEL);
+			ReadRadar<P>(m, f);
 			return true;
 		}
 
 		// The names of the moves, and after them those on the wheel: texts in the numbers of the game's letters. The list they
 		// are in stays at one place.
-		constexpr u32 TEXTS = 0x947110, TEXTS_SIZE = 0x2424, TEXTS_CRC = 0x0835001a, FIRST_NAME = 78, FIRST_WHEEL_NAME = 209;
+		constexpr u32 FIRST_NAME = 78, FIRST_WHEEL_NAME = 209;
 
+		template <const Program& P>
 		bool GatherNames(Bytes memory, Buffer& data)
 		{
-			const Bytes texts = memory.subspan(TEXTS, TEXTS_SIZE);
+			const Bytes texts = memory.subspan(P.texts, P.texts_size);
 			data.assign(texts.begin(), texts.end());
-			return Checksum(data) == TEXTS_CRC;
+			return Checksum(data) == P.texts_crc;
 		}
 
 		/// A letter in ASCII, or 0 for one that no name has.
@@ -214,18 +226,20 @@ namespace GamePanels
 			return PublishNumbers(publish, "moves", names);
 		}
 
-		constexpr Drawing NAMES = {GatherNames, PublishNames};
+		template <const Program& P>
+		constexpr Drawing NAMES = {GatherNames<P>, PublishNames};
 
 		// The game's letters, 16 to a row. Each pixel has two bits for each of two letters: one with an even number in the upper
 		// ones, and the next one in the lower ones.
-		constexpr u32 LETTERS = 0x936c10, LETTERS_SIZE = 0x10000, LETTERS_CRC = 0x4066d5c6;
+		constexpr u32 LETTERS_SIZE = 0x10000;
 		constexpr int LETTER = 32, LETTERS_IN_ROW = 16, LETTERS_WIDTH = LETTER * LETTERS_IN_ROW, LETTERS_HEIGHT = 256;
 
+		template <const Program& P>
 		bool GatherLetters(Bytes memory, Buffer& data)
 		{
-			const Bytes pixels = memory.subspan(LETTERS, LETTERS_SIZE);
+			const Bytes pixels = memory.subspan(P.letters, LETTERS_SIZE);
 			data.assign(pixels.begin(), pixels.end());
-			return Checksum(data) == LETTERS_CRC;
+			return Checksum(data) == P.letters_crc;
 		}
 
 		bool PublishLetters(Bytes data, const Publish& publish)
@@ -256,11 +270,13 @@ namespace GamePanels
 			return publish("letters", LETTERS_WIDTH, LETTERS_HEIGHT, -1, sheet);
 		}
 
-		constexpr Drawing LETTER_SHEET = {GatherLetters, PublishLetters};
+		template <const Program& P>
+		constexpr Drawing LETTER_SHEET = {GatherLetters<P>, PublishLetters};
 
+		template <const Program& P>
 		bool GatherLabels(Bytes memory, Buffer& data)
 		{
-			const Bytes labels = memory.subspan(LABELS, LABEL_SIZE * WHEEL_MOVES);
+			const Bytes labels = memory.subspan(P.labels, LABEL_SIZE * WHEEL_MOVES);
 			data.assign(labels.begin(), labels.end());
 			return Checksum(data) == LABELS_CRC;
 		}
@@ -279,7 +295,8 @@ namespace GamePanels
 			return true;
 		}
 
-		constexpr Drawing WHEEL_LABELS = {GatherLabels, PublishLabels};
+		template <const Program& P>
+		constexpr Drawing WHEEL_LABELS = {GatherLabels<P>, PublishLabels};
 
 		constexpr Texture Drawn(const char* name, const Drawing& drawing)
 		{
@@ -287,20 +304,21 @@ namespace GamePanels
 		}
 
 		// The game keeps them all in main memory from the start on.
+		template <const Program& P>
 		constexpr Texture GOD_HAND_TEXTURES[] = {
-			Drawn("moves", NAMES),
-			Drawn("letters", LETTER_SHEET),
-			Drawn("labels", WHEEL_LABELS),
-			{"numbers", 128, 128, 8, Layout::Upload, 0x983230, 0x987330, 0x86b5e66b},
-			{"die", 128, 128, 8, Layout::Upload, 0x98f2f0, 0x9933f0, 0xc87ba360},
-			{"buttons", 128, 128, 8, Layout::Upload, 0x9aee50, 0x9b2f50, 0xc8978a1f},
-			{"ring", 128, 128, 8, Layout::Upload, 0x9c8630, 0x9cc730, 0x2269b101},
+			Drawn("moves", NAMES<P>),
+			Drawn("letters", LETTER_SHEET<P>),
+			Drawn("labels", WHEEL_LABELS<P>),
+			{"numbers", 128, 128, 8, Layout::Upload, P.common_pictures + 0x983230, P.common_pictures + 0x987330, 0x86b5e66b},
+			{"die", 128, 128, 8, Layout::Upload, P.common_pictures + 0x98f2f0, P.common_pictures + 0x9933f0, 0xc87ba360},
+			{"buttons", 128, 128, 8, Layout::Upload, P.common_pictures + 0x9aee50, P.common_pictures + 0x9b2f50, 0xc8978a1f},
+			{"ring", 128, 128, 8, Layout::Upload, P.level_pictures + 0x9c8630, P.level_pictures + 0x9cc730, 0x2269b101},
 			{"radar", 128, 256, 8, Layout::Upload, 0xa0cab0, 0xa14bb0, 0x455cb619},
-			{"skulls", 128, 64, 8, Layout::Linear, 0x993830, 0x995830, 0x1c0ecc36, 0xd6dadf78},
-			{"skulls2", 128, 64, 8, Layout::Linear, 0x995c70, 0x997c70, 0x3009572c, 0x8f74ad7f},
-			{"gold", 128, 64, 8, Layout::Linear, 0x9980b0, 0x99a0b0, 0xaacc92a9, 0x89814d37},
-			{"level", 128, 128, 4, Layout::Linear, 0x9b57d0, 0x9b77d0, 0x0bd92f9d, 0xf8ce1589},
-			{"orbs", 32, 32, 8, Layout::Linear, 0x9f66d0, 0x9f6ad0, 0x9b37d7a2, 0x428f3f7f},
+			{"skulls", 128, 64, 8, Layout::Linear, P.common_pictures + 0x993830, P.common_pictures + 0x995830, 0x1c0ecc36, 0xd6dadf78},
+			{"skulls2", 128, 64, 8, Layout::Linear, P.common_pictures + 0x995c70, P.common_pictures + 0x997c70, 0x3009572c, 0x8f74ad7f},
+			{"gold", 128, 64, 8, Layout::Linear, P.common_pictures + 0x9980b0, P.common_pictures + 0x99a0b0, 0xaacc92a9, 0x89814d37},
+			{"level", 128, 128, 4, Layout::Linear, P.level_pictures + 0x9b57d0, P.level_pictures + 0x9b77d0, 0x0bd92f9d, 0xf8ce1589},
+			{"orbs", 32, 32, 8, Layout::Linear, P.level_pictures + 0x9f66d0, P.level_pictures + 0x9f6ad0, 0x9b37d7a2, 0x428f3f7f},
 		};
 
 		/// A picture of the pause menu as the disc has it: a finished transfer to the GS, one page of its memory wide.
@@ -316,13 +334,26 @@ namespace GamePanels
 			{"techniques", {505471, 418912, 0x37b9999b}, 0x1d100, 0x5d200},
 		};
 
+		template <const Program& P>
 		bool PublishScreens(const SectorReader& read, s32, const Publish& publish)
 		{
 			// All of them or none, so that the page is of one piece.
 			std::array<Buffer, std::size(SCREENS)> files;
+			std::vector<AfsFile> entries;
+			if constexpr (&P == &EUROPE)
+				entries = AfsFiles(read, "_DATA.AFS");
 			for (u32 i = 0; i < files.size(); i++)
 			{
-				files[i] = Read(read, SCREENS[i].file);
+				Extent file = SCREENS[i].file;
+				if constexpr (&P == &EUROPE)
+				{
+					// Several entries share this name. Their sizes distinguish the two menu pictures.
+					const auto found = std::ranges::find_if(entries, [&](const AfsFile& e) { return e.name == "idsu" && e.size == file.size; });
+					if (found == entries.end())
+						return false;
+					file.sector = found->sector;
+				}
+				files[i] = Read(read, file);
 				if (files[i].empty())
 					return false;
 			}
@@ -344,6 +375,7 @@ namespace GamePanels
 
 		/// The game leaves out a part of its display whose byte at 0x78 is not 0. Only the drawing goes by it, and the game never
 		/// sets it for these parts. The wheel stays, for the player turns it there.
+		template <const Program& P>
 		std::vector<Switch> GodHandSwitches(const Memory& m)
 		{
 			struct Part
@@ -351,9 +383,9 @@ namespace GamePanels
 				u32 items, address, methods;
 			};
 			constexpr Part parts[] = {
-				{Bit(Item::Health) | Bit(Item::Adrenaline) | Bit(Item::Rank) | Bit(Item::Magic), GAUGES, 0x41e620},
-				{Bit(Item::Map), RADAR, 0x41e6c8},
-				{Bit(Item::Money), GOLD, 0x41e668},
+				{Bit(Item::Health) | Bit(Item::Adrenaline) | Bit(Item::Rank) | Bit(Item::Magic), P.gauges, P.gauge_methods},
+				{Bit(Item::Map), P.radar, P.radar_methods},
+				{Bit(Item::Money), P.gold, P.gold_methods},
 			};
 			std::vector<Switch> words;
 			for (const Part& part : parts)
@@ -364,12 +396,16 @@ namespace GamePanels
 			}
 			return FixedSwitches(m, words);
 		}
+
+		template <const Program& P>
+		constexpr Panel PANEL = {
+			.read = ReadGodHand<P>,
+			.memory = GOD_HAND_TEXTURES<P>,
+			.disc = PublishScreens<P>,
+			.switches = GodHandSwitches<P>,
+		};
 	} // namespace
 
-	constexpr Panel GOD_HAND_PANEL = {
-		.read = ReadGodHand,
-		.memory = GOD_HAND_TEXTURES,
-		.disc = PublishScreens,
-		.switches = GodHandSwitches,
-	};
+	constexpr Panel GOD_HAND_PANEL = PANEL<US>;
+	constexpr Panel GOD_HAND_EUROPE_PANEL = PANEL<EUROPE>;
 } // namespace GamePanels
