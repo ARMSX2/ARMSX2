@@ -773,6 +773,7 @@
     <ClCompile Include="GamePanels\Jak.cpp" />
     <ClCompile Include="GamePanels\JakX.cpp" />
     <ClCompile Include="GamePanels\Katamari.cpp" />
+    <ClCompile Include="GamePanels\WrathOfCortex.cpp" />
     <ClCompile Include="GamePanels\PaRappa.cpp" />
     <ClCompile Include="GamePanels\TekkenTag.cpp" />
     <ClCompile Include="GamePanels\Tenkaichi.cpp" />

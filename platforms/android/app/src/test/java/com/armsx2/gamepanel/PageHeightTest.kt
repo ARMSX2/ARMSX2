@@ -57,6 +57,10 @@ class PageHeightTest {
             .put(0, 38, 1000, 1000, -1, 0, 0, 38, 500, 600, -1, 0, 0, 1, 0, 0),
         PanelGame.PaRappa2 to frame(Field.Members to 1, Field.Rank to 72, Field.Score to 99999),
         PanelGame.PaRappa2Europe to frame(Field.Members to 2, Field.Score to 9999, Field.Shown to 3).put(0, -9999, 833, 633),
+        PanelGame.WrathOfCortex to frame(
+            Field.Score to 100, Field.PrimaryDone to 999, Field.Targets to 999, Field.Lives to 99, Field.Crystals to 25, Field.Progress to 106,
+        ).put(0, "THE LONGEST NAME OF A LEVEL"),
+        PanelGame.WrathOfCortexRevised to frame(Field.Score to 0, Field.Lives to 9).put(0, "BOSS"),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

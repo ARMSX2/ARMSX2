@@ -176,6 +176,8 @@ namespace GamePanels
 			{"SLPS-20015", 0x06979F19, Game::TekkenTagJapan, TEKKEN_TAG_JAPAN_PANEL},
 			{"SCUS-97167", 0x2D368982, Game::PaRappa2, PARAPPA_2_PANEL},
 			{"SCES-50408", 0x326339BF, Game::PaRappa2Europe, PARAPPA_2_EU_PANEL},
+			{"SLUS-20238", 0x103B5706, Game::WrathOfCortex, WRATH_OF_CORTEX_PANEL},
+			{"SLUS-20238", 0x5188ABCA, Game::WrathOfCortexRevised, WRATH_OF_CORTEX_REVISED_PANEL},
 		};
 	} // namespace
 

@@ -154,6 +154,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     TekkenTagJapan(::TekkenTagGauges),
     PaRappa2(::PaRappaGauges),
     PaRappa2Europe(::PaRappaGauges),
+    WrathOfCortex(::WrathOfCortexGauges),
+    WrathOfCortexRevised(::WrathOfCortexGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

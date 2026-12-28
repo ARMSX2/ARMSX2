@@ -167,6 +167,8 @@ namespace GamePanels
 		TekkenTagJapan,
 		PaRappa2,
 		PaRappa2Europe,
+		WrathOfCortex,
+		WrathOfCortexRevised,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
