@@ -1173,9 +1173,9 @@ bool GSDownloadTextureVK::Poll()
 	if (!m_needs_flush)
 		return true;
 
-	// Purely a fence-counter test — no submit, no wait. If the copy is still sitting in the
-	// current (unsubmitted) command buffer this just stays pending until the frame is
-	// submitted, which is exactly the intended behaviour.
+	// Asks the driver for the fences of what was submitted, without a wait and without a submit. A copy that is still
+	// in the command buffer being recorded stays pending until that is submitted, which is what is wanted.
+	GSDeviceVK::GetInstance()->ScanForCommandBufferCompletion();
 	if (GSDeviceVK::GetInstance()->GetCompletedFenceCounter() < m_copy_fence_counter)
 		return false;
 

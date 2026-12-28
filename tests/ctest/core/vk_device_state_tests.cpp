@@ -468,3 +468,28 @@ TEST_F(VkGpuTimer, TheCpuResetsTheQueriesWhereTheDriverCan)
 	EXPECT_EQ(state.command_query_resets, 0u);
 	EXPECT_GT(state.host_query_resets, 0u);
 }
+
+// A late read is polled once a field. Whether its copy is done has to come from the driver then: without a window, or
+// while the same picture is presented again, nothing else asks for the fences before the command buffers run out.
+TEST_F(VkDeviceState, ADownloadIsReadyAsSoonAsItsSubmissionIsFinished)
+{
+	Open({.name = "Plain", .extensions = {"VK_KHR_push_descriptor"}});
+	ASSERT_TRUE(m_opened);
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	std::unique_ptr<GSTexture> target(dev->CreateRenderTarget(64, 64, GSTexture::Format::Color, false));
+	std::unique_ptr<GSDownloadTexture> download = dev->CreateDownloadTexture(64, 64, GSTexture::Format::Color);
+	ASSERT_TRUE(target && download);
+	const GSVector4i rect(0, 0, 64, 64);
+	dev->ClearRenderTarget(target.get(), 0xFF102030u);
+
+	state.gpu_finishes = false;
+	download->CopyFromTexture(rect, target.get(), rect, 0);
+	EXPECT_FALSE(download->Poll()) << "not submitted yet";
+	dev->ExecuteCommandBuffer(false, "test");
+	EXPECT_FALSE(download->Poll()) << "submitted, and the GPU is at it";
+	state.unfinished.clear();
+	EXPECT_TRUE(download->Poll()) << "finished";
+	EXPECT_EQ(state.timeouts, 0u);
+
+	dev->Recycle(target.release());
+}
