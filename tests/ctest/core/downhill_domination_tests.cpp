@@ -21,39 +21,56 @@ namespace
 	constexpr u32 NAMES[] = {0x29ca48, 0x29ca50, 0x29ca58, 0x29ca60, 0x29ca68, 0x29ca70};
 
 	/// Third of ten riders, 1:23 after the start.
-	GuestMemory Playing()
+	GuestMemory Playing(Game game = GAME)
 	{
 		GuestMemory mem;
-		mem.Put<u32>(0x4b2828, 1);
-		mem.Put<u32>(0x43eec8, 83 * 60 + 59);
-		mem.Put<u32>(COUNT, 10);
-		mem.Put<u32>(0x29d770, 1500);
-		mem.Put(DISPLAY + 0x1164, RIDER);
+		const bool europe = game == Game::DownhillDominationEurope;
+		const u32 rider = europe ? 0x2d94c0 : RIDER, display = europe ? 0x3dc640 : DISPLAY;
+		mem.Put<u32>(europe ? 0x4dcb28 : 0x4b2828, 1);
+		mem.Put<u32>(europe ? 0x329668 : COUNT, 10);
+		mem.Put<u32>(europe ? 0x2c7610 : 0x29d770, 1500);
+		mem.Put(display + 0x1164, rider);
 		constexpr u32 GROUPS[][4] = {{0x1168, METER, METER_MODEL, 0x7d040001}, {0x1170, ATTACK, ATTACK_MODEL, 0x7d440001},
 			{0x1178, COURSE, COURSE_MODEL, 0x7eb80001}};
 		for (const auto& [at, object, model, word] : GROUPS)
 		{
-			mem.Put(DISPLAY + at, object);
+			mem.Put(display + at, object);
 			mem.Put(object, model);
 			mem.Put<u8>(object + 4, 1);
 			mem.Put(model, word);
 		}
 		for (u32 i = 0; i < 10; i++)
 		{
-			mem.Put<u32>(RIDER + i * SIZE + 0x7a5c, i ? 3 : 1);
-			mem.Put<u32>(RIDER + i * SIZE + 0x797c, i);
-			mem.Put(RIDER + i * SIZE + 0x7a40, 0.25f + i * 0.05f);
+			mem.Put<u32>(rider + i * SIZE + 0x7a5c, i ? 3 : 1);
+			mem.Put<u32>(rider + i * SIZE + 0x797c, i);
+			mem.Put(rider + i * SIZE + 0x7a40, 0.25f + i * 0.05f);
 		}
-		mem.Put<u32>(RIDER + 0x798c, 3);
-		mem.Put(RIDER + 0x4180, 30.0f);
-		mem.Put(RIDER + 0x4184, -40.0f);
-		mem.Put(RIDER + 0x4188, 120.0f);
-		mem.Put(RIDER + 0x661c, 1234.9f);
-		mem.Put(RIDER + 0x663c, 750.0f);
-		mem.Put(RIDER + 0x2e98, 80.0f);
-		mem.Put(RIDER + 0x2e9c, 100.0f);
-		mem.Put<u32>(RIDER + 0x6390, 4);
-		mem.Put<u32>(RIDER + 0x7adc, 3);
+		mem.Put<u32>(rider + 0x798c, 3);
+		mem.Put(rider + 0x4180, 30.0f);
+		mem.Put(rider + 0x4184, -40.0f);
+		mem.Put(rider + 0x4188, 120.0f);
+		mem.Put(rider + 0x661c, 1234.9f);
+		mem.Put(rider + 0x663c, 750.0f);
+		mem.Put(rider + (europe ? 0x2e9c : 0x2e98), 80.0f);
+		mem.Put(rider + (europe ? 0x2ea0 : 0x2e9c), 100.0f);
+		mem.Put<u32>(rider + 0x6390, 4);
+		mem.Put<u32>(rider + 0x7adc, 3);
+		if (europe)
+		{
+			mem.Put<u32>(0x17baf0, 0x1064004d);
+			mem.Put<u32>(display + 0x1290, 5);
+			mem.Put<u32>(display + 0x1344, 0x05000505);
+			mem.Put<u8>(display + 0x1348, 6);
+			mem.Put<u32>(display + 0x134a, 0x00010203);
+			mem.Put<u32>(display + 0x134f, 0x00010204);
+			mem.Put<u32>(0x4e7a2c, 3);
+			mem.Put<u32>(0x2c7e30, 2);
+			mem.Put<u32>(0x41ee90 + 8, 0x278c10);
+			mem.Put<u32>(0x278c10 + 0x133 * 4, 0x900000);
+			std::memcpy(&mem.Bytes()[0x900000], "Test", 5);
+			return mem;
+		}
+		mem.Put<u32>(0x43eec8, 83 * 60 + 59);
 		constexpr const char* WORDS[] = {"Punch", "Kick", "Check", "Stick", "%s%d", "Bottle"};
 		for (u32 i = 0; i < std::size(NAMES); i++)
 			std::memcpy(&mem.Bytes()[NAMES[i]], WORDS[i], std::strlen(WORDS[i]));
@@ -76,13 +93,67 @@ namespace
 	}
 } // namespace
 
-TEST(GamePanels, DownhillDominationReadsTheRace)
+class DownhillDomination : public testing::TestWithParam<Game>
 {
-	const Frame f = Playing().Read(GAME);
+};
+
+INSTANTIATE_TEST_SUITE_P(Discs, DownhillDomination, testing::Values(GAME, Game::DownhillDominationEurope));
+
+TEST_P(DownhillDomination, ReadsTheRace)
+{
+	const Game game = GetParam();
+	const GuestMemory mem = Playing(game);
+	const Frame f = mem.Read(game);
+	ExpectTheReaderDoesNotNotice(game, mem.Bytes());
+	ExpectRejected<u8>(mem, game, METER + 4, 0, "no computer");
+	ExpectInvalid(mem, game == GAME ? Game::DownhillDominationEurope : GAME, "different program");
 	ASSERT_EQ(f[Valid], 1);
 	const s32 expected[] = {55, 83, 1234, 800, 500, 4, 3, 3, 10, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700};
 	for (u32 i = 0; i < std::size(expected); i++)
 		EXPECT_EQ(f[Points + i], expected[i]) << i;
+}
+
+TEST(GamePanels, DownhillDominationEuropeFollowsTheDigitsAndTheLanguage)
+{
+	constexpr Game game = Game::DownhillDominationEurope;
+	EXPECT_EQ(Identify("SLES-52202", 0x73671EFD), game);
+	EXPECT_EQ(Identify("SLES-52202", 0x5AE01D98), Game::None);
+	EXPECT_EQ(Identify("SCUS-97177", 0x73671EFD), Game::None);
+	GuestMemory mem = Playing(game);
+	const Frame f = mem.Read(game);
+	EXPECT_EQ(f[Scene], 3);
+	EXPECT_STREQ(reinterpret_cast<const char*>(&f[Points + DOWNHILL_NAME]), "Test");
+	mem.Put<u32>(0x3dc640 + 0x1290, 0);
+	EXPECT_EQ(mem.Read(game)[Points + DOWNHILL_SPEED], 65);
+	EXPECT_EQ(mem.Read(game)[Points + DOWNHILL_SECONDS], 84);
+	mem.Put<u32>(0x41ee90, 0x278c10);
+	mem.Put<u32>(0x2c7e30, 5);
+	mem.Put<u32>(0x41ee90 + 20, 0x800000);
+	EXPECT_EQ(mem.Read(game)[Points + DOWNHILL_NAME], f[Points + DOWNHILL_NAME]);
+	mem.Put<u32>(0x278c10 + 0x133 * 4, 0);
+	mem.Put<u32>(0, 0x61616161);
+	EXPECT_EQ(mem.Read(game)[Points + DOWNHILL_NAME], 0);
+	mem.Put<u32>(0x278c10 + 0x133 * 4, 0x900000);
+	mem.Put<u32>(0x4dc9ac, 14);
+	EXPECT_EQ(mem.Read(game)[Points + DOWNHILL_NAME], 0);
+	EXPECT_EQ(mem.Read(game)[Points + DOWNHILL_WEAPON], -1);
+}
+
+TEST(GamePanels, DownhillDominationEuropeHidesOnlyTheWeaponAndItsLabel)
+{
+	constexpr Game game = Game::DownhillDominationEurope;
+	GuestMemory mem = Playing(game);
+	auto expected = mem.Bytes();
+	OwnDisplay display;
+	ASSERT_TRUE(display.Update(game, mem.Bytes(), Bit(Item::Weapon), false));
+	expected[ATTACK_MODEL] |= 8;
+	expected[0x17baf2] = 0;
+	EXPECT_EQ(mem.Bytes(), expected);
+	EXPECT_TRUE(AfterLoading().Update(game, mem.Bytes(), 0, false));
+	const GuestMemory original = Playing(game);
+	EXPECT_EQ(mem.Bytes(), original.Bytes());
+	mem.Put<u32>(0x17baf0, 0);
+	EXPECT_FALSE(display.Update(game, mem.Bytes(), ~0u, false));
 }
 
 TEST(GamePanels, DownhillDominationKeepsToWhatItsDigitsShow)
@@ -142,7 +213,8 @@ TEST(GamePanels, DownhillDominationHasNoMarkForAPlaceThatNobodyHas)
 
 TEST(GamePanels, DownhillDominationHasAPageOnlyInARaceOfOnePlayer)
 {
-	const GuestMemory mem = Playing();
+	GuestMemory mem = Playing();
+	mem.Put<u8>(4, 1);
 	ExpectRejected<u32>(mem, GAME, 0x4b2828, 2, "two players");
 	ExpectRejected<u32>(mem, GAME, DISPLAY + 0x1164, 0, "nobody rides");
 	ExpectRejected<u32>(mem, GAME, DISPLAY + 0x1168, 0, "no display");
@@ -245,10 +317,10 @@ namespace
 		std::ranges::copy(digits.sent, mem.Bytes().begin() + DIGITS + 0x80);
 	}
 
-	std::map<std::string, Picture> PicturesIn(const GuestMemory& mem)
+	std::map<std::string, Picture> PicturesIn(const GuestMemory& mem, Game game = GAME)
 	{
 		GuestMemory copy = mem;
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, ~0u);
+		std::vector<Snapshot> shots = TexturesInMemory(game, ~0u);
 		CaptureMain(shots, copy.Bytes());
 		Collector out;
 		PublishTextures(shots, out.Sink());
@@ -310,5 +382,25 @@ TEST(GamePanelArt, FindsTheDigitsOfDownhillDomination)
 		GuestMemory mem = good;
 		mem.Bytes()[at + 0x80 + 100] ^= 1;
 		EXPECT_TRUE(PicturesIn(mem).empty()) << "another picture";
+	}
+}
+
+TEST(GamePanelArt, DownhillDominationEuropeTakesTheUnitFromTheRightSheet)
+{
+	constexpr Game game = Game::DownhillDominationEurope;
+	auto digits = std::make_unique<Sheet>(128, 0xad81983d);
+	GuestMemory mem = Playing(game);
+	mem.Put(0x64f8a0 + 19 * 16, DIGITS);
+	std::ranges::copy(digits->sent, mem.Bytes().begin() + DIGITS + 0x80);
+	for (const auto& [language, row, checksum] : {std::tuple{1, 16, 0xf3a819a3u}, std::tuple{3, 17, 0x94afd241u}, std::tuple{5, 18, 0x06439254u}})
+	{
+		auto letters = std::make_unique<Sheet>(64, checksum);
+		mem.Put(0x4e7a2c, language);
+		mem.Put(0x64f8a0 + row * 16, LETTERS);
+		std::ranges::copy(letters->sent, mem.Bytes().begin() + LETTERS + 0x80);
+		EXPECT_EQ(PicturesIn(mem, game).size(), 13u);
+		mem.Bytes()[LETTERS + 0x80] ^= 1;
+		EXPECT_TRUE(PicturesIn(mem, game).empty());
+		mem.Put<u32>(0x64f8a0 + row * 16, 0);
 	}
 }

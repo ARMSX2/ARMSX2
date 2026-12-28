@@ -143,6 +143,7 @@ namespace GamePanels
 		GodfatherEurope,
 		SnakeEaterOriginal,
 		SnakeEaterEurope,
+		DownhillDominationEurope,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -908,7 +909,7 @@ namespace GamePanels
 	/// In Downhill Domination Points holds these instead.
 	enum DownhillValue : u32
 	{
-		DOWNHILL_SPEED, // in miles an hour
+		DOWNHILL_SPEED, // in the units on the bicycle computer
 		DOWNHILL_SECONDS,
 		DOWNHILL_SCORE,
 		DOWNHILL_HEALTH, // in thousandths, like the next one
@@ -918,6 +919,7 @@ namespace GamePanels
 		DOWNHILL_PLACE,
 		DOWNHILL_RIDERS,
 		DOWNHILL_DESCENTS, // for each rider, the player first: how much of the way down is behind him, in thousandths, or -1
+		DOWNHILL_NAME = DOWNHILL_DESCENTS + 10, // three words of Latin-1 for the weapon in the European edition
 	};
 	inline constexpr u32 DOWNHILL_WEAPONS = 5;
 

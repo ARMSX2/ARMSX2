@@ -152,6 +152,7 @@ namespace GamePanels
 			{"SLUS-21355", 0x60A42FF5, Game::MidnightClub3Remix, MIDNIGHT_CLUB_3_REMIX_PANEL},
 			{"SLUS-21355", 0x10BF5792, Game::MidnightClub3Remix, MIDNIGHT_CLUB_3_REMIX_PANEL}, // an altered copy of it
 			{"SLES-53717", 0x208183AF, Game::MidnightClub3RemixEurope, MIDNIGHT_CLUB_3_REMIX_EUROPE_PANEL},
+			{"SLES-52202", 0x73671EFD, Game::DownhillDominationEurope, DOWNHILL_DOMINATION_EUROPE_PANEL},
 		};
 	} // namespace
 

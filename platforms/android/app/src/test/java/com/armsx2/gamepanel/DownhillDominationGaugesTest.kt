@@ -33,6 +33,11 @@ class DownhillDominationGaugesTest {
         assertEquals("a race without weapons", 0, page(20, 5, 0, 1000, 0, -1, 3, 1, 1, 0).texts.size)
     }
 
+    @Test fun readsTheWeaponNameFromTheEuropeanDisc() {
+        val pen = page(25, 32, 4000, 900, 500, 4, 2, 1, 1, *IntArray(10), 0x7473e954)
+        assertEquals("Tést 2", pen.texts.single().text)
+    }
+
     @Test fun theCourseGoesFromTheTopToTheBottom() {
         assertEquals(96f to 68f, DownhillDominationGauges.along(0f))
         assertEquals(464f to 740f, DownhillDominationGauges.along(1f))

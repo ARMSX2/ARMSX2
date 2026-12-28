@@ -225,7 +225,7 @@ namespace GamePanels
 	extern const Panel RETURN_OF_THE_KING_PANEL;
 	extern const Panel RATCHET_CLANK_PANEL;
 	extern const Panel KINGDOM_HEARTS_2_PANEL;
-	extern const Panel DOWNHILL_DOMINATION_PANEL;
+	extern const Panel DOWNHILL_DOMINATION_PANEL, DOWNHILL_DOMINATION_EUROPE_PANEL;
 	extern const Panel DRAKENGARD_PANEL;
 	extern const Panel SAMURAI_CHAMPLOO_PANEL;
 	extern const Panel BATMAN_BEGINS_PANEL;

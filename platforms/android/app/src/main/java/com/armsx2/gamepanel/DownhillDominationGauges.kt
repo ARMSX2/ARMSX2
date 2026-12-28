@@ -28,7 +28,7 @@ internal class DownhillDominationGauges : GameGauges() {
         number("${value(PLACE)}", 196f, at(496f), 124f, LIT, CENTER)
         box(116f, at(496f) + 138, 160f, 8f, LIT, 4f)
         number("$riders", 196f, at(496f) + 160, 74f, LIT, CENTER)
-        weapon(value(WEAPON), value(BOTTLES))
+        weapon(value(WEAPON), value(BOTTLES), v.text(DESCENTS + 10, 3))
         computer(value(HEALTH), value(BOOST))
 
         val top = at(436f) - 212
@@ -64,10 +64,10 @@ internal class DownhillDominationGauges : GameGauges() {
     }
 
     /** What his fist, foot or hip does next, or what he holds, on the tab over the computer. */
-    private fun Pen.weapon(weapon: Int, bottles: Int) {
+    private fun Pen.weapon(weapon: Int, bottles: Int, translated: String) {
         val y = at(112f)
         box(700f, y - 50, 470f, 92f, TAB, 40f)
-        val name = NAMES.getOrElse(weapon) { "" } + if (weapon == BOTTLE && bottles > 0) " $bottles" else ""
+        val name = translated.ifEmpty { NAMES.getOrElse(weapon) { "" } } + if (weapon == BOTTLE && bottles > 0) " $bottles" else ""
         label(name, 935f, y + 17, 62f, NAME, Paint.Align.CENTER, bold = true)
     }
 
