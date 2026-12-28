@@ -200,6 +200,7 @@ namespace GamePanels::NeedForSpeed
 		const char* picture; // what the panel calls it
 		std::span<const Sign> signs;
 		s32 size = 32, larger = 3; // how large each is, and how much larger the panel has it
+		u32 moved = 0; // how much farther on the running program has the descriptions
 	};
 	inline constexpr s32 SIGN_COLUMNS = 8;
 	bool GatherSigns(const SignSheet& sheet, Bytes memory, Buffer& data);

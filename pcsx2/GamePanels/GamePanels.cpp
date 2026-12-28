@@ -132,6 +132,10 @@ namespace GamePanels
 			{"SLES-53857", 0x805C3B3A, Game::MostWantedEurope, MOST_WANTED_EUROPE_PANEL}, // the Black Edition
 			{"SLES-53558", 0x1FA82CDF, Game::MostWantedEurope2, MOST_WANTED_EUROPE_2_PANEL},
 			{"SLES-51967", 0xFDA10318, Game::Underground, UNDERGROUND_PANEL}, // with everything where the US program has it
+			{"SLUS-21494", 0x52565480, Game::CarbonCollectors, CARBON_COLLECTORS_PANEL},
+			{"SLES-54321", 0xECCEEC09, Game::CarbonEurope, CARBON_EUROPE_PANEL},
+			{"SLES-54492", 0xC2909885, Game::CarbonEuropeCollectors, CARBON_EUROPE_COLLECTORS_PANEL},
+			{"SLES-54324", 0x26DFEE66, Game::CarbonRussian, CARBON_RUSSIAN_PANEL},
 		};
 	} // namespace
 

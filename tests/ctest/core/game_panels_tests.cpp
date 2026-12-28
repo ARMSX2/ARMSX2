@@ -45,6 +45,10 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 	EXPECT_EQ(Identify("SLES-53559", 0xCA2A1B04), Game::MostWantedEurope);
 	EXPECT_EQ(Identify("SLES-53857", 0x805C3B3A), Game::MostWantedEurope);
 	EXPECT_EQ(Identify("SLES-51967", 0xFDA10318), Game::Underground);
+	EXPECT_EQ(Identify("SLUS-21494", 0x52565480), Game::CarbonCollectors);
+	EXPECT_EQ(Identify("SLES-54321", 0xECCEEC09), Game::CarbonEurope);
+	EXPECT_EQ(Identify("SLES-54492", 0xC2909885), Game::CarbonEuropeCollectors);
+	EXPECT_EQ(Identify("SLES-54324", 0x26DFEE66), Game::CarbonRussian);
 
 	EXPECT_EQ(Identify("SLUS-20552", 0x248E6127), Game::None);
 	EXPECT_EQ(Identify("SLES-51061", 0x248E6126), Game::None);

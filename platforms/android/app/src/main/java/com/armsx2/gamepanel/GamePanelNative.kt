@@ -113,6 +113,10 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Underground2Europe({ NeedForSpeedGauges(Underground2Europe) }),
     MostWantedEurope({ NeedForSpeedGauges(MostWantedEurope) }),
     MostWantedEurope2({ NeedForSpeedGauges(MostWantedEurope2) }),
+    CarbonCollectors(::CarbonGauges),
+    CarbonEurope(::CarbonGauges),
+    CarbonEuropeCollectors(::CarbonGauges),
+    CarbonRussian(::CarbonGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

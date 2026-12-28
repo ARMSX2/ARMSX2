@@ -13,8 +13,15 @@ using namespace GamePanelTest;
 
 namespace
 {
-	constexpr Game GAME = Game::Carbon;
-	constexpr u32 PLAYERS = 0x64a7e8, CARS = 0x64b078, CLOCK = 0x698b70, LISTS = 0x649da8;
+	// The functions of the gauges, of a place in the world and of the player, the values, and the signs.
+	const Edition EDITIONS[] = {{"UnitedStates", Game::Carbon, {{0, 0}}},
+		{"Collectors", Game::CarbonCollectors, {{0x593000, 0x593000}, {0x596410, 0x596420}, {0x5b2cb0, 0x5b2cd0}, {0x61bdac, 0x61bdac}, {0x900000, 0x8ffe00}}},
+		{"Europe", Game::CarbonEurope, {{0x593000, 0x593070}, {0x596410, 0x596490}, {0x5b2cb0, 0x5b2e80}, {0x61bdac, 0x61bf2c}}},
+		{"EuropeCollectors", Game::CarbonEuropeCollectors,
+			{{0x593000, 0x593070}, {0x596410, 0x596480}, {0x5b2cb0, 0x5b2e70}, {0x61bdac, 0x61bf2c}, {0x900000, 0x900300}}},
+		{"Russian", Game::CarbonRussian,
+			{{0x593000, 0x593360}, {0x5b2cb0, 0x5b3140}, {0x61bdac, 0x61c22c}, {0x6471e0, 0x6476f0}, {0x698b70, 0x699070}, {0x900000, 0x8ffb80}}}};
+
 	constexpr u32 LIST = 0x800000, OWNER = 0x801010, DISPLAY = 0x802000, GAUGES = 0x804000, CAR_NUMBERS = 0x806000;
 	constexpr u32 BODY = 0, ENGINE = 1, GEARS = 2, DRIVER = 3, MIND = 4, FAME = 5;
 	constexpr u32 STATUS = 0x830000, RACE = 0x838000, EVENT = 0x839000, DESCRIPTION = 0x83a000, PARENT = 0x83b000, ENTRIES = 0x83c000;
@@ -54,184 +61,6 @@ namespace
 		{0x35c, 0x593430, 0x10000}};
 	constexpr u32 ALWAYS = 0x10000000, DIAL = 2 | 0x800 | 0x40000, IN_RACE = 0x4000000 | 8, CREW = 0x200000, IN_CHASE = 0x20000000;
 
-	/// Third of four in the second of three laps, in the middle of the city, facing east.
-	GuestMemory InARace()
-	{
-		GuestMemory mem;
-		mem.Put(PLAYERS, LIST);
-		mem.Put<u32>(PLAYERS + 8, 1);
-		mem.Put(LIST, OWNER);
-		mem.Put(OWNER - 0x10, Car(0));
-		mem.Put<u32>(OWNER + 4, 0x5b2cb0);
-		mem.Put(OWNER + 0x4c, DISPLAY + 0x10);
-		mem.Put(OWNER + 0x5c, 0.75f);
-		mem.Put(DISPLAY + 0x10, DISPLAY);
-		mem.Put<u32>(DISPLAY + 0x14, 0x5931d0);
-		mem.Put<u32>(LAST, ALWAYS | DIAL | IN_RACE | CREW | 0x10000);
-		for (const auto& [place, functions, bits] : GAUGE_LIST)
-		{
-			mem.Put(DISPLAY + place, Gauge(place));
-			mem.Put(Gauge(place) + 0x10, bits);
-			mem.Put(Gauge(place) + 0x20, functions);
-		}
-		PutGroups(mem, DISPLAY + 0x308, GROUPS, 0x5c, {0x5d0101f1, 0x5c7a5c8a, 0x82308c63});
-		mem.Put(0x6471e0, HEAT_GAUGE);
-		mem.Put<u32>(HEAT_GAUGE + 0x10, 0x4000);
-		mem.Put<u32>(HEAT_GAUGE + 0x20, 0x593720);
-
-		constexpr u32 numbers[] = {0x152460, 0x152760, 0x152780, 0x152ce0, 0x151b90, 0x151bb8};
-		for (u32 car = 0; car < 5; car++)
-		{
-			const u32 list = Car(car) + 0x200, entries = Car(car) + 0x300;
-			mem.Put(Car(car), list);
-			mem.Put(Car(car) + 0xf0, list);
-			mem.Put(list, entries);
-			mem.Put<u32>(list + 4, entries + std::size(numbers) * 8);
-			for (u32 i = 0; i < std::size(numbers); i++)
-			{
-				mem.Put(entries + i * 8, numbers[i]);
-				mem.Put(entries + i * 8 + 4, Part(car, i));
-			}
-		}
-		mem.Put(Part(0, BODY) + 0xa8, 50.0f);
-		mem.Put(Part(0, ENGINE) + 0x14c, 5000.0f);
-		mem.Put(Part(0, ENGINE) + 0x120, Car(0) + 0x1700);
-		mem.Put(Car(0) + 0x1754, 7600.0f);
-		mem.Put(Car(0) + 0x1758, 7000.0f);
-		mem.Put(Part(0, ENGINE) + 0x100, Car(0) + 0x1800);
-		mem.Put(Car(0) + 0x1810, 1.0f);
-		mem.Put(Part(0, ENGINE) + 0xd8, 0.5f);
-		mem.Put<u32>(Part(0, GEARS) + 0x74, 4);
-		mem.Put(Part(0, DRIVER) + 0x2f4, Car(1) + 0xf0);
-		mem.Put(Part(1, MIND) + 0x84, 0.25f);
-		mem.Put<u32>(Part(1, MIND) + 0x90, 2);
-		mem.Put(Part(0, FAME) + 0x40, 2.5f);
-		PutCar(mem, 0, 0.5f, 0.5f, 90);
-
-		// The profile is reached over two more records.
-		mem.Put(0x645f40, PROFILE - 0x1000);
-		mem.Put(PROFILE - 0x1000 + 0xd8, PROFILE - 0x800);
-		mem.Put(PROFILE - 0x800, PROFILE);
-		mem.Put<u32>(PROFILE + 0x24354, 123456);
-
-		mem.Put(CLOCK, 100.0f);
-		mem.Put(0x647760, STATUS);
-		mem.Put<u32>(STATUS + 0xf00, 4);
-		mem.Put<u32>(STATUS + 0xf0c, 1);
-		mem.Put(STATUS + 0xf14, RACE);
-		mem.Put(RACE, EVENT);
-		mem.Put(RACE + 4, DESCRIPTION - 0x10);
-		mem.Put(DESCRIPTION - 0x10, DESCRIPTION);
-		mem.Put<u32>(RACE + 0x24, 1);
-		mem.Put<u8>(EVENT + 0x28, 3);
-		mem.Put<u8>(EVENT + 0x2b, 1);
-		mem.Put(CARS, CAR_NUMBERS);
-		mem.Put<u32>(CARS + 8, 5);
-		const char* const names[] = {"PLAYER", "FRIEND", "ONE", "A NAME OF MORE THAN SIXTEEN"};
-		const u32 places[] = {3, 4, 1, 2};
-		const float covered[] = {50.4f, 40.9f, 60.0f, 55.0f};
-		for (u32 i = 0; i < 4; i++)
-		{
-			mem.Put<u32>(CAR_NUMBERS + i * 8, 11 + i);
-			mem.Put(CAR_NUMBERS + i * 8 + 4, Car(i));
-			mem.Put<u32>(Driver(i), 11 + i);
-			PutText(mem, Driver(i) + 8, names[i]);
-			mem.Put<u32>(Driver(i) + 0x2c, i < 2 ? 1 : 2 + i);
-			mem.Put(Driver(i) + 0x34, places[i]);
-			mem.Put(Driver(i) + 0x3c, covered[i]);
-			// Each needs 1 s for a hundredth, and starts half a second after the one before.
-			for (u32 p = 0; p <= 100; p++)
-				mem.Put(Driver(i) + 0x1f4 + p * 4, p + i * 0.5f);
-		}
-		mem.Put<u32>(Driver(0) + 0x64, 1);
-		mem.Put(Driver(0) + 0x198, 80.0f);
-		mem.Put(Driver(0) + 0x19c, 45.25f);
-		mem.Put<u32>(Driver(0) + 0x1a0, 1);
-
-		// His friend and the first rival are near.
-		PutCar(mem, 1, 0.25f, 0.5f, 0);
-		PutCar(mem, 2, 0.75f, 0.25f, 180);
-		mem.Put(LISTS + 3 * 0x38, LIST + 0x100);
-		mem.Put<u32>(LISTS + 3 * 0x38 + 8, 2);
-		mem.Put(LIST + 0x100, Car(1) + 0xf0);
-		mem.Put(LIST + 0x104, Car(2) + 0xf0);
-
-		return mem;
-	}
-
-	/// The kinds of races that the tests need.
-	constexpr u8 TOLLBOOTH = 4, SPEED_TRAPS = 5, CHALLENGE = 8, DRIFT = 11;
-
-	GuestMemory InFreeRoam()
-	{
-		GuestMemory mem = InARace();
-		mem.Put<u32>(LAST, ALWAYS | DIAL | 0x4000 | 0x10000);
-		mem.Put<u32>(HEAT_GAUGE + 0x28, 1);
-		mem.Put<u32>(STATUS + 0xf0c, 0);
-		mem.Put<u32>(STATUS + 0xf14, 0);
-		return mem;
-	}
-
-	GuestMemory InAChase()
-	{
-		GuestMemory mem = InFreeRoam();
-		mem.Put<u32>(LAST, ALWAYS | DIAL | 0x4000 | 0x10000 | IN_CHASE);
-		mem.Put(Part(0, DRIVER) + 0xec, CHASE);
-		mem.Put(CHASE + 0x140, 65.5f);
-		mem.Put(CHASE + 0x16c, 0.0f);
-		mem.Put(CHASE + 0x198, 38.0f);
-		mem.Put(CHASE + 0x19c, 45.0f);
-		mem.Put(CHASE + 0x1a8, 0.25f);
-		mem.Put<u32>(CHASE + 0x1d0, 7);
-		mem.Put<u32>(CHASE + 0x1d4, 3);
-		PutCar(mem, 4, 0.6f, 0.6f, 270);
-		mem.Put(LISTS + 4 * 0x38, LIST + 0x200);
-		mem.Put<u32>(LISTS + 4 * 0x38 + 8, 1);
-		mem.Put(LIST + 0x200, Car(4) + 0xf0);
-		return mem;
-	}
-
-	/// The drivers in a drift are in a tree by their numbers, and he is the second one of them.
-	GuestMemory InADrift()
-	{
-		GuestMemory mem = InARace();
-		mem.Put<u8>(EVENT + 0x2b, DRIFT);
-		mem.Put<u8>(EVENT + 0x28, 1);
-		mem.Put<u32>(STATUS + 0xf00, 1);
-		mem.Put(0x6477e8, GAME_RECORD);
-		mem.Put(GAME_RECORD + 0x44, GAME_RECORD + 0x100);
-		mem.Put(GAME_RECORD + 0x100 + 0xfc, POINTS + 0x100);
-		const char* const names[] = {"PLAYER", "ONE", "TWO"};
-		const u32 points[] = {600, 900, 300};
-		for (u32 i = 0; i < 3; i++)
-		{
-			mem.Put(POINTS + i * 0x100 + 0x10, i);
-			mem.Put(POINTS + i * 0x100 + 0x20, points[i]);
-			PutText(mem, POINTS + i * 0x100 + 0x4c, names[i]);
-		}
-		mem.Put(POINTS + 0x100, POINTS);
-		mem.Put(POINTS + 0x104, POINTS + 0x200);
-		return mem;
-	}
-
-	/// The place of a gate, or what else the game marks.
-	void AddPlace(GuestMemory& mem, u32 number, u8 kind, const char* sign, float east, float north, u32 colour)
-	{
-		u32 name = 0xffffffff;
-		for (const char* c = sign; *c; c++)
-			name = name * 33 + static_cast<u8>(*c);
-		mem.Put(0x6478c0, PLACES);
-		mem.Put<u32>(PLACES + 0x320, number + 1);
-		mem.Put(PLACES + 0x324, PLACE_LIST);
-		mem.Put(PLACE_LIST + number * 4, PlaceAt(number));
-		mem.Put(PlaceAt(number), kind);
-		mem.Put<u8>(PlaceAt(number) + 1, 3);
-		mem.Put(PlaceAt(number) + 0x10, CITY_WEST + east * CITY_SIZE);
-		mem.Put(PlaceAt(number) + 0x14, CITY_NORTH - (1 - north) * CITY_SIZE);
-		mem.Put(PlaceAt(number) + 0x20, 0xff000000 | colour);
-		mem.Put(PlaceAt(number) + 0x24, name);
-	}
-
 	struct Row
 	{
 		std::string name;
@@ -252,12 +81,219 @@ namespace
 		return rows;
 	}
 
+	/// The kinds of races that the tests need.
+	constexpr u8 TOLLBOOTH = 4, SPEED_TRAPS = 5, CHALLENGE = 8, DRIFT = 11;
+
+	constexpr u32 WITH_ALL = ALWAYS | DIAL | IN_RACE | CREW | IN_CHASE | 0x4000 | 0x10000 | 0x800000;
+
+	class Carbon : public EachEdition
+	{
+	protected:
+		const u32 PLAYERS = Own(0x64a7e8), CARS = Own(0x64b078), CLOCK = Own(0x698b70), LISTS = Own(0x649da8);
+
+		/// Third of four in the second of three laps, in the middle of the city, facing east.
+		GuestMemory InARace() const
+		{
+			GuestMemory mem;
+			mem.Put(PLAYERS, LIST);
+			mem.Put<u32>(PLAYERS + 8, 1);
+			mem.Put(LIST, OWNER);
+			mem.Put(OWNER - 0x10, Car(0));
+			mem.Put<u32>(OWNER + 4, Own(0x5b2cb0));
+			mem.Put(OWNER + 0x4c, DISPLAY + 0x10);
+			mem.Put(OWNER + 0x5c, 0.75f);
+			mem.Put(DISPLAY + 0x10, DISPLAY);
+			mem.Put<u32>(DISPLAY + 0x14, Own(0x5931d0));
+			mem.Put<u32>(LAST, ALWAYS | DIAL | IN_RACE | CREW | 0x10000);
+			for (const auto& [place, functions, bits] : GAUGE_LIST)
+			{
+				mem.Put(DISPLAY + place, Gauge(place));
+				mem.Put(Gauge(place) + 0x10, bits);
+				mem.Put(Gauge(place) + 0x20, Own(functions));
+			}
+			PutGroups(mem, DISPLAY + 0x308, GROUPS, 0x5c, {0x5d0101f1, 0x5c7a5c8a, 0x82308c63});
+			mem.Put(Own(0x6471e0), HEAT_GAUGE);
+			mem.Put<u32>(HEAT_GAUGE + 0x10, 0x4000);
+			mem.Put<u32>(HEAT_GAUGE + 0x20, Own(0x593720));
+
+			constexpr u32 numbers[] = {0x152460, 0x152760, 0x152780, 0x152ce0, 0x151b90, 0x151bb8};
+			for (u32 car = 0; car < 5; car++)
+			{
+				const u32 list = Car(car) + 0x200, entries = Car(car) + 0x300;
+				mem.Put(Car(car), list);
+				mem.Put(Car(car) + 0xf0, list);
+				mem.Put(list, entries);
+				mem.Put<u32>(list + 4, entries + std::size(numbers) * 8);
+				for (u32 i = 0; i < std::size(numbers); i++)
+				{
+					mem.Put(entries + i * 8, numbers[i]);
+					mem.Put(entries + i * 8 + 4, Part(car, i));
+				}
+			}
+			mem.Put(Part(0, BODY) + 0xa8, 50.0f);
+			mem.Put(Part(0, ENGINE) + 0x14c, 5000.0f);
+			mem.Put(Part(0, ENGINE) + 0x120, Car(0) + 0x1700);
+			mem.Put(Car(0) + 0x1754, 7600.0f);
+			mem.Put(Car(0) + 0x1758, 7000.0f);
+			mem.Put(Part(0, ENGINE) + 0x100, Car(0) + 0x1800);
+			mem.Put(Car(0) + 0x1810, 1.0f);
+			mem.Put(Part(0, ENGINE) + 0xd8, 0.5f);
+			mem.Put<u32>(Part(0, GEARS) + 0x74, 4);
+			mem.Put(Part(0, DRIVER) + 0x2f4, Car(1) + 0xf0);
+			mem.Put(Part(1, MIND) + 0x84, 0.25f);
+			mem.Put<u32>(Part(1, MIND) + 0x90, 2);
+			mem.Put(Part(0, FAME) + 0x40, 2.5f);
+			PutCar(mem, 0, 0.5f, 0.5f, 90);
+
+			// The profile is reached over two more records.
+			mem.Put(Own(0x645f40), PROFILE - 0x1000);
+			mem.Put(PROFILE - 0x1000 + 0xd8, PROFILE - 0x800);
+			mem.Put(PROFILE - 0x800, PROFILE);
+			mem.Put<u32>(PROFILE + 0x24354, 123456);
+
+			mem.Put(CLOCK, 100.0f);
+			mem.Put(Own(0x647760), STATUS);
+			mem.Put<u32>(STATUS + 0xf00, 4);
+			mem.Put<u32>(STATUS + 0xf0c, 1);
+			mem.Put(STATUS + 0xf14, RACE);
+			mem.Put(RACE, EVENT);
+			mem.Put(RACE + 4, DESCRIPTION - 0x10);
+			mem.Put(DESCRIPTION - 0x10, DESCRIPTION);
+			mem.Put<u32>(RACE + 0x24, 1);
+			mem.Put<u8>(EVENT + 0x28, 3);
+			mem.Put<u8>(EVENT + 0x2b, 1);
+			mem.Put(CARS, CAR_NUMBERS);
+			mem.Put<u32>(CARS + 8, 5);
+			const char* const names[] = {"PLAYER", "FRIEND", "ONE", "A NAME OF MORE THAN SIXTEEN"};
+			const u32 places[] = {3, 4, 1, 2};
+			const float covered[] = {50.4f, 40.9f, 60.0f, 55.0f};
+			for (u32 i = 0; i < 4; i++)
+			{
+				mem.Put<u32>(CAR_NUMBERS + i * 8, 11 + i);
+				mem.Put(CAR_NUMBERS + i * 8 + 4, Car(i));
+				mem.Put<u32>(Driver(i), 11 + i);
+				PutText(mem, Driver(i) + 8, names[i]);
+				mem.Put<u32>(Driver(i) + 0x2c, i < 2 ? 1 : 2 + i);
+				mem.Put(Driver(i) + 0x34, places[i]);
+				mem.Put(Driver(i) + 0x3c, covered[i]);
+				// Each needs 1 s for a hundredth, and starts half a second after the one before.
+				for (u32 p = 0; p <= 100; p++)
+					mem.Put(Driver(i) + 0x1f4 + p * 4, p + i * 0.5f);
+			}
+			mem.Put<u32>(Driver(0) + 0x64, 1);
+			mem.Put(Driver(0) + 0x198, 80.0f);
+			mem.Put(Driver(0) + 0x19c, 45.25f);
+			mem.Put<u32>(Driver(0) + 0x1a0, 1);
+
+			// His friend and the first rival are near.
+			PutCar(mem, 1, 0.25f, 0.5f, 0);
+			PutCar(mem, 2, 0.75f, 0.25f, 180);
+			mem.Put(LISTS + 3 * 0x38, LIST + 0x100);
+			mem.Put<u32>(LISTS + 3 * 0x38 + 8, 2);
+			mem.Put(LIST + 0x100, Car(1) + 0xf0);
+			mem.Put(LIST + 0x104, Car(2) + 0xf0);
+
+			return mem;
+		}
+
+		GuestMemory InFreeRoam() const
+		{
+			GuestMemory mem = InARace();
+			mem.Put<u32>(LAST, ALWAYS | DIAL | 0x4000 | 0x10000);
+			mem.Put<u32>(HEAT_GAUGE + 0x28, 1);
+			mem.Put<u32>(STATUS + 0xf0c, 0);
+			mem.Put<u32>(STATUS + 0xf14, 0);
+			return mem;
+		}
+
+		GuestMemory InAChase() const
+		{
+			GuestMemory mem = InFreeRoam();
+			mem.Put<u32>(LAST, ALWAYS | DIAL | 0x4000 | 0x10000 | IN_CHASE);
+			mem.Put(Part(0, DRIVER) + 0xec, CHASE);
+			mem.Put(CHASE + 0x140, 65.5f);
+			mem.Put(CHASE + 0x16c, 0.0f);
+			mem.Put(CHASE + 0x198, 38.0f);
+			mem.Put(CHASE + 0x19c, 45.0f);
+			mem.Put(CHASE + 0x1a8, 0.25f);
+			mem.Put<u32>(CHASE + 0x1d0, 7);
+			mem.Put<u32>(CHASE + 0x1d4, 3);
+			PutCar(mem, 4, 0.6f, 0.6f, 270);
+			mem.Put(LISTS + 4 * 0x38, LIST + 0x200);
+			mem.Put<u32>(LISTS + 4 * 0x38 + 8, 1);
+			mem.Put(LIST + 0x200, Car(4) + 0xf0);
+			return mem;
+		}
+
+		/// The drivers in a drift are in a tree by their numbers, and he is the second one of them.
+		GuestMemory InADrift() const
+		{
+			GuestMemory mem = InARace();
+			mem.Put<u8>(EVENT + 0x2b, DRIFT);
+			mem.Put<u8>(EVENT + 0x28, 1);
+			mem.Put<u32>(STATUS + 0xf00, 1);
+			mem.Put(Own(0x6477e8), GAME_RECORD);
+			mem.Put(GAME_RECORD + 0x44, GAME_RECORD + 0x100);
+			mem.Put(GAME_RECORD + 0x100 + 0xfc, POINTS + 0x100);
+			const char* const names[] = {"PLAYER", "ONE", "TWO"};
+			const u32 points[] = {600, 900, 300};
+			for (u32 i = 0; i < 3; i++)
+			{
+				mem.Put(POINTS + i * 0x100 + 0x10, i);
+				mem.Put(POINTS + i * 0x100 + 0x20, points[i]);
+				PutText(mem, POINTS + i * 0x100 + 0x4c, names[i]);
+			}
+			mem.Put(POINTS + 0x100, POINTS);
+			mem.Put(POINTS + 0x104, POINTS + 0x200);
+			return mem;
+		}
+
+		/// The place of a gate, or what else the game marks.
+		void AddPlace(GuestMemory& mem, u32 number, u8 kind, const char* sign, float east, float north, u32 colour) const
+		{
+			u32 name = 0xffffffff;
+			for (const char* c = sign; *c; c++)
+				name = name * 33 + static_cast<u8>(*c);
+			mem.Put(Own(0x6478c0), PLACES);
+			mem.Put<u32>(PLACES + 0x320, number + 1);
+			mem.Put(PLACES + 0x324, PLACE_LIST);
+			mem.Put(PLACE_LIST + number * 4, PlaceAt(number));
+			mem.Put(PlaceAt(number), kind);
+			mem.Put<u8>(PlaceAt(number) + 1, 3);
+			mem.Put(PlaceAt(number) + 0x10, CITY_WEST + east * CITY_SIZE);
+			mem.Put(PlaceAt(number) + 0x14, CITY_NORTH - (1 - north) * CITY_SIZE);
+			mem.Put(PlaceAt(number) + 0x20, 0xff000000 | colour);
+			mem.Put(PlaceAt(number) + 0x24, name);
+		}
+
+		GuestMemory WithAllGauges() const
+		{
+			GuestMemory mem = InARace();
+			mem.Put<u32>(LAST, WITH_ALL);
+			return mem;
+		}
+
+		/// One of the game's roads, between two of its points.
+		void AddRoad(GuestMemory& mem, u32 number, u16 flags, u16 from, u16 to) const
+		{
+			mem.Put<u32>(Own(0x687508), ROADS);
+			mem.Put<u32>(Own(0x687504), ROAD_POINTS);
+			mem.Put<u32>(Own(0x6894ec), number + 1);
+			mem.Put(ROADS + number * 22, from);
+			mem.Put(ROADS + number * 22 + 2, to);
+			mem.Put(ROADS + number * 22 + 10, flags);
+		}
+
+		std::map<std::string, Picture> Pictures(const GuestMemory& mem) const { return PicturesOf(GAME, mem); }
+	};
 } // namespace
 
-TEST(GamePanels, CarbonTurnsItsMapWhenThePlayerWantsIt)
+INSTANTIATE_TEST_SUITE_P(GamePanels, Carbon, testing::ValuesIn(EDITIONS), NameOfEdition);
+
+TEST_P(Carbon, TurnsItsMapWhenThePlayerWantsIt)
 {
 	constexpr u32 IN_RACES = PROFILE + 0x241d8 + 0x41, AROUND = PROFILE + 0x241d8 + 0x42;
-	const auto turned = [](GuestMemory mem, u32 option, float bearing) {
+	const auto turned = [this](GuestMemory mem, u32 option, float bearing) {
 		mem.Put<u8>(option, 1);
 		PutCar(mem, 0, 0.5f, 0.5f, bearing);
 		return mem.Read(GAME)[Turned];
@@ -271,15 +307,15 @@ TEST(GamePanels, CarbonTurnsItsMapWhenThePlayerWantsIt)
 		EXPECT_EQ(turned(mem, other, 90), 0) << "the north stays on top";
 	}
 	GuestMemory mem = InARace();
-	mem.Put<u32>(0x645f40, 0);
+	mem.Put<u32>(Own(0x645f40), 0);
 	EXPECT_EQ(turned(mem, AROUND, 90), -900) << "without a profile, as the game starts";
 	mem = InFreeRoam();
-	mem.Put<u32>(0x647760, 0);
+	mem.Put<u32>(Own(0x647760), 0);
 	mem.Put(0xf14, RACE); // where a status at 0 would have its race
 	EXPECT_EQ(turned(mem, AROUND, 90), -900) << "without a status there is no race";
 }
 
-TEST(GamePanels, CarbonReadsTheCar)
+TEST_P(Carbon, ReadsTheCar)
 {
 	const Frame f = InARace().Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
@@ -295,7 +331,7 @@ TEST(GamePanels, CarbonReadsTheCar)
 	EXPECT_EQ(f[Wingman], 1);
 }
 
-TEST(GamePanels, CarbonHasTheGamesUnitsAndGears)
+TEST_P(Carbon, HasTheGamesUnitsAndGears)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u32>(PROFILE + 0x24218, 1);
@@ -318,7 +354,7 @@ TEST(GamePanels, CarbonHasTheGamesUnitsAndGears)
 	EXPECT_EQ(f[Speed], 36);
 }
 
-TEST(GamePanels, CarbonShowsTheCrewWhileOneOfItIsThere)
+TEST_P(Carbon, ShowsTheCrewWhileOneOfItIsThere)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u32>(Part(1, MIND) + 0x90, 5);
@@ -331,7 +367,7 @@ TEST(GamePanels, CarbonShowsTheCrewWhileOneOfItIsThere)
 	EXPECT_EQ(mem.Read(GAME)[Crew], -1) << "he is alone";
 }
 
-TEST(GamePanels, CarbonReadsARace)
+TEST_P(Carbon, ReadsARace)
 {
 	const Frame f = InARace().Read(GAME);
 	EXPECT_EQ(f[Shown], SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK);
@@ -347,7 +383,7 @@ TEST(GamePanels, CarbonReadsARace)
 	EXPECT_EQ(Table(f), (std::vector<Row>{{"ONE", 1000, 0}, {"A NAME OF MORE T", 1500, 0}, {"PLAYER", 0, 1}, {"FRIEND", 500, BOARD_CREW}}));
 }
 
-TEST(GamePanels, CarbonStopsTheClockWithTheRace)
+TEST_P(Carbon, StopsTheClockWithTheRace)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u32>(Driver(0) + 0x1a0, 0);
@@ -359,7 +395,7 @@ TEST(GamePanels, CarbonStopsTheClockWithTheRace)
 	EXPECT_EQ(Table(f)[1].beside, BOARD_NO_GAP) << "out of the race";
 }
 
-TEST(GamePanels, CarbonHasNoGapsBeforeTheFirstHundredth)
+TEST_P(Carbon, HasNoGapsBeforeTheFirstHundredth)
 {
 	GuestMemory mem = InARace();
 	mem.Put(Driver(0) + 0x3c, 0.9f);
@@ -373,7 +409,7 @@ TEST(GamePanels, CarbonHasNoGapsBeforeTheFirstHundredth)
 	EXPECT_EQ(Table(mem.Read(GAME))[0].beside, 0) << "before the list of the times";
 }
 
-TEST(GamePanels, CarbonHasHowFarHeHasComeInARaceWithoutLaps)
+TEST_P(Carbon, HasHowFarHeHasComeInARaceWithoutLaps)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u8>(EVENT + 0x28, 1);
@@ -390,7 +426,7 @@ TEST(GamePanels, CarbonHasHowFarHeHasComeInARaceWithoutLaps)
 	EXPECT_EQ(mem.Read(GAME)[Covered], 100) << "at the finish";
 }
 
-TEST(GamePanels, CarbonTakesOneDriverOutInEachLapOfAPursuitKnockout)
+TEST_P(Carbon, TakesOneDriverOutInEachLapOfAPursuitKnockout)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u8>(EVENT + 0x2b, 15);
@@ -398,7 +434,7 @@ TEST(GamePanels, CarbonTakesOneDriverOutInEachLapOfAPursuitKnockout)
 	EXPECT_EQ(mem.Read(GAME)[Lap], 2);
 }
 
-TEST(GamePanels, CarbonCountsDownToTheNextGate)
+TEST_P(Carbon, CountsDownToTheNextGate)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u8>(EVENT + 0x2b, TOLLBOOTH);
@@ -439,7 +475,7 @@ TEST(GamePanels, CarbonCountsDownToTheNextGate)
 	EXPECT_EQ(mem.Read(GAME)[Gate], 2) << "his time was over before";
 }
 
-TEST(GamePanels, CarbonAddsTheSpeedsAtItsTraps)
+TEST_P(Carbon, AddsTheSpeedsAtItsTraps)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u8>(EVENT + 0x2b, SPEED_TRAPS);
@@ -465,7 +501,7 @@ TEST(GamePanels, CarbonAddsTheSpeedsAtItsTraps)
 	EXPECT_EQ(Table(mem.Read(GAME))[0].beside, BOARD_NO_GAP) << "out of the race";
 }
 
-TEST(GamePanels, CarbonRanksByPointsInADrift)
+TEST_P(Carbon, RanksByPointsInADrift)
 {
 	GuestMemory mem = InADrift();
 	const Frame f = mem.Read(GAME);
@@ -480,11 +516,11 @@ TEST(GamePanels, CarbonRanksByPointsInADrift)
 	mem.Put(POINTS + 0x200, POINTS + 0x100); // a ring without an end
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
 	EXPECT_LE(mem.Read(GAME)[Board], static_cast<s32>(BOARD_ROWS));
-	mem.Put<u32>(0x6477e8, 0);
+	mem.Put<u32>(Own(0x6477e8), 0);
 	EXPECT_EQ(mem.Read(GAME)[Board], 0);
 }
 
-TEST(GamePanels, CarbonHasThePointsOfADuel)
+TEST_P(Carbon, HasThePointsOfADuel)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u8>(EVENT + 0x2b, 13);
@@ -506,7 +542,7 @@ TEST(GamePanels, CarbonHasThePointsOfADuel)
 	EXPECT_EQ(f[SlowMotion], -1);
 }
 
-TEST(GamePanels, CarbonHasThePolice)
+TEST_P(Carbon, HasThePolice)
 {
 	GuestMemory mem = InAChase();
 	Frame f = mem.Read(GAME);
@@ -555,7 +591,7 @@ TEST(GamePanels, CarbonHasThePolice)
 	none(CHASE + 0x1d4, u32(100000));
 }
 
-TEST(GamePanels, CarbonHasNoRaceWhileHeGetsAwayFromThePolice)
+TEST_P(Carbon, HasNoRaceWhileHeGetsAwayFromThePolice)
 {
 	GuestMemory mem = InAChase();
 	mem.Put<u32>(STATUS + 0xf0c, 1);
@@ -568,7 +604,7 @@ TEST(GamePanels, CarbonHasNoRaceWhileHeGetsAwayFromThePolice)
 	EXPECT_EQ(f[Chase], ROAD_CHASE);
 }
 
-TEST(GamePanels, CarbonHasWhatHeOwnsWhileHeDrivesAround)
+TEST_P(Carbon, HasWhatHeOwnsWhileHeDrivesAround)
 {
 	GuestMemory mem = InFreeRoam();
 	const Frame f = mem.Read(GAME);
@@ -580,7 +616,7 @@ TEST(GamePanels, CarbonHasWhatHeOwnsWhileHeDrivesAround)
 	EXPECT_EQ(f[Heat], 2500);
 }
 
-TEST(GamePanels, CarbonMarksWhatTheGameHasOnItsMap)
+TEST_P(Carbon, MarksWhatTheGameHasOnItsMap)
 {
 	GuestMemory mem = InARace();
 	Frame f = mem.Read(GAME);
@@ -599,7 +635,7 @@ TEST(GamePanels, CarbonMarksWhatTheGameHasOnItsMap)
 	EXPECT_EQ(mem.Read(GAME)[Nearby], 2) << "not on the game's map now";
 }
 
-TEST(GamePanels, CarbonHasAMapForEachCanyon)
+TEST_P(Carbon, HasAMapForEachCanyon)
 {
 	GuestMemory mem = InARace();
 	const u32 state = Car(0) + 0x1600;
@@ -618,7 +654,7 @@ TEST(GamePanels, CarbonHasAMapForEachCanyon)
 	EXPECT_EQ(f[Painted], 0);
 }
 
-TEST(GamePanels, CarbonPaintsItsMapAgainForAnotherCourseOrMark)
+TEST_P(Carbon, PaintsItsMapAgainForAnotherCourseOrMark)
 {
 	GuestMemory mem = InARace();
 	AddPlace(mem, 0, 1, "MINIMAP_ICON_EVENT", 0.1f, 0.1f, 0xa082dc);
@@ -640,7 +676,7 @@ TEST(GamePanels, CarbonPaintsItsMapAgainForAnotherCourseOrMark)
 	EXPECT_NE(other.Read(GAME)[Painted], before);
 }
 
-TEST(GamePanels, CarbonHasRoomForItsMarks)
+TEST_P(Carbon, HasRoomForItsMarks)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u32>(LISTS + 3 * 0x38 + 8, 1000);
@@ -658,14 +694,14 @@ TEST(GamePanels, CarbonHasRoomForItsMarks)
 	EXPECT_EQ(Table(f)[2], (Row{"PLAYER", 0, 1}));
 }
 
-TEST(GamePanels, CarbonRejects)
+TEST_P(Carbon, Rejects)
 {
 	const GuestMemory good = InARace();
 	ASSERT_EQ(good.Read(GAME)[Valid], 1);
 	ExpectRejected<u32>(good, GAME, PLAYERS + 8, 2, "two players");
 	ExpectRejected<u32>(good, GAME, PLAYERS, 0, "no list");
 	ExpectRejected<u32>(good, GAME, LIST, 0, "no player");
-	ExpectRejected<u32>(good, GAME, OWNER + 4, 0x5b2cb4, "something else in the player's place");
+	ExpectRejected<u32>(good, GAME, OWNER + 4, Own(0x5b2cb4), "something else in the player's place");
 	ExpectRejected<u32>(good, GAME, OWNER - 0x10, 0, "no car");
 	ExpectRejected<u32>(good, GAME, OWNER + 0x4c, 0, "no display");
 	ExpectRejected<u32>(good, GAME, DISPLAY + 0x10, DISPLAY + 0x10, "a display that is not its own");
@@ -684,7 +720,7 @@ TEST(GamePanels, CarbonRejects)
 	ExpectRejected<u32>(good, GAME, Part(0, GEARS) + 0x74, 10, "no such gear");
 }
 
-TEST(GamePanels, CarbonDrivesOnWithoutAMapOrARace)
+TEST_P(Carbon, DrivesOnWithoutAMapOrARace)
 {
 	const GuestMemory good = InARace();
 	const auto without = [&](u32 address, auto value) {
@@ -697,7 +733,7 @@ TEST(GamePanels, CarbonDrivesOnWithoutAMapOrARace)
 	EXPECT_EQ(without(Car(0) + 0x8c, u32(0))[Scene], 0);
 	EXPECT_EQ(without(Car(0) + 0x1600 + 0x18, NOT_A_NUMBER)[Scene], 0);
 	EXPECT_EQ(without(Car(0) + 0x1600 + 0xa8, NOT_A_NUMBER)[Scene], 0);
-	EXPECT_EQ(without(0x647760, u32(0))[Shown], 0);
+	EXPECT_EQ(without(Own(0x647760), u32(0))[Shown], 0);
 	EXPECT_EQ(without(STATUS + 0xf0c, u32(0))[Shown], 0);
 	EXPECT_EQ(without(STATUS + 0xf00, u32(9))[Shown], 0);
 	EXPECT_EQ(without(CARS, u32(0))[Shown], 0);
@@ -708,7 +744,7 @@ TEST(GamePanels, CarbonDrivesOnWithoutAMapOrARace)
 	EXPECT_EQ(without(Driver(0) + 0x19c, NOT_A_NUMBER)[Shown], SHOWS_RANK | SHOWS_LAP);
 	EXPECT_EQ(without(LISTS + 3 * 0x38, u32(0))[Nearby], 0);
 	EXPECT_EQ(without(OWNER + 0x5c, NOT_A_NUMBER)[SlowMotion], -1);
-	EXPECT_EQ(without(0x645f40, u32(0))[Miles], 1);
+	EXPECT_EQ(without(Own(0x645f40), u32(0))[Miles], 1);
 }
 
 namespace
@@ -763,18 +799,11 @@ namespace
 		std::map<u32, bool> m_visible;
 	};
 
-	constexpr u32 WITH_ALL = ALWAYS | DIAL | IN_RACE | CREW | IN_CHASE | 0x4000 | 0x10000 | 0x800000;
 	const std::vector<u32> ALL_PLACES = {0, 0x314, 0x320, 0x324, 0x328, 0x330, 0x340, 0x344, 0x34c, 0x35c};
 
-	GuestMemory WithAllGauges()
-	{
-		GuestMemory mem = InARace();
-		mem.Put<u32>(LAST, WITH_ALL);
-		return mem;
-	}
 } // namespace
 
-TEST(GamePanels, CarbonsGaugesLeaveTheScreenAndComeBack)
+TEST_P(Carbon, GaugesLeaveTheScreenAndComeBack)
 {
 	GuestMemory mem = WithAllGauges();
 	const std::vector<u8> before = mem.Bytes();
@@ -797,9 +826,9 @@ TEST(GamePanels, CarbonsGaugesLeaveTheScreenAndComeBack)
 	EXPECT_EQ(mem.Bytes(), before);
 }
 
-TEST(GamePanels, CarbonsGaugesGoWithTheirItems)
+TEST_P(Carbon, GaugesGoWithTheirItems)
 {
-	const auto gone = [](u32 items, u8 kind = 1, u32 cars = 4) {
+	const auto gone = [this](u32 items, u8 kind = 1, u32 cars = 4) {
 		GuestMemory mem = WithAllGauges();
 		mem.Put(EVENT + 0x2b, kind);
 		mem.Put(STATUS + 0xf00, cars);
@@ -825,7 +854,7 @@ TEST(GamePanels, CarbonsGaugesGoWithTheirItems)
 	EXPECT_EQ(gone(Bit(Item::Crew)), Places{0x330});
 }
 
-TEST(GamePanels, CarbonsGaugesComeBackInAStateThatWasSavedWithoutThem)
+TEST_P(Carbon, GaugesComeBackInAStateThatWasSavedWithoutThem)
 {
 	GuestMemory mem = WithAllGauges();
 	Screen game(mem, WITH_ALL);
@@ -836,7 +865,7 @@ TEST(GamePanels, CarbonsGaugesComeBackInAStateThatWasSavedWithoutThem)
 	EXPECT_EQ(game.Run(), ALL_PLACES);
 }
 
-TEST(GamePanels, CarbonsGaugesStayWhereTheyAreNotKnown)
+TEST_P(Carbon, GaugesStayWhereTheyAreNotKnown)
 {
 	const GuestMemory good = WithAllGauges();
 	const auto untouched = [&](u32 address, auto value, const char* what) {
@@ -849,18 +878,18 @@ TEST(GamePanels, CarbonsGaugesStayWhereTheyAreNotKnown)
 	};
 	untouched(Gauge(0x34c) + 0x10, u32(0x18), "a gauge with other bits");
 	untouched(Gauge(0x314) + 0x14, u32(1), "or with more of them");
-	untouched(Gauge(0x340) + 0x20, u32(0x593130), "or another gauge in its place");
+	untouched(Gauge(0x340) + 0x20, u32(Own(0x593130)), "or another gauge in its place");
 	untouched(DISPLAY + 0x308, u32(0), "no pictures");
 	untouched(CHASE_GROUP + 0x10, u32(0x1234), "none for a chase");
 	untouched(CHASE_GROUP + 0x18, u32(2), "or a text in their place");
 	untouched(CHASE_GROUP - 0x200 + 0x5c, u32(1), "or not in their group");
-	untouched(0x6471e0, u32(0), "no heat");
+	untouched(Own(0x6471e0), u32(0), "no heat");
 	untouched(PLAYERS + 8, u32(2), "two players");
 	untouched(OWNER + 0x4c, u32(0), "no display");
 	untouched(LAST, DIAL, "nothing for the panel to show");
 }
 
-TEST(GamePanels, CarbonsGaugesComeBackWithoutTheirPlayer)
+TEST_P(Carbon, GaugesComeBackWithoutTheirPlayer)
 {
 	// The game takes its display down before it lets go of the memory.
 	std::vector<u32> proofs = {HEAT_GAUGE + 0x20};
@@ -873,19 +902,6 @@ TEST(GamePanels, CarbonsGaugesComeBackWithoutTheirPlayer)
 
 namespace
 {
-	std::map<std::string, Picture> Pictures(const GuestMemory& mem) { return PicturesOf(GAME, mem); }
-
-	/// One of the game's roads, between two of its points.
-	void AddRoad(GuestMemory& mem, u32 number, u16 flags, u16 from, u16 to)
-	{
-		mem.Put<u32>(0x687508, ROADS);
-		mem.Put<u32>(0x687504, ROAD_POINTS);
-		mem.Put<u32>(0x6894ec, number + 1);
-		mem.Put(ROADS + number * 22, from);
-		mem.Put(ROADS + number * 22 + 2, to);
-		mem.Put(ROADS + number * 22 + 10, flags);
-	}
-
 	void PutRoadPoint(GuestMemory& mem, u32 number, float east, float north)
 	{
 		mem.Put(ROAD_POINTS + number * 32, -(CITY_NORTH - (1 - north) * CITY_SIZE));
@@ -893,7 +909,7 @@ namespace
 	}
 } // namespace
 
-TEST(GamePanelArt, HasTheCourseOfACarbonRace)
+TEST_P(Carbon, HasTheCourseOfARace)
 {
 	GuestMemory mem = InARace();
 	PutRoadPoint(mem, 0, 0.1f, 0.2f);
@@ -909,21 +925,21 @@ TEST(GamePanelArt, HasTheCourseOfACarbonRace)
 	mem.Put<u32>(ENTRIES, 0xb0a24adc);
 	mem.Put<u32>(ENTRIES + 4, 0x1e00c279);
 	mem.Put<u8>(ENTRIES + 11, 0x40);
-	mem.Put(0x6477e8, GAME_RECORD);
+	mem.Put(Own(0x6477e8), GAME_RECORD);
 	mem.Put(GAME_RECORD + 0x10150 + 0x1c, FINISH);
 	for (const u32 place : {FINISH, FINISH + 0x100})
 	{
 		mem.Put(place, place + 0x80);
 		mem.Put<u32>(place + 0x80 + 0x10, place == FINISH ? 0x1234 : 0x1e00c279);
 		mem.Put(place + 0x1c, place == FINISH ? FINISH + 0x100 : FINISH); // the last one leads to the first
-		mem.Put<u32>(place + 0x20, 0x596410);
+		mem.Put<u32>(place + 0x20, Own(0x596410));
 		mem.Put(place + 0x44, -1.0f);
 		mem.Put(place + 0x54, -(CITY_NORTH - 0.25f * CITY_SIZE));
 		mem.Put(place + 0x5c, CITY_WEST + 0.5f * CITY_SIZE);
 	}
 	using Rows = std::vector<std::array<float, 4>>;
 	const auto place = [](float part) { return static_cast<float>(At(part)); };
-	const auto course = [](const GuestMemory& from) { return Numbers(Pictures(from).at("course")); };
+	const auto course = [this](const GuestMemory& from) { return Numbers(Pictures(from).at("course")); };
 	const Rows roads = {{place(0.1f), place(0.2f), place(0.3f), place(0.2f)}, {place(0.3f), place(0.2f), place(0.3f), place(0.5f)}};
 	EXPECT_EQ(course(mem), (Rows{{place(0.5f), place(0.75f), 0, 1}, roads[0], roads[1]}));
 
@@ -934,11 +950,11 @@ TEST(GamePanelArt, HasTheCourseOfACarbonRace)
 	};
 	without_finish(ENTRIES, u32(0));
 	without_finish(ENTRIES + 4, u32(0x5678)); // and the places lead to one another without an end
-	without_finish(0x6477e8, u32(0));
+	without_finish(Own(0x6477e8), u32(0));
 	without_finish(FINISH + 0x120, u32(0));
 	without_finish(FINISH + 0x15c, NOT_A_NUMBER);
 	GuestMemory other = mem;
-	other.Put<u32>(0x687508, 0);
+	other.Put<u32>(Own(0x687508), 0);
 	EXPECT_EQ(course(other).size(), 1u);
 	other = mem;
 	other.Put<u32>(STATUS + 0xf0c, 0);
@@ -948,7 +964,7 @@ TEST(GamePanelArt, HasTheCourseOfACarbonRace)
 	EXPECT_FALSE(Pictures(other).contains("course"));
 }
 
-TEST(GamePanelArt, HasTheMarksOnCarbonsMap)
+TEST_P(Carbon, HasTheMarksOnItsMap)
 {
 	GuestMemory mem = InFreeRoam();
 	AddPlace(mem, 0, 1, "MINIMAP_ICON_EVENT", 0.1f, 0.1f, 0xa082dc);
@@ -963,19 +979,19 @@ TEST(GamePanelArt, HasTheMarksOnCarbonsMap)
 	const auto place = [](float part) { return static_cast<float>(At(part)); };
 	EXPECT_EQ(Numbers(Pictures(mem).at("places")), (Rows{{0, 0, -1, 0}, {place(0.1f), place(0.1f), 1, 0xa082dc},
 		{place(0.25f), place(0.5f), 2, 0xf0e600}, {place(0.5f), place(0.75f), 8, 0x66ba44}}));
-	mem.Put<u32>(0x6478c0, 0);
+	mem.Put<u32>(Own(0x6478c0), 0);
 	EXPECT_EQ(Numbers(Pictures(mem).at("places")), (Rows{{0, 0, -1, 0}}));
 }
 
-TEST(GamePanelArt, DrawsTheSignsOfCarbon)
+TEST_P(Carbon, DrawsItsSigns)
 {
 	struct Sign
 	{
 		u32 description;
 		const char* name;
 	};
-	constexpr Sign signs[] = {{0x985da8, "NOS_ICON"}, {0x9863fc, "SPEEDBREAKER_ICON"}, {0x98602c, "HUD_GEAR"}, {0x986544, "COPS_INVOLVED"},
-		{0x986a04, "COPS_DESTROYED"}, {0xb00e90, "TIMER_ICON"}, {0x98709c, "POINTS_ICON"}};
+	const Sign signs[] = {{Own(0x985da8), "NOS_ICON"}, {Own(0x9863fc), "SPEEDBREAKER_ICON"}, {Own(0x98602c), "HUD_GEAR"}, {Own(0x986544), "COPS_INVOLVED"},
+		{Own(0x986a04), "COPS_DESTROYED"}, {Own(0xb00e90), "TIMER_ICON"}, {Own(0x98709c), "POINTS_ICON"}};
 	constexpr u32 PIXELS = 0xc00000, PALETTE = 0xc10000;
 	GSLocalMemory gs;
 	GuestMemory good;
@@ -1014,20 +1030,20 @@ TEST(GamePanelArt, DrawsTheSignsOfCarbon)
 		mem.Put(address, value);
 		EXPECT_TRUE(Pictures(mem).empty());
 	};
-	without(0x98602c + 0x4d, u8('X'));
-	without(0x98602c + 0x1c, u16(64));
-	without(0x98602c + 0x22, u8(8));
-	without(0x98602c + 0x44, u32(MEMORY_SIZE - 256));
-	without(0x98602c + 0x48, u32(MEMORY_SIZE - 32));
+	without(Own(0x98602c) + 0x4d, u8('X'));
+	without(Own(0x98602c) + 0x1c, u16(64));
+	without(Own(0x98602c) + 0x22, u8(8));
+	without(Own(0x98602c) + 0x44, u32(MEMORY_SIZE - 256));
+	without(Own(0x98602c) + 0x48, u32(MEMORY_SIZE - 32));
 }
 
-TEST(GamePanelArt, HasTheLettersOfCarbon)
+TEST_P(Carbon, HasItsLetters)
 {
 	constexpr u32 LIST_HEAD = 0x900000, FONT = 0x901000, NAME = 0x902000, TABLE_OF_FONT = 0x903000, TEXTURE = 0x908000;
 	constexpr u32 PIXELS = 0x910000, PALETTE = 0x930000;
 	GSLocalMemory gs;
 	GuestMemory mem;
-	mem.Put(0x61bdac, LIST_HEAD);
+	mem.Put(Own(0x61bdac), LIST_HEAD);
 	mem.Put(LIST_HEAD + 0x50, FONT);
 	mem.Put<u32>(FONT, LIST_HEAD + 0x50);
 	mem.Put(FONT + 12, TEXTURE);
@@ -1096,7 +1112,7 @@ namespace
 	}
 } // namespace
 
-TEST(GamePanelArt, DrawsCarbonsCityFromItsDisc)
+TEST_P(Carbon, DrawsItsCityFromTheDisc)
 {
 	const std::map<std::string, std::vector<u8>> files = CityFiles();
 	Disc disc = WithFiles(files);

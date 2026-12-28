@@ -350,7 +350,7 @@ namespace GamePanels
 			const u32 size = sheet.size, bytes = size * size / 2;
 			for (const Sign& sign : sheet.signs)
 			{
-				const u32 at = sign.description, pixels = m.Object(at + 0x44), palette = m.Object(at + 0x48);
+				const u32 at = sign.description + sheet.moved, pixels = m.Object(at + 0x44), palette = m.Object(at + 0x48);
 				const bool is_there = m.Text(at + 0x4d, sign.name) && m.Read(at + 0x1c) == (size << 16 | size) && m.Read<u8>(at + 0x22) == 4;
 				// Both are smaller than what there always is after such an address.
 				if (!is_there || !pixels || !palette)

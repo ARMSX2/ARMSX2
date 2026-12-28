@@ -192,7 +192,7 @@ namespace GamePanels
 	extern const Panel DARK_ALLIANCE_PANEL;
 	extern const Panel DARK_ALLIANCE_2_PANEL;
 	extern const Panel UNDERGROUND_PANEL;
-	extern const Panel CARBON_PANEL;
+	extern const Panel CARBON_PANEL, CARBON_COLLECTORS_PANEL, CARBON_EUROPE_PANEL, CARBON_EUROPE_COLLECTORS_PANEL, CARBON_RUSSIAN_PANEL;
 	extern const Panel UNDERCOVER_PANEL;
 	extern const Panel ULTIMATE_ALLIANCE_PANEL;
 	extern const Panel MODERN_COMBAT_PANEL;
