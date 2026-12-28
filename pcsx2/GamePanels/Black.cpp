@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Black, the US disc.
+// Black. Only the table of mission numbers moves on the European disc.
 
 #include "GamePanels/ModelPicture.h"
 
@@ -40,8 +40,8 @@ namespace GamePanels
 
 		constexpr u32 OBJECTIVES = PLAYER + 0x8f0, ACHIEVED_POINTER = 0x40f4dc;
 		constexpr u32 MOST_OBJECTIVES = 64;
-		/// For each mission, in the order of LEVELS, how many of the secondary objectives each difficulty asks for.
-		constexpr u32 LEVELS = 0x3f4220, WANTED = 0x3bcb28;
+		/// For each mission, in the order of the disc's level table, how many secondary objectives each difficulty asks for.
+		constexpr u32 WANTED = 0x3bcb28;
 		constexpr u32 LEVEL_COUNT = 8;
 
 		constexpr u32 TEXTS_POINTER = 0x40f4c4, MOST_TEXTS = 20000;
@@ -189,7 +189,7 @@ namespace GamePanels
 
 		/// What the game's pause menu has about the mission: the primary objective he is at, how many he has achieved, and the
 		/// kinds of secondary ones, which the easiest difficulty does without. False when the list does not hold together.
-		bool ReadObjectives(const Memory& m, u32 difficulty, Frame& f)
+		bool ReadObjectives(const Memory& m, u32 difficulty, u32 levels, Frame& f)
 		{
 			const u32 list = m.Object(OBJECTIVES), count = m.Read(OBJECTIVES + 4);
 			const u32 achieved = m.Object(m.Object(ACHIEVED_POINTER));
@@ -239,12 +239,13 @@ namespace GamePanels
 			f[PrimaryDone] = m.Read<s8>(achieved + 0x15);
 			for (u32 i = 0; i < LEVEL_COUNT; i++)
 			{
-				if (m.Read<u8>(LEVELS + i) == m.Read<u8>(LEVEL))
+				if (m.Read<u8>(levels + i) == m.Read<u8>(LEVEL))
 					f[SecondaryWanted] = std::min<s32>(m.Read<s16>(WANTED + 0x50 * i + 0x14 * difficulty + 4), f[SecondaryAll]);
 			}
 			return f[PrimaryDone] >= 0 && f[SecondaryWanted] >= 0;
 		}
 
+		template <u32 Levels>
 		bool ReadBlack(const Memory& m, Frame& f)
 		{
 			if (m.Read(GAME_POINTER) != GAME || m.Read(PLAY) != MISSION || m.Read(DISPLAY_POINTER) != DISPLAY ||
@@ -264,7 +265,7 @@ namespace GamePanels
 			f[FirstAid] = packs;
 			f[Grenades] = grenades;
 			ReadWeapons(m, f);
-			if (!f[Weapons] || !ReadObjectives(m, difficulty, f))
+			if (!f[Weapons] || !ReadObjectives(m, difficulty, Levels, f))
 				return false;
 			PutText(m, LEVEL_NAMES[level], Part(f, BLACK_LEVEL, BLACK_DIFFICULTY - BLACK_LEVEL));
 			PutText(m, DIFFICULTIES[difficulty], Part(f, BLACK_DIFFICULTY, BLACK_COUNTS - BLACK_DIFFICULTY));
@@ -531,5 +532,6 @@ namespace GamePanels
 		};
 	} // namespace
 
-	constexpr Panel BLACK_PANEL = {.read = ReadBlack, .memory = BLACK_TEXTURES, .switches = BlackSwitches};
+	constexpr Panel BLACK_PANEL = {.read = ReadBlack<0x3f4220>, .memory = BLACK_TEXTURES, .switches = BlackSwitches};
+	constexpr Panel BLACK_EUROPE_PANEL = {.read = ReadBlack<0x3f4230>, .memory = BLACK_TEXTURES, .switches = BlackSwitches};
 } // namespace GamePanels

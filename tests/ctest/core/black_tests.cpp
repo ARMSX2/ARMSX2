@@ -303,6 +303,23 @@ TEST(Black, ReadsHealthWeaponsAndGrenades)
 	EXPECT_EQ(Rounds(f), "high velocity");
 }
 
+TEST(Black, EuropeanMissionOrderSelectsTheSameObjectiveCounts)
+{
+	const Game europe = Identify("SLES-54030", 0xCAA04879);
+	ASSERT_NE(europe, Game::None);
+	EXPECT_EQ(Identify("SLES-54030", 0x5C891FF1), Game::None);
+	EXPECT_EQ(Identify("SLUS-21376", 0xCAA04879), Game::None);
+	GuestMemory mem = Playing();
+	Frame expected = mem.Read(GAME);
+	ASSERT_EQ(expected[SecondaryWanted], 3);
+	mem.Put<u8>(0x3f4221, 0);
+	mem.Put<u8>(0x3f4231, 1);
+	EXPECT_EQ(mem.Read(GAME)[SecondaryWanted], 0);
+	expected[Id] = static_cast<s32>(europe);
+	EXPECT_EQ(mem.Read(europe), expected);
+	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
+}
+
 TEST(Black, ReadsWhatThePauseMenuSaysOfTheMission)
 {
 	GuestMemory mem = Playing();
