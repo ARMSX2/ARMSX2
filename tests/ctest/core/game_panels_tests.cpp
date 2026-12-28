@@ -39,6 +39,7 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 	EXPECT_EQ(Identify("SLUS-21134", 0x013E349D), Game::ResidentEvil4);
 	EXPECT_EQ(Identify("SLES-53702", 0x6BA2F6B9), Game::ResidentEvil4Europe);
 	EXPECT_EQ(Identify("SLES-53702", 0x013E349D), Game::None);
+	EXPECT_EQ(Identify("SLES-52725", 0x0197EBD0), Game::Underground2Europe);
 
 	EXPECT_EQ(Identify("SLUS-20552", 0x248E6127), Game::None);
 	EXPECT_EQ(Identify("SLES-51061", 0x248E6126), Game::None);

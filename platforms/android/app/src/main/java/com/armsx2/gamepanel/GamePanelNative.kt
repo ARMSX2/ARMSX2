@@ -110,6 +110,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     SanAndreasEurope2({ CityGauges(SanAndreas3) }),
     ViceCityEarlier({ CityGauges(ViceCity) }),
     ViceCityEurope({ CityGauges(ViceCity) }),
+    Underground2Europe({ NeedForSpeedGauges(Underground2Europe) }),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

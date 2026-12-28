@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// What the tests for the later games of Need for Speed have in common: their files on the disc, and what is on their maps.
+// What the tests for the games of Need for Speed have in common: the programs of a game, the later ones' files on the disc, and what is on
+// their maps.
 
 #pragma once
 
@@ -13,6 +14,29 @@
 
 namespace GamePanelTest
 {
+	/// A program of a game, and the places from which on it has what the US one has at others.
+	struct Edition
+	{
+		const char* name;
+		Game game;
+		std::vector<std::pair<u32, u32>> moved; // from an address of the US program to its own
+
+		/// Where the program has what the US one has at this address.
+		u32 Own(u32 address) const
+		{
+			const auto after = std::ranges::upper_bound(moved, address, {}, &std::pair<u32, u32>::first);
+			return address - std::prev(after)->first + std::prev(after)->second;
+		}
+	};
+	inline std::string NameOfEdition(const testing::TestParamInfo<Edition>& info) { return info.param.name; }
+
+	class EachEdition : public testing::TestWithParam<Edition>
+	{
+	protected:
+		const Game GAME = GetParam().game;
+		u32 Own(u32 address) const { return GetParam().Own(address); }
+	};
+
 	inline void PutText(GuestMemory& mem, u32 address, const char* text) { std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[address]), text); }
 
 	struct Mark

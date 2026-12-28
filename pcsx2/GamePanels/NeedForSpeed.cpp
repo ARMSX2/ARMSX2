@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Need for Speed: Underground 2 and Need for Speed: Most Wanted, the US discs.
+// Need for Speed: Underground 2 and Need for Speed: Most Wanted, the US discs and the European ones. The programs of a game have the same code
+// and their values at other addresses.
 
 #include "GamePanels/NeedForSpeed.h"
 
@@ -422,21 +423,56 @@ namespace GamePanels
 
 		namespace Underground2
 		{
-			constexpr u32 PLAYER = 0x573848, RACE = 0x573a28, CARS = 0x5737e0, MINIMAP = 0x5711dc, PACKS = 0x56fa58;
-			constexpr u32 TRACK = 0x548600, TRACK_DATA = 0x573458, RACE_KIND = 0x548614, ONE_WAY = 0x548618, PLAYERS = 0x548624, DRIFTERS = 0x571f38;
-			constexpr u32 MODE = 0x510d50; // 1 is the career
-			constexpr u32 CLOCK = 0x5725e0;
+			/// Where a program has its values.
+			struct Program
+			{
+				u32 state; // what the game is doing
+				u32 mode; // 1 is the career
+				u32 track; // its number, and then what the race on it is like
+				u32 options; // the unit, and whether the small map turns in races and around the city
+				u32 goal; // the place on the map that he has chosen, and whether he has
+				u32 bank;
+				u32 pursuit; // whether he has to stay close to somebody
+				u32 way, way_state, roads; // to the goal
+				u32 packs; // the textures it has loaded
+				u32 minimap, drifters, clock;
+				u32 track_data; // the pointers to the track's description and to its turnings
+				u32 cars, player, manager, race; // pointers to records
+				u32 display_kind; // the functions of the display's record
+
+				constexpr u32 RaceKind() const { return track + 0x14; }
+				constexpr u32 OneWay() const { return track + 0x18; }
+				constexpr u32 Players() const { return track + 0x24; }
+			};
+			constexpr Program US = {
+				.state = 0x5216f4, .mode = 0x510d50, .track = 0x548600, .options = 0x4fb4e8, .goal = 0x4fb430, .bank = 0x4f9a64, .pursuit = 0x4f3518,
+				.way = 0x4ae460, .way_state = 0x4acd84, .roads = 0x52e0dc, .packs = 0x56fa58, .minimap = 0x5711dc, .drifters = 0x571f38,
+				.clock = 0x5725e0, .track_data = 0x573458, .cars = 0x5737e0, .player = 0x573848, .manager = 0x5738f0, .race = 0x573a28,
+				.display_kind = 0x475758,
+			};
+			constexpr Program EUROPE = {
+				.state = 0x5174f4, .mode = 0x506b50, .track = 0x53e400, .options = 0x4f12e8, .goal = 0x4f1230, .bank = 0x4ef864, .pursuit = 0x4e9318,
+				.way = 0x4a4260, .way_state = 0x4a2b84, .roads = 0x523edc, .packs = 0x565858, .minimap = 0x566fec, .drifters = 0x567d50,
+				.clock = 0x5683f8, .track_data = 0x569210, .cars = 0x569598, .player = 0x569600, .manager = 0x5696a8, .race = 0x5697e0,
+				.display_kind = 0x46b890,
+			};
+
+			/// The game's memory, and the places in it that depend on the program.
+			struct Guest : Memory
+			{
+				const Program& at;
+			};
+
 			constexpr s32 NEVER = INT32_MAX; // a time that is not set
-			constexpr u32 DISPLAY_KIND = 0x475758; // the functions of the display's record
 
 			/// The game takes some kinds of races from either of two words.
-			bool Either(const Memory& m, u32 a, u32 b) { return m.Read(a) != 0 || m.Read(b) != 0; }
-			bool IsDrift(const Memory& m) { return Either(m, 0x548644, 0x573a04); }
-			bool IsShortTrack(const Memory& m) { return Either(m, 0x548658, 0x573a0c); }
-			bool IsPointsRace(const Memory& m) { return m.Read(RACE_KIND) == 7; }
+			bool Either(const Guest& m, u32 a, u32 b) { return m.Read(a) != 0 || m.Read(b) != 0; }
+			bool IsDrift(const Guest& m) { return Either(m, m.at.track + 0x44, m.at.race - 0x24); }
+			bool IsShortTrack(const Guest& m) { return Either(m, m.at.track + 0x58, m.at.race - 0x1c); }
+			bool IsPointsRace(const Guest& m) { return m.Read(m.at.RaceKind()) == 7; }
 
 			/// The display of a drag has a dial of its own, with a light for the moment to shift, in place of the usual one.
-			bool IsDrag(const Memory& m, u32 display) { return !m.Object(display + 0x10) && m.Object(display + 0x2c); }
+			bool IsDrag(const Guest& m, u32 display) { return !m.Object(display + 0x10) && m.Object(display + 0x2c); }
 
 			struct Records
 			{
@@ -444,16 +480,16 @@ namespace GamePanels
 			};
 
 			/// The records of the one player, while he drives.
-			std::optional<Records> FindPlayer(const Memory& m)
+			std::optional<Records> FindPlayer(const Guest& m)
 			{
 				// What the game is doing: 6 is the city, with its races and films. Two players would have half a screen each.
-				if (m.Read(0x5216f4) != 6 || m.Read(PLAYERS) != 1)
+				if (m.Read(m.at.state) != 6 || m.Read(m.at.Players()) != 1)
 					return {};
 				Records r{};
-				r.player = m.Object(PLAYER);
+				r.player = m.Object(m.at.player);
 				r.car = r.player ? m.Object(r.player + 4) : 0;
 				r.display = r.player ? m.Object(r.player + 0x9c0) : 0;
-				if (!r.car || !r.display || m.Read(r.car + 0x18) != r.player || m.Read(r.display + 0x7c) != DISPLAY_KIND)
+				if (!r.car || !r.display || m.Read(r.car + 0x18) != r.player || m.Read(r.display + 0x7c) != m.at.display_kind)
 					return {};
 				r.result = m.Object(r.car + 0x1c);
 				if (!r.result || m.Read(r.result) != r.car)
@@ -461,13 +497,13 @@ namespace GamePanels
 				// The game works out what it displays from its state, for each frame. This is set whenever he drives, also
 				// with every gauge turned off in the options, and not in films, menus and messages.
 				constexpr u32 driving = 0x40000;
-				const u32 manager = m.Object(0x5738f0);
+				const u32 manager = m.Object(m.at.manager);
 				if (!(m.Read(r.player + 0x260) & driving) || !manager || m.Read(manager) != 4)
 					return {};
 				return r;
 			}
 
-			bool ReadCar(const Memory& m, u32 car, Frame& f)
+			bool ReadCar(const Guest& m, u32 car, Frame& f)
 			{
 				const u32 dial = m.Object(car + 0x998), model = m.Object(car + 0x20);
 				const float speed = std::abs(m.Read<float>(car + 0x448)), revs = m.Read<float>(dial ? dial + 0x58 : car + 0x458);
@@ -476,7 +512,7 @@ namespace GamePanels
 				if (!model || !(speed < 200) || !(revs >= 0 && revs < 20000) || !(red > 0 && red < 20000) || !(most > 0 && most < 20000) ||
 					gear < 0 || gear > 8)
 					return false;
-				f[Miles] = m.Read<u8>(0x4fb4e8) != 1;
+				f[Miles] = m.Read<u8>(m.at.options) != 1;
 				f[Speed] = static_cast<s32>(speed * (f[Miles] ? METRES_TO_MILES : METRES_TO_KILOMETRES));
 				f[Gear] = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
 				f[Revs] = static_cast<s32>(revs);
@@ -488,7 +524,7 @@ namespace GamePanels
 
 				// Both in the clock's ticks. While he uses it, only the start of that is kept.
 				const s32 bottle = m.Read<s32>(car + 0x46c), since = m.Read<s32>(car + 0x478);
-				const s64 left = s64(m.Read<s32>(car + 0x474)) - (since && since != NEVER ? s64(m.Read<s32>(CLOCK)) - since : 0);
+				const s64 left = s64(m.Read<s32>(car + 0x474)) - (since && since != NEVER ? s64(m.Read<s32>(m.at.clock)) - since : 0);
 				f[Nitrous] = -1;
 				if (bottle > 0 && bottle != NEVER && !IsDrift(m) && !IsShortTrack(m))
 					f[Nitrous] = static_cast<s32>(std::clamp<s64>(left * 1000 / bottle, 0, 2000));
@@ -505,10 +541,10 @@ namespace GamePanels
 			s32 Milliseconds(s32 ticks) { return ticks > 0 && ticks != NEVER ? ticks / TICKS : NO_TIME; }
 
 			/// Points count in a drift, not who is in front. The game has a list of all drivers there with the best one first.
-			s32 RankInADrift(const Memory& m, u32 car)
+			s32 RankInADrift(const Guest& m, u32 car)
 			{
-				u32 entry = m.Object(DRIFTERS);
-				for (s32 rank = 1; rank <= 8 && entry && entry != DRIFTERS; rank++, entry = m.Object(entry))
+				u32 entry = m.Object(m.at.drifters);
+				for (s32 rank = 1; rank <= 8 && entry && entry != m.at.drifters; rank++, entry = m.Object(entry))
 				{
 					if (m.Read(entry + 8) == m.Read<u16>(car + 10))
 						return rank;
@@ -517,9 +553,9 @@ namespace GamePanels
 			}
 
 			/// The rank, laps and times of a race, and the table of its cars.
-			void ReadRace(const Memory& m, const Records& r, Frame& f)
+			void ReadRace(const Guest& m, const Records& r, Frame& f)
 			{
-				const u32 race = m.Object(RACE), kind = m.Read(RACE_KIND);
+				const u32 race = m.Object(m.at.race), kind = m.Read(m.at.RaceKind());
 				if (!race || !kind)
 					return;
 				const s32 cars = m.Read<s32>(race + 0x24), rank = IsDrift(m) ? RankInADrift(m, r.car) : m.Read<s8>(r.result + 10);
@@ -532,7 +568,7 @@ namespace GamePanels
 				const s32 laps = m.Read<s32>(race + 0xbe8), lap = m.Read<s8>(r.result + 9);
 				const float covered = m.Read<float>(r.result + 0x14);
 				f[Covered] = -1;
-				if (m.Read(ONE_WAY) != 0)
+				if (m.Read(m.at.OneWay()) != 0)
 				{
 					if (covered < 10)
 						f[Covered] = static_cast<s32>(std::clamp(covered, 0.0f, 1.0f) * 100);
@@ -548,7 +584,7 @@ namespace GamePanels
 					return;
 				f[Shown] |= SHOWS_CLOCK;
 				const s32 start = m.Read<s32>(r.result + 0x30 + first * 4);
-				f[LapTime] = start && start != NEVER ? std::max(Milliseconds(m.Read<s32>(CLOCK) - start), 0) : 0;
+				f[LapTime] = start && start != NEVER ? std::max(Milliseconds(m.Read<s32>(m.at.clock) - start), 0) : 0;
 				if (f[Laps] > 1)
 				{
 					f[Shown] |= SHOWS_BEST;
@@ -576,16 +612,16 @@ namespace GamePanels
 			}
 
 			/// The number of the map that the game has loaded, which is that of the track. Its races show their course in it.
-			u32 MapNumber(const Memory& m, u32 track)
+			u32 MapNumber(const Guest& m, u32 track)
 			{
-				const u32 number = m.Read(TRACK);
+				const u32 number = m.Read(m.at.track);
 				return number >= 1000 && number < 10000 && m.Read<u16>(track + 0x8a) == number ? number : 0;
 			}
 
 			/// A car in the race or in the city that the game's map shows, or 0.
-			u32 FindRival(const Memory& m, u32 id)
+			u32 FindRival(const Guest& m, u32 id)
 			{
-				const u32 cars = m.Object(CARS);
+				const u32 cars = m.Object(m.at.cars);
 				const s32 count = cars ? std::clamp(m.Read<s32>(cars + 0x18), 0, 24) : 0;
 				for (s32 i = 0; i < count; i++)
 				{
@@ -600,9 +636,10 @@ namespace GamePanels
 			/// some of them a turning leads to a point of another road, each for one direction. The game keeps the first and the
 			/// last point, and of what is between them only the turnings it comes by, with a bit on those to take. Empty when the
 			/// points do not lead there.
-			std::vector<Spot> FollowRoute(const Memory& m)
+			std::vector<Spot> FollowRoute(const Guest& m)
 			{
-				constexpr u32 route = 0x4ae460, roads = 0x52e0dc, point_size = 0x38, turning_size = 0x20;
+				const u32 route = m.at.way;
+				constexpr u32 point_size = 0x38, turning_size = 0x20;
 				struct Point
 				{
 					s32 road, index;
@@ -614,12 +651,12 @@ namespace GamePanels
 					u32 kind;
 					bool Turns() const { return kind >> 23 & 1; } // the way goes on against the order of the points, or with it again
 				};
-				const u32 turnings = m.Object(0x57345c), turning_count = m.Read(0x573460);
+				const u32 turnings = m.Object(m.at.track_data + 4), turning_count = m.Read(m.at.track_data + 8);
 				const s32 passed = m.Read<s8>(route + 0xb9);
-				if (m.Read(0x4acd84) != 2 || !turnings || turning_count > 0x2000 || passed < 0 || passed > 64)
+				if (m.Read(m.at.way_state) != 2 || !turnings || turning_count > 0x2000 || passed < 0 || passed > 64)
 					return {};
 
-				const auto road = [&](s32 number) { return number >= 0 && number < 0x800 ? m.Object(roads + number * 4) : 0; };
+				const auto road = [&](s32 number) { return number >= 0 && number < 0x800 ? m.Object(m.at.roads + number * 4) : 0; };
 				const auto address = [&](Point p) { return road(p.road) + 0x8c + p.index * point_size; };
 				const auto exists = [&](Point p) { return road(p.road) && p.index >= 0 && p.index < m.Read<s16>(road(p.road) + 0x34); };
 				const auto point = [&](u32 pointer) {
@@ -679,7 +716,7 @@ namespace GamePanels
 			}
 
 			/// The part of it that is still ahead of the player, with as many points as there is room for.
-			void ReadRoute(const Memory& m, const Square& map, float east, float north, Frame& f)
+			void ReadRoute(const Guest& m, const Square& map, float east, float north, Frame& f)
 			{
 				std::vector<Spot> way = FollowRoute(m);
 				if (way.size() < 2 || !std::ranges::all_of(way, [](const Spot& p) { return IsPlace(p.east, p.north); }))
@@ -705,20 +742,20 @@ namespace GamePanels
 
 			/// How far the small map is turned. The player chooses in the game's options whether it turns with his car or has the north
 			/// on top, once for races and once for driving around.
-			s32 MapTurn(const Memory& m, u32 car)
+			s32 MapTurn(const Guest& m, u32 car)
 			{
 				constexpr u8 turns = 2;
 				const float heading = m.Read<u16>(car + 0x424) * std::numbers::pi_v<float> / 32768;
-				return m.Read<u8>(m.Read(RACE_KIND) ? 0x4fb4e9 : 0x4fb4ea) == turns ? TurnToward(std::cos(heading), std::sin(heading)) : 0;
+				return m.Read<u8>(m.at.options + (m.Read(m.at.RaceKind()) ? 1 : 2)) == turns ? TurnToward(std::cos(heading), std::sin(heading)) : 0;
 			}
 
 			/// Where he is on the map, and what the game marks on its own.
-			void ReadMap(const Memory& m, u32 car, Frame& f)
+			void ReadMap(const Guest& m, u32 car, Frame& f)
 			{
 				// A drag has no map. Around the city there always is one, but the game makes it anew when there are other signs to show, and
 				// has none for a frame. That only takes the signs away.
-				const u32 minimap = m.Object(MINIMAP), track = m.Object(TRACK_DATA);
-				if (!minimap && m.Read(RACE_KIND))
+				const u32 minimap = m.Object(m.at.minimap), track = m.Object(m.at.track_data);
+				if (!minimap && m.Read(m.at.RaceKind()))
 					return;
 				const Square map{m.Read<float>(track + 0xac), m.Read<float>(track + 0xb0), m.Read<float>(track + 0xb4)};
 				const float east = m.Read<float>(car + 0x50), north = m.Read<float>(car + 0x54);
@@ -736,12 +773,12 @@ namespace GamePanels
 					RoadMark::StreetX, RoadMark::Drift, RoadMark::Sprint, RoadMark::League, RoadMark::OffRoad};
 				constexpr u32 first = 3, player = 4, first_place = 5, first_event = 12, last = 18;
 				static_assert(std::size(kinds) == last - first + 1);
-				const bool guided = m.Read(0x4fb43c) != 0;
+				const bool guided = m.Read(m.at.goal + 12) != 0;
 				if (guided && !f[Board])
 					ReadRoute(m, map, east, north, f);
 				const s32 most = f[Board] ? BOARD_AT / MARKER_SIZE : f[Route] ? ROUTE_AT / MARKER_SIZE : MARKER_COUNT;
-				const float goal_east = m.Read<float>(0x4fb430), goal_north = m.Read<float>(0x4fb434);
-				const bool chase = m.Read(MODE) == 1 && m.Read(0x4f3518) != 0; // then the others are not on the map
+				const float goal_east = m.Read<float>(m.at.goal), goal_north = m.Read<float>(m.at.goal + 4);
+				const bool chase = m.Read(m.at.mode) == 1 && m.Read(m.at.pursuit) != 0; // then the others are not on the map
 
 				u32 item = minimap ? m.Object(minimap) : 0;
 				for (int i = 0; i < 110 && item && item != minimap; i++, item = m.Object(item))
@@ -769,12 +806,14 @@ namespace GamePanels
 				}
 			}
 
-			bool Read(const Memory& m, Frame& f)
+			template <const Program& P>
+			bool Read(const Memory& memory, Frame& f)
 			{
+				const Guest m{memory, P};
 				const std::optional<Records> records = FindPlayer(m);
 				if (!records || !ReadCar(m, records->car, f))
 					return false;
-				f[Money] = m.Read(MODE) == 1 ? m.Read<s32>(0x4f9a64) : -1;
+				f[Money] = m.Read(m.at.mode) == 1 ? m.Read<s32>(m.at.bank) : -1;
 				if (f[Money] < -1 || f[Money] > 99'999'999)
 					return false;
 				ReadRace(m, *records, f);
@@ -785,8 +824,10 @@ namespace GamePanels
 			/// Each gauge has the bits that it shows for, which the game sets once and then only compares with those of the moment.
 			/// It does that when a bit has changed since the last time. So with each switch the gauge's bits among the last ones are
 			/// made different, and a bit that no gauge has among the wanted ones. The game writes both anew in its next frame.
-			std::vector<Switch> Switches(const Memory& m)
+			template <const Program& P>
+			std::vector<Switch> Switches(const Memory& memory)
 			{
+				const Guest m{memory, P};
 				struct Gauge
 				{
 					u32 items, place, high, bits;
@@ -794,8 +835,8 @@ namespace GamePanels
 				constexpr u32 dial = Bit(Item::Speed);
 				// The page has no table of the points in a drift.
 				const u32 table = Bit(Item::Rank) | (IsDrift(m) ? Bit(Item::Other) : 0);
-				const u32 player = m.Read(PLAYERS) == 1 ? m.Object(PLAYER) : 0, display = player ? m.Object(player + 0x9c0) : 0;
-				if (!display || m.Read(display + 0x7c) != DISPLAY_KIND)
+				const u32 player = m.Read(m.at.Players()) == 1 ? m.Object(m.at.player) : 0, display = player ? m.Object(player + 0x9c0) : 0;
+				if (!display || m.Read(display + 0x7c) != m.at.display_kind)
 					return {};
 				// The dial of a drag stays, for its light.
 				const Gauge gauges[] = {
@@ -828,12 +869,13 @@ namespace GamePanels
 			constexpr Texture CITY = {"city", 512, 512, 8, Layout::Upload, 0, 0};
 			constexpr u32 PIXELS = 512 * 512, PALETTE = 256 * 4;
 
+			template <const Program& P>
 			bool GatherMap(Bytes memory, Buffer& data)
 			{
 				const Memory m{memory};
 				char name[16];
-				std::snprintf(name, sizeof(name), "TRACKMAP%u", m.Read(TRACK) % 100000);
-				const u32 entry = FindPackedTexture(m, PACKS, name);
+				std::snprintf(name, sizeof(name), "TRACKMAP%u", m.Read(P.track) % 100000);
+				const u32 entry = FindPackedTexture(m, P.packs, name);
 				if (!entry || m.Read(entry + 0x44) != (512 << 16 | 512) || m.Read<u8>(entry + 0x4a) != 8)
 					return false;
 				const u32 pixels = m.Object(entry + 0x70), palette = m.Object(entry + 0x74);
@@ -855,8 +897,12 @@ namespace GamePanels
 					});
 			}
 
-			constexpr Drawing MAP = {GatherMap, DrawMap};
-			constexpr Texture TEXTURES[] = {{"city", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &MAP}};
+			template <const Program& P>
+			constexpr Drawing MAP = {GatherMap<P>, DrawMap};
+			template <const Program& P>
+			constexpr Texture TEXTURES[] = {{"city", 0, 0, 4, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &MAP<P>}};
+			template <const Program& P>
+			constexpr Panel PANEL = {.read = Read<P>, .memory = TEXTURES<P>, .switches = Switches<P>};
 		} // namespace Underground2
 
 		// ---- Most Wanted --------------------------------------------------------------------------------------------------
@@ -1450,11 +1496,8 @@ namespace GamePanels
 		} // namespace MostWanted
 	} // namespace
 
-	constexpr Panel UNDERGROUND_2_PANEL = {
-		.read = Underground2::Read,
-		.memory = Underground2::TEXTURES,
-		.switches = Underground2::Switches,
-	};
+	constexpr Panel UNDERGROUND_2_PANEL = Underground2::PANEL<Underground2::US>;
+	constexpr Panel UNDERGROUND_2_EUROPE_PANEL = Underground2::PANEL<Underground2::EUROPE>;
 	constexpr Panel MOST_WANTED_PANEL = {
 		.read = MostWanted::Read<false>,
 		.memory = MostWanted::TEXTURES,

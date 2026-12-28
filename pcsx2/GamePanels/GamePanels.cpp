@@ -126,6 +126,7 @@ namespace GamePanels
 			{"SLUS-20552", 0x20B19E49, Game::ViceCityEarlier, VICE_CITY_EARLIER_PANEL},
 			{"SLES-51061", 0x26954C46, Game::ViceCityEurope, VICE_CITY_EUROPE_PANEL},
 			{"SLUS-21267", 0x0518D275, Game::MostWantedBlack, MOST_WANTED_BLACK_PANEL}, // with the serial of the normal edition
+			{"SLES-52725", 0x0197EBD0, Game::Underground2Europe, UNDERGROUND_2_EUROPE_PANEL},
 		};
 	} // namespace
 

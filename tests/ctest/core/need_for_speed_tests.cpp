@@ -14,7 +14,10 @@ using namespace GamePanelTest;
 
 namespace
 {
-	constexpr Game GAME = Game::Underground2;
+	const Edition EDITIONS[] = {{"UnitedStates", Game::Underground2, {{0, 0}}},
+		{"Europe", Game::Underground2Europe,
+			{{0x475758, 0x46b890}, {0x4acd84, 0x4a2b84}, {0x5711dc, 0x566fec}, {0x571f38, 0x567d50}, {0x573458, 0x569210}}}};
+
 	constexpr u32 CAR = 0x810000, RESULT = 0x820000, MODEL = 0x830000, DISPLAY = 0x840000, GAUGES = 0x850000, MANAGER = 0x860000;
 	constexpr u32 BODY = 0x861000, ENGINE = 0x862000;
 	constexpr u32 MAP = 0x870000, MAP_TRACK = 0x871000, ITEMS = 0x872000, CARS = 0x880000, RIVALS = 0x881000;
@@ -25,62 +28,6 @@ namespace
 
 	/// A place on the made-up map, which is 1000 m wide, as the frame has it.
 	s32 At(float metres) { return static_cast<s32>(std::lround((metres / 1000 - 0.5f) * ROAD_MAP)); }
-
-	/// In the city, at (600, 300) of a map that starts at (0, 1000), facing north.
-	GuestMemory InTheCity()
-	{
-		GuestMemory mem;
-		mem.Put<u32>(0x5216f4, 6);
-		mem.Put<u32>(0x548624, 1);
-		mem.Put<u32>(0x510d50, 1);
-		mem.Put<u32>(0x548600, 4000);
-		mem.Put<u32>(0x573848, PLAYER);
-		mem.Put<u32>(0x5738f0, MANAGER);
-		mem.Put<u32>(MANAGER, 4);
-		mem.Put<u32>(PLAYER + 4, CAR);
-		mem.Put<u32>(PLAYER + 0x9c0, DISPLAY);
-		mem.Put<u64>(SHOWN, 0xc008200160041);
-		mem.Put<u32>(CAR + 0x18, PLAYER);
-		mem.Put<u32>(CAR + 0x1c, RESULT);
-		mem.Put<u32>(CAR + 0x14, 0x5486b0);
-		mem.Put<u32>(CAR + 0x10, 0x5486c0);
-		mem.Put<u32>(CAR + 0x20, MODEL);
-		mem.Put(MODEL + 0x1f4, 7000.0f);
-		mem.Put(MODEL + 0x1f8, 8000.0f);
-		mem.Put(CAR + 0x50, 600.0f);
-		mem.Put(CAR + 0x54, 300.0f);
-		mem.Put<u16>(CAR + 0x424, 0x4000);
-		mem.Put(CAR + 0x448, 30.0f);
-		mem.Put<u32>(CAR + 0x44c, 4);
-		mem.Put(CAR + 0x458, 5000.0f);
-		mem.Put<u32>(CAR + 0x46c, 4000);
-		mem.Put<u32>(CAR + 0x474, 1000);
-		mem.Put<u32>(RESULT, CAR);
-		mem.Put<u32>(0x4f9a64, 1234);
-		mem.Put<u8>(0x4fb4e8, 1);
-
-		mem.Put<u32>(DISPLAY + 0x7c, 0x475758);
-		mem.Put<u64>(DISPLAY, 0xc008200120041);
-		for (const auto& [place, bits] : std::initializer_list<std::pair<u32, u64>>{{0x10, 0x10000060}, {0x14, 0x10000060},
-				 {0x20, 0x4000000000000}, {0x18, 0x200}, {0x34, 0x508}, {0x38, 0x800000}, {0x78, 0x8000000000000}, {0x54, 1}})
-		{
-			mem.Put<u32>(DISPLAY + place, Gauge(place));
-			mem.Put<u32>(Gauge(place) + 8, 0x48eb78);
-			mem.Put<u64>(Gauge(place) + 0x10, bits);
-			mem.Put<u64>(Gauge(place) + 0x18, 0xc008200120041);
-		}
-
-		mem.Put<u32>(0x5711dc, MAP);
-		mem.Put<u32>(MAP, MAP); // no marks yet
-		mem.Put<u32>(MAP + 0x14, MAP_TRACK);
-		mem.Put<u32>(0x573458, MAP_TRACK);
-		mem.Put<s16>(MAP_TRACK + 0x8a, 4000);
-		mem.Put(MAP_TRACK + 0xac, 0.0f);
-		mem.Put(MAP_TRACK + 0xb0, 1000.0f);
-		mem.Put(MAP_TRACK + 0xb4, 1000.0f);
-		mem.Put<u32>(0x5737e0, CARS);
-		return mem;
-	}
 
 	/// Adds a mark to the front of the map's list. The kinds are the game's own numbers.
 	u32 AddItem(GuestMemory& mem, int number, u32 kind, float east, float north)
@@ -117,36 +64,6 @@ namespace
 		return car;
 	}
 
-	/// The second of three cars, in the second of four laps.
-	GuestMemory InARace()
-	{
-		GuestMemory mem = InTheCity();
-		mem.Put<u32>(0x548614, 1);
-		mem.Put<u32>(0x573a28, RACE);
-		mem.Put<u32>(RACE + 0x24, 3);
-		mem.Put<u32>(RACE + 0xbe8, 4);
-		mem.Put<u32>(0x5725e0, 400000);
-		mem.Put<u8>(RESULT + 9, 1);
-		mem.Put<u8>(RESULT + 10, 2);
-		mem.Put<u32>(RESULT + 0x30, 400000 - 4 * 12345);
-		mem.Put<u32>(RESULT + 0x6c, 4 * 65432);
-		const u32 table = Gauge(0x38);
-		mem.Put<u64>(table + 0x18, 0x800000);
-		mem.Put<u32>(table + 0x170, 4);
-		const char* const names[] = {"Scott", "Someone", "A name of more than sixteen"};
-		for (u32 i = 0; i < 3; i++)
-		{
-			// The rows are not in the order of the race.
-			const u32 row = table + 0x20 + (2 - i) * 0x34, racer = RACERS + i * 0x100;
-			mem.Put<u32>(table + 0x158 + i * 4, 2 - i);
-			mem.Put<u32>(row, i + 1);
-			mem.Put<s32>(row + 8, (s32(i) - 1) * 4 * 1500);
-			std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[row + 12]), names[i]);
-			mem.Put<u32>(RACE + 0xbd0 + i * 4, racer);
-		}
-		return mem;
-	}
-
 	struct Row
 	{
 		std::string name;
@@ -166,9 +83,200 @@ namespace
 		}
 		return rows;
 	}
+
+	constexpr u32 POINT = 0x38, FIRST_POINT = 0x8c;
+	u32 PointOf(u32 road, u32 index) { return ROADS + road * 0x1000 + FIRST_POINT + index * POINT; }
+
+	/// Adds a turning to a point of a road, and says which it is.
+	u32 AddTurning(GuestMemory& mem, u32 number, u32 road, u32 index, u32 to_road, u32 to_index, u32 kind)
+	{
+		const u32 at = TURNINGS + number * 0x20;
+		mem.Put<s16>(at + 4, to_index);
+		mem.Put<s16>(at + 6, index);
+		mem.Put<s16>(at + 8, to_road);
+		mem.Put<s16>(at + 10, road);
+		mem.Put<u32>(at + 12, kind);
+		mem.Put<u16>(PointOf(road, index) + 0x1c, number);
+		return number;
+	}
+
+	std::vector<std::pair<s32, s32>> Way(const Frame& f)
+	{
+		std::vector<std::pair<s32, s32>> way;
+		for (s32 i = 0; i < f[Route]; i++)
+			way.emplace_back(PointX(f[Points + ROUTE_AT + i]), PointY(f[Points + ROUTE_AT + i]));
+		return way;
+	}
+
+	constexpr u32 PACK = 0x900000, OTHER_PACK = 0x901000, HEADER = 0x902000, TABLE = 0x903000, ENTRY = 0x904000;
+	constexpr u32 PIXELS = 0x910000, PALETTE = 0x960000;
+
+	constexpr u64 WITH_ALL = 0xc000000840641;
+
+	class Underground2 : public EachEdition
+	{
+	protected:
+		/// In the city, at (600, 300) of a map that starts at (0, 1000), facing north.
+		GuestMemory InTheCity() const
+		{
+			GuestMemory mem;
+			mem.Put<u32>(Own(0x5216f4), 6);
+			mem.Put<u32>(Own(0x548624), 1);
+			mem.Put<u32>(Own(0x510d50), 1);
+			mem.Put<u32>(Own(0x548600), 4000);
+			mem.Put<u32>(Own(0x573848), PLAYER);
+			mem.Put<u32>(Own(0x5738f0), MANAGER);
+			mem.Put<u32>(MANAGER, 4);
+			mem.Put<u32>(PLAYER + 4, CAR);
+			mem.Put<u32>(PLAYER + 0x9c0, DISPLAY);
+			mem.Put<u64>(SHOWN, 0xc008200160041);
+			mem.Put<u32>(CAR + 0x18, PLAYER);
+			mem.Put<u32>(CAR + 0x1c, RESULT);
+			mem.Put<u32>(CAR + 0x14, 0x5486b0);
+			mem.Put<u32>(CAR + 0x10, 0x5486c0);
+			mem.Put<u32>(CAR + 0x20, MODEL);
+			mem.Put(MODEL + 0x1f4, 7000.0f);
+			mem.Put(MODEL + 0x1f8, 8000.0f);
+			mem.Put(CAR + 0x50, 600.0f);
+			mem.Put(CAR + 0x54, 300.0f);
+			mem.Put<u16>(CAR + 0x424, 0x4000);
+			mem.Put(CAR + 0x448, 30.0f);
+			mem.Put<u32>(CAR + 0x44c, 4);
+			mem.Put(CAR + 0x458, 5000.0f);
+			mem.Put<u32>(CAR + 0x46c, 4000);
+			mem.Put<u32>(CAR + 0x474, 1000);
+			mem.Put<u32>(RESULT, CAR);
+			mem.Put<u32>(Own(0x4f9a64), 1234);
+			mem.Put<u8>(Own(0x4fb4e8), 1);
+
+			mem.Put<u32>(DISPLAY + 0x7c, Own(0x475758));
+			mem.Put<u64>(DISPLAY, 0xc008200120041);
+			for (const auto& [place, bits] : std::initializer_list<std::pair<u32, u64>>{{0x10, 0x10000060}, {0x14, 0x10000060},
+					 {0x20, 0x4000000000000}, {0x18, 0x200}, {0x34, 0x508}, {0x38, 0x800000}, {0x78, 0x8000000000000}, {0x54, 1}})
+			{
+				mem.Put<u32>(DISPLAY + place, Gauge(place));
+				mem.Put<u32>(Gauge(place) + 8, 0x48eb78);
+				mem.Put<u64>(Gauge(place) + 0x10, bits);
+				mem.Put<u64>(Gauge(place) + 0x18, 0xc008200120041);
+			}
+
+			mem.Put<u32>(Own(0x5711dc), MAP);
+			mem.Put<u32>(MAP, MAP); // no marks yet
+			mem.Put<u32>(MAP + 0x14, MAP_TRACK);
+			mem.Put<u32>(Own(0x573458), MAP_TRACK);
+			mem.Put<s16>(MAP_TRACK + 0x8a, 4000);
+			mem.Put(MAP_TRACK + 0xac, 0.0f);
+			mem.Put(MAP_TRACK + 0xb0, 1000.0f);
+			mem.Put(MAP_TRACK + 0xb4, 1000.0f);
+			mem.Put<u32>(Own(0x5737e0), CARS);
+			return mem;
+		}
+
+		/// The second of three cars, in the second of four laps.
+		GuestMemory InARace() const
+		{
+			GuestMemory mem = InTheCity();
+			mem.Put<u32>(Own(0x548614), 1);
+			mem.Put<u32>(Own(0x573a28), RACE);
+			mem.Put<u32>(RACE + 0x24, 3);
+			mem.Put<u32>(RACE + 0xbe8, 4);
+			mem.Put<u32>(Own(0x5725e0), 400000);
+			mem.Put<u8>(RESULT + 9, 1);
+			mem.Put<u8>(RESULT + 10, 2);
+			mem.Put<u32>(RESULT + 0x30, 400000 - 4 * 12345);
+			mem.Put<u32>(RESULT + 0x6c, 4 * 65432);
+			const u32 table = Gauge(0x38);
+			mem.Put<u64>(table + 0x18, 0x800000);
+			mem.Put<u32>(table + 0x170, 4);
+			const char* const names[] = {"Scott", "Someone", "A name of more than sixteen"};
+			for (u32 i = 0; i < 3; i++)
+			{
+				// The rows are not in the order of the race.
+				const u32 row = table + 0x20 + (2 - i) * 0x34, racer = RACERS + i * 0x100;
+				mem.Put<u32>(table + 0x158 + i * 4, 2 - i);
+				mem.Put<u32>(row, i + 1);
+				mem.Put<s32>(row + 8, (s32(i) - 1) * 4 * 1500);
+				std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[row + 12]), names[i]);
+				mem.Put<u32>(RACE + 0xbd0 + i * 4, racer);
+			}
+			return mem;
+		}
+
+		/// Road 0 goes east at 300 m north and ends in road 1, which goes on to the east. From its middle a turning leads north,
+		/// to the far end of road 2, whose points come from there.
+		GuestMemory WithARoute() const
+		{
+			GuestMemory mem = InTheCity();
+			mem.Put<u32>(Own(0x57345c), TURNINGS);
+			mem.Put<u32>(Own(0x573460), 10);
+			const auto road = [&](u32 number, float east, float north, float x, float y) {
+				mem.Put<u32>(Own(0x52e0dc) + number * 4, ROADS + number * 0x1000);
+				mem.Put<s16>(ROADS + number * 0x1000 + 0x34, 5);
+				for (u32 i = 0; i < 5; i++)
+				{
+					mem.Put(PointOf(number, i), east + x * i);
+					mem.Put(PointOf(number, i) + 4, north + y * i);
+					mem.Put<u32>(PointOf(number, i) + 0xc, 0xabcd0000 | number);
+					mem.Put<u32>(PointOf(number, i) + 0x1c, 0xffffffff);
+				}
+			};
+			road(0, 500, 300, 20, 0);
+			road(1, 600, 300, 20, 0);
+			road(2, 650, 500, 0, -40);
+			constexpr u32 forward = 0, backward = 1 << 18, turns = 1 << 23, end = 2, crossing = 4;
+			AddTurning(mem, 1, 0, 4, 1, 0, forward | end);
+			AddTurning(mem, 2, 1, 1, 0, 2, forward | crossing); // he comes by it
+			AddTurning(mem, 3, 1, 2, 2, 4, forward | turns | crossing); // and takes this one
+			AddTurning(mem, 4, 1, 4, 0, 0, backward | end);
+			mem.Put<u32>(Own(0x4fb43c), 1);
+			mem.Put<u32>(Own(0x4acd84), 2);
+			mem.Put<u32>(Own(0x4ae460), PointOf(0, 0));
+			mem.Put<u32>(Own(0x4ae464), PointOf(2, 1));
+			mem.Put<u16>(Own(0x4ae460) + 0x38, 2);
+			mem.Put<u16>(Own(0x4ae460) + 0x3a, 0x2000 | 3);
+			mem.Put<u8>(Own(0x4ae460) + 0xb9, 2);
+			return mem;
+		}
+
+		GuestMemory WithAllGauges() const
+		{
+			GuestMemory mem = InARace();
+			mem.Put(SHOWN, WITH_ALL);
+			mem.Put(DISPLAY, WITH_ALL);
+			return mem;
+		}
+
+		/// The map is in the second pack of the list.
+		GuestMemory WithTheMap(GSLocalMemory& gs) const
+		{
+			GuestMemory mem;
+			mem.Put<u32>(Own(0x548600), 4001);
+			mem.Put(Own(0x56fa58), OTHER_PACK);
+			mem.Put(OTHER_PACK, PACK);
+			mem.Put<u32>(PACK, Own(0x56fa58));
+			PutText(mem, OTHER_PACK + 8, "TRACKMAP4000");
+			PutText(mem, PACK + 8, "TRACKMAP4001");
+			mem.Put(PACK + 0x70, HEADER);
+			mem.Put(HEADER + 0x70, PACK);
+			mem.Put(HEADER + 0x74, TABLE);
+			mem.Put(TABLE + 4, ENTRY);
+			PutText(mem, ENTRY + 0xc, "TRACKMAP4001");
+			mem.Put<u16>(ENTRY + 0x44, 512);
+			mem.Put<u16>(ENTRY + 0x46, 512);
+			mem.Put<u8>(ENTRY + 0x4a, 8);
+			mem.Put(ENTRY + 0x70, PIXELS);
+			mem.Put(ENTRY + 0x74, PALETTE);
+			const std::vector<u8> pixels = UploadPixels(gs, 512, 512, 8), palette = LinearPalette(8);
+			std::copy(pixels.begin(), pixels.end(), mem.Bytes().begin() + PIXELS);
+			std::copy(palette.begin(), palette.end(), mem.Bytes().begin() + PALETTE);
+			return mem;
+		}
+	};
 } // namespace
 
-TEST(GamePanels, Underground2ReadsTheCarInTheCity)
+INSTANTIATE_TEST_SUITE_P(GamePanels, Underground2, testing::ValuesIn(EDITIONS), NameOfEdition);
+
+TEST_P(Underground2, ReadsTheCarInTheCity)
 {
 	const Frame f = InTheCity().Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
@@ -188,7 +296,7 @@ TEST(GamePanels, Underground2ReadsTheCarInTheCity)
 	EXPECT_EQ(f[Facing], 0);
 }
 
-TEST(GamePanels, Underground2TurnsThePlayerFromEastAgainstTheClock)
+TEST_P(Underground2, TurnsThePlayerFromEastAgainstTheClock)
 {
 	GuestMemory mem = InTheCity();
 	mem.Put<u16>(CAR + 0x424, 0);
@@ -199,10 +307,10 @@ TEST(GamePanels, Underground2TurnsThePlayerFromEastAgainstTheClock)
 	EXPECT_EQ(mem.Read(GAME)[Facing], 180);
 }
 
-TEST(GamePanels, Underground2TurnsItsMapWhenThePlayerWantsIt)
+TEST_P(Underground2, TurnsItsMapWhenThePlayerWantsIt)
 {
-	constexpr u32 IN_RACES = 0x4fb4e9, IN_THE_CITY = 0x4fb4ea;
-	const auto turned = [](GuestMemory mem, u32 option, u8 value, u16 heading) {
+	const u32 IN_RACES = Own(0x4fb4e9), IN_THE_CITY = Own(0x4fb4ea);
+	const auto turned = [this](GuestMemory mem, u32 option, u8 value, u16 heading) {
 		mem.Put(option, value);
 		mem.Put(CAR + 0x424, heading);
 		return mem.Read(GAME)[Turned];
@@ -218,10 +326,10 @@ TEST(GamePanels, Underground2TurnsItsMapWhenThePlayerWantsIt)
 	}
 }
 
-TEST(GamePanels, Underground2HasTheGamesUnitsAndGears)
+TEST_P(Underground2, HasTheGamesUnitsAndGears)
 {
 	GuestMemory mem = InTheCity();
-	mem.Put<u8>(0x4fb4e8, 0);
+	mem.Put<u8>(Own(0x4fb4e8), 0);
 	mem.Put<u32>(CAR + 0x44c, 1);
 	Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Miles], 1);
@@ -233,7 +341,7 @@ TEST(GamePanels, Underground2HasTheGamesUnitsAndGears)
 	EXPECT_EQ(f[Gear], 0);
 }
 
-TEST(GamePanels, Underground2ShowsATurboAndABottleOnlyInACarThatHasThem)
+TEST_P(Underground2, ShowsATurboAndABottleOnlyInACarThatHasThem)
 {
 	GuestMemory mem = InTheCity();
 	mem.Put<u32>(CAR + 0x46c, 0);
@@ -252,7 +360,7 @@ TEST(GamePanels, Underground2ShowsATurboAndABottleOnlyInACarThatHasThem)
 	EXPECT_EQ(f[Boost], 0);
 }
 
-TEST(GamePanels, Underground2MarksWhatTheGameHasOnItsMap)
+TEST_P(Underground2, MarksWhatTheGameHasOnItsMap)
 {
 	GuestMemory mem = InTheCity();
 	AddItem(mem, 0, 1, 1, 1); // the line where a race starts
@@ -272,7 +380,7 @@ TEST(GamePanels, Underground2MarksWhatTheGameHasOnItsMap)
 	EXPECT_EQ(static_cast<u32>(f[Points + 3]), 0x11223300 | ROAD_DONE | static_cast<u32>(RoadMark::Drag));
 }
 
-TEST(GamePanels, Underground2MarksOnlyTheCarsThatTheGameMarks)
+TEST_P(Underground2, MarksOnlyTheCarsThatTheGameMarks)
 {
 	GuestMemory mem = InTheCity();
 	const u32 item = AddItem(mem, 0, 3, 0, 0), car = AddCar(mem, 0, 100, 500, 400);
@@ -293,19 +401,19 @@ TEST(GamePanels, Underground2MarksOnlyTheCarsThatTheGameMarks)
 	without(car + 0x570, u8(0), "not in the world");
 	without(car + 0x9c8, u32(1), "out");
 	without(car + 10, u16(5), "another car");
-	without(0x4f3518, u32(1), "a drive with nobody else on the map");
+	without(Own(0x4f3518), u32(1), "a drive with nobody else on the map");
 }
 
-TEST(GamePanels, Underground2PutsTheGoalFirst)
+TEST_P(Underground2, PutsTheGoalFirst)
 {
 	GuestMemory mem = InTheCity();
 	AddItem(mem, 0, 12, 100, 200);
 	AddItem(mem, 1, 6, 700, 800);
 	AddItem(mem, 2, 11, 300, 300);
-	mem.Put(0x4fb430, 101.0f); // where he can stop, next to it
-	mem.Put(0x4fb434, 199.0f);
+	mem.Put(Own(0x4fb430), 101.0f); // where he can stop, next to it
+	mem.Put(Own(0x4fb434), 199.0f);
 	EXPECT_EQ(mem.Read(GAME)[Points + 1] & ROAD_GOAL, 0u);
-	mem.Put<u32>(0x4fb43c, 1);
+	mem.Put<u32>(Own(0x4fb43c), 1);
 	const Frame f = mem.Read(GAME);
 	ASSERT_EQ(f[Nearby], 3);
 	EXPECT_EQ(f[Points + 1] & 0xff, static_cast<s32>(ROAD_GOAL | static_cast<u32>(RoadMark::Circuit)));
@@ -315,70 +423,7 @@ TEST(GamePanels, Underground2PutsTheGoalFirst)
 	EXPECT_EQ(f[Route], 0) << "it has not found a way yet";
 }
 
-namespace
-{
-	constexpr u32 POINT = 0x38, FIRST_POINT = 0x8c;
-	u32 PointOf(u32 road, u32 index) { return ROADS + road * 0x1000 + FIRST_POINT + index * POINT; }
-
-	/// Adds a turning to a point of a road, and says which it is.
-	u32 AddTurning(GuestMemory& mem, u32 number, u32 road, u32 index, u32 to_road, u32 to_index, u32 kind)
-	{
-		const u32 at = TURNINGS + number * 0x20;
-		mem.Put<s16>(at + 4, to_index);
-		mem.Put<s16>(at + 6, index);
-		mem.Put<s16>(at + 8, to_road);
-		mem.Put<s16>(at + 10, road);
-		mem.Put<u32>(at + 12, kind);
-		mem.Put<u16>(PointOf(road, index) + 0x1c, number);
-		return number;
-	}
-
-	/// Road 0 goes east at 300 m north and ends in road 1, which goes on to the east. From its middle a turning leads north,
-	/// to the far end of road 2, whose points come from there.
-	GuestMemory WithARoute()
-	{
-		GuestMemory mem = InTheCity();
-		mem.Put<u32>(0x57345c, TURNINGS);
-		mem.Put<u32>(0x573460, 10);
-		const auto road = [&](u32 number, float east, float north, float x, float y) {
-			mem.Put<u32>(0x52e0dc + number * 4, ROADS + number * 0x1000);
-			mem.Put<s16>(ROADS + number * 0x1000 + 0x34, 5);
-			for (u32 i = 0; i < 5; i++)
-			{
-				mem.Put(PointOf(number, i), east + x * i);
-				mem.Put(PointOf(number, i) + 4, north + y * i);
-				mem.Put<u32>(PointOf(number, i) + 0xc, 0xabcd0000 | number);
-				mem.Put<u32>(PointOf(number, i) + 0x1c, 0xffffffff);
-			}
-		};
-		road(0, 500, 300, 20, 0);
-		road(1, 600, 300, 20, 0);
-		road(2, 650, 500, 0, -40);
-		constexpr u32 forward = 0, backward = 1 << 18, turns = 1 << 23, end = 2, crossing = 4;
-		AddTurning(mem, 1, 0, 4, 1, 0, forward | end);
-		AddTurning(mem, 2, 1, 1, 0, 2, forward | crossing); // he comes by it
-		AddTurning(mem, 3, 1, 2, 2, 4, forward | turns | crossing); // and takes this one
-		AddTurning(mem, 4, 1, 4, 0, 0, backward | end);
-		mem.Put<u32>(0x4fb43c, 1);
-		mem.Put<u32>(0x4acd84, 2);
-		mem.Put<u32>(0x4ae460, PointOf(0, 0));
-		mem.Put<u32>(0x4ae464, PointOf(2, 1));
-		mem.Put<u16>(0x4ae460 + 0x38, 2);
-		mem.Put<u16>(0x4ae460 + 0x3a, 0x2000 | 3);
-		mem.Put<u8>(0x4ae460 + 0xb9, 2);
-		return mem;
-	}
-
-	std::vector<std::pair<s32, s32>> Way(const Frame& f)
-	{
-		std::vector<std::pair<s32, s32>> way;
-		for (s32 i = 0; i < f[Route]; i++)
-			way.emplace_back(PointX(f[Points + ROUTE_AT + i]), PointY(f[Points + ROUTE_AT + i]));
-		return way;
-	}
-} // namespace
-
-TEST(GamePanels, Underground2FollowsTheGamesRouteToTheGoal)
+TEST_P(Underground2, FollowsTheGamesRouteToTheGoal)
 {
 	GuestMemory mem = WithARoute();
 	// From next to the player on. The points on a straight road between two others are left out.
@@ -389,7 +434,7 @@ TEST(GamePanels, Underground2FollowsTheGamesRouteToTheGoal)
 	EXPECT_EQ(Way(mem.Read(GAME)), (Ways{{At(510), At(300)}, {At(640), At(300)}, {At(650), At(340)}, {At(650), At(460)}}));
 }
 
-TEST(GamePanels, Underground2HasNoRouteThatDoesNotHoldTogether)
+TEST_P(Underground2, HasNoRouteThatDoesNotHoldTogether)
 {
 	const GuestMemory mem = WithARoute();
 	const auto without = [&](u32 address, auto value, const char* what) {
@@ -399,26 +444,26 @@ TEST(GamePanels, Underground2HasNoRouteThatDoesNotHoldTogether)
 		EXPECT_EQ(f[Valid], 1) << what;
 		EXPECT_EQ(f[Route], 0) << what;
 	};
-	without(0x4fb43c, u32(0), "the navigation is off");
-	without(0x4acd84, u32(1), "it is still looking");
-	without(0x4ae460, u32(0), "no start");
-	without(0x4ae460, u32(PLAYER), "a start that is no point of a road");
-	without(0x4ae464, PointOf(1, 0), "a goal that it does not come to");
-	without(0x4ae460 + 0x38, u16(4), "a turning that it does not come by");
-	without(0x4ae460 + 0x3a, u16(0x2000 | 9), "a turning that nothing leads to");
-	without(0x4ae460 + 0x3a, u16(0x2000 | 0x1000), "a turning that does not exist");
-	without(0x4ae460 + 0xb9, u8(65), "too many turnings");
-	without(0x4ae460 + 0xb9, u8(0xff), "less than none");
-	without(0x573460, u32(0x10000), "a network that is too large");
+	without(Own(0x4fb43c), u32(0), "the navigation is off");
+	without(Own(0x4acd84), u32(1), "it is still looking");
+	without(Own(0x4ae460), u32(0), "no start");
+	without(Own(0x4ae460), u32(PLAYER), "a start that is no point of a road");
+	without(Own(0x4ae464), PointOf(1, 0), "a goal that it does not come to");
+	without(Own(0x4ae460) + 0x38, u16(4), "a turning that it does not come by");
+	without(Own(0x4ae460) + 0x3a, u16(0x2000 | 9), "a turning that nothing leads to");
+	without(Own(0x4ae460) + 0x3a, u16(0x2000 | 0x1000), "a turning that does not exist");
+	without(Own(0x4ae460) + 0xb9, u8(65), "too many turnings");
+	without(Own(0x4ae460) + 0xb9, u8(0xff), "less than none");
+	without(Own(0x573460), u32(0x10000), "a network that is too large");
 	without(PointOf(2, 3), NOT_A_NUMBER, "a point that is nowhere");
 }
 
-TEST(GamePanels, Underground2ThinsALongRoute)
+TEST_P(Underground2, ThinsALongRoute)
 {
 	GuestMemory mem = WithARoute();
-	mem.Put<u8>(0x4ae460 + 0xb9, 0);
+	mem.Put<u8>(Own(0x4ae460) + 0xb9, 0);
 	mem.Put<s16>(ROADS + 0x34, 64);
-	mem.Put<u32>(0x4ae464, PointOf(0, 63));
+	mem.Put<u32>(Own(0x4ae464), PointOf(0, 63));
 	for (u32 i = 0; i < 64; i++)
 	{
 		// A winding road.
@@ -436,7 +481,7 @@ TEST(GamePanels, Underground2ThinsALongRoute)
 	EXPECT_EQ(way.back(), std::pair(At(730), At(310)));
 }
 
-TEST(GamePanels, Underground2MakesRoomForTheRoute)
+TEST_P(Underground2, MakesRoomForTheRoute)
 {
 	GuestMemory mem = WithARoute();
 	for (int i = 0; i < 30; i++)
@@ -444,12 +489,12 @@ TEST(GamePanels, Underground2MakesRoomForTheRoute)
 	Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Nearby] * 2, static_cast<s32>(ROUTE_AT));
 	EXPECT_EQ(f[Route], 4);
-	mem.Put<u32>(0x4fb43c, 0);
+	mem.Put<u32>(Own(0x4fb43c), 0);
 	f = mem.Read(GAME);
 	EXPECT_EQ(f[Nearby], 30);
 }
 
-TEST(GamePanels, Underground2ReadsARace)
+TEST_P(Underground2, ReadsARace)
 {
 	const Frame f = InARace().Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
@@ -463,9 +508,9 @@ TEST(GamePanels, Underground2ReadsARace)
 	EXPECT_EQ(Table(f), (std::vector<Row>{{"Scott", -1500, 0}, {"Someone", 0, 1}, {"A name of more t", 1500, 0}}));
 }
 
-TEST(GamePanels, Underground2HasNoNitrousOnShortTracks)
+TEST_P(Underground2, HasNoNitrousOnShortTracks)
 {
-	for (const u32 kind : {0x548644, 0x573a04, 0x548658, 0x573a0c})
+	for (const u32 kind : {Own(0x548644), Own(0x573a04), Own(0x548658), Own(0x573a0c)})
 	{
 		GuestMemory mem = InTheCity();
 		mem.Put<u32>(kind, 1);
@@ -473,25 +518,25 @@ TEST(GamePanels, Underground2HasNoNitrousOnShortTracks)
 	}
 }
 
-TEST(GamePanels, Underground2StaysInTheLastLapAtTheEnd)
+TEST_P(Underground2, StaysInTheLastLapAtTheEnd)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u8>(RESULT + 9, 4);
 	EXPECT_EQ(mem.Read(GAME)[Lap], 4);
 }
 
-TEST(GamePanels, Underground2HasNoMapOfAnotherTrack)
+TEST_P(Underground2, HasNoMapOfAnotherTrack)
 {
 	GuestMemory mem = InTheCity();
 	mem.Put<s16>(MAP_TRACK + 0x8a, 4001);
 	EXPECT_EQ(mem.Read(GAME)[Scene], 0);
 }
 
-TEST(GamePanels, Underground2RanksByPointsInADrift)
+TEST_P(Underground2, RanksByPointsInADrift)
 {
 	GuestMemory mem = InARace();
-	constexpr u32 LIST = 0x571f38, ENTRIES = 0x8f0000;
-	mem.Put<u32>(0x548644, 1);
+	const u32 LIST = Own(0x571f38), ENTRIES = 0x8f0000;
+	mem.Put<u32>(Own(0x548644), 1);
 	mem.Put<u16>(CAR + 10, 7);
 	const auto link = [&](std::vector<u32> drivers) {
 		u32 at = LIST;
@@ -516,20 +561,20 @@ TEST(GamePanels, Underground2RanksByPointsInADrift)
 	EXPECT_EQ(mem.Read(GAME)[Shown] & SHOWS_RANK, 0);
 }
 
-TEST(GamePanels, Underground2HasTheTableAsLongAsTheGameHasIt)
+TEST_P(Underground2, HasTheTableAsLongAsTheGameHasIt)
 {
 	const GuestMemory mem = InARace();
 	GuestMemory other = mem;
 	other.Put<u64>(Gauge(0x38) + 0x18, 0x40);
 	EXPECT_EQ(other.Read(GAME)[Board], 0);
 	other = mem;
-	other.Put<u32>(0x548644, 1); // points in a drift
+	other.Put<u32>(Own(0x548644), 1); // points in a drift
 	EXPECT_EQ(other.Read(GAME)[Board], 0);
 	other = mem;
 	other.Put<u16>(RACERS + 0x10, 3); // the first one is out
 	EXPECT_EQ(Table(other.Read(GAME)), (std::vector<Row>{{"Scott", BOARD_NO_GAP, 0}, {"Someone", 0, 1}, {"A name of more t", 1500, 0}}));
 	other = mem;
-	other.Put<u32>(0x548614, 7); // percentages in a race of the league
+	other.Put<u32>(Own(0x548614), 7); // percentages in a race of the league
 	EXPECT_EQ(Table(other.Read(GAME))[0], (Row{"Scott", BOARD_NO_GAP, 0}));
 	EXPECT_EQ(other.Read(GAME)[Shown] & SHOWS_LAP, 0);
 	EXPECT_EQ(other.Read(GAME)[Covered], -1);
@@ -538,10 +583,10 @@ TEST(GamePanels, Underground2HasTheTableAsLongAsTheGameHasIt)
 	EXPECT_EQ(other.Read(GAME)[Board], 1);
 }
 
-TEST(GamePanels, Underground2MeasuresARaceToAnotherPlaceInPercent)
+TEST_P(Underground2, MeasuresARaceToAnotherPlaceInPercent)
 {
 	GuestMemory mem = InARace();
-	mem.Put<u32>(0x548618, 1);
+	mem.Put<u32>(Own(0x548618), 1);
 	mem.Put(RESULT + 0x14, 0.42f);
 	const Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Covered], 42);
@@ -550,10 +595,10 @@ TEST(GamePanels, Underground2MeasuresARaceToAnotherPlaceInPercent)
 }
 
 // The display of a drag has no usual dial, but one with a light for the moment to shift, which the page does not have.
-TEST(GamePanels, Underground2KeepsTheDialOfADrag)
+TEST_P(Underground2, KeepsTheDialOfADrag)
 {
 	GuestMemory mem = InARace();
-	mem.Put<u32>(0x548618, 1);
+	mem.Put<u32>(Own(0x548618), 1);
 	mem.Put(RESULT + 0x14, 0.42f);
 	mem.Put<u32>(DISPLAY + 0x10, 0);
 	mem.Put(DISPLAY + 0x2c, Gauge(0x2c));
@@ -575,7 +620,7 @@ TEST(GamePanels, Underground2KeepsTheDialOfADrag)
 	EXPECT_EQ(mem.Bytes()[Gauge(0x18) + 0x13], before[Gauge(0x18) + 0x13]);
 }
 
-TEST(GamePanels, Underground2WaitsForTheStart)
+TEST_P(Underground2, WaitsForTheStart)
 {
 	GuestMemory mem = InARace();
 	mem.Put<u8>(RESULT + 9, 0);
@@ -587,13 +632,13 @@ TEST(GamePanels, Underground2WaitsForTheStart)
 	EXPECT_EQ(f[BestLap], -1);
 }
 
-TEST(GamePanels, Underground2Rejects)
+TEST_P(Underground2, Rejects)
 {
 	const GuestMemory good = InTheCity();
 	ASSERT_EQ(good.Read(GAME)[Valid], 1);
-	ExpectRejected<u32>(good, GAME, 0x5216f4, 3, "in the menus");
-	ExpectRejected<u32>(good, GAME, 0x548624, 2, "two players");
-	ExpectRejected<u32>(good, GAME, 0x573848, 0, "no player");
+	ExpectRejected<u32>(good, GAME, Own(0x5216f4), 3, "in the menus");
+	ExpectRejected<u32>(good, GAME, Own(0x548624), 2, "two players");
+	ExpectRejected<u32>(good, GAME, Own(0x573848), 0, "no player");
 	ExpectRejected<u32>(good, GAME, PLAYER + 4, 0, "no car");
 	ExpectRejected<u32>(good, GAME, PLAYER + 0x9c0, 0, "no display");
 	ExpectRejected<u32>(good, GAME, DISPLAY + 0x7c, 0x475750, "something else in the display's place");
@@ -601,17 +646,17 @@ TEST(GamePanels, Underground2Rejects)
 	ExpectRejected<u32>(good, GAME, RESULT, CAR + 0x10, "the result of another car");
 	ExpectRejected<u64>(good, GAME, SHOWN, 0, "a menu, a film or a message");
 	ExpectRejected<u32>(good, GAME, MANAGER, 6, "not driving yet");
-	ExpectRejected<u32>(good, GAME, 0x5738f0, 0, "nothing is going on");
+	ExpectRejected<u32>(good, GAME, Own(0x5738f0), 0, "nothing is going on");
 	ExpectRejected(good, GAME, CAR + 0x448, NOT_A_NUMBER, "speed is not a number");
 	ExpectRejected(good, GAME, CAR + 0x448, 250.0f, "impossible speed");
 	ExpectRejected<u32>(good, GAME, CAR + 0x44c, 9, "no such gear");
 	ExpectRejected(good, GAME, CAR + 0x458, NOT_A_NUMBER, "revs are not a number");
 	ExpectRejected(good, GAME, MODEL + 0x1f8, 0.0f, "a dial without an end");
 	ExpectRejected(good, GAME, MODEL + 0x1f4, 12000.0f, "a red line beyond the dial");
-	ExpectRejected<u32>(good, GAME, 0x4f9a64, 0x7fffffff, "too much money");
+	ExpectRejected<u32>(good, GAME, Own(0x4f9a64), 0x7fffffff, "too much money");
 }
 
-TEST(GamePanels, Underground2DrivesOnWithoutAMap)
+TEST_P(Underground2, DrivesOnWithoutAMap)
 {
 	const GuestMemory good = InTheCity();
 	const auto without = [&](u32 address, auto value) {
@@ -622,17 +667,17 @@ TEST(GamePanels, Underground2DrivesOnWithoutAMap)
 		EXPECT_EQ(f[Scene], 0);
 		EXPECT_EQ(f[Nearby], 0);
 	};
-	without(0x573458, u32(0));
+	without(Own(0x573458), u32(0));
 	without(MAP_TRACK + 0xb4, 0.0f);
 	without(MAP_TRACK + 0xb4, NOT_A_NUMBER);
 	without(CAR + 0x50, NOT_A_NUMBER);
 	GuestMemory drag = InARace();
 	EXPECT_NE(drag.Read(GAME)[Scene], 0);
-	drag.Put<u32>(0x5711dc, 0);
+	drag.Put<u32>(Own(0x5711dc), 0);
 	EXPECT_EQ(drag.Read(GAME)[Scene], 0);
 }
 
-TEST(GamePanels, Underground2KeepsItsMapWhileTheGameMakesANewOne)
+TEST_P(Underground2, KeepsItsMapWhileTheGameMakesANewOne)
 {
 	// Around the city the game makes its small map anew when there are other signs to show. It has none for a frame, or one that is wiped.
 	GuestMemory mem = InTheCity();
@@ -647,7 +692,7 @@ TEST(GamePanels, Underground2KeepsItsMapWhileTheGameMakesANewOne)
 	mem.Put<u32>(MAP, 0xeeeeeeee);
 	mem.Put<u32>(MAP + 0x14, 0xeeeeeeee);
 	expect_the_same("wiped");
-	mem.Put<u32>(0x5711dc, 0);
+	mem.Put<u32>(Own(0x5711dc), 0);
 	expect_the_same("none");
 }
 
@@ -706,18 +751,9 @@ namespace
 		std::map<u32, bool> m_visible;
 	};
 
-	constexpr u64 WITH_ALL = 0xc000000840641;
-
-	GuestMemory WithAllGauges()
-	{
-		GuestMemory mem = InARace();
-		mem.Put(SHOWN, WITH_ALL);
-		mem.Put(DISPLAY, WITH_ALL);
-		return mem;
-	}
 } // namespace
 
-TEST(GamePanels, Underground2sGaugesLeaveTheScreenAndComeBack)
+TEST_P(Underground2, GaugesLeaveTheScreenAndComeBack)
 {
 	GuestMemory mem = WithAllGauges();
 	const std::vector<u8> before = mem.Bytes();
@@ -743,7 +779,7 @@ TEST(GamePanels, Underground2sGaugesLeaveTheScreenAndComeBack)
 	EXPECT_EQ(mem.Bytes(), before);
 }
 
-TEST(GamePanels, Underground2sGaugesLeaveOneAfterTheOtherInOneFrame)
+TEST_P(Underground2, GaugesLeaveOneAfterTheOtherInOneFrame)
 {
 	GuestMemory mem = WithAllGauges();
 	Display game(mem, WITH_ALL);
@@ -754,9 +790,9 @@ TEST(GamePanels, Underground2sGaugesLeaveOneAfterTheOtherInOneFrame)
 	EXPECT_EQ(game.Run(), (std::vector<u32>{0x10, 0x14, 0x18, 0x20, 0x34, 0x38}));
 }
 
-TEST(GamePanels, Underground2sGaugesGoWithTheirItems)
+TEST_P(Underground2, GaugesGoWithTheirItems)
 {
-	const auto left = [](u32 items) {
+	const auto left = [this](u32 items) {
 		GuestMemory mem = WithAllGauges();
 		Display game(mem, WITH_ALL);
 		OwnDisplay display;
@@ -772,17 +808,17 @@ TEST(GamePanels, Underground2sGaugesGoWithTheirItems)
 	EXPECT_EQ(left(Bit(Item::Map)), (Places{0x10, 0x14, 0x18, 0x20, 0x34, 0x38, 0x78}));
 }
 
-TEST(GamePanels, Underground2KeepsItsTableInADrift)
+TEST_P(Underground2, KeepsItsTableInADrift)
 {
 	GuestMemory mem = WithAllGauges();
-	mem.Put<u32>(0x548644, 1);
+	mem.Put<u32>(Own(0x548644), 1);
 	Display game(mem, WITH_ALL);
 	OwnDisplay display;
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false));
 	EXPECT_EQ(game.Run(), std::vector<u32>{0x38});
 }
 
-TEST(GamePanels, Underground2sGaugesComeBackInAStateThatWasSavedWithoutThem)
+TEST_P(Underground2, GaugesComeBackInAStateThatWasSavedWithoutThem)
 {
 	GuestMemory mem = WithAllGauges();
 	Display game(mem, WITH_ALL);
@@ -794,7 +830,7 @@ TEST(GamePanels, Underground2sGaugesComeBackInAStateThatWasSavedWithoutThem)
 	EXPECT_EQ(game.Run(), all);
 }
 
-TEST(GamePanels, Underground2sGaugesStayWhereTheyAreNotKnown)
+TEST_P(Underground2, GaugesStayWhereTheyAreNotKnown)
 {
 	const GuestMemory good = WithAllGauges();
 	const auto untouched = [&](u32 address, auto value, const char* what) {
@@ -807,56 +843,24 @@ TEST(GamePanels, Underground2sGaugesStayWhereTheyAreNotKnown)
 	};
 	untouched(Gauge(0x54) + 0x10, u32(3), "a gauge with other bits");
 	untouched(Gauge(0x18) + 0x14, u32(1), "or with more of them");
-	untouched(0x548624, u32(2), "two players");
-	untouched(0x573848, u32(0), "no player");
+	untouched(Own(0x548624), u32(2), "two players");
+	untouched(Own(0x573848), u32(0), "no player");
 	untouched(DISPLAY + 0x7c, u32(0), "no display");
-	untouched(0x5738f0, u32(0), "nothing for the panel to show");
+	untouched(Own(0x5738f0), u32(0), "nothing for the panel to show");
 }
 
-TEST(GamePanels, Underground2sGaugesComeBackWithoutTheirPlayer)
+TEST_P(Underground2, GaugesComeBackWithoutTheirPlayer)
 {
 	// The game takes its display down before it lets go of the memory.
-	ExpectNothingIsWrittenTo(GAME, WithAllGauges().Bytes(), 0x573848, {Gauge(0x10) + 8, Gauge(0x14) + 8, Gauge(0x20) + 8,
+	ExpectNothingIsWrittenTo(GAME, WithAllGauges().Bytes(), Own(0x573848), {Gauge(0x10) + 8, Gauge(0x14) + 8, Gauge(0x20) + 8,
 		Gauge(0x18) + 8, Gauge(0x34) + 8, Gauge(0x38) + 8, Gauge(0x78) + 8, Gauge(0x54) + 8});
 }
 
-namespace
-{
-	constexpr u32 PACK = 0x900000, OTHER_PACK = 0x901000, HEADER = 0x902000, TABLE = 0x903000, ENTRY = 0x904000;
-	constexpr u32 PIXELS = 0x910000, PALETTE = 0x960000;
-
-	/// The map is in the second pack of the list.
-	GuestMemory WithTheMap(GSLocalMemory& gs)
-	{
-		GuestMemory mem;
-		mem.Put<u32>(0x548600, 4001);
-		mem.Put(0x56fa58, OTHER_PACK);
-		mem.Put(OTHER_PACK, PACK);
-		mem.Put<u32>(PACK, 0x56fa58);
-		PutText(mem, OTHER_PACK + 8, "TRACKMAP4000");
-		PutText(mem, PACK + 8, "TRACKMAP4001");
-		mem.Put(PACK + 0x70, HEADER);
-		mem.Put(HEADER + 0x70, PACK);
-		mem.Put(HEADER + 0x74, TABLE);
-		mem.Put(TABLE + 4, ENTRY);
-		PutText(mem, ENTRY + 0xc, "TRACKMAP4001");
-		mem.Put<u16>(ENTRY + 0x44, 512);
-		mem.Put<u16>(ENTRY + 0x46, 512);
-		mem.Put<u8>(ENTRY + 0x4a, 8);
-		mem.Put(ENTRY + 0x70, PIXELS);
-		mem.Put(ENTRY + 0x74, PALETTE);
-		const std::vector<u8> pixels = UploadPixels(gs, 512, 512, 8), palette = LinearPalette(8);
-		std::copy(pixels.begin(), pixels.end(), mem.Bytes().begin() + PIXELS);
-		std::copy(palette.begin(), palette.end(), mem.Bytes().begin() + PALETTE);
-		return mem;
-	}
-} // namespace
-
-TEST(GamePanelArt, FindsTheMapOfUnderground2ByItsName)
+TEST_P(Underground2, FindsItsMapByItsName)
 {
 	GSLocalMemory gs;
 	const GuestMemory good = WithTheMap(gs);
-	const auto pictures = [](const GuestMemory& mem) {
+	const auto pictures = [this](const GuestMemory& mem) {
 		std::vector<Snapshot> shots = TexturesInMemory(GAME, AllParts(GAME));
 		CaptureMain(shots, mem.Bytes());
 		Collector collector;
@@ -876,8 +880,8 @@ TEST(GamePanelArt, FindsTheMapOfUnderground2ByItsName)
 		mem.Put(address, value);
 		EXPECT_TRUE(pictures(mem).empty()) << what;
 	};
-	without(0x548600, u32(4002), "the map of another track");
-	without(0x56fa58, u32(0), "no list");
+	without(Own(0x548600), u32(4002), "the map of another track");
+	without(Own(0x56fa58), u32(0), "no list");
 	without(PACK + 0x70, u32(0), "no header");
 	without(HEADER + 0x70, OTHER_PACK, "the header of another pack");
 	without(HEADER + 0x74, u32(0), "no table");
@@ -889,7 +893,7 @@ TEST(GamePanelArt, FindsTheMapOfUnderground2ByItsName)
 }
 
 // The map of a race has the course in white. Where that is goes to the page as well.
-TEST(GamePanelArt, FindsTheCourseOnAMapOfUnderground2)
+TEST_P(Underground2, FindsTheCourseOnItsMap)
 {
 	GSLocalMemory gs;
 	GuestMemory mem = WithTheMap(gs);
