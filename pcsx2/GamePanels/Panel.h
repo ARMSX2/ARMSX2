@@ -10,6 +10,8 @@
 #include "GamePanels/GuestMemory.h"
 
 #include <array>
+#include <cmath>
+#include <numbers>
 
 namespace GamePanels
 {
@@ -23,6 +25,13 @@ namespace GamePanels
 		u32 value;
 		std::memcpy(&value, p, sizeof(value));
 		return value;
+	}
+
+	/// How far a map is turned that has this direction at its top, in tenths of a degree clockwise, or KEEPS_TURN when it is no direction.
+	inline s32 TurnToward(float east, float north)
+	{
+		const float length = std::hypot(east, north);
+		return length > 0.0001f && length < 50000 ? static_cast<s32>(std::lround(std::atan2(-east, north) * 1800 / std::numbers::pi_v<float>)) : KEEPS_TURN;
 	}
 
 	/// Where the GS keeps a pixel of a picture that starts at address 0, counted in pixels of its depth.

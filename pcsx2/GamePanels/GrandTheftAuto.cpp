@@ -207,9 +207,7 @@ namespace GamePanels
 					to = {place.x - before.x, place.y - before.y, 0};
 				}
 			}
-			if (!(std::abs(to.x) < 50000 && std::abs(to.y) < 50000))
-				return KEEPS_TURN;
-			return std::lround(std::atan2(-to.x, to.y) * 572.9578f);
+			return TurnToward(to.x, to.y);
 		}
 
 		Entry ReadEntry(const City& c, const Radar& r, const Memory& m, u32 at)

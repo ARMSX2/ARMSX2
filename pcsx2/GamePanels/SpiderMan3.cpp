@@ -314,8 +314,7 @@ namespace GamePanels
 			// The small map has at its top what the camera looks at. The game goes by what is to the right of the picture, which is
 			// level even when the camera looks straight down.
 			const Vector right = ReadVector(m, view + 0x18), looks = {-right.y, right.x, 0};
-			const float turned = std::atan2(looks.y, looks.x) * 1800 / std::numbers::pi_v<float>;
-			f[Turned] = Within(turned, -1800, 1800) ? std::lround(turned) : KEEPS_TURN;
+			f[Turned] = TurnToward(-looks.y, looks.x);
 			// On a wall he looks up or down it, and then the camera's direction has to do.
 			Vector ahead = ReadVector(m, position + 0x24);
 			if (!(std::hypot(ahead.x, ahead.y) > 0.2f))
