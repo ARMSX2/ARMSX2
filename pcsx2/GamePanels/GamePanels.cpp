@@ -49,6 +49,7 @@ namespace GamePanels
 			{"SLUS-20144", 0xBFBBB524, Game::SonsOfLiberty, SONS_OF_LIBERTY_PANEL},
 			{"SLUS-20554", 0xC539049D, Game::Substance, SUBSTANCE_PANEL},
 			{"SLUS-21111", 0x41F4A178, Game::Scarface, SCARFACE_PANEL},
+			{"SLES-54182", 0x301A1B6E, Game::ScarfaceEurope, SCARFACE_EUROPE_PANEL},
 			{"SLUS-21065", 0xF5C7B45F, Game::Underground2, UNDERGROUND_2_PANEL},
 			{"SLUS-21267", 0x270F8C03, Game::MostWanted, MOST_WANTED_PANEL},
 			{"SLUS-21351", 0x0518D274, Game::MostWantedBlack, MOST_WANTED_BLACK_PANEL},

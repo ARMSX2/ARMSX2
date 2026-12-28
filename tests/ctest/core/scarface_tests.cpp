@@ -7,6 +7,7 @@
 #include "GamePanelTestSupport.h"
 
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -1174,4 +1175,140 @@ TEST(GamePanelArt, ScarfaceTakesNothingFromAnotherDisc)
 		EXPECT_FALSE(PublishDisc(GAME, disc.Reader(), collector.Sink(), 3));
 		EXPECT_EQ(collector.pictures.size(), limit) << "stops when it is told to";
 	}
+}
+
+namespace
+{
+	constexpr Game EUROPE = Game::ScarfaceEurope;
+
+	class ScarfaceEditions : public testing::TestWithParam<Game>
+	{
+	protected:
+		void UseDisc(GuestMemory& mem) const
+		{
+			if (GetParam() == GAME)
+				return;
+			auto& b = mem.Bytes();
+			const auto move = [&](u32 from, u32 to, u32 size = 4) {
+				std::copy_n(b.begin() + from, size, b.begin() + to);
+				std::fill_n(b.begin() + from, size, 0);
+			};
+			move(TONY_AT, 0x8098fc);
+			move(VALUES_AT, 0x80b54c);
+			move(DISPLAY_AT, 0x81edb8);
+			move(OBJECTS_AT, 0x80b454, 8);
+			move(MARKS_AT, 0x81fc10, 8);
+			move(LOADING, 0x80a8bc);
+			move(BUILDING, 0x808d38, 8);
+			move(STREETS, 0x80b638, 8);
+			move(MAPS, 0x82f890, 57 * 24);
+			move(0x809b04, 0x80a9fc, 8);
+			move(DRAWING_AT, 0x80bc7c);
+
+			mem.Put<u32>(TONY, 0x7df590);
+			mem.Put<u32>(TRACK, 0x8004b0);
+			for (u32 part = 0; part < PARTS; part++)
+			{
+				mem.Put(PartAt(part), PART_CLASS[part] + 0x1080);
+				mem.Put<u32>(PageAt(part), 0x802250);
+				for (u32 layer = 0; layer < LAYERS; layer++)
+				{
+					mem.Put<u32>(LayerAt(part, layer), 0x802210);
+					for (u32 kind = 0; kind < KINDS; kind++)
+						mem.Put(PictureAt(part, layer, kind), PICTURE_CLASS[kind] + 0x1080);
+				}
+			}
+			mem.Put<u32>(MARK + 0x80, 0x7edd90);
+			mem.Put<u32>(CIRCLE, 0x7fa410);
+			for (u32 i = 0; i < 3; i++)
+				mem.Put<u32>(DRAWN + i * 0x100, 0x7e1050);
+		}
+	};
+	INSTANTIATE_TEST_SUITE_P(Discs, ScarfaceEditions, testing::Values(GAME, EUROPE));
+} // namespace
+
+TEST_P(ScarfaceEditions, TheSameValuesAtTheWheelAndInABuilding)
+{
+	const Game game = GetParam();
+	const Game other = game == GAME ? EUROPE : GAME;
+	EXPECT_EQ(Identify("SLES-54182", 0x301a1b6e), EUROPE);
+	EXPECT_EQ(Identify("SLES-54182", 0x41f4a178), Game::None);
+	const auto compare = [&](GuestMemory& mem) {
+		Frame expected = mem.Read(GAME);
+		ASSERT_EQ(expected[Valid], 1);
+		expected[Id] = static_cast<s32>(game);
+		UseDisc(mem);
+		EXPECT_EQ(mem.Read(game), expected);
+		EXPECT_EQ(mem.Read(other)[Valid], 0);
+		EXPECT_FALSE(OwnDisplay().Update(other, mem.Bytes(), GAUGES, false));
+	};
+	GuestMemory car = Driving();
+	PutMark(car, 0, 7, 8, -501, -570);
+	PutCircle(car, 0, -550, -575, 40);
+	compare(car);
+	GuestMemory floor = Playing();
+	PutPlace(floor, TONY + 0x70, 1286, -832);
+	PutFloors(floor, 18, 3, 1);
+	compare(floor);
+	ExpectRejected<u8>(floor, game, game == GAME ? LOADING : 0x80a8bc, 1, "loading");
+}
+
+TEST_P(ScarfaceEditions, HidesAndRestoresTheSameParts)
+{
+	const Game game = GetParam();
+	GuestMemory mem = Playing();
+	UseDisc(mem);
+	ExpectTheReaderDoesNotNotice(game, mem.Bytes());
+	auto before = mem.Bytes();
+	OwnDisplay display;
+	ASSERT_TRUE(display.Update(game, mem.Bytes(), GAUGES, false));
+	EXPECT_EQ(PartsOff(mem), ALL_OFF);
+	EXPECT_EQ(MarksThatFit(mem), 0);
+	ASSERT_TRUE(display.Update(game, mem.Bytes(), 0, false));
+	EXPECT_TRUE(mem.Bytes() == before);
+	mem.Put<u32>(PageAt(BALLS), game == GAME ? 0x802250 : 0x8011d0);
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), GAUGES, false));
+	EXPECT_EQ(PartsOff(mem), ALL_OFF & ~(1u << BALLS));
+}
+
+TEST(GamePanelArt, EuropeanScarfaceFindsTheArchiveAndChecksThePictures)
+{
+	Disc disc = MadeUpDisc();
+	Collector out;
+	EXPECT_FALSE(PublishDisc(EUROPE, disc.Reader(), out.Sink(), 3));
+
+	constexpr u32 DIRECTORY = 20, SIZE = 2048, ARCHIVE = 30000, LENGTH = 573000 * 2048;
+	auto& volume = disc.Add(16, 2048);
+	std::memcpy(&volume[1], "CD001", 5);
+	std::memcpy(&volume[158], &DIRECTORY, 4);
+	std::memcpy(&volume[166], &SIZE, 4);
+	auto& root = disc.Add(DIRECTORY, SIZE);
+	root[0] = 48;
+	std::memcpy(&root[2], &ARCHIVE, 4);
+	std::memcpy(&root[10], &LENGTH, 4);
+	root[32] = 12;
+	std::memcpy(&root[33], "CEMENT.RCF;1", 12);
+	EXPECT_FALSE(PublishDisc(EUROPE, disc.Reader(), out.Sink(), 3));
+
+	auto icon = PictureFile({{"m16.tga", 64, 32}});
+	ForceChecksum(std::span(icon).last(64 + 64 * 32 / 2), 0xd00787e8);
+	auto& pictures = disc.Add(ARCHIVE + 545661, 187811);
+	std::copy(icon.begin(), icon.end(), pictures.begin());
+	disc.Add(ARCHIVE + 572175, 0) = disc.At(FONT.sector);
+	disc.Add(ARCHIVE + 572203, 0) = disc.At(POSTER.sector);
+	disc.Add(ARCHIVE + 572762, 0) = disc.At(TITLE.sector);
+	disc.Add(ARCHIVE + 572865, 0) = disc.At(TUTORIAL.sector);
+	ASSERT_TRUE(PublishDisc(EUROPE, disc.Reader(), out.Sink(), 3));
+	ASSERT_FALSE(out.pictures.empty());
+	EXPECT_EQ(out.pictures.front().name, "weapon13");
+	EXPECT_EQ(Whole(out.pictures).width, 192);
+
+	Collector one;
+	one.limit = 1;
+	EXPECT_FALSE(PublishDisc(EUROPE, disc.Reader(), one.Sink(), 3));
+	EXPECT_EQ(one.pictures.size(), 1u);
+	pictures[icon.size() - 1] ^= 1;
+	Collector bad;
+	EXPECT_FALSE(PublishDisc(EUROPE, disc.Reader(), bad.Sink(), 3));
+	EXPECT_TRUE(bad.pictures.empty());
 }

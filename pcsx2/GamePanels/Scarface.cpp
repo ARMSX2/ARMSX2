@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Scarface: The World Is Yours, the US disc.
+// Scarface: The World Is Yours, the US and European discs.
 
 #include "GamePanels/Panel.h"
 
@@ -17,6 +17,28 @@ namespace GamePanels
 {
 	namespace
 	{
+		struct Program
+		{
+			u32 building, map_ready, player, loading, map_marks, show_marks;
+			u32 objects, last, values, region, next_region, pictures;
+			u32 display, icons, icons_end, maps, classes;
+		};
+		constexpr Program US{
+			0x807e78, 0x807e7c, 0x8089f8, 0x8099c4, 0x809b04, 0x809b08,
+			0x80a574, 0x80a578, 0x80a66c, 0x80a758, 0x80a75c, 0x80ad9c,
+			0x81dfe8, 0x81ee40, 0x81ee44, 0x82eac0, 0};
+		constexpr Program EUROPE{
+			0x808d38, 0x808d3c, 0x8098fc, 0x80a8bc, 0x80a9fc, 0x80aa00,
+			0x80b454, 0x80b458, 0x80b54c, 0x80b638, 0x80b63c, 0x80bc7c,
+			0x81edb8, 0x81fc10, 0x81fc14, 0x82f890, 0x1080};
+
+		struct GameMemory : Memory
+		{
+			const Program& program;
+			// All of the game's class tables moved by the same amount.
+			u32 Tag(u32 at) const { return Read(at) - program.classes; }
+		};
+
 		/// The game's classes, by the address of their tables of functions, which is the first word of every object.
 		enum class Class : u32
 		{
@@ -39,11 +61,11 @@ namespace GamePanels
 
 		/// The game gives its objects a number each, which it keeps in place of a pointer because the object can go away. The
 		/// number is taken again only with other upper bits. 0 when the object is gone.
-		u32 Numbered(const Memory& m, u32 number)
+		u32 Numbered(const GameMemory& m, u32 number)
 		{
 			constexpr u32 PLACES = 6000;
-			const u32 place = number & 0x3fff, table = m.Object(0x80a574);
-			if (!number || number > m.Read(0x80a578) || place >= PLACES || !table || m.Read(table + place * 8 + 4) != number)
+			const u32 place = number & 0x3fff, table = m.Object(m.program.objects);
+			if (!number || number > m.Read(m.program.last) || place >= PLACES || !table || m.Read(table + place * 8 + 4) != number)
 				return 0;
 			return m.Object(table + place * 8);
 		}
@@ -78,10 +100,10 @@ namespace GamePanels
 		class Values
 		{
 		public:
-			explicit Values(const Memory& m)
+			explicit Values(const GameMemory& m)
 				: m(m)
 			{
-				const u32 all = m.Object(0x80a66c);
+				const u32 all = m.Object(m.program.values);
 				table = all ? m.Object(all + 0x14) : 0;
 			}
 
@@ -110,7 +132,7 @@ namespace GamePanels
 			}
 
 		private:
-			const Memory& m;
+			const GameMemory& m;
 			u32 table = 0;
 		};
 
@@ -122,10 +144,10 @@ namespace GamePanels
 		{
 			static constexpr u8 VISIBLE = 16;
 
-			explicit Display(const Memory& m)
+			explicit Display(const GameMemory& m)
 				: m(m)
 			{
-				const u32 display = m.Object(0x81dfe8);
+				const u32 display = m.Object(m.program.display);
 				if (!display)
 					return;
 				// The ones of the running game, and the ones that are always there.
@@ -145,7 +167,7 @@ namespace GamePanels
 			void Note(u32 part)
 			{
 				const u32 name = m.Read(part + 0xc);
-				switch (static_cast<Class>(m.Read(part)))
+				switch (static_cast<Class>(m.Tag(part)))
 				{
 					case Class::Health:
 						health = part;
@@ -190,7 +212,7 @@ namespace GamePanels
 				return part && (m.Read<u8>(part + 0x64) & (LOADED | RUNNING | VISIBLE)) == (LOADED | RUNNING | VISIBLE);
 			}
 
-			const Memory& m;
+			const GameMemory& m;
 			u32 health = 0, balls = 0, cops = 0, gangs = 0, weapon = 0, dirty = 0, clean = 0, product = 0, map = 0, frame = 0, dialog = 0;
 			std::vector<u32> circles;
 		};
@@ -290,13 +312,13 @@ namespace GamePanels
 		}
 
 		/// The floor of a building that the player is on, as the scene of its map, or 0 while the game has no map of it.
-		s32 FindFloor(const Memory& m, u32 region)
+		s32 FindFloor(const GameMemory& m, u32 region)
 		{
 			// The game's list of its maps: the number of the region, a name, and for a region its maps, while they are in memory.
-			constexpr u32 MAPS = 0x82eac0, MAP_COUNT = 57, MAP_SIZE = 24, IS_REGION = 25, READY = 1;
-			if (m.Read(0x807e7c) != READY)
+			constexpr u32 MAP_COUNT = 57, MAP_SIZE = 24, IS_REGION = 25, READY = 1;
+			if (m.Read(m.program.map_ready) != READY)
 				return 0;
-			for (u32 at = MAPS; at < MAPS + MAP_COUNT * MAP_SIZE; at += MAP_SIZE)
+			for (u32 at = m.program.maps; at < m.program.maps + MAP_COUNT * MAP_SIZE; at += MAP_SIZE)
 			{
 				if (m.Read(at) != region || m.Read(at + 8) != IS_REGION)
 					continue;
@@ -307,7 +329,7 @@ namespace GamePanels
 				{
 					// The other floors are half transparent.
 					const u32 drawn = m.Object(first + floor * 12);
-					if (drawn && m.Read(drawn) == 0x7dffd0 && m.Read<float>(drawn + 0x28) == 0)
+					if (drawn && m.Tag(drawn) == 0x7dffd0 && m.Read<float>(drawn + 0x28) == 0)
 						return FloorScene(region, floor);
 				}
 				return 0;
@@ -317,9 +339,9 @@ namespace GamePanels
 
 		/// The map for a place in the world. The last one stays in the middle of the sea, and until the game has its own map of a
 		/// building ready.
-		s32 FindScene(const Memory& m, float x, float z, s32 last)
+		s32 FindScene(const GameMemory& m, float x, float z, s32 last)
 		{
-			const u32 building = m.Read(0x807e78);
+			const u32 building = m.Read(m.program.building);
 			if (building < TUTORIAL_REGION && FindView(FloorScene(building, 0)))
 			{
 				const s32 floor = FindFloor(m, building);
@@ -328,7 +350,7 @@ namespace GamePanels
 			if (x < -7000)
 			{
 				// The first mission is in a corner of the world of its own.
-				const bool there = m.Read(0x80a758) == TUTORIAL_REGION || m.Read(0x80a75c) == TUTORIAL_REGION || building == TUTORIAL_REGION;
+				const bool there = m.Read(m.program.region) == TUTORIAL_REGION || m.Read(m.program.next_region) == TUTORIAL_REGION || building == TUTORIAL_REGION;
 				return there ? TUTORIAL : 0;
 			}
 			return z < (last == ISLANDS ? -3800 : -4600) ? ISLANDS : MIAMI;
@@ -358,11 +380,11 @@ namespace GamePanels
 		}
 
 		/// Fills in what the game has on its map, the marks that wait on its rim first and then the nearest first.
-		void ReadMarks(const Memory& m, const View& view, float x, float y, float z, Frame& f)
+		void ReadMarks(const GameMemory& m, const View& view, float x, float y, float z, Frame& f)
 		{
 			constexpr u32 MOST = 256, FIRST_ICON = 2, LAST_ICON = 28; // 1 is the N of the small map
-			const u32 first = m.Object(0x81ee40), end = m.Read(0x81ee44);
-			if (!m.Object(0x809b04) || !m.Read<u8>(0x809b08) || !first || end < first || end - first > MOST * 4)
+			const u32 first = m.Object(m.program.icons), end = m.Read(m.program.icons_end);
+			if (!m.Object(m.program.map_marks) || !m.Read<u8>(m.program.show_marks) || !first || end < first || end - first > MOST * 4)
 				return;
 			struct Mark
 			{
@@ -375,7 +397,7 @@ namespace GamePanels
 			for (u32 at = first; at < end; at += 4)
 			{
 				const u32 shown = m.Object(at), icon = shown ? m.Object(shown) : 0;
-				if (!icon || m.Read(icon) != static_cast<u32>(Class::MapIcon) || !m.Object(shown + 4))
+				if (!icon || m.Tag(icon) != static_cast<u32>(Class::MapIcon) || !m.Object(shown + 4))
 					continue;
 				const u32 number = m.Read(icon + 0x3c), object = Numbered(m, m.Read(icon + 0x30));
 				if (!object || number < FIRST_ICON || number > LAST_ICON)
@@ -451,14 +473,16 @@ namespace GamePanels
 			return std::hypot(m.Read<float>(motion + 0x50), m.Read<float>(motion + 0x54), m.Read<float>(motion + 0x58)) * 3.6f;
 		}
 
-		bool ReadScarface(const Memory& m, Frame& f)
+		template <const Program& p>
+		bool ReadScarface(const Memory& memory, Frame& f)
 		{
+			const GameMemory m{memory, p};
 			const s32 last = f[Scene];
-			const u32 player = m.Object(0x8089f8);
+			const u32 player = m.Object(m.program.player);
 			const Values values(m);
 			const Display display(m);
 			// Something is loaded behind a black screen, or a message is in the way.
-			if (!player || m.Read(player) != static_cast<u32>(Class::Character) || !values.Found() || m.Read<u8>(0x8099c4) ||
+			if (!player || m.Tag(player) != static_cast<u32>(Class::Character) || !values.Found() || m.Read<u8>(m.program.loading) ||
 				!display.dialog || display.Shows(display.dialog))
 				return false;
 
@@ -480,7 +504,7 @@ namespace GamePanels
 			{
 				const u32 track = m.Object(display.frame + 0x70);
 				const float seen = track ? m.Read<float>(track + 0x28) : 0;
-				if (track && (m.Read(track) != static_cast<u32>(Class::Track) || !Within(seen, 0, 200)))
+				if (track && (m.Tag(track) != static_cast<u32>(Class::Track) || !Within(seen, 0, 200)))
 					return false;
 				f[Seen] = std::lround(seen * 10);
 			}
@@ -552,12 +576,12 @@ namespace GamePanels
 		class DrawnPictures
 		{
 		public:
-			explicit DrawnPictures(const Memory& m)
+			explicit DrawnPictures(const GameMemory& m)
 				: m(m)
 			{
 				// Shapes and models are in 13 lists, together with the address of the picture.
 				constexpr u32 FIRST_LIST = 0xe0, LISTS = 13, LAYER_WITH_DISPLAY = 3;
-				const u32 all = m.Object(0x80ad9c);
+				const u32 all = m.Object(m.program.pictures);
 				lists = all ? m.Object(all + 0x14 + LAYER_WITH_DISPLAY * 4) : 0;
 				for (u32 list = 0; lists && list < LISTS; list++)
 				{
@@ -576,7 +600,7 @@ namespace GamePanels
 			Word Find(u32 picture) const
 			{
 				constexpr u32 SPRITE = 0x8013b0, TEXT = 0x801420;
-				const u32 kind = m.Read(picture), order = m.Read<u8>(picture + 0x12), number = m.Read(picture + 0x2c) >> 7 & 0xffffff;
+				const u32 kind = m.Tag(picture), order = m.Read<u8>(picture + 0x12), number = m.Read(picture + 0x2c) >> 7 & 0xffffff;
 				if (kind == SPRITE)
 				{
 					const u32 list = lists + (order == 0 ? 0xb0 : order == 1 ? 0xbc : order == 6 ? 0xa4 : 0xc8), first = m.Object(list);
@@ -595,7 +619,7 @@ namespace GamePanels
 			u32 Marks() const { return lists && m.Object(lists + 0xd4) ? lists + 0xd4 : 0; }
 
 		private:
-			const Memory& m;
+			const GameMemory& m;
 			u32 lists = 0;
 			std::vector<std::pair<u32, u32>> others;
 		};
@@ -614,8 +638,10 @@ namespace GamePanels
 
 		/// Takes the parts of the display off the screen that the panel draws. The game sets the byte of a part's page only
 		/// together with the flag for VISIBLE of the part, and goes by the flag everywhere else, as the reader does.
-		std::vector<Switch> ScarfaceSwitches(const Memory& m)
+		template <const Program& p>
+		std::vector<Switch> ScarfaceSwitches(const Memory& memory)
 		{
+			const GameMemory m{memory, p};
 			constexpr u32 PAGE = 0x8011d0, LAYER = 0x801190, DRAWN = 0x01000000, PICTURE_DRAWN = 0x40;
 			const Display display(m);
 			const DrawnPictures pictures(m);
@@ -630,7 +656,7 @@ namespace GamePanels
 				const bool is_layer = item == Item::Health;
 				const u32 layout = part ? m.Object(part + (is_layer ? 0x74 : 0x44)) : 0, top = layout ? m.Object(layout + 0x40) : 0;
 				// Both have the number for the same name.
-				if (!top || m.Read(top) != (is_layer ? LAYER : PAGE) || m.Read(top + 8) != m.Read(layout + 0xc))
+				if (!top || m.Tag(top) != (is_layer ? LAYER : PAGE) || m.Read(top + 8) != m.Read(layout + 0xc))
 					continue;
 				const bool visible = m.Read<u8>(part + 0x64) & Display::VISIBLE;
 				// The proof is not the name, which is still there after the game has freed the page for its pause menu.
@@ -862,7 +888,28 @@ namespace GamePanels
 			return true;
 		}
 
-		bool PublishMap(const SectorReader& read, s32 scene, const Publish& publish)
+		/// The European CEMENT.RCF has more files in three places. Within each group all the
+		/// maps and pictures moved by the same number of sectors relative to the US archive.
+		struct Archive
+		{
+			const SectorReader& read;
+			u32 europe = 0;
+
+			u32 Sector(u32 us) const
+			{
+				constexpr u32 US_ARCHIVE = 818505;
+				const u32 shift = us >= 1390471 ? 638 : us >= 1389961 ? 394 : 100;
+				return europe ? europe + (us - US_ARCHIVE) + shift : us;
+			}
+
+			Buffer Get(Extent extent) const
+			{
+				extent.sector = Sector(extent.sector);
+				return Read(read, extent);
+			}
+		};
+
+		bool PublishMap(const Archive& archive, s32 scene, const Publish& publish)
 		{
 			const View* view = FindView(scene);
 			if (!view)
@@ -876,7 +923,7 @@ namespace GamePanels
 				const bool wanted = scene == MIAMI ? region < 7 : scene == ISLANDS ? on_islands : scene == TUTORIAL ? region == TUTORIAL_REGION : region == scene / FLOORS;
 				if (!wanted)
 					continue;
-				const Buffer data = Read(read, file.extent);
+				const Buffer data = archive.Get(file.extent);
 				if (data.empty())
 					return false;
 				const bool faint = scene > TUTORIAL && floor++ != scene % FLOORS;
@@ -1024,40 +1071,96 @@ namespace GamePanels
 			return found == LETTERS.size() && publish("letters", CELL * static_cast<int>(LETTERS.size()), HEIGHT, -1, cells);
 		}
 
-		bool PublishScarface(const SectorReader& read, s32 scene, const Publish& publish)
+		template <typename Use>
+		void ForPictures(Bytes data, const Use& use)
 		{
-			for (const Extent& extent : PICTURE_FILES)
+			std::string_view name;
+			ForChunks(data, [&](Chunk chunk, Bytes own) {
+				if (chunk == Chunk::Texture && !own.empty())
+				{
+					const Bytes text = own.subspan(1, std::min<size_t>(own[0], own.size() - 1));
+					name = {reinterpret_cast<const char*>(text.data()), text.size()};
+					name = name.substr(0, name.find('\0'));
+				}
+				if (chunk != Chunk::Pixels)
+					return;
+				const auto wanted = std::ranges::find(NAMED, name, &Named::file);
+				if (wanted != std::end(NAMED))
+					use(*wanted, own);
+			});
+		}
+
+		/// The European in-game display file has different text but the same palettes and pixels.
+		/// Check those for all the pictures used here, in the order of NAMED.
+		bool PublishEuropeanIcons(const Archive& archive, const Publish& publish)
+		{
+			Buffer data(187811);
+			if (!archive.read(archive.Sector(PICTURE_FILES[0].sector), data))
+				return false;
+			std::array<Bytes, std::size(NAMED)> parts{};
+			ForPictures(data, [&](const Named& wanted, Bytes own) { parts[&wanted - NAMED] = own; });
+			u32 crc = 0;
+			for (Bytes part : parts)
 			{
-				const Buffer data = Read(read, extent);
+				if (part.size() > 32)
+					crc = Checksum(part.subspan(32), crc);
+			}
+			if (crc != 0xd00787e8)
+				return false;
+			for (size_t i = 0; i < parts.size(); i++)
+			{
+				if (!parts[i].empty() && !PublishPicture(NAMED[i].name, parts[i], publish))
+					return false;
+			}
+			return true;
+		}
+
+		bool PublishAll(const Archive& archive, s32 scene, const Publish& publish)
+		{
+			if (archive.europe && !PublishEuropeanIcons(archive, publish))
+				return false;
+			for (size_t i = archive.europe ? 1 : 0; i < std::size(PICTURE_FILES); i++)
+			{
+				const Buffer data = archive.Get(PICTURE_FILES[i]);
 				if (data.empty())
 					return false;
-				std::string_view name;
 				bool good = true;
-				ForChunks(data, [&](Chunk chunk, Bytes own) {
-					if (chunk == Chunk::Texture && !own.empty())
-					{
-						const Bytes text = own.subspan(1, std::min<size_t>(own[0], own.size() - 1));
-						name = {reinterpret_cast<const char*>(text.data()), text.size()};
-						name = name.substr(0, name.find('\0'));
-					}
-					if (chunk != Chunk::Pixels)
-						return;
-					const auto wanted = std::ranges::find(NAMED, name, &Named::file);
-					if (good && wanted != std::end(NAMED))
-						good = PublishPicture(wanted->name, own, publish);
+				ForPictures(data, [&](const Named& wanted, Bytes own) {
+					if (good && !PublishPicture(wanted.name, own, publish))
+						good = false;
 				});
 				if (!good)
 					return false;
 			}
-			return PublishLetters(Read(read, FONT), publish) && PublishMap(read, scene, publish);
+			return PublishLetters(archive.Get(FONT), publish) && PublishMap(archive, scene, publish);
+		}
+
+		bool PublishEurope(const SectorReader& read, s32 scene, const Publish& publish)
+		{
+			const DiscFile file = FindFile(read, "CEMENT.RCF");
+			constexpr u32 TUTORIAL_END = 572865 + 3;
+			return file.sector && file.size / 2048 >= TUTORIAL_END && PublishAll({read, file.sector}, scene, publish);
+		}
+
+		bool PublishScarface(const SectorReader& read, s32 scene, const Publish& publish)
+		{
+			const Archive archive{read};
+			return PublishAll(archive, scene, publish);
 		}
 	} // namespace
 
 	constexpr Panel SCARFACE_PANEL = {
-		.read = ReadScarface,
+		.read = ReadScarface<US>,
 		.memory = {},
 		.disc = PublishScarface,
-		.switches = ScarfaceSwitches,
+		.switches = ScarfaceSwitches<US>,
+		.side_by_side = true,
+	};
+	constexpr Panel SCARFACE_EUROPE_PANEL = {
+		.read = ReadScarface<EUROPE>,
+		.memory = {},
+		.disc = PublishEurope,
+		.switches = ScarfaceSwitches<EUROPE>,
 		.side_by_side = true,
 	};
 } // namespace GamePanels

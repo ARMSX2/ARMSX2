@@ -153,6 +153,7 @@ namespace GamePanels
 		CrashTwinsanityEurope,
 		Burnout3Europe,
 		GodHandEurope,
+		ScarfaceEurope,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
