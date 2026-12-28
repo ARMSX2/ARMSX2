@@ -358,7 +358,7 @@ namespace GamePanels
 					continue;
 				f[Police]++;
 				f[Chase] = ROAD_CHASE;
-				const u32 its = m.Object(one + 0x24);
+				const u32 driver = m.Object(one + 0xc), its = driver ? m.Object(driver + 0x24) : 0;
 				if (const std::optional<Spot> spot = FindVehicle(m, its))
 					MarkCar(f, map, *spot, RoadMark::Police, 0xd4251e);
 			}

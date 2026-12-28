@@ -684,7 +684,9 @@ TEST(GamePanels, MidnightClubHasThePoliceWhoAreAfterHim)
 			mem.Put(mem.At(0x707a68) + i * 4, one);
 			mem.Put<u32>(one + 0x1c0, 6 + i);
 			mem.Put(one + 0x218, DRIVER);
-			mem.Put(one + 0x24, one + 0x400);
+			mem.Put(one + 0xc, one + 0x800); // the driver, who has the car
+			mem.Put(one + 0x24, 1.0f);
+			mem.Put(one + 0x800 + 0x24, one + 0x400);
 			PutCar(mem, one + 0x400, one + 0x500, 100.0f * i, 0, 180);
 		}
 		Frame f = mem.Read();
@@ -693,10 +695,18 @@ TEST(GamePanels, MidnightClubHasThePoliceWhoAreAfterHim)
 		EXPECT_EQ(Marks(f), (std::vector<Mark>{{0, 0, RoadMark::Police, 0xd4251e, 180}, {On(100), 0, RoadMark::Police, 0xd4251e, 180}}));
 		mem.Put(POLICE + 0x218, Other(1));
 		EXPECT_EQ(mem.Read()[Police], 1) << "after somebody else";
-		mem.Put(POLICE + 0x1000 + 0x24, 0);
-		f = mem.Read();
-		EXPECT_EQ(f[Police], 1);
-		EXPECT_EQ(f[Nearby], 0);
+		const Midnight one_left = mem;
+		for (const u32 nowhere : {0u, 0xcdcdcdcdu, u32(MEMORY_SIZE)})
+		{
+			for (const u32 pointer : {POLICE + 0x1000 + 0xc, POLICE + 0x1000 + 0x800 + 0x24})
+			{
+				mem = one_left;
+				mem.Put(pointer, nowhere);
+				f = mem.Read();
+				EXPECT_EQ(f[Police], 1);
+				EXPECT_EQ(f[Nearby], 0) << "without a car there is no place for him";
+			}
+		}
 		mem.Put<u32>(mem.At(0x6142f0), 0xffffffff);
 		EXPECT_EQ(mem.Read()[Chase], 0);
 		mem.Put<u32>(mem.At(0x6142f0), 100000);
