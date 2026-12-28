@@ -12,6 +12,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <tuple>
 
@@ -832,6 +833,173 @@ namespace
 		return mem.Bytes();
 	}
 } // namespace
+
+namespace
+{
+	/// Where a city's camera has what decides how its radar is turned. The values of a view are those of the first.
+	struct View
+	{
+		u32 camera, film, active, size, mode, looking, target, before;
+	};
+
+	constexpr View VIEWS[] = {
+		{0x4e2df0, 0x4f1913, 0x4e3694, 0x29c, 0x4e2ec0, 0x4e2f2c, 0x4e3004, 0x4e2f14},
+		{0x5baf10, 0x5baf75, 0x5baf7e, 0x1cc, 0x5bb0ac, 0x5bb0c8, 0x5bb250, 0x5bb220},
+		{0x6fe530, 0x6fe56d, 0x6fe589, 0x238, 0x6fe6b0, 0x6fe6cc, 0x6fe8c0, 0x6fe84c},
+		{0x6ff090, 0x6ff0cd, 0x6ff0e9, 0x238, 0x6ff210, 0x6ff22c, 0x6ff420, 0x6ff3ac},
+		{0x43bbf0, 0x43bcd4, 0x43bcfc, 0x2b0, 0x43be50, 0x43be6c, 0x43c084, 0x43bff0},
+	};
+
+	// The modes of a view that the games tell apart, and where a player can look.
+	constexpr s16 FROM_ABOVE = 1, BEHIND_PERSON = 4, FROM_EYES = 16, BEHIND_CAR = 18, BEHIND_BOAT = 22, OTHER = 36, PERSON_FROM_ABOVE = 37;
+	constexpr u32 BACK = 0, LEFT = 1, RIGHT = 2, AHEAD = 3;
+
+	struct Turning
+	{
+		City city;
+		View view;
+
+		bool IsSanAndreas() const { return city.game == Game::SanAndreas || city.game == Game::SanAndreas3; }
+		s32 Read() const { return city.mem.Read(city.game)[Turned]; }
+
+		/// Gives an object a direction and a place, in San Andreas by a matrix.
+		void Put(u32 object, u32 matrix, float x, float y, float at_x = 0, float at_y = 0)
+		{
+			if (IsSanAndreas())
+				city.mem.Put<u32>(object + 0x14, matrix);
+			PutPlace(city.mem, (IsSanAndreas() ? matrix : object) + 0x10, x, y);
+			PutPlace(city.mem, (IsSanAndreas() ? matrix : object) + 0x30, at_x, at_y);
+		}
+
+		void Look(s16 mode, u32 where, u32 number = 0)
+		{
+			city.mem.Put<u8>(view.active, number);
+			city.mem.Put<s16>(view.mode + number * view.size, mode);
+			city.mem.Put<u32>(view.looking + number * view.size, where);
+		}
+	};
+
+	/// Each city with the camera to the east, and behind it a car that faces south and is north-east of where the camera was
+	/// before the player looked to a side.
+	std::vector<Turning> CitiesFromTheWest()
+	{
+		std::vector<Turning> list;
+		for (City& city : CitiesInPlay())
+		{
+			Turning t{std::move(city), VIEWS[list.size()]};
+			t.Put(t.view.camera, 0x00b10000, 0.9f, 0);
+			t.Put(CAR, 0x00b20000, 0, -1, 130, 240);
+			for (u32 number = 0; number < 3; number++)
+			{
+				t.city.mem.Put<u32>(t.view.target + number * t.view.size, CAR);
+				PutPlace(t.city.mem, t.view.before + number * t.view.size, 100, 210);
+			}
+			t.Look(BEHIND_PERSON, AHEAD);
+			list.push_back(std::move(t));
+		}
+		return list;
+	}
+} // namespace
+
+TEST(GamePanels, ACitysMapIsTurnedAsTheCameraLooks)
+{
+	for (Turning& t : CitiesFromTheWest())
+	{
+		SCOPED_TRACE(static_cast<u32>(t.city.game));
+		EXPECT_EQ(t.Read(), -900) << "what is in the east is at the top";
+		t.Put(t.view.camera, 0x00b10000, -0.5f, 0.5f);
+		EXPECT_EQ(t.Read(), 450);
+		t.Put(t.view.camera, 0x00b10000, 0.01f, 1);
+		EXPECT_EQ(t.Read(), -6) << "in tenths of a degree";
+		t.Put(t.view.camera, 0x00b10000, 0, 1);
+		EXPECT_EQ(t.Read(), 0);
+	}
+}
+
+TEST(GamePanels, ACitysMapDoesNotTurnWhenThePlayerLooksAside)
+{
+	for (Turning& t : CitiesFromTheWest())
+	{
+		SCOPED_TRACE(static_cast<u32>(t.city.game));
+		for (const u32 number : {0, 1, 2})
+		{
+			for (const s16 mode : {BEHIND_PERSON, BEHIND_CAR, BEHIND_BOAT})
+			{
+				for (const u32 where : {LEFT, RIGHT})
+				{
+					t.Look(mode, where, number);
+					EXPECT_EQ(t.Read(), -450) << "from where the camera was to what it follows, view " << number << " mode " << mode;
+				}
+				t.Look(mode, BACK, number);
+				EXPECT_EQ(std::abs(t.Read()), t.IsSanAndreas() ? 1800 : 450) << "back, view " << number << " mode " << mode;
+				t.Look(mode, AHEAD, number);
+				EXPECT_EQ(t.Read(), -900);
+			}
+			t.Look(FROM_EYES, LEFT, number);
+			EXPECT_EQ(std::abs(t.Read()), 1800) << "the way he sits";
+			t.Look(OTHER, LEFT, number);
+			EXPECT_EQ(t.Read(), -900) << "left over from another mode";
+		}
+	}
+}
+
+TEST(GamePanels, ACityFromAboveHasNorthAtTheTop)
+{
+	for (Turning& t : CitiesFromTheWest())
+	{
+		SCOPED_TRACE(static_cast<u32>(t.city.game));
+		for (const s16 mode : {FROM_ABOVE, PERSON_FROM_ABOVE})
+		{
+			t.Look(mode, AHEAD);
+			EXPECT_EQ(t.Read(), t.city.game == Game::LibertyCity ? 0 : -900);
+		}
+	}
+}
+
+TEST(GamePanels, ACitysMapStaysAsItIsInAFilm)
+{
+	for (Turning& t : CitiesFromTheWest())
+	{
+		SCOPED_TRACE(static_cast<u32>(t.city.game));
+		GuestMemory& mem = t.city.mem;
+		mem.Put<u8>(t.view.film, 1);
+		EXPECT_EQ(t.Read(), CITY_KEEPS_TURN);
+		mem.Put<u8>(t.view.film, 0);
+		EXPECT_EQ(t.Read(), -900);
+
+		// And where the camera makes no sense, with the rest of the panel as always.
+		t.Look(BEHIND_CAR, LEFT);
+		for (const u32 wild : {0u, CAR + 2, 0x02000000u, 0xfffffffcu})
+		{
+			mem.Put<u32>(t.view.target, wild);
+			EXPECT_EQ(t.Read(), CITY_KEEPS_TURN) << std::hex << wild;
+		}
+		t.Look(BEHIND_CAR, AHEAD);
+		for (const float broken : {NOT_A_NUMBER, 1e30f, -std::numeric_limits<float>::infinity()})
+		{
+			t.Put(t.view.camera, 0x00b10000, broken, 0);
+			EXPECT_EQ(t.Read(), CITY_KEEPS_TURN);
+			t.Put(t.view.camera, 0x00b10000, 0, broken);
+			EXPECT_EQ(t.Read(), CITY_KEEPS_TURN);
+		}
+		t.Put(t.view.camera, 0x00b10000, 1, 0);
+		mem.Put<u8>(t.view.active, 3);
+		EXPECT_EQ(t.Read(), CITY_KEEPS_TURN);
+		EXPECT_EQ(mem.Read(t.city.game)[Valid], 1);
+	}
+}
+
+TEST(GamePanels, ACameraOfSanAndreasCanDoWithoutAMatrix)
+{
+	for (Turning& t : CitiesFromTheWest())
+	{
+		if (!t.IsSanAndreas())
+			continue;
+		t.city.mem.Put<u32>(t.view.camera + 0x14, 0);
+		t.city.mem.Put(t.view.camera + 0x10, 0.5f); // counterclockwise, in radians
+		EXPECT_EQ(t.Read(), 286);
+	}
+}
 
 TEST(GamePanels, EachGaugeOfACityLeavesTheScreenByItself)
 {

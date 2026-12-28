@@ -234,7 +234,7 @@ namespace GamePanels
 		SecondaryDone,
 		SecondaryAll, // 0 when the difficulty has none
 		SecondaryWanted, // how many of them the mission asks for
-		Turned, // how far the game turns the map for its small one, in degrees clockwise
+		Turned, // how far the game turns the map for its small one, in degrees clockwise, or in tenths of one
 		// Ace Combat 5. Clip is the rounds in the gun, or -1 when they never run out, Reserve the missiles and Selected whether
 		// the special weapon is chosen. East and North are in the game's own unit there, 2048 to 400 metres.
 		Special, // how many the special weapon has left
@@ -635,6 +635,10 @@ namespace GamePanels
 	/// its size (0 to 15, in the game's own unit) in the four bits below and its MarkerForm in the last two.
 	inline constexpr u32 MARKER_SIZE = 2;
 	inline constexpr u32 MARKER_COUNT = POINT_COUNT / MARKER_SIZE;
+
+	/// Stands for Turned in a Grand Theft Auto game, otherwise in tenths of a degree, while a film runs or it cannot be told.
+	/// The map stays as it was then.
+	inline constexpr s32 CITY_KEEPS_TURN = 3600;
 
 	/// Set for a marker that shows only while it is on the map. The others wait on the rim, in their direction.
 	inline constexpr u32 MARKER_NEAR = 0x80;

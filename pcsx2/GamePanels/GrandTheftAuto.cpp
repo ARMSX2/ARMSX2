@@ -14,6 +14,17 @@ namespace GamePanels
 {
 	namespace
 	{
+		/// The game's camera. It has three views, of which one is in use. The offsets are from the camera, those of a view for
+		/// the first of them.
+		struct Camera
+		{
+			u32 address;
+			u32 film; // set while a film runs, when the game has no radar
+			u32 active, size; // the number of the view in use, and how far it is from one view to the next
+			u32 mode, looking, target, before;
+			bool flat; // seen from above the radar does not turn
+		};
+
 		// The Grand Theft Auto games share an engine. Offsets are from the player object except where noted.
 		struct City
 		{
@@ -23,19 +34,28 @@ namespace GamePanels
 			u32 wanted_holder, wanted; // the holder is a pointer; without one the stars are in the player object
 			u32 car, aboard;
 			u32 driver, velocity, body; // from the vehicle object
+			Camera camera;
 			bool san_andreas;
 		};
 
 		constexpr City LIBERTY_CITY = {0x4166e4, 0x4166e8, 0x510380, 0x51042c, 0x412080, 0x50, 0x300, 0x304,
-			0x560, 0x18, 0x354, 0x358, 0x1d0, 0x94, 0x22c, false};
+			0x560, 0x18, 0x354, 0x358, 0x1d0, 0x94, 0x22c,
+			{0x4e2df0, 0x4f1913, 0x8a4, 0x29c, 0xd0, 0x13c, 0x214, 0x124, true}, false};
 		constexpr City VICE_CITY = {0x4ba778, 0x4ba77c, 0x5d13c0, 0x5d1460, 0x4b3370, 0x40, 0x368, 0x36c,
-			0x610, 0x20, 0x3bc, 0x3c0, 0x1a8, 0x6c, 0x204, false};
+			0x610, 0x20, 0x3bc, 0x3c0, 0x1a8, 0x6c, 0x204,
+			{0x5baf10, 0x5baf75, 0x6e, 0x1cc, 0x19c, 0x1b8, 0x340, 0x310, false}, false};
+		// The camera has the same form in both revisions.
+		constexpr Camera SanAndreasCamera(u32 address)
+		{
+			return {address, address + 0x3d, 0x59, 0x238, 0x180, 0x19c, 0x390, 0x31c, false};
+		}
 		constexpr City SAN_ANDREAS = {0x66b7ac, 0x66b7b0, 0x7095d0, 0x7096b8, 0x65bdb0, 0, 0x580, 0x588,
-			0x4b8, 0x2c, 0x5cc, 0x4a5, 0x468, 0x44, 0x4c8, true};
+			0x4b8, 0x2c, 0x5cc, 0x4a5, 0x468, 0x44, 0x4c8, SanAndreasCamera(0x6fe530), true};
 		constexpr City SAN_ANDREAS_3 = {0x66bf2c, 0x66bf30, 0x70a160, 0x70a248, 0x65c530, 0, 0x580, 0x588,
-			0x4b8, 0x2c, 0x5cc, 0x4a5, 0x468, 0x44, 0x4c8, true};
+			0x4b8, 0x2c, 0x5cc, 0x4a5, 0x468, 0x44, 0x4c8, SanAndreasCamera(0x6ff090), true};
 		constexpr City LIBERTY_STORIES = {0x3d9b74, 0x3d9b80, 0x408e40, 0x408f00, 0x3cb278, 0x5c, 0x4b8, 0x4bc,
-			0, 0x810, 0x534, 0x538, 0x1f8, 0x70, 0x268, false};
+			0, 0x810, 0x534, 0x538, 0x1f8, 0x70, 0x268,
+			{0x43bbf0, 0x43bcd4, 0x10c, 0x2b0, 0x260, 0x27c, 0x494, 0x400, false}, false};
 
 		/// The list of markers on a city's radar: a fixed number of entries, of which some are in use. The offsets are from
 		/// an entry, and 0 where a game has no such value. San Andreas packs the small values into bits; see ReadEntry.
@@ -134,6 +154,62 @@ namespace GamePanels
 		Position ReadPosition(const Memory& m, u32 addr)
 		{
 			return {m.Read<float>(addr), m.Read<float>(addr + 4), m.Read<float>(addr + 8)};
+		}
+
+		// In San Andreas an object that stands upright can do without a matrix, and has its place and its angle instead.
+		Position PlaceOf(const City& c, const Memory& m, u32 object)
+		{
+			const u32 matrix = c.san_andreas ? m.Object(object + 0x14) : object;
+			return ReadPosition(m, matrix ? matrix + 0x30 : object + 4);
+		}
+
+		/// The direction an object faces, the camera too.
+		Position AheadOf(const City& c, const Memory& m, u32 object)
+		{
+			if (const u32 matrix = c.san_andreas ? m.Object(object + 0x14) : object)
+				return ReadPosition(m, matrix + 0x10);
+			const float angle = m.Read<float>(object + 0x10);
+			return {-std::sin(angle), std::cos(angle), 0};
+		}
+
+		/// How far the game's radar is turned clockwise, in tenths of a degree: what the camera looks at is at the top. The games
+		/// that keep this angle work it out only when they draw the radar, which they do not while the panel has it.
+		s32 ReadTurn(const City& c, const Memory& m)
+		{
+			const Camera& k = c.camera;
+			const u32 active = m.Read<u8>(k.address + k.active);
+			if (active > 2 || m.Read<u8>(k.film))
+				return CITY_KEEPS_TURN;
+
+			const u32 view = k.address + active * k.size;
+			const s16 mode = m.Read<s16>(view + k.mode);
+			constexpr s16 from_above = 1, behind_person = 4, from_eyes = 16, behind_car = 18, behind_boat = 22, person_from_above = 37;
+			if (k.flat && (mode == from_above || mode == person_from_above))
+				return 0;
+
+			// While the player holds a button to look to a side or back, the radar stays as it was.
+			constexpr u32 back = 0, ahead = 3;
+			const bool can_look = mode == behind_person || mode == from_eyes || mode == behind_car || mode == behind_boat;
+			const u32 looking = can_look ? m.Read(view + k.looking) : ahead;
+			Position to = AheadOf(c, m, k.address);
+			if (looking != ahead)
+			{
+				const u32 target = m.Object(view + k.target);
+				if (!target)
+					return CITY_KEEPS_TURN;
+				if (mode == from_eyes || (c.san_andreas && looking == back))
+				{
+					to = AheadOf(c, m, target);
+				}
+				else
+				{
+					const Position place = PlaceOf(c, m, target), before = ReadPosition(m, view + k.before);
+					to = {place.x - before.x, place.y - before.y, 0};
+				}
+			}
+			if (!(std::abs(to.x) < 50000 && std::abs(to.y) < 50000))
+				return CITY_KEEPS_TURN;
+			return std::lround(std::atan2(-to.x, to.y) * 572.9578f);
 		}
 
 		Entry ReadEntry(const City& c, const Radar& r, const Memory& m, u32 at)
@@ -245,9 +321,7 @@ namespace GamePanels
 			{
 				if (!object)
 					return false;
-				// In San Andreas an object that stands upright can do without a matrix.
-				const u32 transform = c.san_andreas ? m.Object(object + 0x14) : object;
-				p = ReadPosition(m, transform ? transform + 0x30 : object + 4);
+				p = PlaceOf(c, m, object);
 			}
 			if (door)
 				MoveOutside(m, door, p);
@@ -401,6 +475,7 @@ namespace GamePanels
 			const float ahead_x = m.Read<float>(transform + 0x10), ahead_y = m.Read<float>(transform + 0x14);
 			if (std::abs(ahead_x) < 2 && std::abs(ahead_y) < 2)
 				f[Facing] = std::lround(std::atan2(ahead_x, ahead_y) * 57.29578f);
+			f[Turned] = ReadTurn(c, m);
 			ReadMarkers(c, r, m, p, at, f);
 
 			if (driving)
