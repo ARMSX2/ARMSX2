@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Mortal Kombat: Shaolin Monks, the US disc. Its story, for one player or two (which it calls Ko-op). It has no panel for
+// Mortal Kombat: Shaolin Monks, the US and European discs. Its story, for one player or two (which it calls Ko-op). It has no panel for
 // the fights of its Versus mode.
 
 #include "GamePanels/Panel.h"
@@ -16,20 +16,22 @@ namespace GamePanels
 {
 	namespace
 	{
+		struct Program
+		{
+			u32 progress, menu, light, gauges, wait, textures, rooms, height;
+			u32 globals; // The tables after the room list all move together.
+		};
+		constexpr Program US{0x4d8b80, 0x4c49e8, 0x51326c, 0x4eba14, 0x4f4ba4, 0x4efe94, 0x579c60, 0x4bbc14, 0};
+		constexpr Program EUROPE{0x4d8e70, 0x4c4c88, 0x51353c, 0x4ebce4, 0x4f4e74, 0x4f0164, 0x579fb0, 0x4bbe84, 0x300};
+
 		// What the game keeps in its saves is one object, with a part for each player in every table of it.
-		constexpr u32 PROGRESS = 0x4d8b80;
 		constexpr u32 MODE = 0x88, HEALTH_PARTS = 0x90, HEALTH_PART = 0x94; // in it
 		constexpr u32 MOVES = 0x1c4, MOVES_SIZE = 0x1c; // a byte each: the levels of the special moves, and whether he has a combo
 		constexpr u32 FIRST_COMBO = 13;
 		constexpr u32 RESULTS = 0x4ba0, RESULTS_SIZE = 0x60; // kills, experience, the best combo, the meter
 		constexpr s32 STORY = 0, KO_OP = 1;
 
-		constexpr u32 IN_LEVEL = 0x4d8c20; // whether a level runs
-		constexpr u32 IN_FILM = 0x4d8c1c; // whether one of its films does
-		constexpr u32 IN_MENU = 0x4c49e8; // whether the player has its menu open
-		constexpr u32 IN_THE_LIGHT = 0x51326c; // 0 while the screen is dark or darkens: on the way out of a room, and for "Game Over"
-		// The game draws its gauges while the first of these is set and the others are not, as while it loads and a room fades in.
-		constexpr u32 GAUGES_ON = 0x4eba14, GAUGES_HIDDEN = 0x4eba18, GAUGES_WAIT = 0x4f4ba4;
+		constexpr u32 IN_LEVEL = 0xa0, IN_FILM = 0x9c; // from the address of the progress pointer
 		constexpr u32 BLACK_BARS = 0x6fb478; // the picture that makes the screen as wide as a film's, or 0
 
 		// A table for each player.
@@ -48,7 +50,7 @@ namespace GamePanels
 
 		// What the player can pick up or open, a bit each, and a list for each room of the numbers of the ones that are secrets.
 		constexpr u32 TAKEN = 0x5d8280;
-		constexpr u32 ROOMS = 0x579c60, ROOM_COUNT = 130, ROOM_SIZE = 30, NO_SECRET = 0xff;
+		constexpr u32 ROOM_COUNT = 130, ROOM_SIZE = 30, NO_SECRET = 0xff;
 		constexpr u16 FIRST_BITS[ROOM_SIZE - 2] = {0x65, 0x65, 0x65, 0x65, 0x65, 0x65, 0x65, 0x65, 0x65, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6, 0xa6,
 			0xa6, 0xa6, 0, 0x168, 0x5c, 0x157, 0x157, 0x157, 0x157, 0x157, 0x157, 0x157, 0x157};
 
@@ -56,13 +58,13 @@ namespace GamePanels
 		constexpr u32 MAP = 0x5d16d0;
 		constexpr u32 MAP_ICONS = MAP + 0xbc, MAP_ICON_COUNT = 32;
 		constexpr int MAP_SIZE = 128;
-		constexpr u32 TEXTURES = 0x4efe94, TEXTURE_SIZE = 0x430, TEXTURE_COUNT = 0x141;
+		constexpr u32 TEXTURE_SIZE = 0x430, TEXTURE_COUNT = 0x141;
 
 		/// The game's description of the picture of the room's map, or 0 while it has none in the memory of the GS.
-		u32 MapTexture(const Memory& m)
+		u32 MapTexture(const Program& p, const Memory& m)
 		{
-			const u32 picture = m.Object(MAP + 0x10), textures = m.Object(m.Object(TEXTURES) + 0x20), number = m.Read(picture + 0x128);
-			if (m.Read(MAP + 4) != 1 || !picture || number >= TEXTURE_COUNT)
+			const u32 picture = m.Object(p.globals + MAP + 0x10), textures = m.Object(m.Object(p.textures) + 0x20), number = m.Read(picture + 0x128);
+			if (m.Read(p.globals + MAP + 4) != 1 || !picture || number >= TEXTURE_COUNT)
 				return 0;
 			const u32 at = textures + number * TEXTURE_SIZE;
 			constexpr u16 indexed = 0x13;
@@ -71,10 +73,11 @@ namespace GamePanels
 			return right ? at : 0;
 		}
 
+		template <const Program& p>
 		bool FindMap(Bytes memory, Texture& texture)
 		{
 			const Memory m{memory};
-			const u32 at = MapTexture(m);
+			const u32 at = MapTexture(p, m);
 			if (!at)
 				return false;
 			constexpr u32 block = 256;
@@ -86,16 +89,16 @@ namespace GamePanels
 		/// Turns places in the room into places on its map.
 		struct RoomMap
 		{
-			explicit RoomMap(const Memory& m)
+			RoomMap(const Program& p, const Memory& m)
 			{
-				const u32 at = m.Object(MAP + 0xc);
+				const u32 at = m.Object(p.globals + MAP + 0xc);
 				across = m.Read<float>(at);
 				down = m.Read<float>(at + 4);
 				turn = m.Read<float>(at + 8);
 				left = m.Read<s32>(at + 0xc) - MAP_SIZE / 2;
 				top = m.Read<s32>(at + 0x10) - MAP_SIZE / 2;
-				x = m.Read<float>(MAP + 0x50);
-				z = m.Read<float>(MAP + 0x58);
+				x = m.Read<float>(p.globals + MAP + 0x50);
+				z = m.Read<float>(p.globals + MAP + 0x58);
 				const auto on_map = [](s32 v) { return v >= -MAP_SIZE / 2 && v <= MAP_SIZE / 2; };
 				good = at && across > 0 && down > 0 && std::abs(turn) <= 360 && on_map(left) && on_map(top) && std::abs(x) < 1e6f &&
 					   std::abs(z) < 1e6f;
@@ -120,10 +123,10 @@ namespace GamePanels
 			bool good;
 		};
 
-		void ReadMap(const Memory& m, Frame& f, const u32* fighters)
+		void ReadMap(const Program& p, const Memory& m, Frame& f, const u32* fighters)
 		{
-			const u32 texture = MapTexture(m);
-			const RoomMap map(m);
+			const u32 texture = MapTexture(p, m);
+			const RoomMap map(p, m);
 			const s32 number = m.Read<s32>(texture + 0x240);
 			if (!texture || !map.good || number <= 0)
 				return;
@@ -140,7 +143,7 @@ namespace GamePanels
 			}
 			for (u32 i = 0; i < MAP_ICON_COUNT && f[Nearby] < static_cast<s32>(MONKS_MOST_MARKS); i++)
 			{
-				const u32 icon = MAP_ICONS + i * 16, thing = m.Object(icon), kind = m.Read(icon + 12);
+				const u32 icon = p.globals + MAP_ICONS + i * 16, thing = m.Object(icon), kind = m.Read(icon + 12);
 				s32 east, north;
 				if (!thing || !m.Read(icon + 4) || kind >= MONKS_MARK_KINDS || !map.Place(m.Read<float>(thing + 4), m.Read<float>(thing + 12), east, north))
 					continue;
@@ -148,33 +151,33 @@ namespace GamePanels
 			}
 		}
 
-		void CountSecrets(const Memory& m, Frame& f)
+		void CountSecrets(const Program& p, const Memory& m, Frame& f)
 		{
 			for (u32 room = 0; room < ROOM_COUNT; room++)
 			{
 				u32 secrets = 0, taken = 0;
 				for (u32 i = 0; i < std::size(FIRST_BITS); i++)
 				{
-					const u32 number = m.Read<u8>(ROOMS + room * ROOM_SIZE + 2 + i);
+					const u32 number = m.Read<u8>(p.rooms + room * ROOM_SIZE + 2 + i);
 					if (number == NO_SECRET)
 						continue;
 					const u32 bit = FIRST_BITS[i] + number;
 					secrets++;
-					taken += m.Read(TAKEN + bit / 32 * 4) >> bit % 32 & 1;
+					taken += m.Read(p.globals + TAKEN + bit / 32 * 4) >> bit % 32 & 1;
 				}
 				f[SecretsCap] += secrets != 0;
 				f[Secrets] += secrets && taken == secrets;
 			}
 		}
 
-		bool ReadFighter(const Memory& m, u32 progress, u32 player, u32 fighter, s32* values)
+		bool ReadFighter(const Program& p, const Memory& m, u32 progress, u32 player, u32 fighter, s32* values)
 		{
 			const s16* const who = std::find(std::begin(CHARACTERS), std::end(CHARACTERS), m.Read<s16>(fighter + 0x1e0e));
 			if (!fighter || m.Read(fighter + 0x68) != player + 1 || who == std::end(CHARACTERS))
 				return false;
 			values[MONKS_WHO] = static_cast<s32>(who - CHARACTERS);
 
-			const float energy = m.Read<float>(ENERGY + player * ENERGY_SIZE);
+			const float energy = m.Read<float>(p.globals + ENERGY + player * ENERGY_SIZE);
 			const u32 results = progress + RESULTS + player * RESULTS_SIZE, parts = m.Read(results + 0x40);
 			// The game's own display follows this one a little later.
 			const float meter = m.Read<float>(results + 0x18);
@@ -200,24 +203,25 @@ namespace GamePanels
 			for (u32 i = 0; i < 5; i++)
 				values[MONKS_HAS] |= (m.Read<u8>(moves + FIRST_COMBO + i) != 0) << (MONKS_COMBO_BIT + i);
 
-			const u32 found = m.Read(FOUND_COUNT);
+			const u32 found = m.Read(p.globals + FOUND_COUNT);
 			for (u32 i = 0; i < found && found <= MOST_FOUND; i++)
 			{
-				const u32 number = m.Read(FOUND + i * 4) - FIRST_FATALITY[values[MONKS_WHO]];
+				const u32 number = m.Read(p.globals + FOUND + i * 4) - FIRST_FATALITY[values[MONKS_WHO]];
 				if (number < MOST_FATALITIES)
 					values[MONKS_FOUND] |= 1 << number;
 			}
 			return true;
 		}
 
+		template <const Program& p>
 		bool ReadShaolinMonks(const Memory& m, Frame& f)
 		{
-			if (m.Read(IN_LEVEL) != 1 || m.Read(IN_FILM) || m.Read(IN_MENU) || !m.Read(IN_THE_LIGHT))
+			if (m.Read(p.progress + IN_LEVEL) != 1 || m.Read(p.progress + IN_FILM) || m.Read(p.menu) || !m.Read(p.light))
 				return false;
-			if (!m.Read(GAUGES_ON) || m.Read(GAUGES_HIDDEN) || m.Read(GAUGES_WAIT))
+			if (!m.Read(p.gauges) || m.Read(p.gauges + 4) || m.Read(p.wait))
 				return false;
 			// In a scene that the game plays itself this picture is there and not hidden.
-			const u32 bars = m.Object(BLACK_BARS), progress = m.Object(PROGRESS);
+			const u32 bars = m.Object(p.globals + BLACK_BARS), progress = m.Object(p.progress);
 			if (!bars || !m.Read<u8>(bars + 0x70) || !progress)
 				return false;
 			const s32 mode = m.Read<s32>(progress + MODE);
@@ -231,18 +235,18 @@ namespace GamePanels
 			u32 fighters[MONKS_FIGHTERS];
 			for (s32 i = 0; i < f[Members]; i++)
 			{
-				fighters[i] = m.Object(FIGHTERS[i]);
-				const u32 body = m.Object(BODIES[i]);
+				fighters[i] = m.Object(p.globals + FIGHTERS[i]);
+				const u32 body = m.Object(p.globals + BODIES[i]);
 				const s32 health = m.Read<s32>(body + 0x398);
-				if (!body || health < -parts * part || !ReadFighter(m, progress, i, fighters[i], &f[Points + i * MONKS_FIGHTER_SIZE]))
+				if (!body || health < -parts * part || !ReadFighter(p, m, progress, i, fighters[i], &f[Points + i * MONKS_FIGHTER_SIZE]))
 					return false;
 				f[Health] += std::max(health, 0); // two players share one bar
 			}
 			f[Capacity] = parts * part;
 			if (f[Health] > f[Capacity])
 				return false;
-			CountSecrets(m, f);
-			ReadMap(m, f, fighters);
+			CountSecrets(p, m, f);
+			ReadMap(p, m, f, fighters);
 			return true;
 		}
 
@@ -257,15 +261,15 @@ namespace GamePanels
 		struct Node
 		{
 			const Memory& m;
-			u32 at;
+			u32 at, texts;
 
 			u32 Count() const { return std::min(m.Read(at + 0xc), MOST_BRANCHES); }
-			Node Child(u32 i) const { return {m, m.Object(m.Object(at + 0x14) + i * 4)}; }
+			Node Child(u32 i) const { return {m, m.Object(m.Object(at + 0x14) + i * 4), texts}; }
 			u32 Name() const { return m.Read(at + 0x18); }
 
 			std::string_view Text(u32 number) const
 			{
-				const u32 text = number < TEXT_COUNT ? m.Read(m.Object(TEXTS) + number * 4) : 0;
+				const u32 text = number < TEXT_COUNT ? m.Read(texts + number * 4) : 0;
 				constexpr u32 longest = 400;
 				if (text < 0x100000 || text > MEMORY_SIZE - longest)
 					return {};
@@ -288,11 +292,12 @@ namespace GamePanels
 			text.copy(to, N - 1);
 		}
 
+		template <const Program& p>
 		bool GatherMoves(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
-			const u32 tree = m.Object(TREE);
-			if (!tree || m.Read(TREE_IS_THERE) != 1)
+			const u32 tree = m.Object(p.globals + TREE);
+			if (!tree || m.Read(p.globals + TREE_IS_THERE) != 1)
 				return false;
 			std::vector<MonksMove> moves;
 			const auto add = [&](u32 who, MonksKind kind, u32 button, u32 number, const Node& node, std::string_view name) {
@@ -302,11 +307,11 @@ namespace GamePanels
 				Write(move.name, name.empty() ? text.substr(0, text.find('\n')) : name);
 				Write(move.buttons, text.substr(text.rfind('\n') + 1));
 			};
-			const Node root{m, tree};
+			const Node root{m, tree, m.Object(p.globals + TEXTS)};
 			const u32 branches = m.Object(tree + 0x10);
 			for (u32 i = 0; branches && i < root.Count(); i++)
 			{
-				const Node character{m, m.Object(branches + i * 4)};
+				const Node character{m, m.Object(branches + i * 4), root.texts};
 				const s16* const found = std::find(std::begin(CHARACTERS), std::end(CHARACTERS), static_cast<s16>(character.Name()));
 				if (found == std::end(CHARACTERS))
 					return false;
@@ -350,13 +355,15 @@ namespace GamePanels
 			return PublishNumbers(publish, "moves", moves);
 		}
 
-		constexpr Drawing MOVE_LIST = {GatherMoves, PublishMoves};
+		template <const Program& p>
+		constexpr Drawing MOVE_LIST = {GatherMoves<p>, PublishMoves};
 
 		// The game keeps all of these in the memory of the GS while a level runs. The map comes first: its part of the pictures is
 		// the one that changes with the room.
+		template <const Program& p>
 		constexpr Texture SHAOLIN_MONKS_TEXTURES[] = {
-			{"room", MAP_SIZE, MAP_SIZE, 8, Layout::Local, 0, 0, 0, 0, 0, FindMap},
-			{"moves", 0, 0, 8, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &MOVE_LIST},
+			{"room", MAP_SIZE, MAP_SIZE, 8, Layout::Local, 0, 0, 0, 0, 0, FindMap<p>},
+			{"moves", 0, 0, 8, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &MOVE_LIST<p>},
 			{"letters", 256, 256, 8, Layout::Local, 0x3de400, 0x3ee400, 0x6c4a8c72, 0xa591d7ed},
 			{"small", 128, 128, 8, Layout::Local, 0x3ee800, 0x3f2800, 0xeead6563, 0xc515e78a},
 			{"gauges", 256, 256, 8, Layout::Local, 0x328800, 0x338800, 0xd301b20e, 0x21f9f301},
@@ -365,21 +372,26 @@ namespace GamePanels
 
 		/// The height on the screen that all of the player's gauges count from. The game sets it with its gauges and after its menu,
 		/// and only their drawing goes by it. Two players have gauges on both sides, and they stay.
+		template <const Program& p>
 		std::vector<Switch> ShaolinMonksSwitches(const Memory& m)
 		{
 			constexpr u32 items = Bit(Item::Health) | Bit(Item::Energy) | Bit(Item::Rage) | Bit(Item::HeroPoints);
-			constexpr Switch height = {items, 0x4bbc14, ~0u, std::bit_cast<u32>(-1000.0f), std::bit_cast<u32>(32.0f)};
-			const u32 progress = m.Object(PROGRESS);
+			constexpr Switch height = {items, p.height, ~0u, std::bit_cast<u32>(-1000.0f), std::bit_cast<u32>(32.0f)};
+			const u32 progress = m.Object(p.progress);
 			if (!progress || m.Read<s32>(progress + MODE) != STORY)
 				return {};
 			return FixedSwitches(m, {&height, 1});
 		}
+
+		template <const Program& p>
+		constexpr Panel MONKS = {
+			.read = ReadShaolinMonks<p>,
+			.memory = SHAOLIN_MONKS_TEXTURES<p>,
+			.switches = ShaolinMonksSwitches<p>,
+			.side_by_side = true,
+		};
 	} // namespace
 
-	constexpr Panel SHAOLIN_MONKS_PANEL = {
-		.read = ReadShaolinMonks,
-		.memory = SHAOLIN_MONKS_TEXTURES,
-		.switches = ShaolinMonksSwitches,
-		.side_by_side = true,
-	};
+	constexpr Panel SHAOLIN_MONKS_PANEL = MONKS<US>;
+	constexpr Panel SHAOLIN_MONKS_EUROPE_PANEL = MONKS<EUROPE>;
 } // namespace GamePanels

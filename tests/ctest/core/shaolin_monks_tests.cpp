@@ -6,7 +6,9 @@
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string_view>
 #include <vector>
 
@@ -107,6 +109,52 @@ namespace
 	/// What an item on the map comes to.
 	u32 Mark(u32 kind, s32 east, s32 north) { return kind << 28 | (static_cast<u32>(east) & 0x3fff) << 14 | (static_cast<u32>(north) & 0x3fff); }
 } // namespace
+
+TEST(ShaolinMonks, EuropeanStoryHasItsOwnMapAndGaugeAddresses)
+{
+	const Game europe = Identify("SLES-53524", 0x3D02E0BF);
+	ASSERT_NE(europe, Game::None);
+	EXPECT_EQ(Identify("SLES-53524", 0x455DD546), Game::None);
+	GuestMemory mem = OnMap();
+	PutIcon(mem, 0, 1, 1300, 2200);
+	mem.Put<u32>(FOUND, 0x426);
+	mem.Put<u32>(FOUND_COUNT, 1);
+	mem.Put<u8>(ROOMS + 2, 0);
+	mem.Put<u32>(TAKEN + 12, 1u << 5);
+	Frame expected = mem.Read(GAME);
+	ASSERT_EQ(expected[Valid], 1);
+	ASSERT_EQ(expected[Room], 850);
+	ASSERT_EQ(expected[Secrets], 1);
+	ASSERT_EQ(expected[Nearby], 1);
+
+	// Different parts of the program moved by different amounts.
+	const auto move = [&](u32 from, u32 to, u32 size = 4) {
+		auto& bytes = mem.Bytes();
+		std::memmove(bytes.data() + to, bytes.data() + from, size);
+		std::fill_n(bytes.data() + from, std::min(size, to - from), 0);
+	};
+	move(IN_LEVEL, 0x4d8f10);
+	move(GAUGES_ON, 0x4ebce4);
+	move(IN_THE_LIGHT, 0x51353c);
+	move(0x6fb478, 0x6fb778);
+	move(HEIGHT, 0x4bbe84);
+	move(0x4d8b80, 0x4d8e70);
+	move(0x67c5a8, 0x67c8a8, 16);
+	move(0x6826a8, 0x6829a8, 8);
+	move(ENERGY, 0x5cd130, 0x48);
+	move(ROOMS, 0x579fb0, 130 * 30);
+	move(TAKEN, 0x5d8580, 16);
+	move(FOUND, 0x5c3f9c);
+	move(FOUND_COUNT, 0x5c45dc);
+	move(MAP, 0x5d19d0, 0x2bc);
+	move(0x4efe94, 0x4f0164);
+	expected[Id] = static_cast<s32>(europe);
+	EXPECT_EQ(mem.Read(europe), expected);
+	ExpectInvalid(mem, GAME, "the US disc has other addresses");
+	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
+	for (u32 at : {0x4d8f0c, 0x4c4c88, 0x4ebce8, 0x4f4e74})
+		ExpectRejected<u32>(mem, europe, at, 1, "gauges hidden");
+}
 
 TEST(ShaolinMonks, ReadsThePlayer)
 {
@@ -432,9 +480,9 @@ namespace
 			return shots.at(0).captured;
 		}
 
-		std::vector<MonksMove> Load() const
+		std::vector<MonksMove> Load(Game game = GAME) const
 		{
-			std::vector<Snapshot> shots = TexturesInMemory(GAME, DISC_PART << 2);
+			std::vector<Snapshot> shots = TexturesInMemory(game, DISC_PART << 2);
 			EXPECT_EQ(shots.size(), 1u);
 			CaptureMain(shots, mem.Bytes());
 			Collector pictures;
@@ -488,6 +536,22 @@ TEST(ShaolinMonks, TheMovesComeFromTheGamesMenu)
 	expect(3, What(1, MonksKind::Fatality, 0, 0, 0), "Body Slice", ">  >  >  >  *");
 	expect(4, What(1, MonksKind::Fatality, 0, 11, 0), "A name that is longer t", "<  *");
 	expect(5, What(3, MonksKind::Combo, 0, 0, 5000), "Stun-Ender", "~ , * , *");
+}
+
+TEST(ShaolinMonks, EuropeanMoveNamesComeFromTheEuropeanTextTable)
+{
+	Menu menu;
+	const u32 one = menu.Node(TREE, 0), combos = menu.Node(one, 0x1cf);
+	menu.Node(combos, 0x398, menu.Text("Combo: Strike\n * , *"), 1000);
+	menu.mem.Put<u32>(0x5e3768, 0);
+	menu.mem.Put<u32>(0x5d2670, 0);
+	menu.mem.Put<u32>(0x5e3a68, TEXTS);
+	menu.mem.Put<u32>(0x5d2970, TREE);
+	menu.mem.Put<u32>(0x5d2978, 1);
+	const auto moves = menu.Load(Identify("SLES-53524", 0x3D02E0BF));
+	ASSERT_EQ(moves.size(), 1u);
+	EXPECT_STREQ(moves[0].name, "Strike");
+	EXPECT_STREQ(moves[0].buttons, "* , *");
 }
 
 TEST(ShaolinMonks, HasNoMovesFromATreeThatDoesNotHoldTogether)

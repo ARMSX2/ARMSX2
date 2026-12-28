@@ -133,6 +133,7 @@ namespace GamePanels
 		MidnightClub3Remix,
 		MidnightClub3RemixEurope,
 		BlackEurope,
+		ShaolinMonksEurope,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
