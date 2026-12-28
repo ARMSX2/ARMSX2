@@ -69,6 +69,16 @@ class PadOutputsTest {
         assertEquals(listOf(32767, 10000, 32767), events.flatten())
     }
 
+    @Test fun bootHoldReleasedBeforePhysicalPressEmitsFreshEdge() {
+        // The boot hold presses Cross at full value under its own owner. Releasing that owner before
+        // a physical press lets the press emit a new down edge instead of merging into the held value.
+        pad.set("boot", 0, 96, true, 0, force = true)
+        events.clear()
+        pad.release("boot")
+        pad.set("pad1:key", 0, 96, true)
+        assertEquals(listOf(listOf(0, 96, -1), listOf(0, 96, 32767)), events)
+    }
+
     @Test fun triggerTravelCannotHoldThroughTurboOffOrUndoLatch() {
         for (turbo in listOf(false, true)) {
             for (axisFirst in listOf(true, false)) {

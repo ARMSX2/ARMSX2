@@ -836,9 +836,25 @@ open class MainActivityRuntime : ComponentActivity() {
         private const val AUTO_PROGRESSIVE_VM_WAIT_MS = 15_000L
 
         private var autoProgressiveScanJob: Job? = null
+        private val autoProgressiveScanLock = Any()
+        /// Set once a physical Cross or Triangle press has taken over the boot hold. Guarded by the lock.
+        private var autoProgressiveScanYielded = false
+
+        /** A physical Cross or Triangle press ends the boot hold. While the hold is up, Cross sits at
+         *  full value under the "boot" owner, so a real press merges into it and the game never sees
+         *  a new press edge. Releasing the owner first lets the press start a fresh edge. The hold
+         *  also stops re-pressing for the rest of this boot. */
+        private fun yieldAutoProgressiveScanHold() {
+            synchronized(autoProgressiveScanLock) {
+                if (autoProgressiveScanYielded || autoProgressiveScanJob?.isActive != true) return
+                autoProgressiveScanYielded = true
+                com.armsx2.ui.touch.TouchControls.outputs.release("boot")
+            }
+        }
 
         private fun startAutoProgressiveScanHold() {
             stopAutoProgressiveScanHold()
+            synchronized(autoProgressiveScanLock) { autoProgressiveScanYielded = false }
             // ★ auxScope, NOT eScope. The old eScope.launch was the whole bug: eScope's single thread
             // is held by the blocking runVMThread() for the entire session, so this coroutine never
             // got to run during boot — it did nothing for anyone (the "fix" that added re-assertion
@@ -869,8 +885,15 @@ open class MainActivityRuntime : ComponentActivity() {
                         if (!NativeApp.hasActiveVM())
                             return@launch
                         if (sinceElf < AUTO_PROGRESSIVE_REASSERT_POST_ELF_MS) {
-                            com.armsx2.ui.touch.TouchControls.outputs.set("boot", 0, PAD_CODE_TRIANGLE, true, 0, force = true)
-                            com.armsx2.ui.touch.TouchControls.outputs.set("boot", 0, PAD_CODE_CROSS, true, 0, force = true)
+                            // Check and press under the lock, so a physical press cannot land between them.
+                            val yielded = synchronized(autoProgressiveScanLock) {
+                                if (!autoProgressiveScanYielded) {
+                                    com.armsx2.ui.touch.TouchControls.outputs.set("boot", 0, PAD_CODE_TRIANGLE, true, 0, force = true)
+                                    com.armsx2.ui.touch.TouchControls.outputs.set("boot", 0, PAD_CODE_CROSS, true, 0, force = true)
+                                }
+                                autoProgressiveScanYielded
+                            }
+                            if (yielded) break
                         }
                         delay(AUTO_PROGRESSIVE_REASSERT_MS)
                         elapsed += AUTO_PROGRESSIVE_REASSERT_MS
@@ -3052,6 +3075,10 @@ open class MainActivityRuntime : ComponentActivity() {
                 19 -> 110; 20 -> 112; 21 -> 113; 22 -> 111; else -> p_keycode_in
             }
         } else p_keycode_in
+        // A physical Cross or Triangle press takes over from the auto Progressive Scan boot hold.
+        if (fromController && p_action == KeyEventType.KeyDown &&
+            (p_keycode == PAD_CODE_CROSS || p_keycode == PAD_CODE_TRIANGLE)
+        ) yieldAutoProgressiveScanHold()
         val range = when {
             pressure != null -> com.armsx2.input.UsbPadInput.pressureRange(pressure)
             p_keycode >= 110 -> (90f * 32766f / 100).toInt()
