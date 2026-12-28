@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Manhunt 2, the US disc. The radar is read as the game itself draws it: who is on it, in which shape and colour, and how faded.
+// Manhunt 2, the US and European discs. The radar is read as the game itself draws it: who is on it, in which shape and colour, and how faded.
 
 #include "GamePanels/Panel.h"
 
@@ -25,7 +25,26 @@ namespace GamePanels
 
 		// ---- The game's own display ----
 
-		constexpr u32 HEALTH_BAR = 0x97d630, RADAR = 0x97d6f0, WEAPON = 0x97d750;
+		struct Display
+		{
+			u32 health, radar, weapon;
+		};
+
+		struct Program
+		{
+			u32 globals; // Distance from each US address to the corresponding global.
+			u32 display; // The European disc keeps the three parts in a separate allocation.
+
+			Display Parts(const Memory& m) const
+			{
+				if (!display)
+					return {0x97d630, 0x97d6f0, 0x97d750};
+				return {m.Object(display + 0xc), m.Object(display + 8), m.Object(display + 4)};
+			}
+		};
+		constexpr Program US{0, 0};
+		constexpr Program EUROPE{0x180, 0x4c1178};
+
 		/// The bits of the first word of a part for being there and for blinking.
 		constexpr u32 IS_THERE = 0xff, BLINKS = 0xff00;
 		constexpr u32 PAUSED = 0x3fbbdc, NO_DISPLAY = 0x4c2470, CHOOSES_WEAPON = 0x6bac41;
@@ -33,22 +52,24 @@ namespace GamePanels
 		/// Where the weapon and its rounds are is in an object of its own.
 		constexpr u32 WEAPON_PLACES = 0x3fa728, ICON_PLACE = 0, ROUNDS_PLACE = 0x30;
 
+		template <const Program& p>
 		std::vector<Switch> ManhuntSwitches(const Memory& m)
 		{
 			constexpr u32 ALL = 0xffffffff, OFF_SCREEN = 0x40000000; // two screens to the right
-			const u32 places = m.Object(WEAPON_PLACES);
-			if (!places)
+			const Display parts = p.Parts(m);
+			const u32 places = m.Object(p.globals + WEAPON_PLACES);
+			if (!places || !parts.health || !parts.radar)
 				return {};
 			const Switch words[] = {
-				{Bit(Item::Health), HEALTH_BAR + 0xc, ALL, OFF_SCREEN, 0x3f673190},
-				{Bit(Item::Map), RADAR + 0xc, ALL, OFF_SCREEN, 0x3d9652bd},
+				{Bit(Item::Health), parts.health + 0xc, ALL, OFF_SCREEN, 0x3f673190},
+				{Bit(Item::Map), parts.radar + 0xc, ALL, OFF_SCREEN, 0x3d9652bd},
 				{Bit(Item::Weapon), places + ICON_PLACE, ALL, OFF_SCREEN, 0xbd178d50},
 				{Bit(Item::Weapon), places + ROUNDS_PLACE, ALL, OFF_SCREEN, 0x3f5851ec},
 			};
 			return FixedSwitches(m, words);
 		}
 
-		bool Shows(const Memory& m, u32 part) { return m.Read(part) & (IS_THERE | BLINKS); }
+		bool Shows(const Memory& m, u32 part) { return part && (m.Read(part) & (IS_THERE | BLINKS)); }
 
 		// ---- The radar ----
 
@@ -97,8 +118,9 @@ namespace GamePanels
 		class RadarReader
 		{
 		public:
-			RadarReader(const Memory& m, Frame& f, const Spot& player, float up_x, float up_z)
+			RadarReader(const Memory& m, u32 globals, Frame& f, const Spot& player, float up_x, float up_z)
 				: m(m)
+				, globals(globals)
 				, f(f)
 				, player(player)
 				, up_x(up_x)
@@ -110,7 +132,7 @@ namespace GamePanels
 			{
 				const u32 does = m.Read(self + PLAYER_DOES);
 				const u32 victim = does == KILLS || does == KILLS_2 ? m.Read(self + VICTIM) : 0;
-				u32 link = m.Object(EVERYBODY);
+				u32 link = m.Object(globals + EVERYBODY);
 				for (u32 i = 0; link && i < MOST_LINKS; i++, link = m.Object(link + NEXT))
 				{
 					const u32 who = m.Object(link);
@@ -119,8 +141,8 @@ namespace GamePanels
 				}
 				for (u32 i = 0; i < MOST_GOALS; i++)
 				{
-					if (const u32 goal = m.Object(GOALS + i * 4); goal && goal != victim)
-						AddGoal(goal, m.Read(GOAL_COLOURS + i * 4));
+					if (const u32 goal = m.Object(globals + GOALS + i * 4); goal && goal != victim)
+						AddGoal(goal, m.Read(globals + GOAL_COLOURS + i * 4));
 				}
 			}
 
@@ -129,7 +151,7 @@ namespace GamePanels
 			{
 				for (u32 i = 0; i < MOST_GOALS; i++)
 				{
-					if (m.Read(GOALS + i * 4) == who)
+					if (m.Read(globals + GOALS + i * 4) == who)
 						return true;
 				}
 				return false;
@@ -173,7 +195,7 @@ namespace GamePanels
 				else if (kind == FLIES)
 				{
 					if (Find(who, s))
-						Put(s, MANHUNT_COPTER, m.Read<u8>(FLIES_ALARMED) ? 10 : 8, 255);
+						Put(s, MANHUNT_COPTER, m.Read<u8>(globals + FLIES_ALARMED) ? 10 : 8, 255);
 				}
 				else if ((kind & PEOPLE) == PEOPLE)
 				{
@@ -223,7 +245,7 @@ namespace GamePanels
 				constexpr u32 MOODS[] = {8, 9, 10, 12};
 				u32 colour = orders & SPECIAL ? 17 : m.Read(who + SPECIAL_2) & 1 ? 14 : m.Read<u8>(who + SPECIAL_3) ? 15 : MOODS[mood];
 				u32 light = std::min<u32>(m.Read<u8>(who + KNOWN), 100) * 255 / 100;
-				if (m.Read(AIMED_AT) == who && !m.Read<u8>(NO_AIM) && m.Read(who + CAN_BE_AIMED_AT))
+				if (m.Read(globals + AIMED_AT) == who && !m.Read<u8>(globals + NO_AIM) && m.Read(who + CAN_BE_AIMED_AT))
 				{
 					colour = 18;
 					light = 255;
@@ -252,6 +274,7 @@ namespace GamePanels
 			}
 
 			const Memory& m;
+			const u32 globals;
 			Frame& f;
 			const Spot player;
 			const float up_x, up_z;
@@ -262,23 +285,23 @@ namespace GamePanels
 		constexpr u32 RADAR_PLACE = 0x4bfb98, RADAR_SIZE = 0x4bfba0;
 		constexpr u32 OWN_NOISE = 0x6bc46c, OWN_LIGHT = 0x6bc484;
 
-		void ReadNoises(const Memory& m, Frame& f)
+		void ReadNoises(const Memory& m, u32 globals, Frame& f)
 		{
-			const float w = m.Read<float>(RADAR_SIZE), h = m.Read<float>(RADAR_SIZE + 4);
+			const float w = m.Read<float>(globals + RADAR_SIZE), h = m.Read<float>(globals + RADAR_SIZE + 4);
 			const auto put = [&](float right, float down, float radius, u32 light) {
 				if (std::abs(right) < 3 && std::abs(down) < 3 && radius > 0 && radius < 100)
 					PutMark(f, Point(right * 10000, down * 10000), MANHUNT_NOISE, 0, std::min(light, 255u), std::lround(radius * 10));
 			};
 			for (u32 i = 0; i < MOST_NOISES && w > 0 && h > 0; i++)
 			{
-				if (m.Read(NOISES + i * 4))
+				if (m.Read(globals + NOISES + i * 4))
 				{
-					put((m.Read<float>(NOISE_PLACES + i * 8) - m.Read<float>(RADAR_PLACE)) / w * 2 - 1,
-						(m.Read<float>(NOISE_PLACES + i * 8 + 4) - m.Read<float>(RADAR_PLACE + 4)) / h * 2 - 1, m.Read<float>(NOISE_SIZES + i * 4),
-						m.Read(NOISE_LIGHTS + i * 4));
+					put((m.Read<float>(globals + NOISE_PLACES + i * 8) - m.Read<float>(globals + RADAR_PLACE)) / w * 2 - 1,
+						(m.Read<float>(globals + NOISE_PLACES + i * 8 + 4) - m.Read<float>(globals + RADAR_PLACE + 4)) / h * 2 - 1, m.Read<float>(globals + NOISE_SIZES + i * 4),
+						m.Read(globals + NOISE_LIGHTS + i * 4));
 				}
 			}
-			put(0, 0, m.Read<float>(OWN_NOISE), m.Read(OWN_LIGHT));
+			put(0, 0, m.Read<float>(globals + OWN_NOISE), m.Read(globals + OWN_LIGHT));
 		}
 
 		// ---- The weapon ----
@@ -317,36 +340,38 @@ namespace GamePanels
 			return picture && m.Text(picture + PICTURE_NAME, texture.name) && Describe(m, picture, texture);
 		}
 
-		u32 WeaponPicture(const Memory& m)
+		u32 WeaponPicture(const Memory& m, u32 globals)
 		{
-			const u32 hand = m.Read(IN_HAND);
-			return hand > 0 && hand <= SLOTS ? m.Object(SLOT_PICTURES + (hand - 1) * 4) : 0;
+			const u32 hand = m.Read(globals + IN_HAND);
+			return hand > 0 && hand <= SLOTS ? m.Object(globals + SLOT_PICTURES + (hand - 1) * 4) : 0;
 		}
 
+		template <const Program& p>
 		bool FindWeapon(Bytes memory, Texture& texture)
 		{
 			const Memory m{memory};
-			return Describe(m, WeaponPicture(m), texture);
+			return Describe(m, WeaponPicture(m, p.globals), texture);
 		}
 
+		template <const Program& p>
 		constexpr Texture MANHUNT_TEXTURES[] = {
-			{"weapon", 64, 64, 4, Layout::Upload, 0, 0, 0, 0, 0, FindWeapon},
-			{"radar", 128, 128, 4, Layout::Upload, 0x4bf37c, 0, 0, 0, 0, FindNamed},
-			{"mappos", 16, 16, 8, Layout::Upload, 0x4bf25c, 0, 0, 0, 0, FindNamed},
-			{"mapsquare", 16, 16, 4, Layout::Linear, 0x4bf260, 0, 0, 0, 0, FindNamed},
-			{"mapdir", 16, 16, 4, Layout::Linear, 0x4bf264, 0, 0, 0, 0, FindNamed},
-			{"mapenv", 16, 16, 4, Layout::Linear, 0x4bf268, 0, 0, 0, 0, FindNamed},
-			{"maptri", 16, 16, 4, Layout::Linear, 0x4bf26c, 0, 0, 0, 0, FindNamed},
-			{"mapnoise", 64, 64, 4, Layout::Upload, 0x4bf270, 0, 0, 0, 0, FindNamed},
-			{"mapcopter", 32, 32, 4, Layout::Linear, 0x4bf278, 0, 0, 0, 0, FindNamed},
-			{"font2", 256, 256, 8, Layout::Upload, 0x4bf2b8, 0, 0, 0, 0, FindNamed},
+			{"weapon", 64, 64, 4, Layout::Upload, 0, 0, 0, 0, 0, FindWeapon<p>},
+			{"radar", 128, 128, 4, Layout::Upload, p.globals + 0x4bf37c, 0, 0, 0, 0, FindNamed},
+			{"mappos", 16, 16, 8, Layout::Upload, p.globals + 0x4bf25c, 0, 0, 0, 0, FindNamed},
+			{"mapsquare", 16, 16, 4, Layout::Linear, p.globals + 0x4bf260, 0, 0, 0, 0, FindNamed},
+			{"mapdir", 16, 16, 4, Layout::Linear, p.globals + 0x4bf264, 0, 0, 0, 0, FindNamed},
+			{"mapenv", 16, 16, 4, Layout::Linear, p.globals + 0x4bf268, 0, 0, 0, 0, FindNamed},
+			{"maptri", 16, 16, 4, Layout::Linear, p.globals + 0x4bf26c, 0, 0, 0, 0, FindNamed},
+			{"mapnoise", 64, 64, 4, Layout::Upload, p.globals + 0x4bf270, 0, 0, 0, 0, FindNamed},
+			{"mapcopter", 32, 32, 4, Layout::Linear, p.globals + 0x4bf278, 0, 0, 0, 0, FindNamed},
+			{"font2", 256, 256, 8, Layout::Upload, p.globals + 0x4bf2b8, 0, 0, 0, 0, FindNamed},
 		};
 
-		void ReadWeapon(const Memory& m, u32 self, Frame& f)
+		void ReadWeapon(const Memory& m, u32 globals, u32 self, Frame& f)
 		{
-			const u32 hand = m.Read(IN_HAND), carries = m.Object(self + CARRIES), list = carries ? m.Object(carries + CARRIED) : 0;
+			const u32 hand = m.Read(globals + IN_HAND), carries = m.Object(self + CARRIES), list = carries ? m.Object(carries + CARRIED) : 0;
 			const u32 item = list && hand < SLOTS + 1 ? m.Object(list + hand * 4) : 0, unit = item ? m.Object(item + UNIT) : 0;
-			const u32 picture = WeaponPicture(m);
+			const u32 picture = WeaponPicture(m, globals);
 			Texture texture = {"weapon", 64, 64, 4, Layout::Upload, 0, 0};
 			if (!unit || m.Read(unit + WEAPON_KIND) == NOTHING || !Describe(m, picture, texture))
 				return;
@@ -367,18 +392,23 @@ namespace GamePanels
 		/// Why the bar has other colours: he is hunted, or he is in the dark.
 		constexpr u32 IS_HUNTED = 0x48a328, IS_HIDDEN = 0x66cc10;
 
+		template <const Program& p>
 		bool ReadManhunt(const Memory& m, Frame& f)
 		{
-			const u32 self = m.Object(PLAYER), unit = self ? m.Object(self + UNIT) : 0;
+			const u32 self = m.Object(p.globals + PLAYER), unit = self ? m.Object(self + UNIT) : 0;
 			const u32 body = self ? m.Object(self + BODY) : 0, matrix = body ? m.Object(body) : 0;
-			const u32 camera = m.Object(CAMERA), camera_matrix = camera ? m.Object(camera + CAMERA_BODY) : 0;
+			const u32 camera = m.Object(p.globals + CAMERA), camera_matrix = camera ? m.Object(camera + CAMERA_BODY) : 0;
 			const u32 most = unit ? m.Read(unit + MOST_HEALTH) : 0;
 			const float health = self ? m.Read<float>(self + HEALTH) : 0;
 			Spot player, eye;
-			if (!matrix || !camera_matrix || !most || most > 9999 || !(health >= 0) || m.Read(PAUSED) || m.Read<s32>(NO_DISPLAY) > 0 ||
+			if (!matrix || !camera_matrix || !most || most > 9999 || !(health >= 0) || m.Read(p.globals + PAUSED) || m.Read<s32>(p.globals + NO_DISPLAY) > 0 ||
 				!ReadSpot(m, matrix, player) || !ReadSpot(m, camera_matrix, eye))
 				return false;
-			const bool bar = Shows(m, HEALTH_BAR), radar = Shows(m, RADAR), weapon = Shows(m, WEAPON);
+			// A film turns off the display as a whole, leaving the individual parts enabled.
+			if (p.display && !m.Read<u8>(p.display + 0x61))
+				return false;
+			const Display parts = p.Parts(m);
+			const bool bar = Shows(m, parts.health), radar = Shows(m, parts.radar), weapon = Shows(m, parts.weapon);
 			const float ahead = std::hypot(eye.look_x, eye.look_z);
 			if ((!bar && !radar && !weapon) || !(ahead > 0.0001f))
 				return false;
@@ -386,21 +416,25 @@ namespace GamePanels
 			out[MANHUNT_SHOWS_BAR] = bar;
 			out[MANHUNT_SHOWS_RADAR] = radar;
 			out[MANHUNT_HEALTH] = std::clamp<s32>(std::lround(health * 1000 / float(most)), health > 0 ? 1 : 0, 1000);
-			out[MANHUNT_LOOK] = m.Read(IS_HUNTED) || m.Read<u8>(FLIES_ALARMED) ? 1 : m.Read(IS_HIDDEN) ? 2 : 0;
+			out[MANHUNT_LOOK] = m.Read(p.globals + IS_HUNTED) || m.Read<u8>(p.globals + FLIES_ALARMED) ? 1 : m.Read(p.globals + IS_HIDDEN) ? 2 : 0;
 			if (radar)
 			{
-				ReadNoises(m, f);
-				RadarReader(m, f, player, eye.look_x / ahead, eye.look_z / ahead).Read(self);
+				ReadNoises(m, p.globals, f);
+				RadarReader(m, p.globals, f, player, eye.look_x / ahead, eye.look_z / ahead).Read(self);
 			}
-			if (weapon && !m.Read<u8>(CHOOSES_WEAPON))
-				ReadWeapon(m, self, f);
+			if (weapon && !m.Read<u8>(p.globals + CHOOSES_WEAPON))
+				ReadWeapon(m, p.globals, self, f);
 			return true;
 		}
+
+		template <const Program& p>
+		constexpr Panel MANHUNT = {
+			.read = ReadManhunt<p>,
+			.memory = MANHUNT_TEXTURES<p>,
+			.switches = ManhuntSwitches<p>,
+		};
 	} // namespace
 
-	constexpr Panel MANHUNT_2_PANEL = {
-		.read = ReadManhunt,
-		.memory = MANHUNT_TEXTURES,
-		.switches = ManhuntSwitches,
-	};
+	constexpr Panel MANHUNT_2_PANEL = MANHUNT<US>;
+	constexpr Panel MANHUNT_2_EUROPE_PANEL = MANHUNT<EUROPE>;
 } // namespace GamePanels

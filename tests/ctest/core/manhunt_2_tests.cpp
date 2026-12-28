@@ -148,6 +148,43 @@ namespace
 	using List = std::vector<Mark>;
 } // namespace
 
+TEST(GamePanels, Manhunt2EuropeanDisplayControlsAllThreeParts)
+{
+	const Game europe = Identify("SLES-54819", 0x887AD3A0);
+	ASSERT_NE(europe, Game::None);
+	EXPECT_EQ(Identify("SLES-54819", 0x3B0ADBEF), Game::None);
+	GuestMemory mem = InTheWard();
+	const u32 hunter = AddHunter(mem);
+	mem.Put(0x4befcc, hunter);
+	mem.Put(hunter + 0x220, 1);
+	mem.Put(0x66cc10, 1);
+	Frame expected = mem.Read(GAME);
+	ASSERT_EQ(expected[Valid], 1);
+	ASSERT_EQ(expected[Nearby], 1);
+	const auto move = [&](u32 from, u32 to) {
+		mem.Put(to, WordAt(mem.Bytes(), from));
+		mem.Put(from, 0);
+	};
+	for (u32 at : {0x3fbbd0, 0x3fbbc8, 0x3fa728, 0x4a3384, 0x4befcc, 0x66cc10, 0x6bac70, 0x6baca0})
+		move(at, at + 0x180);
+	for (u32 at : {0x97d630, 0x97d6f0, 0x97d750, 0x97d63c, 0x97d6fc})
+		move(at, at + 0x25a0);
+	mem.Put(0x4c117c, 0x97fcf0);
+	mem.Put(0x4c1180, 0x97fc90);
+	mem.Put(0x4c1184, 0x97fbd0);
+	mem.Put<u8>(0x4c11d9, 1);
+	expected[Id] = static_cast<s32>(europe);
+	EXPECT_EQ(mem.Read(europe), expected);
+	ExpectInvalid(mem, GAME, "the US disc has other addresses");
+	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
+	ExpectRejected(mem, europe, 0x3fbd5c, 1, "pause");
+	ExpectRejected(mem, europe, 0x4c25f0, 1, "no display");
+	mem.Put<u8>(0x4c11d9, 0);
+	ExpectInvalid(mem, europe, "a film leaves all three parts set to show");
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(europe, mem.Bytes(), ~0u, false));
+}
+
 TEST(GamePanels, Manhunt2ShowsHealthAndTheWeapon)
 {
 	const Frame f = InTheWard().Read(GAME);

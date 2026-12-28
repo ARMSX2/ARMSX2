@@ -234,7 +234,7 @@ namespace GamePanels
 	extern const Panel SPIDER_MAN_2002_PANEL;
 	extern const Panel EVERYBODYS_GOLF_4_PANEL, HOT_SHOTS_GOLF_FORE_PANEL;
 	extern const Panel APE_ESCAPE_2_PANEL;
-	extern const Panel MANHUNT_2_PANEL;
+	extern const Panel MANHUNT_2_PANEL, MANHUNT_2_EUROPE_PANEL;
 	extern const Panel SOPRANOS_PANEL;
 
 	/// The panel of a game, or null without one.
