@@ -179,6 +179,7 @@ namespace GamePanels
 			{"SLUS-20238", 0x103B5706, Game::WrathOfCortex, WRATH_OF_CORTEX_PANEL},
 			{"SLUS-20238", 0x5188ABCA, Game::WrathOfCortexRevised, WRATH_OF_CORTEX_REVISED_PANEL},
 			{"SLUS-21778", 0xCDE9832D, Game::Dokapon, DOKAPON_PANEL},
+			{"SLUS-21269", 0x28703748, Game::Bully, BULLY_PANEL},
 		};
 	} // namespace
 

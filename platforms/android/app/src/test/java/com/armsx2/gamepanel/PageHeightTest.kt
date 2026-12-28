@@ -66,6 +66,9 @@ class PageHeightTest {
             Field.Rank to 4, Field.Money to -999999999,
         ).put(0, 999, 999, 999, 999, 999).put(11, "Alexander").put(25, "Supernova").put(39, "Explorer").put(53, "Navigator")
             .put(23, 99).put(37, 99).put(51, 99),
+        PanelGame.Bully to frame(
+            Field.Hour to 23, Field.Minute to 58, Field.Health to 240, Field.Capacity to 200, Field.Heat to 1000, Field.Money to 123456789,
+        ),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

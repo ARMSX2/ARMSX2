@@ -157,6 +157,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     WrathOfCortex(::WrathOfCortexGauges),
     WrathOfCortexRevised(::WrathOfCortexGauges),
     Dokapon(::DokaponGauges),
+    Bully(::BullyGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

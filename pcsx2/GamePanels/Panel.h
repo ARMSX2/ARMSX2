@@ -249,6 +249,7 @@ namespace GamePanels
 	extern const Panel APE_ESCAPE_2_PANEL;
 	extern const Panel MANHUNT_2_PANEL, MANHUNT_2_EUROPE_PANEL;
 	extern const Panel SOPRANOS_PANEL;
+	extern const Panel BULLY_PANEL;
 	extern const Panel DOKAPON_PANEL;
 	extern const Panel WRATH_OF_CORTEX_PANEL, WRATH_OF_CORTEX_REVISED_PANEL;
 	extern const Panel PARAPPA_2_PANEL, PARAPPA_2_EU_PANEL;
