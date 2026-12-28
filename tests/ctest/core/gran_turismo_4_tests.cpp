@@ -22,7 +22,7 @@ using namespace GamePanels;
 
 namespace
 {
-	constexpr Game GAME = Game::GranTurismo4;
+	constexpr Game GAME = Game::GranTurismo4, EUROPE = Game::GranTurismo4Europe;
 	constexpr float NOT_A_NUMBER = std::numeric_limits<float>::quiet_NaN();
 
 	// Where the made-up objects are.
@@ -41,10 +41,18 @@ namespace
 	{
 	public:
 		/// The player's car is number 1 of 3, on lap 2 of 5. Car 0 is 50 m ahead and car 2 is 1010.25 m behind.
-		RaceMemory()
+		explicit RaceMemory(Game game = GAME)
 		{
-			Put<u32>(0x3beeb4, 0x92220000);
-			Put<u32>(0x39fc9c, 0x0c0efb9e);
+			if (game == EUROPE)
+			{
+				Put<u32>(0x3bf1ac, 0x92220000);
+				Put<u32>(0x39ff94, 0x0c0efc5c);
+			}
+			else
+			{
+				Put<u32>(0x3beeb4, 0x92220000);
+				Put<u32>(0x39fc9c, 0x0c0efb9e);
+			}
 			Put<u32>(0x5fdfe0, 0x8c621cb4);
 			Put(RACE_DATA, DATA);
 			Put(DATA + 0x84, RACE);
@@ -200,11 +208,13 @@ namespace
 	constexpr u32 WILD[] = {4, 0x000ffffc, 0x01020002, 0x01fff004, 0x02000000, 0x81020000, 0xffffffff};
 } // namespace
 
-TEST(GranTurismo4, IsTheUsDisc)
+TEST(GranTurismo4, ChecksBothDiscs)
 {
 	EXPECT_EQ(Identify("SCUS-97328", 0x77E61C8A), GAME);
 	EXPECT_EQ(Identify("SCUS-97328", 0x77E61C8B), Game::None);
 	EXPECT_EQ(Identify("SCES-51719", 0x77E61C8A), Game::None);
+	EXPECT_EQ(Identify("SCES-51719", 0x44A61C8F), EUROPE);
+	EXPECT_EQ(Identify("SCUS-97328", 0x44A61C8F), Game::None);
 }
 
 TEST(GranTurismo4, ReadsARace)
@@ -466,10 +476,10 @@ namespace
 		std::vector<u32> pixels;
 	};
 
-	Outline Load(const RaceMemory& memory)
+	Outline Load(const RaceMemory& memory, Game game = GAME)
 	{
 		Outline result;
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, AllParts(GAME));
+		std::vector<Snapshot> shots = TexturesInMemory(game, AllParts(game));
 		EXPECT_FALSE(NeedsGraphicsMemory(shots));
 		CaptureMain(shots, memory.bytes);
 		result.published = PublishTextures(shots,
@@ -913,4 +923,54 @@ TEST(GranTurismo4Display, NoOtherGameIsWrittenTo)
 		EXPECT_FALSE(display.Update(static_cast<Game>(game), memory.bytes, 0xffffffff, false));
 	EXPECT_FALSE(display.Update(GAME, std::span(memory.bytes).first(0x1000000), ALL, false));
 	EXPECT_EQ(memory.bytes, before);
+}
+
+namespace
+{
+	class GranTurismo4Editions : public testing::TestWithParam<Game>
+	{
+	};
+	INSTANTIATE_TEST_SUITE_P(Discs, GranTurismo4Editions, testing::Values(GAME, EUROPE));
+} // namespace
+
+TEST_P(GranTurismo4Editions, RaceAndLicenceUseTheSameDashboardFields)
+{
+	const Game game = GetParam();
+	RaceMemory memory(game);
+	const Frame race = Sample(game, memory.bytes, false);
+	ASSERT_EQ(race[Valid], 1);
+	EXPECT_EQ(race[Speed], 180);
+	EXPECT_EQ(race[LapTime], 62345);
+	EXPECT_EQ(race[Cars], 3);
+	EXPECT_EQ(Gap(race, 1), 5000);
+	EXPECT_EQ(Load(memory, game).published, AllParts(game));
+	GamePanelTest::ExpectTheReaderDoesNotNotice(game, memory.bytes);
+	memory.PutLicenceTest();
+	EXPECT_EQ(Sample(game, memory.bytes, false)[GoldTime], 17500);
+	GamePanelTest::ExpectTheReaderDoesNotNotice(game, memory.bytes);
+	const auto before = memory.bytes;
+	OwnDisplay display;
+	ASSERT_TRUE(display.Update(game, memory.bytes, ALL, false));
+	EXPECT_EQ(memory.Get(PARTS), 0x380u);
+	ASSERT_TRUE(display.Update(game, memory.bytes, 0, false));
+	EXPECT_TRUE(memory.bytes == before);
+}
+
+TEST_P(GranTurismo4Editions, EachRoutineIsRequiredForTheReaderOutlineAndSwitches)
+{
+	const Game game = GetParam();
+	RaceMemory memory(game);
+	const auto rejects = [&](Game disc) {
+		EXPECT_EQ(Sample(disc, memory.bytes, false)[Valid], 0);
+		EXPECT_EQ(Load(memory, disc).published, 0u);
+		EXPECT_FALSE(OwnDisplay().Update(disc, memory.bytes, ALL, false));
+	};
+	rejects(game == GAME ? EUROPE : GAME);
+	for (u32 address : {game == GAME ? 0x3beeb4u : 0x3bf1acu, game == GAME ? 0x39fc9cu : 0x39ff94u, 0x5fdfe0u})
+	{
+		const u32 word = memory.Get(address);
+		memory.Put(address, word ^ 1u);
+		rejects(game);
+		memory.Put(address, word);
+	}
 }

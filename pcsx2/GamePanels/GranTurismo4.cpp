@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Gran Turismo 4, the US disc. One pointer at a fixed address leads to everything about a race; the other places are
+// Gran Turismo 4, the US and European discs. One pointer at a fixed address leads to everything about a race; the other places are
 // offsets into the game's own objects.
 
 #include "GamePanels/Panel.h"
@@ -22,10 +22,13 @@ namespace GamePanels
 
 		/// One instruction of each routine that follows these pointers: they are not loaded, or not the ones known here,
 		/// when a word differs.
-		constexpr struct
+		struct Routine
 		{
 			u32 address, word;
-		} ROUTINES[] = {{0x3beeb4, 0x92220000}, {0x39fc9c, 0x0c0efb9e}, {0x5fdfe0, 0x8c621cb4}};
+		};
+		using Program = Routine[3];
+		constexpr Program US = {{0x3beeb4, 0x92220000}, {0x39fc9c, 0x0c0efb9e}, {0x5fdfe0, 0x8c621cb4}};
+		constexpr Program EUROPE = {{0x3bf1ac, 0x92220000}, {0x39ff94, 0x0c0efc5c}, {0x5fdfe0, 0x8c621cb4}};
 
 		constexpr u32 MAX_CARS = 6;
 
@@ -42,9 +45,9 @@ namespace GamePanels
 			u32 count, player;
 		};
 
-		std::optional<Race> FindRace(const Memory& m)
+		std::optional<Race> FindRace(const Memory& m, const Program& routines)
 		{
-			for (const auto& routine : ROUTINES)
+			for (const auto& routine : routines)
 			{
 				if (m.Read(routine.address) != routine.word)
 					return std::nullopt;
@@ -165,9 +168,10 @@ namespace GamePanels
 		}
 	} // namespace
 
+	template <const Program& program>
 	static bool ReadGranTurismo4(const Memory& m, Frame& f)
 	{
-		const std::optional<Race> race = FindRace(m);
+		const std::optional<Race> race = FindRace(m, program);
 		if (!race || !IsDriving(m, *race))
 			return false;
 		const u32 car = m.Object(race->table + 4 * race->player);
@@ -232,12 +236,13 @@ namespace GamePanels
 
 	/// Finds the outline of the track that is loaded. Each track has its own, so there is no checksum to know it by, and
 	/// the game's description of the picture has to hold together instead.
+	template <const Program& program>
 	static bool FindGranTurismo4Outline(std::span<const u8> memory, Texture& texture)
 	{
 		if (memory.size() < MEMORY_SIZE)
 			return false;
 		const Memory m{memory.first(MEMORY_SIZE)};
-		const std::optional<Race> race = FindRace(m);
+		const std::optional<Race> race = FindRace(m, program);
 		constexpr u32 GTCM = 0x4d435447, TEX1 = 0x31786554; // the four letters these objects start with
 		if (!race || m.Read(race->map) != GTCM)
 			return false;
@@ -283,8 +288,9 @@ namespace GamePanels
 		return indices && colours;
 	}
 
+	template <const Program& program>
 	constexpr Texture GRAN_TURISMO_4_TEXTURES[] = {
-		{"outline", 0, 0, 4, Layout::Linear, 0x0, 0x0, 0, 0, 0, FindGranTurismo4Outline},
+		{"outline", 0, 0, 4, Layout::Linear, 0x0, 0x0, 0, 0, 0, FindGranTurismo4Outline<program>},
 	};
 
 	/// Whether the game has a line of text above the instruments, such as a penalty or what to do in a licence test.
@@ -309,9 +315,10 @@ namespace GamePanels
 		return m.Read(dashboard + 0x60) & (mode == other_replay ? ~4u : ~0u);
 	}
 
+	template <const Program& program>
 	static std::vector<Switch> GranTurismo4Switches(const Memory& m)
 	{
-		const std::optional<Race> race = FindRace(m);
+		const std::optional<Race> race = FindRace(m, program);
 		if (!race)
 			return {};
 		const u32 parts = race->dashboard + PARTS, own = GamesOwnParts(m, race->dashboard);
@@ -339,8 +346,13 @@ namespace GamePanels
 	}
 
 	constexpr Panel GRAN_TURISMO_4_PANEL = {
-		.read = ReadGranTurismo4,
-		.memory = GRAN_TURISMO_4_TEXTURES,
-		.switches = GranTurismo4Switches,
+		.read = ReadGranTurismo4<US>,
+		.memory = GRAN_TURISMO_4_TEXTURES<US>,
+		.switches = GranTurismo4Switches<US>,
+	};
+	constexpr Panel GRAN_TURISMO_4_EUROPE_PANEL = {
+		.read = ReadGranTurismo4<EUROPE>,
+		.memory = GRAN_TURISMO_4_TEXTURES<EUROPE>,
+		.switches = GranTurismo4Switches<EUROPE>,
 	};
 } // namespace GamePanels
