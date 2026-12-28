@@ -162,6 +162,59 @@ namespace
 	SlyMark Kind(const Frame& f, int i) { return static_cast<SlyMark>(f[Points + i * 2 + 1]); }
 } // namespace
 
+TEST(GamePanels, Sly3EuropeanGaugesAndGadgetTable)
+{
+	const Game europe = Identify("SCES-53409", 0x8164C614);
+	ASSERT_NE(europe, Game::None);
+	EXPECT_EQ(Identify("SCES-53409", 0x8BC95883), Game::None);
+	Sly3Memory mem = Sly();
+	mem.Gadget(0, 25, 2, 5, u"Smoke Bomb");
+	const u32 job = mem.Job(u"Police HQ");
+	const u32 goal = mem.Goal(job, 1, u"Find the key");
+	const u32 waypoint = mem.Waypoint(1, 100, 200);
+	mem.Put(JOB, job);
+	Frame expected = mem.Read(GAME);
+	ASSERT_EQ(expected[Valid], 1);
+	ASSERT_EQ(expected[Nearby], 1);
+	ASSERT_EQ(expected[Goals], 1);
+	const auto move = [&](u32 from, u32 to) {
+		mem.Put(to, mem.Value(from));
+		mem.Put(from, 0);
+	};
+	move(POINTER, 0x3702cc);
+	move(AREA, 0x47af1c);
+	move(JOB, 0x47ab44);
+	move(0x468ddc, 0x46a45c);
+	move(0x478a40, 0x47a0c0);
+	move(0x479764, 0x47ade4);
+	move(0x47a2d4, 0x47b954);
+	move(0x47a2d8, 0x47b958);
+	for (u32 offset : {0, 12, 28})
+		move(0x343098 + 25 * 0x3c + offset, 0x343a18 + 25 * 0x3c + offset);
+	mem.Put(SLY + 0xc, 0x35c690);
+	mem.Put(GAUGE + 0xc, 0x364438);
+	mem.Put(COUNTER + 0xc, 0x3679c8);
+	mem.Put(job + 0xc, 0x359258);
+	mem.Put(goal + 0xc, 0x3590a8);
+	mem.Put(waypoint + 0xc, 0x36a928);
+	expected[Id] = static_cast<s32>(europe);
+	EXPECT_EQ(mem.Read(europe), expected);
+	ExpectInvalid(mem, GAME, "other disc");
+	ExpectRejected(mem, europe, 0x370340, 1, "stopped");
+	ExpectRejected(mem, europe, 0x47ae44, 1, "leaving");
+	ExpectRejected(mem, europe, GAUGE + 0xc, GAUGE_CLASS, "US gauge");
+	OwnDisplay display;
+	EXPECT_FALSE(display.Update(europe, mem.Bytes(), ~0u, false)) << "US coordinates";
+	for (u32 part : {GAUGE, COUNTER})
+	{
+		mem.Put(part + 0x8c, 1824.0f);
+		mem.Put(part + 0x90, 1920.0f);
+	}
+	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
+	mem.Put(TEXTS + 0x8000, std::array<u16, 4>{'C', 'a', 'f', 0xe9});
+	EXPECT_EQ(mem.Read(europe)[Points + SLY_GADGETS], static_cast<s32>(0xe9666143));
+}
+
 TEST(GamePanels, Sly3ReadsThePlayer)
 {
 	Sly3Memory mem = Sly();

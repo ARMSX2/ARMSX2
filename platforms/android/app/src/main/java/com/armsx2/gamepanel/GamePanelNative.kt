@@ -124,6 +124,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Manhunt2Europe(::Manhunt2Gauges),
     ProjectZero3(::TormentedGauges),
     SlyRaccoon(::ThiefGauges),
+    Sly3Europe(::SlyGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

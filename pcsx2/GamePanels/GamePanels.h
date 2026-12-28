@@ -137,6 +137,7 @@ namespace GamePanels
 		Manhunt2Europe,
 		ProjectZero3,
 		SlyRaccoon,
+		Sly3Europe,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
