@@ -160,6 +160,7 @@ namespace GamePanels
 			{"SLES-53729", 0x0BC3B265, Game::ModernCombatEurope, MODERN_COMBAT_EUROPE_PANEL},
 			{"SLES-55380", 0x8C913264, Game::SonicUnleashedEurope, SONIC_UNLEASHED_EUROPE_PANEL},
 			{"SLES-54167", 0x247F025E, Game::CallOfDuty3Europe, CALL_OF_DUTY_3_EUROPE_PANEL},
+			{"SLES-52584", 0x75BECC18, Game::Burnout3Europe, BURNOUT_3_EUROPE_PANEL},
 		};
 	} // namespace
 
