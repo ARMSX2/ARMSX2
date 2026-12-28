@@ -77,6 +77,22 @@ class UndercoverGaugesTest {
         hasNot(pen, "0.00", "0/0", "x0", "x0.0", "Busted")
     }
 
+    @Test fun whatIsNearTurnsWithTheCar() {
+        // The finish and one road, and one place.
+        val known = mapOf("course" to floatArrayOf(-3000f, 1000f, 45f, 1f, -3000f, 1000f, 2000f, 1000f), "places" to floatArrayOf(500f, -2500f, 1f, 255f))
+        fun page(turned: Int, facing: Int = 0) = NotingPen(GamePanelFit.HEIGHT, Pictures(emptyMap(), known = known)).also { pen ->
+            pen.page(gauges, frame(*driving, Field.Turned to turned, Field.Facing to facing, Field.Nearby to 1).also {
+                it.values[Field.Points.ordinal] = (1000 shl 16) or 2000
+                it.values[Field.Points.ordinal + 1] = RoadMark.Rival.ordinal
+                it.values[Field.Points.ordinal + RoadSign.HEADING_AT] = 100
+            })
+        }
+        assertEquals("all of the course", listOf(0f, 32f, 45f, 100f), page(-300, 32).turns.sorted())
+        assertTrue(page(0).tap(300f, 400f, false))
+        assertEquals("the streets, he, the finish and the other", listOf(-30f, 2f, 15f, 70f), page(-300, 32).turns.sorted())
+        assertEquals("the finish, the place and the other", 6, movedAroundTheMiddle { page(it) })
+    }
+
     @Test fun aTapOnTheMapZooms() {
         assertTrue(gauges.tapped(frame(*driving), 300f, 400f))
         assertFalse("on the dial", gauges.tapped(frame(*driving), 1000f, 600f))

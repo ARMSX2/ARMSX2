@@ -46,14 +46,20 @@ namespace GamePanels
 		constexpr Group CHASE = {0x228, 0x60, {0xcbe1a10a}};
 		constexpr u32 SHOWS_FACTOR = 0x8000; // a gauge that is on the dial and goes with it
 
+		/// What the player has chosen in the game's options, or 0.
+		u32 FindOptions(const Memory& m)
+		{
+			const u32 options = m.Object(OPTIONS), profiles = options ? m.Object(options + 0xfc) : 0, profile = profiles ? m.Object(profiles) : 0;
+			return profile ? profile + 0x2aa10 : 0;
+		}
+
 		bool ReadCar(const Memory& m, const Records& r, Frame& f)
 		{
 			const u32 body = Part(m, r.car, BODY), engine = Part(m, r.car, ENGINE), gears = Part(m, r.car, GEARS);
-			const u32 limits = engine ? m.Object(engine + 0x124) : 0, options = m.Object(OPTIONS);
-			const u32 profiles = options ? m.Object(options + 0xfc) : 0, profile = profiles ? m.Object(profiles) : 0;
+			const u32 limits = engine ? m.Object(engine + 0x124) : 0, options = FindOptions(m);
 			const Motor motor = {std::abs(m.Read<float>(body + 0xa8)), m.Read<float>(engine + 0x150), m.Read<float>(limits + 0x54),
 				m.Read<float>(limits + 0x50), m.Read<s32>(gears + 0x74)};
-			if (!body || !limits || !gears || !ReadMotor(motor, !profile || m.Read<u8>(profile + 0x2aa50) != 1, f))
+			if (!body || !limits || !gears || !ReadMotor(motor, !options || m.Read<u8>(options + 0x40) != 1, f))
 				return false;
 			f[DialEnd] = static_cast<s32>(motor.most); // the scale has no numbers, and goes to the most that this motor does
 
@@ -200,6 +206,7 @@ namespace GamePanels
 			f[East] = SQUARE.East(car->east);
 			f[North] = SQUARE.North(car->north);
 			f[Facing] = car->Facing();
+			f[Turned] = MapTurn(AT, m, FindOptions(m), *car);
 
 			// The colours of the first three rivals, one after the other. Races with more of them have not been seen.
 			constexpr u32 colours[] = {0xff013d, 0xcdfb00, 0xffba16};
