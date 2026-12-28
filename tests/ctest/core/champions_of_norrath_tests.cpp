@@ -14,22 +14,34 @@ using namespace GamePanelTest;
 
 namespace
 {
-	constexpr Game GAME = Game::ChampionsOfNorrath;
-	constexpr u32 HERO = 0x408600, WORLD = 0x00900000, CAMERA = 0x00901000, FIGURE = 0x00902000;
-	constexpr u32 FILES = 0x6cb280, FILE_COUNT = 0x483f8c, TEXTS = 0x6d8fa0, CELLS = 0x3347c0, SIGNS = 0x6023c8, SIGN_COUNT = 0x4868b8;
-	constexpr u32 WEAPONS = HERO + 0x148, ARMOUR = WEAPONS + 0x1208, REST = ARMOUR + 0x1208, WORN = HERO + 0x5588;
-	constexpr u32 PIECES = 0x00a00000; // the picture that the map is made of
+	struct Edition
+	{
+		Game game;
+		u32 files, file_count, texts, world, camera, area, no_picture, shop, loading, no_gauges, scene, loading_screen, online;
+		u32 player, players, controls, button_bits, needed, potions, prefixes, suffixes, language;
+		u32 map_origin, map_width, map_height, map_cells, signs, sign_count, models, picture_names, picture_list, left, windows;
+		float window_height;
+	};
+	constexpr Edition US = {Game::ChampionsOfNorrath, 0x6cb280, 0x483f8c, 0x6d8fa0, 0x4844a0, 0x484f50, 0x37f988, 0x483f18, 0x483f2c, 0x486680, 0x484af8,
+		0x484318, 0x4866cc, 0x483829, 0x408600, 0x484538, 0x42e338, 0x46a9c8, 0x34b570, 0x422b48, 0x331e60, 0x332770, 0x4844b4, 0x483e80, 0x483ec0,
+		0x483ec4, 0x3347c0, 0x6023c8, 0x4868b8, 0x31f544, 0x483210, 0x486800, 0x46a640, 0x46ccf0, 224};
+	constexpr Edition EUROPE = {Game::ChampionsOfNorrathEurope, 0x6de180, 0x35f22c, 0x6ebea0, 0x392f44, 0x43f098, 0x392f98, 0x35e840, 0x35e854, 0x459db8, 0x43b9c0,
+		0x392e58, 0x459e00, 0x3460c1, 0x41bc78, 0x41bc68, 0x4431a0, 0x481748, 0x35e8a0, 0x436200, 0x345000, 0x345910, 0x392f58, 0x347a58, 0x347a8c,
+		0x347a90, 0x347aa0, 0x615218, 0x615758, 0x3326e4, 0x332610, 0x4f4e00, 0x481170, 0x485040, 256};
+	constexpr Edition SPAIN = {Game::ChampionsOfNorrathSpain, 0x6e0080, 0x35fd2c, 0x6edda0, 0x393a44, 0x440570, 0x393a98, 0x35f340, 0x35f354, 0x45b3b8, 0x43c4c0,
+		0x393958, 0x45b400, 0x346bc1, 0x41c778, 0x41c768, 0x444678, 0x482cc0, 0x35f3a0, 0x436d00, 0x345b00, 0x346410, 0x393a58, 0x348558, 0x34858c,
+		0x348590, 0x3485a0, 0x617118, 0x617658, 0x3331e4, 0x333110, 0x4f6d00, 0x4827c0, 0x486f38, 256};
+
+	constexpr u32 WORLD = 0x00900000, CAMERA = 0x00901000, FIGURE = 0x00902000;
 	constexpr int WIDTH = 60, HEIGHT = 50; // of the map
 	constexpr Parts MAP_PART = DISC_PART << 1, WORDS_PART = DISC_PART << 2, DISPLAY_PART = DISC_PART << 3, LETTERS_PART = DISC_PART << 4,
 					SKILLS_PART = DISC_PART << 5;
 
-	constexpr Snowblind::Engine ENGINE{FILES, FILE_COUNT, Snowblind::Listing::Pointers, TEXTS, 0x2000};
-
 	/// The game's memory with its lists of files and things.
 	struct Norrath : SnowblindMemory
 	{
-		Norrath()
-			: SnowblindMemory(ENGINE)
+		explicit Norrath(const Edition& p)
+			: SnowblindMemory({p.files, p.file_count, Snowblind::Listing::Pointers, p.texts, 0x2000})
 		{
 		}
 
@@ -54,20 +66,26 @@ namespace
 		}
 	};
 
-	constexpr u32 CellAt(int x, int y) { return CELLS + (y * 216 + x) * 2; }
-
-	/// In an area, with a sword and a shield in his hands.
-	const Norrath& Playing()
+	class ChampionsOfNorrath : public testing::TestWithParam<const Edition*>
 	{
-		static const Norrath playing = [] {
-			Norrath m;
-			m.Put<u32>(0x4844a0, WORLD);
-			m.Put<u32>(0x484f50, CAMERA);
+	protected:
+		const Edition& p = *GetParam();
+		const Game GAME = p.game;
+		const u32 HERO = p.player;
+		const u32 WEAPONS = HERO + 0x148, ARMOUR = WEAPONS + 0x1208, REST = ARMOUR + 0x1208, WORN = HERO + 0x5588;
+		u32 CellAt(int x, int y) const { return p.map_cells + (y * 216 + x) * 2; }
+
+		/// In an area, with a sword and a shield in his hands.
+		Norrath Playing() const
+		{
+			Norrath m(p);
+			m.Put<u32>(p.world, WORLD);
+			m.Put<u32>(p.camera, CAMERA);
 			m.Put<u32>(CAMERA + 0x34, 1);
 			m.Put<u16>(CAMERA + 0x68, 0x2000);
-			m.Put<u32>(0x484538, 1);
+			m.Put<u32>(p.players, 1);
 			for (u32 i = 0; i < 6; i++)
-				m.Put<char>(0x37f988 + i, "cave01"[i]);
+				m.Put<char>(p.area + i, "cave01"[i]);
 			m.Say("cave", u"The Cave"); // it has none under its whole name
 
 			for (u32 i = 0; i < 6; i++)
@@ -75,7 +93,7 @@ namespace
 			m.Put<u8>(HERO + 0x58, 3);
 			m.Put<u8>(HERO + 0x59, 4);
 			for (s32 i = 0; i < 100; i++)
-				m.Put<s32>(0x34b570 + i * 4, i * i * 100);
+				m.Put<s32>(p.needed + i * 4, i * i * 100);
 			m.Put<s32>(HERO + 0x5c, 450);
 			m.Put(HERO + 0xac, std::array{41.2f, 80.0f});
 			m.Put(HERO + 0xc4, std::array{12.9f, 25.0f});
@@ -87,7 +105,7 @@ namespace
 
 			// Nine names of potions for mana and then nine for health.
 			for (u32 i = 0; i < 18; i++)
-				m.Put<u32>(0x422b48 + i * 4, m.Text((i < 9 ? "blue" : "red") + std::to_string(i)));
+				m.Put<u32>(p.potions + i * 4, m.Text((i < 9 ? "blue" : "red") + std::to_string(i)));
 			m.Carry(REST, "recallpotion", 2, 15, "scroll.tex", 9);
 			m.Carry(REST, "blue2", 2, 15, "potion1", 3);
 			m.Carry(REST, "red9", 2, 15, "potion1", 5);
@@ -102,8 +120,8 @@ namespace
 			m.Put<u32>(WORN + 8 * 4, arrows);
 			m.Say("sword_name", u"Long Sword");
 			m.Say("tower_name", u"Tower Shield");
-			m.Put<u32>(0x331e60 + 7 * 40, m.Text("ancient"));
-			m.Put<u32>(0x332770 + 2 * 20, m.Text("offire"));
+			m.Put<u32>(p.prefixes + 7 * 40, m.Text("ancient"));
+			m.Put<u32>(p.suffixes + 2 * 20, m.Text("offire"));
 			m.Say("ancient", u"Ancient");
 			m.Say("offire", u"of Fire");
 
@@ -113,9 +131,9 @@ namespace
 			m.Put(swords, std::array<u16, 10>{11, 40, 2, 30, 90, 25, 42, 2, 30, 90});
 			m.Put(shields, std::array<u16, 5>{2, 60, 4, 61, 80});
 			m.Put(list, std::array<u32, 6>{shields, m.Text("shieldf"), 1, swords, m.Text("sword"), 2});
-			m.Put<u32>(0x486800, list);
-			m.Put<u32>(0x483210, 2);
-			m.Put<u32>(0x31f544, m.Text("sword1"));
+			m.Put<u32>(p.picture_list, list);
+			m.Put<u32>(p.picture_names, 2);
+			m.Put<u32>(p.models, m.Text("sword1"));
 			u32 kind;
 			std::memcpy(&kind, &m.Bytes()[sword], 4);
 			m.Put(kind + 0xe, std::array<s16, 2>{20, 3}); // the 6th look
@@ -124,8 +142,8 @@ namespace
 			for (u32 i = 0; i < 8; i++)
 				m.Put<s16>(HERO + 0x55d8 + i * 0x68 + 0x20, skills[i]);
 			m.Put(HERO + 0x5c1c, std::array<s8, 2>{0, 7});
-			m.Put(0x46a9c8, std::array<u32, 12>{0x20, 0x10, 0x80, 0x40, 0x8000, 0x2000, 0x1000, 0x4000, 4, 1, 8, 2});
-			m.Put(0x42e338, std::array<u32, 2>{0x20, 0x10});
+			m.Put(p.button_bits, std::array<u32, 12>{0x20, 0x10, 0x80, 0x40, 0x8000, 0x2000, 0x1000, 0x4000, 4, 1, 8, 2});
+			m.Put(p.controls, std::array<u32, 2>{0x20, 0x10});
 
 			m.Put<u32>(HERO + 0x5568, 2);
 			for (const auto& [at, name] : {std::pair(0x4568u, "firstname"), {0x4588u, "firsttext"}, {0x45a8u, "lastname"}, {0x45c8u, "lasttext"}})
@@ -141,8 +159,8 @@ namespace
 			// The map: he has seen what is around the middle, and one cell is turned and mirrored.
 			const u32 picture = m.Picture(310, 160);
 			m.Put<u32>(WORLD + 0x6c, picture);
-			m.Put(0x483e80, std::array{20.0f, 25.0f});
-			m.Put(0x483ec0, std::array<s32, 2>{WIDTH, HEIGHT});
+			m.Put(p.map_origin, std::array{20.0f, 25.0f});
+			m.Put(p.map_width, std::array<s32, 2>{WIDTH, HEIGHT});
 			for (int y = 0; y < HEIGHT; y++)
 			{
 				for (int x = 0; x < WIDTH; x++)
@@ -159,22 +177,33 @@ namespace
 			signs["flatup.tex"] = stairs;
 			m.File("mapicons.lmp", signs);
 			const auto sign = [&](u32 number, float x, float y, u32 at) {
-				m.Put(SIGNS + number * 28, std::array{x, y});
-				m.Put(SIGNS + number * 28 + 8, at);
+				m.Put(p.signs + number * 28, std::array{x, y});
+				m.Put(p.signs + number * 28 + 8, at);
 			};
 			sign(0, 1230, -540, crystal);
 			sign(1, 1200, 240, stairs); // seven cells away
 			sign(2, -1200, 0, crystal); // where he has not been
 			sign(3, 1200, -600, picture); // none of the game's signs
-			m.Put<u32>(SIGN_COUNT, 4);
+			m.Put<u32>(p.sign_count, 4);
 
 			// What the game takes its gauges off its screen by.
-			m.Put(0x46a640, std::array<s32, 4>{12, 478, 167, 323});
-			m.Put(0x46ccf0, std::array{320.0f, 224.0f, 120.0f, 100.0f, 0.0f, 0.0f});
+			m.Put(p.left, std::array<s32, 4>{12, 478, 167, 323});
+			m.Put(p.windows, std::array{320.0f, p.window_height, 120.0f, 100.0f, 0.0f, 0.0f});
 			return m;
-		}();
-		return playing;
-	}
+		}
+
+		std::vector<Picture> Taken(const std::vector<u8>& memory, Parts wanted, Parts expected) const
+		{
+			std::vector<Snapshot> shots = TexturesInMemory(GAME, wanted);
+			CaptureMain(shots, memory);
+			Collector collector;
+			EXPECT_EQ(PublishTextures(shots, collector.Sink()), expected);
+			return collector.pictures;
+		}
+	};
+
+	INSTANTIATE_TEST_SUITE_P(Discs, ChampionsOfNorrath, testing::Values(&US, &EUROPE, &SPAIN),
+		[](const auto& info) { return info.param == &US ? "US" : info.param == &EUROPE ? "Europe" : "Spain"; });
 
 	std::string TextOf(const Picture& picture, u32 row)
 	{
@@ -188,19 +217,10 @@ namespace
 		return text.substr(0, text.find('\0'));
 	}
 
-	std::vector<Picture> Taken(const std::vector<u8>& memory, Parts wanted, Parts expected)
-	{
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, wanted);
-		CaptureMain(shots, memory);
-		Collector collector;
-		EXPECT_EQ(PublishTextures(shots, collector.Sink()), expected);
-		return collector.pictures;
-	}
-
 	u32 At(const Picture& picture, int x, int y) { return picture.pixels[y * picture.width + x]; }
 } // namespace
 
-TEST(ChampionsOfNorrath, ReadsWhatHeHas)
+TEST_P(ChampionsOfNorrath, ReadsWhatHeHas)
 {
 	const Frame f = Playing().Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
@@ -234,11 +254,11 @@ TEST(ChampionsOfNorrath, ReadsWhatHeHas)
 	EXPECT_EQ(without[Learning], 0);
 	EXPECT_EQ(without[Experience], 0);
 	EXPECT_NE(without[Words], f[Words]);
-	m.Put<s32>(0x34b570 + 4 * 4, 99999999);
+	m.Put<s32>(p.needed + 4 * 4, 99999999);
 	EXPECT_EQ(m.Read(GAME)[ExperienceCap], 0) << "the last level";
-	m.Put<s32>(0x34b570 + 4 * 4, 300);
+	m.Put<s32>(p.needed + 4 * 4, 300);
 	EXPECT_EQ(m.Read(GAME)[ExperienceCap], 0) << "less than for the level before";
-	m.Put<s32>(0x34b570 + 4 * 4, 1600);
+	m.Put<s32>(p.needed + 4 * 4, 1600);
 	m.Put<s32>(HERO + 0x5c, 5000);
 	EXPECT_EQ(m.Read(GAME)[Experience], 700) << "more than he needs";
 	m.Put<s16>(HERO + 0x55d8 + 0x20, 62);
@@ -257,31 +277,36 @@ TEST(ChampionsOfNorrath, ReadsWhatHeHas)
 		m.Put<u32>(WORN + 8 * 4, at);
 		EXPECT_EQ(m.Read(GAME)[Reserve], -1) << std::hex << at;
 	}
-	m.Put(0x42e338, std::array<u32, 2>{8, 0x100});
+	m.Put(p.controls, std::array<u32, 2>{8, 0x100});
 	m.Put(HERO + 0x5c1c, std::array<s8, 2>{-1, 100});
 	EXPECT_EQ(m.Read(GAME)[Points + SNOW_BUTTONS_AT], 0 | 10 << 8 | 8 << 16 | 12 << 24) << "other buttons, and one that the game does not know";
 }
 
-TEST(ChampionsOfNorrath, FindsThePictureOfAWeaponAsTheGameDoes)
+TEST_P(ChampionsOfNorrath, FindsThePictureOfAWeaponAsTheGameDoes)
 {
 	Norrath m = Playing();
 	const auto scene = [&](u32 number, u16 pictured) {
 		// The first of the two pictures of swords gets this number.
 		u32 list, swords;
-		std::memcpy(&list, &m.Bytes()[0x486800], 4);
+		std::memcpy(&list, &m.Bytes()[p.picture_list], 4);
 		std::memcpy(&swords, &m.Bytes()[list + 12], 4);
 		m.Put<u16>(swords, pictured);
 		m.Put<u32>(WORN, WEAPONS + number * 0x48);
 		return m.Read(GAME)[Scene] >> 15;
 	};
 	const u32 plain = m.Carry(WEAPONS, "sword", 0, 0, "", 1, 0), first = 2;
+	m.Put<s8>(p.prefixes + 255 * 40 + 6, 4);
+	m.Put<s8>(p.prefixes + 255 * 40 + 8, 5);
 	EXPECT_EQ(scene(first, 11), 40);
+	m.Put<u64>(plain + 8, 0x800000);
+	EXPECT_EQ(scene(first, 11), 40) << "no prefix, even with a colour";
+	m.Put<u64>(plain + 8, 0);
 	EXPECT_EQ(scene(first, 12), 0) << "there is none";
 	m.Put<u8>(plain + 0x20, 9);
-	m.Put<s8>(0x331e60 + 9 * 40 + 6, 14);
-	m.Put<s8>(0x331e60 + 9 * 40 + 8, 3);
+	m.Put<s8>(p.prefixes + 9 * 40 + 6, 14);
+	m.Put<s8>(p.prefixes + 9 * 40 + 8, 3);
 	EXPECT_EQ(scene(first, 114), 40) << "the look of what it is made of";
-	m.Put<s8>(0x331e60 + 9 * 40 + 6, 0);
+	m.Put<s8>(p.prefixes + 9 * 40 + 6, 0);
 	EXPECT_EQ(scene(first, 11), 40) << "and it has none";
 	m.Put<u64>(plain + 8, 0x800000 | 2 << 11);
 	EXPECT_EQ(scene(first, 33), 40);
@@ -291,12 +316,12 @@ TEST(ChampionsOfNorrath, FindsThePictureOfAWeaponAsTheGameDoes)
 	std::memcpy(&kind, &m.Bytes()[plain], 4);
 	m.Put<u8>(kind + 0x1e, 4);
 	m.Put<u64>(plain + 8, 0);
-	m.Put<s8>(0x331e60 + 9 * 40 + 6, 14);
+	m.Put<s8>(p.prefixes + 9 * 40 + 6, 14);
 	EXPECT_EQ(scene(first, 11), 40) << "a bow has it only when it says so";
 
 	// A wild number of pictures, with the right one far behind.
 	u32 list, swords;
-	std::memcpy(&list, &m.Bytes()[0x486800], 4);
+	std::memcpy(&list, &m.Bytes()[p.picture_list], 4);
 	std::memcpy(&swords, &m.Bytes()[list + 12], 4);
 	m.Put<u32>(list + 20, 0xffffffff);
 	m.Put<u16>(swords + 600 * 10, 11);
@@ -304,15 +329,15 @@ TEST(ChampionsOfNorrath, FindsThePictureOfAWeaponAsTheGameDoes)
 	EXPECT_EQ(scene(first, 7), 0);
 }
 
-TEST(ChampionsOfNorrath, HasNoPageOutsideOfPlay)
+TEST_P(ChampionsOfNorrath, HasNoPageOutsideOfPlay)
 {
 	const Norrath& good = Playing();
-	for (const u32 word : {0x483f18u, 0x483f2cu, 0x486680u, FIGURE + 0x530})
+	for (const u32 word : {p.no_picture, p.shop, p.loading, FIGURE + 0x530})
 		ExpectRejected<u32>(good, GAME, word, 1, "a menu, a shop, loading, or he is dead");
-	for (const u32 byte : {0x484af8u, 0x484318u, 0x4866ccu, 0x483829u})
+	for (const u32 byte : {p.no_gauges, p.scene, p.loading_screen, p.online})
 		ExpectRejected<u8>(good, GAME, byte, 1, "a scene, the title or a game with others");
-	ExpectRejected<u32>(good, GAME, 0x484538, 0, "nobody plays");
-	ExpectRejected<u32>(good, GAME, 0x484538, 2, "two players share the screen");
+	ExpectRejected<u32>(good, GAME, p.players, 0, "nobody plays");
+	ExpectRejected<u32>(good, GAME, p.players, 2, "two players share the screen");
 	ExpectRejected<u32>(good, GAME, CAMERA + 0x34, 0, "the camera of the title");
 	ExpectRejected<u8>(good, GAME, HERO + 0x58, 0, "no level");
 	ExpectRejected<u8>(good, GAME, HERO + 0x58, 5, "a level that he has not reached");
@@ -323,22 +348,30 @@ TEST(ChampionsOfNorrath, HasNoPageOutsideOfPlay)
 		ExpectRejected(good, GAME, HERO + value, -1.0f, "less than nothing");
 		ExpectRejected(good, GAME, HERO + value, 1e9f, "too much");
 	}
+	GuestMemory missing = good;
+	missing.Put<u32>(p.camera, 0);
+	missing.Put<u32>(0x34, 1);
+	EXPECT_EQ(missing.Read(GAME)[Valid], 0);
+	missing = good;
+	missing.Put<u32>(p.world, 0);
+	std::memcpy(&missing.Bytes()[0x6c], &good.Bytes()[WORLD + 0x6c], 4);
+	Taken(missing.Bytes(), MAP_PART, 0);
 	EXPECT_EQ(Sample(GAME, good.Bytes(), true), Frame{}) << "in hardcore mode";
 }
 
-TEST(ChampionsOfNorrath, WildPointersGiveNoGauges)
+TEST_P(ChampionsOfNorrath, WildPointersGiveNoGauges)
 {
 	const Norrath& good = Playing();
 	for (const u32 wild : {0u, 3u, 0x1ffffffu, 0x1fffffcu, 0x2000000u, 0x80000000u, 0xffffffffu})
 	{
-		for (const u32 pointer : {0x4844a0u, 0x484f50u, HERO + 0x5570})
+		for (const u32 pointer : {p.world, p.camera, HERO + 0x5570})
 			ExpectRejected(good, GAME, pointer, wild, "nothing is there");
 		// Without these there is less on the page.
 		u32 list, kind;
-		std::memcpy(&list, &good.Bytes()[0x486800], 4);
+		std::memcpy(&list, &good.Bytes()[p.picture_list], 4);
 		std::memcpy(&kind, &good.Bytes()[WEAPONS], 4);
-		for (const u32 pointer : {WORN, WORN + 12, WORN + 32, WEAPONS, ARMOUR, REST, REST + 0x48, kind, 0x486800u, list, list + 4, list + 12, 0x31f544u,
-				 0x422b48u, FILES + 0x10, WORLD + 0x6c, SIGNS + 8, TEXTS, 0x331e60u + 280, 0x332770u + 40})
+		for (const u32 pointer : {WORN, WORN + 12, WORN + 32, WEAPONS, ARMOUR, REST, REST + 0x48, kind, p.picture_list, list, list + 4, list + 12, p.models,
+				 p.potions, p.files + 0x10, WORLD + 0x6c, p.signs + 8, p.texts, p.prefixes + 280, p.suffixes + 40})
 		{
 			GuestMemory m = good;
 			m.Put(pointer, wild);
@@ -350,13 +383,41 @@ TEST(ChampionsOfNorrath, WildPointersGiveNoGauges)
 	}
 }
 
-TEST(ChampionsOfNorrath, StaysInItsListsWhenACountIsWild)
+TEST_P(ChampionsOfNorrath, NeverFollowsANullPointerIntoLowMemory)
+{
+	Norrath m = Playing();
+	u32 list;
+	std::memcpy(&list, &m.Bytes()[p.picture_list], 4);
+	std::memcpy(&m.Bytes()[0], &m.Bytes()[list], 24);
+	m.Put<u32>(p.picture_list, 0);
+	EXPECT_EQ(m.Read(GAME)[Scene], 0);
+	m.Put<u32>(p.picture_list, list);
+
+	// An empty hand must not acquire a picture or name from the word at address zero.
+	m.Put<u32>(WORN, 0);
+	const s32 words = m.Read(GAME)[Words];
+	std::memcpy(&m.Bytes()[0], &m.Bytes()[WEAPONS], 0x48);
+	EXPECT_EQ(m.Read(GAME)[Scene], 60);
+	EXPECT_EQ(m.Read(GAME)[Words], words);
+	m.Put<u8>(HERO + 16, 1);
+	EXPECT_EQ(m.Read(GAME)[Words], words);
+	EXPECT_TRUE(TextOf(Taken(m.Bytes(), WORDS_PART, WORDS_PART)[0], 2).empty());
+
+	m.Put<u32>(ARMOUR, 0);
+	m.Put<u32>(0, m.Text("tower"));
+	EXPECT_TRUE(TextOf(Taken(m.Bytes(), WORDS_PART, WORDS_PART)[0], 3).empty());
+	m.Put<u32>(REST, 0);
+	m.Put<u32>(0, m.Text("blue2"));
+	EXPECT_EQ(m.Read(GAME)[ManaPotions], 3);
+}
+
+TEST_P(ChampionsOfNorrath, StaysInItsListsWhenACountIsWild)
 {
 	const Frame before = Playing().Read(GAME);
 	for (const u32 count : {0x1210u, 0x7fffffffu, 0xffffffffu})
 	{
 		GuestMemory m = Playing();
-		for (const u32 at : {REST + 0x1200, HERO + 0x5568, 0x483210u, FILE_COUNT, SIGN_COUNT})
+		for (const u32 at : {REST + 0x1200, HERO + 0x5568, p.picture_names, p.file_count, p.sign_count})
 			m.Put(at, count);
 		const Frame f = m.Read(GAME);
 		EXPECT_EQ(f[HealthPotions], before[HealthPotions]);
@@ -368,7 +429,7 @@ TEST(ChampionsOfNorrath, StaysInItsListsWhenACountIsWild)
 	}
 }
 
-TEST(ChampionsOfNorrath, FindsHimOnTheMap)
+TEST_P(ChampionsOfNorrath, FindsHimOnTheMap)
 {
 	const Frame f = Playing().Read(GAME);
 	EXPECT_EQ(f[East], 3000);
@@ -383,17 +444,20 @@ TEST(ChampionsOfNorrath, FindsHimOnTheMap)
 	{
 		// A sign beyond the edge, and more of them than there is room for.
 		GuestMemory other = Playing();
-		other.Put(SIGNS + 28, std::array{5000.0f, -600.0f});
+		other.Put(p.signs + 28, std::array{5000.0f, -600.0f});
 		other.Put<u8>(CellAt(61, 20) + 1, 0xf0);
 		EXPECT_EQ(other.Read(GAME)[Nearby], 1);
+		other.Put(p.signs + 28, std::array{1200.0f, 3120.0f});
+		other.Put<u8>(CellAt(30, 51) + 1, 0xf0);
+		EXPECT_EQ(other.Read(GAME)[Nearby], 1);
 		u32 picture;
-		std::memcpy(&picture, &other.Bytes()[SIGNS + 8], 4);
+		std::memcpy(&picture, &other.Bytes()[p.signs + 8], 4);
 		for (u32 i = 0; i < 100; i++)
 		{
-			other.Put(SIGNS + i * 28, std::array{1200.0f, -600.0f});
-			other.Put(SIGNS + i * 28 + 8, picture);
+			other.Put(p.signs + i * 28, std::array{1200.0f, -600.0f});
+			other.Put(p.signs + i * 28 + 8, picture);
 		}
-		other.Put<u32>(SIGN_COUNT, 100);
+		other.Put<u32>(p.sign_count, 100);
 		EXPECT_EQ(other.Read(GAME)[Nearby], static_cast<s32>(SNOW_MARKS));
 	}
 
@@ -410,7 +474,7 @@ TEST(ChampionsOfNorrath, FindsHimOnTheMap)
 	m.Put(FIGURE + 0x14, 9000.0f);
 	EXPECT_EQ(m.Read(GAME)[North], HEIGHT * 100);
 	m = Playing();
-	m.Put(0x483ec0, std::array<s32, 2>{WIDTH + 1, HEIGHT});
+	m.Put(p.map_width, std::array<s32, 2>{WIDTH + 1, HEIGHT});
 	m.Put<u8>(CellAt(WIDTH, 0) + 1, 0x20);
 	EXPECT_EQ(m.Read(GAME)[Uncovered], f[Uncovered] + 2) << "also in the last column of an odd map";
 	for (int y = 0; y < HEIGHT; y++)
@@ -429,16 +493,17 @@ TEST(ChampionsOfNorrath, FindsHimOnTheMap)
 		EXPECT_EQ(other.Read(GAME)[Nearby], 0);
 	};
 	expect_none(WORLD + 0x6c, 0u);
-	expect_none(0x483ec0, 0);
-	expect_none(0x483ec0, 217);
-	expect_none(0x483ec4, -1);
-	expect_none(0x483ec4, 217);
-	expect_none(0x483e80, NOT_A_NUMBER);
+	expect_none(p.map_width, 0);
+	expect_none(p.map_width, 217);
+	expect_none(p.map_height, -1);
+	expect_none(p.map_height, 217);
+	expect_none(p.map_origin, NOT_A_NUMBER);
+	expect_none(p.map_origin + 4, NOT_A_NUMBER);
 	expect_none(FIGURE + 0x10, NOT_A_NUMBER);
 	expect_none(FIGURE + 0x14, 1e9f);
 }
 
-TEST(ChampionsOfNorrath, DrawsWhatHeHasSeenOfTheMap)
+TEST_P(ChampionsOfNorrath, DrawsWhatHeHasSeenOfTheMap)
 {
 	Norrath m = Playing();
 	// The piece in the 5th column and the 4th row lies on its side, mirrored after that.
@@ -467,6 +532,13 @@ TEST(ChampionsOfNorrath, DrawsWhatHeHasSeenOfTheMap)
 		}
 	}
 	EXPECT_EQ(At(map, 5, 5) >> 24, 0u) << "he has not been there";
+	// A missing column or row in the atlas leaves the cell empty.
+	m.Put<u8>(CellAt(30, 20), 31);
+	EXPECT_EQ(At(Taken(m.Bytes(), MAP_PART, MAP_PART)[0], 220, 199), 0u);
+	m.Put<u32>(WORLD + 0x6c, m.Picture(310, 32));
+	m.Put<u8>(CellAt(30, 20), 5);
+	EXPECT_EQ(At(Taken(m.Bytes(), MAP_PART, MAP_PART)[0], 220, 199), 0u);
+	m.Put<u32>(WORLD + 0x6c, m.Picture(310, 160));
 	m.Put<u8>(CellAt(30, 20), 5 | 0x40);
 	EXPECT_EQ(At(Taken(m.Bytes(), MAP_PART, MAP_PART)[0], (30 - 8) * 10 + 3, 399 - (20 * 10 + 1)) & 0xffffff,
 		ArgbColour(IndexAt(50 + 3, 40 + (9 - 1), 4)) & 0xffffff)
@@ -479,7 +551,7 @@ TEST(ChampionsOfNorrath, DrawsWhatHeHasSeenOfTheMap)
 			m.Put<u8>(CellAt(x, y) + 1, 0);
 	}
 	EXPECT_EQ(Taken(m.Bytes(), MAP_PART, MAP_PART)[0].width, 640);
-	m.Put(0x483ec0, std::array<s32, 2>{216, 216});
+	m.Put(p.map_width, std::array<s32, 2>{216, 216});
 	m.Put<u8>(CellAt(0, 0) + 1, 0xf0);
 	m.Put<u8>(CellAt(215, 215) + 1, 0xf0);
 	const Picture large = Taken(m.Bytes(), MAP_PART, MAP_PART)[0];
@@ -489,7 +561,7 @@ TEST(ChampionsOfNorrath, DrawsWhatHeHasSeenOfTheMap)
 	Taken(m.Bytes(), MAP_PART, 0);
 }
 
-TEST(ChampionsOfNorrath, SaysWhatThingsAreCalled)
+TEST_P(ChampionsOfNorrath, SaysWhatThingsAreCalled)
 {
 	Norrath m = Playing();
 	const std::vector<Picture> pictures = Taken(m.Bytes(), WORDS_PART, WORDS_PART);
@@ -503,7 +575,7 @@ TEST(ChampionsOfNorrath, SaysWhatThingsAreCalled)
 
 	// The page asks for them again when one of them is another.
 	const s32 before = m.Read(GAME)[Words];
-	for (const u32 at : {HERO + 2, 0x37f988u, ARMOUR + 0x20, ARMOUR + 0x21, HERO + 0x4568, HERO + 0x45c8})
+	for (const u32 at : {HERO + 2, p.area, ARMOUR + 0x20, ARMOUR + 0x21, HERO + 0x4568, HERO + 0x45c8})
 	{
 		GuestMemory other = m;
 		other.Put<char>(at, 1);
@@ -511,7 +583,7 @@ TEST(ChampionsOfNorrath, SaysWhatThingsAreCalled)
 	}
 
 	// In another language the words stand in another order.
-	m.Put<u8>(0x4844b4, 1);
+	m.Put<u8>(p.language, 1);
 	EXPECT_EQ(TextOf(Taken(m.Bytes(), WORDS_PART, WORDS_PART)[0], 3), "Tower Shield");
 	// A text longer than there is room for ends with a zero all the same.
 	m.Say("longname", std::u16string(900, u'x'));
@@ -520,7 +592,7 @@ TEST(ChampionsOfNorrath, SaysWhatThingsAreCalled)
 	EXPECT_EQ(TextOf(Taken(m.Bytes(), WORDS_PART, WORDS_PART)[0], 4), std::string(199, 'x'));
 }
 
-TEST(ChampionsOfNorrath, TakesItsDisplayFromTheLoadedFiles)
+TEST_P(ChampionsOfNorrath, TakesItsDisplayFromTheLoadedFiles)
 {
 	Norrath m = Playing();
 	std::map<std::string, u32> hud, icons, menus;
@@ -558,7 +630,7 @@ TEST(ChampionsOfNorrath, TakesItsDisplayFromTheLoadedFiles)
 	EXPECT_EQ(Taken(m.Bytes(), DISPLAY_PART, 0).size(), 18u);
 }
 
-TEST(ChampionsOfNorrath, LaysOutTheLettersOfItsFont)
+TEST_P(ChampionsOfNorrath, LaysOutTheLettersOfItsFont)
 {
 	Norrath m = Playing();
 	const u32 picture = m.Picture(64, 40, 8), glyphs = m.next, font = glyphs + 0x40;
@@ -567,7 +639,7 @@ TEST(ChampionsOfNorrath, LaysOutTheLettersOfItsFont)
 	m.Put<u16>(font, 3);
 	m.Put<u32>(font + 8, glyphs);
 	m.Put<u32>(font + 0x10, picture);
-	m.File("font.lmp", {{"gamefonta.fnt", font}});
+	m.File(GAME == US.game ? "font.lmp" : "pfont.lmp", {{"gamefonta.fnt", font}});
 	const std::vector<Picture> pictures = Taken(m.Bytes(), LETTERS_PART, LETTERS_PART);
 	ASSERT_EQ(pictures.size(), 2u);
 	EXPECT_EQ(pictures[0].name, "circle");
@@ -592,7 +664,7 @@ TEST(ChampionsOfNorrath, LaysOutTheLettersOfItsFont)
 	EXPECT_EQ(At(letters, left + 4, top + 5) >> 24, 0u);
 }
 
-TEST(ChampionsOfNorrath, PutsTheIconsOfItsSkillsIntoOnePicture)
+TEST_P(ChampionsOfNorrath, PutsTheIconsOfItsSkillsIntoOnePicture)
 {
 	Norrath m = Playing();
 	// Two of the names are of skills that the game has icons for.
@@ -617,7 +689,7 @@ TEST(ChampionsOfNorrath, PutsTheIconsOfItsSkillsIntoOnePicture)
 	Taken(m.Bytes(), SKILLS_PART, 0);
 }
 
-TEST(ChampionsOfNorrath, TakesWhatHeHasInHisHandsFromTheDisc)
+TEST_P(ChampionsOfNorrath, TakesWhatHeHasInHisHandsFromTheDisc)
 {
 	// The file is a list of pictures, each at the start of a sector, with pointers from there on.
 	Norrath m = Playing();
@@ -663,7 +735,7 @@ TEST(ChampionsOfNorrath, TakesWhatHeHasInHisHandsFromTheDisc)
 	EXPECT_TRUE(PublishDisc(GAME, read, none.Sink(), 0)) << "the file is not looked for";
 }
 
-TEST(ChampionsOfNorrath, TakesItsGaugesOffTheGamesScreen)
+TEST_P(ChampionsOfNorrath, TakesItsGaugesOffTheGamesScreen)
 {
 	const std::vector<u8> before = Playing().Bytes();
 	std::vector<u8> memory = before;
@@ -673,11 +745,11 @@ TEST(ChampionsOfNorrath, TakesItsGaugesOffTheGamesScreen)
 	EXPECT_FALSE(display.Update(GAME, memory, ~0u, true)) << "in hardcore mode";
 	EXPECT_TRUE(display.Update(GAME, memory, gauges, false));
 	Norrath expected = Playing();
-	expected.Put<s32>(0x46a640, 1000);
+	expected.Put<s32>(p.left, 1000);
 	EXPECT_TRUE(memory == expected.Bytes());
 	EXPECT_TRUE(display.Update(GAME, memory, Bit(Item::Map), false));
 	expected = Playing();
-	expected.Put(0x46ccf0, std::array{0.0f, 0.0f, 0.0f, 0.0f});
+	expected.Put(p.windows, std::array{0.0f, 0.0f, 0.0f, 0.0f});
 	EXPECT_TRUE(memory == expected.Bytes());
 
 	// A state that was saved like this.
@@ -687,14 +759,33 @@ TEST(ChampionsOfNorrath, TakesItsGaugesOffTheGamesScreen)
 
 	// Another version of the program.
 	Norrath other = Playing();
-	other.Put(0x46ccf0, 300.0f);
+	other.Put(p.windows, 300.0f);
 	EXPECT_FALSE(OwnDisplay().Update(GAME, other.Bytes(), ~0u, false));
 	ExpectTheReaderDoesNotNotice(GAME, before);
 }
 
-TEST(ChampionsOfNorrath, KnowsItsDiscs)
+TEST_P(ChampionsOfNorrath, RejectsTheOtherPrograms)
 {
-	EXPECT_EQ(Identify("SLUS-20565", 0x90E66BC5), GAME);
-	EXPECT_EQ(Identify("SLUS-20565", 0xB0C64BE5), GAME);
+	Norrath m = Playing();
+	for (const auto other : {US.game, EUROPE.game, SPAIN.game})
+	{
+		if (other == GAME)
+			continue;
+		EXPECT_EQ(m.Read(other)[Valid], 0);
+		EXPECT_FALSE(OwnDisplay().Update(other, m.Bytes(), ~0u, false));
+	}
+
+	m.Put(p.windows + 4, p.window_height == 224 ? 256.0f : 224.0f);
+	EXPECT_FALSE(OwnDisplay().Update(GAME, m.Bytes(), ~0u, false));
+}
+
+TEST(ChampionsOfNorrathDiscs, KnowsItsDiscs)
+{
+	EXPECT_EQ(Identify("SLUS-20565", 0x90E66BC5), US.game);
+	EXPECT_EQ(Identify("SLUS-20565", 0xB0C64BE5), US.game);
 	EXPECT_EQ(Identify("SLUS-20565", 0), Game::None);
+	EXPECT_EQ(Identify("SLES-52325", 0x75D86958), EUROPE.game);
+	EXPECT_EQ(Identify("SLES-52373", 0xD18EF711), SPAIN.game);
+	EXPECT_EQ(Identify("SLES-52325", 0xD18EF711), Game::None);
+	EXPECT_EQ(Identify("SLES-52373", 0x75D86958), Game::None);
 }

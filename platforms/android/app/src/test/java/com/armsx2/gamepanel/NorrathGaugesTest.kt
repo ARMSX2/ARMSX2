@@ -3,6 +3,7 @@
 
 package com.armsx2.gamepanel
 
+import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -21,6 +22,18 @@ class NorrathGaugesTest {
     }
 
     private fun drawn(v: GamePanelFrame, gauges: NorrathGauges = NorrathGauges()) = NotingPen(896f).also { it.page(gauges, v) }
+
+    @Test fun fullBarsFitBothSizesOfTexture() {
+        val full = playing(Field.Health to 80, Field.Magic to 25, Field.Experience to 12300)
+        for ((width, height) in listOf(100 to 8, 80 to 9)) {
+            val bars = listOf("red", "green", "blue").associateWith {
+                Bitmap.createBitmap(width, if (it == "green") 6 else height, Bitmap.Config.ARGB_8888)
+            }
+            val pen = NotingPen(896f, Pictures(bars))
+            pen.page(NorrathGauges(), full)
+            assertTrue(pen.has("80/80"))
+        }
+    }
 
     @Test fun whatHeHasIsThere() {
         val pen = drawn(playing())

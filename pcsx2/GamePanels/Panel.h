@@ -189,7 +189,7 @@ namespace GamePanels
 	extern const Panel SLY_COOPER_PANEL, SLY_RACCOON_PANEL;
 	extern const Panel KINGDOM_HEARTS_PANEL;
 	extern const Panel PERSONA_4_PANEL;
-	extern const Panel CHAMPIONS_OF_NORRATH_PANEL;
+	extern const Panel CHAMPIONS_OF_NORRATH_PANEL, CHAMPIONS_OF_NORRATH_EUROPE_PANEL, CHAMPIONS_OF_NORRATH_SPAIN_PANEL;
 	extern const Panel DARK_ALLIANCE_PANEL;
 	extern const Panel DARK_ALLIANCE_2_PANEL;
 	extern const Panel UNDERGROUND_PANEL;

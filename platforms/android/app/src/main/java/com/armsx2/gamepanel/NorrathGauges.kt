@@ -67,7 +67,10 @@ internal class NorrathGauges : SnowblindGauges() {
             if (!drawn) box(x + 11f * k, at, 100f * k, bar.h * k, 0xff2a200c.toInt(), 6f)
             if (bar.share <= 0f) continue
             val width = 100f * bar.share
-            if (!pictures.part(canvas, bar.name, 0, 0, width.toInt().coerceAtLeast(1), bar.h.toInt(), x + 11f * k, at, width * k, bar.h * k))
+            // The same bar is 100 pixels across on the US disc and 80 on the European ones.
+            val pixels = ((pictures.widthOf(bar.name) ?: 0) * bar.share).toInt().coerceAtLeast(1)
+            val rows = pictures.heightOf(bar.name) ?: 0
+            if (!pictures.part(canvas, bar.name, 0, 0, pixels, rows, x + 11f * k, at, width * k, bar.h * k))
                 box(x + 11f * k, at, width * k, bar.h * k, bar.color, 6f)
         }
         val cx = x + 126.5f * k
