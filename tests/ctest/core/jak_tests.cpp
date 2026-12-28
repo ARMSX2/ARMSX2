@@ -20,28 +20,28 @@ namespace
 		Game game;
 		bool third;
 		u32 nil, play, active, city;
-		u32 target, info, settings, minimap, bigmap, bigmaps, levels, load_state, text, mode, menu;
+		u32 target, info, settings, minimap, bigmap, bigmaps, levels, load_state, text, mode, menu, camera;
 		u32 target_type, info_type, settings_type, levels_type, fact_type, control_type, gun_type, minimap_type, bigmap_type, text_type,
-			node_type, actor_type, load_info_type, page_type, texture_type, pilot_type;
+			node_type, actor_type, load_info_type, page_type, texture_type, pilot_type, camera_type;
 		u32 nothing;
 		u32 gun, gems, orbs, dark, features, secrets, ammo, nodes, wanted, movie, shade, may_pause, visible_level, checkpoint;
 		u32 first_level, level_size, level_count, level_pages, map_number, marks, mark_class;
 	};
 
 	constexpr Places SECOND = {Game::Jak2, false, 0x143201, 0x13c6d1, 0x13c511, 0x13c259, 0x148e20, 0x1435f8, 0x148fd8, 0x13f118, 0x142f78,
-		0x14a6c0, 0x148d70, 0x13c408, 0x147818, 0x1434c8, 0x1469b0, 0x143dd8, 0x142048, 0x13f460, 0x143c50, 0x140f9c, 0x146dc8, 0x1433cc,
-		0x143a78, 0x149590, 0x148b50, 0x149bc8, 0x146400, 0x13e2e8, 0x1432d8, 0x1496b4, 0x148d98, 0x16b324, 0x8a0, 0x60, 0x68, 0x74, 0x7c,
+		0x14a6c0, 0x148d70, 0x13c408, 0x147818, 0x1434c8, 0x1469b0, 0x14a738, 0x143dd8, 0x142048, 0x13f460, 0x143c50, 0x140f9c, 0x146dc8, 0x1433cc,
+		0x143a78, 0x149590, 0x148b50, 0x149bc8, 0x146400, 0x13e2e8, 0x1432d8, 0x1496b4, 0x148d98, 0x14842c, 0x16b324, 0x8a0, 0x60, 0x68, 0x74, 0x7c,
 		0x8c, 0xa0, 0xf8, 0x214, 0x28, 0x58, 0x64, 0x6c, 0xec, 0x100, 0x1470, 6, 0x80, 0xe8, 0x110, 0x18};
 	constexpr Places THIRD = {Game::Jak3, true, 0x144c01, 0x145209, 0x146279, 0x148535, 0x146fcc, 0x146958, 0x147610, 0x14a508, 0x14629c,
-		0x1461e4, 0x146034, 0x146cb8, 0x14616c, 0x145224, 0x147640, 0x146e04, 0x146944, 0x1461ec, 0x146014, 0x146c7c, 0x146e90, 0x14a10c,
-		0x1461c4, 0x1461e8, 0x146178, 0x146588, 0x147198, 0x146030, 0x144cd8, 0x145f30, 0x14538c, 0x15cd44, 0x988, 0x60, 0x68, 0x80, 0x94,
+		0x1461e4, 0x146034, 0x146cb8, 0x14616c, 0x145224, 0x147640, 0x146058, 0x146e04, 0x146944, 0x1461ec, 0x146014, 0x146c7c, 0x146e90, 0x14a10c,
+		0x1461c4, 0x1461e8, 0x146178, 0x146588, 0x147198, 0x146030, 0x144cd8, 0x145f30, 0x14538c, 0x146054, 0x15cd44, 0x988, 0x60, 0x68, 0x80, 0x94,
 		0xc4, 0xd8, 0x194, 0x2b4, 0x20, 0x50, 0x64, 0x258, 0x188, 0x140, 0x1530, 10, 0xa0, 0x6c, 0x128, 0x1c};
 
 	// Objects of the made-up memory. They lie at the odd multiples of four, behind the word with their type.
 	constexpr u32 TARGET = 0x900004, FACT = 0x902004, CONTROL = 0x903004, GUN = 0x904004, INFO = 0x905004, SETTINGS = 0x906004;
 	constexpr u32 LEVELS = 0x910004, LOAD_STATE = 0x930004, TEXTS = 0x931004, BIGMAP = 0x932004, PILOT = 0x933004, NODES = 0x934004;
 	constexpr u32 MINIMAP = 0x940000, MARKS = 0x942004, BIGMAPS = 0x943000, SEEN = 0x944000, CHECKPOINT = 0x946004, KINDS = 0x948000;
-	constexpr u32 ENTRIES = 0x94a000, ACTORS = 0x950000, STRINGS = 0x960000, LEVEL_INFOS = 0x970004, TYPES = 0xa00004;
+	constexpr u32 ENTRIES = 0x94a000, ACTORS = 0x950000, STRINGS = 0x960000, CAMERA = 0x968004, LEVEL_INFOS = 0x970004, TYPES = 0xa00004;
 	constexpr u32 LEVEL_NAME = 0x150001; // the symbols of made-up levels, 0x100 apart
 
 	constexpr float METRE = 4096;
@@ -58,7 +58,7 @@ namespace
 			Put<u32>(p.nil - 1, p.nil);
 			for (const auto& [value, type, object] : {std::tuple(p.target, p.target_type, TARGET), {p.info, p.info_type, INFO},
 					 {p.settings, p.settings_type, SETTINGS}, {p.levels, p.levels_type, LEVELS}, {p.text, p.text_type, TEXTS},
-					 {p.bigmap, p.bigmap_type, BIGMAP}, {0u, p.fact_type, FACT}, {0u, p.control_type, CONTROL}, {0u, p.gun_type, GUN},
+					 {p.bigmap, p.bigmap_type, BIGMAP}, {p.camera, p.camera_type, CAMERA}, {0u, p.fact_type, FACT}, {0u, p.control_type, CONTROL}, {0u, p.gun_type, GUN},
 					 {0u, p.pilot_type, PILOT}, {0u, p.minimap_type, MARKS}})
 			{
 				SetType(object, type);
@@ -91,6 +91,7 @@ namespace
 			Put<u32>(INFO + p.nodes, NODES);
 			Put<u32>(INFO + p.checkpoint, CHECKPOINT);
 			PutPlace(-600 * METRE, -1000 * METRE);
+			LookTo(0);
 
 			// Four pixels to a metre as in the city, for all maps.
 			for (u32 i = 0; i < 24; i++)
@@ -123,6 +124,15 @@ namespace
 		{
 			Put(root + 0x20, std::sin(turn * 3.14159265f / 360));
 			Put(root + 0x28, std::cos(turn * 3.14159265f / 360));
+		}
+
+		/// Turns the camera, in degrees clockwise from the top of the maps, and lets it look down so far.
+		void LookTo(float turn, float down = 0)
+		{
+			const float side = turn * 3.14159265f / 180, below = down * 3.14159265f / 180;
+			Put(CAMERA + 0x18c, -std::sin(side));
+			Put(CAMERA + 0x190, std::cos(side) * std::sin(below));
+			Put(CAMERA + 0x194, -std::cos(side) * std::cos(below));
 		}
 
 		void PutMap(u32 number, float left, float top, float unit)
@@ -619,6 +629,32 @@ TEST(GamePanels, Jak2FindsThePlayerOnTheMapOfALevel)
 	}
 }
 
+TEST_P(BothJaks, TurnTheirMapWithTheCamera)
+{
+	Jak mem(p);
+	EXPECT_EQ(mem.Read()[Turned], 0);
+	for (const s32 degrees : {30, 90, -45, -120, 179})
+	{
+		mem.LookTo(degrees);
+		EXPECT_EQ(mem.Read()[Turned], -degrees * 10);
+	}
+	// By the game's own rule the map turns a little further when the camera looks down.
+	mem.LookTo(45, 60);
+	EXPECT_EQ(mem.Read()[Turned], -634);
+	EXPECT_EQ(mem.Read()[Facing], 180) << "he himself has not turned";
+	mem.LookTo(90, 90);
+	EXPECT_EQ(mem.Read()[Turned], -900);
+	mem.LookTo(0, 90);
+	EXPECT_EQ(mem.Read()[Turned], KEEPS_TURN) << "straight down";
+	mem.LookTo(NOT_A_NUMBER);
+	EXPECT_EQ(mem.Read()[Turned], KEEPS_TURN);
+	mem.LookTo(30);
+	mem.Put<u32>(CAMERA - 4, 0);
+	mem.Put(0x194, 1.0f); // where a camera at 0 would have its direction
+	EXPECT_EQ(mem.Read()[Turned], KEEPS_TURN) << "not a camera";
+	EXPECT_EQ(mem.Read()[Valid], 1);
+}
+
 TEST_P(BothJaks, KeepThePlayerOnTheMap)
 {
 	Jak mem(p);
@@ -720,6 +756,9 @@ TEST(GamePanels, Jak3KnowsTheSizeOfItsMaps)
 		EXPECT_EQ(f[East], (30 - 256) * 100);
 		EXPECT_EQ(f[North], (100 - 416) * 100);
 		EXPECT_EQ(f[Facing], 270);
+		EXPECT_EQ(f[Turned], 900) << "the top of such a map is in the east of the world";
+		mem.LookTo(180);
+		EXPECT_EQ(mem.Read()[Turned], -900);
 	}
 }
 

@@ -25,6 +25,29 @@ class JakGaugesTest {
         }
     }
 
+    /** What he has around him turns, first and after a tap, and with it where a guard looks. All of the map stands still, and he turns and moves on it. */
+    @Test fun whatIsAroundHimTurnsWithTheCamera() {
+        fun view(gauges: GameGauges, turned: Int, east: Int = 0) = NotingPen(896f).also { pen ->
+            val v = frame(Field.Scene to if (gauges === second) 21 else 1, Field.East to east, Field.Turned to turned, Field.Facing to 70, Field.Nearby to 2)
+            val mark = Field.Points.ordinal + JakMark.AT
+            v.values[mark] = (640 shl 16) or 320 // 40 pixels to the right of the middle and 20 below it
+            v.values[mark + 1] = 38
+            v.values[mark + JakMark.SIZE + 1] = (200 shl 8) or 0x80 or 30 // a guard who looks to 200 degrees
+            gauges.sample(v, 0)
+            pen.page(gauges, v)
+        }
+        for (gauges in listOf(second, third)) {
+            for (zoom in listOf("around", "close")) {
+                assertTrue(zoom, movedAroundTheMiddle { view(gauges, it) } > 0)
+                assertEquals(listOf(-30f, 170f, 40f), view(gauges, -300).turns)
+                assertEquals("he stays in the middle at the edge of the map", listOf(-30f, 170f, 40f), view(gauges, -300, 25600).turns)
+                assertTrue(gauges.tapped(frame(Field.Scene to 21), 300f, 500f))
+            }
+            assertEquals("all of it", listOf(0f, 200f, 70f), view(gauges, -300).turns)
+            assertEquals(view(gauges, 0).shapes.toString(), view(gauges, -900).shapes.toString())
+        }
+    }
+
     @Test fun theGameKeepsItsOwnMapWhereThePageHasNone() {
         val always = setOf(Item.Health, Item.Magic, Item.Weapon, Item.Ammunition, Item.Money)
         for (gauges in listOf(second, third)) {

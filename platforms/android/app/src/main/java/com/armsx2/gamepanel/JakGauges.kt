@@ -28,6 +28,12 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     private enum class Zoom { Around, Close, Whole }
 
     private var zoom = Zoom.Around
+    private val turn = MapTurn()
+
+    override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
+        return false
+    }
 
     private val look = if (third) SAND else STEEL
 
@@ -128,38 +134,45 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
         val whole = min(w / size.width, h / size.height)
         val k = max(whole, when (zoom) { Zoom.Around -> size.around; Zoom.Close -> size.close; Zoom.Whole -> 0f })
         val east = v[Field.East] / 100f
-        val south = -v[Field.North] / 100f
-        // The middle of the map on the page. Where the map ends, the window stays inside of it.
-        fun middle(window: Float, map: Float, at: Float): Float {
-            val room = (map * k - window) / 2
-            return if (room <= 0) window / 2 else window / 2 + (-at * k).coerceIn(-room, room)
+        val north = v[Field.North] / 100f
+        // What is around him turns as on the game's small map, with him in the middle. All of the map stands still, and he moves on it.
+        val near = k > whole
+        val view = if (near) MapView(x + w / 2, y + h / 2, east, north, k, turn.degrees)
+        else MapView(x + w / 2, y + h / 2, 0f, 0f, k, 0f)
+        rotated(view.turn, view.x, view.y) {
+            for (name in listOf("map", "level")) {
+                picture(name, view.x - (view.east + size.width / 2f) * k, view.y + (view.north - size.height / 2f) * k, size.width * k, size.height * k)
+            }
         }
-        val cx = x + middle(w, size.width.toFloat(), east)
-        val cy = y + middle(h, size.height.toFloat(), south)
-        picture("map", cx - size.width * k / 2, cy - size.height * k / 2, size.width * k, size.height * k)
-        picture("level", cx - size.width * k / 2, cy - size.height * k / 2, size.width * k, size.height * k)
+
+        if (near) northAtEdge(view, w, h)
 
         val marks = List(v[Field.Nearby]) { JakMark(v, it) }
+        val playerX = view.across(east, north)
+        val playerY = view.down(east, north)
+        val reach = v[Field.Radar] * k / 100
         if (marks.any { it.beyond }) {
             stroke(look.rim and 0x90ffffff.toInt(), 4f)
-            canvas.drawCircle(cx + east * k, cy + south * k, v[Field.Radar] * k / 100, paint)
+            canvas.drawCircle(playerX, playerY, reach, paint)
         }
-        for (mark in marks) if (mark.cone) cone(cx + mark.x * k, cy + mark.y * k, mark, k, cx + east * k, cy + south * k, v[Field.Radar] * k / 100)
+        for (mark in marks) if (mark.cone) cone(view.across(mark.x, -mark.y), view.down(mark.x, -mark.y), mark, mark.facing + view.turn, k, playerX, playerY, reach)
         // What waits for him is drawn last, over the others.
-        for (mark in marks.asReversed()) mark(mark, cx + mark.x * k, cy + mark.y * k, x, y, w, h)
-        arrow((cx + east * k).coerceIn(x + 36f, x + w - 36f), (cy + south * k).coerceIn(y + 36f, y + h - 36f), v[Field.Facing].toFloat())
+        for (mark in marks.asReversed()) mark(mark, view.across(mark.x, -mark.y), view.down(mark.x, -mark.y), x, y, w, h)
+        arrow(playerX.coerceIn(x + 36f, x + w - 36f), playerY.coerceIn(y + 36f, y + h - 36f), v[Field.Facing] + view.turn)
     }
 
-    /** What a guard sees. Like on the small map it gets weaker with the distance, and ends where that does: [reach] around the player. */
-    private fun Pen.cone(x: Float, y: Float, mark: JakMark, k: Float, playerX: Float, playerY: Float, reach: Float) {
-        val fromX = x - playerX
-        val fromY = y - playerY
+    /** What a guard sees, who looks to [facing]. Like on the small map it gets weaker with the distance, and ends where that does: [reach] around the player. */
+    private fun Pen.cone(x: Float, y: Float, mark: JakMark, facing: Float, k: Float, playerX: Float, playerY: Float, reach: Float) = rotated(facing, x, y) {
+        // Where the guard is, from the player: to the guard's right and back.
+        val turned = Math.toRadians(facing.toDouble())
+        val fromX = ((x - playerX) * cos(turned) + (y - playerY) * sin(turned)).toFloat()
+        val fromY = ((y - playerY) * cos(turned) - (x - playerX) * sin(turned)).toFloat()
         fill(mark.color and 0xffffff or 0x40000000)
         for (part in 1..4) {
             path.rewind()
             path.moveTo(x, y)
             for (i in -4..4) {
-                val angle = (mark.facing + i * 11.25f) * PI.toFloat() / 180
+                val angle = i * 11.25f * PI.toFloat() / 180
                 val dx = sin(angle)
                 val dy = -cos(angle)
                 val along = fromX * dx + fromY * dy
@@ -222,9 +235,7 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
         canvas.drawPath(path, paint)
     }
 
-    private fun Pen.arrow(x: Float, y: Float, degrees: Float) {
-        canvas.save()
-        canvas.rotate(degrees, x, y)
+    private fun Pen.arrow(x: Float, y: Float, degrees: Float) = rotated(degrees, x, y) {
         path.rewind()
         path.moveTo(x, y - 32f)
         path.lineTo(x + 23f, y + 25f)
@@ -235,7 +246,6 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
         canvas.drawPath(path, paint)
         fill(ARROW)
         canvas.drawPath(path, paint)
-        canvas.restore()
     }
 
     /**

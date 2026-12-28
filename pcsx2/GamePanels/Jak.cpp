@@ -30,9 +30,9 @@ namespace GamePanels
 			// Symbols, which are compared with what a word holds. The value of one is in the word that begins a byte before it.
 			u32 game, active, city;
 			// Addresses of the values of symbols: the objects the game has one of, and types.
-			u32 target, info, settings, minimap, bigmap, bigmaps, levels, load_state, text, mode, menu;
+			u32 target, info, settings, minimap, bigmap, bigmaps, levels, load_state, text, mode, menu, camera;
 			u32 target_type, info_type, settings_type, levels_type, fact_type, control_type, gun_type, minimap_type, bigmap_type;
-			u32 text_type, node_type, actor_type, load_info_type, page_type, texture_type, pilot_type;
+			u32 text_type, node_type, actor_type, load_info_type, page_type, texture_type, pilot_type, camera_type;
 			// The types of the items of the game's display, and the function that draws each.
 			struct Drawn
 			{
@@ -75,6 +75,7 @@ namespace GamePanels
 			.text = 0x147818,
 			.mode = 0x1434c8,
 			.menu = 0x1469b0,
+			.camera = 0x14a738,
 			.target_type = 0x143dd8,
 			.info_type = 0x142048,
 			.settings_type = 0x13f460,
@@ -91,6 +92,7 @@ namespace GamePanels
 			.page_type = 0x1432d8,
 			.texture_type = 0x1496b4,
 			.pilot_type = 0x148d98,
+			.camera_type = 0x14842c,
 			.display = {
 				{Bit(Item::Map), 0x66e8a4, 0x9fda4c},
 				{Bit(Item::Health), 0x66e6a4, 0x9fd1d4},
@@ -140,6 +142,7 @@ namespace GamePanels
 			.text = 0x14616c,
 			.mode = 0x145224,
 			.menu = 0x147640,
+			.camera = 0x146058,
 			.target_type = 0x146e04,
 			.info_type = 0x146944,
 			.settings_type = 0x1461ec,
@@ -156,6 +159,7 @@ namespace GamePanels
 			.page_type = 0x144cd8,
 			.texture_type = 0x145f30,
 			.pilot_type = 0x14538c,
+			.camera_type = 0x146054,
 			// The two kinds of eco are around the health.
 			.display = {
 				{Bit(Item::Map), 0x607414, 0xaa7344},
@@ -519,6 +523,16 @@ namespace GamePanels
 			return (degrees + (map.turned ? 270 : 0) + 720) % 360;
 		}
 
+		/// How far the game turns its small map, for which it goes by the camera: by where the world's third axis lies in the picture.
+		s32 MapTurn(const Heap& m, const Map& map)
+		{
+			const u32 camera = m.Of(m.p.camera, m.p.camera_type);
+			if (!camera)
+				return KEEPS_TURN;
+			const float east = -m.Read<float>(camera + 0x18c), north = -m.Read<float>(camera + 0x194);
+			return map.turned ? TurnToward(-north, east) : TurnToward(east, north);
+		}
+
 		/// The place of a mark in the world. It belongs to a character, to a thing of the level or to a fixed place.
 		bool ReadPlace(const Heap& m, u32 mark, Body& body)
 		{
@@ -732,6 +746,7 @@ namespace GamePanels
 			f[East] = static_cast<s32>(std::lround(std::clamp(right, -map.width / 2, map.width / 2) * 100));
 			f[North] = static_cast<s32>(std::lround(std::clamp(-down, -map.height / 2, map.height / 2) * 100));
 			f[Facing] = Heading(map, player);
+			f[Turned] = MapTurn(m, map);
 			f[Unexplored] = 0;
 			if (const u32 seen = !p.light && !map.city ? SeenOf(m, map.number) : 0)
 			{
