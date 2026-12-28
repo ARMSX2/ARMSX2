@@ -26,10 +26,17 @@ internal class AllianceGauges : GameGauges() {
 
     override fun painted(v: GamePanelFrame): Int = v[Field.Unexplored]
 
-    override val ofMap: List<Field> get() = listOf(Field.Scene, Field.East, Field.North, Field.Facing, Field.Nearby)
+    override val ofMap: List<Field> get() = listOf(Field.Scene, Field.East, Field.North, Field.Facing, Field.Turned, Field.Nearby)
 
     /** Whether the map shows only what is around the player. */
     private var near = false
+    private val turn = MapTurn()
+
+    override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
+        return false
+    }
+
 
     /** Whether all goals are up, in the place of the map. */
     private var listing = false
@@ -146,22 +153,22 @@ internal class AllianceGauges : GameGauges() {
         val k = if (isNear) close else min(whole, room / LEAST_WIDE)
         val east = v[Field.East].toFloat()
         val north = v[Field.North].toFloat()
-        // What is in the middle: the player, or all that is explored.
-        val middleEast = if (isNear) east else place[WEST] + wide / 2
-        val middleNorth = if (isNear) north else place[NORTH] - high / 2
-        val cx = x + w / 2
-        val cy = y + h / 2
-        fun across(value: Float) = cx + (value - middleEast) * k
-        fun down(value: Float) = cy - (value - middleNorth) * k
+        // The player in the middle and what is near him turned like the game's small map, or all that is explored, which stands still.
+        val view = if (isNear) MapView(x + w / 2, y + h / 2, east, north, k, turn.degrees)
+        else MapView(x + w / 2, y + h / 2, place[WEST] + wide / 2, place[NORTH] - high / 2, k, 0f)
         canvas.save()
         canvas.clipRect(x + 4, y + 4, x + w - 4, y + h - 4)
-        picture("map", across(place[WEST]), down(place[NORTH]), wide * k, high * k)
+        rotated(view.turn, view.x, view.y) {
+            picture("map", view.x + (place[WEST] - view.east) * k, view.y - (place[NORTH] - view.north) * k, wide * k, high * k)
+        }
         // The first ones are the most important and are drawn last.
         for (i in min(v[Field.Nearby], MARK_COUNT) - 1 downTo 0) {
             val value = v.values[Field.Points.ordinal + MARKS_AT + i]
             val mark = Mark.entries.getOrNull(value ushr 28) ?: continue
-            var px = across((value shl 4 shr 18) * PLACE_STEP)
-            var py = down((value shl 18 shr 18) * PLACE_STEP)
+            val markEast = (value shl 4 shr 18) * PLACE_STEP
+            val markNorth = (value shl 18 shr 18) * PLACE_STEP
+            var px = view.across(markEast, markNorth)
+            var py = view.down(markEast, markNorth)
             val rim = MARK / 2 + 6
             if (mark.waits) {
                 px = px.coerceIn(x + rim, x + w - rim)
@@ -169,7 +176,8 @@ internal class AllianceGauges : GameGauges() {
             }
             mark(mark, px, py)
         }
-        arrow(across(east), down(north), v[Field.Facing])
+        if (isNear) northAtEdge(view, w, h)
+        arrow(view.across(east, north), view.down(east, north), v[Field.Facing] + view.turn)
         canvas.restore()
         frame(x, y, w, h)
         if (close > whole) {
@@ -190,9 +198,7 @@ internal class AllianceGauges : GameGauges() {
     }
 
     /** Where the player is and looks, in the green that the game has for the first one. */
-    private fun Pen.arrow(x: Float, y: Float, facing: Int) {
-        canvas.save()
-        canvas.rotate(facing.toFloat(), x, y)
+    private fun Pen.arrow(x: Float, y: Float, facing: Float) = rotated(facing, x, y) {
         path.rewind()
         path.moveTo(x, y - 30)
         path.lineTo(x + 18, y + 12)
@@ -204,7 +210,6 @@ internal class AllianceGauges : GameGauges() {
         fill(GREEN)
         canvas.drawPath(path, paint)
         disc(x, y + 2, 7f, Pen.BLACK)
-        canvas.restore()
     }
 
     // ---- What there is to do ----

@@ -287,6 +287,7 @@ namespace GamePanels
 		// ---- The map ----
 
 		constexpr u32 PLAYER_PLACE = 0xafa308; // of the first player, for the game's small map
+		constexpr u32 MAP_ANGLE = 0xafa318; // how far that map is turned clockwise
 		constexpr u32 MAP_MARKS = 0xafa370, MAP_MARK_COUNT = 0xafa3f0, MOST_MARKS = 32;
 		constexpr u32 LEVEL_PATH = 0xa3fa34, LEVEL_PATH_SIZE = 64, LEVEL_NAME = 0xa3fbba;
 
@@ -407,6 +408,9 @@ namespace GamePanels
 			const float angle = m.Read<float>(MemberOf(m, f[Selected]).actor + 0x30);
 			if (std::abs(angle) < 100)
 				f[Facing] = (std::lround(90 - angle * 180 / std::numbers::pi_v<float>) % 360 + 360) % 360;
+			// The small map has at its top what the camera looks at. The game works this out also while that map is not drawn.
+			const float turned = m.Read<float>(MAP_ANGLE);
+			f[Turned] = TurnToward(-std::sin(turned), std::cos(turned));
 			ReadMarks(m, f);
 			return true;
 		}

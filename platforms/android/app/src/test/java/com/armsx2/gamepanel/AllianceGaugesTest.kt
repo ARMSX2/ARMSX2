@@ -182,6 +182,22 @@ class AllianceGaugesTest {
         assertFalse("a level that is small anyway", drawn(v, names + mapOf(1f)).tap(300f, 300f, false))
     }
 
+    @Test fun whatIsNearTurnsWithTheCameraAndTheLevelStandsStill() {
+        val gauges = AllianceGauges()
+        fun page(turned: Int): NotingPen {
+            val v = playing(Field.Nearby to 1, Field.Turned to turned).mark(0, 2, 600, -2000)
+            gauges.sample(v, 0)
+            return drawn(v, names + mapOf(20f), gauges)
+        }
+        assertEquals("the level and his arrow", listOf(0f, 45f), page(-300).turns)
+        assertEquals(page(0).shapes.toString(), page(-900).shapes.toString())
+        assertFalse(page(0).has("N"))
+        assertTrue(page(0).tap(300f, 300f, false))
+        assertEquals(listOf(-30f, 15f), page(-300).turns)
+        assertTrue("the door", movedAroundTheMiddle(::page) >= 2)
+        assertTrue("it belongs to the map that is on the page", Field.Turned in gauges.ofMap)
+    }
+
     @Test fun aMarkIsWhereTheGameHasIt() {
         fun at(kind: Int, east: Int, north: Int): Pair<Float, Float>? {
             val with = drawn(playing(Field.Nearby to 1).mark(0, kind, east, north), names + mapOf(10f))

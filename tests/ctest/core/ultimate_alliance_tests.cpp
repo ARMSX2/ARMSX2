@@ -705,6 +705,22 @@ TEST(GamePanels, UltimateAllianceListsTheOpenGoals)
 	EXPECT_EQ(mem.Read(GAME)[Goals], 0);
 }
 
+TEST(GamePanels, UltimateAllianceTurnsItsMapWithTheCamera)
+{
+	constexpr u32 ANGLE = 0xafa318;
+	GuestMemory mem = Playing();
+	EXPECT_EQ(mem.Read(GAME)[Turned], 0);
+	for (const auto& [quarters, turned] : {std::pair(1.0f, 900), {-.5f, -450}, {2.5f, -1350}, {3.0f, -900}})
+	{
+		mem.Put(ANGLE, quarters * 3.14159265f / 2);
+		EXPECT_EQ(mem.Read(GAME)[Turned], turned) << quarters;
+	}
+	EXPECT_EQ(mem.Read(GAME)[Facing], 45) << "he himself has not turned";
+	mem.Put<u32>(ANGLE, 0x7fc00000);
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+}
+
 TEST(GamePanels, UltimateAllianceKnowsThePlaceOnTheMap)
 {
 	GuestMemory mem = Playing();
