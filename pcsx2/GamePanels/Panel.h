@@ -209,7 +209,7 @@ namespace GamePanels
 	extern const Panel DRIVER_3_PANEL;
 	extern const Panel TRUE_CRIME_PANEL;
 	extern const Panel ONIMUSHA_3_PANEL, ONIMUSHA_DAWN_PANEL;
-	extern const Panel GODFATHER_PANEL;
+	extern const Panel GODFATHER_PANEL, GODFATHER_EUROPE_PANEL;
 	extern const Panel BEYOND_GOOD_AND_EVIL_PANEL;
 	extern const Panel FATAL_FRAME_3_PANEL, PROJECT_ZERO_3_PANEL;
 	extern const Panel XENOSAGA_PANEL;

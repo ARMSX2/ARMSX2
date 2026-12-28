@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// The Godfather: The Game, the US disc.
+// The Godfather: The Game, the US and European discs.
 
 #include "GamePanels/Panel.h"
 
@@ -413,11 +413,26 @@ namespace GamePanels
 			return to.size() == size ? to : Buffer{};
 		}
 
-		/// The parts of two files, each packed on its own and at the start of a sector. The first file has the map of the pause menu.
-		constexpr Extent MAPS = {1819140, 350208, 0x8428acd3};
+		/// The archive's directory has one row of offset, size and name hash for each file.
+		DiscFile InArchive(DiscFile archive, Bytes directory, u32 name)
+		{
+			const u32 end = Word(&directory[12]);
+			if (end > directory.size() || Word(directory.data()) != 0x484749c2)
+				return {};
+			for (u32 at = 16; at + 12 <= end; at += 12)
+			{
+				if (Word(&directory[at + 8]) != name)
+					continue;
+				const u32 offset = Word(&directory[at]), size = Word(&directory[at + 4]);
+				if (offset % 2048 || offset > archive.size || size > archive.size - offset)
+					return {};
+				return {archive.sector + offset / 2048, size};
+			}
+			return {};
+		}
+
+		/// The eight pictures of the map lie between the file's directory and its last part.
 		constexpr u32 MAP_PARTS[] = {0x800, 0x9800, 0x12800, 0x21000, 0x2a000, 0x35800, 0x3f800, 0x47000};
-		constexpr Extent SIGNS = {1764845, 39264, 0x0faa7fd6}, LETTERS = {1764865, 16706, 0xa5796c7b};
-		constexpr Extent FRAMES = {1766004, 64140, 0x6e8f1b62}, FONTS = {1766131, 66540, 0x71adc554};
 
 		/// One of a part's textures.
 		struct Entry
@@ -507,14 +522,14 @@ namespace GamePanels
 			std::vector<u32> pixels;
 		};
 
-		bool PublishMap(Bytes file, const Publish& publish)
+		bool PublishMap(Bytes file, const Publish& publish, u32 skipped = 0)
 		{
 			if (file.empty())
 				return false;
 			std::array<Picture, 44> pictures;
 			for (size_t i = 0; i < std::size(MAP_PARTS); i++)
 			{
-				const Buffer part = Unpack(file.subspan(MAP_PARTS[i]));
+				const Buffer part = Unpack(file.subspan(MAP_PARTS[i] - skipped));
 				for (u32 index = 0;; index++)
 				{
 					// The number of a picture and then "_maps". Small ones are signs, which come after all others.
@@ -638,18 +653,36 @@ namespace GamePanels
 
 		bool ReadGodfatherDisc(const SectorReader& read, s32, const Publish& publish)
 		{
-			// What the page needs first comes first.
-			const Buffer signs = Unpack(Read(read, SIGNS)), letters = Unpack(Read(read, LETTERS)), frames = Unpack(Read(read, FRAMES));
-			const Buffer tables = Unpack(Read(read, FONTS));
+			const DiscFile archive = FindFile(read, "GODFATH1.VIV");
+			Buffer directory(64 * 1024);
+			if (archive.size < directory.size() || !read(archive.sector, directory))
+				return false;
+			const DiscFile menu = InArchive(archive, directory, 0x2c792f84);
+			if (menu.size != 2801664)
+				return false;
+
+			// The parts of the menu file are packed on their own and begin at a whole sector.
+			const Buffer signs = Unpack(Read(read, {menu.sector + 13, 39264, 0x0faa7fd6}));
+			const Buffer letters = Unpack(Read(read, {menu.sector + 33, 16706, 0xa5796c7b}));
+			const Buffer frames = Unpack(Read(read, {menu.sector + 1172, 64140, 0x6e8f1b62}));
+			const Buffer tables = Unpack(Read(read, {menu.sector + 1299, 66540, 0x71adc554}));
 			Picture font;
 			const auto keep = [&](const char*, int width, int height, int, const std::vector<u32>& pixels) {
 				font = {width, height, pixels};
 				return true;
 			};
-			return DecodePlain(signs, EntryAt(signs, 0), "signs", publish) && DecodeSent(frames, EntryAt(frames, 0), "frames", publish) &&
-				   DecodePlain(letters, EntryAt(letters, 0), "", keep) && PublishLetters(CONDENSED, tables, font, publish) &&
-				   DecodePlain(signs, EntryAt(signs, 3), "", keep) && PublishLetters(HEADLINE, tables, font, publish) &&
-				   PublishMap(Read(read, MAPS), publish);
+			if (!DecodePlain(signs, EntryAt(signs, 0), "signs", publish) || !DecodeSent(frames, EntryAt(frames, 0), "frames", publish) ||
+				!DecodePlain(letters, EntryAt(letters, 0), "", keep) || !PublishLetters(CONDENSED, tables, font, publish) ||
+				!DecodePlain(signs, EntryAt(signs, 3), "", keep) || !PublishLetters(HEADLINE, tables, font, publish))
+				return false;
+
+			const DiscFile map = InArchive(archive, directory, 0x62b800c6);
+			if (map.size == 350208)
+				return PublishMap(Read(read, {map.sector, map.size, 0x8428acd3}), publish);
+			// The European file is a sector longer. Accept only the same eight packed pictures.
+			if (map.size != 352256)
+				return false;
+			return PublishMap(Read(read, {map.sector + 1, 0x53800, 0xe3a97c3e}), publish, 2048);
 		}
 		// ---- The game's own display ----
 
@@ -659,13 +692,14 @@ namespace GamePanels
 		///     lbu  v0, 0x1c(s0)     lhu  v0, 0x1c(s0)
 		///     dsrl v0, v0, 7        andi v0, v0, 0x8080
 		///     bnel v0, zero, past
+		template <u32 DrawTest>
 		std::vector<Switch> GodfatherSwitches(const Memory& m)
 		{
 			constexpr u32 all = 0xffffffff, HIDE = 0x8000;
 			constexpr u32 own = Bit(Item::Health) | Bit(Item::Money), weapon = Bit(Item::Weapon) | Bit(Item::Ammunition);
 			constexpr Switch test[] = {
-				{own, 0x3ad7f8, all, 0x9602001c, 0x9202001c},
-				{own, 0x3ad7fc, all, 0x30428080, 0x000211fa},
+				{own, DrawTest, all, 0x9602001c, 0x9202001c},
+				{own, DrawTest + 4, all, 0x30428080, 0x000211fa},
 			};
 			std::vector<Switch> switches = FixedSwitches(m, test);
 			const u32 display = m.Object(DISPLAY), gauges = display ? m.Object(display + GAUGES) : 0;
@@ -689,12 +723,17 @@ namespace GamePanels
 			}
 			return switches;
 		}
+
+		// Only the test in the drawing code moved. Both programs keep the display and game state in the same places.
+		template <u32 DrawTest>
+		constexpr Panel PANEL = {
+			.read = ReadGodfather,
+			.memory = MADE,
+			.disc = ReadGodfatherDisc,
+			.switches = GodfatherSwitches<DrawTest>,
+		};
 	} // namespace
 
-	constexpr Panel GODFATHER_PANEL = {
-		.read = ReadGodfather,
-		.memory = MADE,
-		.disc = ReadGodfatherDisc,
-		.switches = GodfatherSwitches,
-	};
+	constexpr Panel GODFATHER_PANEL = PANEL<0x3ad7f8>;
+	constexpr Panel GODFATHER_EUROPE_PANEL = PANEL<0x3ad838>;
 } // namespace GamePanels

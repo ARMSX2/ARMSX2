@@ -94,6 +94,8 @@ namespace GamePanels
 			{"SLUS-21180", 0xFE44479E, Game::OnimushaDawn, ONIMUSHA_DAWN_PANEL},
 			{"SLUS-21362", 0xFFDE85E9, Game::OnimushaDawn, ONIMUSHA_DAWN_PANEL},
 			{"SLUS-21385", 0xD850707E, Game::Godfather, GODFATHER_PANEL},
+			{"SLUS-21406", 0xD850707E, Game::Godfather, GODFATHER_PANEL}, // Limited Edition
+			{"SLES-53967", 0x9C5C1478, Game::GodfatherEurope, GODFATHER_EUROPE_PANEL},
 			{"SLUS-20763", 0x36802E57, Game::BeyondGoodAndEvil, BEYOND_GOOD_AND_EVIL_PANEL},
 			{"SLUS-21244", 0x2ADBA7BC, Game::FatalFrame3, FATAL_FRAME_3_PANEL},
 			{"SLES-53825", 0x23B754F4, Game::ProjectZero3, PROJECT_ZERO_3_PANEL},
