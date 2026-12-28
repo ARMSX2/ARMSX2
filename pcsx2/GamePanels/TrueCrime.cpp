@@ -10,6 +10,7 @@
 #include <cmath>
 #include <iterator>
 #include <numbers>
+#include <string>
 
 namespace GamePanels
 {

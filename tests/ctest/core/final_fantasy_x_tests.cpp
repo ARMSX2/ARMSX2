@@ -8,6 +8,7 @@
 #include "GamePanelTestSupport.h"
 
 #include <iterator>
+#include <numbers>
 #include <string>
 #include <utility>
 
