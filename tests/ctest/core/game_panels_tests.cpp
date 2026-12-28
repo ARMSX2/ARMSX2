@@ -26,6 +26,9 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 	EXPECT_EQ(Identify("SLPS-25088", 0x658597E2), Game::FinalFantasyXInternational);
 	EXPECT_EQ(Identify("SLUS-20312", 0x658597E2), Game::None);
 	EXPECT_EQ(Identify("SLPS-25088", 0xBB3D833A), Game::None);
+	EXPECT_EQ(Identify("SCUS-97481", 0x2F123FD8), Game::GodOfWar2);
+	EXPECT_EQ(Identify("SCES-54206", 0x44A8A22A), Game::GodOfWar2Europe);
+	EXPECT_EQ(Identify("SCES-54206", 0x2F123FD8), Game::None);
 
 	EXPECT_EQ(Identify("SLUS-20552", 0x248E6127), Game::None);
 	EXPECT_EQ(Identify("SLES-51061", 0x248E6126), Game::None);

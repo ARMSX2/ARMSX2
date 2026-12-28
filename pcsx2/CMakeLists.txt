@@ -320,6 +320,7 @@ set(pcsx2Headers
 	GamePanels/Enlarge.h
 	GamePanels/GuestMemory.h
 	GamePanels/ModelPicture.h
+	GamePanels/GodOfWarLevel.h
 	GamePanels/Snowblind.h
 	GamePanels/Atlus.h
 	GamePanels/NeedForSpeed.h

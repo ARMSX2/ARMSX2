@@ -1435,6 +1435,7 @@
     <ClInclude Include="GamePanels\Enlarge.h" />
     <ClInclude Include="GamePanels\GuestMemory.h" />
     <ClInclude Include="GamePanels\ModelPicture.h" />
+    <ClInclude Include="GamePanels\GodOfWarLevel.h" />
     <ClInclude Include="GamePanels\Snowblind.h" />
     <ClInclude Include="GamePanels\Atlus.h" />
     <ClInclude Include="GamePanels\NeedForSpeed.h" />

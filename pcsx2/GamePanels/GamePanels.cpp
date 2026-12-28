@@ -118,6 +118,7 @@ namespace GamePanels
 			{"SLUS-21388", 0x7C006C52, Game::Sopranos, SOPRANOS_PANEL},
 			{"SLPS-25088", 0x658597E2, Game::FinalFantasyXInternational, FINAL_FANTASY_X_INTERNATIONAL_PANEL},
 			{"SLUS-20312", 0xF0800C1E, Game::FinalFantasyXEarlier, FINAL_FANTASY_X_EARLIER_PANEL},
+			{"SCES-54206", 0x44A8A22A, Game::GodOfWar2Europe, GOD_OF_WAR_2_EUROPE_PANEL},
 		};
 	} // namespace
 

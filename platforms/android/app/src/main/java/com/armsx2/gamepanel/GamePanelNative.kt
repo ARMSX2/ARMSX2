@@ -103,6 +103,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     HotShotsGolfFore({ EverybodysGolf4Gauges(us = true) }),
     FinalFantasyXInternational(::FantasyGauges),
     FinalFantasyXEarlier(::FantasyGauges),
+    GodOfWar2Europe(::GodOfWarGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

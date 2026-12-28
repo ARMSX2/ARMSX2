@@ -92,6 +92,7 @@ add_pcsx2_test(core_test
 	embedded_resources_tests.cpp
 	GamePanelArtTestSupport.h
 	GamePanelTestSupport.h
+	GodOfWarTestSupport.h
 	NeedForSpeedTestSupport.h
 	game_panel_art_tests.cpp
 	game_panels_tests.cpp
