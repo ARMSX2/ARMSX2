@@ -181,6 +181,8 @@ namespace GamePanels
 			{"SLUS-21778", 0xCDE9832D, Game::Dokapon, DOKAPON_PANEL},
 			{"SLUS-21269", 0x28703748, Game::Bully, BULLY_PANEL},
 			{"SLUS-21003", 0x6FF45DB2, Game::Nascar, NASCAR_PANEL},
+			{"SLUS-21242", 0xD224D348, Game::BurnoutRevenge, BURNOUT_REVENGE_PANEL},
+			{"SLES-53507", 0x7E83CC5B, Game::BurnoutRevengeEurope, BURNOUT_REVENGE_EUROPE_PANEL},
 		};
 	} // namespace
 

@@ -73,6 +73,10 @@ class PageHeightTest {
             Field.Speed to 229, Field.Revs to 10500, Field.Rank to 43, Field.Gear to 4, Field.Lap to 999, Field.Laps to 999,
             Field.LastLap to 5999999, Field.BestLap to 90123, Field.LapTime to 124567,
         ),
+        PanelGame.BurnoutRevenge to frame(
+            Field.Speed to 899, Field.LapTime to 5999990, Field.Medal to 2, Field.AimCount to 5999990, Field.Boost to 1000, Field.Factor to 4,
+        ),
+        PanelGame.BurnoutRevengeEurope to frame(Field.Speed to 0, Field.Miles to 1, Field.AimCount to 152000, Field.Factor to 4),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

@@ -172,6 +172,8 @@ namespace GamePanels
 		Dokapon,
 		Bully,
 		Nascar,
+		BurnoutRevenge,
+		BurnoutRevengeEurope,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

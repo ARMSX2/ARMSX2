@@ -159,6 +159,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Dokapon(::DokaponGauges),
     Bully(::BullyGauges),
     Nascar(::NascarGauges),
+    BurnoutRevenge(::BurnoutRevengeGauges),
+    BurnoutRevengeEurope(::BurnoutRevengeGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */
