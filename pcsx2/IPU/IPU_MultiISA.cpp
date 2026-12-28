@@ -65,7 +65,7 @@ alignas(16) const mpeg2_scan_pack mpeg2_scan = make_scan_pack();
 MULTI_ISA_UNSHARED_START
 
 static void ipu_csc(macroblock_8& mb8, macroblock_rgb32& rgb32, int sgn);
-static void ipu_vq(macroblock_rgb16& rgb16, u8* indx4);
+static void ipu_vq(const macroblock_rgb16& rgb16, u8* indx4, int first_row, int end_row);
 
 // --------------------------------------------------------------------------------------
 //  Buffer reader
@@ -1976,42 +1976,46 @@ static bool ipuSETVQ(u32 val)
 	return true;
 }
 
-// IPU Transfers are split into 8Qwords so we need to send ALL the data
+template <typename T>
+static bool SendMacroblock(const T& block)
+{
+	static_assert(sizeof(T) % 16 == 0);
+	constexpr int size = sizeof(T) / 16;
+	int& sent = ipu_cmd.pos[1];
+	sent += ipu_fifo.out.write(reinterpret_cast<const u32*>(&block) + 4 * sent, size - sent);
+	if (sent < size)
+	{
+		IPUCoreStatus.WaitingOnIPUFrom = true;
+		return false;
+	}
+
+	ipu_cmd.pos[0] = 0;
+	sent = 0;
+	return true;
+}
+
 __ri static bool ipuCSC(tIPU_CMD_CSC csc)
 {
 	csc.log_from_YCbCr();
 
-	for (;ipu_cmd.index < (int)csc.MBC; ipu_cmd.index++)
+	for (; ipu_cmd.index < (int)csc.MBC; ipu_cmd.index++)
 	{
-		for(;ipu_cmd.pos[0] < 48; ipu_cmd.pos[0]++)
+		// A full output FIFO can stall even the first write. Completed input means the saved RGB block is ready.
+		if (ipu_cmd.pos[0] < 48)
 		{
-			if (!getBits64((u8*)&decoder.mb8 + 8 * ipu_cmd.pos[0], 1)) return false;
-		}
-
-		ipu_csc(decoder.mb8, decoder.rgb32, 0);
-		if (csc.OFM) ipu_dither(decoder.rgb32, decoder.rgb16, csc.DTE);
-
-		if (csc.OFM)
-		{
-			ipu_cmd.pos[1] += ipu_fifo.out.write(((u32*) & decoder.rgb16) + 4 * ipu_cmd.pos[1], 32 - ipu_cmd.pos[1]);
-			if (ipu_cmd.pos[1] < 32)
+			for (; ipu_cmd.pos[0] < 48; ipu_cmd.pos[0]++)
 			{
-				IPUCoreStatus.WaitingOnIPUFrom = true;
-				return false;
+				if (!getBits64((u8*)&decoder.mb8 + 8 * ipu_cmd.pos[0], 1))
+					return false;
 			}
-		}
-		else
-		{
-			ipu_cmd.pos[1] += ipu_fifo.out.write(((u32*) & decoder.rgb32) + 4 * ipu_cmd.pos[1], 64 - ipu_cmd.pos[1]);
-			if (ipu_cmd.pos[1] < 64)
-			{
-				IPUCoreStatus.WaitingOnIPUFrom = true;
-				return false;
-			}
+
+			ipu_csc(decoder.mb8, decoder.rgb32, 0);
+			if (csc.OFM)
+				ipu_dither(decoder.rgb32, decoder.rgb16, csc.DTE);
 		}
 
-		ipu_cmd.pos[0] = 0;
-		ipu_cmd.pos[1] = 0;
+		if (!(csc.OFM ? SendMacroblock(decoder.rgb16) : SendMacroblock(decoder.rgb32)))
+			return false;
 	}
 
 	return true;
@@ -2021,38 +2025,29 @@ __ri static bool ipuPACK(tIPU_CMD_CSC csc)
 {
 	csc.log_from_RGB32();
 
-	for (;ipu_cmd.index < (int)csc.MBC; ipu_cmd.index++)
+	for (; ipu_cmd.index < (int)csc.MBC; ipu_cmd.index++)
 	{
-		for(;ipu_cmd.pos[0] < (int)sizeof(macroblock_rgb32) / 8; ipu_cmd.pos[0]++)
+		if (ipu_cmd.pos[0] < (int)sizeof(macroblock_rgb32) / 8)
 		{
-			if (!getBits64((u8*)&decoder.rgb32 + 8 * ipu_cmd.pos[0], 1)) return false;
-		}
-
-		ipu_dither(decoder.rgb32, decoder.rgb16, csc.DTE);
-
-		if (!csc.OFM) ipu_vq(decoder.rgb16, g_ipu_indx4);
-
-		if (csc.OFM)
-		{
-			ipu_cmd.pos[1] += ipu_fifo.out.write(((u32*) & decoder.rgb16) + 4 * ipu_cmd.pos[1], 32 - ipu_cmd.pos[1]);
-			if (ipu_cmd.pos[1] < 32)
+			for (; ipu_cmd.pos[0] < (int)sizeof(macroblock_rgb32) / 8; ipu_cmd.pos[0]++)
 			{
-				IPUCoreStatus.WaitingOnIPUFrom = true;
-				return false;
+				if (!getBits64((u8*)&decoder.rgb32 + 8 * ipu_cmd.pos[0], 1))
+					return false;
 			}
-		}
-		else
-		{
-			ipu_cmd.pos[1] += ipu_fifo.out.write(((u32*)g_ipu_indx4) + 4 * ipu_cmd.pos[1], 8 - ipu_cmd.pos[1]);
-			if (ipu_cmd.pos[1] < 8)
-			{
-				IPUCoreStatus.WaitingOnIPUFrom = true;
-				return false;
-			}
+
+			ipu_dither(decoder.rgb32, decoder.rgb16, csc.DTE);
 		}
 
-		ipu_cmd.pos[0] = 0;
-		ipu_cmd.pos[1] = 0;
+		if (!csc.OFM)
+		{
+			// The save state keeps RGB16 and the palette. Generate the two rows per quadword we can send now.
+			const int first = ipu_cmd.pos[1];
+			const int end = std::min(8, first + 8 - static_cast<int>(ipuRegs.ctrl.OFC));
+			ipu_vq(decoder.rgb16, g_ipu_indx4, first * 2, end * 2);
+		}
+
+		if (!(csc.OFM ? SendMacroblock(decoder.rgb16) : SendMacroblock(g_ipu_indx4)))
+			return false;
 	}
 
 	return true;
@@ -2102,7 +2097,7 @@ void ipu_csc_alpha_and_sign(macroblock_rgb32& rgb32, int sgn)
 	}
 }
 
-__fi static void ipu_vq(macroblock_rgb16& rgb16, u8* indx4)
+__fi static void ipu_vq(const macroblock_rgb16& rgb16, u8* indx4, int first_row, int end_row)
 {
 	const auto closest_index = [&](int i, int j) {
 		u8 index = 0;
@@ -2125,7 +2120,7 @@ __fi static void ipu_vq(macroblock_rgb16& rgb16, u8* indx4)
 		return index;
 	};
 
-	for (int i = 0; i < 16; ++i)
+	for (int i = first_row; i < end_row; ++i)
 		for (int j = 0; j < 8; ++j)
 			indx4[i * 8 + j] = closest_index(i, 2 * j + 1) << 4 | closest_index(i, 2 * j);
 }
