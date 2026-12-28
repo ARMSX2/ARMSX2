@@ -143,6 +143,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     ScarfaceEurope(::ScarfaceGauges),
     GranTurismo4Europe(::GranTurismoGauges),
     Jak3Europe({ JakGauges(third = true) }),
+    DevilMayCry3Europe(::DevilMayCryGauges),
+    DevilMayCry3SpecialEurope(::DevilMayCryGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

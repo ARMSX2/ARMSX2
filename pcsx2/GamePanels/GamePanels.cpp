@@ -165,6 +165,8 @@ namespace GamePanels
 			{"SLES-54167", 0x247F025E, Game::CallOfDuty3Europe, CALL_OF_DUTY_3_EUROPE_PANEL},
 			{"SLES-52584", 0x75BECC18, Game::Burnout3Europe, BURNOUT_3_EUROPE_PANEL},
 			{"SLES-54490", 0xDE9722A5, Game::GodHandEurope, GOD_HAND_EUROPE_PANEL},
+			{"SLES-53038", 0x7ADCB24A, Game::DevilMayCry3Europe, DEVIL_MAY_CRY_3_EUROPE_PANEL},
+			{"SLES-54186", 0x18C9343F, Game::DevilMayCry3SpecialEurope, DEVIL_MAY_CRY_3_SPECIAL_EUROPE_PANEL},
 		};
 	} // namespace
 

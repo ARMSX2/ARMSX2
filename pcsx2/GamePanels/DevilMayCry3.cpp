@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Devil May Cry 3: Dante's Awakening, the first US disc and the US Special Edition.
+// Devil May Cry 3: Dante's Awakening, the original and Special Edition discs in the US and Europe.
 
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
+#include <string>
 
 namespace GamePanels
 {
@@ -58,7 +60,8 @@ namespace GamePanels
 			u32 hands; // which weapon of each two Dante has in hand, and after that the weapons
 			/// The number here of the picture that a list starts with, for each weapon and for each style. On the first disc the
 			/// lines have the numbers themselves.
-			u8 weapon_sheets[MELEE], style_sheets[STYLES];
+			std::array<u8, MELEE> weapon_sheets;
+			std::array<u8, STYLES> style_sheets;
 
 			// Vergil's. The first disc does not have him.
 			u32 vergil_class;
@@ -69,6 +72,11 @@ namespace GamePanels
 		constexpr Program SPECIAL = {0x601f80, 0x601e80, 0x602650, 0x605fe0, 0x602b80, 0x1d0d70c, 0x1d0d730, 0x594850, 0x6c37da,
 			{0x5ca2a0, 0x5ca270, 14}, {0x5ca9d0, 0x5ca9a0, 25}, 0x790, 0x3d4d, {22, 21, 23, 25, 26}, {34, 34, 40, 42, 42, 42},
 			0x615e70, {0x5ca700, 0x5ca284, 8}, {0x5ca950, 0x5ca894, 5}};
+		constexpr Program FIRST_EUROPE = {0x5a9f00, 0x5a9e00, 0x5aa5d0, 0x5aded0, 0x5aaae0, 0x1cb240c, 0x1cb2430, 0x547a40, 0x668c1a,
+			{0x5784c0, 0x5784a0, 14}, {0x578a00, 0x5789e0, 25}, FIRST.cockpit, FIRST.hands};
+		constexpr Program SPECIAL_EUROPE = {0x6045b0, 0x6044b0, 0x604c80, 0x608610, 0x6051b0, 0x1d1000c, 0x1d10030, 0x5967e0, 0x6c609a,
+			{0x5cc790, 0x5cc760, 14}, {0x5ccec0, 0x5cce90, 25}, SPECIAL.cockpit, SPECIAL.hands, SPECIAL.weapon_sheets, SPECIAL.style_sheets,
+			0x6184d0, {0x5ccbf0, 0x5cc774, 8}, {0x5cce40, 0x5ccd84, 5}};
 		static_assert(FIRST.weapon_moves.room + FIRST.style_moves.room <= POINT_COUNT - DEVIL_MOVES);
 		/// Where the style of this number comes in the menu.
 		constexpr u32 STYLE_LIST[STYLES] = {1, 2, 0, 3, 4, 5};
@@ -406,6 +414,111 @@ namespace GamePanels
 			return !data.empty() &&
 				   Decode(card, Bytes(data).subspan(card.pixels.address), Bytes(data).subspan(card.palette.address), publish);
 		}
+
+		// On the European discs resolve each package by its archive name. The sector within it comes from
+		// the corresponding menu picture. The checksum still has to match before any pixels are used.
+		struct PictureFile
+		{
+			std::string_view picture, file;
+			u32 sector;
+		};
+
+		constexpr PictureFile FILES[] = {
+			{"gauges", "id100.pac", 1}, {"style0", "id100.pac", 110}, {"style1", "id100.pac", 122},
+			{"style2", "id100.pac", 97}, {"style3", "id100.pac", 135}, {"style4", "id100.pac", 147},
+			{"style5", "id100.pac", 158}, {"style6", "id100.pac", 347},
+			{"levels", "id300J.pac", 85}, {"styles0", "id300J.pac", 151}, {"styles3", "id300J.pac", 168},
+			{"buttons", "id430J.pac", 255}, {"ground", "id620J.pac", 1}, {"brush", "id620J.pac", 258},
+			{"item0", "id516S.pac", 34}, {"item1", "id517S.pac", 34}, {"item2", "id518S.pac", 34},
+			{"item3", "id519S.pac", 34}, {"item4", "id506S.pac", 34},
+			{"arm0", "id633.pac", 1}, {"arm1", "id634.pac", 1}, {"arm2", "id635.pac", 1}, {"arm3", "id636.pac", 1},
+			{"arm4", "id637.pac", 1}, {"arm5", "id627.pac", 1}, {"arm6", "id628.pac", 1}, {"arm7", "id629.pac", 1},
+			{"arm8", "id630.pac", 1}, {"arm9", "id631.pac", 1},
+			{"names21", "id890j.pac", 1}, {"names22", "id828.pac", 1}, {"names23", "id848.pac", 1},
+			{"names24", "id849.pac", 1}, {"names25", "id850.pac", 1}, {"names26", "id851.pac", 1},
+			{"names27", "id852.pac", 1}, {"names34", "id892j.pac", 1}, {"names35", "id893j.pac", 1},
+			{"names36", "id894j.pac", 1}, {"names37", "id836.pac", 1}, {"names40", "id837.pac", 1},
+			{"names41", "id838.pac", 1}, {"names42", "id839.pac", 1}, {"names43", "id840.pac", 1},
+		};
+
+		/// Vergil's extra packages are together at the end of the Special Edition's menus. Identify the group by the
+		/// spacing of the weapons and the names. Each picture still needs its own checksum.
+		u32 VergilGroup(std::span<const AfsFile> files)
+		{
+			constexpr u32 offsets[] = {0, 35, 70, 105, 139, 173, 208};
+			u32 group = 0;
+			for (size_t i = 0; i + std::size(offsets) <= files.size(); i++)
+			{
+				const u32 start = files[i].sector;
+				const auto relative = [start](const AfsFile& file) { return file.sector - start; };
+				if (start <= 1340 || !std::ranges::equal(files.subspan(i, std::size(offsets)), offsets, {}, relative))
+					continue;
+				if (group)
+					return 0;
+				group = start - 1340; // the file with the background comes this far before the first weapon
+			}
+			return group;
+		}
+
+		template <bool special>
+		bool PublishEuropean(const SectorReader& read, s32 scene, const Publish& publish)
+		{
+			std::vector<AfsFile> files = AfsFiles(read, "GDATA.AFS");
+			std::span<const DiscPicture> pictures = DEVIL_MAY_CRY_3_PICTURES;
+			u32 vergil = 0;
+			if constexpr (special)
+			{
+				pictures = SPECIAL_PICTURES;
+				std::ranges::sort(files, {}, &AfsFile::sector);
+				vergil = VergilGroup(files);
+			}
+			std::vector<DiscPicture> found;
+			const auto add = [&](std::string_view name, u32 sector, DiscPicture picture) {
+				const auto file = std::ranges::find(files, name, &AfsFile::name);
+				if (file == files.end() || sector > file->size / 2048 || picture.extent.size > file->size - sector * 2048)
+					return;
+				picture.extent.sector = file->sector + sector;
+				found.push_back(picture);
+			};
+			if (scene >= 1 && scene <= static_cast<s32>(MISSIONS))
+			{
+				constexpr Texture card = {"mission", 512, 512, 8, Layout::Linear, 0x50, 0x40050};
+				add("id" + std::to_string(200 + scene) + ".pac", 1, {MISSION_CARDS[scene - 1], card});
+			}
+			for (DiscPicture picture : pictures)
+			{
+				const auto source = std::ranges::find(FILES, std::string_view(picture.texture.name), &PictureFile::picture);
+				if (source != std::end(FILES))
+					add(source->file, source->sector, picture);
+				else if (vergil)
+				{
+					// These start one sector into their packages. Keep their distances from the background.
+					constexpr u32 background = 2095913;
+					const u64 sector = u64(vergil) + picture.extent.sector - background;
+					const auto entry = std::ranges::lower_bound(files, sector, {}, &AfsFile::sector);
+					if (entry != files.end() && entry->sector == sector && entry->size >= 2048 + picture.extent.size)
+					{
+						picture.extent.sector = entry->sector + 1;
+						found.push_back(picture);
+					}
+				}
+			}
+			std::ranges::sort(found, {}, [](const DiscPicture& p) { return p.extent.sector; });
+			bool any = false;
+			for (const DiscPicture& picture : found)
+			{
+				Buffer data(picture.extent.size);
+				if (!read(picture.extent.sector, data))
+					return false;
+				if (Checksum(data) != picture.extent.crc)
+					continue;
+				const Texture& t = picture.texture;
+				if (!Decode(t, Bytes(data).subspan(t.pixels.address), Bytes(data).subspan(t.palette.address), publish))
+					return false;
+				any = true;
+			}
+			return any;
+		}
 	} // namespace
 
 	constexpr Panel DEVIL_MAY_CRY_3_PANEL = {
@@ -421,5 +534,17 @@ namespace GamePanels
 		.pictures = SPECIAL_PICTURES,
 		.disc = PublishCard<SPECIAL_CARDS>,
 		.switches = DevilMayCry3Switches<SPECIAL>,
+	};
+	constexpr Panel DEVIL_MAY_CRY_3_EUROPE_PANEL = {
+		.read = ReadDevilMayCry3<FIRST_EUROPE>,
+		.memory = {},
+		.disc = PublishEuropean<false>,
+		.switches = DevilMayCry3Switches<FIRST_EUROPE>,
+	};
+	constexpr Panel DEVIL_MAY_CRY_3_SPECIAL_EUROPE_PANEL = {
+		.read = ReadDevilMayCry3<SPECIAL_EUROPE>,
+		.memory = {},
+		.disc = PublishEuropean<true>,
+		.switches = DevilMayCry3Switches<SPECIAL_EUROPE>,
 	};
 } // namespace GamePanels
