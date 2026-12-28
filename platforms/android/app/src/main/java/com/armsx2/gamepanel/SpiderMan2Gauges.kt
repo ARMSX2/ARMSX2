@@ -22,6 +22,12 @@ internal class SpiderMan2Gauges : GameGauges() {
     override val mapColumns: Int get() = 8
 
     private var zoom = 1
+    private val turn = MapTurn()
+
+    override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
+        return false
+    }
 
     /** Cuts the parts out of the sheet the game has them on. */
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> {
@@ -104,22 +110,20 @@ internal class SpiderMan2Gauges : GameGauges() {
         // Metres from the middle to the rim, and units of the drawing to a decimetre.
         val radius = METRES[zoom]
         val k = 28.9f / radius
-        val east = v[Field.East]
-        val north = v[Field.North]
+        val view = MapView(CX, CY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
         disc(CX, CY, RIM + 15, Pen.BLACK)
         disc(CX, CY, RIM + 11, FRAME)
         disc(CX, CY, RIM, Pen.BLACK)
-        pictures.streets(canvas, CX, CY, RIM, east, north, k, DECIMETRES_TO_PIXEL)
+        // Only the city turns, as on the game's small map. What lies on it goes to its new place and stays upright.
+        streets(view, RIM, DECIMETRES_TO_PIXEL)
+        north(view.further(NORTH), RIM + 5, 30f, ink = FRAME)
 
-        disc(CX, CY - RIM - 5, 30f, Pen.BLACK)
-        label("N", CX, CY - RIM + 9, 40f, FRAME, Pen.CENTER, bold = true)
-
-        player(v[Field.Facing])
+        player(v[Field.Facing] + view.turn)
         // The first markers go on top.
         for (i in min(v[Field.Nearby], MARKERS) - 1 downTo 0) {
             val marker = Marker(v, i)
-            val dx = (marker.east - east) * k
-            val dy = (north - marker.north) * k
+            val dx = view.right(marker.east, marker.north)
+            val dy = view.below(marker.east, marker.north)
             // Most of those beyond the rim wait on it, in their direction.
             val scale = min(1f, (RIM - 12) / max(1f, hypot(dx, dy)))
             if (marker.near && scale < 1) continue
@@ -137,19 +141,18 @@ internal class SpiderMan2Gauges : GameGauges() {
     }
 
     /** The player as the game marks him, with the game's arrow the way he looks: [facing] degrees clockwise from north. */
-    private fun Pen.player(facing: Int) {
-        canvas.save()
-        canvas.rotate(facing.toFloat(), CX, CY)
-        if (!picture(Part.Arrow.name, CX - 20, CY - 46, 40f, 30f)) {
-            path.rewind()
-            path.moveTo(CX, CY - 46)
-            path.lineTo(CX - 17, CY - 18)
-            path.lineTo(CX + 17, CY - 18)
-            path.close()
-            fill(Pen.INK)
-            canvas.drawPath(path, paint)
+    private fun Pen.player(facing: Float) {
+        rotated(facing, CX, CY) {
+            if (!picture(Part.Arrow.name, CX - 20, CY - 46, 40f, 30f)) {
+                path.rewind()
+                path.moveTo(CX, CY - 46)
+                path.lineTo(CX - 17, CY - 18)
+                path.lineTo(CX + 17, CY - 18)
+                path.close()
+                fill(Pen.INK)
+                canvas.drawPath(path, paint)
+            }
         }
-        canvas.restore()
         if (!picture(Part.Hero.name, CX - 18, CY - 18, 36f, 36f)) {
             disc(CX, CY, 17f, Pen.BLACK)
             disc(CX, CY, 14f, RED)
@@ -189,6 +192,9 @@ internal class SpiderMan2Gauges : GameGauges() {
         const val CX = 357f
         const val CY = 362f
         const val RIM = 289f
+
+        /** Where the game's sign for the north is, in degrees from the top of the city's picture: the city lies askew on that. */
+        const val NORTH = -30.2f
 
         /** The middle of the gauge, in the pixels of its frame, and how far the yellow level goes to either side of the left. */
         const val HUB_X = 50f

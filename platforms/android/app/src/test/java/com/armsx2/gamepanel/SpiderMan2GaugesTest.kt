@@ -69,6 +69,28 @@ class SpiderMan2GaugesTest {
         at(rim * .6f, rim * .8f, mark(6000, -8000, near = false))
     }
 
+    // ---- The map turns ----
+
+    private val map = TurningMap(1, SpiderMan2Gauges.RIM + 11) { SpiderMan2Gauges() }
+
+    /** He is 100 metres east and 200 north of the middle of the city. There may be a mark so many decimetres from him. */
+    private fun turned(tenths: Int, facing: Int = 0, mark: Pair<Int, Int>? = null) =
+        frame(Field.East to 1000, Field.North to 2000, Field.Turned to tenths, Field.Facing to facing, Field.Nearby to if (mark == null) 0 else 1).also { v ->
+            if (mark != null) v.values[Field.Points.ordinal] = (1000 + mark.first) shl 16 or (2000 + mark.second and 0xffff)
+            v.values[Field.Points.ordinal + 1] = 0xd23b3b shl 8 or Marker.PLAIN
+        }
+
+    @Test fun northGoesAroundTheMapAsItTurns() = map.northGoesAround(SpiderMan2Gauges.RIM + 5) { turned(it - (SpiderMan2Gauges.NORTH * 10).toInt()) }
+
+    @Test fun theStreetsAndHisArrowTurnWithTheMap() = map.streetsAndArrowTurn { turned, facing -> turned(turned, facing) }
+
+    @Test fun aMarkGoesAroundHimWithTheMap() {
+        val k = 28.9f / 120
+        for ((degrees, way) in mapOf(0 to (800 to -300), -900 to (-300 to -800), 900 to (300 to 800))) {
+            assertWay("$degrees", way.first * k, way.second * k, map.marker(turned(degrees), turned(degrees, mark = 800 to 300)))
+        }
+    }
+
     @Test fun someShowOnlyWhereTheMapHasThem() {
         assertTrue(mark(1100, 0, near = true) != null)
         assertEquals(null, mark(1250, 0, near = true))
