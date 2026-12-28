@@ -193,6 +193,8 @@ namespace GamePanels
 			{"SLES-54137", 0x5CC61637, Game::JustCauseEurope, JUST_CAUSE_EUROPE_PANEL},
 			{"SLUS-20362", 0x1D2818AF, Game::HotPursuit, HOT_PURSUIT_PANEL},
 			{"SLPS-25100", 0x26173F9A, Game::TekkenFour, TEKKEN_FOUR_PANEL},
+			{"SLUS-21022", 0x6B17B39F, Game::WarriorWithin, WARRIOR_WITHIN_PANEL},
+			{"SLES-52822", 0x105CC366, Game::WarriorWithinEurope, WARRIOR_WITHIN_EUROPE_PANEL},
 		};
 	} // namespace
 

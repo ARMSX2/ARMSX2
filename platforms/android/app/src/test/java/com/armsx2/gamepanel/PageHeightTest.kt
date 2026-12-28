@@ -105,6 +105,12 @@ class PageHeightTest {
         ),
         PanelGame.TekkenFour to frame(Field.TimeLeft to 99)
             .put(0, 5, 4, 1000, 5, 22, 1000, 5).put(7, "LONGFIGHTR").put(10, "LONGFIGHTR"),
+        PanelGame.WarriorWithin to frame(
+            Field.Health to 375, Field.Capacity to 375, Field.Magic to 6, Field.MagicCap to 6, Field.TimeLeft to 1000,
+        ),
+        PanelGame.WarriorWithinEurope to frame(
+            Field.Health to 0, Field.Capacity to 175, Field.Magic to 0, Field.MagicCap to 4, Field.TimeLeft to 812, Field.Shown to 1,
+        ),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

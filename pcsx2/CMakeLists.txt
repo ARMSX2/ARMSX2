@@ -117,6 +117,7 @@ set(pcsx2Sources
 	GamePanels/Jak.cpp
 	GamePanels/JakX.cpp
 	GamePanels/Katamari.cpp
+	GamePanels/WarriorWithin.cpp
 	GamePanels/TekkenFour.cpp
 	GamePanels/HotPursuit.cpp
 	GamePanels/JustCause.cpp
