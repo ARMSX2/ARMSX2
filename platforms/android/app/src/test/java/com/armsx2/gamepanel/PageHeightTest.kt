@@ -103,6 +103,8 @@ class PageHeightTest {
             Field.Rank to 8, Field.Cars to 8, Field.Lap to 9, Field.Laps to 12, Field.LapTime to 5999999,
             Field.BestLap to 81823, Field.Shown to 15,
         ),
+        PanelGame.TekkenFour to frame(Field.TimeLeft to 99)
+            .put(0, 5, 4, 1000, 5, 22, 1000, 5).put(7, "LONGFIGHTR").put(10, "LONGFIGHTR"),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

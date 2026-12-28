@@ -183,6 +183,7 @@ namespace GamePanels
 		JustCause,
 		JustCauseEurope,
 		HotPursuit,
+		TekkenFour,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
