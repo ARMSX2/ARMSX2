@@ -64,6 +64,13 @@ class FantasyGaugesTest {
         assertFalse(Member(v, 0).front)
     }
 
+    @Test fun aNameCanHaveAccents() {
+        val v = frame(Field.InFight to 1).put(0, *letters("ZoéüÀb"))
+            .put(FantasyGauges.REST, 0x8110).put(FantasyGauges.REST + 6, *letters("Épée"))
+        assertEquals("ZoéüÀb", Member(v, 0).name)
+        assertEquals("Épée", Turn(v, 0).foe)
+    }
+
     @Test fun aTurnHasTheGamesMark() {
         val v = frame(Field.InFight to 1)
             .put(FantasyGauges.REST, 1 or (0x8110 shl 16), 0x8201 or (0x8323 shl 16), 0x810f or (10 shl 16), 19)

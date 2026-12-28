@@ -114,6 +114,7 @@ namespace GamePanels
 		Sopranos,
 		MostWantedBlack,
 		HotShotsGolfFore,
+		FinalFantasyXInternational,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
@@ -1427,7 +1428,7 @@ namespace GamePanels
 	// unit of the picture "floor", and Facing is where he looks on it. Scene stands for the floor, or is 0 without a map.
 	enum FantasyMember : u32
 	{
-		FANTASY_NAME, // FANTASY_NAME_SIZE * 4 characters in ASCII, four to a value with the first lowest
+		FANTASY_NAME, // FANTASY_NAME_SIZE * 4 characters in Latin-1, four to a value with the first lowest
 		FANTASY_HEALTH = 2, // with the overdrive in percent from bit 17, the sphere levels from bit 24 and FANTASY_FRONT
 		FANTASY_HEALTH_CAP, // with the bits of the FantasyEffect from Scan on from bit 17
 		FANTASY_MAGIC, // left (high half) and at most (low half)
@@ -1508,7 +1509,8 @@ namespace GamePanels
 
 	/// In a fight, two turns to a value with the earlier one in the lower half, FANTASY_TURNS in all: 0 for none, whose face it
 	/// is, or FANTASY_ENEMY with what the game has on its mark for this enemy: a FantasyBadge (from bit 8), the number on it
-	/// (from bit 4, 0 is A or 1) and which of the names after the turns it has (FANTASY_NAMELESS for none of them).
+	/// (from bit 4, 0 is A or 1) and which of the names after the turns it has (FANTASY_NAMELESS for none of them). A name can be
+	/// empty: International in Japanese has names in letters that the reader does not know.
 	inline constexpr u32 FANTASY_TURNS = 12;
 	inline constexpr u32 FANTASY_ENEMY = 1 << 15;
 	inline constexpr u32 FANTASY_NAMELESS = 15;

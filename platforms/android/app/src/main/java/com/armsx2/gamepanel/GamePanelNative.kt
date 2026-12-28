@@ -101,6 +101,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     Sopranos(::SopranosGauges),
     MostWantedBlack({ NeedForSpeedGauges(MostWantedBlack) }),
     HotShotsGolfFore({ EverybodysGolf4Gauges(us = true) }),
+    FinalFantasyXInternational(::FantasyGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

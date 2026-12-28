@@ -116,6 +116,7 @@ namespace GamePanels
 			{"SLUS-20685", 0xBDD9F5E1, Game::ApeEscape2, APE_ESCAPE_2_PANEL},
 			{"SLUS-21613", 0x3B0ADBEF, Game::Manhunt2, MANHUNT_2_PANEL},
 			{"SLUS-21388", 0x7C006C52, Game::Sopranos, SOPRANOS_PANEL},
+			{"SLPS-25088", 0x658597E2, Game::FinalFantasyXInternational, FINAL_FANTASY_X_INTERNATIONAL_PANEL},
 		};
 	} // namespace
 
