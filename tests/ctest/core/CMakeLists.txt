@@ -95,6 +95,7 @@ add_pcsx2_test(core_test
 	GodOfWarTestSupport.h
 	NeedForSpeedTestSupport.h
 	game_panel_art_tests.cpp
+	copies_tests.cpp
 	game_panels_tests.cpp
 	grand_theft_auto_tests.cpp
 	god_of_war_2_tests.cpp

@@ -761,6 +761,7 @@
     <ClCompile Include="IopThread\IopLagControl.cpp" />
     <ClCompile Include="IopThread\IopLagRules.cpp" />
     <ClCompile Include="GamePanels\GamePanels.cpp" />
+    <ClCompile Include="GamePanels\Copies.cpp" />
     <ClCompile Include="GamePanels\GamePanelArt.cpp" />
     <ClCompile Include="GamePanels\GrandTheftAuto.cpp" />
     <ClCompile Include="GamePanels\GodOfWar.cpp" />

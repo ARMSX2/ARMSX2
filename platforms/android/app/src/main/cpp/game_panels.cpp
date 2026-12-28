@@ -51,6 +51,8 @@ namespace
 
 	Game s_game = Game::None; // emulator thread only
 	u32 s_program = 0; // the checksum of the program that runs, or 0 for none; emulator thread only
+	// The serial of the disc if its program has no panel by its checksum. It may be an altered copy of one that has.
+	std::string s_unknown; // emulator thread only
 	std::atomic<u32> s_generation{1};
 	std::atomic<bool> s_sample_wanted{false};
 	std::mutex s_frame_mutex;
@@ -115,7 +117,11 @@ void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_vie
 {
 	// By the program that runs. It need not be the one that the disc starts with, which in True Crime: New York City only starts
 	// the game's own.
-	const Game game = elf_override.empty() ? Identify(disc_serial, current_crc) : Game::None;
+	Game game = elf_override.empty() ? Identify(disc_serial, current_crc) : Game::None;
+	const bool unknown = elf_override.empty() && game == Game::None;
+	// The same program again, out of a state or from its start: what it is a copy of is known already.
+	if (unknown && current_crc != 0 && current_crc == s_program && disc_serial == s_unknown)
+		game = s_game;
 	// With another disc in the drive, or none, the same program runs on without a panel. Otherwise there is a new program in
 	// memory, or the same one from its start.
 	if (game != s_game && current_crc != 0 && current_crc == s_program && eeMem)
@@ -123,6 +129,8 @@ void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_vie
 	s_own_display = {};
 	s_game = game;
 	s_program = current_crc;
+	// Memory does not have this program yet when it is told of while a state is loaded, so Update looks.
+	s_unknown = unknown ? disc_serial : std::string_view();
 	s_generation++;
 }
 
@@ -146,6 +154,7 @@ void GamePanelHost::OnVMDestroyed()
 {
 	s_game = Game::None;
 	s_program = 0;
+	s_unknown.clear();
 	s_generation++;
 	s_own_display = {};
 }
@@ -166,6 +175,13 @@ void GamePanelHost::Update()
 	if (VMManager::GetState() != VMState::Running || !VMManager::Internal::HasBootedELF() || !eeMem)
 		return;
 
+	// Until it is one that is known: some programs unpack themselves first, or load the part that matters later.
+	if (s_game == Game::None && !s_unknown.empty())
+	{
+		s_game = IdentifyCopy(s_unknown, eeMem->Main);
+		if (s_game != Game::None)
+			Console.WriteLn("Second screen: this is an altered copy of a supported disc, %s", s_unknown.c_str());
+	}
 	Frame frame = Sample(s_game, eeMem->Main, Achievements::IsHardcoreModeActive(), s_scene.load());
 	frame[Generation] = static_cast<s32>(s_generation.load());
 	// The app holds the lock only to copy a frame. If it does so right now, the next call has another chance.

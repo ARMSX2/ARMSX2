@@ -2331,6 +2331,11 @@ namespace GamePanels
 	/// The panel for a disc whose own program is running, or None. The checksum tells revisions of a disc apart.
 	Game Identify(std::string_view serial, u32 crc);
 
+	/// The same for a disc whose checksum is not known but that has the serial of a supported one: the panel of the program in main
+	/// memory if it is a copy of a supported program that was altered elsewhere, such as in its texts. None for another revision,
+	/// and also as long as the program is not in memory yet.
+	Game IdentifyCopy(std::string_view serial, std::span<const u8> memory);
+
 	/// Reads one frame from main memory. Valid is 0 while the game has no player to show. In hardcore mode the whole
 	/// frame stays empty, as if the game had no panel. Where the scenes of a game lie side by side, a player close to the
 	/// border stays in the last one, so that its pictures are not loaded again at every step over it.

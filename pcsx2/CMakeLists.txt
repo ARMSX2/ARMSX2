@@ -105,6 +105,7 @@ set(pcsx2Sources
 	GSPace.cpp
 	GameList.cpp
 	GamePanels/GamePanels.cpp
+	GamePanels/Copies.cpp
 	GamePanels/GamePanelArt.cpp
 	GamePanels/GrandTheftAuto.cpp
 	GamePanels/GodOfWar.cpp

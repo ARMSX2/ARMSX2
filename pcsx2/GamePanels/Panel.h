@@ -238,4 +238,17 @@ namespace GamePanels
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);
+
+	/// The program of a row in GamePanels.cpp, by 16 instructions that use the addresses its panel reads: where they are the same, what
+	/// they use is at the same places. None of them is one that a patch or a cheat of the app's own changes.
+	struct KnownProgram
+	{
+		std::string_view serial;
+		u32 crc; // of the whole program, as in the row
+		u32 checksum; // of the instructions, in the order of their addresses
+		std::array<u32, 16> places; // the addresses of the instructions
+	};
+
+	/// By these IdentifyCopy knows an altered copy. A program without an entry is known by its checksum only.
+	std::span<const KnownProgram> KnownPrograms();
 } // namespace GamePanels

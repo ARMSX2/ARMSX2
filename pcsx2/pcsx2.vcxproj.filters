@@ -647,6 +647,9 @@
     <ClCompile Include="GamePanels\GamePanels.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\Copies.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\GamePanelArt.cpp">
       <Filter>System</Filter>
     </ClCompile>
