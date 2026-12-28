@@ -119,6 +119,8 @@ namespace GamePanels
 		GodOfWar2Europe,
 		GodOfWarEurope,
 		ResidentEvil4Europe,
+		SanAndreasEurope,
+		SanAndreasEurope2,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

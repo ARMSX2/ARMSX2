@@ -121,6 +121,8 @@ namespace GamePanels
 			{"SCES-54206", 0x44A8A22A, Game::GodOfWar2Europe, GOD_OF_WAR_2_EUROPE_PANEL},
 			{"SCES-53133", 0xFB0E6D72, Game::GodOfWarEurope, GOD_OF_WAR_EUROPE_PANEL},
 			{"SLES-53702", 0x6BA2F6B9, Game::ResidentEvil4Europe, RESIDENT_EVIL_4_EUROPE_PANEL},
+			{"SLES-52541", 0xA1B3F232, Game::SanAndreasEurope, SAN_ANDREAS_EUROPE_PANEL},
+			{"SLES-52541", 0xB440A8FE, Game::SanAndreasEurope2, SAN_ANDREAS_EUROPE_2_PANEL},
 		};
 	} // namespace
 

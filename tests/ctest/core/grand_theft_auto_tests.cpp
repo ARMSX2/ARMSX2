@@ -54,16 +54,61 @@ namespace
 		return mem;
 	}
 
-	GuestMemory SanAndreasArmed()
+	/// One of the programs of a city. The tests are written with the addresses of the first one.
+	struct Program
+	{
+		const char* name;
+		Game game;
+		std::vector<std::array<u32, 2>> moved = {}; // from an address of the first program on, and where that is here
+
+		u32 Own(u32 address) const
+		{
+			const auto after = std::ranges::find_if(moved, [&](const auto& place) { return place[0] > address; });
+			return after == moved.begin() ? address : address - (*std::prev(after))[0] + (*std::prev(after))[1];
+		}
+	};
+
+	void PrintTo(const Program& p, std::ostream* out) { *out << p.name; }
+
+	const Program LIBERTY_CITY{"LibertyCity", Game::LibertyCity}, VICE_CITY{"ViceCity", Game::ViceCity};
+	const Program LIBERTY_STORIES{"LibertyStories", Game::LibertyStories};
+	const Program SAN_ANDREAS[] = {{"UnitedStates", Game::SanAndreas},
+		{"UnitedStates3", Game::SanAndreas3, {{0x600000, 0x600780}, {0x6fe000, 0x6feb60}, {0x700000, 0x700b80}, {0x709000, 0x709b90}}},
+		{"Europe", Game::SanAndreasEurope, {{0x600000, 0x600100}}},
+		{"Europe2", Game::SanAndreasEurope2, {{0x600000, 0x600880}, {0x6fe000, 0x6fec60}, {0x700000, 0x700c80}, {0x709000, 0x709c90}}}};
+
+	bool IsSanAndreas(Game game)
+	{
+		return std::ranges::any_of(SAN_ANDREAS, [&](const Program& program) { return program.game == game; });
+	}
+
+	GuestMemory LibertyCityOnFoot()
 	{
 		GuestMemory mem;
-		mem.Put<u32>(0x7095d0, PLAYER);
-		mem.Put<u32>(0x7095d4, 0x00a00000);
-		mem.Put<u32>(PLAYER, 0x65bdb0);
-		mem.Put<u32>(PLAYER + 0x4b8, 0x7095d4);
-		mem.Put<u8>(0x66b7ac, 7);
-		mem.Put<u8>(0x66b7b0, 13);
-		mem.Put<s32>(0x7096b8, 350);
+		mem.Put<u32>(0x510380, PLAYER);
+		mem.Put<u32>(PLAYER + 0x50, 0x412080);
+		mem.Put<u32>(PLAYER + 0x560, 0x00a00000);
+		return mem;
+	}
+
+	GuestMemory LibertyStoriesOnFoot()
+	{
+		GuestMemory mem;
+		mem.Put<u32>(0x408e40, PLAYER);
+		mem.Put<u32>(PLAYER + 0x5c, 0x3cb278);
+		return mem;
+	}
+
+	GuestMemory SanAndreasArmed(const Program& p)
+	{
+		GuestMemory mem;
+		mem.Put<u32>(p.Own(0x7095d0), PLAYER);
+		mem.Put<u32>(p.Own(0x7095d4), 0x00a00000);
+		mem.Put<u32>(PLAYER, p.Own(0x65bdb0));
+		mem.Put<u32>(PLAYER + 0x4b8, p.Own(0x7095d4));
+		mem.Put<u8>(p.Own(0x66b7ac), 7);
+		mem.Put<u8>(p.Own(0x66b7b0), 13);
+		mem.Put<s32>(p.Own(0x7096b8), 350);
 		mem.Put(PLAYER + 0x580, 100.0f);
 		mem.Put(PLAYER + 0x588, 25.0f);
 		mem.Put<u32>(0x00a00000 + 0x2c, 6);
@@ -76,6 +121,29 @@ namespace
 		mem.Put<u32>(PLAYER + 0x5e0 + 28 * 2 + 12, 40);
 		return mem;
 	}
+
+	class SanAndreas : public testing::TestWithParam<Program>
+	{
+	protected:
+		const Program& program = GetParam();
+		const Game GAME = program.game;
+
+		u32 Own(u32 address) const { return program.Own(address); }
+		GuestMemory Armed() const { return SanAndreasArmed(program); }
+
+		u32 PutMarker(GuestMemory& mem, u32 index, u32 kind, float x, float y, u8 icon = 0, u32 colour = 0) const
+		{
+			const u32 at = Own(0x701f00) + index * 0x28;
+			mem.Put<u32>(at, colour);
+			mem.Put(at + 8, x);
+			mem.Put(at + 0xc, y);
+			mem.Put<u8>(at + 0x24, icon);
+			mem.Put<u8>(at + 0x25, 3); // bright, in use
+			mem.Put<u8>(at + 0x26, 2 | kind << 2);
+			return at;
+		}
+	};
+	INSTANTIATE_TEST_SUITE_P(GamePanels, SanAndreas, testing::ValuesIn(SAN_ANDREAS), [](const auto& info) { return info.param.name; });
 
 	/// A marker of a city's radar, in metres.
 	struct ReadMarker
@@ -132,18 +200,6 @@ namespace
 		mem.Put<u8>(at + 0x27, 1);
 		mem.Put<u16>(at + 0x32, 2);
 		mem.Put<u16>(at + 0x34, icon);
-		return at;
-	}
-
-	u32 PutSanAndreasMarker(GuestMemory& mem, u32 index, u32 kind, float x, float y, u8 icon = 0, u32 colour = 0)
-	{
-		const u32 at = 0x701f00 + index * 0x28;
-		mem.Put<u32>(at, colour);
-		mem.Put(at + 8, x);
-		mem.Put(at + 0xc, y);
-		mem.Put<u8>(at + 0x24, icon);
-		mem.Put<u8>(at + 0x25, 3); // bright, in use
-		mem.Put<u8>(at + 0x26, 2 | kind << 2);
 		return at;
 	}
 
@@ -263,10 +319,10 @@ TEST(GamePanels, PointersAreCheckedBeforeTheyAreFollowed)
 	EXPECT_FALSE(valid(PLAYER + 2)) << "not aligned";
 }
 
-TEST(GamePanels, SanAndreasReadsAmmunitionAndItsOwnPositionRecord)
+TEST_P(SanAndreas, ReadsAmmunitionAndItsOwnPositionRecord)
 {
-	const GuestMemory good = SanAndreasArmed();
-	const Frame f = good.Read(Game::SanAndreas);
+	const GuestMemory good = Armed();
+	const Frame f = good.Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Hour], 7);
 	EXPECT_EQ(f[Money], 350);
@@ -278,55 +334,59 @@ TEST(GamePanels, SanAndreasReadsAmmunitionAndItsOwnPositionRecord)
 	EXPECT_EQ(f[Clip], 7);
 	EXPECT_EQ(f[Reserve], 33);
 
-	// The other revision's addresses hold nothing here.
-	ExpectInvalid(good, Game::SanAndreas3, "wrong revision");
-	ExpectRejected<u32>(good, Game::SanAndreas, PLAYER + 0x4b8, 0x7095d8, "player does not point back");
-	ExpectRejected<u32>(good, Game::SanAndreas, 0x7095d4, 0, "no extra data");
-	ExpectRejected<u32>(good, Game::SanAndreas, PLAYER + 0x14, 0, "no position record");
+	// The other revisions' addresses hold nothing here.
+	for (const Program& other : SAN_ANDREAS)
+	{
+		if (other.game != GAME)
+			ExpectInvalid(good, other.game, other.name);
+	}
+	ExpectRejected<u32>(good, GAME, PLAYER + 0x4b8, Own(0x7095d8), "player does not point back");
+	ExpectRejected<u32>(good, GAME, Own(0x7095d4), 0, "no extra data");
+	ExpectRejected<u32>(good, GAME, PLAYER + 0x14, 0, "no position record");
 }
 
-TEST(GamePanels, SanAndreasShowsOneNumberForAWeaponThatLoadsOneRound)
+TEST_P(SanAndreas, ShowsOneNumberForAWeaponThatLoadsOneRound)
 {
-	GuestMemory mem = SanAndreasArmed();
+	GuestMemory mem = Armed();
 	mem.Put<u8>(PLAYER + 0x758, 7);
 	mem.Put<u32>(PLAYER + 0x5e0 + 28 * 7, 35);
 	mem.Put<u32>(PLAYER + 0x5e0 + 28 * 7 + 8, 1);
 	mem.Put<u32>(PLAYER + 0x5e0 + 28 * 7 + 12, 200);
-	const Frame f = mem.Read(Game::SanAndreas);
+	const Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Clip], 200);
 	EXPECT_EQ(f[Reserve], -1);
 }
 
-TEST(GamePanels, SanAndreasShowsFuelInTenths)
+TEST_P(SanAndreas, ShowsFuelInTenths)
 {
-	GuestMemory mem = SanAndreasArmed();
+	GuestMemory mem = Armed();
 	mem.Put<u8>(PLAYER + 0x758, 7);
 	mem.Put<u32>(PLAYER + 0x5e0 + 28 * 7, 37);
 	mem.Put<u32>(PLAYER + 0x5e0 + 28 * 7 + 8, 500);
 	mem.Put<u32>(PLAYER + 0x5e0 + 28 * 7 + 12, 700);
-	const Frame f = mem.Read(Game::SanAndreas);
+	const Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Clip], 50);
 	EXPECT_EQ(f[Reserve], 20);
 }
 
-TEST(GamePanels, SanAndreasHidesAmmunitionItCannotTrust)
+TEST_P(SanAndreas, HidesAmmunitionItCannotTrust)
 {
-	const auto no_ammo = [](GuestMemory mem, const char* what) {
-		const Frame f = mem.Read(Game::SanAndreas);
+	const auto no_ammo = [&](GuestMemory mem, const char* what) {
+		const Frame f = mem.Read(GAME);
 		EXPECT_EQ(f[Valid], 1) << what;
 		EXPECT_EQ(f[Clip], -1) << what;
 		EXPECT_EQ(f[Reserve], 0) << what;
 	};
-	GuestMemory mem = SanAndreasArmed();
+	GuestMemory mem = Armed();
 	mem.Put<u8>(PLAYER + 0x758, 0);
 	no_ammo(mem, "fists");
-	mem = SanAndreasArmed();
+	mem = Armed();
 	mem.Put<u8>(PLAYER + 0x758, 10);
 	no_ammo(mem, "slot without rounds");
-	mem = SanAndreasArmed();
+	mem = Armed();
 	mem.Put<u32>(PLAYER + 0x5e0 + 28 * 2 + 8, 41);
 	no_ammo(mem, "more in the magazine than in all");
-	mem = SanAndreasArmed();
+	mem = Armed();
 	mem.Put<u32>(PLAYER + 0x5e0 + 28 * 2 + 12, 100000);
 	no_ammo(mem, "too many rounds");
 }
@@ -431,31 +491,21 @@ TEST(GamePanels, CityMarkersWithoutAnIconSayWhetherTheyAreAboveOrBelow)
 
 TEST(GamePanels, CityMarkersWithoutAnIconHaveTheGamesSize)
 {
-	GuestMemory liberty_city, later_san_andreas, liberty_stories;
-	liberty_city.Put<u32>(0x510380, PLAYER);
-	liberty_city.Put<u32>(PLAYER + 0x50, 0x412080);
-	liberty_city.Put<u32>(PLAYER + 0x560, 0x00a00000);
-	later_san_andreas.Put<u32>(0x70a160, PLAYER);
-	later_san_andreas.Put<u32>(0x70a164, 0x00a00000);
-	later_san_andreas.Put<u32>(PLAYER, 0x65c530);
-	later_san_andreas.Put<u32>(PLAYER + 0x4b8, 0x70a164);
-	later_san_andreas.Put<u32>(PLAYER + 0x14, 0x00b00000);
-	liberty_stories.Put<u32>(0x408e40, PLAYER);
-	liberty_stories.Put<u32>(PLAYER + 0x5c, 0x3cb278);
-	const struct
+	struct City
 	{
 		Game game;
 		GuestMemory mem;
 		u32 entry, used, display, icon, size; // the first entry of the list, and offsets into it
-	} cities[] = {{Game::LibertyCity, liberty_city, 0x509c30, 0x23, 0x2a, 0x2c, 0x28},
+	};
+	std::vector<City> cities = {{Game::LibertyCity, LibertyCityOnFoot(), 0x509c30, 0x23, 0x2a, 0x2c, 0x28},
 		{Game::ViceCity, ViceCityOnFoot(), 0x5cb660, 0x27, 0x32, 0x34, 0x30},
-		{Game::SanAndreas, SanAndreasArmed(), 0x701f00, 0x25, 0x26, 0x24, 0x1c},
-		{Game::SanAndreas3, later_san_andreas, 0x702a80, 0x25, 0x26, 0x24, 0x1c},
-		{Game::LibertyStories, liberty_stories, 0x3f6360, 0x33, 0x3e, 0x40, 0x3c}};
+		{Game::LibertyStories, LibertyStoriesOnFoot(), 0x3f6360, 0x33, 0x3e, 0x40, 0x3c}};
+	for (const Program& p : SAN_ANDREAS)
+		cities.push_back({p.game, SanAndreasArmed(p), p.Own(0x701f00), 0x25, 0x26, 0x24, 0x1c});
 	for (const auto& city : cities)
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
-		const bool san_andreas = city.game == Game::SanAndreas || city.game == Game::SanAndreas3;
+		const bool san_andreas = IsSanAndreas(city.game);
 		GuestMemory mem = city.mem;
 		if (!san_andreas)
 			mem.Put<u32>(city.entry + 4, AT_PLACE);
@@ -551,38 +601,38 @@ TEST(GamePanels, CityMarkersAreWhereTheirObjectsAreNow)
 	}
 }
 
-TEST(GamePanels, SanAndreasMarkers)
+TEST_P(SanAndreas, HasTheGamesMarkers)
 {
-	GuestMemory mem = SanAndreasArmed(); // at 2495, -1687
-	PutSanAndreasMarker(mem, 0, AT_PLACE, 2505, -1687, 15, 8);
-	mem.Put<u8>(PutSanAndreasMarker(mem, 1, AT_PLACE, 2515, -1687, 10, 8) + 0x25, 7); // near only
-	mem.Put<u8>(PutSanAndreasMarker(mem, 2, AT_PLACE, 2525, -1687, 0, 0) + 0x25, 2); // dim
-	mem.Put<u8>(PutSanAndreasMarker(mem, 3, AT_PLACE, 2535, -1687, 0, 2) + 0x25, 0x42); // a friend's
-	mem.Put<u8>(PutSanAndreasMarker(mem, 4, AT_PLACE, 2545, -1687, 0, 2) + 0x25, 0x83); // a foe's
-	mem.Put<u8>(PutSanAndreasMarker(mem, 5, AT_PLACE, 2555, -1687, 5, 8) + 0x25, 1); // not in use
-	mem.Put<u8>(PutSanAndreasMarker(mem, 6, AT_PLACE, 2565, -1687, 5, 8) + 0x26, 1 | AT_PLACE << 2); // in the world only
-	PutSanAndreasMarker(mem, 7, AT_PLACE, 2575, -1687, 64, 8); // no such icon
-	PutSanAndreasMarker(mem, 8, 8, 2585, -1687, 0, 0); // an airstrip
-	mem.Put<u8>(PutSanAndreasMarker(mem, 9, AT_PLACE, 2587, -1687, 0, 7) + 0x25, 0xb); // the friend's bit is not for places
-	PutSanAndreasMarker(mem, 174, AT_CONTACT, 2595, -1687, 33, 8);
+	GuestMemory mem = Armed(); // at 2495, -1687
+	PutMarker(mem, 0, AT_PLACE, 2505, -1687, 15, 8);
+	mem.Put<u8>(PutMarker(mem, 1, AT_PLACE, 2515, -1687, 10, 8) + 0x25, 7); // near only
+	mem.Put<u8>(PutMarker(mem, 2, AT_PLACE, 2525, -1687, 0, 0) + 0x25, 2); // dim
+	mem.Put<u8>(PutMarker(mem, 3, AT_PLACE, 2535, -1687, 0, 2) + 0x25, 0x42); // a friend's
+	mem.Put<u8>(PutMarker(mem, 4, AT_PLACE, 2545, -1687, 0, 2) + 0x25, 0x83); // a foe's
+	mem.Put<u8>(PutMarker(mem, 5, AT_PLACE, 2555, -1687, 5, 8) + 0x25, 1); // not in use
+	mem.Put<u8>(PutMarker(mem, 6, AT_PLACE, 2565, -1687, 5, 8) + 0x26, 1 | AT_PLACE << 2); // in the world only
+	PutMarker(mem, 7, AT_PLACE, 2575, -1687, 64, 8); // no such icon
+	PutMarker(mem, 8, 8, 2585, -1687, 0, 0); // an airstrip
+	mem.Put<u8>(PutMarker(mem, 9, AT_PLACE, 2587, -1687, 0, 7) + 0x25, 0xb); // the friend's bit is not for places
+	PutMarker(mem, 174, AT_CONTACT, 2595, -1687, 33, 8);
 	const std::vector<ReadMarker> shown = {{2505, -1687, 15, 0xe2c063, false}, {2525, -1687, 0, 0x680f11, false},
 		{2535, -1687, 0, 0x1419c8, false}, {2545, -1687, 0, 0xb4191d, false}, {2587, -1687, 0, 0xb4191d, false}, {2595, -1687, 33, 0xe2c063, false},
 		{2515, -1687, 10, 0xe2c063, true}};
-	EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), shown);
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)), shown);
 
-	mem.Put<u32>(0x66b510, 0x664);
-	mem.Put<u32>(0x6b1ff0 + 0x664, 1);
+	mem.Put<u32>(Own(0x66b510), 0x664);
+	mem.Put<u32>(Own(0x6b1ff0) + 0x664, 1);
 	std::vector<ReadMarker> on_mission = shown;
 	on_mission.erase(on_mission.begin() + 5);
-	EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), on_mission);
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)), on_mission);
 }
 
-TEST(GamePanels, SanAndreasMarkersOnThingsThatMove)
+TEST_P(SanAndreas, HasMarkersOnThingsThatMove)
 {
-	const auto with_object = [](u32 kind, u32 pointer, u32 size) {
-		GuestMemory mem = SanAndreasArmed();
-		mem.Put<u32>(PutSanAndreasMarker(mem, 0, kind, 1, 1, 0, 7) + 4, HANDLE);
-		return std::pair(mem, PutObjectList(mem, pointer, size));
+	const auto with_object = [&](u32 kind, u32 pointer, u32 size) {
+		GuestMemory mem = Armed();
+		mem.Put<u32>(PutMarker(mem, 0, kind, 1, 1, 0, 7) + 4, HANDLE);
+		return std::pair(mem, PutObjectList(mem, Own(pointer), size));
 	};
 	for (const auto& [kind, pointer, size] :
 		{std::tuple(ON_VEHICLE, 0x66b91cu, 0xa80u), std::tuple(ON_PERSON, 0x66b918u, 0x810u), std::tuple(ON_OBJECT, 0x66b924u, 0x19cu)})
@@ -590,46 +640,46 @@ TEST(GamePanels, SanAndreasMarkersOnThingsThatMove)
 		SCOPED_TRACE(kind);
 		auto [first, object] = with_object(kind, pointer, size);
 		GuestMemory mem = first;
-		PutObjectList(mem, pointer, size);
+		PutObjectList(mem, Own(pointer), size);
 		// Without a matrix the place is in the object.
 		PutPlace(mem, object + 4, 2400, -1600);
-		EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), (std::vector<ReadMarker>{{2400, -1600, 0, 0xb4191d, false}}));
+		EXPECT_EQ(MarkersOf(mem.Read(GAME)), (std::vector<ReadMarker>{{2400, -1600, 0, 0xb4191d, false}}));
 		mem.Put<u32>(object + 0x14, 0x00b10000);
 		PutPlace(mem, 0x00b10000 + 0x30, 2410, -1610);
-		mem.Put<u8>(0x701f00 + 0x25, 0xb); // friendly
-		EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), (std::vector<ReadMarker>{{2410, -1610, 0, 0x1419c8, false}}));
+		mem.Put<u8>(Own(0x701f00) + 0x25, 0xb); // friendly
+		EXPECT_EQ(MarkersOf(mem.Read(GAME)), (std::vector<ReadMarker>{{2410, -1610, 0, 0x1419c8, false}}));
 	}
 
-	GuestMemory mem = SanAndreasArmed();
-	const u32 at = PutSanAndreasMarker(mem, 0, ON_PICKUP, 1, 1, 31, 8), pickup = 0x803170 + 619 * 32;
+	GuestMemory mem = Armed();
+	const u32 at = PutMarker(mem, 0, ON_PICKUP, 1, 1, 31, 8), pickup = Own(0x803170) + 619 * 32;
 	mem.Put<u32>(at + 4, 0x00090000 | 619);
 	mem.Put<u16>(pickup + 0x1a, 9);
 	mem.Put<s16>(pickup + 0x10, 2400 * 8);
 	mem.Put<s16>(pickup + 0x12, -1600 * 8);
-	EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), (std::vector<ReadMarker>{{2400, -1600, 31, 0xe2c063, false}}));
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)), (std::vector<ReadMarker>{{2400, -1600, 31, 0xe2c063, false}}));
 	mem.Put<u16>(pickup + 0x1a, 10);
-	EXPECT_TRUE(MarkersOf(mem.Read(Game::SanAndreas)).empty()) << "another pickup has its place";
+	EXPECT_TRUE(MarkersOf(mem.Read(GAME)).empty()) << "another pickup has its place";
 	mem.Put<u16>(pickup + 32 + 0x1a, 9);
 	mem.Put<u32>(at + 4, 0x00090000 | 620);
-	EXPECT_TRUE(MarkersOf(mem.Read(Game::SanAndreas)).empty()) << "past the last pickup";
+	EXPECT_TRUE(MarkersOf(mem.Read(GAME)).empty()) << "past the last pickup";
 }
 
-TEST(GamePanels, SanAndreasMarkersAndBuildings)
+TEST_P(SanAndreas, HasMarkersInBuildings)
 {
 	// Inside, the radar keeps few of its icons.
-	GuestMemory mem = SanAndreasArmed();
+	GuestMemory mem = Armed();
 	for (u8 icon = 0; icon < 64; icon++)
-		PutSanAndreasMarker(mem, icon, AT_PLACE, 2495.0f + icon, -1687, icon, 8);
-	EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)).size(), size_t(MARKER_COUNT));
-	const auto icons = [](const GuestMemory& from) {
+		PutMarker(mem, icon, AT_PLACE, 2495.0f + icon, -1687, icon, 8);
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)).size(), size_t(MARKER_COUNT));
+	const auto icons = [&](const GuestMemory& from) {
 		std::vector<u32> list;
-		for (const ReadMarker& marker : MarkersOf(from.Read(Game::SanAndreas)))
+		for (const ReadMarker& marker : MarkersOf(from.Read(GAME)))
 			list.push_back(marker.icon);
 		return list;
 	};
 	const std::vector<u32> indoors = {0, 1, 2, 3, 4, 25, 36, 41, 44, 52};
 	GuestMemory inside = mem;
-	inside.Put<u32>(0x66b868, 3);
+	inside.Put<u32>(Own(0x66b868), 3);
 	EXPECT_EQ(icons(inside), indoors);
 	inside = mem;
 	inside.Put<u8>(PLAYER + 0x2f, 3);
@@ -637,8 +687,8 @@ TEST(GamePanels, SanAndreasMarkersAndBuildings)
 
 	// A marker inside is drawn at the door: the middle of the way in, plus how far it is from the way out.
 	constexpr u32 DOOR = 0x00c10000, WAY_OUT = 0x00c10100;
-	mem = SanAndreasArmed();
-	const u32 at = PutSanAndreasMarker(mem, 0, AT_PLACE, 303, 204, 41, 8);
+	mem = Armed();
+	const u32 at = PutMarker(mem, 0, AT_PLACE, 303, 204, 41, 8);
 	mem.Put<u32>(at + 0x20, DOOR);
 	mem.Put<u32>(DOOR + 0x38, WAY_OUT);
 	mem.Put(DOOR + 8, 2400.0f);
@@ -648,15 +698,15 @@ TEST(GamePanels, SanAndreasMarkersAndBuildings)
 	mem.Put<u8>(WAY_OUT + 0x32, 5);
 	PutPlace(mem, WAY_OUT + 0x20, 300, 200, 1000);
 	const std::vector<ReadMarker> outside = {{2404, -1598, 41, 0xe2c063, false}}, unmoved = {{303, 204, 41, 0xe2c063, false}};
-	EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), outside);
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)), outside);
 	mem.Put<u8>(WAY_OUT + 0x32, 0);
-	EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), unmoved) << "both ends are outdoors";
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)), unmoved) << "both ends are outdoors";
 	mem.Put<u8>(WAY_OUT + 0x32, 5);
 	mem.Put<u32>(at + 0x20, 0x02000000);
-	EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), unmoved) << "no door";
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)), unmoved) << "no door";
 	mem.Put<u32>(at + 0x20, DOOR);
 	mem.Put<u32>(DOOR + 0x38, 0xfffffffc);
-	EXPECT_EQ(MarkersOf(mem.Read(Game::SanAndreas)), unmoved) << "no way out";
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)), unmoved) << "no way out";
 }
 
 TEST(GamePanels, LibertyCityAndLibertyStoriesMarkers)
@@ -715,7 +765,7 @@ TEST(GamePanels, CityMarkersOfNoiseAreHarmless)
 		Game game;
 		GuestMemory mem;
 		u32 list, bytes;
-	} cities[] = {{Game::ViceCity, ViceCityOnFoot(), 0x5cb660, 75 * 0x38}, {Game::SanAndreas, SanAndreasArmed(), 0x701f00, 175 * 0x28}};
+	} cities[] = {{Game::ViceCity, ViceCityOnFoot(), 0x5cb660, 75 * 0x38}, {Game::SanAndreas, SanAndreasArmed(SAN_ANDREAS[0]), 0x701f00, 175 * 0x28}};
 	u32 seed = 1;
 	const auto random = [&]() { return seed = seed * 1664525 + 1013904223, seed >> 8; };
 	for (const auto& city : cities)
@@ -770,54 +820,51 @@ namespace
 		u32 address, bits, in_play, hidden;
 	};
 
-	struct City
+	/// A program of a city with a memory, and its words.
+	struct City : Program
 	{
-		Game game;
 		GuestMemory mem;
 		std::vector<Gauge> words;
+		u32 kind; // where the player's object has the address of its table
 	};
 
 	constexpr u32 STARS = 0x66bc8c, STAR_COUNT = 0x66bc88, RADAR = 0x66bca8, TRIP = 0x66bbb4; // of San Andreas
-	constexpr u32 Later(Game game) { return game == Game::SanAndreas3 ? 0x780 : 0; }
 
 	/// Each city on foot. The words have something else around the bits that count.
 	std::vector<City> CitiesInPlay()
 	{
-		const auto san_andreas = [](u32 by) {
-			return std::vector<Gauge>{{Item::Health, 0x663bd0 + by, ~0u, 0x428fbbbc, 0x447a0000}, {Item::Health, 0x663bd8 + by, ~0u, 0x42333334, 0x447a0000},
-				{Item::Money, 0x666d50 + by, 0xff, '$', 0}, {Item::Money, 0x666d58 + by, 0xff, '-', 0}, {Item::Ammunition, 0x666d38 + by, 0xff, '%', 0},
-				{Item::Ammunition, 0x666d40 + by, 0xff, '%', 0}, {Item::Ammunition, 0x666d48 + by, 0xff, '%', 0}, {Item::Clock, 0x66bca0 + by, ~0u, 1, 0},
-				{Item::Wanted, STAR_COUNT + by, 0x80000000, 0, 0x80000000}, {Item::Wanted, STARS + by, ~0u, 5, 2}, {Item::Map, RADAR + by, 0xff, 0, 2}};
+		std::vector<City> cities;
+		const auto add = [&](const Program& p, GuestMemory mem, u32 kind, std::vector<Gauge> words) {
+			for (Gauge& word : words)
+			{
+				word.address = p.Own(word.address);
+				mem.Put<u32>(word.address, (0x25642d25 & ~word.bits) | word.in_play);
+			}
+			cities.push_back({p, std::move(mem), std::move(words), PLAYER + kind});
 		};
-		std::vector<City> cities = {{Game::LibertyCity, {}, {{Item::Money, 0x4146f0, 0xff, '$', 0}, {Item::Clock, 0x3fda58, 0xff, '%', 0},
+		add(LIBERTY_CITY, LibertyCityOnFoot(), 0x50, {{Item::Money, 0x4146f0, 0xff, '$', 0}, {Item::Clock, 0x3fda58, 0xff, '%', 0},
 			{Item::Health, 0x2d00b8, ~0u, 0x50200009, 0x1000007b}, {Item::Health, 0x2d0330, ~0u, 0x45010073, 0x10000073},
-			{Item::Wanted, 0x2d0550, ~0u, 0x2402005d, 0x10000045}, {Item::Map, 0x2d1850, ~0u, 0x14a30006, 0x10000037}}},
-			{Game::ViceCity, ViceCityOnFoot(), {{Item::Money, 0x4b78b0, 0xff, '$', 0}, {Item::Clock, 0x4bae94, ~0u, 1, 0},
-				{Item::Health, 0x2d9ddc, ~0u, 0x1040010e, 0x1000010e}, {Item::Wanted, 0x2da24c, ~0u, 0x106000a6, 0x100000a6},
-				{Item::Map, 0x2dbb5c, ~0u, 0x1460006a, 0x1000006a}}},
-			{Game::SanAndreas, SanAndreasArmed(), san_andreas(0)}, {Game::SanAndreas3, {}, san_andreas(0x780)},
-			{Game::LibertyStories, {}, {{Item::Money, 0x3d66c8, 0xff, '$', 0}, {Item::Clock, 0x3da078, ~0u, 1, 0},
-				{Item::Health, 0x2407f0, ~0u, 0x104000a2, 0x100000a2}, {Item::Wanted, 0x240aa4, ~0u, 0x10400040, 0x10000040},
-				{Item::Map, 0x241e1c, ~0u, 0x1440005a, 0x1000005a}}}};
-
-		GuestMemory& liberty_city = cities[0].mem;
-		liberty_city.Put<u32>(0x510380, PLAYER);
-		liberty_city.Put<u32>(PLAYER + 0x50, 0x412080);
-		liberty_city.Put<u32>(PLAYER + 0x560, 0x00a00000);
-		GuestMemory& later_san_andreas = cities[3].mem;
-		later_san_andreas.Put<u32>(0x70a160, PLAYER);
-		later_san_andreas.Put<u32>(0x70a164, 0x00a00000);
-		later_san_andreas.Put<u32>(PLAYER, 0x65c530);
-		later_san_andreas.Put<u32>(PLAYER + 0x4b8, 0x70a164);
-		later_san_andreas.Put<u32>(PLAYER + 0x14, 0x00b00000);
-		GuestMemory& liberty_stories = cities[4].mem;
-		liberty_stories.Put<u32>(0x408e40, PLAYER);
-		liberty_stories.Put<u32>(PLAYER + 0x5c, 0x3cb278);
-		for (City& city : cities)
+			{Item::Wanted, 0x2d0550, ~0u, 0x2402005d, 0x10000045}, {Item::Map, 0x2d1850, ~0u, 0x14a30006, 0x10000037}});
+		add(VICE_CITY, ViceCityOnFoot(), 0x40, {{Item::Money, 0x4b78b0, 0xff, '$', 0}, {Item::Clock, 0x4bae94, ~0u, 1, 0},
+			{Item::Health, 0x2d9ddc, ~0u, 0x1040010e, 0x1000010e}, {Item::Wanted, 0x2da24c, ~0u, 0x106000a6, 0x100000a6},
+			{Item::Map, 0x2dbb5c, ~0u, 0x1460006a, 0x1000006a}});
+		for (const Program& p : SAN_ANDREAS)
 		{
-			for (const Gauge& word : city.words)
-				city.mem.Put<u32>(word.address, (0x25642d25 & ~word.bits) | word.in_play);
+			add(p, SanAndreasArmed(p), 0, {{Item::Health, 0x663bd0, ~0u, 0x428fbbbc, 0x447a0000}, {Item::Health, 0x663bd8, ~0u, 0x42333334, 0x447a0000},
+				{Item::Money, 0x666d50, 0xff, '$', 0}, {Item::Money, 0x666d58, 0xff, '-', 0}, {Item::Ammunition, 0x666d38, 0xff, '%', 0},
+				{Item::Ammunition, 0x666d40, 0xff, '%', 0}, {Item::Ammunition, 0x666d48, 0xff, '%', 0}, {Item::Clock, 0x66bca0, ~0u, 1, 0},
+				{Item::Wanted, STAR_COUNT, 0x80000000, 0, 0x80000000}, {Item::Wanted, STARS, ~0u, 5, 2}, {Item::Map, RADAR, 0xff, 0, 2}});
 		}
+		add(LIBERTY_STORIES, LibertyStoriesOnFoot(), 0x5c, {{Item::Money, 0x3d66c8, 0xff, '$', 0}, {Item::Clock, 0x3da078, ~0u, 1, 0},
+			{Item::Health, 0x2407f0, ~0u, 0x104000a2, 0x100000a2}, {Item::Wanted, 0x240aa4, ~0u, 0x10400040, 0x10000040},
+			{Item::Map, 0x241e1c, ~0u, 0x1440005a, 0x1000005a}});
+		return cities;
+	}
+
+	std::vector<City> SanAndreasInPlay()
+	{
+		std::vector<City> cities = CitiesInPlay();
+		std::erase_if(cities, [](const City& city) { return !IsSanAndreas(city.game); });
 		return cities;
 	}
 
@@ -842,13 +889,16 @@ namespace
 		u32 camera, film, active, size, mode, looking, target, before;
 	};
 
-	constexpr View VIEWS[] = {
-		{0x4e2df0, 0x4f1913, 0x4e3694, 0x29c, 0x4e2ec0, 0x4e2f2c, 0x4e3004, 0x4e2f14},
-		{0x5baf10, 0x5baf75, 0x5baf7e, 0x1cc, 0x5bb0ac, 0x5bb0c8, 0x5bb250, 0x5bb220},
-		{0x6fe530, 0x6fe56d, 0x6fe589, 0x238, 0x6fe6b0, 0x6fe6cc, 0x6fe8c0, 0x6fe84c},
-		{0x6ff090, 0x6ff0cd, 0x6ff0e9, 0x238, 0x6ff210, 0x6ff22c, 0x6ff420, 0x6ff3ac},
-		{0x43bbf0, 0x43bcd4, 0x43bcfc, 0x2b0, 0x43be50, 0x43be6c, 0x43c084, 0x43bff0},
-	};
+	View ViewOf(const Program& p)
+	{
+		View view = p.game == Game::LibertyCity  ? View{0x4e2df0, 0x4f1913, 0x4e3694, 0x29c, 0x4e2ec0, 0x4e2f2c, 0x4e3004, 0x4e2f14} :
+		            p.game == Game::LibertyStories ? View{0x43bbf0, 0x43bcd4, 0x43bcfc, 0x2b0, 0x43be50, 0x43be6c, 0x43c084, 0x43bff0} :
+		            IsSanAndreas(p.game)          ? View{0x6fe530, 0x6fe56d, 0x6fe589, 0x238, 0x6fe6b0, 0x6fe6cc, 0x6fe8c0, 0x6fe84c} :
+		                                            View{0x5baf10, 0x5baf75, 0x5baf7e, 0x1cc, 0x5bb0ac, 0x5bb0c8, 0x5bb250, 0x5bb220};
+		for (u32* address : {&view.camera, &view.film, &view.active, &view.mode, &view.looking, &view.target, &view.before})
+			*address = p.Own(*address);
+		return view;
+	}
 
 	// The modes of a view that the games tell apart, and where a player can look.
 	constexpr s16 FROM_ABOVE = 1, BEHIND_PERSON = 4, FROM_EYES = 16, BEHIND_CAR = 18, BEHIND_BOAT = 22, OTHER = 36, PERSON_FROM_ABOVE = 37;
@@ -859,16 +909,16 @@ namespace
 		City city;
 		View view;
 
-		bool IsSanAndreas() const { return city.game == Game::SanAndreas || city.game == Game::SanAndreas3; }
+		bool HasMatrices() const { return IsSanAndreas(city.game); }
 		s32 Read() const { return city.mem.Read(city.game)[Turned]; }
 
 		/// Gives an object a direction and a place, in San Andreas by a matrix.
 		void Put(u32 object, u32 matrix, float x, float y, float at_x = 0, float at_y = 0)
 		{
-			if (IsSanAndreas())
+			if (HasMatrices())
 				city.mem.Put<u32>(object + 0x14, matrix);
-			PutPlace(city.mem, (IsSanAndreas() ? matrix : object) + 0x10, x, y);
-			PutPlace(city.mem, (IsSanAndreas() ? matrix : object) + 0x30, at_x, at_y);
+			PutPlace(city.mem, (HasMatrices() ? matrix : object) + 0x10, x, y);
+			PutPlace(city.mem, (HasMatrices() ? matrix : object) + 0x30, at_x, at_y);
 		}
 
 		void Look(s16 mode, u32 where, u32 number = 0)
@@ -886,7 +936,8 @@ namespace
 		std::vector<Turning> list;
 		for (City& city : CitiesInPlay())
 		{
-			Turning t{std::move(city), VIEWS[list.size()]};
+			const View view = ViewOf(city);
+			Turning t{std::move(city), view};
 			t.Put(t.view.camera, 0x00b10000, 0.9f, 0);
 			t.Put(CAR, 0x00b20000, 0, -1, 130, 240);
 			for (u32 number = 0; number < 3; number++)
@@ -931,7 +982,7 @@ TEST(GamePanels, ACitysMapDoesNotTurnWhenThePlayerLooksAside)
 					EXPECT_EQ(t.Read(), -450) << "from where the camera was to what it follows, view " << number << " mode " << mode;
 				}
 				t.Look(mode, BACK, number);
-				EXPECT_EQ(std::abs(t.Read()), t.IsSanAndreas() ? 1800 : 450) << "back, view " << number << " mode " << mode;
+				EXPECT_EQ(std::abs(t.Read()), IsSanAndreas(t.city.game) ? 1800 : 450) << "back, view " << number << " mode " << mode;
 				t.Look(mode, AHEAD, number);
 				EXPECT_EQ(t.Read(), -900);
 			}
@@ -993,7 +1044,7 @@ TEST(GamePanels, ACameraOfSanAndreasCanDoWithoutAMatrix)
 {
 	for (Turning& t : CitiesFromTheWest())
 	{
-		if (!t.IsSanAndreas())
+		if (!t.HasMatrices())
 			continue;
 		t.city.mem.Put<u32>(t.view.camera + 0x14, 0);
 		t.city.mem.Put(t.view.camera + 0x10, 0.5f); // counterclockwise, in radians
@@ -1027,9 +1078,8 @@ TEST(GamePanels, ACitysGaugesComeBackWithoutAPlayerToo)
 	for (const City& city : CitiesInPlay())
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
-		const u32 kind = PLAYER + std::array{0x50, 0x40, 0, 0, 0x5c}[static_cast<u32>(city.game) - static_cast<u32>(Game::LibertyCity)];
 		const auto without_player = [&](std::vector<u8> memory) {
-			std::memset(&memory[kind], 0, 4);
+			std::memset(&memory[city.kind], 0, 4);
 			return memory;
 		};
 		GuestMemory mem = city.mem;
@@ -1052,7 +1102,7 @@ TEST(GamePanels, ACitysGaugesComeBackWhenOneLooksDifferent)
 	{
 		for (const Gauge& word : city.words)
 		{
-			if (word.address != STAR_COUNT + Later(city.game)) // any number can be there
+			if (!IsSanAndreas(city.game) || word.address != city.Own(STAR_COUNT)) // any number can be there
 				ExpectItemsComeBackWithout(city.game, city.mem.Bytes(), word.address, word.in_play ^ 0x10);
 		}
 	}
@@ -1075,10 +1125,10 @@ TEST(GamePanels, ACitysGaugesAreJudgedOneByOne)
 		if (city.game == Game::LibertyCity)
 			continue;
 		expect_others(city, Item::Clock, std::ranges::find(city.words, Item::Clock, &Gauge::item)->address, 2);
-		if (city.game == Game::SanAndreas || city.game == Game::SanAndreas3)
+		if (IsSanAndreas(city.game))
 		{
-			expect_others(city, Item::Wanted, STARS + Later(city.game), 6);
-			expect_others(city, Item::Map, RADAR + Later(city.game), 0x25642d03);
+			expect_others(city, Item::Wanted, city.Own(STARS), 6);
+			expect_others(city, Item::Map, city.Own(RADAR), 0x25642d03);
 		}
 	}
 }
@@ -1109,7 +1159,7 @@ TEST(GamePanels, ACitysDisplayIsLeftAloneWhenItLooksDifferent)
 			// These are judged by themselves.
 			if (word.item == Item::Clock && city.game != Game::LibertyCity)
 				continue;
-			if (const u32 at = word.address - Later(city.game); at == STAR_COUNT || at == STARS || at == RADAR)
+			if (IsSanAndreas(city.game) && (word.item == Item::Wanted || word.item == Item::Map))
 				continue;
 			for (const u32 bit : {0x10u, 0x01000000u})
 			{
@@ -1127,11 +1177,10 @@ TEST(GamePanels, ACitysDisplayIsLeftAloneWhenItLooksDifferent)
 
 TEST(GamePanels, SanAndreasFadesItsStars)
 {
-	const std::vector<City> cities = CitiesInPlay();
-	for (const City& city : {cities[2], cities[3]})
+	for (const City& city : SanAndreasInPlay())
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
-		const u32 state = STARS + Later(city.game), count = STAR_COUNT + Later(city.game);
+		const u32 state = city.Own(STARS), count = city.Own(STAR_COUNT);
 		for (const u32 step : {1u, 2u, 3u, 4u, 5u})
 		{
 			// The count goes on while they are away.
@@ -1171,11 +1220,10 @@ TEST(GamePanels, SanAndreasFadesItsStars)
 
 TEST(GamePanels, AScriptThatWantsNoRadarIsLeftAlone)
 {
-	const std::vector<City> cities = CitiesInPlay();
-	for (const City& city : {cities[2], cities[3]})
+	for (const City& city : SanAndreasInPlay())
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
-		const u32 radar = RADAR + Later(city.game);
+		const u32 radar = city.Own(RADAR);
 		GuestMemory mem = city.mem;
 		OwnDisplay display;
 		mem.Put<u8>(radar, 1);
@@ -1199,15 +1247,15 @@ TEST(GamePanels, AScriptThatWantsNoRadarIsLeftAlone)
 
 TEST(GamePanels, SanAndreasKeepsWhatGoesWithSomethingThatThePanelDoesNotHave)
 {
-	const std::vector<City> cities = CitiesInPlay();
-	for (const City& city : {cities[2], cities[3]})
+	for (const City& city : SanAndreasInPlay())
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
-		const u32 button = city.game == Game::SanAndreas ? 0x700b48 : 0x7016c8;
+		const u32 button = city.Own(0x700b48);
 		constexpr u32 all = ~Bit(Item::Other);
 		const auto expect_kept = [&](const GuestMemory& changed, u32 items, const char* what) {
 			SCOPED_TRACE(what);
-			const City now = {city.game, changed, city.words};
+			City now = city;
+			now.mem = changed;
 			GuestMemory mem = changed;
 			EXPECT_TRUE(OwnDisplay().Update(city.game, mem.Bytes(), all, false));
 			EXPECT_EQ(mem.Bytes(), Without(now, all & ~items));
@@ -1222,7 +1270,7 @@ TEST(GamePanels, SanAndreasKeepsWhatGoesWithSomethingThatThePanelDoesNotHave)
 		for (const u32 state : {0u, 1u, 2u, 3u, 4u, 5u})
 		{
 			mem = city.mem;
-			mem.Put(TRIP + Later(city.game), state);
+			mem.Put(city.Own(TRIP), state);
 			expect_kept(mem, state == 1 || state == 4 ? Bit(Item::Map) : 0, "a trip that can be skipped");
 		}
 		mem = city.mem;
@@ -1297,14 +1345,16 @@ namespace
 TEST(GamePanelArt, FindsTheIconsOfACitysRadar)
 {
 	const auto mem = std::make_unique<GSLocalMemory>();
-	const struct
+	struct City
 	{
 		Game game;
 		u32 table;
 		int count;
 		bool direct, sent; // whether the table leads to the texture itself, and whether its pixels are arranged for a transfer
-	} cities[] = {{Game::LibertyCity, 0x3fba20, 21, false, false}, {Game::ViceCity, 0x4422d0, 40, false, true},
-		{Game::SanAndreas, 0x703a70, 64, true, true}, {Game::SanAndreas3, 0x7045f0, 64, true, true}};
+	};
+	std::vector<City> cities = {{Game::LibertyCity, 0x3fba20, 21, false, false}, {Game::ViceCity, 0x4422d0, 40, false, true}};
+	for (const Program& p : SAN_ANDREAS)
+		cities.push_back({p.game, p.Own(0x703a70), 64, true, true});
 	for (const auto& city : cities)
 	{
 		for (const int depth : {4, 8})
@@ -1453,6 +1503,8 @@ namespace
 		{"ViceCity", Game::ViceCity, false, true, false, 64, 0x136c1a35, VICE_CITY_SHEETS},
 		{"SanAndreas", Game::SanAndreas, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},
 		{"SanAndreas3", Game::SanAndreas3, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},
+		{"SanAndreasEurope", Game::SanAndreasEurope, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},
+		{"SanAndreasEurope2", Game::SanAndreasEurope2, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},
 	};
 
 	/// A file of textures as the RenderWare engine writes them.

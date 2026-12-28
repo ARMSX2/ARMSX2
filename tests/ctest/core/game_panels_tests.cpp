@@ -15,6 +15,9 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 	// Two revisions of one serial keep their data in different places.
 	EXPECT_EQ(Identify("SLUS-20946", 0x399A49CA), Game::SanAndreas);
 	EXPECT_EQ(Identify("SLUS-20946", 0x2C6BE434), Game::SanAndreas3);
+	EXPECT_EQ(Identify("SLES-52541", 0xA1B3F232), Game::SanAndreasEurope);
+	EXPECT_EQ(Identify("SLES-52541", 0xB440A8FE), Game::SanAndreasEurope2);
+	EXPECT_EQ(Identify("SLES-52541", 0x399A49CA), Game::None);
 	EXPECT_EQ(Identify("SLUS-21267", 0x270F8C03), Game::MostWanted);
 	EXPECT_EQ(Identify("SLUS-21351", 0x0518D274), Game::MostWantedBlack);
 	EXPECT_EQ(Identify("SLUS-21351", 0x270F8C03), Game::None);

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Grand Theft Auto III, Vice City, San Andreas in two revisions, and Liberty City Stories, the US discs.
+// Grand Theft Auto III, Vice City, San Andreas in two revisions, and Liberty City Stories, the US discs, and San Andreas for
+// Europe, also in two revisions.
 
 #include "GamePanels/Panel.h"
 
@@ -53,6 +54,16 @@ namespace GamePanels
 			0x4b8, 0x2c, 0x5cc, 0x4a5, 0x468, 0x44, 0x4c8, SanAndreasCamera(0x6fe530), true};
 		constexpr City SAN_ANDREAS_3 = {0x66bf2c, 0x66bf30, 0x70a160, 0x70a248, 0x65c530, 0, 0x580, 0x588,
 			0x4b8, 0x2c, 0x5cc, 0x4a5, 0x468, 0x44, 0x4c8, SanAndreasCamera(0x6ff090), true};
+		/// The European San Andreas has the same code as the US one, and each revision has all of its data this much farther on than
+		/// the US revision that it goes with.
+		constexpr u32 EUROPE = 0x100;
+		constexpr City Moved(City c, u32 by)
+		{
+			for (u32* address : {&c.clock, &c.minute, &c.player, &c.money, &c.table, &c.camera.address, &c.camera.film})
+				*address += by;
+			return c;
+		}
+		constexpr City SAN_ANDREAS_EUROPE = Moved(SAN_ANDREAS, EUROPE), SAN_ANDREAS_EUROPE_2 = Moved(SAN_ANDREAS_3, EUROPE);
 		constexpr City LIBERTY_STORIES = {0x3d9b74, 0x3d9b80, 0x408e40, 0x408f00, 0x3cb278, 0x5c, 0x4b8, 0x4bc,
 			0, 0x810, 0x534, 0x538, 0x1f8, 0x70, 0x268,
 			{0x43bbf0, 0x43bcd4, 0x10c, 0x2b0, 0x260, 0x27c, 0x494, 0x400, false}, false};
@@ -93,7 +104,7 @@ namespace GamePanels
 			{{0xff484d, 0x7f0000}, {0x5fa06a, 0x007f00}, {0x484dff, 0x00007f}, {0xe1e1e1, 0x7f7f7f}, {0xffff00, 0x7f7f00},
 				{0xff00ff, 0x7f007f}, {0x00ffff, 0x007f7f}, {0x7f007f, 0x7f007f}}};
 
-		// Both revisions of San Andreas have the same entries at different addresses. Colour 7 is that of a friend or a foe.
+		// All revisions of San Andreas have the same entries at different addresses. Colour 7 is that of a friend or a foe.
 		constexpr Radar SanAndreasRadar(u32 list, u32 pools, u32 pickups, u32 mission, u32 script, u32 area)
 		{
 			return {list, 175, 0x28, 0, 0, 0, 0, 0, 0, 0x1c, 64, {pools + 4, 0xa80}, {pools, 0x810}, {pools + 0xc, 0x19c}, pickups,
@@ -105,6 +116,14 @@ namespace GamePanels
 			SanAndreasRadar(0x701f00, 0x66b918, 0x803170, 0x66b510, 0x6b1ff0, 0x66b868);
 		constexpr Radar SAN_ANDREAS_3_RADAR =
 			SanAndreasRadar(0x702a80, 0x66c098, 0x803d00, 0x66bc90, 0x6b2770, 0x66bfe8);
+		constexpr Radar Moved(Radar r, u32 by)
+		{
+			for (u32* address : {&r.list, &r.vehicles.pointer, &r.people.pointer, &r.objects.pointer, &r.pickups, &r.mission, &r.script, &r.area})
+				*address += by;
+			return r;
+		}
+		constexpr Radar SAN_ANDREAS_EUROPE_RADAR = Moved(SAN_ANDREAS_RADAR, EUROPE);
+		constexpr Radar SAN_ANDREAS_EUROPE_2_RADAR = Moved(SAN_ANDREAS_3_RADAR, EUROPE);
 
 		/// San Andreas weapons whose magazine holds one round, from weapon.dat. The game shows only the total for them.
 		bool LoadsOneRound(u32 weapon)
@@ -525,7 +544,7 @@ namespace GamePanels
 			{Bit(Item::Map), 0x241e1c, ~0u, 0x1000005a, 0x1440005a},
 		};
 
-		/// San Andreas has its data at the same distance from each other in both revisions.
+		/// San Andreas has its data at the same distance from each other in all revisions.
 		constexpr std::array<Switch, 7> SanAndreasSwitches(u32 by)
 		{
 			constexpr u32 far_away = 0x447a0000; // 1000, on a screen that is 448 high
@@ -647,6 +666,8 @@ namespace GamePanels
 		constexpr Icons VICE_CITY_ICONS = {0x4422d0, 40, 3, Layout::Upload, FindIcon};
 		constexpr Icons SAN_ANDREAS_ICONS = {0x703a70, 64, 2, Layout::Upload, FindIcon};
 		constexpr Icons SAN_ANDREAS_3_ICONS = {0x7045f0, 64, 2, Layout::Upload, FindIcon};
+		constexpr Icons SAN_ANDREAS_EUROPE_ICONS = {0x703a70 + EUROPE, 64, 2, Layout::Upload, FindIcon};
+		constexpr Icons SAN_ANDREAS_EUROPE_2_ICONS = {0x7045f0 + EUROPE, 64, 2, Layout::Upload, FindIcon};
 		constexpr Icons LIBERTY_STORIES_ICONS = {0x388fc8, 62, 3, Layout::Upload, FindLibertyStoriesIcon};
 
 		/// A square texture in one of a city's two files of them. The checksum is that of its indices and then its palette.
@@ -832,6 +853,11 @@ namespace GamePanels
 		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_ICONS, SanAndreasSwitches<SAN_ANDREAS, 0, 0x700b48>};
 	constexpr Panel SAN_ANDREAS_3_PANEL = {ReadCity<SAN_ANDREAS_3, SAN_ANDREAS_3_RADAR>, {}, {},
 		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_3_ICONS, SanAndreasSwitches<SAN_ANDREAS_3, 0x780, 0x7016c8>};
+	constexpr Panel SAN_ANDREAS_EUROPE_PANEL = {ReadCity<SAN_ANDREAS_EUROPE, SAN_ANDREAS_EUROPE_RADAR>, {}, {},
+		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_EUROPE_ICONS, SanAndreasSwitches<SAN_ANDREAS_EUROPE, EUROPE, 0x700b48 + EUROPE>};
+	constexpr Panel SAN_ANDREAS_EUROPE_2_PANEL = {ReadCity<SAN_ANDREAS_EUROPE_2, SAN_ANDREAS_EUROPE_2_RADAR>, {}, {},
+		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_EUROPE_2_ICONS,
+		SanAndreasSwitches<SAN_ANDREAS_EUROPE_2, 0x780 + EUROPE, 0x7016c8 + EUROPE>};
 	constexpr Panel LIBERTY_STORIES_PANEL = {ReadCity<LIBERTY_STORIES, LIBERTY_STORIES_RADAR>, LIBERTY_STORIES_TEXTURES, {},
 		PublishLibertyStories, &LIBERTY_STORIES_ICONS, LibertyStoriesSwitches};
 } // namespace GamePanels

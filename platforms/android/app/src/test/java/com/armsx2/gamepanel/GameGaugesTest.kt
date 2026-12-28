@@ -88,6 +88,21 @@ class GameGaugesTest {
         }
     }
 
+    @Test fun theOtherProgramsOfACityHaveItsPage() {
+        val pictures = Pictures(emptyMap(), hasStreets = true)
+        for ((city, others) in mapOf(
+            PanelGame.SanAndreas to listOf(PanelGame.SanAndreas3, PanelGame.SanAndreasEurope, PanelGame.SanAndreasEurope2),
+        )) {
+            val page = city.gauges!!() as CityGauges
+            for (other in others) {
+                val same = other.gauges!!() as CityGauges
+                assertEquals("$other", page.draws(pictures), same.draws(pictures))
+                assertEquals("$other", page.layers, same.layers)
+                assertEquals("$other", listOf(page.bar.ground, page.bar.text, page.bar.accent), listOf(same.bar.ground, same.bar.text, same.bar.accent))
+            }
+        }
+    }
+
     @Test fun rogueGalaxyLeavesOutThePartyAndItsMapWhenThatIsDrawn() {
         val gauges = PanelGame.RogueGalaxy.gauges!!()
         assertEquals(setOf(Item.Party), gauges.draws(Pictures(emptyMap())))
