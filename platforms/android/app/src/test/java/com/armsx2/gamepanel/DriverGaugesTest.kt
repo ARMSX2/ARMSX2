@@ -59,6 +59,25 @@ class DriverGaugesTest {
         assertEquals("the police car and the place to save at", 3, movedAroundTheMiddle { turned(it, signs = signs) })
     }
 
+    @Test fun aMarkThatIsGoneForOneReadingStays() {
+        fun reading(vararg marks: Int): List<Int> {
+            val v = onFoot(Field.Nearby to marks.size)
+            for ((i, mark) in marks.withIndex()) v.values[Field.Points.ordinal + i * 2] = mark
+            v.values[Field.Points.ordinal + 32] = 7 // what is behind the marks
+            gauges.sample(v, 0)
+            assertEquals(7, v.values[Field.Points.ordinal + 32])
+            return List(v[Field.Nearby]) { v.values[Field.Points.ordinal + it * 2] }
+        }
+        assertEquals(listOf(10, 20), reading(10, 20))
+        assertEquals("none", listOf(10, 20), reading())
+        assertEquals(listOf(11, 21), reading(11, 21))
+        assertEquals("not all", listOf(11, 21), reading(12))
+        assertEquals("and for good", listOf(12), reading(12))
+        assertEquals("one more", listOf(12, 22), reading(12, 22))
+        gauges.reset()
+        assertEquals("another state", emptyList<Int>(), reading())
+    }
+
     @Test fun theGameKeepsItsMapUntilThePanelHasOne() {
         val rest = setOf(Item.Health, Item.Heat, Item.Energy, Item.Weapon, Item.Speed, Item.Clock, Item.Foe)
         assertEquals(rest, gauges.draws(Pictures(emptyMap(), hasStreets = false)))

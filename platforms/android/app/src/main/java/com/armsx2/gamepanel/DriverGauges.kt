@@ -29,9 +29,30 @@ internal class DriverGauges : GameGauges() {
     private var near = false
     private val turn = MapTurn()
 
+    /** How many marks the last reading had, and the marks. */
+    private val marks = IntArray(1 + MARKS * 2)
+    private var kept = false
+
+    /**
+     * In every update the game empties its marks and writes them again. A reading in between has none of them, or not all, so when
+     * there are fewer than before, those from before are shown for this one reading.
+     */
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
         turn.sample(v)
+        kept = !kept && v[Field.Nearby] < marks[0]
+        if (kept) {
+            v.values[Field.Nearby.ordinal] = marks[0]
+            marks.copyInto(v.values, Field.Points.ordinal, 1)
+        } else {
+            marks[0] = v[Field.Nearby]
+            v.values.copyInto(marks, 1, Field.Points.ordinal, Field.Points.ordinal + MARKS * 2)
+        }
         return false
+    }
+
+    override fun reset() {
+        marks[0] = 0
+        kept = false
     }
 
     /** The game keeps its small map until the city is on the panel. */
