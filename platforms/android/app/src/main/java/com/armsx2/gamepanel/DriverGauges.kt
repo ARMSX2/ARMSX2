@@ -27,6 +27,12 @@ internal class DriverGauges : GameGauges() {
 
     /** Whether the map shows what is near him, and not the whole city. */
     private var near = false
+    private val turn = MapTurn()
+
+    override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        turn.sample(v)
+        return false
+    }
 
     /** The game keeps its small map until the city is on the panel. */
     override fun draws(pictures: Pictures): Set<Item> =
@@ -151,34 +157,35 @@ internal class DriverGauges : GameGauges() {
         // Units of the drawing to a decimetre.
         val whole = if (city == null) 1f else min(w / 2 / (city.wide + MARGIN), h / 2 / (city.high + MARGIN))
         val k = if (near) min(w, h) / 2 / NEAR else whole
-        val east = if (near) v[Field.East] else 0
-        val north = if (near) v[Field.North] else 0
+        // The whole city stands still. What is near him turns like the game's small map.
         val cx = x0 + w / 2
         val cy = y0 + h / 2
+        val view = if (near) MapView(cx, cy, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees) else MapView(cx, cy, 0f, 0f, k, 0f)
         canvas.save()
         canvas.clipRect(x0, y0, x0 + w, y0 + h)
         box(x0, y0, w, h, NOWHERE, 0f)
-        if (there) picture("land", cx - (LAND + east) * k, cy - (LAND - north) * k, LAND * 2 * k, LAND * 2 * k)
-        if (!there || !pictures.streets(canvas, cx, cy, hypot(w, h) / 2 + 2, east, north, k, 30f)) {
-            for (i in -8..8) {
-                line(cx + i * 90f, y0, cx + i * 90f, y0 + h, Pen.RULE)
-                line(x0, cy + i * 90f, x0 + w, cy + i * 90f, Pen.RULE)
+        rotated(view.turn, view.x, view.y) {
+            if (there) picture("land", view.x - (LAND + view.east) * k, view.y - (LAND - view.north) * k, LAND * 2 * k, LAND * 2 * k)
+            if (!there || !pictures.streets(canvas, view.x, view.y, hypot(w, h) / 2 + 2, view.east.toInt(), view.north.toInt(), k, 30f)) {
+                for (i in -8..8) {
+                    line(view.x + i * 90f, y0, view.x + i * 90f, y0 + h, Pen.RULE)
+                    line(x0, view.y + i * 90f, x0 + w, view.y + i * 90f, Pen.RULE)
+                }
             }
         }
         if (there) {
-            fun px(at: Int) = cx + (at - east) * k
-            fun py(at: Int) = cy + (north - at) * k
-            signs(cx - east * k, cy + north * k, k, x0, w)
-            val px = px(v[Field.East])
-            val py = py(v[Field.North])
+            signs(view, x0, w, h)
+            val px = view.across(v[Field.East], v[Field.North])
+            val py = view.down(v[Field.East], v[Field.North])
             for (i in v[Field.Nearby].coerceIn(0, MARKS) - 1 downTo 0) {
                 val kind = v.values[Field.Points.ordinal + i * 2 + 1] ushr 16
                 val turned = v.values[Field.Points.ordinal + i * 2 + 1] and 0xffff
-                val mx = px(v.pointX(i * 2))
-                val my = py(v.pointY(i * 2))
-                if (kind == GOAL) goal(px, py, mx, my, k) else police(mx, my, turned.toFloat(), kind == CHASING)
+                val mx = view.across(v.pointX(i * 2), v.pointY(i * 2))
+                val my = view.down(v.pointX(i * 2), v.pointY(i * 2))
+                if (kind == GOAL) goal(px, py, mx, my, k) else police(mx, my, turned + view.turn, kind == CHASING)
             }
-            player(px, py, v[Field.Facing].toFloat())
+            if (near) northAtEdge(view, w, h, below = 40f)
+            player(px, py, v[Field.Facing] + view.turn)
         }
         canvas.restore()
         // The frame of the game's small map is red and blue in turns while the police are after him.
@@ -197,22 +204,28 @@ internal class DriverGauges : GameGauges() {
         }
     }
 
-    /** The marks of the places to save at, and the names of the districts on top of them. */
-    private fun Pen.signs(x: Float, y: Float, k: Float, x0: Float, w: Float) {
+    /**
+     * The marks of the places to save at, and the names of the districts on top of them. On the whole city a name keeps clear of the edges.
+     * Near him the names belong to the ground and turn with it, as they do in the game.
+     */
+    private fun Pen.signs(view: MapView, x0: Float, w: Float, h: Float) {
         val signs = pictures.numbers("signs") ?: return
         for (at in 0..signs.size - SIGN step SIGN) {
             if (signs[at] != 1f) continue
-            val sx = x + signs[at + 1] * k
-            val sy = y - signs[at + 2] * k
+            val sx = view.across(signs[at + 1], signs[at + 2])
+            val sy = view.down(signs[at + 1], signs[at + 2])
             if (!picture("safehouse", sx - 24f, sy - 24f, 48f, 48f)) disc(sx, sy, 18f, RED)
         }
-        for (place in places(signs, x, y, k, x0, w)) {
-            val at = place.sign
-            for ((dx, dy, color) in SHADOWED) {
-                pictures.part(
-                    canvas, "names", signs[at + 5].toInt(), signs[at + 6].toInt(), signs[at + 7].toInt(), signs[at + 8].toInt(),
-                    place.left + dx, place.top + dy, place.right - place.left, place.bottom - place.top, color,
-                )
+        val far = if (near) hypot(w, h) else 0f
+        rotated(view.turn, view.x, view.y) {
+            for (place in places(signs, view.x - view.east * view.k, view.y + view.north * view.k, view.k, x0 - far, w + far * 2)) {
+                val at = place.sign
+                for ((dx, dy, color) in SHADOWED) {
+                    pictures.part(
+                        canvas, "names", signs[at + 5].toInt(), signs[at + 6].toInt(), signs[at + 7].toInt(), signs[at + 8].toInt(),
+                        place.left + dx, place.top + dy, place.right - place.left, place.bottom - place.top, color,
+                    )
+                }
             }
         }
     }
@@ -240,25 +253,22 @@ internal class DriverGauges : GameGauges() {
 
     /** What a police car sees, as the game has it on its map. */
     private fun Pen.police(x: Float, y: Float, turned: Float, chasing: Boolean) {
-        canvas.save()
-        canvas.rotate(turned, x, y)
-        if (!picture(if (chasing) "chaser" else "police", x - 64f, y - 62f, 128f, 64f)) {
-            path.rewind()
-            path.moveTo(x, y)
-            path.lineTo(x - 44f, y - 48f)
-            path.lineTo(x + 44f, y - 48f)
-            path.close()
-            fill(0x80ffffff.toInt())
-            canvas.drawPath(path, paint)
+        rotated(turned, x, y) {
+            if (!picture(if (chasing) "chaser" else "police", x - 64f, y - 62f, 128f, 64f)) {
+                path.rewind()
+                path.moveTo(x, y)
+                path.lineTo(x - 44f, y - 48f)
+                path.lineTo(x + 44f, y - 48f)
+                path.close()
+                fill(0x80ffffff.toInt())
+                canvas.drawPath(path, paint)
+            }
         }
-        canvas.restore()
         disc(x, y, 11f, Pen.BLACK)
         disc(x, y, 7f, INK)
     }
 
-    private fun Pen.player(x: Float, y: Float, facing: Float) {
-        canvas.save()
-        canvas.rotate(facing, x, y)
+    private fun Pen.player(x: Float, y: Float, facing: Float) = rotated(facing, x, y) {
         for ((size, color) in ARROWS) {
             path.rewind()
             path.moveTo(x, y - 30f - size * 1.8f)
@@ -269,7 +279,6 @@ internal class DriverGauges : GameGauges() {
             fill(color)
             canvas.drawPath(path, paint)
         }
-        canvas.restore()
     }
 
     /** Half the size of a city's streets, in decimetres. */

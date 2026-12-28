@@ -157,6 +157,20 @@ namespace
 	s32 Gauge(DriverMeter meter, s32 level) { return static_cast<s32>(meter) << 16 | level; }
 } // namespace
 
+TEST(Driver3, TurnsItsMapWithWhatItFollows)
+{
+	constexpr u32 TOP = MAP + 0x610;
+	GuestMemory mem = OnFoot();
+	for (const auto& [quarters, turned] : {std::pair(2.0f, 0), {1.0f, -900}, {1.5f, -450}, {3.0f, 900}, {-.5f, 1350}})
+	{
+		mem.Put(TOP, quarters * std::numbers::pi_v<float> / 2);
+		EXPECT_EQ(mem.Read(GAME)[Turned], turned) << quarters;
+	}
+	mem.Put(TOP, std::numeric_limits<float>::quiet_NaN());
+	EXPECT_EQ(mem.Read(GAME)[Turned], KEEPS_TURN);
+	EXPECT_EQ(mem.Read(GAME)[Scene], 1);
+}
+
 TEST(Driver3, ReadsHimOnFoot)
 {
 	const Frame f = OnFoot().Read(GAME);
@@ -198,8 +212,8 @@ TEST(Driver3, ReadsTheCarAndTheChase)
 	EXPECT_EQ(f[Scene], 1) << "the same city by night";
 	ASSERT_EQ(f[Nearby], 4);
 	EXPECT_EQ(f[Points + 3], static_cast<s32>(DriverMark::Police) << 16 | 270);
-	EXPECT_EQ(f[Points + 5], static_cast<s32>(DriverMark::Chasing) << 16);
-	EXPECT_EQ(f[Points + 7], static_cast<s32>(DriverMark::Chasing) << 16);
+	EXPECT_EQ(f[Points + 5], static_cast<s32>(DriverMark::Chasing) << 16 | 180) << "0 is the south";
+	EXPECT_EQ(f[Points + 7], static_cast<s32>(DriverMark::Chasing) << 16 | 180);
 	EXPECT_EQ(PointX(f[Points + 2]), 900);
 	EXPECT_EQ(PointY(f[Points + 2]), -400);
 
@@ -211,7 +225,9 @@ TEST(Driver3, ReadsTheCarAndTheChase)
 	EXPECT_EQ(f[Vehicle], 1);
 	EXPECT_EQ(f[Miles], 0) << "kilometres";
 	mem.Put(OWN + 0x20, -std::numbers::pi_v<float> / 4);
-	EXPECT_EQ(mem.Read(GAME)[Facing], 315) << "a turn below 0";
+	EXPECT_EQ(mem.Read(GAME)[Facing], 225) << "a turn below 0";
+	mem.Put(MAP + 0x610, std::numbers::pi_v<float>);
+	EXPECT_EQ(mem.Read(GAME)[Turned], 0) << "the map goes by the place that it follows, not by his own mark";
 	mem.Put<s32>(VALUES + 0x34, -3);
 	EXPECT_EQ(mem.Read(GAME)[Speed], 0);
 	mem.Put<s32>(VALUES + 0x34, 5000);

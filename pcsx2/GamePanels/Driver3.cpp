@@ -112,6 +112,12 @@ namespace GamePanels
 		/// A fraction in thousandths, or -1 when it is none.
 		s32 Thousandths(float part) { return Within(part, 0, 1.001f) ? static_cast<s32>(std::min(std::lround(part * 1000), 1000l)) : -1; }
 
+		/// A direction on the map in degrees from the north to the east. The game counts from the south, against the clock.
+		s32 Direction(float turned)
+		{
+			return ((180 - static_cast<s32>(std::lround(turned * 180 / std::numbers::pi_v<float>))) % 360 + 360) % 360;
+		}
+
 		/// Fills in the marks that the game has on its small map now.
 		void ReadMarks(const Memory& m, const Display& display, const City& city, Frame& f)
 		{
@@ -129,9 +135,8 @@ namespace GamePanels
 				if (std::max(std::abs(east), std::abs(north)) > 32000)
 					continue;
 				const DriverMark is = kind == GOAL ? DriverMark::Goal : kind == WANTED || look & 1 ? DriverMark::Chasing : DriverMark::Police;
-				const s32 degrees = static_cast<s32>(std::lround(turned * 180 / std::numbers::pi_v<float>)) % 360;
 				f[Points + f[Nearby] * MARKER_SIZE] = Point(east, north);
-				f[Points + f[Nearby] * MARKER_SIZE + 1] = static_cast<s32>(is) << 16 | ((degrees + 360) % 360);
+				f[Points + f[Nearby] * MARKER_SIZE + 1] = static_cast<s32>(is) << 16 | (is == DriverMark::Goal ? 0 : Direction(turned));
 				f[Nearby]++;
 			}
 		}
@@ -232,7 +237,10 @@ namespace GamePanels
 			f[Scene] = city;
 			f[East] = std::lround((x - map.x) * 10);
 			f[North] = std::lround((map.z - z) * 10);
-			f[Facing] = (static_cast<s32>(std::lround(turned * 180 / std::numbers::pi_v<float>)) % 360 + 360) % 360;
+			f[Facing] = Direction(turned);
+			// The small map turns with whatever it follows, which has the map's first place, and it goes on there while the map is hidden.
+			const float top = m.Read<float>(display.map + 0x610);
+			f[Turned] = TurnToward(std::sin(top), -std::cos(top));
 			f[Shown] |= DRIVER_MAP;
 			ReadMarks(m, display, map, f);
 			return true;
