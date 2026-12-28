@@ -26,7 +26,7 @@ namespace MTGS
 		GSPacket,
 		MTVUGSPacket,
 		InitAndReadFIFO,
-		AsyncReadFIFO,
+		LateRead,
 		AsyncCall,
 		PaceMark,
 	};

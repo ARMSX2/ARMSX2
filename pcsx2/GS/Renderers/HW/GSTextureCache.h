@@ -795,9 +795,9 @@ protected:
 		None, // nothing to complete: no read, an asynchronous one, or one served from the stash
 		Pending,
 	};
-	ReadIssue IssueRead(Target* t, const GSVector4i& r, bool force_synchronous, bool pooled, ReadOp& op);
+	ReadIssue IssueRead(Target* t, const GSVector4i& r, bool pooled, ReadOp& op);
 	void CompleteRead(ReadOp& op);
-	void WriteReadPixels(const GIFRegTEX0& TEX0, const GSVector4i& r, const GSVector4i& drc, u32 write_mask,
+	static void WriteReadPixels(GSLocalMemory& mem, const GIFRegTEX0& TEX0, const GSVector4i& r, const GSVector4i& drc, u32 write_mask,
 		bool cpu_convert_rgb5a1, u8* bits, u32 pitch);
 	void FlushReadBatch();
 	std::vector<ReadOp> m_read_batch;
@@ -923,33 +923,38 @@ protected:
 	void RebuildHeldPages();
 	bool AnyHeldPage(u32 bp, u32 bw, u32 psm, const GSVector4i& r) const;
 
-	/// A GPU->CPU copy issued under GSHardwareDownloadMode::Asynchronous, waiting on its fence.
-	struct PendingDownload
+	/// The download of a target's pixels for a late read.
+	struct LateDownload
 	{
 		std::unique_ptr<GSDownloadTexture> texture;
-		GIFRegTEX0 tex0 = {};
-		GSVector4i read_rect = {};
-		GSVector4i target_rect = {};
-		u32 write_mask = 0;
-		u64 queued_frame = 0;
-		bool cpu_convert_rgb5a1 = false;
-		/// Per-page write generations at the time the copy was queued. If any covered page has
-		/// moved on (EE upload / local->local move / synchronous readback) the result is stale
-		/// and must be dropped rather than rolled back into the shadow.
-		std::array<u64, GS_MAX_PAGES> page_generations = {};
+		GIFRegTEX0 TEX0;
+		GSVector4i r;
+		GSVector4i drc;
+		u32 write_mask;
+		bool cpu_convert_rgb5a1;
+	};
+	/// A read of the game's (see GSLateReads) whose pixels are still on their way from the GPU. Its bytes are what local
+	/// memory held at the read, without them.
+	struct LateRead
+	{
+		GSLateReads::Read read;
+		u64 frame = 0;
+		std::vector<LateDownload> downloads;
 	};
 
-	static constexpr size_t MAX_PENDING_DOWNLOADS = 8;
+	static constexpr size_t MAX_LATE_READS = 64;
 	/// 1x1 reads are visibility/occlusion queries. Give them a FIXED latency instead of
 	/// whatever the fence happens to deliver, so variable mobile GPU latency cannot turn a
 	/// steady effect into an on/off oscillation.
 	static constexpr u64 VISIBILITY_QUERY_LATENCY_FRAMES = 3;
 	/// Backends without a real non-blocking completion test (Metal/DX/Null keep the base
-	/// Poll()) would never retire an entry. Force one through after this many frames so the
-	/// pipeline always makes progress — on the GS thread at VSync, never on the EE thread.
-	static constexpr u64 MAX_PENDING_DOWNLOAD_FRAMES = 4;
-	std::deque<PendingDownload> m_pending_downloads;
-	std::vector<std::unique_ptr<GSDownloadTexture>> m_async_download_texture_pool;
+	/// Poll()) would never finish one. Wait for it after this many frames, on the GS thread at VSync.
+	static constexpr u64 MAX_LATE_READ_FRAMES = 4;
+	std::deque<LateRead> m_late_reads;
+	bool m_late_read_open = false; ///< the target reads issued now belong to the last of m_late_reads
+	bool m_target_read = false; ///< a target was read since BeginLateRead()
+	std::unique_ptr<GSLocalMemory> m_late_read_mem; ///< where a finished late read is put together
+	std::vector<std::unique_ptr<GSDownloadTexture>> m_late_download_pool;
 
 	Source* CreateSource(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, Target* t, int x_offset, int y_offset, const GSVector2i* lod, const GSVector4i* src_range, GSTexture* gpu_clut, SourceRegion region, bool force_temporary = false);
 
@@ -988,7 +993,6 @@ protected:
 	/// Resizes the download texture if needed.
 	bool PrepareDownloadTexture(u32 width, u32 height, GSTexture::Format format, std::unique_ptr<GSDownloadTexture>* tex);
 	/// Swizzles a completed asynchronous download into the EE-facing shadow of local memory.
-	void ApplyPendingDownload(PendingDownload& download);
 
 	std::optional<HashCacheKey> GetKeyOverOtherLevels(const GIFRegTEXA& TEXA, const u32* clut, const GSVector2i& lod, SourceRegion region);
 	HashCacheEntry* LookupHashCache(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, bool& paltex, const u32* clut, const GSVector2i* lod, SourceRegion region);
@@ -1124,12 +1128,16 @@ public:
 	/// their blocks the identity of a block of that word, so no lookup reads them to find it. Call after the marks.
 	void NoteBlocksFilled(GSLocalMemory& mem, u32 first_page, u32 count, u32 word);
 
-	void Read(Target* t, const GSVector4i& r, bool force_synchronous = false);
+	void Read(Target* t, const GSVector4i& r);
 	void Read(Source* t, const GSVector4i& r);
-	/// Retires completed asynchronous downloads into the shadow. GS thread, VSync only.
-	void ProcessPendingDownloads();
-	/// Drops every queued asynchronous download (mode change, target flush, reset).
-	void DiscardPendingDownloads();
+	/// Around the InvalidateLocalMem() of a read for GSLateReads. If the EE does not wait for it, the target reads in
+	/// between are only sent off. False: too many are under way.
+	bool BeginLateRead(bool wait);
+	void EndLateRead(GSLateReads::Read&& read);
+	/// Hands the late reads that the GPU has finished to GSLateReads. At a VSync.
+	void PublishLateReads();
+	/// Drops every late read, under way or finished (mode change, target flush, reset).
+	void DiscardLateReads();
 	void RemoveAll(bool sources, bool targets, bool hash_cache);
 	/// Drops what RemoveAll() keeps from the device: the held words, unwritten, and the shared readback
 	/// buffers. For a device that is about to be destroyed.
@@ -1296,8 +1304,7 @@ public:
 	void InvalidateVideoMemSubTarget(GSTextureCache::Target* rt);
 	void RemoveTarget(Target* t);
 	void InvalidateVideoMem(const GSOffset& off, const GSVector4i& r, bool target = true);
-	bool InvalidateLocalMem(const GSOffset& off, const GSVector4i& r, bool full_flush = false,
-		bool force_synchronous = false);
+	bool InvalidateLocalMem(const GSOffset& off, const GSVector4i& r, bool full_flush = false);
 
 	/// Removes any sources which point to the specified target, except `keep`, the source a draw holds: when made from
 	/// `t` it stops pointing at `t` and keeps the texture it reads, taking `t`'s when it shares it, so that the draw can

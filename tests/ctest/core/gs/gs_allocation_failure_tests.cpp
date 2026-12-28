@@ -137,11 +137,11 @@ namespace
 		ASSERT_NE(t, nullptr);
 
 		Device().m_fail_downloads = true;
-		g_texture_cache->Read(t, t->m_valid, true);
+		g_texture_cache->Read(t, t->m_valid);
 		EXPECT_EQ(Device().m_downloads_refused, 1u);
 
 		Device().m_fail_downloads = false;
-		g_texture_cache->Read(t, t->m_valid, true);
+		g_texture_cache->Read(t, t->m_valid);
 		EXPECT_EQ(Device().m_downloads_made, 1u);
 	}
 
@@ -150,19 +150,22 @@ namespace
 	{
 		GSConfig.HWDownloadMode = GSHardwareDownloadMode::Asynchronous;
 		BringUp();
-		ASSERT_TRUE(m_gs->IsAsyncReadbackReady());
 		DrawFrame(false);
 		GSTextureCache::Target* const t = g_texture_cache->GetExactTarget(0, 10, GSTextureCache::RenderTarget, 0);
 		ASSERT_NE(t, nullptr);
 
 		Device().m_fail_downloads = true;
+		ASSERT_TRUE(g_texture_cache->BeginLateRead(false));
 		g_texture_cache->Read(t, t->m_valid);
 		EXPECT_EQ(Device().m_downloads_refused, 1u);
-		g_texture_cache->ProcessPendingDownloads();
+		g_texture_cache->EndLateRead({});
+		g_texture_cache->PublishLateReads();
 
 		Device().m_fail_downloads = false;
+		ASSERT_TRUE(g_texture_cache->BeginLateRead(false));
 		g_texture_cache->Read(t, t->m_valid);
 		EXPECT_EQ(Device().m_downloads_made, 1u);
-		g_texture_cache->ProcessPendingDownloads();
+		g_texture_cache->EndLateRead({});
+		g_texture_cache->PublishLateReads();
 	}
 } // namespace

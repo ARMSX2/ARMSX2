@@ -159,8 +159,7 @@ void GSRendererHW::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 	if (old_config.HWDownloadMode == GSHardwareDownloadMode::Asynchronous &&
 		GSConfig.HWDownloadMode != GSHardwareDownloadMode::Asynchronous)
 	{
-		// Nothing will ever retire these once the mode is off.
-		g_texture_cache->DiscardPendingDownloads();
+		g_texture_cache->DiscardLateReads();
 	}
 
 	GSRenderer::UpdateSettings(old_config);
@@ -211,9 +210,7 @@ void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 	if (GSTextureCache::IsHashMemoVerify()) [[unlikely]]
 		g_texture_cache->VerifyWriteStamps(m_mem);
 
-	// Retire whatever the GPU finished since the last frame. Runs unconditionally: after the
-	// mode is switched off there can still be a tail of queued downloads to drain.
-	g_texture_cache->ProcessPendingDownloads();
+	g_texture_cache->PublishLateReads();
 
 	if (GSConfig.LoadTextureReplacements || GSConfig.TextureUpscale != GSTextureUpscaleMode::Off)
 		GSTextureReplacements::ProcessAsyncLoadedTextures();
@@ -2998,7 +2995,7 @@ bool GSRendererHW::InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GS
 	{
 		const bool recursive_copy = (BITBLTBUF.SBP == BITBLTBUF.DBP) && (m_env.TRXDIR.XDIR == 2);
 		return g_texture_cache->InvalidateLocalMem(m_mem.GetOffset(BITBLTBUF.SBP, BITBLTBUF.SBW, BITBLTBUF.SPSM), r,
-			recursive_copy, m_force_synchronous_local_readback);
+			recursive_copy);
 	}
 	return true;
 }
@@ -3037,11 +3034,7 @@ void GSRendererHW::Move()
 		return;
 	}
 
-	// The CPU fallback below consumes the source out of local memory immediately, so it cannot
-	// work off a frame-old asynchronous snapshot. Only this uncommon fallback forces the read.
-	m_force_synchronous_local_readback = true;
 	GSRenderer::Move();
-	m_force_synchronous_local_readback = false;
 }
 
 u16 GSRendererHW::Interpolate_UV(float alpha, int t0, int t1)
@@ -4280,7 +4273,7 @@ bool GSRendererHW::TryDeferScratchCopy(bool no_rt, bool no_ds, bool& out_scratch
 				// A readback leaves out a target with uploads waiting.
 				if (!ot->Update())
 					return false;
-				g_texture_cache->Read(ot, ot->m_drawn_since_read, true);
+				g_texture_cache->Read(ot, ot->m_drawn_since_read);
 			}
 			if (m_date_chain_rt == ot->GetTexture())
 				m_date_chain_rt = nullptr;

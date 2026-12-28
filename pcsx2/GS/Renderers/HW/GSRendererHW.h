@@ -593,9 +593,6 @@ private:
 	u32 m_split_clear_color = 0;
 
 	bool m_userhacks_tcoffset = false;
-	// Set around the software Move() fallback: its source readback must not be deferred by
-	// GSHardwareDownloadMode::Asynchronous, because the blit consumes local memory right away.
-	bool m_force_synchronous_local_readback = false;
 	float m_userhacks_tcoffset_x = 0.0f;
 	float m_userhacks_tcoffset_y = 0.0f;
 
@@ -862,6 +859,8 @@ public:
 	GSTexture* GetFeedbackOutput(float& scale) override;
 	void InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r) override;
 	bool InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) override;
+	bool BeginLateRead(bool wait) override { return g_texture_cache->BeginLateRead(wait); }
+	void EndLateRead(GSLateReads::Read&& read) override { g_texture_cache->EndLateRead(std::move(read)); }
 	void Move() override;
 	void Draw() override;
 

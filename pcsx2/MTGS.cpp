@@ -5,6 +5,7 @@
 #include "DebugTools/PinePacket.h"
 #include "EECycleRateSampler.h"
 #include "GS.h"
+#include "GS/GSLateReads.h"
 #include "GSPace.h"
 #include "Gif_Unit.h"
 #include "MTGS.h"
@@ -67,6 +68,7 @@ namespace MTGS
 	static u8* GetDataPacketPtr();
 
 	static void SetEvent();
+	static void WaitForReadFIFO();
 
 	alignas(__cachelinesize) BufferedData RingBuffer;
 
@@ -500,12 +502,23 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 {
 	if (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSIsHardwareRenderer())
 	{
-		// Hand back the CPU-side shadow of GS memory immediately; the ordered GS-thread command
-		// below schedules the real GPU download, which refreshes that shadow a few frames later.
-		// The EE thread never waits on the GS thread here.
-		GSReadLocalMemoryUnsync(mem, qwc, vif1.BITBLTBUF._u64, vif1.TRXPOS._u64, vif1.TRXREG._u64);
-		SendSimplePacket(Command::AsyncReadFIFO, static_cast<int>(qwc), 0, 0);
-		SetEvent();
+		// The game gets an older copy of what it reads, and the GS thread makes a new one for a later field. Only a
+		// read without a copy waits.
+		GSLateReads::Read read = {{vif1.BITBLTBUF._u64}, {vif1.TRXPOS._u64}, {vif1.TRXREG._u64}};
+		read.field = g_FrameCount;
+		const GSLateReads::Answer answer = GSLateReads::Take(mem, qwc, read);
+		if (answer == GSLateReads::Answer::Continued)
+			return;
+
+		const bool wait = answer == GSLateReads::Answer::Wait;
+		SendSimplePacket(Command::LateRead, static_cast<int>(read.number), static_cast<int>(read.field), wait);
+		if (wait)
+		{
+			WaitForReadFIFO();
+			GSLateReads::TakeWaited(mem, qwc);
+		}
+		else
+			SetEvent();
 		return;
 	}
 
@@ -525,7 +538,11 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	}
 
 	SendPointerPacket(Command::InitAndReadFIFO, qwc, mem);
+	WaitForReadFIFO();
+}
 
+void MTGS::WaitForReadFIFO()
+{
 	// The answer usually comes back within tens of microseconds, and games that read GS memory read it
 	// in bursts (SOCOM II probes 179 positions a frame, The Punisher 18): spin for it before sleeping,
 	// as the GS thread does for the next packet after serving one (s_read_fifo_served). Sleeping on
@@ -747,18 +764,10 @@ void MTGS::MainLoop()
 							s_read_fifo_served = true;
 							break;
 
-						case Command::AsyncReadFIFO:
-						{
-							// The EE thread already took its answer from the shadow; this only
-							// exists to issue the GPU download that refreshes it. The result goes
-							// into a scratch buffer (some GS formats write one quadword past the
-							// requested transfer size, hence the +1).
-							MTGS_LOG("(MTGS Packet Read) ringtype=AsyncFifo, size=%d", tag.data[0]);
-							static thread_local std::vector<u8> async_fifo_buffer;
-							async_fifo_buffer.resize((static_cast<size_t>(tag.data[0]) + 1) * 16);
-							GSInitAndReadFIFO(async_fifo_buffer.data(), tag.data[0]);
-						}
-						break;
+						case Command::LateRead:
+							GSLateRead(tag.data[0], tag.data[1], tag.data[2] != 0);
+							s_read_fifo_served |= tag.data[2] != 0;
+							break;
 
 #ifdef PCSX2_DEVBUILD
 						default:

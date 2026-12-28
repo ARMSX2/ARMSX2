@@ -265,19 +265,6 @@ GSState::GSState(GSBackQueue::Channel* shared_chan, bool is_front_parser)
 	memset(&m_v, 0, sizeof(m_v));
 	memset(m_mem.m_vm8, 0, m_mem.m_vmsize);
 
-	// Hardware renderers only: the SW renderer never issues GPU downloads, so there is
-	// nothing to shadow and MTGS::InitAndReadFIFO keeps taking the synchronizing path.
-	// InitAndReadFIFO makes the same test. It counts the null renderer as hardware, and it follows a
-	// switch between software and hardware, which GSConfig.Renderer does not. Without the shadow the
-	// EE thread would read m_mem while uploads go into it.
-	// The front parser object is skipped as well — it borrows the back's shadow through
-	// m_mem_target, so allocating one here would cost a GS-memory-sized copy nobody reads.
-	if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSIsHardwareRenderer() &&
-		!is_front_parser)
-	{
-		EnsureAsyncReadbackMemory();
-	}
-
 	m_v.RGBAQ.Q = 1.0f;
 
 	PRIM = &m_env.PRIM;
@@ -1512,24 +1499,6 @@ void GSState::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 	// change rather than listing which changes matter. GS.cpp updates the renderer before the
 	// front parser, so the front copies a grid that is already current.
 	SetCullGrid(EngineCullGrid());
-
-	// Only the object owning local memory owns the shadow. UpdateSettings runs on both halves
-	// of the pipelined split (GS.cpp), and the front's accessors all resolve to the back, so
-	// letting it through here would re-seed a copy nobody reads on every settings change.
-	if (m_mem_target == this)
-	{
-		if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSIsHardwareRenderer())
-		{
-			if (old_config.HWDownloadMode != GSHardwareDownloadMode::Asynchronous || !m_async_readback_mem)
-				EnsureAsyncReadbackMemory();
-		}
-		else if (old_config.HWDownloadMode == GSHardwareDownloadMode::Asynchronous)
-		{
-			// The allocation is deliberately kept (the EE thread may be mid-read), but stop
-			// publishing into it so a later re-enable always re-seeds from live memory.
-			m_async_readback_ready.store(false, std::memory_order_release);
-		}
-	}
 
 	if (
 		GSConfig.AutoFlushSW != old_config.AutoFlushSW ||
@@ -4190,8 +4159,6 @@ void GSState::ExecTransferRecord(const GSBackQueue::TransferRecord& rec)
 	GIFRegBITBLTBUF blit = rec.blit;
 	GIFRegTRXPOS pos = rec.pos;
 	GIFRegTRXREG reg = rec.reg;
-	const int async_start_x = m_exec_tr_x;
-	const int async_start_y = m_exec_tr_y;
 	// The writers take the address from rec.blit but, in some paths, the swizzle from rec.env_blit.DPSM, so if the
 	// two differ either layout counts, here and for the marks below.
 	{
@@ -4207,21 +4174,6 @@ void GSState::ExecTransferRecord(const GSBackQueue::TransferRecord& rec)
 	m_mem.MarkPagesWritten(m_mem.GetOffset(rec.blit.DBP, rec.blit.DBW, rec.blit.DPSM), rec.rect);
 	if (rec.env_blit.DPSM != rec.blit.DPSM)
 		m_mem.MarkPagesWritten(m_mem.GetOffset(rec.blit.DBP, rec.blit.DBW, rec.env_blit.DPSM), rec.rect);
-
-	// This EE upload is authoritative: replay it into the shadow and bump the covered
-	// pages so an already-queued (older) GPU download can't roll them back.
-	if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && m_async_readback_mem)
-	{
-		GIFRegBITBLTBUF async_blit = rec.blit;
-		GIFRegTRXPOS async_pos = rec.pos;
-		GIFRegTRXREG async_reg = rec.reg;
-		int async_x = async_start_x;
-		int async_y = async_start_y;
-		const std::lock_guard lock(m_async_readback_mutex);
-		wi(*m_async_readback_mem, async_x, async_y, rec.payload, rec.len, async_blit, async_pos, async_reg);
-		MarkAsyncReadbackPagesWritten(
-			m_async_readback_mem->GetOffset(rec.blit.DBP, rec.blit.DBW, rec.blit.DPSM), r);
-	}
 
 	g_perfmon.Put(GSPerfMon::Swizzle, rec.stat_len);
 	// The executing object counts the same slice stream the submitter did, so
@@ -5059,6 +5011,31 @@ void GSState::InitReadFIFO(u8* mem, int len)
 	}
 }
 
+void GSState::LateRead(u32 number, u32 field, bool wait)
+{
+	DrainBackQueue();
+	if (m_env.TRXDIR.XDIR == 3)
+		return;
+
+	// This may flush pending draws into records, which must land before the read.
+	CheckWriteOverlap(false, true);
+	DrainBackQueue();
+
+	GSLateReads::Read read = {m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG, number, field};
+	const GSVector4i r = GSVector4i(read.pos.SSAX, read.pos.SSAY).xyxy() + GSVector4i(0, 0, read.reg.RRW, read.reg.RRH);
+	if (m_mem_target->BeginLateRead(wait))
+	{
+		m_mem_target->InvalidateLocalMem(read.blit, r);
+		m_mem_target->m_mem.BeforeAccess(read.blit.SBP, read.blit.SBW, read.blit.SPSM, r);
+		read.ReadFrom(m_mem_target->m_mem);
+		m_mem_target->EndLateRead(std::move(read));
+	}
+	m_env.TRXDIR.XDIR = 3;
+
+	if (GSDumpBase* dump = GetDumpSink())
+		dump->ReadFIFO(((r.width() * r.height() * GSLocalMemory::m_psm[m_env.BITBLTBUF.SPSM].trbpp + 7) / 8 + 15) / 16);
+}
+
 // NOTE: called from outside MTGS
 void GSState::Read(u8* mem, int len)
 {
@@ -5247,15 +5224,6 @@ void GSState::Move()
 
 	m_mem.Move(m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
 
-	// Same reasoning as the EE upload path: the move is authoritative for its destination
-	// pages, so replay it and bump their generations to fence off older in-flight downloads.
-	if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && m_async_readback_mem)
-	{
-		const std::lock_guard lock(m_async_readback_mutex);
-		m_async_readback_mem->Move(m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
-		MarkAsyncReadbackPagesWritten(m_mem.GetOffset(m_env.BITBLTBUF.DBP, m_env.BITBLTBUF.DBW, m_env.BITBLTBUF.DPSM), r);
-	}
-
 	m_env.TRXDIR.XDIR = 3;
 }
 
@@ -5273,20 +5241,13 @@ void GSState::ReadLocalMemoryUnsync(u8* mem, int qwc, GIFRegBITBLTBUF BITBLTBUF,
 {
 	// Deliberately does NOT drain the back queue. This runs on the EE thread, and
 	// the queue's empty-wait admits exactly one waiter — the MTGS thread, which is
-	// already using it (DrainBackQueue, for one in the InitReadFIFO that services
-	// the very AsyncReadFIFO packet this function queues). Two waiters and one of
-	// them never wakes: a hard hang in Release, where the assert inside
-	// WaitForEmpty is compiled out.
+	// already using it (DrainBackQueue). Two waiters and one of them never wakes:
+	// a hard hang in Release, where the assert inside WaitForEmpty is compiled out.
 	//
-	// Nothing is lost by leaving it out. The Asynchronous path below reads the
-	// shadow copy under m_async_readback_mutex, which is the real synchronization
-	// point and is published by the GS thread; a drain adds nothing and would stall
-	// the EE thread on the GS thread, which is exactly what the mode exists to
-	// avoid. The Unsynchronized path races the renderer's local-memory writes by
-	// definition — a drain narrows that window without closing it, since MTGS can
-	// queue another record the instant it returns. GS.cpp caps the staleness the
-	// real way, by refusing the pipelined front-object split whenever HW downloads
-	// are read from the EE thread.
+	// The read races the renderer's local-memory writes by definition — a drain
+	// narrows that window without closing it, since MTGS can queue another record
+	// the instant it returns. GS.cpp caps the staleness the real way, by refusing
+	// the pipelined front-object split for this mode.
 
 	const int w = TRXREG.RRW;
 	const int h = TRXREG.RRH;
@@ -5309,92 +5270,13 @@ void GSState::ReadLocalMemoryUnsync(u8* mem, int qwc, GIFRegBITBLTBUF BITBLTBUF,
 
 	if (tb.start == 0)
 	{
-		if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && IsAsyncReadbackReady())
-		{
-			// Only hold the CPU mutex while taking a coherent snapshot of the shadow. GPU
-			// completion is polled on the GS thread before anything is published into it, so
-			// this never waits on a fence and never stalls the EE thread.
-			const std::lock_guard lock(GetAsyncReadbackMutex());
-			GetAsyncReadbackMemory().ReadImageX(tb.x, tb.y, tb.buff, tb.total, BITBLTBUF, TRXPOS, TRXREG);
-		}
-		else
-		{
-			m_mem_target->m_mem.ReadImageX(tb.x, tb.y, tb.buff, tb.total, BITBLTBUF, TRXPOS, TRXREG);
-		}
+		m_mem_target->m_mem.ReadImageX(tb.x, tb.y, tb.buff, tb.total, BITBLTBUF, TRXPOS, TRXREG);
 		tb.start = tb.total;
 	}
 
 	// Update() holds the end of this read inside tb.total, which is at most the size of the buffer.
 	memcpy(mem, &tb.buff[tb.end], len);
 	tb.end += len;
-}
-
-bool GSState::EnsureAsyncReadbackMemory()
-{
-	if (!m_async_readback_mem)
-	{
-		m_async_readback_mem = std::make_unique<GSLocalMemory>();
-		if (!m_async_readback_mem)
-			return false;
-
-		Console.WriteLn("GS: asynchronous HW download shadow allocated (%u KB).",
-			static_cast<unsigned>(m_async_readback_mem->m_vmsize / 1024));
-	}
-
-	SyncAsyncReadbackMemory();
-	m_async_readback_ready.store(true, std::memory_order_release);
-	return true;
-}
-
-void GSState::SyncAsyncReadbackMemory()
-{
-	if (!m_async_readback_mem)
-		return;
-
-	const std::lock_guard lock(m_async_readback_mutex);
-	std::memcpy(m_async_readback_mem->m_vm8, m_mem.m_vm8, m_mem.m_vmsize);
-	m_async_readback_page_generations.fill(++m_async_readback_generation);
-}
-
-void GSState::MarkAsyncReadbackPagesWritten(const GSOffset& offset, const GSVector4i& rect)
-{
-	const u64 generation = ++m_async_readback_generation;
-	offset.loopPages(rect, [this, generation](u32 page) {
-		m_async_readback_page_generations[page] = generation;
-	});
-}
-
-std::array<u64, GS_MAX_PAGES> GSState::CaptureAsyncReadbackPageGenerations()
-{
-	GSState* const target = m_mem_target;
-	const std::lock_guard lock(target->m_async_readback_mutex);
-	return target->m_async_readback_page_generations;
-}
-
-bool GSState::AreAsyncReadbackPagesCurrent(const std::array<u64, GS_MAX_PAGES>& generations,
-	const GIFRegTEX0& TEX0, const GSVector4i& rect)
-{
-	GSState* const target = m_mem_target;
-	if (!target->m_async_readback_mem)
-		return false;
-
-	const std::lock_guard lock(target->m_async_readback_mutex);
-	bool current = true;
-	target->m_async_readback_mem->GetOffset(TEX0.TBP0, TEX0.TBW, TEX0.PSM)
-		.loopPages(rect, [target, &generations, &current](u32 page) {
-			current &= (target->m_async_readback_page_generations[page] == generations[page]);
-		});
-	return current;
-}
-
-void GSState::MarkAsyncReadbackPagesWrittenLocked(const GIFRegTEX0& TEX0, const GSVector4i& rect)
-{
-	GSState* const target = m_mem_target;
-	if (!target->m_async_readback_mem)
-		return;
-
-	target->MarkAsyncReadbackPagesWritten(
-		target->m_async_readback_mem->GetOffset(TEX0.TBP0, TEX0.TBW, TEX0.PSM), rect);
 }
 
 void GSState::PurgeTextureCache(bool sources, bool targets, bool hash_cache)
@@ -5888,9 +5770,7 @@ int GSState::Defrost(const freezeData* fd)
 	ReadState(m_mem_target->m_mem.m_vm8, data, m_mem_target->m_mem.m_vmsize);
 	m_mem_target->m_mem.MarkAllPagesWritten();
 
-	// Local memory was replaced wholesale — re-seed the asynchronous shadow (and bump every
-	// page generation, retiring any download still in flight from before the load).
-	m_mem_target->SyncAsyncReadbackMemory();
+	GSLateReads::Clear();
 
 	// Split front: seed the back's executor cursor from the restored m_tr.x/y
 	// so a resumed mid-transfer continues where the savestate left off.

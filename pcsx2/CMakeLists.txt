@@ -758,6 +758,7 @@ set(pcsx2GSSources
 	GS/GSPerfMon.cpp
 	GS/GSPng.cpp
 	GS/GSRingHeap.cpp
+	GS/GSLateReads.cpp
 	GS/GSState.cpp
 	GS/GSTables.cpp
 	GS/GSUtil.cpp
@@ -846,6 +847,7 @@ set(pcsx2GSHeaders
 	GS/GSPng.h
 	GS/GSRingHeap.h
 	GS/GSSpriteCover.h
+	GS/GSLateReads.h
 	GS/GSState.h
 	GS/GSVertexKick.h
 	GS/GSVertexKickKernel.h
