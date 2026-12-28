@@ -19,6 +19,7 @@
 #include "common/SmallString.h"
 
 #include <algorithm>
+#include <utility>
 #include <atomic>
 
 #include "fmt/format.h"
@@ -5597,9 +5598,26 @@ bool GSTextureCache::InvalidateLocalMem(
 			tex.TBW == bw && tex.PSM == psm && read_start >= bp && read_end >= bp && read_end <= t->EndBlock());
 	};
 
-	// Another read of this field has brought the target's pixels into local memory, and nothing was uploaded since.
-	const auto has_its_pixels = [](const Target* t) {
-		return t->m_read_frame == g_perfmon.GetFrame() && t->m_drawn_since_read.rempty() && t->m_dirty.empty();
+	// Whether a rectangle of the target lies under this read. Where the read's place in the target cannot be told, any does.
+	const auto is_here = [&](Target* t, const GSVector4i& rect) {
+		const GIFRegTEX0& tex = t->m_TEX0;
+		if (GSLocalMemory::m_psm[psm].depth != GSLocalMemory::m_psm[tex.PSM].depth ||
+			!CanTranslate(bp, bw, psm, r, tex.TBP0, tex.PSM, tex.TBW))
+			return true;
+		return !TranslateAlignedRectByPage(t, bp, psm, bw, r, true).rintersect(rect).rempty();
+	};
+
+	// Another read of this field has brought the target's pixels here into local memory, and nothing was uploaded since.
+	const auto has_its_pixels = [&](Target* t) {
+		return t->m_read_frame == g_perfmon.GetFrame() && t->m_drawn_since_read.rempty() && t->m_dirty.empty() &&
+			is_here(t, t->m_read_rect);
+	};
+
+	// A read may fetch all that was drawn in the target. What was drawn elsewhere does not make this place a drawn one.
+	const auto read_target = [&](Target* t, const GSVector4i& rect) {
+		const bool drawn = std::exchange(m_target_read, false);
+		Read(t, rect);
+		m_target_read = drawn || (m_target_read && is_here(t, rect));
 	};
 
 	// Every target read this request makes shares one GPU round trip.
@@ -5730,7 +5748,7 @@ bool GSTextureCache::InvalidateLocalMem(
 					else
 						SetBurstFirstRead(t, t->m_first_read_rect, true);
 
-					Read(t, draw_rect);
+					read_target(t, draw_rect);
 
 					// The pixels of a late read do not come into local memory: for it the target is as unread as before.
 					if (m_late_read_open)
@@ -5920,7 +5938,7 @@ bool GSTextureCache::InvalidateLocalMem(
 				else
 					SetBurstFirstRead(t, t->m_first_read_rect, true);
 
-				Read(t, targetr);
+				read_target(t, targetr);
 
 				// Try to cut down how much we read next, if we can.
 				// Fatal Frame reads in vertical strips, SOCOM 2 does horizontal, so we can handle that below.
@@ -8859,6 +8877,7 @@ GSTextureCache::ReadIssue GSTextureCache::IssueRead(Target* t, const GSVector4i&
 		return ReadIssue::None;
 	}
 
+	t->m_read_rect = t->m_read_frame == g_perfmon.GetFrame() ? t->m_read_rect.runion(r) : r;
 	t->m_read_frame = g_perfmon.GetFrame();
 	op.t = t;
 	op.TEX0 = TEX0;

@@ -449,6 +449,7 @@ public:
 		bool m_end_of_valid_known = false;
 		GSVector4i m_drawn_since_read{};
 		int m_read_frame = -1; ///< the last frame in which a read brought pixels of it into local memory
+		GSVector4i m_read_rect{}; ///< around all that the reads of that frame brought in
 		/// The buffer width m_drawn_since_read was drawn with, 0 when there were several. Rows drawn with another width than the
 		/// target has now belong to other pages than a readback writes them to.
 		u32 m_drawn_width = 0;

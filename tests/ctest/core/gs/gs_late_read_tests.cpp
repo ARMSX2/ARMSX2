@@ -436,6 +436,25 @@ namespace
 		}
 	}
 
+	// A read that waits brings in what the GS has drawn elsewhere in the picture. That does not make the game's own square
+	// a drawn one, also when the target has taken the upload over before.
+	TEST_F(LateRead, AnUploadBesideWhatAReadHasFetchedIsTheNewestOne)
+	{
+		const GSVector4i own(320, 200, 384, 208);
+		Draw(FRAME, 1);
+		g_texture_cache->InvalidateLocalMem(m_gs->m_mem.GetOffset(kBP, kBW, PSMCT32), FRAME);
+		for (u32 i = 0; i < 12; i++)
+		{
+			EndField();
+			Upload(own, 5000 + i);
+			ASSERT_TRUE(g_texture_cache->GetExactTarget(kBP, kBW, GSTextureCache::RenderTarget, kBP)->Update());
+			Draw(SQUARE, 1000 + i);
+			Read(SQUARE);
+			EXPECT_EQ(m_waited, i == 0) << "field " << i;
+			EXPECT_EQ(Read(own).front(), 5000 + i) << "field " << i;
+		}
+	}
+
 	// Two ways lead from a rectangle to a target that it lies inside. Its pixels are fetched once.
 	TEST_F(LateRead, ATargetIsDownloadedOnce)
 	{
