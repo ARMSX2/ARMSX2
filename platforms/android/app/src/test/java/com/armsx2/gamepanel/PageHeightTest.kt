@@ -88,6 +88,9 @@ class PageHeightTest {
         PanelGame.FatalFrame to frame(
             Field.Health to 500, Field.Capacity to 500, Field.Held to 3, Field.Clip to 99, Field.Score to 99999999,
         ).put(0, 99, 99, 99, 99, 99, 99, 99, 1, 3, 3, 3, 10000, 9999),
+        PanelGame.KungFuPanda to frame(
+            Field.Health to 100, Field.Energy to 100, Field.Money to 9999999, Field.Scene to 0xc2065931.toInt(),
+        ),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

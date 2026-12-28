@@ -107,6 +107,7 @@ add_pcsx2_test(core_test
 	jak_tests.cpp
 	jak_x_tests.cpp
 	katamari_tests.cpp
+	kung_fu_panda_tests.cpp
 	fatal_frame_tests.cpp
 	smack_down_tests.cpp
 	budokai_tests.cpp
