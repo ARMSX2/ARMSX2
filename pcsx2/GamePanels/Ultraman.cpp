@@ -97,6 +97,28 @@ namespace GamePanels
 			return true;
 		}
 
+		std::vector<Switch> UltramanSwitches(const Memory& m)
+		{
+			// Removing these draws or shrinking their quads changes the blurred background.
+			// Pass zero for sprite opacity and keep the geometry and transfers intact.
+			const u32 keep = Cockpit(m) ? 0 : Bit(Item::Other);
+			const u32 bars = Bit(Item::Health) | keep;
+			constexpr u32 clear = 0xafa00058; // sw zero, 0x58(sp)
+			const Switch words[] = {
+				{bars, 0x248338, ~0u, clear, 0xafb50058}, // names
+				{bars, 0x24843c, ~0u, clear, 0xafb40058},
+				{bars, 0x24a0b0, ~0u, clear, 0xafae0058}, // backing, frame and shade
+				{bars, 0x24a374, ~0u, clear, 0xafac0058},
+				{bars, 0x24a4c0, ~0u, clear, 0xafad0058},
+				{bars, 0x24a5e8, ~0u, clear, 0xafad0058}, // life and lit tips
+				{bars, 0x24a67c, ~0u, clear, 0xafad0058},
+				{bars, 0x24a754, ~0u, clear, 0xafaf0058},
+				{bars, 0x24a810, ~0u, clear, 0xafa20058},
+				{Bit(Item::Clock) | keep, 0x24abb8, ~0u, clear, 0xafb20058},
+			};
+			return FixedSwitches(m, words);
+		}
+
 		// The two transfer lists point to the first palette and to the pixels. Skip the headers on each transfer.
 		template <u32 Slot, u32 Palette>
 		bool FindSheet(Bytes memory, Texture& t)
@@ -130,5 +152,5 @@ namespace GamePanels
 		};
 	} // namespace
 
-	constexpr Panel ULTRAMAN_PANEL = {.read = ReadUltraman, .memory = SHEETS};
+	constexpr Panel ULTRAMAN_PANEL = {.read = ReadUltraman, .memory = SHEETS, .switches = UltramanSwitches};
 } // namespace GamePanels

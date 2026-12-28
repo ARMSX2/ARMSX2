@@ -14,6 +14,11 @@ internal class UltramanGauges : GameGauges() {
     private fun Pictures.hasBars() =
         "life" in this && "red" in this && "blue" in this && "damage" in this && "flash" in this && "names" in this
 
+    override fun draws(pictures: Pictures): Set<Item> = buildSet {
+        if (pictures.hasBars()) add(Item.Health)
+        if ("clock" in pictures && "warning" in pictures && "urgent" in pictures) add(Item.Clock)
+    }
+
     private val groundPaint = Paint().apply {
         shader = LinearGradient(320f, -80f, 960f, 880f, 0xff292d54.toInt(), NAVY, Shader.TileMode.CLAMP)
     }

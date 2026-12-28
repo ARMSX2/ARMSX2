@@ -16,7 +16,7 @@ namespace
 	constexpr u32 FIGHT = 0x600000, COCKPIT = 0x700000, BARS = 0x704000, NAMES = 0x705000, TIMER = 0x706000;
 	constexpr u32 PARTS[] = {BARS, NAMES, TIMER};
 
-	GuestMemory Match()
+	GuestMemory Match(u32 moved = 0)
 	{
 		GuestMemory mem;
 		mem.Put(0x314d40, FIGHT);
@@ -59,6 +59,16 @@ namespace
 			mem.Put(0x32c6a4 + i * 24, 16u);
 		}
 		mem.Put<u8>(BARS + 0x53, 1);
+		const bool bars = moved & Bit(Item::Health);
+		mem.Put(0x248338, bars ? 0xafa00058u : 0xafb50058u);
+		mem.Put(0x24843c, bars ? 0xafa00058u : 0xafb40058u);
+		mem.Put(0x24a0b0, bars ? 0xafa00058u : 0xafae0058u);
+		mem.Put(0x24a374, bars ? 0xafa00058u : 0xafac0058u);
+		for (u32 address : {0x24a4c0, 0x24a5e8, 0x24a67c})
+			mem.Put(address, bars ? 0xafa00058u : 0xafad0058u);
+		mem.Put(0x24a754, bars ? 0xafa00058u : 0xafaf0058u);
+		mem.Put(0x24a810, bars ? 0xafa00058u : 0xafa20058u);
+		mem.Put(0x24abb8, moved & Bit(Item::Clock) ? 0xafa00058u : 0xafb20058u);
 		return mem;
 	}
 } // namespace
@@ -160,9 +170,31 @@ TEST(Ultraman, RefusesMenusMissingPartsAndInvalidRanges)
 	reject(FIGHT + 0x1ba4, 181u);
 }
 
-TEST(Ultraman, KeepsTheGamesOwnDisplayIntact)
+TEST(Ultraman, ChangesOnlySpriteOpacityAndRestoresItOnPause)
 {
 	auto mem = Match();
+	ExpectTheReaderDoesNotNotice(GAME, mem.Bytes());
+	OwnDisplay display;
+	const u32 both = Bit(Item::Health) | Bit(Item::Clock);
+	for (u32 items : {Bit(Item::Health), Bit(Item::Clock), both})
+	{
+		ASSERT_TRUE(display.Update(GAME, mem.Bytes(), items, false));
+		EXPECT_EQ(mem.Bytes(), Match(items).Bytes());
+	}
+	mem.Put<u8>(FIGHT + 0xcd, 1);
+	ASSERT_TRUE(display.Update(GAME, mem.Bytes(), both, false));
+	auto paused = Match();
+	paused.Put<u8>(FIGHT + 0xcd, 1);
+	EXPECT_EQ(mem.Bytes(), paused.Bytes());
+	auto loaded = Match(both);
+	AfterLoading().PutBack(GAME, loaded.Bytes());
+	EXPECT_EQ(loaded.Bytes(), Match().Bytes());
+}
+
+TEST(Ultraman, LeavesAnUnrecognizedSpriteRoutineAlone)
+{
+	auto mem = Match();
+	mem.Put(0x24a67c, 0);
 	const auto before = mem.Bytes();
 	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ~0u, false));
 	EXPECT_EQ(mem.Bytes(), before);
