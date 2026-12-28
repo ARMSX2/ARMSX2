@@ -734,6 +734,105 @@ namespace
 	}
 } // namespace
 
+TEST(FatalFrame3, ProjectZeroReadsTheSameRoomBagAndCamera)
+{
+	const Game europe = Identify("SLES-53825", 0x23B754F4);
+	ASSERT_NE(europe, Game::None);
+	EXPECT_EQ(Identify("SLES-53825", 0x2ADBA7BC), Game::None);
+	GuestMemory mem = Walking();
+	mem.Put(0x325278, 7400);
+	mem.Put(0x36ffd8, LAMP);
+	mem.Put(LAMP + 0x10, 1);
+	mem.Put(LAMP + 0x14, 1);
+	mem.Put(LAMP + 0x1c, 52.0f);
+	mem.Put<u8>(0x3e50b8, 3);
+	mem.Put<u16>(PEOPLE + 0x268, 4);
+	mem.Put<u8>(CAMERA_AT + 14, 3);
+	mem.Put(STATES + 8, 9);
+	mem.Put<u8>(RoomRow(6) + 10, 0x11);
+	Frame expected = mem.Read(GAME);
+	ASSERT_EQ(expected[Valid], 1);
+	ASSERT_EQ(expected[TormentedCandle], 3);
+	ASSERT_EQ(expected[TormentedFlash], 4);
+	ASSERT_EQ(expected[Room], 6);
+	const auto copy = [&](u32 from, u32 to, u32 length = 4) {
+		std::memcpy(&mem.Bytes()[to], &mem.Bytes()[from], length);
+	};
+	copy(0x325260, 0x327550, 0x48);
+	copy(PEOPLE, 0x32f4a0, PERSON_SIZE);
+	mem.Put(0x32758c, 0x32f4a0);
+	copy(COUNTS, 0x328fe0, 2 * TORMENTED_THINGS);
+	copy(PLACE, 0x3f16d0, 12);
+	copy(0x36e640, 0x370fb0);
+	copy(0x36b28c, 0x36dbe4);
+	copy(STATES, 0x39374c, 12);
+	copy(0x370e68, 0x373820);
+	copy(0x3e50b8, 0x3e7b58);
+	copy(CAMERA_AT, 0x3e7ce4, 0x70);
+	copy(0x36ffd8, 0x372960);
+	for (u32 i = 0; i < PARTS; i++)
+		mem.Put(0x3252b0 + i * 32 + 0x1c, PartOf(i));
+	for (const u32 at : {0x325260u, 0x325278u, COUNTS + 16, PLACE + 8, 0x36e640u, 0x36b28cu, STATES + 8, 0x370e68u, 0x3e50b8u, CAMERA_AT + 14, 0x36ffd8u})
+		mem.Put(at, 0);
+	expected[Id] = static_cast<s32>(europe);
+	EXPECT_EQ(mem.Read(europe), expected);
+	ExpectInvalid(mem, GAME, "other disc");
+	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
+	ExpectRejected<u8>(mem, europe, 0x327595, 1, "film");
+	ExpectRejected(mem, europe, 0x32758c, PEOPLE, "wrong player");
+	mem.Put<u8>(0x3e7df0, 1);
+	EXPECT_EQ(mem.Read(europe)[Held], -1);
+}
+
+TEST(FatalFrame3, ProjectZeroUsesTheEuropeanArchiveIndex)
+{
+	const Game europe = Identify("SLES-53825", 0x23B754F4);
+	ASSERT_NE(europe, Game::None);
+	constexpr u32 archive = 412000, directory = 0x1886c;
+	Disc disc;
+	auto& volume = disc.Add(16, 2048);
+	PutText(volume, 1, "CD001");
+	PutAt(volume, 158, 20u);
+	PutAt(volume, 166, 2048u);
+	auto& root = disc.Add(20, 2048);
+	const auto entry = [&](size_t at, std::string_view name, u32 sector, u32 size) {
+		root[at] = 64;
+		PutAt(root, at + 2, sector);
+		PutAt(root, at + 10, size);
+		root[at + 32] = static_cast<u8>(name.size());
+		PutText(root, at + 33, name);
+	};
+	entry(0, "ZERO3.FHD;1", 30, 0x4758b);
+	entry(64, "IMG_BD.BIN;1", archive, 0xb0000000);
+	struct Record
+	{
+		u32 id, sector, size;
+	};
+	const std::map<u32, Record> records = {
+		{MAPS, {4871, 0x103370, 262272}}, {ROOMS, {3849, 0x72c, 1532}}, {ORIGINS, {3850, 0x72d, 592}}, {THINGS, {42, 0xf8b4b, 2732688}},
+		{STATUS, {4555, 0x103fd2, 42384}}, {MENU, {4550, 0x103f6a, 41056}}, {WALL, {4672, 0x1044ce, 152208}}, {PAPER, {4861, 0x10335c, 34064}},
+		{DISPLAY, {2760, 0x260, 298192}}, {LETTERS, {2758, 0x1b8, 234112}}, {TEXTS, {2769, 0x664, 354938}}};
+	auto& index = disc.Add(30, directory);
+	for (const auto& [sector, record] : records)
+	{
+		PutAt(index, 0x10fbc + record.id * 4, record.sector);
+		PutAt(index, 0x970c + record.id * 4, record.size * 2);
+		auto& file = disc.Add(archive + record.sector, 0) = GameFiles().at(sector);
+		file.resize(record.size);
+		if (record.size == EXPECTED.at(sector).size)
+			ForceChecksum(file, EXPECTED.at(sector).checksum);
+	}
+	ForceChecksum(index, 0x5ba11bb2);
+	Collector out;
+	ASSERT_TRUE(PublishDisc(europe, disc.Reader(), out.Sink(), 0));
+	for (const char* name : NAMES)
+		EXPECT_GT(Named(out, name).width, 0) << name;
+	index[100] ^= 1;
+	Collector wrong;
+	EXPECT_FALSE(PublishDisc(europe, disc.Reader(), wrong.Sink(), 0));
+	EXPECT_TRUE(wrong.pictures.empty());
+}
+
 TEST(FatalFrame3, TakesItsGaugesOffTheScreen)
 {
 	ExpectTheReaderDoesNotNotice(GAME, WithDisplay().Bytes());

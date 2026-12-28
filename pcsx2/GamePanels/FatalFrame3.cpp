@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Fatal Frame III: The Tormented, the US disc.
+// Fatal Frame III: The Tormented (US) and Project Zero 3 (Europe).
 
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
@@ -19,15 +19,25 @@ namespace GamePanels
 	{
 		// ---- The disc ----
 
-		constexpr u32 ARCHIVE = 300390; // the sector where the file with nearly everything begins
-		constexpr Extent MAPS = {ARCHIVE + 0xe6ca8, 262272, 0x0ff04a73}; // the sheets of all floors, one after the other
-		constexpr Extent ROOMS_FILE = {ARCHIVE + 0x34d, 1532, 0x5eb61b26}, ORIGINS_FILE = {ARCHIVE + 0x34e, 592, 0x91702a76};
-		constexpr Extent THINGS = {ARCHIVE + 0xe03a0, 2732688, 0xa776334a}; // the pictures of all things in the bag
-		constexpr Extent PAPER = {ARCHIVE + 0xe6c94, 34064, 0xbeae6fc8}; // what the game's map lies on
-		constexpr Extent STATUS = {ARCHIVE + 0xe789e, 42384, 0x68421542}, MENU = {ARCHIVE + 0xe788a, 40928, 0x383f847e};
-		constexpr Extent WALL = {ARCHIVE + 0xe79fe, 150704, 0x0e168375};
-		constexpr Extent DISPLAY = {ARCHIVE + 0x1ce, 298192, 0x23ff3990}; // the pictures of the game's own gauges
-		constexpr Extent LETTERS = {ARCHIVE + 0x127, 232192, 0x93f24c1c}, TEXTS = {ARCHIVE + 0x28b, 344414, 0xbe811b14};
+		// The US disc has fixed sectors. On the European disc these are entries of ZERO3.FHD.
+		struct File
+		{
+			Extent us;
+			u32 entry;
+			u32 translated_size = 0;
+		};
+		constexpr u32 ARCHIVE = 300390;
+		constexpr File MAPS{{ARCHIVE + 0xe6ca8, 262272, 0x0ff04a73}, 4871}; // the sheets of all floors, one after the other
+		constexpr File ROOMS_FILE{{ARCHIVE + 0x34d, 1532, 0x5eb61b26}, 3849};
+		constexpr File ORIGINS_FILE{{ARCHIVE + 0x34e, 592, 0x91702a76}, 3850};
+		constexpr File THINGS{{ARCHIVE + 0xe03a0, 2732688, 0xa776334a}, 42}; // the pictures of all things in the bag
+		constexpr File PAPER{{ARCHIVE + 0xe6c94, 34064, 0xbeae6fc8}, 4861}; // what the game's map lies on
+		constexpr File STATUS{{ARCHIVE + 0xe789e, 42384, 0x68421542}, 4555};
+		constexpr File MENU{{ARCHIVE + 0xe788a, 40928, 0x383f847e}, 4550, 41056};
+		constexpr File WALL{{ARCHIVE + 0xe79fe, 150704, 0x0e168375}, 4672, 152208};
+		constexpr File DISPLAY{{ARCHIVE + 0x1ce, 298192, 0x23ff3990}, 2760}; // the pictures of the game's own gauges
+		constexpr File LETTERS{{ARCHIVE + 0x127, 232192, 0x93f24c1c}, 2758, 234112};
+		constexpr File TEXTS{{ARCHIVE + 0x28b, 344414, 0xbe811b14}, 2769, 354938};
 
 		/// One part of a floor's map: which rooms are where, and the pictures that they are parts of.
 		struct MapSheet
@@ -154,7 +164,31 @@ namespace GamePanels
 			return bytes;
 		}
 
-		Buffer ReadPacked(const SectorReader& read, const Extent& extent) { return Unpacked(Read(read, extent)); }
+		struct Archive
+		{
+			const SectorReader& read;
+			DiscFile data{};
+			Buffer index{};
+
+			Buffer Load(const File& file) const
+			{
+				if (index.empty())
+					return Read(read, file.us);
+				const u32 sector = At<u32>(index, 0x10fbc + file.entry * 4);
+				const u32 size = file.translated_size ? file.translated_size : file.us.size;
+				if (u64(sector) * 2048 + size > data.size || sector > ~data.sector)
+					return {};
+				if (!file.translated_size)
+					return Read(read, {data.sector + sector, size, file.us.crc});
+				// The English text and three sheets were repacked. The index gives the byte count above the packed flag.
+				if ((At<u32>(index, 0x970c + file.entry * 4) >> 1) != size)
+					return {};
+				Buffer bytes(size);
+				if (!read(data.sector + sector, bytes))
+					return {};
+				return bytes;
+			}
+		};
 
 		/// One file of a sheet by its name, or nothing.
 		Bytes FileOf(Bytes sheet, std::string_view name)
@@ -284,9 +318,9 @@ namespace GamePanels
 			return -1;
 		}
 
-		bool PublishMaps(const SectorReader& read, const Publish& publish)
+		bool PublishMaps(const Archive& archive, const Publish& publish)
 		{
-			const Buffer maps = Read(read, MAPS), rooms = Read(read, ROOMS_FILE), origins = Read(read, ORIGINS_FILE);
+			const Buffer maps = archive.Load(MAPS), rooms = archive.Load(ROOMS_FILE), origins = archive.Load(ORIGINS_FILE);
 			if (maps.empty() || rooms.empty() || origins.empty())
 				return false;
 
@@ -421,10 +455,10 @@ namespace GamePanels
 		}
 
 		/// The letters of the game's texts, three times as large, with smooth curves and sharp edges.
-		bool PublishLetters(const SectorReader& read, const Publish& publish)
+		bool PublishLetters(const Archive& archive, const Publish& publish)
 		{
 			constexpr s32 CELL = 24, COLUMNS = 21, ROWS = 6, LARGER = TORMENTED_LETTER / CELL;
-			const Buffer file = Unpacked(Read(read, LETTERS), 0x18000);
+			const Buffer file = Unpacked(archive.Load(LETTERS), 0x18000);
 			const Shot from = Developed(Cut(file, At<u32>(file, 16)));
 			if (from.width < CELL * COLUMNS || from.height < CELL * ROWS)
 				return false;
@@ -445,10 +479,10 @@ namespace GamePanels
 
 		/// The names of the places, then those of the rooms in the order of their table, and those of the things. Each has a row with three of
 		/// the game's letters to a number.
-		bool PublishNames(const SectorReader& read, const Publish& publish)
+		bool PublishNames(const Archive& archive, const Publish& publish)
 		{
 			constexpr u32 PLACES = 0, ROOM_NAMES = 122, ITEMS = 86; // of the lists in the file with all texts
-			const Buffer texts = Read(read, TEXTS), rooms = Read(read, ROOMS_FILE);
+			const Buffer texts = archive.Load(TEXTS), rooms = archive.Load(ROOMS_FILE);
 			if (texts.empty() || rooms.empty())
 				return false;
 			using Name = std::array<float, TORMENTED_NAME_PARTS>;
@@ -470,11 +504,11 @@ namespace GamePanels
 		}
 
 		/// The pictures of all things in squares, TORMENTED_THING_COLUMNS in a row.
-		bool PublishThings(const SectorReader& read, const Publish& publish)
+		bool PublishThings(const Archive& archive, const Publish& publish)
 		{
 			constexpr s32 SIDE = TORMENTED_THING, FROM = 256, WIDTH = SIDE * TORMENTED_THING_COLUMNS;
 			constexpr s32 HEIGHT = SIDE * ((TORMENTED_THINGS + TORMENTED_THING_COLUMNS - 1) / TORMENTED_THING_COLUMNS);
-			const Buffer files = Read(read, THINGS);
+			const Buffer files = archive.Load(THINGS);
 			if (files.empty())
 				return false;
 			std::vector<u32> pixels(WIDTH * HEIGHT);
@@ -508,11 +542,11 @@ namespace GamePanels
 			return publish("things", WIDTH, HEIGHT, -1, pixels);
 		}
 
-		bool PublishFatalFrame3(const SectorReader& read, s32, const Publish& publish)
+		bool PublishArchive(const Archive& archive, const Publish& publish)
 		{
 			struct Sheet
 			{
-				const Extent& file;
+				const File& file;
 				const char *name, *picture;
 			};
 			constexpr Sheet sheets[] = {
@@ -523,46 +557,65 @@ namespace GamePanels
 			};
 			for (const Sheet& sheet : sheets)
 			{
-				if (!PublishTim2(FileOf(ReadPacked(read, sheet.file), sheet.picture), sheet.name, publish))
+				if (!PublishTim2(FileOf(Unpacked(archive.Load(sheet.file)), sheet.picture), sheet.name, publish))
 					return false;
 			}
 			// The pictures of the display lie one behind the other, after a list of their places.
 			constexpr u32 LENSES = 35;
-			const Buffer display = ReadPacked(read, DISPLAY);
+			const Buffer display = Unpacked(archive.Load(DISPLAY));
 			if (!PublishTim2(Cut(display, At<u32>(display, 16 + LENSES * 4)), "lenses", publish))
 				return false;
-			return PublishMaps(read, publish) && PublishLetters(read, publish) && PublishNames(read, publish) && PublishThings(read, publish);
+			return PublishMaps(archive, publish) && PublishLetters(archive, publish) && PublishNames(archive, publish) && PublishThings(archive, publish);
+		}
+
+		bool PublishFatalFrame3(const SectorReader& read, s32, const Publish& publish)
+		{
+			return PublishArchive({read}, publish);
+		}
+
+		bool PublishProjectZero3(const SectorReader& read, s32, const Publish& publish)
+		{
+			const DiscFile directory = FindFile(read, "ZERO3.FHD");
+			Archive archive{read, FindFile(read, "IMG_BD.BIN")};
+			// Header and all size and sector entries, up to the file names.
+			constexpr u32 length = 0x1886c;
+			if (!directory.sector || directory.size < length || !archive.data.sector)
+				return false;
+			archive.index = Read(read, {directory.sector, length, 0x5ba11bb2});
+			return !archive.index.empty() && PublishArchive(archive, publish);
 		}
 
 		// ---- The game ----
 
-		constexpr u32 MODE = 0x325260, PLAYING = 0x40000; // not in the title, the lists of saves and the album
-		constexpr u32 EVENT = 0x3252a5; // the lowest bit is set while the game plays a scene of its own
-		constexpr u32 WHO = 0x325270; // who is played, one byte
-		constexpr u32 POINTS = 0x325278; // for all photos of all three
-		constexpr u32 PLAYER = 0x32529c; // a pointer to one of
-		constexpr u32 PEOPLE = 0x32cf20, PERSON_SIZE = 0x350;
-		constexpr u32 COUNTS = 0x326cb0; // of each of the things, for one after the other
-		constexpr u32 PLACE = 0x3eec30; // where on the map: the origin of the sheet, the floor and the room
-		constexpr u32 ROOMS = 0x36e640, DOORS = 0x36b28c; // pointers to tables
-		constexpr u32 DOOR_STATES = 0x390ca4;
+		struct Program
+		{
+			u32 mode, who, points, player, event;
+			u32 people, counts, place, rooms, doors, door_states;
+			u32 kind, abilities, stone, film, camera, candle, parts;
+		};
+		constexpr Program US = {
+			0x325260, 0x325270, 0x325278, 0x32529c, 0x3252a5,
+			0x32cf20, 0x326cb0, 0x3eec30, 0x36e640, 0x36b28c, 0x390ca4,
+			0x3e5350, 0x370e68, 0x3e5238, 0x3e50b8, 0x3e5244, 0x36ffd8, 0x322fc0};
+		constexpr Program EUROPE = {
+			0x327550, 0x327560, 0x327568, 0x32758c, 0x327595,
+			0x32f4a0, 0x328fe0, 0x3f16d0, 0x370fb0, 0x36dbe4, 0x39374c,
+			0x3e7df0, 0x373820, 0x3e7cd8, 0x3e7b58, 0x3e7ce4, 0x372960, 0x3252b0};
+
+		constexpr u32 PLAYING = 0x40000, PERSON_SIZE = 0x350;
 		constexpr u32 FIRST_AREA = 101; // of the manor: those before are in the house
 		constexpr s32 HOUSE_FLOORS = 3; // from its number of a floor to that of the sheet
 		constexpr u32 OBSCURA = 8; // among the things: the camera of the dreams
-		constexpr u32 KIND = 0x3e5350; // of the camera, one byte: 0 for that one, and 1 for the one that she has when awake
-		constexpr u32 ABILITIES = 0x370e68; // one byte each: the first is Rei's flash and the third Miku's stone
-		constexpr u32 STONE = 0x3e5238; // what is left in the stone, up to 1
-		constexpr u32 FILM = 0x3e50b8; // the film in the camera, one byte
-		constexpr u32 CAMERA = 0x3e5244; // its lenses for one after the other, and its functions
 		constexpr u32 LENS_SIZE = 22, LENSES_AT = 14, STORE_AT = 4, SPIRIT_AT = 0x48, FUNCTIONS_AT = 0x69;
-		constexpr u32 CANDLE = 0x36ffd8; // a pointer
 
+		// The event bit is set while the game plays a scene of its own.
+		template <const Program& p>
 		bool ReadFatalFrame3(const Memory& m, Frame& f)
 		{
-			if (m.Read(MODE) != PLAYING || (m.Read<u8>(EVENT) & 1))
+			if (m.Read(p.mode) != PLAYING || (m.Read<u8>(p.event) & 1))
 				return false;
-			const u32 who = m.Read<u8>(WHO), player = m.Object(PLAYER);
-			if (who > 2 || player != PEOPLE + who * PERSON_SIZE)
+			const u32 who = m.Read<u8>(p.who), player = m.Object(p.player);
+			if (who > 2 || player != p.people + who * PERSON_SIZE)
 				return false;
 			const s32 health = m.Read<s32>(player + 0xf8), capacity = m.Read<s32>(player + 0x100);
 			if (capacity <= 0 || capacity > 100000 || health < 0 || health > capacity)
@@ -572,8 +625,8 @@ namespace GamePanels
 			f[Capacity] = capacity;
 
 			const float x = m.Read<float>(player + 0x10), z = m.Read<float>(player + 0x18), turn = m.Read<float>(player + 0x54);
-			const s32 floor = m.Read<s32>(PLACE + 4);
-			const u32 rooms = m.Object(ROOMS), room = m.Object(PLACE + 8);
+			const s32 floor = m.Read<s32>(p.place + 4);
+			const u32 rooms = m.Object(p.rooms), room = m.Object(p.place + 8);
 			s32* const points = &f[Points];
 			f[Room] = -1;
 			f[Storey] = -1;
@@ -600,10 +653,10 @@ namespace GamePanels
 					if (known & 0x10)
 						points[TORMENTED_ROOMS_AT + i / 16] |= (known & 1 ? 2 : known & 2 ? 1 : 0) << i % 16 * 2;
 				}
-				const u32 doors = m.Object(DOORS), count = m.Read(doors + 8), size = m.Read(doors + 12);
+				const u32 doors = m.Object(p.doors), count = m.Read(doors + 8), size = m.Read(doors + 12);
 				for (u32 i = 0; doors && size == 0x40 && i < std::min(count, 200u); i++)
 				{
-					const u32 number = TormentedDoor(m.Read<u16>(doors + 32 + i * size + 14)), state = m.Read(DOOR_STATES + i * 4);
+					const u32 number = TormentedDoor(m.Read<u16>(doors + 32 + i * size + 14)), state = m.Read(p.door_states + i * 4);
 					// Known once it has been tried. One of two sides that is locked makes the door a locked one.
 					if (number < TORMENTED_DOORS && (state & 8))
 						points[TORMENTED_DOORS_AT + number / 16] |= (state & 7 ? 2 : 1) << number % 16 * 2;
@@ -611,35 +664,35 @@ namespace GamePanels
 			}
 
 			for (u32 i = 0; i < TORMENTED_THINGS; i++)
-				points[TORMENTED_THINGS_AT + i / 4] |= std::clamp<s32>(m.Read<s16>(COUNTS + (who * TORMENTED_THINGS + i) * 2), 0, 255) << i % 4 * 8;
-			f[Score] = std::clamp(m.Read<s32>(POINTS), 0, 99999999);
+				points[TORMENTED_THINGS_AT + i / 4] |= std::clamp<s32>(m.Read<s16>(p.counts + (who * TORMENTED_THINGS + i) * 2), 0, 255) << i % 4 * 8;
+			f[Score] = std::clamp(m.Read<s32>(p.points), 0, 99999999);
 
 			// Only the camera of the dreams has films, lenses and what each of the three can do with it.
 			f[Held] = f[TormentedFlash] = f[TormentedStone] = -1;
-			if (m.Read<s16>(COUNTS + (who * TORMENTED_THINGS + OBSCURA) * 2) > 0 && m.Read<u8>(KIND) == 0)
+			if (m.Read<s16>(p.counts + (who * TORMENTED_THINGS + OBSCURA) * 2) > 0 && m.Read<u8>(p.kind) == 0)
 			{
-				f[Held] = std::min<u32>(m.Read<u8>(FILM), 4);
-				if (who == 0 && m.Read<u8>(ABILITIES))
+				f[Held] = std::min<u32>(m.Read<u8>(p.film), 4);
+				if (who == 0 && m.Read<u8>(p.abilities))
 					f[TormentedFlash] = m.Read<u16>(player + 0x268);
-				if (who == 1 && m.Read<u8>(ABILITIES + 2))
-					f[TormentedStone] = static_cast<s32>(std::fmin(std::fmax(m.Read<float>(STONE), 0.f), 1.f) * 1000);
+				if (who == 1 && m.Read<u8>(p.abilities + 2))
+					f[TormentedStone] = static_cast<s32>(std::fmin(std::fmax(m.Read<float>(p.stone), 0.f), 1.f) * 1000);
 				if (who != 1)
 				{
 					// There is one place for a lens, and later there are three.
-					const u32 slots = m.Read<s8>(CAMERA + FUNCTIONS_AT) ? 3 : 1;
+					const u32 slots = m.Read<s8>(p.camera + FUNCTIONS_AT) ? 3 : 1;
 					f[TormentedLenses] = slots << 12;
 					for (u32 i = 0; i < 3; i++)
 					{
-						const s32 lens = i < slots ? m.Read<s8>(CAMERA + who * LENS_SIZE + LENSES_AT + i) : -1;
+						const s32 lens = i < slots ? m.Read<s8>(p.camera + who * LENS_SIZE + LENSES_AT + i) : -1;
 						f[TormentedLenses] |= (lens >= 0 && lens < 9 ? lens : 15) << i * 4;
 					}
 					// How much the orbs beside a lens can hold goes by the level of the camera's store.
 					constexpr u8 STORES[][4] = {{2, 3, 4, 5}, {}, {1, 3, 5, 7}};
-					f[TormentedOrbs] = STORES[who][std::min<u32>(m.Read<u8>(CAMERA + who * LENS_SIZE + STORE_AT), 3)];
-					f[TormentedSpirit] = std::clamp(m.Read<s32>(CAMERA + SPIRIT_AT + who * 8), 0, f[TormentedOrbs] * 100);
+					f[TormentedOrbs] = STORES[who][std::min<u32>(m.Read<u8>(p.camera + who * LENS_SIZE + STORE_AT), 3)];
+					f[TormentedSpirit] = std::clamp(m.Read<s32>(p.camera + SPIRIT_AT + who * 8), 0, f[TormentedOrbs] * 100);
 				}
 			}
-			const u32 candle = m.Object(CANDLE);
+			const u32 candle = m.Object(p.candle);
 			if (candle && m.Read(candle + 0x10) && m.Read(candle + 0x14))
 			{
 				const float left = m.Read<float>(candle + 0x1c);
@@ -650,9 +703,10 @@ namespace GamePanels
 
 		/// All parts of the game's display are in one table of the program that nothing writes to, 32 bytes each. One of these is how solid
 		/// the part is, which the game multiplies with how far the gauge has faded in.
+		template <const Program& p>
 		std::vector<Switch> FatalFrame3Switches(const Memory& m)
 		{
-			constexpr u32 PARTS = 0x322fc0, PART_SIZE = 32, SOLID = 0x1c;
+			constexpr u32 PART_SIZE = 32, SOLID = 0x1c;
 			struct Gauge
 			{
 				Item item;
@@ -678,7 +732,7 @@ namespace GamePanels
 				for (const Gauge& gauge : gauges)
 				{
 					for (u32 i = gauge.first; i <= gauge.last; i++)
-						all[next++] = {Bit(gauge.item), PARTS + i * PART_SIZE + SOLID, 0xff, 0, 0x80};
+						all[next++] = {Bit(gauge.item), p.parts + i * PART_SIZE + SOLID, 0xff, 0, 0x80};
 				}
 				return all;
 			}();
@@ -687,9 +741,15 @@ namespace GamePanels
 	} // namespace
 
 	constexpr Panel FATAL_FRAME_3_PANEL = {
-		.read = ReadFatalFrame3,
+		.read = ReadFatalFrame3<US>,
 		.memory = {},
 		.disc = PublishFatalFrame3,
-		.switches = FatalFrame3Switches,
+		.switches = FatalFrame3Switches<US>,
+	};
+	constexpr Panel PROJECT_ZERO_3_PANEL = {
+		.read = ReadFatalFrame3<EUROPE>,
+		.memory = {},
+		.disc = PublishProjectZero3,
+		.switches = FatalFrame3Switches<EUROPE>,
 	};
 } // namespace GamePanels
