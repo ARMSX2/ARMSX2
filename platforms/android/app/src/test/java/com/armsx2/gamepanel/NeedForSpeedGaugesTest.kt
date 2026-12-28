@@ -116,6 +116,20 @@ class NeedForSpeedGaugesTest {
         }
     }
 
+    @Test fun theMapAroundHimTurnsAndTheWholeCityDoesNot() {
+        for ((gauges, name) in listOf(underground to "Underground 2", wanted to "Most Wanted")) {
+            fun page(turned: Int) = NotingPen(896f).also {
+                val v = frame(Field.Scene to 4000, Field.Turned to turned, Field.Nearby to 1).put(0, (1000 shl 16) or 2000, RoadMark.SafeHouse.ordinal)
+                it.page(gauges, v)
+            }
+            for (view in listOf("the first", "the second")) {
+                assertEquals("$name, $view", 2, movedAroundTheMiddle(::page))
+                gauges.tapped(frame(Field.Scene to 4000), 300f, 400f)
+            }
+            assertEquals("$name, all of it", page(0).shapes.map { it.toString() }, page(-900).shapes.map { it.toString() })
+        }
+    }
+
     @Test fun theSmallMapStaysUntilThereIsAnotherOne() {
         val none = Pictures(emptyMap())
         assertEquals(setOf(Item.Speed, Item.Rank, Item.Lap, Item.Times, Item.Money), underground.draws(none))

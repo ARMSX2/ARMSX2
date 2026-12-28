@@ -18,9 +18,9 @@ import kotlin.math.sin
 internal class UndergroundGauges : GameGauges() {
     private val roads = object : RoadMap(ORANGE) {
         /** The others are arrows as well, and the start and the finish are flags. */
-        override fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float) = when (sign.kind) {
+        override fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float, degrees: Float) = when (sign.kind) {
             RoadMark.Start, RoadMark.Finish -> flag(x, y, sign.kind == RoadMark.Finish)
-            else -> enlarged(.55f, x, y) { arrow(x, y, sign.heading.toFloat(), RIVAL) }
+            else -> enlarged(.55f, x, y) { arrow(x, y, degrees, RIVAL) }
         }
     }
 

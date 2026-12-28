@@ -16,7 +16,9 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.SparseArray
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -315,6 +317,9 @@ internal class MapView(val x: Float, val y: Float, val east: Float, val north: F
     fun below(e: Int, n: Int) = below(e.toFloat(), n.toFloat())
     fun across(e: Int, n: Int) = x + right(e, n)
     fun down(e: Int, n: Int) = y + below(e, n)
+
+    /** The same map turned further. For the sign for the north, where that is not at the top of the map's picture. */
+    fun further(degrees: Float) = MapView(x, y, east, north, k, turn + degrees)
 }
 
 /** How far a game turns its small map now, in degrees clockwise. While it does not say, the map stays as it was. */
@@ -460,6 +465,16 @@ internal open class Pen {
         val y = view.y - far * view.cosine
         disc(x, y, radius, ground)
         label("N", x, y + size * .35f, size, ink, CENTER, bold = true)
+    }
+
+    /**
+     * The same for a map that fills a box, [w] wide and [h] high: at the edge of the box, in its direction. Where words lie on the map, it is
+     * so much further in: [above] at the top and [below] at the bottom.
+     */
+    fun northAtEdge(view: MapView, w: Float, h: Float, above: Float = 0f, below: Float = 0f) {
+        val sideways = (w / 2 - 34f) / abs(view.sine).coerceAtLeast(.001f)
+        val upright = (h / 2 - 34f - if (view.cosine < 0f) below else above) / abs(view.cosine).coerceAtLeast(.001f)
+        north(view, min(sideways, upright), 26f, 32f)
     }
 
     // ---- Taps ----

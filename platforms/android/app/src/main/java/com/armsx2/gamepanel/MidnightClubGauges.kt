@@ -19,19 +19,25 @@ internal class MidnightClubGauges : GameGauges() {
     private val roads = object : RoadMap(GREEN) {
         override fun waits(sign: RoadSign) = true
 
-        override fun Pen.under(x: Float, y: Float, k: Float, larger: Float) {
+        override fun Pen.under(view: MapView, larger: Float) {
             val places = pictures.numbers("places")
             for (i in 0 until (places?.size ?: 0) / 4) {
-                place(places!![i * 4 + 2].toInt(), places[i * 4 + 3] > 0, x + places[i * 4] * k, y - places[i * 4 + 1] * k, 34f * larger)
+                val x = view.across(places!![i * 4], places[i * 4 + 1])
+                val y = view.down(places[i * 4], places[i * 4 + 1])
+                place(places[i * 4 + 2].toInt(), places[i * 4 + 3] > 0, x, y, 34f * larger)
             }
             val course = pictures.numbers("course") ?: return
-            for (i in course.size / 4 - 1 downTo 0) checkpoint(i, course[i * 4 + 2] > 0, x + course[i * 4] * k, y - course[i * 4 + 1] * k, larger)
+            for (i in course.size / 4 - 1 downTo 0) {
+                val x = view.across(course[i * 4], course[i * 4 + 1])
+                val y = view.down(course[i * 4], course[i * 4 + 1])
+                checkpoint(i, course[i * 4 + 2] > 0, x, y, larger)
+            }
         }
 
-        override fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float) {
+        override fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float, degrees: Float) {
             if (sign.kind == RoadMark.Checkpoint) return // the target, which has a ring
             if (sign.kind == RoadMark.Police) disc(x, y, 25f, POLICE_BLUE)
-            triangle(x, y, sign.heading.coerceAtLeast(0).toFloat(), 17f, sign.color)
+            triangle(x, y, degrees, 17f, sign.color)
         }
 
         override fun Pen.arrow(x: Float, y: Float, degrees: Float, color: Int) {
@@ -116,9 +122,7 @@ internal class MidnightClubGauges : GameGauges() {
     }
 
     /** The arrow that the game has for every car on its map. */
-    private fun Pen.triangle(x: Float, y: Float, degrees: Float, radius: Float, color: Int) {
-        canvas.save()
-        canvas.rotate(degrees, x, y)
+    private fun Pen.triangle(x: Float, y: Float, degrees: Float, radius: Float, color: Int) = rotated(degrees, x, y) {
         path.rewind()
         path.moveTo(x, y - radius * 1.25f)
         path.lineTo(x + radius * .85f, y + radius)
@@ -130,7 +134,6 @@ internal class MidnightClubGauges : GameGauges() {
         canvas.drawPath(path, paint)
         fill(color)
         canvas.drawPath(path, paint)
-        canvas.restore()
     }
 
     /** A title as in the game's menus: a light block, and gold letters on black with dark stripes. */

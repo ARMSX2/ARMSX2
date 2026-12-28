@@ -17,6 +17,7 @@ namespace
 	constexpr u32 CAR = 0x810000, MODEL = 0x811000, DRIVER = 0x812000, BODY = 0x813000, ENGINE = 0x814000, RIVAL = 0x820000;
 	constexpr u32 DISPLAY = 0x840000, GAUGES = 0x850000, STATE = 0x860000, CARS = 0x861000, TRACK = 0x862000, COURSE = 0x870000;
 	constexpr u32 RACE = 0x890000, RACERS = 0x891000, DRIFTERS = 0x893000, SMALL_MAP = 0x894000, DRIFT = 0x895000;
+	constexpr u32 CAMERAS = 0x4d9ca4, CAMERA = 0x897000, FOLLOWED = 0x898000; // the list of them for the first view
 	constexpr u32 WANTED = PLAYER + 0x4c0, SETTINGS = 0x46fac0, NOW = 400000;
 
 	constexpr u32 Gauge(u32 place) { return GAUGES + place * 0x20; }
@@ -129,6 +130,11 @@ namespace
 		for (const u32 picture : {0x78, 0x7c, 0x80, 0x84, 0x88})
 			mem.Put<u32>(SMALL_MAP + picture, 0x896000);
 		mem.Put<u32>(SMALL_MAP + 0xbc, 1);
+		mem.Put(CAMERAS, CAMERA);
+		mem.Put<u32>(CAMERA + 8, 17);
+		mem.Put(CAMERA + 0x18, FOLLOWED);
+		mem.Put(FOLLOWED + 0x54, 1.0f); // to the north, as the car
+		mem.Put(CAR + 0x94, 1.0f);
 		return mem;
 	}
 
@@ -800,4 +806,38 @@ TEST(GamePanelArt, DrawsTheLettersOfUnderground)
 	const std::vector<Picture> empty = Pictures(outside);
 	ASSERT_EQ(empty.size(), 1u);
 	EXPECT_TRUE(std::ranges::all_of(empty[0].pixels, [](u32 pixel) { return pixel >> 24 == 0; }));
+}
+
+TEST(GamePanels, UndergroundTurnsItsMapWithTheCar)
+{
+	GuestMemory mem = InARace();
+	EXPECT_EQ(mem.Read(GAME)[Turned], 0);
+	const auto turned = [&](u32 ahead, float east, float north) {
+		mem.Put(ahead, east);
+		mem.Put(ahead + 4, north);
+		return mem.Read(GAME)[Turned];
+	};
+	EXPECT_EQ(turned(FOLLOWED + 0x50, 1, 0), -900);
+	EXPECT_EQ(turned(FOLLOWED + 0x50, -0.5f, 0.866f), 300);
+	EXPECT_EQ(turned(FOLLOWED + 0x50, -0.866f, -0.5f), 1200);
+	mem.Put<u32>(CAMERA + 0x48, 1);
+	EXPECT_EQ(mem.Read(GAME)[Turned], -600) << "he looks back";
+	mem.Put<u32>(CAMERA + 8, 1);
+	EXPECT_EQ(mem.Read(GAME)[Turned], 1200) << "a camera that cannot";
+	EXPECT_EQ(turned(FOLLOWED + 0x50, 0, 0), KEEPS_TURN);
+	EXPECT_EQ(turned(FOLLOWED + 0x50, std::nanf(""), 1), KEEPS_TURN);
+
+	// Another camera, in the race and before it.
+	mem.Put<u32>(CAMERA + 8, 5);
+	EXPECT_EQ(turned(CAR + 0x90, 1, 0), KEEPS_TURN);
+	mem.Put<u32>(RACE, 3);
+	EXPECT_EQ(mem.Read(GAME)[Turned], -900);
+	mem.Put(CAMERAS, CAMERAS); // an empty list, with a number behind it that would be a camera's kind
+	mem.Put<u32>(CAMERAS + 8, 1);
+	EXPECT_EQ(mem.Read(GAME)[Turned], -900);
+	// The list is that of his own view.
+	mem.Put(CAMERAS + 0x60, CAMERA);
+	mem.Put<u32>(CAMERA + 8, 17);
+	mem.Put<u32>(PLAYER + 0x18, 1);
+	EXPECT_EQ(turned(FOLLOWED + 0x50, 0, 1), 1800);
 }

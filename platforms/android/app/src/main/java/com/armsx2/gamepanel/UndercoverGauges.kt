@@ -19,22 +19,22 @@ internal class UndercoverGauges : GameGauges() {
     private val roads = object : RoadMap(BLUE, FAINT) {
         override fun waits(sign: RoadSign) = false
 
-        override fun Pen.under(x: Float, y: Float, k: Float, larger: Float) {
-            pictures.numbers("course")?.let { course(it, x, y, k, larger) }
+        override fun Pen.under(view: MapView, larger: Float) {
+            pictures.numbers("course")?.let { course(it, view, larger) }
             val places = pictures.numbers("places")
             for (i in 0 until (places?.size ?: 0) / 4) {
                 val number = places!![i * 4 + 2].toInt()
                 val color = places[i * 4 + 3].toInt() or (255 shl 24)
-                if (number >= 0) sign(number, x + places[i * 4] * k, y - places[i * 4 + 1] * k, 30f * larger, color)
+                if (number >= 0) sign(number, view.across(places[i * 4], places[i * 4 + 1]), view.down(places[i * 4], places[i * 4 + 1]), 30f * larger, color)
             }
         }
 
         /** The roads of a course and, once it is known, its finish, which the first row is for. */
-        private fun Pen.course(course: FloatArray, x: Float, y: Float, k: Float, larger: Float) {
+        private fun Pen.course(course: FloatArray, view: MapView, larger: Float) {
             path.rewind()
-            for (i in 1 until course.size / 4) {
-                path.moveTo(x + course[i * 4] * k, y - course[i * 4 + 1] * k)
-                path.lineTo(x + course[i * 4 + 2] * k, y - course[i * 4 + 3] * k)
+            for (i in 4 until course.size / 4 * 4 step 4) {
+                path.moveTo(view.across(course[i], course[i + 1]), view.down(course[i], course[i + 1]))
+                path.lineTo(view.across(course[i + 2], course[i + 3]), view.down(course[i + 2], course[i + 3]))
             }
             for ((color, width) in listOf(GROUND to 11f, YELLOW to 7f)) {
                 stroke(color, width * larger)
@@ -42,19 +42,19 @@ internal class UndercoverGauges : GameGauges() {
                 canvas.drawPath(path, paint)
             }
             if (course[3] > 0) {
-                val finishX = x + course[0] * k
-                val finishY = y - course[1] * k
-                turned(finishX, finishY, course[2].toInt()) { sign(FINISH, finishX, finishY, 42f * larger, RED) }
+                val finishX = view.across(course[0], course[1])
+                val finishY = view.down(course[0], course[1])
+                rotated(course[2] + view.turn, finishX, finishY) { sign(FINISH, finishX, finishY, 42f * larger, RED) }
             }
         }
 
-        override fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float) {
+        override fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float, degrees: Float) {
             val (number, size) = when (sign.kind) {
                 RoadMark.Checkpoint -> CHECKPOINT to 42f
                 RoadMark.Roadblock -> ROADBLOCK to 36f
                 else -> CAR to 38f
             }
-            turned(x, y, sign.heading) { sign(number, x, y, size, sign.color) }
+            rotated(degrees, x, y) { sign(number, x, y, size, sign.color) }
         }
 
         override fun Pen.arrow(x: Float, y: Float, degrees: Float, color: Int) {
@@ -63,7 +63,7 @@ internal class UndercoverGauges : GameGauges() {
             canvas.drawCircle(x, y, 32f, paint)
             stroke(ORANGE, 3f)
             canvas.drawCircle(x, y, 32f, paint)
-            turned(x, y, degrees.toInt()) { sign(CAR, x, y, 56f, color) }
+            rotated(degrees, x, y) { sign(CAR, x, y, 56f, color) }
         }
     }
 
@@ -109,13 +109,6 @@ internal class UndercoverGauges : GameGauges() {
         disc(x, y, size * .3f, GROUND)
         disc(x, y, size * .22f, color)
         return false
-    }
-
-    private fun Pen.turned(x: Float, y: Float, degrees: Int, draw: () -> Unit) {
-        canvas.save()
-        canvas.rotate(degrees.coerceAtLeast(0).toFloat(), x, y)
-        draw()
-        canvas.restore()
     }
 
     /** A band with slanted ends, each as far in below as [left] and [right] say. */

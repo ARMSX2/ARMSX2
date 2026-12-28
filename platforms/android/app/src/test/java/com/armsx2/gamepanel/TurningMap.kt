@@ -4,6 +4,7 @@
 package com.armsx2.gamepanel
 
 import org.junit.Assert.assertEquals
+import kotlin.math.abs
 
 /**
  * A round map that turns like the game's, as a [NotingPen] has it: the shape with the number [rim] is a disc of [radius] around its
@@ -57,4 +58,20 @@ internal class TurningMap(private val rim: Int, private val radius: Float, priva
 internal fun assertWay(what: String, right: Float, down: Float, way: Pair<Float, Float>) {
     assertEquals("$what, to the right", right, way.first, 1f)
     assertEquals("$what, down", down, way.second, 1f)
+}
+
+/**
+ * Checks a map that fills a box, drawn with the north on top and with the east on top: all that has moved has gone a quarter around the
+ * middle, but for the sign for north, which stays at the edge. Returns how many shapes have.
+ */
+internal fun movedAroundTheMiddle(draw: (turned: Int) -> NotingPen): Int {
+    val up = draw(0)
+    val turned = draw(-900)
+    fun north(pen: NotingPen) = pen.texts.single { it.text == "N" }.let { (it.left + it.right) / 2 to it.y - it.size * .35f }
+    val middle = north(up).first to north(turned).second
+    fun way(shape: NotingPen.Shape) = (shape.left + shape.right) / 2 - middle.first to (shape.top + shape.bottom) / 2 - middle.second
+    assertEquals("as many shapes", up.shapes.size, turned.shapes.size)
+    val moved = up.shapes.zip(turned.shapes).filter { (a, b) -> a.toString() != b.toString() && abs(way(a).first) + abs(way(a).second - north(up).second + middle.second) > .5f }
+    for ((a, b) in moved) assertWay("from ${way(a)}", way(a).second, -way(a).first, way(b))
+    return moved.size
 }

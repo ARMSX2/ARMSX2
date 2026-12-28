@@ -71,6 +71,14 @@ class UndergroundGaugesTest {
         assertFalse("in a drag", gauges.tapped(frame(*race, Field.Shown to 7, Field.Scene to 0), 300f, 400f))
     }
 
+    @Test fun whatIsNearTurnsWithTheCar() {
+        val v = frame(*race, Field.Turned to -300, Field.Facing to 32, Field.Nearby to 1)
+        v.put(0, (3000 shl 16) or 1000, RoadMark.Rival.ordinal).put(RoadSign.HEADING_AT, 100)
+        assertEquals("all of the course", listOf(0f, 32f, 100f), page(v).turns.sorted())
+        gauges.tapped(v, 300f, 400f)
+        assertEquals("the streets, he and the other", listOf(-30f, 2f, 70f), page(v).turns.sorted())
+    }
+
     @Test fun numbersLookLikeTheGames() {
         val before = Locale.getDefault()
         try {

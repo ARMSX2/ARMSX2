@@ -12,40 +12,44 @@ import kotlin.math.abs
 class RoadMapTest {
     /** Notes where the middle of the map is, how large one of its parts is, and where and how large the player's arrow and the marks are. */
     private class Noting : RoadMap(0) {
-        var x = 0f
-        var y = 0f
-        var k = 0f
+        var view: MapView? = null
+        val x get() = at(0f, 0f).first
+        val y get() = at(0f, 0f).second
+        val k get() = view!!.k
         var larger = 0f
         var arrow = 0f to 0f
+        var arrowTurn = 0f
         val marks = ArrayList<Triple<Float, Float, Float>>()
+        val headings = ArrayList<Float>()
 
         override fun waits(sign: RoadSign) = false
-        override fun Pen.under(x: Float, y: Float, k: Float, larger: Float) {
-            this@Noting.x = x
-            this@Noting.y = y
-            this@Noting.k = k
+        override fun Pen.under(view: MapView, larger: Float) {
+            this@Noting.view = view
             this@Noting.larger = larger
             marks.clear()
         }
-        override fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float) {
+        override fun Pen.mark(sign: RoadSign, x: Float, y: Float, radius: Float, degrees: Float) {
             marks += Triple(x, y, radius)
+            headings += degrees
         }
         override fun Pen.arrow(x: Float, y: Float, degrees: Float, color: Int) {
             arrow = x to y
+            arrowTurn = degrees
         }
 
         /** Where a place of the map is on the page. */
-        fun at(east: Float, north: Float) = x + east * k to y - north * k
+        fun at(east: Float, north: Float) = view!!.across(east, north) to view!!.down(east, north)
     }
 
     private val roads = Noting()
     private val course = floatArrayOf(5000f, 9000f, 90f, 1f, 4000f, 8000f, 6000f, 9000f, 6000f, 9000f, 9000f, 12_000f)
     private val passed = course.copyOf().also { it[2] = -1f; it[3] = 0f }
 
-    private fun draw(numbers: FloatArray?, vararg values: Pair<Field, Int>, w: Float = WIDTH, h: Float = HEIGHT) {
+    private fun draw(numbers: FloatArray?, vararg values: Pair<Field, Int>, w: Float = WIDTH, h: Float = HEIGHT): NotingPen {
         val v = GamePanelFrame().also { for ((f, value) in values) it.values[f.ordinal] = value }
         val pen = NotingPen(GamePanelFit.HEIGHT, Pictures(emptyMap(), known = if (numbers == null) emptyMap() else mapOf("course" to numbers)))
         with(roads) { pen.views(v, List(v[Field.Nearby]) { RoadSign(v, it) }, LEFT, TOP, w, h, NEAR) }
+        return pen
     }
 
     private fun assertCity() {
@@ -53,9 +57,10 @@ class RoadMapTest {
         assertEquals(LEFT + WIDTH / 2, roads.x, .1f)
     }
 
-    private fun assertAt(x: Float, y: Float, place: Pair<Float, Float>) {
-        assertEquals(x, place.first, .5f)
-        assertEquals(y, place.second, .5f)
+    private fun assertAt(x: Float, y: Float, place: Pair<Float, Float>) = assertAt("", x, y, place)
+    private fun assertAt(what: String, x: Float, y: Float, place: Pair<Float, Float>) {
+        assertEquals(what, x, place.first, .5f)
+        assertEquals(what, y, place.second, .5f)
     }
 
     @Test fun aRaceStartsWithItsWholeCourse() {
@@ -142,6 +147,73 @@ class RoadMapTest {
         assertEquals(NEAR, roads.k * RoadSign.MAP, .1f)
         draw(null, Field.Chase to 2)
         assertCity()
+    }
+
+    @Test fun whatIsNearTurnsAsTheGameTurnsItsMap() {
+        roads.turn()
+        draw(null, Field.East to 5000, Field.North to 9000, Field.Turned to -900, Field.Facing to 100)
+        assertAt(LEFT + WIDTH / 2, TOP + HEIGHT / 2, roads.arrow)
+        assertEquals("against the east, which is on top", 10f, roads.arrowTurn, .01f)
+        val k = NEAR / RoadSign.MAP
+        assertAt(LEFT + WIDTH / 2, TOP + HEIGHT / 2 - 3000 * k, roads.at(8000f, 9000f))
+        assertAt(LEFT + WIDTH / 2 - 3000 * k, TOP + HEIGHT / 2, roads.at(5000f, 12_000f))
+        // The game does not say, and then it has the north on top again.
+        draw(null, Field.Turned to MapTurn.KEEPS)
+        assertEquals(-90f, roads.view!!.turn, 0f)
+        draw(null, Field.Turned to 0)
+        assertEquals(0f, roads.view!!.turn, 0f)
+    }
+
+    @Test fun theStreetsTurnAndTheMarksStayUpright() {
+        roads.turn()
+        val v = GamePanelFrame().also {
+            it.values[Field.Turned.ordinal] = -300
+            it.values[Field.Nearby.ordinal] = 2
+            it.values[Field.Points.ordinal + RoadSign.HEADING_AT] = 50
+            it.values[Field.Points.ordinal + RoadSign.HEADING_AT + 1] = -1
+        }
+        val pen = NotingPen(GamePanelFit.HEIGHT)
+        roads.headings.clear()
+        with(roads) { pen.views(v, List(2) { RoadSign(v, it) }, LEFT, TOP, WIDTH, HEIGHT, NEAR) }
+        assertEquals(listOf(-30f), pen.turns)
+        assertEquals("the second one does not say where it heads", listOf(20f, 0f), roads.headings)
+    }
+
+    @Test fun northIsAtTheEdgeOfWhatIsNear() {
+        fun north(turned: Int, goal: Boolean = false): Pair<Float, Float>? {
+            val v = GamePanelFrame().also {
+                it.values[Field.Turned.ordinal] = turned
+                it.values[Field.Nearby.ordinal] = 1
+                it.values[Field.Points.ordinal + 1] = if (goal) 0x40 else 0
+            }
+            val pen = NotingPen(GamePanelFit.HEIGHT)
+            with(roads) { pen.views(v, listOf(RoadSign(v, 0)), LEFT, TOP, WIDTH, HEIGHT, NEAR) }
+            return pen.texts.singleOrNull { it.text == "N" }?.let { (it.left + it.right) / 2 to it.y - it.size * .35f }
+        }
+        assertEquals("not on the whole city", null, north(0))
+        roads.turn()
+        assertAt(LEFT + WIDTH / 2, TOP + 34, north(0)!!)
+        assertAt("below the name of the goal", LEFT + WIDTH / 2, TOP + 34 + 82, north(0, goal = true)!!)
+        assertAt(LEFT + 34, TOP + HEIGHT / 2, north(-900)!!)
+        assertAt(LEFT + WIDTH - 34, TOP + HEIGHT / 2, north(900)!!)
+        assertAt("above the words at the bottom", LEFT + WIDTH / 2, TOP + HEIGHT - 34 - 82, north(1800)!!)
+        assertAt("in a corner, by the nearer edge", LEFT + 34, TOP + HEIGHT / 2 - (WIDTH / 2 - 34), north(-450)!!)
+    }
+
+    @Test fun theWholeCityAndTheWholeCourseStandStill() {
+        for (numbers in listOf(null, course)) {
+            draw(numbers, Field.East to 5000, Field.North to 9000, Field.Turned to -900, Field.Facing to 100)
+            assertEquals(0f, roads.view!!.turn, 0f)
+            assertEquals("he turns on it", 100f, roads.arrowTurn, 0f)
+            assertAt(roads.arrow.first, roads.arrow.second, roads.at(5000f, 9000f))
+        }
+    }
+
+    @Test fun heStaysInTheMiddleAtTheEdgeOfTheMap() {
+        roads.turn()
+        draw(null, Field.East to 25_500, Field.North to -25_500, Field.Turned to -450)
+        assertAt(LEFT + WIDTH / 2, TOP + HEIGHT / 2, roads.arrow)
+        assertAt(LEFT + WIDTH / 2, TOP + HEIGHT / 2, roads.at(25_500f, -25_500f))
     }
 
     @Test fun aCourseWithoutARoadIsNone() {

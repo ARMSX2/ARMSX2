@@ -223,6 +223,21 @@ namespace GamePanels
 		/// Which way a car heads, in degrees from the north. The game counts from the east, against the clock.
 		s32 Heading(const Memory& m, u32 car) { return (450 - m.Read<u16>(car + 0x3b4) * 360 / 65536) % 360; }
 
+		/// How far the small map is turned. It has on top the way his car goes, as the camera behind the car has it, and while he looks
+		/// back what is behind him. While another camera is on, such as for a jump, the map stays as it was.
+		s32 MapTurn(const Memory& m, const Records& r)
+		{
+			constexpr u32 views = 0x4d9c60, view_size = 0x60, cameras = 0x44, near_car = 1, behind_car = 17;
+			const u32 view = views + m.Read<u8>(r.player + 0x18) * view_size, camera = m.Object(view + cameras);
+			const u32 kind = camera && camera != view + cameras ? m.Read(camera + 8) : 0;
+			const bool follows = kind == near_car || kind == behind_car, back = kind == behind_car && m.Read(camera + 0x48);
+			if (!follows && m.Read(m.Object(RACE)) == ON)
+				return KEEPS_TURN;
+			const u32 ahead = follows ? m.Object(camera + 0x18) + 0x50 : r.car + 0x90;
+			const float side = back ? -1.0f : 1.0f;
+			return TurnToward(m.Read<float>(ahead) * side, m.Read<float>(ahead + 4) * side);
+		}
+
 		void ReadMap(const Memory& m, const Records& r, Frame& f)
 		{
 			// All tracks on the disc have a map with the north on top. The game shows none in a drag.
@@ -238,6 +253,7 @@ namespace GamePanels
 			f[East] = square.East(east);
 			f[North] = square.North(north);
 			f[Facing] = Heading(m, r.car);
+			f[Turned] = MapTurn(m, r);
 
 			// The course's name, behind the short one that the makers gave it.
 			char name[COURSE_SIZE * 4 + 1] = {};
