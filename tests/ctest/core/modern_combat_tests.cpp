@@ -9,7 +9,32 @@ using namespace GamePanelTest;
 
 namespace
 {
-	constexpr Game GAME = Game::ModernCombat;
+	struct Edition
+	{
+		Game game;
+		u32 player, session, display, boost, goals;
+		u32 vehicle_kinds, soldier_kinds, radar_class, radar_wider, weapon_shown, texture_class, fonts;
+		u32 radar_left, health, weapon, score, clock, rank;
+		u32 draw_health, draw_weapon, draw_score, draw_clock, draw_rank, nothing, flying;
+	};
+
+	constexpr Edition US = {Game::ModernCombat,
+		0x623404, 0x64493c, 0x644940, 0x644f90, 0x645374, 0x646668, 0x645898, 0x669ab8, 0x637eec, 0x75d00c, 0x6524a0, 0x734c78,
+		0x734ce8, 0x66a74c, 0x66a954, 0x669f64, 0x66a6a4, 0x66a85c, 0x346b18, 0x350158, 0x328af0, 0x3446f0, 0x34e5b8, 0x320568, 0x328ba8};
+	constexpr Edition EUROPE = {Game::ModernCombatEurope,
+		0x623414, 0x6448fc, 0x644900, 0x644f50, 0x645334, 0x646628, 0x645858, 0x669a78, 0x637eac, 0x75d08c, 0x652460, 0x734cf8,
+		0x734d68, 0x66a70c, 0x66a914, 0x669f24, 0x66a664, 0x66a81c, 0x3469d0, 0x350010, 0x328948, 0x3445a8, 0x34e470, 0x3201e0, 0x328a00};
+
+	class ModernCombat : public testing::TestWithParam<Edition>
+	{
+	protected:
+		const Game GAME = GetParam().game;
+	};
+
+	INSTANTIATE_TEST_SUITE_P(Discs, ModernCombat, testing::Values(US, EUROPE));
+
+	const Edition& Program() { return ModernCombat::GetParam(); }
+
 	constexpr u32 WORLD = 0x700000, PEOPLE = 0x701000, CARS = 0x702000, LEVEL = 0x703000, SESSION = 0x704000;
 	constexpr u32 SHOWN = 0x710000, GAUGES = 0x711000, RADAR = 0x712000, BOOST = 0x713000, REWARD = 0x714000, GOALS = 0x715000, NAME = 0x716000,
 				  EFFORT = 0x717000, WEAPON_GAUGE = 0x718000, RENDERER = 0x719000;
@@ -82,7 +107,7 @@ namespace
 		mem.Put(at + 0x800 + 0x38, z);
 		mem.Put<u32>(at + 0x15c, at + 0x900);
 		mem.Put<u16>(at + 0x904, static_cast<u16>(type));
-		PutKind(mem, 0x646668, KINDS + 0x1000, type, KINDS + 0x2000 + type * 0x40);
+		PutKind(mem, Program().vehicle_kinds, KINDS + 0x1000, type, KINDS + 0x2000 + type * 0x40);
 		mem.Put<u32>(KINDS + 0x2000 + type * 0x40 + 0x1c, type);
 		PutNode(mem, CARS + 0x100, NODES + 0x1000 + n * 0x10, at);
 	}
@@ -121,11 +146,11 @@ namespace
 	{
 		GuestMemory mem;
 		mem.Put<u32>(0x6231c8, WORLD);
-		mem.Put<u32>(0x623404, Person(0));
-		mem.Put<u32>(0x64493c, SESSION);
-		mem.Put<u32>(0x644940, SHOWN);
-		mem.Put<u32>(0x644f90, BOOST);
-		mem.Put<u32>(0x645374, GOALS);
+		mem.Put<u32>(Program().player, Person(0));
+		mem.Put<u32>(Program().session, SESSION);
+		mem.Put<u32>(Program().display, SHOWN);
+		mem.Put<u32>(Program().boost, BOOST);
+		mem.Put<u32>(Program().goals, GOALS);
 		mem.Put<u32>(WORLD + 0x20, PEOPLE);
 		mem.Put<u32>(PEOPLE + 0xc, PEOPLE + 0x100);
 		mem.Put<u32>(WORLD + 0x30, CARS);
@@ -143,7 +168,7 @@ namespace
 		mem.Put<u32>(GAUGES + 0x2c, NAME);
 		mem.Put<u32>(GAUGES + 0x30, EFFORT);
 		mem.Put<u32>(GAUGES + 0x40, RADAR);
-		mem.Put<u32>(RADAR + 0x14, 0x669ab8);
+		mem.Put<u32>(RADAR + 0x14, Program().radar_class);
 		mem.Put(RADAR + 0x94, -1.5707964f);
 		mem.Put(RADAR + 0x2a0, 400.0f);
 		mem.Put(RADAR + 0x2a8, 600.0f);
@@ -159,7 +184,7 @@ namespace
 		mem.Put(Soldier(0) + 0x4e0, 140.0f);
 		mem.Put<u32>(Soldier(0) + 0x1d8, Soldier(0) + 0x800);
 		mem.Put<u16>(Soldier(0) + 0x804, 7);
-		PutKind(mem, 0x645898, KINDS, 7, KINDS + 0x800);
+		PutKind(mem, Program().soldier_kinds, KINDS, 7, KINDS + 0x800);
 		mem.Put<u32>(KINDS + 0x800 + 0x8c, 3);
 		mem.Put<u32>(Soldier(0) + 0x1e0, Soldier(0) + 0x820);
 		mem.Put<u32>(Soldier(0) + 0x844, Soldier(0) + 0x860);
@@ -169,7 +194,7 @@ namespace
 		PutWeapon(mem, 0, 20, 25, 125, 25, 6);
 		PutWeapon(mem, 1, 18, 5, 10, 5, 3);
 		PutWeapon(mem, 2, 19, 1, 2, 1, 3);
-		mem.Put<u8>(0x75d00c + 3 * 5 + 2, 1);
+		mem.Put<u8>(Program().weapon_shown + 3 * 5 + 2, 1);
 
 		mem.Put<u32>(GOALS + 4, 2);
 		mem.Put<std::array<u32, 6>>(GOALS + 8, {TEXTS + 0x100, 0x1234, 0, TEXTS + 0x200, 0x5678, 1});
@@ -217,7 +242,7 @@ namespace
 		mem.Put(Car(8) + 0xc0, 75.5f);
 		mem.Put<u32>(Car(8) + 0x15c, Car(8) + 0x900);
 		mem.Put<u16>(Car(8) + 0x904, 5);
-		PutKind(mem, 0x646668, KINDS + 0x1000, 5, KIND);
+		PutKind(mem, Program().vehicle_kinds, KINDS + 0x1000, 5, KIND);
 		PutText(mem, TEXTS + 0x500, "vehicles/truck");
 		mem.Put<std::array<u32, 2>>(KIND + 0xc, {TEXTS + 0x500, TEXTS + 0x500 + 14});
 		for (const u32 seat : {1u, 2u, 0u})
@@ -227,7 +252,14 @@ namespace
 	}
 } // namespace
 
-TEST(ModernCombat, ReadsTheSoldier)
+TEST(GamePanels, ModernCombatRecognizesTheEuropeanProgram)
+{
+	EXPECT_EQ(Identify("SLES-53729", 0x0BC3B265), Game::ModernCombatEurope);
+	EXPECT_EQ(Identify("SLES-53729", 0xAE1F3139), Game::None);
+	EXPECT_EQ(Identify("SLUS-21026", 0x0BC3B265), Game::None);
+}
+
+TEST_P(ModernCombat, ReadsTheSoldier)
 {
 	const GuestMemory mem = Playing();
 	const Frame f = mem.Read(GAME);
@@ -260,7 +292,7 @@ TEST(ModernCombat, ReadsTheSoldier)
 	EXPECT_EQ(g[Pose], 2);
 }
 
-TEST(ModernCombat, ReadsHowTheBattleGoes)
+TEST_P(ModernCombat, ReadsHowTheBattleGoes)
 {
 	GuestMemory mem = Playing();
 	const auto effort = [&] { return static_cast<u32>(mem.Read(GAME)[Effort]); };
@@ -291,7 +323,7 @@ TEST(ModernCombat, ReadsHowTheBattleGoes)
 	EXPECT_EQ(mem.Read(GAME)[TimeLeft], 0);
 }
 
-TEST(ModernCombat, ReadsTheWeaponsThatTheGameShows)
+TEST_P(ModernCombat, ReadsTheWeaponsThatTheGameShows)
 {
 	GuestMemory mem = Playing();
 	Frame f = mem.Read(GAME);
@@ -302,7 +334,7 @@ TEST(ModernCombat, ReadsTheWeaponsThatTheGameShows)
 	EXPECT_EQ(f[Points], Weapon(18, 5, 10));
 	EXPECT_EQ(f[Points + 1], Weapon(19, 3, COMBAT_NO_SPARE)) << "single ones count together";
 
-	mem.Put<u8>(0x75d00c + 3 * 5, 1);
+	mem.Put<u8>(Program().weapon_shown + 3 * 5, 1);
 	PutWeapon(mem, 1, 18, 7, 9, 20, 1);
 	PutWeapon(mem, 2, 63, -1, -1, -1, -1);
 	f = mem.Read(GAME);
@@ -317,14 +349,14 @@ TEST(ModernCombat, ReadsTheWeaponsThatTheGameShows)
 	for (u32 i = 0; i < 9; i++)
 		PutWeapon(mem, i, i == 1 ? 64 : i, 1, 1, 2, 2);
 	for (u32 i = 0; i < 5; i++)
-		mem.Put<u8>(0x75d00c + 3 * 5 + i, 1);
+		mem.Put<u8>(Program().weapon_shown + 3 * 5 + i, 1);
 	f = mem.Read(GAME);
 	EXPECT_EQ(f[Weapons], 4);
 	EXPECT_EQ(f[Selected], -1);
 	EXPECT_EQ(f[Points + 4], 0);
 }
 
-TEST(ModernCombat, ReadsTheVehicle)
+TEST_P(ModernCombat, ReadsTheVehicle)
 {
 	GuestMemory mem = Playing();
 	PutRide(mem);
@@ -352,7 +384,7 @@ TEST(ModernCombat, ReadsTheVehicle)
 	EXPECT_EQ(mem.Read(GAME)[Seats], 0x5569) << "no more than eight";
 }
 
-TEST(ModernCombat, WaitsWhileTheGameLooksUpTheVehiclesWeapon)
+TEST_P(ModernCombat, WaitsWhileTheGameLooksUpTheVehiclesWeapon)
 {
 	GuestMemory mem = Playing();
 	PutRide(mem);
@@ -374,7 +406,7 @@ TEST(ModernCombat, WaitsWhileTheGameLooksUpTheVehiclesWeapon)
 	EXPECT_EQ(mem.Read(GAME), Playing().Read(GAME)) << "he has got out";
 }
 
-TEST(ModernCombat, ReadsAFixedGun)
+TEST_P(ModernCombat, ReadsAFixedGun)
 {
 	GuestMemory mem = Playing();
 	PutRide(mem);
@@ -392,7 +424,7 @@ TEST(ModernCombat, ReadsAFixedGun)
 	EXPECT_EQ(f[Health], 500);
 }
 
-TEST(ModernCombat, PutsOnTheMapWhatTheRadarShows)
+TEST_P(ModernCombat, PutsOnTheMapWhatTheRadarShows)
 {
 	GuestMemory mem = Playing();
 	PutSoldier(mem, 1, 1, 440, 600, ON_RADAR);
@@ -477,7 +509,7 @@ TEST(ModernCombat, PutsOnTheMapWhatTheRadarShows)
 	EXPECT_EQ(f[Nearby], 0);
 }
 
-TEST(ModernCombat, FollowsNoListWithoutAnEnd)
+TEST_P(ModernCombat, FollowsNoListWithoutAnEnd)
 {
 	GuestMemory mem = Playing();
 	for (u32 i = 1; i < 40; i++)
@@ -491,11 +523,11 @@ TEST(ModernCombat, FollowsNoListWithoutAnEnd)
 	EXPECT_EQ(f[Nearby], static_cast<s32>(COMBAT_MARK_MOST));
 }
 
-TEST(ModernCombat, IsThereOnlyWhileHePlays)
+TEST_P(ModernCombat, IsThereOnlyWhileHePlays)
 {
 	const GuestMemory mem = Playing();
 	ASSERT_EQ(mem.Read(GAME)[Valid], 1);
-	for (const u32 pointer : {0x6231c8u, 0x623404u, 0x64493cu, 0x644940u, 0x644f90u, SHOWN + 0x60c, GAUGES + 0x40, Person(0) + 0x2c, Person(0) + 0x134})
+	for (const u32 pointer : {0x6231c8u, Program().player, Program().session, Program().display, Program().boost, SHOWN + 0x60c, GAUGES + 0x40, Person(0) + 0x2c, Person(0) + 0x134})
 	{
 		for (const u32 value : {0u, 1u, 0x02000000u, ~0u})
 			ExpectRejected(mem, GAME, pointer, value, "a pointer to nothing");
@@ -541,7 +573,7 @@ TEST(ModernCombat, IsThereOnlyWhileHePlays)
 	}
 }
 
-TEST(ModernCombat, GoalsHaveAnotherNumberWhenTheyChange)
+TEST_P(ModernCombat, GoalsHaveAnotherNumberWhenTheyChange)
 {
 	GuestMemory mem = Playing();
 	const s32 first = mem.Read(GAME)[Goals];
@@ -555,7 +587,7 @@ TEST(ModernCombat, GoalsHaveAnotherNumberWhenTheyChange)
 	EXPECT_NE(mem.Read(GAME)[Goals], second);
 	mem.Put<u32>(GOALS + 4, ~0u);
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
-	mem.Put<u32>(0x645374, 0);
+	mem.Put<u32>(Program().goals, 0);
 	EXPECT_EQ(mem.Read(GAME)[Goals], 0);
 }
 
@@ -564,12 +596,12 @@ namespace
 	/// The game's functions that draw its gauges, as the tables of its classes have them.
 	void PutSwitches(GuestMemory& mem)
 	{
-		mem.Put<u32>(0x66a74c, 0x346b18);
-		mem.Put<u32>(0x66a954, 0x350158);
-		mem.Put<u32>(0x669f64, 0x328af0);
-		mem.Put<u32>(0x66a6a4, 0x3446f0);
-		mem.Put<u32>(0x66a85c, 0x34e5b8);
-		mem.Put(0x734ce8, 110.0f);
+		mem.Put<u32>(Program().health, Program().draw_health);
+		mem.Put<u32>(Program().weapon, Program().draw_weapon);
+		mem.Put<u32>(Program().score, Program().draw_score);
+		mem.Put<u32>(Program().clock, Program().draw_clock);
+		mem.Put<u32>(Program().rank, Program().draw_rank);
+		mem.Put(Program().radar_left, 110.0f);
 	}
 
 	/// A texture as the game sends it: a packet for each page, and one for the palette.
@@ -606,7 +638,7 @@ namespace
 			packet(sent);
 		}
 		mem.Put<std::array<u16, 2>>(at, {static_cast<u16>(width), static_cast<u16>(height)});
-		mem.Put<std::array<u32, 3>>(at + 8, {0x6524a0, start, data - start});
+		mem.Put<std::array<u32, 3>>(at + 8, {Program().texture_class, start, data - start});
 		return at;
 	}
 
@@ -647,7 +679,7 @@ namespace
 		mem.Put<std::array<u32, 4>>(WEAPON_GAUGE + 0x208, {0, 0, 18, gun});
 
 		// The font has a B and one letter that it does not have a picture of.
-		mem.Put<u32>(0x734c78, FONT);
+		mem.Put<u32>(Program().fonts, FONT);
 		mem.Put<u32>(FONT + 0x118, FONT + 0x1000);
 		mem.Put<u16>(FONT + 0x100a, 2);
 		mem.Put<u32>(FONT + 0x1014, 0x80);
@@ -659,7 +691,7 @@ namespace
 	Collector Pictures(const GuestMemory& mem)
 	{
 		Collector out;
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, ~DISC_PART);
+		std::vector<Snapshot> shots = TexturesInMemory(Program().game, ~DISC_PART);
 		CaptureMain(shots, mem.Bytes());
 		PublishTextures(shots, out.Sink());
 		return out;
@@ -693,7 +725,7 @@ namespace
 	}
 } // namespace
 
-TEST(ModernCombat, TakesItsGaugesOffTheScreen)
+TEST_P(ModernCombat, TakesItsGaugesOffTheScreen)
 {
 	GuestMemory mem = Playing();
 	PutSwitches(mem);
@@ -703,27 +735,27 @@ TEST(ModernCombat, TakesItsGaugesOffTheScreen)
 	OwnDisplay display;
 	ASSERT_TRUE(display.Update(GAME, memory, Bit(Item::Map), false));
 	const Memory m{memory};
-	EXPECT_EQ(m.Read<float>(0x734ce8), 800);
-	EXPECT_EQ(m.Read(0x66a74c), 0x346b18u) << "only the radar was asked for";
+	EXPECT_EQ(m.Read<float>(Program().radar_left), 800);
+	EXPECT_EQ(m.Read(Program().health), Program().draw_health) << "only the radar was asked for";
 	ASSERT_TRUE(display.Update(GAME, memory, Bit(Item::Weapon), false));
-	EXPECT_EQ(m.Read(0x66a954), 0x350158u) << "its rounds have to go too";
+	EXPECT_EQ(m.Read(Program().weapon), Program().draw_weapon) << "its rounds have to go too";
 	ASSERT_TRUE(display.Update(GAME, memory, ~Bit(Item::Other), false));
-	EXPECT_EQ(m.Read(0x66a74c), 0x320568u);
-	EXPECT_EQ(m.Read(0x669f64), 0x328ba8u) << "the points that fly to it stay";
+	EXPECT_EQ(m.Read(Program().health), Program().nothing);
+	EXPECT_EQ(m.Read(Program().score), Program().flying) << "the points that fly to it stay";
 
 	// A state that was saved so finds back.
 	OwnDisplay other = AfterLoading();
 	EXPECT_TRUE(other.Update(GAME, memory, 0, false));
 	EXPECT_EQ(memory, mem.Bytes());
 
-	mem.Put(0x734ce8, 90.0f);
+	mem.Put(Program().radar_left, 90.0f);
 	memory = mem.Bytes();
 	OwnDisplay none;
 	EXPECT_FALSE(none.Update(GAME, memory, ~Bit(Item::Other), false)) << "not the place that is known";
 	EXPECT_EQ(memory, mem.Bytes());
 }
 
-TEST(ModernCombat, PutsItsPicturesTogether)
+TEST_P(ModernCombat, PutsItsPicturesTogether)
 {
 	const GuestMemory mem = WithPictures();
 	const Collector out = Pictures(mem);
@@ -774,7 +806,7 @@ TEST(ModernCombat, PutsItsPicturesTogether)
 	EXPECT_EQ(LineOf(*lines, 3), "Hold the caf\xe9");
 }
 
-TEST(ModernCombat, ShowsNoPictureThatIsDamaged)
+TEST_P(ModernCombat, ShowsNoPictureThatIsDamaged)
 {
 	const GuestMemory mem = WithPictures();
 	const auto names = [](const Collector& out) {
@@ -806,7 +838,7 @@ TEST(ModernCombat, ShowsNoPictureThatIsDamaged)
 	EXPECT_EQ(names(Pictures(bad)), "");
 }
 
-TEST(ModernCombat, HasTheAreasToLookAt)
+TEST_P(ModernCombat, HasTheAreasToLookAt)
 {
 	GuestMemory mem = WithPictures();
 	mem.Put<u32>(RADAR + 0x740, 0b101);

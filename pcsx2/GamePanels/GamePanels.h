@@ -144,6 +144,7 @@ namespace GamePanels
 		SnakeEaterOriginal,
 		SnakeEaterEurope,
 		DownhillDominationEurope,
+		ModernCombatEurope,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

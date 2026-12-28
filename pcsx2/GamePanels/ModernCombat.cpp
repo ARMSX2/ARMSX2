@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Battlefield 2: Modern Combat, SLUS-21026. The program is always at the same address and has pointers to everything else: to
+// Battlefield 2: Modern Combat, the US and European discs. Each program has pointers to
 // what its display shows, to the soldier who is played, and to the lists of all soldiers and vehicles. A soldier or a vehicle
 // has a bit that says whether the game's radar shows it now, and only those get into a frame.
 
@@ -17,22 +17,31 @@ namespace GamePanels
 {
 	namespace
 	{
-		constexpr u32 WORLD = 0x6231c8; // of the game's lists
-		constexpr u32 PLAYER = 0x623404;
-		constexpr u32 SESSION = 0x64493c; // whether it is played with others
-		constexpr u32 DISPLAY = 0x644940; // what the gauges show
-		constexpr u32 BOOST = 0x644f90; // what he gets for shooting well
-		constexpr u32 GOALS = 0x645374;
-		constexpr u32 VEHICLE_KINDS = 0x646668, SOLDIER_KINDS = 0x645898; // lists of what the disc says about each kind
+		struct Program
+		{
+			u32 player, session, display, boost, goals;
+			u32 vehicle_kinds, soldier_kinds, radar_class, radar_wider, weapon_shown, texture_class, fonts;
+			u32 radar_left, health, weapon, score, clock, rank;
+			u32 draw_health, draw_weapon, draw_score, draw_clock, draw_rank, nothing, flying;
+		};
+		constexpr Program US = {
+			0x623404, 0x64493c, 0x644940, 0x644f90, 0x645374, 0x646668, 0x645898, 0x669ab8, 0x637eec, 0x75d00c, 0x6524a0, 0x734c78,
+			0x734ce8, 0x66a74c, 0x66a954, 0x669f64, 0x66a6a4, 0x66a85c, 0x346b18, 0x350158, 0x328af0, 0x3446f0, 0x34e5b8, 0x320568, 0x328ba8,
+		};
+		constexpr Program EUROPE = {
+			0x623414, 0x6448fc, 0x644900, 0x644f50, 0x645334, 0x646628, 0x645858, 0x669a78, 0x637eac, 0x75d08c, 0x652460, 0x734cf8,
+			0x734d68, 0x66a70c, 0x66a914, 0x669f24, 0x66a664, 0x66a81c, 0x3469d0, 0x350010, 0x328948, 0x3445a8, 0x34e470, 0x3201e0, 0x328a00,
+		};
 
+		constexpr u32 WORLD = 0x6231c8; // of the game's lists
 		constexpr u32 DISPLAY_GAUGES = 0x60c, DISPLAY_ON = 0x5c0, DISPLAY_OPEN = 0x608; // a bit for each gauge that shows
 		constexpr u32 OPEN_MAP = 0x40;
 		constexpr u32 DISPLAY_MENU = 0x4ec, DISPLAY_PAUSED = 0x318; // both are 1 in the menu of the pause, which has no gauges
 		constexpr u32 CAR = 0x630, CAR_WEAPON = 0x634, CAR_ROUNDS = 0x638; // which vehicle of the display's list he is in, and its weapon
 
 		// Of the game's radar.
-		constexpr u32 RADAR = 0x40, RADAR_CLASS = 0x669ab8;
-		constexpr u32 RADAR_MAP = 0x18, RADAR_TURNED = 0x94, RADAR_MIDDLE = 0x2a0, RADAR_REACH = 0x314, RADAR_WIDER = 0x637eec;
+		constexpr u32 RADAR = 0x40;
+		constexpr u32 RADAR_MAP = 0x18, RADAR_TURNED = 0x94, RADAR_MIDDLE = 0x2a0, RADAR_REACH = 0x314;
 		constexpr u32 RADAR_MARKS = 0x31c, RADAR_MARK_SIZE = 0x1c, RADAR_MARK_COUNT = 32, RADAR_MARKS_USED = 0x69c;
 		constexpr u32 RADAR_AREAS = 0x6a0, RADAR_AREA_SIZE = 0x10, RADAR_AREA_COUNT = 10, RADAR_AREAS_USED = 0x740;
 		constexpr float MAP_PIXEL = 4; // metres
@@ -49,7 +58,7 @@ namespace GamePanels
 		// How far a list is followed at most. The largest battles have about half as many.
 		constexpr u32 MOST_LISTED = 64;
 
-		constexpr u32 KITS = 5, WEAPON_SHOWN = 0x75d00c; // whether the game shows this weapon of this kind of soldier
+		constexpr u32 KITS = 5;
 
 		u32 Side(const Memory& m, u32 player) { return m.Read(player + SIDE) >> 6 & 0xff; }
 
@@ -130,6 +139,7 @@ namespace GamePanels
 			}
 		}
 
+		template <const Program& P>
 		void ReadVehicles(const Memory& m, u32 side, const Circle& circle, Frame& f)
 		{
 			const u32 list = m.Object(m.Object(m.Object(WORLD) + 0x30) + 0x34);
@@ -139,7 +149,7 @@ namespace GamePanels
 				const u32 vehicle = m.Object(node + 8), shown = m.Read(vehicle + 0x280), frame = m.Object(vehicle + 0x60);
 				if (!vehicle || !(shown & 8) || !frame)
 					continue;
-				const u32 kind = Kind(m, m.Object(vehicle + 0x15c), VEHICLE_KINDS), type = kind ? m.Read(kind + 0x1c) : 0;
+				const u32 kind = Kind(m, m.Object(vehicle + 0x15c), P.vehicle_kinds), type = kind ? m.Read(kind + 0x1c) : 0;
 				if (type < 1 || type > COMBAT_TYPES)
 					continue;
 				// It is on the side of the first one alive in it.
@@ -182,6 +192,7 @@ namespace GamePanels
 		}
 
 		/// The weapons he has with him, as the game shows them when he takes another one.
+		template <const Program& P>
 		bool ReadWeapons(const Memory& m, u32 soldier, Frame& f)
 		{
 			const u32 first = m.Object(soldier + SOLDIER_WEAPONS), end = m.Object(soldier + SOLDIER_WEAPONS + 4);
@@ -190,7 +201,7 @@ namespace GamePanels
 			{
 				const u32 weapon = m.Object(first + i * 4), rounds = weapon ? m.Object(weapon + 0xc) : 0, kind = rounds ? m.Object(rounds + 0xc) : 0;
 				const u32 picture = m.Read(weapon + 0x10);
-				if (!kind || picture >= COMBAT_PICTURES || (i != in_hand && !m.Read<u8>(WEAPON_SHOWN + f[Kit] * COMBAT_WEAPON_MOST + i)))
+				if (!kind || picture >= COMBAT_PICTURES || (i != in_hand && !m.Read<u8>(P.weapon_shown + f[Kit] * COMBAT_WEAPON_MOST + i)))
 					continue;
 				const s32 size = m.Read<s32>(kind + 0x2c), loads = m.Read<s32>(kind + 0x30);
 				s32 loaded = m.Read<s32>(rounds + 0x58), spare = m.Read<s32>(rounds + 0x5c);
@@ -231,9 +242,10 @@ namespace GamePanels
 
 		/// The vehicle or the fixed gun that he uses, with who sits in it. The display has a list with the same, but that is full only for
 		/// a part of every frame. Only the weapon is the display's.
+		template <const Program& P>
 		bool ReadRide(const Memory& m, u32 ride, u32 display, Frame& f)
 		{
-			const u32 kind = Kind(m, m.Object(ride + 0x15c), VEHICLE_KINDS);
+			const u32 kind = Kind(m, m.Object(ride + 0x15c), P.vehicle_kinds);
 			if (!kind)
 				return false;
 			const s32 weapon = m.Read<s32>(display + CAR_WEAPON), rounds = m.Read<s32>(display + CAR_ROUNDS);
@@ -300,17 +312,18 @@ namespace GamePanels
 				f[TimeLeft] = static_cast<s32>(left * 100);
 		}
 
+		template <const Program& P>
 		bool ReadModernCombat(const Memory& m, Frame& f)
 		{
-			const u32 display = m.Object(DISPLAY), player = m.Object(PLAYER), world = m.Object(WORLD), session = m.Object(SESSION);
+			const u32 display = m.Object(P.display), player = m.Object(P.player), world = m.Object(WORLD), session = m.Object(P.session);
 			if (!display || !player || !world || !session || m.Read(session + 0x2c))
 				return false;
 			if (m.Read(display + DISPLAY_ON) != 1 && (m.Read(display + DISPLAY_MENU) != 1 || m.Read(display + DISPLAY_PAUSED) != 1))
 				return false;
 			const u32 gauges = m.Object(display + DISPLAY_GAUGES), radar = gauges ? m.Object(gauges + RADAR) : 0;
-			const u32 soldier = m.Object(player + SOLDIER), reward = m.Object(player + REWARD), boost = m.Object(BOOST);
+			const u32 soldier = m.Object(player + SOLDIER), reward = m.Object(player + REWARD), boost = m.Object(P.boost);
 			const Bytes level = Text(m, m.Object(world + 0x2c) + 0x30);
-			if (!radar || m.Read(radar + 0x14) != RADAR_CLASS || !soldier || !reward || !boost || level.empty())
+			if (!radar || m.Read(radar + 0x14) != P.radar_class || !soldier || !reward || !boost || level.empty())
 				return false;
 			f[Scene] = NameNumber(level);
 
@@ -319,7 +332,7 @@ namespace GamePanels
 				return false;
 			f[Capacity] = 1000;
 			f[Health] = std::clamp(static_cast<s32>(std::lround(health / capacity * 1000)), 1, 1000);
-			const u32 kind = Kind(m, m.Object(soldier + SOLDIER_KIND), SOLDIER_KINDS), kit = kind ? m.Read(kind + 0x8c) : KITS + 1;
+			const u32 kind = Kind(m, m.Object(soldier + SOLDIER_KIND), P.soldier_kinds), kit = kind ? m.Read(kind + 0x8c) : KITS + 1;
 			if (kit > KITS)
 				return false;
 			f[Kit] = static_cast<s32>(kit);
@@ -333,7 +346,7 @@ namespace GamePanels
 			// none for a moment, and the display does not know it yet. In both cases the next reading is soon enough.
 			if (rides != (m.Read<s32>(display + CAR) >= 0))
 				return false;
-			if (!(rides ? ReadRide(m, ride, display, f) : ReadWeapons(m, soldier, f)))
+			if (!(rides ? ReadRide<P>(m, ride, display, f) : ReadWeapons<P>(m, soldier, f)))
 				return false;
 
 			// The mission is there before the page with its orders goes, but its time does not run.
@@ -351,7 +364,7 @@ namespace GamePanels
 
 			ReadEffort(m, m.Object(gauges + 0x30), f);
 
-			const u32 goals = m.Object(GOALS);
+			const u32 goals = m.Object(P.goals);
 			if (goals)
 			{
 				f[Goals] = static_cast<s32>(GoalsNumber(m, goals, radar, m.Object(gauges + 0x2c)));
@@ -360,7 +373,7 @@ namespace GamePanels
 			}
 
 			const float x = m.Read<float>(radar + RADAR_MIDDLE) / MAP_PIXEL, y = m.Read<float>(radar + RADAR_MIDDLE + 8) / MAP_PIXEL;
-			const float turned = m.Read<float>(radar + RADAR_TURNED) * -57.29578f, wider = m.Read<float>(RADAR_WIDER);
+			const float turned = m.Read<float>(radar + RADAR_TURNED) * -57.29578f, wider = m.Read<float>(P.radar_wider);
 			const float reach = (wider > 0 ? wider : m.Read<float>(radar + RADAR_REACH)) * RADAR_SHOWN / MAP_PIXEL;
 			if (!(m.Read(display + DISPLAY_OPEN) & OPEN_MAP) || !(x >= 0 && x <= 256) || !(y >= 0 && y <= 256) || !(std::fabs(turned) < 100000) ||
 				!(reach >= 1 && reach <= 128))
@@ -372,14 +385,14 @@ namespace GamePanels
 			const Circle circle{x, y, reach};
 			const u32 side = Side(m, player);
 			ReadOwnMarks(m, radar, circle, f);
-			ReadVehicles(m, side, circle, f);
+			ReadVehicles<P>(m, side, circle, f);
 			ReadSoldiers(m, player, side, circle, f);
 			return true;
 		}
 
 		// Every picture that the game has loaded is in a tree by its name. An entry leads to a texture and, when several share one, to
 		// its part of it. The texture's data are what the game sends to the GS: a packet for each page, and one for the palette.
-		constexpr u32 PICTURES_AT = 0xac, PICTURE_COUNT = 1500, TEXTURE_CLASS = 0x6524a0;
+		constexpr u32 PICTURES_AT = 0xac, PICTURE_COUNT = 1500;
 		constexpr u32 PACKET_HEAD = 0x50, PACKET_WORDS = 0x40, MOST_DATA = 0x50000;
 
 		/// What becomes one square of a picture of this file's own.
@@ -480,7 +493,7 @@ namespace GamePanels
 		constexpr std::string_view VEHICLE_FOLDER = "vehicles/", LETTERS_NAME = "EAFont/Univer24.tga";
 
 		// A letter's record in the game's font: the character, its size and place in the texture, where it goes, and how far the next one is.
-		constexpr u32 FONTS = 0x734c78, FONT_ENTRY = 0x114, LETTER_SIZE = 16;
+		constexpr u32 FONT_ENTRY = 0x114, LETTER_SIZE = 16;
 
 		/// What the emulator's thread copies, one after the other: these counts, the pieces, how wide each letter is, the numbers of the
 		/// vehicles' names, and for each texture its size and data.
@@ -500,8 +513,9 @@ namespace GamePanels
 		class Collector
 		{
 		public:
-			explicit Collector(const Memory& m)
+			Collector(const Memory& m, u32 texture_class)
 				: m(m)
+				, texture_class(texture_class)
 			{
 			}
 
@@ -510,7 +524,7 @@ namespace GamePanels
 			{
 				const u32 texture = handle ? m.Object(handle) : 0;
 				const u32 width = m.Read<u16>(texture), height = m.Read<u16>(texture + 2), data = m.Object(texture + 0xc), size = m.Read(texture + 0x10);
-				if (!texture || m.Read(texture + 8) != TEXTURE_CLASS || !data || width < 8 || width > 512 || height < 8 || height > 512 ||
+				if (!texture || m.Read(texture + 8) != texture_class || !data || width < 8 || width > 512 || height < 8 || height > 512 ||
 					size < PACKET_HEAD * 2 || size > MOST_DATA || data > m.bytes.size() - size)
 					return false;
 				Piece piece{sheet, cell, 0, 0, 0, static_cast<s32>(width), static_cast<s32>(height)};
@@ -544,6 +558,7 @@ namespace GamePanels
 			}
 
 			const Memory& m;
+			const u32 texture_class;
 			std::vector<Piece> pieces;
 			std::vector<u32> textures;
 			Buffer bytes;
@@ -567,9 +582,9 @@ namespace GamePanels
 		}
 
 		/// The letters of the font, whose texture is one of the game's pictures.
-		void AddLetters(const Memory& m, u32 handle, Collector& to, Copied& copied)
+		void AddLetters(const Memory& m, u32 fonts, u32 handle, Collector& to, Copied& copied)
 		{
-			const u32 font = m.Object(m.Object(FONTS) + FONT_ENTRY + 4), count = std::min<u32>(m.Read<u16>(font + 10), 256);
+			const u32 font = m.Object(m.Object(fonts) + FONT_ENTRY + 4), count = std::min<u32>(m.Read<u16>(font + 10), 256);
 			const u32 letters = font + m.Read(font + 0x14);
 			if (!font)
 				return;
@@ -592,15 +607,16 @@ namespace GamePanels
 			}
 		}
 
+		template <const Program& P>
 		bool GatherPictures(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
-			const u32 display = m.Object(DISPLAY), gauges = display ? m.Object(display + DISPLAY_GAUGES) : 0;
+			const u32 display = m.Object(P.display), gauges = display ? m.Object(display + DISPLAY_GAUGES) : 0;
 			const u32 radar = gauges ? m.Object(gauges + RADAR) : 0, renderer = gauges ? m.Object(gauges + 4) : 0;
 			const u32 head = renderer ? m.Object(renderer + PICTURES_AT) : 0;
-			if (!radar || !head || m.Read(radar + 0x14) != RADAR_CLASS)
+			if (!radar || !head || m.Read(radar + 0x14) != P.radar_class)
 				return false;
-			Collector to(m);
+			Collector to(m, P.texture_class);
 			Copied copied{};
 			if (!to.Add(m.Object(radar + RADAR_MAP), SHEET_MAP, 0))
 				return false;
@@ -623,7 +639,7 @@ namespace GamePanels
 				if (name.starts_with(VEHICLE_FOLDER) && vehicles < copied.vehicles.size() && to.Add(handle, SHEET_VEHICLES, vehicles))
 					copied.vehicles[vehicles++] = NameNumber(text);
 				else if (name == LETTERS_NAME)
-					AddLetters(m, handle, to, copied);
+					AddLetters(m, P.fonts, handle, to, copied);
 				else if (const auto named = std::ranges::find(NAMED, name, &Named::name); named != std::end(NAMED))
 					to.Add(handle, named->sheet, named->cell);
 			}
@@ -797,7 +813,8 @@ namespace GamePanels
 				   PublishNumbers(publish, "ground", std::vector{Ground(pictures[SHEET_MAP])});
 		}
 
-		constexpr Drawing PICTURES{GatherPictures, DrawPictures};
+		template <const Program& P>
+		constexpr Drawing PICTURES{GatherPictures<P>, DrawPictures};
 
 		/// The lines of text for the page: his rank, his name and the goals of the mission.
 		struct Line
@@ -830,12 +847,13 @@ namespace GamePanels
 			return line;
 		}
 
+		template <const Program& P>
 		bool GatherGoals(Bytes memory, Buffer& data)
 		{
 			const Memory m{memory};
-			const u32 display = m.Object(DISPLAY), gauges = display ? m.Object(display + DISPLAY_GAUGES) : 0;
-			const u32 radar = gauges ? m.Object(gauges + RADAR) : 0, name = gauges ? m.Object(gauges + 0x2c) : 0, goals = m.Object(GOALS);
-			if (!radar || !name || !goals || m.Read(radar + 0x14) != RADAR_CLASS)
+			const u32 display = m.Object(P.display), gauges = display ? m.Object(display + DISPLAY_GAUGES) : 0;
+			const u32 radar = gauges ? m.Object(gauges + RADAR) : 0, name = gauges ? m.Object(gauges + 0x2c) : 0, goals = m.Object(P.goals);
+			if (!radar || !name || !goals || m.Read(radar + 0x14) != P.radar_class)
 				return false;
 			std::vector<Line> lines{ReadLine(m, m.Read(name + 0x70)), ReadLine(m, m.Read(name + 0x74))};
 			for (u32 i = 0; i < std::min(m.Read(goals + 4), COMBAT_GOALS); i++)
@@ -870,7 +888,8 @@ namespace GamePanels
 			return PublishNumbers(publish, "lines", lines) && PublishNumbers(publish, "areas", corners);
 		}
 
-		constexpr Drawing GOAL_LINES{GatherGoals, DrawGoals};
+		template <const Program& P>
+		constexpr Drawing GOAL_LINES{GatherGoals<P>, DrawGoals};
 
 		constexpr Texture Drawn(const char* name, const Drawing& drawing)
 		{
@@ -879,30 +898,31 @@ namespace GamePanels
 			return t;
 		}
 
-		constexpr std::array<Texture, 2> COMBAT_TEXTURES{Drawn("map", PICTURES), Drawn("lines", GOAL_LINES)};
+		template <const Program& P>
+		constexpr std::array<Texture, 2> COMBAT_TEXTURES{Drawn("map", PICTURES<P>), Drawn("lines", GOAL_LINES<P>)};
 
 		// The gauges are objects of classes, and a class has a table of its functions in the program's data. The one that draws is
 		// replaced by one that does nothing, or by the part of it that has nothing to do with the gauge. The radar still has to run, for
 		// it notes who can be seen, so it draws beyond the screen's edge and without any colour.
-		constexpr u32 NOTHING = 0x320568;
-		constexpr u32 RADAR_LEFT = 0x734ce8;
-
+		template <const Program& P>
 		std::vector<Switch> CombatSwitches(const Memory& m)
 		{
-			const u32 display = m.Object(DISPLAY), gauges = display ? m.Object(display + DISPLAY_GAUGES) : 0;
-			const u32 radar = gauges ? m.Object(gauges + RADAR) : 0;
 			constexpr u32 all = 0xffffffff;
 			const Switch fixed[] = {
-				{Bit(Item::Health), 0x66a74c, all, NOTHING, 0x346b18, true},
-				{Bit(Item::Weapon) | Bit(Item::Ammunition), 0x66a954, all, NOTHING, 0x350158, true},
-				{Bit(Item::Score), 0x669f64, all, 0x328ba8, 0x328af0, true},
-				{Bit(Item::Clock), 0x66a6a4, all, NOTHING, 0x3446f0, true},
-				{Bit(Item::Rank), 0x66a85c, all, NOTHING, 0x34e5b8, true},
-				{Bit(Item::Map), RADAR_LEFT, all, 0x44480000, 0x42dc0000, true},
+				{Bit(Item::Health), P.health, all, P.nothing, P.draw_health, true},
+				{Bit(Item::Weapon) | Bit(Item::Ammunition), P.weapon, all, P.nothing, P.draw_weapon, true},
+				{Bit(Item::Score), P.score, all, P.flying, P.draw_score, true},
+				{Bit(Item::Clock), P.clock, all, P.nothing, P.draw_clock, true},
+				{Bit(Item::Rank), P.rank, all, P.nothing, P.draw_rank, true},
+				{Bit(Item::Map), P.radar_left, all, 0x44480000, 0x42dc0000, true},
 			};
 			return FixedSwitches(m, fixed);
 		}
+
+		template <const Program& P>
+		constexpr Panel PANEL = {.read = ReadModernCombat<P>, .memory = COMBAT_TEXTURES<P>, .switches = CombatSwitches<P>};
 	} // namespace
 
-	constexpr Panel MODERN_COMBAT_PANEL = {.read = ReadModernCombat, .memory = COMBAT_TEXTURES, .switches = CombatSwitches};
+	constexpr Panel MODERN_COMBAT_PANEL = PANEL<US>;
+	constexpr Panel MODERN_COMBAT_EUROPE_PANEL = PANEL<EUROPE>;
 } // namespace GamePanels
