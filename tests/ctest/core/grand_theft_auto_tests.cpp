@@ -22,38 +22,6 @@ namespace
 {
 	constexpr u32 CAR = 0x00900000;
 
-	// Vice City, on foot, with the player object at an address of choice.
-	GuestMemory ViceCityOnFoot(u32 player = PLAYER)
-	{
-		GuestMemory mem;
-		mem.Put<u32>(0x5d13c0, player);
-		mem.Put<u32>(player + 0x40, 0x4b3370);
-		mem.Put<u8>(0x4ba778, 23);
-		mem.Put<u8>(0x4ba77c, 59);
-		mem.Put<s32>(0x5d1460, -250);
-		mem.Put(player + 0x368, 87.6f);
-		mem.Put(player + 0x36c, 12.0f);
-		mem.Put<u32>(player + 0x610, 0x00a00000);
-		mem.Put<u32>(0x00a00000 + 0x20, 3);
-		mem.Put(player + 0x30, -123.44f);
-		mem.Put(player + 0x34, 987.06f);
-		return mem;
-	}
-
-	GuestMemory ViceCityDriving()
-	{
-		GuestMemory mem = ViceCityOnFoot();
-		mem.Put<u32>(PLAYER + 0x3bc, CAR);
-		mem.Put<u8>(PLAYER + 0x3c0, 1);
-		mem.Put<u32>(CAR + 0x1a8, PLAYER);
-		mem.Put(CAR + 0x30, 50.0f);
-		mem.Put(CAR + 0x34, 60.0f);
-		mem.Put(CAR + 0x6c, 0.3f);
-		mem.Put(CAR + 0x70, -0.4f);
-		mem.Put(CAR + 0x204, 640.0f);
-		return mem;
-	}
-
 	/// One of the programs of a city. The tests are written with the addresses of the first one.
 	struct Program
 	{
@@ -70,12 +38,49 @@ namespace
 
 	void PrintTo(const Program& p, std::ostream* out) { *out << p.name; }
 
-	const Program LIBERTY_CITY{"LibertyCity", Game::LibertyCity}, VICE_CITY{"ViceCity", Game::ViceCity};
-	const Program LIBERTY_STORIES{"LibertyStories", Game::LibertyStories};
+	const Program LIBERTY_CITY{"LibertyCity", Game::LibertyCity}, LIBERTY_STORIES{"LibertyStories", Game::LibertyStories};
+	const Program VICE_CITY[] = {{"UnitedStates", Game::ViceCity},
+		{"Earlier", Game::ViceCityEarlier, {{0x2d9ddc, 0x2d1f08}, {0x2da24c, 0x2d2378}, {0x2dbb5c, 0x2d3934}, {0x4422d0, 0x4386e0}, {0x4b3370, 0x4a95f0},
+			{0x4b78b0, 0x4adb28}, {0x4ba2f0, 0x4b0570}, {0x4ba778, 0x4b09f8}, {0x4ba924, 0x4b0b9c}, {0x4bae94, 0x4b1114}, {0x555880, 0x54b580},
+			{0x5baf10, 0x5b0a10}, {0x5cb660, 0x5c1160}, {0x5d13c0, 0x5c6ec0}}},
+		{"Europe", Game::ViceCityEurope, {{0x2d9ddc, 0x2dad7c}, {0x2da24c, 0x2db1ec}, {0x2dbb5c, 0x2dcafc}, {0x4422d0, 0x4433d0}, {0x4b3370, 0x4b4470},
+			{0x4b78b0, 0x4b8ab0}}}};
 	const Program SAN_ANDREAS[] = {{"UnitedStates", Game::SanAndreas},
 		{"UnitedStates3", Game::SanAndreas3, {{0x600000, 0x600780}, {0x6fe000, 0x6feb60}, {0x700000, 0x700b80}, {0x709000, 0x709b90}}},
 		{"Europe", Game::SanAndreasEurope, {{0x600000, 0x600100}}},
 		{"Europe2", Game::SanAndreasEurope2, {{0x600000, 0x600880}, {0x6fe000, 0x6fec60}, {0x700000, 0x700c80}, {0x709000, 0x709c90}}}};
+
+	// Vice City, on foot, with the player object at an address of choice.
+	GuestMemory ViceCityOnFoot(const Program& p = VICE_CITY[0], u32 player = PLAYER)
+	{
+		GuestMemory mem;
+		mem.Put<u32>(p.Own(0x5d13c0), player);
+		mem.Put<u32>(player + 0x40, p.Own(0x4b3370));
+		mem.Put<u8>(p.Own(0x4ba778), 23);
+		mem.Put<u8>(p.Own(0x4ba77c), 59);
+		mem.Put<s32>(p.Own(0x5d1460), -250);
+		mem.Put(player + 0x368, 87.6f);
+		mem.Put(player + 0x36c, 12.0f);
+		mem.Put<u32>(player + 0x610, 0x00a00000);
+		mem.Put<u32>(0x00a00000 + 0x20, 3);
+		mem.Put(player + 0x30, -123.44f);
+		mem.Put(player + 0x34, 987.06f);
+		return mem;
+	}
+
+	GuestMemory ViceCityDriving(const Program& p)
+	{
+		GuestMemory mem = ViceCityOnFoot(p);
+		mem.Put<u32>(PLAYER + 0x3bc, CAR);
+		mem.Put<u8>(PLAYER + 0x3c0, 1);
+		mem.Put<u32>(CAR + 0x1a8, PLAYER);
+		mem.Put(CAR + 0x30, 50.0f);
+		mem.Put(CAR + 0x34, 60.0f);
+		mem.Put(CAR + 0x6c, 0.3f);
+		mem.Put(CAR + 0x70, -0.4f);
+		mem.Put(CAR + 0x204, 640.0f);
+		return mem;
+	}
 
 	bool IsSanAndreas(Game game)
 	{
@@ -145,6 +150,33 @@ namespace
 	};
 	INSTANTIATE_TEST_SUITE_P(GamePanels, SanAndreas, testing::ValuesIn(SAN_ANDREAS), [](const auto& info) { return info.param.name; });
 
+	class ViceCity : public testing::TestWithParam<Program>
+	{
+	protected:
+		const Program& program = GetParam();
+		const Game GAME = program.game;
+
+		u32 Own(u32 address) const { return program.Own(address); }
+		GuestMemory OnFoot(u32 player = PLAYER) const { return ViceCityOnFoot(program, player); }
+		GuestMemory Driving() const { return ViceCityDriving(program); }
+
+		/// An entry in the list of the radar, shown at this place on the ground.
+		u32 PutMarker(GuestMemory& mem, u32 index, u32 kind, float x, float y, u16 icon = 0, u32 colour = 0) const
+		{
+			const u32 at = Own(0x5cb660) + index * 0x38;
+			mem.Put<u32>(at, colour);
+			mem.Put<u32>(at + 4, kind);
+			mem.Put(at + 0xc, x);
+			mem.Put(at + 0x10, y);
+			mem.Put<u8>(at + 0x26, 1);
+			mem.Put<u8>(at + 0x27, 1);
+			mem.Put<u16>(at + 0x32, 2);
+			mem.Put<u16>(at + 0x34, icon);
+			return at;
+		}
+	};
+	INSTANTIATE_TEST_SUITE_P(GamePanels, ViceCity, testing::ValuesIn(VICE_CITY), [](const auto& info) { return info.param.name; });
+
 	/// A marker of a city's radar, in metres.
 	struct ReadMarker
 	{
@@ -188,21 +220,6 @@ namespace
 	// The kinds of marker, in the numbers all the cities use.
 	constexpr u32 ON_VEHICLE = 1, ON_PERSON = 2, ON_OBJECT = 3, AT_PLACE = 4, AT_CONTACT = 5, ON_PICKUP = 7;
 
-	/// An entry in the list of Vice City's radar, shown at this place on the ground.
-	u32 PutViceCityMarker(GuestMemory& mem, u32 index, u32 kind, float x, float y, u16 icon = 0, u32 colour = 0)
-	{
-		const u32 at = 0x5cb660 + index * 0x38;
-		mem.Put<u32>(at, colour);
-		mem.Put<u32>(at + 4, kind);
-		mem.Put(at + 0xc, x);
-		mem.Put(at + 0x10, y);
-		mem.Put<u8>(at + 0x26, 1);
-		mem.Put<u8>(at + 0x27, 1);
-		mem.Put<u16>(at + 0x32, 2);
-		mem.Put<u16>(at + 0x34, icon);
-		return at;
-	}
-
 	// The game's list of one kind of object, and where the object with this index is.
 	constexpr u32 LISTS = 0x00a10000, NUMBERS = 0x00a11000, OBJECT = 7, HANDLE = OBJECT << 8 | 0x25;
 
@@ -225,10 +242,10 @@ namespace
 	}
 } // namespace
 
-TEST(GamePanels, CityOnFoot)
+TEST_P(ViceCity, ReadsWhatTheDisplayShows)
 {
-	const Frame f = ViceCityOnFoot().Read(Game::ViceCity);
-	EXPECT_EQ(f[Id], static_cast<s32>(Game::ViceCity));
+	const Frame f = OnFoot().Read(GAME);
+	EXPECT_EQ(f[Id], static_cast<s32>(GAME));
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Hour], 23);
 	EXPECT_EQ(f[Minute], 59);
@@ -242,9 +259,9 @@ TEST(GamePanels, CityOnFoot)
 	EXPECT_EQ(f[Clip], -1);
 }
 
-TEST(GamePanels, CityDrivingTakesPositionAndSpeedFromTheVehicle)
+TEST_P(ViceCity, TakesPositionAndSpeedFromTheVehicle)
 {
-	const Frame f = ViceCityDriving().Read(Game::ViceCity);
+	const Frame f = Driving().Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Vehicle], 1);
 	EXPECT_EQ(f[East], 500);
@@ -253,48 +270,48 @@ TEST(GamePanels, CityDrivingTakesPositionAndSpeedFromTheVehicle)
 	EXPECT_EQ(f[Condition], 640);
 }
 
-TEST(GamePanels, CityVehicleLeftBehindIsNotDriven)
+TEST_P(ViceCity, AVehicleLeftBehindIsNotDriven)
 {
-	const auto on_foot = [](const GuestMemory& mem, const char* what) {
-		const Frame f = mem.Read(Game::ViceCity);
+	const auto on_foot = [&](const GuestMemory& mem, const char* what) {
+		const Frame f = mem.Read(GAME);
 		EXPECT_EQ(f[Valid], 1) << what;
 		EXPECT_EQ(f[Vehicle], 0) << what;
 		EXPECT_EQ(f[East], -1234) << what;
 	};
-	GuestMemory mem = ViceCityDriving();
+	GuestMemory mem = Driving();
 	mem.Put<u8>(PLAYER + 0x3c0, 0);
 	on_foot(mem, "not aboard");
-	mem = ViceCityDriving();
+	mem = Driving();
 	mem.Put<u32>(CAR + 0x1a8, 0x00810000);
 	on_foot(mem, "somebody else drives");
-	mem = ViceCityDriving();
+	mem = Driving();
 	mem.Put<u32>(PLAYER + 0x3bc, CAR + 2);
 	on_foot(mem, "vehicle pointer is not aligned");
 }
 
-TEST(GamePanels, CityVehicleWithBrokenNumbersShowsNoSpeed)
+TEST_P(ViceCity, AVehicleWithBrokenNumbersShowsNoSpeed)
 {
 	for (const float velocity : {10.0f, -11.0f, NOT_A_NUMBER})
 	{
-		GuestMemory mem = ViceCityDriving();
+		GuestMemory mem = Driving();
 		mem.Put(CAR + 0x6c, velocity);
-		const Frame f = mem.Read(Game::ViceCity);
+		const Frame f = mem.Read(GAME);
 		EXPECT_EQ(f[Valid], 1);
 		EXPECT_EQ(f[Vehicle], 0);
 		EXPECT_EQ(f[Speed], 0);
 	}
 }
 
-TEST(GamePanels, CityRejectsAnythingThatDoesNotHoldTogether)
+TEST_P(ViceCity, RejectsAnythingThatDoesNotHoldTogether)
 {
-	const GuestMemory good = ViceCityOnFoot();
-	ASSERT_EQ(good.Read(Game::ViceCity)[Valid], 1);
-	const Game game = Game::ViceCity;
-	ExpectRejected<u32>(good, game, 0x5d13c0, 0, "no player");
-	ExpectRejected<u32>(good, game, 0x5d13c0, 0x80800000, "player pointer outside memory");
+	const GuestMemory good = OnFoot();
+	ASSERT_EQ(good.Read(GAME)[Valid], 1);
+	const Game game = GAME;
+	ExpectRejected<u32>(good, game, Own(0x5d13c0), 0, "no player");
+	ExpectRejected<u32>(good, game, Own(0x5d13c0), 0x80800000, "player pointer outside memory");
 	ExpectRejected<u32>(good, game, PLAYER + 0x40, 0x4b3374, "not a player object");
-	ExpectRejected<u8>(good, game, 0x4ba778, 24, "hour");
-	ExpectRejected<u8>(good, game, 0x4ba77c, 60, "minute");
+	ExpectRejected<u8>(good, game, Own(0x4ba778), 24, "hour");
+	ExpectRejected<u8>(good, game, Own(0x4ba77c), 60, "minute");
 	ExpectRejected(good, game, PLAYER + 0x368, -1.0f, "negative health");
 	ExpectRejected(good, game, PLAYER + 0x368, NOT_A_NUMBER, "health is not a number");
 	ExpectRejected(good, game, PLAYER + 0x368, 10000.0f, "health too high");
@@ -310,7 +327,7 @@ TEST(GamePanels, CityRejectsAnythingThatDoesNotHoldTogether)
 // The same player object is whole in each of these places. Only the pointer to it is wrong.
 TEST(GamePanels, PointersAreCheckedBeforeTheyAreFollowed)
 {
-	const auto valid = [](u32 player) { return ViceCityOnFoot(player).Read(Game::ViceCity)[Valid] != 0; };
+	const auto valid = [](u32 player) { return ViceCityOnFoot(VICE_CITY[0], player).Read(Game::ViceCity)[Valid] != 0; };
 	EXPECT_TRUE(valid(0x00100000));
 	EXPECT_TRUE(valid(0x01fff000));
 	EXPECT_FALSE(valid(0x000ffffc)) << "below the program";
@@ -391,12 +408,12 @@ TEST_P(SanAndreas, HidesAmmunitionItCannotTrust)
 	no_ammo(mem, "too many rounds");
 }
 
-TEST(GamePanels, CityFacing)
+TEST_P(ViceCity, SaysWhereHeFaces)
 {
-	const auto facing = [](float x, float y) {
-		GuestMemory mem = ViceCityOnFoot();
+	const auto facing = [&](float x, float y) {
+		GuestMemory mem = OnFoot();
 		PutPlace(mem, PLAYER + 0x10, x, y);
-		return mem.Read(Game::ViceCity)[Facing];
+		return mem.Read(GAME)[Facing];
 	};
 	EXPECT_EQ(facing(0, 1), 0);
 	EXPECT_EQ(facing(1, 0), 90);
@@ -404,34 +421,34 @@ TEST(GamePanels, CityFacing)
 	EXPECT_EQ(std::abs(facing(0, -1)), 180);
 	EXPECT_EQ(facing(NOT_A_NUMBER, 1), 0);
 
-	GuestMemory mem = ViceCityDriving();
+	GuestMemory mem = Driving();
 	PutPlace(mem, PLAYER + 0x10, 1, 0);
 	PutPlace(mem, CAR + 0x10, -1, 0);
-	EXPECT_EQ(mem.Read(Game::ViceCity)[Facing], -90) << "the vehicle's direction";
+	EXPECT_EQ(mem.Read(GAME)[Facing], -90) << "the vehicle's direction";
 }
 
-TEST(GamePanels, CityMarkersHaveTheGamesIconsAndColours)
+TEST_P(ViceCity, MarkersHaveTheGamesIconsAndColours)
 {
-	GuestMemory mem = ViceCityOnFoot(); // at -123, 987
-	PutViceCityMarker(mem, 0, AT_PLACE, -100, 987, 24, 5);
-	PutViceCityMarker(mem, 3, AT_CONTACT, -123.44f, 1187, 0, 4);
-	mem.Put<u8>(PutViceCityMarker(mem, 5, AT_PLACE, -423, 987, 0, 4) + 0x26, 0); // dim
-	PutViceCityMarker(mem, 74, AT_PLACE, 1500, -1500, 0, 0x123456ff);
-	EXPECT_EQ(MarkersOf(mem.Read(Game::ViceCity)),
+	GuestMemory mem = OnFoot(); // at -123, 987
+	PutMarker(mem, 0, AT_PLACE, -100, 987, 24, 5);
+	PutMarker(mem, 3, AT_CONTACT, -123.44f, 1187, 0, 4);
+	mem.Put<u8>(PutMarker(mem, 5, AT_PLACE, -423, 987, 0, 4) + 0x26, 0); // dim
+	PutMarker(mem, 74, AT_PLACE, 1500, -1500, 0, 0x123456ff);
+	EXPECT_EQ(MarkersOf(mem.Read(GAME)),
 		(std::vector<ReadMarker>{{-100, 987, 24, 0xff00ff, false}, {-123.4f, 1187, 0, 0xffff00, false},
 			{-423, 987, 0, 0x7f7f00, false}, {1500, -1500, 0, 0x123456, false}}));
 }
 
-TEST(GamePanels, CityMarkersFollowTheGamesRules)
+TEST_P(ViceCity, MarkersFollowTheGamesRules)
 {
-	constexpr u32 mission = 0x4ba2f0, script = 0x555880;
+	const u32 mission = Own(0x4ba2f0), script = Own(0x555880);
 	// What is left of one marker 100 m away after a change to it.
-	const auto shown = [](u32 kind, auto change) {
-		GuestMemory mem = ViceCityOnFoot();
-		change(mem, PutViceCityMarker(mem, 1, kind, -23, 987, 3, 1));
-		return MarkersOf(mem.Read(Game::ViceCity)).size();
+	const auto shown = [&](u32 kind, auto change) {
+		GuestMemory mem = OnFoot();
+		change(mem, PutMarker(mem, 1, kind, -23, 987, 3, 1));
+		return MarkersOf(mem.Read(GAME)).size();
 	};
-	const auto nothing = [](GuestMemory&, u32) {};
+	const auto nothing = [&](GuestMemory&, u32) {};
 	EXPECT_EQ(shown(AT_PLACE, nothing), 1u);
 	EXPECT_EQ(shown(AT_CONTACT, nothing), 1u);
 	EXPECT_EQ(shown(0, nothing), 0u);
@@ -470,17 +487,17 @@ TEST(GamePanels, CityMarkersFollowTheGamesRules)
 		EXPECT_EQ(shown(AT_PLACE, [&](GuestMemory& mem, u32 at) { mem.Put(at + 0x34, icon); }), 0u) << "there is no such icon";
 }
 
-TEST(GamePanels, CityMarkersWithoutAnIconSayWhetherTheyAreAboveOrBelow)
+TEST_P(ViceCity, MarkersWithoutAnIconSayWhetherTheyAreAboveOrBelow)
 {
-	GuestMemory mem = ViceCityOnFoot();
+	GuestMemory mem = OnFoot();
 	mem.Put(PLAYER + 0x38, 10.0f);
-	const u32 at = PutViceCityMarker(mem, 0, AT_PLACE, 0, 987);
+	const u32 at = PutMarker(mem, 0, AT_PLACE, 0, 987);
 	mem.Put<s16>(at + 0x30, 3);
 	const auto read = [&](float height) {
 		mem.Put(at + 0x14, height);
-		return MarkersOf(mem.Read(Game::ViceCity));
+		return MarkersOf(mem.Read(GAME));
 	};
-	const auto plain = [](MarkerForm form) { return std::vector<ReadMarker>{{0, 987, 0, 0x712b49, false, 3, form}}; };
+	const auto plain = [&](MarkerForm form) { return std::vector<ReadMarker>{{0, 987, 0, 0x712b49, false, 3, form}}; };
 	EXPECT_EQ(read(12.0f), plain(MarkerForm::Square));
 	EXPECT_EQ(read(12.5f), plain(MarkerForm::Above));
 	EXPECT_EQ(read(6.0f), plain(MarkerForm::Square));
@@ -498,10 +515,11 @@ TEST(GamePanels, CityMarkersWithoutAnIconHaveTheGamesSize)
 		u32 entry, used, display, icon, size; // the first entry of the list, and offsets into it
 	};
 	std::vector<City> cities = {{Game::LibertyCity, LibertyCityOnFoot(), 0x509c30, 0x23, 0x2a, 0x2c, 0x28},
-		{Game::ViceCity, ViceCityOnFoot(), 0x5cb660, 0x27, 0x32, 0x34, 0x30},
 		{Game::LibertyStories, LibertyStoriesOnFoot(), 0x3f6360, 0x33, 0x3e, 0x40, 0x3c}};
 	for (const Program& p : SAN_ANDREAS)
 		cities.push_back({p.game, SanAndreasArmed(p), p.Own(0x701f00), 0x25, 0x26, 0x24, 0x1c});
+	for (const Program& p : VICE_CITY)
+		cities.push_back({p.game, ViceCityOnFoot(p), p.Own(0x5cb660), 0x27, 0x32, 0x34, 0x30});
 	for (const auto& city : cities)
 	{
 		SCOPED_TRACE(static_cast<int>(city.game));
@@ -531,16 +549,16 @@ TEST(GamePanels, CityMarkersWithoutAnIconHaveTheGamesSize)
 	}
 }
 
-TEST(GamePanels, CityMarkersThatAlwaysShowComeFirstWhenThereAreTooMany)
+TEST_P(ViceCity, MarkersThatAlwaysShowComeFirstWhenThereAreTooMany)
 {
-	const auto read = [](u32 always, u32 when_near) {
-		GuestMemory mem = ViceCityOnFoot();
+	const auto read = [&](u32 always, u32 when_near) {
+		GuestMemory mem = OnFoot();
 		// The farthest are first in the game's list, and the ones that only show when near are closer than the others.
 		for (u32 i = 0; i < always; i++)
-			PutViceCityMarker(mem, i, AT_PLACE, -23.0f + 10 * (always - i), 987.06f, 1);
+			PutMarker(mem, i, AT_PLACE, -23.0f + 10 * (always - i), 987.06f, 1);
 		for (u32 i = 0; i < when_near; i++)
-			mem.Put<u8>(PutViceCityMarker(mem, always + i, AT_PLACE, -123.0f + (when_near - i), 987.06f, 2) + 0x28, 1);
-		return MarkersOf(mem.Read(Game::ViceCity));
+			mem.Put<u8>(PutMarker(mem, always + i, AT_PLACE, -123.0f + (when_near - i), 987.06f, 2) + 0x28, 1);
+		return MarkersOf(mem.Read(GAME));
 	};
 	std::vector<ReadMarker> list = read(20, 40);
 	ASSERT_EQ(list.size(), size_t(MARKER_COUNT));
@@ -555,36 +573,36 @@ TEST(GamePanels, CityMarkersThatAlwaysShowComeFirstWhenThereAreTooMany)
 		EXPECT_EQ(list[i].x, -13.0f + 10 * i) << i;
 }
 
-TEST(GamePanels, CityMarkersAreWhereTheirObjectsAreNow)
+TEST_P(ViceCity, MarkersAreWhereTheirObjectsAreNow)
 {
 	const struct
 	{
 		u32 kind, pointer, size;
-	} kinds[] = {{ON_VEHICLE, 0x4ba928, 0x650}, {ON_PERSON, 0x4ba924, 0x700}, {ON_OBJECT, 0x4ba934, 0x1a0}};
+	} kinds[] = {{ON_VEHICLE, Own(0x4ba928), 0x650}, {ON_PERSON, Own(0x4ba924), 0x700}, {ON_OBJECT, Own(0x4ba934), 0x1a0}};
 	for (const auto& kind : kinds)
 	{
 		SCOPED_TRACE(kind.kind);
-		GuestMemory mem = ViceCityOnFoot();
+		GuestMemory mem = OnFoot();
 		// The place in the entry itself is not used.
-		mem.Put<u32>(PutViceCityMarker(mem, 0, kind.kind, 1, 1) + 8, HANDLE);
+		mem.Put<u32>(PutMarker(mem, 0, kind.kind, 1, 1) + 8, HANDLE);
 		const u32 object = PutObjectList(mem, kind.pointer, kind.size);
 		PutPlace(mem, object + 0x30, 40, 50);
-		EXPECT_EQ(MarkersOf(mem.Read(Game::ViceCity)), (std::vector<ReadMarker>{{40, 50, 0, 0x712b49, false}}));
+		EXPECT_EQ(MarkersOf(mem.Read(GAME)), (std::vector<ReadMarker>{{40, 50, 0, 0x712b49, false}}));
 		PutPlace(mem, object + 0x30, 41, 50);
-		EXPECT_EQ(MarkersOf(mem.Read(Game::ViceCity)), (std::vector<ReadMarker>{{41, 50, 0, 0x712b49, false}}));
+		EXPECT_EQ(MarkersOf(mem.Read(GAME)), (std::vector<ReadMarker>{{41, 50, 0, 0x712b49, false}}));
 
 		// Someone in a vehicle is where that is.
 		mem.Put<u8>(object + 0x3c0, 1);
 		mem.Put<u32>(object + 0x3bc, CAR);
 		PutPlace(mem, CAR + 0x30, 60, 70);
-		EXPECT_EQ(MarkersOf(mem.Read(Game::ViceCity)).at(0).x, kind.kind == ON_PERSON ? 60 : 41);
+		EXPECT_EQ(MarkersOf(mem.Read(GAME)).at(0).x, kind.kind == ON_PERSON ? 60 : 41);
 		mem.Put<u32>(object + 0x3bc, 0x03000000);
-		EXPECT_EQ(MarkersOf(mem.Read(Game::ViceCity)).at(0).x, 41);
+		EXPECT_EQ(MarkersOf(mem.Read(GAME)).at(0).x, 41);
 
 		const auto gone = [&](u32 addr, auto value, const char* what) {
 			GuestMemory bad = mem;
 			bad.Put(addr, value);
-			EXPECT_TRUE(MarkersOf(bad.Read(Game::ViceCity)).empty()) << what;
+			EXPECT_TRUE(MarkersOf(bad.Read(GAME)).empty()) << what;
 		};
 		gone(NUMBERS + OBJECT, u8(0x26), "another object has its place");
 		gone(LISTS + 8, u32(OBJECT), "the list is shorter");
@@ -596,8 +614,8 @@ TEST(GamePanels, CityMarkersAreWhereTheirObjectsAreNow)
 			gone(LISTS, wild, "no objects");
 		}
 		mem.Put<u32>(LISTS + 8, 0xffffffff);
-		mem.Put<u32>(0x5cb660 + 8, 0xffffff25);
-		EXPECT_TRUE(MarkersOf(mem.Read(Game::ViceCity)).empty());
+		mem.Put<u32>(Own(0x5cb660) + 8, 0xffffff25);
+		EXPECT_TRUE(MarkersOf(mem.Read(GAME)).empty());
 	}
 }
 
@@ -845,9 +863,14 @@ namespace
 		add(LIBERTY_CITY, LibertyCityOnFoot(), 0x50, {{Item::Money, 0x4146f0, 0xff, '$', 0}, {Item::Clock, 0x3fda58, 0xff, '%', 0},
 			{Item::Health, 0x2d00b8, ~0u, 0x50200009, 0x1000007b}, {Item::Health, 0x2d0330, ~0u, 0x45010073, 0x10000073},
 			{Item::Wanted, 0x2d0550, ~0u, 0x2402005d, 0x10000045}, {Item::Map, 0x2d1850, ~0u, 0x14a30006, 0x10000037}});
-		add(VICE_CITY, ViceCityOnFoot(), 0x40, {{Item::Money, 0x4b78b0, 0xff, '$', 0}, {Item::Clock, 0x4bae94, ~0u, 1, 0},
-			{Item::Health, 0x2d9ddc, ~0u, 0x1040010e, 0x1000010e}, {Item::Wanted, 0x2da24c, ~0u, 0x106000a6, 0x100000a6},
-			{Item::Map, 0x2dbb5c, ~0u, 0x1460006a, 0x1000006a}});
+		for (const Program& p : VICE_CITY)
+		{
+			// How far the jumps behind the stars and the map go.
+			const u32 stars = p.game == Game::ViceCityEarlier ? 0x7d : 0xa6, map = p.game == Game::ViceCityEurope ? 0x6e : 0x6a;
+			add(p, ViceCityOnFoot(p), 0x40, {{Item::Money, 0x4b78b0, 0xff, '$', 0}, {Item::Clock, 0x4bae94, ~0u, 1, 0},
+				{Item::Health, 0x2d9ddc, ~0u, 0x1040010e, 0x1000010e}, {Item::Wanted, 0x2da24c, ~0u, 0x10600000 | stars, 0x10000000 | stars},
+				{Item::Map, 0x2dbb5c, ~0u, 0x14600000 | map, 0x10000000 | map}});
+		}
 		for (const Program& p : SAN_ANDREAS)
 		{
 			add(p, SanAndreasArmed(p), 0, {{Item::Health, 0x663bd0, ~0u, 0x428fbbbc, 0x447a0000}, {Item::Health, 0x663bd8, ~0u, 0x42333334, 0x447a0000},
@@ -1352,7 +1375,9 @@ TEST(GamePanelArt, FindsTheIconsOfACitysRadar)
 		int count;
 		bool direct, sent; // whether the table leads to the texture itself, and whether its pixels are arranged for a transfer
 	};
-	std::vector<City> cities = {{Game::LibertyCity, 0x3fba20, 21, false, false}, {Game::ViceCity, 0x4422d0, 40, false, true}};
+	std::vector<City> cities = {{Game::LibertyCity, 0x3fba20, 21, false, false}};
+	for (const Program& p : VICE_CITY)
+		cities.push_back({p.game, p.Own(0x4422d0), 40, false, true});
 	for (const Program& p : SAN_ANDREAS)
 		cities.push_back({p.game, p.Own(0x703a70), 64, true, true});
 	for (const auto& city : cities)
@@ -1501,6 +1526,8 @@ namespace
 			{{"font1", "font1_mask", false, 512, 4, 0xf92417af}, {"radar_north", "radar_north_mask", true, 16, 4, 0x18335c80},
 				{"radardisc", "radardiscm", true, 64, 4, 0x4a6e41b2}}},
 		{"ViceCity", Game::ViceCity, false, true, false, 64, 0x136c1a35, VICE_CITY_SHEETS},
+		{"ViceCityEarlier", Game::ViceCityEarlier, false, true, false, 64, 0x136c1a35, VICE_CITY_SHEETS},
+		{"ViceCityEurope", Game::ViceCityEurope, false, true, false, 64, 0x136c1a35, VICE_CITY_SHEETS},
 		{"SanAndreas", Game::SanAndreas, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},
 		{"SanAndreas3", Game::SanAndreas3, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},
 		{"SanAndreasEurope", Game::SanAndreasEurope, true, true, false, 144, 0x4530cdde, SAN_ANDREAS_SHEETS},

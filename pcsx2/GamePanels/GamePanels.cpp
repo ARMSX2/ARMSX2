@@ -123,6 +123,8 @@ namespace GamePanels
 			{"SLES-53702", 0x6BA2F6B9, Game::ResidentEvil4Europe, RESIDENT_EVIL_4_EUROPE_PANEL},
 			{"SLES-52541", 0xA1B3F232, Game::SanAndreasEurope, SAN_ANDREAS_EUROPE_PANEL},
 			{"SLES-52541", 0xB440A8FE, Game::SanAndreasEurope2, SAN_ANDREAS_EUROPE_2_PANEL},
+			{"SLUS-20552", 0x20B19E49, Game::ViceCityEarlier, VICE_CITY_EARLIER_PANEL},
+			{"SLES-51061", 0x26954C46, Game::ViceCityEurope, VICE_CITY_EUROPE_PANEL},
 		};
 	} // namespace
 

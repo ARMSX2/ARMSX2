@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Grand Theft Auto III, Vice City, San Andreas in two revisions, and Liberty City Stories, the US discs, and San Andreas for
-// Europe, also in two revisions.
+// Grand Theft Auto III, Vice City and San Andreas, both in two revisions, and Liberty City Stories, the US discs, and for Europe
+// Vice City and San Andreas, the latter in two revisions too.
 
 #include "GamePanels/Panel.h"
 
@@ -45,7 +45,14 @@ namespace GamePanels
 		constexpr City VICE_CITY = {0x4ba778, 0x4ba77c, 0x5d13c0, 0x5d1460, 0x4b3370, 0x40, 0x368, 0x36c,
 			0x610, 0x20, 0x3bc, 0x3c0, 0x1a8, 0x6c, 0x204,
 			{0x5baf10, 0x5baf75, 0x6e, 0x1cc, 0x19c, 0x1b8, 0x340, 0x310, false}, false};
-		// The camera has the same form in both revisions.
+		// The other two programs of Vice City have the same objects. The European one draws them for a higher screen.
+		constexpr City VICE_CITY_EARLIER = {0x4b09f8, 0x4b09fc, 0x5c6ec0, 0x5c6f60, 0x4a95f0, 0x40, 0x368, 0x36c,
+			0x610, 0x20, 0x3bc, 0x3c0, 0x1a8, 0x6c, 0x204,
+			{0x5b0a10, 0x5b0a75, 0x6e, 0x1cc, 0x19c, 0x1b8, 0x340, 0x310, false}, false};
+		constexpr City VICE_CITY_EUROPE = {0x4bb978, 0x4bb97c, 0x5d25c0, 0x5d2660, 0x4b4470, 0x40, 0x368, 0x36c,
+			0x610, 0x20, 0x3bc, 0x3c0, 0x1a8, 0x6c, 0x204,
+			{0x5bc110, 0x5bc175, 0x6e, 0x1cc, 0x19c, 0x1b8, 0x340, 0x310, false}, false};
+		// The camera has the same form in all revisions.
 		constexpr Camera SanAndreasCamera(u32 address)
 		{
 			return {address, address + 0x3d, 0x59, 0x238, 0x180, 0x19c, 0x390, 0x31c, false};
@@ -95,10 +102,16 @@ namespace GamePanels
 			{0x41685c, 0x650}, {0x416858, 0x5b0}, {0x416868, 0x1e0}, 0, 0x415fdc, 0x4a06a0, false, false, false, 0,
 			{{0x712b49, 0x7f0000}, {0x5fa06a, 0x007f00}, {0x80a7f3, 0x00007f}, {0xe1e1e1, 0x7f7f7f}, {0xffff00, 0x7f7f00},
 				{0xff00ff, 0x7f007f}, {0x00ffff, 0x007f7f}}};
-		constexpr Radar VICE_CITY_RADAR = {0x5cb660, 75, 0x38, 0x26, 0x27, 0x28, 0, 0x32, 0x34, 0x30, 40,
-			{0x4ba928, 0x650}, {0x4ba924, 0x700}, {0x4ba934, 0x1a0}, 0, 0x4ba2f0, 0x555880, false, true, false, 0,
-			{{0x712b49, 0x7f0000}, {0x5fa06a, 0x007f00}, {0x80a7f3, 0x00007f}, {0xe1e1e1, 0x7f7f7f}, {0xffff00, 0x7f7f00},
-				{0xff00ff, 0x7f007f}, {0x00ffff, 0x007f7f}}};
+		constexpr Radar ViceCityRadar(u32 list, u32 pools, u32 mission, u32 script)
+		{
+			return {list, 75, 0x38, 0x26, 0x27, 0x28, 0, 0x32, 0x34, 0x30, 40,
+				{pools + 4, 0x650}, {pools, 0x700}, {pools + 0x10, 0x1a0}, 0, mission, script, false, true, false, 0,
+				{{0x712b49, 0x7f0000}, {0x5fa06a, 0x007f00}, {0x80a7f3, 0x00007f}, {0xe1e1e1, 0x7f7f7f}, {0xffff00, 0x7f7f00},
+					{0xff00ff, 0x7f007f}, {0x00ffff, 0x007f7f}}};
+		}
+		constexpr Radar VICE_CITY_RADAR = ViceCityRadar(0x5cb660, 0x4ba924, 0x4ba2f0, 0x555880);
+		constexpr Radar VICE_CITY_EARLIER_RADAR = ViceCityRadar(0x5c1160, 0x4b0b9c, 0x4b0570, 0x54b580);
+		constexpr Radar VICE_CITY_EUROPE_RADAR = ViceCityRadar(0x5cc860, 0x4bbb24, 0x4bb4f0, 0x556a80);
 		constexpr Radar LIBERTY_STORIES_RADAR = {0x3f6360, 75, 0x50, 0x32, 0x33, 0x34, 0x42, 0x3e, 0x40, 0x3c, 62,
 			{0x3d5aec, 0x780}, {0x3d5ae8, 0xcd0}, {0x3d5af8, 0x220}, 0, 0x3d9c10, 0x3cf0f4, true, true, true, 0,
 			{{0xff484d, 0x7f0000}, {0x5fa06a, 0x007f00}, {0x484dff, 0x00007f}, {0xe1e1e1, 0x7f7f7f}, {0xffff00, 0x7f7f00},
@@ -537,6 +550,18 @@ namespace GamePanels
 			{Bit(Item::Wanted), 0x2da24c, ~0u, 0x100000a6, 0x106000a6},
 			{Bit(Item::Map), 0x2dbb5c, ~0u, 0x1000006a, 0x1460006a},
 		};
+		constexpr Switch VICE_CITY_EARLIER_SWITCHES[] = {
+			{Bit(Item::Money), 0x4adb28, 0xff, 0, '$'},
+			{Bit(Item::Health), 0x2d1f08, ~0u, 0x1000010e, 0x1040010e},
+			{Bit(Item::Wanted), 0x2d2378, ~0u, 0x1000007d, 0x1060007d},
+			{Bit(Item::Map), 0x2d3934, ~0u, 0x1000006a, 0x1460006a},
+		};
+		constexpr Switch VICE_CITY_EUROPE_SWITCHES[] = {
+			{Bit(Item::Money), 0x4b8ab0, 0xff, 0, '$'},
+			{Bit(Item::Health), 0x2dad7c, ~0u, 0x1000010e, 0x1040010e},
+			{Bit(Item::Wanted), 0x2db1ec, ~0u, 0x100000a6, 0x106000a6},
+			{Bit(Item::Map), 0x2dcafc, ~0u, 0x1000006e, 0x1460006e},
+		};
 		constexpr Switch LIBERTY_STORIES_SWITCHES[] = {
 			{Bit(Item::Money), 0x3d66c8, 0xff, 0, '$'},
 			{Bit(Item::Health), 0x2407f0, ~0u, 0x100000a2, 0x104000a2}, // with the armour
@@ -567,9 +592,10 @@ namespace GamePanels
 			return switches;
 		}
 
+		template <const auto& SWITCHES, u32 CLOCK>
 		std::vector<Switch> ViceCitySwitches(const Memory& m)
 		{
-			return WithClock(m, FixedSwitches(m, VICE_CITY_SWITCHES), 0x4bae94);
+			return WithClock(m, FixedSwitches(m, SWITCHES), CLOCK);
 		}
 
 		std::vector<Switch> LibertyStoriesSwitches(const Memory& m)
@@ -664,6 +690,8 @@ namespace GamePanels
 
 		constexpr Icons LIBERTY_CITY_ICONS = {0x3fba20, 21, 3, Layout::Linear, FindIcon};
 		constexpr Icons VICE_CITY_ICONS = {0x4422d0, 40, 3, Layout::Upload, FindIcon};
+		constexpr Icons VICE_CITY_EARLIER_ICONS = {0x4386e0, 40, 3, Layout::Upload, FindIcon};
+		constexpr Icons VICE_CITY_EUROPE_ICONS = {0x4433d0, 40, 3, Layout::Upload, FindIcon};
 		constexpr Icons SAN_ANDREAS_ICONS = {0x703a70, 64, 2, Layout::Upload, FindIcon};
 		constexpr Icons SAN_ANDREAS_3_ICONS = {0x7045f0, 64, 2, Layout::Upload, FindIcon};
 		constexpr Icons SAN_ANDREAS_EUROPE_ICONS = {0x703a70 + EUROPE, 64, 2, Layout::Upload, FindIcon};
@@ -848,7 +876,11 @@ namespace GamePanels
 	constexpr Panel LIBERTY_CITY_PANEL = {ReadCity<LIBERTY_CITY, LIBERTY_CITY_RADAR>, {}, {},
 		PublishCity<LIBERTY_CITY_DISC>, &LIBERTY_CITY_ICONS, LibertyCitySwitches};
 	constexpr Panel VICE_CITY_PANEL = {ReadCity<VICE_CITY, VICE_CITY_RADAR>, {}, {},
-		PublishCity<VICE_CITY_DISC>, &VICE_CITY_ICONS, ViceCitySwitches};
+		PublishCity<VICE_CITY_DISC>, &VICE_CITY_ICONS, ViceCitySwitches<VICE_CITY_SWITCHES, 0x4bae94>};
+	constexpr Panel VICE_CITY_EARLIER_PANEL = {ReadCity<VICE_CITY_EARLIER, VICE_CITY_EARLIER_RADAR>, {}, {},
+		PublishCity<VICE_CITY_DISC>, &VICE_CITY_EARLIER_ICONS, ViceCitySwitches<VICE_CITY_EARLIER_SWITCHES, 0x4b1114>};
+	constexpr Panel VICE_CITY_EUROPE_PANEL = {ReadCity<VICE_CITY_EUROPE, VICE_CITY_EUROPE_RADAR>, {}, {},
+		PublishCity<VICE_CITY_DISC>, &VICE_CITY_EUROPE_ICONS, ViceCitySwitches<VICE_CITY_EUROPE_SWITCHES, 0x4bc094>};
 	constexpr Panel SAN_ANDREAS_PANEL = {ReadCity<SAN_ANDREAS, SAN_ANDREAS_RADAR>, {}, {},
 		PublishCity<SAN_ANDREAS_DISC>, &SAN_ANDREAS_ICONS, SanAndreasSwitches<SAN_ANDREAS, 0, 0x700b48>};
 	constexpr Panel SAN_ANDREAS_3_PANEL = {ReadCity<SAN_ANDREAS_3, SAN_ANDREAS_3_RADAR>, {}, {},

@@ -92,6 +92,7 @@ class GameGaugesTest {
         val pictures = Pictures(emptyMap(), hasStreets = true)
         for ((city, others) in mapOf(
             PanelGame.SanAndreas to listOf(PanelGame.SanAndreas3, PanelGame.SanAndreasEurope, PanelGame.SanAndreasEurope2),
+            PanelGame.ViceCity to listOf(PanelGame.ViceCityEarlier, PanelGame.ViceCityEurope),
         )) {
             val page = city.gauges!!() as CityGauges
             for (other in others) {

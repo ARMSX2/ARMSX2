@@ -41,6 +41,8 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 
 	EXPECT_EQ(Identify("SLUS-20552", 0x248E6127), Game::None);
 	EXPECT_EQ(Identify("SLES-51061", 0x248E6126), Game::None);
+	EXPECT_EQ(Identify("SLES-51061", 0x26954C46), Game::ViceCityEurope);
+	EXPECT_EQ(Identify("SLUS-20552", 0x20B19E49), Game::ViceCityEarlier);
 	EXPECT_EQ(Identify("SLUS-20062", 0x248E6126), Game::None);
 	EXPECT_EQ(Identify("", 0), Game::None);
 }
