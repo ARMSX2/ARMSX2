@@ -22,6 +22,7 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 	EXPECT_EQ(Identify("SLUS-21351", 0x0518D274), Game::MostWantedBlack);
 	EXPECT_EQ(Identify("SLUS-21351", 0x270F8C03), Game::None);
 	EXPECT_EQ(Identify("SLUS-21267", 0x0518D274), Game::None);
+	EXPECT_EQ(Identify("SLUS-21267", 0x0518D275), Game::MostWantedBlack); // that program with the other serial
 	EXPECT_EQ(Identify("SLUS-21351", 0x0518D275), Game::None);
 	// The same game for two regions, and two programs for one of them.
 	EXPECT_EQ(Identify("SLUS-20312", 0xBB3D833A), Game::FinalFantasyX);

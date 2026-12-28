@@ -115,4 +115,6 @@ TEST(Copies, TwoRevisionsOfOneSerialAreToldApart)
 	expect("SLUS-21029", 0x0DD3417A, Game::MidnightClub3Later);
 	expect("SLUS-20312", 0xBB3D833A, Game::FinalFantasyX);
 	expect("SLUS-20312", 0xF0800C1E, Game::FinalFantasyXEarlier);
+	expect("SLUS-21267", 0x270F8C03, Game::MostWanted);
+	expect("SLUS-21267", 0x0518D275, Game::MostWantedBlack);
 }
