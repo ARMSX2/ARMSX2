@@ -165,18 +165,6 @@ internal abstract class SnowblindGauges : GameGauges() {
     /** Draws a mark around a place, [size] units large, with [turn] degrees for one that points somewhere on the map. */
     protected abstract fun Pen.mark(mark: Mark, x: Float, y: Float, size: Float, turn: Float)
 
-    /**
-     * How places on the map come to those in a window around [x], [y]: [east], [north] is in its middle, a cell is [k] units, and [turn] is how
-     * far the map is turned clockwise.
-     */
-    class View(val x: Float, val y: Float, val east: Float, val north: Float, val k: Float, val turn: Float) {
-        private val sin = kotlin.math.sin(Math.toRadians(turn.toDouble())).toFloat()
-        private val cos = kotlin.math.cos(Math.toRadians(turn.toDouble())).toFloat()
-
-        fun across(e: Float, n: Float) = x + ((e - east) * cos + (n - north) * sin) * k
-        fun down(e: Float, n: Float) = y + ((e - east) * sin - (n - north) * cos) * k
-    }
-
     /** Draws the map into a window, below a title [above] units high, and lets a tap change what it shows. */
     protected fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float, above: Float) {
         val part = part(pictures)?.takeIf { it.area == v[Field.Area] && it.width > 0 && it.height > 0 }
@@ -186,18 +174,17 @@ internal abstract class SnowblindGauges : GameGauges() {
         canvas.clipRect(x, y, x + w, y + h)
         if (part != null) {
             val view =
-                if (near) View(x + w / 2, y + h / 2, east, north, w / NEAR_CELLS, -v[Field.View].toFloat())
-                else View(
+                if (near) MapView(x + w / 2, y + h / 2, east, north, w / NEAR_CELLS, -v[Field.View].toFloat())
+                else MapView(
                     x + w / 2, y + (h + above) / 2, part.west + part.width / 2, part.south + part.height / 2,
                     min(w / part.width, (h - above) / part.height), 0f,
                 )
-            canvas.save()
-            canvas.rotate(view.turn, view.x, view.y)
-            picture(
-                "map", view.x + (part.west - view.east) * view.k, view.y - (part.south + part.height - view.north) * view.k,
-                part.width * view.k, part.height * view.k,
-            )
-            canvas.restore()
+            rotated(view.turn, view.x, view.y) {
+                picture(
+                    "map", view.x + (part.west - view.east) * view.k, view.y - (part.south + part.height - view.north) * view.k,
+                    part.width * view.k, part.height * view.k,
+                )
+            }
             val size = if (near) 84f else grow(56f, 62f)
             for (mark in marks(v)) mark(mark, view.across(mark.east, mark.north), view.down(mark.east, mark.north), size, view.turn)
             player(view.across(east, north), view.down(east, north), if (near) 34f else 26f, v[Field.Facing] + view.turn, if (near) null else v[Field.View].toFloat())

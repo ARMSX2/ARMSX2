@@ -40,19 +40,6 @@ class NorrathGaugesTest {
         assertTrue("where there is no map", drawn(playing(Field.Uncovered to 0)).places.isEmpty())
     }
 
-    /** On the whole map north is up, and the near one is turned like the game's own, with what is ahead on the screen above. */
-    @Test fun theMapTurnsWithTheCamera() {
-        val whole = SnowblindGauges.View(100f, 200f, 10f, 20f, 5f, 0f)
-        assertEquals(listOf(100f, 200f), listOf(whole.across(10f, 20f), whole.down(10f, 20f)))
-        assertEquals(listOf(110f, 185f), listOf(whole.across(12f, 23f), whole.down(12f, 23f)))
-        // The camera looks to the east.
-        val near = SnowblindGauges.View(100f, 200f, 10f, 20f, 5f, -90f)
-        assertEquals(100f, near.across(12f, 20f), .01f)
-        assertEquals("ahead is above", 190f, near.down(12f, 20f), .01f)
-        assertEquals("the north is to the left", 85f, near.across(10f, 23f), .01f)
-        assertEquals(200f, near.down(10f, 23f), .01f)
-    }
-
     @Test fun aMarkComesOutOfOneNumber() {
         val gauges = NorrathGauges()
         val v = playing(Field.Nearby to 1)

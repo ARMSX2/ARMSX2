@@ -179,7 +179,7 @@ namespace GamePanels
 			const Camera& k = c.camera;
 			const u32 active = m.Read<u8>(k.address + k.active);
 			if (active > 2 || m.Read<u8>(k.film))
-				return CITY_KEEPS_TURN;
+				return KEEPS_TURN;
 
 			const u32 view = k.address + active * k.size;
 			const s16 mode = m.Read<s16>(view + k.mode);
@@ -196,7 +196,7 @@ namespace GamePanels
 			{
 				const u32 target = m.Object(view + k.target);
 				if (!target)
-					return CITY_KEEPS_TURN;
+					return KEEPS_TURN;
 				if (mode == from_eyes || (c.san_andreas && looking == back))
 				{
 					to = AheadOf(c, m, target);
@@ -208,7 +208,7 @@ namespace GamePanels
 				}
 			}
 			if (!(std::abs(to.x) < 50000 && std::abs(to.y) < 50000))
-				return CITY_KEEPS_TURN;
+				return KEEPS_TURN;
 			return std::lround(std::atan2(-to.x, to.y) * 572.9578f);
 		}
 

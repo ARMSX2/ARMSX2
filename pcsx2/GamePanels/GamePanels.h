@@ -642,9 +642,8 @@ namespace GamePanels
 	inline constexpr u32 MARKER_SIZE = 2;
 	inline constexpr u32 MARKER_COUNT = POINT_COUNT / MARKER_SIZE;
 
-	/// Stands for Turned in a Grand Theft Auto game, otherwise in tenths of a degree, while a film runs or it cannot be told.
-	/// The map stays as it was then.
-	inline constexpr s32 CITY_KEEPS_TURN = 3600;
+	/// Stands for Turned where that is in tenths of a degree, while a film runs or it cannot be told. The map stays as it was then.
+	inline constexpr s32 KEEPS_TURN = 3600;
 
 	/// Set for a marker that shows only while it is on the map. The others wait on the rim, in their direction.
 	inline constexpr u32 MARKER_NEAR = 0x80;

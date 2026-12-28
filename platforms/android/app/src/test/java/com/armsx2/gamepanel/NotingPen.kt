@@ -29,6 +29,9 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
     val texts = ArrayList<Text>()
     val shapes = ArrayList<Shape>()
 
+    /** How far what goes to the canvas is turned, in degrees clockwise. */
+    val turns = ArrayList<Float>()
+
     // What [enlarged] makes of a place: first times [k], then this much further.
     private var k = 1f
     private var movedX = 0f
@@ -46,6 +49,7 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
     fun page(gauges: GameGauges, v: GamePanelFrame) {
         texts.clear()
         shapes.clear()
+        turns.clear()
         places.clear()
         with(gauges) { draw(v) }
     }
@@ -72,6 +76,11 @@ internal class NotingPen(height: Float, pictures: Pictures = Pictures(emptyMap()
         this.k = before.first
         movedX = before.second
         movedY = before.third
+    }
+
+    override fun rotated(degrees: Float, x: Float, y: Float, draw: () -> Unit) {
+        turns += degrees
+        super.rotated(degrees, x, y, draw)
     }
 
     override fun label(

@@ -22,41 +22,18 @@ class CityGaugesTest {
         }
     }
 
-    private fun drawn(gauges: CityGauges, v: GamePanelFrame, height: Float = 896f) = NotingPen(height).also {
-        gauges.sample(v, 0)
-        it.page(gauges, v)
-    }
-
-    /** The way from the middle of the map to a place on the page, to the right and down, where the map is drawn 324 units large. */
-    private fun way(pen: NotingPen, x: Float, y: Float): Pair<Float, Float> {
-        val rim = pen.shapes[1] // on the shadow
-        val k = 317 * 2 / (rim.right - rim.left)
-        return (x - (rim.left + rim.right) / 2) * k to (y - (rim.top + rim.bottom) / 2) * k
-    }
-
-    private fun assertWay(what: String, right: Float, down: Float, way: Pair<Float, Float>) {
-        assertEquals("$what, to the right", right, way.first, 1f)
-        assertEquals("$what, down", down, way.second, 1f)
-    }
+    private fun map(city: PanelGame) = TurningMap(1, 317f) { CityGauges(city) }
 
     @Test fun northGoesAroundTheMapAsItTurns() {
-        for (height in listOf(896f, 1048f)) for (city in cities) {
-            for ((turned, way) in mapOf(0 to (0 to -1), -900 to (-1 to 0), 900 to (1 to 0), 1800 to (0 to 1))) {
-                val pen = drawn(CityGauges(city), frame(turned), height)
-                val n = pen.texts.single { it.text == "N" }
-                // The letter stands on a line a little below the middle of the sign.
-                assertWay("$city at $turned", 294f * way.first, 294f * way.second, way(pen, (n.left + n.right) / 2, n.y - n.size * 14 / 40))
-            }
-        }
+        for (city in cities) map(city).northGoesAround(294f) { frame(it) }
+    }
+
+    @Test fun theStreetsAndThePlayersArrowTurnWithTheMap() {
+        for (city in cities) map(city).streetsAndArrowTurn { turned, facing -> frame(turned).also { it.values[Field.Facing.ordinal] = facing } }
     }
 
     @Test fun aMarkerIsWhereTheRadarHasIt() {
-        fun marker(turned: Int, east: Int, north: Int): Pair<Float, Float> {
-            val without = drawn(CityGauges(PanelGame.ViceCity), frame(turned)).shapes.map { it.toString() }
-            val pen = drawn(CityGauges(PanelGame.ViceCity), frame(turned, east to north))
-            val at = pen.shapes.first { it.toString() !in without }
-            return way(pen, (at.left + at.right) / 2, (at.top + at.bottom) / 2)
-        }
+        fun marker(turned: Int, east: Int, north: Int) = map(PanelGame.ViceCity).marker(frame(turned), frame(turned, east to north))
         // 280 units are 320 metres.
         assertWay("in the east, north up", 87.5f, 0f, marker(0, 1000, 0))
         assertWay("in the north, north up", 0f, -87.5f, marker(0, 0, 1000))
@@ -69,18 +46,18 @@ class CityGaugesTest {
     @Test fun theMapStaysAsItIsWhileTheGameDoesNotSay() {
         val gauges = CityGauges(PanelGame.SanAndreas)
         gauges.sample(frame(-900), 0)
-        gauges.sample(frame(CityGauges.KEEPS_TURN), 50)
-        assertEquals(-90f, gauges.turned, 0f)
+        gauges.sample(frame(MapTurn.KEEPS), 50)
+        assertEquals(-90f, gauges.turn.degrees, 0f)
         gauges.reset()
-        assertEquals("after a loading screen", -90f, gauges.turned, 0f)
+        assertEquals("after a loading screen", -90f, gauges.turn.degrees, 0f)
         gauges.sample(frame(5), 100)
-        assertEquals(.5f, gauges.turned, 0f)
+        assertEquals(.5f, gauges.turn.degrees, 0f)
     }
 
     /** It filled the map in the end, and the games have nothing like it. */
     @Test fun theWayTakenIsNotDrawn() {
         val gauges = CityGauges(PanelGame.ViceCity)
         assertTrue("a page changes only with its reading", (0 until 50).none { gauges.sample(frame(0).also { v -> v.values[Field.East.ordinal] = 20 * it }, 50L * it) })
-        assertTrue(drawn(gauges, frame(0)).texts.none { "TRAIL" in it.text || "NORTH UP" in it.text })
+        assertTrue(map(PanelGame.ViceCity).drawn(frame(0), page = gauges).texts.none { "TRAIL" in it.text || "NORTH UP" in it.text })
     }
 }

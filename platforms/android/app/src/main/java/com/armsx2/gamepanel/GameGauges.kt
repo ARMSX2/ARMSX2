@@ -16,6 +16,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.util.SparseArray
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * How one game's gauges look. A game with a panel is a file in pcsx2/GamePanels, one of these, and its [PanelGame].
@@ -295,6 +297,42 @@ internal class Pictures(
 }
 
 /**
+ * How the places of a map come to those on the page while it is turned like the game's own: [east], [north] is drawn at [x], [y], one
+ * of the map's units is [k] of the drawing's, and [turn] is how far the map is turned clockwise, in degrees.
+ */
+internal class MapView(val x: Float, val y: Float, val east: Float, val north: Float, val k: Float, val turn: Float) {
+    val sine = sin(Math.toRadians(turn.toDouble())).toFloat()
+    val cosine = cos(Math.toRadians(turn.toDouble())).toFloat()
+
+    /** How far a place is to the right of [x], and how far below [y]. */
+    fun right(e: Float, n: Float) = ((e - east) * cosine + (n - north) * sine) * k
+    fun below(e: Float, n: Float) = ((e - east) * sine - (n - north) * cosine) * k
+
+    fun across(e: Float, n: Float) = x + right(e, n)
+    fun down(e: Float, n: Float) = y + below(e, n)
+
+    fun right(e: Int, n: Int) = right(e.toFloat(), n.toFloat())
+    fun below(e: Int, n: Int) = below(e.toFloat(), n.toFloat())
+    fun across(e: Int, n: Int) = x + right(e, n)
+    fun down(e: Int, n: Int) = y + below(e, n)
+}
+
+/** How far a game turns its small map now, in degrees clockwise. While it does not say, the map stays as it was. */
+internal class MapTurn {
+    var degrees = 0f
+        private set
+
+    fun sample(v: GamePanelFrame) {
+        if (v[Field.Turned] != KEEPS) degrees = v[Field.Turned] / 10f
+    }
+
+    companion object {
+        /** What a reader says for that: KEEPS_TURN in pcsx2/GamePanels/GamePanels.h. */
+        const val KEEPS = 3600
+    }
+}
+
+/**
  * A picture of characters in rows: their order, the size of their cells, and where the first row starts. A [shaped] one
  * sets each character by the width of its own shape, [gap] apart, and the others cell by cell. All in pixels. The digits of a
  * shaped one share a width, except in one that is [loose].
@@ -387,6 +425,41 @@ internal open class Pen {
         canvas.scale(k, k, x, y)
         draw()
         canvas.restore()
+    }
+
+    /** Draws something turned around a place, by so many [degrees] clockwise. */
+    open fun rotated(degrees: Float, x: Float, y: Float, draw: () -> Unit) {
+        canvas.save()
+        canvas.rotate(degrees, x, y)
+        draw()
+        canvas.restore()
+    }
+
+    /**
+     * The streets of [Pictures.streets] in a circle around the middle of a map, turned with it. Until they are [there] a plain grid is
+     * in their place.
+     */
+    fun streets(view: MapView, radius: Float, pixel: Float, there: Boolean = true) = rotated(view.turn, view.x, view.y) {
+        with(view) {
+            if (there && pictures.streets(canvas, x, y, radius, east.toInt(), north.toInt(), k, pixel)) return@with
+            path.rewind()
+            path.addCircle(x, y, radius, Path.Direction.CW)
+            canvas.clipPath(path)
+            for (i in -5..5) {
+                val column = x + i * 70 - (east * k) % 70
+                val row = y + i * 70 + (north * k) % 70
+                line(column, y - 420, column, y + 420, RULE)
+                line(x - 420, row, x + 420, row, RULE)
+            }
+        }
+    }
+
+    /** The letter for north, upright on a disc that goes around the middle of a map as it turns, [far] from it. */
+    fun north(view: MapView, far: Float, radius: Float, size: Float = 40f, ground: Int = BLACK, ink: Int = INK) {
+        val x = view.x + far * view.sine
+        val y = view.y - far * view.cosine
+        disc(x, y, radius, ground)
+        label("N", x, y + size * .35f, size, ink, CENTER, bold = true)
     }
 
     // ---- Taps ----

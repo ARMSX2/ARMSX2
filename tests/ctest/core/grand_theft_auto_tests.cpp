@@ -963,7 +963,7 @@ TEST(GamePanels, ACitysMapStaysAsItIsInAFilm)
 		SCOPED_TRACE(static_cast<u32>(t.city.game));
 		GuestMemory& mem = t.city.mem;
 		mem.Put<u8>(t.view.film, 1);
-		EXPECT_EQ(t.Read(), CITY_KEEPS_TURN);
+		EXPECT_EQ(t.Read(), KEEPS_TURN);
 		mem.Put<u8>(t.view.film, 0);
 		EXPECT_EQ(t.Read(), -900);
 
@@ -972,19 +972,19 @@ TEST(GamePanels, ACitysMapStaysAsItIsInAFilm)
 		for (const u32 wild : {0u, CAR + 2, 0x02000000u, 0xfffffffcu})
 		{
 			mem.Put<u32>(t.view.target, wild);
-			EXPECT_EQ(t.Read(), CITY_KEEPS_TURN) << std::hex << wild;
+			EXPECT_EQ(t.Read(), KEEPS_TURN) << std::hex << wild;
 		}
 		t.Look(BEHIND_CAR, AHEAD);
 		for (const float broken : {NOT_A_NUMBER, 1e30f, -std::numeric_limits<float>::infinity()})
 		{
 			t.Put(t.view.camera, 0x00b10000, broken, 0);
-			EXPECT_EQ(t.Read(), CITY_KEEPS_TURN);
+			EXPECT_EQ(t.Read(), KEEPS_TURN);
 			t.Put(t.view.camera, 0x00b10000, 0, broken);
-			EXPECT_EQ(t.Read(), CITY_KEEPS_TURN);
+			EXPECT_EQ(t.Read(), KEEPS_TURN);
 		}
 		t.Put(t.view.camera, 0x00b10000, 1, 0);
 		mem.Put<u8>(t.view.active, 3);
-		EXPECT_EQ(t.Read(), CITY_KEEPS_TURN);
+		EXPECT_EQ(t.Read(), KEEPS_TURN);
 		EXPECT_EQ(mem.Read(t.city.game)[Valid], 1);
 	}
 }
