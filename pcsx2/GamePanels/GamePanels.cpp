@@ -188,6 +188,7 @@ namespace GamePanels
 			{"SLES-52036", 0xF418F2EC, Game::SmackDownEurope, SMACK_DOWN_EUROPE_PANEL},
 			{"SLUS-20388", 0x339A0B8C, Game::FatalFrame, FATAL_FRAME_PANEL},
 			{"SLUS-21757", 0x436D2C83, Game::KungFuPanda, KUNG_FU_PANDA_PANEL},
+			{"SLUS-21672", 0xA46E2D44, Game::GuitarHero, GUITAR_HERO_PANEL},
 		};
 	} // namespace
 
