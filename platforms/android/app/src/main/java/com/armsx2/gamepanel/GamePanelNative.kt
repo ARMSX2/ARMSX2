@@ -173,6 +173,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     TekkenFour(::TekkenFourGauges),
     WarriorWithin(::WarriorWithinGauges),
     WarriorWithinEurope(::WarriorWithinGauges),
+    Fifa14(::FifaGauges),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

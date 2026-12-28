@@ -249,6 +249,7 @@ namespace GamePanels
 	extern const Panel APE_ESCAPE_2_PANEL;
 	extern const Panel MANHUNT_2_PANEL, MANHUNT_2_EUROPE_PANEL;
 	extern const Panel SOPRANOS_PANEL;
+	extern const Panel FIFA_14_PANEL;
 	extern const Panel WARRIOR_WITHIN_PANEL, WARRIOR_WITHIN_EUROPE_PANEL;
 	extern const Panel TEKKEN_FOUR_PANEL;
 	extern const Panel HOT_PURSUIT_PANEL;

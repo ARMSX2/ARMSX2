@@ -195,6 +195,8 @@ namespace GamePanels
 			{"SLPS-25100", 0x26173F9A, Game::TekkenFour, TEKKEN_FOUR_PANEL},
 			{"SLUS-21022", 0x6B17B39F, Game::WarriorWithin, WARRIOR_WITHIN_PANEL},
 			{"SLES-52822", 0x105CC366, Game::WarriorWithinEurope, WARRIOR_WITHIN_EUROPE_PANEL},
+			{"SLES-55671", 0xCB325472, Game::Fifa14, FIFA_14_PANEL},
+			{"SLES-55672", 0xCB325472, Game::Fifa14, FIFA_14_PANEL},
 		};
 	} // namespace
 

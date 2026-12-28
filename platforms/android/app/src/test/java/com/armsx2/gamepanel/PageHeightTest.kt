@@ -111,6 +111,13 @@ class PageHeightTest {
         PanelGame.WarriorWithinEurope to frame(
             Field.Health to 0, Field.Capacity to 175, Field.Magic to 0, Field.MagicCap to 4, Field.TimeLeft to 812, Field.Shown to 1,
         ),
+        PanelGame.Fifa14 to frame(Field.LapTime to 7259000, Field.Score to 12, Field.Goals to 10, Field.Selected to 1).also { v ->
+            for (side in 0..1) {
+                val team = GamePanelFrame.POINT_COUNT + side * 192
+                v.put(team, "TEST").put(team + 4, "Wanderers United")
+                for (i in 1..11) v.put(team + 16 * i, "Long Name of a Player").put(team + 16 * i + 15, "99")
+            }
+        },
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),
