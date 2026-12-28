@@ -250,7 +250,7 @@ TEST_P(ViceCity, ReadsWhatTheDisplayShows)
 	EXPECT_EQ(f[Hour], 23);
 	EXPECT_EQ(f[Minute], 59);
 	EXPECT_EQ(f[Money], -250);
-	EXPECT_EQ(f[Health], 88);
+	EXPECT_EQ(f[Health], 87);
 	EXPECT_EQ(f[Armour], 12);
 	EXPECT_EQ(f[Wanted], 3);
 	EXPECT_EQ(f[East], -1234);
@@ -974,6 +974,29 @@ namespace
 		return list;
 	}
 } // namespace
+
+// Grand Theft Auto III and Vice City print the two without the fraction. The others only have a bar for each.
+TEST(GamePanels, ACitysHealthAndArmourAreTheNumbersOfTheGame)
+{
+	for (City& city : CitiesInPlay())
+	{
+		SCOPED_TRACE(city.name);
+		SCOPED_TRACE(static_cast<int>(city.game));
+		const bool bars = IsSanAndreas(city.game) || city.game == Game::LibertyStories;
+		const u32 health = PLAYER + (city.game == Game::LibertyCity ? 0x300 : city.game == Game::LibertyStories ? 0x4b8 : bars ? 0x580 : 0x368);
+		const u32 armour = health + (IsSanAndreas(city.game) ? 8 : 4);
+		city.mem.Put(health, 92.61f);
+		city.mem.Put(armour, 40.5f);
+		Frame f = city.mem.Read(city.game);
+		EXPECT_EQ(f[Health], bars ? 93 : 92);
+		EXPECT_EQ(f[Armour], bars ? 41 : 40);
+		// He is alive with less than one, and the page stays.
+		city.mem.Put(health, 0.9f);
+		f = city.mem.Read(city.game);
+		EXPECT_EQ(f[Valid], 1);
+		EXPECT_EQ(f[Health], bars ? 1 : 0);
+	}
+}
 
 TEST(GamePanels, ACitysMapIsTurnedAsTheCameraLooks)
 {
