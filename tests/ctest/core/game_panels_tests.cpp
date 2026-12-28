@@ -29,6 +29,9 @@ TEST(GamePanels, IdentifiesADiscBySerialAndChecksumTogether)
 	EXPECT_EQ(Identify("SCUS-97481", 0x2F123FD8), Game::GodOfWar2);
 	EXPECT_EQ(Identify("SCES-54206", 0x44A8A22A), Game::GodOfWar2Europe);
 	EXPECT_EQ(Identify("SCES-54206", 0x2F123FD8), Game::None);
+	EXPECT_EQ(Identify("SCUS-97399", 0xD6385328), Game::GodOfWar);
+	EXPECT_EQ(Identify("SCES-53133", 0xFB0E6D72), Game::GodOfWarEurope);
+	EXPECT_EQ(Identify("SCES-53133", 0xD6385328), Game::None);
 
 	EXPECT_EQ(Identify("SLUS-20552", 0x248E6127), Game::None);
 	EXPECT_EQ(Identify("SLES-51061", 0x248E6126), Game::None);
