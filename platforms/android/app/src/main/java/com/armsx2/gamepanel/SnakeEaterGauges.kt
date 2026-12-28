@@ -14,17 +14,17 @@ import kotlin.math.floor
 import kotlin.math.min
 
 /** Metal Gear Solid 3: life, stamina, the camouflage index and its last half minute, and what is worn. */
-internal class SnakeEaterGauges : GameGauges() {
+internal class SnakeEaterGauges(private val background: Int) : GameGauges() {
     private val history = History()
 
     // ---- The game's lettering ----------------------------------------------------------------
 
-    /** The font's shapes are in its colours, on a dark ground. */
+    /** The lettering starts at black in Snake Eater and dark grey in Subsistence. */
     override fun recolour(name: String, pixels: IntArray) {
         if (name != "type") return
         for (i in pixels.indices) {
             val red = (pixels[i] ushr 16) and 255
-            pixels[i] = (((red - 64) * 255 / 191).coerceAtLeast(0) shl 24) or 0xffffff
+            pixels[i] = (((red - background) * 255 / (255 - background)).coerceAtLeast(0) shl 24) or 0xffffff
         }
     }
 

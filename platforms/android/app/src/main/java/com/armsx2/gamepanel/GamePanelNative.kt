@@ -16,7 +16,7 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     SanAndreas3({ CityGauges(SanAndreas3) }),
     LibertyStories({ CityGauges(LibertyStories) }),
     GodOfWar2(::GodOfWarGauges),
-    SnakeEater(::SnakeEaterGauges),
+    SnakeEater({ SnakeEaterGauges(64) }),
     ArmoredCore3(::ArmoredCoreGauges),
     Katamari(::KatamariGauges),
     Burnout3(::BurnoutGauges),
@@ -128,6 +128,8 @@ internal enum class PanelGame(val gauges: (() -> GameGauges)?) {
     HalfLifeEurope(::HalfLifeGauges),
     SpiderMan2Europe(::SpiderMan2Gauges),
     GodfatherEurope(::GodfatherGauges),
+    SnakeEaterOriginal({ SnakeEaterGauges(0) }),
+    SnakeEaterEurope({ SnakeEaterGauges(0) }),
 }
 
 /** The items of a game's own display that gauges can draw in their place: GamePanels::Item, in its order. */

@@ -110,11 +110,22 @@ class GameGaugesTest {
         assertEquals(setOf(Item.Party, Item.Map, Item.Compass), gauges.draws(Pictures(emptyMap(), hasStreets = true)))
     }
 
+    @Test fun snakeEaterKeepsTheLetteringOfEachDisc() {
+        for (game in listOf(PanelGame.SnakeEater, PanelGame.SnakeEaterOriginal, PanelGame.SnakeEaterEurope)) {
+            val page = game.gauges!!()
+            val colours = intArrayOf(0, 0x404040, 0xffffff)
+            page.recolour("type", colours)
+            assertEquals("$game", 0, colours[0] ushr 24)
+            assertEquals("$game", if (game == PanelGame.SnakeEater) 0 else 64, colours[1] ushr 24)
+            assertEquals("$game", 255, colours[2] ushr 24)
+            assertEquals("$game", setOf(Item.Health, Item.Stamina, Item.Camouflage), page.draws(Pictures(emptyMap())))
+        }
+    }
+
     @Test fun theOtherGamesLeaveOutTheirGauges() {
         val drawn = mapOf<PanelGame, Set<Item>>(
             PanelGame.GodOfWar2 to setOf(Item.Health, Item.Magic, Item.Rage, Item.Money),
             PanelGame.GodOfWar to setOf(Item.Health, Item.Magic, Item.Rage, Item.Money),
-            PanelGame.SnakeEater to setOf(Item.Health, Item.Stamina, Item.Camouflage),
             PanelGame.ArmoredCore3 to setOf(Item.Health, Item.Heat, Item.Energy, Item.Weapon, Item.Ammunition, Item.Map),
             PanelGame.Katamari to setOf(Item.Size, Item.Goal),
             PanelGame.Burnout3 to setOf(Item.Speed),
