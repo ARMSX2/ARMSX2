@@ -197,6 +197,7 @@ namespace GamePanels
 			{"SLES-52822", 0x105CC366, Game::WarriorWithinEurope, WARRIOR_WITHIN_EUROPE_PANEL},
 			{"SLES-55671", 0xCB325472, Game::Fifa14, FIFA_14_PANEL},
 			{"SLES-55672", 0xCB325472, Game::Fifa14, FIFA_14_PANEL},
+			{"SLPS-25529", 0x4E811100, Game::Ultraman, ULTRAMAN_PANEL},
 		};
 	} // namespace
 

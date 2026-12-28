@@ -118,6 +118,8 @@ class PageHeightTest {
                 for (i in 1..11) v.put(team + 16 * i, "Long Name of a Player").put(team + 16 * i + 15, "99")
             }
         },
+        PanelGame.Ultraman to frame(Field.Health to 1536, Field.FoeHealth to 1024, Field.TimeLeft to 180)
+            .put(0, 1536, 1, 0, 0, 0, 0, 0, 0, 1024, 3, 127, 0, 0, 0, 0, 0, 4, 3),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),
