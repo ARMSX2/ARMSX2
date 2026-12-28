@@ -109,7 +109,7 @@ namespace GamePanels
 			const u32 limits = engine ? m.Object(engine + 0x120) : 0, profile = FindProfile(m);
 			const Motor motor = {std::abs(m.Read<float>(body + 0xa8)), m.Read<float>(engine + 0x14c), m.Read<float>(limits + 0x54),
 				m.Read<float>(limits + 0x58), m.Read<s32>(gears + 0x74)};
-			if (!body || !limits || !gears || !ReadMotor(motor, !profile || m.Read(profile + 0x24218) != 1, f))
+			if (!body || !limits || !gears || !ReadMotor(motor, !profile || m.Read<u8>(profile + 0x24218) != 1, f))
 				return false;
 			f[DialEnd] = motor.most <= 8000 ? 8000 : 10000; // the game has a picture for each
 			f[RedLine] = std::min(static_cast<s32>(motor.red), f[DialEnd]);

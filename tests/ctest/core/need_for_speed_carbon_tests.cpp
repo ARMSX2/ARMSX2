@@ -315,6 +315,25 @@ TEST_P(Carbon, TurnsItsMapWhenThePlayerWantsIt)
 	EXPECT_EQ(turned(mem, AROUND, 90), -900) << "without a status there is no race";
 }
 
+TEST_P(Carbon, HasTheUnitThatThePlayerWants)
+{
+	// Three options of a byte each lie beside each other: the unit, and whether the map turns in races and around the city.
+	GuestMemory mem = InARace();
+	for (const u8 turns : {0, 1})
+	{
+		mem.Put(PROFILE + 0x24219, turns);
+		mem.Put(PROFILE + 0x2421a, turns);
+		mem.Put<u8>(PROFILE + 0x24218, 0);
+		Frame f = mem.Read(GAME);
+		EXPECT_EQ(f[Miles], 1);
+		EXPECT_EQ(f[Speed], 111);
+		mem.Put<u8>(PROFILE + 0x24218, 1);
+		f = mem.Read(GAME);
+		EXPECT_EQ(f[Miles], 0);
+		EXPECT_EQ(f[Speed], 180);
+	}
+}
+
 TEST_P(Carbon, ReadsTheCar)
 {
 	const Frame f = InARace().Read(GAME);
@@ -334,7 +353,7 @@ TEST_P(Carbon, ReadsTheCar)
 TEST_P(Carbon, HasTheGamesUnitsAndGears)
 {
 	GuestMemory mem = InARace();
-	mem.Put<u32>(PROFILE + 0x24218, 1);
+	mem.Put<u8>(PROFILE + 0x24218, 1);
 	mem.Put<u32>(Part(0, GEARS) + 0x74, 1);
 	mem.Put(Car(0) + 0x1754, 9000.0f);
 	mem.Put(Car(0) + 0x1810, 0.0f);
@@ -489,7 +508,7 @@ TEST_P(Carbon, AddsTheSpeedsAtItsTraps)
 	EXPECT_EQ(f[Gates], 6);
 	EXPECT_EQ(Table(f)[0], (Row{"ONE", 144, 0}));
 	EXPECT_EQ(Table(f)[2], (Row{"PLAYER", 92, 1}));
-	mem.Put<u32>(PROFILE + 0x24218, 1);
+	mem.Put<u8>(PROFILE + 0x24218, 1);
 	EXPECT_EQ(Table(mem.Read(GAME))[0].beside, 232);
 	for (const float wrong : {-1.0f, NOT_A_NUMBER, 1e9f})
 	{
