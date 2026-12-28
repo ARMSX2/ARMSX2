@@ -184,6 +184,8 @@ namespace GamePanels
 			{"SLUS-21242", 0xD224D348, Game::BurnoutRevenge, BURNOUT_REVENGE_PANEL},
 			{"SLES-53507", 0x7E83CC5B, Game::BurnoutRevengeEurope, BURNOUT_REVENGE_EUROPE_PANEL},
 			{"SLUS-20998", 0x2A4B60EB, Game::Budokai3, BUDOKAI_3_PANEL},
+			{"SLUS-20787", 0x9B85B093, Game::SmackDown, SMACK_DOWN_PANEL},
+			{"SLES-52036", 0xF418F2EC, Game::SmackDownEurope, SMACK_DOWN_EUROPE_PANEL},
 		};
 	} // namespace
 

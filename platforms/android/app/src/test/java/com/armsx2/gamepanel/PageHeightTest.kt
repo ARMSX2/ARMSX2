@@ -80,6 +80,11 @@ class PageHeightTest {
         PanelGame.Budokai3 to frame(
             Field.Health to 7000, Field.Capacity to 7000, Field.FoeHealth to 1887, Field.FoeCapacity to 3000,
         ).put(0, 0, 133, 7000, 3912, 5, 3),
+        PanelGame.SmackDown to frame(Field.Members to 6).also { v ->
+            for (i in 0 until 6) v.put(i * 10, "ABCDEFGHIJKLMNOPQRSTUVWX").put(i * 10 + 6, i + 1, 100, 0x55, 0x30432)
+        },
+        PanelGame.SmackDownEurope to frame(Field.Members to 2).put(0, "Atlas").put(6, 1, 39, 0x52, 0x30432)
+            .put(10, "Rival").put(16, 0, 3, 0x50, 0x33),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),

@@ -683,6 +683,9 @@
     <ClCompile Include="GamePanels\Katamari.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\SmackDown.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\Budokai.cpp">
       <Filter>System</Filter>
     </ClCompile>
