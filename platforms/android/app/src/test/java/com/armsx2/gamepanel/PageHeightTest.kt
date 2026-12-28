@@ -172,7 +172,11 @@ class PageHeightTest {
             frame(Field.Diameter to 99999999, Field.StartDiameter to 100000, Field.GoalDiameter to 99900000),
             frame(Field.Diameter to 5000, Field.StartDiameter to 5000),
         ),
-        PanelGame.Burnout3 to listOf(frame(Field.Speed to 330), frame(Field.Speed to 330, Field.Nearby to 1).put(0, 1500 shl 16)),
+        PanelGame.Burnout3 to listOf(
+            frame(Field.Speed to 330),
+            frame(Field.Speed to 330, Field.Nearby to 1, Field.Boost to 125, Field.Factor to 1).put(0, 1500 shl 16),
+            frame(Field.Speed to 8700, Field.Boost to 1000, Field.Factor to 4).put(5, 29, 40, 19),
+        ),
         PanelGame.RogueGalaxy to listOf(0, 1).map { fight ->
             frame(Field.Money to 99999999, Field.InFight to fight, Field.Selected to 1, Field.Scene to 5).also { v ->
                 for (i in 0 until 3) v.put(i * 9, i + 1, 99, if (i == 2) 0 else 9999, 9999, 999, 999, 999999, 999999, 1000)

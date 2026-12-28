@@ -11,7 +11,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** Burnout 3: where the rivals are, and the speed with its last half minute. */
+/** Burnout 3: where the rivals are, the speed over the last half minute and the boost track. */
 internal class BurnoutGauges : GameGauges() {
     private val italic = Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
     private val speeds = History()
@@ -19,8 +19,7 @@ internal class BurnoutGauges : GameGauges() {
     private var range = 1
 
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> {
-        val made = HashMap<String, Bitmap>()
-        textures["speedo"]?.let { made["speedo"] = it }
+        val made = HashMap(textures)
         textures["tread"]?.let { made["tyre"] = Bitmap.createBitmap(it, 0, 34, 64, 28) }
         return made
     }
@@ -35,7 +34,10 @@ internal class BurnoutGauges : GameGauges() {
         peak = 0
     }
 
-    override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Speed)
+    override fun draws(pictures: Pictures): Set<Item> = buildSet {
+        add(Item.Speed)
+        if ("tyre" in pictures && "core" in pictures && "edge" in pictures && "over" in pictures) add(Item.Energy)
+    }
 
     override val bar = BarColours(NIGHT, Pen.INK, BLUE)
 
@@ -68,15 +70,49 @@ internal class BurnoutGauges : GameGauges() {
             label(value, 1066f, y, size, ACCENT, RIGHT, face = italic)
             label(unit, 1216f, y - 5, 40f, ACCENT, RIGHT, bold = true)
         }
-        for (i in 0..4) {
-            val tyre = pick(687f, 735f) + i * pick(108f, 102f)
-            if (!picture("tyre", tyre, pick(387f, 318f), pick(108f, 102f), pick(44f, 56f), 0x80549bcc.toInt()))
-                box(tyre + 4, pick(398f, 334f), pick(100f, 94f), 20f, 0x40549bcc, 4f)
-        }
+        boost(v, x, end)
         label("PEAK", x, pick(515f, 484f), pick(31f, 40f), BLUE, bold = true)
         label("${speed(peak)} $unit", end - 1, pick(517f, 488f), pick(51f, 72f), align = RIGHT, bold = true)
         graph(speeds, x + 1, pick(566f, 546f), pick(524f, 500f), pick(122f, 280f), max(peak, 2500), ACCENT)
         label("SPEED   /   LAST 30 S", x, pick(750f, 888f), pick(27f, 33f), BLUE, bold = true)
+    }
+
+    private fun Pen.boost(v: GamePanelFrame, x: Float, end: Float) {
+        val factor = v[Field.Factor]
+        if (factor !in 1..4) return
+        val y = pick(399f, 332f)
+        val h = pick(51f, 68f)
+        val start = x + 112f
+        val unit = (end - start - 65f) * (factor + 2) / (6f * factor)
+        val length = unit * factor
+        val lit = (unit * v[Field.Boost] / 250f).coerceIn(0f, length)
+        label("BOOST", x, y + h * .76f, 29f, BLUE, bold = true, width = 101f)
+        label("×$factor", start + length + 65f, y + h * .8f, 36f, ACCENT, RIGHT, face = italic, width = 57f)
+        box(start, y, length, h, 0xff293950.toInt(), 2f)
+        for (i in 0 until factor) picture("tyre", start + i * unit, y, unit, h, 0xff091221.toInt())
+        if (lit <= 0f) return
+
+        // The game plays three strips at different rates. Clip the burning tread at
+        // the current fill and let the tips rise above it.
+        val clock = Field.Points.ordinal + 5
+        val core = v.values[clock]
+        val edge = v.values[clock + 1]
+        val over = v.values[clock + 2]
+        canvas.save()
+        canvas.clipRect(start, y - h, start + lit, y + h)
+        box(start, y, length, h, 0xffff6a0d.toInt(), 2f)
+        for (i in 0 until factor) {
+            val at = start + i * unit
+            pictures.cell(canvas, "core", (core + i * 7) % 30, 1, 64, 64, at, y - h * .66f, unit, h * 1.6f)
+            picture("tyre", at, y, unit, h, 0xffffe891.toInt())
+        }
+        for (i in 0 until factor step 2) {
+            val at = start + i * unit
+            pictures.cell(canvas, "edge", (edge + i * 5) % 41, 1, 128, 64, at, y - h, unit * minOf(2, factor), h * 1.26f)
+            pictures.cell(canvas, "over", (over + i * 3) % 20, 1, 128, 32, at, y, unit * 2, h)
+        }
+        line(start, y + h / 2, start + lit, y + h / 2, 0xfffff8c5.toInt(), 3f)
+        canvas.restore()
     }
 
     /** How far away the nearest rival is, which has the room below the radar in a high page. */
