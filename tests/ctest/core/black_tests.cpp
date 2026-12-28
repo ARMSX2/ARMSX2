@@ -318,6 +318,9 @@ TEST(Black, EuropeanMissionOrderSelectsTheSameObjectiveCounts)
 	expected[Id] = static_cast<s32>(europe);
 	EXPECT_EQ(mem.Read(europe), expected);
 	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
+	ASSERT_TRUE(OwnDisplay().Update(europe, mem.Bytes(), Bit(Item::Health), false));
+	mem.Put(0x40f518, 0);
+	EXPECT_FALSE(AfterLoading().Update(europe, mem.Bytes(), 0, false)) << "the display is gone";
 }
 
 TEST(Black, ReadsWhatThePauseMenuSaysOfTheMission)

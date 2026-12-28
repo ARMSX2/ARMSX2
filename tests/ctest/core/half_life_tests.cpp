@@ -127,9 +127,14 @@ TEST(GamePanels, HalfLifeEuropeRequiresThreeMatchingBranchesInTheDrawMethods)
 	mem.Put(0x11346c, 0);
 	EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false));
 	branches(0x180);
-	mem.Put(0x338aec, 0);
-	EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false));
-	mem.Put(0x338aec, 0x115a80);
+	for (u32 slot : {0x338aec, 0x338afc, 0x338ec4, 0x338a0c})
+	{
+		const u32 saved = Memory{mem.Bytes()}.Read(slot);
+		mem.Put(slot, 0);
+		EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false)) << std::hex << slot;
+		mem.Put(slot, saved);
+	}
+	mem.Put(0x115ab0, 0x10c000ea); // another suit branch without matching health and ammunition
 	const auto original = mem.Bytes();
 	for (Item item : {Item::Health, Item::Energy, Item::Ammunition})
 	{
@@ -141,8 +146,15 @@ TEST(GamePanels, HalfLifeEuropeRequiresThreeMatchingBranchesInTheDrawMethods)
 	}
 	EXPECT_TRUE(display.Update(EUROPE, mem.Bytes(), 0, false));
 	EXPECT_EQ(mem.Bytes(), original);
+	EXPECT_TRUE(display.Update(EUROPE, mem.Bytes(), all, false));
+	OwnDisplay loaded;
+	loaded.OnStateLoaded();
+	EXPECT_TRUE(loaded.Update(EUROPE, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), original);
 	branches(0x188);
+	const auto ambiguous = mem.Bytes();
 	EXPECT_FALSE(display.Update(EUROPE, mem.Bytes(), all, false)) << "ambiguous";
+	EXPECT_EQ(mem.Bytes(), ambiguous);
 }
 
 TEST(GamePanels, ReadsHalfLife)

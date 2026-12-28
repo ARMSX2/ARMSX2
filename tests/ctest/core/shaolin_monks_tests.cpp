@@ -154,6 +154,9 @@ TEST(ShaolinMonks, EuropeanStoryHasItsOwnMapAndGaugeAddresses)
 	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
 	for (u32 at : {0x4d8f0c, 0x4c4c88, 0x4ebce8, 0x4f4e74})
 		ExpectRejected<u32>(mem, europe, at, 1, "gauges hidden");
+	mem.Put(0x4bbe84, -1000.0f);
+	mem.Put(0x4d8e70, 0);
+	EXPECT_FALSE(AfterLoading().Update(europe, mem.Bytes(), 0, false)) << "no story record";
 }
 
 TEST(ShaolinMonks, ReadsThePlayer)

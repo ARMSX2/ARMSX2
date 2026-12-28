@@ -179,6 +179,15 @@ TEST(GamePanels, Manhunt2EuropeanDisplayControlsAllThreeParts)
 	ExpectTheReaderDoesNotNotice(europe, mem.Bytes());
 	ExpectRejected(mem, europe, 0x3fbd5c, 1, "pause");
 	ExpectRejected(mem, europe, 0x4c25f0, 1, "no display");
+	// A save with a missing display part must not restore a coordinate through a null pointer.
+	for (u32 part : {0x4c1184, 0x4c1180, 0x3fa8a8})
+	{
+		GuestMemory missing = mem;
+		missing.Put(part, 0);
+		for (u32 address : {0, 0xc, 0x30})
+			missing.Put(address, AWAY);
+		EXPECT_FALSE(AfterLoading().Update(europe, missing.Bytes(), 0, false)) << std::hex << part;
+	}
 	mem.Put<u8>(0x4c11d9, 0);
 	ExpectInvalid(mem, europe, "a film leaves all three parts set to show");
 	OwnDisplay display;

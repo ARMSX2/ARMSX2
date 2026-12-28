@@ -827,10 +827,24 @@ TEST(FatalFrame3, ProjectZeroUsesTheEuropeanArchiveIndex)
 	ASSERT_TRUE(PublishDisc(europe, disc.Reader(), out.Sink(), 0));
 	for (const char* name : NAMES)
 		EXPECT_GT(Named(out, name).width, 0) << name;
+	const auto rejected = [&]() {
+		Collector wrong;
+		EXPECT_FALSE(PublishDisc(europe, disc.Reader(), wrong.Sink(), 0));
+		EXPECT_TRUE(wrong.pictures.empty());
+	};
+	entry(0, "ZERO3.FHD;1", 30, directory - 1);
+	rejected();
+	entry(0, "ZERO3.FHD;1", 30, 0x4758b);
+	entry(64, "IMG_BD.BIN;1", archive, 2048);
+	rejected();
+	entry(64, "IMG_BD.BIN;1", archive, 0xb0000000);
 	index[100] ^= 1;
-	Collector wrong;
-	EXPECT_FALSE(PublishDisc(europe, disc.Reader(), wrong.Sink(), 0));
-	EXPECT_TRUE(wrong.pictures.empty());
+	rejected();
+	index[100] ^= 1;
+	const Record& wall = records.at(WALL);
+	PutAt(index, 0x970c + wall.id * 4, (wall.size - 1) * 2);
+	ForceChecksum(index, 0x5ba11bb2);
+	rejected();
 }
 
 TEST(FatalFrame3, TakesItsGaugesOffTheScreen)

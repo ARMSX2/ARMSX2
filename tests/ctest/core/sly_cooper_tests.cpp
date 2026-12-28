@@ -681,7 +681,7 @@ TEST(GamePanelArt, SlyRaccoonLooksUpTranslatedNamesAndPictures)
 	mem.Put(0x249194, 28);
 	mem.Put(TEXTS + 177 * 4, TEXTS + 0x1000);
 	mem.Put(TEXTS + 28 * 4, TEXTS + 0x1100);
-	mem.Put(TEXTS + 0x1000, std::array<u16, 5>{'C', 'a', 'f', 0xe9, 0});
+	mem.Put(TEXTS + 0x1000, std::array<u16, 6>{'C', 'a', 'f', 0xe9, 0, 0x100});
 	mem.Put(TEXTS + 0x1100, std::array<u16, 4>{'O', 'n', 'e', 0});
 	for (u32 i = 0; i < 4; i++)
 	{
@@ -712,7 +712,15 @@ TEST(GamePanelArt, SlyRaccoonLooksUpTranslatedNamesAndPictures)
 	mem.Put(0x27db84, 190);
 	mem.Put(TEXTS + 190 * 4, TEXTS + 0x1100);
 	EXPECT_FALSE(Find(Pictures(mem, europe), "names"));
+	mem.Put(0x27ee8c, 4097);
+	mem.Put(0x27db84, 4096);
+	mem.Put(TEXTS + 4096 * 4, TEXTS + 0x1100);
+	EXPECT_FALSE(Find(Pictures(mem, europe), "names"));
 	mem.Put(0x27db84, 177);
+	mem.Put(0x27ed80, 0);
+	mem.Put(177 * 4, TEXTS + 0x1100);
+	EXPECT_FALSE(Find(Pictures(mem, europe), "names"));
+	mem.Put(0x27ed80, TEXTS);
 	mem.Put<u16>(TEXTS + 0x1004, 0x100);
 	EXPECT_FALSE(Find(Pictures(mem, europe), "names"));
 }
