@@ -4995,7 +4995,8 @@ void GSTextureCache::ApplyPendingDownload(PendingDownload& download)
 				break;
 		}
 
-		g_gs_renderer->MarkAsyncReadbackPagesWrittenLocked(TEX0, download.target_rect);
+		// The page generations stay as they are: they say what the game has written. Counted as such a write, this
+		// would have every download that was queued before now and shares a page with it thrown away, and those are newer.
 	}
 
 	download.texture->Unmap();
