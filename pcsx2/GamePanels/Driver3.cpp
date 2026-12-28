@@ -229,9 +229,11 @@ namespace GamePanels
 
 			// The number stands for the city by day and by night.
 			const u32 city = (m.Read(mission + 0x14) + 1) / 2;
+			// His mark on the map. In every update the game empties the kinds of all marks and writes them again, so a kind of 0 here says
+			// nothing. The place is that of the update before then.
 			const u32 own = display.map + 0x620 + std::min(m.Read(display.map + 0x2c), 3u) * 0x30;
 			const float x = m.Read<float>(own + 0x10), z = m.Read<float>(own + 0x18), turned = m.Read<float>(own + 0x20);
-			if (city < 1 || city > std::size(CITIES) || !m.Read(own) || !Within(x, -5000, 5000) || !Within(z, -5000, 5000) || !Within(turned, -100, 100))
+			if (city < 1 || city > std::size(CITIES) || !Within(x, -5000, 5000) || !Within(z, -5000, 5000) || !Within(turned, -100, 100))
 				return true;
 			const City& map = CITIES[city - 1];
 			f[Scene] = city;

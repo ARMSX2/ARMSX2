@@ -364,7 +364,6 @@ TEST(Driver3, KeepsItsGaugesWithoutAMap)
 	expect_none(OnFoot(), MISSION + 0x14, 0u, "no city");
 	expect_none(OnFoot(), MISSION + 0x14, 7u, "no such city");
 	expect_none(OnFoot(), MISSION + 0x14, 0xffffffffu, "a wild city");
-	expect_none(OnFoot(), OWN, 0u, "he is not on the map");
 	expect_none(OnFoot(), OWN + 0x10, NOT_A_NUMBER, "a wild place");
 	expect_none(OnFoot(), OWN + 0x18, 6000.0f, "a place outside");
 	expect_none(OnFoot(), OWN + 0x20, 1e9f, "a wild direction");
@@ -376,9 +375,26 @@ TEST(Driver3, KeepsItsGaugesWithoutAMap)
 	// The place of the player whom the map follows.
 	mem = OnFoot();
 	mem.Put<u32>(MAP + 0x2c, 1);
-	EXPECT_EQ(mem.Read(GAME)[Scene], 0);
 	mem.Put<u32>(OWN + 0x30, 2);
-	EXPECT_EQ(mem.Read(GAME)[Scene], 1);
+	mem.Put(OWN + 0x40, -140.0f);
+	EXPECT_EQ(mem.Read(GAME)[East], 1100);
+}
+
+TEST(Driver3, KeepsItsMapWhileTheGameWritesTheMarksAnew)
+{
+	// In every update the game empties the kinds of all marks and then writes them again. The places stay.
+	GuestMemory mem = OnFoot();
+	mem.Put<u32>(OWN, 0);
+	mem.Put<u32>(MARKS, 0);
+	mem.Put<u32>(MARK_COUNT, 0);
+	const Frame f = mem.Read(GAME);
+	EXPECT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Scene], 1);
+	EXPECT_EQ(f[East], 1000);
+	EXPECT_EQ(f[North], -500);
+	EXPECT_EQ(f[Facing], 90);
+	EXPECT_TRUE(f[Shown] & DRIVER_MAP);
+	EXPECT_EQ(f[Nearby], 0);
 }
 
 TEST(Driver3, LeavesOutMarksThatAreNone)
