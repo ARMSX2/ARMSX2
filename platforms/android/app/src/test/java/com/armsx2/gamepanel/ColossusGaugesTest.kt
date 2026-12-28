@@ -120,6 +120,46 @@ class ColossusGaugesTest {
         assertEquals(0f, gauges.ring.halo, 0f)
     }
 
+    /** How often the ground gets lightest in three seconds, read every 10 ms. */
+    private fun beats(left: Int, most: Int): Int {
+        val pulse = LowPulse()
+        val seen = List(300) {
+            pulse.pass(10, left, most)
+            pulse.light
+        }
+        assertTrue(seen.all { it in 0f..1f })
+        return (1 until 299).count { seen[it] > .9f && seen[it] > seen[it - 1] && seen[it] >= seen[it + 1] }
+    }
+
+    @Test fun theGroundPulsesFasterTheLessIsLeft() {
+        assertEquals("half is enough", 0, beats(50, 100))
+        assertEquals(0, beats(108, 108))
+        assertEquals("just below it, once in two thirds of a second", 5, beats(49, 100))
+        assertEquals("a quarter", 7, beats(27, 108))
+        assertEquals("nothing left, five times in a second", 15, beats(0, 100))
+    }
+
+    @Test fun theGroundIsDarkAgainWhenThereIsEnough() {
+        val gauges = ColossusGauges()
+        val v = GamePanelFrame()
+        fun at(now: Long, grip: Int, health: Int): Boolean {
+            for ((field, value) in listOf(Field.Stamina to grip, Field.StaminaCap to 108, Field.Health to health, Field.Capacity to 104))
+                v.values[field.ordinal] = value
+            return gauges.sample(v, now)
+        }
+        assertFalse("nothing to draw again", at(1000, 108, 104))
+        assertTrue(at(1050, 30, 104))
+        assertTrue(at(1100, 30, 104))
+        assertTrue(gauges.gripPulse.light > .5f)
+        assertEquals("each for itself", 0f, gauges.healthPulse.light, 0f)
+        assertTrue(at(1150, 90, 20))
+        assertEquals(0f, gauges.gripPulse.light, 0f)
+        assertTrue(gauges.healthPulse.light > .5f)
+        gauges.reset()
+        assertEquals(0f, gauges.healthPulse.light, 0f)
+        assertFalse(at(9000, 108, 104))
+    }
+
     @Test fun thePageCanDrawEveryStrength() {
         for (height in listOf(896f, 1049f)) for (charge in listOf(1, 20, 60, 500, 999, 1000)) {
             val gauges = ColossusGauges()

@@ -83,6 +83,34 @@ internal class ChargeRing {
     }
 }
 
+/** The ground of a gauge that gets light and dark again while less than half is left, and does so the faster the less that is. */
+internal class LowPulse {
+    private var phase = 0f
+
+    /** How light the ground is, from 0 to 1. */
+    var light = 0f
+        private set
+
+    /** Goes on by [ms] milliseconds. Returns whether the ground changes. */
+    fun pass(ms: Long, left: Int, most: Int): Boolean {
+        val before = light
+        val low = 1 - 2f * left / max(1, most)
+        if (low > 0) {
+            // From once in two thirds of a second to five times in one, as the game has it.
+            phase = (phase + ms / 1000f * 30 * PI.toFloat() / (10 - 7 * low)) % (2 * PI.toFloat())
+            light = (1 + sin(phase)) / 2
+        } else {
+            light = 0f
+        }
+        return light != before
+    }
+
+    fun clear() {
+        phase = 0f
+        light = 0f
+    }
+}
+
 /**
  * Shadow of the Colossus: the land around the player on the game's own map, his health, grip and weapon, the
  * colossus he fights, and the ones he has beaten. The game keeps the rest of its map under clouds, and the panel never
@@ -103,9 +131,27 @@ internal class ColossusGauges : GameGauges() {
 
     internal val ring = ChargeRing()
 
-    override fun sample(v: GamePanelFrame, now: Long): Boolean = ring.add(v[Field.ColossusCharge], now)
+    internal val gripPulse = LowPulse()
+    internal val healthPulse = LowPulse()
 
-    override fun reset() = ring.clear()
+    /** The time of the last reading, or -1 before that. */
+    private var last = -1L
+
+    override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val passed = if (last < 0) 0 else now - last
+        last = now
+        val ringing = ring.add(v[Field.ColossusCharge], now)
+        val slipping = gripPulse.pass(passed, v[Field.Stamina], v[Field.StaminaCap])
+        val dying = healthPulse.pass(passed, v[Field.Health], v[Field.Capacity])
+        return ringing || slipping || dying
+    }
+
+    override fun reset() {
+        last = -1
+        ring.clear()
+        gripPulse.clear()
+        healthPulse.clear()
+    }
 
     override fun Pen.ground() {
         canvas.drawColor(STONE)
@@ -216,11 +262,17 @@ internal class ColossusGauges : GameGauges() {
     /** Above 0 while anything is left, as on the game's own bar. */
     private fun percent(left: Int, most: Int): Int = (left * 100 + most - 1) / most
 
-    private fun Pen.gauge(x: Float, y: Float, w: Float, h: Float, value: Int, most: Int, color: Int) {
+    private fun Pen.gauge(x: Float, y: Float, w: Float, h: Float, value: Int, most: Int, color: Int, ground: Int = Pen.BLACK) {
         box(x, y, w, h, FADED, 6f)
-        box(x + 3, y + 3, w - 6, h - 6, Pen.BLACK, 4f)
+        box(x + 3, y + 3, w - 6, h - 6, ground, 4f)
         val filled = (w - 12) * value.coerceIn(0, max(1, most)) / max(1, most)
         if (filled > 0) box(x + 6, y + 6, filled, h - 12, color, 2f)
+    }
+
+    /** The colour that is [part] of the way from one to the other. */
+    private fun mixed(from: Int, to: Int, part: Float): Int {
+        fun channel(shift: Int) = (from shr shift and 255).let { it + ((to shr shift and 255) - it) * part }.toInt() shl shift
+        return 0xff shl 24 or channel(16) or channel(8) or channel(0)
     }
 
     // ---- The player ----
@@ -232,7 +284,7 @@ internal class ColossusGauges : GameGauges() {
         val y = pick(248f, if (v[Field.Foe] in 1..COLOSSI) 212f else 120f)
         label("HEALTH", x, y - 16, pick(30f, 38f), FADED, bold = true)
         label("${v[Field.Health]} / ${v[Field.Capacity]}", right, y - 16, pick(36f, 48f), PAPER, Pen.RIGHT, bold = true)
-        gauge(x, y, right - x, pick(52f, 64f), v[Field.Health], v[Field.Capacity], BLOOD)
+        gauge(x, y, right - x, pick(52f, 64f), v[Field.Health], v[Field.Capacity], BLOOD, mixed(Pen.BLACK, PALE, healthPulse.light))
 
         // The grip is a disc that shrinks, as in the game.
         val most = max(1, v[Field.StaminaCap])
@@ -243,7 +295,7 @@ internal class ColossusGauges : GameGauges() {
         val k = pick(1f, 1.1f)
         enlarged(k, gripX, middle) {
             disc(gripX, middle, 94f, PAPER)
-            disc(gripX, middle, 89f, NIGHT)
+            disc(gripX, middle, 89f, mixed(NIGHT, BRIGHT_NIGHT, gripPulse.light))
             if (grip > 0) disc(gripX, middle, 84f * grip / most, FLESH)
             blow(v, gripX, middle)
         }
@@ -323,6 +375,8 @@ internal class ColossusGauges : GameGauges() {
         const val STONE = 0xff24241f.toInt()
         const val LAND = 0xff5d5a52.toInt()
         const val NIGHT = 0xff3a434c.toInt()
+        const val BRIGHT_NIGHT = 0xff7f95ab.toInt()
+        const val PALE = 0xff7d8c90.toInt()
         const val PAPER = 0xffe9e2d2.toInt()
         const val FADED = 0xffa9a292.toInt()
         const val SUN = 0xfff3a63b.toInt()
