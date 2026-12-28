@@ -915,7 +915,11 @@ TEST_P(Underground2, FindsTheCourseOnItsMap)
 
 namespace MostWantedTest
 {
-	constexpr Game WANTED = Game::MostWanted;
+	const Edition EDITIONS[] = {{"UnitedStates", Game::MostWanted, {{0, 0}}},
+		{"Black", Game::MostWantedBlack, {{0x4e0000, 0x4e0010}, {0x4fc610, 0x4fc620}, {0x56e1b4, 0x56e1b4}}},
+		{"Europe", Game::MostWantedEurope, {{0x4e0000, 0x4e0190}, {0x4fc610, 0x4fc8b0}, {0x56e1b4, 0x56e4b4}}},
+		{"Europe2", Game::MostWantedEurope2, {{0x4e0000, 0x4e04a8}, {0x4fc610, 0x4fcbc0}, {0x56e1b4, 0x56e7b4}}}};
+
 	constexpr u32 FIRST = 0x810000, OWNER = FIRST - 0xb0, ACCESS = 0x811000, HUD = 0x812000, OPTIONS = 0x814000, PROFILE = 0x815000;
 	constexpr u32 VEHICLE = 0x820000, STATUS = 0x830000, RACE_OBJECT = 0x836000, DESCRIPTION = 0x837000;
 	constexpr u32 PIECES = 0x840000, TRACKS = 0x850000, WORLD = 0x860000, ICONS = 0x861000, OTHERS = 0x870000;
@@ -942,202 +946,171 @@ namespace MostWantedTest
 		mem.Put(car + 0x700 + 0xa8, east_ahead);
 	}
 
-	/// GaugeAt (600, 300) of a map of 1000 m from (0, 0) on, heading north, in the second gear.
-	GuestMemory Driving()
+	constexpr u32 POLICE_LIST = 0x574c20, RIVAL_LIST = 0x574be8;
+
+	class Fixture : public EachEdition
 	{
-		GuestMemory mem;
-		mem.Put<u32>(0x5754e0, 0x5754f0);
-		mem.Put<u32>(0x5754e8, 1);
-		mem.Put(0x5754f0, FIRST);
-		mem.Put<u32>(FIRST + 4, 0x4fc610);
-		mem.Put(OWNER + 0xfc, ACCESS);
-		mem.Put(OWNER + 0xa0, VEHICLE + 0x50);
-		mem.Put(ACCESS, HUD);
-		mem.Put(HUD + 0x10, HUD);
-		mem.Put<u32>(HUD + 0x14, 0x4e1ac0);
-		mem.Put(LAST, ALL);
-		mem.Put<u32>(0x56f0ec, PROFILE);
-		mem.Put(PROFILE + 0x1c, OPTIONS);
-		mem.Put<u8>(OPTIONS + 0x44, 1);
-		mem.Put<u32>(OPTIONS + 0x48, 0xffffffff);
-		for (const auto& [place, gauge] : GAUGE)
+	protected:
+		/// GaugeAt (600, 300) of a map of 1000 m from (0, 0) on, heading north, in the second gear.
+		GuestMemory Driving() const
 		{
-			mem.Put(HUD + place, GaugeAt(place));
-			mem.Put(GaugeAt(place) + 0x24, gauge.first);
-			mem.Put(GaugeAt(place) + 0x10, gauge.second);
-			mem.Put(GaugeAt(place) + 0x18, ALL);
+			GuestMemory mem;
+			mem.Put<u32>(Own(0x5754e0), Own(0x5754f0));
+			mem.Put<u32>(Own(0x5754e8), 1);
+			mem.Put(Own(0x5754f0), FIRST);
+			mem.Put<u32>(FIRST + 4, Own(0x4fc610));
+			mem.Put(OWNER + 0xfc, ACCESS);
+			mem.Put(OWNER + 0xa0, VEHICLE + 0x50);
+			mem.Put(ACCESS, HUD);
+			mem.Put(HUD + 0x10, HUD);
+			mem.Put<u32>(HUD + 0x14, Own(0x4e1ac0));
+			mem.Put(LAST, ALL);
+			mem.Put<u32>(Own(0x56f0ec), PROFILE);
+			mem.Put(PROFILE + 0x1c, OPTIONS);
+			mem.Put<u8>(OPTIONS + 0x44, 1);
+			mem.Put<u32>(OPTIONS + 0x48, 0xffffffff);
+			for (const auto& [place, gauge] : GAUGE)
+			{
+				mem.Put(HUD + place, GaugeAt(place));
+				mem.Put(GaugeAt(place) + 0x24, Own(gauge.first));
+				mem.Put(GaugeAt(place) + 0x10, gauge.second);
+				mem.Put(GaugeAt(place) + 0x18, ALL);
+			}
+			mem.Put(GaugeAt(0x2e4) + 0x50, 50.0f);
+			mem.Put(GaugeAt(0x2e8) + 0x5c, 5124.0f);
+			mem.Put(GaugeAt(0x2e8) + 0x60, 6500.0f);
+			mem.Put(GaugeAt(0x2e8) + 0x64, 7500.0f);
+			mem.Put<u32>(GaugeAt(0x2e8) + 0x68, 3);
+			mem.Put(GaugeAt(0x308) + 0x40, 0.5f);
+			mem.Put(GaugeAt(0x30c) + 0x40, 0.75f);
+			mem.Put(GaugeAt(0x300) + 0x44, 10.0f);
+			mem.Put(GaugeAt(0x2fc) + 0x48, 2.25f);
+			PutCar(mem, VEHICLE, 600, 300, 0, 1);
+			mem.Put<u32>(PIECES, 64);
+			mem.Put<u32>(Own(0x56e1b4), PIECES);
+			std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[PIECES + 8]), "MINI_MAP");
+			mem.Put<s16>(Own(0x59f6c8), 2000);
+			mem.Put<u32>(Own(0x58b214), 2);
+			mem.Put(Own(0x58b210), TRACKS);
+			mem.Put<s16>(TRACKS + 0x120 + 0x8a, 2000);
+			mem.Put(TRACKS + 0x120 + 0xb4, 1000.0f);
+			return mem;
 		}
-		mem.Put(GaugeAt(0x2e4) + 0x50, 50.0f);
-		mem.Put(GaugeAt(0x2e8) + 0x5c, 5124.0f);
-		mem.Put(GaugeAt(0x2e8) + 0x60, 6500.0f);
-		mem.Put(GaugeAt(0x2e8) + 0x64, 7500.0f);
-		mem.Put<u32>(GaugeAt(0x2e8) + 0x68, 3);
-		mem.Put(GaugeAt(0x308) + 0x40, 0.5f);
-		mem.Put(GaugeAt(0x30c) + 0x40, 0.75f);
-		mem.Put(GaugeAt(0x300) + 0x44, 10.0f);
-		mem.Put(GaugeAt(0x2fc) + 0x48, 2.25f);
-		PutCar(mem, VEHICLE, 600, 300, 0, 1);
-		mem.Put<u32>(PIECES, 64);
-		mem.Put<u32>(0x56e1b4, PIECES);
-		std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[PIECES + 8]), "MINI_MAP");
-		mem.Put<s16>(0x59f6c8, 2000);
-		mem.Put<u32>(0x58b214, 2);
-		mem.Put(0x58b210, TRACKS);
-		mem.Put<s16>(TRACKS + 0x120 + 0x8a, 2000);
-		mem.Put(TRACKS + 0x120 + 0xb4, 1000.0f);
-		return mem;
-	}
 
-	u32 AddIcon(GuestMemory& mem, int number, u16 kind, u16 flags, float east, float north)
-	{
-		const u32 icon = ICONS + 0x400 + number * 0x40;
-		mem.Put(0x570f10, WORLD);
-		mem.Put(WORLD + 0x2f0, ICONS);
-		mem.Put<u32>(WORLD + 0x2ec, number + 1);
-		mem.Put(ICONS + number * 4, icon);
-		mem.Put(icon, kind);
-		mem.Put<u16>(icon + 2, flags);
-		mem.Put(icon + 0x10, east);
-		mem.Put(icon + 0x14, north);
-		mem.Put<u32>(0x56e1f4 + kind * 20, 1u << kind);
-		return icon;
-	}
-
-	/// Adds a car to the list of the police or of the race.
-	u32 AddOther(GuestMemory& mem, u32 list, int number, float east, float north)
-	{
-		const u32 car = OTHERS + (list & 0xf0) * 0x100 + number * 0x1000, parts = car + 0x900, mind = car + 0xa00;
-		mem.Put(list, list + 0x10);
-		mem.Put<u32>(list + 8, number + 1);
-		mem.Put(list + 0x10 + number * 4, car + 0x130);
-		PutCar(mem, car, east, north, 0, 1);
-		mem.Put<u32>(car + 0x224, 1);
-		mem.Put<u32>(car + 0x1d8, 5);
-		mem.Put(car + 0x130, parts);
-		mem.Put(parts + 4, parts + 0x20);
-		mem.Put(parts + 8, parts + 0x30);
-		mem.Put<u32>(parts + 0x20, 0x143590);
-		mem.Put<u32>(parts + 0x28, 0x143b80);
-		mem.Put(parts + 0x2c, mind);
-		mem.Put<u32>(mind + 0x3c, 1);
-		return car;
-	}
-	constexpr u32 POLICE_LIST = 0x574c20, RIVAL_LIST = 0x574be0 + 8;
-
-	GuestMemory InAChase()
-	{
-		GuestMemory mem = Driving();
-		mem.Put<u32>(0x5772f8, 77);
-		const u32 chase = GaugeAt(0x324);
-		mem.Put<u32>(chase + 0x40, 1);
-		mem.Put(chase + 0x4c, 0.25f);
-		mem.Put(chase + 0x58, 83.5f);
-		mem.Put(chase + 0x60, 60.0f);
-		mem.Put<u32>(chase + 0x64, 4);
-		mem.Put<u32>(chase + 0x68, 2);
-		mem.Put<u32>(chase + 0x74, 1); // one of the four flies
-		mem.Put<u32>(chase + 0x78, 5000);
-		mem.Put<u32>(chase + 0x6c, 6);
-		mem.Put(chase + 0x50, 9.5f);
-		mem.Put<u32>(GaugeAt(0x2f4) + 0x44, 12345);
-		return mem;
-	}
-
-	GuestMemory InARaceOf(s8 kind)
-	{
-		GuestMemory mem = Driving();
-		mem.Put(0x570dfc, STATUS);
-		mem.Put<u32>(STATUS + 0x1c38, 1);
-		mem.Put(STATUS + 0x1c40, RACE_OBJECT);
-		mem.Put(STATUS + 0x4768, 2000.0f);
-		mem.Put(RACE_OBJECT, DESCRIPTION);
-		mem.Put(DESCRIPTION + 0x2b, kind);
-		const u32 data = GaugeAt(0x31c), table = GaugeAt(0x320);
-		mem.Put<u32>(data + 0x40, 3);
-		mem.Put<u32>(data + 0x44, 5);
-		mem.Put<u32>(data + 0x48, 2);
-		mem.Put<u32>(data + 0x4c, 4);
-		mem.Put(data + 0x50, 61.5f);
-		mem.Put(data + 0x58, 42.9f);
-		mem.Put<u32>(data + 0x5c, 1);
-		mem.Put<u32>(data + 0x60, 6);
-		mem.Put<u32>(table + 0x40, 3);
-		mem.Put<u32>(table + 0x48, 1);
-		const char* const names[] = {"RAZOR", "PLAYER", "BULL"};
-		for (u32 i = 0; i < 3; i++)
+		u32 AddIcon(GuestMemory& mem, int number, u16 kind, u16 flags, float east, float north) const
 		{
-			std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[table + 0x50 + i * 0x80]), names[i]);
-			mem.Put(table + 0x60 + i * 0x80, 45.0f - i);
+			const u32 icon = ICONS + 0x400 + number * 0x40;
+			mem.Put(Own(0x570f10), WORLD);
+			mem.Put(WORLD + 0x2f0, ICONS);
+			mem.Put<u32>(WORLD + 0x2ec, number + 1);
+			mem.Put(ICONS + number * 4, icon);
+			mem.Put(icon, kind);
+			mem.Put<u16>(icon + 2, flags);
+			mem.Put(icon + 0x10, east);
+			mem.Put(icon + 0x14, north);
+			mem.Put<u32>(Own(0x56e1f4) + kind * 20, 1u << kind);
+			return icon;
 		}
-		return mem;
-	}
+
+		/// Adds a car to the list of the police or of the race.
+		u32 AddOther(GuestMemory& mem, u32 list, int number, float east, float north) const
+		{
+			const u32 car = OTHERS + (list & 0xf0) * 0x100 + number * 0x1000, parts = car + 0x900, mind = car + 0xa00;
+			mem.Put(Own(list), Own(list) + 0x10);
+			mem.Put<u32>(Own(list) + 8, number + 1);
+			mem.Put(Own(list) + 0x10 + number * 4, car + 0x130);
+			PutCar(mem, car, east, north, 0, 1);
+			mem.Put<u32>(car + 0x224, 1);
+			mem.Put<u32>(car + 0x1d8, 5);
+			mem.Put(car + 0x130, parts);
+			mem.Put(parts + 4, parts + 0x20);
+			mem.Put(parts + 8, parts + 0x30);
+			mem.Put<u32>(parts + 0x20, 0x143590);
+			mem.Put<u32>(parts + 0x28, 0x143b80);
+			mem.Put(parts + 0x2c, mind);
+			mem.Put<u32>(mind + 0x3c, 1);
+			return car;
+		}
+		GuestMemory InAChase() const
+		{
+			GuestMemory mem = Driving();
+			mem.Put<u32>(Own(0x5772f8), 77);
+			const u32 chase = GaugeAt(0x324);
+			mem.Put<u32>(chase + 0x40, 1);
+			mem.Put(chase + 0x4c, 0.25f);
+			mem.Put(chase + 0x58, 83.5f);
+			mem.Put(chase + 0x60, 60.0f);
+			mem.Put<u32>(chase + 0x64, 4);
+			mem.Put<u32>(chase + 0x68, 2);
+			mem.Put<u32>(chase + 0x74, 1); // one of the four flies
+			mem.Put<u32>(chase + 0x78, 5000);
+			mem.Put<u32>(chase + 0x6c, 6);
+			mem.Put(chase + 0x50, 9.5f);
+			mem.Put<u32>(GaugeAt(0x2f4) + 0x44, 12345);
+			return mem;
+		}
+
+		GuestMemory InARaceOf(s8 kind) const
+		{
+			GuestMemory mem = Driving();
+			mem.Put(Own(0x570dfc), STATUS);
+			mem.Put<u32>(STATUS + 0x1c38, 1);
+			mem.Put(STATUS + 0x1c40, RACE_OBJECT);
+			mem.Put(STATUS + 0x4768, 2000.0f);
+			mem.Put(RACE_OBJECT, DESCRIPTION);
+			mem.Put(DESCRIPTION + 0x2b, kind);
+			const u32 data = GaugeAt(0x31c), table = GaugeAt(0x320);
+			mem.Put<u32>(data + 0x40, 3);
+			mem.Put<u32>(data + 0x44, 5);
+			mem.Put<u32>(data + 0x48, 2);
+			mem.Put<u32>(data + 0x4c, 4);
+			mem.Put(data + 0x50, 61.5f);
+			mem.Put(data + 0x58, 42.9f);
+			mem.Put<u32>(data + 0x5c, 1);
+			mem.Put<u32>(data + 0x60, 6);
+			mem.Put<u32>(table + 0x40, 3);
+			mem.Put<u32>(table + 0x48, 1);
+			const char* const names[] = {"RAZOR", "PLAYER", "BULL"};
+			for (u32 i = 0; i < 3; i++)
+			{
+				std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[table + 0x50 + i * 0x80]), names[i]);
+				mem.Put(table + 0x60 + i * 0x80, 45.0f - i);
+			}
+			return mem;
+		}
+	};
 } // namespace MostWantedTest
 
-TEST(GamePanels, MostWantedBlackChecksItsOwnDisplay)
+class MostWanted : public MostWantedTest::Fixture
+{
+};
+INSTANTIATE_TEST_SUITE_P(GamePanels, MostWanted, testing::ValuesIn(MostWantedTest::EDITIONS), NameOfEdition);
+
+TEST_P(MostWanted, KnowsItsOwnDisplayOnly)
 {
 	using namespace MostWantedTest;
-	constexpr Game black = Game::MostWantedBlack;
-	for (GuestMemory mem : {Driving(), InARaceOf(1), InAChase()})
+	for (const GuestMemory& mem : {Driving(), InARaceOf(1), InAChase()})
 	{
-		Frame expected = mem.Read(WANTED);
-		ASSERT_EQ(expected[Valid], 1);
-		ExpectInvalid(mem, black, "standard disc");
-		mem.Put<u32>(FIRST + 4, 0x4fc620);
-		mem.Put<u32>(HUD + 0x14, 0x4e1ad0);
-		for (const auto& [place, gauge] : GAUGE)
-			mem.Put(GaugeAt(place) + 0x24, gauge.first + 0x10);
-		ExpectInvalid(mem, WANTED, "Black Edition");
-		expected[Id] = static_cast<s32>(black);
-		EXPECT_EQ(mem.Read(black), expected);
-		ExpectTheReaderDoesNotNotice(black, mem.Bytes());
-		EXPECT_EQ(Sample(black, mem.Bytes(), true), Frame{});
-		EXPECT_FALSE(OwnDisplay().Update(black, mem.Bytes(), ~0u, true));
-		ExpectRejected<u32>(mem, black, OWNER + 0xfc, 0xffffffff, "bad display pointer");
-		ExpectRejected<u32>(mem, black, HUD + 0x14, 0x4e1ac0, "standard HUD");
-		mem.Put<u32>(GaugeAt(0x2e4) + 0x24, 0x4e1908);
-		ExpectInvalid(mem, black, "standard speed gauge");
-		EXPECT_FALSE(OwnDisplay().Update(black, mem.Bytes(), ~0u, false));
+		ASSERT_EQ(mem.Read(GAME)[Valid], 1);
+		ExpectTheReaderDoesNotNotice(GAME, mem.Bytes());
+		EXPECT_EQ(Sample(GAME, mem.Bytes(), true), Frame{});
+		for (const Edition& other : MostWantedTest::EDITIONS)
+		{
+			if (other.game == GAME)
+				continue;
+			ExpectInvalid(mem, other.game, other.name);
+			ExpectRejected<u32>(mem, GAME, FIRST + 4, other.Own(0x4fc610), "the player of another program");
+			ExpectRejected<u32>(mem, GAME, HUD + 0x14, other.Own(0x4e1ac0), "the display of another program");
+			ExpectRejected<u32>(mem, GAME, GaugeAt(0x2e4) + 0x24, other.Own(0x4e1908), "a gauge of another program");
+		}
 	}
 }
 
-TEST(GamePanels, MostWantedBlackReadsTheDragDial)
-{
-	using namespace MostWantedTest;
-	constexpr Game black = Game::MostWantedBlack;
-	constexpr u32 dial = 0x8f8000;
-	GuestMemory mem = InARaceOf(2);
-	mem.Put<u32>(FIRST + 4, 0x4fc620);
-	mem.Put<u32>(HUD + 0x14, 0x4e1ad0);
-	for (const auto& [place, gauge] : GAUGE)
-		mem.Put(GaugeAt(place) + 0x24, gauge.first + 0x10);
-	for (const u32 place : {0x2e8, 0x2f4, 0x2fc, 0x324, 0x328, 0x344})
-		mem.Put<u32>(HUD + place, 0);
-	mem.Put(HUD + 0x2ec, dial);
-	mem.Put<u64>(dial + 0x10, 2);
-	mem.Put<u32>(dial + 0x24, 0x4e0f90);
-	mem.Put(dial + 0x64, 5124.0f);
-	mem.Put(dial + 0x68, 6500.0f);
-	mem.Put(dial + 0x6c, 7500.0f);
-	mem.Put<u32>(dial + 0x70, 3);
-	const Frame f = mem.Read(black);
-	ASSERT_EQ(f[Valid], 1);
-	EXPECT_EQ(f[Revs], 5124);
-	EXPECT_EQ(f[Gear], 2);
-	EXPECT_EQ(f[Shown], SHOWS_RANK | SHOWS_CLOCK);
-	EXPECT_EQ(f[Scene], 0);
-	EXPECT_EQ(f[Board], 0);
-	EXPECT_EQ(f[Chase], 0);
-	ExpectTheReaderDoesNotNotice(black, mem.Bytes());
-	ExpectRejected<u32>(mem, black, dial + 0x24, 0x4e0f80, "standard drag dial");
-	EXPECT_TRUE(OwnDisplay().Update(black, mem.Bytes(), ~0u, false));
-	EXPECT_EQ(mem.Bytes()[dial + 0x10], 2);
-}
-
-TEST(GamePanels, MostWantedReadsTheCar)
+TEST_P(MostWanted, ReadsTheCar)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = Driving();
-	Frame f = mem.Read(WANTED);
+	Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Speed], 180);
 	EXPECT_EQ(f[Miles], 0);
@@ -1161,7 +1134,7 @@ TEST(GamePanels, MostWantedReadsTheCar)
 	mem.Put(GaugeAt(0x308) + 0x40, 100.0f); // as with a cheat
 	mem.Put(GaugeAt(0x2fc) + 0x44, 5.0f);
 	PutCar(mem, VEHICLE, 600, 300, 1, 0);
-	f = mem.Read(WANTED);
+	f = mem.Read(GAME);
 	EXPECT_EQ(f[Miles], 1);
 	EXPECT_EQ(f[Speed], 111);
 	EXPECT_EQ(f[Turbo], 1);
@@ -1171,20 +1144,14 @@ TEST(GamePanels, MostWantedReadsTheCar)
 	EXPECT_EQ(f[Facing], 90);
 }
 
-TEST(GamePanels, MostWantedTurnsItsMapWhenThePlayerWantsIt)
+TEST_P(MostWanted, TurnsItsMapWhenThePlayerWantsIt)
 {
 	using namespace MostWantedTest;
 	constexpr u32 IN_RACES = OPTIONS + 0x45, IN_THE_CITY = OPTIONS + 0x46;
-	const auto turned = [](GuestMemory mem, u32 option, float east_ahead, float north_ahead) {
+	const auto turned = [this](GuestMemory mem, u32 option, float east_ahead, float north_ahead) {
 		mem.Put<u8>(option, 1);
 		PutCar(mem, VEHICLE, 600, 300, east_ahead, north_ahead);
-		const s32 turned = mem.Read(WANTED)[Turned];
-		mem.Put<u32>(FIRST + 4, 0x4fc620);
-		mem.Put<u32>(HUD + 0x14, 0x4e1ad0);
-		for (const auto& [place, gauge] : GAUGE)
-			mem.Put(GaugeAt(place) + 0x24, gauge.first + 0x10);
-		EXPECT_EQ(mem.Read(Game::MostWantedBlack)[Turned], turned) << "Black Edition";
-		return turned;
+		return mem.Read(GAME)[Turned];
 	};
 	for (const auto& [mem, own, other] : {std::tuple(Driving(), IN_THE_CITY, IN_RACES), {InARaceOf(1), IN_RACES, IN_THE_CITY}})
 	{
@@ -1197,22 +1164,22 @@ TEST(GamePanels, MostWantedTurnsItsMapWhenThePlayerWantsIt)
 	}
 }
 
-TEST(GamePanels, MostWantedHasAMapForEachRace)
+TEST_P(MostWanted, HasAMapForEachRace)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = Driving();
-	const s32 city = mem.Read(WANTED)[Scene];
+	const s32 city = mem.Read(GAME)[Scene];
 	EXPECT_GT(city, 0);
 	std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[PIECES + 8]), "MINI_MAP_15_3_1");
-	EXPECT_NE(mem.Read(WANTED)[Scene], city);
-	EXPECT_GT(mem.Read(WANTED)[Scene], 0);
+	EXPECT_NE(mem.Read(GAME)[Scene], city);
+	EXPECT_GT(mem.Read(GAME)[Scene], 0);
 	mem.Put<u32>(PIECES, 63);
-	const Frame f = mem.Read(WANTED);
+	const Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Scene], 0) << "it is still loading them";
 }
 
-TEST(GamePanels, MostWantedMarksWhatIsNearAndTheGoal)
+TEST_P(MostWanted, MarksWhatIsNearAndTheGoal)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = Driving();
@@ -1221,7 +1188,7 @@ TEST(GamePanels, MostWantedMarksWhatIsNearAndTheGoal)
 	AddIcon(mem, 2, 5, 3 | 0x80, 100, 900); // the goal
 	AddIcon(mem, 3, 9, 1, 600, 310); // hidden
 	AddIcon(mem, 4, 16, 3, 600, 310); // no such kind
-	Frame f = mem.Read(WANTED);
+	Frame f = mem.Read(GAME);
 	ASSERT_EQ(f[Nearby], 2);
 	EXPECT_EQ(PointX(f[Points]), On(100));
 	EXPECT_EQ(PointY(f[Points]), On(900));
@@ -1229,12 +1196,12 @@ TEST(GamePanels, MostWantedMarksWhatIsNearAndTheGoal)
 	EXPECT_EQ(PointX(f[Points + 2]), On(700));
 	EXPECT_EQ(f[Points + 3] & 0xff, static_cast<s32>(RoadMark::SafeHouse));
 	mem.Put<u32>(OPTIONS + 0x48, ~(1u << 8)); // the player's filter
-	f = mem.Read(WANTED);
+	f = mem.Read(GAME);
 	EXPECT_EQ(f[Nearby], 1);
 }
 
 // The game's map has eight of a kind, and which ones it takes goes by the east and the height.
-TEST(GamePanels, MostWantedMarksAsManyOfAKindAsTheGame)
+TEST_P(MostWanted, MarksAsManyOfAKindAsTheGame)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = Driving();
@@ -1244,21 +1211,21 @@ TEST(GamePanels, MostWantedMarksAsManyOfAKindAsTheGame)
 	mem.Put(AddIcon(mem, 8, 12, 3, 640, 300) + 0x18, 50.0f);
 	mem.Put(AddIcon(mem, 9, 12, 3, 600, 310) + 0x18, 90.0f);
 	mem.Put(AddIcon(mem, 10, 11, 3, 700, 300) + 0x18, 50.0f);
-	const Frame f = mem.Read(WANTED);
+	const Frame f = mem.Read(GAME);
 	ASSERT_EQ(f[Nearby], 5);
 	for (int i = 0; i < 4; i++)
 		EXPECT_EQ(PointX(f[Points + i * 2]), On(621.0f + i * 2)) << "and not those further to the east or higher up";
 	EXPECT_EQ(f[Points + 9] & 0xff, static_cast<s32>(RoadMark::HidingPlace));
 	mem.Put(AddIcon(mem, 11, 8, 3, 600, 300) + 0x18, NOT_A_NUMBER);
 	AddIcon(mem, 12, 8, 3, NOT_A_NUMBER, 300);
-	EXPECT_EQ(mem.Read(WANTED)[Nearby], 5);
+	EXPECT_EQ(mem.Read(GAME)[Nearby], 5);
 }
 
-TEST(GamePanels, MostWantedReadsAChase)
+TEST_P(MostWanted, ReadsAChase)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = InAChase();
-	Frame f = mem.Read(WANTED);
+	Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Chase], ROAD_CHASE);
 	EXPECT_EQ(f[ChaseTime], 83500);
 	EXPECT_EQ(f[Police], 3);
@@ -1271,17 +1238,17 @@ TEST(GamePanels, MostWantedReadsAChase)
 	EXPECT_EQ(f[Hidden], 0);
 	mem.Put(GaugeAt(0x324) + 0x4c, -1.0f);
 	mem.Put(GaugeAt(0x324) + 0x5c, 15.0f);
-	f = mem.Read(WANTED);
+	f = mem.Read(GAME);
 	EXPECT_EQ(f[Chase], ROAD_COOLDOWN);
 	EXPECT_EQ(f[Hidden], 750);
 	mem.Put(GaugeAt(0x324) + 0x4c, NOT_A_NUMBER);
-	f = mem.Read(WANTED);
+	f = mem.Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Chase], ROAD_NO_CHASE);
 	EXPECT_EQ(f[Police], 0);
 }
 
-TEST(GamePanels, MostWantedReadsMilestones)
+TEST_P(MostWanted, ReadsMilestones)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = InAChase();
@@ -1299,27 +1266,27 @@ TEST(GamePanels, MostWantedReadsMilestones)
 	put(1, RoadMilestone::Evasion, 0x5392e4fd, 240, 0, 0); // counts down from the time of the chase
 	put(2, RoadMilestone::Roadblocks, 0x12345678, 5, 1, 0); // the name of something else
 	put(3, RoadMilestone::Length, 0x33fa23a, 120, 83.5f, 0);
-	Frame f = mem.Read(WANTED);
+	Frame f = mem.Read(GAME);
 	ASSERT_EQ(f[Milestones], 3);
 	const auto row = [&](u32 i) { return std::vector<s32>(&f[Points + MILESTONE_AT + i * MILESTONE_SIZE], &f[Points + MILESTONE_AT + i * MILESTONE_SIZE] + 3); };
 	EXPECT_EQ(row(0), (std::vector<s32>{s32(RoadMilestone::CopsDamaged) | s32(ROAD_DONE), 2, 2}));
 	EXPECT_EQ(row(1), (std::vector<s32>{s32(RoadMilestone::Evasion), 156500, 240000}));
 	EXPECT_EQ(row(2), (std::vector<s32>{s32(RoadMilestone::Length), 83500, 120000}));
 	mem.Put(board + 0x60, NOT_A_NUMBER);
-	EXPECT_EQ(mem.Read(WANTED)[Milestones], 2);
+	EXPECT_EQ(mem.Read(GAME)[Milestones], 2);
 	mem.Put<u32>(board + 0x80, 9); // no such kind
-	EXPECT_EQ(mem.Read(WANTED)[Milestones], 1);
+	EXPECT_EQ(mem.Read(GAME)[Milestones], 1);
 	mem.Put<u32>(board + 0x4c, 55); // the game itself has written too many
-	EXPECT_EQ(mem.Read(WANTED)[Milestones], 0);
+	EXPECT_EQ(mem.Read(GAME)[Milestones], 0);
 	mem.Put<u32>(board + 0x4c, 4);
 	mem.Put<u32>(board + 0x40, 0);
-	EXPECT_EQ(mem.Read(WANTED)[Milestones], 0);
+	EXPECT_EQ(mem.Read(GAME)[Milestones], 0);
 	mem.Put<u32>(board + 0x40, 1);
 	mem.Put<u32>(GaugeAt(0x324) + 0x40, 0); // no chase
-	EXPECT_EQ(mem.Read(WANTED)[Milestones], 0);
+	EXPECT_EQ(mem.Read(GAME)[Milestones], 0);
 }
 
-TEST(GamePanels, MostWantedMarksThePoliceInAChaseOnly)
+TEST_P(MostWanted, MarksThePoliceInAChaseOnly)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = InAChase();
@@ -1331,22 +1298,22 @@ TEST(GamePanels, MostWantedMarksThePoliceInAChaseOnly)
 	const u32 fourth = AddOther(mem, POLICE_LIST, 3, 590, 300);
 	mem.Put<u32>(fourth + 0x224, 0); // not in the world
 	AddOther(mem, POLICE_LIST, 4, 990, 300); // far away
-	Frame f = mem.Read(WANTED);
+	Frame f = mem.Read(GAME);
 	ASSERT_EQ(f[Nearby], 2);
 	EXPECT_EQ(PointX(f[Points]), On(620));
 	EXPECT_EQ(PointY(f[Points]), On(320));
 	EXPECT_EQ(f[Points + 1] & 0xff, static_cast<s32>(RoadMark::Police));
 	EXPECT_EQ(f[Points + 3] & 0xff, static_cast<s32>(RoadMark::Helicopter));
 	mem.Put<u32>(GaugeAt(0x324) + 0x40, 0);
-	EXPECT_EQ(mem.Read(WANTED)[Nearby], 0);
+	EXPECT_EQ(mem.Read(GAME)[Nearby], 0);
 }
 
-TEST(GamePanels, MostWantedReadsRaces)
+TEST_P(MostWanted, ReadsRaces)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = InARaceOf(1);
 	AddOther(mem, RIVAL_LIST, 0, 620, 320);
-	Frame f = mem.Read(WANTED);
+	Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Shown], SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK);
 	EXPECT_EQ(f[Rank], 2);
 	EXPECT_EQ(f[Cars], 3);
@@ -1360,18 +1327,18 @@ TEST(GamePanels, MostWantedReadsRaces)
 
 	mem.Put<u8>(OPTIONS + 0x44, 0);
 	mem.Put<u32>(GaugeAt(0x320) + 0x50 + 0x78, 1); // the first one is out
-	EXPECT_EQ(Table(mem.Read(WANTED)), (std::vector<Row>{{"RAZOR", BOARD_NO_GAP, 0}, {"PLAYER", 0, 1}, {"BULL", 66, 0}}));
+	EXPECT_EQ(Table(mem.Read(GAME)), (std::vector<Row>{{"RAZOR", BOARD_NO_GAP, 0}, {"PLAYER", 0, 1}, {"BULL", 66, 0}}));
 
-	f = InARaceOf(0).Read(WANTED);
+	f = InARaceOf(0).Read(GAME);
 	EXPECT_EQ(f[Shown], SHOWS_RANK | SHOWS_CLOCK);
 	EXPECT_EQ(f[Covered], 42);
-	f = InARaceOf(4).Read(WANTED);
+	f = InARaceOf(4).Read(GAME);
 	EXPECT_EQ(f[Shown], SHOWS_CLOCK);
 	EXPECT_EQ(f[Gate], 1);
 	EXPECT_EQ(f[Gates], 6);
 	EXPECT_EQ(f[Covered], 42);
 	EXPECT_EQ(f[Board], 0);
-	EXPECT_EQ(Table(InARaceOf(5).Read(WANTED))[0].gap, BOARD_NO_GAP) << "speeds";
+	EXPECT_EQ(Table(InARaceOf(5).Read(GAME))[0].gap, BOARD_NO_GAP) << "speeds";
 
 	// A race of the career is a description in a database, here derived from another one.
 	mem = InARaceOf(1);
@@ -1379,7 +1346,7 @@ TEST(GamePanels, MostWantedReadsRaces)
 	mem.Put<u32>(RACE_OBJECT, 0);
 	mem.Put(RACE_OBJECT + 4, event);
 	mem.Put(event + 4, first);
-	EXPECT_EQ(mem.Read(WANTED)[Shown], 0) << "no kind at all";
+	EXPECT_EQ(mem.Read(GAME)[Shown], 0) << "no kind at all";
 	mem.Put(first + 0x10, second);
 	mem.Put(second, second + 0x40);
 	mem.Put<u32>(second + 4, 2);
@@ -1388,82 +1355,82 @@ TEST(GamePanels, MostWantedReadsRaces)
 	mem.Put(second + 0x40 + 16, second + 0x81);
 	mem.Put<u8>(second + 0x40 + 23, 0x20);
 	std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[second + 0x81]), "speedtrap");
-	f = mem.Read(WANTED);
+	f = mem.Read(GAME);
 	EXPECT_EQ(f[Shown], SHOWS_RANK | SHOWS_CLOCK);
 	EXPECT_EQ(Table(f)[0].gap, BOARD_NO_GAP);
 	std::strcpy(reinterpret_cast<char*>(&mem.Bytes()[second + 0x81]), "knockout");
-	EXPECT_EQ(mem.Read(WANTED)[Shown], SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK);
+	EXPECT_EQ(mem.Read(GAME)[Shown], SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK);
 	mem.Put<u8>(second + 0x40 + 23, 0x02);
-	EXPECT_EQ(mem.Read(WANTED)[Shown], 0) << "a list of several";
+	EXPECT_EQ(mem.Read(GAME)[Shown], 0) << "a list of several";
 	mem.Put<u32>(second + 0x18, second + 0xa0);
 	mem.Put<u32>(second + 0x40 + 16, 0x20);
 	mem.Put<u8>(second + 0x40 + 23, 0x10);
 	mem.Put(second + 0xc0, second + 0x81);
-	EXPECT_EQ(mem.Read(WANTED)[Shown], SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK) << "among the description's own data";
+	EXPECT_EQ(mem.Read(GAME)[Shown], SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK) << "among the description's own data";
 	mem.Put<u32>(second + 8, 0);
-	EXPECT_EQ(mem.Read(WANTED)[Shown], 0) << "the description is not filled in";
+	EXPECT_EQ(mem.Read(GAME)[Shown], 0) << "the description is not filled in";
 
 	mem = InARaceOf(1);
 	mem.Put<u32>(STATUS + 0x1c38, 0); // over
-	f = mem.Read(WANTED);
+	f = mem.Read(GAME);
 	EXPECT_EQ(f[Valid], 1);
 	EXPECT_EQ(f[Shown], 0);
 	EXPECT_EQ(f[Board], 0);
 	mem = InARaceOf(1);
 	for (u32 i = 0x40; i < 0x50; i += 4)
 		mem.Put<s32>(GaugeAt(0x31c) + i, -1); // not filled in yet
-	f = mem.Read(WANTED);
+	f = mem.Read(GAME);
 	EXPECT_EQ(f[Shown], SHOWS_CLOCK);
 }
 
-TEST(GamePanels, MostWantedsDialHasOneOfFourEnds)
+TEST_P(MostWanted, DialHasOneOfFourEnds)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = Driving();
 	for (const auto& [most, end] : std::initializer_list<std::pair<float, s32>>{{6900, 7000}, {7000, 8000}, {7999, 8000}, {8000, 9000}, {9000, 10000}, {9900, 10000}})
 	{
 		mem.Put(GaugeAt(0x2e8) + 0x64, most);
-		EXPECT_EQ(mem.Read(WANTED)[DialEnd], end) << most;
+		EXPECT_EQ(mem.Read(GAME)[DialEnd], end) << most;
 	}
 }
 
-TEST(GamePanels, MostWantedRejects)
+TEST_P(MostWanted, Rejects)
 {
 	using namespace MostWantedTest;
 	const GuestMemory good = Driving();
-	ASSERT_EQ(good.Read(WANTED)[Valid], 1);
-	ExpectRejected<u32>(good, WANTED, LAST, 0, "a menu, a film or a message");
-	ExpectRejected<u32>(good, WANTED, 0x5754e8, 0, "no player");
-	ExpectRejected<u32>(good, WANTED, 0x5754e8, 2, "two of them");
-	ExpectRejected<u32>(good, WANTED, FIRST + 4, 0x4fc600, "not a player");
-	ExpectRejected<u32>(good, WANTED, OWNER + 0xfc, 0, "no display");
-	ExpectRejected<u32>(good, WANTED, HUD + 0x10, HUD + 0x10, "something else in its place");
-	ExpectRejected<u32>(good, WANTED, HUD + 0x14, 0, "not a display");
-	ExpectRejected<u32>(good, WANTED, GaugeAt(0x2e8) + 0x10, 6, "a gauge that was written over");
-	ExpectRejected<u32>(good, WANTED, GaugeAt(0x2e4) + 0x24, 0, "a gauge of another kind");
-	ExpectRejected<u32>(good, WANTED, 0x56f0ec, 0, "no options");
-	ExpectRejected(good, WANTED, GaugeAt(0x2e4) + 0x50, NOT_A_NUMBER, "speed is not a number");
-	ExpectRejected(good, WANTED, GaugeAt(0x2e4) + 0x50, 250.0f, "impossible speed");
-	ExpectRejected(good, WANTED, GaugeAt(0x2e8) + 0x5c, -1.0f, "less than no revs");
-	ExpectRejected(good, WANTED, GaugeAt(0x2e8) + 0x60, 12000.0f, "a red line beyond the dial");
-	ExpectRejected(good, WANTED, GaugeAt(0x2e8) + 0x64, 0.0f, "a dial without an end");
-	ExpectRejected<u32>(good, WANTED, GaugeAt(0x2e8) + 0x68, 10, "no such gear");
+	ASSERT_EQ(good.Read(GAME)[Valid], 1);
+	ExpectRejected<u32>(good, GAME, LAST, 0, "a menu, a film or a message");
+	ExpectRejected<u32>(good, GAME, Own(0x5754e8), 0, "no player");
+	ExpectRejected<u32>(good, GAME, Own(0x5754e8), 2, "two of them");
+	ExpectRejected<u32>(good, GAME, FIRST + 4, Own(0x4fc600), "not a player");
+	ExpectRejected<u32>(good, GAME, OWNER + 0xfc, 0, "no display");
+	ExpectRejected<u32>(good, GAME, HUD + 0x10, HUD + 0x10, "something else in its place");
+	ExpectRejected<u32>(good, GAME, HUD + 0x14, 0, "not a display");
+	ExpectRejected<u32>(good, GAME, GaugeAt(0x2e8) + 0x10, 6, "a gauge that was written over");
+	ExpectRejected<u32>(good, GAME, GaugeAt(0x2e4) + 0x24, 0, "a gauge of another kind");
+	ExpectRejected<u32>(good, GAME, Own(0x56f0ec), 0, "no options");
+	ExpectRejected(good, GAME, GaugeAt(0x2e4) + 0x50, NOT_A_NUMBER, "speed is not a number");
+	ExpectRejected(good, GAME, GaugeAt(0x2e4) + 0x50, 250.0f, "impossible speed");
+	ExpectRejected(good, GAME, GaugeAt(0x2e8) + 0x5c, -1.0f, "less than no revs");
+	ExpectRejected(good, GAME, GaugeAt(0x2e8) + 0x60, 12000.0f, "a red line beyond the dial");
+	ExpectRejected(good, GAME, GaugeAt(0x2e8) + 0x64, 0.0f, "a dial without an end");
+	ExpectRejected<u32>(good, GAME, GaugeAt(0x2e8) + 0x68, 10, "no such gear");
 }
 
-TEST(GamePanels, MostWantedDrivesOnWithoutAMap)
+TEST_P(MostWanted, DrivesOnWithoutAMap)
 {
 	using namespace MostWantedTest;
-	const auto without = [](u32 address, auto value) {
+	const auto without = [this](u32 address, auto value) {
 		GuestMemory mem = Driving();
 		AddIcon(mem, 0, 8, 3, 700, 300);
 		mem.Put(address, value);
-		const Frame f = mem.Read(WANTED);
+		const Frame f = mem.Read(GAME);
 		EXPECT_EQ(f[Valid], 1);
 		EXPECT_EQ(f[Scene], 0);
 		EXPECT_EQ(f[Nearby], 0);
 	};
-	without(0x56e1b4, u32(0));
-	without(0x58b214, u32(1));
+	without(Own(0x56e1b4), u32(0));
+	without(Own(0x58b214), u32(1));
 	without(TRACKS + 0x120 + 0xb4, NOT_A_NUMBER);
 	without(VEHICLE + 0xe0, u32(0));
 	without(VEHICLE + 0x700 + 0x18, NOT_A_NUMBER);
@@ -1494,43 +1461,43 @@ namespace MostWantedTest
 	}
 } // namespace MostWantedTest
 
-TEST(GamePanels, MostWantedsGaugesLeaveTheScreenAndComeBack)
+TEST_P(MostWanted, GaugesLeaveTheScreenAndComeBack)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = InARaceOf(1);
 	const std::vector<u8> before = mem.Bytes();
-	const Frame frame = mem.Read(WANTED);
+	const Frame frame = mem.Read(GAME);
 	std::map<u32, bool> visible;
 	const std::vector<u32> all = RunDisplay(mem, visible);
 	ASSERT_EQ(all.size(), GAUGE.size());
 	const std::vector<u32> message = {0x2f4};
 	OwnDisplay display;
-	EXPECT_TRUE(display.Update(WANTED, mem.Bytes(), ~Bit(Item::Other), false));
-	EXPECT_EQ(mem.Read(WANTED), frame) << "before the game has seen it";
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false));
+	EXPECT_EQ(mem.Read(GAME), frame) << "before the game has seen it";
 	EXPECT_EQ(RunDisplay(mem, visible), message);
-	EXPECT_EQ(mem.Read(WANTED), frame);
-	EXPECT_FALSE(display.Update(WANTED, mem.Bytes(), ~Bit(Item::Other), false));
+	EXPECT_EQ(mem.Read(GAME), frame);
+	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false));
 
 	// A state that was saved without them.
 	GuestMemory loaded = mem;
 	std::map<u32, bool> then = visible;
-	EXPECT_TRUE(AfterLoading().Update(WANTED, loaded.Bytes(), 0, false));
+	EXPECT_TRUE(AfterLoading().Update(GAME, loaded.Bytes(), 0, false));
 	EXPECT_EQ(RunDisplay(loaded, then), all);
 
-	EXPECT_TRUE(display.Update(WANTED, mem.Bytes(), 0, false));
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(RunDisplay(mem, visible), all);
 	EXPECT_EQ(mem.Bytes(), before);
 }
 
-TEST(GamePanels, MostWantedsGaugesGoWithTheirItems)
+TEST_P(MostWanted, GaugesGoWithTheirItems)
 {
 	using namespace MostWantedTest;
-	const auto gone = [](u32 items) {
+	const auto gone = [this](u32 items) {
 		GuestMemory mem = Driving();
 		std::map<u32, bool> visible;
 		RunDisplay(mem, visible);
 		OwnDisplay display;
-		display.Update(WANTED, mem.Bytes(), items, false);
+		display.Update(GAME, mem.Bytes(), items, false);
 		RunDisplay(mem, visible);
 		std::vector<u32> places;
 		for (const auto& [place, shown] : visible)
@@ -1549,7 +1516,7 @@ TEST(GamePanels, MostWantedsGaugesGoWithTheirItems)
 	EXPECT_EQ(gone(Bit(Item::Map)), Places{0x344});
 }
 
-TEST(GamePanels, MostWantedKeepsItsTableInAChaseInARace)
+TEST_P(MostWanted, KeepsItsTableInAChaseInARace)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = InARaceOf(1);
@@ -1557,31 +1524,31 @@ TEST(GamePanels, MostWantedKeepsItsTableInAChaseInARace)
 	std::map<u32, bool> visible;
 	RunDisplay(mem, visible);
 	OwnDisplay display;
-	EXPECT_TRUE(display.Update(WANTED, mem.Bytes(), ~Bit(Item::Other), false));
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false));
 	EXPECT_EQ(RunDisplay(mem, visible), (std::vector<u32>{0x2f4, 0x320}));
 	mem.Put<u32>(GaugeAt(0x324) + 0x40, 0);
-	EXPECT_TRUE(display.Update(WANTED, mem.Bytes(), ~Bit(Item::Other), false));
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false));
 	EXPECT_EQ(RunDisplay(mem, visible), std::vector<u32>{0x2f4});
 }
 
-TEST(GamePanels, MostWantedReadsTheDisplayOfADrag)
+TEST_P(MostWanted, ReadsTheDisplayOfADrag)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = InARaceOf(2);
-	const Frame usual = mem.Read(WANTED);
+	const Frame usual = mem.Read(GAME);
 	constexpr u32 DIAL = 0x8f8000;
 	for (const u32 place : {0x2e8, 0x2f4, 0x2fc, 0x324, 0x328, 0x344})
 		mem.Put<u32>(HUD + place, 0);
-	EXPECT_EQ(mem.Read(WANTED)[Valid], 0) << "without any dial";
+	EXPECT_EQ(mem.Read(GAME)[Valid], 0) << "without any dial";
 	mem.Put(HUD + 0x2ec, DIAL);
 	mem.Put<u64>(DIAL + 0x10, 2);
-	mem.Put<u32>(DIAL + 0x24, 0x4e0f80);
+	mem.Put<u32>(DIAL + 0x24, Own(0x4e0f80));
 	mem.Put(DIAL + 0x64, 5124.0f);
 	mem.Put(DIAL + 0x68, 6500.0f);
 	mem.Put(DIAL + 0x6c, 7500.0f);
 	mem.Put<u32>(DIAL + 0x70, 3);
 	mem.Put(GaugeAt(0x31c) + 0x58, 42.9f);
-	const Frame f = mem.Read(WANTED);
+	const Frame f = mem.Read(GAME);
 	EXPECT_EQ(f[Covered], 42);
 	EXPECT_EQ(f[Valid], 1);
 	for (const Field same : {Speed, Gear, Revs, RedLine, DialEnd, Nitrous, SlowMotion, Rank, Cars, LapTime})
@@ -1593,7 +1560,7 @@ TEST(GamePanels, MostWantedReadsTheDisplayOfADrag)
 
 	const std::vector<u8> before = mem.Bytes();
 	OwnDisplay display;
-	EXPECT_TRUE(display.Update(WANTED, mem.Bytes(), ~Bit(Item::Other), false));
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), ~Bit(Item::Other), false));
 	std::vector<u32> hidden;
 	for (const auto& [place, gauge] : GAUGE)
 	{
@@ -1607,7 +1574,7 @@ TEST(GamePanels, MostWantedReadsTheDisplayOfADrag)
 	EXPECT_EQ(mem.Bytes()[DIAL + 0x10], 2) << "the dial has the light for the moment to shift";
 }
 
-TEST(GamePanels, MostWantedsGaugesStayWhereTheyAreNotKnown)
+TEST_P(MostWanted, GaugesStayWhereTheyAreNotKnown)
 {
 	using namespace MostWantedTest;
 	for (const auto& [place, gauge] : GAUGE)
@@ -1618,7 +1585,7 @@ TEST(GamePanels, MostWantedsGaugesStayWhereTheyAreNotKnown)
 		mem.Put(GaugeAt(place) + 0x10, gauge.second | 0x100);
 		const std::vector<u8> before = mem.Bytes();
 		OwnDisplay display;
-		EXPECT_FALSE(display.Update(WANTED, mem.Bytes(), ~0u, false)) << std::hex << place;
+		EXPECT_FALSE(display.Update(GAME, mem.Bytes(), ~0u, false)) << std::hex << place;
 		EXPECT_EQ(mem.Bytes(), before);
 	}
 	std::vector<u32> functions;
@@ -1627,12 +1594,12 @@ TEST(GamePanels, MostWantedsGaugesStayWhereTheyAreNotKnown)
 	const std::vector<u8> memory = Driving().Bytes();
 	OwnDisplay display;
 	std::vector<u8> after = memory;
-	ASSERT_TRUE(display.Update(WANTED, after, ~Bit(Item::Other), false));
-	std::memset(&after[0x5754e0], 0, 4);
+	ASSERT_TRUE(display.Update(GAME, after, ~Bit(Item::Other), false));
+	std::memset(&after[Own(0x5754e0)], 0, 4);
 	for (const u32 word : functions)
 		after[word] ^= 0x55;
 	const std::vector<u8> left = after;
-	EXPECT_FALSE(display.Update(WANTED, after, 0, false)) << "the memory has another use now";
+	EXPECT_FALSE(display.Update(GAME, after, 0, false)) << "the memory has another use now";
 	EXPECT_EQ(after, left);
 }
 
@@ -1791,9 +1758,9 @@ namespace MostWantedTest
 		mem.Put(PIECES + 0x48 + number * 4, at);
 	}
 
-	std::vector<Picture> Pictures(const GuestMemory& mem)
+	std::vector<Picture> Pictures(Game game, const GuestMemory& mem)
 	{
-		std::vector<Snapshot> shots = TexturesInMemory(WANTED, AllParts(WANTED));
+		std::vector<Snapshot> shots = TexturesInMemory(game, AllParts(game));
 		CaptureMain(shots, mem.Bytes());
 		Collector collector;
 		PublishTextures(shots, collector.Sink());
@@ -1801,14 +1768,14 @@ namespace MostWantedTest
 	}
 } // namespace MostWantedTest
 
-TEST(GamePanelArt, PutsTheMapOfMostWantedTogether)
+TEST_P(MostWanted, PutsItsMapTogether)
 {
 	using namespace MostWantedTest;
 	GSLocalMemory gs;
 	GuestMemory good = Driving();
 	for (u32 i = 0; i < 64; i++)
 		PutPiece(good, i, i % 3 ? PackCodes(Piece(gs, i)) : PackCopies(Piece(gs, i)));
-	const std::vector<Picture> found = Pictures(good);
+	const std::vector<Picture> found = Pictures(GAME, good);
 	ASSERT_EQ(found.size(), 1u);
 	EXPECT_EQ(found[0].name, "city");
 	ASSERT_EQ(found[0].width, 1024);
@@ -1826,7 +1793,7 @@ TEST(GamePanelArt, PutsTheMapOfMostWantedTogether)
 	const auto without = [&](u32 number, const std::vector<u8>& packed, const char* what) {
 		GuestMemory mem = good;
 		PutPiece(mem, number, packed);
-		EXPECT_TRUE(Pictures(mem).empty()) << what;
+		EXPECT_TRUE(Pictures(GAME, mem).empty()) << what;
 	};
 	const std::vector<u8> piece = Piece(gs, 5);
 	std::vector<u8> bad = PackCodes(piece);
@@ -1855,13 +1822,13 @@ TEST(GamePanelArt, PutsTheMapOfMostWantedTogether)
 	without(6, bad, "a copy of what is not there");
 	GuestMemory mem = good;
 	mem.Put<u32>(PIECES + 0x48 + 9 * 4, 0);
-	EXPECT_TRUE(Pictures(mem).empty()) << "a piece that is not there yet";
+	EXPECT_TRUE(Pictures(GAME, mem).empty()) << "a piece that is not there yet";
 	mem.Put(PIECES + 0x48 + 9 * 4, u32(MEMORY_SIZE - 0x1000));
-	EXPECT_TRUE(Pictures(mem).empty());
+	EXPECT_TRUE(Pictures(GAME, mem).empty());
 }
 
 // The map of a race is cut out of the city's. Its rim runs into the colour of the ground, which goes on around it.
-TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
+TEST_P(MostWanted, GivesTheMapOfARaceGroundAround)
 {
 	using namespace MostWantedTest;
 	GuestMemory mem = Driving();
@@ -1881,7 +1848,7 @@ TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
 	std::vector<u8> dark = piece(0x11);
 	std::fill_n(dark.begin() + 0x380 + 4000, 4, 0);
 	PutPiece(mem, 3 * 8 + 3, PackCopies(dark));
-	const std::vector<Picture> found = Pictures(mem);
+	const std::vector<Picture> found = Pictures(GAME, mem);
 	ASSERT_EQ(found.size(), 2u);
 	EXPECT_EQ(found[1].name, "course");
 	EXPECT_EQ(Numbers(found[1]), (std::vector<std::array<float, 4>>{{0, 0, 0, 1}, {-12800, 0, -6400, 6400}})) << "the white piece";
@@ -1895,7 +1862,7 @@ TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
 
 	// A step in the cut: without its corner the map has the ground there too, and none of the black.
 	PutPiece(mem, 2 * 8 + 1, PackCopies(piece(0)));
-	const std::vector<Picture> step = Pictures(mem);
+	const std::vector<Picture> step = Pictures(GAME, mem);
 	ASSERT_EQ(step.size(), 2u);
 	EXPECT_EQ(std::ranges::count(step[0].pixels, 0xff000000), 8);
 	EXPECT_EQ(step[0].pixels[(2 * 128 + 64) * 1024 + 128 + 64], ground);
@@ -1904,7 +1871,7 @@ TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
 	// With something at the cut that is not ground, on each of its sides.
 	for (const u32 number : {2 * 8 + 2, 4 * 8 + 2, 3 * 8 + 1, 3 * 8 + 3})
 		PutPiece(mem, number, PackCopies(piece(0x22)));
-	const std::vector<Picture> cut = Pictures(mem);
+	const std::vector<Picture> cut = Pictures(GAME, mem);
 	ASSERT_EQ(cut.size(), 2u);
 	const auto red = [&](int x, int y) { return cut[0].pixels[y * 1024 + x] >> 16 & 255; };
 	constexpr int middle_x = 2 * 128 + 64, middle_y = 3 * 128 + 64, left = 128, right = 4 * 128 - 1, top = 2 * 128, bottom = 5 * 128 - 1;
@@ -1920,7 +1887,7 @@ TEST(GamePanelArt, GivesTheMapOfARaceGroundAround)
 }
 
 // Whatever is in a piece, nothing may be read or written outside of it. The sanitizers look on.
-TEST(GamePanelArt, SurvivesAnythingInTheMapOfMostWanted)
+TEST_P(MostWanted, SurvivesAnythingInItsMap)
 {
 	using namespace MostWantedTest;
 	GSLocalMemory gs;
@@ -1943,6 +1910,6 @@ TEST(GamePanelArt, SurvivesAnythingInTheMapOfMostWanted)
 			packed[16 + next() % room] = static_cast<u8>(next());
 		}
 		PutPiece(mem, 0, packed);
-		EXPECT_TRUE(Pictures(mem).empty());
+		EXPECT_TRUE(Pictures(GAME, mem).empty());
 	}
 }

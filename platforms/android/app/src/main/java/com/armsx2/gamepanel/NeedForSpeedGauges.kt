@@ -21,7 +21,7 @@ import kotlin.math.sin
 internal class NeedForSpeedGauges(private val game: PanelGame) : GameGauges() {
     private class Look(val ground: Int, val face: Int, val sea: Int, val accent: Int)
 
-    private val wanted = game == PanelGame.MostWanted || game == PanelGame.MostWantedBlack
+    private val wanted = game !in setOf(PanelGame.Underground2, PanelGame.Underground2Europe)
     private val look = if (wanted) Look(0xff100d0a.toInt(), 0xff29211a.toInt(), 0xff292929.toInt(), 0xffffa51f.toInt())
         else Look(0xff0a0e0c.toInt(), 0xff1c2621.toInt(), 0xff15303d.toInt(), 0xffb4e655.toInt())
 

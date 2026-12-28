@@ -127,6 +127,10 @@ namespace GamePanels
 			{"SLES-51061", 0x26954C46, Game::ViceCityEurope, VICE_CITY_EUROPE_PANEL},
 			{"SLUS-21267", 0x0518D275, Game::MostWantedBlack, MOST_WANTED_BLACK_PANEL}, // with the serial of the normal edition
 			{"SLES-52725", 0x0197EBD0, Game::Underground2Europe, UNDERGROUND_2_EUROPE_PANEL},
+			{"SLES-53557", 0x692CBA8E, Game::MostWantedEurope, MOST_WANTED_EUROPE_PANEL},
+			{"SLES-53559", 0xCA2A1B04, Game::MostWantedEurope, MOST_WANTED_EUROPE_PANEL},
+			{"SLES-53857", 0x805C3B3A, Game::MostWantedEurope, MOST_WANTED_EUROPE_PANEL}, // the Black Edition
+			{"SLES-53558", 0x1FA82CDF, Game::MostWantedEurope2, MOST_WANTED_EUROPE_2_PANEL},
 		};
 	} // namespace
 

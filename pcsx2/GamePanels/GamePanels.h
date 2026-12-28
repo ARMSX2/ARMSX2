@@ -124,6 +124,8 @@ namespace GamePanels
 		ViceCityEarlier,
 		ViceCityEurope,
 		Underground2Europe,
+		MostWantedEurope,
+		MostWantedEurope2,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.
