@@ -220,7 +220,7 @@ namespace GamePanels
 	extern const Panel ULTIMATE_SPIDER_MAN_PANEL;
 	extern const Panel HALF_LIFE_PANEL, HALF_LIFE_EUROPE_PANEL;
 	extern const Panel LEGO_BATMAN_PANEL;
-	extern const Panel CRASH_TWINSANITY_PANEL;
+	extern const Panel CRASH_TWINSANITY_PANEL, CRASH_TWINSANITY_EUROPE_PANEL;
 	extern const Panel SIN_TZU_PANEL;
 	extern const Panel RETURN_OF_THE_KING_PANEL;
 	extern const Panel RATCHET_CLANK_PANEL;

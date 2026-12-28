@@ -150,6 +150,7 @@ namespace GamePanels
 		ChampionsOfNorrathEurope,
 		ChampionsOfNorrathSpain,
 		ValkyrieProfile2Japan,
+		CrashTwinsanityEurope,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

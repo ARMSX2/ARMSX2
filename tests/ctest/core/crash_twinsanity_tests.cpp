@@ -18,54 +18,67 @@ using namespace GamePanelTest;
 namespace
 {
 	constexpr Game GAME = Game::CrashTwinsanity;
-	constexpr u32 ROOT = 0x309508, ROOT_AT = 0x98c140, STATE = ROOT_AT + 4, HIDDEN = ROOT_AT + 0x5d4, PROGRESS = ROOT_AT + 0x960,
-				  PROGRESS_AT = 0x98c630, PLACES = PROGRESS_AT + 0x34;
+	constexpr Game EUROPE = Game::CrashTwinsanityEurope;
+	constexpr u32 ROOT_AT = 0x98c140, PROGRESS_AT = 0x98c630, PLACES = PROGRESS_AT + 0x34;
 
 	constexpr s32 PLACE[] = {0, 1, 1, 2, 3, 0, 4, 5, 5, 6, 7, 7, 4, 8, -1, 9, 9, 10, 11, 8, 12, 13, 14, 15, 12};
 	constexpr s32 TITLE[] = {0, 4, 4, 5, 6, 0, 1, 7, 7, 8, 9, 9, 1, 2, 10, 11, 11, 12, 13, 2, 3, 14, 15, 16, 3};
 	constexpr u8 STORY[] = {0, 2, 6, 8, 10, 16, 16, 18, 22, 24, 26, 30, 36, 36, 36, 38, 42, 44, 46, 52, 52, 55, 58, 61, 68};
 
-	/// 87 wumpa fruit, 24 lives, Cortex, and the twelfth stage, whose place is the eighth.
-	GuestMemory Playing()
+	class CrashTwinsanity : public testing::TestWithParam<Game>
 	{
-		GuestMemory mem;
-		mem.Put(ROOT, ROOT_AT);
-		mem.Put<u32>(ROOT_AT, 0x1810000);
-		mem.Put<u32>(STATE, 0x60c44c);
-		mem.Put(PROGRESS, PROGRESS_AT);
-		mem.Put<u32>(PROGRESS_AT, 25 << 7 | 87 | 0x3ffffu << 14);
-		mem.Put<u32>(PROGRESS_AT + 4, 14 << 21 | 11 << 16 | 0x6110);
-		mem.Put<u32>(PLACES, 0xffff013f);
-		mem.Put<u32>(PLACES + 7 * 4, 0x12b);
-		mem.Put<u32>(PLACES + 15 * 4, 0xfec1);
-		mem.Put<u32>(PLACES + 16 * 4, 0x13f);
-		// The game's own tables: the place and the name of each stage, and what the steps of the story count for.
-		constexpr u32 NAMES = 0x309628;
-		for (u32 stage = 0; stage < 25; stage++)
-		{
-			mem.Put(0x2e6c40 + stage * 4, PLACE[stage]);
-			mem.Put(0x2e6cc8 + stage * 4, NAMES + TITLE[stage] * 8);
-			mem.Put(0x2e6ca8 + stage, STORY[stage]);
-		}
-		for (u32 title = 0; title < 17; title++)
-		{
-			char name[8];
-			std::snprintf(name, sizeof(name), title < 4 ? "Hub%02u" : "Level%02u", title < 4 ? title + 1 : title - 3);
-			std::memcpy(&mem.Bytes()[NAMES + title * 8], name, sizeof(name));
-		}
-		return mem;
-	}
+	protected:
+		const Game GAME = GetParam();
+		const bool pal = GAME == EUROPE;
+		const u32 ROOT = pal ? 0x309888 : 0x309508, STATE = ROOT_AT + (pal ? 0xc : 4);
+		const u32 HIDDEN = ROOT_AT + (pal ? 0x5e4 : 0x5d4), PROGRESS = ROOT_AT + (pal ? 0x970 : 0x960);
+		const u32 titles = pal ? 0x2e7060 : 0x2e6cc8;
 
-	s32 Value(const GuestMemory& mem, GamePanels::TwinsanityValue what) { return mem.Read(GAME)[Points + u32(what)]; }
+		/// 87 wumpa fruit, 24 lives, Cortex, and the twelfth stage, whose place is the eighth.
+		GuestMemory Playing()
+		{
+			GuestMemory mem;
+			mem.Put(ROOT, ROOT_AT);
+			mem.Put<u32>(ROOT_AT, 0x1810000);
+			mem.Put<u32>(STATE, 0x60c44c);
+			mem.Put(PROGRESS, PROGRESS_AT);
+			mem.Put<u32>(PROGRESS_AT, 25 << 7 | 87 | 0x3ffffu << 14);
+			mem.Put<u32>(PROGRESS_AT + 4, 14 << 21 | 11 << 16 | 0x6110);
+			mem.Put<u32>(PLACES, 0xffff013f);
+			mem.Put<u32>(PLACES + 7 * 4, 0x12b);
+			mem.Put<u32>(PLACES + 15 * 4, 0xfec1);
+			mem.Put<u32>(PLACES + 16 * 4, 0x13f);
+			// The game's own tables: the place and the name of each stage, and what the steps of the story count for.
+			constexpr u32 NAMES = 0x309628;
+			for (u32 stage = 0; stage < 25; stage++)
+			{
+				mem.Put((pal ? 0x2e6fd8 : 0x2e6c40) + stage * 4, PLACE[stage]);
+				mem.Put(titles + stage * 4, NAMES + TITLE[stage] * 8);
+				mem.Put((pal ? 0x2e7040 : 0x2e6ca8) + stage, STORY[stage]);
+			}
+			for (u32 title = 0; title < 17; title++)
+			{
+				char name[8];
+				std::snprintf(name, sizeof(name), title < 4 ? "Hub%02u" : "Level%02u", title < 4 ? title + 1 : title - 3);
+				std::memcpy(&mem.Bytes()[NAMES + title * 8], name, sizeof(name));
+			}
+			return mem;
+		}
+
+		s32 Value(const GuestMemory& mem, GamePanels::TwinsanityValue what) { return mem.Read(GAME)[Points + u32(what)]; }
+	};
+	INSTANTIATE_TEST_SUITE_P(Discs, CrashTwinsanity, testing::Values(GAME, EUROPE));
 } // namespace
 
-TEST(GamePanels, CrashTwinsanityIsTheUsDisc)
+TEST(GamePanels, CrashTwinsanityChecksTheDisc)
 {
 	EXPECT_EQ(Identify("SLUS-20909", 0x8CFAB4EA), GAME);
 	EXPECT_EQ(Identify("SLUS-20909", 0x8CFAB4EB), Game::None);
+	EXPECT_EQ(Identify("SLES-52568", 0x1510E1D1), EUROPE);
+	EXPECT_EQ(Identify("SLES-52568", 0x8CFAB4EA), Game::None);
 }
 
-TEST(GamePanels, ReadsCrashTwinsanity)
+TEST_P(CrashTwinsanity, ReadsTheCounters)
 {
 	using namespace GamePanels;
 	const GuestMemory mem = Playing();
@@ -79,7 +92,7 @@ TEST(GamePanels, ReadsCrashTwinsanity)
 	EXPECT_EQ(Value(mem, TWIN_PERCENT), 36 + (6 + 4 + 1) / 3);
 }
 
-TEST(GamePanels, CrashTwinsanityKnowsEveryStage)
+TEST_P(CrashTwinsanity, KnowsEveryStage)
 {
 	using namespace GamePanels;
 	GuestMemory mem = Playing();
@@ -91,9 +104,11 @@ TEST(GamePanels, CrashTwinsanityKnowsEveryStage)
 		EXPECT_EQ(Value(mem, TWIN_GEMS), stage == 14 ? 0 : PLACE[stage] + 1) << stage;
 		EXPECT_EQ(Value(mem, TWIN_TITLE), TITLE[stage]) << stage;
 	}
+	mem.Put<u32>(titles + 25 * 4, 0x309628);
 	ExpectRejected<u32>(mem, GAME, PROGRESS_AT + 4, 25 << 16, "there is no such stage");
 	// The last one's name is not that of a title.
-	ExpectRejected<u32>(mem, GAME, 0x2e6cc8 + 24 * 4, 0, "no name");
+	std::memcpy(mem.Bytes().data(), "Hub01", 6);
+	ExpectRejected<u32>(mem, GAME, titles + 24 * 4, 0, "no name");
 	for (const char* name : {"Hub00", "Hub05", "Hub0x", "Level00", "Level14", "Legal01", "Leg"})
 	{
 		GuestMemory other = mem;
@@ -102,7 +117,7 @@ TEST(GamePanels, CrashTwinsanityKnowsEveryStage)
 	}
 }
 
-TEST(GamePanels, CrashTwinsanityCountsPercent)
+TEST_P(CrashTwinsanity, CountsPercent)
 {
 	using namespace GamePanels;
 	GuestMemory mem = Playing();
@@ -118,7 +133,7 @@ TEST(GamePanels, CrashTwinsanityCountsPercent)
 	ExpectRejected<u32>(mem, GAME, PROGRESS_AT + 4, 25 << 21, "there is no such step");
 }
 
-TEST(GamePanels, CrashTwinsanityCanHaveNoCounters)
+TEST_P(CrashTwinsanity, CanHaveNoCounters)
 {
 	using namespace GamePanels;
 	GuestMemory mem = Playing();
@@ -135,7 +150,7 @@ TEST(GamePanels, CrashTwinsanityCanHaveNoCounters)
 	EXPECT_EQ(Value(mem, TWIN_HEAD), TWIN_HEADS);
 }
 
-TEST(GamePanels, CrashTwinsanityHasAPageOnlyWhileItIsPlayed)
+TEST_P(CrashTwinsanity, HasAPageOnlyWhileItIsPlayed)
 {
 	GuestMemory mem = Playing();
 	for (u32 state = 0; state < 0x40; state++)
@@ -152,7 +167,7 @@ TEST(GamePanels, CrashTwinsanityHasAPageOnlyWhileItIsPlayed)
 	ExpectRejected<u32>(mem, GAME, PROGRESS, PROGRESS_AT + 1, "that is no object");
 }
 
-TEST(GamePanels, CrashTwinsanityTakesBothCountersOff)
+TEST_P(CrashTwinsanity, TakesBothCountersOff)
 {
 	GuestMemory mem = Playing();
 	mem.Put<u32>(HIDDEN, 0x40);
@@ -170,11 +185,11 @@ TEST(GamePanels, CrashTwinsanityTakesBothCountersOff)
 	EXPECT_TRUE(std::ranges::equal(mem.Bytes(), before));
 }
 
-TEST(GamePanels, CrashTwinsanityWritesNothingBeforeTheGameRuns)
+TEST_P(CrashTwinsanity, WritesNothingBeforeTheGameRuns)
 {
 	// There is no object yet, and at its place from address 0 on is the console's own program.
 	GuestMemory mem;
-	mem.Put<u32>(0x5d4, 0x8c420300);
+	mem.Put<u32>(HIDDEN - ROOT_AT, 0x8c420300);
 	for (const u32 root : {0u, 0xac602b00u})
 	{
 		mem.Put(ROOT, root);
@@ -186,6 +201,19 @@ TEST(GamePanels, CrashTwinsanityWritesNothingBeforeTheGameRuns)
 			EXPECT_FALSE(later.Update(GAME, memory, items, false)) << root;
 		}
 		EXPECT_EQ(memory, mem.Bytes()) << root;
+	}
+}
+
+TEST_P(CrashTwinsanity, ChecksTheRootAndUsesTheGamesLanguage)
+{
+	GuestMemory mem = Playing();
+	const Game other = pal ? Game::CrashTwinsanity : EUROPE;
+	EXPECT_EQ(mem.Read(other)[Valid], 0);
+	EXPECT_FALSE(OwnDisplay().Update(other, mem.Bytes(), ~0u, false));
+	for (s32 i = 0; i < 5; i++)
+	{
+		mem.Put<s32>(0x309af4, i);
+		EXPECT_EQ(mem.Read(GAME)[Scene], pal ? i : 0);
 	}
 }
 
@@ -341,4 +369,71 @@ TEST(GamePanelArt, SurvivesOtherDiscsThanCrashTwinsanitys)
 	EXPECT_FALSE(Loads(PackedDisc(1700 * 2048), out)) << "the pack ends before the icons do";
 	EXPECT_FALSE(Loads(PackedDisc(0), out));
 	EXPECT_FALSE(Loads(Disc(), out));
+}
+
+TEST(GamePanelArt, CrashTwinsanityFindsTheEuropeanTitlesByName)
+{
+	Disc disc = PackedDisc();
+	PutFolder(disc.At(21), 48, "CRASH.BH;1", 22, 6144);
+	std::vector<u8>& list = disc.Add(22, 6144);
+	u32 at = 0;
+	const auto put = [&](u32 word) {
+		std::memcpy(&list[at], &word, 4);
+		at += 4;
+	};
+	const auto file = [&](const std::string& name, u32 start, u32 bytes) {
+		put(static_cast<u32>(name.size()));
+		std::memcpy(&list[at], name.data(), name.size());
+		at += static_cast<u32>(name.size());
+		put(start);
+		put(bytes);
+	};
+	put(20);
+	file("Startup\\Fonts\\Crash_Euro.psf", 0, 127523);
+	file("Startup\\Icons.psm", ICONS, 342161);
+	const u32 icon_size = at - 4;
+	file("Startup\\Other.psm", ICONS + 1, 342161);
+	for (int i = 16; i >= 0; i--)
+	{
+		char name[64];
+		std::snprintf(name, sizeof(name), "Language\\Titles\\Spanish\\%s%02d.psm", i < 4 ? "Hub" : "Level", i < 4 ? i + 1 : i - 3);
+		file(name, TitleAt(i) - 236, i < 4 ? 24933 : 24935);
+	}
+	const u32 title_size = at - 4;
+	const auto loads = [&](s32 language) {
+		Collector out;
+		if (!PublishDisc(EUROPE, disc.Reader(), out.Sink(), language) || out.pictures.size() != 33)
+			return false;
+		for (u32 i = 0; i < 17; i++)
+		{
+			const auto title = std::ranges::find(out.pictures, "title" + std::to_string(i), &Picture::name);
+			if (title == out.pictures.end() || title->pixels[0] != Expected(&disc.At(PACK)[TitleAt(i)], 3, 64, 128, 0, 0))
+				return false;
+		}
+		return true;
+	};
+	EXPECT_TRUE(loads(3));
+	EXPECT_FALSE(loads(0));
+	EXPECT_FALSE(loads(5));
+	EXPECT_FALSE(loads(-1));
+	const auto change = [&](u32 address, u32 value) {
+		u32 before;
+		std::memcpy(&before, &list[address], 4);
+		std::memcpy(&list[address], &value, 4);
+		EXPECT_FALSE(loads(3));
+		std::memcpy(&list[address], &before, 4);
+	};
+	change(icon_size, 1);
+	change(icon_size, 0xffffffff);
+	change(title_size, 16);
+	change(title_size, 50000);
+	change(title_size - 4, 0);
+	change(title_size - 4, 0x200000);
+	change(4, 0xffffffff);
+	disc.At(PACK)[TitleAt(0) - 16] ^= 1;
+	EXPECT_FALSE(loads(3));
+	disc.At(PACK).resize(150000);
+	EXPECT_FALSE(loads(3));
+	disc.At(22).clear();
+	EXPECT_FALSE(loads(3));
 }
