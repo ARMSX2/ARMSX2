@@ -144,6 +144,15 @@ class ValkyrieGaugesTest {
     ).put(0, 298, 1720, 5, who(1, 23, 0, 0x80), 979, 1106, 5, who(2, 7, 3, 1 or 0x20)).put(22, 1687 shl 16 or 3447, 0, 1500 shl 16 or 2000, 270)
         .put(30, 1265 shl 16 or 1792, 180 or (60 shl 9), 300 shl 16 or 50, 1000 shl 16, 1700 shl 16 or 1000, 200, 0, 300 shl 16 or 1)
 
+    @Test fun japaneseNamesStayOnTheGameScreen() {
+        val page = ValkyrieGauges(japanese = true)
+        page.sample(fight, 0)
+        assertEquals(setOf(Item.Heat, Item.Energy, Item.Map), page.draws(pictures))
+        val pen = NotingPen(896f, Pictures(emptyMap()))
+        pen.page(page, fight)
+        for (text in listOf("LV 23", "298 / 1720", "Next", "30%")) assertTrue(text, pen.has(text))
+    }
+
     @Test fun aFightHasThePartyAndTheFoes() {
         val page = page(fight)
         for (text in listOf("AP", "64", "Heat", "81", "Silmeria", "298", "Rufus", "979", "Troll", "Ice Troll")) assertTrue("$text: ${page.texts}", page.has(text))

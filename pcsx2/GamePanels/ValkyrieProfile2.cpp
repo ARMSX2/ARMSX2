@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Valkyrie Profile 2: Silmeria, the US disc. What a saved game holds is in blocks that the program has a table of pointers to. Most
+// Valkyrie Profile 2: Silmeria. What a saved game holds is in blocks that the program has a table of pointers to. Most
 // numbers in them are scrambled, each with a constant of its own.
 
 #include "GamePanels/Panel.h"
@@ -15,17 +15,33 @@ namespace GamePanels
 {
 	namespace
 	{
+		struct Program
+		{
+			u32 blocks, levels, items, stones, worn;
+			u32 manager, fight;
+			u32 earlier; // the class tables in Japan start 0x100 bytes earlier
+			bool japanese;
+		};
+
+		constexpr Program US{0x1d3690, 0x35ebb8, 0x35ec08, 0x35ec10, 0x35ec18, 0x48e048, 0x36d880, 0, false};
+		constexpr Program JAPAN{0x1d3590, 0x3643b8, 0x364408, 0x364410, 0x364418, 0x1d5908, 0x373080, 0x100, true};
+
+		struct GameMemory : Memory
+		{
+			const Program& program;
+		};
+
 		/// The object that the pointer at `at` leads to when it is of that class, or 0. A class is known by its table of functions.
-		u32 ObjectOf(const Memory& m, u32 at, u32 kind)
+		u32 ObjectOf(const GameMemory& m, u32 at, u32 kind)
 		{
 			const u32 object = m.Object(at);
-			return object && m.Read(object) == kind ? object : 0;
+			return object && m.Read(object) == kind - m.program.earlier ? object : 0;
 		}
 
 		// ---- A saved game ----
 
 		/// The blocks of a saved game: pointers, and behind them the number of each. The places of the blocks change.
-		constexpr u32 BLOCKS = 0x1d3690, BLOCK_NUMBERS = 0x1d36d0, BLOCK_COUNT = 16;
+		constexpr u32 BLOCK_COUNT = 16;
 		enum Block : u32
 		{
 			GENERAL = 1,
@@ -33,12 +49,12 @@ namespace GamePanels
 			PROGRESS = 3,
 		};
 
-		u32 BlockOf(const Memory& m, Block number)
+		u32 BlockOf(const GameMemory& m, Block number)
 		{
 			for (u32 i = 0; i < BLOCK_COUNT; i++)
 			{
-				if (m.Read(BLOCK_NUMBERS + i * 4) == number)
-					return m.Object(BLOCKS + i * 4);
+				if (m.Read(m.program.blocks + BLOCK_COUNT * 4 + i * 4) == number)
+					return m.Object(m.program.blocks + i * 4);
 			}
 			return 0;
 		}
@@ -59,11 +75,11 @@ namespace GamePanels
 		constexpr u32 FIRST_EINHERJAR = 30, EINHERJAR_NAMES = 17;
 
 		/// How many points of experience the next level takes, or 0 behind the last one. Each number has a key that follows from the one before.
-		constexpr u32 LEVELS = 0x35ebb8, LEVEL_COUNT = 98, LEVELS_BIAS = 0x3c5c25;
+		constexpr u32 LEVEL_COUNT = 98, LEVELS_BIAS = 0x3c5c25;
 
-		s32 PointsFor(const Memory& m, s32 level)
+		s32 PointsFor(const GameMemory& m, s32 level)
 		{
-			const u32 table = m.Object(LEVELS);
+			const u32 table = m.Object(m.program.levels);
 			if (!table || level < 1 || level > static_cast<s32>(LEVEL_COUNT))
 				return 0;
 			u32 key = 0x163d;
@@ -86,16 +102,16 @@ namespace GamePanels
 		/// The skills that are in use, a byte for each: the number of the skill and 1 more.
 		constexpr u32 PERSON_USES = 0x126, USES_COUNT = 8, USES_KEY = 0xba, USES_KEY_STEP = 7, SKILL_IN_USE = 2000;
 		/// The table of all items, and for a thing to wear which one it is there.
-		constexpr u32 ITEMS_TABLE = 0x35ec08, ITEM_SIZE = 56, ITEM_ATTACKS = 0x2b, ITEM_ATTACKS_SHIFT = 6, WORN_TABLE = 0x35ec18, WORN_SIZE = 4;
+		constexpr u32 ITEM_SIZE = 56, ITEM_ATTACKS = 0x2b, ITEM_ATTACKS_SHIFT = 6, WORN_SIZE = 4;
 
 		/// How many attacks somebody's weapon allows.
-		u8 AttacksInUse(const Memory& m, u32 person)
+		u8 AttacksInUse(const GameMemory& m, u32 person)
 		{
 			const u32 weapon = m.Read<u16>(person + PERSON_WEARS) ^ WORN_KEY;
 			if (!weapon)
 				return 1;
-			const u32 item = m.Read<u16>(m.Object(WORN_TABLE) + (weapon - 1) * WORN_SIZE);
-			return static_cast<u8>(std::max(m.Read<u8>(m.Object(ITEMS_TABLE) + item * ITEM_SIZE + ITEM_ATTACKS) >> ITEM_ATTACKS_SHIFT, 1));
+			const u32 item = m.Read<u16>(m.Object(m.program.worn) + (weapon - 1) * WORN_SIZE);
+			return static_cast<u8>(std::max(m.Read<u8>(m.Object(m.program.items) + item * ITEM_SIZE + ITEM_ATTACKS) >> ITEM_ATTACKS_SHIFT, 1));
 		}
 
 		/// A row of the picture "outfits". The first has only a number: the one that OutfitStamp gives.
@@ -133,7 +149,7 @@ namespace GamePanels
 		}
 
 		/// `fighting` is where a fight has its own records of those who are in it, or empty.
-		bool ReadParty(const Memory& m, u32 people, std::span<const u32> fighting, Frame& f)
+		bool ReadParty(const GameMemory& m, u32 people, std::span<const u32> fighting, Frame& f)
 		{
 			for (u32 button = 0; button < VP2_PARTY; button++)
 			{
@@ -162,9 +178,10 @@ namespace GamePanels
 		}
 
 		/// The party's records, and behind them how many attacks each one's weapon allows.
+		template <const Program& p>
 		bool GatherOutfits(Bytes memory, Buffer& data)
 		{
-			const Memory m{memory};
+			const GameMemory m{{memory}, p};
 			const u32 people = BlockOf(m, PEOPLE);
 			if (!people)
 				return false;
@@ -174,6 +191,7 @@ namespace GamePanels
 			return true;
 		}
 
+		template <const Program& p>
 		bool DrawOutfits(Bytes data, const Publish& publish)
 		{
 			const auto half = [&](u32 at) { return static_cast<u32>(data[at] | data[at + 1] << 8); };
@@ -190,7 +208,8 @@ namespace GamePanels
 				for (u32 k = 0; k < WORN_COUNT; k++)
 				{
 					const u32 item = half(person + PERSON_WEARS + k * 2) ^ (WORN_KEY + k * WORN_KEY_STEP);
-					row.worn[k] = item < VP2_ITEMS ? static_cast<float>(item) : 0;
+					// The Japanese inventory has 999 entries, including weapons beyond the US names.
+					row.worn[k] = item < (p.japanese ? 1000u : VP2_ITEMS) ? static_cast<float>(item) : 0;
 				}
 				for (u32 k = 0; k < VP2_SKILLS; k++)
 					row.skills[k] = static_cast<float>((half(person + PERSON_SKILLS + k * 2) ^ (SKILLS_KEY - k * SKILLS_KEY_STEP)) & SKILL_MASK);
@@ -217,12 +236,12 @@ namespace GamePanels
 		}
 
 		/// What the game knows about each sealstone, from the one with the number 1 on, starting with its two effects.
-		constexpr u32 STONES_TABLE = 0x35ec10, STONE_SIZE = 12, STONE_COUNT = 100;
+		constexpr u32 STONE_SIZE = 12, STONE_COUNT = 100;
 
 		/// Puts the effects of a stone behind the ones that are there already.
-		void PutEffects(const Memory& m, u32 stone, s32* list, u32& count)
+		void PutEffects(const GameMemory& m, u32 stone, s32* list, u32& count)
 		{
-			const u32 table = m.Object(STONES_TABLE);
+			const u32 table = m.Object(m.program.stones);
 			for (u32 i = 0; i < 2 && table && stone && stone <= STONE_COUNT; i++)
 			{
 				const u32 effect = m.Read<u8>(table + (stone - 1) * STONE_SIZE + i);
@@ -236,7 +255,7 @@ namespace GamePanels
 		// ---- The field ----
 
 		/// Everything of the field hangs on this object, as long as the program's part for it is in memory.
-		constexpr u32 MANAGER = 0x48e048, MANAGER_CLASS = 0x1614a0, OBJECTS = 4, STAGE = 8, PLAYER = 0x18;
+		constexpr u32 MANAGER_CLASS = 0x1614a0, OBJECTS = 4, STAGE = 8, PLAYER = 0x18;
 		/// The small map in a corner is there in a dungeon only, also while it is not shown.
 		constexpr u32 STAGE_ROOM = 0xac, ROOM_OF_THE_END = 2, STAGE_SCENE = 0x724, STAGE_SMALL_MAP = 0xc8, SMALL_MAP_CLASS = 0x1654f0, SMALL_MAP_LIST = 0x4c0;
 		constexpr u32 BODY_NEXT = 8, BODY_IS = 0x18, BODY_PLACE = 0xa0, BODY_SIZE = 0x120, BODY_STATE = 0x2bc, IS_FOE = 0x20, UNSEEN = 0x80004;
@@ -271,13 +290,16 @@ namespace GamePanels
 		static_assert(sizeof(MapExit) == 20);
 
 		/// The object of the game's small map, or 0.
-		u32 SmallMap(const Memory& m)
+		u32 SmallMap(const GameMemory& m)
 		{
-			return ObjectOf(m, m.Object(m.Object(MANAGER) + STAGE) + STAGE_SMALL_MAP, SMALL_MAP_CLASS);
+			const u32 manager = m.Object(m.program.manager);
+			if (m.program.japanese && m.Read(manager) != MANAGER_CLASS - m.program.earlier)
+				return 0;
+			return ObjectOf(m, m.Object(manager + STAGE) + STAGE_SMALL_MAP, SMALL_MAP_CLASS);
 		}
 
 		/// The place of the current map in memory, or 0.
-		u32 MapList(const Memory& m)
+		u32 MapList(const GameMemory& m)
 		{
 			const u32 map = SmallMap(m), list = map ? m.Object(map + SMALL_MAP_LIST) : 0, count = list ? m.Read<u16>(list + LIST_COUNT) : 0;
 			return count && count <= VP2_MAP_ROOMS && m.Read(list + LIST_BYTES) < MOST_MAP && m.Read(list + LIST_PICTURE) < MOST_MAP ? list : 0;
@@ -320,14 +342,14 @@ namespace GamePanels
 		}
 
 		/// The foes that the game's small map has. All bodies in the room are in a ring that starts and ends at the manager's list.
-		void ReadFoesAround(const Memory& m, Frame& f)
+		void ReadFoesAround(const GameMemory& m, Frame& f)
 		{
 			for (u32 i = 0; i < VP2_HELD + VP2_AROUND; i++)
 			{
 				if ((f[Points + VP2_HELD_AT + i / 4] >> (i % 4 * 8) & 0xff) == HIDES_FOES)
 					return;
 			}
-			const u32 list = m.Object(m.Object(MANAGER) + OBJECTS);
+			const u32 list = m.Object(m.Object(m.program.manager) + OBJECTS);
 			u32 body = m.Object(list + BODY_NEXT);
 			for (u32 i = 0; i < 96 && body && body != list && f[Nearby] < static_cast<s32>(VP2_BODIES); i++, body = m.Object(body + BODY_NEXT))
 			{
@@ -343,7 +365,7 @@ namespace GamePanels
 			}
 		}
 
-		void ReadMap(const Memory& m, u32 progress, u32 player, Frame& f)
+		void ReadMap(const GameMemory& m, u32 progress, u32 player, Frame& f)
 		{
 			const u32 list = MapList(m);
 			if (!list || !player)
@@ -364,10 +386,10 @@ namespace GamePanels
 			}
 		}
 
-		bool ReadField(const Memory& m, u32 progress, Frame& f)
+		bool ReadField(const GameMemory& m, u32 progress, Frame& f)
 		{
-			const u32 manager = m.Object(MANAGER), stage = m.Object(manager + STAGE), player = m.Object(manager + PLAYER);
-			if (m.Read(manager) != MANAGER_CLASS || !player || !m.Object(stage + STAGE_SCENE))
+			const u32 manager = m.Object(m.program.manager), stage = m.Object(manager + STAGE), player = m.Object(manager + PLAYER);
+			if (m.Read(manager) != MANAGER_CLASS - m.program.earlier || !player || !m.Object(stage + STAGE_SCENE))
 				return false;
 			const u32 room = m.Read(stage + STAGE_ROOM);
 			// The scenes of the story and the title have numbers behind and between the others.
@@ -380,7 +402,14 @@ namespace GamePanels
 			if (!health)
 				return false;
 			// A dungeon is one also between two rooms, when its map is not there.
-			f[ValkyriePlace] = m.Read<u8>(ROOMS + room * ROOM_SIZE + ROOM_FORM) ? VP2_FIELD : VP2_DUNGEON;
+			if (m.program.japanese)
+			{
+				// The room and chest tables belong to the US field program. The map itself comes from the stage.
+				f[Explored] = f[Treasures] = -1;
+				f[ValkyriePlace] = VP2_FIELD;
+			}
+			else
+				f[ValkyriePlace] = m.Read<u8>(ROOMS + room * ROOM_SIZE + ROOM_FORM) ? VP2_FIELD : VP2_DUNGEON;
 			f[Room] = static_cast<s32>(room);
 			if (f[ValkyriePlace] == VP2_DUNGEON)
 				ReadProgress(m, progress, room, f);
@@ -393,7 +422,7 @@ namespace GamePanels
 		// ---- A fight ----
 
 		/// What a fight has together: the points for actions and the heat, both scrambled, and the object that has everything else.
-		constexpr u32 FIGHT = 0x36d880, LEADER = 0x70, ACTION = 0x22, ACTION_KEY = 0x2839, ACTION_UNIT = 184, HEAT = 0x60, HEAT_KEY = 0x2c167e89, HEAT_UNIT = 2648;
+		constexpr u32 LEADER = 0x70, ACTION = 0x22, ACTION_KEY = 0x2839, ACTION_UNIT = 184, HEAT = 0x60, HEAT_KEY = 0x2c167e89, HEAT_UNIT = 2648;
 		constexpr u32 FIGHT_MANAGER = 0x68, FIGHT_CLASS_BEFORE = 0x20, FIGHT_CLASS = 0x15bee0, FIGHT_STATE = 0x4c, FIGHT_RUNS = 3;
 		/// The list of everybody in it, the party first. Who belongs to it is a scrambled number in his record.
 		constexpr u32 FIGHTERS = 0xe8, FIGHTERS_CLASS = 0x16f7a0, FIGHTERS_COUNT = 0x2c, FIGHTERS_LIST = 0x34, MOST_FIGHTERS = 12;
@@ -410,9 +439,14 @@ namespace GamePanels
 		constexpr u32 FOE_KINDS = 0x34d, FIRST_FOE_NAME = 0xa5;
 
 		/// The object of a fight, also while it begins or is over, or 0.
-		u32 FightOf(const Memory& m)
+		u32 FightOf(const GameMemory& m)
 		{
-			const u32 fight = m.Object(m.Object(FIGHT) + FIGHT_MANAGER);
+			const u32 fight = m.Object(m.Object(m.program.fight) + FIGHT_MANAGER);
+			// The Japanese program keeps the current scene at a fixed address. In a fight it points into
+			// the battle data, which also has a second reference to the fight manager.
+			if (m.program.japanese)
+				return m.Read(m.program.manager) == m.program.fight + 0x10 && m.Read(m.program.fight + 0x28) == fight &&
+					ObjectOf(m, fight + DISPLAY, DISPLAY_CLASS) ? fight : 0;
 			return m.Read(fight - FIGHT_CLASS_BEFORE) == FIGHT_CLASS ? fight : 0;
 		}
 
@@ -420,7 +454,7 @@ namespace GamePanels
 		constexpr u32 FILE_SIZE = 4, FILE_HEAD = 0x10;
 
 		/// A picture file that a part of the display has, or nothing.
-		Bytes PartPicture(const Memory& m, u32 fight, u32 part, u32 kind, u32 which)
+		Bytes PartPicture(const GameMemory& m, u32 fight, u32 part, u32 kind, u32 which)
 		{
 			constexpr u32 LARGEST = 0x20000;
 			const u32 object = fight ? ObjectOf(m, ObjectOf(m, fight + DISPLAY, DISPLAY_CLASS) + part, kind) : 0;
@@ -429,14 +463,14 @@ namespace GamePanels
 		}
 
 		/// The file with the texts for a fight, or nothing.
-		Bytes FightTexts(const Memory& m)
+		Bytes FightTexts(const GameMemory& m)
 		{
 			constexpr u32 TEXTS = 0x35e170, TEXTS_CLASS = 0x15a1e0, ITS_FILE = 0x94, SIZE = 0x20, LARGEST = 0x40000;
 			const u32 texts = ObjectOf(m, TEXTS, TEXTS_CLASS), file = texts ? m.Object(texts + ITS_FILE) : 0, size = file ? m.Read(file + SIZE) : 0;
 			return size <= LARGEST && m.bytes.size() - file > size ? m.bytes.subspan(file, size) : Bytes{};
 		}
 
-		Bytes FieldFile(const Memory& m, u32 fight) { return PartPicture(m, fight, ROUND_MAP, ROUND_MAP_CLASS, FIELD_PICTURE); }
+		Bytes FieldFile(const GameMemory& m, u32 fight) { return PartPicture(m, fight, ROUND_MAP, ROUND_MAP_CLASS, FIELD_PICTURE); }
 
 		/// Stands for the picture of a battlefield, and is never 0. A part of it every so often is enough to tell it from the others.
 		s32 FieldStamp(Bytes picture)
@@ -461,9 +495,9 @@ namespace GamePanels
 			return true;
 		}
 
-		bool ReadFight(const Memory& m, u32 fight, u32 people, Frame& f)
+		bool ReadFight(const GameMemory& m, u32 fight, u32 people, Frame& f)
 		{
-			const u32 list = ObjectOf(m, fight + FIGHTERS, FIGHTERS_CLASS), count = std::min(m.Read(list + FIGHTERS_COUNT), MOST_FIGHTERS), all = m.Object(FIGHT);
+			const u32 list = ObjectOf(m, fight + FIGHTERS, FIGHTERS_CLASS), count = std::min(m.Read(list + FIGHTERS_COUNT), MOST_FIGHTERS), all = m.Object(m.program.fight);
 			if (!count)
 				return false;
 			std::array<u32, MOST_FIGHTERS> fighters{}, records{};
@@ -516,8 +550,10 @@ namespace GamePanels
 			return true;
 		}
 
-		bool ReadValkyrieProfile2(const Memory& m, Frame& f)
+		template <const Program& p>
+		bool ReadValkyrieProfile2(const Memory& memory, Frame& f)
 		{
+			const GameMemory m{memory, p};
 			const u32 general = BlockOf(m, GENERAL), people = BlockOf(m, PEOPLE), progress = BlockOf(m, PROGRESS);
 			if (!progress)
 				return false;
@@ -774,9 +810,10 @@ namespace GamePanels
 
 		// ---- The map in memory ----
 
+		template <const Program& p>
 		bool GatherMap(Bytes memory, Buffer& data)
 		{
-			const Memory m{memory};
+			const GameMemory m{{memory}, p};
 			const u32 list = MapList(m);
 			if (!list)
 				return BlockOf(m, PEOPLE); // in play there is none in towns and in fights, and Mapped changes when there is one
@@ -858,23 +895,29 @@ namespace GamePanels
 
 		/// The picture of the battlefield, behind it the one with the signs of the party's bar, and at last the texts for the fight.
 		/// Nothing outside of fights.
+		template <const Program& p>
 		bool GatherField(Bytes memory, Buffer& data)
 		{
-			const Memory m{memory};
+			const GameMemory m{{memory}, p};
 			const u32 fight = FightOf(m);
 			if (!fight)
 				return BlockOf(m, PEOPLE);
-			const Bytes field = FieldFile(m, fight), signs = PartPicture(m, fight, PARTY_BAR, PARTY_BAR_CLASS, 0), texts = FightTexts(m);
+			const Bytes field = FieldFile(m, fight), signs = PartPicture(m, fight, PARTY_BAR, PARTY_BAR_CLASS, 0);
 			if (field.empty())
 				return false;
 			data.assign(field.begin(), field.end());
 			data.insert(data.end(), signs.begin(), signs.end());
-			data.insert(data.end(), texts.begin(), texts.end());
+			if constexpr (!p.japanese)
+			{
+				const Bytes texts = FightTexts(m);
+				data.insert(data.end(), texts.begin(), texts.end());
+			}
 			return true;
 		}
 
 		/// The battlefield as the picture "ground", the game's signs for a fight as "signs", the names of the foes as "foes", and the list
 		/// "field" with the number that ReadFight gives for the battlefield and the part of its picture that is not empty.
+		template <const Program& p>
 		bool DrawField(Bytes data, const Publish& publish)
 		{
 			// The page does not show the battlefield of an earlier fight, so that one can stay.
@@ -883,7 +926,7 @@ namespace GamePanels
 			const auto size = [&](size_t from) { return size_t(WordIn(data, from + FILE_SIZE)) + FILE_HEAD; };
 			// Where the signs or the texts are not there, a size does not fit.
 			const size_t field = size(0), signs = field + size(field);
-			if (signs >= data.size())
+			if (p.japanese ? signs != data.size() : signs >= data.size())
 				return false;
 			struct Row
 			{
@@ -891,8 +934,8 @@ namespace GamePanels
 			};
 			std::vector<Row> row = {{static_cast<float>(FieldStamp(data.first(field))), 0, 0, 0, 0}};
 			const auto put = [&](const char* name, size_t from, size_t to, const Publish& next) {
-				const Picture p = PictureIn(data.subspan(from, to - from));
-				return p.depth && Decode({name, p.width, p.height, p.depth, p.turned ? Layout::Upload32 : Layout::Linear, 0, 0}, p.indices, p.palette, next);
+				const Picture picture = PictureIn(data.subspan(from, to - from));
+				return picture.depth && Decode({name, picture.width, picture.height, picture.depth, picture.turned ? Layout::Upload32 : Layout::Linear, 0, 0}, picture.indices, picture.palette, next);
 			};
 			const auto ground = [&](const char* name, int width, int height, int tile, const std::vector<u32>& pixels) {
 				int left = width, top = height, right = 0, bottom = 0;
@@ -909,17 +952,24 @@ namespace GamePanels
 				return publish(name, width, height, tile, pixels);
 			};
 			return put("ground", 0, field, ground) && put("signs", field, signs, publish) &&
-			       PublishNumbers(publish, "foes", Lines(data.subspan(signs), FIRST_FOE_NAME, VP2_FOE_NAMES)) && PublishNumbers(publish, "field", row);
+			       (p.japanese || PublishNumbers(publish, "foes", Lines(data.subspan(signs), FIRST_FOE_NAME, VP2_FOE_NAMES))) &&
+			       PublishNumbers(publish, "field", row);
 		}
 
-		constexpr Drawing MAP_DRAWING{GatherMap, DrawMap}, OUTFIT_DRAWING{GatherOutfits, DrawOutfits}, FIELD_DRAWING{GatherField, DrawField};
+		template <const Program& p>
+		constexpr Drawing MAP_DRAWING{GatherMap<p>, DrawMap};
+		template <const Program& p>
+		constexpr Drawing OUTFIT_DRAWING{GatherOutfits<p>, DrawOutfits<p>};
+		template <const Program& p>
+		constexpr Drawing FIELD_DRAWING{GatherField<p>, DrawField<p>};
 
 		constexpr Texture Made(const char* name, const Drawing& drawing)
 		{
 			return {.name = name, .width = 0, .height = 0, .depth = 0, .layout = Layout::Linear, .pixels = 0, .palette = 0, .drawing = &drawing};
 		}
 
-		constexpr Texture TEXTURES[] = {Made("rooms", MAP_DRAWING), Made("outfits", OUTFIT_DRAWING), Made("field", FIELD_DRAWING)};
+		template <const Program& p>
+		constexpr Texture TEXTURES[] = {Made("rooms", MAP_DRAWING<p>), Made("outfits", OUTFIT_DRAWING<p>), Made("field", FIELD_DRAWING<p>)};
 
 		// ---- Off the game's own screen ----
 
@@ -941,8 +991,10 @@ namespace GamePanels
 		/// for actions are still there when the fight is over and its results are shown, and have to come back then.
 		constexpr Part FIGHT_PARTS[] = {{0x94, 0x1753a0, Item::Health}, {0xfc, 0x174e30, Item::Heat}};
 
-		std::vector<Switch> ValkyrieProfile2Switches(const Memory& m)
+		template <const Program& p>
+		std::vector<Switch> ValkyrieProfile2Switches(const Memory& memory)
 		{
+			const GameMemory m{memory, p};
 			std::vector<Switch> switches;
 			if (const u32 map = SmallMap(m))
 			{
@@ -953,7 +1005,7 @@ namespace GamePanels
 						.marked = strength == NO_STRENGTH, .nudges = {{{map + SMALL_MAP_STATE, STATE_CHANGES, 0}}}});
 				}
 			}
-			const u32 fight = FightOf(m), all = m.Object(FIGHT);
+			const u32 fight = FightOf(m), all = m.Object(m.program.fight);
 			if (!fight)
 				return switches;
 			const auto add = [&](u32 from, const Part& part) {
@@ -978,6 +1030,8 @@ namespace GamePanels
 		}
 	} // namespace
 
-	constinit const Panel VALKYRIE_PROFILE_2_PANEL{
-		.read = ReadValkyrieProfile2, .memory = TEXTURES, .disc = PublishPictures, .switches = ValkyrieProfile2Switches};
+	constinit const Panel VALKYRIE_PROFILE_2_PANEL = {
+		.read = ReadValkyrieProfile2<US>, .memory = TEXTURES<US>, .disc = PublishPictures, .switches = ValkyrieProfile2Switches<US>};
+	constinit const Panel VALKYRIE_PROFILE_2_JAPAN_PANEL = {
+		.read = ReadValkyrieProfile2<JAPAN>, .memory = TEXTURES<JAPAN>, .switches = ValkyrieProfile2Switches<JAPAN>};
 } // namespace GamePanels

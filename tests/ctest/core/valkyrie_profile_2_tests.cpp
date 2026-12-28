@@ -767,10 +767,10 @@ namespace
 		FIELD_PART,
 	};
 
-	Collector FromMemory(const GuestMemory& mem, u32 part)
+	Collector FromMemory(const GuestMemory& mem, u32 part, Game game = GAME)
 	{
 		Collector out;
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, DISC_PART << (1 + part));
+		std::vector<Snapshot> shots = TexturesInMemory(game, DISC_PART << (1 + part));
 		CaptureMain(shots, mem.Bytes());
 		PublishTextures(shots, out.Sink());
 		return out;
@@ -1498,4 +1498,131 @@ TEST(ValkyrieProfile2, OtherObjectsAreLeftAlone)
 	const std::vector<u8> before = mem.Bytes();
 	EXPECT_FALSE(OwnDisplay().Update(GAME, mem.Bytes(), ALL, false));
 	EXPECT_EQ(mem.Bytes(), before) << "they are drawn in another way";
+}
+
+namespace
+{
+	constexpr Game JAPAN = Game::ValkyrieProfile2Japan;
+	constexpr u32 SCENE = 0x1d5908, BATTLE = 0x373080;
+
+	class ValkyrieEditions : public testing::TestWithParam<Game>
+	{
+	protected:
+		GuestMemory Scene(GuestMemory mem, bool fight = false)
+		{
+			if (GetParam() == GAME)
+				return mem;
+			auto& bytes = mem.Bytes();
+			std::copy_n(bytes.begin() + BLOCKS, 128, bytes.begin() + 0x1d3590);
+			std::fill_n(bytes.begin() + BLOCKS, 128, 0);
+			mem.Put<u32>(0x3643b8, LEVEL_TABLE);
+			mem.Put<u32>(0x364410, STONE_TABLE);
+			mem.Put<u32>(SCENE, fight ? BATTLE + 0x10 : FIELD);
+			if (fight)
+			{
+				mem.Put<u32>(BATTLE, FIGHT_DATA);
+				mem.Put<u32>(BATTLE + 0x28, FIGHT_PARTS + 0x20);
+				mem.Put<u32>(FIGHT_PARTS, 0);
+				mem.Put<u32>(FIGHTER_LIST, 0x16f6a0);
+				mem.Put<u32>(DISPLAY, 0x16f0c0);
+				mem.Put<u32>(ROUND_MAP, 0x172e60);
+				mem.Put<u32>(PARTY_BAR, 0x16eeb0);
+				mem.Put<u32>(POINTS_BAR, 0x175350);
+				mem.Put<u32>(HEALTH_BAR, 0x1752a0);
+				mem.Put<u32>(HEAT_BAR, 0x174d30);
+				mem.Put<u32>(TARGET_BOX, 0x1755b0);
+			}
+			else
+			{
+				mem.Put<u32>(FIELD, 0x1613a0);
+				mem.Put<u32>(SMALL_MAP, 0x1653f0);
+			}
+			return mem;
+		}
+	};
+	INSTANTIATE_TEST_SUITE_P(Discs, ValkyrieEditions, testing::Values(GAME, JAPAN));
+} // namespace
+
+TEST_P(ValkyrieEditions, MatchesTheProgramAndChecksTheCurrentScene)
+{
+	const Game game = GetParam();
+	const Game other = game == GAME ? JAPAN : GAME;
+	const GuestMemory mem = Scene(Fighting(), true);
+	EXPECT_EQ(Identify(game == GAME ? "SLUS-21452" : "SLPM-66419", game == GAME ? 0xcc96ce93 : 0x774de8e2), game);
+	EXPECT_EQ(Identify("SLPM-66419", 0xcc96ce93), Game::None);
+	EXPECT_EQ(mem.Read(other)[Valid], 0);
+	Frame expected = Fighting().Read(GAME);
+	expected[Id] = static_cast<s32>(game);
+	EXPECT_EQ(mem.Read(game), expected);
+	ExpectRejected<u8>(mem, game, FIGHT_PARTS + 0x20 + 0x4c, 5, "the results");
+	ExpectRejected<u32>(mem, game, FIGHTER_LIST, 0, "not the fighters");
+	const Collector out = FromMemory(mem, FIELD_PART, game);
+	ASSERT_TRUE(Find(out, "field") && Find(out, "ground") && Find(out, "signs"));
+	EXPECT_EQ(Find(out, "foes") != nullptr, game == GAME);
+	if (game == JAPAN)
+	{
+		for (const u32 at : {SCENE, BATTLE + 0x28, DISPLAY})
+		{
+			GuestMemory broken = mem;
+			broken.Put<u32>(at, 0);
+			EXPECT_EQ(broken.Read(game)[Valid], 0);
+			EXPECT_FALSE(OwnDisplay().Update(game, broken.Bytes(), ALL, false));
+		}
+	}
+}
+
+TEST_P(ValkyrieEditions, PutsEveryPartOfTheFightBack)
+{
+	const Game game = GetParam();
+	const GuestMemory mem = Scene(Fighting(), true);
+	ExpectTheReaderDoesNotNotice(game, mem.Bytes());
+	GuestMemory expected = mem;
+	for (const u32 at : {ROUND_MAP, PARTY_BAR, POINTS_BAR, HEALTH_BAR, HEAT_BAR})
+		expected.Put<u32>(at + 0x64, 0x80010200);
+	expected.Put<u32>(TARGET_BOX + 0x308, 0);
+	OwnDisplay display;
+	std::vector<u8> bytes = mem.Bytes();
+	EXPECT_TRUE(display.Update(game, bytes, ALL, false));
+	EXPECT_TRUE(bytes == expected.Bytes());
+	EXPECT_TRUE(display.Update(game, bytes, 0, false));
+	EXPECT_TRUE(bytes == mem.Bytes());
+}
+
+TEST_P(ValkyrieEditions, HasThePartyAndTheMapOnlyWithTheFieldManager)
+{
+	const Game game = GetParam();
+	const Frame town = Scene(InTown()).Read(game);
+	ASSERT_EQ(town[Valid], 1);
+	EXPECT_EQ(town[Members], 3);
+	EXPECT_EQ(town[Money], 148115);
+	GuestMemory mem = Scene(InDungeon());
+	const Frame dungeon = mem.Read(game);
+	ASSERT_EQ(dungeon[Valid], 1);
+	EXPECT_NE(dungeon[Mapped], 0);
+	EXPECT_EQ(dungeon[Explored], game == GAME ? InDungeon().Read(GAME)[Explored] : -1);
+	EXPECT_TRUE(Find(FromMemory(mem, MAP_PART, game), "rooms"));
+	ExpectTheReaderDoesNotNotice(game, mem.Bytes());
+	mem.Put<u32>(FIELD, 0);
+	EXPECT_EQ(mem.Read(game)[Valid], 0);
+	if (game == JAPAN)
+	{
+		EXPECT_FALSE(OwnDisplay().Update(game, mem.Bytes(), ALL, false));
+		mem.Put<u32>(SMALL_MAP + 0x15b0, 0x30000000);
+		EXPECT_FALSE(AfterLoading().Update(game, mem.Bytes(), 0, false));
+	}
+}
+
+TEST(ValkyrieProfile2, JapaneseWeaponNumbersExtendPastTheUsNames)
+{
+	GuestMemory mem = InTown();
+	mem.Put<u32>(0x1d3590, PEOPLE);
+	mem.Put<u32>(0x1d35d0, 2);
+	for (u32 id : {725u, 734u, 999u, 1000u})
+	{
+		mem.Put<u16>(PEOPLE + 0x92, static_cast<u16>(id ^ 0x59c6));
+		const Collector out = FromMemory(mem, OUTFIT_PART, JAPAN);
+		const Picture* outfits = Find(out, "outfits");
+		ASSERT_TRUE(outfits);
+		EXPECT_EQ(NumberAt(*outfits, 1, 6), id < 1000 ? id : 0);
+	}
 }

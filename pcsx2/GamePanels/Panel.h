@@ -199,7 +199,7 @@ namespace GamePanels
 	extern const Panel MODERN_COMBAT_PANEL, MODERN_COMBAT_EUROPE_PANEL;
 	extern const Panel CALL_OF_DUTY_3_PANEL, CALL_OF_DUTY_3_EUROPE_PANEL;
 	extern const Panel OKAMI_PANEL;
-	extern const Panel VALKYRIE_PROFILE_2_PANEL;
+	extern const Panel VALKYRIE_PROFILE_2_PANEL, VALKYRIE_PROFILE_2_JAPAN_PANEL;
 	extern const Panel TALES_OF_THE_ABYSS_PANEL;
 	extern const Panel JAK_X_PANEL;
 	extern const Panel DEVIL_MAY_CRY_PANEL, DEVIL_MAY_CRY_2_PANEL;

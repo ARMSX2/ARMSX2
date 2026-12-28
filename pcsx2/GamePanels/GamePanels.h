@@ -149,6 +149,7 @@ namespace GamePanels
 		CallOfDuty3Europe,
 		ChampionsOfNorrathEurope,
 		ChampionsOfNorrathSpain,
+		ValkyrieProfile2Japan,
 	};
 
 	// The values of one sample. A game fills the ones it has; the rest stay 0.

@@ -18,7 +18,7 @@ import kotlin.math.sin
  * Valkyrie Profile 2: the party as the game's menu has it, and beside it the whole map of a dungeon with the room that the player is
  * in below, and what the sealstones do that work here. The lettering, the stone, the faces and the names are the game's.
  */
-internal class ValkyrieGauges : GameGauges() {
+internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauges() {
     /** The maps go by the dungeon and by the battlefield, and what the party wears and has learned by itself. */
     override val changing: Int get() = (GamePanelNative.DISC_PART shl 1) or (GamePanelNative.DISC_PART shl 2) or (GamePanelNative.DISC_PART shl 3)
     override fun painted(v: GamePanelFrame): Int = v[Field.Mapped] * 31 + v[Field.Outfit]
@@ -49,7 +49,9 @@ internal class ValkyrieGauges : GameGauges() {
     override fun draws(pictures: Pictures): Set<Item> = buildSet {
         if (place != FIGHT && open < 0 && mapped != 0 && map(pictures) != null) add(Item.Map)
         if (place == FIGHT) {
-            addAll(listOf(Item.Health, Item.Foe, Item.Heat, Item.Energy))
+            addAll(listOf(Item.Heat, Item.Energy))
+            // Keep the names on the game screen when the panel has no table for them.
+            if (!japanese) addAll(listOf(Item.Health, Item.Foe))
             if (field(pictures)) add(Item.Map)
         }
     }
@@ -403,6 +405,7 @@ internal class ValkyrieGauges : GameGauges() {
         if (here >= 0) room(v, dungeon, seen.toSet(), here, x + 7f, y + split + 2f, w - 14f, h - split - 9f)
         canvas.restore()
         // As on the game's own map: how much of the treasure and how many of the rooms he has found.
+        if (v[Field.Explored] < 0) return
         var right = x + w - 22f
         right -= write("${v[Field.Explored]}%", right, y + 32f, DIGITS, CREAM, RIGHT) + 10f
         right -= write("Map", right, y + 32f, CAPTION, SAND_DARK, RIGHT) + 26f
@@ -595,18 +598,23 @@ internal class ValkyrieGauges : GameGauges() {
     private fun Pen.fighter(v: GamePanelFrame, member: Member, x: Float, y: Float, w: Float, h: Float, leads: Boolean) {
         plate(x, y, w, h)
         val fallen = member.health == 0
-        val size = min(h - 8f, 118f)
-        face(member, x + w - size - 8f, y + h - size - 3f, size, fallen)
+        val size = if (japanese) 0f else min(h - 8f, 118f)
+        if (!japanese) face(member, x + w - size - 8f, y + h - size - 3f, size, fallen)
         val sign = member.button * 26 + 2
         if (!pictures.part(canvas, "signs", sign, 2, sign + 24, 26, x + 10f, y + 6f, 40f, 40f)) button(member.button, x + 30f, y + 26f, 17f)
-        write(text(pictures, "people", member.name), x + 56f, y + 26f, 23f, if (leads) GOLD else WHITE, room = w - 74f)
+        val label = if (japanese) "LV ${member.level}" else text(pictures, "people", member.name)
+        write(label, x + 56f, y + 26f, 23f, if (leads) GOLD else WHITE, room = w - 74f)
         val low = member.health * 4 < member.most
         // The bar says how much that is of all he can have, as in the game.
-        write("${member.health}", x + 20f, y + 64f, 30f, if (low) ALARM else WHITE, room = w - size - 26f)
+        val health = if (japanese) "${member.health} / ${member.most}" else "${member.health}"
+        write(health, x + 20f, y + 64f, 30f, if (low) ALARM else WHITE, room = w - size - 26f)
         gauge(x + 20f, y + 84f, w - size - 34f, 13f, member.health, member.most, low)
         val outfits = outfits(v)
         val row = (1 + member.button) * OUTFIT + ATTACKS
-        if (outfits != null && row + 3 <= outfits.size) {
+        if (japanese) {
+            write("Next", x + 20f, y + 124f, CAPTION, SKY)
+            write("%,d".format(Locale.US, member.next), x + w - 16f, y + 124f, DIGITS, align = RIGHT, room = w - 104f)
+        } else if (outfits != null && row + 3 <= outfits.size) {
             for (i in 0 until 3) {
                 val attack = outfits[row + i].toInt()
                 if (attack > 0) write(text(pictures, "attacks", attack - 1), x + 20f, y + 112f + i * 24f, CAPTION, if (fallen) DIM else SOFT, room = w - size - 18f)
@@ -654,9 +662,9 @@ internal class ValkyrieGauges : GameGauges() {
             val target = i == v[Field.Selected]
             if (target) box(left, at + 2f, wide - 4f, each - 4f, 0x40d8b45a, 6f)
             heading(left + 24f, at + each * .46f, 15f, 0f, FOE, target)
-            val name = text(pictures, "foes", who and 0xffff)
-            write(name, left + 48f, at + each * .34f, (each * .34f).coerceIn(CAPTION, 24f), if (target) GOLD else WHITE, room = wide - 66f)
             val rest = who ushr 16
+            val name = if (japanese) "${(rest + 9) / 10}%" else text(pictures, "foes", who and 0xffff)
+            write(name, left + 48f, at + each * .34f, (each * .34f).coerceIn(CAPTION, 24f), if (target) GOLD else WHITE, room = wide - 66f)
             box(left + 48f, at + each * .68f, wide - 72f, 13f, 0xff0c0b0a.toInt(), 6f)
             box(left + 50f, at + each * .68f + 2f, max(9f, (wide - 76f) * rest / 1000), 9f, if (rest < 250) ALARM else HEALTH, 4f)
         }
