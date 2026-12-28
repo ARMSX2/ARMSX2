@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Spider-Man 3, the US disc.
+// Spider-Man 3, the US and European discs.
 
 #include "GamePanels/Panel.h"
 

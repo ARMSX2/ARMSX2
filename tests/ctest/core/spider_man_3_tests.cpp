@@ -194,6 +194,14 @@ namespace
 	u32 Icon(const Frame& f, u32 index) { return f[Points + index * MARKER_SIZE + 1] & 0x3f; }
 } // namespace
 
+TEST(GamePanels, SpiderMan3HasTheSameLayoutOnBothDiscs)
+{
+	EXPECT_EQ(Identify("SLUS-21552", 0x29873A0C), GAME);
+	EXPECT_EQ(Identify("SLES-54723", 0x0C881B25), GAME);
+	EXPECT_EQ(Identify("SLUS-21552", 0x0C881B25), Game::None);
+	EXPECT_EQ(Identify("SLES-54723", 0x29873A0C), Game::None);
+}
+
 TEST(GamePanels, SpiderMan3IsReadInTheStreets)
 {
 	const Frame f = Playing().Read(GAME);
