@@ -1829,7 +1829,8 @@ TEST(GamePanelArt, ReadsAMapAmongOtherRecords)
 {
 	Disc disc;
 	std::vector<u8>& streets = disc.Add(1238879, 0xa2000);
-	// A blank record first, then the squares without number 4.
+	// First the start of a texture that has another name, then the squares without number 4.
+	std::memcpy(streets.data(), "xet", 4);
 	size_t at = 2048;
 	for (int id = 0; id < 64; id++)
 	{
@@ -1841,6 +1842,8 @@ TEST(GamePanelArt, ReadsAMapAmongOtherRecords)
 		PutTileColour(&record[64 + 8192], id);
 		at += RECORD;
 	}
+	// Last a record that is no texture and has the name of a square.
+	std::memcpy(&streets[at + 0x2098], "radar04", 8);
 	ForceChecksum(streets, 0x3065fb2a);
 	Collector out;
 	ASSERT_TRUE(PublishDisc(Game::LibertyStories, disc.Reader(), out.Sink()));
