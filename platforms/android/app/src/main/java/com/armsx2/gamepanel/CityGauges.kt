@@ -16,7 +16,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** The Grand Theft Auto games: a street map with the way taken, the time, money, stars, health, armour and speed. */
+/** The Grand Theft Auto games: a street map, the time, money, stars, health, armour and speed. */
 internal class CityGauges(private val game: PanelGame) : GameGauges() {
     /** What tells the cities apart in the drawing. */
     private class Look(
@@ -145,36 +145,14 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
         return sheet
     }
 
-    // ---- The way taken, and a place marked on it -----------------------------------------------
+    // ---- A place marked on the map ---------------------------------------------------------------
 
-    private val xs = IntArray(1024)
-    private val ys = IntArray(xs.size)
-    private var routeStart = 0
-    private var routeSize = 0
     private var marked = false
     private var markEast = 0
     private var markNorth = 0
     private var zoom = 1
 
-    override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        val x = v[Field.East]
-        val y = v[Field.North]
-        if (routeSize > 0) {
-            val end = (routeStart + routeSize - 1) % xs.size
-            val moved = hypot((x - xs[end]).toFloat(), (y - ys[end]).toFloat())
-            if (moved < 13f) return false
-            // 80 metres between two samples is not travel: a new scene, or an interior somewhere else on the map.
-            if (moved > 800f) routeSize = 0
-        }
-        val i = (routeStart + routeSize) % xs.size
-        xs[i] = x
-        ys[i] = y
-        if (routeSize < xs.size) routeSize++ else routeStart = (routeStart + 1) % xs.size
-        return true
-    }
-
     override fun reset() {
-        routeSize = 0
         marked = false
     }
 
@@ -249,11 +227,8 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
 
     private fun Pen.onFoot(v: GamePanelFrame, column: Float) {
         val armed = v[Field.Clip] >= 0
-        label("ON FOOT", RIGHT, at(if (armed) 578f else 620f), 72f * tall, align = Pen.RIGHT, bold = true)
-        if (!armed) {
-            label("NORTH UP   /   TRAIL", RIGHT, at(715f), 30f * tall, look.accent, Pen.RIGHT, bold = true)
-            return
-        }
+        label("ON FOOT", RIGHT, at(if (armed) 578f else 655f), 72f * tall, align = Pen.RIGHT, bold = true)
+        if (!armed) return
         val single = v[Field.Reserve] < 0
         label(if (single) "ROUNDS" else "CLIP   /   SPARE", RIGHT, at(660f), 28f * tall, Pen.DIM, Pen.RIGHT, bold = true)
         label(if (single) "${v[Field.Clip]}" else "${v[Field.Clip]} / ${v[Field.Reserve]}", RIGHT, at(745f), 80f * tall, look.accent,
@@ -351,20 +326,6 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
                 line(x, 55f, x, 663f, Pen.RULE)
                 line(48f, y, 674f, y, Pen.RULE)
             }
-        }
-        if (routeSize > 1) {
-            path.rewind()
-            for (i in 0 until routeSize) {
-                val j = (i + routeStart) % xs.size
-                val x = cx + (xs[j] - east) * k
-                val y = cy - (ys[j] - north) * k
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            stroke(Pen.BLACK, 13f)
-            paint.strokeJoin = Paint.Join.ROUND
-            canvas.drawPath(path, paint)
-            stroke(look.accent, 7f)
-            canvas.drawPath(path, paint)
         }
         if (marked) {
             val dx = (markEast - east).toFloat()

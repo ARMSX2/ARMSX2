@@ -117,7 +117,7 @@ internal object GamePanel {
         GamePanelNative.read(next.values)
         if (next[Field.Id] != 0) lastSeen = now
         if (next[Field.Valid] == 0) {
-            // Short gaps keep the last reading on the screen. After a long one the trail and the graphs start over.
+            // Short gaps keep the last reading on the screen. After a long one the graphs start over.
             if (!GamePanelRules.recent(lastReading, now)) gauges?.reset()
             return
         }
