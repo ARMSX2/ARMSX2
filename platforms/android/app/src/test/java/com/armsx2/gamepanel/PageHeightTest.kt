@@ -99,6 +99,10 @@ class PageHeightTest {
             Field.Wanted to 5, Field.Heat to 3, Field.Points to 255,
         ),
         PanelGame.JustCauseEurope to frame(Field.Altitude to -1, Field.Reach to 1858, Field.Wanted to 2),
+        PanelGame.HotPursuit to frame(
+            Field.Rank to 8, Field.Cars to 8, Field.Lap to 9, Field.Laps to 12, Field.LapTime to 5999999,
+            Field.BestLap to 81823, Field.Shown to 15,
+        ),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),
