@@ -49,6 +49,23 @@ class MidnightClubGaugesTest {
         has(drawn(frame(*driving, Field.Scene to 2, Field.Miles to 0)), "ATLANTA", "KM/H")
     }
 
+    @Test fun whatIsNearTurnsWithTheCarAndTheCourseStandsStill() {
+        val gauges = MidnightClubGauges()
+        // A policeman to the north-east of the car, who goes to the west.
+        fun page(turned: Int) = drawn(
+            frame(*driving, Field.Turned to turned, Field.Facing to 40, Field.Nearby to 1).also {
+                it.values[Field.Points.ordinal] = (300 shl 16) or 500
+                it.values[Field.Points.ordinal + 1] = RoadMark.Police.ordinal
+                it.values[Field.Points.ordinal + RoadSign.HEADING_AT] = 270
+            }, "places" to places, "course" to course(500 to 500, 800 to -300), gauges = gauges,
+        )
+        assertEquals("the city, he and the policeman", listOf(0f, 40f, 270f), page(-300).turns.sorted())
+        assertEquals(page(0).shapes.toString(), page(-900).shapes.toString())
+        assertTrue(page(0).tap(200f, 500f, false))
+        assertEquals(listOf(-30f, 10f, 240f), page(-300).turns.sorted())
+        assertTrue("the places, the checkpoints and the policeman", movedAroundTheMiddle(::page) >= 5)
+    }
+
     @Test fun aRaceWithLapsHasBothTimesAndTheTable() {
         val pen = drawn(board(frame(*race)))
         has(pen, "3", "/6", "LAP", "1/2", "LAP TIME", "0:21:31", "TIME", "1:23:45", "REIZO", "TIGG", "LEX", "BRIXS")

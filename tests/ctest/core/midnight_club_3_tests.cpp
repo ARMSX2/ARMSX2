@@ -497,6 +497,33 @@ TEST(GamePanels, MidnightClubDrivesOnWithoutWhatIsNotThere)
 	}
 }
 
+TEST(GamePanels, MidnightClubTurnsItsMapWhenThePlayerWantsIt)
+{
+	constexpr u32 OPTIONS = 0x880000, CHOICE = OPTIONS + 0x128;
+	for (const Game game : {GAME, LATER})
+	{
+		Midnight mem = Cruising(game);
+		for (const float degrees : {0.0f, 45.5f, 90.0f, 179.0f})
+		{
+			PutCar(mem, CAR, PLACE, 0, 0, degrees);
+			EXPECT_EQ(mem.Read()[Turned], std::lround(degrees * -10));
+		}
+		PutCar(mem, CAR, PLACE, 0, 0, -30);
+		EXPECT_EQ(mem.Read()[Turned], 300);
+
+		mem.Put(mem.At(0x6152b8), OPTIONS);
+		for (u32 choice = 0; choice < 4; choice++)
+			mem.Put<u32>(mem.At(0x6dab28) + choice * 4, choice >= 2);
+		mem.Put<u32>(mem.At(0x6dab28) + 4 * 4, 1);
+		for (const u32 choice : {0, 1, 2, 3, 4, -1})
+		{
+			mem.Put(CHOICE, choice);
+			EXPECT_EQ(mem.Read()[Turned], choice == 2 || choice == 3 ? 0 : 300) << choice;
+		}
+		EXPECT_EQ(mem.Read()[Facing], 330);
+	}
+}
+
 TEST(GamePanels, MidnightClubKnowsWhereHeIs)
 {
 	Midnight mem = Cruising();

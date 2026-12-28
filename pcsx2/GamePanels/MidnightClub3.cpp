@@ -253,6 +253,7 @@ namespace GamePanels
 		{
 			float east, north;
 			s32 facing; // degrees clockwise from north
+			s32 turned; // how far a map is turned that has at its top where the car goes
 		};
 		std::optional<Spot> FindVehicle(const Memory& m, u32 vehicle)
 		{
@@ -265,7 +266,16 @@ namespace GamePanels
 			if (!Is(back_x, -2, 2) || !Is(back_z, -2, 2) || !Is(x, -100000, 100000) || !Is(z, -100000, 100000))
 				return {};
 			const float degrees = std::atan2(-back_x, back_z) * 57.29578f;
-			return Spot{x, -z, (static_cast<s32>(std::lround(degrees)) + 360) % 360};
+			return Spot{x, -z, (static_cast<s32>(std::lround(degrees)) + 360) % 360, TurnToward(-back_x, back_z)};
+		}
+
+		/// Whether the player has chosen in the options that the small map has the north on top. The game has a table of what each of the four
+		/// choices for its map means.
+		bool KeepsNorthUp(const Revision& at, const Memory& m)
+		{
+			constexpr u32 OPTIONS = 0x6152b8, MAP_CHOICE = 0x128, CHOICES = 4, NORTH_UP = 0x6dab28;
+			const u32 options = m.Object(at(OPTIONS)), choice = options ? m.Read(options + MAP_CHOICE) : 0;
+			return choice < CHOICES && m.Read(at(NORTH_UP) + choice * 4);
 		}
 
 		/// Adds a car to the marks. Where it heads is in a list of its own.
@@ -468,6 +478,7 @@ namespace GamePanels
 			f[East] = map.East(spot->east);
 			f[North] = map.North(spot->north);
 			f[Facing] = spot->facing;
+			f[Turned] = KeepsNorthUp(at, m) ? 0 : spot->turned;
 			f[Painted] = ReadPainted(at, m, r, city, f);
 			if (!HasCheckpoints(f[Event]))
 				ReadTarget(at, m, r, city, map, f);
