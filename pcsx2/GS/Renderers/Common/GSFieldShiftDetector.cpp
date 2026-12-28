@@ -162,7 +162,7 @@ void GSFieldShiftDetector::Update(
 	{
 		if (++m_waited_frames > MAX_WAIT_FRAMES)
 		{
-			// The backend cannot report completion without a flush (D3D, Metal), or the GPU is that
+			// The backend cannot report completion without a flush (D3D), or the GPU is that
 			// far behind. Never flush here: decide on the votes already in, or the default.
 			m_cpu_ticks += Common::Timer::GetCurrentValue() - start;
 			Decide(GSFieldShiftTallySaysNoShift(m_tally), "readback did not complete without a flush");

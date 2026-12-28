@@ -945,7 +945,7 @@ protected:
 	};
 
 	static constexpr size_t MAX_LATE_READS = 64;
-	/// Backends without a real non-blocking completion test (Metal/DX/Null keep the base
+	/// Backends without a real non-blocking completion test (DX/Null keep the base
 	/// Poll()) would never finish one. Wait for it after this many frames, on the GS thread at VSync.
 	static constexpr u64 MAX_LATE_READ_FRAMES = 4;
 	std::deque<LateRead> m_late_reads;
