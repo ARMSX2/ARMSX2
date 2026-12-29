@@ -22,7 +22,7 @@ data class AboutUiState(
     val appVersion: String = BuildConfig.VERSION_NAME,
     val coreVersion: String = "",
     val device: String = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-    val androidVersion: String = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+    val androidVersion: String = if (BuildConfig.LINUX) Build.VERSION.RELEASE else "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
     val soc: String = "",
     val gpu: String = "",
     val cpu: String = "",
@@ -63,6 +63,19 @@ class AboutViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private fun collectDeviceDetails(context: Context): DeviceDetails {
+        if (BuildConfig.LINUX) {
+            val kib = runCatching {
+                java.io.File("/proc/meminfo").useLines { lines ->
+                    lines.first { it.startsWith("MemTotal:") }.substringAfter(':').trim().substringBefore(' ').toLong()
+                }
+            }.getOrNull()
+            return DeviceDetails(
+                soc = "—", gpu = "—",
+                cpu = Runtime.getRuntime().availableProcessors().toString(),
+                memory = kib?.let { String.format(Locale.US, "%.1f GB", it / 1_048_576.0) } ?: "—",
+                display = "—", architecture = System.getProperty("os.arch", "—"), pageSize = "—",
+            )
+        }
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memoryInfo = ActivityManager.MemoryInfo().also(activityManager::getMemoryInfo)
         val metrics = context.resources.displayMetrics
